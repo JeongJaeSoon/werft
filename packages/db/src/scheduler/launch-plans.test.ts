@@ -1,7 +1,11 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import type { PGlite } from "@electric-sql/pglite";
 import type { SecurityLevel } from "@werft-ai/contracts";
-import type { InstalledIsolation, LaunchPlanRecord } from "@werft-ai/platform";
+import type {
+  ExecutionRef,
+  InstalledIsolation,
+  LaunchPlanRecord,
+} from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { and, asc, eq } from "drizzle-orm";
 import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
@@ -9,6 +13,7 @@ import { createPostgresSchedulerStore } from "../index.ts";
 import * as schema from "../schema.ts";
 import {
   agents,
+  events,
   executions,
   launchPlans,
   sessions,
@@ -118,6 +123,32 @@ const hold = (
     ...over,
   });
 
+/** A highest agent's plan on an installation with the standard runtime only. */
+const lowered = (who: { sessionId: string; agentId: string | null }) =>
+  plan(who, {
+    agentLevel: "highest",
+    installed: STANDARD_ONLY,
+    level: "highest",
+    runtime: "standard",
+    deviation: "highest_unavailable",
+    decidedBy: "installation",
+  });
+
+/** The launch is given up and its session waits again, as its next input leaves it. */
+async function waitAgain(sessionId: string, intent: ExecutionRef) {
+  expect(
+    await store.recordLaunchFailure(intent, {
+      error: "highest_unavailable",
+      expectedCount: 0,
+      expectedAttempts: 0,
+      quarantine: true,
+      retryDelayMs: 0,
+    }),
+  ).toBe("quarantined");
+  await store.confirmExecutionGone(intent.executionId, NOW, null);
+  await db.insert(unassignedSessions).values({ sessionId });
+}
+
 const plansOf = (sessionId: string) =>
   db
     .select()
@@ -215,6 +246,179 @@ describe("the sessions a launch plan is made for", () => {
     const launched = await waiting("standard");
     await reserve(launched.sessionId);
     expect(await toPlan()).toEqual([]);
+  });
+
+  test("a hold written before the rule changed is planned again where the installation has a standard runtime, and then leaves the list", async () => {
+    const who = await waiting("highest");
+    await store.recordLaunchPlan(hold(who));
+    // Nothing else changed: same level, same installation.
+    expect(await toPlan(STANDARD_ONLY)).toEqual([who.sessionId]);
+    expect(
+      await store.recordLaunchPlan(
+        plan(who, {
+          agentLevel: "highest",
+          installed: STANDARD_ONLY,
+          level: "highest",
+          runtime: "standard",
+          deviation: "highest_unavailable",
+          decidedBy: "installation",
+        }),
+      ),
+    ).toBe("written");
+    expect(await toPlan(STANDARD_ONLY)).toEqual([]);
+    const [first, second] = await plansOf(who.sessionId);
+    expect(first).toMatchObject({ outcome: "hold" });
+    expect(first?.supersededAt).not.toBeNull();
+    expect(second).toMatchObject({
+      outcome: "launch",
+      level: "highest",
+      runtime: "standard",
+      deviation: "highest_unavailable",
+      decidedBy: "installation",
+      supersededAt: null,
+    });
+  });
+
+  test("a launch reserved for the highest runtime and then given up leaves the session without a plan, and its next plan is standard once the highest runtime is gone", async () => {
+    const who = await waiting("highest");
+    await store.recordLaunchPlan(
+      plan(who, {
+        agentLevel: "highest",
+        level: "highest",
+        runtime: "highest",
+      }),
+    );
+    const intent = await reserve(who.sessionId, {
+      launchPlan: { installed: BOTH },
+    });
+    if (!intent) throw new Error("no intent");
+    expect(intent.runtime).toBe("highest");
+    // The highest runtime left the installation, so the rebuild is refused
+    // and the launch is given up; the next input signals the session again.
+    await waitAgain(who.sessionId, intent);
+
+    expect(await toPlan(STANDARD_ONLY)).toEqual([who.sessionId]);
+    expect(await store.recordLaunchPlan(lowered(who))).toBe("written");
+    const next = await reserve(who.sessionId, {
+      launchPlan: { installed: STANDARD_ONLY },
+    });
+    expect(next?.runtime).toBe("standard");
+  });
+
+  test("a hold where the installation has neither runtime is not listed again, so holds do not crowd the batch out", async () => {
+    const NEITHER: InstalledIsolation = { standard: false, highest: false };
+    const batch = 100;
+    for (let i = 0; i < batch; i += 1) {
+      const held = await waiting(
+        "highest",
+        new Date(NOW.getTime() - (batch - i) * 1000),
+      );
+      await store.recordLaunchPlan(hold(held, { installed: NEITHER }));
+    }
+    const later = await waiting("standard", NOW);
+    expect(await toPlan(NEITHER, batch)).toEqual([later.sessionId]);
+  });
+});
+
+describe("the line that a launch ran at the standard level", () => {
+  const loweredLines = async (sessionId: string) =>
+    (
+      await db
+        .select({ payload: events.payload })
+        .from(events)
+        .where(eq(events.sessionId, sessionId))
+    ).filter(
+      ({ payload }) =>
+        (payload as { subtype?: string }).subtype === "isolation_lowered",
+    );
+
+  const launch = async (
+    who: { sessionId: string; agentId: string | null },
+    decided: LaunchPlanRecord,
+  ) => {
+    await store.recordLaunchPlan(decided);
+    const intent = await reserve(who.sessionId, {
+      launchPlan: { installed: decided.installed },
+    });
+    if (!intent) throw new Error("no intent");
+    return intent;
+  };
+
+  test("a launch that ran standard for a highest agent says so once, without naming a runtime", async () => {
+    const who = await waiting("highest");
+    await launch(who, lowered(who));
+    expect(await loweredLines(who.sessionId)).toEqual([
+      {
+        payload: {
+          type: "system",
+          subtype: "isolation_lowered",
+          from: "highest",
+          to: "standard",
+          reason: "highest_unavailable",
+        },
+      },
+    ]);
+  });
+
+  test("a launch that is no lowering says nothing", async () => {
+    const reduced = await waiting("reduced");
+    await launch(
+      reduced,
+      plan(reduced, {
+        agentLevel: "reduced",
+        level: "reduced",
+        runtime: "default",
+      }),
+    );
+    const standard = await waiting("standard");
+    await launch(
+      standard,
+      plan(standard, {
+        agentLevel: "standard",
+        runtime: "default",
+        deviation: "standard_unavailable",
+        decidedBy: "installation",
+      }),
+    );
+    const highest = await waiting("highest");
+    await launch(
+      highest,
+      plan(highest, {
+        agentLevel: "highest",
+        level: "highest",
+        runtime: "highest",
+      }),
+    );
+    for (const { sessionId } of [reduced, standard, highest]) {
+      expect(await loweredLines(sessionId)).toEqual([]);
+    }
+  });
+
+  test("a session that rests and launches lowered again does not say it again", async () => {
+    const who = await waiting("highest");
+    const first = await launch(who, lowered(who));
+    await waitAgain(who.sessionId, first);
+    const second = await launch(who, lowered(who));
+    await waitAgain(who.sessionId, second);
+    await launch(who, lowered(who));
+    expect(await loweredLines(who.sessionId)).toHaveLength(1);
+  });
+
+  test("a session launched at the highest level in between says it again when it is lowered again", async () => {
+    const who = await waiting("highest");
+    const first = await launch(who, lowered(who));
+    await waitAgain(who.sessionId, first);
+    const between = await launch(
+      who,
+      plan(who, {
+        agentLevel: "highest",
+        level: "highest",
+        runtime: "highest",
+      }),
+    );
+    await waitAgain(who.sessionId, between);
+    await launch(who, lowered(who));
+    expect(await loweredLines(who.sessionId)).toHaveLength(2);
   });
 });
 
@@ -519,6 +723,51 @@ describe("the plan a launch is reserved from", () => {
       slotLimit: 10,
     });
     expect(intent).toBeNull();
+  });
+});
+
+describe("the line a pass reads", () => {
+  const waitingIds = async (limit = 10) =>
+    (await store.inspectDemand({ limit })).waiting.map((w) => `${w.sessionId}`);
+
+  test("only a session whose plan launches is in the line: one with no plan or a hold takes no place", async () => {
+    const none = await waiting("standard", new Date("2026-12-20T00:01:00Z"));
+    const held = await waiting("highest", new Date("2026-12-20T00:02:00Z"));
+    const planned = await waiting("standard", new Date("2026-12-20T00:03:00Z"));
+    await store.recordLaunchPlan(hold(held));
+    await store.recordLaunchPlan(plan(planned, { agentLevel: "standard" }));
+    expect(await waitingIds()).toEqual([planned.sessionId]);
+    expect(none.sessionId).not.toBe(planned.sessionId);
+  });
+
+  test("the sessions behind a hold are read within the limit", async () => {
+    const held = await waiting("highest", new Date("2026-12-20T00:01:00Z"));
+    const behind = await waiting("standard", new Date("2026-12-20T00:02:00Z"));
+    await store.recordLaunchPlan(hold(held));
+    await store.recordLaunchPlan(plan(behind, { agentLevel: "standard" }));
+    expect(await waitingIds(1)).toEqual([behind.sessionId]);
+  });
+
+  test("a held session is in the line once a plan that launches replaces its hold, and not once that plan is used", async () => {
+    const who = await waiting("highest");
+    await store.recordLaunchPlan(hold(who));
+    expect(await waitingIds()).toEqual([]);
+    await store.recordLaunchPlan(
+      plan(who, {
+        agentLevel: "highest",
+        level: "highest",
+        runtime: "highest",
+      }),
+    );
+    expect(await waitingIds()).toEqual([who.sessionId]);
+    await reserve(who.sessionId, { launchPlan: { installed: BOTH } });
+    expect(await waitingIds()).toEqual([]);
+  });
+
+  test("a session with no plan or a hold adds nothing to its owner's share", async () => {
+    await waiting("standard");
+    await store.recordLaunchPlan(hold(await waiting("highest")));
+    expect((await store.inspectDemand({ limit: 10 })).owners).toEqual([]);
   });
 });
 

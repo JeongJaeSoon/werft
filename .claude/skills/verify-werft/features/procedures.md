@@ -695,21 +695,23 @@ node "$B" "$RUN" open /sessions
 
 기대: 390px에서 sidebar가 “메뉴 열기” 뒤에 숨고 내용이 viewport보다 넓어지지 않는다. 구성원 320px은 표 내부만 스크롤된다. blockshot은 오류 안내·재시도, slowshot은 로딩 상태이며 빈 목록 성공으로 보이지 않는다. 마지막 open 뒤 실제 목록이 돌아온다. source: `apps/web/src/routes/layout.tsx`, `members.tsx`, `scripts/verify/browser.mjs`.
 
-## P-API-CLEANUP — key·팀·로그아웃
+## P-API-CLEANUP — 에이전트·key·팀·로그아웃
 
-전제: 본문 앞 절차를 마쳤다. key 폐기를 마지막에 한다.
+전제: 본문 앞 절차를 마쳤다. key 폐기를 마지막에 한다. 만든 에이전트는 모두 지운다. `AID` 말고도 화면이나 다른 절차로 만든 것이 있으면 같은 요청으로 지운다([SKILL.md 원칙](../SKILL.md#원칙)).
 
 ```sh
 # Actor: owner.
 ap_as owner
 ap_web DELETE "/v1/agents/$AID/admins/teams/$TID"
+ap_web DELETE "/v1/agents/$AID"
+ap_web GET /v1/agents
 ap_web DELETE "/v1/teams/$TID/members/$MID"
 ap_web DELETE "/v1/teams/$TID"
 ap_web GET /v1/teams
 ap_web GET /v1/api-keys
 ```
 
-기대: 삭제 200, 팀 목록에서 TID가 없다. 다음 블록은 owner 개인 key로 먼저 me 200과 key ID를 확인하고, 그 key 자체를 폐기한 뒤 같은 값으로 401을 확인한다.
+기대: 삭제 200, `GET /v1/agents`에서 AID가, 팀 목록에서 TID가 없다. 다음 블록은 owner 개인 key로 먼저 me 200과 key ID를 확인하고, 그 key 자체를 폐기한 뒤 같은 값으로 401을 확인한다.
 
 ```sh
 # Actor: owner.
@@ -758,7 +760,7 @@ ap_web GET "/v1/agents/$AID/identities"
 
 기대: config 200 `configured:true`, app 200 `created:true`, `slack_app.app_id`가 A0FAKE로 시작한다. helper 내부 install start 200 authorize_url·expires_at(출력하지 않음). complete 200 `installation.status:"verified"`, `agent_identity`. mock overlay의 `CONSOLE_ORIGIN`(`http://127.0.0.1:3000`, 로컬 호스트라 http 허용)에서 이벤트 주소를 계산하므로 `GET /v1/agents/{id}/slack/app`의 `event_url`이 `http://127.0.0.1:3000/v1/slack/events/<agent_id>`이고 `warnings:[]`, `events.state:"pending"`이다(`events_url_unset`은 콘솔 주소가 없거나 https가 아닌 비로컬 주소일 때만 온다). config token GET·PUT의 `urls`는 `redirect_url`(`http://127.0.0.1:3000/settings/linked-accounts/slack`)과 `events_url_template`(`…/v1/slack/events/{agent_id}`)이다. identities에는 active `slack_bot` 한 행이 남고 P-SLACK-INBOUND의 로컬 signed POST도 동작한다. `finalized:true`는 이벤트 주소(`CONSOLE_ORIGIN`에서 계산한 값, 이벤트 입구를 콘솔과 따로 둘 때만 owner가 설정 > 연결·도구 > 앱 연동 > Slack의 "이벤트 입구 주소"에 저장한 값, `PUT /v1/slack-settings`)가 있고 이벤트 구독 URL을 포함한 앱 manifest 갱신이 성공할 때 반환된다(권한이 변경되면 `reinstall_required` warning이 함께 올 수 있다). 소스: `packages/adapters/chat/slack/src/slack-events-finalize.ts`. 실제 Slack 배달에는 Slack이 닿는 HTTPS 콘솔 주소(`CONSOLE_ORIGIN`, 이벤트 입구가 따로면 그 저장한 주소)와 설치 finalize가 필요하다.
 
-`mock-slack`은 앱·토큰·사용자를 메모리에만 둔다(`packages/testkit/src/fake-slack-api.ts`). 그래서 재시작하면 앞서 만든 앱, bot token, config token이 모두 사라진다. DB에는 옛 기록이 남는다. 그 뒤 이벤트는 `users.info: invalid_auth`로 실패한다. 저장된 config token도 mock이 모르는 값이 되지만, 재시작만으로는 DB 상태가 바뀌지 않아 `GET …/slack/config-token`은 아직 `configured:true`, `state:"active"`다. config token을 쓰는 첫 호출이 mock에 거절되면서 상태가 바뀐다. 첫 설치 시작(`POST /v1/agents/$AID/slack/install/start`)은 그 거절을 삼키고 200 `authorize_url`을 준다. 그 뒤 GET은 `configured:false`, `state:"needs_reentry"`이고, 설치 시작은 몇 번을 불러도 409 `CONFIG_TOKEN_INVALID`("No Slack App Configuration Token is set…"), 앱 지우기도 409 `CONFIG_TOKEN_INVALID`다. 되살리는 순서는 다음과 같다.
+`mock-slack`은 앱·토큰·사용자를 메모리에만 둔다(`packages/testkit/src/fakes/slack.ts`). 그래서 재시작하면 앞서 만든 앱, bot token, config token이 모두 사라진다. DB에는 옛 기록이 남는다. 그 뒤 이벤트는 `users.info: invalid_auth`로 실패한다. 저장된 config token도 mock이 모르는 값이 되지만, 재시작만으로는 DB 상태가 바뀌지 않아 `GET …/slack/config-token`은 아직 `configured:true`, `state:"active"`다. config token을 쓰는 첫 호출이 mock에 거절되면서 상태가 바뀐다. 첫 설치 시작(`POST /v1/agents/$AID/slack/install/start`)은 그 거절을 삼키고 200 `authorize_url`을 준다. 그 뒤 GET은 `configured:false`, `state:"needs_reentry"`이고, 설치 시작은 몇 번을 불러도 409 `CONFIG_TOKEN_INVALID`("No Slack App Configuration Token is set…"), 앱 지우기도 409 `CONFIG_TOKEN_INVALID`다. 되살리는 순서는 다음과 같다.
 
 1. `node "$U" "$RUN" slack-config owner "$WS"`로 config token을 다시 저장한다. 이때부터 설치 시작은 409 `SLACK_APP_GONE`이다.
 2. `ap_web DELETE "/v1/workspaces/$WS/slack/apps/<slack_app.id>"`로 옛 앱을 지운다. 경로에 넣는 값은 플랫폼의 `slack_app.id`(UUID, `GET /v1/workspaces/$WS/slack/apps`의 `id`)이고 Slack의 `app_id`(`A0FAKE…`)가 아니다.

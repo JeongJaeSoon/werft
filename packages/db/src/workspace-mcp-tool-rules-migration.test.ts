@@ -18,11 +18,13 @@ import {
   createPostgresAgentWorkspaceMcpStore,
 } from "./extensions/mcp/agent-workspace-mcp.ts";
 import { createPostgresWorkspaceMcpStore } from "./extensions/mcp/workspace-mcp.ts";
-import { createPostgresWorkspaceMcpEgressStore } from "./index.ts";
+import {
+  createSessionUnitOfWorkWithoutSurface as createPostgresSessionUnitOfWork,
+  createPostgresWorkspaceMcpEgressStore,
+} from "./index.ts";
 import { migrate } from "./migrate.ts";
 import { MIGRATIONS_FOLDER, readJournal } from "./migration-journal.ts";
 import type { Database } from "./queries.ts";
-import { createPostgresSessionUnitOfWork } from "./sessions/postgres-unit-of-work.ts";
 import { fixtureAgent } from "./testing/fixture-agent.ts";
 import { fixtureTeam } from "./testing/fixture-team.ts";
 import { migrationsThrough } from "./testing/migrations-through.ts";

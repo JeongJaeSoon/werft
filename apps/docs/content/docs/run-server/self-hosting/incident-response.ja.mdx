@@ -35,7 +35,7 @@ curl -sS -X POST "$API/v1/sessions/$SESSION/terminate" \
   -d "$(jq -nc --argjson r "$REV" '{expected_revision: $r, reason: "suspected compromise"}')"
 ```
 
-コンソールのセッション一覧に表示される開いたセッションは、行の末尾の **管理者による終了** を押して理由を入力して止めます。一覧に表示されない共有範囲外のセッションは、ワークスペースの管理者がログインセッションで `POST /v1/admin/sessions/{id}/terminate`（`{"expected_revision": …, "justification": "…"}`）を呼びます。API key は拒否されます。どちらで止めても、依頼者はそのセッションを再開できません。一つのエージェントの複数のセッションが疑わしいときは、[エージェントの緊急停止](/agents/create#emergency-stop)でそのエージェントのセッションをまとめて止め、新しいセッションも受け付けないようにします。revision は `POST /v1/sessions/{id}/audit-read` が返すセッション詳細から読みます（[共有範囲外のセッション](/run-server/self-hosting/users-and-keys#7-공유-범위-밖의-세션)）。
+コンソールのセッション一覧に表示される開いたセッションは、行の末尾の **管理者による終了** を押して理由を入力して止めます。一覧に表示されない共有範囲外のセッションは、管理者のコンソールのログイン専用の経路 `POST /v1/admin/sessions/{id}/terminate`（`{"expected_revision": …, "justification": "…"}`）で止めます。API key とスクリプトは拒否されます。どちらで止めても、依頼者はそのセッションを再開できません。一つのエージェントの複数のセッションが疑わしいときは、[エージェントの緊急停止](/agents/create#emergency-stop)でそのエージェントのセッションをまとめて止め、新しいセッションも受け付けないようにします。revision は `POST /v1/sessions/{id}/audit-read` が返すセッション詳細から読みます。監査閲覧の画面は準備中で、それまでは例外として admin のログインセッションで API を呼びます（[共有範囲外のセッション](/run-server/self-hosting/users-and-keys#7-공유-범위-밖의-세션)）。
 
 ### 2. 実行権限の取り消し [#2-실행-권한-회수]
 
@@ -55,7 +55,7 @@ kubectl -n werft exec deploy/werft-api -c api -- \
 
 セッションが使った接続と資格を取り上げます。以下はすべて人のログインセッションで行い、API key ではできません。許可アドレスはワークスペースの owner と管理者、MCP サーバーとメンバーは管理者、キーの取り消しはその種類のキーを発行できる人が行います。コンソールでは、左メニューの **ワークスペース** グループにある **メンバー**（`/members`）と **ワークスペース設定**（`/settings/workspace`）を使い、個人キーは **個人設定** の **API キー**（`/settings/api-keys`）で取り消します。
 
-| 切るもの | コンソール | API | 効果 |
+| 切るもの | コンソール | 画面が呼ぶ経路（参考） | 効果 |
 | --- | --- | --- | --- |
 | 許可アドレス | 接続・ツール › **外部接続先** (`/settings/workspace/network-access`) | `DELETE /v1/workspace/egress-destinations/{id}` | 次の新しい接続から拒否（長くても 5 秒後）。すでに開いている接続は 30 秒ごとに問い直されて切れる |
 | ワークスペース MCP サーバーの資格 | 接続・ツール › **MCP サーバー** (`/settings/workspace/mcp-servers`) | `POST /v1/workspace/mcp-servers/{id}/disconnect` | 保存したトークンを消し、認可サーバーに取り消しを依頼。エージェントの次の呼び出しから拒否 |
@@ -63,7 +63,7 @@ kubectl -n werft exec deploy/werft-api -c api -- \
 | API key | **API キー** または **組織管理キー** 画面の **取り消し** | `DELETE /v1/api-keys/{id}` | そのキーの次のリクエストから拒否。動いていたセッションは止まらないので手順 1・2 が先 |
 | 人 | **メンバー** 画面 | `POST /v1/members/{user_id}/disable` | その人のログイン、個人キー、Slack 連携を一度に取り上げる |
 
-セッションを始めたキーは、管理一覧 `GET /v1/admin/sessions` の `created_by_api_key_id` で探します。運用者は checkout から `scripts/test-ops.sh key revoke <key_id>` でも取り消せます（[取り消しの連絡と実行権限](/run-server/self-hosting/users-and-keys#3-폐기-연락과-실행-권한)）。許可アドレスと MCP ツールの詳しい規則は [許可アドレス](/agents/network-access) と [ワークスペース MCP サーバー](/agents/permissions#workspace-mcp-servers) を見ます。
+セッションを始めたキーは、管理一覧 `GET /v1/admin/sessions` の `created_by_api_key_id` で探します（管理一覧の画面は準備中で、それまでは例外として admin のログインセッションで API を呼びます）。運用者は checkout から `scripts/test-ops.sh key revoke <key_id>` でも取り消せます（[取り消しの連絡と実行権限](/run-server/self-hosting/users-and-keys#3-폐기-연락과-실행-권한)）。許可アドレスと MCP ツールの詳しい規則は [許可アドレス](/agents/network-access) と [ワークスペース MCP サーバー](/agents/permissions#workspace-mcp-servers) を見ます。
 
 ### 4. 記録を集める [#4-기록-모으기]
 
@@ -75,6 +75,8 @@ kubectl -n werft exec deploy/werft-api -c api -- \
 | ツール呼び出し | `GET /v1/sessions/{id}/turns`、`GET /v1/sessions/{id}/turns/{turn_id}/tool-calls` | turn ごとのツール名、種類、対象、失敗かどうか。`run` の対象はコマンド名だけ。`tool-calls` はログインセッションで読み、API キーは拒否される |
 | 許可された接続 | egress proxy ログの `Egress allowed` 行 | 接続が開いたあとの 1 行。host、port、接続したアドレスと `session_id`・`attempt_id`。持ち主を突き止められないと `session_id` はなく `identity_missing` だけが残る |
 | ワークスペースの許可で開いた接続 | `Egress allowed by the workspace` 行 | 許可アドレスで開いた接続にだけ加わる行。host、port、接続したアドレス、scope。`session_id` はないので、同じ接続の `Egress allowed` 行と時刻・host で合わせる |
+| 許可された接続の回数とバイト数 | 接続記録（DB のテーブル `egress_accesses`）。セッションの分は `GET /v1/sessions/{id}/egress-accesses` で読めます。セッションを読めない場合は 404、読めても admin かそのセッションの agent の admin（`egress_access.read`）でなければ 403 で、API key は拒否されます。ターンごと、経路（`route`）ごと、アドレス（host と port）ごとに 1 行で、ターンの外の clone などは `turn_id` が null になり、古いものから順にページ単位で返ります。各行に接続数（`connections`）と送受信したバイト数（`bytes_sent`・`bytes_received`）があります。同じアドレスの行がターンの数だけ出るので、合計は読む側で足します。`route` クエリで経路を 1 つだけ選べます | ワークスペースが許可したアドレスへの一般接続の接続数と、送受信したバイト数。セッションの token を載せたリクエストだけを数える。egress proxy が 5 秒ごとに authorizer の `POST /egress-accesses` へ送る |
+| 届かなかった回数とバイト数 | egress proxy ログの `Egress access counts dropped`、`Egress access counts not taken; sent again`、`Egress access counts not sent at stop` 行 | 順に、authorizer が `400`・`404`・`413` と答えて捨てた分（`404` は一度だけ記録する）、受け取られず送り直している分（失敗が続いても一度だけ記録する）、proxy の停止時に残っていた分。捨てた分と残った分は接続記録にない |
 | ログ上の拒否された接続 | `Egress denied` 行 | host、port、拒否の理由。`session_id` はないので時刻と host で合わせる |
 | 名前が引けなかった接続 | `Egress lookup failed`（DNS が名前を引けず拒否）、`Egress lookup timed out`（問い合わせが時間内に終わらない）行 | host、port、理由。`session_id` はないので時刻と host で合わせる |
 | 途中で切られた接続 | `Egress cut` 行 | 開いていた接続をワークスペースがもう許可しなくなり、切った。host、port、理由。`session_id` はないので時刻と host で合わせる |
@@ -93,7 +95,7 @@ SESSION='<suspect-session-id>'
 PROXY_CONTAINER='<egress-proxy-container-id-from-this-installation>'
 docker logs --since 24h "$PROXY_CONTAINER" > egress-proxy.log 2>&1
 grep "\"session_id\":\"$SESSION\"" egress-proxy.log > egress-allowed-session.log
-grep -E '"Egress (denied|lookup failed|lookup timed out|allowed by the workspace|cut: the workspace no longer allows it)"' egress-proxy.log > egress-no-session.log
+grep -E '"Egress (denied|lookup failed|lookup timed out|allowed by the workspace|cut: the workspace no longer allows it|access counts dropped|access counts not taken; sent again|access counts not sent at stop)"' egress-proxy.log > egress-no-session.log
 ```
 
 ```bash
@@ -123,12 +125,12 @@ curl -sS -X POST "$API/v1/sessions/$SESSION/recovery-decisions" \
   -d "$(jq -nc --argjson r "$REV" '{decision: "close", expected_revision: $r, reason: "suspected compromise"}')"
 ```
 
-終了後に `stopped` で保存点から再開できるセッションは `close` ですぐ閉じます。動いていた turn が `outcome_unknown` になって `recovery_required` のセッションや、再開できない `stopped` セッションは `409 RECOVERY_REQUIRED` を受け、終了がまだ終わっていない `stopping` セッションは `409 SESSION_STOPPED` を受けます。3 つとも復旧決定 `close` を送ります（復旧決定 `close` は `stopping` も受けます）。共有範囲外のセッションはワークスペースの管理者が `POST /v1/admin/sessions/{id}/recovery-decisions` で同じ決定を送ります。
+終了後に `stopped` で保存点から再開できるセッションは `close` ですぐ閉じます。動いていた turn が `outcome_unknown` になって `recovery_required` のセッションや、再開できない `stopped` セッションは `409 RECOVERY_REQUIRED` を受け、終了がまだ終わっていない `stopping` セッションは `409 SESSION_STOPPED` を受けます。3 つとも復旧決定 `close` を送ります（復旧決定 `close` は `stopping` も受けます）。共有範囲外のセッションはワークスペースの管理者が `POST /v1/admin/sessions/{id}/recovery-decisions` で同じ決定を送ります（管理復旧の画面は準備中で、それまでは例外として admin のログインセッションで API を呼びます）。
 
 API key がなければ、運用者が [API key なしでセッションを閉じる](/run-server/self-hosting/recover#api-key-없이-세션-내리기) の `admin close-session` を使えますが、このコマンドが閉じるのは `active`・`paused` のセッションと、再開できる `stopped` セッションだけです。`recovery_required` のセッションと、再開できない `stopped` セッションには `needs a recovery decision, not a close` を出力し、終了コード 1 で終わります。キーなしでそうしたセッションを閉じる道は 2 つです。
 
 - `recovery_required` のセッション: コンソールの **セッションを終了** ボタン（ログインセッション）で終了をもう一度送ります。`recovery_required` のセッションに送った終了は、復旧決定 `close` と同じようにセッションを閉じます。
-- それ以外のセッション（再開できない `stopped`、`stopping`）: ワークスペースの管理者がログインセッションで `POST /v1/admin/sessions/{id}/recovery-decisions` に `{"decision": "close", …}` を送ります。
+- それ以外のセッション（再開できない `stopped`、`stopping`）: 管理復旧の画面は準備中で、それまでは例外として、ワークスペースの管理者がログインセッションで `POST /v1/admin/sessions/{id}/recovery-decisions` に `{"decision": "close", …}` を送ります（API key とスクリプトは拒否されます）。
 
 そのあと同じ作業を新しいセッションで始めます。新しいセッションは新しい作業ボリュームで始まり、リポジトリを最初から clone します。終了と取り消しはすでに行った push を戻さないため、新しいセッションを始める前にその branch に入った commit をリポジトリで確かめます。
 

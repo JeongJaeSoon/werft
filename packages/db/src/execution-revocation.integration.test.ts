@@ -1,10 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import type { WorkerScope } from "@werft-ai/contracts";
 import {
-  createWorkerGateway,
   hashWorkerToken,
   type WorkerGateway,
-  WorkerGatewayError,
   type WorkerPrincipal,
 } from "@werft-ai/platform";
 import {
@@ -18,7 +15,7 @@ import { Pool, type PoolClient } from "pg";
 import {
   createPostgresSchedulerStore,
   createPostgresSessionControl,
-  createPostgresWorkerUnitOfWork,
+  createSessionUnitOfWorkWithoutSurface as createPostgresSessionUnitOfWork,
 } from "./index.ts";
 import * as schema from "./schema.ts";
 import {
@@ -41,18 +38,25 @@ import {
   restoreExecutionAtomic,
   revokeExecutionAtomic,
 } from "./sessions/execution-revocation.ts";
-import { createPostgresSessionUnitOfWork } from "./sessions/postgres-unit-of-work.ts";
+import {
+  gatewayFailure as failure,
+  TEST_WORKER_OPTIONS,
+  testWorkerGateway,
+  workerOf,
+} from "./testing/gateway.ts";
 import {
   confirmExecutionGone,
   launchSession,
+  planLaunchFor,
   TEST_QUEUE,
   waitingIds,
 } from "./testing/launches.ts";
 import {
-  fixtureRelease,
-  TEST_MODEL,
-  testSessionCatalog,
-} from "./testing/spec-pins.ts";
+  partitionedSession,
+  receiptRow as readReceipt,
+  sessionRow as readSession,
+} from "./testing/sessions.ts";
+import { sampleAppSessionCatalog } from "./testing/spec-pins.ts";
 
 const integration = testDatabaseUrl() ? describe : describe.skip;
 
@@ -71,38 +75,8 @@ integration("execution Grant revocation on PostgreSQL", () => {
     database = await createTempDatabase({ prefix: "revoke_it" });
     pool = new Pool({ connectionString: database.url, max: 16 });
     db = drizzle(pool, { schema });
-    gateway = createWorkerGateway({
-      work: createPostgresWorkerUnitOfWork(db),
-      catalog: testSessionCatalog({
-        provider: {
-          kind: "litellm",
-          endpoint: "https://litellm.invalid",
-          auth: {
-            kind: "api_key",
-            value: "catalog-provider-key",
-            ref: { stored: "connection:test-connection" },
-          },
-        },
-        models: ["claude-sonnet-5"],
-        repositories: {
-          "sample-app": {
-            url: "https://example.invalid/app.git",
-            branch: "main",
-            auth: { kind: "github_app", registered: true },
-          },
-        },
-      }),
-      checkpoints: {
-        async verify() {
-          return { status: "verified" };
-        },
-      },
-      options: {
-        sessionBudget: { costUsd: 1_000, tokens: null },
-        leaseTtlMs: LEASE_TTL_MS,
-        now,
-        sleep: async () => {},
-      },
+    gateway = testWorkerGateway(db, sampleAppSessionCatalog(), {
+      options: { ...TEST_WORKER_OPTIONS, leaseTtlMs: LEASE_TTL_MS, now },
     });
   }, 60_000);
 
@@ -127,30 +101,10 @@ integration("execution Grant revocation on PostgreSQL", () => {
 
   async function queuedSession(partition: string) {
     const ownerId = crypto.randomUUID();
-    const result = await inputs().acceptInputAtomic({
-      limits: { storageLimitBytes: 1e15 },
+    const session_id = await partitionedSession(db, partition, {
       principal: { ownerId },
-      idempotencyKey: crypto.randomUUID(),
-      payloadHash: crypto.randomUUID(),
-      agentReleaseId: await fixtureRelease(db),
-      model: TEST_MODEL,
-      repository: {
-        id: "sample-app",
-        url: "https://example.invalid/app.git",
-        branch: "main",
-      },
-      message: "first input",
     });
-    if (result.outcome !== "accepted") throw new Error(result.outcome);
-    await db
-      .update(sessions)
-      .set({ partition })
-      .where(eq(sessions.id, result.response.session_id));
-    await db
-      .update(unassignedSessions)
-      .set({ partition })
-      .where(eq(unassignedSessions.sessionId, result.response.session_id));
-    return { ...result.response, ownerId, partition };
+    return { session_id, ownerId, partition };
   }
 
   function launch(sessionId: string) {
@@ -170,42 +124,11 @@ integration("execution Grant revocation on PostgreSQL", () => {
   }
   type Claimed = Awaited<ReturnType<typeof claim>>;
 
-  function scopeOf(
-    claimed: Claimed,
-    turnId: string | null = null,
-  ): WorkerScope {
-    return {
-      session_id: claimed.session_id,
-      turn_id: turnId,
-      attempt_id: claimed.attempt_id,
-      lease_epoch: claimed.lease_epoch,
-      execution_generation: claimed.execution_generation,
-      auth_revision: claimed.auth_revision,
-    };
-  }
-
-  function principalOf(claimed: Claimed): WorkerPrincipal {
-    return {
-      kind: "session",
-      attemptId: claimed.attempt_id,
-      sessionId: claimed.session_id,
-      leaseEpoch: claimed.lease_epoch,
-      executionGeneration: claimed.execution_generation,
-      authRevision: claimed.auth_revision,
-    };
-  }
-
-  async function failure(work: Promise<unknown>) {
-    try {
-      await work;
-    } catch (error) {
-      if (error instanceof WorkerGatewayError) {
-        return { status: error.status, code: error.code };
-      }
-      throw error;
-    }
-    throw new Error("expected the call to fail");
-  }
+  const scopeOf = (claimed: Claimed, turnId: string | null = null) => ({
+    ...workerOf(claimed, "").scope,
+    turn_id: turnId,
+  });
+  const principalOf = (claimed: Claimed) => workerOf(claimed, "").principal;
 
   /** A bound session with turn 1 delivered to its worker. */
   async function running(name: string) {
@@ -220,17 +143,8 @@ integration("execution Grant revocation on PostgreSQL", () => {
     return { session, launch: l, claimed };
   }
 
-  async function sessionRow(id: string) {
-    const [row] = await db.select().from(sessions).where(eq(sessions.id, id));
-    if (!row) throw new Error("session vanished");
-    return row;
-  }
-
-  async function receiptRow(id: string) {
-    const [row] = await db.select().from(receipts).where(eq(receipts.id, id));
-    if (!row) throw new Error("receipt vanished");
-    return row;
-  }
+  const sessionRow = (id: string) => readSession(db, id);
+  const receiptRow = (id: string) => readReceipt(db, id);
 
   async function turnStatuses(sessionId: string) {
     return db
@@ -559,6 +473,8 @@ integration("execution Grant revocation on PostgreSQL", () => {
         signaledAt: clock,
       })
       .onConflictDoNothing();
+    // Planned to launch, so the revocation is the only reason it is left out.
+    await planLaunchFor(db, session.session_id);
     const demand = await store().inspectDemand({ limit: 1_000 });
     expect(waitingIds(demand)).not.toContain(session.session_id);
     expect(

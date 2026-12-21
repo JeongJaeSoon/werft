@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
+  copyFileSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
@@ -9,6 +10,8 @@ import {
 } from "node:fs";
 import { availableParallelism, tmpdir } from "node:os";
 import { join } from "node:path";
+import { changedFiles, plan, select, testRun } from "../scripts/changed.ts";
+import { workspaces } from "../scripts/typecheck.ts";
 
 type Step = {
   id?: string;
@@ -447,6 +450,7 @@ describe("scripts/typecheck.ts as a command", () => {
   const typecheck = (dir: string, ...args: string[]) =>
     Bun.spawnSync([process.execPath, "scripts/typecheck.ts", ...args], {
       cwd: dir,
+      env: { ...process.env, CI: "" },
     });
 
   test("exits 0 when every target passes and 1 when one fails", () => {
@@ -454,9 +458,25 @@ describe("scripts/typecheck.ts as a command", () => {
     try {
       const passed = typecheck(dir);
       expect(passed.stdout.toString()).toContain(
-        `5 typecheck targets, ${availableParallelism()} at a time`,
+        "5 typecheck targets, 3 at a time",
       );
       expect(passed.exitCode).toBe(0);
+      // CI runs one per CPU.
+      const ci = Bun.spawnSync([process.execPath, "scripts/typecheck.ts"], {
+        cwd: dir,
+        env: { ...process.env, CI: "true" },
+      });
+      expect(ci.stdout.toString()).toContain(
+        `5 typecheck targets, ${availableParallelism()} at a time`,
+      );
+      // CI="false" is not CI.
+      const notCi = Bun.spawnSync([process.execPath, "scripts/typecheck.ts"], {
+        cwd: dir,
+        env: { ...process.env, CI: "false" },
+      });
+      expect(notCi.stdout.toString()).toContain(
+        "5 typecheck targets, 3 at a time",
+      );
       writeFileSync(
         join(dir, "packages/db/package.json"),
         JSON.stringify({ scripts: { typecheck: "echo db-broke; exit 2" } }),
@@ -566,11 +586,8 @@ test("required check only accepts verified product or documentation results", ()
     "integration-domain",
     "docs-checks",
     "docs",
-    "ui-pack",
-    "sdk-pack-smoke",
     "workspace-quota",
     "helm-chart",
-    "k8s-smoke",
     "pages",
   ]);
   expect(job?.if).toMatch(/^always\(\)/);
@@ -673,13 +690,13 @@ test("required check only accepts verified product or documentation results", ()
 
 const plannedConsumers = [
   "helm-chart",
-  "k8s-smoke",
   "docs",
   "pages",
-  "ui-pack",
-  "sdk-pack-smoke",
   "workspace-quota",
 ] as const;
+
+// The heavy jobs `integration` holds to the plan; `check` does not wait for them.
+const heavyConsumers = ["k8s-smoke", "sdk-pack-smoke", "ui-pack"] as const;
 
 function productNeeds() {
   return {
@@ -789,18 +806,15 @@ test.each(plannedConsumers)(
   },
 );
 
-test.each(["helm", "k8s", "sdk_pack", "site", "product", "ui_pack"])(
+test.each(["helm", "site", "product"])(
   "the %s plan accepts only explicit boolean strings",
   (flag) => {
     for (const value of ["", "TRUE", "unknown", true, false, null, undefined]) {
       const needs = productNeeds();
       const consumers = {
         helm: ["helm-chart"],
-        k8s: ["k8s-smoke"],
-        sdk_pack: ["sdk-pack-smoke"],
         site: ["docs", "pages"],
         product: ["workspace-quota"],
-        ui_pack: ["ui-pack"],
       } as const;
       for (const job of consumers[flag as keyof typeof consumers])
         needs[job].result = "skipped";
@@ -909,6 +923,9 @@ test("required integration never treats an unplanned skip as success", () => {
     "e2e-gate",
     "conformance",
     "quickstart-gate",
+    "k8s-smoke",
+    "sdk-pack-smoke",
+    "ui-pack",
   ]);
   expect(job?.if).toMatch(/^always\(\)/);
   expect(job?.steps.find((s) => s.id === "verdict")?.env?.RESULT).toBe(
@@ -946,6 +963,72 @@ test("required integration never treats an unplanned skip as success", () => {
   expect(verdict("integration", { ...docs, DOCS_ONLY: "" })).not.toBe(0);
   expect(verdict("integration", { ...docs, RESULT: "failure" })).not.toBe(0);
 });
+
+function heavyVerdict(needs: unknown, only = "all") {
+  return verdict(
+    "integration",
+    { RESULTS: JSON.stringify(needs), ONLY: only },
+    "heavy-results",
+  );
+}
+
+const planKey = {
+  "k8s-smoke": "k8s",
+  "sdk-pack-smoke": "sdk_pack",
+  "ui-pack": "ui_pack",
+} as const;
+
+test("heavy results bind named jobs to the plan and selection", () => {
+  const step = workflow.jobs.integration?.steps.find(
+    (s) => s.id === "heavy-results",
+  );
+  expect(step?.if).toBe("!cancelled()");
+  expect(step?.env).toEqual({
+    RESULTS: `\${{ toJSON(needs) }}`,
+    ONLY: `\${{ github.event.inputs.only || 'all' }}`,
+  });
+});
+
+test.each(heavyConsumers)(
+  "integration holds %s to the plan: a planned run must succeed, an omitted one must skip",
+  (job) => {
+    const flag = planKey[job];
+    const needs = (plan: string, result: string | null | undefined) => ({
+      changes: {
+        result: "success",
+        outputs: {
+          k8s: "false",
+          sdk_pack: "false",
+          ui_pack: "false",
+          [flag]: plan,
+        },
+      },
+      "k8s-smoke": { result: "skipped" },
+      "sdk-pack-smoke": { result: "skipped" },
+      "ui-pack": { result: "skipped" },
+      [job]: result === undefined ? undefined : { result },
+    });
+    expect(heavyVerdict(needs("true", "success"))).toBe(0);
+    expect(heavyVerdict(needs("false", "skipped"))).toBe(0);
+    for (const result of [
+      "skipped",
+      "failure",
+      "cancelled",
+      "",
+      null,
+      undefined,
+    ])
+      expect(heavyVerdict(needs("true", result))).not.toBe(0);
+    for (const result of ["success", "failure", "cancelled"])
+      expect(heavyVerdict(needs("false", result))).not.toBe(0);
+    // An `only` other than all or integration plans no heavy job at all.
+    expect(heavyVerdict(needs("true", "skipped"), "k8s-smoke")).not.toBe(0);
+    expect(heavyVerdict(needs("true", "success"), "integration")).not.toBe(0);
+    expect(heavyVerdict(needs("true", "skipped"), "integration")).toBe(0);
+    for (const value of ["", "TRUE", "unknown"])
+      expect(heavyVerdict(needs(value, "skipped"))).not.toBe(0);
+  },
+);
 
 /** The integration verdict's list of every domain, as its step sets it. */
 function integrationDomains() {
@@ -1414,6 +1497,7 @@ test("the required e2e and quickstart names are gate jobs of this workflow, neve
   }
   expect(workflow.jobs.integration?.steps.map((s) => s.id)).toEqual([
     "verdict",
+    "heavy-results",
     "cancelled",
   ]);
 });
@@ -2402,5 +2486,318 @@ describe("scripts/bun-install.sh", () => {
     expect(result.calls).toEqual([
       "15 install --frozen-lockfile --filter ./apps/web",
     ]);
+  });
+});
+
+describe("scripts/changed.ts select", () => {
+  const pkg = (dir: string, deps: string[] = []) => ({
+    dir,
+    name: `@x/${dir.split("/").pop()}`,
+    deps,
+    scripts: {},
+  });
+  const packages = [
+    pkg("packages/core"),
+    pkg("packages/db", ["@x/core"]),
+    pkg("apps/web", ["@x/db"]),
+    pkg("apps/docs"),
+  ];
+
+  test("a changed package selects the packages that depend on it, through other packages", () => {
+    const picked = select(["packages/core/src/a.ts"], packages);
+    expect([...picked.changed]).toEqual(["packages/core"]);
+    expect([...picked.affected].sort()).toEqual([
+      "apps/web",
+      "packages/core",
+      "packages/db",
+    ]);
+  });
+
+  test("root configuration selects everything, other repository files only the loose flag", () => {
+    expect(select(["bun.lock"], packages).all).toBe(true);
+    expect(select(["tsconfig.base.json"], packages).all).toBe(true);
+    expect(select(["packages/db/package.json"], packages).all).toBe(false);
+    expect(select(["scripts/a.ts"], packages).loose).toBe(true);
+    expect(select(["docs/a.md"], packages).loose).toBe(false);
+  });
+
+  test("a dependency of any kind makes the package depend on it", () => {
+    const dir = mkdtempSync(join(tmpdir(), "changed-deps-"));
+    try {
+      const write = (path: string, body: object) => {
+        mkdirSync(join(dir, path), { recursive: true });
+        writeFileSync(join(dir, path, "package.json"), JSON.stringify(body));
+      };
+      write(".", { workspaces: ["packages/*"] });
+      write("packages/a", { name: "@x/a" });
+      write("packages/d", { name: "@x/d", dependencies: { "@x/a": "1" } });
+      write("packages/v", { name: "@x/v", devDependencies: { "@x/a": "1" } });
+      write("packages/p", { name: "@x/p", peerDependencies: { "@x/a": "1" } });
+      write("packages/n", { name: "@x/n" });
+      const picked = select(["packages/a/x.ts"], workspaces(dir));
+      expect([...picked.affected].sort()).toEqual([
+        "packages/a",
+        "packages/d",
+        "packages/p",
+        "packages/v",
+      ]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("scripts/changed.ts changedFiles", () => {
+  test("reads the diff from the merge base, then the untracked files", () => {
+    const calls: string[] = [];
+    const files = changedFiles((...args) => {
+      calls.push(args.join(" "));
+      if (args[0] === "merge-base") return ["abc123"];
+      return args[0] === "diff" ? ["a.ts"] : ["new.ts"];
+    });
+    expect(files).toEqual(["a.ts", "new.ts"]);
+    expect(calls).toEqual([
+      "merge-base origin/main HEAD",
+      "diff --name-only abc123",
+      "ls-files --others --exclude-standard",
+    ]);
+  });
+});
+
+describe("scripts/changed.ts testRun", () => {
+  test("skips integration files and blanks the database URL", () => {
+    const run = testRun(["packages/core/"], {
+      QUEUE_DATABASE_URL: "postgres://elsewhere",
+      KEEP: "1",
+    });
+    expect(run.argv).toEqual([
+      "bun",
+      "test",
+      "packages/core/",
+      "--path-ignore-patterns=**/*.integration.test.ts",
+    ]);
+    expect(run.env.QUEUE_DATABASE_URL).toBe("");
+    expect(run.env.KEEP).toBe("1");
+  });
+});
+
+describe("scripts/changed.ts plan", () => {
+  const pkg = (dir: string, deps: string[] = []) => ({
+    dir,
+    name: dir,
+    deps,
+    scripts: {},
+  });
+  const packages = [
+    pkg("packages/core"),
+    pkg("packages/db", ["packages/core"]),
+    pkg("apps/web", ["packages/db"]),
+    pkg("apps/docs"),
+  ];
+  const target = (name: string) => ({ name, cwd: name, command: ["tsc"] });
+  const targets = [
+    "packages/core",
+    "packages/db",
+    "apps/web",
+    "apps/docs",
+    "root",
+    "tests",
+  ].map(target);
+  const suite = () => [
+    "packages/core/a.test.ts",
+    "packages/core/b.integration.test.ts",
+    "packages/db/only.integration.test.ts",
+    "apps/web/w.test.ts",
+    "tests/t.test.ts",
+    "examples/e/e.test.ts",
+  ];
+  const names = (made: ReturnType<typeof plan>) =>
+    made.run === "typecheck" ? made.targets.map(({ name }) => name) : [];
+
+  test("typecheck with no changed file stops with exit 0 and a message", () => {
+    expect(plan("typecheck", [], packages, targets, suite)).toEqual({
+      run: "stop",
+      message: "no typecheck target changed",
+    });
+  });
+
+  test("typecheck takes the dependents, and root and tests only when something changed", () => {
+    expect(
+      names(plan("typecheck", ["packages/db/a.ts"], packages, targets, suite)),
+    ).toEqual(["packages/db", "apps/web", "root", "tests"]);
+    expect(
+      names(plan("typecheck", ["apps/docs/a.ts"], packages, targets, suite)),
+    ).toEqual(["apps/docs", "root", "tests"]);
+  });
+
+  test("a TypeScript file outside every package reaches root and tests only", () => {
+    expect(
+      names(plan("typecheck", ["scripts/a.ts"], packages, targets, suite)),
+    ).toEqual(["root", "tests"]);
+    expect(plan("typecheck", ["docs/a.md"], packages, targets, suite).run).toBe(
+      "stop",
+    );
+  });
+
+  test("a root configuration file takes every typecheck target", () => {
+    const made = plan("typecheck", ["bun.lock"], packages, targets, suite);
+    expect(names(made)).toEqual(targets.map(({ name }) => name));
+    expect(made.run === "typecheck" && made.label).toBe(
+      "a root config changed, 6 typecheck targets",
+    );
+  });
+
+  test("the test files are listed only when tests are picked", () => {
+    const calls: string[] = [];
+    const counted = (mode: "typecheck" | "test") => {
+      plan(mode, ["packages/core/a.ts"], packages, targets, () => {
+        calls.push(mode);
+        return suite();
+      });
+    };
+    counted("typecheck");
+    expect(calls).toEqual([]);
+    counted("test");
+    expect(calls).toEqual(["test"]);
+  });
+
+  test("test takes only the changed packages, not their dependents", () => {
+    expect(
+      plan("test", ["packages/core/a.ts"], packages, targets, suite),
+    ).toEqual({ run: "test", filters: ["packages/core/"] });
+  });
+
+  test("test adds tests/ and examples/ only when a file there changed", () => {
+    expect(
+      plan(
+        "test",
+        ["tests/t.test.ts", "examples/e/e.ts", "packages/core/a.ts"],
+        packages,
+        targets,
+        suite,
+      ),
+    ).toEqual({
+      run: "test",
+      filters: ["packages/core/", "tests/", "examples/"],
+    });
+    expect(plan("test", ["tests/t.test.ts"], packages, targets, suite)).toEqual(
+      { run: "test", filters: ["tests/"] },
+    );
+  });
+
+  test("a root configuration file tests the four folders", () => {
+    expect(plan("test", ["package.json"], packages, targets, suite)).toEqual({
+      run: "test",
+      filters: ["tests", "packages", "apps", "examples"],
+    });
+  });
+
+  test("test stops when no filter or no non-integration file is left", () => {
+    const none = {
+      run: "stop",
+      message: "no test file in the changed packages",
+    };
+    expect(plan("test", ["docs/a.md"], packages, targets, suite)).toEqual(none);
+    // packages/db holds integration files only; bun would exit 1 on zero tests.
+    expect(
+      plan("test", ["packages/db/a.ts"], packages, targets, suite),
+    ).toEqual(none);
+    expect(plan("test", ["apps/docs/a.ts"], packages, targets, suite)).toEqual(
+      none,
+    );
+  });
+});
+
+describe("scripts/changed.ts as a command", () => {
+  const changed = (...args: string[]) =>
+    Bun.spawnSync([process.execPath, "scripts/changed.ts", ...args], {
+      cwd: join(import.meta.dir, ".."),
+      env: { ...process.env, QUEUE_DATABASE_URL: "" },
+    });
+
+  test("an unknown mode prints the usage and exits 2", () => {
+    const result = changed("nope");
+    expect(result.exitCode).toBe(2);
+    expect(result.stderr.toString()).toContain("usage:");
+  });
+
+  test("without origin/main it asks for a fetch and exits 2", () => {
+    // The script finds its repository from its own location, so run a copy
+    // inside a throwaway repository that has no remote.
+    const dir = mkdtempSync(join(tmpdir(), "changed-no-origin-"));
+    try {
+      const repo = join(import.meta.dir, "..");
+      for (const file of [
+        "scripts/changed.ts",
+        "scripts/typecheck.ts",
+        ".github/scripts/test-files.ts",
+      ]) {
+        mkdirSync(join(dir, file, ".."), { recursive: true });
+        copyFileSync(join(repo, file), join(dir, file));
+      }
+      expect(Bun.spawnSync(["git", "init", "-q"], { cwd: dir }).exitCode).toBe(
+        0,
+      );
+      const result = Bun.spawnSync(
+        [process.execPath, "scripts/changed.ts", "typecheck"],
+        { cwd: dir },
+      );
+      expect(result.exitCode).toBe(2);
+      expect(result.stderr.toString()).toContain("git fetch origin main");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("test runs the test file of a changed package", () => {
+    const dir = mkdtempSync(join(tmpdir(), "changed-test-run-"));
+    try {
+      const repo = join(import.meta.dir, "..");
+      for (const file of [
+        "scripts/changed.ts",
+        "scripts/typecheck.ts",
+        ".github/scripts/test-files.ts",
+      ]) {
+        mkdirSync(join(dir, file, ".."), { recursive: true });
+        copyFileSync(join(repo, file), join(dir, file));
+      }
+      // The typecheck targets must exist even when only tests are picked.
+      const manifests: Record<string, object> = {
+        "package.json": { workspaces: ["packages/*", "apps/*"] },
+        "apps/control-host/package.json": { scripts: { typecheck: "true" } },
+        "apps/web/package.json": { scripts: { typecheck: "true" } },
+        "packages/db/package.json": { scripts: { typecheck: "true" } },
+        "packages/pkg/package.json": { name: "pkg" },
+      };
+      for (const [file, manifest] of Object.entries(manifests)) {
+        mkdirSync(join(dir, file, ".."), { recursive: true });
+        writeFileSync(join(dir, file), JSON.stringify(manifest));
+      }
+      const git = (...args: string[]) =>
+        Bun.spawnSync(
+          ["git", "-c", "user.name=t", "-c", "user.email=t@t", ...args],
+          { cwd: dir },
+        ).exitCode;
+      expect(git("init", "-q")).toBe(0);
+      expect(git("add", ".")).toBe(0);
+      expect(git("commit", "-q", "-m", "base")).toBe(0);
+      expect(git("update-ref", "refs/remotes/origin/main", "HEAD")).toBe(0);
+      // Untracked, so the package counts as changed.
+      writeFileSync(join(dir, "packages/pkg/index.ts"), "export {};\n");
+      writeFileSync(
+        join(dir, "packages/pkg/pkg.test.ts"),
+        'import { expect, test } from "bun:test";\ntest("ran", () => expect(1).toBe(1));\n',
+      );
+      const result = Bun.spawnSync(
+        [process.execPath, "scripts/changed.ts", "test"],
+        { cwd: dir, env: { ...process.env, QUEUE_DATABASE_URL: "" } },
+      );
+      const output = result.stdout.toString() + result.stderr.toString();
+      expect(output).not.toContain("no test file in the changed packages");
+      expect(output).toContain("Ran 1 test across 1 file");
+      expect(result.exitCode).toBe(0);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

@@ -229,6 +229,17 @@ export function sessionUrl(consoleOrigin: string | null, sessionId: string) {
     : new URL(`/sessions/${sessionId}`, consoleOrigin).toString();
 }
 
+export function routineUrl(
+  consoleOrigin: string,
+  agentId: string,
+  routineId: string,
+) {
+  return new URL(
+    `/agents/${agentId}/routines/${routineId}`,
+    consoleOrigin,
+  ).toString();
+}
+
 /**
  * The line a row ends with. `read` is what the store read for it, absent
  * while the agent's rollout is not `on`; a conversation's answer, which only

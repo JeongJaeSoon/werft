@@ -105,7 +105,7 @@ Unfinished states are `queued`, `running`, and `needs_input`; terminal states ar
 - **Slack channel emergency stop**: Clicking **Emergency stop** with a reason (`POST /v1/agents/{id}/slack-bindings/{binding_id}/emergency-stop`) halts that channel across all installations of the agent in the same Slack team. Active turns end `failed` (`terminal_reason: emergency_stopped`), queued input is cancelled, and checkpointed sessions pause with `pause_reason: emergency_stopped`; messages and resume return `403 FORBIDDEN`. Re-enable with a reason via `POST /v1/agents/{id}/slack-bindings/{binding_id}/reenable` (`emergency_stop_binding_id`; for private channels, current channel members verified against a cache at most 5 min old can also re-enable; API keys cannot). Resume manually afterward; the next message skips prepending (`prepend_skip_reason: emergency_stopped`).
 - **Agent emergency stop**: Stops every session of the agent the same way, not just one channel. Pending approvals and questions are cancelled too. The session screen shows that the agent was emergency-stopped and why. After an admin turns the agent on again, press **Resume** to go on ([Emergency-stop an agent](/agents/create#emergency-stop)).
 - **Admin stop**: A session an admin stopped with a reason through the icon button in the session list (named by its `aria-label`, `Admin stop: <session title>`) cannot go on. Resume and the `start_fresh` recovery decision return `403 FORBIDDEN` (`reason_code: admin_terminated`). The session screen turns off the message box and shows "An admin stopped this session. Reason: …", an `Admin stop · <time>` line, and the **New session with this agent** button. A note in the message box's place says the session cannot be resumed. To carry on, open a new session.
-- **Workspace emergency stop**: A signed-in workspace admin calls `POST /v1/workspaces/{id}/emergency-stop` with a reason. Every open session of the workspace, whatever its agent, stops the way an agent emergency stop stops it (`terminal_reason: emergency_stopped`, `pause_reason: emergency_stopped`). Approvals and questions that were waiting close with `closed_reason: workspace_emergency_stopped` (an agent stop keeps `agent_emergency_stopped`), and conversation turns and unsent Slack posts end too. While it holds, a new session answers `409 AGENT_NOT_RUNNABLE`; session messages, resume, recovery decisions and egress calls answer `403 FORBIDDEN`; each refusal carries `reason_code: workspace_stopped`, and a call already streaming is cut within 30 seconds. Turn it back on with a reason via `POST /v1/workspaces/{id}/reenable` (API keys are refused on both calls). Nothing goes on by itself afterward: a person resumes a paused session, and a cut-off turn continues only from **Continue**. The current value is `workspace.settings.kill_switch` in `GET /v1/auth/me`.
+- **Workspace emergency stop**: The screen for stopping and turning back on is not ready yet. Until then, as an exception, a signed-in workspace admin calls `POST /v1/workspaces/{id}/emergency-stop` with a reason. Every open session of the workspace, whatever its agent, stops the way an agent emergency stop stops it (`terminal_reason: emergency_stopped`, `pause_reason: emergency_stopped`). Approvals and questions that were waiting close with `closed_reason: workspace_emergency_stopped` (an agent stop keeps `agent_emergency_stopped`), and conversation turns and unsent Slack posts end too. While it holds, a new session answers `409 AGENT_NOT_RUNNABLE`; session messages, resume, recovery decisions and egress calls answer `403 FORBIDDEN`; each refusal carries `reason_code: workspace_stopped`, and a call already streaming is cut within 30 seconds. Turn it back on with a reason via `POST /v1/workspaces/{id}/reenable` (API keys are refused on both calls). Nothing goes on by itself afterward: a person resumes a paused session, and a cut-off turn continues only from **Continue**. The current value is `workspace.settings.kill_switch` in `GET /v1/auth/me`.
 
 ## Interrupting a running turn (`interrupt`)
 
@@ -200,10 +200,10 @@ Reference: [`GET /v1/sessions/{id}/usage`](/reference/http-api/sessions/getSessi
 </Tab>
 </Tabs>
 
-Period summaries (`GET /v1/usage/summary`) and personal session budgets (`GET /v1/limits?scope=me`) are HTTP-only, called from a signed-in web session (`WEB` headers from [Create](/agents/create#log-in)); API keys are refused with `403` `web_session_required`. Pass `since` as `YYYY-MM-DD` (00:00 UTC) or a timestamp with offset; omit `until` for now. Add `group_by=agent` or `group_by=user` for `groups[{id, name, session_count, run_seconds, cost_usd, cost_complete}]` (no email; non-caller `name` is `null` under `scope=me`; agentless/userless sessions use `id: null`).
+Period summaries (`GET /v1/usage/summary`) and personal session budgets (`GET /v1/limits?scope=me`) are HTTP-only, called from a signed-in web session's cookie (`$WERFT_COOKIE`; see "Before you start" in the [API guide](/reference/api-guide#before-you-start) for how to get one); API keys are refused with `403` `web_session_required`. Pass `since` as `YYYY-MM-DD` (00:00 UTC) or a timestamp with offset; omit `until` for now. Add `group_by=agent` or `group_by=user` for `groups[{id, name, session_count, run_seconds, cost_usd, cost_complete}]` (no email; non-caller `name` is `null` under `scope=me`; agentless/userless sessions use `id: null`).
 
 ```bash
-curl -sS "$API/v1/usage/summary?scope=me&since=2026-10-01&group_by=agent" "${WEB[@]}" \
+curl -sS "$API/v1/usage/summary?scope=me&since=2026-10-01&group_by=agent" -H "Cookie: $WERFT_COOKIE" \
   | jq '{session_count, cost_usd, cost_complete, groups: [.groups[] | {name, session_count, cost_usd}]}'
 ```
 
@@ -238,14 +238,7 @@ Reminders an agent sets to check a Slack thread again appear in the **Watching**
 2. Switch between **Open** and **Ended**. **Open** shows each row's **Note** (state **Watching**), **Next reminder**, **Asked by**, and **Thread** (**Slack thread** link). **Ended** shows **How it ended** (`woken`, `cancelled`, `replaced`, or `dropped`, plus reason), **Ended**, **Asked by**, and **Thread**.
 3. To cancel an open reminder, click **Turn off** on its row. Only managers of that agent (`routine.manage`) and the Werft user who originally asked can turn one off.
 
-Through the API, call these endpoints from a signed-in web session (`WEB` headers from [Create](/agents/create#log-in)); API keys are refused. `GET /v1/agents/{id}/follow-ups` filters with `state=pending` or `state=ended`, paginates with `cursor` and `next_cursor`, and includes `pending_count`. `POST /v1/agents/{id}/follow-ups/{follow_up_id}/cancel` ends the reminder as `cancelled` (`end_reason: "cancelled_by_person"`) and clears its note (an already-ended reminder is returned as is with `receipt_id: null`).
-
-```bash
-curl -sS "$API/v1/agents/$AID/follow-ups?state=pending" "${WEB[@]}" \
-  | jq '{pending_count, items: [.items[] | {id, due_at, note, withheld, url: .slack_thread.url}]}'
-curl -sS -X POST "$API/v1/agents/$AID/follow-ups/$FID/cancel" "${WEB[@]}" \
-  | jq '{state: .follow_up.state, receipt_id}'
-```
+The paths this screen calls accept only a signed-in web session; API keys are refused. `GET /v1/agents/{id}/follow-ups` filters with `state=pending` or `state=ended`, paginates with `cursor` and `next_cursor`, and includes `pending_count`. `POST /v1/agents/{id}/follow-ups/{follow_up_id}/cancel` ends the reminder as `cancelled` (`end_reason: "cancelled_by_person"`) and clears its note (an already-ended reminder is returned as is with `receipt_id: null`).
 
 ## Blocked destinations
 
@@ -259,4 +252,4 @@ Read entries via `GET /v1/sessions/{id}/egress-denials` (cursor-paginated). Only
 
 - [Waiting for approval and resuming](/sessions/waiting-and-resume): answer requests, pause, and resume
 - [Close](/sessions/close): close, terminate, and recovery decisions
-- [Usage and budgets](/usage-and-limits): team monthly budgets and run settings
+- [Usage and budgets](/usage-and-limits): agent monthly budgets and run settings

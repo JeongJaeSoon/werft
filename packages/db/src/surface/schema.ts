@@ -790,6 +790,26 @@ export const slackChannelLifecycle = pgTable(
 );
 
 /**
+ * When the daily check last looked at an agent's channel, so every replica
+ * takes the one longest unseen next, also after a restart.
+ */
+export const slackChannelKindChecks = pgTable(
+  "slack_channel_kind_checks",
+  {
+    installationId: uuid("installation_id").notNull(),
+    agentId: uuid("agent_id").notNull(),
+    channelId: text("channel_id").notNull(),
+    checkedAt: timestamp("checked_at", { withTimezone: true }).notNull(),
+  },
+  (table) => [
+    primaryKey({
+      name: "slack_channel_kind_checks_pk",
+      columns: [table.installationId, table.agentId, table.channelId],
+    }),
+  ],
+);
+
+/**
  * Temporary cache for the channel member check, kept 5 minutes
  * (`SLACK_MEMBER_CACHE_TTL_MS`): the Slack user ids `conversations.members`
  * answered and when, nothing a member wrote. A member event voids the list
@@ -1300,11 +1320,11 @@ export const slackOutbox = pgTable(
       sql`${table.status} IN ('pending', 'sending', 'sent', 'failed', 'uncertain', 'voided_by_delete')`,
     ),
     // slackOutboxChannelRefused: no row names a Slack user as its channel
-    // but an approval wait's direct message (and a model notice's, which
-    // fails at send).
+    // but an approval wait's and an agent admin's direct message (and a model
+    // notice's, which fails at send).
     check(
       "slack_outbox_channel_check",
-      sql`${table.channelId} !~ '^[UW]' OR ${table.kind} IN ('model_notice', 'approval_dm')`,
+      sql`${table.channelId} !~ '^[UW]' OR ${table.kind} IN ('model_notice', 'approval_dm', 'agent_admin_dm')`,
     ),
     check(
       "slack_outbox_user_check",

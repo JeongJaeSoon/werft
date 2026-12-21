@@ -60,6 +60,7 @@ function wiring(
     placed: 0,
     issue: [] as Parameters<ChannelIntroductionTurnIssue>[0][],
     enqueue: [] as { turn: Record<string, unknown>; how: unknown }[],
+    budget: [] as [string, string][],
   };
   const wake = createChannelIntroductionWakes({
     store: {
@@ -78,7 +79,8 @@ function wiring(
       },
     },
     budgets: {
-      async getBudgetLimit() {
+      async get(workspaceId, agentId) {
+        asked.budget.push([workspaceId, agentId]);
         if (options.budget === "none") return null;
         const stopped = options.budget === "stopped";
         return {
@@ -116,6 +118,7 @@ describe("how the Slack role's pass writes an introduction's turn", () => {
     const woke = await wake(intro, how);
     const turnId = asked.issue[0]?.turnId as ConversationTurnId;
     expect(woke).toEqual({ outcome: "queued", turnId });
+    expect(asked.budget).toEqual([[intro.workspaceId, intro.agentId]]);
     expect(asked.issue[0]).toMatchObject({
       intro: { ...intro, ...placed },
       sources: ["1.0"],
@@ -149,7 +152,7 @@ describe("how the Slack role's pass writes an introduction's turn", () => {
 
   test.each<[string, Parameters<typeof wiring>[0]]>([
     ["an agent with no release", { release: null }],
-    ["a team whose budget stopped the agent's own work", { budget: "stopped" }],
+    ["a budget that stopped the agent's own work", { budget: "stopped" }],
     [
       "a connection gone from the catalog",
       { issued: { outcome: "unavailable" } },

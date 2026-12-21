@@ -107,6 +107,7 @@ const detail: AgentRecord = {
     auto_model_migration: false,
     packages_enabled: false,
     security_level: "standard" as const,
+    docker_policy: "repository" as const,
     dm_enabled: true,
     model_migration_failure: null,
     ownerless: false,
@@ -353,7 +354,7 @@ describe("agent service", () => {
     expect(saved).toEqual([expect.objectContaining({ packagesEnabled: true })]);
   });
 
-  test("a security level above reduced is saved only where the installation prepared its runtime; a host that names none prepared none", async () => {
+  test("highest is saved only where the installation prepared its runtime, a host that names none prepared none; standard is saved anywhere", async () => {
     const saved: unknown[] = [];
     const { store } = memoryStore();
     const recording: AgentStore = {

@@ -77,6 +77,7 @@ import {
   agentSettingsKo,
 } from "./agent-settings.ts";
 import { agentSkillsEn, agentSkillsJa, agentSkillsKo } from "./agent-skills.ts";
+import { agentUsageEn, agentUsageJa, agentUsageKo } from "./agent-usage.ts";
 import { apiKeysEn, apiKeysJa, apiKeysKo } from "./api-keys.ts";
 import { auditLogEn, auditLogJa, auditLogKo } from "./audit-log.ts";
 import { authEn, authJa, authKo } from "./auth.ts";
@@ -188,6 +189,11 @@ import {
   skillRepositoryWaitKo,
 } from "./skill-repository-wait.ts";
 import { skillReviewEn, skillReviewJa, skillReviewKo } from "./skill-review.ts";
+import {
+  slackChannelKindCheckEn,
+  slackChannelKindCheckJa,
+  slackChannelKindCheckKo,
+} from "./slack-channel-kind-check.ts";
 import { teamBudgetEn, teamBudgetJa, teamBudgetKo } from "./team-budget.ts";
 import { teamsEn, teamsJa, teamsKo } from "./teams.ts";
 import { usageEn, usageJa, usageKo } from "./usage.ts";
@@ -745,6 +751,7 @@ describe("i18n", () => {
         agentOverviewKo,
         agentAdminsKo,
         agentBudgetKo,
+        agentUsageKo,
         modelsKo,
         sessionsKo,
         sessionListKo,
@@ -757,6 +764,7 @@ describe("i18n", () => {
         rosterKo,
         executionLimitsKo,
         budgetTimeZoneKo,
+        slackChannelKindCheckKo,
         auditLogKo,
         outputsKo,
         sessionTaskKo,
@@ -810,6 +818,7 @@ describe("i18n", () => {
         agentOverviewJa,
         agentAdminsJa,
         agentBudgetJa,
+        agentUsageJa,
         modelsJa,
         sessionsJa,
         sessionListJa,
@@ -822,6 +831,7 @@ describe("i18n", () => {
         rosterJa,
         executionLimitsJa,
         budgetTimeZoneJa,
+        slackChannelKindCheckJa,
         auditLogJa,
         outputsJa,
         sessionTaskJa,
@@ -875,6 +885,7 @@ describe("i18n", () => {
         agentOverviewEn,
         agentAdminsEn,
         agentBudgetEn,
+        agentUsageEn,
         modelsEn,
         sessionsEn,
         sessionListEn,
@@ -887,6 +898,7 @@ describe("i18n", () => {
         rosterEn,
         executionLimitsEn,
         budgetTimeZoneEn,
+        slackChannelKindCheckEn,
         auditLogEn,
         outputsEn,
         sessionTaskEn,

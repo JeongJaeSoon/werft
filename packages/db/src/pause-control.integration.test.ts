@@ -1,11 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { type SseEvent, sessionEventVariants } from "@werft-ai/contracts";
-import {
-  type SessionCatalog,
-  type WorkerGateway,
-  WorkerGatewayError,
-  type WorkerPrincipal,
-} from "@werft-ai/platform";
+import { type WorkerGateway, WorkerGatewayError } from "@werft-ai/platform";
 import {
   createTempDatabase,
   type TempDatabase,
@@ -18,58 +13,41 @@ import {
   createPostgresPendingRequests,
   createPostgresSessionControl,
   createPostgresSessionReader,
+  createSessionUnitOfWorkWithoutSurface as createPostgresSessionUnitOfWork,
+  createPostgresWorkerPendingStore,
 } from "./index.ts";
 import * as schema from "./schema.ts";
 import {
   attempts,
   checkpoints,
   events,
-  executions,
   queueMessages,
   receipts,
   sessions,
   turns,
   workerLaunches,
 } from "./schema.ts";
-import { createPostgresWorkerPendingStore } from "./sessions/pending-control.ts";
-import { createPostgresSessionUnitOfWork } from "./sessions/postgres-unit-of-work.ts";
 import { recordEvent } from "./sessions/session-events.ts";
 import {
+  deliverTurn,
+  finalizeTurn,
   testWorkerGateway,
   type TestWorker as Worker,
-  workerOf,
 } from "./testing/gateway.ts";
 import { confirmExecutionGone, launchSession } from "./testing/launches.ts";
 import {
+  claimLaunch,
   newPartitionedSession,
+  executionRow as readExecution,
+  receiptRow as readReceipt,
+  sessionRow as readSession,
   type PartitionedSession as Session,
 } from "./testing/sessions.ts";
-import { testSessionCatalog } from "./testing/spec-pins.ts";
+import { sampleAppSessionCatalog } from "./testing/spec-pins.ts";
 
 const integration = testDatabaseUrl() ? describe : describe.skip;
 
-const bootstrap: WorkerPrincipal = { kind: "bootstrap" };
 const MANIFEST_SHA = "c".repeat(64);
-
-const catalog: SessionCatalog = testSessionCatalog({
-  provider: {
-    kind: "litellm",
-    endpoint: "https://litellm.invalid",
-    auth: {
-      kind: "api_key",
-      value: "catalog-provider-key",
-      ref: { stored: "connection:test-connection" },
-    },
-  },
-  models: ["claude-sonnet-5"],
-  repositories: {
-    "sample-app": {
-      url: "https://example.invalid/app.git",
-      branch: "main",
-      auth: { kind: "github_app", registered: true },
-    },
-  },
-});
 
 integration("pause on PostgreSQL", () => {
   let database: TempDatabase;
@@ -81,7 +59,7 @@ integration("pause on PostgreSQL", () => {
     database = await createTempDatabase({ prefix: "pause_it" });
     pool = new Pool({ connectionString: database.url, max: 12 });
     db = drizzle(pool, { schema });
-    gateway = testWorkerGateway(db, catalog, {
+    gateway = testWorkerGateway(db, sampleAppSessionCatalog(), {
       pending: createPostgresWorkerPendingStore(db),
     });
   }, 60_000);
@@ -98,68 +76,28 @@ integration("pause on PostgreSQL", () => {
   const newSession = (name: string) => newPartitionedSession(db, name);
 
   async function claim(session: Session): Promise<Worker> {
-    const { executionId, generation, nonce } = await launchSession(db, {
-      sessionId: session.sessionId,
-    });
-    const claimed = await gateway.bootstrapClaim(bootstrap, {
-      execution_id: executionId,
-      execution_generation: generation,
-      credential: { kind: "launch_nonce", nonce },
-    });
+    const { claimed, worker } = await claimLaunch(
+      db,
+      gateway,
+      session.sessionId,
+    );
     expect(claimed.session_id).toBe(session.sessionId);
-    return workerOf(claimed, executionId);
+    return worker;
   }
 
-  async function deliver(worker: Worker): Promise<string> {
-    const next = await gateway.nextInput(worker.principal, worker.scope);
-    if (!next.input) throw new Error("no input delivered");
-    return next.input.turn_id;
-  }
+  const deliver = (worker: Worker) => deliverTurn(gateway, worker);
 
   // The turn ends with the checkpoint the worker captured at its terminal.
-  async function finalize(
+  const finalize = (
     worker: Worker,
     turnId: string,
     checkpointRevision: number | null,
-    status: "completed" | "outcome_unknown" = "completed",
-  ) {
-    return gateway.finalize(worker.principal, {
-      ...worker.scope,
-      turn_id: turnId,
-      finalize_key: `${worker.scope.attempt_id}:${turnId}`,
-      final_source_sequence: 0,
-      terminal: { status, reason: null, result: null, usage: null },
-      checkpoint:
-        checkpointRevision === null
-          ? null
-          : {
-              revision: checkpointRevision,
-              manifest_ref: `manifests/${worker.scope.session_id}/${checkpointRevision}`,
-              manifest_sha256: MANIFEST_SHA,
-            },
-    });
-  }
+    status?: "completed" | "outcome_unknown",
+  ) => finalizeTurn(gateway, worker, turnId, checkpointRevision, status);
 
-  async function sessionRow(id: string) {
-    const [row] = await db.select().from(sessions).where(eq(sessions.id, id));
-    if (!row) throw new Error("session vanished");
-    return row;
-  }
-
-  async function receiptRow(id: string) {
-    const [row] = await db.select().from(receipts).where(eq(receipts.id, id));
-    if (!row) throw new Error("receipt vanished");
-    return row;
-  }
-
-  async function executionRow(id: string) {
-    const [row] = await db
-      .select()
-      .from(executions)
-      .where(eq(executions.id, id));
-    if (!row) throw new Error("execution vanished");
-    return row;
-  }
+  const sessionRow = (id: string) => readSession(db, id);
+  const receiptRow = (id: string) => readReceipt(db, id);
+  const executionRow = (id: string) => readExecution(db, id);
 
   function pause(
     session: Session,

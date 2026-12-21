@@ -1208,6 +1208,74 @@ describe("task proposals", () => {
       expect(row.rows).toEqual([{ started_session_id: sessionId }]);
     });
 
+    test("reopen moves only its starter's proposal with no session, once, with one deny on the audit log", async () => {
+      const starter = await newUser();
+      const deny = () =>
+        ({
+          request: {
+            action: "task.spawn",
+            subject: { surface: { kind: "slack" } },
+            resource: {
+              kind: "conversation",
+              id: conversationId,
+              owner_scope: workspaceId,
+            },
+            request_id: randomUUID(),
+          },
+          decision: {
+            outcome: "deny",
+            reason_code: "repository_not_allowed",
+            effective_scopes: [],
+            policy_version: "test",
+            decision_id: randomUUID(),
+          },
+        }) as unknown as Parameters<
+          ReturnType<typeof store>["reopen"]
+        >[0]["denial"];
+      const reopen = (proposalId: TaskProposalId, by = starter) =>
+        store().reopen({ proposalId, agentId, starter: by, denial: deny() });
+
+      const id = await opened();
+      expect(await reopen(id)).toBe(false);
+      await store().startAtomic({ proposalId: id, agentId, starter });
+      expect(await reopen(id, await newUser())).toBe(false);
+      // Another agent's: the row stays, and nothing is said on the audit log
+      // (the one denial counted below is its own agent's).
+      expect(
+        await store().reopen({
+          proposalId: id,
+          agentId: randomUUID(),
+          starter,
+          denial: deny(),
+        }),
+      ).toBe(false);
+      expect(
+        (
+          await client.query("SELECT state FROM task_proposals WHERE id = $1", [
+            id,
+          ])
+        ).rows,
+      ).toEqual([{ state: "started" }]);
+      expect(await reopen(id)).toBe(true);
+      expect(await reopen(id)).toBe(false);
+
+      const sessionHeld = await opened({ sourceTs: "1700000000.000800" });
+      await store().startAtomic({ proposalId: sessionHeld, agentId, starter });
+      const { sessionId } = await newPartitionedSession(db, "reopen");
+      await store().recordSession({
+        proposalId: sessionHeld,
+        agentId,
+        sessionId: parseSessionId(sessionId),
+      });
+      expect(await reopen(sessionHeld)).toBe(false);
+
+      const denials = await client.query(
+        "SELECT reason_code FROM authz_decisions WHERE resource_id = $1",
+        [conversationId],
+      );
+      expect(denials.rows).toEqual([{ reason_code: "repository_not_allowed" }]);
+    });
+
     test("a press read on the database's clock at exactly the expiry is expired; a millisecond before it starts", async () => {
       const starter = await newUser();
       const at = await opened();

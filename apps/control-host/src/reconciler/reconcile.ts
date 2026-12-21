@@ -117,7 +117,7 @@ export async function runReconciler(input: {
     dryRun: boolean;
     limit: number;
   }): Promise<number>;
-  // Variable values an open session copied at accept and kept past retention.
+  // Variable values an open session copied at accept.
   purgeExpiredEnvStart(options: {
     dryRun: boolean;
     limit: number;

@@ -253,11 +253,31 @@ function Row({
       : messages.agentNone;
   const requester = session.created_by?.display_name ?? messages.unknown;
   const atWork = AT_WORK.has(session.status);
-  const duration = atWork
-    ? messages.inProgress
-    : session.turn_time_ms > 0
-      ? (formatDuration(session.turn_time_ms, locale) ?? messages.unknown)
-      : messages.unknown;
+  const finishedTurns =
+    session.turn_time_ms > 0
+      ? formatDuration(session.turn_time_ms, locale)
+      : undefined;
+  // The server's turn time leaves the turn running now out; a running
+  // session shows that sum with its state, and a narrow cell only the sum,
+  // the hover saying what it is.
+  const duration =
+    session.status === "running" ? (
+      finishedTurns ? (
+        <span title={t("sessionList.admin.turnTimeHint")}>
+          {finishedTurns}
+          <span className="max-xl:hidden">
+            {" · "}
+            {t("sessionList.admin.running")}
+          </span>
+        </span>
+      ) : (
+        t("sessionList.admin.running")
+      )
+    ) : atWork ? (
+      messages.inProgress
+    ) : (
+      (finishedTurns ?? messages.unknown)
+    );
   const detail = [
     admission,
     waiting && since ? formatElapsed(since, locale, now) : null,

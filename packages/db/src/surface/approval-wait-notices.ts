@@ -2,11 +2,12 @@ import { randomUUID } from "node:crypto";
 import { DEFAULT_USER_LOCALE } from "@werft-ai/contracts";
 import { approvalWaitDedupeKey } from "@werft-ai/platform";
 import { eq } from "drizzle-orm";
-import { sessionNoticeThread, userLocale } from "../access-control/index.ts";
+import { userLocale } from "../access-control/index.ts";
 import type { Database } from "../queries.ts";
 import { slackApps, slackInstallations, slackOutbox } from "../schema.ts";
 import type { ApprovalWaitNotice } from "../sessions/index.ts";
 import { wakeSlack } from "../slack-wake.ts";
+import { sessionNoticeThread } from "./action-notices.ts";
 
 /**
  * The line in the session's thread that its parked turn waits on approval,

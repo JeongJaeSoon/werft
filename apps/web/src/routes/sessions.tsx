@@ -25,22 +25,20 @@ import {
 } from "@werft-ai/core";
 import { useWerft } from "@werft-ai/react";
 import {
-  ApprovalInbox,
   type SessionActionProps,
   SessionDetail,
   type SessionDetailTab,
 } from "@werft-ai/react/blocks";
-import { ListToolbar, piledCountText } from "@werft-ai/react/components";
+import { piledCountText } from "@werft-ai/react/components";
 import {
-  AppliedFilters,
   Button,
   EmptyState,
   type ItemCountTone,
-  type ListFilterFacet,
-  ListFilters,
   Page,
-  SegmentedControl,
-  SegmentedControlItem,
+  SearchInput,
+  Tabs,
+  TabsList,
+  TabsTrigger,
   Link as TextLink,
 } from "@werft-ai/ui";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -58,6 +56,7 @@ import { NoApproverAdminsLink } from "../components/no-approver-admins-link.tsx"
 import { PrivateChannelsPending } from "../components/private-channels-pending.tsx";
 import { reasonCode } from "../components/refusal.ts";
 import { SEARCH_MAX, useSearchTerm } from "../components/search-term.ts";
+import { SelectFilter } from "../components/select-filter.tsx";
 import { StatusScreen } from "../components/status-screen.tsx";
 import { errorKey, useI18n } from "../i18n/i18n.tsx";
 import { AdminStopNotice } from "./session-admin-stop.tsx";
@@ -220,7 +219,6 @@ export function sessionSearch(search: Record<string, unknown>): SessionSearch {
 
 export function SessionsScreen() {
   const { t } = useI18n();
-  const unavailable = useUnavailable();
   // Validated again: the root route passes the raw query through, so an
   // unknown `status` still reaches this route's search.
   const address = sessionsSearch(useSearch({ from: "/authed/sessions" }));
@@ -231,15 +229,6 @@ export function SessionsScreen() {
   const q = useSearchTerm(query);
   const search = useRef<HTMLInputElement>(null);
   const counts = useSessionCounts(relation, q);
-  // Each relation's count for the tab picked, read only while the filters
-  // are open.
-  const [filtersOpen, setFiltersOpen] = useState(false);
-  const relationCounts = {
-    ...useRelationCounts(relation, q, filtersOpen),
-    [relation ?? "all"]: counts.data,
-  };
-  const filterButton = useRef<HTMLButtonElement>(null);
-  const refusal = (error: { readonly code: string }) => t(errorKey(error.code));
   // A new filter leaves `page` out, so it opens on the first page.
   const go = (next: SessionsSearch) =>
     void navigate({
@@ -286,46 +275,6 @@ export function SessionsScreen() {
     name === "cut_off"
       ? t("session.status.ownershipLost")
       : t(`sessions.status.${name}`);
-  const countIn = (response: CountSessionsResponse | undefined) =>
-    response && tabCountText(response, tab);
-  const facets: ListFilterFacet[] = [
-    {
-      id: "status",
-      label: t("sessionList.status.label"),
-      value: tab,
-      choices: [
-        {
-          value: "all",
-          label: t("sessionList.filter.all"),
-          count: counts.data && tabCountText(counts.data, "all"),
-        },
-        ...statuses.map((name) => ({
-          value: name,
-          label: statusLabel(name),
-          count: counts.data && tabCountText(counts.data, name),
-        })),
-      ],
-    },
-    {
-      id: "relation",
-      label: t("sessionList.relation.label"),
-      value: relation ?? "all",
-      choices: [
-        {
-          value: "all",
-          label: t("sessionList.relation.all"),
-          count: countIn(relationCounts.all),
-        },
-        ...SESSION_RELATIONS.map((name) => ({
-          value: name,
-          label: t(`sessionList.relation.${name}`),
-          count: countIn(relationCounts[name]),
-        })),
-      ],
-    },
-  ];
-  const pickFacet = (facet: string, value: string) =>
-    facet === "status" ? pick(value) : pickRelation(value);
   // The clear button leaves with the empty state, so focus would fall to
   // the page; it goes back to the search box instead.
   const clear = () => {
@@ -336,76 +285,61 @@ export function SessionsScreen() {
   return (
     <Page title={t("sessionList.adminTitle")} description={t("sessions.intro")}>
       <div className="flex flex-col gap-[var(--werft-space-block)]">
-        <ApprovalInbox
-          layout="summary"
-          renderError={loadError}
-          unavailable={unavailable}
-          refusal={refusal}
-        />
         <div className="flex min-w-0 flex-col gap-4">
-          <ListToolbar
-            filter={
-              <SegmentedControl
-                aria-label={t("sessionList.filter.label")}
-                value={tab}
-                onValueChange={pick}
-                scroll={true}
-              >
-                <SegmentedControlItem
-                  value="all"
-                  count={counts.data && tabCountText(counts.data, "all")}
+          <Tabs value={tab} onValueChange={pick}>
+            {/* The rule runs the table's width; the kit's bar, 1px past each tab, sits on it. */}
+            <TabsList
+              variant="line"
+              aria-label={t("sessionList.filter.label")}
+              className="w-auto justify-start gap-4.5 overflow-x-auto border-b max-md:-mx-4 max-md:px-4 md:w-full"
+            >
+              {["all" as const, ...statuses].map((name) => (
+                <TabsTrigger
+                  key={name}
+                  value={name}
+                  count={counts.data && tabCountText(counts.data, name)}
+                  countTone={
+                    name === "all" ? undefined : FILTER_COUNT_TONE[name]
+                  }
+                  className="group-data-[variant=line]/tabs-list:h-9.25 group-data-[variant=line]/tabs-list:pb-px group-data-[variant=line]/tabs-list:leading-5"
                 >
-                  {t("sessionList.filter.all")}
-                </SegmentedControlItem>
-                {statuses.map((name) => (
-                  <SegmentedControlItem
-                    key={name}
-                    value={name}
-                    count={counts.data && tabCountText(counts.data, name)}
-                    countTone={FILTER_COUNT_TONE[name]}
-                  >
-                    {statusLabel(name)}
-                  </SegmentedControlItem>
-                ))}
-              </SegmentedControl>
-            }
-            filters={
-              <ListFilters
-                facets={facets}
-                onValueChange={pickFacet}
-                onOpenChange={setFiltersOpen}
-                triggerRef={filterButton}
-                messages={{
-                  trigger: t("filters.trigger"),
-                  count: (count) => t("filters.count", { count }),
-                  applied: (count) => t("filters.applied", { count }),
-                }}
-              />
-            }
-            search={{
-              ref: search,
-              type: "search",
-              "aria-label": t("sessionList.search"),
-              placeholder: t("sessionList.search"),
-              maxLength: SEARCH_MAX,
-              value: query,
-              onChange: (event) => {
+                  {name === "all"
+                    ? t("sessionList.filter.all")
+                    : statusLabel(name)}
+                </TabsTrigger>
+              ))}
+            </TabsList>
+          </Tabs>
+          {/* 24px under the tabs from md; below it the column's own 16. */}
+          <div
+            data-slot="list-toolbar"
+            className="md:mt-2 flex flex-wrap items-center gap-2"
+          >
+            <SearchInput
+              ref={search}
+              type="search"
+              aria-label={t("sessionList.search")}
+              placeholder={t("sessionList.search")}
+              maxLength={SEARCH_MAX}
+              value={query}
+              onChange={(event) => {
                 setQuery(event.target.value);
                 if (address.page) goToPage(1, { replace: true });
-              },
-            }}
-          />
-          <AppliedFilters
-            facets={facets}
-            onValueChange={pickFacet}
-            onClearAll={() => go({})}
-            returnFocus={filterButton}
-            messages={{
-              label: t("filters.chips"),
-              remove: (facet, choice) => t("filters.remove", { facet, choice }),
-              clearAll: t("filters.clearAll"),
-            }}
-          />
+              }}
+              wrapperClassName="w-full max-w-none flex-none sm:w-65"
+            />
+            <SelectFilter
+              label={t("sessionList.relation.label")}
+              value={relation ?? "all"}
+              onChange={pickRelation}
+              options={[
+                ["all", t("sessionList.relation.all")],
+                ...SESSION_RELATIONS.map(
+                  (name) => [name, t(`sessionList.relation.${name}`)] as const,
+                ),
+              ]}
+            />
+          </div>
           {/* The counts and the list leave out the same channels. */}
           <PrivateChannelsPending
             pending={privateChannelsPending(counts.data)}
@@ -539,40 +473,6 @@ function useSessionCounts(
     // The tabs keep their numbers, and so their widths, until the new ones come.
     placeholderData: keepPreviousData,
   });
-}
-
-/**
- * Every relation's counts for the same search, keyed as useSessionCounts so
- * the one already read is not read again.
- */
-function useRelationCount(
-  name: SessionRelationFilter | "all",
-  current: SessionRelationFilter | undefined,
-  q: string | undefined,
-  enabled: boolean,
-): CountSessionsResponse | undefined {
-  const { client } = useWerft();
-  return useQuery({
-    ...sessionCountsQuery(client, name === "all" ? undefined : name, q),
-    // The relation picked is the tabs' own read.
-    enabled: enabled && name !== (current ?? "all"),
-    // A new search keeps the last numbers until its own arrive.
-    placeholderData: keepPreviousData,
-  }).data;
-}
-
-/** Every relation's counts for the same search, the tabs' one included. */
-function useRelationCounts(
-  current: SessionRelationFilter | undefined,
-  q: string | undefined,
-  enabled: boolean,
-): Record<SessionRelationFilter | "all", CountSessionsResponse | undefined> {
-  return {
-    all: useRelationCount("all", current, q, enabled),
-    started: useRelationCount("started", current, q, enabled),
-    shared: useRelationCount("shared", current, q, enabled),
-    administered: useRelationCount("administered", current, q, enabled),
-  };
 }
 
 /** The caller's sessions for the filters picked, a page at a time. */

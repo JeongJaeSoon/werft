@@ -38,12 +38,14 @@ export {
   SLACK_TASK_REPLY_BATCH_MAX,
   slackBatchMessage,
 } from "./slack-reply-batch.ts";
+export * from "./slack-routine-run-over.ts";
 export * from "./slack-secret-service.ts";
 export * from "./slack-send-result.ts";
 export * from "./slack-session-handler.ts";
 export * from "./slack-session-place.ts";
 export * from "./slack-session-status.ts";
 export * from "./slack-signature.ts";
+export * from "./slack-start-channels.ts";
 export {
   BOT_TALK_HELD_MORE_LINE,
   BOT_TALK_HELD_REFERENCE_LINE,
@@ -54,3 +56,4 @@ export * from "./slack-thread-reader.ts";
 export * from "./slack-thread-shadow.ts";
 export * from "./slack-token-gone.ts";
 export * from "./slack-welcome.ts";
+export * from "./slack-welcome-sweep.ts";

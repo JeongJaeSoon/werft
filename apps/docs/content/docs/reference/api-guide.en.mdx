@@ -14,7 +14,7 @@ This page shows how to call the Werft `/v1` API with `curl`, one task at a time.
 
 For every field and error code, see the [HTTP API reference](/reference/http-api/auth/getApiRoot). The server also serves the same reference at `GET /docs`.
 
-## Before you start
+## Before you start [#before-you-start]
 
 Every example uses the three variables below. Set them once.
 
@@ -26,6 +26,12 @@ Every example uses the three variables below. Set them once.
 API=https://werft.example.com
 KEY=<api-key>
 H=(-H "Authorization: Bearer $KEY" -H 'Content-Type: application/json')
+```
+
+Only for admin tasks that have no console screen yet, use a login cookie (`WERFT_COOKIE`) instead of an API key. It is the session cookie an admin gets by signing in to the console, and its name is `__Host-werft_session`. In the browser where you are signed in to the console, copy the cookie's value from the developer tools and set it as `__Host-werft_session=<value>`. Those examples send it as `-H "Cookie: $WERFT_COOKIE"`. Treat the cookie as a secret like an API key: keep it out of repositories, logs, and chat.
+
+```sh
+WERFT_COOKIE=<login-cookie>
 ```
 
 POST requests also carry an `Idempotency-Key` header. The examples make a new one with `$(uuidgen)` ([section 9](#9-retry-safely-with-an-idempotency-key)).
@@ -451,7 +457,7 @@ OpenAPI: [`getSessionUsage`](/reference/http-api/sessions/getSessionUsage), [`ge
 
 See what one session, or a whole period, has cost.
 
-For the cost trend `GET /v1/usage/series`, `bucket` is `hour`, `day`, `week`, or `auto`, and `day` when omitted. `auto` groups by `hour` for a period of a day or less, by `day` for 31 days or less, and by `week` beyond that; `hour` works only for periods of 31 days or less (a longer one returns `400 BAD_REQUEST`).
+For the cost trend `GET /v1/usage/series`, `bucket` is `hour`, `day`, `week`, or `auto`, and `day` when omitted. `auto` groups by `hour` for a period of a day or less, by `day` for 31 days or less, and by `week` beyond that; `hour` works only for periods of 31 days or less (a longer one returns `400 BAD_REQUEST`). With `by=agent`, `user`, `team`, or `model`, each bucket's cost (`cost_usd` plus `conversation_cost_usd`) is also split into the top keys of the whole period (`top`) and the rest (`rest_cost_usd`). The `top` query sets the number of keys: 1 to 10, and 4 when omitted. `top` without `by` returns `400 BAD_REQUEST`. With `by=model` the split is read from the per-model record of the calls, so the top keys and the rest may not add up to the bucket's cost.
 
 ```bash
 curl -sS "$API/v1/sessions/$SID/usage" "${H[@]}"
@@ -471,7 +477,7 @@ curl -sS -o /dev/null -w '%{http_code}\n' "$API/v1/limits" "${AUTH[@]}" | grep -
 
 - Session: `cost.amount_usd`, `token_count`, and whether it went over its budget (`budget_exceeded`). Read it with an API key.
 - Period: read only with the login cookie (`WEB`); an API key gets `403` `web_session_required`. `scope` is `me`, `agent` (with `agent_id`) or `installation`. It returns `cost_usd` and `run_seconds`.
-- A model connection with no billing reports `cost.kind: "unmetered"` ([Model connections](/run-server/self-hosting/model-connections)).
+- A model connection with no billing reports `cost.kind: "unmetered"` ([Configure model connections](/run-server/self-hosting/model-connections)).
 
 ## 9. Retry safely with an Idempotency-Key
 

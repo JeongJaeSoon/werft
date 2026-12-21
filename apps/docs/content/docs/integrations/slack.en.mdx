@@ -13,9 +13,9 @@ For day-to-day team usage (mentions, DMs, stopping work, and approval cards), se
 
 Use the agent's **Slack** tab (or the **Connect channel** step when creating an agent) to install the app and connect channels.
 
-1. **Save the App Configuration Token**: A workspace admin saves a Slack App Configuration Token under **Settings > Connections & tools > App integrations > Slack**. If events arrive at a different host than the console, also save the **Events entrance URL** (`PUT /v1/slack-settings`).
+1. **Save the App Configuration Token**: A workspace admin saves a Slack App Configuration Token under **Settings > Connections & tools > App integrations > Slack**. If events arrive at a different host than the console, also save the **Events entrance URL**.
 2. **Create and install the app**: Enable the agent, click **Create and install Slack app** in the **Slack** tab, and finish consent in Slack. When scopes or events change, click **Reinstall** or **Reauthorize** on the app row under **Slack apps created automatically**.
-3. **Pick a home channel**: Choose a home channel in **Pick home channel** right after installation. When the agent is first published, the first greeting is posted there once.
+3. **Pick a home channel**: Choose a home channel in **Pick home channel** right after installation. When the agent is first published, the first greeting is posted there once. It is not posted while the channel has a guest or someone from another organization, or while that cannot be told yet; it is posted once none is confirmed. Replies to mentions are unchanged.
 4. **Add channels and defaults**: In **Connected channels**, click **Add channel**, search by prefix, and connect. Configure **Use in this channel** (`mode`), **Respond only when mentioned** (`mention_only`), **Listening** (`listen`: `free`, `mention`, `off`), and **Report mode** (`report_mode`) per channel. Set **Default response for new channels** under **Defaults**. Toggle Slack DMs from **One-to-one conversations** at the top of the agent's **Conversations** tab.
 5. **Invite and approve private channels**: For public channels, the bot joins automatically when enabled. For private channels, run `/invite @<agent-slug>` in Slack, then have an admin of that agent click **Approve** on the row (workspace admins who are not admins of that agent cannot approve).
 
@@ -30,9 +30,9 @@ When the bot cannot join a channel, the row shows a tag and retry guidance based
 
 ### Events URL checks, action notices, and removal
 
-- **Verify Events Request URL**: Check `pending`, `verified`, or `failed` under **Addresses for your Slack app**. If it remains `pending`, click **Recheck** (`POST /v1/agents/{id}/slack/app/events/recheck`) or click Verify in Slack's Event Subscriptions screen.
+- **Verify Events Request URL**: Check `pending`, `verified`, or `failed` under **Addresses for your Slack app**. If it remains `pending`, click **Recheck** or click Verify in Slack's Event Subscriptions screen.
 - **Created apps and action notices**: Workspace admins view the link app and agent apps under **Settings > Connections & tools > App integrations > Slack → Slack apps created automatically** (`GET /v1/workspaces/{id}/slack/apps`). Agents needing setup show a **Slack action needed** link (`summary.slack_action`) on **Agents > All** and up to 3 items in admin **Home > Now to do**.
-- **Danger zone**: **Disconnect Slack** revokes the agent's Slack identity and channel bindings while leaving the Slack app installed. **Delete Slack app** (`DELETE /v1/workspaces/{id}/slack/apps/{app_id}`) closes Werft's installation, bindings, queued messages, judgment buffer, and secrets first, then calls `auth.revoke` and `apps.manifest.delete` on Slack (if Slack cleanup fails, remove the app manually at `api.slack.com/apps`).
+- **Danger zone**: **Disconnect Slack** revokes the agent's Slack identity and channel bindings while leaving the Slack app installed. **Delete Slack app** closes Werft's installation, bindings, queued messages, judgment buffer, and secrets first, then calls `auth.revoke` and `apps.manifest.delete` on Slack (if Slack cleanup fails, remove the app manually at `api.slack.com/apps`).
 
 ## Link a Slack account
 
@@ -52,27 +52,21 @@ Members must link their Slack account to their Werft web account to request work
 
 ## Enable guest use
 
-A workspace admin controls whether Slack multi-channel or single-channel guests can use agents. Guest use is off by default and requires a web cookie session (`WEB`; API keys get `403`).
-
-```bash
-WS=$(curl -sS "$API/v1/auth/me" "${WEB[@]}" | jq -r .workspace.id)
-curl -sS "$API/v1/workspaces/$WS/slack-guest" "${WEB[@]}" \
-  -d '{"slack_guest_enabled": true}' | jq .
-```
+A workspace admin controls whether Slack multi-channel or single-channel guests can use agents. Guest use is off by default and is changed only on the console's workspace settings screen (API keys and scripts get `403`).
 
 Even when enabled, guests must link their Slack accounts. External organization users on Slack Connect cannot use agents regardless of this setting.
 
 ## Channel settings and permission boundaries
 
-Agent admins manage Slack apps and channel bindings through these web-session endpoints.
+Agent admins manage Slack apps and channel bindings on the agent detail's Slack tab in the console. These screens are not for API keys or scripts.
 
-| Endpoint | Purpose |
+| On the screen | Purpose |
 | --- | --- |
-| `GET /v1/agents/{id}/slack/app`, `…/manifest` | Read app state, `event_url`, `events`, and `manifest_yaml` |
-| `GET`, `PUT /v1/agents/{id}/slack/app/settings` | Read or update default `mention_only` behavior |
-| `GET /v1/agents/{id}/slack-channels?ids=C1,C2` | Look up up to 50 channel names and states (60s cache) |
-| `PUT /v1/agents/{id}/slack-bindings` | Save per-channel `mode` (`on`/`off`), `listen` (`free`/`mention`/`off`), and `report_mode` |
-| `POST`, `GET`, `DELETE /v1/agents/{id}/identities` | Bind, list, or remove an agent's Slack bot identity |
+| App state | See app state, event request URL, subscribed events, and the manifest |
+| Default reaction | Read or update default `mention_only` behavior |
+| Channel list | Look up up to 50 channel names and states (60s cache) |
+| Channel settings | Save per-channel `mode` (`on`/`off`), `listen` (`free`/`mention`/`off`), and `report_mode` |
+| App identity | Bind, list, or remove an agent's Slack bot identity |
 
 - **Externally shared channels (Slack Connect)**: `listen: "free"` is refused (`400 external_shared_channel`). In externally shared channels, guest requests, or turns where Slack cannot confirm sharing or sender identity, workspace MCP server calls are automatically blocked ([Workspace MCP servers](/agents/permissions#workspace-mcp-servers)).
 - **Channel archive, rename, and delete**: Archiving or renaming updates channel state and name only. Deleting a channel marks its binding `gone` and clears home status, approval, and channel summary. Uninstalling the app in Slack (`app_uninstalled`, `tokens_revoked`) revokes the installation and active identity.
@@ -119,7 +113,7 @@ In an open task thread (channel or DM) of an agent with the conversation switch 
 
 - **Who can stop**: Only users authorized to control that session (requester or member with write access). Unauthorized users see an ephemeral notice and their message is treated as normal input.
 - **Session stays open**: Reply in the same thread to continue. If cancelled before the first turn started with queued messages dropped, the task closes immediately.
-- **Stopped or paused threads**: Mentioning the agent in a stopped session thread restarts it if the sender can control the session, attaching up to 50 unmentioned human replies posted while stopped as reference context on the first human turn. Sessions paused by emergency stop must be resumed on the web after re-enabling the channel. While a workspace admin has emergency-stopped the whole workspace (`POST /v1/workspaces/{id}/emergency-stop`), no thread of the workspace takes a new request and the channel shows one line saying so; after `POST /v1/workspaces/{id}/reenable`, stopped sessions still need a person to resume them on the web console ([details](/integrations/slack-use)).
+- **Stopped or paused threads**: Mentioning the agent in a stopped session thread restarts it if the sender can control the session, attaching up to 50 unmentioned human replies posted while stopped as reference context on the first human turn. Sessions paused by emergency stop must be resumed on the web after re-enabling the channel. While a workspace admin has emergency-stopped the whole workspace (the screen is not ready yet; until then, as an exception, call `POST /v1/workspaces/{id}/emergency-stop` from an admin sign-in session), no thread of the workspace takes a new request and the channel shows one line saying so; after `POST /v1/workspaces/{id}/reenable`, stopped sessions still need a person to resume them on the web console ([details](/integrations/slack-use)).
 
 ## Thread commands
 
@@ -127,6 +121,7 @@ Mention the agent (or write directly in a DM) with a single `!` command to run i
 
 - **`!help`**: Shows available commands only to you (no linked Slack account required), including stop words when the conversation switch is on. Example: `@agent !help`
 - **Unknown command**: A single unrecognized `!` word (such as `!stauts`) starts no work and shows only to you: ``Unknown command. Run `!help` to see available commands.``
+- **Continue with a bare mention**: In a task's thread whose turn was cut off, mentioning the agent with nothing else is the same as pressing **Continue** on the cut-off notice. The turn's input runs again from the last save point, and the notice changes to `Continuing from the last save point`. Only one turn is made, whichever of the button, a mention or the web comes first. With no cut-off turn, or in a stopped or paused session, nothing happens, as before. Example: `@agent`
 
 ## Judgment records and mentions from other bots
 
@@ -148,6 +143,7 @@ An agent whose conversation switch is `on` reads channel posts on its own and pr
 - The proposal appears in the post's thread with a **Start** button. A proposal starts only once.
 - If the agent read something in the conversation or in [allowed repositories](/integrations/github#repositories-read-before-a-proposal), the proposal text carries its grounds and plan under it. If it read nothing, it posts only the proposal.
 - A proposal stays open for a day. After that it expires and the **Start** button goes away (installation setting `task_proposal_open_sec`).
+- The repository a proposal picks must be one the agent's GitHub settings and the workspace ceiling allow. If the task cannot open, only the presser is told why and the proposal opens again. If waiting can clear the refusal, the same person presses again to carry on. A refusal that opens the proposal again is kept on the audit log.
 
 You can also start it from the console. Open a turn on the agent's **Conversations** tab to see **Task proposal** and **Proposal text**; an open proposal has **Start**.
 
@@ -156,7 +152,7 @@ You can also start it from the console. Open a turn on the agent's **Conversatio
 
 ### Mentions from other bots
 
-All bot messages are ignored by default. Agent admins can allow specific external bots from the same Slack workspace under **Slack > Defaults > Bots to answer** (`GET`, `PUT /v1/agents/{id}/slack/app/bots`). Allowed bots trigger replies only on direct @mentions in channels or threads (DMs, unmentioned posts, the agent's own bot, other Werft agent bots, Slackbot, and Slack Connect bots are always ignored).
+All bot messages are ignored by default. Agent admins can allow specific external bots from the same Slack workspace under **Slack > Defaults > Bots to answer**. Allowed bots trigger replies only on direct @mentions in channels or threads (DMs, unmentioned posts, the agent's own bot, other Werft agent bots, Slackbot, and Slack Connect bots are always ignored).
 
 If a bot conversation repeats the same pattern 3 times or goes 30 minutes without progress or human input, the thread pauses for a person. Bot-started sessions have no human requester and yield queue priority to human turns. For terminal recovery bot commands, see [Slack operator CLI](/run-server/self-hosting/users-and-keys#9-slack-운영자-cli).
 
@@ -167,6 +163,8 @@ Platform notices and **Open in web** links follow the language selected in web c
 ## Original Slack message link
 
 Sessions and turns created from Slack mentions, DMs, or thread replies store the source permalink (`slack_permalink`) from `chat.getPermalink`. The web session screen shows **View in Slack**, which opens only for users who have access to that message in Slack.
+
+API responses for sessions and turns started in a channel carry the channel name in `slack_channel`. A private channel's name is shown only to people confirmed as members of that channel. For everyone else, for API keys, and when this cannot be confirmed, `name` is `null` and `is_private` is `true`. For a DM, `slack_channel` is `null`.
 
 ## Next steps
 

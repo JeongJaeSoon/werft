@@ -16,7 +16,7 @@ export type WorkerIsolationChoice =
       readonly runtime: WorkerRuntime;
       readonly deviation: null | Extract<
         IsolationDeviation,
-        "standard_unavailable"
+        "standard_unavailable" | "highest_unavailable"
       >;
       /** `installation` when the installation, not the agent's setting, decided. */
       readonly decidedBy: "agent_setting" | "installation";
@@ -32,10 +32,11 @@ export type WorkerIsolationChoice =
  * has and the level the agent asks for.
  *
  * A launch never gets a weaker runtime than its level asks for without
- * saying why (`deviation`). The one level the installation may lack and still
- * be honest about is standard, which falls back to the node's default runtime.
- * Highest without a highest runtime holds: it is the only answer that does
- * not quietly launch in a weaker fence.
+ * saying why (`deviation`). Standard without a standard runtime falls back to
+ * the node's default runtime. Highest without a highest runtime falls back to
+ * the standard runtime, and only when the installation has that one. With
+ * neither, highest holds: launching it in the node's default runtime would
+ * be a silent drop of two steps.
  */
 export function chooseWorkerIsolation(input: {
   readonly installed: InstalledWorkerRuntimes;
@@ -54,8 +55,13 @@ export function chooseWorkerIsolation(input: {
             decidedBy: "installation",
           };
     case "highest":
-      return installed.highest
-        ? launch("highest", "highest")
+      if (installed.highest) return launch("highest", "highest");
+      return installed.standard
+        ? {
+            ...launch("highest", "standard"),
+            deviation: "highest_unavailable",
+            decidedBy: "installation",
+          }
         : { kind: "hold", level: "highest", reason: "highest_unavailable" };
     default: {
       const unknownLevel: never = agentLevel;

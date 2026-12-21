@@ -82,6 +82,8 @@ const CONFIG: InstallationConfig = {
   slack_task_reply_wait_sec: unsaved(30),
   packages_min_release_age_days: unsaved(7),
   budget_time_zone: unsaved("UTC"),
+  slack_channel_kind_check_utc_minute: unsaved(240),
+  slack_channel_kind_check_interval_hours: unsaved(24),
   session_archive: { available: false, reason: "unversioned" },
 };
 
@@ -205,6 +207,18 @@ describe("installation config routes", () => {
     [{ budget_time_zone: "+09:00" }, "budget_time_zone"],
     [{ budget_time_zone: "Asia/Nowhere" }, "budget_time_zone"],
     [{ budget_time_zone: "asia/seoul" }, "budget_time_zone"],
+    [
+      { slack_channel_kind_check_utc_minute: 1440 },
+      "slack_channel_kind_check_utc_minute",
+    ],
+    [
+      { slack_channel_kind_check_interval_hours: 0 },
+      "slack_channel_kind_check_interval_hours",
+    ],
+    [
+      { slack_channel_kind_check_interval_hours: 169 },
+      "slack_channel_kind_check_interval_hours",
+    ],
     // The key it was called before is no longer taken: a saved row under it
     // is read, a request naming it is refused.
     [{ conversation_slots: 8 }, ""],

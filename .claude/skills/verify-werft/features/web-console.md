@@ -36,7 +36,7 @@ curl -sS -w '\n%{http_code}\n' "$VERIFY_API/v1/nope"            # 401 JSON
 curl -sS -o /dev/null -w '%{http_code}\n' "$VERIFY_API/assets/missing.js"   # 404
 ```
 
-화면은 이 run의 headless 브라우저로 몬다: `scripts/verify/browser.mjs`. 실행 파일은 `CHROME` 값, 없으면 ego lite(`/Applications/ego lite.app/Contents/MacOS/ego lite`), 그것도 없으면(CI) Playwright 기본 chromium이다. Google Chrome은 띄우지 않는다. run 디렉터리 안의 전용 user-data-dir(`browser/profile`)로 띄우고 PID를 `browser/pid`에 적으며, `stop`은 그 PID만(명령줄에 이 profile이 있을 때만) 끝내고 profile을 지운다. 사람의 브라우저 프로필이나 다른 브라우저 프로세스는 건드리지 않는다. 쓰기 전에 `orch hold browser --note "<what>"`, 끝나면 `stop` 뒤 `orch release browser`.
+화면은 이 run의 headless 브라우저로 몬다: `scripts/verify/browser.mjs`. 실행 파일은 `CHROME` 값, 없으면 ego lite(`/Applications/ego lite.app/Contents/MacOS/ego lite`), 그것도 없으면(CI) Playwright 기본 chromium이다. Google Chrome은 띄우지 않는다. run 디렉터리 안의 전용 user-data-dir(`browser/profile`)로 띄우고 PID를 `browser/pid`에 적으며, `stop`은 그 PID만(명령줄에 이 profile이 있을 때만) 끝내고 profile을 지운다. 사람의 브라우저 프로필이나 다른 브라우저 프로세스는 건드리지 않는다.
 
 ```sh
 B=scripts/verify/browser.mjs

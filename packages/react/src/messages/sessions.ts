@@ -135,8 +135,6 @@ export const sessionsKo = {
   "session.blocked.needsDecision": "관리자의 복구 결정을 기다립니다.",
   "session.blocked.transcriptLimit":
     "대화 기록이 한도를 넘어 새 턴을 받지 않습니다.",
-  "session.blocked.variableRefused":
-    "에이전트가 쓰는 변수를 받을 수 없어 실행할 수 없습니다.",
   "session.blocked.sourceDeleted":
     "원본 Slack 메시지가 지워져 세션이 멈췄습니다.",
   "session.checkpointHeld.tooLarge":
@@ -202,8 +200,8 @@ export const sessionsKo = {
     "자동 모드의 분류기를 쓸 수 없어 판정하지 못했습니다.",
   "session.pending.classifierOnce":
     "허용하면 에이전트가 이번 턴에 같은 호출을 한 번 다시 실행할 수 있습니다.",
-  "session.chat.tools": "도구 호출 {count}개",
-  "session.chat.tools.one": "도구 호출 1개",
+  "session.chat.tools": "도구 호출 {count}",
+  "session.chat.tools.one": "도구 호출 1",
   "session.chat.agent": "에이전트",
   "session.chat.egressDenied": "막은 주소: {destination} (허용 목록에 없음)",
   "session.preview": "미리보기",
@@ -245,7 +243,7 @@ export const sessionsKo = {
   "session.release.unapplied.skillsUnresolved":
     "새 설정을 적용하지 못함: 스킬을 실을 수 없음",
   "session.controls.title": "세션 조작",
-  "session.composer.placeholder": "메시지를 입력하세요",
+  "session.composer.placeholder": "이 세션에 메시지",
   "session.answer.notAnswerer":
     "이 요청을 시킨 사람, 에이전트 관리자, 워크스페이스 어드민만 답할 수 있습니다. 비공개 채널에서는 그 채널에 있는 사람만, DM에서는 시킨 사람만 답합니다.",
   "session.answer.denyReason": "거절하는 이유 (선택)",
@@ -297,7 +295,7 @@ export const sessionsKo = {
   "session.composer.hintParked":
     "Enter로 보내고 Shift+Enter로 줄을 바꿉니다. 세션이 답을 기다리며 일시 정지했습니다. 요청에 답하면 그 답을 먼저 반영한 뒤 이 메시지를 처리합니다.",
   "session.composer.queued": "기다리는 메시지",
-  "session.composer.inactive": "진행 중인 세션만 메시지를 받습니다.",
+  "session.composer.inactive": "끝나지 않은 세션만 메시지를 받습니다.",
   "session.composer.adminStopped":
     "관리자가 종료한 세션이라 재개할 수 없습니다. 이어서 하려면 이 에이전트로 새 세션을 여세요.",
   "session.composer.sent": "메시지를 보냈습니다.",
@@ -415,6 +413,8 @@ export const sessionsKo = {
     "에이전트의 설정이 바뀌었습니다. 이 턴부터 새 설정으로 실행됩니다. 모델: {from} → {to}",
   "session.event.workerImageReplaced":
     "worker 이미지 {from}이(가) 철회되어 {to}(으)로 띄웁니다.",
+  "session.event.isolationLowered":
+    "이 설치에 '최고' 보안 수준이 준비되어 있지 않아 '표준' 수준으로 실행했습니다.",
   "session.event.checkpointRestoreFallback":
     "마지막 체크포인트를 복원하지 못해 그 전 체크포인트에서 이어 갑니다. 그 뒤에 바뀐 파일과 대화 문맥은 되살리지 못했습니다.",
   "session.event.workspacePathsNotRestored":
@@ -598,8 +598,6 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
     "It waits for an administrator's recovery decision.",
   "session.blocked.transcriptLimit":
     "The conversation record is over its limit, so no new turn is taken.",
-  "session.blocked.variableRefused":
-    "A variable the agent uses cannot be given to it, so it cannot run.",
   "session.blocked.sourceDeleted":
     "The Slack message it came from was deleted, so the session stopped.",
   "session.checkpointHeld.tooLarge":
@@ -669,8 +667,8 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
     "Auto mode's classifier was unavailable, so it gave no verdict.",
   "session.pending.classifierOnce":
     "If allowed, the agent may run the same call once more in this turn.",
-  "session.chat.tools": "{count} tool calls",
-  "session.chat.tools.one": "1 tool call",
+  "session.chat.tools": "Tool calls {count}",
+  "session.chat.tools.one": "Tool calls 1",
   "session.chat.agent": "Agent",
   "session.chat.egressDenied":
     "Blocked destination: {destination} (not on the allow list)",
@@ -713,7 +711,7 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
   "session.release.unapplied.skillsUnresolved":
     "New settings not applied: their skills cannot be loaded",
   "session.controls.title": "Session controls",
-  "session.composer.placeholder": "Type a message",
+  "session.composer.placeholder": "Message this session",
   "session.answer.notAnswerer":
     "Only the person who asked for this, the agent's admins and the workspace's admins can answer. In a private channel only those in it answer; in a DM, only the person who asked.",
   "session.answer.denyReason": "Why deny? (optional)",
@@ -884,6 +882,8 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
     "The agent's settings changed. The session runs with the new settings from this turn on. Model: {from} → {to}",
   "session.event.workerImageReplaced":
     "Worker image {from} was retracted, so the session launches on {to} instead.",
+  "session.event.isolationLowered":
+    "This installation has no Highest security level set up, so the session ran at Standard.",
   "session.event.checkpointRestoreFallback":
     "The latest checkpoint could not be restored, so the session goes on from the one before it. Files changed and conversation context since then could not be brought back.",
   "session.event.workspacePathsNotRestored":
@@ -1065,8 +1065,6 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
   "session.blocked.needsDecision": "管理者の復旧の判断を待っています。",
   "session.blocked.transcriptLimit":
     "会話記録が上限を超えたため、新しいターンを受け付けません。",
-  "session.blocked.variableRefused":
-    "エージェントが使う変数を渡せないため、実行できません。",
   "session.blocked.sourceDeleted":
     "元の Slack メッセージが削除されたため、セッションは停止しました。",
   "session.checkpointHeld.tooLarge":
@@ -1134,8 +1132,8 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
     "自動モードの分類器が使えず、判定できませんでした。",
   "session.pending.classifierOnce":
     "許可すると、エージェントはこのターンで同じ呼び出しをもう一度だけ実行できます。",
-  "session.chat.tools": "ツール呼び出し {count} 件",
-  "session.chat.tools.one": "ツール呼び出し 1 件",
+  "session.chat.tools": "ツール呼び出し {count}",
+  "session.chat.tools.one": "ツール呼び出し 1",
   "session.chat.agent": "エージェント",
   "session.chat.egressDenied":
     "ブロックした宛先: {destination}（許可リストにありません）",
@@ -1178,7 +1176,7 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
   "session.release.unapplied.skillsUnresolved":
     "新しい設定は未適用: スキルを読み込めない",
   "session.controls.title": "セッション操作",
-  "session.composer.placeholder": "メッセージを入力",
+  "session.composer.placeholder": "このセッションにメッセージ",
   "session.answer.notAnswerer":
     "このリクエストを依頼した人、エージェント管理者、ワークスペースの管理者のみ回答できます。プライベートチャンネルではそのチャンネルにいる人だけ、DM では依頼した人だけが回答します。",
   "session.answer.denyReason": "拒否する理由(任意)",
@@ -1232,7 +1230,7 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
     "Enterで送信、Shift+Enterで改行します。セッションは回答を待ったまま一時停止しています。リクエストに答えると、その回答を先に反映してから、このメッセージを実行します。",
   "session.composer.queued": "待機中のメッセージ",
   "session.composer.inactive":
-    "メッセージを受け付けるのは進行中のセッションのみです。",
+    "メッセージを受け付けるのは未完了のセッションのみです。",
   "session.composer.adminStopped":
     "管理者が終了したセッションのため、再開できません。続けるには、このエージェントで新しいセッションを開いてください。",
   "session.composer.sent": "メッセージを送信しました。",
@@ -1345,6 +1343,8 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
     "エージェントの設定が変わりました。このターンから新しい設定で実行されます。モデル: {from} → {to}",
   "session.event.workerImageReplaced":
     "worker イメージ {from} が撤回されたため、{to} で起動します。",
+  "session.event.isolationLowered":
+    "この環境には「最高」のセキュリティレベルが用意されていないため、「標準」で実行しました。",
   "session.event.checkpointRestoreFallback":
     "最新のチェックポイントを復元できなかったため、その前のチェックポイントから続けます。それ以降に変わったファイルと会話の文脈は戻せませんでした。",
   "session.event.workspacePathsNotRestored":

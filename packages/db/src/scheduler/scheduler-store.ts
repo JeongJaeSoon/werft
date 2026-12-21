@@ -42,9 +42,9 @@ import {
   max,
   notInArray,
   or,
+  type SQL,
   sql,
 } from "drizzle-orm";
-import { enqueueWorkerImageReplacedNotices } from "../access-control/index.ts";
 import { readPointerImageRuntime } from "../checkpoints/index.ts";
 import { notifyAfterCommit } from "../commit-notices.ts";
 import { OPEN_TURN_STATUSES, UUID } from "../control-shared.ts";
@@ -94,7 +94,9 @@ import {
   replaceReasonOf,
   workerRuntimeOf,
 } from "./execution-row.ts";
+import { announceLowered } from "./isolation-lowered.ts";
 import {
+  hasOpenLaunchPlan,
   launchPlanStore,
   takeOpenLaunchPlan,
   useLaunchPlan,
@@ -222,7 +224,13 @@ export function createPostgresSchedulerStore(
           truncated: false,
         };
       }
-      const eligible = awaitingLaunch(db, await budgetNow());
+      // Only a session with a plan that launches is in the line a launch is
+      // reserved from: one with no plan yet, or held by its plan, takes no
+      // place, so the sessions behind it are not kept waiting.
+      const eligible = and(
+        awaitingLaunch(db, await budgetNow()),
+        hasOpenLaunchPlan(sessions.id),
+      ) as SQL;
       const handedOver = await seatsHandedOver(db);
       const line = {
         limit,
@@ -373,7 +381,10 @@ export function createPostgresSchedulerStore(
                 runtimeProfileScheme: input.imageRuntime.profileDigestScheme,
               }),
         });
-        if (plan) await useLaunchPlan(tx, plan.id, intent.executionId);
+        if (plan) {
+          await useLaunchPlan(tx, plan.id, intent.executionId);
+          await announceLowered(tx, sources.notices, plan, options.logger);
+        }
         await tx
           .update(sessions)
           .set({
@@ -396,7 +407,7 @@ export function createPostgresSchedulerStore(
             turnRowId: null,
             now: await dbNow(tx),
           });
-          await enqueueWorkerImageReplacedNotices(tx, {
+          await sources.notices.enqueueWorkerImageReplacedNotices(tx, {
             sessionId: input.sessionId,
             generation: intent.generation,
           });
@@ -436,7 +447,7 @@ export function createPostgresSchedulerStore(
     },
 
     holdIncompatibleBeforeLaunch: (input) =>
-      holdIncompatibleBeforeLaunch(db, input),
+      holdIncompatibleBeforeLaunch(db, sources.notices, input),
 
     async issueBootstrapNonce(
       ref: ExecutionRef,

@@ -305,6 +305,62 @@ test("prose-only PRs keep a small explicit plan", () => {
   });
 });
 
+describe("CHANGELOG.md", () => {
+  const docsOnly = {
+    tests: "false",
+    product: "false",
+    site: "false",
+    quickstart: "false",
+    docs_only: "true",
+    docs_pages: "false",
+    helm: "false",
+    k8s: "false",
+    domains: "[]",
+    ui_pack: "false",
+  };
+
+  test("a pull request that only edits it takes the docs-only plan", () => {
+    const result = plan(
+      fixture(["README.md", "CHANGELOG.md"], ["CHANGELOG.md"]),
+    );
+    expect(result.exitCode).toBe(0);
+    expect(result.output).toEqual(docsOnly);
+  });
+
+  test("a pull request that also edits code keeps the plan of the code", () => {
+    const result = plan(
+      fixture(["README.md", "CHANGELOG.md"], ["CHANGELOG.md", "packages/a.ts"]),
+    );
+    expect(result.exitCode).toBe(0);
+    expect(result.output).toEqual({
+      ...full,
+      k8s: "false",
+      site: "false",
+      helm: "false",
+      ui_pack: "false",
+    });
+  });
+
+  test("only the root CHANGELOG.md counts", () => {
+    const result = plan(fixture(undefined, ["packages/a/CHANGELOG.md"]));
+    expect(result.exitCode).toBe(0);
+    expect(result.output.docs_only).toBe("false");
+  });
+
+  test("a main push that adds a release heading keeps the full plan", () => {
+    const f = fixture(["README.md"]);
+    put(f.repo, "CHANGELOG.md", "# Changelog\n## v0.1.0\n");
+    const base = commit(f.repo);
+    put(f.repo, "CHANGELOG.md", "# Changelog\n## v0.2.0\n## v0.1.0\n");
+    commit(f.repo);
+    const result = plan(f, "push", base, "main", "untagged");
+    expect(result.exitCode).toBe(0);
+    expect(result.output.docs_only).toBe("false");
+    expect(result.output.tests).toBe("true");
+    expect(result.output.domains).toBe(JSON.stringify(allDomains));
+  });
+});
+
 test("the full plan lists exactly the declared integration domains", () => {
   const matrix = readJobs(
     readFileSync(
@@ -337,7 +393,6 @@ test("repository metadata and agent notes count as prose", () => {
 test("generated, executable and workflow files next to prose are not prose", () => {
   for (const path of [
     "THIRD_PARTY_NOTICES.md",
-    "CHANGELOG.md",
     "scripts/verify/github-sandbox/settings.json",
     "scripts/verify/up.sh",
     ".github/workflows/ci.yml",
@@ -471,8 +526,8 @@ test("a pull request runs k8s-smoke only for what the kind install builds or run
     "packages/adapters/execution/kubernetes/src/backend.ts",
     "apps/control-host/src/scheduler/launch.ts",
     "packages/platform/src/scheduler/index.ts",
-    "packages/testkit/src/local-github-main.ts",
-    "packages/testkit/src/fake-messages-main.ts",
+    "packages/testkit/src/fakes/github-main.ts",
+    "packages/testkit/src/fakes/anthropic-main.ts",
     "infra/localstack/init/10-create-resources.sh",
     "apps/worker/Dockerfile",
     "bun.lock",
@@ -514,8 +569,9 @@ const PUBLISH_PATHS = [
   "packages/runtime-core/src/image-runtime.ts",
   "apps/worker/src/image-runtime.ts",
   "apps/worker/git-hooks/pre-push",
+  "apps/worker/managed-settings.json",
   "packages/testkit/src/seed-credentials-main.ts",
-  "packages/testkit/src/fake-github.ts",
+  "packages/testkit/src/fakes/github.ts",
   "packages/testkit/src/git-http.ts",
   "apps/control-host/src/cli/settings.ts",
   "apps/web/package.json",

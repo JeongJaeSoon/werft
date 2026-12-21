@@ -5,9 +5,9 @@ import type { ConversationId } from "@werft-ai/contracts";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import { fillSessionParents } from "./conversations/session-parents.ts";
+import { createSessionUnitOfWorkWithoutSurface as createPostgresSessionUnitOfWork } from "./index.ts";
 import type { Database } from "./queries.ts";
 import * as schema from "./schema.ts";
-import { createPostgresSessionUnitOfWork } from "./sessions/postgres-unit-of-work.ts";
 import { makeFixtureRelease, TEST_MODEL } from "./testing/spec-pins.ts";
 
 /**

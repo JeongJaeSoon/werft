@@ -43,18 +43,60 @@ Werft サーバーは API（Webコンソール含む）、scheduler、reconciler
 | 5 | Slack 接続・ホームチャンネル・ゲスト設定 | `/settings/workspace/integrations/slack`、`/agents/<agent-id>?tab=slack` | [Slack](/integrations/slack)、[初回設置](/run-server/self-hosting/first-install) |
 | 6 | GitHub App・リポジトリ・アカウント連携 | `/settings/workspace/integrations/github`、`/settings/linked-accounts/github` | [GitHub](/integrations/github) |
 | 7 | ワークスペース MCP サーバーとスキル | `/settings/workspace/mcp-servers`、`/settings/workspace/skills`、`/agents/<agent-id>?tab=settings#set-mcp` | [ワークスペース MCP サーバー](/agents/permissions#workspace-mcp-servers)、[スキル](/agents/skills) |
-| 8 | チーム月間予算上限と実行上限 | `/members/teams/<team-id>`、`/settings/workspace/limits` | [使用量と上限](/usage-and-limits) |
+| 8 | エージェントの月間予算と実行上限 | `/agents/<agent-id>?tab=settings`、`/settings/workspace/limits` | [使用量と上限](/usage-and-limits) |
 | 9 | 記憶（段階の選択を含む、既定は `off`）・使用量・監査ログ | `/agents/<agent-id>?tab=memory`、`/operations/usage`、`/settings/workspace/audit-log` | [記憶](/agents/memory)、[監査ログ](/run-server/self-hosting/users-and-keys#6-감사-기록과-보존-기간) |
 
 確認用のチーム・エージェント・接続には日付付きの名前（例：`setup-test-1205`）を使うと本番データと混ざりません。Slack 接続後は `/settings/linked-accounts/slack` で自分のアカウントを連携し、スレッド承認カードとチャンネル緊急停止の動作も確認します（[Slack での利用](/integrations/slack-use)）。
 
-ワークスペース管理者は `POST /v1/workspaces/{id}/emergency-stop` でワークスペース全体の作業をまとめて止め、`POST /v1/workspaces/{id}/reenable` で再開します。どちらも理由が必須で、ログイン済みの管理者だけが呼べ、API キーは拒否されます。現在の値は `GET /v1/auth/me` の `workspace.settings.kill_switch` です。停止中は新しいセッション、セッション入力、外部接続が `reason_code: workspace_stopped` で拒否されます（[セッションのライフサイクル](/sessions/lifecycle)）。停止がすべてを止めるのは、api pod がすべて新しいバージョンになってからです。ロールアウト中は旧バージョンの api pod が、停止中のワークスペースの新しいセッション、セッション入力、外部接続を受け付けることがあるため、アップグレード中に停止した場合は、ロールアウト完了後に停止が効いているか再確認してください。
+ワークスペース管理者は `POST /v1/workspaces/{id}/emergency-stop` でワークスペース全体の作業をまとめて止め、`POST /v1/workspaces/{id}/reenable` で再開します。この停止と再開をする画面は準備中で、それまでは例外として admin のログインセッションで API を呼びます。どちらも理由が必須で、ログイン済みの管理者だけが呼べ、API キーは拒否されます。現在の値は `GET /v1/auth/me` の `workspace.settings.kill_switch` です。停止中は新しいセッション、セッション入力、外部接続が `reason_code: workspace_stopped` で拒否されます（[セッションのライフサイクル](/sessions/lifecycle)）。停止がすべてを止めるのは、api pod がすべて新しいバージョンになってからです。ロールアウト中は旧バージョンの api pod が、停止中のワークスペースの新しいセッション、セッション入力、外部接続を受け付けることがあるため、アップグレード中に停止した場合は、ロールアウト完了後に停止が効いているか再確認してください。
 
-### チーム月間予算上限 [#팀-월-예산-한도]
+### エージェントの月間予算 [#팀-월-예산-한도]
 
-チーム画面（`/members/teams/<team-id>`）の月間予算上限は UTC 基準の月単位で区切られ、エージェントが自律実行する作業に適用されます。上限が未設定の場合、自律作業は実行されず、設定されている場合は上限の 80% に達すると停止します。
+エージェント設定（`/agents/<agent-id>?tab=settings`）の月間予算は、そのエージェントのモデル呼び出しに適用されます。自ら開く作業（routine、見守り項目、チャンネルでの最初の紹介、メンションのない投稿の判定）は、エージェントの予算がないか 80% に達すると開始しません。チーム予算はこの判定に使いません。
 
-人が Web・連携済み Slack アカウント・個人 API key から開始した作業はその人の月間予算アカウントを使い、他ボットのメンションや個人以外の key によるリクエストはチームアカウントを使って上限の 100% まで実行されます。予算アカウントで拒否された場合、Slack に案内が 1 行残り自動再試行はしません。
+人が Web・連携済み Slack アカウント・API key から開始した作業や他ボットのメンションも同じエージェントの予算に数え、予算があれば 100% で停止します。予算アカウントで拒否された場合、Slack に案内が 1 行残り自動再試行はしません。
+
+## 検証インストールのチェックリスト [#validation-checklist]
+
+会社のデータを入れる前に、検証用のインストールで次を確認します。コマンドは [Kubernetes インストール](/run-server/self-hosting/kubernetes)を前提にしています。一行でも異なる場合は使い始めないでください。
+
+| 確認すること | 確認方法 | 正常 |
+| --- | --- | --- |
+| モデル接続は社内の LiteLLM 一つだけです。成果判定の接続（`openai_decisions`）は[下](#decisions-connection)を参照します | `bun run settings:k8s export` の結果の `connections` を確認します（[モデル接続](/run-server/self-hosting/model-connections)） | エージェントの接続は `kind` が `litellm` の一つ。`openai_decisions` 接続はないか、無効か、`endpoint` が社内の LiteLLM |
+| LiteLLM を経由した Claude セッションで auto mode の判定が出ます | [下](#auto-mode-check) | 確認済み（オーナー実測） |
+| 許可アドレスに LLM サービスのアドレスと GitHub API のアドレスがありません | 設定の **外部接続先** 画面、または `GET /v1/workspace/egress-destinations`（[許可アドレス](/agents/network-access)） | `api.anthropic.com`、`api.openai.com`、`api.github.com` がない |
+| WebFetch の事前ドメイン確認がオフです | `GET /v1/auth/me` の `workspace.settings.web_fetch_preflight`。画面では **WebFetch の事前ドメイン確認(Anthropic)** | `false`（既定値は `true`） |
+| GitHub の個人接続用 App（ロール `personal`）を登録しません | `/settings/workspace/integrations/github` の App 一覧（[GitHub](/integrations/github)） | 個人接続用の App がない。このバージョンの App ロールは `author` と `reviewer` だけ |
+| worker 隔離確認 Job の判定 | `kubectl -n werft-workers logs job/werft-isolation-check`（[確認](/run-server/self-hosting/kubernetes#확인)） | `isolated` |
+| worker ノードの点検 | [worker ノードの点検](/run-server/self-hosting/worker-nodes#node-check) | すべての項目が正常 |
+
+MCP の個人接続の行はオーナーの決定待ち（セキュリティ質問 2）で、決まり次第この表に追加します。
+
+LLM サービスのアドレスを許可アドレスに追加しても、アプリはブロックしません。その呼び出しは社内の LiteLLM を経由せず、使用量と費用に記録されないため、このチェックリストで存在しないことを確認します。
+
+### 成果判定の接続 [#decisions-connection]
+
+成果判定器 Luna の `openai_decisions` 接続は**モデルプロバイダー**画面に表示されず、既定のアドレスは `https://api.openai.com` です。[成果ルール](/achievements)の**判定モデルを設定**で管理します。
+
+- **社内の LiteLLM に向ける**: 接続の `connections.<id>.endpoint` を社内の LiteLLM のアドレスにします。判定の呼び出しはそのアドレスの `/v1/decisions` に送られます。社内の LiteLLM がそのパスを処理するかは未確認です。内部ネットワークのアドレスは、画面ではなく[設定ドキュメントのインポート](/run-server/self-hosting/model-connections)で追加します。
+- **無効にする**: 接続を作らないか、**無効化**します。有効な接続がないと判定は待ち行列に入らず、成果ルールは読み取り専用になります。ワークスペース設定 `achievement_judge.connection_id` が `null`（既定値）なら Luna のルールは判定しません。
+
+### auto mode の判定確認 [#auto-mode-check]
+
+`litellm` 接続でモデル ID が Claude の Claude セッションは `auto` で動きます。判定する分類器も同じ接続で呼ぶ Claude モデルのため、LiteLLM はエンジンの審査リクエスト（beta）とその結果を通す必要があります。gateway が原因コードのない `403` を返すと、エンジンは審査 beta が拒否されたと解釈し、そのプロセスはサーバー判定を要求しなくなります。
+
+LiteLLM は、リクエストの `anthropic-beta` ヘッダーと `safeguards` 本文、レスポンスの `safeguard_results` を通す必要があります。egress proxy はこの三つを削除も変更もしません（コードで確認）。社内の LiteLLM を経由した Claude モデルのセッションで auto mode が動くことは、**確認済み（オーナー実測）**です。LiteLLM を変更または更新した後は、次の手順で再度確認します。
+
+1. LiteLLM のキーを持つ人が Claude Code `2.1.345` 以上を社内の LiteLLM に接続し、`claude --permission-mode auto` で起動します。
+2. シェルコマンドを一つ実行させ、応答の後で `/status` の `Auto mode server` が `Enabled` かを確認します。
+
+Werft のエンジンは必須でない通信を無効にして動くため、判定が欠けたときにエンジン自身の分類器で代替する経路がない可能性があります。その場合、`auto` で分類器が担当する呼び出しは人への権限リクエスト（`classifier.verdict` が `unavailable`）になるか、判定なしで拒否されます。答える人がいない実行はそこで止まります。
+
+- **エンジンのバージョン期限**: Werft が固定しているエンジンは Claude Code `2.1.334` です。`2027-02-16` `18:00` UTC 以降は `2.1.345` 以上が必要です。
+
+Werft には Codex ランタイムがないため、点検対象の Codex セッションはありません。Werft の外で Codex を直接使う端末で `auto_review` が有効な場合、承認が必要なリクエストは別の審査者が判定します。
+
+残るデータと読める人は[何がどこに残るか](/run-server/self-hosting/data-locations)を参照してください。
 
 ## 運用とリファレンス [#운영과-레퍼런스]
 

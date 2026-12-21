@@ -10,7 +10,7 @@ import type {
   CatalogRepositoryRow,
   CatalogRepositoryStore,
 } from "../catalog/ports/catalog-repository-store.ts";
-import type { SettingsSnapshot } from "./installation-settings.ts";
+import type { SettingsSnapshot } from "../settings/index.ts";
 
 /** How often a process reads the installation's settings again. */
 export const CATALOG_REFRESH_MS = 10_000;

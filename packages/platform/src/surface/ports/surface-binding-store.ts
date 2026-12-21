@@ -61,6 +61,8 @@ export type ChannelScopePlan = {
 
 export type ChannelKindChanged = ChannelScopePlan & {
   binding: "now_private" | "now_public" | "unchanged";
+  /** Whether a line telling the channel of the widening was queued. */
+  told: boolean;
 };
 
 /**
@@ -69,10 +71,14 @@ export type ChannelKindChanged = ChannelScopePlan & {
  * receipt carries the same `ref`.
  */
 export type ChannelScopeChange = {
-  /** The operator's run (`run_id`) or the Slack event (`event_id`). */
+  /** The operator's or the scheduled check's run (`run_id`), or the Slack event (`event_id`). */
   ref: { run_id: string } | { event_id: string };
-  reason: "operator_private_channel_migration" | "slack_channel_converted";
-  by: "operator_cli" | "slack_event";
+  reason:
+    | "operator_private_channel_migration"
+    | "slack_channel_converted"
+    | "slack_message_channel_kind"
+    | "daily_channel_kind_check";
+  by: "operator_cli" | "slack_event" | "scheduled_check";
   /** Read after `kindNow`: the kind did not come from Slack (no install or no bot token). */
   noInstall(): boolean;
   /**

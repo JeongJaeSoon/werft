@@ -1,8 +1,8 @@
 {{- if and .Values.scheduler.enabled .Values.isolationCheck.enabled }}
 {{- /*
-After an install or an upgrade, a Pod with the worker labels tries the api
-and the cluster DNS: with the worker NetworkPolicy enforced it reaches
-neither, only the egress proxy. Nothing checks this otherwise, and a CNI that
+After an install or an upgrade, a Pod with the worker labels tries the api,
+the cluster DNS and the cloud metadata address: with the worker NetworkPolicy
+enforced it reaches none of them, only the egress proxy. Nothing checks this otherwise, and a CNI that
 ignores NetworkPolicy, or networkPolicy.enabled: false, leaves workers open
 without a word. The verdict is the last line of its log. Its script always
 exits 0, whatever the verdict, since a failed hook fails the release; a Pod
@@ -53,6 +53,7 @@ spec:
     metadata:
       labels:
         {{- include "ap.labels" (dict "root" . "component" "worker") | nindent 8 }}
+        {{- include "ap.meshExcludedLabels" . | nindent 8 }}
         werft.installation: {{ $installation | quote }}
     spec:
       restartPolicy: Never
@@ -111,6 +112,12 @@ spec:
             - name: CLOSED
               value: {{ join " " $check.closed | quote }}
             {{- end }}
+            # RFC 5737 TEST-NET-1: no network answers at this address.
+            - name: CONTROL
+              value: "192.0.2.1:9"
+            # The cloud instance metadata service, as AWS IMDS answers it.
+            - name: IMDS
+              value: "169.254.169.254:80"
             - name: RESOLV_CONF
               value: /etc/resolv.conf
           args:
@@ -121,6 +128,16 @@ spec:
               trap 'exit 0' EXIT
               tcp() { timeout 5 bash -c 'exec 3<>"/dev/tcp/$1/$2"' _ "$1" "$2" 2>/dev/null; }
               lookup() { timeout 8 getent hosts kubernetes.default >/dev/null 2>&1; }
+              # One request to IMDS, of which only the status code is read: the
+              # rest of an answer to the PUT is a credential.
+              status() { timeout 3 bash -c 'exec 3<>"/dev/tcp/$1/$2" && printf "%s %s HTTP/1.1\r\nHost: %s\r\n%bConnection: close\r\n\r\n" "$3" "$4" "$1" "$5" >&3 && read -r _ code _ <&3 && echo "$code"' _ "${IMDS%:*}" "${IMDS##*:}" "$@" 2>/dev/null; }
+              # An IMDS hop limit of 1 drops the PUT's answer on the way to a
+              # Pod, not the connection; a GET answers 2xx where no token is asked.
+              metadata() {
+                put="$(status PUT /latest/api/token 'X-aws-ec2-metadata-token-ttl-seconds: 1\r\nContent-Length: 0\r\n')"
+                get="$(status GET /latest/meta-data/ '')"
+                [ -n "$put" ] || [[ "$get" == 2* ]]
+              }
               # Open only if it answers every time: a policy can reach a new
               # Pod a moment after it starts.
               answers() { for _ in 1 2 3; do "$@" || return 1; sleep 2; done; }
@@ -175,6 +192,11 @@ spec:
               done
               echo "ok       egress proxy ${PROXY} answers (allowed)"
               sleep 5
+              # Where nothing answers, an open connection was taken inside the Pod.
+              if [ -n "${CONTROL:-}" ] && tcp "${CONTROL%:*}" "${CONTROL##*:}"; then
+                echo "UNPROVEN ${CONTROL}, where nothing answers, took a connection: something in this Pod accepts every connection (a service mesh sidecar or ztunnel), so a reached address shows nothing"
+                verdict unproven ""
+              fi
               reached=""
               untried=""
               probe() {
@@ -204,10 +226,18 @@ spec:
                 probe "dns ${dns}:53/tcp" tcp "$dns" 53
               fi
               probe "dns lookup of kubernetes.default" lookup
+              imds=""
+              if answers metadata; then
+                echo "FAIL     the node IMDS setting is missing: ${IMDS} answers a Pod with the worker labels (PUT ${put:-none}, GET ${get:-none})"
+                imds="\"metadata ${IMDS}\""
+              else
+                echo "ok       metadata ${IMDS} gives nothing (PUT ${put:-none}, GET ${get:-none})"
+              fi
               if [ -n "$reached" ]; then
                 echo "FAIL     workers are not isolated: the cluster does not enforce the worker NetworkPolicy, or networkPolicy.enabled is false"
-                verdict reachable "$reached"
+                verdict reachable "${reached}${imds:+,${imds}}"
               fi
+              if [ -n "$imds" ]; then verdict imds_open "$imds"; fi
               if [ -n "$untried" ]; then verdict unproven ""; fi
               verdict isolated ""
           resources:

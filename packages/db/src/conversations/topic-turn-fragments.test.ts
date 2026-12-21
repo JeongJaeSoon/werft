@@ -5,6 +5,7 @@ import {
   type ConversationId,
   type ConversationTopicId,
   type ConversationTurnId,
+  conversationRuntimeIdSchema,
   conversationRuntimeTurnSchema,
   type TaskProposalId,
 } from "@werft-ai/contracts";
@@ -429,9 +430,10 @@ describe("topic turn fragments", () => {
         input: { id: randomUUID(), text },
         fresh_input: { id: randomUUID(), text },
       });
+    const runtimeId = conversationRuntimeIdSchema.parse(randomUUID());
     const serve = async (text: string) => {
       const turn = turnOf(text);
-      const out = await checks.handOut(turn);
+      const out = await checks.handOut(turn, runtimeId);
       checks.ended(turn.turn_id, true);
       last = turn.turn_id;
       return out;

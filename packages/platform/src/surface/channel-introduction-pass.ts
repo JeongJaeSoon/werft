@@ -90,12 +90,12 @@ export function channelIntroductionTurnInput(
 /** What queueing an introduction's turn did, as its waker says. */
 export type ChannelIntroductionWoke =
   | { outcome: "queued"; turnId: ConversationTurnId }
-  // The team has no budget at all, which only a person sets: no turn is
+  // The agent has no budget at all, which only a person sets: no turn is
   // asked, and the channel is given the fixed greeting.
   | { outcome: "no_budget" }
-  // The agent, its release, its connection or its team's budget (a limit
-  // that has stopped the agent's work) cannot run a turn now, or a message
-  // read was deleted: the next pass tries again.
+  // The agent, its release, its connection or its budget (a limit that has
+  // stopped the agent's work) cannot run a turn now, or a message read was
+  // deleted: the next pass tries again.
   | { outcome: "wait" }
   | { outcome: "moved" }
   | { outcome: "withdrawn" };

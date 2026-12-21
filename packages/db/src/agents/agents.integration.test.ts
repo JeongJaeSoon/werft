@@ -529,6 +529,7 @@ integration("agents, versions, releases and activation on PostgreSQL", () => {
         draft: 6,
         inactive: 0,
         ownerless: 4,
+        slack_installed: 0,
       },
     });
     await db
@@ -543,6 +544,7 @@ integration("agents, versions, releases and activation on PostgreSQL", () => {
         draft: 5,
         inactive: 1,
         ownerless: 3,
+        slack_installed: 0,
       },
     });
     expect(
@@ -583,6 +585,7 @@ integration("agents, versions, releases and activation on PostgreSQL", () => {
       draft: 0,
       inactive: 0,
       ownerless: 0,
+      slack_installed: 0,
     });
 
     // A member outside every agent finds none of them, in the list or counts.
@@ -595,6 +598,7 @@ integration("agents, versions, releases and activation on PostgreSQL", () => {
         draft: 0,
         inactive: 0,
         ownerless: 0,
+        slack_installed: 0,
       },
     });
     expect(
@@ -808,6 +812,24 @@ integration("agents, versions, releases and activation on PostgreSQL", () => {
         .size,
     ).toBe(0);
     expect((await store.summaries(workspaceId, [], anyone)).size).toBe(0);
+  });
+
+  test("a summary carries the start of agents_md over a legacy instructions", async () => {
+    const workspaceId = await workspace();
+    const owner = await person(workspaceId, "admin");
+    const agentsService = service();
+    const created = await newAgent(agentsService, owner, {
+      ...cardWith("옛 지시"),
+      agents_md: "가".repeat(301),
+    });
+    const page = await agentsService.listAgents(owner, {
+      ...PAGE,
+      include: "summary",
+    });
+    const summary = page.items.find(
+      (agent) => agent.id === created.agent.id,
+    )?.summary;
+    expect(summary?.version.instructions).toBe("가".repeat(300));
   });
 
   test("a summary names the Slack step its agent's tab asks for first, and none when nothing is left", async () => {

@@ -23,10 +23,12 @@ import {
 import { eq } from "drizzle-orm";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
-import { createPostgresPushIntents } from "./action/push-intents.ts";
-import { createPostgresPushRequests } from "./action/push-requests.ts";
 import { createPostgresGitHubGateStore } from "./github/github-settings.ts";
 import { createPostgresGitHubMcpStore } from "./github/mcp-egress.ts";
+import {
+  createPostgresPushIntents,
+  createPostgresPushRequests,
+} from "./index.ts";
 import * as schema from "./schema.ts";
 import { pushIntents, pushRequests, sessions } from "./schema.ts";
 import { createPostgresRepositoryAttachments } from "./sessions/repository-attachments.ts";
@@ -341,8 +343,12 @@ integration("an agent session's own attached list on PostgreSQL", () => {
     const read = async (s: typeof own) => ({
       gate: (await createPostgresGitHubGateStore(db).context(s.sessionId))
         ?.policy.settings,
-      mcp: (await createPostgresGitHubMcpStore(db).sessionState(s.sessionId))
-        ?.github,
+      mcp: (
+        await createPostgresGitHubMcpStore(db).sessionState(
+          s.sessionId,
+          "attempt-no-turn-runs",
+        )
+      )?.github,
       push: (
         await createPostgresPushRequests(db).findSession(
           s.workspaceId,

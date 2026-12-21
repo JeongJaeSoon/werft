@@ -2,11 +2,9 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import type {
   CheckpointRef,
   RecoveryDecisionRequest,
-  WorkerScope,
 } from "@werft-ai/contracts";
 import {
   CHECKPOINT_ROOT_PARENT,
-  createWorkerGateway,
   type WorkerGateway,
   WorkerGatewayError,
   type WorkerPrincipal,
@@ -22,6 +20,7 @@ import { Pool } from "pg";
 import {
   createPostgresSessionControl,
   createPostgresSessionReader,
+  createSessionUnitOfWorkWithoutSurface as createPostgresSessionUnitOfWork,
   createPostgresWorkerUnitOfWork,
 } from "./index.ts";
 import * as schema from "./schema.ts";
@@ -35,13 +34,17 @@ import {
   unassignedSessions,
   workerLaunches,
 } from "./schema.ts";
-import { createPostgresSessionUnitOfWork } from "./sessions/postgres-unit-of-work.ts";
+import {
+  TEST_WORKER_OPTIONS,
+  testWorkerGateway,
+  workerOf,
+} from "./testing/gateway.ts";
 import { confirmExecutionGone, launchSession } from "./testing/launches.ts";
 import {
-  fixtureRelease,
-  TEST_MODEL,
-  testSessionCatalog,
-} from "./testing/spec-pins.ts";
+  partitionedSession,
+  sessionRow as readSession,
+} from "./testing/sessions.ts";
+import { sampleAppSessionCatalog } from "./testing/spec-pins.ts";
 
 const integration = testDatabaseUrl() ? describe : describe.skip;
 
@@ -66,34 +69,8 @@ integration("context gap on PostgreSQL", () => {
     database = await createTempDatabase({ prefix: "context_gap_it" });
     pool = new Pool({ connectionString: database.url, max: 12 });
     db = drizzle(pool, { schema });
-    gateway = createWorkerGateway({
-      work: createPostgresWorkerUnitOfWork(db),
-      catalog: testSessionCatalog({
-        provider: {
-          kind: "litellm",
-          endpoint: "https://litellm.invalid",
-          auth: {
-            kind: "api_key",
-            value: "catalog-provider-key",
-            ref: { stored: "connection:test-connection" },
-          },
-        },
-        models: ["claude-sonnet-5"],
-        repositories: {
-          "sample-app": {
-            url: "https://example.invalid/app.git",
-            branch: "main",
-            auth: { kind: "github_app", registered: true },
-          },
-        },
-      }),
-      checkpoints: { verify: async () => ({ status: "verified" }) },
-      options: {
-        sessionBudget: { costUsd: 1_000, tokens: null },
-        leaseTtlMs: 30_000,
-        now,
-        sleep: async () => {},
-      },
+    gateway = testWorkerGateway(db, sampleAppSessionCatalog(), {
+      options: { ...TEST_WORKER_OPTIONS, leaseTtlMs: 30_000, now },
     });
   }, 60_000);
 
@@ -112,30 +89,10 @@ integration("context gap on PostgreSQL", () => {
   async function queuedSession(name: string): Promise<Session> {
     const partition = `${name}-${crypto.randomUUID()}`;
     const ownerId = crypto.randomUUID();
-    const result = await inputs().acceptInputAtomic({
-      limits: { storageLimitBytes: 1e15 },
+    const session_id = await partitionedSession(db, partition, {
       principal: { ownerId },
-      idempotencyKey: crypto.randomUUID(),
-      payloadHash: crypto.randomUUID(),
-      agentReleaseId: await fixtureRelease(db),
-      model: TEST_MODEL,
-      repository: {
-        id: "sample-app",
-        url: "https://example.invalid/app.git",
-        branch: "main",
-      },
-      message: "first input",
     });
-    if (result.outcome !== "accepted") throw new Error(result.outcome);
-    await db
-      .update(sessions)
-      .set({ partition })
-      .where(eq(sessions.id, result.response.session_id));
-    await db
-      .update(unassignedSessions)
-      .set({ partition })
-      .where(eq(unassignedSessions.sessionId, result.response.session_id));
-    return { session_id: result.response.session_id, ownerId, partition };
+    return { session_id, ownerId, partition };
   }
 
   function launch(session: Session) {
@@ -166,30 +123,11 @@ integration("context gap on PostgreSQL", () => {
     throw new Error("expected the gateway to refuse");
   }
 
-  function scopeOf(
-    claimed: Claimed,
-    turnId: string | null = null,
-  ): WorkerScope {
-    return {
-      session_id: claimed.session_id,
-      turn_id: turnId,
-      attempt_id: claimed.attempt_id,
-      lease_epoch: claimed.lease_epoch,
-      execution_generation: claimed.execution_generation,
-      auth_revision: claimed.auth_revision,
-    };
-  }
-
-  function principalOf(claimed: Claimed): WorkerPrincipal {
-    return {
-      kind: "session",
-      attemptId: claimed.attempt_id,
-      sessionId: claimed.session_id,
-      leaseEpoch: claimed.lease_epoch,
-      executionGeneration: claimed.execution_generation,
-      authRevision: claimed.auth_revision,
-    };
-  }
+  const scopeOf = (claimed: Claimed, turnId: string | null = null) => ({
+    ...workerOf(claimed, "").scope,
+    turn_id: turnId,
+  });
+  const principalOf = (claimed: Claimed) => workerOf(claimed, "").principal;
 
   function checkpointAt(revision: number): CheckpointRef {
     return {
@@ -279,11 +217,7 @@ integration("context gap on PostgreSQL", () => {
     return appended.response;
   }
 
-  async function sessionRow(id: string) {
-    const [row] = await db.select().from(sessions).where(eq(sessions.id, id));
-    if (!row) throw new Error("session vanished");
-    return row;
-  }
+  const sessionRow = (id: string) => readSession(db, id);
 
   async function signalled(id: string) {
     const rows = await db

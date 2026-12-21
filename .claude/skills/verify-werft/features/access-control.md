@@ -62,7 +62,7 @@ Preconditions:
 
   ```sh
   export PLATFORM_SECRET_KEY="$(openssl rand -hex 32)"; echo "master key chars: ${#PLATFORM_SECRET_KEY}"   # 64
-  orch heavy <program> -- scripts/verify/up.sh infra/compose.mock-slack.yml
+  scripts/verify/up.sh infra/compose.mock-slack.yml
   ```
 
   mock(`mock-slack:4020`)은 compose 네트워크 안에서만 닿는다. config token 발급(`/fake/config-tokens`)과 동의(`/fake/oauth/authorize`, 계정 연결은 IdP의 authorize)는 api 컨테이너에서 부른다. config token 값은 변수에만 담고 출력하지 않는다. owner cookie는 web-login.md로, member는 `web-user.mjs invite owner member member` → `accept member`로 만든다. `werft_slack_link` cookie도 `Secure`라 curl이 저장하지 않으니 직접 나른다: `ap_web`이 남긴 `$VERIFY_RUN/headers`에서 꺼내 `AP_COOKIE_EXTRA`에 담으면 `ap_web`이 세션 cookie 뒤에 붙인다. authorize URL·code·state도 명령줄 인자가 아니라 stdin과 `ap_web` 본문으로만 나른다.
@@ -111,10 +111,10 @@ Preconditions:
 
   기대: config token PUT `200` `{configured: true, state: "active", last4, issuer: {user_id: "U0MOCK", team_id: "T0MOCK"}, receipt_id, warnings: []}`. 앱 `200` `created: true`, `slack_app.state: created`(`app_id`는 mock이 만든 `A0FAKE…`, `secrets`는 signing·client secret만 `configured: true`). install start `200` `{authorize_url, expires_at}`(`https://slack.com/oauth/v2/authorize?…`, 10분), mock 동의 `{ok: true, code, state}`, complete `200` `installation.status: verified`(team `T0MOCK`), `agent_identity`(`credential_ref` `slack_app:<id>/slack_bot_token`, `active`), `receipt_id`. mock overlay는 `CONSOLE_ORIGIN`이 로컬 호스트라 이벤트 주소가 계산되어 `events_url_unset` warning이 오지 않고(앱 읽기의 `event_url`이 채워지고 `warnings: []`) `identities`에 그 한 줄이 남는다. 콘솔 주소가 없거나 https가 아닌 비로컬 주소면 `warnings: [{"code":"events_url_unset"}]`, `finalized: false`다(P-SLACK-SETUP 참조). `finalized: false`여도 로컬 signed POST는 수신한다. member의 연결 시작 `200`(`authorize_url`이 `http://mock-slack:4020/openid/connect/authorize`, client는 새 link 앱)이고, `slack_apps`는 `agent | created | A0FAKE…`와 `link | created | A0FAKE…` 두 줄이 된다. callback `201`과 `receipt_id`, 목록에 `active` 한 줄(`external_tenant` `T0MOCK`, `external_user_id` `U0MOCK`). 해제 `200`(`receipt_status: succeeded`) 뒤 목록이 비고 DB는 `revoked | unlinked | 2`, `resolveLinkedSubject`는 `{"status":"unlinked"}`. `mock_team=T0OTHER`로 동의하면 callback `409 LINK_TEAM_MISMATCH`. 대기 중이던 입력의 처리 시점 재판정(`createDatabaseIdentityReader(db).reread`에 `linked_account: {id, revision}`)도 `unlinked`로 거절한다. 이 판정 함수 호출은 내부 진단이다. 서명 이벤트 수신·inbox 처리는 procedures.md의 P-SLACK-INBOUND로 검증한다. 초대(`POST /v1/invites`)·수락한 member가 같은 방법으로 연결한 뒤 owner가 `POST /v1/members/{user_id}/disable`로 비활성화하면 receipt `result.revoked_linked_accounts`가 `1`이고 DB 행은 `revoked | offboarded`다.
 
-  손으로 만든 앱 경로(운영자 CLI). 플랫폼이 만든 앱이 아니라 사람이 Slack에서 만든 앱을 쓸 때만 설치 행을 `slack-install register`로 만든다. mock은 고정 bot 하나(app `A0MOCK`, bot 사용자 `U0MOCKBOT`)에 답한다. 그 bot token은 mock 소스(`packages/testkit/src/mock-slack-oidc-main.ts`의 `MOCK_SLACK_BOT_TOKEN` 기본값)에 있으므로 api 컨테이너 안에서 그 파일을 읽어 CLI에 넘긴다. host 셸 변수나 `-e`로 넘기면 agent-guard가 명령을 거부한다. link 앱도 CLI로 미리 만들 수 있다(위에서 이미 만들었으면 `outcome: exists`). 두 줄은 Bash 호출 하나씩으로 부른다.
+  손으로 만든 앱 경로(운영자 CLI). 플랫폼이 만든 앱이 아니라 사람이 Slack에서 만든 앱을 쓸 때만 설치 행을 `slack-install register`로 만든다. mock은 고정 bot 하나(app `A0MOCK`, bot 사용자 `U0MOCKBOT`)에 답한다. 그 bot token은 mock 소스(`packages/testkit/src/fakes/slack-oidc-main.ts`의 `MOCK_SLACK_BOT_TOKEN` 기본값)에 있으므로 api 컨테이너 안에서 그 파일을 읽어 CLI에 넘긴다. host 셸 변수나 `-e`로 넘기면 agent-guard가 명령을 거부한다. link 앱도 CLI로 미리 만들 수 있다(위에서 이미 만들었으면 `outcome: exists`). 두 줄은 Bash 호출 하나씩으로 부른다.
 
   ```sh
-  ap_compose exec -T -e SLACK_API_URL=http://mock-slack:4020/api api sh -c 'export SLACK_BOT_TOKEN=$(grep -o "MOCK_SLACK_BOT_TOKEN ?? \"[^\"]*\"" /app/packages/testkit/src/mock-slack-oidc-main.ts | cut -d\" -f2); exec bun run /app/apps/control-host/src/cli/slack-install.ts register --workspace "$1" --app-id A0MOCK' _ "$WS"; echo "exit $?"
+  ap_compose exec -T -e SLACK_API_URL=http://mock-slack:4020/api api sh -c 'export SLACK_BOT_TOKEN=$(grep -o "MOCK_SLACK_BOT_TOKEN ?? \"[^\"]*\"" /app/packages/testkit/src/fakes/slack-oidc-main.ts | cut -d\" -f2); exec bun run /app/apps/control-host/src/cli/slack-install.ts register --workspace "$1" --app-id A0MOCK' _ "$WS"; echo "exit $?"
   ap_compose exec -T api bun run /app/apps/control-host/src/cli/slack-app.ts create --kind link --workspace "$WS"; echo "exit $?"
   ```
 

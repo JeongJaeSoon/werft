@@ -7,6 +7,7 @@ import {
   conversationTurnIdSchema,
 } from "@werft-ai/contracts";
 import {
+  createPostgresAgentBudgetStore,
   createPostgresAgentStore,
   createPostgresChannelIntroductionTurns,
   createPostgresChannelMemberStore,
@@ -15,11 +16,11 @@ import {
   createPostgresSecretStore,
   createPostgresSlackAppStore,
   createPostgresSlackPeopleKindStore,
-  createPostgresTeamStore,
   type Database,
 } from "@werft-ai/db";
 import type { StructuredLogger } from "@werft-ai/observability";
 import {
+  type AgentBudgetStore,
   type AgentStore,
   agentWorkBudget,
   CHANNEL_INTRODUCTION_OPEN_MS,
@@ -35,7 +36,6 @@ import {
   type SecretKey,
   type SessionCatalog,
   storedRuntimeRuns,
-  type TeamStore,
 } from "@werft-ai/platform";
 import { installedRuntimeKinds } from "../api/catalog-config.ts";
 import {
@@ -150,9 +150,9 @@ export function channelIntroductionTurnIssues(deps: {
 
 /**
  * How the pass writes an introduction's turn: only for an agent whose release
- * runs here on a connection it has, and whose team's budget takes the
- * agent's own work; otherwise it waits for a later pass, within its day, but
- * for a team with no budget at all, which is greeted and asked nothing. The
+ * runs here on a connection it has, and whose own budget takes its own
+ * work; otherwise it waits for a later pass, within its day, but for an
+ * agent with no budget at all, which is greeted and asked nothing. The
  * turn, the agent's own, is written with its permit in the topic every try
  * runs in, and queued as `scheduled`, never handed out past its day. It may
  * introduce the agent or stay quiet, and starts nothing.
@@ -160,7 +160,7 @@ export function channelIntroductionTurnIssues(deps: {
 export function createChannelIntroductionWakes(deps: {
   store: Pick<ChannelIntroductionTurnStore, "placeAtomic">;
   agents: Pick<AgentStore, "get">;
-  budgets: Pick<TeamStore, "getBudgetLimit">;
+  budgets: Pick<AgentBudgetStore, "get">;
   issue: ChannelIntroductionTurnIssue;
   endTurn(turnId: ConversationTurnId): Promise<unknown>;
   queue: Pick<ConversationTurnQueue, "enqueue">;
@@ -175,12 +175,9 @@ export function createChannelIntroductionWakes(deps: {
     const release = detail?.active_release ?? null;
     if (detail === null || release === null) return { outcome: "wait" };
     const budget = agentWorkBudget(
-      await deps.budgets.getBudgetLimit(
-        intro.workspaceId,
-        detail.agent.managing_team_id,
-      ),
+      await deps.budgets.get(intro.workspaceId, intro.agentId),
     );
-    // No limit at all is a team that never set one up: greeted, no model
+    // No limit at all is an agent no one gave a budget: greeted, no model
     // asked. A limit that has stopped the agent's work may pass: it waits.
     if (budget === "none") return { outcome: "no_budget" };
     const connection = connectionOf(deps.catalog, release.connection_id);
@@ -329,7 +326,7 @@ export function slackChannelIntroductions(deps: {
     wake: createChannelIntroductionWakes({
       store,
       agents: createPostgresAgentStore(db),
-      budgets: createPostgresTeamStore(db),
+      budgets: createPostgresAgentBudgetStore(db),
       issue: channelIntroductionTurnIssues({ store, calls, catalog }),
       endTurn,
       queue,
