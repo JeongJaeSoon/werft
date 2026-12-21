@@ -704,6 +704,7 @@ node "$B" "$RUN" open /sessions
 ap_as owner
 ap_web DELETE "/v1/agents/$AID/admins/teams/$TID"
 ap_web DELETE "/v1/agents/$AID"
+ap_web GET /v1/agents
 ap_web DELETE "/v1/teams/$TID/members/$MID"
 ap_web DELETE "/v1/teams/$TID"
 ap_web GET /v1/teams
