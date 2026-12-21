@@ -112,7 +112,8 @@ export const justificationSchema = z
   .refine(storesAsSent);
 
 // Optional here and required by the policy, so a read that leaves one out or
-// blank is refused as `justification_required` and recorded as refused.
+// sends only whitespace is refused as `justification_required` and recorded
+// as refused. A category is an enum, so an empty one is a 400.
 const auditReasonText = (max: number) =>
   z
     .string()

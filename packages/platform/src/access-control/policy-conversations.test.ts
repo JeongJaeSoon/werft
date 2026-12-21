@@ -218,7 +218,12 @@ const reason = async (
     await decide(
       {
         ...userSubject(who),
-        ...(justification === undefined ? {} : { ...disputed, justification }),
+        ...(justification === undefined
+          ? {}
+          : {
+              ...(action === "session.audit_read" ? disputed : {}),
+              justification,
+            }),
       },
       action,
       conversationId,
@@ -496,7 +501,12 @@ describe("every conversation decision", () => {
       const { subject, identity } = key(creator);
       for (const action of [...NEW_ACTIONS, "session.audit_read"] as const) {
         const decision = await decide(
-          { ...subject, ...disputed },
+          {
+            ...subject,
+            ...(action === "session.audit_read"
+              ? disputed
+              : { justification: disputed.justification }),
+          },
           action,
           MEMBERS_DM,
           { identity },
@@ -509,7 +519,12 @@ describe("every conversation decision", () => {
   test("is refused without the conversation store, or for an id that is no conversation id", async () => {
     for (const action of [...NEW_ACTIONS, "session.audit_read"] as const) {
       const unwired = await decide(
-        { ...userSubject("owner"), ...disputed },
+        {
+          ...userSubject("owner"),
+          ...(action === "session.audit_read"
+            ? disputed
+            : { justification: disputed.justification }),
+        },
         action,
         PUBLIC,
         { conversations: null },

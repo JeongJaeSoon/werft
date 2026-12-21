@@ -5012,7 +5012,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Admin",
     summary: "Read a session outside its share, with a reason",
     description:
-      "Admins. Returns the session detail and a page of its turns, whatever the share. Nothing on the session changes and no other action is opened by it.\n\nSend `justification_category`, `justification` and `justification_reference` with every request, next pages included. A request that leaves one out or blank reads nothing and answers 403 with `reason_code` `justification_required`. Allowed and refused reads are recorded with what was sent.",
+      "Admins. Returns the session detail and a page of its turns, whatever the share. Nothing on the session changes and no other action is opened by it.\n\nSend `justification_category`, `justification` and `justification_reference` with every request, next pages included. A request that leaves one out or sends only whitespace reads nothing and answers 403 with `reason_code` `justification_required`. A category outside the five values, an empty string included, answers 400. Allowed and refused reads are recorded with what was sent.",
     auth: "session",
     body: "AuditReadRequest",
     success: { status: 200, schema: "AuditReadResponse" },

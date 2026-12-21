@@ -4,4 +4,5 @@
 -- table's lock ends, so writers do not queue behind it for long.
 SET lock_timeout = '30s';--> statement-breakpoint
 ALTER TABLE "authz_decisions" ADD COLUMN "justification_category" text;--> statement-breakpoint
-ALTER TABLE "authz_decisions" ADD COLUMN "justification_reference" text;
+ALTER TABLE "authz_decisions" ADD COLUMN "justification_reference" text;--> statement-breakpoint
+RESET lock_timeout;

@@ -223,7 +223,10 @@ async function decide(
       ...caller.subject,
       ...(options.justification === undefined
         ? {}
-        : { ...AUDIT_REASON, justification: options.justification }),
+        : {
+            ...(action === "session.audit_read" ? AUDIT_REASON : {}),
+            justification: options.justification,
+          }),
       ...options.parts,
     },
     action,

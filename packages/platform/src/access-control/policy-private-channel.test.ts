@@ -225,8 +225,12 @@ async function reason(
         ? {}
         : {
             justification: options.justification,
-            justification_category: "other" as const,
-            justification_reference: "SEC-1",
+            ...(action === "session.audit_read"
+              ? {
+                  justification_category: "other" as const,
+                  justification_reference: "SEC-1",
+                }
+              : {}),
           }),
     },
     action,

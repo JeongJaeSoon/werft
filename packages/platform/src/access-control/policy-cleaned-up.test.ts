@@ -65,8 +65,12 @@ function ask(caller: Caller, action: (typeof SESSION_ACTIONS)[number]) {
     subject: {
       ...caller.subject,
       justification: "checking the session",
-      justification_category: "other" as const,
-      justification_reference: "SEC-1",
+      ...(action === "session.audit_read"
+        ? {
+            justification_category: "other" as const,
+            justification_reference: "SEC-1",
+          }
+        : {}),
     },
     action,
     resource: { kind: "session" as const, id: SESSION, owner_scope: WORKSPACE },
