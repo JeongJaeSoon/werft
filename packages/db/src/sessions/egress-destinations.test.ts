@@ -421,6 +421,26 @@ describe("an allowed address narrowed to methods or paths", () => {
     ]);
   });
 
+  test("a row brought in from an address set names the set on its receipt alone", async () => {
+    const store = createPostgresEgressDestinationStore(db);
+    await addEgressDestination(db, { ...change(), preset: "npm" });
+    await addEgressDestination(db, { ...change(), host: "pypi.org" });
+    expect(
+      (await receiptResults("allow_egress_destination")).map((result) => [
+        result.host,
+        result.preset,
+      ]),
+    ).toEqual([
+      ["api.example.com", "npm"],
+      ["pypi.org", undefined],
+    ]);
+    // The saved row is a console row like one typed in.
+    expect((await store.list(ws)).map((row) => row.source)).toEqual([
+      "console",
+      "console",
+    ]);
+  });
+
   test("removing it leaves the whole address's row in both tables; removing that one takes the old table's", async () => {
     const store = createPostgresEgressDestinationStore(db);
     const narrowed = await addEgressDestination(db, {

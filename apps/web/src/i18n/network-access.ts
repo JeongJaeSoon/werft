@@ -12,6 +12,39 @@ export const networkAccessKo = {
   "networkAccess.notice.credentialRoute":
     "이 주소는 이미 열려 있고 Werft가 처리합니다. 이 줄은 따로 하는 일이 없습니다.",
   "networkAccess.wildcard": "하위 이름 전부",
+  "networkAccess.preset.open": "묶음 가져오기",
+  "networkAccess.preset.title": "묶음 가져오기",
+  "networkAccess.preset.body":
+    '고른 묶음의 주소가 "저장 전" 줄로 표에 들어옵니다. 줄을 고치거나 뺀 뒤 [저장]을 눌러야 열립니다. 저장한 줄은 손으로 넣은 줄과 같고, 묶음이 다음 판에서 바뀌어도 따라 바뀌지 않습니다.',
+  "networkAccess.preset.sets": "묶음",
+  "networkAccess.preset.submit": "표에 넣기",
+  "networkAccess.preset.npm": "npm 패키지 내려받기(읽기 전용).",
+  "networkAccess.preset.pypi": "pip 패키지 목록과 파일 내려받기(읽기 전용).",
+  "networkAccess.preset.go": "Go 모듈 프록시와 체크섬 DB(읽기 전용).",
+  "networkAccess.preset.crates": "Cargo 색인과 crate 내려받기(읽기 전용).",
+  "networkAccess.preset.maven": "Maven Central 내려받기(읽기 전용).",
+  "networkAccess.preset.github_content":
+    "GitHub 소스 압축본과 raw 파일, 릴리스 첨부 내려받기(읽기 전용).",
+  "networkAccess.pending.title": "저장 전 줄",
+  "networkAccess.pending.body":
+    "아직 아무것도 열리지 않았습니다. [저장]을 누르면 남은 줄이 보통 허용 주소로 저장되고, 저장할 수 없는 줄은 까닭과 함께 남습니다. 이 화면을 떠나면 저장 전 줄은 사라집니다.",
+  "networkAccess.pending.badge": "저장 전",
+  "networkAccess.pending.existing": "이미 있음",
+  "networkAccess.pending.from": "묶음: {name}",
+  "networkAccess.pending.edit": "고치기",
+  "networkAccess.pending.editFor": "{address} 고치기",
+  "networkAccess.pending.drop": "빼기",
+  "networkAccess.pending.dropFor": "{address} 빼기",
+  "networkAccess.pending.save": "저장 ({count}줄)",
+  "networkAccess.pending.saving": "저장하는 중…",
+  "networkAccess.pending.discard": "모두 버리기",
+  "networkAccess.pending.saved":
+    "{count}줄을 저장했습니다. 길게는 5초 뒤 새 연결부터 열립니다.",
+  "networkAccess.pending.partly":
+    "{count}줄을 저장했고 {left}줄은 저장하지 못했습니다. 줄마다 까닭을 확인하세요.",
+  "networkAccess.pending.editTitle": "저장 전 줄 고치기",
+  "networkAccess.pending.editBody": "고친 값은 [저장]을 누를 때 보내집니다.",
+  "networkAccess.pending.editSubmit": "고치기",
   "networkAccess.otherPaths":
     "이 표는 WebFetch와 세션 안 프로그램(curl 등)이 여는 주소입니다. 목록 밖 공개 주소를 읽기 전용으로 열려면 공개 웹 읽기를 켭니다. 웹 검색은 이 표와 상관없이 따로 켜고 끕니다.",
   "networkAccess.private": "사설 주소",
@@ -229,6 +262,42 @@ export const networkAccessEn: Record<keyof typeof networkAccessKo, string> = {
   "networkAccess.notice.credentialRoute":
     "This address is already open and Werft handles it. This entry does nothing on its own.",
   "networkAccess.wildcard": "Every name under it",
+  "networkAccess.preset.open": "Import a set",
+  "networkAccess.preset.title": "Import a set",
+  "networkAccess.preset.body":
+    "The addresses of the sets you pick come into the table as unsaved rows. Fix or drop rows, then select Save to open them. A saved row is the same as one you typed in, and it does not change when a later release changes the set.",
+  "networkAccess.preset.sets": "Sets",
+  "networkAccess.preset.submit": "Add to the table",
+  "networkAccess.preset.npm": "npm package downloads (read only).",
+  "networkAccess.preset.pypi":
+    "pip package index and file downloads (read only).",
+  "networkAccess.preset.go":
+    "Go module proxy and checksum database (read only).",
+  "networkAccess.preset.crates": "Cargo index and crate downloads (read only).",
+  "networkAccess.preset.maven": "Maven Central downloads (read only).",
+  "networkAccess.preset.github_content":
+    "GitHub source archives, raw files and release assets (read only).",
+  "networkAccess.pending.title": "Unsaved rows",
+  "networkAccess.pending.body":
+    "Nothing is open yet. Save stores the remaining rows as ordinary allowed addresses; a row that cannot be saved stays with its reason. Leaving this page drops the unsaved rows.",
+  "networkAccess.pending.badge": "Unsaved",
+  "networkAccess.pending.existing": "Already there",
+  "networkAccess.pending.from": "From the set: {name}",
+  "networkAccess.pending.edit": "Edit",
+  "networkAccess.pending.editFor": "Edit {address}",
+  "networkAccess.pending.drop": "Drop",
+  "networkAccess.pending.dropFor": "Drop {address}",
+  "networkAccess.pending.save": "Save ({count} rows)",
+  "networkAccess.pending.saving": "Saving…",
+  "networkAccess.pending.discard": "Discard all",
+  "networkAccess.pending.saved":
+    "Saved {count} rows. They open for new connections within 5 seconds.",
+  "networkAccess.pending.partly":
+    "Saved {count} rows; {left} could not be saved. Check the reason on each row.",
+  "networkAccess.pending.editTitle": "Edit an unsaved row",
+  "networkAccess.pending.editBody":
+    "Your changes are sent when you select Save.",
+  "networkAccess.pending.editSubmit": "Update",
   "networkAccess.otherPaths":
     "This table is the addresses WebFetch and programs in a session (curl and the like) open. To open public addresses outside the list read-only, turn on public web reading. Web search is turned on and off on its own, apart from this table.",
   "networkAccess.private": "Private address",
@@ -446,6 +515,45 @@ export const networkAccessJa: Record<keyof typeof networkAccessKo, string> = {
   "networkAccess.notice.credentialRoute":
     "このアドレスはすでに開いていて、Werft が処理します。この行は単独では何もしません。",
   "networkAccess.wildcard": "下のすべての名前",
+  "networkAccess.preset.open": "セットを取り込む",
+  "networkAccess.preset.title": "セットを取り込む",
+  "networkAccess.preset.body":
+    "選んだセットのアドレスが「未保存」の行として表に入ります。行を直すか外してから［保存］を押すと開きます。保存した行は手で入れた行と同じで、次のリリースでセットが変わっても変わりません。",
+  "networkAccess.preset.sets": "セット",
+  "networkAccess.preset.submit": "表に入れる",
+  "networkAccess.preset.npm":
+    "npm パッケージのダウンロードです（読み取り専用）。",
+  "networkAccess.preset.pypi":
+    "pip のパッケージ一覧とファイルのダウンロードです（読み取り専用）。",
+  "networkAccess.preset.go":
+    "Go モジュールプロキシとチェックサムデータベースです（読み取り専用）。",
+  "networkAccess.preset.crates":
+    "Cargo のインデックスと crate のダウンロードです（読み取り専用）。",
+  "networkAccess.preset.maven":
+    "Maven Central のダウンロードです（読み取り専用）。",
+  "networkAccess.preset.github_content":
+    "GitHub のソースアーカイブ、raw ファイル、リリース添付のダウンロードです（読み取り専用）。",
+  "networkAccess.pending.title": "未保存の行",
+  "networkAccess.pending.body":
+    "まだ何も開いていません。［保存］を押すと残りの行が通常の許可アドレスとして保存され、保存できない行は理由とともに残ります。この画面を離れると未保存の行は消えます。",
+  "networkAccess.pending.badge": "未保存",
+  "networkAccess.pending.existing": "登録済み",
+  "networkAccess.pending.from": "セット: {name}",
+  "networkAccess.pending.edit": "直す",
+  "networkAccess.pending.editFor": "{address} を直す",
+  "networkAccess.pending.drop": "外す",
+  "networkAccess.pending.dropFor": "{address} を外す",
+  "networkAccess.pending.save": "保存（{count} 行）",
+  "networkAccess.pending.saving": "保存しています…",
+  "networkAccess.pending.discard": "すべて破棄",
+  "networkAccess.pending.saved":
+    "{count} 行を保存しました。長くて 5 秒後の新しい接続から開きます。",
+  "networkAccess.pending.partly":
+    "{count} 行を保存し、{left} 行は保存できませんでした。行ごとの理由を確認してください。",
+  "networkAccess.pending.editTitle": "未保存の行を直す",
+  "networkAccess.pending.editBody":
+    "直した値は［保存］を押したときに送られます。",
+  "networkAccess.pending.editSubmit": "直す",
   "networkAccess.otherPaths":
     "この表は、WebFetch とセッション内のプログラム（curl など）が開くアドレスです。リスト外の公開アドレスを読み取り専用で開くには、公開 Web の読み取りをオンにします。Web 検索はこの表とは関係なく、別にオン・オフします。",
   "networkAccess.private": "プライベートアドレス",

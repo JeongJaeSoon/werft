@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { displayNameSchema } from "../access-control/workspaces.ts";
 import { timestampSchema, userIdSchema } from "../shared/index.ts";
+import { EGRESS_PRESET_IDS } from "./egress-presets.ts";
 import { isStorableIdentifier } from "./workspace-mcp.ts";
 
 // Allowed addresses: the host:port a workspace's agents may reach without a
@@ -143,6 +144,11 @@ export const createEgressDestinationRequestSchema = z
      * counted as its UTF-8 bytes and 4 more, is 400 `path_patterns_too_long`.
      */
     path_patterns: z.array(z.string().min(1)).optional(),
+    /**
+     * The address set the row was brought in from, written on the receipt
+     * only: the saved row is a console row like any other.
+     */
+    preset: z.enum(EGRESS_PRESET_IDS).optional(),
   })
   .strict();
 export type CreateEgressDestinationRequest = z.infer<

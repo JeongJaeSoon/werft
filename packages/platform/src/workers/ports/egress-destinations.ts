@@ -3,6 +3,7 @@ import type {
   EgressDestinationNetwork,
   EgressDestinationSource,
   EgressEntryMethod,
+  EgressPresetId,
 } from "@werft-ai/contracts";
 import type { Principal } from "../../access-control/index.ts";
 import type { InstallationHostsCause } from "../../extensions/index.ts";
@@ -56,6 +57,8 @@ export type EgressDestinationStore = {
       /** Left out: every method and every path. */
       methods?: EgressEntryMethod[] | null;
       pathPatterns?: string[];
+      /** The address set the console brought the row in from: receipt only. */
+      preset?: EgressPresetId;
     },
   ): Promise<
     | { outcome: "added"; record: EgressDestinationRecord }

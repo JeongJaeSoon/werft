@@ -225,12 +225,16 @@ async function writeReceipt(
   principal: Principal,
   operation: "allow_egress_destination" | "remove_egress_destination",
   row: Row,
+  preset?: string,
 ): Promise<void> {
   await writeSucceededReceipt(tx, principal, {
     operation,
     resource: { kind: "workspace", id: row.workspaceId },
     workspaceId: row.workspaceId,
-    result: receiptResult(row),
+    result: {
+      ...receiptResult(row),
+      ...(preset === undefined ? {} : { preset }),
+    },
   });
 }
 
@@ -362,7 +366,13 @@ export async function addEgressDestination(
       if (inserted === undefined) {
         return { outcome: "existing" as const, record: recordOf(row) };
       }
-      await writeReceipt(tx, input.principal, "allow_egress_destination", row);
+      await writeReceipt(
+        tx,
+        input.principal,
+        "allow_egress_destination",
+        row,
+        input.preset,
+      );
       return { outcome: "added" as const, record: recordOf(row) };
     });
   } catch (error) {
