@@ -61,6 +61,8 @@ export type ChannelScopePlan = {
 
 export type ChannelKindChanged = ChannelScopePlan & {
   binding: "now_private" | "now_public" | "unchanged";
+  /** Whether a line telling the channel of the widening was queued. */
+  told: boolean;
 };
 
 /**

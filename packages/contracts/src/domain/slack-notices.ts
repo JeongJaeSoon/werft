@@ -372,6 +372,9 @@ const SLACK_NOTICE_MESSAGES_KO = {
   mcpAskAlreadyChosen: "이 물음에는 이미 답했어요",
   mcpAskNotYours: "이 물음은 요청한 사람만 답할 수 있어요",
   mcpAskChanged: "이 버튼은 처리할 수 없어요. 다시 요청해 주세요",
+  // A channel that turned public, its `{count}` sessions now seen more widely.
+  channelNowPublic:
+    "이 채널이 공개로 바뀌어, 이 채널의 세션 {count}개를 이제 이 에이전트의 담당 팀과 관리자가 웹 콘솔에서 볼 수 있습니다.",
 } as const;
 
 export type SlackNoticeMessage = keyof typeof SLACK_NOTICE_MESSAGES_KO;
@@ -638,6 +641,8 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     mcpAskAlreadyChosen: "この質問にはすでに答えています",
     mcpAskNotYours: "この質問には依頼した人だけが答えられます",
     mcpAskChanged: "このボタンは処理できません。もう一度依頼してください",
+    channelNowPublic:
+      "このチャンネルが公開になったため、このチャンネルのセッション{count}件をこのエージェントの担当チームと管理者が Web コンソールで見られるようになりました。",
   },
   en: {
     connect: "Link your Slack account on the web",
@@ -896,6 +901,8 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     mcpAskAlreadyChosen: "This question has already been answered",
     mcpAskNotYours: "Only the person who asked can answer this question",
     mcpAskChanged: "This button can't be handled. Please ask again",
+    channelNowPublic:
+      "This channel is now public, so this agent's responsible team and admins can now see its {count} sessions from this channel in the web console.",
   },
 };
 
@@ -1011,6 +1018,18 @@ export function slackNoticeText(
     text = text.replaceAll("{time}", slackDateTime(notice.time));
   }
   return text;
+}
+
+/**
+ * The line a channel that turned public hears, in the notice languages a
+ * channel post carries (it has no one reader), Korean first.
+ */
+export function slackChannelNowPublicText(count: number): string {
+  return (["ko", "ja"] as const)
+    .map((locale) =>
+      slackNoticeText(locale, { message: "channelNowPublic", count }),
+    )
+    .join("\n");
 }
 
 /**

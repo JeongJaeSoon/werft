@@ -1175,10 +1175,10 @@ describe("focus after a page change", () => {
     const { history } = renderAt("/sessions", signedIn);
     await screen.findByRole("heading", { level: 1, name: "세션 관리" });
     const user = await setupUser();
-    const failed = screen.getByRole("button", { name: "실패" });
+    const failed = screen.getByRole("tab", { name: "실패" });
     await user.click(failed);
     await waitFor(() =>
-      expect(failed.getAttribute("aria-pressed")).toBe("true"),
+      expect(failed.getAttribute("aria-selected")).toBe("true"),
     );
     expect(history.location.search).toBe("?status=failed");
     expect(document.activeElement === failed).toBe(true);

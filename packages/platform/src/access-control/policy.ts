@@ -1057,23 +1057,17 @@ export function createAuthorizationPolicy(
       // Every member; no key and no installation reads anything here.
       if (principal.kind !== "user") return ["role", scopes];
     } else if (AGENT_READ_ACTIONS.has(action)) {
-      // A person, or a personal key as its creator (a receipt of an agent's
-      // settings is read this way); never an agent key.
-      const reader =
-        principal.kind === "user"
-          ? { userId: principal.id, role: principal.role }
-          : reading.keyAgentId === undefined
-            ? reading.keyCreator
-            : undefined;
-      if (reader === undefined) return ["role", scopes];
+      // A person alone; no key and no installation reads an agent or its
+      // settings.
+      if (principal.kind !== "user") return ["role", scopes];
       if (resource.kind === "agent") {
         const agentId = await agentOfResource(resource);
         if (agentId === null) return ["not_found", scopes];
         const inside =
-          WORKSPACE_MANAGERS.includes(reader.role) ||
+          WORKSPACE_MANAGERS.includes(principal.role) ||
           (await (agents.isInside
-            ? agents.isInside(resource.owner_scope, agentId, reader.userId)
-            : agents.isAdmin(resource.owner_scope, agentId, reader.userId)));
+            ? agents.isInside(resource.owner_scope, agentId, principal.id)
+            : agents.isAdmin(resource.owner_scope, agentId, principal.id)));
         const reach = decideReach({
           relation: userRelation(inside),
           place: "web",

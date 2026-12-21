@@ -272,6 +272,8 @@ integration("tool call audit end to end", () => {
       .where(eq(schema.turns.id, worker.turnRowId));
     expect(row?.surface).toBe(turn?.channel ?? session?.channel ?? null);
     expect(row?.actorUserId).toBe(turn?.actorId ?? null);
+    expect(row?.requesterKind).toBe(turn?.requesterKind ?? null);
+    expect(row?.requesterId).toBe(turn?.requesterId ?? null);
   }, 60_000);
 
   test("a worker cannot name the subject: a report with subject fields is dropped", async () => {
@@ -282,6 +284,8 @@ integration("tool call audit end to end", () => {
       workspace_id: crypto.randomUUID(),
       owner_id: "someone-else",
       surface: "slack",
+      requester_kind: "routine",
+      requester_id: crypto.randomUUID(),
     };
     const accepted = await append(worker, [lie, report()]);
     expect(accepted.accepted_through).toBe(1);
