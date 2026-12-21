@@ -49,11 +49,18 @@ export type RoutineSkipReason =
   | "membership_unconfirmed";
 
 /**
+ * How a run whose line is up came out, as that line says it once the run is
+ * over.
+ */
+export type RoutineRunOutcome = "ended" | "stopped" | "failed" | "skipped";
+
+/**
  * What a press on a run's [Pause] came to: the routine paused, or why not
- * (it was paused or deleted already, the presser may not pause it, or it
- * cannot pause now).
+ * (the run is over, it was paused or deleted already, the presser may not
+ * pause it, or it cannot pause now).
  */
 export type RoutinePauseResult =
+  | "run_over"
   | "paused"
   | "already_paused"
   | "deleted"
