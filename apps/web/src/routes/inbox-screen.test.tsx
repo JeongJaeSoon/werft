@@ -1895,6 +1895,14 @@ describe("on a screen too narrow for the panel", () => {
     return await screen.findByRole("dialog", { name: "요청 상세" });
   };
 
+  test("the phone request opens as a bottom sheet", async () => {
+    const user = await setupUser();
+    renderAt("/inbox", holding(lineup(2)).routes);
+    const sheet = await openRow(user);
+    expect(sheet.getAttribute("data-side")).toBe("bottom");
+    expect(allow(sheet)).toBeTruthy();
+  });
+
   test("closing the sheet puts the keyboard back on the row", async () => {
     const user = await setupUser();
     renderAt("/inbox", holding(lineup(2)).routes);
