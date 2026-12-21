@@ -28,9 +28,14 @@ import {
   workspaceMcpServers,
   workspaces,
 } from "../schema.ts";
+import { releaseSharedTakeoverMarks as releaseSharedTakeoverMarksWith } from "../sessions/departed-turns.ts";
 import { allowFor } from "../testing/member-manage-allow.ts";
 import { acting, idOf, person } from "../testing/people.ts";
-import { fixtureRelease, sessionPinColumns } from "../testing/spec-pins.ts";
+import {
+  fixtureRelease,
+  makeFixtureRelease,
+  sessionPinColumns,
+} from "../testing/spec-pins.ts";
 import {
   type AccessCut,
   createPostgresMemberStore as createMemberStoreWith,
@@ -403,6 +408,184 @@ describe("what ends with a person's access ends in the transaction that cuts it"
     ]);
     expect(await counts()).toEqual(before);
     expect(await releaseSharedTakeoverMarks(db)).toBe(0);
+  });
+
+  test("another requester's running or parked turn in the same session is left alone", async () => {
+    const w = await world();
+    const running = await sessionOf(w.ws, w.admin);
+    await turnOf(running, w.admin, "running", 1);
+    await turnOf(running, w.member, "queued", 2);
+    const parked = await sessionOf(w.ws, w.admin);
+    await turnOf(parked, w.admin, "parked", 1);
+    await turnOf(parked, w.member, "queued", 2);
+
+    await disable(async () => {}, w, randomUUID());
+
+    expect(await interrupted(running)).toEqual([]);
+    expect(await interrupted(parked)).toEqual([]);
+    expect((await turnsOf(running)).map((turn) => turn.status)).toEqual([
+      "running",
+      "cancelled",
+    ]);
+    const [request] = await db
+      .select({ settledAt: pendingRequests.settledAt })
+      .from(pendingRequests)
+      .where(eq(pendingRequests.sessionId, parked));
+    expect(request?.settledAt).toBeNull();
+  });
+
+  test("a running turn with no attempt yet gets no interrupt", async () => {
+    const w = await world();
+    const sessionId = await sessionOf(w.ws, w.admin);
+    await db.insert(turns).values({
+      sessionId,
+      sequence: 1,
+      message: "go",
+      status: "running",
+      requesterKind: "user",
+      requesterId: idOf(w.member),
+    });
+    await disable(async () => {}, w, randomUUID());
+    expect(await interrupted(sessionId)).toEqual([]);
+  });
+
+  // The member also belongs to a second workspace, which keeps them.
+  async function inSecondWorkspace(w: Awaited<ReturnType<typeof world>>) {
+    const other = randomUUID();
+    await db
+      .insert(workspaces)
+      .values({ id: other, slug: `ws-${other.slice(0, 8)}`, name: "ws" });
+    await db.insert(memberships).values({
+      workspaceId: other,
+      userId: idOf(w.member),
+      role: "member",
+    });
+    return other;
+  }
+
+  test("a member disabled in one workspace keeps their turns in another", async () => {
+    const w = await world();
+    const other = await inSecondWorkspace(w);
+    const there = await sessionOf(other, w.member);
+    await turnOf(there, w.member, "running", 1);
+    await turnOf(there, w.member, "queued", 2);
+
+    await disable(async () => {}, w, randomUUID());
+
+    expect((await turnsOf(there)).map((turn) => turn.status)).toEqual([
+      "running",
+      "queued",
+    ]);
+    expect(await interrupted(there)).toEqual([]);
+  });
+
+  test("the upgrade pass leaves the same person's turns in another session alone", async () => {
+    const w = await world();
+    const other = await inSecondWorkspace(w);
+    const shared = await sessionOf(w.ws, w.member);
+    await turnOf(shared, w.member, "queued");
+    const elsewhere = await sessionOf(other, w.member);
+    await turnOf(elsewhere, w.member, "queued");
+    await db
+      .update(sessions)
+      .set({ takeoverRequiredAt: new Date() })
+      .where(eq(sessions.id, shared));
+
+    expect(await releaseSharedTakeoverMarks(db)).toBe(1);
+
+    expect((await turnsOf(shared)).map((turn) => turn.status)).toEqual([
+      "cancelled",
+    ]);
+    expect((await turnsOf(elsewhere)).map((turn) => turn.status)).toEqual([
+      "queued",
+    ]);
+  });
+
+  test("a mark cleared after the pass looked is not released again, and the person's turns go on", async () => {
+    const w = await world();
+    const shared = await sessionOf(w.ws, w.member);
+    await turnOf(shared, w.member, "queued");
+    await db
+      .update(sessions)
+      .set({ takeoverRequiredAt: new Date() })
+      .where(eq(sessions.id, shared));
+    // The person is turned back on between the pass's look and its lock.
+    const racing = new Proxy(db, {
+      get(target, key, receiver) {
+        if (key !== "transaction") return Reflect.get(target, key, receiver);
+        return async (...args: unknown[]) => {
+          await db
+            .update(sessions)
+            .set({ takeoverRequiredAt: null })
+            .where(eq(sessions.id, shared));
+          return (target.transaction as (...a: unknown[]) => unknown)(...args);
+        };
+      },
+    }) as Database;
+
+    expect(await releaseSharedTakeoverMarksWith(racing, surface)).toBe(0);
+
+    expect((await turnsOf(shared)).map((turn) => turn.status)).toEqual([
+      "queued",
+    ]);
+  });
+
+  test("an agent's departed sessions stay within the workspace, the agent and the member's own workspace", async () => {
+    const w = await world();
+    const other = await inSecondWorkspace(w);
+    const store = createPostgresMemberStore(db);
+    // Each call to makeFixtureRelease makes its own agent.
+    const first = await makeFixtureRelease(db, { workspaceId: w.ws });
+    const second = await makeFixtureRelease(db, { workspaceId: w.ws });
+    const foreign = await makeFixtureRelease(db, { workspaceId: other });
+    const agentOf = async (releaseId: string) => {
+      const [row] = await db
+        .select({ agentId: agentReleases.agentId })
+        .from(agentReleases)
+        .where(eq(agentReleases.id, releaseId));
+      return row?.agentId ?? "";
+    };
+    const onRelease = async (sessionId: string, releaseId: string) => {
+      await db
+        .update(sessions)
+        .set({ agentReleaseId: releaseId, ...sessionPinColumns() })
+        .where(eq(sessions.id, sessionId));
+      return sessionId;
+    };
+    const mine = await onRelease(await sessionOf(w.ws, w.member), first);
+    const ofSecond = await onRelease(await sessionOf(w.ws, w.member), second);
+    const closed = await onRelease(await sessionOf(w.ws, w.member), first);
+    await db
+      .update(sessions)
+      .set({ admissionState: "closed" })
+      .where(eq(sessions.id, closed));
+    // Kept in the first workspace, cut off only in the second.
+    const stays = await person(db, w.ws, "member");
+    await db.insert(memberships).values({
+      workspaceId: other,
+      userId: idOf(stays),
+      role: "member",
+      disabledAt: new Date(),
+    });
+    await onRelease(await sessionOf(w.ws, stays), first);
+    await disable(async () => {}, w, randomUUID());
+
+    const listed = (agentId: string, workspaceId = w.ws) =>
+      store.listDepartedRequesterSessions({
+        workspaceId,
+        agentId,
+        viewer: { userId: idOf(w.admin), apiKeyId: null },
+        limit: 10,
+      });
+    const firstAgent = await agentOf(first);
+    expect((await listed(firstAgent))?.items.map((r) => r.sessionId)).toEqual([
+      mine,
+    ]);
+    expect(
+      (await listed(await agentOf(second)))?.items.map((r) => r.sessionId),
+    ).toEqual([ofSecond]);
+    expect(await listed(await agentOf(foreign))).toBeNull();
+    expect(await listed(firstAgent, other)).toBeNull();
   });
 
   test("the package's member store disconnects the workspace MCP servers the person connected", async () => {
