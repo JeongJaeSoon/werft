@@ -1,12 +1,18 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
-import type { PGlite } from "@electric-sql/pglite";
 import type { SessionCatalog, WorkerGateway } from "@werft-ai/platform";
 import { testCaller } from "@werft-ai/testkit/callers";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
+import {
+  createTempDatabase,
+  testDatabaseUrl,
+} from "@werft-ai/testkit/postgres";
 import { asc, eq, sql } from "drizzle-orm";
-import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
+import { drizzle as drizzleNode } from "drizzle-orm/node-postgres";
+import { drizzle as drizzlePglite } from "drizzle-orm/pglite";
+import { Pool } from "pg";
 import { createSessionUnitOfWorkWithoutSurface as createPostgresSessionUnitOfWork } from "../index.ts";
+import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import {
   type TestWorker,
@@ -31,7 +37,10 @@ import {
  * nothing moves them to another model. The turn a worker holds runs to its
  * end; no turn starts after it. The stop says which model left, and what was
  * sent waits in line: once the model is listed again, the next message runs
- * the session from the oldest of them.
+ * the session from the oldest of them. The same scenes run on PGlite and, in
+ * CI, on PostgreSQL: the stop's conditional writes (the launch let go only
+ * while it is still the session's, the stop event and the thread's notice)
+ * meet real row locks only there.
  */
 
 const OWNER = testCaller(crypto.randomUUID());
@@ -62,23 +71,27 @@ const catalogOf = (models: string[]): SessionCatalog =>
     ...READ,
   });
 
-let client: PGlite;
-let db: PgliteDatabase<typeof schema>;
+type Opened = { db: Database; close: () => Promise<void> };
+
+let db: Database;
+let close: () => Promise<void>;
 /** The model is on the list. */
 let listed: WorkerGateway;
 /** The model left the list; a newer one is still on it. */
 let removed: WorkerGateway;
 
-beforeEach(async () => {
-  client = await migratedPGlite();
-  db = drizzle(client, { schema });
-  listed = testWorkerGateway(db, catalogOf([TEST_MODEL, NEWER]));
-  removed = testWorkerGateway(db, catalogOf([NEWER]));
-});
+/** Each scene on a database of its own that `open` makes. */
+function onDatabase(open: () => Promise<Opened>) {
+  beforeEach(async () => {
+    ({ db, close } = await open());
+    listed = testWorkerGateway(db, catalogOf([TEST_MODEL, NEWER]));
+    removed = testWorkerGateway(db, catalogOf([NEWER]));
+  }, 60_000);
 
-afterEach(async () => {
-  await client.close();
-});
+  afterEach(async () => {
+    await close();
+  }, 60_000);
+}
 
 async function queuedSession(): Promise<string> {
   const accepted = await createPostgresSessionUnitOfWork(db).acceptInputAtomic({
@@ -233,6 +246,35 @@ const STOP = {
   connection_id: TEST_CONNECTION_ID,
 };
 
+describe("on PGlite", () => {
+  onDatabase(async () => {
+    const client = await migratedPGlite();
+    return {
+      db: drizzlePglite(client, { schema }),
+      close: () => client.close(),
+    };
+  });
+  modelRemoved();
+});
+
+const integration = testDatabaseUrl() ? describe : describe.skip;
+
+integration("on PostgreSQL", () => {
+  onDatabase(async () => {
+    const database = await createTempDatabase({ prefix: "model_removed_it" });
+    const pool = new Pool({ connectionString: database.url, max: 4 });
+    return {
+      db: drizzleNode(pool, { schema }),
+      close: async () => {
+        await pool.end();
+        await database.drop();
+      },
+    };
+  });
+  modelRemoved();
+});
+
+function modelRemoved() {
 describe("a session whose model left its connection's list", () => {
   test("starts no next turn: the claim is refused, the stream says which model left which connection, and the session and its message stay", async () => {
     const sessionId = await queuedSession();
@@ -403,3 +445,4 @@ describe("a session whose model left its connection's list", () => {
     });
   });
 });
+}
