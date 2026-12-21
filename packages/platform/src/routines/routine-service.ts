@@ -486,10 +486,6 @@ export function createRoutineService(deps: {
       });
     });
 
-  /**
-   * routine.manage on its agent, or its maker who may start it now. Either
-   * way a private channel's routine is turned on only from inside the channel.
-   */
   /** Whether the routine's channel was asked about, which a live binding does. */
   const requireToResume = async (caller: Caller, routine: RoutineRecord) => {
     let asked = false;

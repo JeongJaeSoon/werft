@@ -1164,12 +1164,12 @@ describe("stopping, turning on again and deleting", () => {
   );
 
   test.each([
-    ["no binding is live in its channel", "C-gone", false],
-    ["its channel is now bound to another agent", "C2", false],
-    ["a binding of its agent is live in its channel", "C1", true],
+    ["no binding is live in its channel", false, "C-gone"],
+    ["its channel is now bound to another agent", false, "C2"],
+    ["a binding of its agent is live in its channel", true, "C1"],
   ])(
     "a manager turning it on again when %s counts its maker as asked: %s",
-    async (_what, channelId, checked) => {
+    async (_what, checked, channelId) => {
       const made = routine({
         channelId,
         state: "paused",
