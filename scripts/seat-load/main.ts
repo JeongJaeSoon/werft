@@ -226,6 +226,9 @@ await call(owner, "POST", `/v1/teams/${team.id}/members`, {
   user_id: me.user.id,
 });
 
+// Disposed when the script ends, also when a step below throws.
+await using _agents = { [Symbol.asyncDispose]: deleteMadeAgents };
+
 async function makeAgent(slug: string) {
   const made = await call<{
     agent: { id: string; activation_revision: number };
@@ -915,4 +918,3 @@ for (let i = 0; i < 180; i += 1) {
     log(`${now.usage.execution_slots_used} slots still held after 15 min`);
   await Bun.sleep(5000);
 }
-await deleteMadeAgents();
