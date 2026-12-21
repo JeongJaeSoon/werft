@@ -582,6 +582,17 @@ describe("who a session's GitHub MCP calls act as", () => {
     expect(await actorAt(attemptId)).toBeNull();
   });
 
+  test("in a session a routine opened, a turn another agent's routine sent names no one", async () => {
+    await routineRun();
+    await startedBy(null);
+    const foreign = await routineRun(1, await otherAgent());
+    const attemptId = crypto.randomUUID();
+    await runningTurn(attemptId, { kind: "routine", id: foreign.routine.id });
+    expect(await actorAt(attemptId)).toBeNull();
+    await runningTurn(attemptId, { kind: "routine", id: crypto.randomUUID() });
+    expect(await actorAt(attemptId)).toBeNull();
+  });
+
   test("a session no person, key or routine started names no one", async () => {
     await startedBy(null);
     expect(await actorAt()).toBeNull();
