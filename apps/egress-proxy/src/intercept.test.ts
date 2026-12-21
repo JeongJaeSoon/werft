@@ -9,6 +9,7 @@ import {
 import { createHash, X509Certificate } from "node:crypto";
 import net from "node:net";
 import tls from "node:tls";
+import type { AccessCounts, AccessKey } from "./access-report.ts";
 import {
   addressKeys,
   addressMemory,
@@ -102,6 +103,22 @@ const dialled: string[] = [];
 /** The TLS options the proxy asked its upstream dial for, before the test adds its root. */
 const dialledTls: unknown[] = [];
 const reported: EgressDenial[] = [];
+/** Each exchange the proxy counted, with the bytes counted for it. */
+const counted: Array<{ key: AccessKey; sent: number; received: number }> = [];
+const access: AccessCounts = {
+  open(key) {
+    const entry = { key, sent: 0, received: 0 };
+    counted.push(entry);
+    return {
+      sent(bytes) {
+        entry.sent += bytes;
+      },
+      received(bytes) {
+        entry.received += bytes;
+      },
+    };
+  },
+};
 /** Each request the upstream was sent: its line's method and target. */
 const received: string[] = [];
 const receivedHosts: string[] = [];
@@ -129,6 +146,7 @@ const startProxy = (
       });
     },
     reportDenial: (denial) => reported.push(denial),
+    access,
     leaves: createLeafCerts({
       authorizerUrl: `http://127.0.0.1:${authorizer.port}`,
       token: crypto.randomUUID(),
@@ -227,6 +245,7 @@ beforeEach(() => {
   dialled.length = 0;
   dialledTls.length = 0;
   reported.length = 0;
+  counted.length = 0;
   received.length = 0;
   receivedHosts.length = 0;
   lines.length = 0;
@@ -394,6 +413,22 @@ describe("a tunnel to an address whose entries name methods or paths", () => {
     expect(receivedHosts).toEqual(["api.example.com"]);
     expect(dialled).toEqual(["93.184.216.34"]);
     expect(reported).toEqual([]);
+  });
+
+  test("each request read inside the TLS is counted, on the token of the CONNECT", async () => {
+    const { raw } = await tunnel("api.example.com:443");
+    const socket = await secured(raw, "api.example.com");
+    await exchange(socket, get("/one", "connection: keep-alive"));
+    await exchange(socket, get("/two", "connection: keep-alive"));
+    socket.destroy();
+    expect(counted.map((one) => one.key)).toEqual([
+      { token, host: "api.example.com", port: 443, network: "public" },
+      { token, host: "api.example.com", port: 443, network: "public" },
+    ]);
+    for (const one of counted) {
+      expect(one.sent).toBeGreaterThan(0);
+      expect(one.received).toBeGreaterThan(0);
+    }
   });
 
   test("[보안] a kept connection's second request is judged as its first was", async () => {

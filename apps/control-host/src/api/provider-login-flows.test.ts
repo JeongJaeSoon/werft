@@ -6,7 +6,7 @@ import {
   type MockOidcClaims,
   type MockOidcServer,
   startMockOidcServer,
-} from "@werft-ai/testkit/mock-oidc";
+} from "@werft-ai/testkit/fakes/oidc";
 import { createFlowSealer, type LoginFlow } from "./oidc/flow-cookie.ts";
 import {
   createProviderLogin,

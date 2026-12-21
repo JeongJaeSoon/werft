@@ -4,11 +4,10 @@ import { addedRedirectHostOverlaps } from "@werft-ai/platform";
 import { inArray, sql } from "drizzle-orm";
 import { DB_NOW } from "../db-clock.ts";
 import {
-  BUDGET_TIME_ZONE_CHANGE_KEY,
   BUDGET_TIME_ZONE_KEY,
-  budgetTimeZoneChangeIn,
   databaseKnowsTimeZone,
   pendingBudgetTimeZoneChange,
+  recordBudgetTimeZoneChangeIn,
 } from "../limits/index.ts";
 import type { Database } from "../queries.ts";
 import { installationConfig } from "../schema.ts";
@@ -78,6 +77,29 @@ export const INSTALLATION_CONFIG_LEGACY_KEYS: Readonly<
 > = {
   conversation_cells: "conversation_slots",
 };
+
+/**
+ * Takes a scheduled job's turn at `moment` (epoch ms) in a row of its own,
+ * which is no setting. True for the one caller of all replicas that moves the
+ * row forward to it, and only `apartMs` or more past the turn taken before.
+ */
+export async function claimScheduledMoment(
+  db: Database,
+  key: string,
+  moment: number,
+  apartMs: number,
+): Promise<boolean> {
+  const taken = await db
+    .insert(installationConfig)
+    .values({ key, value: moment })
+    .onConflictDoUpdate({
+      target: installationConfig.key,
+      set: { value: moment, updatedAt: DB_NOW },
+      setWhere: sql`(${installationConfig.value})::bigint <= ${moment - apartMs}`,
+    })
+    .returning({ key: installationConfig.key });
+  return taken.length > 0;
+}
 
 export function createPostgresInstallationConfigStore(
   db: Database,
@@ -152,14 +174,7 @@ export function createPostgresInstallationConfigStore(
           }
           // Read before the zone is written: the month under way keeps the
           // zone in force now, and the saved one cuts from its next 1st.
-          const change = await budgetTimeZoneChangeIn(tx);
-          await tx
-            .insert(installationConfig)
-            .values({ key: BUDGET_TIME_ZONE_CHANGE_KEY, value: change })
-            .onConflictDoUpdate({
-              target: installationConfig.key,
-              set: { value: change, updatedAt: DB_NOW },
-            });
+          await recordBudgetTimeZoneChangeIn(tx);
         }
         for (const key of changedKeys) {
           await tx

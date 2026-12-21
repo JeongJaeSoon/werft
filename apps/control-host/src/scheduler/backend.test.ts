@@ -9,6 +9,8 @@ import {
   LocalDockerBackend,
   networkNameFor,
 } from "@werft-ai/execution-local-docker";
+import type { ExecutionBackend } from "@werft-ai/platform";
+import * as platformModule from "@werft-ai/platform";
 import type { PreflightContext } from "./backend.ts";
 import * as backendModule from "./backend.ts";
 import { schedulerBackendFor } from "./backend.ts";
@@ -152,6 +154,59 @@ describe("the scheduler pass", () => {
     } finally {
       built.mockRestore();
     }
+  });
+
+  /** The levels a pass is handed under `environment`, with the backend stubbed. */
+  async function installedUnder(environment: Record<string, string>) {
+    const backend = spyOn(
+      backendModule,
+      "schedulerBackendFor",
+    ).mockResolvedValue({
+      backend: {} as ExecutionBackend,
+      preflight: async () => undefined,
+    });
+    const run = spyOn(platformModule, "runScheduler").mockRejectedValue(
+      new Error("stopped at the pass"),
+    );
+    try {
+      // No database answers here: the warnings that says are not the test's.
+      await expect(
+        main({ ...environment, LOG_LEVEL: "error" }),
+      ).rejects.toThrow("stopped at the pass");
+      return run.mock.calls[0]?.[0].installedIsolation;
+    } finally {
+      run.mockRestore();
+      backend.mockRestore();
+    }
+  }
+
+  test("hands the pass the levels its installation named, none for Compose", async () => {
+    expect(await installedUnder(base)).toEqual({
+      standard: false,
+      highest: false,
+    });
+    const kubernetes = {
+      ...base,
+      EXECUTION_BACKEND: "kubernetes",
+      EXECUTION_K8S_NAMESPACE: "werft",
+    };
+    expect(await installedUnder(kubernetes)).toEqual({
+      standard: false,
+      highest: false,
+    });
+    expect(
+      await installedUnder({
+        ...kubernetes,
+        EXECUTION_K8S_WORKER_RUNTIME_CLASS: "gvisor",
+      }),
+    ).toEqual({ standard: true, highest: false });
+    expect(
+      await installedUnder({
+        ...kubernetes,
+        EXECUTION_K8S_WORKER_RUNTIME_CLASS: "gvisor",
+        EXECUTION_K8S_WORKER_VM_RUNTIME_CLASS: "kata",
+      }),
+    ).toEqual({ standard: true, highest: true });
   });
 });
 

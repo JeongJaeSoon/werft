@@ -219,6 +219,19 @@ describe("the forward port reports what it refused", () => {
     expect(reported).toEqual([]);
   });
 
+  test("a name longer than DNS allows is refused and still reported, whole", async () => {
+    reported.length = 0;
+    const long = Array.from({ length: 6 }, () => "a".repeat(60)).join(".");
+    expect(long.length).toBeGreaterThan(253);
+    const token = `wed_${crypto.randomUUID()}`;
+    const answer = await exchange(
+      proxy.port,
+      `CONNECT ${long}:443 HTTP/1.1\r\nproxy-authorization: ${basic("werft", token)}`,
+    );
+    expect(answer).toStartWith("HTTP/1.1 403");
+    expect(reported).toEqual([{ token, host: long, port: 443 }]);
+  });
+
   test("an IPv6 literal is named in brackets", async () => {
     reported.length = 0;
     const answer = await exchange(

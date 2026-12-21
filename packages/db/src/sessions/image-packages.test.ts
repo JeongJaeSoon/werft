@@ -10,6 +10,7 @@ import { testCaller } from "@werft-ai/testkit/callers";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq } from "drizzle-orm";
 import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
+import { createSessionUnitOfWorkWithoutSurface as createPostgresSessionUnitOfWork } from "../index.ts";
 import * as schema from "../schema.ts";
 import {
   type TestWorker,
@@ -23,7 +24,6 @@ import {
   testSessionCatalog,
 } from "../testing/spec-pins.ts";
 import { createPostgresImagePackages } from "./image-packages.ts";
-import { createPostgresSessionUnitOfWork } from "./postgres-unit-of-work.ts";
 
 /**
  * A worker image announces its package list by digest at claim time; the

@@ -1,5 +1,6 @@
 import {
   parseSessionId,
+  TURN_RAN_LONG_REASON,
   TURN_SLOT_YIELDED_REASON,
   TURN_TIMEOUT_BEFORE_INPUT_REASON,
   UNFINISHED_TURN_STATUSES,
@@ -15,6 +16,7 @@ import {
   type OwnerFacts,
   SEAT_RULES,
   type SessionBudget,
+  WAIT_WOKEN_REQUESTER_METHOD,
   type WaitingSession,
 } from "@werft-ai/platform";
 import {
@@ -102,9 +104,13 @@ const lastLaunch = alias(workerLaunches, "last_launch");
 
 /**
  * Whether the session waits to carry on a long turn that gave its slot up:
- * one of its queued turns was carried from a turn that ended `slot_yielded`
- * and was long work as it stopped (it ran `turnSec`). A person who stops
- * that turn ends it. Any queued turn of it counts,
+ * one of its queued turns was carried from a turn that was long work as it
+ * stopped (it ran `turnSec`) and ended `slot_yielded`, or ended `ran_long`
+ * on a launch the scheduler asked to drain for its replacement, whose worker
+ * went at that boundary rather than carry the turn on. A `ran_long` turn
+ * whose worker gave its slot back at the turn's end on its own wrote no
+ * drain on its launch, and waits as other long work does. A person who
+ * stops that turn ends it. Any queued turn of it counts,
  * not its first alone: a person's turn queued before the yield runs ahead of
  * the carried one, and the session is still one coming back. Not while its
  * last launch is marked for giving its slot back for room
@@ -127,9 +133,18 @@ function carriesYieldedTurn(
         = carried_turn.requester_auth #>> '{carried_from,turn}'
     WHERE carried_turn.session_id = ${sessionId}
       AND carried_turn.status = 'queued'
-      AND yielded_turn.terminal_reason = ${TURN_SLOT_YIELDED_REASON}
       AND yielded_turn.ended_at - yielded_turn.started_at
         >= ${times.turnSec}::double precision * interval '1 second'
+      AND (yielded_turn.terminal_reason = ${TURN_SLOT_YIELDED_REASON}
+        OR (yielded_turn.terminal_reason = ${TURN_RAN_LONG_REASON}
+          AND EXISTS (
+            SELECT 1 FROM ${attempts} drained_attempt
+            JOIN ${workerLaunches} drained_launch
+              ON drained_launch.execution_id = drained_attempt.execution_id
+              AND drained_launch.generation
+                = drained_attempt.execution_generation
+            WHERE drained_attempt.id = yielded_turn.attempt_id
+              AND drained_launch.drain_requested_at IS NOT NULL)))
   )`;
 }
 
@@ -168,8 +183,9 @@ function gaveSlotByYield(sessionId: AnyPgColumn): SQL<boolean> {
  * `unassigned_sessions` ⋈ `sessions` that says which sessions may launch. A
  * first queued turn a person sent waits as short work however long the
  * session ran: the turns behind it run after it, and its slot is judged
- * again at its end. A first queued turn a bot started waits as long work
- * however short the session ran: no person waits on it. A session coming
+ * again at its end. A first queued turn a bot or a wait started waits as
+ * long work however short the session ran: no person waits on it. A
+ * session coming
  * back to carry a yielded turn on stands
  * with the sessions coming back even when its first queued turn is a
  * person's.
@@ -192,6 +208,8 @@ export function lineEntries(
       (NOT COALESCE(head.sent_by_person, false)
         AND (${workRanLong(sessions.id, longWork)}
           OR COALESCE(head.requester_kind = ${BOT_STARTED_REQUESTER_KIND},
+            false)
+          OR COALESCE(head.requester_method = ${WAIT_WOKEN_REQUESTER_METHOD},
             false))) AS long_work,
       ${carriesYieldedTurn(sessions.id, longWork)} AS carries_yield,
       ${gaveSlotByYield(sessions.id)} AS gave_slot_by_yield,
@@ -212,7 +230,8 @@ export function lineEntries(
         ${turnQueueRead.source} AS source_key,
         ${turnQueueRead.since} AS line_since,
         ${turns.sentByPerson} AS sent_by_person,
-        ${turns.requesterKind} AS requester_kind
+        ${turns.requesterKind} AS requester_kind,
+        ${turns.requesterAuth} ->> 'method' AS requester_method
       FROM ${turns}
       WHERE ${turns.sessionId} = ${sessions.id}
         AND ${turns.status} = 'queued'

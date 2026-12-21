@@ -64,6 +64,7 @@ export {
   type GridTableColumnHeaderProps,
   GridTableHeader,
   type GridTableNarrowAt,
+  GridTableNarrowOnly,
   type GridTableProps,
   GridTableRow,
   GridTableRowOpener,

@@ -2,6 +2,7 @@ import { afterAll, describe, expect, test } from "bun:test";
 import {
   Api,
   bash,
+  deleteMadeAgents,
   e2eOwnerCookie,
   e2eStack,
   poll,
@@ -29,7 +30,7 @@ const SKILL = "release-notes";
 const NAME = `skills:${SKILL}`;
 const MARKER = "fixture-skill-v1";
 const NEXT_MARKER = "fixture-skill-v2";
-// The fixture's SKILL.md (packages/testkit/src/local-github-main.ts) with
+// The fixture's SKILL.md (packages/testkit/src/fakes/github-main.ts) with
 // its last line's marker.
 const skillMd = (marker: string) =>
   `---\nname: ${SKILL}\ndescription: Use when writing release notes\n---\nStart every note with ${marker}.\n`;
@@ -232,8 +233,8 @@ let repositoryPath: string | undefined;
 let pushed = false;
 
 afterAll(async () => {
-  // The stack's agent is every later suite's: it leaves without the skill,
-  // and the workspace without the repository, which a rerun adds again.
+  // A stack's agent this run did not make outlives it: it leaves without the
+  // skill, and the workspace without the repository, which a rerun adds again.
   // Each runs whether or not the other failed.
   const cleaned = await Promise.allSettled([
     agentId === undefined
@@ -250,6 +251,8 @@ afterAll(async () => {
     );
   }
 });
+// After the hook above, which still needs the agent.
+afterAll(deleteMadeAgents);
 
 describe("a skill repository over public HTTP", () => {
   test(

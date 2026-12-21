@@ -511,6 +511,17 @@ export interface SlackChannelMemberApi {
   ): Promise<SlackChannelMemberPage>;
 }
 
+/** One page of the install's people, with the flags their kind is told by. */
+export type SlackPeoplePage = {
+  people: SlackUser[];
+  nextCursor: string | null;
+};
+
+/** `users.list` (`users:read`), Slack's Tier 2: everyone, page after page. */
+export interface SlackPeopleDirectoryApi {
+  listPeople(token: string, cursor: string | null): Promise<SlackPeoplePage>;
+}
+
 /** One message of a thread as `conversations.replies` gives it. */
 export type SlackThreadMessage = {
   ts: string;
@@ -548,6 +559,29 @@ export interface SlackThreadApi {
   }>;
 }
 
+/** A message at the top of a channel, as `conversations.history` gives it. */
+export type SlackChannelMessage = SlackThreadMessage & {
+  /** Set on a thread's first message, and on a reply sent to the channel too. */
+  threadTs?: string;
+};
+
+/**
+ * `conversations.history` (`channels:history`, `groups:history`, which an
+ * agent's app already holds): one page of a channel's top messages in a
+ * window, newest first; Slack's Tier 3. `conversations.info`: the channel's
+ * name, topic and purpose.
+ */
+export interface SlackChannelHistoryApi {
+  channelHistory(
+    token: string,
+    input: { channelId: string; oldest: string; latest: string; limit: number },
+  ): Promise<SlackChannelMessage[]>;
+  channelAbout(
+    token: string,
+    channelId: string,
+  ): Promise<{ name: string; topic: string; purpose: string }>;
+}
+
 /**
  * `conversations.open` (`im:write`): the app's DM with one person, opened
  * when there was none, by its D… channel id. Slack's Tier 3.
@@ -576,6 +610,14 @@ export interface SlackBotApi {
     botToken: string,
     channelId: string,
   ): Promise<{ id: string; name: string }>;
+  /**
+   * `conversations.info`: a channel's name and whether it is private. A
+   * missing flag is private, as in `listChannels`.
+   */
+  channelNamed?(
+    botToken: string,
+    channelId: string,
+  ): Promise<{ name: string; isPrivate: boolean }>;
   /** `users.info`: the flags that tell a member from a guest or a stranger. */
   userInfo(botToken: string, userId: string): Promise<SlackUser>;
   /** `conversations.info`, read for whether the bot is in the channel. */
@@ -747,6 +789,29 @@ const userInfoAnswer = z.object({
   }),
 });
 
+/** The kind flags of a Slack user object, as Slack sent them. */
+const userOf = (user: z.infer<typeof userInfoAnswer>["user"]): SlackUser => ({
+  id: user.id,
+  team_id: user.team_id,
+  ...(user.is_restricted === undefined
+    ? {}
+    : { is_restricted: user.is_restricted }),
+  ...(user.is_ultra_restricted === undefined
+    ? {}
+    : { is_ultra_restricted: user.is_ultra_restricted }),
+  ...(user.is_stranger === undefined ? {} : { is_stranger: user.is_stranger }),
+  ...(user.is_external === undefined ? {} : { is_external: user.is_external }),
+  ...(user.is_bot === undefined ? {} : { is_bot: user.is_bot }),
+  ...(user.deleted === undefined ? {} : { deleted: user.deleted }),
+});
+
+const listPeopleAnswer = z.object({
+  members: z.array(userInfoAnswer.shape.user),
+  response_metadata: z
+    .object({ next_cursor: z.string().max(4096).optional() })
+    .optional(),
+});
+
 const slackMember = z.object({
   id: slackId,
   team_id: slackId,
@@ -788,6 +853,14 @@ const namedConversationAnswer = z.object({
   channel: z.object({ id: slackId, name: z.string().min(1).max(255) }),
 });
 
+const channelNamedAnswer = z.object({
+  channel: z.object({
+    name: z.string().min(1).max(255),
+    is_private: z.boolean().default(true),
+    is_mpim: z.boolean().optional(),
+  }),
+});
+
 const permalinkAnswer = z.object({ permalink: slackPermalinkSchema });
 
 const listChannelsAnswer = z.object({
@@ -795,7 +868,9 @@ const listChannelsAnswer = z.object({
     z.object({
       id: slackId,
       name: z.string().min(1).max(255),
-      is_private: z.boolean().default(false),
+      // A missing flag is private: it decides which names reach people who
+      // may not see a private channel.
+      is_private: z.boolean().default(true),
       is_member: z.boolean().default(false),
       is_archived: z.boolean().default(false),
     }),
@@ -810,6 +885,32 @@ const channelMembersAnswer = z.object({
   response_metadata: z
     .object({ next_cursor: z.string().max(4096).optional() })
     .optional(),
+});
+
+const channelHistoryAnswer = z.object({
+  messages: z
+    .array(
+      z.object({
+        ts: z.string().regex(/^[0-9]{1,20}\.[0-9]{1,20}$/),
+        thread_ts: z
+          .string()
+          .regex(/^[0-9]{1,20}\.[0-9]{1,20}$/)
+          .optional(),
+        user: slackId.optional(),
+        bot_id: z.string().max(64).optional(),
+        subtype: z.string().max(64).optional(),
+        text: z.string().optional(),
+      }),
+    )
+    .max(1000),
+});
+
+const channelAboutAnswer = z.object({
+  channel: z.object({
+    name: z.string().min(1).max(255),
+    topic: z.object({ value: z.string() }).optional(),
+    purpose: z.object({ value: z.string() }).optional(),
+  }),
 });
 
 const openedDmAnswer = z.object({
@@ -839,13 +940,54 @@ export function createSlackBotApi(
   Required<Pick<SlackBotApi, "updateMessage" | "openView" | "updateView">> &
   SlackBotSender &
   SlackBotDirectory &
+  SlackPeopleDirectoryApi &
   SlackChannelMemberApi &
   SlackChannelSharingApi &
   SlackThreadApi &
+  SlackChannelHistoryApi &
   SlackDirectMessageApi {
   const call = slackCaller(options);
   const send = slackSender(options);
   return {
+    async channelHistory(token, input) {
+      const answer = await call(
+        "conversations.history",
+        {
+          token,
+          body: new URLSearchParams({
+            channel: input.channelId,
+            oldest: input.oldest,
+            latest: input.latest,
+            limit: String(input.limit),
+          }),
+        },
+        channelHistoryAnswer,
+      );
+      return answer.messages.slice(0, input.limit).map((message) => ({
+        ts: message.ts,
+        text: message.text ?? "",
+        ...(message.thread_ts === undefined
+          ? {}
+          : { threadTs: message.thread_ts }),
+        ...(message.user === undefined ? {} : { user: message.user }),
+        ...(message.bot_id === undefined ? {} : { botId: message.bot_id }),
+        ...(message.subtype === undefined ? {} : { subtype: message.subtype }),
+      }));
+    },
+
+    async channelAbout(token, channelId) {
+      const { channel } = await call(
+        "conversations.info",
+        { token, body: new URLSearchParams({ channel: channelId }) },
+        channelAboutAnswer,
+      );
+      return {
+        name: channel.name,
+        topic: channel.topic?.value ?? "",
+        purpose: channel.purpose?.value ?? "",
+      };
+    },
+
     async openDirectMessage(token, slackUserId) {
       const { channel } = await call(
         "conversations.open",
@@ -906,6 +1048,24 @@ export function createSlackBotApi(
       };
     },
 
+    async listPeople(token, cursor) {
+      const answer = await call(
+        "users.list",
+        {
+          token,
+          body: new URLSearchParams({
+            limit: String(SLACK_CHANNEL_PAGE_SIZE),
+            ...(cursor === null ? {} : { cursor }),
+          }),
+        },
+        listPeopleAnswer,
+      );
+      return {
+        people: answer.members.map(userOf),
+        nextCursor: answer.response_metadata?.next_cursor || null,
+      };
+    },
+
     async findBot(token, userId) {
       try {
         const { user } = await call(
@@ -927,24 +1087,7 @@ export function createSlackBotApi(
         { token: botToken, body: new URLSearchParams({ user: userId }) },
         userInfoAnswer,
       );
-      return {
-        id: user.id,
-        team_id: user.team_id,
-        ...(user.is_restricted === undefined
-          ? {}
-          : { is_restricted: user.is_restricted }),
-        ...(user.is_ultra_restricted === undefined
-          ? {}
-          : { is_ultra_restricted: user.is_ultra_restricted }),
-        ...(user.is_stranger === undefined
-          ? {}
-          : { is_stranger: user.is_stranger }),
-        ...(user.is_external === undefined
-          ? {}
-          : { is_external: user.is_external }),
-        ...(user.is_bot === undefined ? {} : { is_bot: user.is_bot }),
-        ...(user.deleted === undefined ? {} : { deleted: user.deleted }),
-      };
+      return userOf(user);
     },
 
     async channelInfo(botToken, channelId) {
@@ -954,6 +1097,18 @@ export function createSlackBotApi(
         namedConversationAnswer,
       );
       return channel;
+    },
+
+    async channelNamed(botToken, channelId) {
+      const { channel } = await call(
+        "conversations.info",
+        { token: botToken, body: new URLSearchParams({ channel: channelId }) },
+        channelNamedAnswer,
+      );
+      return {
+        name: channel.name,
+        isPrivate: channel.is_private || channel.is_mpim === true,
+      };
     },
 
     async channelKind(botToken, channelId) {

@@ -51,7 +51,7 @@ describe("agent app manifest", () => {
     for (const event of events) expect(event).not.toMatch(/^reaction_/);
   });
 
-  test("Finalize subscribes to these events, the bot's join and leave, the channel's archive, rename and delete, its sharing with another organization and the Home tab opening included", () => {
+  test("Finalize subscribes to these events, the bot's join and leave, the channel's archive, rename and delete, its sharing with another organization, the Home tab opening and people's kinds changing included", () => {
     expect([...SLACK_AGENT_BOT_EVENTS]).toEqual([
       "app_mention",
       "message.im",
@@ -72,6 +72,8 @@ describe("agent app manifest", () => {
       "channel_shared",
       "channel_unshared",
       "app_home_opened",
+      "user_change",
+      "team_join",
       "app_uninstalled",
       "tokens_revoked",
     ]);

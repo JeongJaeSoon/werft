@@ -1,0 +1,321 @@
+import {
+  type RoutineSchedule,
+  SLACK_INTERACTION_ACTIONS,
+  SLACK_NOTICE_MESSAGES,
+  type SlackProposalValue,
+  type UserLocale,
+} from "@werft-ai/contracts";
+import { button, escapeMrkdwn, mention, plain } from "./slack-prompts.ts";
+
+/**
+ * A routine as a person asked for it in a thread, before anyone turned it
+ * on: the model's reading of the request, and what the server counted for
+ * it when the card went up.
+ */
+export type SlackRoutineDraft = {
+  name: string;
+  instructions: string;
+  schedule: RoutineSchedule;
+  timeZone: string;
+  /** Epoch ms of its first run, read in `timeZone`. */
+  nextRunAt: number;
+  /** Null: a new thread under a notice each run; set: this thread. */
+  threadTs: string | null;
+  /** The agent's routines on, and their runs within a day, this one counted. */
+  counts: { on: number; runsWithinDay: number };
+  runTokenMax: number | null;
+};
+
+// Product copy of the draft card.
+const COPY: Readonly<
+  Record<
+    UserLocale,
+    {
+      title: string;
+      name: string;
+      instructions: string;
+      schedule: string;
+      nextRun: string;
+      place: string;
+      placeChannel: string;
+      placeThread: string;
+      noAskAgain: string;
+      counts: string;
+      runTokenMax: string;
+      started: string;
+      once: string;
+      daily: string;
+      weekdays: string;
+      weekly: string;
+      monthly: string;
+      everyHours: string;
+      daySeparator: string;
+    }
+  >
+> = {
+  ko: {
+    title: "정해진 시간 실행 초안: {name}",
+    name: "이름",
+    instructions: "할 일",
+    schedule: "일정",
+    nextRun: "다음 실행",
+    place: "결과 자리",
+    placeChannel: "이 채널에 회차마다 새 스레드",
+    placeThread: "이 스레드에 이어 씀",
+    noAskAgain: "켜면 멈출 때까지 회차마다 다시 묻지 않아요",
+    counts:
+      "이 에이전트에 켜진 정해진 시간 실행 {on}개, 하루 예상 {runs}번 (이것을 켜면)",
+    runTokenMax: "한 회차 최대 토큰 {tokens}. 넘기면 하던 턴을 마치고 멈춰요",
+    started: "켜짐",
+    once: "{date} {time} 한 번",
+    daily: "매일 {time}",
+    weekdays: "평일 {time}",
+    weekly: "매주 {days} {time}",
+    monthly: "매월 {day}일 {time}",
+    everyHours: "{date} {time}부터 {hours}시간마다",
+    daySeparator: ", ",
+  },
+  ja: {
+    title: "定期実行の下書き: {name}",
+    name: "名前",
+    instructions: "やること",
+    schedule: "スケジュール",
+    nextRun: "次の実行",
+    place: "結果の場所",
+    placeChannel: "このチャンネルに実行ごとに新しいスレッド",
+    placeThread: "このスレッドに続けて書く",
+    noAskAgain: "開始すると、停止するまで実行のたびに確認しません",
+    counts:
+      "このエージェントで有効な定期実行 {on}件、1日の予定 {runs}回（これを開始した場合）",
+    runTokenMax:
+      "1回あたりの最大トークン {tokens}。超えると実行中のターンを終えて停止します",
+    started: "開始済み",
+    once: "{date} {time} に1回",
+    daily: "毎日 {time}",
+    weekdays: "平日 {time}",
+    weekly: "毎週 {days} {time}",
+    monthly: "毎月 {day}日 {time}",
+    everyHours: "{date} {time} から {hours}時間ごと",
+    daySeparator: "・",
+  },
+  en: {
+    title: "Scheduled run draft: {name}",
+    name: "Name",
+    instructions: "Task",
+    schedule: "Schedule",
+    nextRun: "Next run",
+    place: "Results go to",
+    placeChannel: "A new thread in this channel each run",
+    placeThread: "This thread, each run",
+    noAskAgain:
+      "Once started, it runs each time without asking again until it is paused",
+    counts:
+      "This agent would have {on} scheduled runs on, about {runs} runs a day",
+    runTokenMax:
+      "Up to {tokens} tokens per run. Past that, it finishes its turn and stops",
+    started: "Started",
+    once: "Once on {date} at {time}",
+    daily: "Every day at {time}",
+    weekdays: "Weekdays at {time}",
+    weekly: "Every {days} at {time}",
+    monthly: "Day {day} of each month at {time}",
+    everyHours: "Every {hours} hours from {date} {time}",
+    daySeparator: ", ",
+  },
+};
+
+const fill = (template: string, values: Record<string, string>) =>
+  template.replace(/\{(\w+)\}/g, (whole, key: string) => values[key] ?? whole);
+
+// A Sunday: day `n` of the week is `n` days after it.
+const SUNDAY_MS = Date.UTC(2026, 0, 4);
+
+function weekdayNames(days: readonly number[], locale: UserLocale): string {
+  const format = new Intl.DateTimeFormat(locale, {
+    weekday: "short",
+    timeZone: "UTC",
+  });
+  return [...new Set(days)]
+    .sort((a, b) => a - b)
+    .map((day) => format.format(SUNDAY_MS + day * 86_400_000))
+    .join(COPY[locale].daySeparator);
+}
+
+/** A schedule in a person's words, its times as the routine's zone reads them. */
+export function routineScheduleWords(
+  schedule: RoutineSchedule,
+  locale: UserLocale,
+): string {
+  const copy = COPY[locale];
+  switch (schedule.kind) {
+    case "once":
+      return fill(copy.once, { date: schedule.date, time: schedule.time });
+    case "daily":
+      return fill(copy.daily, { time: schedule.time });
+    case "weekdays":
+      return fill(copy.weekdays, { time: schedule.time });
+    case "weekly":
+      return fill(copy.weekly, {
+        days: weekdayNames(schedule.days, locale),
+        time: schedule.time,
+      });
+    case "monthly":
+      return fill(copy.monthly, {
+        day: String(schedule.day),
+        time: schedule.time,
+      });
+    case "every_hours":
+      return fill(copy.everyHours, {
+        hours: String(schedule.hours),
+        date: schedule.date,
+        time: schedule.time,
+      });
+  }
+}
+
+/** `YYYY-MM-DD HH:MM` of `at` on the clocks of `timeZone`. */
+export function routineLocalTime(at: number, timeZone: string): string {
+  const parts = Object.fromEntries(
+    new Intl.DateTimeFormat("en-US", {
+      timeZone,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      hourCycle: "h23",
+    })
+      .formatToParts(at)
+      .map((part) => [part.type, part.value]),
+  );
+  return `${parts.year}-${parts.month}-${parts.day} ${parts.hour}:${parts.minute}`;
+}
+
+// A plain_text field holds 2,000 characters.
+const FIELD_MAX = 2000;
+const field = (label: string, value: string) =>
+  plain(`${label}\n${value}`, FIELD_MAX);
+
+/**
+ * What every form of the card says: the agent's words, then the draft. All
+ * of it plain text, so nothing the model wrote mentions anyone or links.
+ */
+function draftBlocks(
+  locale: UserLocale,
+  text: string,
+  draft: SlackRoutineDraft,
+): unknown[] {
+  const copy = COPY[locale];
+  const tokens = new Intl.NumberFormat(locale);
+  const lines = [
+    copy.noAskAgain,
+    fill(copy.counts, {
+      on: tokens.format(draft.counts.on),
+      runs: tokens.format(draft.counts.runsWithinDay),
+    }),
+    ...(draft.runTokenMax === null
+      ? []
+      : [fill(copy.runTokenMax, { tokens: tokens.format(draft.runTokenMax) })]),
+  ];
+  return [
+    { type: "section", text: plain(text) },
+    {
+      type: "section",
+      fields: [
+        field(copy.name, draft.name),
+        field(
+          copy.schedule,
+          `${routineScheduleWords(draft.schedule, locale)} (${draft.timeZone})`,
+        ),
+        field(copy.nextRun, routineLocalTime(draft.nextRunAt, draft.timeZone)),
+        field(
+          copy.place,
+          draft.threadTs === null ? copy.placeChannel : copy.placeThread,
+        ),
+      ],
+    },
+    {
+      type: "section",
+      text: plain(`${copy.instructions}\n${draft.instructions}`),
+    },
+    { type: "context", elements: lines.map((line) => plain(line)) },
+  ];
+}
+
+const fallbackOf = (locale: UserLocale, draft: SlackRoutineDraft) =>
+  escapeMrkdwn(fill(COPY[locale].title, { name: draft.name }));
+
+/** The draft card a person turns the routine on from: its [Start] at the end. */
+export function slackRoutineProposalMessage(input: {
+  locale: UserLocale;
+  proposalId: string;
+  text: string;
+  draft: SlackRoutineDraft;
+}): { text: string; blocks: unknown[] } {
+  const value: SlackProposalValue = { p: input.proposalId };
+  return {
+    text: fallbackOf(input.locale, input.draft),
+    blocks: [
+      ...draftBlocks(input.locale, input.text, input.draft),
+      {
+        type: "actions",
+        elements: [
+          button(
+            SLACK_NOTICE_MESSAGES[input.locale].proposalStart,
+            SLACK_INTERACTION_ACTIONS.routineProposalStart,
+            JSON.stringify(value),
+            "primary",
+          ),
+        ],
+      },
+    ],
+  };
+}
+
+/** The same card once its time to start passed: the draft, and no [Start]. */
+export function slackExpiredRoutineProposalMessage(input: {
+  locale: UserLocale;
+  text: string;
+  draft: SlackRoutineDraft;
+}): { text: string; blocks: unknown[] } {
+  return {
+    text: fallbackOf(input.locale, input.draft),
+    blocks: [
+      ...draftBlocks(input.locale, input.text, input.draft),
+      {
+        type: "context",
+        elements: [plain(SLACK_NOTICE_MESSAGES[input.locale].proposalExpired)],
+      },
+    ],
+  };
+}
+
+/**
+ * The same card once someone turned the routine on: the draft, and one line
+ * of who did, with no [Start] left. A starter with no checked id goes unnamed.
+ */
+export function slackStartedRoutineProposalMessage(input: {
+  locale: UserLocale;
+  text: string;
+  draft: SlackRoutineDraft;
+  starterSlackUserId: string | null;
+}): { text: string; blocks: unknown[] } {
+  const who =
+    input.starterSlackUserId === null ? "" : mention(input.starterSlackUserId);
+  const label = escapeMrkdwn(COPY[input.locale].started);
+  return {
+    text: fallbackOf(input.locale, input.draft),
+    blocks: [
+      ...draftBlocks(input.locale, input.text, input.draft),
+      {
+        type: "context",
+        elements: [
+          {
+            type: "mrkdwn",
+            text: `:white_check_mark: *${label}*${who === "" ? "" : ` · ${who}`}`,
+          },
+        ],
+      },
+    ],
+  };
+}

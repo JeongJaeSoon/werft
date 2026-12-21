@@ -176,9 +176,10 @@ function harness(
       warn(...line: unknown[]): void;
     };
     store?: FakeStore;
+    authorization?: ReturnType<typeof createAuthorizationPolicy>;
   } = {},
 ) {
-  const { store: given, ...routeOptions } = options;
+  const { store: given, authorization, ...routeOptions } = options;
   const store = given ?? new FakeStore();
   const wakeup = new FakeWakeup();
   const service = createSessionService({
@@ -188,7 +189,7 @@ function harness(
       sessionCostLimitUsd: 1_000,
       sessionTokenLimit: null,
     },
-    authorization: createAuthorizationPolicy(),
+    authorization: authorization ?? createAuthorizationPolicy(),
     controls: unusedControls,
     catalog: { connections: {}, repositories: {} },
     inputs: {
@@ -486,6 +487,57 @@ describe("GET /v1/sessions/{id}/events", () => {
     expect(response.status).toBe(200);
     const frames = new FrameReader(response);
     expect(await frames.ended()).toBe(true);
+  });
+
+  test("a stream leaves one decision row, its first read's allow, however many pages it reads, and the refusal a later read meets", async () => {
+    const kept: [string, string, boolean | undefined][] = [];
+    let visible = true;
+    const { app, store, wakeup } = harness({
+      keepaliveMs: 5_000,
+      batchSize: 1,
+      authorization: createAuthorizationPolicy({
+        decisions: {
+          async record({ request, decision, ordinary }) {
+            kept.push([request.request_id, decision.outcome, ordinary]);
+          },
+        },
+        sessions: {
+          visibleTo: async () => visible,
+          originOf: async () => ({
+            creatorUserId: null,
+            creatorApiKeyId: null,
+          }),
+          cleanedUp: async () => null,
+        },
+      }),
+    });
+    store.append(event(1), event(2), event(3));
+    const response = await open(app);
+    const frames = new FrameReader(response);
+    for (const id of ["ev_1", "ev_2", "ev_3"]) {
+      expect((await frames.next())?.id).toBe(id);
+    }
+    // Three full pages and the short one that found the stream caught up.
+    for (let i = 0; i < 50 && store.reads.length < 4; i += 1) {
+      await Bun.sleep(5);
+    }
+    expect(store.reads).toHaveLength(4);
+    expect(kept.map(([, outcome, ordinary]) => [outcome, ordinary])).toEqual([
+      ["allow", true],
+    ]);
+
+    visible = false;
+    store.append(event(4));
+    await wakeup.armed();
+    wakeup.notify();
+    expect(await frames.ended()).toBe(true);
+    expect(kept.map(([, outcome, ordinary]) => [outcome, ordinary])).toEqual([
+      ["allow", true],
+      ["deny", false],
+    ]);
+    // Both rows are the one request's.
+    expect(new Set(kept.map(([requestId]) => requestId)).size).toBe(1);
+    expect(store.reads).toHaveLength(4);
   });
 
   test("a revoked credential ends a stream that is still replaying", async () => {
@@ -1745,6 +1797,7 @@ describe("GET /v1/sessions/{id}/events on shutdown", () => {
         error: (message: string) => steps.push(message),
       },
       exit: (code) => exits.push(code),
+      farewellMs: 0,
       drainMs: DRAIN_MS,
       closeMs: 1_000,
     });

@@ -149,6 +149,7 @@ describe("the fleet reads a session the cleanup hid", () => {
       ).reduce((sum, n) => sum + n, 0),
       cost: await fleet.costOf(ws, {}, viewer),
       agentCost: byAgent?.costUsd,
+      agentSessions: byAgent?.sessionCount,
       currentTask: byAgent?.currentTask?.session_id ?? null,
       requested: await requestIds(),
       requestedOfAgent: await requestIds([agentId]),
@@ -161,6 +162,7 @@ describe("the fleet reads a session the cleanup hid", () => {
     expect(before.cost).toBe("65.000000");
     expect(before.agentCost).toBe("65.000000");
     expect(before.requested).toEqual([shown, hidden].sort());
+    expect(before.agentSessions).toBe(2);
 
     for (const state of ["deleted", "purging", "purged"] as const) {
       await seedSessionCleanup(db, {
@@ -176,6 +178,7 @@ describe("the fleet reads a session the cleanup hid", () => {
       expect(now.requestedOfAgent, state).toEqual([shown]);
       expect(now.cost, state).toBe(before.cost);
       expect(now.agentCost, state).toBe(before.agentCost);
+      expect(now.agentSessions, state).toBe(1);
     }
 
     await seedSessionCleanup(db, {

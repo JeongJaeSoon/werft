@@ -330,6 +330,8 @@ export const audienceRefSchema = z
 export const AUTHORIZATION_ACTION_VALUES = [
   "workspace.read",
   "workspace.manage",
+  // Stopping all of a workspace's work at once, and turning it on again.
+  "workspace.emergency_stop",
   "audit_retention.manage",
   // Listing and exporting the workspace's decision rows and receipts: each
   // read is itself on record.
@@ -362,6 +364,10 @@ export const AUTHORIZATION_ACTION_VALUES = [
   "agent.ownerless.manage",
   // Who may use an agent: its scope and teams.
   "agent.usage.manage",
+  // An agent's monthly budget limit and this month's account: read by the
+  // workspace's managers and the agent's admins, set by the managers alone.
+  "agent.budget_read",
+  "agent.budget.manage",
   "credential.bind",
   // User variables: a workspace's own, and one agent's.
   "variable.workspace.manage",
@@ -417,6 +423,8 @@ export const AUTHORIZATION_ACTION_VALUES = [
   // Destinations the egress proxy refused an agent's sessions: the same
   // readers as judgment.read.
   "egress_denial.read",
+  // Addresses an agent's sessions reached outside, allowed: the same readers.
+  "egress_access.read",
   // The allowed addresses that apply to one agent, read only: the same
   // readers as egress_denial.read. Changing them stays workspace.manage.
   "egress_destination.read",
@@ -451,6 +459,7 @@ const ACTION_RESOURCE_KINDS: Record<
 > = {
   "workspace.read": new Set(["workspace"]),
   "workspace.manage": new Set(["workspace"]),
+  "workspace.emergency_stop": new Set(["workspace"]),
   "audit_retention.manage": new Set(["workspace"]),
   "audit_log.read": new Set(["workspace"]),
   "member.manage": new Set(["workspace", "session"]),
@@ -467,6 +476,8 @@ const ACTION_RESOURCE_KINDS: Record<
   "agent.admin.manage": new Set(["agent"]),
   "agent.ownerless.manage": new Set(["workspace"]),
   "agent.usage.manage": new Set(["agent"]),
+  "agent.budget_read": new Set(["agent"]),
+  "agent.budget.manage": new Set(["agent"]),
   "credential.bind": new Set(["agent"]),
   "variable.workspace.manage": new Set(["workspace"]),
   "variable.agent.manage": new Set(["agent"]),
@@ -494,6 +505,7 @@ const ACTION_RESOURCE_KINDS: Record<
   "judgment.read": new Set(["agent"]),
   "conversation_turn.read": new Set(["workspace", "agent"]),
   "egress_denial.read": new Set(["workspace", "agent"]),
+  "egress_access.read": new Set(["workspace", "agent"]),
   "egress_destination.read": new Set(["agent"]),
   "egress_request.create": new Set(["agent"]),
   "installation.settings.manage": new Set(["workspace"]),
@@ -602,6 +614,15 @@ export function ownerScopeOf(principal: Principal): string {
     ? principal.workspace_id
     : principal.owner_id;
 }
+
+/** The kinds of reason an audit read is made for. */
+export const AUDIT_READ_CATEGORY_VALUES = [
+  "security_incident",
+  "legal_request",
+  "subject_request",
+  "incident_support",
+  "other",
+] as const;
 
 export const AUTHORIZATION_OUTCOME_VALUES = [
   "allow",
@@ -780,6 +801,9 @@ export const authorizationSubjectSchema = z
       .optional(),
     surface: authorizationSurfaceSchema,
     justification: z.string().min(1).max(1000).optional(),
+    /** An audit read's kind of reason and its record kept outside Werft. */
+    justification_category: z.enum(AUDIT_READ_CATEGORY_VALUES).optional(),
+    justification_reference: z.string().min(1).max(200).optional(),
   })
   .strict();
 

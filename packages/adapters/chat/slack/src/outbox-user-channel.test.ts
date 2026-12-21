@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import type { SurfaceOutboxClaim, SurfaceOutboxKind } from "@werft-ai/platform";
-import { startFakeSlackApi } from "@werft-ai/testkit/fake-slack-api";
+import { startFakeSlackApi } from "@werft-ai/testkit/fakes/slack";
 import { createRowDelivery } from "./outbox-delivery.ts";
 import { createSlackBotApi } from "./slack-config-api.ts";
 
@@ -40,7 +40,10 @@ function rowOf(kind: SurfaceOutboxKind, channelId: string): SurfaceOutboxClaim {
   };
 }
 
-async function deliver(row: SurfaceOutboxClaim) {
+async function deliver(
+  row: SurfaceOutboxClaim,
+  consoleOrigin: string | null = null,
+) {
   fakeSlack.messages.length = 0;
   const before = fakeSlack.calls.length;
   let begun = false;
@@ -51,7 +54,7 @@ async function deliver(row: SurfaceOutboxClaim) {
       tokenReads += 1;
       return TOKEN;
     },
-    consoleOrigin: null,
+    consoleOrigin,
   });
   const outcome = await delivery.direct({
     row,
@@ -113,6 +116,27 @@ describe("an approval wait's direct message", () => {
       expect(sent.posted).toEqual([channelId]);
     });
   }
+});
+
+// The row has no session of its own (an image from before the kind would
+// close it); the link to the session it tells of is in its body.
+describe("a line to an agent's admin", () => {
+  test("goes to their Slack user id with the link of the session named in its body", async () => {
+    const sessionId = crypto.randomUUID();
+    const sent = await deliver(
+      {
+        ...rowOf("agent_admin_dm", "U0ADMIN"),
+        threadTs: "",
+        body: { text: "Ran at Standard.", session_id: sessionId },
+      },
+      "https://console.example",
+    );
+    expect(sent.outcome.kind).toBe("sent");
+    expect(sent.posted).toEqual(["U0ADMIN"]);
+    expect(fakeSlack.messages[0]?.text).toContain(
+      `https://console.example/sessions/${sessionId}`,
+    );
+  });
 });
 
 describe("an outbox row whose channel is a conversation", () => {

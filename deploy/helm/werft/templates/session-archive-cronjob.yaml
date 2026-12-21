@@ -21,6 +21,7 @@ spec:
         metadata:
           labels:
             {{- include "ap.labels" (dict "root" . "component" "session-archive") | nindent 12 }}
+            {{- include "ap.meshExcludedLabels" . | nindent 12 }}
         spec:
           restartPolicy: Never
           # The api's: writing and holding archive objects takes the control

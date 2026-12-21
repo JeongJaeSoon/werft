@@ -137,6 +137,28 @@ describe("conversations.open", () => {
   });
 });
 
+describe("conversations.info for a session's start channel", () => {
+  test.each([
+    ["a public channel", { is_private: false }, false],
+    ["a private channel", { is_private: true }, true],
+    ["an answer with no is_private", {}, true],
+    ["a group DM", { is_private: false, is_mpim: true }, true],
+  ])("%s", async (_, flags, isPrivate) => {
+    const api = createSlackBotApi({
+      apiUrl: "http://slack.invalid/api",
+      fetch: (async () =>
+        Response.json({
+          ok: true,
+          channel: { id: "C0OPS", name: "ops", ...flags },
+        })) as unknown as typeof fetch,
+    });
+    expect(await api.channelNamed?.("xoxb-fixture", "C0OPS")).toEqual({
+      name: "ops",
+      isPrivate,
+    });
+  });
+});
+
 describe("the bot token's scopes", () => {
   const scopesOf = (headers: Record<string, string>) =>
     createSlackConfigApi({

@@ -69,8 +69,9 @@ export interface SlackInboundDeps {
   conversations: ConversationStore;
   sessions: Pick<
     SessionService,
-    "createSession" | "appendMessage" | "resumeSession"
+    "createSession" | "appendMessage" | "resumeSession" | "continueTurn"
   >;
+  outbox: Param<typeof createSlackSessionHandler>["outbox"];
   stops: Param<typeof createSlackSessionHandler>["stops"];
   botTalk: Param<typeof createSlackSessionHandler>["botTalk"];
   agentDetails: Param<typeof createSlackSessionHandler>["agentDetails"];
@@ -82,6 +83,7 @@ export interface SlackInboundDeps {
   welcomeOutbox: Param<typeof createSlackWelcome>["outbox"];
   homeAgents: Param<typeof createSlackAppHomeHandler>["apps"];
   homeReaders: Param<typeof createSlackAppHomeHandler>["readers"];
+  introductions: Param<typeof createSlackMemberJoinedHandler>["introductions"];
   buffer: JudgmentBufferStore;
   boundReplies: BoundReplyStore;
   /**
@@ -122,6 +124,7 @@ export function wireSlackInbound(deps: SlackInboundDeps): SlackInboundHandler {
     bindings: deps.bindings,
     settings: deps.settings,
     sessionLinks: deps.sessionLinks,
+    outbox: deps.outbox,
     threadSessions: createThreadSessionRouter({
       links: deps.sessionLinks,
       sessions: deps.sessions,
@@ -155,8 +158,10 @@ export function wireSlackInbound(deps: SlackInboundDeps): SlackInboundHandler {
       apps: deps.welcomeApps,
       outbox: deps.welcomeOutbox,
       join: null,
+      guests: null,
       logger: deps.logger,
     }),
+    introductions: deps.introductions,
     slack: slackApi,
     botToken,
     next: createSlackAppHomeHandler({

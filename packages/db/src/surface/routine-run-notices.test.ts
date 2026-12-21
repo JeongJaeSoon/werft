@@ -126,12 +126,15 @@ describe("a routine's pause line", () => {
     expect(await routinePauseMentions(db, routine)).toEqual(["U0ADMIN"]);
   });
 
-  const pausedRun = (routine: RoutineRecord): RoutineRunRecord => ({
+  const pausedRun = (
+    routine: RoutineRecord,
+    reason: RoutineRunRecord["reason"] = "budget_refused",
+  ): RoutineRunRecord => ({
     id: randomUUID(),
     routineId: routine.id,
     scheduledAt: Date.now(),
     state: "skipped",
-    reason: "budget_refused",
+    reason,
     missedCount: 0,
     noticeTs: null,
     sessionId: null,
@@ -206,6 +209,114 @@ describe("a routine's pause line", () => {
         name: routine.name,
         cause: "missed",
         count: 4,
+        mentionUserIds: [],
+      }),
+    );
+  });
+
+  test("goes to the top of the channel for a routine made in a thread when the run that paused it could not reach its thread", async () => {
+    const made = await createPostgresRoutineStore(db).create(
+      routineInput(world, { threadTs: "100.000100" }),
+    );
+    const routine = { ...made, consecutiveMisses: 3 };
+    await createPostgresRoutinePausedLines(
+      db,
+      createPostgresSlackOutboxStore(db),
+    )(routine, pausedRun(routine, "place_unreachable"), "thread_gone");
+    const [line] = await lines();
+    expect(line).toMatchObject({ channel_id: "C1", thread_ts: "" });
+    const text = line?.body.text ?? "";
+    expect(text).toBe(
+      routineNoticeText(line?.body.locale ?? "en", {
+        kind: "paused_itself",
+        name: routine.name,
+        cause: "thread_gone",
+        count: 3,
+        mentionUserIds: [],
+      }),
+    );
+    expect(text).not.toBe(
+      routineNoticeText(line?.body.locale ?? "en", {
+        kind: "paused_itself",
+        name: routine.name,
+        cause: "missed",
+        count: 3,
+        mentionUserIds: [],
+      }),
+    );
+  });
+
+  test("goes to the top of the channel when the thread is gone, whatever skipped the run that paused it", async () => {
+    const made = await createPostgresRoutineStore(db).create(
+      routineInput(world, { threadTs: "100.000100" }),
+    );
+    const routine = { ...made, consecutiveMisses: 3 };
+    await createPostgresRoutinePausedLines(
+      db,
+      createPostgresSlackOutboxStore(db),
+    )(routine, pausedRun(routine, "previous_run_open"), "thread_gone");
+    const [line] = await lines();
+    expect(line).toMatchObject({ channel_id: "C1", thread_ts: "" });
+  });
+
+  test("one paused for its maker says so at the top of the channel, having missed no run yet", async () => {
+    const made = await createPostgresRoutineStore(db).create(
+      routineInput(world, { threadTs: "100.000100" }),
+    );
+    await createPostgresRoutinePausedLines(
+      db,
+      createPostgresSlackOutboxStore(db),
+    )(made, pausedRun(made, "server_down"), "maker_unseen");
+    const [line] = await lines();
+    expect(line).toMatchObject({ channel_id: "C1", thread_ts: "" });
+    expect(line?.body.text).toBe(
+      routineNoticeText(line?.body.locale ?? "en", {
+        kind: "paused_itself",
+        name: made.name,
+        cause: "maker_unseen",
+        count: 0,
+        mentionUserIds: [],
+      }),
+    );
+  });
+
+  test("one-time routine skipped for its maker says it was skipped, not paused", async () => {
+    const made = await createPostgresRoutineStore(db).create(
+      routineInput(world),
+    );
+    const ended = { ...made, state: "ended" as const };
+    await createPostgresRoutinePausedLines(
+      db,
+      createPostgresSlackOutboxStore(db),
+    )(ended, pausedRun(ended, "place_unreachable"), "maker_unseen");
+    const [line] = await lines();
+    expect(line?.body.text).toBe(
+      routineNoticeText(line?.body.locale ?? "en", {
+        kind: "paused_itself",
+        name: made.name,
+        cause: "once_maker_unseen",
+        count: 0,
+        mentionUserIds: [],
+      }),
+    );
+  });
+
+  test("a place_unreachable run that did not find the thread gone keeps the plain pause words", async () => {
+    const made = await createPostgresRoutineStore(db).create(
+      routineInput(world, { threadTs: "100.000100" }),
+    );
+    const routine = { ...made, consecutiveMisses: 3 };
+    await createPostgresRoutinePausedLines(
+      db,
+      createPostgresSlackOutboxStore(db),
+    )(routine, pausedRun(routine, "place_unreachable"));
+    const [line] = await lines();
+    expect(line?.body.text).toBe(
+      routineNoticeText(line?.body.locale ?? "en", {
+        kind: "paused_itself",
+        name: routine.name,
+        cause: "missed",
+        count: 3,
         mentionUserIds: [],
       }),
     );

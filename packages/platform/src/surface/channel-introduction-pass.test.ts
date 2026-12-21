@@ -1,0 +1,344 @@
+import { describe, expect, test } from "bun:test";
+import { randomUUID } from "node:crypto";
+import type { ConversationTurnId } from "@werft-ai/contracts";
+import type { ConversationTurnOutcome } from "../ports/conversation-turn-queue.ts";
+import {
+  type ChannelIntroductionPassDeps,
+  type ChannelIntroductionWoke,
+  channelIntroductionTurnInput,
+  runChannelIntroductionPass,
+} from "./channel-introduction-pass.ts";
+import type {
+  ChannelIntroductionTurnStore,
+  DueChannelIntroduction,
+} from "./ports/channel-introduction-store.ts";
+
+const HOUR = 60 * 60_000;
+const QUEUED_AT = Date.parse("2026-12-18T00:00:00Z");
+
+const turnIdOf = () => randomUUID() as ConversationTurnId;
+
+function introOf(
+  over: Partial<DueChannelIntroduction> = {},
+): DueChannelIntroduction {
+  return {
+    installationId: randomUUID(),
+    channelId: "C0INTRO",
+    workspaceId: randomUUID(),
+    agentId: randomUUID(),
+    teamId: "T1",
+    state: "queued",
+    invitedAt: QUEUED_AT,
+    queuedAt: QUEUED_AT,
+    changedAt: QUEUED_AT,
+    attempt: 0,
+    turnId: null,
+    conversationId: null,
+    topicId: null,
+    ...over,
+  };
+}
+
+/** One introduction and a pass over it, every step it takes written down. */
+function passOver(
+  intro: DueChannelIntroduction,
+  given: {
+    at: number;
+    guests?: "absent" | "present" | "unknown";
+    channel?: "unread";
+    woke?: ChannelIntroductionWoke;
+    outcome?: ConversationTurnOutcome | "pending" | null;
+    turn?: Awaited<ReturnType<ChannelIntroductionTurnStore["turnOf"]>>;
+    posting?: "record" | "on";
+  },
+) {
+  const steps: string[] = [];
+  const woken: { attempt: number; text: string; sources: readonly string[] }[] =
+    [];
+  const store: ChannelIntroductionTurnStore = {
+    async due(_limit, after) {
+      return after === undefined ? [intro] : [];
+    },
+    async close(_intro, to) {
+      steps.push(`close:${to}`);
+      return true;
+    },
+    async requeue() {
+      steps.push("requeue");
+      return true;
+    },
+    async placeAtomic() {
+      throw new Error("the pass never places");
+    },
+    async wakeAtomic() {
+      throw new Error("the pass never wakes by itself");
+    },
+    async turnOf() {
+      return given.turn ?? null;
+    },
+    async postAtomic() {
+      steps.push("post");
+      return "posting";
+    },
+    async placedAtomic() {
+      steps.push("placed");
+      return "posted";
+    },
+  };
+  const deps: ChannelIntroductionPassDeps = {
+    store,
+    async guests() {
+      steps.push("guests");
+      return given.guests ?? "absent";
+    },
+    async channel() {
+      steps.push("channel");
+      if (given.channel === "unread") return null;
+      return {
+        about: { name: "payments", topic: "Card payments", purpose: "" },
+        messages: [
+          { ts: "1765000000.000100", text: "the deploy failed again" },
+          { ts: "1765000100.000200", text: "who owns the retry job?" },
+        ],
+      };
+    },
+    async wake(_intro, how) {
+      steps.push(`wake:${how.attempt}`);
+      woken.push(how);
+      return given.woke ?? { outcome: "queued", turnId: turnIdOf() };
+    },
+    queue: {
+      async outcome() {
+        return given.outcome === undefined
+          ? { outcome: "failed", reason: "not_taken" }
+          : given.outcome;
+      },
+    },
+    async endTurn() {
+      steps.push("end");
+    },
+    claimMs: 10 * 60_000,
+    logger: { info() {}, warn() {} },
+    ...(given.posting === undefined ? {} : { posting: given.posting }),
+    now: () => given.at,
+  };
+  return {
+    steps,
+    woken,
+    run: () =>
+      runChannelIntroductionPass(deps, {
+        limit: 10,
+        deadline: Number.POSITIVE_INFINITY,
+      }),
+  };
+}
+
+describe("an introduction waiting for its turn", () => {
+  test("a channel with no guest is read and its turn written as the first try", async () => {
+    const pass = passOver(introOf(), { at: QUEUED_AT + HOUR });
+    expect(await pass.run()).toEqual({
+      queued: 1,
+      closed: 0,
+      posted: 0,
+      failed: 0,
+    });
+    expect(pass.steps).toEqual(["guests", "channel", "wake:1"]);
+    expect(pass.woken[0]?.sources).toEqual([
+      "1765000000.000100",
+      "1765000100.000200",
+    ]);
+  });
+
+  test("a guest or a person of another organization in the channel closes it, before any turn", async () => {
+    const pass = passOver(introOf(), {
+      at: QUEUED_AT + HOUR,
+      guests: "present",
+    });
+    await pass.run();
+    expect(pass.steps).toEqual(["guests", "close:guests_present"]);
+  });
+
+  test("members not known yet: nothing written, read again on the next pass", async () => {
+    const pass = passOver(introOf(), {
+      at: QUEUED_AT + HOUR,
+      guests: "unknown",
+    });
+    expect(await pass.run()).toEqual({
+      queued: 0,
+      closed: 0,
+      posted: 0,
+      failed: 0,
+    });
+    expect(pass.steps).toEqual(["guests"]);
+  });
+
+  test("Slack not answering for the channel: no turn, tried again next pass", async () => {
+    const pass = passOver(introOf(), {
+      at: QUEUED_AT + HOUR,
+      channel: "unread",
+    });
+    await pass.run();
+    expect(pass.steps).toEqual(["guests", "channel"]);
+  });
+
+  test("a day after it was queued it expires, nothing asked", async () => {
+    const pass = passOver(introOf(), { at: QUEUED_AT + 24 * HOUR });
+    await pass.run();
+    expect(pass.steps).toEqual(["close:expired"]);
+  });
+
+  test("its day counts from when it was queued, not from the invite", async () => {
+    const pass = passOver(introOf({ invitedAt: QUEUED_AT - 3 * 24 * HOUR }), {
+      at: QUEUED_AT + 23 * HOUR,
+    });
+    await pass.run();
+    expect(pass.steps).toEqual(["guests", "channel", "wake:1"]);
+  });
+
+  test("a later try is written under the next attempt", async () => {
+    const pass = passOver(introOf({ attempt: 2 }), { at: QUEUED_AT + HOUR });
+    await pass.run();
+    expect(pass.steps).toEqual(["guests", "channel", "wake:3"]);
+  });
+});
+
+describe("an introduction whose turn was queued", () => {
+  const queued = (over: Partial<DueChannelIntroduction> = {}) =>
+    introOf({ state: "turn_queued", attempt: 1, turnId: turnIdOf(), ...over });
+
+  test("while posting is off, an introduction decided is recorded and nothing goes to Slack", async () => {
+    const pass = passOver(queued(), {
+      at: QUEUED_AT + HOUR,
+      turn: { state: "decided", decision: "introduce" },
+    });
+    await pass.run();
+    expect(pass.steps).toEqual(["end", "close:recorded"]);
+  });
+
+  test("with posting on, an introduction decided is posted", async () => {
+    const pass = passOver(queued(), {
+      at: QUEUED_AT + HOUR,
+      turn: { state: "decided", decision: "introduce" },
+      posting: "on",
+    });
+    await pass.run();
+    expect(pass.steps).toEqual(["end", "post"]);
+  });
+
+  test("a turn that had nothing to say closes it silent: no post", async () => {
+    const pass = passOver(queued(), {
+      at: QUEUED_AT + HOUR,
+      turn: { state: "decided", decision: "no_reply" },
+      posting: "on",
+    });
+    await pass.run();
+    expect(pass.steps).toEqual(["end", "close:silent"]);
+  });
+
+  test("a turn that ended with no decision is tried again", async () => {
+    const pass = passOver(queued({ attempt: 2 }), {
+      at: QUEUED_AT + HOUR,
+      turn: { state: "no_decision", decision: null },
+    });
+    await pass.run();
+    expect(pass.steps).toEqual(["end", "requeue"]);
+  });
+
+  test("the third turn with no decision expires it", async () => {
+    const pass = passOver(queued({ attempt: 3 }), {
+      at: QUEUED_AT + HOUR,
+      turn: { state: "no_decision", decision: null },
+    });
+    await pass.run();
+    expect(pass.steps).toEqual(["end", "close:expired"]);
+  });
+
+  test("a turn with no decision past its day expires it, tries left or not", async () => {
+    const pass = passOver(queued({ attempt: 1 }), {
+      at: QUEUED_AT + 24 * HOUR,
+      turn: { state: "no_decision", decision: null },
+    });
+    await pass.run();
+    expect(pass.steps).toEqual(["end", "close:expired"]);
+  });
+
+  test("a turn still waiting or running is left alone", async () => {
+    const waiting = passOver(queued(), {
+      at: QUEUED_AT + HOUR,
+      outcome: "pending",
+    });
+    await waiting.run();
+    expect(waiting.steps).toEqual([]);
+    const running = passOver(queued(), {
+      at: QUEUED_AT + HOUR,
+      turn: { state: "running", decision: null },
+    });
+    await running.run();
+    expect(running.steps).toEqual(["end"]);
+  });
+
+  test("a turn never queued is its writer's while the claim holds, then ended", async () => {
+    const held = passOver(queued({ changedAt: QUEUED_AT }), {
+      at: QUEUED_AT + 5 * 60_000,
+      outcome: null,
+    });
+    await held.run();
+    expect(held.steps).toEqual([]);
+    const gone = passOver(queued({ changedAt: QUEUED_AT }), {
+      at: QUEUED_AT + 11 * 60_000,
+      outcome: null,
+      turn: { state: "no_decision", decision: null },
+    });
+    await gone.run();
+    expect(gone.steps).toEqual(["end", "requeue"]);
+  });
+});
+
+describe("an introduction being posted", () => {
+  test("is placed once its post went out", async () => {
+    const pass = passOver(
+      introOf({ state: "posting", attempt: 1, turnId: turnIdOf() }),
+      { at: QUEUED_AT + HOUR },
+    );
+    expect((await pass.run()).posted).toBe(1);
+    expect(pass.steps).toEqual(["placed"]);
+  });
+});
+
+describe("an introduction's turn input", () => {
+  const about = { name: "payments", topic: "Card payments", purpose: "Ops" };
+
+  test("holds the channel and its messages in data blocks, their ts its sources", () => {
+    const input = channelIntroductionTurnInput(about, [
+      { ts: "1.000001", text: "first" },
+      { ts: "2.000002", text: "second" },
+    ]);
+    expect(input.sources).toEqual(["1.000001", "2.000002"]);
+    expect(input.text).toContain("name: #payments");
+    expect(input.text).toContain("[message] first\n");
+    expect(input.text).toContain("[message] second");
+  });
+
+  test("drops the oldest messages until it fits", () => {
+    const messages = [
+      { ts: "1.000001", text: "a".repeat(400) },
+      { ts: "2.000002", text: "newest" },
+    ];
+    const whole = channelIntroductionTurnInput(about, messages);
+    const fitted = channelIntroductionTurnInput(
+      about,
+      messages,
+      whole.text.length - 1,
+    );
+    expect(fitted.sources).toEqual(["2.000002"]);
+    expect(fitted.text).not.toContain("a".repeat(400));
+  });
+
+  test("with no messages says so, and has no sources", () => {
+    const input = channelIntroductionTurnInput(about, []);
+    expect(input.sources).toEqual([]);
+    expect(input.text).toContain(
+      "Its people wrote nothing in the week before you were invited.",
+    );
+  });
+});

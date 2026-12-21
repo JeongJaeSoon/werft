@@ -66,6 +66,8 @@ import {
   type SurfaceOutboxBody,
   type SurfaceOutboxKind,
   type SurfaceOutboxStatus,
+  THREAD_POST_MODES,
+  type ThreadPostMode,
 } from "@werft-ai/platform";
 import { sql } from "drizzle-orm";
 import {
@@ -297,6 +299,14 @@ export const slackApps = pgTable(
     signingSecretRef: text("signing_secret_ref"),
     clientSecretRef: text("client_secret_ref"),
     botTokenRef: text("bot_token_ref"),
+    /**
+     * Why the agent's publish notice waits on its team's channel: `invite_needed`,
+     * the app cannot join it and a person must invite it. Written with the
+     * channel it was found for, and null with it; the agent list counts it
+     * only while the team's channel is still that one.
+     */
+    noticeHold: text("notice_hold").$type<"invite_needed">(),
+    noticeHoldChannelId: text("notice_hold_channel_id"),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
@@ -306,6 +316,10 @@ export const slackApps = pgTable(
   },
   (table) => [
     unique("slack_apps_app_id_key").on(table.appId),
+    check(
+      "slack_apps_notice_hold_check",
+      sql`(${table.noticeHold} IS NULL) = (${table.noticeHoldChannelId} IS NULL) AND (${table.noticeHold} IS NULL OR ${table.noticeHold} = 'invite_needed')`,
+    ),
     check(
       "slack_apps_events_state_check",
       sql`${table.eventsState} IN ('pending', 'verified', 'failed')`,
@@ -771,6 +785,26 @@ export const slackChannelLifecycle = pgTable(
       name: "slack_channel_lifecycle_installation_fk",
       columns: [table.installationId],
       foreignColumns: [slackInstallations.id],
+    }),
+  ],
+);
+
+/**
+ * When the daily check last looked at an agent's channel, so every replica
+ * takes the one longest unseen next, also after a restart.
+ */
+export const slackChannelKindChecks = pgTable(
+  "slack_channel_kind_checks",
+  {
+    installationId: uuid("installation_id").notNull(),
+    agentId: uuid("agent_id").notNull(),
+    channelId: text("channel_id").notNull(),
+    checkedAt: timestamp("checked_at", { withTimezone: true }).notNull(),
+  },
+  (table) => [
+    primaryKey({
+      name: "slack_channel_kind_checks_pk",
+      columns: [table.installationId, table.agentId, table.channelId],
     }),
   ],
 );
@@ -1265,12 +1299,12 @@ export const slackOutbox = pgTable(
       "slack_outbox_kind_check",
       sql`${table.kind} IN (${sqlLiterals(SURFACE_OUTBOX_KIND_VALUES)})`,
     ),
-    // A conversation's answer, and a task the agent proposes in one, has a
-    // turn and no session, and always goes in a thread: never at the top of
-    // a channel.
+    // A conversation's answer, a task the agent proposes in one, and its
+    // introduction to a channel have a turn; the first two have no session
+    // and go in a thread, the introduction at the top of its channel.
     check(
       "slack_outbox_conversation_reply_check",
-      sql`(${table.kind} IN ('conversation_reply', 'task_proposal')) = (${table.conversationTurnId} IS NOT NULL) AND (${table.kind} NOT IN ('conversation_reply', 'task_proposal') OR (${table.sessionId} IS NULL AND ${table.sessionLinkId} IS NULL AND ${table.threadTs} <> ''))`,
+      sql`(${table.kind} IN ('conversation_reply', 'task_proposal', 'channel_introduction')) = (${table.conversationTurnId} IS NOT NULL) AND (${table.kind} NOT IN ('conversation_reply', 'task_proposal') OR (${table.sessionId} IS NULL AND ${table.sessionLinkId} IS NULL AND ${table.threadTs} <> '')) AND (${table.kind} <> 'channel_introduction' OR (${table.sessionId} IS NULL AND ${table.sessionLinkId} IS NULL AND ${table.threadTs} = ''))`,
     ),
     check(
       "slack_outbox_progress_check",
@@ -1285,11 +1319,11 @@ export const slackOutbox = pgTable(
       sql`${table.status} IN ('pending', 'sending', 'sent', 'failed', 'uncertain', 'voided_by_delete')`,
     ),
     // slackOutboxChannelRefused: no row names a Slack user as its channel
-    // but an approval wait's direct message (and a model notice's, which
-    // fails at send).
+    // but an approval wait's and an agent admin's direct message (and a model
+    // notice's, which fails at send).
     check(
       "slack_outbox_channel_check",
-      sql`${table.channelId} !~ '^[UW]' OR ${table.kind} IN ('model_notice', 'approval_dm')`,
+      sql`${table.channelId} !~ '^[UW]' OR ${table.kind} IN ('model_notice', 'approval_dm', 'agent_admin_dm')`,
     ),
     check(
       "slack_outbox_user_check",
@@ -1407,5 +1441,56 @@ export const taskThreadMirrors = pgTable(
     ),
     index("task_thread_mirrors_session_idx").on(table.sessionId),
     check("task_thread_mirrors_rev_check", sql`${table.rev} >= 1`),
+  ],
+);
+
+/**
+ * A personal session attached to the Slack thread it was asked from, for its
+ * requester alone (ThreadPersonalSession). No session link: what reaches the
+ * thread from it goes through readers of this table.
+ */
+export const threadPersonalSessions = pgTable(
+  "thread_personal_sessions",
+  {
+    sessionId: uuid("session_id")
+      .primaryKey()
+      .references(() => sessions.id, { onDelete: "cascade" }),
+    workspaceId: uuid("workspace_id").notNull(),
+    agentId: uuid("agent_id").notNull(),
+    installationId: uuid("installation_id").notNull(),
+    channelId: text("channel_id").notNull(),
+    threadTs: text("thread_ts").notNull(),
+    /** No foreign key, like the session's owner: the session's delete takes it. */
+    requesterUserId: uuid("requester_user_id").notNull(),
+    postMode: text("post_mode").$type<ThreadPostMode>().notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    foreignKey({
+      name: "thread_personal_sessions_agent_fk",
+      columns: [table.workspaceId, table.agentId],
+      foreignColumns: [agents.workspaceId, agents.id],
+    }).onDelete("cascade"),
+    foreignKey({
+      name: "thread_personal_sessions_installation_fk",
+      columns: [table.workspaceId, table.installationId],
+      foreignColumns: [slackInstallations.workspaceId, slackInstallations.id],
+    }),
+    uniqueIndex("thread_personal_sessions_thread_requester_uniq").on(
+      table.installationId,
+      table.channelId,
+      table.threadTs,
+      table.requesterUserId,
+    ),
+    check(
+      "thread_personal_sessions_post_mode_check",
+      sql`${table.postMode} IN (${sqlLiterals(THREAD_POST_MODES)})`,
+    ),
+    check(
+      "thread_personal_sessions_slack_check",
+      sql`${table.channelId} ~ '^[A-Za-z0-9]{1,64}$' AND ${table.threadTs} ~ '^[0-9]{1,20}\\.[0-9]{1,20}$'`,
+    ),
   ],
 );

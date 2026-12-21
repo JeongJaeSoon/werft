@@ -1,12 +1,24 @@
 import { Avatar, avatarInitials, avatarTone } from "@werft-ai/ui";
 
+/** The sidebar's small agent tile: one colour for every agent, as designed. */
+export function AgentTile({ name }: { readonly name: string }) {
+  return (
+    <Avatar
+      shape="square"
+      tone={1}
+      initials={avatarInitials(name)}
+      className="rounded-[var(--werft-radius-sm)]"
+    />
+  );
+}
+
 /** A square initials mark, one colour per name. */
 export function AgentAvatar({
   name,
   size = "lg",
 }: {
   readonly name: string;
-  readonly size?: "lg" | "two-line";
+  readonly size?: "default" | "lg" | "two-line";
 }) {
   return (
     <Avatar

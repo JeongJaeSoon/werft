@@ -6,6 +6,8 @@ export * from "./slack-audience.ts";
 export * from "./slack-bot-token.ts";
 export * from "./slack-card-settle.ts";
 export * from "./slack-channel-conversion.ts";
+export * from "./slack-channel-guests.ts";
+export * from "./slack-channel-history.ts";
 export * from "./slack-channel-join.ts";
 export * from "./slack-channel-lifecycle.ts";
 export * from "./slack-channel-members.ts";
@@ -31,17 +33,20 @@ export * from "./slack-outbox-enqueue.ts";
 export * from "./slack-outbox-render.ts";
 export * from "./slack-presentation.ts";
 export * from "./slack-prompts.ts";
+export * from "./slack-publish-notice.ts";
 export * from "./slack-reaction.ts";
 export {
   SLACK_TASK_REPLY_BATCH_MAX,
   slackBatchMessage,
 } from "./slack-reply-batch.ts";
+export * from "./slack-routine-run-over.ts";
 export * from "./slack-secret-service.ts";
 export * from "./slack-send-result.ts";
 export * from "./slack-session-handler.ts";
 export * from "./slack-session-place.ts";
 export * from "./slack-session-status.ts";
 export * from "./slack-signature.ts";
+export * from "./slack-start-channels.ts";
 export {
   BOT_TALK_HELD_MORE_LINE,
   BOT_TALK_HELD_REFERENCE_LINE,
@@ -52,3 +57,4 @@ export * from "./slack-thread-reader.ts";
 export * from "./slack-thread-shadow.ts";
 export * from "./slack-token-gone.ts";
 export * from "./slack-welcome.ts";
+export * from "./slack-welcome-sweep.ts";

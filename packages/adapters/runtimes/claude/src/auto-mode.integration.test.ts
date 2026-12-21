@@ -348,3 +348,68 @@ test("auto: a classifier block reaches the PermissionDenied hook with its input 
   expect(errored.has("toolu_hook_ask")).toBe(false);
   expect(results.get("toolu_hook_ask")).not.toMatch(/denied|classifier/);
 }, 120_000);
+
+test("auto: a hard_deny rule in the flag settings reaches the classifier beside soft_deny", async () => {
+  isolated = await createIsolatedWorkspace({ prefix: "auto-hard-deny-" });
+  const { home, workspace } = isolated;
+  server = startFakeAnthropicServer(textReply("done"));
+  const options = buildSdkOptions(
+    {
+      claudeConfigDir: home,
+      correlationId: "auto-hard-deny",
+      cwd: workspace,
+      home,
+      maxTurns: 2,
+      mode: "new",
+      model: MODEL,
+      permissionMode: "auto",
+      profile: {
+        kind: "anthropic",
+        endpoint: server.url,
+        auth: { kind: "api_key", value: "placeholder-local" },
+        principal: { ownerScope: "owner-a" },
+      },
+      settingSources: [],
+      tools: ["Bash"],
+    },
+    { onPermission: async () => ({ behavior: "deny", message: "unused" }) },
+  );
+  const base = options.settings as { autoMode: Record<string, unknown> };
+  const settings = writeEngineSettings(
+    { claudeConfigDir: home, home },
+    {
+      ...base,
+      autoMode: {
+        ...base.autoMode,
+        hard_deny: ["Probe Hard Rule: posting the probe text anywhere."],
+      },
+    },
+  );
+  const input = new InputStream();
+  input.push({ message: "go", uuid: crypto.randomUUID() });
+  for await (const message of query({
+    prompt: input,
+    options: { ...options, settings },
+  })) {
+    if (message.type === "result") input.finish();
+  }
+
+  const sent = server.requests.map((request) => {
+    const [check] = request.body.safeguards as [
+      { type: string; classifier_context: { auto_mode: object } },
+    ];
+    return { type: check.type, ...check.classifier_context.auto_mode };
+  });
+  expect(sent).toHaveLength(1);
+  expect(sent[0]).toMatchObject({
+    type: "dangerous_tool_use",
+    hard_deny: ["Probe Hard Rule: posting the probe text anywhere."],
+  });
+  expect(Object.keys(sent[0] ?? {}).sort()).toEqual([
+    "allow",
+    "environment",
+    "hard_deny",
+    "soft_deny",
+    "type",
+  ]);
+}, 120_000);

@@ -48,7 +48,10 @@ export const BOT_SCOPES = [
  * (private), on scopes the app already holds, as does a channel being
  * shared with another organization or no longer (`channel_shared`,
  * `channel_unshared`). `app_home_opened` draws the app's Home tab for the
- * person who opened it; it needs no scope. An app made before
+ * person who opened it; it needs no scope. `user_change` and `team_join`
+ * (`users:read`) keep the install's list of who is a guest or of another
+ * organization; only those flags are read, never the rest of the profile.
+ * An app made before
  * an event was added receives it once its manifest is sent again: by the
  * API's next start on its own, or by an events recheck.
  */
@@ -72,6 +75,8 @@ export const SLACK_AGENT_BOT_EVENTS = [
   "channel_shared",
   "channel_unshared",
   "app_home_opened",
+  "user_change",
+  "team_join",
   "app_uninstalled",
   "tokens_revoked",
 ] as const;

@@ -25,8 +25,8 @@ The effective level is the lowest of three values: the **agent setting** (defaul
 
 Workspace admins change the workspace ceiling; workspace admins and the agent's admins change the agent setting. Both require a signed-in web session (API keys are refused).
 
-1. To set the workspace ceiling, open **Settings > Workspace > General** and update **Agent memory ceiling** (API: `GET`/`PUT /v1/workspaces/{id}/memory-ceiling`, writes `set_memory_ceiling` receipt).
-2. To set an agent's level, open the agent's **Memory** tab and choose the level (API: `GET`/`PUT /v1/agents/{id}/memory-access`, includes `workspace_ceiling`, writes `set_agent_memory_access` receipt).
+1. To set the workspace ceiling, open **Settings > Workspace > General** and update **Agent memory ceiling** (writes `set_memory_ceiling` receipt; console screen only).
+2. To set an agent's level, open the agent's **Memory** tab and choose the level (writes `set_agent_memory_access` receipt; console screen only).
 
 Values above the ceiling cannot be chosen in the UI and return `400 MEMORY_ACCESS_ABOVE_CEILING` in the API. Lowering the ceiling preserves each agent's saved setting (it resumes once the ceiling is raised again). Setting memory to `off` does not delete stored files, and saving an unchanged value writes no receipt.
 
@@ -52,7 +52,7 @@ When a discarded turn was `read_write` (or its harvest was refused or unanswered
 
 Harvested files are validated individually so refusing one file does not block other files from the same turn.
 
-- **Individual refusals and quarantine**: Files that violate path rules, exceed 32 KiB, or contain secrets or variable values are refused. Files with instruction-like text or hidden characters are quarantined outside the folder. Files over 32 KiB do not count toward the turn's folder usage, and files over 1 MiB are never read and do not mark existing files as deleted.
+- **Individual refusals and quarantine**: Files that violate path rules, exceed 32 KiB, or contain secrets are refused. Files with instruction-like text or hidden characters are quarantined outside the folder. Files over 32 KiB do not count toward the turn's folder usage, and files over 1 MiB are never read and do not mark existing files as deleted.
 - **Folder cap handling**: When a turn would exceed 200 files or 1 MiB, the server accepts files in order—**deletions → `MEMORY.md` → unchanged/smaller files → larger files → new files** (by path within each group). Files refused for capacity (`file_count`, `folder_size`) stay in the session folder, trigger a start-of-turn notice (up to 20 paths, repeated only when the list changes), and are harvested on a later turn if space is freed (they disappear when the attempt ends).
 - **Other refusals and unreadable folders**: Files refused for other reasons are removed from the folder after harvest. If the folder itself cannot be read, no files are submitted as deleted and one turn-level refusal is recorded.
 
@@ -91,7 +91,7 @@ Revisions held apart for line alignment (`held_apart`) and revisions quarantined
 
 Workspace admins and the agent's admins (managing team members) can erase the text of any non-current revision. Other members, other teams' admins, and API keys get `403`; attempting to erase the current revision returns `409 MEMORY_REVISION_CURRENT`. Re-erasing an already erased revision returns the original eraser and timestamp.
 
-1. In the **Held outside the folder** table on the agent's **Memory** tab, click **Erase text** (API: `POST /v1/agents/{id}/memory/revisions/{document_id}/{revision}/erase`).
+1. In the **Held outside the folder** table on the agent's **Memory** tab, click **Erase text** (console screen only).
 2. Review what remains after erasure and confirm.
 
 Erasing overwrites the body and unmerged content with empty values in the database, writes a receipt, displays who erased it and when, and strips the text from future harvest retries. The following still retain traces:

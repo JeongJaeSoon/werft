@@ -584,7 +584,10 @@ describe("routineCounts", () => {
 
   test("counts the routines on and their runs within a day, literally", () => {
     const cases: [
-      { state: "on" | "paused" | "deleted"; schedule: RoutineSchedule }[],
+      {
+        state: "on" | "paused" | "ended" | "deleted";
+        schedule: RoutineSchedule;
+      }[],
       { on: number; runsWithinDay: number },
     ][] = [
       [[], { on: 0, runsWithinDay: 0 }],
@@ -599,6 +602,7 @@ describe("routineCounts", () => {
       [
         [
           { state: "paused", schedule: sixHourly },
+          { state: "ended", schedule: daily },
           { state: "deleted", schedule: daily },
         ],
         { on: 0, runsWithinDay: 0 },

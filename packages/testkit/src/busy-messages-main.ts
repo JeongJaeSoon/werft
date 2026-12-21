@@ -1,6 +1,6 @@
 import { busyAdmit } from "./busy-answers.ts";
-import { startFakeAnthropicServer } from "./fake-anthropic.ts";
-import { createRequestLog } from "./request-log.ts";
+import { startFakeAnthropicServer } from "./fakes/anthropic.ts";
+import { createRequestLog } from "./fakes/request-log.ts";
 
 // fake-messages as scripts/verify/compose.busy-messages.yml runs it: the same
 // scripted answers, but a busy run's engine calls are first turned away

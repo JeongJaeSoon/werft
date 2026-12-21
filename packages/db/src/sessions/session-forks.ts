@@ -1,18 +1,25 @@
-import { canonicalJsonOfJson } from "@werft-ai/contracts";
+import {
+  SESSION_FORKS_SHOWN,
+  type SessionFork,
+  type SessionForkedFrom,
+} from "@werft-ai/contracts";
 import {
   type AcceptSessionResult,
   CHECKPOINT_ROOT_PARENT,
   FORK_REVISION,
   type ForkedCheckpoint,
   forkSessionId,
+  publicStatus,
   type SessionForkAsker,
   type SessionForkCleanupStore,
   type SessionForkCopyStore,
   type SessionForkRecord,
   type SessionForkStatus,
   type SessionForkStore,
+  type SessionViewer,
 } from "@werft-ai/platform";
-import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull, not, sql } from "drizzle-orm";
+import { sessionVisibleTo } from "../access-control/index.ts";
 import { runtimeColumns } from "../checkpoints/index.ts";
 import { DB_NOW } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
@@ -22,8 +29,11 @@ import {
   sessionForks,
   sessions,
 } from "../schema.ts";
+import { sessionCleanedUp } from "./cleanup-hidden.ts";
 import { earlierConfigs } from "./legacy-configs.ts";
 import { hasRestorePoint } from "./pause-policy.ts";
+import { actionableOfSession } from "./pending-status.ts";
+import type { SessionSourceParticipation } from "./source-participation.ts";
 import { readCheckpointPointer } from "./worker-unit-of-work.ts";
 
 const WAITING_ON_COPY: SessionForkStatus[] = ["requested", "copying"];
@@ -269,27 +279,17 @@ export type CopiedFork = {
 /** Why an acceptance that names a fork opens nothing. */
 type ForkUnopened = Extract<AcceptSessionResult, { outcome: `fork_${string}` }>;
 
-// A session's pinned extensions as one value: a row from before extensions
-// holds null, one created with none holds `[]`.
-const pinsOf = (extensions: unknown) => canonicalJsonOfJson(extensions ?? []);
-
 /**
  * The asker's fork, locked for the acceptance that opens it, or what keeps it
  * from being opened. Its status is null when they have no such fork: one of
  * another person or owner, or a caller with no person behind it. Only a
  * copied fork opens: before that its objects are not all there, and a session
  * made then would name a checkpoint nothing can restore.
- *
- * And only into a session that starts with the `extensions` its source
- * started with. A checkpoint's fingerprint names them, and a claim offers
- * every config a session keeps under that session's own extensions, so with
- * other ones the copied checkpoint would match none its worker offers.
  */
 export async function lockCopiedFork(
   tx: Database,
   forkId: string,
   asker: { ownerId: string; userId: string | null },
-  extensions: unknown,
 ): Promise<CopiedFork | ForkUnopened> {
   const { ownerId, userId } = asker;
   const unopened = (status: SessionForkStatus | null): ForkUnopened => ({
@@ -307,14 +307,6 @@ export async function lockCopiedFork(
   if (row.status !== "copied" || row.copied === null) {
     return unopened(row.status);
   }
-  const [source] = await tx
-    .select({ extensions: sessions.extensions })
-    .from(sessions)
-    .where(eq(sessions.id, row.sourceSessionId))
-    .limit(1);
-  if (pinsOf(source?.extensions) !== pinsOf(extensions)) {
-    return { outcome: "fork_extensions_changed" };
-  }
   return {
     copied: row.copied,
     id: row.id,
@@ -331,12 +323,11 @@ export async function lockCopiedFork(
  * The checkpoint row is the copied manifest's, held like a locked finalize's,
  * with no parent below it. From the source session come only what the copied
  * files and transcript need: the repository they were made in, and the
- * configs its checkpoints were made under with the MCP servers they ran with,
- * kept as earlier ones so the copied checkpoint still hashes to a digest this
- * session's worker can match. Its MCP servers and platform prompt stay the
- * ones the acceptance wrote, as for any session started now, and its
- * extensions are the ones its source started with, or it was not opened
- * (`lockCopiedFork`). The session's execution generation
+ * configs its checkpoints were made under with the MCP servers and extensions
+ * they ran with, kept as earlier ones so the copied checkpoint still hashes to
+ * a digest this session's worker can match. Its MCP servers, platform prompt
+ * and extensions stay the ones the acceptance wrote, as for any session
+ * started now. The session's execution generation
  * starts at the last one a copied transcript part was written by, so its
  * first launch takes a later one.
  */
@@ -412,4 +403,73 @@ export async function openFork(
       origin: null,
     })
     .where(eq(sessionForks.id, fork.id));
+}
+
+/**
+ * A session's forks both ways, as `viewer` may read them now. A session the
+ * viewer may not read, cleaned up included, is withheld: the source by its
+ * id and title, a fork altogether, so neither the list nor its length tells
+ * that one is there. Read for a caller only, `viewer`: another session's name
+ * is theirs to see, so a read without one carries neither.
+ */
+export async function forkLinksOf(
+  tx: Database,
+  sources: Pick<SessionSourceParticipation, "titleDeletedAt">,
+  session: {
+    id: string;
+    ownerId: string;
+    forkedFromSessionId: string | null;
+    forkedFromRevision: number | null;
+  },
+  viewer: SessionViewer | undefined,
+): Promise<{ forked_from?: SessionForkedFrom | null; forks?: SessionFork[] }> {
+  if (viewer === undefined) return {};
+  const readable = and(
+    eq(sessions.ownerId, session.ownerId),
+    sessionVisibleTo(tx, viewer),
+    not(sessionCleanedUp(sessions.id)),
+  );
+  const title = sql<
+    string | null
+  >`(CASE WHEN ${sources.titleDeletedAt("sessions")} IS NULL THEN ${sessions.title} END)`;
+  const from = session.forkedFromSessionId;
+  const [source] =
+    from === null
+      ? []
+      : await tx
+          .select({ id: sessions.id, title })
+          .from(sessions)
+          .where(and(eq(sessions.id, from), readable))
+          .limit(1);
+  const forks = await tx
+    .select({
+      id: sessions.id,
+      title,
+      status: sessions.status,
+      awaitingInput: sql<boolean>`exists (${actionableOfSession(tx)})`,
+      createdAt: sessions.createdAt,
+      revision: sql<number>`${sessions.forkedFromRevision}`,
+    })
+    .from(sessions)
+    .where(and(eq(sessions.forkedFromSessionId, session.id), readable))
+    .orderBy(desc(sessions.createdAt), desc(sessions.id))
+    .limit(SESSION_FORKS_SHOWN);
+  return {
+    forked_from:
+      from === null || session.forkedFromRevision === null
+        ? null
+        : {
+            session_id: source?.id ?? null,
+            title: source?.title ?? null,
+            revision: session.forkedFromRevision,
+            readable: source !== undefined,
+          },
+    forks: forks.map((row) => ({
+      id: row.id,
+      title: row.title,
+      status: publicStatus(row.status, row.awaitingInput),
+      created_at: row.createdAt.toISOString(),
+      revision: row.revision,
+    })),
+  };
 }
