@@ -4,6 +4,7 @@ import {
   type AnswerOutcome,
   answerPending,
   type PendingRequestHandlers,
+  readSessionAccess,
   TurnBlockedError,
   waitForPushRequest,
   waitForReceipt,
@@ -18,6 +19,52 @@ import {
 } from "./testing/fake-api.ts";
 
 const NOW = "2026-10-21T00:00:00.000Z";
+
+test("the session view keeps feature availability, scopes, budget and queue pressure independent", async () => {
+  const api = fakeApi(({ path }) => {
+    if (path === "/v1/auth/me")
+      return json(200, { permissions: [], scopes: ["sessions:read"] });
+    if (path === "/v1/sessions/s1")
+      return json(200, {
+        revision: 2,
+        start_fresh_available: true,
+        egress_accesses_readable: false,
+        wait_reason: "waiting_for_slot",
+      });
+    if (path === "/v1/sessions/s1/usage")
+      return json(200, {
+        cost_limit_usd: "1",
+        cost: { amount_usd: "0.9999", complete: false },
+        budget_exceeded: false,
+        token_limit: null,
+      });
+    return apiError(404, "NOT_FOUND");
+  });
+  const view = await readSessionAccess(werft(api.fetch), "s1");
+  expect(view).toMatchObject({
+    permissions: [],
+    scopes: ["sessions:read"],
+    features: { start_fresh_available: true, egress_accesses_readable: false },
+    availability: { revision: 2, wait_reason: "waiting_for_slot" },
+    usage: {
+      budget_exceeded: false,
+      cost_limit_usd: "1",
+      cost: { amount_usd: "0.9999", complete: false },
+      token_limit: null,
+    },
+  });
+  expect(api.seen).toHaveLength(3);
+  expect(api.seen.every((r) => r.method === "GET")).toBe(true);
+});
+
+test("an inaccessible usage record fails the read instead of reporting an empty budget", async () => {
+  const api = fakeApi(({ path }) =>
+    path.endsWith("/usage") ? apiError(403, "FORBIDDEN") : json(200, {}),
+  );
+  await expect(readSessionAccess(werft(api.fetch), "s1")).rejects.toMatchObject(
+    { code: "FORBIDDEN" },
+  );
+});
 
 function turn(status: string, ended = false) {
   return {

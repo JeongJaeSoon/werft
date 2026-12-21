@@ -5,7 +5,7 @@ import {
   isApiError,
   TurnBlockedError,
 } from "./core/errors.ts";
-import { isTransient } from "./core/request.ts";
+import { isTransient, type RequestOptions } from "./core/request.ts";
 import type {
   AnswerAccepted,
   AnswerBody,
@@ -24,6 +24,46 @@ import type {
   Turn,
   TurnId,
 } from "./types.ts";
+
+/**
+ * Read the caller's workspace rights, the session's available actions and
+ * queue state, and the usage ledger's limits and cost. Each source is read
+ * once. These observations may change between calls. Every command still
+ * checks the caller against its target and reserves capacity separately.
+ *
+ * Rejects if any read fails, including when the session is hidden.
+ */
+export async function readSessionAccess(
+  client: Werft,
+  id: SessionId,
+  options?: RequestOptions,
+) {
+  const [me, session, usage] = await Promise.all([
+    client.auth.me(options),
+    client.sessions.get(id, options),
+    client.sessions.usage(id, options),
+  ]);
+  return {
+    session_id: id,
+    permissions: me.permissions,
+    scopes: me.scopes,
+    features: {
+      start_fresh_available: session.start_fresh_available,
+      egress_accesses_readable: session.egress_accesses_readable,
+      egress_denials_readable: session.egress_denials_readable,
+    },
+    availability: {
+      revision: session.revision,
+      status: session.status,
+      admission_state: session.admission_state,
+      emergency_stopped: session.emergency_stopped,
+      wait_reason: session.wait_reason,
+      wait_position: session.wait_position,
+      waiting_since: session.waiting_since,
+    },
+    usage,
+  };
+}
 
 type Maybe<T> = T | undefined | Promise<T | undefined>;
 
