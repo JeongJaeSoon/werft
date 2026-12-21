@@ -35,7 +35,9 @@ export function InputView({
           {
             id: "tool",
             label: names.tool,
-            value: <span className="font-mono text-caption">{request.tool}</span>,
+            value: (
+              <span className="font-mono text-caption">{request.tool}</span>
+            ),
           },
           ...details.map(({ name, value }) => ({
             id: name,

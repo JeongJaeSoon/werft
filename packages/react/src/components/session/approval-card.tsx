@@ -11,7 +11,7 @@ import {
 import { ChevronRight, ShieldCheck } from "lucide-react";
 import { type JSX, type ReactNode, useId, useState } from "react";
 
-import { AnswerForms, useAnswerForm } from "./answer-form.tsx";
+import { DenyReason } from "./answer-form.tsx";
 import { Busy } from "./busy.tsx";
 import {
   ClassifierNote,
@@ -43,10 +43,8 @@ export interface ApprovalCardMessages {
   readonly waited?: ((minutes: number) => string) | undefined;
   readonly allow: string;
   readonly deny: string;
-  /** The label of the denial form's reason field, which is optional. */
+  /** The label of the denial's reason field, which may stay empty. */
   readonly denyReason: string;
-  readonly denySubmit: string;
-  readonly cancel: string;
 }
 
 export interface ApprovalCardProps {
@@ -83,7 +81,7 @@ export function ApprovalCard({
   className,
 }: ApprovalCardProps): JSX.Element {
   const titleId = useId();
-  const denial = useAnswerForm();
+  const [reason, setReason] = useState("");
   const [inputOpen, setInputOpen] = useState(false);
   const inputId = `${titleId}-input`;
   const expired = useExpired(request, now);
@@ -146,39 +144,34 @@ export function ApprovalCard({
       <FieldError>{error}</FieldError>
       {expired ? null : (
         <div className="mt-1 flex flex-wrap items-center gap-2">
-          {denial.shown ? null : (
-            <>
-              {/* While sending, not `disabled`: Chrome takes focus off a disabled
-                  button, and the keyboard would lose its place. */}
-              <Button
-                type="button"
-                size="sm"
-                className="border border-transparent px-2.5"
-                disabled={blocked && !pending}
-                aria-disabled={pending || undefined}
-                onClick={() => {
-                  if (!blocked) onAllow();
-                }}
-              >
-                <Busy shown={pending} />
-                {messages.allow}
-              </Button>
-              <Button
-                ref={denial.openerRef}
-                type="button"
-                variant="outline"
-                size="sm"
-                className="border-border-strong bg-card px-2.5"
-                disabled={blocked && !pending}
-                aria-disabled={pending || undefined}
-                onClick={() => {
-                  if (!blocked) denial.open();
-                }}
-              >
-                {messages.deny}
-              </Button>
-            </>
-          )}
+          {/* While sending, not `disabled`: Chrome takes focus off a disabled
+              button, and the keyboard would lose its place. */}
+          <Button
+            type="button"
+            size="sm"
+            className="border border-transparent px-2.5"
+            disabled={blocked && !pending}
+            aria-disabled={pending || undefined}
+            onClick={() => {
+              if (!blocked) onAllow();
+            }}
+          >
+            <Busy shown={pending} />
+            {messages.allow}
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="border-border-strong bg-card px-2.5"
+            disabled={blocked && !pending}
+            aria-disabled={pending || undefined}
+            onClick={() => {
+              if (!blocked) onDeny(reason.trim());
+            }}
+          >
+            {messages.deny}
+          </Button>
           <InputToggle
             open={inputOpen}
             controls={inputId}
@@ -187,6 +180,14 @@ export function ApprovalCard({
             {messages.input}
           </InputToggle>
         </div>
+      )}
+      {expired ? null : (
+        <DenyReason
+          value={reason}
+          onChange={setReason}
+          label={messages.denyReason}
+          readOnly={pending}
+        />
       )}
       <div
         id={inputId}
@@ -197,15 +198,6 @@ export function ApprovalCard({
       >
         <InputView request={request} names={messages.inputNames} />
       </div>
-      {expired || !denial.shown ? null : (
-        <AnswerForms
-          denial={denial}
-          messages={messages}
-          onDeny={onDeny}
-          pending={pending}
-          blocked={blocked}
-        />
-      )}
     </RequestCard>
   );
 }

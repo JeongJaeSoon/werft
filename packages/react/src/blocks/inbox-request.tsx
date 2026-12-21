@@ -2,20 +2,13 @@ import type { PendingRequest } from "@werft-ai/contracts";
 import {
   Button,
   CodeBlock,
-  cn,
-  Field,
   FieldError,
-  FieldLabel,
   formatTimestamp,
-  Input,
   Text,
 } from "@werft-ai/ui";
 import { ChevronRight, MessageSquare } from "lucide-react";
-import { type FormEvent, type JSX, useRef, useState } from "react";
-import {
-  DenialForm,
-  useAnswerForm,
-} from "../components/session/answer-form.tsx";
+import { type JSX, useRef, useState } from "react";
+import { DenyReason } from "../components/session/answer-form.tsx";
 import { Busy } from "../components/session/busy.tsx";
 import { ClassifierNote } from "../components/session/classifier-note.tsx";
 import { useExpired } from "../components/session/expiry.ts";
@@ -37,7 +30,6 @@ export interface InboxRequestLabels {
   readonly allow: string;
   readonly deny: string;
   readonly showInput: string;
-  readonly answerDirect: string;
 }
 
 export interface InboxRequestProps extends SessionActionProps {
@@ -166,7 +158,7 @@ function PermissionBody({
   readonly request: Extract<PendingRequest, { kind: "permission" }>;
 }) {
   const { t } = useBlockText();
-  const denial = useAnswerForm();
+  const [reason, setReason] = useState("");
   const { summary } = request;
   return (
     <>
@@ -208,26 +200,7 @@ function PermissionBody({
           once: t("session.pending.classifierOnce"),
         }}
       />
-      {expired ? null : denial.shown ? (
-        <DenialForm
-          form={denial}
-          messages={{
-            denyReason: t("session.answer.denyReason"),
-            denySubmit: t("session.answer.denySubmit"),
-            cancel: t("session.answer.cancel"),
-          }}
-          onDeny={(text) =>
-            send({
-              request_id: request.request_id,
-              kind: "permission",
-              action: "deny",
-              ...(text ? { reason: text } : {}),
-            })
-          }
-          pending={pending}
-          blocked={blocked}
-        />
-      ) : (
+      {expired ? null : (
         <div className="flex flex-wrap gap-2">
           {/* Not `disabled` while sending: that takes focus off the button. */}
           <Button
@@ -249,7 +222,6 @@ function PermissionBody({
             {labels.allow}
           </Button>
           <Button
-            ref={denial.openerRef}
             type="button"
             variant="outline"
             size="sm"
@@ -257,12 +229,28 @@ function PermissionBody({
             disabled={blocked && !pending}
             aria-disabled={pending || undefined}
             onClick={() => {
-              if (!blocked) denial.open();
+              if (!blocked) {
+                const text = reason.trim();
+                send({
+                  request_id: request.request_id,
+                  kind: "permission",
+                  action: "deny",
+                  ...(text ? { reason: text } : {}),
+                });
+              }
             }}
           >
             {labels.deny}
           </Button>
         </div>
+      )}
+      {expired ? null : (
+        <DenyReason
+          value={reason}
+          onChange={setReason}
+          label={t("session.answer.denyReason")}
+          readOnly={pending}
+        />
       )}
       <details className="min-w-0">
         <summary className="w-fit cursor-pointer rounded-control py-0.5 text-caption text-muted-foreground hover:text-foreground">
@@ -286,10 +274,8 @@ function PermissionBody({
 
 function QuestionBody({
   request,
-  labels,
   blocked,
   pending,
-  expired,
   send,
   error,
 }: BodyProps & {
@@ -297,123 +283,27 @@ function QuestionBody({
   readonly error: string | undefined;
 }) {
   const { t, locale } = useBlockText();
-  const [typing, setTyping] = useState(false);
-  const [text, setText] = useState("");
-  const opener = useRef<HTMLButtonElement>(null);
-  const [only] = request.questions;
-  const simple =
-    request.questions.length === 1 &&
-    only !== undefined &&
-    !only.multi_select &&
-    only.options.length > 0;
-  if (!simple || only === undefined) {
-    // Several questions, a multiple choice or a free-text-only one keep the
-    // form that collects every answer before it sends.
-    return (
-      <QuestionCard
-        variant="plain"
-        request={request}
-        locale={locale}
-        pending={pending}
-        disabled={blocked}
-        error={error}
-        messages={{
-          title: t("session.pending.question"),
-          expires: (at) => t("session.pending.expires", { at }),
-          expired: t("session.pending.expired"),
-          freeText: t("session.answer.freeText"),
-          unanswered: t("session.answer.unanswered"),
-          submit: t("session.answer.submit"),
-        }}
-        onSubmit={(answers) =>
-          send({ request_id: request.request_id, kind: "question", answers })
-        }
-      />
-    );
-  }
-  const choose = (selected: string[], free?: string) =>
-    send({
-      request_id: request.request_id,
-      kind: "question",
-      answers: [
-        {
-          question_id: only.question_id,
-          selected_option_ids: selected,
-          ...(free ? { free_text: free } : {}),
-        },
-      ],
-    });
-  const submitText = (event: FormEvent) => {
-    event.preventDefault();
-    const free = text.trim();
-    if (free !== "" && !blocked) choose([], free);
-  };
   return (
-    <>
-      <p className="m-0 leading-5 [overflow-wrap:anywhere]">{only.prompt}</p>
-      {expired ? null : (
-        <div className="flex flex-wrap gap-2">
-          {only.options.map((option, index) => (
-            <Button
-              key={option.option_id}
-              type="button"
-              size="sm"
-              variant={index === 0 ? "default" : "outline"}
-              className={index === 0 ? MAIN_ACTION : PLAIN_ACTION}
-              disabled={blocked && !pending}
-              aria-disabled={pending || undefined}
-              onClick={() => {
-                if (!blocked) choose([option.option_id]);
-              }}
-            >
-              {index === 0 ? <Busy shown={pending} /> : null}
-              {option.label}
-            </Button>
-          ))}
-          {only.allow_free_text ? (
-            <Button
-              ref={opener}
-              type="button"
-              size="sm"
-              variant="outline"
-              className={PLAIN_ACTION}
-              aria-expanded={typing}
-              disabled={blocked && !pending}
-              onClick={() => setTyping((open) => !open)}
-            >
-              {labels.answerDirect}
-            </Button>
-          ) : null}
-        </div>
-      )}
-      {typing && !expired ? (
-        <form className="flex flex-col gap-2" onSubmit={submitText}>
-          <Field>
-            <FieldLabel className="sr-only">
-              {t("session.answer.freeText")}
-            </FieldLabel>
-            <Input
-              // The form opens from a button press; the field takes the keyboard.
-              autoFocus
-              value={text}
-              maxLength={1000}
-              readOnly={pending}
-              onChange={(event) => setText(event.target.value)}
-            />
-          </Field>
-          <Button
-            type="submit"
-            size="sm"
-            className={cn(MAIN_ACTION, "self-start")}
-            disabled={blocked && !pending}
-            aria-disabled={pending || undefined}
-          >
-            {t("session.answer.submit")}
-          </Button>
-        </form>
-      ) : null}
-      <FieldError>{error}</FieldError>
-    </>
+    <QuestionCard
+      variant="plain"
+      request={request}
+      locale={locale}
+      pending={pending}
+      disabled={blocked}
+      error={error}
+      messages={{
+        title: t("session.pending.question"),
+        expires: (at) => t("session.pending.expires", { at }),
+        expired: t("session.pending.expired"),
+        freeText: t("session.answer.freeText"),
+        answerDirect: t("session.answer.direct"),
+        unanswered: t("session.answer.unanswered"),
+        submit: t("session.answer.submit"),
+      }}
+      onSubmit={(answers) =>
+        send({ request_id: request.request_id, kind: "question", answers })
+      }
+    />
   );
 }
 

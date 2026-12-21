@@ -30,14 +30,17 @@ const REQUEST: PermissionRequest = {
 const APPROVAL: ApprovalCardMessages = {
   title: (tool) => `${tool} asks`,
   input: "input",
-  inputNames: { tool: "Tool", change: "Change", branch: "Branch", reason: "Why" },
+  inputNames: {
+    tool: "Tool",
+    change: "Change",
+    branch: "Branch",
+    reason: "Why",
+  },
   expires: (at) => `expires ${at}`,
   expired: "expired",
   allow: "Allow",
   deny: "Deny",
   denyReason: "Reason",
-  denySubmit: "Send denial",
-  cancel: "Cancel",
 };
 
 describe("ApprovalCard", () => {

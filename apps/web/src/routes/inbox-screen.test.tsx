@@ -992,14 +992,11 @@ describe("answering", () => {
     const [only] = lineup(1) as [AnswerablePendingRequest];
     const { api } = renderAt("/inbox", holding([only]).routes);
     const panel = await detail();
-    await user.click(within(panel).getByRole("button", { name: "거절" }));
     await user.type(
       within(panel).getByRole("textbox", { name: "거절하는 이유 (선택)" }),
       "범위 밖입니다",
     );
-    await user.click(
-      within(panel).getByRole("button", { name: "거절 보내기" }),
-    );
+    await user.click(within(panel).getByRole("button", { name: "거절" }));
     await waitFor(() =>
       expect(api.calls.filter((call) => call.method === "POST")).toHaveLength(
         1,
@@ -1055,15 +1052,6 @@ describe("answering", () => {
             within(panel).getByRole("button", { name: "직접 답하기" }),
           );
           await user.type(within(panel).getByRole("textbox"), "짧게");
-        },
-      );
-    });
-
-    test("a denial", async () => {
-      await sendsNothing(
-        lineup(1)[0] as AnswerablePendingRequest,
-        async (panel, user) => {
-          await user.click(within(panel).getByRole("button", { name: "거절" }));
         },
       );
     });
@@ -1204,9 +1192,9 @@ describe("answering", () => {
     test("a denial", async () => {
       await sendsOnce(
         lineup(1)[0] as AnswerablePendingRequest,
-        async (panel, user) => {
-          await user.click(within(panel).getByRole("button", { name: "거절" }));
-          return submitter(panel);
+        async (panel) => {
+          const press = within(panel).getByRole("button", { name: "거절" });
+          return () => press.click();
         },
       );
     });
@@ -1327,11 +1315,9 @@ describe("answering", () => {
           await inTheGap(
             outcome,
             lineup(1)[0] as AnswerablePendingRequest,
-            async (panel, user) => {
-              await user.click(
-                within(panel).getByRole("button", { name: "거절" }),
-              );
-              return submitter(panel);
+            async (panel) => {
+              const press = within(panel).getByRole("button", { name: "거절" });
+              return () => press.click();
             },
           );
         });
@@ -1446,11 +1432,8 @@ describe("answering", () => {
       await sendsAgain(
         lineup(1)[0] as AnswerablePendingRequest,
         async (panel, user) => {
-          await user.click(within(panel).getByRole("button", { name: "거절" }));
           return () =>
-            user.click(
-              within(panel).getByRole("button", { name: "거절 보내기" }),
-            );
+            user.click(within(panel).getByRole("button", { name: "거절" }));
         },
       );
     });

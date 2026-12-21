@@ -48,6 +48,8 @@ export interface QuestionCardMessages {
   readonly waited?: ((minutes: number) => string) | undefined;
   /** Labels the free-text field of a question that allows one. */
   readonly freeText: string;
+  /** The button that opens that field beside a simple question's options. */
+  readonly answerDirect: string;
   /** Shown under a question left without a choice or text. */
   readonly unanswered: string;
   readonly submit: string;
@@ -107,6 +109,7 @@ export function QuestionCard({
   const titleId = useId();
   const [drafts, setDrafts] = useState<Readonly<Record<string, Draft>>>({});
   const [tried, setTried] = useState(false);
+  const [only] = request.questions;
   const expired = useExpired(request, now);
   const { noticeRef, within } = useExpiryFocus(expired);
 
@@ -158,36 +161,164 @@ export function QuestionCard({
       className={className}
       {...within}
     >
-      <form className="flex flex-col gap-2" onSubmit={submit} noValidate>
-        {request.questions.map((question) => (
-          <QuestionFields
-            key={question.question_id}
-            question={question}
-            draft={draftOf(question)}
-            onChange={(change) => edit(question, change)}
-            disabled={expired || pending || disabled}
-            freeTextLabel={messages.freeText}
-            unanswered={
-              tried && answerOf(question, draftOf(question)) === null
-                ? messages.unanswered
-                : undefined
-            }
+      {only !== undefined && isChoice(request, only) ? (
+        <ChoiceRow
+          question={only}
+          messages={messages}
+          expired={expired}
+          pending={pending}
+          disabled={disabled}
+          error={error}
+          onAnswer={(answer) => onSubmit([answer])}
+        />
+      ) : (
+        <form className="flex flex-col gap-2" onSubmit={submit} noValidate>
+          {request.questions.map((question) => (
+            <QuestionFields
+              key={question.question_id}
+              question={question}
+              draft={draftOf(question)}
+              onChange={(change) => edit(question, change)}
+              disabled={expired || pending || disabled}
+              freeTextLabel={messages.freeText}
+              unanswered={
+                tried && answerOf(question, draftOf(question)) === null
+                  ? messages.unanswered
+                  : undefined
+              }
+            />
+          ))}
+          <FieldError>{error}</FieldError>
+          {expired ? null : (
+            <Button
+              type="submit"
+              size="sm"
+              className={cn("self-end", variant === "card" && "mt-1")}
+              disabled={pending || disabled}
+            >
+              <Busy shown={pending} />
+              {messages.submit}
+            </Button>
+          )}
+        </form>
+      )}
+    </RequestCard>
+  );
+}
+
+/** One question with options to pick one from: a row of answer buttons. */
+function isChoice(request: QuestionRequest, question: Question): boolean {
+  return (
+    request.questions.length === 1 &&
+    !question.multi_select &&
+    question.options.length > 0
+  );
+}
+
+/**
+ * The simple question's answer: the options as buttons on one line, the
+ * first filled, and "answer directly" opening a text field when the question
+ * allows one. A button answers at once.
+ */
+function ChoiceRow({
+  question,
+  messages,
+  expired,
+  pending,
+  disabled,
+  error,
+  onAnswer,
+}: {
+  readonly question: Question;
+  readonly messages: QuestionCardMessages;
+  readonly expired: boolean;
+  readonly pending: boolean;
+  readonly disabled: boolean;
+  readonly error: string | undefined;
+  readonly onAnswer: (answer: QuestionAnswer) => void;
+}) {
+  const [typing, setTyping] = useState(false);
+  const [text, setText] = useState("");
+  const blocked = disabled || pending;
+  const answer = (selected: string[], free?: string) =>
+    onAnswer({
+      question_id: question.question_id,
+      selected_option_ids: selected,
+      ...(free ? { free_text: free } : {}),
+    });
+  return (
+    <>
+      <p className="m-0 leading-5 [overflow-wrap:anywhere]">
+        {question.prompt}
+      </p>
+      {expired ? null : (
+        <div className="flex flex-wrap gap-2">
+          {question.options.map((option, index) => (
+            <Button
+              key={option.option_id}
+              type="button"
+              size="sm"
+              variant={index === 0 ? "default" : "outline"}
+              className={cn(
+                "px-2.5",
+                index === 0 ? "border border-primary" : "border-border-strong",
+              )}
+              disabled={blocked && !pending}
+              aria-disabled={pending || undefined}
+              onClick={() => {
+                if (!blocked) answer([option.option_id]);
+              }}
+            >
+              {index === 0 ? <Busy shown={pending} /> : null}
+              {option.label}
+            </Button>
+          ))}
+          {question.allow_free_text ? (
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              className="border-border-strong px-2.5"
+              aria-expanded={typing}
+              disabled={blocked && !pending}
+              onClick={() => setTyping((open) => !open)}
+            >
+              {messages.answerDirect}
+            </Button>
+          ) : null}
+        </div>
+      )}
+      {typing && !expired ? (
+        <form
+          className="flex flex-col gap-2"
+          onSubmit={(event) => {
+            event.preventDefault();
+            const free = text.trim();
+            if (free !== "" && !blocked) answer([], free);
+          }}
+        >
+          <Input
+            // The field opens from a button press; it takes the keyboard.
+            autoFocus
+            aria-label={messages.freeText}
+            value={text}
+            maxLength={1000}
+            readOnly={pending}
+            onChange={(event) => setText(event.target.value)}
           />
-        ))}
-        <FieldError>{error}</FieldError>
-        {expired ? null : (
           <Button
             type="submit"
             size="sm"
-            className={cn("self-end", variant === "card" && "mt-1")}
-            disabled={pending || disabled}
+            className="self-start border border-primary px-2.5"
+            disabled={blocked && !pending}
+            aria-disabled={pending || undefined}
           >
-            <Busy shown={pending} />
             {messages.submit}
           </Button>
-        )}
-      </form>
-    </RequestCard>
+        </form>
+      ) : null}
+      <FieldError>{error}</FieldError>
+    </>
   );
 }
 

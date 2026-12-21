@@ -27,14 +27,17 @@ const REQUEST: PermissionRequest = {
 const MESSAGES: ApprovalCardMessages = {
   title: (tool) => `${tool} asks`,
   input: "input",
-  inputNames: { tool: "Tool", change: "Change", branch: "Branch", reason: "Why" },
+  inputNames: {
+    tool: "Tool",
+    change: "Change",
+    branch: "Branch",
+    reason: "Why",
+  },
   expires: (at) => `expires ${at}`,
   expired: "expired",
   allow: "Allow",
   deny: "Deny",
   denyReason: "Reason",
-  denySubmit: "Send denial",
-  cancel: "Cancel",
 };
 
 const CLASSIFIER = {
@@ -216,8 +219,7 @@ describe("ApprovalCard", () => {
     expect(controls[0]).not.toBe(controls[1]);
   });
 
-  test("단추 줄과 거절 폼의 단추 줄은 위에 mt-1을 더하고, 허용·거절 단추 안쪽은 좌우 10이다", async () => {
-    const user = await setupUser();
+  test("단추 줄은 위에 mt-1을 더하고, 허용·거절 단추 안쪽은 좌우 10이다", () => {
     const view = render(
       <ApprovalCard
         request={REQUEST}
@@ -238,10 +240,6 @@ describe("ApprovalCard", () => {
     expect(allow.classList.contains("border")).toBe(true);
     expect(allow.classList.contains("border-transparent")).toBe(true);
     expect(deny.classList.contains("border-border-strong")).toBe(true);
-
-    await user.click(deny);
-    const send = view.getByRole("button", { name: "Send denial" });
-    expect(send.parentElement?.classList.contains("mt-1")).toBe(true);
   });
 
   test("입력 보기 토글은 세로 안쪽 1과 화살표 12를 쓴다", () => {
@@ -305,9 +303,14 @@ describe("ApprovalCard", () => {
       />,
     );
     const list = view.container.querySelector("dl") as HTMLElement;
-    expect(
-      Array.from(list.children).map((cell) => cell.textContent),
-    ).toEqual(["Tool", "Bash", "Branch", "fix/webhook-retry", "Why", "Push the fix"]);
+    expect(Array.from(list.children).map((cell) => cell.textContent)).toEqual([
+      "Tool",
+      "Bash",
+      "Branch",
+      "fix/webhook-retry",
+      "Why",
+      "Push the fix",
+    ]);
     // Named values replace the raw input.
     expect(view.container.querySelector("pre")).toBeNull();
   });

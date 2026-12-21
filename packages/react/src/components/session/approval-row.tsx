@@ -9,7 +9,7 @@ import {
 import { Hourglass } from "lucide-react";
 import { type JSX, type ReactNode, useId, useState } from "react";
 
-import { AnswerForms, useAnswerForm } from "./answer-form.tsx";
+import { DenyReason } from "./answer-form.tsx";
 import type {
   ApprovalCardMessages,
   ApprovalCardProps,
@@ -43,8 +43,9 @@ export interface ApprovalRowProps extends Omit<ApprovalCardProps, "messages"> {
 
 /**
  * One permission request on one line: what asks, for which session and until
- * when, with allow and deny at the line's end. The tool input and the denial
- * form open below the line. Answers the same way as `ApprovalCard`.
+ * when, with allow and deny at the line's end. The tool input opens below the
+ * line, and so does the field for a denial's optional reason. Answers the same
+ * way as `ApprovalCard`.
  */
 export function ApprovalRow({
   request,
@@ -64,8 +65,7 @@ export function ApprovalRow({
   const titleId = useId();
   const inputId = useId();
   const [inputOpen, setInputOpen] = useState(false);
-  const denial = useAnswerForm();
-  const answering = denial.shown;
+  const [reason, setReason] = useState("");
   const expired = useExpired(request, now);
   const { noticeRef, within } = useExpiryFocus(expired);
   const blocked = pending || disabled;
@@ -187,7 +187,7 @@ export function ApprovalRow({
             {inputToggle}
           </div>
         )}
-        {expired || answering ? null : (
+        {expired ? null : (
           <div className="flex shrink-0 gap-2">
             {/* While sending, not `disabled`: Chrome takes focus off a
                 disabled button, and the keyboard would lose its place. */}
@@ -204,12 +204,11 @@ export function ApprovalRow({
               {messages.allow}
             </RowAction>
             <RowAction
-              ref={denial.openerRef}
               disabled={blocked && !pending}
               aria-disabled={pending || undefined}
               aria-label={messages.denyName(request.tool)}
               onClick={() => {
-                if (!blocked) denial.open();
+                if (!blocked) onDeny(reason.trim());
               }}
             >
               {messages.deny}
@@ -228,12 +227,11 @@ export function ApprovalRow({
       ) : null}
       <FieldError>{error}</FieldError>
       {expired ? null : (
-        <AnswerForms
-          denial={denial}
-          messages={messages}
-          onDeny={onDeny}
-          pending={pending}
-          blocked={blocked}
+        <DenyReason
+          value={reason}
+          onChange={setReason}
+          label={messages.denyReason}
+          readOnly={pending}
         />
       )}
     </article>

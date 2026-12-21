@@ -888,6 +888,7 @@ export function PendingAnswers({
         expired: expiredFor(request),
         waited,
         freeText: t("session.answer.freeText"),
+        answerDirect: t("session.answer.direct"),
         unanswered: t("session.answer.unanswered"),
         submit: t("session.answer.submit"),
       }}
@@ -1013,8 +1014,6 @@ export function PendingAnswers({
                     denyName: (tool) =>
                       t("session.answer.denyFor", { tool, session: short }),
                     denyReason: t("session.answer.denyReason"),
-                    denySubmit: t("session.answer.denySubmit"),
-                    cancel: t("session.answer.cancel"),
                   }}
                   onAllow={() =>
                     send({
