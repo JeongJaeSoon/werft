@@ -355,7 +355,7 @@ describe("audit read (D22)", () => {
     const with_ = { justification: "x" };
     expect(
       await reason("agent_admin", "session.audit_read", on(PERSONS), with_),
-    ).toBe("role");
+    ).toBe("not_found");
     expect(await reason("member", "session.audit_read", on(OPEN), with_)).toBe(
       "role",
     );
