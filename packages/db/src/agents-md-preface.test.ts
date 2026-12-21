@@ -9,6 +9,7 @@ import { and, eq } from "drizzle-orm";
 import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
 import * as schema from "./schema.ts";
 import { agentReleases, agentVersions, sessions, turns } from "./schema.ts";
+import { cancelQueuedInput } from "./sessions/control-unit-of-work.ts";
 import {
   runNextTurn,
   type TestWorker,
@@ -180,6 +181,29 @@ describe("a turn's preface", () => {
     const second = await next(worker);
     expect(second.preface).toEqual({ agents_md: null });
     expect((await turnRow(sessionId, second.turn_id))?.digest).toBeNull();
+  });
+
+  test("a third turn is weighed against the second, not the first", async () => {
+    const after = `Be thorough. ${randomUUID()}`;
+    const { sessionId, worker } = await secondTurn("Be brief.", after);
+    await runNextTurn(gateway, worker);
+    await sendInput(db, OWNER, sessionId, "third input");
+    expect((await next(worker)).preface).toBeUndefined();
+  });
+
+  test("an earlier turn that was never handed out is passed over", async () => {
+    const { sessionId } = await sessionWith("Be brief.");
+    const { worker } = await claimLaunch(db, gateway, sessionId, CAPABLE);
+    await runNextTurn(gateway, worker);
+    await sendInput(db, OWNER, sessionId, "withdrawn input");
+    await cancelQueuedInput(db, sessionId, {
+      now: new Date(),
+      by: "terminate",
+    });
+    await sendInput(db, OWNER, sessionId, "third input");
+    const third = await next(worker);
+    expect(third.message).toBe("third input");
+    expect(third.preface).toBeUndefined();
   });
 
   test("a turn handed out again carries the same preface", async () => {

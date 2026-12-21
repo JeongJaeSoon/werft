@@ -872,4 +872,32 @@ describe("a turn's preface", () => {
       "input The index is long.\n\nthree",
     ]);
   });
+
+  // A known limit: the server recorded the change when it handed the turn
+  // out, so the next turn carries none and the engine keeps the earlier
+  // instructions until an attempt's claim puts the new ones in its prompt.
+  test("a preface whose turn ended before its input was sent is not carried to the next turn", async () => {
+    let checks = 0;
+    const holder: { gateway?: FakeWorkerGateway } = {};
+    const { gateway, worker, seen } = setup({
+      holds: () => {
+        checks += 1;
+        if (checks !== 1) return Promise.resolve(false);
+        holder.gateway?.interrupt("1");
+        return new Promise((resolve) => setTimeout(() => resolve(false), 100));
+      },
+    });
+    holder.gateway = gateway;
+    gateway.enqueue("one", { preface: { agents_md: "Be thorough." } });
+    gateway.enqueue("two");
+    const summary = await worker.runLoop();
+
+    expect(summary.turns.map((turn) => turn.status)).toEqual([
+      "interrupted",
+      "completed",
+    ]);
+    expect(seen.filter((line) => line.startsWith("input "))).toEqual([
+      "input two",
+    ]);
+  });
 });
