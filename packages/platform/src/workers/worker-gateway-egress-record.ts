@@ -42,6 +42,38 @@ export function webSearchGrantOf(
     : { blocked_domains: domains };
 }
 
+/** A model call's grant with its web search hold, when it has one. */
+export function withWebSearch<T extends object>(
+  body: T,
+  state: WebSearchState | undefined,
+): T & { web_search?: WebSearchGrant } {
+  const webSearch = webSearchGrantOf(state);
+  return webSearch === undefined ? body : { ...body, web_search: webSearch };
+}
+
+/**
+ * The claim's fields for the engine's own web tools. An older worker refuses
+ * each field: without `web_fetch_preflight` it runs with the check on, and
+ * without `permission_rules` it leaves WebSearch in, which the proxy refuses
+ * a call to all the same.
+ */
+export function webToolsConfigOf(
+  binding: { skipWebFetchPreflight?: boolean; webSearchOff?: boolean },
+  capabilities:
+    | { web_fetch_preflight?: boolean; permission_rules?: boolean }
+    | undefined,
+): { skip_web_fetch_preflight?: true; disallowed_tools?: string[] } {
+  return {
+    ...(binding.skipWebFetchPreflight === true &&
+    capabilities?.web_fetch_preflight === true
+      ? { skip_web_fetch_preflight: true as const }
+      : {}),
+    ...(binding.webSearchOff === true && capabilities?.permission_rules === true
+      ? { disallowed_tools: ["WebSearch"] }
+      : {}),
+  };
+}
+
 /** The access log's key for a credential route's grant: no more than this. */
 export type EgressAccess = {
   attemptId: string;

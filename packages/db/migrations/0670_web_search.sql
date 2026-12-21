@@ -1,8 +1,8 @@
 -- migrate:no-transaction
 -- WebSearch gets a switch: off for a workspace made from this release on
--- (which stores `web_search: false` itself), on for every workspace made
--- before, so no session that searched stops; and an agent can be turned off
--- on its own. `web_search_off` has a constant default, so no row is
+-- (no key reads as off), on for every workspace made before, so no session
+-- that searched stops; and an agent can be turned off on its own. This runs
+-- before the release's api starts, so every row it finds was made before. `web_search_off` has a constant default, so no row is
 -- rewritten. A refusal of a model call carrying the web search tool is kept
 -- as `web_search_off`. The CHECK is added NOT VALID, then validated in a
 -- statement of its own, as 0547 did: egress_denials gains a row at every

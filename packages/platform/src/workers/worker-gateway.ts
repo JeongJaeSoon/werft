@@ -270,7 +270,8 @@ import {
   type EgressAccessWriter,
   type EgressGrant,
   egressAccessRecorder,
-  webSearchGrantOf,
+  webToolsConfigOf,
+  withWebSearch,
 } from "./worker-gateway-egress-record.ts";
 import {
   fenceOf,
@@ -1928,18 +1929,7 @@ export function createWorkerGateway(deps: {
                 request.capabilities?.agents_md === true
                   ? { agents_md: binding.agentsMd }
                   : {}),
-                // An older worker refuses the field; it runs with the check on.
-                ...(binding.skipWebFetchPreflight === true &&
-                request.capabilities?.web_fetch_preflight === true
-                  ? { skip_web_fetch_preflight: true as const }
-                  : {}),
-                // The engine leaves WebSearch out; the proxy refuses a call
-                // carrying its tool all the same, for a worker without the
-                // field too.
-                ...(binding.webSearchOff === true &&
-                request.capabilities?.permission_rules === true
-                  ? { disallowed_tools: ["WebSearch"] }
-                  : {}),
+                ...webToolsConfigOf(binding, request.capabilities),
                 // An older worker refuses the field; its refusals stand.
                 ...(request.capabilities?.classifier_approval === true
                   ? { classifier_approval: true as const }
@@ -2439,18 +2429,15 @@ export function createWorkerGateway(deps: {
           }
           moved("session's connection");
         }
-        const webSearch = webSearchGrantOf(result.webSearch);
-        return {
-          ...grant(
-            await marked(
-              providerUpstreamOf(connection.provider),
-              connection.network,
-              proxyReads(request),
-              { sessionId: result.sessionId, attemptId: result.attemptId },
-            ),
+        const providerGrant = grant(
+          await marked(
+            providerUpstreamOf(connection.provider),
+            connection.network,
+            proxyReads(request),
+            { sessionId: result.sessionId, attemptId: result.attemptId },
           ),
-          ...(webSearch === undefined ? {} : { web_search: webSearch }),
-        };
+        );
+        return withWebSearch(providerGrant, result.webSearch);
       }
       // A git host is held to its network's rules by a proxy that keeps to
       // the marks on every route; an older one keeps to its own lists.

@@ -1,4 +1,5 @@
 import type { EgressDenial } from "./denial-report.ts";
+import { outsideLimits, type RequestLimits } from "./granted-request.ts";
 
 /**
  * A model call grant's hold on the web search server tool: refused while
@@ -149,4 +150,52 @@ export async function heldCall(
   if (!(read instanceof Uint8Array)) return null;
   const held = heldWebSearch(hold, read);
   return held === "unchanged" ? null : held;
+}
+
+/** A call its grant refuses: the reply, the line logged, and what is reported. */
+export type GrantRefusal = {
+  reply: string;
+  because: string;
+  denial?: EgressDenial;
+};
+
+/**
+ * What a provider route's grant makes of the call's body: refused for its
+ * request limits or its web search tool, the bytes to send instead, or null
+ * when it goes on as it came.
+ */
+export async function grantedCall(
+  grant: {
+    requestLimits?: RequestLimits;
+    reservedCall: boolean;
+    upstream: URL;
+    webSearch?: WebSearchHold;
+  },
+  route: { path: string; search: string; purpose: string },
+  whole: Promise<unknown> | null,
+  token: string,
+): Promise<GrantRefusal | Uint8Array | null> {
+  const limits = grant.requestLimits;
+  if (limits !== undefined) {
+    const read = whole === null ? null : await whole;
+    const outside = outsideLimits(
+      limits,
+      route,
+      read instanceof Uint8Array ? read : null,
+      grant.reservedCall,
+    );
+    if (outside !== null) {
+      return {
+        reply: outside,
+        because: "Provider call refused: outside its grant's limits",
+      };
+    }
+  }
+  const held = await heldCall(grant, route.purpose, whole);
+  if (held !== "refused") return held;
+  return {
+    reply: WEB_SEARCH_OFF_REPLY,
+    because: "Provider call refused: web search is off",
+    denial: webSearchDenial(token, grant.upstream),
+  };
 }

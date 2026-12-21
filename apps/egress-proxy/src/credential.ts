@@ -96,7 +96,6 @@ import {
 import type { EgressDenial, McpServerRefusal } from "./denial-report.ts";
 import { createExchangeLine } from "./exchange-line.ts";
 import { waitTurn } from "./exchange-wait.ts";
-import { outsideLimits } from "./granted-request.ts";
 import { hostKey } from "./host-key.ts";
 import { createProxyLogger, type ProxyLogger } from "./logger.ts";
 import { messageOf } from "./message-of.ts";
@@ -178,11 +177,7 @@ import {
   unbilledUsage,
   usageMeter,
 } from "./usage.ts";
-import {
-  heldCall,
-  WEB_SEARCH_OFF_REPLY,
-  webSearchDenial,
-} from "./web-search.ts";
+import { grantedCall } from "./web-search.ts";
 
 /**
  * The proxy's credential routes: the one place a worker's request picks up a
@@ -1751,35 +1746,15 @@ export function startCredentialProxy(
           authorized.grant.providerLine,
           authorized.grant.reservedCall,
         );
-        const limits = authorized.grant.requestLimits;
-        if (limits !== undefined) {
-          const read = whole === null ? null : await whole;
-          const outside = outsideLimits(
-            limits,
-            route,
-            read instanceof Uint8Array ? read : null,
-            authorized.grant.reservedCall,
-          );
-          if (outside !== null) {
-            release();
-            logger.warn("Provider call refused: outside its grant's limits", {
-              ...authorized.grant.logFields,
-              path: route.path,
-            });
-            return reply(403, outside, route.purpose);
-          }
-        }
-        const held = await heldCall(authorized.grant, route.purpose, whole);
-        if (held === "refused") {
+        const held = await grantedCall(authorized.grant, route, whole, token);
+        if (held !== null && !(held instanceof Uint8Array)) {
           release();
-          logger.warn("Provider call refused: web search is off", {
+          logger.warn(held.because, {
             ...authorized.grant.logFields,
             path: route.path,
           });
-          options.reportDenial?.(
-            webSearchDenial(token, authorized.grant.upstream),
-          );
-          return reply(403, WEB_SEARCH_OFF_REPLY, route.purpose);
+          if (held.denial) options.reportDenial?.(held.denial);
+          return reply(403, held.reply, route.purpose);
         }
         if (held !== null) whole = Promise.resolve(held);
         // Authorized: from here the exchange deadline bounds it, not the

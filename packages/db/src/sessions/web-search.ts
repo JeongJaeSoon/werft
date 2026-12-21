@@ -3,6 +3,8 @@ import type { WebSearchState } from "@werft-ai/platform";
 import { eq, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import { agentReleases, agents, sessions, workspaces } from "../schema.ts";
+import type { SessionRow } from "./fence.ts";
+import { webFetchPreflightSkipped } from "./web-fetch-preflight.ts";
 
 /**
  * Whether the session may use WebSearch, and its workspace's domain list, as
@@ -42,4 +44,15 @@ export async function readWebSearchOfSession(
     .where(eq(sessions.id, sessionId))
     .limit(1);
   return webSearchStateOf(row?.webSearch);
+}
+
+/** The claim's switches of the engine's own web tools. */
+export async function builtinToolsOf(
+  tx: Database,
+  session: SessionRow,
+): Promise<{ skipWebFetchPreflight: boolean; webSearchOff: boolean }> {
+  return {
+    skipWebFetchPreflight: await webFetchPreflightSkipped(tx, session),
+    webSearchOff: !(await readWebSearchOfSession(tx, session.id)).on,
+  };
 }
