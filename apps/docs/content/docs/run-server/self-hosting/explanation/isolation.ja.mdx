@@ -84,6 +84,11 @@ engine は non-dumpable ではないため、ツールコマンドが engine の
 
 `reduced` と `standard` は、どのインストールでも選べます。ランタイムが用意されていない `highest` への変更だけが、`400` と `details.reason_code` `isolation_level_unavailable` で拒否されます。Kubernetes のインストールでは、`highest` は `worker.vm.runtimeClassName` を設定したインストールにだけあり（api は `EXECUTION_K8S_WORKER_VM_RUNTIME_CLASS` として読みます）、`standard` のランタイムは `worker.runtimeClassName` です（api は `EXECUTION_K8S_WORKER_RUNTIME_CLASS` として読みます）。標準ランタイムが用意されていないインストール、つまり Kubernetes で `worker.runtimeClassName` が空のインストールと Docker Compose のインストールでも `standard` を選んでおくことができ、worker はノードまたは Docker デーモンの既定ランタイムで起動します。Docker Compose には RuntimeClass がないため、どちらも用意されていないものとして扱います。Kubernetes（Helm chart）のインストールではこの値を直接入れられません。`api.extraEnv`、`scheduler.extraEnv`、`config.limits` のどれかに `EXECUTION_BACKEND`、`EXECUTION_K8S_WORKER_RUNTIME_CLASS`、`EXECUTION_K8S_WORKER_VM_RUNTIME_CLASS` を書くと、chart はレンダリングを拒否します。レベルは `worker.runtimeClassName` と `worker.vm.runtimeClassName` で決めます。エージェントがすでに持つレベルを送る要求は `highest` でも拒否されないため、インストールから `highest` がなくなった後も、そのレベルのエージェントはほかの項目をそのまま保存できます。
 
+<a id="에이전트의-docker-정책" />
+### エージェントの Docker ポリシー
+
+エージェントごとに `docker_policy` があり、値は `repository` と `blocked` の 2 つです。既定は `repository` で、すでにあるエージェントもすべて `repository` です。`repository` は、エージェントに紐づくリポジトリのファイルが Docker を有効にしたときだけ有効になる、という意味です。`blocked` は管理者が意図して止めた状態で、リポジトリのファイルより常に優先されます。この値だけで Docker が有効になることはありません。変更は `PATCH /v1/agents/{id}` の `docker_policy` で行います（エージェント管理者とワークスペース管理者のみ。API キーは拒否されます）。release は作られないため、release id と `activation_revision` は変わりません。変更は `update_agent` receipt に `docker_policy` と `docker_policy_before` として残り、すでにある値を再送しても receipt は残りません。この 2 つ以外の値は `400` です。worker の起動時にこの値を読む処理はまだないため、現時点ではどの値でも動作は変わりません。
+
 <a id="단일-서버-설치의-한계" />
 ### 単一サーバー構成の限界
 
