@@ -144,7 +144,7 @@ export function Composer({
             <Button
               type="submit"
               size="icon"
-              className="size-7 flex-none rounded-full disabled:bg-surface-sunken disabled:text-subtle-foreground disabled:opacity-100"
+              className="size-7 flex-none rounded-full disabled:border-transparent disabled:bg-surface-sunken disabled:text-subtle-foreground disabled:opacity-100"
               disabled={blocked || !text.trim()}
               aria-busy={pending || sending || undefined}
               aria-label={messages.send}
