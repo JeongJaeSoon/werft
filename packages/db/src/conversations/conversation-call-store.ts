@@ -61,7 +61,7 @@ import {
 } from "../schema.ts";
 import { wakeSlack } from "../slack-wake.ts";
 import { rowsOf } from "../statement-rows.ts";
-import { conversationReplyDedupeKey } from "../surface/index.ts";
+import { conversationReplyDedupeKey, heardListen } from "../surface/index.ts";
 import { TxSignal } from "../tx-abort.ts";
 import { tellPlaceFreed } from "./conversation-turn-queue.ts";
 import { lockedDeletedSource } from "./deleted-sources.ts";
@@ -876,12 +876,13 @@ export function createPostgresConversationCalls(
           // It still listens to what was judged: a batch's posts only while
           // it hears every post, a reply held for its own judgment (engaged,
           // or of work done) also while it hears mentions and their threads.
+          const hears = heardListen("b");
           const [binding] = rowsOf<{
             installation_id: string;
             listen: BindingListen;
           }>(
             await tx.execute(sql`
-              SELECT b.installation_id, b.listen
+              SELECT b.installation_id, ${hears} AS listen
               FROM surface_bindings b
               JOIN slack_installations i ON i.id = b.installation_id
               WHERE b.agent_id = ${input.agentId}::uuid AND b.surface = 'slack'
@@ -889,7 +890,7 @@ export function createPostgresConversationCalls(
                 AND i.team_id = ${input.teamId}
                 AND b.revoked_at IS NULL AND b.status = 'ready'
                 AND b.mode = 'on'
-                AND (b.listen = 'free' OR (b.listen = 'mention' AND EXISTS (
+                AND (${hears} = 'free' OR (${hears} = 'mention' AND EXISTS (
                   SELECT 1 FROM conversation_judgments j
                   WHERE j.id = ${input.judgmentId}::uuid
                     AND j.grade IN ('m1_engaged', 'm1', 'm1_to_task'))))

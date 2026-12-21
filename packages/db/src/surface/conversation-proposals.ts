@@ -21,6 +21,7 @@ import {
 } from "../conversations/index.ts";
 import type { Database } from "../queries.ts";
 import { rowsOf } from "../statement-rows.ts";
+import { heardListen } from "./dm-rows.ts";
 import { noticeLocale } from "./notice-locale.ts";
 import { createPostgresSlackOutboxStore } from "./slack-outbox.ts";
 
@@ -122,7 +123,7 @@ export function createPostgresConversationProposals(
         // turn was taken, or with no live binding, gets nothing posted.
         const [binding] = rowsOf<{ listen: string }>(
           await tx.execute(sql`
-            SELECT b.listen FROM surface_bindings b
+            SELECT ${heardListen("b")} AS listen FROM surface_bindings b
             WHERE b.agent_id = ${turn.agent_id}::uuid AND b.surface = 'slack'
               AND b.installation_id = ${turn.installation_id}::uuid
               AND b.external_surface_id = ${turn.channel_id}

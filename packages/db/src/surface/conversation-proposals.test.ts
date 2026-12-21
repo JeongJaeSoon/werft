@@ -399,6 +399,25 @@ describe("an agent's own turn's propose_task decision", () => {
     }
   });
 
+  test("an agent turned to not speak first since the turn was taken gets no proposal and no post", async () => {
+    const topic = await topicOf(oldTs());
+    const turnId = await turnOf({ topic, sourceTs: oldTs() });
+    await client.query(
+      "UPDATE agents SET proactive_enabled = false WHERE id = $1",
+      [AGENT],
+    );
+    try {
+      expect(await proposals().propose(turnId)).toBe("channel_mention_only");
+    } finally {
+      await client.query(
+        "UPDATE agents SET proactive_enabled = true WHERE id = $1",
+        [AGENT],
+      );
+    }
+    expect(await proposalsOf(topic)).toEqual([]);
+    expect(await rowsOfTurn(turnId)).toEqual([]);
+  });
+
   test("a channel with no live binding of the agent's gets no proposal and no post", async () => {
     await client.query(
       "UPDATE surface_bindings SET status = 'revoked', revoked_at = now() WHERE agent_id = $1 AND external_surface_id = $2",

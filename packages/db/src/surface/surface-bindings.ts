@@ -67,7 +67,7 @@ import {
   lockStopScope,
   stopChannelWork,
 } from "./channel-stop.ts";
-import { bindingModeRead, insertDmBindingRow } from "./dm-rows.ts";
+import { bindingModeRead, heardListen, insertDmBindingRow } from "./dm-rows.ts";
 import { tellChannelNowPublic } from "./slack-channel-notices.ts";
 import {
   ACTIVE_OR_LEFT,
@@ -890,7 +890,7 @@ async function liveChannel(
 ): Promise<SurfaceBindingRecord | null> {
   if (!UUID.test(installationId)) return null;
   const [row] = await db
-    .select(columns)
+    .select({ ...columns, listen: heardListen("surface_bindings") })
     .from(surfaceBindings)
     .where(channelOf(installationId.toLowerCase(), channelId))
     .limit(1);

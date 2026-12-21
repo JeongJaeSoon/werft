@@ -24,6 +24,7 @@ import { fromDbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import { conversationTurnPermits, conversationTurns } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
+import { heardListen } from "../surface/index.ts";
 import {
   insertTurnPermitIn,
   shareAgentRow,
@@ -181,7 +182,8 @@ function wake(db: Database, input: FollowUpWakeInput): Promise<FollowUpWake> {
     // waits: the live one, and one a stop still holds.
     const bindings = rowsOf<Binding>(
       await tx.execute(sql`
-        SELECT b.installation_id, b.listen, b.revoked_at IS NULL AS live,
+        SELECT b.installation_id, ${heardListen("b")} AS listen,
+          b.revoked_at IS NULL AS live,
           b.status,
           b.mode, b.surface_kind, b.membership, b.external_shared,
           b.emergency_stopped_at IS NOT NULL AS stopped, i.status AS install

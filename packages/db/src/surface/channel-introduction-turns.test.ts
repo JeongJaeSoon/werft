@@ -22,6 +22,7 @@ import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import {
   agentIdentities,
+  agents,
   conversationTopics,
   conversationTurns,
   slackApps,
@@ -473,6 +474,16 @@ describe("an introduction's turn and post", () => {
     expect(await store().close(await w.due(), "silent")).toBe(true);
     expect(await unnoticed(w, "on")).toBe(true);
     expect(await outboxOf(w.installationId)).toEqual([]);
+  });
+
+  test("a channel of an agent that does not speak first is owed no notice that it reads every message", async () => {
+    const w = await world();
+    expect(await unnoticed(w, "record")).toBe(true);
+    await db
+      .update(agents)
+      .set({ proactiveEnabled: false })
+      .where(eq(agents.id, w.agentId));
+    expect(await unnoticed(w, "record")).toBe(false);
   });
 
   test("a post the outbox gave up expires the introduction", async () => {
