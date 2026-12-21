@@ -1,6 +1,5 @@
 import { z } from "zod";
 import { releaseLabelSchema } from "../agents/agents.ts";
-import { envRefusalSchema } from "../agents/env-variables.ts";
 import {
   slackPermalinkSchema,
   slackStartChannelSchema,
@@ -13,6 +12,7 @@ import {
 import { conversationIdSchema } from "../domain/conversation.ts";
 import { costUsdSchema } from "../domain/cost.ts";
 import { taskClosedReasonSchema } from "../domain/task.ts";
+import { REPOSITORY_INSTRUCTIONS_MAX_BYTES } from "../shared/agent-card.ts";
 import {
   agentIdSchema,
   agentReleaseIdSchema,
@@ -331,14 +331,6 @@ export const sessionAttentionSchema = z.discriminatedUnion("code", [
     transcript_bytes: z.number().int().nonnegative().nullable(),
     limit_bytes: z.number().int().positive(),
   }),
-  // A name the release's card declares no longer reaches the session (deleted,
-  // not granted any more, or the runtime cannot carry it), so no worker runs
-  // it. It names the cause, never the variable: the requester is not the
-  // administrator.
-  z.object({
-    code: z.literal("VARIABLE_REFUSED"),
-    reason: envRefusalSchema,
-  }),
   // A Slack message among the sources of one of the session's turns, its
   // own or one it inherited, was deleted. The turn running then finishes
   // and the session stops: it takes no message and does not resume, and
@@ -368,7 +360,7 @@ const NEEDS_INPUT_PROJECTION =
 
 export const SESSION_TITLE_MAX_GRAPHEMES = 80;
 // Bounds the input before it is segmented; a title never needs more.
-const SESSION_TITLE_MAX_CHARS = 1024;
+export const SESSION_TITLE_MAX_CHARS = 1024;
 const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
 
 /** Runs of whitespace, line breaks included, become one space; ends trimmed. */
@@ -854,6 +846,12 @@ export const sessionDetailSchema = sessionSummarySchema.extend({
 export const MESSAGE_MAX_BYTES = 32 * 1024;
 export const PAYLOAD_TOO_LARGE_ISSUE = "PAYLOAD_TOO_LARGE";
 export const REQUEST_BODY_MAX_BYTES = 64 * 1024;
+/**
+ * An agent save may carry `agents_md` up to its own refusal size; the rest of
+ * the body keeps the default room.
+ */
+export const AGENT_SAVE_BODY_MAX_BYTES =
+  REPOSITORY_INSTRUCTIONS_MAX_BYTES + REQUEST_BODY_MAX_BYTES;
 const utf8 = new TextEncoder();
 export const messageTextSchema = z
   .string()

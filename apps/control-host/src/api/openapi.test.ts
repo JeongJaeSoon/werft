@@ -338,7 +338,6 @@ describe("OpenAPI document", () => {
           "GitHub callbacks",
           "Audit log",
           "Achievements",
-          "Variables",
         ],
       },
       { name: "Administration", tags: ["Admin", "Recovery"] },
@@ -693,10 +692,6 @@ describe("OpenAPI document", () => {
         "/v1/agents/{id}/dm/topics/{topic_id}",
         "/v1/agents/{id}/usage",
         "/v1/agents/{id}/caller-limits",
-        "/v1/agents/{id}/variables",
-        "/v1/agents/{id}/variables/{name}",
-        "/v1/workspace/variables",
-        "/v1/workspace/variables/{name}",
         "/v1/workspace/egress-destinations",
         "/v1/workspace/egress-destinations/{id}",
         "/v1/workspace/egress-ca",
@@ -721,6 +716,7 @@ describe("OpenAPI document", () => {
         "/v1/workspace/mcp-servers/{id}/tools/refresh",
         "/v1/workspace/mcp-servers/{id}/default-install",
         "/v1/workspace/mcp-servers/{id}/accepted-auth-kinds",
+        "/v1/workspace/mcp-servers/{id}/connection-layers",
         "/v1/workspace/skill-repositories",
         "/v1/workspace/skill-repositories/{id}",
         "/v1/workspace/skill-repositories/{id}/access",
@@ -735,7 +731,6 @@ describe("OpenAPI document", () => {
         "/v1/workspace/skills/{name}/attachment",
         "/v1/workspace/skills/{name}/default-install",
         "/v1/workspace/skills/{name}/revert",
-        "/v1/workspace/variables/{name}/grants",
         "/v1/agents/{id}/identities",
         "/v1/agents/{id}/identities/{identity_id}",
         "/v1/agents/{id}/managing-team",
@@ -1124,13 +1119,8 @@ describe("OpenAPI document", () => {
     >;
     const retired = ROUTES.filter((route) => "never" in route.success);
     expect(retired.map((route) => route.operationId).sort()).toEqual([
-      "listAgentVariables",
-      "listWorkspaceVariables",
       "putAgentPullRequestSettings",
-      "putAgentVariable",
       "putGitHubPullRequestSettings",
-      "putWorkspaceVariable",
-      "putWorkspaceVariableGrants",
     ]);
     for (const route of retired) {
       const operation = paths[route.path]?.[route.method];
@@ -1138,23 +1128,6 @@ describe("OpenAPI document", () => {
       const codes = Object.keys(operation?.responses ?? {});
       expect(codes).toContain("410");
       expect(codes.filter((code) => code.startsWith("2"))).toEqual([]);
-    }
-  });
-
-  test("the two variable deletes are still documented with their 200 answer and no 410", () => {
-    const paths = buildOpenApiDocument().paths as Record<
-      string,
-      Record<string, { responses: Record<string, unknown> }>
-    >;
-    for (const path of [
-      "/v1/workspace/variables/{name}",
-      "/v1/agents/{id}/variables/{name}",
-    ]) {
-      const codes = Object.keys(paths[path]?.delete?.responses ?? {});
-      expect(codes).toContain("200");
-      expect(codes).toContain("412");
-      expect(codes).toContain("428");
-      expect(codes).not.toContain("410");
     }
   });
 

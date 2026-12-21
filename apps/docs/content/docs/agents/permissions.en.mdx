@@ -135,6 +135,8 @@ Only a signed-in person answers permission requests and questions: a web console
 | Slack DM session | Requester only |
 | Scheduled run | That agent's administrators only (not workspace admins alone) |
 
+The agent's own follow-up turn is judged by the last input before it that was not the agent's own. After a scheduled run's (routine's) turn, in a session the routine opened or in a thread a person opened, it follows the scheduled-run row too. The card and the notification go to that agent's administrators, it is refused at once with `409 NO_APPROVER` when there is no one to approve, and with no answer the session pauses. After a person's word it is that person's work: the person answers the card, and the agent's administrators answer as in a session that person started. The session's GitHub pushes and pull requests go by the same server verdict as in a session a person started. Even in a session a person started, GitHub writes from another person's word, and from the agent's own turns that follow it, go out through the App, and that person's name (not the starter's) is kept on the receipts, the push request and the audit log. The permission stays the session's.
+
 A caller who can only view a shared session gets `403 FORBIDDEN` (`reason_code: role`) and the session stays in `needs_input` (unseen sessions return `404`). Check `answerable` in `GET /v1/sessions/{id}/pending-requests`; when `false`, the console disables allow/deny buttons with the reason.
 
 Opening a PR is separate from approval eligibility: any caller allowed to send input to the session (including via share) can open a PR. [Preview](/sessions/start#preview) sessions are the exception: only the creator sees them, and only a signed-in web console user who can currently manage the agent can open or comment on their PR (never an API key or Slack). See [Waiting for approval and resuming](/sessions/waiting-and-resume) for how to answer.
@@ -273,6 +275,14 @@ Each server has the **sign-in methods** it takes: a static token, an OAuth sign-
 The method belongs to **each connection**, not to the server. A connection signs in with one method, and connecting it again with the other deletes the earlier credential. All three connections (the workspace's, an agent's and a person's own) sign in with one of the methods the server takes. **Only that person connects, changes and disconnects their own connection.** When it is a token, an admin can neither read nor put in its value; deleting the server or taking the token method out of what it takes only removes it. A call goes out with the one credential read for that connection's method, and when the server refuses it with `401` or `403`, it is not sent again with another method or another connection. The console currently connects the workspace's connection.
 
 Taking a method out disconnects every connection made with it, whoever's it is. When some would be disconnected, the request is first refused with `400` (`details.reason_code` is `connections_would_disconnect`, `details.connections` the number) and saves only when sent again with `acknowledge_disconnects: true`. The screen shows the number and asks you to press **Disconnect and save** once more. Each change leaves a `set_workspace_mcp_accepted_auth_kinds` receipt.
+
+### Connection levels [#workspace-mcp-connection-layers]
+
+Each server has its **connection levels**: whose connections it may have. They are one or more of workspace, agent and personal. A server nobody has set takes all three, whichever sign-in methods it takes. A workspace admin changes them under **Connection levels** on the server's row (`PUT /v1/workspace/mcp-servers/{id}/connection-layers`).
+
+Turning a level off disconnects the connections at that level and deletes their stored secrets. Connections at the other levels stay. When some would be disconnected, the number is confirmed first, as with sign-in methods (`acknowledge_disconnects: true`). Each change leaves a `set_workspace_mcp_connection_layers` receipt.
+
+On a server with the workspace level off, putting in a token or starting the workspace's sign-in is refused with `400` (`layer_off`). Registering through the API with `workspace` left out of `connection_layers` needs no token. This version cannot connect an agent's or a person's own connection, so no tools are read from a server with the workspace level off.
 
 ### Personal account MCP review switch
 

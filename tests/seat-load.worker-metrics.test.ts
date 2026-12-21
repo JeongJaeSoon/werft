@@ -1,6 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { READ_RETRY_DELAYS_MS } from "../apps/web/src/api/retry.ts";
 import {
+  api503ByRoute,
+  api503Key,
   beatWhileLeased,
   countLockWaits,
   dist,
@@ -437,6 +439,59 @@ describe("proxy 503 by path", () => {
   });
 });
 
+describe("API 503s by route and code", () => {
+  test("the key names the method, the path with the session folded, and the code", () => {
+    const id = crypto.randomUUID();
+    const code = (c: string) => envelope(503, c, true).body;
+    expect(api503Key("POST", "/internal/worker/heartbeat", code("X"))).toBe(
+      "POST /internal/worker/heartbeat X",
+    );
+    expect(api503Key("GET", `/v1/sessions/${id}`, code("X"))).toBe(
+      "GET /v1/sessions/:id X",
+    );
+    expect(api503Key("POST", `/v1/sessions/${id}/messages`, code("X"))).toBe(
+      "POST /v1/sessions/:id/messages X",
+    );
+    expect(api503Key("GET", "/v1/sessions", "proxy busy")).toBe(
+      "GET /v1/sessions plain_text",
+    );
+  });
+
+  test("an answer whose code is not a string has no code", () => {
+    const route = "POST /internal/worker/heartbeat";
+    for (const body of [
+      JSON.stringify({ error: { code: 503 } }),
+      JSON.stringify({ error: { code: { reason: "x" } } }),
+      JSON.stringify({ error: {} }),
+      JSON.stringify({ error: null }),
+      "null",
+      "",
+    ])
+      expect(api503Key("POST", "/internal/worker/heartbeat", body)).toBe(
+        `${route} plain_text`,
+      );
+  });
+
+  test("totals per route, codes counted apart", () => {
+    expect(api503ByRoute(new Map())).toEqual({});
+    expect(
+      api503ByRoute(
+        new Map([
+          ["POST /internal/worker/heartbeat REQUEST_DEADLINE", 3],
+          ["POST /internal/worker/heartbeat plain_text", 2],
+          ["GET /v1/sessions/:id REQUEST_DEADLINE", 4],
+        ]),
+      ),
+    ).toEqual({
+      "POST /internal/worker/heartbeat": {
+        total: 5,
+        by_code: { REQUEST_DEADLINE: 3, plain_text: 2 },
+      },
+      "GET /v1/sessions/:id": { total: 4, by_code: { REQUEST_DEADLINE: 4 } },
+    });
+  });
+});
+
 describe("requestGrade", () => {
   test("finishing work, a person's request and the rest apart", () => {
     const id = crypto.randomUUID();
@@ -498,6 +553,41 @@ describe("HumanLine counts a person's 503s as the console meets them", () => {
     expect(server.sent()).toBe(READ_RETRY_DELAYS_MS.length + 1);
     expect(line.counts.read.received_503).toBe(READ_RETRY_DELAYS_MS.length + 1);
     expect(line.counts.read.left_503).toBe(1);
+  });
+
+  test("another failure is not a 503 by route", async () => {
+    const line = new HumanLine(scripted([answer(500)]).fetch, noWaits);
+    const write = new Request("http://api.invalid/v1/sessions/s/messages", {
+      method: "POST",
+      body: "{}",
+    });
+    expect((await line.send("send", write))?.status).toBe(500);
+    expect(line.summary().received_503_by_route).toEqual({});
+  });
+
+  test("every received 503 is counted by the route it was sent to", async () => {
+    const id = crypto.randomUUID();
+    const server = scripted([answer(503), answer(200), answer(503)]);
+    const line = new HumanLine(server.fetch, noWaits);
+    await line.send(
+      "read",
+      new Request(`http://api.invalid/v1/sessions/${id}`),
+    );
+    const write = new Request(`http://api.invalid/v1/sessions/${id}/messages`, {
+      method: "POST",
+      body: "{}",
+    });
+    await line.send("send", write);
+    expect(line.summary().received_503_by_route).toEqual({
+      "GET /v1/sessions/:id": {
+        total: 1,
+        by_code: { BACKEND_UNAVAILABLE: 1 },
+      },
+      "POST /v1/sessions/:id/messages": {
+        total: 1,
+        by_code: { BACKEND_UNAVAILABLE: 1 },
+      },
+    });
   });
 
   test("a write with no key is sent once, its 503 received and left", async () => {

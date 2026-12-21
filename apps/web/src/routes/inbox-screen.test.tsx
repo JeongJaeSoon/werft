@@ -444,18 +444,21 @@ describe("inbox screen", () => {
         "max-md:px-4",
         "md:w-full",
       ]);
-      expectTokens(list.parentElement, ["max-md:-mt-2"]);
+      expect(list.parentElement?.className).not.toContain("max-md:-mt-2");
       for (const tab of screen.getAllByRole("tab"))
         expectTokens(tab, [
           "group-data-[variant=line]/tabs-list:h-9.25",
           "group-data-[variant=line]/tabs-list:px-0.5",
-          "group-data-[variant=line]/tabs-list:pb-px",
+          "group-data-[variant=line]/tabs-list:pb-2",
           "group-data-[variant=line]/tabs-list:leading-5",
           "group-data-[orientation=horizontal]/tabs:after:inset-x-0",
         ]);
       expect(
         screen.getByRole("table").closest('[class~="md:mt-2"]'),
       ).toBeTruthy();
+      expect(
+        screen.getAllByRole("columnheader").map((head) => head.dataset.ratio),
+      ).toEqual(["3", "1", "0.8"]);
       expectTokens(screen.getByRole("link", { name: "온보딩 문서 정리" }), [
         "min-w-0",
         "truncate",
@@ -716,7 +719,7 @@ describe("inbox screen", () => {
       );
     });
 
-    test("an agent with no managing channel leads to its team, not its Slack tab", async () => {
+    test("an agent with no managing channel names its team page and leads there, not to its Slack tab", async () => {
       const team = randomUUID();
       renderAt(
         "/inbox?tab=setup",
@@ -731,7 +734,7 @@ describe("inbox screen", () => {
         name: "요청 상세",
       });
       const open = await within(panel).findByRole("link", {
-        name: "Slack 탭에서 설정하기",
+        name: "담당 팀 화면에서 설정하기",
       });
       expect(open.getAttribute("href")).toBe(`/members/teams/${team}`);
       expect(

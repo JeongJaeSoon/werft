@@ -722,7 +722,6 @@ function sharedChannelHandler(options: {
       findLiveSlackChannel: async () => live,
       resolveSlackChannel: async () => binding,
       findPendingApproval: async () => null,
-      requireApproval: async () => null,
       unconfirmExternalShared: async () => undefined,
     },
     settings: { getSettings: async () => null },

@@ -47,7 +47,6 @@ export * from "./access-control/agent-usage-service.ts";
 export * from "./access-control/agent-identity-service.ts";
 export * from "./access-control/api-key-service.ts";
 export * from "./access-control/credential-binding-service.ts";
-export * from "./access-control/env-variable-service.ts";
 export * from "./access-control/if-match.ts";
 export * from "./github/service/github-app-service.ts";
 export * from "./github/service/github-failure.ts";
@@ -172,7 +171,6 @@ export * from "./checkpoints/ports/checkpoint-store.ts";
 export * from "./checkpoints/ports/checkpoint-verifier.ts";
 export * from "./checkpoints/ports/session-fork-store.ts";
 export * from "./access-control/ports/credential-binding-store.ts";
-export * from "./access-control/ports/env-variable-store.ts";
 export * from "./extensions/ports/extension-bundle-store.ts";
 export * from "./extensions/ports/skill-default-install-store.ts";
 export * from "./extensions/ports/skill-git-source-store.ts";
@@ -354,6 +352,7 @@ export * from "./github/egress/github-packages-egress.ts";
 export * from "./workers/package-registries.ts";
 export { publicUpstreamJudge } from "./workers/private-upstream.ts";
 export * from "./workers/worker-gateway.ts";
+export * from "./workers/worker-gateway-lease.ts";
 export { restorePlanOnWire } from "./workers/restore-plan-wire.ts";
 export type {
   EgressAccess,

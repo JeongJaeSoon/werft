@@ -14,6 +14,7 @@ import {
   me,
   memberMe,
   RECEIPT_ID,
+  USER_ID,
 } from "../test-support/fake-api.ts";
 import { appHarness } from "../test-support/render-app.tsx";
 import { pageCost } from "./session-overview.tsx";
@@ -3301,7 +3302,7 @@ describe("session detail", () => {
       status: "completed",
       message,
       channel,
-      created_by: creator && { user_id: THIRD_ID, display_name: creator },
+      created_by: creator && { user_id: USER_ID, display_name: creator },
       slack_permalink: channel === "slack" ? SLACK_PERMALINK : null,
       terminal_reason: null,
       checkpoint_revision: null,
@@ -3383,6 +3384,49 @@ describe("session detail", () => {
     const second = await asked("두 번째 지시");
     expect(second?.textContent).toContain("지시");
     expect(second?.querySelector("a")).toBeNull();
+  });
+
+  test("another person's instruction is on the left, the signed-in person's on the right", async () => {
+    const turn = (turn_id: string, message: string, user_id: string) => ({
+      turn_id,
+      session_id: SESSION_ID,
+      status: "completed",
+      message,
+      channel: "slack",
+      created_by: { user_id, display_name: "김도현" },
+      slack_permalink: null,
+      terminal_reason: null,
+      checkpoint_revision: null,
+      created_at: AT,
+      started_at: AT,
+      ended_at: AT,
+    });
+    renderAt(`/sessions/${SESSION_ID}`, {
+      ...detailRoutes,
+      [`GET /v1/sessions/${SESSION_ID}/turns`]: () =>
+        json(200, {
+          items: [
+            turn("1", "남의 지시", OTHER_ID),
+            turn("2", "내 지시", USER_ID),
+          ],
+          next_cursor: null,
+        }),
+    });
+    await waitFor(() => expect(stream.requests).toHaveLength(1));
+    await act(async () => stream.open());
+    act(() => {
+      stream.emit("ev_a1", "assistant", { type: "assistant", text: "답" }, "1");
+    });
+    const bubble = async (text: string) =>
+      (
+        await within(screen.getByRole("list", { name: "이벤트" })).findByText(
+          text,
+        )
+      ).closest("[data-slot='chat-message']");
+    expect((await bubble("남의 지시"))?.getAttribute("data-side")).toBe(
+      "other",
+    );
+    expect((await bubble("내 지시"))?.getAttribute("data-side")).toBe("self");
   });
 
   test("an empty message draws no bubble", async () => {
@@ -5501,7 +5545,7 @@ describe("session runtime", () => {
       status: "queued",
       message: "next step",
       channel: "web",
-      created_by: null,
+      created_by: { user_id: USER_ID, display_name: "Demo Owner" },
       slack_permalink: null,
       terminal_reason: null,
       checkpoint_revision: null,

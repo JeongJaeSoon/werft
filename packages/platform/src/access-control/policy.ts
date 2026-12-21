@@ -1057,8 +1057,8 @@ export function createAuthorizationPolicy(
       // Every member; no key and no installation reads anything here.
       if (principal.kind !== "user") return ["role", scopes];
     } else if (AGENT_READ_ACTIONS.has(action)) {
-      // A person, or a personal key as its creator; an agent key reads its own
-      // agent's row through session.submit instead.
+      // A person, or a personal key as its creator (a receipt of an agent's
+      // settings is read this way); never an agent key.
       const reader =
         principal.kind === "user"
           ? { userId: principal.id, role: principal.role }
