@@ -233,7 +233,8 @@ export async function routineRunOverAt(
   const rows = rowsOf(
     await db.execute(sql`
       SELECT 1 FROM routine_runs r
-      JOIN slack_outbox o ON o.dedupe_key = 'routine-run:' || r.id
+      JOIN slack_outbox o
+        ON o.dedupe_key = ${routineRunNoticeKey("")}::text || r.id
       WHERE r.routine_id = ${routineId}::uuid AND r.state <> 'open'
         AND o.slack_ts = ${ts}`),
   );

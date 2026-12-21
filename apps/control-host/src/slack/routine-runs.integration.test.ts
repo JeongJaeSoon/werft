@@ -1205,6 +1205,10 @@ describe.each(ENGINES)("a routine's runs (%s)", (engine) => {
       "failed",
     ]);
     expect(await sessionsOf(fixture)).toEqual([]);
+    // A line that never went up is not edited.
+    expect(slack.calls.filter((call) => call.method === "chat.update")).toEqual(
+      [],
+    );
   });
 
   const rows = async <T>(query: ReturnType<typeof sql>) =>
@@ -2036,6 +2040,22 @@ describe.each(ENGINES)("a routine's runs (%s)", (engine) => {
       );
       expect(await routineNow(fixture, routine.id)).toEqual(["on", null]);
       expect(await pauseReceipts(routine.id)).toEqual([]);
+    });
+
+    test("after a run is over, the [Pause] on the next run's line still pauses the routine", async () => {
+      const fixture = await agentInSlack();
+      const routine = await routineOf(fixture);
+      const over = await completeRunOnItsLine(routine.id);
+      await dueAgain(routine.id);
+      expect(await pass()).toEqual({ ...NOTHING, opened: 1 });
+      await sendOutbox();
+      const ts =
+        slack.messages.findLast((message) => message.threadTs === null)?.ts ??
+        "";
+      expect(ts).not.toBe(over);
+      expect(await press(fixture, routine.id, { messageTs: ts })).toBe(
+        "paused",
+      );
     });
 
     test("a deleted routine says so", async () => {

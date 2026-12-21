@@ -1758,7 +1758,7 @@ describe("the [Pause] button on a routine run's first line", () => {
   );
 
   test.each([
-    ["ko", "이미 끝난 회차입니다"],
+    ["ko", "이미 끝난 회차예요"],
     ["ja", "この回はすでに終了しています"],
     ["en", "This run is already over"],
   ] as const)(
