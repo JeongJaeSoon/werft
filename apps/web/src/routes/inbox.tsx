@@ -624,7 +624,11 @@ function SetupDetail({
       <div>
         <Button asChild size="sm">
           <Link {...setupTarget(setup)}>
-            {t("inbox.setup.open")}
+            {t(
+              action === "managing_channel_unset"
+                ? "inbox.setup.openTeam"
+                : "inbox.setup.open",
+            )}
             <ArrowRight aria-hidden="true" />
           </Link>
         </Button>
