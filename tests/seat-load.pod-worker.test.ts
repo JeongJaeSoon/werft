@@ -16,6 +16,7 @@ import {
 } from "@werft-ai/contracts";
 import { ENV } from "@werft-ai/contracts/execution";
 import { WORKER_TIMEOUTS } from "../apps/worker/src/config.ts";
+import { createAnsweringGateway } from "../packages/testkit/src/fakes/answering-gateway.ts";
 import {
   gatewaySend,
   podLaunchFromEnv,
@@ -273,40 +274,33 @@ describe("pod-worker.ts as a process", () => {
     "%s during a turn: no more input, and the session is released",
     async (signal) => {
       const calls: string[] = [];
-      const server = Bun.serve({
-        port: 0,
-        async fetch(request) {
-          const path = new URL(request.url).pathname.replace(
-            "/internal/worker",
-            "",
-          );
-          calls.push(path);
-          if (path === "/bootstrap-claim") return claimAnswer();
-          if (path === "/heartbeat") return beatAnswer();
-          if (path === "/finalize") {
-            worker.kill(signal);
-            await Bun.sleep(200);
-          }
-          // A worker that ignores the signal is drained on its third ask.
-          const asked = calls.filter((c) => c === "/next-input").length;
-          return json(
-            200,
-            asked > 2
-              ? { draining: true, input: null }
-              : { input: { turn_id: crypto.randomUUID() } },
-          );
-        },
+      const gateway = createAnsweringGateway(async (path) => {
+        calls.push(path);
+        if (path === "/bootstrap-claim") return claimAnswer();
+        if (path === "/heartbeat") return beatAnswer();
+        if (path === "/finalize") {
+          worker.kill(signal);
+          await Bun.sleep(200);
+        }
+        // A worker that ignores the signal is drained on its third ask.
+        const asked = calls.filter((c) => c === "/next-input").length;
+        return json(
+          200,
+          asked > 2
+            ? { draining: true, input: null }
+            : { input: { turn_id: crypto.randomUUID() } },
+        );
       });
       const worker = Bun.spawn({
         cmd: [process.execPath, script, "--turn-sec", "0.05"],
         env: podEnv({
-          [ENV.gatewayUrl]: server.url.origin,
+          [ENV.gatewayUrl]: gateway.origin,
           [ENV.idleTimeout]: "60",
         }) as Record<string, string>,
         stderr: "ignore",
       });
       expect(await worker.exited).toBe(0);
-      await server.stop(true);
+      await gateway.stop();
       expect(calls.filter((c) => c === "/next-input")).toHaveLength(1);
       expect(calls.filter((c) => c === "/release")).toHaveLength(1);
     },
