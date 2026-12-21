@@ -71,6 +71,7 @@ import {
 import {
   agentForSlackEvent,
   authorizeSlackInput,
+  reasonCodeOf,
   type SlackInput,
   slackBatchCallerOf,
   slackCallerOf,
@@ -128,12 +129,6 @@ import { judgeThreadReply } from "./slack-thread-shadow.ts";
 
 /** The route of a reply a work's turn takes. */
 type TakenRoute = Exclude<TaskReplyRoute, { stopped: unknown }>;
-
-/** The refusal's machine-readable reason, when its details carry one. */
-function reasonCodeOf(details: unknown): string | undefined {
-  const reason = (details as { reason_code?: unknown } | null)?.reason_code;
-  return typeof reason === "string" ? reason : undefined;
-}
 
 const CALLER_LIMITED_NOTICE = {
   repository: "callerLimitedRepository",
