@@ -434,6 +434,8 @@ kubectl -n werft logs job/werft-isolation-check
 - **`kernel.yama.ptrace_scope` is `1` or higher**: at 0, or without Yama, a tool command in a worker can read the engine's memory in the same worker, model token included. Read it on the node with `cat /proc/sys/kernel/yama/ptrace_scope`.
 - **The kubelet's `podPidsLimit` is set**: a worker Pod has no field for a PID count, so only the node kubelet's `podPidsLimit` bounds one worker's processes. Unset, one worker can use up the node's PIDs. Set it in the node pool's kubelet configuration (on EKS, the kubelet arguments of the launch template; on a managed node pool, its kubelet settings).
 
+For the IMDS, worker-only node pool, and node-local-dns checks, and for finding connections that bypass the egress proxy, see [Check worker nodes and find bypass connections](/run-server/self-hosting/worker-nodes).
+
 ## Troubleshooting [#자주-막히는-곳]
 
 - **Day-one checks**: Immediately after install, 1 hour later, and before end of day, inspect `kubectl -n werft get job,deploy,pods,pvc`, api/scheduler/reconciler logs, each `--health`, and disk/inode/PVC headroom; also verify backup alerts, checkpoint GC schedule, key revocation contacts, and provider cost limits (adjust names if release or namespace differ).

@@ -434,6 +434,8 @@ kubectl -n werft logs job/werft-isolation-check
 - **`kernel.yama.ptrace_scope` が `1` 以上**: 0 または Yama がない場合、worker 内のツールコマンドが同じ worker のエンジンのメモリ（モデル token を含む）を読めます。ノードで `cat /proc/sys/kernel/yama/ptrace_scope` で確認します。
 - **kubelet の `podPidsLimit` を設定**: worker Pod には PID 数の項目がなく、ノード kubelet の `podPidsLimit` だけが一つの worker のプロセス数を抑えます。未設定だと一つの worker がノードの PID を使い切れます。ノードプールの kubelet 設定（EKS は launch template の kubelet 引数、マネージドノードプールはその kubelet 設定）で指定します。
 
+IMDS、worker 専用ノードプール、node-local-dns の点検と、egress proxy を経由しない接続の調査は[worker ノードの点検と迂回接続の調査](/run-server/self-hosting/worker-nodes)を参照してください。
+
 ## よくある問題 [#자주-막히는-곳]
 
 - **初日の点検項目**: 設置直後・1 時間後・終業前に `kubectl -n werft get job,deploy,pods,pvc`、api・scheduler・reconciler のログ、各 `--health`、ディスク・inode・PVC の空き容量を確認し、バックアップ失敗通知・checkpoint GC スケジュール・key 失効連絡経路・provider 費用上限も点検します（release・namespace が例と異なる場合は実際の名前に合わせます）。
