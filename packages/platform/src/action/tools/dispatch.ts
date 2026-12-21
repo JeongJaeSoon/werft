@@ -7,6 +7,7 @@ import {
   GITHUB_MCP_TOOL_DESCRIPTIONS,
   GITHUB_MCP_TOOL_FEATURES,
   GITHUB_MCP_TOOL_OUTPUTS,
+  GITHUB_MCP_TOOL_WRITES,
   GITHUB_MCP_TOOL_WRITES_AT_ONCE,
   type GitHubCeiling,
   type GitHubMcpTool,
@@ -257,11 +258,7 @@ export function createToolDispatcher(deps: {
         ),
       );
     }
-    // A push writes later, from the checkpoint; the rest write within the call.
-    if (
-      state.readsOnly &&
-      (GITHUB_MCP_TOOL_WRITES_AT_ONCE[tool] || tool === "request_push")
-    ) {
+    if (state.readsOnly && GITHUB_MCP_TOOL_WRITES[tool]) {
       return toolAnswer(
         refused(
           refusalOf(tool, "forbidden", {

@@ -34,7 +34,7 @@ import {
 } from "../extensions/index.ts";
 import {
   actorOf,
-  causeIsLookAround,
+  attemptReadsOnly,
   causeOfTurn,
   routineOfTurn,
 } from "../github/index.ts";
@@ -400,10 +400,16 @@ export function createPostgresWorkspaceMcpEgressStore(
               ).get(started.id) ?? [],
             );
       // A look-around run reads only, whatever an admin allowed: a tool the
-      // server did not mark read-only is refused in its turn.
+      // server did not mark read-only is refused in its turn and between
+      // turns after it.
       if (
         row !== undefined &&
-        (await causeIsLookAround(db, cause, release.agentId))
+        (await attemptReadsOnly(db, {
+          sessionId: input.sessionId,
+          attemptId: input.attemptId,
+          agentId: release.agentId,
+          running: turnId === null ? undefined : cause,
+        }))
       ) {
         const prefix = `mcp__${started.name}__`;
         for (const tool of kept) {

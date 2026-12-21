@@ -2222,25 +2222,36 @@ describe("a session a routine opened", () => {
     expect(h.dispatches).toEqual([]);
   });
 
-  test("a look-around run's turn is refused every write, a push included, and still reads", async () => {
+  test("a look-around run's turn is refused every tool that writes, a push included, and calls each that does not", async () => {
     const h = harness({
       actor: routineActor,
-      github: github({ actions: true, workflows: true }),
+      github: github({
+        actions: true,
+        workflows: true,
+        checks: true,
+        issues: true,
+        review: true,
+      }),
       readsOnly: true,
     });
     h.control.runStatus = "completed";
-    const PUSH = "55555555-5555-4555-8555-555555555555";
-    const writes = [
-      await h.call("request_push", {}),
-      await h.call("open_pull_request", { push_request_id: PUSH }),
-      await h.call("close_pull_request", { push_request_id: PUSH }),
-      await h.call("dispatch_workflow", { workflow: "ci.yml", ref: "main" }),
-    ].map(payload);
-    for (const answer of writes) {
-      expect(answer.body.refusal).toMatchObject({
-        code: "forbidden",
-        details: { reason_code: "look_around_reads_only" },
-      });
+    // The tools that write to GitHub neither in the call nor later.
+    const reads = new Set<string>([
+      "get_push_request",
+      "get_pull_request",
+      "get_workflow_run",
+      "get_ci_status",
+      "list_repositories",
+      "attach_repository",
+    ]);
+    for (const tool of GITHUB_MCP_FIXED_TOOLS) {
+      const refusal = payload(await h.call(tool, {})).body.refusal as
+        | { code?: string; details?: { reason_code?: string } }
+        | undefined;
+      const readsOnlyRefusal =
+        refusal?.code === "forbidden" &&
+        refusal.details?.reason_code === "look_around_reads_only";
+      expect([tool, readsOnlyRefusal]).toEqual([tool, !reads.has(tool)]);
     }
     expect(h.pushes).toEqual([]);
     expect(h.control.intents).toHaveLength(0);

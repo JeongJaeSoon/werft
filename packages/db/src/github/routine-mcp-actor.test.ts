@@ -760,7 +760,7 @@ describe("which turn of a session reads only", () => {
       )
     )?.readsOnly;
 
-  test("a look-around run's turn and the agent's own after it; not a task routine's, a person's, or between turns", async () => {
+  test("a look-around run's turn, the agent's own after it, and the engine's answers between turns after either, also from an attempt that ran none; not a task routine's or a person's, nor before a look-around turn", async () => {
     const store = createPostgresRoutineStore(db);
     const lookAround = await store.create(
       routineInput(world, {
@@ -785,12 +785,21 @@ describe("which turn of a session reads only", () => {
     await runningTurn(attemptId, { kind: "routine", id: lookAround.id });
     expect(await readsOnlyAt(attemptId)).toBe(true);
     await ends(1);
+    // Between turns: the engine answers for the turn that ended.
+    expect(await readsOnlyAt(attemptId)).toBe(true);
+    // An attempt that ran no turn of its own carries on the session's last.
+    expect(await readsOnlyAt(crypto.randomUUID())).toBe(true);
     await runningTurn(attemptId, { kind: "agent", id: world.agentId }, 2);
     expect(await readsOnlyAt(attemptId)).toBe(true);
     await ends(2);
+    expect(await readsOnlyAt(attemptId)).toBe(true);
     await runningTurn(attemptId, { kind: "routine", id: task.id });
     expect(await readsOnlyAt(attemptId)).toBe(false);
+    await ends(1);
+    expect(await readsOnlyAt(attemptId)).toBe(false);
     await runningTurn(attemptId, { kind: "user", id: await person() });
+    expect(await readsOnlyAt(attemptId)).toBe(false);
+    await ends(1);
     expect(await readsOnlyAt(attemptId)).toBe(false);
   });
 

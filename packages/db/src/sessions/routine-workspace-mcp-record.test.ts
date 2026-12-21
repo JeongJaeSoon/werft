@@ -119,17 +119,21 @@ async function startedBy(createdByUserId: string | null) {
     .where(eq(sessions.id, world.sessionId));
 }
 
-/** Ends whatever runs and runs the turn at `sequence`, asked by `requester`. */
-async function runs(
-  sequence: number,
-  requester: { kind: string; id: string },
-): Promise<void> {
-  await db
+/** Ends whatever runs, leaving the session between turns. */
+const turnsEnd = () =>
+  db
     .update(turns)
     .set({ status: "completed" })
     .where(
       and(eq(turns.sessionId, world.sessionId), eq(turns.status, "running")),
     );
+
+/** Ends whatever runs and runs the turn at `sequence`, asked by `requester`. */
+async function runs(
+  sequence: number,
+  requester: { kind: string; id: string },
+): Promise<void> {
+  await turnsEnd();
   const running = {
     status: "running" as const,
     attemptId,
@@ -182,13 +186,14 @@ const asPerson = (id: string) => ({
 const agentTurn = () => ({ kind: "agent", id: world.agentId });
 
 describe("a look-around run's turn", () => {
-  test("may call only the tools the server marked read-only, whatever an admin allowed; a person's turn after it may call the rest", async () => {
+  test("may call only the tools the server marked read-only, whatever an admin allowed, in its turn and between turns after it; a person's turn after it may call the rest; an admin's block stays the admin's", async () => {
     const listedAt = new Date();
     await db
       .update(workspaceMcpServers)
       .set({
         tools: [
           { name: "create", description: null },
+          { name: "delete", description: null },
           { name: "list", description: null },
         ],
         toolsReadOnly: ["list"],
@@ -206,31 +211,50 @@ describe("a look-around run's turn", () => {
               id: serverId,
               name: "tracker",
               url: "https://tracker.example.com/mcp",
-              tools: ["mcp__tracker__create", "mcp__tracker__list"],
+              tools: [
+                "mcp__tracker__create",
+                "mcp__tracker__delete",
+                "mcp__tracker__list",
+              ],
             },
           ],
         },
       })
       .where(eq(sessions.id, world.sessionId));
+    // An admin blocks a tool the session started with.
+    await db
+      .update(workspaceMcpServers)
+      .set({ toolChoices: { create: "allow", delete: "block" } })
+      .where(eq(workspaceMcpServers.id, serverId));
     const lookAround = await createPostgresRoutineStore(db).create(
       routineInput(world, {
         kind: "look_around",
         sources: [{ id: crypto.randomUUID(), kind: "past_tasks" }],
       }),
     );
+    const readsOnly = {
+      tools: ["mcp__tracker__list"],
+      toolBlocks: {
+        mcp__tracker__create: "look_around",
+        mcp__tracker__delete: "admin",
+      },
+    };
 
     await runs(1, { kind: "routine", id: lookAround.id });
-    expect(await state()).toMatchObject({
-      tools: ["mcp__tracker__list"],
-      toolBlocks: { mcp__tracker__create: "look_around" },
-    });
+    expect(await state()).toMatchObject(readsOnly);
+    // The engine answers between turns, carrying on the turn that ended.
+    await turnsEnd();
+    expect(await state()).toMatchObject(readsOnly);
     await runs(2, agentTurn());
-    expect((await state()).tools).toEqual(["mcp__tracker__list"]);
+    expect(await state()).toMatchObject(readsOnly);
     await runs(3, { kind: "user", id: await person() });
-    expect(await state()).toMatchObject({
+    const persons = {
       tools: ["mcp__tracker__create", "mcp__tracker__list"],
-      toolBlocks: {},
-    });
+      toolBlocks: { mcp__tracker__delete: "admin" },
+    };
+    expect(await state()).toMatchObject(persons);
+    await turnsEnd();
+    expect(await state()).toMatchObject(persons);
   });
 });
 

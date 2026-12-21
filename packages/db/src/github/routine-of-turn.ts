@@ -137,6 +137,46 @@ export async function causeIsLookAround(
 }
 
 /**
+ * Whether an attempt's call reads only now. With a turn running, its cause
+ * says. Between turns the engine still answers (a background task of a turn
+ * ended), which carries on the turn this attempt ended last; an attempt that
+ * has ended none carries on the session's last turn that started. A queued
+ * turn has not started and says nothing yet.
+ */
+export async function attemptReadsOnly(
+  db: Database,
+  input: {
+    sessionId: string;
+    attemptId: string;
+    agentId: string;
+    /** The running turn's cause; undefined when no turn is running. */
+    running: TurnCause | null | undefined;
+  },
+): Promise<boolean> {
+  if (input.running !== undefined) {
+    return causeIsLookAround(db, input.running, input.agentId);
+  }
+  const last = (where: SQL | undefined) =>
+    db
+      .select({ sequence: turns.sequence })
+      .from(turns)
+      .where(and(eq(turns.sessionId, input.sessionId), where))
+      .orderBy(sql`${turns.sequence} DESC`)
+      .limit(1);
+  const [own] = await last(eq(turns.attemptId, input.attemptId));
+  const turn = own ?? (await last(ne(turns.status, "queued")))[0];
+  if (turn === undefined) return false;
+  return causeIsLookAround(
+    db,
+    await causeOfTurn(db, {
+      sessionId: input.sessionId,
+      turn: { sequence: turn.sequence },
+    }),
+    input.agentId,
+  );
+}
+
+/**
  * In SQL: whether the turn at `sequence` of the session is, or carries on,
  * work of one of the agent's routines. The answer `causeOfTurn` gives: a
  * follow-up's root, else the last input at or before the turn that was not
