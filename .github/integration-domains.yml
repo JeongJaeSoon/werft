@@ -453,6 +453,7 @@ domains:
       - packages/testkit/src/busy-answers.
       - packages/testkit/src/fakes/anthropic.
       - packages/testkit/src/fakes/bucket.
+      - packages/testkit/src/fakes/contracts.
       - packages/testkit/src/fakes/github.
       - packages/testkit/src/fakes/latency.
       - packages/testkit/src/property.
