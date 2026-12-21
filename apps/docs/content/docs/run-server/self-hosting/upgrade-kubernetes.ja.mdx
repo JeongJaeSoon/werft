@@ -228,6 +228,15 @@ scheduler は、worker が終了して 24 時間を過ぎた開いているセ�
 
 `v0.6.15` から、権限判定・ツール監査・拒否されたアドレスは、保存期間が過ぎても削除されません([単一サーバーアップグレードの該当リリースの節](/run-server/self-hosting/upgrade-compose#감사-기록을-보존-기간-뒤에도-지우지-않는-릴리스))。migrate Job が終わると、前のリリースの reconciler は拒否アドレスの削除で権限エラー(`42501`)を受けてその pass を失敗として終えるため unhealthy になり、失敗が 3 回続くとコンテナが終了して再起動します。その間、Web セッションの削除、コピーされたセッション変数の値の消去、セッションの整理、exchange と budget の精算などの整理が先送りされます。失われるものはなく、新しい reconciler が続きを行います。そのため、migrate Job のあと、制御プレーンの rollout(reconciler を含む)をすぐに終えます。監査テーブルから削除しないので、データベースとバックアップのサイズも見守ります。
 
+### 会話ランタイムがサービスアカウントトークンで登録するリリース [#대화-런타임이-서비스-계정-토큰으로-등록하는-릴리스]
+
+`conversationRuntime.enabled: true` の設置では、このリリースの chart はランタイムが起動時に api へ登録して自分用の bearer を受け取るようにする（[設定リファレンスの登録](/run-server/self-hosting/reference/configuration#대화-런타임)）。有効にしていない設置では何も変わらない。上の手順の順序が、すでに api（制御プレーン）をランタイムより先に上げる。
+
+- chart が新しく作るもの: ランタイム専用の ServiceAccount `<release>-conversation-runtime`、ランタイム Pod のトークンボリューム（audience `werft-conversation-runtime`、有効期限 `3600` 秒、kubelet が差し替える）、api Pod の自分のアカウントトークンとクラスタ CA のボリューム。どちらの Pod もデフォルトのトークン付与は切ったままにする。ランタイムが release ネームスペースで使っていた `<release>-worker` ServiceAccount は作らなくなる。
+- 新しい Role はない。api は自分のトークンでクラスタの署名鍵（`/openid/v1/jwks`）を読むので、サービスアカウントがそのアドレスを読める必要がある（既定の設定では読める）。Kubernetes `1.21` 以上が必要。
+- Secret の `CONVERSATION_RUNTIME_TOKEN` はこのリリースでもそのまま残す。api はこの値があるときだけランタイム用ルートを開く。ランタイムの Pod はこの値がなくても起動し、登録を知らない古い api に対してだけ使う。次のリリースで外す。
+- 戻すときに消すものはない。前の chart のランタイムは `<release>-worker` アカウントと `CONVERSATION_RUNTIME_TOKEN` で動く。
+
 ### ノードを空にするときに実行中の turn を守る [#노드를-비울-때-도는-turn-지키기]
 
 既定（`scheduler.workerDisruptionBudget.enabled: false`）では chart は worker 用の PodDisruptionBudget を作らないため、`kubectl drain` は worker Pod を退避させ（コントローラのない Pod なので、値にかかわらず `--force` が必要です）、実行中の turn は上の表のとおり最新 checkpoint から再開します。実行中の turn を途切れさせたくないときは値を `true` にします。chart が、worker Pod を一つも退避させない PodDisruptionBudget を一つ追加します。

@@ -132,6 +132,16 @@ For releases up through `v0.6.13`, follow the corresponding version sections in 
 <a id="v0615로-올릴-때" />
 ### Upgrading to `v0.6.15`
 
+<a id="대화-런타임이-등록으로-bearer를-받는-릴리스" />
+#### The release where the conversation runtime gets its bearer by enrolling
+
+From this release the conversation runtime enrols with the api as it starts and gets a bearer of its own. `CONVERSATION_RUNTIME_TOKEN` stays on the api and the runtime in this release and is removed in the next. An installation that does not run the conversation runtime sees no change.
+
+- **Upgrade the api before the runtime.** Against an older api that does not know enrolment, the runtime runs on `CONVERSATION_RUNTIME_TOKEN` and writes one warning line.
+- **With `infra/compose.conversation-runtime.yml` there is nothing to do.** That file creates the memory volume `conversation-runtime-enroll` and mounts it on the api at `/run/werft-conversation-runtime` and on the runtime at the same path, read-only. In a compose file of your own, mount the same volume (`type: tmpfs`, `o: uid=1000,gid=1000,mode=0700`) on these two services only, and give the runtime `depends_on: api: condition: service_healthy`. Any other service that mounts it could enrol as the runtime.
+- Without the volume the api opens no enrolment socket and the runtime runs on `CONVERSATION_RUNTIME_TOKEN`.
+- There is nothing to delete when rolling back. The earlier release does not know enrolment and runs on `CONVERSATION_RUNTIME_TOKEN`.
+
 <a id="작업자가-떠난-지-24시간-지난-세션의-작업-공간을-지우는-릴리스" />
 #### The release that removes the workspace of a session its worker left 24 hours ago
 
