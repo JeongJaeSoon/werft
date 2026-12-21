@@ -208,7 +208,7 @@ EOF
   kubectl -n kube-system rollout status ds/tun-device-plugin --timeout=300s
   local i
   for ((i = 0; i < 30; i++)); do
-    [ "$(kubectl get node -o jsonpath='{.items[0].status.allocatable.squat\.ai/tun}')" = "4" ] && break
+    [ "$(kubectl get node -o jsonpath='{.items[0].status.allocatable.devic\.es/tun}')" = "4" ] && break
     sleep 5
   done
   kubectl get node -o jsonpath='{.items[0].status.allocatable}'
@@ -243,7 +243,7 @@ spec:
           done
       securityContext: {"runAsNonRoot": true, "runAsUser": 1000, "runAsGroup": 1000, "allowPrivilegeEscalation": true, "capabilities": {"drop": ["ALL"], "add": ["SETUID", "SETGID"]}, "seccompProfile": $2}
       resources:
-        limits: {squat.ai/tun: "1"}
+        limits: {devic.es/tun: "1"}
 EOF
   kubectl wait pod/"$1" --for=jsonpath='{.status.phase}'=Succeeded --timeout=300s || true
   echo "== $1 (seccompProfile: $2)"
