@@ -11,9 +11,7 @@ import {
   createAuthorizationPolicy,
   createPendingRequestService,
   createPushRequestService,
-  createWorkerGateway,
   payloadHash,
-  type SessionCatalog,
   SessionServiceError,
   type WorkerGateway,
   WorkerGatewayError,
@@ -38,7 +36,6 @@ import {
   createSessionUnitOfWorkWithoutSurface as createPostgresSessionUnitOfWork,
   createPostgresTurnInterrupts,
   createPostgresWorkerPendingStore,
-  createPostgresWorkerUnitOfWork,
 } from "./index.ts";
 import * as schema from "./schema.ts";
 import {
@@ -54,40 +51,23 @@ import {
 } from "./schema.ts";
 import { reconcileExpiredLeases } from "./sessions/lease-reconcile.ts";
 import { announceLapsedInputWaits } from "./sessions/session-events.ts";
-import { confirmExecutionGone, launchSession } from "./testing/launches.ts";
 import {
-  fixtureRelease,
+  deliverTurn,
+  TEST_WORKER_OPTIONS,
+  testWorkerGateway,
+} from "./testing/gateway.ts";
+import { confirmExecutionGone } from "./testing/launches.ts";
+import { claimLaunch, partitionedSession } from "./testing/sessions.ts";
+import {
   makeFixtureRelease,
-  TEST_MODEL,
-  testSessionCatalog,
+  sampleAppSessionCatalog,
 } from "./testing/spec-pins.ts";
 
 const integration = testDatabaseUrl() ? describe : describe.skip;
 
 const LEASE_TTL_MS = 60_000;
-const bootstrap: WorkerPrincipal = { kind: "bootstrap" };
 const HASH_A = "a".repeat(64);
 const HASH_B = "b".repeat(64);
-
-const catalog: SessionCatalog = testSessionCatalog({
-  provider: {
-    kind: "litellm",
-    endpoint: "https://litellm.invalid",
-    auth: {
-      kind: "api_key",
-      value: "catalog-provider-key",
-      ref: { stored: "connection:test-connection" },
-    },
-  },
-  models: ["claude-sonnet-5"],
-  repositories: {
-    "sample-app": {
-      url: "https://example.invalid/app.git",
-      branch: "main",
-      auth: { kind: "github_app", registered: true },
-    },
-  },
-});
 
 const QUESTION: RegisterPendingRequest["request"] = {
   kind: "question",
@@ -120,20 +100,12 @@ integration("pending requests and answers on PostgreSQL", () => {
     pendingTtlMs?: number | (() => Promise<number>),
     authorization?: ReturnType<typeof createAuthorizationPolicy>,
   ) =>
-    createWorkerGateway({
-      work: createPostgresWorkerUnitOfWork(db),
-      catalog,
+    testWorkerGateway(db, sampleAppSessionCatalog(), {
       ...(authorization === undefined ? {} : { authorization }),
-      checkpoints: {
-        async verify() {
-          return { status: "verified" };
-        },
-      },
       pending: createPostgresWorkerPendingStore(db),
       options: {
-        sessionBudget: { costUsd: 1_000, tokens: null },
+        ...TEST_WORKER_OPTIONS,
         leaseTtlMs: LEASE_TTL_MS,
-        sleep: async () => {},
         ...(pendingTtlMs === undefined ? {} : { pendingTtlMs }),
       },
     });
@@ -166,68 +138,19 @@ integration("pending requests and answers on PostgreSQL", () => {
   };
 
   async function claimAndDeliver(sessionId: string): Promise<Worker> {
-    const l = await launchSession(db, { sessionId });
-    const claimed = await gateway.bootstrapClaim(bootstrap, {
-      execution_id: l.executionId,
-      execution_generation: l.generation,
-      credential: { kind: "launch_nonce", nonce: l.nonce },
-    });
-    const principal: WorkerPrincipal = {
-      kind: "session",
-      attemptId: claimed.attempt_id,
-      sessionId: claimed.session_id,
-      leaseEpoch: claimed.lease_epoch,
-      executionGeneration: claimed.execution_generation,
-      authRevision: claimed.auth_revision,
-    };
-    const scope: WorkerScope = {
-      session_id: claimed.session_id,
-      turn_id: null,
-      attempt_id: claimed.attempt_id,
-      lease_epoch: claimed.lease_epoch,
-      execution_generation: claimed.execution_generation,
-      auth_revision: claimed.auth_revision,
-    };
-    const next = await gateway.nextInput(principal, scope);
-    if (!next.input) throw new Error("no input delivered");
-    return {
-      principal,
-      token: claimed.session_credential,
-      scope: { ...scope, turn_id: next.input.turn_id },
-      executionId: l.executionId,
-    };
+    const { worker } = await claimLaunch(db, gateway, sessionId);
+    const turn_id = await deliverTurn(gateway, worker);
+    return { ...worker, scope: { ...worker.scope, turn_id } };
   }
 
   // A session whose first turn is running on a worker.
   async function runningSession(agentReleaseId?: string) {
     const partition = partitionFor("pending");
     const owner = testCaller(crypto.randomUUID());
-    const accepted = await createPostgresSessionUnitOfWork(
-      db,
-    ).acceptInputAtomic({
-      limits: { storageLimitBytes: 1e15 },
+    const sessionId = await partitionedSession(db, partition, {
       principal: owner,
-      idempotencyKey: crypto.randomUUID(),
-      payloadHash: crypto.randomUUID(),
-      agentReleaseId: agentReleaseId ?? (await fixtureRelease(db)),
-      model: TEST_MODEL,
-      repository: {
-        id: "sample-app",
-        url: "https://example.invalid/app.git",
-        branch: "main",
-      },
-      message: "first input",
+      agentReleaseId,
     });
-    if (accepted.outcome !== "accepted") throw new Error(accepted.outcome);
-    const sessionId = accepted.response.session_id;
-    await db
-      .update(sessions)
-      .set({ partition })
-      .where(eq(sessions.id, sessionId));
-    await db
-      .update(unassignedSessions)
-      .set({ partition })
-      .where(eq(unassignedSessions.sessionId, sessionId));
     const worker = await claimAndDeliver(sessionId);
     expect(worker.scope.session_id).toBe(sessionId);
     return { owner, sessionId, partition, worker };
