@@ -576,6 +576,20 @@ describe("routine store", () => {
     expect(await makerChecked(id)).toBe(true);
   });
 
+  test("a console turn-on counts the maker as asked only when the channel was", async () => {
+    const id = await unasked();
+    for (const asked of [false, true]) {
+      await store.pause(id, "person");
+      await store.moveAudited(
+        world.workspaceId,
+        id,
+        { to: "on", nextRunAt: Date.now() + DAY, makerChecked: asked },
+        audit(),
+      );
+      expect(await makerChecked(id)).toBe(asked);
+    }
+  });
+
   test("a claim marks a maker found there, and pauses for misses on the first time of one not seen", async () => {
     const seen = await unasked();
     const there = await store.claim(
