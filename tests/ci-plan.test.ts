@@ -178,6 +178,7 @@ function plan(
     dropped,
     selected,
     compose_scenes: composeScenes,
+    web_e2e: webE2e,
     ...output
   } = Object.fromEntries(
     written
@@ -197,6 +198,8 @@ function plan(
     selected,
     /** Whether compose-scenes runs: tested on its own, below. */
     composeScenes,
+    /** Whether web-e2e runs: tested on its own, below. */
+    webE2e,
     stdout: result.stdout.toString(),
     stderr: result.stderr.toString(),
   };
@@ -980,6 +983,33 @@ describe("compose-scenes", () => {
       plan(fixture(undefined, ["docs/a.md"]), "workflow_dispatch")
         .composeScenes,
     ).toBe("true");
+  });
+});
+
+describe("web-e2e", () => {
+  test.each([
+    ["apps/web/src/routes/members.tsx", "true"],
+    ["packages/ui/src/a.tsx", "true"],
+    ["packages/react/src/components/a.tsx", "true"],
+    ["tests/web-e2e/console.web.ts", "true"],
+    [".github/workflows/ci.yml", "true"],
+    ["apps/worker/src/a.ts", "false"],
+    ["packages/db/src/a.ts", "false"],
+    ["docs/a.md", "false"],
+  ])("a pull request of %s plans it: %s", (path, planned) => {
+    expect(plan(fixture(undefined, [path])).webE2e).toBe(planned);
+  });
+
+  test("a manual run plans it, an ordinary main push does not", () => {
+    expect(
+      plan(fixture(undefined, ["docs/a.md"]), "workflow_dispatch").webE2e,
+    ).toBe("true");
+    const f = fixture();
+    put(f.repo, "CHANGELOG.md", "# Changelog\n## v0.2.0\n");
+    const base = commit(f.repo);
+    put(f.repo, "apps/web/src/a.ts", "after\n");
+    commit(f.repo);
+    expect(plan(f, "push", base, "main", "tagged").webE2e).toBe("false");
   });
 });
 

@@ -1,0 +1,108 @@
+import { existsSync } from "node:fs";
+import { join, normalize } from "node:path";
+import { type Browser, chromium, type Page, type Route } from "playwright-core";
+import {
+  createDemoFetch,
+  type DemoFixtures,
+} from "../../apps/web/src/demo/fetch.ts";
+import fixtures from "../../apps/web/src/demo/fixtures.json" with {
+  type: "json",
+};
+import { pickBrowserPath } from "../../scripts/verify/browser-path.mjs";
+
+/**
+ * The built console (apps/web/dist, `vite build`) in a real browser against
+ * the demo fixtures: the page's own fetch reaches this server, which answers
+ * reads from apps/web/src/demo/fixtures.json the way the demo build does. A
+ * scene answers what the fixtures cannot (a write, an error, a dropped
+ * connection) with Playwright's `route`, so the fixtures stay as they are.
+ */
+
+const DIST = join(import.meta.dir, "../../apps/web/dist");
+
+export type Console = {
+  readonly url: string;
+  readonly browser: Browser;
+  close(): Promise<void>;
+};
+
+export async function startConsole(): Promise<Console> {
+  if (!existsSync(join(DIST, "index.html"))) {
+    throw new Error(`no build at ${DIST}: run bun run --cwd apps/web build`);
+  }
+  const answer = createDemoFetch(fixtures as DemoFixtures);
+  const server = Bun.serve({
+    port: 0,
+    hostname: "127.0.0.1",
+    // The console's event streams stay open.
+    idleTimeout: 0,
+    async fetch(request) {
+      const url = new URL(request.url);
+      if (url.pathname.startsWith("/v1/")) return answer(request);
+      const path = normalize(join(DIST, url.pathname));
+      if (path.startsWith(DIST) && url.pathname !== "/") {
+        const file = Bun.file(path);
+        if (await file.exists()) return new Response(file);
+      }
+      return new Response(Bun.file(join(DIST, "index.html")));
+    },
+  });
+  // CI hands the pinned headless shell; elsewhere ego lite, never Chrome.
+  const executablePath =
+    process.env.WEB_E2E_BROWSER || pickBrowserPath(undefined);
+  const browser = await chromium.launch({
+    ...(executablePath ? { executablePath } : {}),
+    headless: true,
+  });
+  return {
+    url: `http://127.0.0.1:${server.port}`,
+    browser,
+    async close() {
+      await browser.close();
+      server.stop(true);
+    },
+  };
+}
+
+/** A page of its own context, in English, 1440 wide, traced. */
+export async function openPage(console: Console): Promise<Page> {
+  const context = await console.browser.newContext({
+    locale: "en-US",
+    viewport: { width: 1440, height: 900 },
+  });
+  await context.tracing.start({ screenshots: true, snapshots: true });
+  return context.newPage();
+}
+
+/** Ends a page's context, its trace kept in WEB_E2E_OUT when that is set. */
+export async function closePage(page: Page, name: string) {
+  const out = process.env.WEB_E2E_OUT;
+  await page
+    .context()
+    .tracing.stop(
+      out ? { path: join(out, `${name.replace(/\W+/g, "-")}.zip`) } : {},
+    );
+  await page.context().close();
+}
+
+/** The API's error body. */
+export function apiError(
+  route: Route,
+  status: number,
+  code: string,
+  message = code,
+) {
+  return route.fulfill({
+    status,
+    contentType: "application/json",
+    body: JSON.stringify({
+      error: {
+        code,
+        message,
+        retryable: status >= 500,
+        request_id: "req-web-e2e",
+        details: null,
+      },
+    }),
+  });
+}
