@@ -69,6 +69,7 @@ describe("the route table's lookup", () => {
       // A cache rate that is not a rate.
       { ...one, cacheRead: 0 },
       { ...one, cacheWrite: -1 },
+      { ...one, cacheWriteLong: 0 },
       // A source that is not https, or none.
       { ...one, source: ["http://example.com/pricing"] },
       { ...one, source: [] },
@@ -98,6 +99,7 @@ describe("the route table as read from the pages on 2026-12-18", () => {
         row.output,
         part(row.cacheRead),
         part(row.cacheWrite),
+        part(row.cacheWriteLong),
         row.checked,
       ].join(","),
     );
@@ -141,6 +143,7 @@ describe("the route table as read from the pages on 2026-12-18", () => {
       output: 55,
       cacheRead: 1.1,
       cacheWrite: 13.75,
+      cacheWriteLong: 22,
     });
   });
 
@@ -172,18 +175,20 @@ describe("the route table as read from the pages on 2026-12-18", () => {
       output: 20,
       cacheRead: 0.2,
       cacheWrite: 5,
+      cacheWriteLong: 8,
     });
   });
 
-  test("a Vertex AI row is the Global endpoint's, the five-minute cache write", () => {
+  test("a Vertex AI row is the Global endpoint's, both cache writes", () => {
     expect(ROUTE_ROWS["vertex_ai/claude-sonnet-5-5"]).toEqual({
       source: ["https://cloud.google.com/model-garden/partner-models/pricing"],
       checked: "2026-12-18",
-      note: "Vertex AI Global endpoint, every prompt length at one rate; multi-region and regional endpoints cost 10% more; cache write is the 5-minute rate",
+      note: "Vertex AI Global endpoint, every prompt length at one rate; multi-region and regional endpoints cost 10% more; 5-minute and 1-hour cache writes",
       input: 2,
       output: 10,
       cacheRead: 0.1,
       cacheWrite: 2.5,
+      cacheWriteLong: 4,
     });
   });
 
@@ -248,6 +253,15 @@ describe("a call on a route the route table names", () => {
       call("hostinger_router/gpt-5.2", { cacheReadInputTokens: MILLION })
         .costUsd,
     ).toBeCloseTo(2.1, 9);
+  });
+
+  test("an hour-long write is charged at the row's one-hour rate, else 2.5x input", () => {
+    const hour = {
+      cacheCreationInputTokens: MILLION,
+      cacheCreation1hInputTokens: MILLION,
+    };
+    expect(call("vertex_ai/claude-opus-5", hour).costUsd).toBeCloseTo(10, 9);
+    expect(call("azure/gpt-5.1", hour).costUsd).toBeCloseTo(1.25 * 2.5, 9);
   });
 
   test("is found by its own name only: a gateway's prefix is stripped once, a bare name is no route's", () => {

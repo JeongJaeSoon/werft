@@ -12,8 +12,9 @@
  * is before its first `/`, as for the other tables. A name the Claude or
  * OpenAI table names is priced there first, so it is not repeated here.
  *
- * A cache write is the five-minute rate; a part the page gives no rate for is
- * left out and charged from the input rate, as the snapshot's empty parts are.
+ * `cacheWrite` is the five-minute rate and `cacheWriteLong` the one-hour one;
+ * a part the page gives no rate for is left out and charged from the input
+ * rate, as the snapshot's empty parts are.
  *
  * The rows are checked against `rowsSchema` when the module loads, so a typo
  * that would undercharge (a zero input or output rate) fails the process
@@ -33,6 +34,7 @@ const rowSchema = z.strictObject({
   output: listedUsdPerMtok,
   cacheRead: listedUsdPerMtok.optional(),
   cacheWrite: listedUsdPerMtok.optional(),
+  cacheWriteLong: listedUsdPerMtok.optional(),
 });
 
 const routeRowsSchema = z.record(z.string().min(1), rowSchema);
@@ -42,15 +44,16 @@ export type RouteRow = z.infer<typeof rowSchema>;
 /** USD per million tokens; a part left out has no rate on the page. */
 export type RouteRates = Pick<
   RouteRow,
-  "input" | "output" | "cacheRead" | "cacheWrite"
+  "input" | "output" | "cacheRead" | "cacheWrite" | "cacheWriteLong"
 >;
 
-/** Input, output, then cache read and the five-minute cache write. */
+/** Input, output, then cache read, five-minute and one-hour cache writes. */
 type Parts = [
   input: number,
   output: number,
   cacheRead?: number,
   cacheWrite?: number,
+  cacheWriteLong?: number,
 ];
 
 const CHECKED = "2026-12-18";
@@ -68,7 +71,7 @@ function rows(
 ): Record<string, RouteRow> {
   return Object.fromEntries(
     Object.entries(byName).map(
-      ([name, [input, output, cacheRead, cacheWrite]]) => [
+      ([name, [input, output, cacheRead, cacheWrite, cacheWriteLong]]) => [
         name,
         {
           source: [
@@ -82,6 +85,7 @@ function rows(
           output,
           cacheRead,
           cacheWrite,
+          cacheWriteLong,
         },
       ],
     ),
@@ -119,10 +123,10 @@ export const ROUTE_ROWS: Readonly<Record<string, RouteRow>> = {
       note: "AIHubMix reseller price, the same on its model page and public models API",
     },
     {
-      "aihubmix/claude-fable-5": [11, 55, 1.1, 13.75],
-      "aihubmix/claude-haiku-4-5": [1.1, 5.5, 0.11, 1.375],
-      "aihubmix/claude-opus-5": [5, 25, 0.5, 6.25],
-      "aihubmix/claude-sonnet-5": [2, 10, 0.2, 2.5],
+      "aihubmix/claude-fable-5": [11, 55, 1.1, 13.75, 22],
+      "aihubmix/claude-haiku-4-5": [1.1, 5.5, 0.11, 1.375, 2.2],
+      "aihubmix/claude-opus-5": [5, 25, 0.5, 6.25, 10],
+      "aihubmix/claude-sonnet-5": [2, 10, 0.2, 2.5, 4],
       "aihubmix/gpt-5.3-codex": [1.75, 14, 0.175],
       "aihubmix/gpt-5.4-mini": [0.75, 4.5, 0.075],
       "aihubmix/gpt-5.4-nano": [0.2, 1.25, 0.02],
@@ -168,21 +172,21 @@ export const ROUTE_ROWS: Readonly<Record<string, RouteRow>> = {
       note: FOUNDRY_CLAUDE,
     },
     {
-      "azure_ai/claude-fable-5": [10, 50, 1, 12.5],
-      "azure_ai/claude-fable-5-1": [10, 50, 0.25, 12.5],
-      "azure_ai/claude-fable-5-2": [8, 40, 0.2, 10],
-      "azure_ai/claude-haiku-4-5": [1, 5, 0.1, 1.25],
-      "azure_ai/claude-mythos-5-1": [10, 50, 0.25, 12.5],
-      "azure_ai/claude-mythos-5-2": [8, 40, 0.2, 10],
-      "azure_ai/claude-opus-4-5": [5, 25, 0.5, 6.25],
-      "azure_ai/claude-opus-4-6": [5, 25, 0.5, 6.25],
-      "azure_ai/claude-opus-4-7": [5, 25, 0.5, 6.25],
-      "azure_ai/claude-opus-4-8": [5, 25, 0.5, 6.25],
-      "azure_ai/claude-opus-5": [5, 25, 0.5, 6.25],
-      "azure_ai/claude-opus-5-5": [4, 20, 0.2, 5],
-      "azure_ai/claude-sonnet-4-6": [3, 15, 0.3, 3.75],
-      "azure_ai/claude-sonnet-5": [2, 10, 0.2, 2.5],
-      "azure_ai/claude-sonnet-5-5": [2, 10, 0.1, 2.5],
+      "azure_ai/claude-fable-5": [10, 50, 1, 12.5, 20],
+      "azure_ai/claude-fable-5-1": [10, 50, 0.25, 12.5, 20],
+      "azure_ai/claude-fable-5-2": [8, 40, 0.2, 10, 16],
+      "azure_ai/claude-haiku-4-5": [1, 5, 0.1, 1.25, 2],
+      "azure_ai/claude-mythos-5-1": [10, 50, 0.25, 12.5, 20],
+      "azure_ai/claude-mythos-5-2": [8, 40, 0.2, 10, 16],
+      "azure_ai/claude-opus-4-5": [5, 25, 0.5, 6.25, 10],
+      "azure_ai/claude-opus-4-6": [5, 25, 0.5, 6.25, 10],
+      "azure_ai/claude-opus-4-7": [5, 25, 0.5, 6.25, 10],
+      "azure_ai/claude-opus-4-8": [5, 25, 0.5, 6.25, 10],
+      "azure_ai/claude-opus-5": [5, 25, 0.5, 6.25, 10],
+      "azure_ai/claude-opus-5-5": [4, 20, 0.2, 5, 8],
+      "azure_ai/claude-sonnet-4-6": [3, 15, 0.3, 3.75, 6],
+      "azure_ai/claude-sonnet-5": [2, 10, 0.2, 2.5, 4],
+      "azure_ai/claude-sonnet-5-5": [2, 10, 0.1, 2.5, 4],
     },
   ),
   ...rows(
@@ -250,22 +254,28 @@ export const ROUTE_ROWS: Readonly<Record<string, RouteRow>> = {
   ...rows(
     {
       source: MODEL_GARDEN,
-      note: `${VERTEX_GLOBAL}; cache write is the 5-minute rate`,
+      note: `${VERTEX_GLOBAL}; 5-minute and 1-hour cache writes`,
     },
     {
-      "vertex_ai/claude-fable-5": [10, 50, 1, 12.5],
-      "vertex_ai/claude-fable-5-1": [10, 50, 0.25, 12.5],
-      "vertex_ai/claude-fable-5-2": [8, 40, 0.2, 10],
-      "vertex_ai/claude-haiku-4-5": [1, 5, 0.1, 1.25],
-      "vertex_ai/claude-opus-4-5": [5, 25, 0.5, 6.25],
-      "vertex_ai/claude-opus-4-6": [5, 25, 0.5, 6.25],
-      "vertex_ai/claude-opus-4-7": [5, 25, 0.5, 6.25],
-      "vertex_ai/claude-opus-4-8": [5, 25, 0.5, 6.25],
-      "vertex_ai/claude-opus-5": [5, 25, 0.5, 6.25],
-      "vertex_ai/claude-sonnet-4-6": [3, 15, 0.3, 3.75],
-      "vertex_ai/claude-sonnet-5": [2, 10, 0.2, 2.5],
-      "vertex_ai/claude-sonnet-5-5": [2, 10, 0.1, 2.5],
+      "vertex_ai/claude-fable-5": [10, 50, 1, 12.5, 20],
+      "vertex_ai/claude-fable-5-1": [10, 50, 0.25, 12.5, 20],
+      "vertex_ai/claude-fable-5-2": [8, 40, 0.2, 10, 16],
+      "vertex_ai/claude-haiku-4-5": [1, 5, 0.1, 1.25, 2],
+      "vertex_ai/claude-opus-4-6": [5, 25, 0.5, 6.25, 10],
+      "vertex_ai/claude-opus-4-7": [5, 25, 0.5, 6.25, 10],
+      "vertex_ai/claude-opus-4-8": [5, 25, 0.5, 6.25, 10],
+      "vertex_ai/claude-opus-5": [5, 25, 0.5, 6.25, 10],
+      "vertex_ai/claude-sonnet-4-6": [3, 15, 0.3, 3.75, 6],
+      "vertex_ai/claude-sonnet-5": [2, 10, 0.2, 2.5, 4],
+      "vertex_ai/claude-sonnet-5-5": [2, 10, 0.1, 2.5, 4],
     },
+  ),
+  ...rows(
+    {
+      source: MODEL_GARDEN,
+      note: `${VERTEX_GLOBAL}; the Global table has no 1-hour cache write row, so it is Anthropic's twice the input (the batch row's 5.00 is half of that)`,
+    },
+    { "vertex_ai/claude-opus-4-5": [5, 25, 0.5, 6.25, 10] },
   ),
   ...rows(
     {
@@ -296,8 +306,8 @@ export function routePrices(table: Readonly<Record<string, RouteRow>>) {
     ratesFor(model: string): RouteRates | undefined {
       const found = row(model);
       if (found === undefined) return undefined;
-      const { input, output, cacheRead, cacheWrite } = found;
-      return { input, output, cacheRead, cacheWrite };
+      const { input, output, cacheRead, cacheWrite, cacheWriteLong } = found;
+      return { input, output, cacheRead, cacheWrite, cacheWriteLong };
     },
     names(model: string): boolean {
       return row(model) !== undefined;
