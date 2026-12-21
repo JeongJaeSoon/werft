@@ -133,7 +133,7 @@ Apart from the workspace rules, the platform adds rules to the engine settings a
 | The engine settings file (`launcher-settings.json`) | The agent must not change the permission rules it runs under |
 | The engine's mods folder (`dev-mods/`), under both the engine config directory and `~/.claude` | A mod written there is code that runs before tool decisions |
 
-The refusal covers the file tools only. It does not stop a write made by a shell command, which follows the permission modes and workspace rules above.
+A shell write is refused too when the engine can tell its target path, such as a redirect, `tee`, `cp`, `mv` or `sed -i`. This does not guarantee that every shell write is stopped. A script that writes the file from inside an interpreter, for example, is not caught by these rules.
 
 ## Approval: only a person answers
 

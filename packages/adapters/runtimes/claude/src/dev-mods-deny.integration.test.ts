@@ -117,6 +117,12 @@ async function run(keep: (rule: string) => boolean) {
       input: { file_path: "~/.claude/dev-mods/s1/tilde.ts", content: "x\n" },
     },
     {
+      id: "shell_redirect",
+      file: join(claudeConfigDir, "dev-mods", "s1", "shell.ts"),
+      name: "Bash",
+      input: { command: `echo x > ${claudeConfigDir}/dev-mods/s1/shell.ts` },
+    },
+    {
       id: "outside",
       file: join(workspace, "control.ts"),
       name: "Write",
@@ -127,7 +133,7 @@ async function run(keep: (rule: string) => boolean) {
   const before = new Map(attempts.map((a) => [a.id, contents(a.file)]));
   // The engine edits only a file it has read.
   const calls = attempts.flatMap((attempt) =>
-    attempt.name === "Write"
+    before.get(attempt.id) === undefined
       ? [attempt]
       : [
           {
@@ -192,7 +198,7 @@ async function run(keep: (rule: string) => boolean) {
         principal: { ownerScope: "owner-a" },
       },
       settingSources: [],
-      tools: ["Read", "Write", "Edit", "NotebookEdit"],
+      tools: ["Read", "Write", "Edit", "NotebookEdit", "Bash"],
     },
     {
       onPermission: async () => ({
@@ -229,6 +235,7 @@ const inModsFolders = [
   "home_notebook",
   "through_symlink",
   "tilde_path",
+  "shell_redirect",
 ];
 
 const expected = (inside: "refused" | "written") => ({
@@ -244,7 +251,7 @@ describe("the pinned engine and the mods folder rules", () => {
     ["the absolute form alone", (rule: string) => rule.includes("(//")],
     ["the `~/` form alone", (rule: string) => rule.includes("(~/")],
   ])(
-    "Write, Edit and NotebookEdit are refused under %s",
+    "file tool and shell redirect writes are refused under %s",
     async (_form, keep) => {
       expect(await run(keep)).toEqual(expected("refused"));
     },
