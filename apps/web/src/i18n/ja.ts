@@ -17,6 +17,7 @@ import { agentReleasesJa } from "./agent-releases.ts";
 import { agentRoutinesJa } from "./agent-routines.ts";
 import { agentSettingsJa } from "./agent-settings.ts";
 import { agentSkillsJa } from "./agent-skills.ts";
+import { agentUsageJa } from "./agent-usage.ts";
 import { apiKeysJa } from "./api-keys.ts";
 import { auditLogJa } from "./audit-log.ts";
 import { authJa } from "./auth.ts";
@@ -54,6 +55,7 @@ import { skillRepositoryJa } from "./skill-repository.ts";
 import { skillRepositorySkillsJa } from "./skill-repository-skills.ts";
 import { skillRepositoryWaitJa } from "./skill-repository-wait.ts";
 import { skillReviewJa } from "./skill-review.ts";
+import { slackChannelKindCheckJa } from "./slack-channel-kind-check.ts";
 import { teamBudgetJa } from "./team-budget.ts";
 import { teamsJa } from "./teams.ts";
 import { usageJa } from "./usage.ts";
@@ -483,6 +485,7 @@ export const ja: Record<MessageKey, string> = {
   ...agentOverviewJa,
   ...agentAdminsJa,
   ...agentBudgetJa,
+  ...agentUsageJa,
   ...modelsJa,
   ...settingsJa,
   ...sessionsJa,
@@ -496,6 +499,7 @@ export const ja: Record<MessageKey, string> = {
   ...rosterJa,
   ...executionLimitsJa,
   ...budgetTimeZoneJa,
+  ...slackChannelKindCheckJa,
   ...auditLogJa,
   ...outputsJa,
   ...sessionTaskJa,

@@ -23,6 +23,7 @@ const turn = (
   created_by: null,
   requester: null,
   slack_permalink: null,
+  slack_channel: null,
   source_deleted_at,
   terminal_reason: null,
   prepended_turn_id: null,
@@ -885,5 +886,82 @@ describe("chatItems for a turn a budget refused", () => {
       ["reply", "session.event.error.budgetAccountTeam", false],
       ["reply", "Agent SDK assistant request failed", false],
     ]);
+  });
+});
+
+describe("SessionChat's sides for a person's instruction", async () => {
+  const { QueryClient, QueryClientProvider } = await import(
+    "@tanstack/react-query"
+  );
+  const { renderToStaticMarkup } = await import("react-dom/server");
+  const { WerftProvider } = await import("../provider.tsx");
+  const { SessionChat } = await import("./session-chat.tsx");
+  const VIEWER = "0b1d0c7e-1f27-4a3e-8a8e-9c1b2d3e4f50";
+  const OTHER = "1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d";
+
+  const render = (
+    created_by: TurnSummary["created_by"],
+    viewerUserId: string | undefined,
+    permalink: string | null = null,
+    channel: TurnSummary["channel"] = "slack",
+  ) =>
+    renderToStaticMarkup(
+      <QueryClientProvider client={new QueryClient()}>
+        <WerftProvider
+          client={{} as never}
+          locale="ko"
+          renderLink={({ children }) => <a href="/">{children}</a>}
+        >
+          <SessionChat
+            events={[]}
+            state="open"
+            turns={[
+              {
+                ...turn("1", "결제 점검해줘", null),
+                created_by,
+                channel,
+                slack_permalink: permalink,
+              },
+            ]}
+            viewerUserId={viewerUserId}
+          />
+        </WerftProvider>
+      </QueryClientProvider>,
+    );
+
+  const person = (user_id: string) => ({ user_id, display_name: "김도현" });
+
+  test("the viewer's own turn is on the right, with no channel", () => {
+    const html = render(person(VIEWER), VIEWER);
+    expect(html).toContain('data-side="self"');
+    expect(html).not.toContain("Slack");
+  });
+
+  test("another person's turn is on the left with their name and channel", () => {
+    const html = render(person(OTHER), VIEWER);
+    expect(html).toContain('data-side="other"');
+    expect(html).toContain("김도현");
+    expect(html).toContain("Slack");
+  });
+
+  test("an unknown viewer claims no turn", () => {
+    expect(render(person(VIEWER), undefined)).toContain('data-side="other"');
+  });
+
+  test("a turn with no recorded sender is not the viewer's", () => {
+    const html = render(null, VIEWER);
+    expect(html).toContain('data-side="other"');
+    expect(html).toContain("Slack");
+  });
+
+  test("no viewer and no recorded sender do not match each other", () => {
+    expect(render(null, undefined)).toContain('data-side="other"');
+  });
+
+  test("another person's turn with no channel names no source", () => {
+    const html = render(person(OTHER), VIEWER, null, null);
+    expect(html).toContain('data-side="other"');
+    expect(html).not.toContain("session.channel");
+    expect(html).not.toContain("Slack");
   });
 });

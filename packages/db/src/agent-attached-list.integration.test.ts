@@ -343,8 +343,12 @@ integration("an agent session's own attached list on PostgreSQL", () => {
     const read = async (s: typeof own) => ({
       gate: (await createPostgresGitHubGateStore(db).context(s.sessionId))
         ?.policy.settings,
-      mcp: (await createPostgresGitHubMcpStore(db).sessionState(s.sessionId))
-        ?.github,
+      mcp: (
+        await createPostgresGitHubMcpStore(db).sessionState(
+          s.sessionId,
+          "attempt-no-turn-runs",
+        )
+      )?.github,
       push: (
         await createPostgresPushRequests(db).findSession(
           s.workspaceId,

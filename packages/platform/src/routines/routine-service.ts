@@ -6,6 +6,7 @@ import type {
   LookAroundSource,
   PreviewRoutineRequest,
   Routine,
+  RoutineAllowed,
   RoutineCounts,
   RoutineDetail,
   RoutineReceiptResponse,
@@ -28,6 +29,7 @@ import {
 import type { AgentWorkspaceMcpStore } from "../extensions/ports/agent-workspace-mcp-store.ts";
 import type { AgentGitHubStore } from "../github/ports/agent-github-store.ts";
 import { payloadHash } from "../payload-hash.ts";
+import type { ChannelMemberCheckable } from "../surface/ports/channel-member-checkable.ts";
 import type {
   SurfaceBindingLookup,
   SurfaceBindingRecord,
@@ -152,8 +154,11 @@ function routineView(routine: RoutineRecord, readable: boolean): Routine {
 /**
  * Routines from the console. Making one is judged as a start in its channel;
  * stopping one is also for those with `routine.manage` on its agent and the
- * person who made it, who need no channel; turning one on again and deleting
- * it are for those with `routine.manage` and the person who made it. Reading,
+ * person who made it, who need no channel; turning one on again is for those
+ * with `routine.manage` and for its maker while they may still start work in
+ * its channel; deleting it is for those with `routine.manage` and its maker.
+ * In a private channel only one who is in it makes one, or turns their own on
+ * again. Its runs go on when its maker leaves. Reading,
  * instructions included, is for whoever sees the agent. A look-around
  * routine is made only by whoever also sees the agent, and watches only what
  * the agent may read when it is made: a repository its GitHub settings turn
@@ -166,6 +171,10 @@ export function createRoutineService(deps: {
   github: Pick<AgentGitHubStore, "enabled" | "settings">;
   workspaceMcp: Pick<AgentWorkspaceMcpStore, "list">;
   threads: RoutineThreadFinder;
+  members: Pick<
+    ChannelMemberCheckable,
+    "answerMembership" | "cachedMembership"
+  >;
   now?: () => number;
 }) {
   const { authorization, store, bindings, github, workspaceMcp } = deps;
@@ -183,6 +192,61 @@ export function createRoutineService(deps: {
       id: agentId,
     });
     return (routine: RoutineRecord) => routineView(routine, readable);
+  };
+
+  /**
+   * What the caller may do to a routine, with the judgements pause, resume
+   * and remove make, but for one: the private channel's member list is only
+   * read as cached, so a list never waits on Slack, and `resume` then decides.
+   */
+  const allowedFor = async (caller: Caller, agentId: string) => {
+    const manager = await manages(caller, agentId);
+    const channels = new Map<string, Promise<SurfaceBindingRecord | null>>();
+    /** The routine's live channel, when the caller may start work there. */
+    const startableIn = (routine: RoutineRecord) => {
+      const key = `${routine.installationId} ${routine.channelId}`;
+      let known = channels.get(key);
+      if (known === undefined) {
+        known = bindings
+          .findLiveSlackChannel(routine.installationId, routine.channelId)
+          .then(async (binding) =>
+            binding !== null &&
+            (await wouldAllow(authorization, caller, "session.submit", {
+              kind: "surface_binding",
+              id: binding.id,
+            }))
+              ? binding
+              : null,
+          );
+        channels.set(key, known);
+      }
+      return known;
+    };
+    const makerMayResume = async (routine: RoutineRecord) => {
+      const userId = personOf(caller);
+      if (userId === null || userId !== routine.createdByUserId) return false;
+      const binding = await startableIn(routine);
+      if (binding === null || binding.agentId.toLowerCase() !== agentId) {
+        return false;
+      }
+      return (
+        binding.channelKind !== "private_channel" ||
+        (await deps.members.cachedMembership({
+          workspaceId: caller.ownerId,
+          agentId,
+          channelId: routine.channelId,
+          userId,
+        })) !== "not_member"
+      );
+    };
+    return async (routine: RoutineRecord): Promise<RoutineAllowed> => {
+      const owner = manager || madeBy(caller, routine);
+      return {
+        pause: owner || (await startableIn(routine)) !== null,
+        resume: manager || (await makerMayResume(routine)),
+        delete: owner,
+      };
+    };
   };
 
   const countsOf = (
@@ -227,6 +291,47 @@ export function createRoutineService(deps: {
       channelId: binding.channelId,
       binding,
     };
+  };
+
+  /**
+   * A private channel's routine posts there whether or not its maker stays,
+   * so only one who is in it turns it on.
+   */
+  const requireInPrivateChannel = async (
+    caller: Caller,
+    binding: SurfaceBindingRecord,
+  ) => {
+    if (
+      binding.channelKind !== "private_channel" ||
+      binding.channelId === null
+    ) {
+      return;
+    }
+    const userId = personOf(caller);
+    const answer =
+      userId === null
+        ? "not_member"
+        : await deps.members.answerMembership({
+            workspaceId: caller.ownerId,
+            agentId: binding.agentId,
+            channelId: binding.channelId,
+            userId,
+          });
+    if (answer === "unconfirmed") {
+      throw new SessionServiceError(
+        "BACKEND_UNAVAILABLE",
+        "Slack could not say whether you are in the channel, retry later",
+        { afterSeconds: 1 },
+      );
+    }
+    if (answer !== "member") {
+      throw new SessionServiceError(
+        "FORBIDDEN",
+        "Only a member of the private channel turns a routine on there",
+        undefined,
+        { reason_code: "not_channel_member" },
+      );
+    }
   };
 
   /** Catalog ids of the repositories the agent may read now; none while its GitHub is off. */
@@ -381,6 +486,39 @@ export function createRoutineService(deps: {
       });
     });
 
+  /** Whether the routine's channel was asked about, which a live binding does. */
+  const requireToResume = async (caller: Caller, routine: RoutineRecord) => {
+    let asked = false;
+    await unlessUnseen(caller, routine.agentId, async () => {
+      const found = await bindings.findLiveSlackChannel(
+        routine.installationId,
+        routine.channelId,
+      );
+      const live =
+        found?.agentId.toLowerCase() === routine.agentId.toLowerCase()
+          ? found
+          : null;
+      if (
+        live !== null &&
+        madeBy(caller, routine) &&
+        !(await manages(caller, routine.agentId))
+      ) {
+        await requirePermitted(authorization, caller, "session.submit", {
+          kind: "surface_binding",
+          id: live.id,
+        });
+      } else {
+        await requirePermitted(authorization, caller, "routine.manage", {
+          kind: "agent",
+          id: routine.agentId,
+        });
+      }
+      if (live !== null) await requireInPrivateChannel(caller, live);
+      asked = live !== null;
+    });
+    return asked;
+  };
+
   const audit = (caller: Caller) => ({
     principal: caller,
     receiptId: crypto.randomUUID(),
@@ -398,7 +536,16 @@ export function createRoutineService(deps: {
       });
       const routines = await store.list(caller.ownerId, agentId);
       const view = await viewFor(caller, agentId);
-      return { items: routines.map(view), ...countsOf(routines) };
+      const allowed = await allowedFor(caller, agentId);
+      return {
+        items: await Promise.all(
+          routines.map(async (routine) => ({
+            ...view(routine),
+            allowed: await allowed(routine),
+          })),
+        ),
+        ...countsOf(routines),
+      };
     },
 
     /** The counts making this routine would show; saves nothing. */
@@ -430,6 +577,7 @@ export function createRoutineService(deps: {
           id: agentId,
         });
       }
+      await requireInPrivateChannel(caller, place.binding);
       if (body.thread_ts !== null) {
         const thread = await deps.threads.find({
           workspaceId: caller.ownerId,
@@ -517,8 +665,9 @@ export function createRoutineService(deps: {
         size: query.limit,
       });
       const view = await viewFor(caller, routine.agentId);
+      const allowed = await allowedFor(caller, routine.agentId);
       return {
-        routine: view(routine),
+        routine: { ...view(routine), allowed: await allowed(routine) },
         runs: page.runs.map((run) => ({
           id: run.id,
           scheduled_at: iso(run.scheduledAt),
@@ -533,11 +682,9 @@ export function createRoutineService(deps: {
             nowTokens: run.sessionTokensNow,
           }),
           paused_for_tokens: run.pausedForTokens,
+          paused_for_input: run.pausedForInput,
           ended_at: run.endedAt === null ? null : iso(run.endedAt),
-          github_write_blocked_at:
-            run.githubWriteBlockedAt === null
-              ? null
-              : iso(run.githubWriteBlockedAt),
+          github_write_blocked_at: null,
         })),
         next_cursor: page.nextCursor,
       };
@@ -578,12 +725,16 @@ export function createRoutineService(deps: {
       routineId: string,
     ): Promise<RoutineReceiptResponse> {
       const routine = await liveRoutine(caller, routineId);
-      await requireOwnerOrManager(caller, routine);
+      const makerChecked = await requireToResume(caller, routine);
       const next = nextRunAt(routine.schedule, routine.timeZone, now());
       if (next === null) {
         throw badRequest("no_run_left", "The schedule's one run is past");
       }
-      return moved(caller, routine, { to: "on", nextRunAt: next });
+      return moved(caller, routine, {
+        to: "on",
+        nextRunAt: next,
+        makerChecked,
+      });
     },
 
     async remove(
@@ -606,7 +757,9 @@ export function createRoutineService(deps: {
   async function moved(
     caller: Caller,
     routine: RoutineRecord,
-    move: { to: "paused" } | { to: "on"; nextRunAt: number | null },
+    move:
+      | { to: "paused" }
+      | { to: "on"; nextRunAt: number | null; makerChecked: boolean },
   ): Promise<RoutineReceiptResponse> {
     const result = await store.moveAudited(
       caller.ownerId,

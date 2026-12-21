@@ -1,6 +1,10 @@
 import { z } from "zod";
 import { costUsdSchema } from "../domain/cost.ts";
-import { AGENT_DESCRIPTION_MAX_LENGTH } from "../shared/agent-card.ts";
+import {
+  AGENT_DESCRIPTION_MAX_LENGTH,
+  AGENT_SAVE_WARNING_VALUES,
+  REPOSITORY_INSTRUCTIONS_WARN_LENGTH,
+} from "../shared/agent-card.ts";
 import {
   agentIdSchema,
   agentReleaseIdSchema,
@@ -27,7 +31,7 @@ import {
   mcpServerIdSchema,
 } from "./card.ts";
 import { agentGitHubInputSchema } from "./github-policy.ts";
-import { securityLevelSchema } from "./isolation.ts";
+import { dockerPolicySchema, securityLevelSchema } from "./isolation.ts";
 import {
   agentReleaseSchema,
   releaseLabelSchema,
@@ -36,6 +40,10 @@ import {
 
 export {
   AGENT_DESCRIPTION_MAX_LENGTH,
+  AGENT_SAVE_WARNING_VALUES,
+  type AgentSaveWarning,
+  agentsMdSchema,
+  agentsMdWarnings,
   CARD_LEGACY_INSTRUCTIONS_MAX_LENGTH,
   REPOSITORY_INSTRUCTIONS_MAX_BYTES,
   REPOSITORY_INSTRUCTIONS_WARN_LENGTH,
@@ -150,6 +158,8 @@ export const agentSchema = z
     packages_enabled: z.boolean(),
     /** The fence the agent's workers run inside; PATCH changes it, no release is made. */
     security_level: securityLevelSchema,
+    /** `repository` follows the attached repository's file; `blocked` always wins. PATCH changes it, no release is made. A reader of an older api, which sends none, sees `repository`. */
+    docker_policy: dockerPolicySchema.default("repository"),
     /** One-to-one conversations, on the web and in Slack DMs; applies at once. */
     dm_enabled: z.boolean(),
     /**
@@ -200,7 +210,8 @@ export const agentIdParamsSchema = z.object({ id: agentIdSchema });
  * What a card does when it runs: the card without the fields no run reads
  * (`role`, `instructions`), with `model` set to the model it runs as. Two
  * saves with the same key change nothing a session sees, whichever card
- * version they were saved as.
+ * version they were saved as. `agents_md` is in it: an edit to it alone is
+ * a new release.
  */
 export function behaviorKey(
   card: AgentCard,
@@ -293,7 +304,16 @@ export const saveReleaseSchema = z
   .strict();
 
 export const saveAgentResponseSchema = agentDetailSchema
-  .extend({ release: saveReleaseSchema })
+  .extend({
+    release: saveReleaseSchema,
+    warnings: z
+      .array(z.enum(AGENT_SAVE_WARNING_VALUES))
+      .min(1)
+      .optional()
+      .meta({
+        description: `What the save stored but warns about; absent when nothing is. \`agents_md_long\`: the card sent has \`agents_md\` longer than ${REPOSITORY_INSTRUCTIONS_WARN_LENGTH} characters, which every run of the agent pays for. Absent from a server older than the field.`,
+      }),
+  })
   .strict();
 
 export const deleteAgentResponseSchema = z
@@ -331,7 +351,10 @@ export const agentSummarySchema = z
         version_no: z.number().int().positive(),
         /** Null for a card without one; the agent's `description` replaces it. */
         role: z.string().min(1).max(200).nullable(),
-        /** The first AGENT_SUMMARY_INSTRUCTIONS_MAX characters, or null. */
+        /**
+         * The first AGENT_SUMMARY_INSTRUCTIONS_MAX characters of `agents_md`,
+         * else of a legacy `instructions`, or null.
+         */
         instructions: z
           .string()
           .min(1)
@@ -539,6 +562,10 @@ export const countAgentsResponseSchema = z.object({
         description:
           "How many of `all` no one live administers now (`ownerless` true).",
       }),
+      slack_installed: agentCountSchema.optional().meta({
+        description:
+          "How many of `all`, archived ones aside, have their Slack app installed now, a hand-made app included: those whose summary `channels` has `slack`. Absent from a server older than the field.",
+      }),
     })
     .strict(),
 });
@@ -585,6 +612,8 @@ export const updateAgentRequestSchema = z
     packages_enabled: z.boolean().optional(),
     /** Row only, no release. `highest` is refused where the installation has no runtime for it (`isolation_level_unavailable`) unless it is the agent's own; `standard` is always accepted. */
     security_level: securityLevelSchema.optional(),
+    /** Row only, no release. `blocked` stops Docker for the agent whatever its repository's file says. */
+    docker_policy: dockerPolicySchema.optional(),
     card: agentCardRequestSchema.optional(),
     /** Absent: the connection the agent's draft names, else the one it runs on. */
     connection_id: z.string().min(1).max(128).optional(),

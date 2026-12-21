@@ -23,7 +23,7 @@ import {
 import {
   type MockSlackOidc,
   startMockSlackOidc,
-} from "@werft-ai/testkit/mock-slack-oidc";
+} from "@werft-ai/testkit/fakes/slack-oidc";
 import { errorOf } from "../../../testing/api-error.ts";
 import type { SlackOidcConfig } from "../../../wiring/chat-slack.ts";
 import {

@@ -3,11 +3,13 @@ import {
   type ReceiptActor,
   type ReleaseInstructions,
   type RuntimeKind,
+  SECRET_LINES_MAX,
 } from "@werft-ai/contracts";
 import {
   type CommittedTree,
   namedCommittedInstructions,
 } from "@werft-ai/runtime-core";
+import { secretLikeLines } from "@werft-ai/system";
 
 type ReadFailure = Extract<
   ReleaseInstructions,
@@ -112,6 +114,10 @@ export async function snapshotReleaseInstructions(
         });
       case "text": {
         const bytes = encoder.encode(found.text).length;
+        const secretLines = secretLikeLines(found.text).slice(
+          0,
+          SECRET_LINES_MAX,
+        );
         return {
           snapshot: {
             kind: "text",
@@ -121,6 +127,7 @@ export async function snapshotReleaseInstructions(
             text: cutToBytes(found.text, JUDGMENT_INSTRUCTIONS_MAX_BYTES),
             bytes,
             truncated: bytes > JUDGMENT_INSTRUCTIONS_MAX_BYTES,
+            ...(secretLines.length > 0 && { secret_lines: secretLines }),
           },
           length: found.text.length,
         };

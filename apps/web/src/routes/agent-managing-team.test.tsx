@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, test } from "bun:test";
 import type { AgentAdminsView, AuthMeResponse } from "@werft-ai/contracts";
 import { setupUser } from "@werft-ai/ui/test-support/dom";
+import { inTimeZone } from "@werft-ai/ui/test-support/time-zone";
 import {
   AGENT_ID,
   agentServer,
@@ -16,7 +17,7 @@ import {
 } from "../test-support/fake-api.ts";
 import { appHarness } from "../test-support/render-app.tsx";
 
-const { act, renderAt, screen, waitFor, within } = await appHarness();
+const { act, cleanup, renderAt, screen, waitFor, within } = await appHarness();
 
 // The words of the floating toast, once it has any.
 const toast = () =>
@@ -229,6 +230,43 @@ describe("관리자 탭의 담당 팀", () => {
     );
     expect(row("영업").textContent).not.toContain("담당 팀이기도 합니다");
     expect(row("Owner").textContent).not.toContain("담당 팀이기도 합니다");
+  });
+
+  test("관리자가 된 날은 브라우저 시간대의 날로 적는다", async () => {
+    const server = await managedServer();
+    const routes = {
+      ...meAs(me()),
+      ...server.routes,
+      [`GET /v1/agents/${AGENT_ID}/admins`]: () =>
+        json(
+          200,
+          adminsOf({
+            users: [
+              {
+                user_id: USER_ID,
+                email: "owner@example.com",
+                display_name: "Owner",
+                created_by: USER_ID,
+                created_at: AT,
+              },
+            ],
+            teams: [],
+          }),
+        ),
+    };
+    const sinceIn = async (zone: string) =>
+      inTimeZone(zone, async () => {
+        renderAt(ADMINS_TAB, routes);
+        const list = await screen.findByRole("list", {
+          name: "에이전트 관리자",
+        });
+        const text = within(list).getByText("Owner").closest("li")?.textContent;
+        cleanup();
+        return text;
+      });
+    // AT is 09:00 on 10-01 in Seoul and 20:00 on 09-30 in New York.
+    expect(await sinceIn("Asia/Seoul")).toContain("10/01부터 관리자");
+    expect(await sinceIn("America/New_York")).toContain("09/30부터 관리자");
   });
 
   test("담당 팀에 활성 구성원이 없으면 그렇다고 알린다", async () => {

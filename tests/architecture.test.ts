@@ -3401,6 +3401,7 @@ describe("architecture", () => {
         "@werft-ai/contracts",
         "@werft-ai/runtime-core",
         "@werft-ai/system",
+        "yaml",
         "zod",
       ),
     ],

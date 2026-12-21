@@ -35,9 +35,16 @@ import {
 } from "../api/catalog-config.ts";
 import { slackApiUrlFrom } from "../api/slack-config.ts";
 import {
+  type BindingKind,
+  followChannelKind,
+  KEY_MISMATCH,
+  NOT_INSTALLED,
+  noInstallKind,
+  slackChannelKindOf,
+} from "../wiring/channel-kind-sweep.ts";
+import {
   agentSlackBotToken,
   createSlackBotApi,
-  createSlackChannelKinds,
   readChannelMemberPages,
 } from "../wiring/chat-slack.ts";
 import { readArgs, UNREADABLE_ARGS, withUsage } from "./cli-args.ts";
@@ -154,15 +161,6 @@ export type PrivateChannelSessionsIo = DatabaseCommandIo & {
   logger?: PrivateChannelSessionsLogger;
 };
 
-/**
- * Why a channel went unread when the stored bot token does not open: the
- * command's master key is not the one the API sealed it with.
- */
-const KEY_MISMATCH = "master_key_mismatch";
-
-/** Why a channel went unread when its agent has no Slack install. */
-const NOT_INSTALLED = "SLACK_NOT_INSTALLED";
-
 const SAFE_NAME = /^[A-Za-z0-9_]{1,64}$/;
 
 /**
@@ -186,17 +184,6 @@ function memberReasonOf(error: unknown): string {
   return `exception:${SAFE_NAME.test(name) ? name : "Error"}`;
 }
 
-type BindingKind = "public_channel" | "private_channel" | "unknown";
-
-const bindingKindOf = async (
-  read: () => Promise<ChannelKindNow | null>,
-): Promise<BindingKind> => (await read()) ?? "unknown";
-
-// Without Slack only narrowing is safe: a public binding may be stale, and
-// a session widened on it would already have been seen.
-const noInstallKind = (kind: BindingKind): ChannelKindNow | null =>
-  kind === "public_channel" ? null : "private_channel";
-
 /** The Slack the command asks in production: the agent's own app. */
 export function slackOfAgents(deps: {
   apps: Pick<SurfaceAppLookup, "findForAgent">;
@@ -204,24 +191,8 @@ export function slackOfAgents(deps: {
   api: ReturnType<typeof createSlackBotApi>;
 }): PrivateChannelSlack {
   const { apps, secrets, api } = deps;
-  const kinds = createSlackChannelKinds({ apps, secrets, slack: api });
   return {
-    async kindOf(place) {
-      try {
-        const kind = await kinds.kindOf(
-          place.workspaceId,
-          place.agentId,
-          place.channelId,
-        );
-        return kind === "dm" ? { unconfirmed: "dm" } : { kind };
-      } catch (error) {
-        if (error instanceof SecretDecryptError) {
-          return { unconfirmed: KEY_MISMATCH };
-        }
-        const code = (error as { code?: unknown }).code;
-        return { unconfirmed: typeof code === "string" ? code : "failed" };
-      }
-    },
+    kindOf: slackChannelKindOf(deps),
     async memberIds(place) {
       try {
         const token = await agentSlackBotToken(
@@ -386,46 +357,30 @@ async function run(
   for (const place of places) {
     const ids = { agent_id: place.agentId, channel_id: place.channelId };
     if (command.command === "apply") {
-      let reason = "failed";
-      let bound: BindingKind = "unknown";
       let members: MemberRead | null = null;
-      // Asked inside the move, after its lock on the channel: a binding
-      // changed meanwhile is read as it is now.
-      const changed = await bindings.channelKindChanged(
-        place,
-        async (inside) => {
-          const now = await slack.kindOf(place);
-          if ("kind" in now) {
-            // Read before the sessions are locked, for who loses them.
-            if (now.kind === "private_channel") {
-              members = await readMembers(slack, place, logger);
-            }
-            return now.kind;
-          }
-          reason = now.unconfirmed;
-          if (reason !== NOT_INSTALLED) return null;
-          bound = await bindingKindOf(inside.bindingKind);
-          return noInstallKind(bound);
+      const {
+        changed,
+        unconfirmed,
+        noInstall: bound,
+      } = await followChannelKind(bindings, place, {
+        kindOf: (asked) => slack.kindOf(asked),
+        // For who loses the sessions.
+        onPrivate: async () => {
+          members = await readMembers(slack, place, logger);
         },
-        {
-          ref: { run_id: runId },
-          reason: "operator_private_channel_migration",
-          by: "operator_cli",
-          noInstall: () => reason === NOT_INSTALLED,
-          peopleLosing: async (tx, ids) =>
-            reason === NOT_INSTALLED
-              ? null
-              : (await peopleLosing(tx as Database, place, ids, members))
-                  .losing,
-        },
-      );
-      if (reason === NOT_INSTALLED) {
+        ref: { run_id: runId },
+        reason: "operator_private_channel_migration",
+        by: "operator_cli",
+        peopleLosing: async (tx, ids) =>
+          (await peopleLosing(tx as Database, place, ids, members)).losing,
+      });
+      if (bound !== null) {
         noInstall(ids, bound, changed?.moves.length ?? 0);
         noInstallMoved += changed?.moves.length ?? 0;
       }
       if (changed === null) {
-        if (reason !== NOT_INSTALLED) {
-          unconfirmedChannels.push({ ...ids, reason });
+        if (unconfirmed !== null) {
+          unconfirmedChannels.push({ ...ids, reason: unconfirmed });
         }
         continue;
       }
@@ -456,7 +411,7 @@ async function run(
     let bound: BindingKind | null = null;
     if ("kind" in read) kind = read.kind;
     else if (read.unconfirmed === NOT_INSTALLED) {
-      bound = await bindingKindOf(() => channelBindingKind(db, place));
+      bound = (await channelBindingKind(db, place)) ?? "unknown";
       const narrowed = noInstallKind(bound);
       if (narrowed === null) {
         noInstall(ids, bound, 0);

@@ -30,6 +30,7 @@ import {
   sessionBudgetOf,
 } from "../limits/index.ts";
 import { budgetAccountAttention } from "./budget-account-attention.ts";
+import { egressAccessesAccess } from "./egress-access-read.ts";
 import { egressDenialsAccess } from "./egress-denial-read.ts";
 import { fleetCounts } from "./fleet.ts";
 import type {
@@ -48,16 +49,23 @@ import {
 import { renameAccess } from "./session-rename-access.ts";
 import { attachedRepositoriesOf } from "./session-repository.ts";
 import type { SessionServiceDeps } from "./session-service-deps.ts";
+import { startChannelReads } from "./session-start-channel-reads.ts";
 import { pendingField, viewerFor, viewerOf } from "./session-viewer.ts";
 
 /** A session's detail as its reader is shown it, attention included. */
 export function sessionDetails(
   deps: Pick<
     SessionServiceDeps,
-    "authorization" | "reader" | "catalog" | "launchable" | "limits"
+    | "authorization"
+    | "reader"
+    | "catalog"
+    | "launchable"
+    | "limits"
+    | "slackChannels"
   >,
 ) {
   const { authorization, reader, catalog } = deps;
+  const { startChannelOf } = startChannelReads(deps.slackChannels);
   // Names only the limits reached: an unmetered session spends no dollars,
   // so its message never shows a dollar limit it cannot reach.
   function reachedLimits(spend: SessionSpend, budget: SessionBudget): string {
@@ -151,6 +159,7 @@ export function sessionDetails(
       holds_execution,
       budget_account_refused,
       session_limit_refused,
+      slackPlace,
       ...detail
     } = record;
     const spend = { costUsd: spent_usd, providerTokens: provider_tokens };
@@ -170,8 +179,10 @@ export function sessionDetails(
     const mismatch = detail.attention == null ? catalogMismatch(record) : null;
     return {
       ...detail,
+      slack_channel: await startChannelOf(actor, slackPlace),
       ...pendingField(pending),
       ...(await egressDenialsAccess(authorization, actor, detail)),
+      ...(await egressAccessesAccess(authorization, actor, detail)),
       ...(await renameAccess(authorization, actor, sessionId)),
       ...(attached === undefined ? {} : { attached_repositories: attached }),
       attention:
@@ -219,11 +230,14 @@ export function sessionDetails(
 export function sessionReads(
   deps: Pick<
     SessionServiceDeps,
-    "authorization" | "reader" | "catalog" | "fleet"
+    "authorization" | "reader" | "catalog" | "fleet" | "slackChannels"
   >,
   { detailOf, runtimeFor }: ReturnType<typeof sessionDetails>,
 ) {
   const { authorization, reader, catalog } = deps;
+  const { startChannelsOf, startChannelOf, turnsPageOf } = startChannelReads(
+    deps.slackChannels,
+  );
   return {
     async listSessions(
       actor: Caller,
@@ -235,15 +249,20 @@ export function sessionReads(
       });
       const { viewer, pending } = await viewerFor(authorization, actor);
       const page = await reader.listSessions(actor.ownerId, query, viewer);
+      const channels = await startChannelsOf(
+        actor,
+        page.items.map((item) => item.slackPlace),
+      );
       return {
         ...pendingField(pending),
-        items: page.items.map(({ spec, ...item }) => {
+        items: page.items.map(({ spec, slackPlace, ...item }, index) => {
           const attached = attachedRepositoriesOf(
             item.attached_repository_ids,
             catalog.repositories,
           );
           return {
             ...item,
+            slack_channel: channels[index] ?? null,
             ...(attached === undefined
               ? {}
               : { attached_repositories: attached }),
@@ -299,7 +318,7 @@ export function sessionReads(
       if (!turns) {
         throw NOT_FOUND();
       }
-      return { session, turns };
+      return { session, turns: await turnsPageOf(actor, turns) };
     },
 
     async listTurns(
@@ -315,7 +334,7 @@ export function sessionReads(
       if (!page) {
         throw NOT_FOUND();
       }
-      return page;
+      return turnsPageOf(actor, page);
     },
 
     async getTurn(
@@ -331,7 +350,11 @@ export function sessionReads(
       if (!turn) {
         throw NOT_FOUND();
       }
-      return turn;
+      const { slackPlace, ...detail } = turn;
+      return {
+        ...detail,
+        slack_channel: await startChannelOf(actor, slackPlace),
+      };
     },
 
     async readEvents(

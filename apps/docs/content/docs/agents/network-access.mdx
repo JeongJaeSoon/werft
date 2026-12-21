@@ -104,6 +104,26 @@ git clone·fetch는 HTTP로 `GET …/info/refs?service=git-upload-pack` 다음�
 | 워크스페이스 전체 (admin 전용) | 외부 접속 주소 › **막힌 주소** 탭 | `GET /v1/workspace/egress-denials` (에이전트 없는 세션은 `agent_id: null`) |
 | 에이전트 하나 (admin · 에이전트 관리자) | 에이전트 상세 › **권한** 탭 | `GET /v1/agents/{id}/egress-denials` (미존재·삭제 에이전트 `404`) |
 
+## 접속한 주소 확인하기
+
+허용되어 나간 접속도 에이전트별로 남는다. 세션의 엔진이 밖으로 나가면 turn, 길(`route`), `host:port`마다 한 줄이 생기고, 같은 turn이 같은 길로 같은 주소에 다시 닿으면 그 줄의 `connections`와 바이트 합계가 늘어난다. 경로, 쿼리, 헤더, 본문은 남기지 않는다. 세션을 시작할 때의 clone처럼 turn 밖에서 나간 접속은 `turn_id`가 null이다.
+
+| `route` | 나간 길 | `route_ref` |
+| --- | --- | --- |
+| `forward` | 허용 주소 | null |
+| `repository` | git clone·fetch | 저장소 catalog id |
+| `packages` | 공개 패키지 레지스트리 | 레지스트리 이름 |
+
+`connections`는 TLS 터널 수이고, 평문 HTTP·git·패키지는 요청 수다. 이 수와 `bytes_sent`, `bytes_received`는 proxy가 접속 몇 초 뒤에 보고하므로 접속 직후의 줄은 0이다. 모델 호출, MCP 도구 호출, GitHub Packages 받기는 호출마다 쌓이는 기록이 따로 있어 여기에 넣지 않는다.
+
+| 조회 대상 | API |
+| --- | --- |
+| 세션 하나 (그 세션을 읽을 수 있는 admin · 에이전트 관리자) | `GET /v1/sessions/{id}/egress-accesses` (turn·길·주소마다 한 줄, 오래된 순) |
+| 워크스페이스 전체 (admin 전용) | `GET /v1/workspace/egress-accesses` (에이전트·길·주소마다 한 줄로 묶음, 최근 순. 에이전트 없는 세션은 `agent_id: null`) |
+| 에이전트 하나 (admin · 에이전트 관리자) | `GET /v1/agents/{id}/egress-accesses` (미존재·삭제 에이전트 `404`) |
+
+세 API 모두 `route`로 한 길만 읽을 수 있고, 페이지당 50줄(`limit`으로 최대 100줄)씩 `next_cursor`로 이어 읽는다. 읽을 수 있는 사람은 [막힌 주소](#막힌-주소-확인하기)와 같고 API key는 거절된다. 세션 상세의 `egress_accesses_readable`이 지금 호출자가 그 세션의 줄을 읽을 수 있는지 알려 준다. 이 기록은 세션을 정리해도 지우지 않는다.
+
 ## 허용 요청 보내고 처리하기
 
 에이전트 관리자는 담당 에이전트에서 막힌 주소를 워크스페이스 admin에게 허용 요청할 수 있다. 요청 대상은 해당 에이전트에 막힌 기록이 있는 `host:port`(포트 일치 필수)로 제한되며, 다른 에이전트의 막힘 기록으로는 요청할 수 없다.
