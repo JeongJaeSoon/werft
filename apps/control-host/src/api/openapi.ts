@@ -11738,7 +11738,7 @@ export const API_ROUTE_DECLARATIONS = [
     operationId: "listSettingsModelPrices",
     tag: "Installation settings",
     summary: "The price tables this release charges by",
-    description: `${SETTINGS_MANAGERS} Every name the platform's tables and the LiteLLM snapshot price, in USD per million tokens, with the rates and multiples past the standard ones. An operator's own rates are not here: they are in each connection's \`model_billing\`.`,
+    description: `${SETTINGS_MANAGERS} Every name the platform's tables and the LiteLLM snapshot price, in USD per million tokens, with the rates and multiples past the standard ones. The rates an operator set on an enabled connection lead the list, naming the connection.`,
     auth: "session",
     success: {
       status: 200,
@@ -11754,6 +11754,7 @@ export const API_ROUTE_DECLARATIONS = [
             cache_write: 2.5,
             cache_write_long: 4,
             judge_only: false,
+            operator_connection: null,
             long_context: [],
             speeds: { fast: 6 },
             us_multiplier: 1.1,

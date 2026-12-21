@@ -216,6 +216,7 @@ describe("GET /v1/installation/settings/model-prices", () => {
         cache_write: null,
         cache_write_long: null,
         judge_only: false,
+        operator_connection: null,
         long_context: [],
         speeds: {},
         us_multiplier: null,

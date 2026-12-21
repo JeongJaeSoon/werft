@@ -8,6 +8,7 @@ import type { ModelPrice } from "@werft-ai/contracts";
 import {
   BEFORE_4_6_CONTEXT_TOKENS,
   claudeSpeedMultiplier,
+  type ModelRateBook,
   namedByTables,
 } from "./model-prices.ts";
 import {
@@ -79,6 +80,11 @@ const snapshotRates = (rates: {
   cache_write_long: rates.cacheWriteLong || null,
 });
 
+export type ConnectionRates = {
+  readonly connection: string;
+  readonly rates: ModelRateBook;
+};
+
 /** What a model no card names is charged with, past its rates. */
 const unnamed = () => ({
   judge_only: false,
@@ -87,7 +93,28 @@ const unnamed = () => ({
   max_prompt_tokens: null,
 });
 
-export function listModelPrices(): ModelPrice[] {
+/**
+ * A connection's own rates lead the list. They price only a model no table
+ * of the platform's names, so one a table has since named is left out.
+ */
+export function listModelPrices(
+  operators: readonly ConnectionRates[] = [],
+): ModelPrice[] {
+  const operator = operators.flatMap(({ connection, rates }) =>
+    Object.entries(rates)
+      .filter(([model]) => !namedByTables(model))
+      .map(([model, own]) => ({
+        model,
+        input: own.input,
+        output: own.output,
+        cache_read: own.cacheRead ?? null,
+        cache_write: own.cacheWrite ?? null,
+        cache_write_long: own.cacheWriteLong ?? null,
+        long_context: [],
+        ...unnamed(),
+        operator_connection: connection,
+      })),
+  );
   const claude = Object.entries(CLAUDE_CARDS).map(([model, card]) => ({
     model,
     ...claudeRates(card.standard),
@@ -174,5 +201,11 @@ export function listModelPrices(): ModelPrice[] {
       us_multiplier: null,
       max_prompt_tokens: null,
     }));
-  return [...priced, ...judgeOnly];
+  return [
+    ...operator,
+    ...[...priced, ...judgeOnly].map((row) => ({
+      ...row,
+      operator_connection: null,
+    })),
+  ];
 }

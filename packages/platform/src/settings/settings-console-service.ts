@@ -496,8 +496,17 @@ export function createSettingsConsoleService(deps: {
       caller: Caller,
     ): Promise<ListSettingsModelPricesResponse> {
       await writer(caller, "connection");
+      // A disabled connection takes no call, so its rates price nothing.
+      const operators = await rowItems("connection", (id, _entry, meta) =>
+        meta.state === "disabled"
+          ? null
+          : {
+              connection: id,
+              rates: storedModelRates(meta.row.billingOverrides),
+            },
+      );
       return {
-        items: listModelPrices(),
+        items: listModelPrices(operators),
         web_search_usd: WEB_SEARCH_MICRO_USD / 1_000_000,
       };
     },

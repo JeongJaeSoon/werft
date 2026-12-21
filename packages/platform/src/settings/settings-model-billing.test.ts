@@ -450,6 +450,54 @@ describe("an operator gives a model no price table names its own rates", () => {
   });
 });
 
+describe("the price list an admin reads", () => {
+  const own = (id: string, over: { disabledAt?: Date } = {}) =>
+    row(id, {
+      network: "private",
+      models: [UNLISTED],
+      billingOverrides: {
+        [UNLISTED]: {
+          billing: "per_token",
+          rates: {
+            input: "0",
+            output: "6",
+          } as SetConnectionModelBillingRequest["rates"] & object,
+          changed_by: ADMIN as UserId,
+          changed_at: "2026-12-15T09:00:00.000Z",
+        },
+      },
+      ...over,
+    });
+
+  test("an enabled connection's own rates lead the tables', and a disabled one's are left out", async () => {
+    const { settings } = service([
+      own("relay"),
+      own("off", { disabledAt: AT }),
+    ]);
+    const listed = await settings.listModelPrices(admin);
+    expect(listed.web_search_usd).toBe(0.01);
+    expect(listed.items[0]).toMatchObject({
+      model: UNLISTED,
+      operator_connection: "relay",
+      input: 0,
+      output: 6,
+      cache_read: null,
+      judge_only: false,
+      us_multiplier: 1.1,
+    });
+    expect(
+      listed.items.filter((item) => item.operator_connection !== null),
+    ).toHaveLength(1);
+  });
+
+  test("a member may not read it", async () => {
+    const { settings } = service([]);
+    await expect(
+      settings.listModelPrices(caller(MEMBER, "member")),
+    ).rejects.toThrow(SessionServiceError);
+  });
+});
+
 describe("a model migrate left out of the operator's rates for its prompt-length tiers", () => {
   // In the snapshot: apac.anthropic.claude-haiku-5-5 costs 5x past 100K
   // prompt tokens, the Sonnet 4 one 2x past 200K; deepseek-chat costs the

@@ -45,6 +45,7 @@ describe("listModelPrices", () => {
       speeds: { fast: 2 },
       us_multiplier: 1.1,
       max_prompt_tokens: null,
+      operator_connection: null,
     });
     expect(row("claude-opus-4-1")).toMatchObject({
       us_multiplier: null,
@@ -67,6 +68,16 @@ describe("listModelPrices", () => {
         cache_write_long: 1.1,
       },
     ]);
+  });
+
+  test("an operator's rates for a model a table has since named are left out", () => {
+    const listed = listModelPrices([
+      {
+        connection: "relay",
+        rates: { "claude-opus-5-5": { input: 1, output: 1, setAt: "" } },
+      },
+    ]);
+    expect(listed).toEqual(rows);
   });
 
   test("a part the snapshot has no rate for is null, and judge models are marked", () => {
