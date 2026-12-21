@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import type { EgressDestination } from "@werft-ai/contracts";
+import type { EgressDestination, EgressEntryMethod } from "@werft-ai/contracts";
 import { setupUser } from "@werft-ai/ui/test-support/dom";
 import { AGENT_ID, agentServer } from "../test-support/fake-agents.ts";
 import { apiError, json, me, USER_ID } from "../test-support/fake-api.ts";
@@ -107,7 +107,15 @@ describe("rulesBody", () => {
   });
 
   test("[보안] 전체 메서드는 일곱 메서드를 모두 싣는다: 메서드를 빼면 API가 읽기 전용으로 연다", () => {
-    const all = ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"];
+    const all: EgressEntryMethod[] = [
+      "GET",
+      "HEAD",
+      "POST",
+      "PUT",
+      "PATCH",
+      "DELETE",
+      "OPTIONS",
+    ];
     expect(rulesBody({ choice: "all", custom: [], patterns: " \n" })).toEqual({
       methods: all,
     });
