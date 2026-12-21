@@ -917,18 +917,6 @@ export async function startEgressProxy(
           return null;
         }
         allowedLine(request, state.remote, address, decision.scope, mark);
-        // Only what the workspace's own addresses open, and only for a
-        // request that says whose it is.
-        const whose = reportTokenOf(request.proxyAuthorization());
-        if (whose !== undefined && (inspect ?? opened) !== null) {
-          state.access =
-            options.access?.open({
-              token: whose,
-              host: request.host,
-              port: request.port,
-              network: decision.scope,
-            }) ?? null;
-        }
         dialled = address;
         return attempt;
       }
@@ -1002,6 +990,18 @@ export async function startEgressProxy(
         reply(socket, refusal.status, refusal.message, refusal.head);
         return;
       }
+    }
+    // Only what the workspace's own addresses open, past their last check,
+    // and only for a request that says whose it is.
+    const whose = reportTokenOf(request.proxyAuthorization());
+    if (whose !== undefined && (inspect ?? opened) !== null) {
+      state.access =
+        options.access?.open({
+          token: whose,
+          host: request.host,
+          port: request.port,
+          network: decision.scope,
+        }) ?? null;
     }
     state.upstream = upstream.socket;
     if (request.kind === "connect") {

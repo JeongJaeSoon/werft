@@ -6,6 +6,7 @@ import {
   expect,
   test,
 } from "bun:test";
+import { startFakeEgressAuthorizer } from "@werft-ai/testkit/fakes/egress-authorizer";
 import { clientHello } from "@werft-ai/testkit/tls-client-hello";
 import type { Socket, TCPSocketListener } from "bun";
 import {
@@ -24,7 +25,11 @@ import {
 import { createForwardAllow } from "./forward-allow.ts";
 import type { ProxyLogger } from "./logger.ts";
 import type { EgressResolver } from "./policy.ts";
-import { type EgressProxyServer, startEgressProxy } from "./proxy.ts";
+import {
+  type EgressProxyOptions,
+  type EgressProxyServer,
+  startEgressProxy,
+} from "./proxy.ts";
 
 const silent: ProxyLogger = {
   debug() {},
@@ -66,17 +71,20 @@ const resolve: EgressResolver = async (host) => {
   return addresses;
 };
 
-let forwardAnswer: () => Response | Promise<Response>;
-let authorizer: ReturnType<typeof Bun.serve>;
+let forwardAnswer: (path: string) => Response | Promise<Response>;
+let authorizer: ReturnType<typeof startFakeEgressAuthorizer>;
 let upstream: TCPSocketListener<undefined>;
 let proxy: EgressProxyServer;
 let stuck: EgressProxyServer;
+let gatewayed: EgressProxyServer;
 let stuckReports: ReturnType<typeof startAccessReports>;
-let hung: ReturnType<typeof Bun.serve>;
+let hung: ReturnType<typeof startFakeEgressAuthorizer>;
 /** What the upstream read, in bytes. */
 let upstreamRead = 0;
+/** The upstream connections that have answered a request. */
+const answered = new WeakSet<object>();
 
-const startWith = (more: { access: AccessCounts }) =>
+const startWith = (more: Partial<EgressProxyOptions>) =>
   startEgressProxy({
     selfAddresses: () => [],
     logger: silent,
@@ -94,7 +102,7 @@ const startWith = (more: { access: AccessCounts }) =>
         socket: options.socket,
       }),
     forwardAllow: createForwardAllow({
-      authorizerUrl: `http://127.0.0.1:${authorizer.port}`,
+      authorizerUrl: authorizer.url,
       token: "authorizer-secret",
       logger: silent,
       resolve,
@@ -114,17 +122,11 @@ const startWith = (more: { access: AccessCounts }) =>
   });
 
 beforeAll(async () => {
-  authorizer = Bun.serve({
-    hostname: "127.0.0.1",
-    port: 0,
-    async fetch(request) {
-      const body = await request.json().catch(() => null);
-      if (body?.mark === true) {
-        return Response.json({ decision: "allow" });
-      }
-      return forwardAnswer();
-    },
-  });
+  authorizer = startFakeEgressAuthorizer(({ path, body }) =>
+    body.includes('"mark":true')
+      ? Response.json({ decision: "allow" })
+      : forwardAnswer(path),
+  );
   upstream = Bun.listen<undefined>({
     hostname: "127.0.0.1",
     port: 0,
@@ -132,32 +134,40 @@ beforeAll(async () => {
       data(socket, chunk) {
         upstreamRead += chunk.byteLength;
         const text = new TextDecoder().decode(chunk);
+        // As a server that stopped listening does to a kept connection.
+        if (text.startsWith("GET /again") && answered.has(socket)) {
+          socket.end();
+          return;
+        }
+        answered.add(socket);
         socket.write(text.startsWith("GET ") ? ANSWER : PONG);
       },
     },
   });
   // An authorizer that takes the counts and never answers.
-  hung = Bun.serve({
-    hostname: "127.0.0.1",
-    port: 0,
-    fetch: () => new Promise<Response>(() => {}),
-  });
+  hung = startFakeEgressAuthorizer(() => new Promise<Response>(() => {}));
   stuckReports = startAccessReports({
-    authorizerUrl: `http://127.0.0.1:${hung.port}`,
+    authorizerUrl: hung.url,
     token: "authorizer-secret",
     logger: silent,
     intervalMs: 10,
   });
   proxy = await startWith({ access });
   stuck = await startWith({ access: stuckReports });
+  // Calls to the gateway are the ones sent again down a new connection.
+  gatewayed = await startWith({
+    access,
+    gateway: { host: "api.example.com", port: 80 },
+  });
 });
 
 afterAll(async () => {
   proxy.stop();
   stuck.stop();
+  gatewayed.stop();
   await stuckReports.stop();
-  authorizer.stop(true);
-  hung.stop(true);
+  authorizer.stop();
+  hung.stop();
   upstream.stop(true);
 });
 
@@ -258,6 +268,36 @@ describe("what the forward proxy counts", () => {
     await until(() => talk.text().endsWith("ok"));
     talk.socket.end();
     expect(counted.map((one) => one.key.network)).toEqual(["private"]);
+  });
+
+  test("a connection refused once it is dialled is not counted", async () => {
+    forwardAnswer = (path) =>
+      path === "/private-deny"
+        ? new Response(null, { status: 503 })
+        : Response.json({
+            decision: "allow",
+            network: "private",
+            deny: ["db.internal"],
+            credential_hosts: [],
+            recheck: true,
+          });
+    const talk = await client(proxy.port);
+    talk.socket.write(request("http://nas.corp/x"));
+    await until(() => talk.text().includes("503"));
+    talk.socket.end();
+    expect(talk.text()).toStartWith("HTTP/1.1 503");
+    expect(counted).toEqual([]);
+  });
+
+  test("a request sent again down a new connection is counted once", async () => {
+    const talk = await client(gatewayed.port);
+    talk.socket.write(request("http://api.example.com/one"));
+    await until(() => talk.text().endsWith("ok"));
+    talk.socket.write(request("http://api.example.com/again"));
+    await until(() => talk.text().split("\r\n\r\nok").length === 3);
+    talk.socket.end();
+    expect(talk.text().split("\r\n\r\nok")).toHaveLength(3);
+    expect(counted).toHaveLength(2);
   });
 
   test("an address on the proxy's own lists is not counted, not even to the exchange before it", async () => {
