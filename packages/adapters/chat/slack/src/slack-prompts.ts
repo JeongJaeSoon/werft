@@ -918,7 +918,16 @@ export function slackPromptMessage(
       options.locale,
     );
     line = summaryLine(summary);
-    blocks.push({ type: "section", text: plain(line) });
+    // A row below that repeats the target says it instead of the line.
+    const repeated = summary.details?.some((d) => d.value === summary.target);
+    blocks.push({
+      type: "section",
+      text: plain(repeated ? summary.verb : line),
+    });
+    if (summary.details !== undefined) {
+      const rows = summary.details.map((d) => `${d.label} · ${d.value}`);
+      blocks.push({ type: "section", text: plain(rows.join("\n")) });
+    }
     if (summary.excerpt !== null) blocks.push(preformatted(summary.excerpt));
     const refused = prompt.classifier;
     if (refused !== undefined) {
