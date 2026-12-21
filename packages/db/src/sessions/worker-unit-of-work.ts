@@ -1704,7 +1704,7 @@ async function releaseRunOf(
   };
 }
 
-// Anything but a stored `false` keeps the check on, as before the setting.
+// Only a stored `true` keeps the check on: an admin turned it on.
 async function webFetchPreflightSkipped(
   tx: Database,
   session: SessionRow,
@@ -1712,7 +1712,7 @@ async function webFetchPreflightSkipped(
   if (session.workspaceId === null) return false;
   const [row] = await tx
     .select({
-      skipped: sql<boolean>`coalesce(${workspaces.settings} -> 'web_fetch_preflight' = 'false'::jsonb, false)`,
+      skipped: sql<boolean>`not coalesce(${workspaces.settings} -> 'web_fetch_preflight' = 'true'::jsonb, false)`,
     })
     .from(workspaces)
     .where(eq(workspaces.id, session.workspaceId))
