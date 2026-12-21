@@ -20,6 +20,8 @@ import {
   Link,
   RelativeTime,
   RowAction,
+  RowMenu,
+  RowMenuLink,
   Section,
   Text,
   Tooltip,
@@ -37,7 +39,6 @@ import {
 } from "lucide-react";
 import { useEffect } from "react";
 import { LoadFailure } from "../components/load-failure.tsx";
-import { RowMenu, RowMenuLink } from "../components/row-menu.tsx";
 import { SECTION_BODY } from "../components/section-body.ts";
 import { gitHubRefusalLabel, useI18n } from "../i18n/i18n.tsx";
 import {
