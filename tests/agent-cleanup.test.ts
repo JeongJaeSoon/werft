@@ -6,55 +6,54 @@ import { deleteMadeAgents, e2eStack } from "./e2e/client.ts";
 /** A tool that makes an agent deletes it, so no stack keeps it after the run. */
 const agents = new Map<string, { slug: string; active_release_id?: string }>();
 
-const server = Bun.serve({
-  port: 0,
-  async fetch(request) {
-    const { pathname } = new URL(request.url);
-    const route = `${request.method} ${pathname}`;
-    if (route === "POST /v1/auth/login") {
-      return new Response("{}", {
-        headers: { "set-cookie": "__Host-werft_session=owner; Path=/" },
-      });
-    }
-    if (route === "GET /v1/connections") {
-      return Response.json({ items: [{ id: "fake", models: ["model"] }] });
-    }
-    if (route === "GET /v1/agents") {
-      return Response.json({
-        items: [...agents].map(([id, agent]) => ({ id, ...agent })),
-      });
-    }
-    if (route === "GET /v1/auth/me") {
-      return Response.json({ user: { id: crypto.randomUUID() } });
-    }
-    if (route === "POST /v1/teams") {
-      return Response.json(
-        { team: { id: crypto.randomUUID() } },
-        { status: 201 },
-      );
-    }
-    if (route === "POST /v1/agents") {
-      const { slug } = (await request.json()) as { slug: string };
-      const id = crypto.randomUUID();
-      agents.set(id, { slug });
-      return Response.json(
-        { agent: { id, activation_revision: 0 }, versions: [{ id: "v1" }] },
-        { status: 201 },
-      );
-    }
-    if (route === "POST /v1/api-keys") {
-      return Response.json({ secret: crypto.randomUUID() }, { status: 201 });
-    }
-    if (request.method === "DELETE") {
-      const known = agents.delete(pathname.split("/").at(-1) ?? "");
-      return Response.json({}, { status: known ? 200 : 404 });
-    }
-    return Response.json({ release: { id: "release" } });
-  },
-});
+/** The control API as far as a stack setup and its cleanup call it. */
+function answer(method: string, pathname: string, body: unknown): Response {
+  const route = `${method} ${pathname}`;
+  if (route === "POST /v1/auth/login") {
+    return new Response("{}", {
+      headers: { "set-cookie": "__Host-werft_session=owner; Path=/" },
+    });
+  }
+  if (route === "GET /v1/connections") {
+    return Response.json({ items: [{ id: "fake", models: ["model"] }] });
+  }
+  if (route === "GET /v1/agents") {
+    return Response.json({
+      items: [...agents].map(([id, agent]) => ({ id, ...agent })),
+    });
+  }
+  if (route === "GET /v1/auth/me") {
+    return Response.json({ user: { id: crypto.randomUUID() } });
+  }
+  if (route === "POST /v1/teams") {
+    return Response.json(
+      { team: { id: crypto.randomUUID() } },
+      { status: 201 },
+    );
+  }
+  if (route === "POST /v1/agents") {
+    const { slug } = body as { slug: string };
+    const id = crypto.randomUUID();
+    agents.set(id, { slug });
+    return Response.json(
+      { agent: { id, activation_revision: 0 }, versions: [{ id: "v1" }] },
+      { status: 201 },
+    );
+  }
+  if (route === "POST /v1/api-keys") {
+    return Response.json({ secret: crypto.randomUUID() }, { status: 201 });
+  }
+  if (method === "DELETE") {
+    const known = agents.delete(pathname.split("/").at(-1) ?? "");
+    return Response.json({}, { status: known ? 200 : 404 });
+  }
+  return Response.json({ release: { id: "release" } });
+}
+
+const realFetch = globalThis.fetch;
 
 const ENV = {
-  E2E_API_URL: `http://127.0.0.1:${server.port}`,
+  E2E_API_URL: "http://stack.test",
   E2E_API_KEY: crypto.randomUUID(),
   E2E_OWNER_SECRET: crypto.randomUUID(),
 };
@@ -62,6 +61,12 @@ const before = Object.keys(ENV).map((name) => [name, process.env[name]]);
 
 beforeAll(() => {
   Object.assign(process.env, ENV);
+  globalThis.fetch = (async (input: string, init?: RequestInit) =>
+    answer(
+      init?.method ?? "GET",
+      new URL(input).pathname,
+      typeof init?.body === "string" ? JSON.parse(init.body) : undefined,
+    )) as unknown as typeof fetch;
 });
 
 afterAll(() => {
@@ -69,7 +74,7 @@ afterAll(() => {
     if (value === undefined) delete process.env[name];
     else process.env[name] = value;
   }
-  server.stop(true);
+  globalThis.fetch = realFetch;
 });
 
 test("the agents a stack setup makes are gone once the run deletes them, and one it found stays", async () => {
