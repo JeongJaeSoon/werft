@@ -3,6 +3,7 @@ import { createHash, randomBytes } from "node:crypto";
 import {
   type ExecutionResources,
   ExecutionRoomError,
+  HighestRuntimeUnavailableError,
   hashWorkerToken,
   isolationNetworkOf,
   type LaunchIntent,
@@ -1206,6 +1207,32 @@ describe("LocalDockerBackend.ensureExecution", () => {
     ).toContain("WORKER_IDLE_TIMEOUT_SEC=600");
   });
 
+  test.each([undefined, "default", "standard"] as const)(
+    "starts a launch whose runtime is %p as it always has",
+    async (runtime) => {
+      const intent = {
+        ...intentFor(),
+        ...(runtime === undefined ? {} : { runtime }),
+      };
+      const result = await backend.ensureExecution(intent);
+
+      expect(result.created).toBe(true);
+      expect(docker.containers.has(containerNameFor(intent, "test-a"))).toBe(
+        true,
+      );
+    },
+  );
+
+  test("refuses a launch at the highest runtime and builds nothing: Compose has none, and a lower one is never run in its place", async () => {
+    const intent = { ...intentFor(), runtime: "highest" as const };
+
+    const refusal = await backend.ensureExecution(intent).catch((e) => e);
+
+    expect(refusal).toBeInstanceOf(HighestRuntimeUnavailableError);
+    expect(refusal.reason).toBe("highest_unavailable");
+    expect(docker.containers.size).toBe(0);
+  });
+
   test("creates and starts a container whose config matches the isolation contract", async () => {
     const intent = intentFor();
     const result = await backend.ensureExecution(intent);
@@ -1290,6 +1317,18 @@ describe("LocalDockerBackend.ensureExecution", () => {
     expect("Binds" in body.HostConfig).toBe(false);
     // The host-gateway mapping would be a route around the proxy.
     expect(JSON.stringify(body)).not.toContain("host-gateway");
+  });
+
+  test("stamps the stop grace the worker drains to onto the container", async () => {
+    const intent = intentFor();
+    await backend.ensureExecution(intent);
+    const body = docker.containers.get(
+      containerNameFor(intent, "test-a"),
+    )?.body;
+    if (!body) throw new Error("missing");
+    const { stopTimeoutSeconds } = configFor(docker.host);
+    expect(body.StopTimeout).toBe(stopTimeoutSeconds);
+    expect(body.Env).toContain(`${ENV.stopGrace}=${stopTimeoutSeconds}`);
   });
 
   test("the same intent twice yields one container and reports created=false", async () => {

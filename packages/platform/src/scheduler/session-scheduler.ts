@@ -4,6 +4,8 @@ import {
   type Setting,
 } from "../limits/index.ts";
 import { fillSlots } from "./launch.ts";
+import { launchForPerson } from "./launch-order.ts";
+import { writeLaunchPlans } from "./launch-plans.ts";
 import {
   DEFAULT_DRAIN_DEADLINE_MS,
   DEFAULT_LAUNCH_FAILURE_LIMIT,
@@ -26,7 +28,10 @@ import type {
   ExecutionResources,
   LaunchIntent,
 } from "./ports/execution-backend.ts";
-import { parseExecutionResources } from "./ports/execution-backend.ts";
+import {
+  launchRuntimeOf,
+  parseExecutionResources,
+} from "./ports/execution-backend.ts";
 import type {
   SchedulerPassRecord,
   StoredLaunchIntent,
@@ -55,6 +60,7 @@ export function passFailed(summary: SchedulerRunSummary): boolean {
     summary.networkScanFailed ||
     summary.networksFailed.length > 0 ||
     summary.orphansUnresolved.length > 0 ||
+    summary.planFailed ||
     summary.reclaimFailed.length > 0 ||
     summary.reconcileFailed.length > 0 ||
     summary.settingsUnread ||
@@ -99,7 +105,10 @@ export async function runScheduler(
       throw new Error(`${name} must be a non-negative number`);
     }
   }
-  return underPassLock(
+  // Before the lock: a plan is written under its session's row lock, not the
+  // pass's, and a pass that finds the lock held still plans for the next.
+  const planning = await planBeforePass(options);
+  const summary = await underPassLock(
     options,
     () => options.slotLimit,
     (lock) =>
@@ -108,8 +117,40 @@ export async function runScheduler(
         options.stop === undefined
           ? lock
           : AbortSignal.any([lock, options.stop]),
+        planning,
       ),
   );
+  return summary.skipped ? { ...summary, ...planning } : summary;
+}
+
+type Planning = Pick<
+  SchedulerRunSummary,
+  "launchPlansHeld" | "launchPlansWritten" | "planFailed"
+>;
+
+/**
+ * Writes the launch plans of the sessions waiting for a worker. A failure
+ * does not stop the pass: it launches the sessions that already have a plan,
+ * and says so in its summary.
+ */
+async function planBeforePass(options: SchedulerOptions): Promise<Planning> {
+  try {
+    const planned = await writeLaunchPlans({
+      store: options.store,
+      installed: options.installedIsolation,
+      logger: options.logger,
+    });
+    return {
+      launchPlansHeld: planned.held,
+      launchPlansWritten: planned.written,
+      planFailed: planned.failed.length > 0,
+    };
+  } catch (error) {
+    options.logger.error("Launch plans not written", {
+      error: messageOf(error),
+    });
+    return { launchPlansHeld: [], launchPlansWritten: [], planFailed: true };
+  }
 }
 
 /**
@@ -199,6 +240,7 @@ function emptySummary(slotLimit: number): SchedulerRunSummary {
     activeBefore: 0,
     draining: [],
     drainsOverdue: [],
+    replacementsWaiting: [],
     failedLaunches: [],
     imageUnresolved: false,
     imagesRefused: [],
@@ -222,6 +264,8 @@ function emptySummary(slotLimit: number): SchedulerRunSummary {
     launchesEngineDropped: [],
     launchesLimitsChanged: [],
     launchesAwaitingTakeover: [],
+    launchPlansHeld: [],
+    launchPlansWritten: [],
     orphansTerminated: [],
     orphansUnresolved: [],
     orphansStopping: [],
@@ -234,6 +278,7 @@ function emptySummary(slotLimit: number): SchedulerRunSummary {
     networksFailed: [],
     networksReclaimed: [],
     networksRepaired: [],
+    planFailed: false,
     reensured: [],
     replaced: [],
     replacementsExhausted: [],
@@ -271,6 +316,7 @@ async function workerSettingOf<T>(
 async function pass(
   options: SchedulerOptions,
   lock: AbortSignal,
+  planning: Planning,
 ): Promise<SchedulerRunSummary> {
   const now = options.now ?? (() => new Date());
   const startedAt = now().getTime();
@@ -312,6 +358,7 @@ async function pass(
     bootstrapCredentialState: () =>
       store.bootstrapCredentialState(refOf(stored)),
     executionId: stored.executionId,
+    forPerson: launchForPerson(stored.queueOwner),
     generation: stored.generation,
     // A launch reserved before the spec was stored runs on the host's
     // current settings, as every launch used to.
@@ -324,9 +371,10 @@ async function pass(
     launchSpec: storedSpecOf(stored),
     operationId: stored.operationId,
     resources: resourcesOf(stored),
+    runtime: launchRuntimeOf(stored),
     sessionId: stored.sessionId,
   });
-  const summary = emptySummary(options.slotLimit);
+  const summary = { ...emptySummary(options.slotLimit), ...planning };
   const ctx: PassContext = {
     backend,
     drainDeadlineMs: options.drainDeadlineMs ?? DEFAULT_DRAIN_DEADLINE_MS,
@@ -451,6 +499,7 @@ async function pass(
     phase_ms: phaseMs,
     draining_count: summary.draining.length,
     drain_overdue_count: summary.drainsOverdue.length,
+    replacement_waiting_count: summary.replacementsWaiting.length,
     failed_count: summary.failedLaunches.length,
     image_unresolved: summary.imageUnresolved,
     images_refused: summary.imagesRefused,
@@ -475,6 +524,8 @@ async function pass(
     launch_engine_dropped_count: summary.launchesEngineDropped.length,
     launch_limits_changed_count: summary.launchesLimitsChanged.length,
     launch_awaiting_takeover_count: summary.launchesAwaitingTakeover.length,
+    launch_plans_held_count: summary.launchPlansHeld.length,
+    launch_plans_written_count: summary.launchPlansWritten.length,
     launched_count: summary.launched.length,
     more_to_launch: summary.moreToLaunch,
     network_failed_count: summary.networksFailed.length,
@@ -484,6 +535,7 @@ async function pass(
     orphan_count: summary.orphansTerminated.length,
     orphan_unresolved_count: summary.orphansUnresolved.length,
     orphan_stopping_count: summary.orphansStopping.length,
+    plan_failed: summary.planFailed,
     reclaim_failed_count: summary.reclaimFailed.length,
     reconcile_failed_count: summary.reconcileFailed.length,
     reensured_count: summary.reensured.length,

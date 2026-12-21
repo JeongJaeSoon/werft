@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
+  copyFileSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
@@ -7,8 +8,10 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
+import { availableParallelism, tmpdir } from "node:os";
 import { join } from "node:path";
+import { changedFiles, plan, select, testRun } from "../scripts/changed.ts";
+import { workspaces } from "../scripts/typecheck.ts";
 
 type Step = {
   id?: string;
@@ -172,19 +175,12 @@ test("the baseline ratchet gates pull requests in a job of its own, and both job
     );
   }
   expect(job?.permissions).toBeUndefined();
-  // The package, repository-script and test-import checks run side by side;
-  // `--parallel` fails when any of them does.
+  // One script runs the package, repository-script and test-import checks,
+  // as many at a time as there are CPUs, and fails when any of them does.
   const scripts = JSON.parse(
     readFileSync(join(import.meta.dir, "../package.json"), "utf8"),
   ).scripts;
-  expect(scripts.typecheck).toBe(
-    "bun run --parallel typecheck:packages typecheck:root typecheck:test-imports",
-  );
-  expect(scripts["typecheck:packages"]).toBe("bun run --filter '*' typecheck");
-  expect(scripts["typecheck:root"]).toBe("tsc -p .");
-  expect(scripts["typecheck:test-imports"]).toBe(
-    "bun scripts/typecheck-test-imports.ts",
-  );
+  expect(scripts.typecheck).toBe("bun scripts/typecheck.ts");
   // The baseline ratchet runs on pull requests against their base, and reads
   // their labels for the one way past it. Only its own job runs it, so a
   // re-run after the label repeats neither the typecheck nor the lint.
@@ -216,6 +212,367 @@ test("the baseline ratchet gates pull requests in a job of its own, and both job
   expect(ratchet?.permissions).toEqual({
     contents: "read",
     "pull-requests": "read",
+  });
+});
+
+test("the typecheck runs every package that has a typecheck script, plus root and the test imports", async () => {
+  const { typecheckTargets, HEAVIEST_FIRST } = await import(
+    "../scripts/typecheck.ts"
+  );
+  const root = join(import.meta.dir, "..");
+  // The workspaces globs are what the script reads; this list comes from git,
+  // so a package that falls outside the globs shows up as a difference.
+  const tracked = Bun.spawnSync(["git", "ls-files", "*package.json"], {
+    cwd: root,
+  })
+    .stdout.toString()
+    .split("\n")
+    .filter(Boolean)
+    // The root has its own entries below; the SDK compatibility check has a job.
+    .filter(
+      (file) =>
+        file !== "package.json" &&
+        file !== "scripts/agent-sdk-compat/package.json",
+    );
+  const expected = tracked
+    .filter(
+      (file) =>
+        JSON.parse(readFileSync(join(root, file), "utf8")).scripts?.typecheck,
+    )
+    .map((file) => file.slice(0, -"/package.json".length));
+  expect(expected.length).toBeGreaterThan(0);
+  const names = typecheckTargets().map((target) => target.name);
+  expect([...names].sort()).toEqual([...expected, "root", "tests"].sort());
+  expect(HEAVIEST_FIRST).toEqual([
+    "tests",
+    "apps/control-host",
+    "root",
+    "packages/db",
+    "apps/web",
+  ]);
+  expect(names.slice(0, HEAVIEST_FIRST.length)).toEqual(HEAVIEST_FIRST);
+});
+
+const PACKAGE_TYPECHECK = ["bun", "run", "typecheck"];
+// What `bun run typecheck:packages`, `typecheck:root` and
+// `typecheck:test-imports` ran before one script ran them all.
+const TYPECHECK_COMMANDS: Record<string, string[]> = {
+  root: ["node_modules/.bin/tsc", "-p", "."],
+  tests: ["bun", "scripts/typecheck-test-imports.ts"],
+  "apps/control-host": PACKAGE_TYPECHECK,
+  "apps/docs": PACKAGE_TYPECHECK,
+  "apps/egress-proxy": PACKAGE_TYPECHECK,
+  "apps/web": PACKAGE_TYPECHECK,
+  "apps/worker": PACKAGE_TYPECHECK,
+  "packages/adapters/chat/slack": PACKAGE_TYPECHECK,
+  "packages/adapters/execution/kubernetes": PACKAGE_TYPECHECK,
+  "packages/adapters/execution/local-docker": PACKAGE_TYPECHECK,
+  "packages/adapters/forge/github": PACKAGE_TYPECHECK,
+  "packages/adapters/runtimes/claude": PACKAGE_TYPECHECK,
+  "packages/adapters/runtimes/claude-codec": PACKAGE_TYPECHECK,
+  "packages/adapters/runtimes/codec-kit": PACKAGE_TYPECHECK,
+  "packages/adapters/runtimes/codecs": PACKAGE_TYPECHECK,
+  "packages/adapters/runtimes/registry": PACKAGE_TYPECHECK,
+  "packages/client": PACKAGE_TYPECHECK,
+  "packages/contracts": PACKAGE_TYPECHECK,
+  "packages/core": PACKAGE_TYPECHECK,
+  "packages/db": PACKAGE_TYPECHECK,
+  "packages/observability": PACKAGE_TYPECHECK,
+  "packages/platform": PACKAGE_TYPECHECK,
+  "packages/react": PACKAGE_TYPECHECK,
+  "packages/runtime-core": PACKAGE_TYPECHECK,
+  "packages/sdk": PACKAGE_TYPECHECK,
+  "packages/storage": PACKAGE_TYPECHECK,
+  "packages/system": PACKAGE_TYPECHECK,
+  "packages/testkit": PACKAGE_TYPECHECK,
+  "packages/ui": PACKAGE_TYPECHECK,
+};
+
+test("every typecheck target runs the command it ran before the script existed, in the folder it ran in", async () => {
+  const { typecheckTargets } = await import("../scripts/typecheck.ts");
+  const root = join(import.meta.dir, "..");
+  const targets = typecheckTargets();
+  expect(Object.keys(TYPECHECK_COMMANDS)).toHaveLength(29);
+  expect(
+    Object.fromEntries(targets.map((target) => [target.name, target.command])),
+  ).toEqual(TYPECHECK_COMMANDS);
+  for (const target of targets) {
+    expect(target.cwd).toBe(
+      target.name === "root" || target.name === "tests"
+        ? root
+        : join(root, target.name),
+    );
+  }
+});
+
+describe("the typecheck pool", () => {
+  const sh = (name: string, script: string) => ({
+    name,
+    cwd: tmpdir(),
+    command: ["sh", "-c", script],
+  });
+  async function runPool(
+    targets: ReturnType<typeof sh>[],
+    jobs = 2,
+  ): Promise<{ code: number; lines: string[] }> {
+    const { runAll } = await import("../scripts/typecheck.ts");
+    const lines: string[] = [];
+    const code = await runAll(targets, jobs, {
+      log: (line: string) => void lines.push(line),
+      error: (line: string) => void lines.push(line),
+    });
+    return { code, lines };
+  }
+
+  test("exits 0 when every target passes", async () => {
+    const targets = [sh("a", "true"), sh("b", "true")];
+    const { code, lines } = await runPool(targets);
+    expect(code).toBe(0);
+    // The list it was given is still whole afterwards.
+    expect(targets).toHaveLength(2);
+    expect(lines.filter((line) => line.startsWith("ok "))).toHaveLength(2);
+    expect(lines.at(-1)).toStartWith("all passed in ");
+  });
+
+  test("exits 1 when one target fails, keeps the others running and prints its output", async () => {
+    const { code, lines } = await runPool(
+      [
+        sh("bad", "echo out-text; echo err-text >&2; exit 2"),
+        sh("a", "true"),
+        sh("b", "true"),
+      ],
+      1,
+    );
+    expect(code).toBe(1);
+    expect(lines.filter((line) => line.startsWith("ok "))).toHaveLength(2);
+    const failure = lines.find((line) => line.includes("FAILED bad"));
+    expect(failure).toContain("FAILED bad (exit 2,");
+    expect(failure).toContain("out-text");
+    expect(failure).toContain("err-text");
+    expect(lines.at(-1)).toStartWith("1 failed: bad in ");
+  });
+
+  test("names every failed target in the summary", async () => {
+    const { code, lines } = await runPool(
+      [sh("x", "exit 2"), sh("ok", "true"), sh("y", "exit 3")],
+      1,
+    );
+    expect(code).toBe(1);
+    expect(lines.at(-1)).toStartWith("2 failed: x, y in ");
+  });
+
+  test("exits 1 when a target is killed by a signal", async () => {
+    const { code, lines } = await runPool([
+      sh("killed", "kill -9 $$"),
+      sh("a", "true"),
+    ]);
+    expect(code).toBe(1);
+    expect(lines.some((line) => line.includes("FAILED killed (exit "))).toBe(
+      true,
+    );
+    expect(lines.at(-1)).toStartWith("1 failed: killed in ");
+  });
+
+  test("exits 1 when a target's command cannot start, and the others still run", async () => {
+    const { code, lines } = await runPool([
+      { name: "gone", cwd: tmpdir(), command: ["/nonexistent/typecheck-tool"] },
+      sh("a", "true"),
+    ]);
+    expect(code).toBe(1);
+    const failure = lines.find((line) => line.includes("FAILED gone"));
+    expect(failure).toContain("FAILED gone (exit none,");
+    expect(failure).toContain("/nonexistent/typecheck-tool");
+    expect(lines.some((line) => line.startsWith("ok a "))).toBe(true);
+    expect(lines.at(-1)).toStartWith("1 failed: gone in ");
+  });
+
+  test("runs as many targets at a time as it was given jobs, no more and no fewer", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "typecheck-pool-"));
+    try {
+      const marks = join(dir, "marks");
+      const targets = ["a", "b", "c", "d"].map((name) =>
+        sh(name, `echo s >> ${marks}; sleep 0.3; echo e >> ${marks}`),
+      );
+      const { code, lines } = await runPool(targets, 2);
+      expect(code).toBe(0);
+      // Two rounds of 0.3 s each: the seconds in the log are seconds.
+      const seconds = (line?: string) =>
+        Number.parseFloat(/ (\d+\.\d)s$/.exec(line ?? "")?.[1] ?? "");
+      // Counting in tenths of a second would print 3.0 and 6.0 here.
+      for (const line of lines.filter((line) => line.startsWith("ok "))) {
+        expect(seconds(line)).toBeGreaterThanOrEqual(0.3);
+        expect(seconds(line)).toBeLessThan(1.5);
+      }
+      expect(seconds(lines.at(-1))).toBeGreaterThanOrEqual(0.6);
+      expect(seconds(lines.at(-1))).toBeLessThan(3);
+      let running = 0;
+      let most = 0;
+      for (const mark of readFileSync(marks, "utf8")
+        .split("\n")
+        .filter(Boolean)) {
+        running += mark === "s" ? 1 : -1;
+        most = Math.max(most, running);
+      }
+      expect(most).toBe(2);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("scripts/typecheck.ts as a command", () => {
+  // The script finds its repository from its own place, so a copy inside a
+  // small repository of its own runs against that one.
+  function fakeRepo() {
+    const dir = mkdtempSync(join(tmpdir(), "typecheck-repo-"));
+    const put = (file: string, text: string, mode?: number) => {
+      mkdirSync(join(dir, file, ".."), { recursive: true });
+      writeFileSync(join(dir, file), text, { mode });
+    };
+    put(
+      "package.json",
+      JSON.stringify({ workspaces: ["apps/*", "packages/*"] }),
+    );
+    for (const folder of ["apps/control-host", "apps/web", "packages/db"]) {
+      put(
+        `${folder}/package.json`,
+        JSON.stringify({ scripts: { typecheck: "true" } }),
+      );
+    }
+    put("node_modules/.bin/tsc", "#!/bin/sh\nexit 0\n", 0o755);
+    put("scripts/typecheck-test-imports.ts", "");
+    put(
+      "scripts/typecheck.ts",
+      readFileSync(join(import.meta.dir, "../scripts/typecheck.ts"), "utf8"),
+    );
+    return dir;
+  }
+  const typecheck = (dir: string, ...args: string[]) =>
+    Bun.spawnSync([process.execPath, "scripts/typecheck.ts", ...args], {
+      cwd: dir,
+      env: { ...process.env, CI: "" },
+    });
+
+  test("exits 0 when every target passes and 1 when one fails", () => {
+    const dir = fakeRepo();
+    try {
+      const passed = typecheck(dir);
+      expect(passed.stdout.toString()).toContain(
+        "5 typecheck targets, 3 at a time",
+      );
+      expect(passed.exitCode).toBe(0);
+      // CI runs one per CPU.
+      const ci = Bun.spawnSync([process.execPath, "scripts/typecheck.ts"], {
+        cwd: dir,
+        env: { ...process.env, CI: "true" },
+      });
+      expect(ci.stdout.toString()).toContain(
+        `5 typecheck targets, ${availableParallelism()} at a time`,
+      );
+      // CI="false" is not CI.
+      const notCi = Bun.spawnSync([process.execPath, "scripts/typecheck.ts"], {
+        cwd: dir,
+        env: { ...process.env, CI: "false" },
+      });
+      expect(notCi.stdout.toString()).toContain(
+        "5 typecheck targets, 3 at a time",
+      );
+      writeFileSync(
+        join(dir, "packages/db/package.json"),
+        JSON.stringify({ scripts: { typecheck: "echo db-broke; exit 2" } }),
+      );
+      const failed = typecheck(dir, "--jobs", "2");
+      expect(failed.exitCode).toBe(1);
+      expect(failed.stderr.toString()).toContain("FAILED packages/db");
+      expect(failed.stderr.toString()).toContain("db-broke");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("--jobs is the number of targets that run at once, not the number of targets", () => {
+    const dir = fakeRepo();
+    try {
+      const marks = join(dir, "marks");
+      for (const folder of ["apps/control-host", "apps/web", "packages/db"]) {
+        writeFileSync(
+          join(dir, folder, "package.json"),
+          JSON.stringify({
+            scripts: {
+              typecheck: `echo s >> ${marks}; sleep 0.5; echo e >> ${marks}`,
+            },
+          }),
+        );
+      }
+      for (const jobs of [1, 2, 3]) {
+        rmSync(marks, { force: true });
+        const result = typecheck(dir, "--jobs", String(jobs));
+        expect(result.exitCode).toBe(0);
+        let running = 0;
+        let most = 0;
+        for (const mark of readFileSync(marks, "utf8")
+          .split("\n")
+          .filter(Boolean)) {
+          running += mark === "s" ? 1 : -1;
+          most = Math.max(most, running);
+        }
+        expect(most).toBe(jobs);
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("skips a package without a typecheck script, and refuses a repository missing a heaviest-first name", async () => {
+    const { typecheckTargets } = await import("../scripts/typecheck.ts");
+    const dir = fakeRepo();
+    try {
+      mkdirSync(join(dir, "packages/no-typecheck"), { recursive: true });
+      writeFileSync(
+        join(dir, "packages/no-typecheck/package.json"),
+        JSON.stringify({ scripts: { build: "true" } }),
+      );
+      mkdirSync(join(dir, "packages/no-scripts"), { recursive: true });
+      writeFileSync(join(dir, "packages/no-scripts/package.json"), "{}");
+      const names = typecheckTargets(dir).map((target) => target.name);
+      expect(names).not.toContain("packages/no-typecheck");
+      expect(names).not.toContain("packages/no-scripts");
+      expect(names).toHaveLength(5);
+
+      rmSync(join(dir, "apps/web"), { recursive: true });
+      expect(() => typecheckTargets(dir)).toThrow(
+        "HEAVIEST_FIRST names no target: apps/web",
+      );
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("refuses an option it does not know instead of dropping it", () => {
+    const dir = fakeRepo();
+    try {
+      const result = typecheck(dir, "--job", "2");
+      expect(result.exitCode).not.toBe(0);
+      expect(result.stderr.toString()).toContain("--job");
+      expect(result.stdout.toString()).not.toContain("typecheck targets");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("refuses a --jobs that is not a positive integer", () => {
+    const dir = fakeRepo();
+    try {
+      for (const jobs of ["0", "abc", "1.5", "-1"]) {
+        const result = typecheck(dir, `--jobs=${jobs}`);
+        expect(result.exitCode).toBe(2);
+        expect(result.stderr.toString()).toContain(
+          "--jobs needs a positive integer",
+        );
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
 
@@ -282,12 +639,50 @@ test("required check only accepts verified product or documentation results", ()
   }
   expect(verdict("check", { ...docs, DOCS_ONLY: "" })).not.toBe(0);
   expect(verdict("check", { ...docs, RESULT: "failure" })).not.toBe(0);
-  expect(workflow.jobs["docs-checks"]?.if).toContain(
-    "needs.changes.outputs.docs_only == 'true'",
+  // Code next to docs pages: the page tests run, and `check` holds the run to
+  // that plan. Without the plan flag a docs job that ran is not accepted, and
+  // a planned one that was skipped or failed is not either.
+  const mixed = {
+    ...product,
+    DOCS: "success",
+    DOCS_PAGES: "true",
+  };
+  expect(verdict("check", mixed)).toBe(0);
+  for (const result of ["failure", "cancelled", "skipped", ""]) {
+    expect(verdict("check", { ...mixed, DOCS: result })).not.toBe(0);
+  }
+  expect(verdict("check", { ...mixed, DOCS_PAGES: "false" })).not.toBe(0);
+  expect(verdict("check", { ...mixed, DOCS_PAGES: "" })).not.toBe(0);
+  expect(verdict("check", { ...product, DOCS_PAGES: "true" })).not.toBe(0);
+  expect(verdict("check", { ...mixed, RESULT: "failure" })).not.toBe(0);
+  // No domain holds a test file the code paths reach, yet the page tests are
+  // planned: the integration result is skipped and the docs job must pass.
+  const noDomain = { ...mixed, DOMAINS: "[]", RESULT: "skipped" };
+  expect(verdict("check", noDomain)).toBe(0);
+  for (const result of ["failure", "cancelled", "skipped", ""]) {
+    expect(verdict("check", { ...noDomain, DOCS: result })).not.toBe(0);
+  }
+  expect(verdict("check", { ...noDomain, DOCS_PAGES: "false" })).not.toBe(0);
+  // The workflow wiring the verdict cases above rely on: a dropped output or
+  // env line would leave `verdict()` green while the real run goes unchecked.
+  expect(workflow.jobs.changes?.outputs?.docs_pages).toBe(
+    `\${{ steps.plan.outputs.docs_pages }}`,
+  );
+  expect(job?.steps.find((s) => s.id === "verdict")?.env?.DOCS_PAGES).toBe(
+    `\${{ needs.changes.outputs.docs_pages }}`,
+  );
+  expect(workflow.jobs["docs-checks"]?.if).toBe(
+    "(needs.changes.outputs.docs_only == 'true' || needs.changes.outputs.docs_pages == 'true') && contains(fromJSON('[\"all\",\"check\"]'), github.event.inputs.only || 'all')",
+  );
+  expect(workflow.jobs["docs-checks"]?.steps.at(-1)?.env?.DOCS_ONLY).toBe(
+    `\${{ needs.changes.outputs.docs_only }}`,
   );
   expect(workflow.jobs["docs-checks"]?.steps.at(-1)?.run).toBe(
     [
-      'files=$(bun .github/scripts/unit-part.ts docs "$PART")',
+      "args=()",
+      '[ "$DOCS_ONLY" = true ] || args+=(--pages)',
+      // biome-ignore lint/suspicious/noTemplateCurlyInString: shell text
+      'files=$(bun .github/scripts/unit-part.ts docs "$PART" "${args[@]}")',
       'mapfile -t files <<<"$files"',
       // biome-ignore lint/suspicious/noTemplateCurlyInString: shell text
       'bun test --timeout=15000 "${files[@]}"',
@@ -316,6 +711,7 @@ function productNeeds() {
         sdk_pack: "true",
         site: "true",
         product: "true",
+        conformance: "true",
         ui_pack: "true",
         domains:
           '["db","sessions","api","surface","storage","docker","egress","worker"]',
@@ -469,11 +865,14 @@ test("omitted consumers must be skipped and workspace requires a product Docker 
   expect(productVerdict(withoutProduct)).toBe(0);
 });
 
-test("no pull request runs workspace-quota; a main push or manual run with docker planned must pass it", () => {
+test("workspace-quota runs for a release push or a manual run with docker planned", () => {
   const pr = productNeeds();
+  pr.changes.outputs.conformance = "false";
   expect(productVerdict(pr, "all", "pull_request")).not.toBe(0);
+  expect(productVerdict(pr, "all", "push")).not.toBe(0);
   pr["workspace-quota"].result = "skipped";
   expect(productVerdict(pr, "all", "pull_request")).toBe(0);
+  expect(productVerdict(pr, "all", "push")).toBe(0);
   for (const event of ["push", "workflow_dispatch"]) {
     expect(productVerdict(productNeeds(), "all", event)).toBe(0);
     for (const result of ["skipped", "failure", "cancelled"]) {
@@ -821,10 +1220,9 @@ test("e2e and quickstart start only with work, and the gate holds their results 
     // One job per guide, side by side; the gate carries the required name.
     expect(job?.name).toBe(`${name} (\${{ matrix.guide }})`);
     expect(job?.needs).toEqual(["changes", "main-push-delay"]);
-    expect(job?.if).toMatch(
-      new RegExp(
-        `^!cancelled\\(\\) && github\\.event_name != 'pull_request' && \\(needs\\.changes\\.outputs\\.${flag} == 'true' \\|\\| github\\.event\\.inputs\\.only == '${name}'\\) && `,
-      ),
+    expect(job?.if).toContain("needs.changes.outputs.conformance == 'true'");
+    expect(job?.if).toContain(
+      "(needs.changes.outputs.quickstart == 'true' || github.event.inputs.only == 'quickstart')",
     );
     // A manual run of the job alone always starts it, and fails on a plan
     // that failed or left it nothing to do.
@@ -856,8 +1254,13 @@ test("e2e and quickstart start only with work, and the gate holds their results 
     workflow.jobs["e2e-gate"]?.steps.find((s) => s.id === "verdict")?.if,
   ).toBe("!cancelled()");
   const e2e = (env: Record<string, string>) =>
-    verdict("e2e-gate", { PLAN: "success", EVENT: "push", ...env });
-  // A push (reused or not), a nightly or release manual run: the gate follows
+    verdict("e2e-gate", {
+      PLAN: "success",
+      EVENT: "push",
+      CONFORMANCE_PLAN: "true",
+      ...env,
+    });
+  // A release push, nightly or manual run: the gate follows
   // the scenario.
   for (const EVENT of ["push", "workflow_dispatch"]) {
     expect(
@@ -894,7 +1297,12 @@ test("e2e and quickstart start only with work, and the gate holds their results 
   // No pull request runs the scenario: there the gate passes on its skip,
   // whatever the plan, and on nothing else.
   for (const PRODUCT of ["true", "false"]) {
-    const pr = { EVENT: "pull_request", PRODUCT, DOCS_ONLY: "false" };
+    const pr = {
+      EVENT: "pull_request",
+      CONFORMANCE_PLAN: "false",
+      PRODUCT,
+      DOCS_ONLY: "false",
+    };
     expect(e2e({ ...pr, SCENARIO: "skipped" })).toBe(0);
     for (const SCENARIO of ["success", "failure", "cancelled", ""]) {
       expect(e2e({ ...pr, SCENARIO })).not.toBe(0);
@@ -910,12 +1318,22 @@ test("e2e and quickstart start only with work, and the gate holds their results 
     }),
   ).not.toBe(0);
   const e2eJob = workflow.jobs.e2e;
-  expect(e2eJob?.if).toContain("github.event_name != 'pull_request'");
+  expect(e2eJob?.if).toContain("needs.changes.outputs.conformance == 'true'");
 
   const guides = (env: Record<string, string>) =>
-    verdict("quickstart-gate", { PLAN: "success", EVENT: "push", ...env });
+    verdict("quickstart-gate", {
+      PLAN: "success",
+      EVENT: "push",
+      CONFORMANCE_PLAN: "true",
+      ...env,
+    });
   for (const QUICKSTART of ["true", "false"]) {
-    const pr = { EVENT: "pull_request", QUICKSTART, DOCS_ONLY: "false" };
+    const pr = {
+      EVENT: "pull_request",
+      CONFORMANCE_PLAN: "false",
+      QUICKSTART,
+      DOCS_ONLY: "false",
+    };
     expect(guides({ ...pr, GUIDES: "skipped" })).toBe(0);
     for (const GUIDES of ["success", "failure", "cancelled", ""]) {
       expect(guides({ ...pr, GUIDES })).not.toBe(0);
@@ -1183,7 +1601,7 @@ test("a failed push run of CI or Images on main is reported in an issue", () => 
     ).name;
   expect(on).toEqual({
     workflow_run: {
-      workflows: [name("ci.yml"), name("images.yml")],
+      workflows: [name("ci.yml"), name("images.yml"), name("k8s-netpol.yml")],
       types: ["completed"],
       branches: ["main"],
     },
@@ -1194,7 +1612,7 @@ test("a failed push run of CI or Images on main is reported in an issue", () => 
   // A cancelled push run too: a job may have failed before a newer push
   // cancelled it. main-failure-body.sh exits 3 when none did.
   expect(report?.if).toBe(
-    `github.event.workflow_run.event == 'push' && contains(fromJSON('["failure","timed_out","startup_failure","cancelled"]'), github.event.workflow_run.conclusion)`,
+    `(github.event.workflow_run.event == 'push'\n  || (github.event.workflow_run.event == 'schedule' && github.event.workflow_run.name == 'K8s NetworkPolicy'))\n&& contains(fromJSON('["failure","timed_out","startup_failure","cancelled"]'), github.event.workflow_run.conclusion)`,
   );
   // checks: a job timeout ends `cancelled`, and only its check run's
   // annotation tells; without the scope every lookup fails and counts as one.
@@ -1217,14 +1635,15 @@ test("a failed push run of CI or Images on main is reported in an issue", () => 
     'main-failure-body.sh "$RUN_ID" "$RUN_ATTEMPT" >body.md',
   );
   expect(step?.run).toContain("upsert-ci-issue.sh ci-main-failure");
+  expect(step?.run).toContain("upsert-ci-issue.sh ci-k8s-netpol-failure");
   // Exit 3 alone means nothing to report; any other failure fails the step.
-  const report3 = (body: number) => {
+  const report3 = (body: number, event = "push") => {
     const dir = mkdtempSync(join(tmpdir(), "main-failure-"));
     try {
       mkdirSync(join(dir, ".github/scripts"), { recursive: true });
       for (const [name, script] of [
         ["main-failure-body.sh", `echo body; exit ${body}`],
-        ["upsert-ci-issue.sh", "echo upserted"],
+        ["upsert-ci-issue.sh", 'echo "$1"'],
       ] as const) {
         writeFileSync(join(dir, ".github/scripts", name), script, {
           mode: 0o755,
@@ -1232,13 +1651,18 @@ test("a failed push run of CI or Images on main is reported in an issue", () => 
       }
       const out = Bun.spawnSync(["bash", "-e", "-c", step?.run ?? ""], {
         cwd: dir,
+        env: { ...Bun.env, EVENT: event },
       });
       return { code: out.exitCode, stdout: out.stdout.toString() };
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
   };
-  expect(report3(0)).toEqual({ code: 0, stdout: "upserted\n" });
+  expect(report3(0)).toEqual({ code: 0, stdout: "ci-main-failure\n" });
+  expect(report3(0, "schedule")).toEqual({
+    code: 0,
+    stdout: "ci-k8s-netpol-failure\n",
+  });
   expect(report3(3)).toEqual({
     code: 0,
     stdout: "Cancelled with no failed job: nothing to report.\n",
@@ -1265,7 +1689,9 @@ test("a failed push run of CI or Images on main is reported in an issue", () => 
     "pull-requests": "read",
   });
   const dailyStep = daily?.steps.at(-1);
-  expect(dailyStep?.env).toEqual(step?.env);
+  const { EVENT, ...commonEnv } = step?.env ?? {};
+  expect(EVENT).toBe(`\${{ github.event.workflow_run.event }}`);
+  expect(dailyStep?.env).toEqual(commonEnv);
   expect(dailyStep?.run).not.toContain("${{");
   expect(dailyStep?.run).toContain(
     'main-failure-body.sh "$RUN_ID" "$RUN_ATTEMPT" >main.md',
@@ -1544,7 +1970,7 @@ test("every e2e shard runs, and the required e2e check waits for all of them", (
     matrix: { shard: [1, 2, 3] },
   });
   expect(job?.if).toBe(
-    `!cancelled() && github.event_name != 'pull_request' && needs.changes.outputs.product == 'true' && contains(fromJSON('["all","e2e"]'), github.event.inputs.only || 'all') && contains(fromJSON('["success","skipped"]'), needs.main-push-delay.result)`,
+    `!cancelled() && (github.event_name == 'workflow_dispatch' || needs.changes.outputs.conformance == 'true') && needs.changes.outputs.product == 'true' && contains(fromJSON('["all","e2e"]'), github.event.inputs.only || 'all') && contains(fromJSON('["success","skipped"]'), needs.main-push-delay.result)`,
   );
   expect(job?.steps.find((s) => s.id === "scenario")?.run).toBe(
     `tests/e2e/run.sh --shard \${{ matrix.shard }}`,
@@ -1623,16 +2049,33 @@ test("a reused PR run passes the required gates only with its URL", () => {
     ).not.toBe(0);
   }
   // conformance is planned apart from reuse (see the conformance plan test).
-  // No pull request runs the scenario, so reuse never stands in for it: a
-  // reused push with product inputs runs it and must pass it.
+  // A normal push defers e2e even with product inputs; a release push must pass it.
   const final = {
     PLAN: "success",
     EVENT: "push",
     PRODUCT: "true",
     DOCS_ONLY: "false",
+    CONFORMANCE_PLAN: "true",
     REUSED: reused,
   };
   expect(verdict("e2e-gate", { ...final, SCENARIO: "success" })).toBe(0);
+  const deferred = { ...final, CONFORMANCE_PLAN: "false" };
+  expect(verdict("e2e-gate", { ...deferred, SCENARIO: "skipped" })).toBe(0);
+  expect(verdict("e2e-gate", { ...deferred, SCENARIO: "success" })).not.toBe(0);
+  expect(
+    verdict("quickstart-gate", {
+      ...deferred,
+      GUIDES: "skipped",
+      QUICKSTART: "true",
+    }),
+  ).toBe(0);
+  expect(
+    verdict("quickstart-gate", {
+      ...deferred,
+      GUIDES: "failure",
+      QUICKSTART: "true",
+    }),
+  ).not.toBe(0);
   for (const SCENARIO of ["skipped", "failure", "cancelled"]) {
     expect(verdict("e2e-gate", { ...final, SCENARIO })).not.toBe(0);
   }
@@ -1861,11 +2304,7 @@ test.each(["k8s-replicas", "k8s-upgrade"])(
     );
     const report = nightly.jobs["report-failure"];
     expect(report?.needs).toBe(checked);
-    // Whatever the checked job ended as, other than success; a pull request's
-    // red check already says it.
-    expect(report?.if).toBe(
-      `always() && needs.${checked}.result != 'success' && github.event_name != 'pull_request'`,
-    );
+    expect(report?.if).toBe(`always() && needs.${checked}.result != 'success'`);
     expect(nightly.permissions).toEqual({ contents: "read" });
     expect(report?.permissions).toEqual({ contents: "read", issues: "write" });
     expect(report?.steps.at(-1)?.run).toContain(
@@ -1983,5 +2422,318 @@ describe("scripts/bun-install.sh", () => {
     expect(result.calls).toEqual([
       "15 install --frozen-lockfile --filter ./apps/web",
     ]);
+  });
+});
+
+describe("scripts/changed.ts select", () => {
+  const pkg = (dir: string, deps: string[] = []) => ({
+    dir,
+    name: `@x/${dir.split("/").pop()}`,
+    deps,
+    scripts: {},
+  });
+  const packages = [
+    pkg("packages/core"),
+    pkg("packages/db", ["@x/core"]),
+    pkg("apps/web", ["@x/db"]),
+    pkg("apps/docs"),
+  ];
+
+  test("a changed package selects the packages that depend on it, through other packages", () => {
+    const picked = select(["packages/core/src/a.ts"], packages);
+    expect([...picked.changed]).toEqual(["packages/core"]);
+    expect([...picked.affected].sort()).toEqual([
+      "apps/web",
+      "packages/core",
+      "packages/db",
+    ]);
+  });
+
+  test("root configuration selects everything, other repository files only the loose flag", () => {
+    expect(select(["bun.lock"], packages).all).toBe(true);
+    expect(select(["tsconfig.base.json"], packages).all).toBe(true);
+    expect(select(["packages/db/package.json"], packages).all).toBe(false);
+    expect(select(["scripts/a.ts"], packages).loose).toBe(true);
+    expect(select(["docs/a.md"], packages).loose).toBe(false);
+  });
+
+  test("a dependency of any kind makes the package depend on it", () => {
+    const dir = mkdtempSync(join(tmpdir(), "changed-deps-"));
+    try {
+      const write = (path: string, body: object) => {
+        mkdirSync(join(dir, path), { recursive: true });
+        writeFileSync(join(dir, path, "package.json"), JSON.stringify(body));
+      };
+      write(".", { workspaces: ["packages/*"] });
+      write("packages/a", { name: "@x/a" });
+      write("packages/d", { name: "@x/d", dependencies: { "@x/a": "1" } });
+      write("packages/v", { name: "@x/v", devDependencies: { "@x/a": "1" } });
+      write("packages/p", { name: "@x/p", peerDependencies: { "@x/a": "1" } });
+      write("packages/n", { name: "@x/n" });
+      const picked = select(["packages/a/x.ts"], workspaces(dir));
+      expect([...picked.affected].sort()).toEqual([
+        "packages/a",
+        "packages/d",
+        "packages/p",
+        "packages/v",
+      ]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("scripts/changed.ts changedFiles", () => {
+  test("reads the diff from the merge base, then the untracked files", () => {
+    const calls: string[] = [];
+    const files = changedFiles((...args) => {
+      calls.push(args.join(" "));
+      if (args[0] === "merge-base") return ["abc123"];
+      return args[0] === "diff" ? ["a.ts"] : ["new.ts"];
+    });
+    expect(files).toEqual(["a.ts", "new.ts"]);
+    expect(calls).toEqual([
+      "merge-base origin/main HEAD",
+      "diff --name-only abc123",
+      "ls-files --others --exclude-standard",
+    ]);
+  });
+});
+
+describe("scripts/changed.ts testRun", () => {
+  test("skips integration files and blanks the database URL", () => {
+    const run = testRun(["packages/core/"], {
+      QUEUE_DATABASE_URL: "postgres://elsewhere",
+      KEEP: "1",
+    });
+    expect(run.argv).toEqual([
+      "bun",
+      "test",
+      "packages/core/",
+      "--path-ignore-patterns=**/*.integration.test.ts",
+    ]);
+    expect(run.env.QUEUE_DATABASE_URL).toBe("");
+    expect(run.env.KEEP).toBe("1");
+  });
+});
+
+describe("scripts/changed.ts plan", () => {
+  const pkg = (dir: string, deps: string[] = []) => ({
+    dir,
+    name: dir,
+    deps,
+    scripts: {},
+  });
+  const packages = [
+    pkg("packages/core"),
+    pkg("packages/db", ["packages/core"]),
+    pkg("apps/web", ["packages/db"]),
+    pkg("apps/docs"),
+  ];
+  const target = (name: string) => ({ name, cwd: name, command: ["tsc"] });
+  const targets = [
+    "packages/core",
+    "packages/db",
+    "apps/web",
+    "apps/docs",
+    "root",
+    "tests",
+  ].map(target);
+  const suite = () => [
+    "packages/core/a.test.ts",
+    "packages/core/b.integration.test.ts",
+    "packages/db/only.integration.test.ts",
+    "apps/web/w.test.ts",
+    "tests/t.test.ts",
+    "examples/e/e.test.ts",
+  ];
+  const names = (made: ReturnType<typeof plan>) =>
+    made.run === "typecheck" ? made.targets.map(({ name }) => name) : [];
+
+  test("typecheck with no changed file stops with exit 0 and a message", () => {
+    expect(plan("typecheck", [], packages, targets, suite)).toEqual({
+      run: "stop",
+      message: "no typecheck target changed",
+    });
+  });
+
+  test("typecheck takes the dependents, and root and tests only when something changed", () => {
+    expect(
+      names(plan("typecheck", ["packages/db/a.ts"], packages, targets, suite)),
+    ).toEqual(["packages/db", "apps/web", "root", "tests"]);
+    expect(
+      names(plan("typecheck", ["apps/docs/a.ts"], packages, targets, suite)),
+    ).toEqual(["apps/docs", "root", "tests"]);
+  });
+
+  test("a TypeScript file outside every package reaches root and tests only", () => {
+    expect(
+      names(plan("typecheck", ["scripts/a.ts"], packages, targets, suite)),
+    ).toEqual(["root", "tests"]);
+    expect(plan("typecheck", ["docs/a.md"], packages, targets, suite).run).toBe(
+      "stop",
+    );
+  });
+
+  test("a root configuration file takes every typecheck target", () => {
+    const made = plan("typecheck", ["bun.lock"], packages, targets, suite);
+    expect(names(made)).toEqual(targets.map(({ name }) => name));
+    expect(made.run === "typecheck" && made.label).toBe(
+      "a root config changed, 6 typecheck targets",
+    );
+  });
+
+  test("the test files are listed only when tests are picked", () => {
+    const calls: string[] = [];
+    const counted = (mode: "typecheck" | "test") => {
+      plan(mode, ["packages/core/a.ts"], packages, targets, () => {
+        calls.push(mode);
+        return suite();
+      });
+    };
+    counted("typecheck");
+    expect(calls).toEqual([]);
+    counted("test");
+    expect(calls).toEqual(["test"]);
+  });
+
+  test("test takes only the changed packages, not their dependents", () => {
+    expect(
+      plan("test", ["packages/core/a.ts"], packages, targets, suite),
+    ).toEqual({ run: "test", filters: ["packages/core/"] });
+  });
+
+  test("test adds tests/ and examples/ only when a file there changed", () => {
+    expect(
+      plan(
+        "test",
+        ["tests/t.test.ts", "examples/e/e.ts", "packages/core/a.ts"],
+        packages,
+        targets,
+        suite,
+      ),
+    ).toEqual({
+      run: "test",
+      filters: ["packages/core/", "tests/", "examples/"],
+    });
+    expect(plan("test", ["tests/t.test.ts"], packages, targets, suite)).toEqual(
+      { run: "test", filters: ["tests/"] },
+    );
+  });
+
+  test("a root configuration file tests the four folders", () => {
+    expect(plan("test", ["package.json"], packages, targets, suite)).toEqual({
+      run: "test",
+      filters: ["tests", "packages", "apps", "examples"],
+    });
+  });
+
+  test("test stops when no filter or no non-integration file is left", () => {
+    const none = {
+      run: "stop",
+      message: "no test file in the changed packages",
+    };
+    expect(plan("test", ["docs/a.md"], packages, targets, suite)).toEqual(none);
+    // packages/db holds integration files only; bun would exit 1 on zero tests.
+    expect(
+      plan("test", ["packages/db/a.ts"], packages, targets, suite),
+    ).toEqual(none);
+    expect(plan("test", ["apps/docs/a.ts"], packages, targets, suite)).toEqual(
+      none,
+    );
+  });
+});
+
+describe("scripts/changed.ts as a command", () => {
+  const changed = (...args: string[]) =>
+    Bun.spawnSync([process.execPath, "scripts/changed.ts", ...args], {
+      cwd: join(import.meta.dir, ".."),
+      env: { ...process.env, QUEUE_DATABASE_URL: "" },
+    });
+
+  test("an unknown mode prints the usage and exits 2", () => {
+    const result = changed("nope");
+    expect(result.exitCode).toBe(2);
+    expect(result.stderr.toString()).toContain("usage:");
+  });
+
+  test("without origin/main it asks for a fetch and exits 2", () => {
+    // The script finds its repository from its own location, so run a copy
+    // inside a throwaway repository that has no remote.
+    const dir = mkdtempSync(join(tmpdir(), "changed-no-origin-"));
+    try {
+      const repo = join(import.meta.dir, "..");
+      for (const file of [
+        "scripts/changed.ts",
+        "scripts/typecheck.ts",
+        ".github/scripts/test-files.ts",
+      ]) {
+        mkdirSync(join(dir, file, ".."), { recursive: true });
+        copyFileSync(join(repo, file), join(dir, file));
+      }
+      expect(Bun.spawnSync(["git", "init", "-q"], { cwd: dir }).exitCode).toBe(
+        0,
+      );
+      const result = Bun.spawnSync(
+        [process.execPath, "scripts/changed.ts", "typecheck"],
+        { cwd: dir },
+      );
+      expect(result.exitCode).toBe(2);
+      expect(result.stderr.toString()).toContain("git fetch origin main");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("test runs the test file of a changed package", () => {
+    const dir = mkdtempSync(join(tmpdir(), "changed-test-run-"));
+    try {
+      const repo = join(import.meta.dir, "..");
+      for (const file of [
+        "scripts/changed.ts",
+        "scripts/typecheck.ts",
+        ".github/scripts/test-files.ts",
+      ]) {
+        mkdirSync(join(dir, file, ".."), { recursive: true });
+        copyFileSync(join(repo, file), join(dir, file));
+      }
+      // The typecheck targets must exist even when only tests are picked.
+      const manifests: Record<string, object> = {
+        "package.json": { workspaces: ["packages/*", "apps/*"] },
+        "apps/control-host/package.json": { scripts: { typecheck: "true" } },
+        "apps/web/package.json": { scripts: { typecheck: "true" } },
+        "packages/db/package.json": { scripts: { typecheck: "true" } },
+        "packages/pkg/package.json": { name: "pkg" },
+      };
+      for (const [file, manifest] of Object.entries(manifests)) {
+        mkdirSync(join(dir, file, ".."), { recursive: true });
+        writeFileSync(join(dir, file), JSON.stringify(manifest));
+      }
+      const git = (...args: string[]) =>
+        Bun.spawnSync(
+          ["git", "-c", "user.name=t", "-c", "user.email=t@t", ...args],
+          { cwd: dir },
+        ).exitCode;
+      expect(git("init", "-q")).toBe(0);
+      expect(git("add", ".")).toBe(0);
+      expect(git("commit", "-q", "-m", "base")).toBe(0);
+      expect(git("update-ref", "refs/remotes/origin/main", "HEAD")).toBe(0);
+      // Untracked, so the package counts as changed.
+      writeFileSync(join(dir, "packages/pkg/index.ts"), "export {};\n");
+      writeFileSync(
+        join(dir, "packages/pkg/pkg.test.ts"),
+        'import { expect, test } from "bun:test";\ntest("ran", () => expect(1).toBe(1));\n',
+      );
+      const result = Bun.spawnSync(
+        [process.execPath, "scripts/changed.ts", "test"],
+        { cwd: dir, env: { ...process.env, QUEUE_DATABASE_URL: "" } },
+      );
+      const output = result.stdout.toString() + result.stderr.toString();
+      expect(output).not.toContain("no test file in the changed packages");
+      expect(output).toContain("Ran 1 test across 1 file");
+      expect(result.exitCode).toBe(0);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

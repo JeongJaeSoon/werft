@@ -27,7 +27,7 @@ control host は `reconciler` と `scheduler` の二つのバックグラウン�
 <a id="reconciler와-도구-호출-투영" />
 ### reconciler とツール呼び出しの投影
 
-reconciler は一度に 1 batch だけを処理します。lease 期限は独自に計算せず、API が heartbeat 受信時に記録した `workers.lease_expires_at` と DB 時計を比較します。lease の長さはコードに固定された `30` 秒です（[設定リファレンス](/run-server/self-hosting/reference/configuration)）。
+reconciler は一度に 1 batch だけを処理します。lease 期限は独自に計算せず、API が heartbeat 受信時に記録した `workers.lease_expires_at` と DB 時計を比較します。lease の長さはコードに固定されており、通常は `30` 秒、予告して止まる api は `75` 秒を渡します（[設定リファレンス](/run-server/self-hosting/reference/configuration)）。
 
 変更前に対象だけを確認するには dry-run を明示します。reconciler は未処理行と `queued` turn のみを自動再配送し、実行中または状態を証明できない行はセッションを `failed` に遷移させて明示的な復旧対象とします。SIGTERM を受けると監督ループは新規 pass を止め、進行中 pass に SIGTERM を送って `10` 秒後に SIGKILL します。書き込みごとにトランザクションを使うため中断してもデータ損失はありません。
 
@@ -77,6 +77,13 @@ worker プロセスは起動直後に `prctl(PR_SET_DUMPABLE, 0)` を呼び出�
 
 engine は non-dumpable ではないため、ツールコマンドが engine のメモリ（モデル token を含む）を読むことを防ぐのはホストカーネルの `kernel.yama.ptrace_scope` です。1 以上を推奨します。0 または Yama がない場合、Docker backend の scheduler が起動時にログへ warn を出します。
 
+<a id="에이전트의-보안-수준" />
+### エージェントのセキュリティレベル
+
+エージェントごとに、worker が動く囲いの強さを `reduced`、`standard`、`highest` から選びます。新しいエージェントも既存のエージェントも既定は `standard` です。`PATCH /v1/agents/{id}` の `security_level` で変更します（エージェント管理者とワークスペース管理者のみ。エージェントキーは拒否されます）。release は作られないため、release id と `activation_revision` は変わりません。エージェントを読むと常にこの値が載り、エージェントキーが自分のエージェントを読む場合も見えます。変更は `update_agent` receipt に `security_level` と `security_level_before` で残り、保存済みと同じ値を送っても receipt は残りません。scheduler はセッションの worker を起動する前にこの値を読むため、変更はそのセッションの次の worker から反映されます。すでに動いている worker は終了するまで変わりません。
+
+`reduced` と `standard` は、どのインストールでも選べます。ランタイムが用意されていない `highest` への変更だけが、`400` と `details.reason_code` `isolation_level_unavailable` で拒否されます。Kubernetes のインストールでは、`highest` は `worker.vm.runtimeClassName` を設定したインストールにだけあり（api は `EXECUTION_K8S_WORKER_VM_RUNTIME_CLASS` として読みます）、`standard` のランタイムは `worker.runtimeClassName` です（api は `EXECUTION_K8S_WORKER_RUNTIME_CLASS` として読みます）。標準ランタイムが用意されていないインストール、つまり Kubernetes で `worker.runtimeClassName` が空のインストールと Docker Compose のインストールでも `standard` を選んでおくことができ、worker はノードまたは Docker デーモンの既定ランタイムで起動します。Docker Compose には RuntimeClass がないため、どちらも用意されていないものとして扱います。Kubernetes（Helm chart）のインストールではこの値を直接入れられません。`api.extraEnv`、`scheduler.extraEnv`、`config.limits` のどれかに `EXECUTION_BACKEND`、`EXECUTION_K8S_WORKER_RUNTIME_CLASS`、`EXECUTION_K8S_WORKER_VM_RUNTIME_CLASS` を書くと、chart はレンダリングを拒否します。レベルは `worker.runtimeClassName` と `worker.vm.runtimeClassName` で決めます。エージェントがすでに持つレベルを送る要求は `highest` でも拒否されないため、インストールから `highest` がなくなった後も、そのレベルのエージェントはほかの項目をそのまま保存できます。
+
 <a id="단일-서버-설치의-한계" />
 ### 単一サーバー構成の限界
 
@@ -101,7 +108,7 @@ forward proxy（ポート `3128`）が API に問い合わせずに開く宛先�
 
 provider・リポジトリ・object store は credential route でだけ届き、それぞれ接続・リポジトリ・object store 設定に対する API の grant で開きます。コンソールはこれらを許可するアドレスとして受け付けません。proxy は自分のリストを持たず、表示のない grant は拒否します。すべての宛先で link-local（`169.254.0.0/16`・`fe80::/10`）、multicast、reserved、不許可な IPv4-mapped/NAT64 IPv6（`::ffff:a.b.c.d`・`64:ff9b::/96`）、`2000::/3` 外の IPv6（`2002::/16`・`2001::/23`・`fec0::/10`）、先頭 `0` の IPv4（`010.0.0.1`）を拒否し、API が IdP やモデルプロバイダーへ直接送る要求でも同じ判定を使います。リスト外は `403`、`/healthz` 以外の非 absolute-form 要求は `400`、DNS 失敗は `502`、DNS タイムアウトは `504` です。
 
-その二つ以外の宛先は `EGRESS_AUTHORIZER_URL` が設定されている場合、authorizer（`POST /forward`）へワークスペースの[許可アドレス](/agents/network-access)表を問い合わせます（エージェント行優先）。`public` 行は public unicast のみ、`private` 行はプライベートアドレスのみ許可しつつ、metadata アドレス・設置自身のアドレス（`EGRESS_PRIVATE_DENY_HOSTS` を含む）・credential route ホストが解決するアドレスは常に遮断します（`private` 行は upstream 接続後の書き込み前に設置アドレスを再照合し、無応答時は `503`）。authorizer 障害時は `503 allow list could not be read`（`Retry-After: 1`）で fail-closed します。拒否は `5` 秒キャッシュし許可はキャッシュしません。確立済み CONNECT トンネルは `30` 秒ごとに再確認し、最後の許可から `90` 秒超無応答なら切断します。既定 compose では gateway（`api:3200`）も `api` 内にあるため、`api` 停止が `20` 秒を超えると lease（`30` 秒 − `10` 秒余裕）によりターン所有権を手放します。平文ポート（`80` 等）行は平文で開きます。
+その二つ以外の宛先は `EGRESS_AUTHORIZER_URL` が設定されている場合、authorizer（`POST /forward`）へワークスペースの[許可アドレス](/agents/network-access)表を問い合わせます（エージェント行優先）。`public` 行は public unicast のみ、`private` 行はプライベートアドレスのみ許可しつつ、metadata アドレス・設置自身のアドレス（`EGRESS_PRIVATE_DENY_HOSTS` を含む）・credential route ホストが解決するアドレスは常に遮断します（`private` 行は upstream 接続後の書き込み前に設置アドレスを再照合し、無応答時は `503`）。authorizer 障害時は `503 allow list could not be read`（`Retry-After: 1`）で fail-closed します。拒否は `5` 秒キャッシュし許可はキャッシュしません。確立済み CONNECT トンネルは `30` 秒ごとに再確認し、最後の許可から `90` 秒超無応答なら切断します。既定 compose では gateway（`api:3200`）も `api` 内にあるため、`api` が突然落ちて `20` 秒を超えて止まると、lease（`30` 秒 − `10` 秒余裕）によりターン所有権を手放します。予告して止まった場合は lease が `75` 秒なので約 `65` 秒です。平文ポート（`80` 等）行は平文で開きます。
 
 credential route アドレスの判定は、書かれたアドレスと名前を分けて扱います。書かれたアドレスは IPv4-mapped（`::ffff:10.0.3.15`・`::ffff:a00:30f`）・NAT64（`64:ff9b::a00:30f`）の形をその IPv4 に変えてから、credential route ホストが解決するアドレスと同じポートで照合します。コンソールと旧リストの移行は一致したアドレスを `credential_route_host` で受け付けず、proxy は接続時に遮断します。名前（alias）は proxy が接続時に解決結果のうち public でないアドレスだけを照合し、public アドレスに解決される名前は TLS の名前の結び付けに任せます。public アドレスへの CONNECT トンネルは `server_name` がその名前に結び付けられ認証情報を載せないため、同じアドレスを使う credential route ホストへ認証情報は漏れません。public アドレスは CDN edge のように多くの名前が共有するため、アドレスで遮断すると無関係な名前まで遮断されます。プライベートアドレスと書かれたアドレスは結び付ける TLS 名がなく平文ポートでも開くため、アドレスで遮断します。コンソールは名前を解決し、public でない答えが credential route ホストのアドレスなら `credential_route_host`、それ以外のプライベートアドレスなら `resolves_to_private` で保存を拒否します（`acknowledge_private` に関係なく）。プライベートな宛先は IP アドレスでのみ追加します。旧リストの移行は credential route ホストのアドレスに解決される名前だけを拒否し、プライベートアドレスに解決されるほかの名前は運用者がすでに開いていた宛先のため移行し、設定画面に警告を表示します。すでに保存されたそのような行も削除せず、同じ警告を表示します。
 
@@ -178,7 +185,7 @@ credential route で枠を待つ要求は、エンジンが `60` 秒以内に再
 <a id="github-packages사설-npmgem" />
 ### GitHub Packages（プライベート npm・gem）
 
-組織のプライベート npm・gem は `github-npm`（`https://npm.pkg.github.com`）と `github-rubygems`（`https://rubygems.pkg.github.com`）経由で取得します。authorizer がワークスペースアドミン登録済みの bot classic PAT を `Authorization: Bearer` として付与するため、PAT は worker へ渡りません。設定手順は[プライベートパッケージ registry の許可](/run-server/self-hosting/build-images#사설-패키지-registry-허용)に従います。
+組織のプライベート npm・gem は `github-npm`（`https://npm.pkg.github.com`）と `github-rubygems`（`https://rubygems.pkg.github.com`）経由で取得します。authorizer がワークスペース管理者登録済みの bot classic PAT を `Authorization: Bearer` として付与するため、PAT は worker へ渡りません。設定手順は[プライベートパッケージ registry の許可](/run-server/self-hosting/build-images#사설-패키지-registry-허용)に従います。
 
 authorizer はパスで GitHub 要求を判定し、未許可パッケージ・不明パス・token 不在または期限切れは `403` と失敗 `fetch_github_package` receipt（`reason_code`）を残します（許可要求も `succeeded` receipt を記録し、receipt 書き込み失敗時は要求失敗）。npm 11 が `replace-registry-host=always` で `npm` route へ送る `/download/@owner/<name>/<version>/<digest>` 要求も GitHub 要求として判定します。
 
@@ -222,12 +229,14 @@ claim 済みコンテナが stale の場合、scheduler は直ちに破棄せず
 | `isolation_settings` | 同一契約バージョンでの bucket・region・容量など他設定変更 | なし（turn 完了まで待機） |
 | `worker_limits` | コンソールの turn 時間またはモデル要求再試行の変更 | なし（turn 完了まで待機） |
 
+上の表で期限のない理由と、新しい worker イメージへの移行では、実行中の turn がなくても最後の turn が checkpoint に入っていない worker（バックグラウンドのビルドが動いている worker など）には手順 1 の要求を書き込みません。要求を書き込むと worker がバックグラウンド作業を直ちに止め、保存を一度だけ試みるためです。この worker は届いた turn をそのまま受け取り、自分で保存して終了すると次の launch が新しいイメージで起動します。turn が届くと、その turn の実行中に要求を書き込み、turn が終わった後に交換します。worker は待機 worker の待ち時間（`worker_idle_sec`）とバックグラウンド待ち `30` 分が過ぎると自分でバックグラウンド作業を止め、保存して終了するため、既定値（`120` 秒）ではバージョンを上げた後も、バックグラウンドのビルドが動いていた worker は最大で約 32 分、旧イメージのまま残ります。保存が失敗し続け、最後の turn が終わった時点からその時間 + `5` 分が過ぎても残っていれば、その時点で交換します。この時間は pass がいま読んだ `worker_idle_sec` の値で数えるため、worker の起動後に値を変えた場合はその分だけずれます。待っている worker の数は pass 要約の `replacement_waiting_count` に、worker ごとにログ `Claimed execution left to checkpoint before its replacement` に残ります。期限のある理由では、この worker も直ちに交換します。
+
 複数理由が重なる場合、セキュリティ事由が 1 つでもあれば最初の `drain_requested_at` を起点に期限が適用されます。期限の turn 時間は `worker_launches.resources` の固定値（なければコンテナ・Pod env `WORKER_MAX_TURN_SEC`、読めなければ最大 `604800` 秒）+ `5` 分です。ログには `reasons`、`deadline_ms`（期限なしは `null`）、`draining_for_ms` が残ります。期限なし drain が長引く場合は対象 `session_id` の停止を確認したうえで[terminate](/sessions/close#terminate)（`POST /v1/sessions/{id}/terminate`、scope `sessions:control`）により即時終了できます（進行中 turn は `outcome_unknown`）。
 
 <a id="turn-시간과-재시도를-바꿀-때" />
 ### turn 時間と再試行を変更するとき
 
-turn 時間とモデル要求再試行は Webコンソールの**設定 > ワークスペース > 実行設定**で管理します（レガシー env `MAX_TURN_SECONDS`・`PROVIDER_MAX_RETRIES` は migrate も読みません）。どちらも隔離 stamp には含まれず、scheduler が pass ごとにコンソール値を読み新規予約 launch の `worker_launches.resources` へ固定します。
+turn 時間とモデル要求再試行は Webコンソールの**設定 > ワークスペース > 実行の設定**で管理します（レガシー env `MAX_TURN_SECONDS`・`PROVIDER_MAX_RETRIES` は migrate も読みません）。どちらも隔離 stamp には含まれず、scheduler が pass ごとにコンソール値を読み新規予約 launch の `worker_launches.resources` へ固定します。
 
 コンソール値を変えると別値で予約済みの launch は次のように扱われます（ログ `Execution resource runs other worker limits`）。
 
@@ -251,15 +260,35 @@ scheduler pass は PostgreSQL advisory lock（`pg_try_advisory_lock`）一つで
 
 worker Pod（`app.kubernetes.io/part-of=werft`、`app.kubernetes.io/component=worker`、`werft.installation=<installationId>`）は全 ingress を遮断し、egress は `egress-proxy` のポート `3128`・`3129` のみ許可します。DB・`api`・他 worker・node/cloud metadata へ直接届かず、`api` gateway 要求も proxy を経由します。`egress-proxy` は worker からのみ、`api` authorizer（`3100`）は `egress-proxy` からのみ接続を受けます。クラスタ CNI が NetworkPolicy を強制する必要があります（kind の kindnet は既定強制、EKS は VPC CNI network policy agent の有効化が必要）。
 
+worker と `egress-proxy` はサービスメッシュ（Istio）の外に置きます。境界は NetworkPolicy だけであるべきだからです。sidecar を付けると、worker は istiod と DNS から遮断されて設定を受け取れず、`egress-proxy` が見る送信元アドレスが全 worker で同じ 1 つになり、worker の egress report token を送信元アドレスに結び付ける保護が弱まります。そのため chart と scheduler は、これらの Pod に mesh 除外の label を付けます。設置側の案内は[サービスメッシュ（Istio）があるクラスタ](/run-server/self-hosting/kubernetes#service-mesh)にあります。
+
 ### worker namespace [#worker-namespace]
 
-新規設置は worker Pod と workspace PVC を release namespace ではなく `<release namespace>-workers` namespace に置きます。scheduler が Secret を作成・読み取り・削除する Role はその namespace にしかないため、scheduler の権限では release namespace の DB・OIDC・credential Secret に届きません。worker namespace の外（release namespace を含む）で worker label を付けた Pod は、worker NetworkPolicy が許す経路（`egress-proxy`・`api`）を得られません。その許可は worker namespace 名（`kubernetes.io/metadata.name`）まで一致する必要があります。
+新規設置は worker Pod と workspace PVC を release namespace ではなく `<release namespace>-workers` namespace に置きます。worker namespace が release namespace と異なる間は、scheduler が Secret を作成・読み取り・削除する Role はその namespace にしかないため、scheduler の権限では release namespace の DB・OIDC・credential Secret に届きません。このとき worker namespace の外（release namespace を含む）で worker label を付けた Pod は、worker NetworkPolicy が許す経路（`egress-proxy`・`api`）を得られません。その許可は worker namespace 名（`kubernetes.io/metadata.name`）まで一致する必要があります。同じ namespace に置く場合（下の 2 つ目の項目）は、この区別がなくなります。
 
 - 名前は `worker.namespace.name` で決めます。作成済みの namespace を使うときは `worker.namespace.create=false` にします。chart が作った namespace には `helm.sh/resource-policy: keep` が付き、`helm uninstall` 後も残ります。
+- 分けずに従来どおり release namespace 1 つに置くには、新規設置でも `worker.namespace.name` に release namespace の名前をそのまま指定します（`--namespace werft` なら `worker.namespace.name=werft`）。すると chart は namespace を作らず（`create` は使われません）、worker のリソース・scheduler Role・worker NetworkPolicy・ServiceAccount がすべて release namespace にでき、pull Secret を別に置く必要も PSA ラベルを移す必要もありません。代わりに、namespace を分けることで防いでいたものが再び開きます。
+  - scheduler が Secret を作成・読み取り・削除する Role が release namespace にあるため、scheduler の権限でその namespace の DB・OIDC・credential Secret と master key に届きます。
+  - 同じ Role で scheduler は release namespace の Secret と Pod ログ（`pods/log`）を読み取り、Pod と PersistentVolumeClaim（PVC）を作成・削除できます。そのため、その namespace の別の ServiceAccount で Pod を起動でき（`serviceAccounts.api` に IRSA を付けた設置（`values-aws.example.yaml`）では api の cloud IAM ロールにまで届きます）、本体の Pod（api・egress-proxy など）を削除したり、本体のラベルを付けた Pod で本体 Service への接続を受けたりできます。運営者がその namespace に置いた PVC を削除したり、その PVC をマウントした Pod を起動してデータを読み取ったりできます。worker のネットワーク経路も release namespace の Pod に開きます（次の項目）。
+  - worker NetworkPolicy が worker namespace と release namespace を区別できません。release namespace で worker label を付けた Pod も、そのポリシーが許す経路（`egress-proxy`・`api`）を得ます。
 - `imagePullSecrets` の Secret は worker namespace にも同じ名前で必要です。chart は Secret をコピーせず、クラスタに届く設置では、ないときに理由と作成コマンドを示して止まります。
 - chart が作る worker namespace には、release namespace の Pod Security Admission ラベル（`pod-security.kubernetes.io/*`）を設置・アップグレード時に読んで移します。worker は release namespace で受けていた水準をそのまま受け、worker Pod がその水準を満たさなければ worker は起動しません。`worker.namespace.podSecurity`（例: `{enforce: restricted}`）で決めた値は、移した同じ名前の値より優先します。render がクラスタを読めない設置（`helm template`、GitOps）と `worker.namespace.create=false` で事前に作った namespace には移せないため、NOTES の案内どおり worker namespace に PSA ラベルを直接付けます。
 - この設定より前に設置した release は、アップグレードしても worker を release namespace に置きます。移す方法は [Kubernetes アップグレードの worker namespace の移動](/run-server/self-hosting/upgrade-kubernetes#worker-namespace-옮기기)を参照してください。
 - 新規設置かどうかはクラスタを読んで決めます。`helm template` で描く GitOps 設置はクラスタを読めないため、`worker.namespace.name` を決めなければ release namespace を使い、pull Secret の確認も行いません。
+- worker namespace にある chart の Role は 2 つだけです。scheduler の Role と、隔離点検のアドレスを渡す hook の Role です。その hook の Role は ConfigMap 1 つ（`<fullname>-isolation-handoff`）の get と patch だけを許し、Secret や Pod には届きません。その token を mount するのは release namespace の hook Pod だけで、worker Pod は token を持ちません。
+
+<a id="보안-수준과-worker-runtime" />
+### セキュリティレベルと worker の runtime
+
+Kubernetes 設置の worker は、セキュリティレベルによって別の runtime で動きます。エージェントの既定は標準です。scheduler は、待機中のセッションごとに worker を起動する前にレベルを決めて記録し、その計画の runtime で起動します。エージェントのレベルや設置の runtime 値を変えると計画が新しく書かれ、すでに動いている worker は終了するまで変わりません。
+
+- **低め**: runtime 名を載せないため、ノードの既定 runtime で起動します。コンテナ隔離と NetworkPolicy だけが適用されます。既定 runtime を runc 以外に変えてあるクラスターでは runc ではありません。
+- **標準**: `worker.runtimeClassName` に書いた gVisor の RuntimeClass で動きます。プログラムとノードカーネルの間にユーザー空間カーネルが入ります。この値を書いていない設置はノードの既定 runtime で動きます。
+- **最高**: `worker.vm.runtimeClassName` に書いた RuntimeClass（Kata Containers）で動きます。Pod ごとに VM 一つと専用カーネルが付きます。設置にこの値がないのにエージェントが最高の場合、そのセッションは worker を起動せず、値が設定されるまで待機に残ります（`Session held: the installation lacks the runtime its agent needs` の警告が一度だけ残ります）。このセッションは待機中として数えないため、後ろのセッションや turn 終了時の slot 返還を妨げません。低いレベルで黙って起動することはありません。
+
+セキュリティレベルは worker に適用されます。会話ランタイムの Pod にはコマンドを実行するツールがなく、エージェントのレベルに関係なく標準の runtime（gVisor）で動きます。最高レベルの runtime では起動しません。`worker.runtimeClassName` を空にした設置では、この Pod もノードの既定 runtime で動きます。
+
+chart は RuntimeClass を作らず、名前だけを受け取ります。どのレベルも NetworkPolicy の代わりにはならないため、worker の隔離は引き続き NetworkPolicy を強制する CNI に依存します。設置の値に書いた名前がクラスターにないと、worker Pod の作成が拒否されてセッションが始まらず、より低いレベルで黙って起動することもありません。scheduler と `isolationCheck.enabled`（既定で有効）が有効な設置では、設置とアップグレードのたびに、隔離確認 Job が標準レベルの runtime（値が空ならノードの既定 runtime）で一度実行され、`worker.vm.runtimeClassName` を設定していればその runtime でもう一度実行されます。二つの値に必要なもの、名前の規則、EKS のノードの案内は [Kubernetes 設置のより強い隔離](/run-server/self-hosting/kubernetes#6-더-강한-격리gvisor-선택)に従ってください。
 
 <a id="api-server-인증" />
 ### API server 認証

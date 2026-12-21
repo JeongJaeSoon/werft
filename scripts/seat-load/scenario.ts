@@ -659,14 +659,15 @@ export function workSeconds(
  * tokens and order class, which the fake model's bucket takes
  * (FAKE_MESSAGES_BUCKET). The model's own delay (FAKE_MESSAGES_LATENCY) comes
  * on top of each call. The id lets the run find the turn's calls in the fake
- * model's request log.
+ * model's request log; `calls` is how many it makes, `sleepSec` the tool work
+ * between two of them.
  */
 export function companyTurn(
   seconds: number,
   questionAt: number | null,
   gapSec: number,
   model: ModelCall,
-): { id: string; text: string } {
+): { id: string; text: string; calls: number; sleepSec: number } {
   const tools = Math.max(0, Math.ceil(seconds / gapSec) - 1);
   const sleep = tools === 0 ? 0 : seconds / tools;
   const steps: unknown[] = Array.from({ length: tools }, () => ({
@@ -691,7 +692,12 @@ export function companyTurn(
     usage: { input_tokens: model.in_tok, output_tokens: model.out_tok },
     class: model.class,
   };
-  return { id, text: `GATE-SPEC ${JSON.stringify(spec)}` };
+  return {
+    id,
+    text: `GATE-SPEC ${JSON.stringify(spec)}`,
+    calls: steps.length + 1,
+    sleepSec: sleep,
+  };
 }
 
 const QUESTION_STEP = {

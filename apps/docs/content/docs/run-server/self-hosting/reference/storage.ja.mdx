@@ -135,18 +135,18 @@ docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/session-purge.ts
 <a id="대화-기록의-관리자-삭제" />
 ## 会話記録の管理者削除
 
-組織 admin の依頼時にチャンネル会話一件の関与記録・チャンネル要約（全版）・会話ターン・判断バッファを削除する運用者 CLI です（API route なし、DM は `dm_not_supported` 拒否）。先に `--dry-run` で件数を確認します。
+ワークスペースの管理者の依頼時にチャンネル会話一件の関与記録・チャンネル要約（全版）・会話ターン・判断バッファを削除する運用者 CLI です（API route なし、DM は `dm_not_supported` 拒否）。先に `--dry-run` で件数を確認します。
 
 ```bash
 docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/conversation-records.ts delete --conversation <conversation-id> --by admin@example.com --dry-run
 docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/conversation-records.ts delete --conversation <conversation-id> --by admin@example.com
 ```
 
-会話 ID は `SELECT id FROM conversations WHERE agent_id = '<agent-id>' AND channel_id = '<channel-id>';` で調べます。セッション・入力原文・checkpoint・receipt・Web 入力行は残り、削除記録を出典とするセッションは `admin_deleted` マーカーで停止します（`SOURCE_DELETED`）。`--by` は有効なワークスペース admin である必要があり、完了時に監査 receipt `delete_conversation_records` と JSON 結果（終了コード `0` 完了、`1` エラー、`2` 使用法、`3` なし、`4` 拒否）を出力します。
+会話 ID は `SELECT id FROM conversations WHERE agent_id = '<agent-id>' AND channel_id = '<channel-id>';` で調べます。セッション・入力原文・checkpoint・receipt・Web 入力行は残り、削除記録を出典とするセッションは `admin_deleted` マーカーで停止します（`SOURCE_DELETED`）。`--by` は有効なワークスペースの管理者である必要があり、完了時に監査 receipt `delete_conversation_records` と JSON 結果（終了コード `0` 完了、`1` エラー、`2` 使用法、`3` なし、`4` 拒否）を出力します。
 
 ## 終了不明の予算予約の解放 [#끝을-모르는-예산-예약-풀기]
 
-lease（`5` 分）内に使用量報告がなく `unknown_at` となった予約のうち、終了済みターンの予約は開始 `1` 時間後に reconciler が推定確定（`resolution: "estimated"`）で自動精算します。その他（`outcome_unknown` ターン、ターンなしの判断・要約呼び出し）は運用者 CLI で確認・解放します。
+lease（`5` 分）内に使用量報告がなく `unknown_at` となった予約のうち、終了済みターンの予約と、ターンなしの判断・要約呼び出しの予約は、開始 `1` 時間後に reconciler が推定確定（`resolution: "estimated"`）で自動精算します。ターンなしの判断・要約呼び出しはリクエストサイズから推定し、送信バイト数の 4 分の 1 を入力トークン、出力は `0` として計上します。その他（`outcome_unknown` ターン、ターンが削除された m2 呼び出し、呼び出し種別のない古い行）は運用者 CLI で確認・解放します。
 
 ```bash
 docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/budget-unknown.ts list --limit 20
@@ -156,7 +156,7 @@ docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/budget-unknown.ts
 ```
 
 - `list` はアカウント別の拘束件数・金額・トークンと古い予約一覧（既定 `100`、最大 `1000`）を読み取り専用で出力します。
-- `resolve` は一度に最大 `100` 件まで既定 `spent` で確定するか `--refund --reason` で返金（`refunded`）し、監査 receipt `resolve_unknown_budget` を残します。`--by` は対象ワークスペースの有効 admin である必要があります。
+- `resolve` は一度に最大 `100` 件まで既定 `spent` で確定するか `--refund --reason` で返金（`refunded`）し、監査 receipt `resolve_unknown_budget` を残します。`--by` は対象ワークスペースの有効管理者である必要があります。
 - 解放後に遅れた使用量報告が届いても予約は再開せず、差額を `budget_adjustments` として元月のアカウントへ一度だけ反映します。
 
 ## セッションイベント保管 [#세션-이벤트-보관]

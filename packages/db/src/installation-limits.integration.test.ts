@@ -25,7 +25,10 @@ import { Pool } from "pg";
 import {
   createPostgresSchedulerStore,
   createPostgresSessionReader,
+  createSessionUnitOfWorkWithoutSurface as createPostgresSessionUnitOfWork,
   createPostgresWorkerUnitOfWork,
+  recordBudgetAccountRefusal,
+  recordSessionLimitRefusal,
 } from "./index.ts";
 import * as schema from "./schema.ts";
 import {
@@ -38,10 +41,10 @@ import {
   unassignedSessions,
 } from "./schema.ts";
 import { INSTALLATION_STORAGE_SCOPE } from "./sessions/input-limits.ts";
-import { createPostgresSessionUnitOfWork } from "./sessions/postgres-unit-of-work.ts";
 import {
   confirmExecutionGone,
   launchSession,
+  planLaunchFor,
   TEST_QUEUE,
   waitingIds,
 } from "./testing/launches.ts";
@@ -173,6 +176,8 @@ integration("installation limits on PostgreSQL", () => {
       .update(unassignedSessions)
       .set({ partition })
       .where(eq(unassignedSessions.sessionId, result.response.session_id));
+    // Only a session with a plan that launches is in the line.
+    await planLaunchFor(db, result.response.session_id);
     return { ...result.response, ownerId, partition };
   }
 
@@ -867,6 +872,66 @@ integration("installation limits on PostgreSQL", () => {
             provider_error: null,
             result: null,
           },
+        });
+        const [receipt] = await db
+          .select({ error: receipts.error })
+          .from(receipts)
+          .where(
+            and(
+              sql`${receipts.targetRef}->>'session_id' = ${session.session_id}`,
+              eq(receipts.status, "failed"),
+            ),
+          );
+        expect(receipt?.error).toEqual({
+          code: "BUDGET_EXCEEDED",
+          message: TURN_BUDGET_EXCEEDED_REASON,
+        });
+      });
+    }
+
+    for (const [whose, refuse] of [
+      [
+        "a team account's refusal",
+        (sessionId: string, attemptId: string) =>
+          recordBudgetAccountRefusal(db, {
+            sessionId,
+            attemptId,
+            turnId: "1",
+            owner: "team",
+            reserveCostUsd: 2.75,
+          }),
+      ],
+      [
+        "the session limit's refusal at the call's open",
+        (sessionId: string, attemptId: string) =>
+          recordSessionLimitRefusal(db, {
+            sessionId,
+            attemptId,
+            turnId: "1",
+            limit: "spend",
+          }),
+      ],
+    ] as const) {
+      test(`${whose} kept on the turn, below the session's own limit, ends it as budget_exceeded`, async () => {
+        const { session, claimed } = await bound();
+        await gateway.nextInput(principalOf(claimed), scopeOf(claimed));
+        expect(await refuse(session.session_id, claimed.attempt_id)).toBe(
+          "recorded",
+        );
+
+        await finalize(claimed, "1", {
+          terminal: providerFailure(
+            "Failed to authenticate. API Error: 403 BUDGET_EXCEEDED: a cost or token limit, or a cost that cannot be counted, refused the call",
+          ),
+        });
+
+        const [turn] = await db
+          .select({ reason: turns.terminalReason, result: turns.resultJson })
+          .from(turns)
+          .where(eq(turns.sessionId, session.session_id));
+        expect(turn?.reason).toBe(TURN_BUDGET_EXCEEDED_REASON);
+        expect(turn?.result).toMatchObject({
+          result: { api_error_status: null, provider_error: null },
         });
         const [receipt] = await db
           .select({ error: receipts.error })

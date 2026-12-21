@@ -239,6 +239,43 @@ describe("audit rows and the role the apps connect as", () => {
     },
   );
 
+  test("the count of a read is not its to delete or to truncate, though it adds one and counts it up", async () => {
+    const db = await prepared();
+    const add = (count: number) =>
+      `INSERT INTO authz_decision_repeats (decision_id, read_key, window_start, count) VALUES (gen_random_uuid(), sha256(gen_random_uuid()::text::bytea), date_trunc('hour', now()), ${count})`;
+    expect(await refusal(db, add(2))).toBeNull();
+    expect(
+      await refusal(db, "UPDATE authz_decision_repeats SET count = count + 1"),
+    ).toBeNull();
+    for (const statement of [
+      "DELETE FROM authz_decision_repeats",
+      "TRUNCATE authz_decision_repeats",
+    ]) {
+      expect(await refusal(db, statement), statement).toBe(
+        INSUFFICIENT_PRIVILEGE,
+      );
+    }
+    expect(
+      (await db.query("SELECT count::int AS count FROM authz_decision_repeats"))
+        .rows,
+    ).toEqual([{ count: 3 }]);
+  });
+
+  test("under the release before, whose migrations made no table of counts, the run prepares the role all the same", async () => {
+    const db = await database();
+    await db.query("DROP TABLE authz_decision_repeats");
+    await ensureAppRole(db, {
+      role: APP_ROLE,
+      password: randomBytes(18).toString("base64url"),
+    });
+    expect(await refusal(db, "DELETE FROM receipts")).toBe(
+      INSUFFICIENT_PRIVILEGE,
+    );
+    expect(await refusal(db, "DELETE FROM authz_decisions")).toBe(
+      INSUFFICIENT_PRIVILEGE,
+    );
+  });
+
   test("an egress access is not its to delete, though it reads, writes and adds counts there", async () => {
     const db = await prepared();
     expect(await refusal(db, "DELETE FROM egress_accesses")).toBe(
@@ -398,6 +435,35 @@ describe("the marks of audit rows not yet exported and the role the apps connect
     );
   });
 
+  test("a read's count it raises marks the read's decision row again, by the trigger's owner, though the mark is not its to change", async () => {
+    const db = await started();
+    const decisionId = crypto.randomUUID();
+    await asApps(db, async () => {
+      await db.query(
+        "INSERT INTO authz_decisions (id, at, owner_id, workspace_id, surface, action, resource_kind, outcome, reason_code, policy_version, request_id, ordinary_allow) VALUES ($1, now(), 'owner', gen_random_uuid(), '{\"kind\":\"api\"}', 'session.read', 'session', 'allow', 'ok', 'v1', 'req', true)",
+        [decisionId],
+      );
+      await db.query(
+        "INSERT INTO authz_decision_repeats (decision_id, read_key, window_start, count) VALUES ($1::text::uuid, sha256($1::text::bytea), date_trunc('hour', now()), 1)",
+        [decisionId],
+      );
+    });
+    const [written] = await marks(db);
+    expect(written?.id).toBe(decisionId);
+    expect(
+      await refusal(
+        db,
+        "UPDATE authz_decision_repeats SET count = count + 1, last_at = now()",
+      ),
+    ).toBeNull();
+    const [counted, ...others] = await marks(db);
+    expect(others).toEqual([]);
+    expect(counted?.id).toBe(decisionId);
+    expect(BigInt(counted?.version ?? 0)).toBeGreaterThan(
+      BigInt(written?.version ?? 0),
+    );
+  });
+
   test("starting, marking the rows from before and confirming are its to run and no other role's: it starts the export, marks a receipt from before, and takes the mark down with the bundle recorded", async () => {
     const db = await prepared();
     await db.query("CREATE ROLE someone_else");
@@ -520,6 +586,185 @@ describe("what the role stored for itself", () => {
         "SELECT count(*)::int AS n FROM pg_db_role_setting s JOIN pg_roles r ON r.oid = s.setrole WHERE r.rolname = 'someone_else'",
       ),
     ).toBe(1);
+  });
+});
+
+describe("launch plans and the role the apps connect as", () => {
+  const OPEN = (outcome: "launch" | "hold" = "launch") =>
+    outcome === "launch"
+      ? "INSERT INTO launch_plans (session_id, outcome, level, runtime, decided_by, installed_standard, installed_highest) VALUES (gen_random_uuid(), 'launch', 'standard', 'standard', 'agent_setting', true, false) RETURNING id"
+      : "INSERT INTO launch_plans (session_id, outcome, level, deviation, decided_by, installed_standard, installed_highest) VALUES (gen_random_uuid(), 'hold', 'highest', 'highest_unavailable', 'installation', true, false) RETURNING id";
+  /** A plan whose session is not under test, written as its writer would. */
+  const plan = async (db: PGlite, outcome: "launch" | "hold" = "launch") => {
+    await db.query("SET session_replication_role = replica");
+    const made = await db.query<{ id: string }>(OPEN(outcome));
+    await db.query("RESET session_replication_role");
+    return made.rows[0]?.id ?? "";
+  };
+  const filled = (db: PGlite, id: string) =>
+    db
+      .query<{ worker_launch_id: string | null; superseded: boolean }>(
+        "SELECT worker_launch_id, superseded_at IS NOT NULL AS superseded FROM launch_plans WHERE id = $1",
+        [id],
+      )
+      .then((result) => result.rows[0]);
+  const RAISED = "P0001";
+  const CHECK_VIOLATION = "23514";
+
+  test("a plan is not its to delete, though it reads and writes there; it may update only the two columns a plan fills in", async () => {
+    const db = await prepared();
+    await plan(db);
+    expect(await refusal(db, "DELETE FROM launch_plans")).toBe(
+      INSUFFICIENT_PRIVILEGE,
+    );
+    expect(await count(db, "SELECT count(*)::int AS n FROM launch_plans")).toBe(
+      1,
+    );
+    expect(
+      (
+        await db.query(
+          "SELECT has_table_privilege($1, 'public.launch_plans', 'SELECT') AS reads, has_table_privilege($1, 'public.launch_plans', 'INSERT') AS writes, has_table_privilege($1, 'public.launch_plans', 'UPDATE') AS updates, has_table_privilege($1, 'public.launch_plans', 'DELETE') AS deletes, has_table_privilege($1, 'public.launch_plans', 'TRUNCATE') AS truncates",
+          [APP_ROLE],
+        )
+      ).rows[0],
+    ).toEqual({
+      reads: true,
+      writes: true,
+      updates: false,
+      deletes: false,
+      truncates: false,
+    });
+    for (const column of ["worker_launch_id", "superseded_at"])
+      expect(
+        (
+          await db.query(
+            "SELECT has_column_privilege($1, 'public.launch_plans', $2, 'UPDATE') AS updates",
+            [APP_ROLE, column],
+          )
+        ).rows[0],
+        column,
+      ).toEqual({ updates: true });
+  });
+
+  test("no column but the two a plan fills in is the role's to update", async () => {
+    const db = await prepared();
+    const columns = await db.query<{ column_name: string; updates: boolean }>(
+      "SELECT column_name, has_column_privilege($1, 'public.launch_plans', column_name, 'UPDATE') AS updates FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'launch_plans' ORDER BY column_name",
+      [APP_ROLE],
+    );
+    expect(columns.rows.length).toBeGreaterThan(10);
+    expect(
+      columns.rows
+        .filter((column) => column.updates)
+        .map((column) => column.column_name),
+    ).toEqual(["superseded_at", "worker_launch_id"]);
+  });
+
+  test.each([
+    ["outcome", "'hold'"],
+    ["level", "'highest'"],
+    ["runtime", "'highest'"],
+    ["deviation", "'standard_unavailable'"],
+    ["decided_by", "'installation'"],
+    ["agent_level", "'highest'"],
+    ["installed_standard", "false"],
+    ["installed_highest", "true"],
+    ["session_id", "gen_random_uuid()"],
+    ["created_at", "now()"],
+  ])("what a plan decided is not its to change: %s", async (column, value) => {
+    const db = await prepared();
+    await plan(db);
+    expect(
+      await refusal(db, `UPDATE launch_plans SET ${column} = ${value}`),
+    ).toBe(INSUFFICIENT_PRIVILEGE);
+  });
+
+  test("the launch a plan was used for is written once, and a second write is refused", async () => {
+    const db = await prepared();
+    const id = await plan(db);
+    expect(
+      await refusal(db, "UPDATE launch_plans SET worker_launch_id = 'exec-1'"),
+    ).toBeNull();
+    expect((await filled(db, id))?.worker_launch_id).toBe("exec-1");
+    expect(
+      await refusal(db, "UPDATE launch_plans SET worker_launch_id = 'exec-2'"),
+    ).toBe(RAISED);
+    expect(
+      await refusal(db, "UPDATE launch_plans SET worker_launch_id = NULL"),
+    ).toBe(RAISED);
+    expect((await filled(db, id))?.worker_launch_id).toBe("exec-1");
+  });
+
+  test("the time a newer plan took its place is written once, and a second write is refused", async () => {
+    const db = await prepared();
+    const id = await plan(db);
+    expect(
+      await refusal(db, "UPDATE launch_plans SET superseded_at = now()"),
+    ).toBeNull();
+    expect((await filled(db, id))?.superseded).toBe(true);
+    expect(
+      await refusal(db, "UPDATE launch_plans SET superseded_at = now()"),
+    ).toBe(RAISED);
+    expect(
+      await refusal(db, "UPDATE launch_plans SET superseded_at = NULL"),
+    ).toBe(RAISED);
+    expect((await filled(db, id))?.superseded).toBe(true);
+  });
+
+  test("a plan used for a launch is not replaced, and one replaced is not used", async () => {
+    const db = await prepared();
+    await plan(db);
+    await refusal(db, "UPDATE launch_plans SET worker_launch_id = 'exec-1'");
+    expect(
+      await refusal(db, "UPDATE launch_plans SET superseded_at = now()"),
+    ).toBe(CHECK_VIOLATION);
+    const other = await prepared();
+    await plan(other);
+    await refusal(other, "UPDATE launch_plans SET superseded_at = now()");
+    expect(
+      await refusal(
+        other,
+        "UPDATE launch_plans SET worker_launch_id = 'exec-1'",
+      ),
+    ).toBe(CHECK_VIOLATION);
+  });
+
+  test("a plan that holds is never used for a launch", async () => {
+    const db = await prepared();
+    await plan(db, "hold");
+    expect(
+      await refusal(db, "UPDATE launch_plans SET worker_launch_id = 'exec-1'"),
+    ).toBe(CHECK_VIOLATION);
+  });
+
+  test("not even the owner of the table changes what a plan decided", async () => {
+    const db = await database();
+    const id = await plan(db);
+    await expect(
+      db.query("UPDATE launch_plans SET level = 'highest' WHERE id = $1", [id]),
+    ).rejects.toThrow("launch_plans changes only");
+    await db.query(
+      "UPDATE launch_plans SET worker_launch_id = 'exec-1' WHERE id = $1",
+      [id],
+    );
+    await expect(
+      db.query(
+        "UPDATE launch_plans SET worker_launch_id = 'exec-2' WHERE id = $1",
+        [id],
+      ),
+    ).rejects.toThrow("worker_launch_id is set once");
+  });
+
+  test("under the release before, whose migrations made no such table, the run prepares the role all the same", async () => {
+    const db = await database();
+    await db.query("DROP TABLE launch_plans CASCADE");
+    await ensureAppRole(db, {
+      role: APP_ROLE,
+      password: randomBytes(18).toString("base64url"),
+    });
+    expect(await refusal(db, "DELETE FROM receipts")).toBe(
+      INSUFFICIENT_PRIVILEGE,
+    );
   });
 });
 

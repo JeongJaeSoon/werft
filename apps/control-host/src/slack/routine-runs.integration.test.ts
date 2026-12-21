@@ -73,7 +73,7 @@ import {
   type RoutineCreateInput,
   SecretKey,
 } from "@werft-ai/platform";
-import { startFakeSlackApi } from "@werft-ai/testkit/fake-slack-api";
+import { startFakeSlackApi } from "@werft-ai/testkit/fakes/slack";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import {
   createTempDatabase,
@@ -381,6 +381,8 @@ const routineOf = (fixture: Fixture, more: Partial<RoutineCreateInput> = {}) =>
     channelId: CHANNEL,
     threadTs: null,
     runTokenMax: null,
+    kind: "task",
+    sources: null,
     nextRunAt: Date.now() - 1_000,
     ...more,
   });

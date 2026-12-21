@@ -32,11 +32,11 @@ Werft サーバーは API（Webコンソール含む）、scheduler、reconciler
 
 ## 設置後の設定確認 [#설치-뒤-설정-점검]
 
-リモート利用がある設置では、[接続経路](/run-server/self-hosting/access)、[最初の admin と key](/run-server/self-hosting/users-and-keys)、[モデル接続](/run-server/self-hosting/model-connections) の順に初期設定を終えます。ワークスペースは最初の admin を作成するときに一緒に作られ、コンソールに新規ワークスペース作成画面はありません。ready 応答は DB・schema・設定の準備状態のみを確認するため、設置後に次の項目をコンソールで順に確認します。
+リモート利用がある設置では、[接続経路](/run-server/self-hosting/access)、[最初の管理者と key](/run-server/self-hosting/users-and-keys)、[モデル接続](/run-server/self-hosting/model-connections) の順に初期設定を終えます。ワークスペースは最初の管理者を作成するときに一緒に作られ、コンソールに新規ワークスペース作成画面はありません。ready 応答は DB・schema・設定の準備状態のみを確認するため、設置後に次の項目をコンソールで順に確認します。
 
 | 順 | 確認する設定 | コンソール経路 | 参照 |
 | --- | --- | --- | --- |
-| 1 | 最初の admin ログイン | `/login` | [最初の admin 作成](/run-server/self-hosting/users-and-keys#1-첫-admin-만들기) |
+| 1 | 最初の管理者ログイン | `/login` | [最初の管理者作成](/run-server/self-hosting/users-and-keys#1-첫-admin-만들기) |
 | 2 | モデル接続と既定モデル | `/settings/workspace/model-connections` | [コンソール接続とモデル一覧](/run-server/self-hosting/model-connections#1-콘솔-연결과-모델-목록) |
 | 3 | チーム作成とメンバー招待・ロール | `/members/teams`、`/members` | [メンバー](/members)、[権限](/agents/permissions) |
 | 4 | エージェント作成・カード編集・公開 | `/agents/new`、`/agents/<agent-id>?tab=settings` | [エージェント作成](/agents/create)、[指示と役割](/agents/instructions-and-roles) |
@@ -48,7 +48,7 @@ Werft サーバーは API（Webコンソール含む）、scheduler、reconciler
 
 確認用のチーム・エージェント・接続には日付付きの名前（例：`setup-test-1205`）を使うと本番データと混ざりません。Slack 接続後は `/settings/linked-accounts/slack` で自分のアカウントを連携し、スレッド承認カードとチャンネル緊急停止の動作も確認します（[Slack での利用](/integrations/slack-use)）。
 
-ワークスペース管理者は `POST /v1/workspaces/{id}/emergency-stop` でワークスペース全体の作業をまとめて止め、`POST /v1/workspaces/{id}/reenable` で再開します。どちらも理由が必須で、ログイン済みの管理者だけが呼べ、API キーは拒否されます。現在の値は `GET /v1/auth/me` の `workspace.settings.kill_switch` です。停止中は新しいセッション、セッション入力、外部接続が `reason_code: workspace_stopped` で拒否されます（[セッションのライフサイクル](/sessions/lifecycle)）。停止がすべてを止めるのは、api pod がすべて新しいバージョンになってからです。ロールアウト中は旧バージョンの api pod が、停止中のワークスペースの新しいセッション、セッション入力、外部接続を受け付けることがあるため、アップグレード中に停止した場合は、ロールアウト完了後に停止が効いているか再確認してください。
+ワークスペース管理者は `POST /v1/workspaces/{id}/emergency-stop` でワークスペース全体の作業をまとめて止め、`POST /v1/workspaces/{id}/reenable` で再開します。この停止と再開をする画面は準備中で、それまでは例外として admin のログインセッションで API を呼びます。どちらも理由が必須で、ログイン済みの管理者だけが呼べ、API キーは拒否されます。現在の値は `GET /v1/auth/me` の `workspace.settings.kill_switch` です。停止中は新しいセッション、セッション入力、外部接続が `reason_code: workspace_stopped` で拒否されます（[セッションのライフサイクル](/sessions/lifecycle)）。停止がすべてを止めるのは、api pod がすべて新しいバージョンになってからです。ロールアウト中は旧バージョンの api pod が、停止中のワークスペースの新しいセッション、セッション入力、外部接続を受け付けることがあるため、アップグレード中に停止した場合は、ロールアウト完了後に停止が効いているか再確認してください。
 
 ### チーム月間予算上限 [#팀-월-예산-한도]
 

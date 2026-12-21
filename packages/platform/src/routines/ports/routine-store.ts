@@ -1,4 +1,6 @@
 import type {
+  LookAroundSource,
+  RoutineKind,
   RoutineSchedule,
   RoutineSkipReason,
   RoutineTimeZone,
@@ -36,6 +38,9 @@ export type RoutineRecord = {
   threadTs: string | null;
   /** Tokens one run may use before its session pauses; null: no such pause. */
   runTokenMax: number | null;
+  kind: RoutineKind;
+  /** The places a `look_around` routine watches, one or more; null otherwise. */
+  sources: LookAroundSource[] | null;
   state: RoutineState;
   pausedReason: RoutinePausedReason | null;
   /** Null once no run is left, as after a one-time routine's run. */
@@ -59,6 +64,8 @@ export type RoutineCreateInput = Pick<
   | "channelId"
   | "threadTs"
   | "runTokenMax"
+  | "kind"
+  | "sources"
   | "nextRunAt"
 >;
 
@@ -96,6 +103,12 @@ export type RoutineRunRead = RoutineRunRecord & {
   sessionTokensNow: number | null;
   /** The run is open and its session is paused, or pausing, for its tokens. */
   pausedForTokens: boolean;
+  /**
+   * The run is open and its session is paused, or pausing, on a request
+   * nobody answered; or the run was skipped while the work it would have
+   * joined was paused so.
+   */
+  pausedForInput: boolean;
 };
 
 export type RoutineRunPage = {
@@ -199,8 +212,8 @@ export interface RoutineStore {
   create(input: RoutineCreateInput): Promise<RoutineRecord>;
   find(workspaceId: string, routineId: string): Promise<RoutineRecord | null>;
   /**
-   * The `on` routines whose next run time has come, earliest first, `limit`
-   * at most. Nothing is held: `claim` reads each again.
+   * The `on` task routines whose next run time has come, earliest first,
+   * `limit` at most. Nothing is held: `claim` reads each again.
    */
   due(limit: number): Promise<RoutineRecord[]>;
   /**

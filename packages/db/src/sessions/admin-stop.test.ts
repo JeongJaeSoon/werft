@@ -9,6 +9,7 @@ import { drizzle } from "drizzle-orm/pglite";
 import {
   createPostgresSessionControl,
   createPostgresSessionReader,
+  createSessionUnitOfWorkWithoutSurface as createPostgresSessionUnitOfWork,
 } from "../index.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
@@ -18,7 +19,6 @@ import { testWorkerGateway } from "../testing/gateway.ts";
 import { confirmExecutionGone } from "../testing/launches.ts";
 import { claimedSession } from "../testing/sessions.ts";
 import { testSessionCatalog } from "../testing/spec-pins.ts";
-import { createPostgresSessionUnitOfWork } from "./postgres-unit-of-work.ts";
 import { startFreshOffered } from "./recovery-control.ts";
 import { RESTORE_FAILURE_LIMIT } from "./restore-failures.ts";
 

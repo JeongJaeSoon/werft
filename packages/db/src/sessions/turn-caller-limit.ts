@@ -6,7 +6,6 @@ import {
 import { and, asc, eq } from "drizzle-orm";
 import {
   callerRefusalNow,
-  enqueueCallerLimitedNotice,
   recordCallerLimited,
   type SessionStarts,
   turnRowPlace,
@@ -15,6 +14,7 @@ import { agentIdOfRelease } from "../agents/index.ts";
 import { parseTurnSequence } from "../control-shared.ts";
 import type { Database } from "../queries.ts";
 import { sessions, turnContinuations, turns } from "../schema.ts";
+import type { SessionThreadNotices } from "./thread-notices.ts";
 
 // What the caller limits refuse the requester of turn `turnId` now, on the
 // channel that turn came from; a turn carrying a parked one on has the
@@ -37,6 +37,7 @@ export async function turnCallerRefusal(
  */
 export async function carriedTurnRefusal(
   tx: Database,
+  notices: SessionThreadNotices,
   sessionId: string,
   fromTurnRowId: number,
   requestId: string,
@@ -90,7 +91,7 @@ export async function carriedTurnRefusal(
       sessionId,
     });
   }
-  await enqueueCallerLimitedNotice(tx, {
+  await notices.enqueueCallerLimitedNotice(tx, {
     sessionId,
     requesterAuth: from.requesterAuth,
     dimension,

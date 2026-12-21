@@ -11,6 +11,12 @@ export type RoutineLocalDate = string & z.$brand<"RoutineLocalDate">;
 /** A wall-clock time in the routine's time zone: `HH:MM`, 24-hour. */
 export type RoutineLocalTime = string & z.$brand<"RoutineLocalTime">;
 
+/**
+ * `task`: each run does the routine's instructions. `look_around`: each run
+ * only reads the places it watches and proposes work there.
+ */
+export type RoutineKind = "task" | "look_around";
+
 /** 0 is Sunday, 6 is Saturday. */
 export type RoutineWeekday = 0 | 1 | 2 | 3 | 4 | 5 | 6;
 

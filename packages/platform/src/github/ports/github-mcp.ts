@@ -24,15 +24,23 @@ export type GitHubMcpSessionState = {
    */
   ceiling?: GitHubCeiling;
   /**
-   * The credential that created the session, with the release's agent: who
-   * an MCP call acts as. Null when the session recorded none.
+   * Who an MCP call of the attempt's running turn acts as, for the release's
+   * agent, judged by the input that caused the turn. A routine's turn acts as
+   * the routine's installation, in a person's thread too. Any other turn acts
+   * as the credential that created the session; a session a routine of the
+   * same agent opened names no person, so there a turn a person sent acts as
+   * that person and any other input as the routine's installation. The agent's
+   * own turn follows the input before it. Null when none applies.
    */
   actor: ReceiptActor | null;
 };
 
 export interface GitHubMcpStore {
   /** Null when the session pins no agent release. */
-  sessionState(sessionId: string): Promise<GitHubMcpSessionState | null>;
+  sessionState(
+    sessionId: string,
+    attemptId: string,
+  ): Promise<GitHubMcpSessionState | null>;
   /** The attempt's running turn, read when a push request starts. */
   runningTurn(input: {
     sessionId: string;

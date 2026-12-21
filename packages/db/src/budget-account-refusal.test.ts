@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import type { PGlite } from "@electric-sql/pglite";
 import {
-  SLACK_NOTICE_MESSAGES,
   sessionEventPayloadSchema,
+  TURN_BUDGET_EXCEEDED_REASON,
 } from "@werft-ai/contracts";
 import type { ProviderUsage } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
@@ -21,6 +21,7 @@ import {
 import type { Database } from "./queries.ts";
 import * as schema from "./schema.ts";
 import {
+  agentReleases,
   attempts,
   events,
   installationConfig,
@@ -33,9 +34,11 @@ import {
   turns,
   users,
 } from "./schema.ts";
+import { budgetEnded } from "./sessions/budget-ended.ts";
 import { createPostgresInstallationConfigStore } from "./sessions/installation-config.ts";
 import { createPostgresSlackOutboxStore } from "./surface/slack-outbox.ts";
 import { fixtureAgent } from "./testing/fixture-agent.ts";
+import { releaseSpecColumns, TEST_CONNECTION_ID } from "./testing/spec-pins.ts";
 
 let client: PGlite;
 let db: Database;
@@ -134,6 +137,17 @@ async function threaded(
     passwordHash: "argon2id$placeholder",
     displayName: "ko",
     locale: "ko",
+  });
+  // The release names the agent the session's calls are charged to.
+  await db.insert(agentReleases).values({
+    id: `rel-${agentId}`,
+    agentId,
+    versionId: crypto.randomUUID(),
+    cardSha256: "0".repeat(64),
+    connectionId: TEST_CONNECTION_ID,
+    ...releaseSpecColumns(),
+    runtimeConfigSnapshot: {},
+    effectiveTools: [],
   });
   await db.insert(sessions).values({
     id: sessionId,
@@ -241,7 +255,7 @@ async function threaded(
       .returning({ id: turns.id });
     return turn?.id ?? 0;
   }
-  return { sessionId, attemptId, teamId, userId, linkId, run };
+  return { sessionId, attemptId, teamId, agentId, userId, linkId, run };
 }
 
 /** The proxy's open of a call, as the authorizer passes it on. */
@@ -278,7 +292,7 @@ async function owed(sessionId: string) {
     }));
 }
 
-/** Opens a call the person's zero limit refuses, and records it as the authorizer does. */
+/** Opens a call the agent's limit refuses, and records it as the authorizer does. */
 async function refusedFor(who: { sessionId: string; attemptId: string }) {
   const { opened, turnId } = await open(who);
   if (opened.outcome !== "budget_exceeded" || opened.by !== "account") {
@@ -309,19 +323,19 @@ const refuse = (
   });
 
 describe("a budget account's refusal on its session", () => {
-  test("names whose account refused, on the turn the call was chosen for, once", async () => {
+  test("a person's call the agent's budget refused names the agent's account, on the turn the call was chosen for, once", async () => {
     const who = await threaded();
     await saveBudgetLimit(
       db,
       WORKSPACE,
-      { kind: "user", userId: who.userId },
+      { kind: "agent", agentId: who.agentId },
       { costUsd: 0, tokens: 0 },
     );
     const first = await who.run();
     expect((await open(who)).opened).toMatchObject({
       outcome: "budget_exceeded",
       by: "account",
-      owner: "user",
+      owner: "agent",
     });
     expect(await refusedFor(who)).toBe("recorded");
     // The engine retrying the refused call within the same turn.
@@ -332,11 +346,8 @@ describe("a budget account's refusal on its session", () => {
         turnId: first,
         payload: {
           code: "BUDGET_EXCEEDED",
-          message: SLACK_NOTICE_MESSAGES.en.budgetAccountUser.replace(
-            "the 1st of next month",
-            NEXT_UTC_FIRST,
-          ),
-          budget_owner: "user",
+          message: `The agent's monthly budget limit was reached, so the model could not be called. It lifts on ${NEXT_UTC_FIRST} (UTC), or sooner when a workspace admin raises the limit`,
+          budget_owner: "agent",
           budget_time_zone: "UTC",
           budget_lifts_on: NEXT_UTC_FIRST,
         },
@@ -357,7 +368,7 @@ describe("a budget account's refusal on its session", () => {
     await saveBudgetLimit(
       db,
       WORKSPACE,
-      { kind: "user", userId: who.userId },
+      { kind: "agent", agentId: who.agentId },
       { costUsd: 0.01, tokens: null },
     );
     const first = await who.run();
@@ -365,7 +376,7 @@ describe("a budget account's refusal on its session", () => {
       outcome: "budget_exceeded",
       by: "account",
       accountId: expect.any(String),
-      owner: "user",
+      owner: "agent",
       reserveCostUsd: 0.99804,
     });
     expect(await refusedFor(who)).toBe("recorded");
@@ -377,7 +388,7 @@ describe("a budget account's refusal on its session", () => {
           code: "BUDGET_EXCEEDED",
           message:
             "This call's highest expected cost ($1.00) goes past what is left of the budget, so the model was not called",
-          budget_owner: "user",
+          budget_owner: "agent",
           reserve_cost_usd: "0.998040",
           budget_time_zone: "UTC",
           budget_lifts_on: NEXT_UTC_FIRST,
@@ -391,7 +402,7 @@ describe("a budget account's refusal on its session", () => {
       }).success,
     ).toBe(true);
     expect(await budgetAccountRefused(db, who.sessionId)).toEqual({
-      owner: "user",
+      owner: "agent",
       reserveCostUsd: 0.99804,
       timeZone: "UTC",
       liftsOn: NEXT_UTC_FIRST,
@@ -402,7 +413,7 @@ describe("a budget account's refusal on its session", () => {
         turnId: 1,
         state: "failed",
         budgetRefusal: {
-          owner: "user",
+          owner: "agent",
           first: true,
           reserveCost: "0.998040",
           timeZone: "UTC",
@@ -423,13 +434,16 @@ describe("a budget account's refusal on its session", () => {
     ]);
   });
 
-  test("the agent team's account, and the agent's own work with no team, read as the team's", async () => {
-    for (const owner of ["team", null] as const) {
+  test("a team's account, as an older image refused on it, reads as the team's; the agent's own work with no account to charge reads as the agent's", async () => {
+    for (const [owner, read] of [
+      ["team", "team"],
+      [null, "agent"],
+    ] as const) {
       const who = await threaded({ link: false });
       await who.run();
       expect(await refuse(who, "1", owner)).toBe("recorded");
       expect(await budgetAccountRefused(db, who.sessionId)).toEqual({
-        owner: "team",
+        owner: read,
         reserveCostUsd: null,
         timeZone: "UTC",
         liftsOn: NEXT_UTC_FIRST,
@@ -1230,5 +1244,89 @@ describe("a model call held for the installation's own addresses", () => {
         data: rows[0]?.payload,
       }).success,
     ).toBe(true);
+  });
+});
+
+describe("budgetEnded: the reason a failed turn's finalize keeps", () => {
+  // The engine's word for the proxy's 403, whoever refused the call.
+  const authFailure = {
+    status: "failed" as const,
+    reason: "api_error",
+    result: {
+      terminal_reason: "api_error",
+      api_error_status: 403,
+      provider_error: "authentication_failed",
+      result: "Failed to authenticate. API Error: 403",
+    },
+    usage: null,
+    cost_usd: 0,
+  };
+  const BUDGET = { costUsd: 5, tokens: null };
+
+  async function ended(
+    who: Awaited<ReturnType<typeof threaded>>,
+    turnId: number,
+    spentUsd = 0,
+  ) {
+    const [session] = await db
+      .update(sessions)
+      .set({ costUsd: spentUsd })
+      .where(eq(sessions.id, who.sessionId))
+      .returning();
+    if (session === undefined) throw new Error("no session");
+    return budgetEnded(
+      db,
+      { terminal: authFailure, budget: BUDGET },
+      session,
+      turnId,
+    );
+  }
+
+  test("an account's refusal kept on the turn ends it as budget_exceeded, the engine's diagnosis nulled", async () => {
+    const who = await threaded({ link: false });
+    const turnId = await who.run();
+    expect(await refuse(who, "1", "team")).toBe("recorded");
+    expect(await ended(who, turnId)).toMatchObject({
+      reason: TURN_BUDGET_EXCEEDED_REASON,
+      result: { api_error_status: null, provider_error: null },
+    });
+  });
+
+  test("the session limit's refusal at the call's open, below the limit, ends it as budget_exceeded", async () => {
+    const who = await threaded({ link: false });
+    const turnId = await who.run();
+    await recordSessionLimitRefusal(db, {
+      sessionId: who.sessionId,
+      attemptId: who.attemptId,
+      turnId: "1",
+      limit: "spend",
+    });
+    expect((await ended(who, turnId)).reason).toBe(TURN_BUDGET_EXCEEDED_REASON);
+  });
+
+  test("a session spent to its limit ends as budget_exceeded with no refusal kept", async () => {
+    const who = await threaded({ link: false });
+    const turnId = await who.run();
+    expect((await ended(who, turnId, 5)).reason).toBe(
+      TURN_BUDGET_EXCEEDED_REASON,
+    );
+  });
+
+  test("an authentication failure with no budget refusal, or one on another turn, keeps the engine's reason", async () => {
+    const who = await threaded({ link: false });
+    const first = await who.run();
+    expect(await refuse(who, "1", "team")).toBe("recorded");
+    const second = await who.run();
+    expect(await ended(who, second)).toEqual(authFailure);
+    // An error event of another code on the turn is no budget's refusal.
+    await db.insert(events).values({
+      sessionId: who.sessionId,
+      type: "error",
+      payload: { code: "authentication_failed", message: "x" },
+      turnId: second,
+      attemptId: who.attemptId,
+    });
+    expect(await ended(who, second)).toEqual(authFailure);
+    expect((await ended(who, first)).reason).toBe(TURN_BUDGET_EXCEEDED_REASON);
   });
 });

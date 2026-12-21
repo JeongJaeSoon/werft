@@ -312,7 +312,7 @@ function useHeldBack() {
   ) => t(key, { reason: t(CALLER_LIMITED[refused.dimension]) });
 }
 
-function useRefusal(refusal: SessionActionProps["refusal"]) {
+export function useRefusal(refusal: SessionActionProps["refusal"]) {
   const { t } = useBlockText();
   return (error: ApiError) => {
     const code = SESSION_REFUSALS.find((known) => known === error.code);

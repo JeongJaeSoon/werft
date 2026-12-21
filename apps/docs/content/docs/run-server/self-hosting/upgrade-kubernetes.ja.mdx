@@ -206,7 +206,7 @@ kubectl -n werft exec deploy/werft-api -- env \
 
 ## アップグレード互換性 [#업그레이드-호환성]
 
-Helm migrate は rollout より先に実行され、worker イメージ変更で実行中 Pod を即座には終了しません。変更項目ごとの実行中 Pod の動作とセッション継続規則は次のとおりです。
+Helm migrate は rollout より先に実行され、worker イメージ変更で実行中 Pod を即座には終了しません。バージョンを上げた後も、バックグラウンドのビルドが動いていた worker は最大で約 32 分、旧イメージのまま残ります。変更項目ごとの実行中 Pod の動作とセッション継続規則は次のとおりです。
 
 | 変更項目 | 実行中の worker Pod | セッション継続性 |
 | --- | --- | --- |
@@ -224,9 +224,17 @@ scheduler は、worker が終了して 24 時間を過ぎた開いているセ�
 
 サポート窓口・ローリング更新・checkpoint 復元契約の詳細は[単一サーバーアップグレードのアップグレード互換性](/run-server/self-hosting/upgrade-compose#업그레이드-호환성)、drain 規則は[実行隔離](/run-server/self-hosting/explanation/isolation#계약이-오를-때-claim된-worker의-drain)、空 bucket の起動拒否は[checkpoint bucket 準備](/run-server/self-hosting/prepare-storage#비워진-bucket)と[バックアップと復元](/run-server/self-hosting/backup-and-restore#kubernetes-설치)を参照してください。
 
+### 古い egress values を削除したリリース [#옛-egress-values를-없앤-릴리스]
+
+`v0.6.15` より後の版では chart values の `config.egress.allowlist`・`config.egress.privateAllowlist` はなく、書いても無視されます。上げる前の確認は[単一サーバーアップグレードの該当リリースの節](/run-server/self-hosting/upgrade-compose#옛-egress-env를-받기만-하던-줄을-지우는-릴리스)を参照してください。
+
 ### 監査記録を削除しないリリース [#감사-기록을-지우지-않는-릴리스]
 
 `v0.6.15` から、権限判定・ツール監査・拒否されたアドレスは、保存期間が過ぎても削除されません([単一サーバーアップグレードの該当リリースの節](/run-server/self-hosting/upgrade-compose#감사-기록을-보존-기간-뒤에도-지우지-않는-릴리스))。migrate Job が終わると、前のリリースの reconciler は拒否アドレスの削除で権限エラー(`42501`)を受けてその pass を失敗として終えるため unhealthy になり、失敗が 3 回続くとコンテナが終了して再起動します。その間、Web セッションの削除、コピーされたセッション変数の値の消去、セッションの整理、exchange と budget の精算などの整理が先送りされます。失われるものはなく、新しい reconciler が続きを行います。そのため、migrate Job のあと、制御プレーンの rollout(reconciler を含む)をすぐに終えます。監査テーブルから削除しないので、データベースとバックアップのサイズも見守ります。
+
+api が予告して止まるとき（upgrade、Pod の入れ替え）、api がない間に新しいモデル呼び出しをしないターン（すでに受信中のモデル応答、長く動く tool の実行）は約 65 秒まで続きます。その間に新しく出るモデル呼び出しは egress の認可で 503 を受けます。api は止まる前の 3 秒間、worker に 75 秒の lease を渡し、worker はその終わりの 10 秒前に自分で手放します。突然落ちた場合（SIGKILL、メモリ不足）は通常の lease のままなので 20 秒です。Kubernetes で api が 1 台の場合、止まる Pod は Service から外れるため、長い lease が worker に届く保証はありません。
+
+api の停止待ちはこの 3 秒だけ延びました（Compose の `stop_grace_period` は 50 秒、Helm の `api.terminationGracePeriodSeconds` は 55）。自分で値を決めている場合は、これを下回らないようにします。
 
 ### ノードを空にするときに実行中の turn を守る [#노드를-비울-때-도는-turn-지키기]
 
