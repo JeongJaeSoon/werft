@@ -42,7 +42,6 @@ import {
   agentSkillListSchema,
   agentSkillParamsSchema,
   agentUsageSchema,
-  agentVariableParamsSchema,
   agentWorkspaceMcpServerListSchema,
   agentWorkspaceMcpToolsParamsSchema,
   apiErrorResponseSchema,
@@ -109,7 +108,6 @@ import {
   decideEgressAllowRequestSchema,
   deleteAgentResponseSchema,
   deleteEgressDestinationResponseSchema,
-  deleteEnvVariableResponseSchema,
   deleteGitHubAppResponseSchema,
   deleteRoutineResponseSchema,
   deleteSlackAppResponseSchema,
@@ -544,7 +542,6 @@ import {
   workspaceMcpServerParamsSchema,
   workspaceMcpServerSchema,
   workspaceParamsSchema,
-  workspaceVariableParamsSchema,
 } from "@werft-ai/contracts";
 import {
   EXECUTION_QUEUE_WINDOW_SEC,
@@ -957,7 +954,6 @@ const responseComponents = {
   CreateCredentialBindingResponse: createCredentialBindingResponseSchema,
   ListCredentialBindingsResponse: listCredentialBindingsResponseSchema,
   RevokeCredentialBindingResponse: revokeCredentialBindingResponseSchema,
-  DeleteEnvVariableResponse: deleteEnvVariableResponseSchema,
   WorkspaceMcpServer: workspaceMcpServerSchema,
   WorkspaceMcpServerList: workspaceMcpServerListSchema,
   DiscoverWorkspaceMcpServerRequest: discoverWorkspaceMcpServerRequestSchema,
@@ -1177,11 +1173,6 @@ export const OPENAPI_TAGS = [
       "Write agent cards, release a version on a provider connection, activate a release and bind the credential names it runs with. Admins, and each agent's own admins.",
   },
   {
-    name: "Variables",
-    description:
-      "Environment variables the workspace or one agent holds and a session's engine and tools read. Admins manage the workspace's own and choose which agents receive them; an agent's admins manage that agent's. Signed-in people only.",
-  },
-  {
     name: "Linked accounts",
     description:
       "Link and unlink the caller's own Slack account through Sign in with Slack.",
@@ -1230,7 +1221,6 @@ const OPENAPI_TAG_GROUPS = [
       "GitHub callbacks",
       "Audit log",
       "Achievements",
-      "Variables",
     ],
   },
   { name: "Administration", tags: ["Admin", "Recovery"] },
@@ -1294,8 +1284,8 @@ export type RouteDeclaration = {
   errorNotes?: Partial<Record<ApiErrorCode, string>>;
   lastEventId?: boolean;
   // Optimistic concurrency: `If-Match` names the version the caller read, the
-  // resource's `revision`, or a variable's `version`.
-  ifMatch?: "version" | "revision";
+  // resource's `revision`.
+  ifMatch?: "revision";
   // An `If-Match` checked only when it is sent, described in these words.
   ifMatchSent?: string;
   // The service checks `scope` itself, so it can record the refusal; the
@@ -1413,10 +1403,6 @@ const EXAMPLE_ROUTINE = {
 };
 const ROUTINE_WHO_SEES =
   "Whoever may read the agent sees its routines, instructions and watched places included. Someone who may start work in the routine's channel, or who made the routine, but not read the agent gets `instructions` and `sources` null in the answer to stopping or making one.";
-const VARIABLES_RETIRED =
-  "Retired with user variables: nothing registers or reads one, a new session runs without them, and a card's `capabilities.env` is stored but no longer used. Answered 410 ENDPOINT_RETIRED with `details.reason_code` `user_variables_retired`, whatever is sent, and nothing is read or stored; the checks the protected `/v1` routes share come first. The route will be removed in a later release.";
-const VARIABLE_DELETE_ONLY =
-  "Retired with user variables, except this delete: a new session runs without variables, and only deleting is left, to clear a value that leaked. The other variable routes answer 410. Admins, signed in as a person; never an API key. Takes `If-Match: <version>`. `open_sessions` counts the sessions not closed yet that copied the value when they started. Writes a `delete_env_variable` receipt that names the variable and its version, never the value. The route will be removed in a later release.";
 const EXAMPLE_WORKSPACE_MCP_SERVER_ID = "6a1f0c2e-9b4d-4e7a-8c3f-1d5e7b9a2c40";
 const EXAMPLE_WORKSPACE_MCP_SERVER = {
   id: EXAMPLE_WORKSPACE_MCP_SERVER_ID,
@@ -7189,72 +7175,6 @@ export const API_ROUTE_DECLARATIONS = [
   },
   {
     method: "get",
-    path: "/v1/workspace/variables",
-    operationId: "listWorkspaceVariables",
-    tag: "Variables",
-    summary: "Retired: the workspace's own variables",
-    description: VARIABLES_RETIRED,
-    auth: "session",
-    success: { status: 204, never: true },
-    errors: [401, 403, 410, 503],
-    errorCodes: { 410: ["ENDPOINT_RETIRED"] },
-    deprecated: true,
-  },
-  {
-    method: "put",
-    path: "/v1/workspace/variables/{name}",
-    operationId: "putWorkspaceVariable",
-    tag: "Variables",
-    summary: "Retired: create or replace a workspace variable",
-    description: VARIABLES_RETIRED,
-    auth: "session",
-    success: { status: 204, never: true },
-    errors: [401, 403, 410, 413, 503],
-    errorCodes: { 410: ["ENDPOINT_RETIRED"] },
-    idempotent: false,
-    deprecated: true,
-  },
-  {
-    method: "delete",
-    path: "/v1/workspace/variables/{name}",
-    operationId: "deleteWorkspaceVariable",
-    tag: "Variables",
-    summary: "Delete a workspace variable (delete only)",
-    description: VARIABLE_DELETE_ONLY,
-    auth: "session",
-    success: {
-      status: 200,
-      schema: "DeleteEnvVariableResponse",
-      description:
-        "How many agents received the value and sessions still hold it.",
-      example: { affected_agents: 3, open_sessions: 1 },
-    },
-    errors: [400, 401, 403, 404, 412, 428, 503],
-    errorCodes: {
-      412: ["VERSION_MISMATCH"],
-      428: ["PRECONDITION_REQUIRED"],
-    },
-    ifMatch: "version",
-    idempotent: false,
-    deprecated: true,
-  },
-  {
-    method: "put",
-    path: "/v1/workspace/variables/{name}/grants",
-    operationId: "putWorkspaceVariableGrants",
-    tag: "Variables",
-    summary:
-      "Retired: replace the agents that may receive a workspace variable",
-    description: VARIABLES_RETIRED,
-    auth: "session",
-    success: { status: 204, never: true },
-    errors: [401, 403, 410, 413, 503],
-    errorCodes: { 410: ["ENDPOINT_RETIRED"] },
-    idempotent: false,
-    deprecated: true,
-  },
-  {
-    method: "get",
     path: "/v1/workspace/mcp-servers",
     operationId: "listWorkspaceMcpServers",
     tag: "Workspace settings",
@@ -8487,57 +8407,6 @@ export const API_ROUTE_DECLARATIONS = [
     idempotent: false,
   },
   {
-    method: "get",
-    path: "/v1/agents/{id}/variables",
-    operationId: "listAgentVariables",
-    tag: "Variables",
-    summary: "Retired: the variables an agent has",
-    description: VARIABLES_RETIRED,
-    auth: "session",
-    success: { status: 204, never: true },
-    errors: [401, 403, 404, 410, 503],
-    errorCodes: { 410: ["ENDPOINT_RETIRED"] },
-    deprecated: true,
-  },
-  {
-    method: "put",
-    path: "/v1/agents/{id}/variables/{name}",
-    operationId: "putAgentVariable",
-    tag: "Variables",
-    summary: "Retired: create or replace an agent's own variable",
-    description: VARIABLES_RETIRED,
-    auth: "session",
-    success: { status: 204, never: true },
-    errors: [401, 403, 404, 410, 413, 503],
-    errorCodes: { 410: ["ENDPOINT_RETIRED"] },
-    idempotent: false,
-    deprecated: true,
-  },
-  {
-    method: "delete",
-    path: "/v1/agents/{id}/variables/{name}",
-    operationId: "deleteAgentVariable",
-    tag: "Variables",
-    summary: "Delete an agent's own variable (delete only)",
-    description: VARIABLE_DELETE_ONLY,
-    auth: "session",
-    success: {
-      status: 200,
-      schema: "DeleteEnvVariableResponse",
-      description:
-        "How many agents received the value and sessions still hold it.",
-      example: { affected_agents: 3, open_sessions: 1 },
-    },
-    errors: [400, 401, 403, 404, 412, 428, 503],
-    errorCodes: {
-      412: ["VERSION_MISMATCH"],
-      428: ["PRECONDITION_REQUIRED"],
-    },
-    ifMatch: "version",
-    idempotent: false,
-    deprecated: true,
-  },
-  {
     method: "post",
     path: "/v1/agents/{id}/identities",
     operationId: "linkAgentIdentity",
@@ -9620,7 +9489,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Agents",
     summary: "Stop the agent in one Slack channel at once",
     description:
-      "For whoever may set the channel, in it or not: the binding goes `off` and records who stopped it, when and the `reason` (required; empty or blank answers 400), and so does every other live binding of the agent in the same channel of the same Slack team (another install's): one stop covers them all. In the same transaction every open task session of the channel is stopped: its running turn ends `failed` with `terminal_reason` `emergency_stopped`, its queued input is cancelled and its worker is fenced out at once. One with a committed checkpoint is paused with `pause_reason` `emergency_stopped`; one waiting on a recovery decision or a resume keeps its state, its queued input cancelled. While the stop holds no session of the channel takes a message, a resume or a `start_fresh` or `retry_restore` recovery decision (403 FORBIDDEN). Every conversation turn there, running or waiting in the queue, ends without a decision, every post to the channel not yet sent is cancelled (a progress message's next edit included), and the channel is told \"관리자가 이 에이전트를 멈췄어요\" in one post: nothing else goes to it, through any of those installs, until a save sets it `on` again with a reason (PUT /v1/agents/{id}/slack-bindings), or, in a private channel, one of its members turns it on (POST /v1/agents/{id}/slack-bindings/{binding_id}/reenable), which ends the stop on that one binding. A binding saved or joined while the stop holds starts stopped, and the stop outlives a binding it marked that is refused or revoked. A paused session resumes only after that, when a person resumes it; its cut-off turn goes on only from its [Continue] (POST /v1/sessions/{id}/turns/{turn_id}/continue), never by itself. The answer is the binding and the counts of sessions, turns and posts stopped: nothing written in the channel or its sessions. The DM binding answers 400; a channel stopped already answers 409 REVISION_CONFLICT. Admins and the agent's admins; API keys are refused. Writes an `emergency_stop_surface_binding` receipt with the reason and the counts.",
+      "For whoever may set the channel, in it or not: the binding goes `off` and records who stopped it, when and the `reason` (required; empty or blank answers 400), and so does every other live binding of the agent in the same channel of the same Slack team (another install's): one stop covers them all. In the same transaction every open task session of the channel is stopped: its running turn ends `failed` with `terminal_reason` `emergency_stopped`, its queued input is cancelled and its worker is fenced out at once. One with a committed checkpoint is paused with `pause_reason` `emergency_stopped`; one waiting on a recovery decision or a resume keeps its state, its queued input cancelled. While the stop holds no session of the channel takes a message, a resume or a `start_fresh` or `retry_restore` recovery decision (403 FORBIDDEN). Every conversation turn there, running or waiting in the queue, ends without a decision, every post to the channel not yet sent is cancelled (a progress message's next edit included), and the channel is told in one post, in a localized notice (the language of the agent's active release, else of the admin who stopped it): nothing else goes to it, through any of those installs, until a save sets it `on` again with a reason (PUT /v1/agents/{id}/slack-bindings), or, in a private channel, one of its members turns it on (POST /v1/agents/{id}/slack-bindings/{binding_id}/reenable), which ends the stop on that one binding. A binding saved or joined while the stop holds starts stopped, and the stop outlives a binding it marked that is refused or revoked. A paused session resumes only after that, when a person resumes it; its cut-off turn goes on only from its [Continue] (POST /v1/sessions/{id}/turns/{turn_id}/continue), never by itself. The answer is the binding and the counts of sessions, turns and posts stopped: nothing written in the channel or its sessions. The DM binding answers 400; a channel stopped already answers 409 REVISION_CONFLICT. Admins and the agent's admins; API keys are refused. Writes an `emergency_stop_surface_binding` receipt with the reason and the counts.",
     auth: "session",
     body: "EmergencyStopSlackBindingRequest",
     requestExample: { reason: "A customer's data may be leaking here" },
@@ -12763,7 +12632,6 @@ const PATH_PARAMETER_DESCRIPTIONS: Readonly<Record<string, string>> = {
     "The topic's id, as GET /v1/agents/{id}/dm/topics gives it.",
   "turns/{turn_id}": "The turn's id.",
   "users/{user_id}": "The user's id.",
-  "variables/{name}": "The variable's name.",
   "versions/{id}": "The skill version's id.",
   "workflow-runs/{run_id}": "The GitHub Actions workflow run's id.",
   "workspaces/{id}": "The workspace's id.",
@@ -12853,8 +12721,6 @@ function paramsSchemaFor(path: string): z.ZodObject {
     return restoreSessionCleanupParamsSchema;
   if (path.startsWith("/v1/agents/{id}/admins/")) return agentAdminParamsSchema;
   if (path.includes("{binding_id}")) return credentialBindingParamsSchema;
-  if (path.startsWith("/v1/workspace/variables/{name}"))
-    return workspaceVariableParamsSchema;
   if (path.startsWith("/v1/workspace/mcp-servers/{id}"))
     return workspaceMcpServerParamsSchema;
   if (path.startsWith("/v1/workspace/egress-destinations/{id}"))
@@ -12872,8 +12738,6 @@ function paramsSchemaFor(path: string): z.ZodObject {
   if (path === "/v1/agents/{id}/skills/{name}") return agentSkillParamsSchema;
   if (path === "/v1/agents/{id}/mcp/workspace-servers/{server_id}/tools")
     return agentWorkspaceMcpToolsParamsSchema;
-  if (path === "/v1/agents/{id}/variables/{name}")
-    return agentVariableParamsSchema;
   if (path === "/v1/agents/{id}/identities/{identity_id}")
     return agentIdentityParamsSchema;
   if (path === "/v1/agents/{id}/memory/held/{document_id}/{revision}")

@@ -1,6 +1,5 @@
 import { z } from "zod";
 import { releaseLabelSchema } from "../agents/agents.ts";
-import { envRefusalSchema } from "../agents/env-variables.ts";
 import {
   slackPermalinkSchema,
   slackStartChannelSchema,
@@ -331,14 +330,6 @@ export const sessionAttentionSchema = z.discriminatedUnion("code", [
     reason: z.enum(TRANSCRIPT_LIMIT_REASON_VALUES),
     transcript_bytes: z.number().int().nonnegative().nullable(),
     limit_bytes: z.number().int().positive(),
-  }),
-  // A name the release's card declares no longer reaches the session (deleted,
-  // not granted any more, or the runtime cannot carry it), so no worker runs
-  // it. It names the cause, never the variable: the requester is not the
-  // administrator.
-  z.object({
-    code: z.literal("VARIABLE_REFUSED"),
-    reason: envRefusalSchema,
   }),
   // A Slack message among the sources of one of the session's turns, its
   // own or one it inherited, was deleted. The turn running then finishes
