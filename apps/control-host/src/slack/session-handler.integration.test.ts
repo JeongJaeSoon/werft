@@ -17144,6 +17144,24 @@ describe.each(ENGINES)("a bare mention of cut-off work on %s", (engine) => {
     expect(slack.updates.slice(updatesBefore)).toEqual([]);
   });
 
+  test.each([
+    ["files", { files: [{ id: "F0LOG", name: "error.log" }] }],
+    ["attachments", { attachments: [{ fallback: "error.log" }] }],
+  ])(
+    "a mention with no text that brings %s is no bare mention",
+    async (_name, brought) => {
+      const { fixture, view, sessionId } = await workEnded(
+        { status: "failed", reason: "worker_ownership_lost" },
+        { card: true },
+      );
+      const updatesBefore = slack.updates.length;
+      await deliver(fixture, bare("100.000200", brought));
+      expect(await drain(view.handle)).toMatchObject({ failed: 0 });
+      expect(await turnsOf(sessionId)).toMatchObject([{ sequence: 1 }]);
+      expect(slack.updates.slice(updatesBefore)).toEqual([]);
+    },
+  );
+
   test("a reply with no text that does not mention the agent is no bare mention", async () => {
     const { fixture, view, sessionId } = await workEnded(
       { status: "failed", reason: "worker_ownership_lost" },

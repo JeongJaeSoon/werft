@@ -192,7 +192,7 @@ export async function continueOnMention(
     decision: Parameters<typeof slackCallerOf>[0];
     requestId: string;
     agentId: string;
-    event: { channel: string };
+    event: { channel: string; files?: unknown; attachments?: unknown };
     botToken: string;
     ids: Record<string, unknown>;
     notice: (reason: string, text: SlackNotice) => Promise<unknown>;
@@ -201,6 +201,9 @@ export async function continueOnMention(
 ): Promise<void> {
   const went =
     asked.message === "" &&
+    // A post that brought something is no bare mention.
+    asked.event.files === undefined &&
+    asked.event.attachments === undefined &&
     route &&
     route.link !== null &&
     route.sessionId !== null

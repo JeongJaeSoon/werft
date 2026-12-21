@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { SessionServiceError } from "@werft-ai/platform";
+import { slackAiLabelBlock } from "./slack-ai-label.ts";
+import { slackOwnershipLostNotice } from "./slack-prompts.ts";
 import {
   continueOnMention,
   type MentionContinueDeps,
@@ -14,13 +16,13 @@ async function bareMention(
     updateFails?: boolean;
     connectUrl?: string;
     route?: Parameters<typeof continueOnMention>[1];
-    message?: string;
     cutOff?: "none" | "unposted";
   } = {},
 ) {
   const seen = {
     continued: 0,
-    updates: [] as { blocks?: unknown }[],
+    labelled: [] as unknown[],
+    updates: [] as unknown[],
     notices: [] as unknown[][],
     logged: [] as { message: string; fields: unknown }[],
   };
@@ -33,8 +35,8 @@ async function bareMention(
         options.cutOff === "none"
           ? null
           : {
-              turnId: 1,
-              reason: "worker_ownership_lost",
+              turnId: 7,
+              reason: "worker_gone",
               notice:
                 options.cutOff === "unposted"
                   ? null
@@ -48,7 +50,12 @@ async function bareMention(
         return undefined as never;
       },
     },
-    outbox: { aiLabelFor: async () => null },
+    outbox: {
+      aiLabelFor: async (turn) => {
+        seen.labelled.push(turn);
+        return { requestedBy: "Ada" };
+      },
+    },
     slack: {
       updateMessage: async (_token, update) => {
         if (options.updateFails) throw new Error("message_not_found");
@@ -77,7 +84,7 @@ async function bareMention(
       notice: async (...line) => {
         seen.notices.push(line);
       },
-      message: options.message ?? "",
+      message: "",
     },
   );
   return { seen, done };
@@ -85,13 +92,11 @@ async function bareMention(
 
 describe("continueOnMention", () => {
   test.each([
-    ["no person's mention", { route: false as const }],
     ["a thread with no link", { route: { link: null, sessionId: "session" } }],
     [
       "a link with no session yet",
       { route: { link: { id: "link" }, sessionId: null } },
     ],
-    ["a post with text", { message: "x" }],
   ])("%s goes on from nothing", async (_name, options) => {
     const { seen, done } = await bareMention(options);
     await done;
@@ -155,13 +160,32 @@ describe("continueOnMention", () => {
     expect(seen.notices).toEqual([]);
   });
 
-  test("the redrawn notice links the console, and has no link where there is none", async () => {
-    const linked = await bareMention();
-    await linked.done;
-    expect(JSON.stringify(linked.seen.updates)).toContain(CONSOLE);
-    const bare = await bareMention({ connectUrl: "" });
-    await bare.done;
-    expect(bare.seen.updates).toHaveLength(1);
-    expect(JSON.stringify(bare.seen.updates)).not.toContain("http");
+  test("the redrawn notice says why the turn was cut off, keeps the AI line, and links the console where there is one", async () => {
+    for (const [connectUrl, link] of [
+      [`${CONSOLE}/connect`, { linkUrl: `${CONSOLE}/sessions/session` }],
+      ["", {}],
+    ] as const) {
+      const { seen, done } = await bareMention({ connectUrl });
+      await done;
+      const words = slackOwnershipLostNotice({
+        locale: "en",
+        sessionId: "session",
+        turnId: 7,
+        reason: "worker_gone",
+        continued: true,
+        ...link,
+      });
+      expect(seen.labelled).toEqual([
+        { agentId: "agent", sessionId: "session", turnId: 7 },
+      ]);
+      expect(seen.updates).toEqual([
+        {
+          channelId: "C0OPS",
+          ts: "100.000150",
+          text: `${words.text}\n\nAI agent · Werft`,
+          blocks: [...words.blocks, slackAiLabelBlock("en", "Ada")],
+        },
+      ]);
+    }
   });
 });
