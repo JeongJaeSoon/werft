@@ -10,6 +10,7 @@ import { CLAUDE_CARDS } from "./model-prices-claude.ts";
 import { LITELLM_TOKEN_RATES } from "./model-prices-litellm.gen.ts";
 import { liteLlmPrices } from "./model-prices-litellm.ts";
 import { openAiNames } from "./model-prices-openai.ts";
+import { routeNames } from "./model-prices-route.ts";
 import { tieredNames } from "./model-prices-tiered.ts";
 
 // Rows as the snapshot spells them: input, output, cache read, cache write,
@@ -158,6 +159,7 @@ describe("what migrate carries of the LiteLLM snapshot into a connection's opera
         return (
           !cardNamed(key) &&
           !tieredNames(key) &&
+          !routeNames(key) &&
           slash > 0 &&
           cardNamed(key.slice(slash + 1))
         );
