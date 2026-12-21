@@ -224,7 +224,7 @@ claim 済みコンテナが stale の場合、scheduler は直ちに破棄せず
 1. 最初の pass が `worker_launches.drain_requested_at` を DB 時計で記録します。以降その worker は新しい turn を受けず、進行中 turn を最後まで実行し後続入力は `queued` のまま残ります。
 2. 実行中 turn（`running`・`needs_input`）があるか初回入力前の起動処理（workspace 準備・checkpoint 復元）中であればコンテナを維持し、`draining`（`draining_count`、ログ `Claimed execution draining before its replacement`）へ計上します。
 3. turn 完了（checkpoint finalize 完了）後、次の pass が teardown します。SIGTERM を受けた worker は idle drain で解放し、`queued` 入力は新 launch が checkpoint から引き継ぎます。
-4. セキュリティ事由で drain 期限を超過した場合は作業中でも強制 teardown します。進行中 turn は `failed`（`worker_gone`）で中断しますがセッションは残り最終 checkpoint から再開でき、`drainsOverdue`（`drain_overdue_count`）と警告 `Drain deadline passed with the worker still busy; replacing anyway` を残します。
+4. セキュリティ事由で drain 期限を超過した場合は実行中でも強制 teardown します。進行中 turn は `failed`（`worker_gone`）で中断しますがセッションは残り最終 checkpoint から再開でき、`drainsOverdue`（`drain_overdue_count`）と警告 `Drain deadline passed with the worker still busy; replacing anyway` を残します。
 
 | 理由（`reasons`） | 発生条件 | drain 期限 |
 | --- | --- | --- |
