@@ -2,6 +2,7 @@ import { afterAll, describe, expect, test } from "bun:test";
 import {
   Api,
   bash,
+  deleteMadeAgents,
   e2eOwnerCookie,
   e2eStack,
   poll,
@@ -232,8 +233,8 @@ let repositoryPath: string | undefined;
 let pushed = false;
 
 afterAll(async () => {
-  // The stack's agent is every later suite's: it leaves without the skill,
-  // and the workspace without the repository, which a rerun adds again.
+  // A stack's agent this run did not make outlives it: it leaves without the
+  // skill, and the workspace without the repository, which a rerun adds again.
   // Each runs whether or not the other failed.
   const cleaned = await Promise.allSettled([
     agentId === undefined
@@ -250,6 +251,8 @@ afterAll(async () => {
     );
   }
 });
+// After the hook above, which still needs the agent.
+afterAll(deleteMadeAgents);
 
 describe("a skill repository over public HTTP", () => {
   test(
