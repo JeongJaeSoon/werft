@@ -261,6 +261,17 @@ describe("Composer", () => {
     expect(field.value).toBe("keep me");
   });
 
+  test("보내기 단추는 입력 칸 테두리 상자 안에 있고 빈 입력에서는 꺼져 있다", () => {
+    const { getByRole, getByLabelText } = render(
+      <Composer messages={COMPOSER} onSend={() => {}} />,
+    );
+    const button = getByRole("button", { name: "Send" }) as HTMLButtonElement;
+    const box = getByLabelText("Message").parentElement;
+    expect(box?.classList.contains("border-input")).toBe(true);
+    expect(button.parentElement).toBe(box);
+    expect(button.disabled).toBe(true);
+  });
+
   test("빈 입력·막힌 세션은 보내지 않고 이유와 대기 목록을 보인다", () => {
     const { getByRole, getByLabelText } = render(
       <Composer

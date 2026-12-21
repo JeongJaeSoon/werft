@@ -128,25 +128,23 @@ export function Composer({
       <form onSubmit={submit}>
         <Field data-disabled={disabled || undefined} className="relative gap-1">
           <FieldLabel className="sr-only">{messages.label}</FieldLabel>
-          {/* One line that grows with the text; the send button sits beside it. */}
-          <div className="flex min-w-0 items-end gap-2">
-            {/* The shell draws the field's focus ring: the textarea's own
-                would be a second one inside it, on other corners. */}
-            <div className="flex min-w-0 flex-1 items-center rounded-card border bg-card px-3 py-1 has-[textarea:focus-visible]:outline-2 has-[textarea:focus-visible]:outline-offset-2 has-[textarea:focus-visible]:outline-focus-ring has-[textarea:disabled]:opacity-60">
-              <Textarea
-                rows={1}
-                value={text}
-                placeholder={placeholder}
-                disabled={disabled}
-                onChange={(event) => setText(event.target.value)}
-                onKeyDown={sendFromKeyboard}
-                className="max-h-40 min-h-8 flex-1 resize-none border-0 bg-transparent px-0 py-1.5 shadow-none [field-sizing:content] focus-visible:outline-0 disabled:opacity-100"
-              />
-            </div>
+          {/* One line that grows with the text, the send button inside at its
+              end. The shell draws the field's focus ring: the textarea's own
+              would be a second one inside it, on other corners. */}
+          <div className="flex min-w-0 items-end gap-2 rounded-card border border-input bg-card py-1.5 pr-1.5 pl-3 has-[textarea:focus-visible]:outline-2 has-[textarea:focus-visible]:outline-offset-2 has-[textarea:focus-visible]:outline-focus-ring has-[textarea:disabled]:bg-surface-sunken">
+            <Textarea
+              rows={1}
+              value={text}
+              placeholder={placeholder}
+              disabled={disabled}
+              onChange={(event) => setText(event.target.value)}
+              onKeyDown={sendFromKeyboard}
+              className="max-h-40 min-h-7 flex-1 resize-none border-0 bg-transparent px-0 py-1 leading-5 shadow-none [field-sizing:content] focus-visible:outline-0 disabled:opacity-100"
+            />
             <Button
               type="submit"
               size="icon"
-              className="mb-1 size-9 flex-none rounded-full"
+              className="size-7 flex-none rounded-full disabled:bg-surface-sunken disabled:text-subtle-foreground disabled:opacity-100"
               disabled={blocked || !text.trim()}
               aria-busy={pending || sending || undefined}
               aria-label={messages.send}

@@ -5658,7 +5658,9 @@ describe("session runtime", () => {
         return new Promise<Response>(() => {});
       },
     });
-    await user.click(await screen.findByRole("textbox", { name: "다음 지시" }));
+    const field = await screen.findByRole("textbox", { name: "다음 지시" });
+    expect(field.getAttribute("placeholder")).toBe("이 세션에 메시지");
+    await user.click(field);
     await user.keyboard("next step");
     await user.click(screen.getByRole("button", { name: "보내기" }));
     await waitFor(() => expect(posts).toBe(1));
