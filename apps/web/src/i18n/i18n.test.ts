@@ -663,7 +663,14 @@ describe("i18n", () => {
       "agent.releases.changesTitle",
       "agent.releases.changesAgainst",
       "agent.releases.byUnknown",
-      ...["repositories", "model", "tools", "settings", "secrets"].map(
+      ...[
+        "repositories",
+        "model",
+        "instructions",
+        "tools",
+        "settings",
+        "secrets",
+      ].map(
         (area) => `agent.releases.area.${area}`,
       ),
       "agent.releases.absent.workspaceRepositories",
