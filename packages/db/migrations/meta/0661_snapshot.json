@@ -1,6 +1,6 @@
 {
-  "id": "20c8564d-98c9-4eaf-8b86-aab6171e54b7",
-  "prevId": "aa579823-9b64-4d20-a189-3f86c9d772a9",
+  "id": "0bdaeaf4-ee7e-4d33-8f0f-8cf688602a31",
+  "prevId": "20c8564d-98c9-4eaf-8b86-aab6171e54b7",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -27891,6 +27891,48 @@
           "value": "\"slack_apps\".\"state\" NOT IN ('created', 'deleting', 'deleted') OR (\"slack_apps\".\"app_id\" IS NOT NULL AND \"slack_apps\".\"client_id\" IS NOT NULL)"
         }
       },
+      "isRLSEnabled": false
+    },
+    "public.slack_channel_kind_checks": {
+      "name": "slack_channel_kind_checks",
+      "schema": "",
+      "columns": {
+        "installation_id": {
+          "name": "installation_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "agent_id": {
+          "name": "agent_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "channel_id": {
+          "name": "channel_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "checked_at": {
+          "name": "checked_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {
+        "slack_channel_kind_checks_pk": {
+          "name": "slack_channel_kind_checks_pk",
+          "columns": ["installation_id", "agent_id", "channel_id"]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
       "isRLSEnabled": false
     },
     "public.slack_channel_lifecycle": {
