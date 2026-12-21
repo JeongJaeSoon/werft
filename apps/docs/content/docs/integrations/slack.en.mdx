@@ -143,6 +143,7 @@ An agent whose conversation switch is `on` reads channel posts on its own and pr
 - The proposal appears in the post's thread with a **Start** button. A proposal starts only once.
 - If the agent read something in the conversation or in [allowed repositories](/integrations/github#repositories-read-before-a-proposal), the proposal text carries its grounds and plan under it. If it read nothing, it posts only the proposal.
 - A proposal stays open for a day. After that it expires and the **Start** button goes away (installation setting `task_proposal_open_sec`).
+- The repository a proposal picks must be one the agent's GitHub settings and the workspace ceiling allow. If the task cannot open, only the presser is told why and the proposal opens again. If waiting can clear the refusal, the same person presses again to carry on. A refusal that opens the proposal again is kept on the audit log.
 
 You can also start it from the console. Open a turn on the agent's **Conversations** tab to see **Task proposal** and **Proposal text**; an open proposal has **Start**.
 

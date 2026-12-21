@@ -529,6 +529,7 @@ export interface SlackInteractionsStageDeps {
   /** The role's session service: a press continues turns and opens tasks. */
   sessions: Param<typeof createSlackInteractionService>["sessions"] &
     Pick<SessionService, "createSession" | "appendMessage">;
+  catalog: Parameters<typeof slackTaskProposalStarter>[0]["catalog"];
   tasks: NonNullable<Param<typeof createSlackInteractionService>["tasks"]>;
   outbox: Param<typeof createSlackInteractionService>["outbox"];
   consoleOrigin: string | null;

@@ -1,8 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import {
   bootstrapResponseSchema,
-  CSRF_HEADER_NAME,
-  CSRF_HEADER_VALUE,
   SESSION_SCOPE_VALUES,
   type SessionScope,
   teamChangeResponseSchema,
@@ -17,11 +15,9 @@ import {
   createPostgresCredentialBindingStore,
   createPostgresDecisionLog,
   createPostgresTeamStore,
-  DatabaseIdentityStore,
   memberships,
   users,
 } from "@werft-ai/db";
-import { MemoryLogSink, StructuredLogger } from "@werft-ai/observability";
 import {
   createAgentAdminService,
   createAgentService,
@@ -34,23 +30,24 @@ import { createTempDatabase, type TempDatabase } from "@werft-ai/testkit";
 import { and, eq, sql } from "drizzle-orm";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
+import {
+  asCookie,
+  bearer,
+  REVIEWER_CARD,
+  type TestApiSend,
+  testApiApp,
+} from "../testing/api-app.ts";
 import { TEST_RUNTIMES } from "../testing/catalog.ts";
 import { issuePersonalKey } from "../testing/personal-key.ts";
 import { liveSetupToken } from "../testing/setup-link.ts";
 import type { SlackChannelSearchService } from "../wiring/chat-slack.ts";
-import { createApiApp } from "./app.ts";
 import {
   DatabaseApiKeyStore,
   generateApiKey,
   hashApiKey,
   issueApiKey,
 } from "./keys.ts";
-import { PasswordChecks } from "./password-checks.ts";
 import { registerAgentUsageRoutes } from "./routes/access-control/agent-usage.ts";
-import {
-  registerAuthRoutes,
-  registerPublicAuthRoutes,
-} from "./routes/access-control/auth.ts";
 import { registerTeamRoutes } from "./routes/access-control/teams.ts";
 import { registerAgentRoutes } from "./routes/agents/agents.ts";
 
@@ -60,14 +57,7 @@ const ALL = [...SESSION_SCOPE_VALUES] as SessionScope[];
 
 const catalog: SessionCatalog = { connections: {}, repositories: {} };
 
-const card = {
-  role: "리뷰어",
-  instructions: "변경을 읽고 위험을 요약한다.",
-  language: "ko" as const,
-  model: "claude-sonnet-5",
-  capabilities: { tools: ["Read"], mcp: null, forbidden: [] },
-  rules: [],
-};
+const card = REVIEWER_CARD;
 
 // Every team and agent-admin route refuses an API key of any kind, and
 // refuses it before it writes: the same requests by an admin's cookie, and
@@ -76,86 +66,59 @@ integration("teams and agent admins refuse every API key over HTTP", () => {
   let database: TempDatabase;
   let pool: Pool;
   let db: NodePgDatabase<typeof schema>;
-  let app: ReturnType<typeof createApiApp>;
+  let send: TestApiSend;
 
   beforeAll(async () => {
     database = await createTempDatabase({ prefix: "team_admin_keys" });
     pool = new Pool({ connectionString: database.url, max: 8 });
     db = drizzle(pool, { schema });
-    const identity = new DatabaseIdentityStore(db);
-    const logger = new StructuredLogger({ sinks: [new MemoryLogSink()] });
-    const auth = {
-      identity,
-      passwords: new PasswordChecks(),
-      logger,
-    };
-    const authorization = createAuthorizationPolicy({
-      identity: createDatabaseIdentityReader(db),
-      agents: createDatabaseAgentAuthority(db),
-      decisions: createPostgresDecisionLog(db),
-    });
-    app = createApiApp({
-      logger,
-      keyStore: new DatabaseApiKeyStore(db),
-      identity,
-      authorization,
-      registerPublicRoutes: (router) => registerPublicAuthRoutes(router, auth),
-      registerRoutes: (router) => {
-        registerAuthRoutes(router, auth);
-        registerAgentRoutes(
-          router,
-          createAgentService({
-            authorization,
-            store: createPostgresAgentStore(db),
-            catalog,
-            credentials: createPostgresCredentialBindingStore(db),
-            runtimes: TEST_RUNTIMES,
-          }),
-        );
-        registerAgentUsageRoutes(
-          router,
-          createAgentUsageService({
-            authorization,
-            store: createPostgresAgentUsageStore(db),
-          }),
-        );
-        registerTeamRoutes(
-          router,
-          createTeamService({
-            authorization,
-            store: createPostgresTeamStore(db),
-          }),
-          createAgentAdminService({
-            authorization,
-            store: createPostgresAgentAdminStore(db),
-          }),
-          // Nothing here searches Slack.
-          {} as SlackChannelSearchService,
-        );
-      },
-    });
+    ({ send } = testApiApp(db, ({ db }) => {
+      const authorization = createAuthorizationPolicy({
+        identity: createDatabaseIdentityReader(db),
+        agents: createDatabaseAgentAuthority(db),
+        decisions: createPostgresDecisionLog(db),
+      });
+      return {
+        authorization,
+        routes: (router) => {
+          registerAgentRoutes(
+            router,
+            createAgentService({
+              authorization,
+              store: createPostgresAgentStore(db),
+              catalog,
+              credentials: createPostgresCredentialBindingStore(db),
+              runtimes: TEST_RUNTIMES,
+            }),
+          );
+          registerAgentUsageRoutes(
+            router,
+            createAgentUsageService({
+              authorization,
+              store: createPostgresAgentUsageStore(db),
+            }),
+          );
+          registerTeamRoutes(
+            router,
+            createTeamService({
+              authorization,
+              store: createPostgresTeamStore(db),
+            }),
+            createAgentAdminService({
+              authorization,
+              store: createPostgresAgentAdminStore(db),
+            }),
+            // Nothing here searches Slack.
+            {} as SlackChannelSearchService,
+          );
+        },
+      };
+    }));
   }, 60_000);
 
   afterAll(async () => {
     await pool?.end();
     await database?.drop();
-  });
-
-  const send = (
-    method: string,
-    path: string,
-    headers: HeadersInit,
-    body?: unknown,
-  ) =>
-    app.request(path, {
-      method,
-      headers: { "Content-Type": "application/json", ...headers },
-      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-    });
-  const bearer = (secret: string) => ({ Authorization: `Bearer ${secret}` });
-  const asCookie = (cookie: string) => ({
-    Cookie: cookie,
-    [CSRF_HEADER_NAME]: CSRF_HEADER_VALUE,
   });
 
   // This test's own password, made for the run.

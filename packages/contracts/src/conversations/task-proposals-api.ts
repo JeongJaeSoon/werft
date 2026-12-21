@@ -16,6 +16,10 @@ import {
 
 export const listTaskProposalsQuerySchema = paginationQuerySchema;
 
+export const skipTaskProposalParamsSchema = z.object({
+  proposal_id: z.uuid(),
+});
+
 // Null when `withheld`.
 const said = z.string().nullable();
 

@@ -22,12 +22,14 @@ import {
   type ConversationId,
   type ConversationTopicId,
   DEFAULT_SURFACE_CEILING,
+  DEFAULT_USER_LOCALE,
   formatSurfaceRef,
   type RoutineLocalTime,
   type RoutineSkipReason,
   type RoutineTimeZone,
   routineNoticeText,
   SESSION_SCOPE_VALUES,
+  SLACK_NOTICE_MESSAGES,
   type UserLocale,
 } from "@werft-ai/contracts";
 import * as schema from "@werft-ai/db";
@@ -172,6 +174,7 @@ function useDatabase(engine: string) {
     }
     await seedSettings(db, SETTINGS);
     slack.messages.length = 0;
+    slack.updates.length = 0;
     slack.conversations.length = 0;
     slack.calls.length = 0;
     slack.failures.clear();
@@ -1202,6 +1205,10 @@ describe.each(ENGINES)("a routine's runs (%s)", (engine) => {
       "failed",
     ]);
     expect(await sessionsOf(fixture)).toEqual([]);
+    // A line that never went up is not edited.
+    expect(slack.calls.filter((call) => call.method === "chat.update")).toEqual(
+      [],
+    );
   });
 
   const rows = async <T>(query: ReturnType<typeof sql>) =>
@@ -1996,6 +2003,59 @@ describe.each(ENGINES)("a routine's runs (%s)", (engine) => {
         await press(fixture, routine.id, { workspaceId: randomUUID() }),
       ]).toEqual(["unavailable", "unavailable", "unavailable", "unavailable"]);
       expect(await routineNow(fixture, routine.id)).toEqual(["on", null]);
+    });
+
+    const completeRunOnItsLine = async (routineId: string) => {
+      await pass();
+      await sendOutbox();
+      await pass();
+      await db.update(schema.turns).set({ status: "completed" });
+      expect(await pass()).toEqual({ ...NOTHING, ended: 1 });
+      expect(await runsOf(routineId)).toMatchObject([{ state: "ended" }]);
+      return slack.messages[0]?.ts ?? "";
+    };
+
+    test("the line of a run that is over is edited once: how it came out where [Pause] was", async () => {
+      const fixture = await agentInSlack();
+      const routine = await routineOf(fixture);
+      const ts = await completeRunOnItsLine(routine.id);
+      await pass();
+      expect(slack.updates.map((u) => [u.channelId, u.ts])).toEqual([
+        [CHANNEL, ts],
+      ]);
+      const blocks = JSON.stringify(slack.updates[0]?.blocks);
+      expect(blocks).not.toContain("routine.pause");
+      expect(blocks).toContain(
+        SLACK_NOTICE_MESSAGES[DEFAULT_USER_LOCALE].routineRunEnded,
+      );
+    });
+
+    test("a run whose line Slack takes no edit of is over all the same, and the [Pause] left on it changes nothing", async () => {
+      const fixture = await agentInSlack();
+      const routine = await routineOf(fixture);
+      slack.failures.set("chat.update", "message_not_found");
+      const ts = await completeRunOnItsLine(routine.id);
+      expect(await press(fixture, routine.id, { messageTs: ts })).toBe(
+        "run_over",
+      );
+      expect(await routineNow(fixture, routine.id)).toEqual(["on", null]);
+      expect(await pauseReceipts(routine.id)).toEqual([]);
+    });
+
+    test("after a run is over, the [Pause] on the next run's line still pauses the routine", async () => {
+      const fixture = await agentInSlack();
+      const routine = await routineOf(fixture);
+      const over = await completeRunOnItsLine(routine.id);
+      await dueAgain(routine.id);
+      expect(await pass()).toEqual({ ...NOTHING, opened: 1 });
+      await sendOutbox();
+      const ts =
+        slack.messages.filter((message) => message.threadTs === null).pop()
+          ?.ts ?? "";
+      expect(ts).not.toBe(over);
+      expect(await press(fixture, routine.id, { messageTs: ts })).toBe(
+        "paused",
+      );
     });
 
     test("a deleted routine says so", async () => {

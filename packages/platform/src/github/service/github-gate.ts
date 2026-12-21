@@ -19,6 +19,7 @@ import {
 import {
   repositoryInCeiling,
   type SessionCatalog,
+  usableRepositories,
 } from "../../catalog/index.ts";
 import {
   additionalContextOf,
@@ -748,13 +749,11 @@ export function createGitHubGate(deps: {
     async conversationRepositories(read) {
       const { agent, settings } = await conversationPolicy(read);
       return {
-        repositories: (settings?.repositories ?? []).flatMap((id) => {
-          const entry = readableEntry(agent, settings, id);
-          const repo = entry === undefined ? null : repoRefOf(entry.url);
-          return entry === undefined || repo === null
-            ? []
-            : [{ id, repo, branch: entry.branch }];
-        }),
+        repositories: usableRepositories(
+          catalog,
+          settings,
+          agent.repositoryCeiling,
+        ),
         ci: settings !== null && ciReadOff(agent, settings) === null,
       };
     },

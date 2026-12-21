@@ -13,6 +13,7 @@
     "./fake-anthropic": "./src/fakes/anthropic.ts",
     "./fake-mcp": "./src/fake-mcp.ts",
     "./fake-platform-mcp": "./src/fake-platform-mcp.ts",
+    "./fakes/control-api": "./src/fakes/control-api.ts",
     "./fakes/egress-authorizer": "./src/fakes/egress-authorizer.ts",
     "./fakes/slack": "./src/fakes/slack.ts",
     "./git": "./src/git.ts",

@@ -129,7 +129,7 @@ export const agentConversationsKo = {
   "agent.conversations.proposal.start.expired":
     "만료됨: 기한이 지나 시작하지 않았습니다.",
   "agent.conversations.proposal.start.refused":
-    "이 채널에서 작업을 요청할 권한이 없어 시작하지 않았습니다.",
+    "시작하지 않았습니다. 까닭은 Slack에서 알려 드립니다.",
   "agent.conversations.proposal.start.unavailable":
     "지금은 시작할 수 없습니다.",
   "agent.conversations.proposal.start.unlinked":
@@ -279,7 +279,7 @@ export const agentConversationsEn: Record<
   "agent.conversations.proposal.start.expired":
     "Expired: past its time, so it did not start.",
   "agent.conversations.proposal.start.refused":
-    "You may not ask for a task in this channel, so it did not start.",
+    "It did not start. Slack tells you why.",
   "agent.conversations.proposal.start.unavailable": "It cannot start now.",
   "agent.conversations.proposal.start.unlinked":
     "Link your Slack account to start it.",
@@ -429,7 +429,7 @@ export const agentConversationsJa: Record<
   "agent.conversations.proposal.start.expired":
     "期限切れ: 期限が過ぎたため開始しませんでした。",
   "agent.conversations.proposal.start.refused":
-    "このチャンネルで作業を依頼する権限がないため開始しませんでした。",
+    "開始しませんでした。理由はSlackでお知らせします。",
   "agent.conversations.proposal.start.unavailable": "今は開始できません。",
   "agent.conversations.proposal.start.unlinked":
     "開始するには Slack アカウントの連携が必要です。",
