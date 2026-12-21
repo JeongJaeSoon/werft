@@ -32,7 +32,6 @@ import type {
   Session,
   SessionCreated,
   SessionId,
-  SessionShare,
   SessionSummary,
   SessionUsage,
   TerminateAccepted,
@@ -55,7 +54,6 @@ export interface Sessions {
     options?: RequestOptions,
   ): PagePromise<SessionSummary>;
   usage(id: SessionId, options?: RequestOptions): Promise<SessionUsage>;
-  share(id: SessionId, options?: RequestOptions): Promise<SessionShare>;
   interrupt(
     id: SessionId,
     params: InterruptParams,
@@ -111,7 +109,8 @@ export interface Sessions {
     list(id: SessionId, options?: RequestOptions): Promise<PendingRequest[]>;
     /**
      * The key defaults to `answer:<request_id>`: one request has one answer.
-     * A workspace key (personal or agent) gets 403 (`reason_code: role`):
+     * A workspace key (personal or agent) gets 403
+     * (`reason_code: web_session_required`):
      * only a caller outside a workspace (the operator key) answers here. A person answers in the web console or Slack.
      */
     answer(
@@ -198,18 +197,6 @@ export function sessions(context: Context): Sessions {
         "read",
         ({ signal, headers }) =>
           api.GET("/v1/sessions/{id}/usage", {
-            params: { path: { id } },
-            signal,
-            headers,
-          }),
-        options,
-      ),
-    share: (id, options) =>
-      call(
-        policy,
-        "read",
-        ({ signal, headers }) =>
-          api.GET("/v1/sessions/{id}/share", {
             params: { path: { id } },
             signal,
             headers,

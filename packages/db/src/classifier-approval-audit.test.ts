@@ -19,6 +19,7 @@ import { and, eq, inArray, sql } from "drizzle-orm";
 import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
 import {
   createPostgresPendingRequests,
+  createPostgresWorkerPendingStore,
   createPostgresWorkerUnitOfWork,
   expireParkedGroups,
 } from "./index.ts";
@@ -31,7 +32,6 @@ import {
   toolCallAudits,
   turns,
 } from "./schema.ts";
-import { createPostgresWorkerPendingStore } from "./sessions/pending-control.ts";
 import { testWorkerGateway, workerOf } from "./testing/gateway.ts";
 import { launchSession } from "./testing/launches.ts";
 import { claimedSession } from "./testing/sessions.ts";

@@ -256,6 +256,7 @@ domains:
       - scripts/lib/
       - scripts/test-ops.sh
       - scripts/third-party-notices.
+      - scripts/verify-restore.sh
       - scripts/verify/github-sandbox/settings.json
       - tests/compat/run.sh
       - tests/compose-layers.
@@ -343,6 +344,7 @@ domains:
       - packages/platform/src/extensions/builtin/parts/docs.test.ts
       - packages/ui/src/package.test.ts
       - tests/ci-images.test.ts
+      - tests/ci-static-checks.test.ts
       - tests/e2e/real-model.test.ts
       - tests/e2e/shared-network.test.ts
       - tests/local-sh.test.ts
@@ -363,7 +365,7 @@ domains:
       - packages/testkit/src/busy-answers.
       - packages/testkit/src/fake-anthropic.
       - packages/testkit/src/fake-bucket.
-      - packages/testkit/src/fake-github.
+      - packages/testkit/src/fakes/github.
       - packages/testkit/src/fake-latency.
       - packages/testkit/src/property.
       - packages/testkit/src/git-http.
@@ -372,6 +374,7 @@ domains:
       - packages/testkit/src/workspace.
       - tests/agent-sdk-compat/
       - tests/baseline-ratchet.
+      - tests/fake-servers
       - tests/shell-early-close.
       - tests/ci-concurrency.
       - tests/ci-images.
@@ -569,6 +572,7 @@ domains:
       - tests/codex-purge-setting.
       - tests/comment-tags.
       - tests/commit-notice-roles.
+      - tests/docs-guide-write-paths.
       - tests/docs-i18n-code.
       - tests/docs-links.
       - tests/docs-meta-pairs.
@@ -587,6 +591,7 @@ domains:
       - tests/module-load.
       - tests/module-map.
       - tests/no-owner-role.
+      - tests/old-menu-names.
       - tests/package-tests-stay-in-package.
       - tests/receipt-agent-refs.
       - tests/receipt-writes.

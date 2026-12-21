@@ -186,6 +186,8 @@ const SLACK_NOTICE_MESSAGES_KO = {
     "요청한 사람의 이번 달 예산 한도에 닿았고, 단가를 모르는 모델이거나 이번 달 이 예산에 비용을 셀 수 없는 호출이 있어 모델을 부르지 않았어요. 예산 한도와 뒤의 경우는 다음 달 1일(UTC)에 풀려요. 단가를 모르는 모델이면 단가를 아는 모델로 바꿔 주세요",
   budgetAccountTeamAndUnknownPrice:
     "에이전트 팀의 이번 달 예산 한도에 닿았고, 단가를 모르는 모델이거나 이번 달 이 예산에 비용을 셀 수 없는 호출이 있어 모델을 부르지 않았어요. 예산 한도와 뒤의 경우는 다음 달 1일(UTC)에 풀리고, 예산 한도는 그 전에 워크스페이스 관리자가 올릴 수 있어요. 단가를 모르는 모델이면 단가를 아는 모델로 바꾸거나 워크스페이스 어드민에게 문의해 주세요",
+  budgetAccountAgentAndUnknownPrice:
+    "에이전트의 이번 달 예산 한도에 닿았고, 단가를 모르는 모델이거나 이번 달 이 예산에 비용을 셀 수 없는 호출이 있어 모델을 부르지 않았어요. 예산 한도와 뒤의 경우는 다음 달 1일(UTC)에 풀리고, 예산 한도는 그 전에 워크스페이스 관리자가 올릴 수 있어요. 단가를 모르는 모델이면 단가를 아는 모델로 바꾸거나 워크스페이스 어드민에게 문의해 주세요",
   // A session calls no model of unknown price, and none after an answer
   // named one: no month ends it and no limit lifts it.
   sessionLimitUnknownPrice:
@@ -362,6 +364,12 @@ const SLACK_NOTICE_MESSAGES_KO = {
   routinePauseNoRight: "이 정해진 시간 실행을 멈출 권한이 없어요",
   routinePauseUnavailable:
     "지금은 정해진 시간 실행을 멈추지 못했어요. 잠시 뒤 다시 눌러 주세요",
+  // What the presser alone is told when a press of the card that asks which
+  // account to try an MCP server with again chose nothing.
+  mcpAskExpired: "이 물음은 기한이 지나 닫혔어요. 필요하면 다시 요청해 주세요",
+  mcpAskAlreadyChosen: "이 물음에는 이미 답했어요",
+  mcpAskNotYours: "이 물음은 요청한 사람만 답할 수 있어요",
+  mcpAskChanged: "이 버튼은 처리할 수 없어요. 다시 요청해 주세요",
 } as const;
 
 export type SlackNoticeMessage = keyof typeof SLACK_NOTICE_MESSAGES_KO;
@@ -493,15 +501,17 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     budgetReserveUnasked:
       "この会話の呼び出しの最大見込み費用（{cost}）が予算の残りの基準を超えるため、返信しませんでした。メンションすると人の依頼として処理されます",
     unknownPriceTokens:
-      "費用を数えられないため、モデルを呼び出しませんでした。要求したモデルの単価が分からないか、今月この予算に費用を数えられない呼び出しがあったためです。前者の場合は、単価が分かるモデルに替えるか、ワークスペースのアドミンに問い合わせてください。後者は来月1日（UTC）に解除されます",
+      "費用を数えられないため、モデルを呼び出しませんでした。要求したモデルの単価が分からないか、今月この予算に費用を数えられない呼び出しがあったためです。前者の場合は、単価が分かるモデルに替えるか、ワークスペースの管理者に問い合わせてください。後者は来月1日（UTC）に解除されます",
     budgetAccountUserAndUnknownPrice:
       "依頼した人の今月の予算上限に達し、さらに単価が分からないモデルか、今月この予算に費用を数えられない呼び出しがあったため、モデルを呼び出しませんでした。予算上限と後者は来月1日（UTC）に解除されます。単価が分からないモデルなら、単価が分かるモデルに替えてください",
     budgetAccountTeamAndUnknownPrice:
-      "エージェントのチームの今月の予算上限に達し、さらに単価が分からないモデルか、今月この予算に費用を数えられない呼び出しがあったため、モデルを呼び出しませんでした。予算上限と後者は来月1日（UTC）に解除され、予算上限はそれより前にワークスペースの管理者が上げられます。単価が分からないモデルなら、単価が分かるモデルに替えるか、ワークスペースのアドミンに問い合わせてください",
+      "エージェントのチームの今月の予算上限に達し、さらに単価が分からないモデルか、今月この予算に費用を数えられない呼び出しがあったため、モデルを呼び出しませんでした。予算上限と後者は来月1日（UTC）に解除され、予算上限はそれより前にワークスペースの管理者が上げられます。単価が分からないモデルなら、単価が分かるモデルに替えるか、ワークスペースの管理者に問い合わせてください",
+    budgetAccountAgentAndUnknownPrice:
+      "エージェントの今月の予算上限に達し、さらに単価が分からないモデルか、今月この予算に費用を数えられない呼び出しがあったため、モデルを呼び出しませんでした。予算上限と後者は来月1日（UTC）に解除され、予算上限はそれより前にワークスペースの管理者が上げられます。単価が分からないモデルなら、単価が分かるモデルに替えるか、ワークスペースの管理者に問い合わせてください",
     sessionLimitUnknownPrice:
-      "費用を数えられないため、モデルを呼び出しませんでした。要求したモデルにこの呼び出しに合う単価がないか、この作業の前の呼び出しに費用を数えられないものがあったためです（後者の場合、この作業ではこれ以上モデルを呼び出しません）。単価が分かるモデルで新しい作業を依頼するか、ワークスペースのアドミンに問い合わせてください",
+      "費用を数えられないため、モデルを呼び出しませんでした。要求したモデルにこの呼び出しに合う単価がないか、この作業の前の呼び出しに費用を数えられないものがあったためです（後者の場合、この作業ではこれ以上モデルを呼び出しません）。単価が分かるモデルで新しい作業を依頼するか、ワークスペースの管理者に問い合わせてください",
     sessionLimitSpend:
-      "この呼び出しの見込み使用量を加えると、このセッションの費用またはトークンの上限に達するため、モデルを呼び出せませんでした。ワークスペースのアドミンが「実行の設定」で、達した上限をすべて(「セッションの費用上限 (USD)」「セッションのトークン上限」のどちらか、または両方)上げると解除されます",
+      "この呼び出しの見込み使用量を加えると、このセッションの費用またはトークンの上限に達するため、モデルを呼び出せませんでした。ワークスペースの管理者が「実行の設定」で、達した上限をすべて(「セッションの費用上限 (USD)」「セッションのトークン上限」のどちらか、または両方)上げると解除されます",
     taskConnect:
       "作業を始めるには、Webコンソールで Slack アカウントを連携してください。",
     taskChannel: "このチャンネルでは作業を始められません",
@@ -619,6 +629,11 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     routinePauseNoRight: "この定期実行を停止する権限がありません",
     routinePauseUnavailable:
       "今は定期実行を停止できませんでした。しばらくしてからもう一度押してください",
+    mcpAskExpired:
+      "この質問は期限が過ぎたため閉じました。必要な場合は、もう一度依頼してください",
+    mcpAskAlreadyChosen: "この質問にはすでに答えています",
+    mcpAskNotYours: "この質問には依頼した人だけが答えられます",
+    mcpAskChanged: "このボタンは処理できません。もう一度依頼してください",
   },
   en: {
     connect: "Link your Slack account on the web",
@@ -746,6 +761,8 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "The requester's monthly budget limit was reached, and either the model has no known price or this budget had a call this month whose cost could not be counted, so the model was not called. The budget limit and the second case lift on the 1st of next month (UTC). If the model has no known price, switch to one with a known price",
     budgetAccountTeamAndUnknownPrice:
       "The agent team's monthly budget limit was reached, and either the model has no known price or this budget had a call this month whose cost could not be counted, so the model was not called. The budget limit and the second case lift on the 1st of next month (UTC); a workspace admin can raise the budget limit sooner. If the model has no known price, switch to one with a known price or ask a workspace admin",
+    budgetAccountAgentAndUnknownPrice:
+      "The agent's monthly budget limit was reached, and either the model has no known price or this budget had a call this month whose cost could not be counted, so the model was not called. The budget limit and the second case lift on the 1st of next month (UTC); a workspace admin can raise the budget limit sooner. If the model has no known price, switch to one with a known price or ask a workspace admin",
     sessionLimitUnknownPrice:
       "The cost can't be counted, so the model was not called: the requested model has no known price for this call, or an earlier call in this task had a cost that could not be counted (in that case this task calls no further model). Start a new task on a model with a known price or ask a workspace admin",
     sessionLimitSpend:
@@ -868,6 +885,11 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "You don't have permission to pause this scheduled run",
     routinePauseUnavailable:
       "The scheduled run couldn't be paused right now. Press again in a moment",
+    mcpAskExpired:
+      "This question has closed because its time ran out. Ask again if it is still needed",
+    mcpAskAlreadyChosen: "This question has already been answered",
+    mcpAskNotYours: "Only the person who asked can answer this question",
+    mcpAskChanged: "This button can't be handled. Please ask again",
   },
 };
 

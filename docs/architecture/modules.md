@@ -92,16 +92,20 @@ Werft는 제품 전체의 이름이고, 바깥에 내놓는 유일한 이름입�
 | `limits` | Kiel | platform · db · route | 호출마다 잡고 거절하는 집행 |
 | `scheduler` | Kiel | platform · db |  |
 | `secrets` | Kiel | platform · db |  |
-| `sessions` | Kiel | platform · db · route | `sessions/achievements`는 걸침: 성과 규칙은 workspace 설정, 판정은 세션 결과 |
+| `sessions` | Kiel | platform · db · route |  |
+| `settings` | Kiel | platform | 설치 설정 문서(연결·저장소·판정 모델)를 읽고 콘솔에서 바꾼다. db·route 몫은 아직 `sessions`에 있음 |
+| `titles` | Kiel | platform | 첫 메시지로 정하는 제목과, 작은 모델 호출로 다시 짓는 제목. db 몫은 아직 `sessions`에 있음 |
 | `worker-protocol` | Kiel | contracts | worker gateway 계약면 |
 | `workers` | Kiel | platform · route | `workers/mcp-egress`는 실행 중 MCP 호출 중계 |
-| `access-control` | Musterrolle | contracts · platform · db · route | 안에 다른 모듈과 걸친 파일이 있음(변수 부여, 알림). `slack-secrets.ts`는 이름과 달리 범용 비밀 목적 계약, 제자리는 contracts/secrets(이름 바꿈과 함께 뒤 PR). db의 알림 파일 둘(`action-notices.ts`, `model-cut-notices.ts`)은 Wache의 outbox에 쓰므로 surface로 옮길 몫 |
+| `access-control` | Musterrolle | contracts · platform · db · route | 안에 다른 모듈과 걸친 파일이 있음(변수 부여). `slack-secrets.ts`는 이름과 달리 범용 비밀 목적 계약, 제자리는 contracts/secrets(이름 바꿈과 함께 뒤 PR). 스레드 알림(`surface/action-notices.ts`, `surface/model-cut-notices.ts`)은 Wache의 outbox에 쓰므로 surface에 있다. 세션 runtime과 action이 스레드에 알리는 줄은 sessions의 `SessionThreadNotices`로 부르고, Slack 구현은 `packages/db/src/index.ts`가 끼운다. 알림의 사실 타입 `ActionNotice`는 platform 공용 `ports/action-notice.ts`에 둔다(surface와 action이 서로 부르지 않게) |
 | `agents` | Kollegium | contracts · platform · db · route |  |
 | `conversations` | Wache | contracts · platform · db | 결정·문맥은 대화 기능, 턴 큐·permit·호출 정산은 실행 책임(Kiel) |
 | `surface` | Wache | contracts · platform · db · route | 채널 연결 설정(binding, Slack 앱)은 Kollegium과 맞닿음. Slack 바깥 계약은 contracts의 `surface/slack/`(Kiel도 읽는 `slack-notices.ts`는 `domain/`) |
 | `routines` | Wache | contracts · platform · db | 정해진 시간 실행(routine). 낱말과 일정 셈(시간대, 서머타임), routine과 회차의 표와 store |
-| `extensions` | Takelage | platform · db · route | `skills` `bundles` `mcp` `builtin`. `builtin`(내장 werft MCP 서버와 그 안내)은 걸침: 제품 표면이고 호출 허가에 Kiel·Musterrolle이 관여 |
+| `waits` | Wache | contracts · platform | 기다리기(에이전트가 "이 일이 생기면 이어서 할게요"를 거는 것). 낱말과 순수 규칙(같은 꼴 세 번, 예산 멈춤, 끝나는 날, 이어 갈 세션 고르기). 이벤트 박스(바깥 일이 턴이 되기까지 남는 줄)의 낱말과 같은 것을 가르는 열쇠도 여기 둔다 |
+| `extensions` | Takelage | platform · db · route | `skills` `bundles` `mcp` `builtin` `api-connections`. `builtin`(내장 werft MCP 서버와 그 안내)은 걸침: 제품 표면이고 호출 허가에 Kiel·Musterrolle이 관여 |
 | `memory` | Logbuch | platform · db · route | 에이전트 기억 폴더의 검사·상태 기계·store와, 에이전트 관리자가 받지 않은 기록을 읽는 콘솔 route(`GET /v1/agents/{id}/memory/refusals`). worker가 폴더를 받는 `/memory-files`와 turn이 바꾼 파일을 넘기는 `/memory-harvest`는 `workers`의 worker protocol에 있음 |
+| `achievements` | 걸침 | platform | 성과 규칙은 workspace 설정, 판정은 세션 결과. db·route 몫은 아직 `sessions`에 있음 |
 | `github` | 걸침 | contracts · platform · db · route | 토큰 발급·작업 실행은 Kiel, App·workspace·에이전트 설정은 관리 권한 |
 | `usage` | 걸침 | platform · db · route | 집계는 Kiel, 사람별 열람 권한과 보고서는 Musterrolle·Kollegium |
 | `domain` | 공용 | contracts | 소속을 정하지 않은 계약 |
@@ -119,7 +123,7 @@ Werft는 제품 전체의 이름이고, 바깥에 내놓는 유일한 이름입�
 
 ## `extensions` 안
 
-`extensions` 바로 아래에는 다음 네 폴더와 진입점(`index.ts`, `ports/`)만 둡니다. 세 코드 층(platform, db, route)이 같은 이름을 씁니다.
+`extensions` 바로 아래에는 다음 다섯 폴더와 진입점(`index.ts`, `ports/`)만 둡니다. 세 코드 층(platform, db, route)이 같은 이름을 씁니다.
 
 | 폴더 | 담는 것 |
 | --- | --- |
@@ -127,5 +131,6 @@ Werft는 제품 전체의 이름이고, 바깥에 내놓는 유일한 이름입�
 | `bundles` | 세션에 skill을 실어 나르는 꾸러미를 저장하고 검사한다. 꾸러미는 내용 digest로 고정되고, worker가 `.ext/<digest>`에 풀어 Claude plugin으로 붙인다 |
 | `mcp` | workspace에 등록한 원격 MCP 서버와, 에이전트마다 그 가운데 무엇을 쓸지 정한 지정을 다룬다 |
 | `builtin` | Werft가 스스로 붙이는 것. 내장 werft MCP 서버와 그 안내를 담는다. `werft_mcp`를 지원한다고 알린 worker가 맡은 세션에 붙는다 |
+| `api-connections` | workspace에 등록한 HTTP API 연결(주소, 키 칸)과 워크스페이스·에이전트 두 단계의 키, 에이전트마다 켠 연결을 다룬다. 키 값은 `secret_values`에 봉한다 |
 
 이름이 `skill-`, `skills.`, `extension-bundle`, `workspace-mcp`, `agent-workspace-mcp`, `agent-mcp`, `werft-mcp`로 시작하는 파일은 세 코드 층에서 `extensions` 아래, 그 이름의 폴더에만 둡니다(port는 `extensions/ports`). 실행 중 MCP 호출을 중계하는 파일(이름이 `mcp-egress`로 끝남)은 Kiel 몫이라 예외이고, platform에서는 `workers/mcp-egress`(port는 `workers/ports`)에 모읍니다.

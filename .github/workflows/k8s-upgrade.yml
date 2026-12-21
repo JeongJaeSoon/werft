@@ -5,32 +5,20 @@
 # It builds the three images, so it is heavier than the `k8s-smoke` job in
 # ci.yml and stays off that path.
 #
-# Not a required check. The pull request trigger covers only what decides the
-# order and content of an upgrade: the hook Jobs, the Deployments they gate,
-# the scripts and this file. The migrations and the sessions it carries across
-# are product code outside that trigger, so it also runs every night on main,
-# and a failure there opens an issue.
+# Runs nightly and on demand. A failure opens or updates an issue.
 name: K8s upgrade
 
 on:
   schedule:
     # 04:37 KST, off the hour and apart from the other nightly checks.
     - cron: '37 19 * * *'
-  pull_request:
-    paths:
-      - deploy/helm/werft/**
-      - apps/control-host/src/cli/upgrade-check.ts
-      - deploy/kind/upgrade.sh
-      - deploy/kind/up.sh
-      - deploy/kind/lib.sh
-      - .github/workflows/k8s-upgrade.yml
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: k8s-upgrade-${{ github.event.pull_request.number || github.run_id }}
+  group: k8s-upgrade-${{ github.run_id }}
   cancel-in-progress: true
 
 jobs:
@@ -78,11 +66,10 @@ jobs:
 
   # A job of its own, not a last step: a job timeout cancels every step left
   # in that job, so only another job still sees a run that hung. One open
-  # issue per signal: repeats append to it. Not on a pull request, where the
-  # red check already says it.
+  # issue per signal: repeats append to it.
   report-failure:
     needs: upgrade
-    if: always() && needs.upgrade.result != 'success' && github.event_name != 'pull_request'
+    if: always() && needs.upgrade.result != 'success'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     # The job writes issues; nothing else in this workflow may.
@@ -102,7 +89,7 @@ jobs:
             echo "<!-- ci-k8s-upgrade-failure -->"
             echo "helm upgrade and rollback with sessions alive, on kind ended \`${RESULT}\` on \`${GITHUB_REF_NAME}\` @ \`${GITHUB_SHA}\` (${GITHUB_EVENT_NAME}, [run ${GITHUB_RUN_ID}](${RUN_URL}))."
             echo
-            echo "It runs on pull requests only when the chart, the upgrade check or its scripts change, so another product change merged since the last green night can be the cause. Reproduce with \`deploy/kind/upgrade.sh\`."
+            echo "Reproduce with \`deploy/kind/upgrade.sh\`."
           } >body.md
           .github/scripts/upsert-ci-issue.sh ci-k8s-upgrade-failure \
             "CI: K8s upgrade failed (nightly)" body.md

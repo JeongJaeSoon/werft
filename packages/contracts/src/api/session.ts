@@ -1,7 +1,11 @@
 import { z } from "zod";
 import { releaseLabelSchema } from "../agents/agents.ts";
 import { envRefusalSchema } from "../agents/env-variables.ts";
-import { slackPermalinkSchema, surfaceKindSchema } from "../agents/surfaces.ts";
+import {
+  slackPermalinkSchema,
+  slackStartChannelSchema,
+  surfaceKindSchema,
+} from "../agents/surfaces.ts";
 import {
   BUDGET_OWNER_KIND_VALUES,
   SESSION_REFUSED_LIMIT_VALUES,
@@ -9,6 +13,7 @@ import {
 import { conversationIdSchema } from "../domain/conversation.ts";
 import { costUsdSchema } from "../domain/cost.ts";
 import { taskClosedReasonSchema } from "../domain/task.ts";
+import { REPOSITORY_INSTRUCTIONS_MAX_BYTES } from "../shared/agent-card.ts";
 import {
   agentIdSchema,
   agentReleaseIdSchema,
@@ -364,7 +369,7 @@ const NEEDS_INPUT_PROJECTION =
 
 export const SESSION_TITLE_MAX_GRAPHEMES = 80;
 // Bounds the input before it is segmented; a title never needs more.
-const SESSION_TITLE_MAX_CHARS = 1024;
+export const SESSION_TITLE_MAX_CHARS = 1024;
 const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
 
 /** Runs of whitespace, line breaks included, become one space; ends trimmed. */
@@ -431,6 +436,13 @@ export const SESSION_WAIT_REASON_VALUES = [
 ] as const;
 export const sessionWaitReasonSchema = z.enum(SESSION_WAIT_REASON_VALUES);
 export type SessionWaitReason = z.infer<typeof sessionWaitReasonSchema>;
+/** Where a wakeup the session's engine set for itself stands. */
+export const SESSION_WAKEUP_STATE_VALUES = ["next", "paused"] as const;
+export const sessionWakeupSchema = z.object({
+  state: z.enum(SESSION_WAKEUP_STATE_VALUES),
+  at: timestampSchema,
+});
+export type SessionWakeup = z.infer<typeof sessionWakeupSchema>;
 /** How far down the line a session's place is counted, at most. */
 export const SESSION_WAIT_PLACE_COUNTED = 50;
 export const sessionWaitPositionSchema = z
@@ -593,6 +605,10 @@ export const sessionSummarySchema = z.object({
     description:
       "The Slack message that started the session, as the link Slack gave for it (`chat.getPermalink`); it opens only for someone who can read that message in Slack. Null for a session not started from Slack, one from before links were kept, or when Slack did not give a link.",
   }),
+  slack_channel: slackStartChannelSchema.nullable().default(null).meta({
+    description:
+      "The Slack channel that started the session. `name` is the channel's name for a public channel, and for a private one only when the caller is a member of it; otherwise null with `is_private` true. `is_private` is also true when Slack could not say what the channel is. Null for a session not started from Slack, or when the channel is not known. Absent from a server older than the field.",
+  }),
   revision: revisionSchema,
   admission_state: admissionStateSchema,
   status: sessionStatusSchema.meta({ description: NEEDS_INPUT_PROJECTION }),
@@ -654,6 +670,10 @@ export const sessionSummarySchema = z.object({
   last_turn_cut_off: z.boolean().default(false).meta({
     description:
       "True when the session's last turn was cut off partway: its worker lost the session (`terminal_reason: worker_ownership_lost`), went away with no stop asked of it (`worker_gone`) or could not reach the object store (`storage_unavailable`), or an admin emergency-stopped the agent in its Slack channel (`emergency_stopped`). No turn follows it yet, the platform's own run of it again included. The session goes on from its last checkpoint with its next input or `POST /v1/sessions/{id}/turns/{turn_id}/continue`. The console shows an `idle` session with this set as cut off. False otherwise, and from a server older than the field.",
+  }),
+  wakeup: sessionWakeupSchema.nullable().optional().meta({
+    description:
+      "A wakeup the session's agent set for itself to check back later, read from its latest worker. `next`: one is still set and that worker is running; `at` is the earliest still set. `paused`: one went without running: that worker ended with it still set (`at` is the earliest such), or the worker said it dropped one (when the session goes idle, a person stopped its turn, its budget ran out, …) and no turn started since (`at` is the one dropped). Sending the session a message goes on from there; a wakeup is not carried to a new worker. Null when none is set or was dropped, for a closed session, and once those records were archived. Absent from a server older than the field.",
   }),
   admin_termination: z
     .object({ at: timestampSchema, reason: z.string().min(1) })
@@ -828,13 +848,19 @@ export const sessionDetailSchema = sessionSummarySchema.extend({
   private_channels_pending: privateChannelsPendingSchema,
   renamable: z.boolean().optional().meta({
     description:
-      "Whether `PATCH /v1/sessions/{id}` would rename the session for the caller now, as its policy judges it: in a workspace, with `sessions:write`, the person who started it or an admin of the workspace or of its agent. Absent from a server older than the field.",
+      "Whether `PATCH /v1/sessions/{id}` would rename the session for the caller now, as its policy judges it: in a workspace, with `sessions:write`, the person who started it or an admin of the workspace or of its agent. Always false for an API key, because the route takes a cookie session only. Absent from a server older than the field.",
   }),
 });
 
 export const MESSAGE_MAX_BYTES = 32 * 1024;
 export const PAYLOAD_TOO_LARGE_ISSUE = "PAYLOAD_TOO_LARGE";
 export const REQUEST_BODY_MAX_BYTES = 64 * 1024;
+/**
+ * An agent save may carry `agents_md` up to its own refusal size; the rest of
+ * the body keeps the default room.
+ */
+export const AGENT_SAVE_BODY_MAX_BYTES =
+  REPOSITORY_INSTRUCTIONS_MAX_BYTES + REQUEST_BODY_MAX_BYTES;
 const utf8 = new TextEncoder();
 export const messageTextSchema = z
   .string()

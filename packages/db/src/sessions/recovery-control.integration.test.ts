@@ -22,6 +22,7 @@ import {
   createPostgresSchedulerStore,
   createPostgresSessionControl,
   createPostgresSessionReader,
+  createSessionUnitOfWorkWithoutSurface as createPostgresSessionUnitOfWork,
   createPostgresTurnInterrupts,
   createPostgresWorkerUnitOfWork,
 } from "../index.ts";
@@ -41,6 +42,7 @@ import {
 import {
   confirmExecutionGone,
   launchSession,
+  planLaunchFor,
   waitingIds,
 } from "../testing/launches.ts";
 import {
@@ -48,7 +50,6 @@ import {
   TEST_MODEL,
   testSessionCatalog,
 } from "../testing/spec-pins.ts";
-import { createPostgresSessionUnitOfWork } from "./postgres-unit-of-work.ts";
 
 const integration = testDatabaseUrl() ? describe : describe.skip;
 
@@ -1295,7 +1296,8 @@ integration("recovery decisions and resume from stopped on PostgreSQL", () => {
       .from(unassignedSessions)
       .where(eq(unassignedSessions.sessionId, session.session_id));
     expect(signal?.partition).toBe(l.partition);
-    // The scheduler now sees it as launchable.
+    // The scheduler now sees it as launchable, once a pass has planned it.
+    await planLaunchFor(db, session.session_id);
     const demand = await store().inspectDemand({ limit: 100 });
     expect(waitingIds(demand)).toContain(session.session_id);
     expect((await receiptRow(result.response.receipt_id)).result).toEqual({

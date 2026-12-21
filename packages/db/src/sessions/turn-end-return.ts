@@ -8,7 +8,6 @@ import {
   queueSourceKeySchema,
 } from "@werft-ai/contracts/queue-keys";
 import {
-  BOT_STARTED_REQUESTER_KIND,
   checkpointReasonHoldsWork,
   holdSecondsFor,
   returnsSlotAtTurnEnd,
@@ -16,12 +15,14 @@ import {
   type SeatSettings,
   type SessionBudget,
   slotMayGoBack,
+  startedWithNoOneWaiting,
   type WorkerFence,
 } from "@werft-ai/platform";
-import { and, eq, inArray, type SQL, sql } from "drizzle-orm";
+import { and, eq, inArray, not, type SQL, sql } from "drizzle-orm";
 import { OPEN_TURN_STATUSES } from "../control-shared.ts";
 import { DB_NOW_EPOCH_MS, dbNow, parseDbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
+import { heldByPlan } from "../scheduler/index.ts";
 import {
   attempts,
   sessions,
@@ -163,7 +164,11 @@ export async function handsSlotBack(
     /** The queued turn the attempt would be handed. */
     turn: Pick<
       typeof turns.$inferSelect,
-      "queueOwner" | "queueSource" | "sentByPerson" | "requesterKind"
+      | "queueOwner"
+      | "queueSource"
+      | "sentByPerson"
+      | "requesterKind"
+      | "requesterAuth"
     >;
     seats: SeatSettings | undefined;
     budget: SessionBudget;
@@ -179,7 +184,12 @@ export async function handsSlotBack(
       queueOwnerKeySchema.parse(`session:${session.id}`),
     source: input.turn.queueSource ?? queueSourceKeySchema.parse("chat"),
   };
-  const inLine = awaitingLaunch(tx, input.budget);
+  // A session held by its launch plan is in line but nothing can be launched
+  // for it: handing the slot back would leave it idle for the held one.
+  const inLine = and(
+    awaitingLaunch(tx, input.budget),
+    not(heldByPlan(sessions.id)),
+  ) as SQL;
   const longWork = { turnSec: seats.longTurnSec };
   const judged = async (): Promise<boolean> => {
     const [someone] = await tx
@@ -262,14 +272,13 @@ export async function handsSlotBack(
       owners: line.owners,
       waiting: line.waiting,
       // Long as the line will read the session once it waits there; a turn
-      // a person sent next is short work all the same, and one a bot
-      // started is long work.
+      // a person sent next is short work all the same, and one a bot or a
+      // wait started is long work.
       session: {
         ...mine,
         long:
           !input.turn.sentByPerson &&
-          (seat.mine_long === true ||
-            input.turn.requesterKind === BOT_STARTED_REQUESTER_KIND),
+          (seat.mine_long === true || startedWithNoOneWaiting(input.turn)),
       },
       now: parseDbNow(seat.now_ms),
       // A session with a turn no checkpoint covers would go to an operator,

@@ -211,7 +211,7 @@ console.log(detail.repository);
 
 ```bash
 curl -sS "$API/v1/sessions?limit=5" -H "Authorization: Bearer $KEY" | jq -c '.items[] | {id, title, status}'
-curl -sS "$API/v1/sessions/counts?relation=started" -H "Authorization: Bearer $KEY" | jq -c
+curl -sS "$API/v1/sessions/counts?relation=started" -H "Cookie: $WERFT_COOKIE" | jq -c
 curl -sS "$API/v1/sessions/$SID" -H "Authorization: Bearer $KEY" | jq -c .repository
 ```
 
@@ -233,41 +233,17 @@ curl -sS "$API/v1/sessions/$SID" -H "Authorization: Bearer $KEY" | jq -c .reposi
 | `agent_id` | 특정 에이전트의 세션만 필터링 |
 | `last_turn_cut_off` | `status=idle`과 함께 쓰면 lease 유실 중단 세션(`true`)·정상 대기(`false`) 구분 |
 
-`GET /v1/sessions/counts`는 상태별 개수와 `total`, 그리고 `idle` 중 마지막 턴이 lease 유실로 끊긴 `cut_off` 수를 반환한다(HTTP API 전용). 콘솔 세션 목록의 **전체**·**쉬는 중**·**중단됨**·**멈춤**·**실패** 탭은 수가 1,000개를 넘으면 `1,000+`로 보인다. 각 세션의 `agent`는 에이전트·release 정보를, `created_by`는 세션 시작자(인계 후에도 불변), `channel`은 생성 경로(`web`·`api`·`slack`), `slack_permalink`는 Slack 시작 메시지 링크를 담는다. `repository`는 생성 시점의 `id`·`full_name`·clone한 `branch` 스냅샷이며 저장소 URL은 노출하지 않는다.
+`GET /v1/sessions/counts`는 상태별 개수와 `total`, 그리고 `idle` 중 마지막 턴이 lease 유실로 끊긴 `cut_off` 수를 반환한다(HTTP API 전용. 로그인 쿠키 `$WERFT_COOKIE`로 부르며, API 키는 `403` `web_session_required`로 거절된다. 쿠키를 받는 예는 [API 가이드](/reference/api-guide#before-you-start)의 시작하기 전에). 콘솔 세션 목록의 **전체**·**쉬는 중**·**중단됨**·**멈춤**·**실패** 탭은 수가 1,000개를 넘으면 `1,000+`로 보인다. 각 세션의 `agent`는 에이전트·release 정보를, `created_by`는 세션 시작자(인계 후에도 불변), `channel`은 생성 경로(`web`·`api`·`slack`), `slack_permalink`는 Slack 시작 메시지 링크, `slack_channel`은 Slack 시작 채널의 `name`·`is_private`를 담는다([비공개 채널 이름이 보이는 범위](/integrations/slack)). `repository`는 생성 시점의 `id`·`full_name`·clone한 `branch` 스냅샷이며 저장소 URL은 노출하지 않는다.
+
+관리 쪽 **세션 관리** 화면(`/sessions`)은 이 목록을 표로 보인다. 열은 제목·에이전트·상태·요청자·시작한 곳·ID·시작·걸린 시간·비용 순이고, 상태는 점과 글(답변 대기는 경과 시간, 쉬는 세션은 복구 필요 같은 부가 글 포함)로 적는다. 시작한 곳은 `channel`의 종류(Slack·웹 콘솔·API)만 보인다. 걸린 시간은 끝난 turn의 합이라 끝나지 않은 세션은 "끝나지 않음"이고, 표 아래 줄은 이 쪽 세션 수와 이 쪽 비용 합계를 보인다. 모든 세션을 볼 수 있는 관리자에게는 열린 세션 줄 끝에 회색 **관리자 종료** 아이콘 단추가 선다([관리자 종료](/sessions/lifecycle)). 폭이 좁은 화면(폰)에서는 줄마다 제목 아래에 "상태 · 에이전트 · 요청자" 한 줄만 보이고, 종료 단추와 비용 합계는 옆에 남는다.
 
 다른 세션의 체크포인트에서 갈라진 세션이면 상세의 `forked_from`이 갈라져 나온 세션과 그 체크포인트 `revision`을 담고, `forks`는 여기서 갈라진 세션을 최근 것부터 20개까지 담는다(호출자가 볼 수 없는 세션은 이름과 링크를 감추거나 목록에서 뺀다). 웹 콘솔에서는 제목 아래 줄("…에서 갈라짐 · 체크포인트 #n · 여기서 갈라진 세션 n개")과 **상세** 탭의 **갈라져 나온 곳**·**여기서 갈라진 세션** 묶음으로 서로 오간다.
 
+목록과 상세의 `wakeup`은 에이전트가 나중에 다시 확인하려고 스스로 건 깸(다시 확인)을 세션의 마지막 worker 기준으로 보인다. `{ "state": "next", "at": ... }`는 그 worker가 돌고 있고 깸이 아직 걸려 있다는 뜻이며 `at`은 가장 이른 때다. `{ "state": "paused", "at": ... }`는 깸이 돌지 못했다는 뜻이다. worker가 깸을 남긴 채 끝났거나, 세션이 쉬거나 사람이 턴을 멈춰 worker가 깸을 버렸고 그 뒤 시작한 턴이 없을 때다. 깸은 새 worker로 넘어가지 않으므로, 이어서 보려면 세션에 메시지를 보낸다. 새 worker가 받은 첫 입력 앞머리에는 돌지 못한 깸의 때가 한 줄로 붙어 에이전트가 필요하면 다시 건다. 걸린 깸이 없거나 닫힌 세션, 기록이 보관된 세션은 `null`이다.
+
 ## 공유 범위
 
-세션을 볼 수 있는 호출자(`sessions:read`)는 누구나 공유 범위를 조회할 수 있다. 범위 변경(`POST /v1/sessions/{id}/share`)은 웹 로그인 전용이다([`setSessionShare`](/reference/http-api/sessions/setSessionShare)).
-
-<Tabs groupId="client" persist items={["SDK", "HTTP API"]}>
-<Tab>
-
-```ts
-const share = await werft.sessions.share(sessionId);
-console.log(share.scope, share.revision);
-```
-
-```text
-workspace 0
-```
-
-</Tab>
-<Tab>
-
-```bash
-curl -sS "$API/v1/sessions/$SID/share" -H "Authorization: Bearer $KEY" | jq -c '{scope, revision}'
-```
-
-```text
-{"scope":"workspace","revision":0}
-```
-
-레퍼런스: [`GET /v1/sessions/{id}/share`](/reference/http-api/sessions/getSessionShare)
-
-</Tab>
-</Tabs>
+세션을 볼 수 있는 로그인한 사람은 누구나 공유 범위를 조회할 수 있다([`getSessionShare`](/reference/http-api/sessions/getSessionShare)). 조회와 범위 변경([`setSessionShare`](/reference/http-api/sessions/setSessionShare))은 모두 웹 로그인 전용이며, API 키로 부르면 `403 FORBIDDEN`(`reason_code: web_session_required`)이다.
 
 | `scope` 값 | 볼 수 있는 대상 |
 | --- | --- |
@@ -288,16 +264,16 @@ curl -sS "$API/v1/sessions/$SID/share" -H "Authorization: Bearer $KEY" | jq -c '
 
 비공개 Slack 채널에서 생긴 세션은 `private_channel`로 묶이며(만든 사람이 `private`로 좁힌 경우에도 채널 멤버 검사가 먼저 적용됨), 채널을 나가면 만든 사람과 워크스페이스 admin도 볼 수 없다(admin은 사유를 적은 [감사 읽기](/reference/http-api/admin/auditReadSession)만 가능). 개인·에이전트 API 키로는 목록과 `/v1/sessions/{id}` 아래 모든 경로가 `404`이며, 공유 범위 변경은 `409 REVISION_CONFLICT`(`reason_code: private_channel_session`)로 거절된다.
 
-비공개 채널 세션에서 턴 요청자가 채널을 나가면 권한·질문 카드에 이탈 표시가 붙고 승인 권한(`session.approve`)이 있는 현재 채널 멤버가 대신 답할 수 있다(이때 **이 세션 동안 허용**은 답한 멤버에게만 묶인다). 모든 보고와 알림은 해당 채널 스레드에만 올라가며 DM으로 대체 전송하지 않는다. 채널을 공개로 바꾸면 `private`로 좁혀 두지 않은 세션은 워크스페이스에 보인다.
+비공개 채널 세션에서 턴 요청자가 채널을 나가면 권한·질문 카드에 이탈 표시가 붙고 승인 권한(`session.approve`)이 있는 현재 채널 멤버가 대신 답할 수 있다(이때 **이 세션 동안 허용**은 답한 멤버에게만 묶인다). 모든 보고와 알림은 해당 채널 스레드에만 올라가며 DM으로 대체 전송하지 않는다. 채널을 공개로 바꾸면 `private`로 좁혀 두지 않은 세션은 워크스페이스에 보인다. Slack의 전환 소식을 놓쳤으면, 그 채널에서 에이전트를 새로 멘션할 때 Slack에 채널 종류를 다시 묻고 연결과 세션을 맞춘다. 비공개가 된 채널의 멘션은 승인 대기 안내를 받고, 공개가 된 채널의 멘션은 평소대로 처리된다.
 
 ## 제목
 
 `title`을 보내면 연속된 공백·줄바꿈을 공백 하나로 정리해 저장하며, 비어 있거나 80자(이모지·결합 문자 1자 기준)를 넘으면 `400`이다. 생략하면 첫 `message`에서 같은 규칙으로 자동 생성한다(80자 초과 시 앞 79자 + `…`).
 
-제목 변경은 만든 사람·에이전트 관리자·admin만 가능하며, 웹 콘솔에서는 세션 제목 아래 **이름 바꾸기** 단추로, API로는 `PATCH /v1/sessions/{id}`(`Idempotency-Key` 불필요)로 바꾼다. 세션 상세의 `renamable`은 지금 호출자가 바꿀 수 있는지를 알려 준다. 변경되면 SSE 스트림에 `title`이 담긴 `status` 이벤트가 전달된다.
+제목 변경은 만든 사람·에이전트 관리자·admin만 가능하며, 웹 콘솔에서는 세션 제목 아래 **이름 바꾸기** 단추로, API로는 로그인 쿠키로 `PATCH /v1/sessions/{id}`(`Idempotency-Key` 불필요)를 불러 바꾼다. API 키는 `403` `web_session_required`로 거절된다. 세션 상세의 `renamable`은 지금 호출자가 바꿀 수 있는지를 알려 주며, API 키로 읽으면 늘 `false`다. 변경되면 SSE 스트림에 `title`이 담긴 `status` 이벤트가 전달된다.
 
 ```bash
-curl -sS -X PATCH "$API/v1/sessions/$SID" -H "Authorization: Bearer $KEY" \
+curl -sS -X PATCH "$API/v1/sessions/$SID" -H "Cookie: $WERFT_COOKIE" -H 'X-Requested-With: werft-web' \
   -H 'Content-Type: application/json' -d '{"title":"Fix payment test"}' | jq '{id, title}'
 ```
 

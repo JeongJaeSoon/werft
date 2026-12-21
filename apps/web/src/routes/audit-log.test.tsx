@@ -139,6 +139,10 @@ describe("설정 › 감사 기록", () => {
     );
     expect(receipt?.textContent).toContain("성공");
     expect(screen.getByText(/보존 기간 안의 기록만 보입니다/)).toBeTruthy();
+    // The phone toolbar keeps its one row: only the agents list stacks it.
+    const end = document.querySelector("[data-slot=list-toolbar-end]");
+    expect(end).not.toBeNull();
+    expect(end?.className).not.toContain("flex-col");
   });
 
   test("상한을 넘은 거절의 요약 줄은 이 뒤의 거절이 하나씩 남지 않았다고 말하고, 보통 거절 줄은 그대로다", async () => {
@@ -756,6 +760,96 @@ describe("설정 › 감사 기록", () => {
         );
     expect(cardLabels(call)).toEqual(["MCP 서버", "도구"]);
     expect(cardLabels(other)).toEqual([null, null]);
+  });
+
+  test("routine의 실행이 낸 호출은 누가 칸에 'routine 이름, 에이전트 이름'을 보이고, 지워진 routine은 id로, 나머지 줄은 에이전트만 보인다", async () => {
+    const routineId = crypto.randomUUID();
+    const actor = {
+      principal_kind: null,
+      principal_id: null,
+      user_id: null,
+      agent_id: AGENT_ID,
+    };
+    const call = (routine?: { id: string; name: string | null }) =>
+      row({
+        kind: "receipt",
+        action: "call_mcp",
+        outcome: "accepted",
+        reason_code: null,
+        surface: null,
+        actor,
+        target: { kind: "session", id: crypto.randomUUID() },
+        mcp: { server: "github", tool: "open_pull_request" },
+        ...(routine === undefined ? {} : { routine }),
+      });
+    renderAt(
+      PAGE,
+      routes(() =>
+        page([
+          call({ id: routineId, name: "주간 보고" }),
+          call({ id: routineId, name: null }),
+          call(),
+        ]),
+      ),
+    );
+    const grid = await table();
+    const who = () =>
+      within(grid)
+        .getAllByRole("row")
+        .slice(1)
+        .map((line) =>
+          [...(within(line).getAllByRole("cell")[1]?.children ?? [])]
+            .filter((part) => part.getAttribute("aria-hidden") !== "true")
+            .map((part) => part.textContent)
+            .join(""),
+        );
+    await waitFor(() =>
+      expect(who()).toEqual([
+        "주간 보고, 배포 지기",
+        `routine ${routineId.slice(0, 8)}, 배포 지기`,
+        "배포 지기",
+      ]),
+    );
+  });
+
+  test("행위자에 사람(user_id)이 있어도 routine이 붙은 줄은 'routine 이름, 에이전트 이름'을 보이고, routine이 없는 줄은 그 사람 이름을 보인다", async () => {
+    const routineId = crypto.randomUUID();
+    const actor = {
+      principal_kind: "user" as const,
+      principal_id: MEMBER_ID,
+      user_id: MEMBER_ID,
+      agent_id: AGENT_ID,
+    };
+    const call = (routine?: { id: string; name: string | null }) =>
+      row({
+        kind: "receipt",
+        action: "call_mcp",
+        outcome: "accepted",
+        reason_code: null,
+        surface: null,
+        actor,
+        target: { kind: "session", id: crypto.randomUUID() },
+        mcp: { server: "github", tool: "open_pull_request" },
+        ...(routine === undefined ? {} : { routine }),
+      });
+    renderAt(
+      PAGE,
+      routes(() => page([call({ id: routineId, name: "주간 보고" }), call()])),
+    );
+    const grid = await table();
+    const who = () =>
+      within(grid)
+        .getAllByRole("row")
+        .slice(1)
+        .map((line) =>
+          [...(within(line).getAllByRole("cell")[1]?.children ?? [])]
+            .filter((part) => part.getAttribute("aria-hidden") !== "true")
+            .map((part) => part.textContent)
+            .join(""),
+        );
+    await waitFor(() =>
+      expect(who()).toEqual(["주간 보고, 배포 지기", "Mina"]),
+    );
   });
 
   test("한 줄에 한 값: 칸마다 두 줄째가 없고 긴 값은 줄인 채 전체를 title에 두며, 결과는 점과 글이다", async () => {

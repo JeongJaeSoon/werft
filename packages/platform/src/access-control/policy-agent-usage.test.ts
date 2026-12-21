@@ -378,18 +378,24 @@ describe("reading a private agent", () => {
 });
 
 describe("usageOfRelease", () => {
-  test("names the release's agent and what the person may do with it", async () => {
-    const { agents } = authority(CLOSED);
-    expect(
-      await policyOf(agents).usageOfRelease?.(web.subject, WORKSPACE, RELEASE),
-    ).toEqual({ agentId: AGENT, usage: CLOSED, inside: true });
+  test("names the release's agent and who the person is to it", async () => {
+    const seen = async (agents: AgentAuthority) =>
+      policyOf(agents).usageOfRelease?.(web.subject, WORKSPACE, RELEASE);
+    expect(await seen(authority(OPEN).agents)).toEqual({
+      agentId: AGENT,
+      relation: "inside",
+    });
+    expect(await seen(authority(CLOSED).agents)).toEqual({
+      agentId: AGENT,
+      relation: "outside",
+    });
   });
 
   test("says when the person is outside the agent's managing team", async () => {
-    const { agents } = authority(CLOSED, { isInside: async () => false });
+    const { agents } = authority(OPEN, { isInside: async () => false });
     expect(
       await policyOf(agents).usageOfRelease?.(web.subject, WORKSPACE, RELEASE),
-    ).toEqual({ agentId: AGENT, usage: CLOSED, inside: false });
+    ).toEqual({ agentId: AGENT, relation: "usage" });
   });
 
   test("is null for a release the workspace does not have", async () => {

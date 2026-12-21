@@ -127,7 +127,7 @@ function useDestinationWrite<V, R>(
   );
 }
 
-/** Settings > Agent connections > Allowed addresses: the workspace managers'. */
+/** Settings > Connections & tools > External addresses: the workspace managers'. */
 export function NetworkAccessScreen() {
   const { t } = useI18n();
   if (!useHasPermission("workspace.manage"))
@@ -221,7 +221,7 @@ function NetworkAccess() {
                   <RowList
                     // The settings layout zeroes the row inset; a framed list needs it.
                     className="[--werft-row-padding-x:var(--werft-space-4)]"
-                    aria-label={t("networkAccess.title")}
+                    aria-label={t("networkAccess.tab.allowed")}
                   >
                     {shown.map((destination) => (
                       <DestinationRow

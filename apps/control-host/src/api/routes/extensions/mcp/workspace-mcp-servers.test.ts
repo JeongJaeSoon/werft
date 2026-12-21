@@ -3,6 +3,7 @@ import {
   deleteWorkspaceMcpServerResponseSchema,
   disconnectWorkspaceMcpServerResponseSchema,
   discoverWorkspaceMcpServerResponseSchema,
+  putWorkspaceMcpAcceptedAuthKindsResponseSchema,
   putWorkspaceMcpDefaultInstallResponseSchema,
   putWorkspaceMcpToolsResponseSchema,
   REQUEST_BODY_MAX_BYTES,
@@ -853,6 +854,107 @@ describe("PUT /v1/workspace/mcp-servers/{id}/default-install", () => {
           "PUT",
           `${one}/default-install`,
           JSON.stringify({ default_install: true }),
+        ),
+      [
+        ["BAD_REQUEST", 400],
+        ["FORBIDDEN", 403],
+        ["NOT_FOUND", 404],
+        ["BACKEND_UNAVAILABLE", 503],
+      ],
+    );
+  });
+});
+
+describe("PUT /v1/workspace/mcp-servers/{id}/accepted-auth-kinds", () => {
+  const path = `${one}/accepted-auth-kinds`;
+
+  test("hands the server id, the kinds and the acknowledgement to the service and answers the server, the receipt and the number disconnected", async () => {
+    let asked: unknown;
+    const taking = { ...SERVER, accepted_auth_kinds: ["bearer", "oauth"] };
+    const response = await send(
+      {
+        putAcceptedAuthKinds: async (_caller, id, body) => {
+          asked = { id, body };
+          return { server: taking, receipt_id: null, disconnected: 2 };
+        },
+      },
+      "PUT",
+      path,
+      JSON.stringify({
+        accepted_auth_kinds: ["bearer", "oauth"],
+        acknowledge_disconnects: true,
+      }),
+    );
+    expect(response.status).toBe(200);
+    expect(
+      putWorkspaceMcpAcceptedAuthKindsResponseSchema.parse(
+        await response.json(),
+      ),
+    ).toEqual({ server: taking, receipt_id: null, disconnected: 2 });
+    expect(asked).toEqual({
+      id: SERVER_ID,
+      body: {
+        accepted_auth_kinds: ["bearer", "oauth"],
+        acknowledge_disconnects: true,
+      },
+    });
+  });
+
+  test("kinds that are none, unknown or named twice, an extra key, or a huge body are refused before the service", async () => {
+    let called = false;
+    const service = {
+      putAcceptedAuthKinds: async () => {
+        called = true;
+        return { server: SERVER, receipt_id: null, disconnected: 0 };
+      },
+    };
+    for (const bad of [
+      {},
+      { accepted_auth_kinds: [] },
+      { accepted_auth_kinds: ["none"] },
+      { accepted_auth_kinds: ["bearer", "bearer"] },
+      { accepted_auth_kinds: "bearer" },
+      { accepted_auth_kinds: ["bearer"], acknowledge_disconnects: "yes" },
+      { accepted_auth_kinds: ["bearer"], extra: 1 },
+    ]) {
+      const response = await send(service, "PUT", path, JSON.stringify(bad));
+      expect({ bad, status: response.status }).toEqual({ bad, status: 400 });
+    }
+    expect(
+      (await send(service, "PUT", path, huge("accepted_auth_kinds"))).status,
+    ).toBe(413);
+    expect(called).toBe(false);
+  });
+
+  test("the refusal that asks first carries how many connections would go", async () => {
+    const response = await send(
+      {
+        putAcceptedAuthKinds: async () => {
+          throw new SessionServiceError("BAD_REQUEST", "no", undefined, {
+            reason_code: "connections_would_disconnect",
+            connections: 3,
+          });
+        },
+      },
+      "PUT",
+      path,
+      JSON.stringify({ accepted_auth_kinds: ["bearer"] }),
+    );
+    expect(response.status).toBe(400);
+    expect((await errorOf(response)).details).toEqual({
+      reason_code: "connections_would_disconnect",
+      connections: 3,
+    });
+  });
+
+  test("refusals keep their codes", async () => {
+    await expectCodes(
+      (failing) =>
+        send(
+          { putAcceptedAuthKinds: failing },
+          "PUT",
+          path,
+          JSON.stringify({ accepted_auth_kinds: ["bearer"] }),
         ),
       [
         ["BAD_REQUEST", 400],

@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { openPullRequestRequestSchema } from "@werft-ai/contracts";
 import {
+  type ActionNotice,
   PULL_REQUEST_MAX_ATTEMPTS,
   type PullRequestDrainOutcome,
   type PullRequestDrainStore,
@@ -8,12 +9,10 @@ import {
   type PullRequestSettled,
 } from "@werft-ai/platform";
 import { and, eq, notInArray, sql } from "drizzle-orm";
-import { enqueueActionNotice } from "../access-control/index.ts";
 import type { Database } from "../queries.ts";
 import { pushRequests, sessions } from "../schema.ts";
+import type { SessionThreadNotices } from "../sessions/index.ts";
 import { findPullRequest, savePullRequestIn } from "./pull-requests.ts";
-
-type ActionNotice = Parameters<typeof enqueueActionNotice>[1]["notice"];
 
 // Parenthesized as a whole: it sits inside `and(...)`, where a bare top-level
 // OR binds looser than its neighbours and lets its other branch ignore them.
@@ -34,7 +33,10 @@ const notExhausted = sql`NOT (${exhausted})`;
  * is told. Each row takes the session lock before the request lock, the order
  * `settle` takes, because the notice insert needs the session row too.
  */
-async function endExhausted(db: Database): Promise<void> {
+async function endExhausted(
+  db: Database,
+  notices: PullRequestDrainNotices,
+): Promise<void> {
   const stale = await db
     .select({ id: pushRequests.id, sessionId: pushRequests.sessionId })
     .from(pushRequests)
@@ -70,7 +72,7 @@ async function endExhausted(db: Database): Promise<void> {
         })
         .where(eq(pushRequests.id, id));
       if (row.flow !== "actions") return;
-      await enqueueActionNotice(tx, {
+      await notices.enqueueActionNotice(tx, {
         sessionId,
         pushRequestId: id,
         notice: {
@@ -85,13 +87,16 @@ async function endExhausted(db: Database): Promise<void> {
   }
 }
 
-/** What the drain takes from the thread's side: whether it heard of a link. */
+/**
+ * What the drain takes from the thread's side: whether it heard of a link,
+ * and the line telling it a result.
+ */
 export type PullRequestDrainNotices = {
   noticeSent: (
     tx: Database,
     input: { sessionId: string; linkUrl: string },
   ) => Promise<boolean>;
-};
+} & Pick<SessionThreadNotices, "enqueueActionNotice">;
 
 /**
  * The pull request drain's claim and settle. A claim is a token written with
@@ -104,7 +109,7 @@ export function createPullRequestDrainWith(
 ): PullRequestDrainStore {
   return {
     async claimNextDue(leaseMs): Promise<PullRequestJob | null> {
-      await endExhausted(db);
+      await endExhausted(db, notices);
       return await db.transaction(async (tx) => {
         // A row whose intent no longer parses leaves the candidates, so this
         // ends. Failing one writes a notice that references the session, so
@@ -162,7 +167,7 @@ export function createPullRequestDrainWith(
             // The thread learns of it in the same transaction; only an
             // `actions` request is told, as for every other result.
             if (candidate.flow === "actions") {
-              await enqueueActionNotice(tx, {
+              await notices.enqueueActionNotice(tx, {
                 sessionId: candidate.sessionId,
                 pushRequestId: candidate.id,
                 notice: {
@@ -253,7 +258,7 @@ async function write(
     more: Partial<ActionNotice> = {},
   ) => {
     if (flow !== "actions") return;
-    await enqueueActionNotice(tx, {
+    await notices.enqueueActionNotice(tx, {
       sessionId: job.sessionId,
       pushRequestId: job.id,
       notice: {

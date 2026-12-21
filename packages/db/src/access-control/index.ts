@@ -1,12 +1,4 @@
 export {
-  enqueueActionNotice,
-  enqueueCallerLimitedNotice,
-  enqueueEndedIntentNotices,
-  enqueueNoApproverNotice,
-  noApproverNoticeDedupeKey,
-  sessionNoticeThread,
-} from "./action-notices.ts";
-export {
   adminByManagingRole,
   administers,
   administersAsLiveMember,
@@ -47,11 +39,7 @@ export {
   approvalWaitRecipientHolds,
   userLocale,
 } from "./approval-wait-recipients.ts";
-export {
-  authzDecisionsAuditSource,
-  expireByAuditRetention,
-  pastAuditRetention,
-} from "./authz-decisions.ts";
+export { authzDecisionsAuditSource } from "./authz-decisions.ts";
 export {
   lockUnboundRefs,
   recordUnboundRefusal,
@@ -62,16 +50,6 @@ export {
   lockTeamsForRule,
   teamKeepsAdmin,
 } from "./managing-team-keep-one.ts";
-export {
-  enqueueCheckpointFallbackNotices,
-  enqueueCheckpointRefusalNotices,
-  enqueueCheckpointUnrestoredNotices,
-  enqueueReleaseUnappliedNotices,
-  enqueueRuntimeRetiredNotices,
-  enqueueTranscriptNearFullNotices,
-  enqueueWorkerImageReplacedNotices,
-  writeModelCut,
-} from "./model-cut-notices.ts";
 export {
   actorStillMember,
   lockActorAccount,

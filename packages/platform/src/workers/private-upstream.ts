@@ -1,6 +1,6 @@
 import type { InstallationHostsHeldReason } from "@werft-ai/contracts";
 import type { ConnectionNetwork, EgressUpstream } from "../catalog/index.ts";
-import type { EndpointNetwork } from "../sessions/index.ts";
+import type { EndpointNetwork } from "../settings/index.ts";
 import { WorkerGatewayError } from "./worker-gateway-heartbeat.ts";
 
 /** What marking a registered private model endpoint takes from the host. */

@@ -21,6 +21,8 @@ import {
   RowList,
   RowListItem,
   Section,
+  type StatusDotStatus,
+  StatusText,
   Text,
 } from "@werft-ai/ui";
 import { useState } from "react";
@@ -36,13 +38,16 @@ export const OUT_FILES_ID = "session-out-files";
 // A judgment follows evidence the refresher reads once a minute.
 const ACHIEVEMENTS_REFETCH_MS = 60_000;
 
-/** A judgment's review state as a badge color; the achievements list uses it too. */
-export const ACHIEVEMENT_STATE_BADGE = {
-  auto: "green",
-  confirmed: "green",
-  needs_review: "amber",
-  rejected: "gray",
-} as const;
+/** A judgment's review state as a status dot; the achievements list uses it too. */
+export const ACHIEVEMENT_STATE_STATUS = {
+  auto: "done",
+  confirmed: "done",
+  needs_review: "wait",
+  rejected: "idle",
+} as const satisfies Record<
+  SessionAchievement["review_state"],
+  StatusDotStatus
+>;
 
 // Judge calls cost fractions of a cent; the session cost's format rounds
 // them to "<$0.01".
@@ -254,9 +259,9 @@ function AchievementRow({
           weight="medium"
           className="flex min-w-0 flex-wrap items-center gap-2"
         >
-          <Badge variant={ACHIEVEMENT_STATE_BADGE[state]}>
+          <StatusText status={ACHIEVEMENT_STATE_STATUS[state]}>
             {t(`session.achievements.state.${state}`)}
-          </Badge>
+          </StatusText>
           {name}
           <Code>{achievement.type_key}</Code>
         </Text>

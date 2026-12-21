@@ -14,7 +14,7 @@ byte-identical in the en and ja pages, and no comment may hold a star-slash.*/}
 
 すべてのフィールドとエラーコードは [HTTP API リファレンス](/reference/http-api/auth/getApiRoot)を参照してください。サーバーの `GET /docs` でも同じリファレンスを見られます。
 
-## 始める前に
+## 始める前に [#before-you-start]
 
 すべての例は下の三つの変数を使います。一度だけ設定します。
 
@@ -26,6 +26,12 @@ byte-identical in the en and ja pages, and no comment may hold a star-slash.*/}
 API=https://werft.example.com
 KEY=<api-key>
 H=(-H "Authorization: Bearer $KEY" -H 'Content-Type: application/json')
+```
+
+コンソールに画面がまだない管理作業に限り、API キーの代わりにログイン Cookie（`WERFT_COOKIE`）を使います。管理者がコンソールにログインして受け取るセッション Cookie で、名前は `__Host-werft_session` です。コンソールにログインしたブラウザーの開発者ツールでこの Cookie の値をコピーし、`__Host-werft_session=<値>` の形で設定します。該当の例は `-H "Cookie: $WERFT_COOKIE"` で送ります。Cookie は API キーと同じ秘密情報として扱い、リポジトリ・ログ・チャットに残さないでください。
+
+```sh
+WERFT_COOKIE=<login-cookie>
 ```
 
 POST リクエストには `Idempotency-Key` ヘッダーも付けます。例では `$(uuidgen)` で新しい値を作ります（[9 節](#9-idempotency-key-で安全に再試行する)）。
@@ -153,11 +159,7 @@ SID=$(echo "$created" | jq -r .session_id)
 
 ### セッションのタイトル
 
-タイトルを渡さなければ最初のメッセージから作ります。後で変えるには `PATCH` を送ります。
-
-```bash
-curl -sS -X PATCH "$API/v1/sessions/$SID" "${H[@]}" -d '{"title":"Weekly meeting summary"}'
-```
+タイトルを渡さなければ最初のメッセージから作ります。後で変えるには、コンソールのセッション画面の **詳細** タブで **名前を変更** を使います。API キーでは変更できません。
 
 - タイトルは 80 文字までです。空、またはそれより長いと `400` です。
 - 変えられるのはセッションを作った人、エージェントの管理者、ワークスペース管理者だけです。
@@ -455,25 +457,26 @@ OpenAPI: [`getSessionUsage`](/reference/http-api/sessions/getSessionUsage), [`ge
 
 セッション一つ、または期間全体でいくらかかったかを見ます。
 
-費用の推移 `GET /v1/usage/series` の `bucket` は `hour`・`day`・`week`・`auto` で、省略すると `day` です。`auto` は期間が 1 日以下なら `hour`、31 日以下なら `day`、それより長ければ `week` でまとめ、`hour` は 31 日以下の期間にだけ使えます（それより長いと `400 BAD_REQUEST`）。
+費用の推移 `GET /v1/usage/series` の `bucket` は `hour`・`day`・`week`・`auto` で、省略すると `day` です。`auto` は期間が 1 日以下なら `hour`、31 日以下なら `day`、それより長ければ `week` でまとめ、`hour` は 31 日以下の期間にだけ使えます（それより長いと `400 BAD_REQUEST`）。`by=agent`・`user`・`team`・`model` を指定すると、区間ごとの費用（`cost_usd` と `conversation_cost_usd` の合計）を期間全体の上位キー（`top`）と残り（`rest_cost_usd`）にも分けます。キーの数はクエリの `top` で決めます（1〜10、省略すると 4）。`by` なしで `top` だけを指定すると `400 BAD_REQUEST` です。`by=model` は呼び出しのモデル別記録から数えるため、上位と残りの合計が区間の費用と一致しないことがあります。
 
 ```bash
 curl -sS "$API/v1/sessions/$SID/usage" "${H[@]}"
-curl -sS "$API/v1/usage/summary?scope=me&since=$(date -u +%Y-%m-01)" "${H[@]}"
+curl -sS "$API/v1/usage/summary?scope=me&since=$(date -u +%Y-%m-01)" "${WEB[@]}"
 ```
 
 {/*
 ```bash
 curl -sS "$API/v1/sessions/$SID/usage" "${AUTH[@]}" \
   | jq -e '.period == "session_lifetime" and .cost.kind == "estimated"'
-curl -sS "$API/v1/usage/summary?scope=me&since=$(date -u +%Y-%m-01)" "${AUTH[@]}" \
+curl -sS "$API/v1/usage/summary?scope=me&since=$(date -u +%Y-%m-01)" "${WEB[@]}" \
   | jq -e '.scope == "me" and .basis.sessions == "created_in_period"'
+curl -sS -o /dev/null -w '%{http_code}\n' "$API/v1/usage/summary?scope=me&since=$(date -u +%Y-%m-01)" "${AUTH[@]}" | grep -qx 403
 curl -sS -o /dev/null -w '%{http_code}\n' "$API/v1/limits" "${AUTH[@]}" | grep -qx 403
 ```
 */}
 
-- セッション: `cost.amount_usd`、`token_count`、予算を超えたか（`budget_exceeded`）が返ります。
-- 期間の合計: `scope` は `me`、`agent`（`agent_id` と一緒に）、`installation` のどれかです。API キーで読めるのは `me` だけで、`agent` と `installation` は `403` です。`cost_usd` と `run_seconds` が返ります。
+- セッション: `cost.amount_usd`、`token_count`、予算を超えたか（`budget_exceeded`）が返ります。API キーで読みます。
+- 期間の合計: ログイン Cookie（`WEB`）でだけ読めます。API キーは `403` `web_session_required` です。`scope` は `me`、`agent`（`agent_id` と一緒に）、`installation` のどれかです。`cost_usd` と `run_seconds` が返ります。
 - 課金しないモデル接続は `cost.kind: "unmetered"` です（[モデル接続](/run-server/self-hosting/model-connections)）。
 
 ## 9. Idempotency-Key で安全に再試行する
