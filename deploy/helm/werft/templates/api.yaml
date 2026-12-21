@@ -8,6 +8,14 @@ spec:
   {{- if not .Values.api.autoscaling.enabled }}
   replicas: {{ .Values.api.replicas }}
   {{- end }}
+  # A rollout takes no Pod down before its replacement is ready, so workers'
+  # heartbeats keep reaching an api. The percentage defaults promise that only
+  # up to three replicas.
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
   selector:
     matchLabels:
       {{- include "ap.selectorLabels" (dict "root" . "component" "api") | nindent 6 }}

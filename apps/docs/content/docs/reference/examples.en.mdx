@@ -42,11 +42,11 @@ Samples exit `1` on failure and print code, message, and request ID to stderr (s
 | --- | --- |
 | `new Werft(options)` (`baseUrl`, `apiKey`, `maxRetries`, `timeoutMs`, `defaultHeaders`, `fetch`) | discovery, reliability |
 | `withOptions` | discovery, reliability, push |
-| `root.get`, `auth.me`, `connections.list` | discovery |
+| `root.get`, `auth.me` | discovery |
 | `SDK_VERSION`, `API_SPEC_VERSION`, `SUPPORTED_SSE_SCHEMA_VERSIONS` | discovery |
 | `sessions.create` (`agent_id`, `title`) | All session samples |
 | `sessions.get`, `sessions.list` (`q`, `relation`, `status`, `limit`, `nextPage`, `for await`) | inventory, all session samples |
-| `sessions.usage`, `sessions.share` | inventory |
+| `sessions.usage` | inventory |
 | `sessions.messages.send`, `sessions.turns.get`, `sessions.turns.list` | events, reliability, control, close |
 | `sessions.events.stream` (`lastEventId`, `close()`, `signal`) | events |
 | `sessions.requests.list` | close |

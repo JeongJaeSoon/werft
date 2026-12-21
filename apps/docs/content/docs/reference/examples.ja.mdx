@@ -42,11 +42,11 @@ bun examples/sdk-discovery/src/discover.ts
 | --- | --- |
 | `new Werft(options)`（`baseUrl`・`apiKey`・`maxRetries`・`timeoutMs`・`defaultHeaders`・`fetch`） | discovery, reliability |
 | `withOptions` | discovery, reliability, push |
-| `root.get`、`auth.me`、`connections.list` | discovery |
+| `root.get`、`auth.me` | discovery |
 | `SDK_VERSION`、`API_SPEC_VERSION`、`SUPPORTED_SSE_SCHEMA_VERSIONS` | discovery |
 | `sessions.create`（`agent_id`、`title`） | 全セッションサンプル |
 | `sessions.get`、`sessions.list`（`q`・`relation`・`status`・`limit`、`nextPage`、`for await`） | inventory、全セッションサンプル |
-| `sessions.usage`、`sessions.share` | inventory |
+| `sessions.usage` | inventory |
 | `sessions.messages.send`、`sessions.turns.get`、`sessions.turns.list` | events, reliability, control, close |
 | `sessions.events.stream`（`lastEventId`、`close()`、`signal`） | events |
 | `sessions.requests.list` | close |

@@ -4,33 +4,25 @@ import { API_ROUTE_DECLARATIONS, type ApiOperationId } from "./openapi.ts";
 export type ApiKeyKind = ApiKeyRecord["kind"];
 
 const ALL_KEYS = ["personal", "agent", "operator"] as const;
-const PERSONAL = ["personal"] as const;
 
 // Which API keys may call which /v1 route, by operationId, in OpenAPI
 // declaration order. A declared route missing here is refused to every key
 // before its body is read; the path text comes from the declaration.
-//
-// Rows marked "owner answer pending" keep today's behaviour until the owner
-// decides whether the route stays.
 export const KEY_ROUTES = {
   getApiRoot: ALL_KEYS,
   getAuthMe: ALL_KEYS,
   createSession: ALL_KEYS,
-  listSessions: ALL_KEYS,
+  listSessions: ["personal", "operator"],
   getSession: ALL_KEYS,
-  getSessionShare: ALL_KEYS,
   getSessionUsage: ALL_KEYS,
-  // Owner answer pending: result files read with a key.
   listSessionOutputs: ALL_KEYS,
   downloadSessionOutput: ALL_KEYS,
   appendSessionMessage: ALL_KEYS,
   listSessionTurns: ALL_KEYS,
   getSessionTurn: ALL_KEYS,
-  // Owner answer pending: a key continuing a turn the worker lost.
   continueSessionTurn: ALL_KEYS,
   streamSessionEvents: ALL_KEYS,
   listPendingRequests: ALL_KEYS,
-  // Owner answer pending: only an operator key answers a permission request.
   answerPendingRequest: ["operator"],
   createPushRequest: ALL_KEYS,
   listPushRequests: ALL_KEYS,
@@ -41,15 +33,10 @@ export const KEY_ROUTES = {
   pauseSession: ALL_KEYS,
   closeSession: ALL_KEYS,
   terminateSession: ALL_KEYS,
-  // Owner answer pending: a key restarting a session without its memory.
   restartSession: ALL_KEYS,
   resumeSession: ALL_KEYS,
   decideSessionRecovery: ALL_KEYS,
-  // Owner answer pending: an agent key finding its own agent.
-  listAgents: ["agent"],
   listUsableAgents: ALL_KEYS,
-  // Owner answer pending: the SDK's connections.list.
-  listConnectionOptions: PERSONAL,
   getReceipt: ALL_KEYS,
 } as const satisfies Partial<Record<ApiOperationId, readonly ApiKeyKind[]>>;
 

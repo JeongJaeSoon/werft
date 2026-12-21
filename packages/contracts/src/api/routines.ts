@@ -120,6 +120,16 @@ export const routineCountsSchema = z
   .strict();
 export type RoutineCounts = z.infer<typeof routineCountsSchema>;
 
+/** What the caller may do to one routine, as the server would judge each. */
+export const routineAllowedSchema = z
+  .object({
+    pause: z.boolean(),
+    resume: z.boolean(),
+    delete: z.boolean(),
+  })
+  .strict();
+export type RoutineAllowed = z.infer<typeof routineAllowedSchema>;
+
 export const routineSchema = z
   .object({
     id: z.uuid(),
@@ -142,6 +152,10 @@ export const routineSchema = z
     consecutive_misses: z.int().min(0),
     created_by_user_id: userIdSchema.nullable(),
     created_at: timestampSchema,
+    allowed: routineAllowedSchema.optional().meta({
+      description:
+        "What the caller may do to this routine, judged as pausing, turning on again and deleting it are. Present in the list and the detail; absent from the replies to making, pausing and turning on one, and from a server older than the field.",
+    }),
   })
   .strict();
 export type Routine = z.infer<typeof routineSchema>;
@@ -171,10 +185,15 @@ export const routineRunSchema = z
       description:
         "True while the run is open and its session is `pausing` or `paused` with `pause_reason` `heavy_token_use`: the run used the tokens its routine allows one run (`run_token_max`), or its session reached the heavy token use pause. A person's line in its thread carries it on. Absent from a server older than the field.",
     }),
+    paused_for_input: z.boolean().optional().meta({
+      description:
+        "On an open run: true while its session is `pausing` or `paused` with `pause_reason` `awaiting_input`, because a request of the run (an approval or a question) went unanswered. Someone who may answer it, or a person's line in the session, carries the run on. On a skipped run (`previous_run_open` or `thread_work_stopped`): true when the work it would have joined was paused that way when its time came. Absent from a server older than the field.",
+    }),
     ended_at: timestampSchema.nullable(),
     github_write_blocked_at: timestampSchema.nullable().default(null).meta({
+      deprecated: true,
       description:
-        "When the run's agent first tried a GitHub write (a push, a pull request change, a workflow run, a review) and was refused: a routine reads GitHub as its agent but does not write to it yet. Null when no write was tried; absent from a server older than the field.",
+        "Always null. A routine's GitHub writes follow its agent's GitHub settings like any session's, so none is refused for being a routine's. Kept so a client written for the earlier field still reads the run.",
     }),
   })
   .strict();

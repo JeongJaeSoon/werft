@@ -354,6 +354,7 @@ export * from "./github/egress/github-packages-egress.ts";
 export * from "./workers/package-registries.ts";
 export { publicUpstreamJudge } from "./workers/private-upstream.ts";
 export * from "./workers/worker-gateway.ts";
+export * from "./workers/worker-gateway-lease.ts";
 export { restorePlanOnWire } from "./workers/restore-plan-wire.ts";
 export type {
   EgressAccess,

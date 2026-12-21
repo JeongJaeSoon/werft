@@ -48,7 +48,7 @@ import {
 /**
  * How the pass wakes a due follow-up: judged where its conditions are, and
  * when it wakes, the agent's own turn written with its permit (root none,
- * the agent's team) and queued under the follow-up's id and this attempt, so
+ * the agent's account) and queued under the follow-up's id and this attempt, so
  * its thread's line holds one turn of a try. Queued as `scheduled`, behind
  * what was asked in the thread before it, to be handed out no later than
  * the grace after its time. Sized as a mention's turn; it may answer, stay

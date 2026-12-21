@@ -44,11 +44,7 @@ const approver = werft.withOptions({
 });
 ```
 
-権限リクエストと質問には Webコンソールまたは Slack でサインインした人だけが応答でき、個人・エージェント API キーは `403 FORBIDDEN` を受けます（[承認待ちと再開](/sessions/waiting-and-resume)）。
-
-- エージェントキーは `agent_id` でセッションを作り、`sessions:read`・`sessions:write`・`sessions:control` が必要です。`agent_release_id` は 1 リリースだけ使えます。
-- PR は `sessions:write` でセッションを作ったキーか、共有範囲内の `sessions:read`・`sessions:approve` キーで開けます。
-- 例: [push サンプル README](https://github.com/JeongJaeSoon/werft/blob/main/examples/sdk-push/README.md)
+権限リクエストと質問には Webコンソールまたは Slack でサインインした人だけが応答でき、個人・エージェント API キーは `403 FORBIDDEN` を受けます（[承認待ちと再開](/sessions/waiting-and-resume)）。エージェントキーは自分の `agent_id` でセッションを作り、`sessions:read`・`sessions:write`・`sessions:control` が必要です。PR はセッションを作った `sessions:write` キー、またはセッション共有範囲内の `sessions:read`・`sessions:approve` キーで開けます。手順と出力例は [push サンプル README](https://github.com/JeongJaeSoon/werft/blob/main/examples/sdk-push/README.md)にあります。
 
 ## ラップしているメソッド一覧
 
@@ -56,14 +52,14 @@ const approver = werft.withOptions({
 
 | メソッド | 用途 | ガイド |
 | --- | --- | --- |
-| `sessions.create` · `get` · `list` · `usage` · `share` | セッションの作成・取得・一覧・使用量・共有 | [セッション開始](/sessions/start) |
+| `sessions.create` · `get` · `list` · `usage` | セッションの作成・取得・一覧・使用量 | [セッション開始](/sessions/start) |
 | `sessions.messages.send`, `sessions.turns.get` · `list` | メッセージ送信とターン取得 | [メッセージ送信](/messages/send) |
 | `sessions.events.stream` | SSE イベントストリーム購読 | [ストリーミングの受信](/messages/streaming) |
 | `sessions.requests.list` · `answer` | 権限リクエスト・質問の取得と応答 | [承認待ちと再開](/sessions/waiting-and-resume) |
 | `sessions.interrupt` · `pause` · `resume` · `terminate` · `close` | セッションの制御とクローズ | [状態とライフサイクル](/sessions/lifecycle)、[クローズ](/sessions/close) |
 | `sessions.recoveryDecisions.create` | 復旧判断の送信 | [状態とライフサイクル](/sessions/lifecycle) |
 | `sessions.pushRequests.create` · `list` · `get` · `openPullRequest` · `commentPullRequest` | push リクエストと PR 操作 | [push リクエストとレシート](/approvals/request) |
-| `receipts.get`, `auth.me`, `connections.list`, `root.get` | レシート・認証・接続・状態 | [push リクエストとレシート](/approvals/request) |
+| `receipts.get`, `auth.me`, `root.get` | レシート・認証・状態 | [push リクエストとレシート](/approvals/request) |
 
 ## エラー [#errors]
 

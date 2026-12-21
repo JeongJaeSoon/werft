@@ -443,18 +443,21 @@ describe("inbox screen", () => {
         "max-md:px-4",
         "md:w-full",
       ]);
-      expectTokens(list.parentElement, ["max-md:-mt-2"]);
+      expect(list.parentElement?.className).not.toContain("max-md:-mt-2");
       for (const tab of screen.getAllByRole("tab"))
         expectTokens(tab, [
           "group-data-[variant=line]/tabs-list:h-9.25",
           "group-data-[variant=line]/tabs-list:px-0.5",
-          "group-data-[variant=line]/tabs-list:pb-px",
+          "group-data-[variant=line]/tabs-list:pb-2",
           "group-data-[variant=line]/tabs-list:leading-5",
           "group-data-[orientation=horizontal]/tabs:after:inset-x-0",
         ]);
       expect(
         screen.getByRole("table").closest('[class~="md:mt-2"]'),
       ).toBeTruthy();
+      expect(
+        screen.getAllByRole("columnheader").map((head) => head.dataset.ratio),
+      ).toEqual(["3", "1", "0.8"]);
       expectTokens(screen.getByRole("link", { name: "온보딩 문서 정리" }), [
         "min-w-0",
         "truncate",
