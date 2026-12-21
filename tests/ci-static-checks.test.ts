@@ -2352,7 +2352,7 @@ test.each(["k8s-replicas", "k8s-upgrade"])(
       jobs: Record<
         string,
         {
-          needs?: string;
+          needs?: string | string[];
           if?: string;
           permissions?: Record<string, string>;
           steps: { run?: string }[];
@@ -2363,12 +2363,23 @@ test.each(["k8s-replicas", "k8s-upgrade"])(
     expect(nightly.on.schedule?.map(({ cron }) => cron)).toEqual([
       expect.stringMatching(/^\d+ \d+ \* \* \*$/),
     ]);
-    const [checked] = Object.keys(nightly.jobs).filter(
+    const checked = Object.keys(nightly.jobs).filter(
       (job) => job !== "report-failure",
     );
     const report = nightly.jobs["report-failure"];
-    expect(report?.needs).toBe(checked);
-    expect(report?.if).toBe(`always() && needs.${checked}.result != 'success'`);
+    if (name === "k8s-upgrade") {
+      // A plan job picks the releases to start from; a push that is no
+      // release plans none, and that skip is no failure.
+      expect(report?.needs).toEqual(["plan", "upgrade"]);
+      expect(report?.if).toBe(
+        "always() && (needs.plan.result != 'success' || (needs.plan.outputs.from != '' && needs.upgrade.result != 'success'))",
+      );
+    } else {
+      expect(report?.needs).toBe(checked[0]);
+      expect(report?.if).toBe(
+        `always() && needs.${checked[0]}.result != 'success'`,
+      );
+    }
     expect(nightly.permissions).toEqual({ contents: "read" });
     expect(report?.permissions).toEqual({ contents: "read", issues: "write" });
     expect(report?.steps.at(-1)?.run).toContain(
