@@ -147,6 +147,7 @@ export { createPostgresTaskProposalStore } from "./conversations/task-proposals.
 export { recordTurnRepositoryRead } from "./conversations/turn-repository-reads.ts";
 export * from "./conversations/turn-telemetry.ts";
 export { decodeEventCursor, encodeEventCursor } from "./cursors.ts";
+export * from "./extensions/api-connections/store.ts";
 export * from "./extensions/builtin/status.ts";
 export { createPostgresSkillDefaultInstallStore } from "./extensions/bundles/default-installs.ts";
 export * from "./extensions/bundles/extension-bundles.ts";

@@ -2,6 +2,7 @@ import { z } from "zod";
 import { secretValueSchema } from "../access-control/slack-secrets.ts";
 import { ENV_VARIABLE_NAME_PATTERN } from "../agents/env-variables.ts";
 import { egressEntryMethodsSchema } from "./egress-destinations.ts";
+import { isStorableIdentifier } from "./workspace-mcp.ts";
 
 const subjectKind = z.enum(["workspace", "agent"]);
 const fieldNo = z.number().int().min(1).max(2_147_483_647);
@@ -26,7 +27,7 @@ const fieldSchema = z.discriminatedUnion("placement", [
 ]);
 
 export const createApiConnectionRequestSchema = z.strictObject({
-  name: z.string().trim().min(1).max(64),
+  name: z.string().trim().min(1).max(64).refine(isStorableIdentifier),
   hosts: z
     .array(
       z.strictObject({

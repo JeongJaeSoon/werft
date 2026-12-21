@@ -5,12 +5,21 @@ import {
   parseAgentId,
   parseUserId,
   parseWorkspaceId,
+  SESSION_SCOPE_VALUES,
   type WorkspaceId,
 } from "@werft-ai/contracts";
-import { type Caller, MANAGEMENT_ROLES, SecretKey } from "@werft-ai/platform";
+import {
+  type Caller,
+  callerFor,
+  createApiConnectionService,
+  createAuthorizationPolicy,
+  MANAGEMENT_ROLES,
+  SecretKey,
+} from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { and, eq, inArray, like, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
+import { createDatabaseIdentityReader } from "../../access-control/identity-reader.ts";
 import { createPostgresAgentStore } from "../../agents/agents.ts";
 import type { Database } from "../../queries.ts";
 import * as schema from "../../schema.ts";
@@ -22,6 +31,8 @@ import {
   apiConnectionHosts,
   apiConnectionKeys,
   apiConnections,
+  memberships,
+  receipts,
   secretValues,
   workspaces,
 } from "../../schema.ts";
@@ -29,7 +40,7 @@ import { readSecretInTx } from "../../secrets/index.ts";
 import { rowsOf } from "../../statement-rows.ts";
 import { fixtureAgent } from "../../testing/fixture-agent.ts";
 import { fixtureTeam } from "../../testing/fixture-team.ts";
-import { idOf, person } from "../../testing/people.ts";
+import { idOf, joinTeam, newTeam, person } from "../../testing/people.ts";
 import {
   type ApiConnectionField,
   type ApiConnectionSubject,
@@ -41,6 +52,7 @@ import {
   putApiConnectionKey,
   readApiConnectionKey,
 } from "./api-connections.ts";
+import { createPostgresApiConnectionStore } from "./store.ts";
 
 /** A value no fixture holds, with characters base64 and percent-encoding change. */
 const fakeKey = () => `${randomBytes(24).toString("base64")}+/=`;
@@ -129,6 +141,223 @@ describe("API connections as stored", () => {
       { userId: idOf(admin) },
     );
   }
+
+  const management = () =>
+    createApiConnectionService({
+      authorization: createAuthorizationPolicy({
+        identity: createDatabaseIdentityReader(db),
+      }),
+      store: createPostgresApiConnectionStore(db, key),
+    });
+  const registration = () => ({
+    name: "Test API",
+    hosts: [{ host: "api.example.invalid" }],
+    fields: [
+      {
+        placement: "bearer" as const,
+        field_no: 1,
+        env_name: envName(),
+        fake_prefix: "test-",
+        fake_length: 19,
+      },
+    ],
+  });
+
+  test("allows a signed-in workspace admin and returns and records only the credential suffix", async () => {
+    const { ws, admin } = await world();
+    const api = management();
+    const { id } = await api.create(admin, registration());
+    const agentId = await agent(ws, admin);
+    expect(await switchesOf(id)).toEqual([]);
+    const value = fakeKey();
+    const fields = [{ field_no: 1, value }];
+    const workspace = await api.putKey(admin, id, {
+      subject: WORKSPACE,
+      fields,
+    });
+    const subject = { kind: "agent" as const, agent_id: agentId };
+    const scoped = await api.putKey(admin, id, { subject, fields });
+    const summary = {
+      version: 1,
+      fields: [{ field_no: 1, last4: value.slice(-4) }],
+    };
+    expect(
+      JSON.stringify(workspace).includes(value) ||
+        JSON.stringify(scoped).includes(value),
+    ).toBe(false);
+    expect(workspace).toEqual(summary);
+    expect(scoped).toEqual(summary);
+    expect(await api.setEnabled(admin, id, agentId, true)).toEqual({
+      enabled: true,
+    });
+    expect(await switchesOf(id)).toEqual([agentId]);
+    expect(await api.setEnabled(admin, id, agentId, false)).toEqual({
+      enabled: false,
+    });
+    expect(await switchesOf(id)).toEqual([]);
+
+    const audit = await db
+      .select({ operation: receipts.operation, result: receipts.result })
+      .from(receipts)
+      .where(
+        and(
+          eq(receipts.ownerId, ws),
+          inArray(receipts.operation, [
+            "create_api_connection",
+            "set_api_connection_key",
+            "set_agent_api_connection",
+          ]),
+        ),
+      );
+    const serialized = JSON.stringify(audit);
+    for (const secret of [
+      value,
+      Buffer.from(value).toString("base64"),
+      encodeURIComponent(value),
+    ]) {
+      expect(serialized.includes(secret)).toBe(false);
+    }
+    expect(audit).toHaveLength(5);
+    expect(audit).toContainEqual({
+      operation: "create_api_connection",
+      result: { connection_id: id },
+    });
+    expect(audit).toContainEqual({
+      operation: "set_api_connection_key",
+      result: { connection_id: id, subject, ...summary },
+    });
+    expect(audit).toContainEqual({
+      operation: "set_agent_api_connection",
+      result: { connection_id: id, agent_id: agentId, enabled: false },
+    });
+  });
+
+  test("rejects agent admins, members and API keys for every management write", async () => {
+    const { ws, admin } = await world();
+    const api = management();
+    const { id } = await api.create(admin, registration());
+    const adminOfAgent = await person(db, ws, "member");
+    const managingTeamId = await newTeam(db, admin);
+    await joinTeam(db, admin, managingTeamId, adminOfAgent, "lead");
+    const agentId = await fixtureAgent(
+      db,
+      {
+        id: randomUUID(),
+        workspaceId: ws,
+        managingTeamId,
+        slug: "managed",
+        name: "Managed",
+      },
+      { userId: idOf(admin) },
+    );
+    const member = await person(db, ws, "member");
+    const apiKey = callerFor(
+      {
+        kind: "api_key",
+        id: randomUUID(),
+        owner_id: ws,
+        workspace_id: ws,
+        scopes: [...SESSION_SCOPE_VALUES],
+      },
+      { kind: "api" },
+      randomUUID(),
+    );
+    for (const denied of [adminOfAgent, member, apiKey]) {
+      await expect(api.create(denied, registration())).rejects.toMatchObject({
+        code: "FORBIDDEN",
+      });
+      await expect(
+        api.putKey(denied, id, {
+          subject: WORKSPACE,
+          fields: [{ field_no: 1, value: fakeKey() }],
+        }),
+      ).rejects.toMatchObject({ code: "FORBIDDEN" });
+      await expect(
+        api.setEnabled(denied, id, agentId, true),
+      ).rejects.toMatchObject({ code: "FORBIDDEN" });
+      await expect(
+        api.setEnabled(denied, id, agentId, false),
+      ).rejects.toMatchObject({ code: "FORBIDDEN" });
+    }
+  });
+
+  test("rejects connections and agents of another workspace", async () => {
+    const own = await world();
+    const other = await world();
+    const api = management();
+    const { id } = await api.create(own.admin, registration());
+    const foreignAgent = await agent(other.ws, other.admin);
+    const fields = [{ field_no: 1, value: fakeKey() }];
+    await expect(
+      api.putKey(other.admin, id, { subject: WORKSPACE, fields }),
+    ).rejects.toMatchObject({ code: "NOT_FOUND" });
+    await expect(
+      api.putKey(own.admin, id, {
+        subject: { kind: "agent", agent_id: foreignAgent },
+        fields,
+      }),
+    ).rejects.toMatchObject({ code: "NOT_FOUND" });
+    await expect(
+      api.setEnabled(other.admin, id, foreignAgent, false),
+    ).rejects.toMatchObject({ code: "NOT_FOUND" });
+    await expect(
+      api.setEnabled(own.admin, id, foreignAgent, true),
+    ).rejects.toMatchObject({ code: "NOT_FOUND" });
+  });
+
+  test("rejects a short stand-in and duplicate registration fields or addresses", async () => {
+    const { admin } = await world();
+    const api = management();
+    const request = registration();
+    const invalid = (body: typeof request) =>
+      expect(api.create(admin, body)).rejects.toMatchObject({
+        code: "BAD_REQUEST",
+      });
+    await invalid({
+      ...request,
+      fields: request.fields.map((field) => ({ ...field, fake_length: 18 })),
+    });
+    await invalid({
+      ...request,
+      fields: [...request.fields, ...request.fields],
+    });
+    await invalid({
+      ...request,
+      hosts: [...request.hosts, ...request.hosts],
+    });
+    const { id } = await api.create(admin, request);
+    const repeated = { field_no: 1, value: fakeKey() };
+    await expect(
+      api.putKey(admin, id, {
+        subject: WORKSPACE,
+        fields: [repeated, repeated],
+      }),
+    ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+  });
+
+  test("rechecks the administrator role inside the write transaction", async () => {
+    const { ws, admin } = await world();
+    const actor = idOf(admin);
+    const store = createPostgresApiConnectionStore(db, key);
+    const rules = { methods: null, pathPatterns: [] };
+    await db
+      .update(memberships)
+      .set({ role: "member" })
+      .where(
+        and(eq(memberships.workspaceId, ws), eq(memberships.userId, actor)),
+      );
+    expect(await store.create(admin, registration(), rules)).toEqual({
+      refused: "outranked",
+    });
+    await db
+      .delete(memberships)
+      .where(
+        and(eq(memberships.workspaceId, ws), eq(memberships.userId, actor)),
+      );
+    expect(await store.create(admin, registration(), rules)).toEqual({
+      refused: "actor_inactive",
+    });
+  });
 
   const inputOf = (
     ws: WorkspaceId,
