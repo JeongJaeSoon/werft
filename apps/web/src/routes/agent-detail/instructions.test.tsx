@@ -134,6 +134,23 @@ describe("에이전트 지침 구역", () => {
     ).toEqual(["콘솔 지침", "이 화면", `${day} (v1)`]);
   });
 
+  test("지침을 지운 판에는 콘솔 지침 줄이 없다", async () => {
+    const server = agentServer({
+      card: { ...CARD, agents_md: "표로 답한다." },
+    });
+    await published(server);
+    await server.routes[PATCH]?.(
+      new Request("https://console.test/", {
+        method: "PATCH",
+        body: JSON.stringify({ card: CARD, connection_id: "anthropic-main" }),
+      }),
+    );
+    renderAt(SETTINGS, routes(server, []));
+    const found = await section();
+    expect(within(found).getByText("아직 지침이 없습니다.")).toBeDefined();
+    expect(found.querySelectorAll("tbody td")).toHaveLength(0);
+  });
+
   test("워크스페이스 구성원인 관리자는 요청 본문이 64 KiB를 넘기 전까지만 저장한다", async () => {
     const patches: unknown[] = [];
     renderAt(SETTINGS, {
@@ -142,19 +159,26 @@ describe("에이전트 지침 구역", () => {
     });
     const { found, field, user } = await openEditor();
     const save = within(found).getByRole("button", { name: "저장" });
-    const rest = utf8.encode(
-      JSON.stringify({ card: { ...CARD, agents_md: "" }, activate: false }),
-    ).length;
-    const room = BODY_MAX - rest;
+    const sent = (text: string) =>
+      utf8.encode(
+        JSON.stringify({ card: { ...CARD, agents_md: text }, activate: false }),
+      ).length;
+    // Three-byte syllables, and a line break and quotes that JSON escapes, so
+    // the body is neither the text's length nor its UTF-8 size.
+    const mixed = '줄\n"인용"\n';
+    const left = BODY_MAX - sent(mixed);
+    const fits = `${mixed}${"가".repeat(Math.floor(left / 3))}${"a".repeat(left % 3)}`;
+    expect(sent(fits)).toBe(BODY_MAX);
+    const room = BODY_MAX - (sent(fits) - utf8.encode(fits).length);
     const shown = room.toLocaleString("ko");
 
-    fireEvent.change(field, { target: { value: "a".repeat(room + 1) } });
+    fireEvent.change(field, { target: { value: `${fits}a` } });
     expect(save.hasAttribute("disabled")).toBe(true);
     expect(within(found).getByRole("alert").textContent).toBe(
       `${shown}바이트를 넘어 저장할 수 없습니다. 1바이트를 줄이세요.`,
     );
 
-    fireEvent.change(field, { target: { value: "a".repeat(room) } });
+    fireEvent.change(field, { target: { value: fits } });
     expect(within(found).getByText(`${shown} / ${shown}바이트`)).toBeDefined();
     await user.click(save);
     await waitFor(() => expect(patches).toHaveLength(1));
