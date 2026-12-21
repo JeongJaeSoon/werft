@@ -7,8 +7,6 @@ import type {
 import {
   createAuthorizationPolicy,
   createPendingRequestService,
-  createWorkerGateway,
-  type SessionCatalog,
   type WorkerGateway,
   WorkerGatewayError,
   type WorkerPrincipal,
@@ -26,7 +24,9 @@ import { readPointerRuntime } from "./checkpoints/checkpoint-runtime.ts";
 import {
   createPostgresPendingRequests,
   createPostgresSessionReader,
+  createSessionUnitOfWorkWithoutSurface as createPostgresSessionUnitOfWork,
   createPostgresTurnInterrupts,
+  createPostgresWorkerPendingStore,
   createPostgresWorkerUnitOfWork,
 } from "./index.ts";
 import * as schema from "./schema.ts";
@@ -45,19 +45,13 @@ import {
   workspaces,
 } from "./schema.ts";
 import { openSystemPark } from "./sessions/pause-control.ts";
-import { createPostgresWorkerPendingStore } from "./sessions/pending-control.ts";
-import { createPostgresSessionUnitOfWork } from "./sessions/postgres-unit-of-work.ts";
 import { insertDecisionModel } from "./testing/decision-model.ts";
-import { launchSession } from "./testing/launches.ts";
-import {
-  fixtureRelease,
-  TEST_MODEL,
-  testSessionCatalog,
-} from "./testing/spec-pins.ts";
+import { testWorkerGateway } from "./testing/gateway.ts";
+import { claimLaunch, partitionedSession } from "./testing/sessions.ts";
+import { sampleAppSessionCatalog } from "./testing/spec-pins.ts";
 
 const integration = testDatabaseUrl() ? describe : describe.skip;
 
-const bootstrap: WorkerPrincipal = { kind: "bootstrap" };
 const HASH_A = "a".repeat(64);
 const HASH_B = "b".repeat(64);
 const RUNTIME = {
@@ -66,26 +60,6 @@ const RUNTIME = {
   profileSha256: "c".repeat(64),
   sdkVersion: "0.3.270",
 };
-
-const catalog: SessionCatalog = testSessionCatalog({
-  provider: {
-    kind: "litellm",
-    endpoint: "https://litellm.invalid",
-    auth: {
-      kind: "api_key",
-      value: "catalog-provider-key",
-      ref: { stored: "connection:test-connection" },
-    },
-  },
-  models: ["claude-sonnet-5"],
-  repositories: {
-    "sample-app": {
-      url: "https://example.invalid/app.git",
-      branch: "main",
-      auth: { kind: "github_app", registered: true },
-    },
-  },
-});
 
 type Worker = {
   principal: WorkerPrincipal;
@@ -108,9 +82,7 @@ integration("crash park on an approval-wait checkpoint", () => {
     pool = new Pool({ connectionString: database.url, max: 12 });
     db = drizzle(pool, { schema });
     await insertDecisionModel(db);
-    gateway = createWorkerGateway({
-      work: createPostgresWorkerUnitOfWork(db),
-      catalog,
+    gateway = testWorkerGateway(db, sampleAppSessionCatalog(), {
       checkpoints: {
         async verify() {
           return rejectCheckpoints
@@ -119,11 +91,6 @@ integration("crash park on an approval-wait checkpoint", () => {
         },
       },
       pending: createPostgresWorkerPendingStore(db),
-      options: {
-        sessionBudget: { costUsd: 1_000, tokens: null },
-        leaseTtlMs: 60_000,
-        sleep: async () => {},
-      },
     });
     service = createPendingRequestService({
       authorization: createAuthorizationPolicy(),
@@ -139,60 +106,15 @@ integration("crash park on an approval-wait checkpoint", () => {
   async function runningSession(ownerId = crypto.randomUUID()) {
     const partition = `crash-park-${crypto.randomUUID()}`;
     const owner = testCaller(ownerId);
-    const accepted = await createPostgresSessionUnitOfWork(
-      db,
-    ).acceptInputAtomic({
-      limits: { storageLimitBytes: 1e15 },
+    const sessionId = await partitionedSession(db, partition, {
       principal: owner,
-      idempotencyKey: crypto.randomUUID(),
-      payloadHash: crypto.randomUUID(),
-      agentReleaseId: await fixtureRelease(db),
-      model: TEST_MODEL,
-      repository: {
-        id: "sample-app",
-        url: "https://example.invalid/app.git",
-        branch: "main",
-      },
-      message: "first input",
     });
-    if (accepted.outcome !== "accepted") throw new Error(accepted.outcome);
-    const sessionId = accepted.response.session_id;
-    await db
-      .update(sessions)
-      .set({ partition })
-      .where(eq(sessions.id, sessionId));
-    await db
-      .update(unassignedSessions)
-      .set({ partition })
-      .where(eq(unassignedSessions.sessionId, sessionId));
     return { owner, sessionId, worker: await claim(sessionId) };
   }
 
   async function claim(sessionId: string): Promise<Worker> {
-    const { executionId, generation, nonce } = await launchSession(db, {
-      sessionId,
-    });
-    const claimed = await gateway.bootstrapClaim(bootstrap, {
-      execution_id: executionId,
-      execution_generation: generation,
-      credential: { kind: "launch_nonce", nonce },
-    });
-    const principal: WorkerPrincipal = {
-      kind: "session",
-      attemptId: claimed.attempt_id,
-      sessionId: claimed.session_id,
-      leaseEpoch: claimed.lease_epoch,
-      executionGeneration: claimed.execution_generation,
-      authRevision: claimed.auth_revision,
-    };
-    const scope: WorkerScope = {
-      session_id: claimed.session_id,
-      turn_id: null,
-      attempt_id: claimed.attempt_id,
-      lease_epoch: claimed.lease_epoch,
-      execution_generation: claimed.execution_generation,
-      auth_revision: claimed.auth_revision,
-    };
+    const { claimed, worker } = await claimLaunch(db, gateway, sessionId);
+    const { principal, scope, executionId } = worker;
     if (claimed.restore !== null) {
       await gateway.ready(principal, {
         ...scope,
@@ -454,14 +376,7 @@ integration("crash park on an approval-wait checkpoint", () => {
         .where(eq(permissionGrants.sessionId, sessionId)),
     ).toEqual([{ requestId }]);
     // The next worker restores the promoted checkpoint.
-    const { executionId, generation, nonce } = await launchSession(db, {
-      sessionId,
-    });
-    const claimed = await gateway.bootstrapClaim(bootstrap, {
-      execution_id: executionId,
-      execution_generation: generation,
-      credential: { kind: "launch_nonce", nonce },
-    });
+    const { claimed } = await claimLaunch(db, gateway, sessionId);
     expect(claimed.restore?.manifest_ref).toBe(checkpoint.manifest_ref);
   });
 

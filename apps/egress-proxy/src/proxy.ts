@@ -1,4 +1,5 @@
 import type { Socket, TCPSocketListener } from "bun";
+import type { AccessCounts } from "./access-report.ts";
 import { interfaceAddresses, ownAddress } from "./address-report.ts";
 import { createAdmission, createWaitRoom, type WaitRoom } from "./admission.ts";
 import { withDeadline } from "./deadline.ts";
@@ -42,6 +43,7 @@ import {
 } from "./proxy-sockets.ts";
 import type {
   ClientState,
+  EgressProxyServer,
   Lane,
   UpstreamAttempt,
   UpstreamDialer,
@@ -53,7 +55,13 @@ import {
   owed,
   resendable,
 } from "./proxy-state.ts";
-import { describe, loggedHost, nameable, plainReply } from "./proxy-words.ts";
+import {
+  describe,
+  loggedHost,
+  plainReply,
+  refusalWords,
+  reportable,
+} from "./proxy-words.ts";
 import { createBodyFramer, type ProxyRequest, takeRequest } from "./request.ts";
 import { createResponseRewriter, type ResponseRewriter } from "./response.ts";
 import { MAX_CLIENT_HELLO_BYTES } from "./tls.ts";
@@ -83,7 +91,7 @@ import { createUpstreamPool, type UpstreamHandlers } from "./upstream-pool.ts";
  * itself would dial for it, never off anything the client says about it.
  */
 
-export type { Lane };
+export type { EgressProxyServer, Lane };
 export { systemResolver };
 
 export const DEFAULT_PROXY_PORT = 3128;
@@ -194,6 +202,11 @@ export type EgressProxyOptions = {
   leaves?: LeafCerts;
   /** Whose attempt an allowed line names (egress-identity.ts); unset, no one's. */
   who?: EgressWho;
+  /**
+   * Counts each exchange to an address the workspace allows, for the token
+   * it carried (access-report.ts); unset, none is.
+   */
+  access?: AccessCounts;
   /** Reported on `/healthz` and at start; see `sourceDigest`. */
   sourceDigest?: string;
   /** How long a queue may stay over `maxBufferedBytes` before the drop. */
@@ -204,18 +217,6 @@ export type EgressProxyOptions = {
   connect?: UpstreamDialer;
   /** Injected by tests; production resolves through the OS. */
   resolve?: EgressResolver;
-};
-
-export type EgressProxyServer = {
-  readonly port: number;
-  /** Bytes queued for slow peers on open connections; high when waits grow. */
-  queuedBytes(): number;
-  /**
-   * Connections that found their line full, stood in it and were served,
-   * by line, and the longest any of them stood.
-   */
-  stood(): Record<Lane, { connections: number; longestMs: number }>;
-  stop(): void;
 };
 
 export async function startEgressProxy(
@@ -401,6 +402,7 @@ export async function startEgressProxy(
           tunnelHost: null,
           inspect: null,
           upstream: null,
+          access: null,
           waitingSince: performance.now(),
         };
         // With all other work, until its head says otherwise.
@@ -584,6 +586,7 @@ export async function startEgressProxy(
     bytes: Uint8Array,
   ): boolean {
     const state = socket.data;
+    state.access?.sent(bytes.byteLength);
     if (state.resend !== null) {
       state.resend.bytes += bytes.byteLength;
       if (state.resend.bytes > MAX_RESEND_BYTES) state.resend = null;
@@ -734,6 +737,7 @@ export async function startEgressProxy(
       return;
     }
     state.phase = "connecting";
+    state.access = null;
     if (request.kind === "forward") {
       state.body = createBodyFramer(request.body);
       state.keepAlive = request.keepAlive;
@@ -789,7 +793,7 @@ export async function startEgressProxy(
       // port 0; neither is echoed, reported or asked about.
       const unlisted =
         decision.reason === NOT_ALLOWLISTED &&
-        nameable(request.host) &&
+        reportable(request.host) &&
         request.port >= 1 &&
         request.port <= 65_535;
       const token = unlisted
@@ -987,6 +991,18 @@ export async function startEgressProxy(
         return;
       }
     }
+    // Only what the workspace's own addresses open, past their last check,
+    // and only for a request that says whose it is.
+    const whose = reportTokenOf(request.proxyAuthorization());
+    if (whose !== undefined && (inspect ?? opened) !== null) {
+      state.access =
+        options.access?.open({
+          token: whose,
+          host: request.host,
+          port: request.port,
+          network: decision.scope,
+        }) ?? null;
+    }
     state.upstream = upstream.socket;
     if (request.kind === "connect") {
       // The client only starts its handshake once it has the 200, and the
@@ -1024,20 +1040,6 @@ export async function startEgressProxy(
     upstream.adopt();
     forward(socket, upstream.socket, new TextEncoder().encode(request.head));
     releaseEarly(socket, upstream.socket);
-  }
-
-  /**
-   * The lists' 403 text. The host and port are the client's own words back;
-   * the reason's text stays first for whoever matches it.
-   */
-  function refusalWords(
-    destination: EgressDestination,
-    reason: string,
-    unlisted: boolean,
-  ): string {
-    return unlisted
-      ? `egress denied: ${reason} (${describe(destination)})`
-      : `egress denied: ${reason}`;
   }
 
   /** Hands the client's early bytes to the upstream once it may have them. */
@@ -1171,6 +1173,7 @@ export async function startEgressProxy(
     /** false once the client's queue is past its cap. */
     const deliver = (chunk: Uint8Array): boolean => {
       if (phase === "finished" || client.data.phase === "closed") return true;
+      client.data.access?.received(chunk.byteLength);
       if (answer === null) {
         return enqueue(client, client.data.toClient, chunk);
       }

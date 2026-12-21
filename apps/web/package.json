@@ -17,6 +17,7 @@
     "@werft-ai/react": "workspace:*",
     "@werft-ai/ui": "workspace:*",
     "@tailwindcss/vite": "4.3.3",
+    "postcss": "8.5.31",
     "@tanstack/react-query": "5.103.2",
     "@tanstack/react-router": "1.170.39",
     "@testing-library/user-event": "^14.6.7",

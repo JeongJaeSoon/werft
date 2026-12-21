@@ -1,12 +1,10 @@
 import {
   type BudgetAccountId,
-  type BudgetOwnerKind,
   ENDED_ATTEMPT_STATES,
   type SessionRefusedLimit,
 } from "@werft-ai/contracts";
 import type {
   BudgetChoice,
-  BudgetOwner,
   BudgetReserveInput,
   HeldSpend,
   ProviderExchangeCutResult,
@@ -73,21 +71,6 @@ export const PROVIDER_EXCHANGE_KEEP_DAYS = 7;
  * lock never waits on or for any of them.
  */
 export const LOCK_SPACE = 1_380_271_442;
-
-/**
- * The owner a refusal names, as `budget_owner` says it: a person or a team.
- * An agent's account only comes back as a reservation already made, which a
- * replay compares and never refuses; one refused here is not read as a team.
- */
-function refusedOwnerOf(owner: BudgetOwner | null): BudgetOwnerKind | null {
-  if (owner === null) return null;
-  switch (owner.kind) {
-    case "user":
-    case "team":
-      return owner.kind;
-  }
-  throw new Error(`budget refusal on an account of kind ${owner.kind}`);
-}
 
 /**
  * Serializes the open and the report of one exchange, whatever owner either
@@ -555,7 +538,7 @@ export function createProviderExchangeLedger(
                 outcome: "budget_exceeded",
                 by: "account",
                 accountId: reserved.accountId,
-                owner: refusedOwnerOf(input.budget.owner),
+                owner: input.budget.owner?.kind ?? null,
                 ...(reserved.limitBy?.reason === "reserve" &&
                 reserved.limitBy.reserveCostUsd !== null
                   ? { reserveCostUsd: reserved.limitBy.reserveCostUsd }

@@ -63,7 +63,10 @@ export function DiffStat({
   return (
     <span
       data-slot="diff-stat"
-      className={cn("inline-flex gap-2 font-mono text-caption", className)}
+      className={cn(
+        "inline-flex gap-2 font-medium text-caption tabular-nums",
+        className,
+      )}
     >
       <span className="text-[var(--werft-tone-success-fg)]">+{additions}</span>
       <span className="text-[var(--werft-tone-danger-fg)]">−{deletions}</span>

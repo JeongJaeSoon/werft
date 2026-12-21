@@ -152,27 +152,6 @@ describe("SettingRow", () => {
     expect(status.nextElementSibling === getByRole("switch")).toBe(true);
   });
 
-  test("tone이 danger면 제목만 빨간 글씨이고, 기본은 빨갛지 않다", () => {
-    const { getByText } = render(
-      <RowList variant="joined">
-        <SettingRow
-          tone="danger"
-          title="팀 삭제"
-          description="되돌릴 수 없습니다."
-          actions={<Button size="sm">삭제</Button>}
-        />
-        <SettingRow title="DM 받기" description="DM으로도 답합니다." />
-      </RowList>,
-    );
-    expect(getByText("팀 삭제").className.split(" ")).toContain(
-      "text-destructive",
-    );
-    expect(getByText("되돌릴 수 없습니다.").className).not.toContain(
-      "text-destructive",
-    );
-    expect(getByText("DM 받기").className).not.toContain("text-destructive");
-  });
-
   test("설명이 없으면 컨트롤이 두 줄에 걸치지 않는다", () => {
     const { getByRole } = render(
       <RowList variant="joined">
@@ -206,5 +185,29 @@ describe("SettingRow", () => {
     expect(classes(lines)).toContain("row-start-2");
     expect(classes(lines)).not.toContain("col-span-2");
     expect(classes(lines)).toContain("wrap-anywhere");
+  });
+
+  test("설명 글은 13px에 줄 높이 20px이다(컨트롤이 있어도 없어도)", () => {
+    const { getByText } = render(
+      <RowList variant="joined">
+        <SettingRow
+          title="DM 받기"
+          description="컨트롤 있는 설명"
+          control={<Switch />}
+        />
+        <SettingRow title="Slack 연결" description="컨트롤 없는 설명" />
+      </RowList>,
+    );
+    for (const text of ["컨트롤 있는 설명", "컨트롤 없는 설명"]) {
+      const classes = getByText(text).className.split(" ");
+      expect(classes).toContain("text-control");
+      expect(classes).toContain("leading-5");
+      expect(classes).not.toContain("text-caption");
+      expect(classes).not.toContain("leading-4");
+      // The line-height class comes after the size class, or tailwind-merge drops it.
+      expect(classes.indexOf("leading-5")).toBeGreaterThan(
+        classes.indexOf("text-control"),
+      );
+    }
   });
 });

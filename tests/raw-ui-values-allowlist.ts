@@ -17,11 +17,9 @@ export const rawUiValuesAllowlist: RawUiCounts = {
   "apps/web/src/components/auth-page.tsx": { "raw-length": 1 },
   "apps/web/src/components/form-row.tsx": { "raw-length": 1 },
   "apps/web/src/components/new-agent-flow.tsx": { "raw-length": 2 },
-  "apps/web/src/components/select-filter.tsx": { "raw-length": 1 },
-  "apps/web/src/components/settings-nav.tsx": { "raw-length": 1 },
   "apps/web/src/components/toast.tsx": { "raw-length": 1 },
   "apps/web/src/routes/achievement-rules.tsx": { "raw-length": 2 },
-  "apps/web/src/routes/achievements.tsx": { "raw-length": 2 },
+  "apps/web/src/routes/achievements.tsx": { "raw-length": 1 },
   "apps/web/src/routes/agent-detail/conversation-turn-detail.tsx": {
     "raw-length": 2,
   },
@@ -55,7 +53,7 @@ export const rawUiValuesAllowlist: RawUiCounts = {
   "apps/web/src/routes/workspace-github.tsx": { "raw-length": 1 },
   "apps/web/src/routes/workspace-mcp-servers.tsx": { "raw-length": 1 },
   "apps/web/src/routes/workspace-slack-apps.tsx": { "raw-length": 3 },
-  "apps/web/src/styles.css": { "raw-length": 11 },
+  "apps/web/src/styles.css": { "raw-length": 4 },
   "packages/react/src/blocks/session-detail.tsx": { "raw-length": 1 },
   "packages/react/src/blocks/slack-mark.tsx": { "raw-color": 4 },
   "packages/react/src/components/list/list-toolbar.tsx": { "raw-length": 1 },
@@ -91,13 +89,13 @@ export const rawUiValuesAllowlist: RawUiCounts = {
     "raw-length": 1,
   },
   "packages/react/src/components/operations/usage-cost-table.tsx": {
-    "raw-length": 16,
+    "raw-length": 15,
   },
   "packages/react/src/components/operations/usage-daily-cost.tsx": {
     "raw-length": 1,
   },
   "packages/react/src/components/operations/usage-initiator-split.tsx": {
-    "raw-length": 3,
+    "raw-length": 2,
   },
   "packages/react/src/components/operations/usage-kpis.tsx": {
     "raw-length": 5,
@@ -106,7 +104,7 @@ export const rawUiValuesAllowlist: RawUiCounts = {
     "raw-length": 1,
   },
   "packages/react/src/components/operations/usage-token-mix.tsx": {
-    "raw-length": 3,
+    "raw-length": 2,
   },
   "packages/react/src/components/session/session-overview.tsx": {
     "raw-length": 5,

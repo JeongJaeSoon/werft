@@ -46,6 +46,7 @@ import {
   conversationTurnLeaseIdSchema,
   DEFAULT_SURFACE_CEILING,
   GITHUB_CEILING_NONE,
+  inBudgetTimeZone,
   SESSION_SCOPE_VALUES,
   SLACK_INBOUND_MAX_ATTEMPTS,
   SLACK_INTERACTION_ACTIONS,
@@ -78,6 +79,7 @@ import {
   createPostgresSurfaceBindingStore,
   createPostgresTopicTurnContexts,
   type Database,
+  endShadowDays,
   linkedAccounts,
   memberships,
   providerConnections,
@@ -132,7 +134,7 @@ import {
   type SurfaceInboundClaim,
   type SurfaceInboundEventStore,
 } from "@werft-ai/platform";
-import { startFakeSlackApi } from "@werft-ai/testkit/fake-slack-api";
+import { startFakeSlackApi } from "@werft-ai/testkit/fakes/slack";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import {
   createTempDatabase,
@@ -2235,10 +2237,56 @@ describe.each(ENGINES)("Slack thread sessions on %s", (engine) => {
     expect(rows).toHaveLength(2);
   });
 
-  test("a private channel bound as private but seen as public is refused with a notice", async () => {
+  // A channel made private or public whose conversion message never came.
+  const scopesOf = async (fixture: Fixture) =>
+    (
+      await db
+        .select({ scope: sessionShares.scope })
+        .from(sessions)
+        .leftJoin(sessionShares, eq(sessionShares.sessionId, sessions.id))
+        .where(eq(sessions.workspaceId, fixture.workspaceId))
+        .orderBy(asc(sessions.createdAt))
+    ).map((row) => row.scope ?? "workspace");
+  const shareReceipts = async () =>
+    (
+      await db
+        .select({ result: schema.receipts.result })
+        .from(schema.receipts)
+        .where(eq(schema.receipts.operation, "share_session"))
+    ).map((row) => row.result);
+  const bindingOf = async () => (await db.select().from(surfaceBindings))[0];
+  const turnCount = async () => (await db.select().from(turns)).length;
+  const afterApproval = (seconds: number) =>
+    `${Math.floor(Date.now() / 1000) + seconds}.000100`;
+
+  /** Two threads' sessions in the channel, the second narrowed to its creator. */
+  async function twoSessions(
+    fixture: Fixture,
+    handle: ReturnType<typeof handler>["handle"],
+  ) {
+    await deliver(fixture, mention(afterApproval(60)));
+    await deliver(fixture, mention(afterApproval(61)));
+    await drain(handle);
+    const [, narrowed] = await sessionsOf(fixture);
+    await db
+      .insert(sessionShares)
+      .values({
+        sessionId: narrowed?.id ?? "",
+        ownerId: narrowed?.ownerId ?? "",
+        workspaceId: fixture.workspaceId,
+        scope: "private",
+      })
+      .onConflictDoUpdate({
+        target: sessionShares.sessionId,
+        set: { scope: "private" },
+      });
+  }
+
+  async function privateChannelWithSessions() {
     const fixture = await agentInSlack("main", {
       channelKind: "private_channel",
     });
+    slack.channels.set(CHANNEL, { isPrivate: true });
     await createPostgresSurfaceBindingStore(db).approve({
       principal: fixture.owner,
       workspaceId: fixture.workspaceId,
@@ -2246,21 +2294,238 @@ describe.each(ENGINES)("Slack thread sessions on %s", (engine) => {
       bindingId: fixture.bindingId,
       revision: 1,
     });
-    const { handle, notices } = handler();
+    const view = handler();
+    await twoSessions(fixture, view.handle);
+    expect(await scopesOf(fixture)).toEqual(["private_channel", "private"]);
+    return { fixture, ...view };
+  }
+
+  test.each([
+    ["an app_mention", (ts: string) => mention(ts)],
+    [
+      "a message of a private channel",
+      (ts: string) => ({ ...rootMessage(ts), channel_type: "group" }),
+    ],
+  ])(
+    "a channel found private by %s moves its sessions, and that message waits for approval",
+    async (_name, event) => {
+      const fixture = await agentInSlack();
+      const { handle, notices } = handler();
+      await twoSessions(fixture, handle);
+      expect(await scopesOf(fixture)).toEqual(["workspace", "private"]);
+      slack.channels.set(CHANNEL, { isPrivate: true });
+      await deliver(fixture, event(afterApproval(62)), {
+        eventId: "EvFoundPrivate",
+      });
+      const [claim] = await claimAll(30_000);
+      if (claim === undefined) throw new Error("nothing claimed");
+      await handle(claim);
+
+      expect(await bindingOf()).toMatchObject({
+        status: "pending_approval",
+        surfaceKind: "private_channel",
+      });
+      expect(await scopesOf(fixture)).toEqual(["private_channel", "private"]);
+      const receipts = await shareReceipts();
+      expect(receipts).toEqual([
+        {
+          scope: "private_channel",
+          previous_scope: "workspace",
+          reason: "slack_message_channel_kind",
+          no_install: false,
+          people_losing: null,
+          event_id: "EvFoundPrivate",
+          by: "slack_event",
+        },
+      ]);
+      expect(notices.map((notice) => notice.notice)).toEqual([
+        { message: "pendingApproval" },
+      ]);
+      expect(await turnCount()).toBe(2);
+
+      // The inbox handing the event over again moves nothing more.
+      await handle(claim);
+      expect(await shareReceipts()).toEqual(receipts);
+      expect(await scopesOf(fixture)).toEqual(["private_channel", "private"]);
+    },
+  );
+
+  // A write the database drops reads as a share changed while it was moved.
+  test.each([
+    [1, "is taken by a second move", "private_channel", 1, 0],
+    [2, "leaves the event to be tried again", "workspace", 0, 1],
+  ])(
+    "a session left out %d time(s) %s",
+    async (times, _name, scope, processed, retried) => {
+      const fixture = await agentInSlack();
+      const { handle } = handler();
+      await deliver(fixture, mention("100.000100"));
+      await drain(handle);
+      await db.execute(sql`CREATE SEQUENCE dropped_moves`);
+      await db.execute(
+        sql.raw(`CREATE FUNCTION drop_moves() RETURNS trigger
+          LANGUAGE plpgsql AS $$
+          BEGIN
+            IF NEW.scope = 'private_channel'
+              AND nextval('dropped_moves') <= ${times} THEN RETURN NULL;
+            END IF;
+            RETURN NEW;
+          END $$`),
+      );
+      await db.execute(sql`CREATE TRIGGER drop_moves BEFORE INSERT
+        ON session_shares FOR EACH ROW EXECUTE FUNCTION drop_moves()`);
+      slack.channels.set(CHANNEL, { isPrivate: true });
+      await deliver(fixture, mention("200.000100"));
+
+      expect(await drain(handle)).toMatchObject({ processed, retried });
+      expect(await scopesOf(fixture)).toEqual([scope]);
+    },
+  );
+
+  const PUBLIC_POSTS = [
+    ["an app_mention", (ts: string) => mention(ts)],
+    [
+      "a message of a public channel",
+      (ts: string) => ({ ...rootMessage(ts), channel_type: "channel" }),
+    ],
+  ] as const;
+
+  test.each(PUBLIC_POSTS)(
+    "a channel found public by %s moves its sessions back, and takes that message",
+    async (_name, event) => {
+      const { fixture, handle, notices } = await privateChannelWithSessions();
+      slack.channels.set(CHANNEL, { isPrivate: false });
+      await deliver(fixture, event(afterApproval(62)));
+      await drain(handle);
+
+      expect(await bindingOf()).toMatchObject({
+        status: "ready",
+        surfaceKind: "public_channel",
+      });
+      expect(await scopesOf(fixture)).toEqual([
+        "workspace",
+        "private",
+        "workspace",
+      ]);
+      expect(await turnCount()).toBe(3);
+      expect(notices).toEqual([]);
+    },
+  );
+
+  test.each(PUBLIC_POSTS)(
+    "with no bot token left to ask Slack with, a channel %s calls public stays private and refuses it",
+    async (_name, event) => {
+      const { fixture, handle, notices } = await privateChannelWithSessions();
+      slack.channels.set(CHANNEL, { isPrivate: false });
+      // Removed after the handler read it for the post.
+      slack.holds.set("users.info", () =>
+        createPostgresSecretStore(db, key).delete({
+          workspaceId: fixture.workspaceId,
+          owner: { kind: "slack_app", id: fixture.slackAppId },
+          purpose: "slack_bot_token",
+        }),
+      );
+      await deliver(fixture, event(afterApproval(62)));
+      await drain(handle);
+      slack.holds.delete("users.info");
+
+      expect(await bindingOf()).toMatchObject({
+        status: "ready",
+        surfaceKind: "private_channel",
+      });
+      expect(await scopesOf(fixture)).toEqual(["private_channel", "private"]);
+      expect(await turnCount()).toBe(2);
+      expect(notices.map((notice) => notice.reason)).toEqual([
+        "channel_kind_mismatch",
+      ]);
+    },
+  );
+
+  test("a post that calls a private channel public does not widen it when Slack says private, and is refused", async () => {
+    const { fixture, handle, notices } = await privateChannelWithSessions();
     await deliver(fixture, {
-      ...rootMessage("9999999999.000100"),
+      ...rootMessage(afterApproval(62)),
       channel_type: "channel",
     });
     await drain(handle);
-    expect(await sessionsOf(fixture)).toEqual([]);
+
+    expect(await bindingOf()).toMatchObject({
+      status: "ready",
+      surfaceKind: "private_channel",
+    });
+    expect(await scopesOf(fixture)).toEqual(["private_channel", "private"]);
+    expect(await shareReceipts()).toEqual([]);
+    expect(await turnCount()).toBe(2);
     expect(notices.map((notice) => notice.reason)).toEqual([
       "channel_kind_mismatch",
     ]);
   });
 
+  test("a message of a private channel whose kind Slack cannot be asked about leaves the binding and is tried again", async () => {
+    const fixture = await agentInSlack();
+    const { handle, notices } = handler();
+    slack.failures.set("conversations.info", "internal_error");
+    await deliver(fixture, {
+      ...rootMessage("100.000100"),
+      channel_type: "group",
+    });
+
+    expect(await drain(handle)).toMatchObject({ processed: 0, retried: 1 });
+    expect(await bindingOf()).toMatchObject({
+      status: "ready",
+      surfaceKind: "public_channel",
+    });
+    expect(await inboxStatuses()).toEqual(["received"]);
+    expect(await sessionsOf(fixture)).toEqual([]);
+    expect(notices).toEqual([]);
+  });
+
+  test("unmentioned thread talk whose channel kind Slack cannot be asked about is tried again", async () => {
+    const fixture = await agentInSlack();
+    const { handle, notices } = handler();
+    slack.failures.set("conversations.info", "internal_error");
+    await deliver(
+      fixture,
+      message("100.000200", { thread_ts: "100.000100", channel_type: "group" }),
+    );
+
+    expect(await drain(handle)).toMatchObject({ processed: 0, retried: 1 });
+    expect(await bindingOf()).toMatchObject({
+      status: "ready",
+      surfaceKind: "public_channel",
+    });
+    expect(await inboxStatuses()).toEqual(["received"]);
+    expect(notices).toEqual([]);
+  });
+
+  test("with no bot token left to ask Slack with, a group post still sends the public binding to approval and its session to the channel", async () => {
+    const fixture = await agentInSlack();
+    const { handle } = handler();
+    await deliver(fixture, mention("100.000100"));
+    await drain(handle);
+    expect(await scopesOf(fixture)).toEqual(["workspace"]);
+    await createPostgresSecretStore(db, key).delete({
+      workspaceId: fixture.workspaceId,
+      owner: { kind: "slack_app", id: fixture.slackAppId },
+      purpose: "slack_bot_token",
+    });
+    await deliver(
+      fixture,
+      message("200.000200", { thread_ts: "200.000100", channel_type: "group" }),
+    );
+    await drain(handle);
+
+    expect(await bindingOf()).toMatchObject({
+      status: "pending_approval",
+      surfaceKind: "private_channel",
+    });
+    expect(await scopesOf(fixture)).toEqual(["private_channel"]);
+  });
+
   test("a public channel Slack now reports as private waits for approval and answers nothing", async () => {
     const fixture = await agentInSlack();
     const { handle, notices } = handler();
+    slack.channels.set(CHANNEL, { isPrivate: true });
     await deliver(fixture, {
       ...rootMessage("100.000100"),
       channel_type: "group",
@@ -2291,6 +2556,7 @@ describe.each(ENGINES)("Slack thread sessions on %s", (engine) => {
   test("unmentioned talk in a channel that is private now still sends the public binding to approval, thread reply or not", async () => {
     const fixture = await agentInSlack();
     const { handle, notices } = handler();
+    slack.channels.set(CHANNEL, { isPrivate: true });
     await deliver(
       fixture,
       message("100.000200", { thread_ts: "100.000100", channel_type: "group" }),
@@ -3570,6 +3836,57 @@ describe.each(ENGINES)(
       ]);
     });
 
+    /**
+     * An agent its shadow day turned on, as a new agent's day ends on an
+     * install a conversation runtime has asked a turn on.
+     */
+    async function onByItsDay() {
+      await db.execute(sql`
+        INSERT INTO conversation_runtime_reports (id, turns_at_once, reported_at)
+        VALUES (true, 1, now())
+        ON CONFLICT (id) DO NOTHING`);
+      const fixture = await agentInSlack("main", { rollout: "shadow" });
+      await db
+        .update(agents)
+        .set({
+          conversationShadowAwaitsInvite: false,
+          conversationShadowSince: new Date("2026-12-01T00:00:00.000Z"),
+        })
+        .where(eq(agents.id, fixture.agentId));
+      await endShadowDays(db, new Date("2026-12-02T00:00:00.000Z"), 1_000);
+      const [agent] = await db
+        .select({ rollout: agents.conversationRollout })
+        .from(agents)
+        .where(eq(agents.id, fixture.agentId));
+      expect(agent?.rollout).toBe("on");
+      return fixture;
+    }
+
+    test("an agent its shadow day turned on still holds no unmentioned post of a channel another organization shares", async () => {
+      const fixture = await onByItsDay();
+      slack.channels.set(CHANNEL, { isExtShared: true });
+      const { log, notHeld } = logged();
+      await deliver(fixture, message("100.000100"));
+      await drain(handler(undefined, log).handle);
+      expect(await heldTs(fixture)).toEqual([]);
+      expect(notHeld()).toEqual([
+        expect.objectContaining({ reason: "external_shared_channel" }),
+      ]);
+    });
+
+    test("an agent its shadow day turned on still holds no guest's post; a member's beside it is", async () => {
+      const fixture = await onByItsDay();
+      slack.users.set(GUEST, { isRestricted: true });
+      const { log, notHeld } = logged();
+      await deliver(fixture, message("100.000100", { user: GUEST }));
+      await deliver(fixture, message("100.000200"));
+      await drain(handler(undefined, log).handle);
+      expect(await heldTs(fixture)).toEqual(["100.000200"]);
+      expect(notHeld()).toEqual([
+        expect.objectContaining({ reason: "guest_author" }),
+      ]);
+    });
+
     test("channel_shared removes what was held before it, and nothing is held after", async () => {
       const fixture = await agentInSlack("main", { rollout: "on" });
       await deliver(fixture, message("100.000100"));
@@ -3821,6 +4138,7 @@ describe.each(ENGINES)("Slack bot mentions on %s", (engine) => {
     // a bot's turn.
     const github = await createPostgresGitHubMcpStore(db).sessionState(
       session?.id ?? "",
+      "attempt-no-turn-runs",
     );
     expect(github === null).toBe(false);
     expect(github?.actor).toBeNull();
@@ -4555,7 +4873,7 @@ describe.each(ENGINES)(
       const handed = await createTopicSessionChecks({
         contexts: createPostgresTopicTurnContexts(db),
         turns: createPostgresConversationReadToolStore(db),
-      }).handOut(second);
+      }).handOut(second, RUNTIME);
       // What a new session starts from: the records as labelled data, and
       // the message alone as the current post.
       const lines = handed.fresh_input.text.split("\n");
@@ -6999,7 +7317,7 @@ describe.each(ENGINES)(
       [
         "a refused budget",
         async (turn) => {
-          // The proxy's grant refused its call on the person's account.
+          // The proxy's grant refused its call on the agent's account.
           await db
             .update(schema.conversationTurnPermits)
             .set({ refusal: "budget" })
@@ -7489,6 +7807,15 @@ describe.each(ENGINES)(
     const answerLine = (text: string) => `${text}\n\nAI agent · Werft`;
     // Werft's own line is a grey notice: its text carries no AI line.
     const line = (text: string) => text;
+    /** A budget line as sent now: on the 1st of the next UTC month. */
+    const datedLine = async (text: string) => {
+      const { rows } = (await db.execute(sql`
+        SELECT (date_trunc('month', clock_timestamp() AT TIME ZONE 'UTC')
+          + interval '1 month')::date::text AS day`)) as unknown as {
+        rows: { day: string }[];
+      };
+      return inBudgetTimeZone(text, "UTC", rows[0]?.day);
+    };
 
     test("a model that fails twice and answers the third time: one retry line and the answer, three tries of one input, three ledger rows, the thread active", async () => {
       const fixture = await agentInSlack("main", { rollout: "on" });
@@ -7664,7 +7991,7 @@ describe.each(ENGINES)(
       await deliver(fixture, mention("100.000100"));
       await drain(handler().handle);
       const turn = await leased();
-      // The proxy's grant refused its call on the person's account.
+      // The proxy's grant refused its call on the agent's account.
       await db
         .update(schema.conversationTurnPermits)
         .set({ refusal: "budget" })
@@ -7676,7 +8003,9 @@ describe.each(ENGINES)(
       slack.messages.length = 0;
       await sendOutbox();
       expect(postsIn("100.000100").map((post) => post.text)).toEqual([
-        line(SLACK_NOTICE_MESSAGES.en.budgetAccountUser),
+        await datedLine(
+          "The agent's monthly budget limit was reached, so the model could not be called. It lifts on the 1st of next month (UTC), or sooner when a workspace admin raises the limit",
+        ),
       ]);
       expect(statusesOf("100.000100")).toEqual(["processing", "active"]);
       // Unanswered: its kept input stays 7 days from that pass, for no try
@@ -8592,11 +8921,18 @@ describe.each(ENGINES)(
       await sendOutbox();
       const texts = postsIn("100.000100").map((post) => post.text);
       expect(texts).toEqual([
-        line(SLACK_NOTICE_MESSAGES.en.unknownPriceTokens),
+        await datedLine(SLACK_NOTICE_MESSAGES.en.unknownPriceTokens),
       ]);
       expect(texts[0]).not.toContain("raises the limit");
       expect(statusesOf("100.000100")).toEqual(["processing", "active"]);
     });
+
+    // The agent's line naming both, as each language says it.
+    const AGENT_LIMIT_AND_UNKNOWN_PRICE = {
+      ko: "에이전트의 이번 달 예산 한도에 닿았고, 단가를 모르는 모델이거나 이번 달 이 예산에 비용을 셀 수 없는 호출이 있어 모델을 부르지 않았어요. 예산 한도와 뒤의 경우는 다음 달 1일(UTC)에 풀리고, 예산 한도는 그 전에 워크스페이스 관리자가 올릴 수 있어요. 단가를 모르는 모델이면 단가를 아는 모델로 바꾸거나 워크스페이스 어드민에게 문의해 주세요",
+      ja: "エージェントの今月の予算上限に達し、さらに単価が分からないモデルか、今月この予算に費用を数えられない呼び出しがあったため、モデルを呼び出しませんでした。予算上限と後者は来月1日（UTC）に解除され、予算上限はそれより前にワークスペースの管理者が上げられます。単価が分からないモデルなら、単価が分かるモデルに替えるか、ワークスペースの管理者に問い合わせてください",
+      en: "The agent's monthly budget limit was reached, and either the model has no known price or this budget had a call this month whose cost could not be counted, so the model was not called. The budget limit and the second case lift on the 1st of next month (UTC); a workspace admin can raise the budget limit sooner. If the model has no known price, switch to one with a known price or ask a workspace admin",
+    } as const;
 
     // The card's language, else, the card following the user, the
     // requester's Werft language, else English (PM, 94S-2681).
@@ -8632,7 +8968,7 @@ describe.each(ENGINES)(
         expect(texts).toHaveLength(1);
         expect(
           texts[0]?.startsWith(
-            SLACK_NOTICE_MESSAGES[locale].budgetAccountUserAndUnknownPrice,
+            await datedLine(AGENT_LIMIT_AND_UNKNOWN_PRICE[locale]),
           ),
         ).toBe(true);
       });
@@ -10953,7 +11289,7 @@ describe.each(ENGINES)(
       const handed = await createTopicSessionChecks({
         contexts: createPostgresTopicTurnContexts(db),
         turns: createPostgresConversationReadToolStore(db),
-      }).handOut(taken);
+      }).handOut(taken, RUNTIME);
       expect(
         handed.fresh_input.text
           .split("\n")
@@ -13196,6 +13532,7 @@ describe.each(ENGINES)(
 
       test("a reply behind the first that says its channel is private now is not carried: it sends the binding to approval on its own (94S-2536)", async () => {
         const { fixture, handle, sessionId } = await workThread("queued");
+        slack.channels.set(CHANNEL, { isPrivate: true });
         await deliver(
           fixture,
           message("100.000200", {
@@ -16697,5 +17034,279 @@ describe.each(ENGINES)("Slack `!` commands on %s", (engine) => {
       helpTo(PERSON, "100.000100"),
       unknownTo(PERSON, "100.000100"),
     ]);
+  });
+});
+
+// A bare mention in a thread whose work's last turn was cut off is [Continue]
+// on that turn's notice (Refs 94S-2988, C5).
+describe.each(ENGINES)("a bare mention of cut-off work on %s", (engine) => {
+  useDatabase(engine);
+  const ROOT = "100.000100";
+  const CARD_TS = "100.000150";
+  const bare = (ts: string, extra: Record<string, unknown> = {}) =>
+    mention(ts, { text: `<@${BOT_USER}>`, thread_ts: ROOT, ...extra });
+
+  /** Work in ROOT's thread whose first turn ended as `end` says. */
+  async function workEnded(
+    end: { status: "completed" } | { status: "failed"; reason: string },
+    options: { card?: boolean } = {},
+  ) {
+    const fixture = await agentInSlack();
+    const view = handler();
+    await deliver(fixture, mention(ROOT));
+    expect(await drain(view.handle)).toMatchObject({ failed: 0 });
+    const [session] = await sessionsOf(fixture);
+    const [link] = await links();
+    if (session === undefined || link === undefined) throw new Error("none");
+    await db
+      .update(turns)
+      .set({
+        status: end.status,
+        attemptId: `att-${randomUUID()}`,
+        endedAt: new Date(),
+        ...(end.status === "failed" ? { terminalReason: end.reason } : {}),
+      })
+      .where(and(eq(turns.sessionId, session.id), eq(turns.sequence, 1)));
+    // The notice the outbox posted of the cut-off turn, with its button.
+    if (options.card === true) {
+      await db.insert(schema.slackOutbox).values({
+        id: randomUUID(),
+        workspaceId: fixture.workspaceId,
+        agentId: fixture.agentId,
+        slackAppId: fixture.slackAppId,
+        installationId: link.installationId,
+        kind: "failure_notice",
+        channelId: CHANNEL,
+        threadTs: ROOT,
+        sessionId: session.id,
+        sessionLinkId: link.id,
+        body: { text: SLACK_NOTICE_MESSAGES.ko.ownershipLost, locale: "ko" },
+        dedupeKey: `failure:${link.id}:1`,
+        status: "sent",
+        slackTs: CARD_TS,
+      });
+    }
+    return { fixture, view, sessionId: session.id };
+  }
+
+  const continuationsOf = (sessionId: string) =>
+    db
+      .select({
+        sequence: turns.sequence,
+        message: turns.message,
+        prependedTurn: turns.prependedTurn,
+        prependSkipReason: turns.prependSkipReason,
+      })
+      .from(turns)
+      .where(eq(turns.sessionId, sessionId))
+      .orderBy(asc(turns.sequence));
+
+  test("goes on from the cut-off turn: one turn with its input for the post's two events, and the notice redrawn with no button", async () => {
+    const { fixture, view, sessionId } = await workEnded(
+      { status: "failed", reason: "worker_ownership_lost" },
+      { card: true },
+    );
+    const updatesBefore = slack.updates.length;
+    await deliver(fixture, bare("100.000200"));
+    await deliver(
+      fixture,
+      message("100.000200", { text: `<@${BOT_USER}>`, thread_ts: ROOT }),
+    );
+    expect(await drain(view.handle)).toMatchObject({ failed: 0 });
+    expect(await continuationsOf(sessionId)).toEqual([
+      {
+        sequence: 1,
+        message: "summarize the thread",
+        prependedTurn: null,
+        prependSkipReason: null,
+      },
+      {
+        sequence: 2,
+        message: "summarize the thread",
+        prependedTurn: 1,
+        prependSkipReason: "continuation",
+      },
+    ]);
+    const redrawn = slack.updates.slice(updatesBefore);
+    expect(redrawn.map(({ channelId, ts }) => ({ channelId, ts }))).toEqual([
+      { channelId: CHANNEL, ts: CARD_TS },
+    ]);
+    const blocks = JSON.stringify(redrawn[0]?.blocks);
+    expect(blocks).toContain(SLACK_NOTICE_MESSAGES.ko.ownershipLostContinued);
+    expect(blocks).not.toContain(SLACK_INTERACTION_ACTIONS.turnContinue);
+    expect(view.notices).toEqual([]);
+  });
+
+  test("a second bare mention after it went on makes no second turn", async () => {
+    const { fixture, view, sessionId } = await workEnded({
+      status: "failed",
+      reason: "worker_gone",
+    });
+    await deliver(fixture, bare("100.000200"));
+    expect(await drain(view.handle)).toMatchObject({ failed: 0 });
+    await deliver(fixture, bare("100.000300"));
+    expect(await drain(view.handle)).toMatchObject({ failed: 0 });
+    expect(
+      (await continuationsOf(sessionId)).map((turn) => turn.prependedTurn),
+    ).toEqual([null, 1]);
+    expect(view.notices).toEqual([]);
+  });
+
+  test("a mention with text too long to send is no bare mention: nothing goes on from the cut-off turn", async () => {
+    const { fixture, view, sessionId } = await workEnded(
+      { status: "failed", reason: "worker_ownership_lost" },
+      { card: true },
+    );
+    const updatesBefore = slack.updates.length;
+    await deliver(
+      fixture,
+      bare("100.000200", { text: `<@${BOT_USER}> ${"가".repeat(11_000)}` }),
+    );
+    expect(await drain(view.handle)).toMatchObject({ failed: 0 });
+    expect(await turnsOf(sessionId)).toMatchObject([{ sequence: 1 }]);
+    expect(slack.updates.slice(updatesBefore)).toEqual([]);
+  });
+
+  test.each([
+    ["files", { files: [{ id: "F0LOG", name: "error.log" }] }],
+    ["attachments", { attachments: [{ fallback: "error.log" }] }],
+  ])(
+    "a mention with no text that brings %s is no bare mention",
+    async (_name, brought) => {
+      const { fixture, view, sessionId } = await workEnded(
+        { status: "failed", reason: "worker_ownership_lost" },
+        { card: true },
+      );
+      const updatesBefore = slack.updates.length;
+      await deliver(fixture, bare("100.000200", brought));
+      expect(await drain(view.handle)).toMatchObject({ failed: 0 });
+      expect(await turnsOf(sessionId)).toMatchObject([{ sequence: 1 }]);
+      expect(slack.updates.slice(updatesBefore)).toEqual([]);
+    },
+  );
+
+  test("a reply with no text that does not mention the agent is no bare mention", async () => {
+    const { fixture, view, sessionId } = await workEnded(
+      { status: "failed", reason: "worker_ownership_lost" },
+      { card: true },
+    );
+    const updatesBefore = slack.updates.length;
+    await deliver(
+      fixture,
+      message("100.000200", { text: "", thread_ts: ROOT }),
+    );
+    expect(await drain(view.handle)).toMatchObject({ failed: 0 });
+    expect(await turnsOf(sessionId)).toMatchObject([{ sequence: 1 }]);
+    expect(slack.updates.slice(updatesBefore)).toEqual([]);
+  });
+
+  test("another agent's bot, allowed to ask for work, does not go on from a cut-off turn by a bare mention", async () => {
+    const { fixture, view, sessionId } = await workEnded(
+      { status: "failed", reason: "worker_ownership_lost" },
+      { card: true },
+    );
+    await allowBots(fixture, [REVIEW_BOT]);
+    slack.users.set(REVIEW_BOT, { isBot: true, name: "code-review" });
+    const updatesBefore = slack.updates.length;
+    await deliver(
+      fixture,
+      botMention("100.000200", { text: `<@${BOT_USER}>`, thread_ts: ROOT }),
+    );
+    expect(await drain(view.handle)).toMatchObject({ failed: 0 });
+    expect(await turnsOf(sessionId)).toMatchObject([{ sequence: 1 }]);
+    expect(slack.updates.slice(updatesBefore)).toEqual([]);
+  });
+
+  test("a turn cancelled after the cut-off one is not the last: a bare mention goes on from the cut-off turn", async () => {
+    const { fixture, view, sessionId } = await workEnded({
+      status: "failed",
+      reason: "worker_ownership_lost",
+    });
+    await deliver(fixture, mention("100.000200", { thread_ts: ROOT }));
+    expect(await drain(view.handle)).toMatchObject({ failed: 0 });
+    await db
+      .update(turns)
+      .set({ status: "cancelled", endedAt: new Date() })
+      .where(and(eq(turns.sessionId, sessionId), eq(turns.sequence, 2)));
+    await deliver(fixture, bare("100.000300"));
+    expect(await drain(view.handle)).toMatchObject({ failed: 0 });
+    expect(
+      (await continuationsOf(sessionId)).map((turn) => turn.prependedTurn),
+    ).toEqual([null, null, 1]);
+  });
+
+  test("a notice posted before its row named a language is redrawn in English", async () => {
+    const { fixture, view, sessionId } = await workEnded(
+      { status: "failed", reason: "worker_ownership_lost" },
+      { card: true },
+    );
+    await db
+      .update(schema.slackOutbox)
+      .set({ body: { text: SLACK_NOTICE_MESSAGES.en.ownershipLost } })
+      .where(eq(schema.slackOutbox.sessionId, sessionId));
+    const updatesBefore = slack.updates.length;
+    await deliver(fixture, bare("100.000200"));
+    expect(await drain(view.handle)).toMatchObject({ failed: 0 });
+    expect(
+      JSON.stringify(slack.updates.slice(updatesBefore)[0]?.blocks),
+    ).toContain(SLACK_NOTICE_MESSAGES.en.ownershipLostContinued);
+  });
+
+  test("with no cut-off turn last, a bare mention is ignored as before: no turn, no line, nothing redrawn", async () => {
+    const { fixture, view, sessionId } = await workEnded({
+      status: "completed",
+    });
+    // A turn that did not fail is not cut off, whatever reason its row names.
+    await db
+      .update(turns)
+      .set({ terminalReason: "worker_ownership_lost" })
+      .where(eq(turns.sessionId, sessionId));
+    const updatesBefore = slack.updates.length;
+    await deliver(fixture, bare("100.000200"));
+    expect(await drain(view.handle)).toMatchObject({ failed: 0 });
+    expect(await turnsOf(sessionId)).toMatchObject([{ sequence: 1 }]);
+    expect(view.notices).toEqual([]);
+    expect(slack.updates.slice(updatesBefore)).toEqual([]);
+  });
+
+  test("a turn failed for another reason is no cut-off turn: a bare mention is ignored", async () => {
+    const { fixture, view, sessionId } = await workEnded({
+      status: "failed",
+      reason: "turn_stalled",
+    });
+    await deliver(fixture, bare("100.000200"));
+    expect(await drain(view.handle)).toMatchObject({ failed: 0 });
+    expect(await turnsOf(sessionId)).toMatchObject([{ sequence: 1 }]);
+    expect(view.notices).toEqual([]);
+  });
+
+  test("paused work is not resumed by a bare mention, its last turn cut off or not", async () => {
+    const { fixture, view, sessionId } = await workEnded({
+      status: "failed",
+      reason: "emergency_stopped",
+    });
+    await db
+      .update(sessions)
+      .set({ admissionState: "paused" })
+      .where(eq(sessions.id, sessionId));
+    await deliver(fixture, bare("100.000200"));
+    expect(await drain(view.handle)).toMatchObject({ failed: 0 });
+    expect(await turnsOf(sessionId)).toMatchObject([{ sequence: 1 }]);
+    const [session] = await sessionsOf(fixture);
+    expect(session?.admissionState).toBe("paused");
+    expect(view.notices).toEqual([]);
+  });
+
+  test("someone the decision refuses, with no linked account, makes no turn and alone is told why", async () => {
+    const { fixture, view, sessionId } = await workEnded({
+      status: "failed",
+      reason: "worker_ownership_lost",
+    });
+    await deliver(fixture, bare("100.000200", { user: "U0STRANGER" }));
+    expect(await drain(view.handle)).toMatchObject({ failed: 0 });
+    expect(await turnsOf(sessionId)).toMatchObject([{ sequence: 1 }]);
+    expect(
+      view.notices.map(({ slackUserId, reason }) => ({ slackUserId, reason })),
+    ).toEqual([{ slackUserId: "U0STRANGER", reason: "unlinked" }]);
   });
 });

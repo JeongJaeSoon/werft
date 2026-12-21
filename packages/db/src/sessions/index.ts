@@ -10,7 +10,12 @@ export { contextCoverage, contextGap } from "./context-gap.ts";
 export { controlClock, lockSessionForControl } from "./control-locks.ts";
 export { expireOverdueTerminations } from "./control-unit-of-work.ts";
 export type { CutTurnRequesterParticipation } from "./cut-turn-retry.ts";
-export { keptWithoutClaim, setAsideReclaimable } from "./dormant.ts";
+export {
+  detachedReclaimable,
+  detachedSince,
+  keptWithoutClaim,
+  setAsideReclaimable,
+} from "./dormant.ts";
 export { CLOSE, openDrainReceipt } from "./drain.ts";
 export {
   cancelWaitingRequests,
@@ -34,8 +39,13 @@ export {
   hiddenSession,
   sessionHidden,
 } from "./hidden-session.ts";
+export { INSTALLATION_STORAGE_SCOPE } from "./input-limits.ts";
 export type { SessionInputParticipation } from "./input-participation.ts";
-export { secretOwnerWorkspace } from "./installation-settings.ts";
+export {
+  lockSettingsGeneration,
+  repositoryNetworkOf,
+  secretOwnerWorkspace,
+} from "./installation-settings.ts";
 export { createJudgmentExchangeLedger } from "./judgment-exchanges.ts";
 export { launchable, launchRefusal } from "./launch-gate.ts";
 export { earlierConfigs } from "./legacy-configs.ts";
@@ -59,6 +69,7 @@ export {
   surfacePromptOf,
 } from "./pending-requests.ts";
 export {
+  actionableKindsBySession,
   actionableNow,
   actionableOfSession,
   actionableOfTurn,
@@ -67,7 +78,10 @@ export {
   sessionNeedsInput,
 } from "./pending-status.ts";
 export { liveSessionsPinning } from "./pinned-bundles.ts";
-export { lockConversationTurnInput } from "./postgres-unit-of-work.ts";
+export {
+  lockConversationTurnInput,
+  receiptFromRow,
+} from "./postgres-unit-of-work.ts";
 export {
   lockSessionsOf,
   moveSessionShare,
@@ -95,6 +109,7 @@ export {
   insertUnlinkedReceipt,
   principalReceipt,
   requestIdOf,
+  systemReceipt,
   unlinkedReceipt,
 } from "./receipt-writes.ts";
 export { lastWorkspaceMcpCalls } from "./recent-mcp-calls.ts";
@@ -143,6 +158,7 @@ export {
   sourcesColumn,
 } from "./session-fragments.ts";
 export {
+  lastCutOffTurn,
   newestEventsCursor,
   sessionMadeUnderKey,
   turnOfOrigin,
@@ -182,8 +198,10 @@ export {
 export {
   idleSince,
   idleWorkerCondition,
+  replacementLeavesUnasked,
   seatHandoverStore,
   seatsHandedOver,
+  sessionUncovered,
   turnYieldStore,
 } from "./slot-room.ts";
 export { stopSessionsOnDeletedSource } from "./source-deletion.ts";
@@ -207,7 +225,12 @@ export {
   releaseAwaitingTakeover,
   takeOverSession,
 } from "./takeover-marks.ts";
-export { sessionProviderTokens } from "./token-pause.ts";
+export type { ModelCut, SessionThreadNotices } from "./thread-notices.ts";
+export {
+  HEAVY_TOKEN_USE,
+  type RoutineRunTokensParticipation,
+  sessionProviderTokens,
+} from "./token-pause.ts";
 export { toolCallDays, toolCallPage } from "./tool-call-pages.ts";
 export {
   toolCallFindings,
@@ -228,6 +251,7 @@ export {
   answersSaid,
   attemptsJoined,
   budgetRefusalOfTurn,
+  budgetRefusedOnTurn,
   capacityWaitMark,
   closedReasonMark,
   cutTurnRetryOf,
@@ -283,6 +307,10 @@ export {
   routineTurnStatuses,
   turnAwaitsInput,
 } from "./usage-record.ts";
+export {
+  readWorkerStartupTotals,
+  type WorkerStartupTotals,
+} from "./worker-startup-totals.ts";
 export {
   confirmExecutionGone,
   readCheckpointPointer,

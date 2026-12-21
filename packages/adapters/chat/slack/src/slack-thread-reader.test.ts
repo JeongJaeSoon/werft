@@ -16,7 +16,7 @@ import {
   createThreadPostTexts,
   READ_TOOL_DATA_NOTE,
 } from "@werft-ai/platform";
-import { createFakeSlackWebApi } from "@werft-ai/testkit/fake-slack-api";
+import { createFakeSlackWebApi } from "@werft-ai/testkit/fakes/slack";
 import { createSlackAudience } from "./slack-audience.ts";
 import {
   createSlackBotApi,
@@ -825,5 +825,20 @@ describe("createSlackRoutineThreadFinder", () => {
         threadTs: PARENT,
       }),
     ).toEqual({ retryAfterSeconds: 7 });
+  });
+
+  test("a bot token that cannot be read is unavailable, not a throw", async () => {
+    const finder = createSlackRoutineThreadFinder({
+      slack: { threadReplies: () => Promise.reject(new Error("not asked")) },
+      botToken: () => Promise.reject(new Error("secret store down")),
+    });
+    expect(
+      await finder.find({
+        workspaceId: "w-1",
+        agentId: "agent-1",
+        channelId: "C0OPS",
+        threadTs: PARENT,
+      }),
+    ).toBe("unavailable");
   });
 });

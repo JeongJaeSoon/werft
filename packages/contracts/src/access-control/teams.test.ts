@@ -66,6 +66,27 @@ describe("what every member reads of a team carries no email", () => {
     }
   });
 
+  test("a list line names its leads by id and name only, and reads without them from an older api", () => {
+    const lead = { user_id: USER, display_name: "가" };
+    const read = (leads: unknown) =>
+      listTeamsResponseSchema.safeParse({
+        items: [{ ...team, leads }],
+        next_cursor: null,
+      }).success;
+    expect(read([lead])).toBe(true);
+    expect(read([])).toBe(true);
+    expect(read([{ ...lead, display_name: null }])).toBe(true);
+    expect(read(undefined)).toBe(true);
+    for (const extra of [
+      { email: base.email },
+      { role: "lead" },
+      { added_by: null },
+      { added_at: base.added_at },
+    ]) {
+      expect(read([{ ...lead, ...extra }])).toBe(false);
+    }
+  });
+
   test("a public member is a name and a team role, nothing more", () => {
     const one = {
       user_id: crypto.randomUUID(),

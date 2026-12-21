@@ -65,7 +65,7 @@ describe("the Slack permission card and its view model", () => {
         requesterSlackUserId: null,
       });
       // The request in plain words sits above the folded raw input.
-      const lines = textsOf(blocks.slice(0, 3));
+      const lines = textsOf(blocks.slice(0, 4));
       const name = presented.verb.key.slice(
         "action.tool.".length,
       ) as keyof (typeof SLACK_SUMMARY_MESSAGES)["en"];
@@ -84,6 +84,37 @@ describe("the Slack permission card and its view model", () => {
           lines.some((line) => line.includes(presented.excerpt ?? "")),
         ).toBe(true);
       }
+    },
+  );
+
+  test.each([
+    {
+      tool: "Bash",
+      input: { command: "git status", description: "Check the tree" },
+      context: {},
+      lines: ["Run a command", "Why · Check the tree"],
+    },
+    {
+      tool: "Write",
+      input: { file_path: "src/a.ts" },
+      context: {},
+      lines: ["Write a file", "Change · src/a.ts"],
+    },
+    {
+      tool: "mcp__github__request_push",
+      input: {},
+      context: { repository: "acme/app", branch: "agent/s1" },
+      lines: ["Request a push: acme/app ← agent/s1", "Branch · agent/s1"],
+    },
+  ])(
+    "the $tool card lists the named values under its line, each value once",
+    ({ lines, ...request }) => {
+      const { blocks } = slackPromptMessage(
+        { ...prompt(REQUESTS[0]), ...request },
+        { locale: "en", requesterSlackUserId: null },
+      );
+      const shown = blocks.slice(1, 3).map((block) => textsOf(block).at(-1));
+      expect(shown).toEqual([...lines]);
     },
   );
 

@@ -7,6 +7,12 @@ const DNS_NAME =
 export const nameable = (host: string) =>
   isIP(host) !== 0 || DNS_NAME.test(host);
 
+/** A name's shape at any length: one too long for DNS is still reported. */
+const NAME_SHAPE =
+  /^[a-z0-9_](?:[a-z0-9_-]{0,61}[a-z0-9_])?(?:\.[a-z0-9_](?:[a-z0-9_-]{0,61}[a-z0-9_])?)*$/;
+export const reportable = (host: string) =>
+  isIP(host) !== 0 || NAME_SHAPE.test(host);
+
 /**
  * A host as a log line may carry it. A CONNECT authority split at its last
  * colon can hold a bare CR, LF or any other byte, so one that is no name
@@ -25,6 +31,20 @@ export function describe(destination: { host: string; port: number }): string {
   return destination.host.includes(":")
     ? `[${destination.host}]:${destination.port}`
     : `${destination.host}:${destination.port}`;
+}
+
+/**
+ * The lists' 403 text. The host and port are the client's own words back;
+ * the reason's text stays first for whoever matches it.
+ */
+export function refusalWords(
+  destination: { host: string; port: number },
+  reason: string,
+  unlisted: boolean,
+): string {
+  return unlisted
+    ? `egress denied: ${reason} (${describe(destination)})`
+    : `egress denied: ${reason}`;
 }
 
 /** A plain-text answer that ends its connection; `head` lines end in CRLF. */

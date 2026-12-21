@@ -18,6 +18,8 @@ import {
   createPostgresSchedulerStore,
   createPostgresSessionControl,
   createPostgresSessionReader,
+  createSessionUnitOfWorkWithoutSurface as createPostgresSessionUnitOfWork,
+  createPostgresWorkerPendingStore,
 } from "../index.ts";
 import * as schema from "../schema.ts";
 import {
@@ -37,6 +39,7 @@ import {
 import {
   confirmExecutionGone,
   launchSession,
+  planLaunchFor,
   TEST_QUEUE,
   waitingIds,
 } from "../testing/launches.ts";
@@ -46,8 +49,6 @@ import {
 } from "../testing/sessions.ts";
 import { testSessionCatalog } from "../testing/spec-pins.ts";
 import { reconcileExpiredLeases } from "./lease-reconcile.ts";
-import { createPostgresWorkerPendingStore } from "./pending-control.ts";
-import { createPostgresSessionUnitOfWork } from "./postgres-unit-of-work.ts";
 import { RESUME_LAUNCH_LIMIT } from "./resume-control.ts";
 
 const integration = testDatabaseUrl() ? describe : describe.skip;
@@ -130,7 +131,12 @@ integration(
         sessionBudget: { costUsd: 1_000, tokens: null },
       });
 
-    const newSession = (name: string) => newPartitionedSession(db, name);
+    // Planned to launch: only a session with such a plan is in the line.
+    const newSession = async (name: string) => {
+      const session = await newPartitionedSession(db, name);
+      await planLaunchFor(db, session.sessionId);
+      return session;
+    };
 
     async function claim(session: Session): Promise<Worker> {
       const { executionId, generation, nonce } = await launchSession(db, {

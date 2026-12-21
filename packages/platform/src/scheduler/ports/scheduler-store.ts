@@ -1,4 +1,11 @@
-import type { ExecutionBackend as ExecutionBackendKind } from "@werft-ai/contracts";
+import type {
+  ExecutionBackend as ExecutionBackendKind,
+  IsolationDecidedBy,
+  IsolationDeviation,
+  LaunchPlanOutcome,
+  SecurityLevel,
+  WorkerRuntime,
+} from "@werft-ai/contracts";
 import type {
   QueueOwnerKey,
   QueueSourceKey,
@@ -13,6 +20,7 @@ import type {
   ExecutionObservation,
   ExecutionRef,
   ExecutionResources,
+  InstalledIsolation,
   LaunchCredentialState,
   LaunchIntent,
 } from "./execution-backend.ts";
@@ -50,8 +58,12 @@ export type SchedulerPassPhase = (typeof SCHEDULER_PASS_PHASES)[number];
 /** One pass that ran under the lock, as the metrics count it. */
 export type SchedulerPassRecord = {
   durationMs: number;
-  /** `more`: it stopped launching at its time with sessions still in line. */
-  outcome: "completed" | "more";
+  /**
+   * `more`: it stopped launching at its time with sessions still in line.
+   * `failed`: `passFailed`, whichever else it did; the pass loop counts the
+   * same passes as failures.
+   */
+  outcome: "completed" | "more" | "failed";
   launches: number;
   /** Executions step 1 went through. */
   reconciled: number;
@@ -78,6 +90,13 @@ export type SchedulerDemand = {
    */
   handedOver?: number;
   /**
+   * Warm seats this pass could give: workers started ahead of any session.
+   * `planLaunches`' `personFirst` seats too, beside a handover's, and none
+   * is kept empty: with nobody a person waits on they go by the line. Left
+   * out, none; nothing starts a worker ahead yet, so no store says any.
+   */
+  warm?: number;
+  /**
    * The sessions in line that gave their slot up by a yield within
    * `SEAT_RULES.yieldEntrustMs` on the storage clock, counted in the whole
    * line and not only in `waiting`: `planLaunches`' `entrusted` seats. Left
@@ -89,7 +108,20 @@ export type SchedulerDemand = {
 /** What makes work long: a last turn that ran `turnSec`. */
 export type LongWorkTimes = { turnSec: number };
 
-export type ReserveLaunchInput = {
+/**
+ * What one launch is reserved with: the runtime it runs in, kept with it for
+ * every later build, or the open launch plan of its session, read inside the
+ * reservation, whose runtime it takes. Never both.
+ */
+export type ReserveLaunchRuntime =
+  | { runtime?: WorkerRuntime; launchPlan?: never }
+  | {
+      runtime?: never;
+      /** The installation the plan must have been made for. */
+      launchPlan: { installed: InstalledIsolation };
+    };
+
+export type ReserveLaunchInput = ReserveLaunchRuntime & {
   backend: ExecutionBackendKind;
   /** Already pinned by `ExecutionBackend.resolveImage`. */
   image: string;
@@ -116,6 +148,40 @@ export type ReserveLaunchInput = {
    */
   slotLimit: number;
 };
+
+/**
+ * A session waiting for a worker that has no open launch plan, or whose plan
+ * was made for other inputs than these.
+ */
+export type LaunchPlanCandidate = {
+  sessionId: string;
+  workspaceId: string | null;
+  agentId: string | null;
+  /** The agent row's level; null when the session has no agent. */
+  agentLevel: SecurityLevel | null;
+};
+
+/**
+ * What was decided for a candidate. `level` is the level asked for and
+ * `runtime` what is launched (null on a hold), so a standard agent on an
+ * installation without one reads `standard` and `default`.
+ */
+export type LaunchPlanRecord = LaunchPlanCandidate & {
+  /** The installation the decision was made for. */
+  installed: InstalledIsolation;
+  outcome: LaunchPlanOutcome;
+  level: SecurityLevel;
+  runtime: WorkerRuntime | null;
+  deviation: IsolationDeviation | null;
+  decidedBy: IsolationDecidedBy;
+};
+
+/**
+ * `written`: the session has a new open plan. `unchanged`: its open plan
+ * already says this. `skipped`: it is not waiting for a worker, or something
+ * else holds its row; no plan was written.
+ */
+export type LaunchPlanWrite = "written" | "unchanged" | "skipped";
 
 /**
  * A pinned image whose worker claimed under another combination than the
@@ -151,9 +217,22 @@ export type StoredLaunchIntent = Omit<
   | "launchSpec"
   | "issueBootstrapNonce"
   | "bootstrapCredentialState"
+  | "forPerson"
+  | "runtime"
 > & {
   image: string | null;
   resources: ExecutionResources | null;
+  /**
+   * The runtime the launch was reserved to run in; null on a launch reserved
+   * before it was kept, which runs in the standard one. Absent where a store
+   * does not read it.
+   */
+  runtime?: WorkerRuntime | null;
+  /**
+   * Whose share the launch was reserved for; null on a launch reserved
+   * before it was kept. Absent where a store does not read it.
+   */
+  queueOwner?: QueueOwnerKey | null;
 };
 
 /**
@@ -417,6 +496,17 @@ export type WorkspaceTtls = {
   stoppedTtlMs?: number;
   /** Absent: a paused session's workspace is never reclaimed. */
   pausedTtlMs?: number;
+  /**
+   * For an active session no worker serves, from when its row last changed:
+   * its worker leaving stamps it, so never earlier than that. Absent: its
+   * workspace is never reclaimed.
+   */
+  detachedTtlMs?: number;
+  /**
+   * How many such sessions one `filterRetainedSessions` lets through, picked
+   * at random; the others are retained until a later call. Absent: all.
+   */
+  detachedBatch?: number;
 };
 
 export type WorkspaceReclaimClaim =
@@ -432,6 +522,11 @@ export type PendingWorkspaceReclaim = {
 
 /** Where the drain of a claimed launch stands (`requestDrain`). */
 export type DrainState = {
+  /**
+   * Nothing was asked and nothing written (`replacementWaits`): the worker
+   * is left to capture and go by itself, and is handed turns as before.
+   */
+  awaitsCheckpoint: boolean;
   /**
    * The worker is not at a boundary yet: a turn on the session it serves is
    * still open, or it has not asked for its first input (still starting up).
@@ -467,7 +562,7 @@ export interface SchedulerStore {
     /** Left out, `SEAT_RULES`'s. */
     longWork?: LongWorkTimes;
     /**
-     * With any, or with any `SchedulerDemand.handedOver`, the sessions
+     * With any, or with any `SchedulerDemand.handedOver` or `warm`, the sessions
      * `planLaunches` gives a person's seat are read past `limit` too: of
      * each owner's source as many as `limit`, never fewer than this, those
      * a person waits on counted apart from those only long in line.
@@ -504,6 +599,22 @@ export interface SchedulerStore {
    */
   awaitsTakeover(sessionId: string): Promise<boolean>;
   workerImageRefusals(): Promise<WorkerImageRefusal[]>;
+  /**
+   * Up to `limit` sessions in line whose plan is missing or was made for
+   * other inputs than `installed` and the agent's level now, longest in line
+   * first. A plan that holds is also listed when `installed` has a standard
+   * runtime: a hold an earlier rule wrote, which the current rule would not.
+   */
+  sessionsToPlan(input: {
+    installed: InstalledIsolation;
+    limit: number;
+  }): Promise<LaunchPlanCandidate[]>;
+  /**
+   * Replaces the session's open launch plan with this one, unless it says the
+   * same already, and never for a session that is not waiting for a worker.
+   * The old plan is kept, marked as replaced.
+   */
+  recordLaunchPlan(plan: LaunchPlanRecord): Promise<LaunchPlanWrite>;
   /**
    * Stops a session no launchable image can resume before anything is
    * launched for it: `recovery_required` with the input's reason, as a
@@ -568,11 +679,14 @@ export interface SchedulerStore {
    * the turn however long it runs. Answered under the lock a worker's
    * next-input takes, so `busy: false` means no turn can start on it any
    * more. Null when the launch holds no binding, has given its slot back,
-   * or was asked to go.
+   * or was asked to go. With `uncoveredWaitMs`, a worker `replacementWaits`
+   * leaves alone is not asked (`awaitsCheckpoint`), judged under the same
+   * lock; left out or null, every worker is asked.
    */
   requestDrain(
     ref: ExecutionRef,
     deadlineMs: number | null,
+    uncoveredWaitMs?: number | null,
   ): Promise<DrainState | null>;
   /**
    * The replacement landed: the resource built from the intent is up. Clears
@@ -831,7 +945,10 @@ export interface SchedulerStore {
    * `claimWorkspaceReclaim` decides whether its workspace goes. A `paused`
    * session with a checkpoint is the same past `pausedTtlMs` from its
    * `paused_at`. Without `stoppedTtlMs` every stopped session is retained,
-   * and without `pausedTtlMs` every paused one.
+   * and without `pausedTtlMs` every paused one. An active session with a
+   * checkpoint and no worker is the same past `detachedTtlMs`, at most
+   * `detachedBatch` of them a call. However many ids: they travel as one
+   * parameter.
    */
   filterRetainedSessions(
     sessionIds: string[],
@@ -842,7 +959,9 @@ export interface SchedulerStore {
    * Decides, under the session's lock, whether this workspace may be removed.
    * `unclaimed`: nothing can come back to the session (closed, or no row), so
    * the removal needs no claim. `claimed`: a stopped session past its TTL, or
-   * a paused one past its TTL with a checkpoint its resume would restore;
+   * a paused one past its TTL with a checkpoint its resume would restore, or
+   * an active one no worker served for `detachedTtlMs` whose checkpoint
+   * covers its last turn and never failed a restore;
    * resume, an answer that would resume it and a parked turn's interrupt
    * refuse until `finishWorkspaceReclaim` settles the claim. Anything else —
    * resumed since, stopped or paused too recently, no restorable checkpoint,

@@ -1,4 +1,5 @@
 import {
+  CHANNEL_INTRODUCTION_DECISIONS,
   CONVERSATION_READ_LIST_LIMIT,
   CONVERSATION_READ_TOOL_RESULT_MAX_BYTES,
   CONVERSATION_THREAD_READ_MESSAGE_LIMIT,
@@ -8,6 +9,7 @@ import {
   type ConversationReadTool,
   type ConversationReadToolRefusal,
   type ConversationRuntimeId,
+  type ConversationTurnDecision,
   type ConversationTurnId,
   type ConversationTurnLeaseId,
   conversationDecisionTools,
@@ -17,6 +19,7 @@ import type {
   ConversationRepositoryRead,
   ConversationRepositoryReadRefusal,
 } from "@werft-ai/contracts/repository-reads";
+import { repositoryIdOf } from "../catalog/index.ts";
 import type { ConversationRuntimeTokenCaller } from "../ports/conversation-turn-queue.ts";
 import type { SessionViewer } from "../sessions/ports/session-share-store.ts";
 import type { SessionReader } from "../sessions/ports/session-unit-of-work.ts";
@@ -27,6 +30,7 @@ import type {
 import { maskSecrets } from "../text-checks.ts";
 import { type TopicTurnContexts, truncatePost } from "./context-assembler.ts";
 import type { ConversationRepositoryReads } from "./conversation-repository-reads.ts";
+import type { AgentRepositoriesOf } from "./conversation-tasks.ts";
 import type {
   ConversationReadToolStore,
   ConversationThreadMessage,
@@ -197,6 +201,11 @@ export function createConversationReadTools(deps: {
   events: Pick<SessionReader, "readEvents">;
   /** The agent's repository reads; absent, every one is refused. */
   repositories?: Pick<ConversationRepositoryReads, "call">;
+  /**
+   * What a task's drafted repository is looked up in before it is written;
+   * absent, it is written as the model gave it.
+   */
+  repositoriesOf?: AgentRepositoriesOf;
   now?: () => Date;
 }) {
   const now = deps.now ?? (() => new Date());
@@ -510,7 +519,8 @@ export function createConversationReadTools(deps: {
         decision: ConversationDecision;
       } & ConversationRuntimeTokenCaller,
     ): Promise<ConversationDecisionToolOutcome> {
-      const { decision, ...lease } = request;
+      const { decision: made, ...lease } = request;
+      let decision = made;
       const admitted = await deps.store.admit({
         ...lease,
         tool: decision.tool,
@@ -530,8 +540,11 @@ export function createConversationReadTools(deps: {
       // A person's turn with no Slack installation is a web input's. Every
       // tool of the requester's kind, whatever its runtime was handed: one it
       // was not handed it cannot call.
-      const allowed =
-        turn.requester.kind === "user" && turn.installationId === null
+      // An introduction's turn introduces or stays quiet, and no other turn
+      // introduces.
+      const allowed: readonly ConversationTurnDecision[] = turn.introduction
+        ? CHANNEL_INTRODUCTION_DECISIONS
+        : turn.requester.kind === "user" && turn.installationId === null
           ? WEB_INPUT_TURN_DECISIONS
           : conversationDecisionTools(
               turn.requester.kind,
@@ -540,6 +553,23 @@ export function createConversationReadTools(deps: {
             );
       if (!allowed.includes(decision.tool)) {
         return { outcome: "refused", reason: "tool_not_allowed" };
+      }
+      // A draft is written with the repository's id, so no [Start] is posted
+      // for one the agent cannot use. An agent with no list is not judged.
+      if (
+        (decision.tool === "spawn_task" || decision.tool === "propose_task") &&
+        decision.repository !== undefined &&
+        deps.repositoriesOf !== undefined
+      ) {
+        const usable = await deps.repositoriesOf(
+          turn.workspaceId,
+          turn.agentId,
+        );
+        const id = repositoryIdOf(decision.repository, usable);
+        if (id === null && usable.length > 0) {
+          return { outcome: "refused", reason: "unknown_repository" };
+        }
+        decision = { ...decision, repository: id ?? decision.repository };
       }
       // What a proposal says it rests on joins the turn's sources, as places
       // in the topic's own channel: a delete of one voids the turn below, and

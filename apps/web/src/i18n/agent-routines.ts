@@ -2,32 +2,37 @@ export const agentRoutinesKo = {
   "agent.tabs.routines": "정해진 시간 실행",
   "agent.routines.title": "정해진 시간 실행",
   "agent.routines.hint":
-    "정해진 시각마다 에이전트가 Slack 채널에서 할 일을 받아 새 세션을 엽니다. 에이전트를 볼 수 있는 사람은 모두 봅니다. 만들기는 이 에이전트의 관리자가, 멈춤·다시 켜기·지우기는 관리자와 만든 사람이 합니다.",
+    "정해진 시각마다 에이전트가 Slack 채널에서 할 일을 받아 새 세션을 엽니다. 만들기는 이 에이전트의 관리자가 합니다. 멈춤은 관리자, 만든 사람, 그 채널에서 일을 시킬 수 있는 사람이, 다시 켜기와 지우기는 관리자와 만든 사람이 합니다.",
   "agent.routines.counts":
     "이 에이전트에 켜진 정해진 시간 실행 {on}개, 하루 예상 {runs}번",
-  "agent.routines.create": "만들기",
+  "agent.routines.create": "새 루틴",
   "agent.routines.loading": "정해진 시간 실행을 불러오는 중",
   "agent.routines.empty": "정해진 시간 실행이 없습니다",
   "agent.routines.emptyManager":
-    "[만들기]로 에이전트가 정해진 시각마다 Slack 채널에서 할 일을 정하세요.",
+    "[새 루틴]으로 에이전트가 정해진 시각마다 Slack 채널에서 할 일을 정하세요.",
   "agent.routines.emptyReader": "이 에이전트의 관리자가 만듭니다.",
-  "agent.routines.column.name": "이름",
+  "agent.routines.column.name": "루틴",
+  "agent.routines.column.kind": "종류",
   "agent.routines.column.schedule": "일정",
-  "agent.routines.column.next": "다음 실행",
+  "agent.routines.column.next": "다음",
   "agent.routines.column.state": "상태",
-  "agent.routines.column.place": "결과 자리",
+  "agent.routines.column.place": "보고하는 곳",
   "agent.routines.column.maker": "만든 사람",
-  "agent.routines.column.actions": "동작",
+  "agent.routines.kind.task": "일정",
+  "agent.routines.kind.look_around": "둘러보기",
+  "agent.routines.open": "{name} 열기",
   "agent.routines.state.on": "켜짐",
   "agent.routines.state.paused": "멈춤",
+  "agent.routines.state.ended": "끝남",
+  "agent.routines.detail.ended":
+    "한 번짜리 실행은 끝났습니다. 다시 하려면 새로 만드세요.",
   "agent.routines.state.unknown": "알 수 없음",
   "agent.routines.paused.person": "사람이 멈췄습니다.",
   "agent.routines.paused.misses": "회차가 이어서 돌지 못해 스스로 멈췄습니다.",
-  "agent.routines.next.none": "돌지 않음",
+  "agent.routines.next.none": "—",
   "agent.routines.place.channel": "{channel}, 회차마다 새 스레드",
   "agent.routines.place.thread": "{channel}의 한 스레드",
   "agent.routines.maker.unknown": "알 수 없음",
-  "agent.routines.madeBy": "만든 사람 {name}",
   "agent.routines.schedule.once": "{date} {time} 한 번",
   "agent.routines.schedule.daily": "매일 {time}",
   "agent.routines.schedule.weekdays": "평일 {time}",
@@ -37,13 +42,10 @@ export const agentRoutinesKo = {
   "agent.routines.schedule.unknown": "알 수 없는 일정",
   "agent.routines.schedule.zone": "{schedule} ({zone})",
   "agent.routines.pause": "멈춤",
-  "agent.routines.pauseOf": "{name} 멈춤",
   "agent.routines.resume": "다시 켜기",
-  "agent.routines.resumeOf": "{name} 다시 켜기",
   "agent.routines.delete": "지우기",
-  "agent.routines.deleteOf": "{name} 지우기",
+  "agent.routines.deleteRow": "이 루틴 지우기",
   "agent.routines.runs": "회차 기록",
-  "agent.routines.runsOf": "{name} 회차 기록",
   "agent.routines.paused": "멈췄습니다.",
   "agent.routines.alreadyPaused": "이미 멈춰 있었습니다.",
   "agent.routines.resumed": "다시 켰습니다. 다음 시각부터 돕니다.",
@@ -53,6 +55,8 @@ export const agentRoutinesKo = {
   "agent.routines.deleteTitle": "{name} 지우기",
   "agent.routines.deleteConsequence":
     "더는 회차를 열지 않고 목록에서 빠집니다. 회차 기록은 남고, 이미 열린 회차는 이어 갑니다. 되돌릴 수 없습니다.",
+  "agent.routines.refused.not_channel_member":
+    "이 비공개 채널에 있는 사람만 여기에 루틴을 만들거나 다시 켤 수 있습니다.",
   "agent.routines.refused.no_run_left":
     "한 번 도는 일정의 시각이 이미 지났습니다.",
   "agent.routines.refused.binding_not_channel":
@@ -64,7 +68,13 @@ export const agentRoutinesKo = {
   "agent.routines.detail.instructions": "할 일",
   "agent.routines.detail.instructionsHidden":
     "이 에이전트를 읽을 수 있는 사람만 할 일을 봅니다.",
-  "agent.routines.detail.close": "닫기",
+  "agent.routines.detail.readOnly": "읽기만 합니다",
+  "agent.routines.detail.nextRun": "다음 회차",
+  "agent.routines.detail.pausedWhy": "멈춘 까닭",
+  "agent.routines.detail.runsAbout.look_around":
+    "빈손인 회차는 채널에 글을 올리지 않고 여기에만 남습니다.",
+  "agent.routines.detail.runsAbout.task":
+    "정해진 시각마다 도는 회차와 그 결과가 여기에 남습니다.",
   "agent.routines.detail.loading": "회차 기록을 불러오는 중",
   "agent.routines.detail.empty": "아직 회차가 없습니다",
   "agent.routines.detail.more": "더 보기",
@@ -83,12 +93,19 @@ export const agentRoutinesKo = {
   "agent.routines.run.reason.failed": "회차가 실패했습니다",
   "agent.routines.run.reason.agent_stopped": "에이전트가 정지되어 있었습니다",
   "agent.routines.run.reason.no_agent_admin": "에이전트에 관리자가 없었습니다",
-  "agent.routines.run.reason.place_unreachable": "채널에 닿지 못했습니다",
+  "agent.routines.run.reason.place_unreachable":
+    "채널이나 스레드에 닿지 못했습니다",
   "agent.routines.run.reason.thread_work_stopped":
     "스레드의 세션이 멈춰 있었습니다",
-  "agent.routines.run.reason.budget_refused": "팀 예산이 모자랐습니다",
+  "agent.routines.run.reason.budget_refused": "에이전트 예산이 모자랐습니다",
   "agent.routines.run.reason.membership_unconfirmed":
     "봇이 채널에 있는지 확인하지 못했습니다",
+  "agent.routines.run.pausedForInput":
+    "승인이나 답을 기다리며 멈췄습니다. 에이전트 관리자가 답하면 이어 갑니다.",
+  "agent.routines.run.skippedBehindInput":
+    "그때 세션이 승인이나 답을 기다리며 멈춰 있었습니다.",
+  "agent.routines.run.pausedForTokens":
+    "토큰을 많이 써서 멈췄습니다. 스레드에 한 줄 남기면 이어 갑니다.",
   "agent.routines.run.openSession": "세션 열기",
   "agent.routines.form.title": "정해진 시간 실행 만들기",
   "agent.routines.form.hint":
@@ -121,6 +138,7 @@ export const agentRoutinesKo = {
     "비워 두면 정하지 않습니다. 넣으면 회차가 이 수를 넘겼을 때 하던 턴을 마치고 멈추고, 스레드에 한 줄 남기면 이어 갑니다.",
   "agent.routines.form.start": "시작",
   "agent.routines.form.needName": "이름을 넣으세요.",
+  "agent.routines.form.nameTooLong": "이름은 {max}자까지입니다.",
   "agent.routines.form.needInstructions": "할 일을 넣으세요.",
   "agent.routines.form.instructionsTooLong": "할 일은 {max}KB까지입니다.",
   "agent.routines.form.needDate": "날짜를 고르세요.",
@@ -130,39 +148,45 @@ export const agentRoutinesKo = {
   "agent.routines.form.badHours": "1 이상의 정수를 넣으세요.",
   "agent.routines.form.needChannel": "채널을 고르세요.",
   "agent.routines.form.badTokenMax": "1 이상의 정수를 넣거나 비워 두세요.",
+  "agent.routines.form.tokenMaxTooBig": "{max} 이하의 정수를 넣으세요.",
 } as const;
 
 export const agentRoutinesEn: Record<keyof typeof agentRoutinesKo, string> = {
   "agent.tabs.routines": "Scheduled runs",
   "agent.routines.title": "Scheduled runs",
   "agent.routines.hint":
-    "At each scheduled time the agent is given its task in a Slack channel and opens a new session. Everyone who can see the agent sees them. The agent's managers create them; managers and the person who created one pause, turn on again and delete it.",
+    "At each scheduled time the agent is given its task in a Slack channel and opens a new session. The agent's managers create them. Managers, the person who created one and anyone who may start work in its channel pause it; managers and the person who created it turn it on again and delete it.",
   "agent.routines.counts":
     "Turned on for this agent: {on}. Expected runs a day: {runs}.",
-  "agent.routines.create": "Create",
+  "agent.routines.create": "New routine",
   "agent.routines.loading": "Loading scheduled runs",
   "agent.routines.empty": "No scheduled runs",
   "agent.routines.emptyManager":
-    "Use Create to give the agent a task in a Slack channel at set times.",
+    "Use New routine to give the agent a task in a Slack channel at set times.",
   "agent.routines.emptyReader": "The agent's managers create them.",
-  "agent.routines.column.name": "Name",
+  "agent.routines.column.name": "Routine",
+  "agent.routines.column.kind": "Kind",
   "agent.routines.column.schedule": "Schedule",
-  "agent.routines.column.next": "Next run",
-  "agent.routines.column.state": "State",
-  "agent.routines.column.place": "Posts to",
+  "agent.routines.column.next": "Next",
+  "agent.routines.column.state": "Status",
+  "agent.routines.column.place": "Reports to",
   "agent.routines.column.maker": "Created by",
-  "agent.routines.column.actions": "Actions",
+  "agent.routines.kind.task": "Scheduled",
+  "agent.routines.kind.look_around": "Look-around",
+  "agent.routines.open": "Open {name}",
   "agent.routines.state.on": "On",
   "agent.routines.state.paused": "Paused",
+  "agent.routines.state.ended": "Ended",
+  "agent.routines.detail.ended":
+    "This one-time run is over. To run it again, make a new one.",
   "agent.routines.state.unknown": "Unknown",
   "agent.routines.paused.person": "Paused by a person.",
   "agent.routines.paused.misses":
     "Paused itself after runs in a row could not run.",
-  "agent.routines.next.none": "Not running",
+  "agent.routines.next.none": "—",
   "agent.routines.place.channel": "{channel}, a new thread each run",
   "agent.routines.place.thread": "A thread in {channel}",
   "agent.routines.maker.unknown": "Unknown",
-  "agent.routines.madeBy": "Created by {name}",
   "agent.routines.schedule.once": "Once on {date} at {time}",
   "agent.routines.schedule.daily": "Every day at {time}",
   "agent.routines.schedule.weekdays": "Weekdays at {time}",
@@ -173,13 +197,10 @@ export const agentRoutinesEn: Record<keyof typeof agentRoutinesKo, string> = {
   "agent.routines.schedule.unknown": "Unknown schedule",
   "agent.routines.schedule.zone": "{schedule} ({zone})",
   "agent.routines.pause": "Pause",
-  "agent.routines.pauseOf": "Pause {name}",
   "agent.routines.resume": "Turn on again",
-  "agent.routines.resumeOf": "Turn {name} on again",
   "agent.routines.delete": "Delete",
-  "agent.routines.deleteOf": "Delete {name}",
+  "agent.routines.deleteRow": "Delete this routine",
   "agent.routines.runs": "Runs",
-  "agent.routines.runsOf": "Runs of {name}",
   "agent.routines.paused": "Paused.",
   "agent.routines.alreadyPaused": "It was paused already.",
   "agent.routines.resumed": "On again. It runs from its next scheduled time.",
@@ -189,6 +210,8 @@ export const agentRoutinesEn: Record<keyof typeof agentRoutinesKo, string> = {
   "agent.routines.deleteTitle": "Delete {name}",
   "agent.routines.deleteConsequence":
     "It opens no more runs and leaves the list. Its runs stay on record, and a run already open goes on. This cannot be undone.",
+  "agent.routines.refused.not_channel_member":
+    "Only someone in this private channel can make a routine here or turn theirs on again.",
   "agent.routines.refused.no_run_left":
     "The time of this one-time schedule has passed.",
   "agent.routines.refused.binding_not_channel":
@@ -201,7 +224,13 @@ export const agentRoutinesEn: Record<keyof typeof agentRoutinesKo, string> = {
   "agent.routines.detail.instructions": "Task",
   "agent.routines.detail.instructionsHidden":
     "Only people who can read this agent see the task.",
-  "agent.routines.detail.close": "Close",
+  "agent.routines.detail.readOnly": "Read-only",
+  "agent.routines.detail.nextRun": "Next run",
+  "agent.routines.detail.pausedWhy": "Paused because",
+  "agent.routines.detail.runsAbout.look_around":
+    "A run that finds nothing posts nothing and is recorded here only.",
+  "agent.routines.detail.runsAbout.task":
+    "The runs of each scheduled time and how they went are recorded here.",
   "agent.routines.detail.loading": "Loading runs",
   "agent.routines.detail.empty": "No runs yet",
   "agent.routines.detail.more": "Show more",
@@ -221,12 +250,18 @@ export const agentRoutinesEn: Record<keyof typeof agentRoutinesKo, string> = {
   "agent.routines.run.reason.agent_stopped": "The agent was stopped",
   "agent.routines.run.reason.no_agent_admin": "The agent had no manager",
   "agent.routines.run.reason.place_unreachable":
-    "The channel could not be reached",
+    "The channel or thread could not be reached",
   "agent.routines.run.reason.thread_work_stopped":
     "The thread's session was stopped",
-  "agent.routines.run.reason.budget_refused": "The team budget ran short",
+  "agent.routines.run.reason.budget_refused": "The agent's budget ran short",
   "agent.routines.run.reason.membership_unconfirmed":
     "Could not confirm the bot is in the channel",
+  "agent.routines.run.pausedForInput":
+    "Paused to wait for an approval or an answer. It goes on once an agent admin answers.",
+  "agent.routines.run.skippedBehindInput":
+    "At that time the session was paused to wait for an approval or an answer.",
+  "agent.routines.run.pausedForTokens":
+    "Paused because it used a lot of tokens. A line in the thread carries it on.",
   "agent.routines.run.openSession": "Open session",
   "agent.routines.form.title": "Create a scheduled run",
   "agent.routines.form.hint":
@@ -259,6 +294,7 @@ export const agentRoutinesEn: Record<keyof typeof agentRoutinesKo, string> = {
     "Leave it empty to set none. When a run goes past it, the run finishes its turn and pauses; a line in the thread carries it on.",
   "agent.routines.form.start": "Start",
   "agent.routines.form.needName": "Enter a name.",
+  "agent.routines.form.nameTooLong": "The name is {max} characters at most.",
   "agent.routines.form.needInstructions": "Enter the task.",
   "agent.routines.form.instructionsTooLong":
     "The task can be at most {max} KB.",
@@ -270,39 +306,45 @@ export const agentRoutinesEn: Record<keyof typeof agentRoutinesKo, string> = {
   "agent.routines.form.needChannel": "Choose a channel.",
   "agent.routines.form.badTokenMax":
     "Enter a whole number of 1 or more, or leave it empty.",
+  "agent.routines.form.tokenMaxTooBig": "Enter a whole number up to {max}.",
 };
 
 export const agentRoutinesJa: Record<keyof typeof agentRoutinesKo, string> = {
   "agent.tabs.routines": "定期実行",
   "agent.routines.title": "定期実行",
   "agent.routines.hint":
-    "決めた時刻ごとに、エージェントが Slack チャンネルでタスクを受け取り新しいセッションを開きます。エージェントを見られる人は全員見られます。作成はこのエージェントの管理者が、停止・再開・削除は管理者と作成した人が行います。",
+    "決めた時刻ごとに、エージェントが Slack チャンネルでタスクを受け取り新しいセッションを開きます。作成はこのエージェントの管理者が行います。停止は管理者、作成した人、そのチャンネルで作業を依頼できる人が、再開と削除は管理者と作成した人が行います。",
   "agent.routines.counts":
     "このエージェントで有効な定期実行 {on}件、1日の予定 {runs}回",
-  "agent.routines.create": "作成",
+  "agent.routines.create": "新しいルーティン",
   "agent.routines.loading": "定期実行を読み込み中",
   "agent.routines.empty": "定期実行はありません",
   "agent.routines.emptyManager":
-    "[作成] で、決めた時刻ごとにエージェントが Slack チャンネルで行うタスクを設定します。",
+    "[新しいルーティン] で、決めた時刻ごとにエージェントが Slack チャンネルで行うタスクを設定します。",
   "agent.routines.emptyReader": "このエージェントの管理者が作成します。",
-  "agent.routines.column.name": "名前",
+  "agent.routines.column.name": "ルーティン",
+  "agent.routines.column.kind": "種類",
   "agent.routines.column.schedule": "スケジュール",
-  "agent.routines.column.next": "次の実行",
+  "agent.routines.column.next": "次回",
   "agent.routines.column.state": "状態",
-  "agent.routines.column.place": "投稿先",
+  "agent.routines.column.place": "報告先",
   "agent.routines.column.maker": "作成者",
-  "agent.routines.column.actions": "操作",
+  "agent.routines.kind.task": "定期",
+  "agent.routines.kind.look_around": "見回り",
+  "agent.routines.open": "{name} を開く",
   "agent.routines.state.on": "有効",
   "agent.routines.state.paused": "停止中",
+  "agent.routines.state.ended": "終了",
+  "agent.routines.detail.ended":
+    "1回だけの実行は終わりました。もう一度実行するには、新しく作成してください。",
   "agent.routines.state.unknown": "不明",
   "agent.routines.paused.person": "人が停止しました。",
   "agent.routines.paused.misses":
     "実行できない回が続いたため自動で停止しました。",
-  "agent.routines.next.none": "実行しない",
+  "agent.routines.next.none": "—",
   "agent.routines.place.channel": "{channel}、回ごとに新しいスレッド",
   "agent.routines.place.thread": "{channel} のスレッド",
   "agent.routines.maker.unknown": "不明",
-  "agent.routines.madeBy": "作成者 {name}",
   "agent.routines.schedule.once": "{date} {time} に1回",
   "agent.routines.schedule.daily": "毎日 {time}",
   "agent.routines.schedule.weekdays": "平日 {time}",
@@ -312,13 +354,10 @@ export const agentRoutinesJa: Record<keyof typeof agentRoutinesKo, string> = {
   "agent.routines.schedule.unknown": "不明なスケジュール",
   "agent.routines.schedule.zone": "{schedule}（{zone}）",
   "agent.routines.pause": "停止",
-  "agent.routines.pauseOf": "{name} を停止",
   "agent.routines.resume": "再開",
-  "agent.routines.resumeOf": "{name} を再開",
   "agent.routines.delete": "削除",
-  "agent.routines.deleteOf": "{name} を削除",
+  "agent.routines.deleteRow": "このルーティンを削除",
   "agent.routines.runs": "実行記録",
-  "agent.routines.runsOf": "{name} の実行記録",
   "agent.routines.paused": "停止しました。",
   "agent.routines.alreadyPaused": "すでに停止していました。",
   "agent.routines.resumed": "再開しました。次の予定時刻から実行します。",
@@ -328,6 +367,8 @@ export const agentRoutinesJa: Record<keyof typeof agentRoutinesKo, string> = {
   "agent.routines.deleteTitle": "{name} を削除",
   "agent.routines.deleteConsequence":
     "これ以上実行を開かず、一覧から消えます。実行記録は残り、すでに開いている回は続きます。元に戻せません。",
+  "agent.routines.refused.not_channel_member":
+    "この非公開チャンネルに参加している人だけが、ここでルーティンを作成したり再開したりできます。",
   "agent.routines.refused.no_run_left":
     "1回だけのスケジュールの時刻はすでに過ぎています。",
   "agent.routines.refused.binding_not_channel":
@@ -340,7 +381,13 @@ export const agentRoutinesJa: Record<keyof typeof agentRoutinesKo, string> = {
   "agent.routines.detail.instructions": "タスク",
   "agent.routines.detail.instructionsHidden":
     "このエージェントを読める人だけがタスクを見られます。",
-  "agent.routines.detail.close": "閉じる",
+  "agent.routines.detail.readOnly": "読み取りのみ",
+  "agent.routines.detail.nextRun": "次回の実行",
+  "agent.routines.detail.pausedWhy": "停止の理由",
+  "agent.routines.detail.runsAbout.look_around":
+    "何も見つからなかった実行はチャンネルに投稿せず、ここにのみ記録されます。",
+  "agent.routines.detail.runsAbout.task":
+    "決めた時刻ごとの実行とその結果がここに記録されます。",
   "agent.routines.detail.loading": "実行記録を読み込み中",
   "agent.routines.detail.empty": "まだ実行はありません",
   "agent.routines.detail.more": "さらに表示",
@@ -359,12 +406,20 @@ export const agentRoutinesJa: Record<keyof typeof agentRoutinesKo, string> = {
   "agent.routines.run.reason.agent_stopped": "エージェントが停止していました",
   "agent.routines.run.reason.no_agent_admin":
     "エージェントに管理者がいませんでした",
-  "agent.routines.run.reason.place_unreachable": "チャンネルに届きませんでした",
+  "agent.routines.run.reason.place_unreachable":
+    "チャンネルかスレッドに届きませんでした",
   "agent.routines.run.reason.thread_work_stopped":
     "スレッドのセッションが止まっていました",
-  "agent.routines.run.reason.budget_refused": "チーム予算が足りませんでした",
+  "agent.routines.run.reason.budget_refused":
+    "エージェントの予算が足りませんでした",
   "agent.routines.run.reason.membership_unconfirmed":
     "ボットがチャンネルにいるか確認できませんでした",
+  "agent.routines.run.pausedForInput":
+    "承認または回答を待って止まりました。エージェントの管理者が答えると続きます。",
+  "agent.routines.run.skippedBehindInput":
+    "そのとき、セッションは承認または回答を待って止まっていました。",
+  "agent.routines.run.pausedForTokens":
+    "トークンを多く使ったため止まりました。スレッドに一言書くと続きます。",
   "agent.routines.run.openSession": "セッションを開く",
   "agent.routines.form.title": "定期実行を作成",
   "agent.routines.form.hint":
@@ -397,6 +452,7 @@ export const agentRoutinesJa: Record<keyof typeof agentRoutinesKo, string> = {
     "空欄なら設定しません。入れると、回がこの数を超えたとき実行中のターンを終えて止まり、スレッドに一言書くと続きます。",
   "agent.routines.form.start": "開始",
   "agent.routines.form.needName": "名前を入力してください。",
+  "agent.routines.form.nameTooLong": "名前は{max}文字までです。",
   "agent.routines.form.needInstructions": "タスクを入力してください。",
   "agent.routines.form.instructionsTooLong": "タスクは {max}KB までです。",
   "agent.routines.form.needDate": "日付を選んでください。",
@@ -407,4 +463,5 @@ export const agentRoutinesJa: Record<keyof typeof agentRoutinesKo, string> = {
   "agent.routines.form.needChannel": "チャンネルを選んでください。",
   "agent.routines.form.badTokenMax":
     "1以上の整数を入力するか、空欄にしてください。",
+  "agent.routines.form.tokenMaxTooBig": "{max}以下の整数を入力してください。",
 };

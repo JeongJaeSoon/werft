@@ -1,0 +1,190 @@
+import { ROOTED_REQUESTER_METHODS } from "@werft-ai/contracts";
+import { and, eq, isNull, lt, ne, or, type SQL, sql } from "drizzle-orm";
+import type { Database } from "../queries.ts";
+import { routineRuns, routines, turns } from "../schema.ts";
+
+/**
+ * A person's turn is the person's, and a missing or unknown kind names
+ * nothing. The agent's own turn is not on the list: it is judged by the input
+ * that caused it (see `causeOfTurn`), never by its own kind.
+ */
+const ROUTINE_NAMING_REQUESTER_KINDS = new Set<string>([
+  "routine",
+  "api_key",
+  "slack_bot",
+]);
+
+const ROOTED_METHODS_SQL = [...ROOTED_REQUESTER_METHODS]
+  .map((method) => `'${method}'`)
+  .join(", ");
+
+export type RoutineOfTurn =
+  | { routine_id: string; routine_run_id: string }
+  | { routine_id?: undefined; routine_run_id?: undefined };
+
+/** The input a turn carries on: its requester, and the turn's own sequence. */
+export type TurnCause = {
+  kind: string | null;
+  id: string | null;
+  sequence: number;
+};
+
+const objectOf = (value: unknown): Record<string, unknown> | null =>
+  value !== null && typeof value === "object" && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : null;
+
+/**
+ * What caused a turn, for the work it does to be judged as that input's. A
+ * turn someone sent is its own cause. A follow-up of a push or a wait names
+ * the requester it carries on. The agent's own turn otherwise carries on the
+ * last input before it that was not the agent's own: a person's word, a
+ * routine's run. Null when the turn is not found or nothing came before the
+ * agent's turn.
+ */
+export async function causeOfTurn(
+  db: Database,
+  input: { sessionId: string; turn: { sequence: number } | { id: number } },
+): Promise<TurnCause | null> {
+  const [asked] = await db
+    .select({
+      sequence: turns.sequence,
+      requesterKind: turns.requesterKind,
+      requesterId: turns.requesterId,
+      requesterAuth: turns.requesterAuth,
+    })
+    .from(turns)
+    .where(
+      and(
+        eq(turns.sessionId, input.sessionId),
+        "id" in input.turn
+          ? eq(turns.id, input.turn.id)
+          : eq(turns.sequence, input.turn.sequence),
+      ),
+    )
+    .limit(1);
+  if (asked === undefined) return null;
+  const auth = objectOf(asked.requesterAuth);
+  const root = ROOTED_REQUESTER_METHODS.has(auth?.method)
+    ? objectOf(auth?.root)
+    : null;
+  if (
+    root !== null &&
+    typeof root.requester_kind === "string" &&
+    root.requester_kind !== "agent"
+  ) {
+    return {
+      kind: root.requester_kind,
+      id: typeof root.requester_id === "string" ? root.requester_id : null,
+      sequence: asked.sequence,
+    };
+  }
+  if (asked.requesterKind !== "agent") {
+    return {
+      kind: asked.requesterKind,
+      id: asked.requesterId,
+      sequence: asked.sequence,
+    };
+  }
+  const [before] = await db
+    .select({
+      sequence: turns.sequence,
+      requesterKind: turns.requesterKind,
+      requesterId: turns.requesterId,
+    })
+    .from(turns)
+    .where(
+      and(
+        eq(turns.sessionId, input.sessionId),
+        lt(turns.sequence, asked.sequence),
+        or(isNull(turns.requesterKind), ne(turns.requesterKind, "agent")),
+      ),
+    )
+    .orderBy(sql`${turns.sequence} DESC`)
+    .limit(1);
+  return before === undefined
+    ? null
+    : {
+        kind: before.requesterKind,
+        id: before.requesterId,
+        sequence: before.sequence,
+      };
+}
+
+/**
+ * In SQL: whether the turn at `sequence` of the session is, or carries on,
+ * work of one of the agent's routines. The answer `causeOfTurn` gives: a
+ * follow-up's root, else the last input at or before the turn that was not
+ * the agent's own.
+ */
+export const turnCarriesRoutine = (
+  sessionId: SQL,
+  sequence: SQL,
+  agentId: SQL,
+) => sql`EXISTS (
+  SELECT 1 FROM ${routines} cause_routine
+  WHERE cause_routine.agent_id = ${agentId}
+    AND cause_routine.id::text = COALESCE((
+      SELECT CASE
+        WHEN rooted.requester_auth->>'method' IN (${sql.raw(ROOTED_METHODS_SQL)})
+          AND rooted.requester_auth->'root'->>'requester_kind' <> 'agent'
+        THEN CASE WHEN rooted.requester_auth->'root'->>'requester_kind' = 'routine'
+          THEN rooted.requester_auth->'root'->>'requester_id' ELSE '' END
+        END
+      FROM ${turns} rooted
+      WHERE rooted.session_id = ${sessionId} AND rooted.sequence = ${sequence}
+    ), (
+      SELECT CASE WHEN last_input.requester_kind = 'routine'
+        THEN last_input.requester_id END
+      FROM ${turns} last_input
+      WHERE last_input.session_id = ${sessionId}
+        AND last_input.sequence <= ${sequence}
+        AND last_input.requester_kind IS DISTINCT FROM 'agent'
+      ORDER BY last_input.sequence DESC LIMIT 1)))`;
+
+/**
+ * The routine run a turn belongs to, for a record of what the turn did to
+ * name: the agent's latest run on the session at or before the input that
+ * caused the turn. Nothing when the turn is not found, when no run of this
+ * agent's routines began by then, or when the input's requester kind is not
+ * in ROUTINE_NAMING_REQUESTER_KINDS. The agent's own turn after a person's
+ * word names none; after a routine's run, that routine.
+ */
+export async function routineOfTurn(
+  db: Database,
+  input: { sessionId: string; agentId: string | null } & (
+    | { turn: { sequence: number } | { id: number } }
+    | { cause: TurnCause | null }
+  ),
+): Promise<RoutineOfTurn> {
+  if (input.agentId === null) return {};
+  const cause = "cause" in input ? input.cause : await causeOfTurn(db, input);
+  if (cause === null || !ROUTINE_NAMING_REQUESTER_KINDS.has(cause.kind ?? "")) {
+    return {};
+  }
+  const runs = await db
+    .select({
+      id: routineRuns.id,
+      routineId: routineRuns.routineId,
+      turnSequence: routineRuns.turnSequence,
+    })
+    .from(routineRuns)
+    .innerJoin(routines, eq(routines.id, routineRuns.routineId))
+    .where(
+      and(
+        eq(routineRuns.sessionId, input.sessionId),
+        eq(routines.agentId, input.agentId),
+      ),
+    )
+    .orderBy(sql`${routineRuns.turnSequence} DESC NULLS LAST`);
+  // A routine's own turn names the routine that asked for it.
+  const run = runs.find(
+    (r) =>
+      r.turnSequence !== null &&
+      r.turnSequence <= cause.sequence &&
+      (cause.kind !== "routine" || r.routineId === cause.id),
+  );
+  return run === undefined
+    ? {}
+    : { routine_id: run.routineId, routine_run_id: run.id };
+}

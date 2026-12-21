@@ -1,6 +1,7 @@
 import {
   KubernetesClient,
   kubernetesConnectionFromEnv,
+  memoryRequestOf,
   type Node,
   type Toleration,
 } from "@werft-ai/execution-kubernetes";
@@ -35,6 +36,8 @@ export function nodeCapacityCheckFor(
   environment: { [key: string]: string | undefined },
   execution: SchedulerExecution,
   resources: { memoryBytes: number },
+  /** Replaces the cluster read; tests only. */
+  readNodes?: (selector: Record<string, string>) => Promise<Node[]>,
 ):
   | ((logger: Pick<PassLoopLogger, "info" | "warn">) => Promise<void>)
   | undefined {
@@ -43,14 +46,16 @@ export function nodeCapacityCheckFor(
   const { kubernetes } = execution;
   return (logger) =>
     checkNodeCapacity({
-      listNodes: async (selector) =>
-        new KubernetesClient(await kubernetesConnectionFromEnv(environment), {
-          timeoutMs: kubernetes.requestTimeoutMs,
-        }).listNodes(selector),
+      listNodes:
+        readNodes ??
+        (async (selector) =>
+          new KubernetesClient(await kubernetesConnectionFromEnv(environment), {
+            timeoutMs: kubernetes.requestTimeoutMs,
+          }).listNodes(selector)),
       logger,
       nodeSelector: kubernetes.nodeSelector,
       tolerations: kubernetes.tolerations,
-      workerMemoryBytes: resources.memoryBytes,
+      workerMemoryBytes: memoryRequestOf(kubernetes, resources.memoryBytes),
     });
 }
 
@@ -116,8 +121,8 @@ function takesWorkers(node: Node, tolerations: Toleration[]): boolean {
 
 /**
  * Once at scheduler startup: warns for each node worker Pods may land on
- * whose allocatable memory holds fewer than two workers, since worker
- * requests equal limits and a third session there waits for room. Only
+ * whose allocatable memory holds fewer than two workers' memory requests,
+ * since a third session there waits for room. Only
  * advice: a read that fails is logged and skipped, and nothing stops.
  */
 export async function checkNodeCapacity(input: {
@@ -170,7 +175,7 @@ export async function checkNodeCapacity(input: {
   );
   for (const { node, bytes, workers } of small) {
     logger.warn(
-      `Node holds fewer than ${MIN_WORKERS_PER_NODE} workers: worker Pods request their whole memory limit (worker.memoryMb), so further sessions on it wait for room; lower worker.memoryMb or add a larger node`,
+      `Node holds fewer than ${MIN_WORKERS_PER_NODE} workers: each worker Pod requests worker_memory_mb (worker.memoryRequestMb, else worker.memoryMb), so further sessions on it wait for room; lower that request or add a larger node`,
       {
         node,
         allocatable_mib: Math.floor((bytes ?? 0) / 2 ** 20),

@@ -149,6 +149,7 @@ integration("a forward token's first questions on PostgreSQL", () => {
       read: createPostgresEgressForwardRead(asDb()),
       binding: createPostgresEgressForwardBinding(asDb()),
       mark: createPostgresEgressForwardMark(asDb()),
+      recordAccess: async () => {},
       revoked: (move) => moves.push(move),
       credentialRoute: async () => false,
       credentialHosts: async () => [],

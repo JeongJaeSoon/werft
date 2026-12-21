@@ -8,6 +8,7 @@ import {
   githubMcpTools,
   githubPolicySourceOf,
   parseRequestId,
+  type ReceiptActor,
   storedAgentGitHubSchema,
 } from "@werft-ai/contracts";
 import type {
@@ -21,6 +22,8 @@ import {
   agentGitHubSettings,
   agentReleases,
   agents,
+  routineRuns,
+  routines,
   sessions,
   turns,
 } from "../schema.ts";
@@ -35,6 +38,11 @@ import {
   githubPolicyOfRow,
   workspaceFeatureCeiling,
 } from "./github-settings.ts";
+import {
+  causeOfTurn,
+  routineOfTurn,
+  type TurnCause,
+} from "./routine-of-turn.ts";
 
 /**
  * The built-in `github` server of a claimed session. A `release` session gets
@@ -94,9 +102,110 @@ async function ceilingFor(
   }
 }
 
+const personActor = (userId: string, agentId: string): ReceiptActor => ({
+  principal: { kind: "user", id: userId },
+  actor_user_id: userId,
+  agent_id: agentId,
+});
+
+/**
+ * A session a routine opened names no person: it acts as the routine's
+ * installation, for its agent, as its create_session receipt does. A turn a
+ * person sent there is that person's, as in a session they started. Null in a
+ * session no routine of the agent ran on.
+ */
+async function routineSessionActorOf(
+  db: Database,
+  sessionId: string,
+  personTurnUserId: string | null,
+  agentId: string,
+): Promise<ReceiptActor | null> {
+  // routine_runs_session_idx keeps this to the session's own runs.
+  const [run] = await db
+    .select({ installationId: routines.installationId })
+    .from(routineRuns)
+    .innerJoin(routines, eq(routines.id, routineRuns.routineId))
+    .where(
+      and(eq(routineRuns.sessionId, sessionId), eq(routines.agentId, agentId)),
+    )
+    .limit(1);
+  if (run === undefined) return null;
+  if (personTurnUserId !== null) {
+    return personActor(personTurnUserId, agentId);
+  }
+  return {
+    principal: { kind: "installation", id: run.installationId },
+    actor_user_id: null,
+    agent_id: agentId,
+  };
+}
+
+/**
+ * A routine's own turn acts as that routine's installation, for its agent,
+ * whoever opened the session: the turn is judged by who sent it, not by who
+ * started the session. Null when the routine is not of this agent, or gone.
+ */
+async function installationActorOfRoutine(
+  db: Database,
+  routineId: string | null,
+  agentId: string,
+): Promise<ReceiptActor | null> {
+  if (routineId === null) return null;
+  const [routine] = await db
+    .select({ installationId: routines.installationId })
+    .from(routines)
+    .where(
+      and(
+        sql`${routines.id}::text = ${routineId}`,
+        eq(routines.agentId, agentId),
+      ),
+    )
+    .limit(1);
+  return routine === undefined
+    ? null
+    : {
+        principal: { kind: "installation", id: routine.installationId },
+        actor_user_id: null,
+        agent_id: agentId,
+      };
+}
+
+/**
+ * Who a turn's MCP calls act as, judged by the input that caused it
+ * (`causeOfTurn`; null between turns), not by who started the session. A
+ * routine's turn is the routine's installation, in a person's thread too. A
+ * person's word, and the agent's own turn after it, is that person's, even when
+ * someone else started the session: the permission is the session's, so only
+ * the name changes. Any other input is the session creator's; in a session a
+ * routine opened, which names no person, it is the installation's.
+ */
+export async function actorOf(
+  db: Database,
+  session: {
+    createdByUserId: string | null;
+    createdByApiKeyId: string | null;
+    agentId: string;
+  },
+  sessionId: string,
+  cause: TurnCause | null,
+): Promise<ReceiptActor | null> {
+  if (cause?.kind === "routine") {
+    return installationActorOfRoutine(db, cause.id, session.agentId);
+  }
+  const speaker = cause?.kind === "user" ? cause.id : null;
+  const creator = creatorOf(session, session.agentId);
+  if (creator === null) {
+    return routineSessionActorOf(db, sessionId, speaker, session.agentId);
+  }
+  return speaker !== null &&
+    speaker.toLowerCase() !== creator.actor_user_id?.toLowerCase()
+    ? personActor(speaker, session.agentId)
+    : creator;
+}
+
 export function createPostgresGitHubMcpStore(db: Database): GitHubMcpStore {
   return {
-    async sessionState(sessionId) {
+    async sessionState(sessionId, attemptId) {
       const [session] = await db
         .select({
           ownerId: sessions.ownerId,
@@ -120,6 +229,14 @@ export function createPostgresGitHubMcpStore(db: Database): GitHubMcpStore {
         .limit(1);
       if (!session || session.agentReleaseId === null) return null;
       const policy = githubPolicyOfRow(session);
+      const turnId = await runningTurnId(db, { sessionId, attemptId });
+      const cause =
+        turnId === null
+          ? null
+          : await causeOfTurn(db, {
+              sessionId,
+              turn: { sequence: Number(turnId) },
+            });
       return {
         ownerId: session.ownerId,
         agentId: session.agentId,
@@ -132,7 +249,7 @@ export function createPostgresGitHubMcpStore(db: Database): GitHubMcpStore {
           db,
           session.agentWorkspaceId ?? session.workspaceId,
         )),
-        actor: creatorOf(session, session.agentId),
+        actor: await actorOf(db, session, sessionId, cause),
       };
     },
 
@@ -156,13 +273,14 @@ export function createPostgresGitHubMcpStore(db: Database): GitHubMcpStore {
         const rejected = await holdAttemptFence(tx, input);
         if (rejected) return rejected;
         const receiptId = randomUUID();
+        const turnId = await runningTurnId(tx, input);
         await insertRequestReceipt(tx, {
           id: receiptId,
           ownerId: input.ownerId,
           operation: "call_mcp",
           targetRef: {
             session_id: input.sessionId,
-            turn_id: await runningTurnId(tx, input),
+            turn_id: turnId,
             request_id: input.requestId,
           },
           status: "accepted",
@@ -170,6 +288,15 @@ export function createPostgresGitHubMcpStore(db: Database): GitHubMcpStore {
             attempt_id: input.attemptId,
             server_id: GITHUB_MCP_SERVER,
             tool: input.tool,
+            // A session a routine opened: its receipt says so, as a person's
+            // own session says who started it.
+            ...(turnId === null
+              ? {}
+              : await routineOfTurn(tx, {
+                  sessionId: input.sessionId,
+                  agentId: input.actor.agent_id,
+                  turn: { sequence: Number(turnId) },
+                })),
           },
           actor: input.actor,
           // The service's receipts of the same call carry it too.

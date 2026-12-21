@@ -69,6 +69,9 @@
     "apps/egress-proxy": {
       "name": "@werft-ai/egress-proxy",
       "version": "0.0.0",
+      "dependencies": {
+        "@werft-ai/system": "workspace:*",
+      },
       "devDependencies": {
         "@werft-ai/platform": "workspace:*",
         "@werft-ai/storage": "workspace:*",
@@ -93,6 +96,7 @@
         "@werft-ai/ui": "workspace:*",
         "fast-check": "4.11.0",
         "lucide-react": "1.53.0",
+        "postcss": "8.5.31",
         "react": "^19.3.0",
         "react-dom": "^19.3.0",
         "react-hook-form": "7.90.0",
@@ -292,6 +296,7 @@
         "@werft-ai/contracts": "workspace:*",
         "@werft-ai/runtime-core": "workspace:*",
         "@werft-ai/system": "workspace:*",
+        "yaml": "^2.9.1",
         "zod": "4.6.7",
       },
       "devDependencies": {

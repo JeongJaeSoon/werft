@@ -106,6 +106,8 @@ const detail: AgentRecord = {
     activation_revision: -1,
     auto_model_migration: false,
     packages_enabled: false,
+    security_level: "standard" as const,
+    docker_policy: "repository" as const,
     dm_enabled: true,
     model_migration_failure: null,
     ownerless: false,
@@ -350,6 +352,68 @@ describe("agent service", () => {
     expect(saved).toEqual([]);
     await service.updateAgent(owner, AGENT, { packages_enabled: true });
     expect(saved).toEqual([expect.objectContaining({ packagesEnabled: true })]);
+  });
+
+  test("highest is saved only where the installation prepared its runtime, a host that names none prepared none; standard is saved anywhere", async () => {
+    const saved: unknown[] = [];
+    const { store } = memoryStore();
+    const recording: AgentStore = {
+      ...store,
+      update: async (input) => {
+        saved.push(input);
+        return store.update(input);
+      },
+    };
+    const over = (installed?: { standard: boolean; highest: boolean }) =>
+      createAgentService({
+        authorization: createAuthorizationPolicy(),
+        store: recording,
+        catalog: catalogOf(),
+        credentials: { unboundRefs: async () => [] },
+        runtimes: TEST_RUNTIMES,
+        ...(installed === undefined
+          ? {}
+          : { installedIsolation: () => installed }),
+      });
+    const detailOf = async (work: Promise<unknown>) => {
+      try {
+        await work;
+      } catch (error) {
+        return (error as SessionServiceError).details;
+      }
+      return "saved";
+    };
+    const refused = {
+      field: "security_level",
+      reason_code: "isolation_level_unavailable",
+    };
+
+    // The agent reads as standard, so only a different level is a change.
+    for (const service of [over(), over({ standard: true, highest: false })]) {
+      expect(
+        await detailOf(
+          service.updateAgent(owner, AGENT, { security_level: "highest" }),
+        ),
+      ).toEqual(refused);
+    }
+    expect(
+      await detailOf(
+        over().updateAgent(owner, AGENT, { security_level: "standard" }),
+      ),
+    ).toBe("saved");
+    expect(saved).toEqual([
+      expect.objectContaining({ securityLevel: "standard" }),
+    ]);
+    saved.length = 0;
+
+    await over().updateAgent(owner, AGENT, { security_level: "reduced" });
+    await over({ standard: false, highest: true }).updateAgent(owner, AGENT, {
+      security_level: "highest",
+    });
+    expect(saved).toEqual([
+      expect.objectContaining({ securityLevel: "reduced" }),
+      expect.objectContaining({ securityLevel: "highest" }),
+    ]);
   });
 
   test("a summary is read for the whole page only when asked for", async () => {
@@ -1791,6 +1855,45 @@ describe("the active release of the agent a release names", () => {
       null,
     );
     expect(await answer).toBeNull();
+  });
+});
+
+describe("the active release of an agent named by its id", () => {
+  const ACTIVE = `sha256:${new Bun.CryptoHasher("sha256").update(crypto.randomUUID()).digest("hex")}`;
+  const readersOver = (activeReleaseId: string | null) => {
+    const asked: [string, string][] = [];
+    const readers = agentReleaseReaders(
+      {
+        ...memoryStore().store,
+        get: async (workspace, agentId) => {
+          asked.push([workspace, agentId]);
+          return workspace === WORKSPACE && agentId === AGENT
+            ? {
+                ...detail,
+                agent: { ...detail.agent, active_release_id: activeReleaseId },
+              }
+            : null;
+        },
+      },
+      catalogOf(CONNECTION),
+    );
+    return { asked, readers };
+  };
+
+  test("an agent of the workspace leads to its active release; the same id in another workspace leads nowhere", async () => {
+    const { asked, readers } = readersOver(ACTIVE);
+    const elsewhere = crypto.randomUUID();
+    expect(await readers.activeReleaseOfAgent(WORKSPACE, AGENT)).toBe(ACTIVE);
+    expect(await readers.activeReleaseOfAgent(elsewhere, AGENT)).toBeNull();
+    expect(asked).toEqual([
+      [WORKSPACE, AGENT],
+      [elsewhere, AGENT],
+    ]);
+  });
+
+  test("an agent with no active release leads nowhere", async () => {
+    const { readers } = readersOver(null);
+    expect(await readers.activeReleaseOfAgent(WORKSPACE, AGENT)).toBeNull();
   });
 });
 

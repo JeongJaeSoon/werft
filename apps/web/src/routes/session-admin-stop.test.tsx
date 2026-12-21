@@ -196,8 +196,9 @@ describe("세션 목록: 관리자 종료 단추", () => {
     const link = await screen.findByRole("link", {
       name: "세션 열기: 멈춘 세션",
     });
-    const row = link.closest('[role="row"]') as HTMLElement;
-    expect(within(row).getByText("관리자 종료")).toBeDefined();
+    const row = link.closest("tr") as HTMLElement;
+    // The status cell and the phone's line under the title.
+    expect(within(row).getAllByText("관리자 종료")).toHaveLength(2);
     expect(within(row).queryByRole("button")).toBeNull();
   });
 });
@@ -269,7 +270,7 @@ function detailRoutes(session: SessionDetail) {
 describe("세션 상세: 관리자가 종료한 세션", () => {
   test("까닭과 때를 보이고, 재개 없이 새 세션만 두며 글 칸을 끈다", async () => {
     renderAt(
-      `/sessions/${SESSION_ID}`,
+      `/sessions/${SESSION_ID}?tab=info`,
       detailRoutes({
         ...detail,
         admin_termination: { at: AT, reason: REASON },
@@ -297,7 +298,7 @@ describe("세션 상세: 관리자가 종료한 세션", () => {
 
   test("요청자가 멈춘 세션은 지금처럼 재개 단추를 둔다", async () => {
     renderAt(
-      `/sessions/${SESSION_ID}`,
+      `/sessions/${SESSION_ID}?tab=info`,
       detailRoutes({ ...detail, admin_termination: null }),
     );
     expect(
@@ -309,7 +310,7 @@ describe("세션 상세: 관리자가 종료한 세션", () => {
   test("본 뒤에 관리자가 멈춰 재개가 거절되면 새 세션을 시작하라고 말한다", async () => {
     const user = await setupUser();
     renderAt(
-      `/sessions/${SESSION_ID}`,
+      `/sessions/${SESSION_ID}?tab=info`,
       detailRoutes({ ...detail, admin_termination: null }),
     );
     await user.click(await screen.findByRole("button", { name: "다시 시작" }));

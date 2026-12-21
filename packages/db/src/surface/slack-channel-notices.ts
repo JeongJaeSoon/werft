@@ -1,13 +1,90 @@
+import { randomUUID } from "node:crypto";
 import {
   SLACK_NOTICE_VERSIONS,
   type SlackNoticeVersion,
   type SlackNoticeVersionEntry,
+  slackChannelNowPublicText,
   slackNoticeWindow,
 } from "@werft-ai/contracts";
-import type { SurfaceChannelNoticeTarget } from "@werft-ai/platform";
-import { type SQL, sql } from "drizzle-orm";
+import {
+  CHANNEL_INTRODUCTION_POSTING,
+  type ChannelScopeChange,
+  type ChannelScopePlan,
+  type ChannelSessionPlace,
+  type SurfaceChannelNoticeTarget,
+} from "@werft-ai/platform";
+import { and, eq, isNull, type SQL, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
+import { wakeSlack } from "../slack-wake.ts";
 import { rowsOf } from "../statement-rows.ts";
+import {
+  slackApps,
+  slackInstallations,
+  slackOutbox,
+  surfaceBindings,
+} from "./schema.ts";
+
+/**
+ * Tells a channel that turned public, in the move's transaction, that its
+ * sessions are now seen more widely: one line per agent, channel and the
+ * event or run that widened them, only while the channel's binding is ready.
+ * True when a line was queued.
+ */
+export async function tellChannelNowPublic(
+  tx: Database,
+  place: ChannelSessionPlace,
+  binding: { id: string } | null,
+  plan: ChannelScopePlan,
+  change: ChannelScopeChange | undefined,
+): Promise<boolean> {
+  const widened = plan.moves.filter((move) => move.to === "workspace").length;
+  if (widened === 0 || change === undefined || binding === null) {
+    return false;
+  }
+  const [to] = await tx
+    .select({
+      workspaceId: surfaceBindings.workspaceId,
+      agentId: surfaceBindings.agentId,
+      slackAppId: slackApps.id,
+      installationId: slackInstallations.id,
+    })
+    .from(surfaceBindings)
+    .innerJoin(
+      slackInstallations,
+      eq(slackInstallations.id, surfaceBindings.installationId),
+    )
+    .innerJoin(slackApps, eq(slackApps.appId, slackInstallations.appId))
+    .where(
+      and(
+        eq(surfaceBindings.id, binding.id),
+        eq(surfaceBindings.agentId, place.agentId.toLowerCase()),
+        eq(surfaceBindings.status, "ready"),
+        isNull(surfaceBindings.revokedAt),
+      ),
+    );
+  if (!to) return false;
+  const ref =
+    "event_id" in change.ref ? change.ref.event_id : change.ref.run_id;
+  const [row] = await tx
+    .insert(slackOutbox)
+    .values({
+      id: randomUUID(),
+      ...to,
+      kind: "channel_scope_notice",
+      channelId: place.channelId,
+      threadTs: "",
+      slackUserId: null,
+      sessionId: null,
+      sessionLinkId: null,
+      body: { text: slackChannelNowPublicText(widened), locale: "ko" },
+      dedupeKey: `channel-public:${to.agentId}:${place.teamId}:${place.channelId}:${ref}`,
+    })
+    .onConflictDoNothing({ target: slackOutbox.dedupeKey })
+    .returning({ id: slackOutbox.id });
+  if (!row) return false;
+  await wakeSlack(tx, "outbox");
+  return true;
+}
 
 /**
  * How many rows one (agent, channel, version) may take. A row that failed
@@ -78,9 +155,52 @@ export function channelNoticeCurrent(
 }
 
 /**
+ * Whether the channel's introduction tells it instead, while introductions
+ * are posted: one waiting for its turn holds the notice back, and one posted
+ * or going out carries the notice's line at its end. One closed with nothing
+ * posted leaves the notice to go on its own.
+ */
+const toldByIntroduction = (posting: "record" | "on") =>
+  posting === "on"
+    ? sql`EXISTS (SELECT 1 FROM channel_introductions ci
+        WHERE ci.installation_id = b.installation_id
+          AND ci.channel_id = b.external_surface_id
+          AND ci.state IN ('queued', 'turn_queued', 'posting', 'posted'))`
+    : sql`false`;
+
+/**
+ * Whether the channel of the agent's binding is owed its notice now: it reads
+ * every message of it and was told under no key of the latest version. Read
+ * as an introduction's post is written, which then carries the line.
+ */
+export async function slackChannelNoticeOwed(
+  tx: Database,
+  place: { agentId: string; installationId: string; channelId: string },
+  versions: readonly SlackNoticeVersionEntry[] = SLACK_NOTICE_VERSIONS,
+): Promise<boolean> {
+  const window = slackNoticeWindow(versions);
+  if (window === null) return false;
+  const prefix = sql`'channel-notice:' || b.agent_id || ':' || i.team_id || ':' || b.external_surface_id || ':' || ${window.oldestCounted}::int`;
+  const [row] = rowsOf<{ owed: boolean }>(
+    await tx.execute(sql`
+      SELECT NOT EXISTS (
+        SELECT 1 FROM slack_outbox o
+        WHERE (o.dedupe_key = ${prefix} OR o.dedupe_key LIKE ${prefix} || ':%')
+          AND (o.status <> 'failed' OR o.error_code = 'missing_ts')) AS owed
+      FROM ${LISTENING_FROM}
+      WHERE ${LISTENS_TO_EVERY_MESSAGE}
+        AND b.agent_id = ${place.agentId}::uuid
+        AND b.installation_id = ${place.installationId}::uuid
+        AND b.external_surface_id = ${place.channelId}`),
+  );
+  return row?.owed === true;
+}
+
+/**
  * Channels whose every message the agent now reads that were not told so
  * under the latest notice version that asked for approval, oldest binding
- * first, at most `limit`. Whichever condition
+ * first, at most `limit`. A channel its introduction tells instead is not
+ * among them (`toldByIntroduction`). Whichever condition
  * turned true last, the next pass finds the channel, so joining, listening
  * `free` and raising the switch all lead here. A row pending (held
  * included), being sent, sent or of unknown outcome counts as told, and so
@@ -93,6 +213,7 @@ export async function unnoticedSlackChannels(
   options: {
     limit: number;
     versions?: readonly SlackNoticeVersionEntry[];
+    introductions?: "record" | "on";
   },
 ): Promise<SurfaceChannelNoticeTarget[]> {
   const window = slackNoticeWindow(options.versions ?? SLACK_NOTICE_VERSIONS);
@@ -117,6 +238,9 @@ export async function unnoticedSlackChannels(
               AND (o.status <> 'failed' OR o.error_code = 'missing_ts')) AS told
         FROM ${LISTENING_FROM}
         WHERE ${LISTENS_TO_EVERY_MESSAGE}
+          AND NOT ${toldByIntroduction(
+            options.introductions ?? CHANNEL_INTRODUCTION_POSTING,
+          )}
       ) due
       WHERE NOT due.told AND due.attempt < ${SLACK_CHANNEL_NOTICE_ATTEMPTS}::int
       ORDER BY due.created_at, due.id

@@ -33,8 +33,9 @@ import type {
 } from "../../access-control/index.ts";
 import type { SessionForkStatus } from "../../checkpoints/ports/session-fork-store.ts";
 import type { SessionBudget } from "../../limits/index.ts";
+import type { SessionTitleSource } from "../../titles/ports/session-title-store.ts";
 import type { SessionViewer } from "./session-share-store.ts";
-import type { SessionTitleSource } from "./session-title-store.ts";
+import type { StartPlace } from "./session-start-channels.ts";
 
 // Checked inside the acceptance transaction, after an idempotent replay has
 // been answered: a replay is never refused for a limit.
@@ -159,9 +160,7 @@ export type AcceptSessionInput = {
    * Opens the session a copied fork (session_forks) waits to be: the session
    * takes the fork's id and its copied checkpoint as its first, in this one
    * transaction, and `linkId` names a surface link reserved for it, filled
-   * in the same. A fork not copied yet opens nothing (`fork_not_copied`), and
-   * neither does one whose session would start with other extensions than
-   * its source ran with (`fork_extensions_changed`).
+   * in the same. A fork not copied yet opens nothing (`fork_not_copied`).
    */
   fork?: { id: string; linkId?: string };
   message: string;
@@ -171,8 +170,6 @@ export type AcceptSessionInput = {
 export type AcceptSessionResult =
   /** `status` is where the fork stands; null when the owner has no such fork. */
   | { outcome: "fork_not_copied"; status: SessionForkStatus | null }
-  /** A copied fork, left copied: no checkpoint of its source would restore. */
-  | { outcome: "fork_extensions_changed" }
   | { outcome: "accepted" | "replayed"; response: CreateSessionResponse }
   | { outcome: "conflict" | "unsupported" }
   | { outcome: "actor_inactive" }
@@ -185,7 +182,8 @@ export type AcceptSessionResult =
   | { outcome: "preview_refused" }
   | {
       outcome: "not_runnable";
-      reason: "agent_inactive" | "release_unapproved";
+      /** `workspace_stopped`: the whole workspace is emergency-stopped. */
+      reason: "agent_inactive" | "release_unapproved" | "workspace_stopped";
     }
   | { outcome: "credential_unbound"; receiptId: string }
   /** A source the input came from was deleted; no session was created. */
@@ -193,6 +191,15 @@ export type AcceptSessionResult =
   /** An admin emergency-stopped the agent where the input came from. */
   | { outcome: "emergency_stopped" }
   | InputLimitRefusal;
+
+/**
+ * An emergency stop holds the session: one of its Slack channel or its
+ * agent, or, with `workspaceStopped`, one of its whole workspace, whose
+ * refusal left the failed receipt `receiptId`.
+ */
+export type EmergencyStoppedRefusal =
+  | { outcome: "emergency_stopped"; workspaceStopped?: undefined }
+  | { outcome: "emergency_stopped"; workspaceStopped: true; receiptId: string };
 
 export type AppendMessageInput = {
   principal: Principal;
@@ -254,8 +261,9 @@ export type AppendMessageResult =
   // `reason` is the stored text, which may be one a newer build recorded.
   | { outcome: "checkpoint_unavailable"; reason: string }
   | { outcome: "awaiting_takeover" }
-  // An admin emergency-stopped the agent where the session came from.
-  | { outcome: "emergency_stopped" }
+  // An admin emergency-stopped the agent where the session came from, or
+  // its whole workspace.
+  | EmergencyStoppedRefusal
   | { outcome: "actor_inactive" }
   | { outcome: "credential_unbound"; agentId: string; receiptId: string }
   // The input would revive a failed session that has no spec pin on its own
@@ -274,9 +282,17 @@ export type AppendMessageResult =
 // the runtime view. Null for a session with no spec pin.
 export type SessionRecord = Omit<SessionSummary, "runtime"> & {
   spec: SpecSource | null;
+  // Where the session started in Slack, for the service to name the channel
+  // for the viewer. Never exposed.
+  slackPlace?: StartPlace | null;
+};
+// A turn as stored; `slackPlace` as on SessionRecord, never exposed.
+export type TurnRecord<T extends TurnSummary = TurnSummary> = T & {
+  slackPlace?: StartPlace | null;
 };
 export type SessionDetailRecord = Omit<SessionDetail, "runtime"> & {
   spec: SpecSource | null;
+  slackPlace?: StartPlace | null;
   // What the session has spent; the service turns it into `attention`
   // against the current limit, so a changed limit applies at once.
   spent_usd: number;
@@ -299,11 +315,12 @@ export type SessionDetailRecord = Omit<SessionDetail, "runtime"> & {
   // only below the session's own limit, which outranks it. `reserveCostUsd`:
   // only the call's reserve took the account over its line, at that cost.
   // `timeZone`: the one its month lifts in; none for a refusal an older
-  // image kept, which lifts in UTC.
+  // image kept, which lifts in UTC. `liftsOn`: the day there.
   budget_account_refused: {
     owner: BudgetOwnerKind;
     reserveCostUsd: number | null;
     timeZone?: string | null;
+    liftsOn?: string | null;
   } | null;
   // Which of the session's own limits refused a call at its open since its
   // last completed turn; null when none did. Never exposed as is.
@@ -351,13 +368,16 @@ export interface SessionReader {
     ownerId: string,
     sessionId: string,
     query: ListTurnsQuery,
-  ): Promise<{ items: TurnSummary[]; next_cursor: string | null } | null>;
+  ): Promise<{
+    items: TurnRecord[];
+    next_cursor: string | null;
+  } | null>;
   // null when the session or the turn is not visible to the owner.
   getTurn(
     ownerId: string,
     sessionId: string,
     turnId: string,
-  ): Promise<TurnDetail | null>;
+  ): Promise<TurnRecord<TurnDetail> | null>;
   // null when the receipt does not exist or belongs to another owner.
   getReceipt(ownerId: string, receiptId: string): Promise<ReceiptRead | null>;
   /**

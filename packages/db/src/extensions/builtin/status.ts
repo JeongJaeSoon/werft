@@ -1,5 +1,6 @@
 import {
   effectiveToolsSchema,
+  ROOTED_REQUESTER_METHODS,
   sessionExtensionSchema,
   workspaceMcpStartSchema,
 } from "@werft-ai/contracts";
@@ -163,7 +164,8 @@ function replyToOf(row: {
 
 /**
  * The person of the attempt's running turn (its root's for a push
- * follow-up, as requestPlace reads it), else the session's starter.
+ * follow-up or a turn a wait woke, as requestPlace reads it), else the
+ * session's starter.
  */
 async function requesterOf(
   db: Database,
@@ -186,7 +188,9 @@ async function requesterOf(
     )
     .limit(1);
   const auth = objectOf(turn?.auth);
-  const root = auth?.method === "push_decision" ? objectOf(auth.root) : null;
+  const root = ROOTED_REQUESTER_METHODS.has(auth?.method)
+    ? objectOf(auth?.root)
+    : null;
   const [kind, id] =
     root !== null
       ? [root.requester_kind, root.requester_id]

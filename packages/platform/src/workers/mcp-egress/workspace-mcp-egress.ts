@@ -3,7 +3,9 @@ import type { EgressUpstream } from "../../catalog/index.ts";
 import {
   decideMcpCall,
   MCP_TOOL_METHODS,
+  WORKSPACE_MCP_WORKSPACE,
   WorkspaceMcpRemoteError,
+  type WorkspaceMcpSubject,
 } from "../../extensions/index.ts";
 import type { SessionPlaceObserver } from "../../sessions/ports/session-place-observer.ts";
 import type {
@@ -67,6 +69,7 @@ export function createWorkspaceMcpEgress(deps: {
   credentialFor: (
     workspaceId: string,
     serverId: string,
+    subject: WorkspaceMcpSubject,
   ) => Promise<WorkspaceMcpCallCredential | null>;
   /**
    * The installation's own hosts for a server registered as private. Absent,
@@ -146,6 +149,7 @@ export function createWorkspaceMcpEgress(deps: {
             workspace_server_id: state.serverId,
             connection_generation: generation,
             reason: why,
+            ...state.routine,
           },
           message: REFUSAL_MESSAGES[why],
         },
@@ -281,7 +285,11 @@ export function createWorkspaceMcpEgress(deps: {
     }
     let credential: WorkspaceMcpCallCredential | null;
     try {
-      credential = await deps.credentialFor(state.workspaceId, state.serverId);
+      credential = await deps.credentialFor(
+        state.workspaceId,
+        state.serverId,
+        WORKSPACE_MCP_WORKSPACE,
+      );
     } catch (error) {
       // A refresh held for where its token endpoint would go: nothing was
       // sent, and the call is refused, or held, for the same reason.
@@ -318,6 +326,7 @@ export function createWorkspaceMcpEgress(deps: {
           workspace_server_id: state.serverId,
           connection_generation: state.connection.generation,
           tool,
+          ...state.routine,
         },
       });
       // Fenced out since the token was judged: nothing was recorded, and

@@ -174,7 +174,22 @@ export function createPushExecutor(deps: {
         deps.attributions === undefined
           ? []
           : await deps.attributions.list(job.sessionId);
+      // A light checkpoint's base is a commit of the session's own
+      // repository; another repository does not have it.
+      const { remoteBase } = source;
+      const baseRepository =
+        remoteBase === undefined
+          ? null
+          : (await store.findSession(job.ownerId, job.sessionId))?.repositoryId;
       const pushed = await deps.pusher.push({
+        ...(remoteBase === undefined
+          ? {}
+          : {
+              remoteBase: {
+                ...remoteBase,
+                fetch: baseRepository === job.repositoryId,
+              },
+            }),
         ...(expectations.length === 0
           ? {}
           : {

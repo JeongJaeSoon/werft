@@ -7,6 +7,12 @@ import {
   conversationCallIdSchema,
   WORKSPACE_MANAGER_ROLES,
 } from "@werft-ai/contracts";
+import {
+  chargeSettledUsage,
+  endedAttemptSettlement,
+  meteredCallUsage,
+  reservationTokens,
+} from "@werft-ai/platform";
 import { and, eq, inArray, isNotNull, type SQL, sql } from "drizzle-orm";
 import { DB_NOW, fromDbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
@@ -23,9 +29,16 @@ import {
 } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { TxSignal } from "../tx-abort.ts";
-import { conversationCallOf, lockBudgetCall } from "./budget-accounts.ts";
 import {
+  conversationCallOf,
+  lockBudgetCall,
+  toStoredCost,
+} from "./budget-accounts.ts";
+import {
+  connectionNetworkColumns,
+  connectionRatesColumn,
   lockProviderExchange,
+  networkOf,
   PROVIDER_EXCHANGE_LEASE_MS,
 } from "./provider-exchanges.ts";
 
@@ -527,13 +540,21 @@ const listOf = (values: readonly string[]) =>
     sql`, `,
   );
 
+// The classes whose issue sized the call to its one request: max_request_bytes
+// are the bytes the proxy let through. Only an m2 call can name a turn
+// (conversation_calls_conversation_turn_check), so these name none.
+const sizedCall = sql`${conversationCalls.callClass} IN (${listOf(["m1", "summary"])})`;
+
 // Reservations of unknown end whose call can no longer run: its turn ended
 // (cancelled or failed for a session's; any end for a conversation turn's),
 // its lease ran out, and PROVIDER_CALL_MAX_MS passed. A session call names no
 // turn, and its turns' times are the API's clock: so no turn of its attempt
 // may be open or of unknown outcome, and every turn of the attempt within
-// TURN_CLOCK_MARGIN_MS of the call's open must be cancelled or failed. A call
-// of no turn (a judgment, a summary) is left to an operator.
+// TURN_CLOCK_MARGIN_MS of the call's open must be cancelled or failed. A
+// conversation call of no turn ends with its caller's wait; one of a sized
+// class is settled as a turn's is, once lease and PROVIDER_CALL_MAX_MS passed.
+// Any other call of no turn (one whose turn was deleted, or a row from before
+// call classes) is left to an operator.
 function deadUnknownCandidates(
   turnsOf: DeadUnknownBudgetTurns,
   limit: number,
@@ -566,7 +587,8 @@ function deadUnknownCandidates(
       AND ${conversationCalls.unknownAt} IS NOT NULL
       AND ${conversationCalls.startedAt} < ${fromDbNow(-PROVIDER_EXCHANGE_LEASE_MS)}
       AND ${conversationCalls.startedAt} < ${callMaxPast}
-      AND ${turnsOf.conversationTurnEnded(sql`${conversationCalls.conversationTurnId}`)})`;
+      AND (${turnsOf.conversationTurnEnded(sql`${conversationCalls.conversationTurnId}`)}
+        OR ${sizedCall}))`;
   return sql`
     SELECT ${budgetReservations.callId} AS call_id FROM ${budgetReservations}
     WHERE ${unknownHeld}
@@ -588,7 +610,7 @@ export type EstimatedBudgetLine = {
 /**
  * Settles each reservation of unknown end whose call can no longer run
  * (deadUnknownCandidates), at most `limit`, each in a transaction of its own:
- * charged at what it held, as `estimated`, and closed as an operator's
+ * charged at deadChargeOf's amount, as `estimated`, and closed as an operator's
  * resolve closes one, its receipt written by the reconciler. A late report
  * then adds its difference as an adjustment, as for any resolved row. A dry
  * run says what would be settled and changes nothing.
@@ -618,20 +640,22 @@ export async function settleDeadUnknownBudgetWith(
               accountId: budgetReservations.accountId,
               costUsd: budgetReservations.costUsd,
               tokens: budgetReservations.tokens,
+              unmetered: budgetReservations.unmetered,
               conversation: sql<boolean>`${conversationCalls.id} IS NOT NULL`,
             })
             .from(budgetReservations)
             .leftJoin(conversationCalls, conversationCallOf)
             .where(inArray(budgetReservations.callId, ids));
-    const lines = held.map(
-      (row): EstimatedBudgetLine => ({
+    const lines: EstimatedBudgetLine[] = [];
+    for (const row of held) {
+      lines.push({
         callId: row.callId,
         callKind: row.conversation ? "conversation" : "session",
         accountId: row.accountId,
-        charged: { costUsd: row.costUsd, tokens: row.tokens },
+        charged: await deadChargeOf(db, row),
         receiptId: null,
-      }),
-    );
+      });
+    }
     for (const line of lines) input.onSettled?.(line);
     return lines;
   }
@@ -645,6 +669,42 @@ export async function settleDeadUnknownBudgetWith(
     input.onSettled?.(line);
   }
   return lines;
+}
+
+/**
+ * What the reconciler charges a reservation it settles: what it held; or, for
+ * a sized call, what its request alone used, as for a call cut before its
+ * answer (endedAttemptSettlement: a quarter of its bytes in, nothing out),
+ * priced as its report would be.
+ */
+async function deadChargeOf(
+  db: Database,
+  row: { callId: string; costUsd: number; tokens: number; unmetered: boolean },
+): Promise<{ costUsd: number; tokens: number }> {
+  const connectionId = sql`${conversationCalls.connectionId}`;
+  const [sized] = await db
+    .select({
+      model: conversationCalls.model,
+      maxTokens: conversationCalls.maxTokens,
+      maxRequestBytes: conversationCalls.maxRequestBytes,
+      ...connectionNetworkColumns(connectionId),
+      rates: connectionRatesColumn(connectionId),
+    })
+    .from(budgetReservations)
+    .innerJoin(conversationCalls, conversationCallOf)
+    .where(and(eq(budgetReservations.callId, row.callId), sizedCall));
+  if (!sized) return { costUsd: row.costUsd, tokens: row.tokens };
+  const usage = endedAttemptSettlement(meteredCallUsage(sized));
+  const priced = chargeSettledUsage(usage, {
+    unmetered: row.unmetered,
+    network: networkOf(sized),
+    requestModel: sized.model,
+    rates: sized.rates,
+  });
+  return {
+    costUsd: toStoredCost(priced.costUsd),
+    tokens: reservationTokens(usage),
+  };
 }
 
 // Locked as resolveOneIn locks, without an operator; judged again under the
@@ -680,7 +740,7 @@ async function settleDeadOneIn(
     await tx.execute(deadUnknownCandidates(turnsOf, 1, callId)),
   );
   if (still.length === 0) return null;
-  const charged = { costUsd: row.costUsd, tokens: row.tokens };
+  const charged = await deadChargeOf(tx, row);
   const { callKind, receiptId } = await closeUnknownIn(tx, {
     row,
     unknownAt: row.unknownAt,

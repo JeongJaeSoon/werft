@@ -58,7 +58,7 @@ curl -X POST "$API/v1/sessions/$SESSION/recovery-decisions" \
   -d '{"decision":"retry_restore","expected_revision":<revision>,"reason":"proxy fixed"}'
 ```
 
-Upgrade the control host (`API_IMAGE`) before changing `WORKER_IMAGE` so new worker fields are not rejected by an older API ([Upgrade order for the profile-removal release](/run-server/self-hosting/upgrade-compose#프로필-제거-릴리스의-업그레이드-순서)). While a worker lease is still live, the scheduler waits up to the lease length (`30` seconds) for expiry. If a worker disappears during terminate, close, grant revocation, or an unresolved interrupt, the turn becomes `outcome_unknown`.
+Upgrade the control host (`API_IMAGE`) before changing `WORKER_IMAGE` so new worker fields are not rejected by an older API ([Upgrade order for the profile-removal release](/run-server/self-hosting/upgrade-compose#프로필-제거-릴리스의-업그레이드-순서)). While a worker lease is still live, the scheduler waits up to the lease length (`30` seconds normally, `75` seconds just after the api stopped with notice) for expiry. If a worker disappears during terminate, close, grant revocation, or an unresolved interrupt, the turn becomes `outcome_unknown`.
 
 #### Sessions waiting for room [#서버에-빈-곳을-기다리는-세션]
 
@@ -112,7 +112,7 @@ Stdout starts with `closing` (draining), `closed`, or `already_closed` (exit cod
 
 ### 2. Sign-in recovery (SSO outage) [#2-로그인-복구-sso-장애]
 
-If the emergency admin knows their password, sign in via **Emergency admin sign-in** on `/login` and disable or fix the broken provider under **Settings > Workspace > Sign-in**. Otherwise run `login-recovery.ts` inside the API container.
+If the emergency admin knows their password, sign in via **Emergency admin sign-in** on `/login` and disable or fix the broken provider under **Settings > Workspace > Login**. Otherwise run `login-recovery.ts` inside the API container.
 
 1. Inspect the current sign-in state (`password_login`, `emergency_admin.eligible`, `providers`).
 
@@ -209,9 +209,9 @@ stdout gets one line of JSON: `at` (when it ended), per table `rewrapped`, `alre
   2. Every row is now under the old key, so start the api and slack with the old key.
   3. Fix the broken row in the console or through the API.
      - For a stored integration secret, enter it again or delete it.
-     - For a CA key, issue a new CA with `POST /v1/workspace/egress-ca/rotate` ([Allowed addresses](/agents/network-access)) and `mode: "now"`. If the broken row is the `next` CA, that rotation only promotes it to `current`, so the broken key becomes `current`. Rotate with `now` once more to delete that key. If the broken row is the `current` CA, one rotation deletes it.
+     - For a CA key, issue a new CA with **Switch now** under **HTTPS inspection** in the console ([Allowed addresses](/agents/network-access)). If the broken row is the `next` CA, that rotation only promotes it to `current`, so the broken key becomes `current`. Click **Switch now** once more to delete that key. If the broken row is the `current` CA, one rotation deletes it.
      - A Slack app's secrets cannot be entered with the [Slack operator CLI](/run-server/self-hosting/users-and-keys#9-slack-운영자-cli) (`slack-app.ts`). It has no command that takes a secret, and `create` writes nothing when the app already exists. Fix them by the kind of app:
-       - An app made by hand (`manual`): enter the secret again with `PUT /v1/workspaces/{id}/slack/apps/{app_id}/secrets/{purpose}`.
+       - An app made by hand (`manual`): the screen for entering the secret again is not ready yet. Until then, as an exception, call `PUT /v1/workspaces/{id}/slack/apps/{app_id}/secrets/{purpose}` from an admin sign-in session.
        - An app the platform created: the API refuses to write its secrets with `403 server_managed_secret`. If the bot token is broken, install the app again from the agent's Slack page (the install writes a new bot token). If the signing secret or client secret is broken, delete the app in the console, create it again in the console or with `slack-app.ts create`, and install it again.
        - If a platform app's bot token and its signing secret or client secret are broken together, the delete still finishes. It discards the bot token it cannot open along with the other secrets, so the app does not stay in `deleting`. Slack has not revoked that bot token, so revoke it yourself in the Slack app settings (OAuth & Permissions at api.slack.com/apps), then create the app again in the console or with `slack-app.ts create` and install it again.
   4. Stop the api and slack again (check neither is running, as in step 1 of the outer list, "Confirm the api and slack are stopped").

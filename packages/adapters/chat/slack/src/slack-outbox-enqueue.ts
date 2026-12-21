@@ -232,6 +232,7 @@ function budgetRefusalText(
     : inBudgetTimeZone(
         SLACK_NOTICE_MESSAGES[locale][BUDGET_ACCOUNT_NOTICE[refusal.owner]],
         refusal.timeZone,
+        refusal.liftsOn,
       );
 }
 

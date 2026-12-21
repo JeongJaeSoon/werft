@@ -257,6 +257,53 @@ export const loginProvidersKo = {
   "loginProviders.emergency.error.notEligible":
     "이 어드민은 지정할 수 없습니다. 켜져 있고 비밀번호가 있어야 합니다.",
   "loginProviders.emergency.done": "비상 관리자를 바꿨습니다: {name}",
+  "credentialLifetimes.title": "로그인·API 키 최대 수명",
+  "credentialLifetimes.description":
+    "종류마다 길어야 며칠 사는지 정합니다. 로그인은 바로 듣고, 키는 새로 발급하는 것부터 듣습니다.",
+  "credentialLifetimes.kind.web_session_max_days": "로그인 세션",
+  "credentialLifetimes.kind.personal_key_max_days": "개인 API 키",
+  "credentialLifetimes.kind.agent_key_max_days": "에이전트 키",
+  "credentialLifetimes.kind.operator_key_max_days": "운영자 키(명령 줄)",
+  "credentialLifetimes.kind.org_admin_key_max_days":
+    "조직 관리 키(아직 발급 안 됨)",
+  "credentialLifetimes.days": "{days}일",
+  "credentialLifetimes.noMaximum": "제한 없음",
+  "credentialLifetimes.noMaximumWarning.session":
+    "제한 없음이면 로그인에 따로 끝이 없습니다. 쓰는 동안 계속 이어지고, 14일 동안 쓰지 않아야 끝납니다.",
+  "credentialLifetimes.noMaximumWarning.key":
+    "제한 없음이면 이 종류의 키에 따로 끝이 없습니다. 만료 없이 발급한 키는 폐기할 때까지 삽니다.",
+  "credentialLifetimes.change": "바꾸기",
+  "credentialLifetimes.change.name": "{kind} 최대 수명 바꾸기",
+  "credentialLifetimes.changeDescription.session":
+    "로그인한 때부터 셉니다. 낮추면 그보다 오래된 로그인은 다음 요청에서 다시 로그인합니다.",
+  "credentialLifetimes.changeDescription.key":
+    "새로 발급하는 키부터 듣습니다. 이미 있는 키의 만료는 바뀌지 않습니다.",
+  "credentialLifetimes.field.days": "최대 수명(일)",
+  "credentialLifetimes.field.daysHint": "{min}일에서 {max}일까지입니다.",
+  "credentialLifetimes.field.alwaysEnds":
+    "조직 관리 키는 제한 없음을 고를 수 없습니다.",
+  "credentialLifetimes.saved": "{kind} 최대 수명을 저장했습니다.",
+  "credentialLifetimes.apply.title": "이미 있는 키에도 적용",
+  "credentialLifetimes.apply.description":
+    "만료 없는 개인 키와 에이전트 키에 지금부터 {days}일 뒤 만료를 줍니다. 오늘 끊기는 키는 없고, 키를 보는 사람은 키 목록에서 바로 알 수 있습니다.",
+  "credentialLifetimes.apply.count":
+    "만료 없는 키 {count}개 · 마지막 사용 {at}",
+  "credentialLifetimes.apply.countNeverUsed":
+    "만료 없는 키 {count}개 · 쓴 기록 없음",
+  "credentialLifetimes.apply.countNone": "만료 없는 키 없음",
+  "credentialLifetimes.apply.skipped": "제한 없음이라 적용하지 않습니다",
+  "credentialLifetimes.apply.operator": "만료 없는 운영자 키",
+  "credentialLifetimes.apply.operatorHint":
+    "명령 줄로 낸 키는 적용하지 않습니다. 폐기하고 만료를 넣어 다시 냅니다.",
+  "credentialLifetimes.apply.operatorCount": "{count}개",
+  "credentialLifetimes.apply.action": "적용",
+  "credentialLifetimes.apply.action.name": "이미 있는 키에 최대 수명 적용",
+  "credentialLifetimes.apply.reason.none": "만료 없는 키가 없습니다.",
+  "credentialLifetimes.apply.confirmTitle":
+    "이미 있는 키에 최대 수명을 적용할까요?",
+  "credentialLifetimes.apply.consequence":
+    "만료 없는 키 {count}개가 {at}쯤 만료됩니다. 적용한 만료는 되돌리지 않습니다.",
+  "credentialLifetimes.apply.done": "키 {count}개에 만료를 주었습니다: {at}",
 } as const;
 
 export const loginProvidersEn: Record<keyof typeof loginProvidersKo, string> = {
@@ -517,6 +564,54 @@ export const loginProvidersEn: Record<keyof typeof loginProvidersKo, string> = {
   "loginProviders.emergency.error.notEligible":
     "This admin cannot be named. They must be on and have a password.",
   "loginProviders.emergency.done": "The emergency admin is now {name}.",
+  "credentialLifetimes.title": "Maximum lifetime of sign-ins and API keys",
+  "credentialLifetimes.description":
+    "How many days each kind may live at most. A sign-in follows a change at once; a key follows it from the next one issued.",
+  "credentialLifetimes.kind.web_session_max_days": "Sign-in session",
+  "credentialLifetimes.kind.personal_key_max_days": "Personal API key",
+  "credentialLifetimes.kind.agent_key_max_days": "Agent key",
+  "credentialLifetimes.kind.operator_key_max_days": "Operator key (CLI)",
+  "credentialLifetimes.kind.org_admin_key_max_days":
+    "Organization admin key (not issued yet)",
+  "credentialLifetimes.days": "{days} days",
+  "credentialLifetimes.noMaximum": "No maximum",
+  "credentialLifetimes.noMaximumWarning.session":
+    "With no maximum a sign-in has no end of its own: it goes on while it is used, and ends only after 14 days unused.",
+  "credentialLifetimes.noMaximumWarning.key":
+    "With no maximum this kind of key has no end of its own: a key issued without an expiry lives until revoked.",
+  "credentialLifetimes.change": "Change",
+  "credentialLifetimes.change.name": "Change the maximum lifetime of {kind}",
+  "credentialLifetimes.changeDescription.session":
+    "Counted from the sign-in. Lowering it sends an older sign-in back to the sign-in page on its next request.",
+  "credentialLifetimes.changeDescription.key":
+    "Applies to keys issued from now on. Keys that exist keep their expiry.",
+  "credentialLifetimes.field.days": "Maximum lifetime (days)",
+  "credentialLifetimes.field.daysHint": "From {min} to {max} days.",
+  "credentialLifetimes.field.alwaysEnds":
+    "The organization admin key cannot have no maximum.",
+  "credentialLifetimes.saved": "Saved the maximum lifetime of {kind}.",
+  "credentialLifetimes.apply.title": "Apply to existing keys",
+  "credentialLifetimes.apply.description":
+    "Gives personal and agent keys with no expiry an expiry {days} days from now. No key ends today, and whoever sees a key finds the change in their key list.",
+  "credentialLifetimes.apply.count":
+    "Keys with no expiry: {count} · last used {at}",
+  "credentialLifetimes.apply.countNeverUsed":
+    "Keys with no expiry: {count} · no use recorded",
+  "credentialLifetimes.apply.countNone": "No keys without an expiry",
+  "credentialLifetimes.apply.skipped": "No maximum, so not applied",
+  "credentialLifetimes.apply.operator": "Operator keys with no expiry",
+  "credentialLifetimes.apply.operatorHint":
+    "Keys issued from the CLI are not changed. Revoke one and issue it again with an expiry.",
+  "credentialLifetimes.apply.operatorCount": "{count}",
+  "credentialLifetimes.apply.action": "Apply",
+  "credentialLifetimes.apply.action.name":
+    "Apply the maximum lifetime to existing keys",
+  "credentialLifetimes.apply.reason.none": "Every key already has an expiry.",
+  "credentialLifetimes.apply.confirmTitle":
+    "Apply the maximum lifetime to existing keys?",
+  "credentialLifetimes.apply.consequence":
+    "Keys with no expiry: {count}. They expire around {at}. An expiry given this way is not taken back.",
+  "credentialLifetimes.apply.done": "Keys given an expiry: {count}, at {at}.",
 };
 
 export const loginProvidersJa: Record<keyof typeof loginProvidersKo, string> = {
@@ -758,7 +853,7 @@ export const loginProvidersJa: Record<keyof typeof loginProvidersKo, string> = {
   "loginProviders.access.reason.noAdmin":
     "緊急管理者がいません。先に指定してください。",
   "loginProviders.access.reason.lapsed":
-    "緊急管理者はパスワードでログインできなくなっています。別のアドミンを指定してください。",
+    "緊急管理者はパスワードでログインできなくなっています。別の管理者を指定してください。",
   "loginProviders.access.reason.locksOut":
     "まだ閉じられません。オンのプロバイダーが自分のアカウントに連携されていないため、閉じると自分が入れなくなります。オンのプロバイダーで一度ログインして、自分のアカウントに連携してください。プロバイダーが確認したメールアドレスが自分のアカウントのものと同じなら自動で連携されます。",
   "loginProviders.access.error.locksOut":
@@ -772,13 +867,59 @@ export const loginProvidersJa: Record<keyof typeof loginProvidersKo, string> = {
   "loginProviders.emergency.change": "変更",
   "loginProviders.emergency.change.name": "緊急管理者を変更",
   "loginProviders.emergency.changeDescription":
-    "パスワードログインを閉じていてもパスワードでログインできるアドミン 1 人です。オンになっていてパスワードを持つアドミンだけを指定できます。",
+    "パスワードログインを閉じていてもパスワードでログインできる管理者 1 人です。オンになっていてパスワードを持つ管理者だけを指定できます。",
   "loginProviders.emergency.changeClosed":
     "パスワードログインを閉じているため、現在の緊急管理者のパスワードセッションは終了します。",
-  "loginProviders.emergency.field": "アドミン",
+  "loginProviders.emergency.field": "管理者",
   "loginProviders.emergency.reason.noCandidate":
-    "指定できる別のアドミンがいません。オンになっていてパスワードを持つアドミンだけを指定できます。",
+    "指定できる別の管理者がいません。オンになっていてパスワードを持つ管理者だけを指定できます。",
   "loginProviders.emergency.error.notEligible":
-    "このアドミンは指定できません。オンになっていて、パスワードを持っている必要があります。",
+    "この管理者は指定できません。オンになっていて、パスワードを持っている必要があります。",
   "loginProviders.emergency.done": "緊急管理者を {name} に変更しました。",
+  "credentialLifetimes.title": "ログインと API キーの最大有効期間",
+  "credentialLifetimes.description":
+    "種類ごとに、長くても何日有効かを決めます。ログインにはすぐ効き、キーには次に発行するものから効きます。",
+  "credentialLifetimes.kind.web_session_max_days": "ログインセッション",
+  "credentialLifetimes.kind.personal_key_max_days": "個人 API キー",
+  "credentialLifetimes.kind.agent_key_max_days": "エージェントキー",
+  "credentialLifetimes.kind.operator_key_max_days": "運用者キー（CLI）",
+  "credentialLifetimes.kind.org_admin_key_max_days": "組織管理キー（未発行）",
+  "credentialLifetimes.days": "{days} 日",
+  "credentialLifetimes.noMaximum": "最大有効期間なし",
+  "credentialLifetimes.noMaximumWarning.session":
+    "最大有効期間なしにすると、ログインには独自の終わりがありません。使っている間続き、14 日使わないと終わります。",
+  "credentialLifetimes.noMaximumWarning.key":
+    "最大有効期間なしにすると、この種類のキーには独自の終わりがありません。有効期限なしで発行したキーは取り消すまで有効です。",
+  "credentialLifetimes.change": "変更",
+  "credentialLifetimes.change.name": "{kind}の最大有効期間を変更",
+  "credentialLifetimes.changeDescription.session":
+    "ログインした時点から数えます。下げると、それより古いログインは次のリクエストで再ログインになります。",
+  "credentialLifetimes.changeDescription.key":
+    "これから発行するキーから効きます。すでにあるキーの期限は変わりません。",
+  "credentialLifetimes.field.days": "最大有効期間（日）",
+  "credentialLifetimes.field.daysHint": "{min} 日から {max} 日までです。",
+  "credentialLifetimes.field.alwaysEnds":
+    "組織管理キーは最大有効期間なしを選べません。",
+  "credentialLifetimes.saved": "{kind}の最大有効期間を保存しました。",
+  "credentialLifetimes.apply.title": "既存のキーにも適用",
+  "credentialLifetimes.apply.description":
+    "有効期限のない個人キーとエージェントキーに、今から {days} 日後の期限を付けます。今日切れるキーはなく、キーを見る人はキー一覧ですぐに分かります。",
+  "credentialLifetimes.apply.count":
+    "有効期限のないキー {count} 件 · 最終使用 {at}",
+  "credentialLifetimes.apply.countNeverUsed":
+    "有効期限のないキー {count} 件 · 使用記録なし",
+  "credentialLifetimes.apply.countNone": "有効期限のないキーなし",
+  "credentialLifetimes.apply.skipped": "最大有効期間なしのため適用しません",
+  "credentialLifetimes.apply.operator": "有効期限のない運用者キー",
+  "credentialLifetimes.apply.operatorHint":
+    "CLI で発行したキーは変えません。取り消してから期限付きで発行し直します。",
+  "credentialLifetimes.apply.operatorCount": "{count} 件",
+  "credentialLifetimes.apply.action": "適用",
+  "credentialLifetimes.apply.action.name": "既存のキーに最大有効期間を適用",
+  "credentialLifetimes.apply.reason.none": "有効期限のないキーはありません。",
+  "credentialLifetimes.apply.confirmTitle":
+    "既存のキーに最大有効期間を適用しますか？",
+  "credentialLifetimes.apply.consequence":
+    "有効期限のないキー {count} 件が {at} ごろに期限切れになります。この方法で付けた期限は元に戻しません。",
+  "credentialLifetimes.apply.done": "{count} 件のキーに期限を付けました: {at}",
 };

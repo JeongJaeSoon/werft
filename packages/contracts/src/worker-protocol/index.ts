@@ -62,14 +62,12 @@ import {
   turnIdSchema,
 } from "../shared/index.ts";
 import { egressTrustSchema, workerCapabilitiesSchema } from "./capabilities.ts";
-import {
-  imagePackagesClaimSchema,
-  imagePackagesRoute,
-} from "./image-packages.ts";
+import { imagePackagesClaimSchema } from "./image-packages.ts";
 import {
   imageRuntimeClaimSchema,
   restorableRuntimesSchema,
 } from "./image-runtime.ts";
+import { workerReportRoutes } from "./report-routes.ts";
 import { toolDecisionsFieldSchema } from "./tool-call-audit.ts";
 import {
   BOUNDARY_STOP_REASON_VALUES,
@@ -82,6 +80,7 @@ export * from "./capabilities.ts";
 export * from "./claim-git-identity.ts";
 export * from "./image-packages.ts";
 export * from "./image-runtime.ts";
+export * from "./startup-report.ts";
 export * from "./tool-call-audit.ts";
 export * from "./turn-reasons.ts";
 export * from "./worker-scope.ts";
@@ -491,8 +490,8 @@ export const leaseRemainingMsSchema = z.number().int().nonnegative();
 
 // The worker's lease clock: how often it beats, and how long before the lease
 // runs out it gives the lease up. The lease the API grants (platform's
-// DEFAULT_LEASE_TTL_MS) outlasts both, which its tests hold: with less, every
-// attempt gives its lease up at or near its first beat.
+// DEFAULT_LEASE_TTL_MS, longer while it is leaving) outlasts both, as its
+// tests hold: with less, every attempt gives its lease up at its first beats.
 // A beat that cannot renew — its session row held by another transaction —
 // costs the next one a whole interval, so the default lease's 20s budget
 // rides out a stall of that budget less one interval: 18s here. A database
@@ -1934,6 +1933,6 @@ export const WORKER_PROTOCOL_ROUTES = {
     request: releaseRequestSchema,
     response: releaseResponseSchema,
   },
-  "/image-packages": imagePackagesRoute,
+  ...workerReportRoutes,
 } as const;
 export type WorkerProtocolRoute = keyof typeof WORKER_PROTOCOL_ROUTES;

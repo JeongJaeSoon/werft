@@ -53,6 +53,9 @@ export type TurnEventMessageKey =
   | "session.event.error.budgetAccountUserZoned"
   | "session.event.error.budgetAccountTeamZoned"
   | "session.event.error.budgetAccountAgentZoned"
+  | "session.event.error.budgetAccountUserDated"
+  | "session.event.error.budgetAccountTeamDated"
+  | "session.event.error.budgetAccountAgentDated"
   | "session.event.error.budgetReserve"
   | "session.event.error.sessionSpend"
   | "session.event.error.sessionUnknownPriceTokens"
@@ -66,6 +69,7 @@ export type TurnEventMessageKey =
   | "session.event.agentReleaseChanged"
   | "session.event.agentReleaseChangedModel"
   | "session.event.workerImageReplaced"
+  | "session.event.isolationLowered"
   | "session.event.checkpointRestoreFallback"
   | "session.event.workspacePathsNotRestored"
   | "session.event.workspacePathsNotRestoredUnnamed"
@@ -138,24 +142,34 @@ const GENERIC: TurnEventPresentation = {
   summary: [],
 };
 
-/** A budget account refusal's words per owner; `zoned` names the month's zone. */
+/**
+ * A budget account refusal's words per owner; `zoned` names the month's zone,
+ * `dated` also the day it lifts on.
+ */
 export const BUDGET_ACCOUNT_EVENT_MESSAGES: Readonly<
   Record<
     BudgetOwnerKind,
-    { plain: TurnEventMessageKey; zoned: TurnEventMessageKey }
+    {
+      plain: TurnEventMessageKey;
+      zoned: TurnEventMessageKey;
+      dated: TurnEventMessageKey;
+    }
   >
 > = {
   user: {
     plain: "session.event.error.budgetAccountUser",
     zoned: "session.event.error.budgetAccountUserZoned",
+    dated: "session.event.error.budgetAccountUserDated",
   },
   team: {
     plain: "session.event.error.budgetAccountTeam",
     zoned: "session.event.error.budgetAccountTeamZoned",
+    dated: "session.event.error.budgetAccountTeamDated",
   },
   agent: {
     plain: "session.event.error.budgetAccountAgent",
     zoned: "session.event.error.budgetAccountAgentZoned",
+    dated: "session.event.error.budgetAccountAgentDated",
   },
 };
 
@@ -431,6 +445,17 @@ function system(data: Record<string, unknown>): TurnEventPresentation {
         ],
       };
     }
+    if (
+      data.subtype === "isolation_lowered" &&
+      data.from === "highest" &&
+      data.to === "standard" &&
+      data.reason === "highest_unavailable"
+    ) {
+      return {
+        label,
+        summary: [message("session.event.isolationLowered")],
+      };
+    }
     // The server's own record that a restore went back to an earlier
     // checkpoint; an engine event of the same name carries engine_event.
     if (
@@ -693,6 +718,11 @@ function present(
           data.budget_time_zone !== "UTC"
             ? clip(data.budget_time_zone)
             : null;
+        // The day it lifts on there; none from an image older than it.
+        const date =
+          typeof data.budget_lifts_on === "string"
+            ? clip(data.budget_lifts_on)
+            : null;
         const words =
           BUDGET_ACCOUNT_EVENT_MESSAGES[data.budget_owner as BudgetOwnerKind];
         return {
@@ -702,9 +732,11 @@ function present(
               ? message("session.event.error.budgetReserve", {
                   cost: noticeUsd(Number(reserve.data)),
                 })
-              : zone === null
-                ? message(words.plain)
-                : message(words.zoned, { zone }),
+              : date !== null
+                ? message(words.dated, { date, zone: zone ?? "UTC" })
+                : zone === null
+                  ? message(words.plain)
+                  : message(words.zoned, { zone }),
           ],
           error: true,
         };
