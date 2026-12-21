@@ -5210,6 +5210,9 @@ async function checkIsolationCheck(): Promise<string[]> {
   if (env.get("CONTROL") !== "192.0.2.1:9") {
     fail(`CONTROL is ${env.get("CONTROL")}, not 192.0.2.1:9`);
   }
+  if (env.get("IMDS") !== "169.254.169.254:80") {
+    fail(`IMDS is ${env.get("IMDS")}, not 169.254.169.254:80`);
+  }
   const closed = [
     `api=${variableOf("ap-werft-api", 3000)}`,
     `authorizer=${variableOf("ap-werft-api-authorizer", 3100)}`,
@@ -5375,6 +5378,32 @@ async function checkIsolationCheck(): Promise<string[]> {
   const answering = `127.0.0.1:${open[1]?.port}`;
   const silent = `127.0.0.1:${closedPort}`;
   const handoff = "werft/job/ap-werft-isolation-handoff";
+  // An IMDS that answers the token PUT with `put`, or never, and a GET with
+  // `get`; what was asked of it is kept.
+  const credential = crypto.randomUUID();
+  const asked = new Set<string>();
+  const imdsServers: ReturnType<typeof Bun.serve>[] = [];
+  const imds = (put: number | null, get: number) => {
+    const server = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      fetch(request) {
+        const ttl = request.headers.get("x-aws-ec2-metadata-token-ttl-seconds");
+        asked.add(`${request.method} ${new URL(request.url).pathname} ${ttl}`);
+        if (request.method !== "PUT") {
+          return new Response("", { status: get });
+        }
+        return put === null
+          ? new Promise<Response>(() => {})
+          : new Response(credential, { status: put });
+      },
+    });
+    imdsServers.push(server);
+    return `127.0.0.1:${server.port}`;
+  };
+  const putAnswers = imds(403, 401);
+  const getAnswers = imds(null, 200);
+  const tokenOnly = imds(null, 401);
   // [label, env, last line, script of its own, a line the log holds]
   type IsolationCase = [
     string,
@@ -5411,6 +5440,31 @@ async function checkIsolationCheck(): Promise<string[]> {
         CLOSED: `api=${silent} authorizer=${answering}`,
       },
       `{"verdict":"reachable","reached":["authorizer ${answering}"]}`,
+    ],
+    [
+      "metadata answers the token PUT",
+      { PROXY: proxy, CLOSED: `api=${silent}`, IMDS: putAnswers },
+      `{"verdict":"imds_open","reached":["metadata ${putAnswers}"]}`,
+      undefined,
+      `FAIL     the node IMDS setting is missing: ${putAnswers} answers a Pod with the worker labels (PUT 403, GET 401)`,
+    ],
+    [
+      "metadata answers GET without a token",
+      { PROXY: proxy, CLOSED: `api=${silent}`, IMDS: getAnswers },
+      `{"verdict":"imds_open","reached":["metadata ${getAnswers}"]}`,
+    ],
+    // IMDSv2 required behind a hop limit of 1.
+    [
+      "metadata refuses GET, no answer to PUT",
+      { PROXY: proxy, CLOSED: `api=${silent}`, IMDS: tokenOnly },
+      '{"verdict":"isolated","reached":[]}',
+      undefined,
+      `ok       metadata ${tokenOnly} gives nothing (PUT none, GET 401)`,
+    ],
+    [
+      "a closed address and metadata answer",
+      { PROXY: proxy, CLOSED: `api=${answering}`, IMDS: putAnswers },
+      `{"verdict":"reachable","reached":["api ${answering}","metadata ${putAnswers}"]}`,
     ],
     [
       "the proxy never answers",
@@ -5672,6 +5726,7 @@ async function checkIsolationCheck(): Promise<string[]> {
           RESOLV_CONF: resolv,
           // Where nothing answers, as the chart's address does in a cluster.
           CONTROL: silent,
+          IMDS: silent,
           ...given,
         },
         stdout: "pipe",
@@ -5682,6 +5737,15 @@ async function checkIsolationCheck(): Promise<string[]> {
     }),
   );
   for (const socket of open) socket.stop(true);
+  for (const server of imdsServers) server.stop(true);
+  // These two requests and no other, such as one for a role's credentials.
+  const requests = JSON.stringify([...asked].sort());
+  if (requests !== '["GET /latest/meta-data/ null","PUT /latest/api/token 1"]') {
+    fail(`it asked IMDS ${requests}`);
+  }
+  if (runs.some((run) => run.out.includes(credential))) {
+    fail("its log holds what IMDS answered");
+  }
   cases.forEach(([label, , want], i) => {
     const run = runs[i];
     const last = run?.out.trim().split("\n").at(-1);
