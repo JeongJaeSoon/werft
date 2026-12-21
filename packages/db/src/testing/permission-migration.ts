@@ -27,14 +27,12 @@ export async function checkPermissionMigration(db: Database) {
   try {
     await migrate(db, { migrationsFolder: before });
     const workspaceId = crypto.randomUUID();
-    await db
-      .insert(workspaces)
-      .values({
-        id: workspaceId,
-        name: "Test",
-        slug: "permissions",
-        settings: { slack_guest_enabled: true },
-      });
+    await db.insert(workspaces).values({
+      id: workspaceId,
+      name: "Test",
+      slug: "permissions",
+      settings: { slack_guest_enabled: true },
+    });
     await db.insert(installationConfig).values([
       { key: "conversation_cells", value: 9 },
       { key: "session_cleanup_after_days", value: 30 },
@@ -50,13 +48,17 @@ export async function checkPermissionMigration(db: Database) {
         .from(installationConfig)
         .orderBy(asc(installationConfig.key)),
       settings: await db
-        .select({ settings: workspaces.settings })
-        .from(workspaces),
+        .select({ id: workspaces.id, settings: workspaces.settings })
+        .from(workspaces)
+        .orderBy(asc(workspaces.id)),
       people: await db
         .select()
         .from(memberships)
         .orderBy(asc(memberships.userId)),
-      teams: await db.select().from(memberTeamMembers),
+      teams: await db
+        .select()
+        .from(memberTeamMembers)
+        .orderBy(asc(memberTeamMembers.id)),
     });
     const original = await existing();
 
@@ -70,6 +72,7 @@ export async function checkPermissionMigration(db: Database) {
     );
     expect(await existing()).toEqual(original);
     await migrate(db, { migrationsFolder: through });
+    expect(await existing()).toEqual(original);
     const store = createPostgresPermissionStore(db);
     expect((await store.directory(workspaceId)).revision).toBe(0);
     for (const caller of [admin, member])
@@ -89,8 +92,9 @@ export async function checkPermissionMigration(db: Database) {
         ],
       },
     });
-    expect(await store.sources(workspaceId, idOf(member))).toMatchObject([
-      { effect: "deny" },
+    const restricted = await store.sources(workspaceId, idOf(member));
+    expect(restricted).toMatchObject([
+      { action: "session.submit", effect: "deny" },
     ]);
     const reverted = await store.replace(acting(admin), {
       revision: saved.revision,
@@ -101,9 +105,7 @@ export async function checkPermissionMigration(db: Database) {
       revision: reverted.revision,
       policy: saved.policy,
     });
-    expect(await store.sources(workspaceId, idOf(member))).toMatchObject([
-      { effect: "deny" },
-    ]);
+    expect(await store.sources(workspaceId, idOf(member))).toEqual(restricted);
     expect(await existing()).toEqual(original);
   } finally {
     for (const folder of [before, through, broken])
