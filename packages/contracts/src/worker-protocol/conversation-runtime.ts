@@ -661,6 +661,9 @@ export const CONVERSATION_DECISION_TOOL_REFUSAL_VALUES = [
   // route_to_task named no open task of the conversation the requester sees.
   "unknown_task",
   "not_channel_member",
+  // spawn_task or propose_task named a repository the agent may not use, or
+  // one name that two of them share.
+  "unknown_repository",
 ] as const;
 export type ConversationDecisionToolRefusal =
   (typeof CONVERSATION_DECISION_TOOL_REFUSAL_VALUES)[number];

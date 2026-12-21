@@ -82,7 +82,6 @@ import {
   createPostgresTaskCloses,
   createPostgresTeamStore,
   createPostgresTimelineStore,
-  createPostgresTopicTurnContexts,
   createPostgresTurnInterrupts,
   createPostgresUsageReader,
   createPostgresWebFetchPreflightSetting,
@@ -1878,11 +1877,10 @@ const conversationRuntime = conversationRuntimeConfigFromEnv(process.env);
 const turnQueueOn = (on: typeof db) =>
   createPostgresConversationTurnQueue(on, secretKey);
 const conversationTurnQueue = turnQueueOn(db);
-const topicTurnContexts = createPostgresTopicTurnContexts(db);
 const conversationReadToolStore = createPostgresConversationReadToolStore(db);
 const conversationReads = wireConversationReads({
   store: conversationReadToolStore,
-  contexts: topicTurnContexts,
+  db,
   threads: slackThreads,
   door: slackChannelMembers,
   events: sessionReader,
@@ -2206,6 +2204,7 @@ const slackPresses = wireSlackPresses({
   bindings: surfaceBindingStore,
   pending: pendingRequests,
   sessions,
+  catalog,
   tasks: createTaskClose({ authorization, closes: taskCloses }),
   consoleOrigin,
   logger,
