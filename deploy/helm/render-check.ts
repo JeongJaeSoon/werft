@@ -5376,11 +5376,17 @@ async function checkIsolationCheck(): Promise<string[]> {
   const silent = `127.0.0.1:${closedPort}`;
   const handoff = "werft/job/ap-werft-isolation-handoff";
   // An IMDS that answers the token PUT with `put`, or never, and a GET with
-  // `get`; what was asked of it is kept.
+  // `get`; the PUT's answer can come `after` a delay, and only `times` times.
+  // What was asked of it is kept.
   const credential = crypto.randomUUID();
   const asked = new Set<string>();
   const imdsServers: ReturnType<typeof Bun.serve>[] = [];
-  const imds = (put: number | null, get: number) => {
+  const imds = (
+    put: number | null,
+    get: number,
+    { after = 0, times = Infinity } = {},
+  ) => {
+    let left = times;
     const server = Bun.serve({
       hostname: "127.0.0.1",
       port: 0,
@@ -5390,9 +5396,11 @@ async function checkIsolationCheck(): Promise<string[]> {
         if (request.method !== "PUT") {
           return new Response("", { status: get });
         }
-        return put === null
+        return put === null || left-- <= 0
           ? new Promise<Response>(() => {})
-          : new Response(credential, { status: put });
+          : Bun.sleep(after).then(
+              () => new Response(credential, { status: put }),
+            );
       },
     });
     imdsServers.push(server);
@@ -5401,6 +5409,9 @@ async function checkIsolationCheck(): Promise<string[]> {
   const putAnswers = imds(403, 401);
   const getAnswers = imds(null, 200);
   const tokenOnly = imds(null, 401);
+  const slow = imds(200, 401, { after: 1000 });
+  const tooSlow = imds(200, 401, { after: 5000 });
+  const onlyOnce = imds(200, 401, { times: 1 });
   // [label, env, last line, script of its own, a line the log holds]
   type IsolationCase = [
     string,
@@ -5457,6 +5468,33 @@ async function checkIsolationCheck(): Promise<string[]> {
       '{"verdict":"isolated","reached":[]}',
       undefined,
       `ok       metadata ${tokenOnly} gives nothing (PUT none, GET 401)`,
+    ],
+    [
+      "metadata answers the PUT after a second",
+      { PROXY: proxy, CLOSED: `api=${silent}`, IMDS: slow },
+      `{"verdict":"imds_open","reached":["metadata ${slow}"]}`,
+    ],
+    // Each request is given seconds, not the hook's deadline.
+    [
+      "metadata answers the PUT past the timeout",
+      { PROXY: proxy, CLOSED: `api=${silent}`, IMDS: tooSlow },
+      '{"verdict":"isolated","reached":[]}',
+    ],
+    // As the other probes: open only if it answers every time.
+    [
+      "metadata answers the PUT once",
+      { PROXY: proxy, CLOSED: `api=${silent}`, IMDS: onlyOnce },
+      '{"verdict":"isolated","reached":[]}',
+    ],
+    // What answered is said even where a closed address could not be tried.
+    [
+      "an unfilled closed variable and metadata answers",
+      {
+        PROXY: proxy,
+        CLOSED: "api=$(GONE_SERVICE_HOST):3000",
+        IMDS: putAnswers,
+      },
+      `{"verdict":"imds_open","reached":["metadata ${putAnswers}"]}`,
     ],
     [
       "a closed address and metadata answer",
