@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
+import { X509Certificate } from "node:crypto";
 import { chmod, mkdtemp, readdir, readFile, rm } from "node:fs/promises";
 import { isIP } from "node:net";
 import { tmpdir } from "node:os";
@@ -30,6 +31,7 @@ import {
   type FakeAnthropicServer,
   startFakeAnthropicServer,
   textReply,
+  toolReply,
 } from "@werft-ai/testkit/fake-anthropic";
 import { type FakeMcp, startFakeMcp } from "@werft-ai/testkit/fake-mcp";
 import {
@@ -56,12 +58,23 @@ import {
   TEST_OWNER,
 } from "../apps/control-host/src/testing/releases.ts";
 import {
+  addressKeys,
+  addressMemory,
   type CredentialProxyServer,
   DEFAULT_AUTHORIZE_TIMEOUT_MS,
+  denyOf,
+  installationHosts,
+  installationRefusal,
   PUSH_NOTICE,
+  privateRefusal,
   startCredentialProxy,
 } from "../apps/egress-proxy/src/credential.ts";
+import { createForwardAllow } from "../apps/egress-proxy/src/forward-allow.ts";
+import { createLeafCerts } from "../apps/egress-proxy/src/leaf-certs.ts";
 import { createProxyLogger } from "../apps/egress-proxy/src/logger.ts";
+import type { EgressResolver } from "../apps/egress-proxy/src/policy.ts";
+import { startEgressProxy } from "../apps/egress-proxy/src/proxy.ts";
+import { testAuthority } from "../apps/egress-proxy/src/test-support/test-authority.ts";
 import { engineProfile } from "../apps/worker/src/composition.ts";
 import { writeRepositoryRoutes } from "../apps/worker/src/repository-routes.ts";
 import {
@@ -1588,4 +1601,231 @@ describe("workspace MCP servers: the authorizer's grant through the proxy", () =
     expect(relay.grants).toHaveLength(1);
     expect(await refusals()).toEqual(["workspace_server_unavailable"]);
   }, 30_000);
+});
+
+describe("WebFetch on an address the proxy reads request by request", () => {
+  const PAGE = "https://docs.example.com/guide";
+  const READ_ONLY = {
+    kind: "allow",
+    methods: ["GET", "HEAD", "OPTIONS"],
+    path_patterns: [],
+  };
+
+  test("[보안] the engine trusts the egress authority: its WebFetch reads the page, and a POST to the same address is refused inside the TLS", async () => {
+    const egressAuthority = testAuthority("test egress authority");
+    const roots = testAuthority("test public root");
+    const site = roots.server("docs.example.com");
+    const marker = `page-${crypto.randomUUID()}`;
+    const reached: string[] = [];
+    const upstream = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      tls: { key: site.key, cert: site.cert },
+      fetch(request) {
+        reached.push(`${request.method} ${new URL(request.url).pathname}`);
+        return new Response(
+          `<html><body><p>The guide says ${marker}.</p></body></html>`,
+          { headers: { "content-type": "text/html" } },
+        );
+      },
+    });
+    const forwardAsked: string[] = [];
+    authorizer = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      async fetch(request) {
+        const path = new URL(request.url).pathname;
+        const body = (await request.json().catch(() => null)) as {
+          host?: string;
+          public_key?: string;
+        } | null;
+        const host = body?.host ?? "";
+        if (path === "/leaf") {
+          const leaf = egressAuthority.sign(
+            host,
+            Buffer.from(body?.public_key ?? "", "base64"),
+          );
+          return Response.json({
+            certificate: leaf.toString("base64"),
+            not_after: new X509Certificate(leaf).validToDate.toISOString(),
+          });
+        }
+        if (path === "/forward") {
+          forwardAsked.push(host);
+          return host === "docs.example.com"
+            ? Response.json({
+                decision: "allow",
+                network: "public",
+                deny: [],
+                credential_hosts: [],
+                rules: [READ_ONLY],
+              })
+            : Response.json({ decision: "deny", reason: "not_listed" });
+        }
+        return new Response(null, { status: 204 });
+      },
+    });
+    const resolve: EgressResolver = async (host) =>
+      isIP(host) !== 0
+        ? [host]
+        : host === "docs.example.com"
+          ? ["93.184.216.34"]
+          : [];
+    const forward = await startEgressProxy({
+      hostname: "127.0.0.1",
+      selfAddresses: () => [],
+      logger: silentProxy,
+      policy: { allow: [], allowPrivate: [] },
+      port: 0,
+      resolve,
+      // The public address stands for the upstream on loopback; the root its
+      // certificate chains to is one the proxy's own dial trusts.
+      connect: (options) =>
+        Bun.connect({
+          hostname: "127.0.0.1",
+          port: upstream.port ?? 0,
+          socket: options.socket,
+          ...(options.tls === undefined
+            ? {}
+            : { tls: { ...options.tls, ca: roots.pem } }),
+        }),
+      leaves: createLeafCerts({
+        authorizerUrl: `http://127.0.0.1:${authorizer.port}`,
+        token: crypto.randomUUID(),
+        logger: silentProxy,
+      }),
+      forwardAllow: createForwardAllow({
+        authorizerUrl: `http://127.0.0.1:${authorizer.port}`,
+        token: crypto.randomUUID(),
+        logger: silentProxy,
+        resolve,
+        refusalMemoryMs: 0,
+        recheckIntervalMs: 60_000,
+        recheckGraceMs: 60_000,
+        rules: {
+          addressKeys,
+          addressMemory,
+          denyOf,
+          installationHosts,
+          installationRefusal,
+          privateRefusal,
+        },
+      }),
+    });
+
+    const fetchSummaries: string[] = [];
+    const results = new Map<string, string>();
+    messages = startFakeAnthropicServer((request) => {
+      const whole = JSON.stringify(request.body.messages ?? []);
+      // WebFetch hands the page to a model of its own to answer from.
+      if (whole.includes(marker) && !whole.includes("FETCH_PROBE")) {
+        fetchSummaries.push(whole);
+        return textReply(`The page says ${marker}.`);
+      }
+      if (!whole.includes("FETCH_PROBE")) return textReply("auxiliary");
+      for (const message of (request.body.messages ?? []) as Array<{
+        content?: unknown;
+      }>) {
+        if (!Array.isArray(message.content)) continue;
+        for (const block of message.content as Array<Record<string, unknown>>) {
+          if (block.type === "tool_result") {
+            results.set(
+              String(block.tool_use_id),
+              JSON.stringify(block.content),
+            );
+          }
+        }
+      }
+      if (!results.has("toolu_fetch")) {
+        return toolReply(
+          "WebFetch",
+          { url: PAGE, prompt: "What does the guide say?" },
+          "toolu_fetch",
+        );
+      }
+      if (!results.has("toolu_post")) {
+        return toolReply(
+          "Bash",
+          {
+            command: `curl -sS -o /dev/null -w 'status=%{http_code}' -X POST --data x ${PAGE}`,
+            description: "post to the read only address",
+          },
+          "toolu_post",
+        );
+      }
+      return textReply("done");
+    });
+
+    isolated = await createIsolatedWorkspace({ prefix: "94s-3502-" });
+    const authorities = join(isolated.home, "egress-authorities.pem");
+    await Bun.write(authorities, egressAuthority.pem);
+    // As the worker hands the engine its proxy: the host's variables, which
+    // the runtime's environment copies, on a copy of the process's own.
+    const hostEnv = process.env;
+    const proxyUrl = `http://127.0.0.1:${forward.port}`;
+    const { NODE_EXTRA_CA_CERTS: _hostBundle, ...withoutBundle } = hostEnv;
+    process.env = {
+      ...withoutBundle,
+      HTTP_PROXY: proxyUrl,
+      HTTPS_PROXY: proxyUrl,
+      NO_PROXY: "127.0.0.1,localhost",
+      http_proxy: proxyUrl,
+      https_proxy: proxyUrl,
+      no_proxy: "127.0.0.1,localhost",
+    };
+    const turnResults: Array<Record<string, unknown>> = [];
+    try {
+      const run = new ClaudeSdkRuntime({
+        endpoints: [messages.url],
+        models: ["claude-sonnet-4-5"],
+      }).start(
+        {
+          claudeConfigDir: isolated.home,
+          correlationId: "94s-3502",
+          cwd: isolated.workspace,
+          home: isolated.home,
+          maxTurns: 5,
+          mode: "new",
+          model: "claude-sonnet-4-5",
+          profile: {
+            kind: "anthropic",
+            endpoint: messages.url,
+            auth: { kind: "api_key", value: "placeholder-local" },
+            principal: { ownerScope: "owner-a" },
+          },
+          settingSources: [],
+          tools: ["WebFetch", "Bash"],
+          egressReportToken: crypto.randomUUID(),
+          trustedCaBundle: authorities,
+          combinedCaBundle: authorities,
+          skipWebFetchPreflight: true,
+        },
+        { onPermission: async () => ({ behavior: "allow" }) },
+      );
+      run.send({
+        message: "FETCH_PROBE: read the guide",
+        uuid: crypto.randomUUID(),
+      });
+      run.finishInput();
+      for await (const frame of run) {
+        const message = frame.envelope.message as Record<string, unknown>;
+        if (message.type === "result") turnResults.push(message);
+      }
+    } finally {
+      process.env = hostEnv;
+      forward.stop();
+      upstream.stop(true);
+    }
+
+    // The page came through the proxy's reading, under a leaf the engine
+    // trusted only by the bundle it was given.
+    expect(forwardAsked).toContain("docs.example.com");
+    expect(fetchSummaries.length).toBeGreaterThan(0);
+    expect(results.get("toolu_fetch")).toContain(marker);
+    // The POST was answered by the proxy inside the TLS and reached nothing.
+    expect(results.get("toolu_post")).toContain("status=403");
+    expect(reached).toEqual(["GET /guide"]);
+    expect(turnResults).toHaveLength(1);
+    expect(turnResults[0]?.subtype).toBe("success");
+  }, 90_000);
 });
