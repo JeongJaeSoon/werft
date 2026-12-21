@@ -7,6 +7,7 @@ import {
   GITHUB_MCP_TOOL_DESCRIPTIONS,
   GITHUB_MCP_TOOL_FEATURES,
   GITHUB_MCP_TOOL_OUTPUTS,
+  GITHUB_MCP_TOOL_WRITES,
   GITHUB_MCP_TOOL_WRITES_AT_ONCE,
   type GitHubCeiling,
   type GitHubMcpTool,
@@ -196,6 +197,8 @@ export type ToolCall = {
     enabled: boolean;
     /** The workspace ceiling now; absent when it was not read. */
     ceiling?: GitHubCeiling;
+    /** A look-around run's turn: only tools that read are served. */
+    readsOnly: boolean;
   };
 };
 
@@ -252,6 +255,15 @@ export function createToolDispatcher(deps: {
       return toolAnswer(
         refused(
           refusalOf(tool, "feature_off", switchOffDetails(switched, "ceiling")),
+        ),
+      );
+    }
+    if (state.readsOnly && GITHUB_MCP_TOOL_WRITES[tool]) {
+      return toolAnswer(
+        refused(
+          refusalOf(tool, "forbidden", {
+            reason_code: "look_around_reads_only",
+          }),
         ),
       );
     }
