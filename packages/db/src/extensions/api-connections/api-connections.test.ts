@@ -232,6 +232,36 @@ describe("API connections as stored", () => {
     });
   });
 
+  test("stores a header field's parameter name and a bearer field's as none", async () => {
+    const { admin } = await world();
+    const api = management();
+    const request = registration();
+    const { id } = await api.create(admin, {
+      ...request,
+      fields: [
+        ...request.fields,
+        {
+          placement: "header" as const,
+          field_no: 2,
+          env_name: envName(),
+          param_name: "x-api-token",
+        },
+      ],
+    });
+    const stored = await db
+      .select({
+        fieldNo: apiConnectionFields.fieldNo,
+        paramName: apiConnectionFields.paramName,
+      })
+      .from(apiConnectionFields)
+      .where(eq(apiConnectionFields.connectionId, id))
+      .orderBy(apiConnectionFields.fieldNo);
+    expect(stored).toEqual([
+      { fieldNo: 1, paramName: null },
+      { fieldNo: 2, paramName: "x-api-token" },
+    ]);
+  });
+
   test("rejects agent admins, members and API keys for every management write", async () => {
     const { ws, admin } = await world();
     const api = management();
