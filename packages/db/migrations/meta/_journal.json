@@ -3391,9 +3391,16 @@
       "breakpoints": true
     },
     {
-      "idx": 659,
+      "idx": 658,
       "version": "7",
       "when": 1797808834873,
+      "tag": "0658_clear_user_variable_values",
+      "breakpoints": true
+    },
+    {
+      "idx": 659,
+      "version": "7",
+      "when": 1797808834874,
       "tag": "0659_agent_admin_dm",
       "breakpoints": true
     }

@@ -135,8 +135,6 @@ export const sessionsKo = {
   "session.blocked.needsDecision": "관리자의 복구 결정을 기다립니다.",
   "session.blocked.transcriptLimit":
     "대화 기록이 한도를 넘어 새 턴을 받지 않습니다.",
-  "session.blocked.variableRefused":
-    "에이전트가 쓰는 변수를 받을 수 없어 실행할 수 없습니다.",
   "session.blocked.sourceDeleted":
     "원본 Slack 메시지가 지워져 세션이 멈췄습니다.",
   "session.checkpointHeld.tooLarge":
@@ -600,8 +598,6 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
     "It waits for an administrator's recovery decision.",
   "session.blocked.transcriptLimit":
     "The conversation record is over its limit, so no new turn is taken.",
-  "session.blocked.variableRefused":
-    "A variable the agent uses cannot be given to it, so it cannot run.",
   "session.blocked.sourceDeleted":
     "The Slack message it came from was deleted, so the session stopped.",
   "session.checkpointHeld.tooLarge":
@@ -1069,8 +1065,6 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
   "session.blocked.needsDecision": "管理者の復旧の判断を待っています。",
   "session.blocked.transcriptLimit":
     "会話記録が上限を超えたため、新しいターンを受け付けません。",
-  "session.blocked.variableRefused":
-    "エージェントが使う変数を渡せないため、実行できません。",
   "session.blocked.sourceDeleted":
     "元の Slack メッセージが削除されたため、セッションは停止しました。",
   "session.checkpointHeld.tooLarge":
