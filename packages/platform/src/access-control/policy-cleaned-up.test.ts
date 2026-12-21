@@ -69,7 +69,16 @@ const SESSION_ACTIONS = AUTHORIZATION_ACTION_VALUES.filter((action) =>
 
 function ask(caller: Caller, action: (typeof SESSION_ACTIONS)[number]) {
   return {
-    subject: { ...caller.subject, justification: "checking the session" },
+    subject: {
+      ...caller.subject,
+      justification: "checking the session",
+      ...(action === "session.audit_read"
+        ? {
+            justification_category: "other" as const,
+            justification_reference: "SEC-1",
+          }
+        : {}),
+    },
     action,
     resource: { kind: "session" as const, id: SESSION, owner_scope: WORKSPACE },
     request_id: "r",

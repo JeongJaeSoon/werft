@@ -810,6 +810,8 @@ integration("session share scopes over HTTP on PostgreSQL", () => {
         outcome: authzDecisions.outcome,
         reasonCode: authzDecisions.reasonCode,
         justification: authzDecisions.justification,
+        category: authzDecisions.justificationCategory,
+        reference: authzDecisions.justificationReference,
       })
       .from(authzDecisions)
       .where(
@@ -891,29 +893,50 @@ integration("session share scopes over HTTP on PostgreSQL", () => {
     expect(receipt?.result).toEqual({ scope: "private" });
   });
 
-  test("an audit read needs a reason, is kept each time and changes nothing", async () => {
+  const auditReason = (justification: string) => ({
+    justification_category: "incident_support",
+    justification,
+    justification_reference: "INC-7",
+  });
+
+  test("an audit read keeps its category and reference on the decision, and changes nothing", async () => {
     const path = `/v1/sessions/${sessionId}/audit-read`;
     const before = await db
       .select({ revision: sessions.revision, updatedAt: sessions.updatedAt })
       .from(sessions)
       .where(eq(sessions.id, sessionId));
-    for (const body of [{}, { justification: "  " }]) {
-      const refused = await send("POST", path, asCookie(cookies.owner), body);
-      expect(refused.status).toBe(400);
-    }
+    const refused = await send("POST", path, asCookie(cookies.owner), {
+      ...auditReason("incident 41"),
+      justification_reference: "  ",
+    });
+    expect(refused.status).toBe(403);
+    expect((await codeOf(refused)).details).toEqual({
+      reason_code: "justification_required",
+    });
     for (const reason of ["incident 42", "incident 43"]) {
-      const read = await send("POST", path, asCookie(cookies.owner), {
-        justification: reason,
-      });
+      const read = await send(
+        "POST",
+        path,
+        asCookie(cookies.owner),
+        auditReason(reason),
+      );
       expect(read.status).toBe(200);
       const body = auditReadResponseSchema.parse(await read.json());
       expect(body.session.id).toBe(sessionId);
       expect(body.turns.items.length).toBeGreaterThan(0);
     }
     const kept = await decisionsOf("session.audit_read", "owner");
-    expect(kept.map((row) => [row.outcome, row.justification])).toEqual([
-      ["allow", "incident 42"],
-      ["allow", "incident 43"],
+    expect(
+      kept.map((row) => [
+        row.outcome,
+        row.justification,
+        row.category,
+        row.reference,
+      ]),
+    ).toEqual([
+      ["deny", "incident 41", "incident_support", null],
+      ["allow", "incident 42", "incident_support", "INC-7"],
+      ["allow", "incident 43", "incident_support", "INC-7"],
     ]);
     // Read-only: the read opens nothing else on the session.
     for (const [surface, call] of surfaces) {
@@ -939,14 +962,20 @@ integration("session share scopes over HTTP on PostgreSQL", () => {
     ]);
     // A member is no auditor, reason or not: outside the share the session
     // is not there, and inside it the role refuses.
-    const member = await send("POST", path, asCookie(cookies.outsider), {
-      justification: "curious",
-    });
+    const member = await send(
+      "POST",
+      path,
+      asCookie(cookies.outsider),
+      auditReason("curious"),
+    );
     expect(member.status).toBe(404);
     await widenedBefore();
-    const inside = await send("POST", path, asCookie(cookies.outsider), {
-      justification: "curious",
-    });
+    const inside = await send(
+      "POST",
+      path,
+      asCookie(cookies.outsider),
+      auditReason("curious"),
+    );
     expect(inside.status).toBe(403);
     expect((await codeOf(inside)).details).toEqual({ reason_code: "role" });
     await shareOver("creator", { scope: "private" });
@@ -969,9 +998,12 @@ integration("session share scopes over HTTP on PostgreSQL", () => {
       .set({ sources: { direct: [place], inherited: [] } })
       .where(eq(turns.id, first.id));
     const turnOne = async (justification: string) => {
-      const read = await send("POST", path, asCookie(cookies.owner), {
-        justification,
-      });
+      const read = await send(
+        "POST",
+        path,
+        asCookie(cookies.owner),
+        auditReason(justification),
+      );
       expect(read.status).toBe(200);
       const item = auditReadResponseSchema
         .parse(await read.json())

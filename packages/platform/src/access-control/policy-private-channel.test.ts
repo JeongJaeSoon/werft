@@ -227,7 +227,15 @@ async function reason(
       ...caller.subject,
       ...(options.justification === undefined
         ? {}
-        : { justification: options.justification }),
+        : {
+            justification: options.justification,
+            ...(action === "session.audit_read"
+              ? {
+                  justification_category: "other" as const,
+                  justification_reference: "SEC-1",
+                }
+              : {}),
+          }),
     },
     action,
     resource: { kind: "session", id: sessionId, owner_scope: WORKSPACE },
