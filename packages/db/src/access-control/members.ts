@@ -35,9 +35,12 @@ import {
   webSessions,
 } from "../schema.ts";
 import {
+  type DepartedTurnsSurface,
   insertPrincipalReceipt,
   markAwaitingTakeover,
+  refuseWithoutSources,
   releaseAwaitingTakeover,
+  stopRequesterTurns,
   takeOverSession,
 } from "../sessions/index.ts";
 import { decidedTransaction } from "./authz-decisions.ts";
@@ -71,6 +74,8 @@ async function cutOff(
   tx: Database,
   userId: string,
   workspaceId: string | null,
+  by: SetAccessInput["actor"]["principal"],
+  surface: DepartedTurnsSurface,
   onAccessCut: AccessCut,
 ) {
   const inWorkspace = (column: typeof apiKeys.workspaceId) =>
@@ -98,14 +103,20 @@ async function cutOff(
     workspaceId,
     userId,
   );
-  const awaiting = await markAwaitingTakeover(tx, userId, workspaceId);
+  const turnsStopped = await stopRequesterTurns(
+    tx,
+    { userId, workspaceId, principal: by, actor: receiptActorOf(by) },
+    surface,
+  );
+  const frozen = await markAwaitingTakeover(tx, userId, workspaceId);
   await onAccessCut(tx, userId, workspaceId);
   return {
     disabled: true as const,
     revokedWebSessions: sessionsRevoked.length,
     revokedPersonalKeys: keysRevoked.length,
     revokedLinkedAccounts: linkedAccountsRevoked,
-    sessionsAwaitingTakeover: awaiting.length,
+    sessionsFrozen: frozen.length,
+    turnsStopped,
   };
 }
 
@@ -133,6 +144,7 @@ async function release(
 async function setAccess(
   db: Database,
   input: SetAccessInput,
+  surface: DepartedTurnsSurface,
   onAccessCut: AccessCut,
 ): Promise<SetAccessResult> {
   const { actor, scope, disabled } = input;
@@ -307,6 +319,8 @@ async function setAccess(
             tx,
             userId,
             scope === "membership" ? workspaceId : null,
+            actor.principal,
+            surface,
             onAccessCut,
           )),
           agentsLeftWithoutAdmin: await agentsEmptiedByDisable(
@@ -340,7 +354,8 @@ async function setAccess(
             revoked_web_sessions: effects.revokedWebSessions,
             revoked_personal_keys: effects.revokedPersonalKeys,
             revoked_linked_accounts: effects.revokedLinkedAccounts,
-            sessions_awaiting_takeover: effects.sessionsAwaitingTakeover,
+            sessions_frozen: effects.sessionsFrozen,
+            turns_stopped: effects.turnsStopped,
             agents_left_without_admin: effects.agentsLeftWithoutAdmin.map(
               (agent) => agent.id,
             ),
@@ -361,13 +376,15 @@ async function setAccess(
 
 export function createPostgresMemberStore(
   db: Database,
+  surface: DepartedTurnsSurface,
   onAccessCut: AccessCut,
 ): MemberStore {
+  refuseWithoutSources(surface, ["continuedSources"]);
   return {
     // The locked count above refuses the last admin first; the trigger at
     // commit is the same rule for any write that got past it.
     setAccess: (input) =>
-      setAccess(db, input, onAccessCut).catch((error: unknown) => {
+      setAccess(db, input, surface, onAccessCut).catch((error: unknown) => {
         if (leftWithoutAdmin(error)) return { outcome: "last_admin" as const };
         throw error;
       }),

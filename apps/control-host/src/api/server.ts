@@ -106,6 +106,7 @@ import {
   readSettingsGeneration,
   recordEgressAccess,
   recordPackageHold,
+  releaseSharedTakeoverMarks,
   reportComponentAddresses,
   reportedComponentAddresses,
   sessionPackagesSwitch,
@@ -677,6 +678,23 @@ moveSummaryLinks(db).then(
   (error: unknown) => {
     logger.warn(
       "Summary session links could not be moved; the next start tries again",
+      { error_name: error instanceof Error ? error.name : typeof error },
+    );
+  },
+);
+// Takeover marks from when disabling a member marked shared sessions too; each
+// start clears what is left, including marks a replica not yet upgraded set.
+releaseSharedTakeoverMarks(db).then(
+  (released) => {
+    if (released > 0) {
+      logger.info("Shared sessions released from takeover", {
+        sessions: released,
+      });
+    }
+  },
+  (error: unknown) => {
+    logger.warn(
+      "Shared sessions could not be released from takeover; the next start tries again",
       { error_name: error instanceof Error ? error.name : typeof error },
     );
   },

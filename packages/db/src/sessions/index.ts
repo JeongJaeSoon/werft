@@ -11,6 +11,11 @@ export { controlClock, lockSessionForControl } from "./control-locks.ts";
 export { expireOverdueTerminations } from "./control-unit-of-work.ts";
 export type { CutTurnRequesterParticipation } from "./cut-turn-retry.ts";
 export {
+  type DepartedTurnsSurface,
+  releaseSharedTakeoverMarks,
+  stopRequesterTurns,
+} from "./departed-turns.ts";
+export {
   detachedReclaimable,
   detachedSince,
   keptWithoutClaim,
@@ -205,9 +210,10 @@ export {
   turnYieldStore,
 } from "./slot-room.ts";
 export { stopSessionsOnDeletedSource } from "./source-deletion.ts";
-export type {
-  SessionSourceParticipation,
-  SourceMessage,
+export {
+  refuseWithoutSources,
+  type SessionSourceParticipation,
+  type SourceMessage,
 } from "./source-participation.ts";
 export {
   SETTLED_TURN_STATUSES,

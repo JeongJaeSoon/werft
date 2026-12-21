@@ -5,13 +5,24 @@ import type { Caller } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { and, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
-import { createPostgresMemberStore } from "../index.ts";
+import {
+  createPostgresMemberStore,
+  createPostgresPendingRequests,
+  createPostgresSessionControl,
+  releaseSharedTakeoverMarks,
+} from "../index.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import {
+  attempts,
+  controlIntents,
+  executions,
   memberships,
+  pendingRequests,
   receipts,
+  sessionShares,
   sessions,
+  turns,
   workspaceMcpConnections,
   workspaceMcpServers,
   workspaces,
@@ -42,6 +53,12 @@ describe("what ends with a person's access ends in the transaction that cuts it"
       .values({ id: ws, slug: `ws-${ws.slice(0, 8)}`, name: "ws" });
     const admin = await person(db, ws, "admin");
     const member = await person(db, ws, "member");
+    const sessionId = await sessionOf(ws, member, "private");
+    return { ws, admin, member, sessionId };
+  }
+
+  // No scope leaves the session without a share row: the workspace default.
+  async function sessionOf(ws: string, creator: Caller, scope?: "private") {
     const sessionId = randomUUID();
     await db.insert(sessions).values({
       id: sessionId,
@@ -49,17 +66,28 @@ describe("what ends with a person's access ends in the transaction that cuts it"
       workspaceId: ws,
       repoUrl: "https://example.invalid/repo.git",
       branch: "main",
-      createdByUserId: idOf(member),
+      createdByUserId: idOf(creator),
     });
-    return { ws, admin, member, sessionId };
+    if (scope) {
+      await db
+        .insert(sessionShares)
+        .values({ sessionId, ownerId: ws, workspaceId: ws, scope });
+    }
+    return sessionId;
   }
+
+  const surface = {
+    continuedSources: async () => null,
+    notices: {} as never,
+    queuedInputCancelled: async () => {},
+  };
 
   const disable = (
     onAccessCut: AccessCut,
     w: { admin: Caller; member: Caller },
     receiptId: string,
   ) =>
-    createMemberStoreWith(db, onAccessCut).setAccess({
+    createMemberStoreWith(db, surface, onAccessCut).setAccess({
       decision: allowFor(acting(w.admin)),
       actor: acting(w.admin),
       userId: idOf(w.member),
@@ -122,6 +150,183 @@ describe("what ends with a person's access ends in the transaction that cuts it"
     expect(
       await db.select().from(receipts).where(eq(receipts.id, receiptId)),
     ).toEqual([]);
+  });
+
+  // A turn of `requester`; a running or parked one hangs off an attempt.
+  async function turnOf(
+    sessionId: string,
+    requester: Caller,
+    state: "queued" | "running" | "parked",
+    sequence = 1,
+  ) {
+    const attemptId =
+      state === "queued" ? null : `att-${sessionId}-${sequence}`;
+    if (attemptId) {
+      const executionId = `exec-${sessionId}-${sequence}`;
+      await db.insert(executions).values({
+        id: executionId,
+        sessionId,
+        backend: "local_docker",
+        generation: sequence,
+        desiredState: "stopped",
+        observedState: "stopped",
+      });
+      await db.insert(attempts).values({
+        id: attemptId,
+        sessionId,
+        executionId,
+        leaseEpoch: sequence,
+        executionGeneration: sequence,
+        authRevision: 0,
+        state: "exited",
+        leaseExpiresAt: new Date(0),
+      });
+    }
+    const [turn] = await db
+      .insert(turns)
+      .values({
+        sessionId,
+        sequence,
+        message: "go",
+        status: state === "parked" ? "completed" : state,
+        attemptId,
+        requesterKind: "user",
+        requesterId: idOf(requester),
+      })
+      .returning({ id: turns.id });
+    if (!turn) throw new Error("turn missing");
+    if (state === "parked" && attemptId) {
+      await db.insert(pendingRequests).values({
+        requestId: `req-${sessionId}-${sequence}`,
+        sessionId,
+        turnId: turn.id,
+        attemptId,
+        kind: "question",
+        payload: {},
+        inputHash: "h",
+        parkedAt: new Date(),
+        expiresAt: new Date(Date.now() + 86_400_000),
+      });
+    }
+    return turn.id;
+  }
+
+  const turnsOf = (sessionId: string) =>
+    db
+      .select({ status: turns.status, requesterId: turns.requesterId })
+      .from(turns)
+      .where(eq(turns.sessionId, sessionId))
+      .orderBy(turns.sequence);
+
+  const interrupted = async (sessionId: string) =>
+    (
+      await db
+        .select({ turnId: controlIntents.targetTurnId })
+        .from(controlIntents)
+        .where(eq(controlIntents.sessionId, sessionId))
+    ).map((row) => row.turnId);
+
+  test("disabling a member freezes only their private sessions", async () => {
+    const w = await world();
+    const shared = await sessionOf(w.ws, w.member);
+    const others = await sessionOf(w.ws, w.admin, "private");
+    const result = await disable(async () => {}, w, randomUUID());
+    expect(result).toMatchObject({ effects: { sessionsFrozen: 1 } });
+    expect(await markOf(w.sessionId)).not.toBeNull();
+    expect(await markOf(shared)).toBeNull();
+    expect(await markOf(others)).toBeNull();
+  });
+
+  test("a disabled member's running turn is interrupted, another requester's is not", async () => {
+    const w = await world();
+    const theirs = await sessionOf(w.ws, w.admin);
+    const running = await turnOf(theirs, w.member, "running");
+    await turnOf(theirs, w.member, "queued", 2);
+    await turnOf(theirs, w.admin, "queued", 3);
+    const others = await sessionOf(w.ws, w.member);
+    await turnOf(others, w.admin, "running");
+    const parkedIn = await sessionOf(w.ws, w.admin);
+    await turnOf(parkedIn, w.member, "parked");
+
+    const receiptId = randomUUID();
+    const result = await disable(async () => {}, w, receiptId);
+
+    expect(await turnsOf(theirs)).toEqual([
+      { status: "running", requesterId: idOf(w.member) },
+      { status: "cancelled", requesterId: idOf(w.member) },
+      { status: "queued", requesterId: idOf(w.admin) },
+    ]);
+    expect(await interrupted(theirs)).toEqual([running]);
+    expect(await interrupted(others)).toEqual([]);
+    const [request] = await db
+      .select({ outcome: pendingRequests.settledOutcome })
+      .from(pendingRequests)
+      .where(eq(pendingRequests.sessionId, parkedIn));
+    expect(request?.outcome).toBe("cancelled");
+    expect(result).toMatchObject({ effects: { turnsStopped: 3 } });
+    const [receipt] = await db
+      .select({ result: receipts.result })
+      .from(receipts)
+      .where(eq(receipts.id, receiptId));
+    expect(receipt?.result).toMatchObject({
+      sessions_frozen: 1,
+      turns_stopped: 3,
+    });
+  });
+
+  // The two a manager or an agent's admin reaches without the session being
+  // shared with them.
+  test("a frozen session refuses an approval answer and a resume", async () => {
+    const w = await world();
+    await disable(async () => {}, w, randomUUID());
+    const request = () => ({
+      principal: w.admin,
+      sessionId: w.sessionId,
+      idempotencyKey: randomUUID(),
+      payloadHash: randomUUID(),
+    });
+    const answered = await createPostgresPendingRequests(db).answerAtomic({
+      ...request(),
+      answer: { request_id: "req", kind: "permission", decision: "allow" },
+      approval: { surface: "web", decisionId: randomUUID() },
+    });
+    const resumed = await createPostgresSessionControl(db).resumeAtomic({
+      ...request(),
+      expectedRevision: 0,
+      now: new Date(),
+    });
+    expect([answered, resumed]).toMatchObject([
+      { outcome: "awaiting_takeover" },
+      { outcome: "awaiting_takeover" },
+    ]);
+  });
+
+  test("the upgrade pass releases shared sessions and keeps private ones frozen", async () => {
+    const w = await world();
+    const shared = await sessionOf(w.ws, w.member);
+    await turnOf(shared, w.member, "queued");
+    await turnOf(shared, w.admin, "queued", 2);
+    // What disabling left behind before: both sessions marked.
+    await db
+      .update(sessions)
+      .set({ takeoverRequiredAt: new Date() })
+      .where(eq(sessions.createdByUserId, idOf(w.member)));
+    const counts = async () => ({
+      turns: (await turnsOf(shared)).length,
+      receipts: (await db.select({ id: receipts.id }).from(receipts)).length,
+    });
+    const before = await counts();
+
+    expect(await releaseSharedTakeoverMarks(db)).toBe(1);
+
+    expect(await markOf(shared)).toBeNull();
+    expect(await markOf(w.sessionId)).not.toBeNull();
+    expect((await turnsOf(shared)).map((turn) => turn.status)).toEqual([
+      "cancelled",
+      "queued",
+    ]);
+    expect(await counts()).toEqual(before);
+    expect(await releaseSharedTakeoverMarks(db)).toBe(0);
   });
 
   test("the package's member store disconnects the workspace MCP servers the person connected", async () => {

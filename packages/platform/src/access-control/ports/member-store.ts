@@ -12,7 +12,8 @@ export type AccessEffects =
       revokedWebSessions: number;
       revokedPersonalKeys: number;
       revokedLinkedAccounts: number;
-      sessionsAwaitingTakeover: number;
+      sessionsFrozen: number;
+      turnsStopped: number;
       /**
        * Agents of the actor's workspace whose managing team the disable left
        * with no active member. Never a refusal: a departing person is always
