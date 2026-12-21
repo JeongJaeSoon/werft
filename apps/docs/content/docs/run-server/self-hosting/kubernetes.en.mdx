@@ -287,7 +287,7 @@ Standard runs on gVisor when the installation has put a gVisor RuntimeClass in `
 
 Reduced means no runtime name is set on the Pod, so a worker Pod runs on the node's default runtime. On a cluster whose default runtime has been changed to something other than runc, Reduced is not runc.
 
-The scheduler currently starts every worker at the Standard level. So filling in `worker.vm.runtimeClassName` does not change any worker; the isolation check Job just runs once more, on that runtime.
+The workers of an agent at the Highest level start on the runtime in `worker.vm.runtimeClassName`. If that value is empty but `worker.runtimeClassName` names gVisor, they start under the Standard level's runtime, and the session's screen and the agent's admins' Slack DM say so. With both values empty, such a session waits in line.
 
 1. The cluster operator prepares the cluster first. The chart does not create a RuntimeClass; it only takes its name. Install gVisor (`runsc`) and its containerd shim (`containerd-shim-runsc-v1`) on the nodes workers run on, register a `runsc` handler with containerd, and create a RuntimeClass pointing at that handler. A managed gVisor node pool such as GKE Sandbox already has both.
 
@@ -446,7 +446,7 @@ Do not automatically roll back to a previous revision. After a failed first inst
 
 ## Next steps [#다음에-읽을-곳]
 
-[Access](/run-server/self-hosting/access) → [First admin and keys](/run-server/self-hosting/users-and-keys) → [Model connections](/run-server/self-hosting/model-connections). For version updates, follow [Upgrade Kubernetes](/run-server/self-hosting/upgrade-kubernetes).
+[Access](/run-server/self-hosting/access) → [First admin and keys](/run-server/self-hosting/users-and-keys) → [Configure model connections](/run-server/self-hosting/model-connections). For version updates, follow [Upgrade Kubernetes](/run-server/self-hosting/upgrade-kubernetes).
 
 ## Previous URLs [#이전-주소-안내]
 

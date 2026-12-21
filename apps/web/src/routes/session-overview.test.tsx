@@ -190,7 +190,7 @@ describe("the admin sessions table's columns", () => {
     expect(classes(id)).toContain("text-subtle-foreground");
     expect(id?.getAttribute("title")).toBe(session.id);
     expect(classes(cells[6])).toContain("text-subtle-foreground");
-    expect(cells[7]?.textContent).toBe("끝나지 않음");
+    expect(cells[7]?.textContent).toBe("2분 · 진행 중");
     expect(classes(cells[7])).not.toContain("text-muted-foreground");
     // The others are in the cell's own colour.
     for (const index of [1, 3, 7, 8]) {
@@ -313,7 +313,7 @@ describe("the admin sessions table's status", () => {
     const rows = (
       [
         ["queued", "idle", "대기 중", "끝나지 않음"],
-        ["running", "run", "진행 중", "끝나지 않음"],
+        ["running", "run", "진행 중", "2분 · 진행 중"],
         ["needs_input", "wait", "답변 대기", "끝나지 않음"],
         ["idle", "idle", "쉬는 중", "2분"],
         ["failed", "failed", "실패", "2분"],

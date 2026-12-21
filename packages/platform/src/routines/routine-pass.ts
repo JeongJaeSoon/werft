@@ -136,7 +136,7 @@ const SKIP_WORDS = {
   place_unreachable: "the channel could not be reached",
   membership_unconfirmed: "Slack could not say who was in the channel",
   thread_work_stopped: "the work in the thread was stopped",
-  budget_refused: "the team budget took no more",
+  budget_refused: "the agent's budget took no more of its own work",
 } as const satisfies Record<RoutineSkipReason, string>;
 
 /**

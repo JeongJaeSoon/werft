@@ -207,7 +207,12 @@ class MemoryStore implements SchedulerStore {
     return [...this.unassigned]
       .filter((id) => {
         const open = this.plans.get(id);
-        return !live.has(id) && (!open || !this.madeFor(open, installed, id));
+        return (
+          !live.has(id) &&
+          (!open ||
+            !this.madeFor(open, installed, id) ||
+            (open.outcome === "hold" && installed.standard))
+        );
       })
       .slice(0, limit)
       .map((sessionId) => ({
@@ -11078,7 +11083,9 @@ describe("launch plans", () => {
   });
 
   test("a held session fails nothing and waits in line; the sessions behind it launch, and it launches once the installation has the runtime", async () => {
-    const { installed, records, run, store } = harness();
+    const { installed, records, run, store } = harness(10, {
+      installedIsolation: { standard: false, highest: false },
+    });
     const [held, behind] = store.addUnassigned(2) as [string, string];
     store.agentLevels.set(held, "highest");
 
@@ -11113,6 +11120,76 @@ describe("launch plans", () => {
 
     expect(launchedFor(store, second.launched)).toEqual([held]);
     expect(runtimeOf(store, held)).toBe("highest");
+  });
+
+  test("a highest agent where only the standard runtime is installed launches in it, and its plan keeps the level it asked and says why", async () => {
+    const { run, store } = harness();
+    const [id] = store.addUnassigned(1) as [string];
+    store.agentLevels.set(id, "highest");
+
+    const summary = await run();
+
+    expect(launchedFor(store, summary.launched)).toEqual([id]);
+    expect(summary.launchPlansHeld).toEqual([]);
+    expect(runtimeOf(store, id)).toBe("standard");
+    expect(store.planLog).toMatchObject([
+      {
+        sessionId: id,
+        outcome: "launch",
+        level: "highest",
+        runtime: "standard",
+        deviation: "highest_unavailable",
+        decidedBy: "installation",
+      },
+    ]);
+  });
+
+  describe("a hold an earlier rule wrote, with no input changed since", () => {
+    const earlierHold = (
+      sessionId: string,
+      installed: InstalledIsolation,
+    ): LaunchPlanRecord => ({
+      sessionId,
+      workspaceId: null,
+      agentId: null,
+      agentLevel: "highest",
+      installed,
+      outcome: "hold",
+      level: "highest",
+      runtime: null,
+      deviation: "highest_unavailable",
+      decidedBy: "installation",
+    });
+
+    test("is planned again where the standard runtime is installed, and the session launches in it", async () => {
+      const { run, store } = harness();
+      const [id] = store.addUnassigned(1) as [string];
+      store.agentLevels.set(id, "highest");
+      store.plans.set(id, earlierHold(id, INSTALLED));
+
+      const summary = await run();
+
+      expect(launchedFor(store, summary.launched)).toEqual([id]);
+      expect(runtimeOf(store, id)).toBe("standard");
+      expect(store.planLog).toMatchObject([
+        { outcome: "launch", runtime: "standard" },
+      ]);
+    });
+
+    test("is left alone where neither runtime is installed: nothing is written and the session waits", async () => {
+      const none = { standard: false, highest: false };
+      const { run, store } = harness(10, { installedIsolation: none });
+      const [id] = store.addUnassigned(1) as [string];
+      store.agentLevels.set(id, "highest");
+      store.plans.set(id, earlierHold(id, none));
+
+      const summary = await run();
+
+      expect(summary.launchPlansWritten).toEqual([]);
+      expect(summary.launched).toEqual([]);
+      expect(store.planLog).toEqual([]);
+      expect(store.unassigned.has(id)).toBe(true);
+    });
   });
 
   test("an agent's level picks the runtime, and a standard one on an installation without it launches the default and says why", async () => {
@@ -11257,4 +11334,138 @@ describe("launch plans", () => {
       }),
     );
   });
+
+  type IsolationEvent =
+    | "kata in"
+    | "kata out"
+    | "gvisor in"
+    | "gvisor out"
+    | "level"
+    | "plan"
+    | "reserve";
+  const ISOLATION_EVENTS: IsolationEvent[] = [
+    "kata in",
+    "kata out",
+    "gvisor in",
+    "gvisor out",
+    "level",
+    "plan",
+    "reserve",
+  ];
+  const everyOrder = (length: number): IsolationEvent[][] =>
+    length === 0
+      ? [[]]
+      : everyOrder(length - 1).flatMap((head) =>
+          ISOLATION_EVENTS.map((event) => [...head, event]),
+        );
+
+  // The levels `level` steps through; the agent starts at highest.
+  const NEXT_LEVEL: Record<SecurityLevel, SecurityLevel> = {
+    highest: "reduced",
+    reduced: "standard",
+    standard: "highest",
+  };
+  const STRENGTH = { default: 0, standard: 1, highest: 2 } as const;
+  const ASKED = { reduced: 0, standard: 1, highest: 2 } as const;
+
+  test.each([
+    { start: "a fresh session", leftover: false },
+    { start: "a hold an earlier rule left", leftover: true },
+  ])(
+    "model check: from $start, every order of up to five runtime, level, planning and reservation events keeps a launch no weaker than its plan says, a highest agent off the default runtime, no hold where a runtime is installed, and a repeated pass writing nothing",
+    async ({ leftover }) => {
+      const quiet: SchedulerLogger = {
+        error: () => undefined,
+        info: () => undefined,
+        warn: () => undefined,
+      };
+      let launches = 0;
+      for (let length = 0; length <= 5; length += 1) {
+        for (const events of everyOrder(length)) {
+          const h = harness(1, {
+            installedIsolation: leftover
+              ? { standard: true, highest: false }
+              : { standard: false, highest: false },
+          });
+          const [id] = h.store.addUnassigned(1) as [string];
+          let level: SecurityLevel = "highest";
+          h.store.agentLevels.set(id, level);
+          if (leftover) {
+            h.store.plans.set(id, {
+              sessionId: id,
+              workspaceId: null,
+              agentId: null,
+              agentLevel: "highest",
+              installed: { standard: true, highest: false },
+              outcome: "hold",
+              level: "highest",
+              runtime: null,
+              deviation: "highest_unavailable",
+              decidedBy: "installation",
+            });
+          }
+          const where = `${leftover ? "leftover" : "fresh"}: ${events.join(", ")}`;
+          for (const event of events) {
+            if (event === "kata in") h.installed.highest = true;
+            else if (event === "kata out") h.installed.highest = false;
+            else if (event === "gvisor in") h.installed.standard = true;
+            else if (event === "gvisor out") h.installed.standard = false;
+            else if (event === "level") {
+              level = NEXT_LEVEL[level];
+              h.store.agentLevels.set(id, level);
+            } else if (event === "plan") {
+              const plan = () =>
+                writeLaunchPlans({
+                  store: h.store,
+                  installed: h.installed,
+                  logger: quiet,
+                });
+              await plan();
+              const written = h.store.planLog.length;
+              // No hold where the installation has a runtime to launch in.
+              if (h.installed.standard || h.installed.highest) {
+                expect(h.store.plans.get(id)?.outcome, where).not.toBe("hold");
+              }
+              // Same inputs and rule: another pass writes nothing.
+              await plan();
+              expect(h.store.planLog.length, where).toBe(written);
+            } else {
+              h.store.planningOff = true;
+              const { launched } = await h.run();
+              h.store.planningOff = false;
+              const row = launched
+                .map((ref) => h.store.executions.get(ref.executionId))
+                .find((launch) => launch?.sessionId === id);
+              const plan = h.store.planLog.at(-1);
+              if (!row) continue;
+              launches += 1;
+              expect(plan, where).toMatchObject({
+                sessionId: id,
+                outcome: "launch",
+                agentLevel: level,
+                installed: h.installed,
+              });
+              if (STRENGTH[row.runtime ?? "default"] < ASKED[level]) {
+                expect(plan?.deviation, where).not.toBeNull();
+              }
+              if (level === "highest") {
+                expect(row.runtime, where).not.toBe("default");
+                // A highest runtime is used whenever it is there, and the
+                // standard one is only a fallback for its absence.
+                expect(row.runtime, where).toBe(
+                  h.installed.highest ? "highest" : "standard",
+                );
+                expect(h.installed.highest || h.installed.standard, where).toBe(
+                  true,
+                );
+              }
+            }
+          }
+        }
+      }
+      // The orders do reach a launch, or the checks above ran on nothing.
+      expect(launches).toBeGreaterThan(0);
+    },
+    300_000,
+  );
 });
