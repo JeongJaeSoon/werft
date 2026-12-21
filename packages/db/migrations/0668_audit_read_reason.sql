@@ -5,5 +5,4 @@
 SET lock_timeout = '30s';--> statement-breakpoint
 ALTER TABLE "authz_decisions" ADD COLUMN "justification_category" text;--> statement-breakpoint
 ALTER TABLE "authz_decisions" ADD COLUMN "justification_reference" text;--> statement-breakpoint
-RESET lock_timeout;--> statement-breakpoint
-DELETE FROM "api_keys";
+RESET lock_timeout;

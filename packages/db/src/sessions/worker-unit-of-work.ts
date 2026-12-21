@@ -1380,7 +1380,7 @@ async function giveUpOnCatalogMismatch(
     session.partition !== launch.partition ||
     // Reserved for this launch and no later one.
     session.executionId !== launch.executionId ||
-    (await launchRefusal("catalogGiveUp", session, { ...judgedAt, now: async () => now })) !== null ||
+    (await launchRefusal("catalogGiveUp", session, judgedAt)) !== null ||
     runsHere(session, runnable) ||
     // A runtime version this image does not ship is a newer replica's
     // session during a rolling upgrade, not a catalog mismatch: it is left
