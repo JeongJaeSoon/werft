@@ -1,6 +1,6 @@
 {
-  "id": "fbf5c4c8-47eb-444e-9999-ac29b9891c11",
-  "prevId": "26afc474-55f1-4f4c-a413-927bf3dbdbca",
+  "id": "a79c79fc-f307-4648-a161-3c6d9572ce2e",
+  "prevId": "fbf5c4c8-47eb-444e-9999-ac29b9891c11",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -1094,6 +1094,18 @@
         },
         "justification": {
           "name": "justification",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "justification_category": {
+          "name": "justification_category",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "justification_reference": {
+          "name": "justification_reference",
           "type": "text",
           "primaryKey": false,
           "notNull": false
