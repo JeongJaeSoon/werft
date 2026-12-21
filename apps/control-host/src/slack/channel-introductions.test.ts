@@ -60,6 +60,7 @@ function wiring(
     placed: 0,
     issue: [] as Parameters<ChannelIntroductionTurnIssue>[0][],
     enqueue: [] as { turn: Record<string, unknown>; how: unknown }[],
+    budget: [] as [string, string][],
   };
   const wake = createChannelIntroductionWakes({
     store: {
@@ -78,7 +79,8 @@ function wiring(
       },
     },
     budgets: {
-      async get() {
+      async get(workspaceId, agentId) {
+        asked.budget.push([workspaceId, agentId]);
         const stopped = options.budget === "stopped";
         return {
           usage: {
@@ -115,6 +117,7 @@ describe("how the Slack role's pass writes an introduction's turn", () => {
     const woke = await wake(intro, how);
     const turnId = asked.issue[0]?.turnId as ConversationTurnId;
     expect(woke).toEqual({ outcome: "queued", turnId });
+    expect(asked.budget).toEqual([[intro.workspaceId, intro.agentId]]);
     expect(asked.issue[0]).toMatchObject({
       intro: { ...intro, ...placed },
       sources: ["1.0"],
