@@ -92,14 +92,31 @@ describe("scripts/pre-pr.ts", () => {
     expect(output).not.toContain("no changed test file");
   });
 
-  test("stops at the first failing check and names it", () => {
+  // Every command of a branch that changes a migration, with its step's name.
+  test.each([
+    ["git fetch --quiet origin main", "fetch origin/main"],
+    ["bun scripts/changed.ts test", "changed tests"],
+    ["bun run lint", "lint"],
+    [MERGE_BASE, "baseline ratchet"],
+    ["bun .github/scripts/baseline-ratchet.ts", "baseline ratchet"],
+    [DIFF, "integration jobs"],
+    [`${FILES} 1`, "integration jobs"],
+    [`${FILES} 2`, "integration jobs"],
+    [MERGE_TREE, "merge with origin/main"],
+    [RESTACK, "migration"],
+  ])("stops when `%s` fails and names the step", (failing, step) => {
+    const replies = {
+      [DIFF]: { stdout: "packages/db/migrations/0700_new.sql\n" },
+    };
+
     const { code, commands, output } = check({
-      "bun run lint": { exitCode: 1 },
+      ...replies,
+      [failing]: { ...replies[failing], exitCode: 1 },
     });
 
     expect(code).toBe(1);
-    expect(output).toContain("failed: lint");
-    expect(commands.at(-1)).toBe("bun run lint");
+    expect(output).toContain(`failed: ${step}`);
+    expect(commands.at(-1)).toBe(failing);
   });
 });
 
@@ -113,11 +130,17 @@ describe("scripts/pre-pr.ts as a command", () => {
     mkdirSync(dirname(join(repo, path)), { recursive: true });
     writeFileSync(join(repo, path), text);
   };
+  // No GIT_DIR and the like from the caller, and no settings of the machine.
+  const env = {
+    PATH: process.env.PATH,
+    GIT_CONFIG_GLOBAL: "/dev/null",
+    GIT_AUTHOR_NAME: "t",
+    GIT_AUTHOR_EMAIL: "t@example.invalid",
+    GIT_COMMITTER_NAME: "t",
+    GIT_COMMITTER_EMAIL: "t@example.invalid",
+  };
   const git = (...args: string[]) => {
-    const result = Bun.spawnSync(
-      ["git", "-c", "user.name=test", "-c", "user.email=test@invalid", ...args],
-      { cwd: repo },
-    );
+    const result = Bun.spawnSync(["git", ...args], { cwd: repo, env });
     if (result.exitCode !== 0) throw new Error(result.stderr.toString());
   };
 
@@ -153,7 +176,7 @@ if (import.meta.main) console.log("./new.test.ts");`,
   const runScript = () => {
     const result = Bun.spawnSync(
       [process.execPath, join(repo, "scripts/pre-pr.ts")],
-      { cwd: join(repo, "scripts") },
+      { cwd: join(repo, "scripts"), env },
     );
     return { code: result.exitCode, output: result.stdout.toString() };
   };
