@@ -11,6 +11,7 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join, normalize, relative } from "node:path";
 import {
+  alwaysWith,
   assign,
   readJobs,
   selectDomains,
@@ -24,7 +25,10 @@ import {
   source,
   valueSpecs,
 } from "../.github/scripts/reach.ts";
-import { selectByReach } from "../.github/scripts/select-observe.ts";
+import {
+  newList,
+  selectByReach,
+} from "../.github/scripts/select-observe.ts";
 import { suiteFiles } from "../.github/scripts/test-files.ts";
 import {
   partOf,
@@ -1910,6 +1914,81 @@ describe("the declared rules choose a pull request's integration domains when th
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+
+  describe("the pg concurrency group", () => {
+    const repo = join(import.meta.dir, "..");
+    const domains = assign(suiteFiles(repo), readJobs(declaration));
+    const [group] = alwaysWith(declaration);
+    const ownerOf = (file: string) =>
+      [...domains].find(([, files]) => files.includes(file))?.[0];
+    const listFor = (changed: string[]) =>
+      newList({
+        domains,
+        changed,
+        exists: () => true,
+        reachOf: () => [],
+        preload: [],
+        treeReaders: [],
+        declaration,
+        alwaysWith: alwaysWith(declaration),
+      }).files;
+
+    test("names suite files that some domain runs", () => {
+      expect(group?.name).toBe("pg concurrency");
+      expect(group!.files.filter((file) => !ownerOf(file))).toEqual([]);
+    });
+
+    test.each([
+      "packages/db/src/foo.ts",
+      "apps/control-host/src/foo.ts",
+    ])("a change to %s alone runs every file of it, whatever it reaches", (path) => {
+      expect(listFor([path])).toEqual(expect.arrayContaining(group!.files));
+      // The declared rules, the fallback, plan their domains too.
+      const owners = [...new Set(group!.files.map(ownerOf))];
+      expect(selectDomains(declaration, [path]).domains).toEqual(
+        expect.arrayContaining(owners),
+      );
+    });
+
+    test("a change to apps/web alone runs none of it", () => {
+      const files = listFor(["apps/web/src/foo.tsx"]);
+      expect(group!.files.filter((file) => files.includes(file))).toEqual([]);
+    });
+
+    test("a real control-host change plans the domains that hold it", () => {
+      const path = "apps/control-host/src/cli/keys.ts";
+      expect(existsSync(join(repo, path))).toBe(true);
+      const { domains: planned } = selectByReach({
+        cwd: repo,
+        declaration,
+        domains,
+        changed: [path],
+      });
+      expect(planned).toEqual(
+        expect.arrayContaining([...new Set(group!.files.map(ownerOf))]),
+      );
+    }, 120_000);
+
+    test("a malformed group or one naming a file no domain runs fails", () => {
+      expect(() =>
+        alwaysWith(declaration.replace("    when:\n", "    whenever:\n")),
+      ).toThrow("pg concurrency: when and files");
+      expect(() =>
+        newList({
+          domains,
+          changed: ["packages/db/src/foo.ts"],
+          exists: () => true,
+          reachOf: () => [],
+          preload: [],
+          treeReaders: [],
+          declaration,
+          alwaysWith: [
+            { name: "x", when: ["packages/db/"], files: ["gone.test.ts"] },
+          ],
+        }),
+      ).toThrow("always_with names gone.test.ts");
+    });
   });
 
   describe("the policy domain", () => {

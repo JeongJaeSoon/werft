@@ -24,6 +24,9 @@ import {
 import { tmpdir } from "node:os";
 import { join, normalize } from "node:path";
 import {
+  type AlwaysWith,
+  alwaysWith,
+  alwaysWithFiles,
   assign,
   type IntegrationJob,
   readJobs,
@@ -43,7 +46,8 @@ export type NewList = { files: string[]; reason: string; deleted: string[] };
  * reaches. Everything runs for a path runAllReason names (contracts aside,
  * which reach covers) and for one the bunfig preload reaches; the policy
  * domain and the files under `treeReaders` prefixes list the tree rather than
- * import what they check, so any change runs them. A path the tree
+ * import what they check, so any change runs them. A changed path under an
+ * `always_with` group's `when` runs that group's files too. A path the tree
  * no longer has cannot be followed: it runs the files of the domains the
  * declared rules give it.
  */
@@ -55,6 +59,7 @@ export function newList(input: {
   preload: string[];
   treeReaders: string[];
   declaration: string;
+  alwaysWith?: AlwaysWith[];
 }): NewList {
   const {
     domains,
@@ -64,6 +69,7 @@ export function newList(input: {
     preload,
     treeReaders,
     declaration,
+    alwaysWith: groups = [],
   } = input;
   const every = [...domains.values()].flat().sort();
   const deleted = changed.filter((path) => !exists(path));
@@ -87,6 +93,13 @@ export function newList(input: {
   const hit = new Set(domains.get("policy") ?? []);
   for (const file of every) {
     if (treeReaders.some((prefix) => file.startsWith(prefix))) hit.add(file);
+  }
+  const suite = new Set(every);
+  for (const file of alwaysWithFiles(groups, changed)) {
+    if (!suite.has(file)) {
+      throw new Error(`always_with names ${file}, which no domain runs`);
+    }
+    hit.add(file);
   }
   for (const path of deleted) {
     for (const domain of selectDomains(declaration, [path]).domains) {
@@ -135,6 +148,7 @@ export function changedList(input: {
     preload: reach(preload, options),
     treeReaders: treeReaders(declaration),
     declaration,
+    alwaysWith: alwaysWith(declaration),
   });
 }
 
