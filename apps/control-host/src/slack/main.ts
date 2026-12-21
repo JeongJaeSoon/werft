@@ -134,6 +134,7 @@ import {
 } from "../wiring/installation-config.ts";
 import { releaseStartableIn } from "../wiring/release-startable.ts";
 import {
+  slackApiOptions,
   wireSlackChannelMembers,
   wireSlackRoutineThreadFinder,
   wireSlackSessionPlace,
@@ -753,10 +754,12 @@ export function slackRoutineRuns(deps: {
     closeNotice: slackRoutineRunCloser({
       db,
       secrets: () => createPostgresSecretStore(db, deps.secretKey),
-      botApi: createSlackBotApi({
-        apiUrl: deps.slackApiUrl ?? slackApiUrlFrom(deps.environment),
-        ...(deps.fetch === undefined ? {} : { fetch: deps.fetch }),
-      }),
+      botApi: createSlackBotApi(
+        slackApiOptions({
+          ...deps,
+          apiUrl: deps.slackApiUrl ?? slackApiUrlFrom(deps.environment),
+        }),
+      ),
     }),
     turns: createPostgresRoutineRunTurns(db, deps.secretKey),
     threads,
