@@ -7,7 +7,7 @@ import { migrate } from "./migrate.ts";
 import { MIGRATIONS_FOLDER } from "./migration-journal.ts";
 import { migrationsThrough } from "./testing/migrations-through.ts";
 
-const MIGRATION = "0667_routine_ended";
+const MIGRATION = "0666_routine_ended";
 
 let client: PGlite;
 let before: string;
