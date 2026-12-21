@@ -436,6 +436,7 @@ describe("priceJudgmentUsage", () => {
         ...nothing,
         model: "gpt-6-luna",
         inputTokens,
+        outputTokens: 5,
         cacheCreationInputTokens: 100_000,
         cacheReadInputTokens: 100_000,
       }).costUsd;
@@ -1132,7 +1133,9 @@ describe("a model neither table names", () => {
       priceJudgmentUsage({
         ...nothing,
         model: judge,
-        inputTokens: 1_000_000,
+        inputTokens: 500_000,
+        // A snapshot judge's cache write bills as plain input.
+        cacheCreationInputTokens: 500_000,
         outputTokens: 1_000_000,
       }),
     ).toEqual({
