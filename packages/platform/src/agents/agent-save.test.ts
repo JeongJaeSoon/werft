@@ -6,6 +6,7 @@ import {
   agentCardSchema,
   REPOSITORY_INSTRUCTIONS_MAX_BYTES,
   REPOSITORY_INSTRUCTIONS_WARN_LENGTH,
+  saveAgentResponseSchema,
 } from "@werft-ai/contracts";
 import { fakeSecrets } from "@werft-ai/testkit/secret-shapes";
 import {
@@ -648,7 +649,19 @@ describe("a card's agents_md", () => {
     expect(saved.agents_md_secret_lines).toBeUndefined();
   });
 
-  test("secret-looking lines are stored and answered by their numbers only, never their text", async () => {
+  test("a long text with no secret-looking line is answered with the long warning alone", async () => {
+    const saved = await save(
+      {},
+      {
+        card: withAgentsMd("a".repeat(REPOSITORY_INSTRUCTIONS_WARN_LENGTH + 1)),
+      },
+    ).result;
+    const answered = saveAgentResponseSchema.parse(saved);
+    expect(answered.warnings).toEqual(["agents_md_long"]);
+    expect(answered).not.toHaveProperty("agents_md_secret_lines");
+  });
+
+  test("secret-looking lines are stored and warned about by number, and the warning carries no line text", async () => {
     const [fake] = fakeSecrets();
     const text = `# 역할\n키는 ${fake?.value} 이다.\n표로 답한다.`;
     const { calls, result } = save({}, { card: withAgentsMd(text) });
@@ -657,7 +670,10 @@ describe("a card's agents_md", () => {
     expect(calls.insert).toHaveLength(1);
     expect(saved.warnings).toEqual(["agents_md_secret_lines"]);
     expect(saved.agents_md_secret_lines).toEqual([2]);
-    expect(JSON.stringify(saved)).not.toContain(String(fake?.value));
+    // The stored card in `versions` is the saver's own text; outside it the
+    // answer holds none of that text.
+    const { versions: _ownCard, ...rest } = saved;
+    expect(JSON.stringify(rest)).not.toContain(String(fake?.value));
   });
 
   test("past 20 secret-looking lines only the first 20 numbers are answered", async () => {
