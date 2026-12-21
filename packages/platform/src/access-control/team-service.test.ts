@@ -22,6 +22,7 @@ import type { DecisionLog } from "./ports/decision-log.ts";
 import type {
   Team,
   TeamBudgetUsage,
+  TeamListItem,
   TeamMember,
   TeamStore,
 } from "./ports/team-store.ts";
@@ -156,6 +157,12 @@ const TEAM_ROW: Team = {
   managingSlackChannelId: null,
 };
 
+// The list line also names the team's active leads: a name, never an email.
+const LISTED_ROW: TeamListItem = {
+  ...TEAM_ROW,
+  leads: [{ userId: USERS.team_member, displayName: "Lead" }],
+};
+
 // The team lead is active; the other's workspace membership is off.
 const PEOPLE: TeamMember[] = [
   {
@@ -214,7 +221,7 @@ function recordingStore() {
     },
     async list(_workspaceId, query) {
       calls.push(`list:${JSON.stringify(query)}`);
-      return { items: [TEAM_ROW], nextCursor: "next" };
+      return { items: [LISTED_ROW], nextCursor: "next" };
     },
     async get(_workspaceId, teamId) {
       calls.push(`get:${teamId}`);
@@ -328,8 +335,8 @@ describe("team.manage by role (design 4.1, D23)", () => {
         ]);
       });
     }
-    // Reading teams is every member's and their personal keys'; changing one
-    // is no key's, an admin's personal key included.
+    // Reading teams is every member's; no key reads or changes one, an
+    // admin's personal key included.
     test(`an API key may not ${name} a team`, async () => {
       for (const key of [
         keyCaller(),
@@ -738,10 +745,19 @@ describe("every member reads the teams (item 2014)", () => {
     ]);
   });
 
-  test("a personal key reads the public view, also one the team's member or an admin made", async () => {
+  test("a personal key is 403 on a team and the list, whoever made it, and reaches no store", async () => {
     for (const who of ["member", "team_member", "admin"] as const) {
       const s = services();
-      expect(await s.teams.getTeam(storedKeyCaller(who), TEAM)).toEqual(PUBLIC);
+      const key = storedKeyCaller(who);
+      expect(await refusal(s.teams.getTeam(key, TEAM))).toEqual({
+        code: "FORBIDDEN",
+        details: { reason_code: "role" },
+      });
+      expect(await refusal(s.teams.listTeams(key, PAGE))).toEqual({
+        code: "FORBIDDEN",
+        details: { reason_code: "role" },
+      });
+      expect(s.calls).toEqual([]);
     }
   });
 
@@ -760,16 +776,17 @@ describe("every member reads the teams (item 2014)", () => {
     }
   });
 
-  test("the list is every member's and a personal key's, the same page for each", async () => {
+  test("the list is every member's, the same page for each", async () => {
     const query = { limit: 2, cursor: "c" };
-    for (const who of [
-      caller("admin"),
-      caller("member"),
-      storedKeyCaller("member"),
-    ]) {
+    for (const who of [caller("admin"), caller("member")]) {
       const s = services();
       expect(await s.teams.listTeams(who, query)).toEqual({
-        items: [TEAM_VIEW],
+        items: [
+          {
+            ...TEAM_VIEW,
+            leads: [{ user_id: USERS.team_member, display_name: "Lead" }],
+          },
+        ],
         next_cursor: "next",
       });
       expect(s.calls).toEqual([`list:${JSON.stringify(query)}`]);
@@ -779,7 +796,7 @@ describe("every member reads the teams (item 2014)", () => {
   test("one in two teams reads both whole and a third by its public view, the list naming all three", async () => {
     const SECOND = "019a0000-0000-7000-8000-00000000b0a2";
     const THIRD = "019a0000-0000-7000-8000-00000000b0a3";
-    const rows = [TEAM, SECOND, THIRD].map((id) => ({ ...TEAM_ROW, id }));
+    const rows = [TEAM, SECOND, THIRD].map((id) => ({ ...LISTED_ROW, id }));
     const { store } = recordingStore();
     const teams = createTeamService({
       authorization: createAuthorizationPolicy({ agents, identity: keys }),

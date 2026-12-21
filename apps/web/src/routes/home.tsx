@@ -99,8 +99,17 @@ import {
   type MessageKey,
   useI18n,
 } from "../i18n/i18n.tsx";
+import { objectParticle } from "../i18n/korean-particle.ts";
 import { expiryState } from "./api-keys.tsx";
 import { useInstallationLimits } from "./execution-now.tsx";
+import {
+  githubStep,
+  type Step,
+  type StepState,
+  slackStep,
+  stateOf,
+  useGitHubSkip,
+} from "./home-steps.ts";
 import { HomeTimeline } from "./home-timeline.tsx";
 import {
   sessionLink,
@@ -111,40 +120,18 @@ import { loadError, useUnavailable } from "./sessions.tsx";
 import { settingsConnectionsQuery } from "./settings-entries.tsx";
 import { usePendingSkillCount } from "./skills-data.ts";
 import { duration, usageSummaryQuery } from "./usage.tsx";
+import { useGitHubSettings } from "./workspace-github-access.tsx";
 
 // GET /v1/agents' cap on `ids` (contracts AGENT_IDS_MAX); this app imports
 // no contracts values.
 const NAMED_AGENTS_MAX = 100;
-
-/** Done, not yet, or not knowable here (the list refused this viewer, or failed). */
-type StepState = "done" | "pending" | "unknown";
-
-interface Step {
-  readonly key: MessageKey;
-  readonly state: StepState;
-  readonly to?:
-    | "/members"
-    | "/agents"
-    | "/sessions"
-    | "/settings/workspace/model-connections";
-  /** Every step says how it gets done, so every row has the same two lines. */
-  readonly hint: MessageKey;
-}
-
-function stateOf(query: {
-  readonly isSuccess: boolean;
-  readonly isError: boolean;
-  readonly data?: boolean | undefined;
-}): StepState {
-  if (query.isError) return "unknown";
-  return query.isSuccess && query.data ? "done" : "pending";
-}
 
 const STEP_ACTION = {
   "/members": "home.checklist.toMembers",
   "/agents": "home.checklist.toAgents",
   "/sessions": "home.checklist.toSessions",
   "/settings/workspace/model-connections": "home.setup.toConnections",
+  "/settings/workspace/integrations/github": "home.checklist.toGitHub",
 } as const satisfies Record<NonNullable<Step["to"]>, MessageKey>;
 
 const RECENT_LIMIT = 5;
@@ -288,6 +275,14 @@ export function HomeScreen() {
         },
       ]
     : [];
+  // Installing the GitHub App is the workspace managers' alone.
+  const installsGitHub = useHasPermission("workspace.manage");
+  const githubApp = useGitHubSettings(installsGitHub);
+  const githubSkip = useGitHubSkip(useMe()?.workspace?.id ?? "");
+  const githubSteps: readonly Step[] =
+    installsGitHub && !githubSkip.skipped
+      ? [githubStep(githubApp, githubSkip.skip)]
+      : [];
   const steps: readonly Step[] = [
     {
       key: "home.checklist.admin",
@@ -295,6 +290,7 @@ export function HomeScreen() {
       hint: "home.checklist.adminHint",
     },
     ...installSteps,
+    ...githubSteps,
     {
       key: "home.checklist.invite",
       state: invited,
@@ -314,6 +310,7 @@ export function HomeScreen() {
       to: "/agents",
       hint: "home.checklist.agentHint",
     },
+    slackStep(agentCounts),
     {
       key: "home.checklist.session",
       state: stateOf({
@@ -336,6 +333,7 @@ export function HomeScreen() {
       (query) => !query.isPending,
     ) &&
     (!installs || !connections.isPending) &&
+    (!installsGitHub || !githubApp.isPending) &&
     steps.some((step) => step.state !== "done");
 
   // The oldest request and each session's wait are read from the same
@@ -1118,7 +1116,7 @@ function SlackTodoRow({
   readonly agent: AgentListItem;
   readonly action: AgentSlackAction;
 }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const cta = knownCodeLabel(t, "home.todo.cta", action);
   return (
     <RowListItem>
@@ -1131,7 +1129,13 @@ function SlackTodoRow({
         <Text variant="meta" className="[overflow-wrap:anywhere]">
           {t("home.todo.note", {
             agent: agent.name,
-            effect: knownCodeLabel(t, "home.todo.effect", action),
+            effect: knownCodeLabel(t, "home.todo.effect", action, {
+              // Korean marks the name as the object with a particle it decides.
+              agent:
+                locale === "ko"
+                  ? `${agent.name}${objectParticle(agent.name)}`
+                  : agent.name,
+            }),
           })}
         </Text>
       </RowLines>
@@ -1454,14 +1458,23 @@ function Checklist({ steps }: { readonly steps: readonly Step[] }) {
             title: t(step.key),
             description: t(step.hint),
             state: step.state === "pending" ? "todo" : step.state,
-            action: step.to ? (
-              <RowAction
-                asChild
-                variant={step === next ? "default" : "outline"}
-              >
-                <Link to={step.to}>{t(STEP_ACTION[step.to])}</Link>
-              </RowAction>
-            ) : undefined,
+            action: (
+              <>
+                {step.onSkip && step.state !== "done" ? (
+                  <RowAction variant="outline" onClick={step.onSkip}>
+                    {t("home.checklist.skip")}
+                  </RowAction>
+                ) : null}
+                {step.to ? (
+                  <RowAction
+                    asChild
+                    variant={step === next ? "default" : "outline"}
+                  >
+                    <Link to={step.to}>{t(STEP_ACTION[step.to])}</Link>
+                  </RowAction>
+                ) : null}
+              </>
+            ),
           }))}
         />
       </Card>

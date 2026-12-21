@@ -19,7 +19,7 @@ const call: SettingInput = {
   place: "channel",
   sharing: "internal",
   author: "member",
-  teamBudgetTakes: true,
+  agentBudgetTakes: true,
   thread: [],
 };
 
@@ -86,8 +86,8 @@ describe("which turn may set a follow-up", () => {
     }
   });
 
-  test("a team budget that takes no work of the agent's own is refused", () => {
-    expect(followUpSetting({ ...call, teamBudgetTakes: false })).toEqual({
+  test("an agent's budget that takes no work of its own is refused", () => {
+    expect(followUpSetting({ ...call, agentBudgetTakes: false })).toEqual({
       outcome: "refused",
       reason: "budget_refused",
     });

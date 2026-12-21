@@ -1,9 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import type {
-  SessionCatalog,
-  WorkerGateway,
-  WorkerPrincipal,
-} from "@werft-ai/platform";
+import type { WorkerGateway } from "@werft-ai/platform";
 import {
   createTempDatabase,
   type TempDatabase,
@@ -12,46 +8,26 @@ import {
 import { and, asc, eq } from "drizzle-orm";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
+import { createPostgresWorkerPendingStore } from "./index.ts";
 import * as schema from "./schema.ts";
-import { events, receipts, sessions, turns } from "./schema.ts";
+import { events, receipts, turns } from "./schema.ts";
 import { closeSessionAsOperator } from "./sessions/operator-close.ts";
-import { createPostgresWorkerPendingStore } from "./sessions/pending-control.ts";
 import {
+  deliverTurn,
+  finalizeTurn,
   testWorkerGateway,
   type TestWorker as Worker,
-  workerOf,
 } from "./testing/gateway.ts";
-import { confirmExecutionGone, launchSession } from "./testing/launches.ts";
+import { confirmExecutionGone } from "./testing/launches.ts";
 import {
+  claimLaunch,
   newPartitionedSession,
+  sessionRow as readSession,
   type PartitionedSession as Session,
 } from "./testing/sessions.ts";
-import { testSessionCatalog } from "./testing/spec-pins.ts";
+import { sampleAppSessionCatalog } from "./testing/spec-pins.ts";
 
 const integration = testDatabaseUrl() ? describe : describe.skip;
-
-const bootstrap: WorkerPrincipal = { kind: "bootstrap" };
-const MANIFEST_SHA = "c".repeat(64);
-
-const catalog: SessionCatalog = testSessionCatalog({
-  provider: {
-    kind: "litellm",
-    endpoint: "https://litellm.invalid",
-    auth: {
-      kind: "api_key",
-      value: "catalog-provider-key",
-      ref: { stored: "connection:test-connection" },
-    },
-  },
-  models: ["claude-sonnet-5"],
-  repositories: {
-    "sample-app": {
-      url: "https://example.invalid/app.git",
-      branch: "main",
-      auth: { kind: "github_app", registered: true },
-    },
-  },
-});
 
 integration("operator close on PostgreSQL", () => {
   let database: TempDatabase;
@@ -63,7 +39,7 @@ integration("operator close on PostgreSQL", () => {
     database = await createTempDatabase({ prefix: "operator_close_it" });
     pool = new Pool({ connectionString: database.url, max: 8 });
     db = drizzle(pool, { schema });
-    gateway = testWorkerGateway(db, catalog, {
+    gateway = testWorkerGateway(db, sampleAppSessionCatalog(), {
       pending: createPostgresWorkerPendingStore(db),
     });
   }, 60_000);
@@ -73,49 +49,18 @@ integration("operator close on PostgreSQL", () => {
     await database.drop();
   }, 60_000);
 
-  async function claim(session: Session): Promise<Worker> {
-    const { executionId, generation, nonce } = await launchSession(db, {
-      sessionId: session.sessionId,
-    });
-    const claimed = await gateway.bootstrapClaim(bootstrap, {
-      execution_id: executionId,
-      execution_generation: generation,
-      credential: { kind: "launch_nonce", nonce },
-    });
-    return workerOf(claimed, executionId);
-  }
+  const claim = async (session: Session): Promise<Worker> =>
+    (await claimLaunch(db, gateway, session.sessionId)).worker;
 
   // The worker answered its one turn, checkpointed, and waits for the next.
   async function idleWorker(name: string) {
     const session = await newPartitionedSession(db, name);
     const worker = await claim(session);
-    const next = await gateway.nextInput(worker.principal, worker.scope);
-    if (!next.input) throw new Error("no input delivered");
-    await gateway.finalize(worker.principal, {
-      ...worker.scope,
-      turn_id: next.input.turn_id,
-      finalize_key: `${worker.scope.attempt_id}:${next.input.turn_id}`,
-      final_source_sequence: 0,
-      terminal: {
-        status: "completed",
-        reason: null,
-        result: null,
-        usage: null,
-      },
-      checkpoint: {
-        revision: 0,
-        manifest_ref: `manifests/${session.sessionId}/0`,
-        manifest_sha256: MANIFEST_SHA,
-      },
-    });
+    await finalizeTurn(gateway, worker, await deliverTurn(gateway, worker), 0);
     return { session, worker };
   }
 
-  async function sessionRow(id: string) {
-    const [row] = await db.select().from(sessions).where(eq(sessions.id, id));
-    if (!row) throw new Error("session vanished");
-    return row;
-  }
+  const sessionRow = (id: string) => readSession(db, id);
 
   async function statusPayloads(sessionId: string) {
     const rows = await db

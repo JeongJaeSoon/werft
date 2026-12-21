@@ -1,0 +1,441 @@
+import {
+  type AuditReadResponse,
+  type CountSessionsQuery,
+  type CountSessionsResponse,
+  type ListSessionsQuery,
+  type ListSessionsResponse,
+  type ListTurnsQuery,
+  type ListTurnsResponse,
+  permissionModeOf,
+  type ReceiptRead,
+  type SessionDetail,
+  type SessionRuntimeView,
+  type SpecSource,
+  type TurnDetail,
+} from "@werft-ai/contracts";
+import {
+  type Caller,
+  NOT_FOUND,
+  requirePermitted,
+  requireSessionRead,
+} from "../access-control/index.ts";
+import { claimCatalogOf, placementRefusal } from "../catalog/index.ts";
+import {
+  budgetExceeded,
+  InstallationConfigUnavailableError,
+  limitsReached,
+  readSetting,
+  type SessionBudget,
+  type SessionSpend,
+  sessionBudgetOf,
+} from "../limits/index.ts";
+import { budgetAccountAttention } from "./budget-account-attention.ts";
+import { egressAccessesAccess } from "./egress-access-read.ts";
+import { egressDenialsAccess } from "./egress-denial-read.ts";
+import { fleetCounts } from "./fleet.ts";
+import type {
+  EventPage,
+  ReadEventsQuery,
+  SessionDetailRecord,
+  SessionReader,
+} from "./ports/session-unit-of-work.ts";
+import {
+  agentRefsOf,
+  agentRefsRowOf,
+  maskAgentRefs,
+  settingsAgentOf,
+  targetsHidden,
+} from "./receipt-agent-refs.ts";
+import { renameAccess } from "./session-rename-access.ts";
+import { attachedRepositoriesOf } from "./session-repository.ts";
+import type { SessionServiceDeps } from "./session-service-deps.ts";
+import { startChannelReads } from "./session-start-channel-reads.ts";
+import { pendingField, viewerFor, viewerOf } from "./session-viewer.ts";
+
+/** A session's detail as its reader is shown it, attention included. */
+export function sessionDetails(
+  deps: Pick<
+    SessionServiceDeps,
+    | "authorization"
+    | "reader"
+    | "catalog"
+    | "launchable"
+    | "limits"
+    | "slackChannels"
+  >,
+) {
+  const { authorization, reader, catalog } = deps;
+  const { startChannelOf } = startChannelReads(deps.slackChannels);
+  // Names only the limits reached: an unmetered session spends no dollars,
+  // so its message never shows a dollar limit it cannot reach.
+  function reachedLimits(spend: SessionSpend, budget: SessionBudget): string {
+    const at = limitsReached(spend, budget);
+    const reached: string[] = [];
+    if (at.cost) reached.push(`${budget.costUsd} USD cost limit`);
+    if (at.tokens) reached.push(`${budget.tokens} token limit`);
+    return reached.join(" and its ");
+  }
+
+  /**
+   * Why no worker of this host would take the session, in words the reader
+   * can act on; null when one would.
+   */
+  function catalogMismatch(record: SessionDetailRecord): string | null {
+    const spec = record.spec;
+    if (spec === null) {
+      return "This session has no spec to run; start a new session on the agent's current release";
+    }
+    const refusal = placementRefusal(
+      {
+        connectionId: spec.connection.id,
+        model: spec.model,
+        runtime: spec.runtime,
+        repository:
+          record.repository_mode === "none"
+            ? null
+            : {
+                id: record.repository_id,
+                url: record.repo_url,
+                branch: record.branch,
+              },
+      },
+      claimCatalogOf(catalog).runnable,
+    );
+    switch (refusal) {
+      case null:
+        return null;
+      case "connection_missing":
+        return `Connection ${spec.connection.id}, which served model ${spec.model}, is disabled or no longer in this host's settings; messages will not run until an operator restores it, or you start a new session on another release`;
+      case "model_removed":
+        return `Model ${spec.model} was taken off the model list of connection ${spec.connection.id}; the messages sent wait, and run once an operator adds it back and one more message is sent, or you start a new session on another model`;
+      case "runtime_unshipped":
+        return `The session runs ${spec.runtime.kind} ${spec.runtime.version}, which the worker images no longer ship; start a new session on the agent's current release`;
+      case "repository_moved":
+        return "The session's repository is no longer in this host's catalog as the session was created on it; messages will not run until an operator restores it";
+    }
+  }
+
+  // A launch is what it waits for: a worker that is already up keeps
+  // serving it until it is drained.
+  function waitsWithoutImage(record: SessionDetailRecord): boolean {
+    return (
+      deps.launchable !== undefined &&
+      record.spec !== null &&
+      (record.admission_state === "active" ||
+        record.admission_state === "resuming") &&
+      !record.holds_execution &&
+      !deps.launchable(record.spec)
+    );
+  }
+
+  function runtimeFor(spec: SpecSource | null): SessionRuntimeView | null {
+    if (spec === null) return null;
+    return {
+      kind: spec.runtime.kind,
+      version: spec.runtime.version,
+      connection_id: spec.connection.id,
+      model: spec.model,
+      permission_mode: permissionModeOf(spec),
+    };
+  }
+
+  async function detailOf(
+    actor: Caller,
+    sessionId: string,
+  ): Promise<SessionDetail> {
+    const { viewer, pending } = await viewerFor(authorization, actor);
+    const record = await reader.getSession(actor.ownerId, sessionId, viewer);
+    if (!record) {
+      throw NOT_FOUND();
+    }
+    const {
+      spec,
+      spent_usd,
+      provider_tokens,
+      repo_url,
+      branch,
+      repository_mode,
+      github_policy_source,
+      holds_execution,
+      budget_account_refused,
+      session_limit_refused,
+      slackPlace,
+      ...detail
+    } = record;
+    const spend = { costUsd: spent_usd, providerTokens: provider_tokens };
+    // A detail only reports; a limit that cannot be read leaves its line
+    // out, while dispatch refuses on its own read.
+    const budget = await readSetting(deps.limits).then(
+      sessionBudgetOf,
+      (error) => {
+        if (error instanceof InstallationConfigUnavailableError) return null;
+        throw error;
+      },
+    );
+    const attached = attachedRepositoriesOf(
+      detail.attached_repository_ids,
+      catalog.repositories,
+    );
+    const mismatch = detail.attention == null ? catalogMismatch(record) : null;
+    return {
+      ...detail,
+      slack_channel: await startChannelOf(actor, slackPlace),
+      ...pendingField(pending),
+      ...(await egressDenialsAccess(authorization, actor, detail)),
+      ...(await egressAccessesAccess(authorization, actor, detail)),
+      ...(await renameAccess(authorization, actor, sessionId)),
+      ...(attached === undefined ? {} : { attached_repositories: attached }),
+      attention:
+        detail.attention ??
+        (mismatch === null
+          ? null
+          : { code: "CATALOG_MISMATCH", reason: mismatch }) ??
+        // A session waiting for a launch that no listed image may take. One
+        // whose checkpoint only a retracted image restores is stopped by the
+        // scheduler instead, and shows RESTORE_FAILED above.
+        (waitsWithoutImage(record)
+          ? { code: "NO_WORKER_IMAGE", reason: "runtime_retired" }
+          : null) ??
+        // Dispatch stops at the same predicate (nextInputAtomic), so what
+        // this says and what the gateway does come from one comparison.
+        (budget !== null && budgetExceeded(spend, budget)
+          ? {
+              code: "BUDGET_EXCEEDED",
+              reason: `The session has reached its ${reachedLimits(spend, budget)}; queued messages will not run and a pending resume will not launch`,
+            }
+          : null) ??
+        (budget_account_refused == null
+          ? null
+          : budgetAccountAttention(budget_account_refused)) ??
+        // A call its own limit refused at its open, with what is stored
+        // still under it: the reserve tipped it over.
+        (session_limit_refused === null
+          ? null
+          : {
+              code: "BUDGET_EXCEEDED",
+              reason:
+                session_limit_refused === "unknown_price_tokens"
+                  ? "The call's model has no known price, or an earlier call of the session had a cost that could not be counted, so a model call was refused"
+                  : "With a model call's expected usage the session would pass its cost or token limit, so the call was refused",
+              session_limit: session_limit_refused,
+            }),
+      runtime: runtimeFor(spec),
+    };
+  }
+
+  return { detailOf, runtimeFor };
+}
+
+/** The session service's reads: sessions, their turns, events and receipts. */
+export function sessionReads(
+  deps: Pick<
+    SessionServiceDeps,
+    "authorization" | "reader" | "catalog" | "fleet" | "slackChannels"
+  >,
+  { detailOf, runtimeFor }: ReturnType<typeof sessionDetails>,
+) {
+  const { authorization, reader, catalog } = deps;
+  const { startChannelsOf, startChannelOf, turnsPageOf } = startChannelReads(
+    deps.slackChannels,
+  );
+  return {
+    async listSessions(
+      actor: Caller,
+      query: ListSessionsQuery,
+    ): Promise<ListSessionsResponse> {
+      await requirePermitted(authorization, actor, "session.read", {
+        kind: "session",
+        id: null,
+      });
+      const { viewer, pending } = await viewerFor(authorization, actor);
+      const page = await reader.listSessions(actor.ownerId, query, viewer);
+      const channels = await startChannelsOf(
+        actor,
+        page.items.map((item) => item.slackPlace),
+      );
+      return {
+        ...pendingField(pending),
+        items: page.items.map(({ spec, slackPlace, ...item }, index) => {
+          const attached = attachedRepositoriesOf(
+            item.attached_repository_ids,
+            catalog.repositories,
+          );
+          return {
+            ...item,
+            slack_channel: channels[index] ?? null,
+            ...(attached === undefined
+              ? {}
+              : { attached_repositories: attached }),
+            runtime: runtimeFor(spec),
+          };
+        }),
+        next_cursor: page.next_cursor,
+      };
+    },
+
+    async countSessions(
+      actor: Caller,
+      query: CountSessionsQuery,
+    ): Promise<CountSessionsResponse> {
+      await requirePermitted(authorization, actor, "session.read", {
+        kind: "session",
+        id: null,
+      });
+      const { viewer, pending } = await viewerFor(authorization, actor);
+      return {
+        ...(await reader.countSessions(actor.ownerId, query, viewer)),
+        ...(deps.fleet &&
+          (await fleetCounts(authorization, deps.fleet, actor, query, viewer))),
+        ...pendingField(pending),
+      };
+    },
+
+    async getSession(actor: Caller, sessionId: string): Promise<SessionDetail> {
+      await requirePermitted(authorization, actor, "session.read", {
+        kind: "session",
+        id: sessionId,
+      });
+      return detailOf(actor, sessionId);
+    },
+
+    // Read-only by construction: it reads through the same reader as
+    // getSession and listTurns and allows nothing else on the session.
+    async auditRead(
+      actor: Caller,
+      sessionId: string,
+      input: { justification: string } & ListTurnsQuery,
+    ): Promise<AuditReadResponse> {
+      const { justification, ...query } = input;
+      await requirePermitted(
+        authorization,
+        actor,
+        "session.audit_read",
+        { kind: "session", id: sessionId },
+        justification,
+      );
+      const session = await detailOf(actor, sessionId);
+      const turns = await reader.listTurns(actor.ownerId, sessionId, query);
+      if (!turns) {
+        throw NOT_FOUND();
+      }
+      return { session, turns: await turnsPageOf(actor, turns) };
+    },
+
+    async listTurns(
+      actor: Caller,
+      sessionId: string,
+      query: ListTurnsQuery,
+    ): Promise<ListTurnsResponse> {
+      await requirePermitted(authorization, actor, "session.read", {
+        kind: "session",
+        id: sessionId,
+      });
+      const page = await reader.listTurns(actor.ownerId, sessionId, query);
+      if (!page) {
+        throw NOT_FOUND();
+      }
+      return turnsPageOf(actor, page);
+    },
+
+    async getTurn(
+      actor: Caller,
+      sessionId: string,
+      turnId: string,
+    ): Promise<TurnDetail> {
+      await requirePermitted(authorization, actor, "session.read", {
+        kind: "session",
+        id: sessionId,
+      });
+      const turn = await reader.getTurn(actor.ownerId, sessionId, turnId);
+      if (!turn) {
+        throw NOT_FOUND();
+      }
+      const { slackPlace, ...detail } = turn;
+      return {
+        ...detail,
+        slack_channel: await startChannelOf(actor, slackPlace),
+      };
+    },
+
+    async readEvents(
+      actor: Caller,
+      sessionId: string,
+      query: ReadEventsQuery,
+      again = false,
+    ): Promise<EventPage> {
+      await requireSessionRead(authorization, actor, sessionId, again);
+      const page = await reader.readEvents(actor.ownerId, sessionId, query);
+      if (!page) {
+        throw NOT_FOUND();
+      }
+      return page;
+    },
+
+    // Any principal of the issuing owner's partition may read a receipt,
+    // not only the one that issued the command; another owner sees the same
+    // 404 as for a receipt that never existed, and so does anyone outside
+    // the share of the session it names.
+    async getReceipt(actor: Caller, receiptId: string): Promise<ReceiptRead> {
+      // Resolve only within the caller's partition. A null session would
+      // incorrectly require an agent key to read across all agents.
+      const receipt = await reader.getReceipt(actor.ownerId, receiptId);
+      // A receipt names an agent or release only to those who may use it:
+      // one aimed at a private agent they may not use is not
+      // there for them, and one on a session they see is shown without the
+      // ids the table in receipt-agent-refs.ts lists. This comes before the
+      // permission check, so a refusal never tells a hidden receipt from a
+      // missing one.
+      let hidden: Awaited<ReturnType<SessionReader["hiddenAgentRefs"]>> | null =
+        null;
+      // Answers as a receipt that is not there does, permission refusal
+      // included (an agent key may hold sessions:read and still be refused).
+      const notThere = async (): Promise<never> => {
+        await requirePermitted(authorization, actor, "session.read", {
+          kind: "session",
+          id: null,
+        });
+        throw NOT_FOUND();
+      };
+      if (receipt !== null) {
+        const refs = agentRefsOf(receipt);
+        const sessionId =
+          "session_id" in receipt.target_ref
+            ? receipt.target_ref.session_id
+            : null;
+        if (
+          refs.agentIds.length > 0 ||
+          refs.releaseIds.length > 0 ||
+          (sessionId !== null && agentRefsRowOf(receipt) !== undefined)
+        ) {
+          hidden = await reader.hiddenAgentRefs(
+            actor.ownerId,
+            viewerOf(actor),
+            { ...refs, sessionId },
+          );
+          if (targetsHidden(receipt, hidden)) return notThere();
+        }
+      }
+      const agentId = receipt === null ? null : settingsAgentOf(receipt);
+      // A binding receipt is read as its agent's settings, so it hides with it.
+      if (agentId !== null && hidden?.agentIds.has(agentId.toLowerCase())) {
+        return notThere();
+      }
+      await (agentId === null
+        ? requirePermitted(authorization, actor, "session.read", {
+            kind: "session",
+            id:
+              receipt && "session_id" in receipt.target_ref
+                ? receipt.target_ref.session_id
+                : null,
+          })
+        : requirePermitted(authorization, actor, "agent.settings_read", {
+            kind: "agent",
+            id: agentId,
+          }));
+      if (!receipt) {
+        throw NOT_FOUND();
+      }
+      return hidden === null ? receipt : maskAgentRefs(receipt, hidden);
+    },
+  };
+}

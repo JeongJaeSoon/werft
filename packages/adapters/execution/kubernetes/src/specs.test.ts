@@ -1,7 +1,18 @@
 import { describe, expect, test } from "bun:test";
 import { createHash, randomBytes } from "node:crypto";
-import { isolationNetworkOf, type LaunchIntent } from "@werft-ai/platform";
+import type { WorkerRuntime } from "@werft-ai/contracts";
+import { NO_PROXY_VALUE } from "@werft-ai/contracts/execution";
 import {
+  HighestRuntimeUnavailableError,
+  isolationNetworkOf,
+  isolationStampOf,
+  type LaunchIntent,
+  WORKER_LIMITS_PINNED,
+} from "@werft-ai/platform";
+import type { Pod } from "./client.ts";
+import {
+  ANNOTATIONS,
+  checkoutDirOf,
   cpuQuantity,
   ENV,
   isolationStampFor,
@@ -9,6 +20,7 @@ import {
   nonceSecretNameOf,
   podFor,
   podNameFor,
+  podRuntimeOf,
   workerLimitsOfPod,
   workspaceClaimFor,
   workspaceClaimNameFor,
@@ -202,6 +214,177 @@ describe("worker Pod", () => {
     expect(
       isolationStampFor({ ...config, runtimeClassName: "kata" }, PROXY_ADDRESS),
     ).not.toBe(isolationStampFor(sandboxed, PROXY_ADDRESS));
+  });
+
+  describe("the runtime a launch runs in", () => {
+    const both = {
+      ...config,
+      runtimeClassName: "gvisor",
+      vmRuntimeClassName: "kata-qemu",
+    };
+    const classOf = (
+      cfg: typeof both | typeof config,
+      runtime?: WorkerRuntime,
+    ) => {
+      const placed = podFor(
+        cfg,
+        runtime === undefined ? intent : { ...intent, runtime },
+        "secret-name",
+        "fingerprint",
+        PROXY_ADDRESS,
+      ) as PodShape & { spec: { runtimeClassName?: string } };
+      return placed.spec.runtimeClassName;
+    };
+
+    test("default names no RuntimeClass, standard the standard one, highest the highest one", () => {
+      expect(classOf(both, "default")).toBeUndefined();
+      expect(classOf(both, "standard")).toBe("gvisor");
+      expect(classOf(both, "highest")).toBe("kata-qemu");
+    });
+
+    test("a Pod of every runtime, the highest one too, stays out of a service mesh", () => {
+      for (const runtime of ["default", "standard", "highest"] as const) {
+        const placed = podFor(
+          both,
+          { ...intent, runtime },
+          "secret-name",
+          "fingerprint",
+          PROXY_ADDRESS,
+        ) as PodShape;
+        expect(placed.metadata.labels["sidecar.istio.io/inject"]).toBe("false");
+        expect(placed.metadata.labels["istio.io/dataplane-mode"]).toBe("none");
+      }
+    });
+
+    test("a launch without a runtime runs standard", () => {
+      expect(classOf(both)).toBe("gvisor");
+      expect(classOf(config)).toBeUndefined();
+    });
+
+    test("standard without a standard name runs on the node's runtime, with the highest name never taken in its place", () => {
+      const onlyHighest = { ...config, vmRuntimeClassName: "kata-qemu" };
+      expect(classOf(onlyHighest, "standard")).toBeUndefined();
+      expect(classOf(onlyHighest, "default")).toBeUndefined();
+    });
+
+    test("highest without a highest name builds no Pod and says highest_unavailable", () => {
+      const onlyStandard = { ...config, runtimeClassName: "gvisor" };
+      for (const cfg of [config, onlyStandard]) {
+        const refused = () => classOf(cfg, "highest");
+        expect(refused).toThrow(HighestRuntimeUnavailableError);
+        expect(refused).toThrow("highest_unavailable");
+      }
+    });
+
+    test("the Pod records the runtime it was launched for", () => {
+      const recorded = (runtime: WorkerRuntime) =>
+        (
+          podFor(
+            both,
+            { ...intent, runtime },
+            "secret-name",
+            "fingerprint",
+            PROXY_ADDRESS,
+          ) as PodShape
+        ).metadata.annotations[ANNOTATIONS.runtime];
+      expect(recorded("default")).toBe("default");
+      expect(recorded("standard")).toBe("standard");
+      expect(recorded("highest")).toBe("highest");
+    });
+
+    test("a Pod without the record, or with one this host does not know, ran standard", () => {
+      const withRecord = (value?: string) =>
+        podRuntimeOf({
+          metadata: {
+            name: "p",
+            ...(value === undefined
+              ? {}
+              : { annotations: { [ANNOTATIONS.runtime]: value } }),
+          },
+        } as unknown as Pod);
+      expect(withRecord()).toBe("standard");
+      expect(withRecord("highest")).toBe("highest");
+      expect(withRecord("default")).toBe("default");
+      expect(withRecord("microvm")).toBe("standard");
+    });
+
+    // What a standard launch's stamp was before the runtime was chosen per
+    // launch: the same fields, with the standard name last but for the user
+    // namespace. A running Pod carries it, so it may not move.
+    const stampBefore = (cfg: typeof both, runtimeClassName: string | null) =>
+      isolationStampOf(2, [
+        cfg.egressProxyUrl,
+        PROXY_ADDRESS,
+        cfg.egressCredentialPort,
+        cfg.homeDir,
+        NO_PROXY_VALUE,
+        cfg.tmpfsSizeBytes,
+        cfg.user,
+        cfg.workspaceDir,
+        checkoutDirOf(cfg),
+        cfg.objectStore.bucket,
+        cfg.objectStore.region,
+        cfg.workspaceSizeBytes,
+        cfg.workerServiceAccount,
+        cfg.stopTimeoutSeconds,
+        WORKER_LIMITS_PINNED,
+        cfg.ephemeralStorageBytes,
+        ...(runtimeClassName === null ? [] : [runtimeClassName]),
+      ]);
+
+    test("a standard launch's stamp is the one it had before, with a standard name and without", () => {
+      expect(isolationStampFor(config, PROXY_ADDRESS, "standard")).toBe(
+        stampBefore(both, null),
+      );
+      expect(isolationStampFor(both, PROXY_ADDRESS, "standard")).toBe(
+        stampBefore(both, "gvisor"),
+      );
+      // Left out, the launch is standard.
+      expect(isolationStampFor(both, PROXY_ADDRESS)).toBe(
+        isolationStampFor(both, PROXY_ADDRESS, "standard"),
+      );
+    });
+
+    test("another runtime, or another name for it, is another stamp", () => {
+      const stamps = (["default", "standard", "highest"] as const).map(
+        (runtime) => isolationStampFor(both, PROXY_ADDRESS, runtime),
+      );
+      const standardStamp = isolationStampFor(both, PROXY_ADDRESS, "standard");
+      const highestStamp = isolationStampFor(both, PROXY_ADDRESS, "highest");
+      expect(new Set(stamps).size).toBe(3);
+      expect(stamps[0]).toBe(stampBefore(both, null));
+      expect(highestStamp).toBe(stampBefore(both, "kata-qemu"));
+      expect(
+        isolationStampFor(
+          { ...both, vmRuntimeClassName: "kata-clh" },
+          PROXY_ADDRESS,
+          "highest",
+        ),
+      ).not.toBe(highestStamp);
+      // The highest name is not in the stamp of a launch that does not run in it.
+      expect(
+        isolationStampFor(
+          { ...both, vmRuntimeClassName: "kata-clh" },
+          PROXY_ADDRESS,
+          "standard",
+        ),
+      ).toBe(standardStamp);
+    });
+
+    test("the Pod carries the stamp of its own runtime", () => {
+      for (const runtime of ["default", "standard", "highest"] as const) {
+        const placed = podFor(
+          both,
+          { ...intent, runtime },
+          "secret-name",
+          "fingerprint",
+          PROXY_ADDRESS,
+        ) as PodShape;
+        expect(placed.metadata.annotations[ANNOTATIONS.isolation]).toBe(
+          isolationStampFor(both, PROXY_ADDRESS, runtime),
+        );
+      }
+    });
   });
 
   test("names hostUsers: false only when the user namespace is on, and then it is another isolation stamp", () => {
@@ -448,6 +631,8 @@ describe("worker Pod", () => {
       "werft.session-id": intent.sessionId,
       "app.kubernetes.io/component": "worker",
       "app.kubernetes.io/part-of": "werft",
+      "istio.io/dataplane-mode": "none",
+      "sidecar.istio.io/inject": "false",
     });
     expect(pod.metadata.annotations).toEqual({
       "werft.bootstrap-fingerprint": "fingerprint",
@@ -455,9 +640,18 @@ describe("worker Pod", () => {
       "werft.isolation-network": isolationNetworkOf(config, PROXY_ADDRESS),
       "werft.launch-spec": "f".repeat(64),
       "werft.operation-id": "op-1",
+      "werft.runtime": "standard",
       "cluster-autoscaler.kubernetes.io/safe-to-evict": "false",
       "karpenter.sh/do-not-disrupt": "true",
     });
+  });
+
+  test("stays out of a service mesh without changing the isolation stamp", () => {
+    expect(pod.metadata.labels["sidecar.istio.io/inject"]).toBe("false");
+    expect(pod.metadata.labels["istio.io/dataplane-mode"]).toBe("none");
+    expect(pod.metadata.annotations["werft.isolation"]).toBe(
+      "2:f8db087b6e473ab1",
+    );
   });
 
   test("keeps Cluster Autoscaler and Karpenter off its node and gathers with this installation's workers", () => {

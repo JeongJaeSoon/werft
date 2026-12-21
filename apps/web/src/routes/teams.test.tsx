@@ -25,6 +25,7 @@ import {
   WORKSPACE_ID,
 } from "../test-support/fake-api.ts";
 import { appHarness } from "../test-support/render-app.tsx";
+import { expectStackGap } from "../test-support/stack-gap.ts";
 
 const { act, renderAt, screen, waitFor, within } = await appHarness();
 // After the DOM exists, like every module that loads Radix.
@@ -491,6 +492,10 @@ describe("팀 화면", () => {
     const box = await screen.findByRole("searchbox", {
       name: "이름으로 팀 찾기",
     });
+    // The phone toolbar keeps its one row: only the agents list stacks it.
+    const end = document.querySelector("[data-slot=list-toolbar-end]");
+    expect(end).not.toBeNull();
+    expect(end?.className).not.toContain("flex-col");
     await user.type(box, "결제");
     await waitFor(() =>
       expect(api.calls.some((c) => c.search.startsWith("?q="))).toBe(true),
@@ -894,7 +899,7 @@ describe("팀 화면", () => {
     ).toEqual([
       "Mate",
       "mate@example.com",
-      "구성원",
+      "멤버",
       "활성",
       "10월 11일 09:0010월 11일",
     ]);
@@ -1173,7 +1178,7 @@ describe("팀 화면", () => {
     ).toEqual([
       "Mate",
       "mate@example.com",
-      "구성원",
+      "멤버",
       "활성",
       "10월 11일 09:0010월 11일",
       "",
@@ -1195,10 +1200,10 @@ describe("팀 화면", () => {
       within(filter)
         .getAllByRole("button")
         .map((b) => b.textContent),
-    ).toEqual(["전체 2", "팀 관리자 0", "구성원 2"]);
-    await user.click(within(filter).getByRole("button", { name: /팀 관리자/ }));
+    ).toEqual(["전체 2", "리드 0", "멤버 2"]);
+    await user.click(within(filter).getByRole("button", { name: /리드/ }));
     expect(
-      screen.getByText("팀 역할이 팀 관리자인 구성원이 없습니다."),
+      screen.getByText("팀 역할이 리드인 구성원이 없습니다."),
     ).toBeDefined();
     await user.click(within(filter).getByRole("button", { name: /전체/ }));
 
@@ -1398,6 +1403,7 @@ describe("팀 화면", () => {
 
     // Deleting sits last on the page, in its own danger zone, behind a confirm.
     const danger = screen.getByRole("region", { name: "위험 구역" });
+    expectStackGap(danger, "var(--werft-space-section)");
     expect(screen.getAllByRole("region").at(-1) === danger).toBe(true);
     const teamPath = `/v1/teams/${TEAM_ID}`;
     await user.click(within(danger).getByRole("button", { name: "팀 삭제" }));
@@ -1442,7 +1448,7 @@ describe("팀 화면", () => {
         ?.querySelectorAll("[data-slot=badge]") ?? [],
     )
       .map((badge) => badge.textContent)
-      .find((text) => text === "팀 관리자" || text === "구성원");
+      .find((text) => text === "리드" || text === "멤버");
   const menuButton = () => screen.findByRole("button", { name: "Mate 메뉴" });
   /** Opens Mate's ⋯ menu and picks the item named `name`. */
   const choose = async (
@@ -1456,11 +1462,11 @@ describe("팀 화면", () => {
   const rolePatches = (api: { calls: { method: string; body?: unknown }[] }) =>
     api.calls.filter((c) => c.method === "PATCH");
 
-  test("팀 역할은 행의 ⋯ 메뉴에서 바꾸고, 팀 관리자로 올릴 때만 확인을 묻는다", async () => {
+  test("팀 역할은 행의 ⋯ 메뉴에서 바꾸고, 리드로 올릴 때만 확인을 묻는다", async () => {
     const server = teamServer({ members: [mateMember] });
     const { api } = renderAt(`/members/teams/${TEAM_ID}`, server.routes);
     const user = await setupUser();
-    await waitFor(async () => expect(await roleBadge()).toBe("구성원"));
+    await waitFor(async () => expect(await roleBadge()).toBe("멤버"));
 
     // The menu offers the other role and removal, nothing else.
     await user.click(await menuButton());
@@ -1468,49 +1474,49 @@ describe("팀 화면", () => {
       within(await screen.findByRole("menu", { name: "Mate 메뉴" }))
         .getAllByRole("menuitem")
         .map((item) => item.textContent),
-    ).toEqual(["팀 관리자로 바꾸기", "제외"]);
+    ).toEqual(["리드로 바꾸기", "제외"]);
     await user.keyboard("{Escape}");
     await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
 
     // Promotion asks first; cancelling sends nothing and leaves the role.
-    await choose(user, "팀 관리자로 바꾸기");
+    await choose(user, "리드로 바꾸기");
     const ask = await screen.findByRole("dialog", {
-      name: "Mate님을 팀 관리자로 바꿀까요?",
+      name: "Mate님을 리드로 바꿀까요?",
     });
     expect(rolePatches(api)).toHaveLength(0);
     await user.click(within(ask).getByRole("button", { name: "취소" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(rolePatches(api)).toHaveLength(0);
-    expect(await roleBadge()).toBe("구성원");
+    expect(await roleBadge()).toBe("멤버");
 
-    await choose(user, "팀 관리자로 바꾸기");
+    await choose(user, "리드로 바꾸기");
     await user.click(
       within(await screen.findByRole("dialog")).getByRole("button", {
-        name: "팀 관리자로 바꾸기",
+        name: "리드로 바꾸기",
       }),
     );
     await waitFor(() =>
       expect(said()).toContain(
-        "Mate님의 팀 역할을 바꿨습니다. 지금 역할은 팀 관리자입니다.",
+        "Mate님의 팀 역할을 바꿨습니다. 지금 역할은 리드입니다.",
       ),
     );
     expect(rolePatches(api).map((c) => c.body)).toEqual([{ role: "lead" }]);
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(server.team?.members[0]?.role).toBe("lead");
-    await waitFor(async () => expect(await roleBadge()).toBe("팀 관리자"));
+    await waitFor(async () => expect(await roleBadge()).toBe("리드"));
   });
 
-  test("팀 관리자를 구성원으로 내리는 일은 확인 없이 바로 적용된다", async () => {
+  test("리드를 구성원으로 내리는 일은 확인 없이 바로 적용된다", async () => {
     const server = teamServer({
       members: [{ ...mateMember, role: "lead" }],
     });
     const { api } = renderAt(`/members/teams/${TEAM_ID}`, server.routes);
     const user = await setupUser();
-    await waitFor(async () => expect(await roleBadge()).toBe("팀 관리자"));
-    await choose(user, "구성원으로 바꾸기");
+    await waitFor(async () => expect(await roleBadge()).toBe("리드"));
+    await choose(user, "멤버로 바꾸기");
     await waitFor(() =>
       expect(said()).toContain(
-        "Mate님의 팀 역할을 바꿨습니다. 지금 역할은 구성원입니다.",
+        "Mate님의 팀 역할을 바꿨습니다. 지금 역할은 멤버입니다.",
       ),
     );
     expect(screen.queryByRole("dialog")).toBeNull();
@@ -1529,10 +1535,10 @@ describe("팀 화면", () => {
     });
     const user = await setupUser();
     const menu = await menuButton();
-    await choose(user, "팀 관리자로 바꾸기");
+    await choose(user, "리드로 바꾸기");
     await user.click(
       within(await screen.findByRole("dialog")).getByRole("button", {
-        name: "팀 관리자로 바꾸기",
+        name: "리드로 바꾸기",
       }),
     );
     await waitFor(() => expect(rolePatches(api)).toHaveLength(1));
@@ -1545,7 +1551,7 @@ describe("팀 화면", () => {
     await waitFor(async () =>
       expect((await menuButton()).hasAttribute("aria-disabled")).toBe(false),
     );
-    expect(await roleBadge()).toBe("구성원");
+    expect(await roleBadge()).toBe("멤버");
     expect(server.team?.members[0]?.role).toBe("member");
   });
 
@@ -1571,7 +1577,7 @@ describe("팀 화면", () => {
     });
     const user = await setupUser();
     const other = await screen.findByRole("button", { name: "Owner 메뉴" });
-    await choose(user, "구성원으로 바꾸기");
+    await choose(user, "멤버로 바꾸기");
     await waitFor(() => expect(rolePatches(api)).toHaveLength(1));
     await waitFor(() =>
       expect(other.getAttribute("aria-disabled")).toBe("true"),
@@ -1635,7 +1641,7 @@ describe("팀 화면", () => {
     // reads as a badge and its ⋯ is there, named and focusable, but inert.
     expect(within(inactiveRow).queryByRole("combobox")).toBeNull();
     expect(
-      within(inactiveRow).getAllByText("구성원", {
+      within(inactiveRow).getAllByText("멤버", {
         selector: "[data-slot=badge]",
       }).length,
     ).toBeGreaterThan(0);
@@ -1715,6 +1721,8 @@ describe("팀 화면", () => {
               activation_revision: 0,
               auto_model_migration: false,
               packages_enabled: false,
+              security_level: "standard" as const,
+              docker_policy: "repository" as const,
               dm_enabled: true,
               model_migration_failure: null,
               ownerless: false,
@@ -1924,7 +1932,7 @@ describe("팀 화면", () => {
     });
     const row = within(section).getByRole("link", { name: "결제팀" })
       .parentElement as HTMLElement;
-    expect(row.textContent).toBe("결제팀팀 관리자");
+    expect(row.textContent).toBe("결제팀리드");
   });
 
   describe("관리 채널", () => {

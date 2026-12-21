@@ -1,5 +1,11 @@
 import { describe, expect, test } from "bun:test";
 import { kubernetesConfigFromEnv, validateKubernetesConfig } from "./config.ts";
+import {
+  REFUSED,
+  RUNTIME_CLASS_NAME_CASES,
+  runtimeClassNameCasesMissing,
+  visible,
+} from "./testing/runtime-class-names.ts";
 
 const BASE = {
   AWS_REGION: "ap-northeast-1",
@@ -32,6 +38,7 @@ describe("kubernetesConfigFromEnv", () => {
       tolerations: [],
       user: "1000:1000",
       userNamespace: false,
+      vmRuntimeClassName: null,
       volumeNamePrefix: "werft-ws-",
       workerServiceAccount: null,
       workspaceDir: "/workspace",
@@ -150,6 +157,7 @@ describe("kubernetesConfigFromEnv", () => {
         EXECUTION_K8S_WORKER_SERVICE_ACCOUNT: "ap-worker",
         EXECUTION_K8S_WORKER_TOLERATIONS:
           '[{"key":"workers","operator":"Exists","effect":"NoSchedule"}]',
+        EXECUTION_K8S_WORKER_VM_RUNTIME_CLASS: "kata-qemu",
         EXECUTION_WORKSPACE_QUOTA_MB: "2048",
       },
       () => "ignored",
@@ -166,6 +174,7 @@ describe("kubernetesConfigFromEnv", () => {
       tolerations: [
         { effect: "NoSchedule", key: "workers", operator: "Exists" },
       ],
+      vmRuntimeClassName: "kata-qemu",
       workerServiceAccount: "ap-worker",
       workspaceSizeBytes: 2048 * 1024 * 1024,
     });
@@ -219,6 +228,13 @@ describe("kubernetesConfigFromEnv", () => {
       "EXECUTION_K8S_WORKER_RUNTIME_CLASS gVisor is not a Kubernetes object name",
     ],
     [
+      {
+        EXECUTION_K8S_NAMESPACE: "w",
+        EXECUTION_K8S_WORKER_VM_RUNTIME_CLASS: "Kata_QEMU",
+      },
+      "EXECUTION_K8S_WORKER_VM_RUNTIME_CLASS Kata_QEMU is not a Kubernetes object name",
+    ],
+    [
       { EXECUTION_K8S_NAMESPACE: "w", EXECUTION_WORKSPACE_QUOTA_MB: "512" },
       "under the 1024",
     ],
@@ -241,6 +257,92 @@ describe("kubernetesConfigFromEnv", () => {
       kubernetesConfigFromEnv({ ...BASE, ...extra }, noFile),
     ).toThrow(message);
   });
+
+  test.each([undefined, "", "  "])(
+    "reads the standard-level RuntimeClass %j as none",
+    (value) => {
+      expect(
+        kubernetesConfigFromEnv(
+          { ...BASE, EXECUTION_K8S_WORKER_RUNTIME_CLASS: value },
+          () => "agents",
+        ).runtimeClassName,
+      ).toBeNull();
+    },
+  );
+
+  test.each([undefined, "", "  "])(
+    "reads the highest-level RuntimeClass %j as none",
+    (value) => {
+      expect(
+        kubernetesConfigFromEnv(
+          { ...BASE, EXECUTION_K8S_WORKER_VM_RUNTIME_CLASS: value },
+          () => "agents",
+        ).vmRuntimeClassName,
+      ).toBeNull();
+    },
+  );
+
+  test("reads both RuntimeClass names without the spaces around them, as the chart does", () => {
+    const config = kubernetesConfigFromEnv(
+      {
+        ...BASE,
+        EXECUTION_K8S_WORKER_RUNTIME_CLASS: " gvisor ",
+        EXECUTION_K8S_WORKER_VM_RUNTIME_CLASS: " kata-qemu ",
+      },
+      () => "agents",
+    );
+    expect(config.runtimeClassName).toBe("gvisor");
+    expect(config.vmRuntimeClassName).toBe("kata-qemu");
+  });
+
+  // deploy/helm/render-check.ts holds the chart to the same list.
+  const readName = (variable: string, value: string) => {
+    try {
+      const config = validateKubernetesConfig(
+        kubernetesConfigFromEnv({ ...BASE, [variable]: value }, () => "agents"),
+      );
+      return variable === "EXECUTION_K8S_WORKER_RUNTIME_CLASS"
+        ? config.runtimeClassName
+        : config.vmRuntimeClassName;
+    } catch (error) {
+      const message = (error as Error).message;
+      if (
+        !message.startsWith(`${variable} `) ||
+        !message.endsWith(" is not a Kubernetes object name")
+      ) {
+        throw error;
+      }
+      return REFUSED;
+    }
+  };
+  test("the RuntimeClass name list keeps its size and the texts the two trims disagree on", () => {
+    expect(runtimeClassNameCasesMissing()).toEqual([]);
+  });
+
+  test("a RuntimeClass name case is shown with U+FEFF and U+0085 as escapes", () => {
+    expect(visible("\uFEFFg\u0085\n")).toBe('"\\ufeffg\\u0085\\n"');
+  });
+
+  test.each(
+    RUNTIME_CLASS_NAME_CASES.flatMap((nameCase) =>
+      [
+        "EXECUTION_K8S_WORKER_RUNTIME_CLASS",
+        "EXECUTION_K8S_WORKER_VM_RUNTIME_CLASS",
+      ].map(
+        (variable) => [variable, visible(nameCase.value), nameCase] as const,
+      ),
+    ),
+  )(
+    "%s reads the chart's RuntimeClass name case %s as the chart renders it",
+    (variable, _shown, nameCase) => {
+      expect(readName(variable, nameCase.value)).toBe(
+        "scheduler" in nameCase ? (nameCase.scheduler ?? null) : nameCase.chart,
+      );
+      if (nameCase.chart !== null && nameCase.chart !== REFUSED) {
+        expect(readName(variable, nameCase.chart)).toBe(nameCase.chart);
+      }
+    },
+  );
 
   test.each(["5", "0"])(
     "a removed turn tool call count of %j changes nothing and stops nothing",

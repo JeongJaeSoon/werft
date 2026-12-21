@@ -311,6 +311,7 @@ describe("the other routine routes", () => {
       session_id: null,
       tokens_used: null,
       ended_at: "2026-12-15T01:00:01.000Z",
+      github_write_blocked_at: null,
     });
     const detailOf = (reasons: string[]) =>
       app({
@@ -396,6 +397,56 @@ describe("the other routine routes", () => {
       400,
       "BAD_REQUEST",
       { reason_code: "no_run_left" },
+    ]);
+  });
+
+  test("a private channel's refusal is 403 with its reason code, a Slack that cannot say 503", async () => {
+    const answer = async (error: SessionServiceError) => {
+      const response = await app({
+        create: async () => {
+          throw error;
+        },
+      }).request(
+        `/v1/agents/${AGENT}/routines`,
+        send("POST", createBody(), { "Idempotency-Key": "make-1" }),
+      );
+      const body = (await response.json()) as {
+        error: { code: string; details?: unknown };
+      };
+      return [response.status, body.error.code, body.error.details];
+    };
+    expect([
+      await answer(
+        new SessionServiceError("FORBIDDEN", "not in it", undefined, {
+          reason_code: "not_channel_member",
+        }),
+      ),
+      await answer(
+        new SessionServiceError("BACKEND_UNAVAILABLE", "no answer", {
+          afterSeconds: 1,
+        }),
+      ),
+    ]).toEqual([
+      [403, "FORBIDDEN", { reason_code: "not_channel_member" }],
+      [503, "BACKEND_UNAVAILABLE", null],
+    ]);
+  });
+
+  test("turning on again from outside a private channel is 403 with its reason code, also for a manager", async () => {
+    const response = await app({
+      resume: async () => {
+        throw new SessionServiceError("FORBIDDEN", "not in it", undefined, {
+          reason_code: "not_channel_member",
+        });
+      },
+    }).request(`/v1/routines/${ROUTINE}/resume`, send("POST"));
+    const body = (await response.json()) as {
+      error: { code: string; details?: unknown };
+    };
+    expect([response.status, body.error.code, body.error.details]).toEqual([
+      403,
+      "FORBIDDEN",
+      { reason_code: "not_channel_member" },
     ]);
   });
 

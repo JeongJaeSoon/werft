@@ -14,12 +14,8 @@ import {
   createPostgresAgentStore,
   createPostgresCredentialBindingStore,
   createPostgresDecisionLog,
-  createPostgresSessionControl,
-  createPostgresSessionReader,
   createPostgresSessionShareStore,
-  createPostgresSessionUnitOfWork,
   createPostgresWorkspaceKeyStore,
-  DatabaseIdentityStore,
   memberships,
   newSessionGitHubReaders,
   receipts,
@@ -27,7 +23,6 @@ import {
   users,
   workspaces,
 } from "@werft-ai/db";
-import { MemoryLogSink, StructuredLogger } from "@werft-ai/observability";
 import {
   createAgentService,
   createApiKeyService,
@@ -40,19 +35,17 @@ import { eq, sql } from "drizzle-orm";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
 import {
-  TEST_CONNECTION_ID,
-  TEST_RUNTIMES,
-  testCatalog,
-} from "../testing/catalog.ts";
+  asCookie,
+  litellmCatalog,
+  REVIEWER_CARD,
+  sessionDeps,
+  type TestApiSend,
+  testApiApp,
+} from "../testing/api-app.ts";
+import { TEST_CONNECTION_ID, TEST_RUNTIMES } from "../testing/catalog.ts";
 import { liveSetupToken } from "../testing/setup-link.ts";
-import { createApiApp } from "./app.ts";
-import { DatabaseApiKeyStore, generateApiKey, hashApiKey } from "./keys.ts";
-import { PasswordChecks } from "./password-checks.ts";
+import { generateApiKey, hashApiKey } from "./keys.ts";
 import { registerApiKeyRoutes } from "./routes/access-control/api-keys.ts";
-import {
-  registerAuthRoutes,
-  registerPublicAuthRoutes,
-} from "./routes/access-control/auth.ts";
 import { registerAgentRoutes } from "./routes/agents/agents.ts";
 import { registerSessionRoutes } from "./routes/sessions/sessions.ts";
 
@@ -60,60 +53,20 @@ const integration = process.env.QUEUE_DATABASE_URL ? describe : describe.skip;
 
 const LOGIN = "console-session-start-login";
 
-const catalog: SessionCatalog = testCatalog({
-  provider: {
-    kind: "litellm",
-    endpoint: "https://litellm.invalid",
-    auth: {
-      kind: "api_key",
-      value: "catalog-provider-key",
-      ref: { stored: "connection:test-connection" },
-    },
-  },
-  repositories: {
-    "sample-app": {
-      url: "https://example.invalid/app.git",
-      branch: "main",
-      auth: { kind: "github_app", registered: true } as const,
-    },
-  },
-});
-
-const card = {
-  role: "리뷰어",
-  instructions: "변경을 읽고 위험을 요약한다.",
-  language: "ko" as const,
-  model: "claude-sonnet-5",
-  capabilities: { tools: ["Read"], mcp: null, forbidden: [] },
-  rules: [],
-};
+const catalog: SessionCatalog = litellmCatalog();
+const card = REVIEWER_CARD;
 
 integration("starting an agent's session from the console", () => {
   let database: TempDatabase;
   let pool: Pool;
   let db: NodePgDatabase<typeof schema>;
-  let app: ReturnType<typeof createApiApp>;
+  let send: TestApiSend;
   let workspaceId = "";
   let releaseId = "";
   let teammateId = "";
   let agentId = "";
   const cookies = { owner: "", teammate: "", outsider: "" };
 
-  const send = (
-    method: string,
-    path: string,
-    headers: HeadersInit,
-    body?: unknown,
-  ) =>
-    app.request(path, {
-      method,
-      headers: { "Content-Type": "application/json", ...headers },
-      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-    });
-  const asCookie = (cookie: string) => ({
-    Cookie: cookie,
-    [CSRF_HEADER_NAME]: CSRF_HEADER_VALUE,
-  });
   const start = (headers: HeadersInit) =>
     send(
       "POST",
@@ -163,65 +116,46 @@ integration("starting an agent's session from the console", () => {
     database = await createTempDatabase({ prefix: "console_session_start" });
     pool = new Pool({ connectionString: database.url, max: 8 });
     db = drizzle(pool, { schema });
-    const identity = new DatabaseIdentityStore(db);
-    const logger = new StructuredLogger({ sinks: [new MemoryLogSink()] });
-    const auth = {
-      identity,
-      passwords: new PasswordChecks(),
-      logger,
-    };
-    const credentials = createPostgresCredentialBindingStore(db);
-    const authorization = createAuthorizationPolicy({
-      identity: createDatabaseIdentityReader(db),
-      agents: createDatabaseAgentAuthority(db),
-      credentials,
-      decisions: createPostgresDecisionLog(db),
-      sessions: createPostgresSessionShareStore(db),
-    });
-    const agents = createAgentService({
-      authorization,
-      store: createPostgresAgentStore(db),
-      catalog,
-      credentials,
-      keys: createPostgresWorkspaceKeyStore(db),
-      runtimes: TEST_RUNTIMES,
-    });
-    const service = createSessionService({
-      place: { observe: async () => {} },
-      limits: {
-        storageLimitBytes: 1e15,
-        sessionCostLimitUsd: 1_000,
-        sessionTokenLimit: null,
-      },
-      authorization,
-      inputs: createPostgresSessionUnitOfWork(db),
-      controls: createPostgresSessionControl(db),
-      reader: createPostgresSessionReader(db),
-      catalog,
-      releases: { ...agents, ...newSessionGitHubReaders(db) },
-      credentials,
-    });
-    const keys = createApiKeyService({
-      authorization,
-      store: createPostgresWorkspaceKeyStore(db),
-      mint: () => {
-        const minted = generateApiKey();
-        return { secret: minted, hash: hashApiKey(minted) };
-      },
-    });
-    app = createApiApp({
-      logger,
-      keyStore: new DatabaseApiKeyStore(db),
-      identity,
-      authorization,
-      registerPublicRoutes: (router) => registerPublicAuthRoutes(router, auth),
-      registerRoutes: (router) => {
-        registerAuthRoutes(router, auth);
-        registerSessionRoutes(router, service);
-        registerAgentRoutes(router, agents);
-        registerApiKeyRoutes(router, keys);
-      },
-    });
+    ({ send } = testApiApp(db, ({ db }) => {
+      const credentials = createPostgresCredentialBindingStore(db);
+      const authorization = createAuthorizationPolicy({
+        identity: createDatabaseIdentityReader(db),
+        agents: createDatabaseAgentAuthority(db),
+        credentials,
+        decisions: createPostgresDecisionLog(db),
+        sessions: createPostgresSessionShareStore(db),
+      });
+      const agents = createAgentService({
+        authorization,
+        store: createPostgresAgentStore(db),
+        catalog,
+        credentials,
+        runtimes: TEST_RUNTIMES,
+      });
+      const service = createSessionService({
+        ...sessionDeps(db),
+        authorization,
+        catalog,
+        releases: { ...agents, ...newSessionGitHubReaders(db) },
+        credentials,
+      });
+      const keys = createApiKeyService({
+        authorization,
+        store: createPostgresWorkspaceKeyStore(db),
+        mint: () => {
+          const minted = generateApiKey();
+          return { secret: minted, hash: hashApiKey(minted) };
+        },
+      });
+      return {
+        authorization,
+        routes: (router) => {
+          registerSessionRoutes(router, service);
+          registerAgentRoutes(router, agents);
+          registerApiKeyRoutes(router, keys);
+        },
+      };
+    }));
 
     const boot = await send(
       "POST",
@@ -459,7 +393,7 @@ integration("starting an agent's session from the console", () => {
       ).status,
     ).toBe(404);
 
-    // The agent's own key reads its unpublished agent, and previews nothing.
+    // The agent's own key previews nothing.
     const issued = await send("POST", "/v1/api-keys", asCookie(cookies.owner), {
       kind: "agent",
       agent_id: draftId,
@@ -469,13 +403,6 @@ integration("starting an agent's session from the console", () => {
     const keyHeaders = {
       Authorization: `Bearer ${((await issued.json()) as { secret: string }).secret}`,
     };
-    const own = await send("GET", "/v1/agents", keyHeaders);
-    expect(own.status).toBe(200);
-    expect(
-      ((await own.json()) as { items: { id: string }[] }).items.map(
-        (item) => item.id,
-      ),
-    ).toEqual([draftId]);
     expect((await startOn(keyHeaders, true)).status).toBe(400);
 
     // Published, the team sees it and starts it as any agent.

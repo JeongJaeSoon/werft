@@ -40,9 +40,10 @@ import {
   useState,
 } from "react";
 import { queryKeysOf, teamQuery } from "../api/queries.ts";
-import { useRole } from "../auth/guard.tsx";
+import { useMe, useRole } from "../auth/guard.tsx";
 import { MESSAGE_MAX_BYTES } from "../auth/limits.ts";
 import { useI18n } from "../i18n/i18n.tsx";
+import { objectParticle } from "../i18n/korean-particle.ts";
 import { agentRefusal } from "./agent-refusal.ts";
 import { FormError } from "./auth-page.tsx";
 import { LoadFailure } from "./load-failure.tsx";
@@ -120,6 +121,7 @@ export function PreviewChat({
   const { client } = useWerft();
   const queryClient = useQueryClient();
   const role = useRole();
+  const principal = useMe()?.principal;
   const fieldId = useId();
   const [sessionId, setSessionId] = useState<string | null>(null);
   const [message, setMessage] = useState("");
@@ -253,6 +255,7 @@ export function PreviewChat({
             onWake={events.wake}
             turns={turns.data?.items}
             agentName={agentName}
+            viewerUserId={principal?.kind === "user" ? principal.id : undefined}
             working={
               status === "running" ||
               status === "queued" ||
@@ -420,6 +423,7 @@ export function usePublishAgent(agentId: string) {
 export function PublishDialog({
   open,
   onOpenChange,
+  agent,
   team,
   teamId,
   busy,
@@ -427,12 +431,13 @@ export function PublishDialog({
 }: {
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
+  readonly agent: string;
   readonly team: string;
   readonly teamId: string;
   readonly busy: boolean;
   readonly onConfirm: () => void;
 }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const { client } = useWerft();
   const role = useRole();
   const id = useId();
@@ -494,6 +499,16 @@ export function PublishDialog({
           />
         </Field>
       ) : null}
+      {/* The app is made after publishing, so whether it is in the channel is
+          not yet known: say what a private channel needs. */}
+      {read.data?.managing_slack_channel_id === undefined ? null : (
+        <Text variant="meta">
+          {t("agents.publish.inviteHint", {
+            // Korean marks the name as the object with a particle it decides.
+            agent: locale === "ko" ? `${agent}${objectParticle(agent)}` : agent,
+          })}
+        </Text>
+      )}
       {failure === null ? null : <FormError>{failure}</FormError>}
     </ConfirmDialog>
   );

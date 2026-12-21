@@ -8,15 +8,23 @@ import {
   PhoneMenuTile,
   Section,
 } from "@werft-ai/ui";
-import { LogOut } from "lucide-react";
+import { LogOut, Users } from "lucide-react";
 import { useMe, useRole } from "../auth/guard.tsx";
 import {
   type NavItem,
   PERSONAL_SETTINGS_GROUP,
   useNavGroups,
+  WORKSPACE_SETTINGS_ITEM,
 } from "../components/app-sidebar.tsx";
 import { isMessageKey, type MessageKey, useI18n } from "../i18n/i18n.tsx";
 import { useShellLogout } from "./layout.tsx";
+
+// The phone's way to the teams page, in the account menu's words for it.
+const TEAMS_ITEM: NavItem = {
+  to: "/teams",
+  label: "teams.menu.mine",
+  icon: Users,
+};
 
 // What each admin row holds, under its name.
 const NOTES: Partial<Record<NavItem["to"], MessageKey>> = {
@@ -37,6 +45,14 @@ const NOTES: Partial<Record<NavItem["to"], MessageKey>> = {
 export function MoreScreen() {
   const { t } = useI18n();
   const [, admin] = useNavGroups();
+  // Every member reads the achievement rules, so the phone's list of the
+  // workspace's settings is theirs too, though the sidebar's row is the
+  // managers' alone. Its note names the managers' pages, so a member's row
+  // has none.
+  const manages = admin.items.includes(WORKSPACE_SETTINGS_ITEM);
+  const items = manages
+    ? admin.items
+    : [...admin.items, WORKSPACE_SETTINGS_ITEM];
   return (
     <>
       {/* The phone's header line says the title; the head stays for screen
@@ -49,9 +65,22 @@ export function MoreScreen() {
       <div className="flex flex-col gap-[var(--werft-space-section)]">
         <Section title={t("shell.side.admin")}>
           <PhoneMenu>
-            {admin.items.map((item) => (
+            {items.map((item) => (
               <li key={item.to}>
-                <MenuLink item={item} note={NOTES[item.to]} />
+                <MenuLink
+                  item={item}
+                  note={
+                    item === WORKSPACE_SETTINGS_ITEM && !manages
+                      ? undefined
+                      : NOTES[item.to]
+                  }
+                  // The settings row opens the phone's list of the pages.
+                  to={
+                    item.to === "/settings/workspace"
+                      ? "/more/settings"
+                      : item.to
+                  }
+                />
               </li>
             ))}
           </PhoneMenu>
@@ -60,6 +89,9 @@ export function MoreScreen() {
           <PhoneMenu>
             <li>
               <Person />
+            </li>
+            <li>
+              <MenuLink item={TEAMS_ITEM} />
             </li>
             {PERSONAL_SETTINGS_GROUP.items.map((item) => (
               <li key={item.to}>
@@ -76,12 +108,15 @@ export function MoreScreen() {
   );
 }
 
-function MenuLink({
+export function MenuLink({
   item,
   note,
+  to = item.to,
 }: {
   readonly item: NavItem;
   readonly note?: MessageKey | undefined;
+  /** Where the row leads, when not to the item's own page. */
+  readonly to?: NavItem["to"] | "/more/settings";
 }) {
   const { t } = useI18n();
   return (
@@ -92,7 +127,7 @@ function MenuLink({
       description={note ? t(note) : undefined}
       chevron={true}
     >
-      <Link to={item.to}>{t(item.label)}</Link>
+      <Link to={to}>{t(item.label)}</Link>
     </PhoneMenuRow>
   );
 }

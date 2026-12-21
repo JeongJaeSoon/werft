@@ -9,6 +9,7 @@ import { drizzle } from "drizzle-orm/pglite";
 import {
   createPostgresSessionReader,
   createPostgresSessionStops,
+  createSessionUnitOfWorkWithoutSurface as createPostgresSessionUnitOfWork,
 } from "../index.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
@@ -21,7 +22,6 @@ import {
   type PartitionedSession,
 } from "../testing/sessions.ts";
 import { testSessionCatalog } from "../testing/spec-pins.ts";
-import { createPostgresSessionUnitOfWork } from "./postgres-unit-of-work.ts";
 import { STOP_BEFORE_START } from "./stop-control.ts";
 
 // A stop that reaches a task session before its first turn started: the

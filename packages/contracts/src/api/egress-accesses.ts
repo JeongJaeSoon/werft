@@ -1,0 +1,77 @@
+import { z } from "zod";
+import {
+  pageSchema,
+  paginationQuerySchema,
+  timestampSchema,
+  turnIdSchema,
+} from "../shared/ids.ts";
+
+// An address a session's engine reached outside, allowed: host and port, once
+// per turn, route and address, with the proxy's totals. Never a path, a
+// query, a header or a body.
+
+/**
+ * How it went out. `forward`: an address an admin allowed. `repository`: a git
+ * clone or fetch of a catalog repository. `packages`: a public package
+ * registry.
+ */
+export const EGRESS_ACCESS_ROUTES = [
+  "forward",
+  "repository",
+  "packages",
+] as const;
+export const egressAccessRouteSchema = z.enum(EGRESS_ACCESS_ROUTES);
+export type EgressAccessRoute = z.infer<typeof egressAccessRouteSchema>;
+
+const egressAccessLineSchema = z.object({
+  route: egressAccessRouteSchema,
+  /** The repository's catalog id, or the registry's name; null for `forward`. */
+  route_ref: z.string().min(1).nullable(),
+  host: z.string().min(1).max(253),
+  port: z.number().int().min(1).max(65535),
+  network: z.enum(["public", "private"]),
+  first_allowed_at: timestampSchema,
+  /** When a connection or bytes were last reported. */
+  last_at: timestampSchema,
+  /** Tunnels that stood, or requests for plain HTTP, git and packages. 0 until the proxy reports. */
+  connections: z.number().int().nonnegative(),
+  bytes_sent: z.number().int().nonnegative(),
+  bytes_received: z.number().int().nonnegative(),
+});
+
+export const sessionEgressAccessSchema = egressAccessLineSchema.extend({
+  /** Null for a way out outside a turn, such as the clone a session starts with. */
+  turn_id: turnIdSchema.nullable(),
+});
+
+export const listEgressAccessesQuerySchema = paginationQuerySchema.extend({
+  route: egressAccessRouteSchema.optional(),
+});
+
+export const listSessionEgressAccessesResponseSchema = pageSchema(
+  sessionEgressAccessSchema,
+);
+
+/** One agent's turns folded into one line per route, route ref, host, port and network. */
+export const egressAccessSummarySchema = egressAccessLineSchema.extend({
+  /** Null for sessions that ran without an agent. */
+  agent_id: z.uuid().nullable(),
+  /** The turns that reached it; a way out outside a turn counts none. */
+  turns: z.number().int().nonnegative(),
+});
+
+export const listEgressAccessSummariesResponseSchema = pageSchema(
+  egressAccessSummarySchema,
+);
+
+export type SessionEgressAccess = z.infer<typeof sessionEgressAccessSchema>;
+export type EgressAccessSummary = z.infer<typeof egressAccessSummarySchema>;
+export type ListEgressAccessesQuery = z.infer<
+  typeof listEgressAccessesQuerySchema
+>;
+export type ListSessionEgressAccessesResponse = z.infer<
+  typeof listSessionEgressAccessesResponseSchema
+>;
+export type ListEgressAccessSummariesResponse = z.infer<
+  typeof listEgressAccessSummariesResponseSchema
+>;

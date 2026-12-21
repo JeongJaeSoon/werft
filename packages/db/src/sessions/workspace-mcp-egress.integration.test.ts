@@ -19,9 +19,11 @@ import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
 import {
   createPostgresSessionPlaceChannels,
+  createSessionUnitOfWorkWithoutSurface as createPostgresSessionUnitOfWork,
   createPostgresWorkerUnitOfWork,
   createPostgresWorkspaceMcpEgressStore,
 } from "../index.ts";
+import { createPostgresRoutineStore } from "../routines/routine-store.ts";
 import * as schema from "../schema.ts";
 import {
   agentReleases,
@@ -41,13 +43,13 @@ import { createPostgresSurfaceBindingStore } from "../surface/surface-bindings.t
 import { fixtureAgent } from "../testing/fixture-agent.ts";
 import { fixtureTeam } from "../testing/fixture-team.ts";
 import { launchSession } from "../testing/launches.ts";
+import { routineInput } from "../testing/routines.ts";
 import {
   releaseSpecColumns,
   TEST_CONNECTION_ID,
   TEST_MODEL,
   testClaimCatalog,
 } from "../testing/spec-pins.ts";
-import { createPostgresSessionUnitOfWork } from "./postgres-unit-of-work.ts";
 import { lastWorkspaceMcpCalls } from "./recent-mcp-calls.ts";
 import { sessionWorkspaceMcpOf } from "./workspace-mcp-egress.ts";
 
@@ -1018,11 +1020,106 @@ integration("workspace MCP servers in the claim and the egress", () => {
             ],
           );
         };
-        return { binding, link };
+        return { installationId, binding, link };
       }
       const told = { shared: false, at: new Date() };
       const placeOf = async (sessionId: string) =>
         (await stateOf(sessionId, "tracker"))?.place;
+
+      test("a routine's turn in a person's thread is recorded as the routine's installation, naming its run", async () => {
+        const { sessionId, workspaceId, agentId, releaseId, tracker } =
+          await setup();
+        const slack = await slackOf(workspaceId, agentId);
+        await slack.link(
+          sessionId,
+          releaseId,
+          await slack.binding("public_channel", "C1", told),
+          "C1",
+        );
+        const starter = randomUUID();
+        await db.insert(users).values({
+          id: starter,
+          email: `${starter}@example.invalid`,
+          displayName: "starter",
+        });
+        await db
+          .update(sessions)
+          .set({ createdByUserId: starter })
+          .where(eq(sessions.id, sessionId));
+        const routines = createPostgresRoutineStore(db);
+        const routine = await routines.create(
+          routineInput({
+            workspaceId,
+            agentId,
+            installationId: slack.installationId,
+            sessionId,
+          }),
+        );
+        const ran = await routines.claim(
+          () => ({
+            start: Date.now(),
+            skipped: null,
+            nextRunAt: Date.now() + 86_400_000,
+          }),
+          { routineId: routine.id },
+        );
+        if (ran?.run == null) throw new Error("no run");
+        await routines.attachRunSession(ran.run.id, {
+          sessionId,
+          sessionTokensAtStart: 0,
+          turnSequence: 1,
+          noticeTs: null,
+        });
+        const { attemptId } = await claim(sessionId);
+        await db
+          .update(turns)
+          .set({
+            status: "running",
+            attemptId,
+            startedAt: new Date(),
+            requesterKind: "routine",
+            requesterId: routine.id,
+          })
+          .where(eq(turns.sessionId, sessionId));
+        const read = await store().sessionState({
+          sessionId,
+          attemptId,
+          server: "tracker",
+        });
+        if (read === null) throw new Error("no state");
+        const id = randomUUID();
+        expect(
+          await store().recordCall({
+            id,
+            ownerId: workspaceId,
+            sessionId,
+            turnId: read.turnId,
+            actor: read.actor,
+            result: {
+              attempt_id: attemptId,
+              agent_id: agentId,
+              release_id: releaseId,
+              server_id: "tracker",
+              workspace_server_id: tracker,
+              connection_generation: 2,
+              tool: "search",
+              ...read.routine,
+            },
+          }),
+        ).toBe("recorded");
+        const [row] = await db
+          .select()
+          .from(receipts)
+          .where(eq(receipts.id, id));
+        expect(row).toMatchObject({
+          actor: {
+            principal: { kind: "installation", id: slack.installationId },
+            actor_user_id: null,
+            agent_id: agentId,
+          },
+          result: { routine_id: routine.id, routine_run_id: ran.run.id },
+        });
+      }, 60_000);
 
       test("a web or API session is internal; a linked thread takes its channel's last word from Slack", async () => {
         const { sessionId, workspaceId, agentId, releaseId } = await setup();

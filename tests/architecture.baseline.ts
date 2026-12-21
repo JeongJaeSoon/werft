@@ -80,6 +80,15 @@ export type Baseline = {
 export const baseline: Baseline = {
   crossDomainImports: [],
   kielToWacheImports: [
+    // What api/routes and apps/worker held when L1 came to read them.
+    "apps/control-host/src/api/routes/workers/conversation-runtime.ts -> packages/contracts/src/conversations/repository-reads.ts",
+    "apps/control-host/src/api/routes/workers/conversation-runtime.ts -> packages/platform/src/conversations/conversation-read-tools.ts",
+    "apps/control-host/src/api/routes/workers/conversation-runtime.ts -> packages/platform/src/conversations/conversation-turns.ts",
+    "apps/control-host/src/api/routes/workers/conversation-runtime.ts -> packages/platform/src/conversations/ports/runtime-token-store.ts",
+    "apps/control-host/src/api/routes/workers/internal.ts -> packages/platform/src/conversations/conversation-read-tools.ts",
+    "apps/control-host/src/api/routes/workers/internal.ts -> packages/platform/src/conversations/conversation-turns.ts",
+    "apps/control-host/src/api/routes/workers/internal.ts -> packages/platform/src/conversations/ports/runtime-token-store.ts",
+    "apps/worker/src/conversation/conversation-tools.ts -> packages/contracts/src/conversations/repository-reads.ts",
     // What the code held when L1 came in, after the db root move: each pair
     // is a Wache file a Kiel file loads, or one that declares a name it uses.
     "packages/db/src/action/push-follow-ups.ts -> packages/db/src/conversations/index.ts",
@@ -122,6 +131,7 @@ export const baseline: Baseline = {
     "packages/db/src/sessions/egress-allow-requests.ts": 1,
     "packages/db/src/surface/slack-outbox.ts": 2,
     "packages/platform/src/access-control/ports/identity-store.ts": 3,
+    "packages/platform/src/achievements/achievement-judge.ts": 1,
     "packages/platform/src/action/change-request/pull-request-template.ts": 1,
     "packages/platform/src/agents/release-ids.ts": 1,
     "packages/platform/src/catalog/credentials.ts": 1,
@@ -132,9 +142,8 @@ export const baseline: Baseline = {
     "packages/platform/src/limits/installation-limits.ts": 2,
     "packages/platform/src/scheduler/ports/execution-backend.ts": 3,
     "packages/platform/src/secrets/secret-cipher.ts": 2,
-    "packages/platform/src/sessions/achievements/achievement-judge.ts": 1,
     "packages/platform/src/sessions/ports/session-unit-of-work.ts": 1,
-    "packages/platform/src/sessions/settings-document.ts": 1,
+    "packages/platform/src/settings/settings-document.ts": 1,
     "packages/runtime-core/src/checkpoint-manifest.ts": 1,
     "packages/runtime-core/src/extension-bundle-archive.ts": 1,
     "packages/runtime-core/src/module.ts": 2,
@@ -221,7 +230,6 @@ export const baseline: Baseline = {
     "packages/db/src/surface/surface-bindings.ts": 1734,
     "packages/platform/src/action/change-request/pull-request-service.ts": 1578,
     "packages/platform/src/checkpoints/checkpoint-service.ts": 2331,
-    "packages/platform/src/sessions/session-service.ts": 1865,
     "packages/platform/src/workers/worker-gateway.ts": 3972,
   },
   emptyErrorClasses: {
@@ -230,8 +238,8 @@ export const baseline: Baseline = {
     "apps/control-host/src/ingest/otlp-json.ts": 1,
     "apps/egress-proxy/src/credential.ts": 1,
     "apps/egress-proxy/src/request-bodies.ts": 2,
+    "packages/platform/src/achievements/achievement-judge.ts": 1,
     "packages/platform/src/conversations/conversation-read-tools.ts": 1,
-    "packages/platform/src/sessions/achievements/achievement-judge.ts": 1,
   },
 };
 
@@ -283,6 +291,7 @@ export const pathFixed: readonly string[] = [
   "packages/contracts/src/conversations/follow-ups.ts",
   "packages/contracts/src/conversations/follow-ups-api.ts",
   "packages/contracts/src/conversations/repository-reads.ts",
+  "packages/contracts/src/conversations/task-proposals-api.ts",
   "packages/contracts/src/github/github-rules.ts",
   "packages/contracts/src/shared/agent-card.ts",
   "packages/contracts/src/shared/error-definitions.ts",

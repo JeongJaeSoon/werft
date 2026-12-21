@@ -37,7 +37,6 @@ test("query keys", () => {
     memberSummaries: keys.memberSummaries(["id-2", "id-1"]),
     teamPages: keys.teamPages("ops"),
     agentPages: keys.agentPages("notes"),
-    agentsOnConnection: keys.agentsOnConnection("coding"),
     agentSummaries: keys.agentSummaries(["id-2", "id-1"]),
     agent: keys.agent("id-1"),
     agentAdmins: keys.agentAdmins("id-1"),
@@ -50,13 +49,11 @@ test("query keys", () => {
     sessionShare: keys.sessionShare("id-1"),
     pendingRequests: keys.pendingRequests("id-1"),
     sessionTurns: keys.sessionTurns("id-1"),
+    sessionCheckpoints: keys.sessionCheckpoints("id-1"),
     sessionEgressDenials: keys.sessionEgressDenials("id-1"),
     sessionGithubWork: keys.sessionGithubWork("id-1"),
-    usageSeries: keys.usageSeries("installation", "2026-07-26", "2026-10-24"),
     waitingSessionsBy: keys.waitingSessionsBy("shared"),
-    usageBreakdown: keys.usageBreakdown("me", "2026-07-26", null, "model"),
-    usagePeople: keys.usagePeople("2026-07-26", null, "id-1"),
-    usageOutcomes: keys.usageOutcomes("me", "2026-07-26", null),
+    usageAgentCosts: keys.usageAgentCosts(["id-2", "id-1"]),
   }).toMatchSnapshot();
 });
 
@@ -105,7 +102,7 @@ test("query options and the request each query makes", async () => {
     (entry): entry is [string, (client: ApiClient, id: string) => object] =>
       typeof entry[1] === "function" && entry[0].endsWith("Query"),
   );
-  expect(factories.length).toBe(42);
+  expect(factories.length).toBe(40);
   const out: Record<string, unknown> = {};
   for (const [name, factory] of factories.sort(([a], [b]) =>
     a.localeCompare(b),
@@ -247,6 +244,26 @@ test("the agent list reads every page, 100 at a time with summaries, and hands b
   ]);
 });
 
+test("the agent list carries private_channels_pending when any page had it, and not otherwise", async () => {
+  const pages: Record<string, object> = {
+    first: { items: [], next_cursor: "c2" },
+    c2: { items: [], next_cursor: null, private_channels_pending: true },
+  };
+  const client = scoped({
+    GET: (_path: string, init: { params: { query: { cursor?: string } } }) =>
+      Promise.resolve({
+        data: pages[init.params.query.cursor ?? "first"],
+        response: new Response(null),
+      }),
+  });
+  const { queryFn } = queries.agentsQuery(client);
+  const pending = await queryFn({} as Parameters<typeof queryFn>[0]);
+  expect(pending.private_channels_pending).toBe(true);
+  pages.c2 = { items: [], next_cursor: null };
+  const settled = await queryFn({} as Parameters<typeof queryFn>[0]);
+  expect(settled).not.toHaveProperty("private_channels_pending");
+});
+
 test("an agent page asks for one page with summaries, the search going with it, and named agents are one read", async () => {
   const { client, calls } = recordingClient();
   const all = queries.agentPagesQuery(client);
@@ -282,6 +299,37 @@ test("an agent page asks for one page with summaries, the search going with it, 
   }
   expect(named.queryKey).toEqual(
     queries.agentSummariesQuery(client, ["id-1", "id-2"]).queryKey,
+  );
+});
+
+test("an agent page of one team sends the team and is its own entry", async () => {
+  const { client, calls } = recordingClient();
+  const team = queries.agentPagesQuery(client, undefined, 15, false, "t-1");
+  await team.queryFn({ pageParam: null } as Parameters<typeof team.queryFn>[0]);
+  expect(calls).toEqual([
+    [
+      "/v1/agents",
+      {
+        params: {
+          query: { include: "summary", limit: 15, managing_team_id: "t-1" },
+        },
+      },
+    ],
+  ]);
+  expect(team.queryKey).not.toEqual(
+    queries.agentPagesQuery(client, undefined, 15).queryKey,
+  );
+});
+
+test("the agents' 30-day costs are one read of the ids, the same in any order", async () => {
+  const { client, calls } = recordingClient();
+  const costs = queries.usageAgentCostsQuery(client, ["id-2", "id-1"]);
+  await costs.queryFn({} as Parameters<typeof costs.queryFn>[0]);
+  expect(calls).toEqual([
+    ["/v1/usage/agent-costs", { params: { query: { ids: "id-1,id-2" } } }],
+  ]);
+  expect(costs.queryKey).toEqual(
+    queries.usageAgentCostsQuery(client, ["id-1", "id-2"]).queryKey,
   );
 });
 

@@ -11,7 +11,7 @@ Werft 세션은 기본적으로 운영자 허용 목록 밖의 외부 네트워�
 
 ## 권한
 
-허용 주소 관리 API와 콘솔 화면은 웹 로그인 세션에서만 쓸 수 있으며, API 키는 모두 `403`으로 거절된다.
+허용 주소 관리는 콘솔 화면에서만 한다. API 키나 스크립트로 부를 수 없고, API 키는 모두 `403`으로 거절된다.
 
 | 역할 | 허용 주소 | 막힌 주소 | 허용 요청 |
 | --- | --- | --- | --- |
@@ -21,7 +21,7 @@ Werft 세션은 기본적으로 운영자 허용 목록 밖의 외부 네트워�
 
 ## 허용 주소 추가하고 삭제하기
 
-워크스페이스 admin은 콘솔 **설정 > 에이전트 연결 > 허용 주소**(`/settings/workspace/network-access`)에서 주소를 관리한다.
+워크스페이스 admin은 콘솔 **설정 > 연결·도구 > 외부 접속 주소**(`/settings/workspace/network-access`)에서 주소를 관리한다.
 
 1. **주소 더하기**에 호스트, 포트(기본값 `443`, 비우면 `443`), 적용 범위(워크스페이스 전체 또는 에이전트 하나)를 입력한다.
 2. 메서드나 경로를 고르려면 **고급**을 연다. 기본은 **읽기 전용**(GET, HEAD, OPTIONS)이라 고급을 열지 않고 더하면 읽기 전용으로 저장된다. **전체 메서드**는 메서드를 가리지 않고, **사용자 지정**은 고른 메서드만 연다(하나도 고르지 않으면 저장되지 않는다). **경로 패턴**에는 정규식을 한 줄에 하나씩 적는다. 뜻과 한계는 [메서드와 경로로 좁히기](#methods-and-paths)에 있다.
@@ -29,20 +29,7 @@ Werft 세션은 기본적으로 운영자 허용 목록 밖의 외부 네트워�
 4. 서버가 사설(내부망) 주소로 판정하면 확인 창이 한 번 더 열린다. **사설 주소 허용**을 눌러야 `acknowledge_private`와 함께 저장되며, 취소하면 아무것도 보내지 않는다.
 5. 주소를 없애려면 해당 줄의 **빼기**를 누르고 확인한다. 메서드나 경로를 고른 줄에는 그 메서드·경로와 "이 주소는 Werft가 내용을 풀어 봅니다" 안내가 함께 보인다.
 
-API로 관리할 때는 아래 엔드포인트를 사용한다. 등록할 수 있는 주소 개수에는 상한이 없다.
-
-```json
-{ "host": "api.example.com" }
-```
-
-| 작업 | API | 비고 |
-| --- | --- | --- |
-| 주소 추가 | `POST /v1/workspace/egress-destinations` | 신규 `201`(`allow_egress_destination` receipt), 중복 `200` |
-| 워크스페이스 목록 | `GET /v1/workspace/egress-destinations` | 워크스페이스 전체 먼저, 이어서 에이전트별 `host:port` 순 |
-| 에이전트 적용 목록 | `GET /v1/agents/{id}/egress-destinations` | 워크스페이스 전체와 해당 에이전트 주소만 반환 |
-| 주소 삭제 | `DELETE /v1/workspace/egress-destinations/{id}` | `remove_egress_destination` receipt, 타 워크스페이스 `404` |
-
-`POST /v1/workspace/egress-destinations`에서 `port`를 생략하면 `443`, `agent_id`를 생략하거나 `null`로 두면 워크스페이스 전체에 적용된다. `methods`(GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS 가운데 하나 이상)와 `path_patterns`를 함께 보내면 그 요청만 여는 줄이 된다. API는 `methods`를 빼거나 `null`로 두면 모든 메서드로 저장하므로, 읽기 전용은 `"methods": ["GET", "HEAD", "OPTIONS"]`로 적어 보낸다(콘솔은 그렇게 보낸다). 사설 주소는 IP 주소로 적고 `"acknowledge_private": true`를 함께 보내야 `private`로 저장된다. `acknowledge_private`는 IP 주소에만 쓰인다. 사설 주소로 풀리는 이름은 `acknowledge_private`와 상관없이 `resolves_to_private`로 거절된다. 이름이 가리키는 주소는 저장한 뒤에도 바뀔 수 있기 때문이다. 내부망 주소에는 에이전트 코드가 자격 증명과 요청 검사 없이 접근할 수 있으므로, 허용해도 안전한 주소인지 확인한 뒤 등록한다.
+등록할 수 있는 주소 개수에는 상한이 없다. 주소를 더하면 `allow_egress_destination` receipt가, 빼면 `remove_egress_destination` receipt가 남는다. 포트를 비우면 `443`이고, 에이전트를 고르지 않으면 워크스페이스 전체에 적용된다. 메서드(GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS 가운데 하나 이상)와 경로 패턴을 함께 고르면 그 요청만 여는 줄이 된다. 콘솔은 메서드를 고르지 않으면 읽기 전용(`GET`, `HEAD`, `OPTIONS`)으로 저장한다. 사설 주소는 IP 주소로 적고 확인 창에서 **사설 주소 허용**을 눌러야 `private`로 저장된다. 이 확인은 IP 주소에만 쓰인다. 사설 주소로 풀리는 이름은 확인과 상관없이 `resolves_to_private`로 거절된다. 이름이 가리키는 주소는 저장한 뒤에도 바뀔 수 있기 때문이다. 내부망 주소에는 에이전트 코드가 자격 증명과 요청 검사 없이 접근할 수 있으므로, 허용해도 안전한 주소인지 확인한 뒤 등록한다.
 
 ### 주소 추가 오류 코드
 
@@ -114,8 +101,28 @@ git clone·fetch는 HTTP로 `GET …/info/refs?service=git-upload-pack` 다음�
 
 | 조회 대상 | 콘솔 위치 | API |
 | --- | --- | --- |
-| 워크스페이스 전체 (admin 전용) | 허용 주소 › **막힌 주소** 탭 | `GET /v1/workspace/egress-denials` (에이전트 없는 세션은 `agent_id: null`) |
+| 워크스페이스 전체 (admin 전용) | 외부 접속 주소 › **막힌 주소** 탭 | `GET /v1/workspace/egress-denials` (에이전트 없는 세션은 `agent_id: null`) |
 | 에이전트 하나 (admin · 에이전트 관리자) | 에이전트 상세 › **권한** 탭 | `GET /v1/agents/{id}/egress-denials` (미존재·삭제 에이전트 `404`) |
+
+## 접속한 주소 확인하기
+
+허용되어 나간 접속도 에이전트별로 남는다. 세션의 엔진이 밖으로 나가면 turn, 길(`route`), `host:port`마다 한 줄이 생기고, 같은 turn이 같은 길로 같은 주소에 다시 닿으면 그 줄의 `connections`와 바이트 합계가 늘어난다. 경로, 쿼리, 헤더, 본문은 남기지 않는다. 세션을 시작할 때의 clone처럼 turn 밖에서 나간 접속은 `turn_id`가 null이다.
+
+| `route` | 나간 길 | `route_ref` |
+| --- | --- | --- |
+| `forward` | 허용 주소 | null |
+| `repository` | git clone·fetch | 저장소 catalog id |
+| `packages` | 공개 패키지 레지스트리 | 레지스트리 이름 |
+
+`connections`는 TLS 터널 수이고, 평문 HTTP·git·패키지는 요청 수다. 이 수와 `bytes_sent`, `bytes_received`는 proxy가 접속 몇 초 뒤에 보고하므로 접속 직후의 줄은 0이다. 모델 호출, MCP 도구 호출, GitHub Packages 받기는 호출마다 쌓이는 기록이 따로 있어 여기에 넣지 않는다.
+
+| 조회 대상 | API |
+| --- | --- |
+| 세션 하나 (그 세션을 읽을 수 있는 admin · 에이전트 관리자) | `GET /v1/sessions/{id}/egress-accesses` (turn·길·주소마다 한 줄, 오래된 순) |
+| 워크스페이스 전체 (admin 전용) | `GET /v1/workspace/egress-accesses` (에이전트·길·주소마다 한 줄로 묶음, 최근 순. 에이전트 없는 세션은 `agent_id: null`) |
+| 에이전트 하나 (admin · 에이전트 관리자) | `GET /v1/agents/{id}/egress-accesses` (미존재·삭제 에이전트 `404`) |
+
+세 API 모두 `route`로 한 길만 읽을 수 있고, 페이지당 50줄(`limit`으로 최대 100줄)씩 `next_cursor`로 이어 읽는다. 읽을 수 있는 사람은 [막힌 주소](#막힌-주소-확인하기)와 같고 API key는 거절된다. 세션 상세의 `egress_accesses_readable`이 지금 호출자가 그 세션의 줄을 읽을 수 있는지 알려 준다. 이 기록은 세션을 정리해도 지우지 않는다.
 
 ## 허용 요청 보내고 처리하기
 
@@ -124,18 +131,18 @@ git clone·fetch는 HTTP로 `GET …/info/refs?service=git-upload-pack` 다음�
 ### 에이전트 관리자: 허용 요청 보내기
 
 1. 에이전트 상세 **권한** 탭의 **막힌 주소**에서 대상 줄의 **허용 요청**을 누른다. 이미 요청이 열려 있거나 허용된 줄에는 버튼이 보이지 않는다.
-2. 필요하면 admin에게 보여 줄 한 줄 메모(`note`)를 적어 제출한다. API로는 `POST /v1/agents/{id}/egress-allow-requests`에 `{"host": "api.example.com", "port": 443, "note": "…"}`를 보낸다.
+2. 필요하면 admin에게 보여 줄 한 줄 메모를 적어 제출한다.
 3. 요청이 열리거나 기존 열린 요청에 합류하면 `request_egress_destination` receipt가 남고, 에이전트별 처음·마지막 막힌 시각과 `recorded_denied_turns`("기록된 막힌 turn N개")가 함께 저장된다.
-4. 진행 상태(요청함·허용됨·돌려보냄과 사유)는 에이전트 **권한** 탭이나 `GET /v1/agents/{id}/egress-allow-requests`에서 확인한다. 여기서 `last_returned`는 해당 에이전트가 함께 요청했던 돌려보낸 기록만 가리킨다.
+4. 진행 상태(요청함·허용됨·돌려보냄과 사유)는 에이전트 **권한** 탭에서 확인한다. 여기서 `last_returned`는 해당 에이전트가 함께 요청했던 돌려보낸 기록만 가리킨다.
 
 같은 `host:port`의 열린 요청은 워크스페이스에 하나만 유지된다. 다른 에이전트가 이미 연 요청이면 새 요청을 만들지 않고 그 요청에 함께 올라간다.
 
 ### 워크스페이스 admin: 요청 검토하고 결정하기
 
-1. 허용 주소 화면 **요청** 탭이나 `GET /v1/workspace/egress-allow-requests`에서 열린 요청(`state=open`, 기본값)과 닫힌 요청(`state=closed`)을 확인한다. `open_count`는 사이드바 설정·허용 주소 메뉴 옆에도 표시된다.
-2. 요청을 허용하려면 `POST /v1/workspace/egress-allow-requests/{id}/decision`에 `{"decision": "allow", "scope": "workspace"}` 또는 `"scope": "agent"`를 보낸다. `scope`가 `agent`면 요청한 활성 에이전트마다 한 줄씩 추가한다(보관된 에이전트는 건너뜀). `methods`를 함께 보내면 그 메서드만 여는 줄이 되고, 빼면 모든 메서드다. 경로 패턴은 받지 않는다. 콘솔의 허용 창은 **고급**에서 메서드를 고르며, 요청한 에이전트들의 막힌 메서드(`agents[].denied_methods`)가 있으면 그 메서드를 미리 고르고 없으면 읽기 전용으로 연다. 고른 메서드는 저장 전에 **고급** 줄에 보이고 바꿀 수 있다. proxy는 메서드를 쓰인 그대로와 대문자 꼴 둘 다로 판정하므로, `get`처럼 소문자로 막힌 요청은 허용 창에서 GET을 골라도 막히고 전체 메서드 줄만 지나간다.
+1. 외부 접속 주소 화면 **요청** 탭에서 열린 요청(`state=open`, 기본값)과 닫힌 요청(`state=closed`)을 확인한다. `open_count`는 사이드바 설정·외부 접속 주소 메뉴 옆에도 표시된다.
+2. 요청을 허용하려면 허용 창에서 적용 범위로 워크스페이스 전체 또는 요청한 에이전트를 고른다. 범위가 에이전트면 요청한 활성 에이전트마다 한 줄씩 추가한다(보관된 에이전트는 건너뜀). 고른 메서드만 여는 줄이 되고, 고르지 않으면 모든 메서드다. 경로 패턴은 받지 않는다. 콘솔의 허용 창은 **고급**에서 메서드를 고르며, 요청한 에이전트들의 막힌 메서드가 있으면 그 메서드를 미리 고르고 없으면 읽기 전용으로 연다. 고른 메서드는 저장 전에 **고급** 줄에 보이고 바꿀 수 있다. proxy는 메서드를 쓰인 그대로와 대문자 꼴 둘 다로 판정하므로, `get`처럼 소문자로 막힌 요청은 허용 창에서 GET을 골라도 막히고 전체 메서드 줄만 지나간다.
 3. 허용 시 주소를 [허용 주소 추가](#허용-주소-추가하고-삭제하기)와 동일한 규칙으로 다시 검증한다. 사설 주소는 `"acknowledge_private": true`가 필요하며, 검증에 실패하면 요청은 열린 채 남는다. 통과하면 주소 추가·요청 닫기·receipt(`decide_egress_request`, 주소별 `allow_egress_destination`)가 단일 트랜잭션으로 커밋된다.
-4. 요청을 돌려보내려면 `{"decision": "return", "reason": "…"}`을 보낸다. 사유는 요청한 에이전트 관리자에게 표시되며, 이후 에이전트가 다시 막히면 새 요청을 올릴 수 있다. 워크스페이스의 열린 요청을 한 번에 돌려보내려면 `POST /v1/workspace/egress-allow-requests/return-open`(`{"reason": "…"}`)을 사용한다.
+4. 요청을 돌려보내려면 사유를 적고 **돌려보내기**를 누른다. 사유는 요청한 에이전트 관리자에게 표시되며, 이후 에이전트가 다시 막히면 새 요청을 올릴 수 있다. 워크스페이스의 열린 요청을 한 번에 돌려보내는 단추도 같은 화면에 있다.
 
 ### 허용 요청 응답 · 오류 코드
 
@@ -152,7 +159,7 @@ git clone·fetch는 HTTP로 `GET …/info/refs?service=git-upload-pack` 다음�
 
 ## HTTPS 풀기 (설치 CA) [#https-inspection]
 
-egress proxy가 HTTPS 트래픽을 열어 검사할 때 쓰는 이 설치의 인증 기관(CA)이다. **설정 > 에이전트 연결 > 허용 주소**(`/settings/workspace/network-access`) 아래 **HTTPS 풀기** 칸에서 워크스페이스 owner와 admin이 웹 로그인 세션으로 관리하며, API 키는 거절된다.
+egress proxy가 HTTPS 트래픽을 열어 검사할 때 쓰는 이 설치의 인증 기관(CA)이다. **설정 > 연결·도구 > 외부 접속 주소**(`/settings/workspace/network-access`) 아래 **HTTPS 풀기** 칸에서 워크스페이스 owner와 admin이 웹 로그인 세션으로 관리하며, API 키는 거절된다.
 
 CA는 설치 전체에 하나만 두고, 처음 필요할 때 자동으로 만들어진다. 화면과 API에는 공개 인증서와 지문(SHA-256)만 나오며 개인키는 어디에도 드러나지 않는다.
 
@@ -179,14 +186,7 @@ CA는 지우는 길이 없고 돌리기(교체)만 가능하다.
 
 CA는 만든 날부터 2년 동안 쓰이며, Werft는 끝나는 날(`expires_at`)이 다가와도 CA를 스스로 돌리지 않는다. proxy가 풀어 보는 주소마다 받는 잎 인증서는 24시간짜리이고, 그 끝나는 날을 CA의 끝나는 날에 맞춰 자르지 않는다. 그래서 CA가 끝나는 순간 그 CA가 서명한 잎도 믿기지 않아 풀어 보는 주소의 연결이 실패한다. **HTTPS 풀기** 칸에 보이는 끝나는 날보다 넉넉히 앞서 **돌리기**를 누르고, 새 CA가 **지금**으로 넘겨받았는지 확인한다. 넘김을 기다리는 사이 끝나는 날이 가까워지면 **지금 바꾸기**를 쓴다.
 
-API는 웹 로그인 세션(`WEB` 헤더, [에이전트 만들기](/agents/create#로그인))으로 `/v1/workspace/egress-ca`를 호출한다. `GET`은 상태를 읽기만 하며 CA를 만들지 않는다. `POST /v1/workspace/egress-ca/rotate`는 CA가 없으면 첫 CA를 만들고, 있으면 `mode`(`"staged"` 또는 `"now"`)에 따라 교체한다. 이미 `next`가 넘김을 기다리는 중(`waiting: true`)에 `"staged"`를 다시 보내면 `409 rotation_pending`이 돌아온다.
-
-```bash
-curl -sS "$API/v1/workspace/egress-ca" "${WEB[@]}" \
-  | jq '{waiting, items: [.items[] | {state, fingerprint, expires_at, trusted_until}]}'
-curl -sS -X POST "$API/v1/workspace/egress-ca/rotate" "${WEB[@]}" \
-  -d '{"mode": "staged"}' | jq '{receipt_id, waiting, states: [.items[].state]}'
-```
+이 칸은 콘솔 화면 전용이며 API 키나 스크립트로 부를 수 없다. 칸을 열어 보기만 해서는 CA가 만들어지지 않는다. **돌리기**는 CA가 없으면 첫 CA를 만들고, 있으면 **돌리기**(`staged`)나 **지금 바꾸기**(`now`)에 따라 교체한다. 이미 `next`가 넘김을 기다리는 중에 **돌리기**를 다시 누르면 `409 rotation_pending`으로 거절된다.
 
 ## 다음에 읽을 곳
 

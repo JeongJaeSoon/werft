@@ -7,7 +7,7 @@ import type {
   DeliverySubject,
 } from "@werft-ai/platform/testing/delivery";
 import { describeNotifiableContract } from "@werft-ai/platform/testing/notifiable";
-import { startFakeSlackApi } from "@werft-ai/testkit/fake-slack-api";
+import { startFakeSlackApi } from "@werft-ai/testkit/fakes/slack";
 import { createRowDelivery } from "./outbox-delivery.ts";
 import {
   createSlackBotApi,
@@ -15,6 +15,7 @@ import {
   type SlackBotSender,
   type SlackSendResponse,
 } from "./slack-config-api.ts";
+import { publishNoticeBody } from "./slack-publish-notice.ts";
 import { SLACK_SEND_MAX_ATTEMPTS } from "./slack-send-result.ts";
 
 // `Notifiable` and `Approvable` are both held by `createRowDelivery`, so one
@@ -42,10 +43,12 @@ const bodies: Record<SurfaceOutboxKind, SurfaceOutboxClaim["body"]> = {
   progress: { text: "Working on it" },
   input_mirror: { text: "From the web", sender: { username: "Ada (web)" } },
   channel_notice: { text: "The agent reads this channel" },
+  channel_scope_notice: { text: "This channel is now public" },
   reaction: { text: "" },
   conversation_reply: { text: "Done.", requested_by: "Ada" },
   emergency_stop_notice: { text: "관리자가 이 에이전트를 멈췄어요" },
   approval_dm: { text: "This task is paused, waiting for approval." },
+  agent_admin_dm: { text: "Agent Ops ran at Standard, not Highest." },
   task_proposal: {
     text: "The nightly build keeps failing. I can look into it.",
     proposal_id: crypto.randomUUID() as TaskProposalId,
@@ -56,6 +59,15 @@ const bodies: Record<SurfaceOutboxKind, SurfaceOutboxClaim["body"]> = {
     routine_id: crypto.randomUUID(),
   },
   channel_introduction: { text: "Hi, I can help here.\n\n1. Triage issues" },
+  publish_notice: {
+    ...publishNoticeBody({
+      agentName: "Ops",
+      agentSummary: "Triages incoming issues",
+      publisherName: "Ada",
+      teamName: "Platform",
+      locale: "en",
+    }),
+  },
 };
 
 function rowOf(kind: SurfaceOutboxKind): SurfaceOutboxClaim {
@@ -72,7 +84,9 @@ function rowOf(kind: SurfaceOutboxKind): SurfaceOutboxClaim {
     threadTs:
       kind === "welcome" ||
       kind === "channel_notice" ||
+      kind === "channel_scope_notice" ||
       kind === "channel_introduction" ||
+      kind === "publish_notice" ||
       kind === "emergency_stop_notice"
         ? ""
         : "100.000100",

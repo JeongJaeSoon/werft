@@ -94,7 +94,7 @@ Werft provides no API to delete sessions. Only installations enabling [Unused se
 | --- | --- | --- | --- | --- |
 | Sessions, turns, inputs, receipts, tool audits, PRs, usage ledger | PostgreSQL | Indefinite | Unused session cleanup clears content and push requests | Execution setting "Unused session cleanup" |
 | Session events | PostgreSQL / `session-archive/` | Indefinite | Moved from DB by archive job; deleted by purge | Execution settings "Session archive" / "Unused session cleanup" |
-| Session-copied variable values | PostgreSQL | Until closed (`30`d if open) | On close or reconciler | None |
+| Session-copied variable values | PostgreSQL | Until closed or the reconciler removes them (no new ones are made) | On close or reconciler | None |
 | Authorization decisions, tool call audits, blocked destinations | PostgreSQL | Indefinite. The audit log shows only those within the default `90`d (`30`–`3650`d) | None | `POST /v1/workspaces/{id}/audit-retention` (the period shown) |
 | Login sessions | PostgreSQL | `14`d (latest `10` per user) | Re-login or reconciler `30`d past expiry | None |
 | Slack private channel member cache | PostgreSQL | `5`m | Reconciler, membership change, or app uninstall | None |
@@ -146,7 +146,7 @@ Find the conversation ID via `SELECT id FROM conversations WHERE agent_id = '<ag
 
 ## Resolving unknown-end budget reservations [#끝을-모르는-예산-예약-풀기]
 
-Reservations marked `unknown_at` after missing usage reports past the `5`-minute lease are auto-settled by reconciler (`resolution: "estimated"`) `1` hour after call start once the turn has ended. Remaining rows (`outcome_unknown` turns, turn-less judgment/summary calls) are resolved via operator CLI.
+Reservations marked `unknown_at` after missing usage reports past the `5`-minute lease are auto-settled by reconciler (`resolution: "estimated"`) `1` hour after call start once the turn has ended, and likewise for turn-less judgment and summary calls. A turn-less call is estimated from its request size: a quarter of the bytes sent count as input tokens, and output counts as `0`. Remaining rows (`outcome_unknown` turns, m2 calls whose turn was deleted, and old rows with no call class) are resolved via operator CLI.
 
 ```bash
 docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/budget-unknown.ts list --limit 20

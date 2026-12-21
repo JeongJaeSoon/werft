@@ -27,7 +27,7 @@ import {
   signSlackRequest,
   slackEventEnvelope,
   slackUserEvent,
-} from "@werft-ai/testkit/fake-slack-api";
+} from "@werft-ai/testkit/fakes/slack";
 import { slackEventsGateOf } from "../../rate-limit.ts";
 import { recordRouteErrors } from "../../route-error-coverage.ts";
 import { registerSlackEventRoutes } from "./slack-events.ts";

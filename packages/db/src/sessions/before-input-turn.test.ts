@@ -10,7 +10,10 @@ import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { and, eq, sql } from "drizzle-orm";
 import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
 import { fromDbNow } from "../db-clock.ts";
-import { createPostgresWorkerUnitOfWork } from "../index.ts";
+import {
+  createSessionUnitOfWorkWithoutSurface as createPostgresSessionUnitOfWork,
+  createPostgresWorkerUnitOfWork,
+} from "../index.ts";
 import * as schema from "../schema.ts";
 import { attempts, installationConfig, sessions, turns } from "../schema.ts";
 import { testWorkerGateway, workerOf } from "../testing/gateway.ts";
@@ -20,7 +23,6 @@ import { testSessionCatalog } from "../testing/spec-pins.ts";
 import { ranAfter } from "./context-gap.ts";
 import { CUT_OFF_INPUT_LINE } from "./cut-off-input.ts";
 import { CUT_TURN_RETRY_SINCE_KEY } from "./cut-turn-retry-since.ts";
-import { createPostgresSessionUnitOfWork } from "./postgres-unit-of-work.ts";
 
 /**
  * A turn that ended before its input reached the engine ran nothing: it is

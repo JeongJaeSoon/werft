@@ -95,15 +95,13 @@ async function readmeExample(): Promise<string> {
   return block[1];
 }
 
-/** Just enough of /v1 for the discovery sample: the root, the key, the catalog, and the limits a key may not read. */
+/** Just enough of /v1 for the discovery sample: the root and the key. */
 function fakeApi() {
-  const seen = new Set<string>();
-  const server = Bun.serve({
+  return Bun.serve({
     hostname: "127.0.0.1",
     port: 0,
     fetch(request) {
       const path = new URL(request.url).pathname;
-      seen.add(path);
       const json = (body: unknown, status = 200) =>
         Response.json(body, { status });
       const error = (status: number, code: string) =>
@@ -121,24 +119,9 @@ function fakeApi() {
           user: null,
         });
       }
-      if (path === "/v1/connections") {
-        return json({
-          items: [
-            {
-              id: "fake-messages",
-              kind: "anthropic",
-              billing: "metered",
-              models: ["claude-sonnet-5"],
-              model_successors: {},
-            },
-          ],
-        });
-      }
-      if (path === "/v1/limits") return error(403, "FORBIDDEN");
       return error(404, "NOT_FOUND");
     },
   });
-  return { server, seen };
 }
 
 const work = mkdtempSync(join(tmpdir(), "sdk-pack-smoke-"));
@@ -240,22 +223,16 @@ try {
       app,
       {
         PATH: process.env.PATH ?? "",
-        WERFT_BASE_URL: fake.server.url.href,
+        WERFT_BASE_URL: fake.url.href,
         WERFT_API_KEY: "smoke-agent-key",
       },
     );
     console.log(stdout);
     if (code !== 0) fail(`sample exited ${code}\n${stderr}`);
-    for (const line of [
-      "principal: api_key, scopes sessions:read",
-      "connection fake-messages: anthropic, metered, models claude-sonnet-5",
-      "limits: 403 FORBIDDEN (owner sign-in only)",
-    ]) {
-      if (!stdout.includes(line)) fail(`sample output lacks "${line}"`);
-    }
-    if (!fake.seen.has("/v1/limits")) fail("sample never read the limits");
+    const line = "principal: api_key, scopes sessions:read";
+    if (!stdout.includes(line)) fail(`sample output lacks "${line}"`);
   } finally {
-    await fake.server.stop(true);
+    await fake.stop(true);
   }
   console.log("\nsdk-pack-smoke: ok");
 } finally {

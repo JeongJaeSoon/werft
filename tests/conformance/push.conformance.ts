@@ -1,5 +1,5 @@
-import { describe, expect, test } from "bun:test";
-import { e2eEnv, poll } from "../e2e/client.ts";
+import { afterAll, describe, expect, test } from "bun:test";
+import { deleteMadeAgents, e2eEnv, poll } from "../e2e/client.ts";
 import { type PushAgent, pushAgent } from "./agent.ts";
 import { scriptId } from "./engine.ts";
 import { engineFromEnv } from "./engines.ts";
@@ -16,6 +16,7 @@ import { forgeBranch, forgeFile, forgePushRequests } from "./forge.ts";
 const engine = engineFromEnv();
 const env = e2eEnv({ needsMessages: false });
 const TIMEOUT = 600_000;
+afterAll(deleteMadeAgents);
 
 type PushRequest = {
   git_commit: string;

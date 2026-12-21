@@ -1,9 +1,9 @@
 ---
 title: "에이전트 만들기와 변경 이력"
-description: 웹 콘솔과 HTTP API로 에이전트를 만들고 카드를 편집해 저장한 설정을 쓰고, 변경 이력에서 바꾸거나 되돌리며, 에이전트를 보관한다.
+description: 웹 콘솔에서 에이전트를 만들고 카드를 편집해 저장한 설정을 쓰고, 변경 이력에서 바꾸거나 되돌리며, 에이전트를 보관한다.
 ---
 
-워크스페이스 구성원과 관리자가 웹 콘솔이나 HTTP API로 에이전트를 만들고, 저장한 설정을 미리보기로 시험해 지금 설정으로 쓰고, 에이전트를 보관하는 방법을 안내한다.
+워크스페이스 구성원과 관리자가 웹 콘솔에서 에이전트를 만들고, 저장한 설정을 미리보기로 시험해 지금 설정으로 쓰고, 에이전트를 보관하는 방법을 안내한다.
 
 에이전트는 워크스페이스 안의 이름 붙은 실행 단위다. 이름과 설명은 사람에게만 보이며 모델에 전달되지 않고, 실제 실행 정의는 **카드**(모델, 도구 정책 등)에 담긴다. 카드를 바꿀 때마다 새 `version`이 쌓인다. `version` 하나와 모델 연결(`connection_id`) 하나를 묶어 런타임·내장 도구·권한 모드를 고정해 저장한 것이 **저장한 설정**이며, 콘솔의 **변경 이력**에 쌓인다. 에이전트가 지금 쓰는 저장한 설정이 **지금 설정**이다. API에서는 저장한 설정을 agent release라고 부르며(`release_id`, `agent_release_id`), 지금 설정은 `active_release_id`가 가리킨다. 동작 지시는 저장소의 `AGENTS.md`·`CLAUDE.md`나 지시 설정으로 전달한다([지시문과 설명](/agents/instructions-and-roles), [권한](/agents/permissions)).
 
@@ -17,67 +17,21 @@ description: 웹 콘솔과 HTTP API로 에이전트를 만들고 카드를 편�
 4. **하는 일** 단계에서 모델 연결·모델·답변 언어를 고르고 **저장하고 시험하기**를 누른다. 저장하면 첫 설정이 만들어지지만 아직 게시되지 않는다. **시험**에서 써 본 뒤 **게시**를 누르면 켜진다([모델 연결](/run-server/self-hosting/model-connections)). 담당 팀에 아직 [관리 채널](/members)이 없으면 게시 확인창이 Slack 채널을 묻고, 정해야 게시할 수 있다. 워크스페이스에 Slack 앱이 설치돼 있으면 공개 채널은 이름 일부를 입력해 찾아 고르고, 비공개 채널은 채널 ID나 채널 링크를 붙여 넣는다(앱이 없으면 붙여 넣기만 된다). 채널은 팀에 저장되므로 같은 팀의 다음 에이전트부터는 묻지 않는다.
 5. **채널 연결** 단계에서 Slack 앱을 붙이거나 **나중에 하기**를 누른다. 여기서 나가도 에이전트는 켜진 채 유지된다.
 
+연결을 미뤘다면 에이전트 관리자에게 에이전트 상세 맨 위의 **게시 전에 남은 것** 칸(이름 끝의 숫자는 빠진 줄 수)이 무엇이 빠졌는지 알린다. Slack 앱이 설치되지 않았으면 "Slack이 아직 연결되지 않았습니다"가, 에이전트의 GitHub를 켰는데 워크스페이스에 GitHub App이 설치되지 않았으면 "GitHub가 아직 연결되지 않았습니다"가 보인다. **연결하기**는 Slack이면 그 에이전트의 **Slack** 탭을, GitHub면 **설정 > 연결·도구 > 앱 연동 > GitHub**를 연다. GitHub를 꺼 둔 에이전트에는 GitHub 줄이 없고, 모두 연결되면 칸이 사라진다. 홈의 **시작하기** 목록에도 **GitHub App 연결하기**(워크스페이스에 설치가 하나라도 있으면 완료, 워크스페이스 관리자에게만, 모델 단계 바로 뒤)와 **Slack 앱 연결하기**(어느 에이전트든 Slack 앱이 설치되면 완료, 손으로 만든 앱 포함, 에이전트 준비하기 뒤) 단계가 있다. GitHub 단계는 **건너뛰기**로 목록에서 뺄 수 있다. 건너뛰면 에이전트가 저장소를 읽지 못하고, 그 선택은 이 브라우저에 워크스페이스별로 기억된다.
+
 이후 담당 팀 변경과 관리자 추가·해제는 에이전트 상세의 **권한** 탭에서 처리한다. **설정** 탭의 **변경 이력**은 무엇을 언제 바꿨는지 찾고 되돌리는 곳이다.
 
 - 에이전트가 지금 설정으로 쓴 적 있는 설정만 줄로 보인다. 저장만 하고 쓰지 않은 설정은 줄이 되지 않는다.
 - 줄마다 **저장 시각**과 만든 사람, 바로 앞 줄과 견주어 바뀐 항목(허용 저장소, 모델, 도구·MCP, 프롬프트, 설정 값)이 보인다. 자격 증명은 값 없이 바뀌었는지만 보인다.
 - 지금 설정이 아닌 줄에는 **이 설정으로 되돌리기** 하나가 있다. 누르면 확인을 거쳐 그 설정을 지금 설정으로 쓴다. 이 단추는 워크스페이스 전체의 `agent.manage` 권한이 있는 사람이나 그 에이전트의 관리자(관리자로 지정된 사용자·팀, 담당 팀 구성원)에게만 보인다.
 
-## API로 만들고 설정 쓰기 [#api로-만들기와-배포]
+## 설정 저장하기와 지금 설정으로 쓰기
 
-에이전트 관리 API는 웹 콘솔과 같은 cookie 로그인으로만 호출한다. API 키로 호출하면 `403`이다.
+에이전트 만들기, 카드 고치기, 담당 팀 변경, 설정 저장, 지금 설정으로 쓰기, 보관은 모두 웹 콘솔 화면에서만 한다. API 키나 스크립트로 부를 수 없다(`403`). 에이전트에는 활성 구성원이 1명 이상 있는 담당 팀이 필수이며, admin은 아무 팀이나, 그 밖의 구성원은 자기 팀을 고른다. 담당 팀은 다른 팀으로만 옮길 수 있다([권한](/agents/permissions)).
 
-### 로그인
-
-로그인 cookie는 `__Host-` 접두어와 `Secure` 속성이 있어 HTTP 환경에서는 curl cookie jar에 저장되지 않는다. 응답 헤더에서 값을 꺼내 `Cookie` 헤더로 보내고, 상태를 바꾸는 요청에는 `X-Requested-With: werft-web` 헤더를 함께 붙인다.
-
-```sh
-read -rs WERFT_PASSWORD
-WERFT_COOKIE=$(curl -sS -o /dev/null -D - "$API/v1/auth/login" \
-  -H 'Content-Type: application/json' -H 'X-Requested-With: werft-web' \
-  -d "$(jq -nc --arg e 'owner@example.test' --arg p "$WERFT_PASSWORD" '{email: $e, password: $p}')" \
-  | sed -n 's/^[Ss]et-[Cc]ookie: \(__Host-werft_session=[^;]*\).*/\1/p')
-```
-
-```bash
-WEB=(-H 'Content-Type: application/json' -H 'X-Requested-With: werft-web' -H "Cookie: $WERFT_COOKIE")
-curl -sS "$API/v1/auth/me" "${WEB[@]}" | jq '{role: .principal.role, workspace: .workspace.slug}'
-```
-
-### 에이전트와 카드 만들기
-
-에이전트에는 활성 구성원이 1명 이상 있는 담당 팀이 필수다. admin은 `GET /v1/teams`의 아무 팀이나, 그 밖의 구성원은 `GET /v1/my-teams`의 자기 팀 ID를 `managing_team_id`로 넘긴다.
-
-```bash
-TEAM=$(curl -sS "$API/v1/teams" "${WEB[@]}" -d '{"name": "Research"}' | jq -r .team.id)
-agent=$(curl -sS "$API/v1/agents" "${WEB[@]}" -d '{
-  "slug": "research-bot",
-  "name": "Research Bot",
-  "description": "Read repositories and answer questions",
-  "managing_team_id": "'"$TEAM"'",
-  "card": {
-    "model": "claude-sonnet-5",
-    "capabilities": { "mcp": null }
-  }
-}')
-AID=$(echo "$agent" | jq -r .agent.id)
-VID=$(echo "$agent" | jq -r '.versions[0].id')
-echo "$agent" | jq '{slug: .agent.slug, version: .versions[0].version_no, active_release_id: .agent.active_release_id}'
-```
-
-```text
-{
-  "slug": "research-bot",
-  "version": 1,
-  "active_release_id": null
-}
-```
-
-`connection_id`를 함께 보내지 않으면 초안(`active_release_id: null`) 상태로 생성된다. 나중에 카드를 고칠 때는 `PATCH /v1/agents/{id}`에 `card`를 보낸다. 이름이나 설명만 보내면 새 version이 생기지 않으며, `card`나 `connection_id`를 보낼 때 `activate`를 생략하면 새 설정을 저장해 바로 지금 설정으로 쓴다. 담당 팀은 `PUT /v1/agents/{id}/managing-team`으로 다른 팀으로만 옮길 수 있다([권한](/agents/permissions)).
-
-| 응답 | 원인 |
+| 막히는 경우 | 원인 |
 | --- | --- |
-| 400 `BAD_REQUEST` | `managing_team_id` 누락 또는 스키마 오류 |
+| 400 `BAD_REQUEST` | 담당 팀 누락 |
 | 403 | 속하지 않은 팀 지정(`reason_code: team_not_allowed`) |
 | 404 | 없는 팀 지정(admin) |
 | 409 `ALREADY_EXISTS` | 워크스페이스에 같은 `slug` 존재 |
@@ -85,62 +39,21 @@ echo "$agent" | jq '{slug: .agent.slug, version: .versions[0].version_no, active
 
 ### 설정 저장하기 [#릴리스-만들기]
 
-`POST /v1/agents/{id}/releases`로 `version_id`와 모델 연결(`connection_id`)을 묶어 설정을 저장한다. 카드의 `model`이 해당 연결의 모델 목록에 없으면 `422`다. 저장한 설정은 연결에 맞는 런타임, 내장 도구 전부, 권한 모드(Claude 모델은 `auto`, 그 밖은 `default`)를 고정한다.
+카드(`version`)와 모델 연결을 묶어 설정을 저장한다. 카드의 `model`이 해당 연결의 모델 목록에 없으면 저장되지 않는다(`422`). 저장한 설정은 연결에 맞는 런타임, 내장 도구 전부, 권한 모드(Claude 모델은 `auto`, 그 밖은 `default`)를 고정한다. 모델 연결 없이 만들면 초안(`active_release_id: null`)이다. 이름이나 설명만 바꾸면 새 version이 생기지 않고, 카드나 연결을 바꾸면 새 설정을 저장해 바로 지금 설정으로 쓴다(미리 시험하려면 아래 [게시하기 전에 시험하기](#게시하기-전에-미리-써-보기)).
 
-```bash
-release=$(curl -sS "$API/v1/agents/$AID/releases" "${WEB[@]}" \
-  -d "$(jq -nc --arg v "$VID" '{version_id: $v, connection_id: "fake-messages"}')")
-REL=$(echo "$release" | jq -r .release.id)
-echo "$release" | jq '{id: .release.id, created, tools: .release.effective_tools.tools}'
-```
-
-```text
-{
-  "id": "sha256:…",
-  "created": true,
-  "tools": [
-    "Read",
-    "Write",
-    "Edit",
-    "…"
-  ]
-}
-```
-
-저장한 설정의 ID는 카드·연결·고정 실행 설정의 해시다. 같은 내용으로 다시 요청하면 이미 저장한 설정이 `created: false`로 돌아온다. 사람용 이름 `label`은 서울 시각 기준 `YYYY-MM-DD_HH:MM:SS` 형식이며(같은 초에 여럿 생기면 `-2`, `-3` 접미사), 같은 카드를 다른 연결로 저장하면 `version_no`는 변하지 않는다.
+저장한 설정의 ID는 카드·연결·고정 실행 설정의 해시다. 같은 내용으로 다시 저장하면 이미 저장한 설정이 다시 쓰인다. 사람용 이름 `label`은 서울 시각 기준 `YYYY-MM-DD_HH:MM:SS` 형식이며(같은 초에 여럿 생기면 `-2`, `-3` 접미사), 같은 카드를 다른 연결로 저장하면 `version_no`는 변하지 않는다.
 
 ### 지금 설정으로 쓰기 [#활성화]
 
-`POST /v1/agents/{id}/activate`로 저장한 설정을 지금 설정으로 쓴다. 콘솔 **변경 이력**의 **이 설정으로 되돌리기**도 같은 API를 부른다. `expected_revision`에는 에이전트의 현재 `activation_revision`(최초 `-1`)을 넣는다. 다른 요청이 먼저 변경했으면 `409 REVISION_CONFLICT`다. 이전 설정의 ID를 보내면 같은 절차로 즉시 되돌릴 수 있다.
-
-```bash
-curl -sS "$API/v1/agents/$AID/activate" "${WEB[@]}" \
-  -d "$(jq -nc --arg r "$REL" '{release_id: $r, expected_revision: -1}')" \
-  | jq '{activation_revision, previous_release_id}'
-```
-
-```text
-{
-  "activation_revision": 0,
-  "previous_release_id": null
-}
-```
+저장한 설정은 **변경 이력**의 **이 설정으로 되돌리기**나 상세 설정의 **저장**으로 지금 설정이 된다. 다른 요청이 먼저 바꿨으면 `409 REVISION_CONFLICT`로 거절된다. 이전 설정을 고르면 같은 절차로 즉시 되돌릴 수 있다.
 
 저장한 설정마다 `activated_at`은 마지막으로 지금 설정이 된 시각, `deactivated_at`은 다른 설정으로 바뀐 시각이다. 지금 설정의 `deactivated_at`과 한 번도 쓰지 않은 설정의 두 값은 `null`이다.
 
 ### 목록과 상태 확인
 
-에이전트 목록(`GET /v1/agents`)은 최근 생성순으로 페이지당 기본 50개(최대 100개)를 반환하며 `cursor`, `q`(이름·식별자 검색), `ids`(쉼표 구분 최대 100개), `connection_id`, `ownerless=true` 필터를 지원한다. 전체·상태별 개수는 `GET /v1/agents/counts`로 조회한다.
+에이전트 목록(`GET /v1/agents`)은 최근 생성순으로 페이지당 기본 50개(최대 100개)를 반환하며 `cursor`, `q`(이름·식별자 검색), `ids`(쉼표 구분 최대 100개), `connection_id`, `ownerless=true`, `managing_team_id`(그 팀이 담당하는 에이전트만) 필터를 지원한다. 전체·상태별 개수는 `GET /v1/agents/counts`로 조회한다.
 
-```bash
-curl -sS "$API/v1/agents?limit=50" "${WEB[@]}" | jq -c '.items[] | {slug, status, activation}'
-curl -sS "$API/v1/agents/counts" "${WEB[@]}" | jq -c
-```
-
-```text
-{"slug":"research-bot","status":"active","activation":"active"}
-{"counts":{"all":1,"administered":1,"active":1,"draft":0,"inactive":0,"ownerless":0}}
-```
+콘솔의 **에이전트 관리** 표는 에이전트·소개·상태·지금(진행 중·답변 대기 세션 수)·담당 팀·모델·릴리스·30일 비용을 보이고, 맨 아래 줄에 그 페이지 에이전트의 비용 합계를 둔다. 검색 옆 팀 고르기로 한 팀이 담당하는 에이전트만 볼 수 있다. 30일 비용은 `GET /v1/usage/agent-costs?ids=`(쉼표 구분 최대 100개)로 읽는다. 응답은 `since`(30일 전 00:00 UTC)부터 그 에이전트 세션과 대화 호출의 비용을 백만분의 1달러 정수(`cost_micros`)로 준다. 사용량을 읽을 수 없는 에이전트는 항목이 없고 콘솔에는 "—"로 보인다. 100개를 넘거나 에이전트 ID 꼴이 아닌 값이 있으면 `400`이다. 키로는 부를 수 없고(`403`) 콘솔 로그인(쿠키)으로만 부른다.
 
 에이전트가 대화 가능한 상태인지 판단할 때는 `status`가 아니라 **`activation`**을 본다(`status`는 초안도 `active`다).
 
@@ -156,27 +69,15 @@ curl -sS "$API/v1/agents/counts" "${WEB[@]}" | jq -c
 
 지금 설정이 없는 에이전트는 **미게시** 상태이며, 에이전트 관리자(개인·관리자 팀·담당 팀 구성원)와 워크스페이스 admin에게만 보인다. 변경 사항을 팀에 공개하기 전에 혼자 시험하려면 다음 순서로 진행한다.
 
-1. `POST /v1/agents`나 `PATCH /v1/agents/{id}`에 `"activate": false`를 넣어 저장한다. 설정은 저장되지만 지금 설정이 되지 않고(`release.status: "saved"`), 에이전트의 `draft`에 남는다. 이후 저장에서 카드나 연결을 생략하면 이 `draft`를 기준으로 이어 간다.
-2. 응답의 `release_id`로 `"preview": true` [미리보기 세션](/sessions/start#미리보기)을 열어 동작을 확인한다. 한 번도 지금 설정이 된 적 없는 설정도 실행된다.
+1. 콘솔에서 **저장하고 시험하기**로 저장한다. 설정은 저장되지만 지금 설정이 되지 않고, 에이전트의 `draft`에 남는다. 이후 저장에서 카드나 연결을 생략하면 이 `draft`를 기준으로 이어 간다.
+2. 저장한 설정의 ID로 `"preview": true` [미리보기 세션](/sessions/start#미리보기)을 열어 동작을 확인한다. 한 번도 지금 설정이 된 적 없는 설정도 실행된다.
 3. 확인을 마쳤으면 [지금 설정으로 쓰기](#활성화)로 게시한다. `draft`와 같은 설정을 쓰면 `draft`가 비워지고, 이전 설정으로 되돌리면 `draft`는 남는다.
-
-```bash
-curl -sS "$API/v1/agents/$AID" -X PATCH "${WEB[@]}" -d '{
-  "card": { "model": "claude-sonnet-5", "capabilities": { "mcp": null } },
-  "connection_id": "fake-messages",
-  "activate": false
-}' | jq -c '.release | {status, release_id}'
-```
-
-```text
-{"status":"saved","release_id":"sha256:…"}
-```
 
 ## 세션에 묶기
 
 세션을 만들 때 보내는 `agent_release_id`는 **에이전트를 식별하는 필드**다. 일반 세션은 옛 설정의 ID를 보내더라도 항상 에이전트의 지금 설정으로 시작하며, [미리보기](#게시하기-전에-미리-써-보기) 세션만 요청한 설정에 고정된다. 쓰는 설정의 연결이 꺼졌거나 모델이 연결 목록에서 빠졌으면 `409 RELEASE_SPEC_UNAVAILABLE`다.
 
-지금 세션을 열 수 있는 에이전트와 그 지금 설정의 ID(`active_release_id`)는 `GET /v1/usable-agents`로 조회한다(오래된 순, 페이지당 최대 200개, `next_cursor`로 다음 페이지 조회). 에이전트 API 키는 웹 콘솔이나 `POST /v1/api-keys`(`kind: "agent"`)로 발급한다([API 키](/api-keys)). `repository_id`는 선택이며, 생략 시 동작은 [저장소 없이 시작하기](/sessions/start#without-repository)를 본다.
+지금 세션을 열 수 있는 에이전트와 그 지금 설정의 ID(`active_release_id`)는 `GET /v1/usable-agents`로 조회한다(오래된 순, 페이지당 최대 200개, `next_cursor`로 다음 페이지 조회). 에이전트 API 키는 웹 콘솔에서 발급한다([API 키](/api-keys)). `repository_id`는 선택이며, 생략 시 동작은 [저장소 없이 시작하기](/sessions/start#without-repository)를 본다.
 
 <Tabs groupId="client" persist items={["SDK", "HTTP API"]}>
 <Tab>
@@ -200,14 +101,12 @@ console.log(started.status, started.turn_id);
 <Tab>
 
 ```bash
-AGENT_KEY=$(curl -sS "$API/v1/api-keys" "${WEB[@]}" \
-  -d "$(jq -nc --arg a "$AID" '{kind: "agent", agent_id: $a, name: "research-bot", scopes: ["sessions:read", "sessions:write"]}')" \
-  | jq -r .secret)
+# AGENT_KEY holds the agent key issued in the console; WERFT_AGENT_RELEASE_ID the release above.
 curl -sS "$API/v1/sessions" \
   -H "Authorization: Bearer $AGENT_KEY" \
   -H 'Content-Type: application/json' \
   -H "Idempotency-Key: $(uuidgen)" \
-  -d "$(jq -nc --arg r "$REL" --arg m 'GATE-SPEC {"id":"agent","steps":[],"final":"hello from research-bot"}' \
+  -d "$(jq -nc --arg r "$WERFT_AGENT_RELEASE_ID" --arg m 'GATE-SPEC {"id":"agent","steps":[],"final":"hello from research-bot"}' \
     '{repository_id: "sample-app", agent_release_id: $r, message: $m}')" \
   | jq '{status, turn_id}'
 ```
@@ -224,14 +123,14 @@ curl -sS "$API/v1/sessions" \
 </Tab>
 </Tabs>
 
-## 지금 설정을 바꾸면 진행 중인 세션은 다음 턴부터 따른다 [#활성-release-변경과-턴-경계-전환]
+## 지금 설정을 바꾸면 끝나지 않은 세션은 다음 턴부터 따른다 [#활성-release-변경과-턴-경계-전환]
 
 콘솔에서 지금 설정이 바뀌는 때는 둘이다.
 
 - 게시한 에이전트의 **상세 설정**에서 **저장**을 누를 때. 저장한 설정이 바로 지금 설정이 된다. 게시 전 에이전트는 저장만 하며, **저장하고 시험하기**로 그 설정을 시험해 본다.
 - **변경 이력**에서 **이 설정으로 되돌리기**를 누를 때.
 
-지금 설정이 바뀌면 새 세션은 바로, 진행 중인 세션은 **다음 턴부터** 이 설정을 쓴다. 실행 중인 턴(사람 응답을 기다리다 이어 가는 턴 포함)은 시작할 때의 설정으로 마무리되고, 다음 턴이 시작될 때 새 설정(모델, 연결, 내장 도구, 답변 언어, 카드의 MCP 도구 정책)이 적용된다.
+지금 설정이 바뀌면 새 세션은 바로, 끝나지 않은 세션은 **다음 턴부터** 이 설정을 쓴다. 실행 중인 턴(사람 응답을 기다리다 이어 가는 턴 포함)은 시작할 때의 설정으로 마무리되고, 다음 턴이 시작될 때 새 설정(모델, 연결, 내장 도구, 답변 언어, 카드의 MCP 도구 정책)이 적용된다.
 
 어느 턴부터 새 설정으로 돌았는지는 세션 대화에서 본다. 새 설정을 받은 턴 앞에 "에이전트의 설정이 바뀌었습니다. 이 턴부터 새 설정으로 실행됩니다." 줄이 남는다. 모델도 바뀌었으면 줄 끝에 `모델: {앞 모델} → {새 모델}`이 붙는다.
 
@@ -259,22 +158,17 @@ curl -sS "$API/v1/sessions" \
 
 다시 켜려면 띠나 **위험 구역**에서 **다시 켜기**를 누르고 이유를 적는다. 새 세션과 대화를 다시 받는다. 일시 정지된 세션은 저절로 이어지지 않는다. 세션을 제어할 수 있는 사람이 세션 화면에서 **다시 시작**을 누른다. 저장본이 없던 세션은 바로 새 글을 받는다.
 
-API는 웹 로그인 세션으로 부른다.
+이 동작은 콘솔 화면 전용이며 API 키나 스크립트로 부를 수 없다.
 
-- 멈추기: `POST /v1/agents/{id}/emergency-stop`(`{"reason": "…"}`). 이미 멈춘 에이전트면 `409 REVISION_CONFLICT`다.
-- 다시 켜기: `POST /v1/agents/{id}/reenable`(`{"reason": "…"}`). 멈춰 있지 않으면 아무것도 바꾸지 않고 `receipt_id: null`을 돌려준다.
+- 이미 멈춘 에이전트를 다시 멈추면 `409 REVISION_CONFLICT`다.
+- 멈춰 있지 않은 에이전트를 다시 켜면 아무것도 바꾸지 않는다.
 - 멈춘 동안 새 세션은 `409 AGENT_NOT_RUNNABLE`, 그 에이전트 세션의 입력과 재개는 `403`이다.
 
 ## 에이전트 보관
 
 더 이상 쓰지 않는 에이전트는 보관(삭제)해 새 세션과 외부 연동을 끊는다.
 
-1. **웹 콘솔**: 에이전트 상세 화면에서 **에이전트 삭제**를 누르고 확인한다.
-2. **HTTP API**: 웹 로그인 cookie로 `DELETE /v1/agents/{id}`를 호출한다.
-
-```bash
-curl -sS -X DELETE "$API/v1/agents/$AID" "${WEB[@]}" | jq '{receipt_id}'
-```
+에이전트 상세 화면에서 **에이전트 삭제**를 누르고 확인한다. 이 동작은 콘솔 화면 전용이며 API 키나 스크립트로 부를 수 없다.
 
 보관은 되돌릴 수 없다. 보관 즉시 Slack 연결과 에이전트 API 키가 해제되고, `/v1/agents/{id}` 경로는 모두 `404`를 반환한다. 과거 세션은 그대로 조회할 수 있으며 세션 응답의 `agent.archived`가 `true`로 표시된다(콘솔 세션 목록·상세에 **보관됨** 배지 표시). 같은 `slug`는 새 에이전트에 다시 쓸 수 있다.
 

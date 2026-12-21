@@ -14,16 +14,11 @@ import {
   createDatabaseAgentAuthority,
   createDatabaseIdentityReader,
   createPostgresDecisionLog,
-  createPostgresSessionControl,
-  createPostgresSessionReader,
   createPostgresSessionShareStore,
-  createPostgresSessionUnitOfWork,
-  DatabaseIdentityStore,
   memberships,
   users,
 } from "@werft-ai/db";
 import { fixtureTeam } from "@werft-ai/db/testing/fixture-team";
-import { MemoryLogSink, StructuredLogger } from "@werft-ai/observability";
 import {
   callerFor,
   createAuthorizationPolicy,
@@ -36,20 +31,18 @@ import type { StoredOutput } from "@werft-ai/runtime-core";
 import { createTempDatabase, type TempDatabase } from "@werft-ai/testkit";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
-import { testCatalog } from "../testing/catalog.ts";
+import {
+  litellmCatalog,
+  sessionDeps,
+  type TestApiSend,
+  testApiApp,
+} from "../testing/api-app.ts";
 import {
   allowRepositories,
   releaseIn,
   sessionReleases,
 } from "../testing/releases.ts";
 import { liveSetupToken } from "../testing/setup-link.ts";
-import { createApiApp } from "./app.ts";
-import { DatabaseApiKeyStore } from "./keys.ts";
-import { PasswordChecks } from "./password-checks.ts";
-import {
-  registerAuthRoutes,
-  registerPublicAuthRoutes,
-} from "./routes/access-control/auth.ts";
 import { registerSessionOutputRoutes } from "./routes/sessions/outputs.ts";
 import { registerSessionRoutes } from "./routes/sessions/sessions.ts";
 
@@ -57,24 +50,7 @@ const integration = process.env.QUEUE_DATABASE_URL ? describe : describe.skip;
 
 const PASSWORD = "outputs-password-0123456789";
 
-const catalog: SessionCatalog = testCatalog({
-  provider: {
-    kind: "litellm",
-    endpoint: "https://litellm.invalid",
-    auth: {
-      kind: "api_key",
-      value: "catalog-provider-key",
-      ref: { stored: "connection:test-connection" },
-    },
-  },
-  repositories: {
-    "sample-app": {
-      url: "https://example.invalid/app.git",
-      branch: "main",
-      auth: { kind: "github_app", registered: true } as const,
-    },
-  },
-});
+const catalog: SessionCatalog = litellmCatalog();
 
 const REPORT = new TextEncoder().encode("# report\n");
 const REPORT_SHA256 = createHash("sha256").update(REPORT).digest("hex");
@@ -85,7 +61,7 @@ integration("session outputs over HTTP on PostgreSQL", () => {
   let database: TempDatabase;
   let pool: Pool;
   let db: NodePgDatabase<typeof schema>;
-  let app: ReturnType<typeof createApiApp>;
+  let send: TestApiSend;
   const committed = new Set<string>();
   let workspaceId = "";
   let releaseId = "";
@@ -122,70 +98,43 @@ integration("session outputs over HTTP on PostgreSQL", () => {
     database = await createTempDatabase({ prefix: "session_outputs_api" });
     pool = new Pool({ connectionString: database.url, max: 4 });
     db = drizzle(pool, { schema });
-    const identity = new DatabaseIdentityStore(db);
-    const logger = new StructuredLogger({ sinks: [new MemoryLogSink()] });
-    const auth = {
-      identity,
-      passwords: new PasswordChecks(),
-      logger,
-    };
-    const authorization = createAuthorizationPolicy({
-      identity: createDatabaseIdentityReader(db),
-      agents: createDatabaseAgentAuthority(db),
-      credentials: schema.createPostgresCredentialBindingStore(db),
-      sessions: createPostgresSessionShareStore(db),
-      decisions: createPostgresDecisionLog(db),
-    });
-    const sessions = createSessionService({
-      place: { observe: async () => {} },
-      limits: {
-        storageLimitBytes: 1e15,
-        sessionCostLimitUsd: 1_000,
-        sessionTokenLimit: null,
-      },
-      authorization,
-      inputs: createPostgresSessionUnitOfWork(db),
-      controls: createPostgresSessionControl(db),
-      reader: createPostgresSessionReader(db),
-      catalog,
-      releases: sessionReleases(db, catalog),
-    });
-    app = createApiApp({
-      logger,
-      keyStore: new DatabaseApiKeyStore(db),
-      identity,
-      authorization,
-      registerPublicRoutes: (router) => registerPublicAuthRoutes(router, auth),
-      registerRoutes: (router) => {
-        registerAuthRoutes(router, auth);
-        registerSessionRoutes(router, sessions);
-        registerSessionOutputRoutes(
-          router,
-          createSessionOutputService({
-            sessions,
-            source: { ...source, ...schema.createCheckpointHistorySource(db) },
-          }),
-        );
-      },
-    });
+    ({ send } = testApiApp(db, ({ db }) => {
+      const authorization = createAuthorizationPolicy({
+        identity: createDatabaseIdentityReader(db),
+        agents: createDatabaseAgentAuthority(db),
+        credentials: schema.createPostgresCredentialBindingStore(db),
+        sessions: createPostgresSessionShareStore(db),
+        decisions: createPostgresDecisionLog(db),
+      });
+      const sessions = createSessionService({
+        ...sessionDeps(db),
+        authorization,
+        catalog,
+        releases: sessionReleases(db, catalog),
+      });
+      return {
+        authorization,
+        routes: (router) => {
+          registerSessionRoutes(router, sessions);
+          registerSessionOutputRoutes(
+            router,
+            createSessionOutputService({
+              sessions,
+              source: {
+                ...source,
+                ...schema.createCheckpointHistorySource(db),
+              },
+            }),
+          );
+        },
+      };
+    }));
   }, 60_000);
 
   afterAll(async () => {
     await pool?.end();
     await database?.drop();
   });
-
-  const send = (
-    method: string,
-    path: string,
-    headers: HeadersInit,
-    body?: unknown,
-  ) =>
-    app.request(path, {
-      method,
-      headers: { "Content-Type": "application/json", ...headers },
-      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-    });
   const as = (who: string) => ({
     Cookie: cookies[who] ?? "",
     [CSRF_HEADER_NAME]: CSRF_HEADER_VALUE,

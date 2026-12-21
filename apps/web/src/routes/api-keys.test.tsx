@@ -52,6 +52,8 @@ function agent(id: string, name: string): Agent {
     activation_revision: -1,
     auto_model_migration: false,
     packages_enabled: false,
+    security_level: "standard" as const,
+    docker_policy: "repository" as const,
     dm_enabled: true,
     model_migration_failure: null,
     ownerless: false,
@@ -328,16 +330,16 @@ describe("API key", () => {
   test("조직 관리 key는 워크스페이스 설정 아래에서 준비 중이라고만 하고 만들 길이 없다", async () => {
     const { history } = renderAt(PERSONAL, { ...ownerOk, ...keysServer() });
     // My own keys sit in personal settings; the admin key is not there.
-    const personal = await screen.findByRole("navigation", {
+    const settings = await screen.findByRole("navigation", {
+      name: "주요 메뉴",
+    });
+    const personal = await within(settings).findByRole("group", {
       name: "개인 설정",
     });
     expect(
       within(personal).queryByRole("link", { name: "조직 관리 키" }) === null,
     ).toBe(true);
     history.push("/settings/workspace/achievement-rules");
-    const settings = await screen.findByRole("navigation", {
-      name: "워크스페이스 설정",
-    });
     const user = await setupUser();
     await user.click(
       within(

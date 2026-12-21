@@ -41,6 +41,7 @@ import { and, asc, eq, sql } from "drizzle-orm";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
 import { testCatalog } from "../testing/catalog.ts";
+import { issuePersonalKey } from "../testing/personal-key.ts";
 import {
   allowingPolicy,
   allowRepositories,
@@ -50,12 +51,17 @@ import {
 } from "../testing/releases.ts";
 import { createApiApp } from "./app.ts";
 import { ConsoleNotifier } from "./console-notifier.ts";
-import { DatabaseApiKeyStore, issueApiKey } from "./keys.ts";
+import { DatabaseApiKeyStore } from "./keys.ts";
 import { registerConsoleRoutes } from "./routes/sessions/console-stream.ts";
 import { registerEventRoutes } from "./routes/sessions/events.ts";
 import { registerSessionRoutes } from "./routes/sessions/sessions.ts";
 import { PostgresSessionNotifier } from "./session-notifier.ts";
-import { bearerFor, storedKeys } from "./test-support/bearer.ts";
+import {
+  asPerson,
+  bearerFor,
+  storedKeys,
+  withTestPeople,
+} from "./test-support/bearer.ts";
 
 const databaseUrl = process.env.QUEUE_DATABASE_URL;
 const integration = databaseUrl ? describe : describe.skip;
@@ -270,6 +276,7 @@ integration("GET /v1/sessions/{id}/events on PostgreSQL", () => {
       logger,
     });
     consoleApp = createApiApp({
+      identity: withTestPeople(),
       keyStore: storedKeys(db),
       logger,
       registerRoutes: (router) =>
@@ -588,9 +595,12 @@ integration("GET /v1/sessions/{id}/events on PostgreSQL", () => {
 
   test("a NOTIFY on the channel reaches an open console stream as one sessions frame", async () => {
     const sessionId = await createdSession();
-    const response = await consoleApp.request("/v1/console/stream", {
-      headers: { Authorization: bearerFor(owner) },
-    });
+    // The stream is a signed-in person's: the owner's admin, not its key.
+    const response = await consoleApp.request(
+      ...asPerson("/v1/console/stream", {
+        headers: { Authorization: bearerFor(owner) },
+      }),
+    );
     expect(response.status).toBe(200);
     const reader = response.body?.getReader();
     if (!reader) throw new Error("no body");
@@ -639,9 +649,9 @@ integration("GET /v1/sessions/{id}/events on PostgreSQL", () => {
     await db
       .insert(schema.memberships)
       .values({ workspaceId: owner, userId, role: "admin" });
-    const { keyId, plaintext } = await issueApiKey(store, {
+    const { keyId, plaintext } = await issuePersonalKey(db, {
       workspaceId: owner,
-      personalFor: userId,
+      userId,
       scopes: [...SESSION_SCOPE_VALUES],
     });
     const response = await stream(

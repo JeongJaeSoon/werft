@@ -1,11 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import type { ReceiptActor, WorkerScope } from "@werft-ai/contracts";
-import {
-  createWorkerGateway,
-  type SessionCatalog,
-  type WorkerGateway,
-  type WorkerPrincipal,
-} from "@werft-ai/platform";
+import type { ReceiptActor } from "@werft-ai/contracts";
+import type { WorkerGateway } from "@werft-ai/platform";
 import {
   createTempDatabase,
   type TempDatabase,
@@ -14,55 +9,30 @@ import {
 import { eq, sql } from "drizzle-orm";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
-import { createPostgresPushIntents } from "./action/push-intents.ts";
 import { createPostgresCheckpointStore } from "./checkpoints/checkpoint-store.ts";
 import { createPostgresGitHubMcpStore } from "./github/mcp-egress.ts";
-import { createPostgresWorkerUnitOfWork } from "./index.ts";
+import {
+  createPostgresPushIntents,
+  createPostgresWorkerPendingStore,
+} from "./index.ts";
 import * as schema from "./schema.ts";
+import { pushIntents, pushRequests, receipts, sessions } from "./schema.ts";
 import {
-  pushIntents,
-  pushRequests,
-  receipts,
-  sessions,
-  unassignedSessions,
-} from "./schema.ts";
-import { createPostgresWorkerPendingStore } from "./sessions/pending-control.ts";
-import { createPostgresSessionUnitOfWork } from "./sessions/postgres-unit-of-work.ts";
-import { launchSession } from "./testing/launches.ts";
-import {
-  fixtureRelease,
-  TEST_MODEL,
-  testSessionCatalog,
-} from "./testing/spec-pins.ts";
+  deliverTurn,
+  finalizeTurn,
+  testWorkerGateway,
+  type TestWorker as Worker,
+} from "./testing/gateway.ts";
+import { claimLaunch, partitionedSession } from "./testing/sessions.ts";
+import { sampleAppSessionCatalog } from "./testing/spec-pins.ts";
 
 const integration = testDatabaseUrl() ? describe : describe.skip;
 
-const bootstrap: WorkerPrincipal = { kind: "bootstrap" };
 const ACTOR: ReceiptActor = {
   principal: { kind: "api_key", id: "key-writer" },
   actor_user_id: null,
   agent_id: null,
 };
-
-const catalog: SessionCatalog = testSessionCatalog({
-  provider: {
-    kind: "litellm",
-    endpoint: "https://litellm.invalid",
-    auth: {
-      kind: "api_key",
-      value: "catalog-provider-key",
-      ref: { stored: "connection:test-connection" },
-    },
-  },
-  models: ["claude-sonnet-5"],
-  repositories: {
-    "sample-app": {
-      url: "https://example.invalid/app.git",
-      branch: "main",
-      auth: { kind: "github_app", registered: true },
-    },
-  },
-});
 
 // A turn's end settles the intents it left deferred, and a pinned intent
 // keeps its revision out of the checkpoint collector's reach.
@@ -76,20 +46,8 @@ integration("push intents at finalize and in the keep set", () => {
     database = await createTempDatabase({ prefix: "push_intent_final_it" });
     pool = new Pool({ connectionString: database.url, max: 12 });
     db = drizzle(pool, { schema });
-    gateway = createWorkerGateway({
-      work: createPostgresWorkerUnitOfWork(db),
-      catalog,
-      checkpoints: {
-        async verify() {
-          return { status: "verified" };
-        },
-      },
+    gateway = testWorkerGateway(db, sampleAppSessionCatalog(), {
       pending: createPostgresWorkerPendingStore(db),
-      options: {
-        sessionBudget: { costUsd: 1_000, tokens: null },
-        leaseTtlMs: 60_000,
-        sleep: async () => {},
-      },
     });
   }, 60_000);
 
@@ -98,96 +56,29 @@ integration("push intents at finalize and in the keep set", () => {
     await database.drop();
   }, 60_000);
 
-  type Worker = { principal: WorkerPrincipal; scope: WorkerScope };
-  const limits = { storageLimitBytes: 1e15 };
-
   async function runningTurn() {
     const partition = `push-intent-${crypto.randomUUID()}`;
     const ownerId = crypto.randomUUID();
-    const accepted = await createPostgresSessionUnitOfWork(
-      db,
-    ).acceptInputAtomic({
-      limits,
+    const sessionId = await partitionedSession(db, partition, {
       principal: { ownerId },
-      idempotencyKey: crypto.randomUUID(),
-      payloadHash: crypto.randomUUID(),
-      agentReleaseId: await fixtureRelease(db),
-      model: TEST_MODEL,
-      repository: {
-        id: "sample-app",
-        url: "https://example.invalid/app.git",
-        branch: "main",
-      },
       message: "commit a file and push it",
     });
-    if (accepted.outcome !== "accepted") throw new Error(accepted.outcome);
-    const sessionId = accepted.response.session_id;
-    await db
-      .update(sessions)
-      .set({ partition })
-      .where(eq(sessions.id, sessionId));
-    await db
-      .update(unassignedSessions)
-      .set({ partition })
-      .where(eq(unassignedSessions.sessionId, sessionId));
-    const { executionId, generation, nonce } = await launchSession(db, {
-      sessionId,
-    });
-    const claimed = await gateway.bootstrapClaim(bootstrap, {
-      execution_id: executionId,
-      execution_generation: generation,
-      credential: { kind: "launch_nonce", nonce },
-    });
-    const worker: Worker = {
-      principal: {
-        kind: "session",
-        attemptId: claimed.attempt_id,
-        sessionId: claimed.session_id,
-        leaseEpoch: claimed.lease_epoch,
-        executionGeneration: claimed.execution_generation,
-        authRevision: claimed.auth_revision,
-      },
-      scope: {
-        session_id: claimed.session_id,
-        turn_id: null,
-        attempt_id: claimed.attempt_id,
-        lease_epoch: claimed.lease_epoch,
-        execution_generation: claimed.execution_generation,
-        auth_revision: claimed.auth_revision,
-      },
-    };
-    const next = await gateway.nextInput(worker.principal, worker.scope);
-    if (!next.input) throw new Error("no input delivered");
+    const { worker } = await claimLaunch(db, gateway, sessionId);
+    const turnId = await deliverTurn(gateway, worker);
     const rowId = await createPostgresGitHubMcpStore(db).runningTurn({
       sessionId,
       attemptId: worker.scope.attempt_id,
     });
     if (rowId === null) throw new Error("no running turn");
-    return { ownerId, sessionId, worker, turnId: next.input.turn_id, rowId };
+    return { ownerId, sessionId, worker, turnId, rowId };
   }
 
-  function finalize(
+  const finalize = (
     worker: Worker,
     turnId: string,
     checkpointRevision: number | null,
-    status: "completed" | "failed" = "completed",
-  ) {
-    return gateway.finalize(worker.principal, {
-      ...worker.scope,
-      turn_id: turnId,
-      finalize_key: `${worker.scope.attempt_id}:${turnId}`,
-      final_source_sequence: 0,
-      terminal: { status, reason: null, result: null, usage: null },
-      checkpoint:
-        checkpointRevision === null
-          ? null
-          : {
-              revision: checkpointRevision,
-              manifest_ref: `manifests/${worker.scope.session_id}/${checkpointRevision}`,
-              manifest_sha256: "c".repeat(64),
-            },
-    });
-  }
+    status?: "completed" | "failed",
+  ) => finalizeTurn(gateway, worker, turnId, checkpointRevision, status);
 
   const ask = (t: Awaited<ReturnType<typeof runningTurn>>) =>
     createPostgresPushIntents(db).createDeferred({

@@ -3,8 +3,6 @@ import {
   apiErrorResponseSchema,
   auditReadResponseSchema,
   bootstrapResponseSchema,
-  CSRF_HEADER_NAME,
-  CSRF_HEADER_VALUE,
   countSessionsResponseSchema,
   createSessionResponseSchema,
   listAdminSessionsResponseSchema,
@@ -23,13 +21,9 @@ import {
   createPostgresInviteStore,
   createPostgresMemberStore,
   createPostgresPendingRequests,
-  createPostgresSessionControl,
-  createPostgresSessionReader,
   createPostgresSessionShareStore,
-  createPostgresSessionUnitOfWork,
   createPostgresTurnInterrupts,
   createPostgresUsageReader,
-  DatabaseIdentityStore,
   deletedSources,
   memberships,
   memberTeamMembers,
@@ -43,7 +37,7 @@ import {
   fixtureTeam,
   holdFixtureTeam,
 } from "@werft-ai/db/testing/fixture-team";
-import { MemoryLogSink, StructuredLogger } from "@werft-ai/observability";
+import { MemoryLogSink } from "@werft-ai/observability";
 import {
   type Caller,
   callerFor,
@@ -61,20 +55,20 @@ import { createTempDatabase, type TempDatabase } from "@werft-ai/testkit";
 import { and, eq } from "drizzle-orm";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
-import { testCatalog } from "../testing/catalog.ts";
+import {
+  asCookie,
+  litellmCatalog,
+  sessionDeps,
+  type TestApiSend,
+  testApiApp,
+} from "../testing/api-app.ts";
 import {
   allowRepositories,
   releaseIn,
   sessionReleases,
 } from "../testing/releases.ts";
 import { liveSetupToken } from "../testing/setup-link.ts";
-import { createApiApp } from "./app.ts";
-import { DatabaseApiKeyStore } from "./keys.ts";
-import { PasswordChecks } from "./password-checks.ts";
-import {
-  registerAuthRoutes,
-  registerPublicAuthRoutes,
-} from "./routes/access-control/auth.ts";
+import type { createApiApp } from "./app.ts";
 import { registerMemberRoutes } from "./routes/access-control/members.ts";
 import { registerSessionShareRoutes } from "./routes/access-control/session-shares.ts";
 import { registerEventRoutes } from "./routes/sessions/events.ts";
@@ -92,24 +86,7 @@ const PASSWORD = "an adequately long password";
 // Long enough that only the share change's NOTIFY can end a stream in time.
 const KEEPALIVE_MS = 30_000;
 
-const catalog: SessionCatalog = testCatalog({
-  provider: {
-    kind: "litellm",
-    endpoint: "https://litellm.invalid",
-    auth: {
-      kind: "api_key",
-      value: "catalog-provider-key",
-      ref: { stored: "connection:test-connection" },
-    },
-  },
-  repositories: {
-    "sample-app": {
-      url: "https://example.invalid/app.git",
-      branch: "main",
-      auth: { kind: "github_app", registered: true } as const,
-    },
-  },
-});
+const catalog: SessionCatalog = litellmCatalog();
 
 // Design 4.6 on every session surface: outside the share a session does not
 // exist, owner and admin included.
@@ -118,6 +95,7 @@ integration("session share scopes over HTTP on PostgreSQL", () => {
   let pool: Pool;
   let db: NodePgDatabase<typeof schema>;
   let app: ReturnType<typeof createApiApp>;
+  let send: TestApiSend;
   let notifier: PostgresSessionNotifier;
   const sink = new MemoryLogSink();
 
@@ -125,125 +103,95 @@ integration("session share scopes over HTTP on PostgreSQL", () => {
     database = await createTempDatabase({ prefix: "session_shares_api" });
     pool = new Pool({ connectionString: database.url, max: 8 });
     db = drizzle(pool, { schema });
-    const identity = new DatabaseIdentityStore(db);
-    const logger = new StructuredLogger({ sinks: [sink] });
-    const auth = {
-      identity,
-      passwords: new PasswordChecks(),
-      logger,
-    };
-    const authorization = createAuthorizationPolicy({
-      identity: createDatabaseIdentityReader(db),
-      agents: createDatabaseAgentAuthority(db),
-      credentials: createPostgresCredentialBindingStore(db),
-      sessions: createPostgresSessionShareStore(db),
-      decisions: createPostgresDecisionLog(db),
-    });
-    const service = createSessionService({
-      place: { observe: async () => {} },
-      limits: {
-        storageLimitBytes: 1e15,
-        sessionCostLimitUsd: 1_000,
-        sessionTokenLimit: null,
-      },
-      authorization,
-      inputs: createPostgresSessionUnitOfWork(db),
-      controls: createPostgresSessionControl(db),
-      reader: createPostgresSessionReader(db),
-      catalog,
-      releases: sessionReleases(db, catalog),
-    });
-    notifier = new PostgresSessionNotifier(database.url, logger);
-    await notifier.start();
-    app = createApiApp({
-      logger,
-      keyStore: new DatabaseApiKeyStore(db),
-      identity,
-      authorization,
-      registerPublicRoutes: (router) => registerPublicAuthRoutes(router, auth),
-      registerRoutes: (router) => {
-        registerAuthRoutes(router, auth);
-        registerSessionRoutes(router, service);
-        registerPauseRoutes(router, service);
-        registerReceiptRoutes(router, service);
-        registerSessionShareRoutes(
-          router,
-          createSessionShareService({
-            authorization,
-            store: createPostgresSessionShareStore(db),
-          }),
-          service,
-        );
-        registerMemberRoutes(
-          router,
-          createMemberService({
-            authorization,
-            store: createPostgresMemberStore(db),
-            sessions: createPostgresSessionShareStore(db),
-          }),
-          createInviteService({
-            authorization,
-            store: createPostgresInviteStore(db),
-          }),
-        );
-        registerUsageRoutes(
-          router,
-          createUsageService({
-            authorization,
-            reader: createPostgresUsageReader(db),
-            limits: {
-              executionSeats: { seats: 10, basis: "configured" },
-              storageLimitBytes: 1e15,
-              maxTurnSeconds: 3600,
-              sessionCostLimitUsd: 1_000,
-              sessionTokenLimit: null,
-              providerMaxRetries: 2,
-            },
-          }),
-        );
-        registerPendingRoutes(
-          router,
-          createPendingRequestService({
-            authorization,
-            store: createPostgresPendingRequests(db),
-          }),
-        );
-        registerInterruptRoutes(
-          router,
-          createInterruptService({
-            authorization,
-            store: createPostgresTurnInterrupts(db),
-          }),
-        );
-        registerEventRoutes(router, service, {
-          wakeup: notifier,
-          keepaliveMs: KEEPALIVE_MS,
-          logger,
+    ({ app, send } = testApiApp(
+      db,
+      ({ db, logger }) => {
+        const authorization = createAuthorizationPolicy({
+          identity: createDatabaseIdentityReader(db),
+          agents: createDatabaseAgentAuthority(db),
+          credentials: createPostgresCredentialBindingStore(db),
+          sessions: createPostgresSessionShareStore(db),
+          decisions: createPostgresDecisionLog(db),
         });
+        const service = createSessionService({
+          ...sessionDeps(db),
+          authorization,
+          catalog,
+          releases: sessionReleases(db, catalog),
+        });
+        notifier = new PostgresSessionNotifier(database.url, logger);
+        return {
+          authorization,
+          routes: (router) => {
+            registerSessionRoutes(router, service);
+            registerPauseRoutes(router, service);
+            registerReceiptRoutes(router, service);
+            registerSessionShareRoutes(
+              router,
+              createSessionShareService({
+                authorization,
+                store: createPostgresSessionShareStore(db),
+              }),
+              service,
+            );
+            registerMemberRoutes(
+              router,
+              createMemberService({
+                authorization,
+                store: createPostgresMemberStore(db),
+                sessions: createPostgresSessionShareStore(db),
+              }),
+              createInviteService({
+                authorization,
+                store: createPostgresInviteStore(db),
+              }),
+            );
+            registerUsageRoutes(
+              router,
+              createUsageService({
+                authorization,
+                reader: createPostgresUsageReader(db),
+                limits: {
+                  executionSeats: { seats: 10, basis: "configured" },
+                  storageLimitBytes: 1e15,
+                  maxTurnSeconds: 3600,
+                  sessionCostLimitUsd: 1_000,
+                  sessionTokenLimit: null,
+                  providerMaxRetries: 2,
+                },
+              }),
+            );
+            registerPendingRoutes(
+              router,
+              createPendingRequestService({
+                authorization,
+                store: createPostgresPendingRequests(db),
+              }),
+            );
+            registerInterruptRoutes(
+              router,
+              createInterruptService({
+                authorization,
+                store: createPostgresTurnInterrupts(db),
+              }),
+            );
+            registerEventRoutes(router, service, {
+              wakeup: notifier,
+              keepaliveMs: KEEPALIVE_MS,
+              logger,
+            });
+          },
+        };
       },
-    });
+      sink,
+    ));
+    await notifier.start();
   }, 60_000);
 
   afterAll(async () => {
     await notifier?.close();
     await pool?.end();
     await database?.drop();
-  });
-
-  const send = async (
-    method: string,
-    path: string,
-    headers: HeadersInit,
-    body?: unknown,
-  ): Promise<Response> =>
-    app.request(path, {
-      method,
-      headers: { "Content-Type": "application/json", ...headers },
-      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-    });
-  const asCookie = (cookie: string) => ({
-    Cookie: cookie,
-    [CSRF_HEADER_NAME]: CSRF_HEADER_VALUE,
   });
   const codeOf = async (response: Response) =>
     apiErrorResponseSchema.parse(await response.json()).error;

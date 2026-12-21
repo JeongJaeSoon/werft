@@ -129,6 +129,19 @@ describe("PhoneTabBar", () => {
     expect(icon?.contains(pill ?? null)).toBe(true);
   });
 
+  test("the pill on a tab's icon is the prototype's 16px: 4px sides, not the folded sidebar's 14px", () => {
+    const screen = render(<Bar count={5} />);
+    const pill = screen
+      .getByRole("link", { name: "수신함 답할 요청 5개" })
+      .querySelector('[data-slot="item-count"]');
+    for (const name of ["h-4", "min-w-4", "px-1"]) {
+      expect(classes(pill ?? null)).toContain(name);
+    }
+    for (const name of ["h-3.5", "min-w-3.5", "px-0.75"]) {
+      expect(classes(pill ?? null)).not.toContain(name);
+    }
+  });
+
   test("no count draws no pill and adds nothing to the name", () => {
     const screen = render(<Bar count={0} />);
     const inbox = screen.getByRole("link", { name: "수신함" });

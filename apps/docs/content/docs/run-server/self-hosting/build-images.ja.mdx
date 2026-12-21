@@ -80,6 +80,7 @@ jq -n --arg commit "$(git rev-parse HEAD)" --arg control "$CONTROL_IMAGE" \
 
 - `/workspace` 以外の `VOLUME` を宣言せず、engine・SDK・CLI の組み合わせを変更しません。
 - レジストリへのアクセスはイメージに関係なく egress proxy の `packages` route のみを通ります（[実行基盤と隔離](/run-server/self-hosting/explanation/isolation)）。worker が claim 時に `HOME` へ npm・Bundler・Go のユーザー設定を書き出すため、派生イメージにレジストリ設定を入れる必要はありません。
+- Werft の worker では Claude Code の mod を使えません。イメージの `/etc/claude-code/managed-settings.json` は組織が管理する mod だけを許可し、Werft はそのような mod を置きません。派生イメージで `/etc/claude-code` を変更したり削除したりしないでください。
 - skill ファイルは読み取り専用で配置されます。Python の `shutil` で skill フォルダ外に作ったコピーには所有者書き込み権限が付きますが、シェルの `cp` や Node の `copyFile` で作ったコピーは読み取り専用のままなので編集前に `chmod u+w` が必要です。
 
 <a id="npmpnpmyarnbun-레지스트리-우선순위" />
@@ -120,7 +121,7 @@ USER 1000:1000
 
 GitHub Packages（プライベート npm・RubyGems）を使うには、次の二つを設定します。`npm.pkg.github.com`・`rubygems.pkg.github.com` は API が packages route の grant で開くため、proxy に渡すリストはありません。
 
-1. **設定 > ワークスペース > 実行設定** のパッケージのダウンロード先に `pkg-npm.githubusercontent.com:443` と `rubygemsregistryv2prod.blob.core.windows.net:443` を 1 行に 1 つずつ追加します（旧 env `EGRESS_PACKAGES_REDIRECT_ALLOWLIST` はもう読みません）。GitHub が tarball と `.gem` をこれらホストへ 302 redirect し、proxy は token なしで追跡します。
+1. **設定 > ワークスペース > 実行の設定** のパッケージのダウンロード先に `pkg-npm.githubusercontent.com:443` と `rubygemsregistryv2prod.blob.core.windows.net:443` を 1 行に 1 つずつ追加します（旧 env `EGRESS_PACKAGES_REDIRECT_ALLOWLIST` はもう読みません）。GitHub が tarball と `.gem` をこれらホストへ 302 redirect し、proxy は token なしで追跡します。
 2. GitHub Enterprise Server を使う場合は `GITHUB_PACKAGES_*_URL` を設定します（[設定リファレンス](/run-server/self-hosting/reference/configuration)）。
 
 <a id="확인" />

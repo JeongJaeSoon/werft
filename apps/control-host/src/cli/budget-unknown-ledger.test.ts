@@ -107,12 +107,6 @@ describe("the operator's resolve of reservations of unknown end", () => {
       "INSERT INTO member_teams (id, workspace_id, name) VALUES ($1, $2, 'team')",
       [teamId, workspaceId],
     );
-    await saveBudgetLimit(
-      db,
-      workspaceId,
-      { kind: "team", teamId },
-      { costUsd: null, tokens: RESERVE.tokens * 1_000 },
-    );
     adminId = crypto.randomUUID();
     const memberId = crypto.randomUUID();
     for (const [id, email, role] of [
@@ -166,6 +160,13 @@ describe("the operator's resolve of reservations of unknown end", () => {
         "INSERT INTO agents (id, workspace_id, managing_team_id, slug, name) VALUES ($1, $2, $3, $4, 'agent')",
       ),
       [agentId, workspaceId, teamId, `agent-${agentId}`],
+    );
+    // Every call of the agent is held on its account; its own need a budget.
+    await saveBudgetLimit(
+      db,
+      workspaceId,
+      { kind: "agent", agentId },
+      { costUsd: null, tokens: RESERVE.tokens * 1_000 },
     );
     const conversationId = conversationIdSchema.parse(crypto.randomUUID());
     await pool.query(
@@ -265,11 +266,12 @@ describe("the operator's resolve of reservations of unknown end", () => {
   };
 
   test("list says what the reconciler logs: per account and the total", async () => {
-    const agent = await newAgent();
-    const [a, b] = [crypto.randomUUID(), crypto.randomUUID()];
-    await unknownCall(agent, a);
-    await unknownCall(agent, a);
-    await unknownCall(agent, b);
+    // Two agents' accounts, whoever asked: two people ask the first.
+    const [agent, other] = [await newAgent(), await newAgent()];
+    const a = agent.agentId;
+    await unknownCall(agent, crypto.randomUUID());
+    await unknownCall(agent, crypto.randomUUID());
+    await unknownCall(other, crypto.randomUUID());
     const records: { level: string; message: string; fields: unknown }[] = [];
     await runUnknownBudgetReport({
       logger: {
@@ -324,7 +326,7 @@ describe("the operator's resolve of reservations of unknown end", () => {
     const agent = await newAgent();
     const userId = crypto.randomUUID();
     const call = await unknownCall(agent, userId);
-    const before = await accountOf(userId);
+    const before = await accountOf(agent.agentId);
     const held = await reservationOf(call.callId);
     if (!held) throw new Error("no reservation");
     const done = await command("resolve", "--call", call.callId, "--by", ADMIN);
@@ -343,7 +345,7 @@ describe("the operator's resolve of reservations of unknown end", () => {
         },
       ],
     });
-    const after = await accountOf(userId);
+    const after = await accountOf(agent.agentId);
     expect(after.reservedTokens).toBe(before.reservedTokens - RESERVE.tokens);
     expect(after.reservedCostUsd).toBeCloseTo(
       before.reservedCostUsd - held.costUsd,
@@ -368,7 +370,10 @@ describe("the operator's resolve of reservations of unknown end", () => {
     expect(receipt).toMatchObject({
       owner_id: workspaceId,
       status: "succeeded",
-      target_ref: { user_id: userId, workspace_id: workspaceId },
+      target_ref: {
+        resource: { kind: "agent", id: agent.agentId },
+        workspace_id: workspaceId,
+      },
       actor: { actor_user_id: adminId },
       result: {
         call_kind: "conversation",
@@ -392,7 +397,7 @@ describe("the operator's resolve of reservations of unknown end", () => {
     const agent = await newAgent();
     const userId = crypto.randomUUID();
     const call = await unknownCall(agent, userId);
-    const before = await accountOf(userId);
+    const before = await accountOf(agent.agentId);
     const bare = await command(
       "resolve",
       "--call",
@@ -420,7 +425,7 @@ describe("the operator's resolve of reservations of unknown end", () => {
       charged_cost_usd: 0,
       charged_tokens: 0,
     });
-    const after = await accountOf(userId);
+    const after = await accountOf(agent.agentId);
     expect(after.reservedTokens).toBe(before.reservedTokens - RESERVE.tokens);
     expect(after.spentTokens).toBe(before.spentTokens);
     expect(after.spentCostUsd).toBeCloseTo(before.spentCostUsd, 6);
@@ -438,7 +443,7 @@ describe("the operator's resolve of reservations of unknown end", () => {
     const call = await unknownCall(agent, userId);
     const open = await issue(agent, userId);
     if (open.outcome !== "issued") throw new Error(open.outcome);
-    const before = await accountOf(userId);
+    const before = await accountOf(agent.agentId);
     const dry = await command(
       "resolve",
       "--call",
@@ -458,7 +463,7 @@ describe("the operator's resolve of reservations of unknown end", () => {
         { call_id: open.callId, outcome: "not_unknown" },
       ],
     });
-    expect(await accountOf(userId)).toEqual(before);
+    expect(await accountOf(agent.agentId)).toEqual(before);
     expect((await reservationOf(call.callId))?.state).toBe("reserved");
     expect(await receiptOf(call.callId)).toHaveLength(0);
     const member = await command(
@@ -487,7 +492,7 @@ describe("the operator's resolve of reservations of unknown end", () => {
     const userId = crypto.randomUUID();
     for (let i = 0; i < 8; i++) await unknownCall(agent, userId);
     expect((await issue(agent, userId)).outcome).toBe("issued");
-    const account = await accountOf(userId);
+    const account = await accountOf(agent.agentId);
     const told: string[] = [];
     const unlisten = await pool.listen(
       CONVERSATION_TURN_QUEUE_CHANNEL,
@@ -512,16 +517,16 @@ describe("the operator's resolve of reservations of unknown end", () => {
     }
     expect((await issue(agent, userId)).outcome).toBe("issued");
 
-    // A person's account full of one hold of unknown end.
+    // An agent's account full of one hold of unknown end.
     const person = crypto.randomUUID();
+    const other = await newAgent();
     await saveBudgetLimit(
       db,
       workspaceId,
-      { kind: "user", userId: person },
+      { kind: "agent", agentId: other.agentId },
       { costUsd: null, tokens: Math.floor(RESERVE.tokens * 1.5) },
     );
-    const held = await unknownCall(await newAgent(), person);
-    const other = await newAgent();
+    const held = await unknownCall(other, person);
     expect((await issue(other, person)).outcome).toBe("refused");
     await command(
       "resolve",
@@ -565,7 +570,7 @@ describe("the operator's resolve of reservations of unknown end", () => {
       "--reason",
       "test",
     );
-    const before = await accountOf(userId);
+    const before = await accountOf(agent.agentId);
     expect((await report(less, SMALL)).outcome).toBe("settled");
     expect((await report(more, LARGE)).outcome).toBe("settled");
     expect((await report(refunded, SMALL)).outcome).toBe("settled");
@@ -591,7 +596,7 @@ describe("the operator's resolve of reservations of unknown end", () => {
     expect(ofRefunded).toMatchObject({ tokens: small });
     expect(ofRefunded?.costUsd).toBeCloseTo(SMALL.costUsd, 6);
 
-    const after = await accountOf(userId);
+    const after = await accountOf(agent.agentId);
     expect(after.spentTokens).toBe(
       before.spentTokens +
         (small - RESERVE.tokens) +
@@ -624,7 +629,7 @@ describe("the operator's resolve of reservations of unknown end", () => {
     const userId = crypto.randomUUID();
     const call = await unknownCall(agent, userId);
     await command("resolve", "--call", call.callId, "--by", ADMIN);
-    const old = await accountOf(userId);
+    const old = await accountOf(agent.agentId);
     // The account the call was held on becomes last month's.
     await pool.query(
       "UPDATE budget_accounts SET period_start = (date_trunc('month', now() AT TIME ZONE 'UTC') - interval '1 month')::date WHERE id = $1",
@@ -636,7 +641,7 @@ describe("the operator's resolve of reservations of unknown end", () => {
       await db
         .select()
         .from(budgetAccounts)
-        .where(eq(budgetAccounts.ownerId, userId))
+        .where(eq(budgetAccounts.ownerId, agent.agentId))
     ).find((row) => row.id !== old.id);
     if (!current) throw new Error("no account this month");
     expect((await report(call, LARGE)).outcome).toBe("settled");
@@ -782,6 +787,12 @@ describe("the operator's resolve of reservations of unknown end", () => {
       session_id: sessionId,
       agent_id: null,
     });
+    // Held on a person's account by an older image: resolved, and its
+    // late report adjusted, on that account.
+    expect(receipt.target_ref).toEqual({
+      user_id: userId,
+      workspace_id: workspaceId,
+    });
     const before = await accountOf(userId);
     const held = await reservationOf(exchangeId);
     await createPostgresWorkerUnitOfWork(db).recordProviderUsageAtomic({
@@ -799,7 +810,7 @@ describe("the operator's resolve of reservations of unknown end", () => {
     expect(await adjustmentsOf(exchangeId)).toHaveLength(1);
   });
 
-  test("receipts name the account's owner: a team's for the agent's own calls", async () => {
+  test("receipts name the account's owner: the agent's for the agent's own calls", async () => {
     const agent = await newAgent();
     const issued = await createConversationCalls({
       store: store(),
@@ -830,9 +841,9 @@ describe("the operator's resolve of reservations of unknown end", () => {
     await command("resolve", "--call", issued.callId, "--by", ADMIN);
     const receipt = await oneReceiptOf(issued.callId);
     expect(receipt.target_ref).toEqual({
-      resource: { kind: "team", id: teamId },
+      resource: { kind: "agent", id: agent.agentId },
       workspace_id: workspaceId,
     });
-    expect(receipt.result.owner_kind).toBe("team");
+    expect(receipt.result.owner_kind).toBe("agent");
   });
 });

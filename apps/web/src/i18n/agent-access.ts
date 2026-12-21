@@ -8,7 +8,7 @@ export const agentAccessKo = {
   "agentAccess.activity.first": "처음 저장",
   "agentEgress.allowed.title": "허용 주소",
   "agentEgress.allowed.description":
-    "이 에이전트가 자격 증명 없이 닿을 수 있는 주소입니다. 워크스페이스 관리자가 설정의 허용 주소에서 바꿉니다.",
+    "이 에이전트가 자격 증명 없이 닿을 수 있는 주소입니다. 워크스페이스 관리자가 설정의 외부 접속 주소에서 바꿉니다.",
   "agentEgress.allowed.empty": "이 에이전트에 허용된 주소가 없습니다.",
   "agentEgress.scope.workspace": "워크스페이스 전체",
   "agentEgress.scope.agent": "이 에이전트만",
@@ -41,6 +41,10 @@ export const agentAccessKo = {
     "이 주소가 막힌 기록이 없습니다. 에이전트가 다시 이 주소에 닿으려다 막히면 요청할 수 있습니다.",
   "agentEgress.error.web_session_required":
     "허용 요청은 콘솔에 로그인한 세션에서만 보낼 수 있습니다.",
+  "agent.missing.title": "게시 전에 남은 것 {count}",
+  "agent.missing.slack": "Slack이 아직 연결되지 않았습니다",
+  "agent.missing.github": "GitHub가 아직 연결되지 않았습니다",
+  "agent.missing.connect": "연결하기",
 } as const;
 
 export const agentAccessEn: Record<keyof typeof agentAccessKo, string> = {
@@ -53,7 +57,7 @@ export const agentAccessEn: Record<keyof typeof agentAccessKo, string> = {
   "agentAccess.activity.first": "First save",
   "agentEgress.allowed.title": "Allowed addresses",
   "agentEgress.allowed.description":
-    "The addresses this agent may reach without a credential. Workspace admins change them under Allowed addresses in settings.",
+    "The addresses this agent may reach without a credential. Workspace admins change them under External addresses in settings.",
   "agentEgress.allowed.empty": "No address is allowed for this agent.",
   "agentEgress.scope.workspace": "Whole workspace",
   "agentEgress.scope.agent": "This agent only",
@@ -86,6 +90,10 @@ export const agentAccessEn: Record<keyof typeof agentAccessKo, string> = {
     "This address has no recorded refusal. Once the agent is refused it again, you can ask for it.",
   "agentEgress.error.web_session_required":
     "Requests can be sent only from a signed-in console session.",
+  "agent.missing.title": "Left before publishing {count}",
+  "agent.missing.slack": "Slack isn't connected yet",
+  "agent.missing.github": "GitHub isn't connected yet",
+  "agent.missing.connect": "Connect",
 };
 
 export const agentAccessJa: Record<keyof typeof agentAccessKo, string> = {
@@ -98,7 +106,7 @@ export const agentAccessJa: Record<keyof typeof agentAccessKo, string> = {
   "agentAccess.activity.first": "初回の保存",
   "agentEgress.allowed.title": "許可するアドレス",
   "agentEgress.allowed.description":
-    "このエージェントが認証情報なしで接続できるアドレスです。ワークスペースの管理者が設定の「許可するアドレス」で変更します。",
+    "このエージェントが認証情報なしで接続できるアドレスです。ワークスペースの管理者が設定の「外部接続先」で変更します。",
   "agentEgress.allowed.empty":
     "このエージェントに許可したアドレスはありません。",
   "agentEgress.scope.workspace": "ワークスペース全体",
@@ -132,4 +140,8 @@ export const agentAccessJa: Record<keyof typeof agentAccessKo, string> = {
     "このアドレスが拒否された記録はありません。エージェントがもう一度このアドレスに接続しようとして拒否されれば、申請できます。",
   "agentEgress.error.web_session_required":
     "許可の申請は、コンソールにログインしたセッションからだけ送れます。",
+  "agent.missing.title": "公開前に残っていること {count}",
+  "agent.missing.slack": "Slackがまだ接続されていません",
+  "agent.missing.github": "GitHubがまだ接続されていません",
+  "agent.missing.connect": "接続する",
 };

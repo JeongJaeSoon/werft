@@ -222,6 +222,8 @@ export function agentServer({
         activation_revision: revision,
         auto_model_migration: false,
         packages_enabled: packagesEnabled,
+        security_level: "standard",
+        docker_policy: "repository",
         dm_enabled: dmEnabled,
         model_migration_failure: null,
         ownerless: ownerlessSince !== undefined,

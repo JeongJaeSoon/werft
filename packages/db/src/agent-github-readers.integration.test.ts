@@ -16,7 +16,6 @@ import {
 } from "@werft-ai/testkit/postgres";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
-import { createPostgresPushRequests } from "./action/push-requests.ts";
 import { createPostgresAgentGitHubStore } from "./github/agent-github.ts";
 import {
   agentGitHubSettingsOf,
@@ -30,6 +29,7 @@ import {
   createPostgresGitHubMcpStore,
   sessionGitHubMcpOf,
 } from "./github/mcp-egress.ts";
+import { createPostgresPushRequests } from "./index.ts";
 import * as schema from "./schema.ts";
 import { withAdminTeam } from "./testing/fixture-agent.ts";
 import {
@@ -47,6 +47,8 @@ const ACTOR: ReceiptActor = {
   agent_id: null,
 };
 const COMMIT = "b".repeat(40);
+// These read the session's settings; no turn of the attempt runs.
+const NO_TURN_ATTEMPT = "attempt-no-turn-runs";
 const PIN_OFF = {
   repositories: ["sample-app"],
   push_approval: false,
@@ -357,17 +359,19 @@ integration("the readers of an agent's GitHub settings", () => {
     });
     const mcp = createPostgresGitHubMcpStore(db);
     await settingsRow(workspaceId, agentId, {});
-    expect(await mcp.sessionState(sessionId)).toMatchObject({
+    expect(await mcp.sessionState(sessionId, NO_TURN_ATTEMPT)).toMatchObject({
       source: "agent",
       github: { repositories: ["sample-app"] },
     });
     await settingsRow(workspaceId, agentId, { repositories: [1] });
-    expect(await mcp.sessionState(sessionId)).toMatchObject({
+    expect(await mcp.sessionState(sessionId, NO_TURN_ATTEMPT)).toMatchObject({
       source: "agent",
       github: null,
     });
     const release = await fixture();
-    expect(await mcp.sessionState(release.sessionId)).toMatchObject({
+    expect(
+      await mcp.sessionState(release.sessionId, NO_TURN_ATTEMPT),
+    ).toMatchObject({
       source: "release",
       github: PIN_READ,
     });
@@ -377,16 +381,16 @@ integration("the readers of an agent's GitHub settings", () => {
     const { workspaceId, sessionId } = await fixture({ source: "agent" });
     const mcp = createPostgresGitHubMcpStore(db);
     // No row: the default ceiling.
-    expect((await mcp.sessionState(sessionId))?.ceiling).toEqual(
-      GITHUB_CEILING_DEFAULT,
-    );
+    expect(
+      (await mcp.sessionState(sessionId, NO_TURN_ATTEMPT))?.ceiling,
+    ).toEqual(GITHUB_CEILING_DEFAULT);
     await pool.query(
       "INSERT INTO github_workspace_settings (workspace_id, ceiling, revision) VALUES ($1, $2, 1)",
       [workspaceId, JSON.stringify(GITHUB_CEILING_NONE)],
     );
-    expect((await mcp.sessionState(sessionId))?.ceiling).toEqual(
-      GITHUB_CEILING_NONE,
-    );
+    expect(
+      (await mcp.sessionState(sessionId, NO_TURN_ATTEMPT))?.ceiling,
+    ).toEqual(GITHUB_CEILING_NONE);
   });
 
   test("a push the agent's row approved closes unpushed when the row turns the retired approval on before the claim", async () => {
@@ -862,8 +866,12 @@ integration("the readers of an agent's GitHub settings", () => {
       gate: async () =>
         (await createPostgresGitHubGateStore(db).context(sessionId))?.policy,
       mcp: async () =>
-        (await createPostgresGitHubMcpStore(db).sessionState(sessionId))
-          ?.github,
+        (
+          await createPostgresGitHubMcpStore(db).sessionState(
+            sessionId,
+            NO_TURN_ATTEMPT,
+          )
+        )?.github,
       push: async () =>
         (await pushes.findSession(workspaceId, sessionId))?.github,
     });
@@ -935,8 +943,12 @@ integration("the readers of an agent's GitHub settings", () => {
       const enabledOf = async (sessionId: string, workspaceId: string) => ({
         gate: (await createPostgresGitHubGateStore(db).context(sessionId))
           ?.agent?.githubEnabled,
-        mcp: (await createPostgresGitHubMcpStore(db).sessionState(sessionId))
-          ?.enabled,
+        mcp: (
+          await createPostgresGitHubMcpStore(db).sessionState(
+            sessionId,
+            NO_TURN_ATTEMPT,
+          )
+        )?.enabled,
         push: (await pushes.findSession(workspaceId, sessionId))?.githubEnabled,
       });
       // The agent's switch is on again; the session started with it off.
@@ -1144,7 +1156,7 @@ integration("the readers of an agent's GitHub settings", () => {
       const mcp = createPostgresGitHubMcpStore(db);
       const read = async () => ({
         gate: (await gate.context(sessionId))?.policy.settings,
-        mcp: (await mcp.sessionState(sessionId))?.github,
+        mcp: (await mcp.sessionState(sessionId, NO_TURN_ATTEMPT))?.github,
         push: (await pushes.findSession(workspaceId, sessionId))?.github,
       });
 
@@ -1207,7 +1219,10 @@ integration("the readers of an agent's GitHub settings", () => {
         pushAttached: "deny",
       });
       expect(
-        await createPostgresGitHubMcpStore(db).sessionState(sessionId),
+        await createPostgresGitHubMcpStore(db).sessionState(
+          sessionId,
+          NO_TURN_ATTEMPT,
+        ),
       ).toMatchObject({ github: null });
     });
 
@@ -1227,8 +1242,12 @@ integration("the readers of an agent's GitHub settings", () => {
           "invalid",
         );
         expect(
-          (await createPostgresGitHubMcpStore(db).sessionState(sessionId))
-            ?.github,
+          (
+            await createPostgresGitHubMcpStore(db).sessionState(
+              sessionId,
+              NO_TURN_ATTEMPT,
+            )
+          )?.github,
         ).toBeNull();
       }
     });

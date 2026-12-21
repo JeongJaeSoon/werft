@@ -301,6 +301,29 @@ export function testSessionCatalog(
   };
 }
 
+/** A litellm connection and the sample app, as the session tests claim on them. */
+export function sampleAppSessionCatalog() {
+  return testSessionCatalog({
+    provider: {
+      kind: "litellm",
+      endpoint: "https://litellm.invalid",
+      auth: {
+        kind: "api_key",
+        value: "catalog-provider-key",
+        ref: { stored: "connection:test-connection" },
+      },
+    },
+    models: ["claude-sonnet-5"],
+    repositories: {
+      "sample-app": {
+        url: "https://example.invalid/app.git",
+        branch: "main",
+        auth: { kind: "github_app", registered: true },
+      },
+    },
+  });
+}
+
 /** The release spec columns, for a raw `INSERT INTO agent_releases`. */
 export const RELEASE_SPEC_SQL_COLUMNS =
   "connection_id, spec_source, spec_source_digest, runtime_spec, spec_digest";

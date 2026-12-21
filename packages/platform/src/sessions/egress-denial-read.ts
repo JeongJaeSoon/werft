@@ -65,7 +65,7 @@ export function createEgressDenialReadService(deps: {
         authorization,
         caller,
         "egress_denial.read",
-        recordsOf(caller, await store.sessionAgent(sessionId)),
+        egressRecordsOf(caller, await store.sessionAgent(sessionId)),
       );
       const page = await store.listOfSession({
         sessionId,
@@ -128,7 +128,7 @@ function summaryPage(
 }
 
 /** The agent's judgment records, or the workspace's for a session without one. */
-function recordsOf(caller: Caller, agentId: string | null) {
+export function egressRecordsOf(caller: Caller, agentId: string | null) {
   return agentId === null
     ? { kind: "workspace" as const, id: caller.ownerId }
     : { kind: "agent" as const, id: agentId };
@@ -149,7 +149,7 @@ export async function egressDenialsAccess(
       authorization,
       caller,
       "egress_denial.read",
-      recordsOf(caller, session.agent?.id ?? null),
+      egressRecordsOf(caller, session.agent?.id ?? null),
     ),
   };
 }

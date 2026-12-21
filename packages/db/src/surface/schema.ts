@@ -299,6 +299,14 @@ export const slackApps = pgTable(
     signingSecretRef: text("signing_secret_ref"),
     clientSecretRef: text("client_secret_ref"),
     botTokenRef: text("bot_token_ref"),
+    /**
+     * Why the agent's publish notice waits on its team's channel: `invite_needed`,
+     * the app cannot join it and a person must invite it. Written with the
+     * channel it was found for, and null with it; the agent list counts it
+     * only while the team's channel is still that one.
+     */
+    noticeHold: text("notice_hold").$type<"invite_needed">(),
+    noticeHoldChannelId: text("notice_hold_channel_id"),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
@@ -308,6 +316,10 @@ export const slackApps = pgTable(
   },
   (table) => [
     unique("slack_apps_app_id_key").on(table.appId),
+    check(
+      "slack_apps_notice_hold_check",
+      sql`(${table.noticeHold} IS NULL) = (${table.noticeHoldChannelId} IS NULL) AND (${table.noticeHold} IS NULL OR ${table.noticeHold} = 'invite_needed')`,
+    ),
     check(
       "slack_apps_events_state_check",
       sql`${table.eventsState} IN ('pending', 'verified', 'failed')`,
@@ -773,6 +785,26 @@ export const slackChannelLifecycle = pgTable(
       name: "slack_channel_lifecycle_installation_fk",
       columns: [table.installationId],
       foreignColumns: [slackInstallations.id],
+    }),
+  ],
+);
+
+/**
+ * When the daily check last looked at an agent's channel, so every replica
+ * takes the one longest unseen next, also after a restart.
+ */
+export const slackChannelKindChecks = pgTable(
+  "slack_channel_kind_checks",
+  {
+    installationId: uuid("installation_id").notNull(),
+    agentId: uuid("agent_id").notNull(),
+    channelId: text("channel_id").notNull(),
+    checkedAt: timestamp("checked_at", { withTimezone: true }).notNull(),
+  },
+  (table) => [
+    primaryKey({
+      name: "slack_channel_kind_checks_pk",
+      columns: [table.installationId, table.agentId, table.channelId],
     }),
   ],
 );
@@ -1287,11 +1319,11 @@ export const slackOutbox = pgTable(
       sql`${table.status} IN ('pending', 'sending', 'sent', 'failed', 'uncertain', 'voided_by_delete')`,
     ),
     // slackOutboxChannelRefused: no row names a Slack user as its channel
-    // but an approval wait's direct message (and a model notice's, which
-    // fails at send).
+    // but an approval wait's and an agent admin's direct message (and a model
+    // notice's, which fails at send).
     check(
       "slack_outbox_channel_check",
-      sql`${table.channelId} !~ '^[UW]' OR ${table.kind} IN ('model_notice', 'approval_dm')`,
+      sql`${table.channelId} !~ '^[UW]' OR ${table.kind} IN ('model_notice', 'approval_dm', 'agent_admin_dm')`,
     ),
     check(
       "slack_outbox_user_check",

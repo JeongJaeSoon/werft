@@ -1,4 +1,9 @@
-import { Api, type E2eEnv, e2eOwnerCookie } from "../e2e/client.ts";
+import {
+  Api,
+  deleteAtEnd,
+  type E2eEnv,
+  e2eOwnerCookie,
+} from "../e2e/client.ts";
 import type { EngineFixture } from "./engine.ts";
 
 /**
@@ -66,6 +71,7 @@ export async function pushAgent(
       rules: [],
     },
   });
+  deleteAtEnd(env.apiUrl, cookie, agent.body.agent.id);
   const release = await web<{ release: { id: string } }>(
     "POST",
     `/v1/agents/${agent.body.agent.id}/releases`,

@@ -42,9 +42,9 @@ import {
   max,
   notInArray,
   or,
+  type SQL,
   sql,
 } from "drizzle-orm";
-import { enqueueWorkerImageReplacedNotices } from "../access-control/index.ts";
 import { readPointerImageRuntime } from "../checkpoints/index.ts";
 import { notifyAfterCommit } from "../commit-notices.ts";
 import { OPEN_TURN_STATUSES, UUID } from "../control-shared.ts";
@@ -92,7 +92,15 @@ import {
   backendKindOf,
   observedStateOf,
   replaceReasonOf,
+  workerRuntimeOf,
 } from "./execution-row.ts";
+import { announceLowered } from "./isolation-lowered.ts";
+import {
+  hasOpenLaunchPlan,
+  launchPlanStore,
+  takeOpenLaunchPlan,
+  useLaunchPlan,
+} from "./launch-plans.ts";
 import { launchFailedCause, quarantineLaunch } from "./launch-quarantine.ts";
 import { acquireSchedulerPassLock, type PassLockClient } from "./pass-lock.ts";
 
@@ -199,6 +207,7 @@ export function createPostgresSchedulerStore(
   return {
     ...turnYieldStore(db),
     ...seatHandoverStore(db),
+    ...launchPlanStore(db, budgetNow),
     acquirePassLock: () => acquireSchedulerPassLock(options.connectForLock),
 
     async inspectDemand({ limit, excluding = [], longWork, personFirst }) {
@@ -215,7 +224,13 @@ export function createPostgresSchedulerStore(
           truncated: false,
         };
       }
-      const eligible = awaitingLaunch(db, await budgetNow());
+      // Only a session with a plan that launches is in the line a launch is
+      // reserved from: one with no plan yet, or held by its plan, takes no
+      // place, so the sessions behind it are not kept waiting.
+      const eligible = and(
+        awaitingLaunch(db, await budgetNow()),
+        hasOpenLaunchPlan(sessions.id),
+      ) as SQL;
       const handedOver = await seatsHandedOver(db);
       const line = {
         limit,
@@ -284,6 +299,15 @@ export function createPostgresSchedulerStore(
           )
           .limit(1);
         if (open) return null;
+        // The plan is read under the session's lock: one made before the
+        // agent was raised, or for another installation, launches nothing.
+        const plan = input.launchPlan
+          ? await takeOpenLaunchPlan(tx, {
+              sessionId: input.sessionId,
+              installed: input.launchPlan.installed,
+            })
+          : undefined;
+        if (plan === null) return null;
         // Generations are per session and every reservation writes both rows
         // together, so the executions history is the whole of it, but for a
         // forked session's first launch: its row starts at the generation its
@@ -317,6 +341,7 @@ export function createPostgresSchedulerStore(
           operationId: randomUUID(),
           queueOwner: input.queue.owner,
           resources: parseExecutionResources(input.resources),
+          runtime: plan?.runtime ?? input.runtime ?? null,
           sessionId: input.sessionId,
         };
         await tx.insert(executions).values({
@@ -340,9 +365,11 @@ export function createPostgresSchedulerStore(
           generation: intent.generation,
           image: intent.image,
           partition: session.partition,
+          planId: plan?.id ?? null,
           queueOwner: input.queue.owner,
           queueSource: input.queue.source,
           resources: intent.resources,
+          runtime: intent.runtime,
           sessionId: intent.sessionId,
           slotReservedAt: input.now,
           ...(input.imageRuntime === undefined
@@ -354,6 +381,10 @@ export function createPostgresSchedulerStore(
                 runtimeProfileScheme: input.imageRuntime.profileDigestScheme,
               }),
         });
+        if (plan) {
+          await useLaunchPlan(tx, plan.id, intent.executionId);
+          await announceLowered(tx, sources.notices, plan, options.logger);
+        }
         await tx
           .update(sessions)
           .set({
@@ -376,7 +407,7 @@ export function createPostgresSchedulerStore(
             turnRowId: null,
             now: await dbNow(tx),
           });
-          await enqueueWorkerImageReplacedNotices(tx, {
+          await sources.notices.enqueueWorkerImageReplacedNotices(tx, {
             sessionId: input.sessionId,
             generation: intent.generation,
           });
@@ -416,7 +447,7 @@ export function createPostgresSchedulerStore(
     },
 
     holdIncompatibleBeforeLaunch: (input) =>
-      holdIncompatibleBeforeLaunch(db, input),
+      holdIncompatibleBeforeLaunch(db, sources.notices, input),
 
     async issueBootstrapNonce(
       ref: ExecutionRef,
@@ -1030,6 +1061,7 @@ export function createPostgresSchedulerStore(
           replacementCount: workerLaunches.replacementCount,
           replacementReason: workerLaunches.replacementReason,
           resources: workerLaunches.resources,
+          runtime: workerLaunches.runtime,
           sessionId: executions.sessionId,
         })
         .from(workerLaunches)
@@ -1076,6 +1108,7 @@ export function createPostgresSchedulerStore(
           row.resources === null
             ? null
             : parseExecutionResources(row.resources),
+        runtime: workerRuntimeOf(row.runtime),
         sessionId: row.sessionId,
       }));
     },

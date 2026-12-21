@@ -15,6 +15,7 @@ test("the kind table sends a notice by Notifiable, a decision request by Approva
     "action_notice",
     "model_notice",
     "approval_dm",
+    "agent_admin_dm",
   ]);
   expect(surfaceOutboxKindsSentBy("decision")).toEqual(["input_notice"]);
   expect(surfaceOutboxKindsSentBy("direct")).toEqual([
@@ -30,6 +31,8 @@ test("the kind table sends a notice by Notifiable, a decision request by Approva
     "task_proposal",
     "routine_notice",
     "channel_introduction",
+    "publish_notice",
+    "channel_scope_notice",
   ]);
 });
 
@@ -47,6 +50,8 @@ test("Werft's own lines look like notices; answers, cards, a person's words and 
     "emergency_stop_notice",
     "approval_dm",
     "routine_notice",
+    "channel_scope_notice",
+    "agent_admin_dm",
   ]);
   // A single line of an answer kind is marked on its body.
   expect(
@@ -71,5 +76,11 @@ test("a person's words, a reaction and a routine's line carry no AI line; every 
     SURFACE_OUTBOX_KIND_VALUES.filter(
       (kind) => !SURFACE_OUTBOX_KIND_TABLE[kind].aiLabelled,
     ),
-  ).toEqual(["instruction", "input_mirror", "reaction", "routine_notice"]);
+  ).toEqual([
+    "instruction",
+    "input_mirror",
+    "reaction",
+    "routine_notice",
+    "agent_admin_dm",
+  ]);
 });

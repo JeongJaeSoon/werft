@@ -1,4 +1,4 @@
-import { CircleX, type LucideIcon, TriangleAlert } from "lucide-react";
+import { CircleX } from "lucide-react";
 import type { ReactNode } from "react";
 
 import { cn } from "../foundations/cn.ts";
@@ -6,16 +6,11 @@ import { cn } from "../foundations/cn.ts";
 /**
  * What a count asks of the reader. `attention` (someone has to answer) and
  * `danger` (something failed) turn a count above 0 into a toned badge, in the
- * status dot's colours and with the tone's icon, so the two differ without
- * colour; at 0, and with no tone, it stays a quiet number.
+ * status dot's colours; `danger` also carries an icon (the one the timeline's
+ * error means), so the two differ without colour. At 0, and with no tone, it
+ * stays a quiet number.
  */
 export type ItemCountTone = "attention" | "danger";
-
-// The icons the timeline's error and Alert's amber already mean.
-const ICON: Record<ItemCountTone, LucideIcon> = {
-  attention: TriangleAlert,
-  danger: CircleX,
-};
 
 const BADGE: Record<ItemCountTone, string> = {
   attention:
@@ -37,9 +32,10 @@ export interface ItemCountProps {
    * icon's corner (the folded sidebar). A count with no tone is a grey pill
    * there: bare figures would read as part of the icon, and 0 draws no pill
    * at all. The tones differ by colour only at this size, so say the tone in
-   * `countLabel`.
+   * `countLabel`. `"tab"` is the same pill at 16px with 4px sides, for the
+   * phone tab bar's icons; the folded sidebar's `true` stays 14px.
    */
-  readonly compact?: boolean | undefined;
+  readonly compact?: boolean | "tab" | undefined;
 }
 
 /**
@@ -56,8 +52,8 @@ export function ItemCount({
   compact = false,
 }: ItemCountProps): ReactNode {
   const hasLabel = countLabel !== undefined && countLabel !== null;
-  // A tone known before its count draws the icon alone, and only with the
-  // label to say it: the icon is hidden from screen readers.
+  // A tone known before its count draws the icon alone (`danger` only), and
+  // only with the label to say it: the icon is hidden from screen readers.
   if (count === undefined && (tone === undefined || !hasLabel)) return null;
   const badge =
     tone !== undefined &&
@@ -74,7 +70,9 @@ export function ItemCount({
             data-tone={badge ? tone : undefined}
             aria-hidden={hasLabel ? "true" : undefined}
             className={cn(
-              "inline-grid h-3.5 min-w-3.5 place-items-center rounded-full border px-0.75 font-medium text-[length:var(--werft-text-3xs)] tabular-nums leading-none",
+              compact === "tab"
+                ? "inline-grid h-4 min-w-4 place-items-center rounded-full border px-1 font-medium text-[length:var(--werft-text-3xs)] tabular-nums leading-none"
+                : "inline-grid h-3.5 min-w-3.5 place-items-center rounded-full border px-0.75 font-medium text-[length:var(--werft-text-3xs)] tabular-nums leading-none",
               badge ? BADGE[tone] : NEUTRAL,
             )}
           >
@@ -85,7 +83,17 @@ export function ItemCount({
       </>
     );
   }
-  const Icon = badge ? ICON[tone] : undefined;
+  const Icon = badge && tone === "danger" ? CircleX : undefined;
+  // `attention` has no icon, so with no count there is nothing to draw: only
+  // the label is said.
+  if (badge && tone === "attention" && count === undefined) {
+    return (
+      <>
+        {" "}
+        <span className="sr-only">{countLabel}</span>
+      </>
+    );
+  }
   return (
     <>
       {" "}
@@ -97,11 +105,16 @@ export function ItemCount({
           "tabular-nums",
           badge
             ? cn(
-                // 14px line + 1px edge each side: a 16px pill that fits the
-                // 28px item without moving the label. h-4 keeps the icon
-                // alone at that height, so a count arriving keeps the height.
-                "inline-flex h-4 min-w-4 items-center justify-center gap-0.5 rounded-full border font-medium text-2xs leading-[14px]",
-                count === undefined ? "px-px" : "px-1.5",
+                "inline-flex items-center justify-center rounded-full border font-medium text-2xs",
+                // 18px with a 14px line and a 1px edge each side fits the
+                // 32px sidebar row without moving it. The danger pill keeps
+                // its icon, 16px high, so the two tones differ without colour.
+                tone === "danger"
+                  ? cn(
+                      "h-4 min-w-4 gap-0.5 leading-[14px]",
+                      count === undefined ? "px-px" : "px-1.5",
+                    )
+                  : "h-4.5 min-w-4.5 px-1.25 leading-none",
                 BADGE[tone],
               )
             : "text-caption text-subtle-foreground",

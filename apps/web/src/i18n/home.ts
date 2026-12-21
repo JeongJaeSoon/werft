@@ -12,6 +12,13 @@ export const homeKo = {
   "home.checklist.agent": "에이전트 준비하기",
   "home.checklist.agentHint":
     "모델 연결과 모델을 골라 저장하면 첫 설정이 만들어져 준비됩니다.",
+  "home.checklist.slack": "Slack 앱 연결하기",
+  "home.checklist.slackHint": "에이전트의 Slack 탭에서 앱을 설치합니다.",
+  "home.checklist.github": "GitHub App 연결하기",
+  "home.checklist.githubHint":
+    "건너뛸 수 있습니다. 건너뛰면 에이전트가 저장소를 읽지 못합니다.",
+  "home.checklist.toGitHub": "GitHub 연동",
+  "home.checklist.skip": "건너뛰기",
   "home.checklist.session": "첫 세션 확인하기",
   "home.checklist.sessionHint": "API로 시작한 세션이 목록에 보입니다.",
   "home.checklist.unknown": "확인할 수 없음",
@@ -61,7 +68,7 @@ export const homeKo = {
   "home.glance.progressTitle": "진행 상황",
   "home.glance.now": "지금",
   "home.glance.openNote": "열려 있는 세션",
-  "home.glance.running": "작업 중",
+  "home.glance.running": "진행 중",
   "home.glance.idle": "쉬는 중",
   "home.glance.toSessions": "세션 보기",
   "home.glance.accounts": "연동 계정",
@@ -91,6 +98,7 @@ export const homeKo = {
   "home.todo.cta.home_unset": "홈 채널 고르기",
   "home.todo.cta.channel_pending": "채널 승인",
   "home.todo.cta.managing_channel_unset": "관리 채널 고르기",
+  "home.todo.cta.managing_channel_invite_needed": "초대 방법 보기",
   "home.todo.cta.unknown": "Slack 탭 열기",
   "home.todo.cta.parked": "요청 보기",
   "home.todo.parked": "승인을 기다리며 멈춘 세션 {count}개",
@@ -105,6 +113,8 @@ export const homeKo = {
     "승인 전에는 그 채널에서 답하지 않습니다.",
   "home.todo.effect.managing_channel_unset":
     "담당 팀의 관리 채널을 정하면 게시 안내를 올릴 수 있습니다",
+  "home.todo.effect.managing_channel_invite_needed":
+    "관리 채널에 앱이 들어가 있지 않습니다. 그 채널에서 /invite @{agent} 하면 게시 안내가 올라갑니다",
   "home.todo.effect.unknown": "에이전트의 Slack 탭에서 상태를 확인하세요",
   "home.requests.title": "답이 필요한 요청",
   "home.requests.all": "전체 보기",
@@ -132,6 +142,13 @@ export const homeEn: Record<keyof typeof homeKo, string> = {
   "home.checklist.agent": "Set up an agent",
   "home.checklist.agentHint":
     "Ready once you choose a model connection and model and save, which makes the first settings.",
+  "home.checklist.slack": "Connect a Slack app",
+  "home.checklist.slackHint": "Install the app from an agent's Slack tab.",
+  "home.checklist.github": "Connect the GitHub App",
+  "home.checklist.githubHint":
+    "You can skip this. Without it, agents can't read repositories.",
+  "home.checklist.toGitHub": "GitHub integration",
+  "home.checklist.skip": "Skip",
   "home.checklist.session": "Check for the first session",
   "home.checklist.sessionHint": "Sessions started via the API show up here.",
   "home.checklist.unknown": "Unknown",
@@ -182,7 +199,7 @@ export const homeEn: Record<keyof typeof homeKo, string> = {
   "home.glance.progressTitle": "Progress",
   "home.glance.now": "Now",
   "home.glance.openNote": "Open sessions",
-  "home.glance.running": "Working",
+  "home.glance.running": "In progress",
   "home.glance.idle": "Idle",
   "home.glance.toSessions": "View sessions",
   "home.glance.accounts": "Linked accounts",
@@ -213,6 +230,7 @@ export const homeEn: Record<keyof typeof homeKo, string> = {
   "home.todo.cta.home_unset": "Choose home channel",
   "home.todo.cta.channel_pending": "Approve channel",
   "home.todo.cta.managing_channel_unset": "Choose managing channel",
+  "home.todo.cta.managing_channel_invite_needed": "See how to invite",
   "home.todo.cta.unknown": "Open Slack tab",
   "home.todo.cta.parked": "View requests",
   "home.todo.parked": "{count} sessions paused, waiting for approval",
@@ -229,6 +247,8 @@ export const homeEn: Record<keyof typeof homeKo, string> = {
     "It won't answer in that channel until approved.",
   "home.todo.effect.managing_channel_unset":
     "Pick the responsible team's managing channel so the publication notice can go out",
+  "home.todo.effect.managing_channel_invite_needed":
+    "The app is not in the managing channel. Run /invite @{agent} there and the publication notice goes out",
   "home.todo.effect.unknown": "Check the state on the agent's Slack tab",
   "home.requests.title": "Requests waiting on you",
   "home.requests.all": "View all",
@@ -249,13 +269,21 @@ export const homeJa: Record<keyof typeof homeKo, string> = {
   "home.intro.requester":
     "{name} さんが開始した、または共有されたセッションをもとに表示しています。",
   "home.checklist.title": "はじめに",
-  "home.checklist.admin": "アドミンアカウントを作成",
+  "home.checklist.admin": "管理者アカウントを作成",
   "home.checklist.adminHint": "ワークスペースを作成したアカウントです。",
   "home.checklist.invite": "メンバーを招待",
   "home.checklist.inviteHint": "メンバー画面で招待リンクを作成します。",
   "home.checklist.agent": "エージェントを準備",
   "home.checklist.agentHint":
     "モデル接続とモデルを選んで保存すると最初の設定が作成され、準備完了です。",
+  "home.checklist.slack": "Slack アプリを接続",
+  "home.checklist.slackHint":
+    "エージェントの Slack タブでアプリをインストールします。",
+  "home.checklist.github": "GitHub App を接続",
+  "home.checklist.githubHint":
+    "スキップできます。スキップすると、エージェントはリポジトリを読めません。",
+  "home.checklist.toGitHub": "GitHub 連携",
+  "home.checklist.skip": "スキップ",
   "home.checklist.session": "最初のセッションを確認",
   "home.checklist.sessionHint":
     "API で開始したセッションが一覧に表示されます。",
@@ -272,7 +300,7 @@ export const homeJa: Record<keyof typeof homeKo, string> = {
   "home.overview.installationSessionsNote": "インストール全体のセッション",
   "home.overview.agents": "エージェント",
   "home.overview.agentsNote": "有効 {active} · 下書き {draft}",
-  "home.overview.agentsWithheld": "全件はアドミンのみ表示できます",
+  "home.overview.agentsWithheld": "全件は管理者のみ表示できます",
   "home.recent.title": "最近のセッション",
   "home.glance.installation":
     "インストール全体 · インストール運用担当者のみ閲覧可",
@@ -307,7 +335,7 @@ export const homeJa: Record<keyof typeof homeKo, string> = {
   "home.glance.progressTitle": "進行状況",
   "home.glance.now": "いま",
   "home.glance.openNote": "開いているセッション",
-  "home.glance.running": "作業中",
+  "home.glance.running": "進行中",
   "home.glance.idle": "入力待ち",
   "home.glance.toSessions": "セッションを見る",
   "home.glance.accounts": "連携アカウント",
@@ -338,6 +366,7 @@ export const homeJa: Record<keyof typeof homeKo, string> = {
   "home.todo.cta.home_unset": "ホームチャンネルを選ぶ",
   "home.todo.cta.channel_pending": "チャンネルを承認",
   "home.todo.cta.managing_channel_unset": "管理チャンネルを選ぶ",
+  "home.todo.cta.managing_channel_invite_needed": "招待方法を見る",
   "home.todo.cta.unknown": "Slack タブを開く",
   "home.todo.cta.parked": "リクエストを見る",
   "home.todo.parked": "承認待ちで停止中のセッション {count} 件",
@@ -354,6 +383,8 @@ export const homeJa: Record<keyof typeof homeKo, string> = {
     "承認するまでそのチャンネルでは応答しません。",
   "home.todo.effect.managing_channel_unset":
     "担当チームの管理チャンネルを選ぶと、公開のお知らせを投稿できます",
+  "home.todo.effect.managing_channel_invite_needed":
+    "管理チャンネルにアプリが入っていません。そのチャンネルで /invite @{agent} を実行すると、公開のお知らせが投稿されます",
   "home.todo.effect.unknown":
     "エージェントの Slack タブで状態を確認してください",
   "home.requests.title": "対応が必要なリクエスト",
