@@ -58,4 +58,4 @@ fields @timestamp, srcaddr, srcids.instance, query_name, query_type
 | limit 100
 ```
 
-クラスタ DNS を経由した問い合わせは CoreDNS のアドレスで残るため、flow log で worker アドレスから `53` 番ポートへの接続も確認します。egress proxy が受けた接続は `kubectl -n werft logs -l app.kubernetes.io/component=egress-proxy --prefix --tail=-1 --since=24h` の `Egress allowed` と `Egress denied` の行に残ります。
+クラスタ DNS を経由した問い合わせは CoreDNS のアドレスで残るため、flow log で worker アドレスから `53` 番ポートへの接続も確認します。egress proxy が受けた接続は `kubectl -n werft logs -l app.kubernetes.io/component=egress-proxy --prefix --tail=-1 --since=24h` の `Egress allowed` と `Egress denied` の行に残ります。より前の接続を見るには `--since` の期間を延ばします。

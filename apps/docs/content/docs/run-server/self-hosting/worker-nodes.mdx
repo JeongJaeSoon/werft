@@ -58,4 +58,4 @@ fields @timestamp, srcaddr, srcids.instance, query_name, query_type
 | limit 100
 ```
 
-클러스터 DNS를 거친 질의는 CoreDNS의 주소로 남으므로, flow log에서 worker 주소의 `53` 포트 연결도 본다. egress proxy가 받은 연결은 `kubectl -n werft logs -l app.kubernetes.io/component=egress-proxy --prefix --tail=-1 --since=24h`의 `Egress allowed`와 `Egress denied` 줄에 남는다.
+클러스터 DNS를 거친 질의는 CoreDNS의 주소로 남으므로, flow log에서 worker 주소의 `53` 포트 연결도 본다. egress proxy가 받은 연결은 `kubectl -n werft logs -l app.kubernetes.io/component=egress-proxy --prefix --tail=-1 --since=24h`의 `Egress allowed`와 `Egress denied` 줄에 남는다. 더 오래 전 연결을 보려면 `--since` 기간을 늘린다.

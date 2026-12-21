@@ -58,4 +58,4 @@ fields @timestamp, srcaddr, srcids.instance, query_name, query_type
 | limit 100
 ```
 
-A query that went through cluster DNS is recorded with the CoreDNS address, so also check the flow log for connections from worker addresses to port `53`. Connections the egress proxy received are in the `Egress allowed` and `Egress denied` lines of `kubectl -n werft logs -l app.kubernetes.io/component=egress-proxy --prefix --tail=-1 --since=24h`.
+A query that went through cluster DNS is recorded with the CoreDNS address, so also check the flow log for connections from worker addresses to port `53`. Connections the egress proxy received are in the `Egress allowed` and `Egress denied` lines of `kubectl -n werft logs -l app.kubernetes.io/component=egress-proxy --prefix --tail=-1 --since=24h`. To see older connections, increase the `--since` period.
