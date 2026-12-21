@@ -1143,7 +1143,7 @@ export function createAgentService(deps: {
       caller: Caller,
       request: CreateAgentRequest,
     ): Promise<SaveAgentResponse> {
-      // Any member may; the store makes them the agent's admin.
+      // The store makes the creator the agent's admin.
       const userId = await onWorkspace(caller, "agent.create");
       assertCardWritable(request.card);
       const card = request.card;

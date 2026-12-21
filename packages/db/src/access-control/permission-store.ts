@@ -46,17 +46,18 @@ export async function lockPermissionRevision(
     .for(mode);
 }
 
-/** Check a person's input after the session lock, before any agent or team lock. */
-export async function lockSubmitPermission(
+/** Recheck a write after any session lock, before locking an agent or team. */
+export async function lockWritePermission(
   tx: Database,
   workspaceId: string | null | undefined,
   userId: string | null,
+  action: "agent.create" | "session.submit",
 ) {
   if (!workspaceId || !userId) return true;
   await lockPermissionRevision(tx, workspaceId, "share");
   return (
     permissionEffect(
-      "session.submit",
+      action,
       await readPermissionSources(tx, workspaceId, userId),
     ) !== "deny"
   );

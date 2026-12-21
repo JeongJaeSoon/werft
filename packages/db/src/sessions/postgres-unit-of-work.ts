@@ -97,8 +97,8 @@ import {
   lockPreviewManager,
   lockRequester,
   lockSessionReach,
-  lockSubmitPermission,
   lockUnboundRefs,
+  lockWritePermission,
   NO_REQUESTER,
   pinnedLimitOf,
   type Requester,
@@ -483,7 +483,14 @@ export function createPostgresSessionUnitOfWork(
         }
         // Keys from before workspaces have no settings.
         const workspaceId = input.principal.actor?.workspaceId;
-        if (!(await lockSubmitPermission(tx, workspaceId, requester.userId))) {
+        if (
+          !(await lockWritePermission(
+            tx,
+            workspaceId,
+            requester.userId,
+            "session.submit",
+          ))
+        ) {
           return { outcome: "actor_inactive" };
         }
         let usage: UsageDecision | null = null;
@@ -912,10 +919,11 @@ export function createPostgresSessionUnitOfWork(
         }
         if (
           !(await keyReaches(tx, requester, session.agentReleaseId)) ||
-          !(await lockSubmitPermission(
+          !(await lockWritePermission(
             tx,
             session.workspaceId,
             requester.userId,
+            "session.submit",
           ))
         ) {
           return { outcome: "actor_inactive" };

@@ -50,6 +50,7 @@ import {
   lockAgentKeyIssue,
   lockedRole,
   lockTeamsForRule,
+  lockWritePermission,
   managingTeamAllowed,
   ownerlessNow,
   revokeAgentIdentities,
@@ -762,7 +763,17 @@ export function createPostgresAgentStore(db: Database): AgentStore {
           return { outcome: "actor_inactive" };
         }
         const role = await lockedRole(tx, input.workspaceId, input.createdBy);
-        if (role === null) return { outcome: "actor_inactive" };
+        if (
+          role === null ||
+          !(await lockWritePermission(
+            tx,
+            input.workspaceId,
+            input.createdBy,
+            "agent.create",
+          ))
+        ) {
+          return { outcome: "actor_inactive" };
+        }
         // Locked as the managing-team rule's trigger locks it, before
         // managingTeamAllowed share-locks it (a second, stronger lock would
         // deadlock two creations on one team). A removal of its last active

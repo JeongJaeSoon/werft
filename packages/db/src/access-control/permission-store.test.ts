@@ -1,6 +1,9 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import type { PGlite } from "@electric-sql/pglite";
-import type { PermissionPolicySnapshot } from "@werft-ai/contracts";
+import {
+  agentCardRequestSchema,
+  type PermissionPolicySnapshot,
+} from "@werft-ai/contracts";
 import {
   callerFor,
   createAuthorizationPolicy,
@@ -10,6 +13,7 @@ import {
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
+import { createPostgresAgentStore } from "../index.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import {
@@ -129,6 +133,40 @@ test("the first revision preserves memberships, records one change and refuses a
   expect(cleared.revision).toBe(2);
   expect(await store.sources(workspaceId, userId)).toEqual([]);
   expect(await db.select().from(workspacePermissionPolicies)).toHaveLength(2);
+});
+
+test("a manager denied agent creation between authorization and insert cannot take ownership", async () => {
+  await service.replace(manager, {
+    revision: 0,
+    policy: {
+      ...emptyPermissionPolicy(workspaceId),
+      assignments: [
+        {
+          target: { kind: "user", id: managerId },
+          roles: [],
+          groups: [],
+          permissions: [{ action: "agent.create", effect: "deny" }],
+        },
+      ],
+    },
+  });
+  const result = await createPostgresAgentStore(db).create({
+    principal: manager,
+    workspaceId,
+    createdBy: managerId,
+    slug: "late",
+    name: "Late",
+    managingTeam: { id: teamId, managerRoles: ["admin"] },
+    card: agentCardRequestSchema.parse({
+      role: "Test",
+      instructions: "Test",
+      model: "claude-sonnet-5",
+      capabilities: { tools: [], mcp: null, forbidden: [] },
+    }),
+    contentSha256: "a".repeat(64),
+  });
+  expect(result.outcome).toBe("actor_inactive");
+  expect(await db.select().from(schema.agents)).toHaveLength(0);
 });
 
 test("a team change affects the next read without changing the policy or another workspace", async () => {
