@@ -229,6 +229,7 @@ bun run check:fast
 - 타입을 바꿨으면 `bun run typecheck`도 돌린다(CI에서 약 5분. tsc를 CPU 수만큼씩만 동시에 돌려 러너 메모리 안에서 끝난다). 묶음에는 넣지 않았다. CI 밖에서는 동시에 3개만 돌린다(`CI` 변수가 있으면 CPU 수, `--jobs`로 덮어쓴다).
 - 로컬은 `bun run typecheck:changed`와 `bun run test:changed`, 전체는 CI다. origin/main과의 merge-base 대비 바뀐 패키지만 돈다. typecheck는 그 패키지에 의존하는 패키지와 `root`·`tests`까지, test는 바뀐 패키지(와 `tests/`, `examples/`)만 돌고 `*.integration.test.ts`는 CI에 맡긴다. 루트의 `tsconfig*.json`, 루트 `package.json`, `bun.lock`이 바뀌면 전체로 돈다(패키지 안의 `tsconfig.json`은 그 패키지만 고른다). `scripts/`나 `.github/scripts/`만 바뀌면 typecheck는 `root`·`tests`를 돌지만 test는 아무것도 부르지 않는다. origin/main이 없으면 `git fetch origin main`을 안내하고 2로 끝난다.
 - `bun run lint`는 진단을 20개까지만 보인다. warning이 그보다 많아서, 실패해도 error의 위치가 "Diagnostics not shown"에 묻힌다. 묶음은 error만 보이게 돌린다.
+- PR을 열기 전에는 commit한 뒤 `bun scripts/pre-pr.ts`를 돌린다. `origin/main`을 받고, 바뀐 패키지 시험, lint, baseline ratchet, 바뀐 시험 파일이 도는 integration 잡, main 병합 충돌, migration을 바꿨으면 `db:restack --check`를 차례로 보고, 처음 실패한 단계에서 1로 끝난다.
 - 로컬의 typecheck, lint, 시험 전체는 `bun run check`다.
 
 ## 규칙
