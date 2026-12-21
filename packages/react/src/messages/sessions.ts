@@ -55,6 +55,7 @@ export const sessionsKo = {
   "session.channel.web": "웹 콘솔",
   "session.channel.api": "API",
   "session.channel.slack": "Slack",
+  "session.channel.slackNamed": "Slack #{name}",
   "session.slackLink": "Slack에서 보기",
   "session.slackLink.newTab": "(새 탭에서 열림)",
   "session.notFound":
@@ -86,7 +87,6 @@ export const sessionsKo = {
   "session.pending": "답변 대기 요청",
   "session.steps.title": "단계",
   "session.steps.progress": "단계 {current}/{total}",
-  "session.steps.count": "단계 {total}개",
   "session.steps.step": "{number}단계",
   "session.steps.state.queued": "대기 중",
   "session.steps.state.running": "진행 중",
@@ -511,6 +511,7 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
   "session.channel.web": "Web console",
   "session.channel.api": "API",
   "session.channel.slack": "Slack",
+  "session.channel.slackNamed": "Slack #{name}",
   "session.slackLink": "View in Slack",
   "session.slackLink.newTab": "(opens in a new tab)",
   "session.notFound":
@@ -546,7 +547,6 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
   "session.pending": "Requests waiting for an answer",
   "session.steps.title": "Steps",
   "session.steps.progress": "Step {current}/{total}",
-  "session.steps.count": "{total} steps",
   "session.steps.step": "Step {number}",
   "session.steps.state.queued": "Queued",
   "session.steps.state.running": "In progress",
@@ -981,6 +981,7 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
   "session.channel.web": "Webコンソール",
   "session.channel.api": "API",
   "session.channel.slack": "Slack",
+  "session.channel.slackNamed": "Slack #{name}",
   "session.slackLink": "Slack で表示",
   "session.slackLink.newTab": "(新しいタブで開きます)",
   "session.notFound":
@@ -1015,7 +1016,6 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
   "session.pending": "回答待ちのリクエスト",
   "session.steps.title": "ステップ",
   "session.steps.progress": "ステップ {current}/{total}",
-  "session.steps.count": "ステップ {total}件",
   "session.steps.step": "ステップ{number}",
   "session.steps.state.queued": "待機中",
   "session.steps.state.running": "進行中",

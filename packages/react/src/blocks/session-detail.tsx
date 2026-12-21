@@ -23,6 +23,7 @@ import {
   DetailPanelTrigger,
   formatTimestamp,
   PageFrame,
+  PhoneHeaderButton,
   Tabs,
   TabsContent,
   TabsList,
@@ -39,6 +40,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { createPortal } from "react-dom";
 import {
   OPERATIONS_MESSAGES,
   SessionStatusLabel,
@@ -107,11 +109,10 @@ export interface SessionDetailProps extends SessionActionProps {
   /** A tab was picked; without it the block keeps the choice itself. */
   readonly onTabChange?: ((tab: SessionDetailTab) => void) | undefined;
   /**
-   * Drawn at the chat's end with the requests waiting for an answer, for
-   * work that arrives after a turn ends and has no event of its own, such
-   * as a push waiting for approval.
+   * The phone's header line, where the side panel's button goes instead of
+   * beside the title; null or absent where there is none.
    */
-  readonly timelineExtra?: (session: SessionDetailData) => ReactNode;
+  readonly phoneHeaderSlot?: HTMLElement | null | undefined;
   /**
    * The host's notice under the header, such as a takeover a manager may
    * make. It is given undefined when the session is not found for the
@@ -162,15 +163,12 @@ export interface SessionOutputsSummary {
 }
 
 // The chat keeps the composer on screen: the frame takes the screen under
-// the shell's notice, and only the chat scrolls. Below md the shell's menu
-// line is above it too; from md there is no line across the top. min-content
-// lets a screen too short for that fall back to the page scroll. The side
-// panel scrolls inside itself. From md the frame keeps a page's 64px under the
-// composer and runs that much past the screen, so the composer meets the
-// screen's end and the 64px shows only once the page is scrolled to its end;
-// below md nothing is under it.
+// the shell's notice, and only the chat scrolls; the page itself does not.
+// Below md the shell's menu line is above it too; from md there is no line
+// across the top. min-content lets a screen too short for that fall back to
+// the page scroll. The side panel scrolls inside itself.
 const CHAT_FRAME =
-  "h-[calc(100dvh-var(--werft-layout-mobile-header-height)-var(--werft-shell-notice-h))] min-h-min pb-0 md:h-[calc(100dvh-var(--werft-shell-notice-h)+var(--werft-space-page-bottom))] [&>[data-slot=page-frame-body]]:min-h-0";
+  "h-[calc(100dvh-var(--werft-layout-mobile-header-height)-var(--werft-shell-notice-h))] min-h-min pb-0 md:h-[calc(100dvh-var(--werft-shell-notice-h))] md:pb-0 [&>[data-slot=page-frame-body]]:min-h-0";
 
 /**
  * When the cleanup of unused sessions hid it: the API says so on the 404, and
@@ -195,7 +193,7 @@ export function SessionDetail({
   panel: panelSections,
   tab,
   onTabChange,
-  timelineExtra,
+  phoneHeaderSlot,
   notice,
   noApproverAction,
   shareAction,
@@ -427,7 +425,6 @@ export function SessionDetail({
               <>
                 {waiting}
                 <ClosedRequests items={pending.data?.cancelled} />
-                {timelineExtra?.(detail)}
               </>
             }
           />
@@ -634,7 +631,9 @@ export function SessionDetail({
           <div className="flex min-w-0 flex-col">
             {breadcrumb}
             <h1 className="m-0 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 font-medium text-title">
-              <span className="flex min-w-0 items-center gap-3">
+              {/* On a phone the header line already says the title: the
+                  status comes first under it, as the design draws it. */}
+              <span className="flex min-w-0 items-center gap-3 max-md:sr-only">
                 {detail.agent ? (
                   <Avatar
                     size="lg"
@@ -706,7 +705,10 @@ export function SessionDetail({
               viewerUserId={viewerUserId}
             />
           </div>
-          <DetailPanelTrigger asChild={true}>
+          <DetailPanelTrigger
+            asChild={true}
+            className={phoneHeaderSlot ? "max-md:hidden" : undefined}
+          >
             <Button
               type="button"
               variant="ghost"
@@ -717,6 +719,19 @@ export function SessionDetail({
               <PanelRight strokeWidth={1.5} aria-hidden="true" />
             </Button>
           </DetailPanelTrigger>
+          {phoneHeaderSlot
+            ? createPortal(
+                <DetailPanelTrigger asChild={true}>
+                  <PhoneHeaderButton
+                    aria-label={t("session.panel.open")}
+                    title={t("session.panel.open")}
+                  >
+                    <PanelRight aria-hidden="true" />
+                  </PhoneHeaderButton>
+                </DetailPanelTrigger>,
+                phoneHeaderSlot,
+              )
+            : null}
         </header>
         <div className="mt-4 flex min-w-0 flex-col gap-2 empty:hidden">
           {notice?.(detail)}

@@ -39,7 +39,7 @@ import type {
   SessionEventFrame,
 } from "../sessions.ts";
 import { cutOffReasonWords } from "./session-steps.ts";
-import { SlackMessageLink } from "./slack-message-link.tsx";
+import { SlackSource } from "./slack-message-link.tsx";
 import { useBlockText } from "./text.ts";
 
 /** One line of the chat, in the order it happened. */
@@ -741,16 +741,16 @@ export function SessionChat({
                   }
                   time={time(item.at)}
                   source={
-                    <>
-                      {!mine(item.turn) && item.turn.channel ? (
-                        <span className="text-muted-foreground">
-                          {t(`session.channel.${item.turn.channel}`)}
-                        </span>
-                      ) : null}
-                      {item.turn.slack_permalink ? (
-                        <SlackMessageLink href={item.turn.slack_permalink} />
-                      ) : null}
-                    </>
+                    item.turn.channel === "slack" ? (
+                      <SlackSource
+                        channel={item.turn.slack_channel}
+                        permalink={item.turn.slack_permalink}
+                      />
+                    ) : !mine(item.turn) && item.turn.channel ? (
+                      <span className="text-muted-foreground">
+                        {t(`session.channel.${item.turn.channel}`)}
+                      </span>
+                    ) : null
                   }
                 >
                   {item.turn.source_deleted_at ? (

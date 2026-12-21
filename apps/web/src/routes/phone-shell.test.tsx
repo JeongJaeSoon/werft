@@ -206,6 +206,44 @@ describe("the phone's header line", () => {
     expect(main().className).not.toContain(H1_HIDDEN);
   });
 
+  test("a session puts its side panel's button on the line before [New conversation], and under the line goes straight to its status", async () => {
+    const summary = workSession("결제 오류 살피기", "idle");
+    renderAt(`/sessions/${summary.id}`, {
+      ...signedIn,
+      [`GET /v1/sessions/${summary.id}`]: () =>
+        json(200, workSessionDetail(summary)),
+    });
+    const line = await header();
+    const opener = await within(line).findByRole("button", {
+      name: "옆 칸 열기",
+    });
+    const start = within(line).getByRole("link", { name: "새 대화" });
+    expect(
+      opener.compareDocumentPosition(start) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    // The page's own button gives way to the line's below md.
+    const heading = await screen.findByRole("heading", { level: 1 });
+    const pageHead = heading.closest("header") as HTMLElement;
+    const pageOpener = within(pageHead).getByRole("button", {
+      name: "옆 칸 열기",
+    });
+    expect(pageOpener.className.split(" ")).toContain("max-md:hidden");
+    // The line says the title: the avatar and the big title stay for screen
+    // readers only, and the status is the first thing seen under the line.
+    const titled = within(heading).getByText("결제 오류 살피기");
+    expect(titled.closest(".max-md\\:sr-only")?.contains(titled) ?? false).toBe(
+      true,
+    );
+    expect(
+      heading.querySelector("[data-axis]")?.closest(".max-md\\:sr-only"),
+    ).toBeNull();
+    // The line's button opens the panel as a sheet.
+    await (await setupUser()).click(opener);
+    expect(
+      await screen.findByRole("dialog", { name: "세션 정보" }),
+    ).toBeTruthy();
+  });
+
   test("the line asks for nothing: it reads the cache the screen's own read fills", async () => {
     const summary = workSession("캐시만 읽는 세션", "idle");
     const { services } = renderAt(`/sessions/${summary.id}`, {

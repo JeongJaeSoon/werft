@@ -7,10 +7,12 @@ import type {
 import {
   Badge,
   Button,
+  formatTableDateTime,
   type KeyValueItem,
   KeyValueList,
   TableTime,
   Text,
+  type TimestampLocale,
 } from "@werft-ai/ui";
 import { ChevronRight, Copy, Globe, KeyRound, UsersRound } from "lucide-react";
 import {
@@ -28,7 +30,7 @@ import { useAgentOpenable } from "../sessions.ts";
 import { focusLost } from "./session-actions.tsx";
 import { HEAD_LINK, SessionRename, useForkParts } from "./session-forks.tsx";
 import { SlackMark } from "./slack-mark.tsx";
-import { SlackMessageLink } from "./slack-message-link.tsx";
+import { SlackMessageLink, slackChannelWords } from "./slack-message-link.tsx";
 import { type BlockText, useBlockText } from "./text.ts";
 
 /** Each surface's mark, by the words that name it. */
@@ -116,11 +118,11 @@ export function SessionHeadLine({
       node: (
         <>
           {t("session.head.from", {
-            channel: t(`session.channel.${channel}`),
+            channel:
+              channel === "slack"
+                ? slackChannelWords(t, session.slack_channel)
+                : t(`session.channel.${channel}`),
           })}
-          {session.slack_permalink ? (
-            <SlackMessageLink href={session.slack_permalink} />
-          ) : null}
         </>
       ),
     });
@@ -256,7 +258,9 @@ export function SessionInfo({
       value: channel ? (
         <span className="inline-flex min-w-0 items-center gap-1.5">
           {ChannelIcon ? <ChannelIcon className="size-3.5 shrink-0" /> : null}
-          {t(`session.channel.${channel}`)}
+          {channel === "slack"
+            ? slackChannelWords(t, session.slack_channel)
+            : t(`session.channel.${channel}`)}
           {session.slack_permalink ? (
             <SlackMessageLink href={session.slack_permalink} />
           ) : null}
@@ -302,6 +306,7 @@ export function SessionInfo({
       ),
     },
     { id: "cost", label: t("session.info.cost"), value: cost ?? none },
+    ...retention(session, t, locale),
   ];
   const list = (
     <KeyValueList
@@ -329,6 +334,34 @@ export function SessionInfo({
       </Text>
     </>
   );
+}
+
+/**
+ * Until when a closed session's workspace is kept: a details row, none once
+ * it is not kept or the time has passed.
+ */
+function retention(
+  session: SessionDetailData,
+  t: BlockText,
+  locale: TimestampLocale,
+): KeyValueItem[] {
+  const until = session.workspace_retained_until;
+  if (
+    session.admission_state !== "closed" ||
+    !until ||
+    Date.parse(until) <= Date.now()
+  ) {
+    return [];
+  }
+  return [
+    {
+      id: "retained",
+      label: t("session.info.retained"),
+      value: t("session.info.retainedUntil", {
+        at: formatTableDateTime(until, locale),
+      }),
+    },
+  ];
 }
 
 /** Null for a scope this build does not know, which may reach fewer people than the workspace. */

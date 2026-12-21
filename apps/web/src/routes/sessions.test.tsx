@@ -3127,8 +3127,9 @@ describe("session detail", () => {
     const first = await asked("첫 지시");
     expect(first?.getAttribute("data-side")).toBe("self");
     expect(first?.textContent).toContain("김민아");
+    // Headed by where it came from, the words opening the Slack message.
     const fromSlack = within(first as HTMLElement).getByRole("link", {
-      name: "Slack에서 보기 (새 탭에서 열림)",
+      name: "Slack (새 탭에서 열림)",
     });
     expect(fromSlack.getAttribute("href")).toBe(SLACK_PERMALINK);
     expect(fromSlack.getAttribute("target")).toBe("_blank");
@@ -5850,7 +5851,7 @@ describe("세션 상세 레이아웃", () => {
     ["결과물", ""],
     ["상세", "?tab=info"],
   ] as const)(
-    "%s 탭: 대화 틀만 화면 높이를 쓰고, 768부터는 맨 위 줄 높이를 빼지 않으며 아래 64를 화면 밖에 둔다",
+    "%s 탭: 대화 틀만 화면 높이를 쓰고, 768부터는 맨 위 줄 높이를 빼지 않으며 화면 밖으로 넘지 않는다",
     async (_, search) => {
       // The chat is always in the middle, whatever tab the panel holds.
       renderAt(`/sessions/${SESSION_ID}${search}`, detailRoutes);
@@ -5860,19 +5861,15 @@ describe("세션 상세 레이아웃", () => {
       // Below md the phone's header line is still above the chat.
       const narrow =
         "h-[calc(100dvh-var(--werft-layout-mobile-header-height)-var(--werft-shell-notice-h))]";
-      // From md the frame runs the page's bottom 64 past the screen, so the
-      // composer meets the screen's end until the page is scrolled down.
-      const wide =
-        "md:h-[calc(100dvh-var(--werft-shell-notice-h)+var(--werft-space-page-bottom))]";
+      // From md the frame is the screen under the shell's notice and no
+      // more: only the chat scrolls, never the page.
+      const wide = "md:h-[calc(100dvh-var(--werft-shell-notice-h))]";
       expect(classes.includes(narrow)).toBe(true);
       expect(classes.includes(wide)).toBe(true);
-      // Nothing under the composer on a phone.
+      // Nothing under the composer, on a phone or wider.
       expect(classes.includes("pb-0")).toBe(true);
-      // The page leaves its 64px under the end.
-      expect(classes.includes("md:pb-[var(--werft-space-page-bottom)]")).toBe(
-        true,
-      );
-      expect(classes.some((name) => /^md:pb-\d/.test(name))).toBe(false);
+      expect(classes.includes("md:pb-0")).toBe(true);
+      expect(classes.some((name) => /^md:pb-[^0]/.test(name))).toBe(false);
       const composer = screen.getByRole("textbox", {
         name: "다음 지시",
         hidden: true,
@@ -5927,7 +5924,7 @@ describe("세션 상세 레이아웃", () => {
     expect(outcome.classList.contains("min-w-full")).toBe(true);
   });
 
-  test("머리 한 줄은 에이전트, 요청한 사람, 시작한 곳과 Slack 링크를 가운뎃점으로 잇는다", async () => {
+  test("머리 한 줄은 에이전트, 요청한 사람, 시작한 곳을 가운뎃점으로 잇고, Slack 링크는 상세 탭에 둔다", async () => {
     renderAt(`/sessions/${SESSION_ID}`, {
       ...detailRoutes,
       [`GET /v1/sessions/${SESSION_ID}`]: () =>
@@ -5944,7 +5941,7 @@ describe("세션 상세 레이아웃", () => {
       expect(headParts(meta)).toEqual([
         "에이전트 코드 리뷰",
         "요청 Demo Owner",
-        "Slack에서 시작Slack에서 보기(새 탭에서 열림)",
+        "Slack에서 시작",
       ]),
     );
     expect(
@@ -5952,9 +5949,11 @@ describe("세션 상세 레이아웃", () => {
         (dot) => dot.textContent,
       ),
     ).toEqual(["·", "·"]);
+    expect(within(meta).queryByRole("link", { name: /Slack/ })).toBeNull();
+    const info = await sessionInfo();
     expect(
-      within(meta)
-        .getByRole("link", { name: /Slack에서 보기/ })
+      within(info)
+        .getByRole("link", { name: /Slack에서 보기/, hidden: true })
         .getAttribute("href"),
     ).toBe(SLACK_PERMALINK);
     // The head names no channel, id or start time: the details tab does.
@@ -6282,6 +6281,8 @@ describe("세션 상세 레이아웃", () => {
   });
   /** Every list the outputs tab counts, answered for one session. */
   const outputsRoutes = (id: string, pulls: number, refusals: number) => ({
+    [`GET /v1/sessions/${id}/push-requests`]: () =>
+      json(200, { items: [], intents: [] }),
     [`GET /v1/sessions/${id}/outcomes`]: () =>
       json(200, { items: Array.from({ length: pulls }, (_, n) => pull(n)) }),
     [`GET /v1/sessions/${id}/achievements`]: () =>
@@ -7391,34 +7392,38 @@ describe("session steps", () => {
 
   test.each([
     ["a running step", ["completed", "running"], "단계 2/2"],
-    ["finished steps only", ["completed", "failed"], "단계 2개"],
-  ] as const)("the progress line over %s", async (_, statuses, said) => {
-    const current = statuses[1] === "running" ? "2" : null;
-    renderAt(`/sessions/${SESSION_ID}`, {
-      ...detailRoutes,
-      [`GET /v1/sessions/${SESSION_ID}`]: () =>
-        json(200, {
-          ...detail,
-          status: current ? "running" : "idle",
-          current_turn_id: current,
-          pending_request_count: 0,
-          attention: null,
-        }),
-      [`GET /v1/sessions/${SESSION_ID}/pending-requests`]: () =>
-        json(200, { answerable: true, items: [] }),
-      [`GET /v1/sessions/${SESSION_ID}/turns`]: () =>
-        json(200, {
-          items: statuses.map((status, index) =>
-            turn(String(index + 1), status),
-          ),
-          next_cursor: null,
-        }),
-    });
-    const progress = await sessionProgress();
-    await waitFor(() => expect(progress.textContent).toContain(said));
-    expect(within(progress).queryAllByRole("button")).toEqual([]);
-    expect(headStates(progress)).toEqual([]);
-  });
+    ["finished steps, one failed", ["completed", "failed"], "단계 1/2"],
+    ["finished steps, all done", ["completed", "completed"], "단계 2/2"],
+  ] as const)(
+    "the progress line counts steps as done over total: %s",
+    async (_, statuses, said) => {
+      const current = statuses[1] === "running" ? "2" : null;
+      renderAt(`/sessions/${SESSION_ID}`, {
+        ...detailRoutes,
+        [`GET /v1/sessions/${SESSION_ID}`]: () =>
+          json(200, {
+            ...detail,
+            status: current ? "running" : "idle",
+            current_turn_id: current,
+            pending_request_count: 0,
+            attention: null,
+          }),
+        [`GET /v1/sessions/${SESSION_ID}/pending-requests`]: () =>
+          json(200, { answerable: true, items: [] }),
+        [`GET /v1/sessions/${SESSION_ID}/turns`]: () =>
+          json(200, {
+            items: statuses.map((status, index) =>
+              turn(String(index + 1), status),
+            ),
+            next_cursor: null,
+          }),
+      });
+      const progress = await sessionProgress();
+      await waitFor(() => expect(progress.textContent).toContain(said));
+      expect(within(progress).queryAllByRole("button")).toEqual([]);
+      expect(headStates(progress)).toEqual([]);
+    },
+  );
 
   test("reads the turns again when they show a turn running that the session no longer runs", async () => {
     let turnReads = 0;
