@@ -1743,6 +1743,27 @@
         "endpoint_defaults": {}
       }
     },
+    "/v1/installation/settings/model-prices": {
+      "status": 200,
+      "json": {
+        "items": [
+          {"model":"hanbit/hanbit-internal-small","input":0.3,"output":1.2,"cache_read":null,"cache_write":null,"cache_write_long":null,"judge_only":false,"operator_connection":"anthropic","long_context":[],"speeds":{"fast":2.5},"us_multiplier":1.1,"max_prompt_tokens":null},
+          {"model":"claude-fable-5-2","input":8,"output":40,"cache_read":0.2,"cache_write":10,"cache_write_long":16,"judge_only":false,"operator_connection":null,"long_context":[],"speeds":{"fast":2},"us_multiplier":1.1,"max_prompt_tokens":null},
+          {"model":"claude-opus-5-5","input":4,"output":20,"cache_read":0.2,"cache_write":5,"cache_write_long":8,"judge_only":false,"operator_connection":null,"long_context":[],"speeds":{"fast":2},"us_multiplier":1.1,"max_prompt_tokens":null},
+          {"model":"claude-sonnet-5-5","input":2,"output":10,"cache_read":0.1,"cache_write":2.5,"cache_write_long":4,"judge_only":false,"operator_connection":null,"long_context":[],"speeds":{"fast":6},"us_multiplier":1.1,"max_prompt_tokens":null},
+          {"model":"claude-haiku-5-5","input":0.1,"output":0.5,"cache_read":0.01,"cache_write":0.125,"cache_write_long":0.2,"judge_only":false,"operator_connection":null,"long_context":[{"above_tokens":100000,"inclusive":false,"input":0.5,"output":2.5,"cache_read":0.05,"cache_write":0.625,"cache_write_long":1}],"speeds":{"fast":6},"us_multiplier":1.1,"max_prompt_tokens":null},
+          {"model":"claude-haiku-4-5","input":1,"output":5,"cache_read":0.1,"cache_write":1.25,"cache_write_long":2,"judge_only":false,"operator_connection":null,"long_context":[],"speeds":{"fast":6},"us_multiplier":null,"max_prompt_tokens":200000},
+          {"model":"gpt-6.2-sol","input":2,"output":10,"cache_read":0.1,"cache_write":2.5,"cache_write_long":5,"judge_only":false,"operator_connection":null,"long_context":[{"above_tokens":272000,"inclusive":false,"input":4,"output":15,"cache_read":0.2,"cache_write":5,"cache_write_long":10}],"speeds":{"fast":2,"ultrafast":6},"us_multiplier":null,"max_prompt_tokens":null},
+          {"model":"gpt-5.5","input":5,"output":30,"cache_read":0.5,"cache_write":6.25,"cache_write_long":12.5,"judge_only":false,"operator_connection":null,"long_context":[{"above_tokens":272000,"inclusive":false,"input":10,"output":45,"cache_read":1,"cache_write":12.5,"cache_write_long":25}],"speeds":{"fast":2.5},"us_multiplier":null,"max_prompt_tokens":null},
+          {"model":"anthropic.claude-haiku-5-5","input":0.11,"output":0.55,"cache_read":0.011,"cache_write":0.1375,"cache_write_long":0.22,"judge_only":false,"operator_connection":null,"long_context":[{"above_tokens":100000,"inclusive":false,"input":0.55,"output":2.75,"cache_read":0.055,"cache_write":0.6875,"cache_write_long":1.1}],"speeds":{"fast":2.5},"us_multiplier":1.1,"max_prompt_tokens":null},
+          {"model":"gemini/gemini-3.1-pro-preview","input":2,"output":12,"cache_read":0.2,"cache_write":null,"cache_write_long":null,"judge_only":false,"operator_connection":null,"long_context":[{"above_tokens":200000,"inclusive":false,"input":4,"output":18,"cache_read":0.4,"cache_write":null,"cache_write_long":null}],"speeds":{"fast":2.5},"us_multiplier":1.1,"max_prompt_tokens":null},
+          {"model":"gemini-2.5-flash","input":0.3,"output":2.5,"cache_read":0.03,"cache_write":null,"cache_write_long":null,"judge_only":false,"operator_connection":null,"long_context":[],"speeds":{"fast":2.5},"us_multiplier":1.1,"max_prompt_tokens":null},
+          {"model":"deepseek/deepseek-chat","input":0.28,"output":0.42,"cache_read":0.028,"cache_write":null,"cache_write_long":null,"judge_only":false,"operator_connection":null,"long_context":[],"speeds":{"fast":2.5},"us_multiplier":1.1,"max_prompt_tokens":null},
+          {"model":"azure_ai/Microsoft-Decision-1.1","input":0.042,"output":0,"cache_read":null,"cache_write":null,"cache_write_long":null,"judge_only":true,"operator_connection":null,"long_context":[],"speeds":{},"us_multiplier":null,"max_prompt_tokens":null}
+        ],
+        "web_search_usd": 0.01
+      }
+    },
     "/v1/agents/counts": {
       "status": 200,
       "json": {"counts":{"all":5,"administered":5,"active":4,"draft":1,"inactive":0,"ownerless":0,"slack_installed":4}}
