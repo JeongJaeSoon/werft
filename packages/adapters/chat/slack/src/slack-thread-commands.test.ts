@@ -28,7 +28,7 @@ describe("slackWorkStatus", () => {
           pause_reason: null,
           pending_request_count: pending,
           last_turn_cut_off: false,
-          current_turn_id: 1,
+          current_turn_id: "1",
           queued_turn_count: 0,
         },
         {
