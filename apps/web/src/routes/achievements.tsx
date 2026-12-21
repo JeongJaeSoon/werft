@@ -170,312 +170,316 @@ export function AchievementsScreen() {
       }
     >
       <PrivateChannelsPending pending={privateChannelsPending(figures.data)} />
-      <div className="flex flex-wrap gap-2">
-        <SelectFilter
-          label={t("achievements.filter.period")}
-          value={period}
-          onChange={(next) => setPeriod(next as AchievementPeriod)}
-          options={ACHIEVEMENT_PERIODS.map((choice) => [
-            choice,
-            choice === "month"
-              ? t("achievements.filter.month")
-              : t("achievements.filter.days", { days: choice }),
-          ])}
-        />
-        <SelectFilter
-          label={t("achievements.filter.agent")}
-          value={agentId}
-          onChange={setAgentId}
-          options={[
-            ["", t("achievements.filter.allAgents")],
-            ...(agents.data?.items ?? []).map(
-              (agent) => [agent.id, agent.name] as const,
-            ),
-          ]}
-        />
-        <SelectFilter
-          label={t("achievements.filter.category")}
-          value={categoryId}
-          onChange={setCategoryId}
-          options={[
-            ["", t("achievements.filter.allCategories")],
-            ...(categories.data?.items ?? []).map(
-              (category) => [category.id, category.name] as const,
-            ),
-          ]}
-        />
-      </div>
-      {figures.isError && !data ? (
-        <Card className="py-0">
-          <LoadFailure
-            error={figures.error}
-            onRetry={() => void figures.refetch()}
+      <div data-slot="achievements-top" className="flex min-w-0 flex-col gap-4">
+        <div className="flex flex-wrap gap-2">
+          <SelectFilter
+            label={t("achievements.filter.period")}
+            value={period}
+            onChange={(next) => setPeriod(next as AchievementPeriod)}
+            options={ACHIEVEMENT_PERIODS.map((choice) => [
+              choice,
+              choice === "month"
+                ? t("achievements.filter.month")
+                : t("achievements.filter.days", { days: choice }),
+            ])}
           />
-        </Card>
-      ) : (
-        <div
-          aria-busy={figures.isFetching || undefined}
-          className="flex min-w-0 flex-col gap-[var(--werft-space-section)]"
-        >
-          <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-            <StatCard
-              label={t("achievements.counted")}
-              value={value((d) => format.count(d.achievement_count))}
-              description={
-                data &&
-                t("achievements.countedNote", {
-                  waiting: format.count(data.needs_review_count),
-                  rejected: format.count(data.rejected_count),
-                })
-              }
+          <SelectFilter
+            label={t("achievements.filter.agent")}
+            value={agentId}
+            onChange={setAgentId}
+            options={[
+              ["", t("achievements.filter.allAgents")],
+              ...(agents.data?.items ?? []).map(
+                (agent) => [agent.id, agent.name] as const,
+              ),
+            ]}
+          />
+          <SelectFilter
+            label={t("achievements.filter.category")}
+            value={categoryId}
+            onChange={setCategoryId}
+            options={[
+              ["", t("achievements.filter.allCategories")],
+              ...(categories.data?.items ?? []).map(
+                (category) => [category.id, category.name] as const,
+              ),
+            ]}
+          />
+        </div>
+        {figures.isError && !data ? (
+          <Card className="py-0">
+            <LoadFailure
+              error={figures.error}
+              onRetry={() => void figures.refetch()}
             />
-            <StatCard
-              label={t("achievements.sessionCost")}
-              value={value((d) => format.usd(d.cost_usd))}
-              description={
-                data &&
-                costNote(
-                  t("achievements.sessionCostNote", {
-                    sessions: format.count(data.session_count),
-                    earned: format.count(data.sessions_with_achievement_count),
-                  }),
-                )
-              }
-            />
-            <StatCard
-              label={t("achievements.judgeCost")}
-              value={value((d) => format.usd(d.judge_cost_usd))}
-              description={
-                data &&
-                t("achievements.judgeCostNote", {
-                  judgments: format.count(data.judgment_count),
-                })
-              }
-            />
-            <StatCard
-              label={t("achievements.perAchievement")}
-              value={value((d) =>
-                perAchievement(d.session_count, d.cost_per_achievement_usd),
-              )}
-              description={
-                data && data.session_count > 0 && data.achievement_count > 0
-                  ? costNote(
-                      t("achievements.perAchievementNote", {
-                        usd: format.usd(
-                          (Number(data.cost_usd) +
-                            Number(data.judge_cost_usd)) /
-                            data.achievement_count,
-                        ),
-                      }),
-                    )
-                  : undefined
-              }
-            />
-          </div>
-          {data ? (
-            <>
-              <div className="grid grid-cols-1 gap-[var(--werft-space-section)] lg:grid-cols-2">
-                <Section
-                  title={t("achievements.byRule")}
-                  className={SECTION_HEAD_HEIGHT}
-                >
-                  {data.by_rule.length === 0 ? (
-                    <EmptyState title={t("achievements.empty")} />
-                  ) : (
-                    <TableContainer label={t("achievements.byRule")}>
-                      <Table stackOnPhone>
-                        <TableHeader>
-                          <TableRow>
-                            <TableHead scope="col">
-                              {t("achievements.column.rule")}
-                            </TableHead>
-                            <TableHead scope="col">
-                              {t("achievements.column.category")}
-                            </TableHead>
-                            <TableHead scope="col" variant="numeric">
-                              {t("achievements.column.achievements")}
-                            </TableHead>
-                            <TableHead scope="col" variant="numeric">
-                              {t("achievements.column.waiting")}
-                            </TableHead>
-                            <TableHead scope="col" aria-hidden="true" />
-                          </TableRow>
-                        </TableHeader>
-                        <TableBody>
-                          {data.by_rule.map((rule) => (
-                            <TableRow key={rule.id}>
-                              <TableCell
-                                summary={phoneLine([
-                                  [
-                                    t("achievements.column.category"),
-                                    rule.category_name,
-                                  ],
-                                  [
-                                    t("achievements.column.achievements"),
-                                    format.count(rule.achievement_count),
-                                  ],
-                                ])}
-                              >
-                                {rule.title}{" "}
-                                <Text as="span" variant="meta">
-                                  {t("achievements.version", {
-                                    version: rule.version,
-                                  })}
-                                </Text>
-                              </TableCell>
-                              <TableCell>{rule.category_name}</TableCell>
-                              <TableCell variant="numeric">
-                                {format.count(rule.achievement_count)}
-                              </TableCell>
-                              <TableCell variant="numeric">
-                                {format.count(rule.needs_review_count)}
-                              </TableCell>
-                              <TableCell aria-hidden="true" />
+          </Card>
+        ) : (
+          <div
+            aria-busy={figures.isFetching || undefined}
+            className="flex min-w-0 flex-col gap-[var(--werft-space-section)]"
+          >
+            <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+              <StatCard
+                label={t("achievements.counted")}
+                value={value((d) => format.count(d.achievement_count))}
+                description={
+                  data &&
+                  t("achievements.countedNote", {
+                    waiting: format.count(data.needs_review_count),
+                    rejected: format.count(data.rejected_count),
+                  })
+                }
+              />
+              <StatCard
+                label={t("achievements.sessionCost")}
+                value={value((d) => format.usd(d.cost_usd))}
+                description={
+                  data &&
+                  costNote(
+                    t("achievements.sessionCostNote", {
+                      sessions: format.count(data.session_count),
+                      earned: format.count(
+                        data.sessions_with_achievement_count,
+                      ),
+                    }),
+                  )
+                }
+              />
+              <StatCard
+                label={t("achievements.judgeCost")}
+                value={value((d) => format.usd(d.judge_cost_usd))}
+                description={
+                  data &&
+                  t("achievements.judgeCostNote", {
+                    judgments: format.count(data.judgment_count),
+                  })
+                }
+              />
+              <StatCard
+                label={t("achievements.perAchievement")}
+                value={value((d) =>
+                  perAchievement(d.session_count, d.cost_per_achievement_usd),
+                )}
+                description={
+                  data && data.session_count > 0 && data.achievement_count > 0
+                    ? costNote(
+                        t("achievements.perAchievementNote", {
+                          usd: format.usd(
+                            (Number(data.cost_usd) +
+                              Number(data.judge_cost_usd)) /
+                              data.achievement_count,
+                          ),
+                        }),
+                      )
+                    : undefined
+                }
+              />
+            </div>
+            {data ? (
+              <>
+                <div className="grid grid-cols-1 gap-[var(--werft-space-section)] lg:grid-cols-2">
+                  <Section
+                    title={t("achievements.byRule")}
+                    className={SECTION_HEAD_HEIGHT}
+                  >
+                    {data.by_rule.length === 0 ? (
+                      <EmptyState title={t("achievements.empty")} />
+                    ) : (
+                      <TableContainer label={t("achievements.byRule")}>
+                        <Table stackOnPhone>
+                          <TableHeader>
+                            <TableRow>
+                              <TableHead scope="col">
+                                {t("achievements.column.rule")}
+                              </TableHead>
+                              <TableHead scope="col">
+                                {t("achievements.column.category")}
+                              </TableHead>
+                              <TableHead scope="col" variant="numeric">
+                                {t("achievements.column.achievements")}
+                              </TableHead>
+                              <TableHead scope="col" variant="numeric">
+                                {t("achievements.column.waiting")}
+                              </TableHead>
+                              <TableHead scope="col" aria-hidden="true" />
                             </TableRow>
-                          ))}
-                        </TableBody>
-                      </Table>
-                    </TableContainer>
-                  )}
-                </Section>
+                          </TableHeader>
+                          <TableBody>
+                            {data.by_rule.map((rule) => (
+                              <TableRow key={rule.id}>
+                                <TableCell
+                                  summary={phoneLine([
+                                    [
+                                      t("achievements.column.category"),
+                                      rule.category_name,
+                                    ],
+                                    [
+                                      t("achievements.column.achievements"),
+                                      format.count(rule.achievement_count),
+                                    ],
+                                  ])}
+                                >
+                                  {rule.title}{" "}
+                                  <Text as="span" variant="meta">
+                                    {t("achievements.version", {
+                                      version: rule.version,
+                                    })}
+                                  </Text>
+                                </TableCell>
+                                <TableCell>{rule.category_name}</TableCell>
+                                <TableCell variant="numeric">
+                                  {format.count(rule.achievement_count)}
+                                </TableCell>
+                                <TableCell variant="numeric">
+                                  {format.count(rule.needs_review_count)}
+                                </TableCell>
+                                <TableCell aria-hidden="true" />
+                              </TableRow>
+                            ))}
+                          </TableBody>
+                        </Table>
+                      </TableContainer>
+                    )}
+                  </Section>
+                  <Section
+                    title={t("achievements.byAgent")}
+                    className={SECTION_HEAD_HEIGHT}
+                  >
+                    {data.by_agent.length === 0 ? (
+                      <EmptyState title={t("achievements.empty")} />
+                    ) : (
+                      <TableContainer label={t("achievements.byAgent")}>
+                        <Table stackOnPhone>
+                          <TableHeader>
+                            <TableRow>
+                              <TableHead scope="col">
+                                {t("achievements.column.agent")}
+                              </TableHead>
+                              <TableHead scope="col" variant="numeric">
+                                {t("achievements.column.achievements")}
+                              </TableHead>
+                              <TableHead scope="col" variant="numeric">
+                                {t("achievements.column.sessions")}
+                              </TableHead>
+                              <TableHead scope="col" variant="numeric">
+                                {t("achievements.column.sessionCost")}
+                              </TableHead>
+                              <TableHead scope="col" variant="numeric">
+                                {t("achievements.column.perAchievement")}
+                              </TableHead>
+                              <TableHead scope="col" aria-hidden="true" />
+                            </TableRow>
+                          </TableHeader>
+                          <TableBody>
+                            {data.by_agent.map((agent) => (
+                              <TableRow key={agent.id ?? ""}>
+                                <TableCell
+                                  summary={phoneLine([
+                                    [
+                                      t("achievements.column.achievements"),
+                                      format.count(agent.achievement_count),
+                                    ],
+                                    [
+                                      t("achievements.column.perAchievement"),
+                                      perAchievement(
+                                        agent.session_count,
+                                        agent.cost_per_achievement_usd,
+                                      ),
+                                    ],
+                                  ])}
+                                >
+                                  {agent.name ??
+                                    OPERATIONS_MESSAGES[locale].usageCostTable
+                                      .noAgent}
+                                </TableCell>
+                                <TableCell variant="numeric">
+                                  {format.count(agent.achievement_count)}
+                                </TableCell>
+                                <TableCell variant="numeric">
+                                  {format.count(agent.session_count)}
+                                </TableCell>
+                                <TableCell variant="numeric">
+                                  {format.usd(agent.cost_usd)}
+                                </TableCell>
+                                <TableCell variant="numeric">
+                                  {perAchievement(
+                                    agent.session_count,
+                                    agent.cost_per_achievement_usd,
+                                  )}
+                                </TableCell>
+                                <TableCell aria-hidden="true" />
+                              </TableRow>
+                            ))}
+                          </TableBody>
+                        </Table>
+                      </TableContainer>
+                    )}
+                  </Section>
+                </div>
                 <Section
-                  title={t("achievements.byAgent")}
-                  className={SECTION_HEAD_HEIGHT}
+                  title={t("achievements.recent")}
+                  className={SECTION_TITLE_INSET}
+                  badge={
+                    data.needs_review_count > 0 ? (
+                      <ItemCount
+                        count={data.needs_review_count}
+                        countLabel={t("achievements.needsReviewCount", {
+                          count: format.count(data.needs_review_count),
+                        })}
+                        tone="attention"
+                      />
+                    ) : undefined
+                  }
+                  description={
+                    <span className="mt-1 block leading-5">
+                      {t("achievements.recentNote")}
+                    </span>
+                  }
                 >
-                  {data.by_agent.length === 0 ? (
+                  {data.recent.length === 0 ? (
                     <EmptyState title={t("achievements.empty")} />
                   ) : (
-                    <TableContainer label={t("achievements.byAgent")}>
+                    <TableContainer label={t("achievements.recent")}>
                       <Table stackOnPhone>
                         <TableHeader>
                           <TableRow>
+                            <TableHead scope="col" variant="nowrap">
+                              {t("achievements.column.at")}
+                            </TableHead>
                             <TableHead scope="col">
                               {t("achievements.column.agent")}
                             </TableHead>
-                            <TableHead scope="col" variant="numeric">
-                              {t("achievements.column.achievements")}
+                            <TableHead scope="col">
+                              {t("achievements.column.session")}
                             </TableHead>
-                            <TableHead scope="col" variant="numeric">
-                              {t("achievements.column.sessions")}
+                            <TableHead scope="col">
+                              {t("achievements.column.rule")}
                             </TableHead>
-                            <TableHead scope="col" variant="numeric">
-                              {t("achievements.column.sessionCost")}
+                            <TableHead scope="col" variant="nowrap">
+                              {t("achievements.column.judge")}
                             </TableHead>
-                            <TableHead scope="col" variant="numeric">
-                              {t("achievements.column.perAchievement")}
+                            <TableHead scope="col" variant="nowrap">
+                              {t("achievements.column.state")}
                             </TableHead>
-                            <TableHead scope="col" aria-hidden="true" />
+                            <TableHead scope="col">
+                              {t("achievements.column.evidence")}
+                            </TableHead>
                           </TableRow>
                         </TableHeader>
                         <TableBody>
-                          {data.by_agent.map((agent) => (
-                            <TableRow key={agent.id ?? ""}>
-                              <TableCell
-                                summary={phoneLine([
-                                  [
-                                    t("achievements.column.achievements"),
-                                    format.count(agent.achievement_count),
-                                  ],
-                                  [
-                                    t("achievements.column.perAchievement"),
-                                    perAchievement(
-                                      agent.session_count,
-                                      agent.cost_per_achievement_usd,
-                                    ),
-                                  ],
-                                ])}
-                              >
-                                {agent.name ??
-                                  OPERATIONS_MESSAGES[locale].usageCostTable
-                                    .noAgent}
-                              </TableCell>
-                              <TableCell variant="numeric">
-                                {format.count(agent.achievement_count)}
-                              </TableCell>
-                              <TableCell variant="numeric">
-                                {format.count(agent.session_count)}
-                              </TableCell>
-                              <TableCell variant="numeric">
-                                {format.usd(agent.cost_usd)}
-                              </TableCell>
-                              <TableCell variant="numeric">
-                                {perAchievement(
-                                  agent.session_count,
-                                  agent.cost_per_achievement_usd,
-                                )}
-                              </TableCell>
-                              <TableCell aria-hidden="true" />
-                            </TableRow>
+                          {data.recent.map((row) => (
+                            <RecentRow key={row.id} row={row} />
                           ))}
                         </TableBody>
                       </Table>
                     </TableContainer>
                   )}
                 </Section>
-              </div>
-              <Section
-                title={t("achievements.recent")}
-                className={SECTION_TITLE_INSET}
-                badge={
-                  data.needs_review_count > 0 ? (
-                    <ItemCount
-                      count={data.needs_review_count}
-                      countLabel={t("achievements.needsReviewCount", {
-                        count: format.count(data.needs_review_count),
-                      })}
-                      tone="attention"
-                    />
-                  ) : undefined
-                }
-                description={
-                  <span className="mt-1 block leading-5">
-                    {t("achievements.recentNote")}
-                  </span>
-                }
-              >
-                {data.recent.length === 0 ? (
-                  <EmptyState title={t("achievements.empty")} />
-                ) : (
-                  <TableContainer label={t("achievements.recent")}>
-                    <Table stackOnPhone>
-                      <TableHeader>
-                        <TableRow>
-                          <TableHead scope="col" variant="nowrap">
-                            {t("achievements.column.at")}
-                          </TableHead>
-                          <TableHead scope="col">
-                            {t("achievements.column.agent")}
-                          </TableHead>
-                          <TableHead scope="col">
-                            {t("achievements.column.session")}
-                          </TableHead>
-                          <TableHead scope="col">
-                            {t("achievements.column.rule")}
-                          </TableHead>
-                          <TableHead scope="col" variant="nowrap">
-                            {t("achievements.column.judge")}
-                          </TableHead>
-                          <TableHead scope="col" variant="nowrap">
-                            {t("achievements.column.state")}
-                          </TableHead>
-                          <TableHead scope="col">
-                            {t("achievements.column.evidence")}
-                          </TableHead>
-                        </TableRow>
-                      </TableHeader>
-                      <TableBody>
-                        {data.recent.map((row) => (
-                          <RecentRow key={row.id} row={row} />
-                        ))}
-                      </TableBody>
-                    </Table>
-                  </TableContainer>
-                )}
-              </Section>
-            </>
-          ) : null}
-        </div>
-      )}
+              </>
+            ) : null}
+          </div>
+        )}
+      </div>
     </Page>
   );
 }
