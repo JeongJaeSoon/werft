@@ -32,9 +32,9 @@ import { eq } from "drizzle-orm";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
 import { testCatalog } from "../testing/catalog.ts";
+import { issuePersonalKey } from "../testing/personal-key.ts";
 import { allowRepositories, releaseIn } from "../testing/releases.ts";
 import { seedSettings, settingsDocument } from "../testing/settings.ts";
-import { DatabaseApiKeyStore, issueApiKey } from "./keys.ts";
 import { SHUTDOWN_DRAIN_MS, SHUTDOWN_FAREWELL_MS } from "./shutdown.ts";
 
 const integration = testDatabaseUrl() ? describe : describe.skip;
@@ -196,7 +196,7 @@ const REPOSITORIES = `repositories:
       kind: github_app
 `;
 
-/** A personal key of `userId` in workspace `ownerId`, stored as the key route stores it. */
+/** A personal key of `keyUserId` in workspace `ownerId`. */
 const keyUserId = crypto.randomUUID();
 
 async function issueKey(
@@ -204,13 +204,13 @@ async function issueKey(
   ownerId: string,
   scopes: string,
 ): Promise<{ plaintext: string; keyId: string }> {
-  const issued = await issueApiKey(new DatabaseApiKeyStore(database), {
+  const issued = await issuePersonalKey(database, {
     workspaceId: ownerId,
-    personalFor: keyUserId,
+    userId: keyUserId,
     scopes: scopes.split(",") as SessionScope[],
   });
   expect(issued.plaintext).toStartWith("csp_");
-  return { plaintext: issued.plaintext, keyId: issued.keyId };
+  return issued;
 }
 
 async function grantsCli(

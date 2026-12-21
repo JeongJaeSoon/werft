@@ -10882,7 +10882,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Teams",
     summary: "A team's monthly budget limit",
     description:
-      "Admins. What the work its agents do on their own (no person and no key behind it) is held to each month, months cut in UTC: such work stops at 80% of it, and without a limit it does not run. A team's own members do not read it. Both parts `null` is no limit. `revision` is opaque: compare it, never read it as a number or a time. It changes on every write of the limit and is `null` while the team has no limit. `usage` is the team's account this month as the budget ledger keeps it: `spent` counts calls settled from an estimate, `reserved` what running calls hold, and `agent_stopped` judges the two together as a reservation does.",
+      "Admins. The team's monthly budget limit and its account this month, months cut in the installation's budget time zone (`usage.time_zone`). The limit does not open or stop the work agents do on their own (no person and no key behind it): that work follows each agent's monthly budget. A team's own members do not read it. Both parts `null` is no limit. `revision` is opaque: compare it, never read it as a number or a time. It changes on every write of the limit and is `null` while the team has no limit. `usage` is the team's account this month as the budget ledger keeps it: `spent` counts calls settled from an estimate and `reserved` what running calls hold. `agent_stopped` and `agent_stop_percent` are values of an earlier judgment and gate nothing now.",
     auth: "session",
     success: {
       status: 200,
@@ -10910,7 +10910,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Teams",
     summary: "Set a team's monthly budget limit",
     description:
-      "Admins. Replaces both parts: `cost_usd` (USD, kept to six decimals) and `tokens`, each `null` for no limit on it; both `null` takes the limit off. It holds from the next reservation on, against what the team's account has spent and holds this month. Writes a `set_team_budget_limit` receipt with the limit before and after unless nothing changed (`receipt_id` null). Send the `revision` you read as `expected_revision` (`null` when it was `null`): a limit changed since (another tab, another admin) is 409 REVISION_CONFLICT and nothing is written. Left out, the limit is replaced whatever it is now.",
+      "Admins. Replaces both parts: `cost_usd` (USD, kept to six decimals) and `tokens`, each `null` for no limit on it; both `null` takes the limit off. The limit opens or stops no agent's work: each agent is held to its own monthly budget. Writes a `set_team_budget_limit` receipt with the limit before and after unless nothing changed (`receipt_id` null). Send the `revision` you read as `expected_revision` (`null` when it was `null`): a limit changed since (another tab, another admin) is 409 REVISION_CONFLICT and nothing is written. Left out, the limit is replaced whatever it is now.",
     auth: "session",
     body: "PutTeamBudgetLimitRequest",
     requestExample: {

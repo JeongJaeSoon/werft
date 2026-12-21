@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { startFakeAnthropicServer, textReply } from "./fake-anthropic.ts";
-import { latencyFrom } from "./fake-latency.ts";
+import { startFakeAnthropicServer, textReply } from "./anthropic.ts";
+import { latencyFrom } from "./latency.ts";
 
 // mulberry32: a fixed series, so the percentiles below are the same each run.
 function seeded(seed: number): () => number {

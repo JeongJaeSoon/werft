@@ -19,7 +19,7 @@ export {
   textReply,
   toolReply,
   toolsReply,
-} from "../../../packages/testkit/src/fake-anthropic.ts";
+} from "../../../packages/testkit/src/fakes/anthropic.ts";
 
 export type ProbeContext = {
   claudeHome: string;
