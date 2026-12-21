@@ -3377,10 +3377,24 @@
       "breakpoints": true
     },
     {
-      "idx": 652,
+      "idx": 654,
       "version": "7",
-      "when": 1797803543560,
-      "tag": "0652_agent_docker_policy",
+      "when": 1797807858902,
+      "tag": "0654_routine_run_awaiting_input",
+      "breakpoints": true
+    },
+    {
+      "idx": 656,
+      "version": "7",
+      "when": 1797808834872,
+      "tag": "0656_mcp_connection_layers",
+      "breakpoints": true
+    },
+    {
+      "idx": 658,
+      "version": "7",
+      "when": 1797808834873,
+      "tag": "0658_clear_user_variable_values",
       "breakpoints": true
     }
   ]

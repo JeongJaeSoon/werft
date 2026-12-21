@@ -139,6 +139,11 @@ For releases up through `v0.6.13`, follow the corresponding version sections in 
 
 From this release nothing reads `EGRESS_ALLOWLIST` or `EGRESS_PRIVATE_ALLOWLIST`. A value left in the env is ignored, with no warning. The release's compose file and chart no longer pass either name, and the chart values `config.egress.allowlist` and `config.egress.privateAllowlist` are gone. If you still keep them in the env, check the allowed addresses in the console under [Network access](/agents/network-access), add what is missing, then remove them from the env and the values. An upgrade that skips `v0.6.15` never carried the private list, and one that comes straight from before `v0.6.13` never carried the public list either. There is no migration.
 
+<a id="사용자-변수-값을-지우는-릴리스" />
+#### The release that deletes user variable values
+
+This release's migration deletes the rows of the registered user variables and their grants. It cannot be undone, and the values cannot be read after the upgrade. Copy any value you have not saved elsewhere before you upgrade. Copies inside a database backup are not deleted by this release, so let them age out with your backup retention if you do not want them. The APIs under `/v1/workspace/variables` and `/v1/agents/{id}/variables` are gone too and return 404.
+
 <a id="v0615로-올릴-때" />
 ### Upgrading to `v0.6.15`
 

@@ -4115,6 +4115,7 @@ describe.each(ENGINES)("Slack bot mentions on %s", (engine) => {
     // a bot's turn.
     const github = await createPostgresGitHubMcpStore(db).sessionState(
       session?.id ?? "",
+      "attempt-no-turn-runs",
     );
     expect(github === null).toBe(false);
     expect(github?.actor).toBeNull();

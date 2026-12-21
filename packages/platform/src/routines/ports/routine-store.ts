@@ -95,8 +95,6 @@ export type RoutineRunRecord = {
    */
   sessionTokensAtEnd: number | null;
   endedAt: number | null;
-  /** When the run's agent first tried a GitHub write a routine cannot make. */
-  githubWriteBlockedAt: number | null;
 };
 
 /** A run as the console reads it. */
@@ -105,6 +103,12 @@ export type RoutineRunRead = RoutineRunRecord & {
   sessionTokensNow: number | null;
   /** The run is open and its session is paused, or pausing, for its tokens. */
   pausedForTokens: boolean;
+  /**
+   * The run is open and its session is paused, or pausing, on a request
+   * nobody answered; or the run was skipped while the work it would have
+   * joined was paused so.
+   */
+  pausedForInput: boolean;
 };
 
 export type RoutineRunPage = {

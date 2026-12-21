@@ -1,6 +1,11 @@
 {
+<<<<<<<< HEAD:packages/db/migrations/meta/0652_snapshot.json
   "id": "5c0c63d6-c12d-4864-ae31-c841ab6f73b9",
   "prevId": "39d1d699-f707-42a5-a60d-bf73672bae4a",
+========
+  "id": "aa579823-9b64-4d20-a189-3f86c9d772a9",
+  "prevId": "d18881c9-68d1-4d32-a71d-3b5ecd8cbbbb",
+>>>>>>>> origin/main:packages/db/migrations/meta/0658_snapshot.json
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -11316,6 +11321,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "connection_layers": {
+          "name": "connection_layers",
+          "type": "text[]",
+          "primaryKey": false,
+          "notNull": false
+        },
         "network": {
           "name": "network",
           "type": "text",
@@ -11488,6 +11499,10 @@
         "workspace_mcp_servers_accepted_auth_kinds_check": {
           "name": "workspace_mcp_servers_accepted_auth_kinds_check",
           "value": "\"workspace_mcp_servers\".\"accepted_auth_kinds\" IS NULL OR (cardinality(\"workspace_mcp_servers\".\"accepted_auth_kinds\") >= 1 AND \"workspace_mcp_servers\".\"accepted_auth_kinds\" <@ ARRAY['oauth', 'bearer'] AND \"workspace_mcp_servers\".\"auth_kind\" = ANY (\"workspace_mcp_servers\".\"accepted_auth_kinds\"))"
+        },
+        "workspace_mcp_servers_connection_layers_check": {
+          "name": "workspace_mcp_servers_connection_layers_check",
+          "value": "\"workspace_mcp_servers\".\"connection_layers\" IS NULL OR (cardinality(\"workspace_mcp_servers\".\"connection_layers\") >= 1 AND \"workspace_mcp_servers\".\"connection_layers\" <@ ARRAY['workspace', 'agent', 'user'])"
         },
         "workspace_mcp_servers_tools_check": {
           "name": "workspace_mcp_servers_tools_check",
@@ -16280,6 +16295,13 @@
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
+        },
+        "awaiting_input": {
+          "name": "awaiting_input",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
         }
       },
       "indexes": {
