@@ -500,32 +500,31 @@ type GridRow = {
   keyBeforeStart: string;
 };
 
-/**
- * Every 15 minutes from `from` to `to`, and each saved change's instant and
- * 1 ms either side: the month each falls in, where that month begins, the
- * month named there and 1 ms before it.
- */
+const monthAt = { at: utc(sql`g.at`), key: budgetMonthStart(sql`g.at`) };
+
+/** Every 15 minutes, plus each saved change and 1 ms on either side. */
+function instants(from: string, to: string) {
+  return sql`(SELECT generate_series(${from}::timestamptz, ${to}::timestamptz, interval '15 minutes') AS at
+        UNION SELECT (entry ->> 'applies_from')::timestamptz + steps.step
+        FROM ${installationConfig} AS history
+        CROSS JOIN LATERAL jsonb_array_elements(history.value) AS entry
+        CROSS JOIN (VALUES (interval '-1 millisecond'), (interval '0'),
+          (interval '1 millisecond')) AS steps(step)
+        WHERE history.key = 'budget_time_zone_changes') AS g`;
+}
+
 async function grid(from: string, to: string): Promise<GridRow[]> {
   const start = budgetMonthStartInstant(sql`g.at`);
   return db
     .select({
-      at: utc(sql`g.at`),
-      key: budgetMonthStart(sql`g.at`),
+      ...monthAt,
       start: utc(start),
       startKey: budgetMonthStart(start),
       keyBeforeStart: budgetMonthStart(
         sql`(${start}) - interval '1 millisecond'`,
       ),
     })
-    .from(
-      sql`(SELECT generate_series(${from}::timestamptz, ${to}::timestamptz, interval '15 minutes') AS at
-        UNION SELECT (entry ->> 'applies_from')::timestamptz + steps.step
-        FROM ${installationConfig} AS history
-        CROSS JOIN LATERAL jsonb_array_elements(history.value) AS entry
-        CROSS JOIN (VALUES (interval '-1 millisecond'), (interval '0'),
-          (interval '1 millisecond')) AS steps(step)
-        WHERE history.key = 'budget_time_zone_changes') AS g`,
-    )
+    .from(instants(from, to))
     .orderBy(sql`g.at`);
 }
 
@@ -577,7 +576,7 @@ async function savedInTurn(
 ) {
   const before = new Map<string, string>();
   for (const [iso, zone] of saves) {
-    for (const row of await grid(from, iso)) {
+    for (const row of await db.select(monthAt).from(instants(from, iso))) {
       if (row.at < iso && !before.has(row.at)) before.set(row.at, row.key);
     }
     await at(iso, () => saveZone(zone));
