@@ -461,13 +461,6 @@ export function createPostgresTaskProposalStore(
     },
 
     async skip(input) {
-      if (
-        !UUID.test(input.userId) ||
-        !UUID.test(input.workspaceId) ||
-        !UUID.test(input.proposalId)
-      ) {
-        return false;
-      }
       const userId = input.userId.toLowerCase();
       const rows = rowsOf(
         await db.execute(sql`
