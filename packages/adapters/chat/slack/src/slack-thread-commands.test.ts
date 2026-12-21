@@ -5,7 +5,9 @@ import { slackOwnershipLostNotice } from "./slack-prompts.ts";
 import {
   continueOnMention,
   type MentionContinueDeps,
+  runThreadCommand,
   slackWorkStatus,
+  type ThreadCommandDeps,
 } from "./slack-thread-commands.ts";
 
 const CONSOLE = "https://werft.example";
@@ -42,6 +44,90 @@ describe("slackWorkStatus", () => {
       expect(rest).toEqual([]);
     },
   );
+});
+
+/** `!status` in a DM thread with work, which the decision lets its writer read. */
+function statusAsked(refusal: Error) {
+  const notices: unknown[] = [];
+  const deps = {
+    agents: {
+      resolveSlackEvent: async () => ({
+        status: "resolved",
+        workspaceId: "workspace",
+        agentId: "agent",
+        installationId: "installation",
+      }),
+    },
+    bindings: {
+      ensureDmBinding: async () => ({ mode: "on", status: "ready" }),
+      resolveSlackChannel: async () => null,
+    },
+    links: { resolveLinkedSubject: async () => ({ status: "unlinked" }) },
+    authorization: { authorize: async () => ({ outcome: "allow" }) },
+    buffer: {
+      place: async () => ({
+        rollout: "off",
+        agentActive: true,
+        channelState: "active",
+      }),
+    },
+    sessions: {
+      getSession: async () => {
+        throw refusal;
+      },
+    },
+    notices: {
+      record: async (line: { notice: unknown }) => {
+        notices.push(line.notice);
+      },
+    },
+    logger: { info: () => {}, warn: () => {} },
+    connectUrl: "",
+  } as unknown as ThreadCommandDeps;
+  const done = runThreadCommand(
+    deps,
+    { name: "status" },
+    {
+      workspaceId: "workspace",
+      agentId: "agent",
+      installationId: "installation",
+      claim: {
+        slackAppId: "A0APP",
+        appId: "app",
+        agentId: "agent",
+        teamId: "T0TEAM",
+      },
+      event: { channel: "D0DM", ts: "100.000200", user: "U0PERSON" },
+      user: { id: "U0PERSON", team_id: "T0TEAM" } as never,
+      threadTs: "100.000100",
+      dm: true,
+      route: { link: { id: "link" }, sessionId: "session" },
+      ids: {},
+    },
+  );
+  return { notices, done };
+}
+
+describe("`!status` of work its session then refuses", () => {
+  test("a refusal says only that the writer can't see it", async () => {
+    const { notices, done } = statusAsked(
+      new SessionServiceError("FORBIDDEN", "no"),
+    );
+    expect(await done).toBe(true);
+    expect(notices).toEqual([{ message: "statusNoRead" }]);
+  });
+
+  test.each([
+    [
+      "a session error worth a retry",
+      new SessionServiceError("BACKEND_UNAVAILABLE", "later"),
+    ],
+    ["an error of no session", new Error("storage is down")],
+  ])("%s is thrown to the inbox, and nothing is told", async (_name, error) => {
+    const { notices, done } = statusAsked(error);
+    await expect(done).rejects.toBe(error);
+    expect(notices).toEqual([]);
+  });
 });
 
 /** A bare mention in the thread of a cut-off turn whose notice is posted. */
