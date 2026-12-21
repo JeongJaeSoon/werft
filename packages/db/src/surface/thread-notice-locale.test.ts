@@ -3,7 +3,6 @@ import type { PGlite } from "@electric-sql/pglite";
 import type { UserLocale } from "@werft-ai/contracts";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
-import { sessionNoticeThread } from "../access-control/index.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import {
@@ -11,6 +10,7 @@ import {
   seedCardRelease,
   seedRequester,
 } from "../testing/notice-locale-cases.ts";
+import { sessionNoticeThread } from "./action-notices.ts";
 import { createPostgresSlackOutboxStore } from "./slack-outbox.ts";
 
 // A session's Slack thread is written in one language by every line Werft

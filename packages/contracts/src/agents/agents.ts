@@ -1,27 +1,14 @@
 import { z } from "zod";
 import { costUsdSchema } from "../domain/cost.ts";
 import {
-  AGENT_GITHUB_ACTIONS_ALLOW_MAX,
-  AGENT_GITHUB_REF_MAX_LENGTH,
-  AGENT_GITHUB_WORKFLOW_FILE,
-  GITHUB_AGENT_REF_PREFIX,
-  githubRefNamesAgentBranch,
-} from "../github/github-rules.ts";
-import {
-  agentGitHubFeaturesSchema,
-  githubFeaturesSchema,
-  storedAgentGitHubFeaturesSchema,
-  storedGitHubFeaturesSchema,
-} from "../github/github-settings.ts";
-import {
   AGENT_DESCRIPTION_MAX_LENGTH,
-  CARD_LEGACY_INSTRUCTIONS_MAX_LENGTH,
+  AGENT_SAVE_WARNING_VALUES,
+  REPOSITORY_INSTRUCTIONS_WARN_LENGTH,
 } from "../shared/agent-card.ts";
 import {
   agentIdSchema,
   agentReleaseIdSchema,
   agentVersionIdSchema,
-  canonicalJson,
   canonicalJsonOfJson,
   INT4_MAX,
   PAGE_LIMIT_MAX,
@@ -36,328 +23,49 @@ import {
   workspaceIdSchema,
 } from "../shared/index.ts";
 import { providerKindSchema } from "../shared/provider-kind.ts";
-import { isRecord } from "../shared/record.ts";
-import { forbiddenIssue } from "./card-forbidden.ts";
-import { cardEnvDeclarationSchema } from "./env-variables.ts";
-import { releaseInstructionsSchema } from "./release-instructions.ts";
+import {
+  type AgentCard,
+  agentCardRequestSchema,
+  agentCardSchema,
+  credentialRefSchema,
+  mcpServerIdSchema,
+} from "./card.ts";
+import { agentGitHubInputSchema } from "./github-policy.ts";
+import { securityLevelSchema } from "./isolation.ts";
+import {
+  agentReleaseSchema,
+  releaseLabelSchema,
+  unreadableReleaseSchema,
+} from "./release.ts";
 
 export {
   AGENT_DESCRIPTION_MAX_LENGTH,
+  AGENT_SAVE_WARNING_VALUES,
+  type AgentSaveWarning,
+  agentsMdSchema,
+  agentsMdWarnings,
   CARD_LEGACY_INSTRUCTIONS_MAX_LENGTH,
   REPOSITORY_INSTRUCTIONS_MAX_BYTES,
   REPOSITORY_INSTRUCTIONS_WARN_LENGTH,
 } from "../shared/agent-card.ts";
+export * from "./card.ts";
 export {
   CARD_FORBIDDEN_MCP_ISSUE,
   CARD_FORBIDDEN_REMOVED_MESSAGE,
   CARD_FORBIDDEN_SHAPE_ISSUE,
 } from "./card-forbidden.ts";
+export * from "./github-policy.ts";
+export * from "./release.ts";
 export * from "./release-instructions.ts";
 
 export const AGENT_STATUS_VALUES = ["active", "paused", "archived"] as const;
 export const agentStatusSchema = z.enum(AGENT_STATUS_VALUES);
-
-/**
- * The language an agent answers in. `follow-user`, also the default for a
- * card that names none, adds no instruction: the model answers in the
- * person's language. The others add one that holds whatever the person writes.
- */
-export const AGENT_CARD_LANGUAGE_VALUES = [
-  "follow-user",
-  "ko",
-  "en",
-  "ja",
-] as const;
-/** The languages that add an instruction; a release records only these or `follow-user`. */
-export const RESPONSE_LANGUAGE_VALUES = ["ko", "en", "ja"] as const;
-export const AGENT_RULE_SOURCE_VALUES = ["user", "correction"] as const;
 
 export const agentSlugSchema = z
   .string()
   .min(1)
   .max(64)
   .regex(/^[a-z0-9][a-z0-9-]*$/, "must be lowercase kebab-case");
-export const toolNameSchema = z.string().min(1).max(128);
-
-/**
- * The name of a credential held outside Werft — a secret store entry, a
- * remote MCP server connection — never its value.
- */
-export const CREDENTIAL_REF_PATTERN = "^[a-z0-9][a-z0-9._:/-]{0,127}$";
-export const credentialRefSchema = z
-  .string()
-  .regex(
-    new RegExp(CREDENTIAL_REF_PATTERN),
-    "must be a lowercase credential name, not a value",
-  );
-export const CREDENTIAL_BINDING_TARGET_VALUES = [
-  "agent",
-  "agent_identity",
-] as const;
-
-/** What happens when the agent calls a tool. The session runtime evaluates it per call. */
-export const TOOL_POLICY_VALUES = ["allow", "ask", "deny"] as const;
-export const toolPolicySchema = z.enum(TOOL_POLICY_VALUES);
-
-/** Remote MCP server tools are named `mcp__<server>__<tool>` by the SDK. */
-export const MCP_TOOL_PREFIX = "mcp__";
-
-export const toolPolicyDefaultsSchema = z
-  .object({ builtin: toolPolicySchema, mcp: toolPolicySchema })
-  .strict();
-
-/** Same defaults as Managed Agents. */
-export const DEFAULT_TOOL_POLICY = {
-  builtin: "allow",
-  mcp: "ask",
-} as const satisfies z.infer<typeof toolPolicyDefaultsSchema>;
-
-export const mcpPrefixedToolNameSchema = toolNameSchema.refine(
-  (name) => name.startsWith(MCP_TOOL_PREFIX),
-  `must be an ${MCP_TOOL_PREFIX} tool name`,
-);
-
-/**
- * A card's say over the MCP tools it calls. Built-in tools are the runtime's
- * and have no entry here.
- */
-export const cardToolPolicySchema = z
-  .object({ per_tool: z.record(mcpPrefixedToolNameSchema, toolPolicySchema) })
-  .strict();
-
-export const agentRuleSchema = z
-  .object({
-    id: z.string().min(1).max(64),
-    text: z.string().min(1).max(2_000),
-    source: z.enum(AGENT_RULE_SOURCE_VALUES),
-  })
-  .strict();
-
-/** Its tools are `mcp__<id>__<tool>`, so the id holds no `__`. */
-export const MCP_SERVER_ID_PATTERN = "^[a-z0-9](?:[a-z0-9-]|_(?!_)){0,31}$";
-export const mcpServerIdSchema = z
-  .string()
-  .regex(new RegExp(MCP_SERVER_ID_PATTERN), "must be a catalog MCP server id");
-/** Shown wherever an installation catalog MCP entry is refused. */
-export const RETIRED_CATALOG_MCP_MESSAGE =
-  "설치 카탈로그 MCP는 없어졌다. 워크스페이스 MCP 서버로 등록해 고른다";
-
-/**
- * The installation catalog server a stored card names, or null. The one
- * reader of `capabilities.mcp[0].server`: a session leaves that server, its
- * tools, pins and credential name out, and only a restore brings it back.
- */
-export function retiredCatalogServerOf(card: unknown): string | null {
-  const capabilities =
-    typeof card === "object" && card !== null
-      ? (card as { capabilities?: unknown }).capabilities
-      : undefined;
-  const mcp =
-    typeof capabilities === "object" && capabilities !== null
-      ? (capabilities as { mcp?: unknown }).mcp
-      : undefined;
-  const first: unknown = Array.isArray(mcp) ? mcp[0] : undefined;
-  const server =
-    typeof first === "object" && first !== null
-      ? (first as { server?: unknown }).server
-      : undefined;
-  return typeof server === "string" ? server : null;
-}
-
-export const cardMcpServerSchema = z
-  .object({ server: mcpServerIdSchema })
-  .strict();
-
-/**
- * An agent's MCP settings as a session starts with them (`sessions.mcp_start`).
- * Not strict, so a later field does not make an older image refuse the
- * snapshot; one that does not parse closes the session's MCP.
- */
-export const mcpStartSchema = z.object({
-  server: mcpServerIdSchema.nullable(),
-  allowed_tools: z.array(toolNameSchema),
-  credential_refs: z.array(credentialRefSchema),
-  /** `agent_mcp_settings.revision` the snapshot was taken from. */
-  revision: z.number().int().positive(),
-});
-export type McpStart = z.infer<typeof mcpStartSchema>;
-
-/**
- * How many workspace servers a reader older than SESSION_WORKSPACE_MCP_SERVERS_MAX
- * takes from a snapshot or a claim. Agents are not held to it.
- */
-export const LEGACY_WORKER_MCP_SERVERS = 8;
-
-/**
- * How many workspace servers a reader older than SESSION_EXTENSIONS_BYTES
- * takes from a snapshot or a claim; nothing counts servers now. That reader
- * read a larger snapshot as no servers, and its worker refuses a claim with
- * more, so a claim that holds more (or names servers left out) goes only to
- * a worker that announced `workspace_mcp_ordered`. A claim of more than
- * LEGACY_WORKER_MCP_SERVERS still also needs `workspace_mcp_wide`.
- */
-export const SESSION_WORKSPACE_MCP_SERVERS_MAX = 64;
-
-export const agentCapabilitiesSchema = z
-  .object({
-    /**
-     * The remote MCP server the agent calls, by the operator catalog's id
-     * (`mcp_servers.<id>`), which fixes its URL, credential and workspaces.
-     * Null for none, so a card written before it keeps its content hash.
-     */
-    mcp: z.array(cardMcpServerSchema).min(1).max(1).nullable(),
-    /**
-     * Optional, with no default, so a card written before it existed keeps
-     * its content hash. Changing it makes a new version, hence a new release.
-     */
-    tool_policy: cardToolPolicySchema.optional(),
-    /**
-     * The credentials the agent runs with, by name. Optional for the same
-     * reason as `tool_policy`. Each must be bound to the agent before a
-     * release of this version activates or starts a session.
-     */
-    credential_refs: z
-      .array(credentialRefSchema)
-      .max(32)
-      .refine(
-        (refs) => new Set(refs).size === refs.length,
-        "credential_refs must not repeat a name",
-      )
-      .optional(),
-    /**
-     * The variable names the release takes as input; only these reach a
-     * session. Optional for the same reason as `tool_policy`.
-     */
-    env: cardEnvDeclarationSchema.optional(),
-  })
-  .strict();
-
-/**
- * A card as read: model and capability range. `name` and
- * `description` live on the agent row, not here, so editing them does not
- * mint a new immutable version.
- *
- * `role` and `instructions` never reach a run: new cards leave them out and
- * older ones keep theirs. What steers an agent is the repository's
- * CLAUDE.md / AGENTS.md, never a card field.
- *
- * `.strict()` is what enforces "a card holds no secrets": there is
- * structurally nowhere to put one, and a credential field is rejected rather
- * than silently stored. Credentials stay with the provider connection.
- */
-export const agentCardSchema = z
-  .object({
-    role: z.string().min(1).max(200).optional(),
-    instructions: z
-      .string()
-      .min(1)
-      .max(CARD_LEGACY_INSTRUCTIONS_MAX_LENGTH)
-      .optional(),
-    language: z.enum(AGENT_CARD_LANGUAGE_VALUES).default("follow-user"),
-    /** Must be one of the models the release's connection offers. */
-    model: z.string().min(1).max(128),
-    /**
-     * The model the agent's conversation judgments and channel summary folds
-     * call, on the release's connection. Absent: `model`. Must be one of the
-     * models the connection offers. Not the workspace's decision model.
-     */
-    judgment_model: z.string().min(1).max(128).optional(),
-    capabilities: agentCapabilitiesSchema,
-    rules: z.array(agentRuleSchema).default([]),
-  })
-  .strict();
-
-const isMcpTool = (name: unknown) =>
-  typeof name === "string" && name.startsWith(MCP_TOOL_PREFIX);
-
-/**
- * Capabilities as an older client or an older stored card wrote them, without
- * what no longer exists: `tools`, `forbidden`, built-in names in
- * `tool_policy.per_tool`, and `tool_policy.default`. None of them was read
- * when a release is made, so they are dropped rather than refused. MCP
- * `per_tool` entries pass through.
- */
-function withoutRetiredToolFields(capabilities: unknown): unknown {
-  if (!isRecord(capabilities)) return capabilities;
-  const {
-    tools: _tools,
-    forbidden: _forbidden,
-    tool_policy: policy,
-    ...rest
-  } = capabilities;
-  return {
-    ...rest,
-    ...(policy === undefined ? {} : withoutRetiredPolicy(policy)),
-  };
-}
-
-/**
- * Only the retired `default` and the built-in `per_tool` names go; any other
- * key stays, so a misspelled one is still refused by the strict schema.
- */
-function withoutRetiredPolicy(policy: unknown): { tool_policy?: unknown } {
-  if (!isRecord(policy)) return { tool_policy: policy };
-  const { default: _default, per_tool: perTool, ...others } = policy;
-  const mcp = isRecord(perTool)
-    ? Object.fromEntries(
-        Object.entries(perTool).filter(([tool]) => isMcpTool(tool)),
-      )
-    : perTool;
-  const kept = {
-    ...others,
-    ...(mcp === undefined || (isRecord(mcp) && Object.keys(mcp).length === 0)
-      ? {}
-      : { per_tool: mcp }),
-  };
-  return Object.keys(kept).length === 0 ? {} : { tool_policy: kept };
-}
-
-// The card's `agent_instructions` key is retired: cards saved while it existed
-// still hold it, and an older client may still send it. It is dropped, never
-// refused, and never reaches a run.
-function withoutRetiredCardFields(card: unknown): unknown {
-  if (!isRecord(card)) return card;
-  const { agent_instructions: _retired, ...rest } = card;
-  return { ...rest, capabilities: withoutRetiredToolFields(card.capabilities) };
-}
-
-/**
- * The card a request may write: the shape it is read in, so an edit can send
- * back the stored card it started from. A request from before the card lost
- * its built-in tool fields is still accepted; see `withoutRetiredToolFields`.
- * Its documented shape is `agentCardSchema`.
- */
-export const agentCardRequestSchema = z.preprocess((card, ctx) => {
-  const issue = forbiddenIssue(card, isMcpTool);
-  if (issue)
-    ctx.addIssue({
-      code: "custom",
-      path: ["capabilities", "forbidden"],
-      message: issue.message,
-      params: { code: issue.code },
-    });
-  return withoutRetiredCardFields(card);
-}, agentCardSchema);
-
-/** `capabilities` of a stored card, read by the agent list's summaries. */
-export const storedAgentCapabilitiesSchema = z.preprocess(
-  withoutRetiredToolFields,
-  agentCapabilitiesSchema,
-);
-
-/**
- * A card as stored. Cards written before `tone` was dropped still
- * hold it, and cards from before the built-in tool fields were dropped
- * hold those; they are accepted and left out of what is read. The version's
- * `content_sha256` and its releases' `card_sha256` keep hashing the stored
- * card, so nothing re-hashes what this returns.
- */
-export const storedAgentCardSchema = z
-  .preprocess(
-    withoutRetiredCardFields,
-    agentCardSchema.extend({ tone: z.string().optional() }),
-  )
-  .transform(({ tone: _dropped, ...card }): AgentCard => card);
 
 // Postgres text cannot store NUL, so it is refused here rather than at insert.
 export const agentDescriptionSchema = z
@@ -448,6 +156,8 @@ export const agentSchema = z
      * agent starts off.
      */
     packages_enabled: z.boolean(),
+    /** The fence the agent's workers run inside; PATCH changes it, no release is made. */
+    security_level: securityLevelSchema,
     /** One-to-one conversations, on the web and in Slack DMs; applies at once. */
     dm_enabled: z.boolean(),
     /**
@@ -492,509 +202,14 @@ export const agentVersionSchema = z
   })
   .strict();
 
-export const effectiveToolsSchema = z
-  .object({
-    tools: z.array(toolNameSchema),
-    mcp: z.array(toolNameSchema),
-  })
-  .strict();
-
-// A structural guard at the trust boundary, not secret detection: the
-// repository's own `ClaudeRuntimeConfig` carries the live key at
-// `provider.auth.value`, so handing a resolved config straight to this schema
-// used to persist it. Rejecting the key names that hold a credential makes
-// that mistake fail loudly at the parse instead of quietly in the database.
-//
-// The match is on a *word* inside the key, not on the whole key, because the
-// names that actually appear are compound: `client_secret`, `signing_secret`,
-// `botToken`, `secretAccessKey`. A credential travels as a reference —
-// `api_key_ref: "env:ANTHROPIC_API_KEY"` — so a key whose last word is `ref`
-// is allowed, and that is the only exemption.
-//
-// It errs wide on purpose: a false positive is a parse error the author fixes
-// by renaming or by storing a reference, a false negative is a live key in an
-// immutable row.
-//
-// `auth`, `env` and `headers` are rejected as whole keys rather than by word.
-// They are containers of resolved values — `mcpServers.notion.env.NOTION_API`
-// is a live credential under a name no word list can recognise — and a release
-// snapshot has no business holding a resolved environment at all: the runtime
-// resolves it at launch from `env_ref`. `auth_kind` and `header_order` name
-// one of these without holding it, which is why the match is on the whole key.
-//
-// What this cannot see: a credential under a name that says nothing, at the
-// top level (`notion: "live-value"`). The guard is structural — whoever builds
-// the release is still the one responsible for not putting it there.
-const CREDENTIAL_WORD =
-  /^(key|keys|token|tokens|secret|secrets|password|passphrase|credential|credentials)$/i;
-const CREDENTIAL_KEY = /^(auth|authorization|env|environment|headers)$/i;
-
-// `signingSecret` → [signing, Secret]; `client_secret` → [client, secret];
-// `APIKey` → [API, Key]. Without the second boundary an acronym swallows the
-// word after it and `JWTToken` reads as one unknown word.
-function keyWords(key: string): string[] {
-  return key
-    .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
-    .replace(/([A-Z]+)([A-Z][a-z])/g, "$1 $2")
-    .split(/[^A-Za-z0-9]+/)
-    .filter((word) => word.length > 0);
-}
-
-// `env:ANTHROPIC_API_KEY`, `secret:[REDACTED]`, `vault:kv/data/x#field`. A
-// reference names where the value lives; it is not the value.
-const REFERENCE_VALUE = /^[a-z][a-z0-9+.-]*:.+$/;
-
-function namesReference(key: string): boolean {
-  const last = keyWords(key).at(-1);
-  return last !== undefined && /^refs?$/i.test(last);
-}
-
-function holdsCredential(key: string): boolean {
-  if (CREDENTIAL_KEY.test(key)) return true;
-  if (namesReference(key)) return false;
-  return keyWords(key).some((word) => CREDENTIAL_WORD.test(word));
-}
-
-function assertCredentialFree(
-  value: unknown,
-  path: (string | number)[],
-  ctx: z.RefinementCtx,
-): void {
-  if (Array.isArray(value)) {
-    value.forEach((item, index) => {
-      assertCredentialFree(item, [...path, index], ctx);
-    });
-    return;
-  }
-  if (value === null || typeof value !== "object") return;
-  for (const [key, nested] of Object.entries(value)) {
-    if (holdsCredential(key)) {
-      ctx.addIssue({
-        code: "custom",
-        path: [...path, key],
-        message: `${key} may not travel in a release snapshot; store a reference instead`,
-      });
-      continue;
-    }
-    // The `_ref` suffix buys an exemption from the word scan, so the value
-    // has to earn it: a key named like a reference holding a literal
-    // credential would otherwise be the easiest way through this guard.
-    if (
-      namesReference(key) &&
-      !(typeof nested === "string" && REFERENCE_VALUE.test(nested))
-    ) {
-      ctx.addIssue({
-        code: "custom",
-        path: [...path, key],
-        message: `${key} must be a reference such as env:NAME, not a value`,
-      });
-      continue;
-    }
-    assertCredentialFree(nested, [...path, key], ctx);
-  }
-}
-
-/** The resolved runtime config, with every credential left behind. */
-export const runtimeConfigSnapshotSchema = z
-  .record(z.string(), z.unknown())
-  .superRefine((snapshot, ctx) => {
-    // The release id is a hash of this, so a snapshot `canonicalJson` cannot
-    // represent — a Date, a Map, an undefined optional — is a release that
-    // parses and then cannot be identified. Reuse the hash's own rule rather
-    // than restate it.
-    try {
-      canonicalJson(snapshot);
-    } catch (error) {
-      ctx.addIssue({
-        code: "custom",
-        message: `not canonically representable: ${(error as Error).message}`,
-      });
-      return;
-    }
-    assertCredentialFree(snapshot, [], ctx);
-  });
-
-/** Enforced on every path that turns a repository on, settings and pins alike. */
-export const AGENT_GITHUB_REPOSITORIES_MAX = 32;
-
-/**
- * What an agent's GitHub work may reach, pinned on its release. A release
- * without it runs as before: every repository the workspace ceiling allows and
- * no optional permission.
- */
-const agentGitHubFields = {
-  /** Catalog repository ids. */
-  repositories: z
-    .array(z.string().min(1).max(128))
-    .min(1)
-    .max(AGENT_GITHUB_REPOSITORIES_MAX),
-  features: githubFeaturesSchema,
-  actions_allow: z
-    .array(
-      z
-        .object({
-          workflow: z.string().regex(AGENT_GITHUB_WORKFLOW_FILE),
-          /** A branch, or a glob with `*` that stops at `/`; absent: the default branch. */
-          ref: z.string().min(1).max(AGENT_GITHUB_REF_MAX_LENGTH).optional(),
-        })
-        .strict(),
-    )
-    .max(AGENT_GITHUB_ACTIONS_ALLOW_MAX),
-};
-
-export const agentGitHubSchema = z.object(agentGitHubFields).strict();
-
-/**
- * The retired "approve before push" switch. Clients can no longer set it; a
- * stored `true` refuses every push (`retiredApprovalOf`). Writers still put
- * `false` into pins, snapshots and the NOT NULL column, so an image from
- * before the switch went, which requires the key, reads them as allowing only
- * what this image allows.
- */
-const retiredPushApproval = { push_approval: z.boolean().optional() };
-
-/**
- * A stored pin as it is read: `features` leaves out what this build does not
- * know (`storedGitHubFeaturesSchema`). Anything else unknown still fails the
- * read, since a key there may narrow (an allow-list entry's condition) and
- * dropping it would widen.
- */
-export const storedAgentGitHubSchema = z
-  .object({
-    ...agentGitHubFields,
-    ...retiredPushApproval,
-    features: storedGitHubFeaturesSchema,
-  })
-  .strict();
-
-/**
- * A release's pin as its row holds it. The release id hashes the pin as
- * stored, so a boolean switch this build does not know is kept here; every
- * policy reader drops it (`storedAgentGitHubSchema`).
- */
-export const releasePinGitHubSchema = z
-  .object({
-    ...agentGitHubFields,
-    ...retiredPushApproval,
-    features: storedGitHubFeaturesSchema.catchall(z.boolean()),
-  })
-  .strict();
-
-const settingsRepositories = z.array(z.string().min(1).max(128));
-
-/**
- * The agent's own GitHub settings, not pinned on any release. Unlike a pin
- * the list may be empty (switched on, with no repository yet), and its
- * `features` may turn `merge` on.
- */
-export const agentGitHubSettingsSchema = agentGitHubSchema.extend({
-  repositories: settingsRepositories,
-  features: agentGitHubFeaturesSchema,
-});
-
-/** A stored settings row or start snapshot as it is read, as for a pin. */
-export const storedAgentGitHubSettingsSchema = storedAgentGitHubSchema.extend({
-  repositories: settingsRepositories,
-  features: storedAgentGitHubFeaturesSchema,
-});
-
-/**
- * What a client may save into `actions_allow`: no entry twice, and no `ref`
- * that can match an `agent/` branch, which a dispatch never runs. A stored
- * list reads without these, so one saved earlier still applies.
- */
-function checkActionsAllow(
-  allow: AgentGitHub["actions_allow"],
-  ctx: z.RefinementCtx,
-) {
-  const seen = new Set<string>();
-  for (const [index, entry] of allow.entries()) {
-    if (entry.ref !== undefined && githubRefNamesAgentBranch(entry.ref)) {
-      ctx.addIssue({
-        code: "custom",
-        path: ["actions_allow", index, "ref"],
-        message: `must not match a ${GITHUB_AGENT_REF_PREFIX} branch`,
-      });
-    }
-    const key = JSON.stringify([entry.workflow, entry.ref ?? null]);
-    if (seen.has(key)) {
-      ctx.addIssue({
-        code: "custom",
-        path: ["actions_allow", index],
-        message: "lists this workflow and ref twice",
-      });
-    }
-    seen.add(key);
-  }
-}
-
-/** A release pin a client sends. */
-export const agentGitHubInputSchema = agentGitHubSchema.superRefine(
-  (github, ctx) => checkActionsAllow(github.actions_allow, ctx),
-);
-/** Settings a client saves. */
-export const agentGitHubSettingsInputSchema =
-  agentGitHubSettingsSchema.superRefine((settings, ctx) =>
-    checkActionsAllow(settings.actions_allow, ctx),
-  );
-
-/**
- * The push policy for any repository: `allow` pushes, `deny` refuses; no
- * person is asked. Stored on `agent_github_settings.push_attached`, never on a
- * release pin. Where no person chose one (a pin, no row, a null column) it is
- * `allow`.
- */
-export const PUSH_ATTACHED_VALUES = ["allow", "deny"] as const;
-export const pushAttachedSchema = z.enum(PUSH_ATTACHED_VALUES);
-export type PushAttached = z.infer<typeof pushAttachedSchema>;
-
-/** The stricter of the values: `deny` if any is. */
-export function meetPushAttached(...values: PushAttached[]): PushAttached {
-  return values.includes("deny") ? "deny" : "allow";
-}
-
-/**
- * A stored value as it applies. A row saved before the column has none, so
- * it allows. Anything else this image does not know is refused, never
- * guessed at: the retired `ask` too, since no person decides a push now.
- */
-export function pushAttachedOf(stored: unknown): PushAttached {
-  if (stored === null || stored === undefined) return "allow";
-  const parsed = pushAttachedSchema.safeParse(stored);
-  return parsed.success ? parsed.data : "deny";
-}
-
-/** What a stored `push_approval` means now: on refuses, off or absent allows. */
-export function retiredApprovalOf(stored: {
-  push_approval?: boolean | undefined;
-}): PushAttached {
-  return stored.push_approval === true ? "deny" : "allow";
-}
-
-/** A stored pin or settings value without the retired switch. */
-export function withoutRetiredApproval<
-  T extends { push_approval?: boolean | undefined },
->(stored: T): Omit<T, "push_approval"> {
-  const { push_approval: _retired, ...rest } = stored;
-  return rest;
-}
-
-/**
- * What a push to any repository gets: `allow` pushes, `deny` refuses. One
- * rule for every repository. `settings` that cannot be read refuse. A caller
- * reads this at run time, so a push intent made under an older rule (its
- * stored class is audit only) is judged again by this one.
- */
-export function pushDecisionOf(policy: {
-  settings: AgentGitHub | "invalid" | null;
-  pushAttached: PushAttached;
-}): PushAttached {
-  return policy.settings === "invalid" ? "deny" : policy.pushAttached;
-}
-
-/**
- * The agent's settings as a session read them when it started, or at the
- * turn boundary that last read them again (`sessions.github_policy_start`).
- * The envelope is not strict so a later
- * image may add a field; `settings` is but for its `features`
- * (`storedAgentGitHubSettingsSchema`), so a list this image cannot read
- * closes the session instead of being guessed at.
- */
-export const githubPolicyStartSchema = z.object({
-  /** `agents.github_enabled` at start: off then stays off until the next turn. */
-  enabled: z.boolean(),
-  /** `agent_github_settings.revision` the snapshot was taken from. */
-  revision: z.number().int(),
-  settings: storedAgentGitHubSettingsSchema,
-  /**
-   * `push_attached` at start. On the envelope, not in `settings`, so an image
-   * from before it still reads the snapshot. Read with `pushAttachedOf`:
-   * absent allows, as a null column reads, and a value this image does not
-   * know (the retired `ask`) refuses pushes without closing the session.
-   */
-  push_attached: z.unknown().optional(),
-});
-export type GitHubPolicyStart = z.infer<typeof githubPolicyStartSchema>;
-
-/**
- * What a session may do when it started under `start` and the settings are
- * `current` now. Only narrows, per field: the repository lists intersect, a
- * feature needs both (`merge` too, which a pin never has: a session on a
- * release's pin does not merge). `actions_allow` holds globs and branch
- * meanings, so it is not intersected: the result keeps the current list and
- * the caller also checks the start's.
- */
-export function meetGitHubSettings(
-  start: AgentGitHubSettings,
-  current: AgentGitHubSettings,
-): AgentGitHubSettings {
-  const kept = new Set(current.repositories);
-  return {
-    repositories: start.repositories.filter((id) => kept.has(id)),
-    features: {
-      workflows: start.features.workflows && current.features.workflows,
-      actions: start.features.actions && current.features.actions,
-      checks: start.features.checks && current.features.checks,
-      issues: start.features.issues && current.features.issues,
-      review: start.features.review && current.features.review,
-      ...(start.features.merge && current.features.merge
-        ? { merge: true }
-        : {}),
-    },
-    actions_allow: current.actions_allow,
-  };
-}
-
-/** Whose GitHub policy a session runs on, fixed when it starts. */
-export const GITHUB_POLICY_SOURCE_VALUES = ["release", "agent"] as const;
-export type GitHubPolicySource = (typeof GITHUB_POLICY_SOURCE_VALUES)[number];
-
-/** A stored source. One this image does not know reads as `agent`, closed. */
-export function githubPolicySourceOf(stored: unknown): GitHubPolicySource {
-  return stored === "release" ? "release" : "agent";
-}
-
-/** An `agent_github_settings` row; the jsonb columns as read, unparsed. */
-export type AgentGitHubSettingsRow = {
-  repositories: unknown;
-  pushApproval: boolean;
-  features: unknown;
-  actionsAllow: unknown;
-  startRepositoryId: string | null;
-  /** Null on a row saved before the column; reads as `allow`. */
-  pushAttached: string | null;
-  revision: number;
-  /**
-   * Who saved the row; null for a row a migration wrote. Required so a read
-   * path that forgets to project it fails the type check.
-   */
-  updatedBy: string | null;
-};
-
-/** What an agent session reads when it has no row: nothing reachable. */
-export const GITHUB_POLICY_CLOSED: AgentGitHub = {
-  repositories: [],
-  features: {
-    workflows: false,
-    actions: false,
-    checks: false,
-    issues: false,
-    review: false,
-  },
-  actions_allow: [],
-};
-
-/**
- * The tool policy a release runs under, resolved: `per_tool` names every
- * effective tool, plus any MCP tool the card named. `default.mcp` covers the
- * MCP tools a remote server only reveals at run time.
- *
- * `tools` is absent only on a release stored before policies existed
- * (`{}`); every release created now carries it.
- */
-export const policyPinsSchema = z
-  .object({
-    tools: z
-      .object({
-        default: toolPolicyDefaultsSchema,
-        per_tool: z.record(toolNameSchema, toolPolicySchema),
-      })
-      .strict()
-      .optional(),
-    /**
-     * Absent on every release made before it, and on one with no repository.
-     * Read as stored: a switch a newer build pinned is kept, for the id.
-     */
-    github: releasePinGitHubSchema.optional(),
-  })
-  .strict();
-
-/**
- * How people name a release: the second it was made in Asia/Seoul, as
- * `2026-10-30_14:30:28`. A release made later in the same second of the
- * same agent gets `-2`, `-3`, … in (created_at, id) order. The release id
- * stays the identifier.
- */
-export const releaseLabelSchema = z
-  .string()
-  .regex(/^\d{4}-\d{2}-\d{2}_\d{2}:\d{2}:\d{2}(-([2-9]|[1-9]\d+))?$/);
-
-/**
- * A version pinned to the runtime settings it was released against.
- *
- * The resolved config travels with the release so a connection or card
- * edit cannot change an in-flight session. Everything but `created_by`,
- * `approved_by`, `label` and the timestamps goes into the release id.
- */
-export const agentReleaseSchema = z
-  .object({
-    id: agentReleaseIdSchema,
-    agent_id: agentIdSchema,
-    version_id: agentVersionIdSchema,
-    card_sha256: sha256HexSchema,
-    /** The provider connection the release's model is called through. */
-    connection_id: z.string().min(1).max(128),
-    /**
-     * The catalog repository a session of the release starts on when it names
-     * none and the agent has no GitHub settings; an agent with settings starts
-     * without one. Null: none.
-     */
-    repository_id: z.string().min(1).max(128).nullable(),
-    runtime_config_snapshot: runtimeConfigSnapshotSchema,
-    effective_tools: effectiveToolsSchema,
-    policy_pins: policyPinsSchema,
-    /** Null on a release made before the snapshot was taken. */
-    instructions_snapshot: releaseInstructionsSchema.nullable(),
-    /**
-     * The whole instruction file's JS string length when the snapshot read it,
-     * else null (no file, or a release made before it was kept). A column of
-     * its own, outside the snapshot and the release id, so a build that does
-     * not know it still reads the row. Absent from an API older than it.
-     */
-    instructions_length: z.number().int().nonnegative().nullable().optional(),
-    created_by: userIdSchema.nullable(),
-    created_at: timestampSchema,
-    /** Set by the first activation, never by creating the release. */
-    approved_by: userIdSchema.nullable(),
-    approved_at: timestampSchema.nullable(),
-    label: releaseLabelSchema,
-    /** Its latest activation, read from the activation history. */
-    activated_at: timestampSchema.nullable(),
-    /** When the next activation replaced it; null while it is active. */
-    deactivated_at: timestampSchema.nullable(),
-  })
-  .strict();
-
-/**
- * Why a stored release row does not read in this build: its `policy_pins`
- * (a key or a switch value a newer build wrote), or another column.
- */
-export const UNREADABLE_RELEASE_REASON_VALUES = [
-  "policy_pins_unreadable",
-  "row_unreadable",
-] as const;
-export const unreadableReleaseReasonSchema = z.enum(
-  UNREADABLE_RELEASE_REASON_VALUES,
-);
-
-/**
- * A release row of the agent this build cannot read. It carries no stored
- * value, only which row and why, so nothing a newer build pinned is echoed.
- */
-export const unreadableReleaseSchema = z
-  .object({
-    id: agentReleaseIdSchema,
-    reason_code: unreadableReleaseReasonSchema,
-  })
-  .strict();
-
 export const agentIdParamsSchema = z.object({ id: agentIdSchema });
 
 /**
  * What a card does when it runs: the card without the fields no run reads
  * (`role`, `instructions`), with `model` set to the model it runs as. Two
  * saves with the same key change nothing a session sees, whichever card
- * version they were saved as.
+ * version they were saved as. `agents_md` is in it: an edit to it alone is
+ * a new release.
  */
 export function behaviorKey(
   card: AgentCard,
@@ -1087,7 +302,16 @@ export const saveReleaseSchema = z
   .strict();
 
 export const saveAgentResponseSchema = agentDetailSchema
-  .extend({ release: saveReleaseSchema })
+  .extend({
+    release: saveReleaseSchema,
+    warnings: z
+      .array(z.enum(AGENT_SAVE_WARNING_VALUES))
+      .min(1)
+      .optional()
+      .meta({
+        description: `What the save stored but warns about; absent when nothing is. \`agents_md_long\`: the card sent has \`agents_md\` longer than ${REPOSITORY_INSTRUCTIONS_WARN_LENGTH} characters, which every run of the agent pays for. Absent from a server older than the field.`,
+      }),
+  })
   .strict();
 
 export const deleteAgentResponseSchema = z
@@ -1103,6 +327,8 @@ export const AGENT_SLACK_ACTION_VALUES = [
   "reinstall",
   "home_unset",
   "channel_pending",
+  "managing_channel_unset",
+  "managing_channel_invite_needed",
 ] as const;
 export type AgentSlackAction = (typeof AGENT_SLACK_ACTION_VALUES)[number];
 
@@ -1123,7 +349,10 @@ export const agentSummarySchema = z
         version_no: z.number().int().positive(),
         /** Null for a card without one; the agent's `description` replaces it. */
         role: z.string().min(1).max(200).nullable(),
-        /** The first AGENT_SUMMARY_INSTRUCTIONS_MAX characters, or null. */
+        /**
+         * The first AGENT_SUMMARY_INSTRUCTIONS_MAX characters of `agents_md`,
+         * else of a legacy `instructions`, or null.
+         */
         instructions: z
           .string()
           .min(1)
@@ -1168,6 +397,26 @@ export const agentSummarySchema = z
       .nullable()
       .optional(),
     awaiting_me_count: z.number().int().nonnegative().optional(),
+    /**
+     * Of the agent's sessions the caller can see, all of them whatever their
+     * status, as `GET /v1/sessions?agent_id=` lists them to its end. Absent
+     * from a server older than the field.
+     */
+    session_count: z.number().int().nonnegative().optional(),
+    /**
+     * What the agent is connected to: its Slack channels in use (`ready`, not
+     * a DM) and, while its GitHub switch is on, the repositories its settings
+     * name. Absent from a server older than the field.
+     */
+    connection_counts: z
+      .object({
+        slack_channels: z.number().int().nonnegative(),
+        github_repositories: z.number().int().nonnegative(),
+      })
+      .strict()
+      .optional(),
+    /** The agent's routines that are not deleted. Absent from a server older than the field. */
+    routine_count: z.number().int().nonnegative().optional(),
     awaiting_me_more: z.boolean().optional().meta({
       description:
         "True when this page's agents had more open requests than the oldest ones `awaiting_me_count` judges, so any agent's count may be short. Absent from a server older than the field.",
@@ -1180,6 +429,10 @@ export const agentSummarySchema = z
      * Request URL sent, the bot has no home channel, Slack refused the URL.
      * `channel_pending` is no longer sent (`pending_channel_count` counts
      * those channels); an older server sent it last in that order.
+     * `managing_channel_unset` comes after those: the agent is live and its
+     * managing team has no Slack channel for its announcements yet.
+     * `managing_channel_invite_needed` replaces it once the team has one and
+     * the agent's app cannot join it: a person must `/invite` the app.
      */
     slack_action: z.enum(AGENT_SLACK_ACTION_VALUES).nullable(),
     /**
@@ -1270,6 +523,10 @@ export const listAgentsQuerySchema = paginationQuerySchema.extend({
     description:
       "Keeps the agents no one live administers now (`ownerless` true).",
   }),
+  managing_team_id: z.uuid().optional().meta({
+    description:
+      "Keeps the agents this team manages (`managing_team_id`). A team of no agent, or of another workspace, gives an empty page.",
+  }),
 });
 export const listAgentsResponseSchema = pageSchema(agentListItemSchema).extend(
   // Only with include=summary: the sessions the summaries count.
@@ -1347,6 +604,8 @@ export const updateAgentRequestSchema = z
     description: agentDescriptionInputSchema.nullable().optional(),
     /** Changes the row only, at once; no release is made. */
     packages_enabled: z.boolean().optional(),
+    /** Row only, no release. `highest` is refused where the installation has no runtime for it (`isolation_level_unavailable`) unless it is the agent's own; `standard` is always accepted. */
+    security_level: securityLevelSchema.optional(),
     card: agentCardRequestSchema.optional(),
     /** Absent: the connection the agent's draft names, else the one it runs on. */
     connection_id: z.string().min(1).max(128).optional(),
@@ -1413,48 +672,20 @@ export const listConnectionOptionsResponseSchema = z
   .strict();
 
 export type AgentStatus = z.infer<typeof agentStatusSchema>;
-export type AgentCard = z.infer<typeof agentCardSchema>;
-export type AgentCardRequest = z.infer<typeof agentCardRequestSchema>;
 export type Agent = z.infer<typeof agentSchema>;
 export type AgentSummary = z.infer<typeof agentSummarySchema>;
 export type AgentListItem = z.infer<typeof agentListItemSchema>;
 export type AgentVersion = z.infer<typeof agentVersionSchema>;
-export type EffectiveTools = z.infer<typeof effectiveToolsSchema>;
-export type AgentRelease = z.infer<typeof agentReleaseSchema>;
-
-// The model a release's sessions run unless they name another: its card's.
-export function releaseModel(
-  release: Pick<AgentRelease, "runtime_config_snapshot"> | null,
-): string | undefined {
-  const model = release?.runtime_config_snapshot.model;
-  return typeof model === "string" ? model : undefined;
-}
-
-// The model a release's conversation judgments call: its card's judgment
-// model, else its card's.
-export function releaseJudgmentModel(
-  release: Pick<AgentRelease, "runtime_config_snapshot"> | null,
-): string | undefined {
-  const model = release?.runtime_config_snapshot.judgment_model;
-  return typeof model === "string" ? model : releaseModel(release);
-}
+export { releaseJudgmentModel, releaseModel } from "./release-model.ts";
 export type CreateAgentRequest = z.infer<typeof createAgentRequestSchema>;
 export type UpdateAgentRequest = z.infer<typeof updateAgentRequestSchema>;
 export type AgentDetail = z.infer<typeof agentDetailSchema>;
-export type UnreadableRelease = z.infer<typeof unreadableReleaseSchema>;
-export type UnreadableReleaseReason = z.infer<
-  typeof unreadableReleaseReasonSchema
->;
 export type BehaviorValues = z.infer<typeof behaviorValuesSchema>;
 export type SaveRelease = z.infer<typeof saveReleaseSchema>;
 export type SaveAgentResponse = z.infer<typeof saveAgentResponseSchema>;
 export type ListAgentsQuery = z.infer<typeof listAgentsQuerySchema>;
 export type ListAgentsResponse = z.infer<typeof listAgentsResponseSchema>;
 export type CountAgentsResponse = z.infer<typeof countAgentsResponseSchema>;
-export type PolicyPins = z.infer<typeof policyPinsSchema>;
-export type AgentGitHub = z.infer<typeof agentGitHubSchema>;
-export type AgentGitHubSettings = z.infer<typeof agentGitHubSettingsSchema>;
-export type ToolPolicy = z.infer<typeof toolPolicySchema>;
 export type CreateAgentReleaseRequest = z.infer<
   typeof createAgentReleaseRequestSchema
 >;

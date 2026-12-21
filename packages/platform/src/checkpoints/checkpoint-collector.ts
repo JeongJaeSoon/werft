@@ -89,6 +89,7 @@ export function createCheckpointCollector(
     pointer: CheckpointPointer | null,
     fallbackRevision: number | null,
     pinnedRevisions: readonly number[],
+    retiredRevisions: readonly number[],
   ): Promise<CheckpointPointer[] | string> {
     const rows = new Map<number, CheckpointPointer>();
     const walk = async (start: CheckpointPointer) => {
@@ -124,6 +125,16 @@ export function createCheckpointCollector(
       }
       const brokenPin = await walk(pinned);
       if (brokenPin !== undefined) return brokenPin;
+    }
+    // Kept as a record, not to restore from: nothing falls back below a
+    // context given up, so its window is not walked. Its own manifest names
+    // every transcript part and workspace object of that context.
+    for (const revision of retiredRevisions) {
+      const retired = await row(sessionId, revision);
+      if (retired === undefined) {
+        return `no checkpoint row for revision ${revision}, which a context reset retired`;
+      }
+      rows.set(retired.revision, retired);
     }
     return [...rows.values()];
   }
@@ -183,11 +194,18 @@ export function createCheckpointCollector(
     // Pins after the pointer: a request made after this read pins the
     // pointer it sees, which is this one or newer and so kept anyway.
     const pinned = await store.readPushPinnedRevisions(sessionId);
+    // Retired after the pointer too, not with the fences: a context given up
+    // and the first commit of the new one may both land between those two
+    // reads, and the pointer read then no longer reaches the retired
+    // revision. Read here, a retirement it misses is of this pointer or a
+    // newer one, which is kept or not yet collectible.
+    const retired = await store.readRetiredRevisions(sessionId);
     const rows = await restorable(
       sessionId,
       pointer,
       fences.fallbackRevision,
       pinned,
+      retired,
     );
     if (typeof rows === "string") return { status: "skipped", reason: rows };
     const keep = keepSet();

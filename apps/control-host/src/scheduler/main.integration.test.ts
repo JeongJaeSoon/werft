@@ -376,7 +376,9 @@ integration("scheduler pass against Docker and PostgreSQL", () => {
       expect(row.resources).toEqual(resources);
     }
     const ref = { executionId: launch.executionId, generation: 1 };
-    const spec = launchSpecFingerprint(pinned, resources);
+    // This scheduler names no standard runtime, so a standard agent is planned
+    // on the default one.
+    const spec = launchSpecFingerprint(pinned, resources, "default");
     const before = await client.inspectContainer(
       containerNameFor(ref, runLabel),
     );
@@ -436,7 +438,7 @@ integration("scheduler pass against Docker and PostgreSQL", () => {
     );
     expect(admitted?.Image).toBe(moved);
     expect(admitted?.Config.Labels?.[LABELS.launchSpec]).toBe(
-      launchSpecFingerprint(moved, resources),
+      launchSpecFingerprint(moved, resources, "default"),
     );
   }, 180_000);
 

@@ -31,6 +31,21 @@ import type { ApprovalPlace, RequestPlace } from "./session-share-store.ts";
  */
 export const REQUEST_CANCELLED_BY_AGENT_STOP =
   "agent_emergency_stopped" as const;
+/** The same for an emergency stop of the whole workspace. */
+export const REQUEST_CANCELLED_BY_WORKSPACE_STOP =
+  "workspace_emergency_stopped" as const;
+/** Every reason an emergency stop cancels a request with. */
+export const REQUEST_STOP_REASONS = [
+  REQUEST_CANCELLED_BY_AGENT_STOP,
+  REQUEST_CANCELLED_BY_WORKSPACE_STOP,
+] as const;
+export type RequestStopReason = (typeof REQUEST_STOP_REASONS)[number];
+
+export function isRequestStopReason(
+  reason: string | null,
+): reason is RequestStopReason {
+  return (REQUEST_STOP_REASONS as readonly (string | null)[]).includes(reason);
+}
 
 export type AnswerRequestInput = {
   principal: Principal;
@@ -57,9 +72,9 @@ export type AnswerRequestResult =
   // The attempt that asked no longer owns the session, so its callback is
   // gone even if the row is still open.
   | { outcome: "stale" }
-  // An emergency stop of its agent cancelled it: no answer is ever taken,
-  // the agent turned on again or not.
-  | { outcome: "emergency_stopped" }
+  // An emergency stop of its agent or its workspace cancelled it: no answer
+  // is ever taken, turned on again or not.
+  | { outcome: "emergency_stopped"; reason: RequestStopReason }
   // The answer names something the request never offered.
   | {
       outcome: "invalid";
@@ -135,7 +150,7 @@ export type PendingRequestDisplay = (
     | "expired"
     | "session_closed"
     | "stale"
-    | typeof REQUEST_CANCELLED_BY_AGENT_STOP
+    | RequestStopReason
     | null;
   createdAt: string;
   expiresAt: string;
@@ -157,11 +172,14 @@ export interface PendingRequestStore {
     ownerId: string,
     sessionId: string,
   ): Promise<PendingRequest[] | null>;
-  /** The session's requests an emergency stop of its agent cancelled. */
+  /**
+   * The session's requests an emergency stop of its agent or its workspace
+   * cancelled, each with which.
+   */
   listStopCancelled(
     ownerId: string,
     sessionId: string,
-  ): Promise<PendingRequest[]>;
+  ): Promise<(PendingRequest & { closed_reason: RequestStopReason })[]>;
   /**
    * The owner's open requests across their sessions, oldest first, at most
    * `limit`, of `requestIds` alone when given; whether the caller may see or
@@ -385,6 +403,8 @@ export type PendingControlResult =
     }
   | FenceRejection;
 
+export type PendingControlQuiet = "empty" | "stale" | "ask";
+
 /** The worker half, fenced like every other post-claim call. */
 export interface WorkerPendingStore {
   registerAtomic(input: RegisterPendingInput): Promise<RegisterPendingResult>;
@@ -394,13 +414,16 @@ export interface WorkerPendingStore {
   // Read without a lock: whether pendingControlAtomic would hand anything
   // over or refuse the fence. True sends the poll to the fenced read.
   pendingControlDue(input: PendingControlInput): Promise<boolean>;
-  // One read for a poll that reports nothing: true only when the bearer
-  // token is a live gateway token of the fence's own attempt, nothing is
-  // due, and no repository attachment waits. False sends the poll the whole
-  // way, which judges the token and the fence as it always did.
+  // One read for a poll that reports nothing, judged without a lock.
+  // "empty": the bearer token is a live gateway token of the fence's own
+  // attempt, nothing is due, and no repository attachment waits. "stale": the
+  // same token on a live attempt whose own epochs are the fence's, but the
+  // session's epochs moved past it: they only rise, so the fenced read would
+  // refuse it the same. "ask" sends the poll the whole way, which judges the
+  // token and the fence as it always did.
   pendingControlQuiet(
     input: PendingControlInput & { tokenHash: WorkerTokenHash },
-  ): Promise<boolean>;
+  ): Promise<PendingControlQuiet>;
   parkDeclinedAtomic(input: ParkDeclinedInput): Promise<ParkDeclinedResult>;
   requestParkAtomic(input: RequestParkInput): Promise<RequestParkResult>;
   invalidateApprovalCheckpointAtomic(

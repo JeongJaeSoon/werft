@@ -9,6 +9,7 @@ import {
   CARD,
   CONNECTIONS,
   seedRelease as releaseFixture,
+  TEAM,
   TEAM_ID,
 } from "../test-support/fake-agents.ts";
 
@@ -22,6 +23,8 @@ import {
   keys,
   me,
   memberMe,
+  RECEIPT_ID,
+  USER_ID,
 } from "../test-support/fake-api.ts";
 import { appHarness } from "../test-support/render-app.tsx";
 
@@ -95,6 +98,14 @@ const atStep = (label: keyof typeof STEP_NO) =>
   waitFor(() => expect(currentStep()).toBe(`${STEP_NO[label]}${label}`));
 const posted = (api: Api, path: string) =>
   api.calls.find((c) => c.method === "POST" && c.path === path)?.body;
+const publishButton = (dialog: ReturnType<typeof within>) =>
+  dialog.getByRole("button", { name: "게시" }) as HTMLButtonElement;
+// The publish dialog's [게시] waits until the team's managing channel is read.
+async function publishIn(dialog: ReturnType<typeof within>) {
+  const button = publishButton(dialog);
+  await waitFor(() => expect(button.disabled).toBe(false));
+  return button;
+}
 
 async function toJobStep(user: User) {
   await user.type(await screen.findByLabelText("이름"), "결제 담당");
@@ -200,15 +211,19 @@ async function openCardEditor(user: User) {
 const RELEASE_TAB = `${DETAIL}?tab=release`;
 
 const CONNECTION = "anthropic-main";
-const showTab = async (user: User, name: string) =>
-  user.click(await screen.findByRole("tab", { name }));
+/** The change history, a section of the settings tab. */
+const findReleaseSection = async () => {
+  await screen.findByRole("tabpanel");
+  return document.getElementById("set-release") as HTMLElement;
+};
 const showList = async (user: User, name: string) =>
   user.click(await screen.findByRole("button", { name }));
-// The state (a dot and a word) of the row an agent's name links from.
+// The state (a dot and a word) of the row an agent's name links from, in its
+// own column (the first cell repeats it in the phone line).
 const stateOf = (link: HTMLElement) =>
   link
-    .closest("[role=row]")
-    ?.querySelector("[data-slot=status-text][data-state]");
+    .closest("tr")
+    ?.querySelector("td:nth-child(3) [data-slot=status-text][data-state]");
 
 const SECOND_VERSION = "7c8d9e0f-1a2b-4c3d-8e4f-5a6b7c8d9e0f";
 
@@ -325,164 +340,445 @@ describe("agentRefusal", () => {
   });
 });
 
-describe("에이전트 목록", () => {
-  beforeEach(() => localStorage.clear());
+/** The row an agent's name links from. */
+const rowOf = (name: string) =>
+  screen.getByRole("link", { name }).closest("tr") as HTMLElement;
+/** Each cell's text; the first holds the avatar and the phone line too. */
+const cellsOf = (name: string) =>
+  [...rowOf(name).querySelectorAll("td")].map((cell) => cell.textContent);
 
-  test("표는 이름·엔진·상태·연결 채널·실행 중인 세션을 보이고, 좁으면 같은 정보를 행마다 카드로 보인다", async () => {
-    const base = agentServer().detail().agent;
-    const summary = {
-      version: {
-        version_no: 1,
-        role: null,
-        instructions: null,
-        mcp_servers: [],
-        credential_refs: [],
-      },
+/**
+ * Four agents as the list sends them, with what the cost read answers: two on
+ * with a cost, a draft that spent nothing, and one whose cost the reader may
+ * not see, left out of the answer.
+ */
+function costedAgents() {
+  const base = agentServer().detail().agent;
+  const summary = {
+    version: {
+      version_no: 9,
+      role: null,
+      instructions: null,
+      mcp_servers: [],
+      credential_refs: [],
+    },
+    connection_id: CONNECTION,
+    release_label: "2026-12-02_09:30:00",
+    release_model: "claude-sonnet-5-5",
+    bound_credential_refs: [],
+    admins: [],
+    needs_input_count: 1,
+    running_count: 2,
+    parked_wait_count: 0,
+    slack_action: null,
+    pending_channel_count: 0,
+    engine: "claude_agent_sdk",
+    channels: [],
+  };
+  const agent = (
+    slug: string,
+    name: string,
+    description: string | null,
+    team: string,
+  ) => ({
+    ...base,
+    id: crypto.randomUUID(),
+    slug,
+    name,
+    description,
+    managing_team_id: crypto.randomUUID(),
+    managing_team_name: team,
+    status: "active" as const,
+    active_release_id: crypto.randomUUID(),
+    activation_revision: 0,
+    activation: "active" as const,
+    summary,
+  });
+  const on = agent(
+    "deploy",
+    "배포 지기",
+    "PR을 읽고 리뷰 의견을 답니다",
+    "플랫폼 팀",
+  );
+  const draft = {
+    ...agent("ledger", "정산 도우미", null, "고객지원 팀"),
+    active_release_id: null,
+    activation_revision: -1,
+    activation: "draft" as const,
+    summary: {
+      ...summary,
+      version: { ...summary.version, version_no: 1 },
       connection_id: null,
       release_label: null,
       release_model: null,
-      bound_credential_refs: [],
-      admins: [],
       needs_input_count: 0,
-      parked_wait_count: 0,
-      slack_action: null,
-      pending_channel_count: 0,
-    };
-    const agents = [
-      {
-        ...base,
-        summary: {
-          ...summary,
-          running_count: 2,
-          engine: "claude_agent_sdk" as const,
-          channels: ["slack" as const, "github" as const],
-        },
-      },
-      {
-        ...base,
-        id: crypto.randomUUID(),
-        slug: "drafts",
-        name: "초안 담당",
-        summary: { ...summary, running_count: 0, engine: null, channels: [] },
-      },
-    ];
-    renderAt("/agents", {
+      running_count: 0,
+      engine: null,
+    },
+  };
+  const hidden = agent(
+    "triage",
+    "문의 분류",
+    "들어온 문의를 나누고 요약합니다",
+    "고객지원 팀",
+  );
+  const review = agent("review", "리뷰 도우미", "문서를 고칩니다", "문서 팀");
+  const known = new Map<string, number>([
+    [on.id, 96_400_000],
+    [draft.id, 0],
+    [review.id, 36_350_000],
+  ]);
+  const costs = (request: Request) => {
+    const ids = new URL(request.url).searchParams.get("ids")?.split(",") ?? [];
+    return json(200, {
+      since: "2026-11-18T00:00:00.000Z",
+      items: ids.flatMap((id) => {
+        const cost = known.get(id);
+        return cost === undefined ? [] : [{ agent_id: id, cost_micros: cost }];
+      }),
+    });
+  };
+  return { agents: [on, draft, hidden, review], costs };
+}
+
+describe("에이전트 목록", () => {
+  beforeEach(() => localStorage.clear());
+
+  test("표는 에이전트·설명·상태·지금·담당 팀·모델·릴리스·30일 비용 여덟 칸이고, 비용은 마지막 칸에 끝을 맞춘다", async () => {
+    const { agents, costs } = costedAgents();
+    const { api } = renderAt("/agents", {
       ...meOk,
       "GET /v1/agents": () => json(200, { items: agents, next_cursor: null }),
+      "GET /v1/usage/agent-costs": costs,
     });
-    const table = await screen.findByRole("table", { name: "에이전트" });
-    expect(table.dataset.narrowAt).toBe("640");
-    expect(table.dataset.narrowCards).toBe("true");
-    // No column drops out; a card shows every one.
+    const table = await screen.findByRole("table");
+    expect(
+      screen.getByRole("region", { name: "에이전트 관리" }).contains(table),
+    ).toBe(true);
     expect(
       within(table)
         .getAllByRole("columnheader")
-        .map((head) => [head.textContent, head.dataset.hideNarrow ?? null]),
+        .map((head) => [
+          head.textContent,
+          head.dataset.variant,
+          head.dataset.ratio,
+        ]),
     ).toEqual([
-      ["이름", null],
-      ["엔진", null],
-      ["상태", null],
-      ["연결 채널", null],
-      ["실행 중인 세션", null],
+      ["에이전트", "default", "2"],
+      // Not the kit's "text" column: its w-full outweighs the fitted widths.
+      ["소개", "default", "3"],
+      ["상태", "nowrap", "0.6"],
+      ["지금", "nowrap", undefined],
+      ["담당 팀", "default", "0.8"],
+      ["모델", "nowrap", "0.8"],
+      ["릴리스", "nowrap", "0.8"],
+      ["30일 비용", "numeric", undefined],
     ]);
-    // Text columns start; the running count ends, header and cells alike.
-    for (const row of within(table).getAllByRole("row"))
-      expect(
-        [...row.querySelectorAll("[role=columnheader], [role=cell]")].map(
-          (cell) => cell.className.includes("justify-end"),
-        ),
-      ).toEqual([false, false, false, false, true]);
-    const cellsOf = async (name: string) =>
-      within(
-        (await within(table).findByRole("link", { name })).closest(
-          "[role=row]",
-        ) as HTMLElement,
-      ).getAllByRole("cell");
-    const [, engine, , channels, running] = await cellsOf("결제 담당");
-    // On a card each value follows its column's name, hidden from screen
-    // readers, which have the column header.
+    await waitFor(() => expect(cellsOf("배포 지기")[7]).toBe("$96.40"));
+    expect(cellsOf("배포 지기").slice(1)).toEqual([
+      "PR을 읽고 리뷰 의견을 답니다",
+      "켜짐",
+      "진행 중 2 · 답변 대기 1",
+      "플랫폼 팀",
+      "claude-sonnet-5-5",
+      "v9 · 12월 2일",
+      "$96.40",
+    ]);
+    // The model is a mono tag; the avatar beside the name is decoration.
+    const on = rowOf("배포 지기");
+    expect(on.querySelector("[data-slot=badge]")?.textContent).toBe(
+      "claude-sonnet-5-5",
+    );
     expect(
-      [engine, channels, running].map((cell) => {
-        const label = cell?.querySelector("[aria-hidden=true]");
-        return label?.parentElement === cell ? label?.textContent : null;
-      }),
-    ).toEqual(["엔진", "연결 채널", "실행 중인 세션"]);
-    expect(within(engine as HTMLElement).getByText("Claude")).toBeDefined();
+      on.querySelector("[data-slot=avatar]")?.getAttribute("aria-hidden"),
+    ).toBe("true");
+    // As designed: a 6px avatar corner, a plus on the new-agent button, a
+    // search that says "이름으로 찾기", a phone toolbar with the search on top
+    // and a phone sum row that keeps the header row's height.
+    expect(on.querySelector("[data-slot=avatar]")?.className).toContain(
+      "rounded-[var(--werft-radius-sm)]",
+    );
+    const add = screen.getByRole("button", { name: "새 에이전트" });
+    expect(add.querySelector("svg.lucide-plus")).not.toBeNull();
+    expect(screen.getByRole("searchbox").getAttribute("placeholder")).toBe(
+      "이름으로 찾기",
+    );
+    expect(table.querySelector("tfoot")?.className).toContain(
+      "max-md:group-data-[stack]/table:[&>tr>td]:min-h-(--werft-row-head-min-height)",
+    );
+    // A draft knows no sessions, model or release: each a dash read as "없음".
+    // Its cost is 0, not withheld: the design's dash, read as the amount.
+    expect(cellsOf("정산 도우미").slice(1)).toEqual([
+      "—없음",
+      "초안",
+      "—없음",
+      "고객지원 팀",
+      "—없음",
+      "—없음",
+      "—$0.00",
+    ]);
+    // The costs are read once for the page's agents.
+    const asked = api.calls.filter(
+      (call) => call.path === "/v1/usage/agent-costs",
+    );
+    expect(asked).toHaveLength(1);
     expect(
-      within(channels as HTMLElement)
-        .getAllByRole("img")
-        .map((mark) => mark.getAttribute("aria-label")),
-    ).toEqual(["Slack", "GitHub"]);
-    expect(running?.textContent).toBe("실행 중인 세션2");
-    // Without a release, a channel or a running session, each is a dash a
-    // screen reader hears as "없음".
-    const [, noEngine, , noChannels, noRunning] = await cellsOf("초안 담당");
-    expect(
-      [noEngine, noChannels, noRunning].map((cell) => cell?.textContent),
-    ).toEqual(["엔진—없음", "연결 채널—없음", "실행 중인 세션—없음"]);
+      new URLSearchParams(asked[0]?.search).get("ids")?.split(",").sort(),
+    ).toEqual(agents.map((agent) => agent.id).sort());
   });
 
-  test("이 판이 돌리지 않는 엔진의 에이전트는 목록에 남고, 엔진 칸은 지원 안 됨을 보인다", async () => {
-    const base = agentServer().detail().agent;
-    const summary = {
-      version: {
-        version_no: 1,
-        role: null,
-        instructions: null,
-        mcp_servers: [],
-        credential_refs: [],
-      },
-      connection_id: "codex-main",
-      release_label: null,
-      release_model: "gpt-5",
-      bound_credential_refs: [],
-      admins: [],
-      needs_input_count: 0,
-      running_count: 0,
-      parked_wait_count: 0,
-      slack_action: null,
-      pending_channel_count: 0,
-      engine: "codex_app_server",
-      channels: [],
-    };
-    // A kind the contract still names but no runtime of this build serves.
-    const pi = {
-      ...base,
-      id: crypto.randomUUID(),
-      slug: "pi",
-      name: "파이 담당",
-      summary: { ...summary, engine: "pi_coding_agent" },
-    };
+  test("맨 아래 줄은 이 쪽의 개수와 비용 합계이고, 볼 수 없는 비용은 대시로 두고 합계에 넣지 않는다", async () => {
+    const { agents, costs } = costedAgents();
     renderAt("/agents", {
       ...meOk,
-      "GET /v1/agents": () =>
-        json(200, { items: [{ ...base, summary }, pi], next_cursor: null }),
+      "GET /v1/agents": () => json(200, { items: agents, next_cursor: null }),
+      "GET /v1/usage/agent-costs": costs,
     });
-    const table = await screen.findByRole("table", { name: "에이전트" });
-    const engineOf = async (name: string) => {
-      const row = (await within(table).findByRole("link", { name })).closest(
-        "[role=row]",
-      );
-      const engine = row?.querySelector("[data-engine]");
-      return [
-        engine?.textContent,
-        engine?.getAttribute("data-engine"),
-        engine?.getAttribute("title"),
-      ];
-    };
-    expect(await engineOf(base.name)).toEqual([
-      "지원 안 됨",
-      "codex_app_server",
-      "codex_app_server",
+    const table = await screen.findByRole("table");
+    await waitFor(() => expect(cellsOf("문의 분류")[7]).toBe("—볼 수 없음"));
+    const foot = table.querySelector("tfoot tr") as HTMLElement;
+    const cells = [...foot.querySelectorAll("td")];
+    expect(cells.map((cell) => cell.textContent)).toEqual([
+      "4개",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "비용 합계",
+      "비용 합계 $132.75",
     ]);
-    expect(await engineOf(pi.name)).toEqual([
-      "지원 안 됨",
-      "pi_coding_agent",
-      "pi_coding_agent",
-    ]);
+    // 96.40 + 0 + 36.35; the withheld one adds nothing.
+    expect(foot.querySelector("[data-slot=table-sum]")?.textContent).toBe(
+      "$132.75",
+    );
+    expect(cells[7]?.dataset.variant).toBe("numeric");
+    expect(cells[7]?.dataset.keep).toBe("true");
   });
 
-  test("긴 이름과 식별자는 한 줄에서 말줄임으로 자르고, 전체는 title에 둔다", async () => {
+  test("도구 줄은 검색 다음에 팀 고르기가 오고, 보이는 순서와 Tab 순서가 같다", async () => {
+    const { agents, costs } = costedAgents();
+    const user = await setupUser();
+    renderAt("/agents", {
+      ...meOk,
+      "GET /v1/teams": () => json(200, { items: [TEAM], next_cursor: null }),
+      "GET /v1/agents": () => json(200, { items: agents, next_cursor: null }),
+      "GET /v1/usage/agent-costs": costs,
+    });
+    const search = await screen.findByRole("searchbox");
+    const team = await screen.findByRole("combobox", { name: "팀" });
+    expect(
+      search.compareDocumentPosition(team) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    search.focus();
+    await user.tab();
+    expect(document.activeElement === team).toBe(true);
+    // Phone: the group stacks top to bottom in that same order, the search
+    // across the width and the picker at the left; from `sm` the search is 240.
+    const classes = (node: Element | null | undefined) =>
+      node?.className.split(" ") ?? [];
+    const end = document.querySelector("[data-slot=list-toolbar-end]");
+    expect(classes(end)).toEqual(
+      expect.arrayContaining(["max-sm:flex-col", "max-sm:items-start"]),
+    );
+    expect(classes(end)).not.toContain("max-sm:flex-col-reverse");
+    const wrapper = search.parentElement;
+    expect(classes(wrapper)).toEqual(
+      expect.arrayContaining(["max-sm:w-full", "sm:w-60"]),
+    );
+    expect(classes(wrapper)).not.toContain("sm:w-[260px]");
+    // The picker keeps the design's 10px start and 28px end padding.
+    expect(classes(team)).toEqual(expect.arrayContaining(["px-2.5", "pr-7"]));
+  });
+
+  test("아바타는 24px이고 모든 에이전트가 같은 색이다", async () => {
+    const { agents, costs } = costedAgents();
+    renderAt("/agents", {
+      ...meOk,
+      "GET /v1/agents": () => json(200, { items: agents, next_cursor: null }),
+      "GET /v1/usage/agent-costs": costs,
+    });
+    await screen.findByRole("table");
+    const avatars = ["배포 지기", "정산 도우미", "리뷰 도우미"].map(
+      (name) => rowOf(name).querySelector("[data-slot=avatar]") as HTMLElement,
+    );
+    for (const avatar of avatars) {
+      expect(avatar.className.split(" ")).toContain("size-6");
+      expect(avatar.className.split(" ")).not.toContain("size-8");
+    }
+    expect(new Set(avatars.map((avatar) => avatar.className)).size).toBe(1);
+    // The design's colour is the first tone, not just one shared colour.
+    for (const avatar of avatars) {
+      const classes = avatar.className.split(" ");
+      expect(classes).toContain("bg-(color:--werft-avatar-1-bg)");
+      expect(classes).toContain("text-(color:--werft-avatar-1-fg)");
+      expect(avatar.className).not.toContain("--werft-avatar-2-");
+    }
+  });
+
+  test("새 에이전트 단추는 아이콘과 글 사이가 6px(gap-1.5)이다", async () => {
+    const { agents, costs } = costedAgents();
+    renderAt("/agents", {
+      ...meOk,
+      "GET /v1/agents": () => json(200, { items: agents, next_cursor: null }),
+      "GET /v1/usage/agent-costs": costs,
+    });
+    await screen.findByRole("table");
+    const classes = screen
+      .getByRole("button", { name: "새 에이전트" })
+      .className.split(" ");
+    expect(classes).toContain("gap-1.5");
+    expect(classes).not.toContain("gap-2");
+  });
+
+  test("비용 대시는 정확히 0일 때만이고, 1달러보다 적은 비용은 금액으로 보인다", async () => {
+    const { agents } = costedAgents();
+    renderAt("/agents", {
+      ...meOk,
+      "GET /v1/agents": () => json(200, { items: agents, next_cursor: null }),
+      "GET /v1/usage/agent-costs": (request: Request) =>
+        json(200, {
+          since: "2026-11-18T00:00:00.000Z",
+          items: (
+            new URL(request.url).searchParams.get("ids")?.split(",") ?? []
+          ).map((id) => ({
+            agent_id: id,
+            cost_micros: id === agents[1]?.id ? 0 : 500_000,
+          })),
+        }),
+    });
+    const table = await screen.findByRole("table");
+    await waitFor(() =>
+      expect(
+        [...table.querySelectorAll("tbody tr")].map(
+          (row) => row.querySelector("td:last-child")?.textContent,
+        ),
+      ).toEqual(["$0.50", "—$0.00", "$0.50", "$0.50"]),
+    );
+  });
+
+  test("비용을 하나도 볼 수 없으면 칸과 합계가 모두 '볼 수 없음' 대시다", async () => {
+    const { agents } = costedAgents();
+    renderAt("/agents", {
+      ...meOk,
+      "GET /v1/agents": () => json(200, { items: agents, next_cursor: null }),
+      "GET /v1/usage/agent-costs": () =>
+        json(200, { since: "2026-11-18T00:00:00.000Z", items: [] }),
+    });
+    await screen.findByRole("table");
+    await waitFor(() => expect(cellsOf("배포 지기")[7]).toBe("—볼 수 없음"));
+    expect(
+      document.querySelector("tfoot [data-slot=table-sum]")?.textContent,
+    ).toBe("—볼 수 없음");
+  });
+
+  test("비용을 읽지 못하면 칸과 합계는 '불러오지 못함' 대시이고, 표는 그대로 보인다", async () => {
+    const { agents } = costedAgents();
+    renderAt("/agents", {
+      ...meOk,
+      "GET /v1/agents": () => json(200, { items: agents, next_cursor: null }),
+      "GET /v1/usage/agent-costs": () =>
+        apiError(503, "UNAVAILABLE", "usage is down"),
+    });
+    await screen.findByRole("table");
+    // A failed read is not a refusal: it says it could not load.
+    await waitFor(() => expect(cellsOf("배포 지기")[7]).toBe("—불러오지 못함"));
+    expect(
+      document.querySelector("tfoot [data-slot=table-sum]")?.textContent,
+    ).toBe("—불러오지 못함");
+  });
+
+  test("폰에서는 행마다 이름 아래 상태 · 담당 팀 · 지금 한 줄과 비용 합계만 남는다", async () => {
+    const { agents, costs } = costedAgents();
+    renderAt("/agents", {
+      ...meOk,
+      "GET /v1/agents": () => json(200, { items: agents, next_cursor: null }),
+      "GET /v1/usage/agent-costs": costs,
+    });
+    const table = await screen.findByRole("table");
+    expect(table.dataset.stack).toBe("true");
+    const line = (name: string) =>
+      rowOf(name).querySelector("[data-slot=table-summary]")?.textContent;
+    await waitFor(() =>
+      expect(line("배포 지기")).toBe("켜짐·플랫폼 팀·진행 중 2 · 답변 대기 1"),
+    );
+    // Not on: no sessions to tell.
+    expect(line("정산 도우미")).toBe("초안·고객지원 팀");
+    // Only the name cell and the sum stay on a phone.
+    expect(
+      [...rowOf("배포 지기").querySelectorAll("td[data-keep]")].length,
+    ).toBe(0);
+    expect(table.querySelectorAll("tfoot td[data-keep]")).toHaveLength(1);
+  });
+
+  test("폰 요약 줄의 '·'는 따로 된 칸이고 양쪽 간격이 6px(mx-1.5)이다", async () => {
+    const { agents, costs } = costedAgents();
+    renderAt("/agents", {
+      ...meOk,
+      "GET /v1/agents": () => json(200, { items: agents, next_cursor: null }),
+      "GET /v1/usage/agent-costs": costs,
+    });
+    await screen.findByRole("table");
+    const dots = (name: string) =>
+      [
+        ...(rowOf(name).querySelector("[data-slot=table-summary]")?.children ??
+          []),
+      ].filter((part) => part.textContent === "·");
+    // Three parts after the state, so the "·" between them is two.
+    await waitFor(() => expect(dots("배포 지기")).toHaveLength(2));
+    for (const dot of dots("배포 지기")) {
+      expect(dot.className).toBe("mx-1.5");
+    }
+    // Not on: only the team follows the state.
+    expect(dots("정산 도우미")).toHaveLength(1);
+    expect(dots("정산 도우미")[0]?.className).toBe("mx-1.5");
+  });
+
+  test.each([
+    [
+      "en",
+      ["Agent", "About", "Status", "Now", "Managing team"],
+      ["On", "In progress 2 · Waiting for an answer 1", "v9 · Dec 2"],
+      ["4 items", "Total cost"],
+    ],
+    [
+      "ja",
+      ["エージェント", "紹介", "状態", "現在", "担当チーム"],
+      ["オン", "進行中 2 · 回答待ち 1", "v9 · 12月2日"],
+      ["4件", "費用合計"],
+    ],
+  ] as const)(
+    "%s 표도 같은 칸과 말로 보인다",
+    async (locale, heads, on, money) => {
+      const { agents, costs } = costedAgents();
+      renderAt(
+        "/agents",
+        {
+          ...meOk,
+          "GET /v1/agents": () =>
+            json(200, { items: agents, next_cursor: null }),
+          "GET /v1/usage/agent-costs": costs,
+        },
+        locale as Locale,
+      );
+      const table = await screen.findByRole("table");
+      expect(
+        within(table)
+          .getAllByRole("columnheader")
+          .slice(0, 5)
+          .map((head) => head.textContent),
+      ).toEqual([...heads]);
+      await waitFor(() => expect(cellsOf("배포 지기")[7]).toBe("$96.40"));
+      const cells = cellsOf("배포 지기");
+      expect([cells[2], cells[3], cells[6]]).toEqual([...on]);
+      const foot = [...table.querySelectorAll("tfoot td")].map(
+        (cell) => cell.textContent,
+      );
+      expect([foot[0], foot[6]]).toEqual([...money]);
+    },
+  );
+
+  test("긴 이름은 한 줄에서 말줄임으로 자르고, 전체는 title에 두며 식별자 줄은 없다", async () => {
     const long = "결제와 환불과 정산 문의를 모두 맡는 아주 긴 이름의 에이전트";
     const slug = "billing-refunds-settlements-and-everything-else-agent";
     const base = agentServer().detail().agent;
@@ -495,15 +791,10 @@ describe("에이전트 목록", () => {
         }),
     });
     const link = await screen.findByRole("link", { name: long });
-    await waitFor(() => expect(link.closest("[role=row]")).not.toBeNull());
     expect(link.getAttribute("title")).toBe(long);
     expect(link.className).toContain("truncate");
     expect(link.className).toContain("min-w-0");
-    const code = (link.closest("[role=row]") as HTMLElement).querySelector(
-      `code[title="${slug}"]`,
-    );
-    expect(code?.className).toContain("truncate");
-    expect(code?.textContent).toBe(`식별자 ${slug}`);
+    expect(rowOf(long).textContent).not.toContain(slug);
   });
 
   test("목록은 보기 전환 없이 표로 보이고, 행 전체가 상세로 잇는다", async () => {
@@ -513,15 +804,15 @@ describe("에이전트 목록", () => {
     expect(screen.queryByRole("button", { name: "카드" }) === null).toBe(true);
     expect(screen.queryByRole("button", { name: "표" }) === null).toBe(true);
     expect(link.getAttribute("href")).toBe(DETAIL);
-    const row = link.closest("[role=row]") as HTMLElement;
+    const row = rowOf("결제 담당");
     expect(within(row).getAllByRole("link")).toHaveLength(1);
     expect(row.className).toContain("cursor-pointer");
+    expect(row.className).toContain("relative");
     expect(link.className).toContain("after:inset-0");
-    expect(within(row).getByText("미게시")).toBeDefined();
-    expect(row.textContent).toContain("식별자 billing");
+    expect(stateOf(link)?.textContent).toBe("초안");
   });
 
-  test("배지는 미게시·릴리스·일시 정지·보관됨을 이름만으로 서로 다르게 보인다", async () => {
+  test("상태는 초안·켜짐·일시 정지·보관됨을 이름만으로 서로 다르게 보인다", async () => {
     const base = agentServer().detail().agent;
     const agent = (
       name: string,
@@ -555,22 +846,27 @@ describe("에이전트 목록", () => {
         return [state?.textContent, state?.getAttribute("data-state")];
       });
     await screen.findByRole("link", { name: "draft" });
-    // A row says a released agent's state as its status, "활성".
+    // A row says a released agent that runs is "켜짐".
     await waitFor(() =>
       expect(states()).toEqual([
-        ["미게시", "draft"],
-        ["활성", "active"],
+        ["초안", "draft"],
+        ["켜짐", "active"],
         ["일시 정지", "paused"],
         ["보관됨", "archived"],
       ]),
     );
-    // Only the archived row takes the inactive tone; its badge still says so.
+    // A dot beside each word: idle, done, idle, idle.
     expect(
       ["draft", "live", "held", "old"].map((name) =>
-        screen
-          .getByRole("link", { name })
-          .closest("[role=row]")
-          ?.hasAttribute("data-inactive"),
+        stateOf(screen.getByRole("link", { name }))
+          ?.querySelector("[data-slot=status-dot]")
+          ?.getAttribute("data-status"),
+      ),
+    ).toEqual(["idle", "done", "idle", "idle"]);
+    // Only the archived row takes the inactive tone; its word still says so.
+    expect(
+      ["draft", "live", "held", "old"].map((name) =>
+        rowOf(name).hasAttribute("data-inactive"),
       ),
     ).toEqual([false, false, false, true]);
   });
@@ -614,6 +910,56 @@ describe("에이전트 목록", () => {
         ),
       ).toEqual(["paused", "draft", "active"]),
     );
+  });
+
+  test("긴급 정지 줄의 상태도 다른 줄과 같은 점·글 간격(gap-1.5)이다", async () => {
+    const base = agentServer().detail().agent;
+    const row = (name: string, stopped: boolean) => ({
+      ...base,
+      id: crypto.randomUUID(),
+      slug: name,
+      name,
+      status: "active" as const,
+      activation: "active" as const,
+      emergency_stop: stopped
+        ? {
+            stopped_at: "2026-12-17T09:00:00.000Z",
+            stopped_by: null,
+            reason: "사고 대응",
+          }
+        : null,
+    });
+    renderAt("/agents", {
+      ...meOk,
+      "GET /v1/agents": () =>
+        json(200, {
+          items: [row("normal", false), row("stopped", true)],
+          next_cursor: null,
+        }),
+    });
+    await screen.findByRole("link", { name: "stopped" });
+    await waitFor(() =>
+      expect(
+        ["normal", "stopped"].map((name) => [
+          stateOf(screen.getByRole("link", { name }))?.getAttribute(
+            "data-state",
+          ),
+          stateOf(screen.getByRole("link", { name }))?.classList.contains(
+            "gap-1.5",
+          ),
+        ]),
+      ).toEqual([
+        ["active", true],
+        ["emergencyStopped", true],
+      ]),
+    );
+    const stopped = stateOf(screen.getByRole("link", { name: "stopped" }));
+    expect(stopped?.textContent).toBe("긴급 정지됨");
+    expect(
+      stopped
+        ?.querySelector("[data-slot=status-dot]")
+        ?.getAttribute("data-status"),
+    ).toBe("failed");
   });
 
   test("구성원은 전체 목록 대신 안내를 보고, 새 에이전트는 만들 수 있다", async () => {
@@ -698,7 +1044,7 @@ describe("에이전트 목록", () => {
           },
         }),
     });
-    await screen.findByRole("table", { name: "에이전트" });
+    await screen.findByRole("table");
     const tabs = screen.getByRole("group", { name: "보여 줄 에이전트" });
     expect(
       within(tabs)
@@ -726,7 +1072,7 @@ describe("에이전트 목록", () => {
           private_channels_pending: true,
         }),
     });
-    await screen.findByRole("table", { name: "에이전트" });
+    await screen.findByRole("table");
     expect(await screen.findAllByText("비공개 채널 확인 중…")).toHaveLength(1);
   });
 });
@@ -806,7 +1152,7 @@ describe("에이전트 목록 탭과 검색", () => {
     });
     const all = await screen.findByRole("button", { name: "전체 2" });
     const search = screen.getByRole("searchbox", {
-      name: "이름이나 식별자로 찾기",
+      name: "이름으로 찾기",
     });
     // Categories, then search: the toolbar's reading order.
     expect(
@@ -855,16 +1201,155 @@ describe("에이전트 목록 탭과 검색", () => {
     expect(document.activeElement === search).toBe(true);
   });
 
-  /** The agent as GET /v1/agents?include=summary lists it. */
+  /** 재무 manages the fake agent; 고객지원 manages one more. */
+  function twoTeams() {
+    const base = agentServer().detail().agent;
+    const support = { ...TEAM, id: crypto.randomUUID(), name: "고객지원" };
+    const other = {
+      ...base,
+      id: crypto.randomUUID(),
+      slug: "support",
+      name: "지원 담당",
+      managing_team_id: support.id,
+      managing_team_name: support.name,
+    };
+    return {
+      support,
+      routes: {
+        ...meOk,
+        "GET /v1/teams": () =>
+          json(200, { items: [TEAM, support], next_cursor: null }),
+        "GET /v1/agents": (request: Request) => {
+          const team = new URL(request.url).searchParams.get(
+            "managing_team_id",
+          );
+          return json(200, {
+            items: [base, other].filter(
+              (agent) => !team || agent.managing_team_id === team,
+            ),
+            next_cursor: null,
+          });
+        },
+        "GET /v1/administered-agents": () =>
+          json(200, { items: [base, other] }),
+      },
+    };
+  }
+
+  test("담당 팀을 고르면 그 팀이 맡은 에이전트만 서버에서 읽고, 관리하는 에이전트 탭도 그 팀으로 좁힌다", async () => {
+    const { support, routes } = twoTeams();
+    const { api } = renderAt("/agents", routes);
+    const picker = (await screen.findByRole("combobox", {
+      name: "팀",
+    })) as HTMLSelectElement;
+    expect([...picker.options].map((option) => option.textContent)).toEqual([
+      "모든 팀",
+      "재무",
+      "고객지원",
+    ]);
+    await screen.findByRole("link", { name: "결제 담당" });
+    const user = await setupUser();
+    await user.selectOptions(picker, support.id);
+    await waitFor(() =>
+      expect(screen.queryByRole("link", { name: "결제 담당" })).toBeNull(),
+    );
+    expect(screen.getByRole("link", { name: "지원 담당" })).toBeDefined();
+    expect(
+      api.calls
+        .filter((call) => call.path === "/v1/agents")
+        .map((call) =>
+          new URLSearchParams(call.search).get("managing_team_id"),
+        ),
+    ).toEqual([null, support.id]);
+    // The tab counts stay the server's, which know no team.
+    expect(screen.getByRole("button", { name: "전체 2" })).toBeDefined();
+
+    await showList(user, "관리하는 에이전트 2");
+    await screen.findByRole("link", { name: "지원 담당" });
+    expect(screen.queryByRole("link", { name: "결제 담당" })).toBeNull();
+  });
+
+  test("고른 팀이 맡은 에이전트가 없으면 비었다고 하고, 지우기는 팀도 모든 팀으로 돌린다", async () => {
+    const { routes } = twoTeams();
+    const empty = { ...TEAM, id: crypto.randomUUID(), name: "빈 팀" };
+    renderAt("/agents", {
+      ...routes,
+      "GET /v1/teams": () =>
+        json(200, { items: [TEAM, empty], next_cursor: null }),
+    });
+    const picker = (await screen.findByRole("combobox", {
+      name: "팀",
+    })) as HTMLSelectElement;
+    await screen.findByRole("link", { name: "결제 담당" });
+    const user = await setupUser();
+    await user.selectOptions(picker, empty.id);
+    // No search was typed, so the words are the team's, not a search's.
+    expect(
+      await screen.findByText("이 팀이 담당하는 에이전트가 없습니다"),
+    ).toBeDefined();
+    expect(screen.queryByText("검색어에 맞는 에이전트가 없습니다")).toBeNull();
+    expect(screen.queryByRole("table")).toBeNull();
+    // A screen reader hears the narrowed count, as it does for a search.
+    expect(document.querySelector("output")?.textContent).toBe("0개 표시");
+    await user.click(screen.getByRole("button", { name: "모든 팀 보기" }));
+    await screen.findByRole("link", { name: "결제 담당" });
+    expect(picker.value).toBe("");
+    expect(document.querySelector("output")?.textContent).toBe("");
+  });
+
+  test("팀과 검색어를 함께 고른 빈 결과는 검색어 안내를 보이고, 지우기는 둘 다 돌린다", async () => {
+    const { support, routes } = twoTeams();
+    renderAt("/agents", {
+      ...routes,
+      // No agent's name has the term.
+      "GET /v1/agents": (request: Request) =>
+        new URL(request.url).searchParams.get("q")
+          ? json(200, { items: [], next_cursor: null })
+          : routes["GET /v1/agents"](request),
+    });
+    const picker = (await screen.findByRole("combobox", {
+      name: "팀",
+    })) as HTMLSelectElement;
+    await screen.findByRole("link", { name: "결제 담당" });
+    const user = await setupUser();
+    await user.selectOptions(picker, support.id);
+    await screen.findByRole("link", { name: "지원 담당" });
+    expect(document.querySelector("output")?.textContent).toBe("1개 표시");
+    await user.type(
+      screen.getByRole("searchbox", { name: "이름으로 찾기" }),
+      "없는 이름",
+    );
+    expect(
+      await screen.findByText("검색어에 맞는 에이전트가 없습니다"),
+    ).toBeDefined();
+    await user.click(screen.getByRole("button", { name: "검색어 지우기" }));
+    await screen.findByRole("link", { name: "결제 담당" });
+    expect(picker.value).toBe("");
+  });
+
+  test("팀 목록을 읽지 못하면 팀 고르기 없이 목록만 보인다", async () => {
+    renderAt("/agents", {
+      ...meOk,
+      "GET /v1/agents": () =>
+        json(200, {
+          items: [agentServer().detail().agent],
+          next_cursor: null,
+        }),
+    });
+    await screen.findByRole("link", { name: "결제 담당" });
+    expect(screen.queryByRole("combobox", { name: "팀" })).toBeNull();
+  });
+
+  /** The agent, switched on, as GET /v1/agents?include=summary lists it. */
   function withSummary(
     agent: ReturnType<ReturnType<typeof agentServer>["detail"]>["agent"],
-    {
-      running_count = 3,
-      channels = ["slack", "github"] as ("slack" | "github")[],
-    } = {},
+    { running_count = 3, model = "claude-sonnet-5-5" } = {},
   ) {
     return {
       ...agent,
+      active_release_id: crypto.randomUUID(),
+      activation_revision: 0,
+      activation: "active" as const,
       summary: {
         version: {
           version_no: 1,
@@ -873,9 +1358,9 @@ describe("에이전트 목록 탭과 검색", () => {
           mcp_servers: [],
           credential_refs: [],
         },
-        connection_id: null,
-        release_label: null,
-        release_model: null,
+        connection_id: CONNECTION,
+        release_label: "2026-12-02_09:30:00",
+        release_model: model,
         bound_credential_refs: [],
         admins: [],
         needs_input_count: 0,
@@ -884,12 +1369,47 @@ describe("에이전트 목록 탭과 검색", () => {
         pending_channel_count: 0,
         running_count,
         engine: "claude_agent_sdk" as const,
-        channels,
+        channels: [],
       },
     };
   }
 
-  test("관리하는 에이전트 탭도 전체 탭과 같은 엔진·연결 채널·실행 중인 세션을 보인다", async () => {
+  test("일시 정지·보관된 에이전트도 아직 도는 세션 수를 보이고, 초안만 대시다", async () => {
+    const base = agentServer().detail().agent;
+    const named = (name: string) => ({
+      ...base,
+      id: crypto.randomUUID(),
+      slug: name,
+      name,
+    });
+    const held = {
+      ...withSummary(named("held"), { running_count: 2 }),
+      status: "paused" as const,
+      activation: "inactive" as const,
+    };
+    const old = {
+      ...withSummary(named("old"), { running_count: 1 }),
+      status: "archived" as const,
+      activation: "inactive" as const,
+    };
+    const draft = {
+      ...withSummary(named("draft")),
+      active_release_id: null,
+      activation_revision: -1,
+      activation: "draft" as const,
+    };
+    renderAt("/agents", {
+      ...meOk,
+      "GET /v1/agents": () =>
+        json(200, { items: [held, old, draft], next_cursor: null }),
+    });
+    await screen.findByRole("link", { name: "held" });
+    expect(cellsOf("held")[3]).toBe("진행 중 2 · 답변 대기 0");
+    expect(cellsOf("old")[3]).toBe("진행 중 1 · 답변 대기 0");
+    expect(cellsOf("draft")[3]).toBe("—없음");
+  });
+
+  test("관리하는 에이전트 탭도 전체 탭과 같은 지금·모델·릴리스를 보인다", async () => {
     const base = agentServer().detail().agent;
     const second = {
       ...base,
@@ -904,7 +1424,10 @@ describe("에이전트 목록 탭과 검색", () => {
         json(200, {
           // Different summaries, so a merge by position instead of id shows.
           items: [
-            withSummary(second, { running_count: 1, channels: ["github"] }),
+            withSummary(second, {
+              running_count: 1,
+              model: "claude-haiku-5-5",
+            }),
             withSummary(base),
           ],
           next_cursor: null,
@@ -914,27 +1437,27 @@ describe("에이전트 목록 탭과 검색", () => {
     });
     const names = () =>
       [
-        ...(screen
-          .getByRole("table", { name: "에이전트" })
-          .querySelectorAll("[role=row] a[href^='/agents/']") ?? []),
+        ...screen
+          .getByRole("table")
+          .querySelectorAll("tbody tr a[href^='/agents/']"),
       ].map((link) => link.textContent);
     const columns = async (name = "결제 담당") => {
-      const link = await screen.findByRole("link", { name });
-      const [, engine, , channels, running] = within(
-        link.closest("[role=row]") as HTMLElement,
-      ).getAllByRole("cell");
-      return [
-        engine?.querySelector("[data-engine]")?.textContent,
-        [...(channels?.querySelectorAll("[data-channel]") ?? [])].map((mark) =>
-          mark.getAttribute("aria-label"),
-        ),
-        running?.textContent,
-      ];
+      await screen.findByRole("link", { name });
+      const cells = cellsOf(name);
+      return [cells[3], cells[5], cells[6]];
     };
     const all = await columns();
-    expect(all).toEqual(["Claude", ["Slack", "GitHub"], "실행 중인 세션3"]);
+    expect(all).toEqual([
+      "진행 중 3 · 답변 대기 0",
+      "claude-sonnet-5-5",
+      "v1 · 12월 2일",
+    ]);
     const allSecond = await columns("두 번째");
-    expect(allSecond).toEqual(["Claude", ["GitHub"], "실행 중인 세션1"]);
+    expect(allSecond).toEqual([
+      "진행 중 1 · 답변 대기 0",
+      "claude-haiku-5-5",
+      "v1 · 12월 2일",
+    ]);
     await showList(await setupUser(), "관리하는 에이전트 2");
     await waitFor(async () => expect(await columns()).toEqual(all));
     expect(await columns("두 번째")).toEqual(allSecond);
@@ -972,11 +1495,9 @@ describe("에이전트 목록 탭과 검색", () => {
     );
     failing = false;
     await user.click(retry);
-    const row = (
-      await screen.findByRole("link", { name: "결제 담당" })
-    ).closest("[role=row]");
+    await screen.findByRole("link", { name: "결제 담당" });
     // Recovered with the summary, not dashes.
-    expect(row?.querySelector("[data-engine]")?.textContent).toBe("Claude");
+    expect(cellsOf("결제 담당")[5]).toBe("claude-sonnet-5-5");
   });
 
   test("관리하는 에이전트가 서버 상한만큼 오면 일부만 보인다고 알리고, 개수는 서버가 센 값이다", async () => {
@@ -1054,8 +1575,8 @@ describe("에이전트 목록 페이지", () => {
   const listedNames = () =>
     [
       ...screen
-        .getByRole("table", { name: "에이전트" })
-        .querySelectorAll("[role=row] a[href^='/agents/']"),
+        .getByRole("table")
+        .querySelectorAll("tbody tr a[href^='/agents/']"),
     ].map((link) => link.textContent);
   const nav = () => screen.queryByRole("navigation", { name: "페이지 이동" });
   const range = (from: number, to: number) =>
@@ -1150,7 +1671,7 @@ describe("에이전트 목록 페이지", () => {
     });
     await screen.findByRole("link", { name: "에이전트 16" });
     await user.type(
-      screen.getByRole("searchbox", { name: "이름이나 식별자로 찾기" }),
+      screen.getByRole("searchbox", { name: "이름으로 찾기" }),
       "에이전트 1",
     );
     await waitFor(() => expect(history.location.search).toBe(""));
@@ -1161,9 +1682,7 @@ describe("에이전트 목록 페이지", () => {
     );
     expect(nav()).toBeNull();
 
-    await user.clear(
-      screen.getByRole("searchbox", { name: "이름이나 식별자로 찾기" }),
-    );
+    await user.clear(screen.getByRole("searchbox", { name: "이름으로 찾기" }));
     await screen.findByRole("link", { name: "에이전트 15" }, { timeout: 3000 });
     await user.click(screen.getByRole("button", { name: "다음 페이지" }));
     await screen.findByRole("link", { name: "에이전트 30" });
@@ -1206,6 +1725,8 @@ describe("Slack 조치 링크", () => {
     [null, 0, null],
     ["home_unset", 2, "홈 채널 지정 필요, 채널 승인 대기"],
     [null, 1, "채널 승인 대기"],
+    ["managing_channel_unset", 0, "관리 채널 지정 필요"],
+    ["managing_channel_invite_needed", 0, "관리 채널에 앱 초대 필요"],
   ] as const;
 
   function listed() {
@@ -1241,12 +1762,9 @@ describe("Slack 조치 링크", () => {
 
   // The link in the row the agent's name opens, if any.
   const slackLinkOf = (name: string) =>
-    screen
-      .getByRole("link", { name })
-      .closest("[role=row]")
-      ?.querySelector<HTMLAnchorElement>("a[href*='tab=slack']") ?? null;
+    rowOf(name).querySelector<HTMLAnchorElement>("a[data-slot='slack-action']");
 
-  test("조치가 필요한 행에만 그 에이전트의 Slack 탭으로 가는 경고 표시를 이유와 함께 단다", async () => {
+  test("조치가 필요한 행에만 경고 표시를 이유와 함께 단다: 관리 채널은 담당 팀 화면으로, 나머지는 에이전트의 Slack 탭으로 간다", async () => {
     const agents = listed();
     renderAt("/agents", {
       ...meOk,
@@ -1254,7 +1772,7 @@ describe("Slack 조치 링크", () => {
     });
     await screen.findByRole("link", { name: "에이전트 0" });
     // The warning mark's note holds the reason in words.
-    ACTIONS.forEach(([, , reason], n) => {
+    ACTIONS.forEach(([action, , reason], n) => {
       const link = slackLinkOf(`에이전트 ${n}`);
       if (reason === null) {
         expect(link === null).toBe(true);
@@ -1267,9 +1785,37 @@ describe("Slack 조치 링크", () => {
           ?.textContent,
       ).toBe(`Slack 조치 필요: ${reason}`);
       expect(link?.getAttribute("href")).toBe(
-        `/agents/${agents[n]?.id}?tab=slack`,
+        action === "managing_channel_unset"
+          ? `/members/teams/${agents[n]?.managing_team_id}`
+          : `/agents/${agents[n]?.id}?tab=slack`,
       );
     });
+  });
+
+  test("옛 화면이 모르는 새 Slack 조치 값의 행도 깨지지 않고 일반 문구로 이유를 적는다", async () => {
+    const [known] = listed();
+    const agent = {
+      ...known,
+      summary: { ...known?.summary, slack_action: "some_future_action" },
+    };
+    // Production only warns on an answer outside the contract; strict mode
+    // would refuse the value before the page ever saw it.
+    renderAt(
+      "/agents",
+      {
+        ...meOk,
+        "GET /v1/agents": () =>
+          json(200, { items: [agent], next_cursor: null }),
+      },
+      "ko",
+      "warn",
+    );
+    await screen.findByRole("link", { name: "에이전트 0" });
+    const link = slackLinkOf("에이전트 0");
+    expect(
+      document.getElementById(link?.getAttribute("aria-describedby") ?? "")
+        ?.textContent,
+    ).toBe("Slack 조치 필요: 설정 확인 필요");
   });
 
   test("행의 Slack 경고 표시는 Tab으로 닿으면 이유를 열고, 누르면 Slack 탭으로 간다", async () => {
@@ -1364,6 +1910,8 @@ describe("찾을 수 없는 에이전트", () => {
       ).toBe("/agents");
       expect(document.body.textContent).not.toContain(message);
       expect(screen.queryByText("이 화면을 볼 권한이 없습니다")).toBeNull();
+      // The screen's own link is the way back; no trail doubles it.
+      expect(screen.queryByRole("navigation", { name: "위치" })).toBeNull();
     },
   );
 });
@@ -1490,7 +2038,7 @@ describe("새 에이전트", () => {
         "게시하면 담당 팀 재무이(가) 이 에이전트를 쓸 수 있습니다.",
       ),
     ).toBeDefined();
-    await user.click(within(confirm).getByRole("button", { name: "게시" }));
+    await user.click(await publishIn(within(confirm)));
     await atStep("채널 연결");
     expect(posted(api, `/v1/agents/${AGENT_ID}/activate`)).toEqual({
       release_id: server.releases[0]?.id ?? "missing",
@@ -1568,7 +2116,7 @@ describe("새 에이전트", () => {
     await toJobStep(user);
     who = "mate";
     await services.queryClient.refetchQueries({ queryKey: ["me"] });
-    await screen.findByRole("button", { name: /^Mate mate@example\.com · / });
+    await screen.findByRole("button", { name: /^Mate · / });
     const name = (await screen.findByLabelText("이름")) as HTMLInputElement;
     expect(currentStep()).toBe("1이름");
     expect(name.value).toBe("");
@@ -1601,6 +2149,49 @@ describe("새 에이전트", () => {
     expect(currentStep()).toBe("1이름");
   });
 
+  test("시험 대화에서 내가 보낸 말은 오른쪽에 그린다", async () => {
+    const at = "2026-11-02T00:00:00.000Z";
+    const preview = previewSession();
+    renderAt("/agents/new", {
+      ...meOk,
+      ...agentServer().routes,
+      ...preview,
+      [`GET /v1/sessions/${PREVIEW_SESSION}/turns`]: () =>
+        json(200, {
+          items: [
+            {
+              turn_id: "1",
+              session_id: PREVIEW_SESSION,
+              status: "completed",
+              message: "환불 문의에 답해 봐",
+              channel: "web",
+              created_by: { user_id: USER_ID, display_name: "Owner" },
+              slack_permalink: null,
+              terminal_reason: null,
+              checkpoint_revision: null,
+              created_at: at,
+              started_at: at,
+              ended_at: at,
+            },
+          ],
+          next_cursor: null,
+        }),
+    });
+    const user = await setupUser();
+    await toJobStep(user);
+    await fillJob(user);
+    await atStep("시험");
+    await user.type(
+      screen.getByLabelText("보낼 메시지"),
+      "환불 문의에 답해 봐",
+    );
+    await user.click(screen.getByRole("button", { name: "보내기" }));
+    const said = (await screen.findByText("환불 문의에 답해 봐")).closest(
+      "[data-slot='chat-message']",
+    );
+    expect(said?.getAttribute("data-side")).toBe("self");
+  });
+
   test("하는 일 칸이 비면 칸마다 이유를 보이고 아무것도 저장하지 않는다", async () => {
     const { api } = renderAt("/agents/new", {
       ...meOk,
@@ -1618,7 +2209,7 @@ describe("새 에이전트", () => {
     expect(currentStep()).toBe("2하는 일");
   });
 
-  test("하는 일까지 마치고 나가면 에이전트는 목록에 미게시로 남는다", async () => {
+  test("하는 일까지 마치고 나가면 에이전트는 목록에 초안으로 남는다", async () => {
     const server = agentServer();
     let saved = false;
     const { history } = renderAt("/agents/new", {
@@ -1644,7 +2235,7 @@ describe("새 에이전트", () => {
     act(() => history.push("/agents"));
     const link = await screen.findByRole("link", { name: "결제 담당" });
     expect(stateOf(link)?.getAttribute("data-state")).toBe("draft");
-    expect(stateOf(link)?.textContent).toBe("미게시");
+    expect(stateOf(link)?.textContent).toBe("초안");
   });
 
   test("초안을 다시 저장해도 다른 곳에서 넣은 규칙은 그대로 남는다", async () => {
@@ -2106,7 +2697,7 @@ describe("게시 전 에이전트", () => {
     await tabTo(user, screen.getByRole("button", { name: "게시" }));
     await user.keyboard("{Enter}");
     const confirm = await screen.findByRole("dialog");
-    await tabTo(user, within(confirm).getByRole("button", { name: "게시" }));
+    await tabTo(user, await publishIn(within(confirm)));
     await user.keyboard("{Enter}");
     await atStep("채널 연결");
     expect(server.detail().agent.active_release_id).toBe(
@@ -2340,6 +2931,52 @@ describe("게시 전 에이전트", () => {
     expect(server.detail().agent.active_release_id).toBeNull();
   });
 
+  test("게시 전 에이전트에 실패 없이 저장만 한 설정은 게시를 기다린다고만 하고 다시 시도는 없다", async () => {
+    const server = agentServer();
+    await saveOnly(server, CARD);
+    expect(server.detail().draft?.failure).toBeNull();
+    renderAt(CARD_TAB, { ...meOk, ...server.routes });
+    const card = await screen.findByRole("tabpanel", { name: "설정" });
+    const alert = (
+      await within(card).findByText("아직 쓰지 않는 설정")
+    ).closest('[data-slot="alert"]') as HTMLElement;
+    expect(alert.textContent).toContain(
+      "저장했지만 아직 쓰지 않는 내용입니다. 게시하기 전에는 저장만 하니, 시험해 본 뒤 게시하세요.",
+    );
+    expect(within(alert).queryAllByRole("button")).toEqual([]);
+  });
+
+  test("게시 전 에이전트의 변경 이력은 저장만 한 설정을 찾으라고 하지 않고 비어 있다고만 한다", async () => {
+    const server = agentServer();
+    await saveOnly(server, CARD);
+    renderAt(RELEASE_TAB, { ...meOk, ...server.routes });
+    const tab = await findReleaseSection();
+    expect(
+      await within(tab).findByText("아직 쓴 설정이 없습니다."),
+    ).toBeDefined();
+    expect(
+      within(tab).queryByText("아직 쓰지 않는 변경이 있습니다"),
+    ).toBeNull();
+  });
+
+  test("에이전트를 관리하지 않는 구성원의 변경 이력은 저장만 한 설정을 상세 설정에서 다루라고 하지 않는다", async () => {
+    const server = agentServer();
+    await seedRelease(server);
+    await saveOnly(server, { ...CARD, language: "en" });
+    expect(server.detail().draft?.failure).toBeNull();
+    renderAt(RELEASE_TAB, {
+      ...server.routes,
+      "GET /v1/auth/me": () => json(200, memberMe()),
+      "GET /v1/my-teams": () => json(200, { items: [], next_cursor: null }),
+    });
+    await screen.findByText(/설정을 볼 수만 있습니다/);
+    const tab = await findReleaseSection();
+    expect(await within(tab).findAllByRole("row")).not.toHaveLength(0);
+    expect(
+      within(tab).queryByText("아직 쓰지 않는 변경이 있습니다"),
+    ).toBeNull();
+  });
+
   test("게시한 에이전트의 실패한 저장을 다시 시도하면 바로 지금 설정이 된다", async () => {
     const server = agentServer();
     await seedRelease(server);
@@ -2355,9 +2992,11 @@ describe("게시 전 에이전트", () => {
     expect(server.detail().draft?.failure).toBe("release_refused");
     const { api } = renderAt(CARD_TAB, { ...meOk, ...server.routes });
     const user = await setupUser();
-    const card = await screen.findByRole("tabpanel", { name: "상세 설정" });
+    const card = await screen.findByRole("tabpanel", { name: "설정" });
+    // The basics' retry; a section that failed to read has its own.
+    const basics = document.getElementById("set-basic") as HTMLElement;
     await user.click(
-      await within(card).findByRole("button", { name: "다시 시도" }),
+      await within(basics).findByRole("button", { name: "다시 시도" }),
     );
     const done = await within(card).findByText("이제 이 설정을 씁니다.");
     // The alert and its button are gone; the keyboard lands on the result.
@@ -2374,7 +3013,7 @@ describe("게시 전 에이전트", () => {
     // Nothing is left to try or turn on from here.
     expect(within(card).queryByRole("button", { name: "시험" })).toBeNull();
     expect(
-      within(card).queryByRole("button", { name: "변경 이력 탭으로" }),
+      within(card).queryByRole("button", { name: "변경 이력으로" }),
     ).toBeNull();
   });
 
@@ -2389,11 +3028,16 @@ describe("게시 전 에이전트", () => {
       renderAt(CARD_TAB, { ...meOk, ...server.routes }, locale);
       const user = await setupUser();
       const card = await screen.findByRole("tabpanel", {
-        name: word("agent.tabs.card"),
+        name: word("agent.tabs.settings"),
       });
       const alert = (
         await within(card).findByText(word("agent.draftPending.title"))
       ).closest("[data-status=saved]") as HTMLElement;
+      // Told once in the tab: the change history below does not repeat it.
+      await within(await findReleaseSection()).findAllByRole("row");
+      expect(
+        within(card).getAllByText(word("agent.draftPending.title")),
+      ).toHaveLength(1);
       expect(within(alert).getByText(word("agent.draft.saved"))).toBeDefined();
       expect(
         within(alert)
@@ -2426,7 +3070,7 @@ describe("게시 전 에이전트", () => {
     expect(kept?.activated_at).toBeNull();
     const { api } = renderAt(CARD_TAB, { ...meOk, ...server.routes });
     const user = await setupUser();
-    const card = await screen.findByRole("tabpanel", { name: "상세 설정" });
+    const card = await screen.findByRole("tabpanel", { name: "설정" });
     expect(
       await within(card).findByText(
         "앞서 저장만 해 둔 설정이라 아직 쓰지 않습니다. 아래 상세 설정 편집에서 저장하면 지금 설정이 됩니다.",
@@ -2471,7 +3115,7 @@ describe("게시 전 에이전트", () => {
     edit.focus();
     expect(document.activeElement === edit).toBe(true);
     answer();
-    const card = screen.getByRole("tabpanel", { name: "상세 설정" });
+    const card = screen.getByRole("tabpanel", { name: "설정" });
     await within(card).findByText("이제 이 설정을 씁니다.");
     expect(document.activeElement === edit).toBe(true);
   });
@@ -2521,7 +3165,7 @@ describe("게시 전 에이전트", () => {
       [`PATCH /v1/agents/${AGENT_ID}`]: held.route,
     });
     const user = await setupUser();
-    const card = await screen.findByRole("tabpanel", { name: "상세 설정" });
+    const card = await screen.findByRole("tabpanel", { name: "설정" });
     const alert = (
       await within(card).findByText("아직 쓰지 않는 변경이 있습니다")
     ).closest("[data-status=saved]") as HTMLElement;
@@ -2719,7 +3363,7 @@ describe("게시 전 에이전트", () => {
     try {
       await user.click(screen.getByRole("button", { name: "게시" }));
       const confirm = await screen.findByRole("dialog");
-      await user.click(within(confirm).getByRole("button", { name: "게시" }));
+      await user.click(await publishIn(within(confirm)));
       await atStep("채널 연결");
     } finally {
       sessionStorage.setItem = write;
@@ -2744,7 +3388,8 @@ describe("게시 전 에이전트", () => {
     const user = await setupUser();
     await openCardEditor(user);
     await user.click(await screen.findByRole("button", { name: "저장" }));
-    expect((await screen.findByRole("alert")).textContent).toBe(
+    const basics = document.getElementById("set-basic") as HTMLElement;
+    expect((await within(basics).findByRole("alert")).textContent).toBe(
       "MCP 도구는 카드에서 막을 수 없습니다. 설정 > MCP 서버에서 서버를 열고 '도구 권한'에서 도구마다 차단하세요.",
     );
   });
@@ -2797,7 +3442,7 @@ describe("게시 전 에이전트", () => {
 
     await user.click(within(notice).getByRole("button", { name: "게시" }));
     const confirm = await screen.findByRole("dialog");
-    await user.click(within(confirm).getByRole("button", { name: "게시" }));
+    await user.click(await publishIn(within(confirm)));
     expect(
       await screen.findByText(
         "게시했습니다. 이제 담당 팀 재무이(가) 이 에이전트를 씁니다.",
@@ -2813,66 +3458,67 @@ describe("게시 전 에이전트", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
-  test("게시한 에이전트에 저장만 한 변경은 릴리스 탭에 알리고 그 릴리스를 미리 써 본다", async () => {
+  test("변경 기록에는 쓴 적 있는 설정만 보이고, 지금 설정이 아닌 줄의 단추는 [이 설정으로 되돌리기] 하나다", async () => {
     const server = agentServer();
-    await seedRelease(server);
+    await releasedTwice(server);
+    const [first, second] = server.releases;
+    // Back to the first: the second, newer than it, is still gone back to.
+    await server.routes[`POST /v1/agents/${AGENT_ID}/activate`](
+      new Request("https://console.test/", {
+        method: "POST",
+        body: JSON.stringify({
+          release_id: first?.id,
+          expected_revision: server.detail().agent.activation_revision,
+        }),
+      }),
+    );
     await saveOnly(server, { ...CARD, language: "en" });
-    const { api } = renderAt(RELEASE_TAB, {
-      ...meOk,
-      ...server.routes,
-      ...previewSession(),
-    });
-    const user = await setupUser();
-    const tab = await screen.findByRole("tabpanel", { name: "변경 이력" });
-    expect(
-      await within(tab).findByText("아직 쓰지 않는 변경이 있습니다"),
-    ).toBeDefined();
-    expect(screen.queryByText("아직 게시하지 않았습니다")).toBeNull();
-    const tries = screen.getAllByRole("button", { name: /^시험: / });
-    // Only the release that is not on can be tried.
-    expect(tries).toHaveLength(1);
-    // A release newer than the active one is turned on, not rolled back to.
-    expect(screen.queryByRole("button", { name: /되돌리기$/ })).toBeNull();
-    const turnOn = screen.getByRole("button", {
-      name: /^.+ · .+의 설정 쓰기$/,
-    });
-    expect(turnOn.textContent).toBe("이 설정 쓰기");
-    await user.click(turnOn);
-    const confirm = await screen.findByRole("dialog");
-    expect(
-      within(confirm).getByRole("heading", { name: /의 설정을 쓸까요\?$/ }),
-    ).toBeDefined();
-    expect(
-      within(confirm).getByRole("button", { name: "이 설정 쓰기" }),
-    ).toBeDefined();
-    await user.keyboard("{Escape}");
-    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-    await user.click(tries[0] as HTMLElement);
-    const preview = await screen.findByRole("dialog");
-    await user.type(within(preview).getByLabelText("보낼 메시지"), "확인");
-    await user.click(within(preview).getByRole("button", { name: "보내기" }));
-    await within(preview).findByRole("link", { name: "세션 열기" });
-    expect(
-      (posted(api, "/v1/sessions") as { agent_release_id: string })
-        .agent_release_id,
-    ).toBe(server.releases.at(-1)?.id ?? "missing");
-  });
-
-  test("키보드로 연 미리보기를 닫으면 연 버튼으로 돌아간다", async () => {
-    const server = agentServer();
-    await seedRelease(server);
-    await saveOnly(server, { ...CARD, language: "en" });
+    const unused = server.releases.at(-1);
+    expect(server.releases).toHaveLength(3);
+    expect(unused?.activated_at).toBeNull();
     renderAt(RELEASE_TAB, { ...meOk, ...server.routes });
     const user = await setupUser();
-    const open = await screen.findByRole("button", {
-      name: /^시험: /,
-    });
-    open.focus();
-    await user.keyboard("{Enter}");
-    await screen.findByRole("dialog");
-    await user.keyboard("{Escape}");
-    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-    await waitFor(() => expect(document.activeElement === open).toBe(true));
+    const tab = await findReleaseSection();
+    await within(tab).findAllByRole("row");
+    // The pending save is told once, above in the basics, not again here.
+    expect(
+      within(tab).queryByText("아직 쓰지 않는 변경이 있습니다"),
+    ).toBeNull();
+    const rows = [...tab.querySelectorAll("[role=row][data-active]")];
+    expect(rows.map((row) => row.getAttribute("data-active"))).toEqual([
+      "false",
+      "true",
+    ]);
+    expect(rows[0]?.textContent).toContain(second?.label ?? "missing");
+    // A narrow cell breaks between the date and the time.
+    expect(
+      rows[0]?.querySelector("wbr")?.previousSibling?.textContent,
+    ).toEndWith("_");
+    expect(tab.textContent).not.toContain(unused?.label ?? "missing");
+    expect(
+      within(tab).getByRole("columnheader", { name: "저장 시각" }),
+    ).toBeDefined();
+    expect(tab.textContent).not.toMatch(/버전|v\d|이 설정 쓰기|쓴 적 없음/);
+    const actions = (row: Element | undefined) =>
+      within(row?.querySelector("[role=cell]:last-child") as HTMLElement)
+        .queryAllByRole("button")
+        .map((button) => button.textContent);
+    expect(actions(rows[0])).toEqual(["이 설정으로 되돌리기"]);
+    expect(actions(rows[1])).toEqual([]);
+    await user.click(
+      within(rows[0] as HTMLElement).getByRole("button", {
+        name: `${second?.label} · ${CONNECTION}의 설정으로 되돌리기`,
+      }),
+    );
+    const confirm = await screen.findByRole("dialog");
+    expect(
+      within(confirm).getByRole("heading", {
+        name: `${second?.label}의 설정으로 되돌릴까요?`,
+      }),
+    ).toBeDefined();
+    expect(
+      within(confirm).getByRole("button", { name: "이 설정으로 되돌리기" }),
+    ).toBeDefined();
   });
 
   test("게시한 에이전트의 상세 설정은 저장 하나로 지금 설정을 바꾼다", async () => {
@@ -2894,7 +3540,7 @@ describe("게시 전 에이전트", () => {
     await user.click(within(form).getByRole("button", { name: "저장" }));
     expect(
       await screen.findByText(
-        "저장했습니다. 새 세션은 바로, 진행 중인 세션은 다음 턴부터 이 설정을 씁니다.",
+        "저장했습니다. 새 세션은 바로, 끝나지 않은 세션은 다음 턴부터 이 설정을 씁니다.",
       ),
     ).toBeDefined();
     const patch = api.calls.find((c) => c.method === "PATCH");
@@ -2904,6 +3550,8 @@ describe("게시 전 에이전트", () => {
     });
     expect(server.detail().agent.active_release_id).not.toBe(on);
     expect(screen.queryByRole("dialog")).toBeNull();
+    // The saved settings are in use; the history has nothing to do for it.
+    expect(screen.queryByRole("button", { name: "변경 이력으로" })).toBeNull();
   });
 
   test("게시 전 에이전트의 저장하고 시험하기는 켜지 않고 저장해 그 릴리스로 미리보기를 연다", async () => {
@@ -2938,6 +3586,272 @@ describe("게시 전 에이전트", () => {
     await waitFor(() =>
       expect(document.activeElement?.textContent).toBe("상세 설정 편집"),
     );
+  });
+
+  describe("게시 확인창의 관리 채널", () => {
+    // The team as the server holds it: the channel it has now.
+    // `publicChannels`: the public channels of the installed Slack app; null
+    // when no app is installed.
+    function withTeam(
+      channel: string | null,
+      put?: () => Response,
+      publicChannels: Readonly<Record<string, string>> | null = null,
+    ) {
+      const server = agentServer();
+      let held = channel;
+      const team = () => ({
+        ...TEAM,
+        managing_slack_channel_id: held,
+      });
+      const routes = {
+        ...server.routes,
+        ...slackRoutes,
+        [`GET /v1/teams/${TEAM_ID}`]: () =>
+          json(200, {
+            ...team(),
+            members: [
+              {
+                user_id: USER_ID,
+                email: "owner@example.com",
+                display_name: "Owner",
+                role: "lead",
+                added_by: USER_ID,
+                added_at: "2026-10-01T00:00:00.000Z",
+                disabled_at: null,
+              },
+            ],
+          }),
+        [`GET /v1/teams/${TEAM_ID}/slack-channels`]: (request: Request) => {
+          if (publicChannels === null)
+            return apiError(409, "SLACK_NOT_INSTALLED", "No Slack app");
+          const q = new URL(request.url).searchParams.get("q") ?? "";
+          return json(200, {
+            items: Object.entries(publicChannels)
+              .filter(([, name]) => name.includes(q.replace(/^#/, "")))
+              .map(([id, name]) => ({
+                id,
+                name,
+                is_private: false,
+                is_member: true,
+              })),
+            next_cursor: null,
+            truncated: false,
+            stale: false,
+          });
+        },
+        [`PUT /v1/teams/${TEAM_ID}/managing-slack-channel`]: async (
+          request: Request,
+        ) => {
+          if (put) return put();
+          held = ((await request.json()) as { channel_id: string }).channel_id;
+          return json(200, { team: team(), receipt_id: RECEIPT_ID });
+        },
+      };
+      return { server, routes };
+    }
+
+    async function openPublish(routes: ReturnType<typeof withTeam>["routes"]) {
+      const { api } = renderAt("/agents/new", { ...meOk, ...routes });
+      const user = await setupUser();
+      await toJobStep(user);
+      await fillJob(user);
+      await atStep("시험");
+      await user.click(screen.getByRole("button", { name: "게시" }));
+      return { api, user, confirm: within(await screen.findByRole("dialog")) };
+    }
+
+    const calls = (api: Api) => api.calls.map((c) => `${c.method} ${c.path}`);
+    const putOf = (api: Api) =>
+      api.calls.find(
+        (c) =>
+          c.method === "PUT" &&
+          c.path === `/v1/teams/${TEAM_ID}/managing-slack-channel`,
+      )?.body;
+
+    test("앱이 없으면 채널 ID나 링크를 붙여 넣을 때까지 게시할 수 없고, 정하면 팀에 저장한 뒤 게시한다", async () => {
+      const { server, routes } = withTeam(null);
+      const { api, user, confirm } = await openPublish(routes);
+      await confirm.findByLabelText("관리 Slack 채널");
+      const publish = publishButton(confirm);
+      expect(publish.disabled).toBe(true);
+      // Until the app turns out to be missing, the dialog offers the search.
+      expect(
+        confirm.getByText("공개 채널은 이름 일부를 입력해 찾아 고릅니다."),
+      ).toBeDefined();
+      // A name, a direct message and a half id are no channel.
+      for (const wrong of ["general", "#general", "D0123ABCD", "C01"]) {
+        await user.clear(confirm.getByLabelText("관리 Slack 채널"));
+        await user.type(confirm.getByLabelText("관리 Slack 채널"), wrong);
+        expect(publish.disabled).toBe(true);
+        expect(
+          await confirm.findByText(
+            "이 워크스페이스에 설치된 Slack 앱이 없어 이름으로 찾을 수 없습니다. 채널 ID나 채널 링크를 붙여 넣으세요.",
+          ),
+        ).toBeDefined();
+      }
+      // With no app there is nothing to search: the search guidance is gone.
+      expect(
+        confirm.queryByText("공개 채널은 이름 일부를 입력해 찾아 고릅니다."),
+      ).toBeNull();
+      // A link Slack's "Copy link" gives holds the id.
+      await user.clear(confirm.getByLabelText("관리 Slack 채널"));
+      await user.type(
+        confirm.getByLabelText("관리 Slack 채널"),
+        "https://acme.slack.com/archives/C0123ABCD",
+      );
+      await waitFor(() => expect(publish.disabled).toBe(false));
+      expect(calls(api)).not.toContain(
+        `PUT /v1/teams/${TEAM_ID}/managing-slack-channel`,
+      );
+      await user.click(publish);
+      await atStep("채널 연결");
+      expect(putOf(api)).toEqual({ channel_id: "C0123ABCD" });
+      const order = calls(api);
+      expect(
+        order.indexOf(`PUT /v1/teams/${TEAM_ID}/managing-slack-channel`),
+      ).toBeLessThan(order.indexOf(`POST /v1/agents/${AGENT_ID}/activate`));
+      expect(server.detail().agent.active_release_id).not.toBeNull();
+    });
+
+    test("설치된 Slack 앱이 있으면 공개 채널을 이름으로 찾아 골라야 게시할 수 있다", async () => {
+      const { server, routes } = withTeam(null, undefined, {
+        C0PAY0001: "payments",
+        C0PAY0002: "payments-alerts",
+      });
+      const { api, user, confirm } = await openPublish(routes);
+      const input = await confirm.findByLabelText("관리 Slack 채널");
+      const publish = publishButton(confirm);
+      await user.type(input, "pay");
+      const results = within(
+        await confirm.findByRole("list", { name: "찾은 공개 채널" }),
+      );
+      // Typed text that is only a name is no pick yet.
+      expect(publish.disabled).toBe(true);
+      await user.click(results.getByRole("button", { name: "#payments" }));
+      await waitFor(() => expect(publish.disabled).toBe(false));
+      await user.click(publish);
+      await atStep("채널 연결");
+      expect(putOf(api)).toEqual({ channel_id: "C0PAY0001" });
+      expect(server.detail().agent.active_release_id).not.toBeNull();
+    });
+
+    test("찾는 공개 채널이 없으면 까닭을 알리고 게시하지 않는다", async () => {
+      const { routes } = withTeam(null, undefined, { C0PAY0001: "payments" });
+      const { api, user, confirm } = await openPublish(routes);
+      await user.type(
+        await confirm.findByLabelText("관리 Slack 채널"),
+        "nowhere",
+      );
+      expect(
+        await confirm.findByText(
+          "찾은 공개 채널이 없고, 채널 ID나 채널 링크도 아닙니다. 비공개 채널은 이름으로 찾을 수 없으니 ID나 링크를 붙여 넣으세요.",
+        ),
+      ).toBeDefined();
+      expect(publishButton(confirm).disabled).toBe(true);
+      expect(calls(api)).not.toContain(`POST /v1/agents/${AGENT_ID}/activate`);
+    });
+
+    test("관리 채널을 저장하지 못하면 게시하지 않고 까닭을 보인다", async () => {
+      const { server, routes } = withTeam(null, () =>
+        apiError(403, "FORBIDDEN", "no"),
+      );
+      const { api, user, confirm } = await openPublish(routes);
+      await user.type(
+        await confirm.findByLabelText("관리 Slack 채널"),
+        "C0123ABCD",
+      );
+      await user.click(publishButton(confirm));
+      await confirm.findByRole("alert");
+      expect(calls(api)).not.toContain(`POST /v1/agents/${AGENT_ID}/activate`);
+      expect(server.detail().agent.active_release_id).toBeNull();
+      expect(publishButton(confirm).disabled).toBe(false);
+    });
+
+    test("담당 팀에 관리 채널이 있으면 묻지 않고 바로 게시한다", async () => {
+      const { routes } = withTeam("C0TEAM000");
+      const { api, user, confirm } = await openPublish(routes);
+      await user.click(await publishIn(confirm));
+      await atStep("채널 연결");
+      expect(confirm.queryByLabelText("관리 Slack 채널")).toBeNull();
+      expect(putOf(api)).toBeUndefined();
+    });
+
+    test.each([
+      ["채널을 고르는 중이든", null],
+      ["이미 채널이 있든", "C0TEAM000"],
+    ])(
+      "게시 확인창은 %s 비공개 채널이면 앱이 만들어진 뒤 /invite가 필요하고 그때까지 안내가 보류된다고 알린다",
+      async (_label, channel) => {
+        const { routes } = withTeam(channel);
+        const { confirm } = await openPublish(routes);
+        expect(
+          await confirm.findByText(
+            /비공개 채널이거나 사람이 앱을 내보낸 공개 채널이면 앱이 만들어진 뒤 그 채널에서 \/invite @결제 담당을 해야 올라가고, 그때까지 안내는 보류됩니다/,
+          ),
+        ).toBeDefined();
+      },
+    );
+
+    test("상세에서 여는 게시 확인창도 /invite에 이 에이전트의 이름을 붙인다", async () => {
+      const { server, routes } = withTeam("C0TEAM000");
+      await saveOnly(server, CARD);
+      renderAt(DETAIL, { ...meOk, ...routes });
+      const user = await setupUser();
+      const notice = (
+        await screen.findByText("아직 게시하지 않았습니다")
+      ).closest("[data-status=unpublished]") as HTMLElement;
+      await user.click(within(notice).getByRole("button", { name: "게시" }));
+      const confirm = within(await screen.findByRole("dialog"));
+      expect(
+        await confirm.findByText(/그 채널에서 \/invite @결제 담당을 해야/),
+      ).toBeDefined();
+    });
+
+    test("영어 화면의 /invite에는 이름에 조사를 붙이지 않는다", async () => {
+      const { server, routes } = withTeam("C0TEAM000");
+      await saveOnly(server, CARD);
+      renderAt(DETAIL, { ...meOk, ...routes }, "en");
+      const user = await setupUser();
+      const notice = (await screen.findByText("Not published yet")).closest(
+        "[data-status=unpublished]",
+      ) as HTMLElement;
+      await user.click(within(notice).getByRole("button", { name: "Publish" }));
+      const confirm = within(await screen.findByRole("dialog"));
+      expect(
+        await confirm.findByText(/run \/invite @결제 담당 there after the app/),
+      ).toBeDefined();
+    });
+
+    test("일본어 화면의 /invite에는 이름에 조사를 붙이지 않는다", async () => {
+      const { server, routes } = withTeam("C0TEAM000");
+      await saveOnly(server, CARD);
+      renderAt(DETAIL, { ...meOk, ...routes }, "ja");
+      const user = await setupUser();
+      const notice = (await screen.findByText("まだ公開していません")).closest(
+        "[data-status=unpublished]",
+      ) as HTMLElement;
+      await user.click(within(notice).getByRole("button", { name: "公開" }));
+      const confirm = within(await screen.findByRole("dialog"));
+      expect(
+        await confirm.findByText(/\/invite @결제 담당 を実行してください/),
+      ).toBeDefined();
+    });
+
+    test("채널을 읽지 못하면 게시 단추는 눌리지 않고 다시 읽을 수 있다", async () => {
+      const { routes } = withTeam(null);
+      let reads = 0;
+      const { confirm } = await openPublish({
+        ...routes,
+        [`GET /v1/teams/${TEAM_ID}`]: () => {
+          reads += 1;
+          return apiError(503, "BACKEND_UNAVAILABLE", "down");
+        },
+      });
+      await confirm.findByRole("button", { name: "다시 시도" });
+      expect(publishButton(confirm).disabled).toBe(true);
+      expect(reads).toBeGreaterThan(0);
+      expect(confirm.queryByText(/\/invite/)).toBeNull();
+    });
   });
 });
 
@@ -3117,7 +4031,7 @@ describe("에이전트 상세", () => {
       within(table)
         .getAllByRole("columnheader")
         .map((header) => header.textContent),
-    ).toEqual(["버전", "상태", "쓴 기간", "만든 사람", "동작"]);
+    ).toEqual(["저장 시각", "상태", "쓴 기간", "만든 사람", "동작"]);
     expect(screen.queryByRole("button", { name: "새 릴리스" })).toBeNull();
     for (const label of ["모델 연결", "저장소", "메모", "버전"])
       expect(screen.queryByLabelText(label)).toBeNull();
@@ -3136,21 +4050,28 @@ describe("에이전트 상세", () => {
     ).toBeDefined();
   });
 
-  test("활성화된 적 없는 릴리스는 활성화 전으로, 시각 칸은 —로 둔다", async () => {
+  test("지금 설정이 된 적 없는 릴리스는 변경 기록에 줄로 보이지 않는다", async () => {
     const server = agentServer();
     await releasedTwice(server);
     server.releases.push(releaseFixture(5, { id: "rel-never" }));
     renderAt(RELEASE_TAB, { ...meOk, ...server.routes });
     const table = await screen.findByRole("table");
-    const [never] = within(table).getAllByRole("row").slice(1) as [HTMLElement];
-    expect(within(never).getAllByText("쓴 적 없음").length).toBeGreaterThan(0);
-    expect(within(never).getAllByText("—").length).toBeGreaterThan(0);
+    const rows = within(table).getAllByRole("row").slice(1);
+    expect(rows).toHaveLength(2);
+    expect(table.textContent).not.toContain("2026-10-11_10:05:00");
+    expect(table.textContent).not.toContain("쓴 적 없음");
   });
 
   test("지침 파일이 40,000자를 넘는 릴리스에만 비용 경고 하나가 보이고, 읽지 못하거나 거절된 파일은 그 이유가 보인다", async () => {
     const server = agentServer();
     await releasedTwice(server);
+    // Each was the current settings once; the history lists only those.
+    const used = {
+      activated_at: "2026-10-11T02:30:00.000Z",
+      deactivated_at: "2026-10-11T02:31:00.000Z",
+    };
     const text = (length: number | null) => ({
+      ...used,
       instructions_snapshot: {
         kind: "text" as const,
         repository_id: "sample-app",
@@ -3169,6 +4090,7 @@ describe("에이전트 상세", () => {
       { ...releaseFixture(7, { id: "rel-before" }), ...text(null) },
       {
         ...releaseFixture(8, { id: "rel-refused" }),
+        ...used,
         instructions_snapshot: {
           kind: "refused",
           repository_id: "sample-app",
@@ -3178,6 +4100,7 @@ describe("에이전트 상세", () => {
       },
       {
         ...releaseFixture(9, { id: "rel-unread" }),
+        ...used,
         instructions_snapshot: {
           kind: "read_failed",
           repository_id: "sample-app",
@@ -3211,6 +4134,73 @@ describe("에이전트 상세", () => {
     for (const row of [exact, before, ...rest] as HTMLElement[]) {
       expect(within(row).queryByText(/지침/)).toBeNull();
     }
+  });
+
+  test("지침 파일에 비밀처럼 보이는 줄이 있는 릴리스에는 파일 이름과 줄 번호만 있는 경고가 보이고, 없는 릴리스에는 없다", async () => {
+    const server = agentServer();
+    await releasedTwice(server);
+    const text = (secret_lines?: number[]) => ({
+      activated_at: "2026-10-11T02:30:00.000Z",
+      deactivated_at: "2026-10-11T02:31:00.000Z",
+      instructions_snapshot: {
+        kind: "text" as const,
+        repository_id: "sample-app",
+        commit: "a".repeat(40),
+        file: "AGENTS.md",
+        text: "앞부분",
+        bytes: 120,
+        truncated: false,
+        secret_lines,
+      },
+      instructions_length: 120,
+    });
+    server.releases.push(
+      { ...releaseFixture(5, { id: "rel-clean" }), ...text() },
+      { ...releaseFixture(6, { id: "rel-secret" }), ...text([3, 7]) },
+      { ...releaseFixture(7, { id: "rel-empty" }), ...text([]) },
+    );
+    renderAt(RELEASE_TAB, { ...meOk, ...server.routes });
+    const table = await screen.findByRole("table");
+    const [empty, secret, clean] = within(table).getAllByRole("row").slice(1);
+    expect(within(empty as HTMLElement).queryByText(/비밀/)).toBeNull();
+    expect(
+      within(secret as HTMLElement).getByText(
+        "비밀처럼 보이는 줄이 있습니다(AGENTS.md 3, 7번째 줄). 비밀은 연결 설정에 넣으세요.",
+      ),
+    ).toBeDefined();
+    expect(within(clean as HTMLElement).queryByText(/비밀/)).toBeNull();
+  });
+
+  test("긴 지침 파일에 비밀처럼 보이는 줄도 있으면 두 경고가 함께 보인다", async () => {
+    const server = agentServer();
+    await releasedTwice(server);
+    server.releases.push({
+      ...releaseFixture(5, { id: "rel-both" }),
+      activated_at: "2026-10-11T02:30:00.000Z",
+      deactivated_at: "2026-10-11T02:31:00.000Z",
+      instructions_snapshot: {
+        kind: "text" as const,
+        repository_id: "sample-app",
+        commit: "a".repeat(40),
+        file: "AGENTS.md",
+        text: "앞부분",
+        bytes: 120_000,
+        truncated: false,
+        secret_lines: [4],
+      },
+      instructions_length: 40_001,
+    });
+    renderAt(RELEASE_TAB, { ...meOk, ...server.routes });
+    const table = await screen.findByRole("table");
+    const [both] = within(table).getAllByRole("row").slice(1) as HTMLElement[];
+    expect(
+      within(both as HTMLElement).getByText(/40,001자로 40,000자를 넘습니다/),
+    ).toBeDefined();
+    expect(
+      within(both as HTMLElement).getByText(
+        "비밀처럼 보이는 줄이 있습니다(AGENTS.md 4번째 줄). 비밀은 연결 설정에 넣으세요.",
+      ),
+    ).toBeDefined();
   });
 
   test("접근 변경은 릴리스 사이에 줄로 보이고 되돌리기가 없다", async () => {
@@ -3257,7 +4247,7 @@ describe("에이전트 상세", () => {
     expect(access.textContent).toContain("접근 변경");
     expect(access.textContent).toContain("GitHub 설정 저장");
     expect(access.textContent).toContain(
-      "저장소와 GitHub 설정 변경입니다. 새 버전을 만들지 않습니다.",
+      "저장소와 GitHub 설정 변경입니다. 바로 반영되며, 설정을 되돌려도 바뀌지 않습니다.",
     );
     expect(within(access).queryByRole("button")).toBeNull();
   });
@@ -3315,7 +4305,9 @@ describe("에이전트 상세", () => {
     await waitFor(() => expect(rows()).toHaveLength(2));
     const [second, first] = rows();
     expect(first?.textContent).toContain("MCP 설정 저장");
-    expect(first?.textContent).toContain("새 버전을 만들지 않습니다.");
+    expect(first?.textContent).toContain(
+      "바로 반영되며, 설정을 되돌려도 바뀌지 않습니다.",
+    );
     expect(first?.textContent).not.toContain("저장소와 GitHub");
     expect(first?.textContent).toContain("처음 저장");
     expect(first?.textContent).toContain(
@@ -3431,10 +4423,9 @@ describe("에이전트 상세", () => {
     await user.selectOptions(await screen.findByLabelText("답변 언어"), "en");
     await user.click(screen.getByRole("button", { name: "저장" }));
     await screen.findByText(
-      "저장했습니다. 새 세션은 바로, 진행 중인 세션은 다음 턴부터 이 설정을 씁니다.",
+      "저장했습니다. 새 세션은 바로, 끝나지 않은 세션은 다음 턴부터 이 설정을 씁니다.",
     );
-    await showTab(user, "변경 이력");
-    const table = await screen.findByRole("table");
+    const table = await within(await findReleaseSection()).findByRole("table");
     expect(within(table).getAllByRole("row")).toHaveLength(3);
     expect(server.releases).toHaveLength(2);
   });
@@ -3442,12 +4433,12 @@ describe("에이전트 상세", () => {
     [
       "이름이 하나라도 있으면 더는 쓰이지 않는다고 알린다",
       [{ name: "DEPLOY_ENV" }],
-      "저장했습니다. 새 세션은 바로, 진행 중인 세션은 다음 턴부터 이 설정을 씁니다. 이 카드의 capabilities.env는 더는 쓰이지 않습니다. 그대로 저장되지만 새 세션에 변수는 전달되지 않습니다.",
+      "저장했습니다. 새 세션은 바로, 끝나지 않은 세션은 다음 턴부터 이 설정을 씁니다. 이 카드의 capabilities.env는 더는 쓰이지 않습니다. 그대로 저장되지만 새 세션에 변수는 전달되지 않습니다.",
     ],
     [
       "이름이 없으면 알리지 않는다",
       [],
-      "저장했습니다. 새 세션은 바로, 진행 중인 세션은 다음 턴부터 이 설정을 씁니다.",
+      "저장했습니다. 새 세션은 바로, 끝나지 않은 세션은 다음 턴부터 이 설정을 씁니다.",
     ],
   ])("capabilities.env가 든 카드를 저장할 때 %s", async (_case, env, shown) => {
     const server = agentServer();
@@ -3531,17 +4522,11 @@ describe("두 탭 동시 되돌리기", () => {
     ).toBeDefined();
     expect(b.getByText(`${label(2)} → ${label(1)}`)).toBeDefined();
 
-    // Release 2 is now newer than the active one, so it is turned on.
-    await user.click(
-      await b.findByRole("button", { name: `${label(2)}의 설정 쓰기` }),
-    );
-    await user.click(
-      within(await screen.findByRole("dialog")).getByRole("button", {
-        name: "이 설정 쓰기",
-      }),
-    );
+    // Release 2 is now newer than the active one, and still gone back to.
+    await user.click(await b.findByRole("button", rollbackTo(2)));
+    await confirmRollback(user);
     expect(
-      await b.findByText(new RegExp(`이제 ${label(2)}의 설정을 씁니다`)),
+      await b.findByText(new RegExp(`${label(2)}의 설정으로 되돌렸습니다`)),
     ).toBeDefined();
     const retry = tabB.api.calls.filter((c) => c.path.endsWith("/activate"));
     expect(retry.at(-1)?.body).toEqual({
@@ -3831,7 +4816,9 @@ describe("릴리스 되돌리기", () => {
         name: "이 설정으로 되돌리기",
       }),
     );
-    const refusal = await screen.findByRole("alert");
+    const refusal = await within(await findReleaseSection()).findByRole(
+      "alert",
+    );
     expect(refusal.textContent).toContain(
       "카드 모델 claude-sonnet-5을(를) 연결 anthropic-fast이(가) 제공하지 않아",
     );
@@ -3897,7 +4884,7 @@ describe("편집 중 다른 곳의 저장", () => {
     const { api } = renderAt(CARD_TAB, { ...meOk, ...server.routes });
     const user = await setupUser();
     await openCardEditor(user);
-    const card = screen.getByRole("tabpanel", { name: "상세 설정" });
+    const card = screen.getByRole("tabpanel", { name: "설정" });
     const cardConnection = (await within(card).findByLabelText(
       "모델 연결",
     )) as HTMLSelectElement;
@@ -3909,7 +4896,7 @@ describe("편집 중 다른 곳의 저장", () => {
     );
     await user.click(screen.getByRole("button", { name: "저장" }));
     await screen.findByText(
-      "저장했습니다. 새 세션은 바로, 진행 중인 세션은 다음 턴부터 이 설정을 씁니다.",
+      "저장했습니다. 새 세션은 바로, 끝나지 않은 세션은 다음 턴부터 이 설정을 씁니다.",
     );
     expect(
       (api.calls.find((c) => c.method === "PATCH")?.body as object) ?? {},
@@ -3923,7 +4910,7 @@ describe("편집 중 다른 곳의 저장", () => {
       const { api } = renderAt(CARD_TAB, { ...meOk, ...server.routes });
       const user = await setupUser();
       await openCardEditor(user);
-      const card = screen.getByRole("tabpanel", { name: "상세 설정" });
+      const card = screen.getByRole("tabpanel", { name: "설정" });
       await user.selectOptions(
         await within(card).findByLabelText("모델 연결"),
         "anthropic-fast",
@@ -4651,23 +5638,61 @@ describe("새 에이전트: 고른 연결", () => {
 });
 
 describe("에이전트 머리 경로", () => {
-  const trail = async () => {
-    const [header] = await screen.findAllByRole("banner");
-    return within(header as HTMLElement);
+  // The line above the title; the name itself is only in the title.
+  const trailAbove = async (title: string) => {
+    const heading = await screen.findByRole("heading", {
+      level: 1,
+      name: title,
+    });
+    const trail = await screen.findByRole("navigation", { name: "위치" });
+    // The title's line: the heading, with its state tag when it has one.
+    expect(trail.nextElementSibling?.contains(heading)).toBe(true);
+    return trail;
   };
 
-  test("상세는 에이전트 목록 링크 다음에 이름이 온다", async () => {
+  test("상세는 제목 위에 에이전트 목록으로 가는 링크 하나가 있다", async () => {
     renderAt(DETAIL, { ...meOk, ...agentServer().routes });
-    const bar = await trail();
-    expect(await bar.findByText("결제 담당")).toBeDefined();
+    const trail = await trailAbove("결제 담당");
+    expect(trail.textContent).toBe("에이전트");
     expect(
-      bar.getByRole("link", { name: "에이전트" }).getAttribute("href"),
+      within(trail)
+        .getByRole("link", { name: "에이전트" })
+        .getAttribute("href"),
     ).toBe("/agents");
   });
 
-  test("새 에이전트는 주소 끝에 /가 붙어도 화면 제목을 쓴다", async () => {
+  test("새 에이전트는 주소 끝에 /가 붙어도 목록으로 가는 링크를 보인다", async () => {
     renderAt("/agents/new/", { ...meOk, ...agentServer().routes });
-    const bar = await trail();
-    expect(await bar.findByText("새 에이전트")).toBeDefined();
+    const trail = await trailAbove("새 에이전트");
+    expect(
+      within(trail)
+        .getByRole("link", { name: "에이전트" })
+        .getAttribute("href"),
+    ).toBe("/agents");
+  });
+
+  test("열어 둔 에이전트를 다시 불러오다 실패하면 경로도 함께 지운다", async () => {
+    const server = agentServer();
+    let visible = true;
+    const { services } = renderAt(DETAIL, {
+      ...meOk,
+      ...server.routes,
+      [`GET /v1/agents/${AGENT_ID}`]: () =>
+        visible
+          ? json(200, server.detail())
+          : apiError(404, "NOT_FOUND", "Agent not found"),
+    });
+    await trailAbove("결제 담당");
+
+    visible = false;
+    await act(() =>
+      services.queryClient.refetchQueries({
+        queryKey: keys.agent(AGENT_ID),
+        exact: true,
+      }),
+    );
+    await screen.findByRole("heading", { name: "에이전트를 찾을 수 없습니다" });
+    // The not-found screen's own link is the way back.
+    expect(screen.queryByRole("navigation", { name: "위치" })).toBeNull();
   });
 });

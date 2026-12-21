@@ -39,12 +39,20 @@ import {
   useRef,
   useState,
 } from "react";
-import { queryKeysOf } from "../api/queries.ts";
-import { useRole } from "../auth/guard.tsx";
+import { queryKeysOf, teamQuery } from "../api/queries.ts";
+import { useMe, useRole } from "../auth/guard.tsx";
 import { MESSAGE_MAX_BYTES } from "../auth/limits.ts";
 import { useI18n } from "../i18n/i18n.tsx";
+import { objectParticle } from "../i18n/korean-particle.ts";
 import { agentRefusal } from "./agent-refusal.ts";
 import { FormError } from "./auth-page.tsx";
+import { LoadFailure } from "./load-failure.tsx";
+import {
+  type ChannelPick,
+  pickOf,
+  SlackChannelPicker,
+} from "./slack-channel-picker.tsx";
+import { useSetTeamManagingChannel } from "./team-channel.ts";
 
 const utf8 = new TextEncoder();
 
@@ -113,6 +121,7 @@ export function PreviewChat({
   const { client } = useWerft();
   const queryClient = useQueryClient();
   const role = useRole();
+  const principal = useMe()?.principal;
   const fieldId = useId();
   const [sessionId, setSessionId] = useState<string | null>(null);
   const [message, setMessage] = useState("");
@@ -246,6 +255,7 @@ export function PreviewChat({
             onWake={events.wake}
             turns={turns.data?.items}
             agentName={agentName}
+            viewerUserId={principal?.kind === "user" ? principal.id : undefined}
             working={
               status === "running" ||
               status === "queued" ||
@@ -404,21 +414,54 @@ export function usePublishAgent(agentId: string) {
   });
 }
 
-/** The confirmation before publishing, naming the team that gains the agent. */
+/**
+ * The confirmation before publishing, naming the team that gains the agent.
+ * Only an agent with no active release is published here. When its team has
+ * no managing channel yet, it asks for one first: the announcement of the
+ * agent goes there.
+ */
 export function PublishDialog({
   open,
   onOpenChange,
+  agent,
   team,
+  teamId,
   busy,
   onConfirm,
 }: {
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
+  readonly agent: string;
   readonly team: string;
+  readonly teamId: string;
   readonly busy: boolean;
   readonly onConfirm: () => void;
 }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
+  const { client } = useWerft();
+  const role = useRole();
+  const id = useId();
+  const read = useQuery({ ...teamQuery(client, teamId), enabled: open });
+  const set = useSetTeamManagingChannel(teamId);
+  const [pick, setPick] = useState<ChannelPick>(pickOf(""));
+  const [failure, setFailure] = useState<string | null>(null);
+  // Only a null asks: a server older than the field sends none, and could
+  // not take the channel either.
+  const asks = read.data?.managing_slack_channel_id === null;
+  const reading = read.isPending || read.isError;
+  const channel = pick.channelId;
+  const confirm = () => {
+    if (!asks) {
+      onConfirm();
+      return;
+    }
+    if (channel === null) return;
+    setFailure(null);
+    set.mutate(channel, {
+      onSuccess: onConfirm,
+      onError: (error) => setFailure(agentRefusal(t, error, role)),
+    });
+  };
   return (
     <ConfirmDialog
       open={open}
@@ -426,11 +469,47 @@ export function PublishDialog({
       title={t("agents.publish.title")}
       consequence={t("agents.publish.consequence", { team })}
       confirmLabel={
-        busy ? t("agents.publish.publishing") : t("agents.publish.confirm")
+        busy || set.isPending
+          ? t("agents.publish.publishing")
+          : t("agents.publish.confirm")
       }
       cancelLabel={t("common.cancel")}
-      busy={busy}
-      onConfirm={onConfirm}
-    />
+      busy={busy || set.isPending}
+      confirmDisabled={reading || (asks && channel === null)}
+      confirmDescribedBy={asks ? `${id}-hint` : undefined}
+      onConfirm={confirm}
+    >
+      {read.isError ? (
+        <LoadFailure error={read.error} onRetry={() => void read.refetch()} />
+      ) : null}
+      {asks ? (
+        <Field>
+          <FieldLabel>{t("agents.publish.channelLabel")}</FieldLabel>
+          <Text id={`${id}-hint`} variant="meta">
+            {t("agents.publish.channelHint", { team })}
+          </Text>
+          <SlackChannelPicker
+            teamId={teamId}
+            pick={pick}
+            label={t("agents.publish.channelLabel")}
+            onChange={(next) => {
+              setFailure(null);
+              setPick(next);
+            }}
+          />
+        </Field>
+      ) : null}
+      {/* The app is made after publishing, so whether it is in the channel is
+          not yet known: say what a private channel needs. */}
+      {read.data?.managing_slack_channel_id === undefined ? null : (
+        <Text variant="meta">
+          {t("agents.publish.inviteHint", {
+            // Korean marks the name as the object with a particle it decides.
+            agent: locale === "ko" ? `${agent}${objectParticle(agent)}` : agent,
+          })}
+        </Text>
+      )}
+      {failure === null ? null : <FormError>{failure}</FormError>}
+    </ConfirmDialog>
   );
 }

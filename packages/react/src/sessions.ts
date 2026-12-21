@@ -30,6 +30,7 @@ import {
   type RecoveryDecisionResponse,
   type RestartSessionResponse,
   type ResumeSessionResponse,
+  type SessionDetail,
   type SessionEgressDenial,
   type SessionEventPayload,
   type TerminateSessionResponse,
@@ -41,6 +42,7 @@ import {
   answerListKeys,
   pendingRequestsQuery,
   scopedKey,
+  sessionCheckpointsQuery,
   sessionEgressDenialsQuery,
   sessionGithubWorkQuery,
   sessionOutcomesQuery,
@@ -116,6 +118,11 @@ export function usePendingRequests(id: string, enabled: boolean) {
 export function useSessionTurns(id: string, enabled: boolean) {
   const { client } = useWerft();
   return useQuery({ ...sessionTurnsQuery(client, id), enabled });
+}
+
+export function useSessionCheckpoints(id: string, enabled: boolean) {
+  const { client } = useWerft();
+  return useInfiniteQuery({ ...sessionCheckpointsQuery(client, id), enabled });
 }
 
 /**
@@ -591,6 +598,45 @@ export function useContinueTurn(id: string) {
     },
     onSuccess: () =>
       refreshSession(queryClient, client, id, ["list", "detail", "turns"]),
+  });
+}
+
+/**
+ * Renames the session. The detail shows the new title at once and goes back
+ * to the one it had when the server refuses.
+ */
+export function useRenameSession(id: string) {
+  const { client } = useWerft();
+  const queryClient = useQueryClient();
+  const detail = { ...sessionQuery(client, id), exact: true };
+  return useMutation<
+    unknown,
+    ApiError,
+    Body["UpdateSessionRequest"],
+    { readonly before: SessionDetail["title"] | undefined }
+  >({
+    onMutate: async ({ title }) => {
+      await queryClient.cancelQueries(detail);
+      const before =
+        queryClient.getQueriesData<SessionDetail>(detail)[0]?.[1]?.title;
+      queryClient.setQueriesData<SessionDetail>(detail, (shown) =>
+        shown ? { ...shown, title } : shown,
+      );
+      return { before };
+    },
+    mutationFn: (body) =>
+      unwrap(
+        client.PATCH("/v1/sessions/{id}", { params: { path: { id } }, body }),
+      ),
+    // Only the title goes back: the stream may have moved the rest meanwhile.
+    onError: (_error, _body, context) =>
+      queryClient.setQueriesData<SessionDetail>(detail, (shown) =>
+        shown && context?.before !== undefined
+          ? { ...shown, title: context.before }
+          : shown,
+      ),
+    onSettled: () =>
+      refreshSession(queryClient, client, id, ["list", "detail"]),
   });
 }
 

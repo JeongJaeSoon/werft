@@ -1,12 +1,18 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { randomBytes } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
-import type { SessionCatalog, WorkerGateway } from "@werft-ai/platform";
+import {
+  type SessionCatalog,
+  uncoveredWaitMs,
+  type WorkerGateway,
+} from "@werft-ai/platform";
 import { testCaller } from "@werft-ai/testkit/callers";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { and, eq, sql } from "drizzle-orm";
 import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
 import {
   createPostgresSchedulerStore,
+  createSessionUnitOfWorkWithoutSurface as createPostgresSessionUnitOfWork,
   createPostgresWorkerUnitOfWork,
 } from "./index.ts";
 import * as schema from "./schema.ts";
@@ -17,7 +23,6 @@ import {
   unassignedSessions,
   workerLaunches,
 } from "./schema.ts";
-import { createPostgresSessionUnitOfWork } from "./sessions/postgres-unit-of-work.ts";
 import { testWorkerGateway } from "./testing/gateway.ts";
 import { launchSession } from "./testing/launches.ts";
 import { claimedSession as claimedTestSession } from "./testing/sessions.ts";
@@ -112,6 +117,46 @@ async function drainRequestedAt(executionId: string) {
   return row?.at ?? null;
 }
 
+/** Ends the turn a worker holds, with or without a checkpoint taken at it. */
+async function endTurn(
+  claimed: Pick<
+    Awaited<ReturnType<typeof claimedSession>>,
+    "principal" | "scope"
+  >,
+  turnId: string,
+  withCheckpoint: boolean,
+) {
+  const { principal, scope } = claimed;
+  await gateway.finalize(principal, {
+    ...scope,
+    turn_id: turnId,
+    finalize_key: `${scope.attempt_id}:${turnId}`,
+    final_source_sequence: 0,
+    terminal: {
+      status: "completed",
+      reason: null,
+      result: null,
+      usage: null,
+    },
+    checkpoint: withCheckpoint
+      ? {
+          revision: 0,
+          manifest_ref: `manifests/${scope.session_id}/0`,
+          manifest_sha256: randomBytes(32).toString("hex"),
+        }
+      : null,
+  });
+}
+
+/** A claimed session whose first turn ran and finished. */
+async function idleSession(withCheckpoint = true) {
+  const claimed = await claimedSession();
+  const first = await gateway.nextInput(claimed.principal, claimed.scope);
+  if (!first.input) throw new Error("no input delivered");
+  await endTurn(claimed, first.input.turn_id, withCheckpoint);
+  return claimed;
+}
+
 describe("launch drain", () => {
   test("the turn running when the drain is asked for is the worker's last: open until it ends, and no new one is handed out", async () => {
     const { sessionId, ref, principal, scope } = await claimedSession();
@@ -121,6 +166,7 @@ describe("launch drain", () => {
 
     const store = schedulerStore();
     expect(await store.requestDrain(ref, 60_000)).toEqual({
+      awaitsCheckpoint: false,
       busy: true,
       overdue: false,
       requestedForMs: expect.any(Number),
@@ -151,6 +197,7 @@ describe("launch drain", () => {
     // The second input waits for the replacement.
     expect((await gateway.nextInput(principal, scope)).input).toBeNull();
     expect(await store.requestDrain(ref, 60_000)).toEqual({
+      awaitsCheckpoint: false,
       busy: false,
       overdue: false,
       requestedForMs: expect.any(Number),
@@ -162,12 +209,14 @@ describe("launch drain", () => {
     const store = schedulerStore();
     // Claimed and restoring: torn down now, it would count as a failed startup.
     expect(await store.requestDrain(ref, 60_000)).toEqual({
+      awaitsCheckpoint: false,
       busy: true,
       overdue: false,
       requestedForMs: expect.any(Number),
     });
     expect((await gateway.nextInput(principal, scope)).input).toBeNull();
     expect(await store.requestDrain(ref, 60_000)).toEqual({
+      awaitsCheckpoint: false,
       busy: false,
       overdue: false,
       requestedForMs: expect.any(Number),
@@ -192,6 +241,7 @@ describe("launch drain", () => {
       .set({ drainRequestedAt: new Date(Date.now() - 61_000) })
       .where(eq(workerLaunches.executionId, ref.executionId));
     expect(await store.requestDrain(ref, 60_000)).toEqual({
+      awaitsCheckpoint: false,
       busy: true,
       overdue: true,
       requestedForMs: expect.any(Number),
@@ -232,35 +282,159 @@ describe("launch drain", () => {
   });
 });
 
-describe("idle stop", () => {
-  /** A claimed session whose first turn ran and finished. */
-  async function idleSession(withCheckpoint = true) {
-    const claimed = await claimedSession();
-    const { principal, scope } = claimed;
-    const first = await gateway.nextInput(principal, scope);
-    if (!first.input) throw new Error("no input delivered");
-    await gateway.finalize(principal, {
-      ...scope,
-      turn_id: first.input.turn_id,
-      finalize_key: `${scope.attempt_id}:${first.input.turn_id}`,
-      final_source_sequence: 0,
-      terminal: {
-        status: "completed",
-        reason: null,
-        result: null,
-        usage: null,
-      },
-      checkpoint: withCheckpoint
-        ? {
-            revision: 0,
-            manifest_ref: `manifests/${scope.session_id}/0`,
-            manifest_sha256: "c".repeat(64),
-          }
-        : null,
-    });
-    return claimed;
+describe("replacement drain of a worker whose checkpoint is behind its last turn", () => {
+  // 120 s idle, 30 min of background work, the drain's 5 min.
+  const WAIT_MS = uncoveredWaitMs(120);
+  const UNASKED = {
+    awaitsCheckpoint: true,
+    busy: false,
+    overdue: false,
+    requestedForMs: 0,
+  };
+  const ASKED = {
+    awaitsCheckpoint: false,
+    overdue: false,
+    requestedForMs: expect.any(Number),
+  };
+
+  /** Its last turn ended, and its launch was reserved, `ms` ago. */
+  async function endedAgo(
+    claimed: { sessionId: string; ref: { executionId: string } },
+    ms: number,
+  ) {
+    const at = new Date(Date.now() - ms);
+    await db
+      .update(turns)
+      .set({ endedAt: at })
+      .where(eq(turns.sessionId, claimed.sessionId));
+    await db
+      .update(workerLaunches)
+      .set({ slotReservedAt: at })
+      .where(eq(workerLaunches.executionId, claimed.ref.executionId));
   }
 
+  test("it is not asked and nothing is written; the input that comes is its own to run, the drain is asked during that turn, and it is free to go once the turn has ended", async () => {
+    const claimed = await idleSession(false);
+    const { sessionId, ref, principal, scope } = claimed;
+    const store = schedulerStore();
+    expect(WAIT_MS).toBe(2_220_000);
+    expect(await store.requestDrain(ref, null, WAIT_MS)).toEqual(UNASKED);
+    expect(await drainRequestedAt(ref.executionId)).toBeNull();
+
+    await append(sessionId, "while it waits");
+    // Queued and not handed out yet: still its own, and still unasked.
+    expect(await store.requestDrain(ref, null, WAIT_MS)).toEqual(UNASKED);
+    const next = await gateway.nextInput(principal, scope);
+    expect(next.input?.message).toBe("while it waits");
+    expect(next.draining).not.toBe(true);
+
+    expect(await store.requestDrain(ref, null, WAIT_MS)).toEqual({
+      ...ASKED,
+      busy: true,
+    });
+    expect(await drainRequestedAt(ref.executionId)).not.toBeNull();
+    if (!next.input) throw new Error("no input delivered");
+    await endTurn(claimed, next.input.turn_id, true);
+    expect(await store.requestDrain(ref, null, WAIT_MS)).toEqual({
+      ...ASKED,
+      busy: false,
+    });
+  });
+
+  test("the checkpoint alone decides: of two workers idle alike, the one whose last turn is covered is asked at once", async () => {
+    const uncovered = await idleSession(false);
+    const covered = await idleSession(true);
+    const store = schedulerStore();
+    expect(await store.requestDrain(uncovered.ref, null, WAIT_MS)).toEqual(
+      UNASKED,
+    );
+    expect(await store.requestDrain(covered.ref, null, WAIT_MS)).toEqual({
+      ...ASKED,
+      busy: false,
+    });
+    expect(await drainRequestedAt(uncovered.ref.executionId)).toBeNull();
+    expect(await drainRequestedAt(covered.ref.executionId)).not.toBeNull();
+  });
+
+  test("it is asked once the time it would have gone by itself has passed, on the database clock from its last turn's end", async () => {
+    const claimed = await idleSession(false);
+    const store = schedulerStore();
+    await endedAgo(claimed, WAIT_MS - 60_000);
+    expect(await store.requestDrain(claimed.ref, null, WAIT_MS)).toEqual(
+      UNASKED,
+    );
+    await endedAgo(claimed, WAIT_MS + 60_000);
+    expect(await store.requestDrain(claimed.ref, null, WAIT_MS)).toEqual({
+      ...ASKED,
+      busy: false,
+    });
+    expect(await drainRequestedAt(claimed.ref.executionId)).not.toBeNull();
+  });
+
+  test("with no wait passed it is asked at once, and without an end to the wait it is never past it", async () => {
+    const urgent = await idleSession(false);
+    const store = schedulerStore();
+    expect(await store.requestDrain(urgent.ref, 60_000, null)).toEqual({
+      ...ASKED,
+      busy: false,
+    });
+    expect(await drainRequestedAt(urgent.ref.executionId)).not.toBeNull();
+
+    const unread = await idleSession(false);
+    await endedAgo(unread, 100 * WAIT_MS);
+    expect(
+      await store.requestDrain(unread.ref, null, uncoveredWaitMs(null)),
+    ).toEqual(UNASKED);
+    expect(await drainRequestedAt(unread.ref.executionId)).toBeNull();
+  });
+
+  test("a drain asked of it before stands", async () => {
+    const { ref } = await idleSession(false);
+    const store = schedulerStore();
+    await store.requestDrain(ref, null);
+    const requestedAt = await drainRequestedAt(ref.executionId);
+    expect(requestedAt).not.toBeNull();
+    expect(await store.requestDrain(ref, null, WAIT_MS)).toEqual({
+      ...ASKED,
+      busy: false,
+    });
+    expect(await drainRequestedAt(ref.executionId)).toEqual(requestedAt);
+  });
+
+  test("a worker still starting up is asked as before", async () => {
+    const { ref } = await claimedSession();
+    const store = schedulerStore();
+    expect(await store.requestDrain(ref, null, WAIT_MS)).toEqual({
+      ...ASKED,
+      busy: true,
+    });
+    expect(await drainRequestedAt(ref.executionId)).not.toBeNull();
+  });
+
+  test("left unasked, a worker whose session left background work running is still one a seat handover asks", async () => {
+    const { sessionId, ref, scope } = await idleSession(false);
+    await db
+      .update(sessions)
+      .set({
+        checkpointPendingReason: "background_writer",
+        checkpointPendingAttemptId: scope.attempt_id,
+      })
+      .where(eq(sessions.id, sessionId));
+    const store = schedulerStore();
+    expect(await store.requestDrain(ref, null, WAIT_MS)).toEqual(UNASKED);
+    expect(
+      (await store.backgroundWaits("local_docker")).workers.map(
+        (w) => w.executionId,
+      ),
+    ).toEqual([ref.executionId]);
+    expect(await store.requestSeatHandover(ref, 0)).toBe("requested");
+    // And a slot wanted elsewhere does not take it down uncaptured.
+    expect(await store.requestIdleStop(ref)).not.toBe("requested");
+    expect(await drainRequestedAt(ref.executionId)).toBeNull();
+  });
+});
+
+describe("idle stop", () => {
   test("an idle worker is listed, asked to stop, told so on its next poll, and handed no new input", async () => {
     const { sessionId, ref, principal, scope } = await idleSession();
     const store = schedulerStore();

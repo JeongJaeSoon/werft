@@ -222,6 +222,15 @@ export function privateConnectionOutbound(
 }
 
 /**
+ * Whether a URL registered as private may be asked at all: http or https.
+ * Its addresses are judged by privateConnectionOutbound on every request.
+ */
+export function privateConnectionAllowsUrl(url: string): boolean {
+  const { protocol } = new URL(url);
+  return protocol === "https:" || protocol === "http:";
+}
+
+/**
  * Once at start: a connection from before the network column whose
  * host:port is on the operator's private allowlist, and whose name resolves
  * as a registered private endpoint may now, is kept as `private`. The
@@ -432,7 +441,7 @@ function untilStopped(
   });
 }
 
-export async function carryListed<T>(
+async function carryListed<T>(
   rows: readonly T[],
   urlOf: (row: T) => string | null,
   idOf: (row: T) => string,

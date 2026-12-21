@@ -3,8 +3,9 @@ import { WORKSPACE_MANAGER_ROLES } from "@werft-ai/contracts";
 import {
   type ApprovalPlace,
   approverRule,
+  decideReach,
   type Principal,
-  type UsageDecision,
+  type UsageReading,
 } from "@werft-ai/platform";
 import { and, arrayContains, asc, eq, inArray, isNull, ne } from "drizzle-orm";
 import { dbNow } from "../db-clock.ts";
@@ -15,13 +16,16 @@ import {
   agentReleases,
   agents,
   apiKeys,
+  conversations,
   linkedAccounts,
   memberships,
   memberTeamMembers,
   memberTeams,
+  routines,
   sessionShares,
   sessionShareTargets,
   sessions,
+  slackInstallations,
   users,
 } from "../schema.ts";
 import { usageOf } from "../usage/index.ts";
@@ -260,22 +264,22 @@ export async function keyReaches(
  * Whether the requester may use `releaseId`'s agent, judged again over the
  * rows the policy's usage decision rests on: agent, agent_usage,
  * every team it reads in id order, relation rows, member rows, in one pass
- * (`usageOf`). Take it before any helper that locks teams (lockAgentUse,
- * lockSessionReach): a team's archive holds agent_usage and then the team,
- * so a team lock taken first here would cross it.
+ * (`usageOf`). Take it before any helper that locks teams without the usage
+ * row (lockSessionReach): a team's archive holds agent_usage and then the
+ * team, so a team lock taken first here would cross it.
  */
 export async function lockAgentUsage(
   tx: Database,
   requester: Requester,
   workspaceId: string,
   releaseId: string,
-): Promise<UsageDecision> {
+): Promise<UsageReading> {
   const [release] = await tx
     .select({ agentId: agentReleases.agentId })
     .from(agentReleases)
     .where(eq(agentReleases.id, releaseId))
     .limit(1);
-  if (!release) return { allowed: false };
+  if (!release) return { allowed: false, relation: "outside" };
   const usage = await usageOf(tx, {
     workspaceId,
     agentId: release.agentId,
@@ -298,7 +302,7 @@ export async function lockAgentUsage(
       requester.slackBotUserId,
     ))
   ) {
-    return { allowed: false };
+    return { allowed: false, relation: "outside" };
   }
   return usage;
 }
@@ -439,9 +443,9 @@ async function lockAdminReach(
 
 /**
  * Whether the requester may start a session of `releaseId`'s agent, judged
- * again under the rows the policy's decision rests on: only those inside
- * the agent start it (agent-rbac (b)). After keyReaches, so an agent key is
- * already held to its own agent.
+ * again under the rows the policy's decision rests on (lockAgentUsage). After
+ * keyReaches, so an agent key is already held to its own agent. Where the
+ * session starts is not known here: the start row is the same in every place.
  */
 export async function lockAgentUse(
   tx: Database,
@@ -450,58 +454,13 @@ export async function lockAgentUse(
   releaseId: string,
 ): Promise<boolean> {
   if (requester.keyAgentId !== null) return true;
-  if (requester.role !== null && MANAGERS.includes(requester.role)) {
-    return true;
-  }
-  const { userId } = requester;
-  if (userId === null) return false;
-  const [agent] = await tx
-    .select({
-      id: agents.id,
-      managingTeamId: agents.managingTeamId,
-      activeReleaseId: agents.activeReleaseId,
-    })
-    .from(agents)
-    .innerJoin(agentReleases, eq(agentReleases.agentId, agents.id))
-    .where(
-      and(eq(agentReleases.id, releaseId), eq(agents.workspaceId, workspaceId)),
-    )
-    .limit(1)
-    .for("share", { of: agents });
-  if (!agent) return false;
-  const published = agent.activeReleaseId !== null;
-  const { direct, liveTeams, lending } = await lockAdminReach(
+  const { relation } = await lockAgentUsage(
     tx,
+    requester,
     workspaceId,
-    agent.id,
-    agent.managingTeamId,
-    userId,
+    releaseId,
   );
-  if (direct) return true;
-  if (liveTeams.size === 0) return false;
-  const reaching = [
-    ...lending,
-    ...(liveTeams.has(agent.managingTeamId) ? [agent.managingTeamId] : []),
-  ];
-  if (reaching.length === 0) return false;
-  const member = await tx
-    .select({ teamId: memberTeamMembers.teamId })
-    .from(memberTeamMembers)
-    .where(
-      and(
-        inArray(memberTeamMembers.teamId, [...liveTeams]),
-        eq(memberTeamMembers.userId, userId),
-        isNull(memberTeamMembers.removedAt),
-      ),
-    )
-    .orderBy(asc(memberTeamMembers.id))
-    .for("share");
-  if (!member.some((row) => reaching.includes(row.teamId))) return false;
-  // Over the rows held above: an unpublished agent lets in only its admins.
-  return (
-    published ||
-    (await reachesBeforePublishNow(tx, workspaceId, userId, agent.id))
-  );
+  return decideReach({ relation, place: "web", act: "start" }).allowed;
 }
 
 /**
@@ -825,15 +784,61 @@ export async function lockSessionReach(
     shareTeams.some((id) => memberOf.has(id)) ||
     (scope === "workspace" && (!gated || inside));
   // Slack cannot be asked under the lock: a private channel's door is the
-  // policy's call, made just before for this person; never a key's. Past
-  // it, the scope's own rule, as sessionVisibleTo has it.
+  // policy's call, made just before for this person; never a key's or a
+  // bot's. A routine's run passes the door of its routine's own channel, as
+  // the policy has it. Past it, the scope's own rule, as sessionVisibleTo
+  // has it.
+  const person =
+    userId !== null &&
+    apiKeyId === null &&
+    requester.keyAgentId === null &&
+    requester.slackBotUserId === null;
   const sees =
     door?.behind === true
-      ? userId !== null &&
-        apiKeyId === null &&
-        requester.keyAgentId === null &&
-        requester.slackBotUserId === null &&
+      ? (person ||
+          (requester.routineId !== null &&
+            (await routineChannelHolds(
+              tx,
+              requester.routineId,
+              session.id,
+            )))) &&
         (scope === "private_channel" || byScope)
       : byScope;
   return sees ? "ok" : "not_found";
+}
+
+/**
+ * Whether the session was made in the channel the routine posts in, for the
+ * routine's agent: its parent is that channel's conversation, in the Slack
+ * team of the routine's install. The routine's row is held since
+ * lockRequester, and a conversation's channel and agent never change.
+ */
+async function routineChannelHolds(
+  tx: Database,
+  routineId: string,
+  sessionId: string,
+): Promise<boolean> {
+  const [row] = await tx
+    .select({ id: conversations.id })
+    .from(sessions)
+    .innerJoin(
+      conversations,
+      eq(conversations.id, sessions.parentConversationId),
+    )
+    .innerJoin(routines, eq(routines.id, routineId))
+    .innerJoin(
+      slackInstallations,
+      eq(slackInstallations.id, routines.installationId),
+    )
+    .where(
+      and(
+        eq(sessions.id, sessionId),
+        // A DM's conversation keeps no channel, so none of it matches.
+        eq(conversations.agentId, routines.agentId),
+        eq(conversations.channelId, routines.channelId),
+        eq(conversations.teamId, slackInstallations.teamId),
+      ),
+    )
+    .limit(1);
+  return row !== undefined;
 }

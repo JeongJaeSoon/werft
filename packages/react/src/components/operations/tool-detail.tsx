@@ -180,7 +180,7 @@ export function ToolDetail({
     <>
       <div
         data-slot="tool-detail-head"
-        className="sticky bottom-0 z-10 mt-8 flex min-w-0 flex-col gap-1 border-border border-t bg-surface py-3"
+        className="sticky bottom-(--werft-shell-foot) z-10 mt-8 flex min-w-0 flex-col gap-1 border-border border-t bg-surface py-3"
       >
         <Heading id={titleId} className="truncate">
           {messages.label}{" "}

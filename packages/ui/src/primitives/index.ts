@@ -64,6 +64,7 @@ export {
   type GridTableColumnHeaderProps,
   GridTableHeader,
   type GridTableNarrowAt,
+  GridTableNarrowOnly,
   type GridTableProps,
   GridTableRow,
   GridTableRowOpener,
@@ -117,6 +118,12 @@ export {
   type SegmentedControlItemProps,
   type SegmentedControlProps,
 } from "./segmented-control.tsx";
+export {
+  Sheet,
+  SheetContent,
+  type SheetContentProps,
+  SheetTrigger,
+} from "./sheet.tsx";
 export { Skeleton, type SkeletonProps } from "./skeleton.tsx";
 export { Sparkline, type SparklineProps } from "./sparkline.tsx";
 export { StatValue, type StatValueProps } from "./stat-value.tsx";
@@ -135,11 +142,15 @@ export {
   type TableCellVariant,
   TableContainer,
   type TableContainerProps,
+  TableFooter,
   TableHead,
   TableHeader,
   type TableHeadProps,
+  type TableProps,
   TableRow,
   type TableRowProps,
+  TableSum,
+  type TableSumProps,
 } from "./table.tsx";
 export { TableTime, type TableTimeProps } from "./table-time.tsx";
 export {

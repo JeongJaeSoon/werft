@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import {
+  usageAgentCostsQuerySchema,
+  usageAgentCostsResponseSchema,
   usageBreakdownQuerySchema,
   usageBreakdownResponseSchema,
   usageConversationCostSchema,
@@ -89,19 +91,51 @@ describe("usageBreakdownResponseSchema", () => {
     ).toBe(false);
   });
 
-  test("asks for by=model or by=agent", () => {
+  test("asks for by=model, agent, user or team", () => {
     const ok = (by?: string) =>
       usageBreakdownQuerySchema.safeParse({
         scope: "me",
         since: "2026-10-01",
         ...(by === undefined ? {} : { by }),
       }).success;
-    expect([ok("model"), ok("agent"), ok("team"), ok()]).toEqual([
-      true,
-      true,
-      false,
-      false,
-    ]);
+    expect([
+      ok("model"),
+      ok("agent"),
+      ok("user"),
+      ok("team"),
+      ok("person"),
+      ok(),
+    ]).toEqual([true, true, true, true, false, false]);
+  });
+
+  test("takes limit and q only in range, both optional", () => {
+    const parsed = (extra: Record<string, string>) =>
+      usageBreakdownQuerySchema.safeParse({
+        scope: "me",
+        since: "2026-10-01",
+        by: "agent",
+        ...extra,
+      });
+    expect(parsed({}).data).not.toHaveProperty("limit");
+    expect(parsed({ limit: "10", q: "  Rev " }).data).toMatchObject({
+      limit: 10,
+      q: "Rev",
+    });
+    expect(
+      [
+        { limit: "0" },
+        { limit: "1001" },
+        { limit: "2.5" },
+        { limit: "" },
+        { q: "   " },
+        { q: "x".repeat(101) },
+      ].map((extra) => parsed(extra).success),
+    ).toEqual([false, false, false, false, false, false]);
+    expect(
+      [{ limit: "1" }, { limit: "1000" }, { q: "x".repeat(100) }].map(
+        (extra) => parsed(extra).success,
+      ),
+    ).toEqual([true, true, true]);
   });
 });
 
@@ -154,17 +188,40 @@ describe("usagePeopleResponseSchema", () => {
 });
 
 describe("usageSeriesQuerySchema", () => {
-  test("buckets by day unless told otherwise, and only by day", () => {
+  test("buckets by day unless told otherwise, by hour, day, week or auto", () => {
     expect(
       usageSeriesQuerySchema.parse({ scope: "me", since: "2026-10-01" }).bucket,
     ).toBe("day");
-    expect(
+    const bucket = (value: string) =>
       usageSeriesQuerySchema.safeParse({
         scope: "me",
         since: "2026-10-01",
-        bucket: "week",
-      }).success,
-    ).toBe(false);
+        until: "2026-10-02",
+        bucket: value,
+      }).success;
+    expect(["hour", "day", "week", "auto", "month", ""].map(bucket)).toEqual([
+      true,
+      true,
+      true,
+      true,
+      false,
+      false,
+    ]);
+  });
+
+  test("an hour bucket spans at most 31 days; the others keep 366", () => {
+    const ok = (bucket: string, until: string) =>
+      usageSeriesQuerySchema.safeParse({
+        scope: "me",
+        since: "2026-10-01",
+        until,
+        bucket,
+      }).success;
+    expect(ok("hour", "2026-11-01")).toBe(true);
+    expect(ok("hour", "2026-11-02")).toBe(false);
+    expect(ok("hour", "2026-11-01T00:00:00.001Z")).toBe(false);
+    expect(ok("day", "2026-11-02")).toBe(true);
+    expect(ok("auto", "2027-10-01")).toBe(true);
   });
 
   test("spans at most 366 days, the summary's period rules included", () => {
@@ -216,6 +273,43 @@ describe("usageSeriesResponseSchema", () => {
     });
     expect(parsed.buckets).toHaveLength(2);
   });
+
+  test("reads a week series' unit and each bucket's span, and no other unit", () => {
+    const week = {
+      period: {
+        since: "2026-09-18T00:00:00Z",
+        until: "2026-12-17T00:00:00Z",
+      },
+      refreshed_at: "2026-12-17T00:00:00Z",
+      bucket: "week",
+      unknown_price: { call_count: 0, token_count: 0 },
+      buckets: [
+        {
+          date: "2026-09-18",
+          since: "2026-09-18T00:00:00Z",
+          until: "2026-09-24T00:00:00Z",
+          days: 6,
+          session_count: 0,
+          cost_usd: "0",
+          cost_complete: true,
+          token_count: 0,
+          run_seconds: 0,
+          conversation_cost_usd: "0",
+          conversation_cost_complete: true,
+        },
+      ],
+    };
+    expect(usageSeriesResponseSchema.parse(week).buckets[0]?.days).toBe(6);
+    expect(
+      usageSeriesResponseSchema.safeParse({ ...week, bucket: "auto" }).success,
+    ).toBe(false);
+    expect(
+      usageSeriesResponseSchema.safeParse({
+        ...week,
+        buckets: [{ ...week.buckets[0], days: 8 }],
+      }).success,
+    ).toBe(false);
+  });
 });
 
 describe("usageSummaryQuerySchema", () => {
@@ -262,5 +356,49 @@ describe("usageSummaryQuerySchema", () => {
       usageSummaryQuerySchema.safeParse({ scope: "team", since: "2026-10-01" })
         .success,
     ).toBe(false);
+  });
+});
+
+describe("usageAgentCostsQuerySchema", () => {
+  const ids = (count: number) =>
+    Array.from({ length: count }, () => crypto.randomUUID()).join(",");
+  const accepts = (value: string) =>
+    usageAgentCostsQuerySchema.safeParse({ ids: value }).success;
+
+  test("takes up to a page of agent ids, 100", () => {
+    expect(accepts(ids(1))).toBe(true);
+    expect(accepts(ids(100))).toBe(true);
+    expect(
+      usageAgentCostsQuerySchema.parse({ ids: ids(100) }).ids,
+    ).toHaveLength(100);
+  });
+
+  // The route answers a refused query with 400 (requireQuery).
+  test("refuses more than 100 ids, none, and anything but agent ids", () => {
+    expect(accepts(ids(101))).toBe(false);
+    expect(accepts("")).toBe(false);
+    expect(usageAgentCostsQuerySchema.safeParse({}).success).toBe(false);
+    expect(accepts("review-bot")).toBe(false);
+    expect(accepts(`${ids(1)},`)).toBe(false);
+    expect(accepts(`${ids(1)},'; select 1`)).toBe(false);
+  });
+});
+
+describe("usageAgentCostsResponseSchema", () => {
+  test("holds whole, non-negative millionths of a dollar", () => {
+    const item = (cost_micros: number) => ({
+      since: "2026-11-18T00:00:00.000Z",
+      items: [{ agent_id: crypto.randomUUID(), cost_micros }],
+    });
+    expect(usageAgentCostsResponseSchema.safeParse(item(0)).success).toBe(true);
+    expect(
+      usageAgentCostsResponseSchema.safeParse(item(96_400_000)).success,
+    ).toBe(true);
+    expect(usageAgentCostsResponseSchema.safeParse(item(1.5)).success).toBe(
+      false,
+    );
+    expect(usageAgentCostsResponseSchema.safeParse(item(-1)).success).toBe(
+      false,
+    );
   });
 });

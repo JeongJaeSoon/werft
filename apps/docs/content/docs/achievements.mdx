@@ -5,7 +5,7 @@ description: 세션 결과물 중 성과로 집계할 규칙과 판정 모델을
 
 이 페이지에서는 워크스페이스 관리자가 세션 결과물 가운데 성과로 집계할 규칙과 판정 모델을 설정하고, 구성원·개발자가 성과를 확인하거나 API로 조회하는 방법을 설명한다.
 
-Werft는 세션이 실제로 수행한 결과(**근거**)를 기록하고, 워크스페이스가 정한 **성과 규칙**에 맞는 근거만 **성과**로 집계한다. 세션 상세 **성과물** 탭에는 성과·근거(PR·리뷰)·`out/` 파일·GitHub 작업이 모두 보이고, 사이드바 **성과** 화면에는 집계된 성과가 모인다.
+Werft는 세션이 실제로 수행한 결과(**근거**)를 기록하고, 워크스페이스가 정한 **성과 규칙**에 맞는 근거만 **성과**로 집계한다. 세션 상세 **결과물** 탭에는 성과·근거(PR·리뷰)·`out/` 파일·GitHub 작업이 모두 보이고, 사이드바 **성과** 화면에는 집계된 성과가 모인다.
 
 ## 근거와 성과
 
@@ -101,10 +101,10 @@ PR·리뷰 근거 4짝 기준 1회 판정은 약 $0.00025이며, 기본 하루 �
 
 ## API로 성과 읽기
 
-세션 하나의 성과는 `sessions:read` 스코프 API 키로 조회한다.
+세션 하나의 성과는 로그인 쿠키(`$WERFT_COOKIE`, 받는 예는 [API 가이드](/reference/api-guide#before-you-start)의 시작하기 전에)로 조회한다. 이 경로는 API 키로 부를 수 없고 `403` `web_session_required`로 거절된다.
 
 ```bash
-curl -sS "$API/v1/sessions/$SESSION_ID/achievements" -H "Authorization: Bearer $KEY" \
+curl -sS "$API/v1/sessions/$SESSION_ID/achievements" -H "Cookie: $WERFT_COOKIE" \
   | jq -c '.items[] | {title, judge, review_state}'
 ```
 
@@ -112,10 +112,10 @@ curl -sS "$API/v1/sessions/$SESSION_ID/achievements" -H "Authorization: Bearer $
 {"title":"JeongJaeSoon/werft-sandbox#33","judge":"always","review_state":"auto"}
 ```
 
-기간 내 성과 수와 성과당 비용은 `GET /v1/usage/achievements`로 읽는다(범위 규칙은 `GET /v1/usage/summary`와 동일).
+기간 내 성과 수와 성과당 비용은 같은 로그인 쿠키로 `GET /v1/usage/achievements`를 불러 읽는다(범위 규칙은 `GET /v1/usage/summary`와 동일). 이 경로도 API 키로는 부를 수 없다.
 
 ```bash
-curl -sS "$API/v1/usage/achievements?scope=me&since=$SINCE" -H "Authorization: Bearer $KEY" \
+curl -sS "$API/v1/usage/achievements?scope=me&since=$SINCE" -H "Cookie: $WERFT_COOKIE" \
   | jq -c '{achievement_count, needs_review_count, cost_usd, cost_per_achievement_usd, judge_cost_usd}'
 ```
 

@@ -960,6 +960,35 @@ export function createPostgresSlackAppStore(
       return row ? recordOf(db, row) : null;
     },
 
+    async findInstalledAgentApp(workspaceId) {
+      if (!UUID.test(workspaceId)) return null;
+      const [row] = await db
+        .select()
+        .from(slackApps)
+        .where(
+          and(
+            eq(slackApps.workspaceId, workspaceId.toLowerCase()),
+            eq(slackApps.kind, "agent"),
+            eq(slackApps.state, "created"),
+            isNotNull(slackApps.botTokenRef),
+            sql`exists (${db
+              .select({ one: sql`1` })
+              .from(agentIdentities)
+              .where(
+                and(
+                  eq(agentIdentities.workspaceId, slackApps.workspaceId),
+                  eq(agentIdentities.agentId, slackApps.agentId),
+                  eq(agentIdentities.provider, "slack_bot"),
+                  eq(agentIdentities.status, "active"),
+                ),
+              )})`,
+          ),
+        )
+        .orderBy(asc(slackApps.createdAt), asc(slackApps.id))
+        .limit(1);
+      return row ? recordOf(db, row) : null;
+    },
+
     async listMade(workspaceId) {
       if (!UUID.test(workspaceId)) return [];
       const rows = await db

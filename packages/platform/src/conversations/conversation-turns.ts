@@ -102,7 +102,7 @@ export type MentionTurnStart =
 
 /**
  * The agent's own turn of a judgment that spoke: no one asked, so it has no
- * requester, its calls are the agent's team's (root none), and it may only
+ * requester, its calls are the agent's own work (root none), and it may only
  * answer or stay quiet. It answers in the thread of the post the judgment
  * named, whose text alone is its instruction.
  */

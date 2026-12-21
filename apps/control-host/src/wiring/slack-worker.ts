@@ -75,6 +75,7 @@ export interface SlackInboundDeps {
   welcomeAgents: Param<typeof createSlackWelcome>["agents"];
   welcomeApps: Param<typeof createSlackWelcome>["apps"];
   welcomeOutbox: Param<typeof createSlackWelcome>["outbox"];
+  introductions: Param<typeof createSlackMemberJoinedHandler>["introductions"];
   buffer: JudgmentBufferStore;
   boundReplies: BoundReplyStore;
   /**
@@ -149,8 +150,10 @@ export function wireSlackInbound(deps: SlackInboundDeps): SlackInboundHandler {
       apps: deps.welcomeApps,
       outbox: deps.welcomeOutbox,
       join: null,
+      guests: null,
       logger: deps.logger,
     }),
+    introductions: deps.introductions,
     slack: slackApi,
     botToken,
     next: sessionHandler,

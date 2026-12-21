@@ -5,7 +5,12 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
-import { useNavigate, useParams, useSearch } from "@tanstack/react-router";
+import {
+  Link,
+  useNavigate,
+  useParams,
+  useSearch,
+} from "@tanstack/react-router";
 import { type ApiClient, isApiError, unwrap } from "@werft-ai/client";
 import type {
   CountSessionsResponse,
@@ -23,6 +28,7 @@ import {
   ApprovalInbox,
   type SessionActionProps,
   SessionDetail,
+  type SessionDetailTab,
 } from "@werft-ai/react/blocks";
 import { ListToolbar, piledCountText } from "@werft-ai/react/components";
 import {
@@ -35,10 +41,10 @@ import {
   Page,
   SegmentedControl,
   SegmentedControlItem,
-  Text,
+  Link as TextLink,
 } from "@werft-ai/ui";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useCan, useMe } from "../auth/guard.tsx";
+import { useCan, useMe, useRole } from "../auth/guard.tsx";
 import {
   CursorListFailure,
   type GoToPage,
@@ -200,12 +206,16 @@ export function sessionsSearch(
 }
 
 export interface SessionSearch {
-  /** Absent for the chat, so a plain session link opens it. */
-  readonly tab?: "outputs";
+  /** The side panel's tab; absent for the outputs, which open first. */
+  readonly tab?: SessionDetailTab;
 }
 
 export function sessionSearch(search: Record<string, unknown>): SessionSearch {
-  return search.tab === "outputs" ? { tab: "outputs" } : {};
+  return search.tab === "outputs" ||
+    search.tab === "activity" ||
+    search.tab === "info"
+    ? { tab: search.tab }
+    : {};
 }
 
 export function SessionsScreen() {
@@ -324,7 +334,7 @@ export function SessionsScreen() {
     search.current?.focus();
   };
   return (
-    <Page title={t("sessions.title")} description={t("sessions.intro")}>
+    <Page title={t("sessionList.adminTitle")} description={t("sessions.intro")}>
       <div className="flex flex-col gap-[var(--werft-space-block)]">
         <ApprovalInbox
           layout="summary"
@@ -641,13 +651,7 @@ function SessionsView({
         <CursorListFailure list={sessions} page={listed} />
       )}
       {/* The last filter's pages would lead past the new one's rows. */}
-      {!stale && isPaged(listed) ? (
-        <ListPagination list={listed} />
-      ) : (
-        <Text variant="meta">
-          {t("sessionList.shown", { count: listed.items.length })}
-        </Text>
-      )}
+      {!stale && isPaged(listed) ? <ListPagination list={listed} /> : null}
     </div>
   );
 }
@@ -675,17 +679,28 @@ export function SessionDetailScreen() {
   const agentStop = useAgentStopOnSession(id);
   const [takenOver, setTakenOver] = useState<string | null>(null);
   const principal = useMe()?.principal;
+  // The admin side's session list is a workspace admin's screen to work in.
+  const admin = useRole() === "admin";
   return (
-    // The screen fills the area under the top bar, so the chat reaches the bottom.
+    // The screen fills the shell's main area, so the chat reaches the bottom.
     <div className="flex flex-1 flex-col">
       <SessionDetail
+        adminView={
+          admin
+            ? (label) => (
+                <TextLink asChild className="font-normal">
+                  <Link to="/sessions">{label}</Link>
+                </TextLink>
+              )
+            : undefined
+        }
         id={id}
         viewerUserId={principal?.kind === "user" ? principal.id : undefined}
-        tab={tab ?? "chat"}
+        tab={tab ?? "outputs"}
         onTabChange={(next) =>
           void navigate({
             search: ({ tab: _, ...rest }) =>
-              next === "chat" ? rest : { ...rest, tab: next },
+              next === "outputs" ? rest : { ...rest, tab: next },
             replace: true,
           })
         }

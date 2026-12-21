@@ -52,6 +52,11 @@ integration("budget accounts on PostgreSQL", () => {
     rootKind,
     owner: { kind: "team", teamId: crypto.randomUUID() },
   });
+  // What every new call is held on: its agent's account, whoever asked.
+  const agent = (rootKind: BudgetChoice["rootKind"]): BudgetChoice => ({
+    rootKind,
+    owner: { kind: "agent", agentId: crypto.randomUUID() },
+  });
   const reserveFor = (
     choice: BudgetChoice,
     costUsd: number,
@@ -108,6 +113,38 @@ integration("budget accounts on PostgreSQL", () => {
       reserved?.outcome === "reserved" ? reserved.accountId : null,
     );
     expect(account?.reservedCostUsd).toBe(6);
+  });
+
+  test("a person's reserve and a key's of one agent, 6 each against its budget of 10, at once: one gets in", async () => {
+    const asked = agent("user");
+    if (asked.owner?.kind !== "agent") throw new Error("agent");
+    await saveBudgetLimit(db, workspaceId, asked.owner, {
+      costUsd: 10,
+      tokens: null,
+    });
+    // The month's row exists already, so only its lock orders the two.
+    const warm = await reserveFor(asked, 1);
+    if (warm.outcome !== "reserved") throw new Error(warm.outcome);
+    await db
+      .update(budgetReservations)
+      .set({ state: "released", endedAt: sql`now()` })
+      .where(eq(budgetReservations.accountId, warm.accountId as never));
+    await db
+      .update(budgetAccounts)
+      .set({ reservedCostUsd: 0, reservedTokens: 0 })
+      .where(eq(budgetAccounts.id, warm.accountId as never));
+    const results = await Promise.all([
+      reserveFor(asked, 6),
+      reserveFor({ ...asked, rootKind: "key" }, 6),
+    ]);
+    expect(results.map((result) => result.outcome).sort()).toEqual([
+      "refused",
+      "reserved",
+    ]);
+    expect(await accountOf(warm.accountId)).toMatchObject({
+      ownerKind: "agent",
+      reservedCostUsd: 6,
+    });
   });
 
   test("settling 4 of a 6 reserve: spent +4, reserved -6, once per call id", async () => {
@@ -265,7 +302,7 @@ integration("budget accounts on PostgreSQL", () => {
     );
   });
 
-  test("an agent with no team: a key's reserve is recorded with no account, the agent's own is refused", async () => {
+  test("a call with no agent to charge: a key's reserve is recorded with no account, the agent's own is refused", async () => {
     const callId = `call-${crypto.randomUUID()}`;
     const keyRoot: BudgetRoot = {
       kind: "key",
@@ -429,27 +466,56 @@ integration("budget accounts on PostgreSQL", () => {
     ).rejects.toThrow();
   });
 
-  describe("the 80% and 100% marks on a limited account", () => {
-    // An account of each owner the root kind charges, used to a share of
-    // its limit of 100, then a reserve of 0.5. Root kind none runs to 80%,
-    // a key's and a person's to 100%.
-    const table: [number, Record<"user" | "key" | "none", string>][] = [
-      [79, { user: "reserved", key: "reserved", none: "reserved" }],
-      [80, { user: "reserved", key: "reserved", none: "refused" }],
-      [99, { user: "reserved", key: "reserved", none: "refused" }],
-      [100, { user: "refused", key: "refused", none: "refused" }],
+  describe("the 80% and 100% marks on an agent's account", () => {
+    // An agent's account used to a share of its limit of 100, then a
+    // reserve of 0.5 of each root kind. Root kind none runs to 80%; a
+    // person's, a key's and a Slack bot's to 100%.
+    const ROOTS = ["user", "key", "slack_bot", "none"] as const;
+    const table: [number, Record<(typeof ROOTS)[number], string>][] = [
+      [
+        79,
+        {
+          user: "reserved",
+          key: "reserved",
+          slack_bot: "reserved",
+          none: "reserved",
+        },
+      ],
+      [
+        80,
+        {
+          user: "reserved",
+          key: "reserved",
+          slack_bot: "reserved",
+          none: "refused",
+        },
+      ],
+      [
+        99,
+        {
+          user: "reserved",
+          key: "reserved",
+          slack_bot: "reserved",
+          none: "refused",
+        },
+      ],
+      [
+        100,
+        {
+          user: "refused",
+          key: "refused",
+          slack_bot: "refused",
+          none: "refused",
+        },
+      ],
     ];
     async function usedTo(choice: BudgetChoice, percent: number) {
       const owner = choice.owner;
       if (owner === null) throw new Error("no owner");
-      await saveBudgetLimit(
-        db,
-        workspaceId,
-        owner.kind === "user"
-          ? { kind: "user", userId: owner.userId }
-          : { kind: "team", teamId: owner.teamId },
-        { costUsd: 100, tokens: null },
-      );
+      await saveBudgetLimit(db, workspaceId, owner, {
+        costUsd: 100,
+        tokens: null,
+      });
       // A key's reserve of 10 makes the month's row and stays held.
       const warm = await reserveFor({ ...choice, rootKind: "key" }, 10);
       if (warm.outcome !== "reserved") throw new Error(warm.outcome);
@@ -461,13 +527,8 @@ integration("budget accounts on PostgreSQL", () => {
     for (const [percent, expected] of table) {
       test(`${percent}% used`, async () => {
         const outcomes: Record<string, string> = {};
-        for (const rootKind of ["user", "key", "none"] as const) {
-          const choice =
-            rootKind === "user"
-              ? person()
-              : rootKind === "key"
-                ? team("key")
-                : team("none");
+        for (const rootKind of ROOTS) {
+          const choice = agent(rootKind);
           await usedTo(choice, percent);
           outcomes[rootKind] = (await reserveFor(choice, 0.5)).outcome;
         }
@@ -540,7 +601,7 @@ integration("budget accounts on PostgreSQL", () => {
     );
   });
 
-  test("an installation with no team limit: an agent key's reserve always gets in", async () => {
+  test("an agent with no limit: an agent key's reserve always gets in", async () => {
     const choice = chooseBudgetAccount(
       { kind: "key", keyKind: "agent", createdByUserId: null },
       crypto.randomUUID(),

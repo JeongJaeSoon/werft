@@ -17,12 +17,10 @@ export const workerCapabilitiesSchema = z
      */
     platform_tool_trust: z.literal(true).optional(),
     /**
-     * `runtime_config` may carry `env`. User variables are retired: the
-     * server sends no `env` and ignores the key, and the worker drops an
-     * `env` an older server still sends. The worker announces it so an older
-     * server does not hold back a session that holds a copied value. The
-     * worker stops announcing it in the next release; the key stays here
-     * one more, for the workers of this one.
+     * Retired user variables: the server ignores the key, and no
+     * `runtime_config` carries `env`. Workers from v0.6.15 do not announce
+     * it; the key stays for older workers that do, until the worker protocol
+     * baseline is a release that does not.
      */
     user_env: z.literal(true).optional(),
     /**
@@ -147,5 +145,38 @@ export const workerCapabilitiesSchema = z
      * session: it would clone anew where the volume is gone.
      */
     workspace_restore: z.literal(true).optional(),
+    /**
+     * A claim may carry `egress_trust`, the authorities the egress proxy
+     * signs inspected HTTPS with: the worker hands them to the engine's
+     * tools before it starts. The attempt of a worker without the key is
+     * handed none and trusts none of them.
+     */
+    egress_trust: z.literal(true).optional(),
   })
   .strict();
+
+/** A certificate authority's SHA-256 over its DER, lower case hex. */
+export const egressCaFingerprintSchema = z.string().regex(/^[0-9a-f]{64}$/);
+
+/**
+ * The claim's `egress_trust`: the public certificates, PEM, of the
+ * authorities a session starting now trusts for inspected HTTPS. Only for a
+ * worker that announced the key; the server keeps their fingerprints on the
+ * attempt as what it trusts. Top-level on the claim: older workers drop it.
+ */
+export const egressTrustSchema = z
+  .object({
+    certificates: z
+      .array(
+        z
+          .object({
+            fingerprint: egressCaFingerprintSchema,
+            pem: z.string().min(1).max(16_384),
+          })
+          .strict(),
+      )
+      .min(1)
+      .max(16),
+  })
+  .strict();
+export type EgressTrust = z.infer<typeof egressTrustSchema>;

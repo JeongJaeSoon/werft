@@ -543,7 +543,8 @@ describe("session.rename (94S-804)", () => {
   // The same people as session.approve: seeing a session through its share
   // is not naming it. o allowed, r refused (403), n not found (404).
   // Columns: other admin, admin, creator, member, agent admin, service key,
-  // the creator's personal key.
+  // the creator's personal key. A key never renames: the route takes a cookie
+  // session only.
   const WHO: Who[] = [
     "other_admin",
     "admin",
@@ -554,11 +555,11 @@ describe("session.rename (94S-804)", () => {
     "creators_key",
   ];
   const TABLE: [string, string, string][] = [
-    ["a person's session shared with the workspace", CREATORS_OPEN, "ooororo"],
-    ["a person's session shared with a team", CREATORS_TEAM, "noorono"],
-    ["a person's private session", PERSONS, "nnonnno"],
-    ["a service key's session shared with the workspace", KEYS_OPEN, "oorroor"],
-    ["a service key's private session", KEYS, "nnnnnon"],
+    ["a person's session shared with the workspace", CREATORS_OPEN, "ooororr"],
+    ["a person's session shared with a team", CREATORS_TEAM, "nooronr"],
+    ["a person's private session", PERSONS, "nnonnnr"],
+    ["a service key's session shared with the workspace", KEYS_OPEN, "oorrorr"],
+    ["a service key's private session", KEYS, "nnnnnrn"],
   ];
   const cell = (decision: AuthorizationDecision) =>
     decision.outcome === "allow"
@@ -652,7 +653,8 @@ describe("the pending requests a viewer is offered (94S-798)", () => {
         items: [],
         answerable,
       });
-      expect(rows).toEqual([]);
+      // The list's own read is kept; asking who may answer keeps none.
+      expect(rows).toEqual(["session.read"]);
     }
   });
 
@@ -813,21 +815,23 @@ describe("session.admin_list", () => {
 
 describe("what is kept", () => {
   function log() {
-    const rows: { action: string; justification?: string }[] = [];
+    const rows: { action: string; justification?: string; ordinary?: true }[] =
+      [];
     const decisions: DecisionLog = {
-      async record({ request }) {
+      async record({ request, ordinary }) {
         rows.push({
           action: request.action,
           ...(request.subject.justification === undefined
             ? {}
             : { justification: request.subject.justification }),
+          ...(ordinary ? { ordinary: true } : {}),
         });
       },
     };
     return { rows, decisions };
   }
 
-  test("every allowed audit read, share and reasoned action, with its reason", async () => {
+  test("every allowed audit read, share and reasoned action, with its reason, and a plain read as an ordinary allow", async () => {
     const { rows, decisions } = log();
     await decide("other_admin", "session.audit_read", on(PERSONS), {
       justification: "incident 42",
@@ -843,6 +847,7 @@ describe("what is kept", () => {
       { action: "session.audit_read", justification: "incident 42" },
       { action: "session.share" },
       { action: "session.control", justification: "stuck" },
+      { action: "session.read", ordinary: true },
     ]);
   });
 });

@@ -42,6 +42,43 @@ export const routineScheduleSchema = z.discriminatedUnion("kind", [
 ]);
 export type RoutineScheduleInput = z.infer<typeof routineScheduleSchema>;
 
+export const ROUTINE_KIND_VALUES = ["task", "look_around"] as const;
+
+/** A repository by its catalog id, as the agent's GitHub settings name it. */
+const repositorySource = <K extends "code" | "issues" | "ci">(kind: K) =>
+  z
+    .object({
+      kind: z.literal(kind),
+      repository_id: z.string().min(1).max(128),
+    })
+    .strict();
+
+const connectorSource = z
+  .object({ kind: z.literal("connector"), server_id: z.uuid() })
+  .strict();
+const pastTasksSource = z.object({ kind: z.literal("past_tasks") }).strict();
+
+/** A place a look-around routine watches, as a request names it. */
+export const lookAroundSourceInputSchema = z.discriminatedUnion("kind", [
+  repositorySource("code"),
+  repositorySource("issues"),
+  repositorySource("ci"),
+  connectorSource,
+  pastTasksSource,
+]);
+export type LookAroundSourceInput = z.infer<typeof lookAroundSourceInputSchema>;
+
+const sourceId = { id: z.uuid() };
+
+/** A watched place under the id its routine gave it. */
+export const lookAroundSourceSchema = z.discriminatedUnion("kind", [
+  repositorySource("code").extend(sourceId),
+  repositorySource("issues").extend(sourceId),
+  repositorySource("ci").extend(sourceId),
+  connectorSource.extend(sourceId),
+  pastTasksSource.extend(sourceId),
+]);
+
 const placeFields = {
   schedule: routineScheduleSchema,
   time_zone: z.string().min(1),
@@ -63,6 +100,13 @@ export const createRoutineRequestSchema = z
       .nullable()
       .default(null),
     run_token_max: z.int().positive().nullable().default(null),
+    kind: z.enum(ROUTINE_KIND_VALUES).default("task"),
+    /** The places a `look_around` routine watches; null for a `task` one. */
+    sources: z
+      .array(lookAroundSourceInputSchema)
+      .min(1)
+      .nullable()
+      .default(null),
   })
   .strict();
 export type CreateRoutineRequest = z.infer<typeof createRoutineRequestSchema>;
@@ -76,6 +120,16 @@ export const routineCountsSchema = z
   .strict();
 export type RoutineCounts = z.infer<typeof routineCountsSchema>;
 
+/** What the caller may do to one routine, as the server would judge each. */
+export const routineAllowedSchema = z
+  .object({
+    pause: z.boolean(),
+    resume: z.boolean(),
+    delete: z.boolean(),
+  })
+  .strict();
+export type RoutineAllowed = z.infer<typeof routineAllowedSchema>;
+
 export const routineSchema = z
   .object({
     id: z.uuid(),
@@ -88,12 +142,20 @@ export const routineSchema = z
     channel_id: z.string(),
     thread_ts: z.string().nullable(),
     run_token_max: z.int().nullable(),
+    /** Absent from a server that predates look-around routines: read as `task`. */
+    kind: z.enum(ROUTINE_KIND_VALUES).default("task"),
+    /** Null for a `task` routine, and for a caller `instructions` is null for. */
+    sources: z.array(lookAroundSourceSchema).nullable().default(null),
     state: z.enum(["on", "paused"]),
     paused_reason: z.enum(["person", "misses"]).nullable(),
     next_run_at: timestampSchema.nullable(),
     consecutive_misses: z.int().min(0),
     created_by_user_id: userIdSchema.nullable(),
     created_at: timestampSchema,
+    allowed: routineAllowedSchema.optional().meta({
+      description:
+        "What the caller may do to this routine, judged as pausing, turning on again and deleting it are. Present in the list and the detail; absent from the replies to making, pausing and turning on one, and from a server older than the field.",
+    }),
   })
   .strict();
 export type Routine = z.infer<typeof routineSchema>;
@@ -119,7 +181,20 @@ export const routineRunSchema = z
     missed_count: z.int().min(0),
     session_id: sessionIdSchema.nullable(),
     tokens_used: z.int().min(0).nullable(),
+    paused_for_tokens: z.boolean().optional().meta({
+      description:
+        "True while the run is open and its session is `pausing` or `paused` with `pause_reason` `heavy_token_use`: the run used the tokens its routine allows one run (`run_token_max`), or its session reached the heavy token use pause. A person's line in its thread carries it on. Absent from a server older than the field.",
+    }),
+    paused_for_input: z.boolean().optional().meta({
+      description:
+        "On an open run: true while its session is `pausing` or `paused` with `pause_reason` `awaiting_input`, because a request of the run (an approval or a question) went unanswered. Someone who may answer it, or a person's line in the session, carries the run on. On a skipped run (`previous_run_open` or `thread_work_stopped`): true when the work it would have joined was paused that way when its time came. Absent from a server older than the field.",
+    }),
     ended_at: timestampSchema.nullable(),
+    github_write_blocked_at: timestampSchema.nullable().default(null).meta({
+      deprecated: true,
+      description:
+        "Always null. A routine's GitHub writes follow its agent's GitHub settings like any session's, so none is refused for being a routine's. Kept so a client written for the earlier field still reads the run.",
+    }),
   })
   .strict();
 export type RoutineRun = z.infer<typeof routineRunSchema>;

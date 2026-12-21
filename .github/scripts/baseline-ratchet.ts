@@ -1,9 +1,15 @@
 /**
- * The baselines in tests/architecture.baseline.ts only shrink. The tests
- * compare the code with the file, so a PR that adds a violation together with
- * its entry passes them; this compares every list's size with the PR's base and fails when one grows.
+ * The baselines in tests/architecture.baseline.ts and the UI allowlists
+ * (tests/raw-ui-values-allowlist.ts, tests/web-ui-allowlist.ts) only shrink.
+ * The tests compare the code with the file, so a PR that adds a violation
+ * together with its entry passes them; this compares every list's size with
+ * the PR's base (an allowlist per file) and fails when one grows.
  * A PR that must grow one (it corrects what a rule now sees) carries the
  * `baseline-grows` label, and the run log says so.
+ *
+ * A list the base had must stay readable: a checkout where its file is gone
+ * or moved, or its export renamed, fails whatever the label says, since that
+ * is how a list would grow unseen. A list the base lacks is skipped.
  *
  * The base is what baseOf picks: on a pull request, the main GitHub merged
  * the head onto, and otherwise BASE_SHA or the merge base with origin/main.
@@ -34,6 +40,12 @@ export const growLabel = "baseline-grows";
 /** Each file, with the exports of it that are baselines. */
 export const baselines = [
   { file: "tests/architecture.baseline.ts", exports: ["baseline"] },
+  {
+    file: "tests/raw-ui-values-allowlist.ts",
+    exports: ["rawUiValuesAllowlist"],
+  },
+  { file: "tests/web-ui-allowlist.ts", exports: ["webUiAllowlist"] },
+  { file: "tests/fake-servers.baseline.ts", exports: ["fakeServerFiles"] },
 ] as const;
 
 export type Sizes = Record<string, number>;
@@ -217,14 +229,20 @@ function baseText(repo: string, base: string, file: string): string {
   return shown.code === 0 ? shown.out : "";
 }
 
+/**
+ * The sizes of the lists `file` exports from `dir`, and which of `names` it
+ * exports at all. A file `dir` lacks exports none.
+ */
 async function sizesIn(dir: string, file: string, names: readonly string[]) {
-  const module = (await import(join(dir, basename(file)))) as Record<
-    string,
-    unknown
-  >;
+  const path = join(dir, basename(file));
   const sizes: Sizes = {};
+  if (!existsSync(path)) return { sizes, found: [] as string[] };
+  const module = (await import(path)) as Record<string, unknown>;
   for (const name of names) sizesOf(name, module[name], sizes);
-  return sizes;
+  return {
+    sizes,
+    found: names.filter((name) => module[name] !== undefined),
+  };
 }
 
 async function main() {
@@ -239,6 +257,7 @@ async function main() {
   const was: Sizes = {};
   const now: Sizes = {};
   let capsWere: Sizes = {};
+  const lost: string[] = [];
   const dir = mkdtempSync(join(tmpdir(), "baseline-ratchet-"));
   try {
     // Bun's resolver caches what a directory holds at its first import, so
@@ -248,8 +267,12 @@ async function main() {
       if (text) writeFileSync(join(dir, basename(file)), text);
       return text !== "";
     });
-    for (const { file, exports } of present)
-      Object.assign(was, await sizesIn(dir, file, exports));
+    const had = new Map<string, string[]>();
+    for (const { file, exports } of present) {
+      const read = await sizesIn(dir, file, exports);
+      Object.assign(was, read.sizes);
+      had.set(file, read.found);
+    }
     const basePath = join(dir, "architecture.baseline.ts");
     if (existsSync(basePath))
       capsWere =
@@ -258,10 +281,23 @@ async function main() {
             baseline?: { lineCap?: Sizes };
           }
         ).baseline?.lineCap ?? {};
-    for (const { file, exports } of baselines)
-      Object.assign(now, await sizesIn(join(repo, "tests"), file, exports));
+    // A list the base had but the checkout cannot read (the file moved or
+    // gone, the export renamed) is no list that stayed small: it fails.
+    for (const { file, exports } of baselines) {
+      const read = await sizesIn(join(repo, "tests"), file, exports);
+      Object.assign(now, read.sizes);
+      for (const name of had.get(file) ?? [])
+        if (!read.found.includes(name))
+          lost.push(
+            `${file} no longer exports ${name}, a list on the base ${base}. Moving or renaming a list hides its growth: drop it from baselines in this script when it is retired.`,
+          );
+    }
   } finally {
     rmSync(dir, { recursive: true, force: true });
+  }
+  if (lost.length > 0) {
+    for (const line of lost) console.log(`::error::${line}`);
+    process.exit(1);
   }
   for (const name of Object.keys(now).sort())
     console.log(`${name}: ${was[name] ?? 0} -> ${now[name]}`);

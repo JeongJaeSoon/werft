@@ -914,7 +914,7 @@ export class Messages {
 
 // ---------------------------------------------------------------- Slack
 
-/** A post the mock took (packages/testkit/src/fake-slack-api.ts). */
+/** A post the mock took (packages/testkit/src/fakes/slack.ts). */
 export type SlackPost = {
   method: string;
   channelId: string;

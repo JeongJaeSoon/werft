@@ -1,9 +1,36 @@
 export {
+  APP_NAV_BESIDE,
+  APP_NAV_ROOMY,
+  AppNav,
+  AppNavFoot,
+  AppNavGroup,
+  type AppNavGroupProps,
+  AppNavHead,
+  type AppNavHeadProps,
+  AppNavItem,
+  type AppNavItemProps,
+  type AppNavItemVariant,
+  AppNavKey,
+  AppNavList,
+  type AppNavListProps,
+  AppNavMore,
+  type AppNavMoreProps,
+  type AppNavOnly,
+  type AppNavProps,
+  AppNavSwitch,
+  AppNavSwitchItem,
+  type AppNavSwitchItemProps,
+  AppNavTitle,
+  useAppNavRows,
+} from "./app-nav.tsx";
+export {
   BarChart,
   type BarChartDatum,
   BarChartLegend,
   type BarChartLegendProps,
   type BarChartProps,
+  ChartXAxis,
+  niceMax,
 } from "./bar-chart.tsx";
 export {
   type BrandMarkProps,
@@ -27,6 +54,11 @@ export {
   type ComboboxProps,
 } from "./combobox.tsx";
 export {
+  CommandSearch,
+  type CommandSearchItem,
+  type CommandSearchProps,
+} from "./command-search.tsx";
+export {
   CompactList,
   CompactRow,
   type CompactRowProps,
@@ -47,6 +79,16 @@ export {
   DestructiveActionDialog,
   type DestructiveActionDialogProps,
 } from "./destructive-action-dialog.tsx";
+export {
+  DETAIL_PANEL_BESIDE,
+  DetailLayout,
+  type DetailLayoutProps,
+  DetailPanel,
+  type DetailPanelProps,
+  DetailPanelRoot,
+  type DetailPanelRootProps,
+  DetailPanelTrigger,
+} from "./detail-panel.tsx";
 export {
   DisabledReason,
   type DisabledReasonProps,
@@ -93,7 +135,6 @@ export {
 export { MoreLink, type MoreLinkProps } from "./more-link.tsx";
 export {
   PageBreadcrumb,
-  PageBreadcrumbCurrent,
   PageBreadcrumbLink,
   type PageBreadcrumbLinkProps,
   type PageBreadcrumbProps,
@@ -104,13 +145,36 @@ export {
   type PageFrameProps,
   type PageProps,
 } from "./page-frame.tsx";
-export { PageHeader, type PageHeaderProps } from "./page-header.tsx";
+export {
+  PageBreadcrumbProvider,
+  type PageBreadcrumbProviderProps,
+  PageHeader,
+  type PageHeaderProps,
+  usePageBreadcrumb,
+} from "./page-header.tsx";
 export {
   Pagination,
   type PaginationMessages,
   type PaginationProps,
   paginationItems,
 } from "./pagination.tsx";
+export {
+  PhoneHeader,
+  PhoneHeaderButton,
+  type PhoneHeaderButtonProps,
+  type PhoneHeaderProps,
+  PhoneMenu,
+  PhoneMenuRow,
+  type PhoneMenuRowProps,
+  PhoneMenuTile,
+  PhoneTab,
+  PhoneTabBar,
+  type PhoneTabProps,
+} from "./phone-nav.tsx";
+export {
+  RequestCard,
+  type RequestCardProps,
+} from "./request-card.tsx";
 export { RowAction, type RowActionProps } from "./row-action.tsx";
 export {
   SecretField,
@@ -131,6 +195,9 @@ export {
   SideNavLink,
   type SideNavLinkProps,
   type SideNavProps,
+  type SideNavSectionGroup,
+  SideNavSections,
+  type SideNavSectionsProps,
 } from "./side-nav.tsx";
 export { StatCard, type StatCardProps } from "./stat-card.tsx";
 export {

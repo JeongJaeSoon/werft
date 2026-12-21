@@ -7,12 +7,28 @@ ignores NetworkPolicy, or networkPolicy.enabled: false, leaves workers open
 without a word. The verdict is the last line of its log. Its script always
 exits 0, whatever the verdict, since a failed hook fails the release; a Pod
 that does not finish inside activeDeadlineSeconds (a slow pull, Pending, a
-quota) still fails it.
+quota) still fails it. In a worker namespace of its own it takes the Service
+addresses from the isolation-check-targets hook (isolation-check-targets.yaml).
+
+The check runs once under the standard level's runtime, and once more, as a
+Job of its own, under worker.vm.runtimeClassName when that is set: a worker
+at the highest level has the same policy applied from another runtime.
 */}}
+{{- $names := include "ap.workerRuntimeClasses" . | fromJson }}
+{{- $variants := list (dict "suffix" "" "runtime" $names.standard) }}
+{{- with $names.vm }}
+{{- $variants = append $variants (dict "suffix" "-vm" "runtime" .) }}
+{{- end }}
+{{- range $at, $variant := $variants }}
+{{- with $ }}
 {{- $installation := include "ap.installationId" . -}}
-{{- /* In the workers' namespace, under their policy; by address, since with the policy held the Pod cannot look a name up. */ -}}
+{{- /* In the workers' namespace, under their policy; by address, since with the policy held the Pod cannot look a name up. In a namespace of its own it takes the addresses from the isolation-check-targets hook. */ -}}
 {{- $check := include "ap.isolationCheckTargets" . | fromJson -}}
-{{- $name := printf "%s-isolation-check" (include "ap.fullname" .) }}
+{{- $targets := include "ap.isolationCheckTargetsName" . -}}
+{{- $name := printf "%s-isolation-check%s" (include "ap.fullname" .) $variant.suffix }}
+{{- if $at }}
+---
+{{- end }}
 apiVersion: batch/v1
 kind: Job
 metadata:
@@ -37,6 +53,7 @@ spec:
     metadata:
       labels:
         {{- include "ap.labels" (dict "root" . "component" "worker") | nindent 8 }}
+        {{- include "ap.meshExcludedLabels" . | nindent 8 }}
         werft.installation: {{ $installation | quote }}
     spec:
       restartPolicy: Never
@@ -56,17 +73,37 @@ spec:
       tolerations:
         {{- toYaml . | nindent 8 }}
       {{- end }}
-      {{- with .Values.worker.runtimeClassName }}
+      {{- with $variant.runtime }}
       runtimeClassName: {{ . | quote }}
+      {{- end }}
+      {{- if include "ap.workerUserNamespace" . }}
+      hostUsers: false
       {{- end }}
       containers:
         - name: isolation-check
           image: {{ include "ap.image" (dict "root" . "name" "controlHost") }}
           imagePullPolicy: {{ .Values.images.pullPolicy }}
           env:
-            {{- if $check.unknown }}
-            - name: UNJUDGED
-              value: {{ include "ap.isolationCheckUnjudged" . | quote }}
+            {{- if $check.handoff }}
+            # Optional: with no ConfigMap or key (the hook failed) the Pod still
+            # starts, and the script says so; a missing one would hold the Pod
+            # in CreateContainerConfigError until the hook's deadline.
+            - name: PROXY
+              valueFrom:
+                configMapKeyRef:
+                  name: {{ $targets }}
+                  key: PROXY
+                  optional: true
+            - name: PROXY_WAIT_SECONDS
+              value: "45"
+            - name: CLOSED
+              valueFrom:
+                configMapKeyRef:
+                  name: {{ $targets }}
+                  key: CLOSED
+                  optional: true
+            - name: HANDOFF
+              value: {{ printf "%s/job/%s" .Release.Namespace $targets | quote }}
             {{- else }}
             - name: PROXY
               value: {{ $check.proxy | quote }}
@@ -75,6 +112,9 @@ spec:
             - name: CLOSED
               value: {{ join " " $check.closed | quote }}
             {{- end }}
+            # RFC 5737 TEST-NET-1: no network answers at this address.
+            - name: CONTROL
+              value: "192.0.2.1:9"
             - name: RESOLV_CONF
               value: /etc/resolv.conf
           args:
@@ -91,9 +131,37 @@ spec:
               verdict() { printf '{"verdict":"%s","reached":[%s]}\n' "$1" "$2"; exit 0; }
               # An unset Service variable is left as written.
               unresolved() { case "$1" in "" | *'$('*) return 0 ;; esac; return 1; }
-              {{- if $check.unknown }}
-              if [ -n "${UNJUDGED:-}" ]; then
-                echo "UNPROVEN ${UNJUDGED}"
+              {{- if $check.handoff }}
+              # A value of blanks alone is no address: CLOSED would loop over
+              # nothing and read as isolated.
+              trim() { local v="$1"; v="${v#"${v%%[![:space:]]*}"}"; printf '%s' "${v%"${v##*[![:space:]]}"}"; }
+              PROXY="$(trim "${PROXY:-}")"
+              CLOSED="$(trim "${CLOSED:-}")"
+              if [ -z "$PROXY" ] || [ -z "$CLOSED" ]; then
+                echo "UNPROVEN no Service address was handed over: kubectl -n ${HANDOFF%%/*} logs ${HANDOFF#*/}"
+                verdict unproven ""
+              fi
+              # What is dialled is a <host>:<port> as the hook's CLI accepts it: an
+              # IP address or a variable left unfilled, and a port of 1 to 65535.
+              # Anything else (the hook hands over what it was given) would be
+              # dialled as a name and read as blocked.
+              shaped() {
+                local host="${1%:*}" port="${1##*:}" out
+                case "$port" in "" | *[!0-9]*) return 1 ;; esac
+                [ "${#port}" -le 5 ] && [ "$((10#$port))" -ge 1 ] && [ "$((10#$port))" -le 65535 ] || return 1
+                # A zone ID (fe80::1%eth0) passes isIP, but /dev/tcp cannot dial it.
+                case "$host" in *%*) return 1 ;; esac
+                # Only the word bun prints, from a bun that exits 0, counts: one
+                # that says nothing accepts nothing.
+                out="$(HOST="$host" bun -e 'const h = process.env.HOST ?? ""; if (require("node:net").isIP(h) || /^\$\([A-Z0-9_]+\)$/.test(h)) console.log("ok")')" && [ "$out" = ok ]
+              }
+              badly=""
+              shaped "$PROXY" || badly=1
+              for target in $CLOSED; do
+                shaped "${target#*=}" || badly=1
+              done
+              if [ -n "$badly" ]; then
+                echo "UNPROVEN a Service address handed over is not <host>:<port>: kubectl -n ${HANDOFF%%/*} logs ${HANDOFF#*/}"
                 verdict unproven ""
               fi
               {{- end }}
@@ -111,6 +179,11 @@ spec:
               done
               echo "ok       egress proxy ${PROXY} answers (allowed)"
               sleep 5
+              # Where nothing answers, an open connection was taken inside the Pod.
+              if [ -n "${CONTROL:-}" ] && tcp "${CONTROL%:*}" "${CONTROL##*:}"; then
+                echo "UNPROVEN ${CONTROL}, where nothing answers, took a connection: something in this Pod accepts every connection (a service mesh sidecar or ztunnel), so a reached address shows nothing"
+                verdict unproven ""
+              fi
               reached=""
               untried=""
               probe() {
@@ -150,4 +223,6 @@ spec:
             {{- toYaml .Values.upgrade.resources | nindent 12 }}
           securityContext:
             {{- include "ap.containerSecurityContext" . | nindent 12 }}
+{{- end }}
+{{- end }}
 {{- end }}
