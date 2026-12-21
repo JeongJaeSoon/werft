@@ -50,6 +50,7 @@ import {
 } from "./agent-detail/emergency-stop.tsx";
 import { GitHubPanel, SlackPanel } from "./agent-detail/lazy-tabs.tsx";
 import { MemoryTab } from "./agent-detail/memory.tsx";
+import { MissingConnections } from "./agent-detail/missing-connections.tsx";
 import {
   AGENT_TABS,
   type AgentTab,
@@ -355,6 +356,9 @@ function AgentView({
         }
       />
       <OwnerlessAlert agent={agent} onAdmins={() => open("permissions")} />
+      {manages && agent.status !== "archived" ? (
+        <MissingConnections agentId={agent.id} onSlack={() => open("slack")} />
+      ) : null}
       {manages &&
       agent.active_release_id === null &&
       agent.status !== "archived" ? (
