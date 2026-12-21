@@ -11,12 +11,14 @@ outcome: "Explain Werft outbound traffic by category and build a list for narrow
 
 By default, all outbound traffic from agents is blocked. Only what an administrator registers is opened (built-in integrations, model connections, allowed addresses, MCP servers and so on). To keep something blocked, do not register it.
 
-The app does not single out services by name and refuse them. A known LLM service address or `api.github.com` also opens once an administrator adds it to the [allowed addresses](/agents/network-access). Only the following stay closed even when registered.
+The app does not single out services by name and refuse them. A known LLM service address or `api.github.com` also opens once an administrator adds it to the [allowed addresses](/agents/network-access). The following stay closed even when registered.
 
-- Metadata, link-local, multicast and reserved addresses, and this installation's own addresses
+- Metadata, loopback, link-local, multicast, reserved and unspecified addresses, and this installation's own addresses
+- Names that resolve to a mix of public and private addresses (`address_not_allowed`) and names that resolve to a private address (`resolves_to_private`). Write a private destination as an IP address and confirm it, and it opens as `private`.
+- The trace ingest address (`trace_collector_host`) and the package download addresses in the execution settings (`packages_redirect_host`)
 - Addresses where Werft attaches a key or that it opens through a dedicated path: the address of a registered model connection, the Git host of a repository, the object store, a workspace MCP server and the package registries. These cannot be added as allowed addresses and are reached only through the dedicated path.
 
-Requests a worker sends to Werft itself (the worker gateway and, when set, the trace ingest address) are open without registration. Worker Pods on Kubernetes have no DNS, and NetworkPolicy opens only ports `3128` and `3129` of the egress proxy. On a single server install, a worker sits on a dedicated network with no way out and meets only the egress proxy. The full boundaries are in [execution backends and isolation](/run-server/self-hosting/explanation/isolation).
+Requests a worker sends to Werft itself (the worker gateway and, when set, the trace ingest address) are open without registration. Worker Pods on Kubernetes have no DNS. Only when NetworkPolicy (`networkPolicy.enabled`, default `true`) is on and the cluster's CNI enforces it does a worker reach only ports `3128` and `3129` of the egress proxy. On a single server install, a worker sits on a dedicated network with no way out and meets only the egress proxy. The complete boundaries are in [execution backends and isolation](/run-server/self-hosting/explanation/isolation).
 
 | Category | Summary |
 | --- | --- |
@@ -38,9 +40,9 @@ Requests a worker sends to Werft itself (the worker gateway and, when set, the t
 | On or off by default | Off. Without a registered address nothing goes out. |
 | How an administrator turns it off | Remove the row under **Settings > Connections & tools > External addresses**. |
 
-When you add an address in the console, the default is read-only (`GET`, `HEAD`, `OPTIONS`). If an administrator opens writes (all methods, `POST` and the like), the agent can send repository contents to that address. Read-only does not stop values from leaving in the address or headers of a request. Approving a request for a blocked address without choosing methods opens all methods. How methods and paths are judged is described in [narrowing by method and path](/agents/network-access#methods-and-paths).
+When you add an address in the console, the default is read-only (`GET`, `HEAD`, `OPTIONS`). If an administrator opens writes (all methods, `POST` and the like), the agent can send repository contents to that address. Read-only does not stop values from leaving in the address or headers of a request. Approving an allow request through the API without choosing methods opens all methods. The console's allow dialog starts read-only. How methods and paths are judged is described in [narrowing by method and path](/agents/network-access#methods-and-paths).
 
-Calls to an LLM service through an allowed address do not go through a model connection (an internal litellm and so on), so they are not counted in Werft usage and cost. If you allow `api.github.com`, a session can call the GitHub API directly with its own token, and Werft's push policy and branch limits do not apply to those calls.
+Calls to an LLM service through an allowed address do not go through a model connection (an internal litellm and so on), so they are not counted in Werft usage and cost. If you allow `api.github.com`, a session can call the GitHub API directly with its own token, and Werft's push policy and branch restrictions do not apply to those calls.
 
 ## Traffic the system passes through for the agent [#brokered]
 
@@ -56,7 +58,7 @@ The container holds only a Werft token that works for that run. The egress proxy
 | On or off by default | Off. Connect the App and turn on the repository in the agent's **GitHub** tab. | Off. No server is registered. | Off. The Slack app must be installed. | Only registered repositories and the configured object store |
 | How an administrator turns it off | Turn off the repository switch in the **GitHub** tab or set the push policy to `deny`. | Delete the server or block it in [tool permissions](/agents/permissions). | Do not install the Slack app, or remove it. | Remove the repository from the agent. |
 
-GitHub tools work only within the permissions given to the App and the repositories turned on for the agent. Turning a repository switch on for the first time saves the push policy as `allow` ([GitHub integration](/integrations/github)). A `git push` inside a session does not reach GitHub.
+GitHub tools work only within the permissions given to the App and the repositories turned on for the agent. Turning a repository switch on for the first time saves the push policy as `allow` ([GitHub integration](/integrations/github)). A `git push` inside a session does not reach the Git host of a registered repository. If another host is opened as an allowed address and the session holds a key, a push can reach it.
 
 API connections exist only as database tables, with no registration route, screen or egress proxy handling, so no path is open now.
 
@@ -127,7 +129,7 @@ When you narrow a firewall or security group, fill in the addresses your install
 | In | Slack | The api events and interactions addresses (Socket Mode is not used) | Port of the entry point | When the Slack app is installed |
 | In | User browsers and API clients | api (`3000`) | Port of the entry point | Always |
 
-The security group of the egress proxy is where all outbound agent traffic passes. If you narrow it, addresses registered in the categories above must also be within that rule to be reached. The Helm chart's NetworkPolicy opens all TCP except the database and metrics ports, plus DNS, for the egress proxy (narrow it further with `networkPolicy.egressProxy`), opens only DNS, `443` and the database port for the slack Pod, and does not narrow the outbound paths of api, scheduler and reconciler.
+The security group of the egress proxy is where outbound agent (session) traffic passes. Image pulls do not pass it. If NetworkPolicy is off or the CNI does not enforce it, nothing forces a worker through the proxy. If you narrow it, addresses registered in the categories above must also be within that rule to be reached. The Helm chart's NetworkPolicy opens all TCP except the database and metrics ports, plus DNS, for the egress proxy (narrow it further with `networkPolicy.egressProxy`), opens only DNS, `443` and the database port for the slack Pod, and does not narrow the outbound paths of api, scheduler and reconciler.
 
 ## Where to read next [#next]
 

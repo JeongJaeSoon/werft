@@ -11,12 +11,14 @@ outcome: "Werft の外向き通信を区分ごとに説明し、ファイアウ�
 
 エージェントの外向き通信は、既定ではすべて遮断です。開くのは管理者が登録したもの（組み込み連携、モデル接続、許可するアドレス、MCP サーバーなど）だけです。遮断したいものは登録しません。
 
-アプリはサービス名を選んで個別に拒否することはしません。知られている LLM サービスのアドレスや `api.github.com` も、管理者が[許可するアドレス](/agents/network-access)に追加すると開きます。登録しても開かないのは次のものだけです。
+アプリはサービス名を選んで個別に拒否することはしません。知られている LLM サービスのアドレスや `api.github.com` も、管理者が[許可するアドレス](/agents/network-access)に追加すると開きます。登録しても開かないのは次のものです。
 
-- メタデータ・link-local・multicast・予約アドレスと、このインストール自身のアドレス
+- メタデータ・loopback・link-local・multicast・予約・未指定のアドレスと、このインストール自身のアドレス
+- 公開アドレスとプライベートアドレスが混ざって解決される名前（`address_not_allowed`）と、プライベートアドレスに解決される名前（`resolves_to_private`）です。プライベートな接続先は IP アドレスで書いて確認すると `private` として開きます。
+- trace 収集先（`trace_collector_host`）と、実行設定のパッケージダウンロード先（`packages_redirect_host`）です。
 - Werft がキーを付けるアドレス、または専用の経路で開くアドレス: 登録したモデル接続のアドレス、リポジトリの Git ホスト、object store、ワークスペースの MCP サーバー、パッケージレジストリです。これらは許可するアドレスに追加できず、専用の経路でだけ到達します。
 
-worker が Werft 自身へ送るリクエスト（worker gateway と、設定した場合の trace 収集先）は、登録なしで開きます。Kubernetes の worker Pod には DNS がなく、NetworkPolicy は egress proxy の `3128` と `3129` のポートだけを開きます。単一サーバー構成の worker は外への経路がない専用ネットワークにあり、egress proxy にだけ接続します。詳しい境界は[実行基盤と隔離](/run-server/self-hosting/explanation/isolation)にあります。
+worker が Werft 自身へ送るリクエスト（worker gateway と、設定した場合の trace 収集先）は、登録なしで開きます。Kubernetes の worker Pod には DNS がありません。NetworkPolicy（`networkPolicy.enabled`、既定は `true`）がオンで、クラスターの CNI がそれを適用するときだけ、worker は egress proxy の `3128` と `3129` のポートにしか届きません。単一サーバー構成の worker は外への経路がない専用ネットワークにあり、egress proxy にだけ接続します。詳しい境界は[実行基盤と隔離](/run-server/self-hosting/explanation/isolation)にあります。
 
 | 区分 | 概要 |
 | --- | --- |
@@ -38,7 +40,7 @@ worker が Werft 自身へ送るリクエスト（worker gateway と、設定し
 | 既定のオン・オフ | オフです。登録した接続先がなければ外へ出られません。 |
 | 管理者が止める方法 | **設定 > 接続・ツール > 外部接続先**で行を削除します。 |
 
-コンソールで接続先を追加するときの既定は読み取り専用（`GET`、`HEAD`、`OPTIONS`）です。管理者が書き込みを開くと（すべてのメソッド、または `POST` など）、エージェントはリポジトリの内容をその接続先へ送れます。読み取り専用でも、リクエストのアドレスやヘッダーに値を載せて外へ出すことは防げません。遮断された接続先の許可申請を承認するときにメソッドを選ばないと、すべてのメソッドが開きます。メソッドとパスの判定方法は[メソッドとパスで絞る](/agents/network-access#methods-and-paths)にあります。
+コンソールで接続先を追加するときの既定は読み取り専用（`GET`、`HEAD`、`OPTIONS`）です。管理者が書き込みを開くと（すべてのメソッド、または `POST` など）、エージェントはリポジトリの内容をその接続先へ送れます。読み取り専用でも、リクエストのアドレスやヘッダーに値を載せて外へ出すことは防げません。API で許可申請を承認するときにメソッドを選ばないと、すべてのメソッドが開きます。コンソールの許可ダイアログは読み取り専用から始まります。メソッドとパスの判定方法は[メソッドとパスで絞る](/agents/network-access#methods-and-paths)にあります。
 
 許可するアドレスを通る LLM サービスの呼び出しはモデル接続（社内の litellm など）を経由しないため、Werft の使用量と費用には数えられません。`api.github.com` を許可すると、セッションは自分の token で GitHub API を直接呼び出せます。この呼び出しには Werft の push ポリシーとブランチ制限が適用されません。
 
@@ -56,7 +58,7 @@ worker が Werft 自身へ送るリクエスト（worker gateway と、設定し
 | 既定のオン・オフ | オフです。App を接続し、エージェントの **GitHub** タブでリポジトリをオンにします。 | オフです。登録したサーバーがありません。 | オフです。Slack アプリのインストールが必要です。 | 登録したリポジトリと設定した object store だけです。 |
 | 管理者が止める方法 | **GitHub** タブのリポジトリスイッチをオフにするか、push ポリシーを `deny` にします。 | サーバーを削除するか、[ツール権限](/agents/permissions)で遮断します。 | Slack アプリをインストールしないか、削除します。 | エージェントからリポジトリを外します。 |
 
-GitHub ツールは、App に与えた権限と、エージェントでオンにしたリポジトリの範囲でだけ動作します。リポジトリスイッチを初めてオンにすると、push ポリシーは `allow` で保存されます（[GitHub 連携](/integrations/github)）。セッション内の `git push` は GitHub に届きません。
+GitHub ツールは、App に与えた権限と、エージェントでオンにしたリポジトリの範囲でだけ動作します。リポジトリスイッチを初めてオンにすると、push ポリシーは `allow` で保存されます（[GitHub 連携](/integrations/github)）。登録したリポジトリの Git ホストには、セッション内の `git push` は届きません。別のホストを許可するアドレスとして開き、セッションがキーを持っている場合は、push が届くことがあります。
 
 API 接続は DB のテーブルがあるだけで、登録 route、画面、egress proxy の処理がないため、現在は開く経路がありません。
 
@@ -127,7 +129,7 @@ WebFetch の事前確認をオンにしたまま `api.anthropic.com` を許可�
 | 内向き | Slack | api の events と interactions のアドレス（Socket Mode は使いません） | 入口のポート | Slack アプリをインストールしたとき |
 | 内向き | ユーザーのブラウザーと API client | api（`3000`） | 入口のポート | 常に |
 
-egress proxy のセキュリティグループは、エージェントのすべての外向き通信が通る場所です。ここを絞ると、上の区分で登録した接続先もその規則の内側になければ到達できません。Helm chart の NetworkPolicy は、egress proxy に対して DB と metrics のポートを除くすべての TCP と DNS を開き（`networkPolicy.egressProxy` でさらに絞れます）、slack Pod には DNS、`443`、DB のポートだけを開き、api・scheduler・reconciler の外向き経路は絞りません。
+egress proxy のセキュリティグループは、エージェント（セッション）の外向き通信が通る場所です。イメージの取得は通りません。NetworkPolicy がオフ、または CNI が適用しない場合、worker を proxy 経由にする強制手段はありません。ここを絞ると、上の区分で登録した接続先もその規則の内側になければ到達できません。Helm chart の NetworkPolicy は、egress proxy に対して DB と metrics のポートを除くすべての TCP と DNS を開き（`networkPolicy.egressProxy` でさらに絞れます）、slack Pod には DNS、`443`、DB のポートだけを開き、api・scheduler・reconciler の外向き経路は絞りません。
 
 ## 次に読むページ [#next]
 
