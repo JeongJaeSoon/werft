@@ -9,18 +9,21 @@ export function instructionText(part: InstructionPart): string {
 
 /**
  * The text appended to the engine's preset system prompt: the caller's own
- * addition first, then the repository's instructions under a heading that
- * says where they came from.
+ * addition first, then the agent's instructions and the repository's, each
+ * under a heading that says where it came from.
  */
 export function systemPromptAppend(
   config: Pick<
     ClaudeRuntimeConfig,
-    "appendSystemPrompt" | "repositoryClaudeMd"
+    "agentInstructions" | "appendSystemPrompt" | "repositoryClaudeMd"
   >,
 ): string | undefined {
   const instructions = config.repositoryClaudeMd?.contents ?? null;
   const parts = [
     config.appendSystemPrompt,
+    config.agentInstructions === undefined
+      ? undefined
+      : `Your instructions as this agent (who you are, your role and tone, the work you take on and what you must not do):\n\n${config.agentInstructions}`,
     instructions === null || instructions.trim() === ""
       ? undefined
       : `Contents of the instruction file (AGENTS.md, else CLAUDE.md) at the root of the repository you are working in (project instructions checked into it):\n\n${instructions}`,
