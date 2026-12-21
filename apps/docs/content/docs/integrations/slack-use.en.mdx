@@ -107,7 +107,7 @@ When a person invites an agent to a channel, the agent posts one introduction th
 
 ## Publish notice [#publish-notice]
 
-When an agent is published, one notice card goes to its responsible team's **managing channel**. No one gets a direct message. The team sets the channel on its page ([Manage teams](/members)).
+When an agent is published, one notice card goes to its responsible team's **managing channel**. The person who published it gets one completion DM, and no other member gets a direct message. The team sets the channel on its page ([Manage teams](/members)).
 
 - **What the card says**: who published it, the responsible team, how to call it (a mention in a channel, and a DM), that the Home tab shows an introduction the first time the app is opened, and an introduction to paste into an announcement. The introduction is a code block, so use the copy button at its top right. The words are in the response language fixed on the agent card, or, if none is fixed, in the publisher's Werft language.
 - **No channel yet**: an agent that is already published keeps running. Only the notice waits, and the agent list and Home's to-do list show **Managing channel needed**. When the team names a channel, the waiting notice goes out once. Naming the same channel again does not send it twice.
@@ -115,6 +115,7 @@ When an agent is published, one notice card goes to its responsible team's **man
 - **Private channel, or a public channel a person removed the app from**: when the app is not in it, the notice waits, and the list and to-do list show **Invite the app to the managing channel**. Run `/invite @agent-name` in that channel and the waiting notice goes out once.
 - **Guests and Slack Connect**: when the channel has a guest or someone from another organization, no notice is posted. While the channel's members are not yet known, it waits until they are.
 - The notice goes out once per agent. Changing the team's channel later does not send it again.
+- **Completion DM**: the agent's app sends a completion card in a direct message to the person who first published the agent. It has the responsible team, how to call it and the introduction to paste into an announcement, without the "published by" field. It goes even when the team has no managing channel or the channel notice is waiting. To get it, the agent's Slack app must be installed and the person's Slack account must be linked in the Slack workspace the app is installed in. If both are in place within 7 days of the first publish, it goes then; after that it is not sent. Saving the settings again, rolling back, or someone else saving later does not send it again. The words are in the response language fixed on the agent card, or, if none is fixed, in the recipient's Werft language.
 
 ## Next steps
 
