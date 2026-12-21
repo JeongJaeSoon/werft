@@ -24,6 +24,7 @@
     "observability",
     "collect-metrics",
     "data-locations",
+    "worker-nodes",
     "recover",
     "incident-response",
     "docker-host-maintenance",

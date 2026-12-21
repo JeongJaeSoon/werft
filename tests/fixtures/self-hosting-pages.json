@@ -268,5 +268,14 @@
     "audience": "Werft를 운영하고 데이터 보존과 열람 범위를 책임지는 운영자",
     "outcome": "남는 것마다 저장 위치, 가림, 삭제 시점, 읽을 수 있는 역할을 말할 수 있다",
     "codeBlocks": "none"
+  },
+  {
+    "id": "P43",
+    "path": "worker-nodes",
+    "title": "worker 노드 점검과 우회 연결 찾기",
+    "type": "설명",
+    "audience": "Kubernetes 설치의 노드와 네트워크를 맡는 운영자",
+    "outcome": "worker 노드 설정이 맞는지 판정하고 egress proxy를 우회한 연결을 찾는 질의를 돌릴 수 있다",
+    "codeBlocks": "some"
   }
 ]

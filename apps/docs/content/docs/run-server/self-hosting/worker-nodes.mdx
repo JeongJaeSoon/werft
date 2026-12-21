@@ -1,0 +1,61 @@
+---
+title: "worker 노드 점검과 우회 연결 찾기"
+description: "Werft가 확인하지 못하는 worker 노드 설정을 점검하고, egress proxy를 거치지 않은 연결을 로그로 찾는다"
+pageId: "P43"
+docType: "설명"
+audience: "Kubernetes 설치의 노드와 네트워크를 맡는 운영자"
+outcome: "worker 노드 설정이 맞는지 판정하고 egress proxy를 우회한 연결을 찾는 질의를 돌릴 수 있다"
+---
+
+[Kubernetes 설치](/run-server/self-hosting/kubernetes#확인)의 격리 확인과 노드 점검에 이어 보는 페이지다. 아래 항목은 노드의 설정이다. 틀려도 worker는 조용히 돈다. worker가 뜨는 노드(`worker.nodeSelector`로 고른 노드 풀)마다 확인한다.
+
+## worker 노드 점검 [#node-check]
+
+- **IMDS hop limit이 `1`(EC2)**: `2` 이상이면 Pod가 노드의 메타데이터에서 노드 IAM 자격 증명을 받을 수 있다. IMDSv1이 열려 있으면 hop limit이 막지 못하므로 `HttpTokens`가 `required`인지도 본다. 아래 첫 두 명령에서 모든 노드가 `required`와 `1`이면 정상이다.
+- **설치·업그레이드 뒤 격리 확인 Job**: Job이 `169.254.169.254`에 닿는지 시험하고, 닿으면 노드의 IMDS 설정이 빠진 것으로 판정한다.
+- **worker 전용 노드 풀**: `worker.nodeSelector`와 `worker.tolerations`를 채우고 그 풀에 taint를 건다. 아래 셋째 명령에 taint가 보이고, 넷째 명령에 worker와 DaemonSet Pod만 보이면 정상이다.
+- **worker 노드에 node-local-dns가 없다**: 노드마다 DNS를 받아 주는 주소가 있으면 NetworkPolicy가 그 길을 막지 못할 수 있다. 아래 다섯째 명령에 worker 노드에서 도는 Pod가 없으면 정상이다.
+
+```bash
+kubectl get nodes -l <worker-node-label> -o jsonpath='{.items[*].spec.providerID}'
+aws ec2 describe-instances --instance-ids <instance-id> --query 'Reservations[].Instances[].[InstanceId,MetadataOptions.HttpTokens,MetadataOptions.HttpPutResponseHopLimit]' --output text
+kubectl get nodes -l <worker-node-label> -o custom-columns=NAME:.metadata.name,TAINTS:.spec.taints
+kubectl get pods -A -o wide --field-selector spec.nodeName=<worker-node-name>
+kubectl get pods -A -l k8s-app=node-local-dns -o wide
+```
+
+## egress proxy를 거치지 않은 연결 찾기 [#proxy-bypass]
+
+worker의 NetworkPolicy는 `app.kubernetes.io/part-of=werft`, `app.kubernetes.io/component=worker`, `werft.installation` label을 단 Pod의 나가는 연결을 egress proxy Pod의 TCP `3128`, `3129`로만 허용한다. `networkPolicy.worker.allowDirectGateway: true`면 api의 `3200`도 열린다. worker는 DNS를 쓰지 않는다(`dnsPolicy: None`). 정책이 집행되지 않은 연결은 아래 두 로그로 찾는다. 예시는 AWS의 VPC flow log와 Route 53 Resolver query log를 CloudWatch Logs Insights로 읽는 것이다.
+
+먼저 주소를 적는다. flow log에는 Service의 ClusterIP가 아니라 Pod 주소가 남는다.
+
+```bash
+kubectl -n werft get pods -l app.kubernetes.io/component=egress-proxy -o wide
+kubectl -n werft-workers get pods -l app.kubernetes.io/part-of=werft,app.kubernetes.io/component=worker -o wide
+```
+
+VPC flow log에서 worker 노드 subnet이 보낸 연결 가운데 egress proxy로 가지 않은 것을 고른다.
+
+```text
+fields @timestamp, srcAddr, dstAddr, dstPort, protocol, action
+| filter isIpv4InSubnet(srcAddr, "<worker-node-subnet-cidr>")
+| filter not (dstAddr in ["<egress-proxy-pod-ip>"] and dstPort in [3128, 3129])
+| stats count(*) as flows, sum(bytes) as total_bytes by srcAddr, dstAddr, dstPort, action
+| sort total_bytes desc
+| limit 100
+```
+
+결과에는 노드 자체의 연결(kubelet, image pull)과 DaemonSet의 연결, 응답 방향의 트래픽도 섞인다. 아는 목적지를 빼고 남는 것을 본다. VPC CNI는 VPC 밖으로 나가는 Pod 트래픽의 출발 주소를 노드 주소로 바꿀 수 있으므로 worker Pod 주소로만 거르지 않는다. `action`이 `ACCEPT`인 낯선 목적지는 정책이 막지 못한 연결이다.
+
+flow log에는 같은 노드 안의 트래픽, VPC resolver로 가는 DNS, 메타데이터 주소(`169.254.169.254`)로 가는 연결이 남지 않는다. DNS는 Resolver query log로 본다. worker Pod는 DNS를 묻지 않으므로 worker Pod 주소가 낸 질의는 모두 이상이다.
+
+```text
+fields @timestamp, srcaddr, srcids.instance, query_name, query_type
+| filter srcids.instance in ["<worker-node-instance-id>"]
+| stats count(*) as queries by srcaddr, query_name, query_type
+| sort queries desc
+| limit 100
+```
+
+클러스터 DNS를 거친 질의는 CoreDNS의 주소로 남으므로, flow log에서 worker 주소의 `53` 포트 연결도 본다. egress proxy가 받은 연결은 `kubectl -n werft logs deploy/werft-egress-proxy`의 `Egress allowed`와 `Egress denied` 줄에 남는다.
