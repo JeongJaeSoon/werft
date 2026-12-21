@@ -13,6 +13,15 @@ import {
 const MORNING = "2026-11-11T00:42:00.000Z";
 const AFTERNOON = "2026-11-11T06:05:00.000Z";
 
+describe("formatClockTime", () => {
+  test("ko·en·ja 모두 24시간제로, 자정은 00시로 적는다", () => {
+    for (const locale of ["ko", "en", "ja"] as const) {
+      expect(formatClockTime(AFTERNOON, locale)).toBe("15:05");
+      expect(formatClockTime("2026-11-10T15:30:00.000Z", locale)).toBe("00:30");
+    }
+  });
+});
+
 describe("formatTableDateTime", () => {
   test("연도 없이 월·일과 시각을 적는다: ko·ja는 24시간제, en은 12시간제", () => {
     expect(formatTableDateTime(MORNING, "ko")).toBe("11월 11일 09:42");
@@ -194,7 +203,7 @@ describe("보는 사람의 시간대", () => {
       expect(formatTimestamp(MORNING, "en")).toBe("Nov 10, 2026, 19:42");
       expect(formatTableDateTime(MORNING, "ko")).toBe("11월 10일 19:42");
       expect(formatTableDateTime(MORNING, "ja")).toBe("11月10日 19:42");
-      expect(formatClockTime(MORNING, "en")).toBe("07:42 PM");
+      expect(formatClockTime(MORNING, "en")).toBe("19:42");
       // 01:05 on the 11th there: the evening before is yesterday.
       expect(
         formatTableDateTime(MORNING, "ko", { now: Date.parse(AFTERNOON) }),

@@ -1,3 +1,5 @@
+import type { UserLocale } from "@werft-ai/contracts";
+
 /**
  * A Slack thread's session. Reserved before the session exists;
  * `sessionId` is null until `createSession`, keyed by the link's id, has
@@ -67,6 +69,17 @@ export interface SessionLinkStore {
     sessionId: string,
     message: { teamId: string; channelId: string; ts: string },
   ): Promise<{ sequence: number; requesterId: string | null } | null>;
+  /**
+   * The cut-off turn a bare mention in the link's thread goes on from: the
+   * session's last turn, as `last_turn_cut_off` reads it, while the session
+   * is active; null for any other. `notice`: the post of the link's notice
+   * of it and the language it is in, null until it is posted.
+   */
+  cutOffTurn(link: { id: string; sessionId: string }): Promise<{
+    turnId: number;
+    reason: string;
+    notice: { ts: string; locale: UserLocale } | null;
+  } | null>;
   /**
    * Hands the opening to another message while the link names no session;
    * the answer is the row as it stands.
