@@ -538,6 +538,10 @@ import {
   WEB_SESSION_COOKIE_NAME,
   webFetchPreflightRequestSchema,
   webFetchPreflightResponseSchema,
+  webSearchRequestSchema,
+  webSearchResponseSchema,
+  agentWebSearchRequestSchema,
+  agentWebSearchSchema,
   workflowRunParamsSchema,
   workspaceEmergencyStopRequestSchema,
   workspaceEmergencyStopResponseSchema,
@@ -674,6 +678,8 @@ const requestComponents = {
   CountAuditEventsQuery: countAuditEventsQuerySchema,
   SlackGuestRequest: slackGuestRequestSchema,
   WebFetchPreflightRequest: webFetchPreflightRequestSchema,
+  WebSearchRequest: webSearchRequestSchema,
+  AgentWebSearchRequest: agentWebSearchRequestSchema,
   WorkspaceEmergencyStopRequest: workspaceEmergencyStopRequestSchema,
   PersonalMcpReviewRequest: personalMcpReviewRequestSchema,
   CreateAchievementCategoryRequest: createAchievementCategoryRequestSchema,
@@ -836,6 +842,7 @@ const responseComponents = {
   AuditExportLine: auditExportLineSchema,
   SlackGuestResponse: slackGuestResponseSchema,
   WebFetchPreflightResponse: webFetchPreflightResponseSchema,
+  WebSearchResponse: webSearchResponseSchema,
   WorkspaceEmergencyStopResponse: workspaceEmergencyStopResponseSchema,
   ReenableWorkspaceResponse: reenableWorkspaceResponseSchema,
   PersonalMcpReviewResponse: personalMcpReviewResponseSchema,
@@ -1064,6 +1071,7 @@ const responseComponents = {
   MemoryIndexResponse: memoryIndexResponseSchema,
   AgentMemoryAccessResponse: agentMemoryAccessResponseSchema,
   AgentDmSettings: agentDmSettingsSchema,
+  AgentWebSearch: agentWebSearchSchema,
   AgentEmergencyStopResponse: agentEmergencyStopResponseSchema,
   ReenableAgentResponse: reenableAgentResponseSchema,
   AgentBudgetLimitResponse: agentBudgetLimitResponseSchema,
@@ -1493,7 +1501,7 @@ const WORKSPACE_MCP_MANAGERS =
 const EGRESS_DESTINATION_MANAGERS =
   "Workspace owners and admins signed in to the console as a person; anyone else, and any API key, is 403.";
 const EGRESS_DENIAL_LINES =
-  "The latest refused first (ties by agent, host and port, descending), `limit` per page (default 50, at most 100). Pass `next_cursor` back as `cursor` for the next page; it is null on the last one. A cursor that does not decode to a position in that order answers 400. The host and port are kept, never a path, with why: `reasons`, `methods` and `hints` each say once what is among the line's refusals. `not_listed` is an address no allowed address covers; the other reasons are of an allowed address the proxy read a request to and refused (`method`, `path`, `blocked`, `traversal`, `rule_error`, `websocket`), or whose certificate the tool did not finish TLS with (`tls_handshake_failed`). A host longer than a DNS name may be is refused before any connection and kept cut to its first 253 characters. The hint `git_fetch` says a git clone or fetch was among them. A line stays after the workspace's audit retention (`audit_retention_days`) passes its last refusal.";
+  "The latest refused first (ties by agent, host and port, descending), `limit` per page (default 50, at most 100). Pass `next_cursor` back as `cursor` for the next page; it is null on the last one. A cursor that does not decode to a position in that order answers 400. The host and port are kept, never a path, with why: `reasons`, `methods` and `hints` each say once what is among the line's refusals. `not_listed` is an address no allowed address covers; the other reasons are of an allowed address the proxy read a request to and refused (`method`, `path`, `blocked`, `traversal`, `rule_error`, `websocket`), or whose certificate the tool did not finish TLS with (`tls_handshake_failed`), or a model call that carried the web search tool while web search is off for the agent (`web_search_off`, on the model connection's host). A host longer than a DNS name may be is refused before any connection and kept cut to its first 253 characters. The hint `git_fetch` says a git clone or fetch was among them. A line stays after the workspace's audit retention (`audit_retention_days`) passes its last refusal.";
 const EGRESS_ACCESS_ROUTES_NOTE =
   "`route` is how it went out: `forward` for an address an admin allowed, `repository` for a git clone or fetch (`route_ref` is the repository's catalog id), `packages` for a public package registry (`route_ref` is the registry's name). Pass `route` to read one route alone. `connections` counts the tunnels that stood, or the requests for plain HTTP, git and packages; it and the byte totals are added a few seconds after the access, so a line the proxy has not reported yet reads 0. The host and port are kept, never a path, a query, a header or a body. A host longer than a DNS name may be is kept cut to its first 253 characters. `limit` per page (default 50, at most 100). Pass `next_cursor` back as `cursor` for the next page; it is null on the last one. A cursor that does not decode to a position in that order answers 400.";
 const EXAMPLE_EGRESS_ACCESS_LINE = {
@@ -2633,6 +2641,25 @@ export const API_ROUTE_DECLARATIONS = [
     auth: "session",
     body: "WebFetchPreflightRequest",
     success: { status: 200, schema: "WebFetchPreflightResponse" },
+    errors: [400, 401, 403, 404, 413, 503],
+    idempotent: false,
+  },
+  {
+    method: "post",
+    path: "/v1/workspaces/{id}/web-search",
+    operationId: "setWebSearch",
+    tag: "Workspace settings",
+    summary:
+      "Turn the engine's WebSearch on or off and set its domain list (admin)",
+    description:
+      "Off for a workspace made from this release on; a workspace made before stays on. While off, sessions the workspace claims from then on run without the WebSearch tool, and the egress proxy refuses any model call of its sessions that carries the web search tool (403), recording a `web_search_off` refusal on the session. An agent can be turned off on its own (PUT /v1/agents/{id}/web-search). The query goes to the model provider's search; allowed addresses and public web reads neither open nor close it. `web_search_domains` narrows the results only: `allow` keeps the ones of the domains the model chose that are on the list, or the whole list when none is; `block` adds the list to the ones the model kept out. Either way the other key the model sent is dropped. Null leaves the choice to the model. A domain has no scheme and covers its subdomains; it may end in a path. Writes a `set_web_search` receipt with the values before and after. The current values are `workspace.settings.web_search` and `workspace.settings.web_search_domains` in GET /v1/auth/me.",
+    auth: "session",
+    body: "WebSearchRequest",
+    requestExample: {
+      web_search: true,
+      web_search_domains: { kind: "allow", domains: ["docs.example.com"] },
+    },
+    success: { status: 200, schema: "WebSearchResponse" },
     errors: [400, 401, 403, 404, 413, 503],
     idempotent: false,
   },
@@ -9243,6 +9270,42 @@ export const API_ROUTE_DECLARATIONS = [
       schema: "AgentDmSettings",
       description: "Saved; the setting as it is now.",
       example: { dm_enabled: false },
+    },
+    errors: [400, 401, 403, 404, 413, 503],
+    idempotent: false,
+  },
+  {
+    method: "get",
+    path: "/v1/agents/{id}/web-search",
+    operationId: "getAgentWebSearch",
+    tag: "Agents",
+    summary: "Read whether the agent may use WebSearch",
+    description:
+      "`web_search_off` is the agent's own switch; `workspace_web_search` is its workspace's. The agent's sessions have WebSearch only while the workspace's is on and the agent's is not off. Whoever reads the agent's settings (`agent.settings_read`); anyone else is 403. An id that is no agent of this workspace, or a deleted one, is 404.",
+    auth: "session",
+    success: {
+      status: 200,
+      schema: "AgentWebSearch",
+      example: { web_search_off: false, workspace_web_search: true },
+    },
+    errors: [401, 403, 404, 503],
+  },
+  {
+    method: "put",
+    path: "/v1/agents/{id}/web-search",
+    operationId: "putAgentWebSearch",
+    tag: "Agents",
+    summary: "Turn WebSearch off or back on for one agent (admin)",
+    description:
+      "Saves on the agent whether its sessions are kept from WebSearch while their workspace has it on; it makes no release. A session claimed from then on runs without the tool, and its model calls carrying the web search tool are refused at the egress proxy from the next call on. Turned back on, the agent follows its workspace again; while the workspace has WebSearch off this changes nothing. A change writes a `set_agent_web_search` receipt with `web_search_off_before` and `web_search_off_after`; saving the value already stored writes none. Admins of the workspace, signed in; the agent's admins, members and API keys are 403, refused before the body is read.",
+    auth: "session",
+    body: "AgentWebSearchRequest",
+    requestExample: { web_search_off: true },
+    success: {
+      status: 200,
+      schema: "AgentWebSearch",
+      description: "Saved; the setting as it is now.",
+      example: { web_search_off: true, workspace_web_search: true },
     },
     errors: [400, 401, 403, 404, 413, 503],
     idempotent: false,

@@ -7,6 +7,8 @@ import {
   slackGuestResponseSchema,
   webFetchPreflightRequestSchema,
   webFetchPreflightResponseSchema,
+  webSearchRequestSchema,
+  webSearchResponseSchema,
   workspaceParamsSchema,
 } from "@werft-ai/contracts";
 import {
@@ -17,6 +19,7 @@ import {
   SessionServiceError,
   type SlackGuestSettingStore,
   type WebFetchPreflightSettingStore,
+  type WebSearchSettingStore,
 } from "@werft-ai/platform";
 import {
   type ApiRouter,
@@ -31,6 +34,7 @@ export interface WorkspaceRouteDeps {
   retention: AuditRetentionStore;
   slackGuests: SlackGuestSettingStore;
   webFetchPreflight: WebFetchPreflightSettingStore;
+  webSearch: WebSearchSettingStore;
   personalMcpReview: PersonalMcpReviewSettingStore;
 }
 
@@ -158,6 +162,49 @@ export function registerWorkspaceRoutes(
     }
     return jsonWithSchema(context, webFetchPreflightResponseSchema, {
       web_fetch_preflight: body.web_fetch_preflight,
+      receipt_id: receiptId,
+    });
+  });
+  apiRoute(router, "setWebSearch", async (context) => {
+    const caller = context.get("caller");
+    const principal = context.get("principal");
+    const params = requireParams(context, workspaceParamsSchema);
+    const workspaceId = params.id.toLowerCase();
+    // Asked before the body is read, as for audit retention.
+    const decision = await deps.authorization.authorize({
+      subject: caller.subject,
+      action: "workspace.manage",
+      resource: {
+        kind: "workspace",
+        id: workspaceId,
+        owner_scope: workspaceId,
+      },
+      request_id: caller.requestId,
+    });
+    if (decision.reason_code === "not_found") {
+      throw NOT_FOUND();
+    }
+    if (decision.outcome !== "allow" || principal.kind !== "user") {
+      throw new SessionServiceError(
+        "FORBIDDEN",
+        "Only an admin can change web search",
+        undefined,
+        { reason_code: decision.reason_code },
+      );
+    }
+    const body = await parseJsonBody(context, webSearchRequestSchema);
+    const receiptId = await deps.webSearch.setWebSearch({
+      workspaceId,
+      actorUserId: principal.id,
+      principal: caller,
+      enabled: body.web_search,
+      domains: body.web_search_domains,
+    });
+    if (receiptId === null) {
+      throw NOT_FOUND();
+    }
+    return jsonWithSchema(context, webSearchResponseSchema, {
+      ...body,
       receipt_id: receiptId,
     });
   });

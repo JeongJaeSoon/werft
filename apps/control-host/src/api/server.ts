@@ -85,6 +85,7 @@ import {
   createPostgresTurnInterrupts,
   createPostgresUsageReader,
   createPostgresWebFetchPreflightSetting,
+  createPostgresWebSearchSetting,
   createPostgresWerftStatusStore,
   createPostgresWorkerPendingStore,
   createPostgresWorkerUnitOfWork,
@@ -2269,6 +2270,7 @@ const app = createApiApp({
       retention: createPostgresAuditRetention(db),
       slackGuests,
       webFetchPreflight: createPostgresWebFetchPreflightSetting(db),
+      webSearch: createPostgresWebSearchSetting(db),
     });
     registerAuditLogRoutes(
       router,
