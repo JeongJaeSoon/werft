@@ -3,6 +3,8 @@ services:
     image: postgres:18-alpine@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5
     environment:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?run.sh sets it}
+    ports:
+      - "127.0.0.1:15432:5432"
     healthcheck:
       # TCP, because the init-time server listens on the unix socket only.
       test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres"]

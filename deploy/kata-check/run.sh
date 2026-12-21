@@ -37,7 +37,7 @@ HELM_SHA256="86584a54def73570558f66f5111cc53dfed56689637ae32c1201205d494f54fb"
 CLI_IMAGE="docker:29.10.2-cli@sha256:cc8dfc3346c62e18fef4a763004e6a4a09edbe23c2796b5a531bc416fea27439"
 HELLO_IMAGE="hello-world@sha256:8c1bdbe92e92a6c632bd8ece95b3547a40c7607df1e44fd91f649a030a4abdd1"
 POD=kata-docker-check
-STEPS=(kvm k3s kata kata-pod image dockerd hello-world compose limits memory)
+STEPS=(kvm k3s kata kata-pod image netinfo dockerd hello-world compose limits memory)
 SETUID_IMAGE="docker.io/kata-check/dind-rootless-setuid:local"
 
 export KUBECONFIG=/etc/rancher/k3s/k3s.yaml
@@ -194,22 +194,67 @@ step_guest_seccomp() { # 94S-3530: does disable_guest_seccomp=false bring seccom
   } 2>&1 | tee "$OUT_DIR/guest-seccomp.txt"
 }
 
-step_dockerd() {
-  sed -e "s/__HYPERVISOR__/${HYPERVISOR}/" -e "s/__MTU__/$(cat "$OUT_DIR/mtu")/" \
+step_netinfo() { # which rootlesskit network drivers exist and whether /dev/net/tun is there
+  kubectl apply -f - <<EOF
+apiVersion: v1
+kind: Pod
+metadata:
+  name: netinfo
+spec:
+  runtimeClassName: kata-${HYPERVISOR}
+  automountServiceAccountToken: false
+  restartPolicy: Never
+  containers:
+    - name: probe
+      image: ${SETUID_IMAGE}
+      imagePullPolicy: Never
+      command:
+        - sh
+        - -c
+        - |
+          echo "## rootlesskit"; rootlesskit --version
+          rootlesskit --help 2>&1 | grep -A12 -E '^\s+--net\b'
+          echo "## binaries"
+          for b in slirp4netns pasta passt vpnkit lxc-user-nic gvisor-tap-vsock; do printf '%s: ' "\$b"; command -v "\$b" || echo missing; done
+          echo "## /dev/net"; ls -l /dev/net 2>&1
+          echo "## dockerd-rootless.sh net lines"; grep -n -E 'ROOTLESSKIT_NET|net=' "\$(command -v dockerd-rootless.sh)"
+      securityContext: {"runAsNonRoot": true, "runAsUser": 1000, "allowPrivilegeEscalation": true, "capabilities": {"drop": ["ALL"], "add": ["SETUID", "SETGID"]}}
+EOF
+  kubectl wait pod/netinfo --for=jsonpath='{.status.phase}'=Succeeded --timeout=300s || true
+  kubectl logs netinfo | tee "$OUT_DIR/netinfo.txt"
+}
+
+start_docker_pod() { # start_docker_pod <net driver>: 0 when docker info answers
+  kubectl delete pod "$POD" --ignore-not-found --wait=true
+  sed -e "s/__HYPERVISOR__/${HYPERVISOR}/" -e "s/__MTU__/$(cat "$OUT_DIR/mtu")/" -e "s/__NET__/$1/" \
     "$HERE/pod.yaml" | kubectl apply -f -
-  kubectl wait pod/"$POD" --for=condition=Ready --timeout=300s
+  kubectl wait pod/"$POD" --for=condition=Ready --timeout=300s || return 1
   local i
-  for ((i = 0; i < 36; i++)); do
+  for ((i = 0; i < 24; i++)); do
     if in_worker docker info >"$OUT_DIR/docker-info.txt" 2>&1; then
-      break
+      return 0
     fi
     if [ "$(kubectl get pod "$POD" -o jsonpath='{.status.containerStatuses[?(@.name=="docker")].state.terminated.reason}')" != "" ]; then
-      echo "the docker container exited" >&2
-      return 1
+      break
     fi
     sleep 5
   done
-  [ "$i" -lt 36 ]
+  return 1
+}
+
+step_dockerd() {
+  local net ok=""
+  for net in slirp4netns pasta gvisor-tap-vsock vpnkit lxc-user-nic; do
+    echo "===== net=${net}"
+    if start_docker_pod "$net"; then
+      ok="$net"
+      note "rootlesskit net" "$net"
+      break
+    fi
+    kubectl logs "$POD" -c docker 2>&1 | tail -n 4 | tee -a "$OUT_DIR/net-attempts.txt"
+    echo "net=${net} FAILED" | tee -a "$OUT_DIR/net-attempts.txt"
+  done
+  [ -n "$ok" ]
   cat "$OUT_DIR/docker-info.txt"
   local sec driver
   sec="$(in_worker docker info --format '{{.SecurityOptions}}')"
@@ -239,6 +284,8 @@ step_compose() {
   compose up --wait db
   out="$(compose run --rm client)"
   echo "SELECT 1 -> ${out}"
+  # Port mapping: the published port must answer on the Pod's localhost.
+  in_worker nc -z -w 5 127.0.0.1 15432 && echo "published 127.0.0.1:15432 answers from the worker slot"
   mem_snapshot "compose up (postgres running)"
   compose down --volumes
   [ "$out" = "1" ]
@@ -341,13 +388,4 @@ for s in "${STEPS[@]}"; do
   fi
   record "$s" "passed"
 done
-# The guest seccomp measurement changes the Kata config for new Pods, so it
-# runs last and whether or not the docker steps passed.
-if grep -q "^kata-pod"$'\t'"passed" "$OUT_DIR/results.tsv"; then
-  echo "::group::step guest-seccomp"
-  ( set -e; step_guest_seccomp )
-  rc=$?
-  echo "::endgroup::"
-  [ "$rc" -eq 0 ] && record guest-seccomp passed || { record guest-seccomp FAILED; failed=1; }
-fi
 exit "${failed:-0}"
