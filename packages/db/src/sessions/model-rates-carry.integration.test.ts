@@ -51,7 +51,7 @@ integration("migrate's mark after the schema migration", () => {
       expect(outcome).toBe("waited");
       // A console write, as it lands while the mark waits.
       await holder.query(
-        "INSERT INTO provider_connections (id, definition, credential_source, origin, models) VALUES ($1, $2, 'stored', 'console', $3)",
+        "INSERT INTO provider_connections (id, definition, credential_source, origin, models) VALUES ($1, $2, 'stored', 'import', $3)",
         [
           "relay",
           JSON.stringify({
