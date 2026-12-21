@@ -1111,6 +1111,23 @@ describe("task proposals", () => {
       expect(await reopen(id)).toBe(false);
       await store().startAtomic({ proposalId: id, agentId, starter });
       expect(await reopen(id, await newUser())).toBe(false);
+      // Another agent's: the row stays, and nothing is said on the audit log
+      // (the one denial counted below is its own agent's).
+      expect(
+        await store().reopen({
+          proposalId: id,
+          agentId: randomUUID(),
+          starter,
+          denial: deny(),
+        }),
+      ).toBe(false);
+      expect(
+        (
+          await client.query("SELECT state FROM task_proposals WHERE id = $1", [
+            id,
+          ])
+        ).rows,
+      ).toEqual([{ state: "started" }]);
       expect(await reopen(id)).toBe(true);
       expect(await reopen(id)).toBe(false);
 

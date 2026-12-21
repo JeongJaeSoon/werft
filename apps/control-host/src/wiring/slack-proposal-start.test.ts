@@ -172,6 +172,22 @@ describe("a proposal's [Start] through the API role's interactions", () => {
     expect(wired.created).toHaveLength(1);
   });
 
+  test.each([
+    ["werft-sandbox", "sandbox"],
+    // Not the agent's: kept as written, for the session start to refuse.
+    ["acme/elsewhere", "acme/elsewhere"],
+  ])("a draft naming %s opens its task asking for %s", async (named, asked) => {
+    const stage = await proposalPressStage(db, named);
+    const { slackUserId } = await stage.member();
+    const wired = wiredProposalPresses(db, stage);
+
+    await wired.press(slackUserId);
+    expect(await wired.results(1)).toEqual(["proposal:started"]);
+    expect(wired.created[0]?.input).toMatchObject({
+      body: { repository_id: asked },
+    });
+  });
+
   test("another member pressing after the start opens nothing and is told it already started", async () => {
     const stage = await proposalPressStage(db);
     const first = await stage.member();

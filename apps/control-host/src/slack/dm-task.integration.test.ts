@@ -818,6 +818,20 @@ describe.each(ENGINES)("Slack DM turns opening tasks on %s", (engine) => {
     expect(threadPosts()).toEqual([]);
   });
 
+  test("a DM's drafted repository name opens the task on that repository's id", async () => {
+    const fixture = await agentInSlack("main", {
+      rollout: "on",
+      repositoryId: "notes-repo",
+    });
+    await deliver(fixture, dmMessage("100.000100"));
+    await drain(handler().handle);
+    await spawnDecided({ repository: "acme/notes" });
+    expect(await endings()).toMatchObject({ ended: 1, spawned: 1 });
+    expect(await sessionsOf(fixture)).toMatchObject([
+      { repositoryId: "notes-repo" },
+    ]);
+  });
+
   test("a DM's other refusal is a line in the DM thread, no ephemeral", async () => {
     const fixture = await agentInSlack("main", { rollout: "on" });
     await deliver(fixture, dmMessage("100.000100"));

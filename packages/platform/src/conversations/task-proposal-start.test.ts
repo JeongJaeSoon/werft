@@ -60,6 +60,8 @@ let judgment: ProposalPresserJudgment;
 let spawn: AuthorizationDecision;
 let held: SessionLinkRecord | null;
 let openError: Error | null;
+/** What happens to the proposal while its task is opening. */
+let whileOpening: () => void;
 let told: SlackNotice[];
 let authorized: AuthorizationRequest[];
 let starts: string[];
@@ -180,6 +182,7 @@ const run = (input = press(), words?: ProposalStarterWords) =>
         },
         async open(caller, link, opening) {
           opened.push({ caller, opening });
+          whileOpening();
           if (openError !== null) throw openError;
           // As a session start: a repository is known by its id alone.
           const named = opening.repositoryId;
@@ -280,6 +283,7 @@ beforeEach(() => {
   spawn = allow;
   held = null;
   openError = null;
+  whileOpening = () => {};
   told = [];
   authorized = [];
   starts = [];
@@ -563,6 +567,26 @@ describe("a press of a proposal's [Start]", () => {
     expect(await run()).toBe("refused");
     expect(proposal.state as TaskProposalState).toBe("open");
     expect(told).toEqual([{ message: "taskFailed" }]);
+  });
+
+  test("a refusal whose proposal is no longer this press's to reopen is answered as started", async () => {
+    openError = new SessionServiceError("GITHUB_REFUSED", "no access");
+    const other = presser() as UserId;
+    // Another press took it while this one's task was opening.
+    whileOpening = () => {
+      proposal.startedByUserId = other;
+    };
+    expect(await run()).toBe("started");
+    expect(proposal.startedByUserId).toBe(other);
+    expect(denials).toEqual([]);
+  });
+
+  test("a presser with no member behind them is refused as unlinked and told how to connect", async () => {
+    judgment = { status: "allowed", subject: subjectOf(undefined) };
+    expect(await run()).toBe("refused");
+    expect(starts).toEqual([]);
+    expect(told).toEqual([{ message: "taskConnect", link_url: CONNECT }]);
+    expect(proposal.state).toBe("open");
   });
 
   test("a refusal for a deleted source leaves the proposal started: nothing is left to start", async () => {
