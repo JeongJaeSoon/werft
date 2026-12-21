@@ -1028,6 +1028,28 @@ describe("answering", () => {
     await screen.findByText("답했습니다.");
   });
 
+  test("while an allow is on its way the spinner is on the allow button only", async () => {
+    const user = await setupUser();
+    const [only] = lineup(1) as [AnswerablePendingRequest];
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    renderAt("/inbox", holding([only], gate).routes);
+    const panel = await detail();
+    await user.click(allow(panel));
+    await waitFor(() =>
+      expect(allow(panel).querySelector("[data-slot=busy]")).toBeTruthy(),
+    );
+    expect(
+      within(panel)
+        .getByRole("button", { name: "거절" })
+        .querySelector("[data-slot=busy]"),
+    ).toBeNull();
+    release();
+    await screen.findByText("답했습니다.");
+  });
+
   test("a denial goes as a denial with the reason typed", async () => {
     const user = await setupUser();
     const [only] = lineup(1) as [AnswerablePendingRequest];

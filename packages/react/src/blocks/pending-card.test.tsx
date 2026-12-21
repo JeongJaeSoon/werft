@@ -225,6 +225,18 @@ describe("a question with options", () => {
     ).toBeNull();
   });
 
+  test("the spinner is not on an open send button when an option was pressed", async () => {
+    const { view } = show([question(false, true)]);
+    fireEvent.click(view.getByRole("button", { name: "Write an answer" }));
+    fireEvent.click(view.getByRole("button", { name: "dev" }));
+    await settle();
+    expect(
+      view
+        .getByRole("button", { name: "Send answer" })
+        .querySelector('[data-slot="busy"]'),
+    ).toBeNull();
+  });
+
   test("the spinner is on the option that was pressed", async () => {
     const { view } = show([question(false)]);
     fireEvent.click(view.getByRole("button", { name: "main" }));
