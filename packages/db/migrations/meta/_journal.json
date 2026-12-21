@@ -3438,6 +3438,13 @@
       "when": 1797857862053,
       "tag": "0665_task_proposal_skips",
       "breakpoints": true
+    },
+    {
+      "idx": 666,
+      "version": "7",
+      "when": 1797872961313,
+      "tag": "0666_agent_waits",
+      "breakpoints": true
     }
   ]
 }
