@@ -10,12 +10,14 @@ import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import { APP_ROLE, ensureAppRole } from "./app-role.ts";
 import type { Database } from "./queries.ts";
+import { useLaunchPlan } from "./scheduler/launch-plans.ts";
 import * as schema from "./schema.ts";
 import {
   AUDIT_EXPORT_TABLES,
   markAuditExportBacklog,
   startAuditExport,
 } from "./sessions/audit-exports.ts";
+import { recordLaunch } from "./sessions/launch-record-writes.ts";
 
 const APP_PASSWORD = randomBytes(18).toString("base64url");
 const INSUFFICIENT_PRIVILEGE = "42501";
@@ -610,8 +612,18 @@ describe("launch plans and the role the apps connect as", () => {
       .then((result) => result.rows[0]);
   const RAISED = "P0001";
   const CHECK_VIOLATION = "23514";
+  /** The columns the trigger lets a plan fill in once, read off its body. */
+  const fillOnceColumns = async (db: PGlite) => {
+    const { rows } = await db.query<{ source: string }>(
+      "SELECT prosrc AS source FROM pg_proc WHERE proname = 'launch_plans_fill_once'",
+    );
+    const list = /filled CONSTANT text\[\] := ARRAY\[([^\]]+)\]/.exec(
+      rows[0]?.source ?? "",
+    )?.[1];
+    return [...(list ?? "").matchAll(/'(\w+)'/g)].map((match) => match[1]);
+  };
 
-  test("a plan is not its to delete, though it reads and writes there; it may update only the two columns a plan fills in", async () => {
+  test("a plan is not its to delete, though it reads and writes there; it may update only the columns a plan fills in", async () => {
     const db = await prepared();
     await plan(db);
     expect(await refusal(db, "DELETE FROM launch_plans")).toBe(
@@ -634,7 +646,9 @@ describe("launch plans and the role the apps connect as", () => {
       deletes: false,
       truncates: false,
     });
-    for (const column of ["worker_launch_id", "superseded_at"])
+    const fillOnce = await fillOnceColumns(db);
+    expect(fillOnce.length).toBeGreaterThan(2);
+    for (const column of fillOnce)
       expect(
         (
           await db.query(
@@ -646,7 +660,7 @@ describe("launch plans and the role the apps connect as", () => {
       ).toEqual({ updates: true });
   });
 
-  test("no column but the two a plan fills in is the role's to update", async () => {
+  test("no column but the ones a plan fills in is the role's to update", async () => {
     const db = await prepared();
     const columns = await db.query<{ column_name: string; updates: boolean }>(
       "SELECT column_name, has_column_privilege($1, 'public.launch_plans', column_name, 'UPDATE') AS updates FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'launch_plans' ORDER BY column_name",
@@ -657,7 +671,42 @@ describe("launch plans and the role the apps connect as", () => {
       columns.rows
         .filter((column) => column.updates)
         .map((column) => column.column_name),
-    ).toEqual(["superseded_at", "worker_launch_id"]);
+    ).toEqual((await fillOnceColumns(db)).sort());
+  });
+
+  test("the role's own writes fill a plan in: the reservation's columns, then the claim's", async () => {
+    const db = await prepared();
+    const id = await plan(db);
+    const apps = drizzle(db, { schema }) as unknown as Database;
+    await asApps(db, async () => {
+      await useLaunchPlan(
+        apps,
+        { id, runtime: "standard" },
+        { executionId: "exec-1", generation: 1, image: "worker@sha256:abc" },
+        {
+          standard: true,
+          highest: false,
+          runtimeClassNames: { standard: "rc" },
+        },
+      );
+      await recordLaunch(apps, {
+        executionId: "exec-1",
+        disk: "fresh",
+        skills: [],
+        mcp_servers: [],
+      });
+    });
+    const { rows } = await db.query<Record<string, unknown>>(
+      "SELECT generation, image, runtime_class_name, disk, launched_at IS NOT NULL AS launched FROM launch_plans WHERE id = $1",
+      [id],
+    );
+    expect(rows[0]).toEqual({
+      generation: 1,
+      image: "worker@sha256:abc",
+      runtime_class_name: "rc",
+      disk: "fresh",
+      launched: true,
+    });
   });
 
   test.each([

@@ -84,6 +84,9 @@ export const launchPlans = pgTable(
       .where(sql`${table.workerLaunchId} IS NOT NULL`),
     // The agent's last launch at the highest level, which the admins' line
     // about a lowered launch is keyed by.
+    index("launch_plans_agent_highest_idx")
+      .on(table.agentId, table.createdAt)
+      .where(sql`${table.runtime} = 'highest'`),
     // A session's launch records, newest first.
     index("launch_plans_session_launched_idx")
       .on(table.sessionId, table.generation)
@@ -92,9 +95,6 @@ export const launchPlans = pgTable(
       "launch_plans_disk_check",
       sql`${table.disk} IS NULL OR ${table.disk} IN (${sqlLiterals(LAUNCH_DISK_VALUES)})`,
     ),
-    index("launch_plans_agent_highest_idx")
-      .on(table.agentId, table.createdAt)
-      .where(sql`${table.runtime} = 'highest'`),
     check(
       "launch_plans_outcome_check",
       sql`${table.outcome} IN (${sqlLiterals(LAUNCH_PLAN_OUTCOME_VALUES)})`,
