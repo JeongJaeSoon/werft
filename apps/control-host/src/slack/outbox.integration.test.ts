@@ -6533,7 +6533,7 @@ describe.each(ENGINES)("closing a closed session's link on %s", (engine) => {
     expect(
       added.map((row) => [row.kind, row.threadTs, row.slackUserId]),
     ).toEqual([["notice", THREAD, PERSON]]);
-    expect(slack.messages.map((message) => message.text)).toContain(
+    expect(posted().map((message) => message.text)).toContain(
       SLACK_NOTICE_MESSAGES.ko.failed,
     );
     expect(added[0]?.body.text).toBe("");
