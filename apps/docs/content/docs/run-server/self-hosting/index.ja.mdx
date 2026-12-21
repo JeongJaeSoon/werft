@@ -56,6 +56,21 @@ Werft サーバーは API（Webコンソール含む）、scheduler、reconciler
 
 人が Web・連携済み Slack アカウント・API key から開始した作業や他ボットのメンションも同じエージェントの予算に数え、予算があれば 100% で停止します。予算アカウントで拒否された場合、Slack に案内が 1 行残り自動再試行はしません。
 
+## 検証インストールのチェックリスト [#validation-checklist]
+
+会社のデータを入れる前に、検証用のインストールで次を確認します。コマンドは [Kubernetes インストール](/run-server/self-hosting/kubernetes)を前提にしています。一行でも異なる場合は使い始めないでください。
+
+| 確認すること | 確認方法 | 正常 |
+| --- | --- | --- |
+| モデル接続は社内の LiteLLM 一つだけです | `bun run settings:k8s export` の結果の `connections` を確認します（[モデル接続](/run-server/self-hosting/model-connections)） | `kind` が `litellm` の接続が一つ |
+| 許可アドレスに LLM サービスのアドレスと GitHub API のアドレスがありません | 設定の **外部接続先** 画面、または `GET /v1/workspace/egress-destinations`（[許可アドレス](/agents/network-access)） | `api.anthropic.com`、`api.openai.com`、`api.github.com` がない |
+| WebFetch の事前ドメイン確認がオフです | `GET /v1/auth/me` の `workspace.settings.web_fetch_preflight`。画面では **WebFetch の事前ドメイン確認(Anthropic)** | `false`（既定値は `true`） |
+| MCP の個人接続 | 決定待ち | 決定待ち |
+| worker 隔離確認 Job の判定 | `kubectl -n werft-workers logs job/werft-isolation-check`（[確認](/run-server/self-hosting/kubernetes#확인)） | `isolated`。この Job はクラウドのメタデータアドレスを試しません |
+| worker ノードの点検 | [worker ノードの点検](/run-server/self-hosting/kubernetes#node-check) | すべての項目が正常 |
+
+残るデータと読める人は[何がどこに残るか](/run-server/self-hosting/data-locations)を参照してください。
+
 ## 運用とリファレンス [#운영과-레퍼런스]
 
 - [バックアップと復元](/run-server/self-hosting/backup-and-restore) · [停止と削除](/run-server/self-hosting/stop-and-remove)
