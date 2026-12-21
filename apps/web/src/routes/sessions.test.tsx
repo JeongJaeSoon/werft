@@ -7512,7 +7512,80 @@ describe("session steps", () => {
     ).toEqual(["done", "approval"]);
   });
 
-  test("an ended step keeps its context, its summary mark and where its time went in view, unfolded", async () => {
+  test("the activity tab lists the record by day: approvals, answers, tool calls, messages, start and end", async () => {
+    renderAt(`/sessions/${SESSION_ID}`, waitingOnTwo);
+    await waitFor(() => expect(stream.requests).toHaveLength(1));
+    await act(async () => stream.open());
+    act(() =>
+      stream.emit("ev_call", "tool_use", {
+        type: "assistant",
+        tool_call: { id: "tu_1", name: "Bash", input: { command: "make" } },
+      }),
+    );
+    act(() =>
+      stream.emit("ev_reply", "assistant", {
+        type: "assistant",
+        text: "고쳤습니다",
+      }),
+    );
+    const record = await openSteps("활동", "기록");
+    const rows = () => [
+      ...record.querySelectorAll<HTMLElement>("[data-slot=session-record-row]"),
+    ];
+    await waitFor(() => expect(rows().length).toBe(5));
+    // Newest first: what the stream just said, then the turns read.
+    const whats = rows().map(
+      (row) => row.querySelector("div > span")?.textContent,
+    );
+    expect(whats.slice(-2)).toEqual(["메시지", "세션 시작"]);
+    expect(whats).toContain("답함");
+    expect(whats).toContain("도구 호출 1");
+    // The request still waiting is a system row: its kind as a tag, its wait.
+    const approval = rows().find((row) =>
+      row.querySelector("[data-slot=badge]"),
+    ) as HTMLElement;
+    expect(approval.querySelector("[data-slot=badge]")?.textContent).toBe(
+      "승인",
+    );
+    expect(approval.textContent).toContain("기다리는 중");
+    // Each day is said once, above its first row.
+    const days = record.querySelectorAll("h3");
+    expect(days.length).toBeGreaterThan(0);
+    expect(rows()[0]?.querySelector("h3")).toBeTruthy();
+    // Not in the chat's way: drawn only while its tab shows.
+    const user = await setupUser();
+    await user.click(screen.getByRole("tab", { name: "상세" }));
+    expect(document.querySelector("[data-slot=session-record]")).toBeNull();
+  });
+
+  test("a closed session's record ends with the session's end", async () => {
+    renderAt(`/sessions/${SESSION_ID}`, {
+      ...waitingOnTwo,
+      [`GET /v1/sessions/${SESSION_ID}`]: () =>
+        json(200, {
+          ...detail,
+          admission_state: "closed",
+          status: "stopped",
+          current_turn_id: null,
+          attention: null,
+          last_event_at: "2026-10-11T09:00:00.000Z",
+        }),
+      [`GET /v1/sessions/${SESSION_ID}/pending-requests`]: () =>
+        json(200, { answerable: true, items: [] }),
+    });
+    const record = await openSteps("활동", "기록");
+    const first = await waitFor(() => {
+      const row = record.querySelector<HTMLElement>(
+        "[data-slot=session-record-row]",
+      );
+      expect(row).toBeTruthy();
+      return row as HTMLElement;
+    });
+    expect(first.querySelector("[data-slot=badge]")?.textContent).toBe("세션");
+    expect(first.textContent).toContain("끝남");
+  });
+
+  test("a step row holds its step, state and time only", async () => {
     renderAt(`/sessions/${SESSION_ID}`, {
       ...waitingOnTwo,
       [`GET /v1/sessions/${SESSION_ID}/turns`]: () =>
@@ -7547,14 +7620,16 @@ describe("session steps", () => {
       .filter((row) => row.hasAttribute("data-state"));
     expect(rows).toHaveLength(2);
     const [ended, waiting] = rows as [HTMLElement, HTMLElement];
-    expect(ended.textContent).toContain("토큰 48k · 앞부분 요약함");
-    expect(ended.textContent).toContain("총 35초 · 가장 긴 단계: 모델 18초");
-    expect(ended.querySelector("[data-slot=turn-timing-bar]") === null).toBe(
-      false,
-    );
-    // Nothing to press: the figures are not folded away.
+    // One line: the step, its state and when; the figures are not there.
+    for (const row of [ended, waiting]) {
+      expect(row.children).toHaveLength(1);
+      expect(row.textContent).not.toContain("토큰");
+      expect(row.querySelector("[data-slot=turn-timing-bar]")).toBeNull();
+      expect(row.querySelector("time")).toBeTruthy();
+    }
+    expect(ended.textContent).not.toContain("총 35초");
+    expect(ended.textContent).toContain("마침");
     expect(within(ended).queryAllByRole("button")).toEqual([]);
-    expect(waiting.textContent).not.toContain("토큰");
   });
 
   test.each([
@@ -7725,7 +7800,7 @@ describe("session steps", () => {
     expect(list.textContent).not.toContain("승인을 기다리는 도구");
   });
 
-  test("an ended step says the time it took, from its start to its end", async () => {
+  test("an ended step says when it ended", async () => {
     renderAt(`/sessions/${SESSION_ID}`, {
       ...detailRoutes,
       [`GET /v1/sessions/${SESSION_ID}`]: () =>
@@ -7763,15 +7838,14 @@ describe("session steps", () => {
     const [recorded, older] = within(list)
       .getAllByRole("listitem")
       .filter((row) => row.hasAttribute("data-state"));
-    // Whole minutes on the row's own line, as every duration on the screen;
-    // the parts' split stands under it in seconds.
-    expect(recorded?.firstElementChild?.textContent).toBe(
-      "1단계: 지시 1마침2분",
+    // When it ended, as a clock time; how long it took is not on the row.
+    expect(recorded?.querySelector("time")?.getAttribute("datetime")).toBe(
+      "2026-10-11T08:16:16.000Z",
     );
-    expect(recorded?.textContent).toContain(
-      "총 2분 14초 · 가장 긴 단계: 도구 1분 30초",
+    expect(older?.querySelector("time")?.getAttribute("datetime")).toBe(
+      "2026-10-11T08:14:47.000Z",
     );
-    expect(older?.textContent).toBe("2단계: 지시 2마침1분 미만");
+    expect(recorded?.textContent).not.toMatch(/분|초/);
   });
 
   test("says the viewer's input is needed and takes the keyboard to the requests", async () => {

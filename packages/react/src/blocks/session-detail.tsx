@@ -88,6 +88,7 @@ import {
   SessionProgress,
   SessionStepList,
 } from "./session-progress.tsx";
+import { SessionRecord } from "./session-record.tsx";
 import { readSessionSteps, readsDisagree } from "./session-steps.ts";
 import { useBlockText } from "./text.ts";
 import { SessionContextMeter } from "./turn-figures.tsx";
@@ -555,7 +556,6 @@ export function SessionDetail({
           <SessionStepList
             session={detail}
             steps={steps}
-            now={now}
             cutOffAction={(step) =>
               continueTurn(step.turn.turn_id, t("session.steps.continue"))
             }
@@ -577,6 +577,19 @@ export function SessionDetail({
           now={now}
           held={<CheckpointHeld session={detail} />}
         />
+        {/* Drawn while its tab shows only: it repeats the chat's lines,
+            and holds nothing a switch could lose. */}
+        {current === "activity" ? (
+          <SessionRecord
+            key={`record:${detail.id}`}
+            session={detail}
+            events={events.events}
+            turns={turns.data?.items}
+            requests={pending.data?.items}
+            egressDenials={egressDenials}
+            now={now}
+          />
+        ) : null}
       </TabsContent>
       <TabsContent
         {...tabPanel("info")}
