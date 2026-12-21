@@ -344,6 +344,10 @@ function usePhoneHead(
   if (/^\/more\/settings\/?$/.test(pathname)) {
     return { title: t("nav.workspaceSettings"), own: true, back: "/more" };
   }
+  // The teams page is no row of the nav; the phone reaches it from "More".
+  if (/^\/teams\/?$/.test(pathname)) {
+    return { title: t("teams.directory.title"), own: true, back: "/more" };
+  }
   const work = groups[0];
   // The settings come first: the admin side's "Workspace settings" row and the
   // settings' "General" share an address, and the line says the page's own

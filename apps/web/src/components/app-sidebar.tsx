@@ -59,7 +59,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { myTeamsQuery } from "../api/queries.ts";
+import { myTeamsQuery, teamsQuery } from "../api/queries.ts";
 import { useCan, useHasPermission, useMe, useRole } from "../auth/guard.tsx";
 import { docsSiteUrl } from "../docs-site.ts";
 import {
@@ -88,6 +88,7 @@ type NavPath =
   | "/sessions"
   | "/agents"
   | "/dm"
+  | "/teams"
   | "/operations"
   | "/achievements"
   | "/members"
@@ -736,6 +737,7 @@ function MenuTeams({ onFollow }: { readonly onFollow: () => void }) {
   const { client } = useWerft();
   const captionId = useId();
   const mine = useQuery(myTeamsQuery(client)).data?.items;
+  const teams = useQuery(teamsQuery(client)).data?.items;
   const { shown, more } = menuTeams(mine ?? []);
   const link = {
     role: "menuitem",
@@ -784,6 +786,12 @@ function MenuTeams({ onFollow }: { readonly onFollow: () => void }) {
         <Link to="/teams" {...link}>
           <ListIcon strokeWidth={2} className={MENU_ICON} />
           {t("teams.menu.all")}
+          {teams ? (
+            <Text as="span" variant="meta" className="ml-auto tabular-nums">
+              <span className="sr-only"> · </span>
+              {teams.length}
+            </Text>
+          ) : null}
         </Link>
       </MenuItem>
     </div>
