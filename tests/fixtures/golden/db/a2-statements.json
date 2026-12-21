@@ -140,7 +140,10 @@
     "SELECT pg_notify($1, payload) FROM unnest(ARRAY[$2]::text[]) AS payload"
   ],
   "channelSessionPlaces": [
-    "SELECT DISTINCT l.workspace_id, l.agent_id, l.installation_id, i.team_id, l.channel_id FROM session_links l JOIN surface_bindings b ON b.id = l.surface_binding_id JOIN slack_installations i ON i.id = l.installation_id WHERE l.session_id IS NOT NULL AND b.surface_kind IN ('public_channel', 'private_channel') AND l.workspace_id = $1::uuid ORDER BY l.workspace_id, l.agent_id, l.channel_id, l.installation_id"
+    "SELECT DISTINCT l.workspace_id, l.agent_id, l.installation_id, i.team_id, l.channel_id, k.checked_at FROM session_links l JOIN surface_bindings b ON b.id = l.surface_binding_id JOIN slack_installations i ON i.id = l.installation_id LEFT JOIN slack_channel_kind_checks k ON k.installation_id = l.installation_id AND k.agent_id = l.agent_id AND k.channel_id = l.channel_id WHERE l.session_id IS NOT NULL AND b.surface_kind IN ('public_channel', 'private_channel') AND l.workspace_id = $1::uuid ORDER BY k.checked_at NULLS FIRST, l.workspace_id, l.agent_id, l.channel_id, l.installation_id"
+  ],
+  "markChannelKindChecked": [
+    "INSERT INTO slack_channel_kind_checks (installation_id, agent_id, channel_id, checked_at) VALUES ($1::uuid, $2::uuid, $3, now()) ON CONFLICT (installation_id, agent_id, channel_id) DO UPDATE SET checked_at = now()"
   ],
   "channelBindingKind": [
     "SELECT b.surface_kind FROM surface_bindings b JOIN slack_installations i ON i.id = b.installation_id WHERE b.workspace_id = $1::uuid AND i.team_id = $2 AND b.external_surface_id = $3 AND b.surface_kind IS NOT NULL ORDER BY (b.revoked_at IS NULL) DESC, (b.surface_kind = 'private_channel') DESC, b.updated_at DESC, b.id DESC LIMIT 1"

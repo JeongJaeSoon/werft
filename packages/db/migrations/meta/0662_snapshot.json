@@ -1,5 +1,5 @@
 {
-  "id": "18660b5d-ef32-4b75-bf1c-d822e6fbd76a",
+  "id": "6eabcd09-bc9b-454a-b92e-1817583d9d05",
   "prevId": "37dbc7ce-49ab-4399-976b-e8d7f0086f51",
   "version": "7",
   "dialect": "postgresql",
@@ -26361,28 +26361,6 @@
           "concurrently": false,
           "method": "btree",
           "with": {}
-        },
-        "launch_plans_agent_highest_idx": {
-          "name": "launch_plans_agent_highest_idx",
-          "columns": [
-            {
-              "expression": "agent_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "created_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "where": "\"launch_plans\".\"runtime\" = 'highest'",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
         }
       },
       "foreignKeys": {
@@ -27926,6 +27904,48 @@
       },
       "isRLSEnabled": false
     },
+    "public.slack_channel_kind_checks": {
+      "name": "slack_channel_kind_checks",
+      "schema": "",
+      "columns": {
+        "installation_id": {
+          "name": "installation_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "agent_id": {
+          "name": "agent_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "channel_id": {
+          "name": "channel_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "checked_at": {
+          "name": "checked_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {
+        "slack_channel_kind_checks_pk": {
+          "name": "slack_channel_kind_checks_pk",
+          "columns": ["installation_id", "agent_id", "channel_id"]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
     "public.slack_channel_lifecycle": {
       "name": "slack_channel_lifecycle",
       "schema": "",
@@ -29205,7 +29225,7 @@
         },
         "slack_outbox_kind_check": {
           "name": "slack_outbox_kind_check",
-          "value": "\"slack_outbox\".\"kind\" IN ('instruction', 'reply', 'notice', 'failure_notice', 'input_notice', 'welcome', 'action_notice', 'model_notice', 'input_mirror', 'channel_notice', 'progress', 'reaction', 'conversation_reply', 'emergency_stop_notice', 'approval_dm', 'task_proposal', 'routine_notice', 'channel_introduction', 'publish_notice', 'agent_admin_dm')"
+          "value": "\"slack_outbox\".\"kind\" IN ('instruction', 'reply', 'notice', 'failure_notice', 'input_notice', 'welcome', 'action_notice', 'model_notice', 'input_mirror', 'channel_notice', 'progress', 'reaction', 'conversation_reply', 'emergency_stop_notice', 'approval_dm', 'task_proposal', 'routine_notice', 'channel_introduction', 'publish_notice')"
         },
         "slack_outbox_conversation_reply_check": {
           "name": "slack_outbox_conversation_reply_check",
@@ -29221,7 +29241,7 @@
         },
         "slack_outbox_channel_check": {
           "name": "slack_outbox_channel_check",
-          "value": "\"slack_outbox\".\"channel_id\" !~ '^[UW]' OR \"slack_outbox\".\"kind\" IN ('model_notice', 'approval_dm', 'agent_admin_dm')"
+          "value": "\"slack_outbox\".\"channel_id\" !~ '^[UW]' OR \"slack_outbox\".\"kind\" IN ('model_notice', 'approval_dm')"
         },
         "slack_outbox_user_check": {
           "name": "slack_outbox_user_check",

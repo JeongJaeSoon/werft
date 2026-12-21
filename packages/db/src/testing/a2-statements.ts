@@ -76,6 +76,7 @@ import {
   channelSessionPlaces,
   channelSessions,
   lockChannelSessions,
+  markChannelKindChecked,
   moveChannelSessionScope,
   narrowLinkedSession,
   readChannelScopePlan,
@@ -478,6 +479,7 @@ export async function a2Statements(
   await path("channelSessionPlaces", () =>
     channelSessionPlaces(db, { workspaceId: ws }),
   );
+  await path("markChannelKindChecked", () => markChannelKindChecked(db, place));
   await path("channelBindingKind", () => channelBindingKind(db, place));
   await path("channelSessions", () => channelSessions(db, place));
   await path("lockChannelSessions", () =>

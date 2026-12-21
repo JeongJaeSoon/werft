@@ -273,6 +273,7 @@ describe("database schema", () => {
       "skill_repositories",
       "skill_repository_skills",
       "slack_apps",
+      "slack_channel_kind_checks",
       "slack_channel_lifecycle",
       "slack_channel_member_cache",
       "slack_config_tokens",

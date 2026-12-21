@@ -155,6 +155,10 @@ import {
   slackChannelIntroductionStep,
   slackChannelIntroductions,
 } from "./channel-introductions.ts";
+import {
+  slackChannelKindCheck,
+  slackChannelKindCheckStep,
+} from "./channel-kind-check.ts";
 import { slackFollowUpStep, slackFollowUpWakes } from "./follow-up-wakes.ts";
 import {
   slackPublishNoticeStep,
@@ -1079,6 +1083,18 @@ export async function main(
           ...send,
           logger,
         })({ limit: settings.batchSize }),
+      logger,
+    );
+    // Before the outbox, so a line a changed channel writes goes out now.
+    await slackChannelKindCheckStep(
+      slackChannelKindCheck({
+        db,
+        secretKey,
+        config,
+        apiUrl: slackApiUrlFrom(environment),
+        ...send,
+        logger,
+      }),
       logger,
     );
     // A routines' step that fails is logged and leaves the answers their pass.
