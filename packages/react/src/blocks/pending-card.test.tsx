@@ -29,7 +29,10 @@ const permission = (created_at: string): PendingRequest => ({
   expires_at: "2099-01-01T00:00:00.000Z",
 });
 
-const question = (multi_select: boolean): PendingRequest => ({
+const question = (
+  multi_select: boolean,
+  allow_free_text = false,
+): PendingRequest => ({
   request_id: "req_q",
   turn_id: "1",
   attempt_id: "att_1",
@@ -41,7 +44,7 @@ const question = (multi_select: boolean): PendingRequest => ({
       question_id: "q1",
       prompt: "Which branch?",
       multi_select,
-      allow_free_text: false,
+      allow_free_text,
       options: [
         { option_id: "dev", label: "dev" },
         { option_id: "main", label: "main" },
@@ -202,6 +205,24 @@ describe("a question with options", () => {
     const { view } = show([question(true)]);
     expect(view.queryByRole("button", { name: "dev" })).toBeNull();
     expect(view.container.querySelector("form")).not.toBeNull();
+  });
+
+  test("the spinner is on the send button when a typed answer is on its way", async () => {
+    const { view } = show([question(false, true)]);
+    fireEvent.click(view.getByRole("button", { name: "Write an answer" }));
+    fireEvent.change(view.getByRole("textbox"), { target: { value: "hi" } });
+    fireEvent.submit(view.container.querySelector("form") as HTMLElement);
+    await settle();
+    expect(
+      view
+        .getByRole("button", { name: "Send answer" })
+        .querySelector('[data-slot="busy"]'),
+    ).not.toBeNull();
+    expect(
+      view
+        .getByRole("button", { name: "dev" })
+        .querySelector('[data-slot="busy"]'),
+    ).toBeNull();
   });
 
   test("the spinner is on the option that was pressed", async () => {
