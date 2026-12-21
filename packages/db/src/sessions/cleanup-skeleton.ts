@@ -255,6 +255,8 @@ export const TURN_SKELETON = {
   caller_limit_digest: NULLED,
   sources: NULLED,
   memory_access: "keep",
+  // A purged session takes no next turn to compare it with.
+  agents_md_digest: NULLED,
   prepended_turn: "keep",
   prepend_skip_reason: "keep",
   first_reply_at: "keep",
