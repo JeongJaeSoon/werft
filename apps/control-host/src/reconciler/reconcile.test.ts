@@ -126,8 +126,8 @@ describe("reconciler run", () => {
         failed: 7,
       }),
       purgeSlackUninstalls: async () => ({
-        finished: 0,
-        waiting: 0,
+        finished: 2,
+        waiting: 1,
         failed: 0,
       }),
       reconcileOwnership: async (options) => {
@@ -312,6 +312,11 @@ describe("reconciler run", () => {
           waiting_count: 6,
           failed_count: 7,
         },
+      }),
+      expect.objectContaining({
+        level: "info",
+        message: "Removed Slack installs purged",
+        fields: { finished_count: 2, waiting_count: 1, failed_count: 0 },
       }),
       expect.objectContaining({
         level: "info",
