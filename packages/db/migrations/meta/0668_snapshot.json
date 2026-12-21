@@ -1,5 +1,5 @@
 {
-  "id": "dff8106a-18ec-4915-8ce5-07b780ddddb0",
+  "id": "04766acd-8331-4e0f-b1ed-40f60dca611f",
   "prevId": "bb358361-a500-4444-a89c-0b0923fbf985",
   "version": "7",
   "dialect": "postgresql",
@@ -1094,6 +1094,18 @@
         },
         "justification": {
           "name": "justification",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "justification_category": {
+          "name": "justification_category",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "justification_reference": {
+          "name": "justification_reference",
           "type": "text",
           "primaryKey": false,
           "notNull": false
@@ -5358,13 +5370,6 @@
           "primaryKey": false,
           "notNull": true,
           "default": true
-        },
-        "web_search_off": {
-          "name": "web_search_off",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
         },
         "memory_access": {
           "name": "memory_access",
@@ -24267,7 +24272,7 @@
       "checkConstraints": {
         "egress_denials_reason_check": {
           "name": "egress_denials_reason_check",
-          "value": "(\"egress_denials\".\"reason\" IS NULL OR \"egress_denials\".\"reason\" IN ('blocked', 'method', 'path', 'traversal', 'rule_error', 'websocket', 'tls_handshake_failed', 'web_search_off')) AND (\"egress_denials\".\"method\" IS NULL OR \"egress_denials\".\"method\" ~ '^[A-Za-z]{1,32}$') AND (\"egress_denials\".\"hint\" IS NULL OR \"egress_denials\".\"hint\" IN ('git_fetch'))"
+          "value": "(\"egress_denials\".\"reason\" IS NULL OR \"egress_denials\".\"reason\" IN ('blocked', 'method', 'path', 'traversal', 'rule_error', 'websocket', 'tls_handshake_failed')) AND (\"egress_denials\".\"method\" IS NULL OR \"egress_denials\".\"method\" ~ '^[A-Za-z]{1,32}$') AND (\"egress_denials\".\"hint\" IS NULL OR \"egress_denials\".\"hint\" IN ('git_fetch'))"
         },
         "egress_denials_port_check": {
           "name": "egress_denials_port_check",
