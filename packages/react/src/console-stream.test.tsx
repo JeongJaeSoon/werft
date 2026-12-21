@@ -8,7 +8,13 @@ import {
   createApiClient,
 } from "@werft-ai/client";
 import type { ConsoleSessionChange } from "@werft-ai/contracts";
-import { queryKeysOf, queryScopeFilter, withQueryScope } from "@werft-ai/core";
+import {
+  queryKeys,
+  queryKeysOf,
+  queryScopeFilter,
+  scopedKey,
+  withQueryScope,
+} from "@werft-ai/core";
 import { setupDom } from "@werft-ai/ui/test-support/dom";
 import type { ReactNode } from "react";
 import {
@@ -356,6 +362,16 @@ describe("useConsoleStream", () => {
       ).toBe(true);
       expect(CONSOLE_COVER_MS).toBe(60_000);
 
+      const effective = scopedKey(
+        client,
+        "permissions",
+        "effective",
+        2,
+        randomUUID(),
+      );
+      const other = [{ ...SCOPE, workspace: "w-2" }, "permissions"];
+      for (const key of [queryKeys.me, effective, other])
+        queryClient.setQueryData(key, {});
       push(": connected\n\n");
       push(
         `event: sessions\ndata: ${JSON.stringify({ items: [answered(first)] })}\n\n`,
@@ -369,6 +385,13 @@ describe("useConsoleStream", () => {
           ).items,
         ).toHaveLength(4),
       );
+      expect(queryClient.getQueryState(effective)?.isInvalidated).toBe(false);
+      push("event: resync\ndata: {}\n\n");
+      await waitFor(() =>
+        expect(queryClient.getQueryState(effective)?.isInvalidated).toBe(true),
+      );
+      expect(queryClient.getQueryState(queryKeys.me)?.isInvalidated).toBe(true);
+      expect(queryClient.getQueryState(other)?.isInvalidated).toBe(false);
     } finally {
       unmount();
       intervals.mockRestore();
