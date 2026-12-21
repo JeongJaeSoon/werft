@@ -29201,6 +29201,21 @@
           "method": "btree",
           "with": {}
         },
+        "slack_outbox_installation_idx": {
+          "name": "slack_outbox_installation_idx",
+          "columns": [
+            {
+              "expression": "installation_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
         "slack_outbox_input_idx": {
           "name": "slack_outbox_input_idx",
           "columns": [

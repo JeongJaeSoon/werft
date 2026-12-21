@@ -5,20 +5,33 @@ import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
+import { createPostgresSlackInstallStore } from "./slack-install-states.ts";
+import {
+  registerSlackInstallation,
+  verifySlackInstallation,
+} from "./slack-installations.ts";
 import { createPostgresSlackOutboxStore } from "./slack-outbox.ts";
+import { createPostgresSlackUninstallPurge } from "./slack-uninstall-purge.ts";
 
 let client: PGlite;
 let db: Database;
+
+const WORKSPACE = randomUUID();
+const REMOVED = { workspaceId: WORKSPACE, appId: "A0REMOVED", teamId: "T0ONE" };
+const KEPT = { workspaceId: WORKSPACE, appId: "A0KEPT", teamId: "T0ONE" };
 
 beforeAll(async () => {
   client = await migratedPGlite();
   // The rows the outbox rows name are not what is under test.
   await client.exec("SET session_replication_role = replica");
-  // A replica session skips an ordinary trigger.
-  await client.exec(
-    "ALTER TABLE slack_outbox ENABLE ALWAYS TRIGGER slack_outbox_empty_sent_body",
-  );
   db = drizzle(client, { schema }) as unknown as Database;
+  for (const key of [REMOVED, KEPT]) {
+    await registerSlackInstallation(db, key);
+    await verifySlackInstallation(db, { ...key, botUserId: "U0BOT" });
+  }
+  await client.exec(
+    "UPDATE slack_installations SET verified_at = now() - interval '1 hour'",
+  );
 }, 60_000);
 
 afterAll(async () => {
@@ -32,85 +45,81 @@ const BODY = {
 };
 const EMPTIED = { text: "", locale: "ko" };
 
-async function row(kind: string, status: string) {
+async function row(appId: string, kind: string, status: string, ts = "1.1") {
   const id = randomUUID();
   const proposal = kind === "task_proposal";
   await client.query(
     `INSERT INTO slack_outbox (id, workspace_id, agent_id, slack_app_id, installation_id, kind, channel_id, thread_ts, body, dedupe_key, status, slack_ts, conversation_turn_id)
-     VALUES ($1, $2, $2, $2, $2, $3, 'C0ONE', $7, $4, $5, $6, '1.1', $8)`,
+     SELECT $1, $2, $2, $2, i.id, $3, 'C0ONE', $7, $4, $5, $6, $10, $8
+     FROM slack_installations i WHERE i.app_id = $9`,
     [
       id,
-      randomUUID(),
+      WORKSPACE,
       kind,
       JSON.stringify(BODY),
       randomUUID(),
       status,
       proposal ? "1.0" : "",
       proposal ? randomUUID() : null,
+      appId,
+      ts,
     ],
   );
   return id;
 }
 
-const read = async (id: string) =>
+const bodyOf = async (id: string) =>
   (
-    await client.query<{ body: unknown; channel_id: string; slack_ts: string }>(
-      "SELECT body, channel_id, slack_ts FROM slack_outbox WHERE id = $1",
+    await client.query<{ body: unknown }>(
+      "SELECT body FROM slack_outbox WHERE id = $1",
       [id],
     )
-  ).rows[0];
-
-const set = (id: string, assignment: string) =>
-  client.query(`UPDATE slack_outbox SET ${assignment} WHERE id = $1`, [id]);
+  ).rows[0]?.body;
 
 describe("the body of an outbox row", () => {
-  test("goes once the message is sent, and its place stays", async () => {
-    const id = await row("reply", "pending");
-    expect((await read(id))?.body).toEqual(BODY);
-    await set(id, "status = 'sent'");
-    expect(await read(id)).toEqual({
-      body: EMPTIED,
-      channel_id: "C0ONE",
-      slack_ts: "1.1",
-    });
-  });
-
-  test.each(["uncertain", "failed"])("stays while the row is %s", async (s) => {
-    const id = await row("reply", s);
-    expect((await read(id))?.body).toEqual(BODY);
-  });
-
-  test("stays on a posted card until its redraws are over", async () => {
-    const id = await row("input_notice", "sent");
-    expect((await read(id))?.body).toEqual(BODY);
-    await set(
-      id,
-      "settle_state = 'settled', settle_uncertain_latest_at = now()",
+  test("stays once the message is sent, as before an install is removed", async () => {
+    const id = await row(KEPT.appId, "reply", "pending");
+    await client.query(
+      "UPDATE slack_outbox SET status = 'sent' WHERE id = $1",
+      [id],
     );
-    expect((await read(id))?.body).toEqual(BODY);
-    await set(id, "settle_uncertain_latest_at = NULL");
-    expect((await read(id))?.body).toEqual(EMPTIED);
+    expect(await bodyOf(id)).toEqual(BODY);
   });
 
-  test("goes from a card given up, and no redraw takes it again", async () => {
-    const given = await row("task_proposal", "sent");
-    await set(given, "settle_state = 'abandoned'");
-    expect((await read(given))?.body).toEqual(EMPTIED);
+  test("goes, whatever its state, with the removed install's, and no other's", async () => {
+    const mine = [
+      await row(REMOVED.appId, "reply", "sent"),
+      await row(REMOVED.appId, "reply", "failed"),
+      await row(REMOVED.appId, "input_notice", "sent", "2.2"),
+    ];
+    const others = [
+      await row(KEPT.appId, "reply", "sent"),
+      await row(KEPT.appId, "reply", "uncertain"),
+      await row(KEPT.appId, "input_notice", "sent"),
+    ];
+    expect(
+      await createPostgresSlackInstallStore(db).revokeInstallation(REMOVED),
+    ).toBe("revoked");
+    const run = await createPostgresSlackUninstallPurge(db).run(
+      new Date(Date.now() + 40 * 86_400_000),
+      (error) => {
+        throw error;
+      },
+    );
+    expect(run).toEqual({ finished: 1, waiting: 0, failed: 0 });
+    for (const id of mine) expect(await bodyOf(id)).toEqual(EMPTIED);
+    for (const id of others) expect(await bodyOf(id)).toEqual(BODY);
+  });
 
-    const done = await row("input_notice", "sent");
-    await set(done, "settle_state = 'settled'");
+  test("of a removed install's card is not drawn again", async () => {
     const cards = createPostgresSlackOutboxStore(db).cards;
     if (cards === undefined) throw new Error("no card store");
+    // The removed install's card is at 2.2, another install's at 1.1.
     expect(
-      await cards.markDueAt({ channelId: "C0ONE", messageTs: "1.1" }),
+      await cards.markDueAt({ channelId: "C0ONE", messageTs: "2.2" }),
     ).toBe(false);
     expect(
-      (
-        await client.query(
-          "SELECT 1 FROM slack_outbox WHERE id = $1 AND settle_state = 'due'",
-          [done],
-        )
-      ).rows,
-    ).toEqual([]);
+      await cards.markDueAt({ channelId: "C0ONE", messageTs: "1.1" }),
+    ).toBe(true);
   });
 });
