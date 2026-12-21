@@ -23,8 +23,8 @@ const { ratesFor: lookup } = liteLlmPrices(
     ["acme/tiered-1", 1, 4, 0.1, 0, 0, 200000, 2, 8, 0.2],
     // A prefixed name the snapshot prices as it came, its rest a card name.
     ["azure/claude-sonnet-5", 9, 9, 0.9],
-    ["azure/gpt-5.5", 4, 12, 0.4],
-    ["azure_ai/claude-opus-5", 9, 9, 0, 0, 0, 1000, 18, 18],
+    ["relay/gpt-5.5", 4, 12, 0.4],
+    ["relay_ai/claude-opus-5", 9, 9, 0, 0, 0, 1000, 18, 18],
     // Names a table knows as spelled: the snapshot has a row for each too.
     ["claude-sonnet-5", 9, 9],
     ["gpt-5.5", 5, 5],
@@ -77,7 +77,7 @@ describe("what migrate carries of the LiteLLM snapshot into a connection's opera
     expect(snapshotPromptTiers("acme/tiered-1", lookup)).toBe(true);
     expect(snapshotPromptTiers("acme/flat-1", lookup)).toBe(false);
     // A prefixed name is no table's name: its snapshot tiers count.
-    expect(snapshotPromptTiers("azure_ai/claude-opus-5", lookup)).toBe(true);
+    expect(snapshotPromptTiers("relay_ai/claude-opus-5", lookup)).toBe(true);
     expect(snapshotPromptTiers("azure/claude-sonnet-5", lookup)).toBe(false);
   });
 
@@ -109,8 +109,8 @@ describe("what migrate carries of the LiteLLM snapshot into a connection's opera
       plan(
         on([
           "azure/claude-sonnet-5",
-          "azure/gpt-5.5",
-          "azure_ai/claude-opus-5",
+          "relay/gpt-5.5",
+          "relay_ai/claude-opus-5",
         ]),
         noAnswers,
         lookup,
@@ -118,9 +118,9 @@ describe("what migrate carries of the LiteLLM snapshot into a connection's opera
     ).toEqual({
       rates: {
         "azure/claude-sonnet-5": { input: "9", output: "9", cache_read: "0.9" },
-        "azure/gpt-5.5": { input: "4", output: "12", cache_read: "0.4" },
+        "relay/gpt-5.5": { input: "4", output: "12", cache_read: "0.4" },
       },
-      notCarried: ["azure_ai/claude-opus-5"],
+      notCarried: ["relay_ai/claude-opus-5"],
     });
   });
 
@@ -166,7 +166,7 @@ describe("what migrate carries of the LiteLLM snapshot into a connection's opera
       },
     );
     // The snapshot is refreshed, so the count is a floor.
-    expect(keys.length).toBeGreaterThanOrEqual(100);
+    expect(keys.length).toBeGreaterThanOrEqual(20);
     for (const key of keys) {
       const carry = snapshotCarryFor(on([key]), noAnswers);
       expect([

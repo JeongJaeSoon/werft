@@ -37,7 +37,7 @@ const PARTS = [
 const cardSchema = z
   .strictObject({
     source: z.array(https).min(1),
-    boundarySource: https.optional(),
+    boundarySource: z.union([https, z.array(https).min(1)]).optional(),
     checked: z.iso.date(),
     until: z.iso.date().optional(),
     /** A record of how the rates were read; nothing shows it. */
@@ -107,10 +107,18 @@ export const ge = (boundary: number, ...parts: Parts): Tier => ({
 
 const CHECKED = "2026-12-16";
 
-type Shared = Pick<TieredCard, "source"> &
-  Partial<Pick<TieredCard, "boundarySource" | "until" | "note">>;
+/** The pages both files of rows cite. */
+export const AZURE_GPT5 =
+  "https://prices.azure.com/api/retail/prices?$filter=serviceName%20eq%20%27Foundry%20Models%27%20and%20productName%20eq%20%27Azure%20OpenAI%20GPT5%27";
+export const OPENAI = "https://developers.openai.com/api/docs/pricing";
 
-/** Cards read from the same pages, each a base and its tiers, shortest first. */
+type Shared = Pick<TieredCard, "source"> &
+  Partial<Pick<TieredCard, "boundarySource" | "checked" | "until" | "note">>;
+
+/**
+ * Cards read from the same pages, each a base and its tiers, shortest first.
+ * `checked` is the day of the rates' page where it is not `CHECKED`.
+ */
 export function cards(
   shared: Shared,
   byName: Readonly<Record<string, [TieredRates, ...Tier[]]>>,
@@ -118,7 +126,7 @@ export function cards(
   return Object.fromEntries(
     Object.entries(byName).map(([name, [rates, ...tiers]]) => [
       name,
-      { ...shared, checked: CHECKED, base: rates, tiers },
+      { checked: CHECKED, ...shared, base: rates, tiers },
     ]),
   );
 }

@@ -17,8 +17,9 @@
  * gives no rate for is left out and charged from the input rate, as the
  * snapshot's empty parts are. `boundarySource`: where the page gives both
  * tiers' rates but not the length between them, the model maker's own page
- * that gives it. `until`: the last day a promotional price is listed for;
- * past it the card prices nothing, so a call is not charged the promotion.
+ * that gives it, with the route's own page that says it uses the maker's
+ * length where there is one. `until`: the last day a promotional price is
+ * listed for; past it the card prices nothing, so a call is not charged the promotion.
  *
  * The cards are checked against `cardsSchema` when the module loads, so a
  * typo that would undercharge (a zero input or output rate, a tier cheaper
@@ -26,11 +27,14 @@
  * the bill.
  */
 
+import { TIERED_ROUTE_CARDS } from "./model-prices-tiered-routes.ts";
 import {
+  AZURE_GPT5,
   base,
   cards,
   ge,
   gt,
+  OPENAI,
   type TieredCard,
   type TieredRates,
   tieredCardsSchema,
@@ -44,8 +48,6 @@ const AWS_PRICE_LIST =
   "https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonBedrockFoundationModels/current/us-east-1/index.json";
 const AWS_PRICE_LIST_MUMBAI =
   "https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonBedrockFoundationModels/current/ap-south-1/index.json";
-const AZURE_GPT5 =
-  "https://prices.azure.com/api/retail/prices?$filter=serviceName%20eq%20%27Foundry%20Models%27%20and%20productName%20eq%20%27Azure%20OpenAI%20GPT5%27";
 const AZURE_GROK =
   "https://prices.azure.com/api/retail/prices?$filter=contains(meterName,'Grok') or contains(productName,'Grok')";
 const BEDROCK = "https://aws.amazon.com/bedrock/pricing/";
@@ -62,7 +64,6 @@ const META = "https://dev.meta.ai/products/meta-model-api";
 const MINIMAX = "https://platform.minimax.io/docs/guides/pricing-paygo";
 const MODEL_GARDEN =
   "https://cloud.google.com/model-garden/partner-models/pricing";
-const OPENAI = "https://developers.openai.com/api/docs/pricing";
 const OPENAI_MODELS = "https://developers.openai.com/api/docs/models/";
 const OPENROUTER = "https://openrouter.ai/api/v1/models";
 const OPENROUTER_PAGES = "https://openrouter.ai/";
@@ -1144,6 +1145,7 @@ export const TIERED_CARDS: Readonly<Record<string, TieredCard>> =
         "xai/grok-4.7-latest": [base(2, 6, 0.5), ge(200_000, 4, 12, 1)],
       },
     ),
+    ...TIERED_ROUTE_CARDS,
   });
 
 function utcToday(): string {

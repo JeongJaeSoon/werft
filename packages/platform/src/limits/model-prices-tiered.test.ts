@@ -139,10 +139,23 @@ describe("the tiered table's lookup", () => {
       { ...one, source: ["http://example.com/pricing"] },
       // No tier at all.
       { ...one, tiers: [] },
+      // A boundary source that cites nothing, or not over https.
+      { ...one, boundarySource: [] },
+      { ...one, boundarySource: ["http://example.com/pricing"] },
     ];
     for (const card of refused) {
       expect(() => tieredPrices({ "acme/bad-1": card })).toThrow();
     }
+  });
+
+  test("a boundary source may be one page or the pages that together give the length", () => {
+    const one = FIXTURE["acme/past-1"] as TieredCard;
+    expect(() =>
+      tieredPrices({
+        "acme/one-page-1": { ...one, boundarySource: PAGE },
+        "acme/two-pages-1": { ...one, boundarySource: [PAGE, `${PAGE}/more`] },
+      }),
+    ).not.toThrow();
   });
 });
 
@@ -202,6 +215,22 @@ describe("a call on a route the tiered table names", () => {
         cacheCreationInputTokens: 100_000,
       }),
     ).toEqual({ costUsd: 3 + 3.75, pricedBy: "table" });
+  });
+
+  test("azure/gpt-5.6-sol pays its long rates one token past 272K, cache writes at Azure's rate", () => {
+    const at = (inputTokens: number, cacheCreationInputTokens = 0) =>
+      priceProviderUsage({
+        ...nothing,
+        model: "azure/gpt-5.6-sol",
+        inputTokens,
+        cacheCreationInputTokens,
+        outputTokens: 1_000_000,
+      });
+    // $4 in, $5 a write, $20 out to 272K; $8, $10, $30 past it.
+    expect(at(100_000, 100_000).costUsd).toBeCloseTo(0.4 + 0.5 + 20, 9);
+    expect(at(272_000).pricedBy).toBe("table");
+    expect(at(272_000).costUsd).toBeCloseTo(1.088 + 20, 9);
+    expect(at(272_001).costUsd).toBeCloseTo(2.176008 + 30, 9);
   });
 
   test("a gateway's prefix before the route's name is stripped once", () => {
@@ -270,7 +299,7 @@ describe("a call on a route the tiered table names", () => {
   });
 });
 
-describe("the tiered table as read from the pages on 2026-12-16", () => {
+describe("the tiered table as read from the pages on 2026-12-16 and 2026-12-18", () => {
   test("has every row at the rates of the confirmed csv, none at the snapshot's", () => {
     const part = (rate: number | undefined) =>
       rate === undefined ? "" : String(rate);
@@ -309,12 +338,12 @@ describe("the tiered table as read from the pages on 2026-12-16", () => {
       .trim()
       .split("\n")
       .slice(1);
-    expect(expected.length).toBe(452);
+    expect(expected.length).toBe(584);
     expect(actual.sort()).toEqual(expected.sort());
   });
 
   test("names the confirmed routes, each with its page and day", () => {
-    expect(Object.keys(TIERED_CARDS).length).toBe(224);
+    expect(Object.keys(TIERED_CARDS).length).toBe(290);
     expect(TIERED_CARDS["xai/grok-4.7"]).toEqual({
       source: ["https://docs.grok.com/developers/models/grok-4.7"],
       checked: "2026-12-16",
@@ -405,6 +434,78 @@ describe("the tiered table as read from the pages on 2026-12-16", () => {
     });
   });
 
+  test("an Azure row's boundary is OpenAI's, which Microsoft Learn says Azure uses; both pages are cited", () => {
+    const boundarySource = [
+      "https://learn.microsoft.com/en-us/azure/foundry/foundry-models/concepts/models-sold-directly-by-azure#short-context-and-long-context",
+      "https://developers.openai.com/api/docs/pricing",
+    ];
+    const note = (zone: string) =>
+      `${zone}; the 272,000-token boundary is OpenAI's, which Microsoft Learn says Azure OpenAI uses for each model, both read on 2026-12-18`;
+    expect(TIERED_CARDS["azure/gpt-6-sol"]).toEqual({
+      source: [
+        "https://prices.azure.com/api/retail/prices?$filter=serviceName%20eq%20%27Foundry%20Models%27%20and%20productName%20eq%20%27Azure%20OpenAI%20GPT6%27",
+      ],
+      boundarySource,
+      checked: "2026-12-18",
+      note: `${note("Azure Global Standard deployment")}; a dated name takes the base model's rates, as Azure meters do not split by model version`,
+      base: { input: 2, output: 10, cacheRead: 0.2, cacheWrite: 2.5 },
+      tiers: [
+        {
+          boundary: 272_000,
+          inclusive: false,
+          input: 4,
+          output: 15,
+          cacheRead: 0.4,
+          cacheWrite: 5,
+        },
+      ],
+    });
+    // Its Data Zone rates were read on 2026-12-16, the boundary on 2026-12-18.
+    expect(TIERED_CARDS["azure/eu/gpt-5.5"]).toEqual({
+      source: [
+        "https://prices.azure.com/api/retail/prices?$filter=serviceName%20eq%20%27Foundry%20Models%27%20and%20productName%20eq%20%27Azure%20OpenAI%20GPT5%27",
+      ],
+      boundarySource,
+      checked: "2026-12-16",
+      note: `${note("Azure Data Zone EU meters")}; a dated name takes the base model's rates, as Azure meters do not split by model version`,
+      base: { input: 5.5, output: 33, cacheRead: 0.55 },
+      tiers: [
+        {
+          boundary: 272_000,
+          inclusive: false,
+          input: 11,
+          output: 49.5,
+          cacheRead: 1.1,
+        },
+      ],
+    });
+  });
+
+  test("a reseller's own page gives the boundary, and its rates are read on 2026-12-18", () => {
+    expect(TIERED_CARDS["aihubmix/gpt-5.6-terra"]).toEqual({
+      source: ["https://aihubmix.com/model/gpt-5.6-terra"],
+      checked: "2026-12-18",
+      note: "AIHubMix reseller price, the same on its model page and public models API",
+      base: { input: 2, output: 12, cacheRead: 0.2, cacheWrite: 2.5 },
+      tiers: [
+        {
+          boundary: 272_000,
+          inclusive: false,
+          input: 4,
+          output: 18,
+          cacheRead: 0.4,
+          cacheWrite: 5,
+        },
+      ],
+    });
+    expect(TIERED_CARDS["opencode_go/claude-haiku-5-5"]).toMatchObject({
+      source: ["https://opencode.ai/console/go"],
+      checked: "2026-12-18",
+      base: { input: 0.1, output: 0.5, cacheRead: 0.01, cacheWrite: 0.125 },
+      tiers: [{ boundary: 100_000, inclusive: false, input: 0.5, output: 2.5 }],
+    });
+  });
+
   test("a promotional price carries its last day and stops pricing after it", () => {
     expect(TIERED_CARDS["gpt-6-rosalind"]).toMatchObject({
       source: ["https://developers.openai.com/api/docs/pricing"],
@@ -432,9 +533,13 @@ describe("the tiered table as read from the pages on 2026-12-16", () => {
     for (const name of [
       // No page gives the APAC route's rates.
       "apac.anthropic.claude-haiku-5-5",
-      // Azure's page gives no length between its two tiers.
-      "azure/eu/gpt-5.5",
-      // Databricks' page gives none either; OpenAI's is not its own.
+      // Azure has no gpt-5.5 version dated 2026-04-23.
+      "azure/gpt-5.5-2026-04-23",
+      "azure/eu/gpt-5.5-2026-04-23",
+      // No page says Azure Government uses OpenAI's boundary.
+      "azure/us-gov/gpt-5.6-sol",
+      // Databricks' page gives no length between its tiers and does not say
+      // it uses OpenAI's.
       "databricks/databricks-gpt-5-6-sol",
       // Bedrock's page gives no tier past 200K.
       "anthropic.claude-sonnet-4-5-20250929-v1:0",
