@@ -78,6 +78,12 @@ export const agents = pgTable(
     conversationShadowSince: timestamp("conversation_shadow_since", {
       withTimezone: true,
     }),
+    /**
+     * Whether the agent speaks first in channels: judges messages no one
+     * addressed to it and proposes tasks. Off, every channel hears mentions
+     * alone, whatever its listen setting says; answers to a mention go on.
+     */
+    proactiveEnabled: boolean("proactive_enabled").notNull().default(true),
     /** Slack bot users whose direct mention the agent answers; empty for none. */
     slackAllowedBotUserIds: text("slack_allowed_bot_user_ids")
       .array()

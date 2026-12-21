@@ -3466,6 +3466,13 @@
       "when": 1797887017825,
       "tag": "0669_proposal_channel_mention_only",
       "breakpoints": true
+    },
+    {
+      "idx": 670,
+      "version": "7",
+      "when": 1797888247481,
+      "tag": "0670_agent_proactive_enabled",
+      "breakpoints": true
     }
   ]
 }
