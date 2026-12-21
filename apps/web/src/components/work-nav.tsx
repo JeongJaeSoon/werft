@@ -249,10 +249,9 @@ export function useInboxCount() {
     enabled: canRead,
   }).data;
   const setups = useInboxSetups().length;
-  return {
-    count: (requests?.count ?? 0) + setups,
-    more: requests?.more ?? false,
-  };
+  // The list shows no line until the requests are read, so neither does the badge.
+  if (requests === undefined) return { count: 0, more: false };
+  return { count: requests.count + setups, more: requests.more };
 }
 
 /** The heading's link to a whole list: "전체 30 ›", named for what it opens. */

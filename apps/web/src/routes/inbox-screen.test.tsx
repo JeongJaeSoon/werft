@@ -628,6 +628,27 @@ describe("inbox screen", () => {
       expect(rowLinks()).toHaveLength(4);
     });
 
+    test("with the requests unread, neither the badge nor the list shows the setup", async () => {
+      renderAt(
+        "/inbox",
+        routes([], {
+          "GET /v1/pending-requests": () =>
+            apiError(403, "FORBIDDEN", "Forbidden"),
+          "GET /v1/agents": agentList(
+            agentItem("install", { id: randomUUID(), name: "하나" }),
+            agentItem("install", { id: randomUUID(), name: "둘" }),
+          ),
+          "GET /v1/administered-agents": () => json(200, { items: [] }),
+        }),
+      );
+      const inbox = await screen.findByRole("link", { name: "수신함" });
+      await waitFor(() =>
+        expect(screen.queryByText(/에이전트 ‘하나’/)).toBeNull(),
+      );
+      expect(screen.queryAllByRole("row")).toHaveLength(0);
+      expect(inbox.querySelector("[data-slot=item-count]")).toBeNull();
+    });
+
     test("someone who manages no agent does not read the setup list", async () => {
       const { api } = renderAt(
         "/inbox",

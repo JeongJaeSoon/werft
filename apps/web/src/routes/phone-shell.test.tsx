@@ -541,6 +541,33 @@ describe("the phone's tab line", () => {
     });
   }
 
+  test("requests the reader may not read draw no count, though setup waits", async () => {
+    const { api } = renderAt("/dm", {
+      ...signedIn,
+      "GET /v1/pending-requests": () => apiError(403, "FORBIDDEN", "Forbidden"),
+      "GET /v1/agents": () =>
+        json(200, {
+          items: [
+            workAgent("하나", { summary: { slack_action: "install" } }),
+            workAgent("둘", { summary: { slack_action: "install" } }),
+          ],
+          next_cursor: null,
+        }),
+    });
+    const bar = await tabBar();
+    await waitFor(() =>
+      expect(
+        ["/v1/pending-requests", "/v1/agents"].every((path) =>
+          api.calls.some((call) => call.path === path),
+        ),
+      ).toBe(true),
+    );
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    const inbox = within(bar).getByRole("link", { name: /^수신함/ });
+    expect(inbox.textContent).toBe("수신함");
+    expect(inbox.querySelector('[data-slot="item-count"]')).toBeNull();
+  });
+
   test("a conversation fills the phone: no tab line, the header leads back to its list and says the title once", async () => {
     renderAt("/dm/agent-1", signedIn);
     const line = await header();
