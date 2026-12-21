@@ -91,7 +91,7 @@ export const memoryAccessJa: Record<keyof typeof memoryAccessKo, string> = {
   "memoryAccess.loading": "メモリ設定を読み込み中",
   "memoryAccess.ceiling.title": "エージェントのメモリ上限",
   "memoryAccess.ceiling.hint":
-    "どのエージェントのメモリ設定も、この上限より高くは動きません。アドミンが変更できます。",
+    "どのエージェントのメモリ設定も、この上限より高くは動きません。管理者が変更できます。",
   "memoryAccess.ceiling.keep":
     "上限を下げても、エージェントごとに保存した設定は消しません。上限を戻すと保存した設定どおりに戻ります。",
   "memoryAccess.ceiling.lower.off":

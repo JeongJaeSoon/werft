@@ -42,11 +42,11 @@ bun examples/sdk-discovery/src/discover.ts
 | --- | --- |
 | `new Werft(options)` (`baseUrl`·`apiKey`·`maxRetries`·`timeoutMs`·`defaultHeaders`·`fetch`) | discovery, reliability |
 | `withOptions` | discovery, reliability, push |
-| `root.get`, `auth.me`, `limits.get` | discovery |
+| `root.get`, `auth.me` | discovery |
 | `SDK_VERSION`, `API_SPEC_VERSION`, `SUPPORTED_SSE_SCHEMA_VERSIONS` | discovery |
 | `sessions.create` (`agent_release_id`, `title`) | 모든 세션 샘플 |
 | `sessions.get`, `sessions.list` (`q`·`relation`·`status`·`limit`, `nextPage`, `for await`) | inventory, 모든 세션 샘플 |
-| `sessions.usage`, `sessions.share` | inventory |
+| `sessions.usage` | inventory |
 | `sessions.messages.send`, `sessions.turns.get`, `sessions.turns.list` | events, reliability, control, close |
 | `sessions.events.stream` (`lastEventId`, `close()`, `signal`) | events |
 | `sessions.requests.list` | close |
@@ -60,4 +60,4 @@ bun examples/sdk-discovery/src/discover.ts
 | `WerftError`, `ConnectionError`, `TimeoutError`, `AbortedError`, `idempotencyKey`, `attempts` | reliability |
 | `TurnBlockedError` | control |
 
-공개 타입(`ClientOptions`, `Page`, `EventStream`, `StreamOptions`, `RequestOptions`, `MutationOptions`, `PendingRequestHandlers`, `CloseParams`, `CloseReceiptResult`, `CloseBlockedAttention`, `ClientErrorCode`)은 각 샘플에서 직접 사용한다. `sessions.requests.answer`, `answerPending`, `waitForTurn`의 `onAnswer`는 워크스페이스 키로 답하면 `403 FORBIDDEN`(`reason_code: role`)이므로 샘플이 없으며, 웹 콘솔이나 Slack에서 로그인한 사람이 답한다.
+공개 타입(`ClientOptions`, `Page`, `EventStream`, `StreamOptions`, `RequestOptions`, `MutationOptions`, `PendingRequestHandlers`, `CloseParams`, `CloseReceiptResult`, `CloseBlockedAttention`, `ClientErrorCode`)은 각 샘플에서 직접 사용한다. `sessions.requests.answer`, `answerPending`, `waitForTurn`의 `onAnswer`는 워크스페이스 키로 답하면 `403 FORBIDDEN`(`reason_code: web_session_required`)이므로 샘플이 없으며, 웹 콘솔이나 Slack에서 로그인한 사람이 답한다.

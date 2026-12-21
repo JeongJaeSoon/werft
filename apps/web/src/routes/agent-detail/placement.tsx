@@ -1,4 +1,5 @@
-import { type ReactNode, useEffect, useRef } from "react";
+import { useLocation } from "@tanstack/react-router";
+import { type ReactNode, type Ref, useEffect, useRef } from "react";
 import { type Outcome, OutcomeLine } from "../../components/outcome.tsx";
 
 export type Place =
@@ -29,6 +30,76 @@ export function PlacedOutcome({
     <TakesFocus on={outcome}>
       <OutcomeLine outcome={outcome} />
     </TakesFocus>
+  );
+}
+
+const READER_MOVES = ["wheel", "touchstart", "keydown", "pointerdown"];
+const LANDING_MS = 10_000;
+
+/**
+ * Scrolls to the section the address's hash names (an old tab's address names
+ * the section that took its contents in). Sections above it fill in after the
+ * first draw, in waves, and push it down, so it lands again each time its tab
+ * panel changes size, until the reader moves or the reads have had their time.
+ */
+export function LandOnHash() {
+  const hash = useLocation({ select: (location) => location.hash });
+  useEffect(() => {
+    const target = hash ? document.getElementById(hash) : null;
+    if (!target) return;
+    const land = () => target.scrollIntoView?.();
+    land();
+    const panel = target.closest("[role=tabpanel]");
+    if (!panel || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(land);
+    observer.observe(panel);
+    const stop = () => {
+      observer.disconnect();
+      clearTimeout(timer);
+      for (const move of READER_MOVES) window.removeEventListener(move, stop);
+    };
+    const timer = setTimeout(stop, LANDING_MS);
+    for (const move of READER_MOVES)
+      window.addEventListener(move, stop, { passive: true });
+    return stop;
+  }, [hash]);
+  return null;
+}
+
+/**
+ * A part of a tab that an address or a button lands on; with `ref` it takes
+ * focus, and `label` is what a screen reader says on landing. `anchor` is its
+ * id, fixed because addresses name it.
+ */
+export function TabSection({
+  anchor,
+  ref,
+  label,
+  children,
+}: {
+  readonly anchor: string;
+  readonly children: ReactNode;
+} & (
+  | { readonly ref?: undefined; readonly label?: undefined }
+  | { readonly ref: Ref<HTMLDivElement>; readonly label: string }
+)) {
+  const className = "flex flex-col gap-8";
+  return ref ? (
+    // biome-ignore lint/a11y/useSemanticElements: a fieldset groups form controls, this is a landing place named for focus
+    <div
+      id={anchor}
+      ref={ref}
+      role="group"
+      aria-label={label}
+      tabIndex={-1}
+      className={className}
+    >
+      {children}
+    </div>
+  ) : (
+    <div id={anchor} className={className}>
+      {children}
+    </div>
   );
 }
 

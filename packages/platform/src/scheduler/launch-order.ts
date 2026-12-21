@@ -2,6 +2,7 @@ import {
   QUEUE_LONG_TURN_SEC_DEFAULT,
   QUEUE_OWNER_SHARE_PERCENT_DEFAULT,
   QUEUE_SLOT_HOLD_SEC_DEFAULT,
+  type RequesterAuth,
   type RequesterKind,
   type SessionId,
   TURN_YIELD_ENABLED_DEFAULT,
@@ -51,9 +52,25 @@ export const SEAT_RULES = {
   yieldedRecentlyMs: 30 * 60_000,
   /**
    * How long a slot a turn yielded is kept for the short session it was
-   * asked for: about one scheduler pass.
+   * asked for, and one a seat handover gave back for a waiting person:
+   * about one scheduler pass.
    */
   yieldEntrustMs: 30_000,
+  /**
+   * How long a seat handover counts as a slot on its way back with nothing
+   * more heard of it: from the ask until a poll tells its worker, and from
+   * then until the slot is back. A worker that does not poll, an older
+   * gateway that knows no handover, or a capture that takes longer holds no
+   * waiting person up past it: the next worker is asked.
+   */
+  handoverUntoldMs: 120_000,
+  /**
+   * How long a session nobody is marked as waiting on stands in line before
+   * a seat kept for a person is its too: well past one handover's capture,
+   * so a person still comes first while it runs, and work no person waits on
+   * is not passed over for good while marked sessions keep coming.
+   */
+  personSeatOpensAfterMs: 5 * 60_000,
 } as const;
 
 /**
@@ -62,6 +79,27 @@ export const SEAT_RULES = {
  * a person or a key waits on, asking no running turn to yield.
  */
 export const BOT_STARTED_REQUESTER_KIND = "slack_bot" satisfies RequesterKind;
+
+/**
+ * The credential of a turn a wait woke. No person waits on it either, so
+ * it stands in line as a bot's turn does.
+ */
+export const WAIT_WOKEN_REQUESTER_METHOD =
+  "wait" satisfies RequesterAuth["method"];
+
+/** Whether a turn's requester stands in line as long work however short. */
+export function startedWithNoOneWaiting(turn: {
+  requesterKind: string | null;
+  requesterAuth: unknown;
+}): boolean {
+  const auth = turn.requesterAuth;
+  return (
+    turn.requesterKind === BOT_STARTED_REQUESTER_KIND ||
+    (typeof auth === "object" &&
+      auth !== null &&
+      (auth as { method?: unknown }).method === WAIT_WOKEN_REQUESTER_METHOD)
+  );
+}
 
 /**
  * The slots from which an owner counts as running many: at a turn's end its
@@ -90,8 +128,8 @@ export type WaitingSession = {
    */
   waitedMs: number;
   /**
-   * Its last turn ran the long-turn time, within the window, or a bot
-   * started its first queued turn (`BOT_STARTED_REQUESTER_KIND`).
+   * Its last turn ran the long-turn time, within the window, or a bot or a
+   * wait started its first queued turn (`startedWithNoOneWaiting`).
    */
   long: boolean;
   /**
@@ -200,7 +238,19 @@ export type PlannedLaunch = {
 
 export type LaunchPlan = { launches: PlannedLaunch[] };
 
-const isPerson = (owner: QueueOwnerKey) => owner.startsWith("user:");
+export const isPerson = (owner: QueueOwnerKey) => owner.startsWith("user:");
+
+/**
+ * Whether a launch's worker is a person's work: the owner it was reserved
+ * for is a person, by the line's own `isPerson`. A launch reserved before
+ * its owner was kept counts as a person's, so nothing a person may wait on
+ * is put behind background work.
+ */
+export function launchForPerson(
+  owner: QueueOwnerKey | null | undefined,
+): boolean {
+  return owner == null || isPerson(owner);
+}
 
 const later = (a: Date, b: Date | null) => (b !== null && b > a ? b : a);
 
@@ -217,9 +267,10 @@ const later = (a: Date, b: Date | null) => (b !== null && b > a ? b : a);
  * just gave its slot back for room takes only the seats all of them leave.
  * The first `entrusted` seats are picked among the short sessions that
  * could have asked for a yield while any waits, and the `personFirst` seats
- * after them among the sessions a person waits on while any waits, by the
- * same order. Neither keeps a seat empty: with none of those waiting, it
- * goes by the line.
+ * after them among the sessions a person waits on, or that waited
+ * `SEAT_RULES.personSeatOpensAfterMs`, while any waits, by the same order.
+ * Neither keeps a seat empty: with none of those waiting, it goes by the
+ * line.
  */
 export function planLaunches(input: {
   seats: number;
@@ -241,7 +292,8 @@ export function planLaunches(input: {
   entrusted?: number;
   /**
    * The seats after the entrusted ones, which go to sessions a person waits
-   * on while any waits; left out, none.
+   * on while any waits: the slots a handover gave back and the warm seats.
+   * Left out, none.
    */
   personFirst?: number;
 }): LaunchPlan {
@@ -347,7 +399,10 @@ export function planLaunches(input: {
       return (s) => s.order === SHORT && s.returnedForRoom !== true;
     }
     if (seat < entrusted + personFirst) {
-      return (s) => s.awaitedByPerson === true && s.returnedForRoom !== true;
+      return (s) =>
+        (s.awaitedByPerson === true ||
+          s.waitedMs >= SEAT_RULES.personSeatOpensAfterMs) &&
+        s.returnedForRoom !== true;
     }
     return null;
   };

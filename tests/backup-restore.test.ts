@@ -791,26 +791,32 @@ describe("verify-restore bundle chain", () => {
 
   // No global or system config: hooks a developer's git runs on commit have
   // no business in a throwaway workspace.
+  function gitEnv() {
+    return {
+      PATH: process.env.PATH ?? "/usr/bin:/bin",
+      HOME: dir,
+      GIT_CONFIG_NOSYSTEM: "1",
+      GIT_AUTHOR_NAME: "test",
+      GIT_AUTHOR_EMAIL: "test@example.test",
+      GIT_COMMITTER_NAME: "test",
+      GIT_COMMITTER_EMAIL: "test@example.test",
+    };
+  }
+
   async function git(...args: string[]) {
     const handle = Bun.spawn(["git", ...args], {
       cwd: root,
-      env: {
-        PATH: process.env.PATH ?? "/usr/bin:/bin",
-        HOME: dir,
-        GIT_CONFIG_NOSYSTEM: "1",
-        GIT_AUTHOR_NAME: "test",
-        GIT_AUTHOR_EMAIL: "test@example.test",
-        GIT_COMMITTER_NAME: "test",
-        GIT_COMMITTER_EMAIL: "test@example.test",
-      },
+      env: gitEnv(),
       stderr: "pipe",
       stdout: "pipe",
     });
-    const [exitCode, stderr] = await Promise.all([
+    const [exitCode, stderr, stdout] = await Promise.all([
       handle.exited,
       new Response(handle.stderr).text(),
+      new Response(handle.stdout).text(),
     ]);
     if (exitCode !== 0) throw new Error(`git ${args.join(" ")}: ${stderr}`);
+    return stdout.trim();
   }
 
   async function commit(path: string, body: string) {
@@ -908,6 +914,537 @@ describe("verify-restore bundle chain", () => {
     expect(stale.exitCode).toBe(1);
     expect(stale.stdout).toBe(
       `the last bundle's refs/checkpoint/worktree is ${second.gitCommit}, not ${first.gitCommit}\n`,
+    );
+  });
+
+  async function objectsOf(...args: string[]) {
+    return (await git(...args))
+      .split("\n")
+      .filter((line) => line !== "")
+      .map((line) => line.split(" ")[0] as string);
+  }
+
+  // What a worker writes for a version 3 checkpoint: a bundle header over a
+  // pack `git bundle create` would not make, since this one carries the remote
+  // base's commit and folders without their files.
+  async function lightBundle(input: {
+    objects: string[];
+    prerequisites: string[];
+    refs: Record<string, string>;
+    /** Header lines before the prerequisites: the first line, then a version 3 bundle's capabilities. */
+    preamble?: string[];
+  }) {
+    const packing = Bun.spawn(
+      ["git", "pack-objects", "--stdout", "--delta-base-offset"],
+      {
+        cwd: root,
+        env: gitEnv(),
+        stdin: new Blob(input.objects.map((oid) => `${oid}\n`)),
+        stderr: "pipe",
+        stdout: "pipe",
+      },
+    );
+    const [exitCode, stderr, pack] = await Promise.all([
+      packing.exited,
+      new Response(packing.stderr).text(),
+      new Response(packing.stdout).arrayBuffer(),
+    ]);
+    if (exitCode !== 0) throw new Error(`git pack-objects: ${stderr}`);
+    const header = [
+      ...(input.preamble ?? ["# v2 git bundle"]),
+      ...input.prerequisites.map((oid) => `-${oid}`),
+      ...Object.entries(input.refs).map(([name, oid]) => `${oid} ${name}`),
+      "",
+      "",
+    ].join("\n");
+    const path = join(dir, `${randomUUID()}.bundle`);
+    await Bun.write(path, new Blob([header, pack]));
+    return path;
+  }
+
+  /**
+   * A remote with three commits, the third its base, and two local commits on
+   * top. Its history, and its files, stay out of the bundle.
+   */
+  async function lightScene() {
+    await mkdir(join(root, "dir"));
+    await commit(".gitattributes", "*.txt text\n");
+    await commit("a.txt", "a\n");
+    await commit("dir/b.txt", "b\n");
+    const base = await git("rev-parse", "HEAD");
+    await commit("a.txt", "a, then local\n");
+    const head = await git("rev-parse", "HEAD");
+    await commit("dir/c.txt", "c\n");
+    const worktree = await git("rev-parse", "HEAD");
+    const carried = await objectsOf(
+      "rev-list",
+      "--objects",
+      worktree,
+      "--not",
+      base,
+    );
+    // The base's commit and folders; the file as it was before the change,
+    // which a restore does not need but a changed-file count does; and the
+    // .gitattributes git's fsck reads while it checks the folder.
+    const folders = await objectsOf(
+      "rev-list",
+      "--objects",
+      "--no-walk",
+      "--filter=blob:none",
+      base,
+    );
+    const before = await git("rev-parse", `${base}:a.txt`);
+    const attributes = await git("rev-parse", `${base}:.gitattributes`);
+    return {
+      attributes,
+      base,
+      carried,
+      everything: [...carried, ...folders, before, attributes],
+      folders,
+      refs: {
+        "refs/checkpoint/head": head,
+        "refs/checkpoint/worktree": worktree,
+      },
+      worktree,
+    };
+  }
+
+  async function unbundleLight(
+    commit: string,
+    needs: string[],
+    ...bundles: string[]
+  ) {
+    const repository = join(dir, `verify-${randomUUID()}.git`);
+    expect(
+      (await bash(`git init --quiet --bare "${repository}"`, dir)).exitCode,
+    ).toBe(0);
+    const result = await bash(
+      `source "${lib}"; unbundle_light_chain "${repository}" "${commit}" "${needs.join("\n")}" ${bundles.map((path) => `"${path}"`).join(" ")}`,
+      repoRoot,
+    );
+    return { ...result, repository };
+  }
+
+  test("a light checkpoint passes, and one missing an object fails", async () => {
+    const scene = await lightScene();
+    const whole = await lightBundle({
+      objects: scene.everything,
+      prerequisites: [scene.base],
+      refs: scene.refs,
+    });
+    const passes = await unbundleLight(scene.worktree, [scene.base], whole);
+    expect(passes.stdout).toBe("");
+    expect(passes.exitCode).toBe(0);
+    // The remote base is left as the opened repository's shallow boundary.
+    expect(await readFile(join(passes.repository, "shallow"), "utf8")).toBe(
+      `${scene.base}\n`,
+    );
+
+    expect(scene.carried.length).toBeGreaterThan(5);
+    for (const missing of scene.carried) {
+      const bundle = await lightBundle({
+        objects: scene.everything.filter((oid) => oid !== missing),
+        prerequisites: [scene.base],
+        refs: scene.refs,
+      });
+      const refused = await unbundleLight(scene.worktree, [scene.base], bundle);
+      expect({ missing, exitCode: refused.exitCode }).toEqual({
+        missing,
+        exitCode: 1,
+      });
+      expect(refused.stdout).not.toBe("");
+    }
+  }, 60_000);
+
+  test("a light bundle that leaves out the commit or a folder of its remote base fails", async () => {
+    const scene = await lightScene();
+    expect(scene.folders.length).toBeGreaterThan(2);
+    for (const missing of scene.folders) {
+      const bundle = await lightBundle({
+        objects: scene.everything.filter((oid) => oid !== missing),
+        prerequisites: [scene.base],
+        refs: scene.refs,
+      });
+      const refused = await unbundleLight(scene.worktree, [scene.base], bundle);
+      expect({ missing, exitCode: refused.exitCode }).toEqual({
+        missing,
+        exitCode: 1,
+      });
+    }
+  }, 60_000);
+
+  test("a light bundle without the .gitattributes of its remote base fails", async () => {
+    const scene = await lightScene();
+    const bundle = await lightBundle({
+      objects: scene.everything.filter((oid) => oid !== scene.attributes),
+      prerequisites: [scene.base],
+      refs: scene.refs,
+    });
+    const refused = await unbundleLight(scene.worktree, [scene.base], bundle);
+    expect(refused.stdout).toBe(
+      "bundle 1 of 1: git index-pack refused its pack\n",
+    );
+    expect(refused.exitCode).toBe(1);
+  });
+
+  // A commit built on history the manifest never names is not covered by the
+  // remote base, so the walk reaches a parent nobody has; naming that parent as
+  // a need makes the same bundle pass.
+  test("a light bundle with a commit built on history its remote base does not name fails", async () => {
+    const scene = await lightScene();
+    const parent = await git("rev-parse", `${scene.base}~1`);
+    await git("checkout", "--quiet", "-b", "fork", parent);
+    await commit("z.txt", "z\n");
+    const forked = await git("rev-parse", "HEAD");
+    const refs = { ...scene.refs, "refs/checkpoint/source/fork": forked };
+    const objects = [
+      ...scene.everything,
+      ...(await objectsOf(
+        "rev-list",
+        "--objects",
+        forked,
+        "--not",
+        scene.base,
+      )),
+    ];
+    const unnamed = await lightBundle({
+      objects,
+      prerequisites: [scene.base],
+      refs,
+    });
+    const refused = await unbundleLight(scene.worktree, [scene.base], unnamed);
+    expect(refused.stdout).toBe(
+      "the bundles lack an object between their refs and the remote base\n",
+    );
+    expect(refused.exitCode).toBe(1);
+
+    const named = await lightBundle({
+      objects: [
+        ...objects,
+        ...(await objectsOf(
+          "rev-list",
+          "--objects",
+          "--no-walk",
+          "--filter=blob:none",
+          parent,
+        )),
+      ],
+      prerequisites: [scene.base, parent],
+      refs,
+    });
+    const passes = await unbundleLight(
+      scene.worktree,
+      [scene.base, parent],
+      named,
+    );
+    expect(passes.stdout).toBe("");
+    expect(passes.exitCode).toBe(0);
+  }, 60_000);
+
+  test("a light bundle that needs a commit neither the remote base nor an earlier bundle offers fails", async () => {
+    const scene = await lightScene();
+    const head = scene.refs["refs/checkpoint/head"];
+    const bundle = await lightBundle({
+      objects: scene.everything,
+      prerequisites: [scene.base, head],
+      refs: scene.refs,
+    });
+    const refused = await unbundleLight(scene.worktree, [scene.base], bundle);
+    expect(refused.stdout).toContain(`bundle 1 of 1: needs ${head}`);
+    expect(refused.exitCode).toBe(1);
+  });
+
+  /** A well-formed commit id no pack carries. */
+  const absentCommit = () =>
+    createHash("sha1").update(randomUUID()).digest("hex");
+
+  test("a light bundle whose ref names a commit its pack lacks fails", async () => {
+    const scene = await lightScene();
+    const lacking = absentCommit();
+    const bundle = await lightBundle({
+      objects: scene.everything,
+      prerequisites: [scene.base],
+      refs: { ...scene.refs, "refs/checkpoint/source/fork": lacking },
+    });
+    const refused = await unbundleLight(scene.worktree, [scene.base], bundle);
+    expect(refused.stdout).toBe(
+      `bundle 1 of 1: its pack has no object ${lacking} for refs/checkpoint/source/fork\n`,
+    );
+    expect(refused.exitCode).toBe(1);
+  });
+
+  test("a light chain refuses a file that is no git bundle, a bundle with no ref, and a ref without a full commit id", async () => {
+    const scene = await lightScene();
+    const whole = {
+      objects: scene.everything,
+      prerequisites: [scene.base],
+      refs: scene.refs,
+    };
+
+    const foreign = await unbundleLight(
+      scene.worktree,
+      [scene.base],
+      await lightBundle({ ...whole, preamble: ["# v9 git bundle"] }),
+    );
+    expect(foreign.stdout).toBe("bundle 1 of 1: not a git bundle\n");
+    expect(foreign.exitCode).toBe(1);
+
+    const first = await lightBundle(whole);
+    const refless = await lightBundle({
+      objects: [],
+      prerequisites: [],
+      refs: {},
+    });
+    const gap = await unbundleLight(
+      scene.worktree,
+      [scene.base],
+      first,
+      refless,
+      first,
+    );
+    expect(gap.stdout).toBe("bundle 2 of 3: offers no ref\n");
+    expect(gap.exitCode).toBe(1);
+
+    const short = scene.worktree.slice(0, 12);
+    const abbreviated = await unbundleLight(
+      scene.worktree,
+      [scene.base],
+      await lightBundle({
+        ...whole,
+        refs: { ...scene.refs, "refs/checkpoint/worktree": short },
+      }),
+    );
+    expect(abbreviated.stdout).toBe(
+      `bundle 1 of 1: its ref '${short} refs/checkpoint/worktree' has no object id\n`,
+    );
+    expect(abbreviated.exitCode).toBe(1);
+  });
+
+  test("a light bundle opens with a version 3 header, and a line outside refs/ is left alone", async () => {
+    const scene = await lightScene();
+    const whole = {
+      objects: scene.everything,
+      prerequisites: [scene.base],
+      refs: scene.refs,
+    };
+
+    const v3 = await unbundleLight(
+      scene.worktree,
+      [scene.base],
+      await lightBundle({
+        ...whole,
+        preamble: ["# v3 git bundle", "@object-format=sha1"],
+      }),
+    );
+    expect(v3.stdout).toBe("");
+    expect(v3.exitCode).toBe(0);
+
+    // `git bundle create HEAD` writes such a line; the checkpoint's own refs
+    // are the ones judged, so a HEAD no pack carries does not fail the bundle.
+    const outside = await unbundleLight(
+      scene.worktree,
+      [scene.base],
+      await lightBundle({
+        ...whole,
+        refs: { HEAD: absentCommit(), ...scene.refs },
+      }),
+    );
+    expect(outside.stdout).toBe("");
+    expect(outside.exitCode).toBe(0);
+  });
+
+  test("a light chain is judged in order, and ends at the manifest's commit", async () => {
+    const scene = await lightScene();
+    const first = await lightBundle({
+      objects: scene.everything,
+      prerequisites: [scene.base],
+      refs: scene.refs,
+    });
+    await commit("dir/d.txt", "d\n");
+    const last = await git("rev-parse", "HEAD");
+    const second = await lightBundle({
+      objects: await objectsOf(
+        "rev-list",
+        "--objects",
+        last,
+        "--not",
+        scene.worktree,
+      ),
+      prerequisites: [scene.worktree],
+      refs: {
+        "refs/checkpoint/head": scene.worktree,
+        "refs/checkpoint/worktree": last,
+      },
+    });
+
+    const chain = await unbundleLight(last, [scene.base], first, second);
+    expect(chain.stdout).toBe("");
+    expect(chain.exitCode).toBe(0);
+    const reversed = await unbundleLight(last, [scene.base], second, first);
+    expect(reversed.stdout).toContain(`bundle 1 of 2: needs ${scene.worktree}`);
+    expect(reversed.exitCode).toBe(1);
+    const stale = await unbundleLight(
+      scene.worktree,
+      [scene.base],
+      first,
+      second,
+    );
+    expect(stale.stdout).toBe(
+      `the last bundle's refs/checkpoint/worktree is ${last}, not ${scene.worktree}\n`,
+    );
+    expect(stale.exitCode).toBe(1);
+  }, 60_000);
+
+  test("a manifest that names a remote base is judged as a light chain, any other as a plain one", async () => {
+    const scene = await lightScene();
+    const light = await lightBundle({
+      objects: scene.everything,
+      prerequisites: [scene.base],
+      refs: scene.refs,
+    });
+    const manifestOf = async (workspace: Record<string, unknown>) => {
+      const path = join(dir, `${randomUUID()}.json`);
+      await writeFile(path, JSON.stringify({ workspace }));
+      return path;
+    };
+    const repository = async () => {
+      const path = join(dir, `verify-${randomUUID()}.git`);
+      await bash(`git init --quiet --bare "${path}"`, dir);
+      return path;
+    };
+    const check = async (manifest: string, bundle: string) =>
+      bash(
+        `source "${lib}"; unbundle_checkpoint "${await repository()}" "${manifest}" "${bundle}"`,
+        repoRoot,
+      );
+
+    const named = await check(
+      await manifestOf({
+        gitCommit: scene.worktree,
+        remoteBase: { commits: [scene.base], needs: [scene.base] },
+      }),
+      light,
+    );
+    expect(named.stdout).toBe("");
+    expect(named.exitCode).toBe(0);
+    const plain = await check(
+      await manifestOf({ gitCommit: scene.worktree }),
+      light,
+    );
+    expect(plain.stdout).toContain("bundle 1 of 1: git bundle verify rejected");
+    expect(plain.exitCode).toBe(1);
+
+    const whole = await capture();
+    const wholeResult = await check(
+      await manifestOf({ gitCommit: whole.gitCommit }),
+      whole.bundle.path,
+    );
+    expect(wholeResult.stdout).toBe("");
+    expect(wholeResult.exitCode).toBe(0);
+  }, 60_000);
+
+  // verify-restore.sh with docker and bun stood in for: docker answers the two
+  // queries and the object store's address, bun hands back the files in
+  // `stored` by key. The checks on the bundles themselves run for real.
+  async function verifyRestore(
+    workspace: Record<string, unknown>,
+    bundle: string,
+  ) {
+    const stubs = join(dir, "stubs");
+    const stored = join(dir, "stored");
+    await mkdir(stubs);
+    await mkdir(stored);
+    const bundleBytes = await readFile(bundle);
+    const manifest = JSON.stringify({
+      sessionId: "session-1",
+      revision: 1,
+      transcripts: { root: { parts: [] }, subagents: {} },
+      workspace: {
+        untracked: [],
+        bundle: {
+          key: "bundle",
+          version: "v1",
+          sha256: createHash("sha256").update(bundleBytes).digest("hex"),
+          bytes: bundleBytes.length,
+        },
+        ...workspace,
+      },
+    });
+    await writeFile(join(stored, "bundle"), bundleBytes);
+    await writeFile(join(stored, "manifest"), manifest);
+    await writeFile(
+      join(dir, "row"),
+      `session-1|1|manifest|${createHash("sha256").update(manifest).digest("hex")}|v1|t|1\n`,
+    );
+    await writeFile(
+      join(stubs, "docker"),
+      `#!/bin/bash
+case "$*" in
+  *"exec -T postgres sh -c"*) printf x ;;
+  *"count(*)"*) echo 0 ;;
+  *"exec -T postgres psql"*) cat "${dir}/row" ;;
+  *" port localstack 4566") echo 127.0.0.1:4566 ;;
+  *" port postgres 5432") echo 127.0.0.1:5432 ;;
+  *" ps -aq localstack") echo ls1 ;;
+  "inspect -f"*) printf 'AWS_DEFAULT_REGION=r\\nAWS_ACCESS_KEY_ID=k\\nAWS_SECRET_ACCESS_KEY=s\\n' ;;
+esac
+`,
+      { mode: 0o755 },
+    );
+    await writeFile(
+      join(stubs, "bun"),
+      `#!/bin/bash
+case "$2:$3" in
+  */object-store-cli.ts:read) cp "${stored}/$4" "$6"; echo ON ;;
+esac
+`,
+      { mode: 0o755 },
+    );
+    return bash(
+      `bash "${join(repoRoot, "scripts/verify-restore.sh")}" --project verify-chain`,
+      repoRoot,
+      { PATH: `${stubs}:${process.env.PATH ?? ""}` },
+    );
+  }
+
+  test("verify-restore.sh judges the bundles of a manifest that names a remote base as a light chain", async () => {
+    const scene = await lightScene();
+    const light = await lightBundle({
+      objects: scene.everything,
+      prerequisites: [scene.base],
+      refs: scene.refs,
+    });
+    const remoteBase = { commits: [scene.base], needs: [scene.base] };
+
+    const passes = await verifyRestore(
+      { gitCommit: scene.worktree, remoteBase },
+      light,
+    );
+    expect(passes.stdout).toContain("PASS session-1@1 pointer (");
+    expect(passes.stdout).toContain("checkpoints=1 passed=1 failed=0");
+    expect(passes.exitCode).toBe(0);
+
+    const other = scene.refs["refs/checkpoint/head"];
+    await rm(join(dir, "stubs"), { recursive: true });
+    await rm(join(dir, "stored"), { recursive: true });
+    const refused = await verifyRestore(
+      { gitCommit: other, remoteBase },
+      light,
+    );
+    expect(refused.stdout).toContain(
+      `FAIL session-1@1 pointer bundle: the last bundle's refs/checkpoint/worktree is ${scene.worktree}, not ${other} (bundle)`,
+    );
+    expect(refused.exitCode).toBe(5);
+  }, 60_000);
+
+  test("verify-restore.sh prints its whole usage", async () => {
+    const result = await bash(
+      `bash "${join(repoRoot, "scripts/verify-restore.sh")}" --help`,
+      repoRoot,
+    );
+    expect(result.exitCode).toBe(2);
+    expect(result.stderr).toEndWith(
+      "[--image <worker image> [--record | --restorable-runtimes <file>]]\n",
     );
   });
 });

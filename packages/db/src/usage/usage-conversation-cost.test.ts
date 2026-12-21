@@ -355,7 +355,7 @@ describe("conversation call cost on the usage reads", () => {
     }
   });
 
-  test("scope=me counts the calls asked for by the caller in their workspace; a key's own has none", async () => {
+  test("scope=me counts the calls asked for by the caller in their workspace", async () => {
     const mine = await read({ kind: "user", ownerId: ws, userId: me });
     expect(byKey(mine)).toEqual([
       [
@@ -374,23 +374,6 @@ describe("conversation call cost on the usage reads", () => {
         },
       ],
     ]);
-    const key = await read({
-      kind: "api_key",
-      ownerId: ws,
-      apiKeyId: randomUUID(),
-    });
-    expect(key.rows).toEqual([]);
-    expect(compact(key.totals.conversation)).toEqual({
-      calls: 0,
-      cost: 0,
-      incomplete: 0,
-      judgment: 0,
-      turn: 0,
-      summary: 0,
-      other: 0,
-      person: 0,
-      agent: 0,
-    });
   });
 
   test("the model breakdown carries no conversation figures", async () => {
@@ -406,6 +389,7 @@ describe("conversation call cost on the usage reads", () => {
     const series = await createPostgresUsageReader(db).usageSeries(
       { kind: "installation" },
       period,
+      "day",
     );
     expect(
       series.buckets.map((b) => [
@@ -423,6 +407,31 @@ describe("conversation call cost on the usage reads", () => {
       series.buckets.reduce((sum, b) => sum + micro(b.conversationCostUsd), 0),
     ).toBe(micro(breakdown.totals.conversation?.costUsd ?? "0"));
   });
+
+  test("hour and week buckets put each call's cost in the bucket it was made in", async () => {
+    const reader = createPostgresUsageReader(db);
+    const filter = { kind: "installation" } as const;
+    const hours = await reader.usageSeries(filter, period, "hour");
+    expect(hours.buckets).toHaveLength(48);
+    expect(
+      hours.buckets
+        .filter((b) => micro(b.conversationCostUsd) > 0)
+        .map((b) => [b.since.toISOString(), micro(b.conversationCostUsd)]),
+    ).toEqual([
+      ["2026-10-20T09:00:00.000Z", 5_088_000],
+      ["2026-10-21T09:00:00.000Z", 200_000],
+    ]);
+    const weeks = await reader.usageSeries(filter, period, "week");
+    expect(
+      weeks.buckets.map((b) => [
+        b.date,
+        b.days,
+        micro(b.conversationCostUsd),
+        b.conversationIncompleteCallCount,
+      ]),
+    ).toEqual([["2026-10-20", 2, 5_288_000, 3]]);
+  });
+
   test("people split the person side of the same reach: the workspace's, or one agent's", async () => {
     const reader = createPostgresUsageReader(db);
     const breakdown = await read({ kind: "installation" });
@@ -508,7 +517,11 @@ describe("conversation call cost on the usage reads", () => {
     expect([people.totals.callCount, micro(people.totals.costUsd)]).toEqual([
       2, 6_000,
     ]);
-    const series = await reader.usageSeries({ kind: "installation" }, bounds);
+    const series = await reader.usageSeries(
+      { kind: "installation" },
+      bounds,
+      "day",
+    );
     expect(
       series.buckets.map((b) => [b.date, micro(b.conversationCostUsd)]),
     ).toEqual([["2026-08-10", 6_000]]);

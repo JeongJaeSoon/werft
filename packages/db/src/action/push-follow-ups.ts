@@ -20,6 +20,7 @@ import {
   carriedTurnRefusal,
   enqueueWithin,
   newTurnQueue,
+  type SessionThreadNotices,
 } from "../sessions/index.ts";
 
 export type PushFollowUpHold = "now" | "held" | "pull_request" | "queued";
@@ -134,6 +135,7 @@ export async function pushFollowUpRequester(
  */
 export async function pushFollowUpRefusal(
   tx: Database,
+  notices: SessionThreadNotices,
   sessionId: string,
   pushRequestId: string,
 ) {
@@ -144,7 +146,7 @@ export async function pushFollowUpRefusal(
     .limit(1);
   return asked === undefined
     ? null
-    : carriedTurnRefusal(tx, sessionId, asked.turnId, pushRequestId);
+    : carriedTurnRefusal(tx, notices, sessionId, asked.turnId, pushRequestId);
 }
 
 async function pullRequestRecorded(
@@ -257,6 +259,7 @@ export function holdPushFollowUp(
  */
 export async function queuePushFollowUps(
   tx: Database,
+  notices: SessionThreadNotices,
   input: { session: typeof sessions.$inferSelect },
 ): Promise<number> {
   const { session } = input;
@@ -276,7 +279,12 @@ export async function queuePushFollowUps(
     if (
       (await pullRequestRecorded(tx, session.id, hold.pushRequestId)) ||
       (await pushFollowUpQueued(tx, session.id, hold.pushRequestId)) ||
-      (await pushFollowUpRefusal(tx, session.id, hold.pushRequestId)) !== null
+      (await pushFollowUpRefusal(
+        tx,
+        notices,
+        session.id,
+        hold.pushRequestId,
+      )) !== null
     ) {
       continue;
     }

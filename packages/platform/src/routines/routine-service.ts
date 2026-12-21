@@ -3,8 +3,10 @@ import type {
   DeleteRoutineResponse,
   GetRoutineQuery,
   ListRoutinesResponse,
+  LookAroundSource,
   PreviewRoutineRequest,
   Routine,
+  RoutineAllowed,
   RoutineCounts,
   RoutineDetail,
   RoutineReceiptResponse,
@@ -12,7 +14,10 @@ import type {
   RoutineScheduleInput,
   RoutineTimeZone,
 } from "@werft-ai/contracts";
-import { normalizeSessionTitle } from "@werft-ai/contracts";
+import {
+  normalizeSessionTitle,
+  storedAgentGitHubSettingsSchema,
+} from "@werft-ai/contracts";
 import {
   type AuthorizationPolicy,
   type Caller,
@@ -21,8 +26,14 @@ import {
   SessionServiceError,
   wouldAllow,
 } from "../access-control/index.ts";
+import type { AgentWorkspaceMcpStore } from "../extensions/ports/agent-workspace-mcp-store.ts";
+import type { AgentGitHubStore } from "../github/ports/agent-github-store.ts";
 import { payloadHash } from "../payload-hash.ts";
-import type { SurfaceBindingLookup } from "../surface/ports/surface-binding-store.ts";
+import type {
+  SurfaceBindingLookup,
+  SurfaceBindingRecord,
+} from "../surface/ports/surface-binding-store.ts";
+import { lookAroundPlaceAllowed } from "./look-around-rules.ts";
 import type { RoutineRecord, RoutineStore } from "./ports/routine-store.ts";
 import {
   nextRunAt,
@@ -72,7 +83,43 @@ function scheduleOf(
 
 const iso = (ms: number) => new Date(ms).toISOString();
 
-/** `readable`: the caller may read the agent; a start-only caller gets no instructions. */
+const sourceView = (
+  source: LookAroundSource,
+): NonNullable<Routine["sources"]>[number] => {
+  switch (source.kind) {
+    case "code":
+    case "issues":
+    case "ci":
+      return {
+        id: source.id,
+        kind: source.kind,
+        repository_id: source.repositoryId,
+      };
+    case "connector":
+      return { id: source.id, kind: source.kind, server_id: source.serverId };
+    case "past_tasks":
+      return { id: source.id, kind: source.kind };
+  }
+};
+
+/**
+ * Whether the thread a routine is made in starts with a message of its
+ * channel, as Slack answers the agent's app now. Slack takes a reply to a
+ * thread it does not have without a refusal, so a run there would end quietly.
+ */
+export type RoutineThreadFinder = {
+  find(input: {
+    workspaceId: string;
+    agentId: string;
+    channelId: string;
+    threadTs: string;
+  }): Promise<
+    // `retryAfterSeconds`: Slack rate limited the ask and said how long to wait.
+    "found" | "not_found" | "unavailable" | { retryAfterSeconds: number }
+  >;
+};
+
+/** `readable`: the caller may read the agent; a start-only caller gets no instructions or places. */
 function routineView(routine: RoutineRecord, readable: boolean): Routine {
   if (routine.state === "deleted") throw NOT_FOUND();
   return {
@@ -85,6 +132,11 @@ function routineView(routine: RoutineRecord, readable: boolean): Routine {
     channel_id: routine.channelId,
     thread_ts: routine.threadTs,
     run_token_max: routine.runTokenMax,
+    kind: routine.kind,
+    sources:
+      readable && routine.sources !== null
+        ? routine.sources.map(sourceView)
+        : null,
     state: routine.state,
     paused_reason: routine.pausedReason,
     // A paused routine keeps its next time for resuming, but will not run then.
@@ -99,18 +151,25 @@ function routineView(routine: RoutineRecord, readable: boolean): Routine {
 }
 
 /**
- * Routines from the console. Making one, and stopping one, is judged as a
- * start in its channel; turning one on again and deleting it is for those
- * with `routine.manage` on its agent and the person who made it. Reading,
- * instructions included, is for whoever sees the agent.
+ * Routines from the console. Making one is judged as a start in its channel;
+ * stopping one is also for those with `routine.manage` on its agent and the
+ * person who made it, who need no channel; turning one on again and deleting
+ * it are for those with `routine.manage` and the person who made it. Reading,
+ * instructions included, is for whoever sees the agent. A look-around
+ * routine is made only by whoever also sees the agent, and watches only what
+ * the agent may read when it is made: a repository its GitHub settings turn
+ * on, a workspace MCP server it has on.
  */
 export function createRoutineService(deps: {
   authorization: AuthorizationPolicy;
   store: RoutineStore;
   bindings: Pick<SurfaceBindingLookup, "findBinding" | "findLiveSlackChannel">;
+  github: Pick<AgentGitHubStore, "enabled" | "settings">;
+  workspaceMcp: Pick<AgentWorkspaceMcpStore, "list">;
+  threads: RoutineThreadFinder;
   now?: () => number;
 }) {
-  const { authorization, store, bindings } = deps;
+  const { authorization, store, bindings, github, workspaceMcp } = deps;
   const now = deps.now ?? Date.now;
 
   const manages = (caller: Caller, agentId: string) =>
@@ -127,14 +186,50 @@ export function createRoutineService(deps: {
     return (routine: RoutineRecord) => routineView(routine, readable);
   };
 
+  /**
+   * What the caller may do to a routine, with the judgements pause, resume
+   * and remove make: the maker and managers do all three, and a stop is also
+   * for whoever may start work in the routine's live channel.
+   */
+  const allowedFor = async (caller: Caller, agentId: string) => {
+    const manager = await manages(caller, agentId);
+    const channels = new Map<string, Promise<boolean>>();
+    const mayStartIn = (routine: RoutineRecord) => {
+      const key = `${routine.installationId} ${routine.channelId}`;
+      let known = channels.get(key);
+      if (known === undefined) {
+        known = bindings
+          .findLiveSlackChannel(routine.installationId, routine.channelId)
+          .then((binding) =>
+            binding === null
+              ? false
+              : wouldAllow(authorization, caller, "session.submit", {
+                  kind: "surface_binding",
+                  id: binding.id,
+                }),
+          );
+        channels.set(key, known);
+      }
+      return known;
+    };
+    return async (routine: RoutineRecord): Promise<RoutineAllowed> => {
+      const owner = manager || madeBy(caller, routine);
+      return {
+        pause: owner || (await mayStartIn(routine)),
+        resume: owner,
+        delete: owner,
+      };
+    };
+  };
+
   const countsOf = (
     routines: readonly RoutineRecord[],
     adding?: { schedule: RoutineSchedule; timeZone: RoutineTimeZone },
   ): RoutineCounts => {
+    // A look-around routine has no runs yet, so it adds none to the counts.
+    const tasks = routines.filter((routine) => routine.kind === "task");
     const counted = routineCounts(
-      adding === undefined
-        ? routines
-        : [...routines, { state: "on", ...adding }],
+      adding === undefined ? tasks : [...tasks, { state: "on", ...adding }],
       now(),
     );
     return { on_count: counted.on, runs_within_day: counted.runsWithinDay };
@@ -167,7 +262,113 @@ export function createRoutineService(deps: {
     return {
       installationId: binding.installationId,
       channelId: binding.channelId,
+      binding,
     };
+  };
+
+  /** Catalog ids of the repositories the agent may read now; none while its GitHub is off. */
+  const repositoriesOf = async (workspaceId: string, agentId: string) => {
+    if ((await github.enabled(workspaceId, agentId)) !== true) {
+      return new Set<string>();
+    }
+    const row = await github.settings(agentId);
+    const listed = storedAgentGitHubSettingsSchema.shape.repositories.safeParse(
+      row?.repositories,
+    );
+    return new Set(listed.success ? listed.data : []);
+  };
+
+  const serversOnOf = async (workspaceId: string, agentId: string) => {
+    const rows = await workspaceMcp.list(workspaceId, agentId);
+    if (rows === null) throw NOT_FOUND();
+    return new Set(
+      rows.filter((row) => row.on).map((row) => row.serverId.toLowerCase()),
+    );
+  };
+
+  /** The places a look-around routine is made with, each under a new id; null for a task routine. */
+  const sourcesOf = async (
+    workspaceId: string,
+    agentId: string,
+    body: CreateRoutineRequest,
+    binding: SurfaceBindingRecord,
+  ): Promise<LookAroundSource[] | null> => {
+    if (body.kind === "task") {
+      if (body.sources !== null) {
+        throw badRequest(
+          "sources_not_look_around",
+          "Only a look-around routine watches places",
+        );
+      }
+      return null;
+    }
+    if (body.sources === null) {
+      throw badRequest(
+        "no_sources",
+        "A look-around routine watches one place or more",
+      );
+    }
+    if (body.thread_ts !== null) {
+      throw badRequest(
+        "look_around_in_thread",
+        "A look-around routine is made in a channel, not in a thread",
+      );
+    }
+    if (
+      !lookAroundPlaceAllowed({
+        kind: "channel",
+        channel: { is_ext_shared: binding.externalShared === true },
+      })
+    ) {
+      throw badRequest(
+        "look_around_shared_channel",
+        "A look-around routine is not made in a channel another organization shares",
+      );
+    }
+    const named = body.sources.map((source) =>
+      "repository_id" in source
+        ? { ...source, place: source.repository_id }
+        : "server_id" in source
+          ? { ...source, place: source.server_id.toLowerCase() }
+          : { ...source, place: null },
+    );
+    const seen = new Set<string>();
+    for (const [index, source] of named.entries()) {
+      const key = JSON.stringify([source.kind, source.place]);
+      if (seen.has(key)) {
+        throw badRequest(
+          "source_repeated",
+          `sources.${index} names a place named before it`,
+        );
+      }
+      seen.add(key);
+    }
+    const repositories = named.some((source) => "repository_id" in source)
+      ? await repositoriesOf(workspaceId, agentId)
+      : new Set<string>();
+    const servers = named.some((source) => "server_id" in source)
+      ? await serversOnOf(workspaceId, agentId)
+      : new Set<string>();
+    return named.map((source, index): LookAroundSource => {
+      const id = crypto.randomUUID();
+      if (source.kind === "past_tasks") return { id, kind: source.kind };
+      if (source.kind === "connector") {
+        if (!servers.has(source.place)) {
+          throw badRequest(
+            "source_unreadable",
+            `sources.${index} is not a workspace MCP server the agent has on`,
+          );
+        }
+        return { id, kind: source.kind, serverId: source.place };
+      }
+      if (!repositories.has(source.repository_id)) {
+        throw badRequest(
+          "source_unreadable",
+          `sources.${index} is not a repository the agent's GitHub settings turn on`,
+        );
+      }
+      return { id, kind: source.kind, repositoryId: source.repository_id };
+    });
   };
 
   const liveRoutine = async (caller: Caller, routineId: string) => {
@@ -202,11 +403,15 @@ export function createRoutineService(deps: {
     }
   };
 
+  const madeBy = (caller: Caller, routine: RoutineRecord) => {
+    const person = personOf(caller);
+    return person !== null && person === routine.createdByUserId;
+  };
+
   /** routine.manage on its agent, or the person who made it. */
   const requireOwnerOrManager = (caller: Caller, routine: RoutineRecord) =>
     unlessUnseen(caller, routine.agentId, async () => {
-      const person = personOf(caller);
-      if (person !== null && person === routine.createdByUserId) return;
+      if (madeBy(caller, routine)) return;
       await requirePermitted(authorization, caller, "routine.manage", {
         kind: "agent",
         id: routine.agentId,
@@ -230,7 +435,16 @@ export function createRoutineService(deps: {
       });
       const routines = await store.list(caller.ownerId, agentId);
       const view = await viewFor(caller, agentId);
-      return { items: routines.map(view), ...countsOf(routines) };
+      const allowed = await allowedFor(caller, agentId);
+      return {
+        items: await Promise.all(
+          routines.map(async (routine) => ({
+            ...view(routine),
+            allowed: await allowed(routine),
+          })),
+        ),
+        ...countsOf(routines),
+      };
     },
 
     /** The counts making this routine would show; saves nothing. */
@@ -254,11 +468,49 @@ export function createRoutineService(deps: {
       const agentId = rawAgentId.toLowerCase();
       const { body } = input;
       const place = await channelOf(caller, agentId, body.binding_id);
+      if (body.kind === "look_around") {
+        // Its places are for those who see the agent: refused before they
+        // are judged, no refusal tells anyone else what the agent may read.
+        await requirePermitted(authorization, caller, "agent.read", {
+          kind: "agent",
+          id: agentId,
+        });
+      }
+      if (body.thread_ts !== null) {
+        const thread = await deps.threads.find({
+          workspaceId: caller.ownerId,
+          agentId,
+          channelId: place.channelId,
+          threadTs: body.thread_ts,
+        });
+        if (thread === "not_found") {
+          throw badRequest(
+            "thread_not_found",
+            "The thread is not a message of the routine's channel",
+          );
+        }
+        if (thread !== "found") {
+          throw new SessionServiceError(
+            "BACKEND_UNAVAILABLE",
+            "Slack could not be asked for the thread, retry later",
+            {
+              afterSeconds:
+                thread === "unavailable" ? 1 : thread.retryAfterSeconds,
+            },
+          );
+        }
+      }
       const { schedule, timeZone } = scheduleOf(body.schedule, body.time_zone);
       const first = nextRunAt(schedule, timeZone, now());
       if (first === null) {
         throw badRequest("no_run_left", "The schedule's one run is past");
       }
+      const sources = await sourcesOf(
+        caller.ownerId,
+        agentId,
+        body,
+        place.binding,
+      );
       const made = await store.createAudited(
         {
           id: crypto.randomUUID(),
@@ -273,6 +525,8 @@ export function createRoutineService(deps: {
           channelId: place.channelId,
           threadTs: body.thread_ts,
           runTokenMax: body.run_token_max,
+          kind: body.kind,
+          sources,
           nextRunAt: first,
         },
         {
@@ -309,8 +563,9 @@ export function createRoutineService(deps: {
         size: query.limit,
       });
       const view = await viewFor(caller, routine.agentId);
+      const allowed = await allowedFor(caller, routine.agentId);
       return {
-        routine: view(routine),
+        routine: { ...view(routine), allowed: await allowed(routine) },
         runs: page.runs.map((run) => ({
           id: run.id,
           scheduled_at: iso(run.scheduledAt),
@@ -324,34 +579,42 @@ export function createRoutineService(deps: {
             endTokens: run.sessionTokensAtEnd,
             nowTokens: run.sessionTokensNow,
           }),
+          paused_for_tokens: run.pausedForTokens,
+          paused_for_input: run.pausedForInput,
           ended_at: run.endedAt === null ? null : iso(run.endedAt),
+          github_write_blocked_at: null,
         })),
         next_cursor: page.nextCursor,
       };
     },
 
-    /** Anyone who may start work in its channel, or who manages it. */
+    /**
+     * Anyone who may start work in its channel, who manages it, or who made
+     * it: a maker who lost the channel can still stop their own routine.
+     */
     async pause(
       caller: Caller,
       routineId: string,
     ): Promise<RoutineReceiptResponse> {
       const routine = await liveRoutine(caller, routineId);
-      const binding = (await manages(caller, routine.agentId))
-        ? null
-        : await bindings.findLiveSlackChannel(
-            routine.installationId,
-            routine.channelId,
-          );
-      await unlessUnseen(caller, routine.agentId, () =>
-        requirePermitted(
-          authorization,
-          caller,
-          binding === null ? "routine.manage" : "session.submit",
-          binding === null
-            ? { kind: "agent", id: routine.agentId }
-            : { kind: "surface_binding", id: binding.id },
-        ),
-      );
+      if (!madeBy(caller, routine)) {
+        const binding = (await manages(caller, routine.agentId))
+          ? null
+          : await bindings.findLiveSlackChannel(
+              routine.installationId,
+              routine.channelId,
+            );
+        await unlessUnseen(caller, routine.agentId, () =>
+          requirePermitted(
+            authorization,
+            caller,
+            binding === null ? "routine.manage" : "session.submit",
+            binding === null
+              ? { kind: "agent", id: routine.agentId }
+              : { kind: "surface_binding", id: binding.id },
+          ),
+        );
+      }
       return moved(caller, routine, { to: "paused" });
     },
 

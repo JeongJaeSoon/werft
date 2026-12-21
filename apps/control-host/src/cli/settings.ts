@@ -171,30 +171,24 @@ async function seed(
 }
 
 export async function runCommand(): Promise<void> {
-  try {
-    await runParsedDatabaseCommand(
-      "settings",
-      parseSettingsCommand,
-      async (command, db) => {
-        const ok = await runSettingsCommand(
-          command,
-          {
-            settings: createPostgresSettingsDocumentStore(db),
-          },
-          {
-            out: (line) => process.stdout.write(`${line}\n`),
-            err: (line) => process.stderr.write(`${line}\n`),
-          },
-        );
-        if (!ok) process.exitCode = 1;
-      },
-    );
-  } catch (error) {
-    const refusal = inputRefusal(error);
-    if (refusal === undefined) throw error;
-    console.error(refusal);
-    process.exitCode = 1;
-  }
+  await runParsedDatabaseCommand(
+    "settings",
+    parseSettingsCommand,
+    async (command, db) => {
+      const ok = await runSettingsCommand(
+        command,
+        {
+          settings: createPostgresSettingsDocumentStore(db),
+        },
+        {
+          out: (line) => process.stdout.write(`${line}\n`),
+          err: (line) => process.stderr.write(`${line}\n`),
+        },
+      );
+      if (!ok) process.exitCode = 1;
+    },
+    { refusal: inputRefusal },
+  );
 }
 
 /**

@@ -121,12 +121,15 @@ describe("the retired user variable API", () => {
     }
   });
 
-  test("an API key is told the same", async () => {
+  test("an API key is turned away by the /v1 middleware: these are a person's routes", async () => {
     const call = appWith();
     for (const [method, path] of RETIRED_ROUTES) {
       const answer = await call(method, path, { key: true });
-      expect([method, path, answer.status]).toEqual([method, path, 410]);
-      expect(error(answer.json)).toMatchObject(RETIRED);
+      expect([method, path, answer.status]).toEqual([method, path, 403]);
+      expect(error(answer.json)).toMatchObject({
+        code: "FORBIDDEN",
+        details: { reason_code: "web_session_required" },
+      });
     }
   });
 

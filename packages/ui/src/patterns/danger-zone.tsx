@@ -6,6 +6,7 @@ import {
   useId,
 } from "react";
 
+import { cn } from "../foundations/cn.ts";
 import { RowList } from "../primitives/row-list.tsx";
 import { DisabledReason } from "./disabled-reason.tsx";
 import { RowAction } from "./row-action.tsx";
@@ -26,31 +27,43 @@ export type DangerZoneProps = Omit<ComponentProps<"section">, "title"> & {
  * a red heading over one red-bordered box, a row per action. The danger
  * foreground holds AA on every surface in both themes (tokens.css test), so
  * the border drawn in it clears the 3:1 a component edge needs. Every zone
- * looks the same: `className` on the section places it on the page (scroll
- * and focus targets, a section-sized gap above it), and the heading, gap and
- * box sit in a wrapper it cannot reach.
+ * looks the same: the zone keeps 64px above itself, `className` on the
+ * section only places it on the page (scroll and focus targets), and the
+ * heading, gap and box sit in a wrapper it cannot reach.
  */
 export function DangerZone({
   title,
   titleAs: Heading = "h2",
   titleId,
   children,
+  className,
   ...props
 }: DangerZoneProps): JSX.Element {
   const ownId = useId();
   const headingId = titleId ?? ownId;
   return (
-    <section data-slot="danger-zone" aria-labelledby={headingId} {...props}>
+    <section
+      data-slot="danger-zone"
+      aria-labelledby={headingId}
+      className={cn(
+        "mt-[calc(var(--werft-space-16)-var(--werft-stack-gap,0px))]",
+        className,
+      )}
+      {...props}
+    >
       {/* A page may zero the row padding so unframed rows sit on its edge;
           rows inside the red box need it back, as in SettingsSection. */}
-      <div className="flex flex-col gap-3 [--werft-row-padding-x:var(--werft-space-4)]">
+      <div className="flex flex-col gap-4 [--werft-row-padding-x:var(--werft-space-4)]">
         <Heading
           id={headingId}
           className="m-0 font-medium text-body text-destructive leading-5"
         >
           {title}
         </Heading>
-        <RowList variant="joined" className="border-destructive">
+        <RowList
+          variant="joined"
+          className="border-destructive [&>li]:border-b-[var(--werft-tone-danger-border)]"
+        >
           {children}
         </RowList>
       </div>
@@ -62,10 +75,10 @@ export function DangerZone({
  * The row says what is done to what ("Delete team"); the button only says
  * what is done ("Delete") and is named after the row, so a screen reader
  * moving between buttons hears the target too. The button's word has to
- * appear unbroken in that name (label in name). The title is red and the
- * button filled red with white text, both AA in either theme (tokens.css
- * test); the description stays muted. It is a `SettingRow tone="danger"`,
- * so its button sits where every setting row's does.
+ * appear unbroken in that name (label in name). Only the button's words are
+ * red, AA in either theme (tokens.css test); the row title is plain and the
+ * description stays muted. The button is the outlined `danger` one. It is a
+ * `SettingRow`, so its button sits where every setting row's does.
  */
 export type DangerZoneRowProps = (
   | {
@@ -108,7 +121,7 @@ export function DangerZoneRow({
   const button = (
     <RowAction
       ref={actionRef}
-      variant="destructive"
+      variant="danger"
       aria-label={name}
       disabled={disabled || withheld}
       onClick={onAction}
@@ -119,7 +132,6 @@ export function DangerZoneRow({
   return (
     <SettingRow
       data-slot="danger-zone-row"
-      tone="danger"
       title={title}
       description={description}
       actions={

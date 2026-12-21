@@ -18,7 +18,7 @@ exports[`도메인 컴포넌트 갤러리 360px 1`] = `
         <span class="werft-status__spinner" data-animated="true" aria-hidden="true">
         </span>
         <span class="werft-visually-hidden">작업: </span>
-        <span class="werft-status__text">작업 중</span>
+        <span class="werft-status__text">진행 중</span>
       </span>
       <span class="werft-status" data-axis="session" data-state="needs_input" data-tone="attention">
         <svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-circle-small werft-status__icon" aria-hidden="true" focusable="false">

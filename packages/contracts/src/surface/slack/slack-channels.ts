@@ -111,3 +111,12 @@ export const SLACK_MEMBER_CACHE_TTL_MS = 5 * 60_000;
  * kept no longer than a member list.
  */
 export const SLACK_CHANNEL_INTERNAL_FRESH_MS = SLACK_MEMBER_CACHE_TTL_MS;
+
+/**
+ * How long a whole read of an install's people (`users.list`) tells who is a
+ * guest or of another organization. `user_change` and `team_join` keep it
+ * right between reads, but Slack gives up on an event after three tries in
+ * about five minutes; this bounds how long a lost one goes unnoticed. A read
+ * that takes longer than this is dropped.
+ */
+export const SLACK_PEOPLE_KINDS_MAX_AGE_MS = 60 * 60_000;

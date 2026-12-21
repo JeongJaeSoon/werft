@@ -18,7 +18,6 @@ export {
   parseCollectorSettings,
   parseTracingSettings,
   type TracingSettings,
-  traceCollectorEndpoint,
 } from "./tracing/config.ts";
 export { isContentAttribute } from "./tracing/content-attributes.ts";
 export { countQueries, traceQueries } from "./tracing/db-query.ts";
@@ -156,7 +155,8 @@ export const PARAMS_WITHHELD = "[params withheld]";
 // text was copied to.
 const QUERY_PARAMS = /(Failed query: [\s\S]*?\nparams: )[\s\S]*/;
 
-function withheldParams(text: string): string {
+/** `text` with a failed query's parameter values cut, as the log shows it. */
+export function withheldParams(text: string): string {
   return text.includes("\nparams: ")
     ? text.replace(QUERY_PARAMS, (_, head: string) => head + PARAMS_WITHHELD)
     : text;

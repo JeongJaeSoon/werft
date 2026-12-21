@@ -215,9 +215,9 @@ describe("the memory access service", () => {
     expect(await outcome(service.getMemoryCeiling(member, WORKSPACE))).toBe(
       '{"access_ceiling":"read_only"}',
     );
-    // A key may read the workspace, but memory settings are for people.
+    // No key reads the workspace, and memory settings are for people.
     expect(await outcome(service.getMemoryCeiling(adminKey, WORKSPACE))).toBe(
-      'FORBIDDEN {"reason_code":"person_required"}',
+      'FORBIDDEN {"reason_code":"role"}',
     );
     expect(
       await outcome(service.getMemoryCeiling(admin, crypto.randomUUID())),

@@ -19,10 +19,10 @@ import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
 import {
   createPostgresPendingRequests,
   createPostgresTurnInterrupts,
+  createPostgresWorkerPendingStore,
 } from "./index.ts";
 import * as schema from "./schema.ts";
 import { attempts, sessions, turns, workerCredentials } from "./schema.ts";
-import { createPostgresWorkerPendingStore } from "./sessions/pending-control.ts";
 import { createPostgresRepositoryAttachments } from "./sessions/repository-attachments.ts";
 import { testWorkerGateway } from "./testing/gateway.ts";
 import { claimedSession } from "./testing/sessions.ts";
@@ -520,9 +520,14 @@ describe("a pendingControl poll asked with its token in one statement", () => {
       const running = await runningTurn();
       expect(await polled(running.token, bodyOf(running))).toEqual(EMPTY);
       await change(running);
-      expect(
-        await gateway.quietPendingControl(running.token, bodyOf(running)),
-      ).toBeNull();
+      const quiet = gateway.quietPendingControl(running.token, bodyOf(running));
+      // A live token on an attempt the session moved past is refused at
+      // once, with the answer the fenced read gives it; the rest go on.
+      if (refusal.code === "STALE_EPOCH") {
+        await expect(quiet).rejects.toMatchObject(refusal);
+      } else {
+        expect(await quiet).toBeNull();
+      }
       await expect(
         polled(running.token, bodyOf(running)),
       ).rejects.toMatchObject(refusal);
@@ -646,3 +651,269 @@ function gatewayCredentialOf(running: Running) {
     eq(workerCredentials.purpose, "gateway"),
   );
 }
+
+describe("a pendingControl poll's quiet verdict", () => {
+  const verdictOf = (
+    running: Running,
+    over: {
+      token?: string;
+      fence?: Partial<Running["fence"]>;
+    } = {},
+  ) =>
+    store.pendingControlQuiet({
+      fence: { ...running.fence, ...over.fence },
+      answersAfter: 0,
+      settled: [],
+      boundaryStop: {},
+      tokenHash: workerTokenHash(over.token ?? running.token),
+    });
+
+  /** What authenticate and the whole poll answer the same request. */
+  async function wholeAnswer(
+    running: Running,
+    over: { token?: string; fence?: Partial<Running["fence"]> } = {},
+  ) {
+    const body = {
+      ...running.scope,
+      ...(over.fence?.sessionId === undefined
+        ? {}
+        : { session_id: over.fence.sessionId }),
+      ...(over.fence?.leaseEpoch === undefined
+        ? {}
+        : { lease_epoch: over.fence.leaseEpoch }),
+      ...(over.fence?.executionGeneration === undefined
+        ? {}
+        : { execution_generation: over.fence.executionGeneration }),
+      ...(over.fence?.authRevision === undefined
+        ? {}
+        : { auth_revision: over.fence.authRevision }),
+      answers_after: 0,
+    };
+    try {
+      const principal = await gateway.authenticate(over.token ?? running.token);
+      await gateway.pendingControl(principal, body);
+      return "answered";
+    } catch (error) {
+      const { status, code } = error as { status: number; code: string };
+      return { status, code };
+    }
+  }
+
+  const bump = (running: Running) =>
+    db
+      .update(sessions)
+      .set({ leaseEpoch: sql`${sessions.leaseEpoch} + 1` })
+      .where(eq(sessions.id, running.sessionId));
+
+  test("nothing due is empty, and the whole poll answers it", async () => {
+    const running = await runningTurn();
+    expect(await verdictOf(running)).toBe("empty");
+    expect(await wholeAnswer(running)).toBe("answered");
+  });
+
+  /** A repository attachment the attempt has not yet been handed. */
+  async function attachmentWaits(running: Running) {
+    await db
+      .update(sessions)
+      .set({ attachedRepositoryIds: [] })
+      .where(eq(sessions.id, running.sessionId));
+    const requested = await createPostgresRepositoryAttachments(db).request({
+      ownerId: OWNER.ownerId,
+      sessionId: running.sessionId,
+      attemptId: running.fence.attemptId,
+      repositoryId: "docs",
+      branch: "main",
+      actor: {
+        principal: { kind: "user", id: "user-1" },
+        actor_user_id: "user-1",
+        agent_id: null,
+      },
+      requestId: crypto.randomUUID(),
+      result: { repository_id: "docs", attempt_id: running.fence.attemptId },
+    });
+    expect(requested.outcome).toBe("requested");
+  }
+
+  test("a session epoch moved past the attempt's is stale, as the whole poll refuses it", async () => {
+    const running = await runningTurn();
+    await bump(running);
+    expect(await verdictOf(running)).toBe("stale");
+    expect(await wholeAnswer(running)).toEqual({
+      status: 409,
+      code: "STALE_EPOCH",
+    });
+  });
+
+  test("stale holds with a repository attachment waiting, which the refusal comes before", async () => {
+    const running = await runningTurn();
+    await bump(running);
+    await attachmentWaits(running);
+    expect(await verdictOf(running)).toBe("stale");
+  });
+
+  const ASK: [
+    string,
+    (running: Running) => Promise<unknown>,
+    (running: Running, other: Running) => Parameters<typeof verdictOf>[1],
+    { status: number; code: string },
+  ][] = [
+    [
+      "the attempt ended, its epochs the same",
+      (running) =>
+        db
+          .update(attempts)
+          .set({ state: ENDED_ATTEMPT_STATES[0] })
+          .where(eq(attempts.id, running.fence.attemptId)),
+      () => ({}),
+      // Its token no longer authenticates, so the whole poll says so.
+      { status: 401, code: "UNAUTHORIZED" },
+    ],
+    [
+      "only the lease ended",
+      (running) =>
+        db
+          .update(attempts)
+          .set({ leaseExpiresAt: sql`clock_timestamp() - interval '1 second'` })
+          .where(eq(attempts.id, running.fence.attemptId)),
+      () => ({}),
+      { status: 409, code: "LEASE_EXPIRED" },
+    ],
+    [
+      "the attempt's epoch is not the request's, the session's moved too",
+      async (running) => {
+        await bump(running);
+        await db
+          .update(attempts)
+          .set({ leaseEpoch: sql`${attempts.leaseEpoch} + 1` })
+          .where(eq(attempts.id, running.fence.attemptId));
+      },
+      () => ({}),
+      { status: 409, code: "STALE_EPOCH" },
+    ],
+    [
+      "the request is ahead of the attempt's epoch",
+      (running) => bump(running),
+      (running) => ({
+        fence: { leaseEpoch: running.fence.leaseEpoch + 1 },
+      }),
+      { status: 403, code: "FORBIDDEN" },
+    ],
+    [
+      "the request's execution generation is behind the attempt's",
+      async () => {},
+      (running) => ({
+        fence: { executionGeneration: running.fence.executionGeneration - 1 },
+      }),
+      { status: 409, code: "STALE_EPOCH" },
+    ],
+    [
+      "the request's execution generation is ahead of the attempt's",
+      async () => {},
+      (running) => ({
+        fence: { executionGeneration: running.fence.executionGeneration + 1 },
+      }),
+      { status: 403, code: "FORBIDDEN" },
+    ],
+    [
+      "the request's auth revision is behind the attempt's",
+      async () => {},
+      (running) => ({
+        fence: { authRevision: running.fence.authRevision - 1 },
+      }),
+      { status: 409, code: "STALE_EPOCH" },
+    ],
+    [
+      "the request's auth revision is ahead of the attempt's",
+      async () => {},
+      (running) => ({
+        fence: { authRevision: running.fence.authRevision + 1 },
+      }),
+      { status: 403, code: "FORBIDDEN" },
+    ],
+    [
+      "the token is another attempt's",
+      (running) => bump(running),
+      (_running, other) => ({ token: other.token }),
+      { status: 403, code: "FORBIDDEN" },
+    ],
+    [
+      "the token was revoked",
+      async (running) => {
+        await bump(running);
+        await db
+          .update(workerCredentials)
+          .set({ revokedAt: new Date() })
+          .where(gatewayCredentialOf(running));
+      },
+      () => ({}),
+      { status: 401, code: "UNAUTHORIZED" },
+    ],
+    [
+      "the token ran out",
+      async (running) => {
+        await bump(running);
+        await db
+          .update(workerCredentials)
+          .set({ expiresAt: sql`clock_timestamp() - interval '1 second'` })
+          .where(gatewayCredentialOf(running));
+      },
+      () => ({}),
+      { status: 401, code: "UNAUTHORIZED" },
+    ],
+    [
+      "the session id is not the attempt's, as sent",
+      (running) => bump(running),
+      (running) => ({
+        fence: { sessionId: running.fence.sessionId.toUpperCase() },
+      }),
+      { status: 403, code: "FORBIDDEN" },
+    ],
+  ];
+  for (const [what, change, over, whole] of ASK) {
+    test(`${what} is ask, never stale`, async () => {
+      const running = await runningTurn();
+      const other = await runningTurn();
+      await change(running);
+      const named = await over(running, other);
+      expect(await verdictOf(running, named)).toBe("ask");
+      expect(await wholeAnswer(running, named)).toEqual(whole);
+    });
+  }
+
+  test("a session that is not the attempt's has no row, so it is ask", async () => {
+    const running = await runningTurn();
+    const other = await runningTurn();
+    await bump(running);
+    expect(
+      await verdictOf(running, { fence: { sessionId: other.sessionId } }),
+    ).toBe("ask");
+  });
+
+  const DUE_ASK: [string, (running: Running) => Promise<unknown>][] = [
+    [
+      "an answer waits",
+      async (running) => answer(running.sessionId, await ask(running)),
+    ],
+    [
+      "an interrupt waits",
+      (running) => interrupt(running.sessionId, running.turnId),
+    ],
+    ["the turn is asked to stop", stopAsked],
+    [
+      "the session is draining",
+      (running) =>
+        db
+          .update(sessions)
+          .set({ admissionState: "pausing" })
+          .where(eq(sessions.id, running.sessionId)),
+    ],
+    ["a repository attachment waits", attachmentWaits],
+  ];
+  for (const [what, change] of DUE_ASK) {
+    test(`${what} is ask`, async () => {
+      const running = await runningTurn();
+      await change(running);
+      expect(await verdictOf(running)).toBe("ask");
+    });
+  }
+});

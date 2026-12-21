@@ -34,26 +34,31 @@ const NARROW = {
     table:
       "[@container(width<480px)]:grid-cols-[var(--grid-table-narrow-columns)]",
     hide: "[@container(width<480px)]:hidden",
+    only: "[@container(width<480px)]:flex",
   },
   640: {
     table:
       "[@container(max-width:640px)]:grid-cols-[var(--grid-table-narrow-columns)]",
     hide: "[@container(max-width:640px)]:hidden",
+    only: "[@container(max-width:640px)]:flex",
   },
   760: {
     table:
       "[@container(max-width:760px)]:grid-cols-[var(--grid-table-narrow-columns)]",
     hide: "[@container(max-width:760px)]:hidden",
+    only: "[@container(max-width:760px)]:flex",
   },
   820: {
     table:
       "[@container(max-width:820px)]:grid-cols-[var(--grid-table-narrow-columns)]",
     hide: "[@container(max-width:820px)]:hidden",
+    only: "[@container(max-width:820px)]:flex",
   },
   860: {
     table:
       "[@container(max-width:860px)]:grid-cols-[var(--grid-table-narrow-columns)]",
     hide: "[@container(max-width:860px)]:hidden",
+    only: "[@container(max-width:860px)]:flex",
   },
 } as const;
 
@@ -77,6 +82,7 @@ type Narrow = {
   readonly row?: string;
   readonly header?: string;
   readonly hide?: string;
+  readonly only?: string;
   readonly start?: string;
   readonly label?: string;
 };
@@ -376,6 +382,27 @@ export function GridTableColumnHeader({
         children
       )}
     </div>
+  );
+}
+
+/**
+ * A line that shows only where the table's `hideNarrow` columns are gone
+ * (`narrowAt`), for what those columns said, such as a state and a schedule
+ * under a name. Draws nothing in a table that does not drop columns, and in
+ * `narrowCards`, which keeps them all.
+ */
+export function GridTableNarrowOnly({
+  className,
+  ...props
+}: ComponentProps<"span">): JSX.Element | null {
+  const only = useNarrow()?.only;
+  if (only === undefined) return null;
+  return (
+    <span
+      data-slot="grid-table-narrow-only"
+      className={cn("hidden min-w-0 items-center gap-2", only, className)}
+      {...props}
+    />
   );
 }
 

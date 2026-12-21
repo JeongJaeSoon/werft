@@ -10,8 +10,9 @@ API가 `WEB_DIST_DIR`(control-host 이미지는 `/app/apps/web/dist`)의 웹 콘
 - `bootstrap` 설정 링크(`/bootstrap#setup=…`)로 열면 제목 "첫 오너 만들기"의 폼이 보이고(설정 링크 칸은 없다), 제출하면 `/login?notice=created`.
 - `bootstrap-link` 링크 없이 `/bootstrap`을 열면 "설정 링크로 열어야 합니다", 모르는·만료된·쓴 링크면 "이 설정 링크는 쓸 수 없습니다"가 폼 대신 보인다. 로그인 화면에는 첫 오너 링크가 없다.
 - `login` 로그인하면 `/`에 workspace 이름, “답이 필요한 요청”·“최근 세션”, 새 run에서는 "시작하기 1 / 4 완료"와 항목 넷(오너 계정 만들기·구성원 초대하기·에이전트 준비하기·첫 세션 확인하기, 첫째만 완료).
-- `shell` 사이드바는 업무(홈·세션·에이전트), 워크스페이스(구성원·워크스페이스 설정, 설정은 권한 있을 때만), 내 설정(연동 계정·내 key·언어·테마). 머리에는 만들기 버튼이 없고, 각 목록 머리의 주 버튼(에이전트 "새 에이전트", 구성원 "초대 링크 만들기", 팀 "팀 만들기")이 만든다. 좁은 폭에서는 사이드바가 "메뉴 열기" 뒤에 숨는다.
-- `logout` 사이드바 아래 사용자 버튼(글자 `<첫 글자><이름>`, `aria-label` "<이름> · <역할>")이 메뉴(연동 계정·언어·테마·내 key·로그아웃)를 연다. "로그아웃"하면 `/login?notice=logged_out`, 다시 `/`를 열면 로그인 화면.
+- `shell` 사이드바는 위에서부터 머리(워크스페이스 표지와 이름, 접기 단추), "업무 | 관리" 전환, 줄 목록(`nav` "주요 메뉴"), 사용자 줄이다. 전환은 한 쪽의 줄만 보이고, 어느 쪽인지는 주소가 정한다(`/dm` 아래는 업무, 그 밖은 설정까지 모두 관리). 전환을 누르면 그 쪽의 첫 줄로 간다. 업무 쪽은 "대화"(`/dm`) 한 줄이다. 관리 쪽은 홈·에이전트·세션·사용량·한도·성과·구성원·워크스페이스 설정 순서이고, 홈은 어드민에게만, 구성원과 워크스페이스 설정은 권한이 있을 때만 보인다(member는 에이전트·세션·사용량·한도·성과 넷). 묶음 머리말은 없다. 머리에는 만들기 버튼이 없고, 각 목록 머리의 주 버튼(에이전트 "새 에이전트", 구성원 "초대 링크 만들기", 팀 "팀 만들기")이 만든다.
+- `shell-fold` 1280px 이상에서는 머리의 "사이드바 접기"가 폭을 236 → 48로 접고(`[data-slot=app-sidebar]`의 `data-collapsed`), 고른 값은 브라우저에 남아 다시 열어도 같다. 접으면 줄은 아이콘만, 사용자 줄은 아바타만 남고 단추 이름은 "사이드바 펼치기"가 된다. 768~1279px에서는 늘 접혀 있고 접기 단추가 없다. 767px 이하에서는 접히지 않고 사이드바 전체가 "메뉴 열기" 뒤에 숨는다.
+- `logout` 사이드바 아래 사용자 줄(글자 `<첫 글자><이름> · <역할>`, 이름 "<이름> · <역할>", 이메일은 `title`)이 메뉴(연동 계정·언어·테마·내 key·로그아웃)를 연다. "로그아웃"하면 `/login?notice=logged_out`, 다시 `/`를 열면 로그인 화면.
 - `session-ended` 로그인한 채 다른 곳에서 세션이 끝나면(다른 탭 로그아웃), 다음 `me` 재조회가 401을 받아 `/login?redirect=…`로 간다.
 - `locale` 한국어·日本語·English. 로그인 전 화면(`/login`·`/bootstrap`·초대)은 오른쪽 아래 `<footer>`의 native select, 로그인 뒤에는 사용자 메뉴의 "언어"와 `/settings/preferences`("언어·테마")에서 고른다. 첫 방문 언어는 브라우저 언어를 따른다. 로그인한 셸은 고른 언어를 `PATCH /v1/auth/me`로 저장하고(`GET /v1/auth/me`의 `user.locale`), 다음에 열 때는 저장된 언어가 브라우저 값을 이긴다. Slack 안내 문구가 이 값을 따른다(docs `integrations/slack`의 "알림 언어").
 - `provider-callback` `/auth/callback/<공급자 id>`도 SPA 경로다. 로그인 화면의 공급자 버튼은 `login-methods`의 `providers`에 있는 것만 보인다([web-settings.md](./web-settings.md) `login-choice`).
@@ -35,7 +36,7 @@ curl -sS -w '\n%{http_code}\n' "$VERIFY_API/v1/nope"            # 401 JSON
 curl -sS -o /dev/null -w '%{http_code}\n' "$VERIFY_API/assets/missing.js"   # 404
 ```
 
-화면은 이 run의 headless 브라우저로 몬다: `scripts/verify/browser.mjs`. 실행 파일은 `CHROME` 값, 없으면 ego lite(`/Applications/ego lite.app/Contents/MacOS/ego lite`), 그것도 없으면(CI) Playwright 기본 chromium이다. Google Chrome은 띄우지 않는다. run 디렉터리 안의 전용 user-data-dir(`browser/profile`)로 띄우고 PID를 `browser/pid`에 적으며, `stop`은 그 PID만(명령줄에 이 profile이 있을 때만) 끝내고 profile을 지운다. 사람의 브라우저 프로필이나 다른 브라우저 프로세스는 건드리지 않는다. 쓰기 전에 `orch hold browser --note "<what>"`, 끝나면 `stop` 뒤 `orch release browser`.
+화면은 이 run의 headless 브라우저로 몬다: `scripts/verify/browser.mjs`. 실행 파일은 `CHROME` 값, 없으면 ego lite(`/Applications/ego lite.app/Contents/MacOS/ego lite`), 그것도 없으면(CI) Playwright 기본 chromium이다. Google Chrome은 띄우지 않는다. run 디렉터리 안의 전용 user-data-dir(`browser/profile`)로 띄우고 PID를 `browser/pid`에 적으며, `stop`은 그 PID만(명령줄에 이 profile이 있을 때만) 끝내고 profile을 지운다. 사람의 브라우저 프로필이나 다른 브라우저 프로세스는 건드리지 않는다.
 
 ```sh
 B=scripts/verify/browser.mjs
@@ -55,7 +56,7 @@ node $B <run id> select "footer select" ja   # 로그인 전 화면의 언어. h
 node $B <run id> stop                    # stopped pid N; profile removed
 ```
 
-- 간격·폭·정렬은 `measure`로 잰다. `W=1440 THEME=light node $B <run id> measure <set>-<화면>-1440-light`가 지금 화면의 `getBoundingClientRect` 값(사이드바 머리·topbar 경계선 y, 좌측 정렬선 x, 콘텐츠 폭, 머리→첫 섹션·섹션·블록 간격(상자와 글자 잉크 둘 다), 카드·목록 행 padding과 오른쪽 버튼 위치)을 `evidence/layout/<이름>.json`에 쓴다(`scripts/verify/measure-layout.js`). 화면마다 1440·390 × light·dark로 잰 뒤 `node scripts/verify/layout-report.mjs $EVIDENCE/layout <out dir> before after`가 콘솔 간격 규칙(page-top 32·390은 16, page-head 24, section 32, block 16, 카드 안은 척도만, 필드 16, 카드 padding 16, 목록 행 12 16(따로 테두리 친 행 포함), topbar 52와 같은 선, 좌측선 하나, 본문 폭 wide 1200·narrow 840과 목록·표·패널이 그 폭을 다 씀, 가로 넘침 없음)과 비교한 `before-vs-after.md`와 접두사별 csv를 쓰고, 화면끼리 다른 값(제목 y·섹션 간격)도 따로 모은다.
+- 간격·폭·정렬은 `measure`로 잰다. `W=1440 THEME=light node $B <run id> measure <set>-<화면>-1440-light`가 지금 화면의 `getBoundingClientRect` 값(사이드바 머리·전환·줄마다의 자리와 접힘 여부, 접힌 사이드바에서 아이콘·표지·아바타의 가운데가 사이드바 가운데 선에서 벗어난 px(`shell.centre`), topbar 경계선 y, 좌측 정렬선 x, 콘텐츠 폭, 머리→첫 섹션·섹션·블록 간격(상자와 글자 잉크 둘 다), 카드·목록 행 padding과 오른쪽 버튼 위치)을 `evidence/layout/<이름>.json`에 쓴다(`scripts/verify/measure-layout.js`). 화면마다 1440·390 × light·dark로 잰 뒤 `node scripts/verify/layout-report.mjs $EVIDENCE/layout <out dir> before after`가 콘솔 간격 규칙(page-top 32·390은 16, page-head 24, section 32, block 16, 카드 안은 척도만, 필드 16, 카드 padding 16, 목록 행 12 16(따로 테두리 친 행 포함), topbar 52와 같은 선, 좌측선 하나, 본문 폭 wide 1200·narrow 840과 목록·표·패널이 그 폭을 다 씀, 가로 넘침 없음)과 비교한 `before-vs-after.md`와 접두사별 csv를 쓰고, 화면끼리 다른 값(제목 y·섹션 간격)도 따로 모은다.
 - 실패한 요청의 본문: 페이지 명령(`open`·`login`·`click`·`shot` …)은 끝에 4xx·5xx 응답마다 stderr에 `! failed request: POST /v1/auth/login?(query hidden) -> 401 | {"error":…}`를 한 줄씩 출력한다(메서드·경로·상태·본문). 본문은 2000자까지다(넘으면 "+N chars cut"). 쿼리 문자열은 싣지 않고, 초대 token은 경로가 여러 번 인코딩돼 있어도 `/invite/(token)`으로 바꾼다.
   - 가림의 기본은 **숨김**이다. 허용 목록에 있는 이름의 값만 보인다.
   - 파싱되는 JSON(그대로, 또는 `)]}'`·`while(1);` 같은 접두어 뒤): 키와 구조는 남는다. 숫자·`true`·`false`·`null`은 이름이 비밀이 아니면 남는다(`code` 단독의 숫자, 예: 404는 남는다). 문자열은 허용 목록 이름(`error`·`errors`·`message`·`title`·`reason`·`status`·`type`·`kind`·`role`·`scope(s)`·`id`·`request_id`·`retryable`·`path`·`field`·`method`·`count`·`total`, `error`·`errors` 아래의 `code`)에서만 보인다. 그 밖의 문자열은 `(hidden, N chars)`로 길이만 남는다. 비밀 이름(`token`·`password`·`api_key` …) 아래가 객체나 배열이면 그 아래 모든 문자열과 숫자는 이름과 상관없이 길이만 남는다(`id`·`message`·`type`도 가린다). session 객체는 키별로 읽어 `id`만 가리고 `status`는 남긴다. 문자열 안에 든 JSON은 같은 규칙으로 한 단계 더 들어가 가린다. 32단보다 깊은 중첩은 `(hidden: nested too deep)`이다.

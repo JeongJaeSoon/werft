@@ -12,7 +12,7 @@ import { userPrincipal } from "@werft-ai/testkit/callers";
 import {
   type MockOidcServer,
   startMockOidcServer,
-} from "@werft-ai/testkit/mock-oidc";
+} from "@werft-ai/testkit/fakes/oidc";
 import { createProviderAdmin } from "./provider-admin.ts";
 import { type ProviderLogin, ProviderLoginError } from "./provider-login.ts";
 
