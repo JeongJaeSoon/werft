@@ -22,6 +22,7 @@ export type AgentTab = (typeof AGENT_TABS)[number];
 /** The tabs settings and permissions took in, and where each one's address now opens. */
 const MOVED_TABS = {
   card: { tab: "settings", section: "set-basic" },
+  instructions: { tab: "settings", section: "set-instr" },
   release: { tab: "settings", section: "set-release" },
   access: { tab: "settings", section: "set-mcp" },
   admins: { tab: "permissions", section: "acc-people" },
