@@ -1,5 +1,5 @@
 {
-  "id": "7f913a85-493f-40b0-ba76-10a2ec231f7f",
+  "id": "88103453-3f6b-4654-81d6-700943b72d98",
   "prevId": "04766acd-8331-4e0f-b1ed-40f60dca611f",
   "version": "7",
   "dialect": "postgresql",
@@ -3771,26 +3771,10 @@
           "primaryKey": false,
           "notNull": true,
           "default": "now()"
-        },
-        "primary_owner_user_id": {
-          "name": "primary_owner_user_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
         }
       },
       "indexes": {},
-      "foreignKeys": {
-        "workspaces_primary_owner_user_id_users_id_fk": {
-          "name": "workspaces_primary_owner_user_id_users_id_fk",
-          "tableFrom": "workspaces",
-          "tableTo": "users",
-          "columnsFrom": ["primary_owner_user_id"],
-          "columnsTo": ["id"],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        }
-      },
+      "foreignKeys": {},
       "compositePrimaryKeys": {},
       "uniqueConstraints": {
         "workspaces_slug_unique": {
@@ -20602,6 +20586,12 @@
         },
         "memory_access": {
           "name": "memory_access",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "agents_md_digest": {
+          "name": "agents_md_digest",
           "type": "text",
           "primaryKey": false,
           "notNull": false
