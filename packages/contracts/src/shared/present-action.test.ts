@@ -221,6 +221,9 @@ describe("presentPendingRequest", () => {
     expect(details("Write", { file_path: "a\nbranch: main" })).toEqual([
       { name: "change", value: "a branch: main" },
     ]);
+    expect(details("Write", { file_path: "x".repeat(300) })).toEqual([
+      { name: "change", value: `${"x".repeat(199)}…` },
+    ]);
   });
 
   test("leaves out a value the request does not carry", () => {
