@@ -10,9 +10,12 @@ import type {
   WorkspaceId,
 } from "@werft-ai/contracts";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
+import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
+import { fixtureAgent } from "../testing/fixture-agent.ts";
+import { fixtureTeam } from "../testing/fixture-team.ts";
 import {
   type FollowUpWorld,
   followUpThread,
@@ -71,13 +74,15 @@ async function outcome(work: Promise<unknown>): Promise<string> {
 describe("agent waits", () => {
   let client: PGlite;
   let db: Database;
+  let base: FollowUpWorld;
   let world: World;
   let other: World;
 
   beforeEach(async () => {
     client = await migratedPGlite();
     db = drizzle(client, { schema }) as unknown as Database;
-    world = await worldOf(db, await followUpWorld(db));
+    base = await followUpWorld(db);
+    world = await worldOf(db, base);
     other = await worldOf(db, await followUpWorld(db));
   }, 60_000);
 
@@ -261,6 +266,65 @@ describe("agent waits", () => {
       expect(await countRows()).toBe(2);
     });
 
+    test("an ended wait on a thread does not stand in the way of arming it again", async () => {
+      const thread = {
+        target: {
+          kind: "slack_reply" as const,
+          slackThreadKey: "A1:C1:1700000000.1",
+        },
+      };
+      const first = await armed(thread);
+      await cancelWait(db, world.workspaceId, first.id, "person", NOW);
+      const second = await armed(thread);
+      expect(second.id).not.toBe(first.id);
+      expect(await countRows()).toBe(2);
+    });
+
+    test("arming a topic's wait from a later turn moves it to that turn, so it outlives the earlier one", async () => {
+      const first = await armed({
+        place: { topicId: world.topicId, armedTurnId: world.armedTurnId },
+      });
+      const turnId = await followUpTurn(db, base, world.topicId);
+      await armed({
+        place: { topicId: world.topicId, armedTurnId: turnId },
+      });
+      await db
+        .delete(schema.conversationTurns)
+        .where(eq(schema.conversationTurns.id, world.armedTurnId));
+      expect(await getWait(db, world.workspaceId, first.id)).toMatchObject({
+        place: { topicId: world.topicId, armedTurnId: turnId },
+      });
+    });
+
+    test("arming again takes the kind of the person who asks, and a woken turn keeps it", async () => {
+      await armed();
+      const bySlack = await armed({
+        askedBy: { kind: "slack_user", id: "U0ASKER" },
+      });
+      expect(bySlack.askedBy).toEqual({ kind: "slack_user", id: "U0ASKER" });
+      const byWoken = await armed({
+        askedBy: { kind: "user", id: asker },
+        byWokenTurn: true,
+      });
+      expect(byWoken.askedBy).toEqual({ kind: "slack_user", id: "U0ASKER" });
+    });
+
+    test("arming a held wait again puts it back to waiting and keeps why it was held", async () => {
+      const wait = await armed();
+      await moveWait(db, world.workspaceId, wait.id, {
+        to: "held",
+        reason: "budget",
+        now: later(MINUTE),
+        nextCheckAt: null,
+      });
+      expect(await armed()).toMatchObject({
+        id: wait.id,
+        state: "waiting",
+        heldReason: "budget",
+        heldAt: later(MINUTE),
+      });
+    });
+
     test("a place that is another workspace's is refused and its row is left as it was", async () => {
       const theirs = await armed({ note: "theirs" });
       const refused = await armWait(
@@ -315,6 +379,99 @@ describe("agent waits", () => {
         [],
       );
     });
+
+    test("waits of one workspace are read, listed and moved one by one, each place its own", async () => {
+      const topicPlace = {
+        topicId: world.topicId,
+        armedTurnId: world.armedTurnId,
+      };
+      const { sessionId } = await newPartitionedSession(db, "waits-second");
+      const places = [
+        { sessionId: world.sessionId },
+        { sessionId: sessionId as SessionId },
+        topicPlace,
+      ];
+      const waits = [];
+      for (const place of places) waits.push(await armed({ place }));
+      const [first, second, third] = waits.map((wait) => wait.id) as [
+        WaitId,
+        WaitId,
+        WaitId,
+      ];
+
+      for (const [index, place] of places.entries()) {
+        const listed = await listOpenWaitsOfPlace(db, world.workspaceId, place);
+        expect(listed.map((wait) => wait.id)).toEqual([
+          waits[index]?.id as WaitId,
+        ]);
+      }
+
+      const stateOf = async (id: WaitId) => {
+        const wait = await getWait(db, world.workspaceId, id);
+        expect(wait?.id).toBe(id);
+        return wait?.state;
+      };
+      await moveWait(db, world.workspaceId, second, {
+        to: "waking",
+        now: later(MINUTE),
+      });
+      await cancelWait(db, world.workspaceId, third, "person", NOW);
+      expect([
+        await stateOf(first),
+        await stateOf(second),
+        await stateOf(third),
+      ]).toEqual(["waiting", "waking", "ended"]);
+    });
+
+    test("open waits are listed by when they were made, then by id", async () => {
+      const [low, middle, high] = [randomUUID(), randomUUID(), randomUUID()]
+        .sort()
+        .map((id) => id as WaitId) as [WaitId, WaitId, WaitId];
+      for (const [id, pullRequestNumber, now] of [
+        [high, 1, NOW],
+        [middle, 2, later(MINUTE)],
+        [low, 3, later(MINUTE)],
+      ] as const) {
+        await armed({
+          id,
+          now,
+          target: {
+            kind: "pr_checks",
+            repositoryId: "acme/api",
+            pullRequestNumber,
+          },
+        });
+      }
+      const listed = await listOpenWaitsOfPlace(db, world.workspaceId, {
+        sessionId: world.sessionId,
+      });
+      expect(listed.map((wait) => wait.id)).toEqual([high, low, middle]);
+    });
+
+    test("a wait that was told and failed reads back when and what", async () => {
+      const failureShapes = [0, 1].map(() => randomBytes(32).toString("hex"));
+      const id = randomUUID() as WaitId;
+      await db.insert(schema.agentWaits).values({
+        id,
+        workspaceId: world.workspaceId,
+        agentId: world.agentId,
+        sessionId: world.sessionId,
+        targetKind: "pr_checks",
+        repositoryId: "acme/api",
+        pullRequestNumber: 412,
+        state: "waiting",
+        askedByKind: "user",
+        askedById: asker,
+        toldAt: later(MINUTE),
+        failureShapes,
+        expiresAt: later(DAY),
+        createdAt: NOW,
+      });
+      expect(await getWait(db, world.workspaceId, id)).toMatchObject({
+        toldAt: later(MINUTE),
+        failureShapes,
+      });
+    });
   });
 
   describe("moving", () => {
@@ -353,12 +510,14 @@ describe("agent waits", () => {
         state: "held",
         heldReason: "budget",
         heldAt: new Date("2026-12-18T00:01:00.000Z"),
+        nextCheckAt: later(30 * DAY),
       });
       const resumed = await moveWait(db, world.workspaceId, wait.id, {
         to: "waiting",
         nextCheckAt: later(2 * MINUTE),
       });
       expect(resumed).toMatchObject({
+        nextCheckAt: later(2 * MINUTE),
         state: "waiting",
         heldReason: "budget",
         heldAt: new Date("2026-12-18T00:01:00.000Z"),
@@ -516,6 +675,64 @@ describe("agent waits", () => {
         () => ({ armedTurnId: world.armedTurnId }),
       ],
       [
+        "agent_waits_place_check",
+        "a session with a topic",
+        () => ({ topicId: world.topicId }),
+      ],
+      [
+        "agent_waits_place_check",
+        "a turn without its topic",
+        () => ({ sessionId: null, armedTurnId: world.armedTurnId }),
+      ],
+      [
+        "agent_waits_target_check",
+        "an empty repository",
+        () => ({ repositoryId: "" }),
+      ],
+      [
+        "agent_waits_target_check",
+        "a repository past the longest",
+        () => ({ repositoryId: "x".repeat(257) }),
+      ],
+      [
+        "agent_waits_target_check",
+        "an empty thread",
+        () => ({
+          targetKind: "slack_reply",
+          repositoryId: null,
+          pullRequestNumber: null,
+          slackThreadKey: "",
+        }),
+      ],
+      [
+        "agent_waits_target_check",
+        "a thread past the longest",
+        () => ({
+          targetKind: "slack_reply",
+          repositoryId: null,
+          pullRequestNumber: null,
+          slackThreadKey: "x".repeat(257),
+        }),
+      ],
+      [
+        "agent_waits_target_check",
+        "a reply with a repository",
+        () => ({
+          targetKind: "slack_reply",
+          pullRequestNumber: null,
+          slackThreadKey: "A1:C1:1.1",
+        }),
+      ],
+      [
+        "agent_waits_target_check",
+        "a reply with a pull request number",
+        () => ({
+          targetKind: "slack_reply",
+          repositoryId: null,
+          slackThreadKey: "A1:C1:1.1",
+        }),
+      ],
+      [
         "agent_waits_target_check",
         "a pull request without its number",
         () => ({ pullRequestNumber: null }),
@@ -569,6 +786,11 @@ describe("agent waits", () => {
         "agent_waits_asked_by_check",
         "an asker without an id",
         () => ({ askedById: "" }),
+      ],
+      [
+        "agent_waits_asked_by_check",
+        "an asker id past the longest",
+        () => ({ askedById: "x".repeat(129) }),
       ],
       [
         "agent_waits_failure_shapes_check",
@@ -630,6 +852,16 @@ describe("agent waits", () => {
         "an open wait with an end reason",
         () => ({ endReason: "done", endedAt: NOW }),
       ],
+      [
+        "agent_waits_ended_check",
+        "an open wait with only an end reason",
+        () => ({ endReason: "done" }),
+      ],
+      [
+        "agent_waits_ended_check",
+        "an open wait with only an end time",
+        () => ({ endedAt: NOW }),
+      ],
     ];
 
     for (const [constraint, what, overrides] of refusals) {
@@ -638,23 +870,77 @@ describe("agent waits", () => {
       });
     }
 
-    test("every check of the table is refused in a case above", () => {
-      expect([...new Set(refusals.map(([name]) => name))].sort()).toEqual([
-        "agent_waits_asked_by_check",
-        "agent_waits_baseline_check",
-        "agent_waits_end_reason_check",
-        "agent_waits_ended_check",
-        "agent_waits_expiry_check",
-        "agent_waits_failure_shapes_check",
-        "agent_waits_held_check",
-        "agent_waits_held_reason_check",
-        "agent_waits_note_check",
-        "agent_waits_place_check",
-        "agent_waits_state_check",
-        "agent_waits_target_check",
-        "agent_waits_target_kind_check",
-        "agent_waits_wake_count_check",
-      ]);
+    test("every check of the table is refused in a case above", async () => {
+      const { rows } = await client.query<{ conname: string }>(`
+        SELECT conname FROM pg_constraint
+        WHERE conrelid = 'agent_waits'::regclass AND contype = 'c'`);
+      expect(rows.map((row) => row.conname).sort()).toEqual(
+        [...new Set(refusals.map(([name]) => name))].sort(),
+      );
+    });
+
+    test("the longest repository, thread and asker id are accepted, and the shortest", async () => {
+      const reply = {
+        targetKind: "slack_reply",
+        repositoryId: null,
+        pullRequestNumber: null,
+      };
+      for (const length of [1, 256]) {
+        expect(await insert({ repositoryId: "x".repeat(length) })).toBe(
+          "accepted",
+        );
+        expect(
+          await insert({ ...reply, slackThreadKey: "x".repeat(length) }),
+        ).toBe("accepted");
+      }
+      expect(
+        await insert({ pullRequestNumber: 2, askedById: "x".repeat(128) }),
+      ).toBe("accepted");
+    });
+
+    test("a wait refers to a topic that exists and to an agent of its own workspace", async () => {
+      expect(
+        await insert({
+          sessionId: null,
+          topicId: randomUUID(),
+          armedTurnId: world.armedTurnId,
+        }),
+      ).toBe("agent_waits_topic_fk");
+      expect(await insert({ agentId: other.agentId })).toBe(
+        "agent_waits_agent_fk",
+      );
+    });
+
+    test("deleting the session or the arming turn takes its waits", async () => {
+      await armed();
+      await armed({
+        place: { topicId: world.topicId, armedTurnId: world.armedTurnId },
+      });
+      await db
+        .delete(schema.sessions)
+        .where(eq(schema.sessions.id, world.sessionId));
+      expect(await countRows()).toBe(1);
+      await db
+        .delete(schema.conversationTurns)
+        .where(eq(schema.conversationTurns.id, world.armedTurnId));
+      expect(await countRows()).toBe(0);
+    });
+
+    test("an agent cannot be deleted while a wait of its own remains", async () => {
+      const agentId = (await fixtureAgent(db, {
+        id: randomUUID(),
+        workspaceId: world.workspaceId,
+        managingTeamId: await fixtureTeam(db, world.workspaceId),
+        slug: "waiter",
+        name: "waiter",
+        status: "active",
+      })) as AgentId;
+      await armed({ agentId });
+      expect(
+        await outcome(
+          db.delete(schema.agents).where(eq(schema.agents.id, agentId)),
+        ),
+      ).toBe("agent_waits_agent_fk");
     });
 
     test("two open rows of one place and pull request are refused, an ended one is not", async () => {
