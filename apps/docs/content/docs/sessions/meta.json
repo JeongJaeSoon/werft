@@ -1,4 +1,10 @@
 {
   "title": "세션",
-  "pages": ["start", "lifecycle", "waiting-and-resume", "close", "repository-config"]
+  "pages": [
+    "start",
+    "lifecycle",
+    "waiting-and-resume",
+    "close",
+    "repository-config"
+  ]
 }
