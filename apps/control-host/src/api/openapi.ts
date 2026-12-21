@@ -559,6 +559,7 @@ import {
 import {
   listTaskProposalsQuerySchema,
   listTaskProposalsResponseSchema,
+  skipTaskProposalParamsSchema,
 } from "@werft-ai/contracts/task-proposals-api";
 import { z } from "zod";
 import {
@@ -8730,7 +8731,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Agents",
     summary: "Open task proposals of the agents the caller is inside",
     description:
-      "The tasks agents proposed in their Slack threads on their own that are still open and not past `expires_at`, oldest `opened_at` first (ties by `id`), `limit` per page (default 50, at most 100). Pass `next_cursor` back as `cursor`; it is null on the last page, and a cursor that does not decode answers 400. Only the agents the caller is inside are listed: the workspace's admins, the agent's admins and the live members of its managing team; anyone else gets no line and no count, and another workspace's proposals are never listed. A started, expired or withdrawn proposal is not listed. What a proposal says comes from its thread, so it is returned only when the caller may view that conversation (a DM is its person's alone; a private channel's is its members' now): `title` (the first line of `goal`), `goal`, `done_when`, `words` (the proposing turn's answer), `reason` (its one-line reason), `repository_reads` (places it read, never what, as GET /v1/agents/{id}/conversation-turns/{turn_id} gives them) and `slack_thread`. Otherwise `withheld` is true, those are null and the line keeps its agent and its times; `withheld` also means the caller may not start it (POST /v1/agents/{id}/task-proposals/{proposal_id}/start answers 403). No count for a badge is given. Signed in; API keys are refused. It changes nothing.",
+      "The tasks agents proposed in their Slack threads on their own that are still open and not past `expires_at`, oldest `opened_at` first (ties by `id`), `limit` per page (default 50, at most 100). Pass `next_cursor` back as `cursor`; it is null on the last page, and a cursor that does not decode answers 400. Only the agents the caller is inside are listed: the workspace's admins, the agent's admins and the live members of its managing team; anyone else gets no line and no count, and another workspace's proposals are never listed. A started, expired or withdrawn proposal is not listed, nor one the caller skipped (POST /v1/task-proposals/{proposal_id}/skip); others still see that one. What a proposal says comes from its thread, so it is returned only when the caller may view that conversation (a DM is its person's alone; a private channel's is its members' now): `title` (the first line of `goal`), `goal`, `done_when`, `words` (the proposing turn's answer), `reason` (its one-line reason), `repository_reads` (places it read, never what, as GET /v1/agents/{id}/conversation-turns/{turn_id} gives them) and `slack_thread`. Otherwise `withheld` is true, those are null and the line keeps its agent and its times; `withheld` also means the caller may not start it (POST /v1/agents/{id}/task-proposals/{proposal_id}/start answers 403). No count for a badge is given. Signed in; API keys are refused. It changes nothing.",
     auth: "session",
     query: "ListTaskProposalsQuery",
     success: {
@@ -8764,6 +8765,24 @@ export const API_ROUTE_DECLARATIONS = [
       },
     },
     errors: [400, 401, 403, 503],
+  },
+  {
+    method: "post",
+    path: "/v1/task-proposals/{proposal_id}/skip",
+    operationId: "skipTaskProposal",
+    tag: "Agents",
+    summary: "Take an open task proposal off the caller's own list",
+    description:
+      "GET /v1/task-proposals no longer lists the proposal to the caller. Nothing else changes: the proposal stays open, its Slack card keeps its [Start], it stays on everyone else's list, and the caller may still start it. Only a proposal that list gives the caller can be skipped, `withheld` or not: open, not past `expires_at`, of an agent the caller is inside. Anything else, another workspace's proposal or none answers 404. Skipping it again answers the same and keeps the first time. Signed in; API keys are refused. Writes no receipt.",
+    auth: "session",
+    success: { status: 204, description: "The proposal is off the list." },
+    errors: [401, 403, 404, 503],
+    errorNotes: {
+      FORBIDDEN: "The caller is not a cookie session (an API key).",
+      NOT_FOUND:
+        "No open proposal of an agent the caller is inside has this id.",
+    },
+    idempotent: false,
   },
   {
     method: "post",
@@ -12886,6 +12905,9 @@ function paramsSchemaFor(path: string): z.ZodObject {
   }
   if (path === "/v1/agents/{id}/follow-ups/{follow_up_id}/cancel") {
     return followUpParamsSchema;
+  }
+  if (path === "/v1/task-proposals/{proposal_id}/skip") {
+    return skipTaskProposalParamsSchema;
   }
   if (path === "/v1/agents/{id}/task-proposals/{proposal_id}/start") {
     return taskProposalParamsSchema;
