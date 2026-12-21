@@ -1190,7 +1190,7 @@ export function createConversationRuntimeTurns(deps: {
             const { repository_read_tools: repositoryReadTools, ...checked } =
               deps.topicSessions === undefined
                 ? turn
-                : await deps.topicSessions.handOut(turn);
+                : await deps.topicSessions.handOut(turn, input.runtimeId);
             const handed: ConversationRuntimeTurn =
               takesRepositoryReadTools && repositoryReadTools !== undefined
                 ? { ...checked, repository_read_tools: repositoryReadTools }

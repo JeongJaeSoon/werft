@@ -350,6 +350,8 @@ const SLACK_NOTICE_MESSAGES_KO = {
     "'{name}' 정해진 시간 실행을 멈췄어요. 만든 스레드를 찾을 수 없어 회차가 {count}번 이어서 돌지 못했어요. 웹 콘솔에서 다시 켤 수 있어요.",
   routinePausedMakerUnseen:
     "'{name}' 정해진 시간 실행을 멈췄어요. 만든 사람이 이 비공개 채널에 있는지 확인할 수 없었어요. 웹 콘솔에서 다시 켤 수 있어요.",
+  routineSkippedMakerUnseen:
+    "'{name}' 정해진 시간 실행의 회차를 건너뛰었어요. 만든 사람이 이 비공개 채널에 있는지 확인할 수 없었어요. 한 번짜리 실행이라 다시 돌지 않아요.",
   routineRunInterrupted:
     "'{name}' 정해진 시간 실행의 이번 회차가 중간에 끊겼어요. 끊긴 턴에서 [이어서 하기]를 누르거나 작업을 닫아 주세요. 그때까지 다음 회차는 건너뛰어요.",
   routineRunTokenMax:
@@ -366,6 +368,12 @@ const SLACK_NOTICE_MESSAGES_KO = {
   routinePauseNoRight: "이 정해진 시간 실행을 멈출 권한이 없어요",
   routinePauseUnavailable:
     "지금은 정해진 시간 실행을 멈추지 못했어요. 잠시 뒤 다시 눌러 주세요",
+  routinePauseRunOver: "이미 끝난 회차예요",
+  // The line that takes [Pause]'s place under a run's first line.
+  routineRunEnded: "이 회차는 끝났어요",
+  routineRunStopped: "이 회차는 멈췄어요",
+  routineRunFailed: "이 회차는 실패했어요",
+  routineRunSkipped: "이 회차는 건너뛰었어요",
   // What the presser alone is told when a press of the card that asks which
   // account to try an MCP server with again chose nothing.
   mcpAskExpired: "이 물음은 기한이 지나 닫혔어요. 필요하면 다시 요청해 주세요",
@@ -622,6 +630,8 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "定期実行「{name}」を停止しました。作成したスレッドが見つからず、{count}回続けて実行できませんでした。Webコンソールで再開できます。",
     routinePausedMakerUnseen:
       "定期実行「{name}」を停止しました。作成者がこの非公開チャンネルに参加していることを確認できませんでした。Webコンソールで再開できます。",
+    routineSkippedMakerUnseen:
+      "定期実行「{name}」の実行をスキップしました。作成者がこの非公開チャンネルに参加していることを確認できませんでした。1回だけの実行なので、もう実行されません。",
     routineRunInterrupted:
       "定期実行「{name}」の今回の実行が途中で途切れました。途切れたターンで［続きから進める］を押すか、作業を閉じてください。それまで次の実行はスキップします。",
     routineRunTokenMax:
@@ -636,6 +646,11 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     routinePauseNoRight: "この定期実行を停止する権限がありません",
     routinePauseUnavailable:
       "今は定期実行を停止できませんでした。しばらくしてからもう一度押してください",
+    routinePauseRunOver: "この回はすでに終了しています",
+    routineRunEnded: "この回は終了しました",
+    routineRunStopped: "この回は停止しました",
+    routineRunFailed: "この回は失敗しました",
+    routineRunSkipped: "この回はスキップしました",
     mcpAskExpired:
       "この質問は期限が過ぎたため閉じました。必要な場合は、もう一度依頼してください",
     mcpAskAlreadyChosen: "この質問にはすでに答えています",
@@ -880,6 +895,8 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "The scheduled run '{name}' is paused. The thread it was made in could not be found, so {count} runs in a row didn't go through. You can turn it back on in the web console.",
     routinePausedMakerUnseen:
       "The scheduled run '{name}' is paused. Whoever made it could not be confirmed as a member of this private channel. You can turn it back on in the web console.",
+    routineSkippedMakerUnseen:
+      "The scheduled run '{name}' was skipped. Whoever made it could not be confirmed as a member of this private channel. It was a one-time run, so it will not run again.",
     routineRunInterrupted:
       "This run of the scheduled run '{name}' was cut off. Press [Continue] on the cut-off turn or close the task. Until then, the next runs are skipped.",
     routineRunTokenMax:
@@ -896,6 +913,11 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "You don't have permission to pause this scheduled run",
     routinePauseUnavailable:
       "The scheduled run couldn't be paused right now. Press again in a moment",
+    routinePauseRunOver: "This run is already over",
+    routineRunEnded: "This run finished",
+    routineRunStopped: "This run was stopped",
+    routineRunFailed: "This run failed",
+    routineRunSkipped: "This run was skipped",
     mcpAskExpired:
       "This question has closed because its time ran out. Ask again if it is still needed",
     mcpAskAlreadyChosen: "This question has already been answered",
@@ -1141,7 +1163,12 @@ export type RoutineNotice =
   | {
       kind: "paused_itself";
       name: string;
-      cause: "missed" | "run_token_max" | "thread_gone" | "maker_unseen";
+      cause:
+        | "missed"
+        | "run_token_max"
+        | "thread_gone"
+        | "maker_unseen"
+        | "once_maker_unseen";
       count: number;
       mentionUserIds: readonly string[];
     }
@@ -1199,6 +1226,7 @@ export function routineNoticeText(
         run_token_max: "routinePausedRunTokenMax",
         thread_gone: "routinePausedThreadGone",
         maker_unseen: "routinePausedMakerUnseen",
+        once_maker_unseen: "routineSkippedMakerUnseen",
       } as const;
       // Checked only where a line says it: one stopped for its maker may
       // have missed no run.

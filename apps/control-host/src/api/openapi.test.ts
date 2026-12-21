@@ -606,6 +606,7 @@ describe("OpenAPI document", () => {
         "/v1/takeovers",
         "/v1/agents/{id}/departed-requester-sessions",
         "/v1/task-proposals",
+        "/v1/task-proposals/{proposal_id}/skip",
         "/v1/agents",
         "/v1/agents/counts",
         "/v1/agents/{id}",
