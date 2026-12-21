@@ -389,7 +389,43 @@ describe("the team page", () => {
     await answered.promise;
     await screen.findByRole("table");
     await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(screen.getByRole("table")).toBeDefined();
     expect(screen.queryByRole("link", { name: "플랫폼 팀" })).toBeNull();
+    expect(
+      screen.queryByText("팀을 고르면 팀원과 맡은 에이전트가 보입니다."),
+    ).toBeNull();
+  });
+
+  test("a team named in the address opens as a sheet where there is no column", async () => {
+    // happy-dom lays nothing out: say the layout is too narrow for a column.
+    const real = globalThis.ResizeObserver;
+    globalThis.ResizeObserver = class {
+      constructor(private readonly tell: ResizeObserverCallback) {}
+      observe() {
+        queueMicrotask(() =>
+          this.tell(
+            [{ contentRect: { width: 400 } } as ResizeObserverEntry],
+            this,
+          ),
+        );
+      }
+      unobserve() {}
+      disconnect() {}
+    };
+    try {
+      open(`/teams?team=${platform.id}`);
+      expect(await screen.findByRole("dialog")).toBeDefined();
+    } finally {
+      globalThis.ResizeObserver = real;
+    }
+  });
+
+  test("the picked team's row alone is marked current", async () => {
+    open(`/teams?team=${platform.id}`);
+    expect((await rowOf("플랫폼 팀")).getAttribute("aria-current")).toBe(
+      "true",
+    );
+    expect((await rowOf("문서 팀")).getAttribute("aria-current")).toBeNull();
   });
 
   test("someone who left the workspace is not listed in my team", async () => {
