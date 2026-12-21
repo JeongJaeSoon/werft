@@ -87,7 +87,7 @@ const routes = (session: SessionDetail) => ({
 
 describe("the session's isolation level and launch records", () => {
   for (const [locale, line] of [
-    ["ko", "이 세션은 '표준' 수준으로 돌고 있어요."],
+    ["ko", "이 세션은 '표준' 수준으로 돌고 있습니다."],
     ["en", "This session is running at the Standard level."],
     ["ja", "このセッションは「標準」レベルで動いています。"],
   ] as const) {

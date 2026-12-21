@@ -402,6 +402,7 @@ describe("a start cut off part way", () => {
       { table_name: "tool_call_audits" },
       { table_name: "egress_denials" },
       { table_name: "egress_accesses" },
+      { table_name: "launch_plans" },
     ]);
   });
 });

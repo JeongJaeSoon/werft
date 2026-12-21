@@ -61,7 +61,7 @@ export const sessionsKo = {
     "이 세션을 찾을 수 없습니다. 지워졌거나 볼 권한이 없는 세션입니다.",
   "session.cleanedUp": "이 세션은 {at}에 정리되었습니다.",
   "session.queuedTurns": "대기 중인 작업",
-  "session.isolation.line": "이 세션은 '{level}' 수준으로 돌고 있어요.",
+  "session.isolation.line": "이 세션은 '{level}' 수준으로 돌고 있습니다.",
   "session.isolation.level.reduced": "가벼움",
   "session.isolation.level.standard": "표준",
   "session.isolation.level.highest": "전용 VM",

@@ -140,7 +140,6 @@ import {
   checkpoints,
   events,
   executions,
-  launchPlans,
   MAX_SESSION_COST_USD,
   pendingRequests,
   permissionGrants,
@@ -237,6 +236,7 @@ import { leaseRemainingMs } from "./heartbeat.ts";
 import { type BeatBatcher, heartbeatLane } from "./heartbeat-batch.ts";
 import { launchRuntimeOf, withLaunchRuntime } from "./launch-binding.ts";
 import { launchable, launchRefusal } from "./launch-gate.ts";
+import { recordLaunch } from "./launch-record-writes.ts";
 import {
   claimedExtensionsOfSession,
   extensionPluginNamesOf,
@@ -3383,26 +3383,7 @@ export function createPostgresWorkerUnitOfWork(
       });
     },
 
-    async recordLaunch({ executionId, disk, skills, mcp_servers }) {
-      await db
-        .update(launchPlans)
-        .set({
-          disk,
-          extensions: { skills, mcp_servers },
-          launchedAt: DB_NOW,
-        })
-        .where(
-          and(
-            eq(launchPlans.workerLaunchId, executionId),
-            // A replayed claim leaves the first claim's record.
-            isNull(launchPlans.launchedAt),
-            // A reservation by a scheduler older than these columns started
-            // no record, so there is none to complete.
-            isNotNull(launchPlans.generation),
-          ),
-        );
-    },
-
+    recordLaunch: (input) => recordLaunch(db, input),
     extensionsStateAtomic(
       input: ExtensionsStateInput,
     ): Promise<ExtensionsStateResult> {

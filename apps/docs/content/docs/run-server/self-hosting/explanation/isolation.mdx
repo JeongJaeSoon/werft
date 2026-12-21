@@ -82,7 +82,7 @@ engine은 non-dumpable이 아니어서, 도구 명령이 engine 메모리(모델
 
 worker가 세션을 맡을 때마다 그 worker가 어떻게 떴는지 한 줄이 남는다. 적는 것은 띄운 때, 실제로 돈 보안 수준, 수준을 정한 쪽, 에이전트가 요청한 수준과 다르면 그 까닭, worker 이미지의 digest, 작업 폴더가 온 곳(저장한 checkpoint에서 복원, 새로 clone, 저장소 없음), 실린 스킬의 이름과 digest, 연결한 MCP 서버의 이름이다. MCP 서버의 주소와 토큰은 적지 않는다. 이 줄은 고치거나 지울 수 없고 세션을 정리해도 남는다.
 
-워크스페이스 관리자와 그 에이전트의 관리자는 세션을 읽을 수 있으면 `GET /v1/sessions/{id}/launch-records`로, 웹에서는 세션 화면의 상세 탭에서 최신 것부터 본다. 지금 worker가 도는 수준은 세션을 볼 수 있는 사람 모두에게 `GET /v1/sessions/{id}`의 `isolation_level`과 세션 화면의 한 줄로 보인다. API와 화면은 수준의 이름만 말한다. 실제 RuntimeClass 이름은 운영자가 [감사 기록 내보내기](/run-server/self-hosting/reference/database)에서 `launch_plans` 줄의 `runtime_class_name`으로 읽는다.
+워크스페이스 관리자와 그 에이전트의 관리자는 세션을 읽을 수 있으면 `GET /v1/sessions/{id}/launch-records`로, 웹에서는 세션 화면의 상세 탭에서 최신 것부터 본다. 지금 worker가 도는 수준은 세션을 볼 수 있는 사람 모두에게 `GET /v1/sessions/{id}`의 `isolation_level`과 세션 화면의 한 줄로 보인다. API와 화면은 수준의 이름만 말한다. 실제 RuntimeClass 이름은 운영자가 감사 기록 내보내기에서 `launch_plans` 줄의 `runtime_class_name`으로 읽는다.
 
 ### 에이전트의 Docker 정책
 
