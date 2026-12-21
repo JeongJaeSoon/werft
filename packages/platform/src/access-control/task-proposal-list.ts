@@ -1,4 +1,8 @@
-import { type ConversationId, slackMessageUrl } from "@werft-ai/contracts";
+import {
+  type ConversationId,
+  slackMessageUrl,
+  type TaskProposalId,
+} from "@werft-ai/contracts";
 import type {
   ListTaskProposalsQuery,
   ListTaskProposalsResponse,
@@ -61,25 +65,14 @@ function itemOf(row: OpenTaskProposal, shown: boolean): OpenTaskProposalItem {
  */
 export function createTaskProposalListService(deps: {
   authorization: AuthorizationPolicy;
-  proposals: Pick<TaskProposalStore, "openPage">;
+  proposals: Pick<TaskProposalStore, "openPage" | "skip">;
 }) {
   return {
     async list(
       caller: Caller,
       query: ListTaskProposalsQuery,
     ): Promise<ListTaskProposalsResponse> {
-      const userId =
-        caller.subject.principal?.kind === "user"
-          ? (caller.actor?.userId ?? null)
-          : null;
-      if (userId === null) {
-        throw new SessionServiceError(
-          "FORBIDDEN",
-          "Only a signed-in person reads task proposals",
-          undefined,
-          { reason_code: "role" },
-        );
-      }
+      const userId = signedInPerson(caller);
       const page = await deps.proposals.openPage({
         workspaceId: caller.ownerId,
         userId,
@@ -104,7 +97,40 @@ export function createTaskProposalListService(deps: {
         next_cursor: page.nextCursor,
       };
     },
+
+    /**
+     * Takes a proposal off the caller's own list; the proposal, its Slack
+     * card and the others' lists stay. Only one the list gives them, whether
+     * or not it is withheld; it names no one else's decision, so none is
+     * kept.
+     */
+    async skip(caller: Caller, proposalId: TaskProposalId): Promise<void> {
+      const skipped = await deps.proposals.skip({
+        workspaceId: caller.ownerId,
+        userId: signedInPerson(caller),
+        proposalId,
+      });
+      if (!skipped) {
+        throw new SessionServiceError("NOT_FOUND", "Task proposal not found");
+      }
+    },
   };
+}
+
+function signedInPerson(caller: Caller): string {
+  const userId =
+    caller.subject.principal?.kind === "user"
+      ? (caller.actor?.userId ?? null)
+      : null;
+  if (userId === null) {
+    throw new SessionServiceError(
+      "FORBIDDEN",
+      "Only a signed-in person reads task proposals",
+      undefined,
+      { reason_code: "role" },
+    );
+  }
+  return userId;
 }
 
 export type TaskProposalListService = ReturnType<

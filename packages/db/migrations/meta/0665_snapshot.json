@@ -1,5 +1,5 @@
 {
-  "id": "1e6d6a4c-65f9-4b75-b73a-484a96cf88fc",
+  "id": "26afc474-55f1-4f4c-a413-927bf3dbdbca",
   "prevId": "3a94f2aa-84d1-4e8a-a365-b94782a9cf62",
   "version": "7",
   "dialect": "postgresql",
@@ -9695,6 +9695,68 @@
       },
       "isRLSEnabled": false
     },
+    "public.task_proposal_skips": {
+      "name": "task_proposal_skips",
+      "schema": "",
+      "columns": {
+        "proposal_id": {
+          "name": "proposal_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "workspace_id": {
+          "name": "workspace_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "user_id": {
+          "name": "user_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "skipped_at": {
+          "name": "skipped_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "task_proposal_skips_proposal_fk": {
+          "name": "task_proposal_skips_proposal_fk",
+          "tableFrom": "task_proposal_skips",
+          "tableTo": "task_proposals",
+          "columnsFrom": ["proposal_id"],
+          "columnsTo": ["id"],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "task_proposal_skips_user_fk": {
+          "name": "task_proposal_skips_user_fk",
+          "tableFrom": "task_proposal_skips",
+          "tableTo": "users",
+          "columnsFrom": ["user_id"],
+          "columnsTo": ["id"],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "task_proposal_skips_pkey": {
+          "name": "task_proposal_skips_pkey",
+          "columns": ["proposal_id", "user_id"]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
     "public.agent_api_connections": {
       "name": "agent_api_connections",
       "schema": "",
@@ -16607,7 +16669,7 @@
         },
         "routines_state_check": {
           "name": "routines_state_check",
-          "value": "\"routines\".\"state\" IN ('on','paused','ended','deleted') AND (\"routines\".\"state\" = 'paused') = (\"routines\".\"paused_reason\" IS NOT NULL) AND (\"routines\".\"paused_reason\" IS NULL OR \"routines\".\"paused_reason\" IN ('person','misses')) AND (\"routines\".\"state\" = 'deleted') = (\"routines\".\"deleted_at\" IS NOT NULL)"
+          "value": "\"routines\".\"state\" IN ('on','paused','deleted') AND (\"routines\".\"state\" = 'paused') = (\"routines\".\"paused_reason\" IS NOT NULL) AND (\"routines\".\"paused_reason\" IS NULL OR \"routines\".\"paused_reason\" IN ('person','misses')) AND (\"routines\".\"state\" = 'deleted') = (\"routines\".\"deleted_at\" IS NOT NULL)"
         }
       },
       "isRLSEnabled": false
