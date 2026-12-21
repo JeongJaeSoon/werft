@@ -788,6 +788,33 @@ exports[`query options and the request each query makes 1`] = `
       "retry": false,
     },
   },
+  "memberPermissionsQuery": {
+    "calls": [
+      [
+        "/v1/members/{user_id}/permissions",
+        {
+          "params": {
+            "path": {
+              "user_id": "id-1",
+            },
+          },
+        },
+      ],
+    ],
+    "options": {
+      "queryKey": [
+        {
+          "actor": "user:u-1",
+          "workspace": "w-1",
+        },
+        "permissions",
+        "effective",
+        7,
+        "id-1",
+      ],
+      "retry": false,
+    },
+  },
   "memberSummariesQuery": {
     "calls": [
       [
@@ -1385,6 +1412,23 @@ exports[`query options and the request each query makes 1`] = `
         },
       ],
       "refetchInterval": [Function],
+      "retry": false,
+    },
+  },
+  "workspacePermissionsQuery": {
+    "calls": [
+      [
+        "/v1/workspace/permissions",
+      ],
+    ],
+    "options": {
+      "queryKey": [
+        {
+          "actor": "user:u-1",
+          "workspace": "w-1",
+        },
+        "permissions",
+      ],
       "retry": false,
     },
   },

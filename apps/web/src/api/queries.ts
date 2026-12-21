@@ -17,6 +17,7 @@ export {
   linkedAccountsQuery,
   loginMethodsQuery,
   memberPagesQuery,
+  memberPermissionsQuery,
   memberSummariesQuery,
   meQuery,
   myTeamsQuery,
@@ -28,4 +29,5 @@ export {
   teamQuery,
   teamsQuery,
   viewerQuery,
+  workspacePermissionsQuery,
 } from "@werft-ai/core";

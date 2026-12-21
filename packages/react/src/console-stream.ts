@@ -11,12 +11,13 @@ import {
   consoleFrameFilter,
   consoleFrameKey,
   consoleFramesKey,
+  meQuery,
   pendingRequestsQuery,
-  queryKeys,
   scopedKey,
   sessionListStatusOf,
   sessionListsFilter,
   sessionQuery,
+  workspacePermissionsQuery,
 } from "@werft-ai/core";
 import { useEffect, useState } from "react";
 import { useWerft } from "./provider.tsx";
@@ -269,10 +270,8 @@ export function useConsoleStream(enabled = true): { live: boolean } {
     );
     let cover: ReturnType<typeof setInterval> | undefined;
     const resync = () => {
-      void queryClient.invalidateQueries({ queryKey: queryKeys.me });
-      void queryClient.invalidateQueries({
-        queryKey: scopedKey(client, "permissions"),
-      });
+      void queryClient.invalidateQueries(meQuery(client));
+      void queryClient.invalidateQueries(workspacePermissionsQuery(client));
       readConsoleAgain(queryClient, client, []);
     };
     void subscribeConsoleEvents(client, {

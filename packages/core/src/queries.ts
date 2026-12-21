@@ -14,6 +14,7 @@ import type {
   AuthMeResponse,
   CountAgentsResponse,
   CountSessionsResponse,
+  EffectivePermissions,
   ListAdministeredAgentsResponse,
   ListAgentsResponse,
   ListAnswerablePendingRequestsResponse,
@@ -39,6 +40,7 @@ import type {
   SessionUsageResponse,
   TeamDetail,
   UsageAgentCostsResponse,
+  WorkspacePermissions,
 } from "@werft-ai/contracts";
 
 type Options<T, K extends QueryKey> = QueryObserverOptions<
@@ -303,6 +305,34 @@ export function meQuery(client: ApiClient) {
     {
       staleTime: 30_000,
     },
+  );
+}
+
+/** The signed-in manager's policy editor. Invalidating it includes member explanations. */
+export function workspacePermissionsQuery(client: ApiClient) {
+  return queryOptions(
+    scopedKey(client, "permissions"),
+    () =>
+      unwrap(
+        client.GET("/v1/workspace/permissions"),
+      ) as Promise<WorkspacePermissions>,
+  );
+}
+
+/** Keep explanations with the revision that names their roles and groups. */
+export function memberPermissionsQuery(
+  client: ApiClient,
+  revision: number,
+  userId: string,
+) {
+  return queryOptions(
+    scopedKey(client, "permissions", "effective", revision, userId),
+    () =>
+      unwrap(
+        client.GET("/v1/members/{user_id}/permissions", {
+          params: { path: { user_id: userId } },
+        }),
+      ) as Promise<EffectivePermissions>,
   );
 }
 

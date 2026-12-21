@@ -1,7 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { isApiError, unwrap } from "@werft-ai/client";
 import type {
-  EffectivePermissions,
   PermissionPolicy,
   PermissionPolicySnapshot,
   PermissionPreview,
@@ -21,7 +20,11 @@ import {
 } from "@werft-ai/ui";
 import { ArrowDownToLine, ArrowUpFromLine } from "lucide-react";
 import { useState } from "react";
-import { queryKeys, scopedKey } from "../../api/queries.ts";
+import {
+  memberPermissionsQuery,
+  meQuery,
+  workspacePermissionsQuery,
+} from "../../api/queries.ts";
 import { useHasPermission } from "../../auth/guard.tsx";
 import { LoadFailure } from "../../components/load-failure.tsx";
 import { StatusScreen } from "../../components/status-screen.tsx";
@@ -38,13 +41,8 @@ export function WorkspacePermissionsScreen() {
   const { client } = useWerft();
   const allowed = useHasPermission("member.manage");
   const query = useQuery({
-    queryKey: scopedKey(client, "permissions"),
-    queryFn: () =>
-      unwrap(
-        client.GET("/v1/workspace/permissions"),
-      ) as Promise<WorkspacePermissions>,
+    ...workspacePermissionsQuery(client),
     enabled: allowed,
-    retry: false,
   });
   if (!allowed || isApiError(query.error, "FORBIDDEN"))
     return <StatusScreen kind="not-found" />;
@@ -61,20 +59,7 @@ function MemberAccess({ data }: { data: WorkspacePermissions }) {
   const { t } = useI18n();
   const [selected, select] = useState(data.users[0]?.id ?? "");
   const result = useQuery({
-    queryKey: scopedKey(
-      client,
-      "permissions",
-      "effective",
-      data.revision,
-      selected,
-    ),
-    queryFn: () =>
-      unwrap(
-        client.GET("/v1/members/{user_id}/permissions", {
-          params: { path: { user_id: selected } },
-        }),
-      ) as Promise<EffectivePermissions>,
-    retry: false,
+    ...memberPermissionsQuery(client, data.revision, selected),
     enabled: Boolean(selected),
   });
   return (
@@ -118,7 +103,7 @@ function Editor({ data }: { data: WorkspacePermissions }) {
   const [documentText, setDocument] = useState("");
   const [preview, setPreview] = useState<PermissionPreview | null>(null);
   const [saved, setSaved] = useState(false);
-  const key = scopedKey(client, "permissions");
+  const key = workspacePermissionsQuery(client).queryKey;
   const policy = draft?.policy ?? data.policy;
   const revision = draft?.revision ?? data.revision;
   const review = useMutation({
@@ -141,7 +126,7 @@ function Editor({ data }: { data: WorkspacePermissions }) {
       cache.setQueryData(key, { ...data, ...result });
       await Promise.all([
         cache.invalidateQueries({ queryKey: key }),
-        cache.invalidateQueries({ queryKey: queryKeys.me }),
+        cache.invalidateQueries(meQuery(client)),
       ]);
     },
   });

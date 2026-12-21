@@ -102,13 +102,17 @@ test("query options and the request each query makes", async () => {
     (entry): entry is [string, (client: ApiClient, id: string) => object] =>
       typeof entry[1] === "function" && entry[0].endsWith("Query"),
   );
-  expect(factories.length).toBe(40);
+  expect(factories.length).toBe(42);
   const out: Record<string, unknown> = {};
   for (const [name, factory] of factories.sort(([a], [b]) =>
     a.localeCompare(b),
   )) {
     const { client, calls } = recordingClient();
-    const { queryFn, ...options } = factory(client, "id-1") as {
+    const optionsForQuery =
+      name === "memberPermissionsQuery"
+        ? queries.memberPermissionsQuery(client, 7, "id-1")
+        : factory(client, "id-1");
+    const { queryFn, ...options } = optionsForQuery as {
       queryFn: (context: { pageParam: null }) => Promise<unknown>;
     };
     // The first page of a paged list; other queries take no page.
