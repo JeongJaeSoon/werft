@@ -5379,11 +5379,11 @@ describe.each(ENGINES)("the Slack card settle on %s", (engine) => {
       `:no_entry_sign: *거부됨* · <@${PERSON}>`,
     );
     await outboxPass();
-    // Pressed again after it settled: its words are gone, so nothing is claimed.
+    // Pressed again after it settled: drawn the same, so nothing is sent.
     await cards().markDueAt({ channelId: CHANNEL, messageTs: card.ts });
     expect(
       await settler({ only: { channelId: CHANNEL, messageTs: card.ts } }),
-    ).toMatchObject({ sent: 0, claimed: 0 });
+    ).toMatchObject({ sent: 0, skipped: 1 });
     expect(updated()).toHaveLength(1);
   });
 
@@ -5556,8 +5556,6 @@ describe.each(ENGINES)("the Slack card settle on %s", (engine) => {
     slack.rateLimit("chat.update", 120);
     expect(await settler()).toMatchObject({ deferred: 1, sent: 0 });
     const limited = await cardRow();
-    // A settled or given-up card keeps no words; a reopened one needs them.
-    const reopenedBody = limited.body;
     expect(limited).toMatchObject({
       settleState: "due",
       settleAttempts: 0,
@@ -5597,12 +5595,9 @@ describe.each(ENGINES)("the Slack card settle on %s", (engine) => {
     // Five failures in a row, then it is given up. (The card is put back to
     // open, as if Slack still showed the buttons.)
     const reopen = () =>
-      db.update(slackOutbox).set({
-        settleState: "due",
-        settleRendered: "open",
-        settleAttempts: 0,
-        body: reopenedBody,
-      });
+      db
+        .update(slackOutbox)
+        .set({ settleState: "due", settleRendered: "open", settleAttempts: 0 });
     await reopen();
     calls = 0;
     const failing = refusing(Array(10).fill("internal_error"));
@@ -5667,11 +5662,9 @@ describe.each(ENGINES)("the Slack card settle on %s", (engine) => {
   test("a writer that died mid-edit leaves its card resent a window later, settled or not; a new uncertainty during the resend is kept", async () => {
     const { actorId } = await cardThread();
     await answerOn("web", actorId, { decision: "allow" });
-    const { body } = await cardRow();
     expect(await settler()).toMatchObject({ sent: 1 });
     // A writer that began an edit and died: its inflight mark outlives the lease.
-    // (A settled card keeps no words, so the card gets them back.)
-    await db.update(slackOutbox).set({ settleState: "due", body });
+    await db.update(slackOutbox).set({ settleState: "due" });
     const [claim] = await cards().claim({
       limit: 1,
       leaseMs: LEASE,
@@ -5969,7 +5962,10 @@ describe.each(ENGINES)("a link's posting columns on %s", (engine) => {
       expect(said).toHaveLength(lines);
       for (const row of said) {
         expect(row.dedupeKey).toEndWith(":needs_input:1:1");
-        expect(row.body).toMatchObject({ mention_user_ids: [PERSON] });
+        expect(row.body).toMatchObject({
+          text: `<@${PERSON}> ${SLACK_NOTICE_MESSAGES.ko.needsPersonInput}`,
+          mention_user_ids: [PERSON],
+        });
       }
       const lined = posted().filter((message) =>
         message.text.includes(SLACK_NOTICE_MESSAGES.ko.needsPersonInput),
@@ -6533,8 +6529,7 @@ describe.each(ENGINES)("closing a closed session's link on %s", (engine) => {
     expect(
       added.map((row) => [row.kind, row.threadTs, row.slackUserId]),
     ).toEqual([["notice", THREAD, PERSON]]);
-    expect(posted().at(-1)?.text).toBe(SLACK_NOTICE_MESSAGES.ko.failed);
-    expect(added[0]?.body.text).toBe("");
+    expect(added[0]?.body.text).toBe(SLACK_NOTICE_MESSAGES.ko.failed);
   });
 
   test("on: the link closes only once the last reply is enqueued, and that reply goes to its thread", async () => {
@@ -7047,7 +7042,7 @@ describe.each(ENGINES)("a progress message on %s", (engine) => {
         errorCode: null,
         slackTs: post.ts,
         progressTs: null,
-        text: "",
+        text: "step 1",
       },
       superseded(2),
       superseded(3),
@@ -7057,7 +7052,7 @@ describe.each(ENGINES)("a progress message on %s", (engine) => {
         errorCode: null,
         slackTs: post.ts,
         progressTs: post.ts,
-        text: "",
+        text: "step 5",
       },
     ]);
   });
