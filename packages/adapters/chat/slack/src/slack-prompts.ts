@@ -15,7 +15,7 @@ import {
 import type { SurfacePromptCard, ToolSummaryContext } from "@werft-ai/platform";
 import type { SlackTextGuard } from "./slack-outbox-render.ts";
 import { isSafeLink } from "./slack-presentation.ts";
-import { summarizeToolRequest } from "./slack-prompt-summary.ts";
+import { summarizeToolRequest, summaryRows } from "./slack-prompt-summary.ts";
 import {
   isDecidedResult,
   type SlackDecidedResult,
@@ -918,16 +918,7 @@ export function slackPromptMessage(
       options.locale,
     );
     line = summaryLine(summary);
-    // A row below that repeats the target says it instead of the line.
-    const repeated = summary.details?.some((d) => d.value === summary.target);
-    blocks.push({
-      type: "section",
-      text: plain(repeated ? summary.verb : line),
-    });
-    if (summary.details !== undefined) {
-      const rows = summary.details.map((d) => `${d.label} · ${d.value}`);
-      blocks.push({ type: "section", text: plain(rows.join("\n")) });
-    }
+    blocks.push(...summaryRows(summary, line, plain));
     if (summary.excerpt !== null) blocks.push(preformatted(summary.excerpt));
     const refused = prompt.classifier;
     if (refused !== undefined) {

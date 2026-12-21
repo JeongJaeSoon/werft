@@ -98,6 +98,23 @@ const clip = (value: string, max: number) => {
 };
 
 /**
+ * The card's sections for a request: `line`, then one row per named value.
+ * A row that repeats the target says it, so the line keeps the verb alone.
+ */
+export function summaryRows(
+  summary: ToolSummary,
+  line: string,
+  text: (value: string) => unknown,
+): unknown[] {
+  const repeated = summary.details?.some((d) => d.value === summary.target);
+  const rows = summary.details?.map((d) => `${d.label} · ${d.value}`);
+  return [
+    repeated ? summary.verb : line,
+    ...(rows ? [rows.join("\n")] : []),
+  ].map((value) => ({ type: "section", text: text(value) }));
+}
+
+/**
  * Slack's wording of `presentPendingRequest`: the plain-words line a card
  * shows over a tool's raw input.
  */
