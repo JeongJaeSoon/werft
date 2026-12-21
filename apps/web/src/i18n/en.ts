@@ -17,6 +17,7 @@ import { agentReleasesEn } from "./agent-releases.ts";
 import { agentRoutinesEn } from "./agent-routines.ts";
 import { agentSettingsEn } from "./agent-settings.ts";
 import { agentSkillsEn } from "./agent-skills.ts";
+import { agentUsageEn } from "./agent-usage.ts";
 import { apiKeysEn } from "./api-keys.ts";
 import { auditLogEn } from "./audit-log.ts";
 import { authEn } from "./auth.ts";
@@ -29,6 +30,7 @@ import { githubEn } from "./github.ts";
 import { githubUserLinkEn } from "./github-user-link.ts";
 import { homeEn } from "./home.ts";
 import { homeTimelineEn } from "./home-timeline.ts";
+import { inboxEn } from "./inbox.ts";
 import type { MessageKey } from "./ko.ts";
 import { linkedEn } from "./linked.ts";
 import { loginMethodsEn } from "./login-methods.ts";
@@ -40,6 +42,7 @@ import { modelsEn } from "./models.ts";
 import { networkAccessEn } from "./network-access.ts";
 import { outputsEn } from "./outputs.ts";
 import { preferencesEn } from "./preferences.ts";
+import { rosterEn } from "./roster.ts";
 import { runtimePackagesEn } from "./runtime-packages.ts";
 import { sessionCleanupsEn } from "./session-cleanups.ts";
 import { sessionListEn } from "./session-list.ts";
@@ -52,6 +55,7 @@ import { skillRepositoryEn } from "./skill-repository.ts";
 import { skillRepositorySkillsEn } from "./skill-repository-skills.ts";
 import { skillRepositoryWaitEn } from "./skill-repository-wait.ts";
 import { skillReviewEn } from "./skill-review.ts";
+import { slackChannelKindCheckEn } from "./slack-channel-kind-check.ts";
 import { teamBudgetEn } from "./team-budget.ts";
 import { teamsEn } from "./teams.ts";
 import { usageEn } from "./usage.ts";
@@ -70,7 +74,7 @@ export const slackEn = {
   "slack.error.consoleOrigin":
     "The console's public address (CONSOLE_ORIGIN) is not set, so no Slack app can be created. Ask an administrator to configure it.",
   "slack.error.eventsUrl":
-    "No https address is known for Slack to send events to. Ask an administrator to set CONSOLE_ORIGIN, or, when events enter apart from the console, have an admin fill in the events entrance under Settings > Integrations > Slack.",
+    "No https address is known for Slack to send events to. Ask an administrator to set CONSOLE_ORIGIN, or, when events enter apart from the console, have an admin fill in the events entrance under Settings > Connections & tools > App integrations > Slack.",
   "slack.error.creating":
     "App creation is still being checked. Ask an administrator to check Slack for the app, then refresh.",
   "slack.error.notInstalled":
@@ -161,7 +165,8 @@ export const slackEn = {
     "No App Configuration Token is registered for the workspace, so no app can be made.",
   "slack.configToken.needs_reentry":
     "The workspace's stored token can no longer be used, so no app can be made.",
-  "slack.configToken.settings": "Register the token in Integrations > Slack",
+  "slack.configToken.settings":
+    "Register the token in App integrations > Slack",
   "slack.configToken.askAdmin": "Ask an admin to register the token.",
   "slack.install": "Install Slack app",
   "slack.reinstall": "Reinstall",
@@ -207,8 +212,8 @@ export const slackEn = {
   "slack.addChannel": "Add channel",
   "slack.cardHint": "The app, address and channels this agent uses in Slack.",
   "slack.tokenHint":
-    "The workspace's {token} this agent's Slack app is made with. Register or replace it in Integrations > Slack.",
-  "slack.tokenManage": "Manage in Integrations > Slack",
+    "The workspace's {token} this agent's Slack app is made with. Register or replace it in App integrations > Slack.",
+  "slack.tokenManage": "Manage in App integrations > Slack",
   "slack.addressesHint":
     "The Events Request URL this agent's app uses. The console puts it in the app it makes; Slack must check it before channel messages reach the agent.",
   "slack.appsHint":
@@ -468,6 +473,7 @@ export const en: Record<MessageKey, string> = {
   ...authEn,
   ...homeEn,
   ...homeTimelineEn,
+  ...inboxEn,
   ...membersEn,
   ...teamsEn,
   ...teamBudgetEn,
@@ -479,6 +485,7 @@ export const en: Record<MessageKey, string> = {
   ...agentOverviewEn,
   ...agentAdminsEn,
   ...agentBudgetEn,
+  ...agentUsageEn,
   ...modelsEn,
   ...settingsEn,
   ...sessionsEn,
@@ -489,8 +496,10 @@ export const en: Record<MessageKey, string> = {
   ...loginProvidersEn,
   ...loginSessionsEn,
   ...dmEn,
+  ...rosterEn,
   ...executionLimitsEn,
   ...budgetTimeZoneEn,
+  ...slackChannelKindCheckEn,
   ...auditLogEn,
   ...outputsEn,
   ...sessionTaskEn,

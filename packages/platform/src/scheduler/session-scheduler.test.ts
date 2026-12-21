@@ -1,5 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import { parseSessionId, WORKER_EXIT_LEASE_LOST } from "@werft-ai/contracts";
+import {
+  parseSessionId,
+  type SecurityLevel,
+  WORKER_EXIT_LEASE_LOST,
+} from "@werft-ai/contracts";
 import {
   queueOwnerKeySchema,
   queueSourceKeySchema,
@@ -21,6 +25,7 @@ import {
   planLaunches,
   SEAT_RULES,
 } from "./launch-order.ts";
+import { planRowOf, writeLaunchPlans } from "./launch-plans.ts";
 import type { ProxyRefusal, TurnYieldSettings } from "./options.ts";
 import type {
   EnsureExecutionResult,
@@ -28,6 +33,7 @@ import type {
   ExecutionObservation,
   ExecutionRef,
   ExecutionResources,
+  InstalledIsolation,
   LaunchCredentialState,
   LaunchIntent,
   ManagedExecution,
@@ -39,6 +45,7 @@ import type {
   WorkspaceRemovalResult,
 } from "./ports/execution-backend.ts";
 import {
+  assertRuntimeInstalled,
   ExecutionRoomError,
   LaunchOutcomeUnknownError,
   LaunchSpecMismatchError,
@@ -52,6 +59,7 @@ import type {
   IdleStopOutcome,
   LaunchFailureInput,
   LaunchFailureOutcome,
+  LaunchPlanRecord,
   PendingWorkspaceReclaim,
   PersonWait,
   PersonWaits,
@@ -78,6 +86,7 @@ import {
   IDLE_BACKGROUND_WAIT_MS,
   LAUNCH_STARTS_AT_ONCE,
   launchRetryDelayMs,
+  passFailed,
   type ReplacementDrainFacts,
   reclaimNetworks,
   reclaimWorkspaces,
@@ -88,8 +97,11 @@ import {
   uncoveredWaitMs,
 } from "./session-scheduler.ts";
 import type { PointerRuntime } from "./worker-images.ts";
+import { chooseWorkerIsolation } from "./worker-isolation.ts";
 
 const RESOURCES = { cpus: 1, memoryBytes: 512 * 1024 * 1024, pidsLimit: 256 };
+/** An installation with the standard runtime and no highest one. */
+const INSTALLED: InstalledIsolation = { standard: true, highest: false };
 const NONCE_TTL_MS = 10 * 60 * 1000;
 
 /** What the registry computes from its column, and the label carries. */
@@ -137,6 +149,8 @@ class MemoryStore implements SchedulerStore {
   readonly heldReasons = new Map<string, HoldIncompatibleInput["reason"]>();
   /** The runtime each reservation assumed, by session. */
   readonly reservedRuntimes = new Map<string, ImageRuntime | undefined>();
+  /** The worker runtime every new reservation is made at, as an agent's level will choose it. */
+  reserveAt: "highest" | undefined;
 
   async pointerRuntimeOf(sessionId: string) {
     return {
@@ -154,6 +168,72 @@ class MemoryStore implements SchedulerStore {
 
   async workerImageRefusals() {
     return [...this.refusals];
+  }
+
+  /** The open launch plan of each session, as the table keeps it. */
+  readonly plans = new Map<string, LaunchPlanRecord>();
+  /** Every plan written, in order, the replaced ones too. */
+  readonly planLog: LaunchPlanRecord[] = [];
+  /** The level of each session's agent; a session with none has no agent. */
+  readonly agentLevels = new Map<string, SecurityLevel>();
+  /** Lists no session to plan: a pass launches only what already has a plan. */
+  planningOff = false;
+  /** Models the store failing to list, or to write one session's plan. */
+  planListFails = false;
+  readonly planWriteFails = new Set<string>();
+
+  private madeFor(
+    plan: LaunchPlanRecord,
+    installed: InstalledIsolation,
+    sessionId: string,
+  ): boolean {
+    return (
+      plan.agentLevel === (this.agentLevels.get(sessionId) ?? null) &&
+      plan.installed.standard === installed.standard &&
+      plan.installed.highest === installed.highest
+    );
+  }
+
+  async sessionsToPlan({
+    installed,
+    limit,
+  }: {
+    installed: InstalledIsolation;
+    limit: number;
+  }) {
+    if (this.planListFails) throw new Error("plans cannot be listed");
+    if (this.planningOff) return [];
+    const live = new Set(this.live().map((e) => e.sessionId));
+    return [...this.unassigned]
+      .filter((id) => {
+        const open = this.plans.get(id);
+        return !live.has(id) && (!open || !this.madeFor(open, installed, id));
+      })
+      .slice(0, limit)
+      .map((sessionId) => ({
+        sessionId,
+        workspaceId: null,
+        agentId: null,
+        agentLevel: this.agentLevels.get(sessionId) ?? null,
+      }));
+  }
+
+  async recordLaunchPlan(plan: LaunchPlanRecord) {
+    if (this.planWriteFails.has(plan.sessionId)) {
+      throw new Error("plan cannot be written");
+    }
+    const live = this.live().some((e) => e.sessionId === plan.sessionId);
+    if (!this.unassigned.has(plan.sessionId) || live) return "skipped" as const;
+    const open = this.plans.get(plan.sessionId);
+    if (open && JSON.stringify(open) === JSON.stringify(plan)) {
+      return "unchanged" as const;
+    }
+    // Kept by value: the installation a test edits later is not the one the
+    // plan was made for.
+    const kept = { ...plan, installed: { ...plan.installed } };
+    this.plans.set(plan.sessionId, kept);
+    this.planLog.push(kept);
+    return "written" as const;
   }
 
   async holdIncompatibleBeforeLaunch(input: HoldIncompatibleInput) {
@@ -281,7 +361,9 @@ class MemoryStore implements SchedulerStore {
       }))
       .filter(
         ({ sessionId }) =>
-          !liveSessions.has(sessionId) && !excluding.includes(sessionId),
+          !liveSessions.has(sessionId) &&
+          !excluding.includes(sessionId) &&
+          this.plans.get(sessionId)?.outcome === "launch",
       );
     return {
       activeExecutionCount: this.live().length,
@@ -319,7 +401,19 @@ class MemoryStore implements SchedulerStore {
     if (!this.unassigned.has(input.sessionId)) return null;
     if (this.live().some((e) => e.sessionId === input.sessionId)) return null;
     if (this.live().length >= input.slotLimit) return null;
+    // A plan made for other inputs than the ones now, or one that holds,
+    // reserves nothing; one that launches is used up by its launch.
+    const plan = input.launchPlan ? this.plans.get(input.sessionId) : undefined;
+    if (
+      input.launchPlan &&
+      (plan?.outcome !== "launch" ||
+        !this.madeFor(plan, input.launchPlan.installed, input.sessionId))
+    ) {
+      return null;
+    }
+    this.plans.delete(input.sessionId);
     this.reservedRuntimes.set(input.sessionId, input.imageRuntime);
+    const runtime = this.reserveAt ?? plan?.runtime ?? input.runtime;
     const generation =
       Math.max(
         0,
@@ -332,6 +426,7 @@ class MemoryStore implements SchedulerStore {
       generation,
       image: input.image,
       resources: input.resources,
+      ...(runtime === undefined ? {} : { runtime }),
       sessionId: input.sessionId,
     });
     if (seeded.operationId === null) {
@@ -1110,6 +1205,8 @@ class FakeBackend implements ExecutionBackend {
   readonly resolveCalls: string[] = [];
   failResolveImage = false;
   failEnsureFor = new Set<string>();
+  /** Whether the installation names a highest runtime, as the real backends read it. */
+  highestInstalled = true;
   /** Session ids whose container dies right after start (bad image). */
   exitOnStartFor = new Set<string>();
   /** Session ids whose create is taken but whose start the daemon cannot show. */
@@ -1216,6 +1313,7 @@ class FakeBackend implements ExecutionBackend {
     if (this.failEnsureFor.has(intent.sessionId)) {
       throw new Error("docker unavailable");
     }
+    assertRuntimeInstalled(intent, { highest: this.highestInstalled });
     const existing = this.containers.get(nameOf(intent));
     if (existing) {
       if (existing.operationId !== intent.operationId) {
@@ -1466,6 +1564,7 @@ function harness(
     drainDeadlineMs?: number;
     engineOfKind?: (kind: string) => string | undefined;
     imageRuntime?: ImageRuntime;
+    installedIsolation?: InstalledIsolation;
     longWork?: () => Promise<LongWorkSettings>;
     now?: () => Date;
     olderImages?: { image: string; runtime: ImageRuntime }[];
@@ -1486,6 +1585,8 @@ function harness(
 ) {
   const store = new MemoryStore();
   const backend = new FakeBackend(options);
+  // Read by each pass as it runs, so a test can install a runtime between two.
+  const installed = { ...(options.installedIsolation ?? INSTALLED) };
   const { logger, records } = recordingLogger();
   const minAge =
     options.workspaceGcMinAgeSec === undefined
@@ -1495,6 +1596,7 @@ function harness(
     runScheduler({
       backend,
       image: "worker:test",
+      installedIsolation: installed,
       logger,
       resources: options.resources ?? RESOURCES,
       ...(options.workerLimits === undefined
@@ -1553,7 +1655,7 @@ function harness(
         ? {}
         : { workspaceTtls: options.workspaceTtls }),
     });
-  return { backend, logger, reclaim, records, run, store };
+  return { backend, installed, logger, reclaim, records, run, store };
 }
 
 /**
@@ -1582,6 +1684,13 @@ function ownersRunning(
     };
   };
 }
+
+/** A summary with the sessions it planned for told by how many, not by name. */
+const withPlansCounted = (summary: SchedulerRunSummary) => ({
+  ...summary,
+  launchPlansHeld: summary.launchPlansHeld.length,
+  launchPlansWritten: summary.launchPlansWritten.length,
+});
 
 /** The sessions the pass's launches are for. */
 const launchedSessions = (
@@ -3651,6 +3760,9 @@ describe("runScheduler", () => {
       expect(store.confirmedGone).toEqual(["exec-1"]);
       expect(summary.replacementsExhausted).toEqual([]);
       if (!store.executions.get("exec-1")?.slotReleased) await run();
+      // The session is planned for at the start of the pass after the one
+      // that gave its slot back.
+      await run();
 
       const launches = [...store.executions.values()].filter(
         (e) => e.sessionId === sessionId,
@@ -5929,6 +6041,7 @@ describe("runScheduler", () => {
       runScheduler({
         backend: new FakeBackend(),
         image: "worker:test",
+        installedIsolation: INSTALLED,
         logger: recordingLogger().logger,
         now: () => clock,
         resources: RESOURCES,
@@ -5958,6 +6071,7 @@ describe("runScheduler", () => {
         runScheduler({
           backend,
           image: "worker:test",
+          installedIsolation: INSTALLED,
           logger,
           resources: RESOURCES,
           slotLimit,
@@ -6088,6 +6202,7 @@ describe("runScheduler launch failures", () => {
     const summary = await runScheduler({
       backend,
       image: "worker:test",
+      installedIsolation: INSTALLED,
       launchFailureLimit: 1,
       logger,
       resources: RESOURCES,
@@ -6430,6 +6545,7 @@ describe("runScheduler launch failures", () => {
     const base = {
       backend,
       image: "worker:test",
+      installedIsolation: INSTALLED,
       logger,
       resources: RESOURCES,
       slotLimit: 1,
@@ -6948,6 +7064,7 @@ describe("a pass that launches past its time", () => {
         runScheduler({
           backend,
           image: "worker:test",
+          installedIsolation: INSTALLED,
           logger,
           passIntervalMs,
           resources: RESOURCES,
@@ -7413,7 +7530,8 @@ describe("queue samples", () => {
     const expected = await plain.run();
     const summary = await failing.run();
 
-    expect(summary).toEqual(expected);
+    // Each store has sessions of its own: the planned ones differ by name.
+    expect(withPlansCounted(summary)).toEqual(withPlansCounted(expected));
     expect(summary.launched).toHaveLength(3);
     expect(failing.backend.containers.size).toBe(3);
     expect(
@@ -7480,7 +7598,7 @@ describe("pass totals", () => {
     const expected = await plain.run();
     const summary = await failing.run();
 
-    expect(summary).toEqual(expected);
+    expect(withPlansCounted(summary)).toEqual(withPlansCounted(expected));
     expect(summary.launched).toHaveLength(3);
     expect(
       failing.records.filter((r) => r.message === "Pass totals not recorded"),
@@ -8344,13 +8462,144 @@ describe("launch spec", () => {
       expect(intent.image).toBe("sha256:first");
       expect(intent.resources).toEqual(RESOURCES);
       expect(intent.launchSpec).toBe(
-        launchSpecFingerprint("sha256:first", RESOURCES),
+        launchSpecFingerprint("sha256:first", RESOURCES, "standard"),
       );
     }
     for (const row of store.executions.values()) {
       expect(row.image).toBe("sha256:first");
       expect(row.resources).toEqual(RESOURCES);
     }
+  });
+
+  test("every launch is reserved to run standard, which its build carries and its spec names", async () => {
+    const { backend, run, store } = harness();
+    backend.imageIds.set("worker:test", "sha256:first");
+    store.addUnassigned(2);
+
+    await run();
+
+    expect(backend.ensureCalls).toHaveLength(2);
+    for (const intent of backend.ensureCalls) {
+      expect(intent.runtime).toBe("standard");
+    }
+    for (const row of store.executions.values()) {
+      expect(row.runtime).toBe("standard");
+    }
+  });
+
+  test("a launch reserved before the runtime was kept runs standard and keeps the spec its resource is labelled with", async () => {
+    const { backend, run, store } = harness();
+    store.addUnassigned(1);
+    await run();
+    const [row] = [...store.executions.values()];
+    if (!row?.image || !row.resources) throw new Error("no stored spec");
+    // The same launch as a row from before the column existed.
+    delete row.runtime;
+    backend.ensureCalls.length = 0;
+    const [name] = [...backend.containers.keys()];
+    if (name === undefined) throw new Error("no container");
+    backend.containers.delete(name);
+
+    await run();
+
+    const [intent] = backend.ensureCalls;
+    expect(intent?.runtime).toBe("standard");
+    expect(intent?.launchSpec).toBe(
+      launchSpecFingerprint(row.image, row.resources),
+    );
+  });
+
+  test("a launch rebuilt later asks for the runtime its row holds, and its spec names it", async () => {
+    const { backend, run, store } = harness();
+    store.addUnassigned(1);
+    await run();
+    const [row] = [...store.executions.values()];
+    if (!row?.image || !row.resources) throw new Error("no stored spec");
+    row.runtime = "highest";
+    backend.ensureCalls.length = 0;
+    const [name] = [...backend.containers.keys()];
+    if (name === undefined) throw new Error("no container");
+    backend.containers.delete(name);
+
+    await run();
+
+    const [intent] = backend.ensureCalls;
+    expect(intent?.runtime).toBe("highest");
+    expect(intent?.launchSpec).toBe(
+      launchSpecFingerprint(row.image, row.resources, "highest"),
+    );
+  });
+
+  describe("a launch at the highest level on an installation with no highest runtime", () => {
+    test("a launch rebuilt is not built as standard, and is a failed launch that waits out its backoff", async () => {
+      const { backend, run, store } = harness();
+      store.addUnassigned(1);
+      await run();
+      const [row] = [...store.executions.values()];
+      const [name] = [...backend.containers.keys()];
+      if (!row || name === undefined) throw new Error("no launch");
+      row.runtime = "highest";
+      backend.containers.delete(name);
+      backend.ensureCalls.length = 0;
+      backend.highestInstalled = false;
+
+      const refused = await run();
+
+      expect(backend.ensureCalls.map((intent) => intent.runtime)).toEqual([
+        "highest",
+      ]);
+      expect(backend.containers.size).toBe(0);
+      expect(refused.failedLaunches).toHaveLength(1);
+      expect(store.launchFailures).toHaveLength(1);
+      expect(store.launchFailures[0]?.error).toContain("highest_unavailable");
+      expect(row.launchFailureCount).toBe(1);
+      expect(row.runtime).toBe("highest");
+
+      // Installed later, the same launch is built, still at the highest level.
+      backend.highestInstalled = true;
+      store.elapse(30_000);
+      await run();
+      expect(backend.containers.size).toBe(1);
+      expect(backend.ensureCalls.map((intent) => intent.runtime)).toEqual([
+        "highest",
+        "highest",
+      ]);
+    });
+
+    test("a launch reserved at the highest level is not built as standard, and is a failed launch", async () => {
+      const { backend, run, store } = harness();
+      store.reserveAt = "highest";
+      store.addUnassigned(1);
+      backend.highestInstalled = false;
+
+      const refused = await run();
+
+      expect(backend.ensureCalls.map((intent) => intent.runtime)).toEqual([
+        "highest",
+      ]);
+      expect(backend.containers.size).toBe(0);
+      expect(refused.failedLaunches).toHaveLength(1);
+      expect(refused.launched).toHaveLength(0);
+      expect(store.launchFailures).toHaveLength(1);
+      expect(store.launchFailures[0]?.error).toContain("highest_unavailable");
+    });
+
+    test("a launch committed and not yet built is not built as standard, and is a failed launch", async () => {
+      const { backend, run, store } = harness();
+      const row = store.seedActive({ runtime: "highest" });
+      backend.highestInstalled = false;
+
+      const refused = await run();
+
+      expect(backend.ensureCalls.map((intent) => intent.runtime)).toEqual([
+        "highest",
+      ]);
+      expect(backend.containers.size).toBe(0);
+      expect(refused.failedLaunches).toHaveLength(1);
+      expect(store.launchFailures).toHaveLength(1);
+      expect(store.launchFailures[0]?.error).toContain("highest_unavailable");
+      expect(row.launchFailureCount).toBe(1);
+    });
   });
 
   test("a pass with nobody to admit does not ask for the image", async () => {
@@ -8368,6 +8617,7 @@ describe("launch spec", () => {
       runScheduler({
         backend,
         image: "worker:test",
+        installedIsolation: INSTALLED,
         logger,
         resources,
         slotLimit: 10,
@@ -8442,7 +8692,7 @@ describe("launch spec", () => {
     expect(store.confirmedGone).toEqual([]);
     const replacement = [...backend.containers.values()][0];
     expect(replacement?.launchSpec).toBe(
-      launchSpecFingerprint(row.image, row.resources),
+      launchSpecFingerprint(row.image, row.resources, "standard"),
     );
     expect(
       records.some(
@@ -8518,6 +8768,7 @@ describe("launch spec", () => {
       runScheduler({
         backend: new FakeBackend(),
         image: "worker:test",
+        installedIsolation: INSTALLED,
         logger,
         resources: { ...RESOURCES, pidsLimit: 0 },
         slotLimit: 10,
@@ -10362,6 +10613,43 @@ describe("idle workers whose session left background work running", () => {
     ).toBe(true);
   });
 
+  test("with a warm seat the store says it could give for each person, no worker is asked; an ask not told yet is taken back, one told is left to its worker", async () => {
+    const none = harness(2, IDLE);
+    backgroundWorker(none, "bg-a", 10 * MINUTE);
+    personWaiting(none);
+    none.store.warm = 1;
+    expect((await none.run()).seatHandoversAsked).toEqual([]);
+    expect(none.store.handoverAsks).toEqual([]);
+
+    const h = harness(2, IDLE);
+    const untold = backgroundWorker(h, "bg-untold", 15 * MINUTE);
+    const told = backgroundWorker(h, "bg-told", 10 * MINUTE);
+    personWaiting(h);
+    personWaiting(h);
+    expect((await h.run()).seatHandoversAsked).toEqual([untold.ref, told.ref]);
+    h.store.handoverTold(told.ref.executionId);
+
+    h.store.warm = 2;
+    const summary = await h.run();
+
+    expect(summary.seatHandoversAsked).toEqual([]);
+    expect(summary.seatHandoversWithdrawn).toEqual([untold.ref]);
+    expect(h.store.handovers.has(untold.ref.executionId)).toBe(false);
+    expect(h.store.handovers.get(told.ref.executionId)?.told).toBe(true);
+  });
+
+  test("two warm seats the store says it could give serve two people, and no worker is asked", async () => {
+    const h = harness(2, IDLE);
+    backgroundWorker(h, "bg-a", 15 * MINUTE);
+    backgroundWorker(h, "bg-b", 10 * MINUTE);
+    personWaiting(h);
+    personWaiting(h);
+    h.store.warm = 2;
+
+    expect((await h.run()).seatHandoversAsked).toEqual([]);
+    expect(h.store.handoverAsks).toEqual([]);
+  });
+
   test("no worker is asked for a person's session no image would launch", async () => {
     const h = harness(1, {
       ...IDLE,
@@ -10545,6 +10833,12 @@ describe("idle workers whose session left background work running", () => {
               for (const id of ids) h.store.waitedFor.set(id, MINUTE);
               h.store.handedOver = handedOver;
               h.store.warm = warm;
+              // Only planned sessions are in the line the pass reads.
+              await writeLaunchPlans({
+                store: h.store,
+                installed: h.installed,
+                logger: h.logger,
+              });
               const { waiting, owners } = await h.store.inspectDemand({
                 limit: slots,
               });
@@ -10733,6 +11027,234 @@ describe("idle workers whose session left background work running", () => {
           expect(asked).toBe(Math.min(people, slots));
         },
       ),
+    );
+  });
+});
+
+describe("launch plans", () => {
+  const planOf = (sessionId: string, installed = INSTALLED) =>
+    planRowOf(
+      { sessionId, workspaceId: null, agentId: null, agentLevel: null },
+      installed,
+    );
+  const runtimeOf = (store: MemoryStore, sessionId: string) =>
+    [...store.executions.values()].find((e) => e.sessionId === sessionId)
+      ?.runtime;
+  const launchedFor = (store: MemoryStore, launched: readonly ExecutionRef[]) =>
+    launched.map((ref) => store.executions.get(ref.executionId)?.sessionId);
+
+  test("every launch is reserved by its plan: no reservation names a runtime of its own", async () => {
+    const { installed, run, store } = harness();
+    store.addUnassigned(3);
+    const inputs: ReserveLaunchInput[] = [];
+    const reserve = store.reserveLaunch.bind(store);
+    store.reserveLaunch = async (input) => {
+      inputs.push(input);
+      return reserve(input);
+    };
+
+    const summary = await run();
+
+    expect(summary.launched).toHaveLength(3);
+    expect(inputs).toHaveLength(3);
+    for (const input of inputs) {
+      expect(input.launchPlan).toEqual({ installed });
+      expect(input.runtime).toBeUndefined();
+    }
+  });
+
+  test("a session with no plan is not launched, and the sessions behind it are", async () => {
+    const { run, store } = harness();
+    const [unplanned, planned] = store.addUnassigned(2) as [string, string];
+    store.planningOff = true;
+    store.plans.set(planned, planOf(planned));
+
+    const summary = await run();
+
+    expect(launchedFor(store, summary.launched)).toEqual([planned]);
+    expect(store.unassigned.has(unplanned)).toBe(true);
+    expect(summary.failedLaunches).toEqual([]);
+    expect(passFailed(summary)).toBe(false);
+  });
+
+  test("a held session fails nothing and waits in line; the sessions behind it launch, and it launches once the installation has the runtime", async () => {
+    const { installed, records, run, store } = harness();
+    const [held, behind] = store.addUnassigned(2) as [string, string];
+    store.agentLevels.set(held, "highest");
+
+    const first = await run();
+
+    expect(
+      records
+        .filter((r) => r.message === "Scheduling pass completed")
+        .map((r) => r.fields),
+    ).toMatchObject([
+      {
+        launch_plans_held_count: 1,
+        launch_plans_written_count: 2,
+        plan_failed: false,
+      },
+    ]);
+    expect(first.launchPlansHeld).toEqual([held]);
+    expect(launchedFor(store, first.launched)).toEqual([behind]);
+    expect(first.failedLaunches).toEqual([]);
+    expect(passFailed(first)).toBe(false);
+    expect(store.unassigned.has(held)).toBe(true);
+    expect(runtimeOf(store, held)).toBeUndefined();
+
+    // Held on, the next pass writes nothing and says nothing more.
+    const kept = await run();
+    expect(kept.launchPlansWritten).toEqual([]);
+    expect(kept.launchPlansHeld).toEqual([]);
+    expect(kept.launched).toEqual([]);
+
+    installed.highest = true;
+    const second = await run();
+
+    expect(launchedFor(store, second.launched)).toEqual([held]);
+    expect(runtimeOf(store, held)).toBe("highest");
+  });
+
+  test("an agent's level picks the runtime, and a standard one on an installation without it launches the default and says why", async () => {
+    const { run, store } = harness(10, {
+      installedIsolation: { standard: false, highest: true },
+    });
+    const [reduced, highest, standard] = store.addUnassigned(3) as [
+      string,
+      string,
+      string,
+    ];
+    store.agentLevels.set(reduced, "reduced");
+    store.agentLevels.set(highest, "highest");
+    store.agentLevels.set(standard, "standard");
+
+    await run();
+
+    expect(runtimeOf(store, reduced)).toBe("default");
+    expect(runtimeOf(store, highest)).toBe("highest");
+    expect(runtimeOf(store, standard)).toBe("default");
+    expect(
+      store.planLog.find((plan) => plan.sessionId === standard),
+    ).toMatchObject({
+      level: "standard",
+      deviation: "standard_unavailable",
+      decidedBy: "installation",
+    });
+  });
+
+  test("planning that throws leaves the pass launching what has a plan, and fails the pass", async () => {
+    const { records, run, store } = harness();
+    const [planned] = store.addUnassigned(1) as [string];
+    store.plans.set(planned, planOf(planned));
+    store.planListFails = true;
+    store.addUnassigned(1);
+
+    const summary = await run();
+
+    expect(launchedFor(store, summary.launched)).toEqual([planned]);
+    expect(summary.planFailed).toBe(true);
+    expect(passFailed(summary)).toBe(true);
+    expect(
+      records.filter((r) => r.message === "Launch plans not written"),
+    ).toMatchObject([{ level: "error" }]);
+    expect(
+      records
+        .filter((r) => r.message === "Scheduling pass completed")
+        .map((r) => r.fields),
+    ).toMatchObject([{ plan_failed: true }]);
+  });
+
+  test("a plan that cannot be written for one session fails the pass and the other sessions launch", async () => {
+    const { run, store } = harness();
+    const [bad, good] = store.addUnassigned(2) as [string, string];
+    store.planWriteFails.add(bad);
+
+    const summary = await run();
+
+    expect(launchedFor(store, summary.launched)).toEqual([good]);
+    expect(summary.planFailed).toBe(true);
+    expect(passFailed(summary)).toBe(true);
+  });
+
+  test("a pass that finds the lock held still plans, and says it skipped", async () => {
+    const { run, store } = harness();
+    const [id] = store.addUnassigned(1) as [string];
+    store.locked = true;
+
+    const summary = await run();
+
+    expect(summary.skipped).toBe(true);
+    expect(summary.launchPlansWritten).toEqual([id]);
+    expect(store.plans.get(id)?.outcome).toBe("launch");
+  });
+
+  // Q-d, Q-b, Q-e: whatever order levels, installations, passes and
+  // cancellations come in, a launch runs in the runtime the level and the
+  // installation of its pass choose; a held session is never launched, and a
+  // cancelled one is never planned for.
+  test("a launch always runs in what its pass's levels and installation choose", async () => {
+    const level = fc.constantFrom<SecurityLevel | null>(
+      null,
+      "reduced",
+      "standard",
+      "highest",
+    );
+    const step = fc.oneof(
+      fc.record({
+        kind: fc.constant("level" as const),
+        session: fc.integer({ min: 0, max: 2 }),
+        level,
+      }),
+      fc.record({
+        kind: fc.constant("installed" as const),
+        standard: fc.boolean(),
+        highest: fc.boolean(),
+      }),
+      fc.record({ kind: fc.constant("run" as const) }),
+      fc.record({
+        kind: fc.constant("cancel" as const),
+        session: fc.integer({ min: 0, max: 2 }),
+      }),
+    );
+    await assertProperty(
+      fc.asyncProperty(fc.array(step, { maxLength: 24 }), async (steps) => {
+        const { installed, run, store } = harness(3);
+        const sessions = store.addUnassigned(3);
+        const cancelled = new Set<string>();
+        for (const next of steps) {
+          if (next.kind === "level") {
+            const id = sessions[next.session] as string;
+            if (next.level === null) store.agentLevels.delete(id);
+            else store.agentLevels.set(id, next.level);
+          } else if (next.kind === "installed") {
+            installed.standard = next.standard;
+            installed.highest = next.highest;
+          } else if (next.kind === "cancel") {
+            const id = sessions[next.session] as string;
+            store.unassigned.delete(id);
+            cancelled.add(id);
+          } else {
+            const known = new Set(store.executions.keys());
+            const planned = store.planLog.length;
+            const summary = await run();
+            expect(passFailed(summary)).toBe(false);
+            for (const plan of store.planLog.slice(planned)) {
+              expect(cancelled.has(plan.sessionId)).toBe(false);
+            }
+            for (const row of store.executions.values()) {
+              if (known.has(row.executionId)) continue;
+              const chosen = chooseWorkerIsolation({
+                installed,
+                agentLevel: store.agentLevels.get(row.sessionId) ?? "standard",
+              });
+              expect(chosen.kind).toBe("launch");
+              if (chosen.kind === "launch") {
+                expect(row.runtime).toBe(chosen.runtime);
+              }
+            }
+          }
+        }
+      }),
     );
   });
 });

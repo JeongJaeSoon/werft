@@ -58,7 +58,7 @@ curl -X POST "$API/v1/sessions/$SESSION/recovery-decisions" \
   -d '{"decision":"retry_restore","expected_revision":<revision>,"reason":"proxy fixed"}'
 ```
 
-제어 호스트(`API_IMAGE`)를 먼저 올린 뒤 `WORKER_IMAGE`를 바꿔야 새 worker 필드가 옛 API에서 거절되지 않는다([프로필 제거 릴리스의 업그레이드 순서](/run-server/self-hosting/upgrade-compose#프로필-제거-릴리스의-업그레이드-순서)). worker lease가 아직 살아 있는 동안 scheduler는 최대 lease 길이(`30`초)까지 만료를 기다린다. terminate·close·권한 회수·미해결 interrupt 도중 worker가 사라지면 turn은 `outcome_unknown`이 된다.
+제어 호스트(`API_IMAGE`)를 먼저 올린 뒤 `WORKER_IMAGE`를 바꿔야 새 worker 필드가 옛 API에서 거절되지 않는다([프로필 제거 릴리스의 업그레이드 순서](/run-server/self-hosting/upgrade-compose#프로필-제거-릴리스의-업그레이드-순서)). worker lease가 아직 살아 있는 동안 scheduler는 최대 lease 길이(평소 `30`초, api가 예고하고 멈춘 직후에는 `75`초)까지 만료를 기다린다. terminate·close·권한 회수·미해결 interrupt 도중 worker가 사라지면 turn은 `outcome_unknown`이 된다.
 
 #### 서버에 빈 곳을 기다리는 세션
 
@@ -209,9 +209,9 @@ stdout에 JSON 한 줄이 나온다. `at`(끝난 시각), 표마다 `rewrapped`(
   2. 이제 모든 행이 옛 키이므로 api와 slack을 옛 키로 띄운다.
   3. 콘솔이나 API로 고장 난 행을 고친다.
      - 저장한 연동 비밀이면 다시 넣거나 지운다.
-     - CA 키면 `POST /v1/workspace/egress-ca/rotate`([허용 주소](/agents/network-access))를 `mode: "now"`로 불러 다시 발급한다. 고장 난 행이 `next`이면 이 교체는 그 `next`를 `current`로 올리기만 하므로 고장 키가 `current`가 된다. `now`로 한 번 더 교체해야 그 키가 지워진다. 고장 난 행이 `current`이면 한 번으로 지워진다.
+     - CA 키면 콘솔 **HTTPS 풀기** 칸([허용 주소](/agents/network-access))의 **지금 바꾸기**로 다시 발급한다. 고장 난 행이 `next`이면 이 교체는 그 `next`를 `current`로 올리기만 하므로 고장 키가 `current`가 된다. **지금 바꾸기**를 한 번 더 해야 그 키가 지워진다. 고장 난 행이 `current`이면 한 번으로 지워진다.
      - Slack 앱 비밀은 [Slack 운영자 CLI](/run-server/self-hosting/users-and-keys#9-slack-운영자-cli)(`slack-app.ts`)로 넣을 수 없다. 이 CLI에는 비밀을 넣는 명령이 없고, 앱이 이미 있으면 `create`는 아무것도 쓰지 않는다. 앱 종류에 따라 이렇게 고친다.
-       - 직접 만든(`manual`) 앱: `PUT /v1/workspaces/{id}/slack/apps/{app_id}/secrets/{purpose}`로 비밀을 다시 넣는다.
+       - 직접 만든(`manual`) 앱: 비밀을 다시 넣는 화면은 준비 중이다. 그때까지는 예외로 admin 로그인 세션으로 `PUT /v1/workspaces/{id}/slack/apps/{app_id}/secrets/{purpose}`를 부른다.
        - 플랫폼이 만든 앱: API는 비밀 쓰기를 `403 server_managed_secret`으로 거부한다. 봇 토큰이 고장 났으면 에이전트의 Slack 화면에서 앱을 다시 설치한다(설치가 봇 토큰을 새로 쓴다). 서명 비밀이나 클라이언트 비밀이 고장 났으면 콘솔에서 앱을 지우고 콘솔이나 `slack-app.ts create`로 다시 만든 뒤 다시 설치한다.
        - 플랫폼 앱의 봇 토큰과 서명 비밀 또는 클라이언트 비밀이 함께 고장 나도 지우기는 끝난다. 지우기는 열지 못한 봇 토큰을 다른 비밀과 함께 열지 않은 채 버리므로 앱이 `deleting`에 남지 않는다. 그 봇 토큰은 Slack에서 철회되지 않았으니 Slack 앱 설정(api.slack.com/apps의 OAuth & Permissions)에서 직접 철회한 뒤, 콘솔이나 `slack-app.ts create`로 앱을 다시 만들고 다시 설치한다.
   4. api와 slack을 다시 멈춘다(바깥 목록 1단계, "api와 slack이 멈췄는지 확인한다"처럼 떠 있지 않은지 본다).

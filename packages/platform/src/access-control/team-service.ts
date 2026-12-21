@@ -13,6 +13,7 @@ import type {
   TeamBudgetLimitResponse,
   TeamChangeResponse,
   TeamDetail as TeamDetailView,
+  TeamListItem as TeamListItemView,
   TeamPublicDetail,
   TeamView,
   UpdateTeamRequest,
@@ -25,6 +26,7 @@ import type {
   TeamBudgetPartUsage,
   TeamBudgetUsage,
   TeamDetail,
+  TeamListItem,
   TeamStore,
 } from "./ports/team-store.ts";
 import { requirePermitted, wouldAllow } from "./require-permitted.ts";
@@ -110,6 +112,17 @@ export function teamView(team: Team): TeamView {
   };
 }
 
+// Every member of the workspace reads the leads' names, as in the public view.
+function teamListItemView(team: TeamListItem): TeamListItemView {
+  return {
+    ...teamView(team),
+    leads: team.leads.map((lead) => ({
+      user_id: lead.userId,
+      display_name: lead.displayName,
+    })),
+  };
+}
+
 function detailView(team: TeamDetail): TeamDetailView {
   return {
     ...teamView(team),
@@ -187,6 +200,27 @@ export function createTeamService(deps: {
     return { principal: caller, workspaceId, userId };
   }
 
+  /** A signed-in person who is in the team or manages teams, else refused. */
+  async function channelNamer(caller: Caller, teamId: string) {
+    const userId = caller.actor?.userId;
+    const workspaceId = caller.actor?.workspaceId;
+    if (caller.subject.principal?.kind !== "user" || !userId || !workspaceId) {
+      throw new SessionServiceError(
+        "FORBIDDEN",
+        "Only a signed-in person names a team's channel",
+        undefined,
+        { reason_code: "role" },
+      );
+    }
+    if (!(await store.isMember(workspaceId, teamId, userId))) {
+      await requirePermitted(authorization, caller, "team.manage", {
+        kind: "workspace",
+        id: caller.ownerId,
+      });
+    }
+    return { userId, workspaceId };
+  }
+
   async function changeMember(
     caller: Caller,
     teamId: string,
@@ -222,7 +256,10 @@ export function createTeamService(deps: {
         id: caller.ownerId,
       });
       const page = await store.list(caller.ownerId, query);
-      return { items: page.items.map(teamView), next_cursor: page.nextCursor };
+      return {
+        items: page.items.map(teamListItemView),
+        next_cursor: page.nextCursor,
+      };
     },
 
     // Reading one's own membership asks no policy, as with administered agents.
@@ -312,6 +349,16 @@ export function createTeamService(deps: {
       };
     },
 
+    // Whoever may name the team's channel may search the channels to pick
+    // from: the same rule, so the picker never offers what the PUT would
+    // refuse. A team that is not there, or is another workspace's, is not
+    // found, as the PUT answers; the refusal for the role comes first, so a
+    // person who may not name it learns nothing of which teams exist.
+    async requireChannelSearch(caller: Caller, teamId: string): Promise<void> {
+      const { workspaceId } = await channelNamer(caller, teamId);
+      if (!(await store.get(workspaceId, teamId))) throw NOT_FOUND();
+    },
+
     // The team's own members name it as well as the managers: they administer
     // its agents, and the first one published asks for it.
     async setManagingChannel(
@@ -319,26 +366,7 @@ export function createTeamService(deps: {
       teamId: string,
       request: SetTeamManagingChannelRequest,
     ): Promise<TeamChangeResponse> {
-      const userId = caller.actor?.userId;
-      const workspaceId = caller.actor?.workspaceId;
-      if (
-        caller.subject.principal?.kind !== "user" ||
-        !userId ||
-        !workspaceId
-      ) {
-        throw new SessionServiceError(
-          "FORBIDDEN",
-          "Only a signed-in person names a team's channel",
-          undefined,
-          { reason_code: "role" },
-        );
-      }
-      if (!(await store.isMember(workspaceId, teamId, userId))) {
-        await requirePermitted(authorization, caller, "team.manage", {
-          kind: "workspace",
-          id: caller.ownerId,
-        });
-      }
+      const { userId, workspaceId } = await channelNamer(caller, teamId);
       const receiptId = newId();
       const result = accepted(
         await store.setManagingChannel({

@@ -268,7 +268,7 @@ function TeamPage({ id }: { readonly id: string }) {
   // tab. The way back is the 팀 tab above, which stays current on a team's
   // address, or the browser's back.
   return (
-    <div className="flex flex-col gap-[var(--werft-space-section)]">
+    <div className="flex flex-col gap-[var(--werft-space-section)] [--werft-stack-gap:var(--werft-space-section)]">
       <div className="flex min-w-0 items-center gap-1">
         <Heading className="min-w-0 [overflow-wrap:anywhere]">
           {team.error ? t("teams.title") : team.data.name}

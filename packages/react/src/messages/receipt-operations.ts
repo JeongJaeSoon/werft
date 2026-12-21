@@ -184,6 +184,8 @@ export const receiptOperationEn: Record<ReceiptOperation, string> = {
     "Change whether new agents start with a workspace MCP server",
   set_workspace_mcp_accepted_auth_kinds:
     "Change the sign-in methods a workspace MCP server takes",
+  set_workspace_mcp_connection_layers:
+    "Change whose connections a workspace MCP server takes",
   set_skill_default_install: "Change whether new agents start with a skill",
   allow_egress_destination: "Add an allowed address",
   remove_egress_destination: "Remove an allowed address",
@@ -231,10 +233,10 @@ export const receiptOperationJa: Record<ReceiptOperation, string> = {
   revoke_execution: "実行権限の取り消し",
   issue_password_reset: "パスワード再設定リンクの発行",
   reset_password: "パスワードの再設定",
-  recover_admin: "admin の復旧",
-  bootstrap_admin: "最初の admin の作成",
-  recover_owner: "admin の復旧",
-  bootstrap_owner: "最初の admin の作成",
+  recover_admin: "管理者の復旧",
+  bootstrap_admin: "最初の管理者の作成",
+  recover_owner: "管理者の復旧",
+  bootstrap_owner: "最初の管理者の作成",
   lock_login: "ログインのロック",
   takeover: "セッションの引き継ぎ",
   link_account: "Slack アカウントの連携",
@@ -399,6 +401,8 @@ export const receiptOperationJa: Record<ReceiptOperation, string> = {
     "新しいエージェントへのワークスペース MCP サーバーの標準インストールの変更",
   set_workspace_mcp_accepted_auth_kinds:
     "ワークスペース MCP サーバーが受け付ける認証方式の変更",
+  set_workspace_mcp_connection_layers:
+    "ワークスペース MCP サーバーが受け付ける接続の持ち主の変更",
   set_skill_default_install:
     "新しいエージェントへのスキルの標準インストールの変更",
   allow_egress_destination: "許可したアドレスの追加",

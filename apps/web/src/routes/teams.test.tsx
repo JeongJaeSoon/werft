@@ -25,6 +25,7 @@ import {
   WORKSPACE_ID,
 } from "../test-support/fake-api.ts";
 import { appHarness } from "../test-support/render-app.tsx";
+import { expectStackGap } from "../test-support/stack-gap.ts";
 
 const { act, renderAt, screen, waitFor, within } = await appHarness();
 // After the DOM exists, like every module that loads Radix.
@@ -125,10 +126,13 @@ function teamServer({
   refuse = {},
   members = [],
   deleteRefusal,
+  publicChannels = null,
 }: {
   refuse?: Record<string, () => Response>;
   members?: TeamDetail["members"];
   deleteRefusal?: () => Response;
+  /** The public channels of the installed Slack app; null: no app is installed. */
+  publicChannels?: Readonly<Record<string, string>> | null;
 } = {}) {
   let team: TeamDetail | null = {
     id: TEAM_ID,
@@ -194,6 +198,25 @@ function teamServer({
         const { name } = (await request.json()) as { name: string };
         if (team) team = { ...team, name, revision: team.revision + 1 };
         return change();
+      },
+      // The server lists public channels only; the fake holds just those.
+      [`GET ${path}/slack-channels`]: (request: Request) => {
+        if (publicChannels === null)
+          return apiError(409, "SLACK_NOT_INSTALLED", "No Slack app");
+        const q = new URL(request.url).searchParams.get("q") ?? "";
+        return json(200, {
+          items: Object.entries(publicChannels)
+            .filter(([, name]) => name.includes(q.replace(/^#/, "")))
+            .map(([id, name]) => ({
+              id,
+              name,
+              is_private: false,
+              is_member: true,
+            })),
+          next_cursor: null,
+          truncated: false,
+          stale: false,
+        });
       },
       [`PUT ${path}/managing-slack-channel`]: async (request: Request) => {
         const { channel_id } = (await request.json()) as {
@@ -469,6 +492,10 @@ describe("팀 화면", () => {
     const box = await screen.findByRole("searchbox", {
       name: "이름으로 팀 찾기",
     });
+    // The phone toolbar keeps its one row: only the agents list stacks it.
+    const end = document.querySelector("[data-slot=list-toolbar-end]");
+    expect(end).not.toBeNull();
+    expect(end?.className).not.toContain("flex-col");
     await user.type(box, "결제");
     await waitFor(() =>
       expect(api.calls.some((c) => c.search.startsWith("?q="))).toBe(true),
@@ -1376,6 +1403,7 @@ describe("팀 화면", () => {
 
     // Deleting sits last on the page, in its own danger zone, behind a confirm.
     const danger = screen.getByRole("region", { name: "위험 구역" });
+    expectStackGap(danger, "var(--werft-space-section)");
     expect(screen.getAllByRole("region").at(-1) === danger).toBe(true);
     const teamPath = `/v1/teams/${TEAM_ID}`;
     await user.click(within(danger).getByRole("button", { name: "팀 삭제" }));
@@ -1693,6 +1721,8 @@ describe("팀 화면", () => {
               activation_revision: 0,
               auto_model_migration: false,
               packages_enabled: false,
+              security_level: "standard" as const,
+              docker_policy: "repository" as const,
               dm_enabled: true,
               model_migration_failure: null,
               ownerless: false,
@@ -1908,7 +1938,12 @@ describe("팀 화면", () => {
   describe("관리 채널", () => {
     const channelPath = `/v1/teams/${TEAM_ID}/managing-slack-channel`;
     const INVALID =
-      "채널 ID나 채널 링크가 아닙니다. 채널 이름이 아니라 ID나 링크를 붙여 넣으세요.";
+      "찾은 공개 채널이 없고, 채널 ID나 채널 링크도 아닙니다. 비공개 채널은 이름으로 찾을 수 없으니 ID나 링크를 붙여 넣으세요.";
+    const NO_APP =
+      "이 워크스페이스에 설치된 Slack 앱이 없어 이름으로 찾을 수 없습니다. 채널 ID나 채널 링크를 붙여 넣으세요.";
+    const SEARCH_HINT = "공개 채널은 이름 일부를 입력해 찾아 고릅니다.";
+    const PASTE_HINT =
+      "채널 ID(C나 G로 시작)나 채널 링크를 붙여 넣어도 정할 수 있고, 비공개 채널은 이렇게만 정할 수 있습니다. Slack에서 채널 이름을 오른쪽 클릭해 [링크 복사]를 누르면 얻습니다.";
     const field = () => screen.findByRole("textbox", { name: "Slack 채널" });
     const puts = (api: { calls: { method: string; path: string }[] }) =>
       api.calls.filter((c) => c.method === "PUT" && c.path === channelPath);
@@ -1932,6 +1967,10 @@ describe("팀 화면", () => {
           expect(input.getAttribute("aria-invalid")).toBe("true"),
         );
         expect(screen.getByText(INVALID)).toBeDefined();
+        // The error text is tied to the input it is about.
+        expect(input.getAttribute("aria-describedby")?.split(" ")).toContain(
+          screen.getByText(INVALID).id,
+        );
       }
       expect(puts(api)).toHaveLength(0);
       await user.clear(input);
@@ -1950,6 +1989,114 @@ describe("팀 화면", () => {
       expect(puts(api)[1]).toMatchObject({ body: { channel_id: null } });
       expect(await screen.findByText("아직 정하지 않았습니다")).toBeDefined();
       expect(server.team?.managing_slack_channel_id).toBeNull();
+    });
+
+    test("설치된 Slack 앱이 있으면 공개 채널을 이름으로 찾아 골라 저장하고, 찾는 것이 없으면 저장하지 않는다", async () => {
+      const server = teamServer({
+        publicChannels: { C0PAY0001: "payments", C0PAY0002: "payments-alerts" },
+      });
+      const { api } = renderAt(`/members/teams/${TEAM_ID}`, server.routes);
+      const user = await setupUser();
+      const input = await field();
+      await user.type(input, "pay");
+      const results = await screen.findByRole("list", {
+        name: "찾은 공개 채널",
+      });
+      expect(
+        within(results)
+          .getAllByRole("button")
+          .map((b) => b.textContent),
+      ).toEqual(["#payments", "#payments-alerts"]);
+      // An unpicked name names no channel yet: a save refuses it.
+      await user.click(saveButton(input));
+      expect(puts(api)).toHaveLength(0);
+      await user.click(
+        within(results).getByRole("button", { name: "#payments-alerts" }),
+      );
+      expect((input as HTMLInputElement).value).toBe("#payments-alerts");
+      await user.click(saveButton(input));
+      await waitFor(() => expect(puts(api)).toHaveLength(1));
+      expect(puts(api)[0]).toMatchObject({ body: { channel_id: "C0PAY0002" } });
+      expect(await screen.findByText("지정됨: C0PAY0002")).toBeDefined();
+      // Nothing matches: say so, and keep the paste as the way in.
+      const again = await field();
+      await user.clear(again);
+      await user.type(again, "nowhere");
+      expect(await screen.findByText(INVALID)).toBeDefined();
+      expect(screen.queryByRole("list", { name: "찾은 공개 채널" })).toBeNull();
+      await user.click(saveButton(again));
+      expect(puts(api)).toHaveLength(1);
+    });
+
+    test("설치된 Slack 앱이 있으면 입력 칸은 공개 채널 찾기 안내로 설명된다", async () => {
+      const server = teamServer({
+        publicChannels: { C0PAY0001: "payments" },
+      });
+      renderAt(`/members/teams/${TEAM_ID}`, server.routes);
+      const user = await setupUser();
+      const input = await field();
+      const described = () =>
+        (input.getAttribute("aria-describedby") ?? "")
+          .split(" ")
+          .map((id) => document.getElementById(id)?.textContent);
+      expect(described()).toContain(SEARCH_HINT);
+      await user.type(input, "pay");
+      await screen.findByRole("list", { name: "찾은 공개 채널" });
+      expect(described()).toContain(SEARCH_HINT);
+      expect(described()).not.toContain(NO_APP);
+    });
+
+    // The DOM test has no layout engine, so a 390px overflow cannot be
+    // measured here. A channel name runs to 80 characters; what keeps one in
+    // the button is the truncating span, and the title keeps the whole name.
+    test("80자까지 되는 긴 채널 이름은 결과 단추 안에서 한 줄로 줄이고 전체 이름은 title에 남긴다", async () => {
+      const LONG = `deploy-${"x".repeat(73)}`;
+      expect(LONG).toHaveLength(80);
+      const server = teamServer({
+        publicChannels: { C0LONG001: LONG, C0DEP0001: "deploy" },
+      });
+      renderAt(`/members/teams/${TEAM_ID}`, server.routes);
+      const user = await setupUser();
+      await user.type(await field(), "dep");
+      const results = await screen.findByRole("list", {
+        name: "찾은 공개 채널",
+      });
+      const buttons = within(results).getAllByRole("button");
+      expect(buttons.map((b) => b.title)).toEqual([`#${LONG}`, "#deploy"]);
+      for (const button of buttons) {
+        const text = button.querySelector("span");
+        expect(text?.textContent).toBe(button.title);
+        expect(text?.className.split(" ")).toEqual(
+          expect.arrayContaining(["min-w-0", "truncate"]),
+        );
+      }
+    });
+
+    test("설치된 Slack 앱이 없으면 찾기 대신 ID나 링크를 붙여 넣으라고 알린다", async () => {
+      const server = teamServer();
+      const { api } = renderAt(`/members/teams/${TEAM_ID}`, server.routes);
+      const user = await setupUser();
+      const input = await field();
+      // Before anything is asked the search guidance is there; the paste
+      // guidance always is.
+      expect(screen.getByText(SEARCH_HINT)).toBeDefined();
+      expect(screen.getByText(PASTE_HINT)).toBeDefined();
+      await user.type(input, "payments");
+      expect(await screen.findByText(NO_APP)).toBeDefined();
+      // With no app there is nothing to search: only the paste guidance
+      // stays, and the input is described by the no-app note.
+      expect(screen.queryByText(SEARCH_HINT)).toBeNull();
+      expect(screen.getByText(PASTE_HINT)).toBeDefined();
+      expect(input.getAttribute("aria-describedby")).toBe(
+        screen.getByText(NO_APP).id,
+      );
+      expect(screen.queryByText(INVALID)).toBeNull();
+      expect(screen.queryByRole("list", { name: "찾은 공개 채널" })).toBeNull();
+      await user.clear(input);
+      await user.type(input, "C0123ABCD");
+      await user.click(saveButton(input));
+      await waitFor(() => expect(puts(api)).toHaveLength(1));
+      expect(puts(api)[0]).toMatchObject({ body: { channel_id: "C0123ABCD" } });
     });
 
     test("바꾸지 않은 칸은 저장해도 보내지 않는다", async () => {

@@ -496,20 +496,6 @@ describe("the key that tells an inbound event from the same one seen again", () 
     expect(inboundDedupeKey(checks(1))).not.toBe(inboundDedupeKey(checks(2)));
   });
 
-  test("what was seen tells two events of one arming and one kind apart", () => {
-    const keyOf = (seen: Extract<InboundSeen, { source: "github_read" }>["seen"]) =>
-      inboundDedupeKey({ source: "github_read", armNumber: 1, seen });
-    expect(keyOf({ kind: "pr_review", reviewId: "r1" })).not.toBe(
-      keyOf({ kind: "pr_review", reviewId: "r2" }),
-    );
-    expect(keyOf({ kind: "pr_checks", headSha: randomUUID() })).not.toBe(
-      keyOf({ kind: "pr_checks", headSha: randomUUID() }),
-    );
-    expect(keyOf({ kind: "pr_merged", pullRequestNumber: 1 })).not.toBe(
-      keyOf({ kind: "pr_merged", pullRequestNumber: 2 }),
-    );
-  });
-
   test("the same number from another source, or of another kind, is another key", () => {
     expect(
       inboundDedupeKey({
@@ -541,27 +527,52 @@ describe("the key that tells an inbound event from the same one seen again", () 
     );
   });
 
-  test("an app id and an event id that hold the separator never read as another pair", () => {
-    expect(
-      inboundDedupeKey({ source: "slack", appId: "A:B", eventId: "C" }),
-    ).not.toBe(
-      inboundDedupeKey({ source: "slack", appId: "A", eventId: "B:C" }),
-    );
-    expect(
-      inboundDedupeKey({ source: "slack", appId: 'A","E', eventId: "x" }),
-    ).not.toBe(
-      inboundDedupeKey({ source: "slack", appId: "A", eventId: 'E","x' }),
+  const read = (
+    seen: Extract<InboundSeen, { source: "github_read" }>["seen"],
+  ) => inboundDedupeKey({ source: "github_read", armNumber: 1, seen });
+
+  test.each([
+    [
+      "another review",
+      { kind: "pr_review", reviewId: "r1" },
+      { kind: "pr_review", reviewId: "r2" },
+    ],
+    [
+      "another head commit",
+      { kind: "pr_checks", headSha: "head-a" },
+      { kind: "pr_checks", headSha: "head-b" },
+    ],
+    [
+      "another pull request",
+      { kind: "pr_merged", pullRequestNumber: 412 },
+      { kind: "pr_merged", pullRequestNumber: 413 },
+    ],
+  ] as const)(
+    "of one arming and one kind, %s is another key",
+    (_what, first, second) => {
+      expect(read(first)).not.toBe(read(second));
+    },
+  );
+
+  test("a delimiter inside an id never makes two different pairs one key", () => {
+    const slack = (appId: string, eventId: string) =>
+      inboundDedupeKey({ source: "slack", appId, eventId });
+    expect(slack('A","E', "x")).not.toBe(slack("A", 'E","x'));
+    expect(slack("A:E", "x")).not.toBe(slack("A", "E:x"));
+    expect(slack('A","E', "x")).toBe('["slack","A\\",\\"E","x"]');
+    expect(slack("A", 'E","x')).toBe('["slack","A","E\\",\\"x"]');
+    expect(read({ kind: "pr_review", reviewId: '5"]' })).toBe(
+      '["github_read",1,"pr_review","5\\"]"]',
     );
   });
 
-  test("each source's key opens with the source's own name", () => {
-    const slack = inboundDedupeKey({
-      source: "slack",
-      appId: "A1",
-      eventId: "Ev1",
-    });
-    expect(JSON.parse(slack)[0]).toBe("slack");
-    expect(JSON.parse(inboundDedupeKey(checks(1)))[0]).toBe("github_read");
+  test("a key names its source, so the keys of two sources are told apart in the key itself", () => {
+    expect(
+      inboundDedupeKey({ source: "slack", appId: "A1", eventId: "Ev1" }),
+    ).toBe('["slack","A1","Ev1"]');
+    expect(read({ kind: "pr_merged", pullRequestNumber: 412 })).toBe(
+      '["github_read",1,"pr_merged","412"]',
+    );
   });
 
   test("an inbound event's kinds are the words a wait waits for", () => {

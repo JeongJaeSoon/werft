@@ -17,8 +17,9 @@ import { ItemCount, type ItemCountTone } from "./item-count.tsx";
  * default variant is the SegmentedControl's track and raised thumb at the
  * control height (one look for "pick one of a few"), and transitions, the line
  * variant's underline included, stop under reduced motion. The line variant has
- * 36px tabs 4px apart with 8px sides, and, in a horizontal list, the underline
- * inset to the label, 1px below the list so it covers the bottom rule. The rule
+ * tabs 20px apart with 8px above and below and 2px at the sides, only the
+ * chosen one medium, and, in a horizontal list, the underline as wide as the
+ * tab, 1px below the list so it covers the bottom rule. The rule
  * itself is still the caller's, drawn on a wrapper that also holds controls
  * beside the tabs.
  */
@@ -47,7 +48,7 @@ export const tabsListVariants = cva(
     variants: {
       variant: {
         default: "bg-segment-track",
-        line: "gap-1 bg-transparent p-0 group-data-[orientation=horizontal]/tabs:h-auto",
+        line: "gap-5 bg-transparent p-0 group-data-[orientation=horizontal]/tabs:h-auto",
       },
     },
     defaultVariants: { variant: "default" },
@@ -77,15 +78,16 @@ export function TabsList({
  * Its colours, transitions and focus ring stay with each component.
  */
 export const underlineTabClassName =
-  "group-data-[variant=line]/tabs-list:h-9 group-data-[variant=line]/tabs-list:px-2 after:absolute after:bg-foreground after:opacity-0 group-data-[orientation=horizontal]/tabs:after:inset-x-2 group-data-[orientation=horizontal]/tabs:after:bottom-[-1px] group-data-[orientation=horizontal]/tabs:after:h-0.5 group-data-[orientation=horizontal]/tabs:after:rounded-[1px]";
+  "group-data-[variant=line]/tabs-list:px-0.5 group-data-[variant=line]/tabs-list:py-2 after:absolute after:bg-foreground after:opacity-0 group-data-[orientation=horizontal]/tabs:after:inset-x-0 group-data-[orientation=horizontal]/tabs:after:bottom-[-1px] group-data-[orientation=horizontal]/tabs:after:h-0.5 group-data-[orientation=horizontal]/tabs:after:rounded-[1px]";
 
 const tabTriggerClassName = cn(
-  "relative inline-flex h-full flex-1 items-center justify-center gap-2 whitespace-nowrap rounded-control border border-transparent px-2 py-1 font-medium text-control text-muted-foreground transition-[color,background-color,border-color,box-shadow,opacity] hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring disabled:pointer-events-none disabled:opacity-50 motion-reduce:transition-none group-data-[orientation=vertical]/tabs:w-full group-data-[orientation=vertical]/tabs:justify-start [&_svg:not([class*='size-'])]:size-4 [&_svg]:pointer-events-none [&_svg]:shrink-0",
+  "relative inline-flex h-full flex-1 items-center justify-center gap-2 whitespace-nowrap rounded-control border border-transparent px-2 py-1 text-control text-muted-foreground transition-[color,background-color,border-color,box-shadow,opacity] hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring disabled:pointer-events-none disabled:opacity-50 motion-reduce:transition-none group-data-[orientation=vertical]/tabs:w-full group-data-[orientation=vertical]/tabs:justify-start [&_svg:not([class*='size-'])]:size-4 [&_svg]:pointer-events-none [&_svg]:shrink-0",
   "group-data-[variant=line]/tabs-list:bg-transparent group-data-[variant=line]/tabs-list:data-[state=active]:bg-transparent",
-  "group-data-[variant=line]/tabs-list:flex-none group-data-[variant=line]/tabs-list:border-0 group-data-[variant=line]/tabs-list:py-0",
-  "data-[state=active]:text-foreground",
+  "group-data-[variant=line]/tabs-list:flex-none group-data-[variant=line]/tabs-list:border-0",
+  // Only the chosen underline tab is medium; the rest are regular.
+  "data-[state=active]:text-foreground group-data-[variant=line]/tabs-list:data-[state=active]:font-medium",
   // The default list is a segment track: quiet labels, the active one raised.
-  "group-data-[variant=default]/tabs-list:border-0 group-data-[variant=default]/tabs-list:px-3 group-data-[variant=default]/tabs-list:text-subtle-foreground",
+  "group-data-[variant=default]/tabs-list:border-0 group-data-[variant=default]/tabs-list:px-3 group-data-[variant=default]/tabs-list:font-medium group-data-[variant=default]/tabs-list:text-subtle-foreground",
   "group-data-[variant=default]/tabs-list:data-[state=active]:bg-segment-thumb group-data-[variant=default]/tabs-list:data-[state=active]:text-foreground group-data-[variant=default]/tabs-list:data-[state=active]:shadow-segment-thumb",
   underlineTabClassName,
   "after:transition-opacity motion-reduce:after:transition-none group-data-[orientation=vertical]/tabs:after:inset-y-0 group-data-[orientation=vertical]/tabs:after:-right-1 group-data-[orientation=vertical]/tabs:after:w-0.5 group-data-[variant=line]/tabs-list:data-[state=active]:after:opacity-100",

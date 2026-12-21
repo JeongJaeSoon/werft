@@ -36,7 +36,7 @@ import {
   workerLaunches,
 } from "../schema.ts";
 import { SLACK_WAKE_CHANNEL } from "../slack-wake.ts";
-import { TEST_QUEUE, waitingIds } from "../testing/launches.ts";
+import { planLaunchFor, TEST_QUEUE, waitingIds } from "../testing/launches.ts";
 
 let client: PGlite;
 let db: PgliteDatabase<typeof schema>;
@@ -66,6 +66,8 @@ async function insertUnassigned(
     ...overrides,
   });
   await db.insert(unassignedSessions).values({ sessionId: id });
+  // Only a session with a plan that launches is in the line.
+  await planLaunchFor(db, id);
   return id;
 }
 
@@ -113,6 +115,83 @@ beforeEach(async () => {
 
 afterEach(async () => {
   await client.close();
+});
+
+describe("the runtime a launch is reserved to run in", () => {
+  const reserve = async (runtime?: "default" | "standard" | "highest") =>
+    store.reserveLaunch({
+      ...SPEC,
+      backend: "local_docker",
+      now: NOW,
+      ...(runtime === undefined ? {} : { runtime }),
+      sessionId: await insertUnassigned(),
+      slotLimit: 10,
+    });
+
+  test.each(["default", "standard", "highest"] as const)(
+    "a launch reserved for %s keeps it on its row and in what is listed of it",
+    async (runtime) => {
+      const reserved = await reserve(runtime);
+      expect(reserved?.runtime).toBe(runtime);
+      const [row] = await db
+        .select({ runtime: workerLaunches.runtime })
+        .from(workerLaunches);
+      expect(row?.runtime).toBe(runtime);
+      const [listed] = await store.listActiveExecutions("local_docker");
+      expect(listed?.runtime).toBe(runtime);
+    },
+  );
+
+  test("a launch reserved without one has none, and is listed with none", async () => {
+    const reserved = await reserve();
+    expect(reserved?.runtime).toBeNull();
+    const [row] = await db
+      .select({ runtime: workerLaunches.runtime })
+      .from(workerLaunches);
+    expect(row?.runtime).toBeNull();
+    const [listed] = await store.listActiveExecutions("local_docker");
+    expect(listed?.runtime).toBeNull();
+  });
+
+  test("a launch from before the column was kept is listed with none", async () => {
+    await seedLaunch("exec-old", await insertUnassigned(), "local_docker");
+    const [listed] = await store.listActiveExecutions("local_docker");
+    expect(listed?.runtime).toBeNull();
+  });
+
+  test.each(["microvm", "Standard", ""])(
+    "the table refuses %j as a runtime",
+    async (runtime) => {
+      const reserved = await reserve("standard");
+      if (!reserved) throw new Error("no launch");
+      const write = async () => {
+        await db
+          .update(workerLaunches)
+          .set({ runtime })
+          .where(eq(workerLaunches.executionId, reserved.executionId));
+      };
+      await expect(write()).rejects.toMatchObject({
+        cause: {
+          message: expect.stringContaining("worker_launches_runtime_check"),
+        },
+      });
+    },
+  );
+
+  test("a row that holds a runtime this host does not know fails to list, rather than run in another", async () => {
+    const reserved = await reserve("standard");
+    if (!reserved) throw new Error("no launch");
+    await client.exec(
+      "ALTER TABLE worker_launches DROP CONSTRAINT worker_launches_runtime_check",
+    );
+    await db
+      .update(workerLaunches)
+      .set({ runtime: "microvm" })
+      .where(eq(workerLaunches.executionId, reserved.executionId));
+    await expect(store.listActiveExecutions("local_docker")).rejects.toThrow(
+      "worker_launches.runtime holds unknown value microvm",
+    );
+  });
 });
 
 describe("PostgresSchedulerStore", () => {
@@ -491,6 +570,8 @@ describe("PostgresSchedulerStore", () => {
         queueOwner: SPEC.queue.owner,
         replacementCount: 0,
         resources: SPEC.resources,
+        // Reserved without one here: none, which runs standard.
+        runtime: null,
         sessionId,
       },
       {
@@ -517,6 +598,7 @@ describe("PostgresSchedulerStore", () => {
         queueOwner: null,
         replacementCount: 0,
         resources: null,
+        runtime: null,
         sessionId: legacySession,
       },
     ]);

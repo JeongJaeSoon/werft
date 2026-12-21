@@ -823,11 +823,13 @@ const contractsSrc = (repo: string) =>
 const sharedPlatformDirs = new Set(["ports", "testing"]);
 
 // What the shared ports/ holds. A2 lets any domain import it, so a port one
-// domain owns belongs in that domain's ports/. Two stay here although one
-// domain owns them: the conversation turn queue is also read by limits, and
-// the surface outbox store also names an action port; owned there, each
-// would be a Kiel to Wache (L1) or surface to action (R4) import.
+// domain owns belongs in that domain's ports/. Three stay here although one
+// domain owns them: the conversation turn queue is also read by limits, the
+// surface outbox store also names an action port, and the action notice the
+// action side writes is worded by surface; owned there, each would be a Kiel
+// to Wache (L1) or surface to action (R4) import.
 const SHARED_PLATFORM_PORTS = [
+  "action-notice.ts",
   "context-fragment-source.ts",
   "conversation-turn-queue.ts",
   "outbound-http.ts",
@@ -2744,7 +2746,7 @@ const wideSurfaceStoreHomes = new Set([
   "packages/platform/src/surface/ports/surface-binding-store.ts",
   "packages/db/src/surface/slack-outbox.ts",
   "packages/db/src/surface/slack-apps.ts",
-  "packages/db/src/access-control/surface-bindings.ts",
+  "packages/db/src/surface/surface-bindings.ts",
   // The slack-app CLI makes its stores and wires its services itself.
   "apps/control-host/src/cli/slack-app.ts",
 ]);
@@ -3399,6 +3401,7 @@ describe("architecture", () => {
         "@werft-ai/contracts",
         "@werft-ai/runtime-core",
         "@werft-ai/system",
+        "yaml",
         "zod",
       ),
     ],

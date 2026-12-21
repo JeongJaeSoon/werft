@@ -16,6 +16,7 @@ import {
   type TeamService,
 } from "@werft-ai/platform";
 import { errorOf } from "../../../testing/api-error.ts";
+import type { SlackChannelSearchService } from "../../../wiring/chat-slack.ts";
 import { recordRouteErrors } from "../../route-error-coverage.ts";
 import { bearerFor } from "../../test-support/bearer.ts";
 import { registerTeamRoutes } from "./teams.ts";
@@ -55,6 +56,8 @@ const OWNED_AGENT = {
   activation_revision: -1,
   auto_model_migration: false,
   packages_enabled: false,
+  security_level: "standard" as const,
+  docker_policy: "repository" as const,
   dm_enabled: true,
   model_migration_failure: null,
   ownerless: false,
@@ -86,6 +89,7 @@ const taken = async () => {
 function app(
   teams: Partial<TeamService>,
   agentAdmins: Partial<AgentAdminService> = {},
+  slackChannels: Partial<SlackChannelSearchService> = {},
 ) {
   return createApiApp({
     registerRoutes: (router) =>
@@ -93,6 +97,7 @@ function app(
         router,
         teams as TeamService,
         agentAdmins as AgentAdminService,
+        slackChannels as SlackChannelSearchService,
       ),
   });
 }
@@ -395,6 +400,100 @@ describe("PUT /v1/teams/{team_id}/managing-slack-channel", () => {
   });
 });
 
+describe("GET /v1/teams/{team_id}/slack-channels", () => {
+  const path = `/v1/teams/${TEAM}/slack-channels`;
+  const PAGE_OF_CHANNELS = {
+    items: [
+      { id: "C0DEPLOY1", name: "deploy", is_private: false, is_member: true },
+    ],
+    next_cursor: null,
+    truncated: false,
+    stale: false,
+  };
+  const conflict = async () => {
+    throw new SessionServiceError("SLACK_NOT_INSTALLED", "no app");
+  };
+  const allowed = async () => {};
+  function slack(asked: unknown[]) {
+    return {
+      searchWorkspacePublicChannels: async (
+        workspaceId: string,
+        query: unknown,
+      ) => {
+        asked.push([workspaceId, query]);
+        return { page: PAGE_OF_CHANNELS, slackAppId: "app", cache: "hit" };
+      },
+    } as unknown as Partial<SlackChannelSearchService>;
+  }
+
+  test("asks the team's guard first, then answers one page of the caller's workspace and passes the query on", async () => {
+    const asked: unknown[] = [];
+    const guarded: unknown[] = [];
+    const found = await call(
+      app(
+        {
+          requireChannelSearch: async (_caller, teamId) => {
+            guarded.push(teamId);
+          },
+        },
+        {},
+        slack(asked),
+      ),
+      "GET",
+      `${path}?q=%23dep&limit=5`,
+    );
+    expect(found.status).toBe(200);
+    expect(await found.json()).toEqual(PAGE_OF_CHANNELS);
+    expect(guarded).toEqual([TEAM]);
+    expect(asked).toEqual([[WORKSPACE, { q: "#dep", limit: 5 }]]);
+  });
+
+  test("a refusal of the guard maps to its status and Slack is not asked", async () => {
+    for (const [fail, status] of [
+      [forbidden, 403],
+      [notFound, 404],
+      [outage, 503],
+    ] as const) {
+      const asked: unknown[] = [];
+      expect(
+        (
+          await call(
+            app({ requireChannelSearch: fail }, {}, slack(asked)),
+            "GET",
+            path,
+          )
+        ).status,
+      ).toBe(status);
+      expect(asked).toEqual([]);
+    }
+  });
+
+  test("a bad query is refused before the guard, and every refusal of the Slack side maps to its status", async () => {
+    expect((await call(app({}), "GET", `${path}?limit=0`)).status).toBe(400);
+    expect((await call(app({}), "GET", `${path}?other=1`)).status).toBe(400);
+    for (const [fail, status] of [
+      [conflict, 409],
+      [outage, 503],
+    ] as const) {
+      expect(
+        (
+          await call(
+            app(
+              { requireChannelSearch: allowed },
+              {},
+              {
+                searchWorkspacePublicChannels: fail,
+              },
+            ),
+            "GET",
+            path,
+          )
+        ).status,
+      ).toBe(status);
+    }
+  });
+});
+
 describe("/v1/teams/{team_id}/budget-limit", () => {
   const path = `/v1/teams/${TEAM}/budget-limit`;
   const LIMIT = { cost_usd: 50, tokens: null };
@@ -620,6 +719,8 @@ describe("PUT /v1/agents/{id}/managing-team", () => {
       activation_revision: -1,
       auto_model_migration: false as const,
       packages_enabled: false,
+      security_level: "standard" as const,
+      docker_policy: "repository" as const,
       dm_enabled: true,
       model_migration_failure: null,
       ownerless: false,

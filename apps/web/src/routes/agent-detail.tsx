@@ -50,6 +50,7 @@ import {
 } from "./agent-detail/emergency-stop.tsx";
 import { GitHubPanel, SlackPanel } from "./agent-detail/lazy-tabs.tsx";
 import { MemoryTab } from "./agent-detail/memory.tsx";
+import { MissingConnections } from "./agent-detail/missing-connections.tsx";
 import {
   AGENT_TABS,
   type AgentTab,
@@ -76,8 +77,9 @@ import {
 } from "./agent-detail/settings-tab.tsx";
 import { shownVersion } from "./agent-detail/versions.tsx";
 
-// 24px under the tabs, sections 32px apart.
-const PANEL = "@container flex flex-col gap-8 pt-2";
+// 24px under the tabs, sections 32px apart (40px from 768px up).
+const PANEL =
+  "@container flex flex-col gap-8 pt-2 [--werft-stack-gap:var(--werft-space-8)] md:gap-[var(--werft-space-settings-section)] md:[--werft-stack-gap:var(--werft-space-settings-section)]";
 
 export function AgentDetailScreen() {
   const { id } = useParams({ from: "/authed/agents/$id" });
@@ -354,6 +356,9 @@ function AgentView({
         }
       />
       <OwnerlessAlert agent={agent} onAdmins={() => open("permissions")} />
+      {manages && agent.status !== "archived" ? (
+        <MissingConnections agentId={agent.id} onSlack={() => open("slack")} />
+      ) : null}
       {manages &&
       agent.active_release_id === null &&
       agent.status !== "archived" ? (
@@ -436,6 +441,7 @@ function UnpublishedAlert({
         onOpenChange={(open) => {
           if (!busy) setConfirming(open);
         }}
+        agent={detail.agent.name}
         team={detail.agent.managing_team_name}
         teamId={detail.agent.managing_team_id}
         busy={busy}

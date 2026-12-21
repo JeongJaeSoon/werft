@@ -62,6 +62,25 @@ describe("Avatar", () => {
       expect(classes).toContain(name);
   });
 
+  test("이니셜은 글자 간격 -0.02em, 줄 높이 20px이고 줄 높이가 글자 크기 클래스 뒤에 온다", () => {
+    for (const [size, text] of [
+      [undefined, "text-2xs"],
+      ["lg", "text-caption"],
+      ["two-line", "text-control"],
+    ] as const) {
+      const { container } = render(<Avatar initials="서윤" size={size} />);
+      const classes = (
+        container.querySelector("[data-slot=avatar]")?.className ?? ""
+      ).split(" ");
+      expect(classes).toContain("tracking-[-0.02em]");
+      expect(classes).toContain("leading-5");
+      expect(classes).toContain(text);
+      expect(classes.indexOf("leading-5")).toBeGreaterThan(
+        classes.indexOf(text),
+      );
+    }
+  });
+
   test("lg·square·tone이 32px·6px 모서리·아바타 토큰을 고른다", () => {
     const { container } = render(
       <Avatar initials="A" size="lg" shape="square" tone={3} />,

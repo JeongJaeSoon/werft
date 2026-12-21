@@ -5,6 +5,7 @@ import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { and, eq, sql } from "drizzle-orm";
 import { PgDialect } from "drizzle-orm/pg-core";
 import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
+import { createSessionUnitOfWorkWithoutSurface as createPostgresSessionUnitOfWork } from "../index.ts";
 import * as schema from "../schema.ts";
 import { queueMessages, receipts, sessions, turns } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
@@ -16,7 +17,6 @@ import {
   WORKER_GONE_END,
   WORKER_OWNERSHIP_LOST_END,
 } from "./execution-gone.ts";
-import { createPostgresSessionUnitOfWork } from "./postgres-unit-of-work.ts";
 import { startFreshAvailable, startFreshOffered } from "./recovery-control.ts";
 
 // The ways a turn whose worker went away is ended and read, with more than

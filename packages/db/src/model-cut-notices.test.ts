@@ -5,7 +5,6 @@ import { MemoryLogSink, StructuredLogger } from "@werft-ai/observability";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
-import { enqueueModelCutNotices } from "./access-control/model-cut-notices.ts";
 import {
   createPostgresSchedulerStore,
   createPostgresWorkerUnitOfWork,
@@ -36,6 +35,10 @@ import {
   CHECKPOINT_RESTORE_FALLBACK,
   warnNearTranscriptLimit,
 } from "./sessions/worker-unit-of-work.ts";
+import {
+  enqueueModelCutNotices,
+  slackSessionThreadNotices,
+} from "./surface/model-cut-notices.ts";
 import { fixtureAgent } from "./testing/fixture-agent.ts";
 import { TEST_QUEUE } from "./testing/launches.ts";
 import {
@@ -443,7 +446,7 @@ describe("a session held as runtime_retired", () => {
     reason: "runtime_retired" | "incompatible_checkpoint",
     checkpointRevision = 1,
   ) =>
-    holdIncompatibleBeforeLaunch(db, {
+    holdIncompatibleBeforeLaunch(db, slackSessionThreadNotices, {
       sessionId,
       checkpointRevision,
       reason,
@@ -1061,6 +1064,7 @@ describe("a transcript past 80% of what a checkpoint holds", () => {
       await warnNearTranscriptLimit(
         db,
         {
+          notices: slackSessionThreadNotices,
           fence,
           session,
           checkpoint: {
@@ -1120,6 +1124,7 @@ describe("a transcript past 80% of what a checkpoint holds", () => {
     await warnNearTranscriptLimit(
       db,
       {
+        notices: slackSessionThreadNotices,
         fence,
         session,
         checkpoint: {
@@ -1318,7 +1323,7 @@ describe("a session stopped at a claim because its model left the list", () => {
       `모델 claude-sonnet-5이(가) 연결 ${TEST_CONNECTION_ID}의 사용할 모델에서 빠져 멈췄어요`,
     );
     expect(text).toContain(
-      "워크스페이스 설정 > 에이전트 연결 > 모델 연결에서 그 모델을 다시 켠 뒤, 메시지를 한 번 더 보내야 기다리던 메시지부터 이어서 돌아요",
+      "설정 > 연결·도구 > 모델 프로바이더에서 그 모델을 다시 켠 뒤, 메시지를 한 번 더 보내야 기다리던 메시지부터 이어서 돌아요",
     );
     // The agent saved on another model goes on in the same session.
     expect(

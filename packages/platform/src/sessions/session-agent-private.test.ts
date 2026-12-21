@@ -78,8 +78,11 @@ function setup(options: {
       : {
           usageOfRelease: async () => ({
             agentId: AGENT,
-            usage: options.usage as UsageDecision,
-            inside: options.inside ?? true,
+            relation: !options.usage?.allowed
+              ? "outside"
+              : (options.inside ?? true)
+                ? "inside"
+                : "usage",
           }),
         }),
   };

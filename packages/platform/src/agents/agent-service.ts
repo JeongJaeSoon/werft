@@ -21,6 +21,7 @@ import {
   type AgentRelease,
   type AgentVersion,
   agentActivationOf,
+  agentsMdWarnings,
   type BehaviorValues,
   GITHUB_CEILING_NONE,
   type GitHubRefusal,
@@ -33,7 +34,7 @@ import {
   releaseModel,
   type SaveAgentResponse,
   type SaveRelease,
-  storedAgentGitHubSchema,
+  type SecurityLevel,
   TEAM_LIST_LIMIT,
   type UnreadableRelease,
   type UsableAgent,
@@ -54,7 +55,6 @@ import {
   TEAM_NOT_ALLOWED,
   TEAM_NOT_FOUND,
 } from "../access-control/index.ts";
-import type { WorkspaceKeyStore } from "../access-control/ports/api-key-store.ts";
 import type { CredentialBindingStore } from "../access-control/ports/credential-binding-store.ts";
 import {
   connectionModels,
@@ -95,8 +95,14 @@ import {
   type ReleaseInstructionsSource,
   snapshotReleaseInstructions,
 } from "./release-instructions.ts";
+import { carriedPin, storedPin } from "./release-pins.ts";
 import { type InstalledRuntimes, releaseRunOf } from "./release-run.ts";
 import { buildSpecSource, releaseSpecRecord } from "./release-spec.ts";
+import {
+  assertLevelAvailable,
+  type InstalledLevels,
+  securityLevelFields,
+} from "./security-level.ts";
 
 /**
  * The release a session pins, refused when its connection no longer runs its
@@ -205,6 +211,15 @@ export async function releaseNotRunnableReason(
   return release.approved_at === null ? "release_unapproved" : null;
 }
 
+/** A save's answer, with what the card it was sent warns about. */
+function warnedOf(
+  card: AgentCard | undefined,
+  saved: SaveAgentResponse,
+): SaveAgentResponse {
+  const warnings = agentsMdWarnings(card?.agents_md);
+  return warnings.length === 0 ? saved : { ...saved, warnings };
+}
+
 /**
  * A card a save may store: it names no installation catalog MCP server
  * (migration 0304 refuses such a version).
@@ -269,27 +284,6 @@ export function agentReleaseReaders(
   };
 }
 
-/**
- * The active release's pin as a new release carries it: without a switch
- * this build does not know, which the ceiling check would refuse and an
- * earlier build could not read. Such a switch only grants, so this narrows.
- */
-function carriedPin(
-  pin: AgentRelease["policy_pins"]["github"],
-): (AgentGitHub & { push_approval?: boolean | undefined }) | undefined {
-  return pin === undefined ? undefined : storedAgentGitHubSchema.parse(pin);
-}
-
-/**
- * A pin as a release stores it. The retired `push_approval` is kept as
- * stored on a carried pin (on, it still refuses pushes) and written `false`
- * otherwise, so an image from before it was retired, which requires the key,
- * reads the pin as this one does.
- */
-function storedPin(pin: AgentGitHub & { push_approval?: boolean | undefined }) {
-  return { push_approval: false, ...pin };
-}
-
 // What each refusal an agent store answers becomes, whichever write answered it.
 const REFUSALS = {
   not_found: NOT_FOUND,
@@ -319,14 +313,17 @@ export function createAgentService(deps: {
   credentials: Pick<CredentialBindingStore, "unboundRefs">;
   /** The home channel's welcome; absent where Slack is not wired. */
   welcome?: Pick<AgentWelcomable, "activated">;
-  /** Where an agent key's agent is read; absent, every key is refused. */
-  keys?: Pick<WorkspaceKeyStore, "find">;
   /** The ceiling a release's `github` is checked against; absent: all off. */
   githubSettings?: Pick<GitHubSettingsStore, "get">;
   /** The repository ceiling a sent `github` pin is held to; absent: none allowed. */
   repositoryCeiling?: (
     workspaceId: string,
   ) => Promise<RepositoryCeiling | null>;
+  /**
+   * Which levels above `reduced` the installation prepared a runtime for;
+   * absent, none. A level it has not is refused when an agent is saved at it.
+   */
+  installedIsolation?: () => InstalledLevels;
   /** The runtime version a new release of each kind runs. */
   runtimes: InstalledRuntimes;
   /** Where a new release's instruction file is read; absent, none is. */
@@ -537,56 +534,6 @@ export function createAgentService(deps: {
       id: agentId,
     });
     return personOf(caller);
-  }
-
-  // A key that may start sessions on its agent has to find the release to
-  // name; it reads that one agent and nothing its admins manage.
-  async function keysOwnAgent(
-    caller: Caller,
-    query: ListAgentsQuery,
-  ): Promise<ListAgentsResponse> {
-    // Read by the principal the policy re-reads below, so the agent asked
-    // about is the one bound to the key that decision judges.
-    const principal = caller.subject.principal;
-    const key =
-      principal?.kind === "api_key" && principal.workspace_id !== null
-        ? await deps.keys?.find(principal.workspace_id, principal.id)
-        : null;
-    const agentId = key?.kind === "agent" ? key.agentId : null;
-    if (!agentId || query.include === "summary") {
-      throw new SessionServiceError(
-        "FORBIDDEN",
-        "Only an agent key lists agents, and only its own agent without include=summary",
-      );
-    }
-    await requirePermitted(authorization, caller, "session.submit", {
-      kind: "session",
-      id: null,
-      agent_id: agentId,
-    });
-    const detail = await store.get(caller.ownerId, agentId);
-    const own = detail?.agent;
-    // The same narrowing the workspace list does, so a filter never names
-    // an agent it does not match.
-    const needle = query.q?.toLowerCase();
-    const kept =
-      own &&
-      (needle === undefined ||
-        own.name.toLowerCase().includes(needle) ||
-        own.slug.includes(needle)) &&
-      (query.ids === undefined ||
-        query.ids.some((id) => id.toLowerCase() === own.id.toLowerCase())) &&
-      (query.connection_id === undefined ||
-        detail.active_release?.connection_id === query.connection_id) &&
-      (query.ownerless === undefined || own.ownerless);
-    if (!kept) return { items: [], next_cursor: null };
-    // A key is no person: it reads that its agent stopped, when and why,
-    // not who stopped it.
-    const stop = own.emergency_stop;
-    const shown = stop
-      ? { ...own, emergency_stop: { ...stop, stopped_by: null } }
-      : own;
-    return { items: [listed(shown)], next_cursor: null };
   }
 
   function listed(agent: Agent) {
@@ -818,10 +765,11 @@ export function createAgentService(deps: {
       name?: string;
       description?: string | null;
       packages_enabled?: boolean;
+      security_level?: SecurityLevel;
       card?: AgentCard;
       connection_id?: string;
       activate?: boolean;
-    },
+    } & Pick<UpdateAgentRequest, "docker_policy">,
   ): Promise<SaveAgentResponse> {
     if (fields.card !== undefined) assertCardWritable(fields.card);
     const done = (record: AgentRecord, release: SaveRelease) => ({
@@ -842,6 +790,8 @@ export function createAgentService(deps: {
       ...(fields.packages_enabled === undefined
         ? {}
         : { packagesEnabled: fields.packages_enabled }),
+      ...securityLevelFields(deps.installedIsolation, fields.security_level),
+      ...(fields.docker_policy && { dockerPolicy: fields.docker_policy }),
     } as const;
     const versionOfCard = (
       record: AgentRecord,
@@ -860,6 +810,14 @@ export function createAgentService(deps: {
     for (let attempt = 1; ; attempt++) {
       const record = await store.get(caller.ownerId, agentId);
       if (!record) throw NOT_FOUND();
+      // Before any write.
+      if (fields.security_level !== undefined) {
+        assertLevelAvailable(
+          deps.installedIsolation?.(),
+          fields.security_level,
+          record.agent.security_level,
+        );
+      }
       const active = record.active_release;
       const { draft } = record;
       const cardOf = (versionId: string | undefined) =>
@@ -1047,9 +1005,6 @@ export function createAgentService(deps: {
       caller: Caller,
       query: ListAgentsQuery,
     ): Promise<ListAgentsResponse> {
-      if (caller.actor?.principal.kind === "api_key") {
-        return keysOwnAgent(caller, query);
-      }
       const reader = await agentReader(caller);
       const page = await store.list(caller.ownerId, query, reader);
       if (query.include !== "summary")
@@ -1216,7 +1171,7 @@ export function createAgentService(deps: {
       }
       const { detail } = accepted(result);
       if (request.connection_id === undefined) {
-        return {
+        return warnedOf(card, {
           ...withBehavior(detail),
           release: {
             status: "unchanged",
@@ -1224,15 +1179,18 @@ export function createAgentService(deps: {
             release_id: null,
             version_id: detail.versions.at(-1)?.id ?? null,
           },
-        };
+        });
       }
-      return saveAgent(caller, userId, detail.agent.id, {
+      return warnedOf(
         card,
-        connection_id: request.connection_id,
-        ...(request.activate === undefined
-          ? {}
-          : { activate: request.activate }),
-      });
+        await saveAgent(caller, userId, detail.agent.id, {
+          card,
+          connection_id: request.connection_id,
+          ...(request.activate === undefined
+            ? {}
+            : { activate: request.activate }),
+        }),
+      );
     },
 
     async updateAgent(
@@ -1241,22 +1199,31 @@ export function createAgentService(deps: {
       request: UpdateAgentRequest,
     ): Promise<SaveAgentResponse> {
       const userId = await manageAgent(caller, agentId);
-      return saveAgent(caller, userId, agentId, {
-        ...(request.name === undefined ? {} : { name: request.name }),
-        ...(request.description === undefined
-          ? {}
-          : { description: request.description }),
-        ...(request.packages_enabled === undefined
-          ? {}
-          : { packages_enabled: request.packages_enabled }),
-        ...(request.card === undefined ? {} : { card: request.card }),
-        ...(request.connection_id === undefined
-          ? {}
-          : { connection_id: request.connection_id }),
-        ...(request.activate === undefined
-          ? {}
-          : { activate: request.activate }),
-      });
+      return warnedOf(
+        request.card,
+        await saveAgent(caller, userId, agentId, {
+          ...(request.name === undefined ? {} : { name: request.name }),
+          ...(request.description === undefined
+            ? {}
+            : { description: request.description }),
+          ...(request.packages_enabled === undefined
+            ? {}
+            : { packages_enabled: request.packages_enabled }),
+          ...(request.security_level === undefined
+            ? {}
+            : { security_level: request.security_level }),
+          ...(request.docker_policy && {
+            docker_policy: request.docker_policy,
+          }),
+          ...(request.card === undefined ? {} : { card: request.card }),
+          ...(request.connection_id === undefined
+            ? {}
+            : { connection_id: request.connection_id }),
+          ...(request.activate === undefined
+            ? {}
+            : { activate: request.activate }),
+        }),
+      );
     },
 
     async deleteAgent(

@@ -56,7 +56,9 @@ export const agentNewKo = {
   "agents.publish.publishing": "게시하는 중…",
   "agents.publish.channelLabel": "관리 Slack 채널",
   "agents.publish.channelHint":
-    "담당 팀 {team}에 아직 관리 채널이 없습니다. 이 에이전트의 게시 안내가 올라갈 채널을 정해야 게시할 수 있습니다. 채널 ID(C나 G로 시작)나 채널 링크를 붙여 넣으세요.",
+    "담당 팀 {team}에 아직 관리 채널이 없습니다. 이 에이전트의 게시 안내가 올라갈 채널을 정해야 게시할 수 있습니다. 채널 ID(C나 G로 시작)나 채널 링크를 붙여 넣어도 정할 수 있고, 비공개 채널은 이렇게만 정할 수 있습니다.",
+  "agents.publish.inviteHint":
+    "게시하면 앱이 공개 채널에는 알아서 들어가 안내를 올립니다. 비공개 채널이거나 사람이 앱을 내보낸 공개 채널이면 앱이 만들어진 뒤 그 채널에서 /invite @{agent} 해야 올라가고, 그때까지 안내는 보류됩니다.",
   "agents.summary.title": "만드는 에이전트",
   "agents.summary.none": "아직 없음",
   "agents.summary.state": "상태",
@@ -143,7 +145,9 @@ export const agentNewEn: Record<keyof typeof agentNewKo, string> = {
   "agents.publish.publishing": "Publishing…",
   "agents.publish.channelLabel": "Managing Slack channel",
   "agents.publish.channelHint":
-    "The responsible team {team} has no managing channel yet. Name the channel this agent's publication notice goes to before publishing. Paste a channel ID (it starts with C or G) or a channel link.",
+    "The responsible team {team} has no managing channel yet. Name the channel this agent's publication notice goes to before publishing. You can also paste a channel ID (it starts with C or G) or a channel link; a private channel can only be named this way.",
+  "agents.publish.inviteHint":
+    "Once published, the app joins a public channel by itself and posts the notice. For a private channel, or a public channel a person removed the app from, run /invite @{agent} there after the app is made; the notice is held until then.",
   "agents.summary.title": "Agent being made",
   "agents.summary.none": "Not yet",
   "agents.summary.state": "State",
@@ -229,7 +233,9 @@ export const agentNewJa: Record<keyof typeof agentNewKo, string> = {
   "agents.publish.publishing": "公開中…",
   "agents.publish.channelLabel": "管理用 Slack チャンネル",
   "agents.publish.channelHint":
-    "担当チーム {team} にはまだ管理チャンネルがありません。公開する前に、このエージェントの公開のお知らせを投稿するチャンネルを指定してください。チャンネル ID（C または G で始まる）かチャンネルのリンクを貼り付けてください。",
+    "担当チーム {team} にはまだ管理チャンネルがありません。公開する前に、このエージェントの公開のお知らせを投稿するチャンネルを指定してください。チャンネル ID（C または G で始まる）かチャンネルのリンクを貼り付けても指定でき、非公開チャンネルはこの方法でのみ指定できます。",
+  "agents.publish.inviteHint":
+    "公開すると、アプリは公開チャンネルには自動で参加してお知らせを投稿します。非公開チャンネル、または人がアプリを外した公開チャンネルの場合は、アプリが作られた後にそのチャンネルで /invite @{agent} を実行してください。それまでお知らせは保留されます。",
   "agents.summary.title": "作成中のエージェント",
   "agents.summary.none": "未設定",
   "agents.summary.state": "状態",
@@ -249,7 +255,7 @@ export const agentNewJa: Record<keyof typeof agentNewKo, string> = {
   "agents.flow.teamRequired": "担当チームを選んでください。",
   "agents.flow.teamLocked": "作成後は権限タブで変更します。",
   "agents.flow.noTeam":
-    "所属するチームがないため、エージェントを作成できません。ワークスペースのアドミンにチームへの追加を依頼してください。",
+    "所属するチームがないため、エージェントを作成できません。ワークスペースの管理者にチームへの追加を依頼してください。",
   "agents.flow.noTeamAdmin":
     "チームがないため、エージェントを作成できません。先にチーム画面でチームを作成してください。",
   "agents.flow.toTeams": "チームへ",

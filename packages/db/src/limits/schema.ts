@@ -86,9 +86,9 @@ export const providerExchanges = pgTable(
     // The budget account the call is held on beside its session, and the
     // root kind it was charged as; the budget_reservations row of the same
     // call id holds the amounts. No kind: an open that named no account, held
-    // by the session limit alone. A kind with no account: a key or an agent
-    // with no team to charge. No foreign key, as above: the open already
-    // holds the account row.
+    // by the session limit alone. A kind with no account: a call with no
+    // agent to charge. No foreign key, as above: the open already holds the
+    // account row.
     budgetRootKind: text("budget_root_kind").$type<BudgetRootKind>(),
     budgetAccountId: uuid("budget_account_id").$type<BudgetAccountId>(),
     // What priced the reserve when the call opened, and with which price
@@ -309,8 +309,7 @@ export const budgetAccounts = pgTable(
 );
 
 // One call's reservation, by the call's id. A call with no account to
-// charge (a key of an agent with no team) is kept all the same, with its
-// root kind. A settled or released row stays, so the same id does not
+// charge (one with no agent) is kept all the same, with its root kind. A settled or released row stays, so the same id does not
 // count twice. unknown_at marks a reserved row whose call was used and not
 // reported within its lease: still held. Older images ignore the column and
 // settle or release the row as reserved. An operator resolves such a row,

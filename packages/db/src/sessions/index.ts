@@ -69,6 +69,7 @@ export {
   surfacePromptOf,
 } from "./pending-requests.ts";
 export {
+  actionableKindsBySession,
   actionableNow,
   actionableOfSession,
   actionableOfTurn,
@@ -223,6 +224,7 @@ export {
   releaseAwaitingTakeover,
   takeOverSession,
 } from "./takeover-marks.ts";
+export type { ModelCut, SessionThreadNotices } from "./thread-notices.ts";
 export {
   HEAVY_TOKEN_USE,
   type RoutineRunTokensParticipation,
@@ -304,6 +306,10 @@ export {
   routineTurnStatuses,
   turnAwaitsInput,
 } from "./usage-record.ts";
+export {
+  readWorkerStartupTotals,
+  type WorkerStartupTotals,
+} from "./worker-startup-totals.ts";
 export {
   confirmExecutionGone,
   readCheckpointPointer,

@@ -267,8 +267,8 @@ export function agentPublished(
  * not": it is published, or they administer it, or they are a workspace
  * admin. `insideAgent`, `agentUsable`, the locked re-judgements
  * (requester-locks.ts) and the usage facts (agent-usage.ts) all hold to it,
- * so an unpublished agent is hidden from its managing team's members and its
- * usage teams on every path alike.
+ * so an unpublished agent is hidden from its usage teams and from the holding
+ * team's members who are not its lead on every path alike.
  */
 export function reachesBeforePublish(
   db: Database,

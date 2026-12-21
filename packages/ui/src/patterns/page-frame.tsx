@@ -52,7 +52,7 @@ export function Page({ children, ...header }: PageProps): JSX.Element {
   return (
     <div data-slot="page" className="flex flex-col">
       <PageHeader {...header} />
-      <div className="flex flex-col gap-[var(--werft-space-section)]">
+      <div className="flex flex-col gap-[var(--werft-space-section)] [--werft-stack-gap:var(--werft-space-section)]">
         {children}
       </div>
     </div>

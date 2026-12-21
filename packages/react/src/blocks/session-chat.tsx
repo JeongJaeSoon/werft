@@ -479,6 +479,8 @@ export interface SessionChatProps {
   readonly lostTurnAction?: (turnId: string) => ReactNode;
   /** Drawn after the notice of a request no one may answer: where to fix it. */
   readonly noApproverAction?: () => ReactNode;
+  /** Whose words sit on the right; any other person's sit left, with their channel. */
+  readonly viewerUserId?: string | undefined;
 }
 
 // A drop or two passes unannounced: the stream is back before the reader
@@ -559,8 +561,12 @@ export function SessionChat({
   onWake,
   lostTurnAction,
   noApproverAction,
+  viewerUserId,
 }: SessionChatProps): JSX.Element {
   const { t, formatMessage, locale } = useBlockText();
+  // Without a known viewer or a recorded sender, no one's words are claimed as the viewer's.
+  const mine = (turn: TurnSummary) =>
+    viewerUserId !== undefined && turn.created_by?.user_id === viewerUserId;
   const root = useRef<HTMLDivElement>(null);
   // A hidden tab wakes once it comes into view. One already in view wakes
   // only when the person turns to it (its window gains focus, they type or
@@ -728,16 +734,23 @@ export function SessionChat({
                 </Text>
               ) : item.kind === "user" ? (
                 <ChatMessage
-                  side="self"
+                  side={mine(item.turn) ? "self" : "other"}
                   author={
                     item.turn.created_by?.display_name ||
                     t("session.events.prompt")
                   }
                   time={time(item.at)}
                   source={
-                    item.turn.slack_permalink ? (
-                      <SlackMessageLink href={item.turn.slack_permalink} />
-                    ) : null
+                    <>
+                      {!mine(item.turn) && item.turn.channel ? (
+                        <span className="text-muted-foreground">
+                          {t(`session.channel.${item.turn.channel}`)}
+                        </span>
+                      ) : null}
+                      {item.turn.slack_permalink ? (
+                        <SlackMessageLink href={item.turn.slack_permalink} />
+                      ) : null}
+                    </>
                   }
                 >
                   {item.turn.source_deleted_at ? (

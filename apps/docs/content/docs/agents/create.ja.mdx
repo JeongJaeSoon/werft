@@ -1,21 +1,23 @@
 ---
 title: "エージェントの作成と変更履歴"
-description: Webコンソールと HTTP API でエージェントを作成し、カードを編集して保存した設定を使い、変更履歴から切り替えたり戻したりし、エージェントを保管する。
+description: Webコンソールでエージェントを作成し、カードを編集して保存した設定を使い、変更履歴から切り替えたり戻したりし、エージェントを保管する。
 ---
 
-ワークスペースのメンバーと管理者が、Webコンソールまたは HTTP API でエージェントを作成し、保存した設定をプレビューでテストして現在の設定として使い、エージェントを保管する手順を説明する。
+ワークスペースのメンバーと管理者が、Webコンソールでエージェントを作成し、保存した設定をプレビューでテストして現在の設定として使い、エージェントを保管する手順を説明する。
 
 エージェントはワークスペース内の名前付き実行単位である。名前と説明は人向けの値でモデルには渡されず、実際の実行定義は**カード**（モデルやツールポリシーなど）に書かれる。カードを変更するたびに新しい `version` が追加される。`version` 1 つとモデル接続（`connection_id`）1 つを結び付け、ランタイム・組み込みツール・権限モードを固定して保存したものが**保存した設定**であり、コンソールの**変更履歴**に残る。エージェントがいま使っている保存した設定が**現在の設定**である。API では保存した設定を agent release と呼び（`release_id`、`agent_release_id`）、現在の設定は `active_release_id` が指す。動作の指示はリポジトリの `AGENTS.md`・`CLAUDE.md` や指示設定で伝える（[指示文と説明](/agents/instructions-and-roles)、[権限](/agents/permissions)）。
 
 ## Webコンソールで作成する
 
-ローカル開発スタックの Webコンソールは `http://127.0.0.1:3000/` にある。admin とチームに所属する member のどちらもエージェントを作成でき、作成者と担当チームのメンバーが管理者になる。
+ローカル開発スタックの Webコンソールは `http://127.0.0.1:3000/` にある。ワークスペースの管理者とチームに所属する member のどちらもエージェントを作成でき、作成者と担当チームのメンバーが管理者になる。
 
-1. ワークスペースの初回利用時は、運用者から受け取った一度限りの設定リンク（`/bootstrap#setup=…`）で最初の admin を作成してログインする（[最初の admin とキー](/run-server/self-hosting/users-and-keys)）。
+1. ワークスペースの初回利用時は、運用者から受け取った一度限りの設定リンク（`/bootstrap#setup=…`）で最初の管理者を作成してログインする（[最初の管理者とキー](/run-server/self-hosting/users-and-keys)）。
 2. 左サイドバーから **エージェント** → **新しいエージェント** を開く。
-3. **名前** ステップで名前・識別子（`slug`）・任意の説明を入力し、**担当チーム** を選んで **次へ** を押す。担当チームは空にできず、どのチームにも属していない member は先に admin へチームへの追加を依頼する。
-4. **役割** ステップでモデル接続・モデル・回答言語を選び、**保存してテスト** を押す。保存すると最初の設定が作られるが、まだ公開はされない。**テスト** で試してから **公開** を押すと有効になる（[モデル接続](/run-server/self-hosting/model-connections)）。担当チームにまだ[管理チャンネル](/members)がない場合、公開の確認画面が Slack のチャンネル ID またはチャンネルのリンクを尋ね、指定しないと公開できない。チャンネルはチームに保存されるので、同じチームの次のエージェントからは尋ねられない。
+3. **名前** ステップで名前・識別子（`slug`）・任意の説明を入力し、**担当チーム** を選んで **次へ** を押す。担当チームは空にできず、どのチームにも属していない member は先に管理者へチームへの追加を依頼する。
+4. **役割** ステップでモデル接続・モデル・回答言語を選び、**保存してテスト** を押す。保存すると最初の設定が作られるが、まだ公開はされない。**テスト** で試してから **公開** を押すと有効になる（[モデル接続](/run-server/self-hosting/model-connections)）。担当チームにまだ[管理チャンネル](/members)がない場合、公開の確認画面が Slack のチャンネルを尋ね、指定しないと公開できない。ワークスペースに Slack アプリがインストールされていれば、公開チャンネルは名前の一部を入力して探して選び、非公開チャンネルはチャンネル ID またはチャンネルのリンクを貼り付ける（アプリがない場合は貼り付けのみ）。チャンネルはチームに保存されるので、同じチームの次のエージェントからは尋ねられない。
 5. **チャンネル連携** ステップで Slack アプリを接続するか **後で行う** を押す。ここで閉じてもエージェントは有効なまま残る。
+
+接続を後回しにした場合、エージェント詳細の一番上にある **公開前に残っていること** 欄（名前の末尾の数字は不足している行の数）が、エージェントの管理者に何が足りないかを知らせる。Slack アプリがインストールされていなければ「Slackがまだ接続されていません」、エージェントの GitHub をオンにしているのにワークスペースに GitHub App がインストールされていなければ「GitHubがまだ接続されていません」と表示される。**接続する** は、Slack ならそのエージェントの **Slack** タブを、GitHub なら **設定 > 接続・ツール > アプリ連携 > GitHub** を開く。GitHub をオフにしたエージェントには GitHub の行はなく、すべて接続されると欄は消える。ホームの **はじめに** 一覧にも **GitHub App を接続**（ワークスペースにインストールが一つでもあれば完了、ワークスペース管理者にのみ表示、モデルのステップの直後）と **Slack アプリを接続**（どれかのエージェントに Slack アプリがインストールされれば完了、手作りのアプリも含む、**エージェントを準備** の後）のステップがある。GitHub のステップは **スキップ** で一覧から外せる。外すとエージェントはリポジトリを読めず、その選択はこのブラウザにワークスペースごとに記憶される。
 
 担当チームの変更や管理者の追加・解除は、エージェント詳細の **権限** タブから行える。**設定** タブの **変更履歴** は、いつ何を変えたかを調べて戻すための場所だ。
 
@@ -23,124 +25,35 @@ description: Webコンソールと HTTP API でエージェントを作成し、
 - 行ごとに **保存日時**、作成者、すぐ前の行と比べて変わった項目（許可リポジトリ、モデル、ツール・MCP、プロンプト、設定値）が表示される。資格情報は値を見せず、変わったかどうかだけを表示する。
 - 現在の設定ではない行には **この設定に戻す** が一つある。確認のあと、その設定を現在の設定として使う。このボタンは、ワークスペース全体の `agent.manage` 権限を持つ人か、そのエージェントの管理者（管理者に指定されたユーザー・チーム、担当チームのメンバー）にだけ表示される。
 
-## API で作成して設定を使う [#api-で作成して公開する]
+## 設定の保存と現在の設定にする
 
-エージェント管理 API は Webコンソールと同じ cookie ログインでのみ呼び出せる。API キーでは `403` になる。
+エージェントの作成、カードの編集、担当チームの変更、設定の保存、現在の設定にする操作、保管は、いずれも Webコンソールの画面でのみ行う。API キーやスクリプトでは呼べない（`403`）。エージェントには有効なメンバーが 1 人以上いる担当チームが必須で、管理者は任意のチームを、それ以外のメンバーは自分のチームを選ぶ。担当チームは別チームへ移せるが空にはできない（[権限](/agents/permissions)）。
 
-### ログイン
-
-ログイン cookie には `__Host-` 接頭辞と `Secure` 属性が付いているため、HTTP 環境では curl の cookie jar に保存されない。レスポンスヘッダーから取り出して `Cookie` ヘッダーで送り、状態を変更するリクエストには `X-Requested-With: werft-web` を付ける。
-
-```sh
-read -rs WERFT_PASSWORD
-WERFT_COOKIE=$(curl -sS -o /dev/null -D - "$API/v1/auth/login" \
-  -H 'Content-Type: application/json' -H 'X-Requested-With: werft-web' \
-  -d "$(jq -nc --arg e 'owner@example.test' --arg p "$WERFT_PASSWORD" '{email: $e, password: $p}')" \
-  | sed -n 's/^[Ss]et-[Cc]ookie: \(__Host-werft_session=[^;]*\).*/\1/p')
-```
-
-```bash
-WEB=(-H 'Content-Type: application/json' -H 'X-Requested-With: werft-web' -H "Cookie: $WERFT_COOKIE")
-curl -sS "$API/v1/auth/me" "${WEB[@]}" | jq '{role: .principal.role, workspace: .workspace.slug}'
-```
-
-### エージェントとカードの作成
-
-エージェントには有効なメンバーが 1 人以上いる担当チームが必須である。admin は `GET /v1/teams` から任意のチームを、それ以外のメンバーは `GET /v1/my-teams` から自分のチームを選び、`managing_team_id` に指定する。
-
-```bash
-TEAM=$(curl -sS "$API/v1/teams" "${WEB[@]}" -d '{"name": "Research"}' | jq -r .team.id)
-agent=$(curl -sS "$API/v1/agents" "${WEB[@]}" -d '{
-  "slug": "research-bot",
-  "name": "Research Bot",
-  "description": "Read repositories and answer questions",
-  "managing_team_id": "'"$TEAM"'",
-  "card": {
-    "model": "claude-sonnet-5",
-    "capabilities": { "mcp": null }
-  }
-}')
-AID=$(echo "$agent" | jq -r .agent.id)
-VID=$(echo "$agent" | jq -r '.versions[0].id')
-echo "$agent" | jq '{slug: .agent.slug, version: .versions[0].version_no, active_release_id: .agent.active_release_id}'
-```
-
-```text
-{
-  "slug": "research-bot",
-  "version": 1,
-  "active_release_id": null
-}
-```
-
-`connection_id` を付けずに作成すると下書き（`active_release_id: null`）になる。後からカードを編集するには `PATCH /v1/agents/{id}` に `card` を送る。名前や説明だけを変えても新しい `version` は作られず、`card` や `connection_id` を送る際に `activate` を省略すると新しい設定が保存され、すぐに現在の設定として使われる。担当チームは `PUT /v1/agents/{id}/managing-team` で別チームへ移せるが空にはできない（[権限](/agents/permissions)）。
-
-| レスポンス | 原因 |
+| 拒否される場合 | 原因 |
 | --- | --- |
-| 400 `BAD_REQUEST` | `managing_team_id` 不足またはスキーマ違反 |
+| 400 `BAD_REQUEST` | 担当チームの指定なし |
 | 403 | 所属していないチームを指定（`reason_code: team_not_allowed`） |
-| 404 | 存在しないチームを指定（admin） |
+| 404 | 存在しないチームを指定（管理者） |
 | 409 `ALREADY_EXISTS` | ワークスペース内に同じ `slug` が存在 |
 | 409 `LAST_AGENT_ADMIN` | 有効なメンバーがいないチームを指定 |
 
 ### 設定の保存 [#リリースの作成]
 
-`POST /v1/agents/{id}/releases` で `version_id` とモデル接続（`connection_id`）を結び付けて設定を保存する。カードの `model` がその接続のモデル一覧にない場合は `422` になる。保存した設定は対応するランタイム、組み込みツールすべて、権限モード（Claude モデルは `auto`、それ以外は `default`）を固定する。
+カードの `version` とモデル接続を結び付けて設定を保存する。カードの `model` がその接続のモデル一覧にない場合は保存されない（`422`）。保存した設定は対応するランタイム、組み込みツールすべて、権限モード（Claude モデルは `auto`、それ以外は `default`）を固定する。モデル接続なしで作成すると下書き（`active_release_id: null`）になる。名前や説明だけを変えても新しい `version` は作られず、カードや接続を変えると新しい設定が保存され、すぐに現在の設定として使われる（先に試すには[公開する前にテストする](#公開する前に試す)）。
 
-```bash
-release=$(curl -sS "$API/v1/agents/$AID/releases" "${WEB[@]}" \
-  -d "$(jq -nc --arg v "$VID" '{version_id: $v, connection_id: "fake-messages"}')")
-REL=$(echo "$release" | jq -r .release.id)
-echo "$release" | jq '{id: .release.id, created, tools: .release.effective_tools.tools}'
-```
-
-```text
-{
-  "id": "sha256:…",
-  "created": true,
-  "tools": [
-    "Read",
-    "Write",
-    "Edit",
-    "…"
-  ]
-}
-```
-
-保存した設定の ID はカード・接続・固定設定のハッシュであるため、同じ内容で再度送ると保存済みの設定が `created: false` で返る。人向けの名前 `label` はソウル時刻の `YYYY-MM-DD_HH:MM:SS` 形式である（同一秒に複数保存すると `-2`・`-3` が付く）。同じカードを別の接続で保存しても `version_no` は変わらない。
+保存した設定の ID はカード・接続・固定設定のハッシュであるため、同じ内容で再度保存すると保存済みの設定が使われる。人向けの名前 `label` はソウル時刻の `YYYY-MM-DD_HH:MM:SS` 形式である（同一秒に複数保存すると `-2`・`-3` が付く）。同じカードを別の接続で保存しても `version_no` は変わらない。
 
 ### 現在の設定にする [#有効化]
 
-`POST /v1/agents/{id}/activate` で保存した設定を現在の設定にする。コンソールの**変更履歴**にある**この設定に戻す**も同じ API を呼ぶ。`expected_revision` には現在の `activation_revision`（初回は `-1`）を送る。他で先に更新されていた場合は `409 REVISION_CONFLICT` になる。以前の設定の ID を送れば同じ手順で即座に戻せる。
-
-```bash
-curl -sS "$API/v1/agents/$AID/activate" "${WEB[@]}" \
-  -d "$(jq -nc --arg r "$REL" '{release_id: $r, expected_revision: -1}')" \
-  | jq '{activation_revision, previous_release_id}'
-```
-
-```text
-{
-  "activation_revision": 0,
-  "previous_release_id": null
-}
-```
+保存した設定は、コンソールの**変更履歴**の**この設定に戻す**、または詳細設定の**保存**で現在の設定になる。他で先に更新されていた場合は `409 REVISION_CONFLICT` で拒否される。以前の設定を選べば同じ手順で即座に戻せる。
 
 保存した設定ごとの `activated_at` は最後に現在の設定になった時刻、`deactivated_at` は別の設定に切り替わった時刻である。現在の設定の `deactivated_at` と、一度も使っていない設定の両項目は `null` になる。
 
 ### 一覧と状態の確認
 
-エージェント一覧（`GET /v1/agents`）は作成が新しい順に 1 ページ既定 50 件（最大 100 件）を返し、`cursor`、`q`（名前・識別子検索）、`ids`（カンマ区切り最大 100 件）、`connection_id`、`ownerless=true` フィルタを使える。状態別の件数は `GET /v1/agents/counts` で取得する。
+エージェント一覧（`GET /v1/agents`）は作成が新しい順に 1 ページ既定 50 件（最大 100 件）を返し、`cursor`、`q`（名前・識別子検索）、`ids`（カンマ区切り最大 100 件）、`connection_id`、`ownerless=true`、`managing_team_id`（そのチームが担当するエージェントのみ）フィルタを使える。状態別の件数は `GET /v1/agents/counts` で取得する。
 
-```bash
-curl -sS "$API/v1/agents?limit=50" "${WEB[@]}" | jq -c '.items[] | {slug, status, activation}'
-curl -sS "$API/v1/agents/counts" "${WEB[@]}" | jq -c
-```
-
-```text
-{"slug":"research-bot","status":"active","activation":"active"}
-{"counts":{"all":1,"administered":1,"active":1,"draft":0,"inactive":0,"ownerless":0}}
-```
+コンソールの **エージェント管理** 表は、エージェント・紹介・状態・現在（進行中・回答待ちのセッション数）・担当チーム・モデル・リリース・30日間の費用を表示し、最後の行にそのページのエージェントの費用合計を置く。検索の横のチーム選択で、1つのチームが担当するエージェントだけを表示できる。30日間の費用は `GET /v1/usage/agent-costs?ids=`（カンマ区切り最大 100 件）で取得する。応答は `since`（30日前の 00:00 UTC）以降のそのエージェントのセッションと会話呼び出しの費用を、100万分の1ドル単位の整数（`cost_micros`）で返す。使用量を読めないエージェントは項目がなく、コンソールでは「—」と表示される。100 件を超えるか、エージェント ID の形でない値があると `400` になる。API キーでは呼べず（`403`）、コンソールログイン（クッキー）でのみ呼べる。
 
 エージェントが会話を受け付けられるかどうかは `status` ではなく **`activation`** で判定する（下書きでも `status` は `active` である）。
 
@@ -154,29 +67,17 @@ curl -sS "$API/v1/agents/counts" "${WEB[@]}" | jq -c
 
 ## 公開する前にテストする [#公開する前に試す]
 
-現在の設定がないエージェントは**未公開**状態となり、管理者（個人管理者・管理者チーム・担当チームメンバー）とワークスペース admin にだけ見える。チームへ公開する前に一人で動作確認するには次の手順で行う。
+現在の設定がないエージェントは**未公開**状態となり、管理者（個人管理者・管理者チーム・担当チームメンバー）とワークスペースの管理者にだけ見える。チームへ公開する前に一人で動作確認するには次の手順で行う。
 
-1. `POST /v1/agents` または `PATCH /v1/agents/{id}` に `"activate": false` を付けて保存する。設定は保存されるが現在の設定にはならず（`release.status: "saved"`）、エージェントの `draft` に保持される。次の保存でカードや接続を省略すると、この `draft` を引き継ぐ。
-2. 返却された `release_id` を使い、`"preview": true` の[プレビューセッション](/sessions/start#プレビュー)で動作を確認する。一度も現在の設定になっていない設定も実行できる。
+1. コンソールで**保存してテスト**を使う。設定は保存されるが現在の設定にはならず、エージェントの `draft` に保持される。次の保存でカードや接続を省略すると、この `draft` を引き継ぐ。
+2. 保存した設定の ID を使い、`"preview": true` の[プレビューセッション](/sessions/start#プレビュー)で動作を確認する。一度も現在の設定になっていない設定も実行できる。
 3. 確認が終わったら[現在の設定にする](#有効化)で公開する。`draft` と同じ設定を使うと `draft` は空になり、前の設定へ戻した場合は `draft` が残る。
-
-```bash
-curl -sS "$API/v1/agents/$AID" -X PATCH "${WEB[@]}" -d '{
-  "card": { "model": "claude-sonnet-5", "capabilities": { "mcp": null } },
-  "connection_id": "fake-messages",
-  "activate": false
-}' | jq -c '.release | {status, release_id}'
-```
-
-```text
-{"status":"saved","release_id":"sha256:…"}
-```
 
 ## セッションに紐付ける
 
 `POST /v1/sessions` に渡す `agent_release_id` は**エージェントを識別する欄**である。通常のセッションでは古い設定の ID を送っても常にエージェントの現在の設定で開始され、[プレビュー](#公開する前に試す)セッションだけが指定した設定に固定される。使う設定の接続が無効になったり、モデルが接続の一覧から外れていたりすると `409 RELEASE_SPEC_UNAVAILABLE` になる。
 
-いまセッションを開始できるエージェントとその現在の設定の ID（`active_release_id`）は `GET /v1/usable-agents` で調べる（古い順、1 ページ最大 200 件、`next_cursor` で次ページ取得）。エージェント API キーは Webコンソールか `POST /v1/api-keys`（`kind: "agent"`）で発行する（[API キー](/api-keys)）。`repository_id` は任意で、省略時の挙動は[リポジトリなしで始める](/sessions/start#without-repository)を参照する。
+いまセッションを開始できるエージェントとその現在の設定の ID（`active_release_id`）は `GET /v1/usable-agents` で調べる（古い順、1 ページ最大 200 件、`next_cursor` で次ページ取得）。エージェント API キーは Webコンソールで発行する（[API キー](/api-keys)）。`repository_id` は任意で、省略時の挙動は[リポジトリなしで始める](/sessions/start#without-repository)を参照する。
 
 <Tabs groupId="client" persist items={["SDK", "HTTP API"]}>
 <Tab>
@@ -200,14 +101,12 @@ console.log(started.status, started.turn_id);
 <Tab>
 
 ```bash
-AGENT_KEY=$(curl -sS "$API/v1/api-keys" "${WEB[@]}" \
-  -d "$(jq -nc --arg a "$AID" '{kind: "agent", agent_id: $a, name: "research-bot", scopes: ["sessions:read", "sessions:write"]}')" \
-  | jq -r .secret)
+# AGENT_KEY holds the agent key issued in the console; WERFT_AGENT_RELEASE_ID the release above.
 curl -sS "$API/v1/sessions" \
   -H "Authorization: Bearer $AGENT_KEY" \
   -H 'Content-Type: application/json' \
   -H "Idempotency-Key: $(uuidgen)" \
-  -d "$(jq -nc --arg r "$REL" --arg m 'GATE-SPEC {"id":"agent","steps":[],"final":"hello from research-bot"}' \
+  -d "$(jq -nc --arg r "$WERFT_AGENT_RELEASE_ID" --arg m 'GATE-SPEC {"id":"agent","steps":[],"final":"hello from research-bot"}' \
     '{repository_id: "sample-app", agent_release_id: $r, message: $m}')" \
   | jq '{status, turn_id}'
 ```
@@ -224,14 +123,14 @@ curl -sS "$API/v1/sessions" \
 </Tab>
 </Tabs>
 
-## 現在の設定を変えると進行中のセッションは次のターンから従う [#有効なリリースの変更とターン境界での切り替え]
+## 現在の設定を変えると未完了のセッションは次のターンから従う [#有効なリリースの変更とターン境界での切り替え]
 
 コンソールで現在の設定が変わるのは次の二つのときだ。
 
 - 公開したエージェントの**詳細設定**で**保存**を押したとき。保存した設定がすぐ現在の設定になる。公開前のエージェントは保存だけを行い、**保存してテスト**でその設定を試す。
 - **変更履歴**で**この設定に戻す**を押したとき。
 
-現在の設定が変わると、新しいセッションはすぐに、進行中のセッションは**次のターンから**この設定を使う。実行中のターン（人の応答待ちから再開するターンを含む）は開始時の設定で完了し、その次のターンから新しい設定（モデル、接続、組み込みツール、回答言語、カードの MCP ツールポリシー）が使われる。
+現在の設定が変わると、新しいセッションはすぐに、未完了のセッションは**次のターンから**この設定を使う。実行中のターン（人の応答待ちから再開するターンを含む）は開始時の設定で完了し、その次のターンから新しい設定（モデル、接続、組み込みツール、回答言語、カードの MCP ツールポリシー）が使われる。
 
 どのターンから新しい設定になったかは、セッションの会話で確認する。新しい設定で動く最初のターンの前に「エージェントの設定が変わりました。このターンから新しい設定で実行されます。」の行が残る。モデルも変わった場合は、行の末尾に `モデル: {前のモデル} → {新しいモデル}` が付く。
 
@@ -259,22 +158,17 @@ curl -sS "$API/v1/sessions" \
 
 再びオンにするには、帯か **危険な操作** で **オンにする** を押して理由を入力する。新しいセッションと会話を再び受け付ける。一時停止したセッションは自動では続かない。セッションを操作できる人がセッション画面で **再開** を押す。チェックポイントのなかったセッションはすぐに新しいメッセージを受け付ける。
 
-API は Web ログインセッションで呼ぶ。
+この操作はコンソール画面専用で、API キーやスクリプトでは呼べない。
 
-- 止める: `POST /v1/agents/{id}/emergency-stop`（`{"reason": "…"}`）。すでに止まっているエージェントなら `409 REVISION_CONFLICT`。
-- オンにする: `POST /v1/agents/{id}/reenable`（`{"reason": "…"}`）。止まっていなければ何も変えず、`receipt_id` は `null`。
+- すでに止まっているエージェントをもう一度止めると `409 REVISION_CONFLICT`。
+- 止まっていないエージェントをオンにしても何も変わらない。
 - 止まっている間、新しいセッションは `409 AGENT_NOT_RUNNABLE`、そのエージェントのセッションへの入力と再開は `403`。
 
 ## エージェントの保管（削除）
 
 使わなくなったエージェントは保管（削除）して新規セッションと外部連携を停止する。
 
-1. **Webコンソール**: エージェント詳細画面で **エージェントを削除** を押して確定する。
-2. **HTTP API**: Web ログイン cookie で `DELETE /v1/agents/{id}` を呼び出す。
-
-```bash
-curl -sS -X DELETE "$API/v1/agents/$AID" "${WEB[@]}" | jq '{receipt_id}'
-```
+エージェント詳細画面で **エージェントを削除** を押して確定する。この操作はコンソール画面専用で、API キーやスクリプトでは呼べない。
 
 保管は元に戻せない。実行すると Slack 連携とエージェント API キーが即座に解除され、`/v1/agents/{id}` 配下はすべて `404` を返す。過去のセッションは引き続き閲覧でき、セッションレスポンスの `agent.archived` が `true` になる（コンソールでは **保管済み** バッジを表示）。同じ `slug` は新しいエージェントで再利用できる。
 

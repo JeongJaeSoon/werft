@@ -2,11 +2,7 @@ import { createHash } from "node:crypto";
 import { createReadStream } from "node:fs";
 import { type FileHandle, lstat, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import {
-  CHECKPOINT_WORKSPACE_LIMIT_BYTES_DEFAULT,
-  MAX_UNRESTORED_PATHS,
-  UNRESTORED_PATH_PATTERN,
-} from "@werft-ai/contracts";
+import { CHECKPOINT_WORKSPACE_LIMIT_BYTES_DEFAULT } from "@werft-ai/contracts";
 import {
   CHECKPOINT_BRANCH_PREFIX,
   CHECKPOINT_HEAD_REF,
@@ -23,8 +19,17 @@ import {
   UNTRACKED_PART_BYTES,
 } from "@werft-ai/runtime-core";
 import type { GitResourceLimits } from "@werft-ai/system";
-import { copyIndex, required, unrepresentable } from "./capture-checks.ts";
+import {
+  copyIndex,
+  IGNORED_LISTING_BYTES,
+  ignoredPaths,
+  lineEndingProblem,
+  namesOf,
+  required,
+  unrepresentable,
+} from "./capture-checks.ts";
 import type { GitExtras } from "./git-environment.ts";
+import { bundleHeader, lightObjects } from "./light-bundle.ts";
 import {
   check,
   filterOverrides,
@@ -67,6 +72,11 @@ export type WorkspaceCapture = {
    * them, since every restore writes those again.
    */
   ignored: { count: number; paths: string[] };
+  /**
+   * Set when the bundle leaves out the remote's history: what the manifest's
+   * `remoteBase` names, and `carried` for the next capture's `remoteBase`.
+   */
+  remoteBase?: { carried: string[]; commits: string[]; needs: string[] };
   /** Local branches kept so a push can name them, newest commit first. */
   sources: Array<{ commit: string; name: string }>;
   /**
@@ -355,6 +365,14 @@ type WorkspaceCaptureInput = {
   keepBranches?: boolean;
   /** Carry the index; `CHECKPOINT_INDEX_WRITE` when not given. */
   writeIndex?: boolean;
+  /**
+   * Leave out what a remote already has: `commits` are those the worker
+   * itself fetched from it, and `carried` what the bundles this one builds on
+   * hold of the remote's trees and files. A bundle then needs the remote to be
+   * opened (`light-bundle.ts`). Commits this workspace no longer holds are
+   * dropped; with none left the bundle is a whole one.
+   */
+  remoteBase?: { carried?: readonly string[]; commits: readonly string[] };
   /** For tests that need procfs to be missing. */
   fdDirectory?: string;
   /**
@@ -725,74 +743,168 @@ async function captureWorkspaceOnce(
       const digest = await digestFile(input.bundlePath);
       return digest.bytes > maxBytes ? undefined : digest;
     };
+    // The pack is written by `pack-objects` under a header of our own, since
+    // `bundle create` would thin it against the remote's objects.
+    const lightOnto = async (
+      names: readonly string[],
+      covered: readonly string[],
+      chain: readonly string[],
+      maxBytes: number,
+    ) => {
+      const listing = await lightObjects(
+        (args) => required(bundling(args), args[0] ?? "git"),
+        {
+          carried: new Set(input.remoteBase?.carried),
+          chain,
+          covered,
+          names,
+          remote,
+          snapshot: gitCommit,
+        },
+      );
+      if (listing === undefined) return undefined;
+      const tips = (
+        await required(bundling(["rev-parse", ...names]), "rev-parse")
+      )
+        .split("\n")
+        .filter((oid) => oid !== "");
+      const header = bundleHeader(
+        listing.prerequisites,
+        names.map((name, at) => [name, tips[at] as string]),
+      );
+      let packed: Awaited<ReturnType<typeof runGitBytes>>;
+      try {
+        packed = await runGitBytes(
+          ["pack-objects", "--stdout", "--delta-base-offset"],
+          {
+            cwd: root,
+            extra: {
+              config: CHECKPOINT_GIT_CONFIG,
+              env: { GIT_DIR: repository },
+            },
+            input: `${listing.objects.join("\n")}\n`,
+            limits: gitLimits,
+            maxStdoutBytes: maxBytes + 1,
+            network: null,
+            overrides: neutralized,
+            redact: (text) => text,
+            signal,
+          },
+        );
+      } catch (error) {
+        if (error instanceof GitOutputLimitError) return undefined;
+        throw error;
+      }
+      if (packed.code !== 0) {
+        throw new OutsideError(
+          "git",
+          `git pack-objects failed (exit ${packed.code}): ${packed.stderr.trim()}`,
+        );
+      }
+      await writeFile(
+        input.bundlePath,
+        Buffer.concat([Buffer.from(header), packed.stdout]),
+      );
+      const digest = await digestFile(input.bundlePath);
+      return digest.bytes > maxBytes
+        ? undefined
+        : {
+            ...digest,
+            light: { carried: listing.carried, needs: listing.needs },
+          };
+    };
     const direct = async () => {
       for (const [name, oid] of refs) {
         await check(bundling(["update-ref", name, oid]), "update-ref");
       }
     };
     const base = input.base;
-    let built:
-      | { bytes: number; sha256: string; tips: string[]; incremental: boolean }
-      | undefined;
-    // A chain written under a larger limit than this one may leave nothing.
-    if (base !== undefined && base.tips.length > 0 && base.maxBytes > 0) {
-      const negatives: string[] = [];
-      for (const tip of new Set(base.tips)) {
-        // Snapshot commits and tags of earlier captures lived only in their
-        // scratch repositories; only what is still here can be left out.
-        const present = await bundling(["cat-file", "-e", tip]);
-        if (present.code === 0) negatives.push(tip);
+    // Only what is still here can be left out: the remote's commits the
+    // worker fetched, and the snapshot commits and tags of earlier captures,
+    // which lived only in their scratch repositories.
+    const stillHere = async (oids: Iterable<string>) => {
+      const here: string[] = [];
+      for (const oid of new Set(oids)) {
+        const present = await bundling(["cat-file", "-e", `${oid}^{commit}`]);
+        if (present.code === 0) here.push(oid);
       }
-      if (negatives.length > 0) {
-        await direct();
-        const names: string[] = [];
-        for (const [ref, oid] of refs) {
-          const reached = await required(
-            bundling(["rev-list", "-n", "1", oid, "--not", ...negatives]),
-            "rev-list",
-          );
-          if (reached.trim() !== "") {
-            names.push(ref);
-            continue;
-          }
-          const name = ref.startsWith("refs/heads/")
-            ? `${CHECKPOINT_BRANCH_PREFIX}${ref.slice("refs/".length)}`
-            : ref;
-          names.push(name);
-          await check(
-            run(
-              [
-                "-c",
-                "tag.gpgSign=false",
-                "-c",
-                "tag.forceSignAnnotated=false",
-                "tag",
-                "-a",
-                "-m",
-                `Werft checkpoint: ${name}`,
-                `werft/${name}`,
-                oid,
-              ],
-              { GIT_DIR: repository, ...SNAPSHOT_IDENTITY },
-            ),
-            "tag",
-          );
-          await check(
-            bundling(["update-ref", name, `refs/tags/werft/${name}`]),
-            "update-ref",
-          );
+      return here;
+    };
+    const remote = await stillHere(input.remoteBase?.commits ?? []);
+    let built: (Written & { tips: string[]; incremental: boolean }) | undefined;
+    // Leaves out `chain`'s tips and, for a light bundle, the remote's commits.
+    const incremental = async (chain: string[], maxBytes: number) => {
+      const negatives = [...remote, ...chain];
+      await direct();
+      const names: string[] = [];
+      const covered: string[] = [];
+      for (const [ref, oid] of refs) {
+        const reached = await required(
+          bundling(["rev-list", "-n", "1", oid, "--not", ...negatives]),
+          "rev-list",
+        );
+        if (reached.trim() !== "") {
+          names.push(ref);
+          continue;
         }
-        const digest = await bundleOnto(names, negatives, base.maxBytes);
-        if (digest !== undefined) {
-          const offer = await gitBundleOffersFrom(
-            createReadStream(input.bundlePath),
-            gitCommit,
-            new Set(base.tips.map((tip) => tip.toLowerCase())),
-          );
-          if (offer.status === "offers") {
-            built = { ...digest, incremental: true, tips: [...offer.tips] };
-          }
-        }
+        covered.push(oid);
+        const name = ref.startsWith("refs/heads/")
+          ? `${CHECKPOINT_BRANCH_PREFIX}${ref.slice("refs/".length)}`
+          : ref;
+        names.push(name);
+        await check(
+          run(
+            [
+              "-c",
+              "tag.gpgSign=false",
+              "-c",
+              "tag.forceSignAnnotated=false",
+              "tag",
+              "--force",
+              "-a",
+              "-m",
+              `Werft checkpoint: ${name}`,
+              `werft/${name}`,
+              oid,
+            ],
+            { GIT_DIR: repository, ...SNAPSHOT_IDENTITY },
+          ),
+          "tag",
+        );
+        await check(
+          bundling(["update-ref", name, `refs/tags/werft/${name}`]),
+          "update-ref",
+        );
+      }
+      const digest: Written | undefined = await (remote.length === 0
+        ? bundleOnto(names, negatives, maxBytes)
+        : lightOnto(names, covered, chain, maxBytes));
+      if (digest === undefined) return undefined;
+      const offer = await gitBundleOffersFrom(
+        createReadStream(input.bundlePath),
+        gitCommit,
+        new Set(
+          [...(base?.tips ?? []), ...(digest.light?.needs ?? [])].map((oid) =>
+            oid.toLowerCase(),
+          ),
+        ),
+      );
+      return offer.status === "offers"
+        ? { ...digest, incremental: chain.length > 0, tips: [...offer.tips] }
+        : undefined;
+    };
+    // A chain written under a larger limit than this one may leave nothing.
+    const chain =
+      base !== undefined && base.maxBytes > 0 ? await stillHere(base.tips) : [];
+    if (base !== undefined && chain.length > 0) {
+      built = await incremental(chain, base.maxBytes);
+    }
+    if (built === undefined && remote.length > 0) {
+      built = await incremental([], limits.maxBundleBytes);
+      if (built === undefined) {
+        return tooLarge(
+          `the workspace bundle is over the ${limits.maxBundleBytes} bytes the control plane verifies`,
+        );
       }
     }
     if (built === undefined) {
@@ -868,13 +980,17 @@ async function captureWorkspaceOnce(
         await opened.file.close().catch(() => undefined);
       }
     }
+    const { light, ...bundle } = built;
     return {
       status: "captured",
       capture: {
-        bundle: { ...built, path: input.bundlePath },
+        bundle: { ...bundle, path: input.bundlePath },
         gitCommit,
         headCommit,
         ignored,
+        ...(light === undefined
+          ? {}
+          : { remoteBase: { ...light, commits: remote } }),
         sources,
         untracked,
       },
@@ -893,6 +1009,13 @@ async function captureWorkspaceOnce(
     await rm(scratch, { force: true, recursive: true });
   }
 }
+
+/** A bundle written to disk; `light` when it leaves out the remote's history. */
+type Written = {
+  bytes: number;
+  sha256: string;
+  light?: { carried: string[]; needs: string[] };
+};
 
 type CaptureRefused = Extract<WorkspaceCaptureResult, { status: "refused" }>;
 
@@ -1319,68 +1442,6 @@ async function trackedSizes(
   return undefined;
 }
 
-/**
- * A tracked file whose line endings on disk are not what checking out its
- * staged blob writes under `CHECKPOINT_GIT_CONFIG`, which is how a restore writes
- * it. Staging normalizes a text file's line endings into the blob, so a file
- * the engine's own config wrote with CRLF (`core.eol`, `core.autocrlf`), or
- * one a `.gitattributes` edit since left stale, would come back different
- * without anything failing. `ls-files --eol` reads the working tree itself
- * rather than trusting the index's stat data.
- */
-async function lineEndingProblem(
-  git: (
-    args: string[],
-  ) => Promise<{ code: number; stderr: string; stdout: Uint8Array }>,
-): Promise<string | undefined> {
-  const listed = await git(["ls-files", "--eol", "-z"]);
-  if (listed.code !== 0) {
-    throw new OutsideError(
-      "git",
-      `git ls-files failed (exit ${listed.code}): ${listed.stderr.trim()}`,
-    );
-  }
-  const entries = namesOf(listed.stdout);
-  if (entries === undefined) return "a tracked file's name is not valid UTF-8";
-  for (const entry of entries.split("\0")) {
-    if (entry === "") continue;
-    const tab = entry.indexOf("\t");
-    const info = /^i\/(\S*)\s+w\/(\S*)\s+attr\/(.*)$/.exec(entry.slice(0, tab));
-    if (tab < 0 || info === null) {
-      throw new Error(`git ls-files --eol printed ${JSON.stringify(entry)}`);
-    }
-    const [, staged, disk, attributes] = info as unknown as [
-      string,
-      string,
-      string,
-      string,
-    ];
-    const attribute = attributes.trim().split(/\s+/);
-    // `eol` implies `text`; `text=auto` converts only what git calls text.
-    const converted =
-      !attribute.includes("-text") &&
-      (attribute.includes("text") ||
-        attribute.some((value) => value.startsWith("eol=")) ||
-        (attribute.includes("text=auto") && staged !== "-text"));
-    if (!converted) continue;
-    const written = attribute.includes("eol=crlf") ? "crlf" : "lf";
-    const differs =
-      written === "lf"
-        ? disk === "crlf" || disk === "mixed"
-        : disk === "lf" || disk === "mixed";
-    if (differs) {
-      return `${entry.slice(tab + 1)} has ${disk} line endings on disk, and a restore would write ${written}`;
-    }
-  }
-  return undefined;
-}
-
-/**
- * NUL-separated names as git listed them, or undefined when they are not
- * UTF-8. Strict, because a lossy decode turns `a\xff` into `a\ufffd`, which
- * may be another file entirely; and a leading U+FEFF is part of the name
- * (`\ufeff.env` is not `.env`), not a byte-order mark to drop.
- */
 const HASH_CHUNK_BYTES = 1024 * 1024;
 
 /**
@@ -1412,78 +1473,6 @@ async function hashParts(
   // One byte past what fstat said, so a file that grew is not cut short.
   const { bytesRead } = await file.read(buffer, 0, 1, size);
   return bytesRead === 0 ? parts : undefined;
-}
-
-/** Enough for the names a person reads; past it they are not listed. */
-const IGNORED_LISTING_BYTES = 1024 * 1024;
-/**
- * What .gitignore keeps out of the capture, each ignored directory once
- * (`--directory`), for the restore to name. Best effort: a listing past
- * its bytes, or one git refuses, names nothing.
- */
-async function ignoredPaths(
-  written: ReadonlySet<string>,
-  git: (
-    args: string[],
-  ) => Promise<{ code: number; stderr: string; stdout: Uint8Array }>,
-): Promise<WorkspaceCapture["ignored"]> {
-  const none = { count: 0, paths: [] };
-  let listed: { code: number; stdout: Uint8Array };
-  try {
-    listed = await git([
-      "ls-files",
-      "-z",
-      "--others",
-      "--ignored",
-      "--exclude-standard",
-      "--directory",
-    ]);
-  } catch (error) {
-    if (error instanceof GitOutputLimitError) return none;
-    throw error;
-  }
-  if (listed.code !== 0) return none;
-  // Each name on its own: one that is not UTF-8 is left out of the list but
-  // still counted, and does not silence the rest.
-  const all: string[] = [];
-  const parents = new Set<string>();
-  let unreadable = 0;
-  let start = 0;
-  for (let end = 0; end <= listed.stdout.length; end += 1) {
-    if (end < listed.stdout.length && listed.stdout[end] !== 0) continue;
-    if (end > start) {
-      const path = namesOf(listed.stdout.subarray(start, end));
-      if (path === undefined) unreadable += 1;
-      else if (!written.has(path)) {
-        all.push(path);
-        for (let slash = path.indexOf("/"); slash >= 0; ) {
-          if (slash + 1 < path.length) parents.add(path.slice(0, slash + 1));
-          slash = path.indexOf("/", slash + 1);
-        }
-      }
-    }
-    start = end + 1;
-  }
-  // git lists every level above a nested ignored directory too; the
-  // directory itself is the one to name.
-  all.sort();
-  const leaves = all.filter((path) => !parents.has(path));
-  return {
-    count: leaves.length + unreadable,
-    paths: leaves
-      .filter((path) => UNRESTORED_PATH_PATTERN.test(path))
-      .slice(0, MAX_UNRESTORED_PATHS),
-  };
-}
-
-function namesOf(listed: Uint8Array): string | undefined {
-  try {
-    return new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(
-      listed,
-    );
-  } catch {
-    return undefined;
-  }
 }
 
 function lastLine(result: GitResult): string {

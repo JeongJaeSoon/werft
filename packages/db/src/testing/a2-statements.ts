@@ -76,6 +76,7 @@ import {
   channelSessionPlaces,
   channelSessions,
   lockChannelSessions,
+  markChannelKindChecked,
   moveChannelSessionScope,
   narrowLinkedSession,
   readChannelScopePlan,
@@ -96,6 +97,7 @@ import {
   lockChannelBindingsBeforeSession,
 } from "../surface/emergency-stop-hold.ts";
 import { createPostgresM1JudgmentStore } from "../surface/m1-judgments.ts";
+import { slackSessionThreadNotices } from "../surface/model-cut-notices.ts";
 import { slackSessionCloseParticipation } from "../surface/session-close-participation.ts";
 import { createPostgresSessionLinkStore } from "../surface/session-links.ts";
 import { createPostgresSlackOutboxStore } from "../surface/slack-outbox.ts";
@@ -477,6 +479,7 @@ export async function a2Statements(
   await path("channelSessionPlaces", () =>
     channelSessionPlaces(db, { workspaceId: ws }),
   );
+  await path("markChannelKindChecked", () => markChannelKindChecked(db, place));
   await path("channelBindingKind", () => channelBindingKind(db, place));
   await path("channelSessions", () => channelSessions(db, place));
   await path("lockChannelSessions", () =>
@@ -1894,7 +1897,10 @@ export async function a2Statements(
         tx as unknown as Database,
         row,
         { by: "answer", at: new Date() },
-        conversationSessionSourceParticipation,
+        {
+          ...conversationSessionSourceParticipation,
+          notices: slackSessionThreadNotices,
+        },
       );
     }),
   );

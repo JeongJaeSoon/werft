@@ -80,6 +80,7 @@ export {
   type DestructiveActionDialogProps,
 } from "./destructive-action-dialog.tsx";
 export {
+  DETAIL_PANEL_BESIDE,
   DetailLayout,
   type DetailLayoutProps,
   DetailPanel,
@@ -170,6 +171,10 @@ export {
   PhoneTabBar,
   type PhoneTabProps,
 } from "./phone-nav.tsx";
+export {
+  RequestCard,
+  type RequestCardProps,
+} from "./request-card.tsx";
 export { RowAction, type RowActionProps } from "./row-action.tsx";
 export {
   SecretField,
@@ -190,6 +195,9 @@ export {
   SideNavLink,
   type SideNavLinkProps,
   type SideNavProps,
+  type SideNavSectionGroup,
+  SideNavSections,
+  type SideNavSectionsProps,
 } from "./side-nav.tsx";
 export { StatCard, type StatCardProps } from "./stat-card.tsx";
 export {

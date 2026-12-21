@@ -148,6 +148,7 @@ export function wireSlackInbound(deps: SlackInboundDeps): SlackInboundHandler {
       apps: deps.welcomeApps,
       outbox: deps.welcomeOutbox,
       join: null,
+      guests: null,
       logger: deps.logger,
     }),
     introductions: deps.introductions,

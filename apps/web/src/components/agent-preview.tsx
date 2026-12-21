@@ -28,7 +28,6 @@ import {
   Field,
   FieldError,
   FieldLabel,
-  Input,
   Text,
   Textarea,
 } from "@werft-ai/ui";
@@ -41,16 +40,19 @@ import {
   useState,
 } from "react";
 import { queryKeysOf, teamQuery } from "../api/queries.ts";
-import { useRole } from "../auth/guard.tsx";
+import { useMe, useRole } from "../auth/guard.tsx";
 import { MESSAGE_MAX_BYTES } from "../auth/limits.ts";
 import { useI18n } from "../i18n/i18n.tsx";
+import { objectParticle } from "../i18n/korean-particle.ts";
 import { agentRefusal } from "./agent-refusal.ts";
 import { FormError } from "./auth-page.tsx";
 import { LoadFailure } from "./load-failure.tsx";
 import {
-  parseSlackChannelId,
-  useSetTeamManagingChannel,
-} from "./team-channel.ts";
+  type ChannelPick,
+  pickOf,
+  SlackChannelPicker,
+} from "./slack-channel-picker.tsx";
+import { useSetTeamManagingChannel } from "./team-channel.ts";
 
 const utf8 = new TextEncoder();
 
@@ -119,6 +121,7 @@ export function PreviewChat({
   const { client } = useWerft();
   const queryClient = useQueryClient();
   const role = useRole();
+  const principal = useMe()?.principal;
   const fieldId = useId();
   const [sessionId, setSessionId] = useState<string | null>(null);
   const [message, setMessage] = useState("");
@@ -252,6 +255,7 @@ export function PreviewChat({
             onWake={events.wake}
             turns={turns.data?.items}
             agentName={agentName}
+            viewerUserId={principal?.kind === "user" ? principal.id : undefined}
             working={
               status === "running" ||
               status === "queued" ||
@@ -419,6 +423,7 @@ export function usePublishAgent(agentId: string) {
 export function PublishDialog({
   open,
   onOpenChange,
+  agent,
   team,
   teamId,
   busy,
@@ -426,25 +431,25 @@ export function PublishDialog({
 }: {
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
+  readonly agent: string;
   readonly team: string;
   readonly teamId: string;
   readonly busy: boolean;
   readonly onConfirm: () => void;
 }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const { client } = useWerft();
   const role = useRole();
   const id = useId();
   const read = useQuery({ ...teamQuery(client, teamId), enabled: open });
   const set = useSetTeamManagingChannel(teamId);
-  const [typed, setTyped] = useState("");
+  const [pick, setPick] = useState<ChannelPick>(pickOf(""));
   const [failure, setFailure] = useState<string | null>(null);
   // Only a null asks: a server older than the field sends none, and could
   // not take the channel either.
   const asks = read.data?.managing_slack_channel_id === null;
   const reading = read.isPending || read.isError;
-  const channel = parseSlackChannelId(typed);
-  const named = typed.trim() !== "";
+  const channel = pick.channelId;
   const confirm = () => {
     if (!asks) {
       onConfirm();
@@ -483,23 +488,27 @@ export function PublishDialog({
           <Text id={`${id}-hint`} variant="meta">
             {t("agents.publish.channelHint", { team })}
           </Text>
-          <Input
-            name="managing-slack-channel"
-            autoComplete="off"
-            spellCheck={false}
-            placeholder={t("teams.channel.placeholder")}
-            value={typed}
-            aria-invalid={(named && channel === null) || undefined}
-            onChange={(event) => {
+          <SlackChannelPicker
+            teamId={teamId}
+            pick={pick}
+            label={t("agents.publish.channelLabel")}
+            onChange={(next) => {
               setFailure(null);
-              setTyped(event.target.value);
+              setPick(next);
             }}
           />
-          <FieldError>
-            {named && channel === null ? t("teams.channel.invalid") : undefined}
-          </FieldError>
         </Field>
       ) : null}
+      {/* The app is made after publishing, so whether it is in the channel is
+          not yet known: say what a private channel needs. */}
+      {read.data?.managing_slack_channel_id === undefined ? null : (
+        <Text variant="meta">
+          {t("agents.publish.inviteHint", {
+            // Korean marks the name as the object with a particle it decides.
+            agent: locale === "ko" ? `${agent}${objectParticle(agent)}` : agent,
+          })}
+        </Text>
+      )}
       {failure === null ? null : <FormError>{failure}</FormError>}
     </ConfirmDialog>
   );

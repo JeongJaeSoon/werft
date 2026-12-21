@@ -1,4 +1,6 @@
 import type {
+  LookAroundSource,
+  RoutineKind,
   RoutineSchedule,
   RoutineSkipReason,
   RoutineTimeZone,
@@ -36,11 +38,19 @@ export type RoutineRecord = {
   threadTs: string | null;
   /** Tokens one run may use before its session pauses; null: no such pause. */
   runTokenMax: number | null;
+  kind: RoutineKind;
+  /** The places a `look_around` routine watches, one or more; null otherwise. */
+  sources: LookAroundSource[] | null;
   state: RoutineState;
   pausedReason: RoutinePausedReason | null;
   /** Null once no run is left, as after a one-time routine's run. */
   nextRunAt: number | null;
   consecutiveMisses: number;
+  /**
+   * Its maker was asked for in a private channel, or need not be. False on one
+   * turned on by a release that did not ask then: its next run time asks.
+   */
+  makerChecked: boolean;
   createdAt: number;
   deletedAt: number | null;
 };
@@ -59,6 +69,8 @@ export type RoutineCreateInput = Pick<
   | "channelId"
   | "threadTs"
   | "runTokenMax"
+  | "kind"
+  | "sources"
   | "nextRunAt"
 >;
 
@@ -96,6 +108,12 @@ export type RoutineRunRead = RoutineRunRecord & {
   sessionTokensNow: number | null;
   /** The run is open and its session is paused, or pausing, for its tokens. */
   pausedForTokens: boolean;
+  /**
+   * The run is open and its session is paused, or pausing, on a request
+   * nobody answered; or the run was skipped while the work it would have
+   * joined was paused so.
+   */
+  pausedForInput: boolean;
 };
 
 export type RoutineRunPage = {
@@ -134,7 +152,13 @@ export type ClaimedRoutine = {
 };
 
 /** What a pass does with the routine it holds: `routineTick`'s answer. */
-export type RoutineClaimDecision = RoutineTick;
+export type RoutineClaimDecision = RoutineTick & {
+  /**
+   * What the pass found of a maker not asked for yet: `in` marks it asked,
+   * `unseen` also pauses the routine for misses with the time it records.
+   */
+  maker?: "in" | "unseen" | undefined;
+};
 
 export type RoutineClaim = {
   routine: RoutineRecord;
@@ -199,8 +223,8 @@ export interface RoutineStore {
   create(input: RoutineCreateInput): Promise<RoutineRecord>;
   find(workspaceId: string, routineId: string): Promise<RoutineRecord | null>;
   /**
-   * The `on` routines whose next run time has come, earliest first, `limit`
-   * at most. Nothing is held: `claim` reads each again.
+   * The `on` task routines whose next run time has come, earliest first,
+   * `limit` at most. Nothing is held: `claim` reads each again.
    */
   due(limit: number): Promise<RoutineRecord[]>;
   /**
@@ -228,8 +252,15 @@ export interface RoutineStore {
   joinedSession(sessionId: string): Promise<RoutineJoinedSession | null>;
   /** `on` to `paused`. */
   pause(routineId: string, reason: RoutinePausedReason): Promise<RoutineRecord>;
-  /** `paused` to `on` from `nextRunAt`, with no misses in a row. */
-  resume(routineId: string, nextRunAt: number | null): Promise<RoutineRecord>;
+  /**
+   * `paused` to `on` from `nextRunAt`, with no misses in a row. The maker
+   * counts as asked for only when `makerChecked`; otherwise the flag stays.
+   */
+  resume(
+    routineId: string,
+    nextRunAt: number | null,
+    makerChecked: boolean,
+  ): Promise<RoutineRecord>;
   /** `on` or `paused` to `deleted`. */
   remove(routineId: string): Promise<RoutineRecord>;
   /** Notes the session an `open` run put its turn in. */
@@ -283,7 +314,7 @@ export interface RoutineStore {
     routineId: string,
     move:
       | { to: "paused" }
-      | { to: "on"; nextRunAt: number | null }
+      | { to: "on"; nextRunAt: number | null; makerChecked: boolean }
       | { to: "deleted" },
     audit: RoutineAudit,
   ): Promise<RoutineMoveResult | null>;

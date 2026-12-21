@@ -76,6 +76,7 @@ import {
 } from "../../i18n/i18n.tsx";
 import { SECTIONS } from "../workspace-settings.tsx";
 import {
+  agentGitHubQuery,
   githubKey,
   receiptTitle,
   useAgentGitHubActivity,
@@ -165,7 +166,7 @@ function followSwitch(
   };
 }
 
-// The workspace's Integrations > GitHub order (GitHub with the repositories
+// The workspace's App integrations > GitHub order (GitHub with the repositories
 // under it, features), then what only an agent has: push
 // approval, its receipts and the danger zone.
 const SECTION = {
@@ -1302,16 +1303,7 @@ export default function GitHubTab({
   const { client } = useWerft();
   const { notify, toast } = useToast();
   const agentId = detail.agent.id;
-  const github = useQuery({
-    queryKey: githubKey(client, agentId),
-    queryFn: () =>
-      unwrap(
-        client.GET("/v1/agents/{id}/github", {
-          params: { path: { id: agentId } },
-        }),
-      ),
-    retry: false,
-  });
+  const github = useQuery(agentGitHubQuery(client, agentId));
   const [keys, setKeys] = useState<readonly SectionKey[]>([
     "github",
     "activity",

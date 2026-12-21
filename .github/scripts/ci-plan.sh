@@ -61,7 +61,7 @@ is_k8s_path() {
   case "$1" in
     deploy/* | packages/adapters/execution/* | apps/control-host/src/scheduler/* | \
       packages/platform/src/scheduler/* | packages/platform/src/testing/execution-backend-contract.ts | \
-      packages/testkit/src/local-github* | packages/testkit/src/fake-messages-main.ts | \
+      packages/testkit/src/fakes/github-main.ts | packages/testkit/src/fake-messages-main.ts | \
       packages/testkit/src/fake-anthropic.ts | packages/testkit/src/scripted-messages.ts | \
       packages/testkit/src/request-log.ts | packages/testkit/src/fake-latency.ts | \
       packages/testkit/src/fake-bucket.ts | \
@@ -110,6 +110,7 @@ is_helm_path() {
     deploy/helm/* | scripts/fetch-pinned.ts | .github/scripts/chart-* | \
       packages/runtime-core/src/image-runtime.ts | packages/runtime-core/src/checkpoint-manifest.ts | \
       packages/runtime-core/src/commit-attribution.ts | \
+      packages/adapters/execution/kubernetes/src/testing/runtime-class-names.ts | \
       apps/control-host/src/api/shutdown.ts | apps/control-host/src/api/deadline.ts | \
       infra/localstack/init/* | deploy/kind/deps.yaml) return 0 ;;
     *) return 1 ;;
@@ -136,7 +137,7 @@ is_publish_path() {
       packages/adapters/runtimes/registry/* | packages/runtime-core/src/image-runtime.ts | \
       apps/worker/src/image-runtime.ts | apps/worker/git-hooks/* | \
       THIRD_PARTY_NOTICES.md | scripts/third-party-notices.ts | scripts/image-packages.ts | \
-      packages/testkit/src/seed-credentials-main.ts | packages/testkit/src/fake-github.ts | \
+      packages/testkit/src/seed-credentials-main.ts | packages/testkit/src/fakes/github.ts | \
       packages/testkit/src/git-http.ts | apps/control-host/src/cli/settings.ts | \
       tests/e2e/owner-cookie.ts | tests/e2e/client.ts | tests/fixtures/settings/*-model.json) return 0 ;;
     *) return 1 ;;
@@ -225,7 +226,11 @@ if [ -n "$base" ]; then
     ui_pack_path=false
     while IFS= read -r -d '' path; do
       count=$((count + 1))
-      is_doc_path "$path" || docs_only=false
+      # A pull request that only edits CHANGELOG.md takes the docs-only plan; a
+      # main push keeps the full plan, since a new release heading starts one.
+      if ! is_doc_path "$path" && ! { [ "$event" = pull_request ] && [ "$path" = CHANGELOG.md ]; }; then
+        docs_only=false
+      fi
       case "$path" in
         apps/docs/content/*) site=true docs_content=true ;;
       esac

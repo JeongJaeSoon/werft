@@ -157,6 +157,18 @@ export function setViewport({ width, height }: Required<DomOptions>): void {
   (window as unknown as HappyDomWindow).happyDOM.setViewport({ width, height });
 }
 
+/** Moves the viewport and waits for the media query listeners, which happy-dom tells a tick later. */
+export async function resizeViewport(
+  width: number,
+  height = 900,
+): Promise<void> {
+  const { act } = await import("@testing-library/react");
+  await act(async () => {
+    setViewport({ width, height });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+}
+
 /**
  * user-event resolves its default document when the module first loads, which
  * may be a window this file has since torn down. Naming the live one keeps the
@@ -174,7 +186,10 @@ export async function setupUser(): Promise<UserEvent> {
 export function stubPrefersReducedMotion(reduce: boolean): () => void {
   const original = window.matchMedia;
   window.matchMedia = ((query: string) => ({
-    matches: query.includes("prefers-reduced-motion: reduce") ? reduce : false,
+    // Width queries still follow the viewport.
+    matches: query.includes("prefers-reduced-motion: reduce")
+      ? reduce
+      : original.call(window, query).matches,
     media: query,
     onchange: null,
     addEventListener: () => {},
