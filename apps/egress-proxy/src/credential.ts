@@ -93,7 +93,7 @@ import {
   REDIRECT_STATUSES,
   routeOf,
 } from "./credential-route.ts";
-import type { McpServerRefusal } from "./denial-report.ts";
+import type { EgressDenial, McpServerRefusal } from "./denial-report.ts";
 import { createExchangeLine } from "./exchange-line.ts";
 import { waitTurn } from "./exchange-wait.ts";
 import { outsideLimits } from "./granted-request.ts";
@@ -178,6 +178,11 @@ import {
   unbilledUsage,
   usageMeter,
 } from "./usage.ts";
+import {
+  heldCall,
+  WEB_SEARCH_OFF_REPLY,
+  webSearchDenial,
+} from "./web-search.ts";
 
 /**
  * The proxy's credential routes: the one place a worker's request picks up a
@@ -333,6 +338,8 @@ export type CredentialProxyOptions = {
   reportPackageHold?: (hold: PackageHold) => void;
   /** Where a workspace MCP server's own 401 or 403 is reported; nowhere when absent. */
   reportMcpServerRefusal?: (refusal: McpServerRefusal) => void;
+  /** Where a model call refused for its web search tool is reported; nowhere when absent. */
+  reportDenial?: (denial: EgressDenial) => void;
   port?: number;
   regrantGraceMs?: number;
   regrantIntervalMs?: number;
@@ -1762,6 +1769,19 @@ export function startCredentialProxy(
             return reply(403, outside, route.purpose);
           }
         }
+        const held = await heldCall(authorized.grant, route.purpose, whole);
+        if (held === "refused") {
+          release();
+          logger.warn("Provider call refused: web search is off", {
+            ...authorized.grant.logFields,
+            path: route.path,
+          });
+          options.reportDenial?.(
+            webSearchDenial(token, authorized.grant.upstream),
+          );
+          return reply(403, WEB_SEARCH_OFF_REPLY, route.purpose);
+        }
+        if (held !== null) whole = Promise.resolve(held);
         // Authorized: from here the exchange deadline bounds it, not the
         // idle clock, which a silent non-streaming call would trip.
         server.timeout(request, 0);

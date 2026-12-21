@@ -14,6 +14,7 @@ import {
   type LineGrade,
   type LineWait,
 } from "./provider-line-hold.ts";
+import { type WebSearchHold, webSearchHoldOf } from "./web-search.ts";
 
 /** Who a grant's use is charged to, and what the proxy does for that. */
 type Billed = {
@@ -206,6 +207,11 @@ export type EgressGrant = Billed & {
    * its 429 is then kept from the engine and the call asked for again.
    */
   providerLine?: LineGrade;
+  /**
+   * A model call's hold on the web search tool (web-search.ts): refused
+   * while it is off, held to the workspace's domain list otherwise.
+   */
+  webSearch?: WebSearchHold;
 };
 
 /**
@@ -258,7 +264,11 @@ export function parseGrant(
     min_release_age_days,
     provider_line,
     redirect_hosts,
+    web_search,
   } = body as Record<string, unknown>;
+  // A hold it cannot read is a grant it cannot keep to.
+  const webSearch = webSearchHoldOf(web_search);
+  if (webSearch === null) return null;
   const requestLimits =
     request_limits === undefined ? undefined : requestLimitsOf(request_limits);
   // A limit it cannot read is a grant it cannot keep to.
@@ -338,6 +348,7 @@ export function parseGrant(
       ? { recheck: true as const }
       : {}),
     ...(requestLimits === undefined ? {} : { requestLimits }),
+    ...(webSearch === undefined ? {} : { webSearch }),
     ...(min_release_age_days === undefined
       ? {}
       : { minReleaseAgeDays: min_release_age_days as number }),

@@ -309,6 +309,9 @@ export function listenerOptions(
     ...(parts.reportMcpServerRefusal === undefined
       ? {}
       : { reportMcpServerRefusal: parts.reportMcpServerRefusal }),
+    ...(parts.reportDenial === undefined
+      ? {}
+      : { reportDenial: parts.reportDenial }),
     port: routes.port,
     waitRoom,
   };

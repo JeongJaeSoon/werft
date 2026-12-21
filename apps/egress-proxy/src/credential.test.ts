@@ -42,7 +42,7 @@ import {
   MCP_SERVER_UNAUTHORIZED,
   UPSTREAM_UNREACHED_HEADER,
 } from "./credential-constants.ts";
-import type { McpServerRefusal } from "./denial-report.ts";
+import type { EgressDenial, McpServerRefusal } from "./denial-report.ts";
 import { createProxyLogger } from "./logger.ts";
 import { listenerOptions } from "./main.ts";
 import { connectionsWithin } from "./open-files.ts";
@@ -1504,6 +1504,113 @@ describe("startCredentialProxy", () => {
     expect(withPort.ledgered.map((sent) => [sent.op, sent.call])).toEqual([
       ["open", "title"],
     ]);
+  });
+
+  test("[보안] a grant with web search off refuses a model call carrying the tool, reports the refusal, and passes one without it", async () => {
+    const up = upstream(() => Response.json({ id: "msg_1" }));
+    const withPort = authorizer(() =>
+      Response.json({
+        session_id: "sess-1",
+        attempt_id: "att-1",
+        upstream: {
+          url: `http://upstream.test:${up.port}/base`,
+          headers: [["x-api-key", PROVIDER_KEY]],
+        },
+        web_search: { off: true },
+      }),
+    );
+    const reports: EgressDenial[] = [];
+    const server = proxy(withPort.url, up.port, {
+      reportDenial: (denial) => reports.push(denial),
+    });
+    const sent = ["call", crypto.randomUUID()].join("-");
+    const searching = JSON.stringify({
+      model: "m",
+      messages: [],
+      tools: [{ type: "web_search_20250305", name: "web_search" }],
+    });
+    const refused = await messages(server.port, {
+      headers: { "x-api-key": sent },
+      body: searching,
+    });
+    expect(refused.status).toBe(403);
+    expect(await refused.text()).toContain("web_search_off");
+    expect(up.seen).toHaveLength(0);
+    // The host and the reason, with the call's own token; never its body.
+    expect(reports).toEqual([
+      {
+        token: sent,
+        host: "upstream.test",
+        port: up.port,
+        reason: "web_search_off",
+      },
+    ]);
+    const plain = await messages(server.port, {
+      headers: { "x-api-key": sent },
+      body: '{"model":"m","messages":[],"tools":[{"name":"Bash"}]}',
+    });
+    expect(plain.status).toBe(200);
+    expect(up.seen).toHaveLength(1);
+  });
+
+  test("[보안] a grant's domain list is written into the web search tool the upstream receives", async () => {
+    const up = upstream(() => Response.json({ id: "msg_1" }));
+    const withPort = authorizer(() =>
+      Response.json({
+        session_id: "sess-1",
+        attempt_id: "att-1",
+        upstream: {
+          url: `http://upstream.test:${up.port}/base`,
+          headers: [["x-api-key", PROVIDER_KEY]],
+        },
+        web_search: { allowed_domains: ["docs.example.com"] },
+      }),
+    );
+    const server = proxy(withPort.url, up.port);
+    const response = await messages(server.port, {
+      headers: { "x-api-key": ["call", crypto.randomUUID()].join("-") },
+      body: JSON.stringify({
+        model: "m",
+        messages: [],
+        tools: [
+          {
+            type: "web_search_20250305",
+            name: "web_search",
+            blocked_domains: ["docs.example.com"],
+          },
+        ],
+      }),
+    });
+    expect(response.status).toBe(200);
+    const sent = JSON.parse(up.seen[0]?.body ?? "{}");
+    expect(sent.tools).toEqual([
+      {
+        type: "web_search_20250305",
+        name: "web_search",
+        allowed_domains: ["docs.example.com"],
+      },
+    ]);
+  });
+
+  test("[보안] a grant whose web search hold cannot be read is no grant", async () => {
+    const up = upstream(() => Response.json({ id: "msg_1" }));
+    const withPort = authorizer(() =>
+      Response.json({
+        session_id: "sess-1",
+        attempt_id: "att-1",
+        upstream: {
+          url: `http://upstream.test:${up.port}/base`,
+          headers: [["x-api-key", PROVIDER_KEY]],
+        },
+        web_search: { off: false },
+      }),
+    );
+    const server = proxy(withPort.url, up.port);
+    const response = await messages(server.port, {
+      headers: { "x-api-key": ["call", crypto.randomUUID()].join("-") },
+    });
+    expect(response.status).not.toBe(200);
+    expect(up.seen).toHaveLength(0);
   });
 
   test("a conversation call's grant: one exchange, its limits and body size, no ledger, its use reported to the call", async () => {
