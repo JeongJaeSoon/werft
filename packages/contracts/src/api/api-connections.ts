@@ -63,7 +63,8 @@ export const createApiConnectionResponseSchema = z.strictObject({
 export const putApiConnectionKeyRequestSchema = z.strictObject({
   subject: z.discriminatedUnion("kind", [
     z.strictObject({ kind: z.literal("workspace") }),
-    z.strictObject({ kind: z.literal("agent"), agent_id: z.uuid() }),  ]),
+    z.strictObject({ kind: z.literal("agent"), agent_id: z.uuid() }),
+  ]),
   fields: z
     .array(z.strictObject({ field_no: fieldNo, value: secretValueSchema }))
     .min(1),
