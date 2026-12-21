@@ -375,6 +375,23 @@ describe("the team page", () => {
     ).toBeNull();
   });
 
+  test("no row is drawn until my teams are read", async () => {
+    const answered = Promise.withResolvers<void>();
+    renderAt("/teams", {
+      "GET /v1/auth/me": () => json(200, memberMe()),
+      "GET /v1/teams": () => {
+        answered.resolve();
+        return json(200, { items: LISTED, next_cursor: null });
+      },
+      "GET /v1/my-teams": () => new Promise<Response>(() => {}),
+      "GET /v1/agents": () => json(200, { items: AGENTS, next_cursor: null }),
+    });
+    await answered.promise;
+    await screen.findByRole("table");
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(screen.queryByRole("link", { name: "플랫폼 팀" })).toBeNull();
+  });
+
   test("someone who left the workspace is not listed in my team", async () => {
     renderAt(`/teams?team=${support.id}`, {
       "GET /v1/auth/me": () => json(200, memberMe()),
