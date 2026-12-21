@@ -62,6 +62,8 @@ type Shared = {
   /** One page for every row, or the page a row's own name leads to. */
   source: string | ((name: string) => string);
   note: string;
+  /** The day the pages were read, for rows read after the others. */
+  checked?: string;
 };
 
 /** Rows read from the same pages, each its rates in `Parts` order. */
@@ -79,7 +81,7 @@ function rows(
               ? shared.source
               : shared.source(name),
           ],
-          checked: CHECKED,
+          checked: shared.checked ?? CHECKED,
           note: shared.note,
           input,
           output,
@@ -220,11 +222,12 @@ export const ROUTE_ROWS: Readonly<Record<string, RouteRow>> = {
   ...rows(
     {
       source: "https://www.hostinger.com/ai-router",
-      note: "Hostinger AI Router public All models table, no region pinned; no cache rate listed",
+      note: "Hostinger AI Router public All models table, no region pinned; cache rates from the page's embedded data (__NUXT_DATA__) as of 2026-12-21, not in the shown table",
+      checked: "2026-12-21",
     },
     {
-      "hostinger_router/claude-sonnet-5": [2.4, 12],
-      "hostinger_router/gpt-5.2": [2.1, 16.8],
+      "hostinger_router/claude-sonnet-5": [2.4, 12, 0.24, 3, 5.28],
+      "hostinger_router/gpt-5.2": [2.1, 16.8, 0.216, 2.1, 2.1],
     },
   ),
   ...rows(

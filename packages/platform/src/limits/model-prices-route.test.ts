@@ -131,7 +131,7 @@ describe("the route table as read from the pages on 2026-12-18", () => {
     });
     expect(ROUTE_ROWS["hostinger_router/claude-sonnet-5"]).toMatchObject({
       source: ["https://www.hostinger.com/ai-router"],
-      checked: "2026-12-18",
+      checked: "2026-12-21",
       input: 2.4,
       output: 12,
     });
@@ -248,11 +248,10 @@ describe("a call on a route the route table names", () => {
       call("vertex_ai/claude-opus-5", { cacheCreationInputTokens: MILLION })
         .costUsd,
     ).toBeCloseTo(6.25, 9);
-    // hostinger_router/gpt-5.2: no cache rate at all, so a read costs the input.
+    // kyma/claude-fable-5: no cache rate at all, so a read costs the input.
     expect(
-      call("hostinger_router/gpt-5.2", { cacheReadInputTokens: MILLION })
-        .costUsd,
-    ).toBeCloseTo(2.1, 9);
+      call("kyma/claude-fable-5", { cacheReadInputTokens: MILLION }).costUsd,
+    ).toBeCloseTo(13.5, 9);
   });
 
   test("an hour-long write is charged at the row's one-hour rate, else 2.5x input", () => {
