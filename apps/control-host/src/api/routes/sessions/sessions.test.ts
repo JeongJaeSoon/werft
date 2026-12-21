@@ -1772,7 +1772,7 @@ describe("session titles and provenance", () => {
       name: "Weekly report",
       schedule: {
         kind: "weekly" as const,
-        days: [3],
+        days: [3] as const,
         time: "14:00" as RoutineLocalTime,
       },
       timeZone: "Asia/Seoul" as RoutineTimeZone,
