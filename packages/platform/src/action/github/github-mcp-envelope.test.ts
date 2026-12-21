@@ -271,6 +271,7 @@ function server(
         github: everything,
         enabled: true,
         actor: creator,
+        readsOnly: false,
       }),
       runningTurn: async () => 7,
       recordToolCall: async (record) => {
