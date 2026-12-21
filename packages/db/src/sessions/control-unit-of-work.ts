@@ -166,7 +166,10 @@ type StopBy =
 export async function cancelQueuedInput(
   tx: Database,
   sessionId: string,
-  input: { now: Date; by: StopBy; measure?: ControlStageMeasure },
+  input: { now: Date; measure?: ControlStageMeasure } & (
+    | { by: StopBy }
+    | { by: "permission revocation"; turnId: number }
+  ),
 ): Promise<void> {
   const { now, by } = input;
   const measure = input.measure ?? (async (_stage, work) => work());
@@ -176,9 +179,18 @@ export async function cancelQueuedInput(
       .set({
         status: "cancelled",
         endedAt: now,
-        terminalReason: "terminated",
+        terminalReason:
+          by === "permission revocation" ? "permission_revoked" : "terminated",
       })
-      .where(and(eq(turns.sessionId, sessionId), eq(turns.status, "queued")))
+      .where(
+        and(
+          eq(turns.sessionId, sessionId),
+          eq(turns.status, "queued"),
+          input.by === "permission revocation"
+            ? eq(turns.id, input.turnId)
+            : undefined,
+        ),
+      )
       .returning({ id: turns.id, sequence: turns.sequence }),
   );
   if (cancelled.length > 0) {
@@ -226,7 +238,8 @@ export async function cancelQueuedInput(
         .set({
           status: "failed",
           error: {
-            code: "SESSION_STOPPED",
+            code:
+              by === "permission revocation" ? "FORBIDDEN" : "SESSION_STOPPED",
             message: `input cancelled by ${by} before it ran`,
           },
           // `result` stays the acceptance response (receiptSchema.result).
