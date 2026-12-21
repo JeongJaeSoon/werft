@@ -243,6 +243,10 @@ RUN cd /usr/local/share/werft/git-hooks \
 RUN test "$(id -u bun)" = 1000 && test "$(id -g bun)" = 1000 \
   && mkdir -p /workspace && chown 1000:1000 /workspace
 WORKDIR /app
+# The engine's machine policy: only mods an organization manages may load, and
+# none is configured, so no mod loads however its files got here. Root owns the
+# file, so a session cannot edit it.
+COPY --chmod=0644 apps/worker/managed-settings.json /etc/claude-code/managed-settings.json
 COPY --from=pruned --chown=1000:1000 /app /app
 # Each installed runtime checks its engine and puts it on PATH (for Claude,
 # `claude`, resolved the way the runtime does at run time), so the build fails
