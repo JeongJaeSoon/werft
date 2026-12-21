@@ -47,6 +47,11 @@ const CONNECT = "https://console.example/settings/slack";
 
 type Proposal = StartableTaskProposal & { expired: boolean };
 
+/** The repositories the agent may use. */
+const usable = [
+  { id: "sandbox", repo: { owner: "acme", name: "werft-sandbox" } },
+];
+
 let proposal: Proposal;
 let place: ProposalPressPlace | null;
 let judgment: ProposalPresserJudgment;
@@ -159,6 +164,11 @@ const run = (input = press(), words?: ProposalStarterWords) =>
         async open(caller, link, opening) {
           opened.push({ caller, opening });
           if (openError !== null) throw openError;
+          // As a session start: a repository is known by its id alone.
+          const named = opening.repositoryId;
+          if (named !== undefined && !usable.some(({ id }) => id === named)) {
+            throw new SessionServiceError("GITHUB_REFUSED", "not the agent's");
+          }
           const sessionId = crypto.randomUUID();
           link.sessionId = sessionId;
           return sessionId;
@@ -176,6 +186,7 @@ const run = (input = press(), words?: ProposalStarterWords) =>
           return spawn;
         },
       },
+      repositoriesOf: async () => usable,
       placeOf: async () => place,
       judgePresser: async () => judgment,
       async tellPresser(_press, notice) {
@@ -322,6 +333,17 @@ describe("a press of a proposal's [Start]", () => {
     expect(recorded).toEqual([proposal.startedSessionId as string]);
     expect(told).toEqual([]);
   });
+
+  test.each(["sandbox", "acme/werft-sandbox", "werft-sandbox"])(
+    "a draft naming a repository the agent may use opens the task on its id: %s",
+    async (named) => {
+      proposal.draft.repository = named;
+      expect(await run()).toBe("started");
+      expect(opened[0]?.opening.repositoryId).toBe("sandbox");
+      expect(told).toEqual([]);
+      expect(recorded).toHaveLength(1);
+    },
+  );
 
   test("a private channel's task is its members'", async () => {
     proposal.shareScope = "private_channel";
