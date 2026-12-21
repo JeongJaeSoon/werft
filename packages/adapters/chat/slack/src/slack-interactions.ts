@@ -77,6 +77,7 @@ import {
 } from "./slack-events-service.ts";
 import type { SlackInboxLogger } from "./slack-inbox.ts";
 import {
+  routineUrl,
   sessionUrl,
   slackAiLabelSuffix,
   slackOutboxGuard,
@@ -206,6 +207,7 @@ export const ROUTINE_PAUSE_NOTICES: Record<
   RoutinePauseResult,
   SlackNoticeMessage
 > = {
+  run_over: "routinePauseRunOver",
   paused: "routinePaused",
   already_paused: "routineAlreadyPaused",
   deleted: "routineDeleted",
@@ -947,7 +949,14 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
         failedQuietly(pressed, error);
         result = "unavailable";
       }
-      await notice(pressed, ROUTINE_PAUSE_NOTICES[result]);
+      // Only a routine that is still there has a page to turn it back on.
+      await tell(
+        pressed,
+        SLACK_NOTICE_MESSAGES[pressed.locale][ROUTINE_PAUSE_NOTICES[result]],
+        result === "paused" || result === "already_paused"
+          ? routineUrl(new URL(deps.connectUrl).origin, agentId, routineId)
+          : undefined,
+      );
       handled(agentId, ok(`routine:${result}`));
     });
     return ok("accepted");

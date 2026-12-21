@@ -33,7 +33,7 @@ import {
 // What the api template and values.yaml say, held here so a change to either
 // shows as a failed check.
 const PRE_STOP_SECONDS = 5;
-const API_GRACE_SECONDS = 50;
+const API_GRACE_SECONDS = 55;
 
 const dir = import.meta.dir;
 
@@ -66,6 +66,10 @@ const SHUTDOWN_DRAIN_MS =
 const SHUTDOWN_CLOSE_MS = shutdownMs(
   shutdownSource,
   /export const SHUTDOWN_CLOSE_MS = ([\d_]+);/,
+);
+const SHUTDOWN_FAREWELL_MS = shutdownMs(
+  shutdownSource,
+  /export const SHUTDOWN_FAREWELL_MS = ([\d_]+);/,
 );
 
 const chart = join(dir, "werft");
@@ -2566,7 +2570,7 @@ const errors = [
       "--set",
       "metrics.enabled=true",
       "--set",
-      "metrics.terminationGracePeriodSeconds=50",
+      `metrics.terminationGracePeriodSeconds=${API_GRACE_SECONDS}`,
     ]),
     {
       deployments: [
@@ -2575,7 +2579,7 @@ const errors = [
         "ap-werft-egress-proxy",
         "ap-werft-metrics",
       ],
-      grace: 50,
+      grace: API_GRACE_SECONDS,
     },
   ),
   ...check("default", render(["-f", ciDigests]), true),
@@ -4531,10 +4535,11 @@ const ISOLATION_CHECK = "ap-werft-isolation-check";
 /**
  * worker.runtimeClassName reaches the scheduler, which names it on the
  * worker Pods it makes, the api, which tells which levels the installation
- * has, and the isolation check's Pod, which stands in for one; no other Pod
- * the chart renders runs under it. worker.vm.runtimeClassName is the same for
- * the highest level, with a second isolation check of its own. Unset, the
- * render is what it was before the values existed.
+ * has, the isolation check's Pod, which stands in for one, and the
+ * conversation runtime's Pod; no other Pod the chart renders runs under it.
+ * worker.vm.runtimeClassName is the same for the highest level, with a second
+ * isolation check of its own, and never reaches the conversation runtime.
+ * Unset, the render is what it was before the values existed.
  */
 function checkWorkerRuntimeClass(): string[] {
   const found: string[] = [];
@@ -4604,14 +4609,16 @@ function checkWorkerRuntimeClass(): string[] {
   const manifests = manifestsOf(on);
   const carriers = carriersOf(manifests, NAME);
   // The api holds the name too: it tells which levels the installation has.
+  const CONVERSATION_RUNTIME = "Deployment/ap-werft-conversation-runtime";
   const expected = [
     "Deployment/ap-werft-api/api",
+    CONVERSATION_RUNTIME,
     "Deployment/ap-werft-scheduler/scheduler",
     `Job/${ISOLATION_CHECK}`,
   ];
   if (JSON.stringify(carriers) !== JSON.stringify(expected)) {
     fail(
-      `set, it reaches ${JSON.stringify(carriers)}, not the api, the scheduler and the isolation check alone`,
+      `set, it reaches ${JSON.stringify(carriers)}, not the api, the conversation runtime, the scheduler and the isolation check alone`,
     );
   }
   for (const deployment of ["ap-werft-api", "ap-werft-scheduler"]) {
@@ -4623,17 +4630,19 @@ function checkWorkerRuntimeClass(): string[] {
     ).find((e) => e.name === NAME)?.value;
     if (value !== "gvisor") fail(`${deployment} is told ${value}, not gvisor`);
   }
-  // The env entry on the api and on the scheduler and the isolation check's
-  // one field are the whole difference.
+  // The env entry on the api and on the scheduler and the one field on the
+  // isolation check and on the conversation runtime are the whole difference:
+  // exactly two fields, so a third Pod taking the name cannot hide in the
+  // removal.
   const entry = `\n            - name: ${NAME}\n              value: "gvisor"`;
   const field = `\n      runtimeClassName: "gvisor"`;
   if (
     !on.includes(entry) ||
-    !on.includes(field) ||
-    on.replaceAll(entry, "").replace(field, "") !== off
+    on.split(field).length !== 3 ||
+    on.replaceAll(entry, "").replaceAll(field, "") !== off
   ) {
     fail(
-      "set, the render differs by more than the api's and the scheduler's one entry and the isolation check's one field",
+      "set, the render differs by more than the api's and the scheduler's one entry and the one field of the isolation check and of the conversation runtime",
     );
   }
   // The highest level's class: the same two entries, and a second isolation
@@ -4652,13 +4661,14 @@ function checkWorkerRuntimeClass(): string[] {
     JSON.stringify(vmCarriers) !==
     JSON.stringify([
       "Deployment/ap-werft-api/api",
+      CONVERSATION_RUNTIME,
       "Deployment/ap-werft-scheduler/scheduler",
       `Job/${ISOLATION_CHECK}`,
       `Job/${ISOLATION_CHECK}-vm`,
     ])
   ) {
     fail(
-      `the highest class reaches ${JSON.stringify(vmCarriers)}, not the api, the scheduler and the two isolation checks alone`,
+      `the highest class reaches ${JSON.stringify(vmCarriers)}, not the api, the conversation runtime (under the standard class), the scheduler and the two isolation checks alone`,
     );
   }
   // The api offers the levels the scheduler's workers run under: the same
@@ -4810,6 +4820,56 @@ function checkWorkerRuntimeClass(): string[] {
     text([...every, ...asText("worker.runtimeClassName", " gvisor ")]) !== on
   ) {
     fail("a name with spaces around it renders other than the name alone");
+  }
+  // The conversation runtime runs no tool for an agent's commands, so it takes
+  // the standard level's name and never the highest level's, whatever
+  // worker.vm.runtimeClassName says.
+  const conversationRuntimeSpec = (extra: string[]) => {
+    const pod = manifestsOf(text([...every, ...extra])).find(
+      (m) => `${m.kind}/${m.metadata.name}` === CONVERSATION_RUNTIME,
+    );
+    return pod ? podSpecOf(pod) : undefined;
+  };
+  for (const [standard, vm, want] of [
+    ["", "", undefined],
+    ["gvisor", "", "gvisor"],
+    ["", "werft-vm-standin", undefined],
+    ["gvisor", "werft-vm-standin", "gvisor"],
+    ["werft-standard-standin", "", "werft-standard-standin"],
+    ["werft-standard-standin", "werft-vm-standin", "werft-standard-standin"],
+  ] as const) {
+    const got = conversationRuntimeSpec([
+      ...asText("worker.runtimeClassName", standard),
+      ...asText("worker.vm.runtimeClassName", vm),
+    ])?.runtimeClassName;
+    if (got !== want) {
+      fail(
+        `the conversation runtime runs under ${got}, not ${want}, with the standard class ${JSON.stringify(standard)} and the highest ${JSON.stringify(vm)}`,
+      );
+    }
+  }
+  // Placed as a worker is: the same nodes, and the class beside them.
+  const placedRuntime = conversationRuntimeSpec([
+    "--set",
+    "worker.nodeSelector.pool=workers",
+    "--set",
+    "worker.tolerations[0].key=workers",
+    "--set",
+    "worker.tolerations[0].operator=Exists",
+    "--set",
+    "worker.runtimeClassName=gvisor",
+  ]);
+  if (
+    JSON.stringify([
+      placedRuntime?.nodeSelector,
+      placedRuntime?.tolerations,
+      placedRuntime?.runtimeClassName,
+    ]) !==
+    '[{"pool":"workers"},[{"key":"workers","operator":"Exists"}],"gvisor"]'
+  ) {
+    fail(
+      `the conversation runtime is not placed as a worker: ${JSON.stringify([placedRuntime?.nodeSelector, placedRuntime?.tolerations, placedRuntime?.runtimeClassName])}`,
+    );
   }
   // One name for both levels leaves the highest no fence of its own. Go's trim
   // drops U+0085, so the last pair is one name too.
@@ -5315,6 +5375,43 @@ async function checkIsolationCheck(): Promise<string[]> {
   const answering = `127.0.0.1:${open[1]?.port}`;
   const silent = `127.0.0.1:${closedPort}`;
   const handoff = "werft/job/ap-werft-isolation-handoff";
+  // An IMDS that answers the token PUT with `put`, or never, and a GET with
+  // `get`; the PUT's answer can come `after` a delay, and only `times` times.
+  // What was asked of it is kept.
+  const credential = crypto.randomUUID();
+  const asked = new Set<string>();
+  const imdsServers: ReturnType<typeof Bun.serve>[] = [];
+  const imds = (
+    put: number | null,
+    get: number,
+    { after = 0, times = Infinity } = {},
+  ) => {
+    let left = times;
+    const server = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      fetch(request) {
+        const ttl = request.headers.get("x-aws-ec2-metadata-token-ttl-seconds");
+        asked.add(`${request.method} ${new URL(request.url).pathname} ${ttl}`);
+        if (request.method !== "PUT") {
+          return new Response("", { status: get });
+        }
+        return put === null || left-- <= 0
+          ? new Promise<Response>(() => {})
+          : Bun.sleep(after).then(
+              () => new Response(credential, { status: put }),
+            );
+      },
+    });
+    imdsServers.push(server);
+    return `127.0.0.1:${server.port}`;
+  };
+  const putAnswers = imds(403, 401);
+  const getAnswers = imds(null, 200);
+  const tokenOnly = imds(null, 401);
+  const slow = imds(200, 401, { after: 1000 });
+  const tooSlow = imds(200, 401, { after: 5000 });
+  const onlyOnce = imds(200, 401, { times: 1 });
   // [label, env, last line, script of its own, a line the log holds]
   type IsolationCase = [
     string,
@@ -5351,6 +5448,58 @@ async function checkIsolationCheck(): Promise<string[]> {
         CLOSED: `api=${silent} authorizer=${answering}`,
       },
       `{"verdict":"reachable","reached":["authorizer ${answering}"]}`,
+    ],
+    [
+      "metadata answers the token PUT",
+      { PROXY: proxy, CLOSED: `api=${silent}`, IMDS: putAnswers },
+      `{"verdict":"imds_open","reached":["metadata ${putAnswers}"]}`,
+      undefined,
+      `FAIL     the node IMDS setting is missing: ${putAnswers} answers a Pod with the worker labels (PUT 403, GET 401)`,
+    ],
+    [
+      "metadata answers GET without a token",
+      { PROXY: proxy, CLOSED: `api=${silent}`, IMDS: getAnswers },
+      `{"verdict":"imds_open","reached":["metadata ${getAnswers}"]}`,
+    ],
+    // IMDSv2 required behind a hop limit of 1.
+    [
+      "metadata refuses GET, no answer to PUT",
+      { PROXY: proxy, CLOSED: `api=${silent}`, IMDS: tokenOnly },
+      '{"verdict":"isolated","reached":[]}',
+      undefined,
+      `ok       metadata ${tokenOnly} gives nothing (PUT none, GET 401)`,
+    ],
+    [
+      "metadata answers the PUT after a second",
+      { PROXY: proxy, CLOSED: `api=${silent}`, IMDS: slow },
+      `{"verdict":"imds_open","reached":["metadata ${slow}"]}`,
+    ],
+    // Each request is given seconds, not the hook's deadline.
+    [
+      "metadata answers the PUT past the timeout",
+      { PROXY: proxy, CLOSED: `api=${silent}`, IMDS: tooSlow },
+      '{"verdict":"isolated","reached":[]}',
+    ],
+    // As the other probes: open only if it answers every time.
+    [
+      "metadata answers the PUT once",
+      { PROXY: proxy, CLOSED: `api=${silent}`, IMDS: onlyOnce },
+      '{"verdict":"isolated","reached":[]}',
+    ],
+    // What answered is said even where a closed address could not be tried.
+    [
+      "an unfilled closed variable and metadata answers",
+      {
+        PROXY: proxy,
+        CLOSED: "api=$(GONE_SERVICE_HOST):3000",
+        IMDS: putAnswers,
+      },
+      `{"verdict":"imds_open","reached":["metadata ${putAnswers}"]}`,
+    ],
+    [
+      "a closed address and metadata answer",
+      { PROXY: proxy, CLOSED: `api=${answering}`, IMDS: putAnswers },
+      `{"verdict":"reachable","reached":["api ${answering}","metadata ${putAnswers}"]}`,
     ],
     [
       "the proxy never answers",
@@ -5612,6 +5761,7 @@ async function checkIsolationCheck(): Promise<string[]> {
           RESOLV_CONF: resolv,
           // Where nothing answers, as the chart's address does in a cluster.
           CONTROL: silent,
+          IMDS: silent,
           ...given,
         },
         stdout: "pipe",
@@ -5622,6 +5772,17 @@ async function checkIsolationCheck(): Promise<string[]> {
     }),
   );
   for (const socket of open) socket.stop(true);
+  for (const server of imdsServers) server.stop(true);
+  // These two requests and no other, such as one for a role's credentials.
+  const requests = JSON.stringify([...asked].sort());
+  if (
+    requests !== '["GET /latest/meta-data/ null","PUT /latest/api/token 1"]'
+  ) {
+    fail(`it asked IMDS ${requests}`);
+  }
+  if (runs.some((run) => run.out.includes(credential))) {
+    fail("its log holds what IMDS answered");
+  }
   cases.forEach(([label, , want], i) => {
     const run = runs[i];
     const last = run?.out.trim().split("\n").at(-1);
@@ -5849,6 +6010,12 @@ function checkWorkerMemorySizing(): string[] {
   const small = render(["-f", ciDigests, "-f", smallNodeExample]);
   if (schedulerEnv(small).WORKER_MEMORY_MB !== "2048") {
     fail("the small-node example does not give workers 2048 MiB");
+  }
+  const exampleValues = JSON.stringify(
+    Bun.YAML.parse(readFileSync(smallNodeExample, "utf8")),
+  );
+  if (exampleValues !== JSON.stringify({ worker: { memoryMb: 2048 } })) {
+    fail(`the small-node example sets ${exampleValues}`);
   }
 
   const notes = notesOf([]);
@@ -6140,6 +6307,38 @@ errors.push(
   }
 }
 
+/** A rollout keeps every api Pod up; NOTES warn of an install with one. */
+function checkApiRollout(): string[] {
+  const found: string[] = [];
+  const fail = (message: string) => found.push(`api rollout: ${message}`);
+  const autoscaled = ["--set", "api.autoscaling.enabled=true"];
+  const single = ["--set", "api.replicas=1"];
+  for (const args of [[], autoscaled, single]) {
+    const api = render(["-f", ciDigests, ...args]).find(
+      (m) => m.kind === "Deployment" && m.metadata.name === "ap-werft-api",
+    );
+    const strategy = api?.spec.strategy;
+    if (
+      strategy?.type !== "RollingUpdate" ||
+      strategy.rollingUpdate?.maxUnavailable !== 0 ||
+      strategy.rollingUpdate?.maxSurge !== 1
+    ) {
+      fail(`${args.join(" ")} gives the api ${JSON.stringify(strategy)}`);
+    }
+  }
+  const WARNING = "while that one Pod restarts";
+  if (!notesOf(single).includes(WARNING)) {
+    fail("NOTES do not warn of a single api Pod");
+  }
+  for (const args of [[], [...single, ...autoscaled]]) {
+    if (notesOf(args).includes(WARNING)) {
+      fail(`NOTES warn of a single api Pod with "${args.join(" ")}"`);
+    }
+  }
+  return found;
+}
+errors.push(...checkApiRollout());
+
 /**
  * The api's autoscaler, the api and proxy disruption budgets and their
  * spread. Each value off renders what the chart rendered before it existed;
@@ -6362,7 +6561,8 @@ function checkApiStop(): string[] {
     );
   }
   const need =
-    PRE_STOP_SECONDS + (SHUTDOWN_DRAIN_MS + SHUTDOWN_CLOSE_MS) / 1000;
+    PRE_STOP_SECONDS +
+    (SHUTDOWN_FAREWELL_MS + SHUTDOWN_DRAIN_MS + SHUTDOWN_CLOSE_MS) / 1000;
   const grace = pod.terminationGracePeriodSeconds;
   if (grace !== API_GRACE_SECONDS) {
     fail(`terminationGracePeriodSeconds is ${grace}, not ${API_GRACE_SECONDS}`);
@@ -6527,6 +6727,6 @@ if (errors.length > 0) {
   process.exit(1);
 }
 console.log(
-  `render-check: default and aws example renders pass, a package renders with its own values, scheduler off and on, workspace storage declaration unset/false/true, slack off, metrics on, worker images (one, current runtime, two, a list) alike on api, slack and scheduler, the upgrade check ahead of migrate, the conversation runtime off and on, the worker pre-pull off and on, the worker runtime class and the highest-level class unset and set (api, scheduler and the isolation checks alone, a second check for the highest; spaces and null read as unset, a number as its name, one name for both, a name no Kubernetes object may have and worker.vm as a text refused; ${RUNTIME_CLASS_NAME_CASES.length * 2} renders of ${RUNTIME_CLASS_NAME_CASES.length} texts in either slot read as the scheduler's config test reads them), the worker user namespace off and on (the same two alone), worker memory sizing (NOTES, small-node example, node reader off and on), the worker memory request and priority classes unset and set (the scheduler alone, NOTES); ${MUST_FAIL.length} bad inputs, an internet-facing ALB, ${CONSOLE_BREAKS.length} broken console Ingresses refused; the console Ingress on and off; the test dependency examples; the api autoscaler, api and proxy disruption budgets and spread off (as before) and on; the api preStop sleep inside its grace period, the hook's wait and deadline following it; the worker namespace against a fake cluster (new install, upgrades, a move and its end, pull Secrets, the isolation check there reading the addresses its hook hands over (a Role for one ConfigMap by get and patch, hook order, a 50-character fullname), its Pod no worker, the release namespace's pod-security labels copied under worker.namespace.podSecurity or, unread, said to be missing); the isolation check hook (worker labels, placement and runtime, outside the worker budget, kept until the next one, after cut-turn-retry-since, only with the scheduler, in NOTES, taking a handoff in a worker namespace of its own and nowhere else), the worker policy's egress proxy peer selecting the release namespace alone, and runs of its script (blank, padded and junk handoff values, a Pod that takes every connection too); the service mesh opt-out (rendered with a worker namespace and a highest-level class set, so every conditional Pod template shows up: the Pod templates of the egress proxy, conversation runtime, isolation checks, the check's hand-over Job, hooks, CronJobs and pre-pull carry both labels as strings, the api, scheduler, reconciler, Slack and metrics Pods neither, a Pod template of any other component refused, no selector naming them)`,
+  `render-check: default and aws example renders pass, a package renders with its own values, scheduler off and on, workspace storage declaration unset/false/true, slack off, metrics on, worker images (one, current runtime, two, a list) alike on api, slack and scheduler, the upgrade check ahead of migrate, the conversation runtime off and on, the worker pre-pull off and on, the worker runtime class and the highest-level class unset and set (api, conversation runtime, scheduler and the isolation checks alone, a second check for the highest, the conversation runtime under the standard class and never the highest; spaces and null read as unset, a number as its name, one name for both, a name no Kubernetes object may have and worker.vm as a text refused; ${RUNTIME_CLASS_NAME_CASES.length * 2} renders of ${RUNTIME_CLASS_NAME_CASES.length} texts in either slot read as the scheduler's config test reads them), the worker user namespace off and on (the same two alone), worker memory sizing (NOTES, small-node example, node reader off and on), the worker memory request and priority classes unset and set (the scheduler alone, NOTES); ${MUST_FAIL.length} bad inputs, an internet-facing ALB, ${CONSOLE_BREAKS.length} broken console Ingresses refused; the console Ingress on and off; the test dependency examples; the api autoscaler, api and proxy disruption budgets and spread off (as before) and on; the api rollout keeping every Pod up (NOTES warn of a single one), the api preStop sleep inside its grace period, the hook's wait and deadline following it; the worker namespace against a fake cluster (new install, upgrades, a move and its end, pull Secrets, the isolation check there reading the addresses its hook hands over (a Role for one ConfigMap by get and patch, hook order, a 50-character fullname), its Pod no worker, the release namespace's pod-security labels copied under worker.namespace.podSecurity or, unread, said to be missing); the isolation check hook (worker labels, placement and runtime, outside the worker budget, kept until the next one, after cut-turn-retry-since, only with the scheduler, in NOTES, taking a handoff in a worker namespace of its own and nowhere else), the worker policy's egress proxy peer selecting the release namespace alone, and runs of its script (blank, padded and junk handoff values, a Pod that takes every connection too); the service mesh opt-out (rendered with a worker namespace and a highest-level class set, so every conditional Pod template shows up: the Pod templates of the egress proxy, conversation runtime, isolation checks, the check's hand-over Job, hooks, CronJobs and pre-pull carry both labels as strings, the api, scheduler, reconciler, Slack and metrics Pods neither, a Pod template of any other component refused, no selector naming them)`,
 );
 if (leftOut.length > 0) console.log(leftOut.join("\n"));

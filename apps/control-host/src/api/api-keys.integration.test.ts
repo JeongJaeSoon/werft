@@ -1,14 +1,13 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import {
+  activateAgentResponseSchema,
   apiErrorResponseSchema,
   bootstrapResponseSchema,
-  CSRF_HEADER_NAME,
-  CSRF_HEADER_VALUE,
   createAgentReleaseResponseSchema,
   createApiKeyResponseSchema,
   createSessionResponseSchema,
-  listAgentsResponseSchema,
   listApiKeysResponseSchema,
+  listUsableAgentsResponseSchema,
 } from "@werft-ai/contracts";
 import * as schema from "@werft-ai/db";
 import {
@@ -20,19 +19,14 @@ import {
   createPostgresAgentStore,
   createPostgresCredentialBindingStore,
   createPostgresDecisionLog,
-  createPostgresSessionControl,
-  createPostgresSessionReader,
   createPostgresSessionShareStore,
-  createPostgresSessionUnitOfWork,
   createPostgresWorkspaceKeyStore,
-  DatabaseIdentityStore,
   memberships,
   newSessionGitHubReaders,
   receipts,
   sessions,
   users,
 } from "@werft-ai/db";
-import { MemoryLogSink, StructuredLogger } from "@werft-ai/observability";
 import {
   createAgentService,
   createApiKeyService,
@@ -45,24 +39,23 @@ import { and, eq, sql } from "drizzle-orm";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
 import {
-  TEST_CONNECTION_ID,
-  TEST_RUNTIMES,
-  testCatalog,
-} from "../testing/catalog.ts";
+  asCookie,
+  bearer,
+  litellmCatalog,
+  REVIEWER_CARD,
+  sessionDeps,
+  type TestApiSend,
+  testApiApp,
+} from "../testing/api-app.ts";
+import { TEST_CONNECTION_ID, TEST_RUNTIMES } from "../testing/catalog.ts";
 import { liveSetupToken } from "../testing/setup-link.ts";
-import { createApiApp } from "./app.ts";
 import {
   DatabaseApiKeyStore,
   generateApiKey,
   hashApiKey,
   issueApiKey,
 } from "./keys.ts";
-import { PasswordChecks } from "./password-checks.ts";
 import { registerApiKeyRoutes } from "./routes/access-control/api-keys.ts";
-import {
-  registerAuthRoutes,
-  registerPublicAuthRoutes,
-} from "./routes/access-control/auth.ts";
 import { registerAgentRoutes } from "./routes/agents/agents.ts";
 import { registerReceiptRoutes } from "./routes/sessions/receipts.ts";
 import { registerSessionRoutes } from "./routes/sessions/sessions.ts";
@@ -71,33 +64,8 @@ const integration = process.env.QUEUE_DATABASE_URL ? describe : describe.skip;
 
 const PASSWORD = "an adequately long password";
 
-const catalog: SessionCatalog = testCatalog({
-  provider: {
-    kind: "litellm",
-    endpoint: "https://litellm.invalid",
-    auth: {
-      kind: "api_key",
-      value: "catalog-provider-key",
-      ref: { stored: "connection:test-connection" },
-    },
-  },
-  repositories: {
-    "sample-app": {
-      url: "https://example.invalid/app.git",
-      branch: "main",
-      auth: { kind: "github_app", registered: true } as const,
-    },
-  },
-});
-
-const card = {
-  role: "리뷰어",
-  instructions: "변경을 읽고 위험을 요약한다.",
-  language: "ko" as const,
-  model: "claude-sonnet-5",
-  capabilities: { tools: ["Read"], mcp: null, forbidden: [] },
-  rules: [],
-};
+const catalog: SessionCatalog = litellmCatalog();
+const card = REVIEWER_CARD;
 
 // Design 4.1 scenario d over HTTP: who may issue which key, and what each
 // key then reaches.
@@ -105,94 +73,58 @@ integration("API keys by authority over HTTP on PostgreSQL", () => {
   let database: TempDatabase;
   let pool: Pool;
   let db: NodePgDatabase<typeof schema>;
-  let app: ReturnType<typeof createApiApp>;
+  let send: TestApiSend;
 
   beforeAll(async () => {
     database = await createTempDatabase({ prefix: "api_keys_api" });
     pool = new Pool({ connectionString: database.url, max: 8 });
     db = drizzle(pool, { schema });
-    const identity = new DatabaseIdentityStore(db);
-    const logger = new StructuredLogger({ sinks: [new MemoryLogSink()] });
-    const auth = {
-      identity,
-      passwords: new PasswordChecks(),
-      logger,
-    };
-    const credentials = createPostgresCredentialBindingStore(db);
-    const authorization = createAuthorizationPolicy({
-      identity: createDatabaseIdentityReader(db),
-      agents: createDatabaseAgentAuthority(db),
-      credentials,
-      decisions: createPostgresDecisionLog(db),
-      sessions: createPostgresSessionShareStore(db),
-    });
-    const agents = createAgentService({
-      authorization,
-      store: createPostgresAgentStore(db),
-      catalog,
-      credentials,
-      keys: createPostgresWorkspaceKeyStore(db),
-      runtimes: TEST_RUNTIMES,
-    });
-    const service = createSessionService({
-      place: { observe: async () => {} },
-      limits: {
-        storageLimitBytes: 1e15,
-        sessionCostLimitUsd: 1_000,
-        sessionTokenLimit: null,
-      },
-      authorization,
-      inputs: createPostgresSessionUnitOfWork(db),
-      controls: createPostgresSessionControl(db),
-      reader: createPostgresSessionReader(db),
-      catalog,
-      releases: { ...agents, ...newSessionGitHubReaders(db) },
-      credentials,
-    });
-    const keys = createApiKeyService({
-      authorization,
-      store: createPostgresWorkspaceKeyStore(db),
-      mint: () => {
-        const secret = generateApiKey();
-        return { secret, hash: hashApiKey(secret) };
-      },
-    });
-    app = createApiApp({
-      logger,
-      keyStore: new DatabaseApiKeyStore(db),
-      identity,
-      authorization,
-      registerPublicRoutes: (router) => registerPublicAuthRoutes(router, auth),
-      registerRoutes: (router) => {
-        registerAuthRoutes(router, auth);
-        registerSessionRoutes(router, service);
-        registerReceiptRoutes(router, service);
-        registerAgentRoutes(router, agents);
-        registerApiKeyRoutes(router, keys);
-      },
-    });
+    ({ send } = testApiApp(db, ({ db }) => {
+      const credentials = createPostgresCredentialBindingStore(db);
+      const authorization = createAuthorizationPolicy({
+        identity: createDatabaseIdentityReader(db),
+        agents: createDatabaseAgentAuthority(db),
+        credentials,
+        decisions: createPostgresDecisionLog(db),
+        sessions: createPostgresSessionShareStore(db),
+      });
+      const agents = createAgentService({
+        authorization,
+        store: createPostgresAgentStore(db),
+        catalog,
+        credentials,
+        runtimes: TEST_RUNTIMES,
+      });
+      const service = createSessionService({
+        ...sessionDeps(db),
+        authorization,
+        catalog,
+        releases: { ...agents, ...newSessionGitHubReaders(db) },
+        credentials,
+      });
+      const keys = createApiKeyService({
+        authorization,
+        store: createPostgresWorkspaceKeyStore(db),
+        mint: () => {
+          const secret = generateApiKey();
+          return { secret, hash: hashApiKey(secret) };
+        },
+      });
+      return {
+        authorization,
+        routes: (router) => {
+          registerSessionRoutes(router, service);
+          registerReceiptRoutes(router, service);
+          registerAgentRoutes(router, agents);
+          registerApiKeyRoutes(router, keys);
+        },
+      };
+    }));
   }, 60_000);
 
   afterAll(async () => {
     await pool?.end();
     await database?.drop();
-  });
-
-  const send = (
-    method: string,
-    path: string,
-    headers: HeadersInit,
-    body?: unknown,
-  ) =>
-    app.request(path, {
-      method,
-      headers: { "Content-Type": "application/json", ...headers },
-      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-    });
-  const bearer = (secret: string) => ({ Authorization: `Bearer ${secret}` });
-  const asCookie = (cookie: string) => ({
-    Cookie: cookie,
-    [CSRF_HEADER_NAME]: CSRF_HEADER_VALUE,
   });
   async function errorOf(response: Response) {
     return apiErrorResponseSchema.parse(await response.json()).error;
@@ -206,6 +138,7 @@ integration("API keys by authority over HTTP on PostgreSQL", () => {
     other: "",
   };
   let memberId = "";
+  let settingsReceiptId = "";
   const releases: Record<"mine" | "owners", string> = { mine: "", owners: "" };
   const agentIds: Record<"mine" | "owners", string> = { mine: "", owners: "" };
 
@@ -293,7 +226,10 @@ integration("API keys by authority over HTTP on PostgreSQL", () => {
       { release_id: release.id, expected_revision: -1 },
     );
     expect(activated.status).toBe(200);
-    return { agentId: detail.agent.id, releaseId: release.id };
+    const { receipt_id } = activateAgentResponseSchema.parse(
+      await activated.json(),
+    );
+    return { agentId: detail.agent.id, releaseId: release.id, receipt_id };
   }
 
   async function issue(headers: HeadersInit, body: unknown) {
@@ -395,6 +331,7 @@ integration("API keys by authority over HTTP on PostgreSQL", () => {
     agentIds.owners = owners.agentId;
     releases.mine = mine.releaseId;
     releases.owners = owners.releaseId;
+    settingsReceiptId = owners.receipt_id ?? "";
     // Whoever makes an agent administers it.
     expect(
       await db
@@ -537,6 +474,24 @@ integration("API keys by authority over HTTP on PostgreSQL", () => {
     }
   });
 
+  test("an admin's personal key reads no receipt on an agent's settings; the admin's cookie does", async () => {
+    const issued = await issue(asCookie(cookies.admin), {
+      kind: "personal",
+      scopes: ["sessions:read"],
+    });
+    const adminsKey = createApiKeyResponseSchema.parse(
+      await issued.json(),
+    ).secret;
+    const path = `/v1/receipts/${settingsReceiptId}`;
+    const refused = await send("GET", path, bearer(adminsKey));
+    expect(refused.status).toBe(403);
+    expect(await errorOf(refused)).toMatchObject({
+      code: "FORBIDDEN",
+      details: { reason_code: "role" },
+    });
+    expect((await send("GET", path, asCookie(cookies.admin))).status).toBe(200);
+  });
+
   test("no key renames a session, even the one its person made; the person's cookie does", async () => {
     const made = await createSession(asCookie(cookies.member), releases.mine);
     expect(made.status).toBe(201);
@@ -585,10 +540,10 @@ integration("API keys by authority over HTTP on PostgreSQL", () => {
     );
     expect(activated.status).toBe(200);
 
-    const listed = await send("GET", "/v1/agents?limit=50", bearer(agentKey));
+    const listed = await send("GET", "/v1/usable-agents", bearer(agentKey));
     expect(listed.status).toBe(200);
-    const page = listAgentsResponseSchema.parse(await listed.json());
-    expect(page.next_cursor).toBeNull();
+    const page = listUsableAgentsResponseSchema.parse(await listed.json());
+    expect(page.next_cursor).toBeUndefined();
     expect(
       page.items.map(({ id, active_release_id }) => ({
         id,
@@ -622,13 +577,12 @@ integration("API keys by authority over HTTP on PostgreSQL", () => {
       ).json(),
     ).secret;
     for (const [headers, path, reason] of [
-      // What a card shows an admin is not the key's to read.
-      [bearer(agentKey), "/v1/agents?include=summary", undefined],
       // The scope check refuses it before the service reads anything.
-      [bearer(readOnly), "/v1/agents", undefined],
-      [bearer(personalKey), "/v1/agents", undefined],
-      [bearer(agentKey), "/v1/agents/counts", undefined],
-      // A person's route: the /v1 middleware refuses a key before the service.
+      [bearer(readOnly), "/v1/usable-agents", undefined],
+      // A person's routes: the /v1 middleware refuses a key before the service.
+      [bearer(agentKey), "/v1/agents", "web_session_required"],
+      [bearer(personalKey), "/v1/agents", "web_session_required"],
+      [bearer(agentKey), "/v1/agents/counts", "web_session_required"],
       [bearer(agentKey), `/v1/agents/${agentIds.mine}`, "web_session_required"],
     ] as const) {
       const refused = await send("GET", path, headers);

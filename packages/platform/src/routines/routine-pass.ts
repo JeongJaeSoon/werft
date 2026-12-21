@@ -1,6 +1,7 @@
 import {
   type AuthorizationSubject,
   formatSurfaceRef,
+  type RoutineRunOutcome,
   type RoutineSkipReason,
   SCHEDULED_TURN_GRACE_MS,
   type SurfaceCeiling,
@@ -16,6 +17,7 @@ import {
   threadWorkTarget,
 } from "../conversations/index.ts";
 import { InstallationConfigUnavailableError } from "../limits/index.ts";
+import type { ChannelMemberCheckable } from "../surface/ports/channel-member-checkable.ts";
 import type { SessionLinkRecord } from "../surface/ports/session-link-store.ts";
 import type {
   ClaimedRoutine,
@@ -50,7 +52,6 @@ export type RoutineRunBlock = Extract<
   | "agent_stopped"
   | "no_agent_admin"
   | "place_unreachable"
-  | "membership_unconfirmed"
   | "thread_work_stopped"
   | "budget_refused"
 >;
@@ -123,6 +124,17 @@ export function routineRunEnd(
   return last === "failed" || last === "cancelled" ? "failed" : "open";
 }
 
+/**
+ * What a run's line says once the run is over: one that failed because its
+ * last turn was cancelled was stopped.
+ */
+export function routineRunOutcome(
+  state: "ended" | "failed" | "skipped",
+  lastTurn?: TurnStatus,
+): RoutineRunOutcome {
+  return state === "failed" && lastTurn === "cancelled" ? "stopped" : state;
+}
+
 /** The first line of every run's input, before the routine's own words. */
 export const ROUTINE_RUN_FIRST_LINE =
   "This is a scheduled run of a routine. No one is watching it right now: do what you can without asking, and leave the result in this thread.";
@@ -136,7 +148,7 @@ const SKIP_WORDS = {
   place_unreachable: "the channel could not be reached",
   membership_unconfirmed: "Slack could not say who was in the channel",
   thread_work_stopped: "the work in the thread was stopped",
-  budget_refused: "the team budget took no more",
+  budget_refused: "the agent's budget took no more of its own work",
 } as const satisfies Record<RoutineSkipReason, string>;
 
 /**
@@ -222,14 +234,21 @@ export type RoutinePassDeps = {
     ts: string,
   ): Promise<void>;
   /**
+   * Takes [Pause] off the line of a run that is over and says how it came
+   * out; nothing for a run whose line never went up.
+   */
+  closeNotice(runId: string, outcome: RoutineRunOutcome): Promise<void>;
+  /** Asked once of a routine not asked for its maker when it was turned on. */
+  members: Pick<ChannelMemberCheckable, "answerMembership">;
+  /**
    * One line where the routine's runs go, written once per run that paused
-   * it for misses in a row: it stopped itself, and who should know. A run
-   * whose thread could not be reached leaves it at the top of the channel.
+   * it: it stopped itself, why, and who should know. One whose thread could
+   * not be reached leaves it at the top of the channel.
    */
   pausedMissed(
     routine: RoutineRecord,
     run: RoutineRunRecord,
-    threadGone?: boolean,
+    cause?: "thread_gone" | "maker_unseen",
   ): Promise<void>;
   /** The run's turns in its thread's line. */
   turns: RoutineRunTurns;
@@ -330,15 +349,47 @@ export async function runRoutinePass(
   const paused = async (
     routine: RoutineRecord | null,
     run: RoutineRunRecord,
-    threadGone = false,
+    cause?: "thread_gone" | "maker_unseen",
   ) => {
     if (routine === null) return;
-    deps.logger.info("Routine paused for misses in a row", {
-      routine_id: routine.id,
-      run_id: run.id,
-      misses: routine.consecutiveMisses,
-    });
-    await deps.pausedMissed(routine, run, threadGone);
+    deps.logger.info(
+      cause === "maker_unseen"
+        ? "Routine paused: its maker is not seen in the private channel"
+        : "Routine paused for misses in a row",
+      {
+        routine_id: routine.id,
+        run_id: run.id,
+        misses: routine.consecutiveMisses,
+      },
+    );
+    await deps.pausedMissed(routine, run, cause);
+  };
+  // A routine turned on before its maker was asked for is asked at its next
+  // run time. What cannot be told stops it.
+  const makerOf = async (routine: RoutineRecord, place: RoutineRunPlace) => {
+    if (routine.makerChecked) return undefined;
+    if (place.channelKind !== "private_channel") return "in";
+    const answer =
+      routine.createdByUserId === null
+        ? "not_member"
+        : await deps.members.answerMembership({
+            workspaceId: routine.workspaceId,
+            agentId: routine.agentId,
+            channelId: routine.channelId,
+            userId: routine.createdByUserId,
+          });
+    return answer === "member" ? "in" : "unseen";
+  };
+  // The run is over whether or not Slack takes the edit.
+  const closeNotice = async (runId: string, outcome: RoutineRunOutcome) => {
+    try {
+      await deps.closeNotice(runId, outcome);
+    } catch (error) {
+      deps.logger.warn("Routine run's line not closed", {
+        run_id: runId,
+        error: error instanceof Error ? error.message : "error",
+      });
+    }
   };
   // `why` is logged; the run keeps `reason`, a value its API answers with.
   const fail = async (
@@ -354,6 +405,7 @@ export async function runRoutinePass(
       reason: why,
       run_reason: reason,
     });
+    await closeNotice(run.id, routineRunOutcome("failed"));
     // The ended row: where the pause line goes reads the run's reason.
     await paused(finished.stopped, finished.run);
   };
@@ -378,10 +430,13 @@ export async function runRoutinePass(
     if (now() >= options.deadline) return result;
     try {
       const read = await deps.placeOf(routine);
+      const maker =
+        read.block === null ? await makerOf(routine, read.place) : undefined;
       const gone = read.block === null && (await threadGone(routine));
-      const block = gone ? "place_unreachable" : read.block;
+      const block =
+        gone || maker === "unseen" ? "place_unreachable" : read.block;
       const claim = await deps.store.claim(
-        (claimed) => routineRunDecision(claimed, block),
+        (claimed) => ({ ...routineRunDecision(claimed, block), maker }),
         { routineId: routine.id },
       );
       if (claim?.run == null) continue;
@@ -392,7 +447,15 @@ export async function runRoutinePass(
           run_id: claim.run.id,
           reason: claim.run.reason,
         });
-        await paused(claim.stopped ? claim.routine : null, claim.run, gone);
+        await paused(
+          claim.stopped ? claim.routine : null,
+          claim.run,
+          maker === "unseen"
+            ? "maker_unseen"
+            : gone
+              ? "thread_gone"
+              : undefined,
+        );
       } else {
         result.opened += 1;
       }
@@ -416,9 +479,6 @@ export async function runRoutinePass(
     // Stopped or deleted since the run opened: its session would be refused.
     if (routine.state !== "on") return failOpen(`routine_${routine.state}`);
     const read = await deps.placeOf(routine);
-    // A Slack that may answer later is asked again by the next pass: a
-    // failed run would count against the routine.
-    if (read.block === "membership_unconfirmed") return;
     if (read.block !== null) return failOpen(read.block, read.block);
     const { place } = read;
     const notice = await deps.notice(open, place);
@@ -454,6 +514,7 @@ export async function runRoutinePass(
         run_id: run.id,
         reason: "server_down",
       });
+      await closeNotice(run.id, routineRunOutcome("skipped"));
     };
     let next = routineRunNext(
       last,
@@ -659,6 +720,7 @@ export async function runRoutinePass(
                   : "failed",
               );
         result[end] += 1;
+        await closeNotice(run.id, routineRunOutcome(end, open.turns.at(-1)));
         await paused(stopped, run);
       } catch (error) {
         // The run stays open for a pass that can read the settings.

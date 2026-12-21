@@ -182,7 +182,7 @@ egressProxy:
 ```
 
 - **api の自動スケール**（`api.autoscaling`）: api Pod の平均 CPU 使用量が `api.resources.requests.cpu`（既定 `250m`）の `targetCPUUtilizationPercentage`% を超えると `maxReplicas` まで増やし、下がると `minReplicas` まで減らします。クラスタに metrics API（metrics-server）が必要です。オンにすると Deployment に `replicas` を書かず HPA が数を決めるため、`api.replicas` は読みません。オンにする最初のアップグレードで api が一時的に 1 個まで減り、HPA が `minReplicas` に戻すことがあるので、空いている時間にオンにします。既定の目標 70% は測定値ではありません。運用中の api CPU を見て調整します。
-- **api の停止待ち**: chart の api Pod は停止シグナルを受けると `preStop` で 5 秒待ってから止まり、`terminationGracePeriodSeconds` は `50` です。Pod が Service から外れる前に届いた接続が、閉じた listener に当たって失敗しないようにするための間です。HPA は縮小のたびに api Pod を落とすので、`api.autoscaling` はこの `preStop` を持つ chart でだけオンにします。`api.terminationGracePeriodSeconds` を自分で決める場合は `50` を下回らないようにします。
+- **api の停止待ち**: chart の api Pod は停止シグナルを受けると `preStop` で 5 秒待ってから止まり、`terminationGracePeriodSeconds` は `55` です。Pod が Service から外れる前に届いた接続が、閉じた listener に当たって失敗しないようにするための間です。HPA は縮小のたびに api Pod を落とすので、`api.autoscaling` はこの `preStop` を持つ chart でだけオンにします。`api.terminationGracePeriodSeconds` を自分で決める場合は `55` を下回らないようにします。
 - **DB 接続**: api Pod 1 個は DB 接続を最大 15 個開きます。`maxReplicas` が `2` より大きい場合は、増える Pod 数 × 15 を [DB 接続の契約](/run-server/self-hosting/reference/database)の合計に足して `max_connections` と比べます。`maxReplicas: 4` なら 30 個増えます。
 - **PDB**（`podDisruptionBudget`）: ノードの退避（`kubectl drain`）や cluster autoscaler のノード縮小が一度に追い出す Pod を `maxUnavailable` 個（1 以上の整数）までにします。rollout と HPA の縮小は制限しません。egress proxy Pod は停止時に通過中の worker 接続を待たずに切ります。
 - **分散**（`topologySpread`）: Pod を zone（`topology.kubernetes.io/zone`）とノード（`kubernetes.io/hostname`）に均等に置くよう優先するだけです（`ScheduleAnyway`）。分散できなくても Pod は起動します。
@@ -287,7 +287,7 @@ worker Pod のセキュリティレベルは「低め」「標準」「最高」
 
 「低め」は runtime 名を載せないという意味なので、worker Pod はノードの既定 runtime で起動します。既定 runtime を runc 以外に変えてあるクラスターでは、「低め」は runc ではありません。
 
-scheduler は今、すべての worker を標準レベルで起動します。そのため `worker.vm.runtimeClassName` を設定しても worker は変わらず、隔離確認 Job がその runtime でもう一度実行されるだけです。
+最高レベルのエージェントの worker は `worker.vm.runtimeClassName` の runtime で起動します。この値が空でも `worker.runtimeClassName` に gVisor を書いてあれば、標準レベルの runtime で起動し、セッション画面とエージェント管理者への Slack DM で知らせます。どちらの値も空なら、そのセッションは待機に残ります。
 
 1. クラスター運用者が先に準備します。chart は RuntimeClass を作らず、名前だけを受け取ります。worker が動くノードに gVisor（`runsc`）と containerd shim（`containerd-shim-runsc-v1`）を設置して containerd に `runsc` handler を登録し、その handler を指す RuntimeClass を作ります。GKE Sandbox のような管理型 gVisor ノードプールは両方を備えています。
 
@@ -306,7 +306,7 @@ worker:
   runtimeClassName: gvisor
 ```
 
-この値は scheduler だけが受け取り、セッションごとに作る worker Pod に `runtimeClassName` として付けます。api・egress proxy・scheduler などの chart Pod と pre-pull DaemonSet はノードの既定 runtime のままです。起動中の worker は、他の worker 設定を変えたときと同じく新しい設定で作り直されます。gVisor ノードに taint を付けている場合は RuntimeClass の `scheduling` で worker Pod をそのノードへ送り、pre-pull を使うなら `worker.nodeSelector`・`worker.tolerations` も合わせます。クラスターにない名前だと worker Pod の作成が拒否されてセッションが始まらないため、有効にした後でセッションを一つ実行して worker Pod の runtime を確認します。
+scheduler は、セッションごとに作る worker Pod にこの値を `runtimeClassName` として付けます。隔離確認 Job の Pod と、`conversationRuntime.enabled` で有効にした会話ランタイムの Pod も、同じ名前で起動します。会話ランタイムの Pod には最高レベルの名前（`worker.vm.runtimeClassName`）を付けません。api・egress proxy・scheduler などそれ以外の chart Pod と pre-pull DaemonSet はノードの既定 runtime のままです。起動中の worker は、他の worker 設定を変えたときと同じく新しい設定で作り直されます。gVisor ノードに taint を付けている場合は RuntimeClass の `scheduling` で worker Pod をそのノードへ送り、pre-pull を使うなら `worker.nodeSelector`・`worker.tolerations` も合わせます。会話ランタイムの Pod もこの二つの値で配置されるため、そのノードに gVisor（`runsc`）が必要です。クラスターにない名前だと worker Pod と会話ランタイム Pod の作成が拒否され、セッションが始まらず会話の turn も処理されないため、有効にした後でセッションを一つ実行して worker Pod の runtime を確認します。
 
 ```bash
 kubectl get runtimeclass gvisor
@@ -408,12 +408,13 @@ curl -s -o /dev/null -w '%{http_code}\n' https://<host>/readyz
 curl -s -o /dev/null -w '%{http_code} %{content_type}\n' https://<host>/internal/x
 ```
 
-3. worker 隔離の判定を読みます。scheduler が有効な設置では、設置とアップグレードのたびに hook Job が実行されます。標準の Job `werft-isolation-check` は `worker.runtimeClassName` で動き（値が空ならノードの既定 runtime）、`worker.vm.runtimeClassName` を設定した設置では `-vm` Job `werft-isolation-check-vm` がその runtime でもう一度動きます。二つの Job は runtime 名だけが違い、試験と判定は同じです。各 Job は worker ラベルを付けた Pod を worker と同じ `worker.nodeSelector`・`worker.tolerations` で起動し、api の三つのポート（`3000`・`3100`・`3200`。`networkPolicy.worker.allowDirectGateway: true` なら `3200` は除く）とクラスタ DNS（resolver アドレスの TCP 53 と名前解決）に届くかだけを試し（その前に、誰も答えない対照アドレス `192.0.2.1:9` へ接続を一つ試みます）、ログの最終行に判定を残します。インターネット、クラウドのメタデータアドレス（`169.254.169.254`）、データベースへの経路は試しません。どの判定も設置・アップグレードを止めませんが、Pod が 240 秒以内に終わらないと（イメージ pull の遅れ、Pending、quota）hook が失敗し、release も失敗することがあります。`isolationCheck.enabled: false` で無効にできます。
+3. worker 隔離の判定を読みます。scheduler が有効な設置では、設置とアップグレードのたびに hook Job が実行されます。標準の Job `werft-isolation-check` は `worker.runtimeClassName` で動き（値が空ならノードの既定 runtime）、`worker.vm.runtimeClassName` を設定した設置では `-vm` Job `werft-isolation-check-vm` がその runtime でもう一度動きます。二つの Job は runtime 名だけが違い、試験と判定は同じです。各 Job は worker ラベルを付けた Pod を worker と同じ `worker.nodeSelector`・`worker.tolerations` で起動し、api の三つのポート（`3000`・`3100`・`3200`。`networkPolicy.worker.allowDirectGateway: true` なら `3200` は除く）とクラスタ DNS（resolver アドレスの TCP 53 と名前解決）に届くかと、クラウドのメタデータアドレス（`169.254.169.254`）が応答するかを試し（その前に、誰も答えない対照アドレス `192.0.2.1:9` へ接続を一つ試みます）、ログの最終行に判定を残します。インターネットとデータベースへの経路は試しません。どの判定も設置・アップグレードを止めませんが、Pod が 240 秒以内に終わらないと（イメージ pull の遅れ、Pending、quota）hook が失敗し、release も失敗することがあります。`isolationCheck.enabled: false` で無効にできます。
    - この Pod はアドレスを知るために worker と違う設定で動きます。worker にはクラスタ resolver がなく（`dnsPolicy: None`）、Service の環境変数を受け取らず（`enableServiceLinks: false`）、egress proxy の名前を `hostAliases` で受け取ります。この Pod はクラスタ resolver と Service の環境変数からアドレスを得ます。そのため DNS の試験は worker の DNS 設定ではなく、アドレスを知った worker がクラスタ DNS に直接届くか（NetworkPolicy がその経路を塞いでいるか）を確かめます。
+   - メタデータアドレスには AWS IMDS のリクエストを二つだけ送ります。`PUT /latest/api/token` に何らかの応答があるか、`GET /latest/meta-data/` が 2xx なら「届いた」と判定します。ログに残るのはステータスコードだけで、トークンや応答の内容は読みません。IMDSv2 を必須にして hop limit を `1` にしたノードは、GET に `401` を返し、PUT の応答は Pod に届かないため合格になります。合格はノードの設定を証明するものではありません。worker の NetworkPolicy がこのアドレスを塞いでいる場合も合格になるためです。判定の基準は AWS IMDS に合わせたものなので、GCP や Azure など他のクラウドでは、合格してもそのメタデータについては何も分かりません。AWS の IPv6 IMDS エンドポイント（`fd00:ec2::254`）は試しません。
    - worker namespace（`worker.namespace`。新しい設置は `<release namespace>-workers`）が release namespace と異なると、Job は worker namespace で、そこの worker NetworkPolicy を受けて動きます。そこには release の Service 環境変数がありません。そのため release namespace の hook Job `werft-isolation-handoff` が実行時に Service のアドレス（egress proxy と api の 3 ポート）を受け取り、worker namespace の ConfigMap `werft-isolation-handoff` に書き込み、点検 Job はそのアドレスで試します。render はクラスタを読まないので、初回の設置・アップグレード・`helm template`・GitOps のいずれも同じ経路で判定します。アドレスを渡せなかった場合は `unproven` で、ログが `kubectl -n werft logs job/werft-isolation-handoff` を指します。
    - release namespace に egress を止める NetworkPolicy を別に置いた設置では、hook Pod（`<fullname>-isolation-handoff`）が `kubernetes.default`（API サーバー）に届く必要があります。届かないと判定は `unproven` のままになり、設置・アップグレードは失敗しません。
    - release namespace から worker namespace へ移した設置では、移す前の Job が release namespace に残ります。その Pod は worker として数えないため移行を止めず、削除してかまいません。
-   - hook はアップグレードごとに最大で約 38 秒を加えてアップグレードを長くするため、その間に答えのない権限リクエストは park 時間（`pending_request_park_after_sec`、既定 300 秒）を、入力なしで待つ worker は idle 時間（`worker_idle_sec`、既定 120 秒）を超えやすくなります。park されたリクエストは答えると再開し、idle で終わった worker のセッションは次の入力で新しい worker に引き継がれます。
+   - hook はアップグレードごとに最大で約 44 秒（メタデータアドレスが塞がれている場合です。`imds_open` ではさらに長くなります）を加えてアップグレードを長くするため、その間に答えのない権限リクエストは park 時間（`pending_request_park_after_sec`、既定 300 秒）を、入力なしで待つ worker は idle 時間（`worker_idle_sec`、既定 120 秒）を超えやすくなります。park されたリクエストは答えると再開し、idle で終わった worker のセッションは次の入力で新しい worker に引き継がれます。
    - 判定は、worker namespace を分けた設置（新しい設置）では下の 1 行目で、worker が release namespace にある設置では 2 行目で読みます。`-vm` Job の判定は、同じコマンドで Job 名だけを `werft-isolation-check-vm` に変えて読みます。
 
 ```bash
@@ -423,7 +424,8 @@ kubectl -n werft logs job/werft-isolation-check
 
 | 判定 | 意味 | 対応 |
 | --- | --- | --- |
-| `isolated` | worker ラベルの Pod は egress proxy には届き、試した api ポートとクラスタ DNS には届かなかった | なし |
+| `isolated` | worker ラベルの Pod は egress proxy には届き、試した api ポートとクラスタ DNS には届かず、メタデータアドレスも応答しませんでした | なし |
+| `imds_open` | api と DNS には届きませんでしたが、メタデータアドレスが応答しました。ノードの IMDS 設定が抜けており、NetworkPolicy もこの経路を塞いでいません | ノードで IMDSv2 を必須にし、hop limit を `1` にします。クラスタの CNI がこのアドレスへの egress を塞いでいるかも確認します。修正後、同じ `VERSION` で手順 4 のコマンドを再実行します。他のクラウドでは、そのメタデータアドレスが worker Pod に応答したという意味なので、CNI の egress で塞ぎます |
 | `reachable` | api または DNS に届いた（`FAIL` 行が届いたアドレスを示す）。worker は隔離されていない | クラスタの CNI が NetworkPolicy を強制しているか確認します（EKS では VPC CNI network policy agent を有効にします）。`networkPolicy.enabled` が `true` かも確認します。修正後、同じ `VERSION` で手順 4 のコマンドを再実行すると Job が再び実行されます |
 | `unproven` | egress proxy にも届かなかったか Service のアドレスを得られず、判定できない。Pod 内の何か（service mesh sidecar、ztunnel）が誰も答えないアドレス（`192.0.2.1:9`）への接続まで受け付け、届いたかどうかを判別できない場合は `UNPROVEN 192.0.2.1:9, where nothing answers, took a connection` 行が残る。アドレスを受け取れなかった場合は `UNPROVEN no Service address was handed over` 行が、受け取ったアドレスが `<host>:<port>` の形でない場合は `UNPROVEN a Service address handed over is not <host>:<port>` 行が残る | egress proxy の Pod が ready か確認し、手順 4 のコマンドを再実行します。アドレスを受け取れなかった場合は、行が示す受け渡し Job のログ（`kubectl -n <release namespace> logs job/werft-isolation-handoff`）を見ます。対照アドレスの行が残った場合は、点検 Pod と worker Pod に `sidecar.istio.io/inject: "false"`・`istio.io/dataplane-mode: none` ラベルがあるか、その namespace の mesh 注入設定を確認します（[サービスメッシュ（Istio）があるクラスタ](#service-mesh)） |
 
@@ -431,6 +433,8 @@ kubectl -n werft logs job/werft-isolation-check
 
 - **`kernel.yama.ptrace_scope` が `1` 以上**: 0 または Yama がない場合、worker 内のツールコマンドが同じ worker のエンジンのメモリ（モデル token を含む）を読めます。ノードで `cat /proc/sys/kernel/yama/ptrace_scope` で確認します。
 - **kubelet の `podPidsLimit` を設定**: worker Pod には PID 数の項目がなく、ノード kubelet の `podPidsLimit` だけが一つの worker のプロセス数を抑えます。未設定だと一つの worker がノードの PID を使い切れます。ノードプールの kubelet 設定（EKS は launch template の kubelet 引数、マネージドノードプールはその kubelet 設定）で指定します。
+
+IMDS、worker 専用ノードプール、node-local-dns の点検と、egress proxy を経由しない接続の調査は[worker ノードの点検と迂回接続の調査](/run-server/self-hosting/worker-nodes)を参照してください。
 
 ## よくある問題 [#자주-막히는-곳]
 

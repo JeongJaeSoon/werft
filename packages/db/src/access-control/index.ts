@@ -36,16 +36,20 @@ export {
 } from "./agent-identities.ts";
 export { holdsRight, lockAgentKeyIssue, lockedRole } from "./api-keys.ts";
 export {
+  agentAdminDmHolds,
+  approvalDmRecipientHolds,
   approvalWaitRecipientHolds,
   userLocale,
 } from "./approval-wait-recipients.ts";
-export { authzDecisionsAuditSource } from "./authz-decisions.ts";
+export {
+  authzDecisionsAuditSource,
+  recordDecisionIn,
+} from "./authz-decisions.ts";
 export {
   lockUnboundRefs,
   recordUnboundRefusal,
 } from "./credential-bindings.ts";
 export { dmTopicLinkedSince } from "./dm-topic-links.ts";
-export { ENV_START_RETENTION_MS, plainEnvOf } from "./env-variables.ts";
 export {
   lockTeamsForRule,
   teamKeepsAdmin,

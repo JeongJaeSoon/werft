@@ -43,18 +43,60 @@ Werft 서버는 API(웹 콘솔 포함), scheduler, reconciler, egress proxy, Pos
 | 5 | Slack 연결·홈 채널·게스트 설정 | `/settings/workspace/integrations/slack`, `/agents/<agent-id>?tab=slack` | [Slack](/integrations/slack), [첫 설치](/run-server/self-hosting/first-install) |
 | 6 | GitHub App·저장소·계정 연결 | `/settings/workspace/integrations/github`, `/settings/linked-accounts/github` | [GitHub](/integrations/github) |
 | 7 | 워크스페이스 MCP 서버와 스킬 | `/settings/workspace/mcp-servers`, `/settings/workspace/skills`, `/agents/<agent-id>?tab=settings#set-mcp` | [워크스페이스 MCP 서버](/agents/permissions#workspace-mcp-servers), [스킬](/agents/skills) |
-| 8 | 팀 월 예산 한도와 실행 한도 | `/members/teams/<team-id>`, `/settings/workspace/limits` | [사용량과 한도](/usage-and-limits) |
+| 8 | 에이전트 월 예산과 실행 한도 | `/agents/<agent-id>?tab=settings`, `/settings/workspace/limits` | [사용량과 한도](/usage-and-limits) |
 | 9 | 기억(단계 선택 포함, 기본 `off`)·사용량·감사 기록 | `/agents/<agent-id>?tab=memory`, `/operations/usage`, `/settings/workspace/audit-log` | [기억](/agents/memory), [감사 기록](/run-server/self-hosting/users-and-keys#6-감사-기록과-보존-기간) |
 
 확인용 팀·에이전트·연결에는 날짜를 붙인 이름(예: `setup-test-1205`)을 쓰면 기존 데이터와 섞이지 않는다. Slack 연결 뒤에는 `/settings/linked-accounts/slack`에서 본인 계정을 연결하고, 스레드 승인 카드와 채널 긴급 정지 동작까지 확인한다([Slack 사용](/integrations/slack-use)).
 
 워크스페이스 관리자는 `POST /v1/workspaces/{id}/emergency-stop`으로 워크스페이스 전체의 일을 한꺼번에 멈추고 `POST /v1/workspaces/{id}/reenable`로 다시 켠다. 이 정지와 재개를 하는 화면은 준비 중이며, 그때까지는 예외로 admin 로그인 세션으로 API를 부른다. 둘 다 사유가 필수이고, 로그인한 관리자만 부를 수 있으며 API 키는 거절한다. 현재 값은 `GET /v1/auth/me`의 `workspace.settings.kill_switch`다. 정지 중에는 새 세션, 세션 입력, 외부 접속이 `reason_code: workspace_stopped`로 거절된다([세션 수명주기](/sessions/lifecycle)). 새 판으로 api pod가 모두 올라간 뒤에야 정지가 빠짐없이 막는다. 올리는 동안 옛 판 api pod는 정지된 워크스페이스의 새 세션, 세션 입력, 외부 접속을 받을 수 있으니, 업그레이드 도중에 정지해야 하면 올리기가 끝난 뒤 정지가 막는지 다시 확인한다.
 
-### 팀 월 예산 한도
+### 에이전트 월 예산 [#팀-월-예산-한도]
 
-팀 화면(`/members/teams/<team-id>`)의 월 예산 한도는 UTC 기준으로 월 단위를 나누며, 에이전트가 스스로 실행하는 작업에 적용된다. 한도를 정하지 않으면 자율 작업은 실행되지 않고, 정한 경우 한도의 80%에 이르면 멈춘다.
+에이전트 설정(`/agents/<agent-id>?tab=settings`)의 월 예산은 그 에이전트의 모델 호출에 적용된다. 스스로 여는 일(routine, 지켜보는 일, 채널 첫 소개, 멘션 없는 글 판정)은 에이전트 예산이 없거나 80%에 닿으면 시작하지 않는다. 팀 예산은 이 판정에 쓰이지 않는다.
 
-사람이 웹이나 연결된 Slack 계정, 개인 API key로 시작한 작업은 해당 사용자의 월 예산 계정을 쓰며, 다른 봇 멘션이나 비개인 key 요청은 팀 계정을 써 한도의 100%까지 실행된다. 예산 계정에 거절되면 Slack에 안내 한 줄이 남고 자동 재시도하지 않는다.
+사람이 웹이나 연결된 Slack 계정, API key로 시작한 작업과 다른 봇 멘션도 같은 에이전트 예산에 세며, 예산이 있으면 100%에 이를 때 멈춘다. 예산 계정에 거절되면 Slack에 안내 한 줄이 남고 자동 재시도하지 않는다.
+
+## 검증 설치 점검표 [#validation-checklist]
+
+회사 데이터를 넣기 전에 검증용 설치에서 아래를 확인한다. 명령은 [Kubernetes 설치](/run-server/self-hosting/kubernetes) 기준이며, 한 줄이라도 다르면 사용을 시작하지 않는다.
+
+| 확인할 것 | 확인 방법 | 정상 |
+| --- | --- | --- |
+| 모델 연결은 사내 LiteLLM 하나뿐이다. 성과 판정 연결(`openai_decisions`)은 [아래](#decisions-connection) | `bun run settings:k8s export` 결과의 `connections`를 본다 ([모델 프로바이더](/run-server/self-hosting/model-connections)) | 에이전트가 쓰는 연결은 `kind`가 `litellm`인 하나. `openai_decisions` 연결은 없거나, 사용 중지이거나, `endpoint`가 사내 LiteLLM |
+| LiteLLM을 거친 Claude 세션에 auto mode 판정이 나온다 | [아래](#auto-mode-check) | 확인됨(오너 실측) |
+| 허용 주소에 LLM 서비스 주소와 GitHub API 주소가 없다 | 설정의 **외부 접속 주소** 화면 또는 `GET /v1/workspace/egress-destinations` ([허용 주소](/agents/network-access)) | `api.anthropic.com`, `api.openai.com`, `api.github.com`이 없다 |
+| WebFetch 사전 도메인 확인이 꺼져 있다 | `GET /v1/auth/me`의 `workspace.settings.web_fetch_preflight`. 화면에서는 **WebFetch 사전 도메인 확인(Anthropic)** | `false` (기본값은 `true`) |
+| GitHub 개인 연결용 App(역할 `personal`)을 등록하지 않는다 | `/settings/workspace/integrations/github`의 App 목록 ([GitHub](/integrations/github)) | 개인 연결용 App이 없다. 지금 판의 App 역할은 `author`와 `reviewer`뿐이다 |
+| worker 격리 확인 Job의 판정 | `kubectl -n werft-workers logs job/werft-isolation-check` ([확인](/run-server/self-hosting/kubernetes#확인)) | `isolated` |
+| worker 노드 점검 | [worker 노드 점검](/run-server/self-hosting/worker-nodes#node-check) | 모든 항목이 정상 |
+
+MCP 개인 연결 줄은 오너 결정 대기(보안 질문 2)이며, 정해지면 이 표에 더한다.
+
+LLM 서비스 주소를 허용 주소에 넣어도 앱은 막지 않는다. 그 호출은 사내 LiteLLM을 거치지 않아 사용량과 비용에 잡히지 않으므로, 이 점검표에서 없는지 본다.
+
+### 성과 판정 연결 [#decisions-connection]
+
+성과 판정기 Luna의 `openai_decisions` 연결은 **모델 프로바이더** 화면에 나오지 않고 기본 주소가 `https://api.openai.com`이다. [성과 규칙](/achievements)의 **판정 모델 설정**에서 다룬다.
+
+- **사내 LiteLLM을 가리키기**: 연결의 `connections.<id>.endpoint`를 사내 LiteLLM 주소로 둔다. 판정 호출은 그 주소의 `/v1/decisions`로 간다. 사내 LiteLLM이 그 경로를 처리하는지는 확인 못 함. 내부 네트워크 주소는 화면이 아니라 [설정 문서 가져오기](/run-server/self-hosting/model-connections)로 넣는다.
+- **끄기**: 연결을 만들지 않거나 **사용 중지**한다. 켜진 연결이 없으면 판정이 대기열에 들어가지 않고 성과 규칙은 읽기 전용이 된다. 워크스페이스 설정 `achievement_judge.connection_id`가 `null`(기본값)이면 Luna 규칙은 판정하지 않는다.
+
+### auto mode 판정 확인 [#auto-mode-check]
+
+`litellm` 연결에서 모델 ID가 Claude인 Claude 세션은 `auto`로 돈다. 판정하는 분류기도 같은 연결로 부르는 Claude 모델이라, LiteLLM이 엔진의 검토 요청(beta)과 그 결과를 넘겨야 한다. `403`을 원인 코드 없이 돌려주는 gateway는 엔진이 검토 beta를 거절당한 것으로 읽어, 그 프로세스는 서버 판정을 더 요청하지 않는다.
+
+LiteLLM이 넘겨야 하는 것은 요청의 `anthropic-beta` 헤더와 `safeguards` 본문, 응답의 `safeguard_results`다. egress proxy는 이 셋을 지우거나 고치지 않는다(코드로 확인). 사내 LiteLLM을 거친 Claude 모델 세션에서 auto mode가 동작하는 것은 **확인됨(오너 실측)**이다. LiteLLM을 바꾸거나 올린 뒤에는 아래로 다시 본다.
+
+1. LiteLLM 키를 가진 사람이 Claude Code `2.1.345` 이상을 사내 LiteLLM에 붙여 `claude --permission-mode auto`로 띄운다.
+2. 셸 명령 하나를 시키고, 응답 뒤 `/status`의 `Auto mode server`가 `Enabled`인지 본다.
+
+Werft의 엔진은 비필수 트래픽을 끄고 돌기 때문에, 판정이 빠졌을 때 엔진 자체 분류기로 대신하는 길이 없을 수 있다. 그러면 `auto`에서 분류기가 맡는 호출이 사람의 권한 요청(`classifier.verdict`가 `unavailable`)이 되거나 판정 없이 거절된다. 답할 사람이 없는 실행은 거기서 멈춘다.
+
+- **엔진 버전 기한**: Werft가 고정한 엔진은 Claude Code `2.1.334`다. `2027-02-16` `18:00` UTC 뒤에는 `2.1.345` 이상이 필요하다.
+
+Werft에는 Codex 런타임이 없어 Codex 세션은 점검 대상이 아니다. Werft 밖에서 Codex를 직접 쓰는 기기에 `auto_review`가 켜져 있으면, 승인이 필요한 요청은 별도 검토자가 판정한다.
+
+남는 데이터와 읽을 수 있는 사람은 [무엇이 어디에 남는가](/run-server/self-hosting/data-locations)를 본다.
 
 ## 운영과 레퍼런스
 

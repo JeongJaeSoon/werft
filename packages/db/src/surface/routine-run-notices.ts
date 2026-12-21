@@ -85,18 +85,18 @@ export async function routinePauseMentions(
 }
 
 /**
- * The line a routine that paused itself for misses in a row leaves where its
- * runs go: the top of its channel, or its thread for one made in a thread.
- * A run that paused it because its thread could not be reached leaves it at
- * the top: Slack takes a line into a thread it no longer has without a
- * refusal, and no one would read it. In the language of a run's first line;
- * once per run that paused it.
+ * The line a routine that paused itself leaves where its runs go: the top of
+ * its channel, or its thread for one made in a thread. One paused for its
+ * maker, or because its place could not be reached, leaves it at the top:
+ * Slack takes a line into a thread it no longer has without a refusal, and no
+ * one would read it. In the language of a run's first line; once per run that
+ * paused it.
  */
 export function createPostgresRoutinePausedLines(
   db: Database,
   outbox: Pick<SurfaceOutboxWriter, "enqueue">,
 ): RoutinePassDeps["pausedMissed"] {
-  return async (routine, run, threadGone = false) => {
+  return async (routine, run, cause) => {
     const [where] = rowsOf<{ app_id: string; locale: UserLocale | null }>(
       await db.execute(sql`
         SELECT sa.id AS app_id, ${noticeLocale(
@@ -123,7 +123,7 @@ export function createPostgresRoutinePausedLines(
       kind: "routine_notice",
       channelId: routine.channelId,
       threadTs:
-        threadGone || run.reason === "place_unreachable"
+        cause !== undefined || run.reason === "place_unreachable"
           ? ""
           : (routine.threadTs ?? ""),
       surfaceUserId: null,
@@ -133,7 +133,7 @@ export function createPostgresRoutinePausedLines(
         text: routineNoticeText(locale, {
           kind: "paused_itself",
           name: routine.name,
-          cause: threadGone ? "thread_gone" : "missed",
+          cause: cause ?? "missed",
           count: routine.consecutiveMisses,
           mentionUserIds,
         }),
@@ -184,6 +184,61 @@ export function createPostgresRoutineRunDownLines(
       dedupeKey: routineRunDownKey(run.id),
     });
   };
+}
+
+export type RoutineRunLine = {
+  workspaceId: string;
+  /** The agent's Slack app as Werft keeps it. */
+  slackAppId: string;
+  channelId: string;
+  ts: string;
+  body: { text: string; locale?: UserLocale };
+};
+
+/** A run's first line as it went up; null for one Slack never confirmed. */
+export async function routineRunLine(
+  db: Database,
+  runId: string,
+): Promise<RoutineRunLine | null> {
+  const [row] = rowsOf<{
+    workspace_id: string;
+    slack_app_id: string;
+    channel_id: string;
+    slack_ts: string;
+    body: RoutineRunLine["body"];
+  }>(
+    await db.execute(sql`
+      SELECT workspace_id, slack_app_id, channel_id, slack_ts, body
+      FROM slack_outbox
+      WHERE dedupe_key = ${routineRunNoticeKey(runId)}
+        AND slack_ts IS NOT NULL`),
+  );
+  return row === undefined
+    ? null
+    : {
+        workspaceId: row.workspace_id,
+        slackAppId: row.slack_app_id,
+        channelId: row.channel_id,
+        ts: row.slack_ts,
+        body: row.body,
+      };
+}
+
+/** Whether `ts` is the first line of a run of the routine that is over. */
+export async function routineRunOverAt(
+  db: Database,
+  routineId: string,
+  ts: string,
+): Promise<boolean> {
+  const rows = rowsOf(
+    await db.execute(sql`
+      SELECT 1 FROM routine_runs r
+      JOIN slack_outbox o
+        ON o.dedupe_key = ${routineRunNoticeKey("")}::text || r.id
+      WHERE r.routine_id = ${routineId}::uuid AND r.state <> 'open'
+        AND o.slack_ts = ${ts}`),
+  );
+  return rows.length > 0;
 }
 
 /**

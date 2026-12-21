@@ -102,6 +102,7 @@ function service(
       keptPrivate: [],
       unchanged: [],
       skipped: [],
+      told: false,
     }),
     channelDeleted: async () => true,
     channelNotFound: async () => "unchanged",

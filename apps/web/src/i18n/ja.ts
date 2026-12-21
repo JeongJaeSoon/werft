@@ -17,6 +17,7 @@ import { agentReleasesJa } from "./agent-releases.ts";
 import { agentRoutinesJa } from "./agent-routines.ts";
 import { agentSettingsJa } from "./agent-settings.ts";
 import { agentSkillsJa } from "./agent-skills.ts";
+import { agentUsageJa } from "./agent-usage.ts";
 import { apiKeysJa } from "./api-keys.ts";
 import { auditLogJa } from "./audit-log.ts";
 import { authJa } from "./auth.ts";
@@ -54,6 +55,7 @@ import { skillRepositoryJa } from "./skill-repository.ts";
 import { skillRepositorySkillsJa } from "./skill-repository-skills.ts";
 import { skillRepositoryWaitJa } from "./skill-repository-wait.ts";
 import { skillReviewJa } from "./skill-review.ts";
+import { slackChannelKindCheckJa } from "./slack-channel-kind-check.ts";
 import { teamBudgetJa } from "./team-budget.ts";
 import { teamsJa } from "./teams.ts";
 import { usageJa } from "./usage.ts";
@@ -269,7 +271,7 @@ export const slackJa = {
   "slack.judgments.hintOn":
     "「呼ばれたら答える」がオンなので、加わると判断したメッセージには会話ターンが答えます(ターンが答えないと決めることもあります)。",
   "slack.judgments.knobs":
-    "判断が多すぎる・少なすぎるときは、チャンネルの聞き取り設定、リポジトリのエージェント指示(AGENTS.md)で調整します。判断のコストはチームの月間予算で決まります。",
+    "判断が多すぎる・少なすぎるときは、チャンネルの聞き取り設定、リポジトリのエージェント指示(AGENTS.md)で調整します。判断のコストはこのエージェントの月間予算から出ます。",
   "slack.judgments.forbidden":
     "判断の記録は、ワークスペースの管理者とこのエージェントの管理者だけが見られます。",
   "slack.judgments.loading": "判断の記録を読み込んでいます",
@@ -483,6 +485,7 @@ export const ja: Record<MessageKey, string> = {
   ...agentOverviewJa,
   ...agentAdminsJa,
   ...agentBudgetJa,
+  ...agentUsageJa,
   ...modelsJa,
   ...settingsJa,
   ...sessionsJa,
@@ -496,6 +499,7 @@ export const ja: Record<MessageKey, string> = {
   ...rosterJa,
   ...executionLimitsJa,
   ...budgetTimeZoneJa,
+  ...slackChannelKindCheckJa,
   ...auditLogJa,
   ...outputsJa,
   ...sessionTaskJa,

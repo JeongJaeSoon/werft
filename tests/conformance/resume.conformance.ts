@@ -1,5 +1,5 @@
-import { describe, expect, test } from "bun:test";
-import { Api, e2eStack } from "../e2e/client.ts";
+import { afterAll, describe, expect, test } from "bun:test";
+import { Api, deleteMadeAgents, e2eStack } from "../e2e/client.ts";
 import { docker } from "./docker.ts";
 import { scriptId } from "./engine.ts";
 import { engineFromEnv } from "./engines.ts";
@@ -18,6 +18,7 @@ const api = new Api(
   await e2eStack({ needsMessages: false, connectionId: engine.connectionId }),
 );
 const TIMEOUT = 600_000;
+afterAll(deleteMadeAgents);
 
 /**
  * The highest generation among the session's worker containers, stopped ones

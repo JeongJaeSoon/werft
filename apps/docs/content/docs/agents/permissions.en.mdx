@@ -124,6 +124,17 @@ The shapes are copied from the policy file as they are. `*` matches any characte
 
 </details>
 
+### File writes the platform always refuses [#platform-file-denies]
+
+Apart from the workspace rules, the platform adds rules to the engine settings at every start of a Claude session. They refuse writes by the file tools (Write, Edit and NotebookEdit) to the two places below. The call is refused without asking in every permission mode, and no setting turns this off.
+
+| Place | Why it is refused |
+| --- | --- |
+| The engine settings file (`launcher-settings.json`) | The agent must not change the permission rules it runs under |
+| The engine's mods folder (`dev-mods/`), under both the engine config directory and `~/.claude` | A mod written there is code that runs before tool decisions |
+
+A shell write is refused too when the engine can tell its target path, such as a redirect, `tee`, `cp`, `mv` or `sed -i`. This does not guarantee that every shell write is stopped. A script that writes the file from inside an interpreter, for example, is not caught by these rules.
+
 ## Approval: only a person answers
 
 Only a signed-in person answers permission requests and questions: a web console user (session cookie + `X-Requested-With: werft-web`) or a Slack user linked to a Werft account. The agent inside a worker gets `401` on `/v1` and cannot approve itself. Personal and agent API keys get `403 FORBIDDEN` even with `sessions:approve` (`reason_code: web_session_required`); only the development server's operator key (`scripts/local.sh key`) is exempt.
@@ -134,6 +145,8 @@ Only a signed-in person answers permission requests and questions: a web console
 | Private Slack channel session | Members of the above who are currently in that channel |
 | Slack DM session | Requester only |
 | Scheduled run | That agent's administrators only (not workspace admins alone) |
+
+The agent's own follow-up turn is judged by the last input before it that was not the agent's own. After a scheduled run's (routine's) turn, in a session the routine opened or in a thread a person opened, it follows the scheduled-run row too. The card and the notification go to that agent's administrators, it is refused at once with `409 NO_APPROVER` when there is no one to approve, and with no answer the session pauses. After a person's word it is that person's work: the person answers the card, and the agent's administrators answer as in a session that person started. The session's GitHub pushes and pull requests go by the same server verdict as in a session a person started. Even in a session a person started, GitHub writes from another person's word, and from the agent's own turns that follow it, go out through the App, and that person's name (not the starter's) is kept on the receipts, the push request and the audit log. The permission stays the session's.
 
 A caller who can only view a shared session gets `403 FORBIDDEN` (`reason_code: role`) and the session stays in `needs_input` (unseen sessions return `404`). Check `answerable` in `GET /v1/sessions/{id}/pending-requests`; when `false`, the console disables allow/deny buttons with the reason.
 
@@ -166,7 +179,19 @@ A responsible team must always have at least one active member. The following ch
 
 Changing a team role is not blocked. Deleting a responsible team returns `409 TEAM_MANAGES_AGENTS`; move or archive its agents first. Disabling a member or account is not blocked: agents left without an active responsible-team member appear in `agents_left_without_admin` (`{id, name}`, disabler's workspace only) and in a persistent console notice. Approval requests for such agents where workspace admins do not answer (such as scheduled runs) fail with `409 NO_APPROVER`.
 
-### Members outside the responsible team
+### Who can use it [#who-can-use]
+
+**Who can use it**, on the agent's **Permissions** tab, sets who besides the responsible team and admins can use the agent. Only workspace admins and the agent's admins see it.
+
+- **Everyone in the workspace** (the default) or **Chosen teams only** (choose at least one team). The responsible team and admins can always use the agent.
+- A workspace admin can choose any team. An agent admin who is a `member` can add only teams they are in, and can remove any team.
+- It applies once the agent is published. Before that, only the people who manage it reach it.
+- It sets usage only and does not lift the limits on [members outside the responsible team](#outside-members). With chosen teams only, people outside those teams cannot post in web conversations, DMs included, or send new input to existing sessions.
+- Caller limits, which narrow tools, repositories, MCP servers and credentials per person, are stored separately.
+
+In the API this is `GET /v1/agents/{id}/usage` and `PUT /v1/agents/{id}/usage` (`If-Match` required).
+
+### Members outside the responsible team [#outside-members]
 
 Only workspace admins, agent administrators, and responsible team members ("inside") can view and use an agent. No workspace setting widens this (behavior is always `none` / `managing_team`).
 
@@ -243,6 +268,8 @@ Workspace MCP servers run with the **shared connection's credentials**, not the 
 
 When a server the workspace registered rejects the connected credential with a 401 (expired, revoked, and so on), the egress proxy does not pass the server's body or headers to the session and answers only `401 mcp_server_unauthorized`. As with the refusals above, the Claude engine reports that the server's tools cannot be found. A workspace admin reconnecting the server clears it. The built-in servers (`werft`, `github`) are not covered by this note.
 
+For calls and refusals made as a routine's work (a scheduled run), the `call_mcp` receipt names the routine's installation as the actor and carries `routine_id` and `routine_run_id`. The same holds for a turn the agent continues on its own after a routine's turn. A routine's turn in a thread a person started is not recorded under that person. When a person speaks in a turn that is not a routine's work, the receipt names that person, even if someone else started the session, and so do the turns the agent continues afterwards. A turn an API key or a Slack bot sends after a run keeps the session's opener as the actor and carries both ids. Only the record changes: the server is still called with the shared connection's credentials, as above.
+
 ### Slack card asking which account to try again with
 
 This version does not send this card yet. Sending the card and retrying with the chosen value will be added in a later PR.
@@ -258,9 +285,17 @@ When the channel's shared account could not complete an MCP server call, or writ
 
 Each server has the **sign-in methods** it takes: a static token, an OAuth sign-in, or both. A workspace admin chooses them when registering the server (the register dialog's box for also taking the other method) and changes them under **Sign-in methods** on the server's row. Putting in a token or starting a sign-in with a method the server does not take is refused with `400` (`not_bearer`, `not_oauth`).
 
-The method belongs to **each connection**, not to the server. A connection signs in with one method, and connecting it again with the other deletes the earlier credential. The workspace's connection and an agent's connection sign in with one of the methods the server takes. **A person's own connection signs in with OAuth only;** no one puts in a token of their own. A call goes out with the one credential read for that connection's method, and when the server refuses it with `401` or `403`, it is not sent again with another method or another connection. The console currently connects the workspace's connection.
+The method belongs to **each connection**, not to the server. A connection signs in with one method, and connecting it again with the other deletes the earlier credential. All three connections (the workspace's, an agent's and a person's own) sign in with one of the methods the server takes. **Only that person connects, changes and disconnects their own connection.** When it is a token, an admin can neither read nor put in its value; deleting the server or taking the token method out of what it takes only removes it. A call goes out with the one credential read for that connection's method, and when the server refuses it with `401` or `403`, it is not sent again with another method or another connection. The console currently connects the workspace's connection.
 
 Taking a method out disconnects every connection made with it, whoever's it is. When some would be disconnected, the request is first refused with `400` (`details.reason_code` is `connections_would_disconnect`, `details.connections` the number) and saves only when sent again with `acknowledge_disconnects: true`. The screen shows the number and asks you to press **Disconnect and save** once more. Each change leaves a `set_workspace_mcp_accepted_auth_kinds` receipt.
+
+### Connection levels [#workspace-mcp-connection-layers]
+
+Each server has its **connection levels**: whose connections it may have. They are one or more of workspace, agent and personal. A server nobody has set takes all three, whichever sign-in methods it takes. A workspace admin changes them under **Connection levels** on the server's row (`PUT /v1/workspace/mcp-servers/{id}/connection-layers`).
+
+Turning a level off disconnects the connections at that level and deletes their stored secrets. Connections at the other levels stay. When some would be disconnected, the number is confirmed first, as with sign-in methods (`acknowledge_disconnects: true`). Each change leaves a `set_workspace_mcp_connection_layers` receipt.
+
+On a server with the workspace level off, putting in a token or starting the workspace's sign-in is refused with `400` (`layer_off`). Registering through the API with `workspace` left out of `connection_layers` needs no token. This version cannot connect an agent's or a person's own connection, so no tools are read from a server with the workspace level off.
 
 ### Personal account MCP review switch
 

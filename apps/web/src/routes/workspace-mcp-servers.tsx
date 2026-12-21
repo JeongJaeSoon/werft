@@ -100,7 +100,13 @@ export const MCP_LEFT_OUT_MESSAGE = {
 
 type Dialogs =
   | {
-      readonly kind: "disconnect" | "delete" | "token" | "client" | "accepted";
+      readonly kind:
+        | "disconnect"
+        | "delete"
+        | "token"
+        | "client"
+        | "accepted"
+        | "layers";
     }
   | { readonly kind: "none" };
 
@@ -248,6 +254,9 @@ function ServerRow({
   const takesOauth = accepted.includes("oauth");
   const takesBearer = accepted.includes("bearer");
   const manualClient = server.oauth?.client_registration === "manual";
+  // An API from before the field sends none, and takes the workspace's.
+  const layers = server.connection_layers;
+  const workspaceOn = layers?.includes("workspace") ?? true;
   const needsClient =
     takesOauth &&
     server.oauth?.dcr_supported === false &&
@@ -429,6 +438,9 @@ function ServerRow({
             <AlertDescription>{reauth}</AlertDescription>
           </Alert>
         ) : null}
+        {workspaceOn ? null : (
+          <Text variant="sub">{t("workspaceMcp.error.layer_off")}</Text>
+        )}
         {needsClient ? (
           <Alert variant="blue">
             <AlertDescription>
@@ -445,7 +457,11 @@ function ServerRow({
             </AlertDescription>
           </Alert>
         )}
-        {supported && oauth && manages && connection.state === "none" ? (
+        {supported &&
+        workspaceOn &&
+        oauth &&
+        manages &&
+        connection.state === "none" ? (
           <Alert variant="blue" className="max-w-3xl">
             <AlertDescription>
               {t("workspaceMcp.identityNotice")}
@@ -547,7 +563,7 @@ function ServerRow({
         <div className="flex flex-wrap gap-1">
           {supported ? (
             <>
-              {oauth ? (
+              {!workspaceOn ? null : oauth ? (
                 <RowAction
                   disabled={busy || needsClient}
                   aria-label={t(
@@ -581,7 +597,7 @@ function ServerRow({
                   {t("workspaceMcp.replaceToken")}
                 </RowAction>
               )}
-              {oauth && takesBearer ? (
+              {workspaceOn && oauth && takesBearer ? (
                 <RowAction
                   disabled={busy}
                   aria-label={t("workspaceMcp.useTokenFor", { name })}
@@ -593,7 +609,7 @@ function ServerRow({
                   {t("workspaceMcp.useToken")}
                 </RowAction>
               ) : null}
-              {!oauth && takesOauth ? (
+              {workspaceOn && !oauth && takesOauth ? (
                 <RowAction
                   disabled={busy || needsClient}
                   aria-label={t("workspaceMcp.useOauthFor", { name })}
@@ -630,6 +646,18 @@ function ServerRow({
                   }}
                 >
                   {t("workspaceMcp.accepted")}
+                </RowAction>
+              )}
+              {noCredential || !layers ? null : (
+                <RowAction
+                  disabled={busy}
+                  aria-label={t("workspaceMcp.layersFor", { name })}
+                  onClick={(event) => {
+                    setOpener(event.currentTarget);
+                    setDialog({ kind: "layers" });
+                  }}
+                >
+                  {t("workspaceMcp.layers")}
                 </RowAction>
               )}
               {connection.state === "active" ? (
@@ -706,26 +734,99 @@ function ServerRow({
         onOutcome={onOutcome}
         opener={opener}
       />
-      <AcceptedKinds
-        server={dialog.kind === "accepted" ? server : null}
+      <TakenBoxes
+        of="accepted"
+        open={dialog.kind === "accepted"}
+        name={name}
+        values={CONNECTION_KINDS}
+        taken={accepted}
+        label={(kind) => t(`workspaceMcp.auth.${kind}`)}
+        put={(client, chosen, acknowledge) =>
+          unwrap(
+            client.PUT("/v1/workspace/mcp-servers/{id}/accepted-auth-kinds", {
+              params: { path: { id: server.id } },
+              body: { accepted_auth_kinds: chosen, ...acknowledge },
+            }),
+          )
+        }
         onClose={close}
         onOutcome={onOutcome}
         opener={opener}
       />
+      {layers ? (
+        <TakenBoxes
+          of="layers"
+          open={dialog.kind === "layers"}
+          name={name}
+          values={CONNECTION_LAYERS}
+          taken={layers}
+          label={(layer) => t(LAYER_NAMES[layer])}
+          put={(client, chosen, acknowledge) =>
+            unwrap(
+              client.PUT("/v1/workspace/mcp-servers/{id}/connection-layers", {
+                params: { path: { id: server.id } },
+                body: { connection_layers: chosen, ...acknowledge },
+              }),
+            )
+          }
+          onClose={close}
+          onOutcome={onOutcome}
+          opener={opener}
+        />
+      ) : null}
     </RowListItem>
   );
 }
 
 const CONNECTION_KINDS = ["bearer", "oauth"] as const;
+const CONNECTION_LAYERS = ["workspace", "agent", "user"] as const;
+const LAYER_NAMES = {
+  workspace: "workspaceMcp.layer.workspace",
+  agent: "workspaceMcp.layer.agent",
+  user: "workspaceMcp.layer.user",
+} as const;
+const TAKEN_WORDS = {
+  accepted: {
+    title: "workspaceMcp.accepted.title",
+    body: "workspaceMcp.accepted.body",
+    saved: "workspaceMcp.accepted.saved",
+    unchanged: "workspaceMcp.accepted.unchanged",
+  },
+  layers: {
+    title: "workspaceMcp.layers.title",
+    body: "workspaceMcp.layers.body",
+    saved: "workspaceMcp.layers.saved",
+    unchanged: "workspaceMcp.layers.unchanged",
+  },
+} as const;
 
-/** Which kinds of sign-in a server takes; taking one out asks first. */
-function AcceptedKinds({
-  server,
+/**
+ * What a server takes, a box each: kinds of sign-in, or whose connections.
+ * Taking one out asks first.
+ */
+function TakenBoxes<T extends string>({
+  of,
+  open,
+  name,
+  values,
+  taken,
+  label,
+  put,
   onClose,
   onOutcome,
   opener,
 }: {
-  readonly server: WorkspaceMcpServer | null;
+  readonly of: "accepted" | "layers";
+  readonly open: boolean;
+  readonly name: string;
+  readonly values: readonly T[];
+  readonly taken: readonly string[];
+  readonly label: (value: T) => string;
+  readonly put: (
+    client: ApiClient,
+    chosen: T[],
+    acknowledge: { acknowledge_disconnects?: true },
+  ) => Promise<{ receipt_id: string | null }>;
   readonly onClose: () => void;
   readonly onOutcome: (outcome: Outcome) => void;
   readonly opener: HTMLElement | null;
@@ -733,41 +834,21 @@ function AcceptedKinds({
   const { t } = useI18n();
   const fieldId = useId();
   const [error, setError] = useState<string | null>(null);
-  const [edited, setEdited] = useState<Record<
-    (typeof CONNECTION_KINDS)[number],
-    boolean
-  > | null>(null);
+  const [edited, setEdited] = useState<readonly T[] | null>(null);
   // How many connections the save disconnects, once the API has said so.
   const [disconnects, setDisconnects] = useState<number | null>(null);
-  const taken = server?.accepted_auth_kinds ?? [server?.auth_kind];
-  const chosen = edited ?? {
-    bearer: taken.includes("bearer"),
-    oauth: taken.includes("oauth"),
-  };
+  const chosen = values.filter((value) => (edited ?? taken).includes(value));
   const reset = () => {
     setError(null);
     setEdited(null);
     setDisconnects(null);
   };
   const save = useServerWrite(
-    (
-      client,
-      input: {
-        id: string;
-        accepted_auth_kinds: (typeof CONNECTION_KINDS)[number][];
-        acknowledge_disconnects: boolean;
-      },
-    ) =>
-      unwrap(
-        client.PUT("/v1/workspace/mcp-servers/{id}/accepted-auth-kinds", {
-          params: { path: { id: input.id } },
-          body: {
-            accepted_auth_kinds: input.accepted_auth_kinds,
-            ...(input.acknowledge_disconnects
-              ? { acknowledge_disconnects: true }
-              : {}),
-          },
-        }),
+    (client, input: { chosen: T[]; acknowledge: boolean }) =>
+      put(
+        client,
+        input.chosen,
+        input.acknowledge ? { acknowledge_disconnects: true } : {},
       ),
     {
       onDone: (answer) => {
@@ -777,9 +858,9 @@ function AcceptedKinds({
           kind: "notice",
           text: t(
             answer.receipt_id === null
-              ? "workspaceMcp.accepted.unchanged"
-              : "workspaceMcp.accepted.saved",
-            { name: answer.server.name },
+              ? TAKEN_WORDS[of].unchanged
+              : TAKEN_WORDS[of].saved,
+            { name },
           ),
         });
       },
@@ -798,19 +879,18 @@ function AcceptedKinds({
       },
     },
   );
-  const name = server?.name ?? "";
   return (
     <FormDialog
-      open={server !== null}
-      onOpenChange={(open) => {
-        if (open) return;
+      open={open}
+      onOpenChange={(next) => {
+        if (next) return;
         reset();
         onClose();
       }}
       pending={save.isPending}
       opener={opener}
-      title={t("workspaceMcp.accepted.title", { name })}
-      description={t("workspaceMcp.accepted.body")}
+      title={t(TAKEN_WORDS[of].title, { name })}
+      description={t(TAKEN_WORDS[of].body)}
       error={error}
       submitLabel={t(
         disconnects === null
@@ -818,31 +898,30 @@ function AcceptedKinds({
           : "workspaceMcp.accepted.confirm",
       )}
       pendingLabel={t("settings.saving")}
-      blocked={!chosen.bearer && !chosen.oauth}
+      blocked={chosen.length === 0}
       onSubmit={() => {
-        if (server === null) return;
         setError(null);
-        save.mutate({
-          id: server.id,
-          accepted_auth_kinds: CONNECTION_KINDS.filter((kind) => chosen[kind]),
-          acknowledge_disconnects: disconnects !== null,
-        });
+        save.mutate({ chosen, acknowledge: disconnects !== null });
       }}
     >
-      {CONNECTION_KINDS.map((kind) => (
-        <Field key={kind} orientation="horizontal">
+      {values.map((value) => (
+        <Field key={value} orientation="horizontal">
           <Checkbox
-            id={`${fieldId}-${kind}`}
-            checked={chosen[kind]}
+            id={`${fieldId}-${value}`}
+            checked={chosen.includes(value)}
             disabled={save.isPending}
             onCheckedChange={(on) => {
-              setEdited({ ...chosen, [kind]: on === true });
-              // The number was for the kinds as they were.
+              setEdited(
+                values.filter((other) =>
+                  other === value ? on === true : chosen.includes(other),
+                ),
+              );
+              // The number was for the boxes as they were.
               setDisconnects(null);
             }}
           />
-          <FieldLabel htmlFor={`${fieldId}-${kind}`} className="font-normal">
-            {t(`workspaceMcp.auth.${kind}`)}
+          <FieldLabel htmlFor={`${fieldId}-${value}`} className="font-normal">
+            {label(value)}
           </FieldLabel>
         </Field>
       ))}

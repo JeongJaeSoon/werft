@@ -44,19 +44,22 @@ export function useSlackState(agentId: string) {
       unverifiedApp(query.state.data) ? UNVERIFIED_POLL_MS : false,
     retry: false,
   });
-  const identities = useQuery({
-    queryKey: [...key, "identities"],
-    queryFn: () =>
-      unwrap(
-        client.GET("/v1/agents/{id}/identities", {
-          params: { path: { id: agentId } },
-        }),
-      ),
-    staleTime: 30_000,
-    retry: false,
-  });
+  const identities = useQuery(slackIdentitiesQuery(client, agentId));
   return { app, identities, key };
 }
+
+/** Its Slack bot is installed while one is `active`. */
+export const slackIdentitiesQuery = (client: ApiClient, agentId: string) => ({
+  queryKey: [...slackKey(client, agentId), "identities"],
+  queryFn: () =>
+    unwrap(
+      client.GET("/v1/agents/{id}/identities", {
+        params: { path: { id: agentId } },
+      }),
+    ),
+  staleTime: 30_000,
+  retry: false,
+});
 
 export function useSlackBindings(agentId: string) {
   const { client } = useWerft();

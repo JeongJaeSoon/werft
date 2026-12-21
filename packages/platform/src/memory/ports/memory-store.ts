@@ -161,17 +161,13 @@ export interface MemoryStore {
     workspaceId: WorkspaceId,
     agentId: AgentId,
   ): Promise<MemoryAccess>;
-  /** The plain variable values the turn's session handed the engine. */
-  turnVariableValues(turn: MemoryTurnRef): Promise<string[]>;
   /**
    * Writes what a turn handed in, in one transaction, after reading the
-   * turn's row again. `variableValues` recheck a merged index file, and
-   * each of `unread` is recorded as refused.
+   * turn's row again. Each of `unread` is recorded as refused.
    */
   harvest(
     turn: MemoryTurnRef,
     files: readonly CheckedMemoryFile[],
-    variableValues: readonly string[],
     unread: readonly MemoryUnreadFile[],
   ): Promise<MemoryHarvestResult>;
   /** Which revision of each file an attempt's folder was mounted with. */

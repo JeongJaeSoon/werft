@@ -13,7 +13,8 @@
  * from `model-prices-openai.ts`.
  *
  * A model neither table names, on a provider route whose rates change with
- * the prompt's length, is priced from `model-prices-tiered.ts`.
+ * the prompt's length, is priced from `model-prices-tiered.ts`; on a route
+ * whose rates do not, from `model-prices-route.ts`.
  *
  * A model no table names is priced from the rates an operator set for
  * it on the call's connection, else from the LiteLLM snapshot
@@ -42,12 +43,14 @@ export { PRICE_VERSION };
 import {
   OPENAI_CACHE_WRITE_12H,
   OPENAI_CACHE_WRITE_30M,
+  OPENAI_LONG_CONTEXT_TOKENS,
   TOP_SPEED_MULTIPLIER as OPENAI_TOP_SPEED_MULTIPLIER,
   openAiNames,
   openAiRatesFor,
   openAiSpeedMultiplier,
   openAiTierMultiplier,
 } from "./model-prices-openai.ts";
+import { routeNames, routeRatesFor } from "./model-prices-route.ts";
 import {
   type TieredRates,
   tieredNames,
@@ -333,20 +336,21 @@ function priceNamedProviderUsage(
       : card.long !== undefined && promptTokens > card.long.aboveTokens
         ? card.long.rates
         : card.standard;
-  // The tiered table, an operator's rates, else the snapshot, fill in only
-  // for a model neither card table names: one a table names past its card
-  // has outgrown rates the platform checked itself.
+  // The tiered and route tables, an operator's rates, else the snapshot, fill
+  // in only for a model neither card table names: one a table names past its
+  // card has outgrown rates the platform checked itself.
   const unnamed = nonClaude && !openAiNames(usage.model);
   const tiered = unnamed
     ? tieredRatesFor(usage.model, promptTokens)
     : undefined;
+  const listed = tiered ?? (unnamed ? routeRatesFor(usage.model) : undefined);
   const own =
-    unnamed && tiered === undefined
+    unnamed && listed === undefined
       ? operatorRatesFor(book, usage.model)
       : undefined;
   const lite =
-    tiered !== undefined
-      ? filledRates(tiered)
+    listed !== undefined
+      ? filledRates(listed)
       : unnamed && own === undefined
         ? liteLlmRatesFor(usage.model, promptTokens, {
             short: NON_CLAUDE_SHORT_WRITE,
@@ -392,7 +396,7 @@ function priceNamedProviderUsage(
     ((perMtok * speedMultiplier * geo) / 100 +
       usage.webSearchRequests * WEB_SEARCH_MICRO_USD) /
     1_000_000;
-  if (known !== undefined || tiered !== undefined) {
+  if (known !== undefined || listed !== undefined) {
     return { costUsd, pricedBy: "table" };
   }
   return own === undefined
@@ -597,7 +601,8 @@ function namedByTables(model: string): boolean {
   return (
     Object.hasOwn(CLAUDE_CARDS, model) ||
     openAiNames(model) ||
-    tieredNames(model)
+    tieredNames(model) ||
+    routeNames(model)
   );
 }
 
@@ -810,9 +815,21 @@ export function chargeSettledUsage(
  * charges its input and nothing for its answer: a `/v1/decisions` output is
  * not billed (#1702, https://developers.openai.com/api/docs/guides/decisions).
  * The $0.50 on the general price card is the rate of an ordinary call.
+ * A cache write bills at the general card's rate, above plain input, and a
+ * prompt past the long-context threshold pays `long` on all its input.
  */
-export const JUDGE_MODEL_PRICES: Readonly<Record<string, ModelPrice>> = {
-  "gpt-6-luna": price(0.1, 0, 0),
+export const JUDGE_MODEL_PRICES: Readonly<
+  Record<
+    string,
+    { source: string; checked: string; short: ModelPrice; long: ModelPrice }
+  >
+> = {
+  "gpt-6-luna": {
+    source: "https://developers.openai.com/api/docs/pricing",
+    checked: "2026-12-21",
+    short: price(0.1, 0, 0),
+    long: price(0.2, 0, 0),
+  },
 };
 
 /**
@@ -829,13 +846,21 @@ function priceNamedJudgmentUsage(usage: ProviderUsage): Priced {
     : undefined;
   const lite =
     known === undefined ? liteLlmDecisionRatesFor(usage.model) : undefined;
+  const promptTokens =
+    usage.inputTokens +
+    usage.cacheCreationInputTokens +
+    usage.cacheReadInputTokens;
   const rates =
-    known ??
-    (lite === undefined ? undefined : price(lite.input, lite.output, 0));
+    known === undefined
+      ? lite && price(lite.input, lite.output, 0)
+      : promptTokens > OPENAI_LONG_CONTEXT_TOKENS
+        ? known.long
+        : known.short;
   if (rates === undefined) return UNPRICED;
   const input =
     usage.inputTokens +
-    usage.cacheCreationInputTokens +
+    usage.cacheCreationInputTokens *
+      (known === undefined ? 1 : OPENAI_CACHE_WRITE_30M) +
     usage.cacheReadInputTokens;
   return {
     costUsd:

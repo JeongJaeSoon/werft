@@ -44,6 +44,12 @@ const deny = {
   effective_scopes: [],
 } as unknown as AuthorizationDecision;
 
+const notFound = {
+  outcome: "deny",
+  reason_code: "not_found",
+  effective_scopes: [],
+} as unknown as AuthorizationDecision;
+
 /** A policy that refuses a mention's judgment of the presser alone. */
 const mentionRefused = (request: AuthorizationRequest) =>
   request.action === "session.submit" ? deny : allow;
@@ -290,15 +296,87 @@ describe("a proposal's [Start] pressed in the console", () => {
     expect((await proposalRow(db, stage.proposalId))?.state).toBe("open");
   });
 
-  test("a person who may not read the agent's turns presses nothing", async () => {
+  test("a person outside the agent presses nothing: 404, judged on agent.read of the agent", async () => {
+    const stage = await proposalPressStage(db);
+    const { userId } = await stage.member();
+    const wired = wiredProposalPresses(db, stage, (request) =>
+      request.action === "agent.read" ? notFound : allow,
+    );
+
+    await expect(wired.web(userId)).rejects.toMatchObject({
+      code: "NOT_FOUND",
+    });
+    expect(
+      wired.asked
+        .filter((request) => request.action === "agent.read")
+        .map((request) => request.resource),
+    ).toEqual([
+      { kind: "agent", id: stage.agentId, owner_scope: stage.workspaceId },
+    ]);
+    expect(judgedAsMention(wired.asked)).toEqual([]);
+    expect(wired.created).toEqual([]);
+    expect((await proposalRow(db, stage.proposalId))?.state).toBe("open");
+  });
+
+  test("a managing team's member who is no admin of the agent gets past the console's gate and starts it", async () => {
     const stage = await proposalPressStage(db);
     const { userId } = await stage.member();
     const wired = wiredProposalPresses(db, stage, (request) =>
       request.action === "conversation_turn.read" ? deny : allow,
     );
 
-    await expect(wired.web(userId)).rejects.toBeInstanceOf(SessionServiceError);
+    expect(await wired.web(userId)).toEqual({
+      result: "started",
+      reason: null,
+    });
+    expect(wired.created).toHaveLength(1);
+  });
+
+  test("a member inside the agent who may not view the proposal's conversation presses nothing: 403 conversation_withheld, the decision recorded", async () => {
+    const stage = await proposalPressStage(db);
+    const { userId } = await stage.member();
+    const wired = wiredProposalPresses(db, stage, (request) =>
+      request.action === "conversation.view" ? notFound : allow,
+    );
+
+    const refused = await wired.web(userId).then(
+      () => null,
+      (error: unknown) => error,
+    );
+    expect(refused).toBeInstanceOf(SessionServiceError);
+    expect(refused).toMatchObject({
+      code: "FORBIDDEN",
+      details: { reason_code: "conversation_withheld" },
+    });
+    const viewed = wired.asked.filter(
+      (request) => request.action === "conversation.view",
+    );
+    expect(viewed.map((request) => request.resource)).toEqual([
+      {
+        kind: "conversation",
+        id: stage.conversationId,
+        owner_scope: stage.workspaceId,
+      },
+    ]);
+    expect(wired.unrecorded).toEqual([]);
     expect(judgedAsMention(wired.asked)).toEqual([]);
+    expect(wired.created).toEqual([]);
+    expect((await proposalRow(db, stage.proposalId))?.state).toBe("open");
+  });
+
+  test("a key presses nothing, though its maker may: 403, nothing judged", async () => {
+    const stage = await proposalPressStage(db);
+    const { userId } = await stage.member();
+    const wired = wiredProposalPresses(db, stage);
+
+    await expect(
+      wired.web(userId, stage.proposalId, stage.workspaceId, "api_key"),
+    ).rejects.toMatchObject({
+      code: "FORBIDDEN",
+      details: { reason_code: "role" },
+    });
+    expect(wired.asked).toEqual([]);
+    expect(wired.created).toEqual([]);
     expect((await proposalRow(db, stage.proposalId))?.state).toBe("open");
   });
 });

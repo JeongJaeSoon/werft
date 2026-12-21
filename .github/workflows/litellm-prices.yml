@@ -7,6 +7,7 @@ name: LiteLLM prices
 # writes from the pinned commit. Nothing here changes a rate on main. Not a
 # required check.
 on:
+  workflow_dispatch:
   pull_request:
     paths:
       - packages/platform/src/limits/model-prices-litellm.gen.ts

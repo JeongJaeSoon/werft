@@ -105,6 +105,10 @@ import type { SkillsSearch } from "./routes/settings-skill-repositories.tsx";
 import { SkillRepositoryScreen } from "./routes/settings-skill-repository.tsx";
 import { SkillVersionScreen } from "./routes/settings-skill-review.tsx";
 import { SkillsScreen } from "./routes/settings-skills.tsx";
+import {
+  TeamDirectoryScreen,
+  teamDirectorySearch,
+} from "./routes/team-directory.tsx";
 import { TeamDetailScreen, TeamsScreen } from "./routes/teams.tsx";
 import {
   gitHubSetupSearch,
@@ -241,6 +245,14 @@ const invites = createRoute({
   beforeLoad: () => {
     throw redirect({ to: "/members", replace: true });
   },
+});
+
+// Every team, read by any member; changes stay under 구성원 › 팀.
+const teamDirectory = createRoute({
+  getParentRoute: () => authed,
+  path: "/teams",
+  validateSearch: teamDirectorySearch,
+  component: TeamDirectoryScreen,
 });
 
 const sessions = createRoute({
@@ -614,6 +626,15 @@ const agent = createRoute({
   component: AgentDetailScreen,
 });
 
+const agentRoutine = createRoute({
+  getParentRoute: () => authed,
+  path: "/agents/$id/routines/$routineId",
+  component: lazyRouteComponent(
+    () => import("./routes/agent-detail/routine-detail.tsx"),
+    "RoutineDetailScreen",
+  ),
+});
+
 const routeTree = root.addChildren([
   login,
   bootstrap,
@@ -624,9 +645,11 @@ const routeTree = root.addChildren([
     home,
     inbox,
     members.addChildren([memberList, teams, team, invites]),
+    teamDirectory,
     agents,
     newAgent,
     agent,
+    agentRoutine,
     sessions,
     session,
     mySessions,

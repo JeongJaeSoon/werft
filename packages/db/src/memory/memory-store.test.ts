@@ -33,7 +33,6 @@ import { createPostgresMemoryStore } from "./memory-store.ts";
 
 // Built here, so no file holds a value shaped like a credential.
 const token = `gh${"p"}_${"A1b2C3d4".repeat(5)}`;
-const REGION = "eu-central-7a";
 const PLACE = { team_id: "T1", channel_id: "C1", ts: "1700000000.000100" };
 
 describe("an agent's memory folder in the database", () => {
@@ -90,25 +89,8 @@ describe("an agent's memory folder in the database", () => {
     const session = async () => {
       const sessionId = randomUUID() as SessionId;
       await client.query(
-        `INSERT INTO sessions (id, owner_id, workspace_id, agent_release_id, env_start, repository_mode, ${SESSION_PIN_SQL_COLUMNS}) VALUES ($1, $2::text, $2::uuid, $3, $4, 'none', ${sessionPinSqlValues()})`,
-        [
-          sessionId,
-          workspaceId,
-          releaseId,
-          JSON.stringify({
-            entries: [
-              {
-                name: "DEPLOY_REGION",
-                scope: "agent",
-                kind: "plain",
-                version: 1,
-                value: REGION,
-              },
-            ],
-            skipped: [],
-            captured_at: new Date().toISOString(),
-          }),
-        ],
+        `INSERT INTO sessions (id, owner_id, workspace_id, agent_release_id, repository_mode, ${SESSION_PIN_SQL_COLUMNS}) VALUES ($1, $2::text, $2::uuid, $3, 'none', ${sessionPinSqlValues()})`,
+        [sessionId, workspaceId, releaseId],
       );
       let sequence = 0;
       const attemptId = `att_${randomUUID()}` as AttemptId;
@@ -499,11 +481,10 @@ describe("an agent's memory folder in the database", () => {
     ]);
   });
 
-  test("a secret, a variable value and a path outside the folder are refused and recorded by hash, once per body", async () => {
+  test("a secret and a path outside the folder are refused and recorded by hash, once per body", async () => {
     const { agentId, turn } = await agentWithSession();
     const files = [
       put("keys.md", `token ${token}\n`),
-      put("region.md", `we run in ${REGION}\n`),
       put("../escape.md", "out\n"),
     ];
     const first = await memory.harvest(await turn(), files);
@@ -511,7 +492,6 @@ describe("an agent's memory folder in the database", () => {
       files: [
         { path: "../escape.md", outcome: "refused", reason: "path" },
         { path: "keys.md", outcome: "refused", reason: "secret" },
-        { path: "region.md", outcome: "refused", reason: "variable_value" },
       ],
     });
     await memory.harvest(await turn(), files);
@@ -529,7 +509,6 @@ describe("an agent's memory folder in the database", () => {
     ).toEqual([
       { path: "../escape.md", reason: "path", turn_id: "2" },
       { path: "keys.md", reason: "secret", turn_id: "2" },
-      { path: "region.md", reason: "variable_value", turn_id: "2" },
     ]);
     expect(JSON.stringify(rows)).not.toContain(token);
     const stored = await client.query(

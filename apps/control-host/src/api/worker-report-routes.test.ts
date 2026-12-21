@@ -112,3 +112,18 @@ test("serves a session's refused destinations: a member may not read them", asyn
     "FORBIDDEN",
   );
 });
+
+test("serves the reached addresses: a member may read none of the workspace's, the agent's or the session's", async () => {
+  const agent = await pool.query<{ agent_id: string }>(
+    "SELECT r.agent_id FROM sessions s JOIN agent_releases r ON r.id = s.agent_release_id WHERE s.id = $1",
+    [sessionId],
+  );
+  for (const path of [
+    "/v1/workspace/egress-accesses",
+    `/v1/agents/${agent.rows[0]?.agent_id}/egress-accesses`,
+    `/v1/sessions/${sessionId}/egress-accesses`,
+  ]) {
+    const response = await read(path);
+    expect({ path, status: response.status }).toEqual({ path, status: 403 });
+  }
+});

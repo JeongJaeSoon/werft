@@ -2,13 +2,14 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import type { PGlite } from "@electric-sql/pglite";
 import { normalizeSessionTitle } from "@werft-ai/contracts";
 import {
+  callerFor,
   createAuthorizationPolicy,
   createSessionService,
   deriveSessionTitle,
   type SessionCatalog,
   SessionServiceError,
 } from "@werft-ai/platform";
-import { testCaller } from "@werft-ai/testkit/callers";
+import { testCaller, userPrincipal } from "@werft-ai/testkit/callers";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { and, eq } from "drizzle-orm";
 import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
@@ -38,6 +39,10 @@ import { createPostgresUsageReader } from "./usage/usage-reader.ts";
 
 const OWNER = testCaller("00000000-0000-4000-8000-00000000000a");
 const OTHER = testCaller("00000000-0000-4000-8000-00000000000b");
+// Renaming is a person's act: each is an admin of the workspace the key of
+// the same name is the owner scope of.
+let OWNER_PERSON: ReturnType<typeof callerFor>;
+let OTHER_PERSON: ReturnType<typeof callerFor>;
 
 const CATALOG: SessionCatalog = testSessionCatalog({
   repositories: {
@@ -52,9 +57,30 @@ const CATALOG: SessionCatalog = testSessionCatalog({
 let client: PGlite;
 let db: PgliteDatabase<typeof schema>;
 
+async function workspaceAdmin(workspaceId: string) {
+  const userId = crypto.randomUUID();
+  await db
+    .insert(workspaces)
+    .values({ id: workspaceId, slug: `ws-${workspaceId}`, name: "Acme" });
+  await db.insert(users).values({
+    id: userId,
+    email: `${userId}@example.invalid`,
+    passwordHash: "argon2id$placeholder",
+    displayName: "member",
+  });
+  await db.insert(memberships).values({ workspaceId, userId, role: "admin" });
+  return callerFor(
+    userPrincipal(userId, workspaceId, "admin"),
+    { kind: "web" },
+    crypto.randomUUID(),
+  );
+}
+
 beforeEach(async () => {
   client = await migratedPGlite();
   db = drizzle(client, { schema });
+  OWNER_PERSON = await workspaceAdmin(OWNER.ownerId);
+  OTHER_PERSON = await workspaceAdmin(OTHER.ownerId);
 });
 
 afterEach(async () => {
@@ -144,7 +170,7 @@ describe("session titles (94S-804)", () => {
     const before = await service().getSession(OWNER, id);
     const eventsBefore = (await statusEvents(id)).length;
 
-    const renamed = await service().renameSession(OWNER, id, {
+    const renamed = await service().renameSession(OWNER_PERSON, id, {
       title: "  Better\nname ",
     });
     expect(renamed.title).toBe("Better name");
@@ -163,7 +189,7 @@ describe("session titles (94S-804)", () => {
   test("renaming to the same title writes no event", async () => {
     const id = await create({ message: "hello", title: "Same" });
     const count = (await statusEvents(id)).length;
-    await service().renameSession(OWNER, id, { title: "Same" });
+    await service().renameSession(OWNER_PERSON, id, { title: "Same" });
     expect(await statusEvents(id)).toHaveLength(count);
   });
 
@@ -230,10 +256,36 @@ describe("session titles (94S-804)", () => {
   test("another owner's session is not found", async () => {
     const id = await create({ message: "hello" });
     const refused = await service()
-      .renameSession(OTHER, id, { title: "Mine now" })
+      .renameSession(OTHER_PERSON, id, { title: "Mine now" })
       .catch((error: unknown) => error);
     expect(refused).toBeInstanceOf(SessionServiceError);
     expect((refused as SessionServiceError).code).toBe("NOT_FOUND");
+    expect((await service().getSession(OWNER, id)).title).toBe("hello");
+  });
+
+  // The route takes a cookie session only; the policy closes the same door
+  // for a caller that reaches the service another way.
+  test("a key renames nothing, with or without a workspace", async () => {
+    const id = await create({ message: "hello" });
+    const operatorKey = testCaller(OWNER.ownerId);
+    const workspaceKey = testCaller(OWNER.ownerId);
+    workspaceKey.subject.principal = {
+      kind: "api_key",
+      id: OWNER.ownerId,
+      owner_id: OWNER.ownerId,
+      workspace_id: OWNER.ownerId,
+      scopes: ["sessions:read", "sessions:write"],
+    };
+    for (const caller of [operatorKey, workspaceKey]) {
+      const refused = await service()
+        .renameSession(caller, id, { title: "Mine now" })
+        .catch((error: unknown) => error);
+      expect(refused).toBeInstanceOf(SessionServiceError);
+      expect((refused as SessionServiceError).code).toBe("FORBIDDEN");
+      expect((refused as SessionServiceError).details).toMatchObject({
+        reason_code: "role",
+      });
+    }
     expect((await service().getSession(OWNER, id)).title).toBe("hello");
   });
 });
@@ -415,7 +467,9 @@ describe("generated titles (94S-1005)", () => {
       tokenHash: hash("d"),
       ttlMs: 60_000,
     });
-    await service().renameSession(OWNER, sessionId, { title: "Chosen" });
+    await service().renameSession(OWNER_PERSON, sessionId, {
+      title: "Chosen",
+    });
     expect(
       await titles().settleAtomic({
         tokenHash: hash("d"),
@@ -437,7 +491,7 @@ describe("generated titles (94S-1005)", () => {
       tokenHash: hash("e"),
       ttlMs: 60_000,
     });
-    await service().renameSession(OWNER, sessionId, { title: "hello" });
+    await service().renameSession(OWNER_PERSON, sessionId, { title: "hello" });
     await titles().settleAtomic({
       tokenHash: hash("e"),
       title: "Generated",
