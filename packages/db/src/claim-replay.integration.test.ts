@@ -24,6 +24,7 @@ import {
   executions,
   receipts,
   sessions,
+  unassignedSessions,
   workerCredentials,
   workerImageRefusals,
   workerLaunches,

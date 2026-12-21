@@ -4,7 +4,11 @@ import {
   type SseEvent,
   TASK_CLOSING_DEFAULT,
 } from "@werft-ai/contracts";
-import { type WorkerGateway, WorkerGatewayError } from "@werft-ai/platform";
+import {
+  type WorkerGateway,
+  WorkerGatewayError,
+  type WorkerPrincipal,
+} from "@werft-ai/platform";
 import {
   createTempDatabase,
   type TempDatabase,

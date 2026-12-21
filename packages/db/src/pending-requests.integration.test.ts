@@ -149,7 +149,7 @@ integration("pending requests and answers on PostgreSQL", () => {
     const owner = testCaller(crypto.randomUUID());
     const sessionId = await partitionedSession(db, partition, {
       principal: owner,
-      agentReleaseId,
+      ...(agentReleaseId === undefined ? {} : { agentReleaseId }),
     });
     const worker = await claimAndDeliver(sessionId);
     expect(worker.scope.session_id).toBe(sessionId);

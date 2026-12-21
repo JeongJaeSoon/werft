@@ -16,7 +16,7 @@ import {
   createPostgresWorkerPendingStore,
 } from "./index.ts";
 import * as schema from "./schema.ts";
-import { pushIntents, pushRequests, receipts } from "./schema.ts";
+import { pushIntents, pushRequests, receipts, sessions } from "./schema.ts";
 import {
   deliverTurn,
   finalizeTurn,

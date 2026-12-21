@@ -14,6 +14,7 @@ import {
   executions,
   pendingRequests,
   turns,
+  unassignedSessions,
   workerLaunches,
 } from "./schema.ts";
 import { reconcileExpiredLeases } from "./sessions/lease-reconcile.ts";
