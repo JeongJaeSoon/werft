@@ -3396,6 +3396,13 @@
       "when": 1797808834873,
       "tag": "0658_clear_user_variable_values",
       "breakpoints": true
+    },
+    {
+      "idx": 659,
+      "version": "7",
+      "when": 1797819732800,
+      "tag": "0659_slack_channel_kind_checks",
+      "breakpoints": true
     }
   ]
 }
