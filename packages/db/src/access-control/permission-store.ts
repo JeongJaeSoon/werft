@@ -1,0 +1,220 @@
+import {
+  type PermissionPolicySnapshot,
+  workspaceRoleSchema,
+} from "@werft-ai/contracts";
+import {
+  emptyPermissionPolicy,
+  MANAGEMENT_ROLES,
+  type PermissionStore,
+  permissionSources,
+  previewPermissionPolicy,
+  requirePermissionRevision,
+  SessionServiceError,
+  validatePermissionPolicy,
+} from "@werft-ai/platform";
+import { and, asc, desc, eq, inArray, isNull, sql } from "drizzle-orm";
+import { notifyAfterCommit } from "../commit-notices.ts";
+import type { Database } from "../queries.ts";
+import {
+  memberships,
+  memberTeamMembers,
+  memberTeams,
+  workspacePermissionPolicies as policies,
+  users,
+  workspaces,
+} from "../schema.ts";
+import { writeSucceededReceipt } from "../succeeded-receipt.ts";
+import { lockPeople } from "./people-locks.ts";
+
+/** Refresh only this workspace's open consoles, once the write commits. */
+export function notifyPermissionChange(tx: Database, workspaceId: string) {
+  return notifyAfterCommit(tx, "session_events", `permissions:${workspaceId}`);
+}
+
+async function latest(
+  db: Database,
+  workspaceId: string,
+): Promise<PermissionPolicySnapshot> {
+  const [row] = await db
+    .select({ revision: policies.revision, policy: policies.policy })
+    .from(policies)
+    .where(eq(policies.workspaceId, workspaceId))
+    .orderBy(desc(policies.revision))
+    .limit(1);
+  return row ?? { revision: 0, policy: emptyPermissionPolicy(workspaceId) };
+}
+
+function liveTeams(workspaceId: string) {
+  return and(
+    eq(memberTeams.workspaceId, workspaceId),
+    isNull(memberTeams.archivedAt),
+    eq(memberTeams.holdsUnassigned, false),
+  );
+}
+
+function teamsOf(db: Database, workspaceId: string, userId: string) {
+  return db
+    .select({ id: memberTeams.id })
+    .from(memberTeams)
+    .innerJoin(memberTeamMembers, eq(memberTeamMembers.teamId, memberTeams.id))
+    .where(
+      and(
+        liveTeams(workspaceId),
+        eq(memberTeamMembers.workspaceId, workspaceId),
+        eq(memberTeamMembers.userId, userId),
+        isNull(memberTeamMembers.removedAt),
+      ),
+    );
+}
+
+export async function readPermissionSources(
+  db: Database,
+  workspaceId: string,
+  userId: string,
+) {
+  const [row] = await db
+    .select({
+      policy: policies.policy,
+      teamIds: sql<string[]>`array(${teamsOf(db, workspaceId, userId)})`,
+    })
+    .from(policies)
+    .innerJoin(
+      memberships,
+      and(
+        eq(memberships.workspaceId, policies.workspaceId),
+        eq(memberships.userId, userId),
+      ),
+    )
+    .innerJoin(users, eq(users.id, memberships.userId))
+    .where(
+      and(
+        eq(policies.workspaceId, workspaceId),
+        isNull(memberships.disabledAt),
+        isNull(users.disabledAt),
+      ),
+    )
+    .orderBy(desc(policies.revision))
+    .limit(1);
+  if (!row) return [];
+  return permissionSources(
+    validatePermissionPolicy(row.policy, workspaceId),
+    userId,
+    new Set(row.teamIds),
+  );
+}
+
+export function createPostgresPermissionStore(db: Database): PermissionStore {
+  return {
+    sources: (workspaceId, userId) =>
+      readPermissionSources(db, workspaceId, userId),
+    async teamIds(workspaceId, userId) {
+      const teams = await teamsOf(db, workspaceId, userId);
+      return new Set(teams.map((t) => t.id));
+    },
+    async directory(workspaceId) {
+      const people = await db
+        .select({
+          id: users.id,
+          name: users.displayName,
+          role: memberships.role,
+        })
+        .from(memberships)
+        .innerJoin(users, eq(users.id, memberships.userId))
+        .where(
+          and(
+            eq(memberships.workspaceId, workspaceId),
+            isNull(memberships.disabledAt),
+            isNull(users.disabledAt),
+          ),
+        )
+        .orderBy(asc(users.displayName), asc(users.id));
+      const teams = await db
+        .select({ id: memberTeams.id, name: memberTeams.name })
+        .from(memberTeams)
+        .where(liveTeams(workspaceId))
+        .orderBy(asc(memberTeams.name), asc(memberTeams.id));
+      return {
+        ...(await latest(db, workspaceId)),
+        users: people.map((person) => ({
+          ...person,
+          role: workspaceRoleSchema.parse(person.role),
+        })),
+        teams,
+      };
+    },
+    replace(actor, next) {
+      const { workspaceId, userId } = actor;
+      return db.transaction(async (tx) => {
+        const people = [userId];
+        const teams: string[] = [];
+        for (const { target } of next.policy.assignments)
+          (target.kind === "user" ? people : teams).push(target.id);
+        const local = await tx
+          .select({ id: memberships.userId })
+          .from(memberships)
+          .where(
+            and(
+              eq(memberships.workspaceId, workspaceId),
+              inArray(memberships.userId, people),
+            ),
+          );
+        const members = await lockPeople(
+          tx,
+          workspaceId,
+          local.map((m) => m.id),
+        );
+        const manager = members.find((m) => m.userId === userId);
+        if (
+          !manager?.live ||
+          !MANAGEMENT_ROLES["member.manage"]?.includes(
+            workspaceRoleSchema.parse(manager.role),
+          )
+        ) {
+          throw new SessionServiceError(
+            "FORBIDDEN",
+            "Only a workspace manager can change permissions",
+          );
+        }
+        // The first revision has no policy row to lock. Serialize on this workspace alone.
+        await tx
+          .select({ id: workspaces.id })
+          .from(workspaces)
+          .where(eq(workspaces.id, workspaceId))
+          .for("no key update");
+        const live = await tx
+          .select({ id: memberTeams.id })
+          .from(memberTeams)
+          .where(and(liveTeams(workspaceId), inArray(memberTeams.id, teams)))
+          .orderBy(asc(memberTeams.id))
+          .for("share");
+        const current = await latest(tx, workspaceId);
+        requirePermissionRevision(current.revision, next.revision);
+        const { policy, changes } = previewPermissionPolicy(
+          current.policy,
+          next.policy,
+          {
+            user: new Set(members.filter((m) => m.live).map((m) => m.userId)),
+            team: new Set(live.map((t) => t.id)),
+          },
+        );
+        if (!changes.length) return current;
+        const revision = current.revision + 1;
+        await tx
+          .insert(policies)
+          .values({ workspaceId, revision, policy, changedBy: userId });
+        await writeSucceededReceipt(tx, actor.principal, {
+          workspaceId,
+          operation: "set_workspace_permissions",
+          resource: { kind: "workspace", id: workspaceId },
+          result: {
+            revision,
+            previous_revision: current.revision,
+            changed: changes.length,
+          },
+        });
+        await notifyPermissionChange(tx, workspaceId);
+        return { revision, policy };
+      });
+    },
+  };
+}

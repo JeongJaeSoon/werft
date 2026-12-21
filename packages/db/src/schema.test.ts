@@ -316,6 +316,7 @@ describe("database schema", () => {
       "workspace_egress_destinations",
       "workspace_mcp_connections",
       "workspace_mcp_servers",
+      "workspace_permission_policies",
       "workspaces",
     ]);
   });

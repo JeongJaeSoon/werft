@@ -1,6 +1,7 @@
 // drizzle-kit and every `import * as schema` read the tables from here. Each
 // table lives in its owner folder (docs/architecture/table-owners.md).
 export * from "./access-control/schema.ts";
+export * from "./access-control/schema-permissions.ts";
 export * from "./action/schema.ts";
 export * from "./agents/schema.ts";
 export * from "./checkpoints/schema.ts";

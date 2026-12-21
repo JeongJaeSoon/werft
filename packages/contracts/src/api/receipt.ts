@@ -221,6 +221,7 @@ export const RECEIPT_OPERATION_VALUES = [
   "set_web_fetch_preflight",
   // A workspace's review of every personal MCP result turned on or off.
   "set_personal_mcp_review_all",
+  "set_workspace_permissions",
   // An agent's memory setting, or its workspace's ceiling, changed; the
   // result holds the value before and after.
   "set_agent_memory_access",

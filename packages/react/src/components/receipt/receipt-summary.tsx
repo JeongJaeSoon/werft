@@ -101,6 +101,7 @@ export const RECEIPT_OPERATION_LABEL: Record<ReceiptOperation, string> = {
   set_achievement_judge: "성과 판정 설정 변경",
   set_web_fetch_preflight: "WebFetch 사전 도메인 확인 변경",
   set_personal_mcp_review_all: "개인 계정 MCP 결과 검토 변경",
+  set_workspace_permissions: "워크스페이스 권한 변경",
   set_agent_memory_access: "에이전트 기억 설정 변경",
   set_agent_dm_enabled: "에이전트 개인 대화 설정 변경",
   create_routine: "루틴 만들기",

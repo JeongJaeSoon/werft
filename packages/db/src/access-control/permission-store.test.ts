@@ -1,0 +1,188 @@
+import { afterEach, beforeEach, expect, test } from "bun:test";
+import type { PGlite } from "@electric-sql/pglite";
+import type { PermissionPolicySnapshot } from "@werft-ai/contracts";
+import {
+  callerFor,
+  createAuthorizationPolicy,
+  createPermissionService,
+  emptyPermissionPolicy,
+} from "@werft-ai/platform";
+import { migratedPGlite } from "@werft-ai/testkit/pglite";
+import { eq } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/pglite";
+import type { Database } from "../queries.ts";
+import * as schema from "../schema.ts";
+import {
+  memberships,
+  memberTeamMembers,
+  memberTeams,
+  receipts,
+  users,
+  workspacePermissionPolicies,
+  workspaces,
+} from "../schema.ts";
+import { insertInstallationManager } from "../testing/installation-manager.ts";
+import { createPostgresPermissionStore } from "./permission-store.ts";
+
+const id = () => crypto.randomUUID();
+const workspaceId = id(),
+  managerId = id(),
+  userId = id(),
+  teamId = id(),
+  otherId = id();
+const manager = callerFor(
+  {
+    kind: "user",
+    id: managerId,
+    workspace_id: workspaceId,
+    role: "admin",
+    scopes: [],
+  },
+  { kind: "web" },
+  id(),
+);
+const draft: PermissionPolicySnapshot = {
+  revision: 0,
+  policy: {
+    ...emptyPermissionPolicy(workspaceId),
+    assignments: [
+      {
+        target: { kind: "user", id: userId },
+        roles: [],
+        groups: [],
+        permissions: [{ action: "session.submit", effect: "deny" }],
+      },
+      {
+        target: { kind: "team", id: teamId },
+        roles: [],
+        groups: [],
+        permissions: [{ action: "audit_log.read", effect: "allow" }],
+      },
+    ],
+  },
+};
+
+let client: PGlite;
+let db: Database;
+let store: ReturnType<typeof createPostgresPermissionStore>;
+let service: ReturnType<typeof createPermissionService>;
+
+beforeEach(async () => {
+  client = await migratedPGlite();
+  db = drizzle(client, { schema }) as unknown as Database;
+  store = createPostgresPermissionStore(db);
+  service = createPermissionService({
+    store,
+    authorization: createAuthorizationPolicy(),
+  });
+  await db.insert(workspaces).values(
+    [workspaceId, otherId].map((id) => ({
+      id,
+      name: "Test",
+      slug: `w-${id}`,
+    })),
+  );
+  await insertInstallationManager(db, workspaceId, managerId);
+  await db.insert(users).values({
+    id: userId,
+    email: "member@example.invalid",
+    displayName: "Member",
+  });
+  await db.insert(memberships).values({ userId, workspaceId, role: "member" });
+  await db
+    .insert(memberTeams)
+    .values({ workspaceId, id: teamId, name: "Auditors" });
+  await db
+    .insert(memberTeamMembers)
+    .values({ workspaceId, teamId, userId, id: id() });
+}, 60000);
+
+afterEach(async () => {
+  await client.close();
+});
+
+test("the first revision preserves memberships, records one change and refuses a stale editor", async () => {
+  const before = await db.select().from(memberships);
+  expect(await service.get(manager)).toMatchObject({
+    revision: 0,
+    policy: emptyPermissionPolicy(workspaceId),
+  });
+  expect(await store.sources(workspaceId, userId)).toEqual([]);
+  const saved = await service.replace(manager, draft);
+  expect(saved).toEqual({ ...draft, revision: 1 });
+  expect(await service.replace(manager, saved)).toEqual(saved);
+  await expect(service.replace(manager, draft)).rejects.toMatchObject({
+    code: "REVISION_CONFLICT",
+  });
+  expect(await db.select().from(memberships)).toEqual(before);
+  expect(await db.select().from(workspacePermissionPolicies)).toHaveLength(1);
+  expect(await db.select().from(receipts)).toMatchObject([
+    {
+      operation: "set_workspace_permissions",
+      result: { revision: 1, previous_revision: 0 },
+    },
+  ]);
+  const cleared = await service.replace(manager, {
+    revision: 1,
+    policy: emptyPermissionPolicy(workspaceId),
+  });
+  expect(cleared.revision).toBe(2);
+  expect(await store.sources(workspaceId, userId)).toEqual([]);
+  expect(await db.select().from(workspacePermissionPolicies)).toHaveLength(2);
+});
+
+test("a team change affects the next read without changing the policy or another workspace", async () => {
+  await service.replace(manager, draft);
+  expect(
+    (await store.sources(workspaceId, userId)).map((s) => s.action),
+  ).toEqual(["session.submit", "audit_log.read"]);
+  expect(await store.sources(otherId, userId)).toEqual([]);
+  await db
+    .update(memberTeamMembers)
+    .set({ removedAt: new Date() })
+    .where(eq(memberTeamMembers.teamId, teamId));
+  expect(
+    (await store.sources(workspaceId, userId)).map((s) => s.action),
+  ).toEqual(["session.submit"]);
+  await db
+    .update(users)
+    .set({ disabledAt: new Date() })
+    .where(eq(users.id, userId));
+  expect(await store.sources(workspaceId, userId)).toEqual([]);
+  expect((await service.get(manager)).users.map((u) => u.id)).toEqual([
+    managerId,
+  ]);
+});
+
+test("targets and the editor must still be active in the same workspace when committing a preview", async () => {
+  await service.preview(manager, { revision: 0, document: draft.policy });
+  const foreign = id();
+  await insertInstallationManager(db, otherId, foreign);
+  const edited = structuredClone(draft);
+  for (const { target } of edited.policy.assignments) {
+    if (target.kind === "user") target.id = foreign;
+  }
+  await expect(service.replace(manager, edited)).rejects.toMatchObject({
+    code: "BAD_REQUEST",
+  });
+  await db
+    .update(memberTeams)
+    .set({ archivedAt: new Date() })
+    .where(eq(memberTeams.id, teamId));
+  await expect(service.replace(manager, draft)).rejects.toMatchObject({
+    code: "BAD_REQUEST",
+  });
+  await insertInstallationManager(db, workspaceId, id());
+  await db
+    .update(memberships)
+    .set({ role: "member" })
+    .where(eq(memberships.userId, managerId));
+  await expect(
+    service.replace(manager, {
+      revision: 0,
+      policy: emptyPermissionPolicy(workspaceId),
+    }),
+  ).rejects.toMatchObject({ code: "FORBIDDEN" });
+  expect(await db.select().from(workspacePermissionPolicies)).toEqual([]);
+  expect(await db.select().from(receipts)).toEqual([]);
+});
