@@ -121,10 +121,12 @@ describe("workspace shell", () => {
     const steps = within(
       await screen.findByRole("region", { name: "시작하기" }),
     ).getAllByRole("listitem");
-    // This server answers neither the connections, members
-    // nor agents: those steps are unreadable, not open.
+    // This server answers neither the connections, members, agents
+    // nor GitHub settings: those steps are unreadable, not open.
     expect(steps.map((step) => step.getAttribute("data-state"))).toEqual([
       "done",
+      "unknown",
+      "unknown",
       "unknown",
       "unknown",
       "unknown",

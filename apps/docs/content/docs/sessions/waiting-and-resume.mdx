@@ -52,6 +52,8 @@ curl -sS "$API/v1/sessions/$SID/pending-requests" -H "Authorization: Bearer $KEY
 
 대기 요청은 `kind: "permission"`(`tool`·`input`)과 `kind: "question"`(`questions[]`의 `question_id`·`prompt`·`options[]`) 두 가지다.
 
+`permission` 요청의 `summary`에는 값에 이름을 붙인 `details` 목록이 있다. `change`는 도구가 쓰는 파일, `branch`는 push가 가는 브랜치, `reason`은 에이전트가 명령에 붙인 설명의 첫 줄이다. 요청에 없는 값은 빠지고, 하나도 없으면 `details` 자체가 없으므로 그때는 `input`을 읽는다.
+
 ### 대기 중 일시 정지와 만료 규칙
 
 - **자동 일시 정지(park)**: 기본 5분 동안 답이 없거나 빈 실행 슬롯이 없고 다른 세션이 기다리면 세션이 일시 정지(`pause_reason: awaiting_input`)하고 worker를 내려놓는다. 알림은 Slack 스레드(그 외 세션은 연결된 요청자 Slack DM)와 웹 대화에 남는다.

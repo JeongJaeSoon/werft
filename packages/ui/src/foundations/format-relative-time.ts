@@ -1,27 +1,19 @@
-import type { TimestampLocale } from "./format-timestamp.ts";
+import {
+  cachedFormat,
+  readerTimeZone,
+  type TimestampLocale,
+} from "./format-timestamp.ts";
 
 /*
- * Same fixed Asia/Seoul zone as format-timestamp.ts, for the same reason;
- * "today" and "yesterday" are calendar days in that zone. Intl only supplies
- * numeric fields and every pattern is assembled here, so the output is the
- * same on macOS and the CI runner.
+ * The reader's zone, as format-timestamp.ts reads it; "today" and "yesterday"
+ * are calendar days in that zone. Intl only supplies numeric fields and every
+ * pattern is assembled here, so the output is the same on macOS and the CI
+ * runner.
  */
-const SEOUL_OFFSET = "GMT+9";
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
-
-const FIELDS = new Intl.DateTimeFormat("en-US", {
-  timeZone: "Asia/Seoul",
-  year: "numeric",
-  month: "numeric",
-  day: "numeric",
-  hour: "2-digit",
-  minute: "2-digit",
-  second: "2-digit",
-  hourCycle: "h23",
-});
 
 const MONTHS = [
   "January",
@@ -96,18 +88,32 @@ const PHRASES: Record<
   },
 };
 
-interface SeoulFields {
+interface ZonedFields {
   readonly year: number;
   readonly month: number;
   readonly day: number;
   readonly hour: string;
   readonly minute: string;
   readonly second: string;
+  /** The zone's offset that day: "GMT+9", "GMT-5". */
+  readonly offset: string;
 }
 
-function seoulFields(date: Date): SeoulFields {
+function zonedFields(date: Date): ZonedFields {
   const parts = new Map(
-    FIELDS.formatToParts(date).map((part) => [part.type, part.value] as const),
+    cachedFormat("en-US", {
+      timeZone: readerTimeZone(),
+      year: "numeric",
+      month: "numeric",
+      day: "numeric",
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit",
+      hourCycle: "h23",
+      timeZoneName: "shortOffset",
+    })
+      .formatToParts(date)
+      .map((part) => [part.type, part.value] as const),
   );
   const at = (type: Intl.DateTimeFormatPartTypes): string =>
     parts.get(type) ?? "";
@@ -118,12 +124,13 @@ function seoulFields(date: Date): SeoulFields {
     hour: at("hour"),
     minute: at("minute"),
     second: at("second"),
+    offset: at("timeZoneName"),
   };
 }
 
 // The table cell's clock: en is 12-hour, ko and ja are 24-hour.
 function tableClock(
-  { hour, minute }: SeoulFields,
+  { hour, minute }: ZonedFields,
   locale: TimestampLocale,
 ): string {
   const h = Number(hour);
@@ -134,7 +141,7 @@ function tableClock(
 
 // The table cell's date, in the cell's own wording; a year only when it differs.
 function tableDate(
-  { year, month, day }: SeoulFields,
+  { year, month, day }: ZonedFields,
   thisYear: number,
   locale: TimestampLocale,
 ): string {
@@ -149,7 +156,7 @@ function tableDate(
   }
 }
 
-function calendarDay({ year, month, day }: SeoulFields): number {
+function calendarDay({ year, month, day }: ZonedFields): number {
   return Date.UTC(year, month - 1, day) / 86_400_000;
 }
 
@@ -212,8 +219,8 @@ function relativePhrase(
     return future ? phrases.inMinutes(minutes) : phrases.minutes(minutes);
   }
 
-  const then = seoulFields(date);
-  const today = seoulFields(new Date(now));
+  const then = zonedFields(date);
+  const today = zonedFields(new Date(now));
   const days = calendarDay(today) - calendarDay(then);
   if (days === 0) {
     const hours = Math.floor(elapsed / HOUR);
@@ -258,8 +265,8 @@ export function formatExactTime(
   const date = toDate(value);
   if (Number.isNaN(date.getTime())) return String(value);
 
-  const { year, month, day, hour, minute, second } = seoulFields(date);
-  const time = `${hour}:${minute}:${second} ${SEOUL_OFFSET}`;
+  const { year, month, day, hour, minute, second, offset } = zonedFields(date);
+  const time = `${hour}:${minute}:${second} ${offset}`;
   switch (locale) {
     case "en":
       return `${MONTHS[month - 1]} ${day}, ${year}, ${time}`;

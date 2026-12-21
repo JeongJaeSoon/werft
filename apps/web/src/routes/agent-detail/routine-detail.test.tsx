@@ -136,7 +136,7 @@ describe("정해진 시간 실행 한 줄의 쪽", () => {
         .getAttribute("href"),
     ).toBe(`/sessions/${sessionId}`);
     expect(rows[1]?.textContent).toContain("실패");
-    expect(rows[1]?.textContent).toContain("팀 예산이 모자랐습니다");
+    expect(rows[1]?.textContent).toContain("에이전트 예산이 모자랐습니다");
     // A run skipped behind a paused one says why, on its own row only.
     const behindInput = "그때 세션이 승인이나 답을 기다리며 멈춰 있었습니다.";
     expect(rows[3]?.textContent).toContain(behindInput);
@@ -337,7 +337,7 @@ describe("정해진 시간 실행 한 줄의 쪽", () => {
       text: "실패",
       dot: "failed",
     });
-    expect(rows[1]?.textContent).not.toContain("팀 예산이 모자랐습니다");
+    expect(rows[1]?.textContent).not.toContain("에이전트 예산이 모자랐습니다");
     const head = document.querySelector(
       "[data-slot=page-header]",
     ) as HTMLElement;
@@ -433,6 +433,24 @@ describe("멈춤, 다시 켜기, 지우기", () => {
     ).toEqual([`${routinePath(stopped.id)}/resume`]);
   });
 
+  test("turning on again refused for one outside the private channel says so", async () => {
+    const stopped = routine({ state: "paused", paused_reason: "person" });
+    renderAt(detailAt(stopped.id), {
+      ...page(stopped),
+      [`POST ${routinePath(stopped.id)}/resume`]: () =>
+        apiError(403, "FORBIDDEN", "forbidden", false, {
+          reason_code: "not_channel_member",
+        }),
+    });
+    const user = await setupUser();
+    await user.click(await screen.findByRole("button", { name: "다시 켜기" }));
+    expect(
+      await screen.findByText(
+        "이 비공개 채널에 있는 사람만 여기에 루틴을 만들거나 다시 켤 수 있습니다.",
+      ),
+    ).toBeDefined();
+  });
+
   test("deleting asks first in the danger zone, then deletes it and returns to the list", async () => {
     const line = routine();
     let deleted = false;
@@ -488,6 +506,10 @@ describe("멈춤, 다시 켜기, 지우기", () => {
     {
       who: "someone who only starts work in its channel",
       allowed: { pause: true, resume: false, delete: false },
+    },
+    {
+      who: "its maker who may no longer start work there",
+      allowed: { pause: true, resume: false, delete: true },
     },
     { who: "someone with nothing", allowed: NOTHING },
   ] as const;

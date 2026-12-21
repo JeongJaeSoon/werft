@@ -1,7 +1,13 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link, useRouterState } from "@tanstack/react-router";
-import type { AgentListItem, SessionSummary } from "@werft-ai/contracts";
+import type {
+  AgentListItem,
+  AgentSlackAction,
+  SessionSummary,
+} from "@werft-ai/contracts";
 import {
+  administeredAgentsQuery,
+  agentSlackActionsQuery,
   answerablePendingRequestsQuery,
   SIDEBAR_SESSION_ROWS,
   sessionQuery,
@@ -26,7 +32,7 @@ import {
 import { Bot, ChevronRight, Inbox, List } from "lucide-react";
 import type { ReactNode } from "react";
 import { agentsQuery } from "../api/queries.ts";
-import { useCan, useMe } from "../auth/guard.tsx";
+import { useCan, useHasPermission, useMe } from "../auth/guard.tsx";
 import { type MessageKey, useI18n } from "../i18n/i18n.tsx";
 import { AgentTile } from "./agent-avatar.tsx";
 import { EmergencyStopWord, listedAgentState } from "./agent-state.tsx";
@@ -206,14 +212,47 @@ function useWorkSessions(currentId: string | undefined) {
   };
 }
 
-function useInboxCount() {
+/**
+ * The Slack setup an agent asks of a person who manages it: the workspace's
+ * agent managers see every agent's, an agent's admin only their own.
+ */
+export function useInboxSetups(): readonly {
+  readonly agent: AgentListItem;
+  readonly action: AgentSlackAction;
+}[] {
+  const { client } = useWerft();
+  const managesAgents = useHasPermission("agent.manage");
+  const administered = useQuery({
+    ...administeredAgentsQuery(client),
+    enabled: !managesAgents,
+  });
+  const read = useQuery({
+    ...agentSlackActionsQuery(client),
+    enabled: managesAgents || (administered.data?.items.length ?? 0) > 0,
+  });
+  if (read.isError) return [];
+  const mine = new Set(administered.data?.items.map((agent) => agent.id));
+  return (read.data?.items ?? []).flatMap((agent) => {
+    const action = agent.summary?.slack_action;
+    return action && (managesAgents || mine.has(agent.id))
+      ? [{ agent, action }]
+      : [];
+  });
+}
+
+/** Every line the inbox lists: the requests the reader can answer and the setup asked of them. */
+export function useInboxCount() {
   const { client } = useWerft();
   const canRead = useCan("sessions:read");
-  return useQuery({
+  const requests = useQuery({
     ...answerablePendingRequestsQuery(client),
     select: (page) => ({ count: page.items.length, more: page.more }),
     enabled: canRead,
   }).data;
+  const setups = useInboxSetups().length;
+  // The list shows no line until the requests are read, so neither does the badge.
+  if (requests === undefined) return { count: 0, more: false };
+  return { count: requests.count + setups, more: requests.more };
 }
 
 /** The heading's link to a whole list: "전체 30 ›", named for what it opens. */
@@ -283,11 +322,11 @@ export function WorkNavList({
       <NewConversation agents={agents} onStarted={onNavigate} />
       <AppNavItem
         icon={<Inbox aria-hidden="true" />}
-        {...(inbox && inbox.count > 0
+        {...(inbox.count > 0
           ? {
               count: inbox.more ? `${inbox.count}+` : inbox.count,
               countLabel: t(
-                inbox.more ? "shell.waitingMore" : "shell.waiting",
+                inbox.more ? "shell.inboxWaitingMore" : "shell.inboxWaiting",
                 {
                   count: inbox.count,
                 },

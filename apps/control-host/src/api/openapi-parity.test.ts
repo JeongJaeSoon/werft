@@ -29,6 +29,7 @@ import type {
   DirectMessageReadService,
   DirectMessageWriteService,
   DmSettingsService,
+  EgressAccessReadService,
   EgressAllowRequestService,
   EgressCaService,
   EgressDenialReadService,
@@ -67,6 +68,7 @@ import type {
   SkillRepositoryService,
   SkillService,
   SurfaceBindingService,
+  TaskProposalListService,
   TeamService,
   TimelineService,
   UsageService,
@@ -144,6 +146,7 @@ import {
 } from "./routes/sessions/achievements.ts";
 import { registerCloseRoutes } from "./routes/sessions/close.ts";
 import { registerConsoleRoutes } from "./routes/sessions/console-stream.ts";
+import { registerEgressAccessRoutes } from "./routes/sessions/egress-accesses.ts";
 import { registerSessionEgressDenialRoutes } from "./routes/sessions/egress-denials.ts";
 import { registerEventRoutes } from "./routes/sessions/events.ts";
 import { registerExecutionRevocationRoutes } from "./routes/sessions/execution-revocations.ts";
@@ -258,12 +261,17 @@ function apiApp() {
       });
       registerSlackJudgmentRoutes(router, {} as JudgmentReviewService);
       registerSessionEgressDenialRoutes(router, {} as EgressDenialReadService);
+      registerEgressAccessRoutes(router, {} as EgressAccessReadService);
       registerConversationTurnRoutes(router, {} as ConversationTurnListService);
       registerConversationFollowUpRoutes(
         router,
         {} as ConversationFollowUpService,
       );
-      registerTaskProposalStartRoutes(router, {} as ConsoleTaskProposalStart);
+      registerTaskProposalStartRoutes(
+        router,
+        {} as ConsoleTaskProposalStart,
+        {} as TaskProposalListService,
+      );
       registerDirectMessageRoutes(router, {} as DirectMessageReadService);
       registerDirectMessageWriteRoutes(router, {} as DirectMessageWriteService);
       registerMemoryRefusalRoutes(router, {} as MemoryRefusalListService);

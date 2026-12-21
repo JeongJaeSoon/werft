@@ -477,7 +477,7 @@ curl -sS -o /dev/null -w '%{http_code}\n' "$API/v1/limits" "${AUTH[@]}" | grep -
 
 - Session: `cost.amount_usd`, `token_count`, and whether it went over its budget (`budget_exceeded`). Read it with an API key.
 - Period: read only with the login cookie (`WEB`); an API key gets `403` `web_session_required`. `scope` is `me`, `agent` (with `agent_id`) or `installation`. It returns `cost_usd` and `run_seconds`.
-- A model connection with no billing reports `cost.kind: "unmetered"` ([Model connections](/run-server/self-hosting/model-connections)).
+- A model connection with no billing reports `cost.kind: "unmetered"` ([Configure model connections](/run-server/self-hosting/model-connections)).
 
 ## 9. Retry safely with an Idempotency-Key
 

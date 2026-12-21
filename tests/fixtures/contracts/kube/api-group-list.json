@@ -1,0 +1,11 @@
+{
+  "apiVersion": "v1",
+  "groups": [
+    {
+      "name": "apps",
+      "preferredVersion": { "groupVersion": "apps/v1", "version": "v1" },
+      "versions": [{ "groupVersion": "apps/v1", "version": "v1" }]
+    }
+  ],
+  "kind": "APIGroupList"
+}

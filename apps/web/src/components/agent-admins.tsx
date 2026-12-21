@@ -57,13 +57,6 @@ import type { Notify } from "./toast.tsx";
 // Lines that wrap on a narrow screen sit a line gap apart, not RowListItem's 8px.
 const ADMIN_ROW = "gap-y-[var(--werft-row-line-gap)]";
 
-// Month/day in the product's zone, the way the console shows a short date.
-const DAY = new Intl.DateTimeFormat("en-US", {
-  timeZone: "Asia/Seoul",
-  month: "2-digit",
-  day: "2-digit",
-});
-
 /** contracts TEAM_LIST_LIMIT: a list this long may have left agents out. */
 export const ADMINISTERED_LIST_LIMIT = 200;
 
@@ -327,9 +320,12 @@ function AdminList({
     addReason ??
     partial ??
     (listsMembers ? undefined : t("agentAdmins.pickMyTeams"));
+  // Month/day in the reader's zone, the way the console shows a short date.
   const since = (at: string) => {
     const parts = new Map(
-      DAY.formatToParts(new Date(at)).map((p) => [p.type, p.value] as const),
+      new Intl.DateTimeFormat("en-US", { month: "2-digit", day: "2-digit" })
+        .formatToParts(new Date(at))
+        .map((p) => [p.type, p.value] as const),
     );
     return t("agentAdmins.since", {
       date: `${parts.get("month")}/${parts.get("day")}`,

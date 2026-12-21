@@ -25,7 +25,7 @@ import { readFile, writeFile } from "node:fs/promises";
 import type {
   Admission,
   Refusal,
-} from "../../packages/testkit/src/fake-bucket.ts";
+} from "../../packages/testkit/src/fakes/bucket.ts";
 import { e2eOwnerCookie } from "../../tests/e2e/client.ts";
 import { playChat, setUpChat, stats } from "./company-chat.ts";
 import {

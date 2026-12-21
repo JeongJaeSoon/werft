@@ -1,0 +1,347 @@
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import type { PGlite } from "@electric-sql/pglite";
+import type { ClaimedRoutine, RoutineRecord } from "@werft-ai/platform";
+import { migratedPGlite } from "@werft-ai/testkit/pglite";
+import { and, eq } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/pglite";
+import { createPostgresWorkspaceMcpEgressStore } from "../index.ts";
+import type { Database } from "../queries.ts";
+import { createPostgresRoutineStore } from "../routines/routine-store.ts";
+import * as schema from "../schema.ts";
+import {
+  attempts,
+  receipts,
+  sessions,
+  turns,
+  users,
+  workspaceMcpConnections,
+  workspaceMcpServers,
+} from "../schema.ts";
+import { fixtureAgent } from "../testing/fixture-agent.ts";
+import { fixtureTeam } from "../testing/fixture-team.ts";
+import {
+  type RoutineWorld,
+  routineInput,
+  routineWorld,
+} from "../testing/routines.ts";
+
+// Who a workspace MCP call of a session is recorded as: the actor and the
+// routine of the turn that is running.
+
+let client: PGlite;
+let db: Database;
+let world: RoutineWorld;
+let serverId: string;
+let attemptId: string;
+
+beforeEach(async () => {
+  client = await migratedPGlite();
+  db = drizzle(client, { schema }) as unknown as Database;
+  world = await routineWorld(db);
+  attemptId = crypto.randomUUID();
+  serverId = crypto.randomUUID();
+  const adminId = await person();
+  const url = "https://tracker.example.com/mcp";
+  await db.insert(workspaceMcpServers).values({
+    id: serverId,
+    workspaceId: world.workspaceId,
+    name: "tracker",
+    url,
+    authKind: "bearer",
+    toolDefault: "allow_all",
+    tools: [{ name: "create", description: null }],
+  });
+  await db.insert(workspaceMcpConnections).values({
+    serverId,
+    subject: "workspace",
+    state: "active",
+    generation: 1,
+    connectedByUserId: adminId,
+    connectedAt: new Date(),
+  });
+  await db
+    .update(sessions)
+    .set({
+      workspaceId: world.workspaceId,
+      workspaceMcpStart: {
+        servers: [
+          {
+            id: serverId,
+            name: "tracker",
+            url,
+            tools: ["mcp__tracker__create"],
+          },
+        ],
+      },
+    })
+    .where(eq(sessions.id, world.sessionId));
+}, 60_000);
+
+afterEach(async () => {
+  await client.close();
+});
+
+const startDue = ({ routine }: ClaimedRoutine) => ({
+  start: routine.nextRunAt ?? Date.now(),
+  skipped: null,
+  nextRunAt: (routine.nextRunAt ?? Date.now()) + 86_400_000,
+});
+
+/** A routine of the agent (the world's unless told), with a run on the world's session at turn 1. */
+async function routineRun(
+  agentId = world.agentId,
+): Promise<{ routine: RoutineRecord; runId: string }> {
+  const store = createPostgresRoutineStore(db);
+  const routine = await store.create(routineInput(world, { agentId }));
+  const claim = await store.claim(startDue, { routineId: routine.id });
+  if (claim?.run == null) throw new Error("no run");
+  await store.attachRunSession(claim.run.id, {
+    sessionId: world.sessionId,
+    sessionTokensAtStart: 0,
+    turnSequence: 1,
+    noticeTs: null,
+  });
+  return { routine, runId: claim.run.id };
+}
+
+async function person(): Promise<string> {
+  const id = crypto.randomUUID();
+  await db
+    .insert(users)
+    .values({ id, email: `${id}@x`, displayName: "A person" });
+  return id;
+}
+
+async function startedBy(createdByUserId: string | null) {
+  await db
+    .update(sessions)
+    .set({ createdByUserId, createdByApiKeyId: null })
+    .where(eq(sessions.id, world.sessionId));
+}
+
+/** Ends whatever runs and runs the turn at `sequence`, asked by `requester`. */
+async function runs(
+  sequence: number,
+  requester: { kind: string; id: string },
+): Promise<void> {
+  await db
+    .update(turns)
+    .set({ status: "completed" })
+    .where(
+      and(eq(turns.sessionId, world.sessionId), eq(turns.status, "running")),
+    );
+  const running = {
+    status: "running" as const,
+    attemptId,
+    startedAt: new Date(),
+    requesterKind: requester.kind,
+    requesterId: requester.id,
+  };
+  await db
+    .insert(turns)
+    .values({
+      sessionId: world.sessionId,
+      sequence,
+      message: `turn ${sequence}`,
+      ...running,
+    })
+    .onConflictDoUpdate({
+      target: [turns.sessionId, turns.sequence],
+      set: running,
+    });
+}
+
+const state = async () => {
+  const read = await createPostgresWorkspaceMcpEgressStore(db).sessionState({
+    sessionId: world.sessionId,
+    attemptId,
+    server: "tracker",
+  });
+  if (read === null) throw new Error("no state");
+  return read;
+};
+
+/** What the running turn's record would name. */
+const named = async () => {
+  const { turnId, actor, routine } = await state();
+  return { turnId, actor, routine };
+};
+
+const installation = () => ({
+  principal: { kind: "installation" as const, id: world.installationId },
+  actor_user_id: null,
+  agent_id: world.agentId,
+});
+
+const asPerson = (id: string) => ({
+  principal: { kind: "user" as const, id },
+  actor_user_id: id,
+  agent_id: world.agentId,
+});
+
+const agentTurn = () => ({ kind: "agent", id: world.agentId });
+
+describe("whom a workspace MCP call is recorded as", () => {
+  test("in a person's thread, a routine's turn and then the person's, each with the agent's own turn after it", async () => {
+    const { routine, runId } = await routineRun();
+    const starter = await person();
+    await startedBy(starter);
+    const routineTurn = {
+      actor: installation(),
+      routine: { routine_id: routine.id, routine_run_id: runId },
+    };
+    const personTurn = { actor: asPerson(starter), routine: null };
+
+    await runs(1, { kind: "routine", id: routine.id });
+    expect(await named()).toEqual({ turnId: "1", ...routineTurn });
+    await runs(2, agentTurn());
+    expect(await named()).toEqual({ turnId: "2", ...routineTurn });
+    await runs(3, { kind: "user", id: starter });
+    expect(await named()).toEqual({ turnId: "3", ...personTurn });
+    await runs(4, agentTurn());
+    expect(await named()).toEqual({ turnId: "4", ...personTurn });
+  });
+
+  test("in a session a person started, another person's turn and the agent's own after it are the speaker's", async () => {
+    await startedBy(await person());
+    const speaker = await person();
+    const personTurn = { actor: asPerson(speaker), routine: null };
+
+    await runs(1, { kind: "user", id: speaker });
+    expect(await named()).toEqual({ turnId: "1", ...personTurn });
+    await runs(2, agentTurn());
+    expect(await named()).toEqual({ turnId: "2", ...personTurn });
+  });
+
+  test("in a session a routine opened, a person's turn and the agent's own after it are that person's", async () => {
+    await routineRun();
+    await startedBy(null);
+    const sender = await person();
+    const personTurn = { actor: asPerson(sender), routine: null };
+
+    await runs(2, { kind: "user", id: sender });
+    expect(await named()).toEqual({ turnId: "2", ...personTurn });
+    await runs(3, agentTurn());
+    expect(await named()).toEqual({ turnId: "3", ...personTurn });
+  });
+
+  test("an API key's or a Slack bot's turn after a run names the routine, as the session's opener", async () => {
+    const { routine, runId } = await routineRun();
+    const starter = await person();
+    const ran = { routine_id: routine.id, routine_run_id: runId };
+    for (const [sequence, kind] of [
+      [2, "api_key"],
+      [3, "slack_bot"],
+    ] as const) {
+      await runs(sequence, { kind, id: crypto.randomUUID() });
+      await startedBy(starter);
+      expect(await state()).toMatchObject({
+        actor: asPerson(starter),
+        routine: ran,
+      });
+      await startedBy(null);
+      expect(await state()).toMatchObject({
+        actor: installation(),
+        routine: ran,
+      });
+    }
+  });
+
+  test("between turns the session's opener is named, and no routine", async () => {
+    await routineRun();
+    await startedBy(null);
+    expect(await named()).toEqual({
+      turnId: null,
+      actor: installation(),
+      routine: null,
+    });
+    const starter = await person();
+    await startedBy(starter);
+    expect(await named()).toEqual({
+      turnId: null,
+      actor: asPerson(starter),
+      routine: null,
+    });
+  });
+
+  test("a turn of another agent's routine names neither a routine nor anyone", async () => {
+    await routineRun();
+    await startedBy(await person());
+    const foreign = await routineRun(
+      await fixtureAgent(db, {
+        id: crypto.randomUUID(),
+        workspaceId: world.workspaceId,
+        managingTeamId: await fixtureTeam(db, world.workspaceId),
+        slug: "other",
+        name: "other",
+      }),
+    );
+    await runs(1, { kind: "routine", id: foreign.routine.id });
+    expect(await state()).toMatchObject({ actor: null, routine: null });
+  });
+
+  test("a routine's call leaves a receipt as its installation that names the run; a person's names none", async () => {
+    const { routine, runId } = await routineRun();
+    const starter = await person();
+    await startedBy(starter);
+    const [session] = await db
+      .select({
+        leaseEpoch: sessions.leaseEpoch,
+        executionGeneration: sessions.executionGeneration,
+        authRevision: sessions.authRevision,
+      })
+      .from(sessions)
+      .where(eq(sessions.id, world.sessionId));
+    if (session === undefined) throw new Error("no session");
+    await db.insert(attempts).values({
+      id: attemptId,
+      sessionId: world.sessionId,
+      executionId: `exec-${attemptId}`,
+      ...session,
+      state: "running",
+      leaseExpiresAt: new Date(Date.now() + 3_600_000),
+    });
+    const call = async () => {
+      const read = await state();
+      const id = crypto.randomUUID();
+      const outcome = await createPostgresWorkspaceMcpEgressStore(
+        db,
+      ).recordCall({
+        id,
+        ownerId: read.ownerId,
+        sessionId: world.sessionId,
+        turnId: read.turnId,
+        actor: read.actor,
+        result: {
+          attempt_id: attemptId,
+          agent_id: read.agentId,
+          release_id: read.releaseId,
+          server_id: "tracker",
+          workspace_server_id: serverId,
+          connection_generation: 1,
+          tool: "create",
+          ...read.routine,
+        },
+      });
+      expect(outcome).toBe("recorded");
+      const [row] = await db
+        .select({ result: receipts.result, actor: receipts.actor })
+        .from(receipts)
+        .where(eq(receipts.id, id));
+      return row;
+    };
+
+    await runs(1, { kind: "routine", id: routine.id });
+    const routineCall = await call();
+    expect(routineCall?.actor).toEqual(installation());
+    expect(routineCall?.result).toMatchObject({
+      routine_id: routine.id,
+      routine_run_id: runId,
+    });
+    await runs(2, { kind: "user", id: starter });
+    const personCall = await call();
+    expect(personCall?.actor).toEqual(asPerson(starter));
+    expect(personCall?.result).not.toHaveProperty("routine_id");
+    expect(personCall?.result).not.toHaveProperty("routine_run_id");
+  });
+});

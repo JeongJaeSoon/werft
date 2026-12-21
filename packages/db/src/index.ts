@@ -214,6 +214,7 @@ export * from "./sessions/component-addresses.ts";
 export * from "./sessions/control-unit-of-work.ts";
 export { markCutTurnRetrySince } from "./sessions/cut-turn-retry-since.ts";
 export * from "./sessions/database-server-addresses.ts";
+export { createPostgresEgressAccessRead } from "./sessions/egress-access-reads.ts";
 export {
   addEgressAccessBatch,
   type EgressAccessAddress,
