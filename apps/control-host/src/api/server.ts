@@ -18,6 +18,7 @@ import {
   createPostgresAgentStore,
   createPostgresAgentUsageStore,
   createPostgresAgentWorkspaceMcpStore,
+  createPostgresApiConnectionStore,
   createPostgresAuditLogReader,
   createPostgresAuditRetention,
   createPostgresAuthAttemptStore,
@@ -135,6 +136,7 @@ import {
   createAgentService,
   createAgentUsageService,
   createAgentWorkspaceMcpService,
+  createApiConnectionService,
   createApiKeyService,
   createAuditLogService,
   createCatalogRegistry,
@@ -410,6 +412,7 @@ import {
   refuseDeletedAgents,
   registerAgentRoutes,
 } from "./routes/agents/agents.ts";
+import { registerApiConnectionRoutes } from "./routes/extensions/api-connections/routes.ts";
 import { werftMcpParts } from "./routes/extensions/builtin/werft-mcp.ts";
 import { registerAgentWorkspaceMcpRoutes } from "./routes/extensions/mcp/agent-mcp.ts";
 import {
@@ -1320,6 +1323,10 @@ const installationOwn = async (): Promise<ReadonlySet<string> | null> => {
   return own === null ? null : new Set(own);
 };
 const workspaceMcpStore = createPostgresWorkspaceMcpStore(db, secretKey);
+const apiConnections = createApiConnectionService({
+  authorization,
+  store: createPostgresApiConnectionStore(db, secretKey),
+});
 const workspaceMcp = createWorkspaceMcpService({
   authorization,
   store: workspaceMcpStore,
@@ -2382,6 +2389,7 @@ const app = createApiApp({
     registerAgentCallerLimitsRoutes(router, agentCallerLimits);
     registerCredentialBindingRoutes(router, credentialBindingService);
     registerWorkspaceMcpServerRoutes(router, workspaceMcp);
+    registerApiConnectionRoutes(router, apiConnections);
     egressDestinationRoutes({
       db,
       authorization,

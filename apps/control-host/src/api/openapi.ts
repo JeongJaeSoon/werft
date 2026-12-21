@@ -27,6 +27,7 @@ import {
   agentAdminChangeResponseSchema,
   agentAdminParamsSchema,
   agentAdminsViewSchema,
+  agentApiConnectionParamsSchema,
   agentBudgetLimitResponseSchema,
   agentCallerLimitsSchema,
   agentDetailSchema,
@@ -44,6 +45,7 @@ import {
   agentUsageSchema,
   agentWorkspaceMcpServerListSchema,
   agentWorkspaceMcpToolsParamsSchema,
+  apiConnectionParamsSchema,
   apiErrorResponseSchema,
   apiKeyIdParamsSchema,
   apiRootResponseSchema,
@@ -83,6 +85,8 @@ import {
   createAgentReleaseRequestSchema,
   createAgentReleaseResponseSchema,
   createAgentRequestSchema,
+  createApiConnectionRequestSchema,
+  createApiConnectionResponseSchema,
   createApiKeyRequestSchema,
   createApiKeyResponseSchema,
   createCredentialBindingRequestSchema,
@@ -318,6 +322,8 @@ import {
   putAgentWorkspaceMcpServersResponseSchema,
   putAgentWorkspaceMcpToolsRequestSchema,
   putAgentWorkspaceMcpToolsResponseSchema,
+  putApiConnectionKeyRequestSchema,
+  putApiConnectionKeyResponseSchema,
   putGitHubAppRequestSchema,
   putGitHubAppResponseSchema,
   putGitHubAppWebhookSecretRequestSchema,
@@ -422,6 +428,7 @@ import {
   sessionUsageResponseSchema,
   setAccessRequestSchema,
   setAccessResponseSchema,
+  setAgentApiConnectionRequestSchema,
   setAgentManagingTeamRequestSchema,
   setAgentManagingTeamResponseSchema,
   setConnectionModelBillingRequestSchema,
@@ -971,6 +978,11 @@ const responseComponents = {
   DiscoverWorkspaceMcpServerRequest: discoverWorkspaceMcpServerRequestSchema,
   DiscoverWorkspaceMcpServerResponse: discoverWorkspaceMcpServerResponseSchema,
   CreateWorkspaceMcpServerRequest: createWorkspaceMcpServerRequestSchema,
+  CreateApiConnectionRequest: createApiConnectionRequestSchema,
+  CreateApiConnectionResponse: createApiConnectionResponseSchema,
+  PutApiConnectionKeyRequest: putApiConnectionKeyRequestSchema,
+  PutApiConnectionKeyResponse: putApiConnectionKeyResponseSchema,
+  SetAgentApiConnection: setAgentApiConnectionRequestSchema,
   PutWorkspaceMcpBearerTokenRequest: putWorkspaceMcpBearerTokenRequestSchema,
   PutWorkspaceMcpOAuthClientRequest: putWorkspaceMcpOAuthClientRequestSchema,
   StartWorkspaceMcpOAuthResponse: startWorkspaceMcpOAuthResponseSchema,
@@ -7327,6 +7339,78 @@ export const API_ROUTE_DECLARATIONS = [
     idempotent: false,
   },
   {
+    method: "post",
+    path: "/v1/workspace/api-connections",
+    operationId: "createApiConnection",
+    tag: "Workspace settings",
+    summary: "Register an API connection",
+    description:
+      "Workspace administrators can register exact HTTPS hosts and a port for each host. The port defaults to 443. Register each field as a Bearer credential or a named request header. Any specified stand-in length must leave at least 14 characters after its prefix. Connections start disabled for every agent. This writes a create_api_connection receipt.",
+    auth: "session",
+    screenPending: true,
+    body: "CreateApiConnectionRequest",
+    requestExample: {
+      name: "Metrics API",
+      hosts: [{ host: "metrics.example.com" }],
+      fields: [{ field_no: 1, env_name: "METRICS_TOKEN", placement: "bearer" }],
+    },
+    success: {
+      status: 201,
+      schema: "CreateApiConnectionResponse",
+      description: "The ID of the registered connection.",
+      example: { id: "019a0000-0000-7000-8000-0000000000c1" },
+    },
+    errors: [400, 401, 403, 409, 413, 503],
+    errorCodes: { 409: ["ALREADY_EXISTS"] },
+    idempotent: false,
+  },
+  {
+    method: "put",
+    path: "/v1/workspace/api-connections/{id}/key",
+    operationId: "putApiConnectionKey",
+    tag: "Workspace settings",
+    summary: "Register or replace a connection key",
+    description:
+      "Workspace administrators can set a key for the workspace or for one agent in it. Supply a printable ASCII value of at least eight bytes for every registered field. The response and set_api_connection_key receipt include only each value's last four characters. Each successful save creates a new version.",
+    auth: "session",
+    screenPending: true,
+    body: "PutApiConnectionKeyRequest",
+    requestExample: {
+      subject: { kind: "workspace" },
+      fields: [{ field_no: 1, value: "example-value-0000" }],
+    },
+    success: {
+      status: 200,
+      schema: "PutApiConnectionKeyResponse",
+      description:
+        "The saved version and the last four characters of each field value.",
+      example: { version: 1, fields: [{ field_no: 1, last4: "0000" }] },
+    },
+    errors: [400, 401, 403, 404, 413, 503],
+    idempotent: false,
+  },
+  {
+    method: "put",
+    path: "/v1/workspace/api-connections/{id}/agents/{agent_id}",
+    operationId: "setAgentApiConnection",
+    tag: "Workspace settings",
+    summary: "Enable or disable a connection for an agent",
+    description:
+      "Workspace administrators can change the switch for an agent in this workspace. This writes a set_agent_api_connection receipt.",
+    auth: "session",
+    screenPending: true,
+    body: "SetAgentApiConnection",
+    requestExample: { enabled: true },
+    success: {
+      status: 200,
+      schema: "SetAgentApiConnection",
+      description: "The saved switch state.",
+      example: { enabled: true },
+    },
+    errors: [400, 401, 403, 404, 413, 503],
+    idempotent: false,
+  },
+  {
     method: "get",
     path: "/v1/workspace/egress-destinations",
     operationId: "listEgressDestinations",
@@ -12864,6 +12948,10 @@ function queryParameters(schema: JsonSchema, operation: string) {
 }
 
 function paramsSchemaFor(path: string): z.ZodObject {
+  if (path === "/v1/workspace/api-connections/{id}/key")
+    return apiConnectionParamsSchema;
+  if (path === "/v1/workspace/api-connections/{id}/agents/{agent_id}")
+    return agentApiConnectionParamsSchema;
   if (path === "/v1/receipts/{id}") return receiptIdParamsSchema;
   if (path.startsWith("/v1/admin/session-cleanups/"))
     return restoreSessionCleanupParamsSchema;

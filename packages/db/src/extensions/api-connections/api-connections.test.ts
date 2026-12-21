@@ -337,6 +337,7 @@ describe("API connections as stored", () => {
 
   test("rechecks the administrator role inside the write transaction", async () => {
     const { ws, admin } = await world();
+    await person(db, ws, "admin");
     const actor = idOf(admin);
     const store = createPostgresApiConnectionStore(db, key);
     const rules = { methods: null, pathPatterns: [] };

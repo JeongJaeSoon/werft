@@ -19,6 +19,7 @@ import type {
   AgentService,
   AgentUsageService,
   AgentWorkspaceMcpService,
+  ApiConnectionService,
   ApiKeyService,
   AuditLogService,
   AuthorizationPolicy,
@@ -119,6 +120,7 @@ import { registerAgentEmergencyStopRoutes } from "./routes/agents/agent-emergenc
 import { registerAgentRoutes } from "./routes/agents/agents.ts";
 import { registerDmSettingsRoutes } from "./routes/agents/dm-settings.ts";
 import { registerRoutineRoutes } from "./routes/agents/routines.ts";
+import { registerApiConnectionRoutes } from "./routes/extensions/api-connections/routes.ts";
 import { registerAgentWorkspaceMcpRoutes } from "./routes/extensions/mcp/agent-mcp.ts";
 import { registerWorkspaceMcpServerRoutes } from "./routes/extensions/mcp/workspace-mcp-servers.ts";
 import { registerSkillRepositoryRoutes } from "./routes/extensions/skills/skill-repositories.ts";
@@ -306,6 +308,7 @@ function apiApp() {
       registerAgentCallerLimitsRoutes(router, {} as AgentCallerLimitsService);
       registerCredentialBindingRoutes(router, {} as CredentialBindingService);
       registerWorkspaceMcpServerRoutes(router, {} as WorkspaceMcpService);
+      registerApiConnectionRoutes(router, {} as ApiConnectionService);
       registerEgressDestinationRoutes(router, {} as EgressDestinationService);
       registerEgressAllowRequestRoutes(router, {} as EgressAllowRequestService);
       registerEgressCaRoutes(router, {} as EgressCaService);
