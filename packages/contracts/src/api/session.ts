@@ -1,7 +1,10 @@
 import { z } from "zod";
 import { releaseLabelSchema } from "../agents/agents.ts";
-import { envRefusalSchema } from "../agents/env-variables.ts";
-import { slackPermalinkSchema, surfaceKindSchema } from "../agents/surfaces.ts";
+import {
+  slackPermalinkSchema,
+  slackStartChannelSchema,
+  surfaceKindSchema,
+} from "../agents/surfaces.ts";
 import {
   BUDGET_OWNER_KIND_VALUES,
   SESSION_REFUSED_LIMIT_VALUES,
@@ -328,14 +331,6 @@ export const sessionAttentionSchema = z.discriminatedUnion("code", [
     transcript_bytes: z.number().int().nonnegative().nullable(),
     limit_bytes: z.number().int().positive(),
   }),
-  // A name the release's card declares no longer reaches the session (deleted,
-  // not granted any more, or the runtime cannot carry it), so no worker runs
-  // it. It names the cause, never the variable: the requester is not the
-  // administrator.
-  z.object({
-    code: z.literal("VARIABLE_REFUSED"),
-    reason: envRefusalSchema,
-  }),
   // A Slack message among the sources of one of the session's turns, its
   // own or one it inherited, was deleted. The turn running then finishes
   // and the session stops: it takes no message and does not resume, and
@@ -365,7 +360,7 @@ const NEEDS_INPUT_PROJECTION =
 
 export const SESSION_TITLE_MAX_GRAPHEMES = 80;
 // Bounds the input before it is segmented; a title never needs more.
-const SESSION_TITLE_MAX_CHARS = 1024;
+export const SESSION_TITLE_MAX_CHARS = 1024;
 const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
 
 /** Runs of whitespace, line breaks included, become one space; ends trimmed. */
@@ -601,6 +596,10 @@ export const sessionSummarySchema = z.object({
     description:
       "The Slack message that started the session, as the link Slack gave for it (`chat.getPermalink`); it opens only for someone who can read that message in Slack. Null for a session not started from Slack, one from before links were kept, or when Slack did not give a link.",
   }),
+  slack_channel: slackStartChannelSchema.nullable().default(null).meta({
+    description:
+      "The Slack channel that started the session. `name` is the channel's name for a public channel, and for a private one only when the caller is a member of it; otherwise null with `is_private` true. `is_private` is also true when Slack could not say what the channel is. Null for a session not started from Slack, or when the channel is not known. Absent from a server older than the field.",
+  }),
   revision: revisionSchema,
   admission_state: admissionStateSchema,
   status: sessionStatusSchema.meta({ description: NEEDS_INPUT_PROJECTION }),
@@ -821,6 +820,10 @@ export const sessionDetailSchema = sessionSummarySchema.extend({
   egress_denials_readable: z.boolean().optional().meta({
     description:
       "Whether the caller may read `GET /v1/sessions/{id}/egress-denials`: an admin of the workspace or of the session's agent. Absent from a server older than the field.",
+  }),
+  egress_accesses_readable: z.boolean().optional().meta({
+    description:
+      "Whether the caller may read `GET /v1/sessions/{id}/egress-accesses`: an admin of the workspace or of the session's agent. Absent from a server older than the field.",
   }),
   worker_runtime: sessionWorkerRuntimeSchema.optional().meta({
     description:

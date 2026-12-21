@@ -10,6 +10,7 @@ import {
   type RepositoryCeiling,
   scopesForRole,
   sessionCredentialUnboundDetailsSchema,
+  type TurnDetail,
 } from "@werft-ai/contracts";
 import { SessionServiceError } from "../access-control/index.ts";
 import {
@@ -38,12 +39,14 @@ import {
   memoryAttachmentStore,
 } from "../testing/repository-attachment-fakes.ts";
 import type { SessionViewer } from "./ports/session-share-store.ts";
+import type { SessionStartChannels } from "./ports/session-start-channels.ts";
 import {
   type AcceptSessionInput,
   type AcceptSessionResult,
   inputLimitsOf,
   type SessionDetailRecord,
   type SessionRecord,
+  type TurnRecord,
 } from "./ports/session-unit-of-work.ts";
 import { createRepositoryAttachmentService } from "./repository-attachment-service.ts";
 import { createSessionForks } from "./session-forks.ts";
@@ -104,6 +107,10 @@ function setup(
     session?: SessionDetailRecord;
     /** What listSessions finds. */
     listed?: SessionRecord[];
+    /** What listTurns and getTurn find, by turn id. */
+    turns?: TurnRecord<TurnDetail>[];
+    /** Names a Slack start channel; absent, the dep is left out. */
+    slackChannels?: SessionStartChannels;
     /** Idempotency keys of messages accepted earlier. */
     appendedKeys?: string[];
     /** The release's GitHub settings. */
@@ -318,8 +325,12 @@ function setup(
         viewers.push(viewer);
         return options.session ?? null;
       },
-      listTurns: unreached,
-      getTurn: unreached,
+      listTurns: async () => ({
+        items: options.turns ?? [],
+        next_cursor: null,
+      }),
+      getTurn: async (_ownerId, _sessionId, turnId) =>
+        options.turns?.find((turn) => turn.turn_id === turnId) ?? null,
       getReceipt: unreached,
       hiddenAgentRefs: unreached,
       readEvents: unreached,
@@ -327,6 +338,9 @@ function setup(
     ...(options.launchable === undefined
       ? {}
       : { launchable: options.launchable }),
+    ...(options.slackChannels === undefined
+      ? {}
+      : { slackChannels: options.slackChannels }),
     limits: options.limits ?? {
       storageLimitBytes: 1e15,
       sessionCostLimitUsd: 1_000,
@@ -478,7 +492,7 @@ describe("a session pinned to an agent release", () => {
     ).toBe(false);
   });
 
-  test("a detail says whether its reader may read the refused destinations, without a record", async () => {
+  test("a detail says whether its reader may read the refused destinations and the reached addresses, without a record", async () => {
     const session = {
       ...sessionOn(),
       agent: {
@@ -492,16 +506,21 @@ describe("a session pinned to an agent release", () => {
       },
     };
     const member = setup({ session });
-    expect(
-      (await member.service.getSession(member.caller, SESSION))
-        .egress_denials_readable,
-    ).toBe(false);
+    const memberDetail = await member.service.getSession(
+      member.caller,
+      SESSION,
+    );
+    expect(memberDetail.egress_denials_readable).toBe(false);
+    expect(memberDetail.egress_accesses_readable).toBe(false);
     const admin = setup({ session, agentAdmin: true });
-    expect(
-      (await admin.service.getSession(admin.caller, SESSION))
-        .egress_denials_readable,
-    ).toBe(true);
-    expect(admin.unrecorded).toEqual(["egress_denial.read", "session.rename"]);
+    const adminDetail = await admin.service.getSession(admin.caller, SESSION);
+    expect(adminDetail.egress_denials_readable).toBe(true);
+    expect(adminDetail.egress_accesses_readable).toBe(true);
+    expect(admin.unrecorded).toEqual([
+      "egress_denial.read",
+      "egress_access.read",
+      "session.rename",
+    ]);
   });
 
   test("a detail says whether its reader may rename the session, by the rule the rename is judged by, without a record", async () => {
@@ -1724,6 +1743,7 @@ function sessionOn(): SessionDetailRecord {
     created_by: null,
     channel: null,
     slack_permalink: null,
+    slack_channel: null,
     revision: 1,
     admission_state: "active",
     status: "idle",
@@ -1851,4 +1871,150 @@ describe("a session recorded on the example git host", () => {
       expect(attention).toBeNull();
     },
   );
+});
+
+describe("the Slack channel a session and its turns started in", () => {
+  const CHANNEL = "C0START1";
+  const NAME = "payments-secret-name";
+  const place = { agentId: AGENT, channelId: CHANNEL };
+  const turn = (turnId: string, slackPlace: typeof place | null) =>
+    ({
+      turn_id: turnId,
+      session_id: SESSION,
+      slack_channel: null,
+      slackPlace: slackPlace,
+    }) as unknown as TurnRecord<TurnDetail>;
+
+  /** A namer that answers as a member of CHANNEL would hear, and keeps what it was asked. */
+  function namer(answer: { name: string | null; is_private: boolean } | null) {
+    const asked: Parameters<SessionStartChannels["named"]>[0][] = [];
+    const slackChannels: SessionStartChannels = {
+      named: async (question) => {
+        asked.push(question);
+        return answer;
+      },
+    };
+    return { asked, slackChannels };
+  }
+
+  const channel = { name: NAME, is_private: false };
+  function started() {
+    const { asked, slackChannels } = namer(channel);
+    const s = setup({
+      slackChannels,
+      session: { ...sessionOn(), slackPlace: place },
+      listed: [
+        { ...sessionOn(), slackPlace: place },
+        { ...sessionOn(), slackPlace: place },
+        { ...sessionOn(), slackPlace: null },
+      ],
+      turns: [turn("1", place), turn("2", place), turn("3", null)],
+    });
+    return { ...s, asked };
+  }
+
+  test("a detail carries the channel and no place", async () => {
+    const s = started();
+    const detail = await s.service.getSession(s.caller, SESSION);
+    expect(detail.slack_channel).toEqual(channel);
+    expect(Object.hasOwn(detail, "slackPlace")).toBe(false);
+  });
+
+  test("a list carries each session's channel and no place", async () => {
+    const s = started();
+    const list = await s.service.listSessions(
+      s.caller,
+      listSessionsQuerySchema.parse({}),
+    );
+    expect(list.items.map((item) => item.slack_channel)).toEqual([
+      channel,
+      channel,
+      null,
+    ]);
+    expect(list.items.some((item) => Object.hasOwn(item, "slackPlace"))).toBe(
+      false,
+    );
+  });
+
+  test("a list asks once per place", async () => {
+    const s = started();
+    await s.service.listSessions(s.caller, listSessionsQuerySchema.parse({}));
+    expect(s.asked).toHaveLength(1);
+  });
+
+  test("the turns carry each turn's channel and no place", async () => {
+    const s = started();
+    const page = await s.service.listTurns(s.caller, SESSION, { limit: 10 });
+    expect(page.items.map((item) => item.slack_channel)).toEqual([
+      channel,
+      channel,
+      null,
+    ]);
+    expect(page.items.some((item) => Object.hasOwn(item, "slackPlace"))).toBe(
+      false,
+    );
+  });
+
+  test("one turn carries its channel and no place", async () => {
+    const s = started();
+    const one = await s.service.getTurn(s.caller, SESSION, "1");
+    expect(one.slack_channel).toEqual(channel);
+    expect(Object.hasOwn(one, "slackPlace")).toBe(false);
+  });
+
+  test("asks as the signed-in person, and as no one for a key", async () => {
+    const person = namer({ name: null, is_private: true });
+    const asPerson = setup({
+      slackChannels: person.slackChannels,
+      session: { ...sessionOn(), slackPlace: place },
+    });
+    await asPerson.service.getSession(asPerson.caller, SESSION);
+    expect(person.asked).toEqual([
+      {
+        workspaceId: WORKSPACE,
+        agentId: AGENT,
+        channelId: CHANNEL,
+        viewerUserId: MEMBER,
+      },
+    ]);
+
+    const key = namer({ name: null, is_private: true });
+    const asKey = setup({
+      callerKey: "personal",
+      slackChannels: key.slackChannels,
+      session: { ...sessionOn(), slackPlace: place },
+    });
+    await asKey.service.getSession(asKey.caller, SESSION);
+    expect(key.asked.map((question) => question.viewerUserId)).toEqual([null]);
+  });
+
+  test("a withheld name stays withheld, and a namer that fails hides it", async () => {
+    const withheld = namer({ name: null, is_private: true });
+    const s = setup({
+      slackChannels: withheld.slackChannels,
+      session: { ...sessionOn(), slackPlace: place },
+    });
+    const detail = await s.service.getSession(s.caller, SESSION);
+    expect(detail.slack_channel).toEqual({ name: null, is_private: true });
+    expect(JSON.stringify(detail)).not.toContain(NAME);
+
+    const failing = setup({
+      slackChannels: {
+        named: async () => {
+          throw new Error(`boom ${NAME}`);
+        },
+      },
+      session: { ...sessionOn(), slackPlace: place },
+    });
+    expect(
+      (await failing.service.getSession(failing.caller, SESSION)).slack_channel,
+    ).toEqual({ name: null, is_private: true });
+  });
+
+  test("without a namer the channel stays null", async () => {
+    const s = setup({ session: { ...sessionOn(), slackPlace: place } });
+    expect((await s.service.getSession(s.caller, SESSION)).slack_channel).toBe(
+      null,
+    );
+  });
 });

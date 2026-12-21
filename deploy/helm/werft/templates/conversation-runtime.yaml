@@ -115,6 +115,10 @@ spec:
       tolerations:
         {{- toYaml . | nindent 8 }}
       {{- end }}
+      {{- /* The standard level's runtime, never the highest level's: the Pod runs no tool for an agent's commands. */}}
+      {{- with (include "ap.workerRuntimeClasses" . | fromJson).standard }}
+      runtimeClassName: {{ . | quote }}
+      {{- end }}
 ---
 # Answers with the runtime's Pod and carries nothing to it: the API holds
 # every address a Service of the chart answers with off a private upstream,

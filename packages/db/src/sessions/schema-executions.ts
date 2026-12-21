@@ -1,9 +1,11 @@
 import {
   CHECKPOINT_CHANGE_FILES_MAX,
   CHECKPOINT_CHANGE_PATH_MAX,
+  EGRESS_ACCESS_ROUTES,
   EGRESS_DENIAL_HINTS,
   EGRESS_DENIAL_REASONS,
   EGRESS_PURPOSE_VALUES,
+  type EgressAccessRoute,
   type EgressDenialHint,
   type EgressDenialReason,
   ENDED_ATTEMPT_STATES,
@@ -794,17 +796,6 @@ export const egressDenials = pgTable(
   ],
 );
 
-/**
- * The ways out an access row records: the forward proxy's allowed addresses,
- * git reads of a repository, and the public package registries.
- */
-export const EGRESS_ACCESS_ROUTES = [
-  "forward",
-  "repository",
-  "packages",
-] as const;
-export type EgressAccessRoute = (typeof EGRESS_ACCESS_ROUTES)[number];
-
 // What an attempt reached outside, allowed: one row per turn (null outside
 // one), route and host:port, written before the way out opens, with the
 // proxy's connection and byte totals added after. Never a path, a query, a
@@ -901,7 +892,7 @@ export const workspaceEgressDestinations = pgTable(
     host: text().notNull(),
     port: integer().notNull(),
     network: text().$type<"public" | "private">().notNull(),
-    /** env_import: migrate carried it from the installation's EGRESS_ALLOWLIST. */
+    /** env_import: an earlier release carried it from the installation's old allow lists. */
     source: text()
       .$type<"console" | "env_import">()
       .notNull()

@@ -1,5 +1,6 @@
 import type { UseQueryResult } from "@tanstack/react-query";
 import type { GitHubSettingsResponse } from "@werft-ai/contracts";
+import { useState } from "react";
 import type { MessageKey } from "../i18n/i18n.tsx";
 import { githubAppState } from "./workspace-github-access.tsx";
 
@@ -17,6 +18,8 @@ export interface Step {
     | "/settings/workspace/integrations/github";
   /** Every step says how it gets done, so every row has the same two lines. */
   readonly hint: MessageKey;
+  /** A step that can be left out says so; its row then offers to skip it. */
+  readonly onSkip?: () => void;
 }
 
 export function stateOf(query: {
@@ -49,8 +52,41 @@ export function slackStep(counts: {
   };
 }
 
-export function githubStep(app: UseQueryResult<GitHubSettingsResponse>): Step {
+/**
+ * Whether this person skipped the GitHub step here. Kept in this browser per
+ * workspace; storage that refuses the write still hides the step until reload.
+ */
+export function useGitHubSkip(workspaceId: string): {
+  readonly skipped: boolean;
+  readonly skip: () => void;
+} {
+  const key = `ap.home.skip-github.${workspaceId}`;
+  const [skippedNow, setSkippedNow] = useState(false);
+  let stored = false;
+  try {
+    stored = globalThis.localStorage?.getItem(key) === "1";
+  } catch {
+    // Storage can be blocked for reading too; the step then stays.
+  }
   return {
+    skipped: skippedNow || stored,
+    skip: () => {
+      try {
+        globalThis.localStorage?.setItem(key, "1");
+      } catch {
+        // Hidden for this page load only.
+      }
+      setSkippedNow(true);
+    },
+  };
+}
+
+export function githubStep(
+  app: UseQueryResult<GitHubSettingsResponse>,
+  onSkip: () => void,
+): Step {
+  return {
+    onSkip,
     key: "home.checklist.github",
     state: app.isSuccess
       ? githubAppState(app.data)

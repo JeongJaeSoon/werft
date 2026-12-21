@@ -3363,10 +3363,38 @@
       "breakpoints": true
     },
     {
-      "idx": 626,
+      "idx": 637,
       "version": "7",
-      "when": 1797790145847,
-      "tag": "0626_task_proposal_skips",
+      "when": 1797790371456,
+      "tag": "0637_mcp_personal_key_check",
+      "breakpoints": true
+    },
+    {
+      "idx": 650,
+      "version": "7",
+      "when": 1797803542560,
+      "tag": "0650_api_connection_two_levels",
+      "breakpoints": true
+    },
+    {
+      "idx": 654,
+      "version": "7",
+      "when": 1797807858902,
+      "tag": "0654_routine_run_awaiting_input",
+      "breakpoints": true
+    },
+    {
+      "idx": 656,
+      "version": "7",
+      "when": 1797808834872,
+      "tag": "0656_mcp_connection_layers",
+      "breakpoints": true
+    },
+    {
+      "idx": 658,
+      "version": "7",
+      "when": 1797808834873,
+      "tag": "0658_clear_user_variable_values",
       "breakpoints": true
     }
   ]

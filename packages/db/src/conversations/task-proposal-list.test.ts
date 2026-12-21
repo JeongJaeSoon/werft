@@ -161,11 +161,14 @@ describe("open task proposals across agents", () => {
   test("a managing team's member who administers nothing lists the agent's open proposal, with what it says", async () => {
     const w = await world();
     const { proposalId, threadTs, turnId } = await w.propose();
+    const elsewhere = await (await world()).propose();
     await db.execute(sql`
       INSERT INTO conversation_turn_repository_reads
         (turn_id, repository, kind, path, number, commit_sha, read_at)
       VALUES (${turnId}::uuid, 'acme/web', 'pull_request', NULL, 7, NULL,
-        '2026-11-24T00:00:05Z')`);
+        '2026-11-24T00:00:05Z'),
+        (${elsewhere.turnId}::uuid, 'other/repo', 'pull_request', NULL, 8,
+        NULL, '2026-11-24T00:00:06Z')`);
     const member = await w.person("member", true);
 
     const page = await w.list(member);
@@ -286,6 +289,20 @@ describe("open task proposals across agents", () => {
       WHERE id = ${pastExpiry.proposalId}::uuid`);
 
     expect(ids(await w.list(member))).toEqual([open.proposalId]);
+  });
+
+  test("an archived agent's open proposal is not listed, to an admin either", async () => {
+    const w = await world();
+    await w.propose();
+    const member = await w.person("member", true);
+    const admin = await w.person("admin");
+    await db.execute(sql`
+      UPDATE agents SET status = 'archived', deleted_at = now(),
+        deleted_by = ${admin}::uuid
+      WHERE id = ${w.agentId}::uuid`);
+
+    expect(await w.list(member)).toEqual({ items: [], nextCursor: null });
+    expect(await w.list(admin)).toEqual({ items: [], nextCursor: null });
   });
 
   test("a page holds the oldest opened first, and its cursor reads on from there", async () => {

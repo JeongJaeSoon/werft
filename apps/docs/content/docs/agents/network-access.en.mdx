@@ -104,6 +104,26 @@ Rows are ordered newest-refused first, 50 per page (up to 100 via `limit`, pagin
 | Whole workspace (admins only) | External addresses › **Refused addresses** tab | `GET /v1/workspace/egress-denials` (`agent_id: null` for sessions without an agent) |
 | One agent (admins · agent admins) | Agent detail › **Access** tab | `GET /v1/agents/{id}/egress-denials` (`404` if missing or deleted) |
 
+## Check reached addresses
+
+Allowed connections are recorded per agent too. When a session's engine goes outside, one row is written for each turn, route (`route`) and `host:port`. If the same turn reaches the same address by the same route again, that row's `connections` and byte totals grow. Paths, queries, headers and bodies are never recorded. A connection made outside a turn, such as the clone a session starts with, has a null `turn_id`.
+
+| `route` | How it went out | `route_ref` |
+| --- | --- | --- |
+| `forward` | An allowed address | null |
+| `repository` | git clone or fetch | The repository's catalog id |
+| `packages` | A public package registry | The registry's name |
+
+`connections` counts TLS tunnels, or requests for plain HTTP, git and packages. It and `bytes_sent` and `bytes_received` are reported by the proxy a few seconds after the connection, so a row reads 0 right after it is first written. Model calls, MCP tool calls and GitHub Packages downloads already have their own record for each call, so they are not listed here.
+
+| Scope | API |
+| --- | --- |
+| One session (admins and agent admins who can read that session) | `GET /v1/sessions/{id}/egress-accesses` (one row per turn, route and address, oldest first) |
+| Whole workspace (admins only) | `GET /v1/workspace/egress-accesses` (one line per agent, route and address, latest first; `agent_id: null` for sessions without an agent) |
+| One agent (admins · agent admins) | `GET /v1/agents/{id}/egress-accesses` (`404` if missing or deleted) |
+
+All three accept `route` to read one route, and page by 50 rows (up to 100 with `limit`) through `next_cursor`. The readers are the same as for [refused addresses](#check-refused-addresses), and API keys are refused. `egress_accesses_readable` in a session's detail says whether the caller can read that session's rows. Cleaning up a session does not delete these records.
+
 ## Submit and handle allow requests
 
 Agent admins can ask workspace admins to allow a refused destination for their agent. Requests are limited to `host:port` entries with a recorded refusal on that exact agent (matching port required); another agent's refusal does not qualify.

@@ -15,7 +15,6 @@ import {
   countAgentsResponseSchema,
   createAgentReleaseResponseSchema,
   deleteAgentResponseSchema,
-  type ListAgentsQuery,
   listAgentsResponseSchema,
   listConnectionOptionsResponseSchema,
   listUsableAgentsResponseSchema,
@@ -32,7 +31,6 @@ import {
   type AgentStore,
   type AuthorizationPolicy,
   type Caller,
-  callerFor,
   createAgentService,
   createAuthorizationPolicy,
   deriveReleaseId,
@@ -233,6 +231,8 @@ function app(
     deleted?: (workspaceId: string, agentId: string) => Promise<boolean>;
     /** Signed in to the console with this role, the cookie path's caller. */
     console?: "admin" | "member";
+    /** A route that reads the raw body, so only the ingest limit can refuse it. */
+    rawProbe?: string;
   } = {},
 ) {
   const catalog = testCatalog({
@@ -306,6 +306,11 @@ function app(
     registerRoutes: (router) => {
       if (options.deleted) refuseDeletedAgents(router, options.deleted);
       registerAgentRoutes(router, routed);
+      if (options.rawProbe) {
+        router.on(["POST", "PATCH"], options.rawProbe, async (context) =>
+          context.json({ bytes: (await context.req.arrayBuffer()).byteLength }),
+        );
+      }
     },
   });
 }
@@ -481,203 +486,10 @@ describe("GET /v1/agents", () => {
     expect(await codeOf(forged)).toBe("BAD_REQUEST");
   });
 
-  test("refuses an API key that names no agent of its own, whatever its scopes", async () => {
+  test("refuses an API key, whatever its scopes", async () => {
     const response = await send(keyOnly(), "GET", "/v1/agents");
     expect(response.status).toBe(403);
     expect(await codeOf(response)).toBe("FORBIDDEN");
-  });
-
-  test("a key's agent comes from its stored row, so only an agent key gets one agent and the policy is asked about that agent", async () => {
-    const asked: unknown[] = [];
-    const policy: AuthorizationPolicy = {
-      authorize: async (request) => {
-        asked.push([request.action, request.resource.agent_id]);
-        return allowing.authorize(request);
-      },
-    };
-    const stored = (kind: "agent" | "personal") => ({
-      find: async (workspaceId: string, keyId: string) => ({
-        id: keyId,
-        workspaceId,
-        kind,
-        name: null,
-        agentId: kind === "agent" ? AGENT : null,
-        createdByUserId: null,
-        createdByDisplayName: null,
-        scopes: [],
-        createdAt: new Date(AT),
-        expiresAt: null,
-        revokedAt: null,
-        lastUsedAt: null,
-        lifetimeAppliedAt: null,
-      }),
-    });
-    const service = (kind: "agent" | "personal") =>
-      createAgentService({
-        authorization: policy,
-        store: store({
-          list: () =>
-            Promise.reject(new Error("a key never lists the workspace")),
-        }),
-        catalog: testCatalog(),
-        credentials: { unboundRefs: async () => [] },
-        keys: stored(kind),
-        runtimes: TEST_RUNTIMES,
-      });
-    const key = callerFor(
-      {
-        kind: "api_key",
-        id: "key-1",
-        owner_id: "ws-1",
-        workspace_id: "ws-1",
-        scopes: ["sessions:write"],
-      },
-      { kind: "api" },
-      "request-1",
-      { creatorId: null },
-    );
-
-    expect(await service("agent").listAgents(key, { limit: 50 })).toEqual({
-      items: [{ ...detail.agent, activation: "draft" }],
-      next_cursor: null,
-    });
-    expect(asked).toEqual([["session.submit", AGENT]]);
-    // A filter keeps the key's agent only when it matches it.
-    const filters: [ListAgentsQuery, number][] = [
-      [{ limit: 50, q: detail.agent.slug.toUpperCase() }, 1],
-      [{ limit: 50, q: "no such agent" }, 0],
-      [{ limit: 50, ids: [AGENT.toUpperCase()] }, 1],
-      [{ limit: 50, ids: ["1b4e28ba-2fa1-11d2-883f-0016d3cca427"] }, 0],
-      // No active release, so on no connection.
-      [{ limit: 50, connection_id: TEST_CONNECTION_ID }, 0],
-    ];
-    for (const [query, kept] of filters) {
-      const page = await service("agent").listAgents(key, query);
-      expect(page.items, JSON.stringify(query)).toHaveLength(kept);
-    }
-    asked.length = 1;
-    // Even a policy that allows everything never hears of a personal key.
-    for (const [kind, query] of [
-      ["personal", { limit: 50 }],
-      ["agent", { limit: 50, include: "summary" }],
-    ] as const) {
-      await expect(service(kind).listAgents(key, query)).rejects.toMatchObject({
-        code: "FORBIDDEN",
-      });
-    }
-    expect(asked).toHaveLength(1);
-  });
-
-  test("an agent key reads its own agent's security level", async () => {
-    const raised: AgentRecord = {
-      ...detail,
-      agent: { ...detail.agent, security_level: "highest" },
-    };
-    const service = createAgentService({
-      authorization: allowing,
-      store: store({
-        list: async () => ({ items: [raised.agent], next_cursor: null }),
-        get: async () => raised,
-      }),
-      catalog: testCatalog(),
-      credentials: { unboundRefs: async () => [] },
-      keys: {
-        find: async (workspaceId: string, keyId: string) => ({
-          id: keyId,
-          workspaceId,
-          kind: "agent" as const,
-          name: null,
-          agentId: AGENT,
-          createdByUserId: null,
-          createdByDisplayName: null,
-          scopes: [],
-          createdAt: new Date(AT),
-          expiresAt: null,
-          revokedAt: null,
-          lastUsedAt: null,
-          lifetimeAppliedAt: null,
-        }),
-      },
-      runtimes: TEST_RUNTIMES,
-    });
-    const key = callerFor(
-      {
-        kind: "api_key",
-        id: "key-1",
-        owner_id: "ws-1",
-        workspace_id: "ws-1",
-        scopes: ["sessions:write"],
-      },
-      { kind: "api" },
-      "request-1",
-      { creatorId: null },
-    );
-    const page = await service.listAgents(key, { limit: 50 });
-    expect(page.items.map((agent) => agent.security_level)).toEqual([
-      "highest",
-    ]);
-  });
-
-  test("an agent key reads when and why its agent was emergency-stopped but not who; a person reads who", async () => {
-    const stop = {
-      stopped_at: AT,
-      stopped_by: { user_id: OWNER_USER, name: "the admin" },
-      reason: "a leak",
-    };
-    const stopped: AgentRecord = {
-      ...detail,
-      agent: { ...detail.agent, status: "paused", emergency_stop: stop },
-    };
-    const stoppedStore = store({
-      list: async () => ({ items: [stopped.agent], next_cursor: null }),
-      get: async () => stopped,
-    });
-    const service = createAgentService({
-      authorization: allowing,
-      store: stoppedStore,
-      catalog: testCatalog(),
-      credentials: { unboundRefs: async () => [] },
-      keys: {
-        find: async (workspaceId: string, keyId: string) => ({
-          id: keyId,
-          workspaceId,
-          kind: "agent" as const,
-          name: null,
-          agentId: AGENT,
-          createdByUserId: null,
-          createdByDisplayName: null,
-          scopes: [],
-          createdAt: new Date(AT),
-          expiresAt: null,
-          revokedAt: null,
-          lastUsedAt: null,
-          lifetimeAppliedAt: null,
-        }),
-      },
-      runtimes: TEST_RUNTIMES,
-    });
-    const key = callerFor(
-      {
-        kind: "api_key",
-        id: "key-1",
-        owner_id: "ws-1",
-        workspace_id: "ws-1",
-        scopes: ["sessions:write"],
-      },
-      { kind: "api" },
-      "request-1",
-      { creatorId: null },
-    );
-    const byKey = await service.listAgents(key, { limit: 50 });
-    expect(byKey.items.map((agent) => agent.emergency_stop)).toEqual([
-      { ...stop, stopped_by: null },
-    ]);
-    const byPerson = await send(app(stoppedStore), "GET", "/v1/agents");
-    expect(
-      listAgentsResponseSchema
-        .parse(await byPerson.json())
-        .items.map((agent) => agent.emergency_stop),
-    ).toEqual([stop]);
   });
 
   test("requires authentication and maps an outage to 503", async () => {
@@ -1816,6 +1628,32 @@ describe("an agent save's body carries agents_md up to 256 KiB", () => {
       expect(
         (await send(admin, "POST", other, oversized, consoleHeaders)).status,
       ).toBe(413);
+    }
+  });
+
+  test("the larger ingest limit holds only for the save routes themselves", async () => {
+    // A handler that reads the raw body answers 200 if ingest let it through,
+    // so only the ingest limit can produce the 413 here.
+    const probe = "/agents/probe/sub";
+    const admin = app(store(), { console: "admin", rawProbe: probe });
+    for (const method of ["POST", "PATCH"]) {
+      const refused = await send(
+        admin,
+        method,
+        `/v1${probe}`,
+        oversized,
+        consoleHeaders,
+      );
+      expect(refused.status).toBe(413);
+      expect(await codeOf(refused)).toBe("PAYLOAD_TOO_LARGE");
+      const small = await send(
+        admin,
+        method,
+        `/v1${probe}`,
+        { name: "x" },
+        consoleHeaders,
+      );
+      expect(small.status).toBe(200);
     }
   });
 });

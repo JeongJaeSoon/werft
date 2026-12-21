@@ -108,6 +108,7 @@ import {
   type StepState,
   slackStep,
   stateOf,
+  useGitHubSkip,
 } from "./home-steps.ts";
 import { HomeTimeline } from "./home-timeline.tsx";
 import {
@@ -277,9 +278,11 @@ export function HomeScreen() {
   // Installing the GitHub App is the workspace managers' alone.
   const installsGitHub = useHasPermission("workspace.manage");
   const githubApp = useGitHubSettings(installsGitHub);
-  const githubSteps: readonly Step[] = installsGitHub
-    ? [githubStep(githubApp)]
-    : [];
+  const githubSkip = useGitHubSkip(useMe()?.workspace?.id ?? "");
+  const githubSteps: readonly Step[] =
+    installsGitHub && !githubSkip.skipped
+      ? [githubStep(githubApp, githubSkip.skip)]
+      : [];
   const steps: readonly Step[] = [
     {
       key: "home.checklist.admin",
@@ -287,6 +290,7 @@ export function HomeScreen() {
       hint: "home.checklist.adminHint",
     },
     ...installSteps,
+    ...githubSteps,
     {
       key: "home.checklist.invite",
       state: invited,
@@ -307,7 +311,6 @@ export function HomeScreen() {
       hint: "home.checklist.agentHint",
     },
     slackStep(agentCounts),
-    ...githubSteps,
     {
       key: "home.checklist.session",
       state: stateOf({
@@ -1455,14 +1458,23 @@ function Checklist({ steps }: { readonly steps: readonly Step[] }) {
             title: t(step.key),
             description: t(step.hint),
             state: step.state === "pending" ? "todo" : step.state,
-            action: step.to ? (
-              <RowAction
-                asChild
-                variant={step === next ? "default" : "outline"}
-              >
-                <Link to={step.to}>{t(STEP_ACTION[step.to])}</Link>
-              </RowAction>
-            ) : undefined,
+            action: (
+              <>
+                {step.onSkip && step.state !== "done" ? (
+                  <RowAction variant="outline" onClick={step.onSkip}>
+                    {t("home.checklist.skip")}
+                  </RowAction>
+                ) : null}
+                {step.to ? (
+                  <RowAction
+                    asChild
+                    variant={step === next ? "default" : "outline"}
+                  >
+                    <Link to={step.to}>{t(STEP_ACTION[step.to])}</Link>
+                  </RowAction>
+                ) : null}
+              </>
+            ),
           }))}
         />
       </Card>

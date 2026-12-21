@@ -124,7 +124,7 @@ describe("the breakdown's conversation cost against the budget ledger", () => {
     saveBudgetLimit(
       db,
       workspaceId,
-      { kind: "user", userId },
+      { kind: "agent", agentId: agent.agentId },
       { costUsd, tokens: null },
     );
 

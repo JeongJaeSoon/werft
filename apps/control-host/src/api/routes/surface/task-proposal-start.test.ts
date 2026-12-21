@@ -107,11 +107,6 @@ describe("GET /v1/task-proposals", () => {
     }).request("/v1/task-proposals", { headers: owner });
     expect(response.status).toBe(403);
   });
-
-  test("answers 401 without a credential", async () => {
-    const response = await app(unpressed).request("/v1/task-proposals");
-    expect(response.status).toBe(401);
-  });
 });
 
 describe("POST /v1/task-proposals/{proposal_id}/skip", () => {

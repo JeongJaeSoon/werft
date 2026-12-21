@@ -48,6 +48,12 @@ export const NO_CREDENTIAL = () =>
     "This server takes no credential: there is nothing to set or take out",
   );
 
+export const LAYER_OFF = () =>
+  refused(
+    "layer_off",
+    "This server does not take the workspace's own connection",
+  );
+
 export const notDone = (outcome: "not_found" | "actor_inactive") =>
   outcome === "not_found" ? NOT_FOUND() : ACTOR_INACTIVE();
 
