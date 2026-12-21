@@ -223,7 +223,15 @@ async function reason(
       ...caller.subject,
       ...(options.justification === undefined
         ? {}
-        : { justification: options.justification }),
+        : {
+            justification: options.justification,
+            ...(action === "session.audit_read"
+              ? {
+                  justification_category: "other" as const,
+                  justification_reference: "SEC-1",
+                }
+              : {}),
+          }),
     },
     action,
     resource: { kind: "session", id: sessionId, owner_scope: WORKSPACE },
@@ -667,6 +675,7 @@ describe("taking over a private channel's session", () => {
           throw new Error("not a takeover");
         },
         listAwaitingTakeover: async () => ({ items: [], total: 0 }),
+        listDepartedRequesterSessions: async () => null,
         takeOver: async (input) => {
           taken.push({
             sessionId: input.sessionId,

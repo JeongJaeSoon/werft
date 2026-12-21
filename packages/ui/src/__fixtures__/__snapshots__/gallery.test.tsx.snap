@@ -447,13 +447,13 @@ exports[`컴포넌트 갤러리 360px 1`] = `
   </ol>
   <article aria-labelledby="gallery-request" data-slot="approval-card" class="flex min-w-0 flex-col gap-2 text-control w-[min(680px,100%)] rounded-card border border-[var(--werft-tone-attention-border)] bg-[var(--werft-tone-attention-bg)] p-4">
     <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
-      <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-shield-check size-4 shrink-0 text-[var(--werft-tone-attention-fg)]" aria-hidden="true">
-        <path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z">
-        </path>
-        <path d="m9 12 2 2 4-4">
-        </path>
-      </svg>
-      <span data-slot="text" data-variant="body" class="m-0 font-medium text-[var(--werft-tone-attention-fg)] text-control leading-5" id="gallery-request">승인 대기</span>
+      <span data-slot="badge" class="inline-flex w-fit shrink-0 items-center justify-center gap-1 overflow-hidden whitespace-nowrap h-5 rounded-full border px-2 font-medium text-caption transition-[color,box-shadow] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring motion-reduce:transition-none [&amp;>svg]:pointer-events-none [&amp;>svg]:size-3 border-(color:--werft-tone-neutral-border) bg-(color:--werft-tone-neutral-bg) text-(color:--werft-tone-neutral-fg)" id="gallery-request">
+        <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-shield-check size-3" aria-hidden="true">
+          <path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z">
+          </path>
+          <path d="m9 12 2 2 4-4">
+          </path>
+        </svg>승인</span>
       <span class="flex min-w-0 items-center gap-2">
         <span aria-hidden="true" class="text-muted-foreground">·</span>
         <span data-slot="text" data-variant="meta" class="m-0 text-caption font-normal min-w-0 text-foreground [overflow-wrap:anywhere] leading-normal">Bash</span>

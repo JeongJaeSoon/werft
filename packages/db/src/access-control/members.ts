@@ -16,6 +16,7 @@ import {
 import {
   and,
   asc,
+  desc,
   eq,
   inArray,
   isNotNull,
@@ -28,6 +29,7 @@ import { DB_NOW } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import {
   agentReleases,
+  agents,
   apiKeys,
   memberships,
   sessions,
@@ -35,9 +37,11 @@ import {
   webSessions,
 } from "../schema.ts";
 import {
+  type DepartedTurnsSurface,
   insertPrincipalReceipt,
   markAwaitingTakeover,
   releaseAwaitingTakeover,
+  stopRequesterTurns,
   takeOverSession,
 } from "../sessions/index.ts";
 import { decidedTransaction } from "./authz-decisions.ts";
@@ -46,6 +50,7 @@ import { revokeUserLinkedAccounts } from "./linked-accounts.ts";
 import { keepsAdminSignIn, lockLoginSettings } from "./login-settings.ts";
 import { agentsEmptiedByDisable } from "./managing-team-keep-one.ts";
 import { actorStillMember, leftWithoutAdmin } from "./people-locks.ts";
+import { sessionVisibleTo } from "./session-shares.ts";
 import { wakeRevokedWebSessions } from "./web-session-wake.ts";
 
 const TAKEOVER = "takeover";
@@ -71,6 +76,8 @@ async function cutOff(
   tx: Database,
   userId: string,
   workspaceId: string | null,
+  by: SetAccessInput["actor"]["principal"],
+  surface: DepartedTurnsSurface,
   onAccessCut: AccessCut,
 ) {
   const inWorkspace = (column: typeof apiKeys.workspaceId) =>
@@ -98,14 +105,20 @@ async function cutOff(
     workspaceId,
     userId,
   );
-  const awaiting = await markAwaitingTakeover(tx, userId, workspaceId);
+  const turnsStopped = await stopRequesterTurns(
+    tx,
+    { userId, workspaceId, principal: by, actor: receiptActorOf(by) },
+    surface,
+  );
+  const frozen = await markAwaitingTakeover(tx, userId, workspaceId);
   await onAccessCut(tx, userId, workspaceId);
   return {
     disabled: true as const,
     revokedWebSessions: sessionsRevoked.length,
     revokedPersonalKeys: keysRevoked.length,
     revokedLinkedAccounts: linkedAccountsRevoked,
-    sessionsAwaitingTakeover: awaiting.length,
+    sessionsFrozen: frozen.length,
+    turnsStopped,
   };
 }
 
@@ -133,6 +146,7 @@ async function release(
 async function setAccess(
   db: Database,
   input: SetAccessInput,
+  surface: DepartedTurnsSurface,
   onAccessCut: AccessCut,
 ): Promise<SetAccessResult> {
   const { actor, scope, disabled } = input;
@@ -307,6 +321,8 @@ async function setAccess(
             tx,
             userId,
             scope === "membership" ? workspaceId : null,
+            actor.principal,
+            surface,
             onAccessCut,
           )),
           agentsLeftWithoutAdmin: await agentsEmptiedByDisable(
@@ -340,7 +356,8 @@ async function setAccess(
             revoked_web_sessions: effects.revokedWebSessions,
             revoked_personal_keys: effects.revokedPersonalKeys,
             revoked_linked_accounts: effects.revokedLinkedAccounts,
-            sessions_awaiting_takeover: effects.sessionsAwaitingTakeover,
+            sessions_frozen: effects.sessionsFrozen,
+            turns_stopped: effects.turnsStopped,
             agents_left_without_admin: effects.agentsLeftWithoutAdmin.map(
               (agent) => agent.id,
             ),
@@ -361,13 +378,14 @@ async function setAccess(
 
 export function createPostgresMemberStore(
   db: Database,
+  surface: DepartedTurnsSurface,
   onAccessCut: AccessCut,
 ): MemberStore {
   return {
     // The locked count above refuses the last admin first; the trigger at
     // commit is the same rule for any write that got past it.
     setAccess: (input) =>
-      setAccess(db, input, onAccessCut).catch((error: unknown) => {
+      setAccess(db, input, surface, onAccessCut).catch((error: unknown) => {
         if (leftWithoutAdmin(error)) return { outcome: "last_admin" as const };
         throw error;
       }),
@@ -421,6 +439,59 @@ export function createPostgresMemberStore(
             ],
       );
       return { items, total: rows[0]?.total ?? 0 };
+    },
+
+    async listDepartedRequesterSessions({
+      workspaceId,
+      agentId,
+      viewer,
+      limit,
+    }) {
+      const [agent] = await db
+        .select({ id: agents.id })
+        .from(agents)
+        .where(
+          and(
+            eq(agents.id, agentId),
+            eq(agents.workspaceId, workspaceId),
+            isNull(agents.deletedAt),
+          ),
+        );
+      if (!agent) return null;
+      const rows = await db
+        .select({
+          sessionId: sessions.id,
+          createdAt: sessions.createdAt,
+          departedUserId: users.id,
+          departedDisplayName: users.displayName,
+          // Counted before the limit cuts the rows.
+          total: sql<number>`(count(*) over ())::int`,
+        })
+        .from(sessions)
+        .innerJoin(agentReleases, eq(agentReleases.id, sessions.agentReleaseId))
+        .innerJoin(users, eq(users.id, sessions.createdByUserId))
+        .innerJoin(
+          memberships,
+          and(
+            eq(memberships.userId, users.id),
+            eq(memberships.workspaceId, sessions.workspaceId),
+          ),
+        )
+        .where(
+          and(
+            eq(sessions.workspaceId, workspaceId),
+            eq(agentReleases.agentId, agent.id),
+            ne(sessions.admissionState, "closed"),
+            or(isNotNull(memberships.disabledAt), isNotNull(users.disabledAt)),
+            sessionVisibleTo(db, viewer),
+          ),
+        )
+        .orderBy(desc(sessions.createdAt), desc(sessions.id))
+        .limit(limit);
+      return {
+        items: rows.map(({ total: _, ...row }) => row),
+        total: rows[0]?.total ?? 0,
+      };
     },
 
     takeOver(input): Promise<TakeOverResult> {

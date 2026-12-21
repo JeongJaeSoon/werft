@@ -708,6 +708,10 @@ export const authzDecisions = pgTable(
     outcome: text().notNull(),
     reasonCode: text("reason_code").notNull(),
     justification: text(),
+    // An audit read's; no CHECK, so a release reads a category a later one
+    // added.
+    justificationCategory: text("justification_category"),
+    justificationReference: text("justification_reference"),
     policyVersion: text("policy_version").notNull(),
     requestId: text("request_id").notNull(),
     // Access decisions; null on every other row.
