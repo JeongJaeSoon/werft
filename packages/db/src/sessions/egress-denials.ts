@@ -49,7 +49,10 @@ export function storedEgressHost(host: string): {
 }
 
 export type EgressDenialReport = {
-  /** sha256 of the `egress_report` token the proxy read off the request. */
+  /**
+   * sha256 of the `egress_report` token the proxy read off the request; of
+   * the attempt's `provider` token for a `web_search_off` refusal.
+   */
   tokenHash: Uint8Array;
   host: string;
   port: number;
@@ -143,9 +146,15 @@ export function recordEgressDenial(
     // A report waits on the rows a heartbeat or a release holds; it is not
     // worth a proxy's slot for longer than one heartbeat waits.
     await tx.execute(sql`SET LOCAL lock_timeout = '2s'`);
+    // A model call refused for its web search tool is reported with the
+    // attempt's provider token, the only one the proxy holds for it; no
+    // other refusal is taken on that token.
     const byToken = and(
       eq(workerCredentials.tokenHash, report.tokenHash),
-      eq(workerCredentials.purpose, "egress_report"),
+      eq(
+        workerCredentials.purpose,
+        report.reason === "web_search_off" ? "provider" : "egress_report",
+      ),
     );
     const [token] = await tx
       .select({

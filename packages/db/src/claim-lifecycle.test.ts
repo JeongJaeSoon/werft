@@ -370,6 +370,45 @@ describe("claim lifecycle", () => {
     expect(await skipped({ web_fetch_preflight: false })).toBe(true);
   });
 
+  test("[보안] the binding turns WebSearch off unless the workspace has it on and the release's agent is not off", async () => {
+    const off = async (workspaceOn: boolean, agentOff: boolean) => {
+      const backend = new NonceHoldingBackend();
+      const releaseId = await releaseWith({ tools: [] });
+      const [release] = await db
+        .select({ agentId: agentReleases.agentId })
+        .from(agentReleases)
+        .where(eq(agentReleases.id, releaseId));
+      const [agent] = await db
+        .select({ workspaceId: schema.agents.workspaceId })
+        .from(schema.agents)
+        .where(eq(schema.agents.id, release?.agentId ?? ""));
+      const workspaceId = agent?.workspaceId ?? "";
+      await db
+        .update(workspaces)
+        .set({ settings: { web_search: workspaceOn } })
+        .where(eq(workspaces.id, workspaceId));
+      await db
+        .update(schema.agents)
+        .set({ webSearchOff: agentOff })
+        .where(eq(schema.agents.id, release?.agentId ?? ""));
+      const sessionId = await queuedSession("default", releaseId);
+      await db
+        .update(sessions)
+        .set({ workspaceId })
+        .where(eq(sessions.id, sessionId));
+      const [ref] = (await pass(backend)).launched;
+      if (!ref) throw new Error("nothing launched");
+      const bound = await claim(ref, backend.nonceOf(ref));
+      if (bound.outcome !== "claimed") throw new Error(bound.outcome);
+      await client.query("DELETE FROM unassigned_sessions");
+      return bound.binding.webSearchOff;
+    };
+    expect(await off(true, false)).toBe(false);
+    expect(await off(true, true)).toBe(true);
+    expect(await off(false, false)).toBe(true);
+    expect(await off(false, true)).toBe(true);
+  });
+
   test("the binding carries the session's own spec, verified, and a pin that does not verify is never run as a guess", async () => {
     const bindingOf = async (pin: ReturnType<typeof sessionPinColumns>) => {
       const backend = new NonceHoldingBackend();

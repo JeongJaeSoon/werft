@@ -16,6 +16,33 @@ import { workspaceRoleSchema } from "./authorization.ts";
 
 export { WORKSPACE_ROLE_VALUES, workspaceRoleSchema } from "./authorization.ts";
 
+/**
+ * A domain the web search tool's results are held to or kept from, as the
+ * Messages API takes it: no scheme, its subdomains included, an optional
+ * path after it.
+ */
+export const webSearchDomainSchema = z
+  .string()
+  .trim()
+  .max(512)
+  .regex(
+    /^(?=[^/]{1,253}(?:\/|$))[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+(?:\/[^\s?#*]*)?$/,
+    "must be a lowercase domain without a scheme, such as example.com or example.com/docs",
+  );
+export const WEB_SEARCH_DOMAINS_MAX = 100;
+/**
+ * The workspace's one list for the web search tool: `allow` holds results to
+ * these domains, `block` keeps them out. It narrows results only; the query
+ * still goes to the model provider's search.
+ */
+export const webSearchDomainsSchema = z
+  .object({
+    kind: z.enum(["allow", "block"]),
+    domains: z.array(webSearchDomainSchema).min(1).max(WEB_SEARCH_DOMAINS_MAX),
+  })
+  .strict();
+export type WebSearchDomains = z.infer<typeof webSearchDomainsSchema>;
+
 export const WORKSPACE_NAME_MAX = 120;
 export const workspaceNameSchema = z.string().min(1).max(WORKSPACE_NAME_MAX);
 export const workspaceNameInputSchema = z
@@ -114,6 +141,13 @@ const workspaceSettingsFields = (
    */
   web_fetch_preflight: z.boolean().default(true),
   /**
+   * Whether sessions may use the engine's WebSearch tool. Off for a workspace
+   * made from this release on; one made before was turned on when the
+   * setting came. An agent can be turned off on its own.
+   */
+  web_search: z.boolean().default(false),
+  web_search_domains: webSearchDomainsSchema.nullable().default(null),
+  /**
    * Whether every result a personal MCP connection produced in a channel
    * waits for its owner's review before it is posted: [Allow] is no longer
    * offered.
@@ -173,6 +207,29 @@ export const webFetchPreflightRequestSchema = z
 export const webFetchPreflightResponseSchema = z
   .object({ web_fetch_preflight: z.boolean(), receipt_id: receiptIdSchema })
   .strict();
+
+export const webSearchRequestSchema = z
+  .object({
+    web_search: z.boolean(),
+    web_search_domains: webSearchDomainsSchema.nullable(),
+  })
+  .strict();
+export const webSearchResponseSchema = webSearchRequestSchema
+  .extend({ receipt_id: receiptIdSchema })
+  .strict();
+export type WebSearchRequest = z.infer<typeof webSearchRequestSchema>;
+
+/**
+ * Whether one agent's sessions may use WebSearch: only while its workspace
+ * has it on, and the agent is not turned off on its own.
+ */
+export const agentWebSearchRequestSchema = z
+  .object({ web_search_off: z.boolean() })
+  .strict();
+export const agentWebSearchSchema = z
+  .object({ web_search_off: z.boolean(), workspace_web_search: z.boolean() })
+  .strict();
+export type AgentWebSearch = z.infer<typeof agentWebSearchSchema>;
 
 /**
  * `details.reason_code` of every refusal an emergency stop of the whole

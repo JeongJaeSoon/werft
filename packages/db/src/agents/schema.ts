@@ -108,6 +108,12 @@ export const agents = pgTable(
     autoModelMigration: boolean("auto_model_migration").notNull().default(true),
     dmEnabled: boolean("dm_enabled").notNull().default(true),
     /**
+     * An admin turned WebSearch off for this agent alone. Read at every claim
+     * and every model call, so it needs no release; while its workspace has
+     * WebSearch off it changes nothing.
+     */
+    webSearchOff: boolean("web_search_off").notNull().default(false),
+    /**
      * `MEMORY_ACCESS_VALUES`: whether the agent's memory folder is mounted and
      * harvested. On the row like `name`, so a change mints no version.
      */

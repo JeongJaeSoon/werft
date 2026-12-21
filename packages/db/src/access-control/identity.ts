@@ -192,6 +192,9 @@ export async function bootstrapAdmin(
             id: input.workspaceId,
             slug: input.workspaceSlug,
             name: input.workspaceName,
+            // Stored, not left to the default: the migration that turned
+            // WebSearch on for the workspaces before it skips this one.
+            settings: { web_search: false },
           })
           .returning()
       )[0];

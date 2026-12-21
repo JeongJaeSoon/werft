@@ -1,4 +1,5 @@
 import type { EgressUpstream } from "../catalog/index.ts";
+import type { WebSearchState } from "./ports/worker-unit-of-work.ts";
 
 /** What the egress proxy is told to do with one authorized request. */
 export type EgressGrant = {
@@ -15,7 +16,31 @@ export type EgressGrant = {
    * title call's path, model and output cap. A proxy from before ignores it.
    */
   request_limits?: { path: string; model: string; max_tokens: number };
+  /**
+   * A model call's hold on the web search tool, absent while it is on with
+   * no domain list: `off`, the proxy refuses a call that carries the tool;
+   * a list, it sets the tool's. A proxy from before ignores it, and the
+   * engine, told at the claim, leaves the tool out all the same.
+   */
+  web_search?: WebSearchGrant;
 };
+
+export type WebSearchGrant =
+  | { off: true }
+  | { allowed_domains: string[] }
+  | { blocked_domains: string[] };
+
+export function webSearchGrantOf(
+  state: WebSearchState | undefined,
+): WebSearchGrant | undefined {
+  if (state === undefined) return undefined;
+  if (!state.on) return { off: true };
+  if (state.domains === null) return undefined;
+  const domains = [...state.domains.domains];
+  return state.domains.kind === "allow"
+    ? { allowed_domains: domains }
+    : { blocked_domains: domains };
+}
 
 /** The access log's key for a credential route's grant: no more than this. */
 export type EgressAccess = {

@@ -16,6 +16,7 @@ import type {
   SanitizedToolDecision,
   SessionExtension,
   SpecSource,
+  WebSearchDomains,
   WorkerEvent,
   WorkspaceMcpLeftOut,
   WorkspaceRepository,
@@ -135,6 +136,9 @@ export type WorkerBinding = {
   // True when the session's workspace turned the engine's WebFetch host
   // check off, read at every claim. Absent or false: the check stays on.
   skipWebFetchPreflight?: boolean;
+  // True when WebSearch is off for the session's agent (its workspace's
+  // switch or the agent's own), read at every claim. Absent or false: on.
+  webSearchOff?: boolean;
   // The session row's platform prompt as stored. Null, or absent, for a
   // revision 0 session.
   platformPrompt?: PlatformPrompt | null;
@@ -263,6 +267,15 @@ export type EgressBindings = {
   packages?: string;
 };
 
+/**
+ * Whether a session may use WebSearch, and the workspace's domain list its
+ * searches are held to; the list matters only while `on`.
+ */
+export type WebSearchState = {
+  on: boolean;
+  domains: WebSearchDomains | null;
+};
+
 // What an egress token stands for once the attempt it belongs to still owns
 // its session: the proxy is told where to go from this, never from anything
 // the worker says.
@@ -281,6 +294,9 @@ export type EgressAuthorization =
       // What the session has spent as of this answer.
       costUsd: number;
       providerTokens: number;
+      // Read with the answer, so a switch turned off holds at the next call.
+      // Absent: nothing is asked of the session's web search.
+      webSearch?: WebSearchState;
     }
   // Unknown, revoked, expired, or presented for another purpose.
   | { outcome: "invalid_token" }

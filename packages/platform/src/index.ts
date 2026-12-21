@@ -11,9 +11,11 @@ export * from "./agents/agent-service.ts";
 export * from "./agents/agent-budget.ts";
 export * from "./agents/agent-emergency-stop.ts";
 export * from "./agents/dm-settings.ts";
+export * from "./agents/agent-web-search.ts";
 export * from "./agents/ports/agent-budget-store.ts";
 export * from "./agents/ports/agent-emergency-stop-store.ts";
 export * from "./agents/ports/dm-settings-store.ts";
+export * from "./agents/ports/agent-web-search-store.ts";
 export * from "./agents/release-ids.ts";
 export * from "./agents/instructions-head.ts";
 export * from "./agents/release-instructions.ts";
@@ -363,6 +365,7 @@ export { restorePlanOnWire } from "./workers/restore-plan-wire.ts";
 export type {
   EgressAccess,
   EgressGrant,
+  WebSearchGrant,
 } from "./workers/worker-gateway-egress-record.ts";
 export * from "./extensions/bundles/bundle-service.ts";
 export * from "./extensions/bundles/bundle-validator.ts";

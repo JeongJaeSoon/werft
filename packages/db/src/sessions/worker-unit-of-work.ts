@@ -278,6 +278,7 @@ import {
   turnInterruptPending,
   turnStopAccepted,
 } from "./turn-interrupts.ts";
+import { readWebSearchOfSession } from "./web-search.ts";
 import {
   type SessionPlaceParticipation,
   sessionWorkspaceMcpLeftOutOf,
@@ -1579,6 +1580,7 @@ async function bindingOf(
     githubMcp: await sessionGitHubMcpOf(tx, session),
     ...(await releaseRunOf(tx, session)),
     skipWebFetchPreflight: await webFetchPreflightSkipped(tx, session),
+    webSearchOff: !(await readWebSearchOfSession(tx, session.id)).on,
     platformPrompt: session.platformPrompt,
     ...(await claimedExtensionsOfSession(tx, session)),
     grants: await unspentGrants(tx, session.id, attempt.id),

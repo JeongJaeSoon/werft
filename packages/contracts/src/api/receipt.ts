@@ -219,6 +219,11 @@ export const RECEIPT_OPERATION_VALUES = [
   "set_achievement_judge",
   // A workspace's WebFetch host check turned on or off.
   "set_web_fetch_preflight",
+  // A workspace's WebSearch switch or its domain list changed.
+  "set_web_search",
+  // One agent's WebSearch turned off or back on; the result holds the value
+  // before and after.
+  "set_agent_web_search",
   // A workspace's review of every personal MCP result turned on or off.
   "set_personal_mcp_review_all",
   // An agent's memory setting, or its workspace's ceiling, changed; the
