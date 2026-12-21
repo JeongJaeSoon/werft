@@ -123,6 +123,12 @@ jobs:
       # (ci-reuse.sh).
       - name: Planned domains ${{ steps.plan.outputs.domains }}
         run: "true"
+      # A pull request that runs every domain for a CI file or a root config:
+      # what the reach selection gives the rest of its changes (ci-plan.sh
+      # `observed`), only shown.
+      - if: steps.plan.outputs.observed != ''
+        name: Observed domains ${{ steps.plan.outputs.observed }}
+        run: "true"
       - id: sdk
         name: Plan SDK consumer check
         env:

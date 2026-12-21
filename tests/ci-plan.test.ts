@@ -167,6 +167,7 @@ function plan(
       GITHUB_OUTPUT: f.output,
       GH_REPO: "owner/repo",
       HEAD_SHA: head,
+      GITHUB_STEP_SUMMARY: join(f.temporary, "summary"),
       ...env,
       PATH: `${fakeGh(gh)}:${env.PATH ?? Bun.env.PATH}`,
     },
@@ -176,6 +177,7 @@ function plan(
     base: diffBase,
     dropped,
     selected,
+    observed,
     ...output
   } = Object.fromEntries(
     written
@@ -184,6 +186,7 @@ function plan(
       .filter(Boolean)
       .map((line) => line.split("=")),
   );
+  const summary = join(f.temporary, "summary");
   return {
     exitCode: result.exitCode,
     output,
@@ -193,6 +196,9 @@ function plan(
     dropped,
     /** The domains a pull request with a main push's diff would run. */
     selected,
+    /** What a pull request of CI files would select without them (shown only). */
+    observed,
+    summary: existsSync(summary) ? readFileSync(summary, "utf8") : "",
     stdout: result.stdout.toString(),
     stderr: result.stderr.toString(),
   };
@@ -1338,6 +1344,60 @@ describe("a pull request runs the integration domains that hold a test file its 
     expect(other.stdout).toContain(
       "::warning::select-observe.ts select failed",
     );
+  });
+
+  describe("a pull request of CI files shows what the rest of its changes would select", () => {
+    // The plan's own call holds the CI file and selects everything; the
+    // observation's call holds the rest. `observe` answers the second.
+    const selection = (observe: string) =>
+      fakeBun(
+        [
+          `if tr '\\0' '\\n' <"$3" | grep -qE '^(\\.github/|bun\\.lock$)'; then printf 'domains=%s\\nproduct=true\\n' '${JSON.stringify(allDomains)}'; exit 0; fi`,
+          observe,
+        ].join("; "),
+      );
+    const paths = [".github/scripts/unit-part.ts", "packages/storage/src/a.ts"];
+
+    test("names the domains in `observed` and the step summary, and plans every domain", () => {
+      const result = planWith(
+        selection(`printf 'domains=["storage"]\\nproduct=false\\n'; exit 0`),
+        paths,
+      );
+      expect(result.exitCode).toBe(0);
+      expect(result.output).toMatchObject({
+        domains: JSON.stringify(allDomains),
+        product: "true",
+      });
+      expect(result.observed).toBe('["storage"]');
+      expect(result.summary).toContain(
+        '| Without the CI and root files (select-observe.ts select) | `["storage"]` |',
+      );
+    });
+
+    test("a failed observation leaves the plan as it was and says unknown", () => {
+      const seen = planWith(
+        selection(`printf 'domains=["storage"]\\nproduct=false\\n'; exit 0`),
+        paths,
+      );
+      const failed = planWith(selection("exit 1"), paths);
+      expect(failed.exitCode).toBe(0);
+      expect(failed.output).toEqual(seen.output);
+      expect(failed.observed).toBe("unknown");
+      expect(failed.summary).toContain("`unknown`");
+    });
+
+    test("CI files alone observe no domain; a pull request of no CI file observes nothing", () => {
+      const only = planWith(selection("exit 9"), ["bun.lock"]);
+      expect(only.observed).toBe("[]");
+      const none = planWith(
+        selectFor("packages/storage/src/a.ts", '["storage"]', "false"),
+        ["packages/storage/src/a.ts"],
+      );
+      expect(none.observed).toBe("");
+      expect(none.summary).toBe("");
+      // A main push runs every domain anyway, and observes nothing.
+      expect(planWith(selection("exit 9"), paths, "push").observed).toBe("");
+    });
   });
 
   test("no domain holding such a file plans none on a pull request; a main push still runs every domain and names none", () => {
