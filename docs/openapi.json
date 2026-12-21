@@ -35846,6 +35846,15 @@
                             },
                             "truncated": {
                               "type": "boolean"
+                            },
+                            "secret_lines": {
+                              "maxItems": 20,
+                              "type": "array",
+                              "items": {
+                                "type": "integer",
+                                "exclusiveMinimum": 0,
+                                "maximum": 9007199254740991
+                              }
                             }
                           },
                           "required": [
@@ -36308,6 +36317,15 @@
                               },
                               "truncated": {
                                 "type": "boolean"
+                              },
+                              "secret_lines": {
+                                "maxItems": 20,
+                                "type": "array",
+                                "items": {
+                                  "type": "integer",
+                                  "exclusiveMinimum": 0,
+                                  "maximum": 9007199254740991
+                                }
                               }
                             },
                             "required": [
@@ -37371,6 +37389,15 @@
                             },
                             "truncated": {
                               "type": "boolean"
+                            },
+                            "secret_lines": {
+                              "maxItems": 20,
+                              "type": "array",
+                              "items": {
+                                "type": "integer",
+                                "exclusiveMinimum": 0,
+                                "maximum": 9007199254740991
+                              }
                             }
                           },
                           "required": [
@@ -37833,6 +37860,15 @@
                               },
                               "truncated": {
                                 "type": "boolean"
+                              },
+                              "secret_lines": {
+                                "maxItems": 20,
+                                "type": "array",
+                                "items": {
+                                  "type": "integer",
+                                  "exclusiveMinimum": 0,
+                                  "maximum": 9007199254740991
+                                }
                               }
                             },
                             "required": [
@@ -38531,6 +38567,15 @@
                           },
                           "truncated": {
                             "type": "boolean"
+                          },
+                          "secret_lines": {
+                            "maxItems": 20,
+                            "type": "array",
+                            "items": {
+                              "type": "integer",
+                              "exclusiveMinimum": 0,
+                              "maximum": 9007199254740991
+                            }
                           }
                         },
                         "required": [
