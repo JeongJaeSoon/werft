@@ -14,6 +14,7 @@ import {
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import {
+  agentReleases,
   attempts,
   controlIntents,
   executions,
@@ -29,6 +30,7 @@ import {
 } from "../schema.ts";
 import { allowFor } from "../testing/member-manage-allow.ts";
 import { acting, idOf, person } from "../testing/people.ts";
+import { fixtureRelease, sessionPinColumns } from "../testing/spec-pins.ts";
 import {
   type AccessCut,
   createPostgresMemberStore as createMemberStoreWith,
@@ -299,6 +301,36 @@ describe("what ends with a person's access ends in the transaction that cuts it"
       { outcome: "awaiting_takeover" },
       { outcome: "awaiting_takeover" },
     ]);
+  });
+
+  test("an agent's departed requesters are listed only for sessions the reader may see", async () => {
+    const w = await world();
+    const releaseId = await fixtureRelease(db, w.ws);
+    const [release] = await db
+      .select({ agentId: agentReleases.agentId })
+      .from(agentReleases)
+      .where(eq(agentReleases.id, releaseId));
+    const agentId = release?.agentId ?? "";
+    const shared = await sessionOf(w.ws, w.member);
+    await sessionOf(w.ws, w.admin);
+    await db
+      .update(sessions)
+      .set({ agentReleaseId: releaseId, ...sessionPinColumns() })
+      .where(eq(sessions.workspaceId, w.ws));
+    await disable(async () => {}, w, randomUUID());
+
+    const page = await createPostgresMemberStore(
+      db,
+    ).listDepartedRequesterSessions({
+      workspaceId: w.ws,
+      agentId,
+      viewer: { userId: idOf(w.admin), apiKeyId: null },
+      limit: 10,
+    });
+    // Neither the frozen private session nor the admin's own.
+    expect(page?.items.map((row) => row.sessionId)).toEqual([shared]);
+    expect(page?.items[0]?.departedUserId).toBe(idOf(w.member));
+    expect(page?.total).toBe(1);
   });
 
   test("the upgrade pass releases shared sessions and keeps private ones frozen", async () => {

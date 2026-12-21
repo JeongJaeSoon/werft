@@ -12,7 +12,6 @@ export { expireOverdueTerminations } from "./control-unit-of-work.ts";
 export type { CutTurnRequesterParticipation } from "./cut-turn-retry.ts";
 export {
   type DepartedTurnsSurface,
-  releaseSharedTakeoverMarks,
   stopRequesterTurns,
 } from "./departed-turns.ts";
 export {
@@ -210,10 +209,9 @@ export {
   turnYieldStore,
 } from "./slot-room.ts";
 export { stopSessionsOnDeletedSource } from "./source-deletion.ts";
-export {
-  refuseWithoutSources,
-  type SessionSourceParticipation,
-  type SourceMessage,
+export type {
+  SessionSourceParticipation,
+  SourceMessage,
 } from "./source-participation.ts";
 export {
   SETTLED_TURN_STATUSES,

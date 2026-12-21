@@ -739,7 +739,8 @@ integration("members, identity and takeover on PostgreSQL", () => {
           revoked_web_sessions: 0,
           revoked_personal_keys: 0,
           revoked_linked_accounts: 0,
-          sessions_awaiting_takeover: 0,
+          sessions_frozen: 0,
+          turns_stopped: 0,
         },
       });
       const before = await db.$count(receipts);
