@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { TeamListItem } from "@werft-ai/contracts";
+import { setupUser } from "@werft-ai/ui/test-support/dom";
 import { agentServer } from "../test-support/fake-agents.ts";
 import {
   apiError,
@@ -9,15 +10,9 @@ import {
   USER_ID,
 } from "../test-support/fake-api.ts";
 import { appHarness } from "../test-support/render-app.tsx";
-import {
-  directoryTeams,
-  MENU_TEAMS,
-  menuTeams,
-  teamAgents,
-  teamDirectorySearch,
-} from "./team-directory.tsx";
+import { teamDirectorySearch } from "./team-directory.tsx";
 
-const { renderAt, screen, within } = await appHarness();
+const { renderAt, screen, waitFor, within } = await appHarness();
 
 const WORKSPACE = crypto.randomUUID();
 const ME = crypto.randomUUID();
@@ -44,87 +39,31 @@ const MINE = [
   { id: platform.id, name: platform.name, role: "lead" as const },
 ];
 
-describe("directoryTeams", () => {
-  test("my teams come first, each part in the list's order, with my role", () => {
-    expect(
-      directoryTeams(ALL, MINE).map((row) => [row.name, row.myRole]),
-    ).toEqual([
-      ["고객지원 팀", "member"],
-      ["플랫폼 팀", "lead"],
-      ["문서 팀", null],
-    ]);
-  });
-
-  test("a team I am not in carries no role", () => {
-    expect(directoryTeams([docs], []).map((row) => row.myRole)).toEqual([null]);
-  });
-});
-
-describe("teamAgents", () => {
-  const agents = [
-    { name: "리뷰 도우미", managing_team_id: platform.id },
-    { name: "배포 지기", managing_team_id: platform.id },
-    // Readable to the viewer (say, its own admin) though its team is not theirs.
-    { name: "문서 지기", managing_team_id: docs.id },
-  ];
-  const row = (name: string) => {
-    const found = directoryTeams(ALL, MINE).find((r) => r.name === name);
-    if (!found) throw new Error(`no row ${name}`);
-    return found;
-  };
-
-  test("another team's agents are left out for a member, even when the list holds them", () => {
-    expect(teamAgents(row("문서 팀"), agents, false)).toBeNull();
-  });
-
-  test("my team's agents show, and only that team's", () => {
-    expect(
-      teamAgents(row("플랫폼 팀"), agents, false)?.map((a) => a.name),
-    ).toEqual(["리뷰 도우미", "배포 지기"]);
-  });
-
-  test("whoever manages teams sees another team's agents", () => {
-    expect(
-      teamAgents(row("문서 팀"), agents, true)?.map((a) => a.name),
-    ).toEqual(["문서 지기"]);
-  });
-
-  test("a team of mine with no agents reads as an empty list, not as hidden", () => {
-    expect(teamAgents(row("고객지원 팀"), agents, false)).toEqual([]);
-  });
-});
-
-describe("menuTeams", () => {
-  const named = (names: readonly string[]) =>
-    names.map((name) => ({
-      id: crypto.randomUUID(),
-      name,
-      role: "member" as const,
-    }));
-
-  test("the menu names three teams", () => {
-    expect(MENU_TEAMS).toBe(3);
-  });
-
-  test("three teams: all named, nothing more", () => {
-    const { shown, more } = menuTeams(named(["가 팀", "나 팀", "다 팀"]));
-    expect(shown.map((t) => t.name)).toEqual(["가 팀", "나 팀", "다 팀"]);
-    expect(more).toBe(0);
-  });
-
-  test("from the fourth team on, the rest are counted", () => {
-    expect(menuTeams(named(["가 팀", "나 팀", "다 팀", "라 팀"])).more).toBe(1);
-    const six = menuTeams(
-      named(["가 팀", "나 팀", "다 팀", "라 팀", "마 팀", "바 팀"]),
-    );
-    expect(six.shown.map((t) => t.name)).toEqual(["가 팀", "나 팀", "다 팀"]);
-    expect(six.more).toBe(3);
-  });
-
-  test("no team: nothing named", () => {
-    expect(menuTeams([])).toEqual({ shown: [], more: 0 });
-  });
-});
+/**
+ * happy-dom lays nothing out, so the layout has no width until a test says
+ * one: under 1120px the panel is a sheet, from there a column.
+ */
+async function atWidth(width: number, run: () => Promise<void>) {
+  const real = globalThis.ResizeObserver;
+  globalThis.ResizeObserver = class {
+    constructor(private readonly tell: ResizeObserverCallback) {}
+    observe() {
+      queueMicrotask(() =>
+        this.tell(
+          [{ contentRect: { width } } as ResizeObserverEntry],
+          this as unknown as ResizeObserver,
+        ),
+      );
+    }
+    unobserve() {}
+    disconnect() {}
+  } as unknown as typeof ResizeObserver;
+  try {
+    await run();
+  } finally {
+    globalThis.ResizeObserver = real;
+  }
+}
 
 describe("teamDirectorySearch", () => {
   test("keeps a picked team and drops anything else", () => {
@@ -149,12 +88,38 @@ describe("the team page's head", () => {
       screen.getByText("팀을 만들거나 사람을 넣고 빼는 일은 관리자가 합니다."),
     ).toBeDefined();
     expect(screen.queryByRole("link", { name: "관리에서 바꾸기" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "관리 › 구성원·팀" })).toBeNull();
   });
 
-  test("whoever manages teams gets the one way to the admin side", async () => {
+  test("whoever manages teams gets an outlined button and a note that both lead to the admin side", async () => {
     renderAt("/teams", { "GET /v1/auth/me": () => json(200, me()) });
     const link = await screen.findByRole("link", { name: "관리에서 바꾸기" });
     expect(link.getAttribute("href")).toBe("/members/teams");
+    expect(link.className).toContain("border-border");
+    const place = screen.getByRole("link", { name: "관리 › 구성원·팀" });
+    expect(place.getAttribute("href")).toBe("/members/teams");
+    expect(place.parentElement?.textContent).toBe(
+      "팀원 이메일과 팀의 이번 달 사용액은 관리 › 구성원·팀에서 봅니다.",
+    );
+  });
+
+  test("a failed read of the teams says so, and trying again draws them", async () => {
+    let failing = true;
+    renderAt("/teams", {
+      "GET /v1/auth/me": () => json(200, memberMe()),
+      "GET /v1/teams": () =>
+        failing
+          ? apiError(500, "INTERNAL", "down")
+          : json(200, { items: ALL, next_cursor: null }),
+      "GET /v1/my-teams": () => json(200, { items: MINE, next_cursor: null }),
+      "GET /v1/agents": () => json(200, { items: [], next_cursor: null }),
+    });
+    const retry = await screen.findByRole("button", { name: "다시 시도" });
+    expect(screen.queryByRole("table")).toBeNull();
+    failing = false;
+    const user = await setupUser();
+    await user.click(retry);
+    await screen.findByRole("link", { name: "문서 팀" });
   });
 });
 
@@ -201,10 +166,11 @@ describe("the team page", () => {
   const DETAILS: Record<string, unknown> = {
     [platform.id]: {
       ...platform,
+      // By name from the server, so a member can come before a lead.
       members: [
+        full(OTHER, "이서준", "member"),
         full(LEAD, "박하린", "lead"),
         full(USER_ID, "김도현", "lead"),
-        full(OTHER, "이서준", "member"),
         full(crypto.randomUUID(), "최유나", "member"),
       ],
     },
@@ -282,6 +248,38 @@ describe("the team page", () => {
       "3",
       "0",
     ]);
+    // A phone stacks each row into the name and one line under it.
+    expect(table.getAttribute("data-stack")).toBe("true");
+    const summary = (row: HTMLElement) =>
+      row.querySelector("[data-slot=table-summary]")?.textContent;
+    expect(summary(await rowOf("플랫폼 팀"))).toBe(
+      "리드 박하린, 김도현 · 구성원 4명",
+    );
+    expect(summary(await rowOf("고객지원 팀"))).toBe("구성원 3명");
+    const mine = (row: HTMLElement) =>
+      within(row).queryByText("내 팀") !== null;
+    expect(mine(await rowOf("플랫폼 팀"))).toBe(true);
+    expect(mine(await rowOf("문서 팀"))).toBe(false);
+  });
+
+  test("a lead without a name is listed as unnamed", async () => {
+    renderAt("/teams", {
+      "GET /v1/auth/me": () => json(200, memberMe()),
+      "GET /v1/teams": () =>
+        json(200, {
+          items: [
+            {
+              ...docs,
+              leads: [{ user_id: OTHER, display_name: null }],
+            },
+          ],
+          next_cursor: null,
+        }),
+      "GET /v1/my-teams": () => json(200, { items: [], next_cursor: null }),
+      "GET /v1/agents": () => json(200, { items: [], next_cursor: null }),
+      [`GET /v1/teams/${docs.id}`]: () => json(200, DETAILS[docs.id]),
+    });
+    expect(cells(await rowOf("문서 팀"))[1]).toBe("이름 없음");
   });
 
   test("an api that names no leads leaves the cell empty, not reading as none", async () => {
@@ -338,6 +336,7 @@ describe("the team page", () => {
     expect(
       within(panel).getByText("나는 리드 · 구성원 4명 · 맡은 에이전트 1"),
     ).toBeDefined();
+    expect(within(panel).getByText("내 팀")).toBeDefined();
     const agentLink = within(panel).getByRole("link", { name: "리뷰 도우미" });
     expect(agentLink.getAttribute("href")).toBe(
       `/agents/${AGENTS[0]?.id ?? ""}`,
@@ -396,36 +395,86 @@ describe("the team page", () => {
     ).toBeNull();
   });
 
-  test("a team named in the address opens as a sheet where there is no column", async () => {
-    // happy-dom lays nothing out: say the layout is too narrow for a column.
-    const real = globalThis.ResizeObserver;
-    globalThis.ResizeObserver = class {
-      constructor(private readonly tell: ResizeObserverCallback) {}
-      observe() {
-        queueMicrotask(() =>
-          this.tell(
-            [{ contentRect: { width: 400 } } as ResizeObserverEntry],
-            this,
-          ),
-        );
-      }
-      unobserve() {}
-      disconnect() {}
-    };
-    try {
+  test("a team named in the address opens as a sheet where there is no column", () =>
+    atWidth(400, async () => {
       open(`/teams?team=${platform.id}`);
       expect(await screen.findByRole("dialog")).toBeDefined();
-    } finally {
-      globalThis.ResizeObserver = real;
-    }
+    }));
+
+  test("an address naming no team opens nothing", () =>
+    atWidth(400, async () => {
+      open("/teams?team=");
+      await screen.findByRole("link", { name: "플랫폼 팀" });
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(screen.queryByRole("dialog")).toBeNull();
+    }));
+
+  test("where there is no column a pressed row opens its sheet, and no row reads as picked", () =>
+    atWidth(400, async () => {
+      open("/teams");
+      const link = await screen.findByRole("link", { name: "플랫폼 팀" });
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(screen.queryByRole("dialog")).toBeNull();
+      expect(document.querySelector("tr[aria-current]")).toBeNull();
+      const user = await setupUser();
+      await user.click(link);
+      const sheet = await screen.findByRole("dialog");
+      await within(sheet).findByText("박하린");
+      await user.click(within(sheet).getByRole("button", { name: "닫기" }));
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+      expect(document.querySelector("tr[aria-current]")).toBeNull();
+    }));
+
+  test("beside the column the picked team's row alone is marked and painted", () =>
+    atWidth(1200, async () => {
+      open(`/teams?team=${platform.id}`);
+      const picked = await rowOf("플랫폼 팀");
+      await waitFor(() =>
+        expect(picked.getAttribute("aria-current")).toBe("true"),
+      );
+      expect(picked.className).toContain("aria-[current]:[&>td]:bg-hover");
+      expect((await rowOf("문서 팀")).getAttribute("aria-current")).toBeNull();
+    }));
+
+  test("a team still being read shows as loading, not as a team of nobody", async () => {
+    renderAt(`/teams?team=${platform.id}`, {
+      "GET /v1/auth/me": () => json(200, memberMe()),
+      "GET /v1/teams": () => json(200, { items: ALL, next_cursor: null }),
+      "GET /v1/my-teams": () => json(200, { items: MINE, next_cursor: null }),
+      "GET /v1/agents": () => new Promise<Response>(() => {}),
+      [`GET /v1/teams/${platform.id}`]: () => new Promise<Response>(() => {}),
+    });
+    const panel = await screen.findByRole("complementary", { name: "팀 정보" });
+    await waitFor(() =>
+      expect(within(panel).getAllByRole("status")).toHaveLength(2),
+    );
+    expect(said(panel)).not.toContain("구성원 0");
+    expect(
+      within(panel).queryByRole("button", { name: "다시 시도" }),
+    ).toBeNull();
   });
 
-  test("the picked team's row alone is marked current", async () => {
-    open(`/teams?team=${platform.id}`);
-    expect((await rowOf("플랫폼 팀")).getAttribute("aria-current")).toBe(
-      "true",
-    );
-    expect((await rowOf("문서 팀")).getAttribute("aria-current")).toBeNull();
+  test("a team that fails to load says so, and trying again lists its people", async () => {
+    let failing = true;
+    renderAt(`/teams?team=${platform.id}`, {
+      "GET /v1/auth/me": () => json(200, memberMe()),
+      "GET /v1/teams": () => json(200, { items: ALL, next_cursor: null }),
+      "GET /v1/my-teams": () => json(200, { items: MINE, next_cursor: null }),
+      "GET /v1/agents": () => json(200, { items: AGENTS, next_cursor: null }),
+      [`GET /v1/teams/${platform.id}`]: () =>
+        failing
+          ? apiError(500, "INTERNAL", "down")
+          : json(200, DETAILS[platform.id]),
+    });
+    const panel = await screen.findByRole("complementary", { name: "팀 정보" });
+    const retry = await within(panel).findByRole("button", {
+      name: "다시 시도",
+    });
+    expect(said(panel)).not.toContain("구성원 0");
+    failing = false;
+    const user = await setupUser();
+    await user.click(retry);
+    await within(panel).findByText("박하린");
   });
 
   test("someone who left the workspace is not listed in my team", async () => {

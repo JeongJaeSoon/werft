@@ -85,8 +85,8 @@ export const teamsKo = {
     "워크스페이스에는 그대로 남지만, 이 팀을 통해 관리하던 에이전트는 더 관리하지 못합니다. 다시 추가하면 돌아옵니다. 담당 팀의 마지막 활성 구성원은 뺄 수 없습니다.",
   "teams.column.teamRole": "팀 역할",
   "teams.role.lead": "리드",
-  "teams.role.member": "구성원",
-  "teams.demote": "구성원으로 바꾸기",
+  "teams.role.member": "멤버",
+  "teams.demote": "멤버로 바꾸기",
   "teams.filter.label": "팀 역할로 보기",
   "teams.filter.empty": "팀 역할이 {role}인 구성원이 없습니다.",
   "teams.promoteTitle": "{name}님을 리드로 바꿀까요?",
@@ -119,6 +119,9 @@ export const teamsKo = {
   "teams.directory.agentsNone": "맡은 에이전트가 없습니다.",
   "teams.directory.adminNote":
     "팀을 만들거나 사람을 넣고 빼는 일은 관리자가 합니다.",
+  "teams.directory.adminNoteManages":
+    "팀원 이메일과 팀의 이번 달 사용액은 {place}에서 봅니다.",
+  "teams.directory.adminPlace": "관리 › 구성원·팀",
   "teams.directory.manage": "관리에서 바꾸기",
   "teams.directory.pick": "팀을 고르면 팀원과 맡은 에이전트가 보입니다.",
   "teams.directory.detailLabel": "팀 정보",
@@ -246,11 +249,14 @@ export const teamsEn: Record<keyof typeof teamsKo, string> = {
   "teams.directory.noLead": "None",
   "teams.directory.me": "(you)",
   "teams.directory.noName": "No name",
-  "teams.directory.myRole": "You are {role}",
+  "teams.directory.myRole": "Your role: {role}",
   "teams.directory.agentsHidden":
     "The agents this team manages are visible only to its people and the admins.",
   "teams.directory.agentsNone": "This team manages no agents.",
   "teams.directory.adminNote": "Admins create teams and add or remove people.",
+  "teams.directory.adminNoteManages":
+    "Members' email addresses and what a team used this month are in {place}.",
+  "teams.directory.adminPlace": "Admin › Members · Teams",
   "teams.directory.manage": "Change in admin",
   "teams.directory.pick":
     "Pick a team to see its people and the agents it manages.",
@@ -386,6 +392,9 @@ export const teamsJa: Record<keyof typeof teamsKo, string> = {
   "teams.directory.agentsNone": "担当エージェントはありません。",
   "teams.directory.adminNote":
     "チームの作成や人の追加・削除は管理者が行います。",
+  "teams.directory.adminNoteManages":
+    "メンバーのメールアドレスとチームの今月の使用額は{place}で確認できます。",
+  "teams.directory.adminPlace": "管理 › メンバー・チーム",
   "teams.directory.manage": "管理で変更",
   "teams.directory.pick":
     "チームを選ぶと、メンバーと担当エージェントが表示されます。",
