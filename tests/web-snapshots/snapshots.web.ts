@@ -84,18 +84,29 @@ async function frozenPage(
 async function settle(page: Page, path: string) {
   await page.goto(`${site.url}${path}`);
   await page.getByRole("main").waitFor();
-  // A part the demo has no recording for stays a skeleton: shot as it is.
-  const settled = await page
-    .waitForFunction(() => !document.querySelector('[aria-busy="true"]'), {
-      timeout: 10_000,
-    })
-    .then(
-      () => true,
-      () => false,
-    );
-  if (!settled) console.log(`still loading after 10 s: ${path}`);
+  // A part the demo has no recording for stays a skeleton or ends in its
+  // error after the client's retries: shot once it stops changing.
+  await page
+    .waitForFunction(
+      () => !document.querySelector('[aria-busy="true"]'),
+      undefined,
+      { timeout: 3_000 },
+    )
+    .catch(() => console.log(`still loading after 3 s: ${path}`));
   await page.evaluate(() => document.fonts.ready);
-  await page.waitForTimeout(300);
+}
+
+/** The screen once two shots half a second apart are the same. */
+async function stableShot(page: Page, path: string) {
+  const shot = () => page.screenshot({ animations: "disabled", caret: "hide" });
+  let last = await shot();
+  for (let tries = 0; tries < 20; tries += 1) {
+    await page.waitForTimeout(500);
+    const next = await shot();
+    if (next.equals(last)) return next;
+    last = next;
+  }
+  throw new Error(`${path} kept changing for 10 s`);
 }
 
 function write(path: string, bytes: Buffer) {
@@ -123,19 +134,16 @@ for (const locale of LOCALES) {
                 `${name}: scrollWidth ${overflow.scroll} > clientWidth ${overflow.client}`,
               );
             }
-            if (name in SETTINGS) {
-              const first = page
-                .locator('[data-slot="page-breadcrumb"] li')
-                .first();
-              const box = await first.evaluate(
+            const first = page
+              .locator('[data-slot="page-breadcrumb"] li')
+              .first();
+            // A phone hides the trail; only a shown one has an x to compare.
+            if (name in SETTINGS && (await first.isVisible())) {
+              crumbs[name] = await first.evaluate(
                 (node) => node.getBoundingClientRect().x,
               );
-              crumbs[name] = box;
             }
-            const taken = await page.screenshot({
-              animations: "disabled",
-              caret: "hide",
-            });
+            const taken = await stableShot(page, path);
             const file = join(locale, String(width), `${name}.png`);
             if (UPDATE) {
               if (OUT) await write(join(OUT, "baseline", file), taken);
@@ -171,9 +179,10 @@ for (const locale of LOCALES) {
           `breadcrumb x ${locale} ${width}: ${JSON.stringify(crumbs)}`,
         );
         const xs = new Set(Object.values(crumbs));
-        if (xs.size !== 1) {
+        const shown = Object.keys(crumbs).length;
+        if (xs.size > 1 || (width >= 1440 && shown !== 6)) {
           failures.push(
-            `settings breadcrumbs start at different x: ${JSON.stringify(crumbs)}`,
+            `settings breadcrumbs start at different x, or ${6 - shown} of six are not shown: ${JSON.stringify(crumbs)}`,
           );
         }
         expect(failures).toEqual([]);
