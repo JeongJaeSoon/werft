@@ -48,7 +48,7 @@ const MIGRATIONS_ONLY = [
   // Every workspace keeps a live admin; checked at commit.
   "constraint memberships.memberships_keep_admin_delete TRIGGER DEFERRABLE INITIALLY DEFERRED",
   "constraint memberships.memberships_keep_admin_update TRIGGER DEFERRABLE INITIALLY DEFERRED",
-  // 0669: the workspace's primary owner stays a live admin; checked at commit.
+  // 0670: the workspace's primary owner stays a live admin; checked at commit.
   "constraint memberships.memberships_keep_primary_owner_delete TRIGGER DEFERRABLE INITIALLY DEFERRED",
   "constraint memberships.memberships_keep_primary_owner_update TRIGGER DEFERRABLE INITIALLY DEFERRED",
   // 0226: a state write marks the session's Slack thread status due at commit.
