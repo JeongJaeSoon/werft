@@ -8,6 +8,7 @@ import {
 import * as schema from "@werft-ai/db";
 import {
   CommitNoticeSender,
+  createPostgresAgentBudgetStore,
   createPostgresAgentIdentityStore,
   createPostgresAgentStore,
   createPostgresBotTalkFacts,
@@ -47,7 +48,6 @@ import {
   createPostgresSlackInboundEventStore,
   createPostgresSlackOutboxStore,
   createPostgresSurfaceBindingStore,
-  createPostgresTeamStore,
   createPostgresTurnInterrupts,
   type Database,
   dropUnopenedSessionLink,
@@ -127,6 +127,7 @@ import {
   slackOriginWording,
   slackWerftNoticeEphemeral,
 } from "../wiring/chat-slack.ts";
+import { agentRepositoriesOn } from "../wiring/github-agent-context.ts";
 import {
   type InstallationConfigSource,
   installationConfigOf,
@@ -447,6 +448,7 @@ export function slackSessionHandler(deps: {
         getSlackAppSettings(db, workspaceId, agentId),
     },
     sessionLinks: createPostgresSessionLinkStore(db),
+    outbox: createPostgresSlackOutboxStore(db),
     conversations: createPostgresConversationStore(db),
     buffer: createPostgresJudgmentBufferStore(db),
     boundReplies: createPostgresBoundReplyStore(db),
@@ -660,6 +662,7 @@ export function slackConversationTasks(deps: {
       conversations: createPostgresConversationStore(db),
     }),
     store: createPostgresConversationTasks(db, deps.secretKey),
+    repositoriesOf: agentRepositoriesOn(db, deps.catalog),
     // The receive path's own notice for a DM from an unlinked person: the
     // same once key, so a thread told it already is not told again.
     async tellLinkInDm(
@@ -741,7 +744,7 @@ export function slackRoutineRuns(deps: {
         sessions: store,
         authorization,
       }),
-      budgets: createPostgresTeamStore(db),
+      budgets: createPostgresAgentBudgetStore(db),
     }),
     notice: createPostgresRoutineRunNotices(db, deps.outbox),
     serverDown: createPostgresRoutineRunDownLines(db, deps.outbox),

@@ -52,6 +52,8 @@ curl -sS "$API/v1/sessions/$SID/pending-requests" -H "Authorization: Bearer $KEY
 
 待機リクエストは `kind: "permission"`（`tool`・`input`）と `kind: "question"`（`questions[]` の `question_id`・`prompt`・`options[]`）の 2 種類です。
 
+`permission` リクエストの `summary` には、名前を付けた値の一覧 `details` があります。`change` はツールが書くファイル、`branch` は push 先のブランチ、`reason` はエージェントがコマンドに添えた説明の 1 行目です。リクエストにない値は省かれ、1 つもなければ `details` 自体がないので、その場合は `input` を読みます。
+
 ### 自動一時停止（park）と有効期限の規則
 
 - **自動一時停止**: 既定 5 分間回答がないか、空き実行スロットがなく別セッションが待機している場合、セッションは一時停止（`pause_reason: awaiting_input`）して worker を解放します。通知は Slack スレッド（それ以外は連携済み依頼者への Slack DM）と Web 会話に残ります。

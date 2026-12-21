@@ -34,6 +34,7 @@ import type {
   SurfaceInboundClaim,
   SurfaceInboundEventStore,
   SurfaceInboundFollower,
+  SurfaceOutboxCards,
   TaskReplyRoute,
   ThreadSessionRouter,
 } from "@werft-ai/platform";
@@ -77,6 +78,8 @@ import { unescapeSlackText } from "./slack-entities.ts";
 import { tellHiddenWork } from "./slack-hidden-work.ts";
 import {
   CHANNEL_KIND_OF,
+  SLACK_CLOSED_WORK_MENTION_RECHECK_MS,
+  SLACK_TASK_REPLY_RECHECK_MS,
   SlackInboundDeferred,
   SlackInboundDropped,
   type SlackInboundHandler,
@@ -111,6 +114,7 @@ import {
   withHeldReplies,
 } from "./slack-stopped-work.ts";
 import {
+  continueOnMention,
   runThreadCommand,
   slackThreadCommand,
 } from "./slack-thread-commands.ts";
@@ -152,15 +156,6 @@ class SlackLeaseLost extends Error {
   }
 }
 
-/** How soon a reply waiting for its judgment is looked at again. */
-export const SLACK_TASK_REPLY_RECHECK_MS = 2_000;
-/**
- * How often a mention looks again at work in its thread that is closing, or
- * closed with its link still open: it waits until the link closes or the close
- * fails, however long the drain takes.
- */
-export const SLACK_CLOSED_WORK_MENTION_RECHECK_MS = 5_000;
-
 export type SlackSessionHandlerDeps = BotTalkDeps & {
   inbox: Pick<SurfaceInboundEventStore, "renew" | "followers">;
   /** The lease each effect is held under, renewed just before it. */
@@ -173,8 +168,12 @@ export type SlackSessionHandlerDeps = BotTalkDeps & {
     Pick<SurfaceExternalShares, "unconfirmExternalShared">;
   /** Whether the agent waits for a mention in every channel in use. */
   settings: Pick<SurfaceAppLookup, "getSettings">;
-  /** A turn's record and the thread's closed work, as Slack names them. */
-  sessionLinks: Pick<SessionLinkStore, "closedSessions" | "slackTurn">;
+  /** A turn's record, closed work and cut-off turn, as Slack names them. */
+  sessionLinks: Pick<
+    SessionLinkStore,
+    "closedSessions" | "slackTurn" | "cutOffTurn"
+  >;
+  outbox: Pick<SurfaceOutboxCards, "aiLabelFor">;
   /**
    * Which session a thread's message goes to, and where it is taken as its
    * topic's input.
@@ -200,8 +199,8 @@ export type SlackSessionHandlerDeps = BotTalkDeps & {
       queuing: () => Promise<void>,
     ): Promise<MentionTurnStart>;
   };
-  /** `resumeSession`: a mention in the thread of stopped work resumes it. */
-  sessions: Pick<SessionService, "resumeSession">;
+  /** A mention resumes stopped work, a bare one goes on from a cut-off turn. */
+  sessions: Pick<SessionService, "resumeSession" | "continueTurn">;
   /** Stops a thread's work when its requester asks. */
   stops: Pick<SessionStop, "stop" | "stoppedBefore">;
   /** The agent's active release, which a new thread's session runs. */
@@ -2632,7 +2631,8 @@ export function createSlackSessionHandler(
           ? unescapeSlackText(withoutBotMention(event.text, agent.botUserId))
           : withoutBotMention(editedText, agent.botUserId);
     if (!messageTextSchema.safeParse(message).success) {
-      deps.logger.info("Slack message has no text to send; ignored", ids);
+      const on = { ...asked, botToken, notice, decision, requestId, message };
+      await continueOnMention(deps, mentioned && !fromBot && route, on);
       return;
     }
     if (mentionHandling === "m2") {

@@ -121,6 +121,7 @@ Mention the agent (or write directly in a DM) with a single `!` command to run i
 
 - **`!help`**: Shows available commands only to you (no linked Slack account required), including stop words when the conversation switch is on. Example: `@agent !help`
 - **Unknown command**: A single unrecognized `!` word (such as `!stauts`) starts no work and shows only to you: ``Unknown command. Run `!help` to see available commands.``
+- **Continue with a bare mention**: In a task's thread whose turn was cut off, mentioning the agent with nothing else is the same as pressing **Continue** on the cut-off notice. The turn's input runs again from the last save point, and the notice changes to `Continuing from the last save point`. Only one turn is made, whichever of the button, a mention or the web comes first. With no cut-off turn, or in a stopped or paused session, nothing happens, as before. Example: `@agent`
 
 ## Judgment records and mentions from other bots
 
@@ -142,6 +143,7 @@ An agent whose conversation switch is `on` reads channel posts on its own and pr
 - The proposal appears in the post's thread with a **Start** button. A proposal starts only once.
 - If the agent read something in the conversation or in [allowed repositories](/integrations/github#repositories-read-before-a-proposal), the proposal text carries its grounds and plan under it. If it read nothing, it posts only the proposal.
 - A proposal stays open for a day. After that it expires and the **Start** button goes away (installation setting `task_proposal_open_sec`).
+- The repository a proposal picks must be one the agent's GitHub settings and the workspace ceiling allow. If the task cannot open, only the presser is told why and the proposal opens again. If waiting can clear the refusal, the same person presses again to carry on. A refusal that opens the proposal again is kept on the audit log.
 
 You can also start it from the console. Open a turn on the agent's **Conversations** tab to see **Task proposal** and **Proposal text**; an open proposal has **Start**.
 

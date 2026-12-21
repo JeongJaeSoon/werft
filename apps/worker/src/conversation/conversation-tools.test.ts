@@ -289,6 +289,23 @@ describe("ConversationTools", () => {
     });
     expect(t.decision("key-1")).toBeUndefined();
   });
+
+  test("a repository the agent may not use sends the model to list_repositories", async () => {
+    const { t } = tools(
+      () => ({ outcome: "read", text: "{}" }),
+      () => ({ outcome: "refused", reason: "unknown_repository" }),
+    );
+    t.hold("key-1", turn);
+    const answer = await callOf(t, "key-1", "spawn_task", {
+      goal: "g",
+      done_when: "d",
+      repository: "nothing",
+      reason: "r",
+    });
+    expect(answer.isError).toBe(true);
+    expect(answer.text).toContain("list_repositories");
+    expect(t.decision("key-1")).toBeUndefined();
+  });
 });
 
 describe("a proposal's grounds and plan", () => {

@@ -43,18 +43,18 @@ For remote users, complete [access](/run-server/self-hosting/access), [the first
 | 5 | Slack connection, home channel, and guests | `/settings/workspace/integrations/slack`, `/agents/<agent-id>?tab=slack` | [Slack](/integrations/slack), [First install](/run-server/self-hosting/first-install) |
 | 6 | GitHub App, repositories, and linked account | `/settings/workspace/integrations/github`, `/settings/linked-accounts/github` | [GitHub](/integrations/github) |
 | 7 | Workspace MCP servers and skills | `/settings/workspace/mcp-servers`, `/settings/workspace/skills`, `/agents/<agent-id>?tab=settings#set-mcp` | [Workspace MCP servers](/agents/permissions#workspace-mcp-servers), [Skills](/agents/skills) |
-| 8 | Team monthly budget and execution limits | `/members/teams/<team-id>`, `/settings/workspace/limits` | [Usage and limits](/usage-and-limits) |
+| 8 | Agent monthly budgets and execution limits | `/agents/<agent-id>?tab=settings`, `/settings/workspace/limits` | [Usage and limits](/usage-and-limits) |
 | 9 | Memory (level chosen here too, default `off`), usage, and audit log | `/agents/<agent-id>?tab=memory`, `/operations/usage`, `/settings/workspace/audit-log` | [Memory](/agents/memory), [Audit log](/run-server/self-hosting/users-and-keys#6-감사-기록과-보존-기간) |
 
 Use date-stamped names (such as `setup-test-1205`) for test teams, agents, and connections so they stay separate from production data. After connecting Slack, link your account at `/settings/linked-accounts/slack` and test both thread approval cards and channel emergency stop ([Use agents in Slack](/integrations/slack-use)).
 
 A workspace admin stops all of the workspace's work at once with `POST /v1/workspaces/{id}/emergency-stop` and turns it back on with `POST /v1/workspaces/{id}/reenable`. The screen for stopping and turning back on is not ready yet; until then, as an exception, call the API from an admin sign-in session. Both need a reason, must come from a signed-in admin, and refuse API keys. The current value is `workspace.settings.kill_switch` in `GET /v1/auth/me`. While it holds, new sessions, session input and egress calls are refused with `reason_code: workspace_stopped` ([Session lifecycle](/sessions/lifecycle)). The stop blocks everything only once every api pod runs the new version. During a rollout, an old-version api pod can still accept a new session, session input or egress call of a stopped workspace, so if you must stop a workspace mid-upgrade, check again after the rollout finishes that the stop is holding.
 
-### Team monthly budget limit [#팀-월-예산-한도]
+### Agent monthly budget [#팀-월-예산-한도]
 
-The monthly budget limit on the team screen (`/members/teams/<team-id>`) resets by UTC calendar month and governs work that agents start autonomously. Without a limit set, autonomous work does not run; when set, autonomous work stops at 80% of the limit.
+The monthly budget in an agent's settings (`/agents/<agent-id>?tab=settings`) applies to that agent's model calls. Work the agent starts itself (routines, watched items, first introductions in a channel, and judging messages that do not mention it) does not start when the agent has no budget or has reached 80% of it. Team budgets are not used for this.
 
-Sessions started by a person on the web, via a linked Slack account, or with a personal API key use that person's monthly budget account, while mentions from other bots and non-personal keys draw from the team account up to 100%. When a budget account rejects a model call, Slack posts a single notice line and does not retry automatically.
+Work a person starts on the web, via a linked Slack account, or with an API key, and mentions from other bots, count against the same agent budget, and with a budget it stops at 100%. When a budget account rejects a model call, Slack posts a single notice line and does not retry automatically.
 
 ## Operations and reference [#운영과-레퍼런스]
 

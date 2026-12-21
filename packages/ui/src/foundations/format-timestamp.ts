@@ -82,8 +82,8 @@ export function formatTimestamp(
 }
 
 /**
- * A chat line's time of day: "오전 09:42". `withDate` puts the month and day
- * first, "11월 11일 오전 09:42", for a value read away from its day.
+ * A chat line's time of day: "09:42". `withDate` puts the month and day
+ * first, "11월 11일 09:42", for a value read away from its day.
  */
 export function formatClockTime(
   iso: string,
@@ -96,7 +96,7 @@ export function formatClockTime(
     timeZone: readerTimeZone(),
     hour: "2-digit",
     minute: "2-digit",
-    hour12: true,
+    hourCycle: "h23",
     ...(withDate ? { month: "long", day: "numeric" } : {}),
   }).format(parsed);
 }

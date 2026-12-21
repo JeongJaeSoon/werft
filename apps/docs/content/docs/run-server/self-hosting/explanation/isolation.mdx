@@ -206,7 +206,7 @@ claim된 컨테이너가 stale이면 scheduler는 바로 부수지 않고 아래
 1. 첫 pass가 `worker_launches.drain_requested_at`을 DB 시계로 기록한다. 이후 그 worker는 새 turn을 받지 않으며, 진행 중 turn은 끝까지 돌고 후속 입력은 `queued`로 남는다.
 2. 실행 중 turn(`running`·`needs_input`)이 있거나 첫 입력 전 기동(workspace 준비·checkpoint 복원) 중이면 컨테이너를 유지하고 `draining`(`draining_count`, 로그 `Claimed execution draining before its replacement`)에 올린다.
 3. turn이 끝나면(checkpoint finalize 완료) 다음 pass가 teardown한다. SIGTERM을 받은 worker는 idle drain으로 release하고, `queued` 입력은 새 launch가 checkpoint에서 이어 간다.
-4. 보안 사유에 해당해 drain 기한이 넘으면 작업 중이어도 강제 teardown한다. 진행 중 turn은 `failed`(`worker_gone`)로 끊기지만 세션은 남고 마지막 checkpoint에서 이어 갈 수 있으며, `drainsOverdue`(`drain_overdue_count`)와 경고 `Drain deadline passed with the worker still busy; replacing anyway`가 남는다.
+4. 보안 사유에 해당해 drain 기한이 넘으면 실행 중이어도 강제 teardown한다. 진행 중 turn은 `failed`(`worker_gone`)로 끊기지만 세션은 남고 마지막 checkpoint에서 이어 갈 수 있으며, `drainsOverdue`(`drain_overdue_count`)와 경고 `Drain deadline passed with the worker still busy; replacing anyway`가 남는다.
 
 | 사유(`reasons`) | 발생 조건 | drain 기한 |
 | --- | --- | --- |

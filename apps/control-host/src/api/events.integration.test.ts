@@ -41,6 +41,7 @@ import { and, asc, eq, sql } from "drizzle-orm";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
 import { testCatalog } from "../testing/catalog.ts";
+import { issuePersonalKey } from "../testing/personal-key.ts";
 import {
   allowingPolicy,
   allowRepositories,
@@ -50,7 +51,7 @@ import {
 } from "../testing/releases.ts";
 import { createApiApp } from "./app.ts";
 import { ConsoleNotifier } from "./console-notifier.ts";
-import { DatabaseApiKeyStore, issueApiKey } from "./keys.ts";
+import { DatabaseApiKeyStore } from "./keys.ts";
 import { registerConsoleRoutes } from "./routes/sessions/console-stream.ts";
 import { registerEventRoutes } from "./routes/sessions/events.ts";
 import { registerSessionRoutes } from "./routes/sessions/sessions.ts";
@@ -648,9 +649,9 @@ integration("GET /v1/sessions/{id}/events on PostgreSQL", () => {
     await db
       .insert(schema.memberships)
       .values({ workspaceId: owner, userId, role: "admin" });
-    const { keyId, plaintext } = await issueApiKey(store, {
+    const { keyId, plaintext } = await issuePersonalKey(db, {
       workspaceId: owner,
-      personalFor: userId,
+      userId,
       scopes: [...SESSION_SCOPE_VALUES],
     });
     const response = await stream(
