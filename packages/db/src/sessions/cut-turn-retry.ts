@@ -2,7 +2,10 @@ import { randomUUID } from "node:crypto";
 import type { PostSessionMessageResponse } from "@werft-ai/contracts";
 import { launchRetryDelayMs, payloadHash } from "@werft-ai/platform";
 import { and, arrayContains, eq, gt, max, ne, sql } from "drizzle-orm";
-import { turnSubmitter } from "../access-control/index.ts";
+import {
+  submittedTurnInShare,
+  turnSubmitter,
+} from "../access-control/index.ts";
 import { findIdempotent, type IdempotencyScope } from "../control-shared.ts";
 import { fromDbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
@@ -304,7 +307,7 @@ async function turnBehind(
  */
 export async function requesterStands(
   tx: Database,
-  session: Pick<SessionRow, "workspaceId" | "agentReleaseId">,
+  session: Pick<SessionRow, "id" | "workspaceId" | "agentReleaseId">,
   cut: Pick<
     TurnRow,
     "actorId" | "requesterKind" | "requesterId" | "requesterAuth"
@@ -339,7 +342,9 @@ export async function requesterStands(
       cut.requesterAuth,
     );
     if (!who || (who.keyAgentId && who.keyAgentId !== agent?.id)) return false;
-    if (agent === undefined || workspaceId === null) return true;
+    if (workspaceId === null) return true;
+    if (!(await submittedTurnInShare(tx, session.id, who))) return false;
+    if (agent === undefined) return true;
     const usage = await usageOf(tx, {
       workspaceId,
       agentId: agent.id,

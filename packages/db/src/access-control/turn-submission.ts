@@ -27,7 +27,9 @@ export async function turnSubmitter(
       .select({ id: users.id })
       .from(users)
       .where(and(eq(users.id, userId), isNull(users.disabledAt)));
-    return live ? { userId, role: null, keyAgentId: null } : null;
+    return live
+      ? { userId, role: null, keyAgentId: null, apiKeyId: null }
+      : null;
   }
   const auth = requesterAuthSchema.safeParse(credential).data;
   if (credential != null && !auth) return null;
@@ -48,7 +50,12 @@ export async function turnSubmitter(
     if (key.kind !== "personal") {
       return userId || auth?.method === "personal_key"
         ? null
-        : { userId: null, role: null, keyAgentId: key.agentId };
+        : {
+            userId: null,
+            role: null,
+            keyAgentId: key.agentId,
+            apiKeyId: keyId,
+          };
     }
     if (userId && userId !== key.createdByUserId) return null;
     userId = key.createdByUserId;
@@ -80,5 +87,5 @@ export async function turnSubmitter(
   const sources = await readPermissionSources(db, workspaceId, userId);
   return permissionEffect("session.submit", sources) === "deny"
     ? null
-    : { userId, role, keyAgentId: null };
+    : { userId, role, keyAgentId: null, apiKeyId: keyId };
 }
