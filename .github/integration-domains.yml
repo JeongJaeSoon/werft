@@ -433,7 +433,6 @@ domains:
       - packages/ui/src/package.test.ts
       - tests/ci-images.test.ts
       - tests/ci-static-checks.test.ts
-      - tests/contract-record.test.ts
       - tests/e2e/real-model.test.ts
       - tests/e2e/shared-network.test.ts
       - tests/local-sh.test.ts
@@ -468,7 +467,6 @@ domains:
       - tests/shell-early-close.
       - tests/ci-concurrency.
       - tests/ci-dispatch-coverage.
-      - tests/contract-record.
       - tests/ci-images.
       - tests/ci-services.
       - tests/ci-plan.
