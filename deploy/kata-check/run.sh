@@ -37,8 +37,8 @@ HELM_SHA256="86584a54def73570558f66f5111cc53dfed56689637ae32c1201205d494f54fb"
 CLI_IMAGE="docker:29.10.2-cli@sha256:cc8dfc3346c62e18fef4a763004e6a4a09edbe23c2796b5a531bc416fea27439"
 HELLO_IMAGE="hello-world@sha256:8c1bdbe92e92a6c632bd8ece95b3547a40c7607df1e44fd91f649a030a4abdd1"
 POD=kata-docker-check
-STEPS=(kvm k3s kata kata-pod probe)
-DOCKER_IMAGE="docker:29.10.2-dind-rootless@sha256:e56c5ebc87cf108b571f65b11955793eeeda593c7ef40565e368a222c28f9ad9"
+STEPS=(kvm k3s kata kata-pod image dockerd hello-world compose limits memory)
+SETUID_IMAGE="docker.io/kata-check/dind-rootless-setuid:local"
 
 export KUBECONFIG=/etc/rancher/k3s/k3s.yaml
 kubectl() { k3s kubectl "$@"; }
@@ -144,67 +144,54 @@ EOF
   kubectl delete pod kata-uname --wait=false
 }
 
-probe_pod() { # probe_pod <name> <runtimeClass or ""> <uid> <script>
-  local rc_line="" sc
-  [ -n "$2" ] && rc_line="  runtimeClassName: $2"
-  if [ "$3" = 0 ]; then
-    sc='{"runAsUser": 0, "privileged": false}'
-  else
-    sc='{"runAsNonRoot": true, "runAsUser": 1000, "runAsGroup": 1000, "privileged": false, "allowPrivilegeEscalation": true, "readOnlyRootFilesystem": true, "capabilities": {"drop": ["ALL"], "add": ["SETUID", "SETGID"]}, "seccompProfile": {"type": "RuntimeDefault"}}'
-  fi
+step_image() { # built on the runner and imported into the node; never pushed
+  docker build -t "$SETUID_IMAGE" -f "$HERE/Dockerfile.docker-setuid" "$HERE"
+  docker run --rm --entrypoint sh "$SETUID_IMAGE" -c 'id; ls -ln /usr/bin/newuidmap /usr/bin/newgidmap' |
+    tee "$OUT_DIR/setuid-image.txt"
+  docker save "$SETUID_IMAGE" | sudo k3s ctr -n k8s.io images import -
+  sudo k3s ctr -n k8s.io images ls -q | grep -F "$SETUID_IMAGE"
+}
+
+seccomp_pod() { # seccomp_pod <name> <seccompProfile type or "">
+  local sc="{}"
+  [ -n "$2" ] && sc="{\"seccompProfile\": {\"type\": \"$2\"}}"
   kubectl apply -f - <<EOF
 apiVersion: v1
 kind: Pod
 metadata:
   name: $1
 spec:
-${rc_line}
+  runtimeClassName: kata-${HYPERVISOR}
   automountServiceAccountToken: false
   restartPolicy: Never
   containers:
     - name: probe
-      image: ${DOCKER_IMAGE}
-      command: ["sh", "-c", $(jq -Rn --arg s "$4" '$s')]
+      image: ${CLI_IMAGE}
+      command: ["sh", "-c", "grep -E '^(Seccomp|NoNewPrivs)' /proc/self/status"]
       securityContext: ${sc}
 EOF
-  kubectl wait pod/"$1" --for=jsonpath='{.status.phase}'=Succeeded --timeout=300s || true
-  echo "===== $1 ($2, uid $3) ====="
-  kubectl logs "$1" | tee "$OUT_DIR/probe-$1.txt"
+  kubectl wait pod/"$1" --for=jsonpath='{.status.phase}'=Succeeded --timeout=300s
+  echo "== $1 (seccompProfile: ${2:-unset})"
+  kubectl logs "$1"
 }
 
-step_probe() {
-  local inside='
-    echo "## id"; id
-    echo "## ls"; ls -ln /usr/bin/newuidmap /usr/bin/newgidmap
-    echo "## subuid"; cat /etc/subuid; echo "## subgid"; cat /etc/subgid
-    echo "## status"; grep -E "^(Cap|NoNewPrivs|Seccomp)" /proc/self/status
-    echo "## root mount"; grep -E " / " /proc/self/mountinfo
-    echo "## unshare map"; unshare -U sh -c "sleep 3" & p=$!; sleep 1
-    newuidmap $p 0 1000 1 1 100000 65536; echo "newuidmap rc=$?"
-    newgidmap $p 0 1000 1 1 100000 65536; echo "newgidmap rc=$?"
-    cat /proc/$p/uid_map; wait $p'
-  local xattr='
-    echo "## status"; grep -E "^Cap" /proc/self/status
-    echo "## root mount"; grep -E " / " /proc/self/mountinfo
-    apk add --no-cache libcap-utils >/dev/null 2>&1 && echo "libcap-utils installed" || echo "apk add failed"
-    echo "## getcap"; getcap /usr/bin/newuidmap /usr/bin/newgidmap; echo "getcap rc=$?"
-    echo "## ls"; ls -ln /usr/bin/newuidmap /usr/bin/newgidmap'
-  probe_pod probe-kata-1000 "kata-${HYPERVISOR}" 1000 "$inside"
-  probe_pod probe-runc-1000 "" 1000 "$inside"
-  probe_pod probe-kata-root "kata-${HYPERVISOR}" 0 "$xattr"
-  probe_pod probe-runc-root "" 0 "$xattr"
-  # What the image itself ships, read on the node without any runtime.
-  local mnt
-  mnt="$(mktemp -d)"
-  sudo k3s ctr -n k8s.io images ls -q | grep e56c5ebc
-  sudo k3s ctr -n k8s.io images mount "$(sudo k3s ctr -n k8s.io images ls -q | grep -m1 e56c5ebc)" "$mnt"
-  echo "===== image on the node ====="
+step_guest_seccomp() { # 94S-3530: does disable_guest_seccomp=false bring seccomp into the guest
   {
-    ls -ln "$mnt/usr/bin/newuidmap" "$mnt/usr/bin/newgidmap"
-    getcap "$mnt/usr/bin/newuidmap" "$mnt/usr/bin/newgidmap"
-    echo "getcap rc=$?"
-  } | tee "$OUT_DIR/probe-image.txt"
-  sudo k3s ctr -n k8s.io images unmount "$mnt" || true
+    echo "## config files naming disable_guest_seccomp"
+    sudo grep -rn --include='*.toml' disable_guest_seccomp /opt/kata 2>&1
+    echo "## containerd runtime entries for kata-${HYPERVISOR}"
+    sudo grep -rn -A6 "kata-${HYPERVISOR}" /var/lib/rancher/k3s/agent/etc/containerd/ 2>&1 | grep -iE 'kata|config|runtime_type' | head -20
+    echo "## before (Kata default)"
+    seccomp_pod sc-before-default RuntimeDefault
+    seccomp_pod sc-before-unset ""
+    sudo grep -rl --include='*.toml' -E '^\s*disable_guest_seccomp\s*=' /opt/kata |
+      xargs -r sudo sed -i -E 's/^(\s*)disable_guest_seccomp\s*=.*/\1disable_guest_seccomp = false/'
+    echo "## config after the change"
+    sudo grep -rn --include='*.toml' -E '^\s*disable_guest_seccomp' /opt/kata
+    echo "## after (disable_guest_seccomp = false)"
+    seccomp_pod sc-after-default RuntimeDefault
+    seccomp_pod sc-after-unset ""
+  } 2>&1 | tee "$OUT_DIR/guest-seccomp.txt"
 }
 
 step_dockerd() {
@@ -349,7 +336,18 @@ for s in "${STEPS[@]}"; do
   if [ "$rc" -ne 0 ]; then
     record "$s" "FAILED"
     echo "::error::step ${s} failed"
-    exit 1
+    failed=1
+    break
   fi
   record "$s" "passed"
 done
+# The guest seccomp measurement changes the Kata config for new Pods, so it
+# runs last and whether or not the docker steps passed.
+if grep -q "^kata-pod"$'\t'"passed" "$OUT_DIR/results.tsv"; then
+  echo "::group::step guest-seccomp"
+  ( set -e; step_guest_seccomp )
+  rc=$?
+  echo "::endgroup::"
+  [ "$rc" -eq 0 ] && record guest-seccomp passed || { record guest-seccomp FAILED; failed=1; }
+fi
+exit "${failed:-0}"
