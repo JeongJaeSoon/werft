@@ -14,6 +14,12 @@
 | Kiel | 세션을 격리해 돌리고, 제어하고, 한도·권한을 강제하고, 끊겨도 되살리는 실행 기반 |
 | Wache | 늘 켜져 있는 층. 듣기(Slack intake), 판단(attention loop, 대화 runtime), 말하기(outbox), 세션 띄우기(spawn_task)를 맡고, 앞으로 들어올 loop와 둘러보기도 여기에 둔다 |
 
+## import 방향
+
+Kiel은 Wache를 import하지 않습니다. Wache는 Kiel을 쓸 수 있습니다. Kiel과 Wache가 같이 써야 하는 것은 Kiel이나 그 아래 공용 폴더에 둡니다.
+
+`tests/architecture.test.ts`의 L1 시험이 `contracts`, `platform`, `db`에서 이 방향을 검사합니다. 도메인의 층은 아래 도메인 폴더 표의 모듈 칸으로 정하고, 곁 모듈, 걸침, 공용 폴더와 시험 파일은 보지 않습니다. 검사를 들일 때 남아 있던 Kiel → Wache import는 `tests/architecture.baseline.ts`의 `kielToWacheImports`에 있으며, 이 목록은 줄기만 합니다.
+
 ## 곁 모듈
 
 곁 모듈은 층이 아니고, 여러 층이 씁니다.
