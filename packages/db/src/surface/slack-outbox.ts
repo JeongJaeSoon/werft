@@ -516,8 +516,7 @@ const requestWaits = (db: Database, alias: Exclude<OutboxAlias, "st">) => {
 )`;
 };
 
-// The sent cards a redraw may still be owed (slack_outbox_settle_idx). One
-// whose words are gone cannot be drawn again.
+// The sent cards a redraw may still be owed, not one emptied (settle_idx).
 const SENT_CARD = sql`
   o.kind IN ('input_notice', 'task_proposal') AND o.status = 'sent' AND o.slack_ts IS NOT NULL
   AND o.settle_state IS DISTINCT FROM 'abandoned' AND o.body ->> 'text' <> ''`;
