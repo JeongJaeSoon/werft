@@ -419,6 +419,16 @@ describe("priceJudgmentUsage", () => {
       }),
     ).toEqual({ costUsd: 0.00006, pricedBy: "table" });
   });
+
+  test("gpt-6-luna charges a cache write $0.125 a million tokens", () => {
+    expect(
+      priceJudgmentUsage({
+        ...nothing,
+        model: "gpt-6-luna",
+        cacheCreationInputTokens: 200_000,
+      }),
+    ).toEqual({ costUsd: 0.025, pricedBy: "table" });
+  });
 });
 
 // Figures from https://developers.openai.com/api/docs/pricing, checked

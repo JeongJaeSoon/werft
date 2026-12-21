@@ -810,9 +810,16 @@ export function chargeSettledUsage(
  * charges its input and nothing for its answer: a `/v1/decisions` output is
  * not billed (#1702, https://developers.openai.com/api/docs/guides/decisions).
  * The $0.50 on the general price card is the rate of an ordinary call.
+ * A cache write bills at the general card's rate, above plain input.
  */
-export const JUDGE_MODEL_PRICES: Readonly<Record<string, ModelPrice>> = {
-  "gpt-6-luna": price(0.1, 0, 0),
+export const JUDGE_MODEL_PRICES: Readonly<
+  Record<string, { source: string; checked: string; short: ModelPrice }>
+> = {
+  "gpt-6-luna": {
+    source: "https://developers.openai.com/api/docs/pricing",
+    checked: "2026-12-21",
+    short: price(0.1, 0, 0),
+  },
 };
 
 /**
@@ -830,12 +837,13 @@ function priceNamedJudgmentUsage(usage: ProviderUsage): Priced {
   const lite =
     known === undefined ? liteLlmDecisionRatesFor(usage.model) : undefined;
   const rates =
-    known ??
+    known?.short ??
     (lite === undefined ? undefined : price(lite.input, lite.output, 0));
   if (rates === undefined) return UNPRICED;
   const input =
     usage.inputTokens +
-    usage.cacheCreationInputTokens +
+    usage.cacheCreationInputTokens *
+      (known === undefined ? 1 : OPENAI_CACHE_WRITE_30M) +
     usage.cacheReadInputTokens;
   return {
     costUsd:
