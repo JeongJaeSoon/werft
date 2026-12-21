@@ -262,9 +262,7 @@ describe("member writes on the primary owner", () => {
 
     const reader = createDatabaseIdentityReader(db);
     const reread = (caller: typeof owner) =>
-      reader.reread(
-        caller.subject as Parameters<IdentityReader["reread"]>[0],
-      );
+      reader.reread(caller.subject as Parameters<IdentityReader["reread"]>[0]);
     expect(await reread(owner)).toMatchObject({ primaryOwner: true });
     expect(await reread(admin)).not.toHaveProperty("primaryOwner");
     const { items } = await createPostgresInviteStore(db).listMembers(
