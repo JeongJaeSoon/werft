@@ -45,6 +45,16 @@ export const agentAccessKo = {
   "agent.missing.slack": "Slack이 아직 연결되지 않았습니다",
   "agent.missing.github": "GitHub가 아직 연결되지 않았습니다",
   "agent.missing.connect": "연결하기",
+  "agentWebSearch.title": "웹 검색",
+  "agentWebSearch.label": "이 에이전트의 웹 검색",
+  "agentWebSearch.hint":
+    "워크스페이스가 웹 검색을 켜 두었을 때만 이 에이전트에서 끌 수 있습니다. 워크스페이스 관리자만 바꿉니다.",
+  "agentWebSearch.workspaceOff":
+    "워크스페이스 설정에서 웹 검색이 꺼져 있어 이 에이전트도 쓰지 않습니다.",
+  "agentWebSearch.adminOnly": "워크스페이스 관리자만 바꿀 수 있습니다.",
+  "agentWebSearch.savedOn":
+    "이 에이전트가 다시 워크스페이스의 웹 검색 설정을 따릅니다.",
+  "agentWebSearch.savedOff": "이 에이전트는 이제 웹 검색을 쓰지 않습니다.",
 } as const;
 
 export const agentAccessEn: Record<keyof typeof agentAccessKo, string> = {
@@ -94,6 +104,16 @@ export const agentAccessEn: Record<keyof typeof agentAccessKo, string> = {
   "agent.missing.slack": "Slack isn't connected yet",
   "agent.missing.github": "GitHub isn't connected yet",
   "agent.missing.connect": "Connect",
+  "agentWebSearch.title": "Web search",
+  "agentWebSearch.label": "Web search for this agent",
+  "agentWebSearch.hint":
+    "You can turn it off for this agent only while the workspace has web search on. Only workspace admins change it.",
+  "agentWebSearch.workspaceOff":
+    "Web search is off in the workspace settings, so this agent does not use it either.",
+  "agentWebSearch.adminOnly": "Only workspace admins can change this.",
+  "agentWebSearch.savedOn":
+    "This agent follows the workspace's web search setting again.",
+  "agentWebSearch.savedOff": "This agent no longer uses web search.",
 };
 
 export const agentAccessJa: Record<keyof typeof agentAccessKo, string> = {
@@ -144,4 +164,15 @@ export const agentAccessJa: Record<keyof typeof agentAccessKo, string> = {
   "agent.missing.slack": "Slackがまだ接続されていません",
   "agent.missing.github": "GitHubがまだ接続されていません",
   "agent.missing.connect": "接続する",
+  "agentWebSearch.title": "Web 検索",
+  "agentWebSearch.label": "このエージェントの Web 検索",
+  "agentWebSearch.hint":
+    "ワークスペースが Web 検索をオンにしているときだけ、このエージェントでオフにできます。変更できるのはワークスペースの管理者だけです。",
+  "agentWebSearch.workspaceOff":
+    "ワークスペースの設定で Web 検索がオフのため、このエージェントも使いません。",
+  "agentWebSearch.adminOnly": "変更できるのはワークスペースの管理者だけです。",
+  "agentWebSearch.savedOn":
+    "このエージェントは再びワークスペースの Web 検索の設定に従います。",
+  "agentWebSearch.savedOff":
+    "このエージェントは Web 検索を使わなくなりました。",
 };

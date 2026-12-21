@@ -131,6 +131,11 @@ function AllowedAddresses({ agentId }: { readonly agentId: string }) {
   );
 }
 
+const onlyWebSearch = (reasons: readonly string[] | undefined) =>
+  reasons !== undefined &&
+  reasons.length > 0 &&
+  reasons.every((reason) => reason === "web_search_off");
+
 function RefusedAddresses({ agentId }: { readonly agentId: string }) {
   const { t, locale } = useI18n();
   const { client } = useWerft();
@@ -194,13 +199,16 @@ function RefusedAddresses({ agentId }: { readonly agentId: string }) {
                 </Text>
                 <DenialLines line={line} />
               </RowLines>
-              <AskToAllow
-                agentId={agentId}
-                host={line.host}
-                port={line.port}
-                request={asked.get(addressOf(line.host, line.port))}
-                onOutcome={setOutcome}
-              />
+              {/* Allowing the model's host opens no web search. */}
+              {onlyWebSearch(line.reasons) ? null : (
+                <AskToAllow
+                  agentId={agentId}
+                  host={line.host}
+                  port={line.port}
+                  request={asked.get(addressOf(line.host, line.port))}
+                  onOutcome={setOutcome}
+                />
+              )}
             </RowListItem>
           ))}
         </RowList>

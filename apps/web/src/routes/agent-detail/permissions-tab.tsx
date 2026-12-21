@@ -14,6 +14,7 @@ import {
   TabSection,
 } from "./placement.tsx";
 import { UsableBy } from "./usable-by.tsx";
+import { AgentWebSearch } from "./web-search.tsx";
 
 /**
  * Its people say a done change in one toast shared by both sections, and
@@ -58,6 +59,7 @@ export function PermissionsTab({
         {toast}
       </TabSection>
       <AgentEgress agentId={agent.id} />
+      <AgentWebSearch agentId={agent.id} />
       <Credentials
         detail={detail}
         missing={unbound ?? []}

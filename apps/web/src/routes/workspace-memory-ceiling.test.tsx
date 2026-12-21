@@ -17,10 +17,12 @@ const TITLE = "에이전트 기억 상한";
 const KEEP =
   "상한을 낮춰도 에이전트마다 저장한 설정은 지우지 않습니다. 다시 높이면 저장한 설정대로 돌아갑니다.";
 
+// The ceiling's own group: the page holds other choices.
+const group = () => screen.getByRole("radiogroup", { name: TITLE });
 const radio = (name: string) =>
-  screen.getByRole("radio", { name }) as HTMLButtonElement;
+  within(group()).getByRole("radio", { name }) as HTMLButtonElement;
 const checked = () =>
-  screen
+  within(group())
     .getAllByRole("radio")
     .filter((one) => one.getAttribute("aria-checked") === "true")
     .map((one) => one.getAttribute("value"));

@@ -121,6 +121,8 @@ export const networkAccessKo = {
     "websocket 같은 연결 바꾸기(풀어 보는 주소에서는 받지 않음)",
   "networkAccess.denied.reason.tls_handshake_failed":
     "도구가 Werft 인증서를 믿지 않았을 수 있음",
+  "networkAccess.denied.reason.web_search_off":
+    "웹 검색이 꺼진 에이전트의 모델 요청에 웹 검색 도구가 들어 있었음",
   "networkAccess.denied.methods": "막힌 메서드: {methods}",
   "networkAccess.denied.gitFetch":
     "git 받기가 막혔습니다. 전체 메서드로 바꾸거나 문서의 받기만 예를 쓰세요.",
@@ -332,6 +334,8 @@ export const networkAccessEn: Record<keyof typeof networkAccessKo, string> = {
     "a connection upgrade such as websocket (not taken where Werft reads requests)",
   "networkAccess.denied.reason.tls_handshake_failed":
     "the tool may not trust Werft's certificate",
+  "networkAccess.denied.reason.web_search_off":
+    "a model call carried the web search tool while web search is off for the agent",
   "networkAccess.denied.methods": "Refused methods: {methods}",
   "networkAccess.denied.gitFetch":
     "A git fetch was refused. Switch to all methods, or use the fetch-only example in the docs.",
@@ -543,6 +547,8 @@ export const networkAccessJa: Record<keyof typeof networkAccessKo, string> = {
     "websocket などの接続切り替え（検査するアドレスでは受け付けない）",
   "networkAccess.denied.reason.tls_handshake_failed":
     "ツールが Werft の証明書を信頼しなかった可能性",
+  "networkAccess.denied.reason.web_search_off":
+    "Web 検索がオフのエージェントのモデル呼び出しに Web 検索ツールが含まれていた",
   "networkAccess.denied.methods": "拒否されたメソッド: {methods}",
   "networkAccess.denied.gitFetch":
     "git の取得が拒否されました。すべてのメソッドに切り替えるか、ドキュメントの取得専用の例を使ってください。",

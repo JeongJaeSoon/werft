@@ -359,6 +359,7 @@ const REASONS = {
   rule_error: "networkAccess.denied.reason.rule_error",
   websocket: "networkAccess.denied.reason.websocket",
   tls_handshake_failed: "networkAccess.denied.reason.tls_handshake_failed",
+  web_search_off: "networkAccess.denied.reason.web_search_off",
 } as const satisfies Record<string, MessageKey>;
 
 /** A reason from a newer server shows as sent. */
