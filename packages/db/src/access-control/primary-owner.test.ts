@@ -339,7 +339,6 @@ describe("bootstrap", () => {
 
     const first = await admin("first@example.invalid");
     expect(await named()).toBe(first.user.id);
-    expect(first.workspace.primaryOwnerUserId).toBe(first.user.id);
     expect(await recorded("bootstrap_admin")).toMatchObject({
       user_id: first.user.id,
     });

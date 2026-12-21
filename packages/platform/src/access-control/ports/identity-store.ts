@@ -57,7 +57,7 @@ export type BootstrapInput = {
  */
 export type BootstrapResult = {
   user: IdentityUser;
-  workspace: IdentityWorkspace;
+  workspace: Omit<IdentityWorkspace, "primaryOwnerUserId">;
   recovered: boolean;
 };
 

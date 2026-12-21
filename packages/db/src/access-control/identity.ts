@@ -63,6 +63,7 @@ import { notDeleted } from "../soft-delete.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { TxSignal } from "../tx-abort.ts";
 import { webSessionExpiry } from "./login-sessions.ts";
+import { namePrimaryOwner } from "./people-locks.ts";
 import {
   adminBySignIn,
   lockLoginSettings,
@@ -151,9 +152,8 @@ export async function bootstrapAdmin(
       .limit(1);
     const recovered = (await countUsers(tx)) > 0;
     if (recovered && existing) {
-      // An invite issued before recovery would let its holder in as whatever
-      // role the lost admins chose. Revoked before any user row is locked:
-      // accepting and issuing take the invite before the user.
+      // An invite issued before recovery would let its holder in as the lost
+      // admins chose; revoked before any user row is locked (invite first).
       await tx
         .update(invites)
         .set({ revokedAt: DB_NOW })
@@ -170,8 +170,7 @@ export async function bootstrapAdmin(
       }
       // Every user this transaction will write, in id order, before the
       // first write: a reset issue locks its issuer and target the same way,
-      // so restoring one of them cannot hold a row the issue needs while
-      // waiting on the one it holds.
+      // so neither waits on a row the other holds.
       const members = tx
         .select({ userId: memberships.userId })
         .from(memberships)
@@ -258,17 +257,12 @@ export async function bootstrapAdmin(
         target: [memberships.workspaceId, memberships.userId],
         set: { role: "admin", disabledAt: null },
       });
-    // The only live admin, and one with a password: the emergency admin of a
-    // new installation, and of a recovered one.
+    // The only live admin, and one with a password: the emergency admin and
+    // the primary owner, of a new installation and of a recovered one.
     await tx
       .update(loginSettings)
       .set({ emergencyAdminUserId: user.id, updatedAt: DB_NOW });
-    // And the primary owner. The receipt below, bootstrap_admin or
-    // recover_admin, is the record of who that is.
-    await tx
-      .update(workspaces)
-      .set({ primaryOwnerUserId: user.id })
-      .where(eq(workspaces.id, workspace.id));
+    await namePrimaryOwner(tx, workspace.id, user.id);
     if (recovered) {
       const members = tx
         .select({ userId: memberships.userId })
@@ -325,11 +319,7 @@ export async function bootstrapAdmin(
         },
       });
     }
-    return {
-      user,
-      workspace: { ...workspace, primaryOwnerUserId: user.id },
-      recovered,
-    };
+    return { user, workspace, recovered };
   });
 }
 

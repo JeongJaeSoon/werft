@@ -105,6 +105,18 @@ export async function isPrimaryOwner(
   return row !== undefined;
 }
 
+/** Names `userId` the workspace's primary owner; the receipt that made them admin is the record. */
+export async function namePrimaryOwner(
+  tx: Database,
+  workspaceId: string,
+  userId: string,
+): Promise<void> {
+  await tx
+    .update(workspaces)
+    .set({ primaryOwnerUserId: userId })
+    .where(eq(workspaces.id, workspaceId));
+}
+
 // The constraint triggers that keep every workspace a live admin.
 const KEEP_ADMIN = [
   "memberships_keep_admin_update",

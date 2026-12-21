@@ -221,7 +221,9 @@ export function passwordClosedTo(
 }
 
 /** Reads leniently: a settings key this build does not know is left out, not refused. */
-export function workspaceView(row: IdentityWorkspace): Workspace {
+export function workspaceView(
+  row: Omit<IdentityWorkspace, "primaryOwnerUserId">,
+): Workspace {
   return {
     id: row.id,
     slug: row.slug,
