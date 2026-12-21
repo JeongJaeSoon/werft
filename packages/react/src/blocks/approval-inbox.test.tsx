@@ -342,24 +342,24 @@ describe("ApprovalInbox", () => {
     expect(document.activeElement?.tagName).toBe("H2");
   });
 
-  test("행에서 거부하면 적은 이유를 함께 보낸다", async () => {
+  test("행에서 거부하면 까닭 칸 없이 까닭 없는 거부를 보낸다", async () => {
     const user = await setupUser();
     const view = renderInbox({
       open: [permission("req_1", "Bash")],
       layout: "row",
     });
     const { posted } = view;
+    await view.findByRole("button", { name: `Deny: Bash · ${SHORT}` });
+    expect(view.queryByRole("textbox")).toBeNull();
+    expect(view.queryByRole("button", { name: "Add a reason" })).toBeNull();
     await user.click(
-      await view.findByRole("button", { name: `Deny: Bash · ${SHORT}` }),
+      view.getByRole("button", { name: `Deny: Bash · ${SHORT}` }),
     );
-    await user.keyboard("not now");
-    await user.click(view.getByRole("button", { name: "Send denial" }));
     await waitFor(() => expect(posted).toHaveLength(1));
     expect(posted[0]?.body).toEqual({
       request_id: "req_1",
       kind: "permission",
       action: "deny",
-      reason: "not now",
     });
   });
 
@@ -403,13 +403,18 @@ describe("ApprovalInbox", () => {
           },
         },
       });
-      await user.click(await view.findByRole("button", { name: "Deny" }));
-      await user.keyboard("not this file");
-      await user.click(view.getByRole("button", { name: "Send denial" }));
+      await user.click(
+        await view.findByRole("button", { name: "Add a reason" }),
+      );
+      await user.type(
+        view.getByRole("textbox", { name: "Why deny? (optional)" }),
+        "not this file",
+      );
+      await user.click(view.getByRole("button", { name: "Deny" }));
       await view.findByText(refusal.text);
       const reason = view.getByRole("textbox", {
         name: "Why deny? (optional)",
-      }) as HTMLTextAreaElement;
+      }) as HTMLInputElement;
       expect(reason.value).toBe("not this file");
     });
   }
@@ -570,11 +575,7 @@ describe("ApprovalInbox", () => {
     await user.click(open);
     expect(open.getAttribute("aria-expanded")).toBe("true");
     expect(form?.hidden).toBe(false);
-    await waitFor(() =>
-      expect(document.activeElement?.getAttribute("role")).toBe("radio"),
-    );
-    await user.keyboard(" ");
-    await user.click(view.getByRole("button", { name: "Send answer" }));
+    await user.click(view.getByRole("button", { name: "dev" }));
     await waitFor(() => expect(view.posted).toHaveLength(1));
     expect(view.posted[0]?.body).toEqual({
       request_id: "req_q",
@@ -592,7 +593,7 @@ describe("ApprovalInbox", () => {
       layout: "summary",
     });
     await user.click(await view.findByRole("button", { name: "Answer" }));
-    view.getByRole("button", { name: "Send answer" }).focus();
+    view.getByRole("button", { name: "dev" }).focus();
     await waitFor(() => expect(document.activeElement?.tagName).toBe("P"), {
       timeout: 4000,
     });
@@ -668,21 +669,13 @@ describe("ApprovalInbox", () => {
     expect(view.posted).toHaveLength(1);
   });
 
-  test("답이 가는 동안 질문 폼이 다시 제출돼도 한 번만 보낸다", async () => {
+  test("답이 가는 동안 답 단추를 다시 눌러도 한 번만 보낸다", async () => {
     const user = await setupUser();
     const view = renderInbox({ open: [QUESTION], hold: true });
-    await user.click(await view.findByRole("radio", { name: "dev" }));
-    const send = view.getByRole("button", { name: "Send answer" });
-    await user.click(send);
+    const choice = await view.findByRole("button", { name: "dev" });
+    await user.click(choice);
     await waitFor(() => expect(view.posted).toHaveLength(1));
-    // The button is off while the answer is on its way, but a form can still
-    // be submitted by other means.
-    await waitFor(() =>
-      expect((send as HTMLButtonElement).disabled).toBe(true),
-    );
-    await act(async () => {
-      send.closest("form")?.requestSubmit();
-    });
+    await user.click(choice);
     expect(view.posted).toHaveLength(1);
   });
 
@@ -1029,7 +1022,7 @@ describe("ApprovalInbox", () => {
       const line = open.parentElement as HTMLElement;
       await waitFor(() =>
         expect(line.textContent).toMatch(
-          new RegExp(`\\?${words} · ${SHORT} · Waiting \\d+ min · Expires `),
+          new RegExp(`\\?${words} · ${SHORT} · Waiting \\d+ min · Answer by `),
         ),
       );
       expect(line.textContent).not.toContain("Jaesoon Jeong");
@@ -1197,24 +1190,6 @@ describe("수신함에서 내가 누른 답", () => {
     expect(view.getByText("The request was refused.")).toBeTruthy();
     // The keyboard is back where the answer was sent from.
     expect(document.activeElement === allow).toBe(true);
-    await view.answerReads();
-  });
-
-  test("거절되어 돌아온 줄에는 적어 보낸 거부 이유가 칸에 그대로 있다", async () => {
-    const user = await setupUser();
-    const view = renderFive();
-    await view.findByText("5 sessions waiting for an answer");
-    const [deny] = view.getAllByRole("button", { name: /^Deny: Bash/ });
-    await user.click(deny as HTMLElement);
-    await user.keyboard("not this file");
-    await user.click(view.getByRole("button", { name: "Send denial" }));
-    await view.findByText("4 sessions waiting for an answer");
-    await view.refuse();
-    await view.findByText("The request was refused.");
-    const reason = view.getByRole("textbox", {
-      name: "Why deny? (optional)",
-    }) as HTMLTextAreaElement;
-    expect(reason.value).toBe("not this file");
     await view.answerReads();
   });
 
