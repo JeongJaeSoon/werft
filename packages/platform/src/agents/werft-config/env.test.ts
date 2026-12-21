@@ -47,6 +47,21 @@ describe("which lines of env a session may take", () => {
     );
   });
 
+  test("a line that moves where libpq connects is left out, so a local login goes nowhere else", () => {
+    const lines = {
+      PGHOST: "db.example.com",
+      PGHOSTADDR: "203.0.113.7",
+      PGSERVICE: "prod",
+      PGSERVICEFILE: "/workspace/repo/pg_service.conf",
+      PGSYSCONFDIR: "/workspace/repo",
+    };
+    const result = usableEnv(lines, { connectionNames: none });
+    expect(result.env).toEqual({});
+    expect(result.skipped).toEqual(
+      Object.keys(lines).map((name) => ({ name, reason: "reserved" })),
+    );
+  });
+
   test("the connection's name is secret_name only when the workspace has that connection; without it the sensitive name still holds the line back", () => {
     expect(
       usableEnv({ SLACK_API_KEY: "a" }, { connectionNames: none }).skipped,
