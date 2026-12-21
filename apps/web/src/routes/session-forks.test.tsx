@@ -98,8 +98,8 @@ async function heading() {
   return h1;
 }
 
-const forkLine = () =>
-  document.querySelector<HTMLElement>("[data-slot=session-fork-line]");
+const headLine = () =>
+  document.querySelector<HTMLElement>("[data-slot=session-meta]");
 
 const follows = (earlier: Element, later: Element) =>
   Boolean(
@@ -107,7 +107,7 @@ const follows = (earlier: Element, later: Element) =>
   );
 
 describe("세션 화면: 갈라진 세션", () => {
-  test("제목 아래 한 줄에 갈라져 나온 세션과 여기서 갈라진 세션 하나를 링크로 보인다", async () => {
+  test("머리 설명 줄에 갈라져 나온 세션과 여기서 갈라진 세션 하나를 밑줄 없는 링크로 보인다", async () => {
     at({
       forked_from: {
         session_id: SOURCE_ID,
@@ -118,19 +118,24 @@ describe("세션 화면: 갈라진 세션", () => {
       forks: [fork(FORK_ID, "v2 브랜치에도 고치기", "running", 4)],
     });
     const h1 = await heading();
-    const line = forkLine();
-    if (!line) throw new Error("no fork line");
+    const line = headLine();
+    if (!line) throw new Error("no head line");
     expect(line.textContent).toBe(
-      "결제 웹훅 조사에서 갈라짐·체크포인트 #3·여기서 갈라진 세션 v2 브랜치에도 고치기",
+      "에이전트 결제 봇·결제 웹훅 조사에서 갈라짐·체크포인트 #3·여기서 갈라진 세션 v2 브랜치에도 고치기",
     );
+    // The agent's link comes once its page is known to be readable.
+    await within(line).findByRole("link", { name: "결제 봇" });
+    const links = within(line).getAllByRole("link");
     expect(
-      within(line)
-        .getAllByRole("link")
-        .map((link) => [link.textContent, link.getAttribute("href")]),
+      links.map((link) => [link.textContent, link.getAttribute("href")]),
     ).toEqual([
+      ["결제 봇", `/agents/${AGENT_ID}`],
       ["결제 웹훅 조사", `/sessions/${SOURCE_ID}`],
       ["v2 브랜치에도 고치기", `/sessions/${FORK_ID}`],
     ]);
+    expect(links.filter((link) => link.classList.contains("underline"))).toEqual(
+      [],
+    );
     // Under the title, above the tabs.
     expect(follows(h1, line)).toBe(true);
     expect(follows(line, screen.getByRole("tablist"))).toBe(true);
@@ -148,10 +153,12 @@ describe("세션 화면: 갈라진 세션", () => {
       forks: [],
     });
     await heading();
-    const line = forkLine();
-    if (!line) throw new Error("no fork line");
-    expect(line.textContent).toBe("볼 수 없는 세션에서 갈라짐·체크포인트 #2");
-    expect(within(line).queryAllByRole("link")).toEqual([]);
+    const line = headLine();
+    if (!line) throw new Error("no head line");
+    expect(line.textContent).toBe(
+      "에이전트 결제 봇·볼 수 없는 세션에서 갈라짐·체크포인트 #2",
+    );
+    expect(line.querySelector('a[href^="/sessions/"]')).toBeNull();
 
     await user.click(screen.getByRole("tab", { name: "상세" }));
     const from = screen.getByRole("region", { name: "갈라져 나온 곳" });
@@ -172,7 +179,9 @@ describe("세션 화면: 갈라진 세션", () => {
       private_channels_pending: true,
     });
     await heading();
-    expect(forkLine()?.textContent).toBe("여기서 갈라진 세션 2개");
+    expect(headLine()?.textContent).toBe(
+      "에이전트 결제 봇·여기서 갈라진 세션 2개",
+    );
     expect(screen.queryByRole("region", { name: "갈라져 나온 곳" })).toBeNull();
 
     await user.click(
@@ -245,7 +254,9 @@ describe("세션 화면: 갈라진 세션", () => {
       ),
     });
     await heading();
-    expect(forkLine()?.textContent).toBe("여기서 갈라진 세션 20개 이상");
+    expect(headLine()?.textContent).toBe(
+      "에이전트 결제 봇·여기서 갈라진 세션 20개 이상",
+    );
     await user.click(
       screen.getByRole("button", { name: "여기서 갈라진 세션 20개 이상" }),
     );
@@ -255,10 +266,10 @@ describe("세션 화면: 갈라진 세션", () => {
     expect(within(forks).getAllByRole("listitem").length).toBe(20);
   });
 
-  test("갈라진 곳도 갈라진 세션도 없으면 줄도 묶음도 없고, 상세 탭은 값 목록부터 보인다", async () => {
+  test("갈라진 곳도 갈라진 세션도 없으면 머리 줄 부분도 묶음도 없고, 상세 탭은 값 목록부터 보인다", async () => {
     at({ forked_from: null, forks: [] }, "?tab=info");
     await heading();
-    expect(forkLine()).toBeNull();
+    expect(headLine()?.textContent).toBe("에이전트 결제 봇");
     expect(
       screen
         .getAllByRole("tab")
@@ -276,7 +287,7 @@ describe("세션 화면: 갈라진 세션", () => {
 
 describe("세션 화면: 이름 바꾸기", () => {
   test("서버가 바꿀 수 없다고 한 사람에게는 이름 바꾸기 단추가 없다", async () => {
-    // The fork line stands under the title, so the line is drawn either way.
+    // The head line names the fork, so it is drawn either way.
     at({
       renamable: false,
       forks: [fork(FORK_ID, "v2 브랜치에도 고치기", "running", 4)],
@@ -284,7 +295,7 @@ describe("세션 화면: 이름 바꾸기", () => {
     await heading();
     // Once in the head line, once in the details.
     expect(await screen.findAllByText("결제 봇")).toHaveLength(2);
-    expect(forkLine()).not.toBeNull();
+    expect(headLine()?.textContent).toContain("v2 브랜치에도 고치기");
     expect(
       screen.queryByRole("button", { name: "이름 바꾸기", hidden: true }),
     ).toBeNull();
@@ -462,13 +473,11 @@ describe("세션 화면: 이름 바꾸기", () => {
       [`GET /v1/sessions/${FORK_ID}/events`]: quietStream,
     });
     await user.click(
-      within(
-        (await waitFor(() => {
-          const line = forkLine();
-          if (!line) throw new Error("no fork line yet");
-          return line;
-        })) as HTMLElement,
-      ).getByRole("link", { name: "웹훅 재시도 고치기" }),
+      await waitFor(() =>
+        within(headLine() as HTMLElement).getByRole("link", {
+          name: "웹훅 재시도 고치기",
+        }),
+      ),
     );
     await heading();
     await user.click(screen.getByRole("tab", { name: "상세" }));
@@ -477,7 +486,7 @@ describe("세션 화면: 이름 바꾸기", () => {
     );
     expect(screen.getByRole("textbox", { name: "세션 제목" })).toBeTruthy();
     await user.click(
-      within(forkLine() as HTMLElement).getByRole("link", {
+      within(headLine() as HTMLElement).getByRole("link", {
         name: "v2 브랜치에도 고치기",
       }),
     );
