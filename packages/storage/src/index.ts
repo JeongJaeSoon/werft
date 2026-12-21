@@ -28,6 +28,8 @@ export {
   GIT_BUNDLE_VERIFIER_RULES,
   gitRefNameAcceptable,
   gitVerifyTimeoutMs,
+  type LinkFile,
+  openLightChain,
 } from "./git-workspace-bundle-verifier.ts";
 export {
   createObjectRouteClient,

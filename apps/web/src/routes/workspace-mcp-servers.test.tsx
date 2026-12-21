@@ -983,6 +983,30 @@ describe("서버가 받는 인증 방식", () => {
     ).toBe(true);
   });
 
+  test("an unconnected token server shows no sign-in identity notice", async () => {
+    renderAt(PAGE, routes([{ ...bearerServer(), connection: UNCONNECTED }]));
+    const row = await rowOf("tracker");
+    expect(row.textContent).toContain("연결 안 됨");
+    expect(row.textContent).not.toContain("이 연결의 신원(계정 권한)으로");
+  });
+
+  test("a member sees no identity notice on an unconnected server", async () => {
+    renderAt(
+      PAGE,
+      routes([oauthServer({ connection: UNCONNECTED })], memberMe()),
+    );
+    const row = await rowOf("wiki");
+    expect(row.textContent).toContain("연결 안 됨");
+    expect(row.textContent).not.toContain("이 연결의 신원(계정 권한)으로");
+  });
+
+  test("a connected server no longer shows the identity notice", async () => {
+    renderAt(PAGE, routes([oauthServer()]));
+    const row = await rowOf("wiki");
+    expect(row.textContent).toContain("연결됨");
+    expect(row.textContent).not.toContain("이 연결의 신원(계정 권한)으로");
+  });
+
   test("a server with no authentication offers no connection levels button", async () => {
     renderAt(
       PAGE,

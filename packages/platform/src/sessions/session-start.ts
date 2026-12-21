@@ -33,7 +33,7 @@ import type {
   AcceptSessionTask,
   SessionInputOrigin,
 } from "./ports/session-unit-of-work.ts";
-import { forkExtensionsChanged, forkNotCopied } from "./session-forks.ts";
+import { forkNotCopied } from "./session-forks.ts";
 import {
   extensionRefusalError,
   type sessionRefusals,
@@ -424,9 +424,6 @@ export function sessionStart(
       }
       if (result.outcome === "fork_not_copied") {
         throw forkNotCopied(result.status);
-      }
-      if (result.outcome === "fork_extensions_changed") {
-        throw forkExtensionsChanged();
       }
       return accepted(result, {
         // The agent turned private since the policy decided: a start answers

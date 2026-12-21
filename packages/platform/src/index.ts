@@ -295,6 +295,7 @@ export * from "./settings/installation-settings.ts";
 export * from "./sessions/interrupt-service.ts";
 export * from "./sessions/session-purge.ts";
 export * from "./sessions/session-stop.ts";
+export * from "./sessions/egress-access-read.ts";
 export * from "./sessions/egress-denial-read.ts";
 export * from "./sessions/timeline-service.ts";
 export * from "./sessions/approval-reminders.ts";

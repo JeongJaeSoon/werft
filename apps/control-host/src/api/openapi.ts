@@ -207,6 +207,8 @@ import {
   listCredentialBindingsResponseSchema,
   listDmTopicsQuerySchema,
   listDmTopicsResponseSchema,
+  listEgressAccessesQuerySchema,
+  listEgressAccessSummariesResponseSchema,
   listEgressAllowRequestsQuerySchema,
   listEgressAllowRequestsResponseSchema,
   listEgressDenialSummariesQuerySchema,
@@ -235,6 +237,7 @@ import {
   listSessionCheckpointsResponseSchema,
   listSessionCleanupsQuerySchema,
   listSessionCleanupsResponseSchema,
+  listSessionEgressAccessesResponseSchema,
   listSessionEgressDenialsQuerySchema,
   listSessionEgressDenialsResponseSchema,
   listSessionGitHubRefusalsResponseSchema,
@@ -581,6 +584,7 @@ const requestComponents = {
   ListTeamsQuery: listTeamsQuerySchema,
   ListConversationTurnsQuery: listConversationTurnsQuerySchema,
   ListFollowUpsQuery: listFollowUpsQuerySchema,
+  ListEgressAccessesQuery: listEgressAccessesQuerySchema,
   ListSessionEgressDenialsQuery: listSessionEgressDenialsQuerySchema,
   ListEgressDenialSummariesQuery: listEgressDenialSummariesQuerySchema,
   ListEgressAllowRequestsQuery: listEgressAllowRequestsQuerySchema,
@@ -777,6 +781,8 @@ const responseComponents = {
   GitHubLinkCallbackResponse: githubLinkCallbackResponseSchema,
   SessionGitHubAttribution: sessionGitHubAttributionSchema,
   ListSessionGitHubRefusalsResponse: listSessionGitHubRefusalsResponseSchema,
+  ListSessionEgressAccessesResponse: listSessionEgressAccessesResponseSchema,
+  ListEgressAccessSummariesResponse: listEgressAccessSummariesResponseSchema,
   ListSessionEgressDenialsResponse: listSessionEgressDenialsResponseSchema,
   ListEgressDenialSummariesResponse: listEgressDenialSummariesResponseSchema,
   ListSessionOutcomesResponse: listSessionOutcomesResponseSchema,
@@ -1481,6 +1487,25 @@ const EGRESS_DESTINATION_MANAGERS =
   "Workspace owners and admins signed in to the console as a person; anyone else, and any API key, is 403.";
 const EGRESS_DENIAL_LINES =
   "The latest refused first (ties by agent, host and port, descending), `limit` per page (default 50, at most 100). Pass `next_cursor` back as `cursor` for the next page; it is null on the last one. A cursor that does not decode to a position in that order answers 400. The host and port are kept, never a path, with why: `reasons`, `methods` and `hints` each say once what is among the line's refusals. `not_listed` is an address no allowed address covers; the other reasons are of an allowed address the proxy read a request to and refused (`method`, `path`, `blocked`, `traversal`, `rule_error`, `websocket`), or whose certificate the tool did not finish TLS with (`tls_handshake_failed`). A host longer than a DNS name may be is refused before any connection and kept cut to its first 253 characters. The hint `git_fetch` says a git clone or fetch was among them. A line stays after the workspace's audit retention (`audit_retention_days`) passes its last refusal.";
+const EGRESS_ACCESS_ROUTES_NOTE =
+  "`route` is how it went out: `forward` for an address an admin allowed, `repository` for a git clone or fetch (`route_ref` is the repository's catalog id), `packages` for a public package registry (`route_ref` is the registry's name). Pass `route` to read one route alone. `connections` counts the tunnels that stood, or the requests for plain HTTP, git and packages; it and the byte totals are added a few seconds after the access, so a line the proxy has not reported yet reads 0. The host and port are kept, never a path, a query, a header or a body. A host longer than a DNS name may be is kept cut to its first 253 characters. `limit` per page (default 50, at most 100). Pass `next_cursor` back as `cursor` for the next page; it is null on the last one. A cursor that does not decode to a position in that order answers 400.";
+const EXAMPLE_EGRESS_ACCESS_LINE = {
+  route: "packages",
+  route_ref: "npm",
+  host: "registry.npmjs.org",
+  port: 443,
+  network: "public",
+  first_allowed_at: "2026-12-08T09:12:44.000Z",
+  last_at: "2026-12-11T02:40:05.000Z",
+  connections: 412,
+  bytes_sent: 183_204,
+  bytes_received: 25_839_117,
+};
+const EXAMPLE_EGRESS_ACCESS_SUMMARY = {
+  ...EXAMPLE_EGRESS_ACCESS_LINE,
+  agent_id: EXAMPLE_AGENT_ID,
+  turns: 3,
+};
 const EXAMPLE_EGRESS_DENIAL_SUMMARY = {
   agent_id: EXAMPLE_AGENT_ID,
   host: "api.example.com",
@@ -6060,6 +6085,26 @@ export const API_ROUTE_DECLARATIONS = [
   },
   {
     method: "get",
+    path: "/v1/sessions/{id}/egress-accesses",
+    operationId: "listSessionEgressAccesses",
+    tag: "Sessions",
+    summary: "Read the addresses the session's engine reached outside",
+    description: `Each address the session's engine was allowed to reach, one line per turn, route and address, oldest first (ties by id). \`turn_id\` is null for a way out outside a turn, such as the clone a session starts with. ${EGRESS_ACCESS_ROUTES_NOTE} The lines stay after the attempt ends. A session the caller may not read is 404; one they may read is 403 unless they are an admin or an admin of the session's agent (\`egress_access.read\`). API keys are refused. Reading changes nothing.`,
+    auth: "session",
+    query: "ListEgressAccessesQuery",
+    success: {
+      status: 200,
+      schema: "ListSessionEgressAccessesResponse",
+      description: "A page of the addresses the session reached.",
+      example: {
+        items: [{ ...EXAMPLE_EGRESS_ACCESS_LINE, turn_id: "2" }],
+        next_cursor: null,
+      },
+    },
+    errors: [400, 401, 403, 404, 503],
+  },
+  {
+    method: "get",
     path: "/v1/sessions/{id}/egress-denials",
     operationId: "listSessionEgressDenials",
     tag: "Sessions",
@@ -7018,7 +7063,7 @@ export const API_ROUTE_DECLARATIONS = [
     summary:
       "How many agents the workspace has, by state, and how many the caller administers",
     description:
-      "`all` is how many agents GET /v1/agents lists read to the last page; `administered` is how many of them the caller administers now, directly or through a team they are a live member of; `active` is how many are `active` with an `active_release_id`, and `draft` how many are not `archived` and have none yet; `ownerless` how many no one live administers now, the rows `ownerless=true` lists. Answered for the same callers as the list, over the same agents: every member counts what the list shows them, so a private agent the caller may not use is in no count. API keys are refused. It changes nothing.",
+      "`all` is how many agents GET /v1/agents lists read to the last page; `administered` is how many of them the caller administers now, directly or through a team they are a live member of; `active` is how many are `active` with an `active_release_id`, and `draft` how many are not `archived` and have none yet; `ownerless` how many no one live administers now, the rows `ownerless=true` lists; `slack_installed` how many, archived ones aside, have their Slack app installed now, a hand-made app included. Answered for the same callers as the list, over the same agents: every member counts what the list shows them, so a private agent the caller may not use is in no count. API keys are refused. It changes nothing.",
     auth: "session",
     success: {
       status: 200,
@@ -7032,6 +7077,7 @@ export const API_ROUTE_DECLARATIONS = [
           draft: 24,
           inactive: 7,
           ownerless: 1,
+          slack_installed: 12,
         },
       },
     },
@@ -7305,6 +7351,40 @@ export const API_ROUTE_DECLARATIONS = [
       example: { items: [EXAMPLE_EGRESS_DESTINATION] },
     },
     errors: [401, 403, 404, 503],
+  },
+  {
+    method: "get",
+    path: "/v1/workspace/egress-accesses",
+    operationId: "listWorkspaceEgressAccesses",
+    tag: "Workspace settings",
+    summary: "Network access: the addresses the workspace's sessions reached",
+    description: `The addresses the workspace's sessions' engines were allowed to reach, one line per agent, route, route reference, host, port and network: \`agent_id\` (null for sessions without an agent), \`first_allowed_at\`, \`last_at\`, \`turns\` (the turns that reached it; a way out outside a turn counts none) and the \`connections\` and byte totals. The latest reached first. ${EGRESS_ACCESS_ROUTES_NOTE} Owners and admins (\`egress_access.read\` on the workspace); anyone else is 403. API keys are refused. Reading changes nothing.`,
+    auth: "session",
+    query: "ListEgressAccessesQuery",
+    success: {
+      status: 200,
+      schema: "ListEgressAccessSummariesResponse",
+      description: "A page of the addresses the workspace's sessions reached.",
+      example: { items: [EXAMPLE_EGRESS_ACCESS_SUMMARY], next_cursor: null },
+    },
+    errors: [400, 401, 403, 503],
+  },
+  {
+    method: "get",
+    path: "/v1/agents/{id}/egress-accesses",
+    operationId: "listAgentEgressAccesses",
+    tag: "Agents",
+    summary: "Network access: the addresses the agent's sessions reached",
+    description: `The addresses the agent's sessions' engines were allowed to reach, as GET /v1/workspace/egress-accesses lists them for this agent. ${EGRESS_ACCESS_ROUTES_NOTE} Owners, admins and the agent's admins (\`egress_access.read\` on the agent); anyone else is 403. API keys are refused. An id that is no agent of this workspace, or a deleted one, is 404. Reading changes nothing.`,
+    auth: "session",
+    query: "ListEgressAccessesQuery",
+    success: {
+      status: 200,
+      schema: "ListEgressAccessSummariesResponse",
+      description: "A page of the addresses the agent's sessions reached.",
+      example: { items: [EXAMPLE_EGRESS_ACCESS_SUMMARY], next_cursor: null },
+    },
+    errors: [400, 401, 403, 404, 503],
   },
   {
     method: "get",
@@ -9263,7 +9343,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Agents",
     summary: "Make a routine: the agent's task on a schedule in a channel",
     description:
-      "Turns a routine on: at each scheduled time the agent is asked `instructions` in the binding's Slack channel, in a new thread under a notice each run, or in `thread_ts` when given. A `thread_ts` is asked of Slack with the agent's app: one that is not a message of the channel is 400 `thread_not_found`, and 503 when Slack could not be asked. `run_token_max` (default null: none) is the tokens one run may use before its session pauses; it must be a whole number above zero. Judged as a start through the binding (`session.submit` on it); the binding must be the agent's and live, in a Slack channel (a DM binding is 400 `binding_not_channel`). However many routines the agent has, making one is not refused. A one-time routine whose time is past is 400 `no_run_left`; a time zone, date or schedule that cannot run is 400 with `details.reason_code`. `kind` `look_around` (default `task`) makes one whose runs only read the places in `sources`, each given an `id`; such runs do not start yet. Only whoever may also read the agent makes one; anyone else is 404 before its places are looked at. It is made in a channel, not a thread (400 `look_around_in_thread`), never one another organization shares (400 `look_around_shared_channel`), with one place or more (400 `no_sources`), none named twice (400 `source_repeated`), and each one the agent may read now: a repository its GitHub settings turn on while GitHub is on, or a workspace MCP server it has on (400 `source_unreadable`). A `task` routine takes no `sources` (400 `sources_not_look_around`). Writes a `create_routine` receipt. A replayed Idempotency-Key answers the routine it made with 200. Signed in; API keys are refused.",
+      "Turns a routine on: at each scheduled time the agent is asked `instructions` in the binding's Slack channel, in a new thread under a notice each run, or in `thread_ts` when given. A `thread_ts` is asked of Slack with the agent's app: one that is not a message of the channel is 400 `thread_not_found`, and 503 when Slack could not be asked. `run_token_max` (default null: none) is the tokens one run may use before its session pauses; it must be a whole number above zero. Judged as a start through the binding (`session.submit` on it); the binding must be the agent's and live, in a Slack channel (a DM binding is 400 `binding_not_channel`). In a private channel only a person in it makes one: anyone else is 403 `not_channel_member`, and 503 when Slack could not say. However many routines the agent has, making one is not refused. A one-time routine whose time is past is 400 `no_run_left`; a time zone, date or schedule that cannot run is 400 with `details.reason_code`. `kind` `look_around` (default `task`) makes one whose runs only read the places in `sources`, each given an `id`; such runs do not start yet. Only whoever may also read the agent makes one; anyone else is 404 before its places are looked at. It is made in a channel, not a thread (400 `look_around_in_thread`), never one another organization shares (400 `look_around_shared_channel`), with one place or more (400 `no_sources`), none named twice (400 `source_repeated`), and each one the agent may read now: a repository its GitHub settings turn on while GitHub is on, or a workspace MCP server it has on (400 `source_unreadable`). A `task` routine takes no `sources` (400 `sources_not_look_around`). Writes a `create_routine` receipt. A replayed Idempotency-Key answers the routine it made with 200. Signed in; API keys are refused.",
     auth: "session",
     body: "CreateRoutineRequest",
     requestExample: {
@@ -9349,7 +9429,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Agents",
     summary: "Turn a routine on again",
     description:
-      "Turns the routine on from its next scheduled time after now, its misses in a row cleared; times that passed while it was paused are not run. Its maker and those with `routine.manage` on the agent. A one-time routine whose time is past is 400 `no_run_left`. Writes a `resume_routine` receipt; a routine already on writes none and `receipt_id` is null. Signed in; API keys are refused.",
+      "Turns the routine on from its next scheduled time after now, its misses in a row cleared; times that passed while it was paused are not run. Those with `routine.manage` on the agent may, and so may its maker while they may still start work in its channel (`session.submit` on the agent's live binding there). In a private channel the maker must also be in it now: otherwise 403 `not_channel_member`, or 503 when Slack could not say. A one-time routine whose time is past is 400 `no_run_left`. Writes a `resume_routine` receipt; a routine already on writes none and `receipt_id` is null. Signed in; API keys are refused.",
     auth: "session",
     success: {
       status: 200,

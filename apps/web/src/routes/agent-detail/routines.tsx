@@ -67,8 +67,9 @@ const KIND = {
   look_around: "agent.routines.kind.look_around",
 } as const satisfies Record<Routine["kind"], MessageKey>;
 
-/** The words for a `details.reason_code` the routine routes answer 400 with. */
+/** The words for a `details.reason_code` the routine routes refuse with. */
 const REFUSAL_REASON = {
+  not_channel_member: "agent.routines.refused.not_channel_member",
   no_run_left: "agent.routines.refused.no_run_left",
   binding_not_channel: "agent.routines.refused.binding_not_channel",
   bad_time_zone: "agent.routines.refused.bad_time_zone",

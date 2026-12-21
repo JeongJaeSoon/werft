@@ -1423,6 +1423,33 @@ describe("the built-in github MCP server in a session a routine opened", () => {
     });
   });
 
+  test("a push another person asked for in a session someone else started is requested in that person's name", async () => {
+    const world = await seeded();
+    const speaker = randomUUID();
+    await db
+      .update(schema.turns)
+      .set({ requesterKind: "user", requesterId: speaker })
+      .where(eq(schema.turns.sessionId, world.claim.session_id));
+    const path = realPushPath();
+    const asked = await requestPush(world.token);
+    expect(JSON.stringify(asked.body)).toContain("deferred");
+    const [intent] = await db.select().from(schema.pushIntents);
+    expect(intent?.actor).toMatchObject({
+      principal: { kind: "user", id: speaker },
+      actor_user_id: speaker,
+    });
+    expect(await path.finishTurn(world.claim.session_id)).toBe("requested");
+    const [request] = await db.select().from(schema.pushRequests);
+    expect(request?.requestedBy).toMatchObject({
+      principal: { kind: "user", id: speaker },
+      actor_user_id: speaker,
+    });
+    const [record] = await receiptsOf("request_push");
+    expect(record?.actor).toMatchObject({
+      principal: { kind: "user", id: speaker },
+    });
+  });
+
   test("the agent's own turn after a routine's turn is asked where only the agent's admins answer", async () => {
     const world = await seeded();
     await routineOpened(world);
