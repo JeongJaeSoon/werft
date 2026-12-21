@@ -19,6 +19,7 @@ import type {
   ConversationRepositoryRead,
   ConversationRepositoryReadRefusal,
 } from "@werft-ai/contracts/repository-reads";
+import { repositoryIdOf } from "../catalog/index.ts";
 import type { ConversationRuntimeTokenCaller } from "../ports/conversation-turn-queue.ts";
 import type { SessionViewer } from "../sessions/ports/session-share-store.ts";
 import type { SessionReader } from "../sessions/ports/session-unit-of-work.ts";
@@ -26,7 +27,6 @@ import type {
   ChannelMemberQuestion,
   ChannelMembership,
 } from "../surface/ports/channel-member-checkable.ts";
-import { repositoryIdOf } from "../catalog/index.ts";
 import { maskSecrets } from "../text-checks.ts";
 import { type TopicTurnContexts, truncatePost } from "./context-assembler.ts";
 import type { ConversationRepositoryReads } from "./conversation-repository-reads.ts";

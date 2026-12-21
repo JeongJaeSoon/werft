@@ -37,7 +37,8 @@ type Deps = Omit<ExecutorDeps, "logger"> & {
   agents: Parameters<typeof createUnsolicitedConversationTurns>[0]["agents"] &
     Pick<AgentStore, "get">;
   catalog: Parameters<typeof createUnsolicitedConversationTurns>[0]["catalog"] &
-    Pick<SessionCatalog, "connections">;
+    Pick<SessionCatalog, "connections"> &
+    SlackProposalStartDeps["catalog"];
   /** The key the turn queue seals what it holds with. */
   secretKey: Parameters<typeof createPostgresConversationTurnQueue>[1];
   /** What a reply read as starting its thread's proposal starts it with. */

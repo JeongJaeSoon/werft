@@ -17,7 +17,7 @@ import {
   type TaskProposalStore,
 } from "@werft-ai/platform";
 import { type SQL, sql } from "drizzle-orm";
-import { recordDecisionIn } from "../access-control/authz-decisions.ts";
+import { recordDecisionIn } from "../access-control/index.ts";
 import type { Database } from "../queries.ts";
 import { closedTaskReasonOf } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";

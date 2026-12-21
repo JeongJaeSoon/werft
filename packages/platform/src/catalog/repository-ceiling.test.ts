@@ -39,7 +39,10 @@ describe("usableRepositories", () => {
       unlisted: { url: "https://github.com/acme/unlisted", branch: "main" },
     },
   };
-  const ceiling = { repository_ids: ["listed", "unlisted"] };
+  const ceiling = {
+    repository_ids: ["listed", "unlisted"],
+    github_app_repositories: "listed" as const,
+  };
 
   test("are those the settings list and the ceiling allows", () => {
     expect(

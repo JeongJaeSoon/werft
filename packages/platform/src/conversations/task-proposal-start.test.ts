@@ -490,9 +490,14 @@ describe("a press of a proposal's [Start]", () => {
   });
 
   test("a final session refusal takes the link back, tells the presser and leaves the proposal open, the reason on the audit log", async () => {
-    openError = new SessionServiceError("GITHUB_REFUSED", "no access", undefined, {
-      reason_code: "repository_not_allowed",
-    });
+    openError = new SessionServiceError(
+      "GITHUB_REFUSED",
+      "no access",
+      undefined,
+      {
+        reason_code: "repository_not_allowed",
+      },
+    );
     expect(await run()).toBe("refused");
     expect(dropped).toHaveLength(1);
     expect(told).toEqual([{ message: "taskRepository" }]);
@@ -526,7 +531,10 @@ describe("a press of a proposal's [Start]", () => {
   );
 
   test("a name two of the agent's repositories share is refused, neither picked", async () => {
-    usable.push({ id: "fork", repo: { owner: "other", name: "werft-sandbox" } });
+    usable.push({
+      id: "fork",
+      repo: { owner: "other", name: "werft-sandbox" },
+    });
     proposal.draft.repository = "werft-sandbox";
     try {
       expect(await run()).toBe("refused");
@@ -553,7 +561,7 @@ describe("a press of a proposal's [Start]", () => {
       createdBy: PRESSER,
     } as SessionLinkReservation);
     expect(await run()).toBe("refused");
-    expect(proposal.state).toBe("open");
+    expect(proposal.state as TaskProposalState).toBe("open");
     expect(told).toEqual([{ message: "taskFailed" }]);
   });
 

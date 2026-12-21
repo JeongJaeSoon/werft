@@ -25,7 +25,7 @@ import {
   type M1ProposalStarter,
   type ProposalStarterWords,
   type SecretStore,
-  type SessionCatalog,
+  type SessionCatalogView,
   type SessionService,
   type SurfaceBindingStore,
   startTaskProposal,
@@ -59,7 +59,7 @@ export type SlackProposalStartDeps = {
   bindings: SurfaceBindingStore;
   sessions: Pick<SessionService, "createSession" | "appendMessage">;
   /** What a proposal's drafted repository is looked up in. */
-  catalog: Pick<SessionCatalog, "repositories">;
+  catalog: Pick<SessionCatalogView, "repositories">;
   outbox: InteractionDeps["outbox"];
   consoleOrigin: string | null;
   logger: StructuredLogger;

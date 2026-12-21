@@ -22,8 +22,8 @@ import type {
 import {
   type AgentRepositoriesOf,
   type ConversationTaskStore,
-  draftRepositoryId,
   callerOf,
+  draftRepositoryId,
   openThreadTask,
   RETRYABLE_SESSION_CODES,
   taskRefusalNotice,
@@ -265,10 +265,7 @@ export async function startTaskProposal(
   if (judged.status === "dropped") return not("unavailable", "dropped");
   const requestId = deps.newRequestId?.() ?? crypto.randomUUID();
   const refused = async (reason: AuthorizationReason) => {
-    await deps.tellPresser(
-      press,
-      taskRefusalNotice(reason, deps.connectUrl),
-    );
+    await deps.tellPresser(press, taskRefusalNotice(reason, deps.connectUrl));
     return not("refused", reason);
   };
   if (judged.status === "refused") return refused(judged.reason);

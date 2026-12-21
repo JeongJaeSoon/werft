@@ -20,7 +20,7 @@ import {
 } from "../access-control/index.ts";
 import {
   repositoryIdOf,
-  type SessionCatalog,
+  type SessionCatalogView,
   type UsableRepository,
   usableRepositories,
 } from "../catalog/index.ts";
@@ -399,7 +399,7 @@ export type AgentRepositoriesOf = (
 
 export function agentRepositoriesOf(deps: {
   agents: GitHubAgentContextReader;
-  catalog: Pick<SessionCatalog, "repositories">;
+  catalog: Pick<SessionCatalogView, "repositories">;
 }): AgentRepositoriesOf {
   return async (workspaceId, agentId) => {
     const agent = await deps.agents.agentContext(workspaceId, agentId);

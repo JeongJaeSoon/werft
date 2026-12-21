@@ -127,11 +127,11 @@ import {
   slackOriginWording,
   slackWerftNoticeEphemeral,
 } from "../wiring/chat-slack.ts";
+import { agentRepositoriesOn } from "../wiring/github-agent-context.ts";
 import {
   type InstallationConfigSource,
   installationConfigOf,
 } from "../wiring/installation-config.ts";
-import { agentRepositoriesOn } from "../wiring/github-agent-context.ts";
 import { releaseStartableIn } from "../wiring/release-startable.ts";
 import {
   wireSlackChannelMembers,
