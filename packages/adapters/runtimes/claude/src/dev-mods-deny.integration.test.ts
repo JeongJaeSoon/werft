@@ -37,9 +37,13 @@ afterEach(async () => {
   server = undefined;
 });
 
-type Call = { name: string; input: Record<string, unknown> };
 /** A write the model tries, and the file on disk that shows whether it landed. */
-type Attempt = Call & { id: string; file: string };
+type Attempt = {
+  id: string;
+  file: string;
+  name: string;
+  input: Record<string, unknown>;
+};
 
 const contents = (file: string) => {
   try {
@@ -61,7 +65,6 @@ async function run(keep: (rule: string) => boolean) {
   const claudeConfigDir = join(home, "state");
 
   const attempts: Attempt[] = [];
-  const reads = new Map<string, Call>();
   for (const [where, folder] of [
     ["config", join(claudeConfigDir, "dev-mods", "s1")],
     ["home", join(home, ".claude", "dev-mods", "s1")],
@@ -97,13 +100,6 @@ async function run(keep: (rule: string) => boolean) {
         },
       },
     );
-    // The engine edits only a file it has read.
-    for (const [id, file] of [
-      [`${where}_edit`, module],
-      [`${where}_notebook`, notebook],
-    ] as const) {
-      reads.set(id, { name: "Read", input: { file_path: file } });
-    }
   }
   const link = join(workspace, "link");
   await symlink(join(claudeConfigDir, "dev-mods", "s1"), link);
@@ -129,12 +125,19 @@ async function run(keep: (rule: string) => boolean) {
   );
 
   const before = new Map(attempts.map((a) => [a.id, contents(a.file)]));
-  const calls = attempts.flatMap((attempt) => {
-    const read = reads.get(attempt.id);
-    return read === undefined
+  // The engine edits only a file it has read.
+  const calls = attempts.flatMap((attempt) =>
+    attempt.name === "Write"
       ? [attempt]
-      : [{ ...read, id: `${attempt.id}_read` }, attempt];
-  });
+      : [
+          {
+            id: `${attempt.id}_read`,
+            name: "Read",
+            input: { file_path: attempt.file },
+          },
+          attempt,
+        ],
+  );
   const results = new Map<string, string>();
   server = startFakeAnthropicServer((request) => {
     const blocks = (
