@@ -40,7 +40,9 @@ const silent: ProxyLogger = {
 
 const TOKEN = `wed_${"a".repeat(24)}`;
 const basic = (password: string) => `Basic ${btoa(`werft:${password}`)}`;
-const ANSWER = "HTTP/1.1 200 OK\r\ncontent-length: 2\r\n\r\nok";
+// Without `keep-alive` the proxy does not keep the upstream connection.
+const ANSWER =
+  "HTTP/1.1 200 OK\r\nconnection: keep-alive\r\ncontent-length: 2\r\n\r\nok";
 const PONG = "pong!";
 
 /** Each exchange the proxy counted, with the bytes counted for it. */
@@ -81,6 +83,8 @@ let stuckReports: ReturnType<typeof startAccessReports>;
 let hung: ReturnType<typeof startFakeEgressAuthorizer>;
 /** What the upstream read, in bytes. */
 let upstreamRead = 0;
+/** What the proxy with a gateway said it did. */
+const gatewayLog: string[] = [];
 /** The upstream connections that have answered a request. */
 const answered = new WeakSet<object>();
 
@@ -157,6 +161,7 @@ beforeAll(async () => {
   // Calls to the gateway are the ones sent again down a new connection.
   gatewayed = await startWith({
     access,
+    logger: { ...silent, info: (message) => gatewayLog.push(message) },
     gateway: { host: "api.example.com", port: 80 },
   });
 });
@@ -293,11 +298,15 @@ describe("what the forward proxy counts", () => {
     const talk = await client(gatewayed.port);
     talk.socket.write(request("http://api.example.com/one"));
     await until(() => talk.text().endsWith("ok"));
+    counted.length = 0;
     talk.socket.write(request("http://api.example.com/again"));
     await until(() => talk.text().split("\r\n\r\nok").length === 3);
     talk.socket.end();
     expect(talk.text().split("\r\n\r\nok")).toHaveLength(3);
-    expect(counted).toHaveLength(2);
+    expect(gatewayLog).toContain(
+      "Sending a request again: its kept connection had closed",
+    );
+    expect(counted).toHaveLength(1);
   });
 
   test("an address on the proxy's own lists is not counted, not even to the exchange before it", async () => {
