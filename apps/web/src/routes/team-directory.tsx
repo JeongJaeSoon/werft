@@ -271,7 +271,7 @@ function TeamDetail({
   // Leads first, each part in the order the team came in.
   const people = detail?.members
     .filter((person) => !("disabled_at" in person && person.disabled_at))
-    .toSorted((a, b) => Number(b.role === "lead") - Number(a.role === "lead"));
+    .sort((a, b) => Number(b.role === "lead") - Number(a.role === "lead"));
   const loading = <Skeleton label={t("status.loading.title")} />;
   const facts = [
     row.myRole
