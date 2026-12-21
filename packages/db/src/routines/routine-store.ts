@@ -733,7 +733,11 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
         );
         if (row === undefined) return null;
         const before = routineOf(row);
-        if (before.state === move.to) {
+        // An ended routine opens no more runs, so a pause has nothing to change.
+        if (
+          before.state === move.to ||
+          (before.state === "ended" && move.to === "paused")
+        ) {
           return { routine: before, receiptId: null };
         }
         const routine = await moveRoutine(

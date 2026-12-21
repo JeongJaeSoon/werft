@@ -741,6 +741,30 @@ describe("routine store", () => {
     ]).toEqual(["refused", "refused", "accepted"]);
   });
 
+  test("a person's pause of an ended routine changes nothing and writes no receipt", async () => {
+    const routine = await created({
+      schedule: {
+        kind: "once",
+        date: "2026-12-01" as RoutineLocalDate,
+        time: "09:00" as RoutineLocalTime,
+      },
+    });
+    const claim = await store.claim(
+      (claimed) => ({ ...startDue(claimed), nextRunAt: null }),
+      { routineId: routine.id },
+    );
+    if (claim?.run == null) throw new Error("no run");
+    await store.finishRun(claim.run.id, "ended");
+
+    const moved = await store.moveAudited(
+      world.workspaceId,
+      routine.id,
+      { to: "paused" },
+      audit(),
+    );
+    expect([moved?.routine.state, moved?.receiptId]).toEqual(["ended", null]);
+  });
+
   test("find answers only inside the routine's own workspace", async () => {
     const routine = await created();
     expect([
