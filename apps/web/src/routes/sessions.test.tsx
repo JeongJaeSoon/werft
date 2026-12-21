@@ -2718,7 +2718,7 @@ describe("session detail", () => {
     expect(line.textContent).toMatch(
       /^턴이 실패했습니다 · 스테이징 클러스터에 닿지 못했습니다 \(.+\)$/,
     );
-    expect(line.className).toContain("justify-center");
+    expect(line.className).toContain("text-center");
     expect(
       line.querySelector("[data-slot=status-dot]")?.getAttribute("data-status"),
     ).toBe("failed");

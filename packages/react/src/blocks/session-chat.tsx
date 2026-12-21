@@ -795,9 +795,12 @@ export function SessionChat({
                 <Text
                   variant="meta"
                   data-slot="session-turn-failed"
-                  className="flex items-center justify-center gap-1.5 text-center [overflow-wrap:anywhere]"
+                  className="text-center [overflow-wrap:anywhere]"
                 >
-                  <StatusDot status="failed" />
+                  <StatusDot
+                    status="failed"
+                    className="me-1.5 inline-block align-middle"
+                  />
                   <span className="whitespace-pre-wrap">
                     {t("session.chat.turnFailed")} · {item.text} (
                     {when(item.at)})
