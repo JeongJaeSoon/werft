@@ -5,13 +5,25 @@ description: Chat one-to-one with an agent in the web console, hand off work to 
 
 This page explains how workspace members start one-to-one conversations with agents in the web console, hand off work to task sessions when needed, and use them alongside Slack DMs.
 
-Open **Work > Conversations** in the web console sidebar to see three panes: **Agents**, **Topics**, and **Messages**. Selecting an agent lists your topics with it, and selecting a topic displays its messages.
+In the web console sidebar, click **All N ›** in the **Agents** heading to open the **Agents** screen (the roster). Clicking an agent's name in the sidebar goes straight to your **Conversations** screen with that agent. The **Conversations** screen has three panes: **Agents**, **Topics**, and **Messages**. Selecting an agent lists your topics with it, and selecting a topic displays its messages. To start a new session, use **New conversation** at the top of the sidebar ([Start a session](/sessions/start#start-in-the-web-console)).
+
+On a narrow screen such as a phone, tap **Agents** in the tab line at the bottom, or **New conversation** (the pen) at the right of the top line. Without the `sessions:write` permission the pen stays, dimmed, and does nothing; tapping it shows the same reason as the sidebar's **New conversation**: "You need the sessions:write permission for this." An open conversation hides the tab line; **Back** at the left of the top line returns to the list.
 
 ## Visibility and access
 
-- **Agents list**: Shows every agent you can see in the agent list. Agents with one-to-one conversations disabled display "Not taking one-to-one conversations".
+- **Agents list**: Shows the switched-on agents that you manage or that your team is in charge of. An agent with one-to-one conversations disabled shows "Chat off" next to its name, and **Open conversation** in its details is blocked with the reason "This agent does not take personal conversations."
 - **Private to you**: Topics and messages are visible only to the signed-in user. Workspace admins cannot open another person's one-to-one conversations.
 - **Sending**: Users who do not have permission to use an agent cannot send it messages.
+
+## Pick an agent on the Agents screen
+
+The **Agents** screen lists the agents you manage or your team is in charge of in a table and opens the details of the picked row on the right.
+
+- **Status tabs**: **All**, **Waiting for an answer**, **In progress**, **Idle** and **Emergency stop** come with their agent counts. A tab with a count of 0 is hidden, except **All**. Rows are ordered waiting, in progress, idle, then emergency stopped. An emergency stop is shown ahead of any other state.
+- **Managed by me tab**: Only for workspace members. It gathers the agents you are an agent admin of, and is absent when you manage none. A member's table has no **About** column; it shows **Agent**, **Status**, **Unfinished sessions** and **Managing team**, and rows you manage carry an **Agent admin** mark.
+- **Unfinished sessions**: The sessions waiting on an answer plus the sessions at work.
+- **Picking a row**: Clicking a row keeps the address and only changes the details on the right. The details show the state, intro, model, managing team, release, Slack channel and repository connections, routine count, 30-day cost and the five latest sessions. On a narrow screen the details open as a sheet from the bottom.
+- **Open conversation**: **Open conversation** in the details goes to the conversation screen with that agent. If you can read the agent's settings, **View details** also leads to the agent's detail page.
 
 ## Start a conversation and send messages
 

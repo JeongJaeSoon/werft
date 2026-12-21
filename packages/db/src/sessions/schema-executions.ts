@@ -1,7 +1,11 @@
 import {
   CHECKPOINT_CHANGE_FILES_MAX,
   CHECKPOINT_CHANGE_PATH_MAX,
+  EGRESS_DENIAL_HINTS,
+  EGRESS_DENIAL_REASONS,
   EGRESS_PURPOSE_VALUES,
+  type EgressDenialHint,
+  type EgressDenialReason,
   ENDED_ATTEMPT_STATES,
   EXECUTION_SEATS_BASIS_VALUES,
   type ExecutionSeatsBasis,
@@ -18,7 +22,6 @@ import {
   bigint,
   boolean,
   check,
-  doublePrecision,
   foreignKey,
   index,
   integer,
@@ -42,6 +45,7 @@ import {
 import { bytea } from "../schema-shared.ts";
 import { sqlLiterals } from "../sql-literals.ts";
 import { receipts, sessions, turns } from "./schema.ts";
+import { launchPlans } from "./schema-launch-plans.ts";
 
 // A repository the session's agent attached mid-session, one row per repository: a
 // second call reads the row instead of attaching again. `pending` until a
@@ -332,6 +336,9 @@ export const attempts = pgTable(
     // The package list digest this attempt's claim announced: the only list
     // its worker may hand in. Null when the image announced none.
     imagePackagesDigest: text("image_packages_digest"),
+    // The fingerprints of the inspected-HTTPS authorities its claim handed
+    // the worker: what its tools trust. Null when it handed none.
+    egressCaFingerprints: text("egress_ca_fingerprints").array(),
     // When the egress authorizer first let a call of this attempt out to an
     // address the workspace allows, a turn open or not, written before that
     // allow is answered (forward-allowed-turn.ts); written once. A connection
@@ -494,6 +501,11 @@ export const workerLaunches = pgTable(
     runtimeSdkVersion: text("runtime_sdk_version"),
     runtimeCliVersion: text("runtime_cli_version"),
     runtimeProfileScheme: integer("runtime_profile_scheme"),
+    // Null on a launch reserved before it was kept; it runs standard.
+    runtime: text(),
+    // The launch plan the runtime was taken from; null on a launch reserved
+    // without one.
+    planId: uuid("plan_id").references(() => launchPlans.id),
     // Launch attempts that failed before any worker bound: a create or start
     // the provider refused, or a resource that exited unclaimed. Never reset,
     // so a launch that keeps failing reaches the scheduler's limit and gives
@@ -517,6 +529,16 @@ export const workerLaunches = pgTable(
     // From then on the worker is handed no new turn; the replacement waits
     // for the one it runs, up to a deadline counted from here.
     drainRequestedAt: timestamp("drain_requested_at", { withTimezone: true }),
+    // A seat handover: when the scheduler asked this launch's idle worker to
+    // stop its background work for a waiting person, and when a poll last
+    // told the worker so. The ask stands while the first is set, and was
+    // delivered once the second is not before it. The first is cleared when
+    // the ask is taken back; the second is kept, so a worker that stayed is
+    // not asked again until its session ran another turn.
+    handoverRequestedAt: timestamp("handover_requested_at", {
+      withTimezone: true,
+    }),
+    handoverToldAt: timestamp("handover_told_at", { withTimezone: true }),
     slotReservedAt: timestamp("slot_reserved_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
@@ -542,6 +564,11 @@ export const workerLaunches = pgTable(
     index("worker_launches_open_slot_idx")
       .on(table.partition)
       .where(sql`${table.slotReleasedAt} IS NULL`),
+    // The launches a seat handover was told to: the few whose slot came back
+    // by one just now, and what the metrics count of them.
+    index("worker_launches_handover_told_idx")
+      .on(table.slotReleasedAt)
+      .where(sql`${table.handoverToldAt} IS NOT NULL`),
     // Every reservation asks whether this session already holds a launch.
     index("worker_launches_open_session_idx")
       .on(table.sessionId)
@@ -568,53 +595,10 @@ export const workerLaunches = pgTable(
       "worker_launches_launch_attempts_check",
       sql`${table.launchAttempts} >= 0`,
     ),
-  ],
-);
-
-// One row per minute a scheduling pass ran, on the database's clock: a
-// minute with no row is a minute no pass finished.
-export const executionQueueSamples = pgTable("execution_queue_samples", {
-  minute: timestamp({ withTimezone: true }).primaryKey(),
-  sessionsInLine: integer("sessions_in_line").notNull(),
-  executionSlotsUsed: integer("execution_slots_used").notNull(),
-  executionSlotLimit: integer("execution_slot_limit").notNull(),
-  // Every owner's sessions not cleaned up, counted to the end: what the
-  // installation's figures show once they pass what a read counts at once.
-  // Null in a minute an older image sampled.
-  sessionsIdle: integer("sessions_idle"),
-  sessionsFailed: integer("sessions_failed"),
-  sessionsStopped: integer("sessions_stopped"),
-  sessionsTotal: integer("sessions_total"),
-});
-
-// The scheduler's passes summed since the first, one row (id always true):
-// each pass that ran under the lock adds itself at its end, and the metrics
-// role reads the row at a scrape. `duration_le[i]` counts the passes within
-// SCHEDULER_PASS_DURATION_BUCKETS[i] seconds.
-export const schedulerPassTotals = pgTable(
-  "scheduler_pass_totals",
-  {
-    id: boolean().primaryKey().default(true),
-    completed: bigint({ mode: "number" }).notNull(),
-    more: bigint({ mode: "number" }).notNull(),
-    durationSeconds: doublePrecision("duration_seconds").notNull(),
-    durationLe: bigint("duration_le", { mode: "number" }).array().notNull(),
-    launches: bigint({ mode: "number" }).notNull(),
-    reconciled: bigint({ mode: "number" }).notNull(),
-    idleStops: bigint("idle_stops", { mode: "number" }).notNull(),
-    workspacesScanned: bigint("workspaces_scanned", {
-      mode: "number",
-    }).notNull(),
-    reconcileSeconds: doublePrecision("reconcile_seconds").notNull(),
-    makeRoomSeconds: doublePrecision("make_room_seconds").notNull(),
-    fillSeconds: doublePrecision("fill_seconds").notNull(),
-    workspacesSeconds: doublePrecision("workspaces_seconds").notNull(),
-    lastPassEndAt: timestamp("last_pass_end_at", {
-      withTimezone: true,
-    }).notNull(),
-  },
-  (table) => [
-    check("scheduler_pass_totals_single_row_check", sql`${table.id}`),
+    check(
+      "worker_launches_runtime_check",
+      sql`${table.runtime} IS NULL OR ${table.runtime} IN ('default', 'standard', 'highest')`,
+    ),
   ],
 );
 
@@ -747,8 +731,10 @@ export const workerCredentials = pgTable(
 
 // A destination the forward proxy refused an attempt's engine, reported with
 // its `egress_report` token: host and port only (no path seen in a tunnel),
-// one row per turn (null outside one) and host:port, EGRESS_DENIALS_PER_ATTEMPT
-// at most, kept past the attempt for audit retention (expireEgressDenials).
+// one row per turn (null outside one), host:port, method and reason, counting
+// how often that refusal came again; as many rows as the attempt meets
+// refusals, kept past the attempt and past audit retention: nothing deletes a
+// row, and the apps' role may not.
 export const egressDenials = pgTable(
   "egress_denials",
   {
@@ -765,16 +751,142 @@ export const egressDenials = pgTable(
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
+    // Why, for a request to an address the workspace allows that was refused
+    // all the same (EGRESS_DENIAL_REASONS); null for one off the lists, and
+    // on rows from before it.
+    reason: text().$type<Exclude<EgressDenialReason, "not_listed">>(),
+    // The method refused, of a request the proxy read; never its path.
+    method: text(),
+    // What the refused request's path said that an admin can act on.
+    hint: text().$type<EgressDenialHint>(),
+    // How often the proxy reported this same refusal, and when first and
+    // last. A row from before these reads 1, and its two times, null, read
+    // as created_at.
+    count: integer().notNull().default(1),
+    firstAt: timestamp("first_at", { withTimezone: true }),
+    lastAt: timestamp("last_at", { withTimezone: true }),
+    // As on egress_accesses: the host was longer than a DNS name may be and
+    // is kept cut to 253. Not a reason, so a reader that knows only the
+    // reasons reads the row as before.
+    hostTruncated: boolean("host_truncated").notNull().default(false),
   },
   (table) => [
-    unique("egress_denials_turn_host_key")
-      .on(table.attemptId, table.turnId, table.host, table.port)
+    check(
+      "egress_denials_reason_check",
+      sql`(${table.reason} IS NULL OR ${table.reason} IN (${sqlLiterals(EGRESS_DENIAL_REASONS.filter((reason) => reason !== "not_listed"))})) AND (${table.method} IS NULL OR ${table.method} ~ '^[A-Za-z]{1,32}$') AND (${table.hint} IS NULL OR ${table.hint} IN (${sqlLiterals(EGRESS_DENIAL_HINTS)}))`,
+    ),
+    // What makes a refusal the same one come again. Nulls match nulls: a
+    // refusal outside a turn, of no known method, off the lists.
+    unique("egress_denials_repeat_key")
+      .on(
+        table.attemptId,
+        table.turnId,
+        table.host,
+        table.port,
+        table.method,
+        table.reason,
+      )
       .nullsNotDistinct(),
     check("egress_denials_port_check", sql`${table.port} BETWEEN 1 AND 65535`),
+    check("egress_denials_host_check", sql`char_length(${table.host}) <= 253`),
     index("egress_denials_created_at_idx").on(table.createdAt),
     index("egress_denials_session_idx").on(table.sessionId, table.createdAt),
   ],
 );
+
+/**
+ * The ways out an access row records: the forward proxy's allowed addresses,
+ * git reads of a repository, and the public package registries.
+ */
+export const EGRESS_ACCESS_ROUTES = [
+  "forward",
+  "repository",
+  "packages",
+] as const;
+export type EgressAccessRoute = (typeof EGRESS_ACCESS_ROUTES)[number];
+
+// What an attempt reached outside, allowed: one row per turn (null outside
+// one), route and host:port, written before the way out opens, with the
+// proxy's connection and byte totals added after. Never a path, a query, a
+// header or a body. The workspace and agent are copied off the session so a
+// read by them needs no join. Kept past a session's purge.
+export const egressAccesses = pgTable(
+  "egress_accesses",
+  {
+    id: uuid().primaryKey(),
+    workspaceId: uuid("workspace_id"),
+    agentId: uuid("agent_id"),
+    sessionId: uuid("session_id")
+      .notNull()
+      .references(() => sessions.id),
+    attemptId: text("attempt_id")
+      .notNull()
+      .references(() => attempts.id),
+    turnId: bigint("turn_id", { mode: "number" }).references(() => turns.id),
+    route: text().$type<EgressAccessRoute>().notNull(),
+    // The repository's catalog id or the registry's name; null for forward.
+    routeRef: text("route_ref"),
+    host: text().notNull(),
+    // The host was longer than a DNS name may be and is kept cut to 253.
+    hostTruncated: boolean("host_truncated").notNull().default(false),
+    port: integer().notNull(),
+    network: text().$type<"public" | "private">().notNull(),
+    firstAllowedAt: timestamp("first_allowed_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    lastAt: timestamp("last_at", { withTimezone: true }).notNull().defaultNow(),
+    connections: bigint({ mode: "number" }).notNull().default(0),
+    bytesSent: bigint("bytes_sent", { mode: "number" }).notNull().default(0),
+    bytesReceived: bigint("bytes_received", { mode: "number" })
+      .notNull()
+      .default(0),
+  },
+  (table) => [
+    unique("egress_accesses_turn_route_key")
+      .on(
+        table.attemptId,
+        table.turnId,
+        table.route,
+        table.routeRef,
+        table.host,
+        table.port,
+      )
+      .nullsNotDistinct(),
+    check(
+      "egress_accesses_route_check",
+      sql`${table.route} IN (${sqlLiterals(EGRESS_ACCESS_ROUTES)}) AND (${table.route} = 'forward') = (${table.routeRef} IS NULL)`,
+    ),
+    check(
+      "egress_accesses_network_check",
+      sql`${table.network} IN ('public', 'private')`,
+    ),
+    check("egress_accesses_port_check", sql`${table.port} BETWEEN 1 AND 65535`),
+    check("egress_accesses_host_check", sql`char_length(${table.host}) <= 253`),
+    check(
+      "egress_accesses_totals_check",
+      sql`${table.connections} >= 0 AND ${table.bytesSent} >= 0 AND ${table.bytesReceived} >= 0`,
+    ),
+    index("egress_accesses_agent_idx").on(
+      table.workspaceId,
+      table.agentId,
+      table.lastAt,
+    ),
+    index("egress_accesses_session_idx").on(
+      table.sessionId,
+      table.firstAllowedAt,
+    ),
+  ],
+);
+
+// The last batch each egress proxy process added to egress_accesses: a batch
+// numbered no higher is one already added, sent again, and adds nothing.
+export const egressAccessReporters = pgTable("egress_access_reporters", {
+  instanceId: uuid("instance_id").primaryKey(),
+  lastSequence: bigint("last_sequence", { mode: "number" }).notNull(),
+  reportedAt: timestamp("reported_at", { withTimezone: true })
+    .notNull()
+    .defaultNow(),
+});
 
 // An allowed address for the whole workspace (no agent) or one of its agents;
 // a removed row is deleted, and its receipts keep what it was.
@@ -789,7 +901,7 @@ export const workspaceEgressDestinations = pgTable(
     host: text().notNull(),
     port: integer().notNull(),
     network: text().$type<"public" | "private">().notNull(),
-    /** env_import: migrate carried it from the installation's EGRESS_ALLOWLIST. */
+    /** env_import: an earlier release carried it from the installation's old allow lists. */
     source: text()
       .$type<"console" | "env_import">()
       .notNull()
@@ -997,6 +1109,8 @@ export const egressAllowRequestAgents = pgTable(
     }).notNull(),
     lastDeniedAt: timestamp("last_denied_at", { withTimezone: true }).notNull(),
     recordedDeniedTurns: integer("recorded_denied_turns").notNull(),
+    // Null on an ask from before it was kept, and when no method was read.
+    deniedMethods: text("denied_methods").array(),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),

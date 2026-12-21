@@ -8,7 +8,7 @@ import {
 
 const SAMPLE = `${import.meta.dir}/discover.ts`;
 
-const route = ({ path, url, headers }: Seen) => {
+const route = ({ path, headers }: Seen) => {
   expect(headers.get("authorization")).toBe("Bearer sample-agent-key");
   if (path === "/v1") return json({ status: "ok", owner_id: "fake-workspace" });
   if (path === "/v1/auth/me")
@@ -22,26 +22,10 @@ const route = ({ path, url, headers }: Seen) => {
       },
       user: null,
     });
-  if (path === "/v1/connections")
-    return json({
-      items: [
-        {
-          id: "fake-messages",
-          kind: "anthropic",
-          billing: "metered",
-          models: ["claude-sonnet-5"],
-          model_successors: {},
-        },
-      ],
-    });
-  if (path === "/v1/limits") {
-    expect(url.searchParams.get("scope")).toBe("installation");
-    return apiError(403, "FORBIDDEN");
-  }
   return apiError(404, "NOT_FOUND");
 };
 
-test("reads the key, the catalog and the limits a key may not see", async () => {
+test("reads the key and the server", async () => {
   const { exit, stdout, stderr } = await runSample(SAMPLE, route);
   expect({ exit, stderr }).toEqual({ exit: 0, stderr: "" });
   for (const line of [
@@ -50,10 +34,9 @@ test("reads the key, the catalog and the limits a key may not see", async () => 
     "refused a default Authorization header: headers cannot set Authorization",
     "refused a negative retry count",
     "principal: api_key, scopes sessions:read",
-    "connection fake-messages: anthropic, metered, models claude-sonnet-5",
-    "limits: 403 FORBIDDEN (owner sign-in only)",
   ])
     expect(stdout).toContain(line);
+  expect(stdout).not.toContain("limits");
 });
 
 test("fails when the key lacks a scope the caller needs", async () => {

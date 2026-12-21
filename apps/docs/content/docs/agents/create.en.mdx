@@ -1,9 +1,9 @@
 ---
 title: "Create an agent and its change history"
-description: Create an agent in the web console or HTTP API, edit its card, use its saved settings, switch or go back to them from the change history, and archive the agent.
+description: Create an agent in the web console, edit its card, use its saved settings, switch or go back to them from the change history, and archive the agent.
 ---
 
-This guide shows workspace members and administrators how to create an agent in the web console or HTTP API, test its saved settings in a preview, use them as the current settings, and archive the agent.
+This guide shows workspace members and administrators how to create an agent in the web console, test its saved settings in a preview, use them as the current settings, and archive the agent.
 
 An agent is a named execution unit inside a workspace. Its name and description are shown only to people and are never passed to the model; the actual runtime definition lives in the **card** (model, tool policy, and capabilities). Every card change creates a new `version`. Binding a `version` to a model connection (`connection_id`) and pinning the runtime, built-in tools, and permission mode gives **saved settings**, listed in the console's **Change history**. The saved settings the agent uses now are its **current settings**. The API calls saved settings an agent release (`release_id`, `agent_release_id`), and `active_release_id` points to the current settings. Behavioral instructions live in the repository's `AGENTS.md` or `CLAUDE.md` and instruction settings ([Instructions and description](/agents/instructions-and-roles), [Permissions](/agents/permissions)).
 
@@ -14,66 +14,22 @@ The local stack web console runs at `http://127.0.0.1:3000/`. Both admins and me
 1. If this is the workspace's first setup, open the one-time setup link (`/bootstrap#setup=…`) issued by your operator to create the first admin and sign in ([First admin and keys](/run-server/self-hosting/users-and-keys)).
 2. Open **Agents** in the left sidebar and click **New agent**.
 3. In **Name**, enter a name, slug, and optional description, choose a **Responsible team**, and click **Next**. The responsible team cannot be empty; a member who is not in any team must ask an admin to add them to a team first.
-4. In **What it does**, select a model connection, model, and response language, then click **Save and test**. Saving creates the first settings without publishing them; try them in **Test**, then click **Publish** to turn it on ([Model connections](/run-server/self-hosting/model-connections)).
+4. In **What it does**, select a model connection, model, and response language, then click **Save and test**. Saving creates the first settings without publishing them; try them in **Test**, then click **Publish** to turn it on ([Model connections](/run-server/self-hosting/model-connections)). If the responsible team has no [managing channel](/members) yet, the publish confirmation asks for a Slack channel, and you cannot publish until one is given. When the workspace has a Slack app installed, type part of a public channel's name to find and pick it; for a private channel, paste its channel ID or channel link (without an installed app, pasting is the only way). The channel is stored on the team, so the next agent of the same team is not asked.
 5. In **Connect channels**, attach a Slack app or click **Do this later**. Leaving this step keeps the agent active.
 
-You can change the managing team or add and remove administrators later on the agent's **Admins** tab. The console's **Change history** shows what changed from the previous settings (allowed repositories, model, tools and MCP, prompt, and settings) along with author and timestamp; credentials show only whether they changed, never their values.
+You can change the managing team or add and remove administrators later on the agent's **Access** tab. **Change history** on the **Settings** tab is where you find what changed, and when, and go back.
 
-## Create and use settings via API [#create-and-deploy-via-api]
+- It lists only settings the agent has used as its current settings. Settings that were saved but never used get no row.
+- Each row shows **Saved at**, the author, and what changed from the row just before it (allowed repositories, model, tools and MCP, prompt, and settings). Credentials show only whether they changed, never their values.
+- A row that is not the current settings has one button, **Go back to these settings**. After you confirm, those settings become the current settings. The button shows only to people with the workspace-wide `agent.manage` permission or to that agent's administrators (users or teams named as administrators, and members of the managing team).
 
-Agent management endpoints accept only web console cookie authentication. Calling them with an API key returns `403`.
+## Save settings and use them as the current settings
 
-### Log in
+Creating an agent, editing its card, changing its managing team, saving settings, using them as the current settings, and archiving are done only on the web console screens. They are not for API keys or scripts (`403`). Every agent requires a managing team with at least one active member; admins pick any team, and other members pick one of their own teams. You can move the managing team to another team, but it can never be cleared ([Permissions](/agents/permissions)).
 
-The login cookie uses the `__Host-` prefix and `Secure`, so curl's cookie jar does not store it over plain HTTP. Extract it from the response header and send it in `Cookie`, together with `X-Requested-With: werft-web` on state-changing requests.
-
-```sh
-read -rs WERFT_PASSWORD
-WERFT_COOKIE=$(curl -sS -o /dev/null -D - "$API/v1/auth/login" \
-  -H 'Content-Type: application/json' -H 'X-Requested-With: werft-web' \
-  -d "$(jq -nc --arg e 'owner@example.test' --arg p "$WERFT_PASSWORD" '{email: $e, password: $p}')" \
-  | sed -n 's/^[Ss]et-[Cc]ookie: \(__Host-werft_session=[^;]*\).*/\1/p')
-```
-
-```bash
-WEB=(-H 'Content-Type: application/json' -H 'X-Requested-With: werft-web' -H "Cookie: $WERFT_COOKIE")
-curl -sS "$API/v1/auth/me" "${WEB[@]}" | jq '{role: .principal.role, workspace: .workspace.slug}'
-```
-
-### Create an agent and card
-
-Every agent requires a managing team with at least one active member. Admins pick any team from `GET /v1/teams`; other members pick one of their own teams from `GET /v1/my-teams` and pass it as `managing_team_id`.
-
-```bash
-TEAM=$(curl -sS "$API/v1/teams" "${WEB[@]}" -d '{"name": "Research"}' | jq -r .team.id)
-agent=$(curl -sS "$API/v1/agents" "${WEB[@]}" -d '{
-  "slug": "research-bot",
-  "name": "Research Bot",
-  "description": "Read repositories and answer questions",
-  "managing_team_id": "'"$TEAM"'",
-  "card": {
-    "model": "claude-sonnet-5",
-    "capabilities": { "mcp": null }
-  }
-}')
-AID=$(echo "$agent" | jq -r .agent.id)
-VID=$(echo "$agent" | jq -r '.versions[0].id')
-echo "$agent" | jq '{slug: .agent.slug, version: .versions[0].version_no, active_release_id: .agent.active_release_id}'
-```
-
-```text
-{
-  "slug": "research-bot",
-  "version": 1,
-  "active_release_id": null
-}
-```
-
-Omitting `connection_id` creates the agent as a draft (`active_release_id: null`). To update the card later, send `card` to `PATCH /v1/agents/{id}`. Updating only `name` or `description` does not create a version; sending `card` or `connection_id` without `activate` saves new settings and uses them as the current settings immediately. You can move the managing team to another team with `PUT /v1/agents/{id}/managing-team`, but it can never be cleared ([Permissions](/agents/permissions)).
-
-| Response | Cause |
+| Refused when | Cause |
 | --- | --- |
-| 400 `BAD_REQUEST` | Missing `managing_team_id` or schema error |
+| 400 `BAD_REQUEST` | Missing managing team |
 | 403 | Team caller does not belong to (`reason_code: team_not_allowed`) |
 | 404 | Unknown team (admin) |
 | 409 `ALREADY_EXISTS` | Duplicate `slug` in the workspace |
@@ -81,62 +37,21 @@ Omitting `connection_id` creates the agent as a draft (`active_release_id: null`
 
 ### Save settings [#create-a-release]
 
-Call `POST /v1/agents/{id}/releases` to bind a `version_id` to a `connection_id` and save the settings. If the card's `model` is not offered by that connection, the API returns `422`. Saved settings pin the matching runtime, all of its built-in tools, and its permission mode (`auto` for Claude models, `default` otherwise).
+Saving binds a card `version` to a model connection. If the card's `model` is not offered by that connection, the settings are not saved (`422`). Saved settings pin the matching runtime, all of its built-in tools, and its permission mode (`auto` for Claude models, `default` otherwise). An agent created without a model connection is a draft (`active_release_id: null`). Updating only the name or description does not create a version; changing the card or connection saves new settings and uses them as the current settings immediately (to test first, see [Test before you publish](#try-it-before-you-publish)).
 
-```bash
-release=$(curl -sS "$API/v1/agents/$AID/releases" "${WEB[@]}" \
-  -d "$(jq -nc --arg v "$VID" '{version_id: $v, connection_id: "fake-messages"}')")
-REL=$(echo "$release" | jq -r .release.id)
-echo "$release" | jq '{id: .release.id, created, tools: .release.effective_tools.tools}'
-```
-
-```text
-{
-  "id": "sha256:…",
-  "created": true,
-  "tools": [
-    "Read",
-    "Write",
-    "Edit",
-    "…"
-  ]
-}
-```
-
-The ID of saved settings is the hash of the card, connection, and pinned runtime settings; repeating the same inputs returns the settings already saved with `created: false`. Their human-readable `label` uses Seoul time (`YYYY-MM-DD_HH:MM:SS`, with `-2`, `-3` suffixes when several are saved in the same second). Saving the same card on a different connection keeps `version_no` unchanged.
+The ID of saved settings is the hash of the card, connection, and pinned runtime settings; saving the same inputs again reuses the settings already saved. Their human-readable `label` uses Seoul time (`YYYY-MM-DD_HH:MM:SS`, with `-2`, `-3` suffixes when several are saved in the same second). Saving the same card on a different connection keeps `version_no` unchanged.
 
 ### Use as the current settings [#activate]
 
-Use saved settings as the current settings with `POST /v1/agents/{id}/activate`. **Use these settings** and **Go back to these settings** in the console's **Change history** call the same API. Pass the agent's current `activation_revision` (`-1` initially) as `expected_revision`. Concurrent updates fail with `409 REVISION_CONFLICT`. Passing the ID of earlier settings goes back to them immediately using the same endpoint.
-
-```bash
-curl -sS "$API/v1/agents/$AID/activate" "${WEB[@]}" \
-  -d "$(jq -nc --arg r "$REL" '{release_id: $r, expected_revision: -1}')" \
-  | jq '{activation_revision, previous_release_id}'
-```
-
-```text
-{
-  "activation_revision": 0,
-  "previous_release_id": null
-}
-```
+Saved settings become the current settings through **Go back to these settings** in the console's **Change history** or **Save** on the detail settings. A concurrent update is refused with `409 REVISION_CONFLICT`. Choosing earlier settings goes back to them immediately in the same way.
 
 Each saved settings entry records `activated_at` (when it last became the current settings) and `deactivated_at` (when other settings replaced it). `deactivated_at` is `null` for the current settings, and both are `null` for settings that have never been used.
 
 ### List and check status
 
-`GET /v1/agents` returns agents newest first (default 50, max 100 per page) and supports `cursor`, `q` (name or slug search), `ids` (comma-separated, up to 100), `connection_id`, and `ownerless=true`. Use `GET /v1/agents/counts` for totals and status buckets.
+`GET /v1/agents` returns agents newest first (default 50, max 100 per page) and supports `cursor`, `q` (name or slug search), `ids` (comma-separated, up to 100), `connection_id`, `ownerless=true`, and `managing_team_id` (only the agents that team manages). Use `GET /v1/agents/counts` for totals and status buckets.
 
-```bash
-curl -sS "$API/v1/agents?limit=50" "${WEB[@]}" | jq -c '.items[] | {slug, status, activation}'
-curl -sS "$API/v1/agents/counts" "${WEB[@]}" | jq -c
-```
-
-```text
-{"slug":"research-bot","status":"active","activation":"active"}
-{"counts":{"all":1,"administered":1,"active":1,"draft":0,"inactive":0,"ownerless":0}}
-```
+The console's **Manage agents** table shows each agent's about text, status, now (sessions in progress and waiting for an answer), managing team, model, release and 30-day cost, with the page's total cost on the last line. The team picker beside the search keeps the agents one team manages. The 30-day cost comes from `GET /v1/usage/agent-costs?ids=` (comma-separated, up to 100). It returns the cost of each agent's sessions and conversation calls since `since` (00:00 UTC 30 days back) as an integer in millionths of a dollar (`cost_micros`). An agent whose usage you cannot read has no item, and the console shows "—". More than 100 ids, or a value that is not an agent id, gives `400`. An API key cannot call it (`403`); only the console login (the cookie session) can.
 
 Check **`activation`**, not `status`, to determine whether people can talk to an agent (a draft still has `status: "active"`).
 
@@ -152,27 +67,15 @@ Treat any unrecognized `activation` value as not switched on.
 
 An agent with no current settings is **unpublished** and visible only to its administrators (individual admins, admin teams, and managing team members) and workspace admins. To test changes privately before publishing:
 
-1. Send `"activate": false` with `POST /v1/agents` or `PATCH /v1/agents/{id}`. Werft saves the settings without making them the current settings (`release.status: "saved"`) and keeps them in the agent's `draft`. Subsequent saves that omit card or connection continue from this `draft`.
-2. Start a [preview session](/sessions/start#preview) with `"preview": true` and the returned `release_id`. Even settings that have never been the current settings can run in preview.
+1. In the console, use **Save and test**. Werft saves the settings without making them the current settings and keeps them in the agent's `draft`. Subsequent saves that omit card or connection continue from this `draft`.
+2. Start a [preview session](/sessions/start#preview) with `"preview": true` and the ID of the saved settings. Even settings that have never been the current settings can run in preview.
 3. Once verified, publish them with [Use as the current settings](#activate). Using the settings held by `draft` clears `draft`; going back to earlier settings leaves `draft` intact.
-
-```bash
-curl -sS "$API/v1/agents/$AID" -X PATCH "${WEB[@]}" -d '{
-  "card": { "model": "claude-sonnet-5", "capabilities": { "mcp": null } },
-  "connection_id": "fake-messages",
-  "activate": false
-}' | jq -c '.release | {status, release_id}'
-```
-
-```text
-{"status":"saved","release_id":"sha256:…"}
-```
 
 ## Bind to a session
 
 `agent_release_id` in `POST /v1/sessions` **identifies the agent**. Regular sessions always start on the agent's current settings even if you pass the ID of older settings; only [preview](#try-it-before-you-publish) sessions pin the settings sent. If the connection of those settings is disabled or its model is no longer on the connection's list, the request returns `409 RELEASE_SPEC_UNAVAILABLE`.
 
-Use `GET /v1/usable-agents` to list agents that can start a session right now along with the ID of their current settings (`active_release_id`) (oldest first, up to 200 per page, paginate with `next_cursor`). Issue an agent API key in the web console or via `POST /v1/api-keys` with `kind: "agent"` ([API keys](/api-keys)). `repository_id` is optional; see [Start without a repository](/sessions/start#without-repository) for what happens when you omit it.
+Use `GET /v1/usable-agents` to list agents that can start a session right now along with the ID of their current settings (`active_release_id`) (oldest first, up to 200 per page, paginate with `next_cursor`). Issue an agent API key in the web console ([API keys](/api-keys)). `repository_id` is optional; see [Start without a repository](/sessions/start#without-repository) for what happens when you omit it.
 
 <Tabs groupId="client" persist items={["SDK", "HTTP API"]}>
 <Tab>
@@ -196,14 +99,12 @@ Permission requests and questions in sessions started with an agent key are answ
 <Tab>
 
 ```bash
-AGENT_KEY=$(curl -sS "$API/v1/api-keys" "${WEB[@]}" \
-  -d "$(jq -nc --arg a "$AID" '{kind: "agent", agent_id: $a, name: "research-bot", scopes: ["sessions:read", "sessions:write"]}')" \
-  | jq -r .secret)
+# AGENT_KEY holds the agent key issued in the console; WERFT_AGENT_RELEASE_ID the release above.
 curl -sS "$API/v1/sessions" \
   -H "Authorization: Bearer $AGENT_KEY" \
   -H 'Content-Type: application/json' \
   -H "Idempotency-Key: $(uuidgen)" \
-  -d "$(jq -nc --arg r "$REL" --arg m 'GATE-SPEC {"id":"agent","steps":[],"final":"hello from research-bot"}' \
+  -d "$(jq -nc --arg r "$WERFT_AGENT_RELEASE_ID" --arg m 'GATE-SPEC {"id":"agent","steps":[],"final":"hello from research-bot"}' \
     '{repository_id: "sample-app", agent_release_id: $r, message: $m}')" \
   | jq '{status, turn_id}'
 ```
@@ -222,22 +123,50 @@ Sending a key outside the workspace (such as `scripts/local.sh key quickstart �
 
 ## Sessions under way follow new current settings from their next turn [#active-release-changes-at-turn-boundaries]
 
-When you save new settings in **Settings** (**Save only and test** only saves them and does not change the current settings), or change the current settings with **Use these settings** or **Go back to these settings** in **Change history**, new sessions use these settings at once, and sessions under way **from their next turn**. Any turn already in progress (including one resuming after waiting for human input) finishes on the settings it started with, and the following turn picks up the new settings (model, connection, built-in tools, response language, and card MCP policy).
+The console changes the current settings in two places:
+
+- **Save** in **Settings** of a published agent. The saved settings become the current settings at once. An agent that is not published yet only saves; use **Save and test** to try those settings.
+- **Go back to these settings** in **Change history**.
+
+When the current settings change, new sessions use them at once, and sessions under way **from their next turn**. Any turn already in progress (including one resuming after waiting for human input) finishes on the settings it started with, and the following turn picks up the new settings (model, connection, built-in tools, response language, and card MCP policy).
+
+To see which turn switched, look at the session chat. Before the first turn on the new settings it shows "The agent's settings changed. The session runs with the new settings from this turn on." If the model changed too, the line ends with `Model: {old model} → {new model}`.
 
 When a session switches settings between turns, its worker restarts and restores conversation history and workspace files from the latest checkpoint (git-ignored files and background processes are not preserved). If the caller explicitly chose a model and the new connection still offers it, that model is preserved. Preview sessions stay pinned to their starting settings and do not follow updates.
 
 If a session cannot apply the new current settings, it keeps running on its previous settings without stopping, sets `agent.release_is_active` to `false`, and records the cause in `agent.release_unapplied_reason` (posting one notice per settings change in Slack threads). Once the blocker is fixed, the session switches to the current settings at the next turn boundary. Common blockers are a different engine, a disabled or missing connection, a model removed from the connection, a runtime version missing from the worker image, an unbound credential, or a queued message whose sender's caller limit conflicts with the new settings.
 
+## Emergency-stop an agent [#emergency-stop]
+
+When an agent misbehaves, stop all of its work at once: channel, DM, web, and API sessions alike. To stop one channel only, use the channel **Emergency stop** on the Slack tab ([Session lifecycle](/sessions/lifecycle)).
+
+This agent's admins and workspace admins can press it. An API key cannot.
+
+1. On the agent's **Settings** tab, under **Danger zone**, press **Emergency stop** on the **Emergency-stop the agent** row.
+2. Enter a reason and stop. The reason is kept in the audit log and shown to people who use this agent (up to 500 characters).
+
+When the agent stops:
+
+- Running turns stop where they are, and sessions take no new input.
+- A session with a checkpoint is paused. A session that needs recovery or has stopped already is left as it is.
+- Pending approvals and questions are cancelled. A later answer to one of them is refused with `409 REQUEST_EXPIRED`.
+- Until it is turned on again, the agent takes no new session or conversation, from Slack channels and routines included.
+- A band under the agent's header shows who stopped it, when, and why.
+- Work already done outside (a push, for example) is not undone.
+
+To turn it on again, press **Turn on** in the band or under **Danger zone**, and enter a reason. The agent takes new sessions and conversations again. A paused session does not go on by itself; someone who can control the session presses **Resume** on the session screen. A session with no checkpoint takes new messages straight away.
+
+This action is console-only and is not for API keys or scripts.
+
+- Stopping an agent that is already stopped returns `409 REVISION_CONFLICT`.
+- Turning on an agent that is not stopped changes nothing.
+- While stopped, a new session gets `409 AGENT_NOT_RUNNABLE`, and input or resume on the agent's sessions gets `403`.
+
 ## Archive an agent
 
 Archive (delete) an agent when it is no longer needed to stop new sessions and disconnect integrations.
 
-1. **Web console**: Open the agent detail page, click **Delete agent**, and confirm.
-2. **HTTP API**: Call `DELETE /v1/agents/{id}` with a web login cookie.
-
-```bash
-curl -sS -X DELETE "$API/v1/agents/$AID" "${WEB[@]}" | jq '{receipt_id}'
-```
+Open the agent detail page, click **Delete agent**, and confirm. This action is console-only and is not for API keys or scripts.
 
 Archiving cannot be undone. Slack bindings and agent API keys are revoked immediately, and every `/v1/agents/{id}` route returns `404`. Past sessions remain readable with `agent.archived: true` (shown with an **Archived** badge in the console), and the `slug` becomes available for a new agent.
 

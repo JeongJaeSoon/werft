@@ -13,6 +13,7 @@ import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
 import { fromDbNow } from "../db-clock.ts";
 import {
   createPostgresSessionReader,
+  createSessionUnitOfWorkWithoutSurface as createPostgresSessionUnitOfWork,
   createPostgresWorkerUnitOfWork,
 } from "../index.ts";
 import * as schema from "../schema.ts";
@@ -31,7 +32,6 @@ import { claimedSession } from "../testing/sessions.ts";
 import { testSessionCatalog } from "../testing/spec-pins.ts";
 import { CUT_OFF_INPUT_LINE } from "./cut-off-input.ts";
 import { CUT_TURN_RETRY_SINCE_KEY } from "./cut-turn-retry-since.ts";
-import { createPostgresSessionUnitOfWork } from "./postgres-unit-of-work.ts";
 
 /**
  * The turn right after one its worker's lost lease cut off is handed the

@@ -190,13 +190,6 @@ config:
     # Sized with api.resources.limits.memory (2 x 2 x this + 512 MiB).
     gitMemoryMb: 1536
   egress:
-    # Read by the egress proxy no more: a worker reaches the worker gateway
-    # and what a workspace allows in the console. Handed one release more,
-    # allowlist to the migrate Job and privateAllowlist to the api, which
-    # carry what they name once into every workspace's allowed addresses
-    # (public and private ones); remove both once carried.
-    allowlist: ""
-    privateAllowlist: ""
     # Read by the egress proxy no more: the credential routes open what the
     # connection, repository and object store settings name. Handed one
     # release more to the api alone, which keeps a connection, repository
@@ -217,12 +210,14 @@ config:
     packagesRedirectAllowlist: ""
 
 api:
+  # A rollout adds one api Pod (up to 15 more database connections) before it
+  # takes one down.
   replicas: 2
   # workspaceEnforce is set in the console now (the setting above); a value
   # set here goes to the migrate Job only, to be named as ignored. Remove it.
-  # The api's preStop sleep (5s) plus SHUTDOWN_DRAIN_MS + SHUTDOWN_CLOSE_MS
-  # (35s + 5s) and 5s to spare.
-  terminationGracePeriodSeconds: 50
+  # The api's preStop sleep (5s) plus SHUTDOWN_FAREWELL_MS + SHUTDOWN_DRAIN_MS +
+  # SHUTDOWN_CLOSE_MS (3s + 35s + 5s) and 7s to spare.
+  terminationGracePeriodSeconds: 55
   # 2 bundle verifications x (git fetch + index-pack) x gitMemoryMb + 512 MiB.
   resources:
     requests: {cpu: 250m, memory: 512Mi}
@@ -258,7 +253,8 @@ api:
   # When this Ingress is in-house and Slack's events enter on a separate
   # internet-facing entrance routing just /v1/slack/events and
   # /v1/slack/interactions, an owner saves that entrance's https base in
-  # Settings > Integrations > Slack; it is not an environment variable.
+  # Settings > Connections & tools > App integrations > Slack; it is not an
+  # environment variable.
   #   extraEnv:
   #     CONSOLE_ORIGIN: https://werft.example.com
   extraEnv: {}
@@ -379,10 +375,11 @@ egressProxy:
 # Off: nothing sends it a person's message yet, and an operator's
 # `conversation-turn` command in the api Pod is the one way a turn starts.
 # It is held as a worker Pod is (egress proxy only, no DNS, no provider key),
-# on the worker Pods' nodes (worker.nodeSelector, worker.tolerations), and
-# needs CONVERSATION_RUNTIME_TOKEN in the Secret. Its turns are queued in one
-# api process's memory, so with api.replicas above 1 an operator's turn is
-# refused from the api Pods the runtime is not asking.
+# on the worker Pods' nodes (worker.nodeSelector, worker.tolerations), under
+# the standard level's runtime (worker.runtimeClassName; never the highest
+# level's), and needs CONVERSATION_RUNTIME_TOKEN in the Secret. Its turns are
+# queued in one api process's memory, so with api.replicas above 1 an
+# operator's turn is refused from the api Pods the runtime is not asking.
 conversationRuntime:
   enabled: false
   # A stopped runtime lets its running turns end, each until its lease (150s)
@@ -465,7 +462,12 @@ cutTurnRetrySince:
 # but a Pod that does not finish within 240 seconds (a slow image pull,
 # Pending, a quota) fails the hook and the release. It takes
 # images.controlHost and upgrade.resources, and the worker's nodeSelector,
-# tolerations and runtimeClassName.
+# tolerations and runtimeClassName. With worker.vm.runtimeClassName set it
+# runs a second time under that one, as a Job of its own. In a worker
+# namespace of its own, a hook Job in the release namespace
+# (templates/isolation-check-targets.yaml) first hands it the Services'
+# addresses in a ConfigMap there; that is the one ConfigMap its Role (get,
+# patch) reaches.
 isolationCheck:
   enabled: true
 
@@ -522,7 +524,11 @@ worker:
     # before this setting is the release namespace. Set a name (the release
     # namespace included) to move: running sessions end where they are and
     # their next workers start here. The Kubernetes upgrade page of the docs
-    # site tells it in full.
+    # site tells it in full. The release namespace's own name keeps a new
+    # install in one namespace, as before this setting: no namespace is
+    # made, and the scheduler Role is in the release namespace: it reads
+    # Secrets and Pod logs there and creates and deletes Secrets, Pods and
+    # PVCs there. The isolation page of the docs site lists the risks.
     name: ""
     # The chart creates the namespace and keeps it on uninstall, workspaces
     # and all. false: it already exists, made by someone allowed to create
@@ -542,9 +548,26 @@ worker:
   nodeSelector: {}
   tolerations: []
   # A RuntimeClass the cluster already has (gVisor's runsc, for one), named
-  # on worker Pods only; the chart does not create it. Empty: the node's
-  # default runtime.
+  # on the worker Pods of the standard level and on the conversation runtime
+  # Pod; the chart does not create it. Empty or only spaces: the node's
+  # default runtime. Quote both names:
+  # unquoted, YAML reads 0 and false as no name and 007 as the name "7".
   runtimeClassName: ""
+  vm:
+    # The RuntimeClass of the highest level (a microVM such as Kata), named
+    # on the worker Pods of that level only; the chart does not create it.
+    # Empty or only spaces: the installation has no highest level, and a
+    # worker that asks for it is not launched. The same name as
+    # runtimeClassName above fails the render.
+    runtimeClassName: ""
+  # true sets hostUsers: false on worker Pods only, so root inside the Pod
+  # maps to an unprivileged user on the node. Needs Kubernetes 1.30 or newer,
+  # a container runtime with user namespace support, and a workspace volume
+  # type that supports idmapped mounts; a worker that cannot get them does
+  # not start. The chart does not check any of it. Off: the Pod spec does not
+  # name hostUsers. Only true or false: any other value, "false" as text
+  # included, fails the render.
+  userNamespace: false
   cpus: 1
   # Requests equal limits on worker pods; sized so a resumed engine holding
   # a transcript at the 512 MiB checkpoint limit stays under half of it.
@@ -555,6 +578,22 @@ worker:
   # How to count and trade them off: the capacity page of the docs site
   # (apps/docs/content/docs/run-server/self-hosting/capacity.mdx).
   memoryMb: 4608
+  # What a worker Pod requests of memoryMb. Empty: all of it, as above. Set
+  # lower, the Pod is Burstable: a node counts only this toward the sessions
+  # it holds, while a worker may still grow to memoryMb, and under node
+  # memory pressure the kubelet evicts workers that use more than they
+  # requested. Raise config.limits.EXECUTION_SLOT_LIMIT to use the room.
+  # At most memoryMb. Measured counts per node: the same capacity page.
+  memoryRequestMb: null
+  # true creates two PriorityClasses and names one on each worker Pod: the
+  # higher on a launch for a person's turn, the lower on background work (a
+  # routine, a bot, an API key or the agent's own work). Under node memory
+  # pressure the kubelet evicts background workers first, and a person's
+  # Pending worker is placed first; neither preempts a running Pod. The
+  # classes are cluster-scoped, so this is off by default: an installer with
+  # namespace permissions alone cannot create them.
+  priorityClasses:
+    enabled: false
   # How long a worker with no input stays up is the owner's, in Settings >
   # Workspace > Execution settings. Read and carried no more: one still set
   # here goes only to the migrate Job, which names it as ignored. Remove it.

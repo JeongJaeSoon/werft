@@ -2,13 +2,13 @@
 // a worker gateway.
 import type { WorkerCapabilities } from "@werft-ai/contracts";
 import type { AcceptSessionInput, WorkerGateway } from "@werft-ai/platform";
-import { eq } from "drizzle-orm";
+import { asc, eq } from "drizzle-orm";
+import { createSessionUnitOfWorkWithoutSurface as createPostgresSessionUnitOfWork } from "../index.ts";
 import type { Database } from "../queries.ts";
-import { sessions, unassignedSessions } from "../schema.ts";
-import { createPostgresSessionUnitOfWork } from "../sessions/postgres-unit-of-work.ts";
+import { events, sessions, unassignedSessions } from "../schema.ts";
 import { type TestWorker, workerOf } from "./gateway.ts";
 import { launchSession } from "./launches.ts";
-import { fixtureRelease, TEST_MODEL } from "./spec-pins.ts";
+import { fixtureRelease, TEST_MODEL, testSessionCatalog } from "./spec-pins.ts";
 
 export type PartitionedSession = {
   sessionId: string;
@@ -16,26 +16,115 @@ export type PartitionedSession = {
   partition: string;
 };
 
-async function firstInput(
+const LIMITS = { storageLimitBytes: 1e15 };
+const SAMPLE_APP = {
+  id: "sample-app",
+  url: "https://example.invalid/app.git",
+  branch: "main",
+};
+
+/**
+ * A catalog whose connection offers `models`, listing the repository a
+ * `queuedSession` names. Its settings generation is past any the database
+ * holds: only a host that has read the settings gives a session up.
+ */
+export function sampleAppCatalog(models: readonly string[]) {
+  return testSessionCatalog({
+    models,
+    repositories: {
+      [SAMPLE_APP.id]: {
+        url: SAMPLE_APP.url,
+        branch: SAMPLE_APP.branch,
+        auth: { kind: "github_app", registered: true },
+      },
+    },
+    settings_generation: Number.MAX_SAFE_INTEGER,
+  });
+}
+
+/**
+ * A session with its first input, on the test model and the sample app;
+ * `input` replaces either or adds what a test needs.
+ */
+export async function queuedSession(
   db: Database,
-  principal: AcceptSessionInput["principal"],
+  input: Pick<AcceptSessionInput, "principal" | "agentReleaseId"> &
+    Partial<AcceptSessionInput>,
 ): Promise<string> {
   const accepted = await createPostgresSessionUnitOfWork(db).acceptInputAtomic({
-    limits: { storageLimitBytes: 1e15 },
-    principal,
+    limits: LIMITS,
     idempotencyKey: crypto.randomUUID(),
     payloadHash: crypto.randomUUID(),
-    agentReleaseId: await fixtureRelease(db),
     model: TEST_MODEL,
-    repository: {
-      id: "sample-app",
-      url: "https://example.invalid/app.git",
-      branch: "main",
-    },
+    repository: SAMPLE_APP,
     message: "first input",
+    ...input,
   });
   if (accepted.outcome !== "accepted") throw new Error(accepted.outcome);
   return accepted.response.session_id;
+}
+
+/** Another input to the session from `principal`, accepted. */
+export async function sendInput(
+  db: Database,
+  principal: AcceptSessionInput["principal"],
+  sessionId: string,
+  message: string,
+): Promise<void> {
+  const appended = await createPostgresSessionUnitOfWork(db).appendInputAtomic({
+    principal,
+    sessionId,
+    idempotencyKey: crypto.randomUUID(),
+    payloadHash: crypto.randomUUID(),
+    message,
+    limits: LIMITS,
+  });
+  if (appended.outcome !== "accepted") throw new Error(appended.outcome);
+}
+
+const firstInput = async (
+  db: Database,
+  principal: AcceptSessionInput["principal"],
+) => queuedSession(db, { principal, agentReleaseId: await fixtureRelease(db) });
+
+/** A launch of the session claimed through `gateway`, and its worker. */
+export async function claimLaunch(
+  db: Database,
+  gateway: WorkerGateway,
+  sessionId: string,
+  capabilities?: WorkerCapabilities,
+) {
+  const { executionId, generation, nonce } = await launchSession(db, {
+    sessionId,
+  });
+  const claimed = await gateway.bootstrapClaim(
+    { kind: "bootstrap" },
+    {
+      execution_id: executionId,
+      execution_generation: generation,
+      credential: { kind: "launch_nonce", nonce },
+      ...(capabilities === undefined ? {} : { capabilities }),
+    },
+  );
+  return { claimed, worker: workerOf(claimed, executionId) };
+}
+
+/**
+ * The payload of each `agent_release_changed` event of the session, oldest
+ * first, with the attempt the move sent away.
+ */
+export async function releaseMoves(db: Database, sessionId: string) {
+  const rows = await db
+    .select({ payload: events.payload, attemptId: events.attemptId })
+    .from(events)
+    .where(eq(events.sessionId, sessionId))
+    .orderBy(asc(events.id));
+  return rows
+    .map(({ payload, attemptId }) => ({
+      payload: payload as Record<string, unknown>,
+      attemptId,
+    }))
+    .filter(({ payload }) => payload.subtype === "agent_release_changed");
 }
 
 /**
@@ -99,19 +188,11 @@ export async function sessionClaim(
 > {
   const sessionId = await firstInput(db, principal);
   await claim.before?.(sessionId);
-  const { executionId, generation, nonce } = await launchSession(db, {
+  const { claimed, worker } = await claimLaunch(
+    db,
+    gateway,
     sessionId,
-  });
-  const claimed = await gateway.bootstrapClaim(
-    { kind: "bootstrap" },
-    {
-      execution_id: executionId,
-      execution_generation: generation,
-      credential: { kind: "launch_nonce", nonce },
-      ...(claim.capabilities === undefined
-        ? {}
-        : { capabilities: claim.capabilities }),
-    },
+    claim.capabilities,
   );
-  return { sessionId, claimed, ...workerOf(claimed, executionId) };
+  return { sessionId, claimed, ...worker };
 }

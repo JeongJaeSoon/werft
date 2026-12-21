@@ -16,8 +16,7 @@ import {
   audienceLimited,
   emergencyStopperName,
   managingTeamName,
-  ownerlessNow,
-} from "../agents/agents.ts";
+} from "../agents/index.ts";
 import { findPgError, UUID } from "../control-shared.ts";
 import { DB_NOW } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
@@ -39,6 +38,7 @@ import {
   liveAdminTeam,
   liveAdminTeamMember,
   liveMember,
+  ownerlessNow,
 } from "./administers.ts";
 import {
   emptiedByTrigger,

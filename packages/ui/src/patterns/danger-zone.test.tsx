@@ -24,6 +24,10 @@ describe("DangerZone", () => {
     expect(heading.className).toContain("text-destructive");
     const list = region.querySelector("ul");
     expect(list?.className).toContain("border-destructive");
+    // 64 above the zone, less the gap a flex parent already adds.
+    expect(region.className).toContain(
+      "mt-[calc(var(--werft-space-16)-var(--werft-stack-gap,0px))]",
+    );
     expect(list?.children[0]?.getAttribute("data-slot")).toBe(
       "danger-zone-row",
     );
@@ -96,7 +100,11 @@ describe("DangerZone", () => {
     );
     const region = getByRole("region", { name: "위험 구역" });
     expect(region.getAttribute("tabindex")).toBe("-1");
-    expect(region.className.split(" ")).toEqual(["scroll-mt-4", "gap-8"]);
+    expect(region.className.split(" ")).toEqual([
+      "mt-[calc(var(--werft-space-16)-var(--werft-stack-gap,0px))]",
+      "scroll-mt-4",
+      "gap-8",
+    ]);
     const heading = getByRole("heading", { name: "위험 구역" });
     const inner = heading.parentElement as HTMLElement;
     expect(inner.parentElement === region).toBe(true);
@@ -104,7 +112,7 @@ describe("DangerZone", () => {
     for (const name of [
       "flex",
       "flex-col",
-      "gap-3",
+      "gap-4",
       "[--werft-row-padding-x:var(--werft-space-4)]",
     ]) {
       expect(inner.className.split(" ")).toContain(name);
@@ -163,7 +171,7 @@ describe("DangerZone", () => {
     expect(row === null).toBe(false);
   });
 
-  test("행 제목은 빨간 글씨, 설명은 흐린 글씨다", () => {
+  test("행 제목은 보통 글씨, 설명은 흐린 글씨다", () => {
     const { getByText } = render(
       <DangerZone title="위험 구역">
         <DangerZoneRow
@@ -175,15 +183,13 @@ describe("DangerZone", () => {
       </DangerZone>,
     );
     const title = getByText("팀 삭제");
-    expect(title.className.split(" ")).toContain("text-destructive");
+    expect(title.className.split(" ")).not.toContain("text-destructive");
     const description = getByText("되돌릴 수 없습니다.");
     expect(description.className).not.toContain("text-destructive");
-    expect(description.className.split(" ")).toContain(
-      "text-subtle-foreground",
-    );
+    expect(description.className.split(" ")).toContain("text-muted-foreground");
   });
 
-  test("행의 버튼은 빨간 바탕에 흰 글씨이고 누르면 행이 아니라 호출한 쪽이 확인을 연다", async () => {
+  test("행의 버튼은 빨간 글과 옅은 빨강 테두리이고 누르면 행이 아니라 호출한 쪽이 확인을 연다", async () => {
     const user = await setupUser();
     let opened = 0;
     const { getByRole } = render(
@@ -203,10 +209,10 @@ describe("DangerZone", () => {
     const button = getByRole("button", { name: "리뷰용 App 삭제" });
     expect(button.textContent).toBe("삭제");
     const classes = button.className.split(" ");
-    expect(classes).toContain("bg-destructive-solid");
-    expect(classes).toContain("text-destructive-foreground");
-    expect(classes).not.toContain("bg-card");
-    expect(classes).not.toContain("text-destructive");
+    expect(classes).toContain("text-destructive");
+    expect(classes).toContain("border-[var(--werft-tone-danger-border)]");
+    expect(classes).not.toContain("bg-destructive-solid");
+    expect(classes).not.toContain("text-destructive-foreground");
     // A RowAction: 28px, width from the label down to the 48px floor.
     expect(button.getAttribute("data-size")).toBe("sm");
     expect(button.className).toContain(

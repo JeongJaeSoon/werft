@@ -11,6 +11,10 @@ ui_pack=true
 site=true
 quickstart=true
 docs_only=false
+# A pull request of code and docs pages together: docs-checks runs the tests
+# that read the pages (unit-part.ts docs --pages), which no domain or unit part
+# selected by the code paths alone reaches.
+docs_pages=false
 helm=true
 k8s=true
 domains=$all_domains
@@ -57,7 +61,7 @@ is_k8s_path() {
   case "$1" in
     deploy/* | packages/adapters/execution/* | apps/control-host/src/scheduler/* | \
       packages/platform/src/scheduler/* | packages/platform/src/testing/execution-backend-contract.ts | \
-      packages/testkit/src/local-github* | packages/testkit/src/fake-messages-main.ts | \
+      packages/testkit/src/fakes/github-main.ts | packages/testkit/src/fake-messages-main.ts | \
       packages/testkit/src/fake-anthropic.ts | packages/testkit/src/scripted-messages.ts | \
       packages/testkit/src/request-log.ts | packages/testkit/src/fake-latency.ts | \
       packages/testkit/src/fake-bucket.ts | \
@@ -106,6 +110,7 @@ is_helm_path() {
     deploy/helm/* | scripts/fetch-pinned.ts | .github/scripts/chart-* | \
       packages/runtime-core/src/image-runtime.ts | packages/runtime-core/src/checkpoint-manifest.ts | \
       packages/runtime-core/src/commit-attribution.ts | \
+      packages/adapters/execution/kubernetes/src/testing/runtime-class-names.ts | \
       apps/control-host/src/api/shutdown.ts | apps/control-host/src/api/deadline.ts | \
       infra/localstack/init/* | deploy/kind/deps.yaml) return 0 ;;
     *) return 1 ;;
@@ -132,7 +137,7 @@ is_publish_path() {
       packages/adapters/runtimes/registry/* | packages/runtime-core/src/image-runtime.ts | \
       apps/worker/src/image-runtime.ts | apps/worker/git-hooks/* | \
       THIRD_PARTY_NOTICES.md | scripts/third-party-notices.ts | scripts/image-packages.ts | \
-      packages/testkit/src/seed-credentials-main.ts | packages/testkit/src/fake-github.ts | \
+      packages/testkit/src/seed-credentials-main.ts | packages/testkit/src/fakes/github.ts | \
       packages/testkit/src/git-http.ts | apps/control-host/src/cli/settings.ts | \
       tests/e2e/owner-cookie.ts | tests/e2e/client.ts | tests/fixtures/settings/*-model.json) return 0 ;;
     *) return 1 ;;
@@ -207,6 +212,7 @@ if [ -n "$base" ]; then
     : >"$code_paths"
     docs_only=true
     guide=false
+    docs_content=false
     site=false
     # The web console: nothing else imports it, and the only test that reads
     # its files needs no service, so `check` covers it.
@@ -220,9 +226,13 @@ if [ -n "$base" ]; then
     ui_pack_path=false
     while IFS= read -r -d '' path; do
       count=$((count + 1))
-      is_doc_path "$path" || docs_only=false
+      # A pull request that only edits CHANGELOG.md takes the docs-only plan; a
+      # main push keeps the full plan, since a new release heading starts one.
+      if ! is_doc_path "$path" && ! { [ "$event" = pull_request ] && [ "$path" = CHANGELOG.md ]; }; then
+        docs_only=false
+      fi
       case "$path" in
-        apps/docs/content/*) site=true ;;
+        apps/docs/content/*) site=true docs_content=true ;;
       esac
       case "$path" in
         docs/quickstart.md | apps/docs/content/docs/reference/api-guide.mdx) guide=true ;;
@@ -241,6 +251,11 @@ if [ -n "$base" ]; then
         k8s_path=true
       fi
     done <"$paths"
+    # A main push runs every domain, which holds the page tests; only a pull
+    # request's narrowed plan can leave them out.
+    if [ "$event" = pull_request ] && [ "$docs_only" = false ] && [ "$docs_content" = true ]; then
+      docs_pages=true
+    fi
     if [ "$count" -eq 0 ]; then
       docs_only=false
       site=true
@@ -287,19 +302,25 @@ if [ -n "$base" ]; then
         helm=$helm_path
         ui_pack=$ui_pack_path
       fi
-      # A pull request runs the integration domains its changed paths reach,
-      # and e2e and the guides only where a path can change what they run;
-      # contracts, migrations, CI files, dependencies and anything unsorted run
-      # everything (integration-jobs.ts select). ci.yml alone sets PLAN_DOMAINS:
-      # images.yml plans without bun and reads neither.
+      # A pull request runs the integration domains that hold a test file its
+      # changed paths reach (select-observe.ts select), none when no domain
+      # does, and e2e and the guides only where a path can change what they
+      # run; CI files, dependencies and anything unsorted run everything.
+      # Should that selection fail, the declared rules choose instead, as they
+      # did before it (integration-jobs.ts select). ci.yml alone sets
+      # PLAN_DOMAINS: images.yml plans without bun and reads neither.
       # A main push keeps every domain, and only names the ones a pull request
       # with this diff would run (`selected`): ci-reuse.sh holds the PR run's
       # recorded domains to that.
       if [ "${PLAN_DOMAINS:-}" = true ]; then
-        # A push whose selection fails names none and keeps reuse as it was.
-        if ! selection=$(bun "$(dirname "${BASH_SOURCE[0]}")/integration-jobs.ts" select "$code_paths"); then
-          [ "$event" = push ] || exit 1
-          selection=
+        scripts=$(dirname "${BASH_SOURCE[0]}")
+        if ! selection=$(bun "$scripts/select-observe.ts" select "$code_paths"); then
+          echo "::warning::select-observe.ts select failed; the declared rules choose the integration domains (integration-jobs.ts select)"
+          # A push whose selection fails names none and keeps reuse as it was.
+          if ! selection=$(bun "$scripts/integration-jobs.ts" select "$code_paths"); then
+            [ "$event" = push ] || exit 1
+            selection=
+          fi
         fi
         if [ "$event" = pull_request ]; then
           domains=$(sed -n 's/^domains=//p' <<<"$selection")
@@ -307,10 +328,12 @@ if [ -n "$base" ]; then
           case "$product" in
             true) ;;
             false) quickstart=$guide ;;
-            *) echo "::error::integration-jobs.ts select gave no product value" >&2; exit 1 ;;
+            *) echo "::error::the domain selection gave no product value" >&2; exit 1 ;;
           esac
         else
           selected=$(sed -n 's/^domains=//p' <<<"$selection")
+          # No domain to narrow to: reuse judges every domain.
+          [ "$selected" != '[]' ] || selected=
         fi
       fi
     fi
@@ -328,7 +351,7 @@ fi
 # commit whose push run passed: a cancelled, failed or unfinished run, or none
 # (a commit another push carried), proves nothing. A dropped commit's own PR
 # run may have left out integration domains, e2e and the guides by its paths
-# (integration-jobs.ts select), so a dropped change outside the prose list
+# (select-observe.ts select), so a dropped change outside the prose list
 # plans every suite as well.
 # `dropped` names that commit, or is `unknown` when it cannot be read within
 # PLAN_DROPPED_SECONDS (the plan job has three minutes), and then every one of
@@ -416,10 +439,11 @@ printf '%s\n' \
   "site=$site" \
   "quickstart=$quickstart" \
   "docs_only=$docs_only" \
+  "docs_pages=$docs_pages" \
   "helm=$helm" \
   "k8s=$k8s" \
   "domains=$domains" \
   "base=$diff_base" \
   "dropped=$dropped" \
   "selected=$selected" >>"${GITHUB_OUTPUT:?}"
-echo "CI plan: files=$count docs_only=$docs_only tests=$tests product=$product ui_pack=$ui_pack site=$site quickstart=$quickstart helm=$helm k8s=$k8s domains=$domains selected=${selected:--}"
+echo "CI plan: files=$count docs_only=$docs_only docs_pages=$docs_pages tests=$tests product=$product ui_pack=$ui_pack site=$site quickstart=$quickstart helm=$helm k8s=$k8s domains=$domains selected=${selected:--}"

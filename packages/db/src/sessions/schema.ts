@@ -485,6 +485,10 @@ export const sessions = pgTable(
       .where(
         sql`${table.admissionState} = 'paused' AND ${table.pauseReason} = 'awaiting_input'`,
       ),
+    // A session detail's forks; almost every session was forked from none.
+    index("sessions_forked_from_idx")
+      .on(table.forkedFromSessionId)
+      .where(sql`${table.forkedFromSessionId} IS NOT NULL`),
     // The reconciler's sweep for waits that ended with no write.
     index("sessions_input_announced_idx")
       .on(table.id)
@@ -835,6 +839,13 @@ export const events = pgTable(
       .where(
         sql`${table.type} = 'result' AND (${table.neutral} ->> 'after_turn') IS NOT NULL`,
       ),
+    // The wakeup notices a worker writes, a few per attempt, which every
+    // session list reads (session-wakeups.ts, whose filter must match).
+    index("events_wakeup_idx")
+      .on(table.sessionId, table.attemptId, table.id)
+      .where(
+        sql`${table.type} = 'system' AND (${table.payload} ->> 'subtype') IN ('wakeup_set', 'wakeup_dropped', 'wakeup_fired')`,
+      ),
   ],
 );
 
@@ -1033,7 +1044,7 @@ export const neutralFieldProgress = pgTable(
  * tool_calls summed per UTC day of created_at and tool name, once for each
  * scope a usage read can ask for, so a read touches days × tools rows
  * whatever the volume. A session's calls count under scope_key '' (the
- * installation), `user:<user_id>:<owner_id>` and `api_key:<key_id>:<owner_id>`
+ * installation) and `user:<user_id>:<owner_id>`
  * for whoever started it, each once with agent_key '' and once more with its
  * agent's id. `hist` counts timed calls per duration bucket
  * (`tool_ms_bucket`), the only way to a median across rows.

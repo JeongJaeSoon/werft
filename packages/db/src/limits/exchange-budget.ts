@@ -1,10 +1,13 @@
 import {
+  BUDGET_ACCOUNT_NOTICE,
   BUDGET_ACCOUNT_REFUSED_EVENT_CODE,
   BUDGET_OWNER_KIND_VALUES,
+  type BudgetAccountKind,
   type BudgetOwnerKind,
   costUsdSchema,
   INSTALLATION_HOSTS_PENDING_EVENT_CODE,
   type InstallationHostsHeldReason,
+  inBudgetTimeZone,
   SESSION_REFUSED_LIMIT_VALUES,
   type SessionRefusedLimit,
   SLACK_NOTICE_MESSAGES,
@@ -12,6 +15,7 @@ import {
 } from "@werft-ai/contracts";
 import {
   type BudgetChoice,
+  type BudgetOwner,
   type BudgetRoot,
   budgetRootOfTurn,
   chooseBudgetAccount,
@@ -29,28 +33,28 @@ import { dbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import {
   agentReleases,
-  agents,
   budgetAccounts,
   budgetReservations,
   events,
-  memberTeams,
   providerExchanges,
   sessions,
   turns,
 } from "../schema.ts";
-import { recordEvent } from "../sessions/session-events.ts";
+import { recordEvent } from "../sessions/index.ts";
+import { budgetTimeZoneNow } from "./budget-month.ts";
 
 /**
  * The running turn a provider call of this attempt serves (its public
- * turn_id, for the log of a refusal), and the budget account it is held on: chosen by
- * the root of the turn the attempt is running, the team being the agent's
- * managing team while it is not archived. A call between turns continues
- * the turn this attempt ended last (a background task of it ended, and the
- * engine answers), so it is charged as that turn; the public turn_id stays
- * null, as no turn is running. A call no turn of the attempt serves (a title
- * call, or one before its first turn ended) is the session's, charged as the
- * session's first turn, the one that created it. Undefined, the call is held
- * on the session's limit alone, as before accounts: a session with no
+ * turn_id, for the log of a refusal), and the budget account it is held on:
+ * the account of the session's agent, with the root of the turn the attempt
+ * is running. A session with no agent has no account: its calls are kept
+ * with none, and the agent's own work is refused. A call between turns
+ * continues the turn this attempt ended last (a background task of it ended,
+ * and the engine answers), so it is charged as that turn; the public turn_id
+ * stays null, as no turn is running. A call no turn of the attempt serves (a
+ * title call, or one before its first turn ended) is the session's, charged as
+ * the session's first turn, the one that created it. Undefined, the call is
+ * held on the session's limit alone, as before accounts: a session with no
  * workspace, more than one running turn, or a turn whose requester says
  * nothing budgetRootOfTurn can read. An exchange already
  * opened keeps the account its first open chose, whichever turn runs now.
@@ -77,7 +81,7 @@ export async function budgetChoiceOfCall(
       storedRootKind: sql<BudgetChoice["rootKind"] | null>`(
         SELECT ${budgetReservations.rootKind} FROM ${budgetReservations}
         WHERE ${budgetReservations.callId} = ${id})`,
-      storedOwnerKind: sql<"user" | "team" | null>`(
+      storedOwnerKind: sql<BudgetAccountKind | null>`(
         SELECT ${budgetAccounts.ownerKind} FROM ${budgetReservations}
         JOIN ${budgetAccounts} ON ${budgetAccounts.id} = ${budgetReservations.accountId}
         WHERE ${budgetReservations.callId} = ${id})`,
@@ -95,9 +99,7 @@ export async function budgetChoiceOfCall(
       ...firstTurnColumns(call.sessionId),
       ...lastEndedTurnColumns(call.sessionId, call.attemptId),
       workspaceId: sessions.workspaceId,
-      teamId: sql<
-        string | null
-      >`CASE WHEN ${memberTeams.archivedAt} IS NULL THEN ${memberTeams.id} END`,
+      agentId: agentReleases.agentId,
     })
     .from(sessions)
     .leftJoin(
@@ -109,8 +111,6 @@ export async function budgetChoiceOfCall(
       ),
     )
     .leftJoin(agentReleases, eq(agentReleases.id, sessions.agentReleaseId))
-    .leftJoin(agents, eq(agents.id, agentReleases.agentId))
-    .leftJoin(memberTeams, eq(memberTeams.id, agents.managingTeamId))
     .where(eq(sessions.id, call.sessionId))
     .limit(2);
   const [first] = rows;
@@ -120,20 +120,14 @@ export async function budgetChoiceOfCall(
   const turnId =
     running.length === 1 && turn !== undefined ? String(turn.sequence) : null;
   if (first.storedRootKind !== null) {
-    const ownerId = first.storedOwnerId;
-    const owner =
-      ownerId === null
-        ? null
-        : first.storedOwnerKind === "user"
-          ? { kind: "user" as const, userId: ownerId }
-          : { kind: "team" as const, teamId: ownerId };
+    const owner = storedOwner(first.storedOwnerKind, first.storedOwnerId);
     return { choice: { rootKind: first.storedRootKind, owner }, turnId };
   }
   // Opened on the session's limit alone: so its replays are too.
   if (first.opened) return { choice: undefined, turnId };
   if (first.workspaceId === null) return { choice: undefined, turnId };
   const ofRoot = (root: BudgetRoot | null) =>
-    root === null ? undefined : chooseBudgetAccount(root, first.teamId);
+    root === null ? undefined : chooseBudgetAccount(root, first.agentId);
   if (call.title !== true && running.length === 0 && first.lastEnded) {
     return {
       choice: ofRoot(
@@ -162,6 +156,25 @@ export async function budgetChoiceOfCall(
     return { choice: undefined, turnId: null };
   }
   return { choice: ofRoot(budgetRootOfTurn(turn)), turnId };
+}
+
+// The account a reservation already made is held on, whichever kind it was
+// made on: a replay compares it, and nothing new is held there. A kind this
+// image does not know is refused, never read as another owner's account.
+function storedOwner(
+  kind: BudgetAccountKind | null,
+  id: string | null,
+): BudgetOwner | null {
+  if (kind === null || id === null) return null;
+  switch (kind) {
+    case "user":
+      return { kind, userId: id };
+    case "team":
+      return { kind, teamId: id };
+    case "agent":
+      return { kind, agentId: id };
+  }
+  throw new Error(`budget account of unknown owner kind: ${String(kind)}`);
 }
 
 // The requester of the session's first turn: who created it.
@@ -200,8 +213,8 @@ function lastEndedTurnColumns(sessionId: string, attemptId: string) {
  * that turn has ended since. The session's attention reads it, and so does
  * the turn's Slack notice (unansweredTurns). Written once per turn, or, for
  * calls no turn serves, once per attempt since the session's last completed
- * turn: the engine retrying the refused call adds nothing. The agent's own work with no team to charge is the
- * team's.
+ * turn: the engine retrying the refused call adds nothing. The agent's own
+ * work with no account to charge reads as the agent's.
  */
 export async function recordBudgetAccountRefusal(
   db: Database,
@@ -214,16 +227,22 @@ export async function recordBudgetAccountRefusal(
     reserveCostUsd?: number;
   },
 ): Promise<"recorded" | "recorded_before" | "no_session"> {
-  const owner = input.owner ?? "team";
+  const owner = input.owner ?? "agent";
   const reserve = input.reserveCostUsd;
+  // The month the refusal lifts at is the one under way, cut in this zone.
+  const { timeZone, liftsOn } = await budgetTimeZoneNow(db);
   return recordRefusalEvent(db, input, budgetAccountRefusalEvent(), {
     message:
       reserve === undefined
-        ? SLACK_NOTICE_MESSAGES.en[
-            owner === "user" ? "budgetAccountUser" : "budgetAccountTeam"
-          ]
+        ? inBudgetTimeZone(
+            SLACK_NOTICE_MESSAGES.en[BUDGET_ACCOUNT_NOTICE[owner]],
+            timeZone,
+            liftsOn,
+          )
         : slackNoticeText("en", { message: "budgetReserve", cost: reserve }),
     budget_owner: owner,
+    budget_time_zone: timeZone,
+    budget_lifts_on: liftsOn,
     // A decimal string, as the API carries money; an older image reads past it.
     ...(reserve === undefined ? {} : { reserve_cost_usd: reserve.toFixed(6) }),
   });
@@ -402,11 +421,17 @@ export async function budgetAccountRefused(
 ): Promise<{
   owner: BudgetOwnerKind;
   reserveCostUsd: number | null;
+  /** Null for a refusal an older image kept: it lifts in UTC. */
+  timeZone: string | null;
+  /** The day it lifts on in `timeZone`; null as the zone is. */
+  liftsOn: string | null;
 } | null> {
   const [row] = await tx
     .select({
       owner: sql<string | null>`${events.payload}->>'budget_owner'`,
       reserveCost: sql<string | null>`${events.payload}->>'reserve_cost_usd'`,
+      timeZone: sql<string | null>`${events.payload}->>'budget_time_zone'`,
+      liftsOn: sql<string | null>`${events.payload}->>'budget_lifts_on'`,
     })
     .from(events)
     .where(
@@ -423,6 +448,8 @@ export async function budgetAccountRefused(
     ? {
         owner: owner as BudgetOwnerKind,
         reserveCostUsd: reserveCostOf(row?.reserveCost ?? null),
+        timeZone: row?.timeZone ?? null,
+        liftsOn: row?.liftsOn ?? null,
       }
     : null;
 }

@@ -629,7 +629,8 @@ function ModelsDialog({
             ) : null}
           </>
         ) : null}
-        <div className="flex max-h-72 flex-col gap-2 overflow-y-auto">
+        {/* -m-1 p-1 keeps the checkboxes' focus ring (4px out) from being cut by the scroll box. */}
+        <div className="-m-1 flex max-h-72 flex-col gap-2 overflow-y-auto p-1">
           {discovery.isSuccess && !discovery.isFetching
             ? listed.map((model) => (
                 <ModelChoice

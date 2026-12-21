@@ -14,8 +14,10 @@ import { createPortal } from "react-dom";
 const SHOWN_MS = 4000;
 // An error is read, then acted on: it stays longer than a confirmation.
 const ERROR_SHOWN_MS = 8000;
+// Below md it stands over the phone's tab line, with the gap it keeps above
+// the screen's edge from md.
 const PLACE =
-  "pointer-events-none fixed inset-x-4 bottom-4 z-[60] flex justify-center sm:inset-x-auto sm:right-6 sm:bottom-6";
+  "pointer-events-none fixed inset-x-4 bottom-(--toast-bottom) z-[60] flex justify-center [--toast-bottom:calc(var(--werft-layout-mobile-tabbar-height)+var(--werft-space-4))] sm:inset-x-auto sm:right-6 md:[--toast-bottom:var(--werft-space-6)]";
 
 export type NotifyOptions = {
   /** Only shown, when a live region on the page already says the same. */
@@ -171,7 +173,7 @@ function Toast({
     ref: setRegion,
     style:
       liftPx > 0
-        ? { bottom: `calc(1.5rem + ${liftPx}px + 0.5rem)` }
+        ? { bottom: `calc(var(--toast-bottom) + ${liftPx}px + 0.5rem)` }
         : undefined,
   };
   // The region exists empty first: a live region inserted with its text

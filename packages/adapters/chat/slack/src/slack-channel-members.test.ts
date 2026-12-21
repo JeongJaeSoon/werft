@@ -1,13 +1,15 @@
 import { describe, expect, test } from "bun:test";
-import { SLACK_MEMBER_CACHE_TTL_MS } from "@werft-ai/contracts";
+import {
+  SLACK_MEMBER_CACHE_TTL_MS,
+  type SlackEventAgent,
+} from "@werft-ai/contracts";
 import {
   anyApprover,
   type ChannelMemberStore,
   type RequestPlace,
-  type SlackEventAgent,
   type SurfaceInboundClaim,
 } from "@werft-ai/platform";
-import { createFakeSlackWebApi } from "@werft-ai/testkit/fake-slack-api";
+import { createFakeSlackWebApi } from "@werft-ai/testkit/fakes/slack";
 import {
   createSlackChannelMembers,
   createSlackMemberCacheInvalidator,

@@ -14,14 +14,16 @@ import {
   type ForkedCheckpoint,
   forkSessionId,
   type SessionCatalog,
+  type SessionViewer,
   type WorkerGateway,
 } from "@werft-ai/platform";
 import { testCaller } from "@werft-ai/testkit/callers";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { createPostgresCheckpointStore } from "../checkpoints/checkpoint-store.ts";
 import {
+  createPostgresSessionReader,
   createPostgresSessionUnitOfWork,
   createSessionUnitOfWorkWithoutSurface,
 } from "../index.ts";
@@ -29,15 +31,23 @@ import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import {
   attempts,
+  channelContexts,
   checkpointOutputs,
   checkpoints,
+  conversations,
+  deletedSources,
+  sessionCleanups,
   sessionForks,
   sessionLinks,
+  sessionShares,
   sessions,
   turns,
   users,
+  workspaces,
 } from "../schema.ts";
 import { commitCheckpoint } from "../testing/checkpoints.ts";
+import { fixtureAgent } from "../testing/fixture-agent.ts";
+import { fixtureTeam } from "../testing/fixture-team.ts";
 import { testWorkerGateway, workerOf } from "../testing/gateway.ts";
 import { launchSession } from "../testing/launches.ts";
 import { person } from "../testing/people.ts";
@@ -1056,5 +1066,275 @@ describe("opening a fork's session for a reserved thread link", () => {
 
     expect(await sessionCount()).toBe(before);
     expect((await forkRow(fork.id)).status).toBe("copied");
+  });
+});
+
+describe("a session detail's forks", () => {
+  const viewerOf = (caller: typeof ASKER): SessionViewer => ({
+    userId: caller.actor.userId,
+    apiKeyId: null,
+  });
+
+  beforeEach(async () => {
+    await commitSource(0);
+  });
+
+  /** A fork of the source, asked for by ASKER, copied and opened. */
+  async function openedFork(): Promise<string> {
+    const made = await requested(randomUUID());
+    if (made.outcome !== "requested") throw new Error(made.outcome);
+    await forks.recordCopy(made.fork.id, {
+      status: "copied",
+      checkpoint: copiedCheckpoint(made.fork.id),
+    });
+    const opened = await createPostgresSessionUnitOfWork(db).acceptInputAtomic(
+      await openInput(made.fork.id),
+    );
+    expect(opened.outcome).toBe("accepted");
+    return made.fork.id;
+  }
+
+  async function linksOf(sessionId: string, viewer?: SessionViewer) {
+    const detail = await createPostgresSessionReader(db).getSession(
+      OWNER.ownerId,
+      sessionId,
+      viewer,
+    );
+    return { forked_from: detail?.forked_from, forks: detail?.forks };
+  }
+
+  async function rowOf(id: string) {
+    const [row] = await db
+      .select({ title: sessions.title, createdAt: sessions.createdAt })
+      .from(sessions)
+      .where(eq(sessions.id, id));
+    if (row === undefined) throw new Error(`no session ${id}`);
+    return { title: row.title, created_at: row.createdAt.toISOString() };
+  }
+
+  /** Moves the session into a workspace of its own and shares it as `scope`. */
+  async function sharedAs(
+    sessionId: string,
+    scope: "private" | "private_channel",
+  ) {
+    const workspaceId = randomUUID();
+    await db
+      .insert(workspaces)
+      .values({ id: workspaceId, slug: `ws-${workspaceId}`, name: "ws" });
+    await db
+      .update(sessions)
+      .set({ workspaceId })
+      .where(eq(sessions.id, sessionId));
+    await db
+      .insert(sessionShares)
+      .values({ sessionId, ownerId: OWNER.ownerId, workspaceId, scope });
+    return workspaceId;
+  }
+
+  test("lists the forks the viewer may read, newest first, and neither lists nor counts one they may not", async () => {
+    const shared = await openedFork();
+    const mine = await openedFork();
+    await sharedAs(mine, "private");
+    await db
+      .update(sessions)
+      .set({ createdAt: new Date(Date.now() - 60_000) })
+      .where(eq(sessions.id, shared));
+
+    expect(await linksOf(source, viewerOf(OTHER))).toEqual({
+      forked_from: null,
+      forks: [
+        {
+          id: shared,
+          title: null,
+          status: "queued",
+          created_at: (await rowOf(shared)).created_at,
+          revision: 0,
+        },
+      ],
+    });
+    expect(
+      (await linksOf(source, viewerOf(ASKER))).forks?.map((fork) => fork.id),
+    ).toEqual([mine, shared]);
+  });
+
+  test("a fork reads the session it came from, and only its checkpoint once the viewer may not read that session", async () => {
+    const fork = await openedFork();
+
+    expect(await linksOf(fork, viewerOf(OTHER))).toEqual({
+      forked_from: {
+        session_id: source,
+        title: (await rowOf(source)).title,
+        revision: 0,
+        readable: true,
+      },
+      forks: [],
+    });
+    // Its creator is no person: nobody reads it now.
+    await sharedAs(source, "private");
+    expect(await linksOf(fork, viewerOf(OTHER))).toEqual({
+      forked_from: {
+        session_id: null,
+        title: null,
+        revision: 0,
+        readable: false,
+      },
+      forks: [],
+    });
+  });
+
+  test("a fork in a private channel is listed only for a viewer the policy found a member of that channel", async () => {
+    const fork = await openedFork();
+    const workspaceId = await sharedAs(fork, "private_channel");
+    const agentId = await fixtureAgent(db, {
+      id: randomUUID(),
+      workspaceId,
+      managingTeamId: await fixtureTeam(db, workspaceId),
+      slug: "channel-agent",
+      name: "channel agent",
+    });
+    const channel = randomUUID();
+    const place = { workspaceId, teamId: "T0FORK", channelId: "C0FORK" };
+    await db.insert(channelContexts).values({ id: randomUUID(), ...place });
+    await db
+      .insert(conversations)
+      .values({ id: channel, agentId, kind: "channel", ...place });
+    await db
+      .update(sessions)
+      .set({ parentConversationId: channel })
+      .where(eq(sessions.id, fork));
+
+    expect((await linksOf(source, viewerOf(OTHER))).forks).toEqual([]);
+    expect(
+      (
+        await linksOf(source, {
+          ...viewerOf(OTHER),
+          privateChannels: [channel],
+        })
+      ).forks?.map((row) => row.id),
+    ).toEqual([fork]);
+  });
+
+  test("a fork the cleanup hid is not listed, and its source then reads as not readable", async () => {
+    const fork = await openedFork();
+    const now = new Date();
+    await db.insert(sessionCleanups).values({
+      sessionId: source,
+      state: "deleted",
+      noticeId: randomUUID(),
+      periodDays: 30,
+      lastUsedAt: now,
+      notifiedAt: now,
+      slackNotice: "sent",
+      deletedAt: now,
+      purgeAfter: now,
+    });
+    await db.insert(sessionCleanups).values({
+      sessionId: fork,
+      state: "deleted",
+      noticeId: randomUUID(),
+      periodDays: 30,
+      lastUsedAt: now,
+      notifiedAt: now,
+      slackNotice: "sent",
+      deletedAt: now,
+      purgeAfter: now,
+    });
+
+    expect(await linksOf(source, viewerOf(ASKER))).toEqual({
+      forked_from: null,
+      forks: [],
+    });
+    expect((await linksOf(fork, viewerOf(ASKER))).forked_from).toEqual({
+      session_id: null,
+      title: null,
+      revision: 0,
+      readable: false,
+    });
+  });
+
+  test("a title withheld for its deleted Slack message reads as none, both in the list and as the source", async () => {
+    const fork = await openedFork();
+    const workspaceId = randomUUID();
+    await db
+      .insert(workspaces)
+      .values({ id: workspaceId, slug: `ws-${workspaceId}`, name: "ws" });
+    const place = { team_id: "T0FORK", channel_id: "C0TITLE", ts: "1.000200" };
+    // In a workspace, as a Slack source is; ASKER started both, so reads both.
+    for (const id of [source, fork]) {
+      await db
+        .update(sessions)
+        .set({
+          workspaceId,
+          createdByUserId: ASKER.actor.userId,
+          title: "asked in Slack",
+          titleSource: "derived",
+        })
+        .where(eq(sessions.id, id));
+      await db
+        .update(turns)
+        .set({ sources: { direct: [place], inherited: [] } as never })
+        .where(and(eq(turns.sessionId, id), eq(turns.sequence, 1)));
+    }
+    // Shown before the deletion, so what follows is a withholding.
+    expect(
+      (await linksOf(source, viewerOf(ASKER))).forks?.map((row) => row.title),
+    ).toEqual(["asked in Slack"]);
+    expect((await linksOf(fork, viewerOf(ASKER))).forked_from).toEqual({
+      session_id: source,
+      title: "asked in Slack",
+      revision: 0,
+      readable: true,
+    });
+
+    await db.insert(deletedSources).values({
+      workspaceId,
+      teamId: place.team_id,
+      channelId: place.channel_id,
+      ts: place.ts,
+      deletedAt: new Date(),
+    });
+    expect(
+      (await linksOf(source, viewerOf(ASKER))).forks?.map((row) => [
+        row.id,
+        row.title,
+      ]),
+    ).toEqual([[fork, null]]);
+    expect((await linksOf(fork, viewerOf(ASKER))).forked_from).toEqual({
+      session_id: source,
+      title: null,
+      revision: 0,
+      readable: true,
+    });
+  });
+
+  test("a session of another owner is neither listed as a fork nor read as the source", async () => {
+    const fork = await openedFork();
+    const elsewhere = randomUUID();
+    await db
+      .update(sessions)
+      .set({ ownerId: elsewhere })
+      .where(eq(sessions.id, fork));
+
+    expect((await linksOf(source, viewerOf(ASKER))).forks).toEqual([]);
+    const detail = await createPostgresSessionReader(db).getSession(
+      elsewhere,
+      fork,
+      viewerOf(ASKER),
+    );
+    expect(detail?.forked_from).toEqual({
+      session_id: null,
+      title: null,
+      revision: 0,
+      readable: false,
+    });
+  });
+
+  test("an internal read, with no viewer, reads neither", async () => {
+    const fork = await openedFork();
+
+    expect(await linksOf(fork)).toEqual({
+      forked_from: undefined,
+      forks: undefined,
+    });
   });
 });

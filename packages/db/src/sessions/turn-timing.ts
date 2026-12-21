@@ -4,6 +4,9 @@ import {
   turnContextReportSchema,
   turnPhasesReportSchema,
 } from "@werft-ai/contracts";
+import { and, inArray, isNotNull, sql } from "drizzle-orm";
+import type { Database } from "../queries.ts";
+import { turns } from "../schema.ts";
 
 function stored(resultJson: unknown, key: string): unknown {
   return resultJson !== null &&
@@ -71,4 +74,30 @@ export function turnTimingOf(
     finishing_ms: wrap_up + Math.max(0, ended - started - run),
     total_ms,
   };
+}
+
+// What the finished turns ran, summed per session: idle, paused and
+// waiting time between turns falls outside every turn.
+export async function finishedTurnTimes(
+  executor: Database,
+  ids: string[],
+): Promise<Map<string, number>> {
+  return new Map(
+    (
+      await executor
+        .select({
+          sessionId: turns.sessionId,
+          ms: sql<string>`coalesce(sum(extract(epoch from ${turns.endedAt} - ${turns.startedAt}) * 1000), 0)`,
+        })
+        .from(turns)
+        .where(
+          and(
+            inArray(turns.sessionId, ids),
+            isNotNull(turns.startedAt),
+            isNotNull(turns.endedAt),
+          ),
+        )
+        .groupBy(turns.sessionId)
+    ).map((row) => [row.sessionId, Math.max(0, Math.round(Number(row.ms)))]),
+  );
 }

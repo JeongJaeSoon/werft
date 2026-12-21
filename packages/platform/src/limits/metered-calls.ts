@@ -25,7 +25,25 @@ export function meteredCallReserve(
   pricedBy: PriceSource;
   ratesSetAt?: string;
 } {
-  const usage: ProviderUsage = {
+  const usage = meteredCallUsage(call);
+  const priced = priceReservation(usage, rates);
+  return {
+    costUsd: priced.costUsd,
+    tokens: reservationTokens(usage),
+    pricedBy: priced.pricedBy,
+    ...(priced.ratesSetAt === undefined
+      ? {}
+      : { ratesSetAt: priced.ratesSetAt }),
+  };
+}
+
+/** The usage meteredCallReserve holds: the request's bytes as input tokens. */
+export function meteredCallUsage(call: {
+  model: string;
+  maxTokens: number;
+  maxRequestBytes: number;
+}): ProviderUsage {
+  return {
     model: call.model,
     inputTokens: call.maxRequestBytes,
     outputTokens: call.maxTokens,
@@ -38,14 +56,5 @@ export function meteredCallReserve(
     webFetchRequests: 0,
     codeExecutionRequests: 0,
     estimated: true,
-  };
-  const priced = priceReservation(usage, rates);
-  return {
-    costUsd: priced.costUsd,
-    tokens: reservationTokens(usage),
-    pricedBy: priced.pricedBy,
-    ...(priced.ratesSetAt === undefined
-      ? {}
-      : { ratesSetAt: priced.ratesSetAt }),
   };
 }

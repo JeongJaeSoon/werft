@@ -7,13 +7,11 @@ export const agentSettingsKo = {
   "agent.published":
     "게시했습니다. 이제 담당 팀 {team}이(가) 이 에이전트를 씁니다.",
   "agent.draftPending.title": "아직 쓰지 않는 변경이 있습니다",
-  "agent.draftPending.body":
-    "저장만 한 설정은 아직 쓰지 않습니다. 시험해 본 뒤 아래에서 그 설정을 쓰세요.",
   "agent.save.savedOnly": "저장했습니다. 아직 이 설정을 쓰지 않습니다.",
   "agentCard.language": "답변 언어",
   "agentCard.language.followUser": "사용자 언어 따라가기",
   "agentCard.language.hint":
-    "사용자 언어 따라가기는 사용자가 쓴 언어로 답합니다. 언어를 고르면 사용자가 다른 언어로 써도 그 언어로만 답합니다. 이 설정을 쓰면 새 세션은 바로, 진행 중인 세션은 다음 턴부터 따릅니다.",
+    "사용자 언어 따라가기는 사용자가 쓴 언어로 답합니다. 언어를 고르면 사용자가 다른 언어로 써도 그 언어로만 답합니다. 이 설정을 쓰면 새 세션은 바로, 끝나지 않은 세션은 다음 턴부터 따릅니다.",
   "agentCard.model": "모델",
   "agentCard.modelHint": "고른 연결이 제공하는 모델 중에서 고릅니다",
   "agent.noActive": "없음",
@@ -31,7 +29,7 @@ export const agentSettingsKo = {
     "보던 화면의 설정: {seen}. 지금 설정: {now}. 아래 차이를 확인하고 필요하면 다시 그 설정을 쓰세요.",
   "agent.card.title": "상세 설정",
   "agent.card.intro":
-    "이름과 설명은 저장하면 바로 바뀝니다. 실행 설정은 저장하면 새 세션은 바로, 진행 중인 세션은 다음 턴부터 씁니다. 게시하기 전이면 게시한 뒤부터 씁니다.",
+    "이름과 설명은 저장하면 바로 바뀝니다. 실행 설정은 저장하면 새 세션은 바로, 끝나지 않은 세션은 다음 턴부터 씁니다. 게시하기 전이면 게시한 뒤부터 씁니다.",
   "agent.card.identity": "이름과 설명",
   "agent.card.identityHint":
     "저장하면 바로 바뀝니다. 이름과 설명은 사람이 보는 값이고 모델에게는 전해지지 않습니다. 맡을 일과 행동 방식은 저장소의 CLAUDE.md나 AGENTS.md에 적으세요.",
@@ -44,7 +42,7 @@ export const agentSettingsKo = {
     "다른 곳에서 카드를 먼저 저장했습니다. 고치던 내용은 그대로 두었습니다. 이대로 저장하면 이 내용으로 바뀝니다.",
   "agent.card.takeLatest": "최신 카드 불러오기",
   "agent.save.applied":
-    "저장했습니다. 새 세션은 바로, 진행 중인 세션은 다음 턴부터 이 설정을 씁니다.",
+    "저장했습니다. 새 세션은 바로, 끝나지 않은 세션은 다음 턴부터 이 설정을 씁니다.",
   "agent.save.failed": "저장했지만 지금 설정으로 쓰지 못했습니다: {reason}",
   "agent.save.failedSaveOnly":
     "저장했지만 이 설정으로는 시험할 수 없습니다: {reason}",
@@ -75,15 +73,13 @@ export const agentSettingsKo = {
   "agent.draft.done": "이제 이 설정을 씁니다.",
   "agent.card.releasedAt": "{at}부터",
   "agent.card.summaryTitle": "에이전트 카드",
-  "agent.card.subActive": "지금 설정의 버전입니다. 읽기 전용.",
-  "agent.card.subDraft": "변경 이력에 아직 없는 최신 버전입니다. 읽기 전용.",
-  "agent.card.subReleased":
-    "변경 이력에 있지만 아직 쓰지 않는 버전입니다. 읽기 전용.",
+  "agent.card.subActive": "지금 설정입니다. 읽기 전용.",
+  "agent.card.subUnused": "아직 쓰지 않는 설정입니다. 읽기 전용.",
   "agent.card.subStopped":
-    "지금 설정의 버전이지만 에이전트가 {status} 상태라 새 세션은 쓰지 않습니다. 읽기 전용.",
+    "지금 설정이지만 에이전트가 {status} 상태라 새 세션은 쓰지 않습니다. 읽기 전용.",
   "agent.card.raw": "카드 원문",
-  "agent.card.rawSub": "최신 버전 기준 · 읽기 전용",
-  "agent.card.rawSubActive": "지금 설정의 버전 기준 · 읽기 전용",
+  "agent.card.rawSub": "최신 저장 기준 · 읽기 전용",
+  "agent.card.rawSubActive": "지금 설정 기준 · 읽기 전용",
   "agent.card.edit": "상세 설정 편집",
   "agent.card.copy": "복사",
   "agent.card.copied": "복사했습니다",
@@ -97,7 +93,7 @@ export const agentSettingsKo = {
   "agentCard.connectionHint":
     "에이전트가 모델을 부를 연결입니다. 저장하면 이 연결로 바뀝니다.",
   "agentCard.connectionNone":
-    "켜진 모델 연결이 없습니다. 어드민이 설정 > 에이전트 연결 > 모델 연결에서 연결과 모델을 추가해야 합니다.",
+    "켜진 모델 연결이 없습니다. 어드민이 설정 > 연결·도구 > 모델 프로바이더에서 연결과 모델을 추가해야 합니다.",
   "agent.connection.option": "{id} · {kind}",
   "agent.connection.optionMismatch": "{connection} (이 모델을 제공하지 않음)",
   "agent.save.reason.model_not_in_connection":
@@ -117,8 +113,6 @@ export const agentSettingsEn: Record<keyof typeof agentSettingsKo, string> = {
   "agent.published":
     "Published. The responsible team {team} now uses this agent.",
   "agent.draftPending.title": "There are changes not in use yet",
-  "agent.draftPending.body":
-    "Settings that were only saved are not in use yet. Test them, then use them below.",
   "agent.save.savedOnly": "Saved. These settings are not in use yet.",
   "agentCard.language": "Reply language",
   "agentCard.language.followUser": "Follow the user's language",
@@ -190,16 +184,13 @@ export const agentSettingsEn: Record<keyof typeof agentSettingsKo, string> = {
   "agent.draft.done": "These settings are now in use.",
   "agent.card.releasedAt": "Since {at}",
   "agent.card.summaryTitle": "Agent card",
-  "agent.card.subActive": "The version in the current settings. Read-only.",
-  "agent.card.subDraft":
-    "The latest version, not in the change history yet. Read-only.",
-  "agent.card.subReleased":
-    "In the change history but not in use yet. Read-only.",
+  "agent.card.subActive": "The current settings. Read-only.",
+  "agent.card.subUnused": "Settings not in use yet. Read-only.",
   "agent.card.subStopped":
-    "The current settings' version, but the agent is {status}, so new sessions do not use it. Read-only.",
+    "The current settings, but the agent is {status}, so new sessions do not use them. Read-only.",
   "agent.card.raw": "Card source",
-  "agent.card.rawSub": "Latest version · read-only",
-  "agent.card.rawSubActive": "Current settings' version · read-only",
+  "agent.card.rawSub": "Latest save · read-only",
+  "agent.card.rawSubActive": "Current settings · read-only",
   "agent.card.edit": "Edit settings",
   "agent.card.copy": "Copy",
   "agent.card.copied": "Copied",
@@ -213,7 +204,7 @@ export const agentSettingsEn: Record<keyof typeof agentSettingsKo, string> = {
   "agentCard.connectionHint":
     "Where the agent calls its model. Saving switches it to this connection.",
   "agentCard.connectionNone":
-    "No model connection is enabled. An admin adds connections and their models under Settings > Agent connections > Model connections.",
+    "No model connection is enabled. An admin adds connections and their models under Settings > Connections & tools > Model providers.",
   "agent.connection.option": "{id} · {kind}",
   "agent.connection.optionMismatch": "{connection} (does not offer this model)",
   "agent.save.reason.model_not_in_connection":
@@ -233,13 +224,11 @@ export const agentSettingsJa: Record<keyof typeof agentSettingsKo, string> = {
   "agent.published":
     "公開しました。担当チーム {team} がこのエージェントを使えます。",
   "agent.draftPending.title": "まだ使っていない変更があります",
-  "agent.draftPending.body":
-    "保存だけした設定はまだ使われていません。テストしてから、下でその設定を使ってください。",
   "agent.save.savedOnly": "保存しました。まだこの設定は使っていません。",
   "agentCard.language": "回答言語",
   "agentCard.language.followUser": "ユーザーの言語に合わせる",
   "agentCard.language.hint":
-    "「ユーザーの言語に合わせる」は相手が書いた言語で答えます。言語を選ぶと、相手が別の言語で書いてもその言語だけで答えます。この設定を使うと、新しいセッションはすぐに、進行中のセッションは次のターンから従います。",
+    "「ユーザーの言語に合わせる」は相手が書いた言語で答えます。言語を選ぶと、相手が別の言語で書いてもその言語だけで答えます。この設定を使うと、新しいセッションはすぐに、未完了のセッションは次のターンから従います。",
   "agentCard.model": "モデル",
   "agentCard.modelHint": "選んだ接続が提供するモデルから選びます",
   "agent.noActive": "なし",
@@ -258,7 +247,7 @@ export const agentSettingsJa: Record<keyof typeof agentSettingsKo, string> = {
     "このページでは {seen} が現在の設定と表示されていましたが、現在は {now} です。下の差分を確認し、必要であれば再度その設定を使ってください。",
   "agent.card.title": "詳細設定",
   "agent.card.intro":
-    "名前と説明は保存するとすぐに変わります。実行設定は保存すると、新しいセッションはすぐに、進行中のセッションは次のターンから使います。公開前なら公開してから使います。",
+    "名前と説明は保存するとすぐに変わります。実行設定は保存すると、新しいセッションはすぐに、未完了のセッションは次のターンから使います。公開前なら公開してから使います。",
   "agent.card.identity": "名前と説明",
   "agent.card.identityHint":
     "保存するとすぐに変わります。名前と説明は人が見るための値で、モデルには渡されません。任せる仕事と振る舞い方はリポジトリの CLAUDE.md や AGENTS.md に書いてください。",
@@ -271,7 +260,7 @@ export const agentSettingsJa: Record<keyof typeof agentSettingsKo, string> = {
     "ほかの場所でこのカードが先に保存されました。編集内容は残っており、このまま保存するとこの内容に変わります。",
   "agent.card.takeLatest": "最新のカードを読み込む",
   "agent.save.applied":
-    "保存しました。新しいセッションはすぐに、進行中のセッションは次のターンからこの設定を使います。",
+    "保存しました。新しいセッションはすぐに、未完了のセッションは次のターンからこの設定を使います。",
   "agent.save.failed":
     "保存しましたが、現在の設定として使えませんでした: {reason}",
   "agent.save.failedSaveOnly":
@@ -303,15 +292,13 @@ export const agentSettingsJa: Record<keyof typeof agentSettingsKo, string> = {
   "agent.draft.discard": "破棄",
   "agent.draft.done": "この設定を使い始めました。",
   "agent.card.summaryTitle": "エージェントカード",
-  "agent.card.subActive": "現在の設定のバージョンです。読み取り専用。",
-  "agent.card.subDraft": "変更履歴にまだない最新バージョンです。読み取り専用。",
-  "agent.card.subReleased":
-    "変更履歴にありますが、まだ使っていないバージョンです。読み取り専用。",
+  "agent.card.subActive": "現在の設定です。読み取り専用。",
+  "agent.card.subUnused": "まだ使っていない設定です。読み取り専用。",
   "agent.card.subStopped":
-    "現在の設定のバージョンですが、エージェントが「{status}」のため新しいセッションでは使われません。読み取り専用。",
+    "現在の設定ですが、エージェントが「{status}」のため新しいセッションでは使われません。読み取り専用。",
   "agent.card.raw": "カードの原文",
-  "agent.card.rawSub": "最新バージョン · 読み取り専用",
-  "agent.card.rawSubActive": "現在の設定のバージョン基準 · 読み取り専用",
+  "agent.card.rawSub": "最新の保存 · 読み取り専用",
+  "agent.card.rawSubActive": "現在の設定 · 読み取り専用",
   "agent.card.edit": "詳細設定を編集",
   "agent.card.copy": "コピー",
   "agent.card.copied": "コピーしました",
@@ -327,7 +314,7 @@ export const agentSettingsJa: Record<keyof typeof agentSettingsKo, string> = {
   "agentCard.connectionHint":
     "エージェントがモデルを呼ぶ接続です。保存するとこの接続に切り替わります。",
   "agentCard.connectionNone":
-    "有効なモデル接続がありません。アドミン が「設定 > エージェント接続 > モデル接続」で接続とモデルを追加する必要があります。",
+    "有効なモデル接続がありません。管理者が「設定 > 接続・ツール > モデルプロバイダー」で接続とモデルを追加する必要があります。",
   "agent.connection.option": "{id} · {kind}",
   "agent.connection.optionMismatch":
     "{connection}（このモデルを提供していません）",

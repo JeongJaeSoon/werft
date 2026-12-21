@@ -2,10 +2,19 @@
 Werft is installed as release {{ .Release.Name }} in namespace {{ .Release.Namespace }}.
 
 Worker memory
+{{- with .Values.worker.memoryRequestMb }}
+  worker.memoryMb: {{ $memoryMb }} MiB per session, of which a worker Pod requests
+  worker.memoryRequestMb: {{ . }} MiB. A node runs about this many sessions at once:
+
+    sessions per node ~ node allocatable memory / {{ . }} MiB
+
+  and, under memory pressure, evicts workers that use more than they requested.
+{{- else }}
   worker.memoryMb: {{ $memoryMb }} MiB per session. A worker Pod requests its whole
   limit, so a node runs about this many sessions at once:
 
     sessions per node ~ node allocatable memory / {{ $memoryMb }} MiB
+{{- end }}
 
   less the memory other Pods on that node request. Each node's allocatable memory:
 
@@ -55,8 +64,17 @@ Worker isolation
   a quota) fails the hook, and the release with it.
 
     kubectl -n {{ $check.namespace }} logs job/{{ include "ap.fullname" . }}-isolation-check
-{{- if $check.unknown }}
+{{- if (include "ap.workerRuntimeClasses" . | fromJson).vm }}
 
-  {{ include "ap.isolationCheckUnjudged" . }}
+  worker.vm.runtimeClassName is set: the same check ran once more under it, as a Job of its own.
+
+    kubectl -n {{ $check.namespace }} logs job/{{ include "ap.fullname" . }}-isolation-check-vm
 {{- end }}
+{{- end }}
+{{- if and (not .Values.api.autoscaling.enabled) (lt (int .Values.api.replicas) 2) }}
+
+Api availability
+  api.replicas is {{ .Values.api.replicas }}: while that one Pod restarts, a turn in flight lasts only about
+  65 seconds after an announced stop and 20 seconds after a sudden death. Two or more
+  replicas are recommended.
 {{- end }}

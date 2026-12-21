@@ -208,7 +208,7 @@ export function createGitHubMcpServer(deps: {
     };
     let state: Awaited<ReturnType<typeof deps.store.sessionState>>;
     try {
-      state = await deps.store.sessionState(grant.sessionId);
+      state = await deps.store.sessionState(grant.sessionId, grant.attemptId);
     } catch (error) {
       // Other methods have no tool to answer for: the transport reports it.
       if (askedTool === null) throw error;
