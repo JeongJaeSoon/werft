@@ -36,6 +36,7 @@ test("[Pause] on an ended routine's run notice answers that it runs no more", as
       slackAppId: "app",
       teamId: "T1",
       slackUserId: "U1",
+      messageTs: "1700000000.000100",
     }),
   ).toBe("already_paused");
   await client.close();
