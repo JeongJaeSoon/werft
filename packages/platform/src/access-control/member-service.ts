@@ -1,4 +1,5 @@
 import {
+  type ListDepartedRequesterSessionsResponse,
   type ListTakeoversQuery,
   type ListTakeoversResponse,
   type MemberView,
@@ -168,6 +169,52 @@ export function createMemberService(deps: {
           created_at: row.createdAt.toISOString(),
           takeover_required_at: row.takeoverRequiredAt.toISOString(),
         })),
+      };
+    },
+
+    /**
+     * For an agent's admins and the workspace's: the sessions of the agent
+     * that go on without the person who asked for them.
+     */
+    async listDepartedRequesterSessions(
+      caller: Caller,
+      rawAgentId: string,
+    ): Promise<ListDepartedRequesterSessionsResponse> {
+      const agentId = rawAgentId.toLowerCase();
+      await requirePermitted(authorization, caller, "usage.people_read", {
+        kind: "agent",
+        id: agentId,
+      });
+      const channels = await authorization.privateChannelsOf?.(
+        caller.subject,
+        caller.ownerId,
+      );
+      const page = await store.listDepartedRequesterSessions({
+        workspaceId: caller.ownerId,
+        agentId,
+        // A person alone gets here, so no key stands behind the viewer.
+        viewer: {
+          userId: caller.actor?.userId ?? null,
+          apiKeyId: null,
+          privateChannels: channels?.conversationIds ?? [],
+        },
+        limit: TAKEOVER_LIST_LIMIT,
+      });
+      // A manager is allowed whatever the id names.
+      if (page === null) throw NOT_FOUND();
+      return {
+        total: page.total,
+        items: page.items.map((row) => ({
+          session_id: row.sessionId,
+          created_at: row.createdAt.toISOString(),
+          departed_user: {
+            id: row.departedUserId,
+            display_name: row.departedDisplayName,
+          },
+        })),
+        ...(channels?.pending
+          ? { private_channels_pending: true as const }
+          : {}),
       };
     },
 
