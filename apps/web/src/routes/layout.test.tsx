@@ -1064,6 +1064,25 @@ describe("focus after a page change", () => {
       });
       await waitFor(() => expect(document.activeElement === title).toBe(true));
       expect(outlineOf(title)).toBe("none");
+      // The rest of what code focuses: <main>, a section or step title, and a
+      // name inside a page title.
+      const made = (tag: string, parent: Element) => {
+        const element = parent.appendChild(document.createElement(tag));
+        element.tabIndex = -1;
+        return element;
+      };
+      for (const element of [
+        screen.getByRole("main"),
+        made("h2", document.body),
+        made("h3", document.body),
+        made("span", title),
+      ]) {
+        element.focus();
+        expect([element.tagName, outlineOf(element)]).toEqual([
+          element.tagName,
+          "none",
+        ]);
+      }
     } finally {
       style.remove();
     }
