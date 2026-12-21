@@ -13,6 +13,15 @@ export const securityLevelSchema = z.enum(SECURITY_LEVEL_VALUES);
 export type SecurityLevel = z.infer<typeof securityLevelSchema>;
 
 /**
+ * Whether an agent's workers may be given Docker. `repository` (the default)
+ * follows the attached repository's own file; `blocked` is the admin's choice
+ * and always wins. It never turns Docker on by itself.
+ */
+export const DOCKER_POLICY_VALUES = ["repository", "blocked"] as const;
+export const dockerPolicySchema = z.enum(DOCKER_POLICY_VALUES);
+export type DockerPolicy = z.infer<typeof dockerPolicySchema>;
+
+/**
  * Which runtime a worker launch asks for. `default` names no runtime class
  * (the node's own default); `standard` and `highest` carry the installation's
  * standard and highest runtime class names.

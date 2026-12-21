@@ -397,24 +397,23 @@ describe("unreported files", () => {
       "db",
       "sessions",
     ]);
-    expect(plan.map(({ job }) => job)).toEqual([
-      "db-1",
-      "db-2",
-      "db-3",
-      "sessions-1",
-      "sessions-2",
-    ]);
-    for (const [domain, shard] of [
-      ["db", "3"],
-      ["sessions", "2"],
-    ] as const) {
+    const planned = ["db", "sessions"].map(
+      (domain) =>
+        [domain, jobs.find((job) => job.domain === domain)!.shards] as const,
+    );
+    expect(plan.map(({ job }) => job)).toEqual(
+      planned.flatMap(([domain, shards]) =>
+        Array.from({ length: shards }, (_, i) => `${domain}-${i + 1}`),
+      ),
+    );
+    for (const [domain, shard] of planned) {
       const child = Bun.spawn(
         [
           "bun",
           join(repo, ".github/scripts/integration-jobs.ts"),
           "files",
           domain,
-          shard,
+          String(shard),
         ],
         { stderr: "pipe", stdout: "pipe" },
       );
@@ -494,8 +493,8 @@ describe("observe", () => {
   test("reads the reports of a run and writes the record, the summary line and the warnings", async () => {
     const jobs = readJobs(declaration);
     const plan = plannedJobs(assign(suiteFiles(repo), jobs), jobs, ["db"]);
-    expect(plan.map(({ job }) => job)).toEqual(["db-1", "db-2", "db-3"]);
-    const [db1, db2, db3] = plan.map(({ files }) => files);
+    const [db1, ...silent] = plan.map(({ files }) => files);
+    const notRun = plan.slice(1).map(({ job }) => job);
     expect(db1?.length).toBeGreaterThan(1);
     const root = await mkdtemp(join(tmpdir(), "select-observe-"));
     try {
@@ -575,8 +574,8 @@ describe("observe", () => {
         .split("\n");
       expect(await child.exited).toBe(0);
       expect(lines.slice(0, -1)).toEqual([
-        "::warning::select-observe: no junit report was read for db-2, db-3: a lost upload or download, or a job that never ran",
-        "::warning::select-observe: the tests of db-2, db-3 did not run, which is not a pass: run those jobs again, whatever the new rule selects",
+        `::warning::select-observe: no junit report was read for ${notRun.join(", ")}: a lost upload or download, or a job that never ran`,
+        `::warning::select-observe: the tests of ${notRun.join(", ")} did not run, which is not a pass: run those jobs again, whatever the new rule selects`,
       ]);
       const line = lines.at(-1) ?? "";
 
@@ -590,16 +589,16 @@ describe("observe", () => {
         sha: "abc",
         old_domains: ["db"],
         failed: 2,
-        // db-2 and db-3 sent no report. The `.github` path runs every file,
+        // Every db shard but the first sent no report. The `.github` path runs every file,
         // so none of theirs is outside the list.
-        unreported: (db2?.length ?? 0) + (db3?.length ?? 0),
+        unreported: silent.flat().length,
         unreported_outside: 0,
-        not_run: ["db-2", "db-3"],
+        not_run: notRun,
         outside: 1,
         flaky_outside: 1,
         e2e_failed: 1,
         deleted_paths: 1,
-        jobs_planned: 3,
+        jobs_planned: plan.length,
         reports_read: 4,
         outside_files: ["tests/other-gone.test.ts"],
         flaky_outside_files: ["tests/not-a-suite.test.ts"],
@@ -808,6 +807,8 @@ function unlistedTreeReaders(input: {
 const NOT_THE_CHECKOUT: Record<string, string> = {
   "apps/control-host/src/api/push-executor.test.ts":
     "reads the credential files a push left under its own temporary root",
+  "apps/worker/src/checkpoint-remote-base.test.ts":
+    "git ls-files in the temporary repositories it captures and restores",
   "apps/worker/src/checkpoint-restore.test.ts":
     "git ls-files in the repositories it restores into",
   "apps/worker/src/conversation/topic-sessions.test.ts":

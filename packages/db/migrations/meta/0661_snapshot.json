@@ -1,6 +1,6 @@
 {
-  "id": "9b13558e-8e74-47b1-81cc-67de6171834a",
-  "prevId": "39d1d699-f707-42a5-a60d-bf73672bae4a",
+  "id": "37dbc7ce-49ab-4399-976b-e8d7f0086f51",
+  "prevId": "20c8564d-98c9-4eaf-8b86-aab6171e54b7",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -5338,6 +5338,13 @@
           "notNull": true,
           "default": "'standard'"
         },
+        "docker_policy": {
+          "name": "docker_policy",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'repository'"
+        },
         "auto_model_migration": {
           "name": "auto_model_migration",
           "type": "boolean",
@@ -5588,6 +5595,10 @@
         "agents_security_level_check": {
           "name": "agents_security_level_check",
           "value": "\"agents\".\"security_level\" IN ('reduced', 'standard', 'highest')"
+        },
+        "agents_docker_policy_check": {
+          "name": "agents_docker_policy_check",
+          "value": "\"agents\".\"docker_policy\" IN ('repository', 'blocked')"
         },
         "agents_conversation_rollout_check": {
           "name": "agents_conversation_rollout_check",
@@ -11305,6 +11316,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "connection_layers": {
+          "name": "connection_layers",
+          "type": "text[]",
+          "primaryKey": false,
+          "notNull": false
+        },
         "network": {
           "name": "network",
           "type": "text",
@@ -11477,6 +11494,10 @@
         "workspace_mcp_servers_accepted_auth_kinds_check": {
           "name": "workspace_mcp_servers_accepted_auth_kinds_check",
           "value": "\"workspace_mcp_servers\".\"accepted_auth_kinds\" IS NULL OR (cardinality(\"workspace_mcp_servers\".\"accepted_auth_kinds\") >= 1 AND \"workspace_mcp_servers\".\"accepted_auth_kinds\" <@ ARRAY['oauth', 'bearer'] AND \"workspace_mcp_servers\".\"auth_kind\" = ANY (\"workspace_mcp_servers\".\"accepted_auth_kinds\"))"
+        },
+        "workspace_mcp_servers_connection_layers_check": {
+          "name": "workspace_mcp_servers_connection_layers_check",
+          "value": "\"workspace_mcp_servers\".\"connection_layers\" IS NULL OR (cardinality(\"workspace_mcp_servers\".\"connection_layers\") >= 1 AND \"workspace_mcp_servers\".\"connection_layers\" <@ ARRAY['workspace', 'agent', 'user'])"
         },
         "workspace_mcp_servers_tools_check": {
           "name": "workspace_mcp_servers_tools_check",
@@ -16478,6 +16499,13 @@
           "primaryKey": false,
           "notNull": true,
           "default": 0
+        },
+        "maker_checked": {
+          "name": "maker_checked",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
         },
         "created_at": {
           "name": "created_at",

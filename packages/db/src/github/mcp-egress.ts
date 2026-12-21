@@ -102,6 +102,12 @@ async function ceilingFor(
   }
 }
 
+const personActor = (userId: string, agentId: string): ReceiptActor => ({
+  principal: { kind: "user", id: userId },
+  actor_user_id: userId,
+  agent_id: agentId,
+});
+
 /**
  * A session a routine opened names no person: it acts as the routine's
  * installation, for its agent, as its create_session receipt does. A turn a
@@ -125,11 +131,7 @@ async function routineSessionActorOf(
     .limit(1);
   if (run === undefined) return null;
   if (personTurnUserId !== null) {
-    return {
-      principal: { kind: "user", id: personTurnUserId },
-      actor_user_id: personTurnUserId,
-      agent_id: agentId,
-    };
+    return personActor(personTurnUserId, agentId);
   }
   return {
     principal: { kind: "installation", id: run.installationId },
@@ -171,10 +173,11 @@ async function installationActorOfRoutine(
 /**
  * Who a turn's MCP calls act as, judged by the input that caused it
  * (`causeOfTurn`; null between turns), not by who started the session. A
- * routine's turn is the routine's installation, in a person's thread too. Any
- * other turn is the session creator's; in a session a routine opened, which
- * names no person, a person's word is that person's and any other input the
- * installation's.
+ * routine's turn is the routine's installation, in a person's thread too. A
+ * person's word, and the agent's own turn after it, is that person's, even when
+ * someone else started the session: the permission is the session's, so only
+ * the name changes. Any other input is the session creator's; in a session a
+ * routine opened, which names no person, it is the installation's.
  */
 export async function actorOf(
   db: Database,
@@ -189,15 +192,15 @@ export async function actorOf(
   if (cause?.kind === "routine") {
     return installationActorOfRoutine(db, cause.id, session.agentId);
   }
-  return (
-    creatorOf(session, session.agentId) ??
-    routineSessionActorOf(
-      db,
-      sessionId,
-      cause?.kind === "user" ? cause.id : null,
-      session.agentId,
-    )
-  );
+  const speaker = cause?.kind === "user" ? cause.id : null;
+  const creator = creatorOf(session, session.agentId);
+  if (creator === null) {
+    return routineSessionActorOf(db, sessionId, speaker, session.agentId);
+  }
+  return speaker !== null &&
+    speaker.toLowerCase() !== creator.actor_user_id?.toLowerCase()
+    ? personActor(speaker, session.agentId)
+    : creator;
 }
 
 export function createPostgresGitHubMcpStore(db: Database): GitHubMcpStore {

@@ -58,7 +58,7 @@ curl -X POST "$API/v1/sessions/$SESSION/recovery-decisions" \
   -d '{"decision":"retry_restore","expected_revision":<revision>,"reason":"proxy fixed"}'
 ```
 
-制御ホスト（`API_IMAGE`）を先に上げてから `WORKER_IMAGE` を入れ替えることで、新 worker フィールドが旧 API に拒否されるのを防ぎます（[プロファイル削除リリースのアップグレード順序](/run-server/self-hosting/upgrade-compose#프로필-제거-릴리스의-업그레이드-순서)）。worker の lease が有効な間、scheduler は最大 lease の長さ（`30` 秒）まで満了を待ちます。terminate・close・権限回収・未解決 interrupt の途中で worker が消えた場合、turn は `outcome_unknown` になります。
+制御ホスト（`API_IMAGE`）を先に上げてから `WORKER_IMAGE` を入れ替えることで、新 worker フィールドが旧 API に拒否されるのを防ぎます（[プロファイル削除リリースのアップグレード順序](/run-server/self-hosting/upgrade-compose#프로필-제거-릴리스의-업그레이드-순서)）。worker の lease が有効な間、scheduler は最大 lease の長さ（通常 `30` 秒、api が予告して止まった直後は `75` 秒）まで満了を待ちます。terminate・close・権限回収・未解決 interrupt の途中で worker が消えた場合、turn は `outcome_unknown` になります。
 
 #### サーバーの空きを待つセッション [#서버에-빈-곳을-기다리는-세션]
 

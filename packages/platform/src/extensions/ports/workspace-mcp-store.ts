@@ -1,4 +1,8 @@
-import type { AgentId, UserId } from "@werft-ai/contracts";
+import type {
+  AgentId,
+  UserId,
+  WorkspaceMcpConnectionLayer,
+} from "@werft-ai/contracts";
 import type { Principal } from "../../access-control/index.ts";
 import type { InstallationHostsCause } from "./installation-hosts.ts";
 
@@ -154,6 +158,8 @@ export type WorkspaceMcpServerRecord = {
    * empty when it takes no credential or its kind is a later release's.
    */
   acceptedAuthKinds: WorkspaceMcpConnectionAuthKind[];
+  /** Whose connections it takes. */
+  connectionLayers: WorkspaceMcpConnectionLayer[];
   /**
    * How the workspace's own connection signs in: it moves when that
    * connection is made again with the other kind the server takes. A kind a
@@ -271,6 +277,8 @@ export interface WorkspaceMcpServerStore {
       authKind: WorkspaceMcpAuthKind;
       /** Left out or null: `authKind` alone. Else it names `authKind` too. */
       acceptedAuthKinds?: readonly WorkspaceMcpConnectionAuthKind[] | null;
+      /** Left out: all three. */
+      connectionLayers?: readonly WorkspaceMcpConnectionLayer[] | undefined;
       /** `private` only once the manager acknowledged it. */
       network: WorkspaceMcpNetwork;
       oauth: WorkspaceMcpOAuthPin | null;
@@ -302,7 +310,8 @@ export interface WorkspaceMcpServerStore {
           | "not_found"
           | "actor_inactive"
           | "not_bearer"
-          | "no_credential";
+          | "no_credential"
+          | "layer_off";
       }
   >;
   /**
@@ -372,12 +381,16 @@ export interface WorkspaceMcpServerStore {
    * Where that was the workspace's own, the server's `authKind` moves to the
    * kind that stays. `oauth` is the metadata to pin when the server starts
    * to take OAuth and holds none (`oauth_unknown` without it).
+   *
+   * `layers` sets whose connections it takes the same way: those of a layer
+   * turned off go, once acknowledged. Either left out stays as it is.
    */
   setAcceptedAuthKinds(
     input: ManagerCheck & {
       workspaceId: string;
       serverId: string;
-      accepted: readonly WorkspaceMcpConnectionAuthKind[];
+      accepted?: readonly WorkspaceMcpConnectionAuthKind[];
+      layers?: readonly WorkspaceMcpConnectionLayer[];
       oauth: WorkspaceMcpOAuthPin | null;
       acknowledgeDisconnects: boolean;
     },
@@ -444,7 +457,8 @@ export interface WorkspaceMcpOAuthStore {
           | "not_found"
           | "actor_inactive"
           | "client_changed"
-          | "not_oauth";
+          | "not_oauth"
+          | "layer_off";
       }
   >;
   readFlow(
