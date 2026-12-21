@@ -175,10 +175,7 @@ export type SlackSessionHandlerDeps = BotTalkDeps & {
     Pick<SurfaceExternalShares, "unconfirmExternalShared">;
   /** Whether the agent waits for a mention in every channel in use. */
   settings: Pick<SurfaceAppLookup, "getSettings">;
-  /**
-   * A turn's record, the thread's closed work and its cut-off turn, as Slack
-   * names them.
-   */
+  /** A turn's record, closed work and cut-off turn, as Slack names them. */
   sessionLinks: Pick<
     SessionLinkStore,
     "closedSessions" | "slackTurn" | "cutOffTurn"
