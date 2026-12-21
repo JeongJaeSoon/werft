@@ -1786,7 +1786,6 @@ export function createPostgresSessionReader(
             .where(
               and(
                 sessionFilter(db, sources, ownerId, query, viewer),
-                query.status ? publicStatusIs(query.status) : undefined,
                 query.last_turn_cut_off === undefined
                   ? undefined
                   : query.last_turn_cut_off === "true"

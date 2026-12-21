@@ -989,6 +989,30 @@ export const SESSION_RELATION_VALUES = [
 export const sessionRelationSchema = z.enum(SESSION_RELATION_VALUES);
 export const SESSION_SEARCH_MAX_CHARS = 200;
 const sessionFilterQuerySchema = z.object({
+  status: z
+    .string()
+    .regex(
+      new RegExp(
+        `^(${SESSION_STATUS_VALUES.join("|")})(,(${SESSION_STATUS_VALUES.join("|")}))*$`,
+      ),
+    )
+    .optional()
+    .meta({
+      description:
+        "Keeps sessions reporting any of these comma-separated statuses, including derived `needs_input`. For example, `idle,stopped,failed`.",
+    }),
+  admission_state: z
+    .string()
+    .regex(
+      new RegExp(
+        `^(${ADMISSION_STATE_VALUES.join("|")})(,(${ADMISSION_STATE_VALUES.join("|")}))*$`,
+      ),
+    )
+    .optional()
+    .meta({
+      description:
+        "Keeps sessions in any of these comma-separated admission states, for example `closed,stopped`. When `status` is also supplied, a session must match both filters.",
+    }),
   relation: sessionRelationSchema.optional().meta({
     description:
       "Narrows the sessions the caller can read, never widens them; omitted, `all`. `started`: the caller started it (for an API key, the key or the person who created it). `shared`: someone else's session shared with the caller by name or through a team the caller is a member of; sessions every workspace member sees appear only under `all`. `administered`: a session of an agent the caller administers, directly or through a team.",
@@ -1000,10 +1024,6 @@ const sessionFilterQuerySchema = z.object({
 });
 export const listSessionsQuerySchema = paginationQuerySchema
   .extend({
-    status: sessionStatusSchema.optional().meta({
-      description:
-        "Filters on the status each item reports, needs_input included as derived when read.",
-    }),
     last_turn_cut_off: z.enum(["true", "false"]).optional().meta({
       description:
         "Keeps the sessions whose `last_turn_cut_off` is this value. With `status=idle`, `true` lists what `counts.cut_off` counts and `false` the rest of `counts.idle`.",
@@ -1042,7 +1062,7 @@ export const countSessionsResponseSchema = z.object({
       }),
     } satisfies Record<SessionStatus | "cut_off", z.ZodType>)
     .meta({
-      description: `For each status, how many items GET /v1/sessions would list with that \`status\` and the same \`relation\` and \`q\`, read to the last page. \`queued\`, \`running\` and \`needs_input\` are counted to the end. \`failed\`, \`stopped\`, \`cut_off\` and the rest of \`idle\` are each counted up to ${SESSION_COUNT_EXACT_UP_TO + 1}: one above ${SESSION_COUNT_EXACT_UP_TO} means more than ${SESSION_COUNT_EXACT_UP_TO}, and so does an \`idle\` above it.`,
+      description: `Counts by status across all pages of GET /v1/sessions with the same \`status\`, \`admission_state\`, \`relation\` and \`q\` filters. Statuses excluded by the filters count as zero. \`queued\`, \`running\` and \`needs_input\` are counted to the end. \`failed\`, \`stopped\`, \`cut_off\` and the rest of \`idle\` are each counted up to ${SESSION_COUNT_EXACT_UP_TO + 1}. Any figure above ${SESSION_COUNT_EXACT_UP_TO} means more than ${SESSION_COUNT_EXACT_UP_TO}.`,
     }),
   total: sessionCountSchema.meta({
     description: `The counts added up, \`cut_off\` once: above ${SESSION_COUNT_EXACT_UP_TO} it means more than ${SESSION_COUNT_EXACT_UP_TO}.`,

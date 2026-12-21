@@ -4857,7 +4857,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Sessions",
     summary: "List the owner's sessions, newest first",
     description:
-      "Lists the sessions of the credential's owner that the caller can read, newest `created_at` first, closed ones included, `limit` per page (default 50, at most 100). Pass `next_cursor` back as `cursor` for the next page; it is null on the last one. `status` keeps only sessions reporting that status, `needs_input` included; `relation` keeps the ones the caller started, was shared or administers the agent of; `q` searches titles and id prefixes; `agent_id` keeps the sessions of one agent, any of its releases. Every filter only narrows what the caller can read. It changes nothing.",
+      "Lists readable sessions newest first, including closed ones. Pass `next_cursor` back as `cursor` with the same filters for the next page. A null cursor marks the last page. `status` and `admission_state` each accept one value or a comma-separated list. A session must match at least one value from each supplied filter. `relation` narrows by how the caller is related to the session, `q` searches titles and ID prefixes, and `agent_id` selects any release of the named agent.",
     scope: "read",
     query: "ListSessionsQuery",
     success: {
@@ -4878,7 +4878,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Sessions",
     summary: "Count the sessions a list would return, per status",
     description:
-      "Counts, for each status, the sessions `GET /v1/sessions` would list with that `status` and the same `relation` and `q` when read to its last page; `total` is their sum. A session the caller cannot read is never counted. It changes nothing.",
+      "Counts readable sessions by status using the same `status`, `admission_state`, `relation` and `q` filters as `GET /v1/sessions`. `total` covers the union across all pages. The `cut_off` count is already included in `idle`.",
     scope: "read",
     auth: "session",
     query: "CountSessionsQuery",

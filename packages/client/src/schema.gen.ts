@@ -1730,7 +1730,7 @@ export interface paths {
         };
         /**
          * List the owner's sessions, newest first
-         * @description Lists the sessions of the credential's owner that the caller can read, newest `created_at` first, closed ones included, `limit` per page (default 50, at most 100). Pass `next_cursor` back as `cursor` for the next page; it is null on the last one. `status` keeps only sessions reporting that status, `needs_input` included; `relation` keeps the ones the caller started, was shared or administers the agent of; `q` searches titles and id prefixes; `agent_id` keeps the sessions of one agent, any of its releases. Every filter only narrows what the caller can read. It changes nothing.
+         * @description Lists readable sessions newest first, including closed ones. Pass `next_cursor` back as `cursor` with the same filters for the next page. A null cursor marks the last page. `status` and `admission_state` each accept one value or a comma-separated list. A session must match at least one value from each supplied filter. `relation` narrows by how the caller is related to the session, `q` searches titles and ID prefixes, and `agent_id` selects any release of the named agent.
          *
          *     **Scope:** `sessions:read` (API key or cookie session).
          */
@@ -1758,7 +1758,7 @@ export interface paths {
         };
         /**
          * Count the sessions a list would return, per status
-         * @description Counts, for each status, the sessions `GET /v1/sessions` would list with that `status` and the same `relation` and `q` when read to its last page; `total` is their sum. A session the caller cannot read is never counted. It changes nothing.
+         * @description Counts readable sessions by status using the same `status`, `admission_state`, `relation` and `q` filters as `GET /v1/sessions`. `total` covers the union across all pages. The `cut_off` count is already included in `idle`.
          *
          *     **Auth:** console only (cookie session); not for external callers; scope `sessions:read`.
          */
@@ -7244,11 +7244,6 @@ export interface components {
             /** @default 50 */
             limit: number;
             /**
-             * @description Filters on the status each item reports, needs_input included as derived when read.
-             * @enum {string}
-             */
-            status?: "queued" | "running" | "needs_input" | "idle" | "failed" | "stopped";
-            /**
              * @description Keeps the sessions whose `last_turn_cut_off` is this value. With `status=idle`, `true` lists what `counts.cut_off` counts and `false` the rest of `counts.idle`.
              * @enum {string}
              */
@@ -7258,6 +7253,10 @@ export interface components {
              * @description Keeps the sessions created for this agent, whichever of its releases they are pinned to. An agent with no session the caller can read, or no such agent, gives an empty page.
              */
             agent_id?: string;
+            /** @description Keeps sessions reporting any of these comma-separated statuses, including derived `needs_input`. For example, `idle,stopped,failed`. */
+            status?: string;
+            /** @description Keeps sessions in any of these comma-separated admission states, for example `closed,stopped`. When `status` is also supplied, a session must match both filters. */
+            admission_state?: string;
             /**
              * @description Narrows the sessions the caller can read, never widens them; omitted, `all`. `started`: the caller started it (for an API key, the key or the person who created it). `shared`: someone else's session shared with the caller by name or through a team the caller is a member of; sessions every workspace member sees appear only under `all`. `administered`: a session of an agent the caller administers, directly or through a team.
              * @enum {string}
@@ -7409,6 +7408,10 @@ export interface components {
             limit: number;
         };
         CountSessionsQuery: {
+            /** @description Keeps sessions reporting any of these comma-separated statuses, including derived `needs_input`. For example, `idle,stopped,failed`. */
+            status?: string;
+            /** @description Keeps sessions in any of these comma-separated admission states, for example `closed,stopped`. When `status` is also supplied, a session must match both filters. */
+            admission_state?: string;
             /**
              * @description Narrows the sessions the caller can read, never widens them; omitted, `all`. `started`: the caller started it (for an API key, the key or the person who created it). `shared`: someone else's session shared with the caller by name or through a team the caller is a member of; sessions every workspace member sees appear only under `all`. `administered`: a session of an agent the caller administers, directly or through a team.
              * @enum {string}
@@ -8539,7 +8542,7 @@ export interface components {
             private_channels_pending?: true;
         };
         CountSessionsResponse: {
-            /** @description For each status, how many items GET /v1/sessions would list with that `status` and the same `relation` and `q`, read to the last page. `queued`, `running` and `needs_input` are counted to the end. `failed`, `stopped`, `cut_off` and the rest of `idle` are each counted up to 1001: one above 1000 means more than 1000, and so does an `idle` above it. */
+            /** @description Counts by status across all pages of GET /v1/sessions with the same `status`, `admission_state`, `relation` and `q` filters. Statuses excluded by the filters count as zero. `queued`, `running` and `needs_input` are counted to the end. `failed`, `stopped`, `cut_off` and the rest of `idle` are each counted up to 1001. Any figure above 1000 means more than 1000. */
             counts: {
                 queued: number;
                 running: number;
@@ -32259,9 +32262,10 @@ export interface operations {
                 cursor?: string;
                 /** @description How many items a page holds at most. */
                 limit?: number;
-                status?: "queued" | "running" | "needs_input" | "idle" | "failed" | "stopped";
                 last_turn_cut_off?: "true" | "false";
                 agent_id?: string;
+                status?: string;
+                admission_state?: string;
                 relation?: "all" | "started" | "shared" | "administered";
                 q?: string;
             };
@@ -32593,6 +32597,8 @@ export interface operations {
     countSessions: {
         parameters: {
             query?: {
+                status?: string;
+                admission_state?: string;
                 relation?: "all" | "started" | "shared" | "administered";
                 q?: string;
             };

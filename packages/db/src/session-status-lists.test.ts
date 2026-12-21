@@ -4,7 +4,6 @@ import type { PGlite } from "@electric-sql/pglite";
 import {
   type ListSessionsQuery,
   SESSION_COUNT_EXACT_UP_TO,
-  type SessionStatus,
 } from "@werft-ai/contracts";
 import {
   createAuthorizationPolicy,
@@ -92,7 +91,7 @@ type Request = "parked" | "expired" | "resolved";
 /** A session of `owner` stored as `status`, created at `minute`. */
 async function sessionAt(
   owner: typeof OWNER,
-  status: "running" | "idle" | "stopped",
+  status: "running" | "idle" | "stopped" | "failed",
   minute: number,
   request?: Request,
 ) {
@@ -169,14 +168,13 @@ async function ids(query: Partial<ListSessionsQuery>) {
   return page.items.map((item) => item.id);
 }
 
-/** Every page of `status`, `limit` at a time, following the cursor. */
-async function paged(status: SessionStatus, limit: number) {
+/** Every page, `limit` at a time, following the cursor. */
+async function paged(query: ListSessionsQuery) {
   const seen: string[] = [];
   let cursor: string | undefined;
   do {
     const page = await service().listSessions(OWNER, {
-      limit,
-      status,
+      ...query,
       ...(cursor ? { cursor } : {}),
     });
     seen.push(...page.items.map((item) => item.id));
@@ -208,8 +206,8 @@ describe("status-filtered session lists (94S-2279)", () => {
     expect(await ids({ status: "needs_input" })).toEqual(waiting);
     expect(await ids({ status: "idle" })).toEqual([idle]);
     // A page at a time reads the same rows in the same order.
-    expect(await paged("running", 2)).toEqual(running);
-    expect(await paged("needs_input", 1)).toEqual(waiting);
+    expect(await paged({ status: "running", limit: 2 })).toEqual(running);
+    expect(await paged({ status: "needs_input", limit: 1 })).toEqual(waiting);
 
     const { counts } = await service().countSessions(OWNER, {});
     expect(counts).toMatchObject({
@@ -217,6 +215,43 @@ describe("status-filtered session lists (94S-2279)", () => {
       needs_input: waiting.length,
       idle: 1,
       stopped: 1,
+    });
+  });
+
+  test("lists and counts the same status and admission union across pages", async () => {
+    const idle = await sessionAt(OWNER, "idle", 1);
+    const stopped = await sessionAt(OWNER, "stopped", 2);
+    const failed = await sessionAt(OWNER, "failed", 3);
+    const recovery = await sessionAt(OWNER, "failed", 4);
+    const foreign = await sessionAt(OTHER, "stopped", 5);
+    await sessionAt(OWNER, "idle", 6);
+    const running = await sessionAt(OWNER, "running", 7);
+    for (const [id, state] of [
+      [idle, "closed"],
+      [stopped, "stopped"],
+      [failed, "closed"],
+      [recovery, "recovery_required"],
+      [foreign, "stopped"],
+      [running, "closed"],
+    ] as const) {
+      await db
+        .update(sessions)
+        .set({ admissionState: state })
+        .where(eq(sessions.id, id));
+    }
+
+    const filter = {
+      status: "idle,stopped,failed,idle",
+      admission_state: "closed,stopped",
+    };
+    expect(await paged({ ...filter, limit: 1 })).toEqual([
+      failed,
+      stopped,
+      idle,
+    ]);
+    expect(await service().countSessions(OWNER, filter)).toMatchObject({
+      counts: { running: 0, idle: 1, stopped: 1, failed: 1 },
+      total: 3,
     });
   });
 });

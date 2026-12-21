@@ -661,7 +661,7 @@ describe("GET /v1/sessions validation", () => {
     ]);
   });
 
-  test("passes relation and q to the reader, trimmed", async () => {
+  test("accepts lists of public statuses and admission states on list and counts", async () => {
     const seen: unknown[] = [];
     const counts = {
       counts: {
@@ -695,21 +695,44 @@ describe("GET /v1/sessions validation", () => {
     const headers = { Authorization: bearerFor("owner-a") };
     expect(
       (
-        await reader.request("/v1/sessions?relation=shared&q=%20Fix%20", {
-          headers,
-        })
+        await reader.request(
+          "/v1/sessions?relation=shared&q=%20Fix%20&status=idle,stopped&admission_state=closed,stopped",
+          { headers },
+        )
       ).status,
     ).toBe(200);
     const response = await reader.request(
-      "/v1/sessions/counts?relation=administered&q=abc",
+      "/v1/sessions/counts?relation=administered&q=abc&status=idle,stopped&admission_state=closed,stopped",
       { headers },
     );
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual(counts);
     expect(seen).toEqual([
-      { limit: 50, relation: "shared", q: "Fix" },
-      { relation: "administered", q: "abc" },
+      {
+        limit: 50,
+        relation: "shared",
+        q: "Fix",
+        status: "idle,stopped",
+        admission_state: "closed,stopped",
+      },
+      {
+        relation: "administered",
+        q: "abc",
+        status: "idle,stopped",
+        admission_state: "closed,stopped",
+      },
     ]);
+    for (const path of ["/v1/sessions", "/v1/sessions/counts"]) {
+      for (const filter of [
+        "status=idle,unknown",
+        "status=idle,",
+        "admission_state=closed,unknown",
+      ]) {
+        expect(
+          (await reader.request(`${path}?${filter}`, { headers })).status,
+        ).toBe(400);
+      }
+    }
   });
 
   test("answers a counts read that cannot reach storage with a retryable 503", async () => {
