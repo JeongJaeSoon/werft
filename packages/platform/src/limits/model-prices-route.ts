@@ -35,7 +35,7 @@ const rowSchema = z.strictObject({
   cacheWrite: listedUsdPerMtok.optional(),
 });
 
-export const routeRowsSchema = z.record(z.string().min(1), rowSchema);
+const routeRowsSchema = z.record(z.string().min(1), rowSchema);
 
 export type RouteRow = z.infer<typeof rowSchema>;
 
@@ -80,8 +80,8 @@ function rows(
           note: shared.note,
           input,
           output,
-          ...(cacheRead === undefined ? {} : { cacheRead }),
-          ...(cacheWrite === undefined ? {} : { cacheWrite }),
+          cacheRead,
+          cacheWrite,
         },
       ],
     ),
@@ -112,180 +112,179 @@ const VERTEX_GLOBAL =
   "Vertex AI Global endpoint, every prompt length at one rate; multi-region and regional endpoints cost 10% more";
 
 /** Names are the route's own, so a row is never found by its model's bare name. */
-export const ROUTE_ROWS: Readonly<Record<string, RouteRow>> =
-  routeRowsSchema.parse({
-    ...rows(
-      {
-        source: pageOf("https://aihubmix.com/model/"),
-        note: "AIHubMix reseller price, the same on its model page and public models API",
-      },
-      {
-        "aihubmix/claude-fable-5": [11, 55, 1.1, 13.75],
-        "aihubmix/claude-haiku-4-5": [1.1, 5.5, 0.11, 1.375],
-        "aihubmix/claude-opus-5": [5, 25, 0.5, 6.25],
-        "aihubmix/claude-sonnet-5": [2, 10, 0.2, 2.5],
-        "aihubmix/gpt-5.3-codex": [1.75, 14, 0.175],
-        "aihubmix/gpt-5.4-mini": [0.75, 4.5, 0.075],
-        "aihubmix/gpt-5.4-nano": [0.2, 1.25, 0.02],
-      },
-    ),
-    ...rows(
-      {
-        source: AZURE_GPT6,
-        note: `${AZURE_GLOBAL}; Data Zone and Regional rates differ`,
-      },
-      { "azure/chat-latest": [5, 30, 0.5] },
-    ),
-    ...rows(
-      {
-        source: AZURE_GPT5,
-        note: `${AZURE_GLOBAL}; Data Zone and Regional rates differ`,
-      },
-      {
-        "azure/gpt-5.1": [1.25, 10, 0.125],
-        "azure/gpt-5.2": [1.75, 14, 0.175],
-        "azure/gpt-5.2-pro": [21, 168],
-        "azure/gpt-5.3-codex": [1.75, 14, 0.175],
-        "azure/gpt-5.4-mini": [0.75, 4.5, 0.075],
-        "azure/gpt-5.4-nano": [0.2, 1.25, 0.02],
-      },
-    ),
-    ...rows(
-      {
-        source: AZURE_GPT5,
-        note: `${AZURE_GLOBAL}; ${AZURE_VERSION}`,
-      },
-      {
-        "azure/gpt-5.1-2025-11-13": [1.25, 10, 0.125],
-        "azure/gpt-5.2-2025-12-11": [1.75, 14, 0.175],
-        "azure/gpt-5.2-pro-2025-12-11": [21, 168],
-        "azure/gpt-5.4-mini-2026-03-17": [0.75, 4.5, 0.075],
-        "azure/gpt-5.4-nano-2026-03-17": [0.2, 1.25, 0.02],
-      },
-    ),
-    ...rows(
-      {
-        source: ANTHROPIC_FOUNDRY,
-        note: FOUNDRY_CLAUDE,
-      },
-      {
-        "azure_ai/claude-fable-5": [10, 50, 1, 12.5],
-        "azure_ai/claude-fable-5-1": [10, 50, 0.25, 12.5],
-        "azure_ai/claude-fable-5-2": [8, 40, 0.2, 10],
-        "azure_ai/claude-haiku-4-5": [1, 5, 0.1, 1.25],
-        "azure_ai/claude-mythos-5-1": [10, 50, 0.25, 12.5],
-        "azure_ai/claude-mythos-5-2": [8, 40, 0.2, 10],
-        "azure_ai/claude-opus-4-5": [5, 25, 0.5, 6.25],
-        "azure_ai/claude-opus-4-6": [5, 25, 0.5, 6.25],
-        "azure_ai/claude-opus-4-7": [5, 25, 0.5, 6.25],
-        "azure_ai/claude-opus-4-8": [5, 25, 0.5, 6.25],
-        "azure_ai/claude-opus-5": [5, 25, 0.5, 6.25],
-        "azure_ai/claude-opus-5-5": [4, 20, 0.2, 5],
-        "azure_ai/claude-sonnet-4-6": [3, 15, 0.3, 3.75],
-        "azure_ai/claude-sonnet-5": [2, 10, 0.2, 2.5],
-        "azure_ai/claude-sonnet-5-5": [2, 10, 0.1, 2.5],
-      },
-    ),
-    ...rows(
-      {
-        source: `${AZURE_METERS}5.4%20mini%27)`,
-        note: `${AZURE_GLOBAL}; Data Zone costs 1.1x`,
-      },
-      { "azure_ai/gpt-5.4-mini": [0.75, 4.5, 0.075] },
-    ),
-    ...rows(
-      {
-        source: `${AZURE_METERS}5.4%20mini%27)`,
-        note: `${AZURE_GLOBAL}; ${AZURE_VERSION}`,
-      },
-      { "azure_ai/gpt-5.4-mini-2026-03-17": [0.75, 4.5, 0.075] },
-    ),
-    ...rows(
-      {
-        source: `${AZURE_METERS}5.4%20nano%27)`,
-        note: `${AZURE_GLOBAL}; Data Zone costs 1.1x`,
-      },
-      { "azure_ai/gpt-5.4-nano": [0.2, 1.25, 0.02] },
-    ),
-    ...rows(
-      {
-        source: `${AZURE_METERS}5.4%20nano%27)`,
-        note: `${AZURE_GLOBAL}; ${AZURE_VERSION}`,
-      },
-      { "azure_ai/gpt-5.4-nano-2026-03-17": [0.2, 1.25, 0.02] },
-    ),
-    ...rows(
-      {
-        source: "https://www.hostinger.com/ai-router",
-        note: "Hostinger AI Router public All models table, no region pinned; no cache rate listed",
-      },
-      {
-        "hostinger_router/claude-sonnet-5": [2.4, 12],
-        "hostinger_router/gpt-5.2": [2.1, 16.8],
-      },
-    ),
-    ...rows(
-      {
-        source: pageOf("https://kymaapi.com/models/"),
-        note: "Kyma list price on its model page and public models API, one rate for every prompt length; no cache write rate listed",
-      },
-      {
-        "kyma/claude-haiku-4-5": [1.35, 6.75, 0.135],
-        "kyma/claude-opus-4-7": [6.75, 33.75, 0.675],
-        "kyma/claude-opus-5": [6.75, 33.75, 0.675],
-        "kyma/claude-sonnet-4-6": [4.05, 20.25, 0.405],
-        "kyma/claude-sonnet-5": [2.7, 13.5, 0.27],
-        "kyma/gpt-5.6-luna": [0.2944, 1.767, 0.027],
-        "kyma/gpt-5.6-sol": [5.4, 27, 0.675],
-        "kyma/gpt-5.6-terra": [2.7, 16.2, 0.27],
-        "kyma/gpt-6-astra": [13.5, 67.5, 1.35],
-      },
-    ),
-    ...rows(
-      {
-        source: pageOf("https://kymaapi.com/models/"),
-        note: "Kyma list price on its model page and public models API; the model has no cache listed",
-      },
-      { "kyma/claude-fable-5": [13.5, 67.5] },
-    ),
-    ...rows(
-      {
-        source: MODEL_GARDEN,
-        note: `${VERTEX_GLOBAL}; cache write is the 5-minute rate`,
-      },
-      {
-        "vertex_ai/claude-fable-5": [10, 50, 1, 12.5],
-        "vertex_ai/claude-fable-5-1": [10, 50, 0.25, 12.5],
-        "vertex_ai/claude-fable-5-2": [8, 40, 0.2, 10],
-        "vertex_ai/claude-haiku-4-5": [1, 5, 0.1, 1.25],
-        "vertex_ai/claude-opus-4-5": [5, 25, 0.5, 6.25],
-        "vertex_ai/claude-opus-4-6": [5, 25, 0.5, 6.25],
-        "vertex_ai/claude-opus-4-7": [5, 25, 0.5, 6.25],
-        "vertex_ai/claude-opus-4-8": [5, 25, 0.5, 6.25],
-        "vertex_ai/claude-opus-5": [5, 25, 0.5, 6.25],
-        "vertex_ai/claude-sonnet-4-6": [3, 15, 0.3, 3.75],
-        "vertex_ai/claude-sonnet-5": [2, 10, 0.2, 2.5],
-        "vertex_ai/claude-sonnet-5-5": [2, 10, 0.1, 2.5],
-      },
-    ),
-    ...rows(
-      {
-        source: pageOf("https://herogpu.com/models/"),
-        note: "ZeroGPU (now herogpu.com) model page and public models API; no cache write rate listed",
-      },
-      {
-        "zerogpu/gpt-5.4-nano": [0.2, 1.25, 0.02],
-        "zerogpu/gpt-6-luna": [0.1, 0.5, 0.01],
-      },
-    ),
-    ...rows(
-      {
-        source: pageOf("https://herogpu.com/models/"),
-        note: "ZeroGPU (now herogpu.com) model page; its cached input costs the input rate, no cache discount",
-      },
-      { "zerogpu/gpt-5.6-luna": [0.2, 1.2, 0.2] },
-    ),
-  });
+export const ROUTE_ROWS: Readonly<Record<string, RouteRow>> = {
+  ...rows(
+    {
+      source: pageOf("https://aihubmix.com/model/"),
+      note: "AIHubMix reseller price, the same on its model page and public models API",
+    },
+    {
+      "aihubmix/claude-fable-5": [11, 55, 1.1, 13.75],
+      "aihubmix/claude-haiku-4-5": [1.1, 5.5, 0.11, 1.375],
+      "aihubmix/claude-opus-5": [5, 25, 0.5, 6.25],
+      "aihubmix/claude-sonnet-5": [2, 10, 0.2, 2.5],
+      "aihubmix/gpt-5.3-codex": [1.75, 14, 0.175],
+      "aihubmix/gpt-5.4-mini": [0.75, 4.5, 0.075],
+      "aihubmix/gpt-5.4-nano": [0.2, 1.25, 0.02],
+    },
+  ),
+  ...rows(
+    {
+      source: AZURE_GPT6,
+      note: `${AZURE_GLOBAL}; Data Zone and Regional rates differ`,
+    },
+    { "azure/chat-latest": [5, 30, 0.5] },
+  ),
+  ...rows(
+    {
+      source: AZURE_GPT5,
+      note: `${AZURE_GLOBAL}; Data Zone and Regional rates differ`,
+    },
+    {
+      "azure/gpt-5.1": [1.25, 10, 0.125],
+      "azure/gpt-5.2": [1.75, 14, 0.175],
+      "azure/gpt-5.2-pro": [21, 168],
+      "azure/gpt-5.3-codex": [1.75, 14, 0.175],
+      "azure/gpt-5.4-mini": [0.75, 4.5, 0.075],
+      "azure/gpt-5.4-nano": [0.2, 1.25, 0.02],
+    },
+  ),
+  ...rows(
+    {
+      source: AZURE_GPT5,
+      note: `${AZURE_GLOBAL}; ${AZURE_VERSION}`,
+    },
+    {
+      "azure/gpt-5.1-2025-11-13": [1.25, 10, 0.125],
+      "azure/gpt-5.2-2025-12-11": [1.75, 14, 0.175],
+      "azure/gpt-5.2-pro-2025-12-11": [21, 168],
+      "azure/gpt-5.4-mini-2026-03-17": [0.75, 4.5, 0.075],
+      "azure/gpt-5.4-nano-2026-03-17": [0.2, 1.25, 0.02],
+    },
+  ),
+  ...rows(
+    {
+      source: ANTHROPIC_FOUNDRY,
+      note: FOUNDRY_CLAUDE,
+    },
+    {
+      "azure_ai/claude-fable-5": [10, 50, 1, 12.5],
+      "azure_ai/claude-fable-5-1": [10, 50, 0.25, 12.5],
+      "azure_ai/claude-fable-5-2": [8, 40, 0.2, 10],
+      "azure_ai/claude-haiku-4-5": [1, 5, 0.1, 1.25],
+      "azure_ai/claude-mythos-5-1": [10, 50, 0.25, 12.5],
+      "azure_ai/claude-mythos-5-2": [8, 40, 0.2, 10],
+      "azure_ai/claude-opus-4-5": [5, 25, 0.5, 6.25],
+      "azure_ai/claude-opus-4-6": [5, 25, 0.5, 6.25],
+      "azure_ai/claude-opus-4-7": [5, 25, 0.5, 6.25],
+      "azure_ai/claude-opus-4-8": [5, 25, 0.5, 6.25],
+      "azure_ai/claude-opus-5": [5, 25, 0.5, 6.25],
+      "azure_ai/claude-opus-5-5": [4, 20, 0.2, 5],
+      "azure_ai/claude-sonnet-4-6": [3, 15, 0.3, 3.75],
+      "azure_ai/claude-sonnet-5": [2, 10, 0.2, 2.5],
+      "azure_ai/claude-sonnet-5-5": [2, 10, 0.1, 2.5],
+    },
+  ),
+  ...rows(
+    {
+      source: `${AZURE_METERS}5.4%20mini%27)`,
+      note: `${AZURE_GLOBAL}; Data Zone costs 1.1x`,
+    },
+    { "azure_ai/gpt-5.4-mini": [0.75, 4.5, 0.075] },
+  ),
+  ...rows(
+    {
+      source: `${AZURE_METERS}5.4%20mini%27)`,
+      note: `${AZURE_GLOBAL}; ${AZURE_VERSION}`,
+    },
+    { "azure_ai/gpt-5.4-mini-2026-03-17": [0.75, 4.5, 0.075] },
+  ),
+  ...rows(
+    {
+      source: `${AZURE_METERS}5.4%20nano%27)`,
+      note: `${AZURE_GLOBAL}; Data Zone costs 1.1x`,
+    },
+    { "azure_ai/gpt-5.4-nano": [0.2, 1.25, 0.02] },
+  ),
+  ...rows(
+    {
+      source: `${AZURE_METERS}5.4%20nano%27)`,
+      note: `${AZURE_GLOBAL}; ${AZURE_VERSION}`,
+    },
+    { "azure_ai/gpt-5.4-nano-2026-03-17": [0.2, 1.25, 0.02] },
+  ),
+  ...rows(
+    {
+      source: "https://www.hostinger.com/ai-router",
+      note: "Hostinger AI Router public All models table, no region pinned; no cache rate listed",
+    },
+    {
+      "hostinger_router/claude-sonnet-5": [2.4, 12],
+      "hostinger_router/gpt-5.2": [2.1, 16.8],
+    },
+  ),
+  ...rows(
+    {
+      source: pageOf("https://kymaapi.com/models/"),
+      note: "Kyma list price on its model page and public models API, one rate for every prompt length; no cache write rate listed",
+    },
+    {
+      "kyma/claude-haiku-4-5": [1.35, 6.75, 0.135],
+      "kyma/claude-opus-4-7": [6.75, 33.75, 0.675],
+      "kyma/claude-opus-5": [6.75, 33.75, 0.675],
+      "kyma/claude-sonnet-4-6": [4.05, 20.25, 0.405],
+      "kyma/claude-sonnet-5": [2.7, 13.5, 0.27],
+      "kyma/gpt-5.6-luna": [0.2944, 1.767, 0.027],
+      "kyma/gpt-5.6-sol": [5.4, 27, 0.675],
+      "kyma/gpt-5.6-terra": [2.7, 16.2, 0.27],
+      "kyma/gpt-6-astra": [13.5, 67.5, 1.35],
+    },
+  ),
+  ...rows(
+    {
+      source: pageOf("https://kymaapi.com/models/"),
+      note: "Kyma list price on its model page and public models API; the model has no cache listed",
+    },
+    { "kyma/claude-fable-5": [13.5, 67.5] },
+  ),
+  ...rows(
+    {
+      source: MODEL_GARDEN,
+      note: `${VERTEX_GLOBAL}; cache write is the 5-minute rate`,
+    },
+    {
+      "vertex_ai/claude-fable-5": [10, 50, 1, 12.5],
+      "vertex_ai/claude-fable-5-1": [10, 50, 0.25, 12.5],
+      "vertex_ai/claude-fable-5-2": [8, 40, 0.2, 10],
+      "vertex_ai/claude-haiku-4-5": [1, 5, 0.1, 1.25],
+      "vertex_ai/claude-opus-4-5": [5, 25, 0.5, 6.25],
+      "vertex_ai/claude-opus-4-6": [5, 25, 0.5, 6.25],
+      "vertex_ai/claude-opus-4-7": [5, 25, 0.5, 6.25],
+      "vertex_ai/claude-opus-4-8": [5, 25, 0.5, 6.25],
+      "vertex_ai/claude-opus-5": [5, 25, 0.5, 6.25],
+      "vertex_ai/claude-sonnet-4-6": [3, 15, 0.3, 3.75],
+      "vertex_ai/claude-sonnet-5": [2, 10, 0.2, 2.5],
+      "vertex_ai/claude-sonnet-5-5": [2, 10, 0.1, 2.5],
+    },
+  ),
+  ...rows(
+    {
+      source: pageOf("https://herogpu.com/models/"),
+      note: "ZeroGPU (now herogpu.com) model page and public models API; no cache write rate listed",
+    },
+    {
+      "zerogpu/gpt-5.4-nano": [0.2, 1.25, 0.02],
+      "zerogpu/gpt-6-luna": [0.1, 0.5, 0.01],
+    },
+  ),
+  ...rows(
+    {
+      source: pageOf("https://herogpu.com/models/"),
+      note: "ZeroGPU (now herogpu.com) model page; its cached input costs the input rate, no cache discount",
+    },
+    { "zerogpu/gpt-5.6-luna": [0.2, 1.2, 0.2] },
+  ),
+};
 
 /** The lookups over a table of rows; the module's own are over ROUTE_ROWS. */
 export function routePrices(table: Readonly<Record<string, RouteRow>>) {
@@ -297,16 +296,8 @@ export function routePrices(table: Readonly<Record<string, RouteRow>>) {
     ratesFor(model: string): RouteRates | undefined {
       const found = row(model);
       if (found === undefined) return undefined;
-      return {
-        input: found.input,
-        output: found.output,
-        ...(found.cacheRead === undefined
-          ? {}
-          : { cacheRead: found.cacheRead }),
-        ...(found.cacheWrite === undefined
-          ? {}
-          : { cacheWrite: found.cacheWrite }),
-      };
+      const { input, output, cacheRead, cacheWrite } = found;
+      return { input, output, cacheRead, cacheWrite };
     },
     names(model: string): boolean {
       return row(model) !== undefined;

@@ -188,6 +188,13 @@ describe("priceProviderUsage", () => {
       costUsd: 0,
       pricedBy: "unknown",
     });
+    // Operator rates stored for a card model do not take over past its window.
+    expect(
+      priceProviderUsage(
+        { ...nothing, model: "claude-sonnet-4-5", inputTokens: 200_001 },
+        { "claude-sonnet-4-5": { input: 1, output: 1, setAt: "" } },
+      ),
+    ).toEqual({ costUsd: 0, pricedBy: "unknown" });
     expect(
       priceProviderUsage({
         ...nothing,

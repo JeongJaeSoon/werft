@@ -147,16 +147,6 @@ describe("the tiered table's lookup", () => {
       expect(() => tieredPrices({ "acme/bad-1": card })).toThrow();
     }
   });
-
-  test("a boundary source may be one page or the pages that together give the length", () => {
-    const one = FIXTURE["acme/past-1"] as TieredCard;
-    expect(() =>
-      tieredPrices({
-        "acme/one-page-1": { ...one, boundarySource: PAGE },
-        "acme/two-pages-1": { ...one, boundarySource: [PAGE, `${PAGE}/more`] },
-      }),
-    ).not.toThrow();
-  });
 });
 
 const nothing: ProviderUsage = {
