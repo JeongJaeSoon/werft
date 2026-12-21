@@ -604,6 +604,7 @@ describe("OpenAPI document", () => {
         "/v1/workspaces/{id}/members/{userId}/password-reset",
         "/v1/takeovers",
         "/v1/task-proposals",
+        "/v1/task-proposals/{proposal_id}/skip",
         "/v1/agents",
         "/v1/agents/counts",
         "/v1/agents/{id}",
