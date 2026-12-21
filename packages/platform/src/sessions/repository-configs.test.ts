@@ -16,6 +16,9 @@ test("an agent's connected repositories and a legacy null list alone never suppl
   expect(
     attachedConfigKeys(attachCatalog, attachmentContext({ agent: null }), []),
   ).toEqual([]);
+  const disabled = attachmentContext();
+  disabled.policy.enabledAtStart = false;
+  expect(attachedConfigKeys(attachCatalog, disabled, [])).toEqual([]);
 });
 
 test("catalog branches follow the session's own repository and then successful fetch order", () => {
