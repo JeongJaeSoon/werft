@@ -1,4 +1,6 @@
 import { isIP } from "node:net";
+import { type EntryRule, entryRulesOf } from "@werft-ai/system/entry-rules";
+import { classifyAddress } from "@werft-ai/system/ip-address";
 import type {
   addressKeys,
   addressMemory,
@@ -7,9 +9,7 @@ import type {
   installationRefusal,
   privateRefusal,
 } from "./credential.ts";
-import { type EntryRule, entryRulesOf } from "./entry-rules.ts";
 import { addressKey, hostKey, nat64Ipv4 } from "./host-key.ts";
-import { classifyAddress } from "./ip-address.ts";
 import type { ProxyLogger } from "./logger.ts";
 import { messageOf } from "./message-of.ts";
 import type { EgressResolver } from "./policy.ts";

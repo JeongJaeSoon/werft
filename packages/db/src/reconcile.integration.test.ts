@@ -1,10 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import type { WorkerScope } from "@werft-ai/contracts";
-import {
-  createWorkerGateway,
-  type WorkerGateway,
-  type WorkerPrincipal,
-} from "@werft-ai/platform";
+import type { WorkerGateway } from "@werft-ai/platform";
 import {
   createTempDatabase,
   type TempDatabase,
@@ -13,26 +8,26 @@ import {
 import { eq } from "drizzle-orm";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
-import {
-  createSessionUnitOfWorkWithoutSurface as createPostgresSessionUnitOfWork,
-  createPostgresWorkerUnitOfWork,
-} from "./index.ts";
 import * as schema from "./schema.ts";
 import {
   attempts,
   executions,
   pendingRequests,
-  sessions,
   turns,
   unassignedSessions,
   workerLaunches,
 } from "./schema.ts";
 import { reconcileExpiredLeases } from "./sessions/lease-reconcile.ts";
-import { confirmExecutionGone, launchSession } from "./testing/launches.ts";
+import { TEST_WORKER_OPTIONS, testWorkerGateway } from "./testing/gateway.ts";
+import { confirmExecutionGone } from "./testing/launches.ts";
+import {
+  claimLaunch,
+  partitionedSession,
+  sessionRow as readSession,
+} from "./testing/sessions.ts";
 import {
   makeFixtureRelease,
-  TEST_MODEL,
-  testSessionCatalog,
+  sampleAppSessionCatalog,
 } from "./testing/spec-pins.ts";
 
 const integration = testDatabaseUrl() ? describe : describe.skip;
@@ -63,36 +58,11 @@ integration("expired lease reconciliation on PostgreSQL", () => {
     database = await createTempDatabase({ prefix: "lease_it" });
     pool = new Pool({ connectionString: database.url, max: 12 });
     db = drizzle(pool, { schema });
-    gateway = createWorkerGateway({
-      work: createPostgresWorkerUnitOfWork(db),
-      catalog: testSessionCatalog({
-        provider: {
-          kind: "litellm",
-          endpoint: "https://litellm.invalid",
-          auth: {
-            kind: "api_key",
-            value: "catalog-provider-key",
-            ref: { stored: "connection:test-connection" },
-          },
-        },
-        repositories: {
-          "sample-app": {
-            url: "https://example.invalid/app.git",
-            branch: "main",
-            auth: { kind: "github_app", registered: true },
-          },
-        },
-      }),
-      checkpoints: {
-        async verify() {
-          return { status: "verified" };
-        },
-      },
+    gateway = testWorkerGateway(db, sampleAppSessionCatalog(), {
       options: {
-        sessionBudget: { costUsd: 1_000, tokens: null },
+        ...TEST_WORKER_OPTIONS,
         leaseTtlMs: LEASE_TTL_MS,
         now: () => clock,
-        sleep: async () => {},
       },
     });
   }, 60_000);
@@ -107,70 +77,19 @@ integration("expired lease reconciliation on PostgreSQL", () => {
     mode: (typeof RECOVERY_MODES)[number] = "default",
   ) {
     const partition = `${name}-${crypto.randomUUID()}`;
-    const accepted = await createPostgresSessionUnitOfWork(
-      db,
-    ).acceptInputAtomic({
-      limits: { storageLimitBytes: 1e15 },
+    const sessionId = await partitionedSession(db, partition, {
       principal: { ownerId: crypto.randomUUID() },
-      idempotencyKey: crypto.randomUUID(),
-      payloadHash: crypto.randomUUID(),
       agentReleaseId: await makeFixtureRelease(db, {
         spec: { permission_mode: mode },
       }),
-      model: TEST_MODEL,
-      repository: {
-        id: "sample-app",
-        url: "https://example.invalid/app.git",
-        branch: "main",
-      },
-      message: "first input",
     });
-    if (accepted.outcome !== "accepted") throw new Error(accepted.outcome);
-    const sessionId = accepted.response.session_id;
-    await db
-      .update(sessions)
-      .set({ partition })
-      .where(eq(sessions.id, sessionId));
-    await db
-      .update(unassignedSessions)
-      .set({ partition })
-      .where(eq(unassignedSessions.sessionId, sessionId));
-    const { executionId, generation, nonce } = await launchSession(db, {
-      sessionId,
-    });
-    const claimed = await gateway.bootstrapClaim(
-      { kind: "bootstrap" },
-      {
-        execution_id: executionId,
-        execution_generation: generation,
-        credential: { kind: "launch_nonce", nonce },
-      },
-    );
-    const principal: WorkerPrincipal = {
-      kind: "session",
-      attemptId: claimed.attempt_id,
-      sessionId: claimed.session_id,
-      leaseEpoch: claimed.lease_epoch,
-      executionGeneration: claimed.execution_generation,
-      authRevision: claimed.auth_revision,
-    };
-    const scope: WorkerScope = {
-      session_id: claimed.session_id,
-      turn_id: null,
-      attempt_id: claimed.attempt_id,
-      lease_epoch: claimed.lease_epoch,
-      execution_generation: claimed.execution_generation,
-      auth_revision: claimed.auth_revision,
-    };
+    const { claimed, worker } = await claimLaunch(db, gateway, sessionId);
+    const { executionId, principal, scope } = worker;
     const token = claimed.session_credential;
     return { sessionId, executionId, claimed, principal, token, scope };
   }
 
-  async function sessionRow(id: string) {
-    const [row] = await db.select().from(sessions).where(eq(sessions.id, id));
-    if (!row) throw new Error("session vanished");
-    return row;
-  }
+  const sessionRow = (id: string) => readSession(db, id);
 
   test("lease expired before delivery: the worker is fenced, the kill requested, and the input runs again once the execution is confirmed gone", async () => {
     const b = await bound("before");

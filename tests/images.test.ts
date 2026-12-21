@@ -201,11 +201,27 @@ describe("app Dockerfiles", () => {
     expect(dockerignore).toContain("!docs/api/scalar.js");
   });
 
-  test("the egress proxy image copies only its own code, which needs no install", () => {
+  test("the egress proxy image copies its own code and the system files it imports, which needs no install", () => {
     // The Dockerfile has no `bun install`; a dependency added to the proxy
     // must add one (and the deps stage the other apps have) with it.
     const manifest = JSON.parse(read("apps/egress-proxy/package.json"));
-    expect(manifest.dependencies ?? {}).toEqual({});
+    expect(manifest.dependencies).toEqual({
+      "@werft-ai/system": "workspace:*",
+    });
+    const proxy = "apps/egress-proxy/src";
+    const imported = [...new Bun.Glob("**/*.ts").scanSync(proxy)]
+      .filter((file) => !/\.test\.ts$|^testing\//.test(file))
+      .flatMap((file) => [
+        ...read(`${proxy}/${file}`).matchAll(/"@werft-ai\/system([^"]*)"/g),
+      ])
+      .map((match) => `packages/system/src${match[1]}.ts`);
+    const system = [...new Set(imported)].sort();
+    // What a copied file imports is not copied with it.
+    for (const file of system) {
+      for (const [, from] of read(file).matchAll(/from "([^"]+)"/g)) {
+        expect(from).toStartWith("node:");
+      }
+    }
     const source = basePins["egress-proxy"].source;
     expect(source.match(/^RUN .*$/gm)).toEqual([
       "RUN apt-get update --error-on=any \\",
@@ -215,6 +231,8 @@ describe("app Dockerfiles", () => {
       "COPY apps/egress-proxy/package.json ./",
       "COPY THIRD_PARTY_NOTICES.md ./",
       "COPY apps/egress-proxy/src ./src",
+      "COPY packages/system/package.json ./node_modules/@werft-ai/system/",
+      `COPY ${system.join(" ")} ./node_modules/@werft-ai/system/src/`,
     ]);
     expect(source).toMatch(/^USER 1000:1000$/m);
   });
