@@ -1,97 +1,152 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
+import { afterEach, describe, expect, test } from "bun:test";
+import {
+  chmodSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { createFakeControlApi } from "@werft-ai/testkit/fakes/control-api";
 import { deleteMadeAgents, e2eStack } from "./e2e/client.ts";
 
 /** A tool that makes an agent deletes it, so no stack keeps it after the run. */
-const agents = new Map<string, { slug: string; active_release_id?: string }>();
+const root = join(import.meta.dir, "..");
+const cleanups: (() => void)[] = [];
+afterEach(() => {
+  for (const cleanup of cleanups.splice(0)) cleanup();
+});
 
-/** The control API as far as a stack setup and its cleanup call it. */
-function answer(method: string, pathname: string, body: unknown): Response {
-  const route = `${method} ${pathname}`;
-  if (route === "POST /v1/auth/login") {
-    return new Response("{}", {
-      headers: { "set-cookie": "__Host-werft_session=owner; Path=/" },
-    });
-  }
-  if (route === "GET /v1/connections") {
-    return Response.json({ items: [{ id: "fake", models: ["model"] }] });
-  }
-  if (route === "GET /v1/agents") {
-    return Response.json({
-      items: [...agents].map(([id, agent]) => ({ id, ...agent })),
-    });
-  }
-  if (route === "GET /v1/auth/me") {
-    return Response.json({ user: { id: crypto.randomUUID() } });
-  }
-  if (route === "POST /v1/teams") {
-    return Response.json(
-      { team: { id: crypto.randomUUID() } },
-      { status: 201 },
-    );
-  }
-  if (route === "POST /v1/agents") {
-    const { slug } = body as { slug: string };
-    const id = crypto.randomUUID();
-    agents.set(id, { slug });
-    return Response.json(
-      { agent: { id, activation_revision: 0 }, versions: [{ id: "v1" }] },
-      { status: 201 },
-    );
-  }
-  if (route === "POST /v1/api-keys") {
-    return Response.json({ secret: crypto.randomUUID() }, { status: 201 });
-  }
-  if (method === "DELETE") {
-    const known = agents.delete(pathname.split("/").at(-1) ?? "");
-    return Response.json({}, { status: known ? 200 : 404 });
-  }
-  return Response.json({ release: { id: "release" } });
+function fakeApi(options?: Parameters<typeof createFakeControlApi>[0]) {
+  const api = createFakeControlApi(options);
+  cleanups.push(api.stop);
+  return api;
 }
 
-const realFetch = globalThis.fetch;
+const deletes = (requests: string[]) =>
+  requests.filter((request) => request.startsWith("DELETE "));
 
-const ENV = {
-  E2E_API_URL: "http://stack.test",
-  E2E_API_KEY: crypto.randomUUID(),
-  E2E_OWNER_SECRET: crypto.randomUUID(),
-};
-const before = Object.keys(ENV).map((name) => [name, process.env[name]]);
-
-beforeAll(() => {
-  Object.assign(process.env, ENV);
-  globalThis.fetch = (async (input: string, init?: RequestInit) =>
-    answer(
-      init?.method ?? "GET",
-      new URL(input).pathname,
-      typeof init?.body === "string" ? JSON.parse(init.body) : undefined,
-    )) as unknown as typeof fetch;
-});
-
-afterAll(() => {
-  for (const [name = "", value] of before) {
-    if (value === undefined) delete process.env[name];
-    else process.env[name] = value;
+/** A stack setup of the suites against `url`, in this process. */
+async function setUpStack(url: string) {
+  const env = {
+    E2E_API_URL: url,
+    E2E_API_KEY: crypto.randomUUID(),
+    E2E_OWNER_SECRET: crypto.randomUUID(),
+  };
+  for (const [name, value] of Object.entries(env)) {
+    const before = process.env[name];
+    cleanups.push(() => {
+      if (before === undefined) delete process.env[name];
+      else process.env[name] = before;
+    });
+    process.env[name] = value;
   }
-  globalThis.fetch = realFetch;
+  await e2eStack({ needsMessages: false, connectionId: "fake" });
+}
+
+test("the agents a stack setup makes are deleted once, and one it found stays", async () => {
+  const api = fakeApi();
+  // Left without a release by an earlier run: this setup releases it.
+  const found = crypto.randomUUID();
+  api.agents.set(found, { slug: "e2e-fake-norepo" });
+
+  await setUpStack(api.url);
+  expect(api.agents.size).toBe(2);
+  await deleteMadeAgents();
+  await deleteMadeAgents();
+
+  expect([...api.agents.keys()]).toEqual([found]);
+  expect(deletes(api.requests)).toHaveLength(1);
 });
 
-test("the agents a stack setup makes are gone once the run deletes them, and one it found stays", async () => {
-  const found = crypto.randomUUID();
-  // The stack's agent is there from an earlier run; the one without a
-  // repository is not, so this setup makes it.
-  agents.set(found, { slug: "e2e-fake", active_release_id: "release" });
+test("a delete the API refuses fails the cleanup", async () => {
+  const api = fakeApi({ deleteStatus: 500 });
+  await setUpStack(api.url);
 
-  await e2eStack({ needsMessages: false, connectionId: "fake" });
-  expect(agents.size).toBe(2);
+  await expect(deleteMadeAgents()).rejects.toThrow("answered 500");
+});
 
-  await deleteMadeAgents();
-  expect([...agents.keys()]).toEqual([found]);
+/**
+ * Runs a tool as a command, with `sysctl` and `docker` answered by stubs, and
+ * returns its exit code.
+ */
+async function runTool(
+  argv: (dir: string) => string[],
+  env: (dir: string) => Record<string, string>,
+) {
+  const dir = mkdtempSync(join(tmpdir(), "agent-cleanup-"));
+  cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
+  const stubs = {
+    sysctl: 'case "$2" in hw.ncpu) echo 8 ;; *) echo "{ 0 0 0 }" ;; esac',
+    docker: "exit 0",
+  };
+  for (const [name, body] of Object.entries(stubs)) {
+    writeFileSync(join(dir, name), `#!/bin/sh\n${body}\n`);
+    chmodSync(join(dir, name), 0o755);
+  }
+  const child = Bun.spawn([process.execPath, ...argv(dir)], {
+    cwd: root,
+    env: { PATH: `${dir}:${process.env.PATH}`, ...env(dir) },
+    stdout: "ignore",
+    stderr: "ignore",
+  });
+  return child.exited;
+}
+
+describe("a tool whose run fails after it made an agent still deletes it", () => {
+  test("stop-resume.mjs", async () => {
+    const api = fakeApi({ releaseStatus: 500 });
+    const id = crypto.randomUUID();
+
+    const exit = await runTool(
+      (dir) => {
+        const run = join(dir, id);
+        mkdirSync(join(run, "keys"), { recursive: true });
+        writeFileSync(
+          join(run, "state.env"),
+          `COMPOSE_PROJECT_NAME=verify-ap-${id}\nEXECUTION_INSTALLATION_ID=verify-ap-${id}\nVERIFY_API=${api.url}\n`,
+        );
+        writeFileSync(join(run, "keys", "owner"), crypto.randomUUID());
+        writeFileSync(join(run, "cookie.owner"), "owner");
+        return ["scripts/verify/stop-resume.mjs", id, "a"];
+      },
+      (dir) => ({ VERIFY_AP_ROOT: dir }),
+    );
+
+    expect(exit).not.toBe(0);
+    expect(deletes(api.requests)).toHaveLength(1);
+    expect(api.agents.size).toBe(0);
+  }, 30_000);
+
+  test("seat-load", async () => {
+    const scenario = "scripts/seat-load/scenarios/d-s4.json";
+    const { slots } = JSON.parse(readFileSync(join(root, scenario), "utf8"));
+    const api = fakeApi({ releaseStatus: 500, slots });
+
+    const exit = await runTool(
+      (dir) => [
+        "scripts/seat-load/main.ts",
+        "--scenario",
+        scenario,
+        "--out",
+        join(dir, "result.json"),
+      ],
+      () => ({
+        E2E_API_URL: api.url,
+        E2E_COMPOSE_PROJECT: "e2e-cleanup",
+        E2E_OWNER_SECRET: crypto.randomUUID(),
+      }),
+    );
+
+    expect(exit).not.toBe(0);
+    expect(deletes(api.requests)).toHaveLength(1);
+    expect(api.agents.size).toBe(0);
+  }, 30_000);
 });
 
 describe("every tool that makes an agent cleans up", () => {
-  const root = join(import.meta.dir, "..");
   const sources = [
     ...new Bun.Glob("{tests,scripts}/**/*.{ts,mjs}").scanSync(root),
   ]
@@ -127,7 +182,5 @@ describe("every tool that makes an agent cleans up", () => {
         )
         .map(([file]) => file),
     ).toEqual([]);
-    const seatLoad = makers.find(([file]) => file.includes("seat-load"));
-    expect(seatLoad?.[1]).toContain("await deleteMadeAgents();");
   });
 });
