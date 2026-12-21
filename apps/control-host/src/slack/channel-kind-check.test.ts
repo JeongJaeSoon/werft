@@ -357,6 +357,18 @@ describe("the scheduled channel kind check", () => {
     await one.passAt(moment + 50 * 60_000);
   }
 
+  test("a run is still under way one millisecond before its limit", async () => {
+    asked = [];
+    day += 1;
+    const moment = at("2026-12-21T04:00:00Z") + day * 86_400_000;
+    const one = replica();
+    await one.passAt(moment - 1_000);
+    await one.passAt(moment);
+    expect(asked).toEqual(["C1"]);
+    await one.passAt(moment + 50 * 60_000 - 1);
+    expect(asked).toEqual(["C1", "C2"]);
+  });
+
   test("runs too short for every channel reach them all, going on from the one seen longest ago, also after a restart", async () => {
     asked = [];
     logged = [];
