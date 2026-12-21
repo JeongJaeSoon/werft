@@ -8,7 +8,8 @@ import {
 } from "bun:test";
 import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
-import { MANAGEMENT_ROLES } from "@werft-ai/platform";
+import type { ConversationTopicId } from "@werft-ai/contracts";
+import { callerFor, MANAGEMENT_ROLES } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import { createPostgresConversationStore } from "../conversations/conversation-store.ts";
@@ -29,7 +30,7 @@ let admin: string;
 let member: string;
 let agentId: string;
 let installationId: string;
-let topicId: string;
+let topicId: ConversationTopicId;
 let conversationId: string;
 let tsSeq = 0;
 
@@ -115,7 +116,7 @@ beforeEach(async () => {
       channelId: CHANNEL,
       threadTs: "100.000000",
     })
-  ).id;
+  ).id as ConversationTopicId;
 });
 
 type Held = {
@@ -147,13 +148,17 @@ const set = (enabled: boolean, userId = admin) =>
     agentId,
     enabled,
     userId,
-    principal: {
-      ownerId: workspaceId,
-      actor: {
-        principal: { kind: "user", id: userId },
-        userId,
+    principal: callerFor(
+      {
+        kind: "user",
+        id: userId,
+        workspace_id: workspaceId,
+        role: "admin",
+        scopes: [],
       },
-    },
+      { kind: "web" },
+      randomUUID(),
+    ),
     managerRoles: MANAGEMENT_ROLES["binding.manage"] ?? [],
   });
 

@@ -2,6 +2,7 @@ import {
   createPostgresAgentBudgetStore,
   createPostgresAgentEmergencyStopStore,
   createPostgresAgentGitHubStore,
+  createPostgresAgentProactiveStore,
   createPostgresAgentWorkspaceMcpStore,
   createPostgresDmSettingsStore,
   createPostgresMemoryAccessStore,
@@ -17,6 +18,7 @@ import {
   type ChannelMemberCheckable,
   createAgentBudgetService,
   createAgentEmergencyStopService,
+  createAgentProactiveService,
   createDmSettingsService,
   createMemoryAccessService,
   createMemoryRefusalListService,
@@ -32,11 +34,13 @@ import { registerDmSettingsRoutes } from "./routes/agents/dm-settings.ts";
 import { registerRoutineRoutes } from "./routes/agents/routines.ts";
 import { registerMemoryAccessRoutes } from "./routes/memory/memory-access.ts";
 import { registerMemoryRefusalRoutes } from "./routes/memory/memory-refusals.ts";
+import { registerAgentProactiveRoutes } from "./routes/surface/agent-proactive.ts";
 
 /**
  * The console's routes on an agent's settings that apply at once, not
  * through a release: its memory, what a harvest left out, its one-to-one
- * conversations, its routines, its emergency stop, and its monthly budget;
+ * conversations, its routines, its emergency stop, its monthly budget, and
+ * whether it speaks first in channels;
  * and the emergency stop of the whole workspace, which applies at once as
  * an agent's does.
  */
@@ -85,7 +89,12 @@ export function agentSettingRoutes(
     authorization,
     store: createPostgresAgentBudgetStore(db),
   });
+  const proactive = createAgentProactiveService({
+    authorization,
+    store: createPostgresAgentProactiveStore(db),
+  });
   return (router) => {
+    registerAgentProactiveRoutes(router, proactive);
     registerWorkspaceEmergencyStopRoutes(router, {
       service: workspaceStop,
       logger,

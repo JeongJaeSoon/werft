@@ -92,9 +92,10 @@ export function setAgentProactive(
         tx,
         {
           ...input,
+          // The principal brings the request id the receipt is filed under.
+          ...input.principal,
           rollout: "on",
           by: { userId: input.userId },
-          requestId: input.principal.requestId,
         },
         before.rollout,
         NO_SHADOW_DAY,

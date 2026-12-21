@@ -1,12 +1,5 @@
 import { z } from "zod";
 
-export const AGENT_PROACTIVE_STATE_VALUES = [
-  "off",
-  "waiting",
-  "listening",
-  "on",
-] as const;
-
 /** `details.reason_code` of the 409 a turn on is refused with. */
 export const AGENT_PROACTIVE_RUNTIME_MISSING = "conversation_runtime_missing";
 
@@ -16,7 +9,7 @@ export const agentProactiveSchema = z
      * `off`: speaks first nowhere. `waiting`: on, until the first channel a
      * person invites it to. `listening`: on, through its first day. `on`.
      */
-    state: z.enum(AGENT_PROACTIVE_STATE_VALUES),
+    state: z.enum(["off", "waiting", "listening", "on"]),
     /** When the first day ends; null unless `state` is `listening`. */
     listening_until: z.iso.datetime().nullable(),
     /** The reader may change the setting. */
