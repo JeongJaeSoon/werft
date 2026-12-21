@@ -49,6 +49,17 @@ const pushDecision = (root?: unknown) => ({
   decision: "approve",
   ...(root === undefined ? {} : { root }),
 });
+const webRoot = {
+  requester_kind: "user",
+  requester_id: USER,
+  requester_auth: web,
+  via: [],
+};
+const waitWoke = (root: unknown) => ({
+  method: "wait",
+  wait_id: randomUUID(),
+  root,
+});
 
 describe("queue keys", () => {
   test("queueKeysOf, every case", () => {
@@ -198,6 +209,22 @@ describe("queue keys", () => {
         "chat",
       ],
       [
+        "a turn a wait woke, armed by a web turn: the agent's own, not the person's",
+        { kind: "agent", id: AGENT, auth: waitWoke(webRoot) },
+        `agent:${AGENT}`,
+        "chat",
+      ],
+      [
+        "a turn a wait woke, armed by a personal key's turn: still the agent's, in chat",
+        {
+          kind: "agent",
+          id: AGENT,
+          auth: waitWoke({ ...webRoot, requester_auth: personalKey }),
+        },
+        `agent:${AGENT}`,
+        "chat",
+      ],
+      [
         "a routine's run: its agent's, in the routine's line",
         { kind: "routine", id: ROUTINE, auth: null },
         `agent:${AGENT}`,
@@ -324,6 +351,19 @@ describe("queue keys", () => {
     ]) {
       expect(() => keys(row)).not.toThrow();
       expect(keys(row)).toEqual(own as ReturnType<typeof keys>);
+    }
+  });
+
+  test("a wait credential this release cannot read leaves the woken turn its session's own, as a release before it reads every wait", () => {
+    const own = { owner: `session:${SESSION}`, source: "chat" };
+    for (const auth of [
+      { method: "wait", root: webRoot },
+      { method: "wait", wait_id: "not-a-guid", root: webRoot },
+      { method: "wait", wait_id: randomUUID() },
+    ]) {
+      expect(keys({ kind: "agent", id: AGENT, auth })).toEqual(
+        own as ReturnType<typeof keys>,
+      );
     }
   });
 });

@@ -5,7 +5,7 @@ import {
   createUsageService,
 } from "@werft-ai/platform";
 import { recordRouteErrors } from "../../route-error-coverage.ts";
-import { bearerFor } from "../../test-support/bearer.ts";
+import { bearerFor, keyBearerFor } from "../../test-support/bearer.ts";
 import { registerUsageRoutes } from "./usage.ts";
 
 const createApiApp = recordRouteErrors("routes/usage/usage.test.ts");
@@ -52,6 +52,9 @@ const app = createApiApp({
             throw new Error("not read in these tests");
           },
           agentExists: async () => false,
+          // Every id asked is the owner's agent that spent a dollar.
+          agentCosts: async (_owner, agentIds) =>
+            new Map(agentIds.map((id) => [id, 1_000_000])),
           sessionUsage: async () => null,
           usageSummary: async () => {
             throw new Error("not read in these tests");
@@ -98,11 +101,10 @@ const app = createApiApp({
 });
 
 const headers = { Authorization: bearerFor("owner-a") };
+const ids100 = Array.from({ length: 100 }, () => crypto.randomUUID()).join(",");
 
 test("refuses installation figures to a key that is not the installation's owner", async () => {
   for (const path of [
-    "/v1/limits",
-    "/v1/execution-queue",
     "/v1/usage/summary?scope=installation&since=2026-10-01",
     "/v1/usage/series?scope=installation&since=2026-10-01",
     "/v1/usage/breakdown?scope=installation&since=2026-10-01&by=model",
@@ -110,13 +112,30 @@ test("refuses installation figures to a key that is not the installation's owner
     "/v1/usage/tools/Bash/calls?scope=installation&since=2026-10-01",
     "/v1/usage/outcomes?scope=installation&since=2026-10-01",
     "/v1/usage/achievements?scope=installation&since=2026-10-01",
-    "/v1/usage/people?since=2026-10-01",
   ]) {
     const response = await app.request(path, { headers });
     expect(response.status, path).toBe(403);
     expect(apiErrorResponseSchema.parse(await response.json()).error.code).toBe(
       "FORBIDDEN",
     );
+  }
+});
+
+test("refuses the installation's limits, queue and people to any key, before the service", async () => {
+  // No key reads these: the key table refuses them, even an operator's.
+  const keyHeaders = { Authorization: keyBearerFor("owner-a") };
+  for (const path of [
+    "/v1/limits",
+    "/v1/execution-queue",
+    "/v1/usage/people?since=2026-10-01",
+  ]) {
+    const response = await app.request(path, { headers: keyHeaders });
+    expect(response.status, path).toBe(403);
+    const error = apiErrorResponseSchema.parse(await response.json()).error;
+    expect(error.code, path).toBe("FORBIDDEN");
+    expect(error.details, path).toEqual({
+      reason_code: "web_session_required",
+    });
   }
 });
 
@@ -190,6 +209,48 @@ test("answers 400 for an achievements query it cannot read, and 404 for an agent
     { headers },
   );
   expect(response.status).toBe(404);
+});
+
+test("answers 400 for agent costs asked of more than 100 agents, none, or not agent ids", async () => {
+  const ids = (count: number) =>
+    Array.from({ length: count }, () => crypto.randomUUID()).join(",");
+  for (const query of [
+    "",
+    "ids=",
+    `ids=${ids(101)}`,
+    "ids=review-bot",
+    `ids=${ids(2)},`,
+  ]) {
+    const response = await app.request(`/v1/usage/agent-costs?${query}`, {
+      headers,
+    });
+    expect(response.status, query.slice(0, 40)).toBe(400);
+    expect(apiErrorResponseSchema.parse(await response.json()).error.code).toBe(
+      "BAD_REQUEST",
+    );
+  }
+});
+
+// A person who administers none of the agents is answered, with nothing in
+// it, so a page never learns which ids name an agent it may not read.
+test("answers agent costs a caller may not read with no item, not an error", async () => {
+  const response = await app.request(`/v1/usage/agent-costs?ids=${ids100}`, {
+    headers,
+  });
+  expect(response.status).toBe(200);
+  expect(await response.json()).toMatchObject({ items: [] });
+});
+
+test("agent costs are read with the console login only, never with a key", async () => {
+  const path = `/v1/usage/agent-costs?ids=${crypto.randomUUID()}`;
+  const refused = await app.request(path, {
+    headers: { Authorization: keyBearerFor("owner-a") },
+  });
+  expect(refused.status).toBe(403);
+  expect(
+    apiErrorResponseSchema.parse(await refused.json()).error.details,
+  ).toEqual({ reason_code: "web_session_required" });
+  expect((await app.request(path, { headers })).status).toBe(200);
 });
 
 test("answers 400 for a limits scope it does not know", async () => {
@@ -267,7 +328,10 @@ test("takes 31 days of hours and any bucket up to the read, which refuses this k
 test("answers 400 for a breakdown query it cannot read", async () => {
   for (const query of [
     "scope=me&since=2026-10-01",
-    "scope=me&since=2026-10-01&by=team",
+    "scope=me&since=2026-10-01&by=person",
+    "scope=me&since=2026-10-01&by=team&limit=0",
+    "scope=me&since=2026-10-01&by=team&limit=1001",
+    "scope=me&since=2026-10-01&by=user&q=",
     "scope=me&since=2026-10-02&until=2026-10-01&by=model",
     "scope=me&since=2025-10-01&until=2026-10-03&by=agent",
     "scope=me&since=2026-10-01&by=agent&team_id=not-a-uuid",

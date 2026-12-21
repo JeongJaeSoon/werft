@@ -24,6 +24,7 @@ import { createPostgresSessionShareStore } from "./access-control/session-shares
 import {
   createPostgresMemberStore,
   createPostgresPendingRequests,
+  createSessionUnitOfWorkWithoutSurface as createPostgresSessionUnitOfWork,
 } from "./index.ts";
 import { createPostgresRoutineStore } from "./routines/routine-store.ts";
 import * as schema from "./schema.ts";
@@ -41,7 +42,6 @@ import {
   users,
   workspaces,
 } from "./schema.ts";
-import { createPostgresSessionUnitOfWork } from "./sessions/postgres-unit-of-work.ts";
 import { emptyAdminTeam } from "./testing/empty-admin-team.ts";
 import { fixtureAgent } from "./testing/fixture-agent.ts";
 import {

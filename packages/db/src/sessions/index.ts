@@ -69,6 +69,7 @@ export {
   surfacePromptOf,
 } from "./pending-requests.ts";
 export {
+  actionableKindsBySession,
   actionableNow,
   actionableOfSession,
   actionableOfTurn,
@@ -157,6 +158,7 @@ export {
   sourcesColumn,
 } from "./session-fragments.ts";
 export {
+  lastCutOffTurn,
   newestEventsCursor,
   sessionMadeUnderKey,
   turnOfOrigin,
@@ -196,8 +198,10 @@ export {
 export {
   idleSince,
   idleWorkerCondition,
+  replacementLeavesUnasked,
   seatHandoverStore,
   seatsHandedOver,
+  sessionUncovered,
   turnYieldStore,
 } from "./slot-room.ts";
 export { stopSessionsOnDeletedSource } from "./source-deletion.ts";
@@ -221,6 +225,7 @@ export {
   releaseAwaitingTakeover,
   takeOverSession,
 } from "./takeover-marks.ts";
+export type { ModelCut, SessionThreadNotices } from "./thread-notices.ts";
 export {
   HEAVY_TOKEN_USE,
   type RoutineRunTokensParticipation,
@@ -246,6 +251,7 @@ export {
   answersSaid,
   attemptsJoined,
   budgetRefusalOfTurn,
+  budgetRefusedOnTurn,
   capacityWaitMark,
   closedReasonMark,
   cutTurnRetryOf,
@@ -301,6 +307,10 @@ export {
   routineTurnStatuses,
   turnAwaitsInput,
 } from "./usage-record.ts";
+export {
+  readWorkerStartupTotals,
+  type WorkerStartupTotals,
+} from "./worker-startup-totals.ts";
 export {
   confirmExecutionGone,
   readCheckpointPointer,

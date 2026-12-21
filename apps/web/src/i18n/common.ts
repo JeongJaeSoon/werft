@@ -8,6 +8,7 @@ export const commonKo = {
   "common.skipToContent": "본문으로 건너뛰기",
   "common.done": "완료",
   "common.cancel": "취소",
+  "common.close": "닫기",
   "common.dismiss": "알림 닫기",
   "common.privateChannelsPending": "비공개 채널 확인 중…",
   "pagination.label": "페이지 이동",
@@ -106,6 +107,7 @@ export const commonEn: Record<keyof typeof commonKo, string> = {
   "common.skipToContent": "Skip to content",
   "common.done": "Done",
   "common.cancel": "Cancel",
+  "common.close": "Close",
   "common.dismiss": "Dismiss notification",
   "common.privateChannelsPending": "Checking private channels…",
   "pagination.label": "Pagination",
@@ -205,6 +207,7 @@ export const commonJa: Record<keyof typeof commonKo, string> = {
   "common.skipToContent": "本文へスキップ",
   "common.done": "完了",
   "common.cancel": "キャンセル",
+  "common.close": "閉じる",
   "common.dismiss": "通知を閉じる",
   "common.privateChannelsPending": "非公開チャンネルを確認中…",
   "pagination.label": "ページ移動",
@@ -246,7 +249,7 @@ export const commonJa: Record<keyof typeof commonKo, string> = {
   "operations.byAgent": "エージェント別",
   "operations.usageEmpty": "この期間に開始したセッションはありません。",
 
-  "role.admin": "アドミン",
+  "role.admin": "管理者",
   "role.member": "メンバー",
 
   "status.loading.title": "読み込み中です",
@@ -261,11 +264,11 @@ export const commonJa: Record<keyof typeof commonKo, string> = {
   "status.loginRequired.action": "ログイン画面へ",
   "status.forbidden.title": "このページを表示する権限がありません",
   "status.forbidden.body":
-    "必要な場合は、ワークスペースのアドミンに権限を依頼してください。",
-  "status.bootstrapRequired.title": "アドミンがまだいません",
+    "必要な場合は、ワークスペースの管理者に権限を依頼してください。",
+  "status.bootstrapRequired.title": "管理者がまだいません",
   "status.bootstrapRequired.body":
-    "運用者が setup-link コマンドで作る一回限りの設定リンクから、最初のアドミンを作成してください。",
-  "status.bootstrapRequired.action": "最初のアドミンを作成",
+    "運用者が setup-link コマンドで作る一回限りの設定リンクから、最初の管理者を作成してください。",
+  "status.bootstrapRequired.action": "最初の管理者を作成",
   "status.error.title": "問題が発生しました",
 
   "field.slugFormat":

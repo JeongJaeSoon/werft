@@ -1,9 +1,17 @@
-import { createPostgresRoutineStore, type Database } from "@werft-ai/db";
+import {
+  createPostgresAgentGitHubStore,
+  createPostgresAgentWorkspaceMcpStore,
+  createPostgresRoutineStore,
+  type Database,
+  routineRunLine,
+  routineRunOverAt,
+} from "@werft-ai/db";
 import {
   type AgentIdentityStore,
   type AuthorizationPolicy,
   createRoutineService,
   type LinkedAccountStore,
+  type RoutinePassDeps,
   type SecretStore,
   SessionServiceError,
   type SurfaceBindingStore,
@@ -14,8 +22,39 @@ import {
   type RoutinePauser,
   slackBotToken,
   slackCallerOf,
+  slackRoutineRunOver,
 } from "./chat-slack.ts";
 import { slackConnectUrl } from "./slack-shared.ts";
+
+/**
+ * Edits a run's first line, once, to say how the run came out in place of
+ * its [Pause].
+ */
+export function slackRoutineRunCloser(deps: {
+  db: Database;
+  secrets: () => SecretStore;
+  botApi: Pick<ReturnType<typeof createSlackBotApi>, "updateMessage">;
+}): RoutinePassDeps["closeNotice"] {
+  return async (runId, outcome) => {
+    const line = await routineRunLine(deps.db, runId);
+    if (line === null) return;
+    const botToken = await slackBotToken(
+      deps.secrets(),
+      line.workspaceId,
+      line.slackAppId,
+    );
+    if (botToken === null) throw new Error("no bot token");
+    await deps.botApi.updateMessage(botToken, {
+      channelId: line.channelId,
+      ts: line.ts,
+      ...slackRoutineRunOver({
+        channelId: line.channelId,
+        body: line.body,
+        outcome,
+      }),
+    });
+  };
+}
 
 /**
  * What a press of [Pause] on a routine run's first line does: the presser is
@@ -38,8 +77,14 @@ export function slackRoutinePauser(deps: {
     authorization: deps.authorization,
     store,
     bindings: deps.bindings,
+    github: createPostgresAgentGitHubStore(deps.db),
+    workspaceMcp: createPostgresAgentWorkspaceMcpStore(deps.db),
     // Only pause is asked of it; a create through it would answer 503.
     threads: { find: async () => "unavailable" },
+    members: {
+      answerMembership: async () => "unconfirmed",
+      cachedMembership: async () => "unconfirmed",
+    },
   });
   return {
     async pause(pressed) {
@@ -51,8 +96,13 @@ export function slackRoutinePauser(deps: {
       ) {
         return "unavailable";
       }
+      // A line Slack did not take the edit of still has its [Pause].
+      if (await routineRunOverAt(deps.db, routine.id, pressed.messageTs)) {
+        return "run_over";
+      }
       if (routine.state === "deleted") return "deleted";
-      if (routine.state === "paused") return "already_paused";
+      // An ended one opens no more runs either.
+      if (routine.state !== "on") return "already_paused";
       const botToken = await slackBotToken(
         deps.secrets(),
         pressed.workspaceId,

@@ -2,23 +2,24 @@ import type { PendingRequest, ToolVerbMessage } from "@werft-ai/contracts";
 import {
   Button,
   CodeBlock,
+  cn,
   FieldError,
-  formatTimestamp,
+  RequestCard,
   Text,
   type TimestampLocale,
 } from "@werft-ai/ui";
-import { ShieldCheck } from "lucide-react";
-import { type JSX, type ReactNode, useId } from "react";
+import { ChevronRight, ShieldCheck } from "lucide-react";
+import { type JSX, type ReactNode, useId, useState } from "react";
 
-import { AnswerForms, useAnswerForm } from "./answer-form.tsx";
+import { DenyReason, ReasonToggle } from "./answer-form.tsx";
 import { Busy } from "./busy.tsx";
 import {
   ClassifierNote,
   type ClassifierNoteMessages,
 } from "./classifier-note.tsx";
 import { useExpired, useExpiryFocus } from "./expiry.ts";
-import { inputText } from "./input-text.ts";
-import { RequestCard } from "./request-card.tsx";
+import { InputView, type InputViewNames } from "./input-view.tsx";
+import { RequestNotice } from "./request-notice.tsx";
 
 export type PermissionRequest = Extract<PendingRequest, { kind: "permission" }>;
 
@@ -33,15 +34,19 @@ export interface ApprovalCardMessages {
   readonly classifier?: ClassifierNoteMessages | undefined;
   /** Names the folded view of the tool input. */
   readonly input: string;
+  /** Names the values that view lists. */
+  readonly inputNames: InputViewNames;
   /** Takes the formatted expiry time. */
   readonly expires: (at: string) => string;
   readonly expired: string;
+  /** Takes the whole minutes waited; without it the head shows only the deadline. */
+  readonly waited?: ((minutes: number) => string) | undefined;
   readonly allow: string;
   readonly deny: string;
-  /** The label of the denial form's reason field, which is optional. */
+  /** The label of the denial's reason field, which may stay empty. */
   readonly denyReason: string;
-  readonly denySubmit: string;
-  readonly cancel: string;
+  /** The text button that unfolds the reason field. */
+  readonly denyReasonOpen: string;
 }
 
 export interface ApprovalCardProps {
@@ -78,7 +83,12 @@ export function ApprovalCard({
   className,
 }: ApprovalCardProps): JSX.Element {
   const titleId = useId();
-  const denial = useAnswerForm();
+  const [reason, setReason] = useState("");
+  const [denying, setDenying] = useState(false);
+  const [writing, setWriting] = useState(false);
+  const [inputOpen, setInputOpen] = useState(false);
+  const inputId = `${titleId}-input`;
+  const reasonId = `${titleId}-reason`;
   const expired = useExpired(request, now);
   const { noticeRef, within } = useExpiryFocus(expired);
   const blocked = pending || disabled;
@@ -95,15 +105,14 @@ export function ApprovalCard({
       label={messages.title(request.tool)}
       subject={subject}
       notice={
-        <Text
-          ref={noticeRef}
-          variant="meta"
-          tabIndex={expired ? -1 : undefined}
-        >
-          {expired
-            ? messages.expired
-            : messages.expires(formatTimestamp(request.expires_at, locale))}
-        </Text>
+        <RequestNotice
+          request={request}
+          expired={expired}
+          now={now}
+          locale={locale}
+          messages={messages}
+          noticeRef={noticeRef}
+        />
       }
       slot="approval-card"
       aria-busy={pending || undefined}
@@ -113,9 +122,18 @@ export function ApprovalCard({
     >
       {summary !== undefined && messages.summary !== undefined ? (
         <div data-slot="tool-summary" className="flex min-w-0 flex-col gap-2">
-          <Text className="text-control text-foreground [overflow-wrap:anywhere]">
-            {messages.summary(summary.verb)}
-            {summary.target === null ? null : <> · {summary.target}</>}
+          <Text className="text-control [overflow-wrap:anywhere]">
+            <span className="text-muted-foreground">
+              {messages.summary(summary.verb)}
+            </span>
+            {summary.target === null ? null : (
+              <>
+                {" "}
+                <code className="rounded-control bg-muted px-1.5 py-0.5 font-mono text-caption">
+                  {summary.target}
+                </code>
+              </>
+            )}
           </Text>
           {summary.excerpt === null ? null : (
             <CodeBlock className="max-h-24 overflow-y-auto">
@@ -128,60 +146,108 @@ export function ApprovalCard({
         classifier={request.classifier}
         messages={messages.classifier}
       />
-      <details className="group/input min-w-0">
-        <summary className="w-fit cursor-pointer rounded-control py-0.5 text-caption text-muted-foreground hover:text-foreground">
-          {messages.input}
-        </summary>
-        <div className="mt-2 flex min-w-0 flex-col gap-2">
-          <code className="w-fit max-w-full rounded-control bg-muted px-2 py-0.5 font-mono text-caption [overflow-wrap:anywhere]">
-            {request.tool}
-          </code>
-          <CodeBlock className="max-h-60 overflow-y-auto">
-            {inputText(request.input)}
-          </CodeBlock>
-        </div>
-      </details>
       <FieldError>{error}</FieldError>
-      {expired ? null : denial.shown ? (
-        <AnswerForms
-          denial={denial}
-          messages={messages}
-          onDeny={onDeny}
-          pending={pending}
-          blocked={blocked}
-        />
-      ) : (
-        <div className="flex flex-wrap justify-end gap-2">
+      {expired ? null : (
+        <div className="mt-1 flex flex-wrap items-center gap-2">
           {/* While sending, not `disabled`: Chrome takes focus off a disabled
               button, and the keyboard would lose its place. */}
           <Button
             type="button"
             size="sm"
+            className="border border-transparent px-2.5"
             disabled={blocked && !pending}
             aria-disabled={pending || undefined}
             onClick={() => {
-              if (!blocked) onAllow();
+              if (blocked) return;
+              setDenying(false);
+              onAllow();
             }}
           >
-            <Busy shown={pending} />
+            <Busy shown={pending && !denying} />
             {messages.allow}
           </Button>
           <Button
-            ref={denial.openerRef}
             type="button"
             variant="outline"
             size="sm"
-            className="bg-card"
+            className="border-border-strong bg-card px-2.5"
             disabled={blocked && !pending}
             aria-disabled={pending || undefined}
             onClick={() => {
-              if (!blocked) denial.open();
+              if (blocked) return;
+              setDenying(true);
+              onDeny(writing ? reason.trim() : "");
             }}
           >
+            <Busy shown={pending && denying} />
             {messages.deny}
           </Button>
+          <ReasonToggle
+            open={writing}
+            controls={reasonId}
+            onToggle={() => setWriting((open) => !open)}
+          >
+            {messages.denyReasonOpen}
+          </ReasonToggle>
+          <InputToggle
+            open={inputOpen}
+            controls={inputId}
+            onToggle={() => setInputOpen((open) => !open)}
+          >
+            {messages.input}
+          </InputToggle>
         </div>
       )}
+      {expired || !writing ? null : (
+        <DenyReason
+          id={reasonId}
+          value={reason}
+          onChange={setReason}
+          label={messages.denyReason}
+          readOnly={pending}
+        />
+      )}
+      <div
+        id={inputId}
+        className={cn(
+          "mt-1 min-w-0 flex-col gap-2",
+          inputOpen || expired ? "flex" : "hidden",
+        )}
+      >
+        <InputView request={request} names={messages.inputNames} />
+      </div>
     </RequestCard>
+  );
+}
+
+function InputToggle({
+  open,
+  controls,
+  onToggle,
+  children,
+}: {
+  readonly open: boolean;
+  readonly controls: string;
+  readonly onToggle: () => void;
+  readonly children: ReactNode;
+}): JSX.Element {
+  return (
+    <button
+      type="button"
+      aria-expanded={open}
+      aria-controls={controls}
+      onClick={onToggle}
+      className="inline-flex items-center gap-1 rounded-control py-px text-caption text-muted-foreground hover:text-foreground"
+    >
+      <ChevronRight
+        className={cn(
+          "size-3 transition-transform motion-reduce:transition-none",
+          open && "rotate-90",
+        )}
+        strokeWidth={1.5}
+        aria-hidden="true"
+      />
+      {children}
+    </button>
   );
 }

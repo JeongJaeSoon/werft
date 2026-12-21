@@ -1,178 +1,62 @@
-import { Button, Field, FieldLabel, Textarea } from "@werft-ai/ui";
-import {
-  type FormEvent,
-  type JSX,
-  type RefObject,
-  useEffect,
-  useRef,
-  useState,
-} from "react";
+import { Input } from "@werft-ai/ui";
+import type { JSX, ReactNode } from "react";
 
-import { Busy } from "./busy.tsx";
-
-export interface AnswerForm {
-  readonly shown: boolean;
-  /** Opens the form; for its button's click. */
-  readonly open: () => void;
-  /** The button that opened the form, which a cancel hands focus back to. */
-  readonly openerRef: RefObject<HTMLButtonElement | null>;
-  readonly text: string;
-  readonly setText: (text: string) => void;
-  readonly fieldRef: RefObject<HTMLTextAreaElement | null>;
-  readonly cancel: () => void;
+/**
+ * The text button beside a deny button that unfolds the reason field. The
+ * deny button itself sends at once, so a reason is written before it, or not.
+ */
+export function ReasonToggle({
+  open,
+  controls,
+  onToggle,
+  children,
+}: {
+  readonly open: boolean;
+  readonly controls: string;
+  readonly onToggle: () => void;
+  readonly children: ReactNode;
+}): JSX.Element {
+  return (
+    <button
+      type="button"
+      aria-expanded={open}
+      aria-controls={open ? controls : undefined}
+      onClick={onToggle}
+      className="rounded-control py-px text-caption text-muted-foreground hover:text-foreground"
+    >
+      {children}
+    </button>
+  );
 }
 
 /**
- * A form a permission request's button opens below: its field takes focus,
- * and a cancel hands focus back to the button.
+ * The optional reason a denial carries, shown once unfolded. The deny button
+ * sends at once with whatever is typed here, empty or not.
  */
-export function useAnswerForm(): AnswerForm {
-  const [shown, setShown] = useState(false);
-  const [text, setText] = useState("");
-  const fieldRef = useRef<HTMLTextAreaElement>(null);
-  const openerRef = useRef<HTMLButtonElement>(null);
-  // Set when a cancel should hand focus back to the button that opened it.
-  const returnFocus = useRef(false);
-
-  useEffect(() => {
-    if (shown) fieldRef.current?.focus();
-    else if (returnFocus.current) {
-      returnFocus.current = false;
-      openerRef.current?.focus();
-    }
-  }, [shown]);
-
-  return {
-    shown,
-    open: () => setShown(true),
-    openerRef,
-    text,
-    setText,
-    fieldRef,
-    // A cancel drops the text; a refused send keeps it for the retry.
-    cancel: () => {
-      returnFocus.current = true;
-      setText("");
-      setShown(false);
-    },
-  };
-}
-
-interface FormProps {
-  readonly form: AnswerForm;
-  readonly pending: boolean;
-  readonly blocked: boolean;
-}
-
-function FormButtons({
-  pending,
-  blocked,
-  variant,
-  submit,
-  cancel,
-  onCancel,
+export function DenyReason({
+  id,
+  value,
+  onChange,
+  label,
+  readOnly,
 }: {
-  readonly pending: boolean;
-  readonly blocked: boolean;
-  readonly variant: "default" | "destructive";
-  readonly submit: string;
-  readonly cancel: string;
-  readonly onCancel: () => void;
+  readonly id: string;
+  readonly value: string;
+  readonly onChange: (value: string) => void;
+  readonly label: string;
+  /** What is typed while the denial is sent would go nowhere. */
+  readonly readOnly: boolean;
 }): JSX.Element {
   return (
-    <div className="flex flex-wrap justify-end gap-2">
-      {/* Not `disabled`, which takes focus off the button just pressed. */}
-      <Button
-        type="submit"
-        variant={variant}
-        disabled={blocked && !pending}
-        aria-disabled={pending || undefined}
-      >
-        <Busy shown={pending} />
-        {submit}
-      </Button>
-      <Button
-        type="button"
-        variant="ghost"
-        disabled={pending}
-        onClick={onCancel}
-      >
-        {cancel}
-      </Button>
-    </div>
-  );
-}
-
-export interface DenialFormProps extends FormProps {
-  readonly messages: {
-    readonly denyReason: string;
-    readonly denySubmit: string;
-    readonly cancel: string;
-  };
-  /** Takes the trimmed reason; empty when none was given. */
-  readonly onDeny: (reason: string) => void;
-}
-
-/** The form a deny button opens. The reason is optional, as the API's. */
-export function DenialForm({
-  form,
-  messages,
-  onDeny,
-  pending,
-  blocked,
-}: DenialFormProps): JSX.Element {
-  const submit = (event: FormEvent) => {
-    event.preventDefault();
-    if (!blocked) onDeny(form.text.trim());
-  };
-  return (
-    <form className="flex flex-col gap-3" onSubmit={submit}>
-      <Field>
-        <FieldLabel>{messages.denyReason}</FieldLabel>
-        <Textarea
-          ref={form.fieldRef}
-          value={form.text}
-          maxLength={1000}
-          // What is typed while the denial is sent would go nowhere.
-          readOnly={pending}
-          onChange={(event) => form.setText(event.target.value)}
-        />
-      </Field>
-      <FormButtons
-        pending={pending}
-        blocked={blocked}
-        variant="destructive"
-        submit={messages.denySubmit}
-        cancel={messages.cancel}
-        onCancel={form.cancel}
-      />
-    </form>
-  );
-}
-
-export interface AnswerFormsProps {
-  readonly denial: AnswerForm;
-  readonly messages: DenialFormProps["messages"];
-  readonly onDeny: DenialFormProps["onDeny"];
-  readonly pending: boolean;
-  readonly blocked: boolean;
-}
-
-/** The denial form while it is open; else nothing. */
-export function AnswerForms({
-  denial,
-  messages,
-  onDeny,
-  pending,
-  blocked,
-}: AnswerFormsProps): JSX.Element | null {
-  return denial.shown ? (
-    <DenialForm
-      form={denial}
-      messages={messages}
-      onDeny={onDeny}
-      pending={pending}
-      blocked={blocked}
+    <Input
+      id={id}
+      aria-label={label}
+      placeholder={label}
+      value={value}
+      maxLength={1000}
+      readOnly={readOnly}
+      className="max-w-sm"
+      onChange={(event) => onChange(event.target.value)}
     />
-  ) : null;
+  );
 }

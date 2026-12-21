@@ -1,4 +1,5 @@
 import {
+  BUDGET_ACCOUNT_REFUSED_EVENT_CODE,
   backgroundTasksStoppedKey,
   eventToolCall,
   eventToolResult,
@@ -135,6 +136,20 @@ export function chatItems(
     ),
   ]);
   const withheldTurns = new Set(withheldAt.keys());
+  // A budget's refusal, an account's or the session's own limit, has its own
+  // line; the engine reads the same 403 as an authentication failure, which
+  // would read as a second fault with no cause.
+  const budgetRefusedTurns = new Set(
+    events.flatMap((frame) =>
+      frame.turnId !== null &&
+      frame.payload.event === "error" &&
+      frame.payload.data.code === BUDGET_ACCOUNT_REFUSED_EVENT_CODE &&
+      (typeof frame.payload.data.budget_owner === "string" ||
+        typeof frame.payload.data.session_limit === "string")
+        ? [frame.turnId]
+        : [],
+    ),
+  );
   const items: ChatItem[] = (turns ?? []).map((turn) => {
     const deletedAt = withheldAt.get(turn.turn_id);
     return {
@@ -190,6 +205,13 @@ export function chatItems(
       continue;
     }
     if (payload.event === "error") {
+      if (
+        payload.data.code === "authentication_failed" &&
+        frame.turnId !== null &&
+        budgetRefusedTurns.has(frame.turnId)
+      ) {
+        continue;
+      }
       const presentation = presentTurnEvent(payload);
       const text = turnSummaryText(presentation.summary, formatMessage);
       if (text) {
@@ -457,6 +479,8 @@ export interface SessionChatProps {
   readonly lostTurnAction?: (turnId: string) => ReactNode;
   /** Drawn after the notice of a request no one may answer: where to fix it. */
   readonly noApproverAction?: () => ReactNode;
+  /** Whose words sit on the right; any other person's sit left, with their channel. */
+  readonly viewerUserId?: string | undefined;
 }
 
 // A drop or two passes unannounced: the stream is back before the reader
@@ -537,8 +561,12 @@ export function SessionChat({
   onWake,
   lostTurnAction,
   noApproverAction,
+  viewerUserId,
 }: SessionChatProps): JSX.Element {
   const { t, formatMessage, locale } = useBlockText();
+  // Without a known viewer or a recorded sender, no one's words are claimed as the viewer's.
+  const mine = (turn: TurnSummary) =>
+    viewerUserId !== undefined && turn.created_by?.user_id === viewerUserId;
   const root = useRef<HTMLDivElement>(null);
   // A hidden tab wakes once it comes into view. One already in view wakes
   // only when the person turns to it (its window gains focus, they type or
@@ -706,16 +734,23 @@ export function SessionChat({
                 </Text>
               ) : item.kind === "user" ? (
                 <ChatMessage
-                  side="self"
+                  side={mine(item.turn) ? "self" : "other"}
                   author={
                     item.turn.created_by?.display_name ||
                     t("session.events.prompt")
                   }
                   time={time(item.at)}
                   source={
-                    item.turn.slack_permalink ? (
-                      <SlackMessageLink href={item.turn.slack_permalink} />
-                    ) : null
+                    <>
+                      {!mine(item.turn) && item.turn.channel ? (
+                        <span className="text-muted-foreground">
+                          {t(`session.channel.${item.turn.channel}`)}
+                        </span>
+                      ) : null}
+                      {item.turn.slack_permalink ? (
+                        <SlackMessageLink href={item.turn.slack_permalink} />
+                      ) : null}
+                    </>
                   }
                 >
                   {item.turn.source_deleted_at ? (

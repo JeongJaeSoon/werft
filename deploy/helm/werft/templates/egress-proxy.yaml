@@ -17,6 +17,7 @@ spec:
     metadata:
       labels:
         {{- include "ap.labels" (dict "root" . "component" "egress-proxy") | nindent 8 }}
+        {{- include "ap.meshExcludedLabels" . | nindent 8 }}
     spec:
       serviceAccountName: {{ include "ap.fullname" . }}-workload
       automountServiceAccountToken: false

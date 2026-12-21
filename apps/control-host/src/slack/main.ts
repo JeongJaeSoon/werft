@@ -8,6 +8,7 @@ import {
 import * as schema from "@werft-ai/db";
 import {
   CommitNoticeSender,
+  createPostgresAgentBudgetStore,
   createPostgresAgentIdentityStore,
   createPostgresAgentStore,
   createPostgresBotTalkFacts,
@@ -47,10 +48,10 @@ import {
   createPostgresSlackInboundEventStore,
   createPostgresSlackOutboxStore,
   createPostgresSurfaceBindingStore,
-  createPostgresTeamStore,
   createPostgresTurnInterrupts,
   type Database,
   dropUnopenedSessionLink,
+  endShadowDays,
   getSlackAppSettings,
   newSessionGitHubReaders,
   rolloutOf,
@@ -115,6 +116,7 @@ import { wireAuthorization } from "../wiring/authorization.ts";
 import {
   createOutboxSlackNoticeSink,
   createSlackAudienceCache,
+  createSlackBotApi,
   drainSlackInbox,
   drainSlackOutbox,
   SLACK_REACTION_SCOPE,
@@ -126,16 +128,19 @@ import {
   slackOriginWording,
   slackWerftNoticeEphemeral,
 } from "../wiring/chat-slack.ts";
+import { agentRepositoriesOn } from "../wiring/github-agent-context.ts";
 import {
   type InstallationConfigSource,
   installationConfigOf,
 } from "../wiring/installation-config.ts";
 import { releaseStartableIn } from "../wiring/release-startable.ts";
 import {
+  slackApiOptions,
   wireSlackChannelMembers,
   wireSlackRoutineThreadFinder,
   wireSlackSessionPlace,
 } from "../wiring/slack-api.ts";
+import { slackRoutineRunCloser } from "../wiring/slack-routine-pause.ts";
 import { slackConnectUrl } from "../wiring/slack-shared.ts";
 import {
   flushSlackSpans,
@@ -150,7 +155,21 @@ import {
   wireSlackInbound,
   wireSlackOutbound,
 } from "../wiring/slack-worker.ts";
+import {
+  slackChannelIntroductionStep,
+  slackChannelIntroductions,
+} from "./channel-introductions.ts";
+import {
+  slackChannelKindCheck,
+  slackChannelKindCheckStep,
+} from "./channel-kind-check.ts";
 import { slackFollowUpStep, slackFollowUpWakes } from "./follow-up-wakes.ts";
+import {
+  slackPublishNoticeStep,
+  slackPublishNotices,
+} from "./publish-notices.ts";
+import { slackShadowDayStep } from "./shadow-days.ts";
+import { slackWelcomeSweep, slackWelcomeSweepStep } from "./welcome-sweep.ts";
 
 type Environment = Readonly<Record<string, string | undefined>>;
 
@@ -432,6 +451,7 @@ export function slackSessionHandler(deps: {
         getSlackAppSettings(db, workspaceId, agentId),
     },
     sessionLinks: createPostgresSessionLinkStore(db),
+    outbox: createPostgresSlackOutboxStore(db),
     conversations: createPostgresConversationStore(db),
     buffer: createPostgresJudgmentBufferStore(db),
     boundReplies: createPostgresBoundReplyStore(db),
@@ -645,6 +665,7 @@ export function slackConversationTasks(deps: {
       conversations: createPostgresConversationStore(db),
     }),
     store: createPostgresConversationTasks(db, deps.secretKey),
+    repositoriesOf: agentRepositoriesOn(db, deps.catalog),
     // The receive path's own notice for a DM from an unlinked person: the
     // same once key, so a thread told it already is not told again.
     async tellLinkInDm(
@@ -720,18 +741,28 @@ export function slackRoutineRuns(deps: {
       bindings: createPostgresSurfaceBindingStore(db),
       places: createPostgresJudgmentBufferStore(db),
       apps: createPostgresSlackAppStore(db, deps.secretKey),
-      members: channelMembers,
       thread: routineRunThreads({
         threads,
         work: createPostgresBoundReplyStore(db),
         sessions: store,
         authorization,
       }),
-      budgets: createPostgresTeamStore(db),
+      budgets: createPostgresAgentBudgetStore(db),
     }),
     notice: createPostgresRoutineRunNotices(db, deps.outbox),
     serverDown: createPostgresRoutineRunDownLines(db, deps.outbox),
+    members: channelMembers,
     pausedMissed: createPostgresRoutinePausedLines(db, deps.outbox),
+    closeNotice: slackRoutineRunCloser({
+      db,
+      secrets: () => createPostgresSecretStore(db, deps.secretKey),
+      botApi: createSlackBotApi(
+        slackApiOptions({
+          ...deps,
+          apiUrl: deps.slackApiUrl ?? slackApiUrlFrom(deps.environment),
+        }),
+      ),
+    }),
     turns: createPostgresRoutineRunTurns(db, deps.secretKey),
     threads,
     dropUnopenedLink: (link) => dropUnopenedSessionLink(db, link),
@@ -1022,6 +1053,64 @@ export async function main(
           logger,
           claimMs: 2 * settings.passBudgetMs,
         })({ limit: settings.batchSize, deadline }),
+      logger,
+    );
+    await slackChannelIntroductionStep(
+      () =>
+        slackChannelIntroductions({
+          db,
+          secretKey,
+          catalog,
+          members,
+          apiUrl: slackApiUrlFrom(environment),
+          ...send,
+          logger,
+          claimMs: 2 * settings.passBudgetMs,
+        })({ limit: settings.batchSize, deadline }),
+      logger,
+    );
+    await slackShadowDayStep(
+      () => endShadowDays(db, new Date(), settings.batchSize),
+      logger,
+    );
+    await slackPublishNoticeStep(
+      () =>
+        slackPublishNotices({
+          db,
+          secretKey,
+          outbox,
+          members,
+          apiUrl: slackApiUrlFrom(environment),
+          ...send,
+          logger,
+        })({ limit: settings.batchSize }),
+      logger,
+    );
+    // After the publish notices, before the outbox: a welcome it enqueues
+    // goes out in this pass, so no welcome waits longer than one pass.
+    await slackWelcomeSweepStep(
+      () =>
+        slackWelcomeSweep({
+          db,
+          secretKey,
+          outbox,
+          members,
+          apiUrl: slackApiUrlFrom(environment),
+          ...send,
+          logger,
+        })({ limit: settings.batchSize }),
+      logger,
+    );
+    // Before the outbox, so a line a changed channel writes goes out now.
+    await slackChannelKindCheckStep(
+      slackChannelKindCheck({
+        db,
+        secretKey,
+        config,
+        apiUrl: slackApiUrlFrom(environment),
+        ...send,
+        logger,
+      }),
       logger,
     );
     // A routines' step that fails is logged and leaves the answers their pass.

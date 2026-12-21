@@ -7,7 +7,7 @@ import {
   teamBudgetLimitResponseSchema,
   teamDetailSchema,
 } from "@werft-ai/contracts";
-import { setupUser, setViewport } from "@werft-ai/ui/test-support/dom";
+import { setupUser } from "@werft-ai/ui/test-support/dom";
 import {
   teamBudgetEn,
   teamBudgetJa,
@@ -32,8 +32,8 @@ const BUDGET = `/v1/teams/${TEAM_ID}/budget-limit`;
 const AT = "2026-10-11T00:00:00.000Z";
 const COST = "월 비용 한도 (USD)";
 const TOKENS = "월 토큰 한도 (개)";
-const NONE_WARNING =
-  "한도가 없어 이 팀 에이전트가 스스로 하는 작업은 실행되지 않습니다. 비용이나 토큰 한도를 하나 이상 정하면 실행됩니다.";
+const DESCRIPTION =
+  "이 팀의 한 달 한도입니다. 달은 UTC 기준으로 나눕니다. 이 한도는 에이전트가 스스로 하는 일을 열거나 멈추지 않습니다. 그 일은 각 에이전트의 월 예산을 봅니다.";
 const SAVED = "팀 월 예산 한도를 저장했습니다. 변경 기록(영수증)을 남겼습니다.";
 
 const team: TeamDetail = {
@@ -231,9 +231,9 @@ describe("팀 월 예산 한도", () => {
         write: () => apiError(403, "FORBIDDEN", "Forbidden"),
       }).routes,
     );
-    await loaded();
+    const box = await loaded();
     await user.type(field(COST), "50");
-    await user.click(screen.getByRole("button", { name: "저장" }));
+    await user.click(within(box).getByRole("button", { name: "저장" }));
     expect(await toastSaid()).toContain("팀 관리");
     expect(field(COST).value).toBe("50");
     expect(screen.getByText("저장하지 않은 변경이 있습니다.")).toBeDefined();
@@ -245,35 +245,30 @@ describe("팀 월 예산 한도", () => {
       state: string;
       cost: string;
       tokens: string;
-      warned: boolean;
     }[] = [
       {
         limit: { cost_usd: null, tokens: null },
         state: "한도 없음",
         cost: "",
         tokens: "",
-        warned: true,
       },
       {
         limit: { cost_usd: 50, tokens: null },
         state: "비용 한도만",
         cost: "50",
         tokens: "",
-        warned: false,
       },
       {
         limit: { cost_usd: null, tokens: 1_000_000 },
         state: "토큰 한도만",
         cost: "",
         tokens: "1000000",
-        warned: false,
       },
       {
         limit: { cost_usd: 50.5, tokens: 1_000_000 },
         state: "비용·토큰 한도",
         cost: "50.5",
         tokens: "1000000",
-        warned: false,
       },
     ];
     for (const each of cases) {
@@ -288,9 +283,8 @@ describe("팀 월 예산 한도", () => {
       expect(field(COST).value, each.state).toBe(each.cost);
       expect(field(TOKENS).value, each.state).toBe(each.tokens);
       expect(field(COST).placeholder).toBe("한도 없음");
-      expect(within(box).queryByText(NONE_WARNING) !== null, each.state).toBe(
-        each.warned,
-      );
+      // No limit warns of nothing: the team's limit gates no agent.
+      expect(within(box).queryByRole("alert"), each.state).toBeNull();
       // Unmounts the page and its toasts before the next case.
       cleanup();
     }
@@ -371,7 +365,9 @@ describe("팀 월 예산 한도", () => {
       );
       expect(field(COST).value).toBe(each.cost);
       expect(field(TOKENS).value).toBe(each.tokens);
-      expect(screen.getByText("저장하지 않은 변경이 없습니다.")).toBeDefined();
+      expect(
+        within(box).getByText("저장하지 않은 변경이 없습니다."),
+      ).toBeDefined();
       // Unmounts the page and its toasts before the next case.
       cleanup();
     }
@@ -380,9 +376,9 @@ describe("팀 월 예산 한도", () => {
   test("저장 요청에는 Idempotency-Key 머리글이 붙는다", async () => {
     const user = await setupUser();
     const { api } = renderAt(PAGE, budgetServer().routes);
-    await loaded();
+    const box = await loaded();
     await user.type(field(TOKENS), "10");
-    await user.click(screen.getByRole("button", { name: "저장" }));
+    await user.click(within(box).getByRole("button", { name: "저장" }));
     await toastSaid();
     const [put] = budgetCalls(api, "PUT") as unknown as {
       headers: Headers;
@@ -393,25 +389,21 @@ describe("팀 월 예산 한도", () => {
   test("서버가 영수증 없이 답하면 이미 같은 값이라 바꾸지 않았다고 알린다", async () => {
     const user = await setupUser();
     renderAt(PAGE, budgetServer({ receipt: false }).routes);
-    await loaded();
+    const box = await loaded();
     await user.type(field(COST), "50");
-    await user.click(screen.getByRole("button", { name: "저장" }));
+    await user.click(within(box).getByRole("button", { name: "저장" }));
     expect(await toastSaid()).toBe(
       "한도가 이미 같은 값이라 바꾸지 않았습니다.",
     );
   });
 
-  test("설명에 에이전트가 스스로 하는 작업은 한도의 80%에서 멈춘다는 안내가 있다", async () => {
+  test("설명은 팀 한도가 에이전트가 스스로 하는 일을 열거나 멈추지 않는다고 말한다", async () => {
     renderAt(
       PAGE,
       budgetServer({ limit: { cost_usd: 50, tokens: null } }).routes,
     );
     const box = await loaded();
-    expect(
-      within(box).getByText(
-        "이 팀 에이전트가 스스로 하는 작업(사람이나 API 키가 시키지 않은 작업)에 쓰는 한 달 한도입니다. 달은 UTC 기준으로 나눕니다. 그런 작업은 한도의 80%에 이르면 멈춥니다.",
-      ),
-    ).toBeDefined();
+    expect(within(box).getByText(DESCRIPTION)).toBeDefined();
   });
 
   test("잘못된 값은 보내지 않고 칸 아래에서 말하며 첫 잘못된 칸으로 포커스를 옮긴다", async () => {
@@ -605,10 +597,10 @@ describe("팀 월 예산 한도", () => {
       "ko",
       "warn",
     );
-    await loaded();
+    const box = await loaded();
     await user.clear(field(COST));
     await user.type(field(COST), "70");
-    await user.click(screen.getByRole("button", { name: "저장" }));
+    await user.click(within(box).getByRole("button", { name: "저장" }));
     expect(await toastSaid()).toBe(SAVED);
     const bodies = budgetCalls(api, "PUT").map((c) => c.body);
     expect(bodies).toEqual([{ cost_usd: 70, tokens: null }]);
@@ -668,19 +660,19 @@ describe("팀 월 예산 이번 달 쓴 양", () => {
       [
         "ko",
         teamBudgetKo,
-        "이 팀 에이전트가 스스로 하는 작업(사람이나 API 키가 시키지 않은 작업)에 쓰는 한 달 한도입니다. 달은 Asia/Seoul 기준으로 나눕니다.",
+        "이 팀의 한 달 한도입니다. 달은 Asia/Seoul 기준으로 나눕니다. 이 한도는 에이전트가 스스로 하는 일을 열거나 멈추지 않습니다. 그 일은 각 에이전트의 월 예산을 봅니다.",
         "쓴 양은 2026-12-01(Asia/Seoul)부터 이번 달에 쓴 것입니다.",
       ],
       [
         "en",
         teamBudgetEn,
-        "The monthly limit for the work this team's agents do on their own (work no person or API key asked for). Months are cut in Asia/Seoul.",
+        "This team's monthly limit. Months are cut in Asia/Seoul. This limit does not start or stop the work agents do on their own. That work follows each agent's monthly budget.",
         "Usage is this month's, from 2026-12-01 (Asia/Seoul).",
       ],
       [
         "ja",
         teamBudgetJa,
-        "このチームのエージェントが自ら行う作業(人や API キーが頼んでいない作業)に使う月間の上限です。月は Asia/Seoul で区切ります。",
+        "このチームの月間の上限です。月は Asia/Seoul で区切ります。この上限はエージェントが自ら行う作業を開始も停止もしません。その作業は各エージェントの月間予算を見ます。",
         "使用量は 2026-12-01(Asia/Seoul)からの今月分です。",
       ],
     ] as const) {
@@ -709,11 +701,7 @@ describe("팀 월 예산 이번 달 쓴 양", () => {
       }).routes,
     );
     const box = await loaded();
-    expect(
-      within(box).getByText(
-        "이 팀 에이전트가 스스로 하는 작업(사람이나 API 키가 시키지 않은 작업)에 쓰는 한 달 한도입니다. 달은 UTC 기준으로 나눕니다. 그런 작업은 한도의 80%에 이르면 멈춥니다.",
-      ),
-    ).toBeDefined();
+    expect(within(box).getByText(DESCRIPTION)).toBeDefined();
     expect(
       within(box).getByText(
         "쓴 양은 2026-12-01(UTC)부터 이번 달에 쓴 것입니다.",
@@ -721,7 +709,7 @@ describe("팀 월 예산 이번 달 쓴 양", () => {
     ).toBeDefined();
   });
 
-  test("한도 $100에 $83.20을 쓰면 83%와 80%에서 멈췄다는 문구를 보인다", async () => {
+  test("한도 $100에 $83.20을 쓰고 서버가 멈춤으로 답해도 쓴 양과 83%만 보이고 멈췄다고 말하지 않는다", async () => {
     renderAt(
       PAGE,
       budgetServer({
@@ -736,13 +724,10 @@ describe("팀 월 예산 이번 달 쓴 양", () => {
     const box = await loaded();
     expect(usageLines(box, "cost_usd")).toEqual([
       "이번 달 쓴 양: $83.20 · 한도의 83%",
-      "한도의 80%에 이르러 에이전트가 스스로 하는 작업이 멈췄습니다",
     ]);
-    // Said in words beside the dot, not by its colour alone.
     expect(
-      box.querySelector('[data-slot="status-text"][data-status="failed"]')
-        ?.textContent,
-    ).toBe("한도의 80%에 이르러 에이전트가 스스로 하는 작업이 멈췄습니다");
+      box.querySelector('[data-slot="status-text"][data-status="failed"]'),
+    ).toBeNull();
     // No limit on tokens: what was spent, nothing more.
     expect(usageLines(box, "tokens")).toEqual(["이번 달 쓴 양: 1,050 토큰"]);
     expect(
@@ -757,24 +742,7 @@ describe("팀 월 예산 이번 달 쓴 양", () => {
     ).toBeDefined();
   });
 
-  test("쓴 양만으로는 80% 아래여도 서버가 진행 중 예약까지 세어 멈췄다고 하면 멈춤 문구와 예약 줄을 보인다", async () => {
-    renderAt(
-      PAGE,
-      budgetServer({
-        limit: HUNDRED,
-        usage: usageOf(HUNDRED, {
-          cost_usd: { spent: 70, reserved: 15, agent_stopped: true },
-        }),
-      }).routes,
-    );
-    expect(usageLines(await loaded(), "cost_usd")).toEqual([
-      "이번 달 쓴 양: $70.00 · 한도의 70%",
-      "한도의 80%에 이르러 에이전트가 스스로 하는 작업이 멈췄습니다",
-      "멈춤 판정에 진행 중 예약 $15.00 포함",
-    ]);
-  });
-
-  test("진행 중 예약이 0이면 예약 줄이 없고, 80% 아래면 멈춤 문구도 없다", async () => {
+  test("80% 바로 아래는 79%로 내려 적는다", async () => {
     renderAt(
       PAGE,
       budgetServer({
@@ -784,16 +752,12 @@ describe("팀 월 예산 이번 달 쓴 양", () => {
         }),
       }).routes,
     );
-    const box = await loaded();
-    expect(usageLines(box, "cost_usd")).toEqual([
+    expect(usageLines(await loaded(), "cost_usd")).toEqual([
       "이번 달 쓴 양: $79.99 · 한도의 79%",
     ]);
-    expect(
-      box.querySelector('[data-slot="status-text"][data-status="failed"]'),
-    ).toBeNull();
   });
 
-  test("한도가 없는 칸은 예약이 있어도 쓴 양만 보이고 %·멈춤·예약 줄이 없다", async () => {
+  test("한도가 없는 칸은 예약이 있어도 쓴 양만 보인다", async () => {
     const none = { cost_usd: null, tokens: null };
     renderAt(
       PAGE,
@@ -823,7 +787,6 @@ describe("팀 월 예산 이번 달 쓴 양", () => {
     );
     expect(usageLines(await loaded(), "cost_usd")).toEqual([
       "이번 달 쓴 양: $0.00",
-      "한도의 80%에 이르러 에이전트가 스스로 하는 작업이 멈췄습니다",
     ]);
   });
 
@@ -832,13 +795,9 @@ describe("팀 월 예산 이번 달 쓴 양", () => {
       "en",
       "Monthly budget limit",
       "Monthly cost limit (USD)",
+      ["Used this month: $83.20 · 83% of the limit"],
       [
-        "Used this month: $83.20 · 83% of the limit",
-        "Reached 80% of the limit: the work the agents do on their own has stopped",
-        "The stop also counts $1.50 held by running calls",
-      ],
-      [
-        "The monthly limit for the work this team's agents do on their own (work no person or API key asked for). Months are cut in UTC. Such work stops at 80% of the limit.",
+        "This team's monthly limit. Months are cut in UTC. This limit does not start or stop the work agents do on their own. That work follows each agent's monthly budget.",
         "Usage is this month's, from 2026-12-01 (UTC).",
         "Estimated calls included: 2, whose answer did not say what they used.",
       ],
@@ -847,19 +806,15 @@ describe("팀 월 예산 이번 달 쓴 양", () => {
       "ja",
       "月間予算上限",
       "月間費用上限 (USD)",
+      ["今月の使用量: $83.20 · 上限の83%"],
       [
-        "今月の使用量: $83.20 · 上限の83%",
-        "上限の80%に達したため、エージェントが自ら行う作業は止まっています",
-        "停止の判定には実行中の予約 $1.50 を含みます",
-      ],
-      [
-        "このチームのエージェントが自ら行う作業(人や API キーが頼んでいない作業)に使う月間の上限です。月は UTC で区切ります。そうした作業は上限の80%に達すると止まります。",
+        "このチームの月間の上限です。月は UTC で区切ります。この上限はエージェントが自ら行う作業を開始も停止もしません。その作業は各エージェントの月間予算を見ます。",
         "使用量は 2026-12-01(UTC)からの今月分です。",
         "推定 2件を含みます: 応答が使用量を示さなかったため推定で数えた呼び出しです。",
       ],
     ],
   ] as const)(
-    "%s 문구로 쓴 양·비율·멈춤·예약·추정 줄을 보인다",
+    "%s 문구로 설명과 쓴 양·비율·추정 줄을 보인다",
     async (locale, heading, costLabel, costLines, texts) => {
       renderAt(
         PAGE,
@@ -895,37 +850,4 @@ describe("팀 월 예산 이번 달 쓴 양", () => {
     expect(box.querySelector('[data-slot="team-budget-usage"]')).toBeNull();
     expect(within(box).queryByText(/이번 달 쓴 양/)).toBeNull();
   });
-
-  test("360px에서도 쓴 양과 멈춤 문구를 같은 내용으로 그린다", async () => {
-    setViewport({ width: 360, height: 800 });
-    try {
-      await narrow();
-    } finally {
-      setViewport({ width: 1024, height: 768 });
-    }
-  });
 });
-
-async function narrow() {
-  renderAt(
-    PAGE,
-    budgetServer({
-      limit: HUNDRED,
-      usage: usageOf(HUNDRED, {
-        cost_usd: { spent: 83.2, reserved: 0, agent_stopped: true },
-      }),
-    }).routes,
-  );
-  const box = await loaded();
-  expect(window.innerWidth).toBe(360);
-  expect(usageLines(box, "cost_usd")).toEqual([
-    "이번 달 쓴 양: $83.20 · 한도의 83%",
-    "한도의 80%에 이르러 에이전트가 스스로 하는 작업이 멈췄습니다",
-  ]);
-  // The stop line wraps at a narrow width instead of running off the page.
-  expect(
-    box
-      .querySelector('[data-slot="status-text"][data-status="failed"]')
-      ?.className.includes("whitespace-normal"),
-  ).toBe(true);
-}

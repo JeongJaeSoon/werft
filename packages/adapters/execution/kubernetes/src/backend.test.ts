@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
+  HighestRuntimeUnavailableError,
   hashWorkerToken,
   type LaunchIntent,
   LaunchOutcomeUnknownError,
@@ -431,6 +432,134 @@ describe("worker limits pinned to the launch", () => {
   });
 });
 
+describe("the runtime a launch runs in", () => {
+  const names = { runtimeClassName: "gvisor", vmRuntimeClassName: "kata-qemu" };
+  const hostFor = (
+    api: FakeKubernetes,
+    config: Partial<typeof names> = names,
+  ) =>
+    new KubernetesBackend(
+      { ...testConfig(NS, INSTALLATION), ...config },
+      api.asClient(),
+      testResolver,
+    );
+  const runtimeClassOf = (api: FakeKubernetes) =>
+    (
+      api.objects.get(`${NS}/pods/${podName}`)?.spec as
+        | { runtimeClassName?: string }
+        | undefined
+    )?.runtimeClassName;
+
+  test.each([
+    ["default", undefined],
+    ["standard", "gvisor"],
+    ["highest", "kata-qemu"],
+  ] as const)("a %s launch is created under %s", async (runtime, className) => {
+    const api = new FakeKubernetes();
+    await hostFor(api).ensureExecution(intentFor({ runtime }).intent);
+    expect(runtimeClassOf(api)).toBe(className);
+  });
+
+  test("a launch of the highest runtime, with no highest name, builds nothing and spends no nonce", async () => {
+    const api = new FakeKubernetes();
+    const { intent, issued } = intentFor({ runtime: "highest" });
+    const host = hostFor(api, { runtimeClassName: "gvisor" });
+    await expect(host.ensureExecution(intent)).rejects.toBeInstanceOf(
+      HighestRuntimeUnavailableError,
+    );
+    expect(issued).toHaveLength(0);
+    expect(api.calls.filter((call) => call.verb === "create")).toEqual([]);
+    await expect(host.assertReplaceable(intent)).rejects.toBeInstanceOf(
+      HighestRuntimeUnavailableError,
+    );
+  });
+
+  test("a Pod is current for the runtime it was launched for, however the host reads it", async () => {
+    const api = new FakeKubernetes();
+    const host = hostFor(api);
+    const { intent } = intentFor({ runtime: "highest" });
+    await host.ensureExecution(intent);
+    api.setPhase(NS, podName, "Running");
+    expect((await host.inspect(intent)).stale).toBeUndefined();
+    expect((await host.listManaged()).map((m) => m.current)).toEqual([true]);
+    expect((await host.ensureExecution(intent)).created).toBe(false);
+  });
+
+  test("a Pod launched in another runtime than the launch asks for is replaced, not adopted, even under the same RuntimeClass name", async () => {
+    const api = new FakeKubernetes();
+    const same = { runtimeClassName: "gvisor", vmRuntimeClassName: "gvisor" };
+    const host = hostFor(api, same);
+    const standard = intentFor({ runtime: "standard" }).intent;
+    const first = await host.ensureExecution(standard);
+    api.setPhase(NS, podName, "Running");
+    const again = await host.ensureExecution({
+      ...standard,
+      runtime: "highest",
+    });
+    expect(again.created).toBe(true);
+    expect(again.providerRef).not.toBe(first.providerRef);
+  });
+
+  test("a running Pod reads as stale when the name of its runtime changes, and when the highest name is taken away", async () => {
+    const api = new FakeKubernetes();
+    const { intent } = intentFor({ runtime: "highest" });
+    await hostFor(api).ensureExecution(intent);
+    api.setPhase(NS, podName, "Running");
+    expect(
+      (
+        await hostFor(api, {
+          ...names,
+          vmRuntimeClassName: "kata-clh",
+        }).inspect(intent)
+      ).stale,
+    ).toBe(true);
+    const without = hostFor(api, { runtimeClassName: "gvisor" });
+    expect((await without.inspect(intent)).stale).toBe(true);
+    // Replacing it would put the worker in a weaker fence: refused, and the
+    // running Pod is left where it is.
+    await expect(without.ensureExecution(intent)).rejects.toBeInstanceOf(
+      HighestRuntimeUnavailableError,
+    );
+    expect(api.calls.filter((call) => call.verb === "delete")).toEqual([]);
+  });
+
+  test("the name of the standard runtime moving does not touch a Pod of the highest, nor the highest's a standard one", async () => {
+    const api = new FakeKubernetes();
+    await hostFor(api).ensureExecution(
+      intentFor({ runtime: "highest" }).intent,
+    );
+    api.setPhase(NS, podName, "Running");
+    const moved = hostFor(api, { ...names, runtimeClassName: "gvisor-2" });
+    expect((await moved.inspect(intentFor().intent)).stale).toBeUndefined();
+
+    const other = new FakeKubernetes();
+    await hostFor(other).ensureExecution(
+      intentFor({ runtime: "standard" }).intent,
+    );
+    other.setPhase(NS, podName, "Running");
+    const vmMoved = hostFor(other, {
+      ...names,
+      vmRuntimeClassName: "kata-clh",
+    });
+    expect((await vmMoved.inspect(intentFor().intent)).stale).toBeUndefined();
+  });
+
+  test("a Pod from before the runtime was recorded is judged as a standard one", async () => {
+    const api = new FakeKubernetes();
+    const host = hostFor(api);
+    const { intent } = intentFor();
+    await host.ensureExecution(intent);
+    api.setPhase(NS, podName, "Running");
+    const annotations = api.objects.get(`${NS}/pods/${podName}`)?.metadata
+      .annotations as Record<string, string> | undefined;
+    if (annotations === undefined) throw new Error("no pod");
+    delete annotations[ANNOTATIONS.runtime];
+    expect((await host.inspect(intent)).stale).toBeUndefined();
+    expect((await host.listManaged()).map((m) => m.current)).toEqual([true]);
+    expect((await host.ensureExecution(intent)).created).toBe(false);
+  });
+});
+
 describe("listManaged", () => {
   test("lists a Pod as current under this host's contract, and as not current under an older stamp", async () => {
     const { api, backend } = setup();
@@ -645,7 +774,10 @@ describe("inspect", () => {
     await backend.ensureExecution(intent);
     api.setPhase(NS, podName, "Failed", {
       containerStatuses: [
-        { state: { terminated: { exitCode: 137, reason: "OOMKilled" } } },
+        {
+          name: "worker",
+          state: { terminated: { exitCode: 137, reason: "OOMKilled" } },
+        },
       ],
     });
     api.logs.set(podName, "booting\nallocating\n");
@@ -671,7 +803,10 @@ describe("inspect", () => {
     await backend.ensureExecution(intent);
     api.setPhase(NS, podName, "Failed", {
       containerStatuses: [
-        { state: { terminated: { exitCode: 137, reason: "Error" } } },
+        {
+          name: "worker",
+          state: { terminated: { exitCode: 137, reason: "Error" } },
+        },
       ],
       reason: "Evicted",
     });
@@ -741,7 +876,10 @@ describe("inspect", () => {
     api.logs.set(podName, "done\n");
     api.setPhase(NS, podName, "Succeeded", {
       containerStatuses: [
-        { state: { terminated: { exitCode: 0, reason: "Completed" } } },
+        {
+          name: "worker",
+          state: { terminated: { exitCode: 0, reason: "Completed" } },
+        },
       ],
     });
     const observed = await backend.inspect(intent);
@@ -755,6 +893,67 @@ describe("inspect", () => {
       "terminationReason",
     );
     expect(logReads(api)).toEqual([]);
+  });
+
+  test("the exit code is the worker container's, not an injected container listed first", async () => {
+    const { api, backend } = setup();
+    const { intent } = intentFor();
+    await backend.ensureExecution(intent);
+    api.setPhase(NS, podName, "Failed", {
+      containerStatuses: [
+        {
+          name: "istio-proxy",
+          state: { terminated: { exitCode: 0, reason: "Completed" } },
+        },
+        {
+          name: "worker",
+          state: { terminated: { exitCode: 137, reason: "OOMKilled" } },
+        },
+      ],
+    });
+    expect(await backend.inspect(intent)).toMatchObject({
+      exitCode: 137,
+      terminationReason: "OOMKilled",
+    });
+  });
+
+  test("the exit code is the worker container's, not the last container listed", async () => {
+    const { api, backend } = setup();
+    const { intent } = intentFor();
+    await backend.ensureExecution(intent);
+    api.setPhase(NS, podName, "Failed", {
+      containerStatuses: [
+        {
+          name: "worker",
+          state: { terminated: { exitCode: 137, reason: "OOMKilled" } },
+        },
+        {
+          name: "zz-injected",
+          state: { terminated: { exitCode: 0, reason: "Completed" } },
+        },
+      ],
+    });
+    expect(await backend.inspect(intent)).toMatchObject({
+      exitCode: 137,
+      terminationReason: "OOMKilled",
+    });
+  });
+
+  test("no exit code is read from a Pod without a worker container status", async () => {
+    const { api, backend } = setup();
+    const { intent } = intentFor();
+    await backend.ensureExecution(intent);
+    api.setPhase(NS, podName, "Failed", {
+      containerStatuses: [
+        {
+          name: "istio-proxy",
+          state: { terminated: { exitCode: 0, reason: "Completed" } },
+        },
+      ],
+    });
+    const observed = await backend.inspect(intent);
+    expect(observed).not.toHaveProperty("exitCode");
+    expect(observed).not.toHaveProperty("terminationReason");
   });
 
   test("keeps the last lines, then the last 8 KiB of them", async () => {

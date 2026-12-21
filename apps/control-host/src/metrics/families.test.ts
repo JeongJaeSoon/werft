@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { WORKER_START_KINDS } from "@werft-ai/contracts";
 import {
   OPEN_SESSION_HOLDINGS,
   type PlatformMetricsSnapshot,
@@ -59,9 +60,22 @@ function snapshot(
     providerLineWaits: [],
     providerLineOuts: [],
     schedulerPasses: null,
+    workerStartups: [],
     ...overrides,
   };
 }
+
+// Two restores, 3 s and 40 s of workspace; only the first launch row was
+// still there to give its slot-to-claim time.
+const RESTORES: PlatformMetricsSnapshot["workerStartups"][number] = {
+  startKind: "restore",
+  startups: 2,
+  phases: {
+    launch: { count: 1, seconds: 4, le: [0, 0, 0, 1, 1, 1, 1, 1, 1, 1] },
+    workspace: { count: 2, seconds: 43, le: [0, 0, 0, 1, 1, 1, 1, 2, 2, 2] },
+    engine: { count: 2, seconds: 1.5, le: [0, 2, 2, 2, 2, 2, 2, 2, 2, 2] },
+  },
+};
 
 const row = (
   status: string,
@@ -191,6 +205,8 @@ const ALLOWED_LABELS: Record<string, string[]> = {
   scheduler_pass_workspaces_scanned_total: [],
   scheduler_pass_phase_seconds_total: ["phase"],
   scheduler_last_pass_end_timestamp_seconds: [],
+  worker_startups_total: ["start_kind"],
+  worker_startup_duration_seconds: ["phase", "start_kind", "le"],
   sessions_waiting_for_capacity: [],
   seat_handover_requested_total: [],
   seat_handover_duration_seconds: ["le"],
@@ -268,6 +284,10 @@ describe("cardinality", () => {
       sent: 1,
     })),
     schedulerPasses: PASSES,
+    workerStartups: WORKER_START_KINDS.map((startKind) => ({
+      ...RESTORES,
+      startKind,
+    })),
     openSessions: Array.from({ length: 80 }, (_, i) => ({
       agent: `agent-${i}`,
       holding:
@@ -981,5 +1001,72 @@ describe("scheduler passes", () => {
       "# TYPE werft_scheduler_pass_duration_seconds histogram",
     );
     expect(out.filter((line) => !line.startsWith("#"))).toEqual([]);
+  });
+});
+
+describe("worker startups", () => {
+  const lines = (workerStartups: PlatformMetricsSnapshot["workerStartups"]) =>
+    renderMetrics(snapshot({ workerStartups }))
+      .split("\n")
+      .filter(
+        (line) =>
+          line.includes("werft_worker_startup") && !line.startsWith("#"),
+      );
+
+  test("a counter by start kind and one histogram per phase and start kind", () => {
+    const out = lines([RESTORES]);
+    expect(out.slice(0, 1)).toEqual([
+      'werft_worker_startups_total{start_kind="restore"} 2',
+    ]);
+    const phase = (name: string) =>
+      out.filter((line) => line.includes(`phase="${name}"`));
+    expect(phase("workspace")).toEqual([
+      ...["0.5", "1", "2.5"].map(
+        (le) =>
+          `werft_worker_startup_duration_seconds_bucket{phase="workspace",start_kind="restore",le="${le}"} 0`,
+      ),
+      ...["5", "10", "20", "30"].map(
+        (le) =>
+          `werft_worker_startup_duration_seconds_bucket{phase="workspace",start_kind="restore",le="${le}"} 1`,
+      ),
+      ...["60", "120", "300", "+Inf"].map(
+        (le) =>
+          `werft_worker_startup_duration_seconds_bucket{phase="workspace",start_kind="restore",le="${le}"} 2`,
+      ),
+      'werft_worker_startup_duration_seconds_sum{phase="workspace",start_kind="restore"} 43',
+      'werft_worker_startup_duration_seconds_count{phase="workspace",start_kind="restore"} 2',
+    ]);
+    // The launch phase counts only the startups whose launch row said it: its
+    // +Inf bucket is that count (1), not the startups (2).
+    expect(phase("launch")).toContain(
+      'werft_worker_startup_duration_seconds_count{phase="launch",start_kind="restore"} 1',
+    );
+    expect(phase("launch")).toContain(
+      'werft_worker_startup_duration_seconds_bucket{phase="launch",start_kind="restore",le="+Inf"} 1',
+    );
+    expect(phase("engine")).toContain(
+      'werft_worker_startup_duration_seconds_sum{phase="engine",start_kind="restore"} 1.5',
+    );
+  });
+
+  test("each start kind reported is its own series, and one not reported has none", () => {
+    const clone = { ...RESTORES, startKind: "clone" as const, startups: 1 };
+    const out = lines([RESTORES, clone]);
+    expect(
+      out.filter((line) => line.startsWith("werft_worker_startups_total")),
+    ).toEqual([
+      'werft_worker_startups_total{start_kind="restore"} 2',
+      'werft_worker_startups_total{start_kind="clone"} 1',
+    ]);
+    expect(out.some((line) => line.includes('start_kind="reuse"'))).toBe(false);
+  });
+
+  test("no startup reported yet (an older gateway or worker): the families are there with no sample, not a zero", () => {
+    const all = renderMetrics(snapshot()).split("\n");
+    expect(all).toContain("# TYPE werft_worker_startups_total counter");
+    expect(all).toContain(
+      "# TYPE werft_worker_startup_duration_seconds histogram",
+    );
+    expect(lines([])).toEqual([]);
   });
 });

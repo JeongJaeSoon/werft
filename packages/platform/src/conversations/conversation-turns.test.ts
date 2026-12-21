@@ -429,11 +429,14 @@ describe("conversation turns over the memory queue", () => {
   test("a turn is handed out through the topic session check, which learns how it ended", async () => {
     const ended: unknown[] = [];
     const h = harness({
-      handOut: async (turn) => ({
-        ...turn,
-        fresh_input: { ...turn.fresh_input, text: "assembled" },
-        topic_session: "keep",
-      }),
+      handOut: async (turn, runtimeId) => {
+        expect(runtimeId).toBe(runtimeA);
+        return {
+          ...turn,
+          fresh_input: { ...turn.fresh_input, text: "assembled" },
+          topic_session: "keep",
+        };
+      },
       ended: (turnId, completed) => ended.push({ turnId, completed }),
     });
     const turn = await h.enqueue();

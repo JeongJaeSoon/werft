@@ -19,7 +19,6 @@ import type {
   FinalizeRequest,
   FinalizeResponse,
   GitHubPackagesRegistry,
-  ImagePackagesRequest,
   InstallationHostsHeldReason,
   InvalidateApprovalCheckpointRequest,
   InvalidateApprovalCheckpointResponse,
@@ -68,7 +67,6 @@ import {
   IMAGE_GIT_AUTHOR,
   MAX_RESTORE_CONFIGS,
   type RuntimeKind,
-  repositoryInstructionsOn,
   sanitizeToolDecision,
   WORKSPACE_STOPPED_MESSAGE,
   WORKSPACE_STOPPED_REASON,
@@ -80,6 +78,12 @@ import {
   type CallerLimitDimension,
   callerLimitedMessage,
 } from "../access-control/index.ts";
+import {
+  hashJudgmentToken,
+  JUDGMENT_TOKEN_PREFIX,
+  type JudgeConnections,
+  type JudgmentEgressStore,
+} from "../achievements/index.ts";
 import type { CommitAttributionLedger } from "../action/ports/commit-attributions.ts";
 import { repoRefOf } from "../action/ports/forge.ts";
 import type {
@@ -155,18 +159,8 @@ import {
   appBotAuthor,
   claimGitOf,
   coAuthorOfLink,
-  hashJudgmentToken,
-  hashTitleToken,
-  JUDGMENT_TOKEN_PREFIX,
-  type JudgeConnections,
-  type JudgmentEgressStore,
   type NeutralizeEvent,
   neutralFieldsOf,
-  type SessionTitler,
-  TITLE_MAX_TOKENS,
-  TITLE_PROVIDER_PATH,
-  TITLE_TOKEN_PREFIX,
-  titleRun,
 } from "../sessions/index.ts";
 import type {
   ApprovalCheckpointCommit,
@@ -178,7 +172,14 @@ import type {
   RepositoryPinStore,
 } from "../sessions/ports/repository-attachments.ts";
 import type { SessionPlaceObserver } from "../sessions/ports/session-place-observer.ts";
-import type { SessionTitleStore } from "../sessions/ports/session-title-store.ts";
+import {
+  hashTitleToken,
+  type SessionTitler,
+  TITLE_TOKEN_PREFIX,
+  titleRequestLimits,
+  titleRun,
+} from "../titles/index.ts";
+import type { SessionTitleStore } from "../titles/ports/session-title-store.ts";
 import { hashToken } from "../token-hash.ts";
 import { claimCapabilitiesOf, UNCARRIED_CLAIMS } from "./claim-carry.ts";
 import {
@@ -260,6 +261,10 @@ import {
 } from "./restorable-runtimes.ts";
 import { restorePlanOnWire } from "./restore-plan-wire.ts";
 import { sessionRuntimeConfig } from "./runtime-config-of-spec.ts";
+import {
+  withRestoreSettingsNamedFor,
+  withSettingsNamedFor,
+} from "./settings-named-for.ts";
 import { type TurnSettingOptions, turnSettingsOf } from "./turn-settings.ts";
 import {
   type EgressAccessWriter,
@@ -274,6 +279,9 @@ import {
   unanswerable,
   WorkerGatewayError,
 } from "./worker-gateway-heartbeat.ts";
+import { type LeaseOptions, leaseTtlOf } from "./worker-gateway-lease.ts";
+import { workerReportCalls } from "./worker-report-calls.ts";
+import type { WorkerStartupReportDeps } from "./worker-startup-report.ts";
 
 // The repository binding of a session without a repository of its own:
 // its repository route reaches only attached ones, each through the gate.
@@ -346,50 +354,47 @@ export interface ClaimTelemetrySource {
   ): Promise<TraceContentMode | undefined>;
 }
 
-export type WorkerGatewayOptions = TurnSettingOptions & {
-  /** Read at each claim; a claim that cannot read it is a retryable 503. */
-  workspaceEnforce?: Setting<"warn" | "fail" | "off">;
-  /** What one checkpoint may pin of the workspace; read as `workspaceEnforce`. */
-  checkpointWorkspaceLimitBytes?: Setting<number>;
-  /** How long a heartbeat extends the lease; DEFAULT_LEASE_TTL_MS if unset. */
-  leaseTtlMs?: number;
-  /**
-   * Past it a session is dispatched nothing new. Read at each claim,
-   * exchange, input and finalize, so a saved change applies to the next
-   * one; one that cannot read it is a retryable 503.
-   */
-  sessionBudget: Setting<SessionBudget>;
-  /** Lifetime of the session token handed out by bootstrapClaim. */
-  sessionTokenTtlMs?: number;
-  /**
-   * How long a registered permission or question takes answers (30 minutes
-   * by default). The worker is told what is left, never a deadline. A
-   * function is asked at each registration, so a saved change applies to
-   * the next one; when it fails, the registration is a retryable 503.
-   */
-  pendingTtlMs?: number | (() => Promise<number>);
-  /**
-   * The installation's timed-park waits, or null from a caller that gives
-   * none. Asked only for a registration from a worker that parks on a
-   * timer; a failed read registers it with the live wait alone.
-   */
-  timedPark?: () => Promise<TimedParkSettings | null>;
-  /** Upper bound on nextInput long-polling. */
-  maxWaitMs?: number;
-  /** Once aborted, nextInput answers with what it has instead of waiting. */
-  stopWaiting?: AbortSignal;
-  /**
-   * How often a waiting nextInput asks again: 250 ms, or 5 s while a
-   * `wakeup` is listening, when it only bounds what no notification
-   * announces.
-   */
-  pollIntervalMs?: number;
-  now?: () => Date;
-  /** Resolves early when the signal aborts. */
-  sleep?: (ms: number, signal?: AbortSignal) => Promise<void>;
-};
-
-export const DEFAULT_LEASE_TTL_MS = 30_000;
+export type WorkerGatewayOptions = TurnSettingOptions &
+  LeaseOptions & {
+    /** Read at each claim; a claim that cannot read it is a retryable 503. */
+    workspaceEnforce?: Setting<"warn" | "fail" | "off">;
+    /** What one checkpoint may pin of the workspace; read as `workspaceEnforce`. */
+    checkpointWorkspaceLimitBytes?: Setting<number>;
+    /**
+     * Past it a session is dispatched nothing new. Read at each claim,
+     * exchange, input and finalize, so a saved change applies to the next
+     * one; one that cannot read it is a retryable 503.
+     */
+    sessionBudget: Setting<SessionBudget>;
+    /** Lifetime of the session token handed out by bootstrapClaim. */
+    sessionTokenTtlMs?: number;
+    /**
+     * How long a registered permission or question takes answers (30 minutes
+     * by default). The worker is told what is left, never a deadline. A
+     * function is asked at each registration, so a saved change applies to
+     * the next one; when it fails, the registration is a retryable 503.
+     */
+    pendingTtlMs?: number | (() => Promise<number>);
+    /**
+     * The installation's timed-park waits, or null from a caller that gives
+     * none. Asked only for a registration from a worker that parks on a
+     * timer; a failed read registers it with the live wait alone.
+     */
+    timedPark?: () => Promise<TimedParkSettings | null>;
+    /** Upper bound on nextInput long-polling. */
+    maxWaitMs?: number;
+    /** Once aborted, nextInput answers with what it has instead of waiting. */
+    stopWaiting?: AbortSignal;
+    /**
+     * How often a waiting nextInput asks again: 250 ms, or 5 s while a
+     * `wakeup` is listening, when it only bounds what no notification
+     * announces.
+     */
+    pollIntervalMs?: number;
+    now?: () => Date;
+    /** Resolves early when the signal aborts. */
+    sleep?: (ms: number, signal?: AbortSignal) => Promise<void>;
+  };
 
 export const workerTokenHash = (token: string): WorkerTokenHash =>
   hashWorkerToken(token) as WorkerTokenHash;
@@ -447,36 +452,6 @@ export type MeteredCallEgressGrant = {
     max_request_bytes: number;
   };
 };
-
-// A worker that announced `repository_instructions` is handed the project
-// settings switch by that name; any other gets `claude_md`, the only one it
-// parses. The value is the same, so no fingerprint moves with the name.
-export function withSettingsNamedFor(
-  config: RuntimeConfig,
-  neutral: boolean,
-): RuntimeConfig {
-  const settings = config.project_settings;
-  if (!neutral || settings === undefined) return config;
-  return {
-    ...config,
-    project_settings: {
-      repository_instructions: repositoryInstructionsOn(settings),
-    },
-  };
-}
-
-function withRestoreSettingsNamedFor(
-  restore: { restore_runtime_configs?: RuntimeConfig[] },
-  neutral: boolean,
-): { restore_runtime_configs?: RuntimeConfig[] } {
-  return restore.restore_runtime_configs === undefined
-    ? restore
-    : {
-        restore_runtime_configs: restore.restore_runtime_configs.map((config) =>
-          withSettingsNamedFor(config, neutral),
-        ),
-      };
-}
 
 /**
  * The checkpoint service answers a bad checkpoint with a verdict and throws
@@ -596,6 +571,8 @@ export function createWorkerGateway(deps: {
   repositoryPins?: RepositoryPinStore;
   // Absent, no claim asks for its image's package list.
   imagePackages?: ImagePackagesDeps;
+  // Absent, `/startup` reports are answered and not recorded.
+  startups?: WorkerStartupReportDeps;
   // Absent, no claim names a memory folder and `/memory-files` hands none:
   // every engine's own memory stays off.
   memory?: Pick<
@@ -992,7 +969,7 @@ export function createWorkerGateway(deps: {
         if (signal?.aborted === true) done();
         else signal?.addEventListener("abort", done, { once: true });
       }));
-  const leaseTtlMs = deps.options.leaseTtlMs ?? DEFAULT_LEASE_TTL_MS;
+  const leaseTtlMs = leaseTtlOf(deps.options);
   const sessionTokenTtlMs =
     deps.options.sessionTokenTtlMs ?? DEFAULT_SESSION_TOKEN_TTL_MS;
   const budgetNow = async (): Promise<SessionBudget> => {
@@ -1433,11 +1410,7 @@ export function createWorkerGateway(deps: {
       session_id: result.sessionId,
       attempt_id: result.attemptId,
       upstream: await judgedUpstream(ahead, run.connection, proxy),
-      request_limits: {
-        path: TITLE_PROVIDER_PATH,
-        model: run.model,
-        max_tokens: TITLE_MAX_TOKENS,
-      },
+      request_limits: titleRequestLimits(run.model),
     };
   }
 
@@ -1838,7 +1811,7 @@ export function createWorkerGateway(deps: {
           bindingsOf: (session) =>
             egressBindingsOf(session, request.capabilities?.werft_mcp === true),
         },
-        leaseTtlMs,
+        leaseTtlMs: leaseTtlMs(),
         now: at,
         ...claimCapabilitiesOf(request.capabilities),
       });
@@ -1948,6 +1921,11 @@ export function createWorkerGateway(deps: {
                 ...(binding.releaseLanguage != null &&
                 request.capabilities?.response_language === true
                   ? { response_language: binding.releaseLanguage }
+                  : {}),
+                // An older worker refuses the field; it runs without them.
+                ...(binding.agentsMd != null &&
+                request.capabilities?.agents_md === true
+                  ? { agents_md: binding.agentsMd }
                   : {}),
                 // An older worker refuses the field; it runs with the check on.
                 ...(binding.skipWebFetchPreflight === true &&
@@ -2803,6 +2781,10 @@ export function createWorkerGateway(deps: {
                       ...(stallAfterSec === undefined
                         ? {}
                         : { stall_after_sec: stallAfterSec }),
+                      // Sent to every worker: an older one drops it.
+                      ...(result.input.preface === undefined
+                        ? {}
+                        : { preface: result.input.preface }),
                     }
                   : null,
                 lease_expires_at: result.leaseExpiresAt.toISOString(),
@@ -3436,10 +3418,7 @@ export function createWorkerGateway(deps: {
       };
     },
 
-    imagePackages: (
-      principal: WorkerPrincipal,
-      request: ImagePackagesRequest,
-    ) => imagePackages.keep(requireScope(principal, request), request),
+    ...workerReportCalls(requireScope, imagePackages.keep, deps.startups),
 
     // The committed checkpoint as a download list, or the reason there is
     // none the worker may resume from. Fenced like every post-claim call: a

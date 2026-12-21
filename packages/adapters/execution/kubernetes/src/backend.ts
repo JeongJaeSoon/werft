@@ -1,4 +1,4 @@
-import type { ExecutionState } from "@werft-ai/contracts";
+import type { ExecutionState, WorkerRuntime } from "@werft-ai/contracts";
 import {
   type EnsureExecutionResult,
   type ExecutionBackend,
@@ -11,6 +11,7 @@ import {
   LaunchOutcomeUnknownError,
   LaunchSpecMismatchError,
   LOG_TAIL_READ_BYTES,
+  launchRuntimeOf,
   type ManagedExecution,
   type ManagedWorkspace,
   outcomeUnknownOnTimeout,
@@ -45,6 +46,7 @@ import {
   PART_OF,
   podFor,
   podNameFor,
+  podRuntimeOf,
   proxyHostOf,
   selectorFor,
   workerLimitsOfPod,
@@ -192,7 +194,11 @@ export class KubernetesBackend implements ExecutionBackend {
       const existing = await client.get(config.namespace, "pods", name);
       if (existing !== null) {
         if (existing.metadata.deletionTimestamp === undefined) {
-          const verdict = this.contractVerdictOf(existing, proxyAddress);
+          const verdict = this.contractVerdictOf(
+            existing,
+            proxyAddress,
+            launchRuntimeOf(intent),
+          );
           if (verdict === "newer") {
             throw new IsolationContractError(
               intent,
@@ -321,7 +327,9 @@ export class KubernetesBackend implements ExecutionBackend {
       );
     }
     const state = stateOf(pod);
-    const terminated = pod.status?.containerStatuses?.[0]?.state?.terminated;
+    const terminated = pod.status?.containerStatuses?.find(
+      (s) => s.name === CONTAINER_NAME,
+    )?.state?.terminated;
     // The Pod's own reason first: an evicted Pod's container reads as
     // plainly killed, or carries no status at all.
     const terminationReason = pod.status?.reason ?? terminated?.reason;
@@ -914,19 +922,29 @@ export class KubernetesBackend implements ExecutionBackend {
     return address;
   }
 
+  /**
+   * `runtime` is the one the launch asks for; left out, the Pod is judged by
+   * the runtime it was launched for.
+   */
   private contractVerdictOf(
     pod: Pod,
     proxyAddress: string,
+    runtime: WorkerRuntime = podRuntimeOf(pod),
   ): ReturnType<typeof isolationVerdictOf> {
-    return isolationVerdictOf(
+    const verdict = isolationVerdictOf(
       pod.metadata.annotations?.[ANNOTATIONS.isolation],
       ISOLATION_CONTRACT,
-      isolationStampFor(this.config, proxyAddress),
+      isolationStampFor(this.config, proxyAddress, runtime),
       [
         pod.metadata.annotations?.[ANNOTATIONS.isolationNetwork],
         isolationNetworkOf(this.config, proxyAddress),
       ],
     );
+    // Another runtime than the launch asks for is no Pod of that launch, even
+    // when both runtimes name the same RuntimeClass.
+    return verdict === "current" && podRuntimeOf(pod) !== runtime
+      ? "settings"
+      : verdict;
   }
 }
 

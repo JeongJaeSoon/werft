@@ -59,6 +59,9 @@ import {
   repositoryPinsResponseSchema,
   requestBodyInvalidDetailsSchema,
   restorePlanResponseSchema,
+  type StartupReportRequest,
+  type StartupReportResponse,
+  startupReportResponseSchema,
   type WorkerCapabilities,
   type WorkerReadyRequest,
   type WorkerReadyResponse,
@@ -99,6 +102,7 @@ const REFUSABLE_CAPABILITIES = [
   "egress_start_bind",
   "workspace_restore",
   "egress_trust",
+  "agents_md",
 ] as const;
 
 // Only what a response body has to answer, so the worker never imports zod.
@@ -332,6 +336,10 @@ export class HttpWorkerGatewayClient implements WorkerGatewaySession {
 
   ready(request: WorkerReadyRequest): Promise<WorkerReadyResponse> {
     return this.post("/ready", request, workerReadyResponseSchema);
+  }
+
+  startup(request: StartupReportRequest): Promise<StartupReportResponse> {
+    return this.post("/startup", request, startupReportResponseSchema);
   }
 
   finalize(request: FinalizeRequest): Promise<FinalizeResponse> {

@@ -55,7 +55,7 @@ export function ChatMessage({
       <div
         className={cn(
           "flex min-w-0 flex-col gap-0.5",
-          "max-w-[70%]",
+          "max-w-[min(680px,88%)]",
           self ? "items-end" : "items-start",
         )}
       >
@@ -69,10 +69,11 @@ export function ChatMessage({
         <div
           data-slot="chat-bubble"
           className={cn(
-            "w-fit min-w-0 max-w-full rounded-2xl px-3.5 py-2 text-control leading-[1.6] [overflow-wrap:anywhere]",
+            "w-fit min-w-0 max-w-full rounded-card px-3 py-2 text-control leading-[1.35rem] [overflow-wrap:anywhere]",
+            "whitespace-pre-wrap",
             self
-              ? "whitespace-pre-wrap bg-primary text-primary-foreground"
-              : "bg-secondary text-foreground",
+              ? "bg-primary text-primary-foreground"
+              : "bg-muted text-foreground",
             tone === "error" &&
               "bg-[var(--werft-tone-danger-bg)] text-destructive",
           )}
@@ -87,7 +88,7 @@ export function ChatMessage({
 
 export interface ChatToolGroupProps
   extends Omit<ComponentProps<"details">, "children" | "title"> {
-  /** The folded line: "도구 호출 3개". */
+  /** The folded line: "도구 호출 3". */
   readonly summary: ReactNode;
   /** After the summary, such as "실행 중" or a failure mark. */
   readonly status?: ReactNode;
@@ -113,12 +114,12 @@ export function ChatToolGroup({
       {...props}
     >
       <summary className="flex w-fit max-w-full cursor-pointer list-none items-center gap-1 rounded-control py-0.5 text-muted-foreground hover:text-foreground [&::-webkit-details-marker]:hidden">
-        <span className="truncate">{summary}</span>
         <ChevronRight
           className="size-4 flex-none transition-transform group-open/tools:rotate-90 motion-reduce:transition-none"
           strokeWidth={1.5}
           aria-hidden="true"
         />
+        <span className="truncate">{summary}</span>
         {status}
       </summary>
       <ol className="m-0 mt-2 flex list-none flex-col divide-y rounded-card border p-0">

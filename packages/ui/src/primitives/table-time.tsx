@@ -4,13 +4,11 @@ import { cn } from "../foundations/cn.ts";
 import { formatRelativeTime } from "../foundations/format-relative-time.ts";
 import {
   formatTableDateTime,
+  readerTimeZone,
   type TimestampLocale,
   zonedDay,
 } from "../foundations/format-timestamp.ts";
 import { Tooltip, TooltipContent, TooltipTrigger } from "./tooltip.tsx";
-
-/** The same calendar the detail screens use, so a row and its page agree. */
-const TABLE_TIME_ZONE = "Asia/Seoul";
 
 const HOUR_MS = 3_600_000;
 const DAY_MS = 24 * HOUR_MS;
@@ -24,7 +22,7 @@ const dayListeners = new Set<() => void>();
 let dayTimer: ReturnType<typeof setTimeout> | undefined;
 
 function wakeAtMidnight(): void {
-  const { msIntoDay } = zonedDay(Date.now(), TABLE_TIME_ZONE);
+  const { msIntoDay } = zonedDay(Date.now(), readerTimeZone());
   dayTimer = setTimeout(
     () => {
       for (const listener of dayListeners) listener();
@@ -46,7 +44,7 @@ function subscribeToDay(listener: () => void): () => void {
 }
 
 function today(): number {
-  return zonedDay(Date.now(), TABLE_TIME_ZONE).day;
+  return zonedDay(Date.now(), readerTimeZone()).day;
 }
 
 export interface TableTimeProps
@@ -86,10 +84,7 @@ export function TableTime({
           )}
           {...props}
         >
-          {formatTableDateTime(value, locale, {
-            now: at,
-            timeZone: TABLE_TIME_ZONE,
-          })}
+          {formatTableDateTime(value, locale, { now: at })}
         </time>
       </TooltipTrigger>
       <TooltipContent>

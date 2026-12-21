@@ -410,6 +410,10 @@ export const pushReceiptResultSchema = z.object({
   // A `resolve_push` receipt only: the API key that decided, or null for a
   // person or the policy.
   decider_key: deciderKeySchema.nullable().optional(),
+  // A `request_push` receipt of a turn a routine's run asked for: the routine
+  // and the run. Ids only; a screen finds the name.
+  routine_id: z.uuid().optional(),
+  routine_run_id: z.uuid().optional(),
   ...githubPolicyReceiptFieldsSchema.shape,
 });
 

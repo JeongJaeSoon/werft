@@ -43,6 +43,7 @@ const githubState: GitHubMcpSessionState = {
     actor_user_id: null,
     agent_id: "agent-1",
   },
+  readsOnly: false,
 };
 const rpc = (
   server: string,
@@ -139,7 +140,30 @@ describe("a built-in MCP server's refusal receipt", () => {
     expect(recorded).toEqual([]);
   });
 
-  test("github: off, no one who started it, an unrouted method and an unexposed tool each leave a FORBIDDEN receipt naming the tool, never its arguments", async () => {
+  test("github: a session a routine of its agent opened passes initialize, and its tool calls reach the server", async () => {
+    const { deps, recorded } = audit();
+    const egress = githubEgress(
+      {
+        actor: {
+          principal: { kind: "installation", id: crypto.randomUUID() },
+          actor_user_id: null,
+          agent_id: "agent-1",
+        },
+      },
+      deps,
+    );
+    for (const request of [
+      rpc("github", "initialize"),
+      rpc("github", "tools/call", "get_push_request"),
+      // A write reaches the server too, which refuses it with its reason.
+      rpc("github", "tools/call", "submit_review"),
+    ]) {
+      expect((await egress(fenced, request)).kind).toBe("granted");
+    }
+    expect(recorded).toEqual([]);
+  });
+
+  test("github: off, a session neither a person, a key nor a routine started, an unrouted method and an unexposed tool each leave a FORBIDDEN receipt naming the tool, never its arguments", async () => {
     const cases: [
       Partial<GitHubMcpSessionState>,
       ReturnType<typeof rpc>,
@@ -153,8 +177,10 @@ describe("a built-in MCP server's refusal receipt", () => {
         "server_off",
       ],
       [
+        // The store names a routine's session by its installation; null is
+        // a session no person, key or routine started.
         { actor: null },
-        rpc("github", "tools/call", "submit_review"),
+        rpc("github", "initialize"),
         "The session names no one who started it",
         "no_actor",
       ],

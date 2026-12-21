@@ -27,6 +27,7 @@ spec:
     metadata:
       labels:
         {{- include "ap.labels" (dict "root" . "component" "conversation-runtime") | nindent 8 }}
+        {{- include "ap.meshExcludedLabels" . | nindent 8 }}
     spec:
       serviceAccountName: {{ include "ap.fullname" . }}-worker
       automountServiceAccountToken: false
@@ -113,6 +114,10 @@ spec:
       {{- with .Values.worker.tolerations }}
       tolerations:
         {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- /* The standard level's runtime, never the highest level's: the Pod runs no tool for an agent's commands. */}}
+      {{- with (include "ap.workerRuntimeClasses" . | fromJson).standard }}
+      runtimeClassName: {{ . | quote }}
       {{- end }}
 ---
 # Answers with the runtime's Pod and carries nothing to it: the API holds

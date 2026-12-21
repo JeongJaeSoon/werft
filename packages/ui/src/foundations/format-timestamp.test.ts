@@ -1,6 +1,8 @@
 import { describe, expect, test } from "bun:test";
 
+import { inTimeZone } from "../test-support/time-zone.ts";
 import {
+  formatClockTime,
   formatDuration,
   formatTableDateTime,
   formatTimestamp,
@@ -10,6 +12,15 @@ import {
 // 2026-11-11 09:42 and 15:05 in Seoul.
 const MORNING = "2026-11-11T00:42:00.000Z";
 const AFTERNOON = "2026-11-11T06:05:00.000Z";
+
+describe("formatClockTime", () => {
+  test("ko·en·ja 모두 24시간제로, 자정은 00시로 적는다", () => {
+    for (const locale of ["ko", "en", "ja"] as const) {
+      expect(formatClockTime(AFTERNOON, locale)).toBe("15:05");
+      expect(formatClockTime("2026-11-10T15:30:00.000Z", locale)).toBe("00:30");
+    }
+  });
+});
 
 describe("formatTableDateTime", () => {
   test("연도 없이 월·일과 시각을 적는다: ko·ja는 24시간제, en은 12시간제", () => {
@@ -58,6 +69,22 @@ describe("formatTableDateTime 오늘·어제", () => {
     expect(formatTableDateTime(today, "ja", SEOUL)).toBe("今日 13:52");
     expect(formatTableDateTime(yesterday, "ja", SEOUL)).toBe("昨日 17:31");
     expect(formatTableDateTime(older, "ja", SEOUL)).toBe("12月9日 9:02");
+  });
+
+  test("inSentence는 영어의 오늘·어제를 소문자로 적고 날짜와 ko·ja는 그대로다", () => {
+    const inSentence = { ...SEOUL, inSentence: true };
+    expect(
+      formatTableDateTime("2026-12-18T04:52:00.000Z", "en", inSentence),
+    ).toBe("today 1:52 PM");
+    expect(
+      formatTableDateTime("2026-12-17T08:31:00.000Z", "en", inSentence),
+    ).toBe("yesterday 5:31 PM");
+    expect(
+      formatTableDateTime("2026-12-09T00:02:00.000Z", "en", inSentence),
+    ).toBe("Dec 9, 9:02 AM");
+    expect(
+      formatTableDateTime("2026-12-18T04:52:00.000Z", "ko", inSentence),
+    ).toBe("오늘 13:52");
   });
 
   test("그저께 자정 직전은 날짜로 적는다", () => {
@@ -165,6 +192,24 @@ describe("formatTableDateTime 오늘·어제", () => {
     expect(formatTableDateTime("2026-12-19T00:00:00.000Z", "ko", SEOUL)).toBe(
       "12월 19일 09:00",
     );
+  });
+});
+
+describe("보는 사람의 시간대", () => {
+  test("시간대를 주지 않으면 브라우저 시간대의 날짜와 시각으로 적는다", async () => {
+    // 2026-11-10 19:42 in New York (EST).
+    await inTimeZone("America/New_York", () => {
+      expect(formatTimestamp(MORNING, "ko")).toBe("2026. 11. 10. 19:42");
+      expect(formatTimestamp(MORNING, "en")).toBe("Nov 10, 2026, 19:42");
+      expect(formatTableDateTime(MORNING, "ko")).toBe("11월 10일 19:42");
+      expect(formatTableDateTime(MORNING, "ja")).toBe("11月10日 19:42");
+      expect(formatClockTime(MORNING, "en")).toBe("19:42");
+      // 01:05 on the 11th there: the evening before is yesterday.
+      expect(
+        formatTableDateTime(MORNING, "ko", { now: Date.parse(AFTERNOON) }),
+      ).toBe("어제 19:42");
+    });
+    expect(formatTableDateTime(MORNING, "ko")).toBe("11월 11일 09:42");
   });
 });
 

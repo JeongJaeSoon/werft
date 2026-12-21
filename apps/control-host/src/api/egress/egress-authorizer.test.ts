@@ -825,6 +825,8 @@ describe("the provider exchange ledger route", () => {
         code: "BUDGET_EXCEEDED",
         message:
           "The session's spend with this call's reserve reaches its cost or token limit",
+        // The proxy's log names the refuser by it.
+        details: { reason_code: "session_limit" },
       }),
     );
     expect(await ledgerRows()).toEqual([]);
@@ -993,6 +995,7 @@ describe("the provider exchange ledger route", () => {
           code: "BUDGET_EXCEEDED",
           message:
             "The call's model has no known price, or an earlier call of this session had a cost that could not be counted: a session on a connection that bills calls no model then",
+          details: { reason_code: "session_limit" },
         }),
       );
     }
@@ -2721,6 +2724,7 @@ describe("the budget account an open holds its call on", () => {
         code: "BUDGET_EXCEEDED",
         message:
           "The budget account this call is charged to cannot hold its reserve",
+        details: { reason_code: "budget_account", budget_owner: "team" },
       }),
     );
     expect(kept).toEqual([
@@ -2805,6 +2809,7 @@ describe("the budget account an open holds its call on", () => {
         code: "BUDGET_EXCEEDED",
         message:
           "The call's model has no known price, or an earlier call of this session had a cost that could not be counted: a session on a connection that bills calls no model then",
+        details: { reason_code: "session_limit" },
       }),
     );
     expect(kept).toEqual([

@@ -1,0 +1,321 @@
+import type {
+  AgentId,
+  ConversationTopicId,
+  ConversationTurnId,
+  SessionId,
+  WaitEndReason,
+  WaitHeldReason,
+  WaitId,
+  WaitState,
+  WaitTargetKind,
+  WorkspaceId,
+} from "@werft-ai/contracts";
+import { WAIT_STATE_VALUES } from "@werft-ai/contracts";
+import { waitMoveAllowed } from "@werft-ai/platform";
+import { type SQL, sql } from "drizzle-orm";
+import type { Database } from "../queries.ts";
+import { rowsOf } from "../statement-rows.ts";
+
+/** A session, or a conversation topic with the turn that armed the wait there. */
+export type WaitPlace =
+  | { sessionId: SessionId }
+  | { topicId: ConversationTopicId; armedTurnId: ConversationTurnId };
+
+/** A pull request is named by its repository and number, a thread by its key. */
+export type WaitTarget =
+  | {
+      kind: Exclude<WaitTargetKind, "slack_reply">;
+      repositoryId: string;
+      pullRequestNumber: number;
+    }
+  | { kind: "slack_reply"; slackThreadKey: string };
+
+export type WaitAsker = { kind: "user" | "slack_user"; id: string };
+
+export type WaitRecord = {
+  id: WaitId;
+  workspaceId: WorkspaceId;
+  agentId: AgentId;
+  place: WaitPlace;
+  target: WaitTarget;
+  baseline: Record<string, number>;
+  note: string | null;
+  state: WaitState;
+  askedBy: WaitAsker;
+  toldAt: Date | null;
+  failureShapes: string[];
+  heldReason: WaitHeldReason | null;
+  heldAt: Date | null;
+  expiresAt: Date;
+  wakeCount: number;
+  wokenAt: Date | null;
+  nextCheckAt: Date | null;
+  createdAt: Date;
+  endedAt: Date | null;
+  endReason: WaitEndReason | null;
+};
+
+type WaitRow = {
+  id: WaitId;
+  workspace_id: WorkspaceId;
+  agent_id: AgentId;
+  session_id: SessionId | null;
+  topic_id: ConversationTopicId | null;
+  armed_turn_id: ConversationTurnId | null;
+  target_kind: WaitTargetKind;
+  repository_id: string | null;
+  pull_request_number: number | null;
+  slack_thread_key: string | null;
+  baseline: Record<string, number>;
+  note: string | null;
+  state: WaitState;
+  asked_by_kind: WaitAsker["kind"];
+  asked_by_id: string;
+  told_at: Date | string | null;
+  failure_shapes: string[];
+  held_reason: WaitHeldReason | null;
+  held_at: Date | string | null;
+  expires_at: Date | string;
+  wake_count: number;
+  woken_at: Date | string | null;
+  next_check_at: Date | string | null;
+  created_at: Date | string;
+  ended_at: Date | string | null;
+  end_reason: WaitEndReason | null;
+};
+
+const at = (value: Date | string) => new Date(value);
+const atOrNull = (value: Date | string | null) =>
+  value === null ? null : at(value);
+
+function placeOf(row: WaitRow): WaitPlace {
+  if (row.session_id !== null) return { sessionId: row.session_id };
+  if (row.topic_id === null || row.armed_turn_id === null) {
+    throw new Error(`wait ${row.id} has no place`);
+  }
+  return { topicId: row.topic_id, armedTurnId: row.armed_turn_id };
+}
+
+function targetOf(row: WaitRow): WaitTarget {
+  if (row.target_kind === "slack_reply") {
+    if (row.slack_thread_key === null) {
+      throw new Error(`wait ${row.id} has no thread`);
+    }
+    return { kind: "slack_reply", slackThreadKey: row.slack_thread_key };
+  }
+  if (row.repository_id === null || row.pull_request_number === null) {
+    throw new Error(`wait ${row.id} has no pull request`);
+  }
+  return {
+    kind: row.target_kind,
+    repositoryId: row.repository_id,
+    pullRequestNumber: row.pull_request_number,
+  };
+}
+
+function recordOf(row: WaitRow): WaitRecord {
+  return {
+    id: row.id,
+    workspaceId: row.workspace_id,
+    agentId: row.agent_id,
+    place: placeOf(row),
+    target: targetOf(row),
+    baseline: row.baseline,
+    note: row.note,
+    state: row.state,
+    askedBy: { kind: row.asked_by_kind, id: row.asked_by_id },
+    toldAt: atOrNull(row.told_at),
+    failureShapes: row.failure_shapes,
+    heldReason: row.held_reason,
+    heldAt: atOrNull(row.held_at),
+    expiresAt: at(row.expires_at),
+    wakeCount: row.wake_count,
+    wokenAt: atOrNull(row.woken_at),
+    nextCheckAt: atOrNull(row.next_check_at),
+    createdAt: at(row.created_at),
+    endedAt: atOrNull(row.ended_at),
+    endReason: row.end_reason,
+  };
+}
+
+const timestamp = (value: Date) => sql`${value.toISOString()}::timestamptz`;
+const timestampOrNull = (value: Date | null) =>
+  value === null ? sql`NULL::timestamptz` : timestamp(value);
+
+export type WaitArmInput = {
+  id: WaitId;
+  workspaceId: WorkspaceId;
+  agentId: AgentId;
+  place: WaitPlace;
+  target: WaitTarget;
+  baseline: Record<string, number>;
+  note: string | null;
+  askedBy: WaitAsker;
+  /** The end date as armed; see `expiresAtOnArm` for what it is. */
+  expiresAt: Date;
+  /**
+   * The arming turn is one a wait woke. Arming the same place and target
+   * again then keeps the end date and who asked, and replaces the rest.
+   */
+  byWokenTurn: boolean;
+  nextCheckAt: Date | null;
+  now: Date;
+};
+
+/**
+ * Arms a wait. One open row stands for a place and a target, so a second
+ * arming of the same two changes that row and puts it back to `waiting`:
+ * the unique index decides it, not a read before the write, so two callers
+ * at once leave one row. Null when the place is already another
+ * workspace's: nothing of theirs is touched.
+ */
+export async function armWait(
+  db: Database,
+  input: WaitArmInput,
+): Promise<WaitRecord | null> {
+  const { place, target } = input;
+  const session = "sessionId" in place ? place.sessionId : null;
+  const topic = "topicId" in place ? place.topicId : null;
+  const armedTurn = "topicId" in place ? place.armedTurnId : null;
+  const pullRequest = target.kind === "slack_reply" ? null : target;
+  const thread = target.kind === "slack_reply" ? target.slackThreadKey : null;
+  const conflict =
+    pullRequest !== null
+      ? sql`(coalesce(session_id, topic_id), target_kind, repository_id, pull_request_number)
+          WHERE state <> 'ended' AND repository_id IS NOT NULL`
+      : sql`(coalesce(session_id, topic_id), slack_thread_key)
+          WHERE state <> 'ended' AND slack_thread_key IS NOT NULL`;
+  const rows = rowsOf<WaitRow>(
+    await db.execute(sql`
+      INSERT INTO agent_waits (id, workspace_id, agent_id, session_id,
+        topic_id, armed_turn_id, target_kind, repository_id,
+        pull_request_number, slack_thread_key, baseline, note, state,
+        asked_by_kind, asked_by_id, expires_at, next_check_at, created_at)
+      VALUES (${input.id}::uuid, ${input.workspaceId}::uuid,
+        ${input.agentId}::uuid, ${session}::uuid, ${topic}::uuid,
+        ${armedTurn}::uuid, ${target.kind}, ${pullRequest?.repositoryId ?? null},
+        ${pullRequest?.pullRequestNumber ?? null}::integer, ${thread},
+        ${JSON.stringify(input.baseline)}::jsonb, ${input.note}, 'waiting',
+        ${input.askedBy.kind}, ${input.askedBy.id}, ${timestamp(input.expiresAt)},
+        ${timestampOrNull(input.nextCheckAt)}, ${timestamp(input.now)})
+      ON CONFLICT ${conflict}
+      DO UPDATE SET
+        armed_turn_id = EXCLUDED.armed_turn_id,
+        baseline = EXCLUDED.baseline,
+        note = EXCLUDED.note,
+        state = 'waiting',
+        asked_by_kind = CASE WHEN ${input.byWokenTurn} THEN agent_waits.asked_by_kind ELSE EXCLUDED.asked_by_kind END,
+        asked_by_id = CASE WHEN ${input.byWokenTurn} THEN agent_waits.asked_by_id ELSE EXCLUDED.asked_by_id END,
+        expires_at = CASE WHEN ${input.byWokenTurn} THEN agent_waits.expires_at ELSE EXCLUDED.expires_at END,
+        next_check_at = EXCLUDED.next_check_at
+      WHERE agent_waits.workspace_id = EXCLUDED.workspace_id
+      RETURNING *`),
+  );
+  const [row] = rows;
+  return row === undefined ? null : recordOf(row);
+}
+
+/** A wait of the workspace, or null. */
+export async function getWait(
+  db: Database,
+  workspaceId: WorkspaceId,
+  id: WaitId,
+): Promise<WaitRecord | null> {
+  const [row] = rowsOf<WaitRow>(
+    await db.execute(sql`
+      SELECT * FROM agent_waits
+      WHERE workspace_id = ${workspaceId}::uuid AND id = ${id}::uuid`),
+  );
+  return row === undefined ? null : recordOf(row);
+}
+
+/** The workspace's open waits of one place, oldest first. */
+export async function listOpenWaitsOfPlace(
+  db: Database,
+  workspaceId: WorkspaceId,
+  place: WaitPlace,
+): Promise<WaitRecord[]> {
+  const of =
+    "sessionId" in place
+      ? sql`session_id = ${place.sessionId}::uuid`
+      : sql`topic_id = ${place.topicId}::uuid`;
+  return rowsOf<WaitRow>(
+    await db.execute(sql`
+      SELECT * FROM agent_waits
+      WHERE workspace_id = ${workspaceId}::uuid AND ${of}
+        AND state <> 'ended'
+      ORDER BY created_at, id`),
+  ).map(recordOf);
+}
+
+/** What a wait moves to, with what the move writes beside the state. */
+export type WaitMove =
+  | { to: "waking"; now: Date }
+  | { to: "waiting"; nextCheckAt: Date | null }
+  | {
+      to: "held";
+      reason: WaitHeldReason;
+      now: Date;
+      nextCheckAt: Date | null;
+    }
+  | { to: "ended"; reason: WaitEndReason; now: Date };
+
+function moveColumns(move: WaitMove): SQL {
+  switch (move.to) {
+    case "waking":
+      return sql`state = 'waking', wake_count = wake_count + 1,
+        woken_at = ${timestamp(move.now)}, next_check_at = NULL`;
+    case "waiting":
+      return sql`state = 'waiting', next_check_at = ${timestampOrNull(move.nextCheckAt)}`;
+    case "held":
+      return sql`state = 'held', held_reason = ${move.reason},
+        held_at = ${timestamp(move.now)},
+        next_check_at = ${timestampOrNull(move.nextCheckAt)}`;
+    case "ended":
+      // The note is the agent's words and lasts while the wait is open.
+      return sql`state = 'ended', end_reason = ${move.reason},
+        ended_at = ${timestamp(move.now)}, note = NULL, next_check_at = NULL`;
+  }
+}
+
+/**
+ * Moves a wait along the moves its state allows (`WAIT_TRANSITIONS`). Null
+ * when it is not the workspace's, or is not in a state that may make the
+ * move: the statement writes nothing then.
+ */
+export async function moveWait(
+  db: Database,
+  workspaceId: WorkspaceId,
+  id: WaitId,
+  move: WaitMove,
+): Promise<WaitRecord | null> {
+  const from = WAIT_STATE_VALUES.filter((state) =>
+    waitMoveAllowed(state, move.to),
+  );
+  if (from.length === 0) return null;
+  const [row] = rowsOf<WaitRow>(
+    await db.execute(sql`
+      UPDATE agent_waits SET ${moveColumns(move)}
+      WHERE workspace_id = ${workspaceId}::uuid AND id = ${id}::uuid
+        AND state IN (${sql.join(
+          from.map((state) => sql`${state}`),
+          sql`, `,
+        )})
+      RETURNING *`),
+  );
+  return row === undefined ? null : recordOf(row);
+}
+
+/** Takes a wait back: the agent that armed it, or a person, ends it. */
+export const cancelWait = (
+  db: Database,
+  workspaceId: WorkspaceId,
+  id: WaitId,
+  by: "person" | "agent",
+  now: Date,
+) =>
+  moveWait(db, workspaceId, id, {
+    to: "ended",
+    reason: by === "person" ? "cancelled_by_person" : "cancelled_by_agent",
+    now,
+  });

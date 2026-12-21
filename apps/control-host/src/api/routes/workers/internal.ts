@@ -1,6 +1,7 @@
+import type { StructuredLogger, Tracer } from "@werft-ai/observability";
 import type { WorkerGateway } from "@werft-ai/platform";
-import type { ApiRouter } from "../../app.ts";
-import type { RequestTracing } from "../../request-tracing.ts";
+import type { ApiRouter, StoragePressure } from "../../app.ts";
+import { RequestTracing } from "../../request-tracing.ts";
 import { registerConversationRuntimeRoutes } from "./conversation-runtime.ts";
 import { registerWorkerRoutes } from "./worker.ts";
 
@@ -14,7 +15,11 @@ export function registerInternalApiRoutes(
   router: ApiRouter,
   deps: {
     workers: WorkerGateway;
-    tracing: RequestTracing;
+    // Required, so a listener that forgets them fails to compile instead of
+    // tracing nothing and noting no call its caller left.
+    tracer: Tracer;
+    logger: Pick<StructuredLogger, "info">;
+    storagePressure?: StoragePressure;
     conversationRuntime?: Omit<
       Parameters<typeof registerConversationRuntimeRoutes>[1],
       "stop"
@@ -28,5 +33,10 @@ export function registerInternalApiRoutes(
       ...(deps.stop === undefined ? {} : { stop: deps.stop }),
     });
   }
-  registerWorkerRoutes(router, deps.workers, deps.tracing);
+  registerWorkerRoutes(router, deps.workers, new RequestTracing(deps.tracer), {
+    logger: deps.logger,
+    ...(deps.storagePressure === undefined
+      ? {}
+      : { pressure: deps.storagePressure }),
+  });
 }

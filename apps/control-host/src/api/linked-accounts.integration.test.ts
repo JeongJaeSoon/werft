@@ -34,17 +34,18 @@ import { createTempDatabase, type TempDatabase } from "@werft-ai/testkit";
 import {
   type MockSlackOidc,
   startMockSlackOidc,
-} from "@werft-ai/testkit/mock-slack-oidc";
+} from "@werft-ai/testkit/fakes/slack-oidc";
 import { eq } from "drizzle-orm";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
+import { issuePersonalKey } from "../testing/personal-key.ts";
 import { liveSetupToken } from "../testing/setup-link.ts";
 import {
   createAccountLinkCookies,
   SLACK_LINK_COOKIE_NAME,
 } from "./account-link-cookie.ts";
 import { createApiApp } from "./app.ts";
-import { DatabaseApiKeyStore, issueApiKey } from "./keys.ts";
+import { DatabaseApiKeyStore } from "./keys.ts";
 import { PasswordChecks } from "./password-checks.ts";
 import {
   registerAuthRoutes,
@@ -309,10 +310,10 @@ integration("Sign in with Slack over HTTP on PostgreSQL", () => {
       .select({ id: users.id })
       .from(users)
       .where(eq(users.email, "member@example.com"));
-    const key = await issueApiKey(keys, {
+    const key = await issuePersonalKey(db, {
       workspaceId,
       scopes: ["sessions:read", "sessions:write"],
-      personalFor: member?.id ?? "",
+      userId: member?.id ?? "",
     });
     const bearer = { Authorization: `Bearer ${key.plaintext}` };
     expect(

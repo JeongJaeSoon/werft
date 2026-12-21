@@ -435,6 +435,7 @@ function harness(state: Partial<GitHubMcpSessionState> = {}) {
           github: github(),
           enabled: true,
           actor: creator,
+          readsOnly: false,
           ...state,
         };
       },
@@ -1413,6 +1414,7 @@ describe("tools/call", () => {
           github: github(),
           enabled: true,
           actor: creator,
+          readsOnly: false,
         }),
         runningTurn: async () => 7,
         recordToolCall: async () => ({
@@ -1466,6 +1468,30 @@ describe("tools/call", () => {
     expect(JSON.stringify(answer)).not.toContain("secret detail");
   });
 
+  test("the session state is read for the grant's attempt, so who a call acts as is the running turn's", async () => {
+    const read: unknown[] = [];
+    const handle = createGitHubMcpServer({
+      store: {
+        sessionState: async (sessionId, attemptId) => {
+          read.push([sessionId, attemptId]);
+          return null;
+        },
+        runningTurn: async () => 7,
+        recordToolCall: async () => ({
+          outcome: "recorded",
+          receiptId: "receipt-call",
+        }),
+      },
+      services: () => ({}) as GitHubMcpServices,
+    });
+    await handle(
+      grant,
+      { jsonrpc: "2.0", id: 1, method: "tools/list" },
+      "req-1",
+    );
+    expect(read).toEqual([[SESSION, "att_1"]]);
+  });
+
   test("a fault in the intent store, or in the logger, is still an internal_error answer", async () => {
     const handle = createGitHubMcpServer({
       store: {
@@ -1477,6 +1503,7 @@ describe("tools/call", () => {
           github: github(),
           enabled: true,
           actor: creator,
+          readsOnly: false,
         }),
         runningTurn: async () => 7,
         recordToolCall: async () => ({
@@ -2143,6 +2170,97 @@ describe("close_pull_request and reopen_pull_request", () => {
       });
     }
     expect(h.states).toEqual([]);
+  });
+});
+
+describe("a session a routine opened", () => {
+  const INSTALLATION = crypto.randomUUID();
+  const routineActor: ReceiptActor = {
+    principal: { kind: "installation", id: INSTALLATION },
+    actor_user_id: null,
+    agent_id: creator.agent_id,
+  };
+
+  test("writes reach the services as the routine's installation, like a person's", async () => {
+    const h = harness({
+      actor: routineActor,
+      github: github({ actions: true }),
+    });
+    const PUSH = "55555555-5555-4555-8555-555555555555";
+    const answers = [
+      await h.call("request_push", {}),
+      await h.call("open_pull_request", { push_request_id: PUSH }),
+      await h.call("close_pull_request", { push_request_id: PUSH }),
+      await h.call("dispatch_workflow", { workflow: "ci.yml", ref: "main" }),
+    ].map(payload);
+    expect(answers.map((answer) => answer.body.ok)).toEqual([
+      true,
+      true,
+      true,
+      true,
+    ]);
+    expect(h.pushes.map((push) => push.actor.principal.id)).toEqual([
+      INSTALLATION,
+    ]);
+    expect(h.control.intents).toHaveLength(1);
+    expect(h.opened.map((pr) => pr.pushRequestId)).toEqual([PUSH]);
+    expect(h.states).toEqual([
+      { sessionId: SESSION, pushRequestId: PUSH, state: "closed" },
+    ]);
+    expect(h.dispatches).toHaveLength(1);
+  });
+
+  test("a write is refused only for what the agent's settings say, not for being a routine's", async () => {
+    const h = harness({ actor: routineActor, github: github() });
+    const answer = payload(
+      await h.call("dispatch_workflow", { workflow: "ci.yml", ref: "main" }),
+    );
+    expect(answer.body.refusal).toMatchObject({
+      code: "feature_off",
+      details: { reason_code: "actions_off" },
+    });
+    expect(h.dispatches).toEqual([]);
+  });
+
+  test("a look-around run's turn is refused every tool that writes, a push included, and calls each that does not", async () => {
+    const h = harness({
+      actor: routineActor,
+      github: github({
+        actions: true,
+        workflows: true,
+        checks: true,
+        issues: true,
+        review: true,
+      }),
+      readsOnly: true,
+    });
+    h.control.runStatus = "completed";
+    // The tools that write to GitHub neither in the call nor later.
+    const reads = new Set<string>([
+      "get_push_request",
+      "get_pull_request",
+      "get_workflow_run",
+      "get_ci_status",
+      "list_repositories",
+      "attach_repository",
+    ]);
+    for (const tool of GITHUB_MCP_FIXED_TOOLS) {
+      const refusal = payload(await h.call(tool, {})).body.refusal as
+        | { code?: string; details?: { reason_code?: string } }
+        | undefined;
+      const readsOnlyRefusal =
+        refusal?.code === "forbidden" &&
+        refusal.details?.reason_code === "look_around_reads_only";
+      expect([tool, readsOnlyRefusal]).toEqual([tool, !reads.has(tool)]);
+    }
+    expect(h.pushes).toEqual([]);
+    expect(h.control.intents).toHaveLength(0);
+    expect(h.opened).toEqual([]);
+    expect(h.states).toEqual([]);
+    expect(h.dispatches).toEqual([]);
+    expect(
+      payload(await h.call("get_workflow_run", { run_id: 7 })).body,
+    ).toMatchObject({ ok: true, result: { id: 7, final: true } });
   });
 });
 

@@ -301,15 +301,19 @@ describe("ci-reuse.sh", () => {
     expect(r.outputs.ui_pack).toBe("false");
   });
 
-  const refused = (r: ReturnType<typeof run>, why: string) => {
+  const refused = (
+    r: ReturnType<typeof run>,
+    why: string,
+    reuseIndependent = false,
+  ) => {
     expect(r.code).toBe(0);
     expect(r.outputs).toEqual({
       reused: "",
       unit_parts: "",
-      helm: "false",
+      helm: String(reuseIndependent),
       k8s: "false",
       sdk_pack: "false",
-      ui_pack: "false",
+      ui_pack: String(reuseIndependent),
     });
     expect(r.why).toContain(why);
   };
@@ -432,6 +436,7 @@ describe("ci-reuse.sh", () => {
       refused(
         run({ SELECTED_DOMAINS: '["db","api","worker"]' }),
         "did not run and pass: integration (sessions)",
+        true,
       );
       // A chosen domain that did not pass is no evidence either.
       narrowed(
@@ -444,6 +449,7 @@ describe("ci-reuse.sh", () => {
       refused(
         run({ SELECTED_DOMAINS: '["api","db"]' }),
         "did not run and pass: integration (api)",
+        true,
       );
     });
 
@@ -467,6 +473,7 @@ describe("ci-reuse.sh", () => {
         refused(
           run({ SELECTED_DOMAINS: selected }),
           "did not run and pass: integration (sessions)",
+          true,
         );
       }
     });
@@ -476,6 +483,7 @@ describe("ci-reuse.sh", () => {
       refused(
         run({ SELECTED_DOMAINS: '["surface"]' }),
         "did not run and pass: integration (sessions)",
+        true,
       );
     });
 
@@ -597,11 +605,11 @@ describe("ci-reuse.sh", () => {
       [job("integration (db)", "Tests of this domain")],
     ]) {
       answer({ jobs: { jobs: sharded(jobs) } });
-      refused(run(env), "did not run and pass: integration (db)");
+      refused(run(env), "did not run and pass: integration (db)", true);
     }
     // And the other way: shards where this tree declares one job.
     answer({ jobs: { jobs: sharded(all) } });
-    refused(run(), "did not run and pass: integration (db)");
+    refused(run(), "did not run and pass: integration (db)", true);
   });
 
   test("a plan with tests and no integration matrix is malformed", () => {
@@ -626,10 +634,10 @@ describe("ci-reuse.sh", () => {
       runs: runs(),
       jobs: { jobs },
     });
-    refused(run(), "integration (api)");
+    refused(run(), "integration (api)", true);
     const missing = fullJobs().filter((j) => j.name !== "integration (egress)");
     answer({ jobs: { jobs: missing } });
-    refused(run(), "integration (egress)");
+    refused(run(), "integration (egress)", true);
     // The push skips its own static job, so the PR's must have passed.
     for (const statics of [
       [],
@@ -640,7 +648,7 @@ describe("ci-reuse.sh", () => {
         ...statics,
       ];
       answer({ jobs: { jobs } });
-      refused(run(), "check (static)");
+      refused(run(), "check (static)", true);
     }
   });
 
@@ -658,7 +666,11 @@ describe("ci-reuse.sh", () => {
 
     test("needs at least one part that passed", () => {
       hit();
-      refused(run({ DOMAINS: surface, UNIT_PARTS: planned }), "check (<part>)");
+      refused(
+        run({ DOMAINS: surface, UNIT_PARTS: planned }),
+        "check (<part>)",
+        true,
+      );
       answer({
         jobs: {
           jobs: [
@@ -670,6 +682,7 @@ describe("ci-reuse.sh", () => {
       refused(
         run({ DOMAINS: surface, UNIT_PARTS: planned }),
         "check (packages) Tests of this part",
+        true,
       );
     });
 
