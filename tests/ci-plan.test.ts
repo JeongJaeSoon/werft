@@ -527,7 +527,7 @@ test("a pull request runs k8s-smoke only for what the kind install builds or run
     "apps/control-host/src/scheduler/launch.ts",
     "packages/platform/src/scheduler/index.ts",
     "packages/testkit/src/fakes/github-main.ts",
-    "packages/testkit/src/fake-messages-main.ts",
+    "packages/testkit/src/fakes/anthropic-main.ts",
     "infra/localstack/init/10-create-resources.sh",
     "apps/worker/Dockerfile",
     "bun.lock",

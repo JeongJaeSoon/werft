@@ -3,8 +3,8 @@ import {
   type RecordedRequest,
   textReply,
   toolReply,
-} from "./fake-anthropic.ts";
-import type { RequestCost } from "./fake-bucket.ts";
+} from "./anthropic.ts";
+import type { RequestCost } from "./bucket.ts";
 
 /**
  * A Messages API whose script rides in the prompt, so a
@@ -34,7 +34,7 @@ export type CallSpec = {
   steps?: GateStep[];
   /** Tokens each reply reports, and what a FAKE_MESSAGES_BUCKET takes for the call. */
   usage?: { input_tokens: number; output_tokens: number };
-  /** The order class a bucket counts the call under (fake-bucket.ts). */
+  /** The order class a bucket counts the call under (bucket.ts). */
   class?: number;
 };
 
@@ -60,7 +60,7 @@ export type GateSpec = {
    * count at all, as some gateways answer.
    */
   usage?: { input_tokens: number; output_tokens: number };
-  /** The order class a bucket counts the calls under (fake-bucket.ts). */
+  /** The order class a bucket counts the calls under (bucket.ts). */
   class?: number;
   /**
    * A text to look for in what the model was sent, as base64 so that the
