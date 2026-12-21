@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { checkBeforePullRequest, type Run } from "../scripts/pre-pr.ts";
+import { checkBeforePullRequest, type RunCommand } from "../scripts/pre-pr.ts";
 
 const BASE = "base-commit";
 
@@ -11,7 +11,7 @@ function check(
   const commands: string[] = [];
   const envs: Record<string, Record<string, string> | undefined> = {};
   const lines: string[] = [];
-  const run: Run = (argv, options) => {
+  const run: RunCommand = (argv, options) => {
     const command = argv.join(" ");
     commands.push(command);
     envs[command] = options?.env;

@@ -1,19 +1,17 @@
-// `bun scripts/pre-pr.ts`: the checks to run before you open a pull request.
-// It stops at the first one that fails, says which, and exits with 1.
+// `bun scripts/pre-pr.ts` runs the checks to make before you open a pull
+// request. It stops at the first check that fails, names it and exits with 1.
 //
-//   1. tests of the changed packages (scripts/changed.ts)
-//   2. lint
-//   3. baseline ratchet, against the merge base with origin/main. It cannot see
-//      the pull request's labels, which only CI has.
-//   4. the integration job of each changed test file, from the `files` command
-//      of .github/scripts/integration-jobs.ts
-//   5. merge with origin/main, which fails on a conflict
-//   6. only when the branch changes a database migration: the read-only check of
-//      `db:restack --check`. It also requires a branch that already contains
-//      origin/main.
+//   1. Tests of the changed packages (scripts/changed.ts).
+//   2. Lint.
+//   3. The baseline ratchet, against the merge base with origin/main. CI can
+//      also see the pull request's labels, so its verdict may differ.
+//   4. The CI integration job that runs each changed test file.
+//   5. A trial merge with origin/main, which fails on a conflict.
+//   6. If the branch changes a database migration, `db:restack --check`. It
+//      fails unless the branch already contains origin/main.
 //
-// The full typecheck and the full test suite are left to CI. Before you run it,
-// commit your work and run `git fetch origin main`.
+// Commit your work and run `git fetch origin main` first. The full typecheck
+// and the full test suite are left to CI.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
@@ -21,19 +19,27 @@ import {
   readJobs,
 } from "../.github/scripts/integration-jobs.ts";
 
-export type Run = (
+/**
+ * Runs one command from the repository root and waits for it to exit.
+ *
+ * `capture` returns the command's standard output instead of printing it, so
+ * `stdout` is empty without it. `env` adds variables to the current ones.
+ */
+export type RunCommand = (
   argv: string[],
   options?: { capture?: boolean; env?: Record<string, string> },
 ) => { exitCode: number; stdout: string };
 
 /**
- * Runs the checks in order and returns the exit code for the process.
+ * Runs the checks in order and returns the exit code for the process: 0 when
+ * all of them pass, 1 at the first one that fails.
  *
- * @param run runs one command from the repository root
- * @param jobs the integration jobs CI declares
+ * @param run how to run each command
+ * @param jobs the integration jobs that CI declares
+ * @param log where to print the progress lines
  */
 export function checkBeforePullRequest(
-  run: Run,
+  run: RunCommand,
   jobs: IntegrationJob[],
   log: (line: string) => void = console.log,
 ): number {
@@ -42,7 +48,8 @@ export function checkBeforePullRequest(
     step = name;
     log(`\n== ${name}`);
   };
-  const exec: (...args: Parameters<Run>) => string = (argv, options) => {
+  // Throws when the command fails, which ends the run.
+  const output = (...[argv, options]: Parameters<RunCommand>) => {
     const { exitCode, stdout } = run(argv, options);
     if (exitCode !== 0) throw new Error(`${argv.join(" ")}: exit ${exitCode}`);
     return stdout.trim();
@@ -53,7 +60,7 @@ export function checkBeforePullRequest(
     let found = false;
     for (const { domain, shards } of jobs) {
       for (let shard = 1; shard <= shards; shard++) {
-        const files = exec(
+        const files = output(
           [
             "bun",
             ".github/scripts/integration-jobs.ts",
@@ -77,35 +84,35 @@ export function checkBeforePullRequest(
 
   try {
     start("changed tests");
-    exec(["bun", "scripts/changed.ts", "test"]);
+    output(["bun", "scripts/changed.ts", "test"]);
 
     start("lint");
-    exec(["bun", "run", "lint"]);
+    output(["bun", "run", "lint"]);
 
     start("baseline ratchet");
-    const base = exec(["git", "merge-base", "HEAD", "origin/main"], {
+    const base = output(["git", "merge-base", "HEAD", "origin/main"], {
       capture: true,
     });
-    exec(["bun", ".github/scripts/baseline-ratchet.ts"], {
+    output(["bun", ".github/scripts/baseline-ratchet.ts"], {
       env: { BASE_SHA: base },
     });
 
     start("integration jobs");
     const changed = new Set(
-      exec(["git", "diff", "--name-only", "origin/main...HEAD"], {
+      output(["git", "diff", "--name-only", "origin/main...HEAD"], {
         capture: true,
       }).split("\n"),
     );
     listIntegrationJobs(changed);
 
     start("merge with origin/main");
-    exec(["git", "merge-tree", "--write-tree", "HEAD", "origin/main"]);
+    output(["git", "merge-tree", "--write-tree", "HEAD", "origin/main"]);
 
     start("migration");
     if (
       [...changed].some((file) => file.startsWith("packages/db/migrations/"))
     ) {
-      exec(["bun", "run", "--cwd", "packages/db", "db:restack", "--check"]);
+      output(["bun", "run", "--cwd", "packages/db", "db:restack", "--check"]);
     } else {
       log("skipped: the branch changes no migration");
     }
@@ -119,7 +126,7 @@ export function checkBeforePullRequest(
 
 const root = join(import.meta.dir, "..");
 
-const spawn: Run = (argv, { capture, env } = {}) => {
+const runCommand: RunCommand = (argv, { capture, env } = {}) => {
   const result = Bun.spawnSync(argv, {
     cwd: root,
     env: { ...process.env, ...env },
@@ -134,5 +141,5 @@ const spawn: Run = (argv, { capture, env } = {}) => {
 if (import.meta.main) {
   const declaration = join(root, ".github/integration-domains.yml");
   const jobs = readJobs(readFileSync(declaration, "utf8"));
-  process.exit(checkBeforePullRequest(spawn, jobs));
+  process.exit(checkBeforePullRequest(runCommand, jobs));
 }
