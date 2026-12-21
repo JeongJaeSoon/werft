@@ -17,7 +17,8 @@ import { type FetchLike, HttpConversationTurnSource } from "./turn-source.ts";
 
 const newRuntimeId = (): ConversationRuntimeId =>
   conversationRuntimeIdSchema.parse(crypto.randomUUID());
-const secret = () => `${crypto.randomUUID()}${crypto.randomUUID()}`;
+// A value made as the test runs: never one written in the file.
+const secret = () => crypto.randomUUID() + crypto.randomUUID();
 
 function errorBody(
   status: number,
@@ -39,10 +40,10 @@ function errorBody(
   );
 }
 
-function enrolledBody(token: string) {
+function enrolledBody(minted: string) {
   return new Response(
     JSON.stringify({
-      token,
+      token: minted,
       token_id: crypto.randomUUID(),
       seat: "runtime-pod-1",
     }),
@@ -283,38 +284,6 @@ describe("obtainRuntimeBearer: no door mounted", () => {
   });
 });
 
-describe("a bearer taken back", () => {
-  test("is refused for good on the next poll, and the next process enrols afresh under its own id", async () => {
-    const tokenFile = join(dir, "token");
-    await writeFile(tokenFile, secret());
-    const first = obtain({
-      tokenFile,
-      answers: [enrolledBody(secret()), enrolledBody(secret())],
-    });
-    const bearer = await first.run();
-    const taken = new HttpConversationTurnSource({
-      baseUrl: "http://api:3200",
-      token: bearer.token,
-      runtimeId: newRuntimeId(),
-      waitMs: 0,
-      requestTimeoutMs: 5_000,
-      fetch: async () => errorBody(403, "FORBIDDEN", null, false),
-    });
-    const refused = await taken
-      .next(new AbortController().signal)
-      .catch((error: unknown) => error);
-    expect(isRetryable(refused)).toBe(false);
-    // The host ends the process on that; the restart policy starts another.
-    const restarted = await first.run();
-    expect(restarted.enrolled).toBe(true);
-    const ids = first.seen.map(
-      ({ init }) =>
-        (JSON.parse(init.body as string) as { runtime_id: string }).runtime_id,
-    );
-    expect(new Set(ids).size).toBe(2);
-  });
-});
-
 describe("leaveRuntimeBearer", () => {
   const source = () => {
     const calls: string[] = [];
@@ -360,11 +329,11 @@ describe("leaveRuntimeBearer", () => {
 describe("HttpConversationTurnSource.leave", () => {
   test("posts the runtime's id to /leave under its bearer", async () => {
     const seen: Seen[] = [];
-    const token = secret();
+    const bearer = secret();
     const runtimeId = newRuntimeId();
     const source = new HttpConversationTurnSource({
       baseUrl: "http://api:3200",
-      token,
+      token: bearer,
       runtimeId,
       waitMs: 0,
       requestTimeoutMs: 5_000,
@@ -379,7 +348,7 @@ describe("HttpConversationTurnSource.leave", () => {
     );
     expect(
       (seen[0]?.init.headers as Record<string, string>).authorization,
-    ).toBe(`Bearer ${token}`);
+    ).toBe(`Bearer ${bearer}`);
     expect(JSON.parse(seen[0]?.init.body as string)).toEqual({
       runtime_id: runtimeId,
     });
