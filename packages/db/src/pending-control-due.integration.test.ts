@@ -3,6 +3,7 @@ import {
   createAuthorizationPolicy,
   createPendingRequestService,
   type SessionCatalog,
+  workerTokenHash,
 } from "@werft-ai/platform";
 import { testCaller } from "@werft-ai/testkit/callers";
 import {
@@ -180,5 +181,45 @@ integration("a pendingControl poll and the session row lock", () => {
       status: 409,
       code: "LEASE_EXPIRED",
     });
+  });
+  test("of an epoch moved on is answered stale at once while another transaction holds the session, where the fenced read waits for it", async () => {
+    const worker = await running();
+    await worker.poll();
+    await db.execute(
+      sql`UPDATE sessions SET lease_epoch = lease_epoch + 1 WHERE id = ${worker.sessionId}`,
+    );
+    const input = {
+      fence: {
+        sessionId: worker.sessionId,
+        attemptId: worker.scope.attempt_id,
+        leaseEpoch: worker.scope.lease_epoch,
+        executionGeneration: worker.scope.execution_generation,
+        authRevision: worker.scope.auth_revision,
+      },
+      answersAfter: 0,
+      settled: [],
+    };
+    const store = createPostgresWorkerPendingStore(db);
+    const { atomic } = await holding(worker, async (blocker) => {
+      let atomicDone = false;
+      const atomic = store.pendingControlAtomic(input).finally(() => {
+        atomicDone = true;
+      });
+      expect(await waitsOn(db, blocker, () => atomicDone)).toBe(true);
+      const started = performance.now();
+      expect(
+        await store.pendingControlQuiet({
+          ...input,
+          tokenHash: workerTokenHash(worker.token),
+        }),
+      ).toBe("stale");
+      expect(performance.now() - started).toBeLessThan(1_000);
+      // Still waiting on the lock the verdict did not need.
+      expect(atomicDone).toBe(false);
+      atomic.catch(() => {});
+      return { atomic };
+    });
+    // Released as the blocker commits, and answering as it always did.
+    expect(await atomic).toEqual({ outcome: "stale_epoch" });
   });
 });

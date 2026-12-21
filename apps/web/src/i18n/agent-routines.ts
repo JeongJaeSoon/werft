@@ -97,8 +97,10 @@ export const agentRoutinesKo = {
   "agent.routines.run.reason.budget_refused": "팀 예산이 모자랐습니다",
   "agent.routines.run.reason.membership_unconfirmed":
     "봇이 채널에 있는지 확인하지 못했습니다",
-  "agent.routines.run.githubWriteBlocked":
-    "GitHub 쓰기(push, PR, workflow, 리뷰)를 하려다 막혔습니다. 정해진 시간 실행은 아직 GitHub을 읽기만 합니다",
+  "agent.routines.run.pausedForInput":
+    "승인이나 답을 기다리며 멈췄습니다. 에이전트 관리자가 답하면 이어 갑니다.",
+  "agent.routines.run.skippedBehindInput":
+    "그때 세션이 승인이나 답을 기다리며 멈춰 있었습니다.",
   "agent.routines.run.pausedForTokens":
     "토큰을 많이 써서 멈췄습니다. 스레드에 한 줄 남기면 이어 갑니다.",
   "agent.routines.run.openSession": "세션 열기",
@@ -248,8 +250,10 @@ export const agentRoutinesEn: Record<keyof typeof agentRoutinesKo, string> = {
   "agent.routines.run.reason.budget_refused": "The team budget ran short",
   "agent.routines.run.reason.membership_unconfirmed":
     "Could not confirm the bot is in the channel",
-  "agent.routines.run.githubWriteBlocked":
-    "A GitHub write (push, pull request, workflow, review) was refused. Scheduled runs only read GitHub for now",
+  "agent.routines.run.pausedForInput":
+    "Paused to wait for an approval or an answer. It goes on once an agent admin answers.",
+  "agent.routines.run.skippedBehindInput":
+    "At that time the session was paused to wait for an approval or an answer.",
   "agent.routines.run.pausedForTokens":
     "Paused because it used a lot of tokens. A line in the thread carries it on.",
   "agent.routines.run.openSession": "Open session",
@@ -400,8 +404,10 @@ export const agentRoutinesJa: Record<keyof typeof agentRoutinesKo, string> = {
   "agent.routines.run.reason.budget_refused": "チーム予算が足りませんでした",
   "agent.routines.run.reason.membership_unconfirmed":
     "ボットがチャンネルにいるか確認できませんでした",
-  "agent.routines.run.githubWriteBlocked":
-    "GitHub への書き込み (push、PR、ワークフロー、レビュー) が拒否されました。定期実行はまだ GitHub を読むだけです",
+  "agent.routines.run.pausedForInput":
+    "承認または回答を待って止まりました。エージェントの管理者が答えると続きます。",
+  "agent.routines.run.skippedBehindInput":
+    "そのとき、セッションは承認または回答を待って止まっていました。",
   "agent.routines.run.pausedForTokens":
     "トークンを多く使ったため止まりました。スレッドに一言書くと続きます。",
   "agent.routines.run.openSession": "セッションを開く",

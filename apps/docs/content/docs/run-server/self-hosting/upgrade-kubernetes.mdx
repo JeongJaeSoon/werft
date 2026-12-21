@@ -232,6 +232,10 @@ scheduler는 worker가 내려간 지 24시간이 넘은 열린 세션의 작업 
 
 `v0.6.15`부터 권한 판정·도구 감사·막힌 주소를 보존 기간이 지나도 지우지 않는다(자세한 내용은 [단일 서버 업그레이드의 해당 릴리스 절](/run-server/self-hosting/upgrade-compose#감사-기록을-보존-기간-뒤에도-지우지-않는-릴리스)). migrate Job이 끝나면 앞선 판 reconciler는 막힌 주소 지우기에서 권한 오류(`42501`)로 그 pass를 실패로 끝내 unhealthy가 되고, 실패가 3번 이어지면 컨테이너가 종료해 다시 시작한다. 그동안 웹 세션 삭제, 복사된 세션 변수 값 지우기, 세션 정리, exchange·budget 정산 같은 정리가 미뤄진다. 잃는 것은 없고 새 reconciler가 이어 한다. 그래서 migrate Job 뒤 제어 영역 rollout(reconciler 포함)을 곧바로 끝낸다. 감사 표를 지우지 않으므로 DB와 백업 크기도 지켜본다.
 
+api가 예고하고 멈추면(upgrade, Pod 교체), api가 없는 동안 새 모델 호출이 없는 턴(이미 받고 있는 모델 응답, 오래 도는 tool 실행)은 약 65초까지 이어진다. 그동안 새로 나가는 모델 호출은 egress 인가에서 503을 받는다. api는 멈추기 전 3초 동안 worker에게 75초짜리 lease를 주고, worker는 그보다 10초 앞서 스스로 놓는다. 갑자기 죽으면(SIGKILL, 메모리 부족) 평소 lease라 20초다. Kubernetes에서 api가 한 대면 멈추는 Pod가 Service에서 빠지므로 긴 lease가 worker에 닿는다는 보장이 없다.
+
+api 종료 대기는 이 3초만큼 늘었다(Compose `stop_grace_period` 50초, Helm `api.terminationGracePeriodSeconds` 55). 따로 정한 값이 있으면 그 아래로 내리지 않는다.
+
 ### 노드를 비울 때 도는 turn 지키기
 
 기본(`scheduler.workerDisruptionBudget.enabled: false`)에서는 chart가 worker용 PodDisruptionBudget을 만들지 않으므로 `kubectl drain`이 worker Pod를 내보내고(컨트롤러가 없는 Pod라 값과 상관없이 `--force`가 필요하다), 도는 turn은 위 표대로 마지막 checkpoint에서 재개된다. 도는 turn을 끊지 않으려면 값을 `true`로 올린다. chart가 worker Pod를 하나도 내보내지 않는 PodDisruptionBudget을 하나 더 그린다.

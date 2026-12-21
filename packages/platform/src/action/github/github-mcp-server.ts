@@ -120,11 +120,6 @@ export function createGitHubMcpServer(deps: {
     store: deps.store,
     services: (sessionId) =>
       deps.services(sessionBoundAuthorization(sessionId)),
-    onRecordError: (error, context) => {
-      try {
-        deps.onInternalError?.(error, context);
-      } catch {}
-    },
   });
 
   return async function handle(
@@ -213,7 +208,7 @@ export function createGitHubMcpServer(deps: {
     };
     let state: Awaited<ReturnType<typeof deps.store.sessionState>>;
     try {
-      state = await deps.store.sessionState(grant.sessionId);
+      state = await deps.store.sessionState(grant.sessionId, grant.attemptId);
     } catch (error) {
       // Other methods have no tool to answer for: the transport reports it.
       if (askedTool === null) throw error;
@@ -248,7 +243,6 @@ export function createGitHubMcpServer(deps: {
           args: params.arguments,
           requestId,
           startedAt,
-          routine: await deps.store.routineTurn(grant),
           github: state.github,
           state: {
             ownerId: state.ownerId,

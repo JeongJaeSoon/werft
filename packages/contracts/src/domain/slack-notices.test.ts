@@ -224,6 +224,7 @@ describe("a budget refusal's notice says when and by whom it lifts", () => {
       for (const text of [
         m.budgetAccountUserAndUnknownPrice,
         m.budgetAccountTeamAndUnknownPrice,
+        m.budgetAccountAgentAndUnknownPrice,
       ]) {
         expect(text).toContain(budget);
         expect(text).toContain(unknown);
@@ -248,6 +249,7 @@ describe("a budget refusal's notice says when and by whom it lifts", () => {
         m.budgetAccountTeam,
         m.budgetAccountAgent,
         m.budgetAccountTeamAndUnknownPrice,
+        m.budgetAccountAgentAndUnknownPrice,
       ]) {
         expect(text).toContain(month);
         expect(text.toLowerCase()).toContain(admin);
@@ -486,6 +488,7 @@ describe("cost notices send people to a workspace admin", () => {
   const KEYS = [
     "unknownPriceTokens",
     "budgetAccountTeamAndUnknownPrice",
+    "budgetAccountAgentAndUnknownPrice",
     "sessionLimitUnknownPrice",
     "sessionLimitSpend",
   ] as const;

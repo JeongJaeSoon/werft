@@ -142,7 +142,6 @@ describe("a routine's pause line", () => {
     sessionTokensAtStart: null,
     sessionTokensAtEnd: null,
     endedAt: Date.now(),
-    githubWriteBlockedAt: null,
   });
 
   const lines = async () =>

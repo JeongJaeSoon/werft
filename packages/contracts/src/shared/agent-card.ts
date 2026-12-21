@@ -1,3 +1,5 @@
+import { z } from "zod";
+
 export const CARD_LEGACY_INSTRUCTIONS_MAX_LENGTH = 20_000;
 export const AGENT_DESCRIPTION_MAX_LENGTH = 2_000;
 /**
@@ -12,3 +14,35 @@ export const REPOSITORY_INSTRUCTIONS_MAX_BYTES = 256 * 1024;
  * is refused.
  */
 export const REPOSITORY_INSTRUCTIONS_WARN_LENGTH = 40_000;
+
+const utf8 = new TextEncoder();
+
+/**
+ * The agent's own instructions: who it is, its role and tone, the work it
+ * takes on and what it must not do. Build, test and coding rules stay in the
+ * repository's AGENTS.md. Sized like that file: refused past
+ * REPOSITORY_INSTRUCTIONS_MAX_BYTES, warned past
+ * REPOSITORY_INSTRUCTIONS_WARN_LENGTH.
+ */
+export const agentsMdSchema = z
+  .string()
+  .min(1)
+  // jsonb cannot hold NUL.
+  .refine((text) => !text.includes("\u0000"), "agents_md must not contain NUL")
+  .refine(
+    (text) => utf8.encode(text).length <= REPOSITORY_INSTRUCTIONS_MAX_BYTES,
+    `agents_md exceeds ${REPOSITORY_INSTRUCTIONS_MAX_BYTES} UTF-8 bytes`,
+  );
+
+export const AGENT_SAVE_WARNING_VALUES = ["agents_md_long"] as const;
+export type AgentSaveWarning = (typeof AGENT_SAVE_WARNING_VALUES)[number];
+
+/** What a save of these instructions warns about; nothing is refused. */
+export function agentsMdWarnings(
+  agentsMd: string | undefined,
+): AgentSaveWarning[] {
+  return agentsMd !== undefined &&
+    agentsMd.length > REPOSITORY_INSTRUCTIONS_WARN_LENGTH
+    ? ["agents_md_long"]
+    : [];
+}
