@@ -413,8 +413,7 @@ export const sessionsKo = {
     "에이전트의 설정이 바뀌었습니다. 이 턴부터 새 설정으로 실행됩니다. 모델: {from} → {to}",
   "session.event.workerImageReplaced":
     "worker 이미지 {from}이(가) 철회되어 {to}(으)로 띄웁니다.",
-  "session.event.isolationLowered":
-    "전용 VM을 쓸 수 없어 표준으로 띄웠습니다.",
+  "session.event.isolationLowered": "전용 VM을 쓸 수 없어 표준으로 띄웠습니다.",
   "session.event.checkpointRestoreFallback":
     "마지막 체크포인트를 복원하지 못해 그 전 체크포인트에서 이어 갑니다. 그 뒤에 바뀐 파일과 대화 문맥은 되살리지 못했습니다.",
   "session.event.workspacePathsNotRestored":
