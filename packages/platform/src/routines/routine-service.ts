@@ -580,11 +580,9 @@ export function createRoutineService(deps: {
             nowTokens: run.sessionTokensNow,
           }),
           paused_for_tokens: run.pausedForTokens,
+          paused_for_input: run.pausedForInput,
           ended_at: run.endedAt === null ? null : iso(run.endedAt),
-          github_write_blocked_at:
-            run.githubWriteBlockedAt === null
-              ? null
-              : iso(run.githubWriteBlockedAt),
+          github_write_blocked_at: null,
         })),
         next_cursor: page.nextCursor,
       };

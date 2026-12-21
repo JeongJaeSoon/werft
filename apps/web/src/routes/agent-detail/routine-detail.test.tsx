@@ -98,7 +98,6 @@ describe("정해진 시간 실행 한 줄의 쪽", () => {
           state: "failed",
           reason: "budget_refused",
           tokens_used: 1200,
-          github_write_blocked_at: "2026-12-17T00:01:00.000Z",
         }),
         run({
           state: "skipped",
@@ -110,6 +109,7 @@ describe("정해진 시간 실행 한 줄의 쪽", () => {
         run({
           state: "skipped",
           reason: "previous_run_open",
+          paused_for_input: true,
           session_id: null,
           tokens_used: null,
         }),
@@ -137,11 +137,10 @@ describe("정해진 시간 실행 한 줄의 쪽", () => {
     ).toBe(`/sessions/${sessionId}`);
     expect(rows[1]?.textContent).toContain("실패");
     expect(rows[1]?.textContent).toContain("팀 예산이 모자랐습니다");
-    // A refused GitHub write is said on its own run only.
-    const writeBlocked =
-      "GitHub 쓰기(push, PR, workflow, 리뷰)를 하려다 막혔습니다. 정해진 시간 실행은 아직 GitHub을 읽기만 합니다";
-    expect(rows[1]?.textContent).toContain(writeBlocked);
-    expect(rows[0]?.textContent).not.toContain(writeBlocked);
+    // A run skipped behind a paused one says why, on its own row only.
+    const behindInput = "그때 세션이 승인이나 답을 기다리며 멈춰 있었습니다.";
+    expect(rows[3]?.textContent).toContain(behindInput);
+    expect(rows[4]?.textContent).not.toContain(behindInput);
     expect(rows[2]?.textContent).toContain("서버가 쉼, 3번");
     expect(rows[2]?.textContent).not.toContain("건너뜀");
     expect(rows[3]?.textContent).toContain("건너뜀");
@@ -184,6 +183,30 @@ describe("정해진 시간 실행 한 줄의 쪽", () => {
       true,
       true,
       true,
+    ]);
+  });
+
+  test("an open run paused on an unanswered request says so; one going on, or from a server without the field, does not", async () => {
+    const line = routine();
+    const open = { state: "open", ended_at: null } as const;
+    renderAt(
+      detailAt(line.id),
+      page(line, [
+        run({ ...open, paused_for_input: true }),
+        run({ ...open, paused_for_input: false }),
+        run({ ...open }),
+      ]),
+    );
+    const rows = await bodyRows(
+      await screen.findByRole("table", { name: "회차 기록" }),
+      3,
+    );
+    const paused =
+      "승인이나 답을 기다리며 멈췄습니다. 에이전트 관리자가 답하면 이어 갑니다.";
+    expect(rows.map((row) => row.textContent?.includes(paused))).toEqual([
+      true,
+      false,
+      false,
     ]);
   });
 
