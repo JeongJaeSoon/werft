@@ -15,10 +15,13 @@ import {
   type ConversationJudgmentId,
   type ConversationTopicId,
   type ConversationTurnId,
+  GITHUB_CEILING_NONE,
+  GITHUB_FEATURES_NONE,
   SLACK_INTERACTION_ACTIONS,
   type TaskProposalId,
 } from "@werft-ai/contracts";
 import {
+  agentGitHubSettings,
   agentReleases,
   createPostgresConversationStore,
   createPostgresLinkedAccountStore,
@@ -27,6 +30,7 @@ import {
   createPostgresTaskProposalStore,
   createSessionUnitOfWorkWithoutSurface,
   type Database,
+  githubWorkspaceSettings,
   linkedAccounts,
   memberships,
   slackApps,
@@ -67,21 +71,41 @@ export const PROPOSAL_DRAFT = {
   repository: null,
 };
 
+/** The one repository the stage's agent may use. */
+export const PRESS_CATALOG = {
+  repositories: {
+    sandbox: {
+      url: "https://github.com/acme/werft-sandbox.git",
+      branch: "main",
+      auth: { kind: "github_app" as const, registered: true },
+    },
+  },
+};
+
 const PROPOSAL_WORDS = "The checkout test is flaky. I can fix it.";
 
 const allow = {
   outcome: "allow",
   reason_code: "role",
   effective_scopes: [],
+  policy_version: "test",
 } as unknown as AuthorizationDecision;
 
 /**
  * The agent, its channel and the open proposal; `member` adds a person whose
  * Slack account links to them and answers the Slack user id they press as.
  */
-export async function proposalPressStage(db: Database) {
+export async function proposalPressStage(
+  db: Database,
+  /** The repository the proposal's draft names. */
+  repository: string | null = null,
+) {
   const workspaceId = randomUUID();
-  const releaseId = await makeFixtureRelease(db, { workspaceId });
+  const releaseId = await makeFixtureRelease(db, {
+    workspaceId,
+    // A card the agent store reads back, as a real agent's is.
+    card: { capabilities: { tools: ["Read"], mcp: null, forbidden: [] } },
+  });
   const [agent] = await db
     .select({ id: agentReleases.agentId })
     .from(agentReleases)
@@ -91,6 +115,22 @@ export async function proposalPressStage(db: Database) {
   await db.execute(
     sql`UPDATE agents SET conversation_rollout = 'on' WHERE id = ${agentId}::uuid`,
   );
+  await db.insert(githubWorkspaceSettings).values({
+    workspaceId,
+    ceiling: GITHUB_CEILING_NONE,
+    repositoryCeiling: {
+      repository_ids: ["sandbox"],
+      github_app_repositories: "listed",
+    },
+  });
+  await db.insert(agentGitHubSettings).values({
+    agentId,
+    workspaceId,
+    repositories: ["sandbox"],
+    pushApproval: false,
+    features: GITHUB_FEATURES_NONE,
+    actionsAllow: [],
+  });
   const installationId = randomUUID();
   const appId = `A${installationId.slice(0, 8).toUpperCase()}`;
   await db.insert(slackInstallations).values({
@@ -144,7 +184,7 @@ export async function proposalPressStage(db: Database) {
     topicId: topic.id as ConversationTopicId,
     turnId,
     sourceTs: SOURCE_TS,
-    draft: PROPOSAL_DRAFT,
+    draft: { ...PROPOSAL_DRAFT, repository },
     openForMs: 24 * 60 * 60 * 1000,
     skip: () => null,
   });
@@ -221,6 +261,7 @@ export async function proposalPressStage(db: Database) {
     installationId,
     appId,
     proposalId,
+    turnId,
     conversationId: conversation.id,
     topicId: topic.id as ConversationTopicId,
     cardTs,
@@ -374,6 +415,7 @@ export function wiredProposalPresses(
     bindings: createPostgresSurfaceBindingStore(db),
     pending: {} as SlackInteractionsStageDeps["pending"],
     sessions,
+    catalog: PRESS_CATALOG,
     tasks: {} as SlackInteractionsStageDeps["tasks"],
     outbox: {
       readerLocale: async () => "en",
