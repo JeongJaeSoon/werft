@@ -15,6 +15,7 @@ async function bareMention(
     connectUrl?: string;
     route?: Parameters<typeof continueOnMention>[1];
     message?: string;
+    cutOff?: "none" | "unposted";
   } = {},
 ) {
   const seen = {
@@ -28,11 +29,17 @@ async function bareMention(
   };
   const deps: MentionContinueDeps = {
     sessionLinks: {
-      cutOffTurn: async () => ({
-        turnId: 1,
-        reason: "worker_ownership_lost",
-        notice: { ts: "100.000150", locale: "en" },
-      }),
+      cutOffTurn: async () =>
+        options.cutOff === "none"
+          ? null
+          : {
+              turnId: 1,
+              reason: "worker_ownership_lost",
+              notice:
+                options.cutOff === "unposted"
+                  ? null
+                  : { ts: "100.000150", locale: "en" },
+            },
     },
     sessions: {
       continueTurn: async () => {
@@ -89,6 +96,20 @@ describe("continueOnMention", () => {
     const { seen, done } = await bareMention(options);
     await done;
     expect(seen.continued).toBe(0);
+    expect(seen.updates).toEqual([]);
+  });
+
+  test("a session with no cut-off turn ends quietly, with nothing to retry", async () => {
+    const { seen, done } = await bareMention({ cutOff: "none" });
+    await done;
+    expect(seen.continued).toBe(0);
+    expect(seen.notices).toEqual([]);
+  });
+
+  test("a cut-off turn whose notice is not posted yet is gone on from, with nothing redrawn", async () => {
+    const { seen, done } = await bareMention({ cutOff: "unposted" });
+    await done;
+    expect(seen.continued).toBe(1);
     expect(seen.updates).toEqual([]);
   });
 
