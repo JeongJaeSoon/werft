@@ -65,6 +65,7 @@ import {
   useSessionUsage,
 } from "../sessions.ts";
 import { CheckpointTimeline } from "./checkpoint-timeline.tsx";
+import { LaunchRecords } from "./launch-records.tsx";
 import {
   ContinueTurn,
   PendingAnswers,
@@ -388,6 +389,13 @@ export function SessionDetail({
         usage={usage.data ? <UsageFigures usage={usage.data} /> : null}
         after={<StreamRestMark rest={events.rest} onWake={events.wake} />}
       />
+      {detail.isolation_level ? (
+        <Text variant="meta" className="m-0 text-muted-foreground">
+          {t("session.isolation.line", {
+            level: t(`session.isolation.level.${detail.isolation_level}`),
+          })}
+        </Text>
+      ) : null}
       <SessionInputNeeded requests={mine} onShow={showRequests} />
       {usage.error
         ? renderError(usage.error, () => void usage.refetch())
@@ -612,6 +620,10 @@ export function SessionDetail({
           }
         />
         <SessionContextMeter turns={turns.data?.items} />
+        {/* Read only when looked at: a record list nobody opened is not. */}
+        {detail.launch_records_readable && current === "info" ? (
+          <LaunchRecords sessionId={id} renderError={renderError} />
+        ) : null}
         {/* Pause, end and the rest stand apart at the tab's foot. */}
         <div className="border-t pt-3">
           <SessionControls
