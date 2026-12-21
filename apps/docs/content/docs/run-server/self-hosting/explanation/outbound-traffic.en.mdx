@@ -129,7 +129,7 @@ When you narrow a firewall or security group, fill in the addresses your install
 
 The security group of the egress proxy is where all outbound agent traffic passes. If you narrow it, addresses registered in the categories above must also be within that rule to be reached. The Helm chart's NetworkPolicy opens all TCP except the database and metrics ports, plus DNS, for the egress proxy (narrow it further with `networkPolicy.egressProxy`), opens only DNS, `443` and the database port for the slack Pod, and does not narrow the outbound paths of api, scheduler and reconciler.
 
-## Where to read next
+## Where to read next [#next]
 
 - [Allowed addresses](/agents/network-access): registering addresses, blocked addresses and access records
 - [Execution backends and isolation](/run-server/self-hosting/explanation/isolation): egress proxy decisions and credential boundaries

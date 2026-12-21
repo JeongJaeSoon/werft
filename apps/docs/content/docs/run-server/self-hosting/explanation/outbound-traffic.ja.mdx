@@ -129,7 +129,7 @@ WebFetch の事前確認をオンにしたまま `api.anthropic.com` を許可�
 
 egress proxy のセキュリティグループは、エージェントのすべての外向き通信が通る場所です。ここを絞ると、上の区分で登録した接続先もその規則の内側になければ到達できません。Helm chart の NetworkPolicy は、egress proxy に対して DB と metrics のポートを除くすべての TCP と DNS を開き（`networkPolicy.egressProxy` でさらに絞れます）、slack Pod には DNS、`443`、DB のポートだけを開き、api・scheduler・reconciler の外向き経路は絞りません。
 
-## 次に読むページ
+## 次に読むページ [#next]
 
 - [許可するアドレス](/agents/network-access): 接続先の登録、拒否されたアドレス、接続記録
 - [実行基盤と隔離](/run-server/self-hosting/explanation/isolation): egress proxy の判定と認証情報の境界
