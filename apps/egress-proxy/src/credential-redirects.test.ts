@@ -56,10 +56,11 @@ function redirects(
 
 function grantOf(redirectHosts?: EgressDestination[]): EgressGrant {
   return {
-    sessionId: "sess-redirects",
-    attemptId: "att-redirects",
-    judgmentId: null,
-    conversationCallId: null,
+    charged: { session_id: "sess-redirects", attempt_id: "att-redirects" },
+    logFields: { session_id: "sess-redirects", attempt_id: "att-redirects" },
+    ledger: true,
+    reservedCall: false,
+    purpose: null,
     upstream: new URL("https://registry.test/left-pad"),
     headers: [["x-granted", "grant-added"]],
     target: null,

@@ -169,6 +169,19 @@ export function conversationDecisionToolsKnown(
   );
 }
 
+/**
+ * The decision tools of a channel introduction's turn, and those alone: the
+ * introduction, or nothing said. No other turn is given `introduce`.
+ */
+export const CHANNEL_INTRODUCTION_DECISIONS = [
+  "introduce",
+  "no_reply",
+] as const satisfies readonly ConversationTurnDecision[];
+/** The most tasks one introduction offers. */
+export const CHANNEL_INTRODUCTION_PROPOSALS_MAX = 3;
+/** The longest one offered task's line in the introduction. */
+export const CHANNEL_INTRODUCTION_TITLE_MAX = 200;
+
 /** Most messages a proposal may name as what it rests on. */
 export const CONVERSATION_PROPOSAL_EVIDENCE_MAX = 20;
 /** The longest words a proposal is posted with: one Slack section's text. */
@@ -229,6 +242,30 @@ export const conversationDecisionSchema = z.discriminatedUnion("tool", [
         .array(slackTsSchema)
         .max(CONVERSATION_PROPOSAL_EVIDENCE_MAX)
         .optional(),
+      reason: decisionReasonSchema,
+    })
+    .strict(),
+  z
+    .object({
+      tool: z.literal("introduce"),
+      // What the channel is told, above the tasks offered.
+      body: z.string().trim().min(1).max(CONVERSATION_PROPOSAL_TEXT_MAX),
+      // Each task a person may start there: its line, and its draft.
+      proposals: z
+        .array(
+          z
+            .object({
+              title: z
+                .string()
+                .trim()
+                .min(1)
+                .max(CHANNEL_INTRODUCTION_TITLE_MAX),
+              ...taskDraftShape,
+            })
+            .strict(),
+        )
+        .min(1)
+        .max(CHANNEL_INTRODUCTION_PROPOSALS_MAX),
       reason: decisionReasonSchema,
     })
     .strict(),
@@ -626,6 +663,9 @@ export const CONVERSATION_DECISION_TOOL_REFUSAL_VALUES = [
   // route_to_task named no open task of the conversation the requester sees.
   "unknown_task",
   "not_channel_member",
+  // spawn_task or propose_task named a repository the agent may not use, or
+  // one name that two of them share.
+  "unknown_repository",
 ] as const;
 export type ConversationDecisionToolRefusal =
   (typeof CONVERSATION_DECISION_TOOL_REFUSAL_VALUES)[number];

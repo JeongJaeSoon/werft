@@ -3,16 +3,13 @@ import {
   type FinalizeRequest,
   TURN_BUDGET_EXCEEDED_REASON,
   TURN_WORKSPACE_QUOTA_EXCEEDED_REASON,
-  type WorkerScope,
 } from "@werft-ai/contracts";
-import {
-  createWorkerGateway,
-  type InputLimits,
-  type InputLimitsSource,
-  type ProviderUsage,
-  type WorkerGateway,
-  WorkerGatewayError,
-  type WorkerPrincipal,
+import type {
+  InputLimits,
+  InputLimitsSource,
+  ProviderUsage,
+  WorkerGateway,
+  WorkerPrincipal,
 } from "@werft-ai/platform";
 import {
   createTempDatabase,
@@ -25,7 +22,9 @@ import { Pool } from "pg";
 import {
   createPostgresSchedulerStore,
   createPostgresSessionReader,
-  createPostgresWorkerUnitOfWork,
+  createSessionUnitOfWorkWithoutSurface as createPostgresSessionUnitOfWork,
+  recordBudgetAccountRefusal,
+  recordSessionLimitRefusal,
 } from "./index.ts";
 import * as schema from "./schema.ts";
 import {
@@ -35,21 +34,27 @@ import {
   sessions,
   storageUsage,
   turns,
-  unassignedSessions,
 } from "./schema.ts";
 import { INSTALLATION_STORAGE_SCOPE } from "./sessions/input-limits.ts";
-import { createPostgresSessionUnitOfWork } from "./sessions/postgres-unit-of-work.ts";
+import {
+  gatewayFailure as failure,
+  TEST_WORKER_OPTIONS,
+  testWorkerGateway,
+  workerOf,
+} from "./testing/gateway.ts";
 import {
   confirmExecutionGone,
   launchSession,
+  planLaunchFor,
   TEST_QUEUE,
   waitingIds,
 } from "./testing/launches.ts";
 import { waitsOn } from "./testing/lock-wait.ts";
+import { moveToPartition } from "./testing/sessions.ts";
 import {
   fixtureRelease,
+  sampleAppSessionCatalog,
   TEST_MODEL,
-  testSessionCatalog,
 } from "./testing/spec-pins.ts";
 
 const integration = testDatabaseUrl() ? describe : describe.skip;
@@ -70,36 +75,11 @@ integration("installation limits on PostgreSQL", () => {
   let tokenGateway: WorkerGateway;
 
   const gatewayWith = (sessionTokenLimit: number | null) =>
-    createWorkerGateway({
-      work: createPostgresWorkerUnitOfWork(db),
-      catalog: testSessionCatalog({
-        provider: {
-          kind: "litellm",
-          endpoint: "https://litellm.invalid",
-          auth: {
-            kind: "api_key",
-            value: "catalog-provider-key",
-            ref: { stored: "connection:test-connection" },
-          },
-        },
-        models: ["claude-sonnet-5"],
-        repositories: {
-          "sample-app": {
-            url: "https://example.invalid/app.git",
-            branch: "main",
-            auth: { kind: "github_app", registered: true },
-          },
-        },
-      }),
-      checkpoints: {
-        async verify() {
-          return { status: "verified" };
-        },
-      },
+    testWorkerGateway(db, sampleAppSessionCatalog(), {
       options: {
+        ...TEST_WORKER_OPTIONS,
         sessionBudget: { costUsd: COST_LIMIT_USD, tokens: sessionTokenLimit },
         leaseTtlMs: 30_000,
-        sleep: async () => {},
       },
     });
 
@@ -165,14 +145,9 @@ integration("installation limits on PostgreSQL", () => {
     const ownerId = crypto.randomUUID();
     const result = await create(ownerId, "first input");
     if (result.outcome !== "accepted") throw new Error(result.outcome);
-    await db
-      .update(sessions)
-      .set({ partition })
-      .where(eq(sessions.id, result.response.session_id));
-    await db
-      .update(unassignedSessions)
-      .set({ partition })
-      .where(eq(unassignedSessions.sessionId, result.response.session_id));
+    await moveToPartition(db, result.response.session_id, partition);
+    // Only a session with a plan that launches is in the line.
+    await planLaunchFor(db, result.response.session_id);
     return { ...result.response, ownerId, partition };
   }
 
@@ -231,42 +206,11 @@ integration("installation limits on PostgreSQL", () => {
 
   type Claimed = Awaited<ReturnType<typeof claim>>;
 
-  function scopeOf(
-    claimed: Claimed,
-    turnId: string | null = null,
-  ): WorkerScope {
-    return {
-      session_id: claimed.session_id,
-      turn_id: turnId,
-      attempt_id: claimed.attempt_id,
-      lease_epoch: claimed.lease_epoch,
-      execution_generation: claimed.execution_generation,
-      auth_revision: claimed.auth_revision,
-    };
-  }
-
-  function principalOf(claimed: Claimed): WorkerPrincipal {
-    return {
-      kind: "session",
-      attemptId: claimed.attempt_id,
-      sessionId: claimed.session_id,
-      leaseEpoch: claimed.lease_epoch,
-      executionGeneration: claimed.execution_generation,
-      authRevision: claimed.auth_revision,
-    };
-  }
-
-  async function failure(work: Promise<unknown>) {
-    try {
-      await work;
-    } catch (error) {
-      if (error instanceof WorkerGatewayError) {
-        return { status: error.status, code: error.code };
-      }
-      throw error;
-    }
-    throw new Error("expected the call to fail");
-  }
+  const scopeOf = (claimed: Claimed, turnId: string | null = null) => ({
+    ...workerOf(claimed, "").scope,
+    turn_id: turnId,
+  });
+  const principalOf = (claimed: Claimed) => workerOf(claimed, "").principal;
 
   async function bound() {
     const session = await queuedSession();
@@ -867,6 +811,66 @@ integration("installation limits on PostgreSQL", () => {
             provider_error: null,
             result: null,
           },
+        });
+        const [receipt] = await db
+          .select({ error: receipts.error })
+          .from(receipts)
+          .where(
+            and(
+              sql`${receipts.targetRef}->>'session_id' = ${session.session_id}`,
+              eq(receipts.status, "failed"),
+            ),
+          );
+        expect(receipt?.error).toEqual({
+          code: "BUDGET_EXCEEDED",
+          message: TURN_BUDGET_EXCEEDED_REASON,
+        });
+      });
+    }
+
+    for (const [whose, refuse] of [
+      [
+        "a team account's refusal",
+        (sessionId: string, attemptId: string) =>
+          recordBudgetAccountRefusal(db, {
+            sessionId,
+            attemptId,
+            turnId: "1",
+            owner: "team",
+            reserveCostUsd: 2.75,
+          }),
+      ],
+      [
+        "the session limit's refusal at the call's open",
+        (sessionId: string, attemptId: string) =>
+          recordSessionLimitRefusal(db, {
+            sessionId,
+            attemptId,
+            turnId: "1",
+            limit: "spend",
+          }),
+      ],
+    ] as const) {
+      test(`${whose} kept on the turn, below the session's own limit, ends it as budget_exceeded`, async () => {
+        const { session, claimed } = await bound();
+        await gateway.nextInput(principalOf(claimed), scopeOf(claimed));
+        expect(await refuse(session.session_id, claimed.attempt_id)).toBe(
+          "recorded",
+        );
+
+        await finalize(claimed, "1", {
+          terminal: providerFailure(
+            "Failed to authenticate. API Error: 403 BUDGET_EXCEEDED: a cost or token limit, or a cost that cannot be counted, refused the call",
+          ),
+        });
+
+        const [turn] = await db
+          .select({ reason: turns.terminalReason, result: turns.resultJson })
+          .from(turns)
+          .where(eq(turns.sessionId, session.session_id));
+        expect(turn?.reason).toBe(TURN_BUDGET_EXCEEDED_REASON);
+        expect(turn?.result).toMatchObject({
+          result: { api_error_status: null, provider_error: null },
         });
         const [receipt] = await db
           .select({ error: receipts.error })

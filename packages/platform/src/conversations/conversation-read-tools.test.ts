@@ -92,6 +92,7 @@ function setup(turn: ConversationToolTurn = turnOf()) {
       outcome: "read",
       text: "repository",
     } as ConversationReadToolOutcome,
+    usable: [] as { id: string; repo: { owner: string; name: string } }[],
   };
   const seen = {
     admitted: [] as unknown[],
@@ -158,6 +159,7 @@ function setup(turn: ConversationToolTurn = turnOf()) {
   };
   const tools = createConversationReadTools({
     store,
+    repositoriesOf: async () => state.usable,
     repositories: {
       async call(held, read) {
         seen.repositoryReads.push({ turn: held, read });
@@ -891,6 +893,71 @@ describe("read_task_progress", () => {
   });
 });
 
+describe("a task draft's repository", () => {
+  const draft = {
+    goal: "fix the build",
+    done_when: "the build passes",
+    reason: "asked",
+  };
+  const spawn = (repository?: string): ConversationDecision => ({
+    tool: "spawn_task",
+    ...draft,
+    ...(repository === undefined ? {} : { repository }),
+  });
+  const propose = (repository: string): ConversationDecision => ({
+    tool: "propose_task",
+    body: "shall I?",
+    ...draft,
+    repository,
+  });
+  const usable = [
+    { id: "sandbox", repo: { owner: "acme", name: "werft-sandbox" } },
+  ];
+  const agentTurn = () =>
+    turnOf({ requester: { kind: "agent", id: crypto.randomUUID() } });
+
+  test.each([
+    ["spawn_task", spawn("werft-sandbox"), undefined],
+    ["propose_task", propose("acme/werft-sandbox"), agentTurn],
+  ])("is written as its id: %s", async (_tool, decision, turn) => {
+    const s = setup(turn?.());
+    s.state.usable = usable;
+    expect(await s.decide(decision)).toEqual({ outcome: "accepted" });
+    expect(s.seen.decisions).toMatchObject([
+      { decision: { repository: "sandbox" } },
+    ]);
+  });
+
+  test("that the agent may not use is refused, and nothing is written", async () => {
+    const s = setup();
+    s.state.usable = usable;
+    expect(await s.decide(spawn("werft"))).toEqual({
+      outcome: "refused",
+      reason: "unknown_repository",
+    });
+    expect(s.seen.decisions).toEqual([]);
+  });
+
+  test("is written as given where the agent has no list to judge it by", async () => {
+    const s = setup();
+    expect(await s.decide(spawn("sample-app"))).toEqual({
+      outcome: "accepted",
+    });
+    expect(s.seen.decisions).toMatchObject([
+      { decision: { repository: "sample-app" } },
+    ]);
+  });
+
+  test("left out stays left out", async () => {
+    const s = setup();
+    s.state.usable = usable;
+    await s.decide(spawn());
+    expect(s.seen.decisions).toEqual([
+      expect.objectContaining({ decision: spawn() }),
+    ]);
+  });
+});
+
 describe("what a By The Way turn may not do", () => {
   const btwTurn = () =>
     turnOf({ requester: { kind: "agent", id: crypto.randomUUID() } });
@@ -924,6 +991,59 @@ describe("what a By The Way turn may not do", () => {
       await s.decide({ tool: "route_to_task", task_id: taskId, reason: "its" }),
     ).toEqual({ outcome: "refused", reason: "tool_not_allowed" });
     expect(s.seen.decisions).toEqual([]);
+  });
+});
+
+describe("a channel introduction's turn", () => {
+  const introduce: ConversationDecision = {
+    tool: "introduce",
+    body: "Hi, I help this team with its deploys.",
+    proposals: [
+      { title: "Triage failing deploys", goal: "find why", done_when: "known" },
+    ],
+    reason: "a deploys channel",
+  };
+  const agent = () => ({ kind: "agent" as const, id: crypto.randomUUID() });
+
+  test("introduces the agent, or stays quiet", async () => {
+    for (const decision of [
+      introduce,
+      { tool: "no_reply", reason: "nothing to offer" } as const,
+    ]) {
+      const s = setup(turnOf({ requester: agent(), introduction: true }));
+      expect((await s.decide(decision)).outcome).toBe("accepted");
+      expect(s.seen.decisions).toHaveLength(1);
+    }
+  });
+
+  test("may not reply, propose or start a task", async () => {
+    for (const decision of [
+      { tool: "reply", body: "Hello", reason: "asked" },
+      {
+        tool: "spawn_task",
+        goal: "fix the build",
+        done_when: "the build passes",
+        reason: "asked",
+      },
+    ] as const) {
+      const s = setup(turnOf({ requester: agent(), introduction: true }));
+      expect(await s.decide(decision)).toEqual({
+        outcome: "refused",
+        reason: "tool_not_allowed",
+      });
+      expect(s.seen.decisions).toEqual([]);
+    }
+  });
+
+  test("no other turn may introduce the agent", async () => {
+    for (const requester of [agent(), { kind: "user", id: "U0PERSON" }]) {
+      const s = setup(turnOf({ requester }));
+      expect(await s.decide(introduce)).toEqual({
+        outcome: "refused",
+        reason: "tool_not_allowed",
+      });
+      expect(s.seen.decisions).toEqual([]);
+    }
   });
 });
 

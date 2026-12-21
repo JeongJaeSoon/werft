@@ -1048,6 +1048,8 @@ export async function fillSlots(ctx: PassContext): Promise<number> {
           ctx.workerLimits === null
             ? options.resources
             : { ...options.resources, workerLimits: ctx.workerLimits },
+        // The runtime is the session's plan's, read in the reservation.
+        launchPlan: { installed: options.installedIsolation },
         sessionId,
         queue: { owner, source },
         slotLimit: options.slotLimit,

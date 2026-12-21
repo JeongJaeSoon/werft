@@ -11,6 +11,10 @@ ui_pack=true
 site=true
 quickstart=true
 docs_only=false
+# A pull request of code and docs pages together: docs-checks runs the tests
+# that read the pages (unit-part.ts docs --pages), which no domain or unit part
+# selected by the code paths alone reaches.
+docs_pages=false
 helm=true
 k8s=true
 domains=$all_domains
@@ -57,10 +61,10 @@ is_k8s_path() {
   case "$1" in
     deploy/* | packages/adapters/execution/* | apps/control-host/src/scheduler/* | \
       packages/platform/src/scheduler/* | packages/platform/src/testing/execution-backend-contract.ts | \
-      packages/testkit/src/local-github* | packages/testkit/src/fake-messages-main.ts | \
-      packages/testkit/src/fake-anthropic.ts | packages/testkit/src/scripted-messages.ts | \
-      packages/testkit/src/request-log.ts | packages/testkit/src/fake-latency.ts | \
-      packages/testkit/src/fake-bucket.ts | \
+      packages/testkit/src/fakes/github-main.ts | packages/testkit/src/fakes/anthropic-main.ts | \
+      packages/testkit/src/fakes/anthropic.ts | packages/testkit/src/fakes/scripted-messages.ts | \
+      packages/testkit/src/fakes/request-log.ts | packages/testkit/src/fakes/latency.ts | \
+      packages/testkit/src/fakes/bucket.ts | \
       infra/localstack/* | Dockerfile* | */Dockerfile* | .dockerignore | bun.lock | scripts/bun-install.sh | \
       .github/workflows/ci.yml | .github/scripts/ci-plan.sh | \
       .github/scripts/assert-no-docker-hub-images.sh | .github/actions/*) return 0 ;;
@@ -106,6 +110,8 @@ is_helm_path() {
     deploy/helm/* | scripts/fetch-pinned.ts | .github/scripts/chart-* | \
       packages/runtime-core/src/image-runtime.ts | packages/runtime-core/src/checkpoint-manifest.ts | \
       packages/runtime-core/src/commit-attribution.ts | \
+      packages/adapters/execution/kubernetes/src/testing/runtime-class-names.ts | \
+      packages/testkit/src/fakes/kube-api.ts | \
       apps/control-host/src/api/shutdown.ts | apps/control-host/src/api/deadline.ts | \
       infra/localstack/init/* | deploy/kind/deps.yaml) return 0 ;;
     *) return 1 ;;
@@ -131,8 +137,9 @@ is_publish_path() {
       package.json | */package.json | bunfig.toml | tsconfig.base.json | \
       packages/adapters/runtimes/registry/* | packages/runtime-core/src/image-runtime.ts | \
       apps/worker/src/image-runtime.ts | apps/worker/git-hooks/* | \
+      apps/worker/managed-settings.json | \
       THIRD_PARTY_NOTICES.md | scripts/third-party-notices.ts | scripts/image-packages.ts | \
-      packages/testkit/src/seed-credentials-main.ts | packages/testkit/src/fake-github.ts | \
+      packages/testkit/src/seed-credentials-main.ts | packages/testkit/src/fakes/github.ts | \
       packages/testkit/src/git-http.ts | apps/control-host/src/cli/settings.ts | \
       tests/e2e/owner-cookie.ts | tests/e2e/client.ts | tests/fixtures/settings/*-model.json) return 0 ;;
     *) return 1 ;;
@@ -207,6 +214,7 @@ if [ -n "$base" ]; then
     : >"$code_paths"
     docs_only=true
     guide=false
+    docs_content=false
     site=false
     # The web console: nothing else imports it, and the only test that reads
     # its files needs no service, so `check` covers it.
@@ -220,9 +228,13 @@ if [ -n "$base" ]; then
     ui_pack_path=false
     while IFS= read -r -d '' path; do
       count=$((count + 1))
-      is_doc_path "$path" || docs_only=false
+      # A pull request that only edits CHANGELOG.md takes the docs-only plan; a
+      # main push keeps the full plan, since a new release heading starts one.
+      if ! is_doc_path "$path" && ! { [ "$event" = pull_request ] && [ "$path" = CHANGELOG.md ]; }; then
+        docs_only=false
+      fi
       case "$path" in
-        apps/docs/content/*) site=true ;;
+        apps/docs/content/*) site=true docs_content=true ;;
       esac
       case "$path" in
         docs/quickstart.md | apps/docs/content/docs/reference/api-guide.mdx) guide=true ;;
@@ -241,6 +253,11 @@ if [ -n "$base" ]; then
         k8s_path=true
       fi
     done <"$paths"
+    # A main push runs every domain, which holds the page tests; only a pull
+    # request's narrowed plan can leave them out.
+    if [ "$event" = pull_request ] && [ "$docs_only" = false ] && [ "$docs_content" = true ]; then
+      docs_pages=true
+    fi
     if [ "$count" -eq 0 ]; then
       docs_only=false
       site=true
@@ -424,10 +441,11 @@ printf '%s\n' \
   "site=$site" \
   "quickstart=$quickstart" \
   "docs_only=$docs_only" \
+  "docs_pages=$docs_pages" \
   "helm=$helm" \
   "k8s=$k8s" \
   "domains=$domains" \
   "base=$diff_base" \
   "dropped=$dropped" \
   "selected=$selected" >>"${GITHUB_OUTPUT:?}"
-echo "CI plan: files=$count docs_only=$docs_only tests=$tests product=$product ui_pack=$ui_pack site=$site quickstart=$quickstart helm=$helm k8s=$k8s domains=$domains selected=${selected:--}"
+echo "CI plan: files=$count docs_only=$docs_only docs_pages=$docs_pages tests=$tests product=$product ui_pack=$ui_pack site=$site quickstart=$quickstart helm=$helm k8s=$k8s domains=$domains selected=${selected:--}"

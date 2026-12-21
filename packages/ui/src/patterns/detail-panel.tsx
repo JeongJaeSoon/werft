@@ -16,7 +16,9 @@ import { Sheet, SheetContent, SheetTrigger } from "../primitives/sheet.tsx";
  * whether a sheet may open.
  */
 
-const WIDE_SCREEN = "(min-width: 64rem)";
+/** The screens where a conversation's panel is a column beside it, for a part that places itself by it. */
+export const DETAIL_PANEL_BESIDE = "(min-width: 64rem)";
+const WIDE_SCREEN = DETAIL_PANEL_BESIDE;
 const TABLET = "(min-width: 48rem)";
 /** The container query `@min-[70rem]` below, in rems: its pixels follow the root font size. */
 const LIST_COLUMN_REMS = 70;
@@ -27,6 +29,7 @@ type Column = boolean | null;
 
 type RootState = {
   readonly open: boolean;
+  readonly column: Column;
   readonly setColumn: (shown: Column) => void;
   /** Whether the sheet is the tablet's drawer, which the page stays usable beside. */
   readonly setDrawer: (drawer: boolean) => void;
@@ -137,12 +140,24 @@ export function DetailPanelRoot({
     if (column === true && asked) setOpen(false);
   });
   return (
-    <RootContext.Provider value={{ open, setColumn, setDrawer }}>
+    <RootContext.Provider value={{ open, column, setColumn, setDrawer }}>
       <Sheet open={open} onOpenChange={setOpen} modal={!drawer}>
         {children}
       </Sheet>
     </RootContext.Provider>
   );
+}
+
+/**
+ * Whether the panel shows as a column, for a part under the root that marks
+ * what the column holds: false until the layout is measured.
+ */
+export function useDetailPanelColumn(): boolean {
+  const root = useContext(RootContext);
+  if (!root) {
+    throw new Error("useDetailPanelColumn needs a DetailPanelRoot around it");
+  }
+  return root.column === true;
 }
 
 /**

@@ -1,0 +1,66 @@
+/**
+ * Who can use an agent, on its permissions tab. "Public" and "private" are
+ * kept for Slack channels, so neither value is named with them.
+ */
+export const agentUsageKo = {
+  "agentUsage.title": "쓸 수 있는 사람",
+  "agentUsage.workspace": "워크스페이스 모두",
+  "agentUsage.chosen": "고른 팀만",
+  "agentUsage.teams": "고른 팀",
+  "agentUsage.teamsRequired": "팀을 하나 이상 고르세요.",
+  "agentUsage.teamsNone": "고를 수 있는 팀이 없습니다.",
+  "agentUsage.note":
+    "담당 팀과 관리자는 늘 쓸 수 있습니다. 비용은 이 에이전트의 월 예산에서 나갑니다.",
+  "agentUsage.save": "저장",
+  "agentUsage.confirmTitle": "쓸 수 있는 사람을 바꿀까요?",
+  "agentUsage.confirm":
+    "이 사람들이 공개 채널, DM, Werft 웹, 비공개 채널(그 채널 멤버일 때)에서 이 에이전트를 부르고, 공개 채널 세션을 웹에서 봅니다. 비용은 이 에이전트의 월 예산에서 나갑니다.",
+  "agentUsage.saved": "쓸 수 있는 사람을 저장했습니다.",
+  "agentUsage.conflict":
+    "다른 사람이 먼저 바꿨습니다. 새로 읽은 값을 확인하고 다시 저장하세요.",
+  "agentUsage.notAllowed": "내가 속한 팀만 더할 수 있습니다",
+  "agentUsage.teamGone":
+    "고른 팀 가운데 없어진 팀이 있어 팀 목록을 다시 읽었습니다.",
+} as const;
+
+export const agentUsageEn: Record<keyof typeof agentUsageKo, string> = {
+  "agentUsage.title": "Who can use it",
+  "agentUsage.workspace": "Everyone in the workspace",
+  "agentUsage.chosen": "Chosen teams only",
+  "agentUsage.teams": "Chosen teams",
+  "agentUsage.teamsRequired": "Choose at least one team.",
+  "agentUsage.teamsNone": "There are no teams you can choose.",
+  "agentUsage.note":
+    "The responsible team and admins can always use it. Costs come from this agent's monthly budget.",
+  "agentUsage.save": "Save",
+  "agentUsage.confirmTitle": "Change who can use this agent?",
+  "agentUsage.confirm":
+    "These people can call this agent in public channels, DMs, the Werft web app and private channels they are in, and can see its public-channel sessions on the web. Costs come from this agent's monthly budget.",
+  "agentUsage.saved": "Saved who can use this agent.",
+  "agentUsage.conflict":
+    "Someone else changed this first. Check the values just read and save again.",
+  "agentUsage.notAllowed": "You can add only teams you are in",
+  "agentUsage.teamGone":
+    "One of the chosen teams no longer exists, so the team list was read again.",
+};
+
+export const agentUsageJa: Record<keyof typeof agentUsageKo, string> = {
+  "agentUsage.title": "使える人",
+  "agentUsage.workspace": "ワークスペースの全員",
+  "agentUsage.chosen": "選んだチームのみ",
+  "agentUsage.teams": "選んだチーム",
+  "agentUsage.teamsRequired": "チームを1つ以上選んでください。",
+  "agentUsage.teamsNone": "選べるチームがありません。",
+  "agentUsage.note":
+    "担当チームと管理者はいつでも使えます。費用はこのエージェントの月間予算から出ます。",
+  "agentUsage.save": "保存",
+  "agentUsage.confirmTitle": "使える人を変更しますか？",
+  "agentUsage.confirm":
+    "この人たちは公開チャンネル、DM、Werft ウェブ、メンバーである非公開チャンネルでこのエージェントを呼び出し、公開チャンネルのセッションをウェブで見られます。費用はこのエージェントの月間予算から出ます。",
+  "agentUsage.saved": "使える人を保存しました。",
+  "agentUsage.conflict":
+    "ほかの人が先に変更しました。読み直した値を確認して、もう一度保存してください。",
+  "agentUsage.notAllowed": "自分が所属するチームのみ追加できます",
+  "agentUsage.teamGone":
+    "選んだチームの中に削除されたものがあるため、チーム一覧を読み直しました。",
+};

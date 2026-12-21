@@ -5,9 +5,8 @@
  * that refuses more. A caller that does not refuse a class by name must not
  * read it as reachable: `metadata` is neither private nor public.
  *
- * No imports, so the egress proxy, whose image installs nothing, runs the
- * same rules: apps/egress-proxy/src/ip-address.ts is a byte-for-byte copy,
- * and apps/egress-proxy/src/policy.test.ts fails when the two differ.
+ * No imports, so the egress proxy, whose image installs nothing, copies this
+ * one file in and runs the same rules.
  */
 
 export type AddressClass =

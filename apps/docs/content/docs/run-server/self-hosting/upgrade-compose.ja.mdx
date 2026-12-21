@@ -56,6 +56,8 @@ scripts/test-ops.sh upgrade release-new.json
 
 worker イメージが変わると、未回収 checkpoint の復元可否を新イメージで検査します。非互換セッションがあれば終了コード `3` で止まり、`$TEST_OPS_STATE_DIR/upgrade-<時刻>.sessions` に一覧を書き出します。利用者へ通知のうえ正確な ID 一覧を `scripts/test-ops.sh upgrade release-new.json --approve-sessions approved.txt` で渡します（1 件でも異なると拒否）。検査を完走できない場合は未回収 checkpoint を持つ全セッションを影響対象とする fail-closed で停止します。
 
+api が予告して止まるとき（`compose stop`、upgrade）、api がない間に新しいモデル呼び出しをしないターン（すでに受信中のモデル応答、長く動く tool の実行）は約 65 秒まで続きます。その間に新しく出るモデル呼び出しは egress の認可で 503 を受けます。api は止まる前の 3 秒間、worker に 75 秒の lease を渡し、worker はその終わりの 10 秒前に自分で手放します。突然落ちた場合（SIGKILL、メモリ不足）は通常の lease のままなので 20 秒です。
+
 新 release 起動前に止まると状態ディレクトリに `pending.json` が残り、`start` や旧 release への `upgrade` が拒否されます。原因を直してから同じ対象 release ファイルで `upgrade` を再実行します。`compose down` や再起動からの単純な立ち上げ直しは `upgrade` ではなく `scripts/test-ops.sh start` を使います（[Compose の停止・再起動](/run-server/self-hosting/stop-and-remove#1-compose-중지재시작제거)）。
 
 ### 4. 途切れたターンの再試行時刻を書く [#4-끊긴-턴-재시도-시각-적기]
@@ -73,7 +75,7 @@ API の `/readyz` 応答だけではアップグレードの安全性を判定�
 - **現在・直前イメージのサポート窓口**: scheduler は checkpoint ポインターに記録された runtime 組み合わせ（engine・SDK・CLI・profile digest scheme）に合うイメージを現在 → 直前の順で選びます。どちらも合わなければ `recovery_required` で停止します。窓口は 1 リリース分のため、次の worker 更新までに旧イメージのセッションを継続または終了してください。
 - **ローリング更新の順序**: migration と control-host が worker より先でないと、厳格な API が新 worker の報告を拒否します。`billing: none`、session prompt、transcript reason、`outputs` のように DB にデータが残る機能は、設定をオフにすることと旧バイナリへ戻すことが同じではありません。
 - **checkpoint と復元**: incremental bundle 連鎖と release ツール一覧も復元契約に含まれます。旧ビルドが知らない形式は `/readyz` が成功しても読めず、`start_fresh` は以前の context を破棄する復旧判断です。
-- **schema と実行中 worker**: migration は rollout より先に走るため拡張 → 切替 → 整理の順を守ります。worker イメージ更新で実行中コンテナを即座には止めず、隔離 stamp が変わった worker は現行 turn 境界まで drain します。隔離契約バージョン上昇、egress proxy アドレス・credential ポート変更、撤回済みイメージで動く worker には drain 期限（turn の時間 + `5` 分）があり、超過した turn は `worker_gone` で終わって人が再開します（[実行隔離](/run-server/self-hosting/explanation/isolation#계약이-오를-때-claim된-worker의-drain)）。
+- **schema と実行中 worker**: migration は rollout より先に走るため拡張 → 切替 → 整理の順を守ります。worker イメージ更新で実行中コンテナを即座には止めず、隔離 stamp が変わった worker は現行 turn 境界まで drain します。バージョンを上げた後も、バックグラウンドのビルドが動いていた worker は最大で約 32 分、旧イメージのまま残ります。隔離契約バージョン上昇、egress proxy アドレス・credential ポート変更、撤回済みイメージで動く worker には drain 期限（turn の時間 + `5` 分）があり、超過した turn は `worker_gone` で終わって人が再開します（[実行隔離](/run-server/self-hosting/explanation/isolation#계약이-오를-때-claim된-worker의-drain)）。
 
 ## 実行前ゲート [#실행-전-게이트]
 
@@ -129,6 +131,19 @@ SDK が上がるとイメージ搭載のランタイムバージョンが変わ�
 <a id="비공개-채널의-옛-세션을-옮기는-릴리스" />
 <a id="プライベートチャンネルの古いセッションを移すリリース" />
 
+<a id="v0615-다음-판으로-올릴-때" />
+### `v0.6.15` より後の版へ上げるとき
+
+<a id="옛-egress-env를-받기만-하던-줄을-지우는-릴리스" />
+#### 古い egress env の受け渡し行を削除するリリース
+
+このリリースから `EGRESS_ALLOWLIST`・`EGRESS_PRIVATE_ALLOWLIST` を読むものはありません。env に値が残っていても無視され、警告も出ません。release の compose ファイルと chart はこの二つの名前を渡さず、chart values の `config.egress.allowlist`・`config.egress.privateAllowlist` もなくなりました。まだ env に置いている場合は、コンソールの[ネットワークアクセス](/agents/network-access)で許可するアドレスを確認して足りないアドレスを追加してから、env と values から削除してください。`v0.6.15` を経由せずに上げるとプライベートの一覧は移されておらず、`v0.6.13` より前の版から直接上げると公開の一覧も移されていません。migration はありません。
+
+<a id="사용자-변수-값을-지우는-릴리스" />
+#### ユーザー変数の値を削除するリリース
+
+このリリースの migration は、登録したユーザー変数と grant の行を削除します。元に戻せず、値はアップグレード後に読めません。別の場所に控えていない値は、上げる前に控えてください。データベースのバックアップ内のコピーはこのリリースでは削除されないので、不要なら、バックアップの保存期間が過ぎて消えるのに任せてください。`/v1/workspace/variables` と `/v1/agents/{id}/variables` 以下の API もなくなり、404 を返します。
+
 <a id="v0615로-올릴-때" />
 ### `v0.6.15` へ上げるとき
 
@@ -142,9 +157,9 @@ SDK が上がるとイメージ搭載のランタイムバージョンが変わ�
 
 このリリースの migrate は、LiteLLM スナップショットの単価で数えていた接続のモデルに、その単価を運用者の単価として一度だけ写します。次のリリースはスナップショットを外すので、写したモデルはその後も同じ単価で数えます。migration はありません。
 
-- **写すモデル。** 接続の使うモデルのうち、管理者が個別に決めておらず、スナップショットが単価を持つモデル(API の `model_billing[].basis` が `litellm`)です。スナップショットが知らない別名で要求し、応答の名前がスナップショットにあった呼び出しがあれば、その要求の名前(接続の一覧にあるとき)に応答の名前の部分ごとに最も高い単価を写します。無効にした接続も写します。接続定義が `billing: none` の接続、成果判定の接続、管理者が値を決めたモデル、Claude・OpenAI の価格表が知る名前(`azure/` のように最初の `/` より前を外した名前を含む)は変えません。
+- **写すモデル。** 接続の使うモデルのうち、管理者が個別に決めておらず、スナップショットが単価を持つモデル(API の `model_billing[].basis` が `litellm`)です。スナップショットが知らない別名で要求し、応答の名前がスナップショットにあった呼び出しがあれば、その要求の名前(接続の一覧にあるとき)に応答の名前の部分ごとに最も高い単価を写します。無効にした接続も写します。接続定義が `billing: none` の接続、成果判定の接続、管理者が値を決めたモデル、Claude・OpenAI の価格表と長さ区間の価格表がその名前のとおりに知るモデルは変えません。`azure/claude-…` のように `/` の前に名前が付いた名前はこれらの価格表が知る名前ではないため、スナップショットにその名前のとおりの行があれば単価を写します。
 - 写したモデルは根拠が `admin` になり、入れた人は空です。保存した項目には写したスナップショットの `price_version` が `carried_from` として付きます。接続ごとに `set_connection_model_billing` の receipt が `by: price_snapshot_carry` で残ります。その後の呼び出しは `priced_by=admin`、`price_version=admin@<写した時刻>` で記録され、金額は同じです。小数 6 桁を超えるスナップショットの単価は 6 桁に切り上げます。
-- **プロンプトの長さで単価が変わるモデルは写しません。** 運用者の単価には長さの区間がありません。このリリースの間はスナップショットが区間どおりに数えます。API の `model_billing[]` に `not_carried: "prompt_tiers"` が付いたモデルです。次のリリースへ上げる前に、コンソールでそのモデルの単価を入れます。入れないと、次のリリースから公開アドレスの接続では呼び出しの前に拒否され、社内ネットワークの接続では 0 円になります。
+- **プロンプトの長さで単価が変わるモデルは写しません。** 運用者の単価には長さの区間がありません。このリリースから、Werft の長さ区間の価格表が、Bedrock のリージョン、Azure のデータゾーン、再販事業者のような経路ごとに、その経路の公式価格ページで確かめた区間の単価で数えます(根拠 `table`)。スナップショットと値が違う経路は確かめた値で数えるため、金額が変わります(例: `us.openai.gpt-5.6-sol` の出力は百万トークンあたり 22 から 33 USD)。公式ページで区間の単価や区間が変わるトークン数を確かめられなかった経路は、このリリースの間はスナップショットが区間どおりに数えます。コンソールの**モデルごとの費用**のそのモデルの行に「写していません(長さの区間)」が表示され、API の `model_billing[]` には `not_carried: "prompt_tiers"` が付きます。次のリリースへ上げる前に、その行の単価の欄に単価を入れます。入れないと、次のリリースから公開アドレスの接続では呼び出しの前に拒否され、社内ネットワークの接続では 0 円になります。
 - 上げた後、migrate ログの `note:` 行で結果を見ます。`The LiteLLM snapshot's rates were carried into the operator's rates of N models on M connections` なら写しました。写さなかったモデルの数は `prices by prompt length were not carried` の行に、接続や要求の名前が分からず読めなかった呼び出しの数は `were not read for names to carry` の行に出ます。写しは一度だけ動き(`installation_config` の `model_rates_carried`)、次の migrate は何も残しません。管理者が後で消した単価は戻りません。
 - **前の api が残っている間は、写したモデルの値をコンソールで変えません。** 前の api は接続定義と同じ `per_token` を保存するとそのモデルの項目を消すので、写した単価がなくなります。前の版は写したモデルを引き続きスナップショットの単価で数えるので、混在している間も金額は同じです。
 - 戻すときに消すものはありません。前の版は単価の欄を読まず、スナップショットで数えます。
@@ -194,11 +209,11 @@ SDK が上がるとイメージ搭載のランタイムバージョンが変わ�
 このリリースの egress proxy は `EGRESS_CREDENTIAL_ALLOWLIST`・`EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST` を読みません。credential route は API が grant ごとに付ける表示だけで開きます。モデル接続・リポジトリ・MCP サーバーは登録された network（プライベートならプライベートアドレスの規則、それ以外は公開 https）、object store は object store 設定、パッケージレジストリは packages route が決めます。表示のない grant は拒否します。コンソールはこれらのホストをワークスペースの許可するアドレスとして受け付けません。migration はありません。
 
 - **network が空の行は公開アドレスとして判断します。** 公開アドレスだけに解決される https でなければ、その行にはキーを送りません。コンソールで登録する接続・MCP サーバーと、API で取り込む設定文書のリポジトリは追加時に判断するため、作業はありません。
-- **プライベートアドレスの行は、このリリースまで api の `EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST` で移します。** api は起動時に、このリストの `host:port` にある接続・リポジトリ・MCP サーバーのうち network が空の行だけを一度プライベートとして残します。すでに network がある行には触れません。コマンドライン（`bun run settings import`）や `PLATFORM_SETTINGS_DOCUMENT` のシードで加えたプライベート GHES のリポジトリは network が空のまま残り、次に api が起動するときに移り、それまでは拒否されます。
+- **プライベートアドレスの行は、api の `EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST` でプライベートのまま残します。** api は起動時に、このリストの `host:port` にある接続・リポジトリ・MCP サーバーのうち network が空の行だけを一度プライベートとして残します。すでに network がある行には触れません。コマンドライン（`bun run settings import`）や `PLATFORM_SETTINGS_DOCUMENT` のシードで加えたプライベート GHES のリポジトリは network が空のまま残り、次に api が起動するときに移り、それまでは拒否されます。運用者の設定ドキュメントのインポート（`bun run settings import`）とこの環境変数で内部アドレスのモデル接続をつなぐ経路は、引き続きサポートします。
 - **object store は api がそのアドレスを判断した後に開きます。** 公開アドレスの `http` object store は拒否します。判断がまだない間(api が起動した直後や、インストール自身のアドレスを一時的に確定できないとき)、worker の object store リクエストは拒否ではなく再送を求める `503`(`object_store_unjudged`)を受け取り、api は 5 秒ごとに判断し直します。判断が最後まで出ない場合、worker は起動待ちの上限で停止し、`worker.checkpoint.store_wait_ended` のログにその理由を残します。
 - **ローカルスタックの `localstack` サービスが object store の場合、egress proxy だけを先に上げません。** scheduler がアドレスを代わりに報告するコンテナのため、インストール自身のアドレスとして扱われますが、このリリースの api は object store の grant に限り、その名前が今答えたアドレスを object store の `host:port` で開きます。ほかの grant と接続・MCP サーバーの登録は、そのアドレスを引き続き拒否します。以前の api はこの object store の grant に表示を付けないため、このリリースの proxy が拒否します。この順序はサポートしません。api を先に、または同時に上げます。
 - **`EGRESS_CREDENTIAL_ALLOWLIST` は何も開きません。** api はプライベートリストの移行から外すホストを選ぶときだけ読みます。
-- 値が残っていると egress proxy の起動ログに `Ignored removed settings` が、api の起動ログに `EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST opens nothing …` の警告が残ります。移した後、Compose env と Helm の `config.egress.credentialAllowlist`・`config.egress.credentialPrivateAllowlist` から二つのリストを一緒に削除します。chart は `credentialPrivateAllowlist` をもう一リリース api にだけ渡し、`credentialAllowlist` はどこにも渡しません。release の compose ファイルはローカルの偽サーバーをプライベートに保つため、もう一リリース api にだけプライベートリストを渡します。
+- 値が残っていると egress proxy の起動ログに `Ignored removed settings` が、api の起動ログに `EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST opens nothing …` の警告が残ります。プライベートリスト（Compose env の `EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST`、Helm の `config.egress.credentialPrivateAllowlist`）は削除しません。プライベートアドレスの接続・リポジトリを使う間、api が読み続けます。chart は `credentialPrivateAllowlist` を api にだけ渡し、`credentialAllowlist` はどこにも渡しません。release の compose ファイルはローカルの偽サーバーをプライベートに保つため、api にだけプライベートリストを渡します。
 - **api を egress proxy より先に、または同時に上げます。** 以前の api が表示なしで出した grant は、このリリースの proxy が拒否します。Kubernetes は egress proxy を先に上げるため、二つの `helm upgrade` の間はその grant が拒否されます。
 - 戻すと以前の proxy は二つのリストを再び読みます。削除したリストは戻す前に書き直します。
 
@@ -240,7 +255,7 @@ SDK が上がるとイメージ搭載のランタイムバージョンが変わ�
 
 - worker が終わったあとに来たメッセージは保存したところから続き、最初の反応が約 3 秒遅れます。
 - ターンの終わりに動かしておいたバックグラウンドのコマンド(ビルド、開発サーバー)も worker が終わるときに止まります。最後のターンの保存がまだ終わっていなければ、30 分待ってから止めます。
-- **30 分を保つには、コンソールの設定 > ワークスペース > 実行設定「休んでいる worker」に 1800 を保存します。** 保存したかどうかは `GET /v1/installation-config` の `worker_idle_sec.saved` で確かめます。
+- **30 分を保つには、コンソールの設定 > ワークスペース > 実行の設定「休んでいる worker」に 1800 を保存します。** 保存したかどうかは `GET /v1/installation-config` の `worker_idle_sec.saved` で確かめます。
 - 戻すと、新しく起動する worker は再び 1800 秒を使います。別途することはありません。
 
 <a id="로그인과-api-key에-최대-수명을-두는-릴리스" />
@@ -251,7 +266,7 @@ SDK が上がるとイメージ搭載のランタイムバージョンが変わ�
 - **上げた日に 90 日を超えているログインは、次のリクエストで再ログインになります。** エージェントセッションはサーバーで動き続けるため、失うものはありません。
 - **期限なしで発行した key は、これからは 90 日後に期限切れになります。** API、コンソール、`keys create` のどれも同じで、365 日より先の期限は `400` で拒否されます。key を発行して期限がないことを前提にするスクリプトは、最大有効期間の範囲の日付か `--expires-in-days` を指定します。
 - **すでにある key には触れません。** 期限があってもなくても同じです。
-- ある種類を以前の動作のままにするには、admin が `PATCH /v1/credential-lifetimes` でその種類に `null` を保存します。
+- ある種類を以前の動作のままにするには、管理者がコンソールの **設定 > ワークスペース > ログイン** の **ログインと API キーの最大有効期間** で、その種類を **最大有効期間なし** にして保存します。
 - 戻すと、以前のリリースはこの値を読まないため、ログインは以前のようにスライドし、key は要求した期限で発行されます。その間に発行した key の期限はそのまま残ります。
 
 <a id="이미-시작한-세션도-다음-턴부터-스킬-지정을-따르는-릴리스" />
@@ -261,6 +276,15 @@ SDK が上がるとイメージ搭載のランタイムバージョンが変わ�
 
 - **web を api より先に、または同時に上げます。** 新しい一覧を決められずセッションが前の一覧のまま動き続けるとき、api はセッション応答の `agent.release_unapplied_reason` に新しい値 `skills_unresolved` を送ります。前の web はこの値を知らず、セッション画面に理由を表示しません。
 - 戻すときに消すものはありません。戻したあとのセッションは、その時点で持っているスキル一覧を最後まで使います。
+
+<a id="감사-기록을-보존-기간-뒤에도-지우지-않는-릴리스" />
+#### 監査記録を保存期間のあとも削除しないリリース
+
+このリリースから、権限判定(`authz_decisions`)・ツール監査(`tool_call_audits`)・拒否されたアドレス(`egress_denials`)は、ワークスペースの監査記録の保存期間(`audit_retention_days`)が過ぎてもデータベースから削除されません。保存期間は、監査記録の画面に表示する期間だけを決めます。migration `0582_audit_rows_kept` が整理用の関数 `authz_decisions_expire` と `tool_call_audits_expire` を、どの行も削除しない関数に置き換え、migrate のアプリ role の手順が `egress_denials` に対する role の `DELETE` を取り戻します。2 つの関数は名前だけ残し、次のリリースで削除します。
+
+- **migrate が終わったら、control-host をすぐに上げます。** その間、前のリリースの reconciler は拒否アドレスの削除で権限エラー(`42501`)を受け、その pass を失敗として終えます。失敗がある間は reconciler の healthcheck が unhealthy になり、失敗が 3 回続くとその role が再起動して同じことを繰り返します。新しい control-host が起動すると止まります。
+- **その間に先送りされる整理。** 前の reconciler は、その削除より後の手順に進めません。期限切れの Web セッション行の削除、コピーされたセッション変数の値の消去、長く使われていないセッションの整理、終わった試行・判定・プロバイダーの exchange と budget の精算(不明な budget の報告を含む)、会話呼び出しの整理、タスク提案の期限切れ、セッション fork のコピーが含まれます。失われるものはなく、新しい reconciler が次の pass で続きを行います。
+- **監査テーブルは大きくなり続けます。** データベースとバックアップが監査行の分だけ増えるため、ディスクとバックアップのサイズを見守ります。
 
 <a id="v0614로-올릴-때" />
 ### `v0.6.14` へ上げるとき

@@ -1,7 +1,7 @@
 import { isIP } from "node:net";
+import type { EntryRule } from "@werft-ai/system/entry-rules";
 import { withDeadline } from "./deadline.ts";
 import type { EgressDenial } from "./denial-report.ts";
-import type { EntryRule } from "./entry-rules.ts";
 import type {
   ForwardAllow,
   ForwardAnswer,

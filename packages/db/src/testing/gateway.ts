@@ -6,10 +6,18 @@ import {
   createWorkerGateway,
   type SessionCatalog,
   type WorkerGateway,
+  WorkerGatewayError,
   type WorkerPrincipal,
 } from "@werft-ai/platform";
 import { createPostgresWorkerUnitOfWork } from "../index.ts";
 import type { Database } from "../queries.ts";
+
+/** `testWorkerGateway`'s options, for a test that replaces some of them. */
+export const TEST_WORKER_OPTIONS = {
+  sessionBudget: { costUsd: 1_000, tokens: null },
+  leaseTtlMs: 60_000,
+  sleep: async () => {},
+};
 
 /**
  * A gateway whose checkpoints all verify, with a session budget no test
@@ -28,11 +36,7 @@ export function testWorkerGateway(
         return { status: "verified" };
       },
     },
-    options: {
-      sessionBudget: { costUsd: 1_000, tokens: null },
-      leaseTtlMs: 60_000,
-      sleep: async () => {},
-    },
+    options: TEST_WORKER_OPTIONS,
     ...deps,
   });
 }
@@ -100,6 +104,57 @@ export async function finishTurn(
       ? checkpointOf(worker.scope.session_id, Number(turnId) - 1)
       : null,
   });
+}
+
+/** The worker takes the input first in line; its turn's id. */
+export async function deliverTurn(
+  gateway: WorkerGateway,
+  worker: Pick<TestWorker, "principal" | "scope">,
+): Promise<string> {
+  const next = await gateway.nextInput(worker.principal, worker.scope);
+  if (!next.input) throw new Error("no input delivered");
+  return next.input.turn_id;
+}
+
+/**
+ * The worker ends `turnId` with `status`, leaving the checkpoint at
+ * `revision`, or none when it is null.
+ */
+export function finalizeTurn(
+  gateway: WorkerGateway,
+  worker: Pick<TestWorker, "principal" | "scope">,
+  turnId: string,
+  revision: number | null,
+  status: "completed" | "failed" | "outcome_unknown" = "completed",
+) {
+  return gateway.finalize(worker.principal, {
+    ...worker.scope,
+    turn_id: turnId,
+    finalize_key: `${worker.scope.attempt_id}:${turnId}`,
+    final_source_sequence: 0,
+    terminal: { status, reason: null, result: null, usage: null },
+    checkpoint:
+      revision === null
+        ? null
+        : {
+            revision,
+            manifest_ref: `manifests/${worker.scope.session_id}/${revision}`,
+            manifest_sha256: "c".repeat(64),
+          },
+  });
+}
+
+/** What the gateway refused `work` with; fails when it did not. */
+export async function gatewayFailure(work: Promise<unknown>) {
+  try {
+    await work;
+  } catch (error) {
+    if (error instanceof WorkerGatewayError) {
+      return { status: error.status, code: error.code };
+    }
+    throw error;
+  }
+  throw new Error("expected the call to fail");
 }
 
 /** The worker takes the turn first in line and ends it; the turn's id. */

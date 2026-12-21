@@ -1,12 +1,15 @@
-import type { SessionAttention } from "@werft-ai/contracts";
+import {
+  type SessionAttention,
+  WORKSPACE_PATHS_NOT_RESTORED_SUBTYPE,
+} from "@werft-ai/contracts";
 import { launchRetryDelayMs } from "@werft-ai/platform";
 import { isUnsupportedFeaturesReason } from "@werft-ai/runtime-core";
-import { and, eq, isNull } from "drizzle-orm";
-import { enqueueRuntimeRetiredNotices } from "../access-control/index.ts";
+import { and, eq, isNull, sql } from "drizzle-orm";
 import { fromDbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import {
   attempts,
+  events,
   receipts,
   sessions,
   unassignedSessions,
@@ -16,6 +19,7 @@ import { launchRefusal } from "./launch-gate.ts";
 import { hasRestorePoint, restoreBaseRevision } from "./pause-policy.ts";
 import { openResumeReceipt } from "./resume-control.ts";
 import { recordEvent, recordStatus } from "./session-events.ts";
+import type { SessionThreadNotices } from "./thread-notices.ts";
 
 type SessionRow = typeof sessions.$inferSelect;
 
@@ -196,6 +200,7 @@ export async function recordStartupFailure(
  */
 export async function holdIncompatibleBeforeLaunch(
   db: Database,
+  notices: SessionThreadNotices,
   input: {
     sessionId: string;
     checkpointRevision: number;
@@ -296,7 +301,7 @@ export async function holdIncompatibleBeforeLaunch(
     // image is the installation's doing, which the creator would not see
     // coming.
     if (input.reason === RUNTIME_RETIRED_REASON) {
-      await enqueueRuntimeRetiredNotices(tx, {
+      await notices.enqueueRuntimeRetiredNotices(tx, {
         sessionId: input.sessionId,
         checkpointRevision: input.checkpointRevision,
       });
@@ -337,6 +342,62 @@ export function startupFailedAttention(
     failures: session.restoreFailureCount,
     retry_at: session.restoreRetryAt?.toISOString() ?? null,
   };
+}
+
+/**
+ * The timeline line and the thread notice for paths a restore left out,
+ * once per revision brought back: a ready report sent again, or another
+ * attempt restoring the same checkpoint, finds the line already there.
+ */
+export async function recordUnrestoredPaths(
+  tx: Database,
+  notices: SessionThreadNotices,
+  input: {
+    sessionId: string;
+    attemptId: string;
+    restoredRevision: number;
+    unrestored: { paths: readonly string[]; count: number };
+    now: Date;
+  },
+): Promise<void> {
+  const unrestored = {
+    paths: [...input.unrestored.paths],
+    count: Math.max(input.unrestored.count, input.unrestored.paths.length),
+  };
+  const [told] = await tx
+    .select({ id: events.id })
+    .from(events)
+    .where(
+      and(
+        eq(events.sessionId, input.sessionId),
+        eq(events.type, "system"),
+        sql`${events.payload}->>'subtype' = ${WORKSPACE_PATHS_NOT_RESTORED_SUBTYPE}`,
+        sql`${events.payload}->>'restored_revision' = ${String(input.restoredRevision)}`,
+      ),
+    )
+    .limit(1);
+  if (told === undefined) {
+    // The attempt goes in the payload, as with a fallback: the event's own
+    // attempt column numbers the worker's sourced stream.
+    await recordEvent(tx, {
+      sessionId: input.sessionId,
+      type: "system",
+      payload: {
+        type: "system",
+        subtype: WORKSPACE_PATHS_NOT_RESTORED_SUBTYPE,
+        attempt_id: input.attemptId,
+        restored_revision: input.restoredRevision,
+        ...unrestored,
+      },
+      turnRowId: null,
+      now: input.now,
+    });
+  }
+  await notices.enqueueCheckpointUnrestoredNotices(tx, {
+    sessionId: input.sessionId,
+    restoredRevision: input.restoredRevision,
+    unrestored,
+  });
 }
 
 /** A worker's release reason as the database keeps it: one line, bounded. */

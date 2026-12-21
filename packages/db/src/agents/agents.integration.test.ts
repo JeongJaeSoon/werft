@@ -529,6 +529,7 @@ integration("agents, versions, releases and activation on PostgreSQL", () => {
         draft: 6,
         inactive: 0,
         ownerless: 4,
+        slack_installed: 0,
       },
     });
     await db
@@ -543,6 +544,7 @@ integration("agents, versions, releases and activation on PostgreSQL", () => {
         draft: 5,
         inactive: 1,
         ownerless: 3,
+        slack_installed: 0,
       },
     });
     expect(
@@ -583,6 +585,7 @@ integration("agents, versions, releases and activation on PostgreSQL", () => {
       draft: 0,
       inactive: 0,
       ownerless: 0,
+      slack_installed: 0,
     });
 
     // A member outside every agent finds none of them, in the list or counts.
@@ -595,6 +598,7 @@ integration("agents, versions, releases and activation on PostgreSQL", () => {
         draft: 0,
         inactive: 0,
         ownerless: 0,
+        slack_installed: 0,
       },
     });
     expect(
@@ -759,6 +763,8 @@ integration("agents, versions, releases and activation on PostgreSQL", () => {
         pending_channel_count: 0,
         engine: null,
         channels: [],
+        connection_counts: { slack_channels: 0, github_repositories: 0 },
+        routine_count: 0,
       },
       {
         version: {
@@ -780,6 +786,8 @@ integration("agents, versions, releases and activation on PostgreSQL", () => {
         pending_channel_count: 0,
         engine: "claude_agent_sdk",
         channels: [],
+        connection_counts: { slack_channels: 0, github_repositories: 0 },
+        routine_count: 0,
       },
     ]);
     // By the active release's connection: the draft has none, so only v1's
@@ -804,6 +812,24 @@ integration("agents, versions, releases and activation on PostgreSQL", () => {
         .size,
     ).toBe(0);
     expect((await store.summaries(workspaceId, [], anyone)).size).toBe(0);
+  });
+
+  test("a summary carries the start of agents_md over a legacy instructions", async () => {
+    const workspaceId = await workspace();
+    const owner = await person(workspaceId, "admin");
+    const agentsService = service();
+    const created = await newAgent(agentsService, owner, {
+      ...cardWith("옛 지시"),
+      agents_md: "가".repeat(301),
+    });
+    const page = await agentsService.listAgents(owner, {
+      ...PAGE,
+      include: "summary",
+    });
+    const summary = page.items.find(
+      (agent) => agent.id === created.agent.id,
+    )?.summary;
+    expect(summary?.version.instructions).toBe("가".repeat(300));
   });
 
   test("a summary names the Slack step its agent's tab asks for first, and none when nothing is left", async () => {
@@ -1333,6 +1359,173 @@ integration("agents, versions, releases and activation on PostgreSQL", () => {
       { packages_enabled: true, packages_enabled_before: false },
       { packages_enabled: false, packages_enabled_before: true },
     ]);
+  });
+
+  test("security_level: a new agent is standard; a change is the row's, one update_agent receipt names it before and after, and the release stays", async () => {
+    const workspaceId = await workspace();
+    const owner = await person(workspaceId, "admin");
+    const agentsService = createAgentService({
+      authorization: createAuthorizationPolicy({
+        identity: createDatabaseIdentityReader(db),
+      }),
+      store: createPostgresAgentStore(db),
+      catalog: CATALOG,
+      credentials: createPostgresCredentialBindingStore(db),
+      installedIsolation: () => ({ standard: true, highest: true }),
+      runtimes: TEST_RUNTIMES,
+    });
+    const created = await newAgent(agentsService, owner);
+    expect(created.agent.security_level).toBe("standard");
+    const v1 = created.versions[0];
+    if (!v1) throw new Error("no version 1");
+    const { release } = await agentsService.createRelease(
+      owner,
+      created.agent.id,
+      { version_id: v1.id, connection_id: TEST_CONNECTION_ID },
+    );
+    await agentsService.activateAgent(owner, created.agent.id, {
+      release_id: release.id,
+      expected_revision: -1,
+    });
+    const active = await agentsService.getAgent(owner, created.agent.id);
+    const neighbour = await newAgent(agentsService, owner);
+    const elsewhere = await workspace();
+    const stranger = await newAgent(
+      service(),
+      await person(elsewhere, "admin"),
+    );
+    const levelsOf = async () =>
+      (
+        await db
+          .select({ id: agents.id, level: agents.securityLevel })
+          .from(agents)
+          .where(
+            sql`${agents.id} IN (${neighbour.agent.id}, ${stranger.agent.id})`,
+          )
+      ).map((row) => row.level);
+
+    const raised = await agentsService.updateAgent(owner, created.agent.id, {
+      security_level: "highest",
+    });
+    // Only this agent's row: the workspace's other agent and another
+    // workspace's keep their own.
+    expect(await levelsOf()).toEqual(["standard", "standard"]);
+    expect(raised.agent).toMatchObject({
+      security_level: "highest",
+      active_release_id: active.agent.active_release_id,
+      activation_revision: active.agent.activation_revision,
+    });
+    expect(raised.versions).toEqual(active.versions);
+    const same = await agentsService.updateAgent(owner, created.agent.id, {
+      security_level: "highest",
+    });
+    expect(same.agent.updated_at).toBe(raised.agent.updated_at);
+    await agentsService.updateAgent(owner, created.agent.id, {
+      security_level: "reduced",
+    });
+    expect(await levelsOf()).toEqual(["standard", "standard"]);
+    const updates = await db
+      .select({ result: receipts.result })
+      .from(receipts)
+      .where(
+        and(
+          eq(receipts.ownerId, workspaceId),
+          eq(receipts.operation, "update_agent"),
+        ),
+      )
+      .orderBy(receipts.createdAt);
+    expect(updates.map((row) => row.result)).toEqual([
+      { security_level: "highest", security_level_before: "standard" },
+      { security_level: "reduced", security_level_before: "highest" },
+    ]);
+    expect(
+      (
+        await db
+          .select({ id: agentReleases.id })
+          .from(agentReleases)
+          .where(eq(agentReleases.agentId, created.agent.id))
+      ).map((row) => row.id),
+    ).toEqual([release.id]);
+  });
+
+  test("security_level: a save queued behind one that lowers the agent is judged by the lowered row, so it does not raise it back to a level not prepared", async () => {
+    const workspaceId = await workspace();
+    const owner = await person(workspaceId, "admin");
+    const created = await newAgent(service(), owner);
+    await db
+      .update(agents)
+      .set({ securityLevel: "highest" })
+      .where(eq(agents.id, created.agent.id));
+    // highest has left the installation; the agent still has it, so sending
+    // it again passes the check made before the lock.
+    const late = createAgentService({
+      authorization: createAuthorizationPolicy({
+        identity: createDatabaseIdentityReader(db),
+      }),
+      store: createPostgresAgentStore(db),
+      catalog: CATALOG,
+      credentials: createPostgresCredentialBindingStore(db),
+      installedIsolation: () => ({ standard: true, highest: false }),
+      runtimes: TEST_RUNTIMES,
+    });
+    const other = await pool.connect();
+    let saving: Promise<string> | undefined;
+    try {
+      await other.query("BEGIN");
+      await other.query("SELECT 1 FROM agents WHERE id = $1 FOR UPDATE", [
+        created.agent.id,
+      ]);
+      saving = late
+        .updateAgent(owner, created.agent.id, { security_level: "highest" })
+        .then(
+          () => "saved",
+          (error) =>
+            error instanceof SessionServiceError
+              ? String(
+                  (error.details as { reason_code?: string } | undefined)
+                    ?.reason_code,
+                )
+              : Promise.reject(error),
+        );
+      // Lower it only once the save waits on the lock: before, the save would
+      // read reduced and be refused without the fix too. About 2 s, well
+      // inside the test's 5 s, so a save that takes no lock fails here.
+      for (let tries = 0; ; tries++) {
+        const { rows } = await pool.query(
+          "SELECT count(*)::int AS n FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'",
+        );
+        if (rows[0].n > 0) break;
+        if (tries > 40) throw new Error("the save never waited");
+        await Bun.sleep(50);
+      }
+      await other.query(
+        "UPDATE agents SET security_level = 'reduced' WHERE id = $1",
+        [created.agent.id],
+      );
+      await other.query("COMMIT");
+    } finally {
+      other.release();
+    }
+    expect(await saving).toBe("isolation_level_unavailable");
+    const [row] = await db
+      .select({ level: agents.securityLevel })
+      .from(agents)
+      .where(eq(agents.id, created.agent.id));
+    expect(row?.level).toBe("reduced");
+  });
+
+  test("security_level: the database refuses a level outside the three", async () => {
+    const workspaceId = await workspace();
+    const owner = await person(workspaceId, "admin");
+    const created = await newAgent(service(), owner);
+    expect(
+      await refusal(
+        db
+          .update(agents)
+          .set({ securityLevel: "maximum" })
+          .where(eq(agents.id, created.agent.id)),
+      ),
+    ).toContain("agents_security_level_check");
   });
 
   test("packages_enabled: a running session of an agent deleted or paused with the switch on is off from its next request; an active one keeps it", async () => {

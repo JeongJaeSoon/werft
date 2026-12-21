@@ -1,6 +1,8 @@
 import {
   createPostgresAgentBudgetStore,
   createPostgresAgentEmergencyStopStore,
+  createPostgresAgentGitHubStore,
+  createPostgresAgentWorkspaceMcpStore,
   createPostgresDmSettingsStore,
   createPostgresMemoryAccessStore,
   createPostgresMemoryRefusalListStore,
@@ -12,6 +14,7 @@ import type { StructuredLogger } from "@werft-ai/observability";
 import {
   type AgentStore,
   type AuthorizationPolicy,
+  type ChannelMemberCheckable,
   createAgentBudgetService,
   createAgentEmergencyStopService,
   createDmSettingsService,
@@ -43,6 +46,7 @@ export function agentSettingRoutes(
     authorization: AuthorizationPolicy;
     agents: Pick<AgentStore, "get">;
     routineThreads: RoutineThreadFinder;
+    channelMembers: ChannelMemberCheckable;
   },
   logger: StructuredLogger,
 ): (router: ApiRouter) => void {
@@ -64,7 +68,10 @@ export function agentSettingRoutes(
     authorization,
     store: createPostgresRoutineStore(db),
     bindings: createPostgresSurfaceBindingStore(db),
+    github: createPostgresAgentGitHubStore(db),
+    workspaceMcp: createPostgresAgentWorkspaceMcpStore(db),
     threads: deps.routineThreads,
+    members: deps.channelMembers,
   });
   const emergencyStop = createAgentEmergencyStopService({
     authorization,

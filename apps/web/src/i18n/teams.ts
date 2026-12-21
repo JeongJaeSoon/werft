@@ -27,6 +27,26 @@ export const teamsKo = {
     "구성원과 이 팀이 관리하는 에이전트는 그대로이고, 이름만 바뀝니다.",
   "teams.nameRequired": "팀 이름을 입력하세요.",
   "teams.renamed": "팀 이름을 바꿨습니다. 지금 이름은 {name}입니다.",
+  "teams.channel.title": "관리 채널",
+  "teams.channel.description":
+    "이 팀이 담당하는 에이전트의 게시 안내가 올라갈 Slack 채널입니다. 팀 구성원이면 정할 수 있습니다.",
+  "teams.channel.label": "Slack 채널",
+  "teams.channel.hint":
+    "채널 ID(C나 G로 시작)나 채널 링크를 붙여 넣어도 정할 수 있고, 비공개 채널은 이렇게만 정할 수 있습니다. Slack에서 채널 이름을 오른쪽 클릭해 [링크 복사]를 누르면 얻습니다.",
+  "teams.channel.hintSearch": "공개 채널은 이름 일부를 입력해 찾아 고릅니다.",
+  "teams.channel.state": "관리 채널 상태",
+  "teams.channel.none": "아직 정하지 않았습니다",
+  "teams.channel.current": "지정됨: {channel}",
+  "teams.channel.placeholder": "#general · C0123ABCD",
+  "teams.channel.invalid":
+    "찾은 공개 채널이 없고, 채널 ID나 채널 링크도 아닙니다. 비공개 채널은 이름으로 찾을 수 없으니 ID나 링크를 붙여 넣으세요.",
+  "teams.channel.results": "찾은 공개 채널",
+  "teams.channel.hintNoApp":
+    "이 워크스페이스에 설치된 Slack 앱이 없어 이름으로 찾을 수 없습니다. 채널 ID나 채널 링크를 붙여 넣으세요.",
+  "teams.channel.pending": "저장하지 않은 변경이 있습니다.",
+  "teams.channel.clean": "저장하지 않은 변경이 없습니다.",
+  "teams.channel.saved": "관리 채널을 {channel}(으)로 정했습니다.",
+  "teams.channel.cleared": "관리 채널을 비웠습니다.",
   "teams.delete": "팀 삭제",
   "teams.deleted": "팀을 삭제했습니다: {name}",
   "teams.deleteHint":
@@ -64,15 +84,15 @@ export const teamsKo = {
   "teams.removeMemberConsequence":
     "워크스페이스에는 그대로 남지만, 이 팀을 통해 관리하던 에이전트는 더 관리하지 못합니다. 다시 추가하면 돌아옵니다. 담당 팀의 마지막 활성 구성원은 뺄 수 없습니다.",
   "teams.column.teamRole": "팀 역할",
-  "teams.role.lead": "팀 관리자",
-  "teams.role.member": "구성원",
-  "teams.demote": "구성원으로 바꾸기",
+  "teams.role.lead": "리드",
+  "teams.role.member": "멤버",
+  "teams.demote": "멤버로 바꾸기",
   "teams.filter.label": "팀 역할로 보기",
   "teams.filter.empty": "팀 역할이 {role}인 구성원이 없습니다.",
-  "teams.promoteTitle": "{name}님을 팀 관리자로 바꿀까요?",
+  "teams.promoteTitle": "{name}님을 리드로 바꿀까요?",
   "teams.promoteConsequence":
-    "이 팀의 팀 관리자로 표시됩니다. 이 팀이 담당 팀인 에이전트는 역할과 상관없이 구성원 모두가 관리합니다. 바꾸면 바로 적용됩니다.",
-  "teams.promoteConfirm": "팀 관리자로 바꾸기",
+    "이 팀의 리드로 표시됩니다. 이 팀이 담당 팀인 에이전트는 역할과 상관없이 구성원 모두가 관리합니다. 바꾸면 바로 적용됩니다.",
+  "teams.promoteConfirm": "리드로 바꾸기",
   "teams.roleChanged":
     "{name}님의 팀 역할을 바꿨습니다. 지금 역할은 {role}입니다.",
   "teams.deleteManages":
@@ -81,6 +101,36 @@ export const teamsKo = {
     "이 팀이 담당 팀인 에이전트 {count}개가 있어 삭제하지 못했습니다. 각 에이전트의 담당 팀을 먼저 바꾸세요.",
   "teams.deleteManagesList": "이 팀이 담당 팀인 에이전트",
   "teams.deleteManagesMore": "그 밖에 {count}개",
+  "teams.directory.title": "팀",
+  "teams.directory.intro":
+    "워크스페이스의 모든 팀과 팀원입니다. 에이전트는 팀이 맡고, 한 사람은 여러 팀에 속할 수 있습니다.",
+  "teams.directory.listLabel": "모든 팀",
+  "teams.directory.column.lead": "리드",
+  "teams.directory.column.agents": "맡은 에이전트",
+  "teams.directory.mine": "내 팀",
+  "teams.directory.role.lead": "리드",
+  "teams.directory.role.member": "멤버",
+  "teams.directory.noLead": "없음",
+  "teams.directory.me": "(나)",
+  "teams.directory.noName": "이름 없음",
+  "teams.directory.myRole": "나는 {role}",
+  "teams.directory.agentsHidden":
+    "이 팀이 맡은 에이전트는 그 팀 사람과 관리자에게만 보입니다.",
+  "teams.directory.agentsNone": "맡은 에이전트가 없습니다.",
+  "teams.directory.adminNote":
+    "팀을 만들거나 사람을 넣고 빼는 일은 관리자가 합니다.",
+  "teams.directory.adminNoteManages":
+    "팀원 이메일과 팀의 이번 달 사용액은 {place}에서 봅니다.",
+  "teams.directory.adminPlace": "관리 > 구성원 > 팀",
+  "teams.directory.manage": "관리에서 바꾸기",
+  "teams.directory.pick": "팀을 고르면 팀원과 맡은 에이전트가 보입니다.",
+  "teams.directory.detailLabel": "팀 정보",
+  "teams.directory.agentCount": "맡은 에이전트 {count}",
+  "teams.directory.close": "닫기",
+  "teams.menu.mine": "내 팀",
+  "teams.menu.none": "아직 속한 팀이 없습니다",
+  "teams.menu.more": "내 팀 {count}개 더",
+  "teams.menu.all": "모든 팀 보기",
 };
 
 export const teamsEn: Record<keyof typeof teamsKo, string> = {
@@ -113,6 +163,27 @@ export const teamsEn: Record<keyof typeof teamsKo, string> = {
     "Only the name changes; the members and the agents this team manages stay as they are.",
   "teams.nameRequired": "Enter a team name.",
   "teams.renamed": "Renamed the team. Its name is now {name}.",
+  "teams.channel.title": "Managing channel",
+  "teams.channel.description":
+    "The Slack channel where the publication notices of the agents this team is responsible for go. Any member of the team can set it.",
+  "teams.channel.label": "Slack channel",
+  "teams.channel.hint":
+    "You can also paste a channel ID (it starts with C or G) or a channel link; a private channel can only be named this way. In Slack, right-click the channel name and choose Copy link.",
+  "teams.channel.hintSearch":
+    "Type part of a public channel's name to find and pick it.",
+  "teams.channel.state": "Managing channel status",
+  "teams.channel.none": "Not set yet",
+  "teams.channel.current": "Set: {channel}",
+  "teams.channel.placeholder": "#general · C0123ABCD",
+  "teams.channel.invalid":
+    "No public channel matches, and it is not a channel ID or a channel link. A private channel cannot be found by name, so paste its ID or link.",
+  "teams.channel.results": "Public channels found",
+  "teams.channel.hintNoApp":
+    "No Slack app is installed in this workspace, so channels cannot be searched by name. Paste a channel ID or a channel link.",
+  "teams.channel.pending": "You have unsaved changes.",
+  "teams.channel.clean": "No unsaved changes.",
+  "teams.channel.saved": "The managing channel is now {channel}.",
+  "teams.channel.cleared": "Cleared the managing channel.",
   "teams.delete": "Delete team",
   "teams.deleted": "Deleted team {name}.",
   "teams.deleteHint":
@@ -150,15 +221,15 @@ export const teamsEn: Record<keyof typeof teamsKo, string> = {
   "teams.removeMemberConsequence":
     "They stay in the workspace but lose the ability to manage agents through this team. Adding them again restores that access. A responsible team's last active member can't be removed.",
   "teams.column.teamRole": "Team role",
-  "teams.role.lead": "Team lead",
+  "teams.role.lead": "Lead",
   "teams.role.member": "Member",
   "teams.demote": "Make member",
   "teams.filter.label": "View by team role",
   "teams.filter.empty": "No members have the {role} team role.",
-  "teams.promoteTitle": "Make {name} a team lead?",
+  "teams.promoteTitle": "Make {name} a lead?",
   "teams.promoteConsequence":
     "They are shown as a lead of this team. Every member manages the agents this team is the responsible team of, whatever their role. The change applies right away.",
-  "teams.promoteConfirm": "Make team lead",
+  "teams.promoteConfirm": "Make lead",
   "teams.roleChanged": "Changed {name}'s team role. It is now {role}.",
   "teams.deleteManages":
     "The team was not deleted: it is the responsible team of the agents below. Give each of them another responsible team first.",
@@ -166,6 +237,36 @@ export const teamsEn: Record<keyof typeof teamsKo, string> = {
     "The team was not deleted: it is the responsible team of {count} agents. Give each of them another responsible team first.",
   "teams.deleteManagesList": "Agents this team manages",
   "teams.deleteManagesMore": "{count} more",
+  "teams.directory.title": "Teams",
+  "teams.directory.intro":
+    "Every team in the workspace and who is in it. Teams manage agents, and a person can be in more than one team.",
+  "teams.directory.listLabel": "All teams",
+  "teams.directory.column.lead": "Lead",
+  "teams.directory.column.agents": "Agents managed",
+  "teams.directory.mine": "My team",
+  "teams.directory.role.lead": "Lead",
+  "teams.directory.role.member": "Member",
+  "teams.directory.noLead": "None",
+  "teams.directory.me": "(you)",
+  "teams.directory.noName": "No name",
+  "teams.directory.myRole": "Your role: {role}",
+  "teams.directory.agentsHidden":
+    "The agents this team manages are visible only to its people and the admins.",
+  "teams.directory.agentsNone": "This team manages no agents.",
+  "teams.directory.adminNote": "Admins create teams and add or remove people.",
+  "teams.directory.adminNoteManages":
+    "Members' email addresses and what a team used this month are in {place}.",
+  "teams.directory.adminPlace": "Admin > Members > Teams",
+  "teams.directory.manage": "Change in admin",
+  "teams.directory.pick":
+    "Pick a team to see its people and the agents it manages.",
+  "teams.directory.detailLabel": "Team details",
+  "teams.directory.agentCount": "Agents managed: {count}",
+  "teams.directory.close": "Close",
+  "teams.menu.mine": "My teams",
+  "teams.menu.none": "You are not in a team yet",
+  "teams.menu.more": "{count} more of my teams",
+  "teams.menu.all": "View all teams",
 };
 
 export const teamsJa: Record<keyof typeof teamsKo, string> = {
@@ -191,13 +292,34 @@ export const teamsJa: Record<keyof typeof teamsKo, string> = {
   "teams.memberCount": "メンバー {count}人",
   "teams.mine.title": "所属チーム",
   "teams.mine.intro":
-    "アドミンが追加したチームです。チームが担当チームのエージェントと、エージェントの管理者に指定されたエージェントは、メンバー全員が管理します。",
+    "ワークスペースの管理者が追加したチームです。チームが担当チームのエージェントと、エージェントの管理者に指定されたエージェントは、メンバー全員が管理します。",
   "teams.mine.empty": "所属しているチームはまだありません。",
   "teams.rename": "チーム名を変更",
   "teams.renameDescription":
     "変わるのは名前だけです。メンバーとこのチームが管理するエージェントはそのままです。",
   "teams.nameRequired": "チーム名を入力してください。",
   "teams.renamed": "チーム名を変更しました。現在の名前は「{name}」です。",
+  "teams.channel.title": "管理チャンネル",
+  "teams.channel.description":
+    "このチームが担当するエージェントの公開のお知らせを投稿する Slack チャンネルです。チームのメンバーなら設定できます。",
+  "teams.channel.label": "Slack チャンネル",
+  "teams.channel.hint":
+    "チャンネル ID（C または G で始まる）かチャンネルのリンクを貼り付けても指定でき、非公開チャンネルはこの方法でのみ指定できます。Slack でチャンネル名を右クリックし、[リンクをコピー] を選ぶと取得できます。",
+  "teams.channel.hintSearch":
+    "公開チャンネルは名前の一部を入力して探し、選びます。",
+  "teams.channel.state": "管理チャンネルの状態",
+  "teams.channel.none": "まだ設定されていません",
+  "teams.channel.current": "設定済み: {channel}",
+  "teams.channel.placeholder": "#general · C0123ABCD",
+  "teams.channel.invalid":
+    "一致する公開チャンネルがなく、チャンネル ID でもチャンネルのリンクでもありません。非公開チャンネルは名前では探せないため、ID かリンクを貼り付けてください。",
+  "teams.channel.results": "見つかった公開チャンネル",
+  "teams.channel.hintNoApp":
+    "このワークスペースには Slack アプリがインストールされていないため、名前で探せません。チャンネル ID かチャンネルのリンクを貼り付けてください。",
+  "teams.channel.pending": "保存していない変更があります。",
+  "teams.channel.clean": "保存していない変更はありません。",
+  "teams.channel.saved": "管理チャンネルを {channel} に設定しました。",
+  "teams.channel.cleared": "管理チャンネルを解除しました。",
   "teams.delete": "チームを削除",
   "teams.deleted": "チーム「{name}」を削除しました。",
   "teams.deleteHint":
@@ -235,15 +357,15 @@ export const teamsJa: Record<keyof typeof teamsKo, string> = {
   "teams.removeMemberConsequence":
     "ワークスペースには残りますが、このチームを通じて管理していたエージェントは管理できなくなります。再び追加すると元に戻ります。担当チームの最後の有効なメンバーは外せません。",
   "teams.column.teamRole": "チームのロール",
-  "teams.role.lead": "チーム管理者",
+  "teams.role.lead": "リード",
   "teams.role.member": "メンバー",
   "teams.demote": "メンバーにする",
   "teams.filter.label": "チームのロールで表示",
   "teams.filter.empty": "チームのロールが{role}のメンバーはいません。",
-  "teams.promoteTitle": "{name}さんをチーム管理者にしますか？",
+  "teams.promoteTitle": "{name}さんをリードにしますか？",
   "teams.promoteConsequence":
-    "このチームのチーム管理者として表示されます。このチームが担当チームのエージェントは、ロールに関係なくメンバー全員が管理します。変更はすぐに反映されます。",
-  "teams.promoteConfirm": "チーム管理者にする",
+    "このチームのリードとして表示されます。このチームが担当チームのエージェントは、ロールに関係なくメンバー全員が管理します。変更はすぐに反映されます。",
+  "teams.promoteConfirm": "リードにする",
   "teams.roleChanged":
     "{name}さんのチームのロールを変更しました。現在のロールは{role}です。",
   "teams.deleteManages":
@@ -252,4 +374,35 @@ export const teamsJa: Record<keyof typeof teamsKo, string> = {
     "このチームが担当チームのエージェントが {count} 件あるため、削除できませんでした。先に各エージェントの担当チームを変更してください。",
   "teams.deleteManagesList": "このチームが担当チームのエージェント",
   "teams.deleteManagesMore": "ほか {count} 件",
+  "teams.directory.title": "チーム",
+  "teams.directory.intro":
+    "ワークスペースのすべてのチームとそのメンバーです。エージェントはチームが担当し、1 人が複数のチームに所属できます。",
+  "teams.directory.listLabel": "すべてのチーム",
+  "teams.directory.column.lead": "リード",
+  "teams.directory.column.agents": "担当エージェント",
+  "teams.directory.mine": "自分のチーム",
+  "teams.directory.role.lead": "リード",
+  "teams.directory.role.member": "メンバー",
+  "teams.directory.noLead": "なし",
+  "teams.directory.me": "(自分)",
+  "teams.directory.noName": "名前なし",
+  "teams.directory.myRole": "自分は{role}",
+  "teams.directory.agentsHidden":
+    "このチームが担当するエージェントは、そのチームの人と管理者にだけ表示されます。",
+  "teams.directory.agentsNone": "担当エージェントはありません。",
+  "teams.directory.adminNote":
+    "チームの作成や人の追加・削除は管理者が行います。",
+  "teams.directory.adminNoteManages":
+    "メンバーのメールアドレスとチームの今月の使用額は{place}で確認できます。",
+  "teams.directory.adminPlace": "管理 > メンバー > チーム",
+  "teams.directory.manage": "管理で変更",
+  "teams.directory.pick":
+    "チームを選ぶと、メンバーと担当エージェントが表示されます。",
+  "teams.directory.detailLabel": "チーム情報",
+  "teams.directory.agentCount": "担当エージェント {count}",
+  "teams.directory.close": "閉じる",
+  "teams.menu.mine": "自分のチーム",
+  "teams.menu.none": "まだ所属しているチームはありません",
+  "teams.menu.more": "自分のチームをあと {count} 件",
+  "teams.menu.all": "すべてのチームを見る",
 };

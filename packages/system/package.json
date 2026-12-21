@@ -5,7 +5,13 @@
   "private": true,
   "license": "PolyForm-Small-Business-1.0.0",
   "type": "module",
-  "exports": "./src/index.ts",
+  "exports": {
+    ".": "./src/index.ts",
+    "./entry-rules": "./src/entry-rules.ts",
+    "./ip-address": "./src/ip-address.ts",
+    "./redaction": "./src/redaction.ts",
+    "./upstream-http": "./src/upstream-http.ts"
+  },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json"
   },

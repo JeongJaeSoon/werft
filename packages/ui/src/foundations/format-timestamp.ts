@@ -1,6 +1,6 @@
 /*
- * Times read in Asia/Seoul, the calendar every screen shares; only
- * formatTableDateTime takes another zone.
+ * Times read in the reader's own zone, the one the browser reports; only
+ * formatTableDateTime takes another.
  *
  * The *pattern* is assembled by hand rather than left to `dateStyle: "short"`,
  * which is not stable across platforms: the same instant rendered
@@ -9,7 +9,6 @@
  * still the library's job.
  */
 const OPTIONS = {
-  timeZone: "Asia/Seoul",
   year: "numeric",
   hour: "2-digit",
   minute: "2-digit",
@@ -19,22 +18,37 @@ const OPTIONS = {
 
 export type TimestampLocale = "ko" | "ja" | "en";
 
-const PARTS: Record<TimestampLocale, Intl.DateTimeFormat> = {
-  ko: new Intl.DateTimeFormat("ko-KR", {
-    ...OPTIONS,
-    month: "2-digit",
-    day: "2-digit",
-  }),
-  ja: new Intl.DateTimeFormat("ja-JP", {
-    ...OPTIONS,
-    month: "2-digit",
-    day: "2-digit",
-  }),
-  en: new Intl.DateTimeFormat("en-US", {
-    ...OPTIONS,
-    month: "short",
-    day: "numeric",
-  }),
+const CLOCK: Record<TimestampLocale, string> = {
+  ko: "ko-KR",
+  ja: "ja-JP",
+  en: "en-US",
+};
+
+/** The zone the browser runs in, read on every call so a changed one is seen. */
+export function readerTimeZone(): string {
+  return Intl.DateTimeFormat().resolvedOptions().timeZone;
+}
+
+const FORMATS = new Map<string, Intl.DateTimeFormat>();
+
+/** One formatter per locale, zone and options, built on first use. */
+export function cachedFormat(
+  locale: string,
+  options: Intl.DateTimeFormatOptions,
+): Intl.DateTimeFormat {
+  const id = `${locale} ${JSON.stringify(options)}`;
+  let format = FORMATS.get(id);
+  if (!format) {
+    format = new Intl.DateTimeFormat(locale, options);
+    FORMATS.set(id, format);
+  }
+  return format;
+}
+
+const DATE_FIELDS: Record<TimestampLocale, Intl.DateTimeFormatOptions> = {
+  ko: { month: "2-digit", day: "2-digit" },
+  ja: { month: "2-digit", day: "2-digit" },
+  en: { month: "short", day: "numeric" },
 };
 
 export function formatTimestamp(
@@ -45,7 +59,11 @@ export function formatTimestamp(
   if (Number.isNaN(parsed.getTime())) return iso;
 
   const parts = new Map(
-    PARTS[locale]
+    cachedFormat(CLOCK[locale], {
+      ...OPTIONS,
+      ...DATE_FIELDS[locale],
+      timeZone: readerTimeZone(),
+    })
       .formatToParts(parsed)
       .map((part) => [part.type, part.value] as const),
   );
@@ -63,15 +81,9 @@ export function formatTimestamp(
   }
 }
 
-const CLOCK: Record<TimestampLocale, string> = {
-  ko: "ko-KR",
-  ja: "ja-JP",
-  en: "en-US",
-};
-
 /**
- * A chat line's time of day: "오전 09:42". `withDate` puts the month and day
- * first, "11월 11일 오전 09:42", for a value read away from its day.
+ * A chat line's time of day: "09:42". `withDate` puts the month and day
+ * first, "11월 11일 09:42", for a value read away from its day.
  */
 export function formatClockTime(
   iso: string,
@@ -80,18 +92,16 @@ export function formatClockTime(
 ): string {
   const parsed = new Date(iso);
   if (Number.isNaN(parsed.getTime())) return iso;
-  return new Intl.DateTimeFormat(CLOCK[locale], {
-    timeZone: OPTIONS.timeZone,
+  return cachedFormat(CLOCK[locale], {
+    timeZone: readerTimeZone(),
     hour: "2-digit",
     minute: "2-digit",
-    hour12: true,
+    hourCycle: "h23",
     ...(withDate ? { month: "long", day: "numeric" } : {}),
   }).format(parsed);
 }
 
 const DAY_MS = 86_400_000;
-
-const CLOCK_FIELDS = new Map<string, Intl.DateTimeFormat>();
 
 /**
  * Where `at` falls on the wall clock of `timeZone`: its calendar day (days
@@ -101,9 +111,9 @@ export function zonedDay(
   at: number | Date,
   timeZone: string,
 ): { readonly day: number; readonly msIntoDay: number } {
-  let format = CLOCK_FIELDS.get(timeZone);
-  if (!format) {
-    format = new Intl.DateTimeFormat("en-US", {
+  const date = new Date(at);
+  const field = new Map(
+    cachedFormat("en-US", {
       timeZone,
       year: "numeric",
       month: "numeric",
@@ -112,12 +122,9 @@ export function zonedDay(
       minute: "numeric",
       second: "numeric",
       hourCycle: "h23",
-    });
-    CLOCK_FIELDS.set(timeZone, format);
-  }
-  const date = new Date(at);
-  const field = new Map(
-    format.formatToParts(date).map((part) => [part.type, Number(part.value)]),
+    })
+      .formatToParts(date)
+      .map((part) => [part.type, Number(part.value)]),
   );
   const of = (type: Intl.DateTimeFormatPartTypes): number =>
     field.get(type) ?? 0;
@@ -151,26 +158,6 @@ const TABLE_DAY_WORDS: Record<
   en: { today: "Today", yesterday: "Yesterday" },
 };
 
-const TABLE_PARTS = new Map<string, Intl.DateTimeFormat>();
-
-function tableParts(
-  locale: TimestampLocale,
-  timeZone: string,
-): Intl.DateTimeFormat {
-  const id = `${locale} ${timeZone}`;
-  let format = TABLE_PARTS.get(id);
-  if (!format) {
-    format = new Intl.DateTimeFormat(CLOCK[locale], {
-      ...TABLE_OPTIONS[locale],
-      timeZone,
-      day: "numeric",
-      minute: "2-digit",
-    });
-    TABLE_PARTS.set(id, format);
-  }
-  return format;
-}
-
 export function formatTableDateTime(
   iso: string,
   locale: TimestampLocale = "ko",
@@ -178,13 +165,20 @@ export function formatTableDateTime(
     /** Names this day and the one before; without it every time has a date. */
     readonly now?: number | Date | undefined;
     readonly timeZone?: string | undefined;
+    /** English names the day lower-case, "Answer by today 8:30 PM". */
+    readonly inSentence?: boolean | undefined;
   } = {},
 ): string {
   const parsed = new Date(iso);
   if (Number.isNaN(parsed.getTime())) return iso;
-  const timeZone = options.timeZone ?? OPTIONS.timeZone;
+  const timeZone = options.timeZone ?? readerTimeZone();
   const parts = new Map(
-    tableParts(locale, timeZone)
+    cachedFormat(CLOCK[locale], {
+      ...TABLE_OPTIONS[locale],
+      timeZone,
+      day: "numeric",
+      minute: "2-digit",
+    })
       .formatToParts(parsed)
       .map((part) => [part.type, part.value] as const),
   );
@@ -198,9 +192,14 @@ export function formatTableDateTime(
   if (options.now !== undefined) {
     const daysAgo =
       zonedDay(options.now, timeZone).day - zonedDay(parsed, timeZone).day;
-    const words = TABLE_DAY_WORDS[locale];
-    if (daysAgo === 0) return `${words.today} ${time}`;
-    if (daysAgo === 1) return `${words.yesterday} ${time}`;
+    const word =
+      daysAgo === 0
+        ? TABLE_DAY_WORDS[locale].today
+        : daysAgo === 1
+          ? TABLE_DAY_WORDS[locale].yesterday
+          : undefined;
+    if (word !== undefined)
+      return `${options.inSentence ? word.toLowerCase() : word} ${time}`;
   }
   switch (locale) {
     case "en":

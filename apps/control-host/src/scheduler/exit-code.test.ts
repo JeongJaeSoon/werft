@@ -15,6 +15,7 @@ const clean: SchedulerRunSummary = {
   activeBefore: 0,
   draining: [],
   drainsOverdue: [],
+  replacementsWaiting: [],
   failedLaunches: [],
   imageUnresolved: false,
   imagesRefused: [],
@@ -41,6 +42,8 @@ const clean: SchedulerRunSummary = {
   launchesEngineDropped: [],
   launchesLimitsChanged: [],
   launchesAwaitingTakeover: [],
+  launchPlansHeld: [],
+  launchPlansWritten: [],
   networkScanFailed: false,
   networksFailed: [],
   networksReclaimed: [],
@@ -48,6 +51,7 @@ const clean: SchedulerRunSummary = {
   orphansTerminated: [],
   orphansUnresolved: [],
   orphansStopping: [],
+  planFailed: false,
   reclaimFailed: [],
   reconcileFailed: [],
   reensured: [],
@@ -97,6 +101,8 @@ describe("scheduler exit code", () => {
     expect(exitCodeFor({ ...clean, orphansUnresolved: [ref] })).toBe(1);
     expect(exitCodeFor({ ...clean, reclaimFailed: [ref] })).toBe(1);
     expect(exitCodeFor({ ...clean, reconcileFailed: [ref] })).toBe(1);
+    // Launch plans that could not be written leave sessions waiting.
+    expect(exitCodeFor({ ...clean, planFailed: true })).toBe(1);
   });
 
   test("a step skipped for a setting that cannot be read fails the pass, degraded or not", () => {

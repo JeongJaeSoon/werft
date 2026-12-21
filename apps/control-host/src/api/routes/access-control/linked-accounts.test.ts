@@ -23,7 +23,7 @@ import {
 import {
   type MockSlackOidc,
   startMockSlackOidc,
-} from "@werft-ai/testkit/mock-slack-oidc";
+} from "@werft-ai/testkit/fakes/slack-oidc";
 import { errorOf } from "../../../testing/api-error.ts";
 import type { SlackOidcConfig } from "../../../wiring/chat-slack.ts";
 import {
@@ -35,7 +35,7 @@ import {
 import { createCookieSealer } from "../../oidc/flow-cookie.ts";
 import { recordRouteErrors } from "../../route-error-coverage.ts";
 import { createSlackOidcTransport } from "../../slack-link.ts";
-import { bearerFor } from "../../test-support/bearer.ts";
+import { bearerFor, keyBearerFor } from "../../test-support/bearer.ts";
 import {
   type LinkedAccountRouteDeps,
   registerLinkedAccountRoutes,
@@ -211,6 +211,8 @@ function app(
 }
 
 const owner = { Authorization: bearerFor("owner-a") };
+// An API key, which the /v1 middleware turns away from a person's routes.
+const key = { Authorization: keyBearerFor("owner-a") };
 
 function stateCookie(response: Response): string {
   const header = response.headers.get("Set-Cookie") ?? "";
@@ -301,6 +303,7 @@ describe("POST /v1/linked-accounts/slack/start", () => {
         authorization: createAuthorizationPolicy(),
         person: false,
       }),
+      key,
     );
     expect(response.status).toBe(403);
   });
@@ -578,6 +581,7 @@ describe("POST /v1/linked-accounts/slack/callback", () => {
         person: false,
       }),
       { code: "x", state: "y" },
+      key,
     );
     expect(response.status).toBe(403);
   });
@@ -659,7 +663,7 @@ describe("GET /v1/linked-accounts", () => {
     const response = await app(store(), {
       authorization: createAuthorizationPolicy(),
       person: false,
-    }).request("/v1/linked-accounts", { headers: owner });
+    }).request("/v1/linked-accounts", { headers: key });
     expect(response.status).toBe(403);
   });
 
@@ -710,6 +714,8 @@ describe("DELETE /v1/linked-accounts/{id}", () => {
         authorization: createAuthorizationPolicy(),
         person: false,
       }),
+      LINK_ID,
+      key,
     );
     expect(response.status).toBe(403);
   });
@@ -874,6 +880,7 @@ describe("POST /v1/linked-accounts/github/start", () => {
         person: false,
         github: githubDeps(),
       }),
+      key,
     );
     expect(response.status).toBe(403);
   });

@@ -18,7 +18,13 @@ import {
   LITELLM_DECISION_RATES,
   LITELLM_TOKEN_RATES,
 } from "./model-prices-litellm.gen.ts";
-import { OPENAI_CARDS, openAiCardsSchema } from "./model-prices-openai.ts";
+import {
+  OPENAI_CARDS,
+  openAiCardsSchema,
+  openAiNames,
+} from "./model-prices-openai.ts";
+import { routeNames } from "./model-prices-route.ts";
+import { tieredNames } from "./model-prices-tiered.ts";
 
 const nothing = {
   inputTokens: 0,
@@ -182,6 +188,13 @@ describe("priceProviderUsage", () => {
       costUsd: 0,
       pricedBy: "unknown",
     });
+    // Operator rates stored for a card model do not take over past its window.
+    expect(
+      priceProviderUsage(
+        { ...nothing, model: "claude-sonnet-4-5", inputTokens: 200_001 },
+        { "claude-sonnet-4-5": { input: 1, output: 1, setAt: "" } },
+      ),
+    ).toEqual({ costUsd: 0, pricedBy: "unknown" });
     expect(
       priceProviderUsage({
         ...nothing,
@@ -333,6 +346,8 @@ describe("a model name with a provider prefix", () => {
     const own = LITELLM_TOKEN_RATES.find(([name, input = 0]) => {
       const slash = name.indexOf("/");
       if (slash < 0 || name.includes("/", slash + 1)) return false;
+      // A name a hand table prices as it came is not the snapshot's to price.
+      if (routeNames(name) || tieredNames(name)) return false;
       const bare = priceProviderUsage({
         ...nothing,
         model: name.slice(slash + 1),
@@ -415,6 +430,30 @@ describe("priceJudgmentUsage", () => {
       }),
     ).toEqual({ costUsd: 0.00006, pricedBy: "table" });
   });
+
+  test("gpt-6-luna charges a cache write $0.125 a million tokens", () => {
+    expect(
+      priceJudgmentUsage({
+        ...nothing,
+        model: "gpt-6-luna",
+        cacheCreationInputTokens: 200_000,
+      }),
+    ).toEqual({ costUsd: 0.025, pricedBy: "table" });
+  });
+
+  test("gpt-6-luna charges the long rate on all input past 272K, cached ones counted", () => {
+    const priced = (inputTokens: number) =>
+      priceJudgmentUsage({
+        ...nothing,
+        model: "gpt-6-luna",
+        inputTokens,
+        outputTokens: 5,
+        cacheCreationInputTokens: 100_000,
+        cacheReadInputTokens: 100_000,
+      }).costUsd;
+    expect(priced(72_000)).toBeCloseTo(0.0297, 12);
+    expect(priced(72_001)).toBeCloseTo(0.0594002, 12);
+  });
 });
 
 // Figures from https://developers.openai.com/api/docs/pricing, checked
@@ -445,17 +484,13 @@ describe("priceProviderUsage for an OpenAI model", () => {
     ).toMatchObject({ pricedBy: "unknown" });
   });
 
-  test("a Healthcare configuration is not its base model's card: the table does not price it, whatever the snapshot does", () => {
+  test("a Healthcare configuration is not its base model's card: the OpenAI table does not name it, whatever the other tables do", () => {
     for (const model of [
       "gpt-6.3-astra-healthcare",
       "gpt-6.2-sol-healthcare",
     ]) {
       expect(Object.hasOwn(OPENAI_CARDS, model)).toBe(false);
-      expect([
-        model,
-        priceProviderUsage({ ...openAi, model, outputTokens: 1_000_000 })
-          .pricedBy,
-      ]).not.toEqual([model, "table"]);
+      expect([model, openAiNames(model)]).toEqual([model, false]);
     }
   });
 
@@ -1109,7 +1144,9 @@ describe("a model neither table names", () => {
       priceJudgmentUsage({
         ...nothing,
         model: judge,
-        inputTokens: 1_000_000,
+        inputTokens: 500_000,
+        // A snapshot judge's cache write bills as plain input.
+        cacheCreationInputTokens: 500_000,
         outputTokens: 1_000_000,
       }),
     ).toEqual({

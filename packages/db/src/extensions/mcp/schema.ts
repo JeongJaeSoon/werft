@@ -1,4 +1,7 @@
-import { MCP_RESERVED_SERVER_NAMES } from "@werft-ai/contracts";
+import {
+  MCP_RESERVED_SERVER_NAMES,
+  type McpAskChoice,
+} from "@werft-ai/contracts";
 import type {
   WorkspaceMcpOAuthPin,
   WorkspaceMcpTool,
@@ -21,11 +24,11 @@ import {
   uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
-import { agents, workspaces } from "../../schema.ts";
+import { agents, sessions, workspaces } from "../../schema.ts";
 import { bytea } from "../../schema-shared.ts";
 import { sqlLiterals } from "../../sql-literals.ts";
 
-// A remote MCP server a workspace registered. `url` and `auth_kind` never change: delete and register again. The
+// A remote MCP server a workspace registered. `url` never changes: delete and register again. The
 // credential is the connection's, below, and its values are secrets.
 export const workspaceMcpServers = pgTable(
   "workspace_mcp_servers",
@@ -36,7 +39,24 @@ export const workspaceMcpServers = pgTable(
       .references(() => workspaces.id, { onDelete: "cascade" }),
     name: text().notNull(),
     url: text().notNull(),
+    /**
+     * How the workspace's own connection signs in, which is all a release
+     * from before `accepted_auth_kinds` reads. It moves when the workspace
+     * connects with the other kind the server takes.
+     */
     authKind: text("auth_kind").$type<"oauth" | "bearer" | "none">().notNull(),
+    /**
+     * The kinds any subject's connection may sign in with, `auth_kind` among
+     * them. Null on a row from before the column, or that a release from
+     * before it wrote: `auth_kind` alone.
+     */
+    acceptedAuthKinds: text("accepted_auth_kinds")
+      .array()
+      .$type<("oauth" | "bearer")[]>(),
+    /** Whose connections it takes. Null: all three. */
+    connectionLayers: text("connection_layers")
+      .array()
+      .$type<("workspace" | "agent" | "user")[]>(),
     /**
      * What the URL's name resolved to at registration: `public`, or
      * `private` once a manager acknowledged it, or carried over from the
@@ -118,7 +138,15 @@ export const workspaceMcpServers = pgTable(
     ),
     check(
       "workspace_mcp_servers_oauth_check",
-      sql`${table.deletedAt} IS NOT NULL OR (${table.authKind} = 'oauth') = (${table.oauth} IS NOT NULL)`,
+      sql`${table.deletedAt} IS NOT NULL OR ${table.oauth} IS NOT NULL OR (${table.authKind} <> 'oauth' AND (${table.acceptedAuthKinds} IS NULL OR NOT ('oauth' = ANY (${table.acceptedAuthKinds}))))`,
+    ),
+    check(
+      "workspace_mcp_servers_accepted_auth_kinds_check",
+      sql`${table.acceptedAuthKinds} IS NULL OR (cardinality(${table.acceptedAuthKinds}) >= 1 AND ${table.acceptedAuthKinds} <@ ARRAY['oauth', 'bearer'] AND ${table.authKind} = ANY (${table.acceptedAuthKinds}))`,
+    ),
+    check(
+      "workspace_mcp_servers_connection_layers_check",
+      sql`${table.connectionLayers} IS NULL OR (cardinality(${table.connectionLayers}) >= 1 AND ${table.connectionLayers} <@ ARRAY['workspace', 'agent', 'user'])`,
     ),
     check(
       "workspace_mcp_servers_tools_check",
@@ -246,7 +274,12 @@ export const agentWorkspaceMcpServerTools = pgTable(
 // agent's delete and the person's lost access drop theirs in the same
 // transaction). A sign-in in progress is the pending_* columns; its
 // PKCE verifier and the tokens are secrets of owner
-// `workspace_mcp:<server id>:<subject>`.
+// `workspace_mcp:<server id>:<subject>`. An agent's or a person's row names
+// how it signs in (`auth_kind`); the workspace's never does, and signs in
+// with the server's `auth_kind`, so a release that reads only that column
+// reads the same credential. A person's row names either kind like an
+// agent's. Only that person puts in, changes or drops their own key: no
+// writer in the workspace manager's path takes a subject.
 export const workspaceMcpConnections = pgTable(
   "workspace_mcp_connections",
   {
@@ -254,6 +287,7 @@ export const workspaceMcpConnections = pgTable(
       .notNull()
       .references(() => workspaceMcpServers.id, { onDelete: "cascade" }),
     subject: text().notNull(),
+    authKind: text("auth_kind").$type<"oauth" | "bearer">(),
     state: text()
       .$type<"none" | "active" | "needs_reauth">()
       .notNull()
@@ -284,6 +318,10 @@ export const workspaceMcpConnections = pgTable(
     check(
       "workspace_mcp_connections_subject_check",
       sql`${table.subject} = 'workspace' OR ${table.subject} ~ '^(agent|user):[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'`,
+    ),
+    check(
+      "workspace_mcp_connections_auth_kind_check",
+      sql`(${table.subject} = 'workspace') = (${table.authKind} IS NULL) AND (${table.authKind} IS NULL OR ${table.authKind} IN ('oauth', 'bearer'))`,
     ),
     check(
       "workspace_mcp_connections_state_check",
@@ -318,3 +356,62 @@ export const retiredCatalogMcp = pgTable("retired_catalog_mcp", {
     .notNull()
     .defaultNow(),
 });
+
+// A question to one turn's requester alone, in its Slack thread, about which
+// account to try a server with again. Its buttons carry only the id: who was
+// asked, where, what was offered and until when are read here on a press.
+// Open until chosen once, or until `expires_at`.
+export const mcpAccountAsks = pgTable(
+  "mcp_account_asks",
+  {
+    id: uuid().primaryKey(),
+    workspaceId: uuid("workspace_id").notNull(),
+    agentId: uuid("agent_id").notNull(),
+    serverId: uuid("server_id")
+      .notNull()
+      .references(() => workspaceMcpServers.id, { onDelete: "cascade" }),
+    sessionId: uuid("session_id")
+      .notNull()
+      .references(() => sessions.id, { onDelete: "cascade" }),
+    /** No foreign key: the store writes it only for a turn the session has. */
+    turnSequence: integer("turn_sequence").notNull(),
+    /** No foreign key: a person gone leaves a question no one can answer. */
+    requesterUserId: uuid("requester_user_id").notNull(),
+    requesterSlackUserId: text("requester_slack_user_id").notNull(),
+    slackTeamId: text("slack_team_id").notNull(),
+    slackChannelId: text("slack_channel_id").notNull(),
+    slackThreadTs: text("slack_thread_ts").notNull(),
+    offered: text().array().$type<McpAskChoice[]>().notNull(),
+    state: text().$type<"open" | "chosen">().notNull().default("open"),
+    openedAt: timestamp("opened_at", { withTimezone: true }).notNull(),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    chosen: text().$type<McpAskChoice>(),
+    remember: boolean(),
+    chosenAt: timestamp("chosen_at", { withTimezone: true }),
+  },
+  (table) => [
+    foreignKey({
+      name: "mcp_account_asks_agent_fk",
+      columns: [table.workspaceId, table.agentId],
+      foreignColumns: [agents.workspaceId, agents.id],
+    }).onDelete("cascade"),
+    index("mcp_account_asks_session_idx").on(table.sessionId),
+    index("mcp_account_asks_server_idx").on(table.serverId),
+    check(
+      "mcp_account_asks_offered_check",
+      sql`cardinality(${table.offered}) BETWEEN 1 AND 5 AND ${table.offered} <@ ARRAY['agent', 'personal', 'allow', 'review', 'decline']::text[]`,
+    ),
+    check(
+      "mcp_account_asks_state_check",
+      sql`${table.state} IN ('open', 'chosen') AND (${table.state} = 'chosen') = (${table.chosen} IS NOT NULL) AND (${table.chosen} IS NULL) = (${table.remember} IS NULL) AND (${table.chosen} IS NULL) = (${table.chosenAt} IS NULL) AND (${table.chosen} IS NULL OR ${table.chosen} = ANY(${table.offered}))`,
+    ),
+    check(
+      "mcp_account_asks_slack_check",
+      sql`${table.requesterSlackUserId} ~ '^[A-Za-z0-9]{1,64}$' AND ${table.slackTeamId} ~ '^[A-Za-z0-9]{1,64}$' AND ${table.slackChannelId} ~ '^[A-Za-z0-9]{1,64}$' AND ${table.slackThreadTs} ~ '^[0-9]{1,20}\\.[0-9]{1,20}$'`,
+    ),
+    check(
+      "mcp_account_asks_expiry_check",
+      sql`${table.expiresAt} > ${table.openedAt}`,
+    ),
+  ],
+);

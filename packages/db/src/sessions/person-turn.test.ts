@@ -11,6 +11,7 @@ import { and, asc, desc, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { providerCallGradeOf } from "../conversations/provider-call-grade.ts";
 import { askProviderLineFor } from "../conversations/provider-line-ask.ts";
+import { createSessionUnitOfWorkWithoutSurface as createPostgresSessionUnitOfWork } from "../index.ts";
 import { keepProviderThrottle } from "../limits/provider-throttles.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
@@ -24,7 +25,6 @@ import {
   slackTask,
 } from "../testing/slack-acceptance.ts";
 import { fixtureRelease } from "../testing/spec-pins.ts";
-import { createPostgresSessionUnitOfWork } from "./postgres-unit-of-work.ts";
 import { personTurn, turnPersonFlags } from "./queue-keys.ts";
 import { sessionCallTargetOf } from "./session-connection.ts";
 

@@ -15,70 +15,85 @@ import {
 const PERSON = "11111111-1111-4111-8111-111111111111";
 const MAKER = "22222222-2222-4222-8222-222222222222";
 const TEAM = "33333333-3333-4333-8333-333333333333";
+const AGENT = "44444444-4444-4444-8444-444444444444";
 
 describe("chooseBudgetAccount", () => {
-  // Root, the agent's team, and the account and root kind it gives. Who
-  // queued the turn is not an input: a continuation or a push follow-up
+  // Root, the agent, and the account and root kind it gives: the account is
+  // the agent's whoever started the call, and the root is kept beside it.
+  // Who queued the turn is not an input: a continuation or a push follow-up
   // passes its root's person.
+  const AGENT_ACCOUNT = { kind: "agent", agentId: AGENT } as const;
   const cases: [string, BudgetRoot, string | null, BudgetChoice][] = [
     [
-      "a person's turn, and every turn that follows from it",
+      "a person's turn, and every turn that follows from it: the agent, not the person",
       { kind: "user", userId: PERSON },
-      TEAM,
-      { rootKind: "user", owner: { kind: "user", userId: PERSON } },
+      AGENT,
+      { rootKind: "user", owner: AGENT_ACCOUNT },
     ],
     [
-      "a personal key: the person who made it",
+      "a personal key: the agent, not the person who made it",
       { kind: "key", keyKind: "personal", createdByUserId: MAKER },
-      TEAM,
-      { rootKind: "key", owner: { kind: "user", userId: MAKER } },
+      AGENT,
+      { rootKind: "key", owner: AGENT_ACCOUNT },
     ],
     [
-      "an agent key, though a person made it: the agent's team",
+      "an agent key, though a person made it: the agent",
       { kind: "key", keyKind: "agent", createdByUserId: MAKER },
-      TEAM,
-      { rootKind: "key", owner: { kind: "team", teamId: TEAM } },
+      AGENT,
+      { rootKind: "key", owner: AGENT_ACCOUNT },
     ],
     [
-      "an operator key: the agent's team",
+      "an operator key: the agent",
       { kind: "key", keyKind: "operator", createdByUserId: null },
-      TEAM,
-      { rootKind: "key", owner: { kind: "team", teamId: TEAM } },
+      AGENT,
+      { rootKind: "key", owner: AGENT_ACCOUNT },
     ],
     [
-      "a key of an agent with no team: no account, still a key",
+      "an old key nobody made: the agent",
+      { kind: "key", keyKind: "personal", createdByUserId: null },
+      AGENT,
+      { rootKind: "key", owner: AGENT_ACCOUNT },
+    ],
+    [
+      "an allowed Slack bot: the agent, kept as slack_bot",
+      { kind: "slack_bot" },
+      AGENT,
+      { rootKind: "slack_bot", owner: AGENT_ACCOUNT },
+    ],
+    [
+      "no person and no key: the agent",
+      { kind: "none" },
+      AGENT,
+      { rootKind: "none", owner: AGENT_ACCOUNT },
+    ],
+    [
+      "a person's call with no agent: no account, never the person's",
+      { kind: "user", userId: PERSON },
+      null,
+      { rootKind: "user", owner: null },
+    ],
+    [
+      "a key with no agent: no account, still a key",
       { kind: "key", keyKind: "agent", createdByUserId: null },
       null,
       { rootKind: "key", owner: null },
     ],
     [
-      "an allowed Slack bot: the agent's team, kept as slack_bot",
-      { kind: "slack_bot" },
-      TEAM,
-      { rootKind: "slack_bot", owner: { kind: "team", teamId: TEAM } },
-    ],
-    [
-      "a Slack bot of an agent with no team: no account",
+      "a Slack bot with no agent: no account",
       { kind: "slack_bot" },
       null,
       { rootKind: "slack_bot", owner: null },
     ],
     [
-      "no person and no key: the agent's team",
-      { kind: "none" },
-      TEAM,
-      { rootKind: "none", owner: { kind: "team", teamId: TEAM } },
-    ],
-    [
-      "no person, no key, no team",
+      "no person, no key, no agent",
       { kind: "none" },
       null,
       { rootKind: "none", owner: null },
     ],
   ];
-  for (const [name, root, team, expected] of cases) {
+  for (const [name, root, agent, expected] of cases) {
     test(name, () => {
-      expect(chooseBudgetAccount(root, team)).toEqual(expected);
+      expect(chooseBudgetAccount(root, agent)).toEqual(expected);
     });
   }
 });
@@ -258,6 +273,24 @@ describe("budgetRootOfTurn", () => {
         },
       },
       null,
+    ],
+    [
+      "a turn a wait woke is the agent's own work, not its root person's: held to the agent's share",
+      {
+        requesterKind: "agent",
+        requesterId: "agent-1",
+        requesterAuth: {
+          method: "wait",
+          wait_id: randomUUID(),
+          root: {
+            requester_kind: "user",
+            requester_id: PERSON,
+            requester_auth: WEB,
+            via: [],
+          },
+        },
+      },
+      { kind: "none" },
     ],
     [
       "no requester recorded",

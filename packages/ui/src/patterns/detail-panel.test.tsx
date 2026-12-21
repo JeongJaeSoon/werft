@@ -5,8 +5,13 @@ import { setupDom, setupUser, setViewport } from "../test-support/dom.ts";
 
 const { render, waitFor, act } = await setupDom({ width: 800, height: 900 });
 // Radix decides at import time whether a DOM exists; see test-support/dom.ts.
-const { DetailLayout, DetailPanel, DetailPanelRoot, DetailPanelTrigger } =
-  await import("./detail-panel.tsx");
+const {
+  DetailLayout,
+  DetailPanel,
+  DetailPanelRoot,
+  DetailPanelTrigger,
+  useDetailPanelColumn,
+} = await import("./detail-panel.tsx");
 
 /*
  * happy-dom lays nothing out, so a list's layout never has a width. The
@@ -430,6 +435,24 @@ describe("DetailPanel beside a list", () => {
     expect(changes).toEqual([false]);
     expect(view.container.querySelector("aside")?.textContent).toBe("내용");
   });
+});
+
+test("useDetailPanelColumn은 틀이 재어져 옆 칸이 보일 때만 참이다", () => {
+  function Mark() {
+    return <p>{useDetailPanelColumn() ? "칸" : "칸 없음"}</p>;
+  }
+  const view = render(
+    <DetailPanelRoot>
+      <DetailLayout>
+        <Mark />
+      </DetailLayout>
+    </DetailPanelRoot>,
+  );
+  expect(view.queryByText("칸 없음")).not.toBeNull();
+  resizeFrames(1200);
+  expect(view.queryByText("칸")).not.toBeNull();
+  resizeFrames(900);
+  expect(view.queryByText("칸 없음")).not.toBeNull();
 });
 
 test("DetailPanelRoot 없이 쓰면 바로 알린다", () => {

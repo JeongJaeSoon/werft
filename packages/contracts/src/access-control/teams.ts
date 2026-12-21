@@ -35,6 +35,11 @@ export const teamMemberParamsSchema = z
   .object({ team_id: teamIdSchema, user_id: userIdSchema })
   .strict();
 
+/** A Slack channel's id (`C…`, `G…`); a direct message (`D…`) is no channel. */
+export const teamSlackChannelIdSchema = z
+  .string()
+  .regex(/^[CG][A-Z0-9]{1,63}$/);
+
 export const teamViewSchema = z
   .object({
     id: teamIdSchema,
@@ -44,6 +49,13 @@ export const teamViewSchema = z
     created_by: userIdSchema.nullable(),
     created_at: timestampSchema,
     revision: z.number().int().positive(),
+    managing_slack_channel_id: teamSlackChannelIdSchema
+      .nullable()
+      .optional()
+      .meta({
+        description:
+          "The Slack channel where the announcements of the agents this team manages go; null until one is named. Absent from an API older than this field.",
+      }),
   })
   .strict();
 
@@ -91,6 +103,10 @@ export const createTeamRequestSchema = z
   .object({ name: teamNameSchema })
   .strict();
 export const updateTeamRequestSchema = createTeamRequestSchema;
+/** `null` takes the channel off. */
+export const setTeamManagingChannelRequestSchema = z
+  .object({ channel_id: teamSlackChannelIdSchema.nullable() })
+  .strict();
 export const addTeamMemberRequestSchema = z
   .object({ user_id: userIdSchema })
   .strict();
@@ -110,10 +126,10 @@ export const deleteTeamResponseSchema = z
   .object({ receipt_id: receiptIdSchema })
   .strict();
 
-// A team's monthly budget limit (the agent team's budget account): what the
-// agent's own work (root none) is held to, months cut in UTC. Each part may be
-// unset; with neither the team has no limit, and the agent's own work is
-// refused. The cost fits the ledger's numeric(14, 6).
+// A team's monthly budget limit (the team's budget account). It gates no
+// agent's work, which is held to the agent's own budget. Each part may be
+// unset; with neither the team has no limit. The cost fits the ledger's
+// numeric(14, 6).
 export const TEAM_BUDGET_COST_USD_MAX = 99_999_999;
 export const teamBudgetLimitSchema = z
   .object({
@@ -155,7 +171,7 @@ const teamBudgetPartUsageSchema = <T extends z.ZodNumber>(amount: T) =>
       }),
       agent_stopped: z.boolean().nullable().meta({
         description:
-          "Spent and reserved together reached `agent_stop_percent` of this part's limit: the agents' own work is refused. Null: no limit.",
+          "A value of an earlier judgment: spent and reserved together reached `agent_stop_percent` of this part's limit. It gates nothing now. Null: no limit.",
       }),
     })
     .strict();
@@ -170,7 +186,8 @@ export const teamBudgetUsageSchema = z
         "The installation's budget time zone that cut this month: it starts at 00:00 on the 1st there. Absent from an API older than this field.",
     }),
     agent_stop_percent: z.number().int().min(1).max(100).meta({
-      description: "Where the agents' own work stops, in percent of a limit.",
+      description:
+        "The percent of a limit `agent_stopped` is judged against. It gates nothing now.",
     }),
     estimated_call_count: z.number().int().nonnegative().meta({
       description: "Calls in `spent` charged from an estimate.",
@@ -203,8 +220,28 @@ export const listTeamsQuerySchema = paginationQuerySchema.extend({
       "Keeps the teams whose name contains it, ignoring case. `%` and `_` match themselves.",
   }),
 });
+/**
+ * A team lead as every member of the workspace reads it: the name and nothing
+ * else. Their email is the member list's.
+ */
+export const teamLeadSchema = z
+  .object({
+    user_id: userIdSchema,
+    display_name: z.string().nullable(),
+  })
+  .strict();
+
+export const teamListItemSchema = teamViewSchema
+  .extend({
+    leads: z.array(teamLeadSchema).optional().meta({
+      description:
+        "The team's active leads, earliest added first. Absent from an API older than this field.",
+    }),
+  })
+  .strict();
+
 /** The workspace's teams, by name then id. */
-export const listTeamsResponseSchema = pageSchema(teamViewSchema);
+export const listTeamsResponseSchema = pageSchema(teamListItemSchema);
 
 // ---------------------------------------------------------------------------
 // Agent admins: people and teams
@@ -353,11 +390,15 @@ export const listMyTeamsResponseSchema = pageSchema(
 );
 
 export type TeamView = z.infer<typeof teamViewSchema>;
+export type TeamListItem = z.infer<typeof teamListItemSchema>;
 export type TeamDetail = z.infer<typeof teamDetailSchema>;
 export type TeamPublicDetail = z.infer<typeof teamPublicDetailSchema>;
 export type GetTeamResponse = z.infer<typeof getTeamResponseSchema>;
 export type CreateTeamRequest = z.infer<typeof createTeamRequestSchema>;
 export type UpdateTeamRequest = z.infer<typeof updateTeamRequestSchema>;
+export type SetTeamManagingChannelRequest = z.infer<
+  typeof setTeamManagingChannelRequestSchema
+>;
 export type TeamChangeResponse = z.infer<typeof teamChangeResponseSchema>;
 export type DeleteTeamResponse = z.infer<typeof deleteTeamResponseSchema>;
 export type TeamBudgetLimit = z.infer<typeof teamBudgetLimitSchema>;

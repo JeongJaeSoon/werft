@@ -568,17 +568,23 @@ function actorLabel(
   agentNameOf: ReadonlyMap<string, string>,
 ): string {
   const { actor } = row;
+  const agent = actor.agent_id
+    ? (agentNameOf.get(actor.agent_id) ??
+      t("auditLog.actor.agent", { id: short(actor.agent_id) }))
+    : null;
+  // A routine's work reads as the routine's whoever the row's actor is: the
+  // row names a routine only for the turn the routine's run asked for.
+  if (row.routine) {
+    const routine =
+      row.routine.name ??
+      t("auditLog.actor.routine", { id: short(row.routine.id) });
+    return agent === null ? routine : `${routine}, ${agent}`;
+  }
   if (actor.user_id) return nameOf.get(actor.user_id) ?? actor.user_id;
   if (actor.principal_kind === "api_key" && actor.principal_id) {
     return t("auditLog.actor.apiKey", { id: short(actor.principal_id) });
   }
-  if (actor.agent_id) {
-    return (
-      agentNameOf.get(actor.agent_id) ??
-      t("auditLog.actor.agent", { id: short(actor.agent_id) })
-    );
-  }
-  return t("auditLog.actor.unknown");
+  return agent ?? t("auditLog.actor.unknown");
 }
 
 /** One line of a cell: cut with "…" at the column's edge, whole on hover. */
