@@ -2977,7 +2977,7 @@ describe("session detail", () => {
     expect(reply?.getAttribute("data-side")).toBe("other");
     // The run of calls folds to one plain line; the list holds the names.
     const calls = screen
-      .getByText("도구 호출 1개")
+      .getByText("도구 호출 1")
       .closest("[data-slot='chat-tool-group']");
     expect(calls?.textContent).toContain("Bash");
     expect(screen.queryByText("tool_use")).toBeNull();
@@ -3243,13 +3243,17 @@ describe("session detail", () => {
       }),
     );
     // Folded to one line that says it still runs.
-    const group = (await screen.findByText("도구 호출 1개")).closest(
+    const group = (await screen.findByText("도구 호출 1")).closest(
       "[data-slot='chat-tool-group']",
     ) as HTMLDetailsElement;
     expect(group.querySelector("summary")?.textContent).toContain("실행 중");
+    // The arrow leads the words.
+    expect(
+      group.querySelector("summary")?.firstElementChild?.tagName.toLowerCase(),
+    ).toBe("svg");
     expect(group.open).toBe(false);
     const user = await setupUser();
-    await user.click(within(group).getByText("도구 호출 1개"));
+    await user.click(within(group).getByText("도구 호출 1"));
     expect(group.open).toBe(true);
     // Each call opens on its own to what it did.
     const row = group.querySelector(
@@ -3270,7 +3274,7 @@ describe("session detail", () => {
     ).toHaveLength(1);
   });
 
-  test("in en a lone tool call reads in the singular", async () => {
+  test("in en the tool call line counts the calls after its words", async () => {
     renderAt(`/sessions/${SESSION_ID}`, detailRoutes, "en");
     await waitFor(() => expect(stream.requests).toHaveLength(1));
     await act(async () => stream.open());
@@ -3280,14 +3284,14 @@ describe("session detail", () => {
         tool_call: { id: "tu_1", name: "Bash", input: {} },
       }),
     );
-    expect(await screen.findByText("1 tool call")).toBeTruthy();
+    expect(await screen.findByText("Tool calls 1")).toBeTruthy();
     act(() =>
       stream.emit("ev_call_2", "tool_use", {
         type: "assistant",
         tool_call: { id: "tu_2", name: "Read", input: {} },
       }),
     );
-    expect(await screen.findByText("2 tool calls")).toBeTruthy();
+    expect(await screen.findByText("Tool calls 2")).toBeTruthy();
   });
 
   test("each instruction is the person's message on the right, read again as turns start", async () => {

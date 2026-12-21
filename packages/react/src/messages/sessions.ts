@@ -200,8 +200,8 @@ export const sessionsKo = {
     "자동 모드의 분류기를 쓸 수 없어 판정하지 못했습니다.",
   "session.pending.classifierOnce":
     "허용하면 에이전트가 이번 턴에 같은 호출을 한 번 다시 실행할 수 있습니다.",
-  "session.chat.tools": "도구 호출 {count}개",
-  "session.chat.tools.one": "도구 호출 1개",
+  "session.chat.tools": "도구 호출 {count}",
+  "session.chat.tools.one": "도구 호출 1",
   "session.chat.agent": "에이전트",
   "session.chat.egressDenied": "막은 주소: {destination} (허용 목록에 없음)",
   "session.preview": "미리보기",
@@ -665,8 +665,8 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
     "Auto mode's classifier was unavailable, so it gave no verdict.",
   "session.pending.classifierOnce":
     "If allowed, the agent may run the same call once more in this turn.",
-  "session.chat.tools": "{count} tool calls",
-  "session.chat.tools.one": "1 tool call",
+  "session.chat.tools": "Tool calls {count}",
+  "session.chat.tools.one": "Tool calls 1",
   "session.chat.agent": "Agent",
   "session.chat.egressDenied":
     "Blocked destination: {destination} (not on the allow list)",
@@ -1128,8 +1128,8 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
     "自動モードの分類器が使えず、判定できませんでした。",
   "session.pending.classifierOnce":
     "許可すると、エージェントはこのターンで同じ呼び出しをもう一度だけ実行できます。",
-  "session.chat.tools": "ツール呼び出し {count} 件",
-  "session.chat.tools.one": "ツール呼び出し 1 件",
+  "session.chat.tools": "ツール呼び出し {count}",
+  "session.chat.tools.one": "ツール呼び出し 1",
   "session.chat.agent": "エージェント",
   "session.chat.egressDenied":
     "ブロックした宛先: {destination}（許可リストにありません）",
