@@ -3414,8 +3414,8 @@
     {
       "idx": 662,
       "version": "7",
-      "when": 1797822597022,
-      "tag": "0662_channel_scope_notice",
+      "when": 1797822174669,
+      "tag": "0662_slack_channel_kind_checks",
       "breakpoints": true
     }
   ]
