@@ -944,7 +944,12 @@ export function createAuthorizationPolicy(
     const { principal } = reading;
     const manager =
       principal.kind === "user" && WORKSPACE_MANAGERS.includes(principal.role);
-    const justified = (subject.justification?.trim() ?? "") !== "";
+    // An audit read also names the kind of reason and the record behind it.
+    const justified =
+      (subject.justification?.trim() ?? "") !== "" &&
+      (action !== "session.audit_read" ||
+        (subject.justification_category !== undefined &&
+          (subject.justification_reference?.trim() ?? "") !== ""));
     if (action === "binding.reenable") {
       return [await reenableReason(reading, resource), []];
     }
