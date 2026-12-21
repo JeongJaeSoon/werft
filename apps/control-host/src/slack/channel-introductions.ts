@@ -116,6 +116,9 @@ export function channelIntroductionTurnIssues(deps: {
                 outcome: "issued",
                 expiresAt: woke.expiresAt,
                 place: woke.place,
+                // An introduction proposes through its own drafts, never the
+                // proposal tool, and the result below drops this.
+                listen: "mention",
               }
             : { outcome: "duplicate" };
         },
