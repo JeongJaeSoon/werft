@@ -9,6 +9,7 @@ import {
   type TurnStatus,
 } from "@werft-ai/contracts";
 import {
+  type LookAroundRunMark,
   nextFailStreak,
   type RoutineCreateInput,
   type RoutinePausedReason,
@@ -306,12 +307,11 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
       return row === undefined ? null : routineOf(row);
     },
 
-    // Only task routines: a look-around one is not run yet.
     async due(limit) {
       return rowsOf<RoutineRow>(
         await db.execute(sql`
           SELECT * FROM routines
-          WHERE state = 'on' AND next_run_at <= now() AND kind = 'task'
+          WHERE state = 'on' AND next_run_at <= now()
           ORDER BY next_run_at, id
           LIMIT ${limit}`),
       ).map(routineOf);
@@ -387,11 +387,16 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
                   ${skipped?.reason ?? null},
                   ${skipped?.reason === "server_down" ? skipped.count : 0},
                   now(), ${behindInput}`;
+          const marks =
+            decision.marks === undefined
+              ? null
+              : JSON.stringify(decision.marks);
           const [inserted] = rowsOf<RunRow>(
             await tx.execute(sql`
               INSERT INTO routine_runs (id, routine_id, scheduled_at, state,
-                reason, missed_count, ended_at, awaiting_input)
-              VALUES (gen_random_uuid(), ${routine.id}::uuid, ${values})
+                reason, missed_count, ended_at, awaiting_input, marks)
+              VALUES (gen_random_uuid(), ${routine.id}::uuid, ${values},
+                ${marks}::jsonb)
               ON CONFLICT (routine_id, scheduled_at) DO NOTHING
               RETURNING *`),
           );
@@ -463,6 +468,18 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
         run: runOf(row),
         turns: row.turns,
       }));
+    },
+
+    async lastMarks(routineId) {
+      const [row] = rowsOf<{ marks: LookAroundRunMark[] }>(
+        await db.execute(sql`
+          SELECT marks FROM routine_runs
+          WHERE routine_id = ${routineId}::uuid AND state = 'ended'
+            AND marks IS NOT NULL
+          ORDER BY scheduled_at DESC
+          LIMIT 1`),
+      );
+      return row?.marks ?? null;
     },
 
     async skipsBefore(run) {

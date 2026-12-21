@@ -1447,7 +1447,7 @@ describe("routine store", () => {
     expect(await receiptsOf(routine.id)).toEqual([]);
   });
 
-  test("due lists the task routines that are on and whose time has come, made in a channel or in a thread, earliest first, as many as asked", async () => {
+  test("due lists the routines of either kind that are on and whose time has come, made in a channel or in a thread, earliest first, as many as asked", async () => {
     const now = Date.now();
     const later = await created({ nextRunAt: now - 60_000 });
     const earlier = await created({ nextRunAt: now - 120_000 });
@@ -1457,7 +1457,7 @@ describe("routine store", () => {
       threadTs: "1700000000.000100",
       nextRunAt: now - 30_000,
     });
-    await created({
+    const lookAround = await created({
       nextRunAt: now - 180_000,
       kind: "look_around",
       sources: [{ id: crypto.randomUUID(), kind: "past_tasks" }],
@@ -1468,11 +1468,49 @@ describe("routine store", () => {
     await store.remove(deleted.id);
 
     expect((await store.due(10)).map((routine) => routine.id)).toEqual([
+      lookAround.id,
       earlier.id,
       later.id,
       inThread.id,
     ]);
-    expect(await store.due(1)).toEqual([earlier]);
+    expect(await store.due(1)).toEqual([lookAround]);
+  });
+
+  test("a run that opens keeps the marks it was claimed with; lastMarks reads those of the latest run that ended with marks, none before one", async () => {
+    const sourceId = crypto.randomUUID();
+    const routine = await created({
+      nextRunAt: Date.now() - 1_000,
+      kind: "look_around",
+      sources: [{ id: sourceId, kind: "past_tasks" }],
+    });
+    expect(await store.lastMarks(routine.id)).toBeNull();
+    const claimOne = async (mark: string | null) => {
+      await client.query(
+        "UPDATE routines SET next_run_at = now() - interval '1 minute' WHERE id = $1",
+        [routine.id],
+      );
+      const claim = await store.claim(
+        (claimed) => ({ ...startDue(claimed), marks: [{ sourceId, mark }] }),
+        { routineId: routine.id },
+      );
+      if (claim?.run == null) throw new Error("no run");
+      return claim.run;
+    };
+    const first = await claimOne("one");
+    // Open, not yet through: its marks are not the last run's.
+    expect(await store.lastMarks(routine.id)).toBeNull();
+    await store.finishRun(first.id, "ended");
+    expect(await store.lastMarks(routine.id)).toEqual([
+      { sourceId, mark: "one" },
+    ]);
+
+    const failed = await claimOne(null);
+    await store.finishRun(failed.id, "failed", "awaited_input");
+    // A run that failed did not look: the last that went through stands.
+    expect(await store.lastMarks(routine.id)).toEqual([
+      { sourceId, mark: "one" },
+    ]);
+    expect(await store.lastMarks(crypto.randomUUID())).toBeNull();
   });
 
   test("joinedSession reads a session's last turn, whether a turn of it waits on a person, and what it has spent; none for a session there is not", async () => {

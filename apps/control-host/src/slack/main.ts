@@ -133,6 +133,7 @@ import {
   type InstallationConfigSource,
   installationConfigOf,
 } from "../wiring/installation-config.ts";
+import { wireLookAroundWatch } from "../wiring/look-around-watch.ts";
 import { releaseStartableIn } from "../wiring/release-startable.ts";
 import {
   slackApiOptions,
@@ -766,6 +767,8 @@ export function slackRoutineRuns(deps: {
     turns: createPostgresRoutineRunTurns(db, deps.secretKey),
     threads,
     dropUnopenedLink: (link) => dropUnopenedSessionLink(db, link),
+    watched: wireLookAroundWatch({ db, catalog: deps.catalog }),
+    sessions,
     logger,
   };
   return (options: { limit: number; deadline: number }) =>

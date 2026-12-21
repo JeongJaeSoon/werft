@@ -597,6 +597,148 @@ describe.each(ENGINES)("a routine's runs (%s)", (engine) => {
     ]);
   });
 
+  /** A look-around routine watching the agent's past tasks, which every agent may read. */
+  const lookAroundOf = (fixture: Fixture) =>
+    routineOf(fixture, {
+      kind: "look_around",
+      sources: [{ id: randomUUID(), kind: "past_tasks" }],
+    });
+
+  /** Each turn of the workspace's sessions, as the scheduler's queue takes it. */
+  const queuedTurnsOf = (fixture: Fixture) =>
+    db
+      .select({
+        sequence: schema.turns.sequence,
+        status: schema.turns.status,
+        requesterKind: schema.turns.requesterKind,
+        requesterId: schema.turns.requesterId,
+        queueOwner: schema.turns.queueOwner,
+        queueSource: schema.turns.queueSource,
+        sentByPerson: schema.turns.sentByPerson,
+      })
+      .from(schema.turns)
+      .innerJoin(
+        schema.sessions,
+        eq(schema.sessions.id, schema.turns.sessionId),
+      )
+      .where(eq(schema.sessions.workspaceId, fixture.workspaceId));
+
+  test("a look-around routine's run posts nothing and opens one session of its own at once, under the channel's conversation, its first turn asked as the routine and queued for the agent as any session's", async () => {
+    const fixture = await agentInSlack();
+    const routine = await lookAroundOf(fixture);
+
+    expect(await pass()).toEqual({ ...NOTHING, opened: 1, started: 1 });
+    expect(await pass()).toEqual(NOTHING);
+    await sendOutbox();
+    expect(slack.messages).toEqual([]);
+    expect(await noticesOf(routine.id)).toEqual([]);
+
+    const made = await sessionsOf(fixture);
+    expect(made.length).toBe(1);
+    expect(await runsOf(routine.id)).toMatchObject([
+      {
+        state: "open",
+        reason: null,
+        noticeTs: null,
+        sessionId: made[0]?.id,
+        turnSequence: 1,
+        sessionTokensAtStart: 0,
+      },
+    ]);
+    expect(
+      await db
+        .select({ id: sessionLinks.id })
+        .from(sessionLinks)
+        .where(eq(sessionLinks.workspaceId, fixture.workspaceId)),
+    ).toEqual([]);
+    expect(await queuedTurnsOf(fixture)).toMatchObject([
+      {
+        sequence: 1,
+        requesterKind: "routine",
+        requesterId: routine.id,
+        queueOwner: `agent:${fixture.agentId}`,
+        queueSource: `routine:${routine.id}`,
+        sentByPerson: false,
+      },
+    ]);
+    expect(await sharingOf(fixture)).toEqual([
+      { scope: null, under: "channel", channelId: CHANNEL, teamId: TEAM },
+    ]);
+  });
+
+  const lookAroundBlocked: [
+    string,
+    RoutineSkipReason,
+    Parameters<typeof agentInSlack>[0],
+    (fixture: Fixture) => Promise<unknown>,
+  ][] = [
+    [
+      "an agent with no budget of its own",
+      "budget_refused",
+      { budgetUsd: null },
+      async () => {},
+    ],
+    [
+      "an agent that is paused",
+      "agent_stopped",
+      {},
+      (fixture) =>
+        db
+          .update(agents)
+          .set({ status: "paused" })
+          .where(eq(agents.id, fixture.agentId)),
+    ],
+    [
+      "a channel an admin stopped in an emergency",
+      "agent_stopped",
+      {},
+      async (fixture) => {
+        const stopped = await createPostgresSurfaceBindingStore(
+          db,
+        ).emergencyStop({
+          principal: fixture.owner,
+          workspaceId: fixture.workspaceId,
+          agentId: fixture.agentId,
+          bindingId: fixture.bindingId,
+          reason: "test",
+          managerRoles: MANAGERS,
+        });
+        expect(stopped.outcome).toBe("stopped");
+      },
+    ],
+  ];
+  test.each(lookAroundBlocked)(
+    "a look-around routine of %s: its time is skipped as %s, with no session, as a task routine's is",
+    async (_what, reason, options, change) => {
+      const fixture = await agentInSlack(options);
+      const routine = await lookAroundOf(fixture);
+      await change(fixture);
+      expect(await pass()).toEqual({ ...NOTHING, skipped: 1 });
+      expect(
+        (await runsOf(routine.id)).map((run) => [run.state, run.reason]),
+      ).toEqual([["skipped", reason]]);
+      expect(await sessionsOf(fixture)).toEqual([]);
+    },
+  );
+
+  test("an emergency stop of the channel after a look-around run opened reaches its session: its queued turn is cancelled", async () => {
+    const fixture = await agentInSlack();
+    await lookAroundOf(fixture);
+    expect(await pass()).toEqual({ ...NOTHING, opened: 1, started: 1 });
+    const [before] = await queuedTurnsOf(fixture);
+    const stopped = await createPostgresSurfaceBindingStore(db).emergencyStop({
+      principal: fixture.owner,
+      workspaceId: fixture.workspaceId,
+      agentId: fixture.agentId,
+      bindingId: fixture.bindingId,
+      reason: "test",
+      managerRoles: MANAGERS,
+    });
+    expect(stopped.outcome).toBe("stopped");
+    const [after] = await queuedTurnsOf(fixture);
+    expect([before?.status, after?.status]).toEqual(["queued", "cancelled"]);
+  });
+
   test("in a private channel the run's session is the channel's members': made under the channel's conversation with the private channel's sharing", async () => {
     const fixture = await agentInSlack({ privateChannel: true });
     const routine = await routineOf(fixture);

@@ -162,6 +162,7 @@ export * from "./conversations/follow-up-place.ts";
 export * from "./conversations/follow-up-turns.ts";
 export * from "./conversations/task-proposal-console-start.ts";
 export * from "./conversations/ports/task-proposal-store.ts";
+export * from "./routines/look-around-watch.ts";
 export * from "./routines/ports/routine-store.ts";
 export * from "./routines/routine-pass.ts";
 export * from "./routines/routine-run-place.ts";

@@ -191,6 +191,7 @@ function world(
     attachRunSession: unused,
     finishRun: unused,
     runBudgetRefused: unused,
+    lastMarks: unused,
     skipRun: unused,
     runs: unused,
     find: async (workspaceId, id) =>
@@ -384,7 +385,7 @@ describe("routine counts where a routine is made", () => {
     expect([listed.on_count, listed.runs_within_day]).toEqual([2, 1 + 4]);
   });
 
-  test("a look-around routine, which does not run yet, is in neither the list's counts nor the preview's", async () => {
+  test("a look-around routine counts in the list and the preview as a task routine does", async () => {
     const watching = routine({
       kind: "look_around",
       sources: [{ id: crypto.randomUUID(), kind: "past_tasks" }],
@@ -403,8 +404,8 @@ describe("routine counts where a routine is made", () => {
       "task",
       "look_around",
     ]);
-    expect([listed.on_count, listed.runs_within_day]).toEqual([1, 1]);
-    expect(counts).toEqual({ on_count: 2, runs_within_day: 2 });
+    expect([listed.on_count, listed.runs_within_day]).toEqual([2, 2]);
+    expect(counts).toEqual({ on_count: 3, runs_within_day: 3 });
   });
 
   test("the preview counts the routine being made in, and saves nothing", async () => {

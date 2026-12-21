@@ -9,16 +9,21 @@ import {
 import { type Caller, SessionServiceError } from "../access-control/index.ts";
 import type { ThreadOpening } from "../conversations/index.ts";
 import { InstallationConfigUnavailableError } from "../limits/index.ts";
+import type { SessionService } from "../sessions/index.ts";
 import type {
   SessionLinkRecord,
   SessionLinkReservation,
 } from "../surface/ports/session-link-store.ts";
+import type { LookAroundSourceMark } from "./look-around-rules.ts";
 import type {
+  LookAroundRunMark,
   OpenRoutineRun,
   RoutineRecord,
   RoutineRunRecord,
 } from "./ports/routine-store.ts";
 import {
+  LOOK_AROUND_RUN_FIRST_LINE,
+  lookAroundRunInput,
   ROUTINE_RUN_FIRST_LINE,
   ROUTINE_RUN_GRACE_MS,
   type RoutinePassDeps,
@@ -564,6 +569,16 @@ function stage(
     threadsAsked: [] as string[],
     /** Tries whose open-a-task choice became a hand-over. */
     rerouted: [] as string[],
+    /** What a look-around routine's places read now. */
+    watched: [] as LookAroundSourceMark[] | "unreadable",
+    /** The marks of the last run that went through; null before one. */
+    lastMarks: null as LookAroundRunMark[] | null,
+    /** The marks each claim was told to keep, in order. */
+    keptMarks: [] as (LookAroundRunMark[] | undefined)[],
+    /** Sessions a look-around run opened on its own: [caller, input]. */
+    created: [] as [Caller, Parameters<SessionService["createSession"]>[1]][],
+    /** The run's session waits for a person's answer. */
+    awaitsInput: false,
   };
   // As the store records a result: the misses in a row, and the pause.
   const record = (result: RoutineRunResult): boolean => {
@@ -588,6 +603,7 @@ function stage(
           nowMs: world.nowMs,
           previousRunOpen: world.runs.some((run) => run.state === "open"),
         });
+        world.keptMarks.push(decision.marks);
         const at = decision.start ?? decision.skipped?.at ?? null;
         let run: RoutineRunRecord | null = null;
         if (at !== null && !world.runs.some((r) => r.scheduledAt === at)) {
@@ -650,7 +666,7 @@ function stage(
           ? null
           : {
               lastTurn: "completed",
-              awaitsInput: false,
+              awaitsInput: world.awaitsInput,
               providerTokens: tokens,
             };
       },
@@ -686,6 +702,22 @@ function stage(
       },
       runBudgetRefused: async (run) =>
         run.sessionId !== null && world.budgetRefused,
+      lastMarks: async (routineId) => {
+        if (routineId !== routine.id) throw new Error("not this routine");
+        return world.lastMarks;
+      },
+    },
+    watched: async (watchedRoutine) => {
+      if (watchedRoutine.id !== routine.id) throw new Error("not this routine");
+      return world.watched;
+    },
+    sessions: {
+      createSession: async (caller, input) => {
+        const sessionId = world.open(caller, {} as SessionLinkRecord);
+        world.created.push([caller, input]);
+        world.sessionTokens.set(sessionId, 0);
+        return { session_id: sessionId } as never;
+      },
     },
     placeOf: async () =>
       world.block === null
@@ -2289,5 +2321,204 @@ describe("runRoutinePass for a routine made in a thread", () => {
     expect(world.appended).toEqual([]);
     expect(world.opened.map(({ link }) => link.threadId)).toEqual([LINE]);
     expect(world.links.map((link) => link.threadId)).toEqual([THREAD, LINE]);
+  });
+});
+
+const SOURCES: NonNullable<RoutineRecord["sources"]> = [
+  { id: "s-code", kind: "code", repositoryId: "werft" },
+  { id: "s-past", kind: "past_tasks" },
+];
+const marked = (code: string | null): LookAroundSourceMark[] => [
+  { sourceId: "s-code", kind: "code", mark: code },
+  { sourceId: "s-past", kind: "past_tasks", mark: "2026-12-20" },
+];
+const lookAround = (open?: () => string) =>
+  stage({
+    routine: { kind: "look_around", sources: SOURCES },
+    ...(open === undefined ? {} : { open }),
+  });
+
+describe("lookAroundRunInput", () => {
+  test("the fixed first line, each place it watches, then the routine's words", () => {
+    expect(
+      lookAroundRunInput(
+        {
+          instructions: "Find what is worth a fix.",
+          sources: [
+            ...SOURCES,
+            { id: "s-ci", kind: "ci", repositoryId: "werft" },
+            { id: "s-issues", kind: "issues", repositoryId: "werft" },
+            { id: "s-linear", kind: "connector", serverId: "linear" },
+          ],
+        },
+        [{ reason: "unchanged", count: 2 }],
+      ),
+    ).toBe(
+      [
+        LOOK_AROUND_RUN_FIRST_LINE,
+        "",
+        "Places:",
+        "- the code of repository werft",
+        "- your own past tasks",
+        "- the CI runs of repository werft",
+        "- the issues and pull requests of repository werft",
+        "- the workspace MCP server linear",
+        "Scheduled times that did not run since the last run: 2 (nothing it watches had changed: 2).",
+        "",
+        "Find what is worth a fix.",
+      ].join("\n"),
+    );
+  });
+});
+
+describe("runRoutinePass, a look-around routine", () => {
+  test("its run opens a session of its own keyed by the run, as its routine and under the channel's conversation, posts no line, and keeps the marks it read", async () => {
+    const { world, pass } = lookAround();
+    world.watched = marked("abc");
+    expect(await pass()).toEqual({ ...NOTHING, opened: 1, started: 1 });
+    const [run] = world.runs;
+    expect(world.noticed).toEqual([]);
+    expect(world.reserved).toEqual([]);
+    expect(world.queued).toEqual([]);
+    expect(world.keptMarks).toEqual([
+      [
+        { sourceId: "s-code", mark: "abc" },
+        { sourceId: "s-past", mark: "2026-12-20" },
+      ],
+    ]);
+    expect(world.created.length).toBe(1);
+    const [caller, input] = world.created[0] ?? [];
+    expect({ ...caller, requestId: "" }).toEqual({
+      ...routineRunCaller(world.routine, PLACE, ""),
+    });
+    expect(input).toMatchObject({
+      idempotencyKey: run?.id,
+      body: { agent_release_id: PLACE.releaseId, title: world.routine.name },
+      parentConversationId: world.conversationId,
+    });
+    expect(input?.body.message).toStartWith(LOOK_AROUND_RUN_FIRST_LINE);
+    expect(world.runs).toMatchObject([
+      { state: "open", noticeTs: null, turnSequence: 1 },
+    ]);
+    expect(world.runs[0]?.sessionId).not.toBeNull();
+
+    expect(await pass()).toEqual(NOTHING);
+    world.turns = ["completed"];
+    expect(await pass()).toEqual({ ...NOTHING, ended: 1 });
+    expect(world.created.length).toBe(1);
+  });
+
+  test("when every place shows the marks of its last run that went through, no run opens and no miss is counted; a changed mark opens one", async () => {
+    const { world, pass } = lookAround();
+    world.lastMarks = [
+      { sourceId: "s-code", mark: "abc" },
+      { sourceId: "s-past", mark: "2026-12-20" },
+    ];
+    world.watched = marked("abc");
+    for (const day of [0, 1, 2, 3]) {
+      world.nowMs = DUE + day * DAY;
+      expect(await pass()).toEqual({ ...NOTHING, skipped: 1 });
+    }
+    expect(world.runs.map((run) => run.reason)).toEqual([
+      "unchanged",
+      "unchanged",
+      "unchanged",
+      "unchanged",
+    ]);
+    expect(world.routine).toMatchObject({ state: "on", consecutiveMisses: 0 });
+    expect(world.keptMarks).toEqual([
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+    ]);
+    expect(world.created).toEqual([]);
+
+    world.watched = marked("def");
+    world.nowMs = DUE + 4 * DAY;
+    expect(await pass()).toEqual({ ...NOTHING, opened: 1, started: 1 });
+  });
+
+  test("a place with no mark now opens the run whatever the last run read", async () => {
+    const { world, pass } = lookAround();
+    world.lastMarks = [
+      { sourceId: "s-code", mark: "abc" },
+      { sourceId: "s-past", mark: "2026-12-20" },
+    ];
+    world.watched = marked(null);
+    expect(await pass()).toEqual({ ...NOTHING, opened: 1, started: 1 });
+  });
+
+  test("a place it may no longer read skips the time as source_unreadable, a miss: three in a row pause it", async () => {
+    const { world, pass } = lookAround();
+    world.watched = "unreadable";
+    for (const day of [0, 1, 2]) {
+      world.nowMs = DUE + day * DAY;
+      expect(await pass()).toEqual({ ...NOTHING, skipped: 1 });
+    }
+    expect(world.runs.map((run) => run.reason)).toEqual([
+      "source_unreadable",
+      "source_unreadable",
+      "source_unreadable",
+    ]);
+    expect(world.routine).toMatchObject({
+      state: "paused",
+      pausedReason: "misses",
+      consecutiveMisses: 3,
+    });
+    expect(world.pausedReasons).toEqual(["source_unreadable"]);
+    expect(world.created).toEqual([]);
+  });
+
+  test("a run whose session waits for a person's answer is closed as awaited_input and counts a miss", async () => {
+    const { world, pass } = lookAround();
+    world.watched = marked("abc");
+    await pass();
+    world.turns = ["needs_input"];
+    expect(await pass()).toEqual(NOTHING);
+    world.awaitsInput = true;
+    expect(await pass()).toEqual({ ...NOTHING, failed: 1 });
+    expect(world.runs).toMatchObject([
+      { state: "failed", reason: "awaited_input" },
+    ]);
+    expect(world.routine.consecutiveMisses).toBe(1);
+    expect(await pass()).toEqual(NOTHING);
+  });
+
+  test("a task routine's run reads no marks and its session waiting on a person stays open", async () => {
+    const { world, pass } = stage();
+    world.watched = "unreadable";
+    expect(await pass()).toEqual({ ...NOTHING, opened: 1, started: 1 });
+    expect(world.keptMarks).toEqual([undefined]);
+    expect(world.created).toEqual([]);
+    world.turns = ["needs_input"];
+    world.awaitsInput = true;
+    expect(await pass()).toEqual(NOTHING);
+    expect(world.runs[0]?.state).toBe("open");
+  });
+
+  test("a session the service refuses fails the run, for its budget as budget_refused; one waiting may clear is opened by the next pass under the same key", async () => {
+    const refused = lookAround(() => {
+      throw new SessionServiceError("BUDGET_EXCEEDED", "spent");
+    });
+    refused.world.watched = marked("abc");
+    expect(await refused.pass()).toEqual({ ...NOTHING, opened: 1, failed: 1 });
+    expect(refused.world.runs).toMatchObject([
+      { state: "failed", reason: "budget_refused" },
+    ]);
+
+    let down = true;
+    const { world, pass } = lookAround(() => {
+      if (down) throw new SessionServiceError("BACKEND_UNAVAILABLE", "wait");
+      return crypto.randomUUID();
+    });
+    world.watched = marked("abc");
+    expect(await pass()).toEqual({ ...NOTHING, opened: 1 });
+    expect(world.runs[0]?.state).toBe("open");
+    down = false;
+    expect(await pass()).toEqual({ ...NOTHING, started: 1 });
+    expect(world.created.map(([, input]) => input.idempotencyKey)).toEqual([
+      world.runs[0]?.id ?? "",
+    ]);
   });
 });
