@@ -1313,9 +1313,10 @@ export async function dbSessionSurfaceSeams(repo: string): Promise<string[]> {
 }
 
 /**
- * The contracts, platform, db, control-host and worker tsconfigs (every tsconfig*.json at a
- * package's top, a build one too), written from `repo`, that give imports an
- * alias through `paths` or `baseUrl`, with what they extend applied. L1 resolves through the package exports and reads no tsconfig, so
+ * The contracts, platform, db, control-host and worker tsconfigs (every
+ * tsconfig*.json at a package's top, a build one too), written from `repo`,
+ * that give imports an alias through `paths` or `baseUrl`, with what they
+ * extend applied. L1 resolves through the package exports and reads no tsconfig, so
  * a Kiel import through such an alias would pass it; bun and tsc both follow
  * one.
  */
@@ -1355,7 +1356,8 @@ export function tsconfigAliases(repo: string): string[] {
  * host's api/routes. Which folder is which comes from the domain table of
  * docs/architecture/modules.md: Kiel is every folder whose module is Kiel,
  * Wache every folder whose module is Wache. apps/worker, a Kiel package in
- * that map, is Kiel as a whole. Left out of the judgement: the side modules (Kollegium, Musterrolle,
+ * that map, is Kiel as a whole. Left out of the judgement: the side modules
+ * (Kollegium, Musterrolle,
  * Takelage, Logbuch), which are no layer; the folders the map calls 걸침
  * (github, usage), whose files belong to more than one module; and the shared
  * folders (공용). A Kiel file counts against every Wache file it loads by
