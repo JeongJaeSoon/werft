@@ -54,6 +54,8 @@ Pending requests have `kind: "permission"` (`tool`, `input`) or `kind: "question
 
 The `summary` of a `permission` request lists named values in `details`: `change` is the file the tool writes, `branch` is the branch a push goes to, and `reason` is the first line of what the agent wrote about a command. A value the request does not carry is left out. When there is none, `details` is absent, so read `input`.
 
+In the web console, a request card shows its kind (approval or question), how long it has waited and until when it can be answered. A wait of more than an hour turns the warning color. **Show input** lists the tool name and the `details` above as names and values. **Deny** denies at once with no confirmation step, and the reason field on the card may stay empty. A question with one choice to make shows its options as one row of buttons, and a button answers at once.
+
 ### Parking and expiry rules
 
 - **Auto-pause (park)**: After 5 minutes without an answer—or immediately when no execution slot is free and another session is waiting—the session pauses (`pause_reason: awaiting_input`) and releases its worker. Notices post to the linked Slack thread (or the requester's Slack DM) and web chat.
