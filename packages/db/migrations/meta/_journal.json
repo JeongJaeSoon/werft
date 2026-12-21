@@ -3391,10 +3391,17 @@
       "breakpoints": true
     },
     {
-      "idx": 657,
+      "idx": 658,
+      "version": "7",
+      "when": 1797808834873,
+      "tag": "0658_clear_user_variable_values",
+      "breakpoints": true
+    },
+    {
+      "idx": 661,
       "version": "7",
       "when": 1797810000000,
-      "tag": "0657_channel_scope_notice",
+      "tag": "0661_channel_scope_notice",
       "breakpoints": true
     }
   ]

@@ -67,7 +67,6 @@ export function lineUpMemoryFile(input: {
   current: string;
   base: { body: string; erased: boolean } | null;
   active: boolean;
-  variableValues: readonly string[];
   merge: typeof mergeMemoryLines;
 }): {
   body: string;
@@ -94,11 +93,7 @@ export function lineUpMemoryFile(input: {
   }
   return {
     body: both.body,
-    verdict: checkMemoryFile({
-      path: input.path,
-      body: both.body,
-      variableValues: input.variableValues,
-    }),
+    verdict: checkMemoryFile({ path: input.path, body: both.body }),
     unmerged: both.unmerged,
     merged: true,
     apart: false,

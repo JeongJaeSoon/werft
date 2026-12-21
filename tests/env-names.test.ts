@@ -530,7 +530,6 @@ const INDEXES_BY_NAME: Readonly<Record<string, number>> = {
   "packages/adapters/execution/local-docker/src/config.ts": 1,
   "packages/adapters/runtimes/claude/src/profile.ts": 2,
   "packages/contracts/src/shared/settings.ts": 2,
-  "packages/db/src/access-control/env-variables.ts": 1,
   "packages/observability/src/tracing/config.ts": 1,
   "packages/observability/src/tracing/otel-tracer.ts": 3,
   "packages/platform/src/extensions/builtin/version.ts": 1,

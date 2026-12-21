@@ -228,6 +228,10 @@ For shared support-window and restore principles see [Upgrade compatibility in S
 
 After `v0.6.15` the chart values `config.egress.allowlist` and `config.egress.privateAllowlist` no longer exist, and setting them has no effect. Before upgrading, see [the matching section of the single-server upgrade](/run-server/self-hosting/upgrade-compose#옛-egress-env를-받기만-하던-줄을-지우는-릴리스).
 
+### Release that deletes user variable values [#사용자-변수-값을-지우는-릴리스]
+
+The migrate Job deletes the rows of the registered user variables and their grants. It cannot be undone and the values cannot be read after the upgrade, so copy any value you have not saved elsewhere before you upgrade. Copies inside a database backup are not deleted by this release. For details see [the matching section of the single-server upgrade](/run-server/self-hosting/upgrade-compose#사용자-변수-값을-지우는-릴리스).
+
 ### Release that does not delete audit rows [#감사-기록을-지우지-않는-릴리스]
 
 From `v0.6.15` authorization decisions, tool call audits and refused addresses are not deleted after their retention passes (see [the release's section of the single-server upgrade](/run-server/self-hosting/upgrade-compose#감사-기록을-보존-기간-뒤에도-지우지-않는-릴리스)). Once the migrate Job finishes, the reconciler of the previous release gets a permission error (`42501`) deleting refused addresses and ends that pass as failed, so it is unhealthy, and when three in a row fail the container exits and restarts. Meanwhile cleanup such as deleting web sessions, clearing copied session variable values, session cleanup and exchange and budget settling waits. Nothing is lost; the new reconciler picks it up. So finish the control plane rollout (the reconciler included) right after the migrate Job. The audit tables are not deleted from, so watch the size of the database and its backups.

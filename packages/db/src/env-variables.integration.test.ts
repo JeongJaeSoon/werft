@@ -1,19 +1,14 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
-import { callerFor, hashWorkerToken } from "@werft-ai/platform";
-import { userPrincipal } from "@werft-ai/testkit/callers";
+import { hashWorkerToken } from "@werft-ai/platform";
 import {
   createTempDatabase,
   type TempDatabase,
   testDatabaseUrl,
 } from "@werft-ai/testkit/postgres";
-import { and, eq, isNull, sql } from "drizzle-orm";
+import { and, eq, isNull } from "drizzle-orm";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
-import {
-  createPostgresEnvVariableStore,
-  ENV_START_RETENTION_MS,
-} from "./access-control/env-variables.ts";
 import {
   createSessionUnitOfWorkWithoutSurface as createPostgresSessionUnitOfWork,
   createPostgresWorkerUnitOfWork,
@@ -28,13 +23,9 @@ import {
   receipts,
   sessions,
   turns,
-  users,
   workspaces,
 } from "./schema.ts";
-import {
-  purgeExpiredEnvStart,
-  UNREADABLE_ENV_START,
-} from "./sessions/env-start-purge.ts";
+import { purgeExpiredEnvStart } from "./sessions/env-start-purge.ts";
 import { fixtureAgent } from "./testing/fixture-agent.ts";
 import { fixtureTeam } from "./testing/fixture-team.ts";
 import { launchSession } from "./testing/launches.ts";
@@ -382,129 +373,6 @@ integration("user variables on PostgreSQL", () => {
     });
   });
 
-  describe("deleting a variable, the one thing left to do with one", () => {
-    const store = () => createPostgresEnvVariableStore(db);
-
-    async function admin(workspaceId: string) {
-      const userId = randomUUID();
-      await db.insert(users).values({
-        id: userId,
-        email: `${userId}@example.invalid`,
-        passwordHash: "argon2id$placeholder",
-        displayName: "admin",
-      });
-      return callerFor(
-        userPrincipal(userId, workspaceId, "admin"),
-        { kind: "web" },
-        randomUUID(),
-      );
-    }
-
-    test("the value is cleared, a receipt names the variable and no value, and the count says who still holds it", async () => {
-      const workspaceId = await workspace();
-      const { agentId, releaseId } = await agentOn(workspaceId);
-      const created = await saved(workspaceId, agentId, "LEAKED_ONE", "leaked");
-      const holder = await accepted(workspaceId, releaseId, ["LEAKED_ONE"]);
-      const principal = await admin(workspaceId);
-
-      const result = await store().delete({
-        principal,
-        scope: { workspaceId, agentId },
-        name: "LEAKED_ONE",
-        ifMatch: created.version,
-      });
-      expect(result).toMatchObject({
-        outcome: "deleted",
-        affectedAgents: 1,
-        openSessions: 1,
-      });
-
-      const [row] = await db
-        .select()
-        .from(envVariables)
-        .where(eq(envVariables.id, created.id));
-      expect(row?.value).toBeNull();
-      expect(row?.deletedAt).not.toBeNull();
-      const receipts = await receiptsOf(workspaceId, "delete_env_variable");
-      expect(receipts).toHaveLength(1);
-      expect(receipts[0]?.result).toEqual({
-        name: "LEAKED_ONE",
-        kind: "plain",
-        version: created.version,
-        affected_agents: 1,
-        open_sessions: 1,
-      });
-      expect(JSON.stringify(receipts[0])).not.toContain("leaked");
-      // The session that already copied it keeps its copy until it closes.
-      expect(await envStartOf(holder)).toMatchObject({
-        entries: [{ name: "LEAKED_ONE", value: "leaked" }],
-      });
-    });
-
-    test("a stale version and a name that is gone are refused, and write no receipt", async () => {
-      const workspaceId = await workspace();
-      const { agentId } = await agentOn(workspaceId);
-      const created = await saved(workspaceId, agentId, "LEAKED_THREE", "v");
-      const principal = await admin(workspaceId);
-      const scope = { workspaceId, agentId };
-
-      expect(
-        await store().delete({
-          principal,
-          scope,
-          name: "LEAKED_THREE",
-          ifMatch: created.version + 1,
-        }),
-      ).toEqual({ outcome: "version_mismatch", current: created.version });
-      expect(
-        await store().delete({
-          principal,
-          scope,
-          name: "NEVER_SAVED",
-          ifMatch: 1,
-        }),
-      ).toEqual({ outcome: "not_found" });
-      expect(await receiptsOf(workspaceId, "delete_env_variable")).toEqual([]);
-
-      // Once deleted, the same name is gone.
-      await store().delete({
-        principal,
-        scope,
-        name: "LEAKED_THREE",
-        ifMatch: created.version,
-      });
-      expect(
-        await store().delete({
-          principal,
-          scope,
-          name: "LEAKED_THREE",
-          ifMatch: created.version,
-        }),
-      ).toEqual({ outcome: "not_found" });
-    });
-
-    test("a workspace variable's delete counts the agents that were granted it", async () => {
-      const workspaceId = await workspace();
-      const { agentId } = await agentOn(workspaceId);
-      const created = await saved(workspaceId, null, "LEAKED_FOUR", "v");
-      await grant(workspaceId, "LEAKED_FOUR", [agentId]);
-      expect(
-        await store().delete({
-          principal: await admin(workspaceId),
-          scope: { workspaceId, agentId: null },
-          name: "LEAKED_FOUR",
-          ifMatch: created.version,
-        }),
-      ).toMatchObject({ outcome: "deleted", affectedAgents: 1 });
-      expect(
-        await db
-          .select()
-          .from(envVariableGrants)
-          .where(eq(envVariableGrants.variableId, created.id)),
-      ).toEqual([]);
-    });
-  });
-
   describe("when a session closes", () => {
     test("the copied values go with it and the names and versions stay", async () => {
       const workspaceId = await workspace();
@@ -711,14 +579,13 @@ integration("user variables on PostgreSQL", () => {
       expect(await receiptsOf(workspaceId, "reject_session_env")).toEqual([]);
     }, 60_000);
 
-    // env_start_without_values gives NULL for these, and NULL on an open
-    // session would read as "took no variable".
+    // env_start_without_values gives NULL for these.
     test.each([
       ["no entries", { skipped: [], value: "kept-by-mistake" }],
       ["entries that are not objects", { entries: ["kept-by-mistake"] }],
       ["a scalar", "kept-by-mistake"],
     ])(
-      "an unreadable snapshot is marked once by the purge and claims: %s",
+      "an unreadable snapshot is removed by the purge and claims: %s",
       async (_why, shape) => {
         const workspaceId = await workspace();
         const { releaseId } = await agentOn(workspaceId);
@@ -729,14 +596,8 @@ integration("user variables on PostgreSQL", () => {
           .where(eq(sessions.id, sessionId));
 
         await purgeExpiredEnvStart(db, { limit: 100_000, dryRun: false });
-        expect(await envStartOf(sessionId)).toEqual(UNREADABLE_ENV_START);
+        expect(await envStartOf(sessionId)).toBeNull();
         expect((await claim(sessionId)).outcome).toBe("claimed");
-        // The purge is done with it.
-        await purgeExpiredEnvStart(db, { limit: 100_000, dryRun: false });
-        expect(await envStartOf(sessionId)).toEqual(UNREADABLE_ENV_START);
-        expect(
-          await purgeExpiredEnvStart(db, { limit: 100_000, dryRun: true }),
-        ).toBe(0);
       },
     );
   });
@@ -764,64 +625,28 @@ integration("user variables on PostgreSQL", () => {
       }
     });
 
-    test("the purge drops the values of an expired open session and leaves the rest", async () => {
-      const workspaceId = await workspace();
-      const { agentId, releaseId } = await agentOn(workspaceId);
-      await saved(workspaceId, agentId, "PURGE_ME", "private");
-      const expired = await accepted(workspaceId, releaseId, ["PURGE_ME"]);
-      const fresh = await accepted(workspaceId, releaseId, ["PURGE_ME"]);
-      await db
-        .update(sessions)
-        .set({
-          envStart: sql`jsonb_set(${sessions.envStart}, '{captured_at}', to_jsonb(${new Date(Date.now() - ENV_START_RETENTION_MS - 60_000).toISOString()}::text))`,
-        })
-        .where(eq(sessions.id, expired));
-
-      // Other tests of this database leave expired sessions too, so the count
-      // is not asserted, only what happened to these two.
-      expect(
-        await purgeExpiredEnvStart(db, { limit: 100, dryRun: false }),
-      ).toBeGreaterThan(0);
-      expect(await envStartOf(expired)).toMatchObject({
-        entries: [{ name: "PURGE_ME" }],
-      });
-      expect(JSON.stringify(await envStartOf(expired))).not.toContain(
-        "private",
-      );
-      expect(await envStartOf(fresh)).toMatchObject({
-        entries: [{ name: "PURGE_ME", value: "private" }],
-      });
-      // Nothing left to do on a second pass.
-      expect(await purgeExpiredEnvStart(db, { limit: 10, dryRun: false })).toBe(
-        0,
-      );
-    });
-
     test("a dry run counts what the purge would drop and writes nothing", async () => {
       const workspaceId = await workspace();
       const { agentId, releaseId } = await agentOn(workspaceId);
       await saved(workspaceId, agentId, "PURGE_DRY", "private-dry");
-      const expired = await accepted(workspaceId, releaseId, ["PURGE_DRY"]);
-      await db
-        .update(sessions)
-        .set({
-          envStart: sql`jsonb_set(${sessions.envStart}, '{captured_at}', to_jsonb(${new Date(Date.now() - ENV_START_RETENTION_MS - 60_000).toISOString()}::text))`,
-        })
-        .where(eq(sessions.id, expired));
-      const before = await envStartOf(expired);
+      const holding = await accepted(workspaceId, releaseId, ["PURGE_DRY"]);
+      const before = await envStartOf(holding);
 
-      // Other tests of this database leave expired sessions too, so the count
-      // has no exact value. A large limit keeps this session inside it.
+      // Other tests of this database leave copies too, so the count has no
+      // exact value. A large limit keeps this session inside it.
       const counted = await purgeExpiredEnvStart(db, {
         limit: 100_000,
         dryRun: true,
       });
       expect(counted).toBeGreaterThan(0);
-      expect(await envStartOf(expired)).toEqual(before);
+      expect(await envStartOf(holding)).toEqual(before);
       expect(
         await purgeExpiredEnvStart(db, { limit: 100_000, dryRun: false }),
       ).toBe(counted);
-      expect(JSON.stringify(await envStartOf(expired))).not.toContain(
+      expect(await envStartOf(holding)).toMatchObject({
+        entries: [{ name: "PURGE_DRY" }],
+      });
+      expect(JSON.stringify(await envStartOf(holding))).not.toContain(
         "private-dry",
       );
     });
@@ -830,22 +655,13 @@ integration("user variables on PostgreSQL", () => {
       const workspaceId = await workspace();
       const { agentId, releaseId } = await agentOn(workspaceId);
       await saved(workspaceId, agentId, "PURGE_HELD", "private-held");
+      // Copies other tests left, so the counts below are these three's.
+      await purgeExpiredEnvStart(db, { limit: 100_000, dryRun: false });
       const held = await accepted(workspaceId, releaseId, ["PURGE_HELD"]);
       const free = [
         await accepted(workspaceId, releaseId, ["PURGE_HELD"]),
         await accepted(workspaceId, releaseId, ["PURGE_HELD"]),
       ];
-      const old = new Date(
-        Date.now() - ENV_START_RETENTION_MS - 60_000,
-      ).toISOString();
-      for (const id of [held, ...free]) {
-        await db
-          .update(sessions)
-          .set({
-            envStart: sql`jsonb_set(${sessions.envStart}, '{captured_at}', to_jsonb(${old}::text))`,
-          })
-          .where(eq(sessions.id, id));
-      }
       const storedText = async (id: string) =>
         JSON.stringify(await envStartOf(id));
 
@@ -875,35 +691,6 @@ integration("user variables on PostgreSQL", () => {
         await purgeExpiredEnvStart(db, { limit: 100_000, dryRun: false }),
       ).toBe(1);
       expect(await storedText(held)).not.toContain("private-held");
-    });
-
-    test("a stamp that is not a date neither stops the purge nor keeps its value", async () => {
-      const workspaceId = await workspace();
-      const { agentId, releaseId } = await agentOn(workspaceId);
-      await saved(workspaceId, agentId, "PURGE_BAD", "private-bad");
-      await saved(workspaceId, agentId, "PURGE_OLD", "private-old");
-      const bad = await accepted(workspaceId, releaseId, ["PURGE_BAD"]);
-      const old = await accepted(workspaceId, releaseId, ["PURGE_OLD"]);
-      const stamp = async (id: string, value: string) =>
-        db
-          .update(sessions)
-          .set({
-            envStart: sql`jsonb_set(${sessions.envStart}, '{captured_at}', to_jsonb(${value}::text))`,
-          })
-          .where(eq(sessions.id, id));
-      await stamp(bad, "2026-99-99T00:00:00Z");
-      await stamp(
-        old,
-        new Date(Date.now() - ENV_START_RETENTION_MS - 60_000).toISOString(),
-      );
-
-      await purgeExpiredEnvStart(db, { limit: 100, dryRun: false });
-      expect(JSON.stringify(await envStartOf(bad))).not.toContain(
-        "private-bad",
-      );
-      expect(JSON.stringify(await envStartOf(old))).not.toContain(
-        "private-old",
-      );
     });
   });
 });
