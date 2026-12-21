@@ -78,10 +78,13 @@ describe("what ends with a person's access ends in the transaction that cuts it"
     return sessionId;
   }
 
+  const cancelledIn: string[] = [];
   const surface = {
     continuedSources: async () => null,
     notices: {} as never,
-    queuedInputCancelled: async () => {},
+    queuedInputCancelled: async (_tx: Database, sessionId: string) => {
+      cancelledIn.push(sessionId);
+    },
   };
 
   const disable = (
@@ -240,6 +243,7 @@ describe("what ends with a person's access ends in the transaction that cuts it"
   });
 
   test("a disabled member's running turn is interrupted, another requester's is not", async () => {
+    cancelledIn.length = 0;
     const w = await world();
     const theirs = await sessionOf(w.ws, w.admin);
     const running = await turnOf(theirs, w.member, "running");
@@ -260,6 +264,8 @@ describe("what ends with a person's access ends in the transaction that cuts it"
     ]);
     expect(await interrupted(theirs)).toEqual([running]);
     expect(await interrupted(others)).toEqual([]);
+    // Only a session whose queued input was cancelled is told to the surface.
+    expect(cancelledIn).toEqual([theirs]);
     const [request] = await db
       .select({ outcome: pendingRequests.settledOutcome })
       .from(pendingRequests)
@@ -301,6 +307,44 @@ describe("what ends with a person's access ends in the transaction that cuts it"
       { outcome: "awaiting_takeover" },
       { outcome: "awaiting_takeover" },
     ]);
+  });
+
+  // A paused park of two turns: the member's, still waiting, and the admin's,
+  // answered and held behind it until the member's goes away.
+  async function parkOfTwo(w: Awaited<ReturnType<typeof world>>) {
+    const sessionId = await sessionOf(w.ws, w.admin);
+    await db
+      .update(sessions)
+      .set({ admissionState: "paused", pauseReason: "awaiting_input" })
+      .where(eq(sessions.id, sessionId));
+    await turnOf(sessionId, w.member, "parked", 1);
+    const answeredTurn = await turnOf(sessionId, w.admin, "parked", 2);
+    await db
+      .update(pendingRequests)
+      .set({ answeredAt: new Date(), answerSequence: 1 })
+      .where(eq(pendingRequests.turnId, answeredTurn));
+    return sessionId;
+  }
+
+  const queuedTurns = async (sessionId: string) =>
+    (
+      await db
+        .select({ id: turns.id })
+        .from(turns)
+        .where(and(eq(turns.sessionId, sessionId), eq(turns.status, "queued")))
+    ).length;
+
+  test("giving up the member's park carries the admin's answered one on, unless the workspace is being removed", async () => {
+    const w = await world();
+    const plain = await parkOfTwo(w);
+    const reclaimed = await parkOfTwo(w);
+    await db
+      .update(sessions)
+      .set({ workspaceReclaimId: randomUUID() })
+      .where(eq(sessions.id, reclaimed));
+    await disable(async () => {}, w, randomUUID());
+    expect(await queuedTurns(plain)).toBe(1);
+    expect(await queuedTurns(reclaimed)).toBe(0);
   });
 
   test("an agent's departed requesters are listed only for sessions the reader may see", async () => {
