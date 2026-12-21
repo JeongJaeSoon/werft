@@ -815,7 +815,6 @@ function MemberTable({
           onSave={(next) => {
             // isPending reaches the button a tick later; a second click in
             // the same tick would send the change again.
-            if (roleSent.current) return;
             roleSent.current = true;
             changeRole.mutate({ member: editing, role: next });
           }}
