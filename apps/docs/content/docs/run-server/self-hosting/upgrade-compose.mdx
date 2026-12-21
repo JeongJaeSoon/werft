@@ -136,6 +136,10 @@ SDK가 올라가면 이미지의 런타임 버전이 바뀐다. 새 세션은 re
 
 이 릴리스부터 `EGRESS_ALLOWLIST`·`EGRESS_PRIVATE_ALLOWLIST`는 읽는 곳이 없다. env에 값이 남아 있어도 무시되고 경고도 남지 않는다. release의 compose 파일과 chart는 두 이름을 넘기지 않고, chart values의 `config.egress.allowlist`·`config.egress.privateAllowlist`도 없어졌다. 아직 env로 두었다면 콘솔의 [네트워크 접근](/agents/network-access)에서 허용 주소를 확인해 빠진 주소를 더한 뒤 env와 values에서 지운다. `v0.6.15`를 거치지 않고 올리면 사설 목록은 옮겨지지 않았고, `v0.6.13`보다 앞선 판에서 바로 올리면 공개 목록도 옮겨지지 않았다. migration은 없다.
 
+#### 사용자 변수 값을 지우는 릴리스
+
+이 릴리스의 migration은 등록한 사용자 변수와 grant의 행을 지운다. 되돌릴 수 없고, 값은 올린 뒤에 읽을 수 없다. 옮겨 적지 않은 값은 올리기 전에 옮겨 적는다. 백업 안의 사본은 이 판으로 지워지지 않으니, 필요 없으면 백업 보관 기간 뒤에 사라지게 둔다. `/v1/workspace/variables`와 `/v1/agents/{id}/variables` 아래의 API도 없어져 404를 받는다.
+
 ### `v0.6.15`로 올릴 때
 
 #### 작업자가 떠난 지 24시간 지난 세션의 작업 공간을 지우는 릴리스
