@@ -12,17 +12,21 @@ const MIGRATION = "0667_routine_ended";
 let client: PGlite;
 let before: string;
 
-/** A routine left `on`, with a run in this state. */
+/** A routine in this state, `on` unless said, with a run in this state. */
 const routine = async (
   kind: "once" | "daily",
   nextRunAt: string | null,
   run: "ended" | "open" | null,
+  state: "on" | "paused" | "deleted" = "on",
 ): Promise<string> => {
   const id = randomUUID();
   await client.query(
     `INSERT INTO routines (id, workspace_id, agent_id, name, instructions,
-       schedule, time_zone, installation_id, channel_id, state, next_run_at)
-     VALUES ($1, $2, $3, 'n', 'i', $4, 'UTC', $5, 'C1', 'on', $6)`,
+       schedule, time_zone, installation_id, channel_id, state, next_run_at,
+       paused_reason, deleted_at)
+     VALUES ($1, $2, $3, 'n', 'i', $4, 'UTC', $5, 'C1', $7, $6,
+       CASE WHEN $7 = 'paused' THEN 'person' END,
+       CASE WHEN $7 = 'deleted' THEN now() END)`,
     [
       id,
       randomUUID(),
@@ -30,6 +34,7 @@ const routine = async (
       JSON.stringify({ kind, date: "2026-12-01", time: "09:00" }),
       randomUUID(),
       nextRunAt,
+      state,
     ],
   );
   if (run !== null) {
@@ -55,6 +60,8 @@ beforeAll(async () => {
     await routine("once", null, "open"),
     await routine("once", "2027-01-01T09:00:00Z", null),
     await routine("daily", null, "ended"),
+    await routine("once", null, "ended", "paused"),
+    await routine("once", null, "ended", "deleted"),
   );
   await migrate(drizzle(client), { migrationsFolder: MIGRATIONS_FOLDER });
 });
@@ -76,5 +83,5 @@ test(`${MIGRATION} ends a one-time routine whose run is over, and no other`, asy
         ).rows[0]?.state,
     ),
   );
-  expect(states).toEqual(["ended", "on", "on", "on"]);
+  expect(states).toEqual(["ended", "on", "on", "on", "paused", "deleted"]);
 });

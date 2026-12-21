@@ -763,6 +763,17 @@ describe("routine store", () => {
       audit(),
     );
     expect([moved?.routine.state, moved?.receiptId]).toEqual(["ended", null]);
+
+    const deleted = await store.moveAudited(
+      world.workspaceId,
+      routine.id,
+      { to: "deleted" },
+      audit(),
+    );
+    expect([deleted?.routine.state, typeof deleted?.receiptId]).toEqual([
+      "deleted",
+      "string",
+    ]);
   });
 
   test("find answers only inside the routine's own workspace", async () => {
