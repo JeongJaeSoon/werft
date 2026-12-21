@@ -17,6 +17,7 @@ import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
+import { readPlatformMetrics } from "../usage/metrics-reader.ts";
 import { createPostgresSlackInstallStore } from "./slack-install-states.ts";
 import {
   registerSlackInstallation,
@@ -99,10 +100,56 @@ describe("booking the delete after an uninstall", () => {
     expect(rows).toHaveLength(2);
     expect(rows.filter((row) => row.cancelledAt === null)).toHaveLength(1);
   });
+
+  test("is overdue past the 14th business day until it is finished or cancelled", async () => {
+    await uninstall();
+    const [booking] = await bookings();
+    if (!booking) throw new Error("nothing was booked");
+    const store = createPostgresSlackUninstallPurge(db);
+    const gauge = async () =>
+      (
+        await readPlatformMetrics(db, {
+          budget: null,
+          buckets: [],
+          storageLimitBytes: null,
+        })
+      ).slackUninstallPurgesOverdue;
+    const late = new Date(booking.dueAt.getTime() + 1);
+    expect(await store.overdue(booking.dueAt)).toEqual([]);
+    expect(await store.overdue(late)).toEqual([
+      { installationId: booking.installationId, dueAt: booking.dueAt },
+    ]);
+    expect(await gauge()).toBe(0);
+    await client.exec(
+      "UPDATE slack_uninstall_purges SET due_at = now() - interval '1 day'",
+    );
+    expect(await gauge()).toBe(1);
+    await client.exec("UPDATE slack_uninstall_purges SET finished_at = now()");
+    expect(await store.overdue(late)).toEqual([]);
+    expect(await gauge()).toBe(0);
+    await client.exec(
+      "UPDATE slack_uninstall_purges SET finished_at = NULL, cancelled_at = now()",
+    );
+    expect(await store.overdue(late)).toEqual([]);
+    expect(await gauge()).toBe(0);
+  });
+
+  test("is not cancelled once it has deleted", async () => {
+    await uninstall();
+    await client.exec("UPDATE slack_uninstall_purges SET finished_at = now()");
+    await registerSlackInstallation(db, KEY);
+    await verifySlackInstallation(db, { ...KEY, botUserId: "U0BOT" });
+    const [booking] = await bookings();
+    expect(booking?.cancelledAt).toBeNull();
+    expect(booking?.finishedAt).not.toBeNull();
+  });
 });
 
 const AGENT = randomUUID();
 const OTHER_AGENT = randomUUID();
+// Another workspace holds the same agent's records of the same team's channel.
+const OTHER_WORKSPACE = randomUUID();
+const OTHER_MARK = " (other workspace)";
 
 async function slackApp(appId: string, agentId: string) {
   await client.query(
@@ -113,7 +160,12 @@ async function slackApp(appId: string, agentId: string) {
 }
 
 /** One of each record the agent keeps of a channel, and a turn's sealed input. */
-async function records(agentId: string, team: string, channel: string) {
+async function records(
+  agentId: string,
+  team: string,
+  channel: string,
+  workspace = WORKSPACE,
+) {
   const conversation = randomUUID();
   const topic = randomUUID();
   const turn = randomUUID();
@@ -121,26 +173,33 @@ async function records(agentId: string, team: string, channel: string) {
     "SELECT id FROM slack_installations WHERE app_id = $1 AND team_id = $2",
     [agentId === AGENT ? APP : "A0OTHER", team],
   );
-  const at = [WORKSPACE, team, channel];
+  const at = [workspace, team, channel];
   await client.query(
     `INSERT INTO conversations (id, workspace_id, agent_id, kind, team_id, channel_id)
      VALUES ($1, $2, $3, 'channel', $4, $5)`,
-    [conversation, WORKSPACE, agentId, team, channel],
+    [conversation, workspace, agentId, team, channel],
   );
   await client.query(
     `INSERT INTO conversation_topics (id, workspace_id, agent_id, conversation_id, conversation_kind)
      VALUES ($1, $2, $3, $4, 'channel')`,
-    [topic, WORKSPACE, agentId, conversation],
+    [topic, workspace, agentId, conversation],
   );
   await client.query(
     `INSERT INTO conversation_inputs (id, workspace_id, agent_id, topic_id, seq, slack_team_id, slack_channel_id, slack_ts, requester_kind, requester_id, body, buffer_expires_at)
      VALUES ($1, $2, $3, $4, 1, $5, $6, '1700000000.000100', 'slack_user', 'U0PERSON', 'held text', now() + interval '30 days')`,
-    [randomUUID(), WORKSPACE, agentId, topic, team, channel],
+    [randomUUID(), workspace, agentId, topic, team, channel],
   );
   await client.query(
     `INSERT INTO conversation_turns (id, workspace_id, agent_id, conversation_id, topic_id, origin, state, requester_kind, requester_id, slack_installation_id)
      VALUES ($1, $2, $3, $4, $5, 'm2', 'running', 'slack_user', 'U0PERSON', $6)`,
-    [turn, WORKSPACE, agentId, conversation, topic, rows[0]?.id],
+    [
+      turn,
+      workspace,
+      agentId,
+      conversation,
+      topic,
+      workspace === WORKSPACE ? rows[0]?.id : null,
+    ],
   );
   await client.query(
     `INSERT INTO conversation_turn_queue (turn_id, input_id, attempt, topic_id, state, take_by, take_ms, turn_nonce, turn_ciphertext, input_kept_until, input_unanswered_at, outcome, ended_at)
@@ -150,12 +209,12 @@ async function records(agentId: string, team: string, channel: string) {
   await client.query(
     `INSERT INTO conversation_engagements (workspace_id, agent_id, team_id, channel_id, ts, kind, conversation_turn_id)
      VALUES ($1, $2, $3, $4, '1700000000.000100', 'mention', $5)`,
-    [WORKSPACE, agentId, team, channel, turn],
+    [workspace, agentId, team, channel, turn],
   );
   await client.query(
     `INSERT INTO conversation_judgments (id, workspace_id, agent_id, conversation_id, grade, slack_team_id, slack_channel_id, refs, prompt_version, outcome, decision, reason, judged_at, target_ts)
      VALUES ($1, $2, $3, $4, 'buffer_m1', $5, $6, ARRAY['1700000000.000100'], 3, 'judged', 'speak', 'needs_agent', now(), '1700000000.000100')`,
-    [randomUUID(), WORKSPACE, agentId, conversation, team, channel],
+    [randomUUID(), workspace, agentId, conversation, team, channel],
   );
   await client.query(
     `INSERT INTO channel_summaries (workspace_id, team_id, channel_id, version)
@@ -208,19 +267,23 @@ async function left() {
     agent: string;
     team: string;
     channel: string;
+    ws: string;
   }>(`
-    SELECT 'input' AS kind, agent_id AS agent, slack_team_id AS team, slack_channel_id AS channel
+    SELECT 'input' AS kind, agent_id AS agent, slack_team_id AS team, slack_channel_id AS channel, workspace_id AS ws
       FROM conversation_inputs
-    UNION ALL SELECT 'engagement', agent_id, team_id, channel_id FROM conversation_engagements
-    UNION ALL SELECT 'judgment', agent_id, slack_team_id, slack_channel_id FROM conversation_judgments
-    UNION ALL SELECT 'line', written_by_agent_id, team_id, channel_id FROM channel_summary_lines
-    UNION ALL SELECT 'sealed', c.agent_id, c.team_id, c.channel_id
+    UNION ALL SELECT 'engagement', agent_id, team_id, channel_id, workspace_id FROM conversation_engagements
+    UNION ALL SELECT 'judgment', agent_id, slack_team_id, slack_channel_id, workspace_id FROM conversation_judgments
+    UNION ALL SELECT 'line', written_by_agent_id, team_id, channel_id, workspace_id FROM channel_summary_lines
+    UNION ALL SELECT 'sealed', c.agent_id, c.team_id, c.channel_id, c.workspace_id
       FROM conversation_turn_queue q
       JOIN conversation_turns t ON t.id = q.turn_id
       JOIN conversations c ON c.id = t.conversation_id
       WHERE q.turn_nonce IS NOT NULL`);
   return rows
-    .map((r) => `${r.kind} ${names.get(r.agent)} ${r.team} ${r.channel}`)
+    .map(
+      (r) =>
+        `${r.kind} ${names.get(r.agent)} ${r.team} ${r.channel}${r.ws === OTHER_WORKSPACE ? OTHER_MARK : ""}`,
+    )
     .sort();
 }
 
@@ -258,6 +321,9 @@ describe("deleting what a removed install's conversations kept", () => {
     await records(AGENT, TEAM, "C0SHARED");
     await records(AGENT, "T0SECOND", "C0ONE");
     await records(OTHER_AGENT, TEAM, "C0SHARED");
+    // A team the agent has no install in: its channel of the same id stays.
+    await records(AGENT, "T0THIRD", "C0ONE");
+    await records(AGENT, TEAM, "C0ONE", OTHER_WORKSPACE);
     await outbox(APP, TEAM);
     await outbox(APP, "T0SECOND");
     await client.exec(
@@ -288,6 +354,7 @@ describe("deleting what a removed install's conversations kept", () => {
       before.filter(
         (line) =>
           !line.includes(` agent ${TEAM} `) ||
+          line.endsWith(OTHER_MARK) ||
           line === `line agent ${TEAM} C0SHARED`,
       ),
     );
@@ -321,7 +388,11 @@ describe("deleting what a removed install's conversations kept", () => {
     await purge(due);
     // The turns name the removed install itself, so their input still goes.
     expect(of(await left(), "agent")).toEqual(
-      agents.filter((line) => !line.startsWith(`sealed agent ${TEAM} `)),
+      agents.filter(
+        (line) =>
+          !line.startsWith(`sealed agent ${TEAM} `) ||
+          line.endsWith(OTHER_MARK),
+      ),
     );
   });
 

@@ -170,6 +170,7 @@ const startedSessions = (b: Booking) => sql`
   SELECT DISTINCT s.id FROM session_links l
   JOIN sessions s ON s.id = l.session_id
   WHERE l.installation_id = ${b.installation_id}::uuid
+    AND s.workspace_id = ${b.workspace_id}::uuid
     AND s.channel = 'slack'
     AND l.installation_id = (SELECT f.installation_id FROM session_links f
       WHERE f.session_id = s.id ORDER BY f.created_at, f.id LIMIT 1)
@@ -253,6 +254,7 @@ async function emptyJoinedTurns(tx: Database, b: Booking) {
             SELECT l.session_id FROM session_links l
             JOIN sessions s ON s.id = l.session_id
             WHERE l.installation_id = ${b.installation_id}::uuid
+              AND s.workspace_id = ${b.workspace_id}::uuid
               AND NOT (s.channel IS NOT DISTINCT FROM 'slack'
                 AND l.installation_id = (SELECT f.installation_id
                   FROM session_links f WHERE f.session_id = s.id
@@ -327,6 +329,18 @@ export function createPostgresSlackUninstallPurge(db: Database) {
   };
 
   return {
+    /** Bookings past their 14th business day that are neither done nor cancelled. */
+    async overdue(now: Date, limit = BOOKINGS_PER_RUN) {
+      return rowsOf<{ installationId: string; dueAt: Date }>(
+        await db.execute(sql`
+          SELECT installation_id AS "installationId", due_at AS "dueAt"
+          FROM slack_uninstall_purges
+          WHERE cancelled_at IS NULL AND finished_at IS NULL
+            AND due_at < ${now.toISOString()}::timestamptz
+          ORDER BY due_at LIMIT ${limit}`),
+      );
+    },
+
     async run(
       now: Date,
       onFailure: (error: unknown) => void,
