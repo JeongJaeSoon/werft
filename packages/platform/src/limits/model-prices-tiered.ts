@@ -26,126 +26,17 @@
  * the bill.
  */
 
-import { z } from "zod";
+import {
+  base,
+  cards,
+  ge,
+  gt,
+  type TieredCard,
+  type TieredRates,
+  tieredCardsSchema,
+} from "./model-prices-tiered-shape.ts";
 
-const usdPerMtok = z.number().finite().nonnegative();
-const listedUsdPerMtok = z.number().finite().positive();
-const https = z.url({ protocol: /^https$/ });
-
-const ratesSchema = z.strictObject({
-  input: listedUsdPerMtok,
-  output: listedUsdPerMtok,
-  cacheRead: usdPerMtok.optional(),
-  cacheWrite: usdPerMtok.optional(),
-  cacheWriteLong: usdPerMtok.optional(),
-});
-
-/** USD per million tokens; a part left out has no rate on the page. */
-export type TieredRates = z.infer<typeof ratesSchema>;
-
-const tierSchema = ratesSchema.extend({
-  boundary: z.number().int().positive(),
-  /** The tier starts at `boundary` itself, not one token past it. */
-  inclusive: z.boolean(),
-});
-
-const PARTS = [
-  "input",
-  "output",
-  "cacheRead",
-  "cacheWrite",
-  "cacheWriteLong",
-] as const;
-
-const cardSchema = z
-  .strictObject({
-    source: z.array(https).min(1),
-    boundarySource: https.optional(),
-    checked: z.iso.date(),
-    until: z.iso.date().optional(),
-    /** A record of how the rates were read; nothing shows it. */
-    note: z.string().min(1).optional(),
-    base: ratesSchema,
-    tiers: z.array(tierSchema).min(1),
-  })
-  .refine(
-    ({ base, tiers }) =>
-      tiers.every((tier, at) => {
-        const before = at === 0 ? undefined : tiers[at - 1];
-        const shorter = before ?? base;
-        return (
-          (before === undefined || tier.boundary > before.boundary) &&
-          PARTS.every(
-            (part) =>
-              shorter[part] === undefined ||
-              tier[part] === undefined ||
-              tier[part] >= shorter[part],
-          )
-        );
-      }),
-    { message: "tiers out of order, or one cheaper than the one before it" },
-  );
-
-export const tieredCardsSchema = z.record(z.string().min(1), cardSchema);
-const cardsSchema = tieredCardsSchema;
-
-export type TieredCard = z.infer<typeof cardSchema>;
-type Tier = z.infer<typeof tierSchema>;
-
-/** Input, output, then cache read, cache write and long-lived cache write. */
-type Parts = [
-  input: number,
-  output: number,
-  cacheRead?: number,
-  cacheWrite?: number,
-  cacheWriteLong?: number,
-];
-
-function ratesOf([
-  input,
-  output,
-  cacheRead,
-  cacheWrite,
-  cacheWriteLong,
-]: Parts): TieredRates {
-  return {
-    input,
-    output,
-    ...(cacheRead === undefined ? {} : { cacheRead }),
-    ...(cacheWrite === undefined ? {} : { cacheWrite }),
-    ...(cacheWriteLong === undefined ? {} : { cacheWriteLong }),
-  };
-}
-
-const base = (...parts: Parts): TieredRates => ratesOf(parts);
-const gt = (boundary: number, ...parts: Parts): Tier => ({
-  ...ratesOf(parts),
-  boundary,
-  inclusive: false,
-});
-const ge = (boundary: number, ...parts: Parts): Tier => ({
-  ...ratesOf(parts),
-  boundary,
-  inclusive: true,
-});
-
-const CHECKED = "2026-12-16";
-
-type Shared = Pick<TieredCard, "source"> &
-  Partial<Pick<TieredCard, "boundarySource" | "until" | "note">>;
-
-/** Cards read from the same pages, each a base and its tiers, shortest first. */
-function cards(
-  shared: Shared,
-  byName: Readonly<Record<string, [TieredRates, ...Tier[]]>>,
-): Record<string, TieredCard> {
-  return Object.fromEntries(
-    Object.entries(byName).map(([name, [rates, ...tiers]]) => [
-      name,
-      { ...shared, checked: CHECKED, base: rates, tiers },
-    ]),
-  );
-}
+export { type TieredCard, type TieredRates, tieredCardsSchema };
 
 const ANTHROPIC = "https://platform.claude.com/docs/en/about-claude/pricing";
 const AI_STUDIO = "https://aistudio.google.com/docs/pricing";
@@ -187,7 +78,7 @@ const VERTEX = "https://cloud.google.com/vertex-ai/generative-ai/pricing";
  * In-Region route, which the page prices at 1.1x the Global one.
  */
 export const TIERED_CARDS: Readonly<Record<string, TieredCard>> =
-  cardsSchema.parse({
+  tieredCardsSchema.parse({
     ...cards(
       { source: [BEDROCK], boundarySource: ANTHROPIC },
       {
@@ -1261,7 +1152,7 @@ function utcToday(): string {
 
 /** The lookups over a table of cards; the module's own are over TIERED_CARDS. */
 export function tieredPrices(table: Readonly<Record<string, TieredCard>>) {
-  const parsed = cardsSchema.parse(table);
+  const parsed = tieredCardsSchema.parse(table);
   const live = (model: string, today: string) => {
     const card = Object.hasOwn(parsed, model) ? parsed[model] : undefined;
     return card?.until !== undefined && today > card.until ? undefined : card;
