@@ -113,7 +113,7 @@ export {
   unlinkedReceipt,
 } from "./receipt-writes.ts";
 export { lastWorkspaceMcpCalls } from "./recent-mcp-calls.ts";
-export { startFreshOffered } from "./recovery-control.ts";
+export { closeSessionRow, startFreshOffered } from "./recovery-control.ts";
 export { approvalPlaceOf, requesterOfPlace } from "./request-places.ts";
 export {
   holdIncompatibleBeforeLaunch,

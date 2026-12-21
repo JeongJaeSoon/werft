@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { addBusinessDays } from "./slack-uninstall-deadline.ts";
+import { addBusinessDays } from "./uninstall-deadline.ts";
 
 const friday = new Date("2026-12-04T18:00:00.000Z");
 

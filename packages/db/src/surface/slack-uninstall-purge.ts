@@ -6,9 +6,11 @@ import {
   dropBufferedInputs,
 } from "../conversations/index.ts";
 import type { Database } from "../queries.ts";
-import { lockSessionForControl } from "../sessions/control-locks.ts";
-import { INSTALLATION_STORAGE_SCOPE } from "../sessions/input-limits.ts";
-import { closeSessionRow } from "../sessions/recovery-control.ts";
+import {
+  closeSessionRow,
+  INSTALLATION_STORAGE_SCOPE,
+  lockSessionForControl,
+} from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 
 const BOOKINGS_PER_RUN = 20;

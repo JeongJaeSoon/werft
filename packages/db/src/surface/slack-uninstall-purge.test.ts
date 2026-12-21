@@ -10,8 +10,8 @@ import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import {
   addBusinessDays,
-  SLACK_UNINSTALL_DUE_BUSINESS_DAYS,
-  SLACK_UNINSTALL_PURGE_BUSINESS_DAYS,
+  UNINSTALL_DUE_BUSINESS_DAYS,
+  UNINSTALL_PURGE_BUSINESS_DAYS,
 } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
@@ -65,10 +65,10 @@ describe("booking the delete after an uninstall", () => {
     const [booking] = await bookings();
     if (!booking) throw new Error("nothing was booked");
     expect(booking.dueAt).toEqual(
-      addBusinessDays(booking.revokedAt, SLACK_UNINSTALL_DUE_BUSINESS_DAYS),
+      addBusinessDays(booking.revokedAt, UNINSTALL_DUE_BUSINESS_DAYS),
     );
     expect(booking.purgeAfter).toEqual(
-      addBusinessDays(booking.revokedAt, SLACK_UNINSTALL_PURGE_BUSINESS_DAYS),
+      addBusinessDays(booking.revokedAt, UNINSTALL_PURGE_BUSINESS_DAYS),
     );
     expect(booking.cancelledAt).toBeNull();
   });

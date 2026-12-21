@@ -1,7 +1,7 @@
 import {
   addBusinessDays,
-  SLACK_UNINSTALL_DUE_BUSINESS_DAYS,
-  SLACK_UNINSTALL_PURGE_BUSINESS_DAYS,
+  UNINSTALL_DUE_BUSINESS_DAYS,
+  UNINSTALL_PURGE_BUSINESS_DAYS,
 } from "@werft-ai/platform";
 import { and, eq, isNull } from "drizzle-orm";
 import { DB_NOW } from "../db-clock.ts";
@@ -33,11 +33,8 @@ export async function bookSlackUninstallPurge(
       installationId,
       revokedAt,
       bookedByUserId,
-      purgeAfter: addBusinessDays(
-        revokedAt,
-        SLACK_UNINSTALL_PURGE_BUSINESS_DAYS,
-      ),
-      dueAt: addBusinessDays(revokedAt, SLACK_UNINSTALL_DUE_BUSINESS_DAYS),
+      purgeAfter: addBusinessDays(revokedAt, UNINSTALL_PURGE_BUSINESS_DAYS),
+      dueAt: addBusinessDays(revokedAt, UNINSTALL_DUE_BUSINESS_DAYS),
     })
     .onConflictDoNothing();
 }
