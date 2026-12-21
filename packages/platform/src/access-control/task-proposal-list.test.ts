@@ -6,7 +6,6 @@ import {
   scopesForRole,
   type TaskProposalId,
 } from "@werft-ai/contracts";
-import { testCaller } from "@werft-ai/testkit/callers";
 import type {
   OpenTaskProposal,
   TaskProposalStore,
@@ -32,6 +31,21 @@ const person = (id: string): Caller =>
     },
     { kind: "web" },
     crypto.randomUUID(),
+  );
+
+/** A stored API key acts with its creator's user id. */
+const keyMadeBy = (creatorId: string): Caller =>
+  callerFor(
+    {
+      kind: "api_key",
+      id: crypto.randomUUID(),
+      owner_id: WORKSPACE,
+      workspace_id: WORKSPACE,
+      scopes: [...scopesForRole("admin")],
+    },
+    { kind: "api" },
+    crypto.randomUUID(),
+    { creatorId },
   );
 
 /** Allows conversation.view of SEEN alone, keeping what it was asked. */
@@ -215,13 +229,13 @@ describe("open task proposals, as the list shows them", () => {
     ]);
   });
 
-  test("a key is refused before anything is read", async () => {
+  test("a key is refused before anything is read, whoever made it", async () => {
     const { authorization, asked } = policy();
     const { proposals, asked: read } = store([row(SEEN)]);
     const service = createTaskProposalListService({ authorization, proposals });
 
     const refused = await service
-      .list(testCaller(WORKSPACE) as Caller, { limit: 10 })
+      .list(keyMadeBy(MEMBER), { limit: 10 })
       .then(
         () => null,
         (error: unknown) => error,
@@ -266,16 +280,13 @@ describe("skipping an open task proposal", () => {
     expect(refused).toMatchObject({ code: "NOT_FOUND" });
   });
 
-  test("a key is refused before anything is written", async () => {
+  test("a key is refused before anything is written, whoever made it", async () => {
     const { authorization } = policy();
     const { proposals, asked: written } = store([]);
     const service = createTaskProposalListService({ authorization, proposals });
 
     const refused = await service
-      .skip(
-        testCaller(WORKSPACE) as Caller,
-        crypto.randomUUID() as TaskProposalId,
-      )
+      .skip(keyMadeBy(MEMBER), crypto.randomUUID() as TaskProposalId)
       .then(
         () => null,
         (error: unknown) => error,
