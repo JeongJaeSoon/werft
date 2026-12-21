@@ -15,7 +15,9 @@ describe("an audit read request", () => {
     ]) {
       expect(parse({ justification_category }).success).toBe(true);
     }
-    expect(parse({ justification_category: "curiosity" }).success).toBe(false);
+    for (const justification_category of ["curiosity", "", "  "]) {
+      expect(parse({ justification_category }).success).toBe(false);
+    }
   });
 
   test("trims the reference, keeps 1 to 200 characters and reads a blank one as left out", () => {
