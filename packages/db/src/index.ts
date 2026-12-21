@@ -61,6 +61,8 @@ import {
   emergencyStopBindingOf,
   emergencyStopHolds,
 } from "./surface/emergency-stop-hold.ts";
+import { sessionAudienceCount } from "./access-control/session-shares.ts";
+import { sessionAgentStopOf } from "./agents/agent-emergency-stop.ts";
 import { slackSessionThreadNotices } from "./surface/model-cut-notices.ts";
 import { slackSessionCleanupNotices } from "./surface/session-cleanup-notice.ts";
 import { slackSessionCloseParticipation } from "./surface/session-close-participation.ts";
@@ -404,10 +406,15 @@ export const createPostgresSessionReader = (
       if (!session) return session;
       // A stop refuses start_fresh whatever the session's state says.
       const held = await emergencyStopHolds(db, session.id);
+      const stop = await sessionAgentStopOf(db, session.id);
       return {
         ...session,
         emergency_stop_binding_id: await emergencyStopBindingOf(db, session.id),
         emergency_stopped: held,
+        // Who stopped it is a person's to read, as the agent's own read keeps.
+        agent_emergency_stop:
+          stop && viewer?.apiKeyId ? { ...stop, stopped_by: null } : stop,
+        audience_count: await sessionAudienceCount(db, session.id),
         ...(held && session.start_fresh_available !== undefined
           ? { start_fresh_available: false }
           : {}),

@@ -263,6 +263,37 @@ export function sessionRelationIs(
   }
 }
 
+/**
+ * How many live members read the session by sessionVisibleTo's own rule: its
+ * creator, the people or teams it is shared with, and for `workspace` every
+ * member, or only those inside a managed agent. Each person once. Null where
+ * a Slack channel's membership decides (a private channel) or the session is
+ * in no workspace: neither is a count of members.
+ */
+export async function sessionAudienceCount(
+  db: Database,
+  sessionId: string,
+): Promise<number | null> {
+  if (!UUID.test(sessionId)) return null;
+  const scope = sql`coalesce((SELECT ${sessionShares.scope} FROM ${sessionShares} WHERE ${sessionShares.sessionId} = ${sessions.id}), 'workspace')`;
+  const reader = sql`aud_u.id`;
+  // Qualified by hand: users, memberships and the share tables are read again
+  // inside insideAgent and the scope.
+  const result = await db.execute(sql`
+    SELECT CASE WHEN ${sessions}.workspace_id IS NULL OR ${behindPrivateChannel} THEN NULL ELSE (
+      SELECT count(DISTINCT aud_u.id)::int FROM ${users} aud_u
+      JOIN ${memberships} aud_m ON aud_m.user_id = aud_u.id AND aud_m.workspace_id = ${sessions}.workspace_id AND aud_m.disabled_at IS NULL
+      WHERE aud_u.disabled_at IS NULL AND (
+        aud_u.id = ${sessions}.created_by_user_id
+        OR (${scope} = 'people' AND aud_u.id IN (SELECT aud_st.user_id FROM ${sessionShareTargets} aud_st WHERE aud_st.session_id = ${sessions}.id))
+        OR (${scope} = 'team' AND aud_u.id IN (SELECT aud_mm.user_id FROM ${sessionShareTargets} aud_st JOIN member_teams aud_mt ON aud_mt.id = aud_st.team_id AND aud_mt.archived_at IS NULL JOIN member_team_members aud_mm ON aud_mm.team_id = aud_mt.id AND aud_mm.removed_at IS NULL WHERE aud_st.session_id = ${sessions}.id))
+        OR (${scope} = 'workspace' AND (NOT ${managedAgentSession} OR EXISTS (SELECT 1 FROM ${agentReleases} aud_ar WHERE aud_ar.id = ${sessions}.agent_release_id AND ${insideAgent(db, sql`${sessions}.workspace_id`, reader, sql`aud_ar.agent_id`)})))
+      )
+    ) END AS count
+    FROM ${sessions} WHERE ${sessions.id} = ${sessionId}`);
+  return rowsOf<{ count: number | null }>(result)[0]?.count ?? null;
+}
+
 const sameSet = (a: readonly string[], b: readonly string[]) =>
   a.length === b.length && a.every((value) => b.includes(value));
 
