@@ -1,6 +1,6 @@
 {
-  "id": "8bc53f5c-7756-4c9c-87b2-c4730e928032",
-  "prevId": "04766acd-8331-4e0f-b1ed-40f60dca611f",
+  "id": "04f4090f-5425-41bf-808a-c4c7053f2012",
+  "prevId": "8bc53f5c-7756-4c9c-87b2-c4730e928032",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -29332,7 +29332,7 @@
         },
         "slack_outbox_kind_check": {
           "name": "slack_outbox_kind_check",
-          "value": "\"slack_outbox\".\"kind\" IN ('instruction', 'reply', 'notice', 'failure_notice', 'input_notice', 'welcome', 'action_notice', 'model_notice', 'input_mirror', 'channel_notice', 'progress', 'reaction', 'conversation_reply', 'emergency_stop_notice', 'approval_dm', 'task_proposal', 'routine_notice', 'channel_introduction', 'publish_notice', 'channel_scope_notice', 'agent_admin_dm')"
+          "value": "\"slack_outbox\".\"kind\" IN ('instruction', 'reply', 'notice', 'failure_notice', 'input_notice', 'welcome', 'action_notice', 'model_notice', 'input_mirror', 'channel_notice', 'progress', 'reaction', 'conversation_reply', 'emergency_stop_notice', 'approval_dm', 'task_proposal', 'routine_notice', 'channel_introduction', 'publish_notice', 'channel_scope_notice', 'agent_admin_dm', 'publish_dm')"
         },
         "slack_outbox_conversation_reply_check": {
           "name": "slack_outbox_conversation_reply_check",
@@ -29348,7 +29348,7 @@
         },
         "slack_outbox_channel_check": {
           "name": "slack_outbox_channel_check",
-          "value": "\"slack_outbox\".\"channel_id\" !~ '^[UW]' OR \"slack_outbox\".\"kind\" IN ('model_notice', 'approval_dm', 'agent_admin_dm')"
+          "value": "\"slack_outbox\".\"channel_id\" !~ '^[UW]' OR \"slack_outbox\".\"kind\" IN ('model_notice', 'approval_dm', 'agent_admin_dm', 'publish_dm')"
         },
         "slack_outbox_user_check": {
           "name": "slack_outbox_user_check",

@@ -93,6 +93,10 @@ import type {
  * `sessionId`, see there). No request waits behind it, so it goes while that
  * person is still the agent's admin and nothing more. Keyed once per agent,
  * person and run of lowered launches (`isolationLoweredDmKey`).
+ * `publish_dm`: the card telling the person who first published an agent that
+ * it is published, in their direct message with the agent (`channelId` is
+ * their Slack user id, `threadTs` ""), with no session. Keyed once per agent
+ * (`publishDmKey`). Ends with the AI line.
  */
 export const SURFACE_OUTBOX_KIND_VALUES = [
   "instruction",
@@ -116,6 +120,7 @@ export const SURFACE_OUTBOX_KIND_VALUES = [
   "publish_notice",
   "channel_scope_notice",
   "agent_admin_dm",
+  "publish_dm",
 ] as const;
 export type SurfaceOutboxKind = (typeof SURFACE_OUTBOX_KIND_VALUES)[number];
 
@@ -152,6 +157,7 @@ export const SURFACE_OUTBOX_KIND_TABLE = {
   publish_notice: { send: "direct", aiLabelled: true, look: "answer" },
   channel_scope_notice: { send: "direct", aiLabelled: true, look: "notice" },
   agent_admin_dm: { send: "notify", aiLabelled: false, look: "notice" },
+  publish_dm: { send: "direct", aiLabelled: true, look: "answer" },
 } as const satisfies SurfaceOutboxKindTable;
 
 /** Every kind's row of the table; a kind missing any column does not compile. */

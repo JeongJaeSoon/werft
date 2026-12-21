@@ -1320,11 +1320,11 @@ export const slackOutbox = pgTable(
       sql`${table.status} IN ('pending', 'sending', 'sent', 'failed', 'uncertain', 'voided_by_delete')`,
     ),
     // slackOutboxChannelRefused: no row names a Slack user as its channel
-    // but an approval wait's and an agent admin's direct message (and a model
-    // notice's, which fails at send).
+    // but an approval wait's, an agent admin's and a publisher's direct
+    // message (and a model notice's, which fails at send).
     check(
       "slack_outbox_channel_check",
-      sql`${table.channelId} !~ '^[UW]' OR ${table.kind} IN ('model_notice', 'approval_dm', 'agent_admin_dm')`,
+      sql`${table.channelId} !~ '^[UW]' OR ${table.kind} IN ('model_notice', 'approval_dm', 'agent_admin_dm', 'publish_dm')`,
     ),
     check(
       "slack_outbox_user_check",
