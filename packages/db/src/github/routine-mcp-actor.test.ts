@@ -787,7 +787,19 @@ describe("which turn of a session reads only", () => {
     await ends(1);
     // Between turns: the engine answers for the turn that ended.
     expect(await readsOnlyAt(attemptId)).toBe(true);
-    // An attempt that ran no turn of its own carries on the session's last.
+    // An attempt that ran no turn of its own carries on the session's last,
+    // not another session's later turn.
+    const other = await newPartitionedSession(db, "other");
+    await db.insert(turns).values({
+      sessionId: other.sessionId,
+      sequence: 5,
+      message: "turn 5",
+      status: "running",
+      attemptId: crypto.randomUUID(),
+      startedAt: new Date(),
+      requesterKind: "user",
+      requesterId: await person(),
+    });
     expect(await readsOnlyAt(crypto.randomUUID())).toBe(true);
     await runningTurn(attemptId, { kind: "agent", id: world.agentId }, 2);
     expect(await readsOnlyAt(attemptId)).toBe(true);
