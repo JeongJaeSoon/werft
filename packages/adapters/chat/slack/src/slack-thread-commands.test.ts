@@ -162,7 +162,11 @@ describe("continueOnMention", () => {
 
   test("the redrawn notice says why the turn was cut off, keeps the AI line, and links the console where there is one", async () => {
     for (const [connectUrl, link] of [
-      [`${CONSOLE}/connect`, { linkUrl: `${CONSOLE}/sessions/session` }],
+      // Only the console's origin goes into the link, no userinfo or path.
+      [
+        "https://ops@werft.example/connect",
+        { linkUrl: `${CONSOLE}/sessions/session` },
+      ],
       ["", {}],
     ] as const) {
       const { seen, done } = await bareMention({ connectUrl });
