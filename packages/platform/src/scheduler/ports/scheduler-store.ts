@@ -602,7 +602,8 @@ export interface SchedulerStore {
   /**
    * Up to `limit` sessions in line whose plan is missing or was made for
    * other inputs than `installed` and the agent's level now, longest in line
-   * first.
+   * first. A plan that holds is also listed when `installed` has a standard
+   * runtime: a hold an earlier rule wrote, which the current rule would not.
    */
   sessionsToPlan(input: {
     installed: InstalledIsolation;

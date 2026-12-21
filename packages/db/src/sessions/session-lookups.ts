@@ -1,5 +1,5 @@
-import type { OriginRef } from "@werft-ai/contracts";
-import { and, desc, eq, max, sql } from "drizzle-orm";
+import { CUT_OFF_TURN_REASONS, type OriginRef } from "@werft-ai/contracts";
+import { and, desc, eq, max, ne, sql } from "drizzle-orm";
 import { encodeEventCursor } from "../cursors.ts";
 import type { Database } from "../queries.ts";
 import {
@@ -7,6 +7,7 @@ import {
   idempotencyKeys,
   receipts,
   sessionEventArchives,
+  sessions,
   turns,
 } from "../schema.ts";
 import { CREATE_SESSION, SESSIONS_RESOURCE } from "./postgres-unit-of-work.ts";
@@ -85,4 +86,43 @@ export async function turnOfOrigin(
     )
     .limit(1);
   return row ?? null;
+}
+
+/**
+ * The last turn of `sessionId` when it was cut off, as `last_turn_cut_off`
+ * reads it (one cancelled before it ran is not the last), and the session is
+ * active; null otherwise. Stopped, paused or closed work is resumed by
+ * nothing that reads this.
+ */
+export async function lastCutOffTurn(
+  db: Database,
+  sessionId: string,
+): Promise<{ sequence: number; reason: string } | null> {
+  const [last] = await db
+    .select({
+      sequence: turns.sequence,
+      status: turns.status,
+      reason: turns.terminalReason,
+      admission: sessions.admissionState,
+    })
+    .from(turns)
+    .innerJoin(sessions, eq(sessions.id, turns.sessionId))
+    .where(
+      and(
+        eq(turns.sessionId, sessionId.toLowerCase()),
+        ne(turns.status, "cancelled"),
+      ),
+    )
+    .orderBy(desc(turns.sequence))
+    .limit(1);
+  if (
+    last === undefined ||
+    last.admission !== "active" ||
+    last.status !== "failed" ||
+    last.reason === null ||
+    !(CUT_OFF_TURN_REASONS as readonly string[]).includes(last.reason)
+  ) {
+    return null;
+  }
+  return { sequence: last.sequence, reason: last.reason };
 }

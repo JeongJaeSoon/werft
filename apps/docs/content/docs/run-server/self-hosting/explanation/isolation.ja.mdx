@@ -84,6 +84,11 @@ engine は non-dumpable ではないため、ツールコマンドが engine の
 
 `reduced` と `standard` は、どのインストールでも選べます。ランタイムが用意されていない `highest` への変更だけが、`400` と `details.reason_code` `isolation_level_unavailable` で拒否されます。Kubernetes のインストールでは、`highest` は `worker.vm.runtimeClassName` を設定したインストールにだけあり（api は `EXECUTION_K8S_WORKER_VM_RUNTIME_CLASS` として読みます）、`standard` のランタイムは `worker.runtimeClassName` です（api は `EXECUTION_K8S_WORKER_RUNTIME_CLASS` として読みます）。標準ランタイムが用意されていないインストール、つまり Kubernetes で `worker.runtimeClassName` が空のインストールと Docker Compose のインストールでも `standard` を選んでおくことができ、worker はノードまたは Docker デーモンの既定ランタイムで起動します。Docker Compose には RuntimeClass がないため、どちらも用意されていないものとして扱います。Kubernetes（Helm chart）のインストールではこの値を直接入れられません。`api.extraEnv`、`scheduler.extraEnv`、`config.limits` のどれかに `EXECUTION_BACKEND`、`EXECUTION_K8S_WORKER_RUNTIME_CLASS`、`EXECUTION_K8S_WORKER_VM_RUNTIME_CLASS` を書くと、chart はレンダリングを拒否します。レベルは `worker.runtimeClassName` と `worker.vm.runtimeClassName` で決めます。エージェントがすでに持つレベルを送る要求は `highest` でも拒否されないため、インストールから `highest` がなくなった後も、そのレベルのエージェントはほかの項目をそのまま保存できます。
 
+<a id="에이전트의-docker-정책" />
+### エージェントの Docker ポリシー
+
+エージェントごとに `docker_policy` があり、値は `repository` と `blocked` の 2 つです。既定は `repository` で、すでにあるエージェントもすべて `repository` です。`repository` は、エージェントに紐づくリポジトリのファイルが Docker を有効にしたときだけ有効になる、という意味です。`blocked` は管理者が意図して止めた状態で、リポジトリのファイルより常に優先されます。この値だけで Docker が有効になることはありません。変更は `PATCH /v1/agents/{id}` の `docker_policy` で行います（エージェント管理者とワークスペース管理者のみ。API キーは拒否されます）。release は作られないため、release id と `activation_revision` は変わりません。変更は `update_agent` receipt に `docker_policy` と `docker_policy_before` として残り、すでにある値を再送しても receipt は残りません。この 2 つ以外の値は `400` です。worker の起動時にこの値を読む処理はまだないため、現時点ではどの値でも動作は変わりません。
+
 <a id="단일-서버-설치의-한계" />
 ### 単一サーバー構成の限界
 
@@ -219,7 +224,7 @@ claim 済みコンテナが stale の場合、scheduler は直ちに破棄せず
 1. 最初の pass が `worker_launches.drain_requested_at` を DB 時計で記録します。以降その worker は新しい turn を受けず、進行中 turn を最後まで実行し後続入力は `queued` のまま残ります。
 2. 実行中 turn（`running`・`needs_input`）があるか初回入力前の起動処理（workspace 準備・checkpoint 復元）中であればコンテナを維持し、`draining`（`draining_count`、ログ `Claimed execution draining before its replacement`）へ計上します。
 3. turn 完了（checkpoint finalize 完了）後、次の pass が teardown します。SIGTERM を受けた worker は idle drain で解放し、`queued` 入力は新 launch が checkpoint から引き継ぎます。
-4. セキュリティ事由で drain 期限を超過した場合は作業中でも強制 teardown します。進行中 turn は `failed`（`worker_gone`）で中断しますがセッションは残り最終 checkpoint から再開でき、`drainsOverdue`（`drain_overdue_count`）と警告 `Drain deadline passed with the worker still busy; replacing anyway` を残します。
+4. セキュリティ事由で drain 期限を超過した場合は実行中でも強制 teardown します。進行中 turn は `failed`（`worker_gone`）で中断しますがセッションは残り最終 checkpoint から再開でき、`drainsOverdue`（`drain_overdue_count`）と警告 `Drain deadline passed with the worker still busy; replacing anyway` を残します。
 
 | 理由（`reasons`） | 発生条件 | drain 期限 |
 | --- | --- | --- |
@@ -284,7 +289,7 @@ Kubernetes 設置の worker は、セキュリティレベルによって別の 
 
 - **低め**: runtime 名を載せないため、ノードの既定 runtime で起動します。コンテナ隔離と NetworkPolicy だけが適用されます。既定 runtime を runc 以外に変えてあるクラスターでは runc ではありません。
 - **標準**: `worker.runtimeClassName` に書いた gVisor の RuntimeClass で動きます。プログラムとノードカーネルの間にユーザー空間カーネルが入ります。この値を書いていない設置はノードの既定 runtime で動きます。
-- **最高**: `worker.vm.runtimeClassName` に書いた RuntimeClass（Kata Containers）で動きます。Pod ごとに VM 一つと専用カーネルが付きます。設置にこの値がないのにエージェントが最高の場合、そのセッションは worker を起動せず、値が設定されるまで待機に残ります（`Session held: the installation lacks the runtime its agent needs` の警告が一度だけ残ります）。このセッションは待機中として数えないため、後ろのセッションや turn 終了時の slot 返還を妨げません。低いレベルで黙って起動することはありません。
+- **最高**: `worker.vm.runtimeClassName` に書いた RuntimeClass（Kata Containers）で動きます。Pod ごとに VM 一つと専用カーネルが付きます。設置にこの値がないのにエージェントが最高の場合、`worker.runtimeClassName` に gVisor を書いてある設置では、そのセッションを標準レベルの runtime で起動します。エージェントのレベルは最高のままで、セッション画面に一行が残り、そのエージェントの管理者に Slack の DM が届きます（エージェントのアプリを設置した Slack チームにアカウントを連携している管理者のみ）。どちらの値もない場合は、そのセッションは worker を起動せず、値が設定されるまで待機に残ります（`Session held: the installation lacks the runtime its agent needs` の警告が一度だけ残ります）。このセッションは待機中として数えないため、後ろのセッションや turn 終了時の slot 返還を妨げません。
 
 セキュリティレベルは worker に適用されます。会話ランタイムの Pod にはコマンドを実行するツールがなく、エージェントのレベルに関係なく標準の runtime（gVisor）で動きます。最高レベルの runtime では起動しません。`worker.runtimeClassName` を空にした設置では、この Pod もノードの既定 runtime で動きます。
 

@@ -25,7 +25,8 @@ export const ENV_RESERVED_PREFIXES = [
   "DYLD_",
 ] as const;
 
-/** Run code, bypass the egress proxy or change which TLS roots are trusted. */
+/** Run code, bypass the egress proxy, change which TLS roots are trusted or
+ * move where libpq connects. */
 export const ENV_RESERVED_NAMES = [
   "PATH",
   "HOME",
@@ -46,6 +47,11 @@ export const ENV_RESERVED_NAMES = [
   "REQUESTS_CA_BUNDLE",
   "PYTHONPATH",
   "PYTHONSTARTUP",
+  "PGHOST",
+  "PGHOSTADDR",
+  "PGSERVICE",
+  "PGSERVICEFILE",
+  "PGSYSCONFDIR",
 ] as const;
 
 export const ENV_NAME_PROBLEM_VALUES = ["invalid", "reserved"] as const;

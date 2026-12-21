@@ -8,6 +8,7 @@ import {
 import * as schema from "@werft-ai/db";
 import {
   CommitNoticeSender,
+  createPostgresAgentBudgetStore,
   createPostgresAgentIdentityStore,
   createPostgresAgentStore,
   createPostgresBotTalkFacts,
@@ -47,7 +48,6 @@ import {
   createPostgresSlackInboundEventStore,
   createPostgresSlackOutboxStore,
   createPostgresSurfaceBindingStore,
-  createPostgresTeamStore,
   createPostgresTurnInterrupts,
   type Database,
   dropUnopenedSessionLink,
@@ -127,6 +127,7 @@ import {
   slackOriginWording,
   slackWerftNoticeEphemeral,
 } from "../wiring/chat-slack.ts";
+import { agentRepositoriesOn } from "../wiring/github-agent-context.ts";
 import {
   type InstallationConfigSource,
   installationConfigOf,
@@ -155,6 +156,10 @@ import {
   slackChannelIntroductionStep,
   slackChannelIntroductions,
 } from "./channel-introductions.ts";
+import {
+  slackChannelKindCheck,
+  slackChannelKindCheckStep,
+} from "./channel-kind-check.ts";
 import { slackFollowUpStep, slackFollowUpWakes } from "./follow-up-wakes.ts";
 import {
   slackPublishNoticeStep,
@@ -443,6 +448,7 @@ export function slackSessionHandler(deps: {
         getSlackAppSettings(db, workspaceId, agentId),
     },
     sessionLinks: createPostgresSessionLinkStore(db),
+    outbox: createPostgresSlackOutboxStore(db),
     conversations: createPostgresConversationStore(db),
     buffer: createPostgresJudgmentBufferStore(db),
     boundReplies: createPostgresBoundReplyStore(db),
@@ -656,6 +662,7 @@ export function slackConversationTasks(deps: {
       conversations: createPostgresConversationStore(db),
     }),
     store: createPostgresConversationTasks(db, deps.secretKey),
+    repositoriesOf: agentRepositoriesOn(db, deps.catalog),
     // The receive path's own notice for a DM from an unlinked person: the
     // same once key, so a thread told it already is not told again.
     async tellLinkInDm(
@@ -731,17 +738,17 @@ export function slackRoutineRuns(deps: {
       bindings: createPostgresSurfaceBindingStore(db),
       places: createPostgresJudgmentBufferStore(db),
       apps: createPostgresSlackAppStore(db, deps.secretKey),
-      members: channelMembers,
       thread: routineRunThreads({
         threads,
         work: createPostgresBoundReplyStore(db),
         sessions: store,
         authorization,
       }),
-      budgets: createPostgresTeamStore(db),
+      budgets: createPostgresAgentBudgetStore(db),
     }),
     notice: createPostgresRoutineRunNotices(db, deps.outbox),
     serverDown: createPostgresRoutineRunDownLines(db, deps.outbox),
+    members: channelMembers,
     pausedMissed: createPostgresRoutinePausedLines(db, deps.outbox),
     turns: createPostgresRoutineRunTurns(db, deps.secretKey),
     threads,
@@ -1079,6 +1086,18 @@ export async function main(
           ...send,
           logger,
         })({ limit: settings.batchSize }),
+      logger,
+    );
+    // Before the outbox, so a line a changed channel writes goes out now.
+    await slackChannelKindCheckStep(
+      slackChannelKindCheck({
+        db,
+        secretKey,
+        config,
+        apiUrl: slackApiUrlFrom(environment),
+        ...send,
+        logger,
+      }),
       logger,
     );
     // A routines' step that fails is logged and leaves the answers their pass.

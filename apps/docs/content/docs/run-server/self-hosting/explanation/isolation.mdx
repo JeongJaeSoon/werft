@@ -78,6 +78,10 @@ engine은 non-dumpable이 아니어서, 도구 명령이 engine 메모리(모델
 
 `reduced`와 `standard`는 어느 설치에서나 고를 수 있다. 설치에 런타임이 준비되지 않은 `highest`로 바꾸는 요청만 `400`과 `details.reason_code` `isolation_level_unavailable`로 거절한다. Kubernetes 설치에서 `highest`는 `worker.vm.runtimeClassName`을 채운 설치에만 있고(api가 `EXECUTION_K8S_WORKER_VM_RUNTIME_CLASS`로 읽는다), `standard`의 런타임은 `worker.runtimeClassName`이다(api가 `EXECUTION_K8S_WORKER_RUNTIME_CLASS`로 읽는다). 표준 런타임이 준비되지 않은 설치, 곧 Kubernetes에서 `worker.runtimeClassName`이 빈 설치와 Docker Compose 설치에서도 `standard`를 골라 둘 수 있고, worker는 노드나 Docker 데몬의 기본 런타임으로 뜬다. Docker Compose 설치에는 RuntimeClass가 없으므로 둘 다 준비되지 않은 것으로 본다. Kubernetes(Helm chart) 설치에서는 이 값을 직접 넣을 수 없다. `api.extraEnv`, `scheduler.extraEnv`, `config.limits` 어디에든 `EXECUTION_BACKEND`, `EXECUTION_K8S_WORKER_RUNTIME_CLASS`, `EXECUTION_K8S_WORKER_VM_RUNTIME_CLASS`를 적으면 chart가 렌더를 거절한다. 수준은 `worker.runtimeClassName`과 `worker.vm.runtimeClassName`으로 정한다. 에이전트가 이미 가진 수준을 다시 보내는 요청은 `highest`여도 거절하지 않으므로, 설치에서 `highest`가 빠진 뒤에도 그 수준의 에이전트는 다른 칸을 그대로 저장한다.
 
+### 에이전트의 Docker 정책
+
+에이전트마다 `docker_policy`가 있고 값은 `repository`와 `blocked` 둘이다. 기본은 `repository`이며 이미 있던 에이전트도 모두 `repository`다. `repository`는 에이전트에 붙은 저장소의 파일이 Docker를 켜면 켜진다는 뜻이고, `blocked`는 관리자가 일부러 막았다는 뜻으로 저장소의 파일보다 늘 앞선다. 이 값으로 Docker를 켤 수는 없다. `PATCH /v1/agents/{id}`의 `docker_policy`로 바꾸고(에이전트 관리자와 워크스페이스 관리자만, API 키는 거절), release를 만들지 않으므로 release id와 `activation_revision`은 그대로다. 바꾼 값은 `update_agent` receipt에 `docker_policy`와 `docker_policy_before`로 남고, 같은 값을 다시 보내면 receipt를 남기지 않는다. `repository`와 `blocked` 밖의 값은 `400`이다. 이 값을 worker를 띄울 때 읽는 일은 아직 없으므로 지금은 어떤 값이어도 동작이 바뀌지 않는다.
+
 ### 단일 서버 설치의 한계
 
 Compose로 띄운 단일 서버 설치에서 scheduler는 root로 돌며 호스트의 Docker socket을 마운트한다. Docker socket을 쥔 프로세스는 daemon 호스트의 root와 같으므로, scheduler가 뚫리면 호스트 root를 내주는 것과 같다. socket의 그룹 id는 daemon마다 달라 scheduler를 일반 사용자로 낮춰도 이 경계는 좁혀지지 않는다. worker 컨테이너에는 Docker socket이 없어서, worker가 뚫려도 이 길로는 호스트에 닿지 못한다. 호스트 단독으로는 격리 경계가 이 정도뿐이라는 점이 단일 서버 설치의 한계다. 여러 조직이 같이 쓰거나 호스트에서 다른 일이 함께 도는 등 더 강한 격리가 필요한 설치는 Kubernetes backend를 쓴다.
@@ -202,7 +206,7 @@ claim된 컨테이너가 stale이면 scheduler는 바로 부수지 않고 아래
 1. 첫 pass가 `worker_launches.drain_requested_at`을 DB 시계로 기록한다. 이후 그 worker는 새 turn을 받지 않으며, 진행 중 turn은 끝까지 돌고 후속 입력은 `queued`로 남는다.
 2. 실행 중 turn(`running`·`needs_input`)이 있거나 첫 입력 전 기동(workspace 준비·checkpoint 복원) 중이면 컨테이너를 유지하고 `draining`(`draining_count`, 로그 `Claimed execution draining before its replacement`)에 올린다.
 3. turn이 끝나면(checkpoint finalize 완료) 다음 pass가 teardown한다. SIGTERM을 받은 worker는 idle drain으로 release하고, `queued` 입력은 새 launch가 checkpoint에서 이어 간다.
-4. 보안 사유에 해당해 drain 기한이 넘으면 작업 중이어도 강제 teardown한다. 진행 중 turn은 `failed`(`worker_gone`)로 끊기지만 세션은 남고 마지막 checkpoint에서 이어 갈 수 있으며, `drainsOverdue`(`drain_overdue_count`)와 경고 `Drain deadline passed with the worker still busy; replacing anyway`가 남는다.
+4. 보안 사유에 해당해 drain 기한이 넘으면 실행 중이어도 강제 teardown한다. 진행 중 turn은 `failed`(`worker_gone`)로 끊기지만 세션은 남고 마지막 checkpoint에서 이어 갈 수 있으며, `drainsOverdue`(`drain_overdue_count`)와 경고 `Drain deadline passed with the worker still busy; replacing anyway`가 남는다.
 
 | 사유(`reasons`) | 발생 조건 | drain 기한 |
 | --- | --- | --- |
@@ -263,7 +267,7 @@ Kubernetes 설치의 worker는 보안 수준에 따라 다른 runtime에서 돈�
 
 - **낮춤**: runtime 이름을 싣지 않아 노드의 기본 runtime으로 뜬다. 컨테이너 격리와 NetworkPolicy만 적용된다. 기본 runtime을 runc가 아닌 것으로 바꿔 둔 클러스터에서는 runc가 아니다.
 - **표준**: `worker.runtimeClassName`에 적은 gVisor RuntimeClass에서 돈다. 프로그램과 노드 커널 사이에 사용자 공간 커널이 들어간다. 이 값을 적지 않은 설치는 노드의 기본 runtime으로 돈다.
-- **최고**: `worker.vm.runtimeClassName`에 적은 RuntimeClass(Kata Containers)에서 돈다. Pod마다 VM 하나와 자체 커널이 따른다. 설치에 이 값이 없는데 에이전트가 최고면, 그 세션은 worker를 띄우지 않고 줄에 남아 값이 채워질 때까지 기다린다(한 번만 `Session held: the installation lacks the runtime its agent needs` 경고가 남는다). 이 세션은 기다리는 세션으로 세지 않아 뒤에 선 세션과 turn 끝의 slot 반환을 막지 않는다. 낮은 수준으로 조용히 띄우지 않는다.
+- **최고**: `worker.vm.runtimeClassName`에 적은 RuntimeClass(Kata Containers)에서 돈다. Pod마다 VM 하나와 자체 커널이 따른다. 설치에 이 값이 없는데 에이전트가 최고면, `worker.runtimeClassName`에 gVisor를 적어 둔 설치에서는 그 세션을 표준 수준의 runtime으로 띄운다. 에이전트의 수준은 최고로 남고, 세션 화면에 한 줄이 남으며, 그 에이전트의 관리자에게 Slack DM이 간다(에이전트 앱이 설치된 Slack 팀에 계정을 이은 관리자만). 두 값이 모두 없으면 그 세션은 worker를 띄우지 않고 줄에 남아 값이 채워질 때까지 기다린다(한 번만 `Session held: the installation lacks the runtime its agent needs` 경고가 남는다). 이 세션은 기다리는 세션으로 세지 않아 뒤에 선 세션과 turn 끝의 slot 반환을 막지 않는다.
 
 보안 수준은 worker에 적용된다. 대화 런타임 Pod는 명령을 돌리는 도구가 없고, 에이전트의 수준과 무관하게 표준 runtime(gVisor)으로 돈다. 최고 수준의 runtime으로는 띄우지 않는다. `worker.runtimeClassName`을 비운 설치에서는 이 Pod도 노드의 기본 runtime으로 돈다.
 

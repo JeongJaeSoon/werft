@@ -27,9 +27,10 @@ const bindingIds: Record<string, string> = {};
 const sessionIds: Record<string, string[]> = { C1: [], C2: [] };
 
 // C1 was bound as public and is private now; C2 is still public.
+let c1Kind: "private_channel" | "public_channel" = "private_channel";
 const slack: PrivateChannelSlack = {
   kindOf: async (place) => ({
-    kind: place.channelId === "C1" ? "private_channel" : "public_channel",
+    kind: place.channelId === "C1" ? c1Kind : "public_channel",
   }),
   memberIds: async () => ({ memberIds: [] }),
 };
@@ -199,6 +200,7 @@ describe("private-channel-sessions apply receipts", () => {
       outcome: "moved",
       sessions_moved: 2,
       bindings_changed: 1,
+      channels_told: 0,
       bindings: [
         { agent_id: agentId, channel_id: "C1", binding: "now_private" },
       ],
@@ -254,6 +256,36 @@ describe("private-channel-sessions apply receipts", () => {
       bindings: [],
     });
     expect(await receiptRows()).toEqual(before);
+  });
+
+  test("a channel an apply finds public is told once and counted", async () => {
+    await db.insert(schema.slackApps).values({
+      id: randomUUID(),
+      workspaceId,
+      kind: "agent",
+      agentId,
+      state: "created",
+      appId: `A${installationId.slice(0, 8)}`,
+      clientId: `1.${installationId.slice(0, 8)}`,
+      redirectUrl: "https://example.invalid/slack/callback",
+      eventsState: "verified",
+      eventsUrl: "https://example.invalid/slack/events",
+    });
+    c1Kind = "public_channel";
+    const { exit, out } = await run();
+    expect(exit).toBe(PRIVATE_CHANNEL_SESSIONS_EXIT.ok);
+    expect(JSON.parse(out[0] as string)).toMatchObject({
+      outcome: "moved",
+      sessions_moved: 2,
+      channels_told: 1,
+    });
+    const lines = await client.query<{ kind: string; channel_id: string }>(
+      "SELECT kind, channel_id FROM slack_outbox WHERE workspace_id = $1",
+      [workspaceId],
+    );
+    expect(lines.rows).toEqual([
+      { kind: "channel_scope_notice", channel_id: "C1" },
+    ]);
   });
 });
 

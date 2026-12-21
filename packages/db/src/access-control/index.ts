@@ -36,10 +36,15 @@ export {
 } from "./agent-identities.ts";
 export { holdsRight, lockAgentKeyIssue, lockedRole } from "./api-keys.ts";
 export {
+  agentAdminDmHolds,
+  approvalDmRecipientHolds,
   approvalWaitRecipientHolds,
   userLocale,
 } from "./approval-wait-recipients.ts";
-export { authzDecisionsAuditSource } from "./authz-decisions.ts";
+export {
+  authzDecisionsAuditSource,
+  recordDecisionIn,
+} from "./authz-decisions.ts";
 export {
   lockUnboundRefs,
   recordUnboundRefusal,

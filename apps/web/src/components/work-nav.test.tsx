@@ -357,8 +357,8 @@ describe("the work side's rows", () => {
   });
 
   for (const [items, more, shown, name] of [
-    [2, false, "2", "수신함 답변 대기 2개"],
-    [100, true, "100+", "수신함 답변 대기 100개 이상"],
+    [2, false, "2", "수신함 할 일 2개"],
+    [100, true, "100+", "수신함 할 일 100개 이상"],
   ] as const) {
     test(`the inbox's badge: ${shown}`, async () => {
       renderAt("/dm", {

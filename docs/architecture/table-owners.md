@@ -218,6 +218,7 @@
 | `edited_sources` | `surface` | Wache |
 | `session_links` | `surface` | Wache |
 | `slack_apps` | `surface` | Wache |
+| `slack_channel_kind_checks` | `surface` | Wache. 매일 채널 종류 확인이 채널마다 마지막으로 본 시각. 가장 오래 안 본 채널부터 돌게 한다 |
 | `slack_channel_lifecycle` | `surface` | Wache. Slack 채널 연결의 상태. 지금은 access-control이 쓴다 |
 | `slack_channel_member_cache` | `surface` | Wache |
 | `slack_config_tokens` | `surface` | Wache |

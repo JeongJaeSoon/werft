@@ -31,7 +31,7 @@ import {
   mcpServerIdSchema,
 } from "./card.ts";
 import { agentGitHubInputSchema } from "./github-policy.ts";
-import { securityLevelSchema } from "./isolation.ts";
+import { dockerPolicySchema, securityLevelSchema } from "./isolation.ts";
 import {
   agentReleaseSchema,
   releaseLabelSchema,
@@ -158,6 +158,8 @@ export const agentSchema = z
     packages_enabled: z.boolean(),
     /** The fence the agent's workers run inside; PATCH changes it, no release is made. */
     security_level: securityLevelSchema,
+    /** `repository` follows the attached repository's file; `blocked` always wins. PATCH changes it, no release is made. A reader of an older api, which sends none, sees `repository`. */
+    docker_policy: dockerPolicySchema.default("repository"),
     /** One-to-one conversations, on the web and in Slack DMs; applies at once. */
     dm_enabled: z.boolean(),
     /**
@@ -610,6 +612,8 @@ export const updateAgentRequestSchema = z
     packages_enabled: z.boolean().optional(),
     /** Row only, no release. `highest` is refused where the installation has no runtime for it (`isolation_level_unavailable`) unless it is the agent's own; `standard` is always accepted. */
     security_level: securityLevelSchema.optional(),
+    /** Row only, no release. `blocked` stops Docker for the agent whatever its repository's file says. */
+    docker_policy: dockerPolicySchema.optional(),
     card: agentCardRequestSchema.optional(),
     /** Absent: the connection the agent's draft names, else the one it runs on. */
     connection_id: z.string().min(1).max(128).optional(),

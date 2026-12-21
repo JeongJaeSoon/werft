@@ -11,6 +11,9 @@ export const slackMessageSchema = z.object({
   user: z.string().min(1),
   text: z.string().default(""),
   subtype: z.string().optional(),
+  // Only whether they are there is read.
+  files: z.unknown().optional(),
+  attachments: z.unknown().optional(),
   bot_id: z.string().optional(),
   channel_type: z.string().optional(),
 });

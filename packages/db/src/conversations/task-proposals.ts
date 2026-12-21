@@ -17,7 +17,7 @@ import {
   type TaskProposalStore,
 } from "@werft-ai/platform";
 import { type SQL, sql } from "drizzle-orm";
-import { insideAgent } from "../access-control/index.ts";
+import { insideAgent, recordDecisionIn } from "../access-control/index.ts";
 import { UUID } from "../control-shared.ts";
 import {
   decodeCreatedAtCursor,
@@ -428,6 +428,24 @@ export function createPostgresTaskProposalStore(
       );
       return rows.length > 0;
     },
+
+    reopen: (input) =>
+      db.transaction(async (tx) => {
+        const rows = rowsOf(
+          await tx.execute(sql`
+            UPDATE task_proposals
+            SET state = 'open', started_by_user_id = NULL, started_at = NULL,
+              start_reply_ts = NULL
+            WHERE id = ${input.proposalId}::uuid
+              AND agent_id = ${input.agentId}::uuid AND state = 'started'
+              AND started_by_user_id = ${input.starter}::uuid
+              AND started_session_id IS NULL
+            RETURNING id`),
+        );
+        if (rows.length === 0) return false;
+        await recordDecisionIn(tx, input.denial);
+        return true;
+      }),
 
     async recordSession(input) {
       const rows = rowsOf(
