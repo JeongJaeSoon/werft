@@ -12,7 +12,7 @@ outcome: "worker 노드 설정이 맞는지 판정하고 egress proxy를 우회�
 ## worker 노드 점검 [#node-check]
 
 - **IMDS hop limit이 `1`(EC2)**: `2` 이상이면 Pod가 노드의 메타데이터에서 노드 IAM 자격 증명을 받을 수 있다. IMDSv1이 열려 있으면 hop limit이 막지 못하므로 `HttpTokens`가 `required`인지도 본다. 아래 첫 두 명령에서 모든 노드가 `required`와 `1`이면 정상이다.
-- **설치·업그레이드 뒤 격리 확인 Job**: Job이 `169.254.169.254`에 닿는지 시험하고, 닿으면 노드의 IMDS 설정이 빠진 것으로 판정한다.
+- **설치·업그레이드 뒤 격리 확인 Job**: Job이 `169.254.169.254`에 닿는지 시험하고, 메타데이터가 답하면 노드의 IMDS 설정이 빠진 것으로 판정한다.
 - **worker 전용 노드 풀**: `worker.nodeSelector`와 `worker.tolerations`를 채우고 그 풀에 taint를 건다. 아래 셋째 명령에 taint가 보이고, 넷째 명령에 worker와 DaemonSet Pod만 보이면 정상이다.
 - **worker 노드에 node-local-dns가 없다**: 노드마다 DNS를 받아 주는 주소가 있으면 NetworkPolicy가 그 길을 막지 못할 수 있다. 아래 다섯째 명령에 worker 노드에서 도는 Pod가 없으면 정상이다.
 
@@ -58,4 +58,4 @@ fields @timestamp, srcaddr, srcids.instance, query_name, query_type
 | limit 100
 ```
 
-클러스터 DNS를 거친 질의는 CoreDNS의 주소로 남으므로, flow log에서 worker 주소의 `53` 포트 연결도 본다. egress proxy가 받은 연결은 `kubectl -n werft logs deploy/werft-egress-proxy`의 `Egress allowed`와 `Egress denied` 줄에 남는다.
+클러스터 DNS를 거친 질의는 CoreDNS의 주소로 남으므로, flow log에서 worker 주소의 `53` 포트 연결도 본다. egress proxy가 받은 연결은 `kubectl -n werft logs -l app.kubernetes.io/component=egress-proxy --prefix --tail=-1 --since=24h`의 `Egress allowed`와 `Egress denied` 줄에 남는다.

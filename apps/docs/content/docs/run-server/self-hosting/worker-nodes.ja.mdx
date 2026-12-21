@@ -12,7 +12,7 @@ outcome: "worker ノードの設定を判定し、egress proxy を迂回した�
 ## worker ノードの点検 [#node-check]
 
 - **IMDS の hop limit が `1`（EC2）**: `2` 以上だと Pod がノードのメタデータからノードの IAM 認証情報を取得できます。IMDSv1 は hop limit では止められないため、`HttpTokens` が `required` かも確認します。下の最初の二つのコマンドで、すべてのノードが `required` と `1` なら正常です。
-- **インストール・アップグレード後の隔離確認 Job**: Job が `169.254.169.254` に届くかを試し、届けばノードの IMDS 設定が抜けていると判定します。
+- **インストール・アップグレード後の隔離確認 Job**: Job が `169.254.169.254` に届くかを試し、メタデータが応答すればノードの IMDS 設定が抜けていると判定します。
 - **worker 専用のノードプール**: `worker.nodeSelector` と `worker.tolerations` を指定し、そのプールに taint を付けます。下の三番目のコマンドに taint が表示され、四番目のコマンドに worker と DaemonSet の Pod だけが表示されれば正常です。
 - **worker ノードに node-local-dns がない**: ノードごとに DNS を受けるアドレスがあると、NetworkPolicy がその経路を塞げないことがあります。下の五番目のコマンドで、worker ノード上で動く Pod がなければ正常です。
 
@@ -58,4 +58,4 @@ fields @timestamp, srcaddr, srcids.instance, query_name, query_type
 | limit 100
 ```
 
-クラスタ DNS を経由した問い合わせは CoreDNS のアドレスで残るため、flow log で worker アドレスから `53` 番ポートへの接続も確認します。egress proxy が受けた接続は `kubectl -n werft logs deploy/werft-egress-proxy` の `Egress allowed` と `Egress denied` の行に残ります。
+クラスタ DNS を経由した問い合わせは CoreDNS のアドレスで残るため、flow log で worker アドレスから `53` 番ポートへの接続も確認します。egress proxy が受けた接続は `kubectl -n werft logs -l app.kubernetes.io/component=egress-proxy --prefix --tail=-1 --since=24h` の `Egress allowed` と `Egress denied` の行に残ります。

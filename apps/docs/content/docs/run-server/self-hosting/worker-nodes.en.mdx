@@ -12,7 +12,7 @@ This page follows the isolation check and node check of the [Kubernetes install]
 ## Worker node check [#node-check]
 
 - **The IMDS hop limit is `1` (EC2)**: at `2` or higher, a Pod can get the node's IAM credentials from the node metadata. The hop limit does not stop IMDSv1, so also check that `HttpTokens` is `required`. It is fine when the first two commands below show `required` and `1` for every node.
-- **Isolation check Job after install and upgrade**: the Job tests whether it reaches `169.254.169.254`, and if it does, judges the node's IMDS setting as missing.
+- **Isolation check Job after install and upgrade**: the Job tests whether it reaches `169.254.169.254`, and if the metadata answers, judges the node's IMDS setting as missing.
 - **A node pool only for workers**: fill in `worker.nodeSelector` and `worker.tolerations` and taint that pool. It is fine when the third command below shows the taint and the fourth shows only worker and DaemonSet Pods.
 - **No node-local-dns on worker nodes**: when every node has an address that answers DNS, NetworkPolicy may not block that path. It is fine when the fifth command below shows no Pod running on a worker node.
 
@@ -58,4 +58,4 @@ fields @timestamp, srcaddr, srcids.instance, query_name, query_type
 | limit 100
 ```
 
-A query that went through cluster DNS is recorded with the CoreDNS address, so also check the flow log for connections from worker addresses to port `53`. Connections the egress proxy received are in the `Egress allowed` and `Egress denied` lines of `kubectl -n werft logs deploy/werft-egress-proxy`.
+A query that went through cluster DNS is recorded with the CoreDNS address, so also check the flow log for connections from worker addresses to port `53`. Connections the egress proxy received are in the `Egress allowed` and `Egress denied` lines of `kubectl -n werft logs -l app.kubernetes.io/component=egress-proxy --prefix --tail=-1 --since=24h`.
