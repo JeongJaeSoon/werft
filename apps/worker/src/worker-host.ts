@@ -44,6 +44,7 @@ import { LEASE_SAFETY_MARGIN_MS } from "./config.ts";
 import { createConsoleLogger, type WorkerLogger } from "./console-logger.ts";
 import { EventPublisher } from "./event-publisher.ts";
 import { Heartbeat } from "./heartbeat.ts";
+import { agentsMdPreface } from "./instruction-files.ts";
 import {
   droppedInputLine,
   harvestsTurn,
@@ -1441,6 +1442,7 @@ export class WorkerHost {
         this.startup.memoryDirectory === undefined
           ? undefined
           : this.options.memory?.folderNotice(),
+        agentsMdPreface(input.preface),
       ].filter((line) => line !== undefined);
       await this.deliver(
         run,

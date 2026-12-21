@@ -854,3 +854,22 @@ describe("the agent's memory folder through the worker host", () => {
     }
   });
 });
+
+describe("a turn's preface", () => {
+  test("the agent's changed instructions go ahead of the turn's own input, after the other lines, and only for that turn", async () => {
+    const { gateway, worker, seen } = setup({
+      agentMemory: true,
+      folderNotice: () => "The index is long.",
+    });
+    gateway.enqueue("one", { preface: { agents_md: "Be thorough." } });
+    gateway.enqueue("two", { preface: { agents_md: null } });
+    gateway.enqueue("three");
+    await worker.runLoop();
+
+    expect(seen.filter((line) => line.startsWith("input "))).toEqual([
+      "input The index is long.\n\nYour instructions as this agent changed. These replace the ones you were given before:\n\nBe thorough.\n\none",
+      "input The index is long.\n\nYour instructions as this agent were removed. Disregard the ones you were given before.\n\ntwo",
+      "input The index is long.\n\nthree",
+    ]);
+  });
+});
