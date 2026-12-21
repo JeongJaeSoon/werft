@@ -1,0 +1,229 @@
+import { describe, expect, test } from "bun:test";
+import {
+  type AuthorizationDecision,
+  type AuthorizationRequest,
+  type ConversationId,
+  scopesForRole,
+  type TaskProposalId,
+} from "@werft-ai/contracts";
+import { testCaller } from "@werft-ai/testkit/callers";
+import type {
+  OpenTaskProposal,
+  TaskProposalStore,
+} from "../conversations/ports/task-proposal-store.ts";
+import { type AuthorizationPolicy, type Caller, callerFor } from "./policy.ts";
+import { SessionServiceError } from "./service-errors.ts";
+import { createTaskProposalListService } from "./task-proposal-list.ts";
+
+const WORKSPACE = crypto.randomUUID();
+const AGENT = crypto.randomUUID();
+const MEMBER = crypto.randomUUID();
+const SEEN = crypto.randomUUID() as ConversationId;
+const UNSEEN = crypto.randomUUID() as ConversationId;
+
+const person = (id: string): Caller =>
+  callerFor(
+    {
+      kind: "user",
+      id,
+      workspace_id: WORKSPACE,
+      role: "member",
+      scopes: [...scopesForRole("member")],
+    },
+    { kind: "web" },
+    crypto.randomUUID(),
+  );
+
+/** Allows conversation.view of SEEN alone, keeping what it was asked. */
+function policy() {
+  const asked: { request: AuthorizationRequest; record: unknown }[] = [];
+  const authorization: AuthorizationPolicy = {
+    authorize: async (
+      request: AuthorizationRequest,
+      options?: { record?: unknown },
+    ) => {
+      asked.push({ request, record: options?.record });
+      return (request.action === "conversation.view" &&
+      request.resource.id === SEEN
+        ? { outcome: "allow", reason_code: "ok", effective_scopes: [] }
+        : {
+            outcome: "deny",
+            reason_code: "not_found",
+            effective_scopes: [],
+          }) as unknown as AuthorizationDecision;
+    },
+  } as AuthorizationPolicy;
+  return { authorization, asked };
+}
+
+const OPENED = new Date("2026-11-24T00:00:09.000Z");
+const EXPIRES = new Date("2026-11-25T00:00:09.000Z");
+
+function row(
+  conversationId: ConversationId,
+  proposalId = crypto.randomUUID() as TaskProposalId,
+): OpenTaskProposal {
+  return {
+    proposalId,
+    agentId: AGENT,
+    agentName: "Release helper",
+    conversationId,
+    openedAt: OPENED,
+    expiresAt: EXPIRES,
+    draft: {
+      goal: "Bump the lodash fix\nand open a pull request",
+      doneWhen: "A pull request is open",
+      repository: null,
+    },
+    words: "Shall I bump lodash?",
+    reason: "An advisory names the version",
+    repositoryReads: [
+      {
+        kind: "pull_request",
+        repository: "acme/web",
+        path: null,
+        number: 7,
+        commit: null,
+        read_at: "2026-11-24T00:00:05.000Z",
+      },
+    ],
+    thread: {
+      teamId: "T0LIST",
+      channelId: "C0LIST",
+      threadTs: "1700000001.000100",
+    },
+  };
+}
+
+function store(items: OpenTaskProposal[], nextCursor: string | null = null) {
+  const asked: unknown[] = [];
+  const proposals: Pick<TaskProposalStore, "openPage"> = {
+    async openPage(input) {
+      asked.push(input);
+      return { items, nextCursor };
+    },
+  };
+  return { proposals, asked };
+}
+
+describe("open task proposals, as the list shows them", () => {
+  test("a proposal of a conversation the reader may view shows all it says", async () => {
+    const seen = row(SEEN);
+    const { authorization } = policy();
+    const { proposals, asked } = store([seen], "next");
+    const service = createTaskProposalListService({ authorization, proposals });
+
+    expect(
+      await service.list(person(MEMBER), { cursor: "here", limit: 10 }),
+    ).toEqual({
+      items: [
+        {
+          id: seen.proposalId,
+          agent_id: AGENT,
+          agent_name: "Release helper",
+          opened_at: "2026-11-24T00:00:09.000Z",
+          expires_at: "2026-11-25T00:00:09.000Z",
+          title: "Bump the lodash fix",
+          goal: "Bump the lodash fix\nand open a pull request",
+          done_when: "A pull request is open",
+          words: "Shall I bump lodash?",
+          reason: "An advisory names the version",
+          repository_reads: [
+            {
+              kind: "pull_request",
+              repository: "acme/web",
+              path: null,
+              number: 7,
+              commit: null,
+              read_at: "2026-11-24T00:00:05.000Z",
+            },
+          ],
+          slack_thread: {
+            team_id: "T0LIST",
+            channel_id: "C0LIST",
+            thread_ts: "1700000001.000100",
+            url: "https://slack.com/archives/C0LIST/p1700000001000100",
+          },
+          withheld: false,
+        },
+      ],
+      next_cursor: "next",
+    });
+    expect(asked).toEqual([
+      { workspaceId: WORKSPACE, userId: MEMBER, cursor: "here", limit: 10 },
+    ]);
+  });
+
+  test("a proposal of a conversation the reader may not view keeps its agent and times alone, withheld", async () => {
+    const unseen = row(UNSEEN);
+    const { authorization } = policy();
+    const { proposals } = store([unseen]);
+    const service = createTaskProposalListService({ authorization, proposals });
+
+    expect(await service.list(person(MEMBER), { limit: 10 })).toEqual({
+      items: [
+        {
+          id: unseen.proposalId,
+          agent_id: AGENT,
+          agent_name: "Release helper",
+          opened_at: "2026-11-24T00:00:09.000Z",
+          expires_at: "2026-11-25T00:00:09.000Z",
+          title: null,
+          goal: null,
+          done_when: null,
+          words: null,
+          reason: null,
+          repository_reads: null,
+          slack_thread: null,
+          withheld: true,
+        },
+      ],
+      next_cursor: null,
+    });
+  });
+
+  test("each conversation is judged once, on conversation.view, recording nothing", async () => {
+    const { authorization, asked } = policy();
+    const { proposals } = store([row(SEEN), row(UNSEEN), row(SEEN)]);
+    const service = createTaskProposalListService({ authorization, proposals });
+
+    const page = await service.list(person(MEMBER), { limit: 10 });
+
+    expect(page.items.map((item) => item.withheld)).toEqual([
+      false,
+      true,
+      false,
+    ]);
+    expect(
+      asked.map(({ request, record }) => [
+        request.action,
+        request.resource.kind,
+        request.resource.id,
+        record,
+      ]),
+    ).toEqual([
+      ["conversation.view", "conversation", SEEN, false],
+      ["conversation.view", "conversation", UNSEEN, false],
+    ]);
+  });
+
+  test("a key is refused before anything is read", async () => {
+    const { authorization, asked } = policy();
+    const { proposals, asked: read } = store([row(SEEN)]);
+    const service = createTaskProposalListService({ authorization, proposals });
+
+    const refused = await service
+      .list(testCaller(WORKSPACE) as Caller, { limit: 10 })
+      .then(
+        () => null,
+        (error: unknown) => error,
+      );
+    expect(refused).toBeInstanceOf(SessionServiceError);
+    expect(refused).toMatchObject({
+      code: "FORBIDDEN",
+      details: { reason_code: "role" },
+    });
+    expect(read).toEqual([]);
+    expect(asked).toEqual([]);
+  });
+});

@@ -17,8 +17,8 @@ import { requesterSlackKindOf } from "./workspace-mcp-egress.ts";
  * What a memory harvest reads of the turn that ends it: how the turn was
  * judged and what it came from, the attempt it was handed to, whether that
  * attempt was handed the folder and whether its session has handed a later
- * turn out, and its session's workspace, agent and variables. Null when the
- * session has no such turn.
+ * turn out, and its session's workspace and agent. Null when the session has
+ * no such turn.
  */
 export async function memoryTurnOf(
   db: Database,
@@ -37,7 +37,6 @@ export async function memoryTurnOf(
           AND later.sequence > ${turns.sequence}
           AND later.started_at IS NOT NULL)`,
       sources: turns.sources,
-      envStart: sessions.envStart,
     })
     .from(turns)
     .innerJoin(sessions, eq(sessions.id, turns.sessionId))

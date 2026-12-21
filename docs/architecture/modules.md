@@ -14,6 +14,12 @@
 | Kiel | 세션을 격리해 돌리고, 제어하고, 한도·권한을 강제하고, 끊겨도 되살리는 실행 기반 |
 | Wache | 늘 켜져 있는 층. 듣기(Slack intake), 판단(attention loop, 대화 runtime), 말하기(outbox), 세션 띄우기(spawn_task)를 맡고, 앞으로 들어올 loop와 둘러보기도 여기에 둔다 |
 
+## import 방향
+
+Kiel은 Wache를 import하지 않습니다. Wache는 Kiel을 쓸 수 있습니다. Kiel과 Wache가 같이 써야 하는 것은 Kiel이나 그 아래 공용 폴더에 둡니다.
+
+`tests/architecture.test.ts`의 L1 시험은 `contracts`, `platform`, `db`, route 층(`apps/control-host/src/api/routes`)의 도메인 폴더와 `apps/worker`에서 이 방향을 검사합니다. 도메인의 층은 아래 도메인 폴더 표의 모듈 칸으로 정하고, `apps/worker`는 패키지 전체를 Kiel로 봅니다. 곁 모듈, 걸침, 공용 폴더, 도메인 폴더 밖의 파일과 시험 파일은 보지 않고, `apps/worker`가 아닌 Kiel 패키지도 검사하지 않습니다. 이 범위 안에 남은 Kiel → Wache import는 `tests/architecture.baseline.ts`의 `kielToWacheImports`에 있으며, 이 목록은 줄기만 합니다.
+
 ## 곁 모듈
 
 곁 모듈은 층이 아니고, 여러 층이 씁니다.
@@ -134,3 +140,5 @@ Werft는 제품 전체의 이름이고, 바깥에 내놓는 유일한 이름입�
 | `api-connections` | workspace에 등록한 HTTP API 연결(주소, 키 칸)과 워크스페이스·에이전트 두 단계의 키, 에이전트마다 켠 연결을 다룬다. 키 값은 `secret_values`에 봉한다 |
 
 이름이 `skill-`, `skills.`, `extension-bundle`, `workspace-mcp`, `agent-workspace-mcp`, `agent-mcp`, `werft-mcp`로 시작하는 파일은 세 코드 층에서 `extensions` 아래, 그 이름의 폴더에만 둡니다(port는 `extensions/ports`). 실행 중 MCP 호출을 중계하는 파일(이름이 `mcp-egress`로 끝남)은 Kiel 몫이라 예외이고, platform에서는 `workers/mcp-egress`(port는 `workers/ports`)에 모읍니다.
+
+control-host의 두 파일은 route 층(`apps/control-host/src/api/routes/`)에 있습니다. `extensions/builtin/werft-mcp.ts`는 내장 werft MCP 서버의 부품 목록을 만들고, 서버는 `apps/control-host/src/api/server.ts`가 조립합니다. `extensions/mcp/workspace-mcp.ts`는 workspace MCP의 서버 주소 검사와 바깥 연결 정책을 담고, route는 `extensions/mcp/workspace-mcp-servers.ts`가 등록합니다.

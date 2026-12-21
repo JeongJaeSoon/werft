@@ -135,6 +135,10 @@ describe("POST /v1/agents/{id}/routines, with the real stores and policy", () =>
       github: createPostgresAgentGitHubStore(db),
       workspaceMcp: createPostgresAgentWorkspaceMcpStore(db),
       threads: { find: async () => "found" },
+      members: {
+        answerMembership: async () => "member",
+        cachedMembership: async () => "member",
+      },
     });
     app = createApiApp({
       // The cookie signs the admin in; the policy reads the person from the

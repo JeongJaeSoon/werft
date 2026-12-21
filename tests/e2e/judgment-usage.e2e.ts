@@ -1,12 +1,12 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
-import { FAKE_DECISIONS_USAGE } from "../../packages/testkit/src/fake-anthropic.ts";
+import { FAKE_DECISIONS_USAGE } from "../../packages/testkit/src/fakes/anthropic.ts";
 import { docker, serviceContainer } from "../conformance/docker.ts";
 import { Api, e2eOwnerCookie, e2eStack, poll, scripted } from "./client.ts";
 
 /**
  * One achievement judgment on the stack's fake Decisions API
- * (packages/testkit/src/fake-anthropic.ts, the `fake-decisions` connection of
+ * (packages/testkit/src/fakes/anthropic.ts, the `fake-decisions` connection of
  * tests/fixtures/settings/fake-model.json): the egress proxy opens the call
  * in the judgment's exchange ledger before it goes upstream, and the usage
  * the fake answered is what the ledger charges.

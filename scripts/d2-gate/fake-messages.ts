@@ -1,17 +1,17 @@
-import { startFakeAnthropicServer } from "../../packages/testkit/src/fake-anthropic.ts";
+import { startFakeAnthropicServer } from "../../packages/testkit/src/fakes/anthropic.ts";
 import {
   type GateRequest,
   replyFor,
-} from "../../packages/testkit/src/scripted-messages.ts";
+} from "../../packages/testkit/src/fakes/scripted-messages.ts";
 
 export {
   planOf,
   SPEC_MARKER,
-} from "../../packages/testkit/src/scripted-messages.ts";
+} from "../../packages/testkit/src/fakes/scripted-messages.ts";
 
 /**
  * The D2 gate's Messages API: the scripted fake of
- * packages/testkit/src/scripted-messages.ts, which the compose stack's
+ * packages/testkit/src/fakes/scripted-messages.ts, which the compose stack's
  * fake-messages also plays, served with the gate's control port.
  */
 

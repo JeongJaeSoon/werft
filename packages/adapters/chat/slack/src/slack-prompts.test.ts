@@ -336,19 +336,24 @@ describe("Slack prompt cards", () => {
     expect(typesOf(blocks)).toEqual([
       "section",
       "section",
+      "section",
       "container",
       "actions",
       "context",
     ]);
     expect(blocks[1]).toEqual({
       type: "section",
+      text: { type: "plain_text", text: "명령 실행", emoji: false },
+    });
+    expect(blocks[2]).toEqual({
+      type: "section",
       text: {
         type: "plain_text",
-        text: "명령 실행: Run the tests",
+        text: "까닭 · Run the tests",
         emoji: false,
       },
     });
-    const folded = blocks[2] as {
+    const folded = blocks[3] as {
       is_collapsible: boolean;
       default_collapsed: boolean;
       title: { type: string; text: string };
@@ -386,17 +391,18 @@ describe("Slack prompt cards", () => {
     expect(typesOf(blocks)).toEqual([
       "section",
       "section",
+      "section",
       "rich_text",
       "container",
       "actions",
       "context",
     ]);
-    expect(JSON.stringify(blocks[1])).toContain("파일 쓰기: README.md");
-    expect(preText(blocks[2])).toBe(
+    expect(JSON.stringify(blocks[2])).toContain("바뀌는 것 · README.md");
+    expect(preText(blocks[3])).toBe(
       "# werft-sandbox\n\nWerft의 GitHub 연동을 점검하기 위한 테스트 저장소입니다.\n…",
     );
     const raw = preText(
-      (blocks[3] as { child_blocks: unknown[] }).child_blocks[0],
+      (blocks[4] as { child_blocks: unknown[] }).child_blocks[0],
     );
     expect(raw).toBe(`content:\n${content}\nfile_path: README.md`);
     expect(raw).not.toContain("\\n");

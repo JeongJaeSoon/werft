@@ -30,6 +30,7 @@ import {
   sessionBudgetOf,
 } from "../limits/index.ts";
 import { budgetAccountAttention } from "./budget-account-attention.ts";
+import { egressAccessesAccess } from "./egress-access-read.ts";
 import { egressDenialsAccess } from "./egress-denial-read.ts";
 import { fleetCounts } from "./fleet.ts";
 import type {
@@ -181,6 +182,7 @@ export function sessionDetails(
       slack_channel: await startChannelOf(actor, slackPlace),
       ...pendingField(pending),
       ...(await egressDenialsAccess(authorization, actor, detail)),
+      ...(await egressAccessesAccess(authorization, actor, detail)),
       ...(await renameAccess(authorization, actor, sessionId)),
       ...(attached === undefined ? {} : { attached_repositories: attached }),
       attention:

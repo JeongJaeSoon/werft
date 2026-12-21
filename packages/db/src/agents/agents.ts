@@ -85,7 +85,7 @@ import {
 import { insertPrincipalReceipt } from "../sessions/index.ts";
 import { notDeleted } from "../soft-delete.ts";
 import { destroyAgentSlackAppSecrets } from "../surface/index.ts";
-import { agentSummaries } from "./agent-summaries.ts";
+import { agentSummaries, slackInstalledNow } from "./agent-summaries.ts";
 import { earlierInSecond, releaseLabel } from "./release-labels.ts";
 
 type AgentRow = typeof agents.$inferSelect;
@@ -169,6 +169,7 @@ export function agentOf(
     auto_model_migration: false,
     packages_enabled: row.packagesEnabled,
     security_level: row.securityLevel as Agent["security_level"],
+    docker_policy: row.dockerPolicy as Agent["docker_policy"],
     dm_enabled: row.dmEnabled,
     model_migration_failure: null,
     ownerless,
@@ -452,6 +453,7 @@ export async function lockAgent(
       draftConnectionId: agents.draftConnectionId,
       packagesEnabled: agents.packagesEnabled,
       securityLevel: agents.securityLevel,
+      dockerPolicy: agents.dockerPolicy,
     })
     .from(agents)
     .where(
@@ -689,6 +691,7 @@ export function createPostgresAgentStore(db: Database): AgentStore {
           draft: sql<number>`(count(*) filter (where ${agents.status} <> 'archived' and ${agents.activeReleaseId} is null))::int`,
           inactive: sql<number>`(count(*) filter (where ${agents.status} = 'archived' or (${agents.status} <> 'active' and ${agents.activeReleaseId} is not null)))::int`,
           ownerless: sql<number>`(count(*) filter (where ${ownerlessNow(db)}))::int`,
+          slackInstalled: sql<number>`(count(*) filter (where ${agents.status} <> 'archived' and ${slackInstalledNow(db, workspaceId, agents.id)}))::int`,
         })
         .from(agents)
         .where(
@@ -705,6 +708,7 @@ export function createPostgresAgentStore(db: Database): AgentStore {
         draft: row?.draft ?? 0,
         inactive: row?.inactive ?? 0,
         ownerless: row?.ownerless ?? 0,
+        slack_installed: row?.slackInstalled ?? 0,
       };
     },
 
@@ -921,6 +925,23 @@ export function createPostgresAgentStore(db: Database): AgentStore {
             level = input.securityLevel;
           }
         }
+        let docker: string | null = null;
+        if (input.dockerPolicy !== undefined) {
+          const moved = await tx
+            .update(agents)
+            .set({ dockerPolicy: input.dockerPolicy, updatedAt: DB_NOW })
+            .where(
+              and(
+                eq(agents.id, agent.id),
+                sql`${agents.dockerPolicy} IS DISTINCT FROM ${input.dockerPolicy}`,
+              ),
+            )
+            .returning({ id: agents.id });
+          if (moved.length > 0) {
+            changed = true;
+            docker = input.dockerPolicy;
+          }
+        }
         if (input.card !== undefined) {
           const [latest] = await tx
             .select({ versionNo: max(agentVersions.versionNo) })
@@ -1003,10 +1024,16 @@ export function createPostgresAgentStore(db: Database): AgentStore {
             operation: "update_agent",
             workspaceId: input.workspaceId,
             agentId: agent.id,
-            ...(packages === null && level === null
+            ...(packages === null && level === null && docker === null
               ? {}
               : {
                   result: {
+                    ...(docker === null
+                      ? {}
+                      : {
+                          docker_policy: docker,
+                          docker_policy_before: agent.dockerPolicy,
+                        }),
                     ...(packages === null
                       ? {}
                       : {

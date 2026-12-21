@@ -364,6 +364,8 @@ const SLACK_NOTICE_MESSAGES_KO = {
     "'{name}' 정해진 시간 실행을 멈췄어요. 앞 회차가 한 회차 최대 토큰을 넘겨 멈춘 채 {count}번 건너뛰었어요. 웹 콘솔에서 다시 켤 수 있어요.",
   routinePausedThreadGone:
     "'{name}' 정해진 시간 실행을 멈췄어요. 만든 스레드를 찾을 수 없어 회차가 {count}번 이어서 돌지 못했어요. 웹 콘솔에서 다시 켤 수 있어요.",
+  routinePausedMakerUnseen:
+    "'{name}' 정해진 시간 실행을 멈췄어요. 만든 사람이 이 비공개 채널에 있는지 확인할 수 없었어요. 웹 콘솔에서 다시 켤 수 있어요.",
   routineRunInterrupted:
     "'{name}' 정해진 시간 실행의 이번 회차가 중간에 끊겼어요. 끊긴 턴에서 [이어서 하기]를 누르거나 작업을 닫아 주세요. 그때까지 다음 회차는 건너뛰어요.",
   routineRunTokenMax:
@@ -386,6 +388,9 @@ const SLACK_NOTICE_MESSAGES_KO = {
   mcpAskAlreadyChosen: "이 물음에는 이미 답했어요",
   mcpAskNotYours: "이 물음은 요청한 사람만 답할 수 있어요",
   mcpAskChanged: "이 버튼은 처리할 수 없어요. 다시 요청해 주세요",
+  // A channel that turned public, its `{count}` sessions now seen more widely.
+  channelNowPublic:
+    "이 채널이 공개로 바뀌어, 이 채널의 세션 {count}개를 이제 이 에이전트의 담당 팀과 관리자가 웹 콘솔에서 볼 수 있습니다.",
 } as const;
 
 export type SlackNoticeMessage = keyof typeof SLACK_NOTICE_MESSAGES_KO;
@@ -646,6 +651,8 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "定期実行「{name}」を停止しました。前の実行が1回あたりの最大トークンを超えて止まったまま、{count}回スキップしました。Webコンソールで再開できます。",
     routinePausedThreadGone:
       "定期実行「{name}」を停止しました。作成したスレッドが見つからず、{count}回続けて実行できませんでした。Webコンソールで再開できます。",
+    routinePausedMakerUnseen:
+      "定期実行「{name}」を停止しました。作成者がこの非公開チャンネルに参加していることを確認できませんでした。Webコンソールで再開できます。",
     routineRunInterrupted:
       "定期実行「{name}」の今回の実行が途中で途切れました。途切れたターンで［続きから進める］を押すか、作業を閉じてください。それまで次の実行はスキップします。",
     routineRunTokenMax:
@@ -665,6 +672,8 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     mcpAskAlreadyChosen: "この質問にはすでに答えています",
     mcpAskNotYours: "この質問には依頼した人だけが答えられます",
     mcpAskChanged: "このボタンは処理できません。もう一度依頼してください",
+    channelNowPublic:
+      "このチャンネルが公開になったため、このチャンネルのセッション{count}件をこのエージェントの担当チームと管理者が Web コンソールで見られるようになりました。",
   },
   en: {
     connect: "Link your Slack account on the web",
@@ -914,6 +923,8 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "The scheduled run '{name}' is paused. Its last run stopped past its per-run token maximum and {count} runs were skipped after it. You can turn it back on in the web console.",
     routinePausedThreadGone:
       "The scheduled run '{name}' is paused. The thread it was made in could not be found, so {count} runs in a row didn't go through. You can turn it back on in the web console.",
+    routinePausedMakerUnseen:
+      "The scheduled run '{name}' is paused. Whoever made it could not be confirmed as a member of this private channel. You can turn it back on in the web console.",
     routineRunInterrupted:
       "This run of the scheduled run '{name}' was cut off. Press [Continue] on the cut-off turn or close the task. Until then, the next runs are skipped.",
     routineRunTokenMax:
@@ -935,6 +946,8 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     mcpAskAlreadyChosen: "This question has already been answered",
     mcpAskNotYours: "Only the person who asked can answer this question",
     mcpAskChanged: "This button can't be handled. Please ask again",
+    channelNowPublic:
+      "This channel is now public, so this agent's responsible team and admins can now see its {count} sessions from this channel in the web console.",
   },
 };
 
@@ -1053,6 +1066,18 @@ export function slackNoticeText(
 }
 
 /**
+ * The line a channel that turned public hears, in the notice languages a
+ * channel post carries (it has no one reader), Korean first.
+ */
+export function slackChannelNowPublicText(count: number): string {
+  return (["ko", "ja"] as const)
+    .map((locale) =>
+      slackNoticeText(locale, { message: "channelNowPublic", count }),
+    )
+    .join("\n");
+}
+
+/**
  * The notice for a decision, or null when there is nothing to tell: an
  * allow, or a redact, whose summary and web link the channel shows instead.
  */
@@ -1161,7 +1186,7 @@ export type RoutineNotice =
   | {
       kind: "paused_itself";
       name: string;
-      cause: "missed" | "run_token_max" | "thread_gone";
+      cause: "missed" | "run_token_max" | "thread_gone" | "maker_unseen";
       count: number;
       mentionUserIds: readonly string[];
     }
@@ -1218,10 +1243,12 @@ export function routineNoticeText(
         missed: "routinePausedMissed",
         run_token_max: "routinePausedRunTokenMax",
         thread_gone: "routinePausedThreadGone",
+        maker_unseen: "routinePausedMakerUnseen",
       } as const;
+      // Checked only where a line says it: one stopped for its maker may
+      // have missed no run.
       const text = named(
-        messages[key[notice.cause]].replaceAll(
-          "{count}",
+        messages[key[notice.cause]].replaceAll("{count}", () =>
           wholeAboveZero("count", notice.count),
         ),
         notice.name,

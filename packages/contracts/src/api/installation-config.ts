@@ -511,6 +511,30 @@ export const INSTALLATION_CONFIG = {
     schema: budgetTimeZoneSchema,
     default: "UTC",
   },
+  /**
+   * Minute of the UTC day the slack role checks again whether channels with
+   * sessions are public or private.
+   */
+  slack_channel_kind_check_utc_minute: {
+    schema: z
+      .number()
+      .int()
+      .min(0)
+      .max(24 * 60 - 1),
+    default: 4 * 60,
+  },
+  /**
+   * Hours between those checks, counted from that minute on 1970-01-01. One
+   * hour at least: Slack limits how often a channel can be asked about.
+   */
+  slack_channel_kind_check_interval_hours: {
+    schema: z
+      .number()
+      .int()
+      .min(1)
+      .max(7 * 24),
+    default: 24,
+  },
 } as const;
 
 /** The env variable a key was read from before, if it ever was. */
@@ -635,6 +659,12 @@ export const installationConfigEntriesSchema = z
       rule("packages_min_release_age_days"),
     ),
     budget_time_zone: entrySchema(rule("budget_time_zone")),
+    slack_channel_kind_check_utc_minute: entrySchema(
+      rule("slack_channel_kind_check_utc_minute"),
+    ),
+    slack_channel_kind_check_interval_hours: entrySchema(
+      rule("slack_channel_kind_check_interval_hours"),
+    ),
   } satisfies Record<InstallationConfigKey, z.ZodType>)
   .strict();
 
@@ -752,6 +782,12 @@ export const updateInstallationConfigRequestSchema = z
       "packages_min_release_age_days",
     ).optional(),
     budget_time_zone: rule("budget_time_zone").optional(),
+    slack_channel_kind_check_utc_minute: rule(
+      "slack_channel_kind_check_utc_minute",
+    ).optional(),
+    slack_channel_kind_check_interval_hours: rule(
+      "slack_channel_kind_check_interval_hours",
+    ).optional(),
   } satisfies Record<InstallationConfigKey, z.ZodType>)
   .strict();
 
