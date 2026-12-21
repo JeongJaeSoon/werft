@@ -4,7 +4,11 @@ import {
   userIdSchema,
   workspaceIdSchema,
 } from "../shared/index.ts";
-import { authorizationActionSchema } from "./authorization.ts";
+import {
+  authorizationActionSchema,
+  sessionScopeSchema,
+  workspaceRoleSchema,
+} from "./authorization.ts";
 import { teamIdSchema } from "./teams.ts";
 
 const name = z
@@ -57,3 +61,74 @@ export const permissionPolicySnapshotSchema = z.strictObject({
 export type PermissionPolicySnapshot = z.infer<
   typeof permissionPolicySnapshotSchema
 >;
+
+export const permissionMatrixRowSchema = z.strictObject({
+  action: authorizationActionSchema,
+  roles: z.array(workspaceRoleSchema),
+  scope: sessionScopeSchema.nullable(),
+  agent_admin: z.boolean(),
+  outside_share: z.boolean(),
+  assignable: z.boolean(),
+  check: z.enum(["role", "scope", "resource", "unavailable"]),
+});
+
+export const workspacePermissionsSchema = permissionPolicySnapshotSchema.extend(
+  {
+    matrix: z.array(permissionMatrixRowSchema),
+    users: z.array(
+      z.strictObject({
+        id: userIdSchema,
+        name: z.string(),
+        role: workspaceRoleSchema,
+      }),
+    ),
+    teams: z.array(z.strictObject({ id: teamIdSchema, name: z.string() })),
+  },
+);
+export type WorkspacePermissions = z.infer<typeof workspacePermissionsSchema>;
+
+/** Preview a complete replacement. An import carries the original JSON or YAML text. */
+export const permissionPreviewRequestSchema = z.strictObject({
+  revision: revisionSchema,
+  document: z.union([permissionPolicySchema, z.string().min(1)]),
+});
+export type PermissionPreviewRequest = z.infer<
+  typeof permissionPreviewRequestSchema
+>;
+export const permissionPreviewSchema = permissionPolicySnapshotSchema.extend({
+  changes: z.array(
+    z.strictObject({
+      section: z.enum(["groups", "roles", "assignments"]),
+      id: z.string(),
+      change: z.enum(["add", "edit", "remove"]),
+    }),
+  ),
+});
+export type PermissionPreview = z.infer<typeof permissionPreviewSchema>;
+
+export const permissionExportQuerySchema = z.strictObject({
+  format: z.enum(["json", "yaml"]),
+});
+export const permissionExportSchema = z.strictObject({ document: z.string() });
+
+export const permissionSourceSchema = rule.extend({
+  target: assignment.shape.target,
+  role_id: z.uuid().nullable(),
+  group_id: z.uuid().nullable(),
+});
+export type PermissionSource = z.infer<typeof permissionSourceSchema>;
+
+/** The current member's workspace rights, before checking a particular target. */
+export const effectivePermissionsSchema = z.strictObject({
+  user_id: userIdSchema,
+  role: workspaceRoleSchema,
+  revision: revisionSchema,
+  permissions: z.array(
+    z.strictObject({
+      action: authorizationActionSchema,
+      result: z.enum(["allow", "deny", "unset", "conditional", "unavailable"]),
+      sources: z.array(permissionSourceSchema),
+    }),
+  ),
+});
+export type EffectivePermissions = z.infer<typeof effectivePermissionsSchema>;

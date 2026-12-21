@@ -4,6 +4,8 @@ import {
   type AuthorizationAction,
   type PermissionAssignment,
   type PermissionPolicy,
+  type PermissionPreview,
+  type PermissionSource,
   permissionPolicySchema,
   scopesForRole,
   WORKSPACE_ROLE_VALUES,
@@ -36,12 +38,12 @@ export const permissionMatrix = AUTHORIZATION_ACTION_VALUES.map((action) => {
   return {
     action,
     roles: scope
-      ? WORKSPACE_ROLE_VALUES.filter((role) =>
+      ? [...WORKSPACE_ROLE_VALUES].filter((role) =>
           scopesForRole(role).includes(scope),
         )
       : action === "workspace.read"
-        ? WORKSPACE_ROLE_VALUES
-        : (roles ?? []),
+        ? [...WORKSPACE_ROLE_VALUES]
+        : [...(roles ?? [])],
     scope: scope ?? null,
     agent_admin: AGENT_ADMIN_ACTIONS.has(action),
     outside_share: OUT_OF_SHARE_ACTIONS.has(action),
@@ -152,11 +154,7 @@ export function previewPermissionPolicy(
   for (const { target } of policy.assignments) {
     if (!targets[target.kind].has(target.id)) invalid("unknown_target");
   }
-  const changes: {
-    section: "groups" | "roles" | "assignments";
-    id: string;
-    change: "add" | "remove" | "edit";
-  }[] = [];
+  const changes: PermissionPreview["changes"] = [];
   for (const section of ["groups", "roles", "assignments"] as const) {
     const index = (doc: PermissionPolicy) =>
       new Map(
@@ -177,12 +175,6 @@ export function previewPermissionPolicy(
   }
   return { policy, changes };
 }
-
-export type PermissionSource = WorkspacePermissionRule & {
-  target: PermissionAssignment["target"];
-  role_id: string | null;
-  group_id: string | null;
-};
 
 /** Expand only the person's direct assignments and current teams in this workspace. */
 export function permissionSources(

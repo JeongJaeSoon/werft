@@ -216,7 +216,7 @@ test("imports cannot change workspace, invent targets, shadow names, smuggle lin
   for (const text of [
     json.replace("{", '{"version":1,'),
     `${json}\n---\n{}`,
-    "roles: &r []\ngroups: *r",
+    `version: 1\nworkspace_id: ${workspace}\nroles: &r []\ngroups: *r\nassignments: []`,
     "!!unknown {}",
   ]) {
     expect(() => validatePermissionPolicy(text, workspace)).toThrow(
