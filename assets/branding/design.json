@@ -9,15 +9,7 @@
     "natural brown boat",
     "smooth clean illustration coloring"
   ],
-  "export_sizes": [
-    128,
-    256,
-    512,
-    1024
-  ],
-  "banner": [
-    1200,
-    400
-  ],
+  "export_sizes": [128, 256, 512, 1024],
+  "banner": [1200, 400],
   "svg": "Live editable wordmark text plus embedded raster scene; not fully vector illustration."
 }
