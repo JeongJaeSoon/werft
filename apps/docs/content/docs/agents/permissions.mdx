@@ -276,6 +276,14 @@ API는 `GET /v1/agents/{id}/usage`와 `PUT /v1/agents/{id}/usage`다(`If-Match` 
 
 받는 방식에서 하나를 빼면 그 방식으로 붙은 연결이 주인과 상관없이 모두 끊긴다. 끊길 연결이 있으면 요청은 먼저 `400`(`details.reason_code`가 `connections_would_disconnect`, `details.connections`에 끊길 수)으로 거절되고, `acknowledge_disconnects: true`를 붙여 다시 보내야 저장된다. 화면은 끊길 수를 보인 뒤 **끊고 저장**을 한 번 더 누르게 한다. 바꾼 것은 `set_workspace_mcp_accepted_auth_kinds` receipt로 남는다.
 
+### 연결 단위 [#workspace-mcp-connection-layers]
+
+서버마다 **연결 단위**, 곧 그 서버의 연결을 누구의 것으로 둘 수 있는지가 있다. 워크스페이스, 에이전트, 개인 가운데 하나 이상이다. 따로 정하지 않은 서버는 받는 방식과 상관없이 셋 다 받는다. 워크스페이스 admin이 서버 줄의 **연결 단위**에서 바꾼다(`PUT /v1/workspace/mcp-servers/{id}/connection-layers`).
+
+단위를 끄면 그 단위의 연결이 끊기고 저장한 비밀값이 지워진다. 다른 단위의 연결은 그대로다. 끊길 연결이 있으면 받는 방식과 같이 끊길 수를 먼저 확인받는다(`acknowledge_disconnects: true`). 바꾼 것은 `set_workspace_mcp_connection_layers` receipt로 남는다.
+
+워크스페이스 단위를 끈 서버에 token을 넣거나 워크스페이스 로그인을 시작하면 `400`(`layer_off`)으로 거절된다. API로 등록할 때 `connection_layers`에서 `workspace`를 빼면 token 없이 등록된다. 지금 판에서는 에이전트·개인 연결을 붙일 수 없으므로, 워크스페이스 단위를 끈 서버는 도구를 읽지 못한다.
+
 ### 개인 계정 MCP 결과 검토 스위치
 
 워크스페이스 설정의 **개인 계정 MCP 결과 검토**(**개인 계정으로 얻은 결과는 모두 검토 뒤 올리기**)는 기본으로 꺼져 있다. 켜면 채널에서 사람이 자기 계정으로 연결한 MCP 서버를 써서 얻은 결과는 그 사람이 검토하기 전에는 스레드에 올라가지 않고, 물음 카드에 [허락]이 나오지 않는다. 스위치를 켜기 전에 고른 [허락]도 검토로 읽는다. DM과 본인만 보는 세션은 공유 자리에 올리는 것이 없으므로 달라지지 않는다. 워크스페이스 어드민만 바꿀 수 있다.

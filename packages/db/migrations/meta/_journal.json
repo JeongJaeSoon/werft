@@ -3384,6 +3384,13 @@
       "breakpoints": true
     },
     {
+      "idx": 656,
+      "version": "7",
+      "when": 1797808834872,
+      "tag": "0656_mcp_connection_layers",
+      "breakpoints": true
+    },
+    {
       "idx": 657,
       "version": "7",
       "when": 1797810000000,

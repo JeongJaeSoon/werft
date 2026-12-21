@@ -721,6 +721,7 @@ describe("OpenAPI document", () => {
         "/v1/workspace/mcp-servers/{id}/tools/refresh",
         "/v1/workspace/mcp-servers/{id}/default-install",
         "/v1/workspace/mcp-servers/{id}/accepted-auth-kinds",
+        "/v1/workspace/mcp-servers/{id}/connection-layers",
         "/v1/workspace/skill-repositories",
         "/v1/workspace/skill-repositories/{id}",
         "/v1/workspace/skill-repositories/{id}/access",

@@ -1,6 +1,10 @@
 import { describe, expect, test } from "bun:test";
-import { JUDGMENT_INSTRUCTIONS_MAX_BYTES } from "@werft-ai/contracts";
+import {
+  JUDGMENT_INSTRUCTIONS_MAX_BYTES,
+  SECRET_LINES_MAX,
+} from "@werft-ai/contracts";
 import type { CommittedTree } from "@werft-ai/runtime-core";
+import { fakeSecrets } from "@werft-ai/testkit/secret-shapes";
 import {
   cutToBytes,
   type ReleaseInstructionsSource,
@@ -99,6 +103,30 @@ describe("snapshotReleaseInstructions", () => {
     expect(read.length).toBe(40_002);
     // The judgment's 4 KB cut does not shorten what the length counts.
     expect(read.snapshot.kind === "text" && read.snapshot.truncated).toBe(true);
+  });
+
+  test("secret-looking lines of the whole file are kept as numbers, past the cut and at most 20", async () => {
+    const secret = fakeSecrets()[0]?.value ?? "";
+    const filler = "가".repeat(JUDGMENT_INSTRUCTIONS_MAX_BYTES);
+    const lines = [filler, `key ${secret}`, "plain", `key ${secret}`];
+    const read = async (text: string) =>
+      (
+        await snapshotReleaseInstructions(
+          sourceOf({ "AGENTS.md": text }),
+          "app",
+          "claude_agent_sdk",
+          READER,
+        )
+      ).snapshot;
+    const found = await read(lines.join("\n"));
+    expect(found.kind === "text" && found.secret_lines).toEqual([2, 4]);
+    expect(JSON.stringify(found)).not.toContain(secret);
+    const many = await read(Array(30).fill(secret).join("\n"));
+    expect(many.kind === "text" && many.secret_lines).toHaveLength(
+      SECRET_LINES_MAX,
+    );
+    const none = await read("plain");
+    expect(none.kind === "text" && "secret_lines" in none).toBe(false);
   });
 
   test("a file past the judgment's share keeps its start, whole characters only", async () => {
