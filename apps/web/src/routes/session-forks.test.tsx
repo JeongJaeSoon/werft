@@ -133,9 +133,9 @@ describe("세션 화면: 갈라진 세션", () => {
       ["결제 웹훅 조사", `/sessions/${SOURCE_ID}`],
       ["v2 브랜치에도 고치기", `/sessions/${FORK_ID}`],
     ]);
-    expect(links.filter((link) => link.classList.contains("underline"))).toEqual(
-      [],
-    );
+    expect(
+      links.filter((link) => link.classList.contains("underline")),
+    ).toEqual([]);
     // Under the title, above the tabs.
     expect(follows(h1, line)).toBe(true);
     expect(follows(line, screen.getByRole("tablist"))).toBe(true);
