@@ -14,7 +14,7 @@ Werft를 설치하거나 올리는 사람이 릴리스마다 꼭 읽어야 하�
 
 ## v0.6.15
 
-- **깨지는 업그레이드 안내: `v0.6.14`에서 올린다. 순서는 migrate, control-host(api)와 scheduler·reconciler·slack(같은 판으로), egress proxy, conversation runtime과 worker 이미지, web이다. `v0.6.13` 이하에서 바로 올리지 않고 `v0.6.14`를 거친다.** 이 판에서 이 순서를 뒤집어야 하는 변경은 없다.
+- **깨지는 업그레이드 안내: `v0.6.14`에서 올린다. 순서는 migrate, egress proxy, control-host(api)와 scheduler·reconciler·slack(같은 판으로), conversation runtime과 worker 이미지, web이다. `v0.6.13` 이하에서 바로 올리지 않고 `v0.6.14`를 거친다.** 이 판에서 이 순서를 뒤집어야 하는 변경은 없다.
   - `v0.6.14`를 거친다. 이 판의 routine 회차는 대화 턴 큐에 `routine_run`·`scheduled` 값의 행을 쓰는데, 그 값을 읽는 규칙과 CHECK(migration `0521`)는 `v0.6.14`가 먼저 싣는다. `v0.6.12` 이하에서 바로 올리면 그 slack 역할이 routine의 Slack 글 행에서 Slack 보내기 단계 전체를 멈춘다. 되돌릴 때도 `v0.6.14`까지만 내린다(JeongJaeSoon/werft#3409, JeongJaeSoon/werft#3415).
   - api는 egress proxy보다 먼저 또는 함께 올린다. 옛 api는 새 proxy가 따르는 grant 표시와 허용 주소를 주지 않아, 섞인 동안 목록 주소와 credential 주소의 연결이 거절된다. Kubernetes는 egress proxy를 먼저 올리므로 두 `helm upgrade` 사이에 그 연결이 거절된다. 토큰 없는 요청이 바닥 주소로 나가는 연결은 새 proxy가 옛 api에 물어 답을 못 받아 `503`으로 끊긴다(JeongJaeSoon/werft#3439, JeongJaeSoon/werft#3456, JeongJaeSoon/werft#3488, JeongJaeSoon/werft#3500, JeongJaeSoon/werft#3516).
   - api와 scheduler는 같은 판으로 올린다. 한쪽만 새 판이면 배경 작업을 남긴 쉬는 worker의 자리 넘김이 일어나지 않을 뿐 다른 동작은 그대로다(JeongJaeSoon/werft#3546).
