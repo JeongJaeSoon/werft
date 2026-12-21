@@ -1023,6 +1023,128 @@ describe("how a workspace MCP connection signs in", () => {
     expect(await server(["bearer", "oauth"], serverId)).toBe("accepted");
   });
 
+  test("a server with no stored layers takes all three, a token-only one too; a stored list is never empty or unknown", async () => {
+    const { ws, admin } = await world();
+    const serverId = await register(ws, admin, "bearer", null, fake());
+    expect((await store().get(ws, serverId))?.connectionLayers).toEqual([
+      "workspace",
+      "agent",
+      "user",
+    ]);
+    for (const layers of [[], ["workspace", "team"]]) {
+      expect(
+        await refusedBy(
+          client.query(
+            "UPDATE workspace_mcp_servers SET connection_layers = $1 WHERE id = $2",
+            [layers, serverId],
+          ),
+        ),
+      ).toContain("workspace_mcp_servers_connection_layers_check");
+    }
+  });
+
+  test("turning a layer off disconnects its connections, secrets and all, once acknowledged, and leaves the others", async () => {
+    const { ws, admin } = await world();
+    const serverId = await register(
+      ws,
+      admin,
+      "bearer",
+      ["bearer", "oauth"],
+      fake(),
+    );
+    const userId = randomUUID();
+    const agentId = randomUUID();
+    const personal = fake();
+    await connect(ws, serverId, userOf(userId), "bearer", {
+      mcp_bearer_token: personal,
+    });
+    await connect(ws, serverId, agentOf(agentId), "bearer", {
+      mcp_bearer_token: fake(),
+    });
+    const before = await connectionsOf(serverId);
+    const save = (
+      layers: ("workspace" | "agent" | "user")[],
+      acknowledgeDisconnects: boolean,
+    ) =>
+      store().setAcceptedAuthKinds({
+        ...by(admin, ws),
+        serverId,
+        layers,
+        oauth: null,
+        acknowledgeDisconnects,
+      });
+
+    expect(await save(["agent", "workspace"], false)).toEqual({
+      outcome: "would_disconnect",
+      connections: 1,
+    });
+    expect(await connectionsOf(serverId)).toEqual(before);
+    const saved = await save(["agent", "workspace"], true);
+    if (saved.outcome !== "saved") throw new Error(saved.outcome);
+    expect(saved.disconnected).toBe(1);
+    expect(saved.record.connectionLayers).toEqual(["workspace", "agent"]);
+    expect(await secretsOf(serverId, `user:${userId}`)).toEqual([]);
+    expect(await connectionsOf(serverId)).toEqual([
+      { subject: `agent:${agentId}`, authKind: "bearer", state: "active" },
+      { subject: "workspace", authKind: null, state: "active" },
+    ]);
+    const [receipt] = await db
+      .select({ id: receipts.id, result: receipts.result })
+      .from(receipts)
+      .where(
+        and(
+          eq(receipts.ownerId, ws),
+          eq(receipts.operation, "set_workspace_mcp_connection_layers"),
+        ),
+      );
+    expect(receipt?.id ?? null).toBe(saved.receiptId);
+    expect(receipt?.result).toMatchObject({
+      before: ["workspace", "agent", "user"],
+      after: ["workspace", "agent"],
+      disconnected: 1,
+    });
+    expect(JSON.stringify(receipt?.result)).not.toContain(personal);
+
+    // The workspace's row stays, with nothing to send.
+    const off = await save(["agent"], true);
+    if (off.outcome !== "saved") throw new Error(off.outcome);
+    expect(off.record.connection.state).toBe("none");
+    expect(await secretsOf(serverId, "workspace")).toEqual([]);
+    expect(await read(ws, serverId, agentOf(agentId))).not.toBeNull();
+  });
+
+  test("with the workspace layer off no workspace token is kept or put in, and no workspace sign-in begins", async () => {
+    const { ws, admin } = await world();
+    const create = async (authKind: "bearer" | "oauth") => {
+      const created = await store().create({
+        ...by(admin, ws),
+        id: randomUUID(),
+        name: `tracker-${randomUUID().slice(0, 8)}`,
+        url: URL,
+        authKind,
+        connectionLayers: ["agent", "user"],
+        network: "public",
+        oauth: authKind === "oauth" ? pin() : null,
+        bearerToken: authKind === "bearer" ? fake() : null,
+      });
+      if (created.outcome !== "created") throw new Error(created.outcome);
+      return created.record;
+    };
+    const tokenServer = await create("bearer");
+    expect(tokenServer.connection.state).toBe("none");
+    expect(await secretsOf(tokenServer.id, "workspace")).toEqual([]);
+    expect(
+      await store().setBearerToken({
+        ...by(admin, ws),
+        serverId: tokenServer.id,
+        token: fake(),
+      }),
+    ).toEqual({ outcome: "layer_off" });
+    expect(await secretsOf(tokenServer.id, "workspace")).toEqual([]);
+    const oauthServer = await create("oauth");
+    expect(await signIn(ws, admin, oauthServer.id)).toBe("layer_off");
+  });
+
   test("a person's connection may name a token as well as a sign-in, put in or changed to", async () => {
     const { ws, admin } = await world();
     const serverId = await register(

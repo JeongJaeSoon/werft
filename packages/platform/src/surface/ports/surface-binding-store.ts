@@ -74,6 +74,7 @@ export type ChannelScopeChange = {
   reason:
     | "operator_private_channel_migration"
     | "slack_channel_converted"
+    | "slack_message_channel_kind"
     | "daily_channel_kind_check";
   by: "operator_cli" | "slack_event" | "scheduled_check";
   /** Read after `kindNow`: the kind did not come from Slack (no install or no bot token). */

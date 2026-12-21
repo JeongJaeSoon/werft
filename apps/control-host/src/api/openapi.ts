@@ -42,7 +42,6 @@ import {
   agentSkillListSchema,
   agentSkillParamsSchema,
   agentUsageSchema,
-  agentVariableParamsSchema,
   agentWorkspaceMcpServerListSchema,
   agentWorkspaceMcpToolsParamsSchema,
   apiErrorResponseSchema,
@@ -109,7 +108,6 @@ import {
   decideEgressAllowRequestSchema,
   deleteAgentResponseSchema,
   deleteEgressDestinationResponseSchema,
-  deleteEnvVariableResponseSchema,
   deleteGitHubAppResponseSchema,
   deleteRoutineResponseSchema,
   deleteSlackAppResponseSchema,
@@ -209,6 +207,8 @@ import {
   listCredentialBindingsResponseSchema,
   listDmTopicsQuerySchema,
   listDmTopicsResponseSchema,
+  listEgressAccessesQuerySchema,
+  listEgressAccessSummariesResponseSchema,
   listEgressAllowRequestsQuerySchema,
   listEgressAllowRequestsResponseSchema,
   listEgressDenialSummariesQuerySchema,
@@ -237,6 +237,7 @@ import {
   listSessionCheckpointsResponseSchema,
   listSessionCleanupsQuerySchema,
   listSessionCleanupsResponseSchema,
+  listSessionEgressAccessesResponseSchema,
   listSessionEgressDenialsQuerySchema,
   listSessionEgressDenialsResponseSchema,
   listSessionGitHubRefusalsResponseSchema,
@@ -347,6 +348,7 @@ import {
   putWorkspaceMcpAcceptedAuthKindsRequestSchema,
   putWorkspaceMcpAcceptedAuthKindsResponseSchema,
   putWorkspaceMcpBearerTokenRequestSchema,
+  putWorkspaceMcpConnectionLayersRequestSchema,
   putWorkspaceMcpDefaultInstallRequestSchema,
   putWorkspaceMcpDefaultInstallResponseSchema,
   putWorkspaceMcpOAuthClientRequestSchema,
@@ -543,7 +545,6 @@ import {
   workspaceMcpServerParamsSchema,
   workspaceMcpServerSchema,
   workspaceParamsSchema,
-  workspaceVariableParamsSchema,
 } from "@werft-ai/contracts";
 import {
   EXECUTION_QUEUE_WINDOW_SEC,
@@ -583,6 +584,7 @@ const requestComponents = {
   ListTeamsQuery: listTeamsQuerySchema,
   ListConversationTurnsQuery: listConversationTurnsQuerySchema,
   ListFollowUpsQuery: listFollowUpsQuerySchema,
+  ListEgressAccessesQuery: listEgressAccessesQuerySchema,
   ListSessionEgressDenialsQuery: listSessionEgressDenialsQuerySchema,
   ListEgressDenialSummariesQuery: listEgressDenialSummariesQuerySchema,
   ListEgressAllowRequestsQuery: listEgressAllowRequestsQuerySchema,
@@ -779,6 +781,8 @@ const responseComponents = {
   GitHubLinkCallbackResponse: githubLinkCallbackResponseSchema,
   SessionGitHubAttribution: sessionGitHubAttributionSchema,
   ListSessionGitHubRefusalsResponse: listSessionGitHubRefusalsResponseSchema,
+  ListSessionEgressAccessesResponse: listSessionEgressAccessesResponseSchema,
+  ListEgressAccessSummariesResponse: listEgressAccessSummariesResponseSchema,
   ListSessionEgressDenialsResponse: listSessionEgressDenialsResponseSchema,
   ListEgressDenialSummariesResponse: listEgressDenialSummariesResponseSchema,
   ListSessionOutcomesResponse: listSessionOutcomesResponseSchema,
@@ -956,7 +960,6 @@ const responseComponents = {
   CreateCredentialBindingResponse: createCredentialBindingResponseSchema,
   ListCredentialBindingsResponse: listCredentialBindingsResponseSchema,
   RevokeCredentialBindingResponse: revokeCredentialBindingResponseSchema,
-  DeleteEnvVariableResponse: deleteEnvVariableResponseSchema,
   WorkspaceMcpServer: workspaceMcpServerSchema,
   WorkspaceMcpServerList: workspaceMcpServerListSchema,
   DiscoverWorkspaceMcpServerRequest: discoverWorkspaceMcpServerRequestSchema,
@@ -1029,6 +1032,8 @@ const responseComponents = {
     putWorkspaceMcpDefaultInstallResponseSchema,
   PutWorkspaceMcpAcceptedAuthKindsRequest:
     putWorkspaceMcpAcceptedAuthKindsRequestSchema,
+  PutWorkspaceMcpConnectionLayersRequest:
+    putWorkspaceMcpConnectionLayersRequestSchema,
   PutWorkspaceMcpAcceptedAuthKindsResponse:
     putWorkspaceMcpAcceptedAuthKindsResponseSchema,
   LinkAgentIdentityResponse: linkAgentIdentityResponseSchema,
@@ -1174,11 +1179,6 @@ export const OPENAPI_TAGS = [
       "Write agent cards, release a version on a provider connection, activate a release and bind the credential names it runs with. Admins, and each agent's own admins.",
   },
   {
-    name: "Variables",
-    description:
-      "Environment variables the workspace or one agent holds and a session's engine and tools read. Admins manage the workspace's own and choose which agents receive them; an agent's admins manage that agent's. Signed-in people only.",
-  },
-  {
     name: "Linked accounts",
     description:
       "Link and unlink the caller's own Slack account through Sign in with Slack.",
@@ -1227,7 +1227,6 @@ const OPENAPI_TAG_GROUPS = [
       "GitHub callbacks",
       "Audit log",
       "Achievements",
-      "Variables",
     ],
   },
   { name: "Administration", tags: ["Admin", "Recovery"] },
@@ -1291,8 +1290,8 @@ export type RouteDeclaration = {
   errorNotes?: Partial<Record<ApiErrorCode, string>>;
   lastEventId?: boolean;
   // Optimistic concurrency: `If-Match` names the version the caller read, the
-  // resource's `revision`, or a variable's `version`.
-  ifMatch?: "version" | "revision";
+  // resource's `revision`.
+  ifMatch?: "revision";
   // An `If-Match` checked only when it is sent, described in these words.
   ifMatchSent?: string;
   // The service checks `scope` itself, so it can record the refusal; the
@@ -1410,10 +1409,6 @@ const EXAMPLE_ROUTINE = {
 };
 const ROUTINE_WHO_SEES =
   "Whoever may read the agent sees its routines, instructions and watched places included. Someone who may start work in the routine's channel, or who made the routine, but not read the agent gets `instructions` and `sources` null in the answer to stopping or making one.";
-const VARIABLES_RETIRED =
-  "Retired with user variables: nothing registers or reads one, a new session runs without them, and a card's `capabilities.env` is stored but no longer used. Answered 410 ENDPOINT_RETIRED with `details.reason_code` `user_variables_retired`, whatever is sent, and nothing is read or stored; the checks the protected `/v1` routes share come first. The route will be removed in a later release.";
-const VARIABLE_DELETE_ONLY =
-  "Retired with user variables, except this delete: a new session runs without variables, and only deleting is left, to clear a value that leaked. The other variable routes answer 410. Admins, signed in as a person; never an API key. Takes `If-Match: <version>`. `open_sessions` counts the sessions not closed yet that copied the value when they started. Writes a `delete_env_variable` receipt that names the variable and its version, never the value. The route will be removed in a later release.";
 const EXAMPLE_WORKSPACE_MCP_SERVER_ID = "6a1f0c2e-9b4d-4e7a-8c3f-1d5e7b9a2c40";
 const EXAMPLE_WORKSPACE_MCP_SERVER = {
   id: EXAMPLE_WORKSPACE_MCP_SERVER_ID,
@@ -1492,6 +1487,25 @@ const EGRESS_DESTINATION_MANAGERS =
   "Workspace owners and admins signed in to the console as a person; anyone else, and any API key, is 403.";
 const EGRESS_DENIAL_LINES =
   "The latest refused first (ties by agent, host and port, descending), `limit` per page (default 50, at most 100). Pass `next_cursor` back as `cursor` for the next page; it is null on the last one. A cursor that does not decode to a position in that order answers 400. The host and port are kept, never a path, with why: `reasons`, `methods` and `hints` each say once what is among the line's refusals. `not_listed` is an address no allowed address covers; the other reasons are of an allowed address the proxy read a request to and refused (`method`, `path`, `blocked`, `traversal`, `rule_error`, `websocket`), or whose certificate the tool did not finish TLS with (`tls_handshake_failed`). A host longer than a DNS name may be is refused before any connection and kept cut to its first 253 characters. The hint `git_fetch` says a git clone or fetch was among them. A line stays after the workspace's audit retention (`audit_retention_days`) passes its last refusal.";
+const EGRESS_ACCESS_ROUTES_NOTE =
+  "`route` is how it went out: `forward` for an address an admin allowed, `repository` for a git clone or fetch (`route_ref` is the repository's catalog id), `packages` for a public package registry (`route_ref` is the registry's name). Pass `route` to read one route alone. `connections` counts the tunnels that stood, or the requests for plain HTTP, git and packages; it and the byte totals are added a few seconds after the access, so a line the proxy has not reported yet reads 0. The host and port are kept, never a path, a query, a header or a body. A host longer than a DNS name may be is kept cut to its first 253 characters. `limit` per page (default 50, at most 100). Pass `next_cursor` back as `cursor` for the next page; it is null on the last one. A cursor that does not decode to a position in that order answers 400.";
+const EXAMPLE_EGRESS_ACCESS_LINE = {
+  route: "packages",
+  route_ref: "npm",
+  host: "registry.npmjs.org",
+  port: 443,
+  network: "public",
+  first_allowed_at: "2026-12-08T09:12:44.000Z",
+  last_at: "2026-12-11T02:40:05.000Z",
+  connections: 412,
+  bytes_sent: 183_204,
+  bytes_received: 25_839_117,
+};
+const EXAMPLE_EGRESS_ACCESS_SUMMARY = {
+  ...EXAMPLE_EGRESS_ACCESS_LINE,
+  agent_id: EXAMPLE_AGENT_ID,
+  turns: 3,
+};
 const EXAMPLE_EGRESS_DENIAL_SUMMARY = {
   agent_id: EXAMPLE_AGENT_ID,
   host: "api.example.com",
@@ -4974,7 +4988,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Sessions",
     summary: "Change who sees the session",
     description:
-      "`private` is the creator alone; `people` and `team` add the people or the current members of the teams named; `workspace` is every member, or only those inside the agent while `audience_limited` holds (GET /v1/sessions/{id}/share). A person's session is changed only by its creator; a session an API key made, by admins and the admins of its agent. Anyone else the session is visible to gets 403; anyone it is not visible to, 404. A session that is `private` now stays so: any other scope is 409 `REVISION_CONFLICT` with `reason_code` `private_session`, whoever asks, and the team goes on in a new session. Narrowing a shared session to `private` is allowed and is then kept. A preview is 409 with `preview_session`, a private channel's session with `private_channel_session`. Open event streams that may no longer see the session end. Writes a `share_session` receipt unless the share was already as asked (`receipt_id` null).",
+      "`private` is the creator alone; `people` and `team` add the people or the current members of the teams named; `workspace` is every member, or only those inside the agent while `audience_limited` holds (GET /v1/sessions/{id}/share). A person's session is changed only by its creator; a session an API key made, by admins and the admins of its agent. Anyone else the session is visible to gets 403; anyone it is not visible to, 404. A session that is `private` now stays so: any other scope is 409 `REVISION_CONFLICT` with `reason_code` `private_session`, whoever asks, and the team goes on in a new session. Narrowing a shared session to `private` is allowed and is then kept. A preview is 409 with `preview_session`, a private channel's session with `private_channel_session`. Open event streams that may no longer see the session end. Writes a `share_session` receipt unless the share was already as asked (`receipt_id` null). A session moved because its Slack channel changed kind gets one too, whose `reason` is `slack_channel_converted` (Slack's message of the change), `slack_message_channel_kind` (a message showed the channel's kind had changed) or `operator_private_channel_migration` (the operator command).",
     auth: "session",
     body: "SetSessionShareRequest",
     success: { status: 200, schema: "SetSessionShareResponse" },
@@ -6071,6 +6085,26 @@ export const API_ROUTE_DECLARATIONS = [
   },
   {
     method: "get",
+    path: "/v1/sessions/{id}/egress-accesses",
+    operationId: "listSessionEgressAccesses",
+    tag: "Sessions",
+    summary: "Read the addresses the session's engine reached outside",
+    description: `Each address the session's engine was allowed to reach, one line per turn, route and address, oldest first (ties by id). \`turn_id\` is null for a way out outside a turn, such as the clone a session starts with. ${EGRESS_ACCESS_ROUTES_NOTE} The lines stay after the attempt ends. A session the caller may not read is 404; one they may read is 403 unless they are an admin or an admin of the session's agent (\`egress_access.read\`). API keys are refused. Reading changes nothing.`,
+    auth: "session",
+    query: "ListEgressAccessesQuery",
+    success: {
+      status: 200,
+      schema: "ListSessionEgressAccessesResponse",
+      description: "A page of the addresses the session reached.",
+      example: {
+        items: [{ ...EXAMPLE_EGRESS_ACCESS_LINE, turn_id: "2" }],
+        next_cursor: null,
+      },
+    },
+    errors: [400, 401, 403, 404, 503],
+  },
+  {
+    method: "get",
     path: "/v1/sessions/{id}/egress-denials",
     operationId: "listSessionEgressDenials",
     tag: "Sessions",
@@ -7055,7 +7089,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Agents",
     summary: "Create an agent and its first card version",
     description:
-      "Without `connection_id` nothing is released or activated. With it the save makes the first release on that connection and activates it, as `PATCH /v1/agents/{id}` does; the card's `model` must be one the connection offers (`GET /v1/connections`). The agent and its card are kept when the release is refused: `release.status` is then `failed` with the reason, and the agent's `draft` holds the request until a new save. The creator administers the agent. `managing_team_id` is required (400 BAD_REQUEST with a `details.issues` entry at `managing_team_id` when absent): an admin names any live team (404 when there is none by that id), anyone else only a team they are in (403 FORBIDDEN, `details.reason_code` `team_not_allowed`). A slug already used in the workspace answers 409 ALREADY_EXISTS. A team with no active member answers 409 LAST_AGENT_ADMIN (`details.agent_ids` empty): its members would be the agent's admins, and there would be none. API keys are refused.",
+      "Without `connection_id` nothing is released or activated. With it the save makes the first release on that connection and activates it, as `PATCH /v1/agents/{id}` does; the card's `model` must be one the connection offers (`GET /v1/connections`). The agent and its card are kept when the release is refused: `release.status` is then `failed` with the reason, and the agent's `draft` holds the request until a new save. The creator administers the agent. `managing_team_id` is required (400 BAD_REQUEST with a `details.issues` entry at `managing_team_id` when absent): an admin names any live team (404 when there is none by that id), anyone else only a team they are in (403 FORBIDDEN, `details.reason_code` `team_not_allowed`). A slug already used in the workspace answers 409 ALREADY_EXISTS. A team with no active member answers 409 LAST_AGENT_ADMIN (`details.agent_ids` empty): its members would be the agent's admins, and there would be none. API keys are refused. The body is at most 320 KiB for a console session of a workspace admin, so `card.agents_md` can reach its 256 KiB, and the usual 64 KiB for a member's console session (413 beyond it). An API key gets 403 `web_session_required` whatever the size.",
     auth: "session",
     body: "CreateAgentRequest",
     success: { status: 201, schema: "SaveAgentResponse" },
@@ -7082,7 +7116,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Agents",
     summary: "Rename or describe an agent, or save its card and connection",
     description:
-      "`name` and `description` change the agent itself: no version is made, and `description: null` clears it. Neither reaches a run. A `card` becomes a new version; existing versions never change, and a card equal to one the agent already has reuses it. A card or `connection_id` changes what the agent does: unless it equals what the agent runs (`release.status: unchanged`, nothing released), the save makes a release of it and activates it (`applied`). `connection_id` alone saves the card the agent runs now on that connection; without a card or connection the agent's current ones are used. A refused release (`failed`, with its `reason`) keeps the card version and leaves the request as the agent's `draft`; a save a newer one replaced answers `superseded` and changes nothing. `security_level` (`reduced`, `standard` or `highest`) sets how strong a fence the agent's workers run inside: it changes the row only, makes no release, leaves the release id and `activation_revision` as they are, and applies from the next worker that starts, not to one already running. `reduced` and `standard` are always accepted; where the installation has prepared no standard runtime, workers start at `reduced` instead once launches read the level. `highest`, where the installation has prepared no runtime for it, is refused with 400 and `details.reason_code` `isolation_level_unavailable`; asking for the level the agent already has is never refused. A change writes an `update_agent` receipt with `security_level` and `security_level_before` in its result; saving the value already stored writes none. Admins and the agent's admins; API keys are refused.",
+      "`name` and `description` change the agent itself: no version is made, and `description: null` clears it. Neither reaches a run. A `card` becomes a new version; existing versions never change, and a card equal to one the agent already has reuses it. A card or `connection_id` changes what the agent does: unless it equals what the agent runs (`release.status: unchanged`, nothing released), the save makes a release of it and activates it (`applied`). `connection_id` alone saves the card the agent runs now on that connection; without a card or connection the agent's current ones are used. A refused release (`failed`, with its `reason`) keeps the card version and leaves the request as the agent's `draft`; a save a newer one replaced answers `superseded` and changes nothing. `security_level` (`reduced`, `standard` or `highest`) sets how strong a fence the agent's workers run inside: it changes the row only, makes no release, leaves the release id and `activation_revision` as they are, and applies from the next worker that starts, not to one already running. `reduced` and `standard` are always accepted; where the installation has prepared no standard runtime, workers start at `reduced` instead once launches read the level. `highest`, where the installation has prepared no runtime for it, is refused with 400 and `details.reason_code` `isolation_level_unavailable`; asking for the level the agent already has is never refused. A change writes an `update_agent` receipt with `security_level` and `security_level_before` in its result; saving the value already stored writes none. The body is at most 320 KiB for a console session of a workspace admin, so `card.agents_md` can reach its 256 KiB, and the usual 64 KiB for a member's console session (413 beyond it). An API key gets 403 `web_session_required` whatever the size. Admins and the agent's admins; API keys are refused.",
     auth: "session",
     body: "UpdateAgentRequest",
     success: { status: 200, schema: "SaveAgentResponse" },
@@ -7183,72 +7217,6 @@ export const API_ROUTE_DECLARATIONS = [
     success: { status: 200, schema: "RevokeCredentialBindingResponse" },
     errors: [401, 403, 404, 503],
     idempotent: false,
-  },
-  {
-    method: "get",
-    path: "/v1/workspace/variables",
-    operationId: "listWorkspaceVariables",
-    tag: "Variables",
-    summary: "Retired: the workspace's own variables",
-    description: VARIABLES_RETIRED,
-    auth: "session",
-    success: { status: 204, never: true },
-    errors: [401, 403, 410, 503],
-    errorCodes: { 410: ["ENDPOINT_RETIRED"] },
-    deprecated: true,
-  },
-  {
-    method: "put",
-    path: "/v1/workspace/variables/{name}",
-    operationId: "putWorkspaceVariable",
-    tag: "Variables",
-    summary: "Retired: create or replace a workspace variable",
-    description: VARIABLES_RETIRED,
-    auth: "session",
-    success: { status: 204, never: true },
-    errors: [401, 403, 410, 413, 503],
-    errorCodes: { 410: ["ENDPOINT_RETIRED"] },
-    idempotent: false,
-    deprecated: true,
-  },
-  {
-    method: "delete",
-    path: "/v1/workspace/variables/{name}",
-    operationId: "deleteWorkspaceVariable",
-    tag: "Variables",
-    summary: "Delete a workspace variable (delete only)",
-    description: VARIABLE_DELETE_ONLY,
-    auth: "session",
-    success: {
-      status: 200,
-      schema: "DeleteEnvVariableResponse",
-      description:
-        "How many agents received the value and sessions still hold it.",
-      example: { affected_agents: 3, open_sessions: 1 },
-    },
-    errors: [400, 401, 403, 404, 412, 428, 503],
-    errorCodes: {
-      412: ["VERSION_MISMATCH"],
-      428: ["PRECONDITION_REQUIRED"],
-    },
-    ifMatch: "version",
-    idempotent: false,
-    deprecated: true,
-  },
-  {
-    method: "put",
-    path: "/v1/workspace/variables/{name}/grants",
-    operationId: "putWorkspaceVariableGrants",
-    tag: "Variables",
-    summary:
-      "Retired: replace the agents that may receive a workspace variable",
-    description: VARIABLES_RETIRED,
-    auth: "session",
-    success: { status: 204, never: true },
-    errors: [401, 403, 410, 413, 503],
-    errorCodes: { 410: ["ENDPOINT_RETIRED"] },
-    idempotent: false,
-    deprecated: true,
   },
   {
     method: "get",
@@ -7382,6 +7350,40 @@ export const API_ROUTE_DECLARATIONS = [
       example: { items: [EXAMPLE_EGRESS_DESTINATION] },
     },
     errors: [401, 403, 404, 503],
+  },
+  {
+    method: "get",
+    path: "/v1/workspace/egress-accesses",
+    operationId: "listWorkspaceEgressAccesses",
+    tag: "Workspace settings",
+    summary: "Network access: the addresses the workspace's sessions reached",
+    description: `The addresses the workspace's sessions' engines were allowed to reach, one line per agent, route, route reference, host, port and network: \`agent_id\` (null for sessions without an agent), \`first_allowed_at\`, \`last_at\`, \`turns\` (the turns that reached it; a way out outside a turn counts none) and the \`connections\` and byte totals. The latest reached first. ${EGRESS_ACCESS_ROUTES_NOTE} Owners and admins (\`egress_access.read\` on the workspace); anyone else is 403. API keys are refused. Reading changes nothing.`,
+    auth: "session",
+    query: "ListEgressAccessesQuery",
+    success: {
+      status: 200,
+      schema: "ListEgressAccessSummariesResponse",
+      description: "A page of the addresses the workspace's sessions reached.",
+      example: { items: [EXAMPLE_EGRESS_ACCESS_SUMMARY], next_cursor: null },
+    },
+    errors: [400, 401, 403, 503],
+  },
+  {
+    method: "get",
+    path: "/v1/agents/{id}/egress-accesses",
+    operationId: "listAgentEgressAccesses",
+    tag: "Agents",
+    summary: "Network access: the addresses the agent's sessions reached",
+    description: `The addresses the agent's sessions' engines were allowed to reach, as GET /v1/workspace/egress-accesses lists them for this agent. ${EGRESS_ACCESS_ROUTES_NOTE} Owners, admins and the agent's admins (\`egress_access.read\` on the agent); anyone else is 403. API keys are refused. An id that is no agent of this workspace, or a deleted one, is 404. Reading changes nothing.`,
+    auth: "session",
+    query: "ListEgressAccessesQuery",
+    success: {
+      status: 200,
+      schema: "ListEgressAccessSummariesResponse",
+      description: "A page of the addresses the agent's sessions reached.",
+      example: { items: [EXAMPLE_EGRESS_ACCESS_SUMMARY], next_cursor: null },
+    },
+    errors: [400, 401, 403, 404, 503],
   },
   {
     method: "get",
@@ -7841,6 +7843,32 @@ export const API_ROUTE_DECLARATIONS = [
   },
   {
     method: "put",
+    path: "/v1/workspace/mcp-servers/{id}/connection-layers",
+    operationId: "putWorkspaceMcpConnectionLayers",
+    tag: "Workspace settings",
+    summary: "Set whose connections a workspace MCP server takes",
+    description: `${WORKSPACE_MCP_MANAGERS} \`connection_layers\` names \`workspace\`, \`agent\`, \`user\` (a person's own) or several of them, and replaces what the server took; a server takes all three until this is set, whatever kinds of sign-in it takes. A layer turned off keeps no connection: its connections and their secrets are deleted, and an OAuth sign-in is revoked at the authorization server (best effort). A request that would disconnect someone answers 400 \`connections_would_disconnect\` with their number in \`details.connections\` and changes nothing until it is sent again with \`acknowledge_disconnects: true\`. With the \`workspace\` layer off, putting a token in for the workspace and starting its sign-in answer 400 \`layer_off\`. A server that takes no credential answers 400 \`no_credential\`, one of an \`auth_kind\` this release does not know 400 \`auth_kind_unsupported\`. Writes a \`set_workspace_mcp_connection_layers\` receipt with the layers before and after and the number disconnected; \`receipt_id\` is null when nothing changed.`,
+    auth: "session",
+    body: "PutWorkspaceMcpConnectionLayersRequest",
+    requestExample: { connection_layers: ["workspace", "agent"] },
+    success: {
+      status: 200,
+      schema: "PutWorkspaceMcpAcceptedAuthKindsResponse",
+      description: "Saved; the server as it is now.",
+      example: {
+        server: {
+          ...EXAMPLE_WORKSPACE_MCP_SERVER,
+          connection_layers: ["workspace", "agent"],
+        },
+        receipt_id: EXAMPLE_RECEIPT_ID,
+        disconnected: 0,
+      },
+    },
+    errors: [400, 401, 403, 404, 413, 503],
+    idempotent: false,
+  },
+  {
+    method: "put",
     path: "/v1/workspace/mcp-servers/{id}/accepted-auth-kinds",
     operationId: "putWorkspaceMcpAcceptedAuthKinds",
     tag: "Workspace settings",
@@ -7905,7 +7933,7 @@ export const API_ROUTE_DECLARATIONS = [
     operationId: "registerSkill",
     tag: "Workspace settings",
     summary: "Upload a skill as its next version",
-    description: `${SKILL_MANAGERS} \`files\` is one skill directory: \`SKILL.md\` at its root and the files beside it, each as base64, up to 255 files (the stored tree adds a manifest of its own and holds at most 256). The body is at most 128 KiB for a console session of an admin and the usual 64 KiB for anyone else; past 128 KiB the server refuses it with 413 before any check, since its transport limit is one value for every route and is not raised for one. A stored tree may hold up to 8 MiB; larger trees will arrive through an upload path of their own. The platform keeps only what its checker allows, rebuilt into a tree of its own, and that tree's digest names the version. Refused with 400 \`reason_code\` \`skill_invalid\` and \`details.issues\` (each with the uploaded \`path\` and a \`code\`): a second \`SKILL.md\` (\`multiple_skills\`), an engine manifest such as \`.claude-plugin/plugin.json\` (\`engine_manifest\`), a frontmatter \`name\` other than the request's \`name\` (\`bad_frontmatter\`), \`allowed-tools\` or any key outside \`name\`, \`description\`, \`license\`, \`compatibility\`, \`metadata\`, \`disable-model-invocation\` and \`user-invocable\`, or both \`disable-model-invocation: true\` and \`user-invocable: false\`, which leave a skill no one can call (\`bad_frontmatter\`). \`metadata\` is a one-level map of one-line strings, up to 32 keys. Before anything is stored, the upload passes the automatic check a registered repository's version passes, the same rules and secret scan: a file of a type it refuses (\`file_type\`), a hidden direction override (\`hidden_override\`) or a value shaped like a secret (\`secret\`) is the same 400 \`skill_invalid\`, each issue with the message \`The automatic check refused this file.\`; while other checks run, this one waits its turn inside the request, ahead of the daily repository check; a check that gives no answer (it ran out of time or failed) is 503 \`BACKEND_UNAVAILABLE\` \`gate_unavailable\`. Either way nothing is stored. Content the workspace already has under this name answers 200 with \`already_registered\` and that version, archived or not; the same content under another name, a skill from GitHub of this name, or the name the engine calls a repository skill \`<name>:<name>\` by is 409 \`ALREADY_EXISTS\` \`source_mismatch\`; the name of a GitHub skill registered by path, which was removed with its versions kept archived, is 409 \`ALREADY_EXISTS\` \`name_retired\`; a name an older multi-skill bundle holds is 409 \`ALREADY_EXISTS\`. A new version is \`pending\` until another manager reviews it, and writes a \`register_extension\` receipt.`,
+    description: `${SKILL_MANAGERS} \`files\` is one skill directory: \`SKILL.md\` at its root and the files beside it, each as base64, up to 255 files (the stored tree adds a manifest of its own and holds at most 256). The body is at most 128 KiB for a console session of an admin and the usual 64 KiB for anyone else; past 128 KiB the server refuses it with 413 before any check. A stored tree may hold up to 8 MiB; larger trees will arrive through an upload path of their own. The platform keeps only what its checker allows, rebuilt into a tree of its own, and that tree's digest names the version. Refused with 400 \`reason_code\` \`skill_invalid\` and \`details.issues\` (each with the uploaded \`path\` and a \`code\`): a second \`SKILL.md\` (\`multiple_skills\`), an engine manifest such as \`.claude-plugin/plugin.json\` (\`engine_manifest\`), a frontmatter \`name\` other than the request's \`name\` (\`bad_frontmatter\`), \`allowed-tools\` or any key outside \`name\`, \`description\`, \`license\`, \`compatibility\`, \`metadata\`, \`disable-model-invocation\` and \`user-invocable\`, or both \`disable-model-invocation: true\` and \`user-invocable: false\`, which leave a skill no one can call (\`bad_frontmatter\`). \`metadata\` is a one-level map of one-line strings, up to 32 keys. Before anything is stored, the upload passes the automatic check a registered repository's version passes, the same rules and secret scan: a file of a type it refuses (\`file_type\`), a hidden direction override (\`hidden_override\`) or a value shaped like a secret (\`secret\`) is the same 400 \`skill_invalid\`, each issue with the message \`The automatic check refused this file.\`; while other checks run, this one waits its turn inside the request, ahead of the daily repository check; a check that gives no answer (it ran out of time or failed) is 503 \`BACKEND_UNAVAILABLE\` \`gate_unavailable\`. Either way nothing is stored. Content the workspace already has under this name answers 200 with \`already_registered\` and that version, archived or not; the same content under another name, a skill from GitHub of this name, or the name the engine calls a repository skill \`<name>:<name>\` by is 409 \`ALREADY_EXISTS\` \`source_mismatch\`; the name of a GitHub skill registered by path, which was removed with its versions kept archived, is 409 \`ALREADY_EXISTS\` \`name_retired\`; a name an older multi-skill bundle holds is 409 \`ALREADY_EXISTS\`. A new version is \`pending\` until another manager reviews it, and writes a \`register_extension\` receipt.`,
     auth: "session",
     body: "RegisterSkillRequest",
     requestExample: {
@@ -8456,57 +8484,6 @@ export const API_ROUTE_DECLARATIONS = [
     },
     errors: [401, 403, 404, 503],
     idempotent: false,
-  },
-  {
-    method: "get",
-    path: "/v1/agents/{id}/variables",
-    operationId: "listAgentVariables",
-    tag: "Variables",
-    summary: "Retired: the variables an agent has",
-    description: VARIABLES_RETIRED,
-    auth: "session",
-    success: { status: 204, never: true },
-    errors: [401, 403, 404, 410, 503],
-    errorCodes: { 410: ["ENDPOINT_RETIRED"] },
-    deprecated: true,
-  },
-  {
-    method: "put",
-    path: "/v1/agents/{id}/variables/{name}",
-    operationId: "putAgentVariable",
-    tag: "Variables",
-    summary: "Retired: create or replace an agent's own variable",
-    description: VARIABLES_RETIRED,
-    auth: "session",
-    success: { status: 204, never: true },
-    errors: [401, 403, 404, 410, 413, 503],
-    errorCodes: { 410: ["ENDPOINT_RETIRED"] },
-    idempotent: false,
-    deprecated: true,
-  },
-  {
-    method: "delete",
-    path: "/v1/agents/{id}/variables/{name}",
-    operationId: "deleteAgentVariable",
-    tag: "Variables",
-    summary: "Delete an agent's own variable (delete only)",
-    description: VARIABLE_DELETE_ONLY,
-    auth: "session",
-    success: {
-      status: 200,
-      schema: "DeleteEnvVariableResponse",
-      description:
-        "How many agents received the value and sessions still hold it.",
-      example: { affected_agents: 3, open_sessions: 1 },
-    },
-    errors: [400, 401, 403, 404, 412, 428, 503],
-    errorCodes: {
-      412: ["VERSION_MISMATCH"],
-      428: ["PRECONDITION_REQUIRED"],
-    },
-    ifMatch: "version",
-    idempotent: false,
-    deprecated: true,
   },
   {
     method: "post",
@@ -9546,7 +9523,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Agents",
     summary: "Set how the agent answers in one Slack channel or its DMs",
     description:
-      "Replaces the binding of `channel_id` in the agent's Slack app install, or the install's one DM binding when `channel_id` is null, creating it the first time. The channel's kind is what Slack's `conversations.info` answers with the bot token; `channel_kind`, when sent, only has to agree on whether this is the DM row (400 when Slack names a DM or does not know the channel, 503 when Slack cannot be read). `mode` is `off` (the channel takes nothing; a mention there is refused) or `on` (in use; the agent's `mention_only` setting says whether it also answers a top-level message without a mention). `m1_judgments_per_hour` (1 to 60; outside that is 400) is stored, not read: no judgment waits on it, and it leaves the contract after the next release. A missing one keeps the channel's, and a new channel stores 12. `report_mode` is how the channel's threads hear of their work: `notify_only` (one line when it starts, then only its end), `progress` (one progress message kept up to date, then its end) or `per_step` (a reply for every turn); a thread's own mode wins. `null` picks none, and the threads then hear by the agent's default: `progress` while the agent answers in conversations (`conversation_rollout` `on`), `per_step` otherwise. A missing one keeps the channel's; a new channel picks none. A DM's is kept but never read: a DM hears by the agent's default. A change applies at once to the open threads that pick none; a closed thread keeps the mode it closed under. `home: true` makes this channel the agent's home and clears the previous one; a DM is never home. A missing `ceiling` is the default: every Slack action, shown in full. The agent needs a live Slack app identity (409 SLACK_NOT_INSTALLED); a concurrent change to the same channel or home answers 409 REVISION_CONFLICT. The bot does not join the channel here. A binding that is `left` stays `left` when saved for its private channel (its `mode` and `ceiling` are edited, `home: true` answers 400); saved for a channel Slack now calls public, it is `ready` again. A channel under an emergency stop (`emergency_stop` set) stays `off` until a save sets `mode` `on` with a `reason` (400 without one); that save ends the stop on every binding of the channel it covered (each of the agent's installs in the Slack team), and its receipt keeps the reason and the stop it ended with those bindings. A binding saved while the stop holds starts stopped. The DM binding's `mode` is the agent's one-to-one conversation setting: saving it turns that setting on or off for every install, as `PUT /v1/agents/{id}/dm/settings` does (use that route instead); a DM binding read anywhere carries that setting as its `mode`. Admins and the agent's admins; API keys are refused. Writes a `set_surface_binding` receipt, and a `set_agent_dm_enabled` one when a DM save changes the setting.",
+      "Replaces the binding of `channel_id` in the agent's Slack app install, or the install's one DM binding when `channel_id` is null, creating it the first time. The channel's kind is what Slack's `conversations.info` answers with the bot token; `channel_kind`, when sent, only has to agree on whether this is the DM row (400 when Slack names a DM or does not know the channel, 503 when Slack cannot be read). `mode` is `off` (the channel takes nothing; a mention there is refused) or `on` (in use; the agent's `mention_only` setting says whether it also answers a top-level message without a mention). `m1_judgments_per_hour` (1 to 60; outside that is 400) is stored, not read: no judgment waits on it, and it leaves the contract after the next release. A missing one keeps the channel's, and a new channel stores 12. `report_mode` is how the channel's threads hear of their work: `notify_only` (one line when it starts, then only its end), `progress` (one progress message kept up to date, then its end) or `per_step` (a reply for every turn); a thread's own mode wins. `null` picks none, and the threads then hear by the agent's default: `progress` while the agent answers in conversations (`conversation_rollout` `on`), `per_step` otherwise. A missing one keeps the channel's; a new channel picks none. A DM's is kept but never read: a DM hears by the agent's default. A change applies at once to the open threads that pick none; a closed thread keeps the mode it closed under. `home: true` makes this channel the agent's home and clears the previous one; a DM is never home. A missing `ceiling` is the default: every Slack action, shown in full. The agent needs a live Slack app identity (409 SLACK_NOT_INSTALLED); a concurrent change to the same channel or home answers 409 REVISION_CONFLICT. The bot does not join the channel here. A binding that is `left` stays `left` when saved for its private channel (its `mode` and `ceiling` are edited, `home: true` answers 400); saved for a channel Slack now calls public, it is `ready` again. A channel under an emergency stop (`emergency_stop` set) stays `off` until a save sets `mode` `on` with a `reason` (400 without one); that save ends the stop on every binding of the channel it covered (each of the agent's installs in the Slack team), and its receipt keeps the reason and the stop it ended with those bindings. A binding saved while the stop holds starts stopped. The DM binding's `mode` is the agent's one-to-one conversation setting: saving it turns that setting on or off for every install, as `PUT /v1/agents/{id}/dm/settings` does (use that route instead); a DM binding read anywhere carries that setting as its `mode`. Admins and the agent's admins; API keys are refused. Writes a `set_surface_binding` receipt, and a `set_agent_dm_enabled` one when a DM save changes the setting. A binding also follows its channel's kind when Slack says it changed, or a message showed the channel's kind had changed: a channel now public writes `set_surface_binding` (`channel_now_public`), one now private `request_surface_binding` (`channel_now_private`).",
     auth: "session",
     body: "PutSlackBindingRequest",
     success: { status: 200, schema: "PutSlackBindingResponse" },
@@ -9591,7 +9568,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Agents",
     summary: "Stop the agent in one Slack channel at once",
     description:
-      "For whoever may set the channel, in it or not: the binding goes `off` and records who stopped it, when and the `reason` (required; empty or blank answers 400), and so does every other live binding of the agent in the same channel of the same Slack team (another install's): one stop covers them all. In the same transaction every open task session of the channel is stopped: its running turn ends `failed` with `terminal_reason` `emergency_stopped`, its queued input is cancelled and its worker is fenced out at once. One with a committed checkpoint is paused with `pause_reason` `emergency_stopped`; one waiting on a recovery decision or a resume keeps its state, its queued input cancelled. While the stop holds no session of the channel takes a message, a resume or a `start_fresh` or `retry_restore` recovery decision (403 FORBIDDEN). Every conversation turn there, running or waiting in the queue, ends without a decision, every post to the channel not yet sent is cancelled (a progress message's next edit included), and the channel is told \"관리자가 이 에이전트를 멈췄어요\" in one post: nothing else goes to it, through any of those installs, until a save sets it `on` again with a reason (PUT /v1/agents/{id}/slack-bindings), or, in a private channel, one of its members turns it on (POST /v1/agents/{id}/slack-bindings/{binding_id}/reenable), which ends the stop on that one binding. A binding saved or joined while the stop holds starts stopped, and the stop outlives a binding it marked that is refused or revoked. A paused session resumes only after that, when a person resumes it; its cut-off turn goes on only from its [Continue] (POST /v1/sessions/{id}/turns/{turn_id}/continue), never by itself. The answer is the binding and the counts of sessions, turns and posts stopped: nothing written in the channel or its sessions. The DM binding answers 400; a channel stopped already answers 409 REVISION_CONFLICT. Admins and the agent's admins; API keys are refused. Writes an `emergency_stop_surface_binding` receipt with the reason and the counts.",
+      "For whoever may set the channel, in it or not: the binding goes `off` and records who stopped it, when and the `reason` (required; empty or blank answers 400), and so does every other live binding of the agent in the same channel of the same Slack team (another install's): one stop covers them all. In the same transaction every open task session of the channel is stopped: its running turn ends `failed` with `terminal_reason` `emergency_stopped`, its queued input is cancelled and its worker is fenced out at once. One with a committed checkpoint is paused with `pause_reason` `emergency_stopped`; one waiting on a recovery decision or a resume keeps its state, its queued input cancelled. While the stop holds no session of the channel takes a message, a resume or a `start_fresh` or `retry_restore` recovery decision (403 FORBIDDEN). Every conversation turn there, running or waiting in the queue, ends without a decision, every post to the channel not yet sent is cancelled (a progress message's next edit included), and the channel is told in one post, in a localized notice (the language of the agent's active release, else of the admin who stopped it): nothing else goes to it, through any of those installs, until a save sets it `on` again with a reason (PUT /v1/agents/{id}/slack-bindings), or, in a private channel, one of its members turns it on (POST /v1/agents/{id}/slack-bindings/{binding_id}/reenable), which ends the stop on that one binding. A binding saved or joined while the stop holds starts stopped, and the stop outlives a binding it marked that is refused or revoked. A paused session resumes only after that, when a person resumes it; its cut-off turn goes on only from its [Continue] (POST /v1/sessions/{id}/turns/{turn_id}/continue), never by itself. The answer is the binding and the counts of sessions, turns and posts stopped: nothing written in the channel or its sessions. The DM binding answers 400; a channel stopped already answers 409 REVISION_CONFLICT. Admins and the agent's admins; API keys are refused. Writes an `emergency_stop_surface_binding` receipt with the reason and the counts.",
     auth: "session",
     body: "EmergencyStopSlackBindingRequest",
     requestExample: { reason: "A customer's data may be leaking here" },
@@ -12734,7 +12711,6 @@ const PATH_PARAMETER_DESCRIPTIONS: Readonly<Record<string, string>> = {
     "The topic's id, as GET /v1/agents/{id}/dm/topics gives it.",
   "turns/{turn_id}": "The turn's id.",
   "users/{user_id}": "The user's id.",
-  "variables/{name}": "The variable's name.",
   "versions/{id}": "The skill version's id.",
   "workflow-runs/{run_id}": "The GitHub Actions workflow run's id.",
   "workspaces/{id}": "The workspace's id.",
@@ -12824,8 +12800,6 @@ function paramsSchemaFor(path: string): z.ZodObject {
     return restoreSessionCleanupParamsSchema;
   if (path.startsWith("/v1/agents/{id}/admins/")) return agentAdminParamsSchema;
   if (path.includes("{binding_id}")) return credentialBindingParamsSchema;
-  if (path.startsWith("/v1/workspace/variables/{name}"))
-    return workspaceVariableParamsSchema;
   if (path.startsWith("/v1/workspace/mcp-servers/{id}"))
     return workspaceMcpServerParamsSchema;
   if (path.startsWith("/v1/workspace/egress-destinations/{id}"))
@@ -12843,8 +12817,6 @@ function paramsSchemaFor(path: string): z.ZodObject {
   if (path === "/v1/agents/{id}/skills/{name}") return agentSkillParamsSchema;
   if (path === "/v1/agents/{id}/mcp/workspace-servers/{server_id}/tools")
     return agentWorkspaceMcpToolsParamsSchema;
-  if (path === "/v1/agents/{id}/variables/{name}")
-    return agentVariableParamsSchema;
   if (path === "/v1/agents/{id}/identities/{identity_id}")
     return agentIdentityParamsSchema;
   if (path === "/v1/agents/{id}/memory/held/{document_id}/{revision}")

@@ -425,6 +425,7 @@ export function SessionDetail({
             turns={turns.data?.items}
             egressDenials={egressDenials}
             agentName={detail.agent?.name}
+            viewerUserId={viewerUserId}
             working={working}
             after={
               <>

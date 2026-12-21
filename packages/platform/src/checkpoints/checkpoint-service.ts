@@ -42,6 +42,7 @@ import {
   type ChangesRequest,
   changesBasis,
   changesOf,
+  diffFromOf,
 } from "./checkpoint-changes.ts";
 import { checkpointOutputs } from "./checkpoint-outputs.ts";
 import { checkpointPushSource } from "./checkpoint-push-source.ts";
@@ -229,11 +230,6 @@ export type SessionOutputBodyResult =
   | { body: AsyncIterable<Uint8Array>; output: StoredOutput; status: "ready" }
   /** No checkpoint, no such path, or a path listed without its bytes. */
   | { status: "missing" }
-  | { reason: string; status: "unavailable" };
-
-export type PushBundlesResult =
-  /** The bundle files, oldest first, each hashed to its manifest digest. */
-  | { files: string[]; status: "ready" }
   | { reason: string; status: "unavailable" };
 
 export type CheckpointServiceDependencies = {
@@ -1327,7 +1323,7 @@ function createCheckpointCore(deps: CheckpointServiceDependencies) {
           ...(files.length > 1 ? { bases: files.slice(0, -1) } : {}),
           bytes: tip.bytes,
           commit: gitCommit,
-          ...(changes?.from === undefined ? {} : { diffFrom: changes.from }),
+          ...(await diffFromOf(changes, chain, readLink, files.length, left)),
           key: tip.key,
           ...(workspace.remoteBase === undefined
             ? {}
@@ -1338,8 +1334,7 @@ function createCheckpointCore(deps: CheckpointServiceDependencies) {
             : { sources: workspace.sources }),
         });
       } catch (error) {
-        // Only the verifier's own throws: a store that failed the read above
-        // says nothing about this bundle.
+        // Only the verifier's throws: a store failing a read says nothing here.
         cooling.start(bundleCooldownKey(workspace), bundle.key, error);
         throw error;
       }

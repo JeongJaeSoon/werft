@@ -1,6 +1,6 @@
 {
-  "id": "a242998c-e9b8-418d-bedd-a67bf8eca704",
-  "prevId": "39d1d699-f707-42a5-a60d-bf73672bae4a",
+  "id": "aa579823-9b64-4d20-a189-3f86c9d772a9",
+  "prevId": "d18881c9-68d1-4d32-a71d-3b5ecd8cbbbb",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -11305,6 +11305,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "connection_layers": {
+          "name": "connection_layers",
+          "type": "text[]",
+          "primaryKey": false,
+          "notNull": false
+        },
         "network": {
           "name": "network",
           "type": "text",
@@ -11477,6 +11483,10 @@
         "workspace_mcp_servers_accepted_auth_kinds_check": {
           "name": "workspace_mcp_servers_accepted_auth_kinds_check",
           "value": "\"workspace_mcp_servers\".\"accepted_auth_kinds\" IS NULL OR (cardinality(\"workspace_mcp_servers\".\"accepted_auth_kinds\") >= 1 AND \"workspace_mcp_servers\".\"accepted_auth_kinds\" <@ ARRAY['oauth', 'bearer'] AND \"workspace_mcp_servers\".\"auth_kind\" = ANY (\"workspace_mcp_servers\".\"accepted_auth_kinds\"))"
+        },
+        "workspace_mcp_servers_connection_layers_check": {
+          "name": "workspace_mcp_servers_connection_layers_check",
+          "value": "\"workspace_mcp_servers\".\"connection_layers\" IS NULL OR (cardinality(\"workspace_mcp_servers\".\"connection_layers\") >= 1 AND \"workspace_mcp_servers\".\"connection_layers\" <@ ARRAY['workspace', 'agent', 'user'])"
         },
         "workspace_mcp_servers_tools_check": {
           "name": "workspace_mcp_servers_tools_check",
@@ -16269,6 +16279,13 @@
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
+        },
+        "awaiting_input": {
+          "name": "awaiting_input",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
         }
       },
       "indexes": {
@@ -27867,48 +27884,6 @@
           "value": "\"slack_apps\".\"state\" NOT IN ('created', 'deleting', 'deleted') OR (\"slack_apps\".\"app_id\" IS NOT NULL AND \"slack_apps\".\"client_id\" IS NOT NULL)"
         }
       },
-      "isRLSEnabled": false
-    },
-    "public.slack_channel_kind_checks": {
-      "name": "slack_channel_kind_checks",
-      "schema": "",
-      "columns": {
-        "installation_id": {
-          "name": "installation_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "agent_id": {
-          "name": "agent_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "channel_id": {
-          "name": "channel_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "checked_at": {
-          "name": "checked_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {},
-      "compositePrimaryKeys": {
-        "slack_channel_kind_checks_pk": {
-          "name": "slack_channel_kind_checks_pk",
-          "columns": ["installation_id", "agent_id", "channel_id"]
-        }
-      },
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
       "isRLSEnabled": false
     },
     "public.slack_channel_lifecycle": {

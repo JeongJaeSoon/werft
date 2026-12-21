@@ -184,9 +184,7 @@ export function RosterScreen() {
       ) : (
         <DetailPanelRoot open={open} onOpenChange={setOpen}>
           <DetailLayout>
-            {/* Under 768px the design's tab row sits 16px under the page's
-                description, where the page frame leaves 24px. */}
-            <div className="flex min-w-0 flex-col gap-4 max-md:-mt-2 md:gap-6">
+            <div className="flex min-w-0 flex-col gap-4 md:gap-6">
               <LinkTabs aria-label={t("roster.tabs")} className={TABS_CLASS}>
                 <RosterTabLink
                   tab="all"
