@@ -177,6 +177,38 @@ export async function attemptReadsOnly(
 }
 
 /**
+ * Whether the session's last started turn, below `below` when given, is a
+ * look-around run's or the agent's own after one. A queued turn has not
+ * started and says nothing yet.
+ */
+export async function sessionReadsOnly(
+  db: Database,
+  input: { sessionId: string; agentId: string; below?: number },
+): Promise<boolean> {
+  const [turn] = await db
+    .select({ sequence: turns.sequence })
+    .from(turns)
+    .where(
+      and(
+        eq(turns.sessionId, input.sessionId),
+        ne(turns.status, "queued"),
+        input.below === undefined ? undefined : lt(turns.sequence, input.below),
+      ),
+    )
+    .orderBy(sql`${turns.sequence} DESC`)
+    .limit(1);
+  if (turn === undefined) return false;
+  return causeIsLookAround(
+    db,
+    await causeOfTurn(db, {
+      sessionId: input.sessionId,
+      turn: { sequence: turn.sequence },
+    }),
+    input.agentId,
+  );
+}
+
+/**
  * In SQL: whether the turn at `sequence` of the session is, or carries on,
  * work of one of the agent's routines. The answer `causeOfTurn` gives: a
  * follow-up's root, else the last input at or before the turn that was not

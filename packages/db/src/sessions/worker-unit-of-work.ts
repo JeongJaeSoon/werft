@@ -241,6 +241,7 @@ import {
   extensionPluginNamesOf,
   pinnedExtensionsOf,
 } from "./legacy-configs.ts";
+import { recordLookAroundInterjected } from "./look-around-interjection.ts";
 import { retiredCatalogServerOfSession } from "./mcp-egress.ts";
 import { memoryAccessAtHandOut } from "./memory-turns.ts";
 import {
@@ -2594,6 +2595,7 @@ export function createPostgresWorkerUnitOfWork(
             now,
           });
           await recordYieldResumed(tx, fence.sessionId, turn, now);
+          await recordLookAroundInterjected(tx, fence.sessionId, turn, now);
           expectFenced(
             await tx
               .update(attempts)
