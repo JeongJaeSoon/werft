@@ -197,7 +197,7 @@ An admin disables a member on the console **Members** screen. This action is scr
 - Their open sessions shared as "Only me" freeze. They take no new messages, approval answers or resume, and nothing new starts in them. An admin sees them in the console as waiting for takeover and takes one over, becoming its requester.
 - Sessions with any other share scope are not marked. Whoever can write to them carries on, and the creator stays the same. An agent's admin reads the agent's sessions whose requester has left (session id, creation time, the person who left) with `GET /v1/agents/{id}/departed-requester-sessions`. It lists only sessions they can see.
 - **Re-enable** restores only the membership. Revoked sign-in sessions, personal keys, Slack links and stopped turns do not come back, so the person signs in again and gets new keys. Frozen sessions nobody took over yet open again.
-- When you upgrade from an earlier version, sessions that were waiting for takeover but are not "Only me" are released when the API starts. Turns the departed person had asked for there stop.
+- When you upgrade from an earlier version, sessions that were waiting for takeover but are not "Only me" are released on the reconciler's next pass. Turns the departed person had asked for there stop.
 - The console has no screen to suspend or restore a whole account right now. Suspend and activate on the console **Members** screen only affect membership in this workspace.
 - There is no sync with an external directory (SCIM). Removing a person from your company SSO is not reflected here, so disable them separately in the console. Until you do, the [maximum lifetime of a sign-in](#로그인과-키의-최대-수명) bounds how long their sign-in lasts, and their Slack link keeps working.
 
