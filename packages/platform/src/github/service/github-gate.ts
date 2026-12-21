@@ -789,8 +789,9 @@ export function createGitHubGate(deps: {
           context.ceiling,
         ),
       );
-      // GitHub Enterprise Server never gets the workflow and run switches,
-      // as `grant` refuses their work there.
+      // GitHub Enterprise Server gets neither switch's permissions. That is
+      // narrower than `grant`: a push there still asks for `workflows` when
+      // that switch is on, and a session token does not.
       const hostPermissions = githubSessionPermissions({
         workflows: false,
         actions: false,
@@ -857,14 +858,36 @@ export function createGitHubGate(deps: {
           pin: true,
         });
         if (choice.kind === "none") continue;
-        if (choice.kind !== "connection") {
-          const message = `No author App for the session: ${choice.kind}`;
+        // The refusals and receipts of `grant`, which the console reads.
+        if (choice.kind === "refused") {
           const receiptId = await record(
             "failed",
-            { repository_id: id, reason_code: choice.kind },
-            message,
+            {
+              repository_id: id,
+              reason_code: choice.reason,
+              ...(choice.reason === "ambiguous_app"
+                ? { candidate_connection_ids: choice.candidateConnectionIds }
+                : {}),
+            },
+            choice.reason,
           );
-          throw new GitHubUnavailableError(message, receiptId);
+          throw new GitHubGateError(choice.reason, receiptId);
+        }
+        if (choice.kind === "unreachable") {
+          const message =
+            choice.pinState === "lookup_failed"
+              ? "GitHub could not say which App reaches the repository"
+              : "No GitHub App connection reaches the repository";
+          const receiptId = await record(
+            "failed",
+            {
+              repository_id: id,
+              connection_id: choice.connectionId,
+              pin_state: choice.pinState,
+            },
+            null,
+          );
+          throw new ForgeCredentialError(message, receiptId);
         }
         const { connection, connectionId } = choice;
         const unit = await connection.quotaKey(repo);
@@ -911,12 +934,17 @@ export function createGitHubGate(deps: {
               );
               throw new GitHubGateError("app_permission_missing", receiptId);
             }
-            // An App registered but not installed on the repository.
+            // Not installed there, or GitHub failing: the cause is not named.
             if (error instanceof ForgeCredentialError) {
               const receiptId = await record(
                 "failed",
-                { ...named, reason_code: "not_installed" },
-                error.message,
+                {
+                  ...named,
+                  ...(connectionId === null
+                    ? {}
+                    : { pin_state: "pinned_unreachable" }),
+                },
+                null,
               );
               throw new ForgeCredentialError(error.message, receiptId);
             }
@@ -932,9 +960,14 @@ export function createGitHubGate(deps: {
             null,
           );
         }
-        tokens.push({ repositoryIds, repos, credential: issued.credential });
+        tokens.push({
+          repositoryIds,
+          repos,
+          permissions: held,
+          credential: issued.credential,
+        });
       }
-      return tokens.length === 0 ? null : { permissions, tokens };
+      return tokens.length === 0 ? null : { tokens };
     },
   };
 }

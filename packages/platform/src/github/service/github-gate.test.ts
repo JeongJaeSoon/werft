@@ -138,8 +138,8 @@ function fakeConnection(
     granted?: GitHubPermissions;
     /** The installation a repository is under; default one for all. */
     unit?: (repo: RepoRef) => string;
-    /** A session token asked for is refused: the App is not installed. */
-    notInstalled?: boolean;
+    /** A session token asked for fails with this ForgeCredentialError. */
+    credentialError?: string;
   } = {},
 ) {
   const issued: Array<{
@@ -195,7 +195,9 @@ function fakeConnection(
     sessionCredential: async (repos, permissions) => {
       sessionIssued.push({ repos: [...repos], permissions });
       if (refuse) throw new GitHubPermissionError("422");
-      if (options.notInstalled) throw new ForgeCredentialError("not installed");
+      if (options.credentialError !== undefined) {
+        throw new ForgeCredentialError(options.credentialError);
+      }
       return {
         credential: {
           username: "x-access-token",
@@ -2330,8 +2332,7 @@ describe("sessionGrant", () => {
       checks: "read",
     } satisfies GitHubPermissions;
     expect(await sessionGrant()).toMatchObject({
-      permissions,
-      tokens: [{ repositoryIds: ["app", "docs"] }],
+      tokens: [{ repositoryIds: ["app", "docs"], permissions }],
     });
     expect(author?.sessionIssued).toEqual([
       {
@@ -2365,9 +2366,13 @@ describe("sessionGrant", () => {
       github: on,
       ceiling: { ...ALL_ON, actions: false },
     });
-    expect((await actionsOff.sessionGrant())?.permissions.actions).toBe("read");
+    expect(
+      (await actionsOff.sessionGrant())?.tokens[0]?.permissions.actions,
+    ).toBe("read");
     const allOff = bundle({ github: on, ceiling: GITHUB_CEILING_NONE });
-    expect((await allOff.sessionGrant())?.permissions).toEqual(DEFAULTS);
+    expect((await allOff.sessionGrant())?.tokens[0]?.permissions).toEqual(
+      DEFAULTS,
+    );
   });
 
   test("leaves out the own repository once the agent's list drops it or the catalog moved it", async () => {
@@ -2431,13 +2436,28 @@ describe("sessionGrant", () => {
         features: features({ workflows: true, actions: true }),
       }),
     });
-    await sessionGrant();
+    const grant = await sessionGrant();
     expect(author?.sessionIssued[0]?.permissions).toMatchObject({
       workflows: "write",
       actions: "write",
     });
     expect(ghes.sessionIssued).toEqual([
       { repos: [{ owner: "acme", name: "app" }], permissions: DEFAULTS },
+    ]);
+    // What the grant reports is what each token was asked for.
+    expect(grant?.tokens.map(({ permissions }) => permissions)).toMatchObject([
+      { workflows: "write", actions: "write" },
+      DEFAULTS,
+    ]);
+    const onlyHost = bundle({
+      github: settings({
+        repositories: ["ghes"],
+        features: features({ workflows: true, actions: true }),
+      }),
+      repositoryId: "ghes",
+    });
+    expect((await onlyHost.sessionGrant())?.tokens).toEqual([
+      expect.objectContaining({ permissions: DEFAULTS }),
     ]);
   });
 
@@ -2458,32 +2478,101 @@ describe("sessionGrant", () => {
     ]);
   });
 
-  test("an App not installed on the repository fails with the receipt's id", async () => {
-    const { sessionGrant, receipts } = bundle({
-      author: fakeConnection("author", { notInstalled: true }),
-    });
-    const error = await (sessionGrant() as Promise<unknown>).catch(
-      (caught: unknown) => caught,
-    );
-    expect(error).toBeInstanceOf(ForgeCredentialError);
-    expect((error as ForgeCredentialError).receiptId).toBe("receipt-1");
-    expect(receipts).toMatchObject([
-      { status: "failed", result: { reason_code: "not_installed" } },
-    ]);
+  test("a failed token request leaves a receipt that names no cause: not installed and GitHub failing look alike", async () => {
+    for (const message of [
+      "not installed",
+      "GitHub installation token request failed (500)",
+    ]) {
+      const { sessionGrant, receipts } = bundle({
+        author: fakeConnection("author", { credentialError: message }),
+      });
+      const error = await (sessionGrant() as Promise<unknown>).catch(
+        (caught: unknown) => caught,
+      );
+      expect(error).toBeInstanceOf(ForgeCredentialError);
+      expect((error as ForgeCredentialError).receiptId).toBe("receipt-1");
+      expect(receipts[0]?.error).toBeNull();
+      expect(receipts[0]?.result).not.toHaveProperty("reason_code");
+      expect(receipts[0]?.result).not.toHaveProperty("pin_state");
+    }
   });
 
-  test("an App that reaches none of the repositories leaves a failed receipt; one that issues no session token is unavailable", async () => {
-    const unreachable = bundle({
-      registered: { author: [registered(CONNECTION_A, 101, false).entry] },
+  test("a failed token request on a console connection says its pin is unreachable", async () => {
+    const { sessionGrant, receipts } = bundle({
+      registered: {
+        author: [
+          registered(CONNECTION_A, 101, true, { credentialError: "failed" })
+            .entry,
+        ],
+      },
     });
-    const error = await (unreachable.sessionGrant() as Promise<unknown>).catch(
-      (caught: unknown) => caught,
+    await expect(sessionGrant()).rejects.toBeInstanceOf(ForgeCredentialError);
+    expect(receipts[0]).toMatchObject({
+      status: "failed",
+      result: { connection_id: CONNECTION_A, pin_state: "pinned_unreachable" },
+    });
+  });
+
+  test("an App that cannot be chosen leaves the receipt grant leaves: its reason, or its connection and pin state", async () => {
+    const ambiguous = bundle({
+      registered: {
+        author: [
+          registered(CONNECTION_A, 101).entry,
+          registered(CONNECTION_B, 102).entry,
+        ],
+      },
+    });
+    expect(await refused(ambiguous.sessionGrant() as Promise<unknown>)).toEqual(
+      { reason: "ambiguous_app", receiptId: "receipt-1" },
     );
-    expect(error).toBeInstanceOf(GitHubUnavailableError);
-    expect((error as GitHubUnavailableError).receiptId).toBe("receipt-1");
-    expect(unreachable.receipts).toMatchObject([
-      { status: "failed", result: { repository_id: "app" } },
-    ]);
+    expect(ambiguous.receipts[0]).toMatchObject({
+      status: "failed",
+      result: {
+        repository_id: "app",
+        reason_code: "ambiguous_app",
+        candidate_connection_ids: [CONNECTION_A, CONNECTION_B],
+      },
+    });
+    const removed = bundle({
+      registered: { author: [registered(CONNECTION_A, 101).entry] },
+      pins: memoryPins([
+        {
+          repositoryId: "app",
+          role: "author",
+          connectionId: null,
+          appId: 101,
+          pinnedBy: "first_mint",
+        },
+      ]).pins,
+    });
+    expect(
+      (await refused(removed.sessionGrant() as Promise<unknown>)).reason,
+    ).toBe("pinned_app_removed");
+    expect(removed.receipts[0]?.result).toMatchObject({
+      reason_code: "pinned_app_removed",
+    });
+    for (const [installed, pinState] of [
+      [false, "none_unreachable"],
+      [null, "lookup_failed"],
+    ] as const) {
+      const unreachable = bundle({
+        registered: {
+          author: [registered(CONNECTION_A, 101, installed).entry],
+        },
+      });
+      const error = await (
+        unreachable.sessionGrant() as Promise<unknown>
+      ).catch((caught: unknown) => caught);
+      expect(error).toBeInstanceOf(ForgeCredentialError);
+      expect((error as ForgeCredentialError).receiptId).toBe("receipt-1");
+      expect(unreachable.receipts[0]).toMatchObject({
+        status: "failed",
+        result: { repository_id: "app", pin_state: pinState },
+      });
+    }
+  });
+
+  test("a connection that issues no session token is unavailable", async () => {
     const author = fakeConnection("author");
     delete author.connection.sessionCredential;
     await expect(bundle({ author }).sessionGrant()).rejects.toBeInstanceOf(
@@ -2524,8 +2613,9 @@ function registered(
   id: string,
   appId: number,
   installed: boolean | null = true,
+  options: Parameters<typeof fakeConnection>[1] = {},
 ) {
-  const fake = fakeConnection(id, { appId, installed });
+  const fake = fakeConnection(id, { ...options, appId, installed });
   return { fake, entry: { id, appId, connection: fake.connection } };
 }
 
