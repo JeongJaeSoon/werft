@@ -13,17 +13,20 @@ export interface SkippedEnv {
   readonly reason: EnvSkipReason;
 }
 
-const URL_TOKEN = /([a-z][a-z0-9+.-]{0,31}:\/\/)(\S+)/gi;
+const LEADING_URL = /^([a-z][a-z0-9+.-]{0,31}:\/\/)(\S+)/i;
 const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
 // Whitespace and characters that do not show.
 const UNSEEN = /[\s\p{Cc}\u200b-\u200f\u202a-\u202e]/u;
 
 // The login of a URL whose host is this machine (a database inside the
 // session), as the URL parser reads the host: a backslash can move it. libpq
-// lets `host` and `hostaddr` in the query replace that host, even after a `#`.
+// lets `host` and `hostaddr` in the query replace that host, even after a `#`,
+// and `service` name a file entry that adds one.
 function localLogin(scheme: string, rest: string): string | null {
   const query = new URLSearchParams(rest.slice(rest.indexOf("?") + 1));
-  if (query.has("host") || query.has("hostaddr")) return null;
+  if (["host", "hostaddr", "service"].some((name) => query.has(name))) {
+    return null;
+  }
   let host: string;
   try {
     host = new URL(scheme + rest).hostname.toLowerCase();
@@ -37,8 +40,8 @@ function localLogin(scheme: string, rest: string): string | null {
 
 /**
  * Whether `NAME=value` is a line the log's redaction rules would change. A
- * login in a URL to this machine is not held against it, but what the login
- * holds is still looked at on its own.
+ * login in a URL to this machine is not held against it when the value starts
+ * with that URL, but what the login holds is still looked at on its own.
  *
  * The same rules as the instructions' secret-line check, which is not on main
  * yet: when it is, this becomes `secretLikeLines(...).length > 0`.
@@ -49,7 +52,7 @@ function looksSecret(name: string, value: string): boolean {
   // drops some unseen characters, so a value with any of them gets no pass.
   const rest = UNSEEN.test(value)
     ? value
-    : value.replace(URL_TOKEN, (match, scheme: string, tail: string) => {
+    : value.replace(LEADING_URL, (match, scheme: string, tail: string) => {
         const login = localLogin(scheme, tail);
         if (login === null) return match;
         logins.push(login);

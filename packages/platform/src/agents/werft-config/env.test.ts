@@ -147,11 +147,17 @@ describe("which lines of env a session may take", () => {
         "?host=evil.example",
         "?sslmode=require&hostaddr=203.0.113.7",
         "#x?host=evil.example",
+        "?service=prod",
       ]) {
         expect(reasonOf(`postgres://u:${pw}@localhost/db${tail}`)).toBe(
           "looks_secret",
         );
       }
+    });
+
+    test("the exception is only for a value that starts with the URL", () => {
+      const url = `postgres://u:${crypto.randomUUID()}@localhost/db`;
+      expect(reasonOf(`evil.example/?x=${url}`)).toBe("looks_secret");
     });
 
     test("a login to this machine that holds a credential is still a secret", () => {
