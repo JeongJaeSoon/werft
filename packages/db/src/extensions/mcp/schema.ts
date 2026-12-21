@@ -53,6 +53,10 @@ export const workspaceMcpServers = pgTable(
     acceptedAuthKinds: text("accepted_auth_kinds")
       .array()
       .$type<("oauth" | "bearer")[]>(),
+    /** Whose connections it takes. Null: all three. */
+    connectionLayers: text("connection_layers")
+      .array()
+      .$type<("workspace" | "agent" | "user")[]>(),
     /**
      * What the URL's name resolved to at registration: `public`, or
      * `private` once a manager acknowledged it, or carried over from the
@@ -139,6 +143,10 @@ export const workspaceMcpServers = pgTable(
     check(
       "workspace_mcp_servers_accepted_auth_kinds_check",
       sql`${table.acceptedAuthKinds} IS NULL OR (cardinality(${table.acceptedAuthKinds}) >= 1 AND ${table.acceptedAuthKinds} <@ ARRAY['oauth', 'bearer'] AND ${table.authKind} = ANY (${table.acceptedAuthKinds}))`,
+    ),
+    check(
+      "workspace_mcp_servers_connection_layers_check",
+      sql`${table.connectionLayers} IS NULL OR (cardinality(${table.connectionLayers}) >= 1 AND ${table.connectionLayers} <@ ARRAY['workspace', 'agent', 'user'])`,
     ),
     check(
       "workspace_mcp_servers_tools_check",

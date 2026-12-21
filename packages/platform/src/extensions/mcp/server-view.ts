@@ -54,6 +54,7 @@ export function workspaceMcpServerViewOf(
     url: record.url,
     auth_kind: record.authKind,
     accepted_auth_kinds: record.acceptedAuthKinds,
+    connection_layers: record.connectionLayers,
     redirect_uri: record.acceptedAuthKinds.includes("oauth")
       ? redirectUri
       : null,

@@ -345,6 +345,7 @@ import {
   putWorkspaceMcpAcceptedAuthKindsRequestSchema,
   putWorkspaceMcpAcceptedAuthKindsResponseSchema,
   putWorkspaceMcpBearerTokenRequestSchema,
+  putWorkspaceMcpConnectionLayersRequestSchema,
   putWorkspaceMcpDefaultInstallRequestSchema,
   putWorkspaceMcpDefaultInstallResponseSchema,
   putWorkspaceMcpOAuthClientRequestSchema,
@@ -1025,6 +1026,8 @@ const responseComponents = {
     putWorkspaceMcpDefaultInstallResponseSchema,
   PutWorkspaceMcpAcceptedAuthKindsRequest:
     putWorkspaceMcpAcceptedAuthKindsRequestSchema,
+  PutWorkspaceMcpConnectionLayersRequest:
+    putWorkspaceMcpConnectionLayersRequestSchema,
   PutWorkspaceMcpAcceptedAuthKindsResponse:
     putWorkspaceMcpAcceptedAuthKindsResponseSchema,
   LinkAgentIdentityResponse: linkAgentIdentityResponseSchema,
@@ -7754,6 +7757,32 @@ export const API_ROUTE_DECLARATIONS = [
       example: {
         server: { ...EXAMPLE_WORKSPACE_MCP_SERVER, default_install: false },
         receipt_id: EXAMPLE_RECEIPT_ID,
+      },
+    },
+    errors: [400, 401, 403, 404, 413, 503],
+    idempotent: false,
+  },
+  {
+    method: "put",
+    path: "/v1/workspace/mcp-servers/{id}/connection-layers",
+    operationId: "putWorkspaceMcpConnectionLayers",
+    tag: "Workspace settings",
+    summary: "Set whose connections a workspace MCP server takes",
+    description: `${WORKSPACE_MCP_MANAGERS} \`connection_layers\` names \`workspace\`, \`agent\`, \`user\` (a person's own) or several of them, and replaces what the server took; a server takes all three until this is set, whatever kinds of sign-in it takes. A layer turned off keeps no connection: its connections and their secrets are deleted, and an OAuth sign-in is revoked at the authorization server (best effort). A request that would disconnect someone answers 400 \`connections_would_disconnect\` with their number in \`details.connections\` and changes nothing until it is sent again with \`acknowledge_disconnects: true\`. With the \`workspace\` layer off, putting a token in for the workspace and starting its sign-in answer 400 \`layer_off\`. A server that takes no credential answers 400 \`no_credential\`, one of an \`auth_kind\` this release does not know 400 \`auth_kind_unsupported\`. Writes a \`set_workspace_mcp_connection_layers\` receipt with the layers before and after and the number disconnected; \`receipt_id\` is null when nothing changed.`,
+    auth: "session",
+    body: "PutWorkspaceMcpConnectionLayersRequest",
+    requestExample: { connection_layers: ["workspace", "agent"] },
+    success: {
+      status: 200,
+      schema: "PutWorkspaceMcpAcceptedAuthKindsResponse",
+      description: "Saved; the server as it is now.",
+      example: {
+        server: {
+          ...EXAMPLE_WORKSPACE_MCP_SERVER,
+          connection_layers: ["workspace", "agent"],
+        },
+        receipt_id: EXAMPLE_RECEIPT_ID,
+        disconnected: 0,
       },
     },
     errors: [400, 401, 403, 404, 413, 503],
