@@ -42,6 +42,7 @@ describe("presentPendingRequest", () => {
       target: "README.md",
       excerpt:
         "# werft-sandbox\n\nWerft의 GitHub 연동을 점검하기 위한 테스트 저장소입니다.\n…",
+      details: [{ name: "change", value: "README.md" }],
     });
     expect(write.excerpt).not.toContain("\\n");
     expect(
@@ -166,6 +167,7 @@ describe("presentPendingRequest", () => {
       verb: { key: "action.tool.requestPush" },
       target: "acme/app ← agent/s1",
       excerpt: null,
+      details: [{ name: "branch", value: "agent/s1" }],
     });
   });
 
@@ -195,6 +197,51 @@ describe("presentPendingRequest", () => {
     }
   });
 
+  test("names the change, the branch and the reason of a file write, a git push and a command", () => {
+    const details = (tool: string, input: unknown, context = {}) =>
+      presentPendingRequest(tool, input, context).details;
+    for (const tool of ["Write", "Edit", "MultiEdit"]) {
+      expect(details(tool, { file_path: "src/a.ts" })).toEqual([
+        { name: "change", value: "src/a.ts" },
+      ]);
+    }
+    expect(details("NotebookEdit", { notebook_path: "n.ipynb" })).toEqual([
+      { name: "change", value: "n.ipynb" },
+    ]);
+    expect(
+      details(
+        "mcp__github__request_push",
+        {},
+        { repository: "acme/app", branch: "agent/s1" },
+      ),
+    ).toEqual([{ name: "branch", value: "agent/s1" }]);
+    expect(
+      details("Bash", { command: "ls", description: "List\nbranch: main" }),
+    ).toEqual([{ name: "reason", value: "List" }]);
+    expect(details("Write", { file_path: "a\nbranch: main" })).toEqual([
+      { name: "change", value: "a branch: main" },
+    ]);
+  });
+
+  test("leaves out a value the request does not carry", () => {
+    expect(presentPendingRequest("Bash", { command: "ls" })).not.toHaveProperty(
+      "details",
+    );
+    expect(presentPendingRequest("Write", {})).not.toHaveProperty("details");
+    expect(
+      presentPendingRequest("mcp__github__request_push", {}),
+    ).not.toHaveProperty("details");
+  });
+
+  test("falls back to the raw input for an unknown tool", () => {
+    expect(
+      presentPendingRequest("Custom", {
+        file_path: "a",
+        description: "why",
+      }),
+    ).not.toHaveProperty("details");
+  });
+
   test("every result passes the schema the API carries it in", () => {
     const parsed = listPendingRequestsResponseSchema.safeParse({
       items: TOOL_VERB_VALUES.map((verb, index) => ({
@@ -210,6 +257,7 @@ describe("presentPendingRequest", () => {
           verb: { key: `action.tool.${verb}` },
           target: null,
           excerpt: null,
+          details: [{ name: "change", value: "a" }],
         },
       })),
       answerable: true,
