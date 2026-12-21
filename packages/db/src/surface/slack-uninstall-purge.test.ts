@@ -269,7 +269,9 @@ describe("deleting what a removed install's conversations kept", () => {
       judgments: 2,
       channel_summaries: 1,
       summary_lines: 1,
-      sealed_inputs: 2,    });
+      sealed_inputs: 2,
+      joined_turns: 0,
+    });
     expect(await purge(due)).toEqual({ finished: 0, waiting: 0, failed: 0 });
   });
 
