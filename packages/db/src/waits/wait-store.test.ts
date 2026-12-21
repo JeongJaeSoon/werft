@@ -917,6 +917,9 @@ describe("agent waits", () => {
         place: { topicId: world.topicId, armedTurnId: world.armedTurnId },
       });
       await db
+        .delete(schema.queueMessages)
+        .where(eq(schema.queueMessages.sessionId, world.sessionId));
+      await db
         .delete(schema.sessions)
         .where(eq(schema.sessions.id, world.sessionId));
       expect(await countRows()).toBe(1);
@@ -936,6 +939,9 @@ describe("agent waits", () => {
         status: "active",
       })) as AgentId;
       await armed({ agentId });
+      await db
+        .delete(schema.agentAdminTeams)
+        .where(eq(schema.agentAdminTeams.agentId, agentId));
       expect(
         await outcome(
           db.delete(schema.agents).where(eq(schema.agents.id, agentId)),
