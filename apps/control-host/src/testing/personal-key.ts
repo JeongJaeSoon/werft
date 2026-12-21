@@ -9,17 +9,12 @@ import {
   createPostgresWorkspaceKeyStore,
   type Database,
 } from "@werft-ai/db";
-import { StructuredLogger } from "@werft-ai/observability";
 import {
   createApiKeyService,
   createAuthorizationPolicy,
 } from "@werft-ai/platform";
 import { createApiApp } from "../api/app.ts";
-import {
-  DatabaseApiKeyStore,
-  generateApiKey,
-  hashApiKey,
-} from "../api/keys.ts";
+import { generateApiKey, hashApiKey } from "../api/keys.ts";
 import { registerApiKeyRoutes } from "../api/routes/access-control/api-keys.ts";
 import { fakeWebSessions } from "./web-session.ts";
 
@@ -36,11 +31,10 @@ export async function issuePersonalKey(
   }: { workspaceId: string; userId: string; scopes: readonly SessionScope[] },
 ): Promise<{ keyId: string; plaintext: string }> {
   const web = fakeWebSessions(workspaceId);
-  const authorization = createAuthorizationPolicy({
-    identity: createDatabaseIdentityReader(db),
-  });
   const service = createApiKeyService({
-    authorization,
+    authorization: createAuthorizationPolicy({
+      identity: createDatabaseIdentityReader(db),
+    }),
     store: createPostgresWorkspaceKeyStore(db),
     mint: () => {
       const secret = generateApiKey();
@@ -48,10 +42,7 @@ export async function issuePersonalKey(
     },
   });
   const app = createApiApp({
-    logger: new StructuredLogger({ sinks: [] }),
-    keyStore: new DatabaseApiKeyStore(db),
     identity: web.identity,
-    authorization,
     registerRoutes: (router) => registerApiKeyRoutes(router, service),
   });
   const response = await app.request("/v1/api-keys", {
