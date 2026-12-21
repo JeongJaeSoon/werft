@@ -60,8 +60,6 @@ spec:
           value: unix:///run/docker-sock/docker.sock
         - name: DOCKERD_ROOTLESS_ROOTLESSKIT_MTU
           value: "__MTU__"
-        - name: DOCKERD_ROOTLESS_ROOTLESSKIT_NET
-          value: "__NET__"
       # The worker slot's rights plus SETUID/SETGID and privilege escalation.
       # The rootless entrypoint writes to /run/user/1000 and /tmp, so those two
       # are memory-backed emptyDirs.
@@ -75,14 +73,14 @@ spec:
         capabilities:
           drop: ["ALL"]
           add: ["SETUID", "SETGID"]
-        seccompProfile:
-          type: RuntimeDefault
+        seccompProfile: __SECCOMP__
       resources:
         requests:
           cpu: 500m
           memory: 512Mi
         limits:
           memory: 4Gi
+          squat.ai/tun: "1"
       volumeMounts:
         - name: docker-sock
           mountPath: /run/docker-sock

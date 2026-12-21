@@ -37,7 +37,7 @@ HELM_SHA256="86584a54def73570558f66f5111cc53dfed56689637ae32c1201205d494f54fb"
 CLI_IMAGE="docker:29.10.2-cli@sha256:cc8dfc3346c62e18fef4a763004e6a4a09edbe23c2796b5a531bc416fea27439"
 HELLO_IMAGE="hello-world@sha256:8c1bdbe92e92a6c632bd8ece95b3547a40c7607df1e44fd91f649a030a4abdd1"
 POD=kata-docker-check
-STEPS=(kvm k3s kata kata-pod image netinfo dockerd hello-world compose limits memory)
+STEPS=(kvm k3s kata kata-pod image seccomp-on tun-plugin userns dockerd hello-world compose limits memory)
 SETUID_IMAGE="docker.io/kata-check/dind-rootless-setuid:local"
 
 export KUBECONFIG=/etc/rancher/k3s/k3s.yaml
@@ -152,54 +152,78 @@ step_image() { # built on the runner and imported into the node; never pushed
   sudo k3s ctr -n k8s.io images ls -q | grep -F "$SETUID_IMAGE"
 }
 
-seccomp_pod() { # seccomp_pod <name> <seccompProfile type or "">
-  local sc="{}"
-  [ -n "$2" ] && sc="{\"seccompProfile\": {\"type\": \"$2\"}}"
+KATA_CONFIG="/opt/kata/share/defaults/kata-containers/runtimes/qemu/configuration-qemu.toml"
+TUN_PLUGIN_IMAGE="ghcr.io/squat/generic-device-plugin:latest@sha256:80bb979734d44e73c1a1905c93c9d84a41dcfd1713b71de16650c66188ae6d55"
+SECCOMP_LOCAL="kata-check/seccomp-docker-userns.json"
+
+host_snapshot() { # host_snapshot <label>: the node's network devices and who holds /dev/net/tun
+  {
+    echo "## ${1}: ip -o link"
+    ip -o link | awk -F': ' '{ print $2 }' | sort
+    echo "## ${1}: ip tuntap show"
+    ip tuntap show | sort
+    echo "## ${1}: processes holding /dev/net/tun"
+    sudo find /proc/[0-9]*/fd -lname /dev/net/tun 2>/dev/null | cut -d/ -f3 | sort -u |
+      while read -r pid; do echo "${pid} $(cat /proc/"$pid"/comm 2>/dev/null)"; done | sort -k2
+  } >"$OUT_DIR/host-${1}.txt"
+  cat "$OUT_DIR/host-${1}.txt"
+}
+
+step_seccomp_on() { # 94S-3530: guest seccomp on for every Kata Pod from here
+  sudo sed -i -E 's/^(\s*)disable_guest_seccomp\s*=.*/\1disable_guest_seccomp = false/' "$KATA_CONFIG"
+  sudo grep -n disable_guest_seccomp "$KATA_CONFIG"
+  sudo install -D -m 0644 "$HERE/seccomp-docker-userns.json" "/var/lib/kubelet/seccomp/${SECCOMP_LOCAL}"
+}
+
+step_tun_plugin() { # a device plugin that hands out the node's /dev/net/tun path, nothing else
+  kubectl apply -f - <<EOF
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: tun-device-plugin
+  namespace: kube-system
+spec:
+  selector:
+    matchLabels: {app: tun-device-plugin}
+  template:
+    metadata:
+      labels: {app: tun-device-plugin}
+    spec:
+      priorityClassName: system-node-critical
+      containers:
+        - name: plugin
+          image: ${TUN_PLUGIN_IMAGE}
+          args:
+            - --device
+            - '{"name": "tun", "groups": [{"count": 4, "paths": [{"path": "/dev/net/tun"}]}]}'
+          securityContext:
+            privileged: true
+          volumeMounts:
+            - {name: device-plugins, mountPath: /var/lib/kubelet/device-plugins}
+            - {name: dev, mountPath: /dev}
+      volumes:
+        - {name: device-plugins, hostPath: {path: /var/lib/kubelet/device-plugins}}
+        - {name: dev, hostPath: {path: /dev}}
+EOF
+  kubectl -n kube-system rollout status ds/tun-device-plugin --timeout=300s
+  local i
+  for ((i = 0; i < 30; i++)); do
+    [ "$(kubectl get node -o jsonpath='{.items[0].status.allocatable.squat\.ai/tun}')" = "4" ] && break
+    sleep 5
+  done
+  kubectl get node -o jsonpath='{.items[0].status.allocatable}'
+  echo
+  [ "$i" -lt 30 ]
+  kubectl get pods -A -o jsonpath='{range .items[*]}{range .status.containerStatuses[*]}{.image} {.imageID}{"\n"}{end}{end}' |
+    grep generic-device-plugin | tee -a "$OUT_DIR/digests.txt"
+}
+
+userns_pod() { # userns_pod <name> <seccompProfile json>: what the docker slot can do before dockerd
   kubectl apply -f - <<EOF
 apiVersion: v1
 kind: Pod
 metadata:
   name: $1
-spec:
-  runtimeClassName: kata-${HYPERVISOR}
-  automountServiceAccountToken: false
-  restartPolicy: Never
-  containers:
-    - name: probe
-      image: ${CLI_IMAGE}
-      command: ["sh", "-c", "grep -E '^(Seccomp|NoNewPrivs)' /proc/self/status"]
-      securityContext: ${sc}
-EOF
-  kubectl wait pod/"$1" --for=jsonpath='{.status.phase}'=Succeeded --timeout=300s
-  echo "== $1 (seccompProfile: ${2:-unset})"
-  kubectl logs "$1"
-}
-
-step_guest_seccomp() { # 94S-3530: does disable_guest_seccomp=false bring seccomp into the guest
-  {
-    echo "## config files naming disable_guest_seccomp"
-    sudo grep -rn --include='*.toml' disable_guest_seccomp /opt/kata 2>&1
-    echo "## containerd runtime entries for kata-${HYPERVISOR}"
-    sudo grep -rn -A6 "kata-${HYPERVISOR}" /var/lib/rancher/k3s/agent/etc/containerd/ 2>&1 | grep -iE 'kata|config|runtime_type' | head -20
-    echo "## before (Kata default)"
-    seccomp_pod sc-before-default RuntimeDefault
-    seccomp_pod sc-before-unset ""
-    sudo grep -rl --include='*.toml' -E '^\s*disable_guest_seccomp\s*=' /opt/kata |
-      xargs -r sudo sed -i -E 's/^(\s*)disable_guest_seccomp\s*=.*/\1disable_guest_seccomp = false/'
-    echo "## config after the change"
-    sudo grep -rn --include='*.toml' -E '^\s*disable_guest_seccomp' /opt/kata
-    echo "## after (disable_guest_seccomp = false)"
-    seccomp_pod sc-after-default RuntimeDefault
-    seccomp_pod sc-after-unset ""
-  } 2>&1 | tee "$OUT_DIR/guest-seccomp.txt"
-}
-
-step_netinfo() { # which rootlesskit network drivers exist and whether /dev/net/tun is there
-  kubectl apply -f - <<EOF
-apiVersion: v1
-kind: Pod
-metadata:
-  name: netinfo
 spec:
   runtimeClassName: kata-${HYPERVISOR}
   automountServiceAccountToken: false
@@ -212,22 +236,31 @@ spec:
         - sh
         - -c
         - |
-          echo "## rootlesskit"; rootlesskit --version
-          rootlesskit --help 2>&1 | grep -A12 -E '^\s+--net\b'
-          echo "## binaries"
-          for b in slirp4netns pasta passt vpnkit lxc-user-nic gvisor-tap-vsock; do printf '%s: ' "\$b"; command -v "\$b" || echo missing; done
-          echo "## /dev/net"; ls -l /dev/net 2>&1
-          echo "## dockerd-rootless.sh net lines"; grep -n -E 'ROOTLESSKIT_NET|net=' "\$(command -v dockerd-rootless.sh)"
-      securityContext: {"runAsNonRoot": true, "runAsUser": 1000, "allowPrivilegeEscalation": true, "capabilities": {"drop": ["ALL"], "add": ["SETUID", "SETGID"]}}
+          grep -E '^(Seccomp|Seccomp_filters|NoNewPrivs|CapBnd)' /proc/self/status
+          ls -l /dev/net/tun
+          for f in "-U" "-U -m" "-U -n" "-U -m -n -p -f"; do
+            unshare \$f -r true 2>&1 && echo "unshare \$f: ok" || echo "unshare \$f: refused"
+          done
+      securityContext: {"runAsNonRoot": true, "runAsUser": 1000, "runAsGroup": 1000, "allowPrivilegeEscalation": true, "capabilities": {"drop": ["ALL"], "add": ["SETUID", "SETGID"]}, "seccompProfile": $2}
+      resources:
+        limits: {squat.ai/tun: "1"}
 EOF
-  kubectl wait pod/netinfo --for=jsonpath='{.status.phase}'=Succeeded --timeout=300s || true
-  kubectl logs netinfo | tee "$OUT_DIR/netinfo.txt"
+  kubectl wait pod/"$1" --for=jsonpath='{.status.phase}'=Succeeded --timeout=300s || true
+  echo "== $1 (seccompProfile: $2)"
+  kubectl logs "$1"
 }
 
-start_docker_pod() { # start_docker_pod <net driver>: 0 when docker info answers
+step_userns() {
+  {
+    userns_pod userns-default '{"type": "RuntimeDefault"}'
+    userns_pod userns-local "{\"type\": \"Localhost\", \"localhostProfile\": \"${SECCOMP_LOCAL}\"}"
+  } 2>&1 | tee "$OUT_DIR/userns.txt"
+}
+
+start_docker_pod() { # start_docker_pod <seccompProfile json>: 0 when docker info answers
   kubectl delete pod "$POD" --ignore-not-found --wait=true
-  sed -e "s/__HYPERVISOR__/${HYPERVISOR}/" -e "s/__MTU__/$(cat "$OUT_DIR/mtu")/" -e "s/__NET__/$1/" \
-    "$HERE/pod.yaml" | kubectl apply -f -
+  sed -e "s/__HYPERVISOR__/${HYPERVISOR}/" -e "s/__MTU__/$(cat "$OUT_DIR/mtu")/" \
+    -e "s|__SECCOMP__|$1|" "$HERE/pod.yaml" | kubectl apply -f -
   kubectl wait pod/"$POD" --for=condition=Ready --timeout=300s || return 1
   local i
   for ((i = 0; i < 24; i++)); do
@@ -243,25 +276,36 @@ start_docker_pod() { # start_docker_pod <net driver>: 0 when docker info answers
 }
 
 step_dockerd() {
-  local net ok=""
-  for net in slirp4netns pasta gvisor-tap-vsock vpnkit lxc-user-nic; do
-    echo "===== net=${net}"
-    if start_docker_pod "$net"; then
-      ok="$net"
-      note "rootlesskit net" "$net"
+  host_snapshot before-docker
+  local sc ok=""
+  for sc in '{"type": "RuntimeDefault"}' "{\"type\": \"Localhost\", \"localhostProfile\": \"${SECCOMP_LOCAL}\"}"; do
+    echo "===== docker slot seccompProfile: ${sc}"
+    if start_docker_pod "$sc"; then
+      ok="$sc"
+      note "docker slot seccompProfile" "$sc"
       break
     fi
-    kubectl logs "$POD" -c docker 2>&1 | tail -n 4 | tee -a "$OUT_DIR/net-attempts.txt"
-    echo "net=${net} FAILED" | tee -a "$OUT_DIR/net-attempts.txt"
+    {
+      echo "seccompProfile ${sc} FAILED"
+      kubectl logs "$POD" -c docker 2>&1 | tail -n 6
+    } | tee -a "$OUT_DIR/seccomp-attempts.txt"
   done
   [ -n "$ok" ]
   cat "$OUT_DIR/docker-info.txt"
-  local sec driver
+  kubectl exec "$POD" -c docker -- sh -c '
+    echo "## guest kernel"; uname -r
+    echo "## docker slot status"; grep -E "^(Seccomp|Seccomp_filters|CapBnd|CapEff)" /proc/self/status
+    echo "## /dev/net/tun in the docker slot"; ls -l /dev/net/tun; cat /sys/class/misc/tun/dev
+    pid="$(cat "${XDG_RUNTIME_DIR:-/run/user/1000}/dockerd-rootless/child_pid")"
+    echo "## tap0 inside the rootlesskit child namespace (pid ${pid})"
+    nsenter -U -n -t "$pid" --preserve-credentials ip -d link show tap0
+    echo "## who holds /dev/net/tun in the guest"
+    for p in /proc/[0-9]*; do ls -l "$p"/fd 2>/dev/null | grep -q net/tun && echo "${p#/proc/} $(cat "$p"/comm)"; done
+  ' 2>&1 | tee "$OUT_DIR/guest-tun.txt" || true
+  local sec
   sec="$(in_worker docker info --format '{{.SecurityOptions}}')"
-  driver="$(in_worker docker info --format '{{.Driver}}')"
   note "docker security options" "$sec"
-  note "storage driver" "$driver"
-  note "cgroup" "$(in_worker docker info --format '{{.CgroupDriver}} v{{.CgroupVersion}}')"
+  note "storage driver" "$(in_worker docker info --format '{{.Driver}}')"
   case "$sec" in *rootless*) ;; *)
     echo "rootless is not among the security options: $sec" >&2
     return 1
@@ -282,6 +326,7 @@ step_compose() {
   kubectl exec -i "$POD" -c worker -- sh -c 'cat >/tmp/compose.yaml' <"$HERE/compose.yaml"
   compose() { in_worker env POSTGRES_PASSWORD="$pw" docker compose -p kcheck -f /tmp/compose.yaml "$@"; }
   compose up --wait db
+  host_snapshot during-compose
   out="$(compose run --rm client)"
   echo "SELECT 1 -> ${out}"
   # Port mapping: the published port must answer on the Pod's localhost.
