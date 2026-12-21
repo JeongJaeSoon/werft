@@ -493,7 +493,6 @@ export function InboxScreen() {
                         allow: t("inbox.allow"),
                         deny: t("inbox.deny"),
                         showInput: t("inbox.showInput"),
-                        answerDirect: t("inbox.answerDirect"),
                       }}
                       onSend={() => {
                         // The last row of a tab takes the tab with it: "all" shows,
