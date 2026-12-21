@@ -978,6 +978,17 @@ const planKey = {
   "ui-pack": "ui_pack",
 } as const;
 
+test("heavy results bind named jobs to the plan and selection", () => {
+  const step = workflow.jobs.integration?.steps.find(
+    (s) => s.id === "heavy-results",
+  );
+  expect(step?.if).toBe("!cancelled()");
+  expect(step?.env).toEqual({
+    RESULTS: `\${{ toJSON(needs) }}`,
+    ONLY: `\${{ github.event.inputs.only || 'all' }}`,
+  });
+});
+
 test.each(heavyConsumers)(
   "integration holds %s to the plan: a planned run must succeed, an omitted one must skip",
   (job) => {

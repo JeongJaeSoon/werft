@@ -22,7 +22,7 @@ T2와 T4의 gate는 PR의 merge를 막지 않는다. 실패가 어디에 남는�
 
 | 단 | 이름 | 무엇 | 도는 때 |
 | --- | --- | --- | --- |
-| 1단 | `check` | 타입, lint, 정책·단위 시험, 문서, chart. 빨리 끝나는 것만 | 모든 PR, main push |
+| 1단 | `check` | 타입, lint, 정책·단위 시험, 문서, chart. `integration (<domain>)` job도 함께 기다린다 | 모든 PR, main push |
 | 2단 | `integration` | 서비스가 붙는 시험, `e2e`, `quickstart`, 그리고 무거운 job(`k8s-smoke`, `sdk-pack-smoke`, `ui-pack`). 뒤 티켓이 더하는 무거운 job도 여기에 둔다 | 모든 PR, main push. 무거운 job은 계획이 true일 때만 |
 | 3단 | main, 야간, 릴리스 | conformance, `workspace-quota`, 릴리스 gate, 야간 gate | main push, schedule, 수동 dispatch |
 
@@ -36,8 +36,8 @@ ruleset의 필수 이름은 아래 여섯 개다. 이름은 그 job이 PR에서 
 | --- | --- | --- | --- | --- |
 | `gitleaks` | `gitleaks.yml` · `gitleaks` | 새 commit 범위에 secret이 없다. 범위 안 merge commit의 diff도 본다. 클라우드 agent의 commit처럼 로컬 hook을 거치지 않은 commit에는 이것이 유일한 secret 검사다 | 모든 PR, main push | 2분 / 10분 |
 | `supply-chain` | `images.yml` · `supply-chain` | 이미지 빌드가 계획됐으면 그 빌드가 끝났다. 빌드한 이미지와 npm 의존성에 고칠 수 있는 high·critical 취약점이 없다. 예외 항목마다 이유와 만료일이 있다. 빌드나 scan이 실패하거나 결과가 없으면 실패다. scan이 돌았지만 advisory 쪽 장애로 답을 얻지 못한 것만 PR과 main push에서 경고로 지나간다 | 모든 PR, main push, 릴리스 tag, 매일 03:17 UTC. 이미지에 닿지 않는 변경은 npm 감사만 한다 | 10분 / 빌드 30분, 판정 10분 |
-| `check` | `ci.yml` · `check` | 집계. 타입, lint, 정책 시험, 제품 산출물, chart ([구성원](#check의-구성원)) | 모든 PR, main push | 구성원 표 / 2분 |
-| `integration` | `ci.yml` · `integration` | 집계. 서비스가 붙는 시험 전체와 `e2e`, `quickstart`, conformance ([구성원](#integration의-구성원)) | 모든 PR, main push | 구성원 표 / 2분 |
+| `check` | `ci.yml` · `check` | 집계. 타입, lint, 정책 시험, 문서 사이트, chart ([구성원](#check의-구성원)) | 모든 PR, main push | 구성원 표 / 2분 |
+| `integration` | `ci.yml` · `integration` | 집계. 서비스가 붙는 시험 전체와 `e2e`, `quickstart`, conformance, `k8s-smoke`, `sdk-pack-smoke`, `ui-pack` ([구성원](#integration의-구성원)) | 모든 PR, main push | 구성원 표 / 2분 |
 | `e2e` | `ci.yml` · `e2e-gate` | compose 스택에서 세션 한 바퀴가 돈다(`tests/e2e/run.sh`). 판정은 `e2e (scenario)` job의 결과다 | 판정은 모든 PR과 main push. 시나리오 job은 릴리스용 push, 하루 한 번 main head의 수동 run(`daily-suites.yml`), 직접 수동 실행에서 돈다 | 9분 / 시나리오 30분, 판정 2분 |
 | `quickstart` | `ci.yml` · `quickstart-gate` | `docs/quickstart.md`와 API 가이드의 명령이 적힌 대로 돈다. 판정은 `quickstart (guides)` job의 결과다 | 판정은 모든 PR과 main push. 가이드 job은 릴리스용 push, 하루 한 번 main head의 수동 run(`daily-suites.yml`), 직접 수동 실행에서 돈다 | 8분 / 가이드 30분, 판정 2분 |
 
@@ -124,7 +124,7 @@ PR의 merge를 막지 않는다. 아래 표의 다섯 workflow(D2 gate, Keycloak
 
 - main을 깨는 변경을 찾는 때가 최대 하루 늦다. 이 다섯 workflow는 병합 직후가 아니라 다음 야간 run에서 처음 본다.
 - 릴리스를 다시 시도하기 전에는 `ci.yml`을 `only=<suite>`로 손으로 돌린다. 일반 main push가 e2e, 가이드, `workspace-quota`를 돌리지 않아서 그 head에 릴리스 gate가 읽을 근거가 없을 수 있다(아래 [취소된 릴리스 push run](#취소된-릴리스-push-run)).
-- chart나 실행 backend를 바꾸는 PR은 병합 전에 K8s 묶음(`k8s-replicas.yml`, `k8s-upgrade.yml`, `k8s-netpol.yml`)을 그 branch에서 수동 dispatch한다. PR 단계에 남는 것은 필수 `check` 안의 `k8s-smoke`뿐이다.
+- chart나 실행 backend를 바꾸는 PR은 병합 전에 K8s 묶음(`k8s-replicas.yml`, `k8s-upgrade.yml`, `k8s-netpol.yml`)을 그 branch에서 수동 dispatch한다. PR 단계에 남는 것은 필수 `integration` 안의 `k8s-smoke`뿐이다.
 
 | workflow | 지키는 것 | PR에서 도는 경로 | 야간 (UTC) | main·야간·수동 run이 실패하면 |
 | --- | --- | --- | --- | --- |
