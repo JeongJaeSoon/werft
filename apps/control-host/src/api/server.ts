@@ -82,7 +82,6 @@ import {
   createPostgresTaskCloses,
   createPostgresTeamStore,
   createPostgresTimelineStore,
-  createPostgresTopicTurnContexts,
   createPostgresTurnInterrupts,
   createPostgresUsageReader,
   createPostgresWebFetchPreflightSetting,
@@ -213,10 +212,7 @@ import {
 import { wireConversationReads } from "../wiring/conversation-repository-reads.ts";
 import { wireEgressLedgers } from "../wiring/egress-ledgers.ts";
 import { executionSeatsOf } from "../wiring/execution-seats.ts";
-import {
-  agentRepositoriesOn,
-  githubAgentContextOn,
-} from "../wiring/github-agent-context.ts";
+import { githubAgentContextOn } from "../wiring/github-agent-context.ts";
 import {
   wireAppBotUsers,
   wireGitHubAppDirectory,
@@ -1881,18 +1877,16 @@ const conversationRuntime = conversationRuntimeConfigFromEnv(process.env);
 const turnQueueOn = (on: typeof db) =>
   createPostgresConversationTurnQueue(on, secretKey);
 const conversationTurnQueue = turnQueueOn(db);
-const topicTurnContexts = createPostgresTopicTurnContexts(db);
 const conversationReadToolStore = createPostgresConversationReadToolStore(db);
 const conversationReads = wireConversationReads({
   store: conversationReadToolStore,
-  contexts: topicTurnContexts,
+  db,
   threads: slackThreads,
   door: slackChannelMembers,
   events: sessionReader,
   gate: github,
   sharing: slackChannelKinds,
   catalog,
-  repositoriesOf: agentRepositoriesOn(db, catalog),
   logger,
 });
 // Wakes the polls on the turn queue; while it hears nothing they poll as before.

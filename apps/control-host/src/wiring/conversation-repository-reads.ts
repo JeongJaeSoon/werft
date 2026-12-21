@@ -1,9 +1,11 @@
 import type { ConversationRuntimeTurn } from "@werft-ai/contracts";
+import { createPostgresTopicTurnContexts } from "@werft-ai/db";
 import {
   createConversationReadTools,
   createConversationRepositoryReads,
   createTopicSessionChecks,
 } from "@werft-ai/platform";
+import { agentRepositoriesOn } from "./github-agent-context.ts";
 
 type RepositoryReadDeps = Parameters<
   typeof createConversationRepositoryReads
@@ -32,15 +34,14 @@ export function wireConversationRepositoryReads(deps: RepositoryReadDeps) {
 export function wireConversationReads(
   deps: Omit<RepositoryReadDeps, "store"> &
     Omit<ReadToolDeps, "repositories" | "repositoriesOf" | "contexts"> & {
-      repositoriesOf: NonNullable<ReadToolDeps["repositoriesOf"]>;
-      contexts: ReadToolDeps["contexts"] &
-        Parameters<typeof createTopicSessionChecks>[0]["contexts"];
+      db: Parameters<typeof agentRepositoriesOn>[0];
     },
 ) {
   const repositories = wireConversationRepositoryReads(deps);
+  const contexts = createPostgresTopicTurnContexts(deps.db);
   return {
     topicSessionChecks: createTopicSessionChecks({
-      contexts: deps.contexts,
+      contexts,
       turns: deps.store,
       repositoryReads: repositories.readable,
     }),
@@ -48,10 +49,10 @@ export function wireConversationReads(
       store: deps.store,
       threads: deps.threads,
       door: deps.door,
-      contexts: deps.contexts,
+      contexts,
       events: deps.events,
       repositories: repositories.reads,
-      repositoriesOf: deps.repositoriesOf,
+      repositoriesOf: agentRepositoriesOn(deps.db, deps.catalog),
     }),
   };
 }
