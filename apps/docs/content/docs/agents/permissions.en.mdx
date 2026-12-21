@@ -124,6 +124,17 @@ The shapes are copied from the policy file as they are. `*` matches any characte
 
 </details>
 
+### File writes the platform always refuses [#platform-file-denies]
+
+Apart from the workspace rules, the platform adds rules to the engine settings at every start of a Claude session. They refuse writes by the file tools (Write, Edit and NotebookEdit) to the two places below. The call is refused without asking in every permission mode, and no setting turns this off.
+
+| Place | Why it is refused |
+| --- | --- |
+| The engine settings file (`launcher-settings.json`) | The agent must not change the permission rules it runs under |
+| The engine's mods folder (`dev-mods/`), under both the engine config directory and `~/.claude` | A mod written there is code that runs before tool decisions |
+
+The refusal covers the file tools only. It does not stop a write made by a shell command, which follows the permission modes and workspace rules above.
+
 ## Approval: only a person answers
 
 Only a signed-in person answers permission requests and questions: a web console user (session cookie + `X-Requested-With: werft-web`) or a Slack user linked to a Werft account. The agent inside a worker gets `401` on `/v1` and cannot approve itself. Personal and agent API keys get `403 FORBIDDEN` even with `sessions:approve` (`reason_code: web_session_required`); only the development server's operator key (`scripts/local.sh key`) is exempt.
