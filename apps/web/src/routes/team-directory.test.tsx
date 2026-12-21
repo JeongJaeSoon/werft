@@ -12,7 +12,7 @@ import {
 import { appHarness } from "../test-support/render-app.tsx";
 import { teamDirectorySearch } from "./team-directory.tsx";
 
-const { renderAt, screen, waitFor, within } = await appHarness();
+const { fireEvent, renderAt, screen, waitFor, within } = await appHarness();
 
 const WORKSPACE = crypto.randomUUID();
 const ME = crypto.randomUUID();
@@ -429,13 +429,36 @@ describe("the team page", () => {
 
   test("beside the column the picked team's row alone is marked and painted", () =>
     atWidth(1200, async () => {
-      open(`/teams?team=${platform.id}`);
+      const { history } = open(`/teams?team=${platform.id}`);
       const picked = await rowOf("플랫폼 팀");
       await waitFor(() =>
         expect(picked.getAttribute("aria-current")).toBe("true"),
       );
-      expect(picked.className).toContain("aria-[current]:[&>td]:bg-hover");
-      expect((await rowOf("문서 팀")).getAttribute("aria-current")).toBeNull();
+      expect(picked.getAttribute("data-selected")).toBe("true");
+      const other = await rowOf("문서 팀");
+      expect(other.getAttribute("aria-current")).toBeNull();
+      expect(other.getAttribute("data-selected")).toBeNull();
+      // A new-tab press on another name does not move this page.
+      fireEvent.click(screen.getByRole("link", { name: "문서 팀" }), {
+        metaKey: true,
+      });
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(history.location.search).toBe(`?team=${platform.id}`);
+    }));
+
+  test("a press anywhere on a row opens it, and closing hands the keyboard to its name", () =>
+    atWidth(400, async () => {
+      const { history } = open("/teams");
+      const link = await screen.findByRole("link", { name: "플랫폼 팀" });
+      const user = await setupUser();
+      await user.click(
+        (await rowOf("플랫폼 팀")).querySelectorAll("td")[2] as HTMLElement,
+      );
+      const sheet = await screen.findByRole("dialog");
+      await within(sheet).findByText("박하린");
+      expect(history.location.search).toBe(`?team=${platform.id}`);
+      await user.click(within(sheet).getByRole("button", { name: "닫기" }));
+      await waitFor(() => expect(document.activeElement).toBe(link));
     }));
 
   test("a team still being read shows as loading, not as a team of nobody", async () => {

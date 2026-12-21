@@ -1,5 +1,9 @@
 import { useQuery } from "@tanstack/react-query";
-import { Link as RouterLink, useSearch } from "@tanstack/react-router";
+import {
+  Link as RouterLink,
+  useNavigate,
+  useSearch,
+} from "@tanstack/react-router";
 import type {
   AgentListItem,
   GetTeamResponse,
@@ -160,6 +164,7 @@ function TeamTable({
   readonly onPick: () => void;
 }) {
   const { t } = useI18n();
+  const navigate = useNavigate();
   // The pick is marked only where the column shows what it holds.
   const column = useDetailPanelColumn();
   const leadNames = (row: Row) =>
@@ -194,7 +199,14 @@ function TeamTable({
                 aria-current={
                   column && row.id === pickedId ? "true" : undefined
                 }
-                className="aria-[current]:[&>td]:bg-hover"
+                selected={row.id === pickedId}
+                className="cursor-pointer"
+                onClick={(event) => {
+                  onPick();
+                  void navigate({ to: "/teams", search: { team: row.id } });
+                  // The sheet hands the keyboard back to what held it.
+                  event.currentTarget.querySelector("a")?.focus();
+                }}
               >
                 <TableCell
                   summary={[
@@ -210,7 +222,12 @@ function TeamTable({
                     <RouterLink
                       to="/teams"
                       search={{ team: row.id }}
-                      onClick={onPick}
+                      // The link goes there itself, and a new-tab press
+                      // must not move this page too.
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        onPick();
+                      }}
                       className="truncate font-medium text-foreground"
                     >
                       {row.name}
