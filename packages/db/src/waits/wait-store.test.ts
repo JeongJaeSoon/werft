@@ -9,6 +9,12 @@ import type {
   WaitId,
   WorkspaceId,
 } from "@werft-ai/contracts";
+import {
+  WAIT_END_REASON_VALUES,
+  WAIT_HELD_REASON_VALUES,
+  WAIT_STATE_VALUES,
+  WAIT_TARGET_KIND_VALUES,
+} from "@werft-ai/contracts";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
@@ -803,6 +809,36 @@ describe("agent waits", () => {
         () => ({ failureShapes: ["lint failed"] }),
       ],
       [
+        "agent_waits_failure_shapes_check",
+        "a hash with text before it",
+        () => ({ failureShapes: [`x${hash()}`] }),
+      ],
+      [
+        "agent_waits_failure_shapes_check",
+        "a hash with text after it",
+        () => ({ failureShapes: [`${hash()}x`] }),
+      ],
+      [
+        "agent_waits_target_check",
+        "a review of a pull request number of zero",
+        () => ({ targetKind: "pr_review", pullRequestNumber: 0 }),
+      ],
+      [
+        "agent_waits_target_check",
+        "a merge of a pull request number of zero",
+        () => ({ targetKind: "pr_merged", pullRequestNumber: 0 }),
+      ],
+      [
+        "agent_waits_target_check",
+        "a review of a pull request with a thread",
+        () => ({ targetKind: "pr_review", slackThreadKey: "A1:C1:1.1" }),
+      ],
+      [
+        "agent_waits_target_check",
+        "a merge of a pull request with a thread",
+        () => ({ targetKind: "pr_merged", slackThreadKey: "A1:C1:1.1" }),
+      ],
+      [
         "agent_waits_wake_count_check",
         "a negative wake count",
         () => ({ wakeCount: -1 }),
@@ -896,6 +932,51 @@ describe("agent waits", () => {
       expect(
         await insert({ pullRequestNumber: 2, askedById: "x".repeat(128) }),
       ).toBe("accepted");
+    });
+
+    test("every state, kind of target, held reason and end reason the words name is accepted", async () => {
+      let number = 100;
+      const outcomes: string[] = [];
+      for (const state of WAIT_STATE_VALUES) {
+        const open =
+          state === "held"
+            ? { heldReason: "budget", heldAt: NOW }
+            : state === "ended"
+              ? { endReason: "done", endedAt: NOW }
+              : {};
+        outcomes.push(
+          await insert({ state, pullRequestNumber: ++number, ...open }),
+        );
+      }
+      for (const kind of WAIT_TARGET_KIND_VALUES) {
+        outcomes.push(
+          await insert(
+            kind === "slack_reply"
+              ? {
+                  targetKind: kind,
+                  repositoryId: null,
+                  pullRequestNumber: null,
+                  slackThreadKey: "A1:C1:2.2",
+                }
+              : { targetKind: kind, pullRequestNumber: ++number },
+          ),
+        );
+      }
+      for (const heldReason of WAIT_HELD_REASON_VALUES) {
+        outcomes.push(
+          await insert({
+            heldReason,
+            heldAt: NOW,
+            pullRequestNumber: ++number,
+          }),
+        );
+      }
+      for (const endReason of WAIT_END_REASON_VALUES) {
+        outcomes.push(
+          await insert({ state: "ended", endReason, endedAt: NOW }),
+        );
+      }
+      expect(new Set(outcomes)).toEqual(new Set(["accepted"]));
     });
 
     test("a wait refers to a topic that exists and to an agent of its own workspace", async () => {
