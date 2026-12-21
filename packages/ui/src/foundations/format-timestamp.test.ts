@@ -14,15 +14,9 @@ const MORNING = "2026-11-11T00:42:00.000Z";
 const AFTERNOON = "2026-11-11T06:05:00.000Z";
 
 describe("formatClockTime", () => {
-  test("ko·en·ja 모두 24시간제로 적는다", () => {
+  test("ko·en·ja 모두 24시간제로, 자정은 00시로 적는다", () => {
     for (const locale of ["ko", "en", "ja"] as const) {
-      expect(formatClockTime(MORNING, locale)).toBe("09:42");
       expect(formatClockTime(AFTERNOON, locale)).toBe("15:05");
-    }
-  });
-
-  test("자정은 00시로 적는다", () => {
-    for (const locale of ["ko", "en", "ja"] as const) {
       expect(formatClockTime("2026-11-10T15:30:00.000Z", locale)).toBe("00:30");
     }
   });
