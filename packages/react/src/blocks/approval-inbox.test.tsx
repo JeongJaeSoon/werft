@@ -12,6 +12,7 @@ const { render, waitFor, act, fireEvent } = await setupDom();
 // whether a DOM exists, for every later file in the run too.
 const { WerftProvider } = await import("../provider.tsx");
 const { ApprovalInbox } = await import("./approval-inbox.tsx");
+const { InboxRequest } = await import("./inbox-request.tsx");
 const { PendingAnswers } = await import("./session-actions.tsx");
 const { readConsoleAgain } = await import("../console-stream.ts");
 type ApprovalInboxProps = import("./approval-inbox.tsx").ApprovalInboxProps;
@@ -389,8 +390,17 @@ describe("ApprovalInbox", () => {
   ])("수신함에서 %s 펼치면 까닭 칸에 초점이 간다", async (_, press) => {
     const user = await setupUser();
     const initialFocus = document.activeElement;
-    const view = renderInbox({ open: [permission("req_1", "Bash")] });
-    const toggle = await view.findByRole("button", { name: "Add a reason" });
+    const view = renderInbox({
+      open: [],
+      body: (
+        <InboxRequest
+          sessionId={SESSION_ID}
+          request={permission("req_1", "Bash")}
+          labels={{ allow: "Allow", deny: "Deny", showInput: "Show input" }}
+        />
+      ),
+    });
+    const toggle = view.getByRole("button", { name: "Add a reason" });
     expect(document.activeElement === initialFocus).toBe(true);
 
     if (press) {
