@@ -12,9 +12,9 @@
 // `file:line  original → mutant`.
 //
 // The source file is restored when the run ends, also after Ctrl-C, SIGTERM or
-// a closed terminal. SIGKILL cannot be caught, so check `git diff` after one. Do
-// not edit the source file while the check runs. A flipped loop condition can
-// loop forever. Press Ctrl-C to stop it.
+// a closed terminal. It is not restored after SIGQUIT (Ctrl-\) or SIGKILL, so
+// check `git diff` after either. Do not edit the source file while the check
+// runs. A flipped loop condition can loop forever. Press Ctrl-C to stop it.
 //
 // --table prints a Markdown table to paste into a pull request body. It has one
 // row for each line with an operator to flip that was added or changed in a

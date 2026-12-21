@@ -13,6 +13,19 @@ import { findMutants } from "../scripts/mutate-check.ts";
 const SCRIPT = join(import.meta.dir, "../scripts/mutate-check.ts");
 const SOURCE = "export const isAdult = (age: number) => age >= 18;\n";
 const TARGET = "sample.ts:1";
+// Built from scratch so that no variable of the caller, such as GIT_DIR, can
+// point git at a repository outside the temporary directory.
+const ENV = {
+  PATH: process.env.PATH,
+  GIT_CONFIG_GLOBAL: "/dev/null",
+  GIT_CONFIG_NOSYSTEM: "1",
+  GIT_AUTHOR_NAME: "test",
+  GIT_AUTHOR_EMAIL: "test@example.invalid",
+  GIT_COMMITTER_NAME: "test",
+  GIT_COMMITTER_EMAIL: "test@example.invalid",
+  // The tool has to blank this before it runs a test.
+  QUEUE_DATABASE_URL: "set-by-the-caller",
+};
 
 const flipped = (source: string) =>
   findMutants("sample.ts", source).map(({ text }) => text);
@@ -69,6 +82,7 @@ test("sample", async () => {
   const spawn = (...args: string[]) =>
     Bun.spawn([process.execPath, SCRIPT, ...args], {
       cwd: dir,
+      env: ENV,
       stdout: "pipe",
       stderr: "pipe",
     });
@@ -91,7 +105,11 @@ test("sample", async () => {
   afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
   test("exits 0 when the test fails for every mutant", async () => {
-    writeTest("sample.test.ts", "expect(isAdult(18)).toBe(true);");
+    writeTest(
+      "sample.test.ts",
+      `expect(process.env.QUEUE_DATABASE_URL).toBe("");
+  expect(isAdult(18)).toBe(true);`,
+    );
     const result = await run("--test", "sample.test.ts", TARGET);
     expect(result.stdout).toContain("0 of 1 mutants survived");
     expect(result.code).toBe(0);
@@ -110,6 +128,8 @@ test("sample", async () => {
     expect(result.stdout).toContain(
       "age >= 18 && age < 200; → export const isAdult = (age: number) => age >= 18 || age < 200;",
     );
+    // Only the run on the unchanged source prints its output.
+    expect(result.stderr.match(/Ran 1 test/g)).toHaveLength(1);
     expect(result.code).toBe(1);
     expect(source()).toBe(before);
   });
@@ -137,6 +157,7 @@ test("sample", async () => {
     [["--table", TARGET], USAGE],
     [["--test", ".", TARGET], "not a file"],
     [["--test", "missing.test.ts", TARGET], "not a file"],
+    [[...ONE_TEST, "missing.ts:1"], "not a file"],
     [["--unknown", TARGET], "Unknown option"],
   ])("runs nothing and exits 2 for %j", async (args, message) => {
     writeTest("sample.test.ts", "");
@@ -162,33 +183,48 @@ test("sample", async () => {
     expect(source()).toBe(SOURCE);
   });
 
+  const isRunning = (pid: number) => {
+    try {
+      return process.kill(pid, 0);
+    } catch {
+      return false;
+    }
+  };
+
   test.each([
     ["SIGINT", 130],
     ["SIGTERM", 143],
-  ] as const)("puts the source back on %s", async (signal, code) => {
-    // Waits only against the mutant, so the signal arrives while it is on disk.
-    writeTest(
-      "sample.test.ts",
-      `if (!isAdult(18)) {
-    writeFileSync("mutated", "");
+    ["SIGHUP", 129],
+  ] as const)(
+    "puts the source back and stops the test on %s",
+    async (signal, code) => {
+      // Waits only against the mutant, so the signal arrives while it is on disk.
+      writeTest(
+        "sample.test.ts",
+        `if (!isAdult(18)) {
+    writeFileSync("mutated", String(process.pid));
     await Bun.sleep(4000);
   }`,
-    );
-    const child = spawn("--test", "sample.test.ts", TARGET);
-    while (!existsSync(path("mutated")) && child.exitCode === null)
-      await Bun.sleep(10);
-    expect(source()).not.toBe(SOURCE);
-    child.kill(signal);
-    expect(await child.exited).toBe(code);
-    expect(source()).toBe(SOURCE);
-  });
+      );
+      const child = spawn("--test", "sample.test.ts", TARGET);
+      const pid = () =>
+        existsSync(path("mutated"))
+          ? Number(readFileSync(path("mutated"), "utf8"))
+          : 0;
+      while (!pid() && child.exitCode === null) await Bun.sleep(10);
+      expect(source()).not.toBe(SOURCE);
+      child.kill(signal);
+      expect(await child.exited).toBe(code);
+      expect(source()).toBe(SOURCE);
+      // Well before the 4 seconds that the test would sleep if left alone.
+      for (let tries = 0; isRunning(pid()) && tries < 100; tries++)
+        await Bun.sleep(10);
+      expect(isRunning(pid())).toBe(false);
+    },
+  );
 
   const git = (...args: string[]) => {
-    const identity = ["-c", "user.name=test", "-c", "user.email=test@test"];
-    const result = Bun.spawnSync(["git", ...identity, ...args], {
-      cwd: dir,
-      env: { ...process.env, GIT_CONFIG_GLOBAL: "/dev/null" },
-    });
+    const result = Bun.spawnSync(["git", ...args], { cwd: dir, env: ENV });
     expect(result.exitCode).toBe(0);
   };
   const commit = (files: Record<string, string>) => {
@@ -204,14 +240,26 @@ test("sample", async () => {
     git("update-ref", "refs/remotes/origin/main", "HEAD");
     commit({
       "a.ts": "if (x > 0) f();\nif (ready) g();\nif (y === 1 || z) f();\n",
-      "b.tsx": "const c = !d;\n",
+      "b c.tsx": "const c = !d;\n",
+      "ü.ts": "const u = !v;\n",
       "a.test.ts": "if (x > 0) f();\n",
+      "a.test.tsx": "if (x > 0) f();\n",
       "notes.md": "a && b\n",
     });
+    // None of this is committed, so it must not reach the table.
+    writeFileSync(
+      path("a.ts"),
+      "// draft\nif (x > 1) f();\nif (ready) g();\nif (y === 2) f();\n",
+    );
+    // Settings of a user that change what `git diff` prints.
+    git("config", "diff.noprefix", "true");
+    git("config", "color.diff", "always");
+    git("config", "diff.external", "true");
     const result = await run("--table");
     expect(result.stdout.trimEnd().split("\n").slice(2)).toEqual([
       "| `a.ts:3` `` if (y === 1 \\|\\| z) f(); `` |  |",
-      "| `b.tsx:1` `` const c = !d; `` |  |",
+      "| `b c.tsx:1` `` const c = !d; `` |  |",
+      "| `ü.ts:1` `` const u = !v; `` |  |",
     ]);
     expect(result.code).toBe(0);
   });
