@@ -1,19 +1,12 @@
 import { randomUUID } from "node:crypto";
 import type { PostSessionMessageResponse } from "@werft-ai/contracts";
 import { launchRetryDelayMs, payloadHash } from "@werft-ai/platform";
-import { and, arrayContains, eq, gt, isNull, max, ne, sql } from "drizzle-orm";
+import { and, arrayContains, eq, gt, max, ne, sql } from "drizzle-orm";
+import { turnSubmitter } from "../access-control/index.ts";
 import { findIdempotent, type IdempotencyScope } from "../control-shared.ts";
 import { fromDbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
-import {
-  agentReleases,
-  agents,
-  apiKeys,
-  memberships,
-  sessions,
-  turns,
-  users,
-} from "../schema.ts";
+import { agentReleases, agents, sessions, turns } from "../schema.ts";
 import { usageOf } from "../usage/index.ts";
 import { cutTurnAfterRetrySince } from "./cut-turn-retry-since.ts";
 import {
@@ -309,10 +302,13 @@ async function turnBehind(
  * with no requester of its own (the platform's, or a session with no
  * workspace) asks for nothing beyond the agent.
  */
-async function requesterStands(
+export async function requesterStands(
   tx: Database,
   session: Pick<SessionRow, "workspaceId" | "agentReleaseId">,
-  cut: Pick<TurnRow, "actorId" | "requesterKind" | "requesterId">,
+  cut: Pick<
+    TurnRow,
+    "actorId" | "requesterKind" | "requesterId" | "requesterAuth"
+  >,
   requesters: CutTurnRequesterParticipation,
 ): Promise<boolean> {
   const [agent] =
@@ -330,22 +326,27 @@ async function requesterStands(
   const workspaceId = session.workspaceId;
   const id = cut.requesterId;
   const kind = cut.requesterKind;
-  const may = (who: {
-    userId: string | null;
-    role: string | null;
-    keyAgentId?: string | null;
-  }) =>
-    agent === undefined || workspaceId === null
-      ? Promise.resolve(true)
-      : usageOf(tx, {
-          workspaceId,
-          agentId: agent.id,
-          who: { keyAgentId: null, ...who },
-          lock: false,
-        }).then((usage) => usage.allowed);
-  if (kind === "user" || (kind === null && cut.actorId !== null)) {
-    const role = await memberRole(tx, workspaceId, id ?? cut.actorId);
-    return role !== null && (await may({ userId: id ?? cut.actorId, role }));
+  if (
+    kind === "user" ||
+    kind === "api_key" ||
+    (kind === null && cut.actorId !== null)
+  ) {
+    const who = await turnSubmitter(
+      tx,
+      workspaceId,
+      kind === "api_key" ? null : (id ?? cut.actorId),
+      kind === "api_key" ? id : null,
+      cut.requesterAuth,
+    );
+    if (!who || (who.keyAgentId && who.keyAgentId !== agent?.id)) return false;
+    if (agent === undefined || workspaceId === null) return true;
+    const usage = await usageOf(tx, {
+      workspaceId,
+      agentId: agent.id,
+      who,
+      lock: false,
+    });
+    return usage.allowed;
   }
   if (kind === null || id === null) return kind === null;
   if (workspaceId === null || agent === undefined) return false;
@@ -366,53 +367,5 @@ async function requesterStands(
     return allows !== undefined;
   }
   // The agent's own turn, a push follow-up: the agent is all it needs.
-  if (kind === "agent") return true;
-  if (kind !== "api_key") return false;
-  const [key] = await tx
-    .select({
-      kind: apiKeys.kind,
-      createdByUserId: apiKeys.createdByUserId,
-      agentId: apiKeys.agentId,
-      lapsed: sql<boolean>`${apiKeys.revokedAt} IS NOT NULL OR ${apiKeys.expiresAt} <= now()`,
-    })
-    .from(apiKeys)
-    .where(and(eq(apiKeys.id, id), eq(apiKeys.workspaceId, workspaceId)))
-    .limit(1);
-  if (key === undefined || key.lapsed) return false;
-  if (key.kind !== "personal") {
-    // A key bound to an agent reaches that agent alone (keyReaches).
-    if (key.agentId !== null && key.agentId !== agent.id) return false;
-    return may({ userId: null, role: null, keyAgentId: key.agentId });
-  }
-  const role = await memberRole(tx, workspaceId, key.createdByUserId);
-  return role !== null && (await may({ userId: key.createdByUserId, role }));
-}
-
-/** The person's role in the workspace while they and their membership stand. */
-async function memberRole(
-  tx: Database,
-  workspaceId: string | null,
-  userId: string | null,
-): Promise<string | null> {
-  if (userId === null) return null;
-  const [user] = await tx
-    .select({ disabledAt: users.disabledAt })
-    .from(users)
-    .where(eq(users.id, userId))
-    .limit(1);
-  if (user === undefined || user.disabledAt !== null) return null;
-  // A session with no workspace has no membership to lose.
-  if (workspaceId === null) return "";
-  const [member] = await tx
-    .select({ role: memberships.role })
-    .from(memberships)
-    .where(
-      and(
-        eq(memberships.workspaceId, workspaceId),
-        eq(memberships.userId, userId),
-        isNull(memberships.disabledAt),
-      ),
-    )
-    .limit(1);
-  return member?.role ?? null;
+  return kind === "agent";
 }

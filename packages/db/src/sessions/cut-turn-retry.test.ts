@@ -5,6 +5,7 @@ import { MemoryLogSink, StructuredLogger } from "@werft-ai/observability";
 import {
   type EgressClientAddress,
   egressClientAddressOf,
+  emptyPermissionPolicy,
   payloadHash,
   type SessionCatalog,
   WORKER_LEASE_LOST_END_REASON,
@@ -37,6 +38,7 @@ import {
   unassignedSessions,
   users,
   workerCredentials,
+  workspacePermissionPolicies,
 } from "../schema.ts";
 import { createPostgresSlackOutboxStore } from "../surface/slack-outbox.ts";
 import { testWorkerGateway, workerOf } from "../testing/gateway.ts";
@@ -909,6 +911,7 @@ async function askedBy(
   sessionId: string,
   requester: {
     actorId?: string | null;
+    requesterAuth?: unknown;
     requesterKind: string | null;
     requesterId: string | null;
   },
@@ -928,6 +931,32 @@ type Asker = {
 // Each requester as the turn row names it, and what takes away its right to
 // ask: the retry is judged on the row alone, for whoever started the session.
 const ASKERS: Asker[] = [
+  {
+    name: "an administrator denied submission after the first delivery",
+    async ask(sessionId) {
+      const { workspaceId } = await agentOfSession(sessionId);
+      const caller = await person(db, workspaceId, "admin");
+      const userId = caller.actor?.userId ?? "";
+      await askedBy(sessionId, { requesterKind: "user", requesterId: userId });
+      return () =>
+        db.insert(workspacePermissionPolicies).values({
+          workspaceId,
+          revision: 1,
+          changedBy: userId,
+          policy: {
+            ...emptyPermissionPolicy(workspaceId),
+            assignments: [
+              {
+                target: { kind: "user", id: userId },
+                roles: [],
+                groups: [],
+                permissions: [{ action: "session.submit", effect: "deny" }],
+              },
+            ],
+          },
+        });
+    },
+  },
   {
     name: "a person (user and membership)",
     async ask(sessionId) {
@@ -986,6 +1015,34 @@ const ASKERS: Asker[] = [
         db
           .update(apiKeys)
           .set({ revokedAt: new Date() })
+          .where(eq(apiKeys.id, keyId));
+    },
+  },
+  {
+    name: "a person's recorded key that loses its write scope",
+    async ask(sessionId) {
+      const { workspaceId } = await agentOfSession(sessionId);
+      const maker = await person(db, workspaceId, "admin");
+      const userId = maker.actor?.userId ?? "";
+      const keyId = randomUUID();
+      await db.insert(apiKeys).values({
+        id: keyId,
+        keyHash: Buffer.from(randomUUID()),
+        ownerId: workspaceId,
+        workspaceId,
+        kind: "personal",
+        createdByUserId: userId,
+        scopes: ["sessions:write"],
+      });
+      await askedBy(sessionId, {
+        requesterKind: "user",
+        requesterId: userId,
+        requesterAuth: { method: "personal_key", api_key_id: keyId },
+      });
+      return () =>
+        db
+          .update(apiKeys)
+          .set({ scopes: ["sessions:read"] })
           .where(eq(apiKeys.id, keyId));
     },
   },
