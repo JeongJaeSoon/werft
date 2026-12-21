@@ -1,0 +1,359 @@
+import { randomUUID } from "node:crypto";
+import {
+  MODEL_NOT_ALLOWED_EVENT_CODE,
+  type ModelCutCause,
+  type ReleaseUnappliedReason,
+  type UserLocale,
+} from "@werft-ai/contracts";
+import {
+  type CheckpointStateInput,
+  checkpointFallbackDedupeKey,
+  checkpointFallbackNoticeText,
+  checkpointStorageLimitDedupeKey,
+  checkpointStorageLimitNoticeText,
+  checkpointTranscriptFullDedupeKey,
+  checkpointTranscriptFullNoticeText,
+  checkpointTranscriptNearFullDedupeKey,
+  checkpointTranscriptNearFullNoticeText,
+  checkpointUnrestoredDedupeKey,
+  checkpointUnrestoredNoticeText,
+  modelCutDedupeKey,
+  modelCutEventMessage,
+  modelCutNoticeText,
+  releaseUnappliedDedupeKey,
+  releaseUnappliedNoticeText,
+  runtimeRetiredDedupeKey,
+  runtimeRetiredNoticeText,
+  workerImageReplacedDedupeKey,
+  workerImageReplacedNoticeText,
+} from "@werft-ai/platform";
+import {
+  type CheckpointSizeRefusal,
+  readCheckpointSizeRefusal,
+  TRANSCRIPT_LIMITS,
+} from "@werft-ai/runtime-core";
+import { eq } from "drizzle-orm";
+import { dbNow } from "../db-clock.ts";
+import type { Database } from "../queries.ts";
+import { agents, slackOutbox } from "../schema.ts";
+import {
+  type ModelCut,
+  recordEvent,
+  type SessionThreadNotices,
+} from "../sessions/index.ts";
+import { wakeSlack } from "../slack-wake.ts";
+import {
+  enqueueActionNotice,
+  enqueueCallerLimitedNotice,
+  enqueueEndedIntentNotices,
+  enqueueNoApproverNotice,
+  sessionNoticeThread,
+} from "./action-notices.ts";
+
+/**
+ * The stream's `MODEL_NOT_ALLOWED` error event and the notice that goes with
+ * it, for the caller's transaction, which already holds the session's lock.
+ * The attempt is null when no attempt ran yet: a claim that gives the session
+ * up.
+ */
+export async function writeModelCut(
+  tx: Database,
+  input: ModelCut & { attemptId: string | null; cause: ModelCutCause },
+): Promise<void> {
+  await recordEvent(tx, {
+    sessionId: input.sessionId,
+    type: "error",
+    payload: {
+      code: MODEL_NOT_ALLOWED_EVENT_CODE,
+      message: modelCutEventMessage(input.model, input.cause),
+      model: input.model,
+      cause: input.cause,
+      ...(input.connectionId ? { connection_id: input.connectionId } : {}),
+    },
+    turnRowId: null,
+    ...(input.attemptId === null ? {} : { attemptId: input.attemptId }),
+    now: await dbNow(tx),
+  });
+  await enqueueModelCutNotices(tx, input);
+}
+
+/**
+ * Writes the `model_notice` row telling the session's thread that its model
+ * left its connection's list, in the caller's transaction so the error event
+ * and its notice commit together. Once per message that met the stop
+ * (`turnId`), or once per thread for an attempt cut while running. Each
+ * writer below tells the thread (`sessionNoticeThread`) and no one person: a
+ * session with no thread is told on the web only, by the event its writer
+ * records. Each returns the rows it wrote, 0 or 1.
+ */
+export function enqueueModelCutNotices(
+  tx: Database,
+  input: ModelCut,
+): Promise<number> {
+  return enqueueThreadNotice(tx, input.sessionId, {
+    text: (locale) =>
+      modelCutNoticeText(
+        locale,
+        input.model,
+        input.cause,
+        input.connectionId ?? null,
+      ),
+    dedupeKey: (workspaceId, linkId) =>
+      modelCutDedupeKey(workspaceId, input.sessionId, linkId, input.turnId),
+  });
+}
+
+/** The thread hears that the session stopped as `runtime_retired`. */
+export function enqueueRuntimeRetiredNotices(
+  tx: Database,
+  input: { sessionId: string; checkpointRevision: number },
+): Promise<number> {
+  return enqueueThreadNotice(tx, input.sessionId, {
+    text: runtimeRetiredNoticeText,
+    dedupeKey: (workspaceId, linkId) =>
+      runtimeRetiredDedupeKey(
+        workspaceId,
+        input.sessionId,
+        input.checkpointRevision,
+        linkId,
+      ),
+  });
+}
+
+/**
+ * The thread hears that the agent's settings changed and the session keeps
+ * the ones it had; once per release it could not be pinned to.
+ */
+export function enqueueReleaseUnappliedNotices(
+  tx: Database,
+  input: {
+    sessionId: string;
+    releaseId: string;
+    reason: ReleaseUnappliedReason;
+  },
+): Promise<number> {
+  return enqueueThreadNotice(tx, input.sessionId, {
+    text: (locale, agent) =>
+      releaseUnappliedNoticeText(locale, agent, input.reason),
+    dedupeKey: (workspaceId, linkId) =>
+      releaseUnappliedDedupeKey(
+        workspaceId,
+        input.sessionId,
+        input.releaseId,
+        linkId,
+      ),
+  });
+}
+
+/** The thread hears that the session's launch moved off a retracted image. */
+export function enqueueWorkerImageReplacedNotices(
+  tx: Database,
+  input: { sessionId: string; generation: number },
+): Promise<number> {
+  return enqueueThreadNotice(tx, input.sessionId, {
+    text: workerImageReplacedNoticeText,
+    dedupeKey: (workspaceId, linkId) =>
+      workerImageReplacedDedupeKey(
+        workspaceId,
+        input.sessionId,
+        input.generation,
+        linkId,
+      ),
+  });
+}
+
+/**
+ * The thread hears that the session's restore fell back from its latest
+ * checkpoint to an earlier one, losing what the newer ones held.
+ */
+export function enqueueCheckpointFallbackNotices(
+  tx: Database,
+  input: {
+    sessionId: string;
+    pointerRevision: number;
+    restoredRevision: number;
+  },
+): Promise<number> {
+  return enqueueThreadNotice(tx, input.sessionId, {
+    text: checkpointFallbackNoticeText,
+    dedupeKey: (workspaceId, linkId) =>
+      checkpointFallbackDedupeKey(
+        workspaceId,
+        input.sessionId,
+        input.pointerRevision,
+        input.restoredRevision,
+        linkId,
+      ),
+  });
+}
+
+/**
+ * The thread hears that the session keeps its worker because the workspace
+ * is over what one checkpoint may pin; once until a checkpoint commits again.
+ */
+export function enqueueCheckpointStorageLimitNotices(
+  tx: Database,
+  input: {
+    sessionId: string;
+    pointerRevision: number;
+    limitBytes: number;
+    refusal?: CheckpointSizeRefusal;
+  },
+): Promise<number> {
+  return enqueueThreadNotice(tx, input.sessionId, {
+    text: (locale) =>
+      checkpointStorageLimitNoticeText(locale, input.limitBytes, input.refusal),
+    dedupeKey: (workspaceId, linkId) =>
+      checkpointStorageLimitDedupeKey(
+        workspaceId,
+        input.sessionId,
+        input.pointerRevision,
+        linkId,
+      ),
+  });
+}
+
+/**
+ * What the thread hears when a refusal that outlives the turn is first
+ * recorded: a workspace over what one checkpoint may pin (once until a
+ * checkpoint commits again), or a transcript past what it may hold (once per
+ * session, since the transcript only grows), each saying what went over when
+ * the worker's detail reads as a size.
+ */
+export async function enqueueCheckpointRefusalNotices(
+  tx: Database,
+  input: Pick<
+    CheckpointStateInput,
+    "pendingReason" | "preparation" | "workspaceLimitBytes"
+  >,
+  at: { sessionId: string; pointerRevision: number },
+): Promise<void> {
+  const refusal =
+    input.preparation?.status === "rejected"
+      ? readCheckpointSizeRefusal(input.preparation.detail)
+      : undefined;
+  if (
+    input.pendingReason === "transcript_too_large" ||
+    input.pendingReason === "transcript_part_too_large"
+  ) {
+    await enqueueThreadNotice(tx, at.sessionId, {
+      text: (locale) => checkpointTranscriptFullNoticeText(locale, refusal),
+      dedupeKey: (workspaceId, linkId) =>
+        checkpointTranscriptFullDedupeKey(workspaceId, at.sessionId, linkId),
+    });
+  } else if (
+    input.pendingReason === "workspace_too_large" &&
+    input.workspaceLimitBytes !== undefined
+  ) {
+    await enqueueCheckpointStorageLimitNotices(tx, {
+      ...at,
+      limitBytes: input.workspaceLimitBytes,
+      ...(refusal && { refusal }),
+    });
+  }
+}
+
+/**
+ * The thread hears that the transcript passed the warning share of what a
+ * checkpoint holds, while there is room to move on; once per session.
+ */
+export function enqueueTranscriptNearFullNotices(
+  tx: Database,
+  sessionId: string,
+  transcriptBytes: number,
+): Promise<number> {
+  return enqueueThreadNotice(tx, sessionId, {
+    text: (locale) =>
+      checkpointTranscriptNearFullNoticeText(
+        locale,
+        transcriptBytes,
+        TRANSCRIPT_LIMITS.totalBytes,
+      ),
+    dedupeKey: (workspaceId, linkId) =>
+      checkpointTranscriptNearFullDedupeKey(workspaceId, sessionId, linkId),
+  });
+}
+
+/**
+ * The thread hears which paths a restore left out because .gitignore kept
+ * them from the checkpoint; once per revision brought back.
+ */
+export function enqueueCheckpointUnrestoredNotices(
+  tx: Database,
+  input: {
+    sessionId: string;
+    restoredRevision: number;
+    unrestored: { paths: readonly string[]; count: number };
+  },
+): Promise<number> {
+  return enqueueThreadNotice(tx, input.sessionId, {
+    text: (locale) => checkpointUnrestoredNoticeText(locale, input.unrestored),
+    dedupeKey: (workspaceId, linkId) =>
+      checkpointUnrestoredDedupeKey(
+        workspaceId,
+        input.sessionId,
+        input.restoredRevision,
+        linkId,
+      ),
+  });
+}
+
+/** The Slack thread's part of the session runtime's notices. */
+export const slackSessionThreadNotices: SessionThreadNotices = {
+  enqueueActionNotice,
+  enqueueEndedIntentNotices,
+  enqueueNoApproverNotice,
+  enqueueCallerLimitedNotice,
+  writeModelCut,
+  enqueueRuntimeRetiredNotices,
+  enqueueReleaseUnappliedNotices,
+  enqueueWorkerImageReplacedNotices,
+  enqueueCheckpointFallbackNotices,
+  enqueueCheckpointStorageLimitNotices,
+  enqueueCheckpointRefusalNotices,
+  enqueueTranscriptNearFullNotices,
+  enqueueCheckpointUnrestoredNotices,
+};
+
+async function enqueueThreadNotice(
+  tx: Database,
+  sessionId: string,
+  notice: {
+    text: (locale: UserLocale | null, agent: string) => string;
+    dedupeKey: (workspaceId: string, linkId: string) => string;
+  },
+): Promise<number> {
+  const link = await sessionNoticeThread(tx, sessionId);
+  if (!link) return 0;
+  const [agent] = await tx
+    .select({ name: agents.name })
+    .from(agents)
+    .where(eq(agents.id, link.agentId))
+    .limit(1);
+  if (!agent) return 0;
+  const [row] = await tx
+    .insert(slackOutbox)
+    .values({
+      id: randomUUID(),
+      workspaceId: link.workspaceId,
+      agentId: link.agentId,
+      slackAppId: link.slackAppId,
+      installationId: link.installationId,
+      kind: "model_notice",
+      channelId: link.channelId,
+      threadTs: link.threadTs,
+      slackUserId: null,
+      sessionId,
+      sessionLinkId: link.id,
+      body: {
+        text: notice.text(link.locale, agent.name),
+        ...(link.locale === null ? {} : { locale: link.locale }),
+      },
+      dedupeKey: notice.dedupeKey(link.workspaceId, link.id),
+    })
+    .onConflictDoNothing({ target: slackOutbox.dedupeKey })
+    .returning({ id: slackOutbox.id });
+  if (!row) return 0;
+  await wakeSlack(tx, "outbox");
+  return 1;
+}

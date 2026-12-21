@@ -12,7 +12,8 @@ import {
 } from "../shared/index.ts";
 
 // Teams: a group of people in a workspace. Naming a team an
-// agent's admin makes every member of it one. Only a workspace admin
+// agent's admin makes every member of it one. Every member of the workspace
+// reads which teams there are and who is in them; only a workspace admin
 // changes a team (`team.manage`), and a person added joins at once.
 
 /** How many agents GET /v1/administered-agents returns at most. */
@@ -34,6 +35,11 @@ export const teamMemberParamsSchema = z
   .object({ team_id: teamIdSchema, user_id: userIdSchema })
   .strict();
 
+/** A Slack channel's id (`C…`, `G…`); a direct message (`D…`) is no channel. */
+export const teamSlackChannelIdSchema = z
+  .string()
+  .regex(/^[CG][A-Z0-9]{1,63}$/);
+
 export const teamViewSchema = z
   .object({
     id: teamIdSchema,
@@ -43,6 +49,13 @@ export const teamViewSchema = z
     created_by: userIdSchema.nullable(),
     created_at: timestampSchema,
     revision: z.number().int().positive(),
+    managing_slack_channel_id: teamSlackChannelIdSchema
+      .nullable()
+      .optional()
+      .meta({
+        description:
+          "The Slack channel where the announcements of the agents this team manages go; null until one is named. Absent from an API older than this field.",
+      }),
   })
   .strict();
 
@@ -63,10 +76,37 @@ export const teamDetailSchema = teamViewSchema
   .extend({ members: z.array(teamMemberViewSchema) })
   .strict();
 
+/**
+ * A team as the workspace's other members read it: the active people in it,
+ * by name and team role. Their email is the member list's, and that is for
+ * those who manage members.
+ */
+export const teamMemberPublicViewSchema = z
+  .object({
+    user_id: userIdSchema,
+    display_name: z.string().nullable(),
+    role: teamMemberRoleSchema,
+  })
+  .strict();
+
+export const teamPublicDetailSchema = teamViewSchema
+  .extend({ members: z.array(teamMemberPublicViewSchema) })
+  .strict();
+
+/** The whole team to an admin and to its own members; the public one to the rest. */
+export const getTeamResponseSchema = z.union([
+  teamDetailSchema,
+  teamPublicDetailSchema,
+]);
+
 export const createTeamRequestSchema = z
   .object({ name: teamNameSchema })
   .strict();
 export const updateTeamRequestSchema = createTeamRequestSchema;
+/** `null` takes the channel off. */
+export const setTeamManagingChannelRequestSchema = z
+  .object({ channel_id: teamSlackChannelIdSchema.nullable() })
+  .strict();
 export const addTeamMemberRequestSchema = z
   .object({ user_id: userIdSchema })
   .strict();
@@ -138,7 +178,12 @@ const teamBudgetPartUsageSchema = <T extends z.ZodNumber>(amount: T) =>
 export const teamBudgetUsageSchema = z
   .object({
     period_start: z.iso.date().meta({
-      description: "This month's first day, UTC.",
+      description:
+        "This month's first day in `time_zone`, UTC when that is absent.",
+    }),
+    time_zone: z.string().min(1).optional().meta({
+      description:
+        "The installation's budget time zone that cut this month: it starts at 00:00 on the 1st there. Absent from an API older than this field.",
     }),
     agent_stop_percent: z.number().int().min(1).max(100).meta({
       description: "Where the agents' own work stops, in percent of a limit.",
@@ -174,8 +219,28 @@ export const listTeamsQuerySchema = paginationQuerySchema.extend({
       "Keeps the teams whose name contains it, ignoring case. `%` and `_` match themselves.",
   }),
 });
+/**
+ * A team lead as every member of the workspace reads it: the name and nothing
+ * else. Their email is the member list's.
+ */
+export const teamLeadSchema = z
+  .object({
+    user_id: userIdSchema,
+    display_name: z.string().nullable(),
+  })
+  .strict();
+
+export const teamListItemSchema = teamViewSchema
+  .extend({
+    leads: z.array(teamLeadSchema).optional().meta({
+      description:
+        "The team's active leads, earliest added first. Absent from an API older than this field.",
+    }),
+  })
+  .strict();
+
 /** The workspace's teams, by name then id. */
-export const listTeamsResponseSchema = pageSchema(teamViewSchema);
+export const listTeamsResponseSchema = pageSchema(teamListItemSchema);
 
 // ---------------------------------------------------------------------------
 // Agent admins: people and teams
@@ -310,7 +375,7 @@ export const assignOwnerlessAgentAdminResponseSchema = z
 
 /**
  * The teams the caller belongs to now, with the caller's role in each. Names
- * only: who else is in a team is for the people who manage teams.
+ * only: who else is in a team is GET /v1/teams/{team_id}.
  */
 export const listMyTeamsQuerySchema = paginationQuerySchema;
 export const listMyTeamsResponseSchema = pageSchema(
@@ -324,9 +389,15 @@ export const listMyTeamsResponseSchema = pageSchema(
 );
 
 export type TeamView = z.infer<typeof teamViewSchema>;
+export type TeamListItem = z.infer<typeof teamListItemSchema>;
 export type TeamDetail = z.infer<typeof teamDetailSchema>;
+export type TeamPublicDetail = z.infer<typeof teamPublicDetailSchema>;
+export type GetTeamResponse = z.infer<typeof getTeamResponseSchema>;
 export type CreateTeamRequest = z.infer<typeof createTeamRequestSchema>;
 export type UpdateTeamRequest = z.infer<typeof updateTeamRequestSchema>;
+export type SetTeamManagingChannelRequest = z.infer<
+  typeof setTeamManagingChannelRequestSchema
+>;
 export type TeamChangeResponse = z.infer<typeof teamChangeResponseSchema>;
 export type DeleteTeamResponse = z.infer<typeof deleteTeamResponseSchema>;
 export type TeamBudgetLimit = z.infer<typeof teamBudgetLimitSchema>;

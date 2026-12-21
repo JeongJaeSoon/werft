@@ -35,6 +35,24 @@ export type EgressDestinationSource = z.infer<
   typeof egressDestinationSourceSchema
 >;
 
+/** The methods an allowed address may be narrowed to, in the order kept. */
+export const egressEntryMethodSchema = z.enum([
+  "GET",
+  "HEAD",
+  "POST",
+  "PUT",
+  "PATCH",
+  "DELETE",
+  "OPTIONS",
+]);
+export type EgressEntryMethod = z.infer<typeof egressEntryMethodSchema>;
+
+/** Left out or null: every method. Never empty. */
+export const egressEntryMethodsSchema = z
+  .array(egressEntryMethodSchema)
+  .min(1)
+  .nullable();
+
 export const egressDestinationSchema = z
   .object({
     id: z.uuid(),
@@ -46,11 +64,20 @@ export const egressDestinationSchema = z
     /** `private` only once an owner or admin acknowledged it. */
     network: egressDestinationNetworkSchema,
     /**
-     * `env_import`: migrate carried it from the installation's
-     * EGRESS_ALLOWLIST, which keeps the address open until the operator
-     * takes it out there. An api from before this field leaves it out.
+     * `env_import`: carried once by an earlier release from the
+     * installation's old forward allow lists, which nothing reads now. An api
+     * from before this field leaves it out.
      */
     source: egressDestinationSourceSchema.optional(),
+    /**
+     * The methods the address is allowed for, null for every one. An address
+     * narrowed to methods or paths has its HTTPS read by the egress proxy,
+     * request by request. An api from before these two fields leaves them
+     * out, and lists no narrowed address.
+     */
+    methods: egressEntryMethodsSchema.optional(),
+    /** Regular expressions a request's path must match one of; none: every path. */
+    path_patterns: z.array(z.string()).optional(),
     created_by: z
       .object({ user_id: userIdSchema, display_name: displayNameSchema })
       .strict()
@@ -79,11 +106,28 @@ export const createEgressDestinationRequestSchema = z
     /** Left out or null: the whole workspace. */
     agent_id: z.uuid().nullable().optional(),
     /**
-     * True once the owner or admin checked that an address on the internal
-     * network is one the agents should reach. Such an address is not added
-     * without it (`private_address_unacknowledged`).
+     * True once the owner or admin checked that an IP address on the
+     * internal network is one the agents should reach. Such an address is
+     * not added without it (`private_address_unacknowledged`). It applies to
+     * IP addresses alone: a name that resolves to a private address is
+     * refused whatever it says (`resolves_to_private`).
      */
     acknowledge_private: z.boolean().optional(),
+    /**
+     * Left out or null: every method. A method named twice is kept once.
+     * With `path_patterns` or these, the address is its own row beside any
+     * other row of the same host:port, and a request passes when one row
+     * allows it.
+     */
+    methods: egressEntryMethodsSchema.optional(),
+    /**
+     * Regular expressions of the narrow kind the proxy runs in one pass
+     * (no lookaround, backreference or lazy quantifier), matched anywhere in
+     * the path, so anchor with `^`. One that cannot be kept is 400
+     * `path_pattern_invalid`; more than 2,000 bytes together, each pattern
+     * counted as its UTF-8 bytes and 4 more, is 400 `path_patterns_too_long`.
+     */
+    path_patterns: z.array(z.string().min(1)).optional(),
   })
   .strict();
 export type CreateEgressDestinationRequest = z.infer<

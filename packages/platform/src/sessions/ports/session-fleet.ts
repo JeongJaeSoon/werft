@@ -1,5 +1,5 @@
 import type { CountSessionsQuery } from "@werft-ai/contracts";
-import type { SessionViewer } from "./session-share-store.ts";
+import type { RequestPlace, SessionViewer } from "./session-share-store.ts";
 
 /** An open question or permission request, by where it was raised. */
 export type OpenRequestRef = {
@@ -14,6 +14,8 @@ export type AgentFleetRead = {
   costUsd: string;
   /** The newest session running or needing input; null when none is. */
   currentTask: { session_id: string; title: string | null } | null;
+  /** Every session the viewer sees of the agent, whatever its status. */
+  sessionCount: number;
 };
 
 /**
@@ -32,6 +34,17 @@ export interface SessionFleetReader {
     limit: number,
     agentIds?: readonly string[],
   ): Promise<OpenRequestRef[]>;
+  /**
+   * Every request `openRequests` would list, without a limit, with where it
+   * was asked: read from the open requests, so its cost follows how many
+   * are open, not how many sessions there are.
+   */
+  openPlaces(
+    ownerId: string,
+    query: CountSessionsQuery,
+    viewer: SessionViewer,
+    agentIds?: readonly string[],
+  ): Promise<(OpenRequestRef & { place: RequestPlace })[]>;
   /** The cost of the sessions `query` counts created in the window. */
   costOf(
     ownerId: string,

@@ -34,7 +34,9 @@ import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
 import {
   createPostgresPendingRequests,
+  createSessionUnitOfWorkWithoutSurface as createPostgresSessionUnitOfWork,
   createPostgresTurnInterrupts,
+  createPostgresWorkerPendingStore,
   createPostgresWorkerUnitOfWork,
 } from "./index.ts";
 import * as schema from "./schema.ts";
@@ -47,8 +49,6 @@ import {
   unassignedSessions,
 } from "./schema.ts";
 import { reconcileOverdueInterrupts } from "./sessions/lease-reconcile.ts";
-import { createPostgresWorkerPendingStore } from "./sessions/pending-control.ts";
-import { createPostgresSessionUnitOfWork } from "./sessions/postgres-unit-of-work.ts";
 import { expireOverdueInterrupts } from "./sessions/turn-interrupts.ts";
 import { confirmExecutionGone, launchSession } from "./testing/launches.ts";
 import { waitsOn } from "./testing/lock-wait.ts";

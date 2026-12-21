@@ -1,4 +1,8 @@
-import type { SessionScope, WorkspaceRole } from "@werft-ai/contracts";
+import {
+  apiKeyExpiry,
+  type SessionScope,
+  type WorkspaceRole,
+} from "@werft-ai/contracts";
 import {
   and,
   eq,
@@ -12,9 +16,15 @@ import {
   type SQL,
   sql,
 } from "drizzle-orm";
-import { DB_NOW } from "../db-clock.ts";
+import { DB_NOW, DB_NOW_EPOCH_MS, parseDbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
-import { apiKeys, memberships, users, workspaces } from "../schema.ts";
+import {
+  apiKeys,
+  loginSettings,
+  memberships,
+  users,
+  workspaces,
+} from "../schema.ts";
 
 export async function createApiKey(
   db: Database,
@@ -45,7 +55,7 @@ export async function createApiKey(
     if (workspace) {
       // Its partition would be the workspace's: a key across all of it.
       throw new Error(
-        `${input.ownerId} is a workspace; issue a member's key with --workspace and --personal`,
+        `${input.ownerId} is a workspace; an operator key cannot be issued inside it, and a member makes their own key on the web console`,
       );
     }
   }
@@ -68,6 +78,56 @@ export async function createApiKey(
 }
 
 export type ApiKeyKind = "personal" | "agent" | "operator";
+
+const lifetimeColumn = {
+  personal: loginSettings.personalKeyMaxDays,
+  agent: loginSettings.agentKeyMaxDays,
+  operator: loginSettings.operatorKeyMaxDays,
+};
+
+/**
+ * The most days a key of `kind` issued now may live (null: no maximum), and
+ * the database clock those days count from. Read when a key is issued and
+ * never when one authenticates, so a maximum lowered later ends no key that
+ * exists.
+ */
+export async function apiKeyLifetime(
+  db: Database,
+  kind: ApiKeyKind,
+): Promise<{ maxDays: number | null; now: Date }> {
+  const [row] = await db
+    .select({ maxDays: lifetimeColumn[kind], epochMs: DB_NOW_EPOCH_MS })
+    .from(loginSettings);
+  if (!row) throw new Error("login_settings has no row");
+  return { maxDays: row.maxDays, now: parseDbNow(row.epochMs) };
+}
+
+/**
+ * What the key CLI issues: a key that ends `expiresInDays` from now, or with
+ * none named, when a key issued blank does. Past the kind's maximum no key
+ * is made and `beyondMaxDays` is that maximum.
+ */
+export async function createApiKeyWithinLifetime(
+  db: Database,
+  input: Omit<Parameters<typeof createApiKey>[1], "expiresAt"> & {
+    kind: ApiKeyKind;
+    expiresInDays?: number;
+  },
+): Promise<ReturnType<typeof apiKeyExpiry>> {
+  const { expiresInDays, ...key } = input;
+  const lifetime = await apiKeyLifetime(db, key.kind);
+  const expiry = apiKeyExpiry({
+    ...lifetime,
+    requested:
+      expiresInDays === undefined
+        ? null
+        : new Date(lifetime.now.getTime() + expiresInDays * 86_400_000),
+  });
+  if ("expiresAt" in expiry) {
+    await createApiKey(db, { ...key, expiresAt: expiry.expiresAt });
+  }
+  return expiry;
+}
 
 export type ApiKeyRecord = {
   id: string;

@@ -14,42 +14,39 @@ There are two key types: **Personal keys** (`personal`) and **Agent keys** (`age
 | Kind | Issued by | Access scope |
 | --- | --- | --- |
 | Personal key (`personal`) | Any member (own keys only) | Intersection of key scopes and issuer's current role |
-| Agent key (`agent`) | Workspace admin, agent admin | That agent's releases and sessions only |
+| Agent key (`agent`) | Workspace admin, agent admin | That agent's sessions only |
+
+API keys can check themselves (`GET /v1`, `/v1/auth/me`), find usable agents (`GET /v1/usable-agents`), start sessions and read their status, turns, events, pending requests, cost and result files, send messages, control sessions (`interrupt`, `pause`, `resume`, `restart`, `close`, `terminate`), record recovery decisions, work with push requests and pull requests, and read receipts. Only a personal key or an operator key lists sessions (`GET /v1/sessions`). Every other route answers `403 FORBIDDEN` (`reason_code: web_session_required`).
 
 A personal key acts as its issuer and stops with `401` if that user is deactivated. An agent key acts as itself and keeps working after its issuer leaves.
 
 | Scope | Allowed operations |
 | --- | --- |
-| `sessions:read` | Read sessions, turns, events, usage, receipts |
+| `sessions:read` | Read sessions, turns, events, session usage, receipts |
 | `sessions:write` | Create sessions, send messages, request pushes |
 | `sessions:control` | `interrupt`, `pause`, `resume`, `close`, `terminate` |
 | `sessions:approve` | Open/comment on PRs (workspace keys cannot answer requests) |
 | `sessions:recover` | Recovery decisions (not included in `write` or `control`) |
 
-A request missing a required scope fails with `403 FORBIDDEN` before the body is read. Both personal and agent keys can include `sessions:approve`, yet workspace keys cannot answer permission requests or questions (`403 FORBIDDEN`, `reason_code: role`). Only a signed-in person (web console or Slack) answers them, except the dev server operator key (`scripts/local.sh key`). Pull requests can be opened by a key with `sessions:write` (the session creator) or a separate key with `sessions:read` and `sessions:approve` inside the session's share scope ([Permissions](/agents/permissions), [A separate key for approvals](/sdk#separate-approval-key)).
+A request missing a required scope fails with `403 FORBIDDEN` before the body is read. Both personal and agent keys can include `sessions:approve`, yet workspace keys cannot answer permission requests or questions (`403 FORBIDDEN`, `reason_code: web_session_required`). Only a signed-in person (web console or Slack) answers them, except the dev server operator key (`scripts/local.sh key`). Pull requests can be opened by a key with `sessions:write` (the session creator) or a separate key with `sessions:read` and `sessions:approve` inside the session's share scope ([Permissions](/agents/permissions), [A separate key for approvals](/sdk#separate-approval-key)).
 
-Optional `name` takes 1–64 trimmed characters (otherwise `null`). Omitting `expires_at` keeps the key valid until revoked; the **New agent key** screen prefills 90 days out and clears for no expiry. **Organization admin keys** (for Terraform, CI, SCIM) are not available yet—admins see **Coming soon**—and will require an expiry date once available.
+Optional `name` takes 1–64 trimmed characters (otherwise `null`). A key gets its expiry when it is issued: omit `expires_at` and it expires 90 days from now, and a later date is accepted up to the installation's maximum for that kind of key, 365 days unless an admin changed it. A date past the maximum returns `400 BAD_REQUEST` with `details.reason_code: expires_beyond_max` and the maximum in `details.max_days`. The **New agent key** screen prefills 90 days out, and clearing the date gives the same 90 days. A key issued without `expires_at` stays valid until revoked only where an admin set that kind to no maximum ([Maximum lifetime of sign-ins and API keys](/run-server/self-hosting/users-and-keys#로그인과-키의-최대-수명)). A changed maximum applies to keys issued afterwards; a key that exists keeps the expiry it has. A key with no expiry gets one 30 days out only when an admin applies the maximum lifetime to existing keys. **Organization admin keys** (for Terraform, CI, SCIM) are not available yet—admins see **Coming soon**—and will require an expiry date once available.
 
 ## 1. Issue an API key
 
-Create a key in the web console under **Personal settings › API keys**, or call `POST /v1/api-keys` with your web login cookie (`WEB` headers from [Create](/agents/create#log-in)). The `secret` is returned once; store it in a variable and never print it. Requesting scopes beyond your own returns `403 SCOPE_NOT_GRANTABLE`.
+Create an API key in the web console under **Personal settings › API keys**. The API key `secret` is shown once right after issuing; copy it into a variable and never print it. Requesting scopes beyond your own returns `403 SCOPE_NOT_GRANTABLE`.
 
 ```bash
-issued=$(curl -sS "$API/v1/api-keys" "${WEB[@]}" \
-  -d '{"kind": "personal", "name": "laptop", "scopes": ["sessions:read", "sessions:write"]}')
-MY_KEY=$(echo "$issued" | jq -r .secret)
-KEY_ID=$(echo "$issued" | jq -r .key.id)
-echo "$issued" | jq '{kind: .key.kind, name: .key.name, scopes: .key.scopes, receipt: (.receipt_id != null)}'
+# Keep the secret you copied from the screen in MY_KEY
 curl -sS -w '\n' "$API/v1" -H "Authorization: Bearer $MY_KEY"
 ```
 
 ## 2. List and revoke keys
 
-`GET /v1/api-keys` lists only your personal keys and keys of agents you administer, without secrets. `last_used_at` records the last successful auth at most once a minute per key (skipped during a concurrent session write with the same key and recorded on the next use; `null` if none recorded). `created_by_user` keeps the issuer's ID and current display name even after they leave or are disabled (`null` for operator CLI keys).
+`GET /v1/api-keys` lists only your personal keys and keys of agents you administer, without secrets. `last_used_at` records the last successful auth at most once a minute per key (skipped during a concurrent session write with the same key and recorded on the next use; `null` if none recorded). `created_by_user` keeps the issuer's ID and current display name even after they leave or are disabled (`null` for operator CLI keys). `lifetime_applied_at` is when an admin applied the maximum lifetime and gave that key, which had no expiry, the `expires_at` it now has; it is `null` on every other key.
 
 ```bash
-curl -sS "$API/v1/api-keys" "${WEB[@]}" | jq -c --arg id "$KEY_ID" '.items[] | select(.id == $id) | {kind, name, scopes, revoked_at, used: (.last_used_at != null), issuer: .created_by_user.display_name}'
-curl -sS -X DELETE "$API/v1/api-keys/$KEY_ID" "${WEB[@]}" | jq '{receipt: (.receipt_id != null)}'
+# Revoke the key under Personal settings › API keys, then call again with the same key
 curl -sS -o /dev/null -w '%{http_code}\n' "$API/v1" -H "Authorization: Bearer $MY_KEY"
 ```
 
@@ -57,7 +54,7 @@ A key revoked with `DELETE /v1/api-keys/{id}` receives `401` from the next reque
 
 ## 3. Verify a key in the SDK or HTTP API
 
-`new Werft()` reads `WERFT_BASE_URL` and `WERFT_API_KEY`, or accepts `baseUrl` and `apiKey`. The SDK sends the key only in the `Authorization` header and refuses to initialize in a browser or for a non-loopback `http://` URL ([Client options](/sdk#client-options)). `auth.me` and `root.get` require no scope.
+`new Werft()` reads `WERFT_BASE_URL` and `WERFT_API_KEY`, or accepts `baseUrl` and `apiKey`. The SDK sends the key only in the `Authorization` header and refuses to initialize in a browser or for a non-loopback `http://` URL ([Client options](/sdk#client-options)). `auth.me` and `root.get` take a key that holds `sessions:read`.
 
 <Tabs groupId="client" persist items={["SDK", "HTTP API"]}>
 <Tab>
@@ -94,10 +91,9 @@ On the local dev stack, `scripts/local.sh key` issues keys directly without the 
 
 ```sh
 scripts/local.sh key <owner> --scopes sessions:read,sessions:write
-scripts/local.sh key --workspace <workspace-id> --personal <user-id> --scopes sessions:read,sessions:write
 ```
 
-`--workspace` must be paired with `--personal`; passing `--workspace` alone or putting a workspace ID in `<owner>` is rejected. Issue agent keys via the web console or `POST /v1/api-keys`, with `sessions:read`, `sessions:write`, and `sessions:control` to run sessions.
+The CLI issues operator keys only. A personal key is made by its owner, in the web console under **Personal settings › API keys** (`/settings/api-keys`) or with `POST /v1/api-keys` in a signed-in session. There is no `--personal` for issuing someone else's key; passing it is rejected as an unknown option, and so is a workspace ID in `<owner>`. A key from the CLI also expires 90 days after it is issued; add `--expires-in-days <days>` for another length inside the installation's maximum. Issue agent keys via the web console or `POST /v1/api-keys`, with `sessions:read`, `sessions:write`, and `sessions:control` to run sessions.
 
 ## Next steps
 

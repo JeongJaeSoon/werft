@@ -66,6 +66,7 @@ import {
 } from "../schema-shared.ts";
 import { sqlLiterals } from "../sql-literals.ts";
 import { attempts } from "./schema-executions.ts";
+import { sessionStopMarkerColumns } from "./schema-stop-markers.ts";
 
 /**
  * As much of a turn's stored source set as the session runtime knows: its
@@ -310,20 +311,7 @@ export const sessions = pgTable(
     // needs_input. A record of what was published, not a state
     // it flips only in the transaction that writes that status event.
     inputAnnounced: boolean("input_announced").notNull().default(false),
-    // An operator revoked this session's execution authority.
-    // Independent of admission_state on purpose: every lifecycle path that
-    // would dispatch again (resume, start_fresh, a claim) refuses while it
-    // is set, and only the operator's restore command clears it.
-    executionRevokedAt: timestamp("execution_revoked_at", {
-      withTimezone: true,
-    }),
-    executionRevokedReason: text("execution_revoked_reason"),
-    // A Slack message among the sources of one of the session's turns was
-    // deleted (stopOnDeletedSource). Like executionRevokedAt it is apart
-    // from admission_state: the session stops, and resume, start_fresh and
-    // every new message refuse while it is set. Nothing clears it; a close
-    // ends the session.
-    sourceDeletedAt: timestamp("source_deleted_at", { withTimezone: true }),
+    ...sessionStopMarkerColumns,
     // Startups that failed before their worker was ready for input: a restore
     // not reported ready, or any claim that never asked for input. The attempt
     // is the one claimed and not yet ready the count is consecutive, cleared by
@@ -365,31 +353,31 @@ export const sessions = pgTable(
     usageTeamId: uuid("usage_team_id"),
     requesterKind: text("requester_kind"),
     requesterId: text("requester_id"),
+    // The starter's caller limit and the starts below, taken at the start and
+    // each turn boundary (`sessionStartsNow`); changes between only narrow.
     callerLimit: jsonb("caller_limit").$type<unknown>(),
     callerLimitDigest: text("caller_limit_digest"),
-    // An `agent` session's GitHub settings as they were when it started
-    // (`githubPolicyStartSchema`); later changes can only narrow them for it.
-    // Null on a session without one, which reads the row alone.
+    // An `agent` session's GitHub settings (`githubPolicyStartSchema`). Null
+    // on a session without one, which reads the row alone.
     githubPolicyStart: jsonb("github_policy_start").$type<unknown>(),
     // The agent's MCP settings as they were when the session started
     // (`mcpStartSchema`); later changes can only narrow them for it. Null
     // on a session started without a settings row, which follows its
     // release's card and pins.
     mcpStart: jsonb("mcp_start").$type<unknown>(),
-    // The workspace MCP servers the agent had on when the session started,
-    // with their tools then (`workspaceMcpStartSchema`); later changes can
-    // only narrow them for it. Null on a session started before the column,
-    // which reaches no workspace server.
+    // The workspace MCP servers the agent had on, with their tools then
+    // (`workspaceMcpStartSchema`). Null when it had none, and on a session
+    // that has had no turn boundary since the column, which reaches no
+    // workspace server.
     workspaceMcpStart: jsonb("workspace_mcp_start").$type<unknown>(),
     // The agent's run rules and their revision as a session started while
     // run rules applied. Nothing writes or reads it any more; kept with the
     // rows written then.
     engineSettingsStart: jsonb("engine_settings_start").$type<unknown>(),
     // The user variables an older build copied into the session at accept
-    // (`{entries, skipped, captured_at}`). Nothing writes or hands one out any
-    // more; the memory masking reads its plain values, and a trigger at close
-    // and the purge after ENV_START_RETENTION_MS drop them. Null on a session
-    // that took none.
+    // (`{entries, skipped, captured_at}`). Nothing writes, reads or hands one
+    // out any more; a trigger at close and the reconciler's purge drop the
+    // values. Null on a session that took none.
     envStart: jsonb("env_start").$type<unknown>(),
     extensions: jsonb("extensions").$type<unknown>(),
     // The run configs (`RuntimeConfig[]`, newest first, at most
@@ -453,7 +441,7 @@ export const sessions = pgTable(
     ),
     check(
       "sessions_execution_revoked_check",
-      sql`(${table.executionRevokedAt} IS NULL) = (${table.executionRevokedReason} IS NULL)`,
+      sql`(${table.executionRevokedAt} IS NULL) = (${table.executionRevokedReason} IS NULL) AND (${table.executionRevokedBy} IS NULL OR (${table.executionRevokedAt} IS NOT NULL AND ${table.executionRevokedBy} IN ('operator', 'admin')))`,
     ),
     check(
       "sessions_task_closed_reason_check",
@@ -488,6 +476,18 @@ export const sessions = pgTable(
     index("sessions_owner_in_flight_idx")
       .on(table.ownerId, table.createdAt, table.id)
       .where(sql`${table.status} IN ('running', 'needs_input')`),
+    // A workspace's sessions paused on a person's answer: where the inbox
+    // finds a request held past its expiry, which no longer reads as
+    // unresolved, without reading every request ever asked.
+    index("sessions_owner_awaiting_input_idx")
+      .on(table.ownerId)
+      .where(
+        sql`${table.admissionState} = 'paused' AND ${table.pauseReason} = 'awaiting_input'`,
+      ),
+    // A session detail's forks; almost every session was forked from none.
+    index("sessions_forked_from_idx")
+      .on(table.forkedFromSessionId)
+      .where(sql`${table.forkedFromSessionId} IS NOT NULL`),
     // The reconciler's sweep for waits that ended with no write.
     index("sessions_input_announced_idx")
       .on(table.id)
@@ -565,13 +565,18 @@ export const storageUsage = pgTable(
  * its continuation ([Continue]), whose input it already is; Slack or an admin
  * deleted its message; the web input it came from can no longer be read
  * where it is kept; or an emergency stop of its channel cut it off, so only
- * a person's [Continue] goes on from it.
+ * a person's [Continue] goes on from it. `retry`: the turn is the platform's
+ * own run of the cut-off turn's input again, which it already is.
+ * `left_trace`: the cut-off turn left a trace of having reached outside, so
+ * its input is not run again unasked; only a person's [Continue] goes on.
  */
 export const PREPEND_SKIP_REASONS = [
   "continuation",
   "deleted_source",
   "unreadable_web_input",
   "emergency_stopped",
+  "retry",
+  "left_trace",
 ] as const;
 export type PrependSkipReason = (typeof PREPEND_SKIP_REASONS)[number];
 
@@ -833,6 +838,13 @@ export const events = pgTable(
       .where(
         sql`${table.type} = 'result' AND (${table.neutral} ->> 'after_turn') IS NOT NULL`,
       ),
+    // The wakeup notices a worker writes, a few per attempt, which every
+    // session list reads (session-wakeups.ts, whose filter must match).
+    index("events_wakeup_idx")
+      .on(table.sessionId, table.attemptId, table.id)
+      .where(
+        sql`${table.type} = 'system' AND (${table.payload} ->> 'subtype') IN ('wakeup_set', 'wakeup_dropped', 'wakeup_fired')`,
+      ),
   ],
 );
 
@@ -1031,7 +1043,7 @@ export const neutralFieldProgress = pgTable(
  * tool_calls summed per UTC day of created_at and tool name, once for each
  * scope a usage read can ask for, so a read touches days × tools rows
  * whatever the volume. A session's calls count under scope_key '' (the
- * installation), `user:<user_id>:<owner_id>` and `api_key:<key_id>:<owner_id>`
+ * installation) and `user:<user_id>:<owner_id>`
  * for whoever started it, each once with agent_key '' and once more with its
  * agent's id. `hist` counts timed calls per duration bucket
  * (`tool_ms_bucket`), the only way to a median across rows.

@@ -1,3 +1,10 @@
+import type {
+  ApplyCredentialLifetimesResponse,
+  CredentialLifetimeApplyPreview,
+  CredentialLifetimes,
+  UpdateCredentialLifetimesRequest,
+} from "@werft-ai/contracts";
+
 /** Who may sign in with a password. */
 export type PasswordLogin = "on" | "emergency_only";
 
@@ -79,4 +86,30 @@ export interface LoginSettingsStore {
     userId: string;
     audit: LoginSettingsAudit;
   }): Promise<SetEmergencyAdminResult>;
+  /** The most days a sign-in and each kind of API key may live. */
+  readCredentialLifetimes(): Promise<CredentialLifetimes>;
+  /**
+   * Changes the kinds named and answers all of them as they then stand. The
+   * `set_credential_lifetimes` receipt commits with it, a change to the
+   * values already stored included. No key or session row is written: a
+   * key's maximum is put on keys issued afterwards.
+   */
+  setCredentialLifetimes(input: {
+    change: UpdateCredentialLifetimesRequest;
+    audit: LoginSettingsAudit;
+  }): Promise<CredentialLifetimes>;
+  /** What `applyCredentialLifetimes` would move in this workspace now. */
+  previewCredentialLifetimeApply(
+    workspaceId: string,
+  ): Promise<CredentialLifetimeApplyPreview>;
+  /**
+   * Gives every live personal and agent key of the audit's workspace that
+   * has no expiry one API_KEY_APPLY_GRACE_DAYS out, and marks it applied, for
+   * each kind that has a maximum. Keys with an expiry, revoked keys and key
+   * CLI keys stay as they are. The `apply_credential_lifetimes` receipt
+   * commits with it when a key moved.
+   */
+  applyCredentialLifetimes(
+    audit: LoginSettingsAudit,
+  ): Promise<ApplyCredentialLifetimesResponse>;
 }

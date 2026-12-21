@@ -225,15 +225,15 @@ export async function runUpgradeCheck(input: {
 
 type UserVariableCounts = Awaited<ReturnType<typeof countUserVariables>>;
 
-// User variables are retired: this release no longer uses what the deployed
-// one registered. Said beside the verdict and never part of it, as counts
-// only, with no name and no value.
+// User variables are retired: this release deletes what the deployed one
+// still holds. Said beside the verdict and never part of it, as counts only,
+// with no name and no value.
 function userVariablesNotice(counts: UserVariableCounts) {
   if (counts.registered === 0 && counts.openSessionsWithValues === 0) return {};
   return {
     userVariables: {
       ...counts,
-      notice: `User variables are retired: every session starts without them, so the ${counts.registered} registered variable(s) are no longer used. The ${counts.openSessionsWithValues} session(s) not closed that hold a copied value start without it too; the copy is cleared when they close. Note down any value still needed before upgrading; a later release deletes them.`,
+      notice: `User variables are retired and this release deletes what is left of them: the ${counts.registered} registered variable(s) and the values copied into ${counts.openSessionsWithValues} session(s) not closed. Note down any value still needed before upgrading; it cannot be read back afterwards.`,
     },
   };
 }

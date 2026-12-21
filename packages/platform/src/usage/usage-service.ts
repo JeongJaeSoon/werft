@@ -1,9 +1,13 @@
 import {
+  FLEET_COST_DAYS,
   type SessionUsageResponse,
   USAGE_RECENT_ACHIEVEMENTS_LIMIT,
+  USAGE_SERIES_TOP_DEFAULT,
   USAGE_TOOLS_LIMIT,
   type UsageAchievementsQuery,
   type UsageAchievementsResponse,
+  type UsageAgentCostsQuery,
+  type UsageAgentCostsResponse,
   type UsageBreakdownQuery,
   type UsageBreakdownResponse,
   type UsageOutcomesQuery,
@@ -12,6 +16,7 @@ import {
   type UsagePeopleResponse,
   type UsageSeriesQuery,
   type UsageSeriesResponse,
+  type UsageSeriesUnit,
   type UsageSummaryQuery,
   type UsageSummaryResponse,
   type UsageToolCallsQuery,
@@ -24,6 +29,7 @@ import {
   type Caller,
   requirePermitted,
   SessionServiceError,
+  wouldAllow,
 } from "../access-control/index.ts";
 import {
   budgetExceeded,
@@ -43,7 +49,9 @@ import type {
   UnknownPriceUsageRecord,
   UsageAchievementCountsRecord,
   UsageBreakdownFiguresRecord,
+  UsageBreakdownRecord,
   UsageConversationCostRecord,
+  UsageNarrow,
   UsageOutcomeFiguresRecord,
   UsagePeopleRecord,
   UsageReader,
@@ -114,6 +122,118 @@ function breakdownRowCost(figures: UsageBreakdownFiguresRecord): string | null {
     : figures.costUsd;
 }
 
+/**
+ * Amounts as the database prints them, added exactly: as floats, a hundred
+ * rows' micro-dollars would drift. The sum keeps the widest scale given.
+ */
+export function sumUsd(amounts: readonly string[]): string {
+  const parts = amounts.map((amount) => {
+    const [whole = "0", fraction = ""] = amount.split(".");
+    return { whole, fraction };
+  });
+  const scale = Math.max(0, ...parts.map((part) => part.fraction.length));
+  const total = parts.reduce(
+    (sum, part) => sum + BigInt(part.whole + part.fraction.padEnd(scale, "0")),
+    0n,
+  );
+  const digits = (total < 0n ? -total : total)
+    .toString()
+    .padStart(scale + 1, "0");
+  const sign = total < 0n ? "-" : "";
+  if (scale === 0) return `${sign}${digits}`;
+  return `${sign}${digits.slice(0, -scale)}.${digits.slice(-scale)}`;
+}
+
+type BreakdownRowRecord = UsageBreakdownRecord["rows"][number];
+
+// The rows past `limit`, summed as the totals sum every row.
+function breakdownRest(
+  rows: readonly BreakdownRowRecord[],
+  talk: boolean,
+): UsageBreakdownFiguresRecord & {
+  conversation?: UsageConversationCostRecord;
+} {
+  const count = (pick: (row: BreakdownRowRecord) => number) =>
+    rows.reduce((sum, row) => sum + pick(row), 0);
+  const calls = rows.flatMap((row) => row.conversation ?? []);
+  const usd = (pick: (call: UsageConversationCostRecord) => string) =>
+    sumUsd(calls.map(pick));
+  return {
+    sessionCount: count((row) => row.sessionCount),
+    inputTokens: count((row) => row.inputTokens),
+    outputTokens: count((row) => row.outputTokens),
+    cacheReadInputTokens: count((row) => row.cacheReadInputTokens),
+    cacheCreationInputTokens: count((row) => row.cacheCreationInputTokens),
+    costUsd: sumUsd(rows.map((row) => row.costUsd)),
+    unknownPrice: {
+      callCount: count((row) => row.unknownPrice.callCount),
+      tokens: count((row) => row.unknownPrice.tokens),
+    },
+    ...(talk
+      ? {
+          conversation: {
+            callCount: calls.reduce((sum, call) => sum + call.callCount, 0),
+            costUsd: usd((call) => call.costUsd),
+            incompleteCallCount: calls.reduce(
+              (sum, call) => sum + call.incompleteCallCount,
+              0,
+            ),
+            byClass: {
+              judgmentUsd: usd((call) => call.byClass.judgmentUsd),
+              turnUsd: usd((call) => call.byClass.turnUsd),
+              summaryUsd: usd((call) => call.byClass.summaryUsd),
+              otherUsd: usd((call) => call.byClass.otherUsd),
+            },
+            byRequester: {
+              personUsd: usd((call) => call.byRequester.personUsd),
+              agentUsd: usd((call) => call.byRequester.agentUsd),
+            },
+          },
+        }
+      : {}),
+  };
+}
+
+/**
+ * The query's `team_id` and `agent_id` as a narrowing of the caller's
+ * workspace. It keeps only a part of what the scope already reads, so it
+ * asks for no standing of its own. With scope=agent `agent_id` is the scope.
+ */
+function narrowOf(
+  actor: Caller,
+  query: {
+    scope?: string;
+    team_id?: string | undefined;
+    agent_id?: string | undefined;
+  },
+): UsageNarrow | undefined {
+  const agentId = query.scope === "agent" ? undefined : query.agent_id;
+  if (query.team_id === undefined && agentId === undefined) return undefined;
+  return {
+    ownerId: actor.ownerId,
+    ...(query.team_id === undefined ? {} : { teamId: query.team_id }),
+    ...(agentId === undefined ? {} : { agentId }),
+  };
+}
+
+function narrowed<F extends UsageTotalsFilter>(
+  filter: F,
+  narrow: UsageNarrow | undefined,
+): F {
+  return narrow === undefined ? filter : { ...filter, narrow };
+}
+
+const DAY_MS = 86_400_000;
+
+// auto: hours up to a day, days up to 31 days, weeks past that. Without an
+// until the period runs to now, as the reader reads it.
+function seriesUnit(query: UsageSeriesQuery): UsageSeriesUnit {
+  if (query.bucket !== "auto") return query.bucket;
+  const ms = (query.until ?? new Date()).getTime() - query.since.getTime();
+  if (ms <= DAY_MS) return "hour";
+  return ms <= 31 * DAY_MS ? "day" : "week";
+}
+
 const toolFigures = (row: Omit<UsageToolRecord, "name" | "description">) => ({
   calls: row.calls,
   failed: row.failed,
@@ -143,8 +263,8 @@ export function createUsageService(deps: {
     })),
   });
 
-  // A personal key adds up its creator's sessions, the ones made in the
-  // console included; a key nobody created adds up its own.
+  // Only a signed-in person reads usage over HTTP, and adds up their own
+  // sessions.
   async function filterFor(
     actor: Caller,
     scope: "installation" | "me",
@@ -160,10 +280,6 @@ export function createUsageService(deps: {
     const userId = actor.actor?.userId ?? null;
     if (userId !== null) {
       return { kind: "user", ownerId: actor.ownerId, userId };
-    }
-    const apiKeyId = actor.actor?.apiKeyId ?? null;
-    if (apiKeyId !== null) {
-      return { kind: "api_key", ownerId: actor.ownerId, apiKeyId };
     }
     throw new SessionServiceError(
       "FORBIDDEN",
@@ -234,11 +350,15 @@ export function createUsageService(deps: {
           run_time: "turn_wall_clock" as const,
         },
       });
+      const narrow = narrowOf(actor, query);
       if (query.scope === "agent") {
-        const filter = await agentFilter(actor, query.agent_id);
+        const filter = narrowed(
+          await agentFilter(actor, query.agent_id),
+          narrow,
+        );
         return totals(filter, await reader.usageSummary(filter, period));
       }
-      const filter = await filterFor(actor, query.scope);
+      const filter = narrowed(await filterFor(actor, query.scope), narrow);
       const grouped =
         query.group_by === undefined
           ? null
@@ -271,10 +391,12 @@ export function createUsageService(deps: {
       actor: Caller,
       query: UsageOutcomesQuery,
     ): Promise<UsageOutcomesResponse> {
-      const filter =
+      const filter = narrowed(
         query.scope === "agent"
           ? await agentFilter(actor, query.agent_id)
-          : await filterFor(actor, query.scope);
+          : await filterFor(actor, query.scope),
+        narrowOf(actor, query),
+      );
       const outcomes = await reader.usageOutcomes(filter, {
         since: query.since,
         ...(query.until === undefined ? {} : { until: query.until }),
@@ -437,17 +559,40 @@ export function createUsageService(deps: {
       actor: Caller,
       query: UsageSeriesQuery,
     ): Promise<UsageSeriesResponse> {
-      const filter = await filterFor(actor, query.scope);
-      const series = await reader.usageSeries(filter, {
-        since: query.since,
-        ...(query.until === undefined ? {} : { until: query.until }),
-      });
+      const filter = narrowed(
+        await filterFor(actor, query.scope),
+        narrowOf(actor, query),
+      );
+      const unit = seriesUnit(query);
+      const series = await reader.usageSeries(
+        filter,
+        {
+          since: query.since,
+          ...(query.until === undefined ? {} : { until: query.until }),
+        },
+        unit,
+        query.by === undefined
+          ? undefined
+          : { by: query.by, top: query.top ?? USAGE_SERIES_TOP_DEFAULT },
+      );
       return {
         period: {
           since: query.since.toISOString(),
           until: series.until.toISOString(),
         },
         refreshed_at: series.readAt.toISOString(),
+        bucket: unit,
+        ...(query.by === undefined || series.top === undefined
+          ? {}
+          : {
+              by: query.by,
+              top: series.top.map((key) => ({
+                key: key.key,
+                label: key.label,
+                kind: key.kind,
+                cost_usd: key.costUsd,
+              })),
+            }),
         unknown_price: unknownPriceFigures(
           await reader.unknownPriceUsage({
             filter,
@@ -456,6 +601,9 @@ export function createUsageService(deps: {
         ),
         buckets: series.buckets.map((bucket) => ({
           date: bucket.date,
+          since: bucket.since.toISOString(),
+          until: bucket.until.toISOString(),
+          days: bucket.days,
           session_count: bucket.sessionCount,
           cost_usd: bucket.costUsd,
           cost_complete: bucket.incompleteTurnCount === 0,
@@ -464,6 +612,15 @@ export function createUsageService(deps: {
           conversation_cost_usd: bucket.conversationCostUsd,
           conversation_cost_complete:
             bucket.conversationIncompleteCallCount === 0,
+          ...(bucket.top === undefined || bucket.restCostUsd === undefined
+            ? {}
+            : {
+                top: bucket.top.map((key) => ({
+                  key: key.key,
+                  cost_usd: key.costUsd,
+                })),
+                rest_cost_usd: bucket.restCostUsd,
+              }),
         })),
       };
     },
@@ -472,7 +629,10 @@ export function createUsageService(deps: {
       actor: Caller,
       query: UsageBreakdownQuery,
     ): Promise<UsageBreakdownResponse> {
-      const filter = await filterFor(actor, query.scope);
+      const filter = narrowed(
+        await filterFor(actor, query.scope),
+        narrowOf(actor, query),
+      );
       const breakdown = await reader.usageBreakdown(
         filter,
         {
@@ -481,20 +641,81 @@ export function createUsageService(deps: {
         },
         query.by,
       );
+      const q = query.q?.toLowerCase();
+      const found =
+        q === undefined
+          ? breakdown.rows
+          : breakdown.rows.filter((row) =>
+              row.label?.toLowerCase().includes(q),
+            );
+      const { limit } = query;
+      const shown = limit === undefined ? found : found.slice(0, limit);
+      const rest =
+        limit === undefined
+          ? undefined
+          : breakdownRest(
+              found.slice(limit),
+              breakdown.totals.conversation !== undefined,
+            );
       return {
-        rows: breakdown.rows.map(
-          ({ key, label, conversation, ...figures }) => ({
-            key,
-            label,
-            ...breakdownFigures(figures),
-            cost_usd: breakdownRowCost(figures),
-            ...conversationOf(conversation),
-          }),
-        ),
+        rows: shown.map(({ key, label, conversation, ...figures }) => ({
+          key,
+          label,
+          ...breakdownFigures(figures),
+          cost_usd: breakdownRowCost(figures),
+          ...conversationOf(conversation),
+        })),
         totals: {
           ...breakdownFigures(breakdown.totals),
           ...conversationOf(breakdown.totals.conversation),
         },
+        ...(rest === undefined
+          ? {}
+          : {
+              rest: {
+                row_count: found.length - shown.length,
+                ...breakdownFigures(rest),
+                ...conversationOf(rest.conversation),
+              },
+            }),
+      };
+    },
+
+    // A page of agents mixes those whose usage the caller reads with those it
+    // does not, so the others are left out rather than refused, and an agent
+    // of no workspace of the caller's is left out the same way.
+    async getUsageAgentCosts(
+      actor: Caller,
+      query: UsageAgentCostsQuery,
+    ): Promise<UsageAgentCostsResponse> {
+      const today = new Date();
+      today.setUTCHours(0, 0, 0, 0);
+      const since = new Date(today.getTime() - FLEET_COST_DAYS * DAY_MS);
+      const ids = [...new Set(query.ids.map((id) => id.toLowerCase()))];
+      const costs = await reader.agentCosts(actor.ownerId, ids, since);
+      const everyAgent = await wouldAllow(
+        authorization,
+        actor,
+        "usage.installation_read",
+        { kind: "workspace", id: actor.ownerId },
+      );
+      const readable = await Promise.all(
+        [...costs.keys()].map(
+          async (id) =>
+            everyAgent ||
+            (await wouldAllow(authorization, actor, "usage.agent_read", {
+              kind: "agent",
+              id,
+            })),
+        ),
+      );
+      return {
+        since: since.toISOString(),
+        items: [...costs].flatMap(([agentId, micros], index) =>
+          readable[index]
+            ? [{ agent_id: agentId, cost_micros: saturated(micros) }]
+            : [],
+        ),
       };
     },
 
@@ -521,10 +742,7 @@ export function createUsageService(deps: {
         });
       }
       const read = await reader.usagePeople(
-        {
-          ownerId: actor.ownerId,
-          ...(agentId === undefined ? {} : { agentId }),
-        },
+        narrowOf(actor, query) ?? { ownerId: actor.ownerId },
         {
           since: query.since,
           ...(query.until === undefined ? {} : { until: query.until }),

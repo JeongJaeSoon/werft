@@ -24,7 +24,7 @@ import {
 } from "@werft-ai/platform";
 import { errorOf } from "../../../testing/api-error.ts";
 import { recordRouteErrors } from "../../route-error-coverage.ts";
-import { bearerFor } from "../../test-support/bearer.ts";
+import { bearerFor, keyBearerFor } from "../../test-support/bearer.ts";
 import { registerMemberRoutes } from "./members.ts";
 
 const createApiApp = recordRouteErrors("routes/access-control/members.test.ts");
@@ -180,6 +180,8 @@ function app(
 }
 
 const owner = { Authorization: bearerFor("owner-a") };
+// An API key, which the /v1 middleware turns away from a person's routes.
+const key = { Authorization: keyBearerFor("owner-a") };
 
 describe("GET /v1/takeovers", () => {
   test("lists the workspace's sessions awaiting takeover", async () => {
@@ -228,7 +230,7 @@ describe("GET /v1/takeovers", () => {
     const response = await app(store(), {
       authorization: createAuthorizationPolicy(),
       person: false,
-    }).request("/v1/takeovers", { headers: owner });
+    }).request("/v1/takeovers", { headers: key });
     expect(response.status).toBe(403);
     expect((await errorOf(response)).code).toBe("FORBIDDEN");
   });
@@ -313,6 +315,10 @@ describe("POST /v1/sessions/{id}/takeover", () => {
       400,
     );
     expect((await send("{")).status).toBe(400);
+    // Postgres would not keep either as sent.
+    for (const justification of ["a\u0000b", "a\ud800b"]) {
+      expect((await send(JSON.stringify({ justification }))).status).toBe(400);
+    }
     expect(
       (
         await send(
@@ -331,6 +337,8 @@ describe("POST /v1/sessions/{id}/takeover", () => {
         authorization: createAuthorizationPolicy(),
         person: false,
       }),
+      SESSION,
+      key,
     );
     expect(response.status).toBe(403);
   });
@@ -347,6 +355,8 @@ describe("POST /v1/sessions/{id}/takeover", () => {
         }),
         { person: false },
       ),
+      SESSION,
+      key,
     );
     expect(response.status).toBe(403);
     expect(reached).toBe(false);
@@ -509,7 +519,7 @@ describe("GET /v1/members", () => {
     const response = await app(store(), {
       authorization: createAuthorizationPolicy(),
       person: false,
-    }).request("/v1/members", { headers: owner });
+    }).request("/v1/members", { headers: key });
     expect(response.status).toBe(403);
   });
 
@@ -526,10 +536,11 @@ describe("PATCH /v1/members/{user_id}", () => {
     api: ReturnType<typeof app>,
     body: unknown = { role: "admin" },
     id = DEPARTED,
+    caller: Record<string, string> = owner,
   ) =>
     api.request(`/v1/members/${id}`, {
       method: "PATCH",
-      headers: { ...owner, "Content-Type": "application/json" },
+      headers: { ...caller, "Content-Type": "application/json" },
       body: typeof body === "string" ? body : JSON.stringify(body),
     });
 
@@ -658,6 +669,9 @@ describe("PATCH /v1/members/{user_id}", () => {
         authorization: createAuthorizationPolicy(),
         person: false,
       }),
+      { role: "admin" },
+      DEPARTED,
+      key,
     );
     expect(response.status).toBe(403);
   });
@@ -681,10 +695,11 @@ describe.each([
     api: ReturnType<typeof app>,
     body: unknown = { reason: "left the team" },
     id = DEPARTED,
+    caller: Record<string, string> = owner,
   ) =>
     api.request(`/v1/${base}/${id}/${action}`, {
       method: "POST",
-      headers: { ...owner, "Content-Type": "application/json" },
+      headers: { ...caller, "Content-Type": "application/json" },
       body: typeof body === "string" ? body : JSON.stringify(body),
     });
   const answering = (result: Awaited<ReturnType<MemberStore["setAccess"]>>) =>
@@ -761,6 +776,9 @@ describe.each([
         authorization: createAuthorizationPolicy(),
         person: false,
       }),
+      { reason: "left the team" },
+      DEPARTED,
+      key,
     );
     expect(byKey.status).toBe(403);
     for (const outcome of ["actor_inactive", "elsewhere"] as const) {

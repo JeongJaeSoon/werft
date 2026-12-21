@@ -2,18 +2,29 @@ import { describe, expect, test } from "bun:test";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { PGlite } from "@electric-sql/pglite";
 import {
   apiErrorResponseSchema,
   healthResponseSchema,
+  INT4_MAX,
   postSessionMessageRequestSchema,
 } from "@werft-ai/contracts";
-import { RequestDeadlineExceededError } from "@werft-ai/db/pool";
-import { MemoryLogSink, StructuredLogger } from "@werft-ai/observability";
+import {
+  ConnectionLineStalledError,
+  RequestDeadlineExceededError,
+} from "@werft-ai/db/pool";
+import {
+  MemoryLogSink,
+  PARAMS_WITHHELD,
+  StructuredLogger,
+} from "@werft-ai/observability";
 import {
   AuthorizationUndecidedError,
   InstallationConfigUnavailableError,
   SessionServiceError,
 } from "@werft-ai/platform";
+import { sql } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/pglite";
 import {
   INTERACTIVE_CONFIGURATION_ATTRIBUTE,
   STYLE_NONCE_SCRIPT,
@@ -38,6 +49,15 @@ test("serves the generated OpenAPI document without authentication", async () =>
   const response = await createApiApp().request("/v1/openapi.json");
   expect(response.status).toBe(200);
   expect(await response.json()).toEqual(buildOpenApiDocument());
+});
+
+test("the port workers reach has no route for the egress proxy's access report", async () => {
+  const response = await createApiApp().request("/egress-accesses", {
+    method: "POST",
+    headers: { Authorization: bearerFor("local-owner") },
+    body: "{}",
+  });
+  expect(response.status).toBe(404);
 });
 
 test("serves the API reference with same-origin test requests and no authentication", async () => {
@@ -517,6 +537,12 @@ describe("API authentication", () => {
       null,
     ],
     [
+      "pool line that let nobody in for 5 s",
+      new ConnectionLineStalledError(),
+      "line_stalled",
+      null,
+    ],
+    [
       "request deadline",
       new RequestDeadlineExceededError(),
       "request_deadline",
@@ -647,6 +673,8 @@ describe("API authentication", () => {
         path: "/v1",
         cause,
         sqlstate,
+        // Who holds the key is not known before its lookup.
+        line_rank: "person",
         pool_waiting: 3,
         pool_total: 8,
         pool_idle: 0,
@@ -1055,5 +1083,126 @@ describe("web console (WEB_DIST_DIR)", () => {
     const response = await createApiApp().request("/login");
     expect(response.status).toBe(404);
     expect(response.headers.get("Content-Type")).toContain("application/json");
+  });
+});
+
+describe("a failed query in the log", () => {
+  test("keeps its statement, class and SQLSTATE, never a parameter's value", async () => {
+    const client = new PGlite();
+    const db = drizzle(client);
+    const planted = `planted-${crypto.randomUUID()}`;
+    const { logger, sink } = loggerWithMemory();
+    const app = createApiApp({
+      logger,
+      registerInternalRoutes: (router) => {
+        router.post("/out-of-range", async () => {
+          try {
+            await db.execute(
+              sql`select ${planted}::text, ${INT4_MAX + 1}::int4`,
+            );
+          } catch (error) {
+            // Copied by hand into a field, and held as a field, as some
+            // callers log it before it reaches the 500.
+            logger.warn("Query failed", {
+              error_message: (error as Error).message,
+              failure: error,
+            });
+            throw error;
+          }
+          return new Response(null, { status: 204 });
+        });
+      },
+    });
+    try {
+      const response = await app.request("/internal/out-of-range", {
+        method: "POST",
+      });
+      expect(response.status).toBe(500);
+      expect(JSON.stringify(sink.records)).not.toContain(planted);
+      const failed = sink.records.find((record) => record.level === "error");
+      expect(failed?.error).toMatchObject({
+        kind: "DrizzleQueryError",
+        code: "22003",
+      });
+      expect(failed?.error?.message).toStartWith(
+        "Failed query: select $1::text, $2::int4",
+      );
+      expect(failed?.error?.message).toEndWith(`params: ${PARAMS_WITHHELD}`);
+      const warned = sink.records.find((record) => record.level === "warn");
+      expect(warned?.fields).toMatchObject({
+        error_message: failed?.error?.message,
+        failure: { kind: "DrizzleQueryError", code: "22003" },
+      });
+    } finally {
+      await client.close();
+    }
+  });
+});
+
+describe("a failed query's parameters in every shape a log line takes", () => {
+  async function failedQuery(params: string): Promise<Error> {
+    const client = new PGlite();
+    try {
+      await drizzle(client).execute(
+        sql`select ${params}::text, ${INT4_MAX + 1}::int4`,
+      );
+    } catch (error) {
+      return error as Error;
+    } finally {
+      await client.close();
+    }
+    throw new Error("the query did not fail");
+  }
+
+  // Each case logs the failure its own way at debug, where the stack is
+  // written too, and every line the sink got must be free of the parameters.
+  const shapes: Record<
+    string,
+    (logger: StructuredLogger, error: Error) => void
+  > = {
+    "a message with text before it": (logger, error) =>
+      logger.error("failed", {
+        error: new Error(`could not be read: ${error.message}`),
+      }),
+    "String(error) in a field": (logger, error) =>
+      logger.warn("failed", { rendered: String(error) }),
+    "the log message itself": (logger, error) =>
+      logger.error(`could not be read: ${error.message}`),
+  };
+
+  for (const [name, logIt] of Object.entries(shapes)) {
+    test(`${name}: no value reaches a line`, async () => {
+      const planted = [
+        `planted-${crypto.randomUUID()}`,
+        `planted-${crypto.randomUUID()}`,
+      ];
+      const error = await failedQuery(planted.join("\n"));
+      const sink = new MemoryLogSink();
+      logIt(new StructuredLogger({ sinks: [sink], level: "debug" }), error);
+
+      expect(sink.records).not.toHaveLength(0);
+      const lines = sink.records.map((record) => JSON.stringify(record));
+      for (const line of lines) {
+        for (const value of planted) expect(line).not.toContain(value);
+      }
+      // The statement stays, so the line is still a failed query's.
+      expect(lines.join("\n")).toContain("Failed query: select $1::text");
+      expect(lines.join("\n")).toContain(PARAMS_WITHHELD);
+    });
+  }
+
+  test("a debug stack is written, and carries no value", async () => {
+    const planted = `planted-${crypto.randomUUID()}\nplanted-${crypto.randomUUID()}`;
+    const error = await failedQuery(planted);
+    const sink = new MemoryLogSink();
+    new StructuredLogger({ sinks: [sink], level: "debug" }).error("failed", {
+      error,
+    });
+
+    const stack = sink.records[0]?.error?.stack ?? "";
+    expect(stack).toContain("Failed query: select $1::text");
+    for (const value of planted.split("\n")) {
+      expect(stack).not.toContain(value);
+    }
   });
 });

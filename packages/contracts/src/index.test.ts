@@ -14,6 +14,7 @@ import {
   getSessionResponseSchema,
   heartbeatRequestSchema,
   heartbeatResponseSchema,
+  INT4_MAX,
   listSessionsQuerySchema,
   nextInputRequestSchema,
   opaqueCursorSchema,
@@ -846,6 +847,17 @@ describe("worker protocol", () => {
       pendingControlRequestSchema.safeParse({ ...scope, answers_after: 0 })
         .success,
     ).toBe(true);
+    // The cursor is compared with an int4 column: past it, the body is refused
+    // before any statement runs.
+    for (const [answers_after, success] of [
+      [INT4_MAX, true],
+      [INT4_MAX + 1, false],
+    ] as const) {
+      expect(
+        pendingControlRequestSchema.safeParse({ ...scope, answers_after })
+          .success,
+      ).toBe(success);
+    }
     expect(
       pendingControlResponseSchema.parse({
         control: null,

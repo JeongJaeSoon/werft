@@ -20,8 +20,8 @@
 # changed), and then main still runs it.
 # The suites no pull request runs are not reused: the conformance suite, which
 # ci.yml's `changes` plans for a main push apart from this script, and e2e,
-# the executable guides and workspace-quota, which every main push runs as
-# its plan says.
+# the executable guides and workspace-quota, which run for a release push
+# or by dispatch.
 # Evidence is the job's own test step having run and passed, not the job's
 # conclusion: a skipped plan ends in a green job as well.
 #
@@ -82,6 +82,7 @@ if [ "$TESTS" = true ] && [ "$domains" = '["surface"]' ]; then
 fi
 
 number='' pr_head='' run_id='' tested='' pushed_tree=''
+helm=false k8s=false sdk_pack=false ui_pack=false
 # What the decision rests on, for the one line it leaves in the run log.
 facts() {
   echo "pr=${number:--} run=${run_id:--} head=${pr_head:--} pushed_tree=${pushed_tree:--} tested_tree=${tested:--}"
@@ -89,7 +90,7 @@ facts() {
 
 none() {
   echo "ci-reuse: full plan: $* [$(facts)]" >&2
-  printf '%s\n' reused= unit_parts= helm=false k8s=false sdk_pack=false ui_pack=false
+  printf '%s\n' reused= unit_parts= "helm=$helm" "k8s=$k8s" "sdk_pack=$sdk_pack" "ui_pack=$ui_pack"
   exit 0
 }
 
@@ -210,13 +211,11 @@ if [ "$TESTS" = true ]; then
         | [$jobs[] | select(.name == $name)] | length == 0)]' <<<"$UNIT_PARTS")
   fi
 fi
-[ "$core" = true ] || none "PR #${number}'s run ${run_id} did not run and pass: ${missing}"
-
-helm=false k8s=false sdk_pack=false ui_pack=false
 [ "$HELM" = true ] && step_passed helm-chart kubeconform && helm=true
 [ "$K8S" = true ] && step_passed k8s-smoke deploy/kind/smoke.sh && k8s=true
 [ "$SDK_PACK" = true ] && step_passed sdk-pack-smoke "Install, type-check and run the sample in an empty project" && sdk_pack=true
 [ "$UI_PACK" = true ] && step_passed ui-pack "Install, type-check, build and render in an empty app" && ui_pack=true
+[ "$core" = true ] || none "PR #${number}'s run ${run_id} did not run and pass: ${missing}; reusing independent checks (helm=${helm} k8s=${k8s} sdk_pack=${sdk_pack} ui_pack=${ui_pack})"
 
 echo "ci-reuse: PR #${number} run ${run_id} tested this tree; reusing it (domains=${narrowed:-all planned} helm=${helm} k8s=${k8s} sdk_pack=${sdk_pack} ui_pack=${ui_pack}) [$(facts)]" >&2
 printf '%s\n' "reused=${run_url}" "unit_parts=${unit_parts}" "helm=${helm}" "k8s=${k8s}" "sdk_pack=${sdk_pack}" "ui_pack=${ui_pack}"

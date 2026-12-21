@@ -261,7 +261,7 @@ describe("a key on a private channel's session", () => {
           "session.approve": "self_approval",
           "session.control": "ok",
           "session.recover": "role",
-          "session.rename": "ok",
+          "session.rename": "role",
           "session.share": "role",
         },
         [PUBLIC_SESSION]: {
@@ -281,7 +281,7 @@ describe("a key on a private channel's session", () => {
           "session.approve": "self_approval",
           "session.control": "ok",
           "session.recover": "ok",
-          "session.rename": "ok",
+          "session.rename": "role",
           "session.share": "role",
         },
         [PUBLIC_SESSION]: {
@@ -562,6 +562,9 @@ describe("approving after the requester left the private channel", () => {
         store: {
           async listOpen() {
             return [open(PENDING), open("toolu_other")];
+          },
+          async listStopCancelled() {
+            return [];
           },
           async listOpenAcross() {
             return [];

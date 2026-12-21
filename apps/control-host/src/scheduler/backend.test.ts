@@ -1,12 +1,21 @@
 import { afterAll, describe, expect, spyOn, test } from "bun:test";
+import { randomBytes } from "node:crypto";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { KubernetesBackend } from "@werft-ai/execution-kubernetes";
-import { LocalDockerBackend } from "@werft-ai/execution-local-docker";
+import {
+  LABELS,
+  LocalDockerBackend,
+  networkNameFor,
+} from "@werft-ai/execution-local-docker";
+import type { ExecutionBackend } from "@werft-ai/platform";
+import * as platformModule from "@werft-ai/platform";
 import type { PreflightContext } from "./backend.ts";
+import * as backendModule from "./backend.ts";
 import { schedulerBackendFor } from "./backend.ts";
 import { schedulerConfigFromEnv } from "./config.ts";
+import { main } from "./main.ts";
 
 const dir = await mkdtemp(join(tmpdir(), "scheduler-backend-"));
 afterAll(() => rm(dir, { force: true, recursive: true }));
@@ -132,6 +141,75 @@ describe("the quota-off warning", () => {
   });
 });
 
+describe("the scheduler pass", () => {
+  test("hands its own logger to the backend it builds", async () => {
+    const stop = new Error("stopped at the backend");
+    const built = spyOn(backendModule, "schedulerBackendFor").mockRejectedValue(
+      stop,
+    );
+    try {
+      await expect(main(base)).rejects.toBe(stop);
+
+      expect(typeof built.mock.calls[0]?.[2]?.debug).toBe("function");
+    } finally {
+      built.mockRestore();
+    }
+  });
+
+  /** The levels a pass is handed under `environment`, with the backend stubbed. */
+  async function installedUnder(environment: Record<string, string>) {
+    const backend = spyOn(
+      backendModule,
+      "schedulerBackendFor",
+    ).mockResolvedValue({
+      backend: {} as ExecutionBackend,
+      preflight: async () => undefined,
+    });
+    const run = spyOn(platformModule, "runScheduler").mockRejectedValue(
+      new Error("stopped at the pass"),
+    );
+    try {
+      // No database answers here: the warnings that says are not the test's.
+      await expect(
+        main({ ...environment, LOG_LEVEL: "error" }),
+      ).rejects.toThrow("stopped at the pass");
+      return run.mock.calls[0]?.[0].installedIsolation;
+    } finally {
+      run.mockRestore();
+      backend.mockRestore();
+    }
+  }
+
+  test("hands the pass the levels its installation named, none for Compose", async () => {
+    expect(await installedUnder(base)).toEqual({
+      standard: false,
+      highest: false,
+    });
+    const kubernetes = {
+      ...base,
+      EXECUTION_BACKEND: "kubernetes",
+      EXECUTION_K8S_NAMESPACE: "werft",
+    };
+    expect(await installedUnder(kubernetes)).toEqual({
+      standard: false,
+      highest: false,
+    });
+    expect(
+      await installedUnder({
+        ...kubernetes,
+        EXECUTION_K8S_WORKER_RUNTIME_CLASS: "gvisor",
+      }),
+    ).toEqual({ standard: true, highest: false });
+    expect(
+      await installedUnder({
+        ...kubernetes,
+        EXECUTION_K8S_WORKER_RUNTIME_CLASS: "gvisor",
+        EXECUTION_K8S_WORKER_VM_RUNTIME_CLASS: "kata",
+      }),
+    ).toEqual({ standard: true, highest: true });
+  });
+});
+
 describe("the shared worker network", () => {
   test("stops a production scheduler by name and starts a test one", () => {
     const shared = { ...base, EXECUTION_TEST_SHARED_NETWORK: "1" };
@@ -152,5 +230,81 @@ describe("the shared worker network", () => {
     expect(() =>
       schedulerConfigFromEnv({ ...base, EXECUTION_TEST_SHARED_NETWORK: "" }),
     ).not.toThrow();
+  });
+
+  test("the backend it builds logs a member keyed by its endpoint at the logger's debug", async () => {
+    const endpoint = randomBytes(8).toString("hex");
+    const container = randomBytes(32).toString("hex");
+    const network = {
+      Id: randomBytes(32).toString("hex"),
+      Name: networkNameFor({ executionId: "", generation: 0 }, "dev-a", true),
+    };
+    const inspected = {
+      ...network,
+      Containers: { [`ep-${endpoint}`]: { Name: "worker-joining" } },
+      Labels: {
+        [LABELS.installation]: "dev-a",
+        [LABELS.sharedNetwork]: "true",
+        [LABELS.workerNetwork]: "true",
+      },
+    };
+    const worker = {
+      Id: container,
+      Labels: {
+        [LABELS.executionId]: "exec-joining",
+        [LABELS.installation]: "dev-a",
+      },
+      Names: ["/worker-joining"],
+      NetworkSettings: {
+        Networks: { [network.Name]: { EndpointID: endpoint } },
+      },
+      State: "created",
+    };
+    const daemon = Bun.serve({
+      fetch: (request) => {
+        const { pathname, searchParams } = new URL(request.url);
+        const path = pathname.replace(/^\/v[\d.]+/, "");
+        const onNetwork = searchParams.get("filters")?.includes('"network"');
+        if (path === "/networks") return Response.json([inspected]);
+        if (path.startsWith("/networks/")) return Response.json(inspected);
+        if (path === "/containers/json") {
+          return Response.json(onNetwork ? [worker] : []);
+        }
+        return Response.json({ message: "not found" }, { status: 404 });
+      },
+      hostname: "127.0.0.1",
+      port: 0,
+    });
+    try {
+      const environment = {
+        ...base,
+        DOCKER_HOST: `tcp://127.0.0.1:${daemon.port}`,
+        EXECUTION_TEST_SHARED_NETWORK: "1",
+        INSTALLATION_PROFILE: "test",
+      };
+      const logged: Array<[string, unknown]> = [];
+      const { backend } = await schedulerBackendFor(
+        schedulerConfigFromEnv(environment).execution,
+        environment,
+        { debug: (message, fields) => logged.push([message, fields]) },
+      );
+
+      await (backend as LocalDockerBackend).reconcileNetworks();
+
+      expect(logged).toEqual([
+        [
+          "Network member keyed by its endpoint taken for its container",
+          {
+            by: "endpoint_id",
+            container,
+            key: `ep-${endpoint}`,
+            network: network.Name,
+            reading: 1,
+          },
+        ],
+      ]);
+    } finally {
+      await daemon.stop(true);
+    }
   });
 });

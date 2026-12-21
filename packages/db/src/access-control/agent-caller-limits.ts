@@ -20,6 +20,7 @@ import {
   type CallerLimitGate,
   type CallerLimitRuleFacts,
   type CallerLimitsFacts,
+  callerLimitDigest,
   callerLimitedEntry,
   callerLimitRefusal,
   mergeCallerLimit,
@@ -32,7 +33,11 @@ import { and, asc, eq, inArray, isNull, ne, sql } from "drizzle-orm";
 import { UUID } from "../control-shared.ts";
 import { DB_NOW } from "../db-clock.ts";
 import { captureWorkspaceMcpStart } from "../extensions/index.ts";
-import { agentGitHubSettingsOf, sessionGitHubMcpOf } from "../github/index.ts";
+import {
+  agentGitHubSettingsOf,
+  captureGitHubPolicyStart,
+  sessionGitHubMcpOf,
+} from "../github/index.ts";
 import type { Database } from "../queries.ts";
 import {
   agentCallerLimits,
@@ -44,10 +49,11 @@ import {
   memberTeamMembers,
   memberTeams,
   retiredCatalogMcp,
+  turns,
 } from "../schema.ts";
 import { writeSucceededReceipt } from "../succeeded-receipt.ts";
 import { lockAgentUsageForWrite, lockEditRight } from "../usage/index.ts";
-import { createPostgresDecisionLog } from "./authz-decisions.ts";
+import { recordDecisionIn } from "./authz-decisions.ts";
 
 // An edit takes rows in the order of agent-usage.ts: user → membership →
 // agent → agent_usage → admin rows → teams (id order) → relation rows → the
@@ -385,6 +391,85 @@ export async function startReach(
   });
 }
 
+/** What a session holds of its start (`sessions`' columns of the same names). */
+export type SessionStarts = {
+  workspaceMcpStart: WorkspaceMcpStart | null;
+  githubPolicyStart: unknown;
+  callerLimit: CallerLimit | null;
+  callerLimitDigest: string | null;
+};
+
+/**
+ * What a session would hold of its agent's MCP servers, GitHub settings and
+ * caller limits if it started on release `releaseId` now: for the person who
+ * started it, on the channel its first turn came from, as a create takes
+ * them, but read without locks, as a turn boundary reads them after the
+ * session row. `caller_limited` when that person's limit would refuse such a
+ * start; null when the release is gone.
+ */
+export async function sessionStartsNow(
+  tx: Database,
+  session: {
+    id: string;
+    workspaceId: string | null;
+    createdByUserId: string | null;
+    repositoryId: string | null;
+    attachedRepositoryIds: readonly string[] | null;
+    githubPolicySource: string;
+    githubPolicyStart: unknown;
+  },
+  releaseId: string,
+): Promise<SessionStarts | "caller_limited" | null> {
+  const release = await releaseFacts(tx, releaseId);
+  if (release === null) return null;
+  const [first] = await tx
+    .select({ own: turns.callerChannel, slack: turns.slackMessage })
+    .from(turns)
+    .where(eq(turns.sessionId, session.id))
+    .orderBy(asc(turns.sequence))
+    .limit(1);
+  const limit =
+    session.workspaceId === null
+      ? null
+      : await callerLimitOf(
+          tx,
+          {
+            workspaceId: session.workspaceId,
+            agentId: release.agentId,
+            userId: session.createdByUserId?.toLowerCase() ?? null,
+            channelId: first?.own ?? first?.slack?.channel_id ?? null,
+          },
+          false,
+        );
+  const workspaceMcpStart = await captureWorkspaceMcpStart(
+    tx,
+    releaseId,
+    limit?.mcp_servers ?? null,
+    false,
+  );
+  if (limit !== null) {
+    const reach = await reachOf(tx, releaseId, release, {
+      builtinTools: releaseBuiltinTools(release),
+      workspaceMcpStart,
+      githubPolicySource: session.githubPolicySource,
+      repositories: [
+        ...(session.repositoryId === null ? [] : [session.repositoryId]),
+        ...(session.attachedRepositoryIds ?? []),
+      ],
+    });
+    if (callerLimitRefusal(limit, reach) !== null) return "caller_limited";
+  }
+  return {
+    workspaceMcpStart,
+    githubPolicyStart:
+      session.githubPolicySource === "agent"
+        ? await captureGitHubPolicyStart(tx, releaseId, false)
+        : session.githubPolicyStart,
+    callerLimit: limit,
+    callerLimitDigest: limit === null ? null : callerLimitDigest(limit),
+  };
+}
+
 // A session whose attached list is null may attach any repository its GitHub
 // policy lists, so those count as its reach.
 async function policyRepositories(
@@ -553,7 +638,8 @@ export async function recordCallerLimited(
     sessionId: string | null;
   },
 ): Promise<void> {
-  await createPostgresDecisionLog(tx).record(
+  await recordDecisionIn(
+    tx,
     callerLimitedEntry({ ...input, decisionId: randomUUID() }),
   );
 }

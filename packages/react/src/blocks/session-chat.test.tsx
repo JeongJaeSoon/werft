@@ -23,6 +23,7 @@ const turn = (
   created_by: null,
   requester: null,
   slack_permalink: null,
+  slack_channel: null,
   source_deleted_at,
   terminal_reason: null,
   prepended_turn_id: null,
@@ -314,6 +315,48 @@ describe("chatItems for a turn its worker's lost lease cut off", () => {
       workerGone: false,
       emergencyStopped: true,
     });
+    // Cut off like the others, so it carries the same action to go on.
+    expect(marks("storage_unavailable")).toMatchObject({
+      ownershipLost: "1",
+      workerGone: false,
+      emergencyStopped: false,
+    });
+  });
+
+  test("a reason with words of its own reads in them; a lost lease has none", () => {
+    const words = (terminal_reason: string) => {
+      const [, cut] = chatItems(
+        [],
+        [
+          {
+            ...turn("1", "Run the ten steps", null),
+            status: "failed",
+            terminal_reason,
+            ended_at: "2026-11-23T01:01:30.000Z",
+          },
+        ],
+        () => "",
+      );
+      return cut?.kind === "reply" ? cut.cutOffWords : null;
+    };
+    expect(words("storage_unavailable")).toBe(
+      "session.event.storageUnavailable",
+    );
+    expect(words("worker_gone")).toBe("session.event.workerGone");
+    expect(words("worker_ownership_lost")).toBeUndefined();
+  });
+
+  test("a storage outage's notice reads in each language as the product says it", async () => {
+    const { defaultMessages } = await import("../messages/index.ts");
+    expect(
+      (["ko", "en", "ja"] as const).map(
+        (locale) => defaultMessages[locale]["session.event.storageUnavailable"],
+      ),
+    ).toEqual([
+      "저장 서버에 닿지 못해 이 요청이 멈췄습니다. 이 요청에서 바뀐 파일은 저장되지 않았습니다.",
+      "Stopped because the storage server couldn't be reached. Files changed in this request weren't saved.",
+      "保存サーバーに接続できず、この依頼は止まりました。この依頼で変更したファイルは保存されていません。",
+    ]);
   });
 
   test("a gone worker's notice reads in each language as the product says it", async () => {
@@ -443,6 +486,24 @@ describe("chatItems for background work stopped while idle", () => {
     ]);
     // It shows its own time, not the line before it.
     expect(items[2]?.at).toBe("2026-11-23T01:01:30.000Z");
+  });
+
+  test("says the work was stopped for a waiting person when the event says so", () => {
+    const items = chatItems(
+      [
+        stopped("5", "1", {
+          commands: ["npm", "tsc"],
+          reason: "seat_handover",
+        }),
+        stopped("6", "2", { commands: ["sleep"] }),
+      ],
+      [],
+      format,
+    );
+    expect(shape(items)).toEqual([
+      ["notice", "session.event.backgroundTasksStopped.seatHandover(npm, tsc)"],
+      ["notice", "session.event.backgroundTasksStopped(sleep)"],
+    ]);
   });
 
   test("names only the checked commands, whatever else the event carries", () => {
@@ -769,5 +830,138 @@ describe("chatItems for a turn that asked for several tools and was stopped befo
     ).toEqual([
       ["Bash", { text: "The tool use was rejected", error: true }, false],
     ]);
+  });
+});
+
+describe("chatItems for a turn a budget refused", () => {
+  const format = ({ key }: { key: string }) => key;
+  // What the engine made of the proxy's 403, as the runtime mapper writes it.
+  const engineAuthFailure = (id: string, turnId: string) =>
+    frame(id, turnId, "2", {
+      event: "error",
+      data: {
+        code: "authentication_failed",
+        message: "Agent SDK assistant request failed",
+      },
+    });
+
+  test("says the refusal once: the engine's authentication failure after it is left out", () => {
+    for (const refusal of [
+      { budget_owner: "team", reserve_cost_usd: "2.75" },
+      { session_limit: "spend" },
+    ]) {
+      const items = chatItems(
+        [
+          frame("1", "1", "1", {
+            event: "error",
+            data: { code: "BUDGET_EXCEEDED", message: "refused", ...refusal },
+          }),
+          engineAuthFailure("2", "1"),
+        ],
+        undefined,
+        format,
+      );
+      expect(shape(items)).toHaveLength(1);
+      expect(shape(items)[0]?.[1]).toStartWith("session.event.error.");
+    }
+  });
+
+  test("an authentication failure on a turn no budget refused is still said", () => {
+    const items = chatItems(
+      [
+        frame("1", "1", "1", {
+          event: "error",
+          data: {
+            code: "BUDGET_EXCEEDED",
+            message: "refused",
+            budget_owner: "team",
+          },
+        }),
+        engineAuthFailure("2", "2"),
+      ],
+      undefined,
+      format,
+    );
+    expect(shape(items)).toEqual([
+      ["reply", "session.event.error.budgetAccountTeam", false],
+      ["reply", "Agent SDK assistant request failed", false],
+    ]);
+  });
+});
+
+describe("SessionChat's sides for a person's instruction", async () => {
+  const { QueryClient, QueryClientProvider } = await import(
+    "@tanstack/react-query"
+  );
+  const { renderToStaticMarkup } = await import("react-dom/server");
+  const { WerftProvider } = await import("../provider.tsx");
+  const { SessionChat } = await import("./session-chat.tsx");
+  const VIEWER = "0b1d0c7e-1f27-4a3e-8a8e-9c1b2d3e4f50";
+  const OTHER = "1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d";
+
+  const render = (
+    created_by: TurnSummary["created_by"],
+    viewerUserId: string | undefined,
+    permalink: string | null = null,
+    channel: TurnSummary["channel"] = "slack",
+  ) =>
+    renderToStaticMarkup(
+      <QueryClientProvider client={new QueryClient()}>
+        <WerftProvider
+          client={{} as never}
+          locale="ko"
+          renderLink={({ children }) => <a href="/">{children}</a>}
+        >
+          <SessionChat
+            events={[]}
+            state="open"
+            turns={[
+              {
+                ...turn("1", "결제 점검해줘", null),
+                created_by,
+                channel,
+                slack_permalink: permalink,
+              },
+            ]}
+            viewerUserId={viewerUserId}
+          />
+        </WerftProvider>
+      </QueryClientProvider>,
+    );
+
+  const person = (user_id: string) => ({ user_id, display_name: "김도현" });
+
+  test("the viewer's own turn is on the right, with no channel", () => {
+    const html = render(person(VIEWER), VIEWER);
+    expect(html).toContain('data-side="self"');
+    expect(html).not.toContain("Slack");
+  });
+
+  test("another person's turn is on the left with their name and channel", () => {
+    const html = render(person(OTHER), VIEWER);
+    expect(html).toContain('data-side="other"');
+    expect(html).toContain("김도현");
+    expect(html).toContain("Slack");
+  });
+
+  test("an unknown viewer claims no turn", () => {
+    expect(render(person(VIEWER), undefined)).toContain('data-side="other"');
+  });
+
+  test("a turn with no recorded sender is not the viewer's", () => {
+    const html = render(null, VIEWER);
+    expect(html).toContain('data-side="other"');
+    expect(html).toContain("Slack");
+  });
+
+  test("no viewer and no recorded sender do not match each other", () => {
+    expect(render(null, undefined)).toContain('data-side="other"');
+  });
+
+  test("another person's turn with no channel names no source", () => {
+    const html = render(person(OTHER), VIEWER, null, null);
+    expect(html).toContain('data-side="other"');
+    expect(html).not.toContain("session.channel");
+    expect(html).not.toContain("Slack");
   });
 });

@@ -1,0 +1,253 @@
+import { markCutTurnRetrySince } from "@werft-ai/db";
+import { createLogger } from "@werft-ai/observability";
+import { messageOf, UsageError } from "@werft-ai/platform";
+import { readArgs, UNREADABLE_ARGS, withUsage } from "./cli-args.ts";
+import {
+  type DatabaseCommandIo,
+  runDatabaseCommand,
+  runIoCommand,
+} from "./database-command.ts";
+
+/**
+ * Writes the time from which a cut-off turn that left no trace is run again
+ * by itself: every control-host is then of a release that marks what a turn
+ * lets out. Written over whatever was there, so running it again later only
+ * narrows what is run again. With `--after-rollout` (the chart's hook) it is
+ * written only once each named Deployment has rolled out and the old Pods'
+ * grace has passed; a rollout not over in time writes nothing and exits 0,
+ * and the command is run by hand once it is.
+ */
+
+const NAME = "cut-turn-retry-since";
+
+export const USAGE = `Usage: bun run apps/control-host/src/cli/cut-turn-retry-since.ts [--after-rollout --namespace <namespace> --deployment <name>... --wait-seconds <n> --grace-seconds <n>]
+  Writes now as the time from which a cut-off turn that left no trace of reaching outside is run
+  again by itself. Run it once every control-host runs this release or later. Running it again
+  moves the time to then. Until it is written, no cut-off turn is run again by itself.
+  --after-rollout   first waits until each --deployment has rolled out (every replica updated and
+                    available), checking again for --wait-seconds, then waits --grace-seconds for
+                    the old Pods to end. A rollout not over in time writes nothing and exits 0.
+Environment: DATABASE_URL (required); with --after-rollout, the Pod's ServiceAccount or KUBECONFIG
+Output: one line of JSON on stdout.
+Exit codes: 0 written, or not written as the rollout was not over in time; 1 unexpected error; 2 usage`;
+
+const EXIT = { usage: 2, unexpected: 1 };
+const CHECK_INTERVAL_MS = 5_000;
+
+type Rollout = {
+  namespace: string;
+  deployments: string[];
+  waitMs: number;
+  graceMs: number;
+};
+
+type Command = { rollout: Rollout | null };
+
+function seconds(value: string | undefined, option: string): number {
+  if (value === undefined || !/^\d+$/.test(value)) {
+    throw new UsageError(withUsage(USAGE, `${option} takes whole seconds`));
+  }
+  return Number(value) * 1_000;
+}
+
+export function parseCutTurnRetrySince(argv: string[]): Command {
+  const { values } = readArgs(
+    argv,
+    {
+      "after-rollout": { type: "boolean" },
+      namespace: { type: "string" },
+      deployment: { type: "string", multiple: true },
+      "wait-seconds": { type: "string" },
+      "grace-seconds": { type: "string" },
+    },
+    () => new UsageError(withUsage(USAGE, UNREADABLE_ARGS)),
+    { positionals: false },
+  );
+  const rolloutOptions = [
+    values.namespace,
+    values.deployment,
+    values["wait-seconds"],
+    values["grace-seconds"],
+  ];
+  if (!values["after-rollout"]) {
+    if (rolloutOptions.some((value) => value !== undefined)) {
+      throw new UsageError(
+        withUsage(USAGE, "those options are for --after-rollout"),
+      );
+    }
+    return { rollout: null };
+  }
+  const deployments = values.deployment ?? [];
+  if (!values.namespace || deployments.length === 0) {
+    throw new UsageError(
+      withUsage(
+        USAGE,
+        "--after-rollout needs --namespace and at least one --deployment",
+      ),
+    );
+  }
+  return {
+    rollout: {
+      namespace: values.namespace,
+      deployments,
+      waitMs: seconds(values["wait-seconds"], "--wait-seconds"),
+      graceMs: seconds(values["grace-seconds"], "--grace-seconds"),
+    },
+  };
+}
+
+/** What is read of a Deployment; a field the API server left out is absent. */
+export type DeploymentRead = {
+  metadata?: { generation?: number };
+  spec?: { replicas?: number };
+  status?: {
+    observedGeneration?: number;
+    replicas?: number;
+    updatedReplicas?: number;
+    availableReplicas?: number;
+  };
+};
+
+/**
+ * Rolled out: the controller has seen the newest spec, and every replica it
+ * wants is updated and available with none of an older one left.
+ */
+export function rolledOut(deployment: DeploymentRead): boolean {
+  const generation = deployment.metadata?.generation;
+  const observed = deployment.status?.observedGeneration;
+  if (generation === undefined || observed === undefined) return false;
+  // The API server's default when a spec names no count.
+  const wanted = deployment.spec?.replicas ?? 1;
+  const status = deployment.status ?? {};
+  return (
+    observed >= generation &&
+    (status.updatedReplicas ?? 0) === wanted &&
+    (status.replicas ?? 0) === wanted &&
+    (status.availableReplicas ?? 0) === wanted
+  );
+}
+
+/**
+ * Waits until every Deployment has rolled out, checking again for `waitMs`,
+ * then for `graceMs`. Pending: those not rolled out, or not read, at the
+ * last check.
+ */
+export async function awaitRollout(deps: {
+  rollout: Rollout;
+  read: (name: string) => Promise<DeploymentRead | null>;
+  sleep: (ms: number) => Promise<void>;
+  now: () => number;
+  intervalMs?: number;
+}): Promise<{ done: true } | { done: false; pending: string[] }> {
+  const { rollout } = deps;
+  const until = deps.now() + rollout.waitMs;
+  for (;;) {
+    const pending: string[] = [];
+    for (const name of rollout.deployments) {
+      const read = await deps.read(name).catch(() => null);
+      if (read === null || !rolledOut(read)) pending.push(name);
+    }
+    if (pending.length === 0) break;
+    if (deps.now() >= until) return { done: false, pending };
+    await deps.sleep(deps.intervalMs ?? CHECK_INTERVAL_MS);
+  }
+  await deps.sleep(rollout.graceMs);
+  return { done: true };
+}
+
+type Io = DatabaseCommandIo & {
+  readDeployment: (
+    namespace: string,
+    name: string,
+  ) => Promise<DeploymentRead | null>;
+  sleep: (ms: number) => Promise<void>;
+  now: () => number;
+  warn: (message: string, fields: Record<string, unknown>) => void;
+};
+
+export async function cutTurnRetrySinceMain(
+  argv: string[],
+  io: Io,
+): Promise<number> {
+  let command: Command;
+  try {
+    command = parseCutTurnRetrySince(argv);
+  } catch (error) {
+    if (error instanceof UsageError) {
+      io.err(`${NAME}: ${error.message}`);
+      return EXIT.usage;
+    }
+    throw error;
+  }
+  const { rollout } = command;
+  if (rollout !== null) {
+    const waited = await awaitRollout({
+      rollout,
+      read: (name) => io.readDeployment(rollout.namespace, name),
+      sleep: io.sleep,
+      now: io.now,
+    });
+    if (!waited.done) {
+      io.warn(
+        "Cut-off turns are not run again by themselves yet: the rollout was not over in time, so no time was written; run cut-turn-retry-since once it is",
+        { namespace: rollout.namespace, pending: waited.pending },
+      );
+      io.out(
+        JSON.stringify({
+          cut_turn_retry_since: null,
+          pending: waited.pending,
+        }),
+      );
+      return 0;
+    }
+  }
+  return runDatabaseCommand([], io, {
+    name: NAME,
+    exit: EXIT,
+    parse: () => null,
+    run: async (_command, db) => ({
+      exit: 0,
+      line: { cut_turn_retry_since: await markCutTurnRetrySince(db) },
+    }),
+  });
+}
+
+if (import.meta.main) {
+  const logger = createLogger();
+  await runIoCommand(NAME, cutTurnRetrySinceMain, {
+    // A plain in-cluster read: only the scheduler reaches the Kubernetes backend.
+    async readDeployment(namespace: string, name: string) {
+      try {
+        const host = process.env.KUBERNETES_SERVICE_HOST;
+        const port = process.env.KUBERNETES_SERVICE_PORT;
+        if (!host || !port) throw new Error("not running in a cluster");
+        const account = "/var/run/secrets/kubernetes.io/serviceaccount";
+        const [credential, ca] = await Promise.all([
+          Bun.file(`${account}/token`).text(),
+          Bun.file(`${account}/ca.crt`).text(),
+        ]);
+        const response = await fetch(
+          `https://${host.includes(":") ? `[${host}]` : host}:${port}/apis/apps/v1/namespaces/${encodeURIComponent(namespace)}/deployments/${encodeURIComponent(name)}`,
+          {
+            headers: { authorization: `Bearer ${credential.trim()}` },
+            tls: { ca },
+            signal: AbortSignal.timeout(10_000),
+          },
+        );
+        if (response.status === 404) return null;
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        return (await response.json()) as DeploymentRead;
+      } catch (error) {
+        logger.warn("A Deployment could not be read", {
+          name,
+          error: messageOf(error),
+        });
+        return null;
+      }
+    },
+    sleep: (ms: number) => Bun.sleep(ms),
+    now: () => performance.now(),
+    warn: (message: string, fields: Record<string, unknown>) =>
+      logger.warn(message, fields),
+  });
+}

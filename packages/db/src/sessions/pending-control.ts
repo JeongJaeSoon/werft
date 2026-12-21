@@ -1,6 +1,7 @@
 import {
   approvalCheckpointFailedEventDataSchema,
   auditIdOf,
+  ENDED_ATTEMPT_STATES,
   INVALID_TOOL_NAME,
   mcpServerOf,
   type PendingSettlement,
@@ -28,7 +29,7 @@ import { and, asc, eq, gt, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 import { requestPlace, turnPlace } from "../access-control/index.ts";
 import { runtimeColumns } from "../checkpoints/index.ts";
 import { OPEN_TURN_STATUSES, parseTurnSequence } from "../control-shared.ts";
-import { dbNow } from "../db-clock.ts";
+import { DB_NOW, dbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import {
   approvalCheckpoints,
@@ -37,8 +38,10 @@ import {
   pendingRequests,
   permissionGrants,
   receipts,
+  sessionRepositoryAttachments,
   sessions,
   turns,
+  workerCredentials,
 } from "../schema.ts";
 import {
   declineBoundaryStop,
@@ -51,6 +54,7 @@ import { noteNoApprover } from "./no-approver-notices.ts";
 import { lockDeliveredParked, settleParkedDeliveries } from "./parked-group.ts";
 import { openPauseReceipt, openSystemPark } from "./pause-control.ts";
 import { awaitingInputAt } from "./pending-status.ts";
+import { pendingAttachmentWhere } from "./repository-attachments.ts";
 import { sessionAllowCovers } from "./request-places.ts";
 import {
   announceInputWaitEnded,
@@ -58,6 +62,7 @@ import {
   recordEvent,
   recordStatus,
 } from "./session-events.ts";
+import type { SessionThreadNotices } from "./thread-notices.ts";
 import {
   parkDueSession,
   personAsked,
@@ -158,8 +163,89 @@ export function undelivered(fence: WorkerFence) {
   );
 }
 
+// What says whether a poll has anything due, read in one statement without
+// a lock.
+function dueColumns(db: Database, input: PendingControlInput) {
+  const { fence } = input;
+  return {
+    session: {
+      leaseEpoch: sessions.leaseEpoch,
+      executionGeneration: sessions.executionGeneration,
+      authRevision: sessions.authRevision,
+      admissionState: sessions.admissionState,
+    },
+    attempt: {
+      leaseEpoch: attempts.leaseEpoch,
+      executionGeneration: attempts.executionGeneration,
+      authRevision: attempts.authRevision,
+      state: attempts.state,
+    },
+    leaseHeld: sql<boolean>`${attempts.leaseExpiresAt} > clock_timestamp()`,
+    answerDue: sql<boolean>`EXISTS (${db
+      .select({ one: sql`1` })
+      .from(pendingRequests)
+      .where(
+        and(
+          undelivered(fence),
+          gt(pendingRequests.answerSequence, input.answersAfter),
+        ),
+      )})`,
+    interruptOpen: sql<boolean>`EXISTS (${openInterruptQuery(db, fence)})`,
+    stopOpen: sql<boolean>`EXISTS (${openBoundaryStopQuery(db, fence)})`,
+  };
+}
+
+const fenceRowOf = (fence: WorkerFence) =>
+  and(eq(sessions.id, fence.sessionId), eq(attempts.id, fence.attemptId));
+
+/** Whether pendingControlAtomic would hand anything over, write or refuse. */
+function dueOf(
+  row: {
+    session: Parameters<typeof fenceRejection>[0]["session"] &
+      Pick<typeof sessions.$inferSelect, "admissionState">;
+    attempt: Parameters<typeof fenceRejection>[0]["attempt"];
+    leaseHeld: boolean;
+    answerDue: boolean;
+    interruptOpen: boolean;
+    stopOpen: boolean;
+  },
+  fence: WorkerFence,
+): boolean {
+  if (fenceRejection(row, fence, row.leaseHeld)) return true;
+  return (
+    // The fence's first acceptance writes: it closes the claim replay.
+    row.attempt.state === "allocated" ||
+    drainOf(row.session.admissionState) !== undefined ||
+    row.answerDue ||
+    row.interruptOpen ||
+    row.stopOpen
+  );
+}
+
+/**
+ * Whether the fence is its attempt's own and live, but the session's epochs
+ * moved past it: the STALE_EPOCH every judge of it gives, lock or no lock.
+ * An ended attempt is left out because its token no longer authenticates
+ * (401, not 409), and a fence that differs from its attempt's epochs because
+ * requireScope refuses it by its own rules.
+ */
+function staleOf(
+  row: Parameters<typeof dueOf>[0],
+  fence: WorkerFence,
+): boolean {
+  const { attempt } = row;
+  return (
+    attempt.leaseEpoch === fence.leaseEpoch &&
+    attempt.executionGeneration === fence.executionGeneration &&
+    attempt.authRevision === fence.authRevision &&
+    !ENDED_ATTEMPT_STATES.includes(attempt.state) &&
+    fenceRejection(row, fence, true)?.outcome === "stale_epoch"
+  );
+}
+
 export function createPostgresWorkerPendingStore(
   db: Database,
+  notices: SessionThreadNotices,
 ): WorkerPendingStore {
   return {
     registerAtomic(
@@ -235,7 +321,7 @@ export function createPostgresWorkerPendingStore(
         }
         if (!leaseHeld(fenced.attempt, at)) return { outcome: "lease_expired" };
         if (input.noApprover !== undefined) {
-          await noteNoApprover(tx, {
+          await noteNoApprover(tx, notices, {
             sessionId: fence.sessionId,
             attemptId: fence.attemptId,
             turnRowId: turn.id,
@@ -767,57 +853,59 @@ export function createPostgresWorkerPendingStore(
     },
 
     async pendingControlDue(input: PendingControlInput): Promise<boolean> {
-      const { fence } = input;
       // One statement, no lock, as nextInputPending reads its fence. It
       // never answers the worker itself: whatever pendingControlAtomic would
       // hand over, write or refuse sends the poll there, so a refused fence
       // gets the refusal it always got, and a lease whose renewal is still
       // to commit is judged after it under the lock.
       const [row] = await db
+        .select(dueColumns(db, input))
+        .from(sessions)
+        .innerJoin(attempts, eq(attempts.sessionId, sessions.id))
+        .where(fenceRowOf(input.fence))
+        .limit(1);
+      return row === undefined || dueOf(row, input.fence);
+    },
+
+    async pendingControlQuiet(input) {
+      const { fence } = input;
+      // The token is the one authenticate would resolve only for this
+      // attempt; its epochs and state are the attempt row's, which the
+      // fence judges as requireScope would.
+      const [row] = await db
         .select({
-          session: {
-            leaseEpoch: sessions.leaseEpoch,
-            executionGeneration: sessions.executionGeneration,
-            authRevision: sessions.authRevision,
-            admissionState: sessions.admissionState,
-          },
-          attempt: {
-            leaseEpoch: attempts.leaseEpoch,
-            executionGeneration: attempts.executionGeneration,
-            authRevision: attempts.authRevision,
-            state: attempts.state,
-          },
-          leaseHeld: sql<boolean>`${attempts.leaseExpiresAt} > clock_timestamp()`,
-          answerDue: sql<boolean>`EXISTS (${db
+          ...dueColumns(db, input),
+          sessionId: sessions.id,
+          tokenHeld: sql<boolean>`EXISTS (${db
             .select({ one: sql`1` })
-            .from(pendingRequests)
+            .from(workerCredentials)
             .where(
               and(
-                undelivered(fence),
-                gt(pendingRequests.answerSequence, input.answersAfter),
+                eq(workerCredentials.attemptId, attempts.id),
+                eq(workerCredentials.tokenHash, input.tokenHash),
+                eq(workerCredentials.purpose, "gateway"),
+                isNull(workerCredentials.revokedAt),
+                gt(workerCredentials.expiresAt, DB_NOW),
               ),
             )})`,
-          interruptOpen: sql<boolean>`EXISTS (${openInterruptQuery(db, fence)})`,
-          stopOpen: sql<boolean>`EXISTS (${openBoundaryStopQuery(db, fence)})`,
+          attachmentPending: sql<boolean>`EXISTS (${db
+            .select({ one: sql`1` })
+            .from(sessionRepositoryAttachments)
+            .where(pendingAttachmentWhere(fence.sessionId))})`,
         })
         .from(sessions)
         .innerJoin(attempts, eq(attempts.sessionId, sessions.id))
-        .where(
-          and(
-            eq(sessions.id, fence.sessionId),
-            eq(attempts.id, fence.attemptId),
-          ),
-        )
+        .where(fenceRowOf(fence))
         .limit(1);
-      if (!row || fenceRejection(row, fence, row.leaseHeld)) return true;
-      return (
-        // The fence's first acceptance writes: it closes the claim replay.
-        row.attempt.state === "allocated" ||
-        drainOf(row.session.admissionState) !== undefined ||
-        row.answerDue ||
-        row.interruptOpen ||
-        row.stopOpen
-      );
+      if (
+        row?.tokenHeld !== true ||
+        // As sent, the way requireScope compares a principal with a body.
+        row.sessionId !== fence.sessionId
+      ) {
+        return "ask";
+      }
+      if (staleOf(row, fence)) return "stale";
+      return !row.attachmentPending && !dueOf(row, fence) ? "empty" : "ask";
     },
 
     /**

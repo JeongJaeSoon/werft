@@ -1,0 +1,510 @@
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import type { PGlite } from "@electric-sql/pglite";
+import { agentCardRequestSchema, scopesForRole } from "@werft-ai/contracts";
+import * as schema from "@werft-ai/db";
+import {
+  agentAdmins,
+  agentReleases,
+  agents,
+  createDatabaseAgentAuthority,
+  createDatabaseIdentityReader,
+  createPostgresAgentStore,
+  createPostgresDecisionLog,
+  memberships,
+  memberTeamMembers,
+  memberTeams,
+  receipts,
+  users,
+  workspaces,
+} from "@werft-ai/db";
+import {
+  type AgentService,
+  type AgentStore,
+  type Caller,
+  callerFor,
+  createAgentService,
+  createAuthorizationPolicy,
+} from "@werft-ai/platform";
+import { migratedPGlite } from "@werft-ai/testkit/pglite";
+import { and, count, eq } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/pglite";
+import {
+  TEST_CONNECTION_ID,
+  TEST_RUNTIMES,
+  testCatalog,
+} from "../../../testing/catalog.ts";
+import { createApiApp } from "../../app.ts";
+import {
+  asPerson,
+  bearerFor,
+  keyBearerFor,
+  testKeyStore,
+  withTestPeople,
+} from "../../test-support/bearer.ts";
+import { registerAgentRoutes } from "./agents.ts";
+
+// The route error table belongs to agents.test.ts; this file drives the same
+// handler over the real policy and stores.
+const routesOf = (service: AgentService) => {
+  const app = createApiApp({
+    keyStore: testKeyStore,
+    identity: withTestPeople(),
+    registerRoutes: (router) => registerAgentRoutes(router, service),
+  });
+  const request = app.request.bind(app);
+  app.request = (input, init, ...rest) => {
+    const [sent, sentInit] = asPerson(input, init);
+    return request(sent, sentInit, ...rest);
+  };
+  return app;
+};
+
+type Installed = { standard: boolean; highest: boolean };
+const EVERYTHING: Installed = { standard: true, highest: true };
+const NOTHING: Installed = { standard: false, highest: false };
+
+let pool: PGlite;
+let db: schema.Database;
+
+beforeAll(async () => {
+  pool = await migratedPGlite();
+  db = drizzle(pool, { schema }) as unknown as schema.Database;
+});
+
+afterAll(async () => {
+  await pool.close();
+});
+
+const card = agentCardRequestSchema.parse({
+  role: "데이터 분석가",
+  instructions: "표를 읽고 요약한다.",
+  model: "claude-sonnet-5",
+  capabilities: { tools: ["Read"], mcp: null, forbidden: [] },
+});
+
+async function person(workspaceId: string, role: "admin" | "member") {
+  const id = crypto.randomUUID();
+  await db.insert(users).values({
+    id,
+    email: `${id}@example.invalid`,
+    displayName: role,
+  });
+  await db.insert(memberships).values({ workspaceId, userId: id, role });
+  return callerFor(
+    {
+      kind: "user",
+      id,
+      workspace_id: workspaceId,
+      role,
+      scopes: [...scopesForRole(role)],
+    },
+    { kind: "web" },
+    crypto.randomUUID(),
+  );
+}
+
+const userIdOf = (caller: Caller) => {
+  const id = caller.actor?.userId;
+  if (!id) throw new Error("a person's caller names its user");
+  return id;
+};
+
+const serviceFor = (
+  installed: Installed,
+  store: AgentStore = createPostgresAgentStore(db),
+): AgentService =>
+  createAgentService({
+    authorization: createAuthorizationPolicy({
+      identity: createDatabaseIdentityReader(db),
+      agents: createDatabaseAgentAuthority(db),
+      decisions: createPostgresDecisionLog(db),
+    }),
+    store,
+    catalog: testCatalog(),
+    credentials: { unboundRefs: async () => [] },
+    installedIsolation: () => installed,
+    runtimes: TEST_RUNTIMES,
+  });
+
+/** A workspace, its admin, and an agent that runs a release. */
+async function world(installed: Installed = EVERYTHING) {
+  const workspaceId = crypto.randomUUID();
+  await db
+    .insert(workspaces)
+    .values({ id: workspaceId, slug: `ws-${workspaceId}`, name: "w" });
+  const admin = await person(workspaceId, "admin");
+  const teamId = crypto.randomUUID();
+  await db
+    .insert(memberTeams)
+    .values({ id: teamId, workspaceId, name: `team-${teamId}` });
+  await db.insert(memberTeamMembers).values({
+    id: crypto.randomUUID(),
+    workspaceId,
+    teamId,
+    userId: userIdOf(admin),
+  });
+  const service = serviceFor(installed);
+  const created = await service.createAgent(admin, {
+    slug: `agent-${crypto.randomUUID().slice(0, 8)}`,
+    name: "데이터 분석",
+    managing_team_id: teamId,
+    card,
+  });
+  const agentId = created.agent.id;
+  const version = created.versions[0];
+  if (!version) throw new Error("a new agent has a version");
+  const { release } = await service.createRelease(admin, agentId, {
+    version_id: version.id,
+    connection_id: TEST_CONNECTION_ID,
+  });
+  await service.activateAgent(admin, agentId, {
+    release_id: release.id,
+    expected_revision: -1,
+  });
+  return { workspaceId, admin, service, agentId };
+}
+
+const patchAs = (
+  service: AgentService,
+  who: Caller,
+  agentId: string,
+  body: unknown,
+) => {
+  const routes = routesOf({
+    ...service,
+    updateAgent: (_key, id, request) => service.updateAgent(who, id, request),
+  } as AgentService);
+  return routes.request(`/v1/agents/${agentId}`, {
+    method: "PATCH",
+    headers: {
+      Authorization: bearerFor(who.ownerId),
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify(body),
+  });
+};
+
+const rowOf = async (agentId: string) => {
+  const [row] = await db
+    .select({
+      level: agents.securityLevel,
+      name: agents.name,
+      release: agents.activeReleaseId,
+      revision: agents.activationRevision,
+    })
+    .from(agents)
+    .where(eq(agents.id, agentId));
+  if (!row) throw new Error("agent row missing");
+  return row;
+};
+
+const updates = async (workspaceId: string) =>
+  (
+    await db
+      .select({ result: receipts.result })
+      .from(receipts)
+      .where(
+        and(
+          eq(receipts.ownerId, workspaceId),
+          eq(receipts.operation, "update_agent"),
+        ),
+      )
+      .orderBy(receipts.createdAt)
+  ).map((row) => row.result);
+
+const releasesOf = async (agentId: string) =>
+  (
+    await db
+      .select({ n: count() })
+      .from(agentReleases)
+      .where(eq(agentReleases.agentId, agentId))
+  )[0]?.n;
+
+const errorOf = async (response: Response) =>
+  (
+    (await response.json()) as {
+      error: {
+        code: string;
+        details?: { field?: string; reason_code?: string };
+      };
+    }
+  ).error;
+
+describe("PATCH /v1/agents/{id} security_level, over the real policy and stores", () => {
+  test("an agent's admin changes it with no release, and the receipt names the level before and after; the same value writes nothing", async () => {
+    const { workspaceId, admin, service, agentId } = await world();
+    const elsewhere = await world();
+    const lead = await person(workspaceId, "member");
+    await db.insert(agentAdmins).values({
+      workspaceId,
+      agentId,
+      userId: userIdOf(lead),
+    });
+    const before = await rowOf(agentId);
+    expect(before.level).toBe("standard");
+    const releases = await releasesOf(agentId);
+
+    const raised = await patchAs(service, lead, agentId, {
+      security_level: "highest",
+    });
+    expect(raised.status).toBe(200);
+    const body = (await raised.json()) as {
+      agent: {
+        security_level: string;
+        active_release_id: string | null;
+        activation_revision: number;
+      };
+      release: { status: string };
+    };
+    expect(body.agent).toMatchObject({
+      security_level: "highest",
+      active_release_id: before.release,
+      activation_revision: before.revision,
+    });
+    expect(body.release.status).toBe("unchanged");
+    expect(await rowOf(agentId)).toEqual({ ...before, level: "highest" });
+    // Only this agent's row: another workspace's agent keeps its own.
+    expect((await rowOf(elsewhere.agentId)).level).toBe("standard");
+    expect(await releasesOf(agentId)).toBe(releases);
+    expect(await updates(workspaceId)).toEqual([
+      { security_level: "highest", security_level_before: "standard" },
+    ]);
+
+    const same = await patchAs(service, lead, agentId, {
+      security_level: "highest",
+    });
+    expect(same.status).toBe(200);
+    expect(await updates(workspaceId)).toHaveLength(1);
+
+    // A workspace admin may too.
+    const lowered = await patchAs(service, admin, agentId, {
+      security_level: "reduced",
+    });
+    expect(lowered.status).toBe(200);
+    expect(await rowOf(agentId)).toEqual({ ...before, level: "reduced" });
+    expect(await updates(workspaceId)).toEqual([
+      { security_level: "highest", security_level_before: "standard" },
+      { security_level: "reduced", security_level_before: "highest" },
+    ]);
+
+    // A save that leaves the level unchanged names none in its receipt.
+    expect(
+      (
+        await patchAs(service, admin, agentId, {
+          packages_enabled: true,
+          security_level: "reduced",
+        })
+      ).status,
+    ).toBe(200);
+    expect((await updates(workspaceId)).at(-1)).toEqual({
+      packages_enabled: true,
+      packages_enabled_before: false,
+    });
+  });
+
+  test("a member who does not administer the agent, an agent key and another workspace's admin change nothing", async () => {
+    const { workspaceId, service, agentId } = await world();
+    const member = await person(workspaceId, "member");
+    const elsewhere = await world();
+    const before = await rowOf(agentId);
+
+    const byMember = await patchAs(service, member, agentId, {
+      security_level: "reduced",
+    });
+    expect(byMember.status).toBe(403);
+    // Another workspace's admin does not find the agent at all.
+    const other = await world();
+    const byOtherAdmin = await patchAs(other.service, other.admin, agentId, {
+      security_level: "reduced",
+    });
+    expect(byOtherAdmin.status).toBe(404);
+    expect((await errorOf(byOtherAdmin)).code).toBe("NOT_FOUND");
+
+    const byKey = await routesOf(service).request(`/v1/agents/${agentId}`, {
+      method: "PATCH",
+      headers: {
+        Authorization: keyBearerFor(workspaceId),
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ security_level: "reduced" }),
+    });
+    expect(byKey.status).toBe(403);
+
+    expect(await rowOf(agentId)).toEqual(before);
+    expect(await updates(workspaceId)).toEqual([]);
+    // The other workspace's own agent is untouched by all of it.
+    expect((await rowOf(elsewhere.agentId)).level).toBe("standard");
+  });
+
+  test("highest where the installation has no runtime for it is refused whole, with its reason; standard and the level an agent already has are never refused", async () => {
+    const { workspaceId, admin, service, agentId } = await world({
+      standard: true,
+      highest: false,
+    });
+    const before = await rowOf(agentId);
+
+    const refused = await patchAs(service, admin, agentId, {
+      name: "renamed",
+      security_level: "highest",
+    });
+    expect(refused.status).toBe(400);
+    expect((await errorOf(refused)).details).toMatchObject({
+      field: "security_level",
+      reason_code: "isolation_level_unavailable",
+    });
+    // Nothing of the request was saved, the name included.
+    expect(await rowOf(agentId)).toEqual(before);
+    expect(await updates(workspaceId)).toEqual([]);
+
+    // Where nothing was prepared, an agent on its default still saves its
+    // other fields, and the same value is not a change.
+    const bare = await world(NOTHING);
+    for (const body of [
+      { security_level: "standard" },
+      { name: "renamed", security_level: "standard" },
+    ]) {
+      const kept = await patchAs(bare.service, bare.admin, bare.agentId, body);
+      expect(kept.status).toBe(200);
+    }
+    expect((await rowOf(bare.agentId)).level).toBe("standard");
+    // Standard is always a choice, so an agent lowered to reduced goes back
+    // to it; only highest, which this installation has none for, is refused.
+    const lowered = await patchAs(bare.service, bare.admin, bare.agentId, {
+      security_level: "reduced",
+    });
+    expect(lowered.status).toBe(200);
+    const above = await patchAs(bare.service, bare.admin, bare.agentId, {
+      security_level: "highest",
+    });
+    expect(above.status).toBe(400);
+    expect((await errorOf(above)).details?.reason_code).toBe(
+      "isolation_level_unavailable",
+    );
+    expect((await rowOf(bare.agentId)).level).toBe("reduced");
+    const back = await patchAs(bare.service, bare.admin, bare.agentId, {
+      security_level: "standard",
+    });
+    expect(back.status).toBe(200);
+    expect((await rowOf(bare.agentId)).level).toBe("standard");
+    expect(
+      (await updates(bare.workspaceId)).filter((result) => result !== null),
+    ).toEqual([
+      { security_level: "reduced", security_level_before: "standard" },
+      { security_level: "standard", security_level_before: "reduced" },
+    ]);
+  });
+
+  test("the store writes the level only under the workspace that owns the agent", async () => {
+    const { workspaceId, admin, agentId } = await world();
+    const other = await world();
+    const before = await rowOf(agentId);
+    const store = createPostgresAgentStore(db);
+    const write = (as: Caller, owner: string) =>
+      store.update({
+        principal: as,
+        workspaceId: owner,
+        agentId,
+        securityLevel: "reduced",
+        updatedBy: userIdOf(as),
+        managerRoles: ["admin"],
+      });
+    // Another workspace's admin naming this agent, and this admin naming
+    // another workspace: neither finds it.
+    expect(await write(other.admin, other.workspaceId)).toEqual({
+      outcome: "not_found",
+    });
+    expect((await write(admin, other.workspaceId)).outcome).not.toBe("updated");
+    expect(await rowOf(agentId)).toEqual(before);
+    expect(await updates(workspaceId)).toEqual([]);
+    expect((await write(admin, workspaceId)).outcome).toBe("updated");
+    expect((await rowOf(agentId)).level).toBe("reduced");
+    // The write that landed moved this agent alone.
+    expect((await rowOf(other.agentId)).level).toBe("standard");
+  });
+
+  test("only highest is judged by its runtime: standard is allowed where only highest is prepared, highest is refused where only standard is", async () => {
+    const vmOnly = await world({ standard: false, highest: true });
+    const to = (at: typeof vmOnly, security_level: string) =>
+      patchAs(at.service, at.admin, at.agentId, { security_level });
+    expect((await to(vmOnly, "reduced")).status).toBe(200);
+    expect((await to(vmOnly, "standard")).status).toBe(200);
+    expect((await to(vmOnly, "highest")).status).toBe(200);
+
+    const runtimeOnly = await world({ standard: true, highest: false });
+    expect((await to(runtimeOnly, "reduced")).status).toBe(200);
+    expect((await to(runtimeOnly, "standard")).status).toBe(200);
+    const refused = await to(runtimeOnly, "highest");
+    expect(refused.status).toBe(400);
+    expect((await errorOf(refused)).details?.reason_code).toBe(
+      "isolation_level_unavailable",
+    );
+    expect((await rowOf(runtimeOnly.agentId)).level).toBe("standard");
+  });
+
+  test("an agent keeps a level the installation has since dropped: sending it again with other fields saves them", async () => {
+    const { admin, service, agentId } = await world();
+    expect(
+      (await patchAs(service, admin, agentId, { security_level: "highest" }))
+        .status,
+    ).toBe(200);
+    const dropped = serviceFor({ standard: true, highest: false });
+    const kept = await patchAs(dropped, admin, agentId, {
+      name: "kept",
+      security_level: "highest",
+    });
+    expect(kept.status).toBe(200);
+    expect(await rowOf(agentId)).toMatchObject({
+      level: "highest",
+      name: "kept",
+    });
+  });
+
+  test("the level is judged against the row the save locks: a save that read a level since lowered does not raise it back", async () => {
+    const { workspaceId, admin, service, agentId } = await world();
+    expect(
+      (await patchAs(service, admin, agentId, { security_level: "highest" }))
+        .status,
+    ).toBe(200);
+    // Another save lowered it after this one read the agent; highest has
+    // since left the installation.
+    expect(
+      (await patchAs(service, admin, agentId, { security_level: "reduced" }))
+        .status,
+    ).toBe(200);
+    const real = createPostgresAgentStore(db);
+    const readEarlier: AgentStore = {
+      ...real,
+      get: async (owner, id) => {
+        const record = await real.get(owner, id);
+        return (
+          record && {
+            ...record,
+            agent: { ...record.agent, security_level: "highest" },
+          }
+        );
+      },
+    };
+    const late = serviceFor({ standard: true, highest: false }, readEarlier);
+
+    const refused = await patchAs(late, admin, agentId, {
+      security_level: "highest",
+    });
+    expect(refused.status).toBe(400);
+    expect((await errorOf(refused)).details?.reason_code).toBe(
+      "isolation_level_unavailable",
+    );
+    expect((await rowOf(agentId)).level).toBe("reduced");
+    expect(await updates(workspaceId)).toHaveLength(2);
+  });
+
+  test("a level outside the three, or sent null, is a malformed request", async () => {
+    const { admin, service, agentId } = await world();
+    for (const security_level of ["maximum", "", null, 2]) {
+      const response = await patchAs(service, admin, agentId, {
+        security_level,
+      });
+      expect(response.status).toBe(400);
+    }
+    expect((await rowOf(agentId)).level).toBe("standard");
+  });
+});

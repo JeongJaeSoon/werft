@@ -5,6 +5,12 @@ import type {
 } from "../limits/index.ts";
 import { WorkerGatewayError } from "./worker-gateway.ts";
 
+/** The `reason_code` a budget refusal of an exchange's open names its refuser by. */
+export const EXCHANGE_REFUSED_BY = {
+  session: "session_limit",
+  account: "budget_account",
+} as const;
+
 /**
  * A provider call's open its session or its budget account would not hold:
  * the answer the proxy gets, and which record keeps the refusal where the
@@ -30,6 +36,9 @@ export function exchangeBudgetRefusal(
         refused.limit === "unknown_price_tokens"
           ? "The call's model has no known price, or an earlier call of this session had a cost that could not be counted: a session on a connection that bills calls no model then"
           : "The session's spend with this call's reserve reaches its cost or token limit",
+        false,
+        undefined,
+        EXCHANGE_REFUSED_BY.session,
       ),
     };
   }
@@ -43,6 +52,11 @@ export function exchangeBudgetRefusal(
       403,
       "BUDGET_EXCEEDED",
       "The budget account this call is charged to cannot hold its reserve",
+      false,
+      undefined,
+      EXCHANGE_REFUSED_BY.account,
+      undefined,
+      { budget_owner: refused.owner },
     ),
   };
 }

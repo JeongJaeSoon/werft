@@ -1,14 +1,23 @@
-import type {
-  PendingControlRequest,
-  PendingControlResponse,
+import {
+  INT4_MAX,
+  type PendingControlRequest,
+  type PendingControlResponse,
+  type PostSessionAnswerRequest,
+  type RepositoryAttachOrder,
+  type WorkerCapabilities,
 } from "@werft-ai/contracts";
 import type {
   DeliveredControl,
   PendingControlInput,
+  PendingControlQuiet,
   PendingControlResult,
   WorkerPendingStore,
 } from "../sessions/ports/pending-requests.ts";
-import type { WorkerFence } from "./ports/worker-unit-of-work.ts";
+import type {
+  WorkerFence,
+  WorkerTokenHash,
+} from "./ports/worker-unit-of-work.ts";
+import { fenceOf, rejected } from "./worker-gateway-heartbeat.ts";
 
 /**
  * A turn polls every second whether or not anything waits, and the fenced
@@ -22,16 +31,112 @@ export async function pollPendingControl(
   store: WorkerPendingStore,
   fence: WorkerFence,
   request: PendingControlRequest,
+  // The question was already put by quietPoll and found something.
+  asked = false,
 ): Promise<PendingControlResult> {
   const input = pendingControlInputOf(fence, request);
-  const reports =
-    input.settled.length > 0 ||
-    input.delivered !== undefined ||
-    request.attached !== undefined;
-  if (!reports && !(await store.pendingControlDue(input))) {
+  if (!asked && !reports(request) && !(await store.pendingControlDue(input))) {
     return { outcome: "ok", answers: [], control: null };
   }
   return store.pendingControlAtomic(input);
+}
+
+/**
+ * The same question, with the poll's bearer token judged in it, so a poll
+ * with nothing to hand over borrows one connection for one statement. True
+ * "empty" is an empty answer and "stale" the refusal the fenced read gives a
+ * fence its session left; anything else (a token or fence that would be
+ * refused another way, something to hand over) is "ask", for authenticate and
+ * pollPendingControl, which answer it as they always did.
+ */
+function quietPoll(
+  store: WorkerPendingStore,
+  tokenHash: WorkerTokenHash,
+  request: PendingControlRequest,
+): Promise<PendingControlQuiet> {
+  // A cursor past int4 fails the statement before any token is judged;
+  // authenticate refuses a bad token first, as it always did.
+  if (reports(request) || request.answers_after > INT4_MAX) {
+    return Promise.resolve("ask");
+  }
+  return store.pendingControlQuiet({
+    ...pendingControlInputOf(fenceOf(request), request),
+    tokenHash,
+  });
+}
+
+/**
+ * The answer a poll that reports and finds nothing is given (a stale fence
+ * throws its refusal), or null when quietPoll did not find it so. A session with no attachment waiting is
+ * answered the way the gateway's attachOrders does.
+ */
+export async function quietAnswer(
+  store: WorkerPendingStore,
+  tokenHash: WorkerTokenHash,
+  request: PendingControlRequest,
+  withAttachments: boolean,
+): Promise<PendingControlResponse | null> {
+  const quiet = await quietPoll(store, tokenHash, request);
+  if (quiet === "ask") return null;
+  if (quiet === "stale") return rejected({ outcome: "stale_epoch" });
+  return {
+    ...(withAttachments ? { attachments: [] } : {}),
+    control: null,
+    answers: [],
+  };
+}
+
+/** A poll that was handed something, as the worker reads it. */
+export function pendingControlResponseOf(
+  result: Extract<PendingControlResult, { outcome: "ok" }>,
+  request: PendingControlRequest,
+  attachments: RepositoryAttachOrder[] | undefined,
+): PendingControlResponse {
+  return {
+    ...(attachments === undefined ? {} : { attachments }),
+    control: controlIntentOf(result.control),
+    answers: result.answers.map((item) => ({
+      sequence: item.sequence,
+      answer: withoutUnparsedRemember(item.answer, request.capabilities),
+      input_hash: item.inputHash,
+      // An image that did not announce `answer_surface` has a strict
+      // schema that refuses the field along with the whole poll.
+      ...(item.answerSurface == null ||
+      request.capabilities?.answer_surface !== true
+        ? {}
+        : { answer_surface: item.answerSurface }),
+    })),
+  };
+}
+
+/**
+ * The answer as the polling worker can parse it. A permission answer's
+ * `remember` goes only to an image that keeps it bound to its giver
+ * (`session_allow_check`): any other would hand the rule to its engine,
+ * which then allows every call it covers whoever gave it, or refuse the
+ * field with the whole response. It gets the plain allow the person also gave.
+ */
+function withoutUnparsedRemember(
+  answer: PostSessionAnswerRequest,
+  capabilities: WorkerCapabilities | undefined,
+): PostSessionAnswerRequest {
+  if (
+    answer.kind !== "permission" ||
+    answer.remember === undefined ||
+    capabilities?.session_allow_check === true
+  ) {
+    return answer;
+  }
+  const { remember: _remember, ...plain } = answer;
+  return plain;
+}
+
+function reports(request: PendingControlRequest): boolean {
+  return (
+    (request.settled?.length ?? 0) > 0 ||
+    request.delivered !== undefined ||
+    request.attached !== undefined
+  );
 }
 
 /** A pending-control poll as the store takes it. */

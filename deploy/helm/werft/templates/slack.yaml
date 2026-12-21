@@ -28,7 +28,7 @@ spec:
           imagePullPolicy: {{ .Values.images.pullPolicy }}
           args: ["bun", "run", "apps/control-host/src/main.ts", "slack"]
           env:
-            {{- include "ap.secretEnv" (dict "root" . "key" "DATABASE_URL") | nindent 12 }}
+            {{- include "ap.appDatabaseEnv" . | nindent 12 }}
             - name: PLATFORM_SECRET_KEY
               valueFrom:
                 secretKeyRef:
@@ -47,7 +47,7 @@ spec:
             {{- /* Trace export to the api's collector under the api's tenant rule; the service name is the role's own. */}}
             {{- include "ap.extraEnv" (pick (.Values.api.extraEnv | default dict) "OTEL_TRACES_EXPORTER" "OTEL_EXPORTER_OTLP_ENDPOINT" "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT" "OTEL_EXPORTER_OTLP_PROTOCOL" "OTEL_EXPORTER_OTLP_HEADERS" "OTEL_EXPORTER_OTLP_TRACES_HEADERS" "OTEL_TRACES_SAMPLER" "OTEL_TRACES_SAMPLER_ARG" "TRACE_TENANT_HEADER" "TRACE_TENANT_HEADERS_FILE" "TRACE_INSTALL_TENANT") | nindent 12 }}
             {{- include "ap.extraEnv" .Values.slack.extraEnv | nindent 12 }}
-          # A whole pass timeout after the first interval (2s + 60s,
+          # A whole pass timeout after the first interval (10s + 60s,
           # PASS_LOOP_ROLES.slack); 30s on top for startup.
           startupProbe:
             exec:

@@ -15,26 +15,147 @@ import {
   type LineWait,
 } from "./provider-line-hold.ts";
 
-/** Who a grant's use is charged to, as the API's usage report names it. */
-export function chargedOf(grant: EgressGrant): Record<string, string | null> {
-  if (grant.judgmentId !== null) return { judgment_id: grant.judgmentId };
-  if (grant.conversationCallId !== null) {
-    return { conversation_call_id: grant.conversationCallId };
+/** Who a grant's use is charged to, and what the proxy does for that. */
+type Billed = {
+  /**
+   * What the usage report and the exchange ledger are told of who is
+   * charged, handed back as given and never read: the API's `billing_ref`,
+   * or the id fields of an API from before it.
+   */
+  charged: Readonly<Record<string, string>>;
+  /** What the grant's log lines say of who that is. */
+  logFields: Readonly<Record<string, string>>;
+  /** Its billed calls are opened in the exchange ledger before they go. */
+  ledger: boolean;
+  /**
+   * One call, reserved when its token was issued: its error answer is
+   * reported before its caller hears. Always with the request's limits.
+   */
+  reservedCall: boolean;
+  /** The one route it is for; null, any but the judgment route. */
+  purpose: string | null;
+};
+
+const BILLING_REF = /^[A-Za-z0-9_-]{1,1024}$/;
+const LOG_FIELD = /^[a-z][a-z0-9_]{0,63}$/;
+const MAX_LOG_FIELDS = 8;
+const MAX_LOG_VALUE_CHARS = 512;
+
+function logFieldsOf(value: unknown): Record<string, string> | null {
+  if (value === undefined) return {};
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    return null;
   }
-  return { session_id: grant.sessionId, attempt_id: grant.attemptId };
+  const entries = Object.entries(value);
+  if (entries.length > MAX_LOG_FIELDS) return null;
+  for (const [name, said] of entries) {
+    if (!LOG_FIELD.test(name)) return null;
+    if (typeof said !== "string" || said.length > MAX_LOG_VALUE_CHARS) {
+      return null;
+    }
+  }
+  return Object.fromEntries(entries) as Record<string, string>;
 }
 
-export type EgressGrant = {
-  /** A session route's grant: the attempt its use is charged to. */
-  sessionId: string | null;
-  attemptId: string | null;
-  /** The judgment route's grant: the judgment its use is charged to. */
-  judgmentId: string | null;
-  /**
-   * A conversation call's grant: the call its use is charged to, which no
-   * session or judgment pays. Always with the request's limits.
-   */
-  conversationCallId: string | null;
+/**
+ * Who the answer charges: a ref with what follows from it said outright,
+ * or, from an API before the ref, one kind of id fields, which says the
+ * same. Null for an answer that names no one, both, or a mark it cannot
+ * read: a mark passed over would be a call unbilled.
+ */
+function billedOf(
+  body: Record<string, unknown>,
+  /** The answer holds the request to a body size. */
+  capped: boolean,
+): Billed | null {
+  const { session_id, attempt_id, judgment_id, conversation_call_id } = body;
+  const { billing_ref, log_fields, ledger, reserved_call, purpose } = body;
+  const ids = [session_id, attempt_id, judgment_id, conversation_call_id];
+  if (billing_ref !== undefined) {
+    const logFields = logFieldsOf(log_fields);
+    if (
+      typeof billing_ref !== "string" ||
+      !BILLING_REF.test(billing_ref) ||
+      logFields === null ||
+      ids.some((id) => id !== undefined) ||
+      (ledger !== undefined && ledger !== true) ||
+      (reserved_call !== undefined && reserved_call !== true) ||
+      (reserved_call === true && !capped) ||
+      (purpose !== undefined && typeof purpose !== "string")
+    ) {
+      return null;
+    }
+    return {
+      charged: { billing_ref },
+      logFields,
+      ledger: ledger === true,
+      reservedCall: reserved_call === true,
+      purpose: purpose ?? null,
+    };
+  }
+  const named = (charged: Record<string, unknown>) =>
+    Object.values(charged).every((id) => typeof id === "string") &&
+    ids.filter((id) => id !== undefined).length === Object.keys(charged).length
+      ? (charged as Record<string, string>)
+      : null;
+  const session = named({ session_id, attempt_id });
+  if (session !== null) {
+    return {
+      charged: session,
+      logFields: session,
+      ledger: true,
+      reservedCall: false,
+      purpose: null,
+    };
+  }
+  const judgment = named({ judgment_id });
+  if (judgment !== null) {
+    return {
+      charged: judgment,
+      logFields: judgment,
+      ledger: true,
+      reservedCall: false,
+      purpose: "judgment",
+    };
+  }
+  // A call no one but its account pays is held to its one request.
+  const call = capped ? named({ conversation_call_id }) : null;
+  if (call === null) return null;
+  return {
+    charged: call,
+    logFields: call,
+    ledger: false,
+    reservedCall: true,
+    purpose: "provider",
+  };
+}
+
+/**
+ * Whether the grant is one for the route. A grant for one route on another
+ * is an authorizer fault, and so is any other on the judgment route.
+ */
+export function grantedFor(grant: EgressGrant, purpose: string): boolean {
+  return grant.purpose === null
+    ? purpose !== "judgment"
+    : grant.purpose === purpose;
+}
+
+/**
+ * Whether the route's call is opened in the exchange ledger under the grant:
+ * a judgment's call, and a billed provider call; count_tokens is not one.
+ */
+export function ledgered(
+  grant: EgressGrant,
+  route: { purpose: string; path: string },
+): boolean {
+  return (
+    grant.ledger &&
+    (route.purpose === "judgment" ||
+      (route.purpose === "provider" && route.path === "/v1/messages"))
+  );
+}
+
+export type EgressGrant = Billed & {
   upstream: URL;
   headers: Array<[string, string]>;
   /**
@@ -108,9 +229,10 @@ export type ExchangeSince = {
  * (`registered-upstream-routes`); and that it hands on at once a wait whose
  * caller waits itself (LINE_CALLER_WAITS); and that a grant's
  * `redirect_hosts` is the list its redirects are followed to
- * (`registered-redirects`).
+ * (`registered-redirects`); and that it reads who a grant charges from its
+ * `billing_ref` and marks, and hands the ref back as given (`billing-ref`).
  */
-export const EGRESS_FEATURES = `registered-upstream,registered-private-upstream,registered-public-deny,registered-upstream-routes,${LINE_CALLER_WAITS},registered-redirects`;
+export const EGRESS_FEATURES = `registered-upstream,registered-private-upstream,registered-public-deny,registered-upstream-routes,${LINE_CALLER_WAITS},registered-redirects,billing-ref`;
 
 const HEADER_NAME = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/;
 const HEADER_VALUE = /^[\t\x20-\x7e\x80-\xff]*$/;
@@ -131,10 +253,6 @@ export function parseGrant(
 ): EgressGrant | null {
   if (typeof body !== "object" || body === null) return null;
   const {
-    session_id,
-    attempt_id,
-    judgment_id,
-    conversation_call_id,
     upstream,
     request_limits,
     min_release_age_days,
@@ -155,24 +273,11 @@ export function parseGrant(
   ) {
     return null;
   }
-  const session =
-    typeof session_id === "string" &&
-    typeof attempt_id === "string" &&
-    judgment_id === undefined &&
-    conversation_call_id === undefined;
-  const judgment =
-    typeof judgment_id === "string" &&
-    session_id === undefined &&
-    attempt_id === undefined &&
-    conversation_call_id === undefined;
-  // A call no one but its account pays is held to its one request.
-  const conversationCall =
-    typeof conversation_call_id === "string" &&
-    session_id === undefined &&
-    attempt_id === undefined &&
-    judgment_id === undefined &&
-    requestLimits?.maxRequestBytes !== undefined;
-  if (!session && !judgment && !conversationCall) return null;
+  const billed = billedOf(
+    body as Record<string, unknown>,
+    requestLimits?.maxRequestBytes !== undefined,
+  );
+  if (billed === null) return null;
   if (typeof upstream !== "object" || upstream === null) return null;
   const { url, headers, target, allow, deny, recheck } = upstream as Record<
     string,
@@ -222,12 +327,7 @@ export function parseGrant(
     pairs.push([entry[0].toLowerCase(), entry[1]]);
   }
   return {
-    sessionId: session ? (session_id as string) : null,
-    attemptId: session ? (attempt_id as string) : null,
-    judgmentId: judgment ? (judgment_id as string) : null,
-    conversationCallId: conversationCall
-      ? (conversation_call_id as string)
-      : null,
+    ...billed,
     upstream: parsed,
     headers: pairs,
     target: target ?? null,
@@ -326,7 +426,8 @@ export function installationRefusal(
  * `public_https`, it is held to the public address rules; marked `private`,
  * to the private ones, with `privateRefusal` on top. A mark on the built-in
  * server or `public_https` on plain http changes nothing, and neither does
- * no mark: the operator's list decides as it did before the marks existed.
+ * no mark: the route's own policy decides, which the proxy keeps empty, so
+ * such an upstream is refused.
  */
 export function upstreamPolicy(
   grant: EgressGrant,

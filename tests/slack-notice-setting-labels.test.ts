@@ -27,6 +27,7 @@ const NAMES_NO_LIMIT = [
   "unknownPriceTokens",
   "budgetAccountUserAndUnknownPrice",
   "budgetAccountTeamAndUnknownPrice",
+  "budgetAccountAgentAndUnknownPrice",
   "sessionLimitUnknownPrice",
 ] as const;
 
@@ -34,7 +35,7 @@ const NAMES_NO_LIMIT = [
 const OWNER: Record<UserLocale, string> = {
   ko: "어드민",
   en: "admin",
-  ja: "アドミン",
+  ja: "管理者",
 };
 
 for (const locale of ["ko", "en", "ja"] as const) {

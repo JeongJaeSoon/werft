@@ -18,6 +18,7 @@ import {
   RECEIPT_OPERATION_LABEL,
 } from "@werft-ai/react/components";
 import { OPERATIONS_MESSAGES } from "../../../../packages/react/src/components/operations/messages.ts";
+import { OLD_MENU_NAMES } from "../test-support/old-menu-names.ts";
 import {
   achievementRulesEn,
   achievementRulesJa,
@@ -30,6 +31,7 @@ import {
 } from "./achievements.ts";
 import { agentAccessEn, agentAccessJa, agentAccessKo } from "./agent-access.ts";
 import { agentAdminsEn, agentAdminsJa, agentAdminsKo } from "./agent-admins.ts";
+import { agentBudgetEn, agentBudgetJa, agentBudgetKo } from "./agent-budget.ts";
 import {
   agentConversationsEn,
   agentConversationsJa,
@@ -40,6 +42,11 @@ import {
   agentCredentialsJa,
   agentCredentialsKo,
 } from "./agent-credentials.ts";
+import {
+  agentEmergencyStopEn,
+  agentEmergencyStopJa,
+  agentEmergencyStopKo,
+} from "./agent-emergency-stop.ts";
 import {
   agentFollowUpsEn,
   agentFollowUpsJa,
@@ -60,14 +67,25 @@ import {
   agentReleasesKo,
 } from "./agent-releases.ts";
 import {
+  agentRoutinesEn,
+  agentRoutinesJa,
+  agentRoutinesKo,
+} from "./agent-routines.ts";
+import {
   agentSettingsEn,
   agentSettingsJa,
   agentSettingsKo,
 } from "./agent-settings.ts";
 import { agentSkillsEn, agentSkillsJa, agentSkillsKo } from "./agent-skills.ts";
+import { agentUsageEn, agentUsageJa, agentUsageKo } from "./agent-usage.ts";
 import { apiKeysEn, apiKeysJa, apiKeysKo } from "./api-keys.ts";
 import { auditLogEn, auditLogJa, auditLogKo } from "./audit-log.ts";
 import { authEn, authJa, authKo } from "./auth.ts";
+import {
+  budgetTimeZoneEn,
+  budgetTimeZoneJa,
+  budgetTimeZoneKo,
+} from "./budget-time-zone.ts";
 import { commonEn, commonJa, commonKo } from "./common.ts";
 import { dmEn, dmJa, dmKo } from "./dm.ts";
 import { en, slackEn } from "./en.ts";
@@ -97,6 +115,7 @@ import {
   LOCALES,
   translate,
 } from "./i18n.tsx";
+import { inboxEn, inboxJa, inboxKo } from "./inbox.ts";
 import { ja, slackJa } from "./ja.ts";
 import { ko, slackKo } from "./ko.ts";
 import { linkedEn, linkedJa, linkedKo } from "./linked.ts";
@@ -129,6 +148,7 @@ import {
 } from "./network-access.ts";
 import { outputsEn, outputsJa, outputsKo } from "./outputs.ts";
 import { preferencesEn, preferencesJa, preferencesKo } from "./preferences.ts";
+import { rosterEn, rosterJa, rosterKo } from "./roster.ts";
 import {
   runtimePackagesEn,
   runtimePackagesJa,
@@ -283,18 +303,24 @@ describe("i18n", () => {
     // A key-set comparison passes when every locale drops or misspells a
     // value together, so the words themselves are pinned.
     const group = {
-      ko: "에이전트 연결",
-      en: "Agent connections",
-      ja: "エージェント接続",
+      ko: "연결·도구",
+      en: "Connections & tools",
+      ja: "接続・ツール",
+    };
+    const row = {
+      ko: "모델 프로바이더",
+      en: "Model providers",
+      ja: "モデルプロバイダー",
     };
     const guidance = {
-      ko: "설정 > 에이전트 연결 > 모델 연결",
-      en: "Settings > Agent connections > Model connections",
-      ja: "設定 > エージェント接続 > モデル接続",
+      ko: "설정 > 연결·도구 > 모델 프로바이더",
+      en: "Settings > Connections & tools > Model providers",
+      ja: "設定 > 接続・ツール > モデルプロバイダー",
     };
     for (const locale of LOCALES) {
       const catalog = catalogs[locale];
       expect(catalog["shell.group.agentConnections"]).toBe(group[locale]);
+      expect(catalog["settings.connections.nav"]).toBe(row[locale]);
       expect(catalog["agentCard.connectionNone"]).toContain(guidance[locale]);
     }
   });
@@ -321,21 +347,21 @@ describe("i18n", () => {
       key: "workspace.retentionFoot",
       ko: "30일보다 짧게 할 수 없고, 어드민만 바꿀 수 있습니다.",
       en: "At least 30 days. Only an admin can change this.",
-      ja: "最短 30 日です。変更できるのはアドミンのみです。",
+      ja: "最短 30 日です。変更できるのは管理者のみです。",
     },
     {
       name: "the webhook-failed hint for a member asks an admin, in every locale",
       key: "github.newApp.webhookFailedHintMember",
-      ko: "GitHub에는 이 App을 만들 때의 webhook URL이 남아 있습니다. 설치는 이어갈 수 있습니다. 어드민에게 설정 > 연동 > GitHub의 웹훅 입구 주소를 비웠다가 다시 저장해 달라고 하세요.",
-      en: "GitHub keeps the webhook URL the App was made with. You can still install it. Ask an admin to clear and save again the webhook entrance in Settings > Integrations > GitHub.",
-      ja: "GitHub には App を作成したときの webhook URL が残っています。インストールは続けられます。アドミンに 設定 > 連携 > GitHub の Webhook の入口アドレスを空にしてからもう一度保存するよう依頼してください。",
+      ko: "GitHub에는 이 App을 만들 때의 webhook URL이 남아 있습니다. 설치는 이어갈 수 있습니다. 어드민에게 설정 > 연결·도구 > 앱 연동 > GitHub의 웹훅 입구 주소를 비웠다가 다시 저장해 달라고 하세요.",
+      en: "GitHub keeps the webhook URL the App was made with. You can still install it. Ask an admin to clear and save again the webhook entrance in Settings > Connections & tools > App integrations > GitHub.",
+      ja: "GitHub には App を作成したときの webhook URL が残っています。インストールは続けられます。管理者に 設定 > 接続・ツール > アプリ連携 > GitHub の Webhook の入口アドレスを空にしてからもう一度保存するよう依頼してください。",
     },
     {
       name: "the workspace memory ceiling hint names admins alone, in every locale",
       key: "memoryAccess.ceiling.hint",
       ko: "어느 에이전트의 기억 설정도 이 상한보다 높게 동작하지 않습니다. 어드민이 바꿀 수 있습니다.",
       en: "No agent's memory works above this ceiling. Admins can change it.",
-      ja: "どのエージェントのメモリ設定も、この上限より高くは動きません。アドミンが変更できます。",
+      ja: "どのエージェントのメモリ設定も、この上限より高くは動きません。管理者が変更できます。",
     },
   ] as const;
 
@@ -349,6 +375,15 @@ describe("i18n", () => {
     expect(ja[hint.key]).toBe(hint.ja);
   });
 
+  test("ja names the workspace role apart from the agent administrator in one sentence", () => {
+    expect(teamsJa["teams.mine.intro"]).toStartWith(
+      "ワークスペースの管理者が追加したチームです。",
+    );
+    expect(ja["slack.error.eventsUrl"]).not.toMatch(
+      /(?<!ワークスペースの)管理者/,
+    );
+  });
+
   test("menu paths use one separator, '>', in every locale", () => {
     // The public docs write menu paths with ">"; a "›" here reads as a
     // different menu.
@@ -358,6 +393,219 @@ describe("i18n", () => {
         .map(([key]) => `${locale}:${key}`),
     );
     expect(withChevron).toEqual([]);
+  });
+
+  // The page and its sidebar row are one name: an h1 that keeps the old word
+  // beside a renamed row reads as another page.
+  test.each([
+    "networkAccess",
+    "settings.connections",
+    "ownerlessAgents",
+    "integrations",
+    "sessionCleanups",
+  ] as const)(
+    "the %s page is titled with its sidebar row's name, in every locale",
+    (page) => {
+      for (const locale of LOCALES) {
+        const catalog = catalogs[locale];
+        expect([locale, catalog[`${page}.title`]]).toEqual([
+          locale,
+          catalog[`${page}.nav`],
+        ]);
+      }
+    },
+  );
+
+  // Old row names that are also plain nouns: a model connection is what a
+  // provider holds, and an agent can have no admin. They are old only where
+  // they name the row, so the keys below, which use them as nouns, stay.
+  const OLD_MENU_WORDS = {
+    ko: [/모델 연결/, /관리자 없는 에이전트/],
+    en: [],
+    ja: [/モデル接続/, /管理者のいないエージェント/],
+  } as const;
+  const MENU_WORDS_AS_NOUNS = new Set([
+    "slack.releaseUnavailable.body",
+    "home.checklist.agentHint",
+    "agents.flow.jobIntro",
+    "agent.created",
+    "agentCard.connection",
+    "agentCard.connectionNone",
+    "agent.effective.connection",
+    "agent.rollback.connection",
+    "agent.releases.field.connection",
+    "agent.ready.releaseTodo",
+    "agent.newSession.blocked.connection",
+    "settings.connections.empty",
+    "home.setup.connection",
+    "home.setup.models",
+    "session.blocked.catalogMismatch",
+    "session.release.unapplied.connectionMissing",
+    "session.event.error.modelConnectionRemoved",
+    "dm.notStarted.connection",
+    "workspace.webFetchHint",
+    "networkAccess.error.credential_route_host",
+    "decisionModel.add",
+    "error.RELEASE_SPEC_UNAVAILABLE",
+    "permission.agent.ownerless.manage",
+    "ownerlessAgents.empty",
+    "error.LAST_AGENT_ADMIN",
+  ]);
+
+  test("no message names a settings menu by its old name", () => {
+    for (const locale of LOCALES) {
+      const stale = Object.entries(catalogs[locale])
+        .filter(
+          ([key, text]) =>
+            OLD_MENU_NAMES[locale].some((old) => old.test(String(text))) ||
+            (!MENU_WORDS_AS_NOUNS.has(key) &&
+              OLD_MENU_WORDS[locale].some((old) => old.test(String(text)))),
+        )
+        .map(([key]) => key);
+      expect([locale, stale]).toEqual([locale, []]);
+    }
+  });
+
+  // What the catalog wrote before the rename, one per name in OLD_MENU_NAMES
+  // and one per half or row of a name that joins several, so dropping or
+  // narrowing one turns this red even when no message says it today.
+  test.each([
+    ["ko", "설정 > 에이전트 연결 > MCP 서버"],
+    ["ko", "연동 > GitHub로"],
+    ["ko", "워크스페이스 설정 > 연동"],
+    ["ko", "연동"],
+    ["ko", "워크스페이스 설정 > 모델 연결"],
+    [
+      "ko",
+      "관리자가 설정의 모델 연결에서 그 모델을 다시 켠 뒤 메시지를 보내세요.",
+    ],
+    ["ko", "설정의 연동에서 다시 시작하세요"],
+    ["ko", "설정의 연동으로 가세요"],
+    [
+      "ko",
+      "이 에이전트가 자격 증명 없이 닿을 수 있는 주소입니다. 워크스페이스 관리자가 설정의 허용 주소에서 바꿉니다.",
+    ],
+    ["ko", "설정 > 실행 환경 > 패키지"],
+    ["ko", "설정 > 실행 환경"],
+    ["ko", "실행 환경 > 패키지"],
+    ["ko", "본인의 API key는 콘솔의 모델 연결 화면에서 넣는다."],
+    ["ko", "모델 연결 화면으로 가세요"],
+    ["ko", "설정 > 워크스페이스 > 앱 연동 > GitHub에서 등록한다."],
+    ["ko", "설정 > 워크스페이스 > 모델 프로바이더"],
+    ["ko", "설정 > 워크스페이스 > MCP 서버"],
+    ["ko", "설정 > 워크스페이스 > 외부 접속 주소"],
+    ["ko", "설정 > 워크스페이스 > 스킬 라이브러리"],
+    ["ko", "설정 > 워크스페이스 > 패키지"],
+    ["ko", "설정 > 워크스페이스 > 안 쓰는 세션 정리"],
+    ["ko", "워크스페이스 > 안 쓰는 세션 정리에서 끕니다."],
+    ["ko", "워크스페이스 > 안 쓰는 세션 정리 화면에서 끕니다."],
+    ["en", "Settings > Agent connections > MCP servers"],
+    ["en", "Back to Integrations > GitHub"],
+    ["en", "Model connections"],
+    ["en", "Agents without admins"],
+    [
+      "en",
+      "The addresses this agent may reach without a credential. Workspace admins change them under Allowed addresses in settings.",
+    ],
+    ["en", "Settings > Runtime > Packages: what the worker images can run"],
+    ["en", "Pick the images under Settings > Runtime."],
+    ["en", "Workspace > Runtime > Packages"],
+    ["en", "Settings > Workspace > App integrations > Slack"],
+    ["en", "Settings > Workspace > Model providers"],
+    ["en", "Settings > Workspace > MCP servers"],
+    ["en", "Settings > Workspace > External addresses"],
+    ["en", "Settings > Workspace > Skill library"],
+    ["en", "Settings > Workspace > Packages"],
+    ["en", "Settings > Workspace > Unused session cleanup"],
+    ["en", "Workspace > Unused session cleanup turns it off."],
+    ["en", "Workspace > Packages lists the worker images."],
+    ["en", "Workspace > Packages lists every worker image."],
+    ["ja", "設定 > エージェント接続 > MCP サーバー"],
+    ["ja", "連携 > GitHub に戻る"],
+    ["ja", "ワークスペース設定 > 連携"],
+    ["ja", "ワークスペース設定 > モデル接続"],
+    ["ja", "管理者が設定のモデル接続で、そのモデルをオンにします。"],
+    ["ja", "設定のモデル接続でキーを入れます。"],
+    ["ja", "設定の「連携」からやり直してください"],
+    ["ja", "「連携」を開く"],
+    [
+      "ja",
+      "このエージェントが認証情報なしで接続できるアドレスです。ワークスペースの管理者が設定の「許可するアドレス」で変更します。",
+    ],
+    ["ja", "設定 > 実行環境 > パッケージ"],
+    ["ja", "設定 > 実行環境"],
+    ["ja", "実行環境 > パッケージ"],
+    ["ja", "コンソールのモデル接続画面でキーを入れます。"],
+    ["ja", "モデル接続画面"],
+    ["ja", "モデル接続の画面でキーを入れます。"],
+    ["ja", "設定 > ワークスペース > アプリ連携 > GitHub"],
+    ["ja", "設定 > ワークスペース > モデルプロバイダー"],
+    ["ja", "設定 > ワークスペース > MCP サーバー"],
+    ["ja", "設定 > ワークスペース > 外部接続先"],
+    ["ja", "設定 > ワークスペース > スキルライブラリ"],
+    ["ja", "設定 > ワークスペース > パッケージ"],
+    ["ja", "設定 > ワークスペース > 使われていないセッションの整理"],
+    ["ja", "ワークスペース > 使われていないセッションの整理でオフにします。"],
+    [
+      "ja",
+      "ワークスペース > 使われていないセッションの整理 画面でオフにします。",
+    ],
+    ["ko", "작업 중"],
+    ["en", "Working"],
+    ["ja", "作業中"],
+  ] as const)("the old names catch the %s path %p", (locale, old) => {
+    const caught = OLD_MENU_NAMES[locale].filter((pattern) =>
+      pattern.test(old),
+    );
+    expect(caught).toHaveLength(1);
+  });
+
+  test("the old names skip a sentence about bun workspace members", () => {
+    const sentence = "Workspace > Packages lists every bun workspace member.";
+    expect(
+      OLD_MENU_NAMES.en.filter((pattern) => pattern.test(sentence)),
+    ).toEqual([]);
+  });
+
+  // The old running name is a bare word, so each lookahead exception and each
+  // word boundary has a sentence that must pass and a name that must not.
+  test.each([
+    ["ko", "작업 중 답글의 판단 기다림"],
+    ["en", "Working through earlier requests."],
+    ["en", "Working tree changed"],
+    ["en", "Working on it"],
+    ["en", "isWorking"],
+    ["en", "WorkingDir"],
+    ["ja", "作業中のターンが途切れました。"],
+    ["ja", "作業中の返信の判定待ち"],
+    ["ja", "作業中のスレッドへの返信"],
+  ] as const)("the old names skip the %s sentence %p", (locale, text) => {
+    expect(
+      OLD_MENU_NAMES[locale].filter((pattern) => pattern.test(text)),
+    ).toEqual([]);
+  });
+
+  test.each([
+    ["ko", "모델 연결"],
+    ["ko", "관리자 없는 에이전트"],
+    ["ja", "モデル接続"],
+    ["ja", "管理者のいないエージェント"],
+  ] as const)("the old words catch the %s word %p", (locale, old) => {
+    const caught = OLD_MENU_WORDS[locale].filter((pattern) =>
+      pattern.test(old),
+    );
+    expect(caught).toHaveLength(1);
+  });
+
+  // The button on the home checklist is the providers page's name; as a bare
+  // "모델 연결" it passes the word check above only where a key is allowed.
+  test("the home checklist button to the model providers page reads the page's name", () => {
+    for (const locale of LOCALES) {
+      expect([locale, catalogs[locale]["home.setup.toConnections"]]).toEqual([
+        locale,
+        catalogs[locale]["settings.connections.nav"],
+      ]);
+    }
   });
 
   test("Korean copy spells pause one way, 일시 정지, as the glossary does", () => {
@@ -441,22 +689,22 @@ describe("i18n", () => {
     const expected = {
       ko: {
         all: workspaceMcpKo,
-        http: "(http는 운영자가 사설 목록에 둔 호스트만 됩니다)",
-        insecure: "사설 목록",
+        http: "(http는 사설 주소로만 풀리는 서버만 됩니다)",
+        insecure: "사설 주소로만 풀리는 호스트",
         invalid:
           "URL이 올바르지 않습니다. URL 형식이어야 하고, 계정 정보(user@)나 #이 없어야 하며, https 주소는 IP 주소가 아닌 호스트 이름이어야 합니다.",
       },
       en: {
         all: workspaceMcpEn,
-        http: "(http works only for a host the operator put on the private allowlist)",
-        insecure: "private allowlist",
+        http: "(http works only for a server that resolves to private addresses alone)",
+        insecure: "a host that resolves to private addresses alone",
         invalid:
           "That is not a valid URL. It must be a URL with no credentials (user@) and no #, and an https address must use a host name, not an IP address.",
       },
       ja: {
         all: workspaceMcpJa,
-        http: "（http は運用者がプライベート許可リストに入れたホストに限られます）",
-        insecure: "プライベート許可リスト",
+        http: "（http はプライベートアドレスにだけ解決されるサーバーに限られます）",
+        insecure: "プライベートアドレスにだけ解決されるホスト",
         invalid:
           "URL が正しくありません。URL の形式で、認証情報（user@）や # を含まず、https のアドレスは IP アドレスではなくホスト名である必要があります。",
       },
@@ -486,6 +734,7 @@ describe("i18n", () => {
         authKo,
         homeKo,
         homeTimelineKo,
+        inboxKo,
         membersKo,
         teamsKo,
         teamBudgetKo,
@@ -496,6 +745,8 @@ describe("i18n", () => {
         agentCredentialsKo,
         agentOverviewKo,
         agentAdminsKo,
+        agentBudgetKo,
+        agentUsageKo,
         modelsKo,
         sessionsKo,
         sessionListKo,
@@ -505,10 +756,13 @@ describe("i18n", () => {
         loginProvidersKo,
         loginSessionsKo,
         dmKo,
+        rosterKo,
         executionLimitsKo,
+        budgetTimeZoneKo,
         auditLogKo,
         outputsKo,
         sessionTaskKo,
+        agentEmergencyStopKo,
         sessionCleanupsKo,
         runtimePackagesKo,
         apiKeysKo,
@@ -528,6 +782,7 @@ describe("i18n", () => {
         agentAccessKo,
         agentConversationsKo,
         agentFollowUpsKo,
+        agentRoutinesKo,
         agentMemoryKo,
         memoryAccessKo,
         usageKo,
@@ -545,6 +800,7 @@ describe("i18n", () => {
         authJa,
         homeJa,
         homeTimelineJa,
+        inboxJa,
         membersJa,
         teamsJa,
         teamBudgetJa,
@@ -555,6 +811,8 @@ describe("i18n", () => {
         agentCredentialsJa,
         agentOverviewJa,
         agentAdminsJa,
+        agentBudgetJa,
+        agentUsageJa,
         modelsJa,
         sessionsJa,
         sessionListJa,
@@ -564,10 +822,13 @@ describe("i18n", () => {
         loginProvidersJa,
         loginSessionsJa,
         dmJa,
+        rosterJa,
         executionLimitsJa,
+        budgetTimeZoneJa,
         auditLogJa,
         outputsJa,
         sessionTaskJa,
+        agentEmergencyStopJa,
         sessionCleanupsJa,
         runtimePackagesJa,
         apiKeysJa,
@@ -587,6 +848,7 @@ describe("i18n", () => {
         agentAccessJa,
         agentConversationsJa,
         agentFollowUpsJa,
+        agentRoutinesJa,
         agentMemoryJa,
         memoryAccessJa,
         usageJa,
@@ -604,6 +866,7 @@ describe("i18n", () => {
         authEn,
         homeEn,
         homeTimelineEn,
+        inboxEn,
         membersEn,
         teamsEn,
         teamBudgetEn,
@@ -614,6 +877,8 @@ describe("i18n", () => {
         agentCredentialsEn,
         agentOverviewEn,
         agentAdminsEn,
+        agentBudgetEn,
+        agentUsageEn,
         modelsEn,
         sessionsEn,
         sessionListEn,
@@ -623,10 +888,13 @@ describe("i18n", () => {
         loginProvidersEn,
         loginSessionsEn,
         dmEn,
+        rosterEn,
         executionLimitsEn,
+        budgetTimeZoneEn,
         auditLogEn,
         outputsEn,
         sessionTaskEn,
+        agentEmergencyStopEn,
         sessionCleanupsEn,
         runtimePackagesEn,
         apiKeysEn,
@@ -646,6 +914,7 @@ describe("i18n", () => {
         agentAccessEn,
         agentConversationsEn,
         agentFollowUpsEn,
+        agentRoutinesEn,
         agentMemoryEn,
         memoryAccessEn,
         usageEn,
@@ -775,9 +1044,9 @@ describe("no profile in copy", () => {
   // Merging starts off on the agent and the workspace caps it; the hint must
   // say where the cap is and must not claim there is no merge at all.
   test.each([
-    ["ko", agentGitHubKo, /연동 > GitHub/, /머지.*꺼진 채로 시작하고/],
-    ["en", agentGitHubEn, /Integrations > GitHub/, /Merging.*start off/],
-    ["ja", agentGitHubJa, /連携 > GitHub/, /マージ.*オフで始まり/],
+    ["ko", agentGitHubKo, /앱 연동 > GitHub/, /머지.*꺼진 채로 시작하고/],
+    ["en", agentGitHubEn, /App integrations > GitHub/, /Merging.*start off/],
+    ["ja", agentGitHubJa, /アプリ連携 > GitHub/, /マージ.*オフで始まり/],
   ] as const)(
     "%s agent GitHub hint says merging starts off and where the workspace allows it",
     (_locale, table, where, allowed) => {
@@ -793,9 +1062,9 @@ describe("no profile in copy", () => {
   // The three hints name the workspace menu at one depth in every locale; en
   // once ran the full path while ko and ja ran the short one.
   test.each([
-    ["ko", agentGitHubKo, "연동 > GitHub", "설정 >"],
-    ["en", agentGitHubEn, "Integrations > GitHub", "Settings >"],
-    ["ja", agentGitHubJa, "連携 > GitHub", "設定 >"],
+    ["ko", agentGitHubKo, "앱 연동 > GitHub", "설정 >"],
+    ["en", agentGitHubEn, "App integrations > GitHub", "Settings >"],
+    ["ja", agentGitHubJa, "アプリ連携 > GitHub", "設定 >"],
   ] as const)(
     "%s agent GitHub hints name the workspace menu at the same depth",
     (_locale, table, where, fullPathStart) => {
@@ -807,6 +1076,21 @@ describe("no profile in copy", () => {
         expect(table[key]).toContain(where);
         expect(table[key]).not.toContain(fullPathStart);
       }
+    },
+  );
+
+  // The send and approve buttons say what the personal chat says after ten
+  // seconds in line, minus its promise to answer, which a button has not made.
+  test.each([
+    ["ko", sessionsKo, dmKo],
+    ["en", sessionsEn, dmEn],
+    ["ja", sessionsJa, dmJa],
+  ] as const)(
+    "%s button wait line is the first sentence of the chat's queued line",
+    (_locale, sessions, dm) => {
+      expect(
+        dm["dm.wait.queued"].startsWith(sessions["session.wait.queued"]),
+      ).toBe(true);
     },
   );
 });

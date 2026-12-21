@@ -47,7 +47,9 @@ export const BOT_SCOPES = [
  * archived, renamed or deleted comes as `channel_*` (public) or `group_*`
  * (private), on scopes the app already holds, as does a channel being
  * shared with another organization or no longer (`channel_shared`,
- * `channel_unshared`). An app made before
+ * `channel_unshared`). `user_change` and `team_join` (`users:read`) keep
+ * the install's list of who is a guest or of another organization; only
+ * those flags are read, never the rest of the profile. An app made before
  * an event was added receives it once its manifest is sent again: by the
  * API's next start on its own, or by an events recheck.
  */
@@ -70,6 +72,8 @@ export const SLACK_AGENT_BOT_EVENTS = [
   "group_deleted",
   "channel_shared",
   "channel_unshared",
+  "user_change",
+  "team_join",
   "app_uninstalled",
   "tokens_revoked",
 ] as const;
@@ -384,13 +388,16 @@ export const SLACK_APP_CLEANUP_STEP_VALUES = [
 /**
  * What the Slack side of a delete came to. `failed`: the steps named did
  * not go through and are not tried again, so the app may still be in Slack;
- * the delete stands.
+ * the delete stands. `bot_token_unreadable`: the stored bot token did not
+ * open under this server's master key, so `auth.revoke` was never sent and
+ * the token may still work until it is revoked in Slack's app settings.
  */
 export const slackAppCleanupSchema = z
   .object({
     outcome: z.enum(["done", "failed"]),
     failed_steps: z.array(z.enum(SLACK_APP_CLEANUP_STEP_VALUES)),
     message: z.string().nullable(),
+    bot_token_unreadable: z.boolean(),
   })
   .strict();
 

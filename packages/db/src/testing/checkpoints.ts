@@ -5,6 +5,7 @@ import type {
 import type { Database } from "../queries.ts";
 import { acquireFence } from "../sessions/fence.ts";
 import { advanceCheckpointPointer } from "../sessions/worker-unit-of-work.ts";
+import { slackSessionThreadNotices } from "../surface/model-cut-notices.ts";
 
 /**
  * The fenced pointer advance a turn's finalize makes, with no turn: what
@@ -29,6 +30,7 @@ export function commitCheckpoint(
     const fenced = await acquireFence(tx, input.fence);
     if (fenced.outcome !== "ok") return fenced;
     const advanced = await advanceCheckpointPointer(tx, {
+      notices: slackSessionThreadNotices,
       fence: input.fence,
       session: fenced.session,
       checkpoint: input.checkpoint,

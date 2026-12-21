@@ -20,6 +20,7 @@ import {
   createPostgresPendingRequests,
 } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
+import { slackSessionThreadNotices } from "./model-cut-notices.ts";
 
 /**
  * A posted card's request as stored, for its redraw: in the card's own
@@ -42,11 +43,10 @@ export async function promptCardOf(
   let display: SurfacePromptCard["display"] | null = null;
   let decidedVia: SurfacePromptCard["decidedVia"] = null;
   if (prefix === "push") {
-    const push = await createPostgresPushRequests(db).displayOf(
-      row.ownerId,
-      row.sessionId,
-      requestId,
-    );
+    const push = await createPostgresPushRequests(
+      db,
+      slackSessionThreadNotices,
+    ).displayOf(row.ownerId, row.sessionId, requestId);
     if (push === null) return null;
     display = { kind: "push", ...push };
     const principal = await pushDeciderKind(db, requestId);
@@ -58,10 +58,10 @@ export async function promptCardOf(
           ? "slack"
           : "web";
   } else if (prefix === "prompt") {
-    display = await createPostgresPendingRequests(
-      db,
-      conversationSessionSourceParticipation,
-    ).displayOf(row.ownerId, row.sessionId, requestId);
+    display = await createPostgresPendingRequests(db, {
+      ...conversationSessionSourceParticipation,
+      notices: slackSessionThreadNotices,
+    }).displayOf(row.ownerId, row.sessionId, requestId);
     if (display === null) return null;
     const surface = await answerSurfaceOf(db, requestId, row.sessionId);
     decidedVia =

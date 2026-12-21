@@ -202,9 +202,9 @@ export const listSettingsConnectionsResponseSchema = z
   .object({
     items: z.array(settingsConnectionSchema),
     /**
-     * The egress proxy's credential allowlist (`host:port`) when the API
-     * was given it, else null: an endpoint outside it is warned about,
-     * not refused.
+     * Always null: the egress proxy keeps no credential allowlist, and a
+     * connection's endpoint is judged by its registered network. Kept for
+     * consoles that read it.
      */
     credential_hosts: z.array(z.string()).nullable(),
     /** The endpoint a kind takes when it is left empty, by kind. */

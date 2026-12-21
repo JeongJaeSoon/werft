@@ -30,9 +30,6 @@ export type ReconcilerRun = {
   // Sessions whose parked approval waits this pass told anyone of.
   reminded: string[];
   inputReturns: AnnouncedInputReturn[];
-  decisionsExpired: number;
-  toolAuditsExpired: number;
-  egressDenialsExpired: number;
   webSessionsDeleted: number;
   // Sessions whose copied variable values this pass dropped.
   envStartsPurged: number;
@@ -70,33 +67,14 @@ export type ReconcilerLogger = {
 export const TASK_TIME_CLOSES_PER_PASS = 50;
 
 // The fill (packages/db sessions/neutral-fields.ts) passes rows once 60 seconds old
-// and runs every 15 seconds; held this long, it has stopped.
+// and runs every 15 seconds; holding the cursor this long past a row it could
+// pass, it has stopped.
 const FILL_HOLD_WARN_SECONDS = 300;
-
-export type ReconcilerEnvironment = {
-  // Present only to be refused: see runReconciler.
-  HEARTBEAT_TTL_SEC?: string;
-};
 
 /** The rows one pass takes of each kind it works through. */
 export const RECONCILER_BATCH_SIZE = 100;
 
-/** Refuses a bad setting before any row is touched; the service loop calls it once at startup. */
-export function assertReconcilerEnvironment(
-  environment: Readonly<Record<string, string | undefined>>,
-): void {
-  // Every lease this judges carries the deadline its writer stamped from the
-  // API's HEARTBEAT_TTL_SEC. A value here could only disagree with that one,
-  // and silently ignoring it would let an operator believe it applies.
-  if (environment.HEARTBEAT_TTL_SEC !== undefined) {
-    throw new Error(
-      "HEARTBEAT_TTL_SEC is read by the API only; the reconciler judges the lease deadlines stored with each heartbeat. Unset it here.",
-    );
-  }
-}
-
 export async function runReconciler(input: {
-  environment?: ReconcilerEnvironment;
   /** The console's `reconciler_dry_run`, read once for the pass. */
   dryRun: boolean;
   logger: ReconcilerLogger;
@@ -132,22 +110,14 @@ export async function runReconciler(input: {
     dryRun: boolean;
     limit: number;
   }): Promise<AnnouncedInputReturn[]>;
-  expireDecisions(options: { dryRun: boolean; limit: number }): Promise<number>;
-  expireToolAudits(options: {
-    dryRun: boolean;
-    limit: number;
-  }): Promise<number>;
-  // Egress refusals, by the tool call audits' retention.
-  expireEgressDenials(options: {
-    dryRun: boolean;
-    limit: number;
-  }): Promise<number>;
+  // Audit rows (authorization decisions, tool call audits, egress refusals)
+  // are no step's: they stay past retention, which only bounds what is shown.
   // Web sessions 30 days past expiry.
   deleteExpiredWebSessions(options: {
     dryRun: boolean;
     limit: number;
   }): Promise<number>;
-  // Variable values an open session copied at accept and kept past retention.
+  // Variable values an open session copied at accept.
   purgeExpiredEnvStart(options: {
     dryRun: boolean;
     limit: number;
@@ -210,7 +180,6 @@ export async function runReconciler(input: {
   // because it spends what is left of its own time budget catching up.
   projectToolCalls(): Promise<ToolCallProjection>;
 }): Promise<ReconcilerRun> {
-  assertReconcilerEnvironment(input.environment ?? process.env);
   const { dryRun } = input;
   const limit = RECONCILER_BATCH_SIZE;
   const now = input.now ?? new Date();
@@ -290,24 +259,6 @@ export async function runReconciler(input: {
     dry_run: dryRun,
     announced_count: inputReturns.length,
     session_ids: inputReturns.map(({ sessionId }) => sessionId),
-  });
-  const decisionsExpired = await input.expireDecisions({ dryRun, limit });
-  input.logger.info("Expired authorization decisions deleted", {
-    dry_run: dryRun,
-    deleted_count: decisionsExpired,
-  });
-  const toolAuditsExpired = await input.expireToolAudits({ dryRun, limit });
-  input.logger.info("Expired tool call audits deleted", {
-    dry_run: dryRun,
-    deleted_count: toolAuditsExpired,
-  });
-  const egressDenialsExpired = await input.expireEgressDenials({
-    dryRun,
-    limit,
-  });
-  input.logger.info("Expired egress denials deleted", {
-    dry_run: dryRun,
-    deleted_count: egressDenialsExpired,
   });
   const webSessionsDeleted = await input.deleteExpiredWebSessions({
     dryRun,
@@ -457,9 +408,6 @@ export async function runReconciler(input: {
     parkedExpired,
     reminded,
     inputReturns,
-    decisionsExpired,
-    toolAuditsExpired,
-    egressDenialsExpired,
     webSessionsDeleted,
     envStartsPurged,
     slackInboundPayloadsPurged,

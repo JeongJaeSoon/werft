@@ -38,6 +38,7 @@ export const agentConversationsKo = {
   "agent.conversations.decision.spawn_task": "새 작업 세션 시작",
   "agent.conversations.decision.no_reply": "답하지 않음",
   "agent.conversations.decision.propose_task": "작업 제안",
+  "agent.conversations.decision.introduce": "채널 소개",
   "agent.conversations.state.running": "진행 중",
   "agent.conversations.state.decided": "결정함",
   "agent.conversations.state.no_decision": "결정 없이 끝남",
@@ -70,6 +71,12 @@ export const agentConversationsKo = {
   "agent.conversations.tool.read_turns": "지난 대화",
   "agent.conversations.tool.list_open_tasks": "열린 작업",
   "agent.conversations.tool.read_task_progress": "스레드 작업 진행",
+  "agent.conversations.tool.list_repositories": "저장소 목록",
+  "agent.conversations.tool.read_repository_tree": "저장소 폴더",
+  "agent.conversations.tool.read_repository_file": "저장소 파일",
+  "agent.conversations.tool.read_pull_request": "풀 리퀘스트",
+  "agent.conversations.tool.read_ci_status": "CI 상태",
+  "agent.conversations.tool.read_ci_log": "CI 로그",
   "agent.conversations.detail.title": "대화 턴",
   "agent.conversations.detail.description":
     "에이전트가 받은 글과 판단, 답을 봅니다.",
@@ -80,6 +87,14 @@ export const agentConversationsKo = {
   "agent.conversations.detail.noTools": "읽은 것이 없습니다",
   "agent.conversations.detail.toolsUnknown":
     "읽은 것을 기록하기 전의 턴이라 알 수 없습니다",
+  "agent.conversations.detail.repositoryReads": "읽은 저장소 위치",
+  "agent.conversations.detail.noRepositoryReads":
+    "이 턴은 저장소를 읽지 않았습니다",
+  "agent.conversations.detail.repositoryRead.tree": "폴더",
+  "agent.conversations.detail.repositoryRead.file": "파일",
+  "agent.conversations.detail.repositoryRead.pull_request": "풀 리퀘스트",
+  "agent.conversations.detail.repositoryRead.ci_status": "CI 상태",
+  "agent.conversations.detail.repositoryRead.ci_log": "CI 로그",
   "agent.conversations.detail.message": "받은 글",
   "agent.conversations.detail.noMessage": "글로 받은 요청이 아닙니다",
   "agent.conversations.detail.slackOnlyMessage":
@@ -172,6 +187,7 @@ export const agentConversationsEn: Record<
   "agent.conversations.decision.spawn_task": "Started a task session",
   "agent.conversations.decision.no_reply": "No reply",
   "agent.conversations.decision.propose_task": "Proposed a task",
+  "agent.conversations.decision.introduce": "Introduced itself",
   "agent.conversations.state.running": "Running",
   "agent.conversations.state.decided": "Decided",
   "agent.conversations.state.no_decision": "Ended without a decision",
@@ -204,6 +220,12 @@ export const agentConversationsEn: Record<
   "agent.conversations.tool.read_turns": "Earlier turns",
   "agent.conversations.tool.list_open_tasks": "Open tasks",
   "agent.conversations.tool.read_task_progress": "Thread task progress",
+  "agent.conversations.tool.list_repositories": "Repository list",
+  "agent.conversations.tool.read_repository_tree": "Repository folder",
+  "agent.conversations.tool.read_repository_file": "Repository file",
+  "agent.conversations.tool.read_pull_request": "Pull request",
+  "agent.conversations.tool.read_ci_status": "CI status",
+  "agent.conversations.tool.read_ci_log": "CI log",
   "agent.conversations.detail.title": "Conversation turn",
   "agent.conversations.detail.description":
     "What the agent was sent, how it decided and what it answered.",
@@ -214,6 +236,14 @@ export const agentConversationsEn: Record<
   "agent.conversations.detail.noTools": "Nothing was read",
   "agent.conversations.detail.toolsUnknown":
     "Not known: this turn is from before reads were recorded",
+  "agent.conversations.detail.repositoryReads": "Repository places read",
+  "agent.conversations.detail.noRepositoryReads":
+    "This turn read no repository",
+  "agent.conversations.detail.repositoryRead.tree": "Folder",
+  "agent.conversations.detail.repositoryRead.file": "File",
+  "agent.conversations.detail.repositoryRead.pull_request": "Pull request",
+  "agent.conversations.detail.repositoryRead.ci_status": "CI status",
+  "agent.conversations.detail.repositoryRead.ci_log": "CI log",
   "agent.conversations.detail.message": "Message",
   "agent.conversations.detail.noMessage": "This request was not a message",
   "agent.conversations.detail.slackOnlyMessage":
@@ -274,7 +304,7 @@ export const agentConversationsJa: Record<
   "agent.conversations.hint":
     "このエージェントが受けた会話ターンを新しい順に表示します。いつ、誰の依頼で、どう終わり、いくらかかったかを表示します。行を開くとやり取りした内容を見られます。プライベートチャンネルとDMのターンも含みますが、その内容と判断の理由は会話の参加者だけが見られます。",
   "agent.conversations.forbidden":
-    "会話の記録は、ワークスペースの adminとこのエージェントの管理者だけが見られます。",
+    "会話の記録は、ワークスペースの管理者とこのエージェントの管理者だけが見られます。",
   "agent.conversations.dm.title": "1対1の会話",
   "agent.conversations.dm.hint":
     "オンにすると、このエージェントを使える人が1対1で会話できます。ウェブコンソールと Slack の DM の両方に適用されます。",
@@ -308,6 +338,7 @@ export const agentConversationsJa: Record<
   "agent.conversations.decision.spawn_task": "作業セッションを開始",
   "agent.conversations.decision.no_reply": "返信しない",
   "agent.conversations.decision.propose_task": "作業を提案",
+  "agent.conversations.decision.introduce": "チャンネルで自己紹介",
   "agent.conversations.state.running": "実行中",
   "agent.conversations.state.decided": "決定済み",
   "agent.conversations.state.no_decision": "決定せずに終了",
@@ -339,6 +370,12 @@ export const agentConversationsJa: Record<
   "agent.conversations.tool.read_turns": "過去の会話",
   "agent.conversations.tool.list_open_tasks": "開いている作業",
   "agent.conversations.tool.read_task_progress": "スレッドの作業の進捗",
+  "agent.conversations.tool.list_repositories": "リポジトリ一覧",
+  "agent.conversations.tool.read_repository_tree": "リポジトリのフォルダ",
+  "agent.conversations.tool.read_repository_file": "リポジトリのファイル",
+  "agent.conversations.tool.read_pull_request": "プルリクエスト",
+  "agent.conversations.tool.read_ci_status": "CIの状態",
+  "agent.conversations.tool.read_ci_log": "CIのログ",
   "agent.conversations.detail.title": "会話ターン",
   "agent.conversations.detail.description":
     "エージェントが受け取ったメッセージ、判断、返信を表示します。",
@@ -349,6 +386,14 @@ export const agentConversationsJa: Record<
   "agent.conversations.detail.noTools": "読んだものはありません",
   "agent.conversations.detail.toolsUnknown":
     "記録を始める前のターンのため、わかりません",
+  "agent.conversations.detail.repositoryReads": "読んだリポジトリの場所",
+  "agent.conversations.detail.noRepositoryReads":
+    "このターンはリポジトリを読んでいません",
+  "agent.conversations.detail.repositoryRead.tree": "フォルダ",
+  "agent.conversations.detail.repositoryRead.file": "ファイル",
+  "agent.conversations.detail.repositoryRead.pull_request": "プルリクエスト",
+  "agent.conversations.detail.repositoryRead.ci_status": "CIの状態",
+  "agent.conversations.detail.repositoryRead.ci_log": "CIのログ",
   "agent.conversations.detail.message": "受け取ったメッセージ",
   "agent.conversations.detail.noMessage": "メッセージによる依頼ではありません",
   "agent.conversations.detail.slackOnlyMessage":

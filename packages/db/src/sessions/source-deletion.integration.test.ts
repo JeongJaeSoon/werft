@@ -12,6 +12,7 @@ import {
   createPostgresSessionControl,
   createPostgresSessionReader,
   createPostgresSessionUnitOfWork,
+  createPostgresWorkerPendingStore,
 } from "../index.ts";
 import * as schema from "../schema.ts";
 import { receipts, sessions, turns, workspaces } from "../schema.ts";
@@ -27,7 +28,6 @@ import {
   type PartitionedSession as Session,
 } from "../testing/sessions.ts";
 import { testSessionCatalog } from "../testing/spec-pins.ts";
-import { createPostgresWorkerPendingStore } from "./pending-control.ts";
 
 const integration = testDatabaseUrl() ? describe : describe.skip;
 

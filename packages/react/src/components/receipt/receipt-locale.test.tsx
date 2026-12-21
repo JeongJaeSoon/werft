@@ -87,8 +87,8 @@ describe("owner 시절 접수 이름도 화면에는 admin으로 나온다", () 
     expect(RECEIPT_OPERATION_LABEL.bootstrap_owner).toBe("첫 admin 생성");
     expect(receiptOperationEn.recover_owner).toBe("Recover admin");
     expect(receiptOperationEn.bootstrap_owner).toBe("Create first admin");
-    expect(receiptOperationJa.recover_owner).toBe("admin の復旧");
-    expect(receiptOperationJa.bootstrap_owner).toBe("最初の admin の作成");
+    expect(receiptOperationJa.recover_owner).toBe("管理者の復旧");
+    expect(receiptOperationJa.bootstrap_owner).toBe("最初の管理者の作成");
   });
 });
 

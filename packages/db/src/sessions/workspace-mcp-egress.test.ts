@@ -6,6 +6,7 @@ import {
 } from "@werft-ai/contracts";
 import {
   requesterSlackKindOf,
+  sameWorkspaceMcpServers,
   sessionWorkspaceMcpLeftOutOf,
   workspaceMcpUncarried,
 } from "./workspace-mcp-egress.ts";
@@ -42,6 +43,21 @@ describe("who a turn's Slack requester is, for the workspace MCP egress", () => 
         root: root({ method: "web_session", web_session_id: randomUUID() }),
       }),
     ).toBeNull();
+  });
+
+  test("a turn a wait a guest armed woke is a guest's: the woken turn reaches no more than the guest's own would", () => {
+    const wait = (requesterAuth: unknown) => ({
+      method: "wait",
+      wait_id: randomUUID(),
+      root: root(requesterAuth),
+    });
+    expect(
+      requesterSlackKindOf(wait({ ...slackLink, slack_user_kind: "guest" })),
+    ).toBe("guest");
+    expect(
+      requesterSlackKindOf(wait({ ...slackLink, slack_user_kind: "member" })),
+    ).toBe("member");
+    expect(requesterSlackKindOf(wait(null))).toBe("unknown");
   });
 
   test("a push decision with no turn to follow, or one that kept no requester, is unknown", () => {
@@ -120,6 +136,48 @@ describe("workspaceMcpUncarried", () => {
     });
     expect(workspaceMcpUncarried(wide, plain, servers(8))).toBeNull();
     expect(workspaceMcpUncarried(wide, plain, servers(9))).toBeNull();
+  });
+});
+
+describe("sameWorkspaceMcpServers, which a turn boundary moves a session on", () => {
+  const wiki = {
+    id: randomUUID(),
+    name: "wiki",
+    url: "https://wiki.example.invalid/mcp",
+    tools: ["mcp__wiki__read", "mcp__wiki__search"],
+  };
+  const start = (server: Partial<typeof wiki>) => ({
+    servers: [{ ...wiki, ...server }],
+  });
+
+  test("the same servers and tools are the same whatever each left out", () => {
+    expect(
+      sameWorkspaceMcpServers(start({}), {
+        ...start({}),
+        left_out: leftOut,
+      }),
+    ).toBe(true);
+  });
+
+  test("a tool more or less, another URL or another server is another snapshot", () => {
+    expect(
+      sameWorkspaceMcpServers(start({}), start({ tools: ["mcp__wiki__read"] })),
+    ).toBe(false);
+    expect(
+      sameWorkspaceMcpServers(
+        start({}),
+        start({ url: "https://moved.example.invalid/mcp" }),
+      ),
+    ).toBe(false);
+    expect(
+      sameWorkspaceMcpServers(start({}), start({ id: randomUUID() })),
+    ).toBe(false);
+    expect(sameWorkspaceMcpServers(null, start({}))).toBe(false);
+  });
+
+  test("none, no servers and a snapshot this image cannot read all name none", () => {
+    expect(sameWorkspaceMcpServers(null, { servers: [] })).toBe(true);
+    expect(sameWorkspaceMcpServers({ servers: "later" }, null)).toBe(true);
   });
 });
 

@@ -196,6 +196,33 @@ describe("formatRelativeTime", () => {
     expect(formatRelativeTime(at, "ja", NOW, options)).toBe("明日 15:14");
   });
 
+  test("tableForm은 어제·내일·날짜를 표 칸의 말투와 시간제로 적는다", () => {
+    const form = { future: true, tableForm: true };
+    const yesterday = "2026-10-23T17:31:00+09:00";
+    expect(formatRelativeTime(yesterday, "en", NOW, form)).toBe(
+      "Yesterday 5:31 PM",
+    );
+    expect(formatRelativeTime(yesterday, "ko", NOW, form)).toBe("어제 17:31");
+    expect(
+      formatRelativeTime("2026-10-23T09:05:00+09:00", "ja", NOW, form),
+    ).toBe("昨日 9:05");
+    expect(
+      formatRelativeTime("2026-10-25T00:05:00+09:00", "en", NOW, form),
+    ).toBe("Tomorrow 12:05 AM");
+    const older = "2026-10-20T09:02:00+09:00";
+    expect(formatRelativeTime(older, "en", NOW, form)).toBe("Oct 20");
+    expect(formatRelativeTime(older, "ko", NOW, form)).toBe("10월 20일");
+    expect(formatRelativeTime(older, "ja", NOW, form)).toBe("10月20日");
+    expect(
+      formatRelativeTime("2025-12-09T09:02:00+09:00", "en", NOW, form),
+    ).toBe("Dec 9, 2025");
+    const lastYear = "2025-12-09T09:02:00+09:00";
+    expect(formatRelativeTime(lastYear, "ko", NOW, form)).toBe(
+      "2025년 12월 9일",
+    );
+    expect(formatRelativeTime(lastYear, "ja", NOW, form)).toBe("2025年12月9日");
+  });
+
   test("Date 입력과 숫자 now를 받고, 기본 locale은 ko", () => {
     expect(
       formatRelativeTime(

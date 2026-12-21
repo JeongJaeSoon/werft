@@ -1,0 +1,79 @@
+import type {
+  UsageNarrow,
+  UsageSummaryFilter,
+  UsageTotalsFilter,
+} from "@werft-ai/platform";
+import { and, eq, type SQL, sql } from "drizzle-orm";
+import {
+  agentReleases,
+  agents,
+  conversationCalls,
+  sessions,
+} from "../schema.ts";
+
+// The owner's agents the narrowing names, as a condition on `agents`.
+function agentNamed(narrow: UsageNarrow): SQL {
+  return and(
+    eq(agents.workspaceId, narrow.ownerId),
+    narrow.agentId === undefined ? undefined : eq(agents.id, narrow.agentId),
+    narrow.teamId === undefined
+      ? undefined
+      : eq(agents.managingTeamId, narrow.teamId),
+  ) as SQL;
+}
+
+function sessionNarrowed(narrow: UsageNarrow | undefined): SQL | undefined {
+  if (narrow === undefined) return undefined;
+  return and(
+    eq(sessions.ownerId, narrow.ownerId),
+    sql`EXISTS (SELECT 1 FROM ${agentReleases}
+      JOIN ${agents} ON ${agents.id} = ${agentReleases.agentId}
+      WHERE ${agentReleases.id} = ${sessions.agentReleaseId}
+        AND ${agentNamed(narrow)})`,
+  );
+}
+
+/**
+ * The conversation calls of the owner, kept to the agents the narrowing
+ * names; without an agent or a team, every call of the owner.
+ */
+export function callNarrowed(narrow: UsageNarrow): SQL {
+  const owned = sql`${conversationCalls.workspaceId} = ${narrow.ownerId}`;
+  if (narrow.agentId === undefined && narrow.teamId === undefined) return owned;
+  return sql`(${owned} AND EXISTS (SELECT 1 FROM ${agents}
+    WHERE ${agents.id} = ${conversationCalls.agentId} AND ${agentNamed(narrow)}))`;
+}
+
+/** The sessions a usage read counts; undefined is every session. */
+export function startedBy(filter: UsageTotalsFilter): SQL | undefined {
+  const narrowed = sessionNarrowed(filter.narrow);
+  switch (filter.kind) {
+    case "installation":
+      return narrowed;
+    case "user":
+      return and(
+        eq(sessions.ownerId, filter.ownerId),
+        eq(sessions.createdByUserId, filter.userId),
+        narrowed,
+      );
+    case "agent":
+      return and(
+        eq(sessions.ownerId, filter.ownerId),
+        sql`EXISTS (SELECT 1 FROM ${agentReleases} WHERE ${agentReleases.id} = ${sessions.agentReleaseId} AND ${agentReleases.agentId} = ${filter.agentId})`,
+        narrowed,
+      );
+  }
+}
+
+// The conversation calls a read counts beside its sessions: by the person
+// they were asked for.
+export function talkedBy(filter: UsageSummaryFilter): SQL {
+  const narrowed =
+    filter.narrow === undefined ? sql`TRUE` : callNarrowed(filter.narrow);
+  switch (filter.kind) {
+    case "installation":
+      return narrowed;
+    case "user":
+      return sql`${conversationCalls.workspaceId} = ${filter.ownerId} AND ${conversationCalls.requesterUserId} = ${filter.userId} AND ${narrowed}`;
+  }
+}

@@ -170,6 +170,7 @@ function agentCountsFrom(
         active_release_id: string | null;
         managing_team_id?: string | null;
         ownerless?: boolean;
+        summary?: { channels?: readonly string[] };
       }[];
     };
     const mine = administered
@@ -193,6 +194,11 @@ function agentCountsFrom(
             (a.status !== "active" && a.active_release_id !== null),
         ).length,
         ownerless: items.filter((a) => a.ownerless === true).length,
+        slack_installed: items.filter(
+          (a) =>
+            a.status !== "archived" &&
+            (a.summary?.channels?.includes("slack") ?? false),
+        ).length,
       },
     });
   };
@@ -250,8 +256,11 @@ const ADMIN_PERMISSIONS: AuthMeResponse["permissions"] = [
   "team.manage",
   "api_key.manage",
   "agent.manage",
+  "agent.emergency_stop",
   "agent.admin.manage",
   "agent.ownerless.manage",
+  "agent.budget_read",
+  "agent.budget.manage",
   "credential.bind",
   "binding.manage",
   "achievement_rule.manage",
@@ -309,6 +318,7 @@ export function me(
         audit_retention_days: 90,
         slack_guest_enabled: false,
         web_fetch_preflight: true,
+        personal_mcp_review_all: false,
         achievement_judge: {
           connection_id: null,
           threshold: 0.9,

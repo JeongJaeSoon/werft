@@ -48,7 +48,7 @@ export KUBECONFIG="$HOME/.kube/werft-try"
 kubectl config current-context
 ```
 
-出力が `kind-werft-try` であれば、同じシェルで [3. chart 試用用 DB と object store](#3-chart-시험용-db와-object-store) へ進みます。モデル key は Secret に入れず、最初の admin がコンソールで登録します。
+出力が `kind-werft-try` であれば、同じシェルで [3. chart 試用用 DB と object store](#3-chart-시험용-db와-object-store) へ進みます。モデル key は Secret に入れず、最初の管理者がコンソールで登録します。
 
 ### 3. chart 試用用 DB と object store [#3-chart-시험용-db와-object-store]
 
@@ -75,10 +75,11 @@ kubectl -n werft rollout status deploy/postgres --timeout=300s
 kubectl -n werft rollout status deploy/localstack --timeout=300s
 ```
 
-3. 両 Deployment が ready になったら Werft Secret を作成し、一時ディレクトリを削除します（[Kubernetes 設置](/run-server/self-hosting/kubernetes#2-namespace와-secret)）。LocalStack は key を検証しないため `test` を入れます。
+3. 両 Deployment が ready になったら Werft Secret を作成し、一時ディレクトリを削除します（[Kubernetes 設置](/run-server/self-hosting/kubernetes#2-namespace와-secret)）。LocalStack は key を検証しないため `test` を入れます。アプリは `APP_DATABASE_URL` の role `werft_app` で接続します。この試験 DB では migrate が superuser で接続し、その role を作ります。
 
 ```bash
 { printf 'postgresql://postgres:'; cat "$SECRETS/POSTGRES_PASSWORD"; printf '@postgres:5432/sessions'; } > "$SECRETS/DATABASE_URL"
+{ printf 'postgresql://werft_app:'; openssl rand -hex 16 | tr -d '\n'; printf '@postgres:5432/sessions'; } > "$SECRETS/APP_DATABASE_URL"
 rm "$SECRETS/POSTGRES_PASSWORD"
 openssl rand -hex 32 | tr -d '\n' > "$SECRETS/EGRESS_AUTHORIZER_TOKEN"
 openssl rand -hex 32 | tr -d '\n' > "$SECRETS/PLATFORM_SECRET_KEY"
@@ -88,7 +89,7 @@ kubectl -n werft create secret generic werft --from-file="$SECRETS"
 rm -r "${SECRETS:?}"
 ```
 
-4. `values-test.yaml` を使って公開 chart を設置します。`endpointUrl` を `http://localstack:4566`、`credentialPrivateAllowlist` を `localstack:4566` に向け、`installation.profile: test` と `checkpoints.objectsLost: forget` を有効にすることで、LocalStack 再起動後の空 bucket でも api が失われた checkpoint を放棄して起動します。別の Git ホストを使う場合は `credentialAllowlist` に追記します。
+4. `values-test.yaml` を使って公開 chart を設置します。`endpointUrl` を `http://localstack:4566` に向け、`installation.profile: test` と `checkpoints.objectsLost: forget` を有効にすることで、LocalStack 再起動後の空 bucket でも api が失われた checkpoint を放棄して起動します。LocalStack と Git ホストは API が object store・リポジトリの設定で開くため、proxy に渡すリストはありません。
 
 ```bash
 helm upgrade --install werft oci://ghcr.io/jeongjaesoon/werft --version "$VERSION" \
@@ -190,7 +191,7 @@ else
 fi
 ```
 
-`/readyz` 本文の database・schema・config が ok で、`/readyz` と `/docs` が両方 200 なら空設置の準備は完了です。最初の admin を作るときは port-forward を再度開いて [最初の admin 作成](/run-server/self-hosting/users-and-keys#1-첫-admin-만들기) の Kubernetes コマンドを実行し、終わったら `kill "$PF"` で閉じます。
+`/readyz` 本文の database・schema・config が ok で、`/readyz` と `/docs` が両方 200 なら空設置の準備は完了です。最初の管理者を作るときは port-forward を再度開いて [最初の管理者作成](/run-server/self-hosting/users-and-keys#1-첫-admin-만들기) の Kubernetes コマンドを実行し、終わったら `kill "$PF"` で閉じます。
 
 ```bash
 kubectl -n werft port-forward svc/werft-api 13000:3000 &
@@ -200,7 +201,7 @@ until curl --max-time 2 -fsS -o /dev/null http://127.0.0.1:13000/readyz; do slee
 
 ### Compose + LocalStack の確認 [#compose--localstack-확인]
 
-`scripts/test-ops.sh status`、`/readyz` 200、`/docs` 200 を確認し、[最初の admin と key](/run-server/self-hosting/users-and-keys) で認証を確かめます。どちらの試用経路も本番 S3 権限やデータ入りの復元は証明しません。
+`scripts/test-ops.sh status`、`/readyz` 200、`/docs` 200 を確認し、[最初の管理者と key](/run-server/self-hosting/users-and-keys) で認証を確かめます。どちらの試用経路も本番 S3 権限やデータ入りの復元は証明しません。
 
 ## よくある問題 [#자주-막히는-곳]
 
@@ -424,10 +425,4 @@ config:
   checkpoints:
     bucket: claude-sessions
     objectsLost: forget
-  egress:
-    # Replaces the chart's default list as a whole: the default list, then
-    # github.com:443. Add any other Git host the sessions use.
-    credentialAllowlist: "api.anthropic.com:443,api.openai.com:443,registry.npmjs.org:443,rubygems.org:443,proxy.golang.org:443,sum.golang.org:443,pypi.org:443,files.pythonhosted.org:443,github.com:443"
-    # LocalStack is a private address inside the cluster.
-    credentialPrivateAllowlist: "localstack:4566"
 ```

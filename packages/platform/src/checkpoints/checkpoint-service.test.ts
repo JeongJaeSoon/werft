@@ -1277,6 +1277,36 @@ describe("protectedCommits", () => {
         ).toBe(key);
       });
 
+      test("the key changes with the remote base, and without one is what it was", () => {
+        const whole = workspace({ bundle: bundleOf(2).ref });
+        const based = (commits: string[], needs: string[]) =>
+          bundleVerdictKey("verifier-1", {
+            ...whole,
+            remoteBase: { commits, needs },
+          });
+        const [a, b] = ["a".repeat(40), "b".repeat(40)];
+        const keys = [
+          bundleVerdictKey("verifier-1", whole),
+          based([a], [a]),
+          based([a], [b]),
+          based([b], [a]),
+          based([a, b], [a]),
+        ];
+        expect(new Set(keys).size).toBe(keys.length);
+        // A pass remembered before version 3 existed is still found.
+        expect(keys[0]).toBe(
+          sha256(
+            JSON.stringify([
+              1,
+              "verifier-1",
+              [whole.bundle.sha256],
+              whole.gitCommit,
+              [],
+            ]),
+          ),
+        );
+      });
+
       test("a verification that fails is never remembered: it is made again every call", async () => {
         const failing = bundleOf(2).ref.key;
         const { calls, kept, protect, reset } = remembering({
@@ -2532,6 +2562,89 @@ describe("a bundle that builds on the previous checkpoint's", () => {
     });
   });
 
+  /** `body` as a version 3 manifest: the same bundles, naming a remote. */
+  const light = (body: CheckpointManifest): CheckpointManifest => ({
+    ...body,
+    version: 3,
+    workspace: {
+      ...body.workspace,
+      remoteBase: { commits: [chain.base.commit], needs: [chain.base.commit] },
+    },
+  });
+
+  /** Revision 0 under version 3, committed as the pointer. */
+  async function committedLightBase() {
+    await objects.overwrite(baseRef.key, chain.base.bytes);
+    await objects.overwrite(tipRef.key, chain.tip.bytes);
+    const whole = manifest({
+      workspace: workspace({ bundle: baseRef, gitCommit: chain.base.commit }),
+    });
+    expect(await finalize(light(whole), "1")).toEqual({
+      outcome: "committed",
+      revision: 0,
+    });
+  }
+
+  test("refuses a version 3 bundle on a version 2 checkpoint's bundles", async () => {
+    await committedBase();
+
+    expect(await finalize(light(incremental()), "2")).toEqual({
+      outcome: "rejected",
+      reason:
+        "workspace bundle builds on revision 0's bundles, which a version 2 manifest wrote, in a version 3 one",
+    });
+    expect(checkpoints.pointer()).toMatchObject({ revision: 0 });
+  });
+
+  test("refuses a version 2 bundle on a version 3 checkpoint's bundles", async () => {
+    await committedLightBase();
+
+    expect(await finalize(incremental(), "2")).toEqual({
+      outcome: "rejected",
+      reason:
+        "workspace bundle builds on revision 0's bundles, which a version 3 manifest wrote, in a version 2 one",
+    });
+    expect(checkpoints.pointer()).toMatchObject({ revision: 0 });
+  });
+
+  test("commits a version 3 bundle on a version 3 checkpoint's bundles", async () => {
+    await committedLightBase();
+
+    expect(await finalize(light(incremental()), "2")).toEqual({
+      outcome: "committed",
+      revision: 1,
+    });
+  });
+
+  const spool = async () => {
+    const directory = await mkdtemp(join(tmpdir(), "push-spool-test-"));
+    try {
+      return await service.spoolPushBundles({
+        directory,
+        gitCommit: chain.base.commit,
+        revision: 0,
+        sessionId,
+      });
+    } finally {
+      await rm(directory, { force: true, recursive: true });
+    }
+  };
+
+  test("spools a version 3 checkpoint's bundles with its remote base", async () => {
+    await committedLightBase();
+
+    expect(await spool()).toMatchObject({
+      status: "ready",
+      remoteBase: { commits: [chain.base.commit], needs: [chain.base.commit] },
+    });
+  });
+
+  test("spools a version 2 checkpoint's bundles without one", async () => {
+    await committedBase();
+
+    expect(await spool()).not.toHaveProperty("remoteBase");
+  });
+
   test("refuses the incremental bundle alone: a fresh workspace lacks its prerequisite", async () => {
     await committedBase();
 
@@ -2689,6 +2802,62 @@ describe("finalize", () => {
       }),
     ).toMatchObject({ outcome: "rejected" });
     expect(checkpoints.pointer()).toBeNull();
+  });
+
+  test("commits a version 3 checkpoint only when its bundles verify without the remote, given the commits the remote has", async () => {
+    const asked: Array<readonly string[] | undefined> = [];
+    let restorable = false;
+    const judged = createCheckpointService({
+      codecs: { [runtime.engine]: codec },
+      objectProtection: "unversioned",
+      newPublishId: () => PUBLISH_ID,
+      objects,
+      store: checkpoints.store,
+      workspaceBundles: {
+        async verify({ needs }) {
+          asked.push(needs);
+          return restorable
+            ? { status: "restorable" }
+            : { status: "unusable", reason: "an object is missing" };
+        },
+      },
+    });
+    const base = manifest();
+    const needs = [base.workspace.gitCommit];
+    const finalize = async (body: CheckpointManifest, turnId: string) =>
+      finalizeWith(judged, {
+        checkpoint: (await upload(body)).checkpoint,
+        fence: fence(),
+        now: new Date(),
+        sessionId,
+        turnId,
+      });
+    const light: CheckpointManifest = {
+      ...base,
+      version: 3,
+      workspace: {
+        ...base.workspace,
+        remoteBase: { commits: ["c".repeat(40)], needs },
+      },
+    };
+
+    expect(await finalize(light, "1")).toMatchObject({
+      outcome: "rejected",
+      reason: expect.stringContaining("an object is missing"),
+    });
+    expect(checkpoints.pointer()).toBeNull();
+    restorable = true;
+    expect(await finalize(light, "1")).toEqual({
+      outcome: "committed",
+      revision: 0,
+    });
+    // A version 2 manifest names no remote, and its bundles are asked about
+    // as before.
+    expect(await finalize(manifest({ revision: 1 }), "2")).toEqual({
+      outcome: "committed",
+      revision: 1,
+    });
+    expect(asked).toEqual([needs, needs, undefined]);
   });
 
   test("keeps the last healthy pointer when the next commit is not restorable", async () => {
@@ -3798,12 +3967,160 @@ describe("finalize counts what the checkpoint changed", () => {
       checkpoint,
       fence: fence(),
     });
-    expect(asked).toEqual([{ commit: restored }]);
+    // The candidate's chain started over, so the parent's bundle comes along.
+    expect(asked).toEqual([
+      {
+        bundles: [
+          {
+            bytes: bundleRef().bytes,
+            key: BUNDLE,
+            path: expect.any(String),
+          },
+        ],
+        commit: restored,
+      },
+    ]);
     // notes.md is what the restored revision held, so it is no change.
     expect(verdict).toMatchObject({
       status: "verified",
       changes: { baseRevision: 0, filesChanged: 1 },
     });
+  });
+
+  test("a revision that keeps its parent's chain asks for no bundle of the parent's", async () => {
+    const baseRef: ObjectRef = {
+      bytes: chain.base.bytes.byteLength,
+      key: bundleKeyFor(0, attemptId),
+      sha256: chain.base.sha256,
+    };
+    const tipRef: ObjectRef = {
+      bytes: chain.tip.bytes.byteLength,
+      key: bundleKeyFor(1, attemptId),
+      sha256: chain.tip.sha256,
+    };
+    await objects.overwrite(baseRef.key, chain.base.bytes);
+    await objects.overwrite(tipRef.key, chain.tip.bytes);
+    const { asked, counter } = counting({
+      parentRevision: 0,
+      repository: true,
+    });
+    const first = await upload(
+      manifest({
+        workspace: workspace({ bundle: baseRef, gitCommit: chain.base.commit }),
+      }),
+    );
+    expect(
+      await finalizeWith(counter, {
+        checkpoint: first.checkpoint,
+        fence: fence(),
+        now: new Date(),
+        sessionId,
+        turnId: "1",
+      }),
+    ).toEqual({ outcome: "committed", revision: 0 });
+    asked.length = 0;
+    const { checkpoint } = await upload(
+      manifest({
+        revision: 1,
+        workspace: workspace({
+          baseBundles: [baseRef],
+          bundle: tipRef,
+          gitCommit: chain.tip.commit,
+        }),
+      }),
+    );
+    expect(
+      await counter.verifyAttemptManifest({ checkpoint, fence: fence() }),
+    ).toMatchObject({ status: "verified" });
+    expect(asked).toEqual([{ commit: chain.base.commit }]);
+  });
+
+  test.each([
+    ["is gone", "gone"],
+    ["is not the bytes its digest names", "digest"],
+    ["cannot be read from the store", "store"],
+  ] as const)(
+    "a parent bundle that %s leaves the count out, and the checkpoint verifies",
+    async (_, fault) => {
+      const restored = createHash("sha1")
+        .update(crypto.randomUUID())
+        .digest("hex");
+      const parentBundle = bundleRef(
+        fault === "gone"
+          ? `${sessionObjectPrefix(sessionId)}checkpoints/gone`
+          : BUNDLE,
+      );
+      const base = await upload(
+        manifest({
+          workspace: workspace({
+            bundle:
+              fault === "digest"
+                ? { ...parentBundle, sha256: "0".repeat(64) }
+                : parentBundle,
+            gitCommit: restored,
+          }),
+        }),
+      );
+      checkpoints.history.push({
+        committedAt: new Date(),
+        manifestRef: base.checkpoint.manifest_ref,
+        manifestSha256: base.checkpoint.manifest_sha256,
+        revision: 0,
+        turnId: "1",
+      });
+      const { asked, counter } = counting({
+        parentRevision: 0,
+        repository: true,
+      });
+      const { checkpoint } = await upload(manifest({ revision: 1 }));
+      const stream = objects.stream;
+      if (fault === "store") {
+        objects.stream = (key, version) =>
+          key === BUNDLE
+            ? Promise.reject(new Error("object store down"))
+            : stream.call(objects, key, version);
+      }
+      try {
+        expect(
+          await counter.verifyAttemptManifest({ checkpoint, fence: fence() }),
+        ).toMatchObject({ status: "verified" });
+      } finally {
+        objects.stream = stream;
+      }
+      expect(asked).toEqual([{ commit: restored }]);
+    },
+  );
+
+  test("a parent that left history to its remote hands on the commits it needs", async () => {
+    const restored = createHash("sha1")
+      .update(crypto.randomUUID())
+      .digest("hex");
+    const needs = [
+      createHash("sha1").update(crypto.randomUUID()).digest("hex"),
+    ];
+    const base = await upload(
+      manifest({
+        version: 3,
+        workspace: workspace({
+          gitCommit: restored,
+          remoteBase: { commits: needs, needs },
+        }),
+      }),
+    );
+    checkpoints.history.push({
+      committedAt: new Date(),
+      manifestRef: base.checkpoint.manifest_ref,
+      manifestSha256: base.checkpoint.manifest_sha256,
+      revision: 0,
+      turnId: "1",
+    });
+    const { asked, counter } = counting({
+      parentRevision: 0,
+      repository: true,
+    });
+    const { checkpoint } = await upload(manifest({ revision: 1 }));
+    await counter.verifyAttemptManifest({ checkpoint, fence: fence() });
+    expect(asked).toMatchObject([{ commit: restored, needs }]);
   });
 
   test("a base that cannot be read is not counted, and the checkpoint still verifies", async () => {

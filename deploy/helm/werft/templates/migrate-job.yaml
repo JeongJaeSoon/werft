@@ -20,6 +20,7 @@ spec:
     metadata:
       labels:
         {{- include "ap.labels" (dict "root" . "component" "migrate") | nindent 8 }}
+        {{- include "ap.meshExcludedLabels" . | nindent 8 }}
     spec:
       restartPolicy: Never
       automountServiceAccountToken: false
@@ -34,21 +35,27 @@ spec:
             - sh
             - -c
             - >-
+              bun run packages/db/src/app-role.ts --check &&
               bun run --cwd packages/db db:migrate &&
+              bun run packages/db/src/app-role.ts &&
               bun run apps/control-host/src/wiring/installation-config-carry.ts
           env:
             {{- include "ap.secretEnv" (dict "root" . "key" "DATABASE_URL") | nindent 12 }}
+            # The apps' URL, read for its password. Optional here so that a
+            # Secret without it fails the upgrade with the role step's own
+            # message, not a Pod that waits out the deadline for the key;
+            # that step's --check runs first, so no migration is applied.
+            - name: APP_DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.secrets.name }}
+                  key: APP_DATABASE_URL
+                  optional: true
             {{- include "ap.carriedSettingsEnv" . | nindent 12 }}
-            # Carried once into every workspace's allowed addresses; the
-            # proxy still reads it in this release.
-            - name: EGRESS_ALLOWLIST
-              value: {{ .Values.config.egress.allowlist | quote }}
             # Carried no more, nor read by the proxy (its extraEnv wins
             # here): passed one release more so migrate names it as ignored.
             - name: EGRESS_PACKAGES_REDIRECT_ALLOWLIST
               value: {{ index (.Values.egressProxy.extraEnv | default dict) "EGRESS_PACKAGES_REDIRECT_ALLOWLIST" | default .Values.config.egress.packagesRedirectAllowlist | toString | quote }}
-            {{- /* The trace collector's address, as the api reads it: its host is no allowed address, so the carry leaves it out. */}}
-            {{- include "ap.extraEnv" (pick (.Values.api.extraEnv | default dict) "OTEL_TRACES_EXPORTER" "OTEL_EXPORTER_OTLP_ENDPOINT" "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT") | nindent 12 }}
           resources:
             {{- toYaml .Values.migrate.resources | nindent 12 }}
           securityContext:

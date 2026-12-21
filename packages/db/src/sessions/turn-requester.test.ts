@@ -6,6 +6,7 @@ import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
 import { queuePushFollowUps } from "../action/push-follow-ups.ts";
 import * as schema from "../schema.ts";
 import { sessions, turns } from "../schema.ts";
+import { slackSessionThreadNotices } from "../surface/model-cut-notices.ts";
 import { createPostgresCommitAttributionLedger } from "./commit-attributions.ts";
 import { createPostgresSessionAttributionStore } from "./session-attribution.ts";
 
@@ -169,7 +170,9 @@ describe("the follow-up turn the platform queues", () => {
       .where(eq(sessions.id, sessionId));
     if (row === undefined) throw new Error("no session");
 
-    expect(await queuePushFollowUps(db, { session: row })).toBe(1);
+    expect(
+      await queuePushFollowUps(db, slackSessionThreadNotices, { session: row }),
+    ).toBe(1);
 
     const queued = await db
       .select({ actorId: turns.actorId, channel: turns.channel })
@@ -196,7 +199,7 @@ describe("the follow-up turn the platform queues", () => {
       .from(sessions)
       .where(eq(sessions.id, sessionId));
     if (row === undefined) throw new Error("no session");
-    await queuePushFollowUps(db, { session: row });
+    await queuePushFollowUps(db, slackSessionThreadNotices, { session: row });
     const queued = await db
       .select({ actorId: turns.actorId })
       .from(turns)

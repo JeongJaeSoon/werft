@@ -28,12 +28,15 @@ export {
   GIT_BUNDLE_VERIFIER_RULES,
   gitRefNameAcceptable,
   gitVerifyTimeoutMs,
+  type LinkFile,
+  openLightChain,
 } from "./git-workspace-bundle-verifier.ts";
 export {
   createObjectRouteClient,
   createObjectRouteSigner,
   type ObjectRouteSigner,
   objectRouteHost,
+  UPSTREAM_UNREACHED_HEADER,
 } from "./object-route.ts";
 export {
   BodyLimitError,

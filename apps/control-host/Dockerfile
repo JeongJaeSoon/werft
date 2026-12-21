@@ -64,7 +64,7 @@ ARG GITLEAKS_BROTLI=1.2.7
 ARG GITLEAKS_COMPRESS=1.20.2
 ARG GITLEAKS_X_TEXT=0.39.0
 ARG GITLEAKS_XZ=0.5.15
-ARG GITLEAKS_GO=1.27.4
+ARG GITLEAKS_GO=1.27.5
 ARG BUILDARCH
 ARG TARGETARCH
 # The release has no source asset: GitHub's archive of the tag (its embedded
@@ -76,10 +76,10 @@ RUN --mount=type=bind,source=scripts/fetch-pinned.ts,target=/tmp/fetch-pinned.ts
   e90fb266d75837e75894c778bf594ab8e2787f12dce5a62651f21b893eaf9abb \
   /tmp/gitleaks-src.tar.gz \
   https://codeload.github.com/gitleaks/gitleaks/tar.gz/refs/tags/v${GITLEAKS_VERSION}
-ADD --checksum=sha256:7226736c2339719cda28fbf3a54d71aa63bcefe376e98cef00034268dab24840 \
+ADD --checksum=sha256:174b28eaedab04ef98bf14ee72d24122d14f66fcde618c76028b61d9f88fff91 \
   https://dl.google.com/go/go${GITLEAKS_GO}.linux-amd64.tar.gz \
   /tmp/go-amd64.tar.gz
-ADD --checksum=sha256:3392582988a273a87ab5043ee1b2c9c17a2c3c00580bf9326c47a2e0aaaeac92 \
+ADD --checksum=sha256:6646f0fca41f88090aef3ebbfc2b93a80b33c329f16f8a140302809eea0ebbdb \
   https://dl.google.com/go/go${GITLEAKS_GO}.linux-arm64.tar.gz \
   /tmp/go-arm64.tar.gz
 # CA roots for the module proxy, as in the git-lfs stage.

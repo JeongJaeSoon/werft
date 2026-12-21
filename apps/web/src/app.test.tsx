@@ -121,10 +121,12 @@ describe("workspace shell", () => {
     const steps = within(
       await screen.findByRole("region", { name: "시작하기" }),
     ).getAllByRole("listitem");
-    // This server answers neither the connections, members
-    // nor agents: those steps are unreadable, not open.
+    // This server answers neither the connections, members, agents
+    // nor GitHub settings: those steps are unreadable, not open.
     expect(steps.map((step) => step.getAttribute("data-state"))).toEqual([
       "done",
+      "unknown",
+      "unknown",
       "unknown",
       "unknown",
       "unknown",
@@ -149,7 +151,7 @@ describe("workspace shell", () => {
     const user = await setupUser();
     await user.click(
       await screen.findByRole("button", {
-        name: "Owner owner@example.com · 어드민",
+        name: "Owner · 어드민",
       }),
     );
     await user.click(screen.getByRole("menuitem", { name: "로그아웃" }));
@@ -181,7 +183,7 @@ describe("workspace shell", () => {
       );
       expect(
         await screen.findByRole("button", {
-          name: "Owner owner@example.com · 어드민",
+          name: "Owner · 어드민",
         }),
       ).toBeDefined();
       expect(callsTo(api.calls, "/v1/auth/me").length).toBe(3);
@@ -220,7 +222,7 @@ describe("workspace shell", () => {
       const user = await setupUser();
       await user.click(
         await screen.findByRole("button", {
-          name: "Owner owner@example.com · 어드민",
+          name: "Owner · 어드민",
         }),
       );
       await user.click(screen.getByRole("menuitem", { name: "로그아웃" }));
@@ -241,7 +243,7 @@ describe("workspace shell", () => {
     const user = await setupUser();
     await user.click(
       await screen.findByRole("button", {
-        name: "Owner owner@example.com · 어드민",
+        name: "Owner · 어드민",
       }),
     );
     await user.click(screen.getByRole("menuitem", { name: "로그아웃" }));
@@ -265,7 +267,7 @@ describe("workspace shell", () => {
     const user = await setupUser();
     await user.click(
       await screen.findByRole("button", {
-        name: "Owner owner@example.com · 어드민",
+        name: "Owner · 어드민",
       }),
     );
     await user.click(screen.getByRole("menuitem", { name: "로그아웃" }));
@@ -676,7 +678,7 @@ describe("i18n·반응형·키보드", () => {
       expect(await screen.findByRole("heading", { name: "홈" })).toBeDefined();
       expect(
         screen.getByRole("button", {
-          name: "Owner owner@example.com · 어드민",
+          name: "Owner · 어드민",
         }),
       ).toBeDefined();
       expect(window.innerWidth).toBe(width);
@@ -689,11 +691,131 @@ describe("i18n·반응형·키보드", () => {
     // axe label-content-name-mismatch compares an aria-label with the
     // visible text, avatar letter included; the name comes from content.
     expect(trigger.hasAttribute("aria-label")).toBe(false);
-    expect(trigger.textContent).toBe("OOwner owner@example.com · 어드민");
-    // A long address is cut on screen; the title holds all of it.
+    expect(trigger.textContent).toBe("OOwner · 어드민");
+    // The address is not written on the row; its title holds it.
+    expect(within(trigger).queryByText("owner@example.com")).toBeNull();
+    expect(trigger.getAttribute("title")).toBe("owner@example.com");
+  });
+
+  test("세션을 읽는 사람은 탭마다 콘솔 스트림 하나를 연다", async () => {
+    const { api, history } = renderAt("/", meOk);
+    await screen.findByRole("button", { name: /^Owner/ });
+    await waitFor(() =>
+      expect(callsTo(api.calls, "/v1/console/stream").length).toBe(1),
+    );
     expect(
-      within(trigger).getByText("owner@example.com").getAttribute("title"),
-    ).toBe("owner@example.com");
+      callsTo(api.calls, "/v1/console/stream")[0]?.headers.get("accept"),
+    ).toBe("text/event-stream");
+    // The unrouted stream ends on its 404 and is not asked again, so any
+    // second call is a second mount, on this screen or the next.
+    history.push("/sessions");
+    await waitFor(() =>
+      expect(callsTo(api.calls, "/v1/sessions/counts").length).toBeGreaterThan(
+        0,
+      ),
+    );
+    expect(callsTo(api.calls, "/v1/console/stream").length).toBe(1);
+  });
+
+  test("콘솔 스트림이 401로 끝나면 다른 읽기를 기다리지 않고 로그인 화면으로 가고, 다시 로그인하면 스트림을 다시 연다", async () => {
+    let signedIn = true;
+    const { api, history } = renderAt("/", {
+      ...meOk,
+      "GET /v1/auth/me": () => (signedIn ? json(200, me()) : signedOut()),
+      // The sign-in ends while the page is still showing the cached identity:
+      // nothing but the stream's own 401 sends it to the login.
+      "GET /v1/console/stream": () => {
+        if (callsTo(api.calls, "/v1/console/stream").length > 1)
+          return apiError(404, "NOT_FOUND", "refused");
+        signedIn = false;
+        return signedOut();
+      },
+      "POST /v1/auth/login": () => {
+        signedIn = true;
+        return json(200, {
+          user_id: me().user?.id,
+          workspace_id: me().workspace?.id,
+          role: "admin",
+          scopes: me().scopes,
+          expires_at: "2026-10-12T00:00:00.000Z",
+        });
+      },
+    });
+    const streams = () => callsTo(api.calls, "/v1/console/stream").length;
+    await waitFor(() => expect(history.location.pathname).toBe("/login"));
+    expect(streams()).toBe(1);
+    const user = await setupUser();
+    await user.type(
+      await screen.findByLabelText("이메일"),
+      "owner@example.com",
+    );
+    await user.type(screen.getByLabelText("비밀번호"), "long enough to pass");
+    await user.click(screen.getByRole("button", { name: "로그인" }));
+    await screen.findByRole("heading", { name: "홈" });
+    await waitFor(() => expect(streams()).toBe(2));
+  });
+
+  test.each([
+    [403, "FORBIDDEN"],
+    [404, "NOT_FOUND"],
+  ] as const)(
+    "콘솔 스트림이 %d로 끝나도 로그아웃하지 않고, 다시 로그인하면 스트림을 다시 연다",
+    async (status, code) => {
+      let signedIn = true;
+      const { api, services, history } = renderAt("/", {
+        ...meOk,
+        "GET /v1/auth/me": () => (signedIn ? json(200, me()) : signedOut()),
+        "GET /v1/console/stream": () => apiError(status, code, "refused"),
+        "POST /v1/auth/login": () => {
+          signedIn = true;
+          return json(200, {
+            user_id: me().user?.id,
+            workspace_id: me().workspace?.id,
+            role: "admin",
+            scopes: me().scopes,
+            expires_at: "2026-10-12T00:00:00.000Z",
+          });
+        },
+      });
+      const streams = () => callsTo(api.calls, "/v1/console/stream").length;
+      // The login page sends a still-valid identity back home, so a sign-out
+      // is told by the call itself.
+      let signOuts = 0;
+      const signOut = services.onUnauthorized;
+      services.onUnauthorized = () => {
+        signOuts += 1;
+        signOut();
+      };
+      await screen.findByRole("heading", { name: "홈" });
+      await waitFor(() => expect(streams()).toBe(1));
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      expect(signOuts).toBe(0);
+      expect(history.location.pathname).toBe("/");
+      signedIn = false;
+      await services.queryClient.refetchQueries({ queryKey: ["me"] });
+      const user = await setupUser();
+      await user.type(
+        await screen.findByLabelText("이메일"),
+        "owner@example.com",
+      );
+      await user.type(screen.getByLabelText("비밀번호"), "long enough to pass");
+      await user.click(screen.getByRole("button", { name: "로그인" }));
+      await screen.findByRole("heading", { name: "홈" });
+      await waitFor(() => expect(streams()).toBe(2));
+    },
+  );
+
+  test("세션을 읽지 못하는 사람은 콘솔 스트림을 열지 않는다", async () => {
+    const { api } = renderAt("/", {
+      ...meOk,
+      "GET /v1/auth/me": () => json(200, me([])),
+    });
+    await screen.findByRole("button", { name: /^Owner/ });
+    // The home reads have gone out by now; a stream would have gone with them.
+    await waitFor(() =>
+      expect(callsTo(api.calls, "/v1/my-teams").length).toBeGreaterThan(0),
+    );
+    expect(callsTo(api.calls, "/v1/console/stream")).toEqual([]);
   });
 
   test("본문 건너뛰기 링크가 처음 Tab에 잡힌다", async () => {

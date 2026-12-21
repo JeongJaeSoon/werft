@@ -3,13 +3,21 @@ import {
   type SessionDetail as SessionDetailData,
   TURN_WORKER_GONE_REASON,
 } from "@werft-ai/contracts";
-import { Badge, Button, cn, formatDuration, Text } from "@werft-ai/ui";
-import { ChevronDown, Clock, ListChecks, Wrench } from "lucide-react";
-import { type ReactNode, useId, useState } from "react";
+import {
+  Button,
+  cn,
+  formatDuration,
+  type StatusDotStatus,
+  StatusText,
+  Text,
+} from "@werft-ai/ui";
+import { Clock, ListChecks, Wrench } from "lucide-react";
+import { type ReactNode, useId } from "react";
 import type { ModuleMessageKey } from "../messages/index.ts";
 import { useWerft } from "../provider.tsx";
 import { useAgentOpenable } from "../sessions.ts";
 import {
+  cutOffReasonWords,
   type SessionStep,
   type SessionStepState,
   type SessionSteps,
@@ -31,118 +39,84 @@ const STATE_LABEL: Record<SessionStepState, ModuleMessageKey> = {
   unknown: "session.steps.state.unknown",
 };
 
-const STATE_TONE: Record<
-  SessionStepState,
-  "gray" | "blue" | "amber" | "green" | "red"
-> = {
-  queued: "gray",
-  running: "blue",
-  approval: "amber",
-  answer: "amber",
-  done: "green",
-  failed: "red",
-  cut_off: "red",
-  stopped: "gray",
-  went_on: "gray",
-  unknown: "gray",
+/** A step's state as the dot beside its name. */
+const STATE_DOT: Record<SessionStepState, StatusDotStatus> = {
+  queued: "idle",
+  running: "run",
+  approval: "wait",
+  answer: "wait",
+  done: "done",
+  failed: "failed",
+  cut_off: "failed",
+  stopped: "idle",
+  went_on: "idle",
+  unknown: "idle",
 };
 
-/** What a closed list must still say, the waits first. */
-const HEAD_STATES = ["approval", "answer", "running"] as const;
-
-/** The step whose tool calls the head counts: the focused one, else the last. */
+/** The step whose tool calls the line counts: the focused one, else the last. */
 function headStep(steps: SessionSteps): SessionStep | undefined {
   return steps.steps[steps.focus ?? steps.steps.length - 1];
 }
+
+const FIGURE = "inline-flex items-center gap-1 whitespace-nowrap tabular-nums";
+const FIGURE_ICON = "size-3.5 shrink-0";
 
 export interface SessionProgressProps {
   readonly session: SessionDetailData;
   /** Undefined until the turns are read: the line then leaves steps out. */
   readonly steps: SessionSteps | undefined;
   readonly now: number;
-  /** The step list's id and whether it shows, for the toggle. */
-  readonly listId: string;
-  readonly listOpen: boolean;
-  readonly onListToggle: () => void;
   /** The session's cost and tokens, drawn after the line's own figures. */
   readonly usage?: ReactNode;
+  /** Drawn last, such as the mark of a paused live stream. */
+  readonly after?: ReactNode;
 }
 
 /**
- * The head's progress line: which step of how many, the tool calls of that
- * step, the time the turns have run and what they cost. The step count opens
- * and closes the step list; while closed, the line also says whether steps run
- * or wait for an answer, and why the session is blocked.
+ * The band over the conversation: which step of how many, the tool calls of
+ * that step, the time the turns have run and what they cost, then why the
+ * session is blocked. The steps themselves are in the activity tab.
  */
 export function SessionProgress({
   session,
   steps,
   now,
-  listId,
-  listOpen,
-  onListToggle,
   usage,
+  after,
 }: SessionProgressProps) {
   const { t, locale } = useBlockText();
   const step = steps ? headStep(steps) : undefined;
-  // Open, the list says this itself.
-  const closed = !listOpen && steps && steps.steps.length > 0 ? steps : null;
-  const blocked = closed ? blockedReason(t, session.attention) : null;
+  const blocked =
+    steps && steps.steps.length > 0
+      ? blockedReason(t, session.attention)
+      : null;
   const duration = steps
     ? formatDuration(sessionTime(session, steps, now), locale)
     : null;
   return (
     <div
       data-slot="session-progress"
-      className="flex min-w-0 flex-wrap items-center gap-x-[var(--werft-space-4)] gap-y-[var(--werft-space-1)] text-caption text-muted-foreground"
+      className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1 rounded-control bg-surface-sunken px-3 py-2 text-caption text-muted-foreground"
     >
       {steps && steps.steps.length > 0 ? (
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          className="text-caption text-foreground"
-          aria-expanded={listOpen}
-          aria-controls={listId}
-          onClick={onListToggle}
-        >
+        <span className={FIGURE}>
           <ListChecks
-            className="size-[var(--werft-leading-caption)]"
+            className={FIGURE_ICON}
             strokeWidth={1.5}
             aria-hidden="true"
           />
-          <span className="tabular-nums">
-            {steps.focus === null
-              ? t("session.steps.count", { total: steps.steps.length })
-              : t("session.steps.progress", {
-                  current: steps.focus + 1,
-                  total: steps.steps.length,
-                })}
-          </span>
-          <span className="sr-only">, {t("session.steps.toggle")}</span>
-          <ChevronDown
-            className={cn(
-              "size-[var(--werft-leading-caption)] motion-safe:transition-transform",
-              listOpen && "rotate-180",
-            )}
-            strokeWidth={1.5}
-            aria-hidden="true"
-          />
-        </Button>
+          {steps.focus === null
+            ? t("session.steps.count", { total: steps.steps.length })
+            : t("session.steps.progress", {
+                current: steps.focus + 1,
+                total: steps.steps.length,
+              })}
+        </span>
       ) : null}
-      {closed
-        ? HEAD_STATES.filter((state) =>
-            closed.steps.some((each) => each.state === state),
-          ).map((state) => (
-            <Badge key={state} variant={STATE_TONE[state]}>
-              {t(STATE_LABEL[state])}
-            </Badge>
-          ))
-        : null}
       {step && step.toolCalls > 0 ? (
-        <span className="inline-flex items-center gap-[var(--werft-space-1)] tabular-nums">
+        <span className={FIGURE}>
           <Wrench
-            className="size-[var(--werft-leading-caption)] shrink-0"
+            className={FIGURE_ICON}
             strokeWidth={1.5}
             aria-hidden="true"
           />
@@ -155,23 +129,20 @@ export function SessionProgress({
         </span>
       ) : null}
       {duration ? (
-        <span className="inline-flex items-center gap-[var(--werft-space-1)] tabular-nums">
-          <Clock
-            className="size-[var(--werft-leading-caption)] shrink-0"
-            strokeWidth={1.5}
-            aria-hidden="true"
-          />
+        <span className={FIGURE}>
+          <Clock className={FIGURE_ICON} strokeWidth={1.5} aria-hidden="true" />
           {t("session.progress.time", { duration })}
         </span>
       ) : null}
       {usage}
+      {after}
       {blocked ? (
         <div className="w-full">
           <BlockedNote
             blocked={blocked}
             agent={session.agent}
             // With no step to sit in, the reason says what it holds up.
-            {...(closed?.focus === null
+            {...(steps?.focus === null
               ? { lead: t("session.steps.blocked") }
               : {})}
           />
@@ -272,8 +243,6 @@ export function blockedReason(
       return attention.reason === "transcript_near_limit"
         ? null
         : { text: t("session.blocked.transcriptLimit"), agent: false };
-    case "VARIABLE_REFUSED":
-      return { text: t("session.blocked.variableRefused"), agent: true };
     case "SOURCE_DELETED":
       return { text: t("session.blocked.sourceDeleted"), agent: false };
     default:
@@ -322,22 +291,20 @@ function BlockedNote({
 }
 
 export interface SessionStepListProps {
-  readonly id: string;
-  readonly open: boolean;
   readonly session: SessionDetailData;
   readonly steps: SessionSteps;
   readonly now: number;
-  /** The fix for a step a lost worker cut off, drawn in its place. */
+  /** The fix for a step a lost worker cut off, drawn under its row. */
   readonly cutOffAction?: (step: SessionStep) => ReactNode;
 }
 
 /**
- * The session's turns as numbered steps. Only the step the session is on
- * shows its detail at first; any step opens and closes by its row.
+ * The session's turns as numbered steps, a row each, none folded: an ended
+ * turn's context and where its time went, and what a step still needs from
+ * someone (a cut-off turn to go on with, why the next one cannot start) stand
+ * under its row. Tool calls unfold in the conversation only.
  */
 export function SessionStepList({
-  id,
-  open,
   session,
   steps,
   now,
@@ -345,60 +312,40 @@ export function SessionStepList({
 }: SessionStepListProps) {
   const { t } = useBlockText();
   const titleId = useId();
-  const [toggled, setToggled] = useState<Readonly<Record<string, boolean>>>({});
   const blocked = blockedReason(t, session.attention);
   return (
     <section
-      id={id}
-      hidden={!open}
       aria-labelledby={titleId}
       data-slot="session-steps"
-      className="min-w-0 rounded-card border bg-card"
+      className="flex min-w-0 flex-col"
     >
-      <h2 id={titleId} className="sr-only">
+      <h2 id={titleId} className="m-0 mt-1 mb-1 font-medium text-control">
         {t("session.steps.title")}
       </h2>
       {steps.steps.length === 0 ? (
-        <Text
-          variant="meta"
-          className="m-0 px-[var(--werft-space-3)] py-[var(--werft-space-2)]"
-        >
+        <Text variant="meta" className="m-0 py-2">
           {t("session.steps.empty")}
         </Text>
       ) : (
-        // A long session scrolls inside its box; the keyboard needs a stop.
-        <div
-          {...{ role: "group", tabIndex: 0, "aria-labelledby": titleId }}
-          className="max-h-[40dvh] overflow-y-auto rounded-card p-[var(--werft-space-1)]"
-        >
-          <ol className="m-0 flex list-none flex-col p-0">
-            {steps.steps.map((step, index) => {
-              const focused = index === steps.focus;
-              const expanded = toggled[step.turn.turn_id] ?? focused;
-              return (
-                <StepRow
-                  key={step.turn.turn_id}
-                  step={step}
-                  now={now}
-                  current={focused && steps.current}
-                  expanded={expanded}
-                  onToggle={() =>
-                    setToggled((was) => ({
-                      ...was,
-                      [step.turn.turn_id]: !expanded,
-                    }))
-                  }
-                  blocked={focused ? blocked : null}
-                  agent={session.agent}
-                  cutOffAction={cutOffAction}
-                />
-              );
-            })}
-          </ol>
-        </div>
+        <ol className="m-0 flex list-none flex-col p-0">
+          {steps.steps.map((step, index) => {
+            const focused = index === steps.focus;
+            return (
+              <StepRow
+                key={step.turn.turn_id}
+                step={step}
+                now={now}
+                current={focused && steps.current}
+                blocked={focused ? blocked : null}
+                agent={session.agent}
+                cutOffAction={cutOffAction}
+              />
+            );
+          })}
+        </ol>
       )}
       {steps.focus === null && blocked ? (
-        <div className="border-t px-[var(--werft-space-3)] py-[var(--werft-space-2)]">
+        <div className="pt-2">
           <BlockedNote
             blocked={blocked}
             agent={session.agent}
@@ -414,8 +361,6 @@ function StepRow({
   step,
   now,
   current,
-  expanded,
-  onToggle,
   blocked,
   agent,
   cutOffAction,
@@ -423,14 +368,11 @@ function StepRow({
   readonly step: SessionStep;
   readonly now: number;
   readonly current: boolean;
-  readonly expanded: boolean;
-  readonly onToggle: () => void;
   readonly blocked: Blocked | null;
   readonly agent: SessionDetailData["agent"];
   readonly cutOffAction: SessionStepListProps["cutOffAction"];
 }) {
   const { t, locale } = useBlockText();
-  const panelId = useId();
   const { turn, state } = step;
   const message =
     turn.source_deleted_at || turn.message === ""
@@ -438,146 +380,64 @@ function StepRow({
       : turn.message;
   const started = turn.started_at ? Date.parse(turn.started_at) : null;
   const ended = turn.ended_at ? Date.parse(turn.ended_at) : null;
-  // A turn the session no longer runs has an end the turns read lacks; an
-  // ended turn's recorded parts say its time below, to the second.
+  // A turn the session no longer runs has an end the turns read lacks.
   const time =
-    started === null ||
-    (ended === null && state === "unknown") ||
-    (ended !== null && turn.timing?.total_ms != null)
+    started === null || (ended === null && state === "unknown")
       ? null
-      : ended === null
-        ? t("session.steps.since", {
-            duration: formatDuration(Math.max(0, now - started), locale) ?? "",
-          })
-        : t("session.steps.took", {
-            duration:
-              formatDuration(Math.max(0, ended - started), locale) ?? "",
-          });
-  const approvals = step.requests.flatMap((request) =>
-    request.kind === "permission" ? [request] : [],
-  );
-  const questions = step.requests.reduce(
-    (sum, request) =>
-      request.kind === "question" ? sum + request.questions.length : sum,
-    0,
-  );
-  const waiting = state === "approval" || state === "answer";
+      : formatDuration(Math.max(0, (ended ?? now) - started), locale);
   const workerGone = turn.terminal_reason === TURN_WORKER_GONE_REASON;
+  // An ended turn's size and time stay in view, unfolded; one that recorded
+  // neither adds no line.
+  const figures =
+    turn.ended_at !== null && (turn.context != null || turn.timing != null);
+  const under = figures || state === "cut_off" || blocked !== null;
   return (
     <li
       aria-current={current ? "step" : undefined}
       data-state={state}
-      className="flex min-w-0 flex-col"
+      className="flex min-h-[var(--werft-row-min-height)] min-w-0 flex-col justify-center border-b py-2.5 last:border-b-0"
     >
-      <Button
-        type="button"
-        variant="ghost"
-        aria-expanded={expanded}
-        aria-controls={panelId}
-        onClick={onToggle}
-        // The primitive's focus ring and hover, on a row as tall as its text.
-        className="h-auto min-h-[var(--werft-control-height)] w-full min-w-0 justify-start gap-[var(--werft-space-3)] whitespace-normal px-[var(--werft-space-2)] py-[var(--werft-space-1)] text-left font-normal text-body text-foreground"
-      >
-        <span
-          aria-hidden="true"
-          className={cn(
-            "grid size-[var(--werft-size-icon-tile)] flex-none place-content-center rounded-[var(--werft-radius-pill)] border font-medium text-caption tabular-nums",
-            current
-              ? "border-(color:--werft-tone-progress-border) bg-(color:--werft-tone-progress-bg) text-(color:--werft-tone-progress-fg)"
-              : waiting
-                ? "border-(color:--werft-tone-caution-border) border-dashed text-(color:--werft-tone-caution-fg)"
-                : "border-border-strong text-muted-foreground",
-          )}
-        >
-          {step.number}
-        </span>
+      <div className="flex min-h-6 min-w-0 items-center gap-3 text-control">
         <span className="sr-only">
           {t("session.steps.step", { number: step.number })}:{" "}
         </span>
-        <span className="min-w-0 flex-1 truncate">{message}</span>
-        <span className="sr-only">, </span>
-        <Badge variant={STATE_TONE[state]}>{t(STATE_LABEL[state])}</Badge>
-        {current ? (
-          <span className="sr-only">, {t("session.steps.now")}</span>
+        <span
+          className={cn("min-w-0 flex-1 truncate", current && "font-medium")}
+          title={message}
+        >
+          {message}
+        </span>
+        <StatusText status={STATE_DOT[state]} className="text-caption">
+          {t(STATE_LABEL[state])}
+        </StatusText>
+        {time ? (
+          <span className="whitespace-nowrap text-caption text-muted-foreground tabular-nums">
+            {time}
+          </span>
         ) : null}
-        <ChevronDown
-          className={cn(
-            "size-[var(--werft-leading-caption)] shrink-0 text-muted-foreground motion-safe:transition-transform",
-            expanded && "rotate-180",
-          )}
-          strokeWidth={1.5}
-          aria-hidden="true"
-        />
-      </Button>
-      <div
-        id={panelId}
-        hidden={!expanded}
-        className={cn(
-          "flex min-w-0 flex-col gap-[var(--werft-space-1)] pr-[var(--werft-space-2)] pb-[var(--werft-space-2)] pl-[calc(var(--werft-size-icon-tile)+var(--werft-space-3)+var(--werft-space-2))]",
-          // A host without Tailwind's preflight would let flex beat hidden.
-          !expanded && "hidden",
-        )}
-      >
-        {time || step.toolCalls > 0 ? (
-          <Text variant="meta" className="m-0 tabular-nums">
-            {[
-              time,
-              step.toolCalls > 0
-                ? t(
-                    step.toolCallsPartial
-                      ? "session.steps.toolsAtLeast"
-                      : "session.steps.tools",
-                    { count: step.toolCalls },
-                  )
-                : null,
-            ]
-              .filter((part) => part !== null)
-              .join(" · ")}
-          </Text>
-        ) : null}
-        <TurnFigures turn={turn} />
-        {approvals.map((request) => (
-          <Text
-            key={request.request_id}
-            variant="meta"
-            // An MCP tool's name can be one long unbroken word.
-            className="m-0 text-(color:--werft-tone-caution-fg) [overflow-wrap:anywhere]"
-          >
-            {t("session.steps.approvalOf", { tool: request.tool })}
-          </Text>
-        ))}
-        {questions > 0 ? (
-          <Text
-            variant="meta"
-            className="m-0 text-(color:--werft-tone-caution-fg)"
-          >
-            {t("session.steps.questions", { count: questions })}
-          </Text>
-        ) : null}
-        {waiting ? (
-          <Text variant="meta" className="m-0">
-            {t("session.steps.waitingHint")}
-          </Text>
-        ) : null}
-        {state === "cut_off" ? (
-          <div className="flex min-w-0 flex-col items-start gap-[var(--werft-space-1)]">
-            <Text variant="meta" className="m-0 text-destructive">
-              {t(
-                workerGone
-                  ? "session.event.workerGone"
-                  : "session.steps.cutOff",
-              )}
-            </Text>
-            {cutOffAction?.(step)}
-            {workerGone ? (
-              <Text variant="meta" className="m-0">
-                {t("session.event.workerGoneNote")}
-              </Text>
-            ) : null}
-          </div>
-        ) : null}
-        {blocked ? <BlockedNote blocked={blocked} agent={agent} /> : null}
       </div>
+      {under ? (
+        <div className="flex min-w-0 flex-col gap-1 pt-1">
+          {figures ? <TurnFigures turn={turn} /> : null}
+          {state === "cut_off" ? (
+            <div className="flex min-w-0 flex-col items-start gap-1">
+              <Text variant="meta" className="m-0 text-destructive">
+                {t(
+                  cutOffReasonWords(turn.terminal_reason) ??
+                    "session.steps.cutOff",
+                )}
+              </Text>
+              {cutOffAction?.(step)}
+              {workerGone ? (
+                <Text variant="meta" className="m-0">
+                  {t("session.event.workerGoneNote")}
+                </Text>
+              ) : null}
+            </div>
+          ) : null}
+          {blocked ? <BlockedNote blocked={blocked} agent={agent} /> : null}
+        </div>
+      ) : null}
     </li>
   );
 }

@@ -56,7 +56,10 @@ export interface EventStreamHandle {
   activeStreams(): number;
 }
 
-function sleep(ms: number, signal: AbortSignal): Promise<"tick" | "aborted"> {
+export function sleep(
+  ms: number,
+  signal: AbortSignal,
+): Promise<"tick" | "aborted"> {
   if (signal.aborted) return Promise.resolve("aborted");
   return new Promise((resolve) => {
     const timer = setTimeout(() => {
@@ -209,13 +212,20 @@ export function registerEventRoutes(
     const after = requireLastEventId(context.req.header("Last-Event-ID"));
     // Blocked or unread, it is the error hook's retryable 503.
     const batchMaxBytes = await replayBatchBytes();
-    const read = (cursor: string | undefined) =>
+    // The stream is one request: the first read's allow is its one decision
+    // row, and a read after it leaves a row only when it is refused.
+    const read = (cursor: string | undefined, again = false) =>
       mapped(() =>
-        service.readEvents(actor, sessionId, {
-          ...(cursor === undefined ? {} : { after: cursor }),
-          limit: batchSize,
-          maxBytes: batchMaxBytes,
-        }),
+        service.readEvents(
+          actor,
+          sessionId,
+          {
+            ...(cursor === undefined ? {} : { after: cursor }),
+            limit: batchSize,
+            maxBytes: batchMaxBytes,
+          },
+          again,
+        ),
       );
     // A waiter is armed before every read, this first one included, so a
     // NOTIFY that lands between the read and the decision to wait is not
@@ -491,7 +501,7 @@ export function registerEventRoutes(
           const placed = await replays.take(closed.signal);
           if (placed === null) break;
           givePlace = placed;
-          page = await read(cursor);
+          page = await read(cursor, true);
         }
         page = undefined;
         givePlace();

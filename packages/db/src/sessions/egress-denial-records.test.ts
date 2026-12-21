@@ -8,17 +8,14 @@ import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { egressDenials, sessions, turns, workspaces } from "../schema.ts";
 import { sessionPinColumns } from "../testing/spec-pins.ts";
-import {
-  createPostgresEgressDenialRead,
-  expireEgressDenials,
-} from "./egress-denials.ts";
+import { createPostgresEgressDenialRead } from "./egress-denials.ts";
 
 let client: PGlite;
 let db: Database;
 
 beforeEach(async () => {
   client = await migratedPGlite();
-  // Only the rows the reads and the retention touch; their foreign keys are
+  // Only the rows the reads touch; their foreign keys are
   // not under test.
   await client.exec("SET session_replication_role = replica");
   db = drizzle(client, { schema }) as unknown as Database;
@@ -51,25 +48,6 @@ async function sessionIn(settings: Record<string, unknown> | null) {
     ...sessionPinColumns(),
   });
   return sessionId;
-}
-
-async function refusedDaysAgo(sessionId: string, host: string, days: number) {
-  await db.insert(egressDenials).values({
-    id: randomUUID(),
-    sessionId,
-    attemptId: `att-${sessionId}`,
-    turnId: null,
-    host,
-    port: 443,
-    createdAt: new Date(Date.now() - days * 86_400_000),
-  });
-}
-
-async function hostsLeft(): Promise<string[]> {
-  const rows = await db
-    .select({ host: egressDenials.host })
-    .from(egressDenials);
-  return rows.map((row) => row.host).sort();
 }
 
 describe("a session's refused destinations, page by page", () => {
@@ -127,6 +105,8 @@ describe("a session's refused destinations, page by page", () => {
       host: "a.example",
       port: 443,
       created_at: "2026-12-08T00:00:00.000Z",
+      // A row from before the reason: off the lists.
+      reason: "not_listed",
     });
     expect(whole.items[4]?.turn_id).toBe("2");
     expect(
@@ -157,62 +137,5 @@ describe("a session's refused destinations, page by page", () => {
         limit: 50,
       }),
     ).rejects.toThrow(InvalidCursorError);
-  });
-});
-
-describe("expireEgressDenials", () => {
-  test("deletes refusals past the default audit retention and keeps the rest", async () => {
-    const sessionId = await sessionIn({});
-    await refusedDaysAgo(sessionId, "old.example", 91);
-    await refusedDaysAgo(sessionId, "young.example", 89);
-
-    expect(await expireEgressDenials(db, { limit: 100, dryRun: true })).toBe(1);
-    expect(await hostsLeft()).toEqual(["old.example", "young.example"]);
-
-    expect(await expireEgressDenials(db, { limit: 100, dryRun: false })).toBe(
-      1,
-    );
-    expect(await hostsLeft()).toEqual(["young.example"]);
-  });
-
-  test("follows the workspace's audit retention, never below 30 days", async () => {
-    const short = await sessionIn({ audit_retention_days: 40 });
-    const tooShort = await sessionIn({ audit_retention_days: 5 });
-    const long = await sessionIn({ audit_retention_days: 365 });
-    await refusedDaysAgo(short, "short-41.example", 41);
-    await refusedDaysAgo(short, "short-39.example", 39);
-    await refusedDaysAgo(tooShort, "floor-31.example", 31);
-    await refusedDaysAgo(tooShort, "floor-29.example", 29);
-    await refusedDaysAgo(long, "long-200.example", 200);
-
-    expect(await expireEgressDenials(db, { limit: 100, dryRun: false })).toBe(
-      2,
-    );
-    expect(await hostsLeft()).toEqual([
-      "floor-29.example",
-      "long-200.example",
-      "short-39.example",
-    ]);
-  });
-
-  test("a session without a workspace keeps the default retention", async () => {
-    const sessionId = await sessionIn(null);
-    await refusedDaysAgo(sessionId, "old.example", 91);
-    await refusedDaysAgo(sessionId, "young.example", 60);
-
-    expect(await expireEgressDenials(db, { limit: 100, dryRun: false })).toBe(
-      1,
-    );
-    expect(await hostsLeft()).toEqual(["young.example"]);
-  });
-
-  test("deletes at most the batch, oldest first", async () => {
-    const sessionId = await sessionIn({});
-    await refusedDaysAgo(sessionId, "a.example", 300);
-    await refusedDaysAgo(sessionId, "b.example", 200);
-    await refusedDaysAgo(sessionId, "c.example", 100);
-
-    expect(await expireEgressDenials(db, { limit: 2, dryRun: false })).toBe(2);
-    expect(await hostsLeft()).toEqual(["c.example"]);
   });
 });

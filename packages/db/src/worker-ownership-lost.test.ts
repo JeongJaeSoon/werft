@@ -10,14 +10,16 @@ import {
 } from "@werft-ai/platform";
 import { testCaller } from "@werft-ai/testkit/callers";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
-import { asc, eq } from "drizzle-orm";
+import { asc, eq, ne, sql } from "drizzle-orm";
 import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
 import { fromDbNow } from "./db-clock.ts";
 import {
   createPostgresPendingRequests,
   createPostgresSchedulerStore,
   createPostgresSessionControl,
+  createSessionUnitOfWorkWithoutSurface as createPostgresSessionUnitOfWork,
   createPostgresTurnInterrupts,
+  createPostgresWorkerPendingStore,
   createPostgresWorkerUnitOfWork,
 } from "./index.ts";
 import * as schema from "./schema.ts";
@@ -25,6 +27,7 @@ import {
   attempts,
   events,
   executions,
+  installationConfig,
   pendingRequests,
   queueMessages,
   receipts,
@@ -35,10 +38,9 @@ import {
 } from "./schema.ts";
 import { contextGapAttention } from "./sessions/context-gap.ts";
 import { CUT_OFF_INPUT_LINE } from "./sessions/cut-off-input.ts";
+import { CUT_TURN_RETRY_SINCE_KEY } from "./sessions/cut-turn-retry-since.ts";
 import { revokeExecutionAtomic } from "./sessions/execution-revocation.ts";
 import { reconcileExpiredLeases } from "./sessions/lease-reconcile.ts";
-import { createPostgresWorkerPendingStore } from "./sessions/pending-control.ts";
-import { createPostgresSessionUnitOfWork } from "./sessions/postgres-unit-of-work.ts";
 import { SLACK_WAKE_CHANNEL } from "./slack-wake.ts";
 import { testWorkerGateway } from "./testing/gateway.ts";
 import { launchSession } from "./testing/launches.ts";
@@ -102,12 +104,30 @@ afterEach(async () => {
   await client.close();
 });
 
-/** A session whose first turn a claimed worker is running. */
-async function runningTurn() {
+/**
+ * A session whose first turn a claimed worker is running, and which has
+ * reached outside (an accepted call_mcp receipt): what it did may not be
+ * done twice, so a cut-off one is never run again by itself and these
+ * tests read the exit as it is for a person to go on from.
+ * cut-turn-retry.test.ts has the turns that left no trace.
+ */
+async function runningTurn({ trace = true } = {}) {
   const worker = await claimedSession(db, gateway, OWNER);
   const next = await gateway.nextInput(worker.principal, worker.scope);
   if (!next.input) throw new Error("no input delivered");
+  if (trace) await reachedOutside(worker.sessionId, next.input.turn_id);
   return { ...worker, attemptId: worker.scope.attempt_id };
+}
+
+/** A tool call of the running turn that went out, recorded before it did. */
+async function reachedOutside(sessionId: string, turnId: string) {
+  await db.insert(receipts).values({
+    id: crypto.randomUUID(),
+    ownerId: OWNER.ownerId,
+    operation: "call_mcp",
+    status: "accepted",
+    targetRef: { session_id: sessionId, turn_id: turnId },
+  });
 }
 
 /** Moves the lease's end on the database clock, which judges it. */
@@ -190,7 +210,8 @@ async function stateOf(sessionId: string) {
     .where(eq(workerLaunches.sessionId, sessionId));
   const receiptRows = await db
     .select({ status: receipts.status, error: receipts.error })
-    .from(receipts);
+    .from(receipts)
+    .where(ne(receipts.operation, "call_mcp"));
   const queued = await db
     .select({ turnId: queueMessages.turnId })
     .from(queueMessages)
@@ -555,6 +576,37 @@ describe("a lease that ran out with no word from the worker", () => {
   });
 });
 
+describe("a long lease given by an api that was leaving", () => {
+  // What is left of a lease on the database clock, from the long lease's full
+  // length down past its end: only the one that ran out is the sweep's.
+  test("model check: the sweep ends an attempt exactly when its lease_expires_at has passed", async () => {
+    const lefts = [75_000, 31_000, 1_000, -1_000];
+    const turns = [];
+    for (const left of lefts) {
+      const worker = await runningTurn();
+      await leaseEndsIn(worker.attemptId, left);
+      turns.push({ left, worker });
+    }
+
+    const swept = await reconcileExpiredLeases(db, {});
+    expect(swept.map((row) => row.attemptId).sort()).toEqual(
+      turns
+        .filter(({ left }) => left < 0)
+        .map(({ worker }) => worker.attemptId)
+        .sort(),
+    );
+    for (const { left, worker } of turns) {
+      const { attempt } = await stateOf(worker.sessionId);
+      if (left < 0) {
+        expect(attempt).toEqual({ state: "lost", endReason: "lease_expired" });
+      } else {
+        expect(attempt?.state).toBe("running");
+        expect(attempt?.endReason ?? null).toBeNull();
+      }
+    }
+  });
+});
+
 describe("a worker that went away with no word, where no person asked for the stop", () => {
   const scheduler = () =>
     createPostgresSchedulerStore(db, {
@@ -580,7 +632,8 @@ describe("a worker that went away with no word, where no person asked for the st
     });
     const [receipt] = await db
       .select({ status: receipts.status, error: receipts.error })
-      .from(receipts);
+      .from(receipts)
+      .where(ne(receipts.operation, "call_mcp"));
     expect(receipt).toEqual({
       status: "failed",
       error: {
@@ -678,6 +731,7 @@ describe("a worker that went away with no word, where no person asked for the st
     });
     const next = await gateway.nextInput(worker.principal, worker.scope);
     expect(next.input?.turn_id).toBe("2");
+    await reachedOutside(worker.sessionId, "2");
 
     await seenGone(worker.executionId);
 
@@ -973,6 +1027,7 @@ describe("a turn waiting on a person when its worker gives the lease up", () => 
     const worker = await claimedSession(db, parking, OWNER);
     const next = await parking.nextInput(worker.principal, worker.scope);
     if (!next.input) throw new Error("no input delivered");
+    await reachedOutside(worker.sessionId, next.input.turn_id);
     const scope = { ...worker.scope, turn_id: next.input.turn_id };
     const manifestRef = `sessions/${worker.sessionId}/checkpoints/0000000000/${scope.attempt_id}/${crypto.randomUUID().replaceAll("-", "")}/manifest.json`;
     const requestId = `req_${crypto.randomUUID()}`;
@@ -1130,7 +1185,13 @@ describe("a turn waiting on a person when its worker gives the lease up", () => 
 
 describe("the session after a lost turn", () => {
   test("input queued behind the lost turn is signalled, and the next worker gets it, never the lost turn", async () => {
-    const worker = await runningTurn();
+    // No trace, begun after the time the cut-turn-retry-since command wrote:
+    // the waiting input goes on from it, and nothing runs it again.
+    await db.insert(installationConfig).values({
+      key: CUT_TURN_RETRY_SINCE_KEY,
+      value: sql`to_jsonb(clock_timestamp() - interval '1 minute')`,
+    });
+    const worker = await runningTurn({ trace: false });
     await append(worker.sessionId, "second input");
     await leaseEndsIn(worker.attemptId, -1_000);
 
@@ -1222,6 +1283,7 @@ describe("the session after a lost turn", () => {
     });
     const next = await gateway.nextInput(worker.principal, worker.scope);
     expect(next.input?.turn_id).toBe("2");
+    await reachedOutside(worker.sessionId, "2");
 
     await seenGone(worker.executionId);
 

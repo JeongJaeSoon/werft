@@ -4,6 +4,8 @@ import {
   type Setting,
 } from "../limits/index.ts";
 import { fillSlots } from "./launch.ts";
+import { launchForPerson } from "./launch-order.ts";
+import { writeLaunchPlans } from "./launch-plans.ts";
 import {
   DEFAULT_DRAIN_DEADLINE_MS,
   DEFAULT_LAUNCH_FAILURE_LIMIT,
@@ -26,12 +28,49 @@ import type {
   ExecutionResources,
   LaunchIntent,
 } from "./ports/execution-backend.ts";
-import { parseExecutionResources } from "./ports/execution-backend.ts";
-import type { StoredLaunchIntent } from "./ports/scheduler-store.ts";
+import {
+  launchRuntimeOf,
+  parseExecutionResources,
+} from "./ports/execution-backend.ts";
+import type {
+  SchedulerPassRecord,
+  StoredLaunchIntent,
+} from "./ports/scheduler-store.ts";
 import { reconcileRows } from "./reconcile.ts";
 import { collectWorkspaces } from "./workspaces.ts";
 
 export * from "./options.ts";
+
+/** The pass time held to; one past it says so in a line of its own. */
+export const PASS_RAN_LONG_MS = 10_000;
+
+/**
+ * Whether the pass left work undone for a reason someone has to look at.
+ * The exit code, the pass totals and the summary line all read this, so the
+ * loop, the metrics and the log agree on which passes failed.
+ */
+export function passFailed(summary: SchedulerRunSummary): boolean {
+  return (
+    summary.failedLaunches.length > 0 ||
+    summary.imageUnresolved ||
+    summary.imagesRefused.length > 0 ||
+    summary.killFailed.length > 0 ||
+    // A network that could be neither removed nor repaired is a leaked
+    // address pool or a worker without egress; both need someone to look.
+    summary.networkScanFailed ||
+    summary.networksFailed.length > 0 ||
+    summary.orphansUnresolved.length > 0 ||
+    summary.planFailed ||
+    summary.reclaimFailed.length > 0 ||
+    summary.reconcileFailed.length > 0 ||
+    summary.settingsUnread ||
+    // A GC fault, not a GC judgement: `workspacesUnresolved` is deliberate
+    // and stays out of this, but a scan or a removal that threw means disk
+    // is being left behind for a reason nobody has looked at.
+    summary.workspaceScanFailed ||
+    summary.workspacesFailed.length > 0
+  );
+}
 
 /**
  * One scheduling pass. Each step is its own set of transactions so a crash
@@ -66,7 +105,10 @@ export async function runScheduler(
       throw new Error(`${name} must be a non-negative number`);
     }
   }
-  return underPassLock(
+  // Before the lock: a plan is written under its session's row lock, not the
+  // pass's, and a pass that finds the lock held still plans for the next.
+  const planning = await planBeforePass(options);
+  const summary = await underPassLock(
     options,
     () => options.slotLimit,
     (lock) =>
@@ -75,8 +117,40 @@ export async function runScheduler(
         options.stop === undefined
           ? lock
           : AbortSignal.any([lock, options.stop]),
+        planning,
       ),
   );
+  return summary.skipped ? { ...summary, ...planning } : summary;
+}
+
+type Planning = Pick<
+  SchedulerRunSummary,
+  "launchPlansHeld" | "launchPlansWritten" | "planFailed"
+>;
+
+/**
+ * Writes the launch plans of the sessions waiting for a worker. A failure
+ * does not stop the pass: it launches the sessions that already have a plan,
+ * and says so in its summary.
+ */
+async function planBeforePass(options: SchedulerOptions): Promise<Planning> {
+  try {
+    const planned = await writeLaunchPlans({
+      store: options.store,
+      installed: options.installedIsolation,
+      logger: options.logger,
+    });
+    return {
+      launchPlansHeld: planned.held,
+      launchPlansWritten: planned.written,
+      planFailed: planned.failed.length > 0,
+    };
+  } catch (error) {
+    options.logger.error("Launch plans not written", {
+      error: messageOf(error),
+    });
+    return { launchPlansHeld: [], launchPlansWritten: [], planFailed: true };
+  }
 }
 
 /**
@@ -166,6 +240,7 @@ function emptySummary(slotLimit: number): SchedulerRunSummary {
     activeBefore: 0,
     draining: [],
     drainsOverdue: [],
+    replacementsWaiting: [],
     failedLaunches: [],
     imageUnresolved: false,
     imagesRefused: [],
@@ -180,6 +255,8 @@ function emptySummary(slotLimit: number): SchedulerRunSummary {
     slotsReturnedForRoom: [],
     idleWorkersStopped: [],
     parksHastened: [],
+    seatHandoversAsked: [],
+    seatHandoversWithdrawn: [],
     yieldsRequested: [],
     yieldsWithdrawn: [],
     waitingForRoom: [],
@@ -187,6 +264,8 @@ function emptySummary(slotLimit: number): SchedulerRunSummary {
     launchesEngineDropped: [],
     launchesLimitsChanged: [],
     launchesAwaitingTakeover: [],
+    launchPlansHeld: [],
+    launchPlansWritten: [],
     orphansTerminated: [],
     orphansUnresolved: [],
     orphansStopping: [],
@@ -199,6 +278,7 @@ function emptySummary(slotLimit: number): SchedulerRunSummary {
     networksFailed: [],
     networksReclaimed: [],
     networksRepaired: [],
+    planFailed: false,
     reensured: [],
     replaced: [],
     replacementsExhausted: [],
@@ -208,6 +288,7 @@ function emptySummary(slotLimit: number): SchedulerRunSummary {
     terminatedObserved: [],
     terminationsOverdue: 0,
     workspaceScanFailed: false,
+    workspacesScanned: 0,
     workspacesFailed: [],
     workspacesReclaimed: [],
     workspacesUnresolved: [],
@@ -235,8 +316,23 @@ async function workerSettingOf<T>(
 async function pass(
   options: SchedulerOptions,
   lock: AbortSignal,
+  planning: Planning,
 ): Promise<SchedulerRunSummary> {
   const now = options.now ?? (() => new Date());
+  const startedAt = now().getTime();
+  let lapFrom = startedAt;
+  const lap = (): number => {
+    const at = now().getTime();
+    const ms = Math.max(0, at - lapFrom);
+    lapFrom = at;
+    return ms;
+  };
+  const phaseMs: SchedulerPassRecord["phaseMs"] = {
+    reconcile: 0,
+    make_room: 0,
+    fill: 0,
+    workspaces: 0,
+  };
   const { backend, logger, store } = options;
   const limits = await workerSettingOf(
     options.workerLimits,
@@ -262,6 +358,7 @@ async function pass(
     bootstrapCredentialState: () =>
       store.bootstrapCredentialState(refOf(stored)),
     executionId: stored.executionId,
+    forPerson: launchForPerson(stored.queueOwner),
     generation: stored.generation,
     // A launch reserved before the spec was stored runs on the host's
     // current settings, as every launch used to.
@@ -274,9 +371,10 @@ async function pass(
     launchSpec: storedSpecOf(stored),
     operationId: stored.operationId,
     resources: resourcesOf(stored),
+    runtime: launchRuntimeOf(stored),
     sessionId: stored.sessionId,
   });
-  const summary = emptySummary(options.slotLimit);
+  const summary = { ...emptySummary(options.slotLimit), ...planning };
   const ctx: PassContext = {
     backend,
     drainDeadlineMs: options.drainDeadlineMs ?? DEFAULT_DRAIN_DEADLINE_MS,
@@ -294,6 +392,7 @@ async function pass(
     summary,
     workerLimits: limits.value,
     workerLimitsUnread: limits.unread,
+    workerIdleSec: idle.value,
     workerIdleUnread: idle.unread,
   };
 
@@ -317,6 +416,7 @@ async function pass(
     // leak.
     await terminateOrphans(ctx);
     await reconcileNetworks(options, summary);
+    phaseMs.reconcile = lap();
 
     // 3. Fill free slots: reserve (commit) then ensure, never inside the
     // transaction. Limits that cannot be read stop only the launches; what
@@ -327,12 +427,13 @@ async function pass(
         setting: limits.unread ? limits.key : idle.key,
       });
     } else {
-      await fillSlots(ctx).catch((error: unknown) => {
+      phaseMs.make_room = await fillSlots(ctx).catch((error: unknown) => {
         if (!(error instanceof InstallationConfigUnavailableError)) throw error;
         summary.settingsUnread = true;
         logger.warn("Launches skipped: the session limits cannot be read", {
           setting: error.key,
         });
+        return 0;
       });
     }
   } finally {
@@ -342,10 +443,13 @@ async function pass(
   }
   // A rebuild that threw for the lock did so where no step saw it.
   if (ctx.starts.stopped) lock.throwIfAborted();
+  // Waiting on step 1's starts counts as filling, as the launches' own do.
+  phaseMs.fill = Math.max(0, lap() - phaseMs.make_room);
 
   // 4. Workspaces of sessions nothing will come back to are reclaimed. Last,
   // so a slow daemon listing never delays a launch.
   await collectWorkspaces(options, summary, lock);
+  phaseMs.workspaces = lap();
 
   summary.activeAfter = (
     await store.inspectDemand({ limit: 0 })
@@ -358,11 +462,44 @@ async function pass(
   } catch (error) {
     logger.warn("Queue sample not recorded", { error: messageOf(error) });
   }
-  logger.info("Scheduling pass completed", {
+  const durationMs = Math.max(0, now().getTime() - startedAt);
+  // A failure outranks `more`: the line it left matters less than the fault.
+  const outcome: SchedulerPassRecord["outcome"] = passFailed(summary)
+    ? "failed"
+    : summary.moreToLaunch
+      ? "more"
+      : "completed";
+  // Its own transaction too: a pass the totals miss is one the metrics do
+  // not count, not one that failed.
+  try {
+    await store.recordPass({
+      durationMs,
+      outcome,
+      launches: summary.launched.length,
+      reconciled: summary.activeBefore,
+      idleStops: summary.idleWorkersStopped.length,
+      workspacesScanned: summary.workspacesScanned,
+      phaseMs,
+    });
+  } catch (error) {
+    logger.warn("Pass totals not recorded", { error: messageOf(error) });
+  }
+  if (durationMs > PASS_RAN_LONG_MS) {
+    logger.warn("Scheduling pass ran long", {
+      duration_ms: durationMs,
+      phase_ms: phaseMs,
+    });
+  }
+  const log = outcome === "failed" ? logger.error : logger.info;
+  log.call(logger, "Scheduling pass completed", {
+    outcome,
     active_after: summary.activeAfter,
     active_before: summary.activeBefore,
+    duration_ms: durationMs,
+    phase_ms: phaseMs,
     draining_count: summary.draining.length,
     drain_overdue_count: summary.drainsOverdue.length,
+    replacement_waiting_count: summary.replacementsWaiting.length,
     failed_count: summary.failedLaunches.length,
     image_unresolved: summary.imageUnresolved,
     images_refused: summary.imagesRefused,
@@ -378,6 +515,8 @@ async function pass(
     slots_returned_for_room_count: summary.slotsReturnedForRoom.length,
     idle_workers_stopped_count: summary.idleWorkersStopped.length,
     parks_hastened_count: summary.parksHastened.length,
+    seat_handovers_asked_count: summary.seatHandoversAsked.length,
+    seat_handovers_withdrawn_count: summary.seatHandoversWithdrawn.length,
     yields_requested_count: summary.yieldsRequested.length,
     yields_withdrawn_count: summary.yieldsWithdrawn.length,
     waiting_for_room_count: summary.waitingForRoom.length,
@@ -385,6 +524,8 @@ async function pass(
     launch_engine_dropped_count: summary.launchesEngineDropped.length,
     launch_limits_changed_count: summary.launchesLimitsChanged.length,
     launch_awaiting_takeover_count: summary.launchesAwaitingTakeover.length,
+    launch_plans_held_count: summary.launchPlansHeld.length,
+    launch_plans_written_count: summary.launchPlansWritten.length,
     launched_count: summary.launched.length,
     more_to_launch: summary.moreToLaunch,
     network_failed_count: summary.networksFailed.length,
@@ -394,6 +535,7 @@ async function pass(
     orphan_count: summary.orphansTerminated.length,
     orphan_unresolved_count: summary.orphansUnresolved.length,
     orphan_stopping_count: summary.orphansStopping.length,
+    plan_failed: summary.planFailed,
     reclaim_failed_count: summary.reclaimFailed.length,
     reconcile_failed_count: summary.reconcileFailed.length,
     reensured_count: summary.reensured.length,
@@ -405,6 +547,7 @@ async function pass(
     workspace_failed_count: summary.workspacesFailed.length,
     workspace_reclaimed_count: summary.workspacesReclaimed.length,
     workspace_scan_failed: summary.workspaceScanFailed,
+    workspace_scanned_count: summary.workspacesScanned,
     workspace_unresolved_count: summary.workspacesUnresolved.length,
   });
   return summary;

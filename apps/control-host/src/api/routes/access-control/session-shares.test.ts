@@ -56,6 +56,7 @@ const DETAIL: SessionDetail = {
   created_by: null,
   channel: null,
   slack_permalink: null,
+  slack_channel: null,
   revision: 3,
   admission_state: "active",
   status: "running",
@@ -253,6 +254,25 @@ describe("POST /v1/sessions/{id}/audit-read", () => {
     expect(reached).toBe(false);
   });
 
+  test("a reason Postgres would not keep as sent is refused before the service", async () => {
+    let reached = false;
+    const api = app(
+      {},
+      {
+        auditRead: async () => {
+          reached = true;
+          throw new Error("unreachable");
+        },
+      },
+    );
+    for (const justification of ["a\u0000b", "a\ud800b"]) {
+      expect((await call(api, "POST", path, { justification })).status).toBe(
+        400,
+      );
+    }
+    expect(reached).toBe(false);
+  });
+
   test("a refusal keeps its reason code", async () => {
     const refused = await call(
       app({}, { auditRead: fails("FORBIDDEN") }),
@@ -369,6 +389,24 @@ describe("POST /v1/admin/sessions/{id}/terminate", () => {
         )
       ).status,
     ).toBe(413);
+  });
+
+  test("a reason Postgres would not keep as sent is refused before the service", async () => {
+    let reached = false;
+    const api = app(
+      {},
+      {
+        terminateSession: async () => {
+          reached = true;
+          throw new Error("unreachable");
+        },
+      },
+    );
+    for (const justification of ["a\u0000b", "a\ud800b"]) {
+      const body = { expected_revision: 3, justification };
+      expect((await call(api, "POST", path, body, key)).status).toBe(400);
+    }
+    expect(reached).toBe(false);
   });
 
   test("every refusal maps to its status", async () => {

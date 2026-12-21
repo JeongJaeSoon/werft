@@ -16,6 +16,8 @@ import {
   createPostgresSchedulerStore,
   createPostgresSessionControl,
   createPostgresSessionReader,
+  createSessionUnitOfWorkWithoutSurface as createPostgresSessionUnitOfWork,
+  createPostgresWorkerPendingStore,
 } from "./index.ts";
 import * as schema from "./schema.ts";
 import {
@@ -25,8 +27,6 @@ import {
   turns,
   unassignedSessions,
 } from "./schema.ts";
-import { createPostgresWorkerPendingStore } from "./sessions/pending-control.ts";
-import { createPostgresSessionUnitOfWork } from "./sessions/postgres-unit-of-work.ts";
 import {
   INCOMPATIBLE_CHECKPOINT_REASON,
   RESTORE_FAILURE_LIMIT,
@@ -35,6 +35,7 @@ import {
 import { testWorkerGateway, workerOf } from "./testing/gateway.ts";
 import {
   confirmExecutionGone,
+  planLaunchFor,
   TEST_QUEUE,
   waitingIds,
 } from "./testing/launches.ts";
@@ -112,7 +113,12 @@ integration("startup failures before ready on PostgreSQL", () => {
       sessionBudget: { costUsd: 1_000, tokens: null },
     });
 
-  const newSession = (name: string) => newPartitionedSession(db, name);
+  // Planned to launch: only a session with such a plan is in the line.
+  const newSession = async (name: string) => {
+    const session = await newPartitionedSession(db, name);
+    await planLaunchFor(db, session.sessionId);
+    return session;
+  };
 
   // The scheduler's own path: demand, reservation, nonce, claim.
   async function claimReserved(session: Session) {

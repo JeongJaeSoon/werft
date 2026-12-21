@@ -67,7 +67,7 @@ function user(role: WorkspaceRole, id: string): Principal {
 
 function key(
   scopes: readonly SessionScope[] = SESSION_SCOPE_VALUES,
-): Principal {
+): Extract<Principal, { kind: "api_key" }> {
   return {
     kind: "api_key",
     id: KEY,
@@ -166,6 +166,12 @@ const TABLE: [
   ["설정·비용 상한 변경", "workspace.manage", onWorkspace, "oxxxx"],
   ["멤버 초대·역할 변경", "member.manage", onWorkspace, "oxxxx"],
   ["Slack guest 사용 켜기·끄기", "workspace.manage", onWorkspace, "oxxxx"],
+  [
+    "개인 연결 결과 모두 검토 켜기·끄기",
+    "workspace.manage",
+    onWorkspace,
+    "oxxxx",
+  ],
   ["감사 보존 기간 변경", "audit_retention.manage", onWorkspace, "oxxxx"],
   // Figures summed over every admin, the personal keys included in the
   // refusal.
@@ -215,6 +221,15 @@ const TABLE: [
   ],
   ["에이전트 관리자 지정", "agent.admin.manage", onAgentA, "oxoxx"],
   ["에이전트 사용 범위 편집", "agent.usage.manage", onAgentA, "oxoxx"],
+  ["그 에이전트의 월 예산 읽기", "agent.budget_read", onAgentA, "oxoxx"],
+  [
+    "다른 에이전트의 월 예산 읽기 (에이전트 admin)",
+    "agent.budget_read",
+    { kind: "agent", id: AGENT_B },
+    "oxxxx",
+  ],
+  // Set by the workspace's managers alone, never by the agent's admins.
+  ["에이전트 월 예산 정하기", "agent.budget.manage", onAgentA, "oxxxx"],
   ["Slack 앱 설치·채널 설정", "binding.manage", onAgentA, "oxoxx"],
   // A private channel is that agent's admins' call alone: a workspace admin
   // who does not administer the agent is refused.
@@ -260,6 +275,19 @@ const TABLE: [
     { kind: "agent", id: AGENT_B },
     "oxxxx",
   ],
+  ["그 에이전트의 접속한 주소 읽기", "egress_access.read", onAgentA, "oxoxx"],
+  [
+    "모든 에이전트의 접속한 주소 읽기",
+    "egress_access.read",
+    onWorkspace,
+    "oxxxx",
+  ],
+  [
+    "다른 에이전트의 접속한 주소 (에이전트 admin)",
+    "egress_access.read",
+    { kind: "agent", id: AGENT_B },
+    "oxxxx",
+  ],
   [
     "그 에이전트에 적용되는 허용 주소 읽기",
     "egress_destination.read",
@@ -289,7 +317,7 @@ const TABLE: [
     "성과 구분·type·규칙·판정 설정 읽기",
     "workspace.read",
     onWorkspace,
-    "oooxo",
+    "oooxx",
   ],
   ["성과 규칙·판정 설정 관리", "achievement_rule.manage", onWorkspace, "oxxxx"],
   ["그 에이전트의 성과 확인·거절", "achievement.review", onAgentA, "oxoxx"],
@@ -370,6 +398,49 @@ describe("design 4.1 role table", () => {
         outcome: "deny",
         reason_code: "role",
       });
+    }
+  });
+
+  test("workspace.read is a person's alone: an operator key and a Slack installation get role", async () => {
+    const policy = createAuthorizationPolicy({
+      identity: {
+        reread: async (s) => ({ status: "ok", principal: s.principal }),
+      },
+      agents,
+    });
+    const operatorKey = callerFor(
+      { ...key(), workspace_id: null },
+      { kind: "api" },
+      "r",
+      { creatorId: null, kind: "operator" },
+    );
+    const installation = callerFor(
+      {
+        kind: "installation",
+        id: KEY,
+        owner_id: WORKSPACE,
+        workspace_id: WORKSPACE,
+        scopes: ["sessions:read"],
+      },
+      {
+        kind: "slack",
+        channel_kind: "public_channel",
+        slack_user_kind: "member",
+        agent_id: AGENT_A,
+      },
+      "r",
+    );
+    for (const caller of [operatorKey, installation]) {
+      expect(
+        authorizationDecisionSchema.parse(
+          await policy.authorize({
+            subject: caller.subject,
+            action: "workspace.read",
+            resource: { ...onWorkspace, owner_scope: WORKSPACE },
+            request_id: caller.requestId,
+          }),
+        ),
+      ).toMatchObject({ outcome: "deny", reason_code: "role" });
     }
   });
 
@@ -642,16 +713,16 @@ describe("reading an agent: who is inside it (agent-rbac (b))", () => {
     expect(await decide(TEAM_MEMBER, AGENT_A)).toBe("role");
   });
 
-  test("an allowed read is not recorded; a refused one is", async () => {
-    const recorded: string[] = [];
+  test("an allowed read is recorded as an ordinary allow; a refused one as a refusal", async () => {
+    const recorded: [string, boolean | undefined][] = [];
     const policy = createAuthorizationPolicy({
       identity: {
         reread: async (s) => ({ status: "ok", principal: s.principal }),
       },
       agents: inside,
       decisions: {
-        record: async ({ decision }) => {
-          recorded.push(decision.reason_code);
+        record: async ({ decision, ordinary }) => {
+          recorded.push([decision.reason_code, ordinary]);
         },
       },
     });
@@ -664,7 +735,10 @@ describe("reading an agent: who is inside it (agent-rbac (b))", () => {
         request_id: "r",
       });
     }
-    expect(recorded).toEqual(["not_found"]);
+    expect(recorded).toEqual([
+      ["ok", true],
+      ["not_found", false],
+    ]);
   });
 });
 

@@ -104,25 +104,43 @@ export function connectionNetworkCheck(
 }
 
 /**
+ * What a judgment on a beat holds: the host's network, `refused` when its
+ * addresses may never be reached (one of the installation's own, public and
+ * private mixed), and null before a judgment and while the last one could
+ * not tell (the installation's hosts untold, a name that did not resolve).
+ */
+export type JudgedNetwork = "public" | "private" | "refused" | null;
+
+/**
  * A wired host's network judged on a beat rather than on every grant (the
  * object store's, asked for on every checkpoint request): what the last
- * judgment said, null before one and while the last one could not tell. Its
- * grants are held by the proxy to that network's rules as it connects, so a
- * judgment gone stale refuses rather than opens.
+ * judgment said. Its grants are held by the proxy to that network's rules
+ * as it connects, so a judgment gone stale refuses rather than opens.
  */
 export function judgedOnBeat(
   endpoint: string,
   judge: (endpoint: string) => Promise<EndpointNetwork>,
-): { network: () => "public" | "private" | null; judge: () => Promise<void> } {
-  let network: "public" | "private" | null = null;
+): { network: () => JudgedNetwork; judge: () => Promise<void> } {
+  let network: JudgedNetwork = null;
   return {
     network: () => network,
     judge: async () => {
       const judged = await judge(endpoint).catch(() => null);
-      network = judged !== null && "network" in judged ? judged.network : null;
+      if (judged === null) network = null;
+      else if ("network" in judged) network = judged.network;
+      else
+        network = judged.problem === "address_not_allowed" ? "refused" : null;
     },
   };
 }
+
+/** How often the object store's host is judged again once it is judged. */
+const JUDGED_BEAT_MS = 30_000;
+/**
+ * And while it is not: its grants answer "ask again" until it is, so the
+ * wait after the installation's hosts can be told again is this long.
+ */
+export const UNJUDGED_BEAT_MS = 5_000;
 
 /**
  * The object store's own grant: its host judged on a beat, and left off the
@@ -135,18 +153,40 @@ export function objectStoreOnBeat(
     watch?: InstallationHostsWatch,
     options?: InstallationHostsExcept,
   ) => Promise<readonly string[] | null>,
+  clock: { now: () => number; every: (ms: number, run: () => void) => void } = {
+    now: () => performance.now(),
+    every: (ms, run) => void setInterval(run, ms).unref(),
+  },
+  lookup: Lookup = freshLookup,
 ): {
-  network: () => "public" | "private" | null;
+  hostPort: string;
+  network: () => JudgedNetwork;
   deny: () => Promise<readonly string[] | null>;
 } {
   const deny = (watch?: InstallationHostsWatch) => ask(watch, { except });
-  const at = judgedOnBeat(
-    endpoint ?? `https://${except}`,
-    connectionNetworkCheck(deny),
-  );
-  void at.judge();
-  setInterval(() => void at.judge(), 30_000).unref();
-  return { network: at.network, deny: () => deny() };
+  const judged = endpoint ?? `https://${except}`;
+  const at = judgedOnBeat(judged, connectionNetworkCheck(deny, lookup));
+  let last = clock.now();
+  let judging = false;
+  const judge = () => {
+    judging = true;
+    last = clock.now();
+    void at.judge().finally(() => {
+      judging = false;
+    });
+  };
+  judge();
+  clock.every(UNJUDGED_BEAT_MS, () => {
+    // One at a time: a slow lookup's answer must not land after a later one's.
+    if (judging) return;
+    const due = at.network() === null ? UNJUDGED_BEAT_MS : JUDGED_BEAT_MS;
+    if (clock.now() - last >= due) judge();
+  });
+  return {
+    hostPort: hostPortOf(new URL(judged)),
+    network: at.network,
+    deny: () => deny(),
+  };
 }
 
 /**
@@ -182,12 +222,21 @@ export function privateConnectionOutbound(
 }
 
 /**
+ * Whether a URL registered as private may be asked at all: http or https.
+ * Its addresses are judged by privateConnectionOutbound on every request.
+ */
+export function privateConnectionAllowsUrl(url: string): boolean {
+  const { protocol } = new URL(url);
+  return protocol === "https:" || protocol === "http:";
+}
+
+/**
  * Once at start: a connection from before the network column whose
  * host:port is on the operator's private allowlist, and whose name resolves
  * as a registered private endpoint may now, is kept as `private`. The
  * operator allowed it, so no one is asked again. One the rules for a
  * registered endpoint refuse (loopback, one of the installation's own
- * hosts) is left as it is, on the proxy's own lists, and named in the
+ * hosts) is left as it is, judged as a public one, and named in the
  * result for the operator to move. Ids only.
  */
 export async function carryOperatorPrivateConnections(deps: {
@@ -247,9 +296,9 @@ export async function carryOperatorPrivateMcpServers(deps: {
 /**
  * The same pass for repositories: one with no network yet whose git host's
  * host:port is on the operator's private allowlist, and whose name resolves
- * as a registered private endpoint's may now, is kept as `private`. The only
- * way a repository becomes private: registering one asks nothing of its
- * network. Ids only.
+ * as a registered private endpoint's may now, is kept as `private`. A
+ * repository the API's import adds is judged then; this is for rows from
+ * before that, and from the operator's CLI. Ids only.
  */
 export async function carryOperatorPrivateRepositories(deps: {
   rows: () => Promise<ReadonlyArray<{ id: string; url: string }>>;
@@ -319,7 +368,7 @@ export function carryOperatorPrivateOnStart(deps: {
         }
         if (left.length > 0) {
           logger.warn(
-            `${what} on the private allowlist may not be registered as private and stay on the proxy's lists; ${move}`,
+            `${what} on the private allowlist may not be registered as private and are judged as public ones; ${move}`,
             { [ids]: left },
           );
         }
@@ -412,8 +461,9 @@ async function carryListed<T>(
   const carried: string[] = [];
   const left: string[] = [];
   for (const row of rows) {
-    // Stopped is not a verdict either: what is not carried yet stays on the
-    // proxy's lists, as before, and the next start asks again.
+    // Stopped is not a verdict either: what is not carried yet stays
+    // without a network, judged as a public one, and the next start asks
+    // again.
     if (stopped()) break;
     const raw = urlOf(row);
     const url = raw === null ? null : URL.parse(raw);
