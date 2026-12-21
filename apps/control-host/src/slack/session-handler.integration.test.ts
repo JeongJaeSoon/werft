@@ -17215,6 +17215,11 @@ describe.each(ENGINES)("a bare mention of cut-off work on %s", (engine) => {
     const { fixture, view, sessionId } = await workEnded({
       status: "completed",
     });
+    // A turn that did not fail is not cut off, whatever reason its row names.
+    await db
+      .update(turns)
+      .set({ terminalReason: "worker_ownership_lost" })
+      .where(eq(turns.sessionId, sessionId));
     const updatesBefore = slack.updates.length;
     await deliver(fixture, bare("100.000200"));
     expect(await drain(view.handle)).toMatchObject({ failed: 0 });
