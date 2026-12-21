@@ -38,6 +38,7 @@ import {
   type GitHubWorkflowRun,
   type GitTreeEntry,
   type RegisteredGitHubConnection,
+  type RepoBundle,
   type RepoRef,
   repoKeyOf,
   type SessionCatalog,
@@ -220,12 +221,14 @@ export function createGitHubConnection(
   const cached = new Map<string, GitCredential>();
   const inFlight = new Map<string, Promise<GitCredential>>();
 
-  async function credential(
-    repo: RepoRef,
+  async function credentialFor(
+    repos: RepoBundle,
     permissions: GitHubPermissions,
     use: GitHubTokenUse,
   ): Promise<{ credential: GitCredential; fresh: boolean }> {
-    const key = `${repo.owner}/${repo.name}|${Object.entries(permissions)
+    const key = `${repos.map(repoKeyOf).sort().join("+")}|${Object.entries(
+      permissions,
+    )
       .sort(([a], [b]) => a.localeCompare(b))
       .map(([name, level]) => `${name}:${level}`)
       .join(",")}|${use}`;
@@ -241,7 +244,7 @@ export function createGitHubConnection(
     if (pending !== undefined) {
       return { credential: await pending, fresh: false };
     }
-    const issuing = issue(repo, permissions).finally(() =>
+    const issuing = issue(repos, permissions).finally(() =>
       inFlight.delete(key),
     );
     inFlight.set(key, issuing);
@@ -249,6 +252,12 @@ export function createGitHubConnection(
     cached.set(key, issued);
     return { credential: issued, fresh: credentials.kind === "app" };
   }
+
+  const credential: GitHubConnection["credential"] = (repo, permissions, use) =>
+    credentialFor([repo], permissions, use);
+  const sessionCredential: NonNullable<
+    GitHubConnection["sessionCredential"]
+  > = (repos, permissions) => credentialFor(repos, permissions, "session");
 
   const queues = new Map<string, Promise<unknown>>();
   function oneAtATime<T>(key: string, run: () => Promise<T>): Promise<T> {
@@ -777,6 +786,7 @@ export function createGitHubConnection(
     githubCom: apiBase === GITHUB_API_BASE,
     appId: credentials.appId,
     credential,
+    sessionCredential,
     quotaKey,
     installed: installedCheck(client, credentials),
     installedOn: installedOnCheck(client, credentials),
@@ -962,8 +972,9 @@ function issuer(
   credentials: GitHubCredentials,
   logger: Logger | undefined,
 ): {
+  /** One token for `repos`, all under the installation covering the first. */
   issue: (
-    repo: RepoRef,
+    repos: RepoBundle,
     permissions: GitHubPermissions,
   ) => Promise<GitCredential>;
   /** The App installation covering `repo`. */
@@ -992,9 +1003,10 @@ function issuer(
     return id;
   }
   const issue = async (
-    repo: RepoRef,
+    repos: RepoBundle,
     permissions: GitHubPermissions,
   ): Promise<GitCredential> => {
+    const [repo] = repos;
     try {
       const installationId = await installationOf(repo);
       // The library's own cache knows nothing of the refresh margin, so
@@ -1002,7 +1014,7 @@ function issuer(
       const { token, expiresAt } = await auth({
         type: "installation",
         installationId,
-        repositoryNames: [repo.name],
+        repositoryNames: repos.map(({ name }) => name),
         permissions,
         refresh: true,
       }).catch((error: unknown) => {

@@ -186,6 +186,31 @@ describe("a GitHub App connection", () => {
     expect(github.tokenRequests.length - before).toBe(4);
   });
 
+  test("a session token is cut to every repository of its bundle and no other", async () => {
+    await github.createRepository("acme", "outside", { "README.md": "out\n" });
+    const { connection } = appConnection();
+    const issue = connection.sessionCredential;
+    if (issue === undefined) throw new Error("no session credential");
+    const before = github.tokenRequests.length;
+    const { credential } = await issue(
+      [repo, { owner: "acme", name: "other" }],
+      READ,
+    );
+    expect(github.tokenRequests.slice(before)).toMatchObject([
+      { body: { repositories: ["app", "other"], permissions: READ } },
+    ]);
+    const authorization = basic(credential.username, credential.password);
+    expect(await clone(`${github.origin}/acme/app.git`, authorization)).toBe(
+      "hello\n",
+    );
+    expect(await clone(`${github.origin}/acme/other.git`, authorization)).toBe(
+      "no\n",
+    );
+    expect(
+      await clone(`${github.origin}/acme/outside.git`, authorization),
+    ).toBe(null);
+  });
+
   test("concurrent asks for the same token issue it once", async () => {
     const { connection } = appConnection();
     const before = github.tokenRequests.length;
