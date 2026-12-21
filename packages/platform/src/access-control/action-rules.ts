@@ -70,6 +70,7 @@ const ACTION_RULES: Record<AuthorizationAction, ActionRule> = {
   "agent.budget.manage": { roles: MANAGERS },
   "credential.bind": { roles: MANAGERS, agentAdmin: true },
   "variable.workspace.manage": { roles: MANAGERS },
+  "api_connection.manage": { roles: MANAGERS },
   "variable.agent.manage": { roles: MANAGERS, agentAdmin: true },
   "binding.manage": { roles: MANAGERS, agentAdmin: true },
   // No role approves: only the agent's own admins do, workspace admins
