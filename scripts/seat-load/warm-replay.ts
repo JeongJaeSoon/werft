@@ -111,21 +111,23 @@ export function replay(
 export function table(rows: Replay[]): string {
   const cell = (v: number | null) => (v === null ? "-" : String(v));
   return [
-    "| size | assign s | hits / launches | hit % | launch→claim p50 / p95 s | idle warm slot·s | idle warm mean |",
-    "|---|---|---|---|---|---|---|",
+    "| size | assign s | hits / launches | hit % | launch→claim p50 / p95 s | idle warm slot·s | idle warm mean | unclaimed |",
+    "|---|---|---|---|---|---|---|---|",
     ...rows.map(
       (r) =>
         `| ${r.size} | ${r.size === 0 ? "-" : r.assign} | ${r.hits} / ${r.launches} | ${
           r.launches === 0 ? "-" : ((100 * r.hits) / r.launches).toFixed(1)
-        } | ${cell(r.attach_p50)} / ${cell(r.attach_p95)} | ${r.idle_slot_sec} | ${r.idle_mean} |`,
+        } | ${cell(r.attach_p50)} / ${cell(r.attach_p95)} | ${r.idle_slot_sec} | ${r.idle_mean} | ${r.unclaimed} |`,
     ),
   ].join("\n");
 }
 
 function numbers(flag: string, text: string, whole: boolean): number[] {
-  const list = text.split(",").map(Number);
+  // Number("") is 0: an empty item is not a number here.
+  const list = text
+    .split(",")
+    .map((n) => (n.trim() === "" ? Number.NaN : Number(n)));
   if (
-    text === "" ||
     !list.every(
       (n) => Number.isFinite(n) && n >= 0 && (!whole || Number.isInteger(n)),
     )
@@ -143,7 +145,8 @@ if (import.meta.main) {
   const known = ["--run", "--refill", "--sizes", "--assign", "--seed"];
   const unknown = [...args.keys()].filter((k) => !known.includes(k));
   const runPath = args.get("--run");
-  if (!runPath || unknown.length > 0) {
+  // A flag given last has no value: not the same as leaving it out.
+  if (!runPath || unknown.length > 0 || [...args.values()].includes("")) {
     console.error(
       "usage: warm-replay.ts --run <result.json> [--refill <result.json>] [--sizes 0,2,5,10,20] [--assign 0.1,0.3,0.5] [--seed 1]",
     );
@@ -160,7 +163,7 @@ if (import.meta.main) {
     args.get("--assign") ?? "0.1,0.3,0.5",
     false,
   );
-  const [seed = 1] = numbers("--seed", args.get("--seed") ?? "1", true);
+  const [seed] = numbers("--seed", args.get("--seed") ?? "1", true);
   const rows = sizes.flatMap((size) =>
     (size === 0 ? [0] : assigns).map((assign) =>
       replay(launches, refill, size, assign, seed),

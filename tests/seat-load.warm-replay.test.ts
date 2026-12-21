@@ -7,6 +7,7 @@ import {
   coldTimes,
   launchesOf,
   replay,
+  table,
 } from "../scripts/seat-load/warm-replay.ts";
 
 const script = join(import.meta.dir, "..", "scripts/seat-load/warm-replay.ts");
@@ -96,6 +97,20 @@ describe("replay", () => {
   test("a pool with no refill times is refused", () => {
     expect(() => replay(launches, [], 1, 0.3)).toThrow("no claimed launch");
   });
+
+  test("no pool needs no refill times", () => {
+    expect(replay(launches, [], 0, 0.3).launches).toBe(4);
+  });
+
+  test("a span of no length has no idle mean to divide", () => {
+    expect(replay([launch(0, 1)], [1], 1, 0.3).idle_mean).toBe(0);
+  });
+
+  test("a run with no launch shows dashes where there is no value", () => {
+    expect(table([replay([], [], 0, 0.3)]).split("\n")[2]).toBe(
+      "| 0 | - | 0 / 0 | - | - / - | 0 | 0 | 0 |",
+    );
+  });
 });
 
 describe("seat-load result files", () => {
@@ -164,10 +179,50 @@ describe("cli", () => {
     );
     expect(r.code).toBe(0);
     expect(r.out.trimEnd().split("\n").slice(2)).toEqual([
-      "| 0 | - | 0 / 4 | 0.0 | 2 / 5 | 0 | 0 |",
-      "| 1 | 0.2 | 1 / 4 | 25.0 | 1 / 5 | 10 | 0.33 |",
-      "| 1 | 0.4 | 1 / 4 | 25.0 | 1 / 5 | 10 | 0.33 |",
+      "| 0 | - | 0 / 4 | 0.0 | 2 / 5 | 0 | 0 | 1 |",
+      "| 1 | 0.2 | 1 / 4 | 25.0 | 1 / 5 | 10 | 0.33 | 1 |",
+      "| 1 | 0.4 | 1 / 4 | 25.0 | 1 / 5 | 10 | 0.33 | 1 |",
     ]);
+  });
+
+  test("left out, --sizes, --assign and --seed take the documented ones", () => {
+    // Cold times that differ, so which refill a seed draws shows.
+    const run = resultFile(
+      "run.json",
+      Array.from({ length: 60 }, (_, i) => launch(i, i + 1 + ((i * 7) % 23))),
+    );
+    const left = cli("--run", run);
+    expect(left.code).toBe(0);
+    expect(left.out).toBe(
+      cli(
+        "--run",
+        run,
+        "--sizes",
+        "0,2,5,10,20",
+        "--assign",
+        "0.1,0.3,0.5",
+        "--seed",
+        "1",
+      ).out,
+    );
+  });
+
+  test.each([
+    ["--sizes", "1,"],
+    ["--sizes", "-1"],
+  ])("%s '%s' is not a list of numbers", (flag, value) => {
+    const bad = cli("--run", resultFile("run.json", launches), flag, value);
+    expect(bad.code).not.toBe(0);
+    expect(bad.err).toContain("numbers from 0");
+  });
+
+  test("no --run, or a flag with no value, stops with usage", () => {
+    const run = resultFile("run.json", launches);
+    for (const args of [[], ["--run", run, "--refill"]]) {
+      const bad = cli(...args);
+      expect(bad.code).toBe(2);
+      expect(bad.err).toContain("usage:");
+    }
   });
 
   test("an unknown flag or a bad list stops with usage", () => {

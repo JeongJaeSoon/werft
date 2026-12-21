@@ -89,7 +89,8 @@ describe("up.sh KIND_WORKERS", () => {
     );
   });
 
-  for (const workers of [3, 4, 6, 7]) {
+  // One for each branch of the accepted range.
+  for (const workers of [1, 15, 20]) {
     test(`${workers} gives a control plane and ${workers} workers, with the registry patch`, () => {
       const run = up({
         KIND_WORKERS: String(workers),
@@ -135,6 +136,11 @@ describe("up.sh KIND_WORKERS", () => {
     expect(run.code).toBe(1);
     expect(run.err).toContain("KIND_WORKERS needs CLUSTER_PROVIDER=kind");
   });
+
+  test("OrbStack with no workers asked for installs", () => {
+    const run = up({ CLUSTER_PROVIDER: "orbstack" });
+    expect(run.code).toBe(9);
+  });
 });
 
 describe("up.sh KIND_SLOTS", () => {
@@ -146,6 +152,14 @@ describe("up.sh KIND_SLOTS", () => {
     expect(args[set - 1]).toBe("--set");
     expect(set).toBeGreaterThan(args.indexOf("/x/extra.yaml"));
   });
+
+  for (const slots of ["0", "10000"]) {
+    test(`'${slots}', an end of the range, is passed on`, () => {
+      const run = up({ KIND_SLOTS: slots });
+      expect(run.code).toBe(9);
+      expect(run.helm).toContain(`config.limits.EXECUTION_SLOT_LIMIT=${slots}`);
+    });
+  }
 
   test("unset, helm gets no slot count", () => {
     const run = up({});
