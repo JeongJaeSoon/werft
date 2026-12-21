@@ -1,6 +1,6 @@
 {
-  "id": "9b13558e-8e74-47b1-81cc-67de6171834a",
-  "prevId": "39d1d699-f707-42a5-a60d-bf73672bae4a",
+  "id": "d18881c9-68d1-4d32-a71d-3b5ecd8cbbbb",
+  "prevId": "9b13558e-8e74-47b1-81cc-67de6171834a",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -11305,6 +11305,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "connection_layers": {
+          "name": "connection_layers",
+          "type": "text[]",
+          "primaryKey": false,
+          "notNull": false
+        },
         "network": {
           "name": "network",
           "type": "text",
@@ -11477,6 +11483,10 @@
         "workspace_mcp_servers_accepted_auth_kinds_check": {
           "name": "workspace_mcp_servers_accepted_auth_kinds_check",
           "value": "\"workspace_mcp_servers\".\"accepted_auth_kinds\" IS NULL OR (cardinality(\"workspace_mcp_servers\".\"accepted_auth_kinds\") >= 1 AND \"workspace_mcp_servers\".\"accepted_auth_kinds\" <@ ARRAY['oauth', 'bearer'] AND \"workspace_mcp_servers\".\"auth_kind\" = ANY (\"workspace_mcp_servers\".\"accepted_auth_kinds\"))"
+        },
+        "workspace_mcp_servers_connection_layers_check": {
+          "name": "workspace_mcp_servers_connection_layers_check",
+          "value": "\"workspace_mcp_servers\".\"connection_layers\" IS NULL OR (cardinality(\"workspace_mcp_servers\".\"connection_layers\") >= 1 AND \"workspace_mcp_servers\".\"connection_layers\" <@ ARRAY['workspace', 'agent', 'user'])"
         },
         "workspace_mcp_servers_tools_check": {
           "name": "workspace_mcp_servers_tools_check",
