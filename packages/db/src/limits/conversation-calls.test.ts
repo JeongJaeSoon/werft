@@ -446,6 +446,25 @@ describe("a conversation call's reservation", () => {
     expect(await accountOf(teamId)).toBeUndefined();
   });
 
+  test("an agent's budget cleared: its M1 call is refused, though its team has a budget", async () => {
+    const { agentId, teamId } = await agentOf();
+    await saveBudgetLimit(
+      db,
+      WORKSPACE,
+      { kind: "team", teamId },
+      { costUsd: 10, tokens: null },
+    );
+    const agent = { kind: "agent", agentId } as const;
+    await saveBudgetLimit(db, WORKSPACE, agent, { costUsd: 5, tokens: null });
+    await saveBudgetLimit(db, WORKSPACE, agent, {
+      costUsd: null,
+      tokens: null,
+    });
+    expect(
+      await issue(agentId, { kind: "none" }, CONNECTION, { callClass: "m1" }),
+    ).toMatchObject({ outcome: "refused", by: "budget" });
+  });
+
   test("the agent's account at 80% of its budget refuses the agent's own call, not a person's, a key's or a Slack bot's; at 100% all of them", async () => {
     const { agentId } = await agentOf();
     await saveBudgetLimit(

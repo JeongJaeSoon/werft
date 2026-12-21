@@ -146,7 +146,7 @@ export type BudgetHeld = { spent: BudgetAmount; reserved: BudgetAmount };
 export const ROOT_NONE_LIMIT_PERCENT = 80;
 
 /**
- * Whether a team's budget, as read, takes the agent's own work: not without
+ * Whether an agent's budget, as read, takes its own work: not without
  * a limit, and not once a part of it has stopped that work. The judgment is
  * the one a reserve of nothing gets, read from the same account.
  */
