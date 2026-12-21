@@ -87,6 +87,18 @@ describe("[보안] a session's web search", () => {
     });
   });
 
+  test("a session of no workspace keeps the tool, on the claim and on each grant", async () => {
+    // Its agent is in a workspace: the session's own column decides.
+    const claimed = await sessionClaim(db, gateway, OWNER, {
+      capabilities: { permission_rules: true },
+    });
+    if (!("runtime_config" in claimed.claimed)) throw new Error("not claimed");
+    const config = claimed.claimed.runtime_config;
+    expect(config.disallowed_tools).toBeUndefined();
+    const auth = config.provider.auth as { token?: string };
+    expect((await grantOf(auth.token ?? "")).web_search).toBeUndefined();
+  });
+
   test("on with no list: nothing is held", async () => {
     const on = await claimedIn({ web_search: true });
     expect(on.config.disallowed_tools).toBeUndefined();

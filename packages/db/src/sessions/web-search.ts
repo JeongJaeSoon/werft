@@ -7,17 +7,19 @@ import { agentReleases, agents, sessions, workspaces } from "../schema.ts";
 /**
  * Whether the session may use WebSearch, and its workspace's domain list, as
  * one jsonb: on while the workspace has it on and the release's agent is not
- * turned off. A session of no workspace keeps the engine's default, on.
+ * turned off. A session of no workspace keeps the engine's default, on. The
+ * outer row is named in full: drizzle leaves a column of a one-table select
+ * bare, which inside this subquery binds to the agent's own workspace_id.
  */
 export const webSearchOfSession = sql<unknown>`(
   SELECT jsonb_build_object(
-    'on', ${sessions.workspaceId} IS NULL OR (
+    'on', "sessions"."workspace_id" IS NULL OR (
       coalesce(w.settings -> 'web_search' = 'true'::jsonb, false)
       AND NOT coalesce(a.web_search_off, false)),
     'domains', w.settings -> 'web_search_domains')
   FROM (SELECT 1) AS one
-  LEFT JOIN ${workspaces} w ON w.id = ${sessions.workspaceId}
-  LEFT JOIN ${agentReleases} r ON r.id = ${sessions.agentReleaseId}
+  LEFT JOIN ${workspaces} w ON w.id = "sessions"."workspace_id"
+  LEFT JOIN ${agentReleases} r ON r.id = "sessions"."agent_release_id"
   LEFT JOIN ${agents} a ON a.id = r.agent_id)`;
 
 /** A list that does not read is no list: only a strict write stores one. */

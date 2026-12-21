@@ -28,8 +28,11 @@ import { acceptAllCheckpoints } from "@werft-ai/platform/testing/checkpoints";
 import { ClaudeSdkRuntime, runtimeEnvironment } from "@werft-ai/runtime-claude";
 import {
   type FakeAnthropicServer,
+  type RecordedRequest,
+  type ReplyScript,
   startFakeAnthropicServer,
   textReply,
+  toolReply,
 } from "@werft-ai/testkit/fake-anthropic";
 import { type FakeMcp, startFakeMcp } from "@werft-ai/testkit/fake-mcp";
 import {
@@ -93,6 +96,8 @@ let isolated: IsolatedWorkspace | undefined;
 let scratch: string | undefined;
 // The repositories the gateway asked the gate for, one entry per grant.
 let granted: Array<string | undefined> = [];
+/** What the Messages server answers; absent, one text reply. */
+let script: ReplyScript | undefined;
 
 beforeEach(async () => {
   client = await migratedPGlite();
@@ -117,6 +122,7 @@ afterEach(async () => {
   isolated = undefined;
   scratch = undefined;
   granted = [];
+  script = undefined;
 });
 
 type Topology = {
@@ -194,7 +200,7 @@ async function topology(
   const basic = `Basic ${Buffer.from(`x-access-token:${repositoryPassword}`).toString("base64")}`;
 
   messages = startFakeAnthropicServer(
-    textReply("through the credential route"),
+    script ?? textReply("through the credential route"),
   );
   repository = await startGitHttpServer({ authorization: basic });
   await createServedRepository(repository, "app", {
@@ -366,6 +372,11 @@ async function topology(
 async function engineTurn(
   claim: BootstrapClaimResponse,
   credentialUrl: string,
+  turn: { tools: string[]; maxTurns: number; message: string } = {
+    tools: [],
+    maxTurns: 1,
+    message: "hello through the route",
+  },
 ) {
   isolated = await createIsolatedWorkspace({ prefix: "94s-252-" });
   const profile = engineProfile(
@@ -378,21 +389,24 @@ async function engineTurn(
     correlationId: "94s-252",
     cwd: isolated.workspace,
     home: isolated.home,
-    maxTurns: 1,
+    maxTurns: turn.maxTurns,
     mode: "new" as const,
     model: claim.runtime_config.model,
     profile,
     settingSources: [] as [],
-    tools: [],
+    tools: turn.tools,
   };
   const environment = runtimeEnvironment(config, { PATH: process.env.PATH });
   const run = new ClaudeSdkRuntime({
     endpoints: [claim.runtime_config.provider.endpoint],
     models: [claim.runtime_config.model],
   }).start(config, {
-    onPermission: async () => ({ behavior: "deny", message: "no tools" }),
+    onPermission: async () =>
+      turn.tools.length === 0
+        ? { behavior: "deny", message: "no tools" }
+        : { behavior: "allow" },
   });
-  run.send({ message: "hello through the route", uuid: crypto.randomUUID() });
+  run.send({ message: turn.message, uuid: crypto.randomUUID() });
   run.finishInput();
   const results: Array<Record<string, unknown>> = [];
   for await (const frame of run) {
@@ -1588,4 +1602,175 @@ describe("workspace MCP servers: the authorizer's grant through the proxy", () =
     expect(relay.grants).toHaveLength(1);
     expect(await refusals()).toEqual(["workspace_server_unavailable"]);
   }, 30_000);
+});
+
+describe("web search through the provider route", () => {
+  const ADMIN_DOMAINS = ["docs.example.com", "werft.example.net"];
+  const RESULT_URL = "https://docs.example.com/guide";
+
+  /** A search the provider ran: its tool call, its results and a line of text. */
+  function searchAnswer(model: string): Response {
+    const id = "srvtoolu_probe";
+    const events = [
+      {
+        type: "message_start",
+        message: {
+          id: `msg_${crypto.randomUUID()}`,
+          type: "message",
+          role: "assistant",
+          model,
+          content: [],
+          stop_reason: null,
+          stop_sequence: null,
+          usage: { input_tokens: 1, output_tokens: 1 },
+        },
+      },
+      {
+        type: "content_block_start",
+        index: 0,
+        content_block: {
+          type: "server_tool_use",
+          id,
+          name: "web_search",
+          input: {},
+        },
+      },
+      {
+        type: "content_block_delta",
+        index: 0,
+        delta: {
+          type: "input_json_delta",
+          partial_json: JSON.stringify({ query: "werft guide" }),
+        },
+      },
+      { type: "content_block_stop", index: 0 },
+      {
+        type: "content_block_start",
+        index: 1,
+        content_block: {
+          type: "web_search_tool_result",
+          tool_use_id: id,
+          content: [
+            {
+              type: "web_search_result",
+              url: RESULT_URL,
+              title: "Guide",
+              encrypted_content: "opaque",
+              page_age: null,
+            },
+          ],
+        },
+      },
+      { type: "content_block_stop", index: 1 },
+      {
+        type: "content_block_start",
+        index: 2,
+        content_block: { type: "text", text: "" },
+      },
+      {
+        type: "content_block_delta",
+        index: 2,
+        delta: { type: "text_delta", text: "The guide is there." },
+      },
+      { type: "content_block_stop", index: 2 },
+      {
+        type: "message_delta",
+        delta: { stop_reason: "end_turn", stop_sequence: null },
+        usage: {
+          output_tokens: 8,
+          server_tool_use: { web_search_requests: 1 },
+        },
+      },
+      { type: "message_stop" },
+    ];
+    return new Response(
+      events
+        .map(
+          (event) => `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`,
+        )
+        .join(""),
+      { headers: { "content-type": "text/event-stream" } },
+    );
+  }
+
+  const searchTool = (request: RecordedRequest) =>
+    (request.body.tools ?? []).find((tool) =>
+      String((tool as { type?: unknown }).type).startsWith("web_search_"),
+    ) as Record<string, unknown> | undefined;
+
+  function toolResultText(request: RecordedRequest): string | undefined {
+    for (const message of (request.body.messages ?? []) as Array<{
+      content?: unknown;
+    }>) {
+      if (!Array.isArray(message.content)) continue;
+      for (const block of message.content as Array<Record<string, unknown>>) {
+        if (block.type === "tool_result") return JSON.stringify(block.content);
+      }
+    }
+    return undefined;
+  }
+
+  test("the proxy narrows the engine's search to the admin's allow list, and the turn runs to its end", async () => {
+    if (client === undefined) throw new Error("no database");
+    await client.query(
+      "INSERT INTO workspaces (id, slug, name, settings) VALUES ($1, $2, 'test', $3)",
+      [
+        TEST_OWNER,
+        `ws-${TEST_OWNER}`,
+        JSON.stringify({
+          web_search: true,
+          web_search_domains: { kind: "allow", domains: ADMIN_DOMAINS },
+        }),
+      ],
+    );
+    const searches: Array<Record<string, unknown>> = [];
+    const carried: string[] = [];
+    script = (request) => {
+      const tool = searchTool(request);
+      if (tool !== undefined) {
+        searches.push(tool);
+        return searchAnswer(String(request.body.model));
+      }
+      const first = JSON.stringify(
+        (request.body.messages as Array<{ content?: unknown }>)?.[0]?.content ??
+          "",
+      );
+      if (!first.includes("SEARCH_PROBE")) return textReply("auxiliary");
+      const result = toolResultText(request);
+      if (result === undefined) {
+        // The model's own list: one domain on the admin's, one not.
+        return toolReply(
+          "WebSearch",
+          {
+            query: "werft guide",
+            allowed_domains: ["docs.example.com", "news.example.org"],
+          },
+          "toolu_search_probe",
+        );
+      }
+      carried.push(result);
+      return textReply("searched");
+    };
+    const { claim, credentialUrl } = await topology();
+    // A session started by a member is the workspace's; each grant reads it.
+    await client.query("UPDATE sessions SET workspace_id = $1 WHERE id = $2", [
+      TEST_OWNER,
+      claim.session_id,
+    ]);
+    const { results } = await engineTurn(claim, credentialUrl, {
+      tools: ["WebSearch"],
+      maxTurns: 3,
+      message: "SEARCH_PROBE: search once",
+    });
+
+    // One search reached the provider, narrowed to where both lists meet.
+    expect(searches).toHaveLength(1);
+    expect(searches[0]?.allowed_domains).toEqual(["docs.example.com"]);
+    expect(searches[0]).not.toHaveProperty("blocked_domains");
+    // Its result, inside the list, went back to the model, and the turn ended.
+    expect(carried).toHaveLength(1);
+    expect(carried[0]).toContain(RESULT_URL);
+    expect(results).toHaveLength(1);
+    expect(results[0]?.subtype).toBe("success");
+  }, 90_000);
 });
