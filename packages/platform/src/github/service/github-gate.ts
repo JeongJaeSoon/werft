@@ -789,6 +789,44 @@ export function createGitHubGate(deps: {
           context.ceiling,
         ),
       );
+      // GitHub Enterprise Server never gets the workflow and run switches,
+      // as `grant` refuses their work there.
+      const hostPermissions = githubSessionPermissions({
+        workflows: false,
+        actions: false,
+      });
+      const record = (
+        status: GitHubGateReceipt["status"],
+        result: Record<string, unknown>,
+        failure: string | null,
+      ) =>
+        store.recordReceipt({
+          ownerId: context.ownerId,
+          sessionId: context.sessionId,
+          actor:
+            context.startedBy === null
+              ? null
+              : {
+                  principal: { kind: "user", id: context.startedBy },
+                  actor_user_id: context.startedBy,
+                  agent_id: null,
+                },
+          operation: "mint_github_token",
+          status,
+          result: {
+            session_id: context.sessionId,
+            purpose: "session",
+            role: "author",
+            ...result,
+          },
+          error:
+            failure === null
+              ? null
+              : {
+                  code: "GITHUB_REFUSED",
+                  message: `GitHub work refused: ${failure}`,
+                },
+        });
       const own = context.repositoryId;
       const ids = additionalRepositoriesOf(
         catalog,
@@ -820,9 +858,13 @@ export function createGitHubGate(deps: {
         });
         if (choice.kind === "none") continue;
         if (choice.kind !== "connection") {
-          throw new GitHubUnavailableError(
-            `No author App for the session: ${choice.kind}`,
+          const message = `No author App for the session: ${choice.kind}`;
+          const receiptId = await record(
+            "failed",
+            { repository_id: id, reason_code: choice.kind },
+            message,
           );
+          throw new GitHubUnavailableError(message, receiptId);
         }
         const { connection, connectionId } = choice;
         const unit = await connection.quotaKey(repo);
@@ -851,39 +893,44 @@ export function createGitHubGate(deps: {
             "The connection issues no session token",
           );
         }
+        const held = connection.githubCom ? permissions : hostPermissions;
+        const named = {
+          connection_id: connectionId,
+          app_id: connection.appId,
+          repository_ids: repositoryIds,
+          permissions: held,
+        };
         const issued = await connection
-          .sessionCredential(repos, permissions)
-          .catch((error: unknown) => {
-            throw error instanceof GitHubPermissionError
-              ? new GitHubGateError("app_permission_missing", null)
-              : error;
+          .sessionCredential(repos, held)
+          .catch(async (error: unknown) => {
+            if (error instanceof GitHubPermissionError) {
+              const receiptId = await record(
+                "failed",
+                { ...named, reason_code: "app_permission_missing" },
+                "app_permission_missing",
+              );
+              throw new GitHubGateError("app_permission_missing", receiptId);
+            }
+            // An App registered but not installed on the repository.
+            if (error instanceof ForgeCredentialError) {
+              const receiptId = await record(
+                "failed",
+                { ...named, reason_code: "not_installed" },
+                error.message,
+              );
+              throw new ForgeCredentialError(error.message, receiptId);
+            }
+            throw error;
           });
         if (issued.fresh) {
-          await store.recordReceipt({
-            ownerId: context.ownerId,
-            sessionId: context.sessionId,
-            actor:
-              context.startedBy === null
-                ? null
-                : {
-                    principal: { kind: "user", id: context.startedBy },
-                    actor_user_id: context.startedBy,
-                    agent_id: null,
-                  },
-            operation: "mint_github_token",
-            status: "succeeded",
-            result: {
-              session_id: context.sessionId,
-              purpose: "session",
-              role: "author",
-              connection_id: connectionId,
-              app_id: connection.appId,
-              repository_ids: repositoryIds,
-              permissions,
+          await record(
+            "succeeded",
+            {
+              ...named,
               expires_at: issued.credential.expiresAt?.toISOString() ?? null,
             },
-            error: null,
-          });
+            null,
+          );
         }
         tokens.push({ repositoryIds, repos, credential: issued.credential });
       }

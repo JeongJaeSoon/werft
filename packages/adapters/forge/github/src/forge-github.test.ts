@@ -211,6 +211,23 @@ describe("a GitHub App connection", () => {
     ).toBe(null);
   });
 
+  test("a session token is cached for its whole bundle: a smaller bundle with the same permissions asks anew", async () => {
+    const { connection } = appConnection();
+    const issue = connection.sessionCredential;
+    if (issue === undefined) throw new Error("no session credential");
+    const before = github.tokenRequests.length;
+    const wide = await issue([repo, { owner: "acme", name: "other" }], READ);
+    const narrow = await issue([repo], READ);
+    expect(narrow.fresh).toBe(true);
+    expect(narrow.credential.password).not.toBe(wide.credential.password);
+    expect(
+      github.tokenRequests.slice(before).map(({ body }) => body),
+    ).toMatchObject([
+      { repositories: ["app", "other"] },
+      { repositories: ["app"] },
+    ]);
+  });
+
   test("concurrent asks for the same token issue it once", async () => {
     const { connection } = appConnection();
     const before = github.tokenRequests.length;

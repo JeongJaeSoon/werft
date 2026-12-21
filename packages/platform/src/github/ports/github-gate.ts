@@ -186,10 +186,13 @@ export interface GitHubGate {
   additionalRepositories?(sessionId: string): Promise<string[]>;
   /**
    * The session's tokens for every repository it may work on now, cut to the
-   * permissions of the features its agent has on (never a reviewer's). Null
-   * when none of them is on GitHub. Refuses with GitHubGateError (no receipt)
-   * before asking for a token; throws GitHubUnavailableError when an App is
-   * registered but cannot be used.
+   * permissions of the features its agent has on (never a reviewer's); a
+   * GitHub Enterprise Server connection gets the default permissions only.
+   * Null when none of them is on GitHub. Unreadable settings are refused
+   * with GitHubGateError and no receipt. Once an App is asked, every failure
+   * leaves a failed receipt: GitHub refusing the permissions
+   * (GitHubGateError), no installation (ForgeCredentialError) and no usable
+   * App (GitHubUnavailableError).
    */
   sessionGrant?(sessionId: string): Promise<GitHubSessionGrant | null>;
 }
