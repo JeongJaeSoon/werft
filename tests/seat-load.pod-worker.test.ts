@@ -299,8 +299,12 @@ describe("pod-worker.ts as a process", () => {
         }) as Record<string, string>,
         stderr: "ignore",
       });
-      expect(await worker.exited).toBe(0);
-      await gateway.stop();
+      try {
+        expect(await worker.exited).toBe(0);
+      } finally {
+        worker.kill();
+        await gateway.stop();
+      }
       expect(calls.filter((c) => c === "/next-input")).toHaveLength(1);
       expect(calls.filter((c) => c === "/release")).toHaveLength(1);
     },
