@@ -429,6 +429,19 @@ describe("priceJudgmentUsage", () => {
       }),
     ).toEqual({ costUsd: 0.025, pricedBy: "table" });
   });
+
+  test("gpt-6-luna charges the long rate on all input past 272K, cached ones counted", () => {
+    const priced = (inputTokens: number) =>
+      priceJudgmentUsage({
+        ...nothing,
+        model: "gpt-6-luna",
+        inputTokens,
+        cacheCreationInputTokens: 100_000,
+        cacheReadInputTokens: 100_000,
+      }).costUsd;
+    expect(priced(72_000)).toBeCloseTo(0.0297, 12);
+    expect(priced(72_001)).toBeCloseTo(0.0594002, 12);
+  });
 });
 
 // Figures from https://developers.openai.com/api/docs/pricing, checked

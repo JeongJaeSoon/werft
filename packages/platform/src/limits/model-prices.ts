@@ -42,6 +42,7 @@ export { PRICE_VERSION };
 import {
   OPENAI_CACHE_WRITE_12H,
   OPENAI_CACHE_WRITE_30M,
+  OPENAI_LONG_CONTEXT_TOKENS,
   TOP_SPEED_MULTIPLIER as OPENAI_TOP_SPEED_MULTIPLIER,
   openAiNames,
   openAiRatesFor,
@@ -810,15 +811,20 @@ export function chargeSettledUsage(
  * charges its input and nothing for its answer: a `/v1/decisions` output is
  * not billed (#1702, https://developers.openai.com/api/docs/guides/decisions).
  * The $0.50 on the general price card is the rate of an ordinary call.
- * A cache write bills at the general card's rate, above plain input.
+ * A cache write bills at the general card's rate, above plain input, and a
+ * prompt past the long-context threshold pays `long` on all its input.
  */
 export const JUDGE_MODEL_PRICES: Readonly<
-  Record<string, { source: string; checked: string; short: ModelPrice }>
+  Record<
+    string,
+    { source: string; checked: string; short: ModelPrice; long: ModelPrice }
+  >
 > = {
   "gpt-6-luna": {
     source: "https://developers.openai.com/api/docs/pricing",
     checked: "2026-12-21",
     short: price(0.1, 0, 0),
+    long: price(0.2, 0, 0),
   },
 };
 
@@ -836,9 +842,16 @@ function priceNamedJudgmentUsage(usage: ProviderUsage): Priced {
     : undefined;
   const lite =
     known === undefined ? liteLlmDecisionRatesFor(usage.model) : undefined;
+  const promptTokens =
+    usage.inputTokens +
+    usage.cacheCreationInputTokens +
+    usage.cacheReadInputTokens;
   const rates =
-    known?.short ??
-    (lite === undefined ? undefined : price(lite.input, lite.output, 0));
+    known === undefined
+      ? lite && price(lite.input, lite.output, 0)
+      : promptTokens > OPENAI_LONG_CONTEXT_TOKENS
+        ? known.long
+        : known.short;
   if (rates === undefined) return UNPRICED;
   const input =
     usage.inputTokens +
