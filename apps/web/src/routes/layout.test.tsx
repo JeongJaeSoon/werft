@@ -1030,6 +1030,40 @@ describe("folding the sidebar", () => {
 });
 
 describe("focus after a page change", () => {
+  test("the title it lands on draws no ring, a Tab stop still does", async () => {
+    const style = document.createElement("style");
+    const css = await Bun.file(new URL("../styles.css", import.meta.url)).text();
+    // Only the ring rules: happy-dom cannot read the whole Tailwind sheet, nor
+    // the token the ring's color comes from.
+    const rings = css.match(/^[^\s/@}][^{}]*:focus-visible[^{}]*\{[^}]*\}/gm);
+    style.textContent = (rings?.join("\n") ?? "").replace(/var\(.*?\)/g, "blue");
+    // happy-dom keeps a computed style across a focus change; a new attribute
+    // drops it.
+    let reads = 0;
+    const outlineOf = (element: Element) => {
+      element.setAttribute("data-read", String(reads++));
+      return getComputedStyle(element).outlineStyle;
+    };
+    renderAt("/", signedIn);
+    document.head.append(style);
+    try {
+      const nav = await screen.findByRole("navigation", { name: "주요 메뉴" });
+      const user = await setupUser();
+      const link = within(nav).getByRole("link", { name: "에이전트" });
+      link.focus();
+      expect(outlineOf(link)).toBe("solid");
+      await user.click(link);
+      const title = await screen.findByRole("heading", {
+        level: 1,
+        name: "에이전트 관리",
+      });
+      await waitFor(() => expect(document.activeElement === title).toBe(true));
+      expect(outlineOf(title)).toBe("none");
+    } finally {
+      style.remove();
+    }
+  });
+
   test("a sidebar link puts focus on the next page's title", async () => {
     renderAt("/", signedIn);
     const nav = await screen.findByRole("navigation", { name: "주요 메뉴" });
