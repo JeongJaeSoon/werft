@@ -4,7 +4,8 @@
 # one whose securityContext moves, one rung at a time (see run.sh and the
 # ticket 94S-3296 ladder). run.sh replaces __HYPERVISOR__ and __MTU__.
 #
-# Current rung: 1 (same rights as the worker).
+# Current rung: 1 (the docker slot has the worker's rights: read-only root, no
+# added capabilities; /run/user/1000 and /tmp are memory emptyDirs).
 apiVersion: v1
 kind: Pod
 metadata:
@@ -57,14 +58,16 @@ spec:
           value: unix:///run/docker-sock/docker.sock
         - name: DOCKERD_ROOTLESS_ROOTLESSKIT_MTU
           value: "__MTU__"
-      # The image's own writable /run/user/1000 and home are needed, so the root
-      # filesystem is not read-only here.
+      # Same rights as the worker slot. The rootless entrypoint writes to
+      # /run/user/1000 and /tmp, so those two are memory-backed emptyDirs. A
+      # further write place that a real run logs becomes the next rung.
       securityContext:
         runAsNonRoot: true
         runAsUser: 1000
         runAsGroup: 1000
         privileged: false
         allowPrivilegeEscalation: false
+        readOnlyRootFilesystem: true
         capabilities:
           drop: ["ALL"]
         seccompProfile:
@@ -80,7 +83,19 @@ spec:
           mountPath: /run/docker-sock
         - name: docker-data
           mountPath: /home/rootless/.local/share/docker
+        - name: docker-run
+          mountPath: /run/user/1000
+        - name: docker-tmp
+          mountPath: /tmp
   volumes:
+    - name: docker-run
+      emptyDir:
+        medium: Memory
+        sizeLimit: 64Mi
+    - name: docker-tmp
+      emptyDir:
+        medium: Memory
+        sizeLimit: 64Mi
     - name: docker-sock
       emptyDir:
         medium: Memory

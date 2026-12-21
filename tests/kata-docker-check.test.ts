@@ -25,6 +25,7 @@ const pod = Bun.YAML.parse(podText) as {
   spec: Record<string, unknown> & {
     containers: Container[];
     initContainers?: Container[];
+    volumes?: unknown[];
   };
 };
 
@@ -93,6 +94,35 @@ describe("kata-docker-check pod", () => {
       capabilities: { drop: ["ALL"] },
       seccompProfile: { type: "RuntimeDefault" },
     });
+  });
+
+  test("every container and initContainer runs non-root, read-only, with nothing added beyond setuid and setgid", () => {
+    expect(containers.length).toBeGreaterThanOrEqual(2);
+    for (const c of containers) {
+      const sc = c.securityContext as Record<string, any> | undefined;
+      expect(sc?.runAsNonRoot).toBe(true);
+      expect(sc?.runAsUser).not.toBe(0);
+      expect(sc?.runAsUser).toBeGreaterThan(0);
+      expect(sc?.privileged).not.toBe(true);
+      expect(sc?.readOnlyRootFilesystem).toBe(true);
+      expect(sc?.capabilities?.drop).toContain("ALL");
+      for (const cap of sc?.capabilities?.add ?? []) {
+        expect(["SETUID", "SETGID"]).toContain(cap);
+      }
+    }
+  });
+
+  test("runs under the Kata runtime class and mounts no service account token", () => {
+    expect(pod.spec.runtimeClassName).toBe("kata-__HYPERVISOR__");
+    expect(pod.spec.automountServiceAccountToken).toBe(false);
+  });
+
+  test("mounts no host path", () => {
+    const volumes = (pod.spec.volumes ?? []) as Record<string, unknown>[];
+    expect(volumes.length).toBeGreaterThan(0);
+    for (const volume of volumes) {
+      expect(volume.hostPath).toBeUndefined();
+    }
   });
 
   test("pins every image by digest", () => {

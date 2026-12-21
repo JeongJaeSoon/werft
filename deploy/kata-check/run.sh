@@ -21,6 +21,7 @@ OUT_DIR="${OUT_DIR:?OUT_DIR is required}"
 HERE="$(cd "$(dirname "$0")" && pwd)"
 SUMMARY="${GITHUB_STEP_SUMMARY:-/dev/stdout}"
 mkdir -p "$OUT_DIR"
+exec 3>&1
 exec > >(tee -a "$OUT_DIR/run.log") 2>&1
 
 # Pinned releases. Whatever is downloaded must match the sha256 here, or the
@@ -180,7 +181,7 @@ step_hello_world() {
 step_compose() {
   local pw out
   pw="$(openssl rand -hex 16)"
-  echo "::add-mask::${pw}"
+  echo "::add-mask::${pw}" >&3
   kubectl exec -i "$POD" -c worker -- sh -c 'cat >/tmp/compose.yaml' <"$HERE/compose.yaml"
   compose() { in_worker env POSTGRES_PASSWORD="$pw" docker compose -p kcheck -f /tmp/compose.yaml "$@"; }
   compose up --wait db
@@ -197,6 +198,13 @@ step_limits() {
     echo "privileged is set somewhere in the live Pod" >&2
     return 1
   fi
+  # The Pod under test must itself run in a Kata VM, not only the probe Pod.
+  jq -e --arg rc "kata-${HYPERVISOR}" '.spec.runtimeClassName == $rc' "$OUT_DIR/pod-live.json" >/dev/null
+  local guest host
+  guest="$(in_worker uname -r)"
+  host="$(uname -r)"
+  echo "node kernel: ${host}; kernel inside ${POD}: ${guest}"
+  [ "$guest" != "$host" ]
   jq '.spec.containers[] | {name, securityContext}' "$OUT_DIR/pod-live.json" | tee "$OUT_DIR/security-context.json"
 }
 
