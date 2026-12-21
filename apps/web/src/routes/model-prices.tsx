@@ -7,7 +7,6 @@ import type {
 import { useWerft } from "@werft-ai/react";
 import {
   Avatar,
-  avatarTone,
   Badge,
   Code,
   EmptyState,
@@ -37,6 +36,14 @@ import { providerOf, seriesOf } from "./model-price-names.ts";
 const PAGE_SIZE = 25;
 
 const COLUMNS = "minmax(0,5fr) repeat(5,minmax(0,1fr))";
+// A phone's card: the name across, the rates three to a line under labels.
+const CARD_ROW =
+  "[@container(max-width:640px)]:grid [@container(max-width:640px)]:grid-cols-3";
+const CARD_NAME = "[@container(max-width:640px)]:col-span-3";
+const CARD_RATE =
+  "[@container(max-width:640px)]:flex-col [@container(max-width:640px)]:items-start [@container(max-width:640px)]:gap-0";
+const CARD_LABEL =
+  "hidden text-caption text-subtle-foreground [@container(max-width:640px)]:block";
 
 const RATE_COLUMNS = [
   ["input", "settings.prices.input"],
@@ -145,6 +152,7 @@ export function ModelPrices() {
         <>
           <div className="flex flex-wrap items-center gap-2">
             <SearchInput
+              wrapperClassName="max-w-none basis-full sm:basis-40"
               type="search"
               aria-label={t("settings.prices.search")}
               placeholder={t("settings.prices.search")}
@@ -192,8 +200,9 @@ export function ModelPrices() {
                 {shown.map(({ price, provider }) => (
                   <GridTableRow
                     key={`${price.operator_connection ?? ""}:${price.model}`}
+                    className={CARD_ROW}
                   >
-                    <GridTableCell>
+                    <GridTableCell className={CARD_NAME}>
                       <GridTableRowOpener
                         aria-label={t("settings.prices.open", {
                           model: price.model,
@@ -201,11 +210,10 @@ export function ModelPrices() {
                         onClick={() => setPicked(price)}
                       />
                       <Avatar
-                        tone={avatarTone(provider)}
                         initials={provider.charAt(0).toUpperCase()}
                         label={provider}
                       />
-                      <Code className="min-w-0 truncate" title={price.model}>
+                      <Code className="min-w-0 [overflow-wrap:anywhere]">
                         {price.model}
                       </Code>
                       {price.operator_connection === null ? null : (
@@ -216,7 +224,10 @@ export function ModelPrices() {
                       ) : null}
                     </GridTableCell>
                     {RATE_COLUMNS.map(([part, label]) => (
-                      <GridTableCell key={part} cardLabel={t(label)}>
+                      <GridTableCell key={part} className={CARD_RATE}>
+                        <span aria-hidden="true" className={CARD_LABEL}>
+                          {t(label)}
+                        </span>
                         {perMtok(price[part])}
                       </GridTableCell>
                     ))}
