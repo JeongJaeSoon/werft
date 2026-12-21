@@ -511,12 +511,13 @@ export async function checkWorkerNamespace(
     [],
     { current: SEPARATE },
   );
-  // The conversation runtime runs as the worker account, in the release namespace.
+  // The conversation runtime has an account of its own: no worker account
+  // is made for it in the release namespace.
   await scene(
     "a new install with the conversation runtime",
     [defaultAccount],
     ["--set", "conversationRuntime.enabled=true"],
-    { current: SEPARATE, serviceAccounts: [RELEASE, SEPARATE].sort() },
+    { current: SEPARATE },
   );
   await scene(
     "a new install that makes no namespace",

@@ -28,7 +28,9 @@ spec:
       labels:
         {{- include "ap.labels" (dict "root" . "component" "conversation-runtime") | nindent 8 }}
     spec:
-      serviceAccountName: {{ include "ap.fullname" . }}-worker
+      # Its own account, which the api tells from every other by name. The
+      # default token stays unmounted: the one token it carries is below.
+      serviceAccountName: {{ include "ap.fullname" . }}-conversation-runtime
       automountServiceAccountToken: false
       terminationGracePeriodSeconds: {{ .Values.conversationRuntime.terminationGracePeriodSeconds }}
       securityContext:
@@ -44,7 +46,14 @@ spec:
           imagePullPolicy: {{ .Values.images.pullPolicy }}
           args: ["bun", "run", "apps/worker/src/conversation/main.ts"]
           env:
-            {{- include "ap.secretEnv" (dict "root" . "key" "CONVERSATION_RUNTIME_TOKEN") | nindent 12 }}
+            # Only for an api from before enrolment, which the runtime then
+            # takes it from; one that enrols it ignores it.
+            - name: CONVERSATION_RUNTIME_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.secrets.name }}
+                  key: CONVERSATION_RUNTIME_TOKEN
+                  optional: true
             - name: CONVERSATION_TOPICS_DIR
               value: /conversation
             - name: WORKER_GATEWAY_URL
@@ -90,6 +99,9 @@ spec:
             {{- include "ap.tmpMount" . | nindent 12 }}
             - name: topics
               mountPath: /conversation
+            - name: enroll-token
+              mountPath: /var/run/secrets/werft/conversation-runtime
+              readOnly: true
             # The image declares /workspace a volume for a session's checkout;
             # empty and read-only here, so the runtime gets no writable one.
             - name: no-workspace
@@ -106,6 +118,16 @@ spec:
           emptyDir:
             medium: Memory
             sizeLimit: 1Mi
+        # The kubelet's token for this Pod, asked for with the one audience
+        # the api accepts for enrolment, so it opens nothing else, and
+        # replaced before it runs out.
+        - name: enroll-token
+          projected:
+            sources:
+              - serviceAccountToken:
+                  audience: werft-conversation-runtime
+                  expirationSeconds: 3600
+                  path: token
       {{- with .Values.worker.nodeSelector }}
       nodeSelector:
         {{- toYaml . | nindent 8 }}

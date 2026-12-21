@@ -71,6 +71,8 @@ spec:
                   name: {{ .Values.secrets.name }}
                   key: PLATFORM_SECRET_KEY
             {{- if .Values.conversationRuntime.enabled }}
+            # This release still opens the runtime's routes on the operator's
+            # bearer being set; the runtime enrols for its own as well.
             {{- include "ap.secretEnv" (dict "root" . "key" "CONVERSATION_RUNTIME_TOKEN") | nindent 12 }}
             # A bearer being rotated out, taken beside the current one.
             - name: CONVERSATION_RUNTIME_TOKEN_PREVIOUS
@@ -152,8 +154,30 @@ spec:
             {{- include "ap.containerSecurityContext" . | nindent 12 }}
           volumeMounts:
             {{- include "ap.tmpMount" . | nindent 12 }}
+            {{- if .Values.conversationRuntime.enabled }}
+            # Where the api finds who it is, to tell its own runtime's token from another's.
+            - name: own-account
+              mountPath: /var/run/secrets/kubernetes.io/serviceaccount
+              readOnly: true
+            {{- end }}
       volumes:
         {{- include "ap.tmpVolume" . | nindent 8 }}
+        {{- if .Values.conversationRuntime.enabled }}
+        # The api's own account token and the cluster's CA, as the default
+        # mount would give them while the Pod keeps its default mount off.
+        # The api reads the cluster's signing keys with the token and checks
+        # the conversation runtime's Pod token against them.
+        - name: own-account
+          projected:
+            sources:
+              - serviceAccountToken:
+                  path: token
+                  expirationSeconds: 3600
+              - configMap:
+                  name: kube-root-ca.crt
+                  items:
+                    - {key: ca.crt, path: ca.crt}
+        {{- end }}
       {{- with .Values.api.nodeSelector }}
       nodeSelector:
         {{- toYaml . | nindent 8 }}

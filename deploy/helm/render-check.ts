@@ -734,6 +734,9 @@ function checkSlack(
   return errors;
 }
 
+const ENROLL_TOKEN_VOLUME = "enroll-token";
+const API_OWN_ACCOUNT_VOLUME = "own-account";
+
 // All the conversation runtime's container is given: its bearer, from the
 // Secret, and where the api and the proxy are.
 const CONVERSATION_RUNTIME_ENV = [
@@ -802,6 +805,49 @@ function checkConversationRuntime(
       `${label}: the api ${enabled ? "lacks" : "holds"} the conversation runtime's bearer`,
     );
   }
+  // The api reads who it is off its own account token, which its Pod keeps
+  // unmounted by default: a volume of the token and the cluster's CA, there
+  // exactly when the runtime is.
+  const apiPod = api === undefined ? undefined : podSpecOf(api);
+  const ownAccount = (apiPod?.volumes ?? []).find(
+    (volume: { name: string }) => volume.name === API_OWN_ACCOUNT_VOLUME,
+  );
+  if ((ownAccount !== undefined) !== enabled) {
+    errors.push(
+      `${label}: the api ${enabled ? "lacks" : "holds"} its own account token volume`,
+    );
+  }
+  if (ownAccount !== undefined) {
+    const sources: Array<{
+      serviceAccountToken?: { audience?: string; path?: string };
+      configMap?: { name?: string };
+    }> = ownAccount.projected?.sources ?? [];
+    const mount = (apiPod.containers[0].volumeMounts ?? []).find(
+      (m: { name: string }) => m.name === API_OWN_ACCOUNT_VOLUME,
+    );
+    if (
+      sources.length !== 2 ||
+      sources[0]?.serviceAccountToken?.audience !== undefined ||
+      sources[0]?.serviceAccountToken?.path !== "token" ||
+      sources[1]?.configMap?.name !== "kube-root-ca.crt" ||
+      mount?.mountPath !== "/var/run/secrets/kubernetes.io/serviceaccount" ||
+      mount.readOnly !== true
+    ) {
+      errors.push(
+        `${label}: the api's own account volume is not its token (default audience) and the cluster's CA, read-only where the api reads them`,
+      );
+    }
+  }
+  // The runtime's own service account is there exactly when it is.
+  const accounts = manifests.filter(
+    (m) =>
+      m.kind === "ServiceAccount" && componentOf(m) === "conversation-runtime",
+  );
+  if (accounts.length !== want) {
+    errors.push(
+      `${label}: expected ${want} conversation runtime ServiceAccount, got ${accounts.length}`,
+    );
+  }
   const proxyPolicy = manifests.find(
     (m) =>
       m.kind === "NetworkPolicy" &&
@@ -828,10 +874,43 @@ function checkConversationRuntime(
     if (pod.dnsPolicy !== "None") {
       errors.push(`${where}: has a resolver: a query is a way out`);
     }
+    // Its own account, which the api tells from every other by name.
+    if (pod.serviceAccountName !== m.metadata.name) {
+      errors.push(
+        `${where}: runs as ${pod.serviceAccountName}, not its own service account ${m.metadata.name}`,
+      );
+    }
     for (const volume of pod.volumes ?? []) {
-      if (volume.emptyDir === undefined) {
+      if (volume.name === ENROLL_TOKEN_VOLUME) {
+        // The one token it carries, made out to enrolment alone.
+        const sources: Array<{
+          serviceAccountToken?: { audience?: string; path?: string };
+        }> = volume.projected?.sources ?? [];
+        const token = sources[0]?.serviceAccountToken;
+        if (
+          sources.length !== 1 ||
+          token?.audience !== "werft-conversation-runtime" ||
+          token.path !== "token"
+        ) {
+          errors.push(
+            `${where}: volume ${volume.name} is not one service account token for the audience of enrolment`,
+          );
+        }
+      } else if (volume.emptyDir === undefined) {
         errors.push(`${where}: volume ${volume.name} is not an emptyDir`);
       }
+    }
+    const enrollMount = (pod.containers[0].volumeMounts ?? []).find(
+      (mount: { name: string }) => mount.name === ENROLL_TOKEN_VOLUME,
+    );
+    if (
+      enrollMount?.mountPath !==
+        "/var/run/secrets/werft/conversation-runtime" ||
+      enrollMount.readOnly !== true
+    ) {
+      errors.push(
+        `${where}: the enrolment token is not mounted read-only where the runtime reads it`,
+      );
     }
     // The worker image declares /workspace a volume: unmasked, the container
     // runtime hands the Pod a writable one of its own.
@@ -858,6 +937,15 @@ function checkConversationRuntime(
       ) {
         errors.push(
           `${where}: container ${c.name} reads ${JSON.stringify(secrets)} from the cluster, not its bearer alone`,
+        );
+      }
+      // Only a fallback for an api that cannot enrol it: a Secret without it starts the Pod.
+      if (
+        env.find((v) => v.name === "CONVERSATION_RUNTIME_TOKEN")?.valueFrom
+          ?.secretKeyRef?.optional !== true
+      ) {
+        errors.push(
+          `${where}: container ${c.name} needs its bearer in the Secret`,
         );
       }
       const proxy = env.find((v) => v.name === "HTTP_PROXY")?.value ?? "";

@@ -87,9 +87,13 @@ images:
 #   CONVERSATION_RUNTIME_TOKEN
 #                           api and the conversation runtime, only while
 #                           conversationRuntime.enabled: the bearer that opens
-#                           the runtime's two routes on the api and nothing
-#                           else (`openssl rand -hex 32`). To rotate it, put
-#                           the old value in
+#                           the runtime's routes on the api and nothing else
+#                           (`openssl rand -hex 32`). The runtime enrols for
+#                           a bearer of its own as it starts, with its Pod's
+#                           service account token, and takes this one only
+#                           from an api that cannot enrol it; this release
+#                           still needs it set for the api to open the
+#                           routes. To rotate it, put the old value in
 #                           CONVERSATION_RUNTIME_TOKEN_PREVIOUS (api only,
 #                           optional) and the new one here, restart both, then
 #                           remove the old one.
@@ -379,8 +383,9 @@ egressProxy:
 # Off: nothing sends it a person's message yet, and an operator's
 # `conversation-turn` command in the api Pod is the one way a turn starts.
 # It is held as a worker Pod is (egress proxy only, no DNS, no provider key),
-# on the worker Pods' nodes (worker.nodeSelector, worker.tolerations), and
-# needs CONVERSATION_RUNTIME_TOKEN in the Secret. Its turns are queued in one
+# on the worker Pods' nodes (worker.nodeSelector, worker.tolerations), with a
+# service account of its own and one token for it, made out to enrolment
+# alone, and needs CONVERSATION_RUNTIME_TOKEN in the Secret. Its turns are queued in one
 # api process's memory, so with api.replicas above 1 an operator's turn is
 # refused from the api Pods the runtime is not asking.
 conversationRuntime:

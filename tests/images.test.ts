@@ -11,8 +11,12 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { IMAGE_PACKAGES_FILE, imagePackagesSchema } from "@werft-ai/contracts";
+import { dirname, join } from "node:path";
+import {
+  CONVERSATION_RUNTIME_ENROLL_SOCKET,
+  IMAGE_PACKAGES_FILE,
+  imagePackagesSchema,
+} from "@werft-ai/contracts";
 import { REMOVED_TIMER_SETTINGS } from "@werft-ai/contracts/settings";
 import {
   DEFAULT_MAX_CONCURRENT_BUNDLE_VERIFICATIONS,
@@ -3881,6 +3885,7 @@ const localStack = () => layeredServices<ComposeService>(LOCAL_LAYERS);
 
 describe("the conversation runtime in compose", () => {
   type RuntimeService = ComposeService & {
+    depends_on?: Record<string, { condition?: string }>;
     cap_drop?: string[];
     networks?: string[];
     profiles?: string[] | null;
@@ -3958,6 +3963,51 @@ describe("the conversation runtime in compose", () => {
       ]);
       expect(service?.env_file).toBeUndefined();
     }
+  });
+
+  test("the enrolment socket's volume is mounted by the API and the runtime alone, and the runtime holds it read-only", () => {
+    const volume = "conversation-runtime-enroll";
+    const where = dirname(CONVERSATION_RUNTIME_ENROLL_SOCKET);
+    const mounts: Record<string, string[]> = {};
+    const files = ["compose.yaml"];
+    for (const pattern of [
+      "infra/*.yml",
+      "tests/e2e/*.yml",
+      "scripts/**/compose*.yml",
+    ]) {
+      files.push(...new Bun.Glob(pattern).scanSync({ cwd: root }));
+    }
+    for (const file of files) {
+      for (const [name, service] of Object.entries(servicesOf(file))) {
+        for (const mount of (service.volumes ?? []) as unknown[]) {
+          const text =
+            typeof mount === "string"
+              ? mount
+              : `${(mount as { source?: string }).source}:`;
+          if (text.startsWith(`${volume}:`)) {
+            mounts[name] = [...(mounts[name] ?? []), text];
+          }
+        }
+      }
+    }
+    expect(Object.keys(mounts).sort()).toEqual(["api", "conversation-runtime"]);
+    expect(mounts.api).toEqual([`${volume}:${where}`]);
+    expect(mounts["conversation-runtime"]).toEqual([`${volume}:${where}:ro`]);
+    // Owned by the uid the API and the runtime both run as, no one else's.
+    const declared = (
+      Bun.YAML.parse(read(CONVERSATION_RUNTIME)) as {
+        volumes: Record<string, { driver_opts: Record<string, string> }>;
+      }
+    ).volumes[volume];
+    expect(declared?.driver_opts).toEqual({
+      type: "tmpfs",
+      device: "tmpfs",
+      o: "uid=1000,gid=1000,mode=0700",
+    });
+    // The API opens the socket before it answers ready.
+    expect(on["conversation-runtime"]?.depends_on).toMatchObject({
+      api: { condition: "service_healthy" },
+    });
   });
 
   test("shares an internal network with the egress proxy alone, which is its only way out", () => {
