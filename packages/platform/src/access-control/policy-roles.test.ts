@@ -8,6 +8,7 @@ import {
   SESSION_SCOPE_VALUES,
   type SessionScope,
   scopesForRole,
+  WORKSPACE_ROLE_VALUES,
   type WorkspaceRole,
 } from "@werft-ai/contracts";
 import {
@@ -341,6 +342,50 @@ const TABLE: [
 ];
 
 describe("design 4.1 role table", () => {
+  test("ownership does not add another membership role", () => {
+    expect(WORKSPACE_ROLE_VALUES).toEqual(["admin", "member"]);
+  });
+
+  test("a missing right and a hidden target stay distinct", async () => {
+    const otherWorkspace = crypto.randomUUID();
+    for (const [column, action, target, reason] of [
+      ["member", "audit_log.read", onWorkspace, "role"],
+      ["admin", "audit_log.read", onWorkspace, "ok"],
+      ["personal_key", "audit_log.read", onWorkspace, "role"],
+      ["member", "agent.create", onWorkspace, "ok"],
+      ["service_key", "agent.create", onWorkspace, "role"],
+      ["admin", "binding.approve", onAgentA, "role"],
+      ["agent_admin", "binding.approve", onAgentA, "ok"],
+      [
+        "agent_admin",
+        "agent.read",
+        { kind: "agent", id: AGENT_B },
+        "not_found",
+      ],
+      ["agent_admin", "agent.budget.manage", onAgentA, "role"],
+      ["member", "session.submit", { kind: "session", id: SESSION_A }, "ok"],
+      ["member", "session.recover", { kind: "session", id: SESSION_A }, "role"],
+    ] as const) {
+      const { caller, identity } = subject(column);
+      const policy = createAuthorizationPolicy({ identity, agents });
+      const decide = (owner_scope: string) =>
+        policy.authorize({
+          subject: caller.subject,
+          action,
+          resource: { ...target, owner_scope },
+          request_id: caller.requestId,
+        });
+      expect(await decide(WORKSPACE)).toMatchObject({
+        outcome: reason === "ok" ? "allow" : "deny",
+        reason_code: reason,
+      });
+      expect(await decide(otherWorkspace)).toMatchObject({
+        outcome: "deny",
+        reason_code: "not_found",
+      });
+    }
+  });
+
   for (const [row, action, resource, cells] of TABLE) {
     test(`${row} (${action} on ${resource.kind})`, async () => {
       const got = await Promise.all(
