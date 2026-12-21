@@ -180,6 +180,7 @@ import {
   type TurnSources,
   withoutSurface,
 } from "./input-participation.ts";
+import { runningRuntimeOf } from "./launch-record-reads.ts";
 import { type LineRead, sessionWaits, waitPosition } from "./line-waits.ts";
 import { inputSequence, refusesInput } from "./park-order.ts";
 import type { ContinuationSources } from "./parked-group.ts";
@@ -1963,6 +1964,7 @@ export function createPostgresSessionReader(
                   .limit(1);
           return {
             ...summary,
+            running_runtime: await runningRuntimeOf(tx, row.executionId),
             holds_execution: row.executionId !== null,
             budget_account_refused: await budgetAccountRefused(tx, sessionId),
             session_limit_refused: await sessionLimitRefused(tx, sessionId),

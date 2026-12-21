@@ -33,6 +33,7 @@ import { budgetAccountAttention } from "./budget-account-attention.ts";
 import { egressAccessesAccess } from "./egress-access-read.ts";
 import { egressDenialsAccess } from "./egress-denial-read.ts";
 import { fleetCounts } from "./fleet.ts";
+import { launchRecordsAccess, levelOfRuntime } from "./launch-record-read.ts";
 import type {
   EventPage,
   ReadEventsQuery,
@@ -160,6 +161,7 @@ export function sessionDetails(
       budget_account_refused,
       session_limit_refused,
       slackPlace,
+      running_runtime,
       ...detail
     } = record;
     const spend = { costUsd: spent_usd, providerTokens: provider_tokens };
@@ -183,6 +185,8 @@ export function sessionDetails(
       ...pendingField(pending),
       ...(await egressDenialsAccess(authorization, actor, detail)),
       ...(await egressAccessesAccess(authorization, actor, detail)),
+      ...(await launchRecordsAccess(authorization, actor, detail)),
+      isolation_level: running_runtime ? levelOfRuntime(running_runtime) : null,
       ...(await renameAccess(authorization, actor, sessionId)),
       ...(attached === undefined ? {} : { attached_repositories: attached }),
       attention:
