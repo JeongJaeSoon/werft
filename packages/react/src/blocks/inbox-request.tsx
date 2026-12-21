@@ -19,7 +19,7 @@ import {
 import { Busy } from "../components/session/busy.tsx";
 import { ClassifierNote } from "../components/session/classifier-note.tsx";
 import { useExpired } from "../components/session/expiry.ts";
-import { inputText } from "../components/session/input-text.ts";
+import { InputView } from "../components/session/input-view.tsx";
 import { markdownPlainText } from "../components/session/markdown-text.ts";
 import { QuestionCard } from "../components/session/question-card.tsx";
 import { useWerft } from "../provider.tsx";
@@ -268,13 +268,16 @@ function PermissionBody({
         <summary className="w-fit cursor-pointer rounded-control py-0.5 text-caption text-muted-foreground hover:text-foreground">
           {labels.showInput}
         </summary>
-        <div className="mt-2 flex min-w-0 flex-col gap-2">
-          <code className="w-fit max-w-full rounded-control bg-muted px-2 py-0.5 font-mono text-caption [overflow-wrap:anywhere]">
-            {request.tool}
-          </code>
-          <CodeBlock className="max-h-60 overflow-y-auto">
-            {inputText(request.input)}
-          </CodeBlock>
+        <div className="mt-2">
+          <InputView
+            request={request}
+            names={{
+              tool: t("session.input.tool"),
+              change: t("session.input.change"),
+              branch: t("session.input.branch"),
+              reason: t("session.input.reason"),
+            }}
+          />
         </div>
       </details>
     </>

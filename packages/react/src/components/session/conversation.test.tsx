@@ -30,6 +30,7 @@ const REQUEST: PermissionRequest = {
 const APPROVAL: ApprovalCardMessages = {
   title: (tool) => `${tool} asks`,
   input: "input",
+  inputNames: { tool: "Tool", change: "Change", branch: "Branch", reason: "Why" },
   expires: (at) => `expires ${at}`,
   expired: "expired",
   allow: "Allow",
@@ -74,7 +75,7 @@ describe("ApprovalCard", () => {
     expect(view.getByRole("article", { name: "Bash asks" })).toBeTruthy();
     const title = view.getByText("Awaiting").parentElement as HTMLElement;
     expect(title.textContent).toMatch(/^Awaiting·s-1…expires /);
-    expect(view.getByText("Bash", { selector: "code" })).toBeTruthy();
+    expect(view.getByText("Bash", { selector: "span.font-mono" })).toBeTruthy();
     const allow = view.getByRole("button", { name: "Allow" });
     const deny = view.getByRole("button", { name: "Deny" });
     expect(allow.className).not.toContain("flex-1");

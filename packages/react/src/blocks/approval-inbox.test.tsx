@@ -1029,7 +1029,7 @@ describe("ApprovalInbox", () => {
       const line = open.parentElement as HTMLElement;
       await waitFor(() =>
         expect(line.textContent).toMatch(
-          new RegExp(`\\?${words} · ${SHORT} · Waiting \\d+ min · Expires `),
+          new RegExp(`\\?${words} · ${SHORT} · Waiting \\d+ min · Answer by `),
         ),
       );
       expect(line.textContent).not.toContain("Jaesoon Jeong");

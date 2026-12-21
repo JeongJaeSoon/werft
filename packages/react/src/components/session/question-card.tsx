@@ -8,16 +8,14 @@ import {
   FieldLabel,
   FieldLegend,
   FieldSet,
-  formatTimestamp,
   Input,
   RadioGroup,
   RadioGroupItem,
   RequestCard,
-  Text,
   Textarea,
   type TimestampLocale,
 } from "@werft-ai/ui";
-import { Hourglass } from "lucide-react";
+import { CircleHelp } from "lucide-react";
 import {
   type FormEvent,
   type JSX,
@@ -29,6 +27,7 @@ import {
 
 import { Busy } from "./busy.tsx";
 import { useExpired, useExpiryFocus } from "./expiry.ts";
+import { RequestNotice } from "./request-notice.tsx";
 
 export type QuestionRequest = Extract<PendingRequest, { kind: "question" }>;
 type Question = QuestionRequest["questions"][number];
@@ -45,6 +44,8 @@ export interface QuestionCardMessages {
   /** Takes the formatted expiry time. */
   readonly expires: (at: string) => string;
   readonly expired: string;
+  /** Takes the whole minutes waited; without it the head shows only the deadline. */
+  readonly waited?: ((minutes: number) => string) | undefined;
   /** Labels the free-text field of a question that allows one. */
   readonly freeText: string;
   /** Shown under a question left without a choice or text. */
@@ -137,20 +138,19 @@ export function QuestionCard({
   return (
     <RequestCard
       titleId={titleId}
-      icon={Hourglass}
+      icon={CircleHelp}
       title={messages.title}
       variant={variant}
       headHidden={variant === "plain" && !expired}
       notice={
-        <Text
-          ref={noticeRef}
-          variant="meta"
-          tabIndex={expired ? -1 : undefined}
-        >
-          {expired
-            ? messages.expired
-            : messages.expires(formatTimestamp(request.expires_at, locale))}
-        </Text>
+        <RequestNotice
+          request={request}
+          expired={expired}
+          now={now}
+          locale={locale}
+          messages={messages}
+          noticeRef={noticeRef}
+        />
       }
       aria-busy={pending || undefined}
       slot="question-card"

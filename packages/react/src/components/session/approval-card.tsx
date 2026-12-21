@@ -4,7 +4,6 @@ import {
   CodeBlock,
   cn,
   FieldError,
-  formatTimestamp,
   RequestCard,
   Text,
   type TimestampLocale,
@@ -19,7 +18,8 @@ import {
   type ClassifierNoteMessages,
 } from "./classifier-note.tsx";
 import { useExpired, useExpiryFocus } from "./expiry.ts";
-import { inputText } from "./input-text.ts";
+import { InputView, type InputViewNames } from "./input-view.tsx";
+import { RequestNotice } from "./request-notice.tsx";
 
 export type PermissionRequest = Extract<PendingRequest, { kind: "permission" }>;
 
@@ -34,9 +34,13 @@ export interface ApprovalCardMessages {
   readonly classifier?: ClassifierNoteMessages | undefined;
   /** Names the folded view of the tool input. */
   readonly input: string;
+  /** Names the values that view lists. */
+  readonly inputNames: InputViewNames;
   /** Takes the formatted expiry time. */
   readonly expires: (at: string) => string;
   readonly expired: string;
+  /** Takes the whole minutes waited; without it the head shows only the deadline. */
+  readonly waited?: ((minutes: number) => string) | undefined;
   readonly allow: string;
   readonly deny: string;
   /** The label of the denial form's reason field, which is optional. */
@@ -98,15 +102,14 @@ export function ApprovalCard({
       label={messages.title(request.tool)}
       subject={subject}
       notice={
-        <Text
-          ref={noticeRef}
-          variant="meta"
-          tabIndex={expired ? -1 : undefined}
-        >
-          {expired
-            ? messages.expired
-            : messages.expires(formatTimestamp(request.expires_at, locale))}
-        </Text>
+        <RequestNotice
+          request={request}
+          expired={expired}
+          now={now}
+          locale={locale}
+          messages={messages}
+          noticeRef={noticeRef}
+        />
       }
       slot="approval-card"
       aria-busy={pending || undefined}
@@ -116,9 +119,18 @@ export function ApprovalCard({
     >
       {summary !== undefined && messages.summary !== undefined ? (
         <div data-slot="tool-summary" className="flex min-w-0 flex-col gap-2">
-          <Text className="text-control text-foreground [overflow-wrap:anywhere]">
-            {messages.summary(summary.verb)}
-            {summary.target === null ? null : <> · {summary.target}</>}
+          <Text className="text-control [overflow-wrap:anywhere]">
+            <span className="text-muted-foreground">
+              {messages.summary(summary.verb)}
+            </span>
+            {summary.target === null ? null : (
+              <>
+                {" "}
+                <code className="rounded-control bg-muted px-1.5 py-0.5 font-mono text-caption">
+                  {summary.target}
+                </code>
+              </>
+            )}
           </Text>
           {summary.excerpt === null ? null : (
             <CodeBlock className="max-h-24 overflow-y-auto">
@@ -183,12 +195,7 @@ export function ApprovalCard({
           inputOpen || expired ? "flex" : "hidden",
         )}
       >
-        <code className="w-fit max-w-full rounded-control bg-muted px-2 py-0.5 font-mono text-caption [overflow-wrap:anywhere]">
-          {request.tool}
-        </code>
-        <CodeBlock className="max-h-60 overflow-y-auto">
-          {inputText(request.input)}
-        </CodeBlock>
+        <InputView request={request} names={messages.inputNames} />
       </div>
       {expired || !denial.shown ? null : (
         <AnswerForms

@@ -15,6 +15,7 @@ export const REQUEST: PermissionRequest = {
 export const MESSAGES: ApprovalRowMessages = {
   title: (tool) => `${tool} asks`,
   input: "input",
+  inputNames: { tool: "Tool", change: "Change", branch: "Branch", reason: "Why" },
   expires: (at) => `expires ${at}`,
   expired: "expired",
   allow: "Allow",

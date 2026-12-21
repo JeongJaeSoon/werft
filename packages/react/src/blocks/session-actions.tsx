@@ -834,6 +834,19 @@ export function PendingAnswers({
     request.expired === true
       ? t("session.pending.expiredHeld")
       : t("session.pending.expires", { at });
+  const waited = (minutes: number) => {
+    const hours = Math.floor(minutes / 60);
+    if (hours === 0)
+      return minutes === 0
+        ? t("session.pending.waitedNow")
+        : t("session.pending.waitedMinutes", { minutes });
+    return minutes % 60 === 0
+      ? t("session.pending.waitedHours", { hours })
+      : t("session.pending.waitedHoursMinutes", {
+          hours,
+          minutes: minutes % 60,
+        });
+  };
   // A parked group expires together, at its earliest.
   const parkedUntil = items
     .filter((request) => request.state === "parked" && !request.expired)
@@ -873,6 +886,7 @@ export function PendingAnswers({
         title: t("session.pending.question"),
         expires: expiresFor(request),
         expired: expiredFor(request),
+        waited,
         freeText: t("session.answer.freeText"),
         unanswered: t("session.answer.unanswered"),
         submit: t("session.answer.submit"),
@@ -983,8 +997,15 @@ export function PendingAnswers({
                       once: t("session.pending.classifierOnce"),
                     },
                     input: t("session.answer.input"),
+                    inputNames: {
+                      tool: t("session.input.tool"),
+                      change: t("session.input.change"),
+                      branch: t("session.input.branch"),
+                      reason: t("session.input.reason"),
+                    },
                     expires: expiresFor(request),
                     expired: expiredFor(request),
+                    waited,
                     allow: t("session.answer.allow"),
                     deny: t("session.answer.deny"),
                     allowName: (tool) =>

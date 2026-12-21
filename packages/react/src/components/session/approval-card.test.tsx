@@ -27,6 +27,7 @@ const REQUEST: PermissionRequest = {
 const MESSAGES: ApprovalCardMessages = {
   title: (tool) => `${tool} asks`,
   input: "input",
+  inputNames: { tool: "Tool", change: "Change", branch: "Branch", reason: "Why" },
   expires: (at) => `expires ${at}`,
   expired: "expired",
   allow: "Allow",
@@ -122,7 +123,7 @@ describe("ApprovalCard", () => {
 
     await user.click(toggle);
     const pre = (await view.findByText(/echo alpha/)).closest("pre");
-    const panel = pre?.parentElement as HTMLElement;
+    const panel = pre?.closest("[id]") as HTMLElement;
 
     expect(toggle.getAttribute("aria-expanded")).toBe("true");
     expect(toggle.getAttribute("aria-controls")).toBe(panel.id);
@@ -174,7 +175,7 @@ describe("ApprovalCard", () => {
       />,
     );
     const pre = view.getByText(/echo alpha/).closest("pre");
-    const panel = pre?.parentElement as HTMLElement;
+    const panel = pre?.closest("[id]") as HTMLElement;
 
     expect(view.queryAllByRole("button")).toHaveLength(0);
     expect(panel.classList.contains("flex")).toBe(true);
@@ -277,10 +278,82 @@ describe("ApprovalCard", () => {
         now={NOW}
       />,
     );
-    expect(
-      view.getByText(/verb:action\.tool\.writeFile · src\/a\.ts/),
-    ).toBeTruthy();
+    expect(view.getByText("verb:action.tool.writeFile")).toBeTruthy();
+    expect(view.getByText("src/a.ts").tagName).toBe("CODE");
     expect(view.getByText("line one")).toBeTruthy();
+  });
+
+  test("the input view lists named values", () => {
+    const view = render(
+      <ApprovalCard
+        request={{
+          ...REQUEST,
+          summary: {
+            verb: { key: "action.tool.runCommand" },
+            target: "git push",
+            excerpt: null,
+            details: [
+              { name: "branch", value: "fix/webhook-retry" },
+              { name: "reason", value: "Push the fix" },
+            ],
+          },
+        }}
+        messages={MESSAGES}
+        onAllow={() => {}}
+        onDeny={() => {}}
+        now={NOW}
+      />,
+    );
+    const list = view.container.querySelector("dl") as HTMLElement;
+    expect(
+      Array.from(list.children).map((cell) => cell.textContent),
+    ).toEqual(["Tool", "Bash", "Branch", "fix/webhook-retry", "Why", "Push the fix"]);
+    // Named values replace the raw input.
+    expect(view.container.querySelector("pre")).toBeNull();
+  });
+
+  test("a request without named values keeps the raw input beside its tool", () => {
+    const view = render(
+      <ApprovalCard
+        request={REQUEST}
+        messages={MESSAGES}
+        onAllow={() => {}}
+        onDeny={() => {}}
+        now={NOW}
+      />,
+    );
+    expect(view.container.querySelector("dd")?.textContent).toBe("Bash");
+    expect(view.container.querySelector("pre")?.textContent).toContain(
+      "echo alpha",
+    );
+  });
+
+  test("a request waiting over an hour shows the warning tone", () => {
+    const messages = { ...MESSAGES, waited: (m: number) => `waited ${m}m` };
+    const at = (created_at: string) => (
+      <ApprovalCard
+        request={{ ...REQUEST, created_at }}
+        messages={messages}
+        onAllow={() => {}}
+        onDeny={() => {}}
+        now={NOW}
+      />
+    );
+    const fresh = render(at("2026-10-21T00:48:00.000Z"));
+    const notice = fresh.getByText(/waited 12m/);
+    expect(notice.textContent?.startsWith("waited 12m · expires ")).toBe(true);
+    expect(notice.getAttribute("data-late")).toBeNull();
+    fresh.unmount();
+
+    const late = render(at("2026-10-20T23:55:00.000Z"));
+    const warned = late.getByText(/waited 65m/);
+    expect(warned.getAttribute("data-late")).toBe("true");
+    expect(warned.className).toContain("text-[var(--werft-tone-attention-fg)]");
+    late.unmount();
+
+    // Exactly an hour is not yet late.
+    const edge = render(at("2026-10-21T00:00:00.000Z"));
+    expect(edge.getByText(/waited 60m/).getAttribute("data-late")).toBeNull();
   });
 
   test("요약이 없거나 문구 함수가 없으면 요약 영역을 그리지 않는다", () => {

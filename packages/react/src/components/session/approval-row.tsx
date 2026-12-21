@@ -1,6 +1,5 @@
 import {
   Badge,
-  CodeBlock,
   cn,
   FieldError,
   formatTimestamp,
@@ -18,7 +17,7 @@ import type {
 import { Busy } from "./busy.tsx";
 import { ClassifierNote } from "./classifier-note.tsx";
 import { useExpired, useExpiryFocus } from "./expiry.ts";
-import { inputText } from "./input-text.ts";
+import { InputView } from "./input-view.tsx";
 import { ToolSummary } from "./tool-summary.tsx";
 
 export interface ApprovalRowMessages extends ApprovalCardMessages {
@@ -223,9 +222,9 @@ export function ApprovalRow({
         messages={messages.classifier}
       />
       {inputOpen ? (
-        <CodeBlock id={inputId} className="max-h-60 overflow-y-auto">
-          {inputText(request.input)}
-        </CodeBlock>
+        <div id={inputId}>
+          <InputView request={request} names={messages.inputNames} />
+        </div>
       ) : null}
       <FieldError>{error}</FieldError>
       {expired ? null : (
