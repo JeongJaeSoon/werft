@@ -6,6 +6,8 @@ import { isStorableIdentifier } from "./workspace-mcp.ts";
 
 const subjectKind = z.enum(["workspace", "agent"]);
 const fieldNo = z.number().int().min(1).max(2_147_483_647);
+// A field is one credential value the connection sends. The agent only sees a
+// stand-in, named by env_name and shaped by fake_prefix and fake_length.
 const fieldShape = {
   field_no: fieldNo,
   env_name: z.string().regex(new RegExp(ENV_VARIABLE_NAME_PATTERN)),
