@@ -419,7 +419,7 @@ describe("sessions screen without the approval inbox", () => {
     expect(classes(wrapper)).toEqual(
       expect.arrayContaining(["w-full", "max-w-none", "flex-none", "sm:w-65"]),
     );
-    expect(classes(wrapper?.parentElement)).toContain("mt-2");
+    expect(classes(wrapper?.parentElement)).toContain("md:mt-2");
   });
 });
 

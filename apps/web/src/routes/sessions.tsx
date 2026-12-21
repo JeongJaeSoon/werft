@@ -310,10 +310,10 @@ export function SessionsScreen() {
               ))}
             </TabsList>
           </Tabs>
-          {/* 24px under the tabs, where the column's own gap is 16. */}
+          {/* 24px under the tabs from md; below it the column's own 16. */}
           <div
             data-slot="list-toolbar"
-            className="mt-2 flex flex-wrap items-center gap-2"
+            className="md:mt-2 flex flex-wrap items-center gap-2"
           >
             <SearchInput
               ref={search}
