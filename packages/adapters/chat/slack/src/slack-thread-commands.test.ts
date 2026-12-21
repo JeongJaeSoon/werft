@@ -5,9 +5,44 @@ import { slackOwnershipLostNotice } from "./slack-prompts.ts";
 import {
   continueOnMention,
   type MentionContinueDeps,
+  slackWorkStatus,
 } from "./slack-thread-commands.ts";
 
 const CONSOLE = "https://werft.example";
+
+describe("slackWorkStatus", () => {
+  test.each([
+    ["stopping", 0, "workStopped"],
+    ["stopped", 0, "workStopped"],
+    ["pausing", 0, "workPaused"],
+    ["recovery_required", 0, "needsPersonRecovery"],
+    ["active", 2, "statusNeedsInput"],
+  ] as const)(
+    "%s work with %i requests waiting says %s, whatever its turn does",
+    (admission, pending, message) => {
+      const [line, ...rest] = slackWorkStatus(
+        {
+          admission_state: admission,
+          pause_reason: null,
+          pending_request_count: pending,
+          last_turn_cut_off: false,
+          current_turn_id: 1,
+          queued_turn_count: 0,
+        },
+        {
+          on: { startedAt: new Date(0), run: 1 },
+          lastEndedAt: null,
+          muted: false,
+        },
+        new Date(0),
+      );
+      expect(line).toEqual(
+        pending === 0 ? { message } : { message, count: pending },
+      );
+      expect(rest).toEqual([]);
+    },
+  );
+});
 
 /** A bare mention in the thread of a cut-off turn whose notice is posted. */
 async function bareMention(

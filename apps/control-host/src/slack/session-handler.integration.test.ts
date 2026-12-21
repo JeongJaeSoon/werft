@@ -17311,7 +17311,7 @@ describe.each(ENGINES)("`!status` on %s", (engine) => {
   });
 
   /** Work in ROOT's thread, its first turn as `first` sets it. */
-  async function work(first: Partial<typeof turns.$inferInsert> = {}) {
+  async function work(first?: Partial<typeof turns.$inferInsert>) {
     const fixture = await agentInSlack();
     const view = handler();
     await deliver(fixture, mention(ROOT));
@@ -17319,10 +17319,12 @@ describe.each(ENGINES)("`!status` on %s", (engine) => {
     const [session] = await sessionsOf(fixture);
     const [link] = await links();
     if (session === undefined || link === undefined) throw new Error("none");
-    await db
-      .update(turns)
-      .set(first)
-      .where(and(eq(turns.sessionId, session.id), eq(turns.sequence, 1)));
+    if (first !== undefined) {
+      await db
+        .update(turns)
+        .set(first)
+        .where(and(eq(turns.sessionId, session.id), eq(turns.sequence, 1)));
+    }
     return { fixture, view, sessionId: session.id, linkId: link.id };
   }
 
@@ -17419,6 +17421,24 @@ describe.each(ENGINES)("`!status` on %s", (engine) => {
       ]);
     });
   }
+
+  test("work whose turn has not started says it is starting, linking the console where there is one", async () => {
+    const at = await work();
+    const view = handler(undefined, logger, undefined, {
+      ...LIMITS,
+      CONSOLE_ORIGIN: "https://console.example",
+    });
+    expect(await asked({ ...at, view }, at.sessionId)).toEqual([
+      {
+        slackUserId: PERSON,
+        reason: "command_status",
+        notice: {
+          message: "statusStarting",
+          link_url: `https://console.example/sessions/${at.sessionId}`,
+        },
+      },
+    ]);
+  });
 
   test("work whose last turn was cut off says a bare mention goes on from it", async () => {
     const at = await work(cut("worker_ownership_lost"));
