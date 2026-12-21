@@ -69,7 +69,7 @@ import {
   type MessageKey,
   useI18n,
 } from "../i18n/i18n.tsx";
-import { menuTeams } from "../routes/team-directory.tsx";
+import { menuTeams, TEAM_ROLE_LABEL } from "../routes/team-directory.tsx";
 import { useEgressRequestAttention } from "./egress-request-marker.tsx";
 import { MAIN_CONTENT_ID } from "./main.tsx";
 import { MenuSearch } from "./menu-search.tsx";
@@ -767,7 +767,7 @@ function MenuTeams({ onFollow }: { readonly onFollow: () => void }) {
             <span className="min-w-0 truncate">{team.name}</span>
             <Text as="span" variant="meta" className="ml-auto shrink-0">
               <span className="sr-only"> · </span>
-              {t(`teams.directory.role.${team.role}`)}
+              {t(TEAM_ROLE_LABEL[team.role])}
             </Text>
           </Link>
         </MenuItem>

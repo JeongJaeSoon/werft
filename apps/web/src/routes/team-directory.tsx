@@ -42,6 +42,11 @@ import { useI18n } from "../i18n/i18n.tsx";
 
 type MyTeam = ListMyTeamsResponse["items"][number];
 
+export const TEAM_ROLE_LABEL = {
+  lead: "teams.directory.role.lead",
+  member: "teams.directory.role.member",
+} as const satisfies Record<TeamMemberRole, string>;
+
 /** How many of my teams the account menu names; the rest wait on the page. */
 export const MENU_TEAMS = 3;
 
@@ -248,7 +253,7 @@ function TeamDetail({
   const facts = [
     row.myRole
       ? t("teams.directory.myRole", {
-          role: t(`teams.directory.role.${row.myRole}`),
+          role: t(TEAM_ROLE_LABEL[row.myRole]),
         })
       : null,
     t("teams.memberCount", { count: row.memberCount }),
