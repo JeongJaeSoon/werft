@@ -115,6 +115,8 @@ PR은 바뀐 경로가 닿는 시험 파일이 하나라도 든 domain만 돌린
 | `worker` | 4 | 없음 |
 | `policy` | 2 | 없음 |
 
+**옛 판 데이터에 새 migration.** `packages/db/src/migrations-on-release-data.integration.test.ts`(db domain)는 직전 릴리스가 남긴 행(`tests/fixtures/golden/db/release-data.json`)을 그 릴리스까지의 migration으로 만든 DB에 되돌리고, 그 뒤의 migration을 적용한다. 표마다 행 수가 줄지 않는지, 두 번째 적용이 아무것도 하지 않는지, 중간 migration이 반쯤 돌다 끊겨 rollback된 뒤 다음 적용이 끝나는지 본다. 일부러 행을 지우는 migration은 시험의 `EMPTIED_ON_PURPOSE`에 까닭과 함께 적는다. migration을 바꾼 PR은 모든 domain을 돌므로 이 시험도 돈다. 릴리스 태그를 만든 뒤 `bun run packages/db/scripts/make-release-dump.ts <새 태그>`로 fixture를 새 판으로 바꾼다. 스크립트는 그 태그의 마지막 migration까지 PGlite에 적용하고 `tests/fixtures/golden/db/release-seed.sql`의 행을 넣어 JSON으로 쓴다. 새 판의 schema가 seed의 열을 받지 않으면 seed를 그 판에 맞게 고친다. schema는 dump하지 않는다. 배포한 migration 파일은 `shipped-migrations.ts`가 한 byte도 바뀌지 않게 지킨다.
+
 **shard 다시 나누기.** 한 shard의 시험 단계(`Tests of this domain`)가 6분을 넘으면 `bun .github/scripts/shard-weights.ts --target 240`을 돌린다. 같은 job이 run마다 80~100초 흔들리므로 추정 목표를 4분으로 둔다. 최근 main push run(run id를 인자로 줄 수도 있다)의 `junit-<domain>-<shard>-<attempt>` artifact를 받아 파일별 중앙값 시간을 구하고, domain마다 가장 느린 shard가 `--target`초(기본 300) 안에 드는 가장 적은 shard 수와 `weights`를 YAML로 낸다. 그 조각을 `.github/integration-domains.yml`에 옮기고 `bun .github/scripts/integration-jobs.ts check`로 모든 파일이 한 job에 속하는지 본다. `integration-jobs.ts`는 파일을 큰 것부터 가장 가벼운 shard에 주므로(LPT) 가중치에 없는 파일은 1초로 센다. 한 파일이 shard 하나보다 길면 shard를 늘려도 줄지 않으니 그 파일을 먼저 쪼갠다. shard를 늘리면 job-분이 조금 늘고 동시 job 수가 는다. `integration (<domain> i/N)`은 필수 check가 아니고 `integration`이 matrix 전체를 읽으므로 이름이 바뀌어도 ruleset은 그대로다. `ci-reuse.sh`는 shard 수를 고정으로 두지 않고 병합 tree의 matrix 이름을 PR run의 job 이름과 맞댄다. shard 수가 바뀐 뒤에 base를 갱신하지 않은 PR run은 이름이 달라 재사용되지 않고 main push가 직접 돈다.
 
 ## 필수가 아닌 gate

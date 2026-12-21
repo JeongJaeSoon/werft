@@ -1970,6 +1970,22 @@ describe("the declared rules choose a pull request's integration domains when th
       );
     }, 120_000);
 
+    test("a migration change runs the release-data test in the db domain", () => {
+      const file =
+        "packages/db/src/migrations-on-release-data.integration.test.ts";
+      expect(ownerOf(file)).toBe("db");
+      const files = newList({
+        domains,
+        changed: ["packages/db/migrations/9999_next.sql"],
+        exists: () => true,
+        reachOf: () => [],
+        preload: [],
+        treeReaders: [],
+        declaration,
+      }).files;
+      expect(files).toContain(file);
+    });
+
     test("a malformed group or one naming a file no domain runs fails", () => {
       expect(() =>
         alwaysWith(declaration.replace("    when:\n", "    whenever:\n")),
