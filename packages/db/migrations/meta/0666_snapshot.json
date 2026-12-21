@@ -1,5 +1,5 @@
 {
-  "id": "e8b42970-0716-4638-b277-cbf2ccd57ea3",
+  "id": "fbf5c4c8-47eb-444e-9999-ac29b9891c11",
   "prevId": "26afc474-55f1-4f4c-a413-927bf3dbdbca",
   "version": "7",
   "dialect": "postgresql",
@@ -3759,26 +3759,10 @@
           "primaryKey": false,
           "notNull": true,
           "default": "now()"
-        },
-        "primary_owner_user_id": {
-          "name": "primary_owner_user_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
         }
       },
       "indexes": {},
-      "foreignKeys": {
-        "workspaces_primary_owner_user_id_users_id_fk": {
-          "name": "workspaces_primary_owner_user_id_users_id_fk",
-          "tableFrom": "workspaces",
-          "tableTo": "users",
-          "columnsFrom": ["primary_owner_user_id"],
-          "columnsTo": ["id"],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        }
-      },
+      "foreignKeys": {},
       "compositePrimaryKeys": {},
       "uniqueConstraints": {
         "workspaces_slug_unique": {
@@ -16685,7 +16669,7 @@
         },
         "routines_state_check": {
           "name": "routines_state_check",
-          "value": "\"routines\".\"state\" IN ('on','paused','deleted') AND (\"routines\".\"state\" = 'paused') = (\"routines\".\"paused_reason\" IS NOT NULL) AND (\"routines\".\"paused_reason\" IS NULL OR \"routines\".\"paused_reason\" IN ('person','misses')) AND (\"routines\".\"state\" = 'deleted') = (\"routines\".\"deleted_at\" IS NOT NULL)"
+          "value": "\"routines\".\"state\" IN ('on','paused','ended','deleted') AND (\"routines\".\"state\" = 'paused') = (\"routines\".\"paused_reason\" IS NOT NULL) AND (\"routines\".\"paused_reason\" IS NULL OR \"routines\".\"paused_reason\" IN ('person','misses')) AND (\"routines\".\"state\" = 'deleted') = (\"routines\".\"deleted_at\" IS NOT NULL)"
         }
       },
       "isRLSEnabled": false
