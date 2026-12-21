@@ -236,6 +236,8 @@ api가 예고하고 멈추면(upgrade, Pod 교체), api가 없는 동안 새 모
 
 api 종료 대기는 이 3초만큼 늘었다(Compose `stop_grace_period` 50초, Helm `api.terminationGracePeriodSeconds` 55). 따로 정한 값이 있으면 그 아래로 내리지 않는다.
 
+Helm 설치에서 api rolling은 한 대도 먼저 내리지 않는다(`maxUnavailable: 0`, `maxSurge: 1`). 새 Pod가 ready가 된 뒤에 옛 Pod가 내려가므로 rolling 중에는 api Pod가 한 대 더 뜨고 DB 연결을 최대 15개 더 연다. api가 한 대인 설치는 rolling이 아닌 Pod 재시작이나 node drain 때는 그동안 api가 없다. 노드에 새 Pod를 띄울 여유(api 요청 250m, 512Mi)가 없으면 rollout이 멈출 수 있고, 옛 Pod는 남아 있다.
+
 ### 노드를 비울 때 도는 turn 지키기
 
 기본(`scheduler.workerDisruptionBudget.enabled: false`)에서는 chart가 worker용 PodDisruptionBudget을 만들지 않으므로 `kubectl drain`이 worker Pod를 내보내고(컨트롤러가 없는 Pod라 값과 상관없이 `--force`가 필요하다), 도는 turn은 위 표대로 마지막 checkpoint에서 재개된다. 도는 turn을 끊지 않으려면 값을 `true`로 올린다. chart가 worker Pod를 하나도 내보내지 않는 PodDisruptionBudget을 하나 더 그린다.

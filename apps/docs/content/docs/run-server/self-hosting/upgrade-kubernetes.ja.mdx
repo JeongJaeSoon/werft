@@ -236,6 +236,8 @@ api が予告して止まるとき（upgrade、Pod の入れ替え）、api が�
 
 api の停止待ちはこの 3 秒だけ延びました（Compose の `stop_grace_period` は 50 秒、Helm の `api.terminationGracePeriodSeconds` は 55）。自分で値を決めている場合は、これを下回らないようにします。
 
+Helm のインストールでは、api の rolling はどの Pod も先に落としません（`maxUnavailable: 0`、`maxSurge: 1`）。新しい Pod が ready になってから古い Pod が落ちるため、rolling 中は api Pod が 1 つ多く動き、DB 接続を最大 15 個多く開きます。api が 1 台のインストールでは、rolling 以外の Pod の再起動やノードの drain の間は api がありません。ノードに新しい Pod を起動する余裕（api のリクエスト 250m、512Mi）がないと rollout が止まることがあり、その場合も古い Pod は残ります。
+
 ### ノードを空にするときに実行中の turn を守る [#노드를-비울-때-도는-turn-지키기]
 
 既定（`scheduler.workerDisruptionBudget.enabled: false`）では chart は worker 用の PodDisruptionBudget を作らないため、`kubectl drain` は worker Pod を退避させ（コントローラのない Pod なので、値にかかわらず `--force` が必要です）、実行中の turn は上の表のとおり最新 checkpoint から再開します。実行中の turn を途切れさせたくないときは値を `true` にします。chart が、worker Pod を一つも退避させない PodDisruptionBudget を一つ追加します。
