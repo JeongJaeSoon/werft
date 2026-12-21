@@ -88,6 +88,7 @@ export {
   DetailPanelRoot,
   type DetailPanelRootProps,
   DetailPanelTrigger,
+  useDetailPanelColumn,
 } from "./detail-panel.tsx";
 export {
   DisabledReason,

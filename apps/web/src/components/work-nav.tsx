@@ -45,12 +45,13 @@ export function emergencyStopped(agent: AgentListItem): boolean {
 
 /**
  * The addresses the work side stands for: the inbox, the conversations with
- * agents, the person's own sessions and a session opened from them. The
- * sessions list itself is the admin side's.
+ * agents, the person's own sessions and a session opened from them, and the
+ * teams page the account menu leads to. The sessions list itself is the admin
+ * side's.
  */
 export function isWorkPath(pathname: string): boolean {
   return (
-    /^\/(inbox|my-sessions|dm)(\/|$)/.test(pathname) ||
+    /^\/(inbox|my-sessions|dm|teams)(\/|$)/.test(pathname) ||
     SESSION_PATH.test(pathname)
   );
 }
