@@ -175,6 +175,8 @@ export async function runReconciler(input: {
   applySessionCleanup(): Promise<SessionCleanupApplied | null>;
   // The booked deletes of removed Slack installs whose day came.
   purgeSlackUninstalls(): Promise<SlackUninstallPurgeRun>;
+  // Those still not done after the 14th business day: warned of every pass.
+  overdueSlackUninstalls(): Promise<{ installationId: string; dueAt: Date }[]>;
   // Agents no one live administers get their ownerless mark; agents that
   // have someone again lose it.
   reconcileOwnership(options: {
@@ -386,6 +388,14 @@ export async function runReconciler(input: {
       waiting_count: slackUninstallPurge.waiting,
       failed_count: slackUninstallPurge.failed,
     });
+  }
+  if (!dryRun) {
+    for (const overdue of await input.overdueSlackUninstalls()) {
+      input.logger.warn("Removed Slack install purge is overdue", {
+        installation_id: overdue.installationId,
+        due_at: overdue.dueAt.toISOString(),
+      });
+    }
   }
   const ownership = await input.reconcileOwnership({ dryRun, limit });
   input.logger.info("Agent ownership reconciled", {

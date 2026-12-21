@@ -130,6 +130,9 @@ describe("reconciler run", () => {
         waiting: 1,
         failed: 0,
       }),
+      overdueSlackUninstalls: async () => [
+        { installationId: "install-late", dueAt: new Date(0) },
+      ],
       reconcileOwnership: async (options) => {
         expect(options).toEqual({ dryRun: false, limit: 100 });
         return { flagged: ["agent-a"], cleared: ["agent-b", "agent-c"] };
@@ -319,6 +322,14 @@ describe("reconciler run", () => {
         fields: { finished_count: 2, waiting_count: 1, failed_count: 0 },
       }),
       expect.objectContaining({
+        level: "warn",
+        message: "Removed Slack install purge is overdue",
+        fields: {
+          installation_id: "install-late",
+          due_at: "1970-01-01T00:00:00.000Z",
+        },
+      }),
+      expect.objectContaining({
         level: "info",
         message: "Agent ownership reconciled",
         fields: {
@@ -443,6 +454,9 @@ describe("reconciler run", () => {
       purgeSlackUninstalls: async () => {
         throw new Error("a dry run deletes no Slack record");
       },
+      overdueSlackUninstalls: async () => {
+        throw new Error("a dry run reads no Slack booking");
+      },
       reconcileOwnership: async ({ dryRun }) => {
         seen.push(dryRun);
         return { flagged: [], cleared: [] };
@@ -560,6 +574,7 @@ describe("reconciler run", () => {
           waiting: 0,
           failed: 0,
         }),
+        overdueSlackUninstalls: async () => [],
         reconcileOwnership: async () => ({ flagged: [], cleared: [] }),
         projectToolCalls: async () => ({
           eventsRead: 10,
@@ -648,6 +663,7 @@ describe("reconciler run", () => {
         waiting: 0,
         failed: 0,
       }),
+      overdueSlackUninstalls: async () => [],
       reconcileOwnership: async () => ({ flagged: [], cleared: [] }),
       projectToolCalls: async () => ({
         eventsRead: 0,

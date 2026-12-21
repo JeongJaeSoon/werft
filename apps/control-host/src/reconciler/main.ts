@@ -288,6 +288,8 @@ export function reconcileOnce(
           error: String(error),
         }),
       ),
+    overdueSlackUninstalls: () =>
+      createPostgresSlackUninstallPurge(db).overdue(new Date()),
     reconcileOwnership: (options) => reconcileAgentOwnership(db, options),
     projectToolCalls: () =>
       projectToolCalls(db, {

@@ -411,6 +411,12 @@ export function metricFamilies(snapshot: PlatformMetricsSnapshot): Family[] {
       samples: [{ labels: {}, value: snapshot.heldRepliesUnanswered }],
     },
     {
+      name: "slack_uninstall_purges_overdue",
+      type: "gauge",
+      help: "Removed Slack installs whose delete of what they brought from Slack is past its 14th business day and not finished.",
+      samples: [{ labels: {}, value: snapshot.slackUninstallPurgesOverdue }],
+    },
+    {
       name: "tool_calls_total",
       type: "counter",
       help: "Tool calls the engine made.",
