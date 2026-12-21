@@ -61,7 +61,9 @@ import {
   timestampSchema,
   turnIdSchema,
 } from "../shared/index.ts";
+import { claimAgentsMdSchema, turnPrefaceSchema } from "./agents-md.ts";
 import { egressTrustSchema, workerCapabilitiesSchema } from "./capabilities.ts";
+import { checkpointBlockReasonSchema } from "./checkpoint-block-reason.ts";
 import { imagePackagesClaimSchema } from "./image-packages.ts";
 import {
   imageRuntimeClaimSchema,
@@ -77,6 +79,7 @@ import {
 import { workerScopeSchema } from "./worker-scope.ts";
 
 export * from "./capabilities.ts";
+export * from "./checkpoint-block-reason.ts";
 export * from "./claim-git-identity.ts";
 export * from "./image-packages.ts";
 export * from "./image-runtime.ts";
@@ -428,6 +431,7 @@ export const runtimeConfigSchema = z
     // a worker that announced `response_language`, and not part of any
     // fingerprint: a session must resume whichever worker built it.
     response_language: z.enum(RESPONSE_LANGUAGE_VALUES).optional(),
+    agents_md: claimAgentsMdSchema,
     // Present when the workspace turned off the engine's WebFetch host check
     // (`workspace.settings.web_fetch_preflight`). Only sent to a worker that
     // announced `web_fetch_preflight`, and not part of any fingerprint.
@@ -785,6 +789,7 @@ export const nextInputResponseSchema = z.object({
         .min(1)
         .max(MAX_TURN_SECONDS_MAX)
         .optional(),
+      preface: turnPrefaceSchema,
     })
     .nullable(),
   lease_expires_at: timestampSchema,
@@ -794,22 +799,6 @@ export const nextInputResponseSchema = z.object({
   reason: z.enum(["BUDGET_EXCEEDED"]).optional(),
   stop_background: z.literal(true).optional(), // a person waits for the slot
 });
-
-// Why a run refuses to be checkpointed right now, or why the publisher
-// failed to (runtime-core CheckpointBlockReason, mirrored here so the wire
-// schema is closed).
-export const checkpointBlockReasonSchema = z.enum([
-  "background_writer",
-  "checkpoint_lease_held",
-  "mirror_error",
-  "no_engine_session",
-  "publish_failed",
-  "tool_in_flight",
-  "transcript_part_too_large",
-  "transcript_too_large",
-  "turn_in_flight",
-  "workspace_too_large",
-]);
 
 // The worker's view of its transcript mirror, reported with each heartbeat.
 // `persisted_at` is the last mirror write that succeeded; `mirror_error` is
@@ -1724,7 +1713,6 @@ export type RuntimeConfig = z.infer<typeof runtimeConfigSchema>;
 export type PlatformPrompt = z.infer<typeof platformPromptSchema>;
 export type NextInputRequest = z.infer<typeof nextInputRequestSchema>;
 export type NextInputResponse = z.infer<typeof nextInputResponseSchema>;
-export type CheckpointBlockReason = z.infer<typeof checkpointBlockReasonSchema>;
 export type TranscriptReport = z.infer<typeof transcriptReportSchema>;
 export type HeartbeatRequest = z.infer<typeof heartbeatRequestSchema>;
 export type CheckpointRequest = z.infer<typeof checkpointRequestSchema>;
