@@ -680,6 +680,7 @@ export function createAuthorizationPolicy(
     if (!id.success || deps.conversations === undefined) return "error";
     const conversations = deps.conversations;
     if (action === "session.audit_read") {
+      if (!WORKSPACE_MANAGERS.includes(principal.role)) return "role";
       if (!justified) return "justification_required";
       return (await conversations.placeOf(workspaceId, id.data)) === null
         ? "not_found"
@@ -951,11 +952,11 @@ export function createAuthorizationPolicy(
     if (action === "binding.reenable") {
       return [await reenableReason(reading, resource), []];
     }
-    // Ahead of the resource, so anyone else learns nothing of it. A key is
-    // refused further down, as for every action a role holds.
+    // A manager who is not the primary owner is refused before the share is
+    // read; a member and a key meet the role table further down as before.
     if (
       PRIMARY_OWNER_ACTIONS.has(action) &&
-      principal.kind === "user" &&
+      manager &&
       reading.primaryOwner !== true
     ) {
       return ["role", authorityScopes(reading)];

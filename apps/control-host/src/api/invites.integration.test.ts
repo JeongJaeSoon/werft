@@ -609,27 +609,36 @@ integration("invites and roles over HTTP on PostgreSQL", () => {
     });
     expect(await receiptsOf("change_member_role")).toHaveLength(1);
     expect((await emergencyAdmin(memberId)).status).toBe(200);
-    const demoted = await demote();
-    expect(demoted.status).toBe(200);
+    // The first admin is the primary owner, who stays an admin.
+    const kept = await demote();
+    expect(kept.status).toBe(403);
+    expect(await receiptsOf("change_member_role")).toHaveLength(1);
+    expect(await liveAdmins()).toBe(2);
 
-    const last = await send(
+    const self = await send(
       "PATCH",
       `/v1/members/${memberId}`,
       { role: "member" },
       as(memberCookie),
     );
-    expect(last.status).toBe(403);
-    expect((await last.json()).error.code).toBe("SELF_PROTECTED");
-    expect(await liveAdmins()).toBe(1);
+    expect(self.status).toBe(403);
+    expect((await self.json()).error.code).toBe("SELF_PROTECTED");
 
-    // The demoted admin lost the right at once, with their session intact.
-    const after = await send("GET", "/v1/members", undefined, as(ownerCookie));
+    // A demoted admin loses the right at once, with their session intact.
+    const demoted = await send(
+      "PATCH",
+      `/v1/members/${memberId}`,
+      { role: "member" },
+      as(ownerCookie),
+    );
+    expect(demoted.status).toBe(200);
+    const after = await send("GET", "/v1/members", undefined, as(memberCookie));
     expect(after.status).toBe(403);
     const restored = await send(
       "PATCH",
-      `/v1/members/${ownerId}`,
+      `/v1/members/${memberId}`,
       { role: "admin" },
-      as(memberCookie),
+      as(ownerCookie),
     );
     expect(restored.status).toBe(200);
     // Back as the tests below found it: the first admin is the one who cannot
