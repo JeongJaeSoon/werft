@@ -43,7 +43,7 @@ function policy(cleanedUp: Date | null) {
         status: "ok",
         principal: s.principal,
         // The admin here is the primary owner, who may audit read.
-        ...(s.principal.id === admin.subject.principal.id
+        ...(s.principal.id === admin.actor?.userId
           ? { primaryOwner: true }
           : {}),
       }),

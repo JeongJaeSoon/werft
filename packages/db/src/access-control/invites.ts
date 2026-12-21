@@ -755,8 +755,15 @@ export function createPostgresInviteStore(db: Database): InviteStore {
       ]);
       return {
         items: page.map(
-          ({ cursorAt: _, membershipDisabledAt, userDisabledAt, ...row }) => ({
+          ({
+            cursorAt: _,
+            membershipDisabledAt,
+            userDisabledAt,
+            primaryOwner,
+            ...row
+          }) => ({
             ...memberRecord(row),
+            primaryOwner,
             membershipDisabled: membershipDisabledAt !== null,
             accountDisabled: userDisabledAt !== null,
             administeredAgents: administered.get(row.userId) ?? [],

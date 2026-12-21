@@ -325,7 +325,11 @@ export async function bootstrapAdmin(
         },
       });
     }
-    return { user, workspace, recovered };
+    return {
+      user,
+      workspace: { ...workspace, primaryOwnerUserId: user.id },
+      recovered,
+    };
   });
 }
 

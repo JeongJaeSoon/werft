@@ -3,6 +3,7 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { readdir } from "node:fs/promises";
 import { join } from "node:path";
 import { PGlite } from "@electric-sql/pglite";
+import type { IdentityReader } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
@@ -260,12 +261,12 @@ describe("member writes on the primary owner", () => {
     await name(client, workspaceId, idOf(owner));
 
     const reader = createDatabaseIdentityReader(db);
-    expect(await reader.reread(owner.subject)).toMatchObject({
-      primaryOwner: true,
-    });
-    expect(await reader.reread(admin.subject)).not.toHaveProperty(
-      "primaryOwner",
-    );
+    const reread = (caller: typeof owner) =>
+      reader.reread(
+        caller.subject as Parameters<IdentityReader["reread"]>[0],
+      );
+    expect(await reread(owner)).toMatchObject({ primaryOwner: true });
+    expect(await reread(admin)).not.toHaveProperty("primaryOwner");
     const { items } = await createPostgresInviteStore(db).listMembers(
       workspaceId,
       { limit: 10 },
@@ -280,7 +281,7 @@ describe("member writes on the primary owner", () => {
 describe("bootstrap", () => {
   test("bootstrap and recovery set the primary owner", async () => {
     const client = await migratedPGlite();
-    const db = drizzle(client);
+    const db = drizzle(client, { schema }) as unknown as Database;
     const admin = async (email: string) => {
       const tokenHash = randomBytes(32);
       await db.insert(setupLinks).values({
@@ -293,7 +294,7 @@ describe("bootstrap", () => {
         "UPDATE setup_links SET epoch = (SELECT last_value FROM setup_link_epoch)",
       );
       return bootstrapAdmin(db, {
-        ownerId: "installation",
+        requestId: null,
         setupTokenHash: tokenHash,
         userId: randomUUID(),
         email,
@@ -322,6 +323,7 @@ describe("bootstrap", () => {
 
     const first = await admin("first@example.invalid");
     expect(await named()).toBe(first.user.id);
+    expect(first.workspace.primaryOwnerUserId).toBe(first.user.id);
     expect(await recorded("bootstrap_admin")).toMatchObject({
       user_id: first.user.id,
     });
