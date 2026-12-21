@@ -12,8 +12,11 @@ import type { RoutineTick } from "../routine-tick.ts";
 
 // Times are epoch ms, read on the database's clock.
 
-/** `paused` says why in `pausedReason`; `deleted` keeps the row and its runs. */
-export type RoutineState = "on" | "paused" | "deleted";
+/**
+ * `paused` says why in `pausedReason`; `ended` is a one-time routine whose one
+ * run is over; `deleted` keeps the row and its runs.
+ */
+export type RoutineState = "on" | "paused" | "ended" | "deleted";
 /** A person stopped it, or it stopped itself after runs missed in a row. */
 export type RoutinePausedReason = "person" | "misses";
 /**
@@ -164,7 +167,10 @@ export type RoutineClaim = {
   routine: RoutineRecord;
   /** Null when the decision recorded nothing or the time already had its run. */
   run: RoutineRunRecord | null;
-  /** The skip it recorded paused the routine for misses in a row. */
+  /**
+   * The skip it recorded paused the routine for misses in a row, or, for a
+   * maker not seen, paused it or ended a one-time one.
+   */
   stopped: boolean;
 };
 
@@ -261,7 +267,7 @@ export interface RoutineStore {
     nextRunAt: number | null,
     makerChecked: boolean,
   ): Promise<RoutineRecord>;
-  /** `on` or `paused` to `deleted`. */
+  /** `on`, `paused` or `ended` to `deleted`. */
   remove(routineId: string): Promise<RoutineRecord>;
   /** Notes the session an `open` run put its turn in. */
   attachRunSession(
@@ -271,6 +277,8 @@ export interface RoutineStore {
   /**
    * `open` to `ended`, which clears the misses in a row, or to `failed` for
    * `reason`, which adds one and pauses an `on` routine it brings to the stop.
+   * A one-time routine is `ended` instead, however its run went: here, and
+   * where `claim` or `skipRun` skips it.
    */
   finishRun(runId: string, state: "ended"): Promise<RoutineRunFinish>;
   finishRun(

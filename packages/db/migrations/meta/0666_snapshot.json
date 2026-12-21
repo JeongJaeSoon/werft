@@ -1,5 +1,5 @@
 {
-  "id": "a59da995-62d1-4e6f-a10c-5e0211029346",
+  "id": "fbf5c4c8-47eb-444e-9999-ac29b9891c11",
   "prevId": "26afc474-55f1-4f4c-a413-927bf3dbdbca",
   "version": "7",
   "dialect": "postgresql",
@@ -16669,7 +16669,7 @@
         },
         "routines_state_check": {
           "name": "routines_state_check",
-          "value": "\"routines\".\"state\" IN ('on','paused','deleted') AND (\"routines\".\"state\" = 'paused') = (\"routines\".\"paused_reason\" IS NOT NULL) AND (\"routines\".\"paused_reason\" IS NULL OR \"routines\".\"paused_reason\" IN ('person','misses')) AND (\"routines\".\"state\" = 'deleted') = (\"routines\".\"deleted_at\" IS NOT NULL)"
+          "value": "\"routines\".\"state\" IN ('on','paused','ended','deleted') AND (\"routines\".\"state\" = 'paused') = (\"routines\".\"paused_reason\" IS NOT NULL) AND (\"routines\".\"paused_reason\" IS NULL OR \"routines\".\"paused_reason\" IN ('person','misses')) AND (\"routines\".\"state\" = 'deleted') = (\"routines\".\"deleted_at\" IS NOT NULL)"
         }
       },
       "isRLSEnabled": false
@@ -26389,42 +26389,6 @@
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
-        },
-        "generation": {
-          "name": "generation",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "image": {
-          "name": "image",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "runtime_class_name": {
-          "name": "runtime_class_name",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "disk": {
-          "name": "disk",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "extensions": {
-          "name": "extensions",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "launched_at": {
-          "name": "launched_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
         }
       },
       "indexes": {
@@ -26456,28 +26420,6 @@
           ],
           "isUnique": true,
           "where": "\"launch_plans\".\"worker_launch_id\" IS NOT NULL",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "launch_plans_session_launched_idx": {
-          "name": "launch_plans_session_launched_idx",
-          "columns": [
-            {
-              "expression": "session_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "generation",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "where": "\"launch_plans\".\"launched_at\" IS NOT NULL",
           "concurrently": false,
           "method": "btree",
           "with": {}
@@ -26520,10 +26462,6 @@
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {
-        "launch_plans_disk_check": {
-          "name": "launch_plans_disk_check",
-          "value": "\"launch_plans\".\"disk\" IS NULL OR \"launch_plans\".\"disk\" IN ('restored', 'fresh', 'none')"
-        },
         "launch_plans_outcome_check": {
           "name": "launch_plans_outcome_check",
           "value": "\"launch_plans\".\"outcome\" IN ('launch', 'hold')"
