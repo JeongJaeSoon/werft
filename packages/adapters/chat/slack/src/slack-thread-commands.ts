@@ -362,6 +362,52 @@ export type MentionContinueDeps = {
 };
 
 /**
+ * A post no turn can be made of. `route`, false where the post is no person's
+ * mention, names the thread's work; a cut-off turn of it is gone on from only
+ * for an empty `message`: one too long to send is not a bare mention.
+ */
+export async function continueOnMention(
+  deps: MentionContinueDeps,
+  route: { link: { id: string } | null; sessionId: string | null } | false,
+  asked: {
+    decision: Parameters<typeof slackCallerOf>[0];
+    requestId: string;
+    agentId: string;
+    event: { channel: string; files?: unknown; attachments?: unknown };
+    botToken: string;
+    ids: Record<string, unknown>;
+    notice: (reason: string, text: SlackNotice) => Promise<unknown>;
+    message: string;
+  },
+): Promise<void> {
+  const went =
+    asked.message === "" &&
+    // A post that brought something is no bare mention.
+    asked.event.files === undefined &&
+    asked.event.attachments === undefined &&
+    route &&
+    route.link !== null &&
+    route.sessionId !== null
+      ? await continueCutTurn(deps, {
+          caller: slackCallerOf(asked.decision, asked.requestId),
+          linkId: route.link.id,
+          sessionId: route.sessionId,
+          agentId: asked.agentId,
+          channelId: asked.event.channel,
+          botToken: asked.botToken,
+          ids: asked.ids,
+        })
+      : null;
+  if (went === "failed") await asked.notice("failed", { message: "failed" });
+  deps.logger.info(
+    went === null
+      ? "Slack message has no text to send; ignored"
+      : "Slack bare mention goes on from the cut-off turn",
+    { ...asked.ids, ...(went === null ? {} : { outcome: went }) },
+  );
+}
+
+/**
  * A bare mention in the thread of work whose last turn was cut off is
  * [Continue] on that turn's notice, pressed by whoever mentioned, and the
  * notice is redrawn as the press redraws it. Null where the session's last
@@ -369,7 +415,7 @@ export type MentionContinueDeps = {
  * stays ignored, and resumes no stopped work. `failed`: the session refused
  * it, which its writer is told.
  */
-export async function continueOnMention(
+async function continueCutTurn(
   deps: MentionContinueDeps,
   asked: {
     caller: Caller;

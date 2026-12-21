@@ -79,6 +79,8 @@ import { unescapeSlackText } from "./slack-entities.ts";
 import { tellHiddenWork } from "./slack-hidden-work.ts";
 import {
   CHANNEL_KIND_OF,
+  SLACK_CLOSED_WORK_MENTION_RECHECK_MS,
+  SLACK_TASK_REPLY_RECHECK_MS,
   SlackInboundDeferred,
   SlackInboundDropped,
   type SlackInboundHandler,
@@ -154,15 +156,6 @@ class SlackLeaseLost extends Error {
     super("Slack event lease lost before its effects");
   }
 }
-
-/** How soon a reply waiting for its judgment is looked at again. */
-export const SLACK_TASK_REPLY_RECHECK_MS = 2_000;
-/**
- * How often a mention looks again at work in its thread that is closing, or
- * closed with its link still open: it waits until the link closes or the close
- * fails, however long the drain takes.
- */
-export const SLACK_CLOSED_WORK_MENTION_RECHECK_MS = 5_000;
 
 export type SlackSessionHandlerDeps = BotTalkDeps & {
   inbox: Pick<SurfaceInboundEventStore, "renew" | "followers">;
@@ -2643,25 +2636,8 @@ export function createSlackSessionHandler(
           ? unescapeSlackText(withoutBotMention(event.text, agent.botUserId))
           : withoutBotMention(editedText, agent.botUserId);
     if (!messageTextSchema.safeParse(message).success) {
-      const went =
-        mentioned && !fromBot && found !== null && sessionId !== null
-          ? await continueOnMention(deps, {
-              caller: slackCallerOf(decision, requestId),
-              linkId: found.id,
-              sessionId,
-              agentId: agent.agentId,
-              channelId: event.channel,
-              botToken,
-              ids,
-            })
-          : null;
-      if (went === "failed") await notice("failed", { message: "failed" });
-      deps.logger.info(
-        went === null
-          ? "Slack message has no text to send; ignored"
-          : "Slack bare mention goes on from the cut-off turn",
-        { ...ids, ...(went === null ? {} : { outcome: went }) },
-      );
+      const on = { ...asked, botToken, notice, decision, requestId, message };
+      await continueOnMention(deps, mentioned && !fromBot && route, on);
       return;
     }
     if (mentionHandling === "m2") {

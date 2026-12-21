@@ -17129,10 +17129,115 @@ describe.each(ENGINES)("a bare mention of cut-off work on %s", (engine) => {
     expect(view.notices).toEqual([]);
   });
 
+  test("a mention with text too long to send is no bare mention: nothing goes on from the cut-off turn", async () => {
+    const { fixture, view, sessionId } = await workEnded(
+      { status: "failed", reason: "worker_ownership_lost" },
+      { card: true },
+    );
+    const updatesBefore = slack.updates.length;
+    await deliver(
+      fixture,
+      bare("100.000200", { text: `<@${BOT_USER}> ${"가".repeat(11_000)}` }),
+    );
+    expect(await drain(view.handle)).toMatchObject({ failed: 0 });
+    expect(await turnsOf(sessionId)).toMatchObject([{ sequence: 1 }]);
+    expect(slack.updates.slice(updatesBefore)).toEqual([]);
+  });
+
+  test.each([
+    ["files", { files: [{ id: "F0LOG", name: "error.log" }] }],
+    ["attachments", { attachments: [{ fallback: "error.log" }] }],
+  ])(
+    "a mention with no text that brings %s is no bare mention",
+    async (_name, brought) => {
+      const { fixture, view, sessionId } = await workEnded(
+        { status: "failed", reason: "worker_ownership_lost" },
+        { card: true },
+      );
+      const updatesBefore = slack.updates.length;
+      await deliver(fixture, bare("100.000200", brought));
+      expect(await drain(view.handle)).toMatchObject({ failed: 0 });
+      expect(await turnsOf(sessionId)).toMatchObject([{ sequence: 1 }]);
+      expect(slack.updates.slice(updatesBefore)).toEqual([]);
+    },
+  );
+
+  test("a reply with no text that does not mention the agent is no bare mention", async () => {
+    const { fixture, view, sessionId } = await workEnded(
+      { status: "failed", reason: "worker_ownership_lost" },
+      { card: true },
+    );
+    const updatesBefore = slack.updates.length;
+    await deliver(
+      fixture,
+      message("100.000200", { text: "", thread_ts: ROOT }),
+    );
+    expect(await drain(view.handle)).toMatchObject({ failed: 0 });
+    expect(await turnsOf(sessionId)).toMatchObject([{ sequence: 1 }]);
+    expect(slack.updates.slice(updatesBefore)).toEqual([]);
+  });
+
+  test("another agent's bot, allowed to ask for work, does not go on from a cut-off turn by a bare mention", async () => {
+    const { fixture, view, sessionId } = await workEnded(
+      { status: "failed", reason: "worker_ownership_lost" },
+      { card: true },
+    );
+    await allowBots(fixture, [REVIEW_BOT]);
+    slack.users.set(REVIEW_BOT, { isBot: true, name: "code-review" });
+    const updatesBefore = slack.updates.length;
+    await deliver(
+      fixture,
+      botMention("100.000200", { text: `<@${BOT_USER}>`, thread_ts: ROOT }),
+    );
+    expect(await drain(view.handle)).toMatchObject({ failed: 0 });
+    expect(await turnsOf(sessionId)).toMatchObject([{ sequence: 1 }]);
+    expect(slack.updates.slice(updatesBefore)).toEqual([]);
+  });
+
+  test("a turn cancelled after the cut-off one is not the last: a bare mention goes on from the cut-off turn", async () => {
+    const { fixture, view, sessionId } = await workEnded({
+      status: "failed",
+      reason: "worker_ownership_lost",
+    });
+    await deliver(fixture, mention("100.000200", { thread_ts: ROOT }));
+    expect(await drain(view.handle)).toMatchObject({ failed: 0 });
+    await db
+      .update(turns)
+      .set({ status: "cancelled", endedAt: new Date() })
+      .where(and(eq(turns.sessionId, sessionId), eq(turns.sequence, 2)));
+    await deliver(fixture, bare("100.000300"));
+    expect(await drain(view.handle)).toMatchObject({ failed: 0 });
+    expect(
+      (await continuationsOf(sessionId)).map((turn) => turn.prependedTurn),
+    ).toEqual([null, null, 1]);
+  });
+
+  test("a notice posted before its row named a language is redrawn in English", async () => {
+    const { fixture, view, sessionId } = await workEnded(
+      { status: "failed", reason: "worker_ownership_lost" },
+      { card: true },
+    );
+    await db
+      .update(schema.slackOutbox)
+      .set({ body: { text: SLACK_NOTICE_MESSAGES.en.ownershipLost } })
+      .where(eq(schema.slackOutbox.sessionId, sessionId));
+    const updatesBefore = slack.updates.length;
+    await deliver(fixture, bare("100.000200"));
+    expect(await drain(view.handle)).toMatchObject({ failed: 0 });
+    expect(
+      JSON.stringify(slack.updates.slice(updatesBefore)[0]?.blocks),
+    ).toContain(SLACK_NOTICE_MESSAGES.en.ownershipLostContinued);
+  });
+
   test("with no cut-off turn last, a bare mention is ignored as before: no turn, no line, nothing redrawn", async () => {
     const { fixture, view, sessionId } = await workEnded({
       status: "completed",
     });
+    // A turn that did not fail is not cut off, whatever reason its row names.
+    await db
+      .update(turns)
+      .set({ terminalReason: "worker_ownership_lost" })
+      .where(eq(turns.sessionId, sessionId));
     const updatesBefore = slack.updates.length;
     await deliver(fixture, bare("100.000200"));
     expect(await drain(view.handle)).toMatchObject({ failed: 0 });
