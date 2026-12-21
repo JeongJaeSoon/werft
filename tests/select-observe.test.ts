@@ -146,6 +146,7 @@ describe("newList", () => {
       "packages/ui/src/package.test.ts",
       "tests/ci-images.test.ts",
       "tests/ci-static-checks.test.ts",
+      "tests/contract-record.test.ts",
       "tests/e2e/real-model.test.ts",
       "tests/e2e/shared-network.test.ts",
       "tests/images.test.ts",

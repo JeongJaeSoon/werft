@@ -30,6 +30,7 @@ import {
   toolRulesOf,
   workspaceMcpTurnedOff,
 } from "../extensions/index.ts";
+import { actorOf, causeOfTurn, routineOfTurn } from "../github/index.ts";
 import type { Database } from "../queries.ts";
 import {
   sessions,
@@ -39,7 +40,7 @@ import {
 } from "../schema.ts";
 import { notDeleted } from "../soft-delete.ts";
 import { holdAttemptFence } from "./fence.ts";
-import { creatorOf, recordMcpRefusal } from "./mcp-egress.ts";
+import { recordMcpRefusal } from "./mcp-egress.ts";
 import { insertReceipt, unlinkedReceipt } from "./receipt-writes.ts";
 
 /**
@@ -384,7 +385,21 @@ export function createPostgresWorkspaceMcpEgressStore(
       const tools = visibleMcpTools(started.name, kept, release.deny, [
         ...blocked.keys(),
       ]);
+      // The running turn is read once: the actor and the routine are those of
+      // the turn the record names.
       const { turnId, requesterSlackKind } = await runningTurnOf(db, input);
+      const cause =
+        turnId === null
+          ? null
+          : await causeOfTurn(db, {
+              sessionId: input.sessionId,
+              turn: { sequence: Number(turnId) },
+            });
+      const routine = await routineOfTurn(db, {
+        sessionId: input.sessionId,
+        agentId: release.agentId,
+        cause,
+      });
       const place = await participation.place(db, {
         sessionId: input.sessionId,
         agentId: release.agentId,
@@ -415,7 +430,13 @@ export function createPostgresWorkspaceMcpEgressStore(
         turnId,
         place,
         requesterSlackKind,
-        actor: creatorOf(session, release.agentId),
+        actor: await actorOf(
+          db,
+          { ...session, agentId: release.agentId },
+          input.sessionId,
+          cause,
+        ),
+        routine: routine.routine_id === undefined ? null : routine,
       };
     },
 

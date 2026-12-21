@@ -6,12 +6,13 @@ import type { RoutineRecord } from "./ports/routine-store.ts";
 import { routineRunPlaces } from "./routine-run-place.ts";
 
 type Deps = Parameters<typeof routineRunPlaces>[0];
-type Budget = Awaited<ReturnType<Deps["budgets"]["getBudgetLimit"]>>;
+type Budget = Awaited<ReturnType<Deps["budgets"]["get"]>>;
 
 const part = (agentStopped: boolean | null) => ({
   spent: 0,
   reserved: 0,
   agentStopped,
+  stopped: agentStopped === null ? null : false,
 });
 const budget = (cost: boolean | null, tokens: boolean | null) =>
   ({
@@ -28,8 +29,8 @@ const budget = (cost: boolean | null, tokens: boolean | null) =>
 
 describe("budgetTakesAgentWork", () => {
   const cases: [string, Budget, boolean][] = [
-    ["no team", null, false],
-    ["a team with no limit", budget(null, null), false],
+    ["no such agent", null, false],
+    ["an agent with no limit", budget(null, null), false],
     ["a cost limit not reached", budget(false, null), true],
     ["a token limit not reached", budget(null, false), true],
     ["both limits, neither reached", budget(false, false), true],
@@ -159,8 +160,8 @@ function placesOf(change: Partial<World> = {}) {
       return world.inThread;
     },
     budgets: {
-      getBudgetLimit: async (workspaceId, teamId) => {
-        asked.push(`budget ${workspaceId} ${teamId}`);
+      get: async (workspaceId, agentId) => {
+        asked.push(`budget ${workspaceId} ${agentId}`);
         return world.budget;
       },
     },
@@ -204,7 +205,7 @@ describe("routineRunPlaces", () => {
         teamId: "T0ACME",
         channelId: "C0OPS",
       })}`,
-      `budget ${ids.workspaceId} ${ids.teamId}`,
+      `budget ${ids.workspaceId} ${ids.agentId}`,
     ]);
   });
 
@@ -341,13 +342,17 @@ describe("routineRunPlaces", () => {
       { binding: { ...PRIVATE, status: "left" } },
       "place_unreachable",
     ],
-    ["a team with no budget", { budget: budget(null, null) }, "budget_refused"],
+    [
+      "an agent with no budget",
+      { budget: budget(null, null) },
+      "budget_refused",
+    ],
     [
       "a budget that stopped the agent's work",
       { budget: budget(true, null) },
       "budget_refused",
     ],
-    ["no team to pay", { budget: null }, "budget_refused"],
+    ["no live agent's budget to read", { budget: null }, "budget_refused"],
   ];
   test.each(blocked)(
     "%s: no run opens, for %j → %s",
@@ -409,7 +414,7 @@ describe("routineRunPlaces", () => {
     expect((await read()).block).toBeNull();
     expect(asked.slice(4)).toEqual([
       `thread ${routine.id} 1792700000.000900 ${ids.bindingId}`,
-      `budget ${ids.workspaceId} ${ids.teamId}`,
+      `budget ${ids.workspaceId} ${ids.agentId}`,
     ]);
   });
 

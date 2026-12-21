@@ -40,6 +40,7 @@ import { eq, sql } from "drizzle-orm";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
 import { testCatalog } from "../testing/catalog.ts";
+import { issuePersonalKey } from "../testing/personal-key.ts";
 import {
   allowRepositories,
   releaseIn,
@@ -307,10 +308,10 @@ integration("members and actors over HTTP on PostgreSQL", () => {
   });
 
   test("a member's key sees the sessions they made on the web, and /auth/me names the workspace", async () => {
-    const others = await issueApiKey(keys, {
+    const others = await issuePersonalKey(db, {
       workspaceId,
       scopes: ALL,
-      personalFor: ownerId,
+      userId: ownerId,
     });
     const byCookie = await createSession(asCookie(ownerCookie));
     const listed = await get("/v1/sessions", bearer(others.plaintext));
@@ -326,10 +327,10 @@ integration("members and actors over HTTP on PostgreSQL", () => {
   });
 
   test("an API key takes no management action, whatever its scopes", async () => {
-    const personal = await issueApiKey(keys, {
+    const personal = await issuePersonalKey(db, {
       workspaceId,
       scopes: ALL,
-      personalFor: ownerId,
+      userId: ownerId,
     });
     expect(
       (await get("/v1/takeovers", bearer(personal.plaintext))).status,
@@ -424,10 +425,10 @@ integration("members and actors over HTTP on PostgreSQL", () => {
       );
     }
 
-    const personal = await issueApiKey(keys, {
+    const personal = await issuePersonalKey(db, {
       workspaceId,
       scopes: ALL,
-      personalFor: ownerId,
+      userId: ownerId,
     });
     const operator = await issueApiKey(keys, {
       ownerId: crypto.randomUUID(),
@@ -593,15 +594,23 @@ integration("members and actors over HTTP on PostgreSQL", () => {
 
   test("a personal key stops when its creator is disabled; another member's does not", async () => {
     const creatorId = await addMember("creator@example.com");
-    const personal = await issueApiKey(keys, {
+    // Issued while an admin, so the key holds more than a member does.
+    const roleIs = (role: "admin" | "member") =>
+      db
+        .update(memberships)
+        .set({ role })
+        .where(eq(memberships.userId, creatorId));
+    await roleIs("admin");
+    const personal = await issuePersonalKey(db, {
       workspaceId,
       scopes: ALL,
-      personalFor: creatorId,
+      userId: creatorId,
     });
-    const others = await issueApiKey(keys, {
+    await roleIs("member");
+    const others = await issuePersonalKey(db, {
       workspaceId,
       scopes: ALL,
-      personalFor: ownerId,
+      userId: ownerId,
     });
     expect((await get("/v1/sessions", bearer(personal.plaintext))).status).toBe(
       200,
@@ -627,16 +636,16 @@ integration("members and actors over HTTP on PostgreSQL", () => {
 
   test("disabling a member blocks the web session and personal key, cuts open streams, and parks what they asked for", async () => {
     const memberCookie = await login("member@example.com");
-    const personal = await issueApiKey(keys, {
+    const personal = await issuePersonalKey(db, {
       workspaceId,
-      scopes: ALL,
-      personalFor: memberId,
+      scopes: scopesForRole("member"),
+      userId: memberId,
     });
     // The first admin's key: what the offboarding must leave running.
-    const others = await issueApiKey(keys, {
+    const others = await issuePersonalKey(db, {
       workspaceId,
       scopes: ALL,
-      personalFor: ownerId,
+      userId: ownerId,
     });
     const asked = await createSession(asCookie(memberCookie));
     const row = await sessionRow(asked.session_id);

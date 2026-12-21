@@ -1,4 +1,4 @@
-// worker.namespace against a cluster of the test's making (fake-kube-api.ts):
+// worker.namespace against a cluster of the test's making (kube-api.ts):
 // a new install gets a namespace of its own; an install from before the
 // setting, or one rendered where lookup reads nothing, keeps its workers in
 // the release namespace; an upgrade keeps what its scheduler uses; a move
@@ -7,7 +7,10 @@
 
 import { spawnSync } from "node:child_process";
 
-import { type FakeObject, helmTemplateAgainst } from "./fake-kube-api.ts";
+import {
+  type FakeObject,
+  helmTemplateAgainst,
+} from "../../packages/testkit/src/fakes/kube-api.ts";
 
 type Rendered = {
   apiVersion: string;

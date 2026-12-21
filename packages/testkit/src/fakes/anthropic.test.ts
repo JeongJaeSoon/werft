@@ -6,7 +6,7 @@ import {
   startFakeAnthropicServer,
   textReply,
   toolReply,
-} from "./fake-anthropic.ts";
+} from "./anthropic.ts";
 
 let server: FakeAnthropicServer | undefined;
 

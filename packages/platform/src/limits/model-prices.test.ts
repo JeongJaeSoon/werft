@@ -419,6 +419,30 @@ describe("priceJudgmentUsage", () => {
       }),
     ).toEqual({ costUsd: 0.00006, pricedBy: "table" });
   });
+
+  test("gpt-6-luna charges a cache write $0.125 a million tokens", () => {
+    expect(
+      priceJudgmentUsage({
+        ...nothing,
+        model: "gpt-6-luna",
+        cacheCreationInputTokens: 200_000,
+      }),
+    ).toEqual({ costUsd: 0.025, pricedBy: "table" });
+  });
+
+  test("gpt-6-luna charges the long rate on all input past 272K, cached ones counted", () => {
+    const priced = (inputTokens: number) =>
+      priceJudgmentUsage({
+        ...nothing,
+        model: "gpt-6-luna",
+        inputTokens,
+        outputTokens: 5,
+        cacheCreationInputTokens: 100_000,
+        cacheReadInputTokens: 100_000,
+      }).costUsd;
+    expect(priced(72_000)).toBeCloseTo(0.0297, 12);
+    expect(priced(72_001)).toBeCloseTo(0.0594002, 12);
+  });
 });
 
 // Figures from https://developers.openai.com/api/docs/pricing, checked
@@ -1109,7 +1133,9 @@ describe("a model neither table names", () => {
       priceJudgmentUsage({
         ...nothing,
         model: judge,
-        inputTokens: 1_000_000,
+        inputTokens: 500_000,
+        // A snapshot judge's cache write bills as plain input.
+        cacheCreationInputTokens: 500_000,
         outputTokens: 1_000_000,
       }),
     ).toEqual({

@@ -44,6 +44,7 @@ const LINE: Partial<Record<SurfaceOutboxKind, boolean>> = {
   action_notice: false,
   model_notice: false,
   approval_dm: false,
+  agent_admin_dm: false,
   channel_notice: false,
   channel_scope_notice: false,
   emergency_stop_notice: false,

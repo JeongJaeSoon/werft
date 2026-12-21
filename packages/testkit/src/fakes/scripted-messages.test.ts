@@ -1,8 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import {
-  type RecordedRequest,
-  startFakeAnthropicServer,
-} from "./fake-anthropic.ts";
+import { type RecordedRequest, startFakeAnthropicServer } from "./anthropic.ts";
 import {
   CALL_SPEC_MARKER,
   type GateRequest,

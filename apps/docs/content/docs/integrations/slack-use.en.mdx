@@ -29,7 +29,7 @@ Mention the agent (or write directly in a DM) with a single `!` command to run i
 
 - **👀 reaction**: One 👀 is added to messages the agent decides to answer (none when it stays quiet).
 - **Replies and wait notices**: Replies carry the footer `AI agent · Werft · Requested by <name>`. Queued mentions post wait notices at 10 seconds and 2 minutes; retries and refusals appear as `ℹ️ Werft notice · …`. Externally shared channels, guest requests, or unconfirmed channels add a line noting that workspace tools were not used.
-- **Progress message**: Tasks post one status message that updates through `Starting soon`, `Working`, `Waiting for confirmation` / `Waiting for next request`, and `Finished` (plus a temporary wait status on provider 429 limits).
+- **Progress message**: Tasks post one status message that updates through `Starting soon`, `Working on it`, `Waiting for input` / `Waiting for the next request`, and `This task is done` (plus a temporary wait status on provider 429 limits).
 
 Choose each channel's **Report mode** under **Connected channels** in the agent's **Slack** tab. **Default** uses **One progress message** when **Answer when called** is on, and **New message per step** otherwise (DMs always use **One progress message** when on).
 

@@ -74,11 +74,7 @@ import {
   SessionControls,
 } from "./session-actions.tsx";
 import { SessionChat, StreamRestMark } from "./session-chat.tsx";
-import {
-  hasForkLinks,
-  SessionForkGroup,
-  SessionForkLine,
-} from "./session-forks.tsx";
+import { hasForkLinks, SessionForkGroup } from "./session-forks.tsx";
 import { SessionHeadLine, SessionInfo } from "./session-info.tsx";
 import {
   blockedReason,
@@ -700,11 +696,9 @@ export function SessionDetail({
                 ) : null}
               </span>
             </h1>
-            <div className="mt-2 empty:hidden">
-              <SessionForkLine session={detail} onShowForks={showForks} />
-            </div>
             <SessionHeadLine
               session={detail}
+              onShowForks={showForks}
               share={share.data}
               shareFailure={shareFailure}
               // A second press joins the read already going, data or not.
