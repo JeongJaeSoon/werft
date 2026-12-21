@@ -680,7 +680,12 @@ async function windowGoesBy(sessionId: string) {
  * worker idle in between. What Y's inputs waited, in windows, after X first
  * gave its slot back, and the idle stops asked for anyone.
  */
-async function aDayBesideAStuckSession(slots: number) {
+// Fifteen-minute windows: three hours. The pattern repeats from the second
+// window on, and time here is rows aged against clock_timestamp(), so no
+// calendar boundary is crossed or skipped by running fewer.
+const WINDOWS = 12;
+
+async function windowsBesideAStuckSession(slots: number) {
   const backend = new PinnedRoomBackend();
   const x = await queuedSession();
   backend.pinned.add(x);
@@ -703,7 +708,7 @@ async function aDayBesideAStuckSession(slots: number) {
       }
     }
   };
-  for (let window = 0; window < 96; window += 1) {
+  for (let window = 0; window < WINDOWS; window += 1) {
     if (!pending) {
       await input(y);
       pending = true;
@@ -731,32 +736,32 @@ async function aDayBesideAStuckSession(slots: number) {
   };
 }
 
-describe("a session whose last launch gave its slot back for room, a day beside a session that runs", () => {
+describe("a session whose last launch gave its slot back for room, three hours beside a session that runs", () => {
   test("2 slots: it is tried again in the free slot every window and never asks the idle worker to go, so the other session's inputs never wait", async () => {
-    const day = await aDayBesideAStuckSession(2);
+    const run = await windowsBesideAStuckSession(2);
     // Once, while its first launch still asked for room; never after.
-    expect(day.nodeStops).toBe(1);
-    expect(day.nodeStopsAfterReturn).toBe(0);
-    expect(day.slotStops).toBe(0);
-    expect(day.waitedAfterReturn).toEqual(Array(95).fill(0));
-    expect(day.yLaunches).toBe(2);
-    expect(day.xLaunches).toBe(97);
-    await untouched(day.x, "active");
+    expect(run.nodeStops).toBe(1);
+    expect(run.nodeStopsAfterReturn).toBe(0);
+    expect(run.slotStops).toBe(0);
+    expect(run.waitedAfterReturn).toEqual(Array(WINDOWS - 1).fill(0));
+    expect(run.yLaunches).toBe(2);
+    expect(run.xLaunches).toBe(WINDOWS + 1);
+    await untouched(run.x, "active");
     expect(logged.filter((l) => l.level === "error")).toEqual([]);
-  }, 300_000);
+  }, 120_000);
 
   test("1 slot: fifteen minutes after each return it is tried again, the idle worker asked to go, so every second input of the other session waits one window and none waits longer", async () => {
-    const day = await aDayBesideAStuckSession(1);
-    expect(day.nodeStops).toBe(0);
-    expect(day.slotStops).toBe(48);
-    expect(day.waitedAfterReturn).toEqual(
-      Array.from({ length: 95 }, (_, i) => i % 2),
+    const run = await windowsBesideAStuckSession(1);
+    expect(run.nodeStops).toBe(0);
+    expect(run.slotStops).toBe(WINDOWS / 2);
+    expect(run.waitedAfterReturn).toEqual(
+      Array.from({ length: WINDOWS - 1 }, (_, i) => i % 2),
     );
-    expect(day.yLaunches).toBe(48);
-    expect(day.xLaunches).toBe(49);
-    await untouched(day.x, "active");
+    expect(run.yLaunches).toBe(WINDOWS / 2);
+    expect(run.xLaunches).toBe(WINDOWS / 2 + 1);
+    await untouched(run.x, "active");
     expect(logged.filter((l) => l.level === "error")).toEqual([]);
-  }, 300_000);
+  }, 120_000);
 });
 
 describe("a session whose last launch gave its slot back for room, its next launch at once", () => {
