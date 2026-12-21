@@ -148,7 +148,7 @@ The route names below are not in the price tables because their rates could not 
 | `vertex_ai/` | `claude-mythos-5-2` | No row in Google Cloud's partner model price list |
 | `vertex_ai/` | `claude-opus-5-5` | Google Cloud's price list leaves the input rate past 200K empty |
 
-The price tables charge only names that have a row. The same model under another region's ID (`us.anthropic.claude-opus-5` and the like; the Bedrock regional rows cover only `claude-haiku-5-5` today), a dated version with no row (`azure/gpt-5.5-2026-04-23`), a name in another letter case, or a name with an extra prefix (`mirror/azure/gpt-5.1`) is not joined to another row and has an unknown price. Adding more Bedrock regional rows is follow-up ticket 94S-3518.
+The price tables charge only names that have a row. The same model under another region's ID (`us.anthropic.claude-opus-5` and the like; the Bedrock regional rows cover only `claude-haiku-5-5` today), a dated version with no row (`azure/gpt-5.5-2026-04-23`), a name in another letter case, or a name with an extra prefix (`mirror/azure/gpt-5.1`) is not joined to another row and has an unknown price. More Bedrock regional rows will be added later.
 
 **How far prices disappear.** Of the 4,457 model names in the LiteLLM price snapshot shipped with v0.6.15, 4,051 have no row in this release's price tables and have an unknown price unless the operator enters rates (85 kinds of prefix, names with no prefix included). The prefixes with the most names are below; the other 75 prefixes hold 1,531 names together.
 

@@ -59,7 +59,7 @@ integration("migrate's mark after the schema migration", () => {
             endpoint: "http://litellm:4000",
             auth: { kind: "api_key", stored: "connection:relay" },
           }),
-          ["acme/flat-1"],
+          JSON.stringify(["acme/flat-1"]),
         ],
       );
       await holder.query("COMMIT");
