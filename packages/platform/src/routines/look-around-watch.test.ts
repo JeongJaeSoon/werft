@@ -92,6 +92,12 @@ describe("lookAroundWatch", () => {
   const unreadable: [string, GitHubAgentContext | null, unknown[]][] = [
     ["no such agent", null, [CODE]],
     ["GitHub turned off", agent({ githubEnabled: false }), [CODE]],
+    ["no GitHub settings at all", agent({ releasePin: null }), [CODE]],
+    [
+      "GitHub settings this release cannot read",
+      agent({ releasePin: { repositories: 5 } }),
+      [CODE],
+    ],
     [
       "a repository off the agent's list",
       agent(),

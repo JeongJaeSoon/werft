@@ -83,6 +83,7 @@ type World = {
   threadTs: string | null;
   inThread: Awaited<ReturnType<Deps["thread"]>>;
   budget: Budget;
+  kind: RoutineRecord["kind"];
 };
 
 function placesOf(change: Partial<World> = {}) {
@@ -102,6 +103,7 @@ function placesOf(change: Partial<World> = {}) {
     threadTs: null,
     inThread: null,
     budget: budget(false, null),
+    kind: "task",
     ...change,
   };
   const asked: string[] = [];
@@ -172,6 +174,7 @@ function placesOf(change: Partial<World> = {}) {
         ...routine,
         createdByUserId: world.maker,
         threadTs: world.threadTs,
+        kind: world.kind,
       }),
     asked,
   };
@@ -388,6 +391,19 @@ describe("routineRunPlaces", () => {
       await blockOf({ ...all, agent: { status: "active", ownerless: false } }),
     ).toBe("place_unreachable");
     expect(await blockOf({ budget: null })).toBe("budget_refused");
+  });
+
+  test("a look-around run does not open in a channel shared with another organization; a task run, or one not shared, does", async () => {
+    const shared = { binding: { externalShared: true } };
+    expect(await blockOf({ ...shared, kind: "look_around" })).toBe(
+      "place_unreachable",
+    );
+    expect(await blockOf({ ...shared, kind: "task" })).toBeNull();
+    for (const externalShared of [false, undefined]) {
+      expect(
+        await blockOf({ binding: { externalShared }, kind: "look_around" }),
+      ).toBeNull();
+    }
   });
 
   test("the budget is not read for a run that cannot open anyway", async () => {

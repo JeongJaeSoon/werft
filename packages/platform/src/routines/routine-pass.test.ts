@@ -2372,6 +2372,18 @@ describe("lookAroundRunInput", () => {
 });
 
 describe("runRoutinePass, a look-around routine", () => {
+  test("in a private channel its run's session is the channel's members'", async () => {
+    const { world, pass } = stage({
+      routine: { kind: "look_around", sources: SOURCES },
+      place: { channelKind: "private_channel" },
+    });
+    world.watched = marked(null);
+    expect(await pass()).toEqual({ ...NOTHING, opened: 1, started: 1 });
+    expect(world.created[0]?.[1]).toMatchObject({
+      shareScope: "private_channel",
+    });
+  });
+
   test("its run opens a session of its own keyed by the run, as its routine and under the channel's conversation, posts no line, and keeps the marks it read", async () => {
     const { world, pass } = lookAround();
     world.watched = marked("abc");
