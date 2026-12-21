@@ -9684,6 +9684,12 @@ export interface components {
                     };
                     target: string | null;
                     excerpt: string | null;
+                    /** @description Named values of the request, in the order to list them: `change` is the file the tool writes, `branch` the branch a push goes to and `reason` the first line of what the agent wrote about a command. A value the request does not carry has no entry. Absent when there is none. */
+                    details?: {
+                        /** @enum {string} */
+                        name: "change" | "branch" | "reason";
+                        value: string;
+                    }[];
                 };
                 /** @description Present when auto mode refused the call: `verdict` is `blocked` when its check judged the call unsafe and `unavailable` when the check gave no verdict, and `reason` is the engine's own words, untrusted text. An allow lets the agent run the same call once more, with the same input, if it calls it again in this turn; it is never remembered for the session. */
                 classifier?: {
@@ -9790,6 +9796,12 @@ export interface components {
                     };
                     target: string | null;
                     excerpt: string | null;
+                    /** @description Named values of the request, in the order to list them: `change` is the file the tool writes, `branch` the branch a push goes to and `reason` the first line of what the agent wrote about a command. A value the request does not carry has no entry. Absent when there is none. */
+                    details?: {
+                        /** @enum {string} */
+                        name: "change" | "branch" | "reason";
+                        value: string;
+                    }[];
                 };
                 /** @description Present when auto mode refused the call: `verdict` is `blocked` when its check judged the call unsafe and `unavailable` when the check gave no verdict, and `reason` is the engine's own words, untrusted text. An allow lets the agent run the same call once more, with the same input, if it calls it again in this turn; it is never remembered for the session. */
                 classifier?: {
@@ -9902,6 +9914,12 @@ export interface components {
                         };
                         target: string | null;
                         excerpt: string | null;
+                        /** @description Named values of the request, in the order to list them: `change` is the file the tool writes, `branch` the branch a push goes to and `reason` the first line of what the agent wrote about a command. A value the request does not carry has no entry. Absent when there is none. */
+                        details?: {
+                            /** @enum {string} */
+                            name: "change" | "branch" | "reason";
+                            value: string;
+                        }[];
                     };
                     /** @description Present when auto mode refused the call: `verdict` is `blocked` when its check judged the call unsafe and `unavailable` when the check gave no verdict, and `reason` is the engine's own words, untrusted text. An allow lets the agent run the same call once more, with the same input, if it calls it again in this turn; it is never remembered for the session. */
                     classifier?: {
