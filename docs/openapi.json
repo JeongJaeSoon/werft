@@ -66805,7 +66805,7 @@
         },
         "responses": {
           "200": {
-            "description": "Success",
+            "description": "Saved; the values as stored and the receipt's id.",
             "headers": {
               "X-Request-Id": {
                 "$ref": "#/components/headers/RequestId"
@@ -66813,6 +66813,16 @@
             },
             "content": {
               "application/json": {
+                "example": {
+                  "web_search": true,
+                  "web_search_domains": {
+                    "kind": "allow",
+                    "domains": [
+                      "docs.example.com"
+                    ]
+                  },
+                  "receipt_id": "019a0000-0000-7000-8000-0000000000c1"
+                },
                 "schema": {
                   "$ref": "#/components/schemas/WebSearchResponse"
                 }
@@ -134622,7 +134632,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Success",
+            "description": "The agent's switch and its workspace's.",
             "headers": {
               "X-Request-Id": {
                 "$ref": "#/components/headers/RequestId"

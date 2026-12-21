@@ -60,7 +60,10 @@ export function withWebSearch<T extends object>(
 export function webToolsConfigOf(
   binding: { skipWebFetchPreflight?: boolean; webSearchOff?: boolean },
   capabilities:
-    | { web_fetch_preflight?: boolean; permission_rules?: boolean }
+    | {
+        web_fetch_preflight?: boolean | undefined;
+        permission_rules?: boolean | undefined;
+      }
     | undefined,
 ): { skip_web_fetch_preflight?: true; disallowed_tools?: string[] } {
   return {

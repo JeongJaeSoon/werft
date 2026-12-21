@@ -22137,13 +22137,25 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Success */
+            /** @description Saved; the values as stored and the receipt's id. */
             200: {
                 headers: {
                     "X-Request-Id": components["headers"]["RequestId"];
                     [name: string]: unknown;
                 };
                 content: {
+                    /**
+                     * @example {
+                     *       "web_search": true,
+                     *       "web_search_domains": {
+                     *         "kind": "allow",
+                     *         "domains": [
+                     *           "docs.example.com"
+                     *         ]
+                     *       },
+                     *       "receipt_id": "019a0000-0000-7000-8000-0000000000c1"
+                     *     }
+                     */
                     "application/json": components["schemas"]["WebSearchResponse"];
                 };
             };
@@ -55189,7 +55201,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Success */
+            /** @description The agent's switch and its workspace's. */
             200: {
                 headers: {
                     "X-Request-Id": components["headers"]["RequestId"];

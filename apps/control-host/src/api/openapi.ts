@@ -2659,7 +2659,16 @@ export const API_ROUTE_DECLARATIONS = [
       web_search: true,
       web_search_domains: { kind: "allow", domains: ["docs.example.com"] },
     },
-    success: { status: 200, schema: "WebSearchResponse" },
+    success: {
+      status: 200,
+      schema: "WebSearchResponse",
+      description: "Saved; the values as stored and the receipt's id.",
+      example: {
+        web_search: true,
+        web_search_domains: { kind: "allow", domains: ["docs.example.com"] },
+        receipt_id: "019a0000-0000-7000-8000-0000000000c1",
+      },
+    },
     errors: [400, 401, 403, 404, 413, 503],
     idempotent: false,
   },
@@ -9286,6 +9295,7 @@ export const API_ROUTE_DECLARATIONS = [
     success: {
       status: 200,
       schema: "AgentWebSearch",
+      description: "The agent's switch and its workspace's.",
       example: { web_search_off: false, workspace_web_search: true },
     },
     errors: [401, 403, 404, 503],
