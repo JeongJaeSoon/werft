@@ -246,6 +246,24 @@ describe("member writes on the primary owner", () => {
         role: "member",
       }),
     ).toEqual({ outcome: "primary_owner" });
+
+    // Another workspace's primary owner can still be turned off here.
+    const elsewhere = await newWorkspace(client);
+    const shared = await newPerson(client, elsewhere);
+    await name(client, elsewhere, shared);
+    await client.query(
+      "INSERT INTO memberships (workspace_id, user_id, role) VALUES ($1, $2, 'member')",
+      [workspaceId, shared],
+    );
+    expect(
+      await members.setAccess({
+        ...write(),
+        userId: shared,
+        scope: "membership",
+        disabled: true,
+        reason: null,
+      }),
+    ).toMatchObject({ outcome: "changed" });
     await client.close();
   });
 
