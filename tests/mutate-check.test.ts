@@ -175,4 +175,52 @@ test("sample", async () => {
     expect(await child.exited).toBe(code);
     expect(source()).toBe(SOURCE);
   });
+
+  const git = (...args: string[]) => {
+    const identity = ["-c", "user.name=test", "-c", "user.email=test@test"];
+    const result = Bun.spawnSync(["git", ...identity, ...args], {
+      cwd: dir,
+      env: { ...process.env, GIT_CONFIG_GLOBAL: "/dev/null" },
+    });
+    expect(result.exitCode).toBe(0);
+  };
+  const commit = (files: Record<string, string>) => {
+    for (const [name, body] of Object.entries(files))
+      writeFileSync(path(name), body);
+    git("add", "--all");
+    git("commit", "--quiet", "--message", "change");
+  };
+
+  test("--table prints one row for each changed condition line", async () => {
+    git("init", "--quiet");
+    commit({ "a.ts": "if (x > 0) f();\nif (ready) f();\n" });
+    git("update-ref", "refs/remotes/origin/main", "HEAD");
+    commit({
+      "a.ts": "if (x > 0) f();\nif (ready) g();\nif (y === 1 || z) f();\n",
+      "b.tsx": "const c = !d;\n",
+      "a.test.ts": "if (x > 0) f();\n",
+      "notes.md": "a && b\n",
+    });
+    const result = await run("--table");
+    expect(result.stdout.trimEnd().split("\n").slice(2)).toEqual([
+      "| `a.ts:3` `` if (y === 1 \\|\\| z) f(); `` |  |",
+      "| `b.tsx:1` `` const c = !d; `` |  |",
+    ]);
+    expect(result.code).toBe(0);
+  });
+
+  test("--table says when no condition line changed", async () => {
+    git("init", "--quiet");
+    commit({ "a.ts": "if (x > 0) f();\n" });
+    git("update-ref", "refs/remotes/origin/main", "HEAD");
+    const result = await run("--table");
+    expect(result.stdout).toBe("no changed condition lines\n");
+    expect(result.code).toBe(0);
+  });
+
+  test("--table exits 2 without origin/main", async () => {
+    git("init", "--quiet");
+    const result = await run("--table");
+    expect(result.code).toBe(2);
+  });
 });

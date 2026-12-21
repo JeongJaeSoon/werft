@@ -4,14 +4,21 @@
 //
 // Run from the repository root:
 //   bun scripts/mutate-check.ts --test <test file> <source file>:<line>
+//   bun scripts/mutate-check.ts --table
+//
+// --table prints a Markdown table for a pull request body, with one row for each
+// line the branch changed (committed changes since origin/main) that has an
+// operator to flip. Test files are left out. Fill in the second column with the
+// test that fails when that condition is flipped. A condition without such an
+// operator, such as `if (ready)`, gets no row.
 //
 // The test file runs once as it is, then once for each mutant on the line. No
 // other test file runs. The source file is put back when the run ends, including
 // after Ctrl-C or SIGTERM (SIGKILL cannot be caught, so check `git diff` after
 // one). Do not edit the source file while the check runs.
 //
-// Exit 0: the test failed for every mutant. Exit 1: at least one mutant
-// survived. Exit 2: nothing was checked.
+// Exit 0: the test failed for every mutant, or the table was printed. Exit 1: at
+// least one mutant survived. Exit 2: nothing was checked.
 //
 // A flipped loop condition can loop forever. Stop the run with Ctrl-C.
 
@@ -22,8 +29,8 @@ import { parseArgs } from "node:util";
 import ts from "typescript";
 import { testRun } from "./changed.ts";
 
-const USAGE =
-  "usage: bun scripts/mutate-check.ts --test <test file> <source file>:<line>";
+const USAGE = `usage: bun scripts/mutate-check.ts --test <test file> <source file>:<line>
+       bun scripts/mutate-check.ts --table`;
 
 const SWAPS = new Map<ts.SyntaxKind, string>([
   [ts.SyntaxKind.EqualsEqualsEqualsToken, "!=="],
@@ -121,12 +128,79 @@ async function survivorsOf(
   }
 }
 
-function parseTarget(args: string[]) {
+function git(...args: string[]): string {
+  const result = Bun.spawnSync(["git", "-c", "core.quotePath=false", ...args]);
+  if (result.exitCode !== 0)
+    throw new CannotCheck(`git ${args[0]}: ${result.stderr.toString().trim()}`);
+  return result.stdout.toString();
+}
+
+/** Line numbers added or changed in each file, read from `git diff -U0`. */
+function changedLines(diff: string): Map<string, Set<number>> {
+  const files = new Map<string, Set<number>>();
+  let lines = new Set<number>();
+  for (const row of diff.split("\n")) {
+    const path = row.match(/^\+\+\+ b\/([^\t]+)/)?.[1];
+    const hunk = row.match(/^@@ -\S+ \+(\d+)(?:,(\d+))? @@/);
+    if (path) {
+      lines = new Set();
+      files.set(path, lines);
+    } else if (hunk) {
+      const start = Number(hunk[1]);
+      const count = Number(hunk[2] ?? 1);
+      for (let line = start; line < start + count; line++) lines.add(line);
+    }
+  }
+  return files;
+}
+
+/** The table that `--table` prints, or `undefined` when it would have no rows. */
+function conditionTable(): string | undefined {
+  const diff = git(
+    "diff",
+    "-U0",
+    "--no-color",
+    "--no-ext-diff",
+    "--src-prefix=a/",
+    "--dst-prefix=b/",
+    "origin/main...HEAD",
+  );
+  const rows: string[] = [];
+  for (const [path, changed] of changedLines(diff)) {
+    if (!/\.tsx?$/.test(path) || /\.test\.tsx?$/.test(path)) continue;
+    const source = git("show", `HEAD:${path}`);
+    const conditions = new Set(
+      findMutants(path, source)
+        .map(({ line }) => line)
+        .filter((line) => changed.has(line)),
+    );
+    const text = source.split("\n");
+    for (const line of conditions) {
+      const code = text[line - 1]?.trim().replaceAll("|", "\\|");
+      rows.push(`| \`${path}:${line}\` \`\` ${code} \`\` |  |`);
+    }
+  }
+  if (rows.length === 0) return undefined;
+  return [
+    "| 조건 | 이 조건을 뒤집으면 빨개지는 시험(파일:줄) |",
+    "| --- | --- |",
+    ...rows,
+  ].join("\n");
+}
+
+function parseCommand(args: string[]) {
   const { values, positionals } = parseArgs({
     args,
-    options: { test: { type: "string", multiple: true } },
+    options: {
+      test: { type: "string", multiple: true },
+      table: { type: "boolean" },
+    },
     allowPositionals: true,
   });
+  if (values.table) {
+    if (values.test || positionals.length) throw new CannotCheck(USAGE);
+    return "table";
+  }
   const [testFile, ...otherTests] = values.test ?? [];
   const [target, ...otherTargets] = positionals;
   const match = target?.match(/^(.+):([1-9]\d*)$/);
@@ -145,8 +219,13 @@ function assertFile(path: string) {
     throw new CannotCheck(`not a file: ${path}`);
 }
 
-async function check(args: string[]): Promise<number> {
-  const { testPath, sourcePath, line } = parseTarget(args);
+async function run(args: string[]): Promise<number> {
+  const command = parseCommand(args);
+  if (command === "table") {
+    console.log(conditionTable() ?? "no changed condition lines");
+    return 0;
+  }
+  const { testPath, sourcePath, line } = command;
   assertFile(testPath);
   assertFile(sourcePath);
   const source = readFileSync(sourcePath, "utf8");
@@ -174,7 +253,7 @@ async function check(args: string[]): Promise<number> {
 
 if (import.meta.main) {
   try {
-    process.exit(await check(process.argv.slice(2)));
+    process.exit(await run(process.argv.slice(2)));
   } catch (error) {
     console.error(error instanceof Error ? error.message : error);
     process.exit(2);
