@@ -19,6 +19,7 @@ import {
   userIdSchema,
 } from "../shared/index.ts";
 import { apiKeyIdSchema } from "./api-keys.ts";
+import { AUDIT_READ_CATEGORY_VALUES } from "./authorization.ts";
 import { teamIdSchema } from "./teams.ts";
 
 // Who sees a session: its creator alone, the people or teams it
@@ -110,13 +111,31 @@ export const justificationSchema = z
   .max(1000)
   .refine(storesAsSent);
 
+// Optional here and required by the policy, so a read that leaves one out or
+// blank is refused as `justification_required` and recorded as refused.
+const auditReasonText = (max: number) =>
+  z
+    .string()
+    .trim()
+    .max(max)
+    .refine(storesAsSent)
+    .transform((text) => text || undefined)
+    .optional();
+
 /**
- * An admin reading a session outside its share. The
- * reason is kept with the decision; the read changes nothing.
+ * An admin reading a session outside its share. It needs all three parts of
+ * the reason, which are kept with the decision; the read changes nothing.
  */
 export const auditReadRequestSchema = z
   .object({
-    justification: justificationSchema,
+    justification_category: z
+      .enum(AUDIT_READ_CATEGORY_VALUES)
+      .optional()
+      .describe("The kind of reason for the read."),
+    justification: auditReasonText(1000).describe("Why the session is read."),
+    justification_reference: auditReasonText(200).describe(
+      "The record kept outside Werft that the read answers to, such as a ticket number, an incident number or a link.",
+    ),
     cursor: opaqueCursorSchema.optional(),
     limit: z
       .number()
