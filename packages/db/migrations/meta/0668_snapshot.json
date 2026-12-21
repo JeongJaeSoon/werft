@@ -1,5 +1,5 @@
 {
-  "id": "33e16dd4-f72f-40f9-b52e-5d9a78b5d2b4",
+  "id": "04766acd-8331-4e0f-b1ed-40f60dca611f",
   "prevId": "bb358361-a500-4444-a89c-0b0923fbf985",
   "version": "7",
   "dialect": "postgresql",
@@ -1094,6 +1094,18 @@
         },
         "justification": {
           "name": "justification",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "justification_category": {
+          "name": "justification_category",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "justification_reference": {
+          "name": "justification_reference",
           "type": "text",
           "primaryKey": false,
           "notNull": false
@@ -20574,12 +20586,6 @@
         },
         "memory_access": {
           "name": "memory_access",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "agents_md_digest": {
-          "name": "agents_md_digest",
           "type": "text",
           "primaryKey": false,
           "notNull": false
