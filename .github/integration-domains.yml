@@ -505,6 +505,7 @@ domains:
       - tests/verify-werft-response-capture.
       - tests/verify-werft-keycloak.
       - tests/verify-slack-event-args.
+      - tests/release-asserts.
       - tests/release-auto.
       - tests/release-versions.
       - tests/regen-only-check.
