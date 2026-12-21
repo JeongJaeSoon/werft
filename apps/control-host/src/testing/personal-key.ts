@@ -20,7 +20,7 @@ import { fakeWebSessions } from "./web-session.ts";
 
 /**
  * A personal key made as its owner makes it: POST /v1/api-keys under a web
- * session of `userId`. The role held in the database decides the scopes.
+ * session of `userId`.
  */
 export async function issuePersonalKey(
   db: Database,
@@ -49,7 +49,8 @@ export async function issuePersonalKey(
     method: "POST",
     headers: {
       "Content-Type": "application/json",
-      Cookie: web.cookieFor("member", { userId }),
+      // A session says at most "admin"; the store caps at the database's role.
+      Cookie: web.cookieFor("admin", { userId }),
       [CSRF_HEADER_NAME]: CSRF_HEADER_VALUE,
     },
     body: JSON.stringify({ kind: "personal", scopes }),
