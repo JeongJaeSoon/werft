@@ -2565,6 +2565,9 @@ describe("sessionGrant", () => {
       ).catch((caught: unknown) => caught);
       expect(error).toBeInstanceOf(ForgeCredentialError);
       expect((error as ForgeCredentialError).receiptId).toBe("receipt-1");
+      expect((error as ForgeCredentialError).message).toContain(
+        pinState === "lookup_failed" ? "could not say" : "No GitHub App",
+      );
       expect(unreachable.receipts[0]).toMatchObject({
         status: "failed",
         result: { repository_id: "app", pin_state: pinState },
