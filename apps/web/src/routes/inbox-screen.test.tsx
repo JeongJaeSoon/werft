@@ -197,7 +197,13 @@ describe("inbox screen", () => {
       name: "요청 상세",
     });
     expect(await within(panel).findByText("받은 것이 없습니다.")).toBeTruthy();
-    expect(screen.getAllByText("받은 것이 없습니다.")).toHaveLength(2);
+    const [list, detail, ...rest] = screen
+      .getAllByText("받은 것이 없습니다.")
+      .map((words) => words.className.split(" "));
+    expect(rest).toEqual([]);
+    const look = ["py-8", "text-description", "text-muted-foreground"];
+    expect(list).toEqual(expect.arrayContaining([...look, "md:mt-2"]));
+    expect(detail).toEqual(expect.arrayContaining(look));
     expect(screen.getAllByRole("tab").map((tab) => tab.textContent)).toEqual([
       "전체 0",
     ]);
