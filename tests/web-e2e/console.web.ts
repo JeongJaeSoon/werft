@@ -7,6 +7,7 @@ import { commonEn } from "../../apps/web/src/i18n/common.ts";
 import { errorsEn } from "../../apps/web/src/i18n/errors.ts";
 import { membersEn } from "../../apps/web/src/i18n/members.ts";
 import { ERROR_GUIDANCE_BY_LOCALE } from "../../packages/react/src/components/feedback/error-guidance.ts";
+import axeBaseline from "./axe-baseline.json" with { type: "json" };
 import {
   apiError,
   type Console,
@@ -181,3 +182,72 @@ scene("a confirm pressed twice sends one request", async (open) => {
   await page.getByText(madeAdmin).waitFor();
   expect(sent).toHaveLength(1);
 });
+
+const AXE_SCRIPT = Bun.resolveSync("axe-core/axe.min.js", import.meta.dir);
+const AXE_SCREENS = [
+  "/",
+  "/sessions",
+  "/agents",
+  "/members",
+  "/teams",
+  "/inbox",
+  "/settings",
+];
+
+type AxeViolation = { id: string; impact: string; targets: string[] };
+
+scene(
+  "the main screens break no WCAG A or AA rule axe checks beyond the baseline",
+  async (open) => {
+    const page = await open();
+    const found: Record<string, AxeViolation[]> = {};
+    for (const path of AXE_SCREENS) {
+      await page.goto(`${site.url}${path}`);
+      await page.getByRole("main").waitFor();
+      // The console polls, so the network never goes idle; wait for the
+      // screen to stop saying it is loading instead.
+      await page.waitForFunction(
+        () => !document.querySelector('[aria-busy="true"]'),
+      );
+      await page.waitForTimeout(300);
+      await page.addScriptTag({ path: AXE_SCRIPT });
+      const violations = await page.evaluate(async () => {
+        const { axe } = window as unknown as {
+          axe: {
+            run: (
+              context: Document,
+              options: object,
+            ) => Promise<{
+              violations: {
+                id: string;
+                impact: string;
+                nodes: { target: string[] }[];
+              }[];
+            }>;
+          };
+        };
+        const result = await axe.run(document, {
+          runOnly: { type: "tag", values: ["wcag2a", "wcag2aa"] },
+        });
+        return result.violations.map((violation) => ({
+          id: violation.id,
+          impact: violation.impact,
+          targets: violation.nodes.map((node) => node.target.join(" ")),
+        }));
+      });
+      console.log(
+        `axe ${path}: ${violations.length} violations ${JSON.stringify(violations)}`,
+      );
+      if (violations.length > 0) found[path] = violations;
+    }
+    // Rule ids per screen, not targets: Radix ids change between builds. A
+    // baseline entry that no longer fires fails too, so the file only shrinks.
+    const ids = Object.fromEntries(
+      Object.entries(found).map(([path, violations]) => [
+        path,
+        violations.map((violation) => violation.id).sort(),
+      ]),
+    );
+    expect(ids).toEqual(axeBaseline);
+  },
+);
