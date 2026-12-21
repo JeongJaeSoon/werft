@@ -38,6 +38,7 @@ export {
   SLACK_TASK_REPLY_BATCH_MAX,
   slackBatchMessage,
 } from "./slack-reply-batch.ts";
+export * from "./slack-routine-run-over.ts";
 export * from "./slack-secret-service.ts";
 export * from "./slack-send-result.ts";
 export * from "./slack-session-handler.ts";

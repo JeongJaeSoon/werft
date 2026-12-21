@@ -207,6 +207,7 @@ export const ROUTINE_PAUSE_NOTICES: Record<
   RoutinePauseResult,
   SlackNoticeMessage
 > = {
+  run_over: "routinePauseRunOver",
   paused: "routinePaused",
   already_paused: "routineAlreadyPaused",
   deleted: "routineDeleted",
