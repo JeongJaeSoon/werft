@@ -1313,7 +1313,7 @@ export async function dbSessionSurfaceSeams(repo: string): Promise<string[]> {
 }
 
 /**
- * The contracts, platform and db tsconfigs (every tsconfig*.json at a
+ * The contracts, platform, db, control-host and worker tsconfigs (every tsconfig*.json at a
  * package's top, a build one too), written from `repo`, that give imports an
  * alias through `paths` or `baseUrl`, with what they extend applied. L1 resolves through the package exports and reads no tsconfig, so
  * a Kiel import through such an alias would pass it; bun and tsc both follow
@@ -1321,8 +1321,14 @@ export async function dbSessionSurfaceSeams(repo: string): Promise<string[]> {
  */
 export function tsconfigAliases(repo: string): string[] {
   const found: string[] = [];
-  for (const layer of ["contracts", "platform", "db"]) {
-    const dir = join(repo, "packages", layer);
+  for (const workspace of [
+    "packages/contracts",
+    "packages/platform",
+    "packages/db",
+    "apps/control-host",
+    "apps/worker",
+  ]) {
+    const dir = join(repo, workspace);
     if (!existsSync(dir)) continue;
     for (const name of readdirSync(dir).sort()) {
       if (!/^tsconfig.*\.json$/.test(name)) continue;
@@ -1345,14 +1351,15 @@ export function tsconfigAliases(repo: string): string[] {
 /**
  * L1: the layers point one way. Wache (the always-on layer) may use Kiel (the
  * session runtime); a Kiel domain never imports a Wache domain, through its
- * ports/ and index.ts included, in contracts, platform or db. Which folder is
- * which comes from the domain table of docs/architecture/modules.md: Kiel is
- * every folder whose module is Kiel, Wache every folder whose module is
- * Wache. Left out of the judgement: the side modules (Kollegium, Musterrolle,
+ * ports/ and index.ts included, in contracts, platform, db or the control
+ * host's api/routes. Which folder is which comes from the domain table of
+ * docs/architecture/modules.md: Kiel is every folder whose module is Kiel,
+ * Wache every folder whose module is Wache. apps/worker, a Kiel package in
+ * that map, is Kiel as a whole. Left out of the judgement: the side modules (Kollegium, Musterrolle,
  * Takelage, Logbuch), which are no layer; the folders the map calls 걸침
  * (github, usage), whose files belong to more than one module; and the shared
  * folders (공용). A Kiel file counts against every Wache file it loads by
- * path (relative, in any of the three packages, or a package subpath) and
+ * path (relative, in any of those folders, or a package subpath) and
  * every Wache file that declares a module export it names, as TypeScript
  * resolves the name through imports, package entries (`@werft-ai/platform`),
  * re-exports, namespaces and destructuring; a name TypeScript cannot resolve
@@ -1382,9 +1389,13 @@ export async function kielToWacheImports(repo: string): Promise<string[]> {
       if (name && typeof target === "string")
         entries.set(posix.join(name, subpath), join(dir, target));
   }
-  const kiel: string[] = [];
-  for (const layer of layers) {
-    const src = join(repo, "packages", layer, "src");
+  const domainRoots = [
+    ...layers.map((layer) => `packages/${layer}/src`),
+    "apps/control-host/src/api/routes",
+  ];
+  const kiel = await productSourcesIn(join(repo, "apps", "worker", "src"));
+  for (const root of domainRoots) {
+    const src = join(repo, root);
     for (const file of await productSourcesIn(src)) {
       const [domain, ...rest] = slashed(relative(src, file)).split("/");
       if (rest.length > 0 && modules.get(domain ?? "") === "Kiel")
@@ -1393,10 +1404,13 @@ export async function kielToWacheImports(repo: string): Promise<string[]> {
   }
   const wache = (target: string) => {
     const path = slashed(relative(repo, target));
-    const domain = /^packages\/(?:contracts|platform|db)\/src\/([^/]+)\/./.exec(
-      path,
-    )?.[1];
-    return domain && modules.get(domain) === "Wache" ? path : undefined;
+    const root = domainRoots.find((each) => path.startsWith(`${each}/`));
+    const [domain, ...rest] = root
+      ? path.slice(root.length + 1).split("/")
+      : [];
+    return rest.length > 0 && modules.get(domain ?? "") === "Wache"
+      ? path
+      : undefined;
   };
   // The package entries resolve to their sources, so the answer does not
   // depend on node_modules.
@@ -4478,7 +4492,7 @@ describe("architecture", () => {
     ]);
   });
 
-  test("L1: no Kiel domain imports a Wache domain in contracts, platform or db, and the pairs only shrink", async () => {
+  test("L1: no Kiel domain or apps/worker imports a Wache domain in contracts, platform, db or api routes, and the pairs only shrink", async () => {
     expect(
       baselineRatchet(
         "L1",
@@ -4689,7 +4703,7 @@ describe("architecture", () => {
     ]);
   });
 
-  test("L1 reads no tsconfig alias: the contracts, platform and db tsconfigs set no paths or baseUrl", () => {
+  test("L1 reads no tsconfig alias: the contracts, platform, db, control-host and worker tsconfigs set no paths or baseUrl", () => {
     expect(tsconfigAliases(root)).toEqual([]);
   });
 
@@ -4718,6 +4732,9 @@ describe("architecture", () => {
             extends: "./tsconfig.json",
             compilerOptions: { paths: { "@werft-ai/platform": ["../x.ts"] } },
           }),
+          "apps/worker/tsconfig.json": JSON.stringify({
+            compilerOptions: { baseUrl: "." },
+          }),
           "packages/contracts/src/tsconfig.json": JSON.stringify({
             compilerOptions: { paths: { "#nested/*": ["./*"] } },
           }),
@@ -4728,6 +4745,45 @@ describe("architecture", () => {
       "packages/contracts/tsconfig.build.json",
       "packages/platform/tsconfig.json",
       "packages/db/tsconfig.json",
+      "apps/worker/tsconfig.json",
+    ]);
+  });
+
+  test("L1 catches a Kiel route domain and apps/worker importing a Wache domain, a Wache route domain included, and leaves routes outside a domain folder, 걸침 routes, Wache routes and tests alone", async () => {
+    const reach = (up: string) =>
+      `import "${up}packages/db/src/surface/inner.ts";`;
+    const route = reach("../../../../../../");
+    expect(
+      await inFixture(
+        {
+          "docs/architecture/modules.md": [
+            "<!-- domains:begin -->",
+            "| `workers` | Kiel | platform · route |  |",
+            "| `surface` | Wache | db · route |  |",
+            "| `github` | 걸침 | route |  |",
+            "<!-- domains:end -->",
+          ].join("\n"),
+          "packages/db/src/surface/inner.ts": stub,
+          "apps/control-host/src/api/routes/workers/internal.ts": [
+            route,
+            'import "../surface/slack.ts";',
+          ].join("\n"),
+          "apps/control-host/src/api/routes/workers/internal.test.ts": route,
+          "apps/control-host/src/api/routes/surface/slack.ts": route,
+          "apps/control-host/src/api/routes/github/app.ts": route,
+          "apps/control-host/src/api/routes/errors.ts":
+            reach("../../../../../"),
+          "apps/worker/src/main.ts": reach("../../../"),
+          "apps/worker/src/conversation/tools.ts": reach("../../../../"),
+          "apps/worker/src/conversation/tools.test.ts": reach("../../../../"),
+        },
+        kielToWacheImports,
+      ),
+    ).toEqual([
+      "apps/control-host/src/api/routes/workers/internal.ts -> apps/control-host/src/api/routes/surface/slack.ts",
+      "apps/control-host/src/api/routes/workers/internal.ts -> packages/db/src/surface/inner.ts",
+      "apps/worker/src/conversation/tools.ts -> packages/db/src/surface/inner.ts",
+      "apps/worker/src/main.ts -> packages/db/src/surface/inner.ts",
     ]);
   });
 
