@@ -119,6 +119,16 @@ async function purgeConversationRecords(
       RETURNING id`),
   ).length;
 
+  // Whatever a row's state: nothing of a revoked install is sent.
+  const outbox = rowsOf(
+    await tx.execute(sql`
+      UPDATE slack_outbox
+      SET body = (body - 'blocks') || '{"text": ""}'::jsonb
+      WHERE installation_id = ${b.installation_id}::uuid
+        AND body ->> 'text' <> ''
+      RETURNING id`),
+  ).length;
+
   const installTurns = sql`
     SELECT id FROM conversation_turns
     WHERE slack_installation_id = ${b.installation_id}::uuid`;
@@ -146,6 +156,7 @@ async function purgeConversationRecords(
       channel_summaries: channels.length,
       summary_lines: summaryLines,
       sealed_inputs: sealedInputs,
+      outbox,
     },
     waiting: queued > 0,
   };

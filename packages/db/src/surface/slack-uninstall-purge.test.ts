@@ -170,6 +170,33 @@ async function records(agentId: string, team: string, channel: string) {
   );
 }
 
+/** An unsent and an unconfirmed message of the install. */
+async function outbox(appId: string, team: string) {
+  for (const status of ["failed", "uncertain"]) {
+    await client.query(
+      `INSERT INTO slack_outbox (id, workspace_id, agent_id, slack_app_id, installation_id, kind, channel_id, thread_ts, body, dedupe_key, status)
+       SELECT $1, $2, $3, $3, i.id, 'reply', 'C0ONE', '', '{"text":"unsent words"}', $4, $5
+       FROM slack_installations i WHERE i.app_id = $6 AND i.team_id = $7`,
+      [
+        randomUUID(),
+        WORKSPACE,
+        randomUUID(),
+        randomUUID(),
+        status,
+        appId,
+        team,
+      ],
+    );
+  }
+}
+
+const unsentWords = async () =>
+  (
+    await client.query<{ n: number }>(
+      "SELECT count(*)::int AS n FROM slack_outbox WHERE body ->> 'text' <> ''",
+    )
+  ).rows[0]?.n;
+
 /** What is left, as "table agent team channel" lines. */
 async function left() {
   const names = new Map([
@@ -216,7 +243,8 @@ describe("deleting what a removed install's conversations kept", () => {
       DELETE FROM conversation_engagements; DELETE FROM conversation_judgments;
       DELETE FROM conversation_turns; DELETE FROM conversation_inputs;
       DELETE FROM conversation_topics; DELETE FROM conversations;
-      DELETE FROM channel_summary_lines; DELETE FROM channel_summaries;`);
+      DELETE FROM channel_summary_lines; DELETE FROM channel_summaries;
+      DELETE FROM slack_outbox;`);
     await slackApp(APP, AGENT);
     await slackApp("A0OTHER", OTHER_AGENT);
     for (const install of [
@@ -230,6 +258,8 @@ describe("deleting what a removed install's conversations kept", () => {
     await records(AGENT, TEAM, "C0SHARED");
     await records(AGENT, "T0SECOND", "C0ONE");
     await records(OTHER_AGENT, TEAM, "C0SHARED");
+    await outbox(APP, TEAM);
+    await outbox(APP, "T0SECOND");
     await client.exec(
       "UPDATE slack_installations SET verified_at = now() - interval '1 hour'",
     );
@@ -271,7 +301,10 @@ describe("deleting what a removed install's conversations kept", () => {
       summary_lines: 1,
       sealed_inputs: 2,
       joined_turns: 0,
+      outbox: 2,
     });
+    // The other team's two stay.
+    expect(await unsentWords()).toBe(2);
     expect(await purge(due)).toEqual({ finished: 0, waiting: 0, failed: 0 });
   });
 
