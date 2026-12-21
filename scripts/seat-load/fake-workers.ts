@@ -104,7 +104,6 @@ import {
   CSRF_HEADER_NAME,
   CSRF_HEADER_VALUE,
   WEB_SESSION_COOKIE_NAME,
-  type WorkerScope,
 } from "@werft-ai/contracts";
 import {
   createDatabaseAgentAuthority,
