@@ -172,6 +172,8 @@ export type PushRefusalRecord = {
   operation: PushOperation;
   refusal: PushRefusal;
   result: PushReceiptResult;
+  /** The turn that asked (`turns.id`), when one did: a routine's run is named on the record. */
+  turnId?: number;
 };
 
 export type CreatePushRequestInput = {
@@ -206,6 +208,8 @@ export type CreatePushRequestInput = {
   policyApproval: PushPolicyApproval;
   /** The policy the request ran under, for its receipt. */
   policyFields: GitHubPolicyReceiptFields;
+  /** The turn that asked (`turns.id`), when one did: a routine's run is named on the receipt. */
+  turnId?: number;
 };
 
 /** The policy that approved a push on its own. */

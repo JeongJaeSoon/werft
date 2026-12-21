@@ -32,7 +32,7 @@ const werft = new Werft({
 
 `apiKey` はエラーメッセージ、`inspect`、JSON のいずれにも出力されません。型は OpenAPI から生成され、レスポンスの enum は開いた union なのでサーバーが新しい値を追加しても壊れません（リクエスト型は閉じています）。SDK はレスポンス本文のスキーマ検証を行わず、検証は `@werft-ai/client` の `validate` が担います。
 
-`sessions.list` と `turns.list` は `await` で最初のページ（最終ページの `page.nextPage()` は `null`）、`for await` で全項目を返します。`pause`・`resume`・`terminate`・`close` の `expected_revision` は呼び出し側が渡し、SDK が補完したり `REVISION_CONFLICT` を自動再送したりはしません。`limits.get`（`GET /v1/limits`）はサインイン済みワークスペース admin 専用で、API キーでは 403 になります。
+`sessions.list` と `turns.list` は `await` で最初のページ（最終ページの `page.nextPage()` は `null`）、`for await` で全項目を返します。`pause`・`resume`・`terminate`・`close` の `expected_revision` は呼び出し側が渡し、SDK が補完したり `REVISION_CONFLICT` を自動再送したりはしません。
 
 ## 承認用のキーを分けて使う [#separate-approval-key]
 
@@ -44,7 +44,7 @@ const approver = werft.withOptions({
 });
 ```
 
-権限リクエストと質問には Webコンソールまたは Slack でサインインした人だけが応答でき、個人・エージェント API キーは `403 FORBIDDEN` を受けます（[承認待ちと再開](/sessions/waiting-and-resume)）。エージェントキーは自分の `agent_release_id` でセッションを作り、`sessions:read`・`sessions:write`・`sessions:control` が必要です。PR はセッションを作った `sessions:write` キー、またはセッション共有範囲内の `sessions:read`・`sessions:approve` キーで開けます。手順と出力例は [push サンプル README](https://github.com/JeongJaeSoon/werft/blob/main/examples/sdk-push/README.md)にあります。
+権限リクエストと質問には Webコンソールまたは Slack でサインインした人だけが応答でき、個人・エージェント API キーは `403 FORBIDDEN` を受けます（[承認待ちと再開](/sessions/waiting-and-resume)）。エージェントキーは自分の `agent_id` でセッションを作り、`sessions:read`・`sessions:write`・`sessions:control` が必要です。PR はセッションを作った `sessions:write` キー、またはセッション共有範囲内の `sessions:read`・`sessions:approve` キーで開けます。手順と出力例は [push サンプル README](https://github.com/JeongJaeSoon/werft/blob/main/examples/sdk-push/README.md)にあります。
 
 ## ラップしているメソッド一覧
 
@@ -52,14 +52,14 @@ const approver = werft.withOptions({
 
 | メソッド | 用途 | ガイド |
 | --- | --- | --- |
-| `sessions.create` · `get` · `list` · `usage` · `share` | セッションの作成・取得・一覧・使用量・共有 | [セッション開始](/sessions/start) |
+| `sessions.create` · `get` · `list` · `usage` | セッションの作成・取得・一覧・使用量 | [セッション開始](/sessions/start) |
 | `sessions.messages.send`, `sessions.turns.get` · `list` | メッセージ送信とターン取得 | [メッセージ送信](/messages/send) |
 | `sessions.events.stream` | SSE イベントストリーム購読 | [ストリーミングの受信](/messages/streaming) |
 | `sessions.requests.list` · `answer` | 権限リクエスト・質問の取得と応答 | [承認待ちと再開](/sessions/waiting-and-resume) |
 | `sessions.interrupt` · `pause` · `resume` · `terminate` · `close` | セッションの制御とクローズ | [状態とライフサイクル](/sessions/lifecycle)、[クローズ](/sessions/close) |
 | `sessions.recoveryDecisions.create` | 復旧判断の送信 | [状態とライフサイクル](/sessions/lifecycle) |
 | `sessions.pushRequests.create` · `list` · `get` · `openPullRequest` · `commentPullRequest` | push リクエストと PR 操作 | [push リクエストとレシート](/approvals/request) |
-| `receipts.get`, `auth.me`, `connections.list`, `limits.get`, `root.get` | レシート・認証・接続・上限・状態 | [push リクエストとレシート](/approvals/request) |
+| `receipts.get`, `auth.me`, `root.get` | レシート・認証・状態 | [push リクエストとレシート](/approvals/request) |
 
 ## エラー [#errors]
 
@@ -132,7 +132,7 @@ console.log(turn.status);
 
 完了判定は `GET …/turns/{turn_id}` の `status` が終了状態（`completed`・`failed`・`interrupted`・`cancelled`・`outcome_unknown`）になるか `ended_at` が入った時点であり、`result` イベントは完了判定ではありません。`onRequest` ハンドラーはセキュリティ境界なので、厳密に一致する入力だけを許可し、それ以外は `reason` を付けて拒否します。`undefined` を返すか該当 kind のハンドラーを置かなければリクエストは開いたまま残り、Webコンソールや Slack の人が応答できます。
 
-回答結果（`AnswerOutcome`）は `accepted`、`left_open`、`too_late`（`REQUEST_EXPIRED`・`REQUEST_STALE`）、`conflict` の 4 種です。API 応答には `sessions:approve` が必要で、ワークスペース内の個人・エージェントキーはスコープがあっても `403 FORBIDDEN`（`reason_code: role`）になるため、開発用サーバーの運用者キー以外はハンドラーなしで待機します。期限は `signal` のみで、`events` を有効にすると追加ストリームで検知を早め、失敗時はポーリングで継続します。1 回だけ処理するには `answerPending(werft, sessionId, approvals)` を使います。
+回答結果（`AnswerOutcome`）は `accepted`、`left_open`、`too_late`（`REQUEST_EXPIRED`・`REQUEST_STALE`）、`conflict` の 4 種です。API 応答には `sessions:approve` が必要で、ワークスペース内の個人・エージェントキーはスコープがあっても `403 FORBIDDEN`（`reason_code: web_session_required`）になるため、開発用サーバーの運用者キー以外はハンドラーなしで待機します。期限は `signal` のみで、`events` を有効にすると追加ストリームで検知を早め、失敗時はポーリングで継続します。1 回だけ処理するには `answerPending(werft, sessionId, approvals)` を使います。
 
 ## セッションのクローズと push
 

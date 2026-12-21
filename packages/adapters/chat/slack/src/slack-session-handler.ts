@@ -41,7 +41,6 @@ import type {
 } from "@werft-ai/platform";
 import {
   type AuthorizationPolicy,
-  agentForSlackEvent,
   type Caller,
   CarriedInboundChanged,
   InboundPostTaken,
@@ -63,12 +62,14 @@ import {
   type SlackChannelQuestion,
 } from "./slack-audience.ts";
 import { type BotTalkDeps, botTalkWaits } from "./slack-bot-talk.ts";
+import { messageKindFollower } from "./slack-channel-conversion.ts";
 import {
   SlackApiError,
   type SlackBotApi,
   type SlackThreadApi,
 } from "./slack-config-api.ts";
 import {
+  agentForSlackEvent,
   authorizeSlackInput,
   type SlackInput,
   slackBatchCallerOf,
@@ -171,14 +172,11 @@ export type SlackSessionHandlerDeps = BotTalkDeps & {
   agents: Pick<AgentIdentityStore, "resolveSlackEvent">;
   links: Pick<LinkedAccountStore, "resolveLinkedSubject">;
   bindings: SurfaceBindingLookup &
-    Pick<SurfaceChannelLifecycle, "requireApproval"> &
+    Pick<SurfaceChannelLifecycle, "channelKindChanged"> &
     Pick<SurfaceExternalShares, "unconfirmExternalShared">;
   /** Whether the agent waits for a mention in every channel in use. */
   settings: Pick<SurfaceAppLookup, "getSettings">;
-  /**
-   * A turn's record, the thread's closed work, its cut-off turn and what its
-   * status reads, as Slack names them.
-   */
+  /** A turn's record, closed work, cut-off turn and status, as Slack reads. */
   sessionLinks: Pick<
     SessionLinkStore,
     "closedSessions" | "slackTurn" | "cutOffTurn" | "statusOf"
@@ -527,7 +525,7 @@ export function createSlackSessionHandler(
         (next.channel_type === undefined &&
           live.channelKind === "public_channel") ||
         // One saying another kind than the binding's goes on its own, to
-        // send the binding to approval.
+        // follow the channel.
         (next.channel_type !== undefined &&
           CHANNEL_KIND_OF[next.channel_type] !== live.channelKind) ||
         (live.approvedAt !== null &&
@@ -2141,16 +2139,25 @@ export function createSlackSessionHandler(
       });
       return;
     }
+    // A message showing the channel is otherwise than its binding says: the
+    // binding and the channel's sessions follow what Slack says now.
+    const followKind = messageKindFollower(
+      deps,
+      claim,
+      agent,
+      claim.teamId,
+      event.channel,
+    );
     // Before the early returns below, which let most unmentioned talk go:
     // the event itself says the channel is private, so a binding made for a
-    // public one waits for approval now, whoever spoke and whatever was said.
+    // public one is followed now, whoever spoke and whatever was said.
     if (!dm && event.channel_type === "group") {
       const bound = await deps.bindings.resolveSlackChannel(
         agent.installationId,
         event.channel,
       );
       if (bound !== null && bound.channelKind === "public_channel") {
-        await deps.bindings.requireApproval(bound.id);
+        await followKind("private_channel");
       }
     }
     // A stop word alone whose stop was made in work this thread has closed
@@ -2247,7 +2254,7 @@ export function createSlackSessionHandler(
         shadow: true,
       });
     }
-    const binding = dm
+    let binding = dm
       ? await deps.bindings.ensureDmBinding(agent.installationId)
       : await deps.bindings.resolveSlackChannel(
           agent.installationId,
@@ -2398,11 +2405,19 @@ export function createSlackSessionHandler(
           : undefined;
     if (
       binding !== null &&
-      binding.channelKind === "public_channel" &&
-      eventKind === "private_channel"
+      eventKind !== undefined &&
+      binding.channelKind !== eventKind
     ) {
-      const waiting = await deps.bindings.requireApproval(binding.id);
-      if (waiting !== null) {
+      if (eventKind !== "dm") await followKind(eventKind);
+      // Read again: the follow, or one racing it, may have changed it.
+      const followed = await deps.bindings.findLiveSlackChannel(
+        agent.installationId,
+        event.channel,
+      );
+      if (
+        binding.channelKind === "public_channel" &&
+        followed?.status === "pending_approval"
+      ) {
         deps.logger.warn("Slack channel turned private; waits for approval", {
           ...ids,
         });
@@ -2414,7 +2429,7 @@ export function createSlackSessionHandler(
           if (
             (mentionHandling === "m2" ||
               mentionTable.notice === "channelOff") &&
-            waiting.mode === "on" &&
+            followed.mode === "on" &&
             slackUserKindOf(user, claim.teamId) !== "external"
           ) {
             await tellOnceADay("pendingApproval", "pending_approval");
@@ -2424,28 +2439,29 @@ export function createSlackSessionHandler(
         await notice(
           "pending_approval",
           { message: "pendingApproval" },
-          { id: waiting.id, revision: waiting.revision },
+          { id: followed.id, revision: followed.revision },
         );
         return;
       }
-    }
-    if (
-      binding !== null &&
-      eventKind !== undefined &&
-      binding.channelKind !== eventKind
-    ) {
-      deps.logger.warn("Slack channel kind differs from its binding; refused", {
-        ...ids,
-        binding_kind: binding.channelKind,
-        event_kind: eventKind,
-      });
-      const refused = slackNoticeFor(
-        { outcome: "deny", reason_code: "surface_ceiling" },
-        "session.submit",
-        { connectUrl: deps.connectUrl },
-      );
-      if (refused !== null) await notice("channel_kind_mismatch", refused);
-      return;
+      // Still otherwise (Slack did not confirm the event's kind): refused.
+      if (followed?.status !== "ready" || followed.channelKind !== eventKind) {
+        deps.logger.warn(
+          "Slack channel kind differs from its binding; refused",
+          {
+            ...ids,
+            binding_kind: binding.channelKind,
+            event_kind: eventKind,
+          },
+        );
+        const refused = slackNoticeFor(
+          { outcome: "deny", reason_code: "surface_ceiling" },
+          "session.submit",
+          { connectUrl: deps.connectUrl },
+        );
+        if (refused !== null) await notice("channel_kind_mismatch", refused);
+        return;
+      }
+      binding = followed;
     }
     // A post that named no channel kind (an app_mention, a mentioned message,
     // a reply in a thread with an open link): done once Slack has said it.

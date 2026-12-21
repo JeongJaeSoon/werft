@@ -41,11 +41,11 @@ Total transcript size per checkpoint (root plus all subagent JSONL files) must n
 
 ### `80`% warning [#80-경고]
 
-When a committed checkpoint's transcript first reaches `80`% (`409.6` MiB), Werft emits one SSE `system` event (`transcript_near_limit`) and sets session `attention` to `TRANSCRIPT_LIMIT` without blocking execution.
+When a committed checkpoint's transcript first reaches `80`% (`409.6` MiB), Werft emits one SSE `system` event (`transcript_near_limit`) and sets session `attention` to `TRANSCRIPT_LIMIT` without blocking execution. A session with a Slack thread is also told there, once per session: crossing `80`% again after `start_fresh` does not post again.
 
 ### Exceeding the limit [#상한을-넘으면]
 
-- `durability.checkpoint_pending_reason` records `transcript_too_large` (or `transcript_part_too_large`) and emits SSE `transcript_limit_reached`.
+- `durability.checkpoint_pending_reason` records `transcript_too_large` (or `transcript_part_too_large`) and emits SSE `transcript_limit_reached`. The Slack thread is told the size then, what it may hold and how to go on (a new session, or Continue with a fresh context on the web), once per session.
 - The exceeding turn finishes `completed` without committing a checkpoint; subsequent messages and normal `close` fail with `409 CHECKPOINT_UNAVAILABLE` (start a new session, or use `start_fresh` / terminate + recovery close).
 - On an interrupted turn, a refused checkpoint ends the turn `outcome_unknown` (`interrupt_checkpoint_unavailable`) and moves the session to `recovery_required`. Only the last committed checkpoint remains restorable (`CONTEXT_GAP`).
 
@@ -69,6 +69,7 @@ Each session mounts a Docker `local` volume `werft-ws-<installationId>-<sessionI
 - **Preflight and opt-out**: on loop startup and config changes, scheduler probes XFS byte size and `EXECUTION_WORKSPACE_QUOTA_INODES` (caching the hash of `DOCKER_HOST` etc. in `<SCHEDULER_STATUS_FILE>.quota-verified`, passed via `SCHEDULER_QUOTA_PREFLIGHT_MARKER`) and refuses to start if unsupported. Even when preflight fails, it runs `reclaimWorkspaces` once to free disk space. To run without kernel size enforcement, explicitly set `EXECUTION_WORKSPACE_QUOTA=off` (worker polls usage and stops exceeding turns regardless of `WORKSPACE_ENFORCE`).
 - **Inode helper and image checks**: a short-lived helper container (`WORKER_IMAGE`, `CAP_SYS_ADMIN` and `MKNOD`, `NetworkMode none`, read-only rootfs) applies XFS project `ihard`/`isoft` and feeds into `ISOLATION_CONTRACT`. Images declaring any `VOLUME` outside `/workspace` fail with `ImageVolumeError`.
 - **Minimum byte size (`1024` MiB) and restore headroom**: checkpoint restore uses bundle chain `B` (max `256` MiB), untracked files `U` (within `checkpoint_workspace_limit_bytes`, default `10` GiB; files over `256` MiB split into `256` MiB parts), workspace `.git` (`W≈B`), instructions objects `I`, and working tree `T`.
+- **Checkpoint size and the session disk**: the default `10` GiB of `checkpoint_workspace_limit_bytes` is larger than the default session disk (`4096` MiB). On a default deployment the session disk fills first, and writes fail with `ENOSPC`, before a checkpoint gets near `10` GiB. Raising the setting changes nothing unless the session disk (`EXECUTION_WORKSPACE_QUOTA_MB`, `worker.workspace.quotaMb`) grows with it. A restore writes `U` back to the disk as the table below shows, so with `U` over the session disk less `2B + T + 256` MiB a checkpoint still saves but has no room to restore. A value an administrator changes reaches a session whose saves were refused from its next save.
 
 | Stage | Concurrent usage | Peak |
 | --- | --- | --- |
@@ -94,7 +95,7 @@ Werft provides no API to delete sessions. Only installations enabling [Unused se
 | Sessions, turns, inputs, receipts, tool audits, PRs, usage ledger | PostgreSQL | Indefinite | Unused session cleanup clears content and push requests | Execution setting "Unused session cleanup" |
 | Session events | PostgreSQL / `session-archive/` | Indefinite | Moved from DB by archive job; deleted by purge | Execution settings "Session archive" / "Unused session cleanup" |
 | Session-copied variable values | PostgreSQL | Until closed (`30`d if open) | On close or reconciler | None |
-| Authorization decisions | PostgreSQL | Default `90`d (`30`–`3650`d) | Reconciler | `POST /v1/workspaces/{id}/audit-retention` |
+| Authorization decisions, tool call audits, blocked destinations | PostgreSQL | Indefinite. The audit log shows only those within the default `90`d (`30`–`3650`d) | None | `POST /v1/workspaces/{id}/audit-retention` (the period shown) |
 | Login sessions | PostgreSQL | `14`d (latest `10` per user) | Re-login or reconciler `30`d past expiry | None |
 | Slack private channel member cache | PostgreSQL | `5`m | Reconciler, membership change, or app uninstall | None |
 | Slack install state | PostgreSQL | `600`s | On use or reissue | None |
@@ -145,7 +146,7 @@ Find the conversation ID via `SELECT id FROM conversations WHERE agent_id = '<ag
 
 ## Resolving unknown-end budget reservations [#끝을-모르는-예산-예약-풀기]
 
-Reservations marked `unknown_at` after missing usage reports past the `5`-minute lease are auto-settled by reconciler (`resolution: "estimated"`) `1` hour after call start once the turn has ended. Remaining rows (`outcome_unknown` turns, turn-less judgment/summary calls) are resolved via operator CLI.
+Reservations marked `unknown_at` after missing usage reports past the `5`-minute lease are auto-settled by reconciler (`resolution: "estimated"`) `1` hour after call start once the turn has ended, and likewise for turn-less judgment and summary calls. A turn-less call is estimated from its request size: a quarter of the bytes sent count as input tokens, and output counts as `0`. Remaining rows (`outcome_unknown` turns, m2 calls whose turn was deleted, and old rows with no call class) are resolved via operator CLI.
 
 ```bash
 docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/budget-unknown.ts list --limit 20

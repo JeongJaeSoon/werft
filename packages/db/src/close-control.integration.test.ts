@@ -18,12 +18,14 @@ import {
 import { and, asc, eq, sql } from "drizzle-orm";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
-import { createPostgresPushRequests } from "./action/push-requests.ts";
 import {
   createPostgresPendingRequests,
+  createPostgresPushRequests,
   createPostgresSessionControl,
   createPostgresSessionReader,
+  createSessionUnitOfWorkWithoutSurface as createPostgresSessionUnitOfWork,
   createPostgresTaskCloses,
+  createPostgresWorkerPendingStore,
   createPostgresWorkerUnitOfWork,
 } from "./index.ts";
 import * as schema from "./schema.ts";
@@ -37,8 +39,6 @@ import {
   workerLaunches,
 } from "./schema.ts";
 import { closeAtomic, taskClosePayloadHash } from "./sessions/close-control.ts";
-import { createPostgresWorkerPendingStore } from "./sessions/pending-control.ts";
-import { createPostgresSessionUnitOfWork } from "./sessions/postgres-unit-of-work.ts";
 import {
   testWorkerGateway,
   type TestWorker as Worker,

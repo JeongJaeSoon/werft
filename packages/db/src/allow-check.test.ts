@@ -17,7 +17,9 @@ import { createDatabaseIdentityReader } from "./access-control/identity-reader.t
 import { createPostgresSessionShareStore } from "./access-control/session-shares.ts";
 import {
   createPostgresPendingRequests,
+  createSessionUnitOfWorkWithoutSurface as createPostgresSessionUnitOfWork,
   createPostgresTurnInterrupts,
+  createPostgresWorkerPendingStore,
 } from "./index.ts";
 import type { Database } from "./queries.ts";
 import * as schema from "./schema.ts";
@@ -32,8 +34,6 @@ import {
   sessions,
   turns,
 } from "./schema.ts";
-import { createPostgresWorkerPendingStore } from "./sessions/pending-control.ts";
-import { createPostgresSessionUnitOfWork } from "./sessions/postgres-unit-of-work.ts";
 import { joinFixtureTeam } from "./testing/fixture-team.ts";
 import { testWorkerGateway, workerOf } from "./testing/gateway.ts";
 import { launchSession } from "./testing/launches.ts";

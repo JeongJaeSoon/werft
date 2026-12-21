@@ -5,7 +5,10 @@ import {
   disconnectWorkspaceMcpServerResponseSchema,
   discoverWorkspaceMcpServerRequestSchema,
   discoverWorkspaceMcpServerResponseSchema,
+  putWorkspaceMcpAcceptedAuthKindsRequestSchema,
+  putWorkspaceMcpAcceptedAuthKindsResponseSchema,
   putWorkspaceMcpBearerTokenRequestSchema,
+  putWorkspaceMcpConnectionLayersRequestSchema,
   putWorkspaceMcpDefaultInstallRequestSchema,
   putWorkspaceMcpDefaultInstallResponseSchema,
   putWorkspaceMcpOAuthClientRequestSchema,
@@ -172,6 +175,42 @@ export function registerWorkspaceMcpServerRoutes(
     return jsonWithSchema(
       context,
       putWorkspaceMcpDefaultInstallResponseSchema,
+      saved,
+    );
+  });
+
+  apiRoute(router, "putWorkspaceMcpConnectionLayers", async (context) => {
+    const params = requireParams(context, workspaceMcpServerParamsSchema);
+    const body = await parseJsonBody(
+      context,
+      putWorkspaceMcpConnectionLayersRequestSchema,
+    );
+    const saved = await service.putConnectionLayers(
+      context.get("caller"),
+      params.id,
+      body,
+    );
+    return jsonWithSchema(
+      context,
+      putWorkspaceMcpAcceptedAuthKindsResponseSchema,
+      saved,
+    );
+  });
+
+  apiRoute(router, "putWorkspaceMcpAcceptedAuthKinds", async (context) => {
+    const params = requireParams(context, workspaceMcpServerParamsSchema);
+    const body = await parseJsonBody(
+      context,
+      putWorkspaceMcpAcceptedAuthKindsRequestSchema,
+    );
+    const saved = await service.putAcceptedAuthKinds(
+      context.get("caller"),
+      params.id,
+      body,
+    );
+    return jsonWithSchema(
+      context,
+      putWorkspaceMcpAcceptedAuthKindsResponseSchema,
       saved,
     );
   });

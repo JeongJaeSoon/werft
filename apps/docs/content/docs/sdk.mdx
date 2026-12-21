@@ -32,7 +32,7 @@ const werft = new Werft({
 
 `apiKey`는 오류 메시지, `inspect`, JSON 출력 어디에도 노출되지 않는다. 타입은 OpenAPI 스펙에서 생성되며 응답 enum은 열린 union이라 서버가 새 값을 추가해도 깨지지 않는다(요청 타입은 닫힘). SDK는 응답 본문을 스키마 검증하지 않으며 검증은 `@werft-ai/client`의 `validate`가 맡는다.
 
-`sessions.list`와 `turns.list`는 `await`하면 첫 페이지를(`page.nextPage()`는 마지막 페이지에서 `null`), `for await`하면 전체 항목을 반환한다. `pause`·`resume`·`terminate`·`close`의 `expected_revision`은 호출자가 직접 넘기며, SDK가 대신 채우거나 `REVISION_CONFLICT`를 자동 재시도하지 않는다. `limits.get`(`GET /v1/limits`)은 로그인한 워크스페이스 admin 전용이라 API key로 부르면 403이 돌아온다.
+`sessions.list`와 `turns.list`는 `await`하면 첫 페이지를(`page.nextPage()`는 마지막 페이지에서 `null`), `for await`하면 전체 항목을 반환한다. `pause`·`resume`·`terminate`·`close`의 `expected_revision`은 호출자가 직접 넘기며, SDK가 대신 채우거나 `REVISION_CONFLICT`를 자동 재시도하지 않는다.
 
 ## 승인용 key 따로 쓰기 [#separate-approval-key]
 
@@ -44,7 +44,7 @@ const approver = werft.withOptions({
 });
 ```
 
-권한 요청과 질문에는 웹 콘솔이나 Slack에서 로그인한 사람만 답할 수 있으며 개인·에이전트 API key는 `403 FORBIDDEN`을 받는다([승인 대기와 재개](/sessions/waiting-and-resume)). 에이전트 key는 자기 에이전트의 `agent_release_id`로 세션을 만들며 `sessions:read`·`sessions:write`·`sessions:control` 스코프가 필요하다. PR은 `sessions:write`로 세션을 만든 key나 `sessions:read`·`sessions:approve`를 가진 별도 승인자 key(세션 공유 범위 내)가 열 수 있다. 전체 설정과 출력은 [push 샘플 README](https://github.com/JeongJaeSoon/werft/blob/main/examples/sdk-push/README.md)에 있다.
+권한 요청과 질문에는 웹 콘솔이나 Slack에서 로그인한 사람만 답할 수 있으며 개인·에이전트 API key는 `403 FORBIDDEN`을 받는다([승인 대기와 재개](/sessions/waiting-and-resume)). 에이전트 key는 자기 에이전트의 `agent_id`로 세션을 만들며 `sessions:read`·`sessions:write`·`sessions:control` 스코프가 필요하다. PR은 `sessions:write`로 세션을 만든 key나 `sessions:read`·`sessions:approve`를 가진 별도 승인자 key(세션 공유 범위 내)가 열 수 있다. 전체 설정과 출력은 [push 샘플 README](https://github.com/JeongJaeSoon/werft/blob/main/examples/sdk-push/README.md)에 있다.
 
 ## 감싸는 메서드 목록
 
@@ -52,14 +52,14 @@ const approver = werft.withOptions({
 
 | 메서드 | 하는 일 | 문서 |
 | --- | --- | --- |
-| `sessions.create` · `get` · `list` · `usage` · `share` | 세션 생성·조회·목록·사용량·공유 | [세션 시작](/sessions/start) |
+| `sessions.create` · `get` · `list` · `usage` | 세션 생성·조회·목록·사용량 | [세션 시작](/sessions/start) |
 | `sessions.messages.send`, `sessions.turns.get` · `list` | 메시지 전송과 turn 조회 | [메시지 보내기](/messages/send) |
 | `sessions.events.stream` | SSE 이벤트 스트림 구독 | [스트리밍 받기](/messages/streaming) |
 | `sessions.requests.list` · `answer` | 권한 요청·질문 조회와 응답 | [승인 대기와 재개](/sessions/waiting-and-resume) |
 | `sessions.interrupt` · `pause` · `resume` · `terminate` · `close` | 세션 제어와 닫기 | [상태와 수명](/sessions/lifecycle), [닫기](/sessions/close) |
 | `sessions.recoveryDecisions.create` | 복구 결정 제출 | [상태와 수명](/sessions/lifecycle) |
 | `sessions.pushRequests.create` · `list` · `get` · `openPullRequest` · `commentPullRequest` | push 요청과 PR 작업 | [push 요청과 영수증](/approvals/request) |
-| `receipts.get`, `auth.me`, `connections.list`, `limits.get`, `root.get` | 영수증·인증·연결·한도·상태 조회 | [push 요청과 영수증](/approvals/request) |
+| `receipts.get`, `auth.me`, `root.get` | 영수증·인증·상태 조회 | [push 요청과 영수증](/approvals/request) |
 
 ## 오류 [#errors]
 
@@ -132,7 +132,7 @@ console.log(turn.status);
 
 완료 판정은 `GET …/turns/{turn_id}`의 `status`가 종료 상태(`completed`·`failed`·`interrupted`·`cancelled`·`outcome_unknown`)이거나 `ended_at`이 채워졌을 때며, `result` 이벤트는 완료 판정이 아니다. `onRequest` handler는 보안 경계이므로 정확히 일치하는 입력만 허용하고 나머지는 `reason`을 붙여 거절한다. handler가 `undefined`를 반환하거나 해당 kind의 handler가 없으면 요청을 열어 두어 콘솔·Slack의 사람에게 맡긴다.
 
-응답 결과(`AnswerOutcome`)는 `accepted`, `left_open`, `too_late`(`REQUEST_EXPIRED`·`REQUEST_STALE`), `conflict` 네 가지다. API로 답하려면 `sessions:approve`가 필요하며, 워크스페이스 안의 개인·에이전트 key는 이 스코프가 있어도 `403 FORBIDDEN`(`reason_code: role`)을 받으므로 개발용 서버의 운영자 key 외에는 handler 없이 기다린다. 대기 시한은 `signal` 하나뿐이며, `events` 옵션은 스트림을 하나 더 열어 깨어남을 앞당기고 실패하면 폴링으로 계속한다. 한 번만 처리할 때는 `answerPending(werft, sessionId, approvals)`를 쓴다.
+응답 결과(`AnswerOutcome`)는 `accepted`, `left_open`, `too_late`(`REQUEST_EXPIRED`·`REQUEST_STALE`), `conflict` 네 가지다. API로 답하려면 `sessions:approve`가 필요하며, 워크스페이스 안의 개인·에이전트 key는 이 스코프가 있어도 `403 FORBIDDEN`(`reason_code: web_session_required`)을 받으므로 개발용 서버의 운영자 key 외에는 handler 없이 기다린다. 대기 시한은 `signal` 하나뿐이며, `events` 옵션은 스트림을 하나 더 열어 깨어남을 앞당기고 실패하면 폴링으로 계속한다. 한 번만 처리할 때는 `answerPending(werft, sessionId, approvals)`를 쓴다.
 
 ## 세션 닫기와 push
 

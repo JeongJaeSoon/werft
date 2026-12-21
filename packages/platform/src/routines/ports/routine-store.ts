@@ -1,4 +1,6 @@
 import type {
+  LookAroundSource,
+  RoutineKind,
   RoutineSchedule,
   RoutineSkipReason,
   RoutineTimeZone,
@@ -36,6 +38,9 @@ export type RoutineRecord = {
   threadTs: string | null;
   /** Tokens one run may use before its session pauses; null: no such pause. */
   runTokenMax: number | null;
+  kind: RoutineKind;
+  /** The places a `look_around` routine watches, one or more; null otherwise. */
+  sources: LookAroundSource[] | null;
   state: RoutineState;
   pausedReason: RoutinePausedReason | null;
   /** Null once no run is left, as after a one-time routine's run. */
@@ -59,6 +64,8 @@ export type RoutineCreateInput = Pick<
   | "channelId"
   | "threadTs"
   | "runTokenMax"
+  | "kind"
+  | "sources"
   | "nextRunAt"
 >;
 
@@ -94,6 +101,14 @@ export type RoutineRunRecord = {
 export type RoutineRunRead = RoutineRunRecord & {
   /** Its session's provider tokens now; read only while the run is open. */
   sessionTokensNow: number | null;
+  /** The run is open and its session is paused, or pausing, for its tokens. */
+  pausedForTokens: boolean;
+  /**
+   * The run is open and its session is paused, or pausing, on a request
+   * nobody answered; or the run was skipped while the work it would have
+   * joined was paused so.
+   */
+  pausedForInput: boolean;
 };
 
 export type RoutineRunPage = {
@@ -132,15 +147,20 @@ export type ClaimedRoutine = {
 };
 
 /** What a pass does with the routine it holds: `routineTick`'s answer. */
-export type RoutineClaimDecision = RoutineTick & {
-  /** The skip counts toward the misses in a row that pause a routine. */
-  countsAsMiss: boolean;
-};
+export type RoutineClaimDecision = RoutineTick;
 
 export type RoutineClaim = {
   routine: RoutineRecord;
   /** Null when the decision recorded nothing or the time already had its run. */
   run: RoutineRunRecord | null;
+  /** The skip it recorded paused the routine for misses in a row. */
+  stopped: boolean;
+};
+
+export type RoutineRunFinish = {
+  run: RoutineRunRecord;
+  /** The routine, when this end paused it for misses in a row. */
+  stopped: RoutineRecord | null;
 };
 
 export type RoutineRunSession = {
@@ -192,16 +212,16 @@ export interface RoutineStore {
   create(input: RoutineCreateInput): Promise<RoutineRecord>;
   find(workspaceId: string, routineId: string): Promise<RoutineRecord | null>;
   /**
-   * The `on` routines made in a channel whose next run time has come,
-   * earliest first, `limit` at most. Nothing is held: `claim` reads each
-   * again.
+   * The `on` task routines whose next run time has come, earliest first,
+   * `limit` at most. Nothing is held: `claim` reads each again.
    */
   due(limit: number): Promise<RoutineRecord[]>;
   /**
    * Holds one `on` routine whose next run time has come, skipping any another
    * pass holds, and in the same transaction records what `decide` says: at
-   * most one run per scheduled time, the next run time, the misses in a row.
-   * With `only`, that routine or none. Null when none is due.
+   * most one run per scheduled time, the next run time, the misses in a row
+   * (`nextFailStreak`), and the pause they call for. With `only`, that
+   * routine or none. Null when none is due.
    */
   claim(
     decide: (claimed: ClaimedRoutine) => RoutineClaimDecision,
@@ -232,14 +252,14 @@ export interface RoutineStore {
   ): Promise<RoutineRunRecord>;
   /**
    * `open` to `ended`, which clears the misses in a row, or to `failed` for
-   * `reason`, which adds one.
+   * `reason`, which adds one and pauses an `on` routine it brings to the stop.
    */
-  finishRun(runId: string, state: "ended"): Promise<RoutineRunRecord>;
+  finishRun(runId: string, state: "ended"): Promise<RoutineRunFinish>;
   finishRun(
     runId: string,
     state: "failed",
     reason: RoutineSkipReason,
-  ): Promise<RoutineRunRecord>;
+  ): Promise<RoutineRunFinish>;
   /**
    * Whether a budget refused a model call of a turn the run's routine asked
    * for in the run's session: a budget account or a limit of the session.

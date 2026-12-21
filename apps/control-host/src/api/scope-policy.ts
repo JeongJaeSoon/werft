@@ -8,9 +8,13 @@ import { API_ROUTE_SCOPES } from "./openapi.ts";
 
 // Which session scope a /v1 request needs, read from the OpenAPI route table
 // so the document and the check cannot drift. Checked after authentication
-// and CSRF but before the body or any resource is read: a key without the
+// and CSRF but before the body or any resource is read: a caller without the
 // scope learns nothing about the session it named, and the owner check that
 // follows still answers 404 for another owner's resource.
+//
+// An API key meets the route table in key-routes.ts first: a route missing
+// there is refused before this check runs, so this table only sees the keys
+// that may call the route at all.
 //
 // The first refusal only: every session service asks the platform policy
 // again before it reads anything, so a caller without HTTP is refused too.

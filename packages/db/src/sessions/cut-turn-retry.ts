@@ -26,6 +26,7 @@ import type { SessionRow } from "./fence.ts";
 import { APPEND_MESSAGE } from "./postgres-unit-of-work.ts";
 import { carriedTurnQueue } from "./queue-keys.ts";
 import { insertAcceptance, systemReceipt } from "./receipt-writes.ts";
+import type { RoutineRunTokensParticipation } from "./token-pause.ts";
 
 type TurnRow = typeof turns.$inferSelect;
 
@@ -65,6 +66,10 @@ export type CutTurnRequesterParticipation = {
     routine: { id: string; workspaceId: string; agentId: string },
   ): Promise<boolean>;
 };
+
+/** The routines domain's parts a worker's side of a session reads through. */
+export type RoutinesParticipation = CutTurnRequesterParticipation &
+  RoutineRunTokensParticipation;
 
 export type CutTurnSession = Pick<
   SessionRow,

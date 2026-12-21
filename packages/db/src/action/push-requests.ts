@@ -40,7 +40,6 @@ import {
   type SQL,
   sql,
 } from "drizzle-orm";
-import { enqueueActionNotice } from "../access-control/action-notices.ts";
 import {
   findIdempotent,
   type IdempotencyScope,
@@ -50,7 +49,8 @@ import {
 import {
   githubPolicyColumns,
   githubPolicyOfRow,
-} from "../github/github-settings.ts";
+  routineOfTurn,
+} from "../github/index.ts";
 import type { Database } from "../queries.ts";
 import {
   agentGitHubSettings,
@@ -68,6 +68,7 @@ import {
   insertPrincipalReceipt,
   insertSystemReceipt,
   principalReceipt,
+  type SessionThreadNotices,
 } from "../sessions/index.ts";
 
 type Row = typeof pushRequests.$inferSelect;
@@ -337,6 +338,7 @@ async function sessionPushPolicy(
  */
 async function closeUnpushed(
   tx: Database,
+  notices: SessionThreadNotices,
   row: Row,
   refusal: "push_approval_removed" | "repository_not_allowed",
   policy: SessionPushPolicy,
@@ -373,7 +375,7 @@ async function closeUnpushed(
     })
     .where(eq(pushRequests.id, row.id));
   if (row.flow === "actions") {
-    await enqueueActionNotice(tx, {
+    await notices.enqueueActionNotice(tx, {
       sessionId: row.sessionId,
       pushRequestId: row.id,
       notice: {
@@ -385,6 +387,22 @@ async function closeUnpushed(
       },
     });
   }
+}
+
+// The routine whose run asked, for the request's record to name: nothing for
+// a request no turn made, or one a person's turn made.
+async function routineOfAsk(
+  tx: Database,
+  sessionId: string,
+  actor: ReceiptActor | null,
+  turnId: number | undefined,
+) {
+  if (turnId === undefined) return {};
+  return routineOfTurn(tx, {
+    sessionId,
+    agentId: actor?.agent_id ?? null,
+    turn: { id: turnId },
+  });
 }
 
 async function insertRefusal(
@@ -402,7 +420,10 @@ async function insertRefusal(
       request_id: input.result.push_request_id,
     },
     status: "failed",
-    result: input.result,
+    result: {
+      ...input.result,
+      ...(await routineOfAsk(tx, input.sessionId, input.actor, input.turnId)),
+    },
     error: PUSH_REFUSAL_ERRORS[input.refusal],
     actor: input.actor,
   });
@@ -459,6 +480,7 @@ async function replayCreate(
 
 export function createPostgresPushRequests(
   db: Database,
+  notices: SessionThreadNotices,
 ): PushRequestStore & PushRequestDisplayReader {
   return {
     async findSession(ownerId, sessionId) {
@@ -549,6 +571,7 @@ export function createPostgresPushRequests(
           requestId: input.requestId,
           operation: "request_push",
           refusal,
+          ...(input.turnId === undefined ? {} : { turnId: input.turnId }),
           result: resultOf(row, {
             action: null,
             verdict: "refuse",
@@ -636,6 +659,7 @@ export function createPostgresPushRequests(
               checkpoint_revision: input.checkpointRevision,
               git_commit: input.gitCommit,
               target_branch: targetBranch,
+              ...(await routineOfAsk(tx, sessionId, input.actor, input.turnId)),
               ...input.policyFields,
             } satisfies PushReceiptResult,
             actor: input.actor,
@@ -921,7 +945,7 @@ export function createPostgresPushRequests(
               skipped.push(candidate.id);
               continue;
             }
-            await closeUnpushed(tx, candidate, refusal, policy);
+            await closeUnpushed(tx, notices, candidate, refusal, policy);
             continue;
           }
           const [row] = await tx
@@ -1055,7 +1079,7 @@ export function createPostgresPushRequests(
           })
           .where(eq(pushRequests.id, row.id));
         if (row.flow === "actions") {
-          await enqueueActionNotice(tx, {
+          await notices.enqueueActionNotice(tx, {
             sessionId: row.sessionId,
             pushRequestId: row.id,
             notice: {

@@ -21,6 +21,8 @@
     "@werft-ai/system": "workspace:*"
   },
   "devDependencies": {
-    "@werft-ai/testkit": "workspace:*"
+    "@electric-sql/pglite": "0.3.10",
+    "@werft-ai/testkit": "workspace:*",
+    "drizzle-orm": "0.45.2"
   }
 }

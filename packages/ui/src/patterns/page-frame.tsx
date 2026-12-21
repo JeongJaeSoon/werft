@@ -8,10 +8,11 @@ export type PageFrameProps = ComponentProps<"div"> & {
 };
 
 /**
- * The one frame every console page sits in: 16px on every side, then 24px from
- * 768px (`--werft-space-page-top` above and below), and a column that grows to
+ * The one frame every console page sits in: 16px on every side, then from
+ * 768px `--werft-space-page-top` above, `--werft-gutter` beside and
+ * `--werft-space-page-bottom` below, and a column that grows to
  * `--werft-w-page` and then centres. Lists, settings, forms and details share
- * it, so the content's edges and the title's y are the same on every page.
+ * it, so the content's edges are the same on every page.
  */
 export function PageFrame({
   children,
@@ -22,7 +23,7 @@ export function PageFrame({
     <div
       data-slot="page-frame"
       className={cn(
-        "flex w-full min-w-0 flex-col p-4 md:px-6 md:py-[var(--werft-space-page-top)]",
+        "flex w-full min-w-0 flex-col p-4 md:px-[var(--werft-gutter)] md:pt-[var(--werft-space-page-top)] md:pb-[var(--werft-space-page-bottom)]",
         className,
       )}
       {...props}
@@ -51,7 +52,7 @@ export function Page({ children, ...header }: PageProps): JSX.Element {
   return (
     <div data-slot="page" className="flex flex-col">
       <PageHeader {...header} />
-      <div className="flex flex-col gap-[var(--werft-space-section)]">
+      <div className="flex flex-col gap-[var(--werft-space-section)] [--werft-stack-gap:var(--werft-space-section)]">
         {children}
       </div>
     </div>

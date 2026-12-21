@@ -144,7 +144,7 @@ describe("워크스페이스 설정", () => {
       },
     });
     const input = (await screen.findByLabelText(
-      "보존 기간(일)",
+      "보여 줄 기간(일)",
     )) as HTMLInputElement;
     expect(input.value).toBe("90");
     const unit = input.nextElementSibling;
@@ -155,7 +155,7 @@ describe("워크스페이스 설정", () => {
         .split(" ")
         .map((id) => document.getElementById(id)?.textContent),
     ).toEqual([
-      "허용·거절한 요청 기록을 이 기간 동안 보관합니다.",
+      "감사 기록 화면에 허용·거절한 요청을 이 기간만큼 보여 줍니다. 기록은 지우지 않습니다.",
       "30일보다 짧게 할 수 없고, 어드민만 바꿀 수 있습니다.",
     ]);
     const user = await setupUser();
@@ -163,7 +163,7 @@ describe("워크스페이스 설정", () => {
     await user.type(input, "180");
     await user.click(retentionSave());
     expect((await screen.findByRole("status")).textContent).toBe(
-      "감사 기록을 180일 보존합니다.",
+      "감사 기록 화면에 180일치를 보여 줍니다.",
     );
     expect(
       api.calls.filter((c) => c.method === "POST").map((c) => c.body),
@@ -191,7 +191,7 @@ describe("워크스페이스 설정", () => {
       "GET /v1/auth/me": () => json(200, ownerMe()),
     });
     const input = (await screen.findByLabelText(
-      "보존 기간(일)",
+      "보여 줄 기간(일)",
     )) as HTMLInputElement;
     expect(input.value).toBe("90");
     // Another owner raised it; the next read brings the new value.
@@ -213,7 +213,7 @@ describe("워크스페이스 설정", () => {
       },
     });
     const input = (await screen.findByLabelText(
-      "보존 기간(일)",
+      "보여 줄 기간(일)",
     )) as HTMLInputElement;
     const user = await setupUser();
     await user.clear(input);
@@ -223,7 +223,7 @@ describe("워크스페이스 설정", () => {
     await user.type(input, "200");
     release();
     expect((await screen.findByRole("status")).textContent).toBe(
-      "감사 기록을 180일 보존합니다.",
+      "감사 기록 화면에 180일치를 보여 줍니다.",
     );
     expect(input.value).toBe("200");
   });
@@ -231,9 +231,9 @@ describe("워크스페이스 설정", () => {
   for (const [typed, reason] of [
     [
       "29",
-      "감사 기록은 30일보다 짧게 보존할 수 없습니다. 30일 이상(최대 3650일)으로 정하세요.",
+      "감사 기록 화면에는 30일보다 짧게 보여 줄 수 없습니다. 30일 이상(최대 3650일)으로 정하세요.",
     ],
-    ["90.5", "보존 기간은 소수 없이 일 단위의 정수로 정하세요."],
+    ["90.5", "보여 줄 기간은 소수 없이 일 단위의 정수로 정하세요."],
   ] as const)
     test(`${typed}일은 서버에 보내지 않고 그 이유를 보인다`, async () => {
       const { api } = renderAt("/settings/workspace", {
@@ -241,7 +241,7 @@ describe("워크스페이스 설정", () => {
         [`POST ${RETENTION}`]: () =>
           apiError(400, "BAD_REQUEST", "Invalid request body"),
       });
-      const input = await screen.findByLabelText("보존 기간(일)");
+      const input = await screen.findByLabelText("보여 줄 기간(일)");
       const user = await setupUser();
       await user.clear(input);
       await user.type(input, typed);
@@ -267,13 +267,13 @@ describe("워크스페이스 설정", () => {
       [`POST ${RETENTION}`]: () =>
         apiError(400, "BAD_REQUEST", "Invalid request body"),
     });
-    const input = await screen.findByLabelText("보존 기간(일)");
+    const input = await screen.findByLabelText("보여 줄 기간(일)");
     const user = await setupUser();
     await user.clear(input);
     await user.type(input, "99999");
     await user.click(retentionSave());
     expect((await screen.findByRole("alert")).textContent).toBe(
-      "감사 기록은 최대 3650일까지 보존할 수 있습니다. 3650일 이하로 정하세요.",
+      "감사 기록 화면에는 최대 3650일까지 보여 줄 수 있습니다. 3650일 이하로 정하세요.",
     );
   });
 
@@ -415,6 +415,80 @@ describe("워크스페이스 설정", () => {
     expect(within(region).queryByRole("switch")).toBeNull();
     expect(region.textContent).toContain(
       "WebFetch 전에 Anthropic에 도메인을 확인합니다.",
+    );
+  });
+
+  test("관리자가 개인 계정 MCP 결과 검토를 켜면 서버에 저장하고 다시 읽은 값으로 켜짐이다", async () => {
+    const REVIEW = `/v1/workspaces/${WORKSPACE_ID}/personal-mcp-review`;
+    let enabled = false;
+    const withReview = () => {
+      const body = adminMe();
+      return {
+        ...body,
+        workspace: body.workspace && {
+          ...body.workspace,
+          settings: {
+            ...body.workspace.settings,
+            personal_mcp_review_all: enabled,
+          },
+        },
+      };
+    };
+    const { api } = renderAt("/settings/workspace", {
+      "GET /v1/auth/me": () => json(200, withReview()),
+      [`POST ${REVIEW}`]: async (request: Request) => {
+        enabled = (
+          (await request.json()) as { personal_mcp_review_all: boolean }
+        ).personal_mcp_review_all;
+        return json(200, {
+          personal_mcp_review_all: enabled,
+          receipt_id: "019a0000-0000-7000-8000-00000000f002",
+        });
+      },
+    });
+    const region = await screen.findByRole("region", {
+      name: "개인 계정 MCP 결과 검토",
+    });
+    const toggle = within(region).getByRole("switch", {
+      name: "개인 계정으로 얻은 결과는 모두 검토 뒤 올리기",
+    });
+    expect(toggle.getAttribute("aria-checked")).toBe("false");
+    expect(
+      document.getElementById(toggle.getAttribute("aria-describedby") ?? "")
+        ?.textContent,
+    ).toBe(
+      "켜면 채널에서 자기 계정으로 연결한 MCP 서버를 쓴 결과는 그 사람이 검토한 뒤에만 스레드에 올라가고, 물음 카드에 [허락]이 없습니다. DM과 나만 보기 세션은 바뀌지 않습니다. 어드민이 바꿀 수 있습니다.",
+    );
+    const user = await setupUser();
+    await user.click(toggle);
+    expect((await screen.findByRole("status")).textContent).toBe(
+      "이제 개인 계정으로 얻은 결과는 모두 본인이 검토한 뒤 올라갑니다.",
+    );
+    expect(
+      api.calls.filter((c) => c.path === REVIEW).map((c) => c.body),
+    ).toEqual([{ personal_mcp_review_all: true }]);
+    await waitFor(() =>
+      expect(toggle.getAttribute("aria-checked")).toBe("true"),
+    );
+  });
+
+  test("멤버는 개인 계정 MCP 결과 검토를 읽기만 하고, 값이 없던 워크스페이스는 꺼짐으로 읽는다", async () => {
+    const body = memberMe();
+    const { personal_mcp_review_all: _, ...older } =
+      body.workspace?.settings ?? {};
+    renderAt("/settings/workspace", {
+      "GET /v1/auth/me": () =>
+        json(200, {
+          ...body,
+          workspace: body.workspace && { ...body.workspace, settings: older },
+        }),
+    });
+    const region = await screen.findByRole("region", {
+      name: "개인 계정 MCP 결과 검토",
+    });
+    expect(within(region).queryByRole("switch")).toBeNull();
+    expect(region.textContent).toContain(
+      "개인 계정으로 얻은 결과에 [허락]을 고를 수 있습니다.",
     );
   });
 
@@ -574,7 +648,7 @@ describe("워크스페이스 설정", () => {
       "GET /v1/auth/me": () => json(200, memberMe()),
     });
     expect(
-      await screen.findByText("감사 기록을 90일 보존합니다."),
+      await screen.findByText("감사 기록 화면에 90일치를 보여 줍니다."),
     ).toBeDefined();
     expect(
       screen.getByText("Slack 게스트는 에이전트를 쓸 수 없습니다."),
@@ -1495,16 +1569,11 @@ describe("워크스페이스 설정", () => {
     renderAt("/settings/workspace/", {
       "GET /v1/auth/me": () => json(200, me()),
     });
-    const nav = await screen.findByRole("navigation", {
-      name: "워크스페이스 설정",
-    });
+    const nav = await screen.findByRole("navigation", { name: "주요 메뉴" });
     expect(
-      within(nav)
-        .getByRole("link", { name: "일반" })
-        .getAttribute("aria-current"),
+      (await within(nav).findByRole("link", { name: "일반" })).getAttribute(
+        "aria-current",
+      ),
     ).toBe("page");
-    expect(
-      within(nav).getByRole("button", { name: /^워크스페이스 설정 · 일반/ }),
-    ).toBeDefined();
   });
 });

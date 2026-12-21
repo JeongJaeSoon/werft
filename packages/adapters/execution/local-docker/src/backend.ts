@@ -1,6 +1,7 @@
 import type { ExecutionState } from "@werft-ai/contracts";
 import { ENV, NO_PROXY_VALUE } from "@werft-ai/contracts/execution";
 import {
+  assertRuntimeInstalled,
   type EnsureExecutionResult,
   type ExecutionBackend,
   type ExecutionBackendCapabilities,
@@ -671,14 +672,13 @@ export class LocalDockerBackend implements ExecutionBackend {
     return this.room.during(intent, () => this.ensure(intent));
   }
   private async ensure(intent: LaunchIntent): Promise<EnsureExecutionResult> {
+    assertRuntimeInstalled(intent, { highest: false });
     const name = containerNameFor(intent, this.config.installationId);
     const proxy = await this.egressProxy();
-    // A tag is mutable: the image inspected here and the image a later create
-    // resolves need not be the same one. Creating from the id that was
-    // actually inspected closes that window.
+    // A tag is mutable: a later create could resolve it to another image, so
+    // the create is from the id inspected here.
     const image = await this.inspectedImage(intent.image);
-    // Room first, so a launch that has to wait leaves nothing behind; the
-    // volume, then the network.
+    // Room first, so a launch that waits leaves nothing behind: volume, network.
     const { network, volume } = await this.room.enter(intent, async () => ({
       volume: await this.ensureWorkspaceVolume(intent.sessionId),
       network: await this.ensureWorkerNetwork(
@@ -1764,8 +1764,7 @@ export class LocalDockerBackend implements ExecutionBackend {
     network: string,
   ): Promise<ContainerCreateBody> {
     const { config } = this;
-    // Docker reads 0 (and for pids, -1) as "no limit"; the isolation contract
-    // says every worker is bounded, so refuse anything that would drop one.
+    // Docker reads 0 (pids: -1) as unbounded; every worker must stay bounded.
     const { cpus, memoryBytes, pidsLimit } = intent.resources;
     const nanoCpus = Math.round(cpus * 1_000_000_000);
     if (!Number.isFinite(cpus) || nanoCpus < 1) {
@@ -1827,6 +1826,7 @@ export class LocalDockerBackend implements ExecutionBackend {
         [LABELS.operationId]: intent.operationId,
         [LABELS.sessionId]: intent.sessionId,
       },
+      StopTimeout: config.stopTimeoutSeconds,
       User: config.user,
     };
   }

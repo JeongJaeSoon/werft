@@ -124,7 +124,7 @@ describe("the breakdown's conversation cost against the budget ledger", () => {
     saveBudgetLimit(
       db,
       workspaceId,
-      { kind: "user", userId },
+      { kind: "agent", agentId: agent.agentId },
       { costUsd, tokens: null },
     );
 
@@ -221,7 +221,11 @@ describe("the breakdown's conversation cost against the budget ledger", () => {
   // The series and the people read the calls as the breakdown does.
   const seriesAndPeople = async () => {
     const reader = createPostgresUsageReader(db);
-    const series = await reader.usageSeries({ kind: "installation" }, period());
+    const series = await reader.usageSeries(
+      { kind: "installation" },
+      period(),
+      "day",
+    );
     const people = await reader.usagePeople({ ownerId: workspaceId }, period());
     return {
       series: series.buckets.reduce(

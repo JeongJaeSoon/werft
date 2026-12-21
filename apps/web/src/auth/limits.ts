@@ -4,6 +4,8 @@ export const PASSWORD_MIN_LENGTH = 12;
 export const DISPLAY_NAME_MAX = 64;
 export const INVITE_TOKEN_LENGTH = { min: 32, max: 256 } as const;
 export const API_KEY_NAME_MAX = 64;
+export const CREDENTIAL_LIFETIME_DAYS = { min: 1, max: 365 } as const;
+export const API_KEY_APPLY_GRACE_DAYS = 30;
 export const AGENT_DESCRIPTION_MAX_LENGTH = 2_000;
 export const REPOSITORY_INSTRUCTIONS_MAX_BYTES = 256 * 1024;
 export const REPOSITORY_INSTRUCTIONS_WARN_LENGTH = 40_000;
@@ -22,6 +24,8 @@ export const REPOSITORY_BRANCH_PATTERN =
   // biome-ignore lint/suspicious/noControlCharactersInRegex: control characters are what it refuses
   /^(?![-/.])(?!.*\.\.)(?!.*@\{)(?!.*\/\/)(?!.*\/\.)(?!.*\/$)(?!.*\.lock$)[^\s\x00-\x1f\x7f~^:?*[\\]+$/;
 export const MESSAGE_MAX_BYTES = 32 * 1024;
+export const SESSION_TITLE_MAX_CHARS = 1024;
+export const SESSION_TITLE_MAX_GRAPHEMES = 80;
 export const WORKSPACE_MCP_RESERVED_NAMES: readonly string[] = [
   "github",
   "browser",

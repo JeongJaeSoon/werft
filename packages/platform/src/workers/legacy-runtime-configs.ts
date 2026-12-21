@@ -42,7 +42,7 @@ export function withEarlierConfig(
 /**
  * A config as `sessions.legacy_runtime_configs` holds it: one a session ran
  * before it was pinned to another, kept so a checkpoint made under it
- * restores. Without the credentials and variables a claim sets itself, none
+ * restores. Without the credentials and rules a claim sets itself, none
  * of which a digest reads; its MCP servers stay, as `storedMcp` keeps them,
  * and so do its skills, which a digest reads by name and version.
  */
@@ -51,7 +51,6 @@ export function storableLegacyConfig(config: RuntimeConfig): RuntimeConfig {
     disallowed_tools: _denied,
     // Re-merged at every claim from the rules saved then, like the denies.
     engine_settings: _settings,
-    env: _env,
     mcp_servers: _mcp,
     ...kept
   } = config;
