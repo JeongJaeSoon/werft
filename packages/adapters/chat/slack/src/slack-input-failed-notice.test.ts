@@ -10,10 +10,8 @@ import {
 } from "@werft-ai/platform";
 import type { SlackNoticeSink } from "./slack-notice-sink.ts";
 import { slackThreadNoticeEntry } from "./slack-outbox-enqueue.ts";
-import {
-  createSlackSessionHandler,
-  githubConnectNotice,
-} from "./slack-session-handler.ts";
+import { createSlackSessionHandler } from "./slack-session-handler.ts";
+import { githubConnectNotice } from "./slack-start-refusals.ts";
 import { createMemorySlackNoticeSink } from "./testing/slack-fakes.ts";
 
 const BOT = "U0BOT";

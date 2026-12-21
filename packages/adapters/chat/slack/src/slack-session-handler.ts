@@ -12,35 +12,21 @@ import {
   type ThreadReplyRule,
 } from "@werft-ai/contracts";
 import type {
-  AgentIdentityStore,
-  AgentStore,
-  BoundReplyStore,
   BufferedInputReceipt,
   CarriedPost,
   Conversation,
   InboundInputReceipt,
   JudgmentBufferStore,
-  LinkedAccountStore,
   MentionTurnRequest,
-  MentionTurnStart,
-  ReleaseStartRefusal,
   SessionLinkRecord,
-  SessionLinkStore,
   StoppedPostReceipt,
   StoppedWork,
-  SurfaceAppLookup,
   SurfaceBindingLookup,
-  SurfaceChannelLifecycle,
-  SurfaceExternalShares,
   SurfaceInboundClaim,
-  SurfaceInboundEventStore,
   SurfaceInboundFollower,
-  SurfaceOutboxCards,
   TaskReplyRoute,
-  ThreadSessionRouter,
 } from "@werft-ai/platform";
 import {
-  type AuthorizationPolicy,
   type Caller,
   CarriedInboundChanged,
   InboundPostTaken,
@@ -50,24 +36,17 @@ import {
   lifecycleStopOf,
   messageOrigin,
   RETRYABLE_SESSION_CODES,
-  type SessionService,
   SessionServiceError,
-  type SessionStop,
   shareScopeOf,
   type TableHandling,
 } from "@werft-ai/platform";
 import {
   observeChannelSharing,
-  type SlackAudience,
   type SlackChannelQuestion,
 } from "./slack-audience.ts";
-import { type BotTalkDeps, botTalkWaits } from "./slack-bot-talk.ts";
+import { botTalkWaits } from "./slack-bot-talk.ts";
 import { messageKindFollower } from "./slack-channel-conversion.ts";
-import {
-  SlackApiError,
-  type SlackBotApi,
-  type SlackThreadApi,
-} from "./slack-config-api.ts";
+import { SlackApiError, type SlackThreadApi } from "./slack-config-api.ts";
 import {
   agentForSlackEvent,
   authorizeSlackInput,
@@ -84,14 +63,13 @@ import {
   SlackInboundDeferred,
   SlackInboundDropped,
   type SlackInboundHandler,
-  type SlackInboxLogger,
   slackInboundLastTry,
   slackTaskReplyWaitMs,
   slackTraceOf,
 } from "./slack-inbox.ts";
 import { mentionsBot, withoutBotMention } from "./slack-mention.ts";
 import { slackMessageSchema, unreadablePlace } from "./slack-message-place.ts";
-import type { SlackNoticeSink } from "./slack-notice-sink.ts";
+import type { SlackThreadNoticeRecord } from "./slack-notice-sink.ts";
 import { slackThreadNoticeDedupeKey } from "./slack-outbox-enqueue.ts";
 import {
   type BatchPost,
@@ -101,6 +79,8 @@ import {
   SLACK_TASK_REPLY_BATCH_MAX,
   slackBatchMessage,
 } from "./slack-reply-batch.ts";
+import type { SlackSessionHandlerDeps } from "./slack-session-handler-deps.ts";
+import { githubConnectNotice, reasonCodeOf } from "./slack-start-refusals.ts";
 import {
   closedNotice,
   heldOf,
@@ -129,41 +109,12 @@ import { judgeThreadReply } from "./slack-thread-shadow.ts";
 /** The route of a reply a work's turn takes. */
 type TakenRoute = Exclude<TaskReplyRoute, { stopped: unknown }>;
 
-/** The refusal's machine-readable reason, when its details carry one. */
-function reasonCodeOf(details: unknown): string | undefined {
-  const reason = (details as { reason_code?: unknown } | null)?.reason_code;
-  return typeof reason === "string" ? reason : undefined;
-}
-
 const CALLER_LIMITED_NOTICE = {
   repository: "callerLimitedRepository",
   credential: "callerLimitedCredential",
   mcp_server: "callerLimitedMcpServer",
   tool: "callerLimitedTool",
 } as const;
-
-// The ceiling keeps the line it had; the rest get a connect card.
-const GITHUB_CONNECT_CARD = {
-  app_missing: "githubAppMissing",
-  repository_not_chosen: "githubRepositoryNotChosen",
-  unknown: "githubSetupUnknown",
-} as const satisfies Record<
-  Exclude<ReleaseStartRefusal, "over_ceiling">,
-  SlackNotice["message"]
->;
-
-/** A refused start's connect card: its words and where its button goes. */
-export function githubConnectNotice(
-  refusal: keyof typeof GITHUB_CONNECT_CARD,
-  agentId: string,
-  urls: SlackSessionHandlerDeps["githubSetupUrls"],
-): SlackNotice {
-  const url = refusal === "app_missing" ? urls?.app : urls?.agent(agentId);
-  return {
-    message: GITHUB_CONNECT_CARD[refusal],
-    ...(url ? { link_url: url } : {}),
-  };
-}
 
 function callerLimitDimensionOf(
   details: unknown,
@@ -180,79 +131,7 @@ class SlackLeaseLost extends Error {
   }
 }
 
-export type SlackSessionHandlerDeps = BotTalkDeps & {
-  inbox: Pick<SurfaceInboundEventStore, "renew" | "followers">;
-  /** The lease each effect is held under, renewed just before it. */
-  leaseMs: number;
-  authorization: AuthorizationPolicy;
-  agents: Pick<AgentIdentityStore, "resolveSlackEvent">;
-  links: Pick<LinkedAccountStore, "resolveLinkedSubject">;
-  bindings: SurfaceBindingLookup &
-    Pick<SurfaceChannelLifecycle, "channelKindChanged"> &
-    Pick<SurfaceExternalShares, "unconfirmExternalShared">;
-  /** Whether the agent waits for a mention in every channel in use. */
-  settings: Pick<SurfaceAppLookup, "getSettings">;
-  /** A turn's record, closed work and cut-off turn, as Slack names them. */
-  sessionLinks: Pick<
-    SessionLinkStore,
-    "closedSessions" | "slackTurn" | "cutOffTurn"
-  >;
-  outbox: Pick<SurfaceOutboxCards, "aiLabelFor">;
-  /**
-   * Which session a thread's message goes to, and where it is taken as its
-   * topic's input.
-   */
-  threadSessions: ThreadSessionRouter;
-  /** The agent's switch and the channel's state, for the judgment buffer. */
-  buffer: JudgmentBufferStore;
-  /** A bound thread's unmentioned replies once the rollout is on. */
-  boundReplies: BoundReplyStore;
-  /**
-   * How long a reply of work going on waits for M1's judgment before the
-   * work takes it anyway; null while unread (`slackTaskReplyWaitMs`).
-   */
-  taskReplyWaitMs?: number | null;
-  /**
-   * Where a mention goes once the agent's rollout is on and the handling table
-   * answers `m2`: a conversation turn, queued.
-   */
-  mentionTurns: {
-    /** `queuing` runs between the turn's write and its queueing. */
-    start(
-      request: MentionTurnRequest,
-      queuing: () => Promise<void>,
-    ): Promise<MentionTurnStart>;
-  };
-  /** A mention resumes stopped work, a bare one goes on from a cut-off turn. */
-  sessions: Pick<SessionService, "resumeSession" | "continueTurn">;
-  /** Stops a thread's work when its requester asks. */
-  stops: Pick<SessionStop, "stop" | "stoppedBefore">;
-  /** The agent's active release, which a new thread's session runs. */
-  agentDetails: Pick<AgentStore, "get">;
-  /**
-   * Slack names no repository, so a session starts as `releaseStartable`
-   * says; why it cannot, or null when it can.
-   */
-  releaseRepositoryRefusal(
-    workspaceId: string,
-    releaseId: string,
-  ): Promise<ReleaseStartRefusal | null>;
-  /** `threadReplies`: the replies a stop left unheard, read again. */
-  slack: SlackBotApi & SlackThreadApi;
-  /** Whether a channel's posts and a person's may be held at all. */
-  audience: Pick<SlackAudience, "unheardReason" | "channelSharing">;
-  /** The app's bot token from the secret store; null when it has none. */
-  botToken(workspaceId: string, slackAppId: string): Promise<string | null>;
-  notices: SlackNoticeSink;
-  logger: SlackInboxLogger;
-  /** The web page where a person links their Slack account. */
-  connectUrl: string;
-  /** The console's agent list, for a channel with no agent yet; "" for none. */
-  agentsUrl: string;
-  /** Where a connect card's button goes; "" for none. */
-  githubSetupUrls?: { app: string; agent: (agentId: string) => string };
-  newRequestId?: () => string;
-};
+export type { SlackSessionHandlerDeps };
 
 /**
  * The `slack` role's handler: a mention, a DM or a reply in a
@@ -2995,6 +2874,22 @@ export function createSlackSessionHandler(
       ) {
         return;
       }
+      const threadNotice = (
+        line: Pick<SlackThreadNoticeRecord, "notice" | "onceKey"> &
+          Partial<SlackThreadNoticeRecord>,
+      ) =>
+        deps.notices.recordInThread({
+          workspaceId: agent.workspaceId,
+          agentId: agent.agentId,
+          installationId: agent.installationId,
+          slackAppId: claim.slackAppId,
+          teamId: claim.teamId,
+          channelId: event.channel,
+          threadTs,
+          sessionId: link.sessionId,
+          sessionLinkId: link.id,
+          ...line,
+        });
       // GITHUB_REFUSED: unreadable GitHub settings or the workspace ceiling.
       const refusal =
         error.code === "UNSUPPORTED_CAPABILITY" ||
@@ -3009,16 +2904,7 @@ export function createSlackSessionHandler(
       } else if (refusal !== null) {
         // The thread's one connect card: whoever reads it can ask who mends it.
         if (fromBot || (found === null && !mentioned && !dm)) return;
-        await deps.notices.recordInThread({
-          workspaceId: agent.workspaceId,
-          agentId: agent.agentId,
-          installationId: agent.installationId,
-          slackAppId: claim.slackAppId,
-          teamId: claim.teamId,
-          channelId: event.channel,
-          threadTs,
-          sessionId: link.sessionId,
-          sessionLinkId: link.id,
+        await threadNotice({
           readerSlackUserId: event.user,
           notice: githubConnectNotice(
             refusal,
@@ -3038,16 +2924,7 @@ export function createSlackSessionHandler(
         // Refused at the check or at commit, with the turn rolled back: the
         // item ends dropped, never retried, and the requester is told once.
         if (dm && !fromBot) {
-          await deps.notices.recordInThread({
-            workspaceId: agent.workspaceId,
-            agentId: agent.agentId,
-            installationId: agent.installationId,
-            slackAppId: claim.slackAppId,
-            teamId: claim.teamId,
-            channelId: event.channel,
-            threadTs,
-            sessionId: link.sessionId,
-            sessionLinkId: link.id,
+          await threadNotice({
             notice: { message: "storageLimit" },
             onceKey: `${agent.installationId}:${surfaceRef}:${event.user}:storage_limit`,
           });

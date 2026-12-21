@@ -363,11 +363,7 @@ export function slackThreadNoticeEntry(
   // A connect card: the words over [connectInConsole]. Without a link it is
   // safe to show, the words go as the thread's line.
   const [button] = notice.connectCard
-    ? consoleLink(
-        locale,
-        link.link_url,
-        SLACK_NOTICE_MESSAGES[locale].connectInConsole,
-      )
+    ? consoleLink(SLACK_NOTICE_MESSAGES[locale].connectInConsole, link.link_url)
     : [];
   const card =
     button === undefined
