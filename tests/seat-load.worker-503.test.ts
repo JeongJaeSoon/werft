@@ -2,6 +2,7 @@ import { afterEach, expect, test } from "bun:test";
 import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import ts from "typescript";
+import { createRefusingGateway } from "../packages/testkit/src/fakes/refusing-gateway.ts";
 import { api503Totals } from "../scripts/seat-load/worker-metrics.ts";
 
 const SCRIPT = fileURLToPath(
@@ -19,22 +20,8 @@ type Message = Record<string, unknown> & { type: string };
 // listens: no database. The stub answers every call with a 503 in the
 // gateway's error envelope.
 test("a worker process counts the 503 its call got under the method, path and code", async () => {
-  const stub = Bun.serve({
-    hostname: "127.0.0.1",
-    port: 0,
-    fetch: () =>
-      Response.json(
-        {
-          error: {
-            code: "BACKEND_UNAVAILABLE",
-            message: "m",
-            retryable: true,
-          },
-        },
-        { status: 503 },
-      ),
-  });
-  stops.push(() => stub.stop(true));
+  const stub = createRefusingGateway("BACKEND_UNAVAILABLE");
+  stops.push(() => stub.stop());
   const messages: Message[] = [];
   const child = Bun.spawn({
     cmd: [
