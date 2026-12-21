@@ -1105,16 +1105,24 @@ describe("my teams in the account menu", () => {
     expect(read()).toBe(true);
   });
 
-  test("three teams are all named, with nothing more", async () => {
+  test("three teams are all named, with nothing more, and every team is counted", async () => {
     const teams = myTeams("고객지원 팀", "문서 팀", "플랫폼 팀");
-    renderAt("/", withTeams(teams));
+    renderAt("/", {
+      ...withTeams(teams),
+      // Five in the workspace, two of them not mine.
+      "GET /v1/teams": () =>
+        json(200, {
+          items: [...teams, ...myTeams("회계 팀", "보안 팀")],
+          next_cursor: null,
+        }),
+    });
     const { menu } = await openMenu();
     await waitFor(() =>
       expect(items(menu)).toEqual([
         ["고객지원 팀 · 멤버", `/teams?team=${teams[0]?.id}`],
         ["문서 팀 · 리드", `/teams?team=${teams[1]?.id}`],
         ["플랫폼 팀 · 멤버", `/teams?team=${teams[2]?.id}`],
-        ["모든 팀 보기", "/teams"],
+        ["모든 팀 보기 · 5", "/teams"],
         ...ACCOUNT_ITEMS,
       ]),
     );
