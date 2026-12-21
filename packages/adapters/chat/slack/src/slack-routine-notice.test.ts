@@ -138,7 +138,9 @@ describe("a run's first line once the run is over", () => {
 
   test.each(
     (["ko", "ja", "en"] as const).flatMap((locale) =>
-      outcomes.map((outcome, i) => [locale, outcome, lines[locale][i]] as const),
+      outcomes.map(
+        (outcome, i) => [locale, outcome, lines[locale][i]] as const,
+      ),
     ),
   )(
     "in %s, %s, keeps its words and says so where [Pause] was",

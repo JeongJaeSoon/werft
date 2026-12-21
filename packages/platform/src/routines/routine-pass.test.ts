@@ -28,8 +28,8 @@ import {
   routineRunCaller,
   routineRunDecision,
   routineRunEnd,
-  routineRunOutcome,
   routineRunInput,
+  routineRunOutcome,
   runRoutinePass,
   threadWorkStopped,
 } from "./routine-pass.ts";
