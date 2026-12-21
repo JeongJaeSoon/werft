@@ -38,6 +38,7 @@ const MESSAGES: ApprovalCardMessages = {
   allow: "Allow",
   deny: "Deny",
   denyReason: "Reason",
+  denyReasonOpen: "Write a reason",
 };
 
 const CLASSIFIER = {
@@ -357,6 +358,44 @@ describe("ApprovalCard", () => {
     // Exactly an hour is not yet late.
     const edge = render(at("2026-10-21T00:00:00.000Z"));
     expect(edge.getByText(/waited 60m/).getAttribute("data-late")).toBeNull();
+  });
+
+  test("a lapsed request waiting over an hour says only that it expired, with no warning tone", () => {
+    const view = render(
+      <ApprovalCard
+        request={{
+          ...REQUEST,
+          created_at: "2026-10-20T22:00:00.000Z",
+          expires_at: "2026-10-21T00:30:00.000Z",
+        }}
+        messages={{ ...MESSAGES, waited: (m: number) => `waited ${m}m` }}
+        onAllow={() => {}}
+        onDeny={() => {}}
+        now={NOW}
+      />,
+    );
+    const notice = view.getByText("expired");
+    expect(notice.getAttribute("data-late")).toBeNull();
+    expect(notice.className).not.toContain("attention");
+  });
+
+  test("a request held after its deadline shows no wait", () => {
+    const view = render(
+      <ApprovalCard
+        request={{
+          ...REQUEST,
+          created_at: "2026-10-20T22:00:00.000Z",
+          expires_at: "2026-10-21T00:30:00.000Z",
+          expired: true,
+        }}
+        messages={{ ...MESSAGES, waited: (m: number) => `waited ${m}m` }}
+        onAllow={() => {}}
+        onDeny={() => {}}
+        now={NOW}
+      />,
+    );
+    expect(view.container.textContent).not.toContain("waited");
+    expect(view.getByText(/^expires /)).toBeTruthy();
   });
 
   test("요약이 없거나 문구 함수가 없으면 요약 영역을 그리지 않는다", () => {

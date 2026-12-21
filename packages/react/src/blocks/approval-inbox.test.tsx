@@ -342,17 +342,16 @@ describe("ApprovalInbox", () => {
     expect(document.activeElement?.tagName).toBe("H2");
   });
 
-  test("행에서 거부하면 적은 이유를 함께 보낸다", async () => {
+  test("행에서 거부하면 까닭 칸 없이 까닭 없는 거부를 보낸다", async () => {
     const user = await setupUser();
     const view = renderInbox({
       open: [permission("req_1", "Bash")],
       layout: "row",
     });
     const { posted } = view;
-    await user.type(
-      await view.findByRole("textbox", { name: "Why deny? (optional)" }),
-      "not now",
-    );
+    await view.findByRole("button", { name: `Deny: Bash · ${SHORT}` });
+    expect(view.queryByRole("textbox")).toBeNull();
+    expect(view.queryByRole("button", { name: "Add a reason" })).toBeNull();
     await user.click(
       view.getByRole("button", { name: `Deny: Bash · ${SHORT}` }),
     );
@@ -361,7 +360,6 @@ describe("ApprovalInbox", () => {
       request_id: "req_1",
       kind: "permission",
       action: "deny",
-      reason: "not now",
     });
   });
 
@@ -405,8 +403,11 @@ describe("ApprovalInbox", () => {
           },
         },
       });
+      await user.click(
+        await view.findByRole("button", { name: "Add a reason" }),
+      );
       await user.type(
-        await view.findByRole("textbox", { name: "Why deny? (optional)" }),
+        view.getByRole("textbox", { name: "Why deny? (optional)" }),
         "not this file",
       );
       await user.click(view.getByRole("button", { name: "Deny" }));
@@ -1189,26 +1190,6 @@ describe("수신함에서 내가 누른 답", () => {
     expect(view.getByText("The request was refused.")).toBeTruthy();
     // The keyboard is back where the answer was sent from.
     expect(document.activeElement === allow).toBe(true);
-    await view.answerReads();
-  });
-
-  test("거절되어 돌아온 줄에는 적어 보낸 거부 이유가 칸에 그대로 있다", async () => {
-    const user = await setupUser();
-    const view = renderFive();
-    await view.findByText("5 sessions waiting for an answer");
-    const [deny] = view.getAllByRole("button", { name: /^Deny: Bash/ });
-    const [field] = view.getAllByRole("textbox", {
-      name: "Why deny? (optional)",
-    });
-    await user.type(field as HTMLElement, "not this file");
-    await user.click(deny as HTMLElement);
-    await view.findByText("4 sessions waiting for an answer");
-    await view.refuse();
-    await view.findByText("The request was refused.");
-    const kept = view
-      .getAllByRole("textbox", { name: "Why deny? (optional)" })
-      .map((field) => (field as HTMLInputElement).value);
-    expect(kept).toContain("not this file");
     await view.answerReads();
   });
 

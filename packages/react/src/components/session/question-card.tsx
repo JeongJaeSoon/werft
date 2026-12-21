@@ -240,6 +240,7 @@ function ChoiceRow({
   const [typing, setTyping] = useState(false);
   const [text, setText] = useState("");
   const [picked, setPicked] = useState<string | null>(null);
+  const promptId = useId();
   const blocked = disabled || pending;
   const answer = (selected: string[], free?: string) =>
     onAnswer({
@@ -249,11 +250,15 @@ function ChoiceRow({
     });
   return (
     <>
-      <p className="m-0 leading-5 [overflow-wrap:anywhere]">
+      <p id={promptId} className="m-0 leading-5 [overflow-wrap:anywhere]">
         {question.prompt}
       </p>
       {expired ? null : (
-        <div className="flex flex-wrap gap-2">
+        <div
+          role="group"
+          aria-labelledby={promptId}
+          className="flex flex-wrap gap-2"
+        >
           {question.options.map((option, index) => (
             <Button
               key={option.option_id}

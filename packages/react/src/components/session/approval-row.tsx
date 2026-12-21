@@ -9,7 +9,6 @@ import {
 import { Hourglass } from "lucide-react";
 import { type JSX, type ReactNode, useId, useState } from "react";
 
-import { DenyReason } from "./answer-form.tsx";
 import type {
   ApprovalCardMessages,
   ApprovalCardProps,
@@ -44,7 +43,7 @@ export interface ApprovalRowProps extends Omit<ApprovalCardProps, "messages"> {
 /**
  * One permission request on one line: what asks, for which session and until
  * when, with allow and deny at the line's end. The tool input opens below the
- * line, and so does the field for a denial's optional reason. Answers the same
+ * line. A denial here has no reason; the card writes one. Answers the same
  * way as `ApprovalCard`.
  */
 export function ApprovalRow({
@@ -65,7 +64,6 @@ export function ApprovalRow({
   const titleId = useId();
   const inputId = useId();
   const [inputOpen, setInputOpen] = useState(false);
-  const [reason, setReason] = useState("");
   const [denying, setDenying] = useState(false);
   const expired = useExpired(request, now);
   const { noticeRef, within } = useExpiryFocus(expired);
@@ -213,7 +211,7 @@ export function ApprovalRow({
               onClick={() => {
                 if (blocked) return;
                 setDenying(true);
-                onDeny(reason.trim());
+                onDeny("");
               }}
             >
               <Busy shown={pending && denying} />
@@ -232,14 +230,6 @@ export function ApprovalRow({
         </div>
       ) : null}
       <FieldError>{error}</FieldError>
-      {expired ? null : (
-        <DenyReason
-          value={reason}
-          onChange={setReason}
-          label={messages.denyReason}
-          readOnly={pending}
-        />
-      )}
     </article>
   );
 }

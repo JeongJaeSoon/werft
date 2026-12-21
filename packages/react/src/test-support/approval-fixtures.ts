@@ -28,4 +28,5 @@ export const MESSAGES: ApprovalRowMessages = {
   allowName: (tool) => `Allow: ${tool} · 0192f0c4`,
   denyName: (tool) => `Deny: ${tool} · 0192f0c4`,
   denyReason: "Reason",
+  denyReasonOpen: "Write a reason",
 };

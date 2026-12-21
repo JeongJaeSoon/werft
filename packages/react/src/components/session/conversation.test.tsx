@@ -41,6 +41,7 @@ const APPROVAL: ApprovalCardMessages = {
   allow: "Allow",
   deny: "Deny",
   denyReason: "Reason",
+  denyReasonOpen: "Write a reason",
 };
 
 describe("ApprovalCard", () => {
@@ -117,8 +118,8 @@ describe("ApprovalCard", () => {
         now={now}
       />,
     );
-    // Allow, Deny and the input toggle.
-    expect(container.querySelectorAll("button").length).toBe(3);
+    // Allow, Deny, the reason toggle and the input toggle.
+    expect(container.querySelectorAll("button").length).toBe(4);
     await waitFor(() => expect(container.textContent).toContain("expired"));
     expect(container.querySelectorAll("button")).toHaveLength(0);
   });

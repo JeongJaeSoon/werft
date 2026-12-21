@@ -1014,6 +1014,7 @@ export function PendingAnswers({
                     denyName: (tool) =>
                       t("session.answer.denyFor", { tool, session: short }),
                     denyReason: t("session.answer.denyReason"),
+                    denyReasonOpen: t("session.answer.denyReasonOpen"),
                   }}
                   onAllow={() =>
                     send({

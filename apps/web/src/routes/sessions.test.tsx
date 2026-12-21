@@ -4919,9 +4919,11 @@ describe("session runtime", () => {
       [`POST /v1/sessions/${SESSION_ID}/answers`]: () =>
         apiError(409, "REQUEST_EXPIRED", "request expired"),
     });
-    // The reason is optional and typed in the card's own field; deny sends at once.
+    // The reason is optional and typed in the card's own field, unfolded by
+    // its text button; deny sends at once.
+    await user.click(await screen.findByRole("button", { name: "까닭 쓰기" }));
     await user.type(
-      await screen.findByRole("textbox", { name: "거절하는 이유 (선택)" }),
+      screen.getByRole("textbox", { name: "거절하는 이유 (선택)" }),
       "not now",
     );
     await user.click(screen.getByRole("button", { name: "거절" }));

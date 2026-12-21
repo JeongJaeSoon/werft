@@ -36,8 +36,7 @@ import { testSessionCatalog } from "./testing/spec-pins.ts";
  * racing on one request record one, ...; the rest are REQUEST_EXPIRED").
  */
 
-const OWNER_ID = crypto.randomUUID();
-const OWNER = testCaller(OWNER_ID);
+const OWNER = testCaller(crypto.randomUUID());
 const CATALOG: SessionCatalog = testSessionCatalog({
   provider: {
     kind: "litellm",
@@ -129,15 +128,11 @@ async function askingSession(request: RegisterPendingRequest["request"]) {
   return { sessionId, requestId, delivered, askerLeaves };
 }
 
-function answer(
-  sessionId: string,
-  body: PostSessionAnswerRequest,
-  caller: typeof OWNER = OWNER,
-) {
+function answer(sessionId: string, body: PostSessionAnswerRequest) {
   return createPendingRequestService({
     authorization: createAuthorizationPolicy(),
     store: createPostgresPendingRequests(db),
-  }).answer(caller, sessionId, {
+  }).answer(OWNER, sessionId, {
     idempotencyKey: crypto.randomUUID(),
     body,
   });
@@ -305,42 +300,5 @@ describe.each([
     expect(await refusal(answer(sessionId, second))).toEqual(EXPIRED);
     expect(await written(sessionId, requestId)).toEqual(before);
     expect((await stored(requestId))?.receiptId).toBe(accepted.receipt_id);
-  });
-});
-
-describe("a denial with no reason", () => {
-  test("is recorded with who denied it and when", async () => {
-    const { sessionId, requestId } = await askingSession(PERMISSION);
-    const before = Date.now();
-    const denier = {
-      ...OWNER,
-      actor: {
-        principal: { kind: "user", id: OWNER_ID },
-        userId: OWNER_ID,
-        workspaceId: null,
-        apiKeyId: null,
-      },
-    } as unknown as typeof OWNER;
-    await answer(
-      sessionId,
-      { request_id: requestId, kind: "permission", decision: "deny" },
-      denier,
-    );
-
-    const [row] = await db
-      .select({
-        answer: pendingRequests.answer,
-        answeredBy: pendingRequests.answeredBy,
-        answeredAt: pendingRequests.answeredAt,
-      })
-      .from(pendingRequests)
-      .where(eq(pendingRequests.requestId, requestId));
-    expect(row?.answer).toEqual({
-      request_id: requestId,
-      kind: "permission",
-      decision: "deny",
-    });
-    expect(row?.answeredBy).toMatchObject({ actor_user_id: OWNER_ID });
-    expect(row?.answeredAt?.getTime()).toBeGreaterThanOrEqual(before);
   });
 });

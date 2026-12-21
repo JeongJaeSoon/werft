@@ -1,16 +1,46 @@
 import { Input } from "@werft-ai/ui";
-import type { JSX } from "react";
+import type { JSX, ReactNode } from "react";
 
 /**
- * The optional reason a denial carries. The deny button sends at once with
- * whatever is typed here, empty or not, so there is no second step to confirm.
+ * The text button beside a deny button that unfolds the reason field. The
+ * deny button itself sends at once, so a reason is written before it, or not.
+ */
+export function ReasonToggle({
+  open,
+  controls,
+  onToggle,
+  children,
+}: {
+  readonly open: boolean;
+  readonly controls: string;
+  readonly onToggle: () => void;
+  readonly children: ReactNode;
+}): JSX.Element {
+  return (
+    <button
+      type="button"
+      aria-expanded={open}
+      aria-controls={open ? controls : undefined}
+      onClick={onToggle}
+      className="rounded-control py-px text-caption text-muted-foreground hover:text-foreground"
+    >
+      {children}
+    </button>
+  );
+}
+
+/**
+ * The optional reason a denial carries, shown once unfolded. The deny button
+ * sends at once with whatever is typed here, empty or not.
  */
 export function DenyReason({
+  id,
   value,
   onChange,
   label,
   readOnly,
 }: {
+  readonly id: string;
   readonly value: string;
   readonly onChange: (value: string) => void;
   readonly label: string;
@@ -19,6 +49,7 @@ export function DenyReason({
 }): JSX.Element {
   return (
     <Input
+      id={id}
       aria-label={label}
       placeholder={label}
       value={value}

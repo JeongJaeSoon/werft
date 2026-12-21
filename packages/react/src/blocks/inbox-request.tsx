@@ -7,8 +7,11 @@ import {
   Text,
 } from "@werft-ai/ui";
 import { ChevronRight, MessageSquare } from "lucide-react";
-import { type JSX, useRef, useState } from "react";
-import { DenyReason } from "../components/session/answer-form.tsx";
+import { type JSX, useId, useRef, useState } from "react";
+import {
+  DenyReason,
+  ReasonToggle,
+} from "../components/session/answer-form.tsx";
 import { Busy } from "../components/session/busy.tsx";
 import { ClassifierNote } from "../components/session/classifier-note.tsx";
 import { useExpired } from "../components/session/expiry.ts";
@@ -160,6 +163,8 @@ function PermissionBody({
   const { t } = useBlockText();
   const [reason, setReason] = useState("");
   const [denying, setDenying] = useState(false);
+  const [writing, setWriting] = useState(false);
+  const reasonId = useId();
   const { summary } = request;
   return (
     <>
@@ -234,7 +239,7 @@ function PermissionBody({
             onClick={() => {
               if (blocked) return;
               setDenying(true);
-              const text = reason.trim();
+              const text = writing ? reason.trim() : "";
               send({
                 request_id: request.request_id,
                 kind: "permission",
@@ -246,10 +251,18 @@ function PermissionBody({
             <Busy shown={pending && denying} />
             {labels.deny}
           </Button>
+          <ReasonToggle
+            open={writing}
+            controls={reasonId}
+            onToggle={() => setWriting((open) => !open)}
+          >
+            {t("session.answer.denyReasonOpen")}
+          </ReasonToggle>
         </div>
       )}
-      {expired ? null : (
+      {expired || !writing ? null : (
         <DenyReason
+          id={reasonId}
           value={reason}
           onChange={setReason}
           label={t("session.answer.denyReason")}

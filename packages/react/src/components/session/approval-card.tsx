@@ -11,7 +11,7 @@ import {
 import { ChevronRight, ShieldCheck } from "lucide-react";
 import { type JSX, type ReactNode, useId, useState } from "react";
 
-import { DenyReason } from "./answer-form.tsx";
+import { DenyReason, ReasonToggle } from "./answer-form.tsx";
 import { Busy } from "./busy.tsx";
 import {
   ClassifierNote,
@@ -45,6 +45,8 @@ export interface ApprovalCardMessages {
   readonly deny: string;
   /** The label of the denial's reason field, which may stay empty. */
   readonly denyReason: string;
+  /** The text button that unfolds the reason field. */
+  readonly denyReasonOpen: string;
 }
 
 export interface ApprovalCardProps {
@@ -83,8 +85,10 @@ export function ApprovalCard({
   const titleId = useId();
   const [reason, setReason] = useState("");
   const [denying, setDenying] = useState(false);
+  const [writing, setWriting] = useState(false);
   const [inputOpen, setInputOpen] = useState(false);
   const inputId = `${titleId}-input`;
+  const reasonId = `${titleId}-reason`;
   const expired = useExpired(request, now);
   const { noticeRef, within } = useExpiryFocus(expired);
   const blocked = pending || disabled;
@@ -172,12 +176,19 @@ export function ApprovalCard({
             onClick={() => {
               if (blocked) return;
               setDenying(true);
-              onDeny(reason.trim());
+              onDeny(writing ? reason.trim() : "");
             }}
           >
             <Busy shown={pending && denying} />
             {messages.deny}
           </Button>
+          <ReasonToggle
+            open={writing}
+            controls={reasonId}
+            onToggle={() => setWriting((open) => !open)}
+          >
+            {messages.denyReasonOpen}
+          </ReasonToggle>
           <InputToggle
             open={inputOpen}
             controls={inputId}
@@ -187,8 +198,9 @@ export function ApprovalCard({
           </InputToggle>
         </div>
       )}
-      {expired ? null : (
+      {expired || !writing ? null : (
         <DenyReason
+          id={reasonId}
           value={reason}
           onChange={setReason}
           label={messages.denyReason}
