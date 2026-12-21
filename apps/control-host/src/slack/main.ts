@@ -116,6 +116,7 @@ import { wireAuthorization } from "../wiring/authorization.ts";
 import {
   createOutboxSlackNoticeSink,
   createSlackAudienceCache,
+  createSlackBotApi,
   drainSlackInbox,
   drainSlackOutbox,
   SLACK_REACTION_SCOPE,
@@ -137,6 +138,7 @@ import {
   wireSlackRoutineThreadFinder,
   wireSlackSessionPlace,
 } from "../wiring/slack-api.ts";
+import { slackRoutineRunCloser } from "../wiring/slack-routine-pause.ts";
 import { slackConnectUrl } from "../wiring/slack-shared.ts";
 import {
   flushSlackSpans,
@@ -748,6 +750,14 @@ export function slackRoutineRuns(deps: {
     serverDown: createPostgresRoutineRunDownLines(db, deps.outbox),
     members: channelMembers,
     pausedMissed: createPostgresRoutinePausedLines(db, deps.outbox),
+    closeNotice: slackRoutineRunCloser({
+      db,
+      secrets: () => createPostgresSecretStore(db, deps.secretKey),
+      botApi: createSlackBotApi({
+        apiUrl: deps.slackApiUrl ?? slackApiUrlFrom(deps.environment),
+        ...(deps.fetch === undefined ? {} : { fetch: deps.fetch }),
+      }),
+    }),
     turns: createPostgresRoutineRunTurns(db, deps.secretKey),
     threads,
     dropUnopenedLink: (link) => dropUnopenedSessionLink(db, link),

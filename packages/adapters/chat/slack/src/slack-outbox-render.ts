@@ -307,13 +307,13 @@ const ROUTINE_RUN_LINES = {
 
 /**
  * A run's first line as it reads once the run is over: how it came out where
- * [Pause] was. Null for words too long for blocks, which went up without it.
+ * [Pause] was.
  */
 export function slackRoutineRunOver(input: {
   channelId: string;
   body: Pick<SurfaceOutboxEntry["body"], "text" | "locale">;
   outcome: RoutineRunOutcome;
-}): { text: string; blocks: unknown[] } | null {
+}): { text: string; blocks: unknown[] } {
   const locale = input.body.locale ?? DEFAULT_USER_LOCALE;
   const { guard } = slackOutboxGuard({
     kind: "routine_notice",
@@ -321,8 +321,8 @@ export function slackRoutineRunOver(input: {
   });
   const text = slackOutboxText(input.body, guard);
   const line = slackWerftNoticeLine(text, locale, guard);
-  const said = line === null ? slackTextSections(text) : [line];
-  if (said === null) return null;
+  // A routine's name is short enough that its words always fit.
+  const said = line === null ? (slackTextSections(text) ?? []) : [line];
   const outcome = slackContextLine(
     SLACK_NOTICE_MESSAGES[locale][ROUTINE_RUN_LINES[input.outcome]],
   );

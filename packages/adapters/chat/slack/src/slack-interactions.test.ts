@@ -91,6 +91,7 @@ let realTaskClose: boolean;
 let proposalStart: TaskProposalStartResult | Error;
 // What pausing a routine answers its run's [Pause]; an Error is thrown.
 let routinePause: RoutinePauseResult | Error;
+let presserLocale: "ko" | "ja" | "en";
 let progressLinks: Record<string, SurfaceProgressLink>;
 // The cards the outbox posted: a row with no `card` stands for any request.
 let postedCards: {
@@ -130,6 +131,7 @@ beforeEach(() => {
   realTaskClose = false;
   proposalStart = "started";
   routinePause = "paused";
+  presserLocale = "en";
   recorded = [];
   postedCards = [
     {
@@ -486,7 +488,7 @@ function deps(): SlackInteractionDeps {
             : { conversationScope: postedScope }),
         };
       },
-      readerLocale: async () => "en",
+      readerLocale: async () => presserLocale,
     },
     connectUrl: "https://app.example/settings/linked-accounts",
     logger: {
@@ -1748,6 +1750,23 @@ describe("the [Pause] button on a routine run's first line", () => {
         press("routine.pause", { t: crypto.randomUUID() }),
       );
       expect((outcome as { result: string }).result).toBe(`routine:${result}`);
+      const told = called("ephemeral");
+      expect(told).toHaveLength(1);
+      expect(JSON.stringify(told[0]?.args)).toContain(text);
+      expect(JSON.stringify(told[0]?.args)).toContain(LINKED);
+    },
+  );
+
+  test.each([
+    ["ko", "이미 끝난 회차입니다"],
+    ["ja", "この回はすでに終了しています"],
+    ["en", "This run is already over"],
+  ] as const)(
+    "a press on the line of a run that is over tells the presser alone, in %s",
+    async (locale, text) => {
+      presserLocale = locale;
+      routinePause = "run_over";
+      await send(press("routine.pause", { t: crypto.randomUUID() }));
       const told = called("ephemeral");
       expect(told).toHaveLength(1);
       expect(JSON.stringify(told[0]?.args)).toContain(text);
