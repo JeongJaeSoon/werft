@@ -327,12 +327,7 @@ export function InboxScreen() {
   } else {
     body = (
       <>
-        {/* On a phone the design sits 8px closer to the header and lets the rule run edge to edge. */}
-        <Tabs
-          value={tab}
-          onValueChange={(value) => goToTab(value as InboxTab)}
-          className="max-md:-mt-2"
-        >
+        <Tabs value={tab} onValueChange={(value) => goToTab(value as InboxTab)}>
           {/* The rule runs the table's width; the kit's bar, 1px past each tab, sits on it. */}
           <TabsList
             variant="line"
@@ -344,7 +339,7 @@ export function InboxScreen() {
                 key={name}
                 value={name}
                 count={counts[name]}
-                className="group-data-[variant=line]/tabs-list:h-9.25 group-data-[variant=line]/tabs-list:px-0.5 group-data-[variant=line]/tabs-list:pb-px group-data-[variant=line]/tabs-list:leading-5 group-data-[orientation=horizontal]/tabs:after:inset-x-0"
+                className="group-data-[variant=line]/tabs-list:h-9.25 group-data-[variant=line]/tabs-list:px-0.5 group-data-[variant=line]/tabs-list:pb-2 group-data-[variant=line]/tabs-list:leading-5 group-data-[orientation=horizontal]/tabs:after:inset-x-0"
               >
                 {t(TAB_LABEL[name])}
               </TabsTrigger>

@@ -70,8 +70,9 @@ export function ChatMessage({
           data-slot="chat-bubble"
           className={cn(
             "w-fit min-w-0 max-w-full rounded-card px-3 py-2 text-control leading-[1.35rem] [overflow-wrap:anywhere]",
+            "whitespace-pre-wrap",
             self
-              ? "whitespace-pre-wrap bg-primary text-primary-foreground"
+              ? "bg-primary text-primary-foreground"
               : "bg-muted text-foreground",
             tone === "error" &&
               "bg-[var(--werft-tone-danger-bg)] text-destructive",

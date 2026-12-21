@@ -150,6 +150,9 @@ Measured (one kind node, Kubernetes 1.37, test Pods with a worker's limits):
 | 1536 | 10 | – |
 | 1024 | 15 | 3 (CPU fills first) |
 | 768 | 17 (CPU fills first) | – |
+| 350 | not measured | not measured |
+
+350 is a request fitted to the measured memory of working workers (measured: p95 347MiB, at most 376MiB). It is below the resume peaks above, so a worker resuming a large transcript goes over its request and can be evicted first when the node runs short of memory. Only the request (`worker.memoryRequestMb`) goes this low; leave the limit (`worker.memoryMb`) as it is.
 
 | Memory pressure scene (8GiB allocatable) | Result |
 |---|---|

@@ -19,6 +19,7 @@ import type {
   SessionPlaceObserver,
   SessionPlaceOf,
 } from "./ports/session-place-observer.ts";
+import type { SessionStartChannels } from "./ports/session-start-channels.ts";
 import type {
   InputAcceptance,
   SessionReader,
@@ -65,6 +66,9 @@ export type SessionServiceDeps = {
     repositoryCeiling(workspaceId: string): Promise<RepositoryCeiling | null>;
   };
   extensions?: SessionExtensionsDeps;
+  // Names the Slack channel a session or turn started in, for the caller;
+  // absent, `slack_channel` stays null.
+  slackChannels?: SessionStartChannels;
   // Who a requester refused for an unbound credential is told to ask.
   credentials?: Pick<CredentialBindingStore, "contacts">;
   callerLimits?: CallerLimitGate;

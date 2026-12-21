@@ -6,6 +6,7 @@ import type {
   LookAroundSource,
   PreviewRoutineRequest,
   Routine,
+  RoutineAllowed,
   RoutineCounts,
   RoutineDetail,
   RoutineReceiptResponse,
@@ -183,6 +184,42 @@ export function createRoutineService(deps: {
       id: agentId,
     });
     return (routine: RoutineRecord) => routineView(routine, readable);
+  };
+
+  /**
+   * What the caller may do to a routine, with the judgements pause, resume
+   * and remove make: the maker and managers do all three, and a stop is also
+   * for whoever may start work in the routine's live channel.
+   */
+  const allowedFor = async (caller: Caller, agentId: string) => {
+    const manager = await manages(caller, agentId);
+    const channels = new Map<string, Promise<boolean>>();
+    const mayStartIn = (routine: RoutineRecord) => {
+      const key = `${routine.installationId} ${routine.channelId}`;
+      let known = channels.get(key);
+      if (known === undefined) {
+        known = bindings
+          .findLiveSlackChannel(routine.installationId, routine.channelId)
+          .then((binding) =>
+            binding === null
+              ? false
+              : wouldAllow(authorization, caller, "session.submit", {
+                  kind: "surface_binding",
+                  id: binding.id,
+                }),
+          );
+        channels.set(key, known);
+      }
+      return known;
+    };
+    return async (routine: RoutineRecord): Promise<RoutineAllowed> => {
+      const owner = manager || madeBy(caller, routine);
+      return {
+        pause: owner || (await mayStartIn(routine)),
+        resume: owner,
+        delete: owner,
+      };
+    };
   };
 
   const countsOf = (
@@ -398,7 +435,16 @@ export function createRoutineService(deps: {
       });
       const routines = await store.list(caller.ownerId, agentId);
       const view = await viewFor(caller, agentId);
-      return { items: routines.map(view), ...countsOf(routines) };
+      const allowed = await allowedFor(caller, agentId);
+      return {
+        items: await Promise.all(
+          routines.map(async (routine) => ({
+            ...view(routine),
+            allowed: await allowed(routine),
+          })),
+        ),
+        ...countsOf(routines),
+      };
     },
 
     /** The counts making this routine would show; saves nothing. */
@@ -517,8 +563,9 @@ export function createRoutineService(deps: {
         size: query.limit,
       });
       const view = await viewFor(caller, routine.agentId);
+      const allowed = await allowedFor(caller, routine.agentId);
       return {
-        routine: view(routine),
+        routine: { ...view(routine), allowed: await allowed(routine) },
         runs: page.runs.map((run) => ({
           id: run.id,
           scheduled_at: iso(run.scheduledAt),
@@ -533,11 +580,9 @@ export function createRoutineService(deps: {
             nowTokens: run.sessionTokensNow,
           }),
           paused_for_tokens: run.pausedForTokens,
+          paused_for_input: run.pausedForInput,
           ended_at: run.endedAt === null ? null : iso(run.endedAt),
-          github_write_blocked_at:
-            run.githubWriteBlockedAt === null
-              ? null
-              : iso(run.githubWriteBlockedAt),
+          github_write_blocked_at: null,
         })),
         next_cursor: page.nextCursor,
       };
