@@ -8,8 +8,10 @@ import type { ModelPrice } from "@werft-ai/contracts";
 import {
   BEFORE_4_6_CONTEXT_TOKENS,
   claudeSpeedMultiplier,
+  filledRates,
   type ModelRateBook,
   namedByTables,
+  SNAPSHOT_WRITES,
 } from "./model-prices.ts";
 import {
   CLAUDE_CACHE_WRITE_1H,
@@ -18,7 +20,11 @@ import {
   CLAUDE_GEO_PERCENT,
   type ClaudeRates,
 } from "./model-prices-claude.ts";
-import { liteLlmRows } from "./model-prices-litellm.ts";
+import {
+  type LiteLlmRates,
+  liteLlmRatesFor,
+  liteLlmRows,
+} from "./model-prices-litellm.ts";
 import {
   OPENAI_CACHE_WRITE_12H,
   OPENAI_CACHE_WRITE_30M,
@@ -57,28 +63,41 @@ const openAiRates = (card: OpenAiRates): Rates => ({
   cache_write_long: card.inputUsdPerMtok * OPENAI_CACHE_WRITE_12H,
 });
 
-const tieredRates = (rates: TieredRates): Rates => ({
-  input: rates.input,
-  output: rates.output,
-  cache_read: rates.cacheRead ?? null,
-  cache_write: rates.cacheWrite ?? null,
-  cache_write_long: rates.cacheWriteLong ?? null,
+/**
+ * Each part `given` has, as a call is charged it (`filled` raises a write
+ * below what it may cost); null for a part it does not have.
+ */
+const listed = (
+  given: Partial<TieredRates>,
+  filled: ReturnType<typeof filledRates>,
+): Rates => ({
+  input: filled.input,
+  output: filled.output,
+  cache_read: given.cacheRead === undefined ? null : filled.cacheRead,
+  cache_write: given.cacheWrite === undefined ? null : filled.cacheWrite,
+  cache_write_long:
+    given.cacheWriteLong === undefined ? null : filled.cacheWriteLong,
 });
 
-// The snapshot writes a part it has no rate for as 0.
-const snapshotRates = (rates: {
-  input: number;
-  output: number;
-  cacheRead: number;
-  cacheWrite: number;
-  cacheWriteLong: number;
-}): Rates => ({
-  input: rates.input,
-  output: rates.output,
-  cache_read: rates.cacheRead || null,
-  cache_write: rates.cacheWrite || null,
-  cache_write_long: rates.cacheWriteLong || null,
-});
+const tieredRates = (rates: TieredRates) => listed(rates, filledRates(rates));
+
+const snapshotRates = (
+  model: string,
+  given: { cacheRead: number; cacheWrite: number; cacheWriteLong: number },
+  promptTokens: number,
+): Rates => {
+  // The snapshot writes a part it has no rate for as 0.
+  const has = (part: number) => part || undefined;
+  return listed(
+    {
+      cacheRead: has(given.cacheRead),
+      cacheWrite: has(given.cacheWrite),
+      cacheWriteLong: has(given.cacheWriteLong),
+    },
+    // Never undefined: the name is one of the snapshot's own rows.
+    liteLlmRatesFor(model, promptTokens, SNAPSHOT_WRITES) as LiteLlmRates,
+  );
+};
 
 export type ConnectionRates = {
   readonly connection: string;
@@ -105,11 +124,7 @@ export function listModelPrices(
       .filter(([model]) => !namedByTables(model))
       .map(([model, own]) => ({
         model,
-        input: own.input,
-        output: own.output,
-        cache_read: own.cacheRead ?? null,
-        cache_write: own.cacheWrite ?? null,
-        cache_write_long: own.cacheWriteLong ?? null,
+        ...tieredRates(own),
         long_context: [],
         ...unnamed(),
         operator_connection: connection,
@@ -175,11 +190,11 @@ export function listModelPrices(
     .filter(([model]) => !namedByTables(model))
     .map(([model, entry]) => ({
       model,
-      ...snapshotRates(entry),
+      ...snapshotRates(model, entry, 0),
       long_context: entry.tiers.map((tier) => ({
         above_tokens: tier.aboveTokens,
         inclusive: false,
-        ...snapshotRates(tier),
+        ...snapshotRates(model, tier, tier.aboveTokens + 1),
       })),
       ...unnamed(),
     }));

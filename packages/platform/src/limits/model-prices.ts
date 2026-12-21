@@ -232,7 +232,7 @@ function operatorRatesFor(book: ModelRateBook | undefined, model: string) {
 }
 
 /** Rates with every part a page or an operator left out filled, as above. */
-function filledRates(own: TieredRates) {
+export function filledRates(own: TieredRates) {
   const cacheRead = own.cacheRead ?? own.input;
   const cacheWrite = Math.max(
     own.input,
@@ -583,7 +583,7 @@ export function modelBillingOf(
 /** The snapshot's lookup, the module's own unless a test hands its rows. */
 export type SnapshotLookup = typeof liteLlmRatesFor;
 
-const SNAPSHOT_WRITES = {
+export const SNAPSHOT_WRITES = {
   short: NON_CLAUDE_SHORT_WRITE,
   long: NON_CLAUDE_LONG_WRITE,
 };

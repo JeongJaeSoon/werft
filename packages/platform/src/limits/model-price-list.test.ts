@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import type { ModelPrice } from "@werft-ai/contracts";
 import { listModelPrices } from "./model-price-list.ts";
 import { priceProviderUsage } from "./model-prices.ts";
 
@@ -6,30 +7,64 @@ const rows = listModelPrices();
 const row = (model: string) => rows.find((each) => each.model === model);
 
 describe("listModelPrices", () => {
-  test("every row is charged at the rates it lists", () => {
-    const call = {
-      inputTokens: 1000,
-      outputTokens: 1000,
-      cacheCreationInputTokens: 0,
-      cacheCreation1hInputTokens: 0,
-      cacheReadInputTokens: 0,
-      speed: "standard",
-      inferenceGeo: "global",
-      webSearchRequests: 0,
-      webFetchRequests: 0,
-      codeExecutionRequests: 0,
-      estimated: false,
-    };
-    const off = rows.filter(
-      ({ model, judge_only, input, output }) =>
-        !judge_only &&
-        Math.abs(
-          priceProviderUsage({ ...call, model }).costUsd -
-            (input + output) / 1000,
-        ) > 1e-9,
+  const call = {
+    inputTokens: 0,
+    outputTokens: 0,
+    cacheCreationInputTokens: 0,
+    cacheCreation1hInputTokens: 0,
+    cacheReadInputTokens: 0,
+    speed: "standard",
+    inferenceGeo: "global",
+    webSearchRequests: 0,
+    webFetchRequests: 0,
+    codeExecutionRequests: 0,
+    estimated: false,
+  };
+  // 1000 tokens of one part each, short enough for every standard rate.
+  const PARTS = [
+    ["input", { inputTokens: 1000 }],
+    ["output", { outputTokens: 1000 }],
+    ["cache_read", { cacheReadInputTokens: 1000 }],
+    ["cache_write", { cacheCreationInputTokens: 1000 }],
+    [
+      "cache_write_long",
+      { cacheCreationInputTokens: 1000, cacheCreation1hInputTokens: 1000 },
+    ],
+  ] as const;
+  const offRates = (
+    listed: readonly ModelPrice[],
+    book?: Parameters<typeof priceProviderUsage>[1],
+  ) =>
+    listed.flatMap((price) =>
+      PARTS.filter(([part, tokens]) => {
+        const rate = price[part];
+        if (price.judge_only || rate === null) return false;
+        const charged = priceProviderUsage(
+          { ...call, ...tokens, model: price.model },
+          book,
+        ).costUsd;
+        return Math.abs(charged - rate / 1000) > 1e-9;
+      }).map(([part]) => `${price.model} ${part}`),
     );
-    expect(off.map(({ model }) => model)).toEqual([]);
+
+  test("every listed part is what a call of that model is charged", () => {
+    expect(offRates(rows)).toEqual([]);
     expect(new Set(rows.map(({ model }) => model)).size).toBe(rows.length);
+  });
+
+  test("an operator's parts are listed as they are charged", () => {
+    const book = {
+      "werft-test-model": {
+        input: 3,
+        output: 6,
+        cacheWrite: 0,
+        cacheWriteLong: 0,
+        setAt: "",
+      },
+    };
+    const [own] = listModelPrices([{ connection: "relay", rates: book }]);
+    expect(own).toMatchObject({ cache_read: null, cache_write: 3 });
+    expect(offRates([own as ModelPrice], book)).toEqual([]);
   });
 
   test("a Claude card lists its cache writes, speed and region multiples", () => {
