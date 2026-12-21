@@ -445,7 +445,7 @@ jobs:
 
   # A skipped required job counts as passing, so always emit an explicit verdict.
   check:
-    needs: [changes, static, baseline-ratchet, check-part, integration-domain, docs-checks, docs, ui-pack, sdk-pack-smoke, workspace-quota, helm-chart, k8s-smoke, pages]
+    needs: [changes, static, baseline-ratchet, check-part, integration-domain, docs-checks, docs, workspace-quota, helm-chart, pages]
     if: >-
       always()
       && contains(fromJSON('["all","check"]'), github.event.inputs.only || 'all')
@@ -506,17 +506,14 @@ jobs:
             | ($plan.domains | fromjson) as $domains
             | {
                 "helm-chart": ($plan.helm == "true"),
-                "k8s-smoke": ($plan.k8s == "true"),
                 "docs": ($plan.site == "true"),
                 "pages": ($plan.site == "true"),
-                "ui-pack": ($plan.ui_pack == "true"),
-                "sdk-pack-smoke": ($plan.sdk_pack == "true"),
                 "workspace-quota": (($event == "workflow_dispatch" or ($event == "push" and $plan.conformance == "true")) and $plan.product == "true" and ($domains | index("docker") != null))
               } as $expected
             | (["all", "check"] | index($only) != null)
               and (.changes.result == "success")
               and all(.[]; .result == "success" or .result == "skipped")
-              and (["helm", "k8s", "sdk_pack", "site", "product", "ui_pack", "conformance"] | all(.[]; $plan[.] == "true" or $plan[.] == "false"))
+              and (["helm", "site", "product", "conformance"] | all(.[]; $plan[.] == "true" or $plan[.] == "false"))
               and ($domains | type == "array" and all(.[]; type == "string"))
               and ($expected | to_entries | all(.[];
                 $needs[.["key"]].result == (if $only == "all" and .value then "success" else "skipped" end)))
@@ -701,7 +698,7 @@ jobs:
   # Heavy jobs stay cancellable; this required gate rejects missing or cancelled results.
   # The scenario and the guides reach it as the verdicts of their own gates.
   integration:
-    needs: [changes, integration-domain, e2e-gate, conformance, quickstart-gate]
+    needs: [changes, integration-domain, e2e-gate, conformance, quickstart-gate, k8s-smoke, sdk-pack-smoke, ui-pack]
     if: >-
       always()
       && contains(fromJSON('["all","integration"]'), github.event.inputs.only || 'all')
@@ -759,6 +756,31 @@ jobs:
             false:false:skipped:reused:) echo "integration: the PR run that tested this exact tree passed every domain: ${REUSED}" ;;
             *) echo "::error::invalid or failed integration plan/results"; exit 1 ;;
           esac
+      - id: heavy-results
+        if: '!cancelled()'
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+          ONLY: ${{ github.event.inputs.only || 'all' }}
+        run: |
+          [ -n "$RESULTS" ] || exit 1
+          # Heavy jobs go here: one line per job, its plan output as the value.
+          # A skip passes only where the plan (or the dispatch `only`) says so.
+          if ! jq -e --arg only "$ONLY" '
+            . as $needs
+            | .changes.outputs as $plan
+            | {
+                "k8s-smoke": ($plan.k8s == "true"),
+                "sdk-pack-smoke": ($plan.sdk_pack == "true"),
+                "ui-pack": ($plan.ui_pack == "true")
+              } as $expected
+            | (["all", "integration"] | index($only) != null)
+              and (["k8s", "sdk_pack", "ui_pack"] | all(.[]; $plan[.] == "true" or $plan[.] == "false"))
+              and ($expected | to_entries | all(.[];
+                $needs[.["key"]].result == (if $only == "all" and .value then "success" else "skipped" end)))
+          ' <<<"$RESULTS" >/dev/null; then
+            echo "::error::a heavy job did not match the plan: planned jobs must succeed and omitted jobs must be skipped"
+            exit 1
+          fi
       - id: cancelled
         if: cancelled()
         run: |

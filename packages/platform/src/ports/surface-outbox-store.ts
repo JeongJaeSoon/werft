@@ -83,13 +83,16 @@ import type {
  * the channel the team named for it, that the agent is published: with no
  * session, at the top of the channel (`threadTs` ""), keyed once per agent
  * (`publishNoticeKey`). Ends with the AI line.
+ * `channel_scope_notice`: the one line telling a channel that turned public
+ * that who sees its sessions widened, with no session, at the top of the
+ * channel (`threadTs` ""), keyed once per agent, channel and the event or
+ * operator run that widened them.
  * `agent_admin_dm`: Werft's own line to one admin of an agent in their direct
  * message with the agent (`channelId` is their Slack user id, `threadTs` ""),
  * with a link to the session it is about (`body.session_id`; the row has no
- * `sessionId`, see there). No request waits behind it, so it
- * goes while that person is still the agent's admin and nothing more. Keyed
- * once per agent, person and run of lowered launches
- * (`isolationLoweredDmKey`).
+ * `sessionId`, see there). No request waits behind it, so it goes while that
+ * person is still the agent's admin and nothing more. Keyed once per agent,
+ * person and run of lowered launches (`isolationLoweredDmKey`).
  */
 export const SURFACE_OUTBOX_KIND_VALUES = [
   "instruction",
@@ -111,6 +114,7 @@ export const SURFACE_OUTBOX_KIND_VALUES = [
   "routine_notice",
   "channel_introduction",
   "publish_notice",
+  "channel_scope_notice",
   "agent_admin_dm",
 ] as const;
 export type SurfaceOutboxKind = (typeof SURFACE_OUTBOX_KIND_VALUES)[number];
@@ -146,6 +150,7 @@ export const SURFACE_OUTBOX_KIND_TABLE = {
   routine_notice: { send: "direct", aiLabelled: false, look: "notice" },
   channel_introduction: { send: "direct", aiLabelled: true, look: "answer" },
   publish_notice: { send: "direct", aiLabelled: true, look: "answer" },
+  channel_scope_notice: { send: "direct", aiLabelled: true, look: "notice" },
   agent_admin_dm: { send: "notify", aiLabelled: false, look: "notice" },
 } as const satisfies SurfaceOutboxKindTable;
 
