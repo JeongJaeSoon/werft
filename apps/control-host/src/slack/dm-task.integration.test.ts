@@ -30,6 +30,7 @@ import {
   DEFAULT_SURFACE_CEILING,
   formatSurfaceRef,
   GITHUB_CEILING_NONE,
+  GITHUB_FEATURES_NONE,
   SESSION_SCOPE_VALUES,
   SLACK_NOTICE_MESSAGES,
   TASK_CLOSING_DEFAULT,
@@ -822,6 +823,15 @@ describe.each(ENGINES)("Slack DM turns opening tasks on %s", (engine) => {
     const fixture = await agentInSlack("main", {
       rollout: "on",
       repositoryId: "notes-repo",
+    });
+    // A name is read against the agent's own list, so it has one.
+    await db.insert(schema.agentGitHubSettings).values({
+      workspaceId: fixture.workspaceId,
+      agentId: fixture.agentId,
+      repositories: ["notes-repo"],
+      pushApproval: false,
+      features: GITHUB_FEATURES_NONE,
+      actionsAllow: [],
     });
     await deliver(fixture, dmMessage("100.000100"));
     await drain(handler().handle);
