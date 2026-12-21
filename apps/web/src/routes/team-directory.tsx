@@ -172,8 +172,7 @@ function TeamTable({
               <TableRow
                 key={row.id}
                 aria-current={row.id === pickedId ? "true" : undefined}
-                // Only beside the panel column: without it nothing is shown as picked.
-                className="@min-[70rem]:aria-[current]:[&>td]:bg-hover"
+                className="aria-[current]:[&>td]:bg-hover"
               >
                 <TableCell
                   summary={[
