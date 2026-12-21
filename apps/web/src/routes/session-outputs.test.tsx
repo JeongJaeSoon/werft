@@ -295,18 +295,23 @@ describe("session GitHub attribution", () => {
     ).toBeDefined();
   });
 
-  test("an unlinked requester is pointed at linked accounts", async () => {
-    renderAt(
+  test("an unlinked requester gets no line, and no way to linked accounts from here", async () => {
+    const { api } = renderAt(
       `/sessions/${SESSION_ID}`,
       attributed({ trigger: "slack", attribution: "unlinked", login: null }),
     );
-    await openOutputs();
-    expect(
-      await screen.findByText(/GitHub 계정이 연결되지 않아/),
-    ).toBeDefined();
-    expect(
-      screen.getByRole("link", { name: "연동 계정" }).getAttribute("href"),
-    ).toBe("/settings/linked-accounts");
+    const panel = await openOutputs();
+    await waitFor(() =>
+      expect(
+        api.calls.some(
+          (call) =>
+            call.path === `/v1/sessions/${SESSION_ID}/github/attribution`,
+        ),
+      ).toBe(true),
+    );
+    await within(panel).findByRole("region", { name: /^out\/ 파일/ });
+    expect(within(panel).queryByText(/GitHub 계정이 연결되지 않아/)).toBeNull();
+    expect(within(panel).queryByRole("link", { name: "연동 계정" })).toBeNull();
   });
 
   test("a request from no person says the App alone signs", async () => {
@@ -478,12 +483,11 @@ describe("the session's GitHub pull requests", () => {
     expect(open.getAttribute("href")).toBe(
       "https://github.com/acme/demo/pull/2",
     );
-    // The card folds to its title.
+    // No card folds them away: the rows are the tab's.
     await user.keyboard("{Escape}");
-    await user.click(
-      within(area).getByRole("button", { name: "변경 사항 접기" }),
-    );
-    expect(within(area).queryByRole("listitem")).toBeNull();
+    expect(
+      within(area).queryByRole("button", { name: /변경 사항/ }),
+    ).toBeNull();
     // The progress line holds the cost alone; the details tab adds its tokens.
     const progress = document.querySelector("[data-slot='session-progress']");
     expect(progress?.textContent).toContain("$0.25");
@@ -616,13 +620,26 @@ describe("the session's GitHub pull requests", () => {
     ).toHaveLength(0);
   });
 
-  test("with no pull requests the changes section says so", async () => {
-    renderAt(`/sessions/${SESSION_ID}`, pulled([], noFiles));
-    await openOutputs();
-    const area = await screen.findByRole("region", { name: "변경 사항" });
+  test("with no pull requests the tab has no pull request part and no words for its absence", async () => {
+    const { services } = renderAt(
+      `/sessions/${SESSION_ID}`,
+      pulled([], noFiles),
+    );
+    const panel = await openOutputs();
+    await waitFor(() =>
+      expect(
+        services.queryClient
+          .getQueryCache()
+          .findAll({
+            predicate: (query) => query.queryKey.at(-1) === "outcomes",
+          })
+          .some((query) => query.state.data !== undefined),
+      ).toBe(true),
+    );
     expect(
-      await within(area).findByText("아직 변경한 PR이 없습니다."),
-    ).toBeTruthy();
+      within(panel).queryByRole("region", { name: "변경 사항" }),
+    ).toBeNull();
+    expect(within(panel).queryByText(/PR이 없습니다/)).toBeNull();
   });
 
   test("pull requests that cannot be read are not taken for none", async () => {
@@ -635,7 +652,7 @@ describe("the session's GitHub pull requests", () => {
     expect(
       await screen.findByRole("button", { name: "다시 시도" }),
     ).toBeTruthy();
-    expect(screen.queryAllByText("아직 변경한 PR이 없습니다.")).toHaveLength(0);
+    expect(screen.queryAllByText("아직 결과물이 없습니다.")).toHaveLength(0);
   });
 
   test("a read that fails after an empty one is not taken for none either", async () => {
@@ -645,18 +662,33 @@ describe("the session's GitHub pull requests", () => {
       [`GET /v1/sessions/${SESSION_ID}/outcomes`]: () =>
         failing ? apiError(500, "INTERNAL", "boom") : json(200, { items: [] }),
     });
-    await openOutputs();
-    expect(await screen.findByText("아직 변경한 PR이 없습니다.")).toBeTruthy();
+    const panel = await openOutputs();
+    await waitFor(() =>
+      expect(
+        services.queryClient
+          .getQueryCache()
+          .findAll({
+            predicate: (query) => query.queryKey.at(-1) === "outcomes",
+          })
+          .some((query) => query.state.data !== undefined),
+      ).toBe(true),
+    );
+    expect(
+      within(panel).queryByRole("region", { name: "변경 사항" }),
+    ).toBeNull();
     failing = true;
     await act(() =>
       services.queryClient.refetchQueries({
         predicate: (query) => query.queryKey.at(-1) === "outcomes",
       }),
     );
+    const area = await within(panel).findByRole("region", {
+      name: "변경 사항",
+    });
     expect(
-      await screen.findByRole("button", { name: "다시 시도" }),
+      await within(area).findByRole("button", { name: "다시 시도" }),
     ).toBeTruthy();
-    expect(screen.queryAllByText("아직 변경한 PR이 없습니다.")).toHaveLength(0);
+    expect(screen.queryAllByText("아직 결과물이 없습니다.")).toHaveLength(0);
   });
 
   test("while pull requests that failed are read again, the failure and its retry stay with the focus on it, and go once they answer", async () => {
@@ -684,13 +716,8 @@ describe("the session's GitHub pull requests", () => {
     expect(retry.isConnected).toBe(true);
     expect(document.activeElement === retry).toBe(true);
     expect(within(area).getByText("불러오지 못했습니다")).toBeTruthy();
-    expect(
-      within(area).queryAllByText("아직 변경한 PR이 없습니다."),
-    ).toHaveLength(0);
-    act(() => answer(json(200, { items: [] })));
-    expect(
-      await within(area).findByText("아직 변경한 PR이 없습니다."),
-    ).toBeTruthy();
+    act(() => answer(json(200, { items: [pulls[0]] })));
+    expect(await within(area).findByRole("listitem")).toBeTruthy();
     expect(
       within(area).queryByRole("button", { name: "다시 시도" }) === null,
     ).toBe(true);
@@ -819,7 +846,7 @@ describe("the session's GitHub pull requests", () => {
     expect(alert.textContent).toContain("불러오지 못했습니다");
     expect(alert.textContent).toContain(STALE);
     expect(files.isConnected).toBe(true);
-    const list = files.querySelector("details");
+    const list = within(files).queryByRole("list");
     expect(list === null).toBe(false);
     expect(above(alert, list as Element)).toBe(true);
     failing = false;
@@ -1010,6 +1037,95 @@ describe("the session's GitHub work", () => {
     };
   }
 
+  test("pushes and pull requests are rows of the outputs tab, not a card under the chat", async () => {
+    const opened = {
+      ...request,
+      id: "019a0000-0000-7000-8000-0000000000a7",
+      target_branch: "feature/opened",
+      pr_state: "opened" as const,
+      pr_number: 7,
+      pr_url: "https://github.com/acme/demo/pull/7",
+    };
+    renderAt(`/sessions/${SESSION_ID}`, {
+      ...working({ items: [request, opened], intents: [] }),
+      // Nothing else to count.
+      [`GET /v1/sessions/${SESSION_ID}/outputs`]: () =>
+        json(200, {
+          session_id: SESSION_ID,
+          checkpoint_revision: 2,
+          items: [],
+        }),
+      [`GET /v1/sessions/${SESSION_ID}/checkpoints`]: () =>
+        json(200, {
+          session_id: SESSION_ID,
+          current_revision: 2,
+          items: [],
+          next_cursor: null,
+        }),
+      [`GET /v1/sessions/${SESSION_ID}/achievements`]: () =>
+        json(200, {
+          items: [],
+          judgment: null,
+          judgment_count: 0,
+          judge_cost_usd: 0,
+        }),
+      [`GET /v1/sessions/${SESSION_ID}/github/refusals`]: () =>
+        json(200, { items: [] }),
+      [`GET /v1/sessions/${SESSION_ID}/outcomes`]: () =>
+        json(200, {
+          items: [
+            {
+              id: "019a0000-0000-7000-8000-000000000007",
+              type: "github_pull_request",
+              url: "https://github.com/acme/demo/pull/7",
+              repository_id: "demo",
+              external_id: "7",
+              state: "open",
+              state_changed_at: AT,
+              merged_at: null,
+              closed_at: null,
+              state_checked_at: AT,
+              check_error: null,
+              metadata: {
+                title: "Retry failed payments",
+                head: "feature/opened",
+                base: "main",
+                adopted: false,
+                merge_commit_sha: null,
+                additions: 3,
+                deletions: 1,
+                changed_files: 1,
+                commits: 1,
+              },
+              created_at: AT,
+            },
+          ],
+        }),
+    });
+    const panel = await screen.findByRole("tabpanel", { name: /^결과물/ });
+    const area = await within(panel).findByRole("region", {
+      name: "GitHub 작업",
+    });
+    // The push has a row of the same kind as the files and pull requests.
+    const row = within(area)
+      .getByText(/^acme\/demo ← agent\//)
+      .closest("li");
+    expect(row?.getAttribute("data-slot")).toBe("output-row");
+    // The opened pull request is one row, its own, not the push's again.
+    expect(within(area).queryByText(/feature\/opened/)).toBeNull();
+    expect(
+      within(panel).getAllByRole("link", { name: "Retry failed payments" }),
+    ).toHaveLength(1);
+    // Nothing of it under the chat, and no card with a heading.
+    const chat = screen.getByRole("list", { name: "이벤트" });
+    expect(within(chat).queryByText(/acme\/demo ←/)).toBeNull();
+    expect(screen.queryByRole("heading", { name: "GitHub 작업" })).toBeNull();
+    // Counted in the tab once each: the pull request and the push.
+    expect(
+      await screen.findByRole("tab", { name: /^결과물.*2개/ }),
+    ).toBeTruthy();
+  });
+
   test("lists a request with its PR stage, a waiting intent, and why an ended one ended; an intent that became a request is not listed twice", async () => {
     renderAt(
       `/sessions/${SESSION_ID}`,
@@ -1155,9 +1271,7 @@ describe("the session's GitHub work", () => {
       }),
     );
     const area = await screen.findByRole("region", { name: "GitHub 작업" });
-    expect(
-      within(area).getByText("처리 대기", { selector: '[data-slot="badge"]' }),
-    ).toBeDefined();
+    expect(within(area).getByText("처리 대기")).toBeDefined();
     expect(within(area).queryAllByRole("button")).toEqual([]);
   });
 
@@ -1182,9 +1296,8 @@ describe("the session's GitHub work", () => {
       }),
     );
     const area = await screen.findByRole("region", { name: "GitHub 작업" });
-    expect(
-      within(area).getByText("push 실패", { selector: '[data-slot="badge"]' }),
-    ).toBeDefined();
+    // The state, and the time it is of: both say the push failed.
+    expect(within(area).getAllByText("push 실패")).toHaveLength(2);
     expect(
       within(area).getByText(/원격 저장소가 push를 받지 않았습니다/),
     ).toBeDefined();
@@ -1193,7 +1306,7 @@ describe("the session's GitHub work", () => {
     ).toBeNull();
   });
 
-  test("every row has the same lines: target and badges, then commit · what the time is of, with the exact time behind it; and no row has buttons", async () => {
+  test("every row has the same lines: target, then its states, commit and what the time is of, with the exact time behind it; and no row has buttons", async () => {
     const RESOLVED = "2026-10-11T08:20:00.000Z";
     const FINISHED = "2026-10-11T08:30:00.000Z";
     const on = (
@@ -1265,9 +1378,10 @@ describe("the session's GitHub work", () => {
       return row;
     };
     const lines = (row: HTMLElement) =>
-      [...(row.querySelector('[data-slot="row-lines"]')?.children ?? [])].map(
-        (line) => line.textContent ?? "",
-      );
+      [
+        ...(row.querySelector('[data-slot="output-row-lines"]')?.children ??
+          []),
+      ].map((line) => line.textContent ?? "");
     const timeOf = (row: HTMLElement) => {
       const time = row.querySelector("time");
       return {
@@ -1305,16 +1419,17 @@ describe("the session's GitHub work", () => {
       const row = rowOf(branch);
       const [first, second] = lines(row);
       expect(first?.startsWith(`acme/demo ← ${branch}`)).toBe(true);
-      expect(second?.startsWith(`${commit} · ${label}`)).toBe(true);
+      expect(second).toContain(` · ${commit} · ${label}`);
       expect(timeOf(row)).toEqual({ at, exact });
     }
-    expect(lines(rowOf("feature/pr"))[0]).toContain("PR #9");
+    expect(lines(rowOf("feature/pr"))[1]).toContain("PR #9");
     expect(lines(rowOf("feature/failed"))[2]).toMatch(
       /원격 저장소가 push를 받지 않았습니다/,
     );
-    // An intent has no commit: its second line is its time, then why it ended.
+    // An intent has no commit: its second line is its state and time, then
+    // why it ended.
     const ended = rowOf("feature/ended");
-    expect(lines(ended).slice(1, 2)[0]?.startsWith("요청 ")).toBe(true);
+    expect(lines(ended)[1]?.startsWith("취소됨 · 요청 ")).toBe(true);
     expect(lines(ended)[2]).toBe("세션이 닫혔습니다.");
     expect(timeOf(ended).at).toBe(AT);
 

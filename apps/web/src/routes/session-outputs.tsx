@@ -1,9 +1,10 @@
 import { useQuery } from "@tanstack/react-query";
-import { Link as RouterLink } from "@tanstack/react-router";
 import { isApiError, unwrap } from "@werft-ai/client";
 import type {
+  ListSessionCheckpointsResponse,
   ListSessionGitHubRefusalsResponse,
   ListSessionOutputsResponse,
+  SessionCheckpoint,
   SessionDetail,
   SessionGitHubAttribution,
   SessionOutcome,
@@ -13,11 +14,8 @@ import { useKeptFailure, useWerft } from "@werft-ai/react";
 import type { SessionOutputsSummary } from "@werft-ai/react/blocks";
 import { sessionRepositoriesOf } from "@werft-ai/react/components";
 import {
-  Button,
-  Code,
   CompactList,
   CompactRow,
-  cn,
   DiffStat,
   Link,
   RelativeTime,
@@ -29,17 +27,15 @@ import {
   TooltipTrigger,
 } from "@werft-ai/ui";
 import {
-  ChevronDown,
-  ChevronRight,
   Download,
+  FileCode,
   FileText,
   GitMerge,
   GitPullRequest,
   GitPullRequestClosed,
-  type LucideIcon,
   MessageSquare,
 } from "lucide-react";
-import { type ReactNode, useEffect, useId, useState } from "react";
+import { useEffect } from "react";
 import { LoadFailure } from "../components/load-failure.tsx";
 import { RowMenu, RowMenuLink } from "../components/row-menu.tsx";
 import { SECTION_BODY } from "../components/section-body.ts";
@@ -49,6 +45,12 @@ import {
   SessionAchievements,
   useSessionAchievements,
 } from "./session-achievements.tsx";
+import {
+  gitHubWorkCount,
+  SessionGitHubWork,
+  useSessionGitHubWork,
+} from "./session-github-work.tsx";
+import { OutputRow, OutputRows } from "./session-output-row.tsx";
 
 const UNITS = ["byte", "kilobyte", "megabyte", "gigabyte"] as const;
 
@@ -126,78 +128,61 @@ const STATE_TONE = {
   closed: "text-muted-foreground",
 } as const;
 
-/**
- * One pull request or review as the changes card draws it: an icon, the
- * title (cut to one line) with a ⋯ menu, then its number and lines changed.
- * The files themselves are on GitHub; the API keeps only their count.
- */
-function ChangeRow({
+/** A ⋯ menu that opens the pull request or review on GitHub. */
+function OutcomeMenu({
   outcome,
-  icon: Icon,
-  iconTone,
-  title,
-  meta,
-  aside,
-  note,
+  name,
 }: {
   readonly outcome: SessionOutcome;
-  readonly icon: LucideIcon;
-  readonly iconTone: string;
-  readonly title: string;
-  readonly meta: ReactNode;
-  readonly aside?: ReactNode;
-  readonly note?: ReactNode;
+  readonly name: string;
 }) {
   const { t } = useI18n();
   return (
-    <li className="flex min-w-0 gap-3 py-2">
-      <Icon
-        className={cn("mt-0.5 size-4 flex-none", iconTone)}
-        strokeWidth={1.5}
-        aria-hidden="true"
-      />
-      <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-        <div className="flex min-w-0 items-center gap-2">
-          <Link
-            href={outcome.url}
-            target="_blank"
-            rel="noreferrer"
-            variant="table"
-            className="min-w-0 flex-1 truncate font-medium text-control text-foreground hover:underline"
-            title={title}
-          >
-            {title}
-          </Link>
-          <RowMenu label={t("session.changes.menu", { name: title })}>
-            {(close) => (
-              <RowMenuLink
-                href={outcome.url}
-                newTabLabel={t("github.newTab")}
-                onSelect={() => void close()}
-              >
-                {t("session.changes.openOnGitHub")}
-              </RowMenuLink>
-            )}
-          </RowMenu>
-        </div>
-        <div className="flex min-w-0 items-center gap-2 text-caption">
-          <span className="flex min-w-0 flex-1 items-center gap-2">{meta}</span>
-          {aside}
-        </div>
-        {note ? (
-          <Text as="span" variant="meta">
-            {note}
-          </Text>
-        ) : null}
-      </div>
-    </li>
+    <RowMenu label={t("session.changes.menu", { name })}>
+      {(close) => (
+        <RowMenuLink
+          href={outcome.url}
+          newTabLabel={t("github.newTab")}
+          onSelect={() => void close()}
+        >
+          {t("session.changes.openOnGitHub")}
+        </RowMenuLink>
+      )}
+    </RowMenu>
   );
 }
 
+/** The title of a pull request or review, opening it on GitHub. */
+function OutcomeTitle({
+  outcome,
+  title,
+}: {
+  readonly outcome: SessionOutcome;
+  readonly title: string;
+}) {
+  return (
+    <Link
+      href={outcome.url}
+      target="_blank"
+      rel="noreferrer"
+      variant="table"
+      className="font-medium text-foreground hover:underline"
+      title={title}
+    >
+      {title}
+    </Link>
+  );
+}
+
+/**
+ * One pull request: its title, then its number, lines changed and state.
+ * The files themselves are on GitHub; the API keeps only their count.
+ */
 function PullRequestRow({ outcome }: { readonly outcome: PullRequestOutcome }) {
   const { t } = useI18n();
   const { additions, deletions, title } = outcome.metadata;
   const number = outcome.external_id ?? "";
+  const name = title || pullRequestName(outcome, number);
   const icon =
     outcome.state === "merged"
       ? GitMerge
@@ -205,31 +190,27 @@ function PullRequestRow({ outcome }: { readonly outcome: PullRequestOutcome }) {
         ? GitPullRequestClosed
         : GitPullRequest;
   return (
-    <ChangeRow
-      outcome={outcome}
+    <OutputRow
       icon={icon}
-      iconTone={STATE_TONE[outcome.state] ?? "text-muted-foreground"}
-      title={title || pullRequestName(outcome, number)}
+      iconTone={STATE_TONE[outcome.state]}
+      title={<OutcomeTitle outcome={outcome} title={name} />}
       meta={
-        <>
-          <span className="truncate text-muted-foreground">
-            {pullRequestName(outcome, number)}
-          </span>
+        <span className="inline-flex min-w-0 flex-wrap items-center gap-x-2">
+          <span>{pullRequestName(outcome, number)}</span>
           {additions === null || deletions === null ? null : (
             <DiffStat additions={additions} deletions={deletions} />
           )}
-        </>
-      }
-      aside={
-        <span className="flex-none text-muted-foreground">
-          {t(`session.outcomes.state.${outcome.state}`)}
+          <span>{t(`session.outcomes.state.${outcome.state}`)}</span>
         </span>
       }
       note={
-        outcome.check_error === null
-          ? null
-          : t(`session.outcomes.checkError.${outcome.check_error}`)
+        outcome.check_error === null ? null : (
+          <Text as="span" variant="meta">
+            {t(`session.outcomes.checkError.${outcome.check_error}`)}
+          </Text>
+        )
       }
+      aside={<OutcomeMenu outcome={outcome} name={name} />}
     />
   );
 }
@@ -243,31 +224,26 @@ function ReviewRow({
 }) {
   const { t } = useI18n();
   const { number, event, opened_by_session_id } = outcome.metadata;
-  const name = pullRequestName(outcome, String(number));
+  const name = `${pullRequestName(outcome, String(number))} ${t("session.outcomes.kind.review")}`;
   return (
-    <ChangeRow
-      outcome={outcome}
+    <OutputRow
       icon={MessageSquare}
-      iconTone="text-muted-foreground"
-      title={`${name} ${t("session.outcomes.kind.review")}`}
+      title={<OutcomeTitle outcome={outcome} title={name} />}
       meta={
-        <span className="truncate text-muted-foreground">
+        <>
           {t(`session.outcomes.event.${event}`)}
           {opened_by_session_id !== null && opened_by_session_id !== session.id
             ? ` · ${t("session.outcomes.otherSessionPullRequest")}`
             : null}
-        </span>
+        </>
       }
+      aside={<OutcomeMenu outcome={outcome} name={name} />}
     />
   );
 }
 
-/**
- * The session's changes, one row per pull request or review, in a card the
- * reader can fold. The API counts a pull request's files and lines but does
- * not list the files, so none are listed here.
- */
-function SessionChanges({
+/** The session's pull requests and reviews, a row each. */
+function SessionPullRequests({
   session,
   outcomes,
 }: {
@@ -275,73 +251,222 @@ function SessionChanges({
   readonly outcomes: ReturnType<typeof useSessionOutcomes>;
 }) {
   const { t } = useI18n();
-  const [open, setOpen] = useState(true);
-  const bodyId = useId();
   const error = useKeptFailure(outcomes, session.id);
   if (!hasRepository(session)) return null;
   const failed = error && !isApiError(error, "NOT_FOUND");
   const items = outcomes.data?.items ?? [];
   const kept = items.length > 0;
+  if (!failed && !kept) return null;
   return (
-    <Section
-      className="min-w-0"
-      title={t("session.changes.title")}
-      actions={
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon-sm"
-          // Taller than the title; kept from pushing the head line down.
-          className="-my-1"
-          aria-expanded={open}
-          aria-controls={bodyId}
-          aria-label={
-            open ? t("session.changes.fold") : t("session.changes.unfold")
-          }
-          onClick={() => setOpen(!open)}
-        >
-          <ChevronDown
-            className={cn(
-              "transition-transform motion-reduce:transition-none",
-              !open && "-rotate-90",
-            )}
-            strokeWidth={1.5}
-            aria-hidden="true"
-          />
-        </Button>
-      }
-    >
-      <div id={bodyId} hidden={!open} className="flex min-w-0 flex-col gap-1">
-        {failed ? (
-          <LoadFailure
-            error={error}
-            kept={kept}
-            stale={kept ? t("session.outputs.stale") : undefined}
-            onRetry={() => void outcomes.refetch()}
-          />
-        ) : null}
-        {failed && !kept ? null : items.length === 0 ? (
-          <Text variant="meta">
-            {outcomes.data ? t("session.outcomes.noChanges") : null}
-          </Text>
+    <section aria-label={t("session.changes.title")} className="min-w-0">
+      {failed ? (
+        <LoadFailure
+          error={error}
+          kept={kept}
+          stale={kept ? t("session.outputs.stale") : undefined}
+          onRetry={() => void outcomes.refetch()}
+        />
+      ) : null}
+      {kept ? (
+        <OutputRows>
+          {items.map((outcome) =>
+            outcome.type === "github_review" ? (
+              <ReviewRow key={outcome.id} outcome={outcome} session={session} />
+            ) : (
+              <PullRequestRow key={outcome.id} outcome={outcome} />
+            ),
+          )}
+        </OutputRows>
+      ) : null}
+    </section>
+  );
+}
+
+/** One changed file, summed over the checkpoints it changed in. */
+interface ChangedFile {
+  readonly path: string;
+  readonly additions: number | null;
+  readonly deletions: number | null;
+  readonly binary: boolean;
+  readonly untracked: boolean;
+}
+
+interface ChangedFiles {
+  readonly files: readonly ChangedFile[];
+  /** Some checkpoint named fewer files than it changed, or one was not read. */
+  readonly partial: boolean;
+}
+
+const CHECKPOINT_READ_LIMIT = 50;
+// Past this many pages the oldest checkpoints are left out, and said so.
+const CHECKPOINT_READ_PAGES = 20;
+
+/**
+ * The files the session changed: every checkpoint from the current one back
+ * through its parents, each file's lines summed across them, a rename carrying
+ * the earlier lines to its new path. A retired checkpoint is not in that line.
+ */
+export function changedFilesOf(
+  items: readonly SessionCheckpoint[],
+  current: number | null,
+  complete: boolean,
+): ChangedFiles {
+  const byRevision = new Map(items.map((item) => [item.revision, item]));
+  const line: SessionCheckpoint[] = [];
+  let partial = false;
+  for (let at = current; at !== null; ) {
+    const item = byRevision.get(at);
+    if (item === undefined) {
+      partial = !complete || partial;
+      break;
+    }
+    line.push(item);
+    at = item.parent_revision;
+  }
+  const files = new Map<string, ChangedFile>();
+  for (const item of line.reverse()) {
+    if (item.changes === null) continue;
+    if (item.changes.more_files > 0) partial = true;
+    for (const change of item.changes.files) {
+      const before =
+        files.get(change.previous_path ?? change.path) ??
+        files.get(change.path);
+      if (change.previous_path !== null) files.delete(change.previous_path);
+      const counted =
+        change.additions !== null &&
+        change.deletions !== null &&
+        (before === undefined || before.additions !== null);
+      files.set(change.path, {
+        path: change.path,
+        additions: counted
+          ? (before?.additions ?? 0) + (change.additions ?? 0)
+          : null,
+        deletions: counted
+          ? (before?.deletions ?? 0) + (change.deletions ?? 0)
+          : null,
+        binary: change.binary,
+        untracked: change.untracked && (before?.untracked ?? true),
+      });
+    }
+  }
+  return {
+    // In the order the session first changed them.
+    files: [...files.values()],
+    partial,
+  };
+}
+
+function useChangedFiles(session: SessionDetail) {
+  const { client } = useWerft();
+  return useQuery({
+    // A new checkpoint is a new list.
+    queryKey: [
+      ...queryKeysOf(client).session(session.id),
+      "changed-files",
+      session.checkpoint_revision,
+    ],
+    queryFn: async (): Promise<ChangedFiles> => {
+      const items: SessionCheckpoint[] = [];
+      let current: number | null = null;
+      let cursor: string | null = null;
+      let pages = 0;
+      do {
+        const page = (await unwrap(
+          client.GET("/v1/sessions/{id}/checkpoints", {
+            params: {
+              path: { id: session.id },
+              query: {
+                limit: CHECKPOINT_READ_LIMIT,
+                ...(cursor ? { cursor } : {}),
+              },
+            },
+          }),
+        )) as ListSessionCheckpointsResponse;
+        if (pages === 0) current = page.current_revision;
+        items.push(...page.items);
+        cursor = page.next_cursor;
+        pages += 1;
+        // The line is read back to its first checkpoint: nothing older
+        // belongs to it.
+        if (lineRead(items, current)) break;
+      } while (cursor && pages < CHECKPOINT_READ_PAGES);
+      return changedFilesOf(items, current, cursor === null);
+    },
+    retry: false,
+    enabled: session.checkpoint_revision !== null,
+  });
+}
+
+/** The current checkpoint's line reaches a first checkpoint among these. */
+function lineRead(
+  items: readonly SessionCheckpoint[],
+  current: number | null,
+): boolean {
+  const byRevision = new Map(items.map((item) => [item.revision, item]));
+  for (let at = current; at !== null; ) {
+    const item = byRevision.get(at);
+    if (item === undefined) return false;
+    at = item.parent_revision;
+  }
+  return true;
+}
+
+function ChangedFileRow({ file }: { readonly file: ChangedFile }) {
+  const { t } = useI18n();
+  return (
+    <OutputRow
+      icon={FileCode}
+      title={<span title={file.path}>{file.path}</span>}
+      meta={
+        file.additions !== null && file.deletions !== null ? (
+          <DiffStat additions={file.additions} deletions={file.deletions} />
+        ) : file.binary ? (
+          t("session.outputs.binary")
         ) : (
-          <ul className="m-0 flex list-none flex-col p-0">
-            {items.map((outcome) =>
-              outcome.type === "github_review" ? (
-                <ReviewRow
-                  key={outcome.id}
-                  outcome={outcome}
-                  session={session}
-                />
-              ) : (
-                <PullRequestRow key={outcome.id} outcome={outcome} />
-              ),
-            )}
-          </ul>
-        )}
-        <SessionAttribution session={session} />
-      </div>
-    </Section>
+          t("session.outputs.untracked")
+        )
+      }
+    />
+  );
+}
+
+/** The files the session changed in its workspace, a row each. */
+function SessionChangedFiles({
+  session,
+  changed,
+}: {
+  readonly session: SessionDetail;
+  readonly changed: ReturnType<typeof useChangedFiles>;
+}) {
+  const { t } = useI18n();
+  const error = useKeptFailure(changed, `changed:${session.id}`);
+  const files = changed.data?.files ?? [];
+  const failed = error && !isApiError(error, "NOT_FOUND");
+  const partial = changed.data?.partial === true;
+  if (!failed && files.length === 0 && !partial) return null;
+  return (
+    <section aria-label={t("session.outputs.changedFiles")} className="min-w-0">
+      {failed ? (
+        <LoadFailure
+          error={error}
+          kept={files.length > 0}
+          stale={files.length > 0 ? t("session.outputs.stale") : undefined}
+          onRetry={() => void changed.refetch()}
+        />
+      ) : null}
+      {files.length > 0 ? (
+        <OutputRows>
+          {files.map((file) => (
+            <ChangedFileRow key={file.path} file={file} />
+          ))}
+        </OutputRows>
+      ) : null}
+      {partial ? (
+        <Text variant="meta" className="py-2">
+          {t("session.outputs.changedFilesPartial")}
+        </Text>
+      ) : null}
+    </section>
   );
 }
 
@@ -421,9 +546,9 @@ function listed(query: {
 }
 
 /**
- * The outputs tab: the changed files as pull requests (the API has no
- * per-file diff), reviews, achievements, `out/` files, GitHub refusals, then
- * whom commits name. Reports what the tab's count shows.
+ * The outputs tab, one list: the files the session changed, its pull
+ * requests and reviews, its pushes, then its `out/` files; achievements and
+ * GitHub refusals under them. Reports what the tab's count shows: every row.
  */
 export function SessionOutputsPanel({
   session,
@@ -437,35 +562,57 @@ export function SessionOutputsPanel({
   const achievements = useSessionAchievements(session);
   const outputs = useSessionOutputs(session);
   const refusals = useSessionGitHubRefusals(session);
+  const changed = useChangedFiles(session);
+  const work = useSessionGitHubWork(session);
+  const listedPullRequests = new Set(
+    (outcomes.data?.items ?? []).map((outcome) => outcome.url),
+  );
   // Every list the tab shows, refusals too: a refused push often leaves
   // nothing else, and a red 0 is no badge at all.
-  const lengths = [outcomes, achievements, outputs, refusals].map(listed);
+  const lengths = [
+    listed({ ...changed, data: changed.data && { items: changed.data.files } }),
+    listed(outcomes),
+    // The pull requests decide which pushes are their own rows.
+    outcomes.data || !hasRepository(session)
+      ? gitHubWorkCount(work, listedPullRequests)
+      : undefined,
+    listed(achievements),
+    listed(outputs),
+    listed(refusals),
+  ];
   const count = lengths.includes(undefined)
     ? undefined
     : lengths.reduce<number>((sum, length) => sum + (length ?? 0), 0);
   const refused = (refusals.data?.items.length ?? 0) > 0;
   useEffect(() => onSummary?.({ count, refused }), [onSummary, count, refused]);
-  // Only once every list answered empty: a slow or failed one is not "none".
-  const empty =
-    !hasRepository(session) &&
-    achievements.data?.items.length === 0 &&
-    !achievements.data.judgment &&
-    (session.checkpoint_revision === null || outputs.data?.items.length === 0);
   return (
     <>
-      <SessionChanges session={session} outcomes={outcomes} />
+      {/* One list across its parts: a line under every row but the last. */}
+      <div className="flex min-w-0 flex-col [&>:last-child_li:last-child]:border-b-0">
+        <SessionChangedFiles session={session} changed={changed} />
+        <SessionPullRequests session={session} outcomes={outcomes} />
+        <SessionGitHubWork
+          session={session}
+          work={work}
+          listedPullRequests={listedPullRequests}
+        />
+        <SessionOutputs session={session} />
+      </div>
       <SessionAchievements session={session} />
-      <SessionOutputs session={session} />
       <SessionGitHubRefusals session={session} />
-      {empty ? <Text variant="meta">{t("session.outputs.empty")}</Text> : null}
+      <SessionAttribution session={session} />
+      {/* Only once every list answered empty: a slow or failed one is not "none". */}
+      {count === 0 ? (
+        <Text variant="meta">{t("session.outputs.empty")}</Text>
+      ) : null}
     </>
   );
 }
 
 /**
  * Whom the session's commits name besides the App. Shown only for a session
- * with a repository; a failed read leaves the line out, as the outputs do not
- * depend on it.
+ * with a repository whose commits name someone or the App alone; a failed read
+ * leaves the line out, as the outputs do not depend on it.
  */
 function SessionAttribution({ session }: { readonly session: SessionDetail }) {
   const { t } = useI18n();
@@ -486,29 +633,21 @@ function SessionAttribution({ session }: { readonly session: SessionDetail }) {
   });
   const data = attribution.data;
   if (!hasRepository(session) || data === undefined) return null;
-  return (
-    <Text variant="meta">
-      {data.attribution === "co_author" && data.login !== null ? (
-        t("session.attribution.coAuthor", { login: data.login })
-      ) : data.attribution === "unlinked" ? (
-        <>
-          {t("session.attribution.unlinked")}{" "}
-          <Link asChild underline="always">
-            <RouterLink to="/settings/linked-accounts">
-              {t("session.attribution.link")}
-            </RouterLink>
-          </Link>
-        </>
-      ) : (
-        t("session.attribution.appOnly")
-      )}
-    </Text>
-  );
+  if (data.attribution === "co_author" && data.login !== null) {
+    return (
+      <Text variant="meta">
+        {t("session.attribution.coAuthor", { login: data.login })}
+      </Text>
+    );
+  }
+  return data.attribution === "app_only" ? (
+    <Text variant="meta">{t("session.attribution.appOnly")}</Text>
+  ) : null;
 }
 
 /**
- * The files the session left under `out/` at its latest checkpoint, each
- * with a download link; nothing without any.
+ * The files the session left under `out/` at its latest checkpoint, a row
+ * each with its size and a download; nothing without any.
  */
 function SessionOutputs({ session }: { readonly session: SessionDetail }) {
   const { t, locale } = useI18n();
@@ -527,13 +666,11 @@ function SessionOutputs({ session }: { readonly session: SessionDetail }) {
     return lasting ? noRecord : <LoadFailure error={error} onRetry={retry} />;
   }
   if (items.length === 0) return null;
-  const summary = t("session.outputs.count", { count: items.length });
-  // One line that opens to the files, each with its download.
   return (
     <section
       id={OUT_FILES_ID}
-      aria-label={summary}
-      className={cn("min-w-0", SECTION_BODY)}
+      aria-label={t("session.outputs.count", { count: items.length })}
+      className="flex min-w-0 flex-col"
     >
       {lasting ? (
         noRecord
@@ -545,66 +682,45 @@ function SessionOutputs({ session }: { readonly session: SessionDetail }) {
           onRetry={retry}
         />
       ) : null}
-      <details className="group/files min-w-0">
-        <summary className="flex w-fit max-w-full cursor-pointer list-none items-center gap-2 rounded-control py-1 text-control [&::-webkit-details-marker]:hidden">
-          <FileText
-            className="size-4 flex-none text-muted-foreground"
-            strokeWidth={1.5}
-            aria-hidden="true"
-          />
-          <span className="truncate">{summary}</span>
-          <ChevronRight
-            className="size-4 flex-none text-muted-foreground transition-transform group-open/files:rotate-90 motion-reduce:transition-none"
-            strokeWidth={1.5}
-            aria-hidden="true"
-          />
-        </summary>
-        <CompactList className="mt-2 pl-6">
-          {items.map((item) => {
-            const name = item.path.replace(/^out\//, "");
-            return (
-              <CompactRow
-                key={item.path}
-                title={item.path}
-                trailing={
-                  <>
-                    <Text as="span" variant="meta">
-                      {item.omitted === null
-                        ? formatBytes(item.bytes, locale)
-                        : t("session.outputs.tooLarge")}
-                    </Text>
-                    {item.omitted === null ? (
-                      <Tooltip>
-                        <TooltipTrigger asChild>
-                          <RowAction asChild size="icon-sm">
-                            <Link
-                              href={`/v1/sessions/${encodeURIComponent(session.id)}/outputs/${encodeURIComponent(item.path)}`}
-                              download={name.slice(name.lastIndexOf("/") + 1)}
-                              aria-label={t("session.outputs.download", {
-                                name,
-                              })}
-                            >
-                              <Download
-                                className="size-3.5"
-                                aria-hidden="true"
-                              />
-                            </Link>
-                          </RowAction>
-                        </TooltipTrigger>
-                        <TooltipContent>
-                          {t("session.outputs.download", { name })}
-                        </TooltipContent>
-                      </Tooltip>
-                    ) : null}
-                  </>
-                }
-              >
-                <Code className="truncate text-control">{name}</Code>
-              </CompactRow>
-            );
-          })}
-        </CompactList>
-      </details>
+      <OutputRows>
+        {items.map((item) => {
+          const name = item.path.replace(/^out\//, "");
+          return (
+            <OutputRow
+              key={item.path}
+              icon={FileText}
+              title={<span title={item.path}>{name}</span>}
+              meta={
+                item.omitted === null
+                  ? formatBytes(item.bytes, locale)
+                  : t("session.outputs.tooLarge")
+              }
+              aside={
+                item.omitted === null ? (
+                  <Tooltip>
+                    <TooltipTrigger asChild>
+                      <RowAction asChild size="icon-sm">
+                        <Link
+                          href={`/v1/sessions/${encodeURIComponent(session.id)}/outputs/${encodeURIComponent(item.path)}`}
+                          download={name.slice(name.lastIndexOf("/") + 1)}
+                          aria-label={t("session.outputs.download", {
+                            name,
+                          })}
+                        >
+                          <Download className="size-3.5" aria-hidden="true" />
+                        </Link>
+                      </RowAction>
+                    </TooltipTrigger>
+                    <TooltipContent>
+                      {t("session.outputs.download", { name })}
+                    </TooltipContent>
+                  </Tooltip>
+                ) : null
+              }
+            />
+          );
+        })}
+      </OutputRows>
     </section>
   );
 }
