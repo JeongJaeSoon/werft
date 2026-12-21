@@ -6,6 +6,7 @@ export * from "./control.ts";
 export * from "./direct-message-writes.ts";
 export * from "./direct-messages.ts";
 export * from "./dm-settings.ts";
+export * from "./egress-accesses.ts";
 export * from "./egress-allow-requests.ts";
 export * from "./egress-ca.ts";
 export * from "./egress-denials.ts";

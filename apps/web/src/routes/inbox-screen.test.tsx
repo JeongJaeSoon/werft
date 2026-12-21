@@ -665,7 +665,7 @@ describe("inbox screen", () => {
       );
     });
 
-    test("an agent with no managing channel leads to its team, not its Slack tab", async () => {
+    test("an agent with no managing channel names its team page and leads there, not to its Slack tab", async () => {
       const team = randomUUID();
       renderAt(
         "/inbox?tab=setup",
@@ -680,7 +680,7 @@ describe("inbox screen", () => {
         name: "요청 상세",
       });
       const open = await within(panel).findByRole("link", {
-        name: "Slack 탭에서 설정하기",
+        name: "담당 팀 화면에서 설정하기",
       });
       expect(open.getAttribute("href")).toBe(`/members/teams/${team}`);
       expect(
