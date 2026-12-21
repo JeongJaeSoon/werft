@@ -84,15 +84,15 @@ export const teamsKo = {
   "teams.removeMemberConsequence":
     "워크스페이스에는 그대로 남지만, 이 팀을 통해 관리하던 에이전트는 더 관리하지 못합니다. 다시 추가하면 돌아옵니다. 담당 팀의 마지막 활성 구성원은 뺄 수 없습니다.",
   "teams.column.teamRole": "팀 역할",
-  "teams.role.lead": "팀 관리자",
+  "teams.role.lead": "리드",
   "teams.role.member": "구성원",
   "teams.demote": "구성원으로 바꾸기",
   "teams.filter.label": "팀 역할로 보기",
   "teams.filter.empty": "팀 역할이 {role}인 구성원이 없습니다.",
-  "teams.promoteTitle": "{name}님을 팀 관리자로 바꿀까요?",
+  "teams.promoteTitle": "{name}님을 리드로 바꿀까요?",
   "teams.promoteConsequence":
-    "이 팀의 팀 관리자로 표시됩니다. 이 팀이 담당 팀인 에이전트는 역할과 상관없이 구성원 모두가 관리합니다. 바꾸면 바로 적용됩니다.",
-  "teams.promoteConfirm": "팀 관리자로 바꾸기",
+    "이 팀의 리드로 표시됩니다. 이 팀이 담당 팀인 에이전트는 역할과 상관없이 구성원 모두가 관리합니다. 바꾸면 바로 적용됩니다.",
+  "teams.promoteConfirm": "리드로 바꾸기",
   "teams.roleChanged":
     "{name}님의 팀 역할을 바꿨습니다. 지금 역할은 {role}입니다.",
   "teams.deleteManages":
@@ -105,7 +105,7 @@ export const teamsKo = {
   "teams.directory.intro":
     "워크스페이스의 모든 팀과 팀원입니다. 에이전트는 팀이 맡고, 한 사람은 여러 팀에 속할 수 있습니다.",
   "teams.directory.listLabel": "모든 팀",
-  "teams.directory.column.lead": "팀 관리자",
+  "teams.directory.column.lead": "리드",
   "teams.directory.column.agents": "맡은 에이전트",
   "teams.directory.mine": "내 팀",
   "teams.directory.role.lead": "리드",
@@ -218,15 +218,15 @@ export const teamsEn: Record<keyof typeof teamsKo, string> = {
   "teams.removeMemberConsequence":
     "They stay in the workspace but lose the ability to manage agents through this team. Adding them again restores that access. A responsible team's last active member can't be removed.",
   "teams.column.teamRole": "Team role",
-  "teams.role.lead": "Team lead",
+  "teams.role.lead": "Lead",
   "teams.role.member": "Member",
   "teams.demote": "Make member",
   "teams.filter.label": "View by team role",
   "teams.filter.empty": "No members have the {role} team role.",
-  "teams.promoteTitle": "Make {name} a team lead?",
+  "teams.promoteTitle": "Make {name} a lead?",
   "teams.promoteConsequence":
     "They are shown as a lead of this team. Every member manages the agents this team is the responsible team of, whatever their role. The change applies right away.",
-  "teams.promoteConfirm": "Make team lead",
+  "teams.promoteConfirm": "Make lead",
   "teams.roleChanged": "Changed {name}'s team role. It is now {role}.",
   "teams.deleteManages":
     "The team was not deleted: it is the responsible team of the agents below. Give each of them another responsible team first.",
@@ -238,7 +238,7 @@ export const teamsEn: Record<keyof typeof teamsKo, string> = {
   "teams.directory.intro":
     "Every team in the workspace and who is in it. Teams manage agents, and a person can be in more than one team.",
   "teams.directory.listLabel": "All teams",
-  "teams.directory.column.lead": "Team lead",
+  "teams.directory.column.lead": "Lead",
   "teams.directory.column.agents": "Agents managed",
   "teams.directory.mine": "My team",
   "teams.directory.role.lead": "Lead",
@@ -351,15 +351,15 @@ export const teamsJa: Record<keyof typeof teamsKo, string> = {
   "teams.removeMemberConsequence":
     "ワークスペースには残りますが、このチームを通じて管理していたエージェントは管理できなくなります。再び追加すると元に戻ります。担当チームの最後の有効なメンバーは外せません。",
   "teams.column.teamRole": "チームのロール",
-  "teams.role.lead": "チーム管理者",
+  "teams.role.lead": "リード",
   "teams.role.member": "メンバー",
   "teams.demote": "メンバーにする",
   "teams.filter.label": "チームのロールで表示",
   "teams.filter.empty": "チームのロールが{role}のメンバーはいません。",
-  "teams.promoteTitle": "{name}さんをチーム管理者にしますか？",
+  "teams.promoteTitle": "{name}さんをリードにしますか？",
   "teams.promoteConsequence":
-    "このチームのチーム管理者として表示されます。このチームが担当チームのエージェントは、ロールに関係なくメンバー全員が管理します。変更はすぐに反映されます。",
-  "teams.promoteConfirm": "チーム管理者にする",
+    "このチームのリードとして表示されます。このチームが担当チームのエージェントは、ロールに関係なくメンバー全員が管理します。変更はすぐに反映されます。",
+  "teams.promoteConfirm": "リードにする",
   "teams.roleChanged":
     "{name}さんのチームのロールを変更しました。現在のロールは{role}です。",
   "teams.deleteManages":
@@ -372,7 +372,7 @@ export const teamsJa: Record<keyof typeof teamsKo, string> = {
   "teams.directory.intro":
     "ワークスペースのすべてのチームとそのメンバーです。エージェントはチームが担当し、1 人が複数のチームに所属できます。",
   "teams.directory.listLabel": "すべてのチーム",
-  "teams.directory.column.lead": "チーム管理者",
+  "teams.directory.column.lead": "リード",
   "teams.directory.column.agents": "担当エージェント",
   "teams.directory.mine": "自分のチーム",
   "teams.directory.role.lead": "リード",

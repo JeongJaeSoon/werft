@@ -295,14 +295,14 @@ describe("the team page", () => {
     expect(cells(await rowOf("플랫폼 팀"))[1]).toBe("");
   });
 
-  test("the table's heads name the team manager column and no count of teams", async () => {
+  test("the table's heads name the lead column and no count of teams", async () => {
     open("/teams");
     const table = await screen.findByRole("table");
     expect(
       within(table)
         .getAllByRole("columnheader")
         .map((head) => head.textContent),
-    ).toEqual(["팀", "팀 관리자", "구성원", "맡은 에이전트"]);
+    ).toEqual(["팀", "리드", "구성원", "맡은 에이전트"]);
   });
 
   test("a member sees neither the names nor the count of another team's agents", async () => {
