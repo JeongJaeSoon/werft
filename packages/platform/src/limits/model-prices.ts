@@ -332,10 +332,9 @@ function priceNamedProviderUsage(
   // model neither card table names: one a table names past its card has
   // outgrown rates the platform checked itself.
   const unnamed = nonClaude && !openAiNames(usage.model);
-  const tiered = unnamed
-    ? tieredRatesFor(usage.model, promptTokens)
+  const listed = unnamed
+    ? (tieredRatesFor(usage.model, promptTokens) ?? routeRatesFor(usage.model))
     : undefined;
-  const listed = tiered ?? (unnamed ? routeRatesFor(usage.model) : undefined);
   const own =
     unnamed && listed === undefined
       ? operatorRatesFor(book, usage.model)
