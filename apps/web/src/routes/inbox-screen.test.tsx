@@ -231,6 +231,34 @@ describe("inbox screen", () => {
     expect(history.location.pathname).toBe("/inbox");
   });
 
+  test("a summary from a server without named values leaves the raw input to read", async () => {
+    const old = permission(FIRST, "결제 웹훅 재시도 고치기", 65, "req_a");
+    renderAt(
+      "/inbox",
+      routes([
+        {
+          ...old,
+          request: {
+            ...old.request,
+            summary: {
+              verb: { key: "action.tool.runCommand" },
+              target: "bun test",
+              excerpt: null,
+            },
+          } as typeof old.request,
+        },
+      ]),
+    );
+    const panel = await screen.findByRole("complementary", {
+      name: "요청 상세",
+    });
+    await waitFor(() =>
+      expect(panel.querySelector("details pre")?.textContent).toContain(
+        '"command": "bun test"',
+      ),
+    );
+  });
+
   test("allow sends one answer, the row leaves, the next row is picked and holds the keyboard", async () => {
     const user = await setupUser();
     let answered = false;

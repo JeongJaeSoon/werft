@@ -49,7 +49,7 @@ The session stays open so you can continue in the same thread. If interrupted be
 
 ## Answer approval cards
 
-When work waits on a tool permission or question, a card appears in the thread. Linked users authorized on the session click **Allow** or **Deny** on permission cards, or pick an option / **Type answer** / **Answer** on question cards ([Approvals and answers](/integrations/slack#approvals-and-answers)).
+When work waits on a tool permission or question, a card appears in the thread. Linked users authorized on the session click **Allow** or **Deny** on permission cards, or pick an option / **Type answer** / **Answer** on question cards ([Approvals and answers](/integrations/slack#approvals-and-answers)). A tool permission card also lists, each on its own labelled line, the file being changed, the branch to push to, and the reason given for a command, when the request has them.
 
 After 5 minutes without a reply (or immediately if slots are full and another task is waiting), the task pauses with a notice. Even after expiry, the session stays open: answer on the card or mention the agent (treating the pending request as denied) to resume. Mentions sent while waiting are queued and run after the answer ([Waiting and resuming](/sessions/waiting-and-resume)).
 
