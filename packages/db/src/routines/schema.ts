@@ -36,6 +36,7 @@ const ROUTINE_KIND_VALUES = [
 export const ROUTINE_STATE_VALUES = [
   "on",
   "paused",
+  "ended",
   "deleted",
 ] as const satisfies readonly RoutineState[];
 export const ROUTINE_PAUSED_REASON_VALUES = [
