@@ -7,7 +7,12 @@ import { createPostgresPermissionStore } from "../access-control/permission-stor
 import { migrate } from "../migrate.ts";
 import { MIGRATIONS_FOLDER, readJournal } from "../migration-journal.ts";
 import type { Database } from "../queries.ts";
-import { memberships, memberTeamMembers, workspaces } from "../schema.ts";
+import {
+  installationConfig,
+  memberships,
+  memberTeamMembers,
+  workspaces,
+} from "../schema.ts";
 import { migrationsThrough } from "./migrations-through.ts";
 import { acting, idOf, joinTeam, newTeam, person } from "./people.ts";
 
@@ -24,12 +29,29 @@ export async function checkPermissionMigration(db: Database) {
     const workspaceId = crypto.randomUUID();
     await db
       .insert(workspaces)
-      .values({ id: workspaceId, name: "Test", slug: "permissions" });
+      .values({
+        id: workspaceId,
+        name: "Test",
+        slug: "permissions",
+        settings: { slack_guest_enabled: true },
+      });
+    await db.insert(installationConfig).values([
+      { key: "conversation_cells", value: 9 },
+      { key: "session_cleanup_after_days", value: 30 },
+      { key: "slack_channel_kind_check_interval_hours", value: 6 },
+    ]);
     const admin = await person(db, workspaceId, "admin");
     const member = await person(db, workspaceId, "member");
     const team = await newTeam(db, admin);
     await joinTeam(db, admin, team, member);
     const existing = async () => ({
+      installation: await db
+        .select()
+        .from(installationConfig)
+        .orderBy(asc(installationConfig.key)),
+      settings: await db
+        .select({ settings: workspaces.settings })
+        .from(workspaces),
       people: await db
         .select()
         .from(memberships)
