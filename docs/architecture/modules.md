@@ -18,13 +18,7 @@
 
 Kiel은 Wache를 import하지 않습니다. Wache는 Kiel을 쓸 수 있습니다. Kiel과 Wache가 같이 써야 하는 것은 Kiel이나 그 아래 공용 폴더에 둡니다.
 
-`tests/architecture.test.ts`의 L1 시험은 `contracts`, `platform`, `db`에서만 이 방향을 검사합니다. 도메인의 층은 아래 도메인 폴더 표의 모듈 칸으로 정하고, 곁 모듈, 걸침, 공용 폴더와 시험 파일은 보지 않습니다. 이 범위 안에 남은 Kiel → Wache import는 `tests/architecture.baseline.ts`의 `kielToWacheImports`에 있으며, 이 목록은 줄기만 합니다.
-
-범위 밖에도 예외가 남아 있습니다. route 층의 Kiel 도메인과 Kiel 패키지에서 다음 세 파일이 Wache를 import하며, L1 시험은 이 파일들과 범위 밖에 새로 생기는 import를 잡지 않습니다.
-
-- `apps/control-host/src/api/routes/workers/internal.ts`
-- `apps/control-host/src/api/routes/workers/conversation-runtime.ts`
-- `apps/worker/src/conversation/conversation-tools.ts`
+`tests/architecture.test.ts`의 L1 시험은 `contracts`, `platform`, `db`, route 층(`apps/control-host/src/api/routes`)의 도메인 폴더와 `apps/worker`에서 이 방향을 검사합니다. 도메인의 층은 아래 도메인 폴더 표의 모듈 칸으로 정하고, `apps/worker`는 패키지 전체를 Kiel로 봅니다. 곁 모듈, 걸침, 공용 폴더, 도메인 폴더 밖의 파일과 시험 파일은 보지 않고, `apps/worker`가 아닌 Kiel 패키지도 검사하지 않습니다. 이 범위 안에 남은 Kiel → Wache import는 `tests/architecture.baseline.ts`의 `kielToWacheImports`에 있으며, 이 목록은 줄기만 합니다.
 
 ## 곁 모듈
 
