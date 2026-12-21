@@ -92,6 +92,7 @@ Each row's `reasons`, `methods`, and `hints` carry each value from the refusals 
 | `rule_error` | An entry's rules could not be read |
 | `websocket` | Asked for a connection upgrade such as websocket at an address Werft opens |
 | `tls_handshake_failed` | The tool did not finish TLS with Werft's certificate (it may not trust the certificate) |
+| `web_search_off` | A model call carried the web search tool while web search is off for the agent. The host is the model connection's |
 
 A `git_fetch` in `hints` means a POST whose path ends in `/git-upload-pack`, that is a git clone or fetch, was refused. Only this kind of hint is kept, not the path. The console shows "A git fetch was refused. Switch to all methods, or use the fetch-only example in the docs." with a link to [Open git fetch only](#git-fetch-only).
 
@@ -156,6 +157,30 @@ A workspace keeps at most one open request per `host:port`. If another agent alr
 | `409 requesters_archived` | Every requesting agent is archived so `scope: "agent"` cannot apply (request stays open) |
 | `409 request_closed` | Request was already allowed or returned |
 | `403` / `404` | Lacks permission (including API keys) or belongs to another workspace |
+
+## Web search [#web-search]
+
+Web search (WebSearch) is a path of its own, apart from allowed addresses. Queries pass Werft's egress proxy and go to the model provider's search behind the model connection. Allowed addresses and public web reads neither block nor open web search; only the switches below turn it on or off.
+
+| Scope | Default | Where | Who changes it |
+| --- | --- | --- | --- |
+| Workspace | Off for a new workspace. A workspace that existed before this feature stays on after the upgrade | **Settings › General › Web search (WebSearch)** | Workspace admins |
+| One agent | Follows the workspace | Agent detail **Permissions** tab › **Web search** | Workspace admins (agent admins only read it) |
+
+- A session uses web search only while the workspace has it on and the agent is not turned off. While the workspace has it off, it is off whatever the agent's value.
+- Sessions of a turned-off agent do not see the WebSearch tool (from the next session started or resumed). For a session already running, the egress proxy refuses with `403` any model call carrying the web search tool from the next call on, and leaves one line under **Refused addresses** of the session and the agent with the model connection's host and the reason `web_search_off`. The request body is not kept.
+- Each change leaves a receipt (`set_web_search`, and `set_agent_web_search` for an agent).
+- Reading a result page needs its address among the allowed addresses.
+
+### Search domain list [#web-search-domains]
+
+In the same section a workspace admin can pick an **Allow list** or a **Block list** and enter domains. The list narrows search results. It does not keep queries from going out, and it is separate from allowed addresses and public web reads.
+
+- Write domains without a scheme, such as `example.com` or `example.com/docs`. Subdomains are included. At most 100.
+- **Allow list**: the egress proxy sets `allowed_domains` on the model call's web search tool. It keeps the domains the model chose that are on the list, and uses the whole list when none is. It drops the model's `blocked_domains` (the API takes only one of the two).
+- **Block list**: adds the list to the model's `blocked_domains` and drops the model's `allowed_domains`.
+- **No list**: the call is not changed; the model chooses.
+- A change leaves the list before and after in the `set_web_search` receipt.
 
 ## HTTPS inspection (installation CA) [#https-inspection]
 

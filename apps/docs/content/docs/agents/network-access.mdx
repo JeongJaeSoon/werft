@@ -92,6 +92,7 @@ git clone·fetch는 HTTP로 `GET …/info/refs?service=git-upload-pack` 다음�
 | `rule_error` | 줄의 규칙을 읽지 못함 |
 | `websocket` | 풀어 보는 주소에서 websocket 같은 연결 바꾸기를 요청함 |
 | `tls_handshake_failed` | 도구가 Werft 인증서로 TLS를 끝내지 않음(인증서를 믿지 않았을 수 있음) |
+| `web_search_off` | 웹 검색이 꺼진 에이전트의 모델 요청에 웹 검색 도구가 들어 있었음. 호스트는 모델 연결의 것 |
 
 `hints`의 `git_fetch`는 POST로 경로 끝이 `/git-upload-pack`인 요청, 곧 git clone·fetch가 막혔다는 뜻이다. 경로 대신 이 안내 종류만 남긴다. 콘솔은 "git 받기가 막혔습니다. 전체 메서드로 바꾸거나 문서의 받기만 예를 쓰세요."와 [git 받기만 열기](#git-fetch-only) 링크를 보인다.
 
@@ -156,6 +157,30 @@ git clone·fetch는 HTTP로 `GET …/info/refs?service=git-upload-pack` 다음�
 | `409 requesters_archived` | 요청한 에이전트가 모두 보관되어 `scope: "agent"` 적용 불가 (요청은 열림 유지) |
 | `409 request_closed` | 이미 허용되거나 돌려보낸 요청 |
 | `403` / `404` | 권한 없음(API 키 포함) 또는 다른 워크스페이스 ID |
+
+## 웹 검색 [#web-search]
+
+웹 검색(WebSearch)은 허용 주소와 따로인 길이다. 검색어는 Werft의 egress proxy를 지나 모델 연결 너머 모델 회사의 검색으로 나간다. 허용 주소와 공개 웹 읽기는 웹 검색을 막거나 열지 않으며, 웹 검색은 아래 스위치로만 켜고 끈다.
+
+| 범위 | 기본값 | 바꾸는 곳 | 바꾸는 사람 |
+| --- | --- | --- | --- |
+| 워크스페이스 | 새 워크스페이스는 꺼짐. 이 기능이 들어오기 전부터 있던 워크스페이스는 올린 뒤에도 켜짐 | **설정 › 일반 › 웹 검색(WebSearch)** | 워크스페이스 admin |
+| 에이전트 하나 | 워크스페이스 값을 따름 | 에이전트 상세 **권한** 탭 › **웹 검색** | 워크스페이스 admin (에이전트 관리자는 보기만) |
+
+- 세션은 워크스페이스가 켬이고 에이전트가 꺼지지 않았을 때만 웹 검색을 쓴다. 워크스페이스가 끔이면 에이전트 값과 상관없이 꺼진다.
+- 꺼진 에이전트의 세션에는 WebSearch 도구가 보이지 않는다(다음에 시작하거나 이어지는 세션부터). 이미 돌고 있는 세션은 다음 모델 요청부터 egress proxy가 web search 도구가 든 요청을 `403`으로 거절하고, 세션과 에이전트의 **막힌 주소**에 모델 연결의 호스트와 까닭 `web_search_off`를 한 줄 남긴다. 요청 본문은 남기지 않는다.
+- 켜고 끌 때마다 receipt가 남는다(`set_web_search`, 에이전트는 `set_agent_web_search`).
+- 결과 쪽을 열어 읽으려면 그 주소가 허용 주소에 있어야 한다.
+
+### 검색 도메인 목록 [#web-search-domains]
+
+워크스페이스 admin은 같은 칸에서 **허용 목록**이나 **차단 목록** 중 하나를 골라 도메인을 적을 수 있다. 이 목록은 검색 결과를 좁히는 값이다. 검색어가 밖으로 나가는 것은 막지 않고, 허용 주소와 공개 웹 읽기와도 따로다.
+
+- 도메인은 `example.com`이나 `example.com/docs`처럼 scheme 없이 적는다. 하위 도메인도 함께 들어간다. 최대 100개.
+- **허용 목록**: egress proxy가 모델 요청의 web search 도구에 `allowed_domains`를 넣는다. 모델이 고른 도메인 중 목록에 있는 것만 남기고, 겹치는 것이 없으면 목록 전체를 쓴다. 모델이 고른 `blocked_domains`는 뺀다(API는 둘을 함께 받지 않는다).
+- **차단 목록**: 모델이 고른 `blocked_domains`에 목록을 더하고, 모델이 고른 `allowed_domains`는 뺀다.
+- **목록 없음**: 요청을 바꾸지 않는다. 모델이 고른다.
+- 목록을 바꾸면 `set_web_search` receipt에 전과 후가 남는다.
 
 ## HTTPS 풀기 (설치 CA) [#https-inspection]
 
