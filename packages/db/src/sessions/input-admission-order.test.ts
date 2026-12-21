@@ -13,6 +13,7 @@ import type {
   SessionInputOrigin,
   StoredSourceSet,
 } from "@werft-ai/platform";
+import { emptyPermissionPolicy } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
@@ -358,6 +359,36 @@ describe("a new session from Slack: a request sent again", () => {
     ).toEqual({ outcome: "replayed", response: first.response });
     expect((await create(s)).outcome).toBe("actor_inactive");
   });
+});
+
+test("a revocation after the Slack decision stops a new session and a reply before either writes or spends a limit", async () => {
+  const s = await stage();
+  const sessionId = await created(s);
+  await db.insert(schema.workspacePermissionPolicies).values({
+    workspaceId: s.workspaceId,
+    revision: 1,
+    changedBy: s.userId,
+    policy: {
+      ...emptyPermissionPolicy(s.workspaceId),
+      assignments: [
+        {
+          target: { kind: "user", id: s.userId },
+          roles: [],
+          groups: [],
+          permissions: [{ action: "session.submit", effect: "deny" }],
+        },
+      ],
+    },
+  });
+  const before = await written();
+  const limits = () => {
+    throw new Error("a denied input reached admission");
+  };
+  expect((await create(s, { limits })).outcome).toBe("actor_inactive");
+  expect((await append(s, sessionId, { limits })).outcome).toBe(
+    "actor_inactive",
+  );
+  expect(await written()).toEqual(before);
 });
 
 describe("an input to a Slack session: the order of its refusals", () => {

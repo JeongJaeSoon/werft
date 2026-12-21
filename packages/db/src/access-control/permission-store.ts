@@ -6,6 +6,7 @@ import {
   emptyPermissionPolicy,
   MANAGEMENT_ROLES,
   type PermissionStore,
+  permissionEffect,
   permissionSources,
   previewPermissionPolicy,
   requirePermissionRevision,
@@ -29,6 +30,36 @@ import { lockPeople } from "./people-locks.ts";
 /** Refresh only this workspace's open consoles, once the write commits. */
 export function notifyPermissionChange(tx: Database, workspaceId: string) {
   return notifyAfterCommit(tx, "session_events", `permissions:${workspaceId}`);
+}
+
+// The first revision has no policy row. A new team membership can also
+// introduce a denial. Serialize both writes with acceptance in this workspace.
+export async function lockPermissionRevision(
+  tx: Database,
+  workspaceId: string,
+  mode: "share" | "no key update",
+) {
+  await tx
+    .select({ id: workspaces.id })
+    .from(workspaces)
+    .where(eq(workspaces.id, workspaceId))
+    .for(mode);
+}
+
+/** Check a person's input after the session lock, before any agent or team lock. */
+export async function lockSubmitPermission(
+  tx: Database,
+  workspaceId: string | null | undefined,
+  userId: string | null,
+) {
+  if (!workspaceId || !userId) return true;
+  await lockPermissionRevision(tx, workspaceId, "share");
+  return (
+    permissionEffect(
+      "session.submit",
+      await readPermissionSources(tx, workspaceId, userId),
+    ) !== "deny"
+  );
 }
 
 async function latest(
@@ -175,12 +206,7 @@ export function createPostgresPermissionStore(db: Database): PermissionStore {
             "Only a workspace manager can change permissions",
           );
         }
-        // The first revision has no policy row to lock. Serialize on this workspace alone.
-        await tx
-          .select({ id: workspaces.id })
-          .from(workspaces)
-          .where(eq(workspaces.id, workspaceId))
-          .for("no key update");
+        await lockPermissionRevision(tx, workspaceId, "no key update");
         const live = await tx
           .select({ id: memberTeams.id })
           .from(memberTeams)

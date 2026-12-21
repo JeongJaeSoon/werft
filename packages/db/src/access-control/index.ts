@@ -60,6 +60,10 @@ export {
   lockPeople,
 } from "./people-locks.ts";
 export {
+  lockSubmitPermission,
+  readPermissionSources,
+} from "./permission-store.ts";
+export {
   keyReaches,
   lockAgentUsage,
   lockAgentUse,

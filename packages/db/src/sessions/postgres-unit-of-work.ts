@@ -97,6 +97,7 @@ import {
   lockPreviewManager,
   lockRequester,
   lockSessionReach,
+  lockSubmitPermission,
   lockUnboundRefs,
   NO_REQUESTER,
   pinnedLimitOf,
@@ -482,6 +483,9 @@ export function createPostgresSessionUnitOfWork(
         }
         // Keys from before workspaces have no settings.
         const workspaceId = input.principal.actor?.workspaceId;
+        if (!(await lockSubmitPermission(tx, workspaceId, requester.userId))) {
+          return { outcome: "actor_inactive" };
+        }
         let usage: UsageDecision | null = null;
         let callerLimit: CallerLimit | null = null;
         let limitedAgentId: string | null = null;
@@ -906,7 +910,14 @@ export function createPostgresSessionUnitOfWork(
           if (dimension !== null)
             return { outcome: "caller_limited", dimension };
         }
-        if (!(await keyReaches(tx, requester, session.agentReleaseId))) {
+        if (
+          !(await keyReaches(tx, requester, session.agentReleaseId)) ||
+          !(await lockSubmitPermission(
+            tx,
+            session.workspaceId,
+            requester.userId,
+          ))
+        ) {
           return { outcome: "actor_inactive" };
         }
         // Locked before the reach below takes any team (see lockAgentUsage),
