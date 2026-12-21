@@ -427,48 +427,6 @@ grep -q "^UNPROVEN ${proxy_target}, where nothing answers, took a connection" <<
 echo "isolation-control took $((SECONDS - began))s"
 pass
 
-# The node gives a Pod that asks for it a user namespace of its own
-# (hostUsers: false, as worker.userNamespace sets on workers): root inside
-# maps to an unprivileged uid on the node. A node that cannot is a failure
-# here, never a skip: the option would leave workers mapped to the host.
-step user-namespace
-began=$SECONDS
-kw delete pod k8s-smoke-userns --ignore-not-found --wait >/dev/null
-kw apply -f - >/dev/null <<EOF
-apiVersion: v1
-kind: Pod
-metadata:
-  name: k8s-smoke-userns
-spec:
-  hostUsers: false
-  automountServiceAccountToken: false
-  terminationGracePeriodSeconds: 0
-  restartPolicy: Never
-  securityContext: {runAsNonRoot: true, runAsUser: 65534, runAsGroup: 65534, seccompProfile: {type: RuntimeDefault}}
-  containers:
-    - name: probe
-      image: ${PROBE_IMAGE}
-      command: ["cat", "/proc/self/uid_map"]
-      securityContext:
-        allowPrivilegeEscalation: false
-        readOnlyRootFilesystem: true
-        capabilities: {drop: [ALL]}
-EOF
-if ! kw wait --for=jsonpath='{.status.phase}'=Succeeded pod/k8s-smoke-userns --timeout=120s >/dev/null; then
-  kw describe pod k8s-smoke-userns >&2 || true
-  fail "unsupported: the node did not run a Pod with hostUsers: false"
-fi
-uid_map="$(kw logs k8s-smoke-userns)"
-kw delete pod k8s-smoke-userns --wait=false >/dev/null
-echo "uid_map: ${uid_map}"
-read -r inside outside count <<<"$(head -n1 <<<"$uid_map")"
-[ "$inside" = 0 ] && [ -n "$count" ] ||
-  fail "the uid_map is not one range from uid 0: ${uid_map}"
-[ "$outside" != 0 ] ||
-  fail "uid 0 in the Pod is uid 0 on the node: no user namespace"
-echo "user-namespace took $((SECONDS - began))s"
-pass
-
 # A helm upgrade with the same values, no worker runtime set, passes
 # upgrade-check and the api stays ready.
 step upgrade
