@@ -2527,6 +2527,7 @@ describe("sessionGrant", () => {
     );
     expect(ambiguous.receipts[0]).toMatchObject({
       status: "failed",
+      error: { code: "GITHUB_REFUSED" },
       result: {
         repository_id: "app",
         reason_code: "ambiguous_app",
@@ -2548,8 +2549,29 @@ describe("sessionGrant", () => {
     expect(
       (await refused(removed.sessionGrant() as Promise<unknown>)).reason,
     ).toBe("pinned_app_removed");
-    expect(removed.receipts[0]?.result).toMatchObject({
-      reason_code: "pinned_app_removed",
+    expect(removed.receipts[0]).toMatchObject({
+      error: { code: "GITHUB_REFUSED" },
+      result: { reason_code: "pinned_app_removed" },
+    });
+    const elsewhere = bundle({
+      registered: { author: [registered(CONNECTION_A, 101).entry] },
+      pins: memoryPins([
+        {
+          repositoryId: "app",
+          role: "author",
+          connectionId: CONNECTION_B,
+          appId: 102,
+          pinnedBy: "first_mint",
+        },
+      ]).pins,
+    });
+    await expect(elsewhere.sessionGrant()).rejects.toBeInstanceOf(
+      ForgeCredentialError,
+    );
+    expect(elsewhere.receipts[0]).toMatchObject({
+      status: "failed",
+      error: null,
+      result: { connection_id: CONNECTION_B, pin_state: "pinned_unreachable" },
     });
     for (const [installed, pinState] of [
       [false, "none_unreachable"],
@@ -2570,6 +2592,7 @@ describe("sessionGrant", () => {
       );
       expect(unreachable.receipts[0]).toMatchObject({
         status: "failed",
+        error: null,
         result: { repository_id: "app", pin_state: pinState },
       });
     }
