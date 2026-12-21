@@ -315,6 +315,14 @@
       "ja": "implemented"
     }
   },
+  "P44": {
+    "paths": ["run-server/self-hosting/explanation/outbound-traffic"],
+    "locales": {
+      "ko": "implemented",
+      "en": "implemented",
+      "ja": "implemented"
+    }
+  },
   "H01": {
     "paths": ["run-server/self-hosting/observability"],
     "mergedInto": "P40",
