@@ -1,4 +1,11 @@
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  onTestFinished,
+  test,
+} from "bun:test";
 import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
 import {
@@ -391,11 +398,33 @@ describe("a light checkpoint, opened where the remote's history is", () => {
   });
 
   test("is refused over the bundle limit, counting its header", async () => {
+    // A capture stamps the commits and tags it writes with the time, which
+    // moves the size. It takes `git` and PATH from this process but no date
+    // variables, so a `git` found first on PATH pins them.
+    const bin = join(scratch, "bin");
+    await mkdir(bin);
+    await writeFile(
+      join(bin, "git"),
+      [
+        "#!/bin/sh",
+        "export GIT_AUTHOR_DATE='@1700000000 +0000'",
+        "export GIT_COMMITTER_DATE='@1700000000 +0000'",
+        `: > '${join(bin, "used")}'`,
+        `exec '${Bun.which("git")}' "$@"`,
+        "",
+      ].join("\n"),
+      { mode: 0o755 },
+    );
+    const path = process.env.PATH;
+    process.env.PATH = `${bin}:${path}`;
+    onTestFinished(() => {
+      process.env.PATH = path;
+    });
     const size = (await capture()).bundle.bytes;
     const limited = (maxBundleBytes: number) => attempt({ maxBundleBytes });
 
-    // Each capture writes a snapshot commit stamped to the second, which can
-    // move the size by a byte, so the edges leave room for that.
+    expect(existsSync(join(bin, "used"))).toBe(true);
+    expect(await limited(size)).toMatchObject({ status: "captured" });
     expect(await limited(size + 32)).toMatchObject({ status: "captured" });
     expect(await limited(size - 32)).toMatchObject({
       overLimit: true,
