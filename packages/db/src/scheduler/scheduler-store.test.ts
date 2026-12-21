@@ -3164,6 +3164,7 @@ describe("long work in line waits only behind short work: no count of long work 
   async function carriedOn(
     sessionId: string,
     inLine: InLine & { personAhead?: boolean },
+    reason = "boundary_stop",
   ) {
     if (inLine.personAhead) {
       await db.insert(turns).values({
@@ -3180,7 +3181,7 @@ describe("long work in line waits only behind short work: no count of long work 
       sequence: inLine.personAhead ? 3 : 2,
       message: "carry on",
       status: "queued",
-      requesterAuth: { carried_from: { turn: "1", reason: "boundary_stop" } },
+      requesterAuth: { carried_from: { turn: "1", reason } },
       ...queued(inLine),
     });
   }
@@ -3189,14 +3190,20 @@ describe("long work in line waits only behind short work: no count of long work 
    * A session in line whose first turn ran `ranS` and ended `ran_long`, and
    * whose worker went at that boundary and gave its slot back. `drained`:
    * the scheduler had asked the launch to drain for its replacement; else
-   * the worker gave the slot back at the turn's end on its own.
+   * the worker gave the slot back at the turn's end on its own. `completed`:
+   * the first turn finished instead, and the queued one follows up a push.
    */
   async function ranLongInLine(
     ranS: number,
     {
       drained,
+      completed,
       ...inLine
-    }: InLine & { drained: boolean; personAhead?: boolean },
+    }: InLine & {
+      drained: boolean;
+      completed?: boolean;
+      personAhead?: boolean;
+    },
   ) {
     const sessionId = await insertUnassigned();
     const executionId = `exec-${sessionId}`;
@@ -3231,13 +3238,21 @@ describe("long work in line waits only behind short work: no count of long work 
       sessionId,
       sequence: 1,
       message: "long",
-      status: "interrupted",
-      terminalReason: TURN_RAN_LONG_REASON,
+      ...(completed
+        ? { status: "completed" as const }
+        : {
+            status: "interrupted" as const,
+            terminalReason: TURN_RAN_LONG_REASON,
+          }),
       attemptId,
       startedAt: ago(ranS + 30),
       endedAt: ago(30),
     });
-    await carriedOn(sessionId, inLine);
+    await carriedOn(
+      sessionId,
+      inLine,
+      completed ? "push_follow_up" : undefined,
+    );
     return sessionId;
   }
 
@@ -3629,6 +3644,22 @@ describe("long work in line waits only behind short work: no count of long work 
         long: false,
         carriesYield: undefined,
         order: 0,
+      });
+    });
+
+    test("a long turn that completed on a drained worker carries nothing on: its follow-up waits behind new long work that came first", async () => {
+      const fresh = await newLongInLine({ waitedS: 600 });
+      const followUp = await ranLongInLine(RAN_LONG_S, {
+        drained: true,
+        completed: true,
+        waitedS: 300,
+      });
+
+      expect(await pickedInOrder()).toEqual([fresh, followUp]);
+      expect((await readLine()).get(followUp)).toEqual({
+        long: true,
+        carriesYield: undefined,
+        order: 2,
       });
     });
 
