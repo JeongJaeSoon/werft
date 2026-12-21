@@ -136,6 +136,8 @@ Claude・OpenAI の価格表と長さ区間の価格表にないモデルには�
 
 単価表にあるモデルを 0 円にする書き込み（モデル別課金、`billing: none` 接続への有料モデル追加、`billing: none` 接続や `model_billing` のインポート）は、応答に `warning: "paid_model_zeroed"` と `zeroed_models` を返し、レシートにも残します。モデル別課金の変更は `set_connection_model_billing` レシート（実行者・時刻・モデル・変更前・変更後）として記録されます。
 
+コンソールの設定 > モデル接続では、接続の表の下に **モデル単価** の表が出ます。価格表と LiteLLM snapshot が単価を持つモデル名ごとに、100 万トークンあたりの入力・出力・キャッシュ読み取り・短期書き込み・長期書き込みの単価を 1 行で示し、有効な接続に運用者が設定した単価は「運用者の単価」タグ付きで先頭に並びます。提供元とシリーズで絞り込み、モデル名で検索できます。行を押すと長いプロンプトの区間、speed と US リージョンの倍率、ウェブ検索の料金が表示されます。`—` は表に個別の単価がない欄で、無料ではありません。同じ一覧は `GET /v1/installation/settings/model-prices`（ログインした workspace admin）が返します。
+
 `GET /v1/installation/settings/connections` の `model_billing` は各モデルの現在の値と根拠（`basis`）を返します。コンソールでは単価表にないモデル（`private_unlisted`・`unpriced`）に「単価表にないモデル」が付き、単価を入れるまで課金の選択がロックされ、値が `none` で根拠が `admin` または `admin_carried` のモデルにだけ「管理者が0円に変更」が付きます。プロンプトの長さで単価が変わり、長さ区間の価格表にない LiteLLM 単価 snapshot のモデル（`not_carried: "prompt_tiers"`）には「写していません(長さの区間)」が付き、単価の欄の説明の 1 行目が次のリリースの前に単価を入れるよう案内します。
 
 | `basis` 値 | 意味 |
