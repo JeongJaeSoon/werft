@@ -130,7 +130,7 @@ const MIGRATIONS_ONLY = [
   // 0410: the two procfs files that list the database server's addresses,
   // read by the owner's right for a caller that has none; PUBLIC may not run it.
   "function installation_database_network_files() TABLE(fib_trie text, if_inet6 text) language sql volatility=v parallel=u security definer set search_path=pg_catalog, pg_temp body md5 6d8068ac8b3e6260a227f164172d6ca0",
-  // 0624, 0668: a launch plan changes only its fill-once columns, each once.
+  // 0624, 0669: a launch plan changes only its fill-once columns, each once.
   "function launch_plans_fill_once() trigger language plpgsql volatility=v parallel=u body md5 12100168869ab4876730696c2bd82732",
   // Any other agent's managing team keeps an active member; checked at commit.
   "function managing_team_keep_one() trigger language plpgsql volatility=v parallel=u body md5 4d44bc5c5492f9fcd46098fc3767f30e",
