@@ -552,6 +552,7 @@ describe("OpenAPI document", () => {
         "/v1/sessions/{id}/github/workflow-runs/{run_id}",
         "/v1/sessions/{id}/github/workflow-runs/{run_id}/rerun",
         "/v1/sessions/{id}/interrupt",
+        "/v1/sessions/{id}/launch-records",
         "/v1/sessions/{id}/messages",
         "/v1/sessions/{id}/outcomes",
         "/v1/sessions/{id}/outputs",

@@ -65,7 +65,7 @@ import {
   useSessionUsage,
 } from "../sessions.ts";
 import { CheckpointTimeline } from "./checkpoint-timeline.tsx";
-import { LaunchRecords } from "./launch-records.tsx";
+import { LaunchRecords, LEVEL_NAME } from "./launch-records.tsx";
 import {
   ContinueTurn,
   PendingAnswers,
@@ -392,7 +392,7 @@ export function SessionDetail({
       {detail.isolation_level ? (
         <Text variant="meta" className="m-0 text-muted-foreground">
           {t("session.isolation.line", {
-            level: t(`session.isolation.level.${detail.isolation_level}`),
+            level: t(LEVEL_NAME[detail.isolation_level]),
           })}
         </Text>
       ) : null}

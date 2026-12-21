@@ -6,6 +6,7 @@ import {
 } from "@werft-ai/contracts";
 import {
   InvalidCursorError,
+  imageIdentity,
   type LaunchRecordReadStore,
 } from "@werft-ai/platform";
 import { and, desc, eq, isNotNull, isNull, lt } from "drizzle-orm";
@@ -74,7 +75,7 @@ export function createPostgresLaunchRecordRead(
           runtime: workerRuntimeSchema.parse(row.runtime),
           decided_by: isolationDecidedBySchema.parse(row.decidedBy),
           deviation: isolationDeviationSchema.nullable().parse(row.deviation),
-          image: row.image as string,
+          image_digest: imageIdentity(row.image as string),
           disk: launchDiskSchema.parse(row.disk),
           skills: (row.extensions as LaunchExtensions).skills,
           mcp_servers: (row.extensions as LaunchExtensions).mcp_servers,

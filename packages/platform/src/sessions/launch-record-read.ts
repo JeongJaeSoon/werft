@@ -11,16 +11,11 @@ import {
   requirePermitted,
   wouldAllow,
 } from "../access-control/index.ts";
-import { imageIdentity } from "../scheduler/worker-images.ts";
 import { egressRecordsOf } from "./egress-denial-read.ts";
 
 /** A launch a worker took up, as stored. */
-export type StoredLaunchRecord = Omit<
-  LaunchRecord,
-  "level" | "image_digest"
-> & {
+export type StoredLaunchRecord = Omit<LaunchRecord, "level"> & {
   runtime: WorkerRuntime;
-  image: string;
 };
 
 export interface LaunchRecordReadStore {
@@ -69,10 +64,9 @@ export function createLaunchRecordReadService(deps: {
         limit: query.limit,
       });
       return {
-        items: page.items.map(({ runtime, image, ...item }) => ({
+        items: page.items.map(({ runtime, ...item }) => ({
           ...item,
           level: levelOfRuntime(runtime),
-          image_digest: imageIdentity(image),
         })),
         next_cursor: page.nextCursor,
       };

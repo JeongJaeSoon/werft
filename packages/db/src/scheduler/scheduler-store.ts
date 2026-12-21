@@ -382,12 +382,8 @@ export function createPostgresSchedulerStore(
               }),
         });
         if (plan && input.launchPlan) {
-          await useLaunchPlan(
-            tx,
-            plan,
-            { ...intent, image: input.image },
-            input.launchPlan.installed,
-          );
+          const launch = { ...intent, image: input.image };
+          await useLaunchPlan(tx, plan, launch, input.launchPlan.installed);
           await announceLowered(tx, sources.notices, plan, options.logger);
         }
         await tx
