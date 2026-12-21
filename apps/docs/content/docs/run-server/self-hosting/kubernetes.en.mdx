@@ -427,57 +427,10 @@ kubectl -n werft logs job/werft-isolation-check
 | `reachable` | It reached the api or DNS (the `FAIL` lines name the addresses). Workers are not isolated | Check that the cluster CNI enforces NetworkPolicy (on EKS, enable the VPC CNI network policy agent). Check that `networkPolicy.enabled` is `true`. After the fix, run the step 4 command again with the same `VERSION`; the Job runs again |
 | `unproven` | It did not reach the egress proxy either, or got no Service address, so it cannot tell. Something in the Pod (a service mesh sidecar, ztunnel) accepted a connection to an address nothing answers (`192.0.2.1:9`), so it cannot tell whether an address was reached; an `UNPROVEN 192.0.2.1:9, where nothing answers, took a connection` line says so. When no address was handed over, an `UNPROVEN no Service address was handed over` line says so, and when an address handed over is not a `<host>:<port>`, an `UNPROVEN a Service address handed over is not <host>:<port>` line does | Check that the egress proxy Pods are ready and run the step 4 command again. If no address was handed over, read the hook Job's log the line names (`kubectl -n <release namespace> logs job/werft-isolation-handoff`). If the control address line is there, check that the check Pod and the worker Pods carry the `sidecar.istio.io/inject: "false"` and `istio.io/dataplane-mode: none` labels, and the mesh injection settings of their namespace ([Clusters with a service mesh (Istio)](#service-mesh)) |
 
-4. <a id="node-check" />Check the worker nodes. The items below are node settings: neither the Job above nor Werft checks them, and workers run silently when they are wrong. Check every node workers run on (the node pool `worker.nodeSelector` picks).
+4. Check the worker nodes. These two values are node settings: neither the Job above nor Werft checks them, and workers run silently when they are wrong. Check every node workers run on (the node pool `worker.nodeSelector` picks).
 
 - **`kernel.yama.ptrace_scope` is `1` or higher**: at 0, or without Yama, a tool command in a worker can read the engine's memory in the same worker, model token included. Read it on the node with `cat /proc/sys/kernel/yama/ptrace_scope`.
 - **The kubelet's `podPidsLimit` is set**: a worker Pod has no field for a PID count, so only the node kubelet's `podPidsLimit` bounds one worker's processes. Unset, one worker can use up the node's PIDs. Set it in the node pool's kubelet configuration (on EKS, the kubelet arguments of the launch template; on a managed node pool, its kubelet settings).
-- **The IMDS hop limit is `1` (EC2)**: at `2` or higher, a Pod can get the node's IAM credentials from the node metadata. The hop limit does not stop IMDSv1, so also check that `HttpTokens` is `required`. It is fine when the first two commands below show `required` and `1` for every node.
-- **A node pool only for workers**: fill in `worker.nodeSelector` and `worker.tolerations` and taint that pool. It is fine when the third command below shows the taint and the fourth shows only worker and DaemonSet Pods.
-- **No node-local-dns on worker nodes**: when every node has an address that answers DNS, NetworkPolicy may not block that path. It is fine when the fifth command below shows no Pod running on a worker node.
-
-```bash
-kubectl get nodes -l <worker-node-label> -o jsonpath='{.items[*].spec.providerID}'
-aws ec2 describe-instances --instance-ids <instance-id> --query 'Reservations[].Instances[].[InstanceId,MetadataOptions.HttpTokens,MetadataOptions.HttpPutResponseHopLimit]' --output text
-kubectl get nodes -l <worker-node-label> -o custom-columns=NAME:.metadata.name,TAINTS:.spec.taints
-kubectl get pods -A -o wide --field-selector spec.nodeName=<worker-node-name>
-kubectl get pods -A -l k8s-app=node-local-dns -o wide
-```
-
-## Find connections that bypass the egress proxy [#proxy-bypass]
-
-The worker NetworkPolicy lets Pods with the `app.kubernetes.io/part-of=werft`, `app.kubernetes.io/component=worker`, and `werft.installation` labels connect out only to TCP `3128` and `3129` of the egress proxy Pods. With `networkPolicy.worker.allowDirectGateway: true`, port `3200` of the api is open too. Workers do not use DNS (`dnsPolicy: None`). Use the two logs below to find connections the policy did not enforce. The examples read the AWS VPC flow log and the Route 53 Resolver query log with CloudWatch Logs Insights.
-
-First write down the addresses. The flow log records Pod addresses, not the Service ClusterIP.
-
-```bash
-kubectl -n werft get pods -l app.kubernetes.io/component=egress-proxy -o wide
-kubectl -n werft-workers get pods -l app.kubernetes.io/part-of=werft,app.kubernetes.io/component=worker -o wide
-```
-
-In the VPC flow log, select the connections sent by the worker node subnet that did not go to the egress proxy.
-
-```text
-fields @timestamp, srcAddr, dstAddr, dstPort, protocol, action
-| filter isIpv4InSubnet(srcAddr, "<worker-node-subnet-cidr>")
-| filter not (dstAddr in ["<egress-proxy-pod-ip>"] and dstPort in [3128, 3129])
-| stats count(*) as flows, sum(bytes) as total_bytes by srcAddr, dstAddr, dstPort, action
-| sort total_bytes desc
-| limit 100
-```
-
-The result also mixes in the node's own connections (kubelet, image pull), DaemonSet connections, and reply traffic. Remove the destinations you know and look at what remains. The VPC CNI may replace the source address of Pod traffic leaving the VPC with the node address, so do not filter by worker Pod address only. An unfamiliar destination with `action` `ACCEPT` is a connection the policy did not block.
-
-The flow log does not record traffic within one node, DNS sent to the VPC resolver, or connections to the metadata address (`169.254.169.254`). Read DNS in the Resolver query log. Worker Pods ask no DNS questions, so any query from a worker Pod address is abnormal.
-
-```text
-fields @timestamp, srcaddr, srcids.instance, query_name, query_type
-| filter srcids.instance in ["<worker-node-instance-id>"]
-| stats count(*) as queries by srcaddr, query_name, query_type
-| sort queries desc
-| limit 100
-```
-
-A query that went through cluster DNS is recorded with the CoreDNS address, so also check the flow log for connections from worker addresses to port `53`. Connections the egress proxy received are in the `Egress allowed` and `Egress denied` lines of `kubectl -n werft logs deploy/werft-egress-proxy`.
 
 ## Troubleshooting [#자주-막히는-곳]
 
