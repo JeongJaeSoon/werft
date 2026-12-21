@@ -262,6 +262,31 @@ describe("API connections as stored", () => {
     ]);
   });
 
+  test("asks the policy for api_connection.manage on the workspace before every write", async () => {
+    const { ws, admin } = await world();
+    const policy = createAuthorizationPolicy({
+      identity: createDatabaseIdentityReader(db),
+    });
+    const asked: string[] = [];
+    const api = createApiConnectionService({
+      authorization: {
+        ...policy,
+        authorize: (request, options) => {
+          asked.push(`${request.action} ${request.resource.kind}`);
+          return policy.authorize(request, options);
+        },
+      },
+      store: createPostgresApiConnectionStore(db, key),
+    });
+    const { id } = await api.create(admin, registration());
+    await api.putKey(admin, id, {
+      subject: WORKSPACE,
+      fields: [{ field_no: 1, value: fakeKey() }],
+    });
+    await api.setEnabled(admin, id, await agent(ws, admin), true);
+    expect(asked).toEqual(Array(3).fill("api_connection.manage workspace"));
+  });
+
   test("rejects agent admins, members and API keys for every management write", async () => {
     const { ws, admin } = await world();
     const api = management();
