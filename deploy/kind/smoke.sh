@@ -407,6 +407,26 @@ fi
 echo "namespace-labels took $((SECONDS - began))s"
 pass
 
+# The isolation check trusts what it reaches only once a control address,
+# where nothing answers, takes no connection. Run again as a Job of its own:
+# with the control closed (as installed) the verdict is the install's;
+# with a control that answers (the egress proxy, the one address a worker
+# reaches) it is unproven, whatever the policy holds.
+step isolation-control
+began=$SECONDS
+isolation_rerun closed
+[ "$(jq -r .verdict <<<"$rerun_verdict")" = isolated ] ||
+  fail "with the control closed the check said ${rerun_verdict}, not isolated"
+proxy_target="$(sed -n 's/^ok  *egress proxy \([^ ]*\) answers.*/\1/p' <<<"$rerun_log")"
+[ -n "$proxy_target" ] || fail "the check named no egress proxy that answers"
+isolation_rerun open "$proxy_target"
+grep -q "^UNPROVEN ${proxy_target}, where nothing answers, took a connection" <<<"$rerun_log" ||
+  fail "the open control left no UNPROVEN line"
+[ "$(jq -r .verdict <<<"$rerun_verdict")" = unproven ] ||
+  fail "with the control open the check said ${rerun_verdict}, not unproven"
+echo "isolation-control took $((SECONDS - began))s"
+pass
+
 # The node gives a Pod that asks for it a user namespace of its own
 # (hostUsers: false, as worker.userNamespace sets on workers): root inside
 # maps to an unprivileged uid on the node. A node that cannot is a failure
@@ -447,26 +467,6 @@ read -r inside outside count <<<"$(head -n1 <<<"$uid_map")"
 [ "$outside" != 0 ] ||
   fail "uid 0 in the Pod is uid 0 on the node: no user namespace"
 echo "user-namespace took $((SECONDS - began))s"
-pass
-
-# The isolation check trusts what it reaches only once a control address,
-# where nothing answers, takes no connection. Run again as a Job of its own:
-# with the control closed (as installed) the verdict is the install's;
-# with a control that answers (the egress proxy, the one address a worker
-# reaches) it is unproven, whatever the policy holds.
-step isolation-control
-began=$SECONDS
-isolation_rerun closed
-[ "$(jq -r .verdict <<<"$rerun_verdict")" = isolated ] ||
-  fail "with the control closed the check said ${rerun_verdict}, not isolated"
-proxy_target="$(sed -n 's/^ok  *egress proxy \([^ ]*\) answers.*/\1/p' <<<"$rerun_log")"
-[ -n "$proxy_target" ] || fail "the check named no egress proxy that answers"
-isolation_rerun open "$proxy_target"
-grep -q "^UNPROVEN ${proxy_target}, where nothing answers, took a connection" <<<"$rerun_log" ||
-  fail "the open control left no UNPROVEN line"
-[ "$(jq -r .verdict <<<"$rerun_verdict")" = unproven ] ||
-  fail "with the control open the check said ${rerun_verdict}, not unproven"
-echo "isolation-control took $((SECONDS - began))s"
 pass
 
 # A helm upgrade with the same values, no worker runtime set, passes
