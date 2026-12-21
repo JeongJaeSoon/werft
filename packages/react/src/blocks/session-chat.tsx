@@ -41,6 +41,7 @@ import type {
 import { cutOffReasonWords } from "./session-steps.ts";
 import { SlackSource } from "./slack-message-link.tsx";
 import { useBlockText } from "./text.ts";
+import { toolLabel, toolTarget } from "./tool-line.ts";
 
 /** One line of the chat, in the order it happened. */
 export type ChatItem =
@@ -689,11 +690,14 @@ export function SessionChat({
                 {item.calls.map((call) => (
                   <ChatToolItem
                     key={call.id}
-                    name={call.name}
-                    time={time(call.at)}
+                    name={toolLabel(call.name)}
+                    target={toolTarget(call.input)}
+                    failed={call.result?.error === true}
                     status={
                       call.result?.error ? (
-                        <Badge variant="red">{t("session.chat.failed")}</Badge>
+                        <span className="sr-only">
+                          {t("session.chat.failed")}
+                        </span>
                       ) : call.notRun ? (
                         <Badge variant="gray">{t("session.chat.notRun")}</Badge>
                       ) : call.result === null && working ? (

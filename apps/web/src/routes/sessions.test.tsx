@@ -3062,6 +3062,118 @@ describe("session detail", () => {
     ).toHaveLength(1);
   });
 
+  /** Emits the calls (and any results), opens the group and gives its lines. */
+  const openTools = async (
+    calls: { id: string; name: string; input: unknown }[],
+    results: { id: string; error: boolean }[] = [],
+  ) => {
+    renderAt(`/sessions/${SESSION_ID}`, detailRoutes);
+    await waitFor(() => expect(stream.requests).toHaveLength(1));
+    await act(async () => stream.open());
+    for (const call of calls) {
+      act(() =>
+        stream.emit(`ev_${call.id}`, "tool_use", {
+          type: "assistant",
+          tool_call: call,
+        }),
+      );
+    }
+    for (const result of results) {
+      act(() =>
+        stream.emit(`ev_r_${result.id}`, "tool_result", {
+          tool_result: {
+            tool_call_id: result.id,
+            is_error: result.error,
+            text: "out",
+          },
+        }),
+      );
+    }
+    const group = (
+      await screen.findByText(`도구 호출 ${calls.length}`)
+    ).closest("[data-slot='chat-tool-group']") as HTMLDetailsElement;
+    const user = await setupUser();
+    await user.click(within(group).getByText(`도구 호출 ${calls.length}`));
+    const lines = [
+      ...group.querySelectorAll<HTMLElement>("[data-slot='chat-tool-item']"),
+    ];
+    return { group, lines, user };
+  };
+
+  test("the unfolded tool calls are one grey box of tool and target lines", async () => {
+    const { group, lines } = await openTools([
+      { id: "tu_1", name: "Read", input: { file_path: "payments/retry.ts" } },
+      {
+        id: "tu_2",
+        name: "Grep",
+        input: { pattern: "retry", path: "payments/" },
+      },
+      { id: "tu_3", name: "Bash", input: { command: "bun test\n  payments" } },
+    ]);
+    const box = group.querySelector("ol") as HTMLElement;
+    expect(box.classList.contains("bg-surface-sunken")).toBe(true);
+    expect(box.classList.contains("font-mono")).toBe(true);
+    expect(box.classList.contains("border")).toBe(false);
+    // The line's words; a status may follow them.
+    expect(
+      lines.map((line) => line.querySelector("summary > span")?.textContent),
+    ).toEqual([
+      "Read payments/retry.ts",
+      "Grep retry payments/",
+      "Bash bun test payments",
+    ]);
+    // No time or arrow on a line: the box reads as a list of what was done.
+    expect(box.querySelector("time, svg")).toBeNull();
+  });
+
+  test("an MCP tool reads as server and tool, not its raw name", async () => {
+    const { lines } = await openTools([
+      { id: "tu_1", name: "mcp__helpdesk__list_tickets", input: {} },
+    ]);
+    expect(lines[0]?.querySelector("summary > span")?.textContent).toBe(
+      "helpdesk · list_tickets",
+    );
+  });
+
+  test("a failed call marks its own line", async () => {
+    const { lines } = await openTools(
+      [
+        { id: "tu_1", name: "Read", input: { file_path: "a.ts" } },
+        { id: "tu_2", name: "Bash", input: { command: "make" } },
+      ],
+      [
+        { id: "tu_1", error: false },
+        { id: "tu_2", error: true },
+      ],
+    );
+    const [ok, failed] = lines.map(
+      (line) => line.querySelector("summary") as HTMLElement,
+    );
+    expect(ok?.classList.contains("text-destructive")).toBe(false);
+    expect(failed?.classList.contains("text-destructive")).toBe(true);
+    // Said once, on its line, for a screen reader; no badge row of its own.
+    expect(failed?.textContent).toBe("Bash make실패");
+    expect(failed?.querySelector(".sr-only")?.textContent).toBe("실패");
+    expect(lines[1]?.querySelector("[data-slot=badge]")).toBeNull();
+  });
+
+  test("a tool call row is reached by keyboard and opens its input and output", async () => {
+    const { lines, user } = await openTools(
+      [{ id: "tu_1", name: "Bash", input: { command: "make" } }],
+      [{ id: "tu_1", error: false }],
+    );
+    const line = lines[0]?.querySelector("details") as HTMLDetailsElement;
+    const summary = line.querySelector("summary") as HTMLElement;
+    // A <summary> is the browser's own button: Tab reaches it and Enter
+    // opens it. happy-dom has no such default, so the press is a click.
+    summary.focus();
+    expect(document.activeElement).toBe(summary);
+    await user.click(summary);
+    expect(line.open).toBe(true);
+    expect(line.textContent).toContain('"command": "make"');
+    expect(within(line).getByText("out")).toBeTruthy();
+  });
+
   test.each([
     ["ko", "이 세션에 메시지", "도구 호출 1", "도구 호출 2"],
     ["en", "Message this session", "Tool calls 1", "Tool calls 2"],
