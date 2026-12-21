@@ -62,12 +62,34 @@ Before you put company data in, check the following on a validation install. The
 
 | What to check | How to check | Expected |
 | --- | --- | --- |
-| The only model connection is the in-house LiteLLM | Read `connections` in the result of `bun run settings:k8s export` ([Model connections](/run-server/self-hosting/model-connections)) | One connection whose `kind` is `litellm` |
+| The only model connection is the in-house LiteLLM. The achievement judge connection (`openai_decisions`) is [below](#decisions-connection) | Read `connections` in the result of `bun run settings:k8s export` ([Model connections](/run-server/self-hosting/model-connections)) | One agent connection whose `kind` is `litellm`. No `openai_decisions` connection, or a disabled one, or its `endpoint` is the in-house LiteLLM |
+| Claude sessions through LiteLLM get an auto mode verdict | [Below](#auto-mode-check) | Not verified |
 | The allowed addresses include no LLM service address and no GitHub API address | The **External addresses** screen in settings, or `GET /v1/workspace/egress-destinations` ([Allowed addresses](/agents/network-access)) | No `api.anthropic.com`, `api.openai.com`, or `api.github.com` |
 | The WebFetch domain pre-check is off | `workspace.settings.web_fetch_preflight` in `GET /v1/auth/me`. On screen, **WebFetch domain pre-check (Anthropic)** | `false` (the default is `true`) |
 | Personal MCP connections | Decision pending | Decision pending |
-| Verdict of the worker isolation check Job | `kubectl -n werft-workers logs job/werft-isolation-check` ([Verify](/run-server/self-hosting/kubernetes#확인)) | `isolated`. This Job does not test the cloud metadata address |
-| Worker node check | [Worker node check](/run-server/self-hosting/kubernetes#node-check) | Every item is fine |
+| Verdict of the worker isolation check Job | `kubectl -n werft-workers logs job/werft-isolation-check` ([Verify](/run-server/self-hosting/kubernetes#확인)) | `isolated` |
+| Worker node check | [Worker node check](/run-server/self-hosting/worker-nodes#node-check) | Every item is fine |
+
+### Achievement judge connection [#decisions-connection]
+
+The `openai_decisions` connection of the achievement judge Luna is not shown on the model connections screen, and its default address is `https://api.openai.com`. Manage it under **Set up decision model** in [Achievement rules](/achievements).
+
+- **Point it at the in-house LiteLLM**: set `connections.<id>.endpoint` of the connection to the in-house LiteLLM address. Judge calls go to `/v1/decisions` of that address. Whether the in-house LiteLLM serves that path is not verified. Add an internal network address through [settings document import](/run-server/self-hosting/model-connections), not the screen.
+- **Turn it off**: do not create the connection, or **Disable** it. With no enabled connection no judgment is queued and achievement rules are read only. With the workspace setting `achievement_judge.connection_id` at `null` (the default), Luna rules are not judged.
+
+### Check the auto mode verdict [#auto-mode-check]
+
+A Claude session on a `litellm` connection with a Claude model ID runs in `auto`. The classifier that judges is also a Claude model called over the same connection, so LiteLLM has to pass the engine's review request (beta) and its result. When a gateway returns `403` with no cause code, the engine reads it as a refusal of the review beta, and that process stops asking for server verdicts.
+
+1. In an `auto` session on that model, ask for a shell command such as `mkdir` in the workspace.
+2. If it runs without a permission request, a verdict came. If the permission request has `classifier.verdict` `unavailable`, no verdict came.
+3. In the LiteLLM request log, check that the review request and result pass through unchanged.
+
+When no verdict comes, the calls the classifier handles in `auto` go to a person as permission requests. A run with nobody to answer stops there, and a session waiting for that request is not paused.
+
+The actual result is **not verified**. It needs a run on an install connected to the in-house LiteLLM.
+
+A Codex session runs in `default` mode, has no classifier, and a person answers the calls the rules do not settle.
 
 For the data that remains and who can read it, see [What is kept where](/run-server/self-hosting/data-locations).
 

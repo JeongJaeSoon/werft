@@ -62,12 +62,34 @@ Werft 서버는 API(웹 콘솔 포함), scheduler, reconciler, egress proxy, Pos
 
 | 확인할 것 | 확인 방법 | 정상 |
 | --- | --- | --- |
-| 모델 연결은 사내 LiteLLM 하나뿐이다 | `bun run settings:k8s export` 결과의 `connections`를 본다 ([모델 연결](/run-server/self-hosting/model-connections)) | `kind`가 `litellm`인 연결 하나 |
+| 모델 연결은 사내 LiteLLM 하나뿐이다. 성과 판정 연결(`openai_decisions`)은 [아래](#decisions-connection) | `bun run settings:k8s export` 결과의 `connections`를 본다 ([모델 연결](/run-server/self-hosting/model-connections)) | 에이전트 연결은 `kind`가 `litellm`인 하나. `openai_decisions` 연결은 없거나, 사용 중지이거나, `endpoint`가 사내 LiteLLM |
+| LiteLLM을 거친 Claude 세션에 auto mode 판정이 나온다 | [아래](#auto-mode-check) | 확인 못 함 |
 | 허용 주소에 LLM 서비스 주소와 GitHub API 주소가 없다 | 설정의 **외부 접속 주소** 화면 또는 `GET /v1/workspace/egress-destinations` ([허용 주소](/agents/network-access)) | `api.anthropic.com`, `api.openai.com`, `api.github.com`이 없다 |
 | WebFetch 사전 도메인 확인이 꺼져 있다 | `GET /v1/auth/me`의 `workspace.settings.web_fetch_preflight`. 화면에서는 **WebFetch 사전 도메인 확인(Anthropic)** | `false` (기본값은 `true`) |
 | MCP 개인 연결 | 결정 대기 | 결정 대기 |
-| worker 격리 확인 Job의 판정 | `kubectl -n werft-workers logs job/werft-isolation-check` ([확인](/run-server/self-hosting/kubernetes#확인)) | `isolated`. 이 Job은 클라우드 메타데이터 주소를 시험하지 않는다 |
-| worker 노드 점검 | [worker 노드 점검](/run-server/self-hosting/kubernetes#node-check) | 모든 항목이 정상 |
+| worker 격리 확인 Job의 판정 | `kubectl -n werft-workers logs job/werft-isolation-check` ([확인](/run-server/self-hosting/kubernetes#확인)) | `isolated` |
+| worker 노드 점검 | [worker 노드 점검](/run-server/self-hosting/worker-nodes#node-check) | 모든 항목이 정상 |
+
+### 성과 판정 연결 [#decisions-connection]
+
+성과 판정기 Luna의 `openai_decisions` 연결은 모델 연결 화면에 나오지 않고 기본 주소가 `https://api.openai.com`이다. [성과 규칙](/achievements)의 **판정 모델 설정**에서 다룬다.
+
+- **사내 LiteLLM을 가리키기**: 연결의 `connections.<id>.endpoint`를 사내 LiteLLM 주소로 둔다. 판정 호출은 그 주소의 `/v1/decisions`로 간다. 사내 LiteLLM이 그 경로를 처리하는지는 확인 못 함. 내부 네트워크 주소는 화면이 아니라 [설정 문서 가져오기](/run-server/self-hosting/model-connections)로 넣는다.
+- **끄기**: 연결을 만들지 않거나 **사용 중지**한다. 켜진 연결이 없으면 판정이 대기열에 들어가지 않고 성과 규칙은 읽기 전용이 된다. 워크스페이스 설정 `achievement_judge.connection_id`가 `null`(기본값)이면 Luna 규칙은 판정하지 않는다.
+
+### auto mode 판정 확인 [#auto-mode-check]
+
+`litellm` 연결에서 모델 ID가 Claude인 Claude 세션은 `auto`로 돈다. 판정하는 분류기도 같은 연결로 부르는 Claude 모델이라, LiteLLM이 엔진의 검토 요청(beta)과 그 결과를 넘겨야 한다. `403`을 원인 코드 없이 돌려주는 gateway는 엔진이 검토 beta를 거절당한 것으로 읽어, 그 프로세스는 서버 판정을 더 요청하지 않는다.
+
+1. 그 모델의 `auto` 세션에서 작업 공간에 `mkdir` 같은 셸 명령을 시킨다.
+2. 권한 요청 없이 실행되면 판정이 나온 것이다. 권한 요청의 `classifier.verdict`가 `unavailable`이면 판정이 나오지 않은 것이다.
+3. LiteLLM 요청 로그에서 검토 요청과 결과가 그대로 지나가는지 본다.
+
+판정이 나오지 않으면 `auto`에서 분류기가 맡는 호출이 사람의 권한 요청으로 간다. 답할 사람이 없는 실행은 거기서 멈추고, 그 요청을 기다리는 세션은 일시 정지되지 않는다.
+
+실제 결과는 **확인 못 함**이다. 사내 LiteLLM을 붙인 설치에서 돌려야 알 수 있다.
+
+Codex 세션은 `default` 모드라 분류기가 없고, 규칙이 정하지 않은 호출은 사람이 답한다.
 
 남는 데이터와 읽을 수 있는 사람은 [무엇이 어디에 남는가](/run-server/self-hosting/data-locations)를 본다.
 

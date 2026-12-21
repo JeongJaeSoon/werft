@@ -62,12 +62,34 @@ Werft サーバーは API（Webコンソール含む）、scheduler、reconciler
 
 | 確認すること | 確認方法 | 正常 |
 | --- | --- | --- |
-| モデル接続は社内の LiteLLM 一つだけです | `bun run settings:k8s export` の結果の `connections` を確認します（[モデル接続](/run-server/self-hosting/model-connections)） | `kind` が `litellm` の接続が一つ |
+| モデル接続は社内の LiteLLM 一つだけです。成果判定の接続（`openai_decisions`）は[下](#decisions-connection)を参照します | `bun run settings:k8s export` の結果の `connections` を確認します（[モデル接続](/run-server/self-hosting/model-connections)） | エージェントの接続は `kind` が `litellm` の一つ。`openai_decisions` 接続はないか、無効か、`endpoint` が社内の LiteLLM |
+| LiteLLM を経由した Claude セッションで auto mode の判定が出ます | [下](#auto-mode-check) | 未確認 |
 | 許可アドレスに LLM サービスのアドレスと GitHub API のアドレスがありません | 設定の **外部接続先** 画面、または `GET /v1/workspace/egress-destinations`（[許可アドレス](/agents/network-access)） | `api.anthropic.com`、`api.openai.com`、`api.github.com` がない |
 | WebFetch の事前ドメイン確認がオフです | `GET /v1/auth/me` の `workspace.settings.web_fetch_preflight`。画面では **WebFetch の事前ドメイン確認(Anthropic)** | `false`（既定値は `true`） |
 | MCP の個人接続 | 決定待ち | 決定待ち |
-| worker 隔離確認 Job の判定 | `kubectl -n werft-workers logs job/werft-isolation-check`（[確認](/run-server/self-hosting/kubernetes#확인)） | `isolated`。この Job はクラウドのメタデータアドレスを試しません |
-| worker ノードの点検 | [worker ノードの点検](/run-server/self-hosting/kubernetes#node-check) | すべての項目が正常 |
+| worker 隔離確認 Job の判定 | `kubectl -n werft-workers logs job/werft-isolation-check`（[確認](/run-server/self-hosting/kubernetes#확인)） | `isolated` |
+| worker ノードの点検 | [worker ノードの点検](/run-server/self-hosting/worker-nodes#node-check) | すべての項目が正常 |
+
+### 成果判定の接続 [#decisions-connection]
+
+成果判定器 Luna の `openai_decisions` 接続はモデル接続画面に表示されず、既定のアドレスは `https://api.openai.com` です。[成果ルール](/achievements)の**判定モデルを設定**で管理します。
+
+- **社内の LiteLLM に向ける**: 接続の `connections.<id>.endpoint` を社内の LiteLLM のアドレスにします。判定の呼び出しはそのアドレスの `/v1/decisions` に送られます。社内の LiteLLM がそのパスを処理するかは未確認です。内部ネットワークのアドレスは、画面ではなく[設定ドキュメントのインポート](/run-server/self-hosting/model-connections)で追加します。
+- **無効にする**: 接続を作らないか、**無効化**します。有効な接続がないと判定は待ち行列に入らず、成果ルールは読み取り専用になります。ワークスペース設定 `achievement_judge.connection_id` が `null`（既定値）なら Luna のルールは判定しません。
+
+### auto mode の判定確認 [#auto-mode-check]
+
+`litellm` 接続でモデル ID が Claude の Claude セッションは `auto` で動きます。判定する分類器も同じ接続で呼ぶ Claude モデルのため、LiteLLM はエンジンの審査リクエスト（beta）とその結果を通す必要があります。gateway が原因コードのない `403` を返すと、エンジンは審査 beta が拒否されたと解釈し、そのプロセスはサーバー判定を要求しなくなります。
+
+1. そのモデルの `auto` セッションで、ワークスペースに `mkdir` のようなシェルコマンドを実行させます。
+2. 権限リクエストなしで実行されれば、判定が出ています。権限リクエストの `classifier.verdict` が `unavailable` なら、判定が出ていません。
+3. LiteLLM のリクエストログで、審査リクエストと結果がそのまま通ることを確認します。
+
+判定が出ないと、`auto` で分類器が担当する呼び出しは人への権限リクエストになります。答える人がいない実行はそこで止まり、そのリクエストを待つセッションは一時停止されません。
+
+実際の結果は**未確認**です。社内の LiteLLM に接続したインストールで実行する必要があります。
+
+Codex セッションは `default` モードのため分類器がなく、ルールで決まらない呼び出しは人が答えます。
 
 残るデータと読める人は[何がどこに残るか](/run-server/self-hosting/data-locations)を参照してください。
 
