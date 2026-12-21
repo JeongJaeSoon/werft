@@ -49,6 +49,7 @@ import {
   droppedInputLine,
   harvestsTurn,
   releasedDropped,
+  unsaidOf,
 } from "./memory-folder.ts";
 import { messageOf as describe } from "./message-of.ts";
 import {
@@ -1426,15 +1427,7 @@ export class WorkerHost {
       const checking = this.checkInput(run, turn);
       checking.catch(() => {});
       unwatch = await this.armQuota(run, turn);
-      const unsaid = {
-        paths: [
-          ...new Set([
-            ...(this.startup.earlierDropped?.paths ?? []),
-            ...this.turnDropped,
-          ]),
-        ],
-        more: this.startup.earlierDropped?.more ?? 0,
-      };
+      const unsaid = unsaidOf(this.startup.earlierDropped, this.turnDropped);
       const lines = [
         this.startup.unrestoredLine,
         this.unmergedLine,

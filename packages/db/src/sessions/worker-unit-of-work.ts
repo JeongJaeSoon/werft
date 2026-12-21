@@ -155,7 +155,6 @@ import {
   workerCredentials,
   workerImageRefusals,
   workerLaunches,
-  workspaces,
 } from "../schema.ts";
 import { wakeSlack } from "../slack-wake.ts";
 import { queueAchievementJudgment } from "./achievement-judgments.ts";
@@ -280,6 +279,7 @@ import {
   turnInterruptPending,
   turnStopAccepted,
 } from "./turn-interrupts.ts";
+import { webFetchPreflightSkipped } from "./web-fetch-preflight.ts";
 import {
   type SessionPlaceParticipation,
   sessionWorkspaceMcpLeftOutOf,
@@ -1705,22 +1705,6 @@ async function releaseRunOf(
     callerToolsDeny,
     releaseLanguage: responseLanguageOf(release?.snapshot),
   };
-}
-
-// Anything but a stored `false` keeps the check on, as before the setting.
-async function webFetchPreflightSkipped(
-  tx: Database,
-  session: SessionRow,
-): Promise<boolean> {
-  if (session.workspaceId === null) return false;
-  const [row] = await tx
-    .select({
-      skipped: sql<boolean>`coalesce(${workspaces.settings} -> 'web_fetch_preflight' = 'false'::jsonb, false)`,
-    })
-    .from(workspaces)
-    .where(eq(workspaces.id, session.workspaceId))
-    .limit(1);
-  return row?.skipped === true;
 }
 
 // `follow-user`, a value this image does not know and a release made before
