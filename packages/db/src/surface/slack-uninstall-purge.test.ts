@@ -323,7 +323,7 @@ describe("deleting what a removed install's conversations kept", () => {
     await records(OTHER_AGENT, TEAM, "C0SHARED");
     // A team the agent has no install in: its channel of the same id stays.
     await records(AGENT, "T0THIRD", "C0ONE");
-    await records(AGENT, TEAM, "C0ONE", OTHER_WORKSPACE);
+    await records(AGENT, TEAM, "C0TWO", OTHER_WORKSPACE);
     await outbox(APP, TEAM);
     await outbox(APP, "T0SECOND");
     await client.exec(

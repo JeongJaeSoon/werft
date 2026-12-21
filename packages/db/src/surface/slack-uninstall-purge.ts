@@ -331,14 +331,17 @@ export function createPostgresSlackUninstallPurge(db: Database) {
   return {
     /** Bookings past their 14th business day that are neither done nor cancelled. */
     async overdue(now: Date, limit = BOOKINGS_PER_RUN) {
-      return rowsOf<{ installationId: string; dueAt: Date }>(
+      return rowsOf<{ installationId: string; dueAt: string }>(
         await db.execute(sql`
           SELECT installation_id AS "installationId", due_at AS "dueAt"
           FROM slack_uninstall_purges
           WHERE cancelled_at IS NULL AND finished_at IS NULL
             AND due_at < ${now.toISOString()}::timestamptz
           ORDER BY due_at LIMIT ${limit}`),
-      );
+      ).map((row) => ({
+        installationId: row.installationId,
+        dueAt: new Date(row.dueAt),
+      }));
     },
 
     async run(

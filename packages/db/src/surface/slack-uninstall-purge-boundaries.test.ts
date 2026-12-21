@@ -122,7 +122,6 @@ async function thread(channel: "slack" | "web"): Promise<Thread> {
 
 const remove = (t: Thread) =>
   createPostgresSlackInstallStore(db).revokeInstallation({
-    workspaceId: t.workspaceId,
     appId: t.appId,
     teamId: "T1",
   });
