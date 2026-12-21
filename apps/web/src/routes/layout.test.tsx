@@ -1032,11 +1032,16 @@ describe("folding the sidebar", () => {
 describe("focus after a page change", () => {
   test("the title it lands on draws no ring, a Tab stop still does", async () => {
     const style = document.createElement("style");
-    const css = await Bun.file(new URL("../styles.css", import.meta.url)).text();
+    const css = await Bun.file(
+      new URL("../styles.css", import.meta.url),
+    ).text();
     // Only the ring rules: happy-dom cannot read the whole Tailwind sheet, nor
     // the token the ring's color comes from.
     const rings = css.match(/^[^\s/@}][^{}]*:focus-visible[^{}]*\{[^}]*\}/gm);
-    style.textContent = (rings?.join("\n") ?? "").replace(/var\(.*?\)/g, "blue");
+    style.textContent = (rings?.join("\n") ?? "").replace(
+      /var\(.*?\)/g,
+      "blue",
+    );
     // happy-dom keeps a computed style across a focus change; a new attribute
     // drops it.
     let reads = 0;
