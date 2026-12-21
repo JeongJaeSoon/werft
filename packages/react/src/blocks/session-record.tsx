@@ -14,7 +14,12 @@ import {
 import { CircleAlert, Info, MessageSquare, Wrench } from "lucide-react";
 import { type ReactNode, useId, useMemo } from "react";
 import type { SessionEventFrame } from "../sessions.ts";
-import { chatItems, destinationOf, groupTools } from "./session-chat.tsx";
+import {
+  chatItems,
+  destinationOf,
+  groupTools,
+  sessionEndedAt,
+} from "./session-chat.tsx";
 import { slackChannelWords } from "./slack-message-link.tsx";
 import { type BlockText, useBlockText } from "./text.ts";
 import { toolTarget } from "./tool-line.ts";
@@ -54,23 +59,6 @@ function stateLine(status: StatusDotStatus, words: string, rest: string[]) {
       ))}
     </span>
   );
-}
-
-/** When the stream last said the session stopped or failed, else its last event. */
-function endedAt(
-  session: SessionDetailData,
-  events: readonly SessionEventFrame[],
-): string {
-  const last = [...events]
-    .reverse()
-    .find(
-      (frame) =>
-        frame.payload.event === "status" &&
-        ["stopped", "failed"].includes(
-          String((frame.payload.data as { phase?: unknown }).phase),
-        ),
-    );
-  return last?.occurredAt ?? session.last_event_at ?? session.updated_at;
 }
 
 /**
@@ -185,7 +173,7 @@ export function SessionRecord({
       });
     }
     if (session.admission_state === "closed") {
-      const at = endedAt(session, events);
+      const at = sessionEndedAt(session, events);
       out.push({
         id: "ended",
         at,
@@ -247,16 +235,16 @@ export function SessionRecord({
                     {heading}
                   </h3>
                 ) : null}
-                <div className="grid min-w-0 grid-cols-[16px_minmax(0,1fr)] gap-x-2 py-1.5">
-                  {Icon ? (
-                    <Icon
-                      className={ICON}
-                      strokeWidth={1.5}
-                      aria-hidden="true"
-                    />
-                  ) : (
-                    <span />
-                  )}
+                <div className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)] gap-x-2 py-1.5">
+                  <span className="w-4">
+                    {Icon ? (
+                      <Icon
+                        className={ICON}
+                        strokeWidth={1.5}
+                        aria-hidden="true"
+                      />
+                    ) : null}
+                  </span>
                   <span
                     className={
                       row.tag

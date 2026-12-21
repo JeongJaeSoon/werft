@@ -221,6 +221,8 @@ export const sessionsKo = {
   "session.sourceDeleted": "Slack에서 삭제됨",
   "session.chat.running": "실행 중",
   "session.chat.failed": "실패",
+  "session.chat.turnFailed": "턴이 실패했습니다",
+  "session.chat.finished": "세션을 마쳤습니다",
   "session.chat.notRun": "실행 안 함",
   "session.chat.workspaceQuotaExceeded":
     "작업 공간이 한도를 넘어 이 요청을 멈췄습니다. 파일을 줄인 뒤 다시 요청해 주세요.",
@@ -287,12 +289,12 @@ export const sessionsKo = {
   "session.control.pause": "일시 정지",
   "session.control.resume": "다시 시작",
   "session.control.terminate": "세션 끝내기",
-  "session.control.terminate.title": "세션을 종료할까요?",
+  "session.control.terminate.title": "이 세션을 끝낼까요?",
   "session.control.terminate.consequence":
-    "기다리는 메시지와 요청이 취소되고 실행이 강제로 멈춥니다. 이미 밖에서 한 일(커밋·푸시 등)은 되돌리지 않습니다. 나중에 마지막 체크포인트에서 다시 시작할 수 있습니다.",
+    "에이전트가 하던 일을 멈추고 세션을 닫습니다. 기록은 남습니다. 이미 밖에서 한 일(커밋·푸시 등)은 되돌리지 않습니다.",
   "session.control.terminate.consequence.recovery":
     "세션이 닫히고 다시 열 수 없습니다. 기다리는 메시지와 요청이 취소됩니다. 결과를 알 수 없는 턴은 그대로 남고, 이미 밖에서 한 일(커밋·푸시 등)은 되돌리지 않습니다.",
-  "session.control.terminate.confirm": "종료",
+  "session.control.terminate.confirm": "세션 끝내기",
   "session.control.restart": "새로 시작",
   "session.control.restart.title": "앞 대화를 잊고 새로 시작할까요?",
   "session.control.restart.consequence":
@@ -409,6 +411,7 @@ export const sessionsKo = {
     "관리자가 에이전트를 긴급 정지해 이 턴이 멈췄습니다. 다시 켜진 뒤 세션이 일시 정지돼 있으면 [다시 시작]으로 이어 가고, 아니면 바로 새 글을 보낼 수 있습니다.",
   "session.status.ownershipLost": "중단됨",
   "session.status.reopening": "다시 여는 중",
+  "session.status.finished": "마침",
   "session.chat.continue": "이어서 하기",
   "session.recovery.abandon": "이 턴을 버리고 이어 가기",
   "session.recovery.abandon.hint":
@@ -704,6 +707,8 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
   "session.sourceDeleted": "Deleted in Slack",
   "session.chat.running": "Running",
   "session.chat.failed": "Failed",
+  "session.chat.turnFailed": "The turn failed",
+  "session.chat.finished": "Session finished",
   "session.chat.notRun": "Not run",
   "session.chat.workspaceQuotaExceeded":
     "The workspace passed its limit, so this request stopped. Remove some files, then ask again.",
@@ -770,12 +775,12 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
   "session.control.pause": "Pause",
   "session.control.resume": "Resume",
   "session.control.terminate": "End session",
-  "session.control.terminate.title": "Terminate this session?",
+  "session.control.terminate.title": "End this session?",
   "session.control.terminate.consequence":
-    "Waiting messages and requests are cancelled and the execution is stopped by force. Nothing it already did outside (commits, pushes) is undone. You can resume later from the last checkpoint.",
+    "Stops the agent and closes the session. The record stays. Nothing it already did outside (commits, pushes) is undone.",
   "session.control.terminate.consequence.recovery":
     "The session is closed and cannot be reopened. Waiting messages and requests are cancelled. A turn whose result is unknown stays as it is, and nothing already done outside (commits, pushes) is undone.",
-  "session.control.terminate.confirm": "Terminate",
+  "session.control.terminate.confirm": "End session",
   "session.control.restart": "Start over",
   "session.control.restart.title": "Start over and forget the conversation?",
   "session.control.restart.consequence":
@@ -892,6 +897,7 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
     "An admin emergency-stopped the agent, so this turn stopped. Once it is on again, press Resume if the session is paused; if not, send a new message straight away.",
   "session.status.ownershipLost": "Cut off",
   "session.status.reopening": "Reopening",
+  "session.status.finished": "Done",
   "session.chat.continue": "Continue",
   "session.recovery.abandon": "Discard this turn and continue",
   "session.recovery.abandon.hint":
@@ -1184,6 +1190,8 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
   "session.sourceDeleted": "Slack で削除済み",
   "session.chat.running": "実行中",
   "session.chat.failed": "失敗",
+  "session.chat.turnFailed": "ターンが失敗しました",
+  "session.chat.finished": "セッションを終えました",
   "session.chat.notRun": "未実行",
   "session.chat.workspaceQuotaExceeded":
     "作業スペースが上限を超えたため、この依頼を止めました。ファイルを減らしてから、もう一度依頼してください。",
@@ -1250,12 +1258,12 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
   "session.control.pause": "一時停止",
   "session.control.resume": "再開",
   "session.control.terminate": "セッションを終了",
-  "session.control.terminate.title": "セッションを終了しますか？",
+  "session.control.terminate.title": "このセッションを終了しますか？",
   "session.control.terminate.consequence":
-    "待機中のメッセージとリクエストは取り消され、実行は強制的に停止します。すでに外部で行った操作（コミット・プッシュなど）は元に戻りません。あとで最後のチェックポイントから再開できます。",
+    "エージェントの作業を止めてセッションを閉じます。記録は残ります。すでに外部で行った操作（コミット・プッシュなど）は元に戻りません。",
   "session.control.terminate.consequence.recovery":
     "セッションは閉じられ、再び開くことはできません。待機中のメッセージとリクエストは取り消されます。結果が不明なターンはそのまま残り、すでに外部で行った操作（コミット・プッシュなど）は元に戻りません。",
-  "session.control.terminate.confirm": "終了",
+  "session.control.terminate.confirm": "セッションを終了",
   "session.control.restart": "新しく始める",
   "session.control.restart.title": "これまでの会話を忘れて新しく始めますか？",
   "session.control.restart.consequence":
@@ -1368,6 +1376,7 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
     "管理者がエージェントを緊急停止したため、このターンは止まりました。再びオンになった後、セッションが一時停止していれば [再開] で続け、そうでなければすぐに新しいメッセージを送れます。",
   "session.status.ownershipLost": "中断",
   "session.status.reopening": "開き直し中",
+  "session.status.finished": "完了",
   "session.chat.continue": "続きから進める",
   "session.recovery.abandon": "このターンを破棄して続ける",
   "session.recovery.abandon.hint":
