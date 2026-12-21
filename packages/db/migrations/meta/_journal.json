@@ -3403,6 +3403,13 @@
       "when": 1797808900000,
       "tag": "0660_routine_maker_checked",
       "breakpoints": true
+    },
+    {
+      "idx": 661,
+      "version": "7",
+      "when": 1797820576865,
+      "tag": "0661_channel_scope_notice",
+      "breakpoints": true
     }
   ]
 }
