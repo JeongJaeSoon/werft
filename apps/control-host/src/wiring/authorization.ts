@@ -5,14 +5,19 @@ import {
   createPostgresConversationAccess,
   createPostgresCredentialBindingStore,
   createPostgresDecisionLog,
+  createPostgresPermissionStore,
   createPostgresSessionShareStore,
   createPostgresSlackGuestSetting,
   createPostgresSurfaceBindingStore,
+  createPostgresTeamStore,
   type Database,
 } from "@werft-ai/db";
 import type { StructuredLogger } from "@werft-ai/observability";
 import {
+  type AuthorizationPolicy,
   createAuthorizationPolicy,
+  createPermissionService,
+  createTeamService,
   type SurfaceAppStore,
 } from "@werft-ai/platform";
 import { isStorageUnavailable } from "../api/app.ts";
@@ -66,4 +71,21 @@ export function wireAuthorization(deps: {
     logger,
   });
   return { authorization, channelMembers };
+}
+
+/** Console management of permission assignments and the teams they name. */
+export function wireWorkspacePermissions(
+  db: Database,
+  authorization: AuthorizationPolicy,
+) {
+  return {
+    permissions: createPermissionService({
+      authorization,
+      store: createPostgresPermissionStore(db),
+    }),
+    teams: createTeamService({
+      authorization,
+      store: createPostgresTeamStore(db),
+    }),
+  };
 }

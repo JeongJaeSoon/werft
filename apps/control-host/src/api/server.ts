@@ -52,7 +52,6 @@ import {
   createPostgresMemberStore,
   createPostgresMemoryStore,
   createPostgresPendingRequests,
-  createPostgresPermissionStore,
   createPostgresPullRequestDrain,
   createPostgresPullRequests,
   createPostgresPushIntents,
@@ -81,7 +80,6 @@ import {
   createPostgresSlackSettingsStore,
   createPostgresSurfaceBindingStore,
   createPostgresTaskCloses,
-  createPostgresTeamStore,
   createPostgresTimelineStore,
   createPostgresTurnInterrupts,
   createPostgresUsageReader,
@@ -163,7 +161,6 @@ import {
   createMemoryService,
   createOutcomeRefresher,
   createPendingRequestService,
-  createPermissionService,
   createPullRequestDrain,
   createPullRequestService,
   createPushExecutor,
@@ -182,7 +179,6 @@ import {
   createSkillRepositoryService,
   createSkillService,
   createTaskClose,
-  createTeamService,
   createThreadPostTexts,
   createTimelineService,
   createUsageService,
@@ -206,7 +202,10 @@ import { isObjectStoreUnreachable } from "@werft-ai/storage";
 import { requiredDatabaseUrl } from "../database-url.ts";
 import { apiInstallationProfile } from "../installation-profile.ts";
 import { onStopSignals } from "../role-start.ts";
-import { wireAuthorization } from "../wiring/authorization.ts";
+import {
+  wireAuthorization,
+  wireWorkspacePermissions,
+} from "../wiring/authorization.ts";
 import {
   forgettingChannelsOnBindingPut,
   slackOriginWording,
@@ -1366,14 +1365,7 @@ const shares = createSessionShareService({
   authorization,
   store: sessionShares,
 });
-const permissions = createPermissionService({
-  authorization,
-  store: createPostgresPermissionStore(db),
-});
-const teams = createTeamService({
-  authorization,
-  store: createPostgresTeamStore(db),
-});
+const { permissions, teams } = wireWorkspacePermissions(db, authorization);
 const judgeConnections = settingsJudgeConnections(catalogRegistry);
 const achievementRules = createAchievementRuleService({
   authorization,

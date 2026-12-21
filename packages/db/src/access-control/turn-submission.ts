@@ -1,5 +1,9 @@
-import { requesterAuthSchema, scopesForRole } from "@werft-ai/contracts";
-import { permissionEffect } from "@werft-ai/platform";
+import {
+  type RequesterAuth,
+  requesterAuthSchema,
+  scopesForRole,
+} from "@werft-ai/contracts";
+import { permissionEffect, type RecordedActor } from "@werft-ai/platform";
 import { and, arrayContains, eq, isNull } from "drizzle-orm";
 import { UUID } from "../control-shared.ts";
 import type { Database } from "../queries.ts";
@@ -7,7 +11,58 @@ import { apiKeys, linkedAccounts, users } from "../schema.ts";
 import { liveApiKey, selectLiveApiKey } from "./api-key-records.ts";
 import { findLiveRole } from "./identity-reader.ts";
 import { readPermissionSources } from "./permission-store.ts";
+import type { Requester } from "./requester-locks.ts";
 import { createPostgresSlackGuestSetting } from "./workspace-settings.ts";
+
+/**
+ * The credential a turn's requester came in on. A person with no credential
+ * this can name (a caller assembled without a login) gets none; the input
+ * is not refused for it.
+ */
+export function requesterAuthOf(
+  actor: RecordedActor | undefined,
+  requester: Requester,
+): RequesterAuth | null {
+  // A routine's run came in on no credential; its kind and id say whose it is.
+  if (requester.routineId !== null) return null;
+  const installationId =
+    actor?.principal.kind === "installation" ? actor.principal.id : null;
+  if (requester.slackBotUserId !== null) {
+    return installationId === null || requester.keyAgentId === null
+      ? null
+      : {
+          method: "slack_bot",
+          installation_id: installationId,
+          agent_id: requester.keyAgentId,
+        };
+  }
+  if (requester.userId !== null) {
+    if (installationId !== null && actor?.linkedAccount !== undefined) {
+      return {
+        method: "slack_link",
+        installation_id: installationId,
+        linked_account_id: actor.linkedAccount.id,
+        linked_account_revision: actor.linkedAccount.revision,
+        ...(actor.slackUserKind === undefined
+          ? {}
+          : { slack_user_kind: actor.slackUserKind }),
+      };
+    }
+    if (requester.apiKeyId !== null) {
+      return { method: "personal_key", api_key_id: requester.apiKeyId };
+    }
+    return actor?.webSessionId === undefined
+      ? null
+      : { method: "web_session", web_session_id: actor.webSessionId };
+  }
+  if (requester.apiKeyId !== null) {
+    const agentId = requester.keyAgentId ?? actor?.agentId ?? null;
+    return agentId === null
+      ? { method: "service_key" }
+      : { method: "agent_key", agent_id: agentId };
+  }
+  return { method: "unauthenticated" };
+}
 
 /**
  * Recheck the person or key named by this turn, never the session creator.

@@ -181,16 +181,8 @@ import {
   type ControlResultEvent,
   logControlResult,
 } from "./control-observability.ts";
-import { cancelQueuedInput } from "./control-unit-of-work.ts";
-import {
-  deliveredTurnInput,
-  type InputSources,
-  recordCutOff,
-} from "./cut-off-input.ts";
-import {
-  type RoutinesParticipation,
-  requesterStands,
-} from "./cut-turn-retry.ts";
+import { recordCutOff } from "./cut-off-input.ts";
+import type { RoutinesParticipation } from "./cut-turn-retry.ts";
 import { drainBlocker, drainOf, openDrainReceipt } from "./drain.ts";
 import { authorizeEgress, specConnectionId } from "./egress-authorize.ts";
 import { egressReportCredentials } from "./egress-forward.ts";
@@ -246,7 +238,6 @@ import {
   pinnedExtensionsOf,
 } from "./legacy-configs.ts";
 import { retiredCatalogServerOfSession } from "./mcp-egress.ts";
-import { memoryAccessAtHandOut } from "./memory-turns.ts";
 import {
   type ContinuationSources,
   settleContinuationInputs,
@@ -277,13 +268,13 @@ import type { SessionThreadNotices } from "./thread-notices.ts";
 import { pauseForTokensIfDue as pauseForTokens } from "./token-pause.ts";
 import { insertToolCallAudits } from "./tool-call-audit.ts";
 import { handsSlotBack, newTurnHeld } from "./turn-end-return.ts";
+import { type HandoffSources, prepareTurnHandoff } from "./turn-handoff.ts";
 import {
   settleTurnInterrupts,
   turnInterruptPending,
   turnStopAccepted,
 } from "./turn-interrupts.ts";
 import {
-  type SessionPlaceParticipation,
   sessionWorkspaceMcpLeftOutOf,
   sessionWorkspaceMcpOf,
   workspaceMcpUncarried,
@@ -1949,9 +1940,8 @@ async function issueCredentials(
 }
 
 /** The surface's and the routines' parts a worker's side of a session reads through. */
-export type WorkerSources = InputSources &
+export type WorkerSources = HandoffSources &
   ContinuationSources &
-  Pick<SessionPlaceParticipation, "place"> &
   RoutinesParticipation & { notices: SessionThreadNotices };
 
 /**
@@ -2530,38 +2520,16 @@ export function createPostgresWorkerUnitOfWork(
         ) {
           return { ...none, draining: true as const };
         }
-        // Reading the input may wait on a delete's source mark locks: the
-        // lease is judged again after it, before anything is handed over.
-        const delivered = await deliveredTurnInput(
-          tx,
-          { turn, workspaceId: fenced.session.workspaceId, redelivery },
-          sources,
-        );
-        // Judged once, when first handed out: a redelivery keeps it.
-        const memoryAccess = redelivery
-          ? null
-          : await memoryAccessAtHandOut(
-              tx,
-              { session: fenced.session, turn },
-              sources,
-            );
-        const revoked =
-          !redelivery &&
-          session.workspaceId !== null &&
-          (turn.requesterKind !== null || turn.actorId !== null) &&
-          !(await requesterStands(tx, session, turn, sources));
-        if (!leaseHeld(fenced.attempt, await dbNow(tx))) {
-          return { outcome: "lease_expired" };
-        }
-        if (revoked) {
-          await cancelQueuedInput(tx, session.id, {
-            by: "permission revocation",
-            turnId: turn.id,
-            now,
-          });
-          await notifyAfterCommit(tx, "session_events", session.id);
-          return none;
-        }
+        const handoff = await prepareTurnHandoff(tx, sources, {
+          session,
+          attempt,
+          turn,
+          redelivery,
+          now,
+        });
+        if (handoff === "lease_expired") return { outcome: handoff };
+        if (handoff === "revoked") return none;
+        const { delivered, memoryAccess } = handoff;
         let deliveryStartedAt = turn.deliveryStartedAt ?? now;
         if (!redelivery) {
           await recordCutOff(tx, turn.id, delivered.record);
