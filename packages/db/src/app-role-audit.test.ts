@@ -620,7 +620,9 @@ describe("launch plans and the role the apps connect as", () => {
     const list = /filled CONSTANT text\[\] := ARRAY\[([^\]]+)\]/.exec(
       rows[0]?.source ?? "",
     )?.[1];
-    return [...(list ?? "").matchAll(/'(\w+)'/g)].map((match) => match[1]);
+    return [...(list ?? "").matchAll(/'(\w+)'/g)].map((match) =>
+      String(match[1]),
+    );
   };
 
   test("a plan is not its to delete, though it reads and writes there; it may update only the columns a plan fills in", async () => {
