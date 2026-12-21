@@ -110,6 +110,10 @@ describe("seat-load result files", () => {
       "a launch with a text time",
       { run: { rows: { launches: [{ reserved: "1", claimed: 2 }] } } },
     ],
+    [
+      "a launch with a text claim time",
+      { run: { rows: { launches: [{ reserved: 1, claimed: "2" }] } } },
+    ],
   ] as const)
     test(`${name} is refused`, async () => {
       const path = join(dir, "bad.json");
