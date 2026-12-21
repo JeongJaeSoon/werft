@@ -22,7 +22,7 @@ const { renderAt, screen, waitFor, within } = await appHarness();
 const TAB = `/agents/${AGENT_ID}?tab=permissions`;
 const USAGE = `/v1/agents/${AGENT_ID}/usage`;
 const CONFIRM_KO =
-  "이 사람들이 공개 채널, DM, Werft 웹, 비공개 채널(그 채널 멤버일 때)에서 이 에이전트를 부르고, 공개 채널 세션을 웹에서 봅니다. 비용은 담당 팀의 팀 예산에서 나갑니다.";
+  "이 사람들이 공개 채널, DM, Werft 웹, 비공개 채널(그 채널 멤버일 때)에서 이 에이전트를 부르고, 공개 채널 세션을 웹에서 봅니다. 비용은 이 에이전트의 월 예산에서 나갑니다.";
 
 const usage: AgentUsage = { scope: "workspace", teams: [], revision: 3 };
 
@@ -87,7 +87,7 @@ describe("권한 탭의 쓸 수 있는 사람", () => {
     expect(save().hasAttribute("disabled")).toBe(true);
     expect(
       screen.getByText(
-        "담당 팀과 관리자는 늘 쓸 수 있습니다. 비용은 담당 팀의 팀 예산에서 나갑니다.",
+        "담당 팀과 관리자는 늘 쓸 수 있습니다. 비용은 이 에이전트의 월 예산에서 나갑니다.",
       ),
     ).toBeDefined();
   });

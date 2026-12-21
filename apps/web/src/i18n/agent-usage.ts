@@ -10,11 +10,11 @@ export const agentUsageKo = {
   "agentUsage.teamsRequired": "팀을 하나 이상 고르세요.",
   "agentUsage.teamsNone": "고를 수 있는 팀이 없습니다.",
   "agentUsage.note":
-    "담당 팀과 관리자는 늘 쓸 수 있습니다. 비용은 담당 팀의 팀 예산에서 나갑니다.",
+    "담당 팀과 관리자는 늘 쓸 수 있습니다. 비용은 이 에이전트의 월 예산에서 나갑니다.",
   "agentUsage.save": "저장",
   "agentUsage.confirmTitle": "쓸 수 있는 사람을 바꿀까요?",
   "agentUsage.confirm":
-    "이 사람들이 공개 채널, DM, Werft 웹, 비공개 채널(그 채널 멤버일 때)에서 이 에이전트를 부르고, 공개 채널 세션을 웹에서 봅니다. 비용은 담당 팀의 팀 예산에서 나갑니다.",
+    "이 사람들이 공개 채널, DM, Werft 웹, 비공개 채널(그 채널 멤버일 때)에서 이 에이전트를 부르고, 공개 채널 세션을 웹에서 봅니다. 비용은 이 에이전트의 월 예산에서 나갑니다.",
   "agentUsage.saved": "쓸 수 있는 사람을 저장했습니다.",
   "agentUsage.conflict":
     "다른 사람이 먼저 바꿨습니다. 새로 읽은 값을 확인하고 다시 저장하세요.",
@@ -31,11 +31,11 @@ export const agentUsageEn: Record<keyof typeof agentUsageKo, string> = {
   "agentUsage.teamsRequired": "Choose at least one team.",
   "agentUsage.teamsNone": "There are no teams you can choose.",
   "agentUsage.note":
-    "The responsible team and admins can always use it. Costs come from the responsible team's budget.",
+    "The responsible team and admins can always use it. Costs come from this agent's monthly budget.",
   "agentUsage.save": "Save",
   "agentUsage.confirmTitle": "Change who can use this agent?",
   "agentUsage.confirm":
-    "These people can call this agent in public channels, DMs, the Werft web app and private channels they are in, and can see its public-channel sessions on the web. Costs come from the responsible team's budget.",
+    "These people can call this agent in public channels, DMs, the Werft web app and private channels they are in, and can see its public-channel sessions on the web. Costs come from this agent's monthly budget.",
   "agentUsage.saved": "Saved who can use this agent.",
   "agentUsage.conflict":
     "Someone else changed this first. Check the values just read and save again.",
@@ -52,11 +52,11 @@ export const agentUsageJa: Record<keyof typeof agentUsageKo, string> = {
   "agentUsage.teamsRequired": "チームを1つ以上選んでください。",
   "agentUsage.teamsNone": "選べるチームがありません。",
   "agentUsage.note":
-    "担当チームと管理者はいつでも使えます。費用は担当チームのチーム予算から出ます。",
+    "担当チームと管理者はいつでも使えます。費用はこのエージェントの月間予算から出ます。",
   "agentUsage.save": "保存",
   "agentUsage.confirmTitle": "使える人を変更しますか？",
   "agentUsage.confirm":
-    "この人たちは公開チャンネル、DM、Werft ウェブ、メンバーである非公開チャンネルでこのエージェントを呼び出し、公開チャンネルのセッションをウェブで見られます。費用は担当チームのチーム予算から出ます。",
+    "この人たちは公開チャンネル、DM、Werft ウェブ、メンバーである非公開チャンネルでこのエージェントを呼び出し、公開チャンネルのセッションをウェブで見られます。費用はこのエージェントの月間予算から出ます。",
   "agentUsage.saved": "使える人を保存しました。",
   "agentUsage.conflict":
     "ほかの人が先に変更しました。読み直した値を確認して、もう一度保存してください。",
