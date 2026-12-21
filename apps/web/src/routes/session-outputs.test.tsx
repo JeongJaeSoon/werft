@@ -494,7 +494,7 @@ describe("the session's GitHub pull requests", () => {
     expect(progress?.textContent).not.toContain("토큰");
     expect(
       document.querySelector("[data-slot='session-info']")?.textContent,
-    ).toContain("$0.25 · 토큰 12,345");
+    ).toContain("비용$0.25");
   });
 
   test("a session with only attached repositories still lists its pull requests", async () => {
@@ -1468,5 +1468,131 @@ describe("the session's GitHub work", () => {
     expect(api.calls.some((call) => call.path.endsWith("/push-requests"))).toBe(
       false,
     );
+  });
+});
+
+const { changedFilesOf } = await import("./session-outputs.tsx");
+
+describe("the session's changed files", () => {
+  type Checkpoint = Parameters<typeof changedFilesOf>[0][number];
+  type Change = NonNullable<Checkpoint["changes"]>["files"][number];
+  const change = (
+    path: string,
+    additions: number | null,
+    deletions: number | null,
+    more: Partial<Change> = {},
+  ): Change => ({
+    path,
+    previous_path: null,
+    additions,
+    deletions,
+    binary: false,
+    untracked: false,
+    ...more,
+  });
+  const checkpoint = (
+    revision: number,
+    parent_revision: number | null,
+    files: Change[],
+    more_files = 0,
+  ): Checkpoint => ({
+    revision,
+    parent_revision,
+    turn_id: null,
+    attempt_id: null,
+    committed_at: "2026-12-20T00:00:00.000Z",
+    model: null,
+    current: false,
+    retired: false,
+    collected: false,
+    changes: {
+      files_changed: files.length + more_files,
+      additions: 0,
+      deletions: 0,
+      files,
+      more_files,
+    },
+  });
+
+  test("sums each file's lines along the current checkpoint's parents, in the order first changed", () => {
+    const { files, partial } = changedFilesOf(
+      [
+        checkpoint(3, 2, [change("retry.ts", 30, 12)]),
+        // Not on the current line: a retired try.
+        checkpoint(4, 1, [change("other.ts", 99, 0)]),
+        checkpoint(2, 1, [change("retry.test.ts", 22, 0)]),
+        checkpoint(1, null, [change("retry.ts", 18, 0)]),
+      ],
+      3,
+      true,
+    );
+    expect(partial).toBe(false);
+    expect(
+      files.map((file) => [file.path, file.additions, file.deletions]),
+    ).toEqual([
+      ["retry.ts", 48, 12],
+      ["retry.test.ts", 22, 0],
+    ]);
+  });
+
+  test("a rename carries the earlier lines to the new path and keeps its place", () => {
+    const { files } = changedFilesOf(
+      [
+        checkpoint(1, null, [change("a.ts", 5, 0), change("b.ts", 1, 1)]),
+        checkpoint(2, 1, [change("c.ts", 2, 1, { previous_path: "a.ts" })]),
+      ],
+      2,
+      true,
+    );
+    expect(
+      files.map((file) => [file.path, file.additions, file.deletions]),
+    ).toEqual([
+      ["c.ts", 7, 1],
+      ["b.ts", 1, 1],
+    ]);
+  });
+
+  test("a binary file has no line counts, and a file once binary keeps none", () => {
+    const { files } = changedFilesOf(
+      [
+        checkpoint(1, null, [change("logo.png", null, null, { binary: true })]),
+        checkpoint(2, 1, [change("logo.png", 3, 0)]),
+      ],
+      2,
+      true,
+    );
+    expect(files).toEqual([
+      {
+        path: "logo.png",
+        additions: null,
+        deletions: null,
+        binary: false,
+        untracked: false,
+      },
+    ]);
+  });
+
+  test.each([
+    [
+      "a checkpoint listed only part of its files",
+      [checkpoint(1, null, [change("a.ts", 1, 0)], 3)],
+      1,
+      true,
+    ],
+    [
+      "the line goes back past what was read",
+      [checkpoint(2, 1, [change("a.ts", 1, 0)])],
+      2,
+      false,
+    ],
+  ] as const)("is partial when %s", (_, items, current, complete) => {
+    expect(changedFilesOf(items, current, complete).partial).toBe(true);
+  });
+
+  test("with no checkpoint there is nothing", () => {
+    expect(changedFilesOf([], null, true)).toEqual({
+      files: [],
+      partial: false,
+    });
   });
 });

@@ -77,7 +77,11 @@ import {
 } from "./session-actions.tsx";
 import { SessionChat, StreamRestMark } from "./session-chat.tsx";
 import { hasForkLinks, SessionForkGroup } from "./session-forks.tsx";
-import { SessionHeadLine, SessionInfo } from "./session-info.tsx";
+import {
+  SessionHeadLine,
+  SessionInfo,
+  SessionInfoMore,
+} from "./session-info.tsx";
 import {
   blockedReason,
   SessionInputNeeded,
@@ -608,7 +612,6 @@ export function SessionDetail({
             ) : null
           }
         />
-        <SessionContextMeter turns={turns.data?.items} />
         {/* Pause, end and the rest stand apart at the tab's foot. */}
         <div className="border-t pt-3">
           <SessionControls
@@ -617,6 +620,11 @@ export function SessionDetail({
             refusal={refusal}
           />
         </div>
+        <SessionInfoMore
+          session={detail}
+          tokens={usage.data?.token_count}
+          context={<SessionContextMeter turns={turns.data?.items} />}
+        />
       </TabsContent>
     </Tabs>
   );
@@ -944,14 +952,7 @@ function Cost({
   if (brief) return amount;
   return (
     <span className="flex min-w-0 flex-col">
-      <span>
-        {amount}
-        {" · "}
-        {t("session.info.tokens")}{" "}
-        <span className="tabular-nums">
-          {new Intl.NumberFormat(locale).format(usage.token_count)}
-        </span>
-      </span>
+      <span>{amount}</span>
       {unknownCalls > 0 ? (
         <span className="text-caption text-muted-foreground">
           {t("session.usage.unknownPriceNote")}

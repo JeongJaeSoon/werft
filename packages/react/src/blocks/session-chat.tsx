@@ -741,7 +741,10 @@ export function SessionChat({
                   }
                   time={time(item.at)}
                   source={
-                    item.turn.channel === "slack" ? (
+                    // The viewer's own turn names no channel, only the
+                    // way back to its Slack message.
+                    item.turn.channel === "slack" &&
+                    (!mine(item.turn) || item.turn.slack_permalink) ? (
                       <SlackSource
                         channel={item.turn.slack_channel}
                         permalink={item.turn.slack_permalink}

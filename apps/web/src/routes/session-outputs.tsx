@@ -324,15 +324,23 @@ export function changedFilesOf(
     line.push(item);
     at = item.parent_revision;
   }
-  const files = new Map<string, ChangedFile>();
+  let files = new Map<string, ChangedFile>();
   for (const item of line.reverse()) {
     if (item.changes === null) continue;
     if (item.changes.more_files > 0) partial = true;
     for (const change of item.changes.files) {
+      const moved = change.previous_path;
       const before =
-        files.get(change.previous_path ?? change.path) ??
+        (moved === null ? undefined : files.get(moved)) ??
         files.get(change.path);
-      if (change.previous_path !== null) files.delete(change.previous_path);
+      if (moved !== null && files.has(moved)) {
+        // A renamed file keeps its place under its new path.
+        files = new Map(
+          [...files].map(([path, file]) =>
+            path === moved ? [change.path, file] : [path, file],
+          ),
+        );
+      }
       const counted =
         change.additions !== null &&
         change.deletions !== null &&
