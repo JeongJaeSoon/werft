@@ -149,7 +149,6 @@ import {
   executions,
   idempotencyKeys,
   receipts,
-  routines,
   sessionEventArchives,
   sessions,
   turns,
@@ -223,7 +222,7 @@ import { writeTaskRequest } from "./task-open.ts";
 import { wakeForInput } from "./token-pause.ts";
 import { slackPlaceOf, summarizeTurn } from "./turn-summary.ts";
 import { finishedTurnTimes } from "./turn-timing.ts";
-import { usageRecord } from "./usage-record.ts";
+import { startingRoutinesOf, usageRecord } from "./usage-record.ts";
 import { withheldEventPayload, withoutTitle } from "./withheld-events.ts";
 
 export const CREATE_SESSION = "create_session";
@@ -1529,37 +1528,14 @@ export function createPostgresSessionReader(
     // agent. Absent for a read that never reaches a person (internal).
     viewer?: SessionViewer,
   ): Promise<SessionRecord[]> {
-    const first = rows[0];
-    if (!first) return [];
+    if (rows.length === 0) return [];
     const ids = rows.map(({ session }) => session.id);
-    const routineIds = rows.flatMap(({ session }) =>
-      session.requesterKind === "routine" ? (session.requesterId ?? []) : [],
-    );
-    const startingRoutines =
-      routineIds.length === 0
-        ? []
-        : await executor
-            .select({
-              id: routines.id,
-              name: routines.name,
-              agentId: routines.agentId,
-              schedule: routines.schedule,
-              timeZone: routines.timeZone,
-            })
-            .from(routines)
-            .where(
-              and(
-                eq(routines.workspaceId, first.session.ownerId),
-                inArray(routines.id, routineIds),
-                ne(routines.state, "deleted"),
-              ),
-            );
+    const startingRoutineOf = await startingRoutinesOf(executor, rows);
     const releaseIds = [
       ...new Set(rows.flatMap(({ session }) => session.agentReleaseId ?? [])),
     ];
-    // Turn 1's actor started the session; a takeover rewrites
-    // created_by_user_id but leaves it. A session whose turn 1 names no actor
-    // falls back to created_by_user_id.
+    // A takeover rewrites created_by_user_id but leaves turn 1's actor intact.
+    // When turn 1 names no actor, fall back to created_by_user_id.
     const firstTurns = await executor
       .select({
         sessionId: turns.sessionId,
@@ -1668,14 +1644,7 @@ export function createPostgresSessionReader(
       );
       return {
         id: row.id,
-        ...(row.requesterKind === "routine"
-          ? {
-              startingRoutine:
-                startingRoutines.find(
-                  (routine) => routine.id === row.requesterId,
-                ) ?? null,
-            }
-          : {}),
+        ...startingRoutineOf(row),
         ...withheldTitle(row, firstTurnOf(row)?.sourceDeletedAt ?? null),
         preview: row.preview,
         agent_hidden:
