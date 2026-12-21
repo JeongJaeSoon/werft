@@ -234,12 +234,10 @@ describe("open task proposals, as the list shows them", () => {
     const { proposals, asked: read } = store([row(SEEN)]);
     const service = createTaskProposalListService({ authorization, proposals });
 
-    const refused = await service
-      .list(keyMadeBy(MEMBER), { limit: 10 })
-      .then(
-        () => null,
-        (error: unknown) => error,
-      );
+    const refused = await service.list(keyMadeBy(MEMBER), { limit: 10 }).then(
+      () => null,
+      (error: unknown) => error,
+    );
     expect(refused).toBeInstanceOf(SessionServiceError);
     expect(refused).toMatchObject({
       code: "FORBIDDEN",
