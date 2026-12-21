@@ -1,12 +1,10 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import type { SessionScope } from "@werft-ai/contracts";
-import {
-  createWorkerGateway,
-  type IdentityReader,
-  type Principal,
-  type WorkerGateway,
-  type WorkerPrincipal,
+import type {
+  IdentityReader,
+  Principal,
+  WorkerGateway,
 } from "@werft-ai/platform";
 import {
   createTempDatabase,
@@ -22,7 +20,6 @@ import {
   createPostgresMemberStore,
   createPostgresSchedulerStore,
   createSessionUnitOfWorkWithoutSurface as createPostgresSessionUnitOfWork,
-  createPostgresWorkerUnitOfWork,
 } from "./index.ts";
 import * as schema from "./schema.ts";
 import {
@@ -40,20 +37,21 @@ import {
 } from "./schema.ts";
 import { fixtureAgent } from "./testing/fixture-agent.ts";
 import { fixtureTeam, joinFixtureTeam } from "./testing/fixture-team.ts";
-import {
-  launchSession,
-  planLaunchFor,
-  TEST_QUEUE,
-  waitingIds,
-} from "./testing/launches.ts";
+import { TEST_WORKER_OPTIONS, testWorkerGateway } from "./testing/gateway.ts";
+import { planLaunchFor, TEST_QUEUE, waitingIds } from "./testing/launches.ts";
 import { memberManageAllow } from "./testing/member-manage-allow.ts";
 import { listenForWakes } from "./testing/session-wakes.ts";
 import {
+  claimLaunch,
+  receiptRow as readReceipt,
+  sessionRow as readSession,
+} from "./testing/sessions.ts";
+import {
   fixtureRelease,
   releaseSpecColumns,
+  sampleAppSessionCatalog,
   TEST_CONNECTION_ID,
   TEST_MODEL,
-  testSessionCatalog,
 } from "./testing/spec-pins.ts";
 
 const integration = testDatabaseUrl() ? describe : describe.skip;
@@ -78,37 +76,8 @@ integration("members, identity and takeover on PostgreSQL", () => {
     database = await createTempDatabase({ prefix: "members_it" });
     pool = new Pool({ connectionString: database.url, max: 8 });
     db = drizzle(pool, { schema });
-    gateway = createWorkerGateway({
-      work: createPostgresWorkerUnitOfWork(db),
-      catalog: testSessionCatalog({
-        provider: {
-          kind: "litellm",
-          endpoint: "https://litellm.invalid",
-          auth: {
-            kind: "api_key",
-            value: "catalog-provider-key",
-            ref: { stored: "connection:test-connection" },
-          },
-        },
-        models: ["claude-sonnet-5"],
-        repositories: {
-          "sample-app": {
-            url: "https://example.invalid/app.git",
-            branch: "main",
-            auth: { kind: "github_app", registered: true },
-          },
-        },
-      }),
-      checkpoints: {
-        async verify() {
-          return { status: "verified" };
-        },
-      },
-      options: {
-        sessionBudget: { costUsd: 1_000, tokens: null },
-        leaseTtlMs: 5_000,
-        sleep: async () => {},
-      },
+    gateway = testWorkerGateway(db, sampleAppSessionCatalog(), {
+      options: { ...TEST_WORKER_OPTIONS, leaseTtlMs: 5_000 },
     });
   }, 60_000);
 
@@ -289,17 +258,8 @@ integration("members, identity and takeover on PostgreSQL", () => {
     });
   }
 
-  async function sessionRow(id: string) {
-    const [row] = await db.select().from(sessions).where(eq(sessions.id, id));
-    if (!row) throw new Error("session vanished");
-    return row;
-  }
-
-  async function receiptRow(id: string) {
-    const [row] = await db.select().from(receipts).where(eq(receipts.id, id));
-    if (!row) throw new Error("receipt vanished");
-    return row;
-  }
+  const sessionRow = (id: string) => readSession(db, id);
+  const receiptRow = (id: string) => readReceipt(db, id);
 
   // Authorization reads the membership before the write transaction opens;
   // an offboarding that commits in between must not let the write through.
@@ -1078,31 +1038,8 @@ integration("members, identity and takeover on PostgreSQL", () => {
       const leaver = await member(ws, "member");
       const created = await createSession(asUser(ws, leaver));
       const sessionId = created.session_id;
-      const { executionId, generation, nonce } = await launchSession(db, {
-        sessionId,
-      });
-      const bootstrap: WorkerPrincipal = { kind: "bootstrap" };
-      const claimed = await gateway.bootstrapClaim(bootstrap, {
-        execution_id: executionId,
-        execution_generation: generation,
-        credential: { kind: "launch_nonce", nonce },
-      });
-      const principal: WorkerPrincipal = {
-        kind: "session",
-        attemptId: claimed.attempt_id,
-        sessionId,
-        leaseEpoch: claimed.lease_epoch,
-        executionGeneration: claimed.execution_generation,
-        authRevision: claimed.auth_revision,
-      };
-      const scope = {
-        session_id: sessionId,
-        turn_id: null,
-        attempt_id: claimed.attempt_id,
-        lease_epoch: claimed.lease_epoch,
-        execution_generation: claimed.execution_generation,
-        auth_revision: claimed.auth_revision,
-      };
+      const { worker } = await claimLaunch(db, gateway, sessionId);
+      const { principal, scope } = worker;
       const first = await gateway.nextInput(principal, scope);
       expect(first.input?.turn_id).toBe("1");
       expect((await append(asUser(ws, leaver), sessionId)).outcome).toBe(
