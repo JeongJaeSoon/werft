@@ -678,6 +678,41 @@ describe("reading an agent: who is inside it (agent-rbac (b))", () => {
     expect(await reasons("agent.settings_read", AGENT_GONE)).toEqual(gone);
   });
 
+  test("what acts as the agent itself, its key or an allowed bot, reads no settings", async () => {
+    const policy = createAuthorizationPolicy({
+      identity: {
+        reread: async (s) => ({
+          status: "ok",
+          principal: s.principal,
+          keyAgentId: AGENT_A,
+        }),
+      },
+      agents: inside,
+    });
+    for (const principal of [
+      key(),
+      {
+        kind: "installation" as const,
+        id: KEY,
+        owner_id: WORKSPACE,
+        workspace_id: WORKSPACE,
+        scopes: ["sessions:read" as const],
+      },
+    ]) {
+      const caller = callerFor(principal, { kind: "api" }, "r", {
+        creatorId: null,
+      });
+      expect(
+        await policy.authorize({
+          subject: caller.subject,
+          action: "agent.settings_read",
+          resource: { ...onAgentA, owner_scope: WORKSPACE },
+          request_id: "r",
+        }),
+      ).toMatchObject({ reason_code: "role" });
+    }
+  });
+
   test("an allowed read is recorded as an ordinary allow; a refused one as a refusal", async () => {
     const recorded: [string, boolean | undefined][] = [];
     const policy = createAuthorizationPolicy({
