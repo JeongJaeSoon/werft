@@ -24,7 +24,6 @@ import {
   source,
   valueSpecs,
 } from "../.github/scripts/reach.ts";
-import { selectByReach } from "../.github/scripts/select-observe.ts";
 import { suiteFiles } from "../.github/scripts/test-files.ts";
 import {
   partOf,
@@ -373,36 +372,6 @@ test("the full plan lists exactly the declared integration domains", () => {
   );
 });
 
-test("repository metadata and agent notes count as prose", () => {
-  for (const path of [
-    "AGENTS.md",
-    "CONTRIBUTING.md",
-    ".claude/skills/verify/SKILL.md",
-    ".claude/skills/verify/run.sh",
-    ".claude/skills/verify/scripts/shot.mjs",
-    ".github/ISSUE_TEMPLATE/bug.yml",
-    ".github/pull_request_template.md",
-  ]) {
-    const result = plan(fixture(undefined, [path]));
-    expect(result.exitCode).toBe(0);
-    expect(result.output.docs_only).toBe("true");
-    expect(result.output.domains).toBe("[]");
-  }
-});
-
-test("generated, executable and workflow files next to prose are not prose", () => {
-  for (const path of [
-    "THIRD_PARTY_NOTICES.md",
-    "scripts/verify/github-sandbox/settings.json",
-    "scripts/verify/up.sh",
-    ".github/workflows/ci.yml",
-    ".github/actions/setup/README.md",
-    ".github/scripts/ci-plan.sh",
-  ]) {
-    expect(plan(fixture(undefined, [path])).output).toEqual(prPlan(path));
-  }
-});
-
 describe("changelog fragments", () => {
   const fragment = "changelog.d/94S-1.md";
   const prose = {
@@ -436,18 +405,6 @@ describe("changelog fragments", () => {
       expect(plan(fixture(undefined, [path, fragment])).output).toEqual(
         plan(fixture(undefined, [path])).output,
       );
-    }
-  });
-
-  // Only a .md file directly in changelog.d/ is a fragment; the release
-  // tests refuse anything else there, so it keeps the plan of an unknown path.
-  test("anything else under changelog.d/ is not prose", () => {
-    for (const path of [
-      "changelog.d/94S-1.txt",
-      "changelog.d/a/94S-1.md",
-      "changelog.d/.md",
-    ]) {
-      expect(plan(fixture(undefined, [path])).output).toEqual(prPlan(path));
     }
   });
 
@@ -519,87 +476,28 @@ test("any shared path next to a web change brings back everything", () => {
   }
 });
 
-test("a pull request runs k8s-smoke only for what the kind install builds or runs", () => {
-  for (const path of [
-    "deploy/kind/up.sh",
-    "deploy/helm/werft/templates/api.yaml",
-    "packages/adapters/execution/kubernetes/src/backend.ts",
-    "apps/control-host/src/scheduler/launch.ts",
-    "packages/platform/src/scheduler/index.ts",
-    "packages/testkit/src/fakes/github-main.ts",
-    "packages/testkit/src/fakes/anthropic-main.ts",
-    "infra/localstack/init/10-create-resources.sh",
-    "apps/worker/Dockerfile",
-    "bun.lock",
-    ".github/actions/image-cache/action.yml",
-  ]) {
-    expect({ path, k8s: plan(fixture(undefined, [path])).output.k8s }).toEqual({
-      path,
-      k8s: "true",
-    });
-  }
-  for (const path of [
-    "packages/db/src/a.ts",
-    "apps/control-host/src/api/a.ts",
-    "apps/worker/src/a.ts",
-  ]) {
-    expect({ path, plan: plan(fixture(undefined, [path])).output }).toEqual({
-      path,
-      plan: shared,
-    });
-  }
+// Which paths each list holds: tests/ci-plan.paths.test.ts.
+test("a pull request runs k8s-smoke for a path the kind install builds or runs, not for app code", () => {
+  expect(plan(fixture(undefined, ["deploy/kind/up.sh"])).output).toEqual({
+    ...shared,
+    k8s: "true",
+  });
+  expect(plan(fixture(undefined, ["packages/db/src/a.ts"])).output).toEqual(
+    shared,
+  );
 });
 
-/** Paths only a main push runs the kind jobs for (ci-plan.sh is_publish_path). */
-const PUBLISH_PATHS = [
-  ".github/workflows/images.yml",
-  ".github/scripts/chart-package.ts",
-  ".github/scripts/chart-push.sh",
-  ".github/scripts/image-promote.sh",
-  ".github/scripts/release-auto.sh",
-  "scripts/k8s-api.sh",
-  "scripts/lib/seed-credentials.sh",
-  "scripts/image-prune.sh",
-  "scripts/fetch-pinned.ts",
-  "package.json",
-  "apps/worker/package.json",
-  "bunfig.toml",
-  "tsconfig.base.json",
-  "packages/adapters/runtimes/registry/src/index.ts",
-  "packages/runtime-core/src/image-runtime.ts",
-  "apps/worker/src/image-runtime.ts",
-  "apps/worker/git-hooks/pre-push",
-  "apps/worker/managed-settings.json",
-  "packages/testkit/src/seed-credentials-main.ts",
-  "packages/testkit/src/fakes/github.ts",
-  "packages/testkit/src/git-http.ts",
-  "apps/control-host/src/cli/settings.ts",
-  "apps/web/package.json",
-  "THIRD_PARTY_NOTICES.md",
-  "scripts/third-party-notices.ts",
-  "scripts/image-packages.ts",
-  "tests/e2e/owner-cookie.ts",
-  "tests/e2e/client.ts",
-  "tests/fixtures/settings/fake-model.json",
-];
-
-test("a main push runs the kind jobs only for chart, image and deploy paths", () => {
-  for (const path of [
-    "deploy/helm/werft/values.yaml",
-    "deploy/kind/smoke.sh",
-    "apps/worker/Dockerfile",
-    ".dockerignore",
-    "bun.lock",
-    ".github/workflows/ci.yml",
-    ...PUBLISH_PATHS,
-  ]) {
-    // Alone: no other path may be what selects it.
-    const f = fixture(undefined, [path]);
-    expect({ path, k8s: plan(f, "push").output.k8s }).toEqual({
+test("a main push runs the kind jobs for a k8s path and for a publish path, which a pull request leaves out", () => {
+  // Alone: no other path may be what selects it.
+  for (const path of ["deploy/kind/smoke.sh", "scripts/k8s-api.sh"]) {
+    expect({
       path,
-      k8s: "true",
-    });
+      k8s: plan(fixture(undefined, [path]), "push").output.k8s,
+    }).toEqual({ path, k8s: "true" });
   }
+  expect(plan(fixture(undefined, ["scripts/k8s-api.sh"])).output.k8s).toBe(
+    "false",
+  );
   const f = fixture(undefined, [
     "packages/db/src/a.ts",
     "apps/control-host/src/api/a.ts",
@@ -612,15 +510,6 @@ test("a main push runs the kind jobs only for chart, image and deploy paths", ()
     site: "false",
     k8s: "false",
   });
-});
-
-test("the paths a main push adds leave a pull request's selection alone", () => {
-  for (const path of PUBLISH_PATHS) {
-    expect({ path, k8s: plan(fixture(undefined, [path])).output.k8s }).toEqual({
-      path,
-      k8s: "false",
-    });
-  }
 });
 
 describe("a main push after push runs ci.yml's main group cancelled", () => {
@@ -1024,15 +913,11 @@ test("both executable guides keep quickstart even in a docs-only PR", () => {
 });
 
 test("mixed, unknown, workflow and dependency changes always use the full plan", () => {
+  // Which paths are prose: tests/ci-plan.paths.test.ts.
   for (const path of [
     "packages/db/src/query.ts",
     ".github/workflows/ci.yml",
-    "bun.lock",
     "apps/docs/next.config.ts",
-    "new-directory/file.md",
-    "packages/x/README.md",
-    "docs/page.MD",
-    "apps/docs/content/docs/meta.json",
   ]) {
     const result = plan(fixture(undefined, ["docs/settings.md", path]));
     expect(result.exitCode).toBe(0);
@@ -1332,7 +1217,7 @@ test("main site content stays delegated while PR and manual site validation rema
 /** The is_*_path functions of ci-plan.sh, run on each path: the paths it accepts. */
 function accepted(fn: string, paths: string[]) {
   const body = readFileSync(script, "utf8");
-  const defs = [...body.matchAll(/^is_[a-z_]+\(\) \{\n[\s\S]*?^\}$/gm)]
+  const defs = [...body.matchAll(/^is_[a-z0-9_]+\(\) \{\n[\s\S]*?^\}$/gm)]
     .map(([def]) => def)
     .join("\n");
   const out = Bun.spawnSync(
@@ -1375,22 +1260,15 @@ test.each([
   expect(reached.filter((path) => !ok.has(path))).toEqual([]);
 });
 
-test.each([
-  "new-directory/notes.md",
-  "biome.json",
-  ".github/workflows/pages.yml",
-  "packages/db/package.json",
-  "apps/worker/package.json",
-])(
-  "a pull request of %s, which no list sorts, runs every conditional job",
-  (path) => {
-    expect(plan(fixture(undefined, [path])).output).toMatchObject({
-      site: "true",
-      helm: "true",
-      ui_pack: "true",
-    });
-  },
-);
+test("a pull request of a path no list sorts runs every conditional job", () => {
+  expect(
+    plan(fixture(undefined, ["new-directory/notes.md"])).output,
+  ).toMatchObject({
+    site: "true",
+    helm: "true",
+    ui_pack: "true",
+  });
+});
 
 test("a web change with its package.json runs docs, helm-chart and ui-pack", () => {
   // Every package.json is a core path of each conditional job.
@@ -1422,40 +1300,45 @@ test("a pull request of a path no conditional job builds from leaves them all ou
 describe("a pull request runs the integration domains that hold a test file its changed paths reach", () => {
   const ALL = JSON.stringify(allDomains);
 
-  test("a pull request plans what select-observe.ts select gives it, and a main push of the same diff names that as `selected` and runs every domain", () => {
-    const repo = join(import.meta.dir, "..");
-    const declaration = readFileSync(
-      join(repo, ".github/integration-domains.yml"),
-      "utf8",
+  // The selection answers only for the call ci-plan.sh must make: `select`
+  // and one file of the changed paths, NUL-separated. tests/select-observe.test.ts
+  // runs the real `select` on such a file and holds it to these plan lines;
+  // a real reach here would take half a minute for nothing more.
+  const selectFor = (path: string, domains: string, product: string) =>
+    fakeBun(
+      [
+        `[ "$2" = select ] && [ "$#" = 3 ] || exit 9`,
+        `[ "$(tr '\\0' '\\n' <"$3")" = ${JSON.stringify(path)} ] || exit 9`,
+        "echo 'domains: what the changed paths reach' >&2",
+        `printf 'domains=%s\\nproduct=%s\\n' '${domains}' ${product}`,
+        "exit 0",
+      ].join("; "),
     );
-    // A path the tree has, so reach follows it.
+
+  test("a pull request plans what select-observe.ts select gives it, and a main push of the same diff names that as `selected` and runs every domain", () => {
     const path = "packages/storage/src/index.ts";
-    expect(existsSync(join(repo, path))).toBe(true);
-    const expected = selectByReach({
-      cwd: repo,
-      declaration,
-      domains: assign(suiteFiles(repo), readJobs(declaration)),
-      changed: [path],
-    });
-    // Narrower than every domain, so the plan does not merely run them all.
-    expect(expected.domains.length).toBeGreaterThan(0);
-    expect(expected.domains.length).toBeLessThan(allDomains.length);
-    const real = process.execPath.replace(/\/[^/]+$/, "");
-    const pr = planWith(real, [path]);
+    const bun = selectFor(path, '["storage","policy"]', "false");
+    const pr = planWith(bun, [path]);
     expect(pr.exitCode).toBe(0);
     expect(pr.stdout).not.toContain("::warning::");
-    expect(pr.stderr).toContain(`domains: ${expected.reason}`);
+    expect(pr.stderr).toContain("domains: what the changed paths reach");
     expect(pr.output).toMatchObject({
       tests: "true",
-      domains: JSON.stringify(expected.domains),
-      product: String(expected.product),
+      domains: '["storage","policy"]',
+      product: "false",
+      quickstart: "false",
     });
     expect(pr.selected).toBe("");
-    const push = planWith(real, [path], "push");
+    const push = planWith(bun, [path], "push");
     expect(push.exitCode).toBe(0);
     expect(push.output).toMatchObject({ tests: "true", domains: ALL });
-    expect(push.selected).toBe(JSON.stringify(expected.domains));
-  }, 120_000);
+    expect(push.selected).toBe('["storage","policy"]');
+    // Another path than the one changed is no call ci-plan.sh makes.
+    const other = planWith(selectFor("x", "[]", "true"), [path]);
+    expect(other.stdout).toContain(
+      "::warning::select-observe.ts select failed",
+    );
+  });
 
   test("no domain holding such a file plans none on a pull request; a main push still runs every domain and names none", () => {
     const none = fakeBun("printf 'domains=[]\\nproduct=false\\n'; exit 0");
@@ -1710,10 +1593,12 @@ describe("the declared rules choose a pull request's integration domains when th
     });
   });
 
+  let ownership: Map<string, string[]> | undefined;
   /** What a domain's job loads: the bunfig preload, then its test files. */
   function jobEntries(domain: string) {
     const repo = join(import.meta.dir, "..");
-    const owned = assign(suiteFiles(repo), readJobs(declaration)).get(domain);
+    ownership ??= assign(suiteFiles(repo), readJobs(declaration));
+    const owned = ownership.get(domain);
     expect(owned?.length).toBeGreaterThan(0);
     // bun test loads the root bunfig's preload before every file of a job.
     const { preload } = (
@@ -1725,13 +1610,23 @@ describe("the declared rules choose a pull request's integration domains when th
     return [...preload.map((p) => normalize(p)), ...(owned ?? [])];
   }
 
+  // Both guards below read a domain's package reach; it is walked once.
+  const packageReach = new Map<string, string[]>();
+  const reachOf = (domain: string) => {
+    let reached = packageReach.get(domain);
+    if (!reached) {
+      reached = reach(jobEntries(domain), { rootStrings: true });
+      packageReach.set(domain, reached);
+    }
+    return reached;
+  };
+
   test.each(readJobs(declaration).map(({ domain }) => domain))(
     "every path the %s domain's test files reach selects it",
     (domain) => {
-      const entries = jobEntries(domain);
       // Not reads: a whole top-level directory is a root a test joins paths
       // onto ("../.."), and sessions.test.ts sends "../docs" as an escape.
-      const missing = reach(entries, { rootStrings: true }).filter(
+      const missing = reachOf(domain).filter(
         (path) =>
           !/^[^/]+\/$/.test(path) &&
           path !== "apps/docs/" &&
@@ -1746,9 +1641,11 @@ describe("the declared rules choose a pull request's integration domains when th
   test.each(readJobs(declaration).map(({ domain }) => domain))(
     "the file graph of the %s domain's test files reaches only paths the package rule reaches",
     (domain) => {
-      const entries = jobEntries(domain);
-      const byPackage = new Set(reach(entries, { rootStrings: true }));
-      const byFile = reach(entries, { rootStrings: true, precision: "file" });
+      const byPackage = new Set(reachOf(domain));
+      const byFile = reach(jobEntries(domain), {
+        rootStrings: true,
+        precision: "file",
+      });
       expect(byFile.length).toBeGreaterThan(0);
       expect(byFile.filter((path) => !byPackage.has(path))).toEqual([]);
     },
