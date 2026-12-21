@@ -216,7 +216,10 @@ API_CONTAINER は、この環境の status と Docker project label で確認し
 管理者でも、共有範囲外のセッションは一覧・詳細・turn に表示されません（`404`）。そのようなセッションは次の経路でだけ扱います。理由（`justification`、1000 文字まで）は判定記録に残ります。管理一覧、監査閲覧、管理復旧の画面は準備中で、それまでは例外として admin のログインセッションで API を呼びます。管理終了は画面で行います。
 
 - **管理一覧.** `GET /v1/admin/sessions` で、管理者は範囲に関係なく workspace のセッションを新しい順に見ます。項目は作成者、agent release、状態、共有範囲などのメタデータだけで、メッセージ・タイトル・要約はありません。
-- **監査閲覧.** `POST /v1/sessions/{id}/audit-read`（`{"justification": "…"}`）はセッション詳細と turn の 1 ページ（`cursor`・`limit`）を返し、読むたびに監査記録が一つ残ります。読むだけなので、その後もメッセージ・回答・終了は `404` です。
+- **監査閲覧.** `POST /v1/sessions/{id}/audit-read` はセッション詳細と turn の 1 ページ（`cursor`・`limit`）を返し、読むたびに監査記録が一つ残ります。読むだけなので、その後もメッセージ・回答・終了は `404` です。次のページを読むときも、下の三つをすべて送ります。文と根拠番号が欠けるか空白だけのとき、または種類が欠けているときは何も読まずに `403`（`reason_code: justification_required`）を返し、拒否も監査記録に残ります。理由がないときは以前は `400` でしたが、今は `403` です。種類が五つの値の外なら（空文字・空白だけを含む）`400` です。
+  - `justification_category`: 理由の種類。`security_incident`（セキュリティ事故）、`legal_request`（法務の依頼）、`subject_request`（本人の依頼）、`incident_support`（障害対応）、`other`（その他）のいずれかです。
+  - `justification`: 読む理由の説明。1000 文字までです。
+  - `justification_reference`: Werft の外にある根拠の記録。チケット番号、インシデント番号、リンクなどで、200 文字までです。
 - **管理終了.** `POST /v1/admin/sessions/{id}/terminate`（`{"expected_revision": …, "justification": "…"}`）で、管理者は範囲に関係なくセッションを止めます。理由が停止理由になり、依頼者のセッション画面にも表示されます。こうして止めたセッションの再開と `start_fresh` は `403`（`reason_code: admin_terminated`）なので、依頼者は新しいセッションを開いて続けます。コンソールのセッション一覧に表示される開いたセッションは、行の末尾の **管理者による終了** で同じことができます。
 - **管理復旧.** `POST /v1/admin/sessions/{id}/recovery-decisions` で、管理者だけが範囲に関係なく復旧の決定を出します。本文は[セッションの復旧](/run-server/self-hosting/recover#1-멈춘-세션-복구)の復旧決定と同じで、その `reason` が理由です。
 - **引き継ぎ.** 離れたメンバーのセッションが引き継ぐ人に見えない範囲なら、`POST /v1/sessions/{id}/takeover` に `{"justification": "…"}` を渡します。なければ `403`（`reason_code: justification_required`）です。
