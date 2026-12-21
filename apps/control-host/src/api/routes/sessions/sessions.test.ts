@@ -6,6 +6,8 @@ import {
   CSRF_HEADER_NAME,
   CSRF_HEADER_VALUE,
   requestBodyInvalidDetailsSchema,
+  type RoutineLocalTime,
+  type RoutineTimeZone,
   WEB_SESSION_COOKIE_NAME,
 } from "@werft-ai/contracts";
 import { MemoryLogSink, StructuredLogger } from "@werft-ai/observability";
@@ -1704,7 +1706,7 @@ describe("POST /v1/sessions/{id}/resume validation", () => {
   });
 });
 
-describe("session titles (94S-804)", () => {
+describe("session titles and provenance", () => {
   const path = `/v1/sessions/${sessionId}`;
   const record: SessionDetailRecord = {
     id: sessionId,
@@ -1762,6 +1764,69 @@ describe("session titles (94S-804)", () => {
     receipt_status: "accepted",
     status: "queued",
   } as const;
+
+  test("shows routine provenance only to readers of the routine", async () => {
+    const routine = {
+      id: crypto.randomUUID(),
+      agentId: crypto.randomUUID(),
+      name: "Weekly report",
+      schedule: {
+        kind: "weekly" as const,
+        days: [3],
+        time: "14:00" as RoutineLocalTime,
+      },
+      timeZone: "Asia/Seoul" as RoutineTimeZone,
+    };
+    const readable = {
+      id: routine.id,
+      name: routine.name,
+      schedule_text: "Weekly on Wed at 14:00 (Asia/Seoul)",
+    };
+    const withheld = { withheld: true };
+    const anotherSessionId = crypto.randomUUID();
+    for (const [canRead, expected] of [
+      [true, readable],
+      [false, withheld],
+    ] as const) {
+      const api = app(
+        {
+          listSessions: async () => ({
+            items: [
+              { ...record, startingRoutine: routine },
+              { ...record, id: anotherSessionId, startingRoutine: null },
+              { ...record, id: crypto.randomUUID() },
+            ],
+            next_cursor: null,
+          }),
+          getSession: async () => ({ ...record, startingRoutine: routine }),
+        },
+        undefined,
+        {
+          authorize: async ({ action }) => ({
+            outcome: action === "agent.read" && !canRead ? "deny" : "allow",
+            reason_code: action === "agent.read" && !canRead ? "role" : "ok",
+            effective_scopes: [],
+            policy_version: "test",
+            decision_id: crypto.randomUUID(),
+          }),
+        },
+      );
+      const headers = { Authorization: bearerFor("owner-a") };
+      const list = await api.request("/v1/sessions", { headers });
+      expect(list.status).toBe(200);
+      const page = (await list.json()) as {
+        items: Array<{ routine_source: unknown }>;
+      };
+      expect(page.items.map((item) => item.routine_source)).toEqual([
+        expected,
+        withheld,
+        null,
+      ]);
+      const detail = await api.request(path, { headers });
+      expect(detail.status).toBe(200);
+      expect(await detail.json()).toHaveProperty("routine_source", expected);
+    }
+  });
 
   async function createdTitle(body: unknown) {
     let title: string | null | undefined;

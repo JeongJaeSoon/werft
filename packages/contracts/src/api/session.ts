@@ -534,6 +534,25 @@ export type ReleaseUnappliedReason = (typeof RELEASE_UNAPPLIED_REASONS)[number];
 
 export const sessionSummarySchema = z.object({
   id: sessionIdSchema,
+  routine_source: z
+    .union([
+      z.strictObject({
+        id: z.uuid(),
+        name: z.string().min(1),
+        schedule_text: z.string().min(1).meta({
+          description:
+            "An English description of the routine's schedule in its own time zone.",
+        }),
+      }),
+      z.strictObject({ withheld: z.literal(true) }),
+    ])
+    .nullable()
+    .default(null)
+    .optional()
+    .meta({
+      description:
+        "The routine that opened the session. Returns `{ withheld: true }` if the caller cannot read it, and null for other sessions. Older servers may omit this field.",
+    }),
   // Defaults so a reader ahead of its server, during a rollout, reads a
   // summary from before titles as having none.
   title: z
@@ -988,26 +1007,16 @@ export const SESSION_RELATION_VALUES = [
 ] as const;
 export const sessionRelationSchema = z.enum(SESSION_RELATION_VALUES);
 export const SESSION_SEARCH_MAX_CHARS = 200;
+function commaSeparatedValues(values: readonly string[]) {
+  const value = `(?:${values.join("|")})`;
+  return z.string().regex(new RegExp(`^${value}(?:,${value})*$`));
+}
 const sessionFilterQuerySchema = z.object({
-  status: z
-    .string()
-    .regex(
-      new RegExp(
-        `^(${SESSION_STATUS_VALUES.join("|")})(,(${SESSION_STATUS_VALUES.join("|")}))*$`,
-      ),
-    )
-    .optional()
-    .meta({
-      description:
-        "Keeps sessions reporting any of these comma-separated statuses, including derived `needs_input`. For example, `idle,stopped,failed`.",
-    }),
-  admission_state: z
-    .string()
-    .regex(
-      new RegExp(
-        `^(${ADMISSION_STATE_VALUES.join("|")})(,(${ADMISSION_STATE_VALUES.join("|")}))*$`,
-      ),
-    )
+  status: commaSeparatedValues(SESSION_STATUS_VALUES).optional().meta({
+    description:
+      "Keeps sessions reporting any of these comma-separated statuses, including derived `needs_input`. For example, `idle,stopped,failed`.",
+  }),
+  admission_state: commaSeparatedValues(ADMISSION_STATE_VALUES)
     .optional()
     .meta({
       description:

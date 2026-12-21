@@ -8574,6 +8574,20 @@ export interface components {
             /** Format: uuid */
             id: string;
             /**
+             * @description The routine that opened the session. Returns `{ withheld: true }` if the caller cannot read it, and null for other sessions. Older servers may omit this field.
+             * @default null
+             */
+            routine_source: ({
+                /** Format: uuid */
+                id: string;
+                name: string;
+                /** @description An English description of the routine's schedule in its own time zone. */
+                schedule_text: string;
+            } | {
+                /** @constant */
+                withheld: true;
+            }) | null;
+            /**
              * @description The session's name: the `title` it was created or renamed with, or else one derived from its first message (whitespace collapsed, cut to 80 characters with a trailing ellipsis). Null for sessions created before titles existed and for a first message with no text.
              * @default null
              */
@@ -8745,6 +8759,20 @@ export interface components {
         SessionDetail: {
             /** Format: uuid */
             id: string;
+            /**
+             * @description The routine that opened the session. Returns `{ withheld: true }` if the caller cannot read it, and null for other sessions. Older servers may omit this field.
+             * @default null
+             */
+            routine_source: ({
+                /** Format: uuid */
+                id: string;
+                name: string;
+                /** @description An English description of the routine's schedule in its own time zone. */
+                schedule_text: string;
+            } | {
+                /** @constant */
+                withheld: true;
+            }) | null;
             /**
              * @description The session's name: the `title` it was created or renamed with, or else one derived from its first message (whitespace collapsed, cut to 80 characters with a trailing ellipsis). Null for sessions created before titles existed and for a first message with no text.
              * @default null
@@ -32288,6 +32316,7 @@ export interface operations {
                      *         {
                      *           "id": "0f8b6a52-3d1e-4c7a-9b2f-5e6d7c8a9b01",
                      *           "title": "Fix the flaky checkout test",
+                     *           "routine_source": null,
                      *           "agent": {
                      *             "id": "8f6c1d2e-4b3a-4c5d-9e8f-7a6b5c4d3e2f",
                      *             "name": "Checkout fixer",
@@ -32834,6 +32863,7 @@ export interface operations {
                      * @example {
                      *       "id": "0f8b6a52-3d1e-4c7a-9b2f-5e6d7c8a9b01",
                      *       "title": "Fix the flaky checkout test",
+                     *       "routine_source": null,
                      *       "agent": {
                      *         "id": "8f6c1d2e-4b3a-4c5d-9e8f-7a6b5c4d3e2f",
                      *         "name": "Checkout fixer",
@@ -32996,6 +33026,7 @@ export interface operations {
                      * @example {
                      *       "id": "0f8b6a52-3d1e-4c7a-9b2f-5e6d7c8a9b01",
                      *       "title": "Fix the flaky checkout test",
+                     *       "routine_source": null,
                      *       "agent": {
                      *         "id": "8f6c1d2e-4b3a-4c5d-9e8f-7a6b5c4d3e2f",
                      *         "name": "Checkout fixer",

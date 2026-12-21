@@ -149,6 +149,7 @@ import {
   executions,
   idempotencyKeys,
   receipts,
+  routines,
   sessionEventArchives,
   sessions,
   turns,
@@ -1528,8 +1529,31 @@ export function createPostgresSessionReader(
     // agent. Absent for a read that never reaches a person (internal).
     viewer?: SessionViewer,
   ): Promise<SessionRecord[]> {
-    if (rows.length === 0) return [];
+    const first = rows[0];
+    if (!first) return [];
     const ids = rows.map(({ session }) => session.id);
+    const routineIds = rows.flatMap(({ session }) =>
+      session.requesterKind === "routine" ? (session.requesterId ?? []) : [],
+    );
+    const startingRoutines =
+      routineIds.length === 0
+        ? []
+        : await executor
+            .select({
+              id: routines.id,
+              name: routines.name,
+              agentId: routines.agentId,
+              schedule: routines.schedule,
+              timeZone: routines.timeZone,
+            })
+            .from(routines)
+            .where(
+              and(
+                eq(routines.workspaceId, first.session.ownerId),
+                inArray(routines.id, routineIds),
+                ne(routines.state, "deleted"),
+              ),
+            );
     const releaseIds = [
       ...new Set(rows.flatMap(({ session }) => session.agentReleaseId ?? [])),
     ];
@@ -1644,6 +1668,14 @@ export function createPostgresSessionReader(
       );
       return {
         id: row.id,
+        ...(row.requesterKind === "routine"
+          ? {
+              startingRoutine:
+                startingRoutines.find(
+                  (routine) => routine.id === row.requesterId,
+                ) ?? null,
+            }
+          : {}),
         ...withheldTitle(row, firstTurnOf(row)?.sourceDeletedAt ?? null),
         preview: row.preview,
         agent_hidden:

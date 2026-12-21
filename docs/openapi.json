@@ -323,12 +323,12 @@
           "status": {
             "description": "Keeps sessions reporting any of these comma-separated statuses, including derived `needs_input`. For example, `idle,stopped,failed`.",
             "type": "string",
-            "pattern": "^(queued|running|needs_input|idle|failed|stopped)(,(queued|running|needs_input|idle|failed|stopped))*$"
+            "pattern": "^(?:queued|running|needs_input|idle|failed|stopped)(?:,(?:queued|running|needs_input|idle|failed|stopped))*$"
           },
           "admission_state": {
             "description": "Keeps sessions in any of these comma-separated admission states, for example `closed,stopped`. When `status` is also supplied, a session must match both filters.",
             "type": "string",
-            "pattern": "^(active|pausing|paused|resuming|stopping|stopped|recovery_required|closing|closed)(,(active|pausing|paused|resuming|stopping|stopped|recovery_required|closing|closed))*$"
+            "pattern": "^(?:active|pausing|paused|resuming|stopping|stopped|recovery_required|closing|closed)(?:,(?:active|pausing|paused|resuming|stopping|stopped|recovery_required|closing|closed))*$"
           },
           "relation": {
             "description": "Narrows the sessions the caller can read, never widens them; omitted, `all`. `started`: the caller started it (for an API key, the key or the person who created it). `shared`: someone else's session shared with the caller by name or through a team the caller is a member of; sessions every workspace member sees appear only under `all`. `administered`: a session of an agent the caller administers, directly or through a team.",
@@ -742,12 +742,12 @@
           "status": {
             "description": "Keeps sessions reporting any of these comma-separated statuses, including derived `needs_input`. For example, `idle,stopped,failed`.",
             "type": "string",
-            "pattern": "^(queued|running|needs_input|idle|failed|stopped)(,(queued|running|needs_input|idle|failed|stopped))*$"
+            "pattern": "^(?:queued|running|needs_input|idle|failed|stopped)(?:,(?:queued|running|needs_input|idle|failed|stopped))*$"
           },
           "admission_state": {
             "description": "Keeps sessions in any of these comma-separated admission states, for example `closed,stopped`. When `status` is also supplied, a session must match both filters.",
             "type": "string",
-            "pattern": "^(active|pausing|paused|resuming|stopping|stopped|recovery_required|closing|closed)(,(active|pausing|paused|resuming|stopping|stopped|recovery_required|closing|closed))*$"
+            "pattern": "^(?:active|pausing|paused|resuming|stopping|stopped|recovery_required|closing|closed)(?:,(?:active|pausing|paused|resuming|stopping|stopped|recovery_required|closing|closed))*$"
           },
           "relation": {
             "description": "Narrows the sessions the caller can read, never widens them; omitted, `all`. `started`: the caller started it (for an API key, the key or the person who created it). `shared`: someone else's session shared with the caller by name or through a team the caller is a member of; sessions every workspace member sees appear only under `all`. `administered`: a session of an agent the caller administers, directly or through a team.",
@@ -5780,6 +5780,57 @@
             "format": "uuid",
             "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
           },
+          "routine_source": {
+            "description": "The routine that opened the session. Returns `{ withheld: true }` if the caller cannot read it, and null for other sessions. Older servers may omit this field.",
+            "default": null,
+            "anyOf": [
+              {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "format": "uuid",
+                        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                      },
+                      "name": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "schedule_text": {
+                        "type": "string",
+                        "minLength": 1,
+                        "description": "An English description of the routine's schedule in its own time zone."
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "name",
+                      "schedule_text"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "withheld": {
+                        "type": "boolean",
+                        "const": true
+                      }
+                    },
+                    "required": [
+                      "withheld"
+                    ],
+                    "additionalProperties": false
+                  }
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "title": {
             "default": null,
             "description": "The session's name: the `title` it was created or renamed with, or else one derived from its first message (whitespace collapsed, cut to 80 characters with a trailing ellipsis). Null for sessions created before titles existed and for a first message with no text.",
@@ -6460,6 +6511,57 @@
             "type": "string",
             "format": "uuid",
             "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "routine_source": {
+            "description": "The routine that opened the session. Returns `{ withheld: true }` if the caller cannot read it, and null for other sessions. Older servers may omit this field.",
+            "default": null,
+            "anyOf": [
+              {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "format": "uuid",
+                        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                      },
+                      "name": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "schedule_text": {
+                        "type": "string",
+                        "minLength": 1,
+                        "description": "An English description of the routine's schedule in its own time zone."
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "name",
+                      "schedule_text"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "withheld": {
+                        "type": "boolean",
+                        "const": true
+                      }
+                    },
+                    "required": [
+                      "withheld"
+                    ],
+                    "additionalProperties": false
+                  }
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "title": {
             "default": null,
@@ -87351,7 +87453,7 @@
             "schema": {
               "description": "Keeps sessions reporting any of these comma-separated statuses, including derived `needs_input`. For example, `idle,stopped,failed`.",
               "type": "string",
-              "pattern": "^(queued|running|needs_input|idle|failed|stopped)(,(queued|running|needs_input|idle|failed|stopped))*$"
+              "pattern": "^(?:queued|running|needs_input|idle|failed|stopped)(?:,(?:queued|running|needs_input|idle|failed|stopped))*$"
             }
           },
           {
@@ -87361,7 +87463,7 @@
             "schema": {
               "description": "Keeps sessions in any of these comma-separated admission states, for example `closed,stopped`. When `status` is also supplied, a session must match both filters.",
               "type": "string",
-              "pattern": "^(active|pausing|paused|resuming|stopping|stopped|recovery_required|closing|closed)(,(active|pausing|paused|resuming|stopping|stopped|recovery_required|closing|closed))*$"
+              "pattern": "^(?:active|pausing|paused|resuming|stopping|stopped|recovery_required|closing|closed)(?:,(?:active|pausing|paused|resuming|stopping|stopped|recovery_required|closing|closed))*$"
             }
           },
           {
@@ -87406,6 +87508,7 @@
                     {
                       "id": "0f8b6a52-3d1e-4c7a-9b2f-5e6d7c8a9b01",
                       "title": "Fix the flaky checkout test",
+                      "routine_source": null,
                       "agent": {
                         "id": "8f6c1d2e-4b3a-4c5d-9e8f-7a6b5c4d3e2f",
                         "name": "Checkout fixer",
@@ -87627,7 +87730,7 @@
             "schema": {
               "description": "Keeps sessions reporting any of these comma-separated statuses, including derived `needs_input`. For example, `idle,stopped,failed`.",
               "type": "string",
-              "pattern": "^(queued|running|needs_input|idle|failed|stopped)(,(queued|running|needs_input|idle|failed|stopped))*$"
+              "pattern": "^(?:queued|running|needs_input|idle|failed|stopped)(?:,(?:queued|running|needs_input|idle|failed|stopped))*$"
             }
           },
           {
@@ -87637,7 +87740,7 @@
             "schema": {
               "description": "Keeps sessions in any of these comma-separated admission states, for example `closed,stopped`. When `status` is also supplied, a session must match both filters.",
               "type": "string",
-              "pattern": "^(active|pausing|paused|resuming|stopping|stopped|recovery_required|closing|closed)(,(active|pausing|paused|resuming|stopping|stopped|recovery_required|closing|closed))*$"
+              "pattern": "^(?:active|pausing|paused|resuming|stopping|stopped|recovery_required|closing|closed)(?:,(?:active|pausing|paused|resuming|stopping|stopped|recovery_required|closing|closed))*$"
             }
           },
           {
@@ -88157,6 +88260,7 @@
                 "example": {
                   "id": "0f8b6a52-3d1e-4c7a-9b2f-5e6d7c8a9b01",
                   "title": "Fix the flaky checkout test",
+                  "routine_source": null,
                   "agent": {
                     "id": "8f6c1d2e-4b3a-4c5d-9e8f-7a6b5c4d3e2f",
                     "name": "Checkout fixer",
@@ -88434,6 +88538,7 @@
                 "example": {
                   "id": "0f8b6a52-3d1e-4c7a-9b2f-5e6d7c8a9b01",
                   "title": "Fix the flaky checkout test",
+                  "routine_source": null,
                   "agent": {
                     "id": "8f6c1d2e-4b3a-4c5d-9e8f-7a6b5c4d3e2f",
                     "name": "Checkout fixer",

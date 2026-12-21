@@ -4,13 +4,17 @@ import type { ClaimedRoutine, RoutineRecord } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { and, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
-import { createPostgresWorkspaceMcpEgressStore } from "../index.ts";
+import {
+  createPostgresSessionReader,
+  createPostgresWorkspaceMcpEgressStore,
+} from "../index.ts";
 import type { Database } from "../queries.ts";
 import { createPostgresRoutineStore } from "../routines/routine-store.ts";
 import * as schema from "../schema.ts";
 import {
   attempts,
   receipts,
+  routines,
   sessions,
   turns,
   users,
@@ -103,6 +107,43 @@ async function routineRun(
   });
   return { routine, runId: claim.run.id };
 }
+
+test("reads the opening routine and hides deleted routine details", async () => {
+  const routine = await createPostgresRoutineStore(db).create(
+    routineInput(world),
+  );
+  const reader = createPostgresSessionReader(db);
+  await db
+    .update(sessions)
+    .set({ ownerId: world.workspaceId })
+    .where(eq(sessions.id, world.sessionId));
+  expect(
+    (await reader.getSession(world.workspaceId, world.sessionId))
+      ?.startingRoutine,
+  ).toBeUndefined();
+
+  await db
+    .update(sessions)
+    .set({ requesterKind: "routine", requesterId: routine.id })
+    .where(eq(sessions.id, world.sessionId));
+  expect(
+    (await reader.getSession(world.workspaceId, world.sessionId))
+      ?.startingRoutine,
+  ).toMatchObject({
+    id: routine.id,
+    name: routine.name,
+    schedule: routine.schedule,
+  });
+
+  await db
+    .update(routines)
+    .set({ state: "deleted", deletedAt: new Date(), nextRunAt: null })
+    .where(eq(routines.id, routine.id));
+  expect(
+    (await reader.getSession(world.workspaceId, world.sessionId))
+      ?.startingRoutine,
+  ).toBeNull();
+});
 
 async function person(): Promise<string> {
   const id = crypto.randomUUID();

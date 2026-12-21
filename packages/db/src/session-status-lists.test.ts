@@ -477,12 +477,15 @@ describe("session counts reach sessions through each share branch", () => {
       privateChannels: [channelConversation],
     };
     const reader = createPostgresSessionReader(db);
-    const listed = (await reader.listSessions(ws, { limit: 100 }, as)).items
+    const filter = { status: "idle,failed" };
+    const listed = (
+      await reader.listSessions(ws, { ...filter, limit: 100 }, as)
+    ).items
       .map((item) => item.id)
       .sort();
     expect(listed).toEqual([ids.people, ids.team, ids.channel].sort());
 
-    const { counts, total } = await reader.countSessions(ws, {}, as);
+    const { counts, total } = await reader.countSessions(ws, filter, as);
     expect(counts.failed).toBe(3);
     expect(total).toBe(3);
   });

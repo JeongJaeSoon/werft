@@ -2055,6 +2055,7 @@ const EXAMPLE_AGENT = {
 const EXAMPLE_SESSION_SUMMARY = {
   id: EXAMPLE_SESSION_ID,
   title: "Fix the flaky checkout test",
+  routine_source: null,
   agent: {
     id: "8f6c1d2e-4b3a-4c5d-9e8f-7a6b5c4d3e2f",
     name: "Checkout fixer",
