@@ -89,8 +89,8 @@ describe("up.sh KIND_WORKERS", () => {
     );
   });
 
-  // One for each branch of the accepted range.
-  for (const workers of [1, 15, 20]) {
+  // The ends of each branch of the accepted range.
+  for (const workers of [9, 10, 19, 20]) {
     test(`${workers} gives a control plane and ${workers} workers, with the registry patch`, () => {
       const run = up({
         KIND_WORKERS: String(workers),
@@ -153,8 +153,8 @@ describe("up.sh KIND_SLOTS", () => {
     expect(set).toBeGreaterThan(args.indexOf("/x/extra.yaml"));
   });
 
-  for (const slots of ["0", "10000"]) {
-    test(`'${slots}', an end of the range, is passed on`, () => {
+  for (const slots of ["0", "9999", "10000"]) {
+    test(`'${slots}', an end of the range or of its digits, is passed on`, () => {
       const run = up({ KIND_SLOTS: slots });
       expect(run.code).toBe(9);
       expect(run.helm).toContain(`config.limits.EXECUTION_SLOT_LIMIT=${slots}`);

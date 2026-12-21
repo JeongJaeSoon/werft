@@ -210,6 +210,8 @@ describe("cli", () => {
   test.each([
     ["--sizes", "1,"],
     ["--sizes", "-1"],
+    ["--sizes", "1, "],
+    ["--assign", "Infinity"],
   ])("%s '%s' is not a list of numbers", (flag, value) => {
     const bad = cli("--run", resultFile("run.json", launches), flag, value);
     expect(bad.code).not.toBe(0);
