@@ -254,10 +254,9 @@ function ChoiceRow({
         {question.prompt}
       </p>
       {expired ? null : (
-        <div
-          role="group"
+        <fieldset
           aria-labelledby={promptId}
-          className="flex flex-wrap gap-2"
+          className="m-0 flex min-w-0 flex-wrap gap-2 border-0 p-0"
         >
           {question.options.map((option, index) => (
             <Button
@@ -294,7 +293,7 @@ function ChoiceRow({
               {messages.answerDirect}
             </Button>
           ) : null}
-        </div>
+        </fieldset>
       )}
       {typing && !expired ? (
         <form
