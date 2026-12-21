@@ -110,6 +110,7 @@ describe("the session's isolation level and launch records", () => {
     expect(
       await screen.findByText("MCP 서버: docs", { exact: false }),
     ).toBeTruthy();
+    expect(document.body.textContent).toContain("스킬: lint");
     expect(document.body.textContent).toContain("sha256:3c3c3c3c3c3c");
     expect(document.body.textContent).not.toMatch(RUNTIME_NAMES);
   });
