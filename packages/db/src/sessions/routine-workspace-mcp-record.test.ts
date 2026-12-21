@@ -202,6 +202,17 @@ describe("whom a workspace MCP call is recorded as", () => {
     expect(await named()).toEqual({ turnId: "4", ...personTurn });
   });
 
+  test("in a session a person started, another person's turn and the agent's own after it are the speaker's", async () => {
+    await startedBy(await person());
+    const speaker = await person();
+    const personTurn = { actor: asPerson(speaker), routine: null };
+
+    await runs(1, { kind: "user", id: speaker });
+    expect(await named()).toEqual({ turnId: "1", ...personTurn });
+    await runs(2, agentTurn());
+    expect(await named()).toEqual({ turnId: "2", ...personTurn });
+  });
+
   test("in a session a routine opened, a person's turn and the agent's own after it are that person's", async () => {
     await routineRun();
     await startedBy(null);
