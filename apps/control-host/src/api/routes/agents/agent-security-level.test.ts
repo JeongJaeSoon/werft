@@ -34,6 +34,7 @@ import {
   testCatalog,
 } from "../../../testing/catalog.ts";
 import { createApiApp } from "../../app.ts";
+import { keyMayCall } from "../../key-routes.ts";
 import {
   asPerson,
   bearerFor,
@@ -188,6 +189,7 @@ const rowOf = async (agentId: string) => {
   const [row] = await db
     .select({
       level: agents.securityLevel,
+      docker: agents.dockerPolicy,
       name: agents.name,
       release: agents.activeReleaseId,
       revision: agents.activationRevision,
@@ -506,5 +508,126 @@ describe("PATCH /v1/agents/{id} security_level, over the real policy and stores"
       expect(response.status).toBe(400);
     }
     expect((await rowOf(agentId)).level).toBe("standard");
+  });
+});
+
+describe("PATCH /v1/agents/{id} docker_policy, over the real policy and stores", () => {
+  test("a workspace admin and the agent's admin change it with no release, and the receipt names the value before and after; the same value writes nothing", async () => {
+    const { workspaceId, admin, service, agentId } = await world();
+    const lead = await person(workspaceId, "member");
+    await db.insert(agentAdmins).values({
+      workspaceId,
+      agentId,
+      userId: userIdOf(lead),
+    });
+    const before = await rowOf(agentId);
+    expect(before.docker).toBe("repository");
+    const releases = await releasesOf(agentId);
+
+    const blocked = await patchAs(service, lead, agentId, {
+      docker_policy: "blocked",
+    });
+    expect(blocked.status).toBe(200);
+    const body = (await blocked.json()) as {
+      agent: {
+        docker_policy: string;
+        active_release_id: string | null;
+        activation_revision: number;
+      };
+    };
+    expect(body.agent).toMatchObject({
+      docker_policy: "blocked",
+      active_release_id: before.release,
+      activation_revision: before.revision,
+    });
+    expect(await rowOf(agentId)).toEqual({ ...before, docker: "blocked" });
+    expect(await releasesOf(agentId)).toBe(releases);
+    expect(await updates(workspaceId)).toEqual([
+      { docker_policy: "blocked", docker_policy_before: "repository" },
+    ]);
+
+    expect(
+      (await patchAs(service, lead, agentId, { docker_policy: "blocked" }))
+        .status,
+    ).toBe(200);
+    expect(await updates(workspaceId)).toHaveLength(1);
+
+    expect(
+      (await patchAs(service, admin, agentId, { docker_policy: "repository" }))
+        .status,
+    ).toBe(200);
+    expect(await rowOf(agentId)).toEqual(before);
+    expect(await releasesOf(agentId)).toBe(releases);
+    expect(await updates(workspaceId)).toEqual([
+      { docker_policy: "blocked", docker_policy_before: "repository" },
+      { docker_policy: "repository", docker_policy_before: "blocked" },
+    ]);
+  });
+
+  test("another agent's admin, a plain member, an API key and another workspace's admin change nothing", async () => {
+    const { workspaceId, admin, service, agentId } = await world();
+    const member = await person(workspaceId, "member");
+    const otherAdmin = await person(workspaceId, "member");
+    const sibling = await service.createAgent(admin, {
+      slug: `agent-${crypto.randomUUID().slice(0, 8)}`,
+      name: "다른 에이전트",
+      managing_team_id: (await service.getAgent(admin, agentId)).agent
+        .managing_team_id,
+      card,
+    });
+    await db.insert(agentAdmins).values({
+      workspaceId,
+      agentId: sibling.agent.id,
+      userId: userIdOf(otherAdmin),
+    });
+    const elsewhere = await world();
+    const before = await rowOf(agentId);
+
+    expect(
+      (
+        await patchAs(service, otherAdmin, agentId, {
+          docker_policy: "blocked",
+        })
+      ).status,
+    ).toBe(403);
+    expect(
+      (await patchAs(service, member, agentId, { docker_policy: "blocked" }))
+        .status,
+    ).toBe(403);
+    expect(
+      (
+        await patchAs(elsewhere.service, elsewhere.admin, agentId, {
+          docker_policy: "blocked",
+        })
+      ).status,
+    ).toBe(404);
+    const byKey = await routesOf(service).request(`/v1/agents/${agentId}`, {
+      method: "PATCH",
+      headers: {
+        Authorization: keyBearerFor(workspaceId),
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ docker_policy: "blocked" }),
+    });
+    expect(byKey.status).toBe(403);
+    // Neither kind of API key reaches the route.
+    for (const kind of ["personal", "agent"] as const) {
+      expect(keyMayCall(kind, "PATCH", `/v1/agents/${agentId}`)).toBe(false);
+    }
+
+    expect(await rowOf(agentId)).toEqual(before);
+    expect(await updates(workspaceId)).toEqual([]);
+    expect((await rowOf(elsewhere.agentId)).docker).toBe("repository");
+  });
+
+  test("a value outside the two, sent null, or sent as a boolean is a malformed request", async () => {
+    const { admin, service, agentId } = await world();
+    for (const docker_policy of ["allowed", "true", "", null, true, 1]) {
+      const response = await patchAs(service, admin, agentId, {
+        docker_policy,
+      });
+      expect(response.status).toBe(400);
+    }
+    expect((await rowOf(agentId)).docker).toBe("repository");
   });
 });

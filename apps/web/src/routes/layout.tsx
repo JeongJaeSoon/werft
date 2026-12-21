@@ -7,11 +7,7 @@ import {
   useRouterState,
 } from "@tanstack/react-router";
 import { ApiError, isApiError, unwrap } from "@werft-ai/client";
-import {
-  answerablePendingRequestsQuery,
-  queryScopeOf,
-  sessionQuery,
-} from "@werft-ai/core";
+import { queryScopeOf, sessionQuery } from "@werft-ai/core";
 import {
   QueryScopeProvider,
   useConsoleStream,
@@ -65,7 +61,7 @@ import { InstallationNotices } from "../components/installation-notices.tsx";
 import { MAIN_CONTENT_ID, Main } from "../components/main.tsx";
 import { StatusScreen } from "../components/status-screen.tsx";
 import { applyTheme, storedTheme } from "../components/theme.ts";
-import { isWorkPath } from "../components/work-nav.tsx";
+import { isWorkPath, useInboxCount } from "../components/work-nav.tsx";
 import {
   errorKey,
   LOCALE_NAMES,
@@ -476,17 +472,12 @@ export function phoneTabOf(pathname: string): PhoneTabId {
 
 function ShellPhoneTabs({ pathname }: { readonly pathname: string }) {
   const { t } = useI18n();
-  const { client } = useWerft();
-  const inbox = useQuery({
-    ...answerablePendingRequestsQuery(client),
-    select: (page) => ({ count: page.items.length, more: page.more }),
-  }).data;
+  const inbox = useInboxCount();
   const current = phoneTabOf(pathname);
   return (
     <PhoneTabBar aria-label={t("shell.tabs")}>
       {PHONE_TABS.map((tab) => {
-        const count =
-          tab.id === "inbox" && inbox && inbox.count > 0 ? inbox : undefined;
+        const count = tab.id === "inbox" && inbox.count > 0 ? inbox : undefined;
         return (
           <PhoneTab
             key={tab.id}

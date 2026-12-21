@@ -1,6 +1,6 @@
 {
-  "id": "aa579823-9b64-4d20-a189-3f86c9d772a9",
-  "prevId": "d18881c9-68d1-4d32-a71d-3b5ecd8cbbbb",
+  "id": "6eabcd09-bc9b-454a-b92e-1817583d9d05",
+  "prevId": "37dbc7ce-49ab-4399-976b-e8d7f0086f51",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -5338,6 +5338,13 @@
           "notNull": true,
           "default": "'standard'"
         },
+        "docker_policy": {
+          "name": "docker_policy",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'repository'"
+        },
         "auto_model_migration": {
           "name": "auto_model_migration",
           "type": "boolean",
@@ -5588,6 +5595,10 @@
         "agents_security_level_check": {
           "name": "agents_security_level_check",
           "value": "\"agents\".\"security_level\" IN ('reduced', 'standard', 'highest')"
+        },
+        "agents_docker_policy_check": {
+          "name": "agents_docker_policy_check",
+          "value": "\"agents\".\"docker_policy\" IN ('repository', 'blocked')"
         },
         "agents_conversation_rollout_check": {
           "name": "agents_conversation_rollout_check",
@@ -16488,6 +16499,13 @@
           "primaryKey": false,
           "notNull": true,
           "default": 0
+        },
+        "maker_checked": {
+          "name": "maker_checked",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
         },
         "created_at": {
           "name": "created_at",
@@ -27884,6 +27902,48 @@
           "value": "\"slack_apps\".\"state\" NOT IN ('created', 'deleting', 'deleted') OR (\"slack_apps\".\"app_id\" IS NOT NULL AND \"slack_apps\".\"client_id\" IS NOT NULL)"
         }
       },
+      "isRLSEnabled": false
+    },
+    "public.slack_channel_kind_checks": {
+      "name": "slack_channel_kind_checks",
+      "schema": "",
+      "columns": {
+        "installation_id": {
+          "name": "installation_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "agent_id": {
+          "name": "agent_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "channel_id": {
+          "name": "channel_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "checked_at": {
+          "name": "checked_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {
+        "slack_channel_kind_checks_pk": {
+          "name": "slack_channel_kind_checks_pk",
+          "columns": ["installation_id", "agent_id", "channel_id"]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
       "isRLSEnabled": false
     },
     "public.slack_channel_lifecycle": {
