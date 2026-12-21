@@ -159,7 +159,7 @@ export function listModelPrices(
   }));
   // A card past its `until` day names nothing, and the snapshot prices it.
   const tiered = Object.entries(TIERED_CARDS)
-    .filter(([model]) => tieredNames(model) && !(model in CLAUDE_CARDS))
+    .filter(([model]) => tieredNames(model))
     .map(([model, card]) => ({
       model,
       ...tieredRates(card.base),
@@ -171,9 +171,8 @@ export function listModelPrices(
       ...unnamed(),
     }));
   const { tokens, decisions } = liteLlmRows();
-  const tableNames = new Set(tiered.map(({ model }) => model));
   const snapshot = tokens
-    .filter(([model]) => !tableNames.has(model) && !namedByTables(model))
+    .filter(([model]) => !namedByTables(model))
     .map(([model, entry]) => ({
       model,
       ...snapshotRates(entry),
