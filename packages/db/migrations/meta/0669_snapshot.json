@@ -1,6 +1,6 @@
 {
-  "id": "04766acd-8331-4e0f-b1ed-40f60dca611f",
-  "prevId": "bb358361-a500-4444-a89c-0b0923fbf985",
+  "id": "7f913a85-493f-40b0-ba76-10a2ec231f7f",
+  "prevId": "04766acd-8331-4e0f-b1ed-40f60dca611f",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -3771,10 +3771,26 @@
           "primaryKey": false,
           "notNull": true,
           "default": "now()"
+        },
+        "primary_owner_user_id": {
+          "name": "primary_owner_user_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
         }
       },
       "indexes": {},
-      "foreignKeys": {},
+      "foreignKeys": {
+        "workspaces_primary_owner_user_id_users_id_fk": {
+          "name": "workspaces_primary_owner_user_id_users_id_fk",
+          "tableFrom": "workspaces",
+          "tableTo": "users",
+          "columnsFrom": ["primary_owner_user_id"],
+          "columnsTo": ["id"],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {
         "workspaces_slug_unique": {
