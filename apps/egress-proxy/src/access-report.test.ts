@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
+import { startFakeEgressAuthorizer } from "@werft-ai/testkit/fakes/egress-authorizer";
 import { startAccessReports } from "./access-report.ts";
 import type { ProxyLogger } from "./logger.ts";
 
@@ -16,21 +17,14 @@ type Batch = {
 function authorizer(
   answer: (n: number) => number | "hang" | Promise<number> = () => 204,
 ) {
-  const bodies: string[] = [];
-  const server = Bun.serve({
-    port: 0,
-    async fetch(request) {
-      bodies.push(await request.text());
-      const status = await answer(bodies.length);
-      if (status === "hang") return new Promise<Response>(() => {});
-      return new Response(null, { status });
-    },
+  const fake = startFakeEgressAuthorizer(async ({ n }) => {
+    const status = await answer(n);
+    if (status === "hang") return new Promise<Response>(() => {});
+    return new Response(null, { status });
   });
   return {
-    url: `http://127.0.0.1:${server.port}`,
-    bodies,
-    batches: () => bodies.map((body) => JSON.parse(body) as Batch),
-    stop: () => server.stop(true),
+    ...fake,
+    batches: () => fake.bodies.map((body) => JSON.parse(body) as Batch),
   };
 }
 
@@ -255,6 +249,29 @@ describe("startAccessReports", () => {
     expect(batches.map((b) => b.sequence)).toEqual(
       batches.map((_, i) => (batches[0] as Batch).sequence + i),
     );
+  });
+
+  // The API adds a number only above the last: a later request sent first
+  // would have the earlier one taken for added already.
+  test("a request not taken holds back the ones behind it, and goes first again", async () => {
+    const server = authorizer((n) => (n <= 2 ? 503 : 204));
+    const { lines, logger } = recordingLogger();
+    const reports = start(server, logger);
+    for (let i = 0; i < 400; i++) {
+      reports.open({
+        ...dest,
+        host: `${"h".repeat(60)}${i}.${"d".repeat(60)}.example.com`,
+        network: "public",
+      });
+    }
+    await until(() => server.bodies.length >= 4);
+    const [first, again, taken, next] = server.batches() as Batch[];
+    expect([again?.sequence, taken?.sequence]).toEqual([
+      first?.sequence,
+      first?.sequence,
+    ]);
+    expect(next?.sequence).toBe((first as Batch).sequence + 1);
+    expect(lines.filter(([m]) => m.includes("sent again"))).toHaveLength(1);
   });
 
   test("stopping says what was counted and never sent, without the token", async () => {
