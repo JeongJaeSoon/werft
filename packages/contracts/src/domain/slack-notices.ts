@@ -366,6 +366,12 @@ const SLACK_NOTICE_MESSAGES_KO = {
   routinePauseNoRight: "이 정해진 시간 실행을 멈출 권한이 없어요",
   routinePauseUnavailable:
     "지금은 정해진 시간 실행을 멈추지 못했어요. 잠시 뒤 다시 눌러 주세요",
+  routinePauseRunOver: "이미 끝난 회차예요",
+  // The line that takes [Pause]'s place under a run's first line.
+  routineRunEnded: "이 회차는 끝났어요",
+  routineRunStopped: "이 회차는 멈췄어요",
+  routineRunFailed: "이 회차는 실패했어요",
+  routineRunSkipped: "이 회차는 건너뛰었어요",
   // What the presser alone is told when a press of the card that asks which
   // account to try an MCP server with again chose nothing.
   mcpAskExpired: "이 물음은 기한이 지나 닫혔어요. 필요하면 다시 요청해 주세요",
@@ -636,6 +642,11 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     routinePauseNoRight: "この定期実行を停止する権限がありません",
     routinePauseUnavailable:
       "今は定期実行を停止できませんでした。しばらくしてからもう一度押してください",
+    routinePauseRunOver: "この回はすでに終了しています",
+    routineRunEnded: "この回は終了しました",
+    routineRunStopped: "この回は停止しました",
+    routineRunFailed: "この回は失敗しました",
+    routineRunSkipped: "この回はスキップしました",
     mcpAskExpired:
       "この質問は期限が過ぎたため閉じました。必要な場合は、もう一度依頼してください",
     mcpAskAlreadyChosen: "この質問にはすでに答えています",
@@ -896,6 +907,11 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "You don't have permission to pause this scheduled run",
     routinePauseUnavailable:
       "The scheduled run couldn't be paused right now. Press again in a moment",
+    routinePauseRunOver: "This run is already over",
+    routineRunEnded: "This run finished",
+    routineRunStopped: "This run was stopped",
+    routineRunFailed: "This run failed",
+    routineRunSkipped: "This run was skipped",
     mcpAskExpired:
       "This question has closed because its time ran out. Ask again if it is still needed",
     mcpAskAlreadyChosen: "This question has already been answered",
