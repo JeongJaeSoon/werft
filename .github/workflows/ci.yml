@@ -329,12 +329,6 @@ jobs:
         env:
           SHIPPED_MIGRATIONS_BASE: ${{ github.event_name == 'pull_request' && 'HEAD^1' || '' }}
         run: bun .github/scripts/shipped-migrations.ts
-      # Numbers only, never a gate: a failure here must not fail `check`.
-      - if: '!cancelled() && steps.install.outcome == ''success'''
-        continue-on-error: true
-        env:
-          LINE_REPORT_BASE: ${{ github.event_name == 'pull_request' && 'HEAD^1' || '' }}
-        run: bun .github/scripts/line-report.ts ${LINE_REPORT_BASE}
 
   # The baselines only shrink against the main this run merges the head onto.
   # A job of its own, not a step of `static`: the label is read live, so once
