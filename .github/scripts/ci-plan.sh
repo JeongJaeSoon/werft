@@ -111,6 +111,7 @@ is_helm_path() {
       packages/runtime-core/src/image-runtime.ts | packages/runtime-core/src/checkpoint-manifest.ts | \
       packages/runtime-core/src/commit-attribution.ts | \
       packages/adapters/execution/kubernetes/src/testing/runtime-class-names.ts | \
+      packages/testkit/src/fakes/kube-api.ts | \
       apps/control-host/src/api/shutdown.ts | apps/control-host/src/api/deadline.ts | \
       infra/localstack/init/* | deploy/kind/deps.yaml) return 0 ;;
     *) return 1 ;;
