@@ -465,6 +465,7 @@ domains:
       - tests/fake-servers
       - tests/shell-early-close.
       - tests/ci-concurrency.
+      - tests/ci-dispatch-coverage.
       - tests/ci-images.
       - tests/ci-services.
       - tests/ci-plan.
