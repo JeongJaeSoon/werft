@@ -79,7 +79,11 @@ async function bareMention(
 describe("continueOnMention", () => {
   test.each([
     ["no person's mention", { route: false as const }],
-    ["a thread with no link", { route: { link: null, sessionId: null } }],
+    ["a thread with no link", { route: { link: null, sessionId: "session" } }],
+    [
+      "a link with no session yet",
+      { route: { link: { id: "link" }, sessionId: null } },
+    ],
     ["a post with text", { message: "x" }],
   ])("%s goes on from nothing", async (_name, options) => {
     const { seen, done } = await bareMention(options);
