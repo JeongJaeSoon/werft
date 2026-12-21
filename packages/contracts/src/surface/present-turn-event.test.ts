@@ -647,6 +647,23 @@ describe("presentTurnEvent", () => {
     });
   });
 
+  test("a request that came into a look-around session says the session no longer only reads", () => {
+    expect(
+      presentTurnEvent({
+        event: "system",
+        data: {
+          type: "system",
+          subtype: "look_around_interjected",
+          routine_id: crypto.randomUUID(),
+          requester_kind: "user",
+        },
+      }),
+    ).toEqual({
+      label: { key: "session.event.kind.system" },
+      summary: [{ key: "session.event.lookAroundInterjected" }],
+    });
+  });
+
   test("a turn that parked or whose parked requests lapsed says so; a lost wait and an engine's own event of that name do not", () => {
     const waited = (stage: string) =>
       presentTurnEvent({
