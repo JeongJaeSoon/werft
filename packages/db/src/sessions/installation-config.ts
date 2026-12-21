@@ -1,7 +1,13 @@
 import { randomUUID } from "node:crypto";
 import { type BudgetTimeZoneChange, parseRequestId } from "@werft-ai/contracts";
-import { addedRedirectHostOverlaps } from "@werft-ai/platform";
+import {
+  addedRedirectHostOverlaps,
+  installationConfigActions,
+  MANAGEMENT_ROLES,
+  SessionServiceError,
+} from "@werft-ai/platform";
 import { inArray, sql } from "drizzle-orm";
+import { lockManager } from "../access-control/index.ts";
 import { DB_NOW } from "../db-clock.ts";
 import {
   BUDGET_TIME_ZONE_KEY,
@@ -123,6 +129,21 @@ export function createPostgresInstallationConfigStore(
       const keys = Object.keys(values).sort();
       if (keys.length === 0) return Promise.resolve({ changed: false });
       return db.transaction(async (tx) => {
+        for (const action of installationConfigActions(keys)) {
+          if (
+            !(await lockManager(
+              tx,
+              audit.workspaceId,
+              audit.userId,
+              MANAGEMENT_ROLES[action] ?? [],
+            ))
+          ) {
+            throw new SessionServiceError(
+              "FORBIDDEN",
+              "This person cannot change installation settings",
+            );
+          }
+        }
         // Saves queue here, so each receipt names the values it replaced;
         // an absent row has nothing to lock.
         await tx.execute(

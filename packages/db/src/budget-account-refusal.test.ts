@@ -38,8 +38,10 @@ import { budgetEnded } from "./sessions/budget-ended.ts";
 import { createPostgresInstallationConfigStore } from "./sessions/installation-config.ts";
 import { createPostgresSlackOutboxStore } from "./surface/slack-outbox.ts";
 import { fixtureAgent } from "./testing/fixture-agent.ts";
+import { insertInstallationManager } from "./testing/installation-manager.ts";
 import { releaseSpecColumns, TEST_CONNECTION_ID } from "./testing/spec-pins.ts";
 
+const managerId = crypto.randomUUID();
 let client: PGlite;
 let db: Database;
 
@@ -48,6 +50,7 @@ beforeEach(async () => {
   // Only the rows the refusal reads; their foreign keys are not under test.
   await client.exec("SET session_replication_role = replica");
   db = drizzle(client, { schema }) as unknown as Database;
+  await insertInstallationManager(db, WORKSPACE, managerId);
 });
 
 afterEach(async () => {
@@ -609,7 +612,7 @@ describe("a budget account's refusal on its session", () => {
         createPostgresInstallationConfigStore(db).setValues({
           values: { budget_time_zone: zone },
           audit: {
-            userId: crypto.randomUUID(),
+            userId: managerId,
             workspaceId: WORKSPACE,
             receiptId: crypto.randomUUID(),
             requestId: crypto.randomUUID(),

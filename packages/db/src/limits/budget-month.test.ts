@@ -9,6 +9,7 @@ import * as schema from "../schema.ts";
 import { budgetAccounts, installationConfig } from "../schema.ts";
 import { createPostgresInstallationConfigStore } from "../sessions/installation-config.ts";
 import { createBudgetLedger } from "../testing/budget-ledger.ts";
+import { insertInstallationManager } from "../testing/installation-manager.ts";
 import { saveBudgetLimit } from "./budget-accounts.ts";
 import {
   budgetMonthStart,
@@ -17,6 +18,7 @@ import {
   pendingBudgetTimeZoneChange,
 } from "./budget-month.ts";
 
+const managerId = crypto.randomUUID();
 let client: PGlite;
 let db: Database;
 
@@ -25,6 +27,7 @@ beforeEach(async () => {
   // Teams, workspaces and receipts' owners are not under test.
   await client.exec("SET session_replication_role = replica");
   db = drizzle(client, { schema }) as unknown as Database;
+  await insertInstallationManager(db, WORKSPACE, managerId);
 }, 60_000);
 
 afterEach(async () => {
@@ -90,7 +93,7 @@ const saveZone = (zone: string) =>
   store().setValues({
     values: { budget_time_zone: zone },
     audit: {
-      userId: crypto.randomUUID(),
+      userId: managerId,
       workspaceId: WORKSPACE,
       receiptId: crypto.randomUUID(),
       requestId: crypto.randomUUID(),

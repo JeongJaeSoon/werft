@@ -22,9 +22,9 @@ import {
   installationConfig,
   memberships,
   receipts,
-  users,
   workspaces,
 } from "../schema.ts";
+import { insertInstallationManager } from "../testing/installation-manager.ts";
 import { createPostgresEgressDestinationStore } from "./egress-destinations.ts";
 import { createPostgresInstallationConfigStore } from "./installation-config.ts";
 
@@ -67,11 +67,13 @@ integration("the installation's config by key", () => {
     await db.delete(installationConfig);
   });
 
-  const withWorkspace = () =>
-    db
+  const withWorkspace = async () => {
+    await db
       .insert(workspaces)
       .values({ id: workspaceId, name: "W", slug: `w-${workspaceId}` })
       .onConflictDoNothing();
+    await insertInstallationManager(db, workspaceId, userId);
+  };
 
   test("nothing is saved until a key is", async () => {
     expect(await store.readAll()).toEqual({});
@@ -80,19 +82,34 @@ integration("the installation's config by key", () => {
   test("a save keeps each key with one receipt naming only the changed ones; the same values again leave none", async () => {
     await withWorkspace();
     expect(
-      await store.setValues({ values: { a: 60, b: "x" }, audit: audit() }),
+      await store.setValues({
+        values: { max_turn_seconds: 60, session_archive_dry_run: true },
+        audit: audit(),
+      }),
     ).toEqual({ changed: true });
     expect(
-      await store.setValues({ values: { a: 60, b: "x" }, audit: audit() }),
+      await store.setValues({
+        values: { max_turn_seconds: 60, session_archive_dry_run: true },
+        audit: audit(),
+      }),
     ).toEqual({ changed: false });
     expect(
-      await store.setValues({ values: { a: 90, b: "x" }, audit: audit() }),
+      await store.setValues({
+        values: { max_turn_seconds: 90, session_archive_dry_run: true },
+        audit: audit(),
+      }),
     ).toEqual({ changed: true });
-    expect(await store.readAll()).toEqual({ a: 90, b: "x" });
+    expect(await store.readAll()).toEqual({
+      max_turn_seconds: 90,
+      session_archive_dry_run: true,
+    });
     const written = await configReceipts();
     expect(written.map((row) => row.result)).toEqual([
-      { values: { a: 60, b: "x" }, previous: { a: null, b: null } },
-      { values: { a: 90 }, previous: { a: 60 } },
+      {
+        values: { max_turn_seconds: 60, session_archive_dry_run: true },
+        previous: { max_turn_seconds: null, session_archive_dry_run: null },
+      },
+      { values: { max_turn_seconds: 90 }, previous: { max_turn_seconds: 60 } },
     ]);
     expect(written[0]?.actor).toMatchObject({ actor_user_id: userId });
   });
@@ -107,35 +124,43 @@ integration("the installation's config by key", () => {
   test("two saves at once each name the value the other replaced", async () => {
     await withWorkspace();
     await Promise.all([
-      store.setValues({ values: { a: 1 }, audit: audit() }),
-      store.setValues({ values: { a: 2 }, audit: audit() }),
+      store.setValues({ values: { max_turn_seconds: 1 }, audit: audit() }),
+      store.setValues({ values: { max_turn_seconds: 2 }, audit: audit() }),
     ]);
     const results = (await configReceipts()).map(
       (row) =>
         row.result as {
-          values: { a: number };
-          previous: { a: number | null };
+          values: { max_turn_seconds: number };
+          previous: { max_turn_seconds: number | null };
         },
     );
     expect(results).toHaveLength(2);
     // Not by created_at: that is when each transaction began.
-    const first = results.find((result) => result.previous.a === null);
+    const first = results.find(
+      (result) => result.previous.max_turn_seconds === null,
+    );
     const second = results.find((result) => result !== first);
-    expect(second?.previous.a).toBe(first?.values.a ?? -1);
+    expect(second?.previous.max_turn_seconds).toBe(
+      first?.values.max_turn_seconds ?? -1,
+    );
   });
 
   test("an import lands once across processes, with an actor-less receipt, and never over a saved key", async () => {
     await withWorkspace();
     const landed = await Promise.all(
-      [1, 2, 3].map(() => store.importValue("a", 90)),
+      [1, 2, 3].map(() => store.importValue("max_turn_seconds", 90)),
     );
     expect(landed.filter(Boolean)).toHaveLength(1);
-    expect(await store.readAll()).toEqual({ a: 90 });
-    expect(await store.importValue("a", 30)).toBe(false);
-    expect(await store.readAll()).toEqual({ a: 90 });
+    expect(await store.readAll()).toEqual({ max_turn_seconds: 90 });
+    expect(await store.importValue("max_turn_seconds", 30)).toBe(false);
+    expect(await store.readAll()).toEqual({ max_turn_seconds: 90 });
     expect(await configReceipts()).toEqual([
       {
-        result: { values: { a: 90 }, previous: { a: null }, by: "env_import" },
+        result: {
+          values: { max_turn_seconds: 90 },
+          previous: { max_turn_seconds: null },
+          by: "env_import",
+        },
         actor: null,
       },
     ]);
@@ -147,10 +172,10 @@ integration("the installation's config by key", () => {
       await db.delete(receipts);
       await db.delete(installationConfig);
       await Promise.all([
-        store.importValue("a", 90),
-        store.setValues({ values: { a: 60 }, audit: audit() }),
+        store.importValue("max_turn_seconds", 90),
+        store.setValues({ values: { max_turn_seconds: 60 }, audit: audit() }),
       ]);
-      expect(await store.readAll()).toEqual({ a: 60 });
+      expect(await store.readAll()).toEqual({ max_turn_seconds: 60 });
       // created_at is when each transaction began, not when it landed past
       // the lock, so the rows are put in landing order by what they say.
       const results: unknown = (await configReceipts())
@@ -161,32 +186,37 @@ integration("the installation's config by key", () => {
       // Import first: the save names it. Save first: the import is skipped.
       expect<unknown[]>([
         [
-          { values: { a: 90 }, previous: { a: null }, by: "env_import" },
-          { values: { a: 60 }, previous: { a: 90 } },
+          {
+            values: { max_turn_seconds: 90 },
+            previous: { max_turn_seconds: null },
+            by: "env_import",
+          },
+          {
+            values: { max_turn_seconds: 60 },
+            previous: { max_turn_seconds: 90 },
+          },
         ],
-        [{ values: { a: 60 }, previous: { a: null } }],
+        [
+          {
+            values: { max_turn_seconds: 60 },
+            previous: { max_turn_seconds: null },
+          },
+        ],
       ]).toContainEqual(results);
     }
   });
 
   test("an import before the first workspace keeps the value without a receipt", async () => {
+    await db.delete(memberships);
     await db.delete(workspaces);
-    expect(await store.importValue("a", 90)).toBe(true);
-    expect(await store.readAll()).toEqual({ a: 90 });
+    expect(await store.importValue("max_turn_seconds", 90)).toBe(true);
+    expect(await store.readAll()).toEqual({ max_turn_seconds: 90 });
     expect(await configReceipts()).toEqual([]);
   });
 
   // Last: its workspace keeps a member and an allowed address.
   test("[보안] a package download host and the same allowed address saved at once queue on one lock: exactly one stands, the other is refused", async () => {
     await withWorkspace();
-    await db
-      .insert(users)
-      .values({ id: userId, email: "admin@example.com", displayName: "admin" })
-      .onConflictDoNothing();
-    await db
-      .insert(memberships)
-      .values({ workspaceId, userId, role: "admin" })
-      .onConflictDoNothing();
     const holder = await pool.connect();
     await holder.query("BEGIN");
     await holder.query(
