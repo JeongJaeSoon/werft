@@ -54,7 +54,10 @@ import {
   type SQL,
   sql,
 } from "drizzle-orm";
-import { approvalWaitRecipientHolds } from "../access-control/index.ts";
+import {
+  agentAdminDmHolds,
+  approvalDmRecipientHolds,
+} from "../access-control/index.ts";
 import {
   pushIntentActorOf,
   pushRequesterOf,
@@ -307,16 +310,8 @@ const addressed = (
   ))
   AND (${row}.kind <> 'channel_notice' OR ${channelNoticeCurrent(row, noticeVersions)})
   -- A line to an agent's admin has no session on its row: an image from
-  -- before it closes every row with a session and no link in the thread. It
-  -- goes while its person (the third part of its key) still administers the
-  -- agent, a live member with that Slack account linked.
-  AND (${row}.kind <> 'agent_admin_dm' OR ${approvalWaitRecipientHolds(db, {
-    workspaceId: sql`${row}.workspace_id`,
-    agentId: sql`${row}.agent_id`,
-    userId: sql`split_part(${row}.dedupe_key, ':', 3)::uuid`,
-    slackUserId: sql`${row}.channel_id`,
-    asRequester: sql`false`,
-  })})
+  -- before it closes every row with a session and no link in the thread.
+  AND (${row}.kind <> 'agent_admin_dm' OR ${agentAdminDmHolds(db, row)})
   -- An approval wait's direct message goes to a person, not to a thread.
   AND (${row}.session_id IS NULL OR ${row}.kind = 'approval_dm' OR EXISTS (
     SELECT 1 FROM session_links l
@@ -496,13 +491,7 @@ const approvalWaits = (db: Database, row: SQL) => sql`(
     sql`${row}.session_id`,
     sql`split_part(${row}.dedupe_key, ':', 2)::bigint`,
   )})
-  AND (${row}.kind <> 'approval_dm' OR ${approvalWaitRecipientHolds(db, {
-    workspaceId: sql`${row}.workspace_id`,
-    agentId: sql`${row}.agent_id`,
-    userId: sql`split_part(${row}.dedupe_key, ':', 4)::uuid`,
-    slackUserId: sql`${row}.channel_id`,
-    asRequester: sql`${row}.body->>'approver_as' = 'requester'`,
-  })})
+  AND (${row}.kind <> 'approval_dm' OR ${approvalDmRecipientHolds(db, row)})
 )`;
 
 // An input notice's request still waits on a person: a card's own request,

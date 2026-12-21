@@ -36,6 +36,8 @@ export {
 } from "./agent-identities.ts";
 export { holdsRight, lockAgentKeyIssue, lockedRole } from "./api-keys.ts";
 export {
+  agentAdminDmHolds,
+  approvalDmRecipientHolds,
   approvalWaitRecipientHolds,
   userLocale,
 } from "./approval-wait-recipients.ts";
