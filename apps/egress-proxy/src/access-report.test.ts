@@ -13,13 +13,15 @@ type Batch = {
 };
 
 /** An authorizer that answers the nth request with `answer(n)`, and keeps what it got. */
-function authorizer(answer: (n: number) => number | "hang" = () => 204) {
+function authorizer(
+  answer: (n: number) => number | "hang" | Promise<number> = () => 204,
+) {
   const bodies: string[] = [];
   const server = Bun.serve({
     port: 0,
     async fetch(request) {
       bodies.push(await request.text());
-      const status = answer(bodies.length);
+      const status = await answer(bodies.length);
       if (status === "hang") return new Promise<Response>(() => {});
       return new Response(null, { status });
     },
@@ -110,11 +112,34 @@ describe("startAccessReports", () => {
     expect(server.bodies[0]).not.toContain(TOKEN);
   });
 
-  test("sends nothing while nothing is counted, and an open exchange's later bytes in the next batch", async () => {
+  test("another token, port or network is tallied apart", async () => {
     const server = authorizer();
     const reports = start(server, recordingLogger().logger);
+    reports.open({ ...dest, network: "public" });
+    reports.open({ ...dest, network: "private" });
+    reports.open({ ...dest, port: 8443, network: "public" });
+    reports.open({ ...dest, token: "another", network: "public" });
+    await until(() => server.bodies.length === 1);
+    expect((server.batches()[0] as Batch).tallies).toHaveLength(4);
+  });
+
+  test("sends nothing while nothing is counted, and an open exchange's later bytes in the next batch", async () => {
+    const server = authorizer();
+    const { lines, logger } = recordingLogger();
+    const reports = start(server, logger);
     await Bun.sleep(80);
     expect(server.bodies).toEqual([]);
+    await reports.stop();
+    expect(lines).toEqual([]);
+  });
+
+  test("an open exchange's later bytes go in the next batch, and nothing is left to say at stop", async () => {
+    const server = authorizer(async (n) => {
+      if (n === 2) await Bun.sleep(50);
+      return 204;
+    });
+    const { lines, logger } = recordingLogger();
+    const reports = start(server, logger);
     const open = reports.open({ ...dest, network: "public" });
     open.sent(10);
     await until(() => server.bodies.length === 1);
@@ -125,10 +150,14 @@ describe("startAccessReports", () => {
     expect(two.tallies).toMatchObject([
       { connections: 0, bytes_sent: 0, bytes_received: 7 },
     ]);
+    // The second request is still on its way: stop waits for its answer.
+    await reports.stop();
+    expect(lines).toEqual([]);
   });
 
   test("a batch the API did not take is sent again as it was; what was counted meanwhile comes after", async () => {
-    const server = authorizer((n) => (n === 1 ? 503 : 204));
+    // Two runs of failures: the first request, and the fourth.
+    const server = authorizer((n) => (n === 1 || n === 4 ? 503 : 204));
     const { lines, logger } = recordingLogger();
     const reports = start(server, logger);
     reports.open({ ...dest, network: "public" }).sent(5);
@@ -140,7 +169,31 @@ describe("startAccessReports", () => {
     expect(next?.sequence).toBe((first as Batch).sequence + 1);
     expect(again?.tallies).toHaveLength(1);
     expect(next?.tallies).toMatchObject([{ host: "later.example.com" }]);
-    expect(lines.filter(([m]) => m.includes("sent again"))).toHaveLength(1);
+    const told = () => lines.filter(([m]) => m.includes("sent again"));
+    expect(told()).toHaveLength(1);
+    reports.open({ ...dest, network: "public" });
+    await until(() => server.bodies.length === 5);
+    expect(told()).toHaveLength(2);
+  });
+
+  test("tries of a batch the API keeps refusing grow apart, up to a longest wait", async () => {
+    const server = authorizer(() => 503);
+    const reports = startAccessReports({
+      authorizerUrl: server.url,
+      token: "bearer",
+      logger: recordingLogger().logger,
+      intervalMs: 5,
+    });
+    cleanups.push(
+      () => reports.stop(),
+      () => server.stop(),
+    );
+    reports.open({ ...dest, network: "public" });
+    await Bun.sleep(100);
+    // Twenty ticks: every tick would have tried it that many times.
+    expect(server.bodies.length).toBeLessThan(10);
+    // Waits that doubled without end would not come to a tenth try in time.
+    await until(() => server.bodies.length >= 10);
   });
 
   for (const status of [400, 413]) {
@@ -171,18 +224,16 @@ describe("startAccessReports", () => {
   }
 
   test("an API that does not know the path has its batches dropped and is told of once", async () => {
-    const server = authorizer((n) => (n <= 2 ? 404 : 204));
+    const answers = [400, 404, 404, 400, 204];
+    const server = authorizer((n) => answers[n - 1] ?? 204);
     const { lines, logger } = recordingLogger();
     const reports = start(server, logger);
-    reports.open({ ...dest, network: "public" });
-    await until(() => server.bodies.length === 1);
-    reports.open({ ...dest, host: "b.example.com", network: "public" });
-    await until(() => server.bodies.length === 2);
-    reports.open({ ...dest, host: "c.example.com", network: "public" });
-    await until(() => server.bodies.length === 3);
-    expect(
-      lines.filter(([m]) => m === "Egress access counts dropped"),
-    ).toHaveLength(1);
+    for (let n = 1; n <= answers.length; n++) {
+      reports.open({ ...dest, host: `${n}.example.com`, network: "public" });
+      await until(() => server.bodies.length === n);
+    }
+    await reports.stop();
+    expect(lines.map(([, fields]) => fields.status)).toEqual([400, 404, 400]);
   });
 
   test("a batch too long for one request goes in several, each under the API's limit and numbered", async () => {
@@ -214,13 +265,16 @@ describe("startAccessReports", () => {
       token: "bearer-secret",
       logger,
       intervalMs: 20,
-      timeoutMs: 60,
+      timeoutMs: 200,
     });
     cleanups.push(() => server.stop());
     const open = reports.open({ ...dest, network: "public" });
     open.sent(3);
     open.received(4);
     await until(() => server.bodies.length === 1);
+    // Ticks pass while it is unanswered, and nothing more is sent.
+    await Bun.sleep(100);
+    expect(server.bodies).toHaveLength(1);
     reports.open({ ...dest, host: "x.example.com", network: "public" });
     await reports.stop();
     const stopLine = lines.find(([m]) => m.endsWith("at stop"));
