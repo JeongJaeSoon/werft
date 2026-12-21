@@ -74,7 +74,9 @@ afterAll(() => {
 
 test("the agents a stack setup makes are gone once the run deletes them, and one it found stays", async () => {
   const found = crypto.randomUUID();
-  agents.set(found, { slug: "e2e-runner", active_release_id: "release" });
+  // The stack's agent is there from an earlier run; the one without a
+  // repository is not, so this setup makes it.
+  agents.set(found, { slug: "e2e-fake", active_release_id: "release" });
 
   await e2eStack({ needsMessages: false, connectionId: "fake" });
   expect(agents.size).toBe(2);
