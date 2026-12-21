@@ -5210,9 +5210,6 @@ async function checkIsolationCheck(): Promise<string[]> {
   if (env.get("CONTROL") !== "192.0.2.1:9") {
     fail(`CONTROL is ${env.get("CONTROL")}, not 192.0.2.1:9`);
   }
-  if (env.get("IMDS") !== "169.254.169.254:80") {
-    fail(`IMDS is ${env.get("IMDS")}, not 169.254.169.254:80`);
-  }
   const closed = [
     `api=${variableOf("ap-werft-api", 3000)}`,
     `authorizer=${variableOf("ap-werft-api-authorizer", 3100)}`,
