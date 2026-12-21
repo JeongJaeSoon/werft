@@ -24,7 +24,7 @@ import {
 } from "@werft-ai/db/testing/spec-pins";
 import { createLogger } from "@werft-ai/observability";
 import { SecretKey } from "@werft-ai/platform";
-import { startFakeSlackApi } from "@werft-ai/testkit/fake-slack-api";
+import { startFakeSlackApi } from "@werft-ai/testkit/fakes/slack";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import {
   createTempDatabase,

@@ -8,7 +8,7 @@ import {
 } from "bun:test";
 import { routineNoticeText, type UserLocale } from "@werft-ai/contracts";
 import type { SurfaceOutboxClaim } from "@werft-ai/platform";
-import { startFakeSlackApi } from "@werft-ai/testkit/fake-slack-api";
+import { startFakeSlackApi } from "@werft-ai/testkit/fakes/slack";
 import { createRowDelivery } from "./outbox-delivery.ts";
 import { createSlackBotApi } from "./slack-config-api.ts";
 import {

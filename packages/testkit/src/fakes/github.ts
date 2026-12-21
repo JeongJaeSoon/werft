@@ -7,14 +7,14 @@ import {
 import { mkdir, mkdtemp, rm, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { GitBundleFixture } from "./git-bundle.ts";
+import type { GitBundleFixture } from "../git-bundle.ts";
 import {
   commitAll,
   createServedRepository,
   runTestGit,
   seedServedBranch,
   serveGitHttp,
-} from "./git-http.ts";
+} from "../git-http.ts";
 
 /** One `POST /app/installations/:id/access_tokens` as the fake read it. */
 export type FakeGitHubTokenRequest = {

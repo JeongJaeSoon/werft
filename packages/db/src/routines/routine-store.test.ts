@@ -19,6 +19,7 @@ import {
   routineInput,
   routineWorld,
 } from "../testing/routines.ts";
+import { newPartitionedSession } from "../testing/sessions.ts";
 import { createPostgresRoutineStore } from "./routine-store.ts";
 import { ROUTINE_SKIP_REASON_VALUES } from "./schema.ts";
 
@@ -1019,6 +1020,49 @@ describe("routine store", () => {
     };
     expect(await waiting("routine")).toBe(true);
     expect(await waiting("user")).toBe(false);
+  });
+
+  test("the first run of a thread's routine reads the thread's open session, not a closed link the thread had", async () => {
+    const threadTs = "1700000000.000100";
+    await client.query(
+      "UPDATE session_links SET thread_id = $2 WHERE session_id = $1",
+      [world.sessionId, threadTs],
+    );
+    const { sessionId: closedSessionId } = await newPartitionedSession(
+      db,
+      "routines",
+    );
+    await client.query(
+      `CREATE TEMP TABLE open_link AS
+         SELECT * FROM session_links WHERE session_id = $1`,
+      [world.sessionId],
+    );
+    // The thread's first link closed; a newer open link took over.
+    await client.query(
+      `UPDATE session_links SET session_id = $2,
+         closed_at = now(), closed_reason = 'failed'
+       WHERE id = $1`,
+      [
+        (await client.query<{ id: string }>("SELECT id FROM open_link")).rows[0]
+          ?.id,
+        closedSessionId,
+      ],
+    );
+    await client.query(
+      `UPDATE open_link SET id = $1, surface_ref = surface_ref || '-2',
+         opened_by_ts = opened_by_ts || '1'`,
+      [crypto.randomUUID()],
+    );
+    await client.query("INSERT INTO session_links SELECT * FROM open_link");
+    const routine = await created({ threadTs });
+    await askedAs("routine", routine.id);
+    await pauseSession("paused", "awaiting_input");
+    const claim = await store.claim(skipDue("thread_work_stopped", 1), {
+      routineId: routine.id,
+    });
+    if (claim?.run == null) throw new Error("no run");
+    const page = await store.runPage(routine.id, { size: 10 });
+    expect(page.runs[0]?.pausedForInput).toBe(true);
   });
 
   test("a run page goes back by scheduled time from its cursor, and a forged cursor is refused", async () => {

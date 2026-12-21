@@ -3,7 +3,7 @@ import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { RecordedRequest } from "../packages/testkit/src/fake-anthropic.ts";
 import { createAdmissionLog } from "../packages/testkit/src/fake-bucket.ts";
-import { createFakeSlackWebApi } from "../packages/testkit/src/fake-slack-api.ts";
+import { createFakeSlackWebApi } from "../packages/testkit/src/fakes/slack.ts";
 import {
   callPlanOf,
   costOf,

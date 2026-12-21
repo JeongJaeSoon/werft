@@ -25,7 +25,11 @@ import {
 } from "@werft-ai/ui";
 import { useId, useRef, useState } from "react";
 import { useRole } from "../../auth/guard.tsx";
-import { MESSAGE_MAX_BYTES } from "../../auth/limits.ts";
+import {
+  MESSAGE_MAX_BYTES,
+  SESSION_TITLE_MAX_CHARS,
+  SESSION_TITLE_MAX_GRAPHEMES,
+} from "../../auth/limits.ts";
 import { type MessageKey, useI18n } from "../../i18n/i18n.tsx";
 import { routineRefusal, weekdayName } from "./routines.tsx";
 import { useSlackBindings, useSlackChannelNames } from "./slack/queries.ts";
@@ -123,9 +127,20 @@ function scheduleOf(values: Values): Schedule | null {
   }
 }
 
+const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+
+/** The server's title rule: raw length, then graphemes once whitespace collapses. */
+const nameTooLong = (name: string) =>
+  name.length > SESSION_TITLE_MAX_CHARS ||
+  Array.from(graphemes.segment(name.replace(/\s+/gu, " ").trim())).length >
+    SESSION_TITLE_MAX_GRAPHEMES;
+
+const tokenMaxTooBig = (text: string) =>
+  WHOLE.test(text) && !Number.isSafeInteger(Number(text));
+
 function problemsOf(values: Values): ReadonlySet<Problem> {
   const found = new Set<Problem>();
-  if (values.name.trim() === "") found.add("name");
+  if (values.name.trim() === "" || nameTooLong(values.name)) found.add("name");
   if (
     values.instructions.trim() === "" ||
     utf8.encode(values.instructions).length > MESSAGE_MAX_BYTES
@@ -146,7 +161,8 @@ function problemsOf(values: Values): ReadonlySet<Problem> {
   if (values.kind === "every_hours" && !WHOLE.test(values.hours))
     found.add("hours");
   if (values.bindingId === "") found.add("channel");
-  if (values.tokenMax.trim() !== "" && !WHOLE.test(values.tokenMax.trim()))
+  const tokenMax = values.tokenMax.trim();
+  if (tokenMax !== "" && (!WHOLE.test(tokenMax) || tokenMaxTooBig(tokenMax)))
     found.add("tokenMax");
   return found;
 }
@@ -301,7 +317,13 @@ export function RoutineFormDialog({
               aria-invalid={invalid("name")}
               onChange={(event) => set("name", event.target.value)}
             />
-            {problem("name", "agent.routines.form.needName")}
+            {problem(
+              "name",
+              nameTooLong(values.name)
+                ? "agent.routines.form.nameTooLong"
+                : "agent.routines.form.needName",
+              { max: SESSION_TITLE_MAX_GRAPHEMES },
+            )}
           </Field>
           <Field>
             <FieldLabel>{t("agent.routines.form.instructions")}</FieldLabel>
@@ -479,7 +501,13 @@ export function RoutineFormDialog({
             <FieldDescription>
               {t("agent.routines.form.tokenMaxHint")}
             </FieldDescription>
-            {problem("tokenMax", "agent.routines.form.badTokenMax")}
+            {problem(
+              "tokenMax",
+              tokenMaxTooBig(values.tokenMax.trim())
+                ? "agent.routines.form.tokenMaxTooBig"
+                : "agent.routines.form.badTokenMax",
+              { max: Number.MAX_SAFE_INTEGER.toLocaleString(locale) },
+            )}
           </Field>
         </form>
         {preview.data && place !== null ? (

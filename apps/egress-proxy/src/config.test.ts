@@ -86,29 +86,6 @@ describe("egressProxyConfigFromEnv", () => {
     expect(() => of("not a url")).toThrow("TRACE_INGEST_URL is not a URL");
   });
 
-  // Migrate and the API carried both lists into the workspaces' allowed
-  // addresses, which the forward proxy asks the API for.
-  test("the two forward lists are read no more: an entry on them opens nothing, a malformed one stops nothing, and each set one is named as removed", () => {
-    const config = egressProxyConfigFromEnv({
-      ...GATEWAY,
-      EGRESS_ALLOWLIST: "api.anthropic.com:443,no-port",
-      EGRESS_PRIVATE_ALLOWLIST: "wiki.corp.example:443,api:3200",
-    });
-    expect(config.allowPrivate).toEqual([{ host: "api", port: 3200 }]);
-    expect(config.removed).toEqual([
-      "EGRESS_ALLOWLIST",
-      "EGRESS_PRIVATE_ALLOWLIST",
-    ]);
-    for (const unset of [
-      {},
-      { EGRESS_ALLOWLIST: "", EGRESS_PRIVATE_ALLOWLIST: " " },
-    ]) {
-      expect(
-        egressProxyConfigFromEnv({ ...GATEWAY, ...unset }).removed,
-      ).toEqual([]);
-    }
-  });
-
   test("defaults the port, address and level", () => {
     expect(egressProxyConfigFromEnv(GATEWAY)).toMatchObject({
       hostname: "0.0.0.0",
@@ -255,13 +232,11 @@ describe("forward and credential allowlists", () => {
   // A credential route's upstream is opened by its grant's mark alone; a
   // list left over from an older release, even one naming the gateway or
   // the trace ingest, is set aside and named, not obeyed or refused.
-  test("the four lists are read no more: left set, they neither stop the start nor reach a listener, and are named as removed", () => {
+  test("the two credential lists are read no more: left set, they neither stop the start nor reach a listener, and are named as removed", () => {
     const left = egressProxyConfigFromEnv({
       ...routes,
       WORKER_GATEWAY_URL: "http://fake-git:3000",
       TRACE_INGEST_URL: "http://localstack:4566",
-      EGRESS_ALLOWLIST: "api.anthropic.com:443",
-      EGRESS_PRIVATE_ALLOWLIST: "fake-git:3000,LocalStack:4566",
       EGRESS_CREDENTIAL_ALLOWLIST: "api.anthropic.com:443",
       EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST: "fake-git:3000,localstack:4566",
     });
@@ -275,8 +250,6 @@ describe("forward and credential allowlists", () => {
       "port",
     ]);
     expect(left.removed).toEqual([
-      "EGRESS_ALLOWLIST",
-      "EGRESS_PRIVATE_ALLOWLIST",
       "EGRESS_CREDENTIAL_ALLOWLIST",
       "EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST",
     ]);
