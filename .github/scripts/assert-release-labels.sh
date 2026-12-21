@@ -12,7 +12,7 @@ set -euo pipefail
 
 staged="${1:?usage: assert-release-labels.sh <staged-dir>}"
 if [ -n "${TAG:-}" ]; then
-  expected="$(sed -n 's/^## \(v[0-9][^[:space:]]*\).*$/\1/p' "${CHANGELOG:-CHANGELOG.md}" | head -n 1)"
+  expected="$(awk '/^## v[0-9]/ { print $2; exit }' "${CHANGELOG:-CHANGELOG.md}")"
   [ -n "$expected" ] || {
     echo "::error::${CHANGELOG:-CHANGELOG.md} has no ## vX.Y.Z heading"
     exit 1
