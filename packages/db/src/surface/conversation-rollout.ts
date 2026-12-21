@@ -153,7 +153,7 @@ export async function setConversationRollout(
   });
 }
 
-const NO_SHADOW_DAY = {
+export const NO_SHADOW_DAY = {
   conversationShadowAwaitsInvite: false,
   conversationShadowSince: null,
 };
@@ -288,7 +288,7 @@ export async function endShadowDays(
 /** Who changed the switch on a new agent's day: no person, no CLI. */
 const SHADOW_DAY = "shadow_day";
 
-async function changeRollout(
+export async function changeRollout(
   tx: Database,
   input: Place & {
     rollout: ConversationRollout;

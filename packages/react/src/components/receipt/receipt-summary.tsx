@@ -213,6 +213,7 @@ export const RECEIPT_OPERATION_LABEL: Record<ReceiptOperation, string> = {
   approve_slack_notice: "Slack 고지 승인",
   revoke_slack_notice: "Slack 고지 승인 철회",
   set_conversation_rollout: "에이전트 대화 스위치 변경",
+  set_agent_proactive: "에이전트 먼저 제안하기 변경",
   emergency_stop_surface_binding: "에이전트 채널 긴급 정지",
   emergency_stop_agent: "에이전트 긴급 정지",
   reenable_agent: "긴급 정지된 에이전트 다시 켜기",

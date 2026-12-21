@@ -362,6 +362,9 @@ export const RECEIPT_OPERATION_VALUES = [
   // the console, the operator CLI, or lowered to `off` when its notice
   // approval was revoked or stopped counting.
   "set_conversation_rollout",
+  // An agent's speaking first turned on or off by a person in the console:
+  // the state before and after, and the held messages an off dropped.
+  "set_agent_proactive",
   // An emergency stop of an agent in one Slack channel: the binding, the
   // stopper's reason and how many sessions, turns and posts it stopped.
   "emergency_stop_surface_binding",
