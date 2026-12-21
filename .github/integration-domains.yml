@@ -431,6 +431,7 @@ domains:
       - packages/platform/src/checkpoints/hold-release-paths.test.ts
       - packages/platform/src/extensions/builtin/parts/docs.test.ts
       - packages/ui/src/package.test.ts
+      - tests/agent-cleanup.test.ts
       - tests/ci-images.test.ts
       - tests/ci-static-checks.test.ts
       - tests/e2e/real-model.test.ts
@@ -461,6 +462,7 @@ domains:
       - packages/testkit/src/fakes/request-log.
       - packages/testkit/src/fakes/scripted-messages.
       - packages/testkit/src/workspace.
+      - tests/agent-cleanup.
       - tests/agent-sdk-compat/
       - tests/baseline-ratchet.
       - tests/fake-servers

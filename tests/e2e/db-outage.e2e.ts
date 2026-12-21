@@ -1,5 +1,12 @@
-import { expect, test } from "bun:test";
-import { Api, bash, e2eStack, poll, scripted } from "./client.ts";
+import { afterAll, expect, test } from "bun:test";
+import {
+  Api,
+  bash,
+  deleteMadeAgents,
+  e2eStack,
+  poll,
+  scripted,
+} from "./client.ts";
 import { docker } from "./docker.ts";
 import { heldOffHost, restartedLoops, splitUnresolved } from "./outage-log.ts";
 
@@ -46,6 +53,7 @@ import { heldOffHost, restartedLoops, splitUnresolved } from "./outage-log.ts";
  * is printed; every other EAI_AGAIN line still fails the test.
  */
 const api = new Api(await e2eStack());
+afterAll(deleteMadeAgents);
 const TIMEOUT = 600_000;
 const OUTAGE_MS = 15_000;
 /** How old the last heartbeat is when the stop comes: late in a 2 s interval. */
