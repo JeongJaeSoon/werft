@@ -3473,6 +3473,13 @@
       "when": 1797887915932,
       "tag": "0670_launch_records",
       "breakpoints": true
+    },
+    {
+      "idx": 671,
+      "version": "7",
+      "when": 1797896897019,
+      "tag": "0671_routine_proposals",
+      "breakpoints": true
     }
   ]
 }
