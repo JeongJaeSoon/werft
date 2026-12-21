@@ -786,7 +786,9 @@ describe("성과", () => {
   test("거르개 줄과 숫자 칸 묶음은 구역 간격(32)이 아니라 16으로 떨어지고 그 아래 구역 사이는 32다", async () => {
     await renderRecent(FIGURES.recent);
     const top = document.querySelector("[data-slot=achievements-top]");
-    expect(top?.className.split(/\s+/)).toContain("gap-4");
+    expect(top?.className.split(/\s+/)).toEqual(
+      expect.arrayContaining(["flex", "flex-col", "min-w-0", "gap-4"]),
+    );
     expect(
       top?.firstElementChild?.querySelectorAll("button, select").length,
     ).toBeGreaterThan(0);
