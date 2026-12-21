@@ -56,6 +56,8 @@ scripts/test-ops.sh upgrade release-new.json
 
 worker イメージが変わると、未回収 checkpoint の復元可否を新イメージで検査します。非互換セッションがあれば終了コード `3` で止まり、`$TEST_OPS_STATE_DIR/upgrade-<時刻>.sessions` に一覧を書き出します。利用者へ通知のうえ正確な ID 一覧を `scripts/test-ops.sh upgrade release-new.json --approve-sessions approved.txt` で渡します（1 件でも異なると拒否）。検査を完走できない場合は未回収 checkpoint を持つ全セッションを影響対象とする fail-closed で停止します。
 
+api が予告して止まるとき（`compose stop`、upgrade）、api がない間に新しいモデル呼び出しをしないターン（すでに受信中のモデル応答、長く動く tool の実行）は約 65 秒まで続きます。その間に新しく出るモデル呼び出しは egress の認可で 503 を受けます。api は止まる前の 3 秒間、worker に 75 秒の lease を渡し、worker はその終わりの 10 秒前に自分で手放します。突然落ちた場合（SIGKILL、メモリ不足）は通常の lease のままなので 20 秒です。
+
 新 release 起動前に止まると状態ディレクトリに `pending.json` が残り、`start` や旧 release への `upgrade` が拒否されます。原因を直してから同じ対象 release ファイルで `upgrade` を再実行します。`compose down` や再起動からの単純な立ち上げ直しは `upgrade` ではなく `scripts/test-ops.sh start` を使います（[Compose の停止・再起動](/run-server/self-hosting/stop-and-remove#1-compose-중지재시작제거)）。
 
 ### 4. 途切れたターンの再試行時刻を書く [#4-끊긴-턴-재시도-시각-적기]
@@ -128,6 +130,19 @@ SDK が上がるとイメージ搭載のランタイムバージョンが変わ�
 <a id="mock-slack-env-이름" />
 <a id="비공개-채널의-옛-세션을-옮기는-릴리스" />
 <a id="プライベートチャンネルの古いセッションを移すリリース" />
+
+<a id="v0615-다음-판으로-올릴-때" />
+### `v0.6.15` より後の版へ上げるとき
+
+<a id="옛-egress-env를-받기만-하던-줄을-지우는-릴리스" />
+#### 古い egress env の受け渡し行を削除するリリース
+
+このリリースから `EGRESS_ALLOWLIST`・`EGRESS_PRIVATE_ALLOWLIST` を読むものはありません。env に値が残っていても無視され、警告も出ません。release の compose ファイルと chart はこの二つの名前を渡さず、chart values の `config.egress.allowlist`・`config.egress.privateAllowlist` もなくなりました。まだ env に置いている場合は、コンソールの[ネットワークアクセス](/agents/network-access)で許可するアドレスを確認して足りないアドレスを追加してから、env と values から削除してください。`v0.6.15` を経由せずに上げるとプライベートの一覧は移されておらず、`v0.6.13` より前の版から直接上げると公開の一覧も移されていません。migration はありません。
+
+<a id="사용자-변수-값을-지우는-릴리스" />
+#### ユーザー変数の値を削除するリリース
+
+このリリースの migration は、登録したユーザー変数と grant の行を削除します。元に戻せず、値はアップグレード後に読めません。別の場所に控えていない値は、上げる前に控えてください。データベースのバックアップ内のコピーはこのリリースでは削除されないので、不要なら、バックアップの保存期間が過ぎて消えるのに任せてください。`/v1/workspace/variables` と `/v1/agents/{id}/variables` 以下の API もなくなり、404 を返します。
 
 <a id="v0615로-올릴-때" />
 ### `v0.6.15` へ上げるとき

@@ -7,6 +7,7 @@ import type {
   AgentSummary,
   AgentVersion,
   CountAgentsResponse,
+  DockerPolicy,
   ListAgentsQuery,
   SecurityLevel,
   UnreadableRelease,
@@ -243,6 +244,8 @@ export interface AgentStore {
        * any write, and throws to refuse the whole save.
        */
       checkSecurityLevel?: (current: SecurityLevel) => void;
+      /** Row only, like `packagesEnabled`: no release, no revision. */
+      dockerPolicy?: DockerPolicy;
       card?: { card: AgentCard; contentSha256: string };
       /**
        * Makes the save a change of behavior (needs `card`): it takes a

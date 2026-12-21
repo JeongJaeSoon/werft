@@ -56,6 +56,8 @@ scripts/test-ops.sh upgrade release-new.json
 
 When the worker image changes, `upgrade` verifies whether uncollected checkpoints can restore on the new image. Incompatible sessions stop the command with exit code `3` and write affected IDs to `$TEST_OPS_STATE_DIR/upgrade-<timestamp>.sessions`. After notifying users, re-run with the exact ID list: `scripts/test-ops.sh upgrade release-new.json --approve-sessions approved.txt` (any mismatch is rejected). If verification cannot finish, `upgrade` fails closed with all sessions holding uncollected checkpoints.
 
+When the api stops with notice (`compose stop`, an upgrade), a turn that makes no new model call while the api is away (a model response already arriving, a long tool run) carries on for up to about 65 seconds. A model call that starts in that time gets a 503 from egress authorization. For 3 seconds before it stops, the api hands workers a 75-second lease, and a worker lets go 10 seconds before that ends. If the api dies suddenly (SIGKILL, out of memory), the usual lease applies and the limit is 20 seconds.
+
 If `upgrade` stops before the new release comes up, `pending.json` remains in the state directory and blocks `start` and rollbacks to earlier releases. Fix the root cause and re-run `upgrade` with the same target release file. For a plain restart after `compose down` or reboot, use `scripts/test-ops.sh start` instead ([Stop and restart Compose](/run-server/self-hosting/stop-and-remove#1-compose-중지재시작제거)).
 
 ### 4. Write the cut-off turn retry time [#4-끊긴-턴-재시도-시각-적기]
@@ -128,6 +130,19 @@ For releases up through `v0.6.13`, follow the corresponding version sections in 
 <a id="mock-slack-env-이름" />
 <a id="비공개-채널의-옛-세션을-옮기는-릴리스" />
 <a id="the-release-that-moves-old-private-channel-sessions" />
+
+<a id="v0615-다음-판으로-올릴-때" />
+### Upgrading past `v0.6.15`
+
+<a id="옛-egress-env를-받기만-하던-줄을-지우는-릴리스" />
+#### The release that stops passing the old egress env variables
+
+From this release nothing reads `EGRESS_ALLOWLIST` or `EGRESS_PRIVATE_ALLOWLIST`. A value left in the env is ignored, with no warning. The release's compose file and chart no longer pass either name, and the chart values `config.egress.allowlist` and `config.egress.privateAllowlist` are gone. If you still keep them in the env, check the allowed addresses in the console under [Network access](/agents/network-access), add what is missing, then remove them from the env and the values. An upgrade that skips `v0.6.15` never carried the private list, and one that comes straight from before `v0.6.13` never carried the public list either. There is no migration.
+
+<a id="사용자-변수-값을-지우는-릴리스" />
+#### The release that deletes user variable values
+
+This release's migration deletes the rows of the registered user variables and their grants. It cannot be undone, and the values cannot be read after the upgrade. Copy any value you have not saved elsewhere before you upgrade. Copies inside a database backup are not deleted by this release, so let them age out with your backup retention if you do not want them. The APIs under `/v1/workspace/variables` and `/v1/agents/{id}/variables` are gone too and return 404.
 
 <a id="v0615로-올릴-때" />
 ### Upgrading to `v0.6.15`

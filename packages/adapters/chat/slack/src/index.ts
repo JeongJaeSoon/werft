@@ -44,6 +44,7 @@ export * from "./slack-session-handler.ts";
 export * from "./slack-session-place.ts";
 export * from "./slack-session-status.ts";
 export * from "./slack-signature.ts";
+export * from "./slack-start-channels.ts";
 export {
   BOT_TALK_HELD_MORE_LINE,
   BOT_TALK_HELD_REFERENCE_LINE,
@@ -54,3 +55,4 @@ export * from "./slack-thread-reader.ts";
 export * from "./slack-thread-shadow.ts";
 export * from "./slack-token-gone.ts";
 export * from "./slack-welcome.ts";
+export * from "./slack-welcome-sweep.ts";

@@ -9,6 +9,7 @@ import {
 import { randomUUID } from "node:crypto";
 import type { AnswerablePendingRequest } from "@werft-ai/contracts";
 import { setupUser } from "@werft-ai/ui/test-support/dom";
+import { inTimeZone } from "@werft-ai/ui/test-support/time-zone";
 import { agentServer } from "../test-support/fake-agents.ts";
 import {
   apiError,
@@ -19,7 +20,7 @@ import {
 } from "../test-support/fake-api.ts";
 import { appHarness } from "../test-support/render-app.tsx";
 
-const { renderAt, screen, waitFor, within } = await appHarness();
+const { cleanup, renderAt, screen, waitFor, within } = await appHarness();
 
 const NOW = new Date("2026-12-07T09:00:00.000Z");
 const ago = (minutes: number, seconds = 30) =>
@@ -353,8 +354,8 @@ describe("inbox screen", () => {
         .getAllByRole("listitem")
         .map((line) => line.textContent),
     ).toEqual([
-      "웹훅 재시도를 고쳐 줘정서윤 · 16:49",
-      "재시도 횟수를 먼저 확인하겠습니다.배포 지기 · 16:53",
+      "웹훅 재시도를 고쳐 줘정서윤 · 오늘 16:49",
+      "재시도 횟수를 먼저 확인하겠습니다.배포 지기 · 오늘 16:53",
     ]);
     expect(
       within(context)
@@ -443,18 +444,21 @@ describe("inbox screen", () => {
         "max-md:px-4",
         "md:w-full",
       ]);
-      expectTokens(list.parentElement, ["max-md:-mt-2"]);
+      expect(list.parentElement?.className).not.toContain("max-md:-mt-2");
       for (const tab of screen.getAllByRole("tab"))
         expectTokens(tab, [
           "group-data-[variant=line]/tabs-list:h-9.25",
           "group-data-[variant=line]/tabs-list:px-0.5",
-          "group-data-[variant=line]/tabs-list:pb-px",
+          "group-data-[variant=line]/tabs-list:pb-2",
           "group-data-[variant=line]/tabs-list:leading-5",
           "group-data-[orientation=horizontal]/tabs:after:inset-x-0",
         ]);
       expect(
         screen.getByRole("table").closest('[class~="md:mt-2"]'),
       ).toBeTruthy();
+      expect(
+        screen.getAllByRole("columnheader").map((head) => head.dataset.ratio),
+      ).toEqual(["3", "1", "0.8"]);
       expectTokens(screen.getByRole("link", { name: "온보딩 문서 정리" }), [
         "min-w-0",
         "truncate",
@@ -595,6 +599,59 @@ describe("inbox screen", () => {
       expect(rowLinks().join("|")).not.toContain("남의 에이전트");
     });
 
+    test("the inbox's badge counts the same lines the list shows, setup too", async () => {
+      const mine = agentItem("managing_channel_invite_needed", {
+        id: randomUUID(),
+        name: "내 에이전트",
+      });
+      const theirs = agentItem("install", {
+        id: randomUUID(),
+        name: "남의 에이전트",
+      });
+      const badge = () =>
+        screen.findByRole("link", { name: "수신함 할 일 4개" });
+      renderAt(
+        "/inbox",
+        routes(REQUESTS, {
+          "GET /v1/agents": agentList(mine, theirs),
+          ...asMember(mine),
+        }),
+      );
+      await badge();
+      expect(rowLinks()).toHaveLength(4);
+      cleanup();
+      renderAt(
+        "/inbox",
+        routes(REQUESTS.slice(1), {
+          "GET /v1/agents": agentList(mine, theirs),
+          "GET /v1/administered-agents": () => json(200, { items: [] }),
+        }),
+      );
+      await badge();
+      expect(rowLinks()).toHaveLength(4);
+    });
+
+    test("with the requests unread, neither the badge nor the list shows the setup", async () => {
+      renderAt(
+        "/inbox",
+        routes([], {
+          "GET /v1/pending-requests": () =>
+            apiError(403, "FORBIDDEN", "Forbidden"),
+          "GET /v1/agents": agentList(
+            agentItem("install", { id: randomUUID(), name: "하나" }),
+            agentItem("install", { id: randomUUID(), name: "둘" }),
+          ),
+          "GET /v1/administered-agents": () => json(200, { items: [] }),
+        }),
+      );
+      const inbox = await screen.findByRole("link", { name: "수신함" });
+      await waitFor(() =>
+        expect(screen.queryByText(/에이전트 ‘하나’/)).toBeNull(),
+      );
+      expect(screen.queryAllByRole("row")).toHaveLength(0);
+      expect(inbox.querySelector("[data-slot=item-count]")).toBeNull();
+    });
+
     test("someone who manages no agent does not read the setup list", async () => {
       const { api } = renderAt(
         "/inbox",
@@ -662,7 +719,7 @@ describe("inbox screen", () => {
       );
     });
 
-    test("an agent with no managing channel leads to its team, not its Slack tab", async () => {
+    test("an agent with no managing channel names its team page and leads there, not to its Slack tab", async () => {
       const team = randomUUID();
       renderAt(
         "/inbox?tab=setup",
@@ -677,7 +734,7 @@ describe("inbox screen", () => {
         name: "요청 상세",
       });
       const open = await within(panel).findByRole("link", {
-        name: "Slack 탭에서 설정하기",
+        name: "담당 팀 화면에서 설정하기",
       });
       expect(open.getAttribute("href")).toBe(`/members/teams/${team}`);
       expect(
@@ -787,11 +844,59 @@ describe("the wait", () => {
     expect(waits[0]?.className).not.toContain("attention");
   });
 
-  test("the deadline reads in the console's zone", async () => {
+  test("the deadline reads in the reader's zone", async () => {
+    // LATER is 20:30 in Seoul and 06:30 in New York, both on the 7th.
     renderAt("/inbox", routes());
-    const panel = await detail();
-    expect(within(panel).getByText("20:30까지 답")).toBeTruthy();
+    expect(within(await detail()).getByText("오늘 20:30까지 답")).toBeTruthy();
+    cleanup();
+    await inTimeZone("America/New_York", async () => {
+      renderAt("/inbox", routes());
+      expect(
+        within(await detail()).getByText("오늘 06:30까지 답"),
+      ).toBeTruthy();
+      cleanup();
+    });
   });
+
+  // 10:00 on the 8th in Seoul.
+  const TOMORROW = "2026-12-08T01:00:00.000Z";
+  const until = (expires_at: string, title = "결제 웹훅 재시도 고치기") => {
+    const item = permission(FIRST, title, 65, "req_a");
+    return { ...item, request: { ...item.request, expires_at } };
+  };
+
+  test("a deadline on another day than today carries its date", async () => {
+    const user = await setupUser();
+    renderAt(
+      "/inbox",
+      routes([
+        until(TOMORROW, "내일까지"),
+        // 23:59 on the 7th in Seoul.
+        {
+          ...until("2026-12-07T14:59:00.000Z", "오늘까지"),
+          session_id: SECOND,
+        },
+      ]),
+    );
+    expect(
+      within(await detail()).getByText("12월 8일 10:00까지 답"),
+    ).toBeTruthy();
+    await user.click(screen.getByRole("link", { name: /오늘까지/ }));
+    expect(within(await detail()).getByText("오늘 23:59까지 답")).toBeTruthy();
+  });
+
+  for (const [locale, today, tomorrow] of [
+    ["en", "Answer by today 8:30 PM", "Answer by Dec 8, 10:00 AM"],
+    ["ja", "今日 20:30まで回答", "12月8日 10:00まで回答"],
+  ] as const) {
+    test(`the deadline reads in ${locale}'s own form`, async () => {
+      renderAt("/inbox", routes([until(LATER)]), locale);
+      expect(await screen.findByText(today)).toBeTruthy();
+      cleanup();
+      renderAt("/inbox", routes([until(TOMORROW)]), locale);
+      expect(await screen.findByText(tomorrow)).toBeTruthy();
+    });
+  }
 
   test("a list cut at the server's page says so", async () => {
     renderAt("/inbox", {
@@ -1668,7 +1773,7 @@ describe("the lines said before a request", () => {
         ],
         "둘째 답",
       ),
-    ).toEqual(["둘째 지시나 · 16:41", "둘째 답배포 지기 · 16:42"]);
+    ).toEqual(["둘째 지시나 · 오늘 16:41", "둘째 답배포 지기 · 오늘 16:42"]);
   });
 
   test("a line said at the very instant of the request is not before it", async () => {
@@ -1683,7 +1788,7 @@ describe("the lines said before a request", () => {
         ],
         "첫째 답",
       ),
-    ).toEqual(["첫째 지시나 · 16:39", "첫째 답배포 지기 · 16:40"]);
+    ).toEqual(["첫째 지시나 · 오늘 16:39", "첫째 답배포 지기 · 오늘 16:40"]);
   });
 
   test("a withheld turn leaves no empty line in the two", async () => {
@@ -1698,7 +1803,7 @@ describe("the lines said before a request", () => {
         [said(1, 79, "첫째 답"), said(2, 77, "지운 답", 2)],
         "첫째 답",
       ),
-    ).toEqual(["첫째 지시나 · 16:39", "첫째 답배포 지기 · 16:40"]);
+    ).toEqual(["첫째 지시나 · 오늘 16:39", "첫째 답배포 지기 · 오늘 16:40"]);
   });
 
   test("a person with an empty name reads as you", async () => {
@@ -1713,7 +1818,7 @@ describe("the lines said before a request", () => {
         [],
         "첫째 지시",
       ),
-    ).toEqual(["첫째 지시나 · 16:39"]);
+    ).toEqual(["첫째 지시나 · 오늘 16:39"]);
   });
 
   test("an agent the list does not name reads as the agent", async () => {
@@ -1724,7 +1829,7 @@ describe("the lines said before a request", () => {
         [said(1, 79, "첫째 답")],
         "첫째 답",
       ),
-    ).toEqual(["첫째 답에이전트 · 16:40"]);
+    ).toEqual(["첫째 답에이전트 · 오늘 16:40"]);
   });
 });
 

@@ -80,10 +80,7 @@ export * from "./access-control/audit-events.ts";
 export * from "./access-control/auth-attempts.ts";
 export * from "./access-control/authz-decisions.ts";
 export * from "./access-control/credential-bindings.ts";
-export {
-  countUserVariables,
-  createPostgresEnvVariableStore,
-} from "./access-control/env-variables.ts";
+export { countUserVariables } from "./access-control/env-variables.ts";
 export * from "./access-control/identity.ts";
 export * from "./access-control/identity-reader.ts";
 export * from "./access-control/identity-store.ts";
@@ -217,6 +214,7 @@ export * from "./sessions/component-addresses.ts";
 export * from "./sessions/control-unit-of-work.ts";
 export { markCutTurnRetrySince } from "./sessions/cut-turn-retry-since.ts";
 export * from "./sessions/database-server-addresses.ts";
+export { createPostgresEgressAccessRead } from "./sessions/egress-access-reads.ts";
 export {
   addEgressAccessBatch,
   type EgressAccessAddress,
@@ -236,8 +234,6 @@ export {
 export {
   allowedEgressAddressesByWorkspace,
   createPostgresEgressDestinationStore,
-  type EgressAllowlistCarry,
-  type EgressCarryJudge,
   savedRedirectHosts,
 } from "./sessions/egress-destinations.ts";
 export {
@@ -645,6 +641,7 @@ export * from "./surface/slack-source-marks.ts";
 export * from "./surface/surface-bindings.ts";
 export * from "./surface/task-proposal-messages.ts";
 export * from "./surface/thread-personal-sessions.ts";
+export * from "./surface/welcome-due.ts";
 export * from "./usage/agent-usage.ts";
 export * from "./usage/metrics-reader.ts";
 export * from "./usage/usage-reader.ts";

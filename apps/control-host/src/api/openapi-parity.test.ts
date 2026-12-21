@@ -29,11 +29,11 @@ import type {
   DirectMessageReadService,
   DirectMessageWriteService,
   DmSettingsService,
+  EgressAccessReadService,
   EgressAllowRequestService,
   EgressCaService,
   EgressDenialReadService,
   EgressDestinationService,
-  EnvVariableService,
   ExecutionRevocationAdminService,
   GitHubAppService,
   GitHubRepositoryService,
@@ -95,7 +95,6 @@ import {
   registerPublicAuthRoutes,
 } from "./routes/access-control/auth.ts";
 import { registerCredentialBindingRoutes } from "./routes/access-control/credential-bindings.ts";
-import { registerEnvVariableRoutes } from "./routes/access-control/env-variables.ts";
 import {
   registerInviteRoutes,
   registerPublicInviteRoutes,
@@ -146,6 +145,7 @@ import {
 } from "./routes/sessions/achievements.ts";
 import { registerCloseRoutes } from "./routes/sessions/close.ts";
 import { registerConsoleRoutes } from "./routes/sessions/console-stream.ts";
+import { registerEgressAccessRoutes } from "./routes/sessions/egress-accesses.ts";
 import { registerSessionEgressDenialRoutes } from "./routes/sessions/egress-denials.ts";
 import { registerEventRoutes } from "./routes/sessions/events.ts";
 import { registerExecutionRevocationRoutes } from "./routes/sessions/execution-revocations.ts";
@@ -260,6 +260,7 @@ function apiApp() {
       });
       registerSlackJudgmentRoutes(router, {} as JudgmentReviewService);
       registerSessionEgressDenialRoutes(router, {} as EgressDenialReadService);
+      registerEgressAccessRoutes(router, {} as EgressAccessReadService);
       registerConversationTurnRoutes(router, {} as ConversationTurnListService);
       registerConversationFollowUpRoutes(
         router,
@@ -299,7 +300,6 @@ function apiApp() {
       registerAgentUsageRoutes(router, {} as AgentUsageService);
       registerAgentCallerLimitsRoutes(router, {} as AgentCallerLimitsService);
       registerCredentialBindingRoutes(router, {} as CredentialBindingService);
-      registerEnvVariableRoutes(router, {} as EnvVariableService);
       registerWorkspaceMcpServerRoutes(router, {} as WorkspaceMcpService);
       registerEgressDestinationRoutes(router, {} as EgressDestinationService);
       registerEgressAllowRequestRoutes(router, {} as EgressAllowRequestService);

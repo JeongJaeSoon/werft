@@ -7,8 +7,8 @@ import {
   createAgentReleaseResponseSchema,
   createApiKeyResponseSchema,
   createSessionResponseSchema,
-  listAgentsResponseSchema,
   listApiKeysResponseSchema,
+  listUsableAgentsResponseSchema,
 } from "@werft-ai/contracts";
 import * as schema from "@werft-ai/db";
 import {
@@ -131,7 +131,6 @@ integration("API keys by authority over HTTP on PostgreSQL", () => {
       store: createPostgresAgentStore(db),
       catalog,
       credentials,
-      keys: createPostgresWorkspaceKeyStore(db),
       runtimes: TEST_RUNTIMES,
     });
     const service = createSessionService({
@@ -585,10 +584,10 @@ integration("API keys by authority over HTTP on PostgreSQL", () => {
     );
     expect(activated.status).toBe(200);
 
-    const listed = await send("GET", "/v1/agents?limit=50", bearer(agentKey));
+    const listed = await send("GET", "/v1/usable-agents", bearer(agentKey));
     expect(listed.status).toBe(200);
-    const page = listAgentsResponseSchema.parse(await listed.json());
-    expect(page.next_cursor).toBeNull();
+    const page = listUsableAgentsResponseSchema.parse(await listed.json());
+    expect(page.next_cursor).toBeUndefined();
     expect(
       page.items.map(({ id, active_release_id }) => ({
         id,
@@ -622,13 +621,12 @@ integration("API keys by authority over HTTP on PostgreSQL", () => {
       ).json(),
     ).secret;
     for (const [headers, path, reason] of [
-      // What a card shows an admin is not the key's to read.
-      [bearer(agentKey), "/v1/agents?include=summary", undefined],
       // The scope check refuses it before the service reads anything.
-      [bearer(readOnly), "/v1/agents", undefined],
-      [bearer(personalKey), "/v1/agents", undefined],
-      [bearer(agentKey), "/v1/agents/counts", undefined],
-      // A person's route: the /v1 middleware refuses a key before the service.
+      [bearer(readOnly), "/v1/usable-agents", undefined],
+      // A person's routes: the /v1 middleware refuses a key before the service.
+      [bearer(agentKey), "/v1/agents", "web_session_required"],
+      [bearer(personalKey), "/v1/agents", "web_session_required"],
+      [bearer(agentKey), "/v1/agents/counts", "web_session_required"],
       [bearer(agentKey), `/v1/agents/${agentIds.mine}`, "web_session_required"],
     ] as const) {
       const refused = await send("GET", path, headers);

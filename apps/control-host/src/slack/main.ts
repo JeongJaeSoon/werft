@@ -161,6 +161,7 @@ import {
   slackPublishNotices,
 } from "./publish-notices.ts";
 import { slackShadowDayStep } from "./shadow-days.ts";
+import { slackWelcomeSweep, slackWelcomeSweepStep } from "./welcome-sweep.ts";
 
 type Environment = Readonly<Record<string, string | undefined>>;
 
@@ -730,7 +731,6 @@ export function slackRoutineRuns(deps: {
       bindings: createPostgresSurfaceBindingStore(db),
       places: createPostgresJudgmentBufferStore(db),
       apps: createPostgresSlackAppStore(db, deps.secretKey),
-      members: channelMembers,
       thread: routineRunThreads({
         threads,
         work: createPostgresBoundReplyStore(db),
@@ -741,6 +741,7 @@ export function slackRoutineRuns(deps: {
     }),
     notice: createPostgresRoutineRunNotices(db, deps.outbox),
     serverDown: createPostgresRoutineRunDownLines(db, deps.outbox),
+    members: channelMembers,
     pausedMissed: createPostgresRoutinePausedLines(db, deps.outbox),
     turns: createPostgresRoutineRunTurns(db, deps.secretKey),
     threads,
@@ -1055,6 +1056,21 @@ export async function main(
     await slackPublishNoticeStep(
       () =>
         slackPublishNotices({
+          db,
+          secretKey,
+          outbox,
+          members,
+          apiUrl: slackApiUrlFrom(environment),
+          ...send,
+          logger,
+        })({ limit: settings.batchSize }),
+      logger,
+    );
+    // After the publish notices, before the outbox: a welcome it enqueues
+    // goes out in this pass, so no welcome waits longer than one pass.
+    await slackWelcomeSweepStep(
+      () =>
+        slackWelcomeSweep({
           db,
           secretKey,
           outbox,
