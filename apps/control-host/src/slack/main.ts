@@ -735,7 +735,6 @@ export function slackRoutineRuns(deps: {
       bindings: createPostgresSurfaceBindingStore(db),
       places: createPostgresJudgmentBufferStore(db),
       apps: createPostgresSlackAppStore(db, deps.secretKey),
-      members: channelMembers,
       thread: routineRunThreads({
         threads,
         work: createPostgresBoundReplyStore(db),
@@ -746,6 +745,7 @@ export function slackRoutineRuns(deps: {
     }),
     notice: createPostgresRoutineRunNotices(db, deps.outbox),
     serverDown: createPostgresRoutineRunDownLines(db, deps.outbox),
+    members: channelMembers,
     pausedMissed: createPostgresRoutinePausedLines(db, deps.outbox),
     turns: createPostgresRoutineRunTurns(db, deps.secretKey),
     threads,

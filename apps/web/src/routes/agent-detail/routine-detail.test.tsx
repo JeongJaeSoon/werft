@@ -433,6 +433,24 @@ describe("멈춤, 다시 켜기, 지우기", () => {
     ).toEqual([`${routinePath(stopped.id)}/resume`]);
   });
 
+  test("turning on again refused for one outside the private channel says so", async () => {
+    const stopped = routine({ state: "paused", paused_reason: "person" });
+    renderAt(detailAt(stopped.id), {
+      ...page(stopped),
+      [`POST ${routinePath(stopped.id)}/resume`]: () =>
+        apiError(403, "FORBIDDEN", "forbidden", false, {
+          reason_code: "not_channel_member",
+        }),
+    });
+    const user = await setupUser();
+    await user.click(await screen.findByRole("button", { name: "다시 켜기" }));
+    expect(
+      await screen.findByText(
+        "이 비공개 채널에 있는 사람만 여기에 루틴을 만들거나 다시 켤 수 있습니다.",
+      ),
+    ).toBeDefined();
+  });
+
   test("deleting asks first in the danger zone, then deletes it and returns to the list", async () => {
     const line = routine();
     let deleted = false;
@@ -488,6 +506,10 @@ describe("멈춤, 다시 켜기, 지우기", () => {
     {
       who: "someone who only starts work in its channel",
       allowed: { pause: true, resume: false, delete: false },
+    },
+    {
+      who: "its maker who may no longer start work there",
+      allowed: { pause: true, resume: false, delete: true },
     },
     { who: "someone with nothing", allowed: NOTHING },
   ] as const;
