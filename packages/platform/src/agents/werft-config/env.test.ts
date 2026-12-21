@@ -90,13 +90,16 @@ describe("which lines of env a session may take", () => {
       }
     });
 
-    test("a host that only starts like this machine is another host", () => {
+    test("only the listed spellings of this machine are taken", () => {
       for (const url of [
         "postgres://app:app@localhost.example.com/app",
         "postgres://app:app@localhost@example.com/app",
         "postgres://app:app@127.0.0.10/app",
         "http://app:app@127.0.0.1.nip.io/app",
         "http://app:app@localhost./app",
+        "http://app:app@127.0.0.2/app",
+        "http://app:app@0.0.0.0/app",
+        "http://app:app@[::ffff:127.0.0.1]/app",
       ]) {
         expect(reasonOf(url)).toBe("looks_secret");
       }
@@ -107,8 +110,12 @@ describe("which lines of env a session may take", () => {
       for (const url of [
         `http://u:${pw}@evil.example\\@localhost/`,
         `https://u:${pw}@evil.example\\@127.0.0.1/`,
-        `http://u:${pw}@localhost\t@evil.example/`,
-        `http://u:${pw}@localhost\n@evil.example/`,
+        ...[..." \t\n\v\f\r\u00a0\u2028\u200b\ufeff"].map(
+          (unseen) => `http://u:${pw}@localhost${unseen}@evil.example/`,
+        ),
+        `postgres://u:${pw}@localhost @evil.example/app`,
+        // Read as localhost: unseen characters alone end the exception.
+        `http://u:${pw}@localhost\u200b/`,
         `http://u:${pw}@[unparsable`,
       ]) {
         expect(reasonOf(url)).toBe("looks_secret");

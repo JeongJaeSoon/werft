@@ -15,6 +15,8 @@ export interface SkippedEnv {
 
 const URL_TOKEN = /([a-z][a-z0-9+.-]{0,31}:\/\/)(\S+)/gi;
 const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
+// Whitespace and characters that do not show.
+const UNSEEN = /[\s\p{Cc}\u200b-\u200f\u202a-\u202e]/u;
 
 // The login of a URL whose host is this machine (a database inside the
 // session), as the URL parser reads the host: a backslash or a tab can move it.
@@ -40,8 +42,9 @@ function localLogin(scheme: string, rest: string): string | null {
  */
 function looksSecret(name: string, value: string): boolean {
   const logins: string[] = [];
-  // The parser drops tabs and line breaks, so a value with one gets no pass.
-  const rest = /[\t\r\n]/.test(value)
+  // A URL token ends at whitespace, but the parser reads on past most of it and
+  // drops some unseen characters, so a value with any of them gets no pass.
+  const rest = UNSEEN.test(value)
     ? value
     : value.replace(URL_TOKEN, (match, scheme: string, tail: string) => {
         const login = localLogin(scheme, tail);
