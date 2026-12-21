@@ -36,6 +36,7 @@ import {
   type GitHubPermissions,
   type GitHubSessionContext,
   type GitHubTokenUse,
+  GitHubUnavailableError,
   type GitHubWork,
   type RegisteredGitHubConnection,
 } from "../ports/github-gate.ts";
@@ -142,6 +143,10 @@ function fakeConnection(
     permissions: GitHubPermissions;
     use: GitHubTokenUse;
   }> = [];
+  const sessionIssued: Array<{
+    repos: RepoRef[];
+    permissions: GitHubPermissions;
+  }> = [];
   const cache = new Map<string, GitCredential>();
   let refuse = false;
   const connection: GitHubConnection = {
@@ -183,12 +188,25 @@ function fakeConnection(
       cache.set(key, made);
       return { credential: made, fresh: true };
     },
+    sessionCredential: async (repos, permissions) => {
+      sessionIssued.push({ repos: [...repos], permissions });
+      if (refuse) throw new GitHubPermissionError("422");
+      return {
+        credential: {
+          username: "x-access-token",
+          password: `session-${label}`,
+          expiresAt: new Date("2026-10-30T01:00:00.000Z"),
+        },
+        fresh: true,
+      };
+    },
     api: () => fakeApi(),
     grantedPermissions: async () => options.granted ?? null,
   };
   return {
     connection,
     issued,
+    sessionIssued,
     refusePermissions: () => {
       refuse = true;
     },
@@ -201,6 +219,7 @@ function harness(
     /** Default: the catalog entry's URL and branch. */
     repository?: { url: string; branch: string } | null;
     attached?: string[] | null;
+    startedBy?: string | null;
     github?: AgentGitHubSettings | "invalid" | null;
     /** Beats `github`: a session under the agent's settings. */
     policy?: EffectiveGitHubPolicy;
@@ -280,7 +299,8 @@ function harness(
             repositoryId: state.repositoryId,
             attachedRepositoryIds: state.attached,
             repository,
-            startedBy: STARTER,
+            startedBy:
+              options.startedBy === undefined ? STARTER : options.startedBy,
             agent: {
               id: "agent-1",
               workspaceId: "owner-a",
@@ -2262,6 +2282,147 @@ describe("a session under the agent's settings", () => {
     expect(await grant({ purpose: "outcome_refresh" })).toMatchObject({
       repo: { owner: "acme", name: "app" },
     });
+  });
+});
+
+describe("sessionGrant", () => {
+  const BUNDLE = {
+    ...CATALOG,
+    repositories: {
+      ...CATALOG.repositories,
+      docs: {
+        url: "https://github.com/acme/docs.git",
+        branch: "main",
+        auth: { kind: "github_app", registered: true },
+      },
+    },
+  } satisfies SessionCatalog;
+  const DEFAULTS = {
+    contents: "write",
+    pull_requests: "write",
+  } satisfies GitHubPermissions;
+  const bundle = (options: Parameters<typeof harness>[0] = {}) => {
+    const built = harness({
+      catalog: BUNDLE,
+      ceiling: ALL_ON,
+      github: settings({ repositories: ["app", "docs"] }),
+      ...options,
+    });
+    return { ...built, sessionGrant: () => built.gate.sessionGrant?.(SESSION) };
+  };
+
+  test("cuts one token to the session's repository and the attached ones, with the permissions of the features on", async () => {
+    const { sessionGrant, author, receipts } = bundle({
+      github: settings({
+        repositories: ["app", "docs"],
+        features: features({ workflows: true }),
+      }),
+    });
+    const permissions = {
+      ...DEFAULTS,
+      workflows: "write",
+      actions: "read",
+      checks: "read",
+    } satisfies GitHubPermissions;
+    expect(await sessionGrant()).toMatchObject({
+      permissions,
+      tokens: [{ repositoryIds: ["app", "docs"] }],
+    });
+    expect(author?.sessionIssued).toEqual([
+      {
+        repos: [
+          { owner: "acme", name: "app" },
+          { owner: "acme", name: "docs" },
+        ],
+        permissions,
+      },
+    ]);
+    expect(receipts.at(-1)).toMatchObject({
+      operation: "mint_github_token",
+      actor: { actor_user_id: STARTER },
+      result: {
+        purpose: "session",
+        repository_ids: ["app", "docs"],
+        permissions,
+      },
+    });
+    const unattended = bundle({ startedBy: null });
+    await unattended.sessionGrant();
+    expect(unattended.receipts.at(-1)?.actor).toBeNull();
+  });
+
+  test("leaves out the permissions of a switch the agent or the ceiling has off", async () => {
+    const on = settings({
+      repositories: ["app"],
+      features: features({ workflows: true, actions: true }),
+    });
+    const actionsOff = bundle({
+      github: on,
+      ceiling: { ...ALL_ON, actions: false },
+    });
+    expect((await actionsOff.sessionGrant())?.permissions.actions).toBe("read");
+    const allOff = bundle({ github: on, ceiling: GITHUB_CEILING_NONE });
+    expect((await allOff.sessionGrant())?.permissions).toEqual(DEFAULTS);
+  });
+
+  test("leaves out the own repository once the agent's list drops it or the catalog moved it", async () => {
+    const dropped = bundle({ github: settings({ repositories: ["docs"] }) });
+    expect((await dropped.sessionGrant())?.tokens).toMatchObject([
+      { repositoryIds: ["docs"] },
+    ]);
+    const moved = bundle({
+      repository: { url: "https://github.com/acme/old.git", branch: "main" },
+    });
+    expect((await moved.sessionGrant())?.tokens).toMatchObject([
+      { repositoryIds: ["docs"] },
+    ]);
+  });
+
+  test("is null when the agent has GitHub off, and when no App serves the repositories", async () => {
+    expect(await bundle({ githubEnabled: false }).sessionGrant()).toBeNull();
+    expect(await bundle({ author: null }).sessionGrant()).toBeNull();
+  });
+
+  test("refuses settings it cannot read, without a receipt", async () => {
+    const { sessionGrant, receipts } = bundle({ github: "invalid" });
+    expect((await refused(sessionGrant() as Promise<unknown>)).reason).toBe(
+      "github_settings_unsupported",
+    );
+    expect(receipts).toEqual([]);
+  });
+
+  test("asks one token per installation", async () => {
+    const { sessionGrant, author, ghes } = bundle({
+      github: settings({ repositories: ["app", "ghes"] }),
+    });
+    expect((await sessionGrant())?.tokens).toMatchObject([
+      { repositoryIds: ["app"] },
+      { repositoryIds: ["ghes"] },
+    ]);
+    expect(author?.sessionIssued).toHaveLength(1);
+    expect(ghes.sessionIssued).toHaveLength(1);
+  });
+
+  test("GitHub refusing the permissions is app_permission_missing", async () => {
+    const { sessionGrant, author } = bundle();
+    author?.refusePermissions();
+    expect((await refused(sessionGrant() as Promise<unknown>)).reason).toBe(
+      "app_permission_missing",
+    );
+  });
+
+  test("an App that reaches none of the repositories, or issues no session token, is unavailable", async () => {
+    const unreachable = bundle({
+      registered: { author: [registered(CONNECTION_A, 101, false).entry] },
+    });
+    await expect(unreachable.sessionGrant()).rejects.toBeInstanceOf(
+      GitHubUnavailableError,
+    );
+    const author = fakeConnection("author");
+    delete author.connection.sessionCredential;
+    await expect(bundle({ author }).sessionGrant()).rejects.toBeInstanceOf(
+      GitHubUnavailableError,
+    );
   });
 });
 

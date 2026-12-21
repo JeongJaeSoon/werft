@@ -7,12 +7,14 @@ import {
   githubEffectiveFeatures,
   githubPermissionsFor,
   githubPolicyReceiptFields,
+  githubSessionPermissions,
   newSessionGitHubPolicy,
   pushDecisionOf,
 } from "@werft-ai/contracts";
 import {
   ForgeCredentialError,
   type GitCredential,
+  type RepoRef,
   repoKeyOf,
   repoRefOf,
 } from "../../action/ports/forge.ts";
@@ -25,11 +27,13 @@ import {
   additionalContextOf,
   additionalRepositoriesOf,
   additionalRepositoryAllowed,
+  ownRepositoryRevoked,
 } from "../../sessions/index.ts";
 import {
   CONVERSATION_READ_PERMISSIONS,
   type GitHubAgentContext,
   type GitHubAgentContextReader,
+  type GitHubConnection,
   type GitHubConnections,
   type GitHubConversationReadGate,
   type GitHubGate,
@@ -40,6 +44,7 @@ import {
   GitHubPermissionError,
   type GitHubReleaseReadGate,
   type GitHubSessionContext,
+  type GitHubSessionGrant,
   GitHubUnavailableError,
   type GitHubWork,
   RELEASE_INSTRUCTIONS_PERMISSIONS,
@@ -768,6 +773,121 @@ export function createGitHubGate(deps: {
             repository.auth?.kind === "github_app",
         )
         .map(({ id }) => id);
+    },
+
+    async sessionGrant(sessionId: string): Promise<GitHubSessionGrant | null> {
+      const context = await store.context(sessionId);
+      if (context === null) {
+        throw new GitHubUnavailableError("The session was not found");
+      }
+      if (context.policy.settings === "invalid") {
+        throw new GitHubGateError("github_settings_unsupported", null);
+      }
+      const permissions = githubSessionPermissions(
+        githubEffectiveFeatures(
+          context.policy.settings?.features ?? GITHUB_FEATURES_NONE,
+          context.ceiling,
+        ),
+      );
+      const own = context.repositoryId;
+      const ids = additionalRepositoriesOf(
+        catalog,
+        additionalContextOf(context),
+      ).map(({ id }) => id);
+      if (
+        own !== null &&
+        !ownRepositoryRevoked(catalog, context) &&
+        Object.hasOwn(catalog.repositories, own) &&
+        catalog.repositories[own]?.url === context.repository?.url
+      ) {
+        ids.unshift(own);
+      }
+      // A token is cut inside one installation: one group each.
+      const groups = new Map<
+        string,
+        {
+          connection: GitHubConnection;
+          connectionId: string | null;
+          repositoryIds: string[];
+          repos: [RepoRef, ...RepoRef[]];
+        }
+      >();
+      for (const id of ids) {
+        const repo = repoRefOf(catalog.repositories[id]?.url ?? "");
+        if (repo === null) continue;
+        const choice = await resolver.resolve(id, "author", repo, {
+          pin: true,
+        });
+        if (choice.kind === "none") continue;
+        if (choice.kind !== "connection") {
+          throw new GitHubUnavailableError(
+            `No author App for the session: ${choice.kind}`,
+          );
+        }
+        const { connection, connectionId } = choice;
+        const unit = await connection.quotaKey(repo);
+        const group = groups.get(unit);
+        if (group === undefined) {
+          groups.set(unit, {
+            connection,
+            connectionId,
+            repositoryIds: [id],
+            repos: [repo],
+          });
+        } else {
+          group.repositoryIds.push(id);
+          group.repos.push(repo);
+        }
+      }
+      const tokens: GitHubSessionGrant["tokens"][number][] = [];
+      for (const {
+        connection,
+        connectionId,
+        repositoryIds,
+        repos,
+      } of groups.values()) {
+        if (connection.sessionCredential === undefined) {
+          throw new GitHubUnavailableError(
+            "The connection issues no session token",
+          );
+        }
+        const issued = await connection
+          .sessionCredential(repos, permissions)
+          .catch((error: unknown) => {
+            throw error instanceof GitHubPermissionError
+              ? new GitHubGateError("app_permission_missing", null)
+              : error;
+          });
+        if (issued.fresh) {
+          await store.recordReceipt({
+            ownerId: context.ownerId,
+            sessionId: context.sessionId,
+            actor:
+              context.startedBy === null
+                ? null
+                : {
+                    principal: { kind: "user", id: context.startedBy },
+                    actor_user_id: context.startedBy,
+                    agent_id: null,
+                  },
+            operation: "mint_github_token",
+            status: "succeeded",
+            result: {
+              session_id: context.sessionId,
+              purpose: "session",
+              role: "author",
+              connection_id: connectionId,
+              app_id: connection.appId,
+              repository_ids: repositoryIds,
+              permissions,
+              expires_at: issued.credential.expiresAt?.toISOString() ?? null,
+            },
+            error: null,
+          });
+        }
+        tokens.push({ repositoryIds, repos, credential: issued.credential });
+      }
+      return tokens.length === 0 ? null : { permissions, tokens };
     },
   };
 }
