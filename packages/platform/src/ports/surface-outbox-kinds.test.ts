@@ -31,6 +31,7 @@ test("the kind table sends a notice by Notifiable, a decision request by Approva
     "routine_notice",
     "channel_introduction",
     "publish_notice",
+    "channel_scope_notice",
   ]);
 });
 
@@ -48,6 +49,7 @@ test("Werft's own lines look like notices; answers, cards, a person's words and 
     "emergency_stop_notice",
     "approval_dm",
     "routine_notice",
+    "channel_scope_notice",
   ]);
   // A single line of an answer kind is marked on its body.
   expect(

@@ -97,6 +97,7 @@ export async function followChannelKind(
       binding: changed.binding,
       sessions_moved: changed.moves.length,
       sessions_skipped: changed.skipped.length,
+      told: changed.told,
     });
     return changed.skipped.some((skip) => skip.reason === "share_changed");
   };

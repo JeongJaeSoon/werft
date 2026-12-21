@@ -22,6 +22,21 @@ import {
 } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 
+/**
+ * The status a binding takes as its channel's kind changes: a private
+ * channel waits for approval; a left one keeps its kind (null), which only a
+ * private binding may be in.
+ */
+export function bindingStatusAfter<S extends string>(
+  status: S,
+  nowPrivate: boolean,
+): S | "ready" | "pending_approval" | null {
+  if (status === "ready" || status === "pending_approval") {
+    return nowPrivate ? "pending_approval" : "ready";
+  }
+  return status === "left" ? null : status;
+}
+
 /** A session of a channel, as its scope is read now (no share row: workspace). */
 export type ChannelSessionRow = SessionScopeRow;
 

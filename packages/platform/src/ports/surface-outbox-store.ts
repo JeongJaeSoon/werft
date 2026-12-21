@@ -83,6 +83,10 @@ import type {
  * the channel the team named for it, that the agent is published: with no
  * session, at the top of the channel (`threadTs` ""), keyed once per agent
  * (`publishNoticeKey`). Ends with the AI line.
+ * `channel_scope_notice`: the one line telling a channel that turned public
+ * that who sees its sessions widened, with no session, at the top of the
+ * channel (`threadTs` ""), keyed once per agent, channel and the event or
+ * operator run that widened them.
  */
 export const SURFACE_OUTBOX_KIND_VALUES = [
   "instruction",
@@ -104,6 +108,7 @@ export const SURFACE_OUTBOX_KIND_VALUES = [
   "routine_notice",
   "channel_introduction",
   "publish_notice",
+  "channel_scope_notice",
 ] as const;
 export type SurfaceOutboxKind = (typeof SURFACE_OUTBOX_KIND_VALUES)[number];
 
@@ -138,6 +143,7 @@ export const SURFACE_OUTBOX_KIND_TABLE = {
   routine_notice: { send: "direct", aiLabelled: false, look: "notice" },
   channel_introduction: { send: "direct", aiLabelled: true, look: "answer" },
   publish_notice: { send: "direct", aiLabelled: true, look: "answer" },
+  channel_scope_notice: { send: "direct", aiLabelled: true, look: "notice" },
 } as const satisfies SurfaceOutboxKindTable;
 
 /** Every kind's row of the table; a kind missing any column does not compile. */
