@@ -124,6 +124,17 @@ GitHub `push`는 권한 모드와 무관하게 사람 승인을 받지 않는다
 
 </details>
 
+### 플랫폼이 고정한 파일 거절 [#platform-file-denies]
+
+작업 공간 규칙과 별개로, 플랫폼은 Claude 세션이 시작될 때마다 아래 두 자리의 파일 도구(Write·Edit·NotebookEdit) 쓰기를 거절하는 규칙을 엔진 설정에 넣는다. 권한 모드와 상관없이 묻지 않고 거절되며, 끄는 설정은 없다.
+
+| 자리 | 막는 까닭 |
+| --- | --- |
+| 엔진 설정 파일(`launcher-settings.json`) | 에이전트가 자신에게 걸린 권한 규칙을 바꾸지 못하게 한다 |
+| 엔진 mod 폴더(`dev-mods/`). 엔진 설정 폴더와 `~/.claude` 아래 둘 다 | 여기에 쓴 mod는 도구 판정보다 먼저 실행되는 코드다 |
+
+리다이렉션, `tee`, `cp`, `mv`, `sed -i`처럼 엔진이 대상 경로를 알아보는 셸 쓰기도 거절된다. 다만 모든 셸 쓰기를 막는다고 보장하지는 않는다. 예를 들어 인터프리터 안에서 파일을 쓰면 이 규칙에 걸리지 않는다.
+
 ## 승인: 사람만 답한다
 
 권한 요청과 질문에는 로그인한 사람(웹 콘솔 세션 쿠키 + `X-Requested-With: werft-web`, 또는 Werft 계정에 연결된 Slack 사용자)만 답할 수 있다. 워커 안 에이전트는 `/v1`에서 `401`을 받아 스스로 승인하지 못한다. 개인·에이전트 API 키는 `sessions:approve` 스코프가 있어도 `403 FORBIDDEN`(`reason_code: web_session_required`)을 받으며, 개발 서버 운영자 키(`scripts/local.sh key`)만 예외다.
@@ -256,6 +267,8 @@ API는 `GET /v1/agents/{id}/usage`와 `PUT /v1/agents/{id}/usage`다(`If-Match` 
 | 외부 공유 여부나 요청자를 Slack에서 아직 확인하지 못한 자리 | `mcp_place_unconfirmed` |
 
 워크스페이스에 등록한 서버 자체가 연결된 자격을 401로 받지 않으면(만료, 철회 등) egress proxy는 서버가 보낸 본문과 헤더를 세션에 전달하지 않고 `401 mcp_server_unauthorized`만 돌려준다. Claude 엔진에는 위 거절과 같이 그 서버의 도구를 찾을 수 없다고 나온다. 워크스페이스 admin이 서버 연결을 다시 하면 풀린다. 내장 서버(`werft`, `github`)는 이 안내에 해당하지 않는다.
+
+routine(정해진 시간 실행)의 일로 부른 호출과 거절은 `call_mcp` 영수증에 그 routine의 설치 계정이 행위자로 남고, `routine_id`와 `routine_run_id`가 함께 남는다. routine 턴 뒤에 에이전트가 스스로 이어 가는 턴도 같다. 사람이 연 스레드 안의 routine 턴도 그 사람으로 남지 않는다. routine의 일이 아닌 턴에서 사람이 말하면, 세션을 시작한 사람이 아니어도 말한 사람이 행위자로 남고 그 뒤 에이전트가 이어 가는 턴도 같다. 회차 뒤에 API 키나 Slack 봇이 보낸 턴은 행위자가 세션을 연 쪽 그대로이고 두 id가 함께 남는다. 기록만 그렇게 남으며, 서버를 부르는 계정은 위와 같이 연결된 공통 자격이다.
 
 ### 어느 계정으로 다시 해 볼지 묻는 Slack 카드
 

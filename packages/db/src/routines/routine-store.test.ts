@@ -400,7 +400,7 @@ describe("routine store", () => {
     );
     const paused = await store.pause(routine.id, "misses");
     const next = Date.now() + DAY;
-    const resumed = await store.resume(routine.id, next);
+    const resumed = await store.resume(routine.id, next, true);
     const pausedAgain = await store.pause(routine.id, "person");
     const deletedFromPaused = await store.remove(routine.id);
     const deletedFromOn = await store.remove((await created()).id);
@@ -429,9 +429,9 @@ describe("routine store", () => {
     await store.remove(deleted.id);
     const before = await client.query("SELECT * FROM routines ORDER BY id");
     expect([
-      await outcome(store.resume(on.id, null)),
+      await outcome(store.resume(on.id, null, true)),
       await outcome(store.pause(paused.id, "misses")),
-      await outcome(store.resume(deleted.id, null)),
+      await outcome(store.resume(deleted.id, null, true)),
       await outcome(store.pause(deleted.id, "person")),
       await outcome(store.remove(deleted.id)),
       await outcome(store.pause(crypto.randomUUID(), "person")),
@@ -548,6 +548,75 @@ describe("routine store", () => {
       [third.id],
     );
     expect(await store.claim(startDue, { routineId: third.id })).toBeNull();
+  });
+
+  /** A routine as a release that did not ask for its maker left it. */
+  const unasked = async () => {
+    const { id } = await created();
+    await client.query(
+      "UPDATE routines SET maker_checked = false WHERE id = $1",
+      [id],
+    );
+    return id;
+  };
+  const makerChecked = async (id: string) =>
+    (await store.find(world.workspaceId, id))?.makerChecked;
+
+  test("a routine made or turned on now counts as asked for its maker", async () => {
+    expect((await created()).makerChecked).toBe(true);
+    const id = await unasked();
+    await store.pause(id, "person");
+    expect(await makerChecked(id)).toBe(false);
+    await store.resume(id, Date.now() + DAY, false);
+    expect(await makerChecked(id)).toBe(false);
+    await store.pause(id, "person");
+    await store.resume(id, Date.now() + DAY, true);
+    expect(await makerChecked(id)).toBe(true);
+    await store.pause(id, "person");
+    await store.resume(id, Date.now() + DAY, false);
+    expect(await makerChecked(id)).toBe(true);
+  });
+
+  test("a console turn-on counts the maker as asked only when the channel was", async () => {
+    const id = await unasked();
+    for (const asked of [false, true]) {
+      await store.pause(id, "person");
+      await store.moveAudited(
+        world.workspaceId,
+        id,
+        { to: "on", nextRunAt: Date.now() + DAY, makerChecked: asked },
+        audit(),
+      );
+      expect(await makerChecked(id)).toBe(asked);
+    }
+  });
+
+  test("a claim marks a maker found there, and pauses for misses on the first time of one not seen", async () => {
+    const seen = await unasked();
+    const there = await store.claim(
+      (claimed) => ({ ...startDue(claimed), maker: "in" }),
+      { routineId: seen },
+    );
+    expect([there?.stopped, there?.routine.makerChecked]).toEqual([
+      false,
+      true,
+    ]);
+
+    const gone = await unasked();
+    const stopped = await store.claim(
+      (claimed) => ({
+        ...skipDue("place_unreachable", 1)(claimed),
+        maker: "unseen",
+      }),
+      { routineId: gone },
+    );
+    expect(stopped?.stopped).toBe(true);
+    expect(stopped?.routine).toMatchObject({
+      state: "paused",
+      pausedReason: "misses",
+      consecutiveMisses: 1,
+      makerChecked: false,
+    });
   });
 
   test("with three misses in a row already on an on routine: a time the server let pass keeps it on and the count as it is, a budget's refusal pauses it, a run that ends clears it", async () => {
@@ -1178,7 +1247,7 @@ describe("routine store", () => {
       await store.moveAudited(
         world.workspaceId,
         routine.id,
-        { to: "on", nextRunAt: 1_900_000_000_000 },
+        { to: "on", nextRunAt: 1_900_000_000_000, makerChecked: true },
         audit(),
       ),
       await store.moveAudited(
@@ -1240,7 +1309,7 @@ describe("routine store", () => {
         store.moveAudited(
           world.workspaceId,
           routine.id,
-          { to: "on", nextRunAt: null },
+          { to: "on", nextRunAt: null, makerChecked: true },
           audit(),
         ),
       ),

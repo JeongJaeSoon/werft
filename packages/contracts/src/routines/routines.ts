@@ -33,8 +33,9 @@ export type RoutineWeekday = 0 | 1 | 2 | 3 | 4 | 5 | 6;
  * on a person or is stopped; `budget_refused`, the agent's team budget takes
  * no more of the agent's own work, or a budget, its account's or a limit of
  * the run's session, refused the run's model call;
- * `membership_unconfirmed`, Slack could not say whether the one who made the
- * routine is still in its private channel.
+ * `membership_unconfirmed` is only on runs an earlier release recorded, which
+ * asked Slack before each run whether the routine's maker was in its private
+ * channel.
  */
 export type RoutineSkipReason =
   | "previous_run_open"

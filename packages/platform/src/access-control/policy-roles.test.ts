@@ -332,12 +332,11 @@ const TABLE: [
     "oxxxx",
   ],
   // agent-rbac (b): every member lists agents, the store keeping the rows to
-  // those they are inside; one agent reads only for those inside it. A
-  // personal key reads as its creator, an agent key only its own row through
-  // session.submit.
-  ["에이전트 목록·개수", "agent.read", onWorkspace, "oooxo"],
-  ["에이전트 정보 읽기", "agent.read", onAgentA, "oxoxo"],
-  ["에이전트 설정 읽기", "agent.settings_read", onAgentA, "oxoxo"],
+  // those they are inside; one agent reads only for those inside it. No key
+  // reads either, an agent key only its own row through session.submit.
+  ["에이전트 목록·개수", "agent.read", onWorkspace, "oooxx"],
+  ["에이전트 정보 읽기", "agent.read", onAgentA, "oxoxx"],
+  ["에이전트 설정 읽기", "agent.settings_read", onAgentA, "oxoxx"],
   ["복구 결정", "session.recover", { kind: "session", id: SESSION_A }, "oxxoo"],
 ];
 
@@ -679,38 +678,39 @@ describe("reading an agent: who is inside it (agent-rbac (b))", () => {
     expect(await reasons("agent.settings_read", AGENT_GONE)).toEqual(gone);
   });
 
-  test("a personal key reads as its creator; an agent key reads no settings", async () => {
-    const asCreator = (
-      creator: string,
-      keyAgentId?: string,
-    ): IdentityReader => ({
-      reread: async (s) => ({
-        status: "ok",
-        principal: s.principal,
-        keyCreator: { userId: creator, role: "member" },
-        ...(keyAgentId === undefined ? {} : { keyAgentId }),
-      }),
+  test("what acts as the agent itself, its key or an allowed bot, reads no settings", async () => {
+    const policy = createAuthorizationPolicy({
+      identity: {
+        reread: async (s) => ({
+          status: "ok",
+          principal: s.principal,
+          keyAgentId: AGENT_A,
+        }),
+      },
+      agents: inside,
     });
-    const decide = async (creator: string, keyAgentId?: string) => {
-      const policy = createAuthorizationPolicy({
-        identity: asCreator(creator, keyAgentId),
-        agents: inside,
+    for (const principal of [
+      key(),
+      {
+        kind: "installation" as const,
+        id: KEY,
+        owner_id: WORKSPACE,
+        workspace_id: WORKSPACE,
+        scopes: ["sessions:read" as const],
+      },
+    ]) {
+      const caller = callerFor(principal, { kind: "api" }, "r", {
+        creatorId: null,
       });
-      const caller = callerFor(key(), { kind: "api" }, "r", {
-        creatorId: creator,
-      });
-      return (
+      expect(
         await policy.authorize({
           subject: caller.subject,
           action: "agent.settings_read",
           resource: { ...onAgentA, owner_scope: WORKSPACE },
           request_id: "r",
-        })
-      ).reason_code;
-    };
-    expect(await decide(TEAM_MEMBER)).toBe("ok");
-    expect(await decide(USERS.member)).toBe("not_found");
-    expect(await decide(TEAM_MEMBER, AGENT_A)).toBe("role");
+        }),
+      ).toMatchObject({ reason_code: "role" });
+    }
   });
 
   test("an allowed read is recorded as an ordinary allow; a refused one as a refusal", async () => {

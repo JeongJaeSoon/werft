@@ -270,12 +270,12 @@ if [ "$KIND_MODEL" != none ]; then
   values+=(-f "$root/deploy/kind/values-${KIND_MODEL}-model.yaml")
 fi
 if [ "$KIND_MODEL" = fake ]; then
-  testkit="$root/packages/testkit/src"
+  testkit="$root/packages/testkit/src/fakes"
   kubectl -n "$NAMESPACE" create configmap fake-messages-source \
-    --from-file="$testkit/fake-messages-main.ts" \
-    --from-file="$testkit/fake-anthropic.ts" \
-    --from-file="$testkit/fake-bucket.ts" \
-    --from-file="$testkit/fake-latency.ts" \
+    --from-file="$testkit/anthropic-main.ts" \
+    --from-file="$testkit/anthropic.ts" \
+    --from-file="$testkit/bucket.ts" \
+    --from-file="$testkit/latency.ts" \
     --from-file="$testkit/request-log.ts" \
     --from-file="$testkit/scripted-messages.ts" \
     --dry-run=client -o yaml | kubectl apply -f -

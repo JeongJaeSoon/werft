@@ -769,7 +769,7 @@ export function createAgentService(deps: {
       card?: AgentCard;
       connection_id?: string;
       activate?: boolean;
-    },
+    } & Pick<UpdateAgentRequest, "docker_policy">,
   ): Promise<SaveAgentResponse> {
     if (fields.card !== undefined) assertCardWritable(fields.card);
     const done = (record: AgentRecord, release: SaveRelease) => ({
@@ -791,6 +791,7 @@ export function createAgentService(deps: {
         ? {}
         : { packagesEnabled: fields.packages_enabled }),
       ...securityLevelFields(deps.installedIsolation, fields.security_level),
+      ...(fields.docker_policy && { dockerPolicy: fields.docker_policy }),
     } as const;
     const versionOfCard = (
       record: AgentRecord,
@@ -1211,6 +1212,9 @@ export function createAgentService(deps: {
           ...(request.security_level === undefined
             ? {}
             : { security_level: request.security_level }),
+          ...(request.docker_policy && {
+            docker_policy: request.docker_policy,
+          }),
           ...(request.card === undefined ? {} : { card: request.card }),
           ...(request.connection_id === undefined
             ? {}
