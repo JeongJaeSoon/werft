@@ -821,6 +821,10 @@ export const sessionDetailSchema = sessionSummarySchema.extend({
     description:
       "Whether the caller may read `GET /v1/sessions/{id}/egress-denials`: an admin of the workspace or of the session's agent. Absent from a server older than the field.",
   }),
+  egress_accesses_readable: z.boolean().optional().meta({
+    description:
+      "Whether the caller may read `GET /v1/sessions/{id}/egress-accesses`: an admin of the workspace or of the session's agent. Absent from a server older than the field.",
+  }),
   worker_runtime: sessionWorkerRuntimeSchema.optional().meta({
     description:
       "What the session's worker images ran, as recorded at launch and checkpoint; `runtime.version` is instead the version its agent release pinned. Absent from a server older than the field.",
