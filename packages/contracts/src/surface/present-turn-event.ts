@@ -69,6 +69,7 @@ export type TurnEventMessageKey =
   | "session.event.agentReleaseChanged"
   | "session.event.agentReleaseChangedModel"
   | "session.event.workerImageReplaced"
+  | "session.event.isolationLowered"
   | "session.event.checkpointRestoreFallback"
   | "session.event.workspacePathsNotRestored"
   | "session.event.workspacePathsNotRestoredUnnamed"
@@ -442,6 +443,17 @@ function system(data: Record<string, unknown>): TurnEventPresentation {
             to: clip(data.to),
           }),
         ],
+      };
+    }
+    if (
+      data.subtype === "isolation_lowered" &&
+      data.from === "highest" &&
+      data.to === "standard" &&
+      data.reason === "highest_unavailable"
+    ) {
+      return {
+        label,
+        summary: [message("session.event.isolationLowered")],
       };
     }
     // The server's own record that a restore went back to an earlier

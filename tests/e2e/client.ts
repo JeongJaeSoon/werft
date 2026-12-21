@@ -296,7 +296,7 @@ export type Step = {
 
 /**
  * A prompt the compose fake Messages API plays as written
- * (packages/testkit/src/scripted-messages.ts): each step is one tool call,
+ * (packages/testkit/src/fakes/scripted-messages.ts): each step is one tool call,
  * then the final text ends the turn.
  */
 export function scripted(

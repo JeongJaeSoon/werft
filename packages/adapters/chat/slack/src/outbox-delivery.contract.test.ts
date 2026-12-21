@@ -48,6 +48,7 @@ const bodies: Record<SurfaceOutboxKind, SurfaceOutboxClaim["body"]> = {
   conversation_reply: { text: "Done.", requested_by: "Ada" },
   emergency_stop_notice: { text: "관리자가 이 에이전트를 멈췄어요" },
   approval_dm: { text: "This task is paused, waiting for approval." },
+  agent_admin_dm: { text: "Agent Ops ran at Standard, not Highest." },
   task_proposal: {
     text: "The nightly build keeps failing. I can look into it.",
     proposal_id: crypto.randomUUID() as TaskProposalId,

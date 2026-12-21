@@ -6045,14 +6045,14 @@ export interface paths {
         };
         /**
          * A team's monthly budget limit
-         * @description Admins. What the work its agents do on their own (no person and no key behind it) is held to each month, months cut in UTC: such work stops at 80% of it, and without a limit it does not run. A team's own members do not read it. Both parts `null` is no limit. `revision` is opaque: compare it, never read it as a number or a time. It changes on every write of the limit and is `null` while the team has no limit. `usage` is the team's account this month as the budget ledger keeps it: `spent` counts calls settled from an estimate, `reserved` what running calls hold, and `agent_stopped` judges the two together as a reservation does.
+         * @description Admins. The team's monthly budget limit and its account this month, months cut in the installation's budget time zone (`usage.time_zone`). The limit does not open or stop the work agents do on their own (no person and no key behind it): that work follows each agent's monthly budget. A team's own members do not read it. Both parts `null` is no limit. `revision` is opaque: compare it, never read it as a number or a time. It changes on every write of the limit and is `null` while the team has no limit. `usage` is the team's account this month as the budget ledger keeps it: `spent` counts calls settled from an estimate and `reserved` what running calls hold. `agent_stopped` and `agent_stop_percent` are values of an earlier judgment and gate nothing now.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope.
          */
         get: operations["getTeamBudgetLimit"];
         /**
          * Set a team's monthly budget limit
-         * @description Admins. Replaces both parts: `cost_usd` (USD, kept to six decimals) and `tokens`, each `null` for no limit on it; both `null` takes the limit off. It holds from the next reservation on, against what the team's account has spent and holds this month. Writes a `set_team_budget_limit` receipt with the limit before and after unless nothing changed (`receipt_id` null). Send the `revision` you read as `expected_revision` (`null` when it was `null`): a limit changed since (another tab, another admin) is 409 REVISION_CONFLICT and nothing is written. Left out, the limit is replaced whatever it is now.
+         * @description Admins. Replaces both parts: `cost_usd` (USD, kept to six decimals) and `tokens`, each `null` for no limit on it; both `null` takes the limit off. The limit opens or stops no agent's work: each agent is held to its own monthly budget. Writes a `set_team_budget_limit` receipt with the limit before and after unless nothing changed (`receipt_id` null). Send the `revision` you read as `expected_revision` (`null` when it was `null`): a limit changed since (another tab, another admin) is 409 REVISION_CONFLICT and nothing is written. Left out, the limit is replaced whatever it is now.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** required.
          */
@@ -7157,7 +7157,7 @@ export interface paths {
          *     - `delete_slack_app`: `{slack_app_id, app_id, kind, agent_id, closed, bot_token_unreadable, slack_cleanup}`: a Slack app deleted through the API, by the receipt's `actor`. `closed` counts what the delete closed in Werft (`installations`, `identities`, `bindings`, `outbox` messages cancelled as `app_deleted`, `buffered` messages dropped); `bot_token_unreadable` is true when the stored bot token did not open on this server (another master key, or a damaged stored value), so it was dropped without being revoked in Slack (a receipt written before this field lacks it, and so does the `slack_cleanup` object inside such a receipt); `slack_cleanup` is null until Slack's side was tried, then `{outcome, failed_steps, message, bot_token_unreadable}` as the delete answered. No token is in it.
          *     - `resolve_unknown_budget`: `{call_id, call_kind, session_id, agent_id, conversation_turn_id, account_id, owner_kind, owner_id, period_start, resolution, reason, held_cost_usd, held_tokens, charged_cost_usd, charged_tokens, unknown_at, run_id, by}`, written by the `budget-unknown.ts` operator command for each budget reservation of unknown end it resolves, or by the reconciler (`by` `reconciler`, no `actor`) for one whose turn ended and whose call can no longer run; `resolution` is `spent` (charged at what it held), `refunded` (charged nothing, with its `reason`) or `estimated` (the reconciler's: charged at what it held), and `target_ref` is the account's owner (a person, or a team) or, with no account, the workspace.
          *
-         *     Any credential of the same owner can read a receipt, except that a receipt about a session needs that session to be visible to the caller, and one that changed an agent's settings (`target_ref.resource` an agent or one of its Slack bindings, other than a refused `create_session`) is read only by those who read the agent's settings: its workspace's admins, its admins, the live members of its managing team, and their personal keys; anyone else gets 403. A receipt that names an agent or a release of one (`agent_id`, `agent_ids`, `release_id`, `agent_release_id`, or the agent as `target_ref` or `actor.agent_id`) is shown only with those ids to a reader who may use that agent (`GET /v1/usable-agents`); for anyone else a private agent's ids are left out (a list loses them, a single field is `null`) and a receipt whose target is that agent or one of its releases answers 404, as a receipt that does not exist does. It changes nothing.
+         *     Any credential of the same owner can read a receipt, except that a receipt about a session needs that session to be visible to the caller, and one that changed an agent's settings (`target_ref.resource` an agent or one of its Slack bindings, other than a refused `create_session`) is read only by those who read the agent's settings, signed in: its workspace's admins, its admins and the live members of its managing team. Anyone else gets 403, and so does every API key, their personal keys included. A receipt that names an agent or a release of one (`agent_id`, `agent_ids`, `release_id`, `agent_release_id`, or the agent as `target_ref` or `actor.agent_id`) is shown only with those ids to a reader who may use that agent (`GET /v1/usable-agents`); for anyone else a private agent's ids are left out (a list loses them, a single field is `null`) and a receipt whose target is that agent or one of its releases answers 404, as a receipt that does not exist does. It changes nothing.
          *
          *     **Scope:** `sessions:read` (API key or cookie session).
          */
@@ -15480,7 +15480,7 @@ export interface components {
                 period_start: string;
                 /** @description The installation's budget time zone that cut this month: it starts at 00:00 on the 1st there. Absent from an API older than this field. */
                 time_zone?: string;
-                /** @description Where the agents' own work stops, in percent of a limit. */
+                /** @description The percent of a limit `agent_stopped` is judged against. It gates nothing now. */
                 agent_stop_percent: number;
                 /** @description Calls in `spent` charged from an estimate. */
                 estimated_call_count: number;
@@ -15489,7 +15489,7 @@ export interface components {
                     spent: number;
                     /** @description Held by running calls. */
                     reserved: number;
-                    /** @description Spent and reserved together reached `agent_stop_percent` of this part's limit: the agents' own work is refused. Null: no limit. */
+                    /** @description A value of an earlier judgment: spent and reserved together reached `agent_stop_percent` of this part's limit. It gates nothing now. Null: no limit. */
                     agent_stopped: boolean | null;
                 };
                 tokens: {
@@ -15497,7 +15497,7 @@ export interface components {
                     spent: number;
                     /** @description Held by running calls. */
                     reserved: number;
-                    /** @description Spent and reserved together reached `agent_stop_percent` of this part's limit: the agents' own work is refused. Null: no limit. */
+                    /** @description A value of an earlier judgment: spent and reserved together reached `agent_stop_percent` of this part's limit. It gates nothing now. Null: no limit. */
                     agent_stopped: boolean | null;
                 };
             };

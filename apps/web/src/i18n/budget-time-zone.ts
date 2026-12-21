@@ -2,7 +2,7 @@
 export const budgetTimeZoneKo = {
   "limits.budgetTimeZone.title": "예산의 달 시간대",
   "limits.budgetTimeZone.hint":
-    "팀 예산과 사람 예산의 한 달을 이 시간대의 1일 0시에 나눕니다.",
+    "에이전트, 팀, 사람 예산의 한 달을 이 시간대의 1일 0시에 나눕니다.",
   "limits.budgetTimeZone.label": "예산의 달을 나누는 시간대",
   "limits.budgetTimeZone.detail":
     "IANA 시간대 이름(예: Asia/Seoul)만 고를 수 있습니다.",
@@ -20,7 +20,7 @@ export const budgetTimeZoneKo = {
 export const budgetTimeZoneEn: Record<keyof typeof budgetTimeZoneKo, string> = {
   "limits.budgetTimeZone.title": "Budget month time zone",
   "limits.budgetTimeZone.hint":
-    "Team and person budgets start each month at 00:00 on the 1st in this time zone.",
+    "Agent, team and person budgets start each month at 00:00 on the 1st in this time zone.",
   "limits.budgetTimeZone.label": "Time zone budget months start in",
   "limits.budgetTimeZone.detail":
     "Only IANA time zone names (such as Asia/Seoul) can be chosen.",
@@ -38,7 +38,7 @@ export const budgetTimeZoneEn: Record<keyof typeof budgetTimeZoneKo, string> = {
 export const budgetTimeZoneJa: Record<keyof typeof budgetTimeZoneKo, string> = {
   "limits.budgetTimeZone.title": "予算の月のタイムゾーン",
   "limits.budgetTimeZone.hint":
-    "チームと人の予算の 1 か月を、このタイムゾーンの 1 日 0 時で区切ります。",
+    "エージェント、チーム、人の予算の 1 か月を、このタイムゾーンの 1 日 0 時で区切ります。",
   "limits.budgetTimeZone.label": "予算の月を区切るタイムゾーン",
   "limits.budgetTimeZone.detail":
     "IANA のタイムゾーン名 (例: Asia/Seoul) だけを選べます。",

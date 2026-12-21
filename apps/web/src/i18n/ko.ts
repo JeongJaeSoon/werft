@@ -275,7 +275,7 @@ export const slackKo = {
   "slack.judgments.hintOn":
     "부르면 답하기가 켜져 있어, 끼어들기로 판단한 글에는 대화 턴이 답합니다(턴이 답하지 않기로 할 수도 있습니다).",
   "slack.judgments.knobs":
-    "판단이 너무 잦거나 드물면 채널의 듣기 설정, 저장소의 에이전트 지침(AGENTS.md)으로 맞춥니다. 판단 비용은 팀의 월 예산으로 정합니다.",
+    "판단이 너무 잦거나 드물면 채널의 듣기 설정, 저장소의 에이전트 지침(AGENTS.md)으로 맞춥니다. 판단 비용은 이 에이전트의 월 예산에서 나갑니다.",
   "slack.judgments.forbidden":
     "판단 기록은 워크스페이스 어드민과 이 에이전트의 관리자만 봅니다.",
   "slack.judgments.loading": "판단 기록을 불러오는 중입니다",

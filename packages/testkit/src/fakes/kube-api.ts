@@ -58,18 +58,13 @@ function notFound(): Response {
 }
 
 /**
- * `helm template ... --dry-run=server` against `objects`, the answer to every
- * GET; `kinds` are what discovery lists besides the objects' own kinds (every
- * kind the render produces must be among them). Returns helm's exit and
- * output, and the paths it asked for.
+ * The server's request handler: `objects` answer every GET, and `kinds` are
+ * what discovery lists besides the objects' own kinds.
  */
-export async function helmTemplateAgainst(options: {
-  args: string[];
-  chart: string;
+export function fakeKubeApi(options: {
   kinds: Kind[];
-  namespace: string;
   objects: FakeObject[];
-}): Promise<{ ok: boolean; out: string; requested: string[] }> {
+}): { fetch: (request: Request) => Response; requested: string[] } {
   const kinds = new Map<string, Map<string, string>>();
   for (const { apiVersion, kind } of [...options.kinds, ...options.objects]) {
     const known = kinds.get(apiVersion) ?? new Map<string, string>();
@@ -103,7 +98,8 @@ export async function helmTemplateAgainst(options: {
   });
   const groups = [...kinds.keys()].filter((v) => v.includes("/"));
   const requested: string[] = [];
-  const server = Bun.serve({
+  return {
+    requested,
     fetch(request) {
       const { pathname } = new URL(request.url);
       requested.push(`${request.method} ${pathname}`);
@@ -150,9 +146,23 @@ export async function helmTemplateAgainst(options: {
       }
       return notFound();
     },
-    hostname: "127.0.0.1",
-    port: 0,
-  });
+  };
+}
+
+/**
+ * `helm template ... --dry-run=server` against `objects`; every kind the
+ * render produces must be among `kinds` or the objects' kinds. Returns helm's
+ * exit and output, and the paths it asked for.
+ */
+export async function helmTemplateAgainst(options: {
+  args: string[];
+  chart: string;
+  kinds: Kind[];
+  namespace: string;
+  objects: FakeObject[];
+}): Promise<{ ok: boolean; out: string; requested: string[] }> {
+  const { fetch, requested } = fakeKubeApi(options);
+  const server = Bun.serve({ fetch, hostname: "127.0.0.1", port: 0 });
   try {
     const kubeconfig = join(
       mkdtempSync(join(tmpdir(), "fake-kube-")),

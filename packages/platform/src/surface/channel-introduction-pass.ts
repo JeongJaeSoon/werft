@@ -91,8 +91,8 @@ export function channelIntroductionTurnInput(
 /** What queueing an introduction's turn did, as its waker says. */
 export type ChannelIntroductionWoke =
   | { outcome: "queued"; turnId: ConversationTurnId }
-  // The agent, its release, its connection or its team's budget cannot run
-  // a turn now, or a message read was deleted: the next pass tries again.
+  // The agent, its release, its connection or its budget cannot run a turn
+  // now, or a message read was deleted: the next pass tries again.
   | { outcome: "wait" }
   | { outcome: "moved" }
   | { outcome: "withdrawn" };

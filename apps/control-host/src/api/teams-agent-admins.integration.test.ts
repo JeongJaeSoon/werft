@@ -35,6 +35,7 @@ import { and, eq, sql } from "drizzle-orm";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
 import { TEST_RUNTIMES } from "../testing/catalog.ts";
+import { issuePersonalKey } from "../testing/personal-key.ts";
 import { liveSetupToken } from "../testing/setup-link.ts";
 import type { SlackChannelSearchService } from "../wiring/chat-slack.ts";
 import { createApiApp } from "./app.ts";
@@ -348,10 +349,10 @@ integration("teams and agent admins refuse every API key over HTTP", () => {
         ),
       );
 
-    const personal = await issueApiKey(new DatabaseApiKeyStore(db), {
+    const personal = await issuePersonalKey(db, {
       workspaceId,
       scopes: ALL,
-      personalFor: ownerId,
+      userId: ownerId,
     });
     const operator = await issueApiKey(new DatabaseApiKeyStore(db), {
       ownerId: crypto.randomUUID(),

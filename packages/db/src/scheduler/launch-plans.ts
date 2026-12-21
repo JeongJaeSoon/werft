@@ -1,5 +1,7 @@
 import {
   DEFAULT_SECURITY_LEVEL,
+  type IsolationDeviation,
+  isolationDeviationSchema,
   securityLevelSchema,
   type WorkerRuntime,
   workerRuntimeSchema,
@@ -67,9 +69,12 @@ function madeForInputs(installed: InstalledIsolation): SQL {
   )`;
 }
 
-type OpenPlan = {
+export type OpenPlan = {
   id: string;
+  sessionId: string;
+  agentId: string | null;
   runtime: WorkerRuntime;
+  deviation: IsolationDeviation | null;
 };
 
 /**
@@ -85,7 +90,13 @@ export async function takeOpenLaunchPlan(
   input: { sessionId: string; installed: InstalledIsolation },
 ): Promise<OpenPlan | null> {
   const [plan] = await tx
-    .select({ id: launchPlans.id, runtime: launchPlans.runtime })
+    .select({
+      id: launchPlans.id,
+      sessionId: launchPlans.sessionId,
+      agentId: launchPlans.agentId,
+      runtime: launchPlans.runtime,
+      deviation: launchPlans.deviation,
+    })
     .from(launchPlans)
     .innerJoin(sessions, eq(sessions.id, launchPlans.sessionId))
     .leftJoin(agentReleases, eq(agentReleases.id, sessions.agentReleaseId))
@@ -101,7 +112,14 @@ export async function takeOpenLaunchPlan(
     .for("update", { of: launchPlans });
   if (!plan) return null;
   // A plan that launches names a runtime: the table's CHECK holds it.
-  return { id: plan.id, runtime: workerRuntimeSchema.parse(plan.runtime) };
+  return {
+    ...plan,
+    runtime: workerRuntimeSchema.parse(plan.runtime),
+    deviation:
+      plan.deviation === null
+        ? null
+        : isolationDeviationSchema.parse(plan.deviation),
+  };
 }
 
 /** Closes a plan taken by `takeOpenLaunchPlan` for the launch it was used for. */
@@ -154,7 +172,13 @@ export function launchPlanStore(
         .where(
           and(
             awaitingLaunch(db, await budgetNow()),
-            or(isNull(launchPlans.id), sql`NOT ${madeForInputs(installed)}`),
+            or(
+              isNull(launchPlans.id),
+              sql`NOT ${madeForInputs(installed)}`,
+              // A hold an earlier rule wrote: with a standard runtime the
+              // rule no longer holds, though none of the inputs changed.
+              installed.standard ? eq(launchPlans.outcome, "hold") : undefined,
+            ),
           ),
         )
         .orderBy(asc(unassignedSessions.signaledAt))
