@@ -25,6 +25,11 @@
 #
 # One third of the scripted suites on a stack of its own: CI's `e2e` matrix.
 #
+#   tests/e2e/run.sh --compose-scenes
+#
+# tests/compose-scenes in place of the suites, for CI's `compose-scenes`
+# (tests/compose-scenes/run.sh, which checks the teardown after).
+#
 # Needs Docker Engine 28+ (the worker network's isolated gateway mode) and
 # bun. Leaves nothing behind unless E2E_KEEP=1: the compose project, the
 # worker containers, networks and volumes the scheduler made for this run's
@@ -78,9 +83,11 @@ local_model=""
 # session's limit with what the stack was given rather than a default.
 conformance=""
 shard=""
+scenes=""
 case "$*" in
   "") unset E2E_MODEL_MODE ;;
   "--shard 1"|"--shard 2"|"--shard 3") unset E2E_MODEL_MODE; shard="${2}" ;;
+  --compose-scenes) unset E2E_MODEL_MODE; scenes=1 ;;
   "--conformance claude_agent_sdk")
     # The engine-parametrized suite (tests/conformance) on the same stack
     # lifecycle: one engine's worker image, its fake provider, the scripted
@@ -101,7 +108,7 @@ case "$*" in
     export SESSION_COST_LIMIT_USD="${SESSION_COST_LIMIT_USD:-3}" ;;
   --local-model) local_model=1; model_overlay=infra/compose.local-model.yml; export E2E_MODEL_MODE=local
     export SESSION_COST_LIMIT_USD="${SESSION_COST_LIMIT_USD:-25}" ;;
-  *) echo "usage: tests/e2e/run.sh [--shard 1|2|3 | --real-model | --local-model | --conformance <runtime_kind>]" >&2; exit 2 ;;
+  *) echo "usage: tests/e2e/run.sh [--shard 1|2|3 | --compose-scenes | --real-model | --local-model | --conformance <runtime_kind>]" >&2; exit 2 ;;
 esac
 # The shared worker network is for load runs: its workers reach each other,
 # so no suite that relies on network isolation between sessions runs there.
@@ -175,6 +182,8 @@ run_id="$(od -An -N5 -tx1 /dev/urandom | tr -d ' \n')"
 project="e2e-${run_id}"
 out="${E2E_OUT:-$(mktemp -d "${TMPDIR:-/tmp}/e2e.XXXXXX")}"
 mkdir -p "$out/workers"
+# What a later teardown check names (tests/compose-scenes/run.sh).
+echo "$project" >"$out/project"
 
 # The project name, which stack-cleanup requires: no other stack has it.
 export EXECUTION_INSTALLATION_ID="$project"
@@ -294,7 +303,7 @@ claude_version="$(dc logs --no-color worker 2>/dev/null | sed -n 's/.*| //p' | t
 sdk_version="$(sed -n 's/.*"@anthropic-ai\/claude-agent-sdk": "\([^"]*\)".*/\1/p' \
   packages/adapters/runtimes/claude/package.json)"
 {
-  echo "command: tests/e2e/run.sh${real_model:+ --real-model}${local_model:+ --local-model}${conformance:+ --conformance ${conformance}}${shard:+ --shard ${shard}}"
+  echo "command: tests/e2e/run.sh${real_model:+ --real-model}${local_model:+ --local-model}${conformance:+ --conformance ${conformance}}${shard:+ --shard ${shard}}${scenes:+ --compose-scenes}"
   echo "tested_sha: ${sha} (uncommitted paths: ${dirty})"
   echo "docker_engine: ${docker_version}"
   echo "api_image: ${API_IMAGE} $(image_id "$API_IMAGE")"
@@ -391,6 +400,8 @@ if [ -n "$conformance" ]; then
   suites=(./tests/conformance/*.conformance.ts)
 elif [ -n "$real_model$local_model" ]; then
   suites=(./tests/e2e/real-model.e2e.ts)
+elif [ -n "$scenes" ]; then
+  suites=(./tests/compose-scenes/*.scene.ts)
 else
   # The MCP suites first: the other suites leave their sessions holding
   # every execution slot.

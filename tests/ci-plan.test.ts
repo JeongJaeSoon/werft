@@ -177,6 +177,7 @@ function plan(
     base: diffBase,
     dropped,
     selected,
+    compose_scenes: composeScenes,
     ...output
   } = Object.fromEntries(
     written
@@ -194,6 +195,8 @@ function plan(
     dropped,
     /** The domains a pull request with a main push's diff would run. */
     selected,
+    /** Whether compose-scenes runs: tested on its own, below. */
+    composeScenes,
     stdout: result.stdout.toString(),
     stderr: result.stderr.toString(),
   };
@@ -939,6 +942,44 @@ describe("a main commit a release needs runs the kind jobs", () => {
     expect(push(["v0.2.0"], "tagged")).toBe("false");
     expect(push(["v0.2.0"], "tagged", "docs/a.md")).toBe("false");
     expect(push(["v0.2.0"], "tagged", "changelog.d/94S-1.md")).toBe("false");
+  });
+});
+
+describe("compose-scenes", () => {
+  test.each([
+    ["apps/worker/src/a.ts", "true"],
+    ["apps/egress-proxy/src/a.ts", "true"],
+    ["infra/compose.core.yml", "true"],
+    ["scripts/verify/down.sh", "true"],
+    ["tests/compose-scenes/egress.scene.ts", "true"],
+    [".github/workflows/ci.yml", "true"],
+    ["apps/web/src/a.tsx", "false"],
+    ["packages/db/src/a.ts", "false"],
+    ["docs/a.md", "false"],
+  ])("a pull request of %s plans it: %s", (path, planned) => {
+    expect(plan(fixture(undefined, [path])).composeScenes).toBe(planned);
+  });
+
+  test("a main push plans it only where a release needs the commit", () => {
+    const changelog = (...versions: string[]) =>
+      ["# Changelog", ...versions.map((v) => `## ${v}`), ""].join("\n");
+    const push = (gh: Parameters<typeof fakeGh>[0]) => {
+      const f = fixture();
+      put(f.repo, "CHANGELOG.md", changelog("v0.2.0"));
+      const base = commit(f.repo);
+      put(f.repo, "apps/worker/src/a.ts", "after\n");
+      commit(f.repo);
+      return plan(f, "push", base, "main", gh).composeScenes;
+    };
+    expect(push("untagged")).toBe("true");
+    expect(push("tagged")).toBe("false");
+  });
+
+  test("a manual run plans it", () => {
+    expect(
+      plan(fixture(undefined, ["docs/a.md"]), "workflow_dispatch")
+        .composeScenes,
+    ).toBe("true");
   });
 });
 
