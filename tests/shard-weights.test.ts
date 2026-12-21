@@ -6,6 +6,7 @@ import {
   domainMedians,
   domainReports,
   fileSeconds,
+  latestReports,
   parseArgs,
   plan,
   render,
@@ -79,31 +80,43 @@ test("a domain without files reports no slowest shard and is not an error", () =
   expect(r.out[0]).toBe("# d: 0s of tests in 0 files, slowest shard ~0s");
 });
 
-test("domainReports merges a domain's shards and lets the later attempt win", () => {
+const suite = (file: string, time: number) =>
+  `<testsuites>\n  <testsuite name="${file}" file="${file}" time="${time}">\n`;
+
+test("latestReports merges a domain's shards and lets the later attempt win", () => {
+  const artifacts: Record<string, string> = {
+    "junit-sessions-1-2": suite("a.test.ts", 30),
+    "junit-sessions-2-1": suite("b.test.ts", 20),
+    "junit-sessions-1-1": suite("a.test.ts", 10),
+    "junit-worker-1-1": suite("c.test.ts", 5),
+    "other-artifact": suite("z.test.ts", 1),
+  };
+  expect(
+    latestReports(Object.keys(artifacts), (name) => artifacts[name]!),
+  ).toEqual(
+    new Map([
+      [
+        "sessions",
+        new Map([
+          ["a.test.ts", 30],
+          ["b.test.ts", 20],
+        ]),
+      ],
+      ["worker", new Map([["c.test.ts", 5]])],
+    ]),
+  );
+});
+
+test("domainReports reads junit.xml from each artifact directory", () => {
   const dir = mkdtempSync(join(tmpdir(), "shard-weights-test-"));
   try {
-    const put = (name: string, body: string) => {
-      mkdirSync(join(dir, name));
-      writeFileSync(join(dir, name, "junit.xml"), body);
-    };
-    const suite = (file: string, time: number) =>
-      `<testsuites>\n  <testsuite name="${file}" file="${file}" time="${time}">\n`;
-    put("junit-sessions-1-2", suite("a.test.ts", 30));
-    put("junit-sessions-2-1", suite("b.test.ts", 20));
-    put("junit-sessions-1-1", suite("a.test.ts", 10));
-    put("junit-worker-1-1", suite("c.test.ts", 5));
-    put("other-artifact", suite("z.test.ts", 1));
+    mkdirSync(join(dir, "junit-worker-1-1"));
+    writeFileSync(
+      join(dir, "junit-worker-1-1", "junit.xml"),
+      suite("c.test.ts", 5),
+    );
     expect(domainReports(dir)).toEqual(
-      new Map([
-        [
-          "sessions",
-          new Map([
-            ["a.test.ts", 30],
-            ["b.test.ts", 20],
-          ]),
-        ],
-        ["worker", new Map([["c.test.ts", 5]])],
-      ]),
+      new Map([["worker", new Map([["c.test.ts", 5]])]]),
     );
   } finally {
     rmSync(dir, { recursive: true, force: true });

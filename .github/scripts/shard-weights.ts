@@ -159,23 +159,30 @@ export function render(
 }
 
 /**
- * One report per domain from a download dir of `junit-<domain>-<shard>-<attempt>`
- * artifacts. A domain's shards are one report of the whole domain. A retry
- * reports the same files again, and the sorted names put the later attempt last.
+ * One report per domain from `junit-<domain>-<shard>-<attempt>` artifacts, in
+ * any order. A domain's shards are one report of the whole domain. A retry
+ * reports the same files again, and sorting puts the later attempt last.
  */
-export function domainReports(dir: string): Map<string, Map<string, number>> {
+export function latestReports(
+  names: string[],
+  read: (name: string) => string,
+): Map<string, Map<string, number>> {
   const perDomain = new Map<string, Map<string, number>>();
-  for (const name of readdirSync(dir).sort()) {
+  for (const name of [...names].sort()) {
     const domain = /^junit-(.+)-\d+-\d+$/.exec(name)?.[1];
     if (!domain) continue;
     const merged = perDomain.get(domain) ?? new Map<string, number>();
-    const report = fileSeconds(
-      readFileSync(join(dir, name, "junit.xml"), "utf8"),
-    );
-    for (const [file, s] of report) merged.set(file, s);
+    for (const [file, s] of fileSeconds(read(name))) merged.set(file, s);
     perDomain.set(domain, merged);
   }
   return perDomain;
+}
+
+/** `latestReports` of a `gh run download` directory. */
+export function domainReports(dir: string): Map<string, Map<string, number>> {
+  return latestReports(readdirSync(dir), (name) =>
+    readFileSync(join(dir, name, "junit.xml"), "utf8"),
+  );
 }
 
 function main(argv: string[]): number {
