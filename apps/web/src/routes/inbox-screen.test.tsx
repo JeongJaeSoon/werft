@@ -191,12 +191,28 @@ describe("inbox screen", () => {
     ]);
   });
 
-  test("with no requests the list says so and the all tab stays", async () => {
+  test("with no requests both the list and the detail say nothing waits", async () => {
     renderAt("/inbox", routes([]));
-    expect(await screen.findByText("받은 것이 없습니다.")).toBeTruthy();
+    const panel = await screen.findByRole("complementary", {
+      name: "요청 상세",
+    });
+    expect(await within(panel).findByText("받은 것이 없습니다.")).toBeTruthy();
+    expect(screen.getAllByText("받은 것이 없습니다.")).toHaveLength(2);
     expect(screen.getAllByRole("tab").map((tab) => tab.textContent)).toEqual([
       "전체 0",
     ]);
+  });
+
+  test("while the requests cannot be read the detail claims nothing", async () => {
+    renderAt("/inbox", {
+      ...routes([]),
+      "GET /v1/pending-requests": () =>
+        apiError(503, "BACKEND_UNAVAILABLE", "down"),
+    });
+    await screen.findByRole("alert");
+    expect(
+      screen.getByRole("complementary", { name: "요청 상세" }).textContent,
+    ).toBe("");
   });
 
   test("a wait over an hour is in the attention colour and a shorter one is not", async () => {
