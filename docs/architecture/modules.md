@@ -140,3 +140,5 @@ Werft는 제품 전체의 이름이고, 바깥에 내놓는 유일한 이름입�
 | `api-connections` | workspace에 등록한 HTTP API 연결(주소, 키 칸)과 워크스페이스·에이전트 두 단계의 키, 에이전트마다 켠 연결을 다룬다. 키 값은 `secret_values`에 봉한다 |
 
 이름이 `skill-`, `skills.`, `extension-bundle`, `workspace-mcp`, `agent-workspace-mcp`, `agent-mcp`, `werft-mcp`로 시작하는 파일은 세 코드 층에서 `extensions` 아래, 그 이름의 폴더에만 둡니다(port는 `extensions/ports`). 실행 중 MCP 호출을 중계하는 파일(이름이 `mcp-egress`로 끝남)은 Kiel 몫이라 예외이고, platform에서는 `workers/mcp-egress`(port는 `workers/ports`)에 모읍니다.
+
+control-host의 두 진입 파일은 route 층(`apps/control-host/src/api/routes/`)에 있습니다. 내장 werft MCP 서버의 부품을 조립하는 곳은 `extensions/builtin/werft-mcp.ts`, workspace MCP의 서버 주소 검사와 바깥 연결 정책은 `extensions/mcp/workspace-mcp.ts`입니다.
