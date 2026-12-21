@@ -103,6 +103,7 @@ import {
 } from "drizzle-orm";
 import { builtinToolsDenyOf } from "../access-control/index.ts";
 import { queuePushFollowUps, settleTurnPushIntents } from "../action/index.ts";
+import { sessionAgentsMd } from "../agents/session-agents-md.ts";
 import {
   type RuntimeFingerprint,
   runtimeColumns,
@@ -158,6 +159,7 @@ import {
 } from "../schema.ts";
 import { wakeSlack } from "../slack-wake.ts";
 import { queueAchievementJudgment } from "./achievement-judgments.ts";
+import { agentsMdAtHandOut } from "./agents-md-turns.ts";
 import { claimedColumns } from "./attempt-claim-columns.ts";
 import {
   carryStoppedTurnOn,
@@ -1580,6 +1582,7 @@ async function bindingOf(
     ...(await releaseRunOf(tx, session)),
     skipWebFetchPreflight: await webFetchPreflightSkipped(tx, session),
     platformPrompt: session.platformPrompt,
+    agentsMd: await sessionAgentsMd(tx, session),
     ...(await claimedExtensionsOfSession(tx, session)),
     grants: await unspentGrants(tx, session.id, attempt.id),
   };
@@ -2541,6 +2544,7 @@ export function createPostgresWorkerUnitOfWork(
               { session: fenced.session, turn },
               sources,
             );
+        const preface = await agentsMdAtHandOut(tx, fenced.session, turn);
         if (!leaseHeld(fenced.attempt, await dbNow(tx))) {
           return { outcome: "lease_expired" };
         }
@@ -2620,6 +2624,7 @@ export function createPostgresWorkerUnitOfWork(
               memoryAccess ??
               memoryAccessSchema.nullable().parse(turn.memoryAccess) ??
               "off",
+            ...(preface === undefined ? {} : { preface }),
           },
         };
       });

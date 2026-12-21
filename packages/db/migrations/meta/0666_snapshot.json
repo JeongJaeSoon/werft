@@ -1,6 +1,6 @@
 {
-  "id": "3a94f2aa-84d1-4e8a-a365-b94782a9cf62",
-  "prevId": "626e2c45-6377-4061-af2c-99e16d287c2c",
+  "id": "6e94c8a8-389a-42ae-97aa-0e4032f01f4a",
+  "prevId": "3a94f2aa-84d1-4e8a-a365-b94782a9cf62",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -20512,6 +20512,12 @@
         },
         "memory_access": {
           "name": "memory_access",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "agents_md_digest": {
+          "name": "agents_md_digest",
           "type": "text",
           "primaryKey": false,
           "notNull": false
