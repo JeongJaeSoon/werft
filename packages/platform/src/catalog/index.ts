@@ -68,6 +68,7 @@ export {
   type WorkspaceMcpToolRules,
   workspaceMcpToolBlocker,
 } from "./mcp-tool-decision.ts";
+export { listProviderModels, ModelDiscoveryError } from "./model-discovery.ts";
 export {
   type ClaimCatalog,
   claimCatalogOf,
@@ -75,7 +76,12 @@ export {
   placementRefusal,
   storedRuntimeRuns,
 } from "./placement.ts";
-export { repositoryInCeiling } from "./repository-ceiling.ts";
+export {
+  repositoryIdOf,
+  repositoryInCeiling,
+  type UsableRepository,
+  usableRepositories,
+} from "./repository-ceiling.ts";
 export {
   SMALL_CALL_PATH,
   type SmallCallMessage,

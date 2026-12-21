@@ -609,6 +609,7 @@ describe("images.yml supply-chain", () => {
       "scripts/image-packages.ts",
       "scripts/image-prune.sh",
       "apps/worker/git-hooks/werft-hook",
+      "apps/worker/managed-settings.json",
       "packages/adapters/runtimes/registry/src/index.ts",
       ".github/workflows/images.yml",
       ".github/scripts/image-smoke.sh",

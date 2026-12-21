@@ -2,7 +2,9 @@ import { createHash } from "node:crypto";
 import type {
   ExecutionBackend as ExecutionBackendKind,
   ExecutionState,
+  WorkerRuntime,
 } from "@werft-ai/contracts";
+import { AppError } from "@werft-ai/runtime-core";
 import {
   MAX_PROVIDER_RETRIES,
   MAX_TURN_SECONDS_CEILING,
@@ -45,6 +47,17 @@ export type LaunchIntent = {
    */
   image: string;
   resources: ExecutionResources;
+  /**
+   * Which runtime the worker is launched in. Absent on a launch reserved
+   * before it was kept, which runs in the standard one: `launchRuntimeOf`.
+   */
+  runtime?: WorkerRuntime;
+  /**
+   * The launch was reserved for a person's work (`launchForPerson`), not
+   * for background work. A backend that ranks its resources puts a person's
+   * ahead; absent counts as a person's.
+   */
+  forPerson?: boolean;
   /**
    * How long the worker waits for input before it ends, as the pass that
    * builds it read it. Not stored with the launch, so a changed value never
@@ -308,13 +321,27 @@ export type NetworkReconcileResult = {
  * What a launch was reserved to run, as one value a label can carry and a
  * row can recompute. Versioned so a change to what goes in never makes an
  * old label look like a new one: v1 is a launch reserved before the worker
- * limits were pinned, and its label still matches its row.
+ * limits were pinned, and its label still matches its row. v3 is a launch
+ * reserved with the runtime it runs in; one without it keeps its v1 or v2.
  */
 export function launchSpecFingerprint(
   image: string,
   resources: ExecutionResources,
+  runtime?: WorkerRuntime,
 ): string {
   const { workerLimits } = resources;
+  if (runtime !== undefined) {
+    return digestOf([
+      "launch-spec/v3",
+      image,
+      resources.cpus,
+      resources.memoryBytes,
+      resources.pidsLimit,
+      workerLimits?.maxTurnSeconds ?? null,
+      workerLimits?.providerMaxRetries ?? null,
+      runtime,
+    ]);
+  }
   const shape: unknown[] =
     workerLimits === undefined
       ? ["launch-spec/v1", image]
@@ -323,7 +350,18 @@ export function launchSpecFingerprint(
   if (workerLimits !== undefined) {
     shape.push(workerLimits.maxTurnSeconds, workerLimits.providerMaxRetries);
   }
+  return digestOf(shape);
+}
+
+function digestOf(shape: readonly unknown[]): string {
   return createHash("sha256").update(JSON.stringify(shape)).digest("hex");
+}
+
+/** The runtime a launch runs in; one reserved before it was kept ran standard. */
+export function launchRuntimeOf(intent: {
+  runtime?: WorkerRuntime | null;
+}): WorkerRuntime {
+  return intent.runtime ?? "standard";
 }
 
 /**
@@ -466,6 +504,72 @@ export class LaunchSpecMismatchError extends Error {
     );
     this.name = "LaunchSpecMismatchError";
   }
+}
+
+/**
+ * The launch asks for the highest runtime and the installation names none.
+ * Nothing is built: a launch is never run in a weaker fence than it asked
+ * for. It fails as any launch that cannot be built does.
+ */
+export class HighestRuntimeUnavailableError extends AppError {
+  readonly reason = "highest_unavailable" as const;
+
+  constructor(ref: ExecutionRef) {
+    super(
+      "unavailable",
+      `Execution ${ref.executionId} generation ${ref.generation} asks for the highest runtime and this installation has none (highest_unavailable)`,
+    );
+  }
+}
+
+/**
+ * Refuses a launch at the highest runtime when `installed` has none: nothing
+ * is built, and a launch is never run in a weaker fence than it asks for.
+ * Compose installs have no runtime to choose, so only `highest` is refused
+ * there. The scheduler plans a standard agent on `default` for them; a launch
+ * that carries `standard` anyway (a row from before plans) runs in the
+ * daemon's own runtime as well.
+ */
+export function assertRuntimeInstalled(
+  intent: Pick<LaunchIntent, "executionId" | "generation" | "runtime">,
+  installed: { readonly highest: boolean },
+): void {
+  if (launchRuntimeOf(intent) === "highest" && !installed.highest) {
+    throw new HighestRuntimeUnavailableError(intent);
+  }
+}
+
+/** Which levels above `reduced` an installation prepared a runtime for. */
+export type InstalledIsolation = {
+  readonly standard: boolean;
+  readonly highest: boolean;
+  /** The RuntimeClass of each runtime prepared, for the launch record. */
+  readonly runtimeClassNames?: {
+    readonly standard?: string;
+    readonly highest?: string;
+  };
+};
+
+/**
+ * Which runtimes the installation prepared, read without building a backend.
+ * It says only what was prepared: the two RuntimeClass names, whichever
+ * backend runs the workers. A name left unset is a runtime not prepared, so
+ * Compose, whose workers run in the Docker daemon's own runtime, prepared
+ * neither.
+ */
+export function installedIsolation(
+  environment: Readonly<Record<string, string | undefined>>,
+): InstalledIsolation {
+  const standard = environment.EXECUTION_K8S_WORKER_RUNTIME_CLASS?.trim();
+  const highest = environment.EXECUTION_K8S_WORKER_VM_RUNTIME_CLASS?.trim();
+  return {
+    standard: Boolean(standard),
+    highest: Boolean(highest),
+    runtimeClassNames: {
+      ...(standard ? { standard } : {}),
+      ...(highest ? { highest } : {}),
+    },
+  };
 }
 
 /**

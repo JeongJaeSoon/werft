@@ -31,6 +31,7 @@ scrape ごとに DB を読んで集計します。scrape 間隔を短くする�
 | 名前 | 型 | label | 意味 |
 |---|---|---|---|
 | `werft_sessions` | gauge | `state`、`status`、`admission` | セッション数。`state` は下の状態表で決まります。`status` は API が示す状態（`needs_input` を含む）、`admission` は `sessions.admission_state` です |
+| `werft_sessions_open` | gauge | `agent`、`holding` | 閉じていないセッション（`admission` が `stopping`・`stopped`・`closing`・`closed` ではないもの）の数を、エージェントの slug と保持しているもの別に数えます。セッションは次の順で最初に当てはまる値ひとつにだけ入ります。`seat`（launch が worker の枠を保持）、`paused`（`admission` が `pausing`・`paused`）、`checkpoint`（タスクの時間ルールが休止させたもの。保存点が作業を覆えば volume を回収できます）、`volume`（それ以外: worker なしで作業領域の volume を保持）。四つの値の合計が開いているセッション数です。開いているセッションがあるエージェントだけが出ます。`agent="_none"` はエージェントのないセッション、`agent="_unknown"` はエージェントを読み戻せないセッションです。チームのラベルはありません。scrape のたびに開いているセッションをすべて一度読みます |
 | `werft_sessions_by_worker_image` | gauge | `image` | `ended` ではないセッション数を、最後の launch が選んだ worker イメージ別に数えます。launch したことのないセッションは数えません。series がないイメージは、そのイメージで最後に launch したセッションがもう残っていないことを示します |
 | `werft_turns_total` | counter | `status` | `completed`・`failed`・`interrupted`・`cancelled` で終了した turn 数 |
 | `werft_turn_duration_seconds` | histogram | `status`、`le` | 上記 turn のうち開始したものの開始から終了までの時間。bucket は 1、5、15、30、60、120、300、600、1800、3600 秒 |
@@ -49,17 +50,22 @@ scrape ごとに DB を読んで集計します。scrape 間隔を短くする�
 | `werft_launch_queue_sessions` | gauge | なし | worker launch を待つセッション数 |
 | `werft_launch_queue_oldest_wait_seconds` | gauge | なし | launch キューで最も長く待つセッションの待ち時間。空なら 0 |
 | `werft_scheduler_pass_duration_seconds` | histogram | `le` | scheduler pass 一回の長さ。bucket は 0.1、0.25、0.5、1、2.5、5、10、20、30、60、180 秒 |
-| `werft_scheduler_passes_total` | counter | `outcome` | scheduler pass の数。`completed`、`more`（時間で起動を打ち切り、列を残した） |
+| `werft_scheduler_passes_total` | counter | `outcome` | scheduler pass の数。`completed`、`more`（時間で起動を打ち切り、列を残した）、`failed`（いずれかの段階が失敗し、pass が 0 以外のコードで終わった。`more` より優先） |
 | `werft_scheduler_pass_launches_total` | counter | なし | pass が起動した worker の数 |
 | `werft_scheduler_pass_reconciled_total` | counter | なし | pass が provider と突き合わせた実行の数の合計 |
 | `werft_scheduler_pass_idle_stops_total` | counter | なし | 待つセッションに場所を渡すため、pass が停止を求めた空き worker の数 |
 | `werft_scheduler_pass_workspaces_scanned_total` | counter | なし | pass が回収のために一覧した作業領域 volume の数の合計。古さに関係なく一覧に入ったものをすべて数えます |
-| `werft_scheduler_pass_phase_seconds_total` | counter | `phase` | pass が段階ごとに使った秒数。`reconcile`（実行の突き合わせ、持ち主のない資源、ネットワーク）、`make_room`（空き worker の停止、park の前倒し、譲り依頼）、`fill`（起動）、`workspaces`（volume の回収） |
+| `werft_scheduler_pass_phase_seconds_total` | counter | `phase` | pass が段階ごとに使った秒数。`reconcile`（実行の突き合わせ、持ち主のない資源、ネットワーク）、`make_room`（空き worker の停止、park の前倒し、席の引き渡し依頼、譲り依頼）、`fill`（起動）、`workspaces`（volume の回収） |
 | `werft_scheduler_last_pass_end_timestamp_seconds` | gauge | なし | 最後の pass が終わった時刻。DB の時計の Unix 秒 |
+| `werft_worker_startups_total` | counter | `start_kind` | エンジンの最初の応答まで進んだ worker の起動数を、作業フォルダの見つけ方別に。`restore`（チェックポイントから復元）、`clone`（新しく取得）、`reuse`（volume の checkout をそのまま使用）、`recreate`（このセッションの壊れた checkout を取り直し）、`init`（リポジトリのないセッションの空の git）、`keep`（そのセッション自身の git） |
+| `werft_worker_startup_duration_seconds` | histogram | `phase`、`start_kind`、`le` | 上の起動の段階別の時間。`launch`（スロット確保から worker の claim まで、DB の時計）、`workspace`（作業フォルダの準備から復元と追加リポジトリまで）、`engine`（そこからエンジンの最初の応答まで）。bucket 0.5、1、2.5、5、10、20、30、60、120、300 秒 |
 | `werft_sessions_waiting_for_capacity` | gauge | なし | worker Pod は起動したが入れる node がなく、開始を待っているセッション数。Kubernetes が Pod を `Unschedulable` とした場合です。Docker では、daemon が `EXECUTION_NETWORK_LIMIT` 個の worker ネットワークを抱えていて worker を作れないセッションも含みます |
+| `werft_seat_handover_requested_total` | counter | なし | スロットがすべて埋まっているとき、待っている人にスロットを渡すためにバックグラウンド作業を止めるよう伝えた idle worker の数。launch ごとに 1 回数えます。この値から `werft_seat_handover_duration_seconds_count` を引くと、伝えられてもスロットを保持した worker（checkpoint の保存失敗、または止めない設定で起動した worker）と、まだ停止中の worker の数になります。スロットを保持した worker は、それぞれログに `worker.handover.kept` を 1 行残します（`metric: seat_handover_kept_total`、`reason` は `capture_failed` か `not_stopped`、保存が拒否された理由は `capture_refused`） |
+| `werft_seat_handover_duration_seconds` | histogram | `le` | 上記 worker のうちスロットを手放したものについて、scheduler の要求からスロットが戻るまでの時間。bucket は 5、15、30、60、120、300 秒 |
+| `werft_seat_handover_late_total` | counter | なし | スロットを手放した上記 worker のうち、伝えられてから 120 秒を過ぎてスロットが戻った数。scheduler は 120 秒を過ぎるとそのスロットを戻ってくるものとして数えず、同じ人のために次の worker に求めます |
 | `werft_held_replies_unanswered` | gauge | なし | 作業の判断を待っていた Slack の返信のうち、M1 が割り込むと判断したのに、10 分たっても依頼されていないターンもセッションのターンも答えていない投稿の数。0 でなければ slack ロールのログの `Slack reply M1 spoke to is left unanswered` を見ます。リンクが先に閉じて閉じたスレッドの道に進んだ投稿はログになく、この値にだけあります |
 | `werft_input_queue_oldest_age_seconds` | gauge | なし | worker が未取得の入力のうち最も古いものの経過時間。空なら 0 |
-| `werft_egress_denials_last_10m` | gauge | なし | 直近 10 分に記録されたブロック先の数。すべてのセッションの合計です。egress proxy がセッションのエンジンに対してブロックした宛先を turn・host・port ごとに一度記録し、実行の試行一つにつき 50 件まで記録します |
+| `werft_egress_denials_last_10m` | gauge | なし | 直近 10 分に初めて記録された拒否の数。すべてのセッションの合計です。egress proxy がセッションのエンジンに対して拒否したリクエストを turn・host・port・メソッド・理由ごとに 1 行で記録し、同じ拒否が繰り返されても行は増えず、その行の回数だけが増えます |
 | `werft_egress_denials_top_session_last_10m` | gauge | なし | 上の数のうち、一つのセッションが記録した最大の数。どのセッションかはメトリクスにはなく、ブロック先の記録から探します（下の「ブロックされた接続と拒否」） |
 | `werft_tool_denials_last_10m` | gauge | `basis` | 直近 10 分に拒否されたツール呼び出しの数を、ツール監査記録の根拠別に数えます。`not_permitted`（エージェントのツールポリシー）、`hook_deny`（hook が拒否）、`approval_denied`（人が拒否）、`approval_expired`（応答なしで期限切れ）、`approval_cancelled`（リクエスト取り消し）。五つの値が常に出て、なければ 0 です |
 | `werft_conversation_turns_waiting` | gauge | `class` | 会話 runtime がまだ受け取っていない会話ターンの数を優先順位の等級別に。`called`（人がエージェントを呼んだ投稿: メンション、DM、Web の入力）、`engaged`（エージェントが加わったスレッドへの返信）、`overheard`（誰も呼んでいないチャンネルの投稿）、`scheduled`（routine の回。サーバーが自ら実行し、待つ人はいない）。四つの等級が常に出ます |
@@ -130,11 +136,12 @@ scrape ごとに DB を読んで集計します。scrape 間隔を短くする�
 - **入力キュー**：`queue_messages` のうち、どの worker も取得しておらず、可視時刻を過ぎた入力です。compose の `werft.queue.oldest_age_seconds` と同じ意味です。
 - **空き待ち**：worker Pod の `PodScheduled` 条件が `Unschedulable` であることを scheduler が最初に見た時点から測ります。待つ間、scheduler はその Pod を作り直したり置き換えたりせず、待っていた入力を失敗させることもありません。launch の失敗としては数えないため `recovery_required` にはなりません。15 分たつと scheduler はその Pod を下ろし、実行枠を列に返します。セッションはすでに待っていたセッションの後ろに並び直し、新しい Pod でもう一度試します。この launch は gauge から外れます。枠を返してから 15 分の間は、列に並ぶほかのセッションが短い作業でも長い作業でも先に枠を受け取り、このセッションはほかのセッションがすべて受け取って残った空き枠を受け取ります。scheduler のログには、待ち始めたときに `Execution waiting for capacity; no node has room`（warn）が、Kubernetes が示す理由が変わったときに `Execution still waiting for capacity`（warn）が、枠を返したときに `Execution waited long for a node with room; its slot goes back to the line`（warn）が残ります。終わらない待ちは `werft_sessions_waiting_for_capacity` の短い窓の最大値で知らせます。Kubernetes が示す理由（Pod イベント `FailedScheduling` と同じ文）は `fields.unschedulable_reason` にあります。
 - **scheduler pass**：pass ロックを取って回った pass だけが、終わるときに DB の一行に足します。ロックを取れずに飛ばした pass、DB が止まっている間の pass、180 秒で打ち切られた pass は書かれません。そのときは `time() - werft_scheduler_last_pass_end_timestamp_seconds` が伸びます。10 秒を超えた pass の数は `_count` から `_bucket{le="10"}` を引いた値で、その pass は scheduler のログに `Scheduling pass ran long`（warn）を一行残します。すべての pass の `Scheduling pass completed` に `duration_ms` と `phase_ms` があります。まだどの pass も書いていなければ（古い scheduler を含む）、これらのメトリクスは 0 ではなく series がありません。
+- **worker の起動**：worker はエンジンが最初に応答したあと、起動を一度だけ api に伝え、api が起動の種類ごとに DB の一行に足します。起動に失敗した worker（作業フォルダを拒否した場合など）は数えません。報告された起動がない種類には series がありません（古い worker や古い api を含む）。`workspace` と `engine` は worker が測った時間で、`launch` は DB が記録した二つの時刻の差です。そのため launch の行が残っていない起動や、時刻が逆になっている起動は `launch` からだけ外れます。`phase="launch"` の `_count` が `werft_worker_startups_total` より小さくなることがあります。復元が遅いかどうかは `start_kind="restore"`、`phase="workspace"` の分位数で見ます。
 
 <a id="막힌-연결과-거절" />
 ### ブロックされた接続と拒否
 
-- これらのメトリクスは counter ではなく、直近 10 分の窓の gauge です。ブロック先（`egress_denials`）とツール監査記録（`tool_call_audits`）は監査の保存期間を過ぎると削除されるため、全体の数を counter にすると値が減り、コレクターが reset として読みます。窓はコードで固定されています。
+- これらのメトリクスは counter ではなく、直近 10 分の窓の gauge です。窓はコードで固定されています。
 - ブロック先の一行は接続一回ではありません。同じ turn で同じ host・port が再びブロックされても一度だけ記録し、実行の試行一つにつき 50 行で止まります。
 - セッション id はラベルではありません。アラートが出たら、セッションはブロック先の記録と監査記録から探します。セッションごとのブロック先、ワークスペース・エージェントごとの集計（[ネットワークアクセス](/agents/network-access)の API とコンソールのタブ）、`tool_call_audits` の `decision = 'deny'` の行、そして proxy のブロック報告を記録した api ログ `Egress denial reported` です。このログに `session_id` があるのは記録された報告だけです。
 - 自動で切断したり隔離したりする動作はありません。止めるかどうかは人が決めます。
@@ -152,7 +159,7 @@ chart はアラートルールを含みません。Prometheus ルールの例は
 ## label の規則
 
 - セッション id、turn id、利用者 id、API key id、エージェント id、attempt id は label にしません。エージェント別費用は `GET /v1/usage/*` で確認します。
-- `state`・`status`・`admission`・`outcome`・`priced_by`・`kind`・`phase`・`le`・`grade`・`basis` には定義済みの値だけが出ます。
+- `state`・`status`・`admission`・`outcome`・`priced_by`・`kind`・`phase`・`le`・`grade`・`basis`・`start_kind` には定義済みの値だけが出ます。
 - `agent` はエージェントの slug です。エージェント id は使いません。slug は一つのワークスペースの中でだけ一意なので、ワークスペースが複数あるインストールでは別のワークスペースの同じ slug が一つの series にまとまります。削除したエージェントの slug を新しいエージェントが使うと、同じ series として続きます。`_none` と `_unknown` は slug になれない値です（slug は英小文字か数字で始まります）。値の数は同じ時点で列に呼び出しが並んでいるエージェントの数と同じです。
 - `code` には `200`・`400`・`401`・`408`・`413`・`429`・`500`・`503`・`other` だけが出ます。それ以外の status は `other` として数えます。`werft_egress_authorizer_refusals_total` の `code` は `401`・`409` だけで、ほかの status は数えません。
 - `image` はインストール設定の worker イメージ参照です。値の数は、まだセッションが残っているイメージの数に収まります。

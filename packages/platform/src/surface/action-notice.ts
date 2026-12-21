@@ -3,24 +3,10 @@ import {
   type UserLocale,
   type WorkflowsPushReason,
 } from "@werft-ai/contracts";
-
-/**
- * What an `action_notice` row tells the thread. One row per result, keyed
- * `action:<push request id>:<result>`, so a result is told at most once. A
- * push that ends before it became a request (`push_cancelled`) has no push
- * request id and is keyed by its intent instead (`intentNoticeDedupeKey`).
- */
-export const ACTION_NOTICE_RESULTS = [
-  "pushed",
-  "push_failed",
-  "opened",
-  "pr_updated",
-  "pr_failed",
-  "pr_closed",
-  "pr_uncertain",
-  "push_cancelled",
-] as const;
-export type ActionNoticeResult = (typeof ACTION_NOTICE_RESULTS)[number];
+import type {
+  ActionNotice,
+  ActionNoticeResult,
+} from "../ports/action-notice.ts";
 
 export function actionNoticeDedupeKey(
   pushRequestId: string,
@@ -33,24 +19,6 @@ export function actionNoticeDedupeKey(
 export function intentNoticeDedupeKey(pushIntentId: string): string {
   return `intent:${pushIntentId}:ended`;
 }
-
-/**
- * The facts a notice states. Only platform-made values go in: ids, branch
- * names, numbers, and the public codes of a refusal or a stage error. No
- * text an agent or a forge wrote reaches a notice.
- */
-export type ActionNotice = {
-  result: ActionNoticeResult;
-  /** `owner/name` from the catalog; the catalog id when it has none. */
-  repository: string;
-  branch: string;
-  /** Absent for a push that ended before a commit was pinned to a request. */
-  commit?: string;
-  number?: number;
-  url?: string;
-  /** A refusal or stage error code. */
-  reason?: string;
-};
 
 type Copy = Record<ActionNoticeResult, (notice: ActionNotice) => string>;
 
@@ -92,9 +60,9 @@ const PUSH_WHY: Record<UserLocale, Record<ExplainedPushReason, string>> = {
     workflows_off:
       "workflowファイルをpushするには、Werftで「ワークフローファイルの変更と CI 結果の確認」をオンにする必要があります。ワークスペース管理者に、エージェントのGitHub設定でオンにするよう依頼してください。",
     workflows_ceiling_off:
-      "workflowファイルをpushするには、ワークスペースのGitHub上限で「ワークフローファイルの変更と CI 結果の確認」をオンにする必要があります。この上限を変えられるのはワークスペースのアドミンだけなので、依頼してください。",
+      "workflowファイルをpushするには、ワークスペースのGitHub上限で「ワークフローファイルの変更と CI 結果の確認」をオンにする必要があります。この上限を変えられるのはワークスペースの管理者だけなので、依頼してください。",
     workflows_both_off:
-      "workflowファイルをpushするには、ワークスペースのGitHub上限とエージェントのGitHub設定の両方で「ワークフローファイルの変更と CI 結果の確認」をオンにする必要があります。ワークスペースのアドミンに、まず上限をオンにするよう依頼してください。",
+      "workflowファイルをpushするには、ワークスペースのGitHub上限とエージェントのGitHub設定の両方で「ワークフローファイルの変更と CI 結果の確認」をオンにする必要があります。ワークスペースの管理者に、まず上限をオンにするよう依頼してください。",
     workflows_permission_missing:
       "workflowファイルをpushするには、GitHub AppにWorkflows権限が必要です。ワークスペース管理者に依頼してください。",
     workflows_refused:

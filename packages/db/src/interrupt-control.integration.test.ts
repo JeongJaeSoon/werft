@@ -6,22 +6,15 @@ import {
   setSystemTime,
   test,
 } from "bun:test";
-import type {
-  CheckpointRef,
-  FinalizeRequest,
-  WorkerScope,
-} from "@werft-ai/contracts";
+import type { CheckpointRef, FinalizeRequest } from "@werft-ai/contracts";
 import { MemoryLogSink, StructuredLogger } from "@werft-ai/observability";
 import {
   createAuthorizationPolicy,
   createInterruptService,
   createPendingRequestService,
-  createWorkerGateway,
-  type SessionCatalog,
   SessionServiceError,
   type WorkerGateway,
   WorkerGatewayError,
-  type WorkerPrincipal,
 } from "@werft-ai/platform";
 import { testCaller } from "@werft-ai/testkit/callers";
 import {
@@ -34,7 +27,9 @@ import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
 import {
   createPostgresPendingRequests,
+  createSessionUnitOfWorkWithoutSurface as createPostgresSessionUnitOfWork,
   createPostgresTurnInterrupts,
+  createPostgresWorkerPendingStore,
   createPostgresWorkerUnitOfWork,
 } from "./index.ts";
 import * as schema from "./schema.ts";
@@ -44,43 +39,26 @@ import {
   receipts,
   sessions,
   turns,
-  unassignedSessions,
 } from "./schema.ts";
 import { reconcileOverdueInterrupts } from "./sessions/lease-reconcile.ts";
-import { createPostgresWorkerPendingStore } from "./sessions/pending-control.ts";
-import { createPostgresSessionUnitOfWork } from "./sessions/postgres-unit-of-work.ts";
 import { expireOverdueInterrupts } from "./sessions/turn-interrupts.ts";
-import { confirmExecutionGone, launchSession } from "./testing/launches.ts";
+import {
+  testWorkerGateway,
+  type TestWorker as Worker,
+} from "./testing/gateway.ts";
+import { confirmExecutionGone } from "./testing/launches.ts";
 import { waitsOn } from "./testing/lock-wait.ts";
 import {
+  claimLaunch,
+  moveToPartition,
+  queuedSession,
+} from "./testing/sessions.ts";
+import {
   fixtureRelease,
-  TEST_MODEL,
-  testSessionCatalog,
+  sampleAppSessionCatalog,
 } from "./testing/spec-pins.ts";
 
 const integration = testDatabaseUrl() ? describe : describe.skip;
-
-const bootstrap: WorkerPrincipal = { kind: "bootstrap" };
-
-const catalog: SessionCatalog = testSessionCatalog({
-  provider: {
-    kind: "litellm",
-    endpoint: "https://litellm.invalid",
-    auth: {
-      kind: "api_key",
-      value: "catalog-provider-key",
-      ref: { stored: "connection:test-connection" },
-    },
-  },
-  models: ["claude-sonnet-5"],
-  repositories: {
-    "sample-app": {
-      url: "https://example.invalid/app.git",
-      branch: "main",
-      auth: { kind: "github_app", registered: true },
-    },
-  },
-});
 
 integration("turn interrupts on PostgreSQL", () => {
   let database: TempDatabase;
@@ -95,22 +73,11 @@ integration("turn interrupts on PostgreSQL", () => {
     database = await createTempDatabase({ prefix: "interrupt_it" });
     pool = new Pool({ connectionString: database.url, max: 16 });
     db = drizzle(pool, { schema });
-    gateway = createWorkerGateway({
+    gateway = testWorkerGateway(db, sampleAppSessionCatalog(), {
       work: createPostgresWorkerUnitOfWork(db, {
         logger: new StructuredLogger({ sinks: [resultSink] }),
       }),
-      catalog,
-      checkpoints: {
-        async verify() {
-          return { status: "verified" };
-        },
-      },
       pending: createPostgresWorkerPendingStore(db),
-      options: {
-        sessionBudget: { costUsd: 1_000, tokens: null },
-        leaseTtlMs: 60_000,
-        sleep: async () => {},
-      },
     });
     interrupts = createInterruptService({
       authorization: createAuthorizationPolicy(),
@@ -127,43 +94,8 @@ integration("turn interrupts on PostgreSQL", () => {
     await database.drop();
   }, 60_000);
 
-  type Worker = {
-    principal: WorkerPrincipal;
-    token: string;
-    scope: WorkerScope;
-    executionId: string;
-  };
-
-  async function claim(sessionId: string): Promise<Worker> {
-    const { executionId, generation, nonce } = await launchSession(db, {
-      sessionId,
-    });
-    const claimed = await gateway.bootstrapClaim(bootstrap, {
-      execution_id: executionId,
-      execution_generation: generation,
-      credential: { kind: "launch_nonce", nonce },
-    });
-    return {
-      executionId,
-      token: claimed.session_credential,
-      principal: {
-        kind: "session",
-        attemptId: claimed.attempt_id,
-        sessionId: claimed.session_id,
-        leaseEpoch: claimed.lease_epoch,
-        executionGeneration: claimed.execution_generation,
-        authRevision: claimed.auth_revision,
-      },
-      scope: {
-        session_id: claimed.session_id,
-        turn_id: null,
-        attempt_id: claimed.attempt_id,
-        lease_epoch: claimed.lease_epoch,
-        execution_generation: claimed.execution_generation,
-        auth_revision: claimed.auth_revision,
-      },
-    };
-  }
+  const claim = async (sessionId: string): Promise<Worker> =>
+    (await claimLaunch(db, gateway, sessionId)).worker;
 
   async function next(worker: Worker) {
     const delivered = await gateway.nextInput(worker.principal, worker.scope);
@@ -175,22 +107,10 @@ integration("turn interrupts on PostgreSQL", () => {
     const partition = `interrupt-${crypto.randomUUID()}`;
     const owner = testCaller(crypto.randomUUID());
     const inputs = createPostgresSessionUnitOfWork(db);
-    const accepted = await inputs.acceptInputAtomic({
-      limits: { storageLimitBytes: 1e15 },
+    const sessionId = await queuedSession(db, {
       principal: owner,
-      idempotencyKey: crypto.randomUUID(),
-      payloadHash: crypto.randomUUID(),
       agentReleaseId: await fixtureRelease(db),
-      model: TEST_MODEL,
-      repository: {
-        id: "sample-app",
-        url: "https://example.invalid/app.git",
-        branch: "main",
-      },
-      message: "first input",
     });
-    if (accepted.outcome !== "accepted") throw new Error(accepted.outcome);
-    const sessionId = accepted.response.session_id;
     for (let index = 0; index < queued; index += 1) {
       const appended = await inputs.appendInputAtomic({
         limits: { storageLimitBytes: 1e15 },
@@ -202,14 +122,7 @@ integration("turn interrupts on PostgreSQL", () => {
       });
       if (appended.outcome !== "accepted") throw new Error(appended.outcome);
     }
-    await db
-      .update(sessions)
-      .set({ partition })
-      .where(eq(sessions.id, sessionId));
-    await db
-      .update(unassignedSessions)
-      .set({ partition })
-      .where(eq(unassignedSessions.sessionId, sessionId));
+    await moveToPartition(db, sessionId, partition);
     const worker = await claim(sessionId);
     expect(await next(worker)).toBe("1");
     return { owner, sessionId, worker };

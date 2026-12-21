@@ -86,6 +86,11 @@ export class OwedCapture {
   private drainCapturing = false;
   /** The background_tasks_stopped notice went out for this attempt. */
   private backgroundStopAnnounced = false;
+  /**
+   * Commands a stop named before a drain cut it short, in the order they were
+   * named; the one notice the drain's pass sends carries them too.
+   */
+  private cutShortCommands: string[] = [];
   /** The last capture was given up for an answer the engine began during it. */
   private captureCutInto = false;
   /**
@@ -470,6 +475,7 @@ export class OwedCapture {
       return;
     }
     owed.failures += 1;
+    owed.refused = refusal.reason;
     if (mode !== "hold") {
       owed.mode = mode;
       return;
@@ -604,6 +610,7 @@ export class OwedCapture {
         (overMs !== null && overMs < config.idleBackgroundGraceMs) ||
         config.afterIdleGrace === "wait"
       ) {
+        if (overMs === null) this.handoverKept("not_stopped");
         if (!this.idleGraceLogged) {
           this.idleGraceLogged = true;
           this.deps.logger.info("worker.idle.background_grace", {
@@ -640,7 +647,27 @@ export class OwedCapture {
       metric: "idle_stop_blocked_total",
       value: 1,
     });
+    if (overMs === null) this.handoverKept("capture_failed", owed);
     return "uncovered";
+  }
+
+  /**
+   * Counts a seat handover this worker kept its slot through: it is set to
+   * stop its background work for no one, or the capture after the stop
+   * failed, for the reason the last capture gave when it gave one.
+   */
+  private handoverKept(
+    reason: "capture_failed" | "not_stopped",
+    owed?: OwedCheckpoint,
+  ): void {
+    this.deps.logger.info("worker.handover.kept", {
+      reason,
+      ...(owed === undefined
+        ? {}
+        : { turn_id: owed.turnId, capture_refused: owed.refused ?? null }),
+      metric: "seat_handover_kept_total",
+      value: 1,
+    });
   }
 
   /**
@@ -712,9 +739,16 @@ export class OwedCapture {
     });
     // A stop that cut this short leaves the work to the drain's own pass,
     // which announces it; an attempt announces it once.
-    if (this.halted) return;
+    if (this.halted) {
+      this.cutShortCommands = [
+        ...new Set([...this.cutShortCommands, ...commands]),
+      ];
+      return;
+    }
     if (below.length > 0 && !this.backgroundStopAnnounced) {
       this.backgroundStopAnnounced = true;
+      const named = [...new Set([...this.cutShortCommands, ...commands])];
+      this.cutShortCommands = [];
       this.deps.publisher?.publish(
         [
           {
@@ -723,7 +757,7 @@ export class OwedCapture {
             data: {
               type: "system",
               subtype: BACKGROUND_TASKS_STOPPED_SUBTYPE,
-              commands,
+              commands: named,
               ...(reason === undefined ? {} : { reason }),
             },
           },

@@ -3,9 +3,10 @@ import {
   AUDIT_RETENTION_MIN_DAYS,
   type AuditEvent,
   GITHUB_MCP_SERVER,
+  type ReceiptOperation,
 } from "@werft-ai/contracts";
 import type { AuditLogFilter, AuditLogReader } from "@werft-ai/platform";
-import { and, desc, eq, type SQL, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, type SQL, sql } from "drizzle-orm";
 import type { PgColumn } from "drizzle-orm/pg-core";
 import {
   type AuditCursor,
@@ -14,7 +15,15 @@ import {
   rethrowCursorCastError,
 } from "../cursors.ts";
 import type { Database } from "../queries.ts";
-import { authzDecisions, receipts, workspaces } from "../schema.ts";
+import {
+  agentReleases,
+  authzDecisionRepeats,
+  authzDecisions,
+  receipts,
+  routines,
+  sessions,
+  workspaces,
+} from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
 
 // UTC with every microsecond: the cursor compares what Postgres stores, and
@@ -23,8 +32,8 @@ function atText(column: PgColumn): SQL<string> {
   return sql<string>`to_char(${column} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`;
 }
 
-// The same window expireByAuditRetention deletes outside of, so a listed row
-// is one the reconciler keeps.
+// Rows older than the workspace's retention stay in the table; this window is
+// what the list shows of them.
 async function retentionStart(db: Database, ownerId: string): Promise<string> {
   const rows = rowsOf<{ start: string }>(
     await db.execute(sql`
@@ -110,9 +119,53 @@ const notPairedGitHubStart = sql`NOT (
   )
 )`;
 
+// What a session's agent did, whose result names that agent as `agent_id`
+// (receipt-agent-refs.ts). On a session nobody created they carry no actor
+// at all. Elsewhere `agent_id` is the agent a command was about.
+const SESSION_AGENT_OPERATIONS = [
+  "call_mcp",
+  "fetch_github_package",
+  "fetch_package",
+  "mint_github_token",
+  "dispatch_workflow",
+  "rerun_workflow",
+  "review_pull_request",
+  "merge_pull_request",
+  "attach_repository",
+] as const satisfies readonly ReceiptOperation[];
+
+// A push names no agent: the platform pushes for a session, and the
+// session's release says whose it is. Cleanup keeps that column.
+const pushAgentId = sql<string | null>`(
+  SELECT ${agentReleases.agentId}::text
+  FROM ${sessions}
+  JOIN ${agentReleases} ON ${agentReleases.id} = ${sessions.agentReleaseId}
+  WHERE ${sessions.id} = (${receipts.targetRef} ->> 'session_id')::uuid
+    AND ${sessions.ownerId} = ${receipts.ownerId}
+)`;
+
+// A receipt's agent: its actor's, else the session's agent its result names
+// or, for a push, its session's.
+const receiptAgentId = sql<string | null>`coalesce(
+  ${receipts.actor} ->> 'agent_id',
+  CASE
+    WHEN ${inArray(receipts.operation, [...SESSION_AGENT_OPERATIONS])}
+      THEN ${receipts.result} ->> 'agent_id'
+    WHEN ${receipts.operation} = 'push' THEN ${pushAgentId}
+  END
+)`;
+
+// The routine a call's or a push request's receipt names (the turn that asked
+// was a routine run's), as the uuid it was written as.
+const routineIdOf = sql<string | null>`CASE
+  WHEN ${inArray(receipts.operation, ["call_mcp", "request_push"])}
+    AND ${receipts.result} ->> 'routine_id' ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+  THEN ${receipts.result} ->> 'routine_id' END`;
+
 // What a filter keeps of each table, so a count reads the rows a page lists.
 function matching(ownerId: string, filter: AuditLogFilter, start: string) {
   const userId = filter.actor_user_id?.toLowerCase();
+  const agentId = filter.agent_id?.toLowerCase();
   const window = (at: PgColumn) =>
     and(
       sql`${at} >= ${start}::timestamptz`,
@@ -127,12 +180,18 @@ function matching(ownerId: string, filter: AuditLogFilter, start: string) {
             eq(authzDecisions.ownerId, ownerId),
             window(authzDecisions.at),
             userId ? eq(authzDecisions.actorUserId, userId) : undefined,
+            agentId ? eq(authzDecisions.agentId, agentId) : undefined,
             filter.action
               ? eq(authzDecisions.action, filter.action)
               : undefined,
             filter.outcome
               ? eq(authzDecisions.outcome, filter.outcome)
               : undefined,
+            // As the partial index spells it, so the default list reads
+            // past the ordinary allows without visiting them.
+            filter.include_ordinary_allows === "true"
+              ? undefined
+              : sql`NOT ${authzDecisions.ordinaryAllow}`,
           ),
     receipts:
       filter.kind === "decision"
@@ -143,6 +202,7 @@ function matching(ownerId: string, filter: AuditLogFilter, start: string) {
             userId
               ? sql`${receipts.actor} ->> 'actor_user_id' = ${userId}`
               : undefined,
+            agentId ? sql`${receiptAgentId} = ${agentId}` : undefined,
             filter.action ? eq(receipts.operation, filter.action) : undefined,
             // Text, so an outcome that is no receipt status matches nothing
             // instead of failing the enum cast.
@@ -205,8 +265,16 @@ export function createPostgresAuditLogReader(db: Database): AuditLogReader {
                 surface: sql<
                   string | null
                 >`${authzDecisions.surface} ->> 'kind'`,
+                count: authzDecisionRepeats.count,
+                lastAt: atText(authzDecisionRepeats.lastAt),
               })
               .from(authzDecisions)
+              // The count of a read is kept beside its row, which takes no
+              // update; every other decision has none.
+              .leftJoin(
+                authzDecisionRepeats,
+                eq(authzDecisionRepeats.decisionId, authzDecisions.id),
+              )
               .where(
                 and(
                   where.decisions,
@@ -231,6 +299,21 @@ export function createPostgresAuditLogReader(db: Database): AuditLogReader {
                 at: atText(receipts.createdAt),
                 requestId: receipts.requestId,
                 actor: receipts.actor,
+                agentId: receiptAgentId,
+                mcpServer: sql<string | null>`CASE
+                  WHEN ${receipts.operation} = 'call_mcp'
+                  THEN ${receipts.result} ->> 'server_id' END`,
+                mcpTool: sql<string | null>`${receipts.result} ->> 'tool'`,
+                routineId: routineIdOf,
+                // Read now, so a renamed routine shows its new name; a routine
+                // that was deleted leaves the id alone.
+                routineName: sql<
+                  string | null
+                >`CASE WHEN ${routineIdOf} IS NOT NULL THEN (
+                  SELECT r.name FROM ${routines} r
+                  WHERE r.id = ${routineIdOf}::uuid
+                    AND r.deleted_at IS NULL
+                    AND r.workspace_id::text = ${receipts.ownerId}) END`,
                 operation: receipts.operation,
                 targetRef: receipts.targetRef,
                 status: receipts.status,
@@ -270,6 +353,10 @@ export function createPostgresAuditLogReader(db: Database): AuditLogReader {
             outcome: row.outcome,
             reason_code: row.reasonCode,
             surface: row.surface,
+            mcp: null,
+            ...(row.count !== null && {
+              counted: { count: row.count, last_at: row.lastAt },
+            }),
           }),
         ),
         ...receiptRows.map((row): AuditEvent => {
@@ -283,13 +370,20 @@ export function createPostgresAuditLogReader(db: Database): AuditLogReader {
               principal_kind: actor?.principal?.kind ?? null,
               principal_id: actor?.principal?.id ?? null,
               user_id: actor?.actor_user_id ?? null,
-              agent_id: actor?.agent_id ?? null,
+              agent_id: row.agentId,
             },
             action: row.operation,
             target: receiptTarget(row.targetRef as TargetRef),
             outcome: row.status,
             reason_code: row.reasonCode,
             surface: null,
+            mcp:
+              row.mcpServer === null
+                ? null
+                : { server: row.mcpServer, tool: row.mcpTool },
+            ...(row.routineId !== null && {
+              routine: { id: row.routineId, name: row.routineName },
+            }),
           };
         }),
       ].sort(newerFirst);

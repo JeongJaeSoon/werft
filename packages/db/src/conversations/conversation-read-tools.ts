@@ -38,6 +38,7 @@ import { threadLinkSession } from "../surface/index.ts";
 import { lockedTurnReadDeleted } from "./conversation-turns.ts";
 import { directSourceDeletedAt, servedTitle } from "./deleted-sources.ts";
 import { turnAnswerTexts } from "./input-texts.ts";
+import { recordIntroductionDrafts } from "./introduction-drafts.ts";
 import { leaseHeldUnder } from "./runtime-tokens.ts";
 import { dmTaskHere, standaloneTaskOf } from "./standalone-tasks.ts";
 import {
@@ -90,6 +91,7 @@ type AdmitRow = {
   slack_thread_ts: string | null;
   tool_calls: number;
   thread_reads: number;
+  introduction: boolean;
 };
 
 function toolTurnOf(
@@ -123,6 +125,7 @@ function toolTurnOf(
             ts: row.slack_thread_ts,
           }
         : null,
+    ...(row.introduction ? { introduction: true as const } : {}),
   };
 }
 
@@ -152,7 +155,9 @@ export function createPostgresConversationReadToolStore(
               c.kind, c.team_id, c.channel_id, c.person_user_id,
               ${channelKindOf(sql`c`)} AS channel_kind,
               tp.slack_team_id, tp.slack_channel_id, tp.slack_thread_ts,
-              p.tool_calls, p.thread_reads
+              p.tool_calls, p.thread_reads,
+              EXISTS (SELECT 1 FROM channel_introductions ci
+                WHERE ci.turn_id = t.id) AS introduction
             FROM conversation_turn_queue q
             JOIN conversation_turns t ON t.id = q.turn_id
             JOIN conversations c ON c.id = t.conversation_id
@@ -283,7 +288,8 @@ export function createPostgresConversationReadToolStore(
                     // A reply's answer, or the words a proposal is posted with.
                     decision.tool === "reply" ||
                     decision.tool === "propose_task" ||
-                    decision.tool === "propose_routine"
+                    decision.tool === "propose_routine" ||
+                    decision.tool === "introduce"
                       ? decision.body
                       : null
                   },
@@ -308,6 +314,10 @@ export function createPostgresConversationReadToolStore(
                 SET state = 'voided_by_delete', ended_at = clock_timestamp()
                 WHERE id = ${turnId}::uuid`,
           );
+          // An introduction's tasks are its own row's, beside its words.
+          if (state === "decided" && decision.tool === "introduce") {
+            await recordIntroductionDrafts(tx, turnId, decision.proposals);
+          }
           // The thread's answer, or its status set back, is the Slack role's.
           await wakeSlack(tx, "turn_ended");
           return { outcome: "recorded" as const, state };

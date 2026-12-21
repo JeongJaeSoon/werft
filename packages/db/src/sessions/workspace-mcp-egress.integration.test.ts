@@ -17,12 +17,13 @@ import {
 import { eq, inArray, sql } from "drizzle-orm";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
-import { createPostgresSurfaceBindingStore } from "../access-control/surface-bindings.ts";
 import {
   createPostgresSessionPlaceChannels,
+  createSessionUnitOfWorkWithoutSurface as createPostgresSessionUnitOfWork,
   createPostgresWorkerUnitOfWork,
   createPostgresWorkspaceMcpEgressStore,
 } from "../index.ts";
+import { createPostgresRoutineStore } from "../routines/routine-store.ts";
 import * as schema from "../schema.ts";
 import {
   agentReleases,
@@ -38,16 +39,18 @@ import {
   workspaceMcpServers,
   workspaces,
 } from "../schema.ts";
+import { createPostgresSurfaceBindingStore } from "../surface/surface-bindings.ts";
 import { fixtureAgent } from "../testing/fixture-agent.ts";
 import { fixtureTeam } from "../testing/fixture-team.ts";
 import { launchSession } from "../testing/launches.ts";
+import { routineInput } from "../testing/routines.ts";
 import {
   releaseSpecColumns,
   TEST_CONNECTION_ID,
   TEST_MODEL,
   testClaimCatalog,
 } from "../testing/spec-pins.ts";
-import { createPostgresSessionUnitOfWork } from "./postgres-unit-of-work.ts";
+import { lastWorkspaceMcpCalls } from "./recent-mcp-calls.ts";
 import { sessionWorkspaceMcpOf } from "./workspace-mcp-egress.ts";
 
 const integration = testDatabaseUrl() ? describe : describe.skip;
@@ -674,6 +677,112 @@ integration("workspace MCP servers in the claim and the egress", () => {
       });
     });
 
+    test("a server's own 401 or 403 is one failed call_mcp receipt, outside the turn's cap and the calls that order servers", async () => {
+      const { sessionId, workspaceId, agentId, releaseId, tracker } =
+        await setup();
+      const attemptId = randomUUID();
+      const serverRefusal = (status: 401 | 403) => ({
+        id: randomUUID(),
+        ownerId: workspaceId,
+        sessionId,
+        turnId: "1",
+        status: "failed" as const,
+        code: "CREDENTIAL_UNBOUND" as const,
+        message: "The MCP server did not accept the credential sent for it",
+        actor: null,
+        result: {
+          attempt_id: attemptId,
+          agent_id: agentId,
+          release_id: releaseId,
+          server_id: "tracker",
+          workspace_server_id: tracker,
+          connection_generation: 2,
+          method: "tools/call",
+          tool: "create",
+          upstream_status: status,
+          reason:
+            status === 401
+              ? ("mcp_server_unauthorized" as const)
+              : ("mcp_server_forbidden" as const),
+        },
+      });
+      const refused = [serverRefusal(401), serverRefusal(403)];
+      for (const record of [...refused, ...refused]) {
+        await store().recordRefusal(record);
+      }
+      const rows = await db
+        .select()
+        .from(receipts)
+        .where(
+          inArray(
+            receipts.id,
+            refused.map((record) => record.id),
+          ),
+        );
+      // jsonb keeps its keys in its own order, so the rows are put in order by
+      // the status they name, not by their text.
+      const statusOf = (entry: { result: unknown }) =>
+        (entry.result as { upstream_status: number }).upstream_status;
+      const byStatus = (a: { result: unknown }, b: { result: unknown }) =>
+        statusOf(a) - statusOf(b);
+      expect(
+        rows
+          .map((row) => ({
+            operation: row.operation,
+            status: row.status,
+            error: row.error,
+            result: row.result,
+          }))
+          .sort(byStatus),
+      ).toEqual(
+        refused
+          .map((record) => ({
+            operation: "call_mcp",
+            status: "failed" as const,
+            error: { code: "CREDENTIAL_UNBOUND", message: record.message },
+            result: record.result,
+          }))
+          .sort(byStatus),
+      );
+      // A cap of one in the same turn: the server's refusals take none of it.
+      const own = {
+        id: randomUUID(),
+        ownerId: workspaceId,
+        sessionId,
+        turnId: "1",
+        status: "failed" as const,
+        code: "FORBIDDEN" as const,
+        actor: null,
+        message: "The workspace does not allow this MCP tool",
+        result: {
+          attempt_id: attemptId,
+          agent_id: agentId,
+          release_id: releaseId,
+          server_id: "tracker",
+          reason: "tool_not_allowed" as const,
+          tool: "delete",
+        },
+      };
+      const cap = {
+        limit: 1,
+        summary: {
+          ...own,
+          id: randomUUID(),
+          message: "More MCP refusals in this turn",
+          result: { ...own.result, reason: "more_refusals" as const },
+        },
+      };
+      expect(await store().recordRefusal(own, cap)).toBe(own.id);
+      // Not a call the agent made of the server.
+      expect(
+        await lastWorkspaceMcpCalls(db, {
+          workspaceId,
+          agentId,
+          serverIds: [tracker],
+        }),
+      ).toEqual(new Map());
+    });
+
     test("past the turn's cap, each new refusal is named by one summary receipt; one written before keeps its own", async () => {
       const { sessionId, workspaceId, agentId, releaseId } = await setup();
       const base = {
@@ -911,11 +1020,106 @@ integration("workspace MCP servers in the claim and the egress", () => {
             ],
           );
         };
-        return { binding, link };
+        return { installationId, binding, link };
       }
       const told = { shared: false, at: new Date() };
       const placeOf = async (sessionId: string) =>
         (await stateOf(sessionId, "tracker"))?.place;
+
+      test("a routine's turn in a person's thread is recorded as the routine's installation, naming its run", async () => {
+        const { sessionId, workspaceId, agentId, releaseId, tracker } =
+          await setup();
+        const slack = await slackOf(workspaceId, agentId);
+        await slack.link(
+          sessionId,
+          releaseId,
+          await slack.binding("public_channel", "C1", told),
+          "C1",
+        );
+        const starter = randomUUID();
+        await db.insert(users).values({
+          id: starter,
+          email: `${starter}@example.invalid`,
+          displayName: "starter",
+        });
+        await db
+          .update(sessions)
+          .set({ createdByUserId: starter })
+          .where(eq(sessions.id, sessionId));
+        const routines = createPostgresRoutineStore(db);
+        const routine = await routines.create(
+          routineInput({
+            workspaceId,
+            agentId,
+            installationId: slack.installationId,
+            sessionId,
+          }),
+        );
+        const ran = await routines.claim(
+          () => ({
+            start: Date.now(),
+            skipped: null,
+            nextRunAt: Date.now() + 86_400_000,
+          }),
+          { routineId: routine.id },
+        );
+        if (ran?.run == null) throw new Error("no run");
+        await routines.attachRunSession(ran.run.id, {
+          sessionId,
+          sessionTokensAtStart: 0,
+          turnSequence: 1,
+          noticeTs: null,
+        });
+        const { attemptId } = await claim(sessionId);
+        await db
+          .update(turns)
+          .set({
+            status: "running",
+            attemptId,
+            startedAt: new Date(),
+            requesterKind: "routine",
+            requesterId: routine.id,
+          })
+          .where(eq(turns.sessionId, sessionId));
+        const read = await store().sessionState({
+          sessionId,
+          attemptId,
+          server: "tracker",
+        });
+        if (read === null) throw new Error("no state");
+        const id = randomUUID();
+        expect(
+          await store().recordCall({
+            id,
+            ownerId: workspaceId,
+            sessionId,
+            turnId: read.turnId,
+            actor: read.actor,
+            result: {
+              attempt_id: attemptId,
+              agent_id: agentId,
+              release_id: releaseId,
+              server_id: "tracker",
+              workspace_server_id: tracker,
+              connection_generation: 2,
+              tool: "search",
+              ...read.routine,
+            },
+          }),
+        ).toBe("recorded");
+        const [row] = await db
+          .select()
+          .from(receipts)
+          .where(eq(receipts.id, id));
+        expect(row).toMatchObject({
+          actor: {
+            principal: { kind: "installation", id: slack.installationId },
+            actor_user_id: null,
+            agent_id: agentId,
+          },
+          result: { routine_id: routine.id, routine_run_id: ran.run.id },
+        });
+      }, 60_000);
 
       test("a web or API session is internal; a linked thread takes its channel's last word from Slack", async () => {
         const { sessionId, workspaceId, agentId, releaseId } = await setup();

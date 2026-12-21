@@ -57,6 +57,12 @@ export type RuntimeStartConfig = RuntimeMode & {
    * claim at every start, so never part of a checkpoint's fingerprint.
    */
   egressReportToken?: string;
+  /**
+   * Where the claim's inspected-HTTPS authorities were written: `authorities`
+   * alone, and `bundle` with the system roots before them. Read from the
+   * claim at every start, so never part of a checkpoint's fingerprint.
+   */
+  egressTrust?: { authorities: string; bundle: string };
   home: string;
   /**
    * The most this run may spend, in USD, as the engine estimates it. The
@@ -110,6 +116,13 @@ export type RuntimeStartConfig = RuntimeMode & {
    * checkpoint's fingerprint, so a session resumes on any worker.
    */
   responseLanguage?: "ko" | "en" | "ja";
+  /**
+   * The agent's instructions (`runtime_config.agents_md`), for the system
+   * prompt between the platform's parts and the repository's file. Never
+   * part of a checkpoint's fingerprint: a change reaches a live session as a
+   * turn's preface, so its checkpoints still resume.
+   */
+  agentInstructions?: string;
   /**
    * The workspace turned off the engine's check of a WebFetch host with
    * Anthropic (`runtime_config.skip_web_fetch_preflight`). Absent: the check

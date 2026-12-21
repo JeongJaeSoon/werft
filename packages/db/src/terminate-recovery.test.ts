@@ -12,6 +12,7 @@ import { drizzle } from "drizzle-orm/pglite";
 import {
   createPostgresSessionControl,
   createPostgresSessionReader,
+  createSessionUnitOfWorkWithoutSurface as createPostgresSessionUnitOfWork,
   createPostgresTurnInterrupts,
 } from "./index.ts";
 import type { Database } from "./queries.ts";
@@ -23,7 +24,6 @@ import {
   turns,
   unassignedSessions,
 } from "./schema.ts";
-import { createPostgresSessionUnitOfWork } from "./sessions/postgres-unit-of-work.ts";
 import { SLACK_WAKE_CHANNEL } from "./slack-wake.ts";
 import type { TestWorker } from "./testing/gateway.ts";
 import { testWorkerGateway } from "./testing/gateway.ts";

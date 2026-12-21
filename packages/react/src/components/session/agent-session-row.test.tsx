@@ -51,7 +51,7 @@ const MESSAGES: AgentSessionRowMessages = {
   open: (name) => `세션 열기: ${name}`,
   titleDeleted: "Slack에서 삭제됨",
   status: (status) =>
-    ({ running: "작업 중", idle: "쉬는 중" })[status as string] ?? status,
+    ({ running: "진행 중", idle: "쉬는 중" })[status as string] ?? status,
   cutOff: "중단됨",
   wait: (reason) =>
     reason === "waiting_for_slot" ? "작업 자리를 기다리는 중" : undefined,
@@ -60,7 +60,6 @@ const MESSAGES: AgentSessionRowMessages = {
     ({ active: "열림", paused: "일시 정지됨" })[state as string] ?? state,
   admissionAxis: "세션 상태",
   release: "릴리스",
-  version: (version) => `버전 ${version}`,
   none: "없음",
   lastEvent: "최근 이벤트",
   created: "만든 시각",
@@ -135,21 +134,26 @@ describe("AgentSessionRow", () => {
         }),
       ),
     ).toBe(
-      `${ROW("running")}${TITLE_CELL}${OPENER("배포 점검", id)}<span class="max-w-full truncate font-medium text-link" title="배포 점검">배포 점검</span><code data-slot="code" class="font-mono font-normal text-caption text-muted-foreground">0f8b6a52</code></div>${STATUS("running", "progress", '<span class="werft-status__spinner" data-animated="true" aria-hidden="true"></span>', "작업 중")}${ACTIVE}${RELEASE("2026-10-30_14:30:28")}${TIME("최근 이벤트", "2026-10-02T00:00:00.000Z", "어제 09:00", "2026년 10월 2일 09:00:00 GMT+9")}</div>`,
+      `${ROW("running")}${TITLE_CELL}${OPENER("배포 점검", id)}<span class="max-w-full truncate font-medium text-link" title="배포 점검">배포 점검</span><code data-slot="code" class="font-mono font-normal text-caption text-muted-foreground">0f8b6a52</code></div>${STATUS("running", "progress", '<span class="werft-status__spinner" data-animated="true" aria-hidden="true"></span>', "진행 중")}${ACTIVE}${RELEASE("2026-10-30_14:30:28")}${TIME("최근 이벤트", "2026-10-02T00:00:00.000Z", "어제 09:00", "2026년 10월 2일 09:00:00 GMT+9")}</div>`,
     );
   });
 
-  test("이름 없는 릴리스는 버전으로, 제목 없는 세션은 짧은 id로", () => {
+  test("이름 없는 릴리스는 버전 번호를 말하지 않고 칸을 비우고, 제목 없는 세션은 짧은 id로", () => {
     const id = "1a2b3c4d-3d1e-4c7a-9b2f-5e6d7c8a9b02";
     expect(
       drawn(
         session(id, {
           admission_state: "paused",
-          agent: { id: AGENT_ID, name: "agent", release_version_no: 2 },
+          agent: {
+            id: AGENT_ID,
+            name: "agent",
+            release_version_no: 2,
+            release_label: null,
+          },
         } as Partial<SessionSummary>),
       ),
     ).toBe(
-      `${ROW("idle")}${TITLE_CELL}${OPENER("1a2b3c4d", id)}<span class="max-w-full truncate font-medium text-link" title="${id}">1a2b3c4d</span></div>${STATUS("idle", "neutral", DOT, "쉬는 중")}<div role="cell" data-slot="grid-table-cell" data-align="start" ${NARROW_HIDDEN}"><span class="werft-status whitespace-nowrap" data-axis="admission" data-state="paused" data-tone="caution"><svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-square werft-status__icon" aria-hidden="true" focusable="false"><rect width="18" height="18" x="3" y="3" rx="2"></rect></svg><span class="werft-visually-hidden">세션 상태: </span><span class="werft-status__text">일시 정지됨</span></span></div>${RELEASE("버전 2")}${CREATED}</div>`,
+      `${ROW("idle")}${TITLE_CELL}${OPENER("1a2b3c4d", id)}<span class="max-w-full truncate font-medium text-link" title="${id}">1a2b3c4d</span></div>${STATUS("idle", "neutral", DOT, "쉬는 중")}<div role="cell" data-slot="grid-table-cell" data-align="start" ${NARROW_HIDDEN}"><span class="werft-status whitespace-nowrap" data-axis="admission" data-state="paused" data-tone="caution"><svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-square werft-status__icon" aria-hidden="true" focusable="false"><rect width="18" height="18" x="3" y="3" rx="2"></rect></svg><span class="werft-visually-hidden">세션 상태: </span><span class="werft-status__text">일시 정지됨</span></span></div><div role="cell" data-slot="grid-table-cell" data-align="start" ${NARROW_HIDDEN} text-muted-foreground"></div>${CREATED}</div>`,
     );
   });
 

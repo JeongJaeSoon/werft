@@ -33,6 +33,11 @@ type ActionRule = {
   agentAdmin?: true;
   /** Recorded when allowed, besides every action with roles or a conversation's. */
   recordAllowed?: true;
+  /**
+   * An ordinary allow of it changes nothing, so the same one again within
+   * the hour is counted on one row. Left out, every allow has its own row.
+   */
+  readOnly?: true;
 };
 
 const MANAGERS: readonly WorkspaceRole[] = WORKSPACE_MANAGER_ROLES;
@@ -40,8 +45,9 @@ const EVERY_ROLE: readonly WorkspaceRole[] = WORKSPACE_ROLE_VALUES;
 
 // One row per action, so adding an action is adding its row.
 const ACTION_RULES: Record<AuthorizationAction, ActionRule> = {
-  "workspace.read": { judged: "workspace_read" },
+  "workspace.read": { judged: "workspace_read", readOnly: true },
   "workspace.manage": { roles: MANAGERS },
+  "workspace.emergency_stop": { roles: MANAGERS },
   "audit_retention.manage": { roles: MANAGERS },
   "audit_log.read": { roles: MANAGERS },
   "member.manage": { roles: MANAGERS, outOfShare: true },
@@ -50,16 +56,18 @@ const ACTION_RULES: Record<AuthorizationAction, ActionRule> = {
   "api_key.manage_own": { roles: EVERY_ROLE },
   "account.link": { roles: EVERY_ROLE },
   "agent.create": { roles: EVERY_ROLE },
-  // Judged by who is inside the agent rather than by role, and not recorded
-  // when allowed: they change nothing.
-  "agent.read": { judged: "agent_read" },
-  "agent.settings_read": { judged: "agent_read" },
+  // Judged by who is inside the agent rather than by role, and an ordinary
+  // allow when allowed: they change nothing.
+  "agent.read": { judged: "agent_read", readOnly: true },
+  "agent.settings_read": { judged: "agent_read", readOnly: true },
   "agent.manage": { roles: MANAGERS, agentAdmin: true },
   "agent.emergency_stop": { roles: MANAGERS, agentAdmin: true },
   "agent.restore": { roles: MANAGERS },
   "agent.admin.manage": { roles: MANAGERS, agentAdmin: true },
   "agent.ownerless.manage": { roles: MANAGERS },
   "agent.usage.manage": { roles: MANAGERS, agentAdmin: true },
+  "agent.budget_read": { roles: MANAGERS, agentAdmin: true },
+  "agent.budget.manage": { roles: MANAGERS },
   "credential.bind": { roles: MANAGERS, agentAdmin: true },
   "variable.workspace.manage": { roles: MANAGERS },
   "variable.agent.manage": { roles: MANAGERS, agentAdmin: true },
@@ -71,7 +79,7 @@ const ACTION_RULES: Record<AuthorizationAction, ActionRule> = {
   // Making a routine and stopping it are judged as a start in its channel;
   // this turns one on again or deletes it, beside the one who made it.
   "routine.manage": { roles: MANAGERS, agentAdmin: true, recordAllowed: true },
-  "session.read": { scope: "sessions:read" },
+  "session.read": { scope: "sessions:read", readOnly: true },
   "session.submit": { scope: "sessions:write" },
   "session.approve": { scope: "sessions:approve", recordAllowed: true },
   "session.control": { scope: "sessions:control", outOfShare: true },
@@ -94,6 +102,8 @@ const ACTION_RULES: Record<AuthorizationAction, ActionRule> = {
   "judgment.read": { roles: MANAGERS, agentAdmin: true },
   "conversation_turn.read": { roles: MANAGERS, agentAdmin: true },
   "egress_denial.read": { roles: MANAGERS, agentAdmin: true },
+  "egress_access.read": { roles: MANAGERS, agentAdmin: true },
+  "launch_record.read": { roles: MANAGERS, agentAdmin: true },
   "egress_destination.read": { roles: MANAGERS, agentAdmin: true },
   "egress_request.create": { roles: MANAGERS, agentAdmin: true },
   "installation.settings.manage": { roles: MANAGERS },
@@ -154,6 +164,18 @@ export const RECORDED_ALLOW_ACTIONS = actionsWhere(
     rule.judged === "conversation" ||
     rule.recordAllowed === true,
 );
+
+const READ_ONLY_ACTIONS: ReadonlySet<string> = actionsWhere(
+  (rule) => rule.readOnly === true,
+);
+
+/**
+ * The one line between reads and changes in the record of ordinary allows.
+ * An action it does not know is a change.
+ */
+export function readOnlyAction(action: string): boolean {
+  return READ_ONLY_ACTIONS.has(action);
+}
 
 /** Whether the policy has a way to judge the action at all. */
 export function judgedAction(action: AuthorizationAction): boolean {

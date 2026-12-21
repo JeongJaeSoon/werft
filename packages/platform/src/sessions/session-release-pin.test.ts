@@ -10,12 +10,14 @@ import {
   type RepositoryCeiling,
   scopesForRole,
   sessionCredentialUnboundDetailsSchema,
+  type TurnDetail,
 } from "@werft-ai/contracts";
 import { SessionServiceError } from "../access-control/index.ts";
 import {
   callerFor,
   createAuthorizationPolicy,
   noAgentAuthority,
+  workspaceWideSessions,
 } from "../access-control/policy.ts";
 import type { CallerLimitGate } from "../access-control/ports/agent-caller-limits-store.ts";
 import type { AgentContact } from "../access-control/ports/credential-binding-store.ts";
@@ -36,12 +38,15 @@ import {
   attachmentContext,
   memoryAttachmentStore,
 } from "../testing/repository-attachment-fakes.ts";
+import type { SessionViewer } from "./ports/session-share-store.ts";
+import type { SessionStartChannels } from "./ports/session-start-channels.ts";
 import {
   type AcceptSessionInput,
   type AcceptSessionResult,
   inputLimitsOf,
   type SessionDetailRecord,
   type SessionRecord,
+  type TurnRecord,
 } from "./ports/session-unit-of-work.ts";
 import { createRepositoryAttachmentService } from "./repository-attachment-service.ts";
 import { createSessionForks } from "./session-forks.ts";
@@ -50,6 +55,7 @@ import { createSessionService } from "./session-service.ts";
 const WORKSPACE = "019a0000-0000-7000-8000-0000000000f1";
 const MEMBER = "019a0000-0000-7000-8000-0000000000a1";
 const AGENT = "019a0000-0000-7000-8000-00000000b0a1";
+const KEY = crypto.randomUUID();
 const RECEIPT = "019a0000-0000-7000-8000-00000000c0a1";
 
 const APP = {
@@ -81,11 +87,7 @@ function setup(
     unbound?: string[];
     contacts?: AgentContact[];
     /** What the acceptance finds: an earlier acceptance, or an unbind. */
-    accept?:
-      | "replayed"
-      | "credential_unbound"
-      | "unsupported"
-      | "fork_extensions_changed";
+    accept?: "replayed" | "credential_unbound" | "unsupported";
     catalog?: SessionCatalogView;
     /** The runtime release rel-1's snapshot names; absent, 0.3.270. */
     releaseRuntime?: string;
@@ -95,10 +97,16 @@ function setup(
     approvedAt?: string | null;
     /** The agent's active release; absent, the release named. */
     activeRelease?: string | null;
+    /** AGENT's active release when named by id, read at each start; absent, rel-1. */
+    agentActive?: { release: string | null };
     /** The session getSession and appendMessage find. */
     session?: SessionDetailRecord;
     /** What listSessions finds. */
     listed?: SessionRecord[];
+    /** What listTurns and getTurn find, by turn id. */
+    turns?: TurnRecord<TurnDetail>[];
+    /** Names a Slack start channel; absent, the dep is left out. */
+    slackChannels?: SessionStartChannels;
     /** Idempotency keys of messages accepted earlier. */
     appendedKeys?: string[];
     /** The release's GitHub settings. */
@@ -115,8 +123,19 @@ function setup(
     agentAdmin?: boolean;
     /** Where the caller comes from; absent, the console. */
     surface?: "web" | "api";
+    /** The private channels the policy finds the caller a member of. */
+    privateChannels?: { conversationIds: string[]; pending: boolean };
+    /** Who started the session, which then names AGENT's; absent, unread. */
+    origin?: string | null;
+    /** The session was started by this API key, whose id is KEY. */
+    originKey?: boolean;
+    /** The caller is this kind of API key, with KEY's id; absent, MEMBER's cookie. */
+    callerKey?: "personal" | "agent" | "operator";
+    /** An operator key may belong to no workspace. */
+    keyWorkspace?: null;
   } = {},
 ) {
+  const viewers: (SessionViewer | undefined)[] = [];
   const accepted: AcceptSessionInput[] = [];
   const appended: string[] = [];
   const asked: AuthorizationRequest[] = [];
@@ -124,13 +143,43 @@ function setup(
   // The actions asked with record: false, kept out of the audit log.
   const unrecorded: string[] = [];
   const policy = createAuthorizationPolicy({
+    // A personal key's row names the person who made it, an agent key's the
+    // agent it is bound to.
+    ...(options.callerKey && {
+      identity: {
+        reread: async (subject) => ({
+          status: "ok" as const,
+          principal: subject.principal,
+          ...(options.callerKey === "personal"
+            ? { keyCreator: { userId: MEMBER, role: "member" as const } }
+            : options.callerKey === "agent"
+              ? { keyAgentId: AGENT }
+              : {}),
+        }),
+      },
+    }),
     // The caller is on the agent's managing team.
     agents: {
       ...noAgentAuthority,
+      ...(options.origin !== undefined && {
+        agentOf: async (workspaceId, resource) =>
+          resource.kind === "session"
+            ? AGENT
+            : noAgentAuthority.agentOf(workspaceId, resource),
+      }),
       isInside: async () => true,
       isAdmin: async () => options.agentAdmin ?? false,
     },
     credentials: { unboundRefs: async () => options.unbound ?? [] },
+    ...(options.origin !== undefined && {
+      sessions: {
+        ...workspaceWideSessions,
+        originOf: async () => ({
+          creatorUserId: options.origin ?? null,
+          creatorApiKeyId: options.originKey ? KEY : null,
+        }),
+      },
+    }),
   });
   const service = createSessionService({
     place: { observe: async () => {} },
@@ -140,6 +189,10 @@ function setup(
         if (authorizeOptions?.record === false) unrecorded.push(request.action);
         return policy.authorize(request, authorizeOptions);
       },
+      ...(options.privateChannels && {
+        privateChannelsOf: async () =>
+          options.privateChannels ?? { conversationIds: [], pending: false },
+      }),
     },
     catalog: options.catalog ?? catalog,
     callerLimits: {
@@ -165,6 +218,12 @@ function setup(
           ? options.activeRelease === undefined
             ? releaseId
             : options.activeRelease
+          : null,
+      activeReleaseOfAgent: async (_workspaceId, agentId) =>
+        agentId === AGENT
+          ? options.agentActive === undefined
+            ? "rel-1"
+            : options.agentActive.release
           : null,
       async resolveRelease(_workspaceId, releaseId) {
         if (!KNOWN_RELEASES.includes(releaseId)) {
@@ -209,9 +268,6 @@ function setup(
           (input.credentialsUnbound && options.accept !== "replayed")
         ) {
           return { outcome: "credential_unbound", receiptId: RECEIPT };
-        }
-        if (options.accept === "fork_extensions_changed") {
-          return { outcome: options.accept };
         }
         return {
           outcome: options.accept ?? "accepted",
@@ -258,9 +314,16 @@ function setup(
         next_cursor: null,
       }),
       countSessions: unreached,
-      getSession: async () => options.session ?? null,
-      listTurns: unreached,
-      getTurn: unreached,
+      getSession: async (_ownerId, _sessionId, viewer) => {
+        viewers.push(viewer);
+        return options.session ?? null;
+      },
+      listTurns: async () => ({
+        items: options.turns ?? [],
+        next_cursor: null,
+      }),
+      getTurn: async (_ownerId, _sessionId, turnId) =>
+        options.turns?.find((turn) => turn.turn_id === turnId) ?? null,
       getReceipt: unreached,
       hiddenAgentRefs: unreached,
       readEvents: unreached,
@@ -268,6 +331,9 @@ function setup(
     ...(options.launchable === undefined
       ? {}
       : { launchable: options.launchable }),
+    ...(options.slackChannels === undefined
+      ? {}
+      : { slackChannels: options.slackChannels }),
     limits: options.limits ?? {
       storageLimitBytes: 1e15,
       sessionCostLimitUsd: 1_000,
@@ -275,19 +341,35 @@ function setup(
     },
   });
   const caller = callerFor(
-    {
-      kind: "user",
-      id: MEMBER,
-      workspace_id: WORKSPACE,
-      role: "member",
-      scopes: [...scopesForRole("member")],
-    },
-    { kind: options.surface ?? "web" },
+    options.callerKey
+      ? {
+          kind: "api_key",
+          id: KEY,
+          owner_id: WORKSPACE,
+          workspace_id: options.keyWorkspace === null ? null : WORKSPACE,
+          scopes: [...scopesForRole("member")],
+        }
+      : {
+          kind: "user",
+          id: MEMBER,
+          workspace_id: WORKSPACE,
+          role: "member",
+          scopes: [...scopesForRole("member")],
+        },
+    { kind: options.surface ?? (options.callerKey ? "api" : "web") },
     "r",
+    options.callerKey === "personal"
+      ? { creatorId: MEMBER, kind: "personal" }
+      : options.callerKey === "agent"
+        ? { creatorId: null, agentId: AGENT, kind: "agent" }
+        : options.callerKey === "operator"
+          ? { creatorId: null, kind: "operator" }
+          : undefined,
   );
   return {
     service,
     caller,
+    viewers,
     accepted,
     appended,
     asked,
@@ -311,6 +393,37 @@ describe("a session pinned to an agent release", () => {
       release_id: "rel-1",
     });
     expect(accepted[0]?.agentReleaseId).toBe("rel-1");
+  });
+
+  test("a start by agent_id runs the agent's active release as it is at that start", async () => {
+    const agentActive = { release: "rel-1" as string | null };
+    const s = setup({ agentActive });
+    const start = () =>
+      s.service.createSession(s.caller, {
+        idempotencyKey: crypto.randomUUID(),
+        body: { agent_id: AGENT, message: "hi" },
+      });
+    await start();
+    // A save makes a new release and activates it.
+    agentActive.release = "rel-active";
+    await start();
+    expect(s.accepted.map((input) => input.agentReleaseId)).toEqual([
+      "rel-1",
+      "rel-active",
+    ]);
+  });
+
+  test("a start by agent_id of an agent with no active release, or not in the workspace, is 404 and accepts nothing", async () => {
+    const s = setup({ agentActive: { release: null } });
+    for (const agentId of [AGENT, crypto.randomUUID()]) {
+      await expect(
+        s.service.createSession(s.caller, {
+          idempotencyKey: crypto.randomUUID(),
+          body: { agent_id: agentId, message: "hi" },
+        }),
+      ).rejects.toMatchObject({ code: "NOT_FOUND" });
+    }
+    expect(s.accepted).toEqual([]);
   });
 
   test("limits that cannot be read refuse a new session; a detail leaves only its budget line out", async () => {
@@ -340,7 +453,39 @@ describe("a session pinned to an agent release", () => {
     );
   });
 
-  test("a detail says whether its reader may read the refused destinations, without a record", async () => {
+  test("a detail reads other sessions, its forks, with the private channels the policy found its caller a member of, and says while some are still being confirmed", async () => {
+    const channel = crypto.randomUUID();
+    const confirming = setup({
+      session: sessionOn(),
+      privateChannels: { conversationIds: [channel], pending: true },
+    });
+    const detail = await confirming.service.getSession(
+      confirming.caller,
+      SESSION,
+    );
+    expect(confirming.viewers).toEqual([
+      {
+        userId: MEMBER,
+        apiKeyId: null,
+        keyAgentId: null,
+        privateChannels: [channel],
+      },
+    ]);
+    expect(detail.private_channels_pending).toBe(true);
+
+    const confirmed = setup({
+      session: sessionOn(),
+      privateChannels: { conversationIds: [], pending: false },
+    });
+    expect(
+      Object.hasOwn(
+        await confirmed.service.getSession(confirmed.caller, SESSION),
+        "private_channels_pending",
+      ),
+    ).toBe(false);
+  });
+
+  test("a detail says whether its reader may read the refused destinations, the reached addresses and the launch records, without a record", async () => {
     const session = {
       ...sessionOn(),
       agent: {
@@ -354,16 +499,93 @@ describe("a session pinned to an agent release", () => {
       },
     };
     const member = setup({ session });
-    expect(
-      (await member.service.getSession(member.caller, SESSION))
-        .egress_denials_readable,
-    ).toBe(false);
+    const memberDetail = await member.service.getSession(
+      member.caller,
+      SESSION,
+    );
+    expect(memberDetail.egress_denials_readable).toBe(false);
+    expect(memberDetail.egress_accesses_readable).toBe(false);
+    expect(memberDetail.launch_records_readable).toBe(false);
     const admin = setup({ session, agentAdmin: true });
+    const adminDetail = await admin.service.getSession(admin.caller, SESSION);
+    expect(adminDetail.egress_denials_readable).toBe(true);
+    expect(adminDetail.egress_accesses_readable).toBe(true);
+    expect(adminDetail.launch_records_readable).toBe(true);
+    expect(admin.unrecorded).toEqual([
+      "egress_denial.read",
+      "egress_access.read",
+      "launch_record.read",
+      "session.rename",
+    ]);
+  });
+
+  test("a detail says whether its reader may rename the session, by the rule the rename is judged by, without a record", async () => {
+    const renamable = async (
+      options: Parameters<typeof setup>[0],
+    ): Promise<boolean | undefined> => {
+      const s = setup({ session: sessionOn(), ...options });
+      return (await s.service.getSession(s.caller, SESSION)).renamable;
+    };
+    const someoneElse = crypto.randomUUID();
+
+    expect(await renamable({ origin: someoneElse })).toBe(false);
+    expect(await renamable({ origin: someoneElse, agentAdmin: true })).toBe(
+      true,
+    );
+    expect(await renamable({ origin: MEMBER })).toBe(true);
+  });
+
+  // The rename route takes a cookie session only, so no key may rename.
+  const renamableBy = async (
+    options: Parameters<typeof setup>[0],
+  ): Promise<boolean | undefined> => {
+    const s = setup({ session: sessionOn(), ...options });
+    return (await s.service.getSession(s.caller, SESSION)).renamable;
+  };
+
+  test("a detail read with the key that started the session says it is not renamable, whatever kind of key it is", async () => {
     expect(
-      (await admin.service.getSession(admin.caller, SESSION))
-        .egress_denials_readable,
-    ).toBe(true);
-    expect(admin.unrecorded).toEqual(["egress_denial.read"]);
+      await renamableBy({
+        origin: MEMBER,
+        originKey: true,
+        callerKey: "personal",
+      }),
+    ).toBe(false);
+    expect(
+      await renamableBy({ origin: null, originKey: true, callerKey: "agent" }),
+    ).toBe(false);
+    // An operator key, which may belong to no workspace, is a key as well.
+    expect(
+      await renamableBy({
+        origin: null,
+        originKey: true,
+        callerKey: "operator",
+      }),
+    ).toBe(false);
+    expect(
+      await renamableBy({
+        origin: null,
+        originKey: true,
+        callerKey: "operator",
+        keyWorkspace: null,
+      }),
+    ).toBe(false);
+    // Nor does that change for a key whose person administers the agent.
+    expect(
+      await renamableBy({
+        origin: MEMBER,
+        originKey: true,
+        callerKey: "personal",
+        agentAdmin: true,
+      }),
+    ).toBe(false);
+  });
+
+  test("a detail read with the personal key of the person who started the session says it is not renamable, while their cookie says it is", async () => {
+    expect(await renamableBy({ origin: MEMBER, callerKey: "personal" })).toBe(
+      false,
+    );
+    expect(await renamableBy({ origin: MEMBER })).toBe(true);
   });
 
   test("limits that cannot be read still answer a replay of an input already taken", async () => {
@@ -773,7 +995,7 @@ describe("a session pinned to an agent release", () => {
       const s = setup({ session: { ...sessionOn(), ...session } });
       return (await s.service.getSession(s.caller, SESSION)).attention;
     };
-    const spentTo = (owner: "user" | "team") => ({
+    const spentTo = (owner: "user" | "team" | "agent") => ({
       owner,
       reserveCostUsd: null,
     });
@@ -791,6 +1013,13 @@ describe("a session pinned to an agent release", () => {
       reason: "The requester's monthly budget account refused a model call",
       budget_owner: "user",
     });
+    expect(
+      await attentionOf({ budget_account_refused: spentTo("agent") }),
+    ).toEqual({
+      code: "BUDGET_EXCEEDED",
+      reason: "The agent's monthly budget account refused a model call",
+      budget_owner: "agent",
+    });
     // Only the call's reserve took the account over its line: its cost too.
     expect(
       await attentionOf({
@@ -802,6 +1031,38 @@ describe("a session pinned to an agent release", () => {
         "The agent team's monthly budget account refused a model call: the call's highest expected cost goes past what is left of it",
       budget_owner: "team",
       budget_reserve_cost_usd: "2.867200",
+    });
+    // The budget time zone its month lifts in, as the refusal kept it.
+    expect(
+      await attentionOf({
+        budget_account_refused: {
+          owner: "user",
+          reserveCostUsd: null,
+          timeZone: "Asia/Seoul",
+        },
+      }),
+    ).toEqual({
+      code: "BUDGET_EXCEEDED",
+      reason: "The requester's monthly budget account refused a model call",
+      budget_owner: "user",
+      budget_time_zone: "Asia/Seoul",
+    });
+    // And the day it lifts on there.
+    expect(
+      await attentionOf({
+        budget_account_refused: {
+          owner: "team",
+          reserveCostUsd: null,
+          timeZone: "UTC",
+          liftsOn: "2027-02-01",
+        },
+      }),
+    ).toEqual({
+      code: "BUDGET_EXCEEDED",
+      reason: "The agent team's monthly budget account refused a model call",
+      budget_owner: "team",
+      budget_time_zone: "UTC",
+      budget_lifts_on: "2027-02-01",
     });
     // The session's own limit keeps its words and says nothing of an account.
     const spent = await attentionOf({
@@ -1152,56 +1413,6 @@ describe("a session pinned to an agent release", () => {
     expect(accepted[0]?.preview).toBeUndefined();
   });
 
-  test("a fork whose session would start with other extensions than its source started with is answered CHECKPOINT_UNAVAILABLE with that reason, and the fork is failed", async () => {
-    const { service, caller } = setup({ accept: "fork_extensions_changed" });
-    const forkId = "019a0000-0000-7000-8000-0000000f0a1c";
-    const refused: { id: string; reason: string }[] = [];
-    const forks = createSessionForks({
-      authorization: {
-        authorize: async () =>
-          ({ outcome: "allow", reason_code: "ok" }) as never,
-      },
-      forks: {
-        request: unreached,
-        refuseOpen: async (_asker, id, reason) => {
-          refused.push({ id, reason });
-        },
-        find: async () => ({
-          failureReason: null,
-          firstInput: "do it on v2 too",
-          id: forkId,
-          origin: null,
-          source: {
-            attachedRepositoryIds: null,
-            model: null,
-            releaseId: "rel-1",
-            repositoryId: "app",
-          },
-          sourceRevision: 3,
-          sourceSessionId: "019a0000-0000-7000-8000-0000000050a1",
-          status: "copied",
-        }),
-      },
-      sessions: service,
-    });
-
-    const error = await forks
-      .openForkedSession(caller, forkId)
-      .catch((thrown: unknown) => thrown);
-
-    expect(error).toBeInstanceOf(SessionServiceError);
-    expect(error).toMatchObject({
-      code: "CHECKPOINT_UNAVAILABLE",
-      details: { reason_code: "extensions_changed" },
-    });
-    // What the person who asked is told: why, not only that it failed.
-    expect((error as Error).message).toBe(
-      "Nothing was opened: the agent's extensions changed after the source session started, so that session's saved work cannot be carried on in a new one",
-    );
-    // Failed for that reason, so that opening it again can say it again.
-    expect(refused).toEqual([{ id: forkId, reason: "extensions_changed" }]);
-  });
-
   test("an unknown release is not found, and nothing is accepted", async () => {
     const { service, caller, accepted } = setup();
     expect(
@@ -1478,6 +1689,7 @@ function sessionOn(): SessionDetailRecord {
     created_by: null,
     channel: null,
     slack_permalink: null,
+    slack_channel: null,
     revision: 1,
     admission_state: "active",
     status: "idle",
@@ -1605,4 +1817,150 @@ describe("a session recorded on the example git host", () => {
       expect(attention).toBeNull();
     },
   );
+});
+
+describe("the Slack channel a session and its turns started in", () => {
+  const CHANNEL = "C0START1";
+  const NAME = "payments-secret-name";
+  const place = { agentId: AGENT, channelId: CHANNEL };
+  const turn = (turnId: string, slackPlace: typeof place | null) =>
+    ({
+      turn_id: turnId,
+      session_id: SESSION,
+      slack_channel: null,
+      slackPlace: slackPlace,
+    }) as unknown as TurnRecord<TurnDetail>;
+
+  /** A namer that answers as a member of CHANNEL would hear, and keeps what it was asked. */
+  function namer(answer: { name: string | null; is_private: boolean } | null) {
+    const asked: Parameters<SessionStartChannels["named"]>[0][] = [];
+    const slackChannels: SessionStartChannels = {
+      named: async (question) => {
+        asked.push(question);
+        return answer;
+      },
+    };
+    return { asked, slackChannels };
+  }
+
+  const channel = { name: NAME, is_private: false };
+  function started() {
+    const { asked, slackChannels } = namer(channel);
+    const s = setup({
+      slackChannels,
+      session: { ...sessionOn(), slackPlace: place },
+      listed: [
+        { ...sessionOn(), slackPlace: place },
+        { ...sessionOn(), slackPlace: place },
+        { ...sessionOn(), slackPlace: null },
+      ],
+      turns: [turn("1", place), turn("2", place), turn("3", null)],
+    });
+    return { ...s, asked };
+  }
+
+  test("a detail carries the channel and no place", async () => {
+    const s = started();
+    const detail = await s.service.getSession(s.caller, SESSION);
+    expect(detail.slack_channel).toEqual(channel);
+    expect(Object.hasOwn(detail, "slackPlace")).toBe(false);
+  });
+
+  test("a list carries each session's channel and no place", async () => {
+    const s = started();
+    const list = await s.service.listSessions(
+      s.caller,
+      listSessionsQuerySchema.parse({}),
+    );
+    expect(list.items.map((item) => item.slack_channel)).toEqual([
+      channel,
+      channel,
+      null,
+    ]);
+    expect(list.items.some((item) => Object.hasOwn(item, "slackPlace"))).toBe(
+      false,
+    );
+  });
+
+  test("a list asks once per place", async () => {
+    const s = started();
+    await s.service.listSessions(s.caller, listSessionsQuerySchema.parse({}));
+    expect(s.asked).toHaveLength(1);
+  });
+
+  test("the turns carry each turn's channel and no place", async () => {
+    const s = started();
+    const page = await s.service.listTurns(s.caller, SESSION, { limit: 10 });
+    expect(page.items.map((item) => item.slack_channel)).toEqual([
+      channel,
+      channel,
+      null,
+    ]);
+    expect(page.items.some((item) => Object.hasOwn(item, "slackPlace"))).toBe(
+      false,
+    );
+  });
+
+  test("one turn carries its channel and no place", async () => {
+    const s = started();
+    const one = await s.service.getTurn(s.caller, SESSION, "1");
+    expect(one.slack_channel).toEqual(channel);
+    expect(Object.hasOwn(one, "slackPlace")).toBe(false);
+  });
+
+  test("asks as the signed-in person, and as no one for a key", async () => {
+    const person = namer({ name: null, is_private: true });
+    const asPerson = setup({
+      slackChannels: person.slackChannels,
+      session: { ...sessionOn(), slackPlace: place },
+    });
+    await asPerson.service.getSession(asPerson.caller, SESSION);
+    expect(person.asked).toEqual([
+      {
+        workspaceId: WORKSPACE,
+        agentId: AGENT,
+        channelId: CHANNEL,
+        viewerUserId: MEMBER,
+      },
+    ]);
+
+    const key = namer({ name: null, is_private: true });
+    const asKey = setup({
+      callerKey: "personal",
+      slackChannels: key.slackChannels,
+      session: { ...sessionOn(), slackPlace: place },
+    });
+    await asKey.service.getSession(asKey.caller, SESSION);
+    expect(key.asked.map((question) => question.viewerUserId)).toEqual([null]);
+  });
+
+  test("a withheld name stays withheld, and a namer that fails hides it", async () => {
+    const withheld = namer({ name: null, is_private: true });
+    const s = setup({
+      slackChannels: withheld.slackChannels,
+      session: { ...sessionOn(), slackPlace: place },
+    });
+    const detail = await s.service.getSession(s.caller, SESSION);
+    expect(detail.slack_channel).toEqual({ name: null, is_private: true });
+    expect(JSON.stringify(detail)).not.toContain(NAME);
+
+    const failing = setup({
+      slackChannels: {
+        named: async () => {
+          throw new Error(`boom ${NAME}`);
+        },
+      },
+      session: { ...sessionOn(), slackPlace: place },
+    });
+    expect(
+      (await failing.service.getSession(failing.caller, SESSION)).slack_channel,
+    ).toEqual({ name: null, is_private: true });
+  });
+
+  test("without a namer the channel stays null", async () => {
+    const s = setup({ session: { ...sessionOn(), slackPlace: place } });
+    expect((await s.service.getSession(s.caller, SESSION)).slack_channel).toBe(
+      null,
+    );
+  });
 });

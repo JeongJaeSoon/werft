@@ -2,7 +2,6 @@ import { describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
 
 import { receiptOperationSchema } from "../api/receipt.ts";
-import { sessionAttentionSchema } from "../api/session.ts";
 import { apiErrorCodeSchema, canonicalJson } from "../shared/index.ts";
 import {
   bootstrapClaimRequestSchema,
@@ -13,11 +12,8 @@ import { type AgentCard, agentCardSchema } from "./agents.ts";
 import {
   ENV_RESERVED_NAMES,
   ENV_RESERVED_PREFIXES,
-  ENV_VARIABLE_VALUE_MAX_BYTES,
   type EnvNameProblem,
   envNameProblem,
-  envValueProblem,
-  runtimeEnvSchema,
 } from "./env-variables.ts";
 
 const card = {
@@ -87,42 +83,24 @@ describe("variable names", () => {
       expect(envNameProblem(name)).toBe("reserved");
     }
   });
-});
 
-describe("variable values", () => {
-  test("a plain value may be empty and may hold line breaks", () => {
-    expect(envValueProblem("", "plain")).toBeNull();
+  test("[보안] the five TLS variables a session's tools trust the egress authorities by are reserved", () => {
+    // profile.ts: trustedCaBundle and combinedCaBundle.
     expect(
-      envValueProblem("-----BEGIN KEY-----\nabc\n-----END KEY-----\n", "plain"),
-    ).toBeNull();
-  });
-
-  test("a leading byte order mark is text and is kept", () => {
-    expect(envValueProblem("﻿abc", "plain")).toBeNull();
-  });
-
-  test("NUL and a lone surrogate are refused", () => {
-    expect(envValueProblem("a\0b", "plain")).toBe("invalid_text");
-    expect(envValueProblem("a\ud800b", "plain")).toBe("invalid_text");
-  });
-
-  test("the limit counts UTF-8 bytes, not characters", () => {
-    const limit = ENV_VARIABLE_VALUE_MAX_BYTES;
-    expect(envValueProblem("a".repeat(limit), "plain")).toBeNull();
-    expect(envValueProblem("a".repeat(limit + 1), "plain")).toBe("too_large");
-    // Three bytes each: fewer characters than the limit, more bytes.
-    expect(envValueProblem("가".repeat(limit / 3), "plain")).toBeNull();
-    expect(envValueProblem("가".repeat(limit / 3 + 1), "plain")).toBe(
-      "too_large",
-    );
-  });
-
-  test("a secret under eight bytes is refused, eight is not", () => {
-    expect(envValueProblem("1234567", "secret")).toBe("too_short_secret");
-    expect(envValueProblem("12345678", "secret")).toBeNull();
-    // Two characters, six bytes.
-    expect(envValueProblem("가나", "secret")).toBe("too_short_secret");
-    expect(envValueProblem("1234567", "plain")).toBeNull();
+      [
+        "NODE_EXTRA_CA_CERTS",
+        "SSL_CERT_FILE",
+        "GIT_SSL_CAINFO",
+        "CURL_CA_BUNDLE",
+        "REQUESTS_CA_BUNDLE",
+      ].map((name) => [name, envNameProblem(name)]),
+    ).toEqual([
+      ["NODE_EXTRA_CA_CERTS", "reserved"],
+      ["SSL_CERT_FILE", "reserved"],
+      ["GIT_SSL_CAINFO", "reserved"],
+      ["CURL_CA_BUNDLE", "reserved"],
+      ["REQUESTS_CA_BUNDLE", "reserved"],
+    ]);
   });
 });
 
@@ -200,27 +178,10 @@ describe("runtime_config.env", () => {
     );
   });
 
-  test("it carries names and values, and an empty record is refused", () => {
+  test("a config that carries it is refused", () => {
     expect(
-      runtimeConfigSchema.parse({ ...config, env: { A: "1", B: "" } }).env,
-    ).toEqual({ A: "1", B: "" });
-    expect(runtimeConfigSchema.safeParse({ ...config, env: {} }).success).toBe(
-      false,
-    );
-  });
-
-  test("a reserved or lowercase name, or a bad value, is refused", () => {
-    for (const env of [
-      { PATH: "/x" },
-      { lower: "1" },
-      { A: "a\0b" },
-      { A: "a".repeat(ENV_VARIABLE_VALUE_MAX_BYTES + 1) },
-    ]) {
-      expect(runtimeConfigSchema.safeParse({ ...config, env }).success).toBe(
-        false,
-      );
-    }
-    expect(runtimeEnvSchema.safeParse({ A: 1 }).success).toBe(false);
+      runtimeConfigSchema.safeParse({ ...config, env: { A: "1" } }).success,
+    ).toBe(false);
   });
 
   test("a worker announces user_env as a literal true", () => {
@@ -232,8 +193,9 @@ describe("runtime_config.env", () => {
     ).toBe(false);
   });
 
-  // Both keys go the release after workers stop announcing user_env.
-  test("a claim that announces user_env still parses, so a server takes this release's workers", () => {
+  // Workers stop announcing user_env in v0.6.15; the key goes once the
+  // worker protocol baseline is a release that does not announce it.
+  test("a claim that announces user_env still parses, so a server takes an older release's workers", () => {
     expect(
       bootstrapClaimRequestSchema.parse({
         capabilities: { user_env: true },
@@ -262,21 +224,6 @@ describe("codes", () => {
     ]) {
       expect(apiErrorCodeSchema.safeParse(code).success).toBe(false);
     }
-  });
-
-  test("VARIABLE_REFUSED names a cause, never a variable", () => {
-    expect(
-      sessionAttentionSchema.parse({
-        code: "VARIABLE_REFUSED",
-        reason: "not_granted",
-      }),
-    ).toEqual({ code: "VARIABLE_REFUSED", reason: "not_granted" });
-    expect(
-      sessionAttentionSchema.safeParse({
-        code: "VARIABLE_REFUSED",
-        reason: "API_URL",
-      }).success,
-    ).toBe(false);
   });
 
   test("the five receipt operations exist", () => {

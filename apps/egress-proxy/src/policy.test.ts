@@ -1,6 +1,4 @@
 import { describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { classified, classOf } from "@werft-ai/testkit/addresses";
 import { assertProperty, fc } from "@werft-ai/testkit/property";
 import {
@@ -11,17 +9,6 @@ import {
   parseDestination,
   parseDestinations,
 } from "./policy.ts";
-
-describe("classifyAddress", () => {
-  test("runs the platform's address classes, copied byte for byte", () => {
-    const copy = readFileSync(join(import.meta.dir, "ip-address.ts"), "utf8");
-    const platform = readFileSync(
-      join(import.meta.dir, "../../../packages/system/src/ip-address.ts"),
-      "utf8",
-    );
-    expect(copy).toBe(platform);
-  });
-});
 
 describe("parseDestination", () => {
   test("host:port and bracketed IPv6", () => {

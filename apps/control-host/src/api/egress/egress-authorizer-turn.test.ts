@@ -329,7 +329,7 @@ describe("a conversation turn's provider calls", () => {
     await saveBudgetLimit(
       db as never,
       WORKSPACE,
-      { kind: "team", teamId },
+      { kind: "agent", agentId },
       { costUsd: 5, tokens: null },
     );
     authorize = createEgressAuthorizer({
@@ -382,7 +382,7 @@ describe("a conversation turn's provider calls", () => {
     await saveBudgetLimit(
       db as never,
       WORKSPACE,
-      { kind: "team", teamId },
+      { kind: "agent", agentId },
       { costUsd: null, tokens: Math.floor(RESERVE.tokens * 1.5) },
     );
     const turn = await operatorTurn();
@@ -446,7 +446,7 @@ describe("a conversation turn's provider calls", () => {
     expect((await callsOf(turn.turnId))[0]?.state).toBe("settled");
   });
 
-  test("a turn a person asked for is charged to that person, one with no person to the agent's team", async () => {
+  test("a turn a person asked for and one with no person are both charged to the agent, the person kept on the call", async () => {
     const userId = crypto.randomUUID();
     const person = await rootedTurn({ kind: "user", userId });
     const bot = await rootedTurn({ kind: "slack_bot" });
@@ -470,18 +470,17 @@ describe("a conversation turn's provider calls", () => {
     const botCall = await granted(bot.token);
     const operatorCall = await granted(operator.token);
 
-    expect(await accountOf(personCall.callId)).toEqual({
-      ownerKind: "user",
-      ownerId: userId,
-    });
-    expect(await accountOf(botCall.callId)).toEqual({
-      ownerKind: "team",
-      ownerId: teamId,
-    });
-    expect(await accountOf(operatorCall.callId)).toEqual({
-      ownerKind: "team",
-      ownerId: teamId,
-    });
+    for (const call of [personCall, botCall, operatorCall]) {
+      expect(await accountOf(call.callId)).toEqual({
+        ownerKind: "agent",
+        ownerId: agentId,
+      });
+    }
+    expect(
+      await db
+        .select({ ownerKind: schema.budgetAccounts.ownerKind })
+        .from(schema.budgetAccounts),
+    ).toEqual([{ ownerKind: "agent" }]);
     expect((await callsOf(person.turnId))[0]).toMatchObject({
       rootKind: "user",
       requesterUserId: userId,
@@ -806,7 +805,7 @@ describe("why a conversation turn ended, kept on its row", () => {
     await saveBudgetLimit(
       db as never,
       WORKSPACE,
-      { kind: "team", teamId },
+      { kind: "agent", agentId },
       { costUsd: null, tokens: Math.floor(RESERVE.tokens * 1.5) },
     );
     await granted((await operatorTurn()).token);

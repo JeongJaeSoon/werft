@@ -97,16 +97,6 @@ exports[`query keys 1`] = `
     },
     "agents",
   ],
-  "agentsOnConnection": [
-    {
-      "actor": "user:u-1",
-      "workspace": "w-1",
-    },
-    "agents",
-    {
-      "connection": "coding",
-    },
-  ],
   "answerablePendingRequests": [
     {
       "actor": "user:u-1",
@@ -227,6 +217,15 @@ exports[`query keys 1`] = `
     "sessions",
     "id-1",
   ],
+  "sessionCheckpoints": [
+    {
+      "actor": "user:u-1",
+      "workspace": "w-1",
+    },
+    "sessions",
+    "id-1",
+    "checkpoints",
+  ],
   "sessionEgressDenials": [
     {
       "actor": "user:u-1",
@@ -245,6 +244,7 @@ exports[`query keys 1`] = `
     "id-1",
     "github-work",
   ],
+  "sessionLaunchRecords": [Function],
   "sessionOutcomes": [Function],
   "sessionShare": [
     {
@@ -280,6 +280,17 @@ exports[`query keys 1`] = `
     },
     "sessions",
   ],
+  "startedSessionCounts": [
+    {
+      "actor": "user:u-1",
+      "workspace": "w-1",
+    },
+    "sessions",
+    {
+      "counts": "started",
+    },
+  ],
+  "startedSessions": [Function],
   "takeovers": [
     {
       "actor": "user:u-1",
@@ -318,46 +329,16 @@ exports[`query keys 1`] = `
     },
     "teams",
   ],
-  "usageBreakdown": [
+  "usageAgentCosts": [
     {
       "actor": "user:u-1",
       "workspace": "w-1",
     },
-    "usage-breakdown",
-    "me",
-    "2026-07-26",
-    null,
-    "model",
-  ],
-  "usageOutcomes": [
-    {
-      "actor": "user:u-1",
-      "workspace": "w-1",
-    },
-    "usage-outcomes",
-    "me",
-    "2026-07-26",
-    null,
-  ],
-  "usagePeople": [
-    {
-      "actor": "user:u-1",
-      "workspace": "w-1",
-    },
-    "usage-people",
-    "2026-07-26",
-    null,
-    "id-1",
-  ],
-  "usageSeries": [
-    {
-      "actor": "user:u-1",
-      "workspace": "w-1",
-    },
-    "usage-series",
-    "installation",
-    "2026-07-26",
-    "2026-10-24",
+    "usage-agent-costs",
+    [
+      "id-1",
+      "id-2",
+    ],
   ],
   "viewer": [
     "me",
@@ -893,6 +874,37 @@ exports[`query options and the request each query makes 1`] = `
       "retry": false,
     },
   },
+  "sessionCheckpointsQuery": {
+    "calls": [
+      [
+        "/v1/sessions/{id}/checkpoints",
+        {
+          "params": {
+            "path": {
+              "id": "id-1",
+            },
+            "query": {
+              "limit": 10,
+            },
+          },
+        },
+      ],
+    ],
+    "options": {
+      "getNextPageParam": [Function],
+      "initialPageParam": null,
+      "queryKey": [
+        {
+          "actor": "user:u-1",
+          "workspace": "w-1",
+        },
+        "sessions",
+        "id-1",
+        "checkpoints",
+      ],
+      "retry": false,
+    },
+  },
   "sessionEgressDenialsQuery": {
     "calls": [
       [
@@ -946,6 +958,35 @@ exports[`query options and the request each query makes 1`] = `
         "github-work",
       ],
       "refetchInterval": [Function],
+      "retry": false,
+    },
+  },
+  "sessionLaunchRecordsQuery": {
+    "calls": [
+      [
+        "/v1/sessions/{id}/launch-records",
+        {
+          "params": {
+            "path": {
+              "id": "id-1",
+            },
+            "query": {
+              "limit": 100,
+            },
+          },
+        },
+      ],
+    ],
+    "options": {
+      "queryKey": [
+        {
+          "actor": "user:u-1",
+          "workspace": "w-1",
+        },
+        "sessions",
+        "id-1",
+        "launch-records",
+      ],
       "retry": false,
     },
   },
@@ -1109,6 +1150,65 @@ exports[`query options and the request each query makes 1`] = `
       "retry": false,
     },
   },
+  "startedSessionCountsQuery": {
+    "calls": [
+      [
+        "/v1/sessions/counts",
+        {
+          "params": {
+            "query": {
+              "relation": "started",
+            },
+          },
+        },
+      ],
+    ],
+    "options": {
+      "queryKey": [
+        {
+          "actor": "user:u-1",
+          "workspace": "w-1",
+        },
+        "sessions",
+        {
+          "counts": "started",
+        },
+      ],
+      "refetchInterval": [Function],
+      "retry": false,
+    },
+  },
+  "startedSessionsQuery": {
+    "calls": [
+      [
+        "/v1/sessions",
+        {
+          "params": {
+            "query": {
+              "limit": 6,
+              "relation": "started",
+              "status": "id-1",
+            },
+          },
+        },
+      ],
+    ],
+    "options": {
+      "queryKey": [
+        {
+          "actor": "user:u-1",
+          "workspace": "w-1",
+        },
+        "sessions",
+        {
+          "list": "started",
+          "status": "id-1",
+        },
+      ],
+      "refetchInterval": [Function],
+      "retry": false,
+    },
+  },
   "takeoversQuery": {
     "calls": [
       [
@@ -1216,16 +1316,14 @@ exports[`query options and the request each query makes 1`] = `
       "retry": false,
     },
   },
-  "usageBreakdownQuery": {
+  "usageAgentCostsQuery": {
     "calls": [
       [
-        "/v1/usage/breakdown",
+        "/v1/usage/agent-costs",
         {
           "params": {
             "query": {
-              "by": undefined,
-              "scope": "id-1",
-              "since": undefined,
+              "ids": "-,1,d,i",
             },
           },
         },
@@ -1237,94 +1335,13 @@ exports[`query options and the request each query makes 1`] = `
           "actor": "user:u-1",
           "workspace": "w-1",
         },
-        "usage-breakdown",
-        "id-1",
-        undefined,
-        null,
-        undefined,
-      ],
-      "retry": false,
-    },
-  },
-  "usageOutcomesQuery": {
-    "calls": [
-      [
-        "/v1/usage/outcomes",
-        {
-          "params": {
-            "query": {
-              "scope": "id-1",
-              "since": undefined,
-            },
-          },
-        },
-      ],
-    ],
-    "options": {
-      "queryKey": [
-        {
-          "actor": "user:u-1",
-          "workspace": "w-1",
-        },
-        "usage-outcomes",
-        "id-1",
-        undefined,
-        null,
-      ],
-      "retry": false,
-    },
-  },
-  "usagePeopleQuery": {
-    "calls": [
-      [
-        "/v1/usage/people",
-        {
-          "params": {
-            "query": {
-              "since": "id-1",
-            },
-          },
-        },
-      ],
-    ],
-    "options": {
-      "queryKey": [
-        {
-          "actor": "user:u-1",
-          "workspace": "w-1",
-        },
-        "usage-people",
-        "id-1",
-        null,
-        null,
-      ],
-      "retry": false,
-    },
-  },
-  "usageSeriesQuery": {
-    "calls": [
-      [
-        "/v1/usage/series",
-        {
-          "params": {
-            "query": {
-              "scope": "id-1",
-              "since": undefined,
-            },
-          },
-        },
-      ],
-    ],
-    "options": {
-      "queryKey": [
-        {
-          "actor": "user:u-1",
-          "workspace": "w-1",
-        },
-        "usage-series",
-        "id-1",
-        undefined,
-        null,
+        "usage-agent-costs",
+        [
+          "-",
+          "1",
+          "d",
+          "i",
+        ],
       ],
       "retry": false,
     },

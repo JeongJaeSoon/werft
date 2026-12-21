@@ -6,12 +6,13 @@ import type { RoutineRecord } from "./ports/routine-store.ts";
 import { routineRunPlaces } from "./routine-run-place.ts";
 
 type Deps = Parameters<typeof routineRunPlaces>[0];
-type Budget = Awaited<ReturnType<Deps["budgets"]["getBudgetLimit"]>>;
+type Budget = Awaited<ReturnType<Deps["budgets"]["get"]>>;
 
 const part = (agentStopped: boolean | null) => ({
   spent: 0,
   reserved: 0,
   agentStopped,
+  stopped: agentStopped === null ? null : false,
 });
 const budget = (cost: boolean | null, tokens: boolean | null) =>
   ({
@@ -28,8 +29,8 @@ const budget = (cost: boolean | null, tokens: boolean | null) =>
 
 describe("budgetTakesAgentWork", () => {
   const cases: [string, Budget, boolean][] = [
-    ["no team", null, false],
-    ["a team with no limit", budget(null, null), false],
+    ["no such agent", null, false],
+    ["an agent with no limit", budget(null, null), false],
     ["a cost limit not reached", budget(false, null), true],
     ["a token limit not reached", budget(null, false), true],
     ["both limits, neither reached", budget(false, false), true],
@@ -71,10 +72,16 @@ type World = {
     | { status: "dropped"; reason: string };
   binding: Partial<SurfaceBindingRecord> | null;
   app: { id: string } | null;
-  place: { rollout: string; agentActive: boolean; channelState: string };
-  /** Who made the routine, and what Slack says of them in the channel. */
+  place: {
+    rollout: string;
+    agentActive: boolean;
+    channelState: string;
+    workspaceStopped?: boolean;
+  };
   maker: string | null;
-  member: Awaited<ReturnType<Deps["members"]["answerMembership"]>>;
+  /** The thread the routine was made in, and what is in the way there. */
+  threadTs: string | null;
+  inThread: Awaited<ReturnType<Deps["thread"]>>;
   budget: Budget;
 };
 
@@ -92,7 +99,8 @@ function placesOf(change: Partial<World> = {}) {
     app: { id: ids.slackAppId },
     place: { rollout: "on", agentActive: true, channelState: "active" },
     maker: MAKER,
-    member: "member",
+    threadTs: null,
+    inThread: null,
     budget: budget(false, null),
     ...change,
   };
@@ -147,21 +155,24 @@ function placesOf(change: Partial<World> = {}) {
       },
     },
     apps: { findForAgent: async () => world.app as never },
-    members: {
-      answerMembership: async (question) => {
-        asked.push(`member ${JSON.stringify(question)}`);
-        return world.member;
-      },
+    thread: async (of, threadTs, place) => {
+      asked.push(`thread ${of.id} ${threadTs} ${place.bindingId}`);
+      return world.inThread;
     },
     budgets: {
-      getBudgetLimit: async (workspaceId, teamId) => {
-        asked.push(`budget ${workspaceId} ${teamId}`);
+      get: async (workspaceId, agentId) => {
+        asked.push(`budget ${workspaceId} ${agentId}`);
         return world.budget;
       },
     },
   });
   return {
-    read: () => read({ ...routine, createdByUserId: world.maker }),
+    read: () =>
+      read({
+        ...routine,
+        createdByUserId: world.maker,
+        threadTs: world.threadTs,
+      }),
     asked,
   };
 }
@@ -194,7 +205,7 @@ describe("routineRunPlaces", () => {
         teamId: "T0ACME",
         channelId: "C0OPS",
       })}`,
-      `budget ${ids.workspaceId} ${ids.teamId}`,
+      `budget ${ids.workspaceId} ${ids.agentId}`,
     ]);
   });
 
@@ -214,6 +225,18 @@ describe("routineRunPlaces", () => {
     [
       "an agent the channel's conversation reads as not active",
       { place: { rollout: "on", agentActive: false, channelState: "active" } },
+      "agent_stopped",
+    ],
+    [
+      "an agent whose whole workspace is stopped in an emergency",
+      {
+        place: {
+          rollout: "on",
+          agentActive: true,
+          channelState: "active",
+          workspaceStopped: true,
+        },
+      },
       "agent_stopped",
     ],
     [
@@ -305,32 +328,31 @@ describe("routineRunPlaces", () => {
       "place_unreachable",
     ],
     [
-      "a private channel the routine's maker is no longer in",
-      { binding: PRIVATE, member: "not_member" },
+      "a private channel the bot is known not to be in",
+      {
+        binding: {
+          ...PRIVATE,
+          membership: { state: "awaiting_invite" } as never,
+        },
+      },
       "place_unreachable",
     ],
     [
-      "a private channel whose maker has no Slack link left to ask about",
-      { binding: PRIVATE, member: "unknowable" },
+      "a private channel the bot left",
+      { binding: { ...PRIVATE, status: "left" } },
       "place_unreachable",
     ],
     [
-      "a private channel Slack cannot say, for now, the maker is in",
-      { binding: PRIVATE, member: "unconfirmed" },
-      "membership_unconfirmed",
+      "an agent with no budget",
+      { budget: budget(null, null) },
+      "budget_refused",
     ],
-    [
-      "a private channel's routine whose maker is gone",
-      { binding: PRIVATE, maker: null },
-      "place_unreachable",
-    ],
-    ["a team with no budget", { budget: budget(null, null) }, "budget_refused"],
     [
       "a budget that stopped the agent's work",
       { budget: budget(true, null) },
       "budget_refused",
     ],
-    ["no team to pay", { budget: null }, "budget_refused"],
+    ["no live agent's budget to read", { budget: null }, "budget_refused"],
   ];
   test.each(blocked)(
     "%s: no run opens, for %j → %s",
@@ -374,58 +396,50 @@ describe("routineRunPlaces", () => {
     expect(asked.some((line) => line.startsWith("budget"))).toBe(false);
   });
 
-  test("in a private channel the routine's maker is asked for as a member of it now, after the channel and before the budget; a member's routine opens", async () => {
-    const { read, asked } = placesOf({ binding: PRIVATE });
-    expect(await read()).toMatchObject({
-      block: null,
-      place: { channelKind: "private_channel" },
+  test("a private channel's run opens whether or not the one who made the routine is still known", async () => {
+    for (const maker of [MAKER, null]) {
+      const { read } = placesOf({ binding: PRIVATE, maker });
+      expect(await read()).toMatchObject({
+        block: null,
+        place: { channelKind: "private_channel" },
+      });
+    }
+  });
+
+  test("a routine made in a thread: the thread is read after the channel, before the budget, with the place the channel gave", async () => {
+    const { read, asked } = placesOf({
+      binding: PRIVATE,
+      threadTs: "1792700000.000900",
     });
-    expect(asked.slice(3)).toEqual([
-      `place ${JSON.stringify({
-        kind: "channel",
-        workspaceId: ids.workspaceId,
-        agentId: ids.agentId,
-        teamId: "T0ACME",
-        channelId: "C0OPS",
-      })}`,
-      `member ${JSON.stringify({
-        workspaceId: ids.workspaceId,
-        agentId: ids.agentId,
-        channelId: "C0OPS",
-        userId: MAKER,
-      })}`,
-      `budget ${ids.workspaceId} ${ids.teamId}`,
+    expect((await read()).block).toBeNull();
+    expect(asked.slice(4)).toEqual([
+      `thread ${routine.id} 1792700000.000900 ${ids.bindingId}`,
+      `budget ${ids.workspaceId} ${ids.agentId}`,
     ]);
   });
 
-  test("a public channel asks for no one's membership, whoever made the routine and whatever Slack would say", async () => {
-    for (const member of ["not_member", "unconfirmed", "unknowable"] as const) {
-      for (const maker of [MAKER, null]) {
-        const { read, asked } = placesOf({ member, maker });
-        expect((await read()).block).toBeNull();
-        expect(asked.some((line) => line.startsWith("member"))).toBe(false);
-      }
-    }
-  });
+  test.each(["place_unreachable", "thread_work_stopped"] as const)(
+    "what is in the way in the thread is told as it is read (%s), before the budget, and the budget is not read",
+    async (inThread) => {
+      const { read, asked } = placesOf({
+        threadTs: "1792700000.000900",
+        inThread,
+        budget: null,
+      });
+      expect((await read()).block).toBe(inThread);
+      expect(asked.some((line) => line.startsWith("budget"))).toBe(false);
+    },
+  );
 
-  test("a maker who is gone is not asked about, and a channel that cannot be reached asks about no one", async () => {
+  test("a routine made in a channel reads no thread; one whose channel cannot be reached does not read its thread either", async () => {
     for (const change of [
-      { binding: PRIVATE, maker: null },
-      { binding: { ...PRIVATE, status: "left" as const } },
-      { binding: { ...PRIVATE, mode: "off" as const } },
+      { inThread: "thread_work_stopped" as const },
+      { threadTs: "1792700000.000900", binding: null },
     ]) {
       const { read, asked } = placesOf(change);
-      expect((await read()).block).toBe("place_unreachable");
-      expect(asked.some((line) => line.startsWith("member"))).toBe(false);
+      await read();
+      expect(asked.some((line) => line.startsWith("thread"))).toBe(false);
     }
-  });
-
-  test("the maker's place in a private channel is told before the budget, a Slack that cannot say included", async () => {
-    expect(
-      await blockOf({ binding: PRIVATE, member: "not_member", budget: null }),
-    ).toBe("place_unreachable");
-    expect(
-      await blockOf({ binding: PRIVATE, member: "unconfirmed", budget: null }),
-    ).toBe("membership_unconfirmed");
+    expect(await blockOf({ inThread: "thread_work_stopped" })).toBeNull();
   });
 });

@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { type ApiClient, type ApiError, unwrap } from "@werft-ai/client";
 import type {
+  BudgetTimeZoneChange,
   InstallationConfig,
   InstallationConfigKey,
   UpdateInstallationConfigResponse,
@@ -49,8 +50,22 @@ import {
   type SwitchKey,
   type SwitchSetting,
 } from "./execution-limits-data.ts";
+import {
+  ARCHIVE_DAYS,
+  ARCHIVE_DRY_RUN_ENV,
+  archiveDaysOf,
+  CLEANUP_DAYS,
+  cleanupDaysOf,
+  REDIRECT_HOSTS_MAX,
+  REDIRECTS_ENV,
+  redirectHostsOf,
+} from "./execution-limits-values.ts";
 import { ExecutionNow } from "./execution-now.tsx";
 import { useDeletedCount } from "./session-cleanups.tsx";
+import {
+  ChannelKindRow,
+  channelKindPending,
+} from "./slack-channel-kind-check.tsx";
 import { SECTIONS } from "./workspace-settings.tsx";
 
 const PERMISSION = "installation.settings.manage";
@@ -65,7 +80,11 @@ type Patch = {
 /** What is typed or chosen, by key; a key with none shows the saved value. */
 type Drafts = Partial<
   Record<
-    NumberKey | "session_archive_after_days" | "session_cleanup_after_days",
+    | NumberKey
+    | "session_archive_after_days"
+    | "session_cleanup_after_days"
+    | "slack_channel_kind_check_utc_minute"
+    | "slack_channel_kind_check_interval_hours",
     string
   > &
     Record<SwitchKey, boolean> & {
@@ -74,6 +93,7 @@ type Drafts = Partial<
       session_archive_dry_run: boolean;
       turn_yield_enabled: boolean;
       packages_redirect_hosts: string;
+      budget_time_zone: string;
     }
 >;
 /** One row of the form: a number limit's name, or one of the others. */
@@ -85,7 +105,10 @@ type Row =
   | "enforce"
   | "archive"
   | "cleanup"
-  | "redirects";
+  | "redirects"
+  | "budgetTimeZone"
+  | "channelKind"
+  | "channelKindHours";
 /** A control that carries its own error: the archive row has two. */
 type Field = Row | "archiveMode";
 
@@ -94,46 +117,7 @@ export const ENFORCE_VALUES: readonly Enforce[] = ["warn", "fail", "off"];
 export const CONTENT_MODE_ENV = "TRACE_CONTENT_MODE";
 export const CONTENT_MODE_VALUES: readonly ContentMode[] = ["full", "metadata"];
 
-/** 0 archives nothing; otherwise a whole number of days in this range. */
-export const ARCHIVE_DAYS = {
-  env: "SESSION_ARCHIVE_AFTER_DAYS",
-  min: 30,
-  max: 3650,
-} as const;
-export const ARCHIVE_DRY_RUN_ENV = "SESSION_ARCHIVE_DRY_RUN";
-
-/** 0 cleans nothing up; otherwise a whole number of days in this range. */
-export const CLEANUP_DAYS = { min: 30, max: 3650 } as const;
-
-/** Whole days: 0, or in the range; else null. */
-function daysOf(
-  range: { readonly min: number; readonly max: number },
-  text: string,
-): number | null {
-  const trimmed = text.trim();
-  if (!/^\d+$/.test(trimmed)) return null;
-  const days = Number(trimmed);
-  return days === 0 || (days >= range.min && days <= range.max) ? days : null;
-}
-
-export const archiveDaysOf = (text: string) => daysOf(ARCHIVE_DAYS, text);
-export const cleanupDaysOf = (text: string) => daysOf(CLEANUP_DAYS, text);
-
-export const REDIRECTS_ENV = "EGRESS_PACKAGES_REDIRECT_ALLOWLIST";
-export const REDIRECT_HOSTS_MAX = 256;
-const HOST_PORT =
-  /^(?:\[[0-9A-Fa-f:.]+\]|[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?):(\d{1,5})$/;
-
-/** The hosts, one `host:port` a line (or comma), blanks dropped; else null. */
-export function redirectHostsOf(text: string): string[] | null {
-  const hosts = text.split(/[\s,]+/).filter((entry) => entry !== "");
-  if (hosts.length > REDIRECT_HOSTS_MAX) return null;
-  const valid = hosts.every((entry) => {
-    const port = Number(HOST_PORT.exec(entry)?.[1] ?? 0);
-    return port >= 1 && port <= 65_535;
-  });
-  return valid ? hosts : null;
-}
+export * from "./execution-limits-values.ts";
 
 /** The cleanup's period; an API older than the key answers without it. */
 const cleanupOf = (config: InstallationConfig): DaysEntry | undefined =>
@@ -178,19 +162,24 @@ export function ExecutionLimitsScreen() {
 
 const ROWS: readonly Row[] = [
   // The yield switch sits right below the turn time it goes by, and the
-  // trace content mode right above the content size it goes with.
+  // trace content mode right above the content size it goes with; the
+  // budget time zone follows the spend limits.
   ...NUMBER_LIMITS.flatMap((limit): Row[] =>
     limit.name === "longTurn"
       ? [limit.name, "yield"]
       : limit.name === "contentBytes"
         ? ["contentMode", limit.name]
-        : [limit.name],
+        : limit.name === "tokens"
+          ? [limit.name, "budgetTimeZone"]
+          : [limit.name],
   ),
   "enforce",
   "archive",
   ...SWITCH_SETTINGS.map((setting) => setting.name),
   "cleanup",
   "redirects",
+  "channelKind",
+  "channelKindHours",
 ];
 const ROW_OF = Object.fromEntries([
   ...NUMBER_LIMITS.map((limit) => [limit.key, limit.name]),
@@ -202,6 +191,9 @@ const ROW_OF = Object.fromEntries([
   ["session_archive_dry_run", "archive"],
   ["session_cleanup_after_days", "cleanup"],
   ["packages_redirect_hosts", "redirects"],
+  ["budget_time_zone", "budgetTimeZone"],
+  ["slack_channel_kind_check_utc_minute", "channelKind"],
+  ["slack_channel_kind_check_interval_hours", "channelKindHours"],
 ]) as Record<string, Row | undefined>;
 
 /** The rows of these keys, in the form's order. */
@@ -304,6 +296,14 @@ function pendingOf(
       patch.packages_redirect_hosts = hosts;
     }
   }
+  // An older API answers without it, as with the number limits above.
+  if (config.budget_time_zone !== undefined) {
+    const zone = drafts.budget_time_zone ?? config.budget_time_zone.value;
+    if (differs("budget_time_zone", zone)) patch.budget_time_zone = zone;
+  }
+  const kindCheck = channelKindPending(config, drafts);
+  Object.assign(patch, kindCheck.patch);
+  invalid.push(...kindCheck.invalid);
   return { patch, invalid };
 }
 
@@ -368,6 +368,12 @@ function Limits({
       return overlap === null
         ? t("limits.redirects.invalid", { max: REDIRECT_HOSTS_MAX })
         : t("networkAccess.redirectOverlap", { hosts: overlap.join(", ") });
+    }
+    if (row === "budgetTimeZone" && error?.code === "BAD_REQUEST") {
+      return t("limits.budgetTimeZone.invalid");
+    }
+    if (row === "channelKind" || row === "channelKindHours") {
+      return t(`limits.${row}.invalid`);
     }
     const limit = NUMBER_LIMITS.find((each) => each.name === row);
     // A choice or a switch is never invalid here; only the server refuses.
@@ -526,6 +532,19 @@ function Limits({
               controlRef={controlOf(limit.name)}
               onChange={(text) => change({ [limit.key]: text } as Drafts)}
             />
+            {limit.name === "tokens" &&
+            config.budget_time_zone !== undefined ? (
+              <TimeZoneRow
+                entry={config.budget_time_zone}
+                change={config.budget_time_zone_change ?? null}
+                chosen={
+                  drafts.budget_time_zone ?? config.budget_time_zone.value
+                }
+                error={errors.budgetTimeZone}
+                controlRef={controlOf("budgetTimeZone")}
+                onChange={(zone) => change({ budget_time_zone: zone })}
+              />
+            ) : null}
             {limit.name === "longTurn" &&
             config.turn_yield_enabled !== undefined ? (
               <SwitchRow
@@ -612,6 +631,15 @@ function Limits({
             onChange={(text) => change({ packages_redirect_hosts: text })}
           />
         )}
+        <ChannelKindRow
+          config={config}
+          typed={drafts}
+          timeError={errors.channelKind}
+          hoursError={errors.channelKindHours}
+          timeRef={controlOf("channelKind")}
+          hoursRef={controlOf("channelKindHours")}
+          onChange={change}
+        />
       </div>
       <ConfirmDialog
         open={confirming}
@@ -884,6 +912,101 @@ function Notes({
         </Text>
       ))}
     </div>
+  );
+}
+
+/** The runtime's IANA zones, UTC first, and the saved one if it lacks it. */
+function zoneChoices(saved: string): string[] {
+  const zones = new Set(["UTC", saved]);
+  for (const zone of Intl.supportedValuesOf("timeZone")) zones.add(zone);
+  return [...zones];
+}
+
+/** The zone budget months are cut in, and when a saved change takes over. */
+function TimeZoneRow({
+  entry,
+  change,
+  chosen,
+  error,
+  controlRef,
+  onChange,
+}: {
+  readonly entry: InstallationConfig["budget_time_zone"];
+  readonly change: BudgetTimeZoneChange | null;
+  readonly chosen: string;
+  readonly error: string | undefined;
+  readonly controlRef: Ref<HTMLSelectElement>;
+  readonly onChange: (zone: string) => void;
+}) {
+  const { t, locale } = useI18n();
+  const id = useId();
+
+  return (
+    <FormRow
+      label={t("limits.budgetTimeZone.title")}
+      hint={t("limits.budgetTimeZone.hint")}
+    >
+      {entry.blocked ? (
+        <Blocked
+          id={`${id}-blocked`}
+          env={undefined}
+          refused={t("limits.budgetTimeZone.refused")}
+        />
+      ) : null}
+      <div className="flex items-center gap-2">
+        <NativeSelect
+          ref={controlRef}
+          name="budget_time_zone"
+          value={chosen}
+          aria-label={t("limits.budgetTimeZone.label")}
+          aria-invalid={error !== undefined || undefined}
+          aria-describedby={describedBy(
+            entry.blocked && `${id}-blocked`,
+            `${id}-notes`,
+            error !== undefined && `${id}-error`,
+          )}
+          onChange={(event) => onChange(event.target.value)}
+        >
+          {zoneChoices(entry.value).map((zone) => (
+            <NativeSelectOption key={zone} value={zone}>
+              {zone}
+            </NativeSelectOption>
+          ))}
+        </NativeSelect>
+        {chosen === entry.default ? null : (
+          <Button
+            type="button"
+            variant="ghost"
+            onClick={() => onChange(entry.default)}
+          >
+            {t("limits.useDefault")}
+          </Button>
+        )}
+      </div>
+      <Notes
+        id={`${id}-notes`}
+        lines={[
+          t("limits.budgetTimeZone.detail"),
+          t(
+            entry.saved || entry.blocked
+              ? "limits.defaultIs"
+              : "limits.defaultApplies",
+            { value: entry.default },
+          ),
+          t("limits.budgetTimeZone.applies"),
+          ...(change === null
+            ? []
+            : [
+                t("limits.budgetTimeZone.pending", {
+                  zone: entry.value,
+                  date: formatTimestamp(change.applies_from, locale),
+                  previous: change.previous,
+                }),
+              ]),
+        ]}
+      />
+      <FieldError id={`${id}-error`}>{error}</FieldError>
+    </FormRow>
   );
 }
 

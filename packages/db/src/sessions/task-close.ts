@@ -167,6 +167,20 @@ const TIME_RULE_DUE = sql`
       AND ${QUIET_RULE_STATES}))`;
 
 /**
+ * What TIME_RULE_DUE asks of task `s`'s own row, before any of its turns is
+ * read: its last activity (turnClock) is never before its creation or its
+ * last turn, so one due has both as old as its idle days, or as its quiet
+ * days if it has limits to reach and waits on no recovery decision. A pass
+ * reads the turns of those alone, not of every open task.
+ */
+const TIME_RULE_MAY_BE_DUE = sql`(
+  greatest(s.created_at, s.last_turn_at) <= now() - ${IDLE_DAYS}
+  OR (greatest(s.created_at, s.last_turn_at) <= now() - ${QUIET_DAYS}
+    AND ${QUIET_RULE_STATES}
+    AND coalesce(s.task_interpretation -> 'limits' ->> 'turns',
+      s.task_interpretation -> 'limits' ->> 'hours') IS NOT NULL))`;
+
+/**
  * A session's last activity, its turns, and the time they ran. Activity is
  * its creation, a turn queued, started or ended, a request of it answered,
  * and what its surface counts of its threads of `threads` (threadActivityAt:
@@ -443,6 +457,7 @@ export function createPostgresTaskCloses(
         await db.execute(sql`
           SELECT s.id FROM ${sessions} s ${turnClock(close, "open")}
           WHERE ${TIME_RULE_STATES}
+            AND ${TIME_RULE_MAY_BE_DUE}
             AND ${TIME_RULE_DUE}
             AND (s.dormant_since IS NULL
               OR s.admission_state = 'recovery_required')

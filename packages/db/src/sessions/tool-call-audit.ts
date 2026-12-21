@@ -8,7 +8,6 @@ import {
 } from "@werft-ai/contracts";
 import type { ToolAuditOutcome } from "@werft-ai/platform";
 import { and, eq, inArray } from "drizzle-orm";
-import { expireByAuditRetention } from "../access-control/index.ts";
 import type { Database } from "../queries.ts";
 import {
   agentReleases,
@@ -206,13 +205,6 @@ export async function insertAskedToolCallAudit(
 
 export type SanitizedToolName = { name: string; mcpServer: string | null };
 
-export function expireToolCallAudits(
-  db: Database,
-  input: { limit: number; dryRun: boolean },
-): Promise<number> {
-  return expireByAuditRetention(db, toolCallAudits, input);
-}
-
 async function subjectOf(
   tx: Database,
   session: SessionRow,
@@ -225,11 +217,18 @@ async function subjectOf(
     | "actorUserId"
     | "principalKind"
     | "principalId"
+    | "requesterKind"
+    | "requesterId"
     | "surface"
   >
 > {
   const [turn] = await tx
-    .select({ actorId: turns.actorId, channel: turns.channel })
+    .select({
+      actorId: turns.actorId,
+      channel: turns.channel,
+      requesterKind: turns.requesterKind,
+      requesterId: turns.requesterId,
+    })
     .from(turns)
     .where(eq(turns.id, turnRowId))
     .limit(1);
@@ -253,6 +252,8 @@ async function subjectOf(
     actorUserId: turn?.actorId ?? null,
     principalKind: principal?.kind ?? null,
     principalId: principal?.id ?? null,
+    requesterKind: turn?.requesterKind ?? null,
+    requesterId: turn?.requesterId ?? null,
     surface: turn?.channel ?? session.channel ?? null,
   };
 }

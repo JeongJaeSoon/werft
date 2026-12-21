@@ -29,6 +29,7 @@ import {
   egressProxyOf,
   rememberingBound,
 } from "./egress-bind.ts";
+import { writeEgressTrust } from "./egress-trust.ts";
 import { EngineProcesses } from "./engine-processes.ts";
 import {
   extensionBundlePath,
@@ -215,6 +216,7 @@ export function createWorkerHost(
     gateway,
     gitTrailers: (claim) => writeGitTrailers(config.runtime.home, claim),
     gitEnvironment: (claim) => gitEnvironmentFor(claim, imageHooks),
+    egressTrust: (claim) => writeEgressTrust(config.runtime.home, claim, warn),
     extensionBundles: (claim, signal) =>
       publishExtensionBundles({
         home: config.runtime.home,
@@ -362,6 +364,9 @@ export function runtimeStart(
       ...(launch.runtimeConfig.response_language === undefined
         ? {}
         : { responseLanguage: launch.runtimeConfig.response_language }),
+      ...(launch.runtimeConfig.agents_md === undefined
+        ? {}
+        : { agentInstructions: launch.runtimeConfig.agents_md }),
       ...(launch.runtimeConfig.skip_web_fetch_preflight === true
         ? { skipWebFetchPreflight: true as const }
         : {}),
@@ -377,11 +382,12 @@ export function runtimeStart(
       ...(launch.gitEnvironment === undefined
         ? {}
         : { gitEnvironment: launch.gitEnvironment }),
+      ...(launch.egressTrust === undefined
+        ? {}
+        : { egressTrust: launch.egressTrust }),
       ...(launch.egressReportToken === undefined
         ? {}
         : { egressReportToken: launch.egressReportToken }),
-      // `launch.runtimeConfig.env`, which only an older server sends, is
-      // dropped unread: user variables are retired.
     },
     bindings: {
       ...profile.bindings,

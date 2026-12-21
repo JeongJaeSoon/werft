@@ -5,11 +5,15 @@ import {
 } from "@werft-ai/contracts";
 import type {
   RoutinePassDeps,
+  RoutineRecord,
   SurfaceOutboxStatus,
   SurfaceOutboxWriter,
 } from "@werft-ai/platform";
-import { sql } from "drizzle-orm";
+import { and, eq, isNull, or, sql } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
+import { administers } from "../access-control/index.ts";
 import type { Database } from "../queries.ts";
+import { linkedAccounts, memberships, users } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { noticeLocale } from "./notice-locale.ts";
 
@@ -18,6 +22,133 @@ export const routineRunNoticeKey = (runId: string) => `routine-run:${runId}`;
 
 /** One "server was down" line per run, under its first line. */
 export const routineRunDownKey = (runId: string) => `routine-run-down:${runId}`;
+
+/** One "paused itself" line per run that paused its routine. */
+export const routinePausedKey = (runId: string) => `routine-paused:${runId}`;
+
+const pauseMember = alias(memberships, "pause_member");
+const pauseUser = alias(users, "pause_user");
+
+/**
+ * Whom a routine's pause calls, by Slack user id: the one who made it and
+ * every admin of its agent, its managing team's members among them, once
+ * each. Only live members of the workspace with a Slack account linked, and
+ * active, in the routine's Slack team; anyone else is left out.
+ */
+export async function routinePauseMentions(
+  db: Database,
+  routine: Pick<
+    RoutineRecord,
+    "workspaceId" | "agentId" | "installationId" | "createdByUserId"
+  >,
+): Promise<string[]> {
+  const rows = await db
+    .selectDistinct({ slackUserId: linkedAccounts.externalUserId })
+    .from(pauseMember)
+    .innerJoin(
+      pauseUser,
+      and(eq(pauseUser.id, pauseMember.userId), isNull(pauseUser.disabledAt)),
+    )
+    .innerJoin(
+      linkedAccounts,
+      and(
+        eq(linkedAccounts.workspaceId, pauseMember.workspaceId),
+        eq(linkedAccounts.userId, pauseMember.userId),
+        eq(linkedAccounts.provider, "slack"),
+        eq(linkedAccounts.status, "active"),
+        eq(
+          linkedAccounts.externalTenant,
+          sql`(SELECT i.team_id FROM slack_installations i
+            WHERE i.id = ${routine.installationId}::uuid)`,
+        ),
+      ),
+    )
+    .where(
+      and(
+        eq(pauseMember.workspaceId, routine.workspaceId),
+        isNull(pauseMember.disabledAt),
+        or(
+          routine.createdByUserId === null
+            ? undefined
+            : eq(pauseMember.userId, routine.createdByUserId),
+          administers(
+            db,
+            routine.workspaceId,
+            pauseMember.userId,
+            routine.agentId,
+          ),
+        ),
+      ),
+    )
+    .orderBy(linkedAccounts.externalUserId);
+  return rows.map((row) => row.slackUserId);
+}
+
+/**
+ * The line a routine that paused itself leaves where its runs go: the top of
+ * its channel, or its thread for one made in a thread. One paused for its
+ * maker, or because its place could not be reached, leaves it at the top:
+ * Slack takes a line into a thread it no longer has without a refusal, and no
+ * one would read it. In the language of a run's first line; once per run that
+ * paused it.
+ */
+export function createPostgresRoutinePausedLines(
+  db: Database,
+  outbox: Pick<SurfaceOutboxWriter, "enqueue">,
+): RoutinePassDeps["pausedMissed"] {
+  return async (routine, run, cause) => {
+    const [where] = rowsOf<{ app_id: string; locale: UserLocale | null }>(
+      await db.execute(sql`
+        SELECT sa.id AS app_id, ${noticeLocale(
+          sql`a.active_release_id`,
+          sql`(SELECT u.locale FROM users u
+            WHERE u.id = ${routine.createdByUserId}::uuid)`,
+        )} AS locale
+        FROM slack_installations i
+        JOIN slack_apps sa ON sa.app_id = i.app_id
+        JOIN agents a ON a.id = sa.agent_id
+        WHERE i.id = ${routine.installationId}::uuid
+          AND sa.agent_id = ${routine.agentId}::uuid`),
+    );
+    if (where === undefined) {
+      throw new Error("routine paused line: the agent has no Slack app there");
+    }
+    const locale = where.locale ?? DEFAULT_USER_LOCALE;
+    const mentionUserIds = await routinePauseMentions(db, routine);
+    await outbox.enqueue({
+      workspaceId: routine.workspaceId,
+      agentId: routine.agentId.toLowerCase(),
+      appId: where.app_id,
+      installationId: routine.installationId,
+      kind: "routine_notice",
+      channelId: routine.channelId,
+      threadTs:
+        cause !== undefined || run.reason === "place_unreachable"
+          ? ""
+          : (routine.threadTs ?? ""),
+      surfaceUserId: null,
+      sessionLinkId: null,
+      sessionId: null,
+      body: {
+        text: routineNoticeText(locale, {
+          kind: "paused_itself",
+          name: routine.name,
+          cause:
+            cause === "maker_unseen" && routine.state === "ended"
+              ? "once_maker_unseen"
+              : (cause ?? "missed"),
+          count: routine.consecutiveMisses,
+          mentionUserIds,
+        }),
+        locale,
+        ...(mentionUserIds.length === 0
+          ? {}
+          : { mention_user_ids: mentionUserIds }),
+      },
+      dedupeKey: routinePausedKey(run.id),
+    });
+  };
+}
 
 /**
  * The grey line a run the server let pass leaves in its thread, in the
@@ -58,8 +189,64 @@ export function createPostgresRoutineRunDownLines(
   };
 }
 
+export type RoutineRunLine = {
+  workspaceId: string;
+  /** The agent's Slack app as Werft keeps it. */
+  slackAppId: string;
+  channelId: string;
+  ts: string;
+  body: { text: string; locale?: UserLocale };
+};
+
+/** A run's first line as it went up; null for one Slack never confirmed. */
+export async function routineRunLine(
+  db: Database,
+  runId: string,
+): Promise<RoutineRunLine | null> {
+  const [row] = rowsOf<{
+    workspace_id: string;
+    slack_app_id: string;
+    channel_id: string;
+    slack_ts: string;
+    body: RoutineRunLine["body"];
+  }>(
+    await db.execute(sql`
+      SELECT workspace_id, slack_app_id, channel_id, slack_ts, body
+      FROM slack_outbox
+      WHERE dedupe_key = ${routineRunNoticeKey(runId)}
+        AND slack_ts IS NOT NULL`),
+  );
+  return row === undefined
+    ? null
+    : {
+        workspaceId: row.workspace_id,
+        slackAppId: row.slack_app_id,
+        channelId: row.channel_id,
+        ts: row.slack_ts,
+        body: row.body,
+      };
+}
+
+/** Whether `ts` is the first line of a run of the routine that is over. */
+export async function routineRunOverAt(
+  db: Database,
+  routineId: string,
+  ts: string,
+): Promise<boolean> {
+  const rows = rowsOf(
+    await db.execute(sql`
+      SELECT 1 FROM routine_runs r
+      JOIN slack_outbox o
+        ON o.dedupe_key = ${routineRunNoticeKey("")}::text || r.id
+      WHERE r.routine_id = ${routineId}::uuid AND r.state <> 'open'
+        AND o.slack_ts = ${ts}`),
+  );
+  return rows.length > 0;
+}
+
 /**
- * A routine run's first line at the top of its channel, with its [Pause]:
+ * A routine run's first line, with its [Pause], at the top of its channel or
+ * in the thread the routine was made in:
  * written to the outbox once, then read for where Slack put it. A line whose
  * send failed, or may or may not have arrived, is `lost`: it is never sent
  * again, so its run opens no session.
@@ -95,7 +282,7 @@ export function createPostgresRoutineRunNotices(
         installationId: routine.installationId,
         kind: "routine_notice",
         channelId: routine.channelId,
-        threadTs: "",
+        threadTs: routine.threadTs ?? "",
         surfaceUserId: null,
         sessionLinkId: null,
         sessionId: null,

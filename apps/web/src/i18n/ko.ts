@@ -3,21 +3,26 @@ import { achievementRulesKo } from "./achievement-rules.ts";
 import { achievementsKo } from "./achievements.ts";
 import { agentAccessKo } from "./agent-access.ts";
 import { agentAdminsKo } from "./agent-admins.ts";
+import { agentBudgetKo } from "./agent-budget.ts";
 import { agentConversationsKo } from "./agent-conversations.ts";
 import { agentCredentialsKo } from "./agent-credentials.ts";
 import { agentEmergencyStopKo } from "./agent-emergency-stop.ts";
 import { agentFollowUpsKo } from "./agent-follow-ups.ts";
 import { agentGitHubKo } from "./agent-github.ts";
+import { agentInstructionsKo } from "./agent-instructions.ts";
 import { agentListKo } from "./agent-list.ts";
 import { agentMemoryKo } from "./agent-memory.ts";
 import { agentNewKo } from "./agent-new.ts";
 import { agentOverviewKo } from "./agent-overview.ts";
 import { agentReleasesKo } from "./agent-releases.ts";
+import { agentRoutinesKo } from "./agent-routines.ts";
 import { agentSettingsKo } from "./agent-settings.ts";
 import { agentSkillsKo } from "./agent-skills.ts";
+import { agentUsageKo } from "./agent-usage.ts";
 import { apiKeysKo } from "./api-keys.ts";
 import { auditLogKo } from "./audit-log.ts";
 import { authKo } from "./auth.ts";
+import { budgetTimeZoneKo } from "./budget-time-zone.ts";
 import { commonKo } from "./common.ts";
 import { dmKo } from "./dm.ts";
 import { errorsKo } from "./errors.ts";
@@ -26,6 +31,7 @@ import { githubKo } from "./github.ts";
 import { githubUserLinkKo } from "./github-user-link.ts";
 import { homeKo } from "./home.ts";
 import { homeTimelineKo } from "./home-timeline.ts";
+import { inboxKo } from "./inbox.ts";
 import { linkedKo } from "./linked.ts";
 import { loginMethodsKo } from "./login-methods.ts";
 import { loginProvidersKo } from "./login-providers.ts";
@@ -36,6 +42,7 @@ import { modelsKo } from "./models.ts";
 import { networkAccessKo } from "./network-access.ts";
 import { outputsKo } from "./outputs.ts";
 import { preferencesKo } from "./preferences.ts";
+import { rosterKo } from "./roster.ts";
 import { runtimePackagesKo } from "./runtime-packages.ts";
 import { sessionCleanupsKo } from "./session-cleanups.ts";
 import { sessionListKo } from "./session-list.ts";
@@ -48,6 +55,7 @@ import { skillRepositoryKo } from "./skill-repository.ts";
 import { skillRepositorySkillsKo } from "./skill-repository-skills.ts";
 import { skillRepositoryWaitKo } from "./skill-repository-wait.ts";
 import { skillReviewKo } from "./skill-review.ts";
+import { slackChannelKindCheckKo } from "./slack-channel-kind-check.ts";
 import { teamBudgetKo } from "./team-budget.ts";
 import { teamsKo } from "./teams.ts";
 import { usageKo } from "./usage.ts";
@@ -75,7 +83,7 @@ export const slackKo = {
   "slack.error.consoleOrigin":
     "콘솔의 공개 주소(CONSOLE_ORIGIN)가 설정되지 않아 Slack 앱을 만들 수 없습니다. 관리자에게 설정을 요청하세요.",
   "slack.error.eventsUrl":
-    "Slack이 이벤트를 보낼 https 주소를 알 수 없습니다. 관리자에게 CONSOLE_ORIGIN 설정을 요청하거나, 이벤트를 콘솔과 따로 받으면 어드민이 설정 > 연동 > Slack의 이벤트 입구 주소를 적으세요.",
+    "Slack이 이벤트를 보낼 https 주소를 알 수 없습니다. 관리자에게 CONSOLE_ORIGIN 설정을 요청하거나, 이벤트를 콘솔과 따로 받으면 어드민이 설정 > 연결·도구 > 앱 연동 > Slack의 이벤트 입구 주소를 적으세요.",
   "slack.error.creating":
     "앱 생성 결과를 확인 중입니다. Slack에 앱이 있는지 관리자에게 확인한 뒤 새로고침하세요.",
   "slack.error.notInstalled": "Slack 앱을 설치한 뒤 채널을 연결하세요.",
@@ -165,7 +173,7 @@ export const slackKo = {
     "워크스페이스에 App Configuration Token이 등록되지 않아 앱을 만들 수 없습니다.",
   "slack.configToken.needs_reentry":
     "워크스페이스에 저장된 토큰을 사용할 수 없어 앱을 만들 수 없습니다.",
-  "slack.configToken.settings": "연동 > Slack에서 토큰 등록",
+  "slack.configToken.settings": "앱 연동 > Slack에서 토큰 등록",
   "slack.configToken.askAdmin": "어드민에게 토큰 등록을 요청하세요.",
   "slack.install": "Slack 앱 설치",
   "slack.reinstall": "다시 설치",
@@ -210,8 +218,8 @@ export const slackKo = {
   "slack.addChannel": "채널 추가",
   "slack.cardHint": "이 에이전트가 Slack에서 쓰는 앱, 주소, 채널입니다.",
   "slack.tokenHint":
-    "이 에이전트의 Slack 앱을 만들 때 쓰는 워크스페이스의 {token}입니다. 등록과 교체는 연동 > Slack에서 합니다.",
-  "slack.tokenManage": "연동 > Slack에서 관리",
+    "이 에이전트의 Slack 앱을 만들 때 쓰는 워크스페이스의 {token}입니다. 등록과 교체는 앱 연동 > Slack에서 합니다.",
+  "slack.tokenManage": "앱 연동 > Slack에서 관리",
   "slack.addressesHint":
     "이 에이전트의 앱이 쓰는 이벤트 요청 URL입니다. 콘솔이 앱을 만들 때 자동으로 넣고, Slack이 이 주소를 확인해야 채널 글을 받습니다.",
   "slack.appsHint":
@@ -268,7 +276,7 @@ export const slackKo = {
   "slack.judgments.hintOn":
     "부르면 답하기가 켜져 있어, 끼어들기로 판단한 글에는 대화 턴이 답합니다(턴이 답하지 않기로 할 수도 있습니다).",
   "slack.judgments.knobs":
-    "판단이 너무 잦거나 드물면 채널의 듣기 설정, 저장소의 에이전트 지침(AGENTS.md)으로 맞춥니다. 판단 비용은 팀의 월 예산으로 정합니다.",
+    "판단이 너무 잦거나 드물면 채널의 듣기 설정, 저장소의 에이전트 지침(AGENTS.md)으로 맞춥니다. 판단 비용은 이 에이전트의 월 예산에서 나갑니다.",
   "slack.judgments.forbidden":
     "판단 기록은 워크스페이스 어드민과 이 에이전트의 관리자만 봅니다.",
   "slack.judgments.loading": "판단 기록을 불러오는 중입니다",
@@ -467,6 +475,7 @@ export const ko = {
   ...authKo,
   ...homeKo,
   ...homeTimelineKo,
+  ...inboxKo,
   ...membersKo,
   ...teamsKo,
   ...teamBudgetKo,
@@ -477,6 +486,8 @@ export const ko = {
   ...agentCredentialsKo,
   ...agentOverviewKo,
   ...agentAdminsKo,
+  ...agentBudgetKo,
+  ...agentUsageKo,
   ...modelsKo,
   ...settingsKo,
   ...sessionsKo,
@@ -485,9 +496,12 @@ export const ko = {
   ...linkedKo,
   ...loginSessionsKo,
   ...dmKo,
+  ...rosterKo,
   ...loginMethodsKo,
   ...loginProvidersKo,
   ...executionLimitsKo,
+  ...budgetTimeZoneKo,
+  ...slackChannelKindCheckKo,
   ...auditLogKo,
   ...outputsKo,
   ...sessionTaskKo,
@@ -508,9 +522,11 @@ export const ko = {
   ...githubKo,
   ...githubUserLinkKo,
   ...agentGitHubKo,
+  ...agentInstructionsKo,
   ...agentAccessKo,
   ...agentConversationsKo,
   ...agentFollowUpsKo,
+  ...agentRoutinesKo,
   ...agentMemoryKo,
   ...memoryAccessKo,
   ...usageKo,

@@ -9,6 +9,7 @@ import {
 } from "@werft-ai/contracts";
 import type { SurfaceUnansweredTurn } from "@werft-ai/platform";
 import { and, asc, eq, inArray, type SQL, sql } from "drizzle-orm";
+import { budgetMonthStartInstant } from "../limits/index.ts";
 import type { Database } from "../queries.ts";
 import {
   attempts,
@@ -87,7 +88,7 @@ export const sessionPaused = sql<boolean>`${sessions.admissionState} = 'paused'`
 // The refusal recordBudgetAccountRefusal kept on a failed turn, and whether
 // it is the session's first while the limit holds: no refusal told before
 // it (on an earlier turn that ended with a post, so not completed, stopped
-// or turnless) after the last completed turn ended, in the same UTC month.
+// or turnless) after the last completed turn ended, in the same budget month.
 // Found by the turn's attempt, the one its refused call ran in, so the
 // partial (session, attempt) index bounds the read to that attempt.
 export const budgetRefusalOfTurn = sql<NonNullable<
@@ -98,6 +99,8 @@ export const budgetRefusalOfTurn = sql<NonNullable<
     SELECT jsonb_strip_nulls(jsonb_build_object(
       'owner', r.payload->>'budget_owner',
       'reserveCost', r.payload->>'reserve_cost_usd',
+      'timeZone', r.payload->>'budget_time_zone',
+      'liftsOn', r.payload->>'budget_lifts_on',
       'first', NOT EXISTS (
         SELECT 1 FROM events p
         WHERE p.session_id = r.session_id
@@ -110,7 +113,7 @@ export const budgetRefusalOfTurn = sql<NonNullable<
             WHERE pt.id = p.turn_id
               AND pt.sequence < ${turns.sequence}
               AND pt.status IN ('failed', 'outcome_unknown'))
-          AND p.created_at >= date_trunc('month', r.created_at AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'
+          AND p.created_at >= ${budgetMonthStartInstant(sql`r.created_at`)}
           AND p.created_at > coalesce((
             SELECT max(ct.ended_at) FROM ${turns} ct
             WHERE ct.session_id = r.session_id
@@ -127,6 +130,21 @@ export const budgetRefusalOfTurn = sql<NonNullable<
     LIMIT 1)
   END
 )`;
+
+/**
+ * Whether a budget refused a call of the turn: an account's refusal or one
+ * of the session's own limits, each kept as an `error` event BUDGET_EXCEEDED
+ * on it. The engine reads the proxy's 403 as an authentication failure, so
+ * this, not the engine's word, says the budget ended the turn.
+ */
+export function budgetRefusedOnTurn(sessionId: SQL, turnRowId: SQL): SQL {
+  return sql`EXISTS (
+    SELECT 1 FROM events e
+    WHERE e.session_id = ${sessionId} AND e.turn_id = ${turnRowId}
+      AND e.type = 'error'
+      AND e.payload->>'code' = ${BUDGET_ACCOUNT_REFUSED_EVENT_CODE}
+      AND (e.payload ? 'budget_owner' OR e.payload ? 'session_limit'))`;
+}
 
 // The session's own limit recordSessionLimitRefusal kept on a failed turn
 // (one per turn), by the turn's attempt as budgetRefusalOfTurn reads its own.

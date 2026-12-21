@@ -80,10 +80,10 @@ export type ProviderExchangeOpenResult =
       // Which of the session's limits refused it; by the account, absent.
       limit?: SessionRefusedLimit;
       // The account that refused; null for the session, or for the agent's
-      // own work with no team to charge.
+      // own work with no agent to charge.
       accountId: BudgetAccountId | null;
       // Whose account refused; null for the session, and for the agent's
-      // own work with no team to charge.
+      // own work with no agent to charge.
       owner: BudgetOwnerKind | null;
       // By the account: the call's reserved cost when only that reserve
       // took it over its line, not what it spent. Absent otherwise.

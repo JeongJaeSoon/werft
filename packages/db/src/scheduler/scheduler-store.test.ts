@@ -2,6 +2,8 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import {
+  parseSessionId,
+  TURN_RAN_LONG_REASON,
   TURN_SLOT_YIELDED_REASON,
   TURN_TIMEOUT_BEFORE_INPUT_REASON,
 } from "@werft-ai/contracts";
@@ -11,9 +13,15 @@ import {
 } from "@werft-ai/contracts/queue-keys";
 import { MemoryLogSink, StructuredLogger } from "@werft-ai/observability";
 import {
+  type ExecutionBackend,
+  entrustedSeats,
   launchNonceFingerprint,
+  lineOrderOf,
   planLaunches,
+  reclaimWorkspaces,
   SEAT_RULES,
+  type WorkspaceTtls,
+  yieldsWanted,
 } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { and, asc, eq, inArray } from "drizzle-orm";
@@ -33,7 +41,7 @@ import {
   workerLaunches,
 } from "../schema.ts";
 import { SLACK_WAKE_CHANNEL } from "../slack-wake.ts";
-import { TEST_QUEUE, waitingIds } from "../testing/launches.ts";
+import { planLaunchFor, TEST_QUEUE, waitingIds } from "../testing/launches.ts";
 
 let client: PGlite;
 let db: PgliteDatabase<typeof schema>;
@@ -63,6 +71,8 @@ async function insertUnassigned(
     ...overrides,
   });
   await db.insert(unassignedSessions).values({ sessionId: id });
+  // Only a session with a plan that launches is in the line.
+  await planLaunchFor(db, id);
   return id;
 }
 
@@ -112,6 +122,83 @@ afterEach(async () => {
   await client.close();
 });
 
+describe("the runtime a launch is reserved to run in", () => {
+  const reserve = async (runtime?: "default" | "standard" | "highest") =>
+    store.reserveLaunch({
+      ...SPEC,
+      backend: "local_docker",
+      now: NOW,
+      ...(runtime === undefined ? {} : { runtime }),
+      sessionId: await insertUnassigned(),
+      slotLimit: 10,
+    });
+
+  test.each(["default", "standard", "highest"] as const)(
+    "a launch reserved for %s keeps it on its row and in what is listed of it",
+    async (runtime) => {
+      const reserved = await reserve(runtime);
+      expect(reserved?.runtime).toBe(runtime);
+      const [row] = await db
+        .select({ runtime: workerLaunches.runtime })
+        .from(workerLaunches);
+      expect(row?.runtime).toBe(runtime);
+      const [listed] = await store.listActiveExecutions("local_docker");
+      expect(listed?.runtime).toBe(runtime);
+    },
+  );
+
+  test("a launch reserved without one has none, and is listed with none", async () => {
+    const reserved = await reserve();
+    expect(reserved?.runtime).toBeNull();
+    const [row] = await db
+      .select({ runtime: workerLaunches.runtime })
+      .from(workerLaunches);
+    expect(row?.runtime).toBeNull();
+    const [listed] = await store.listActiveExecutions("local_docker");
+    expect(listed?.runtime).toBeNull();
+  });
+
+  test("a launch from before the column was kept is listed with none", async () => {
+    await seedLaunch("exec-old", await insertUnassigned(), "local_docker");
+    const [listed] = await store.listActiveExecutions("local_docker");
+    expect(listed?.runtime).toBeNull();
+  });
+
+  test.each(["microvm", "Standard", ""])(
+    "the table refuses %j as a runtime",
+    async (runtime) => {
+      const reserved = await reserve("standard");
+      if (!reserved) throw new Error("no launch");
+      const write = async () => {
+        await db
+          .update(workerLaunches)
+          .set({ runtime })
+          .where(eq(workerLaunches.executionId, reserved.executionId));
+      };
+      await expect(write()).rejects.toMatchObject({
+        cause: {
+          message: expect.stringContaining("worker_launches_runtime_check"),
+        },
+      });
+    },
+  );
+
+  test("a row that holds a runtime this host does not know fails to list, rather than run in another", async () => {
+    const reserved = await reserve("standard");
+    if (!reserved) throw new Error("no launch");
+    await client.exec(
+      "ALTER TABLE worker_launches DROP CONSTRAINT worker_launches_runtime_check",
+    );
+    await db
+      .update(workerLaunches)
+      .set({ runtime: "microvm" })
+      .where(eq(workerLaunches.executionId, reserved.executionId));
+    await expect(store.listActiveExecutions("local_docker")).rejects.toThrow(
+      "worker_launches.runtime holds unknown value microvm",
+    );
+  });
+});
+
 describe("PostgresSchedulerStore", () => {
   test("reserveLaunch commits one intent per session and refuses a second live one", async () => {
     const sessionId = await insertUnassigned();
@@ -122,7 +209,11 @@ describe("PostgresSchedulerStore", () => {
       sessionId,
       slotLimit: 10,
     });
-    expect(first).toMatchObject({ generation: 1, sessionId });
+    expect(first).toMatchObject({
+      generation: 1,
+      queueOwner: SPEC.queue.owner,
+      sessionId,
+    });
     expect(first?.executionId).toMatch(/^exec-[0-9a-f-]{36}$/);
 
     const second = await store.reserveLaunch({
@@ -480,8 +571,12 @@ describe("PostgresSchedulerStore", () => {
         operationId: intent.operationId,
         pendingReplacement: null,
         providerRef: null,
+        // Whose share it was reserved for, as a relaunch ranks its worker.
+        queueOwner: SPEC.queue.owner,
         replacementCount: 0,
         resources: SPEC.resources,
+        // Reserved without one here: none, which runs standard.
+        runtime: null,
         sessionId,
       },
       {
@@ -505,8 +600,10 @@ describe("PostgresSchedulerStore", () => {
         operationId: null,
         pendingReplacement: null,
         providerRef: null,
+        queueOwner: null,
         replacementCount: 0,
         resources: null,
+        runtime: null,
         sessionId: legacySession,
       },
     ]);
@@ -2202,6 +2299,23 @@ describe("PostgresSchedulerStore", () => {
     ]);
     expect(await store.filterRetainedSessions([], DAY)).toEqual([]);
   });
+
+  test("seventy thousand listed sessions are judged in one call", async () => {
+    // A statement's values are counted in 16 bits (PGlite reads them as
+    // signed, so it already fails past 32,767); one value per id would make
+    // this call throw and the whole GC step reclaim nothing.
+    const kept = await insertUnassigned({ admissionState: "stopped" });
+    const closed = await insertUnassigned({ admissionState: "closed" });
+    const unlisted = Array.from({ length: 70_000 }, () => crypto.randomUUID());
+
+    expect(
+      await store.filterRetainedSessions(
+        [...unlisted, kept, closed, "not-a-uuid"],
+        DAY,
+      ),
+    ).toEqual(["not-a-uuid", kept]);
+  });
+
   test("a stopped session is kept for its TTL and is a candidate after it", async () => {
     const recent = await insertUnassigned({ admissionState: "stopped" });
     const old = await insertUnassigned({
@@ -2443,6 +2557,255 @@ describe("PostgresSchedulerStore", () => {
       outcome: "removed",
     });
     expect(await reserve(reclaiming)).not.toBeNull();
+  });
+
+  const DETACHED = { ...DAY, detachedTtlMs: DAY_MS };
+
+  function ranTurn(sessionId: string, sequence: number) {
+    return {
+      sessionId,
+      sequence,
+      message: `turn ${sequence}`,
+      status: "completed",
+      startedAt: new Date(),
+      deliveryStartedAt: new Date(),
+      endedAt: new Date(),
+    };
+  }
+
+  /**
+   * Active, its row last changed a day and a minute ago (its worker leaving),
+   * turn 1 run and checkpoint 1 taken at it.
+   */
+  async function detached(
+    overrides: Partial<typeof sessions.$inferInsert> = {},
+  ): Promise<string> {
+    const sessionId = await insertUnassigned({
+      checkpointRevision: 1,
+      updatedAt: new Date(Date.now() - DAY_MS - 60_000),
+      ...overrides,
+    });
+    const [turn] = await db
+      .insert(turns)
+      .values(ranTurn(sessionId, 1))
+      .returning({ id: turns.id });
+    if (!turn) throw new Error("no turn");
+    await db.insert(checkpoints).values({
+      sessionId,
+      revision: 1,
+      manifestRef: `manifests/${sessionId}/1`,
+      manifestSha256: createHash("sha256").update(sessionId).digest("hex"),
+      turnId: turn.id,
+    });
+    return sessionId;
+  }
+
+  test("an active session no worker served for a day gives up its workspace when its checkpoint covers its last turn, and its next launch waits for the removal", async () => {
+    const sessionId = await detached();
+    const claim = (ttls: WorkspaceTtls) =>
+      store.claimWorkspaceReclaim({
+        ...ttls,
+        sessionId,
+        workspaceId: `ap-ws-${sessionId}`,
+      });
+
+    // No rule without its TTL: kept, as every active session was.
+    expect(await store.filterRetainedSessions([sessionId], DAY)).toEqual([
+      sessionId,
+    ]);
+    expect(await claim(DAY)).toEqual({ kind: "retained" });
+
+    expect(await store.filterRetainedSessions([sessionId], DETACHED)).toEqual(
+      [],
+    );
+    const claimed = await claim(DETACHED);
+    if (claimed.kind !== "claimed") throw new Error("not claimed");
+    const reserve = () =>
+      store.reserveLaunch({
+        ...SPEC,
+        backend: "local_docker",
+        now: NOW,
+        sessionId,
+        slotLimit: 10,
+      });
+    // Input since: its launch, whose claim hands it the checkpoint to
+    // restore, starts on the new volume only.
+    expect(await reserve()).toBeNull();
+    await store.finishWorkspaceReclaim({
+      sessionId,
+      claimId: claimed.claimId,
+      outcome: "removed",
+    });
+    const [row] = await db
+      .select()
+      .from(sessions)
+      .where(eq(sessions.id, sessionId));
+    expect(row?.admissionState).toBe("active");
+    expect(row?.workspaceReclaimedAt).not.toBeNull();
+    expect(await reserve()).not.toBeNull();
+  });
+
+  test("a detached session keeps its workspace wherever its restore could come back short", async () => {
+    // Input waiting for a launch: the volume is about to be mounted.
+    const queued = await detached();
+    await db.insert(turns).values({
+      sessionId: queued,
+      sequence: 2,
+      message: "turn 2",
+      status: "queued",
+    });
+    // Turn 2 ran and its capture never committed: checkpoint 1 is turn 1's.
+    const uncovered = await detached({
+      checkpointPendingReason: "publish_failed",
+    });
+    await db.insert(turns).values(ranTurn(uncovered, 2));
+    // Still bound to an execution whose slot is back.
+    const bound = await detached();
+    await seedLaunch(`exec-${bound}`, bound, "local_docker");
+    await db
+      .update(workerLaunches)
+      .set({ slotReleasedAt: new Date() })
+      .where(eq(workerLaunches.executionId, `exec-${bound}`));
+    await db
+      .update(sessions)
+      .set({ executionId: `exec-${bound}` })
+      .where(eq(sessions.id, bound));
+    // Turn 2 still open when its worker left: checkpoint 1 is short of it.
+    const [running, needsInput] = [await detached(), await detached()];
+    for (const [sessionId, status] of [
+      [running, "running"],
+      [needsInput, "needs_input"],
+    ] as const) {
+      await db.insert(turns).values({
+        sessionId,
+        sequence: 2,
+        message: "turn 2",
+        status,
+        startedAt: new Date(),
+        deliveryStartedAt: new Date(),
+      });
+    }
+    const kept = {
+      recent: await detached({ updatedAt: new Date() }),
+      // The whole day counts, to the minute.
+      aMinuteShortOfADay: await detached({
+        updatedAt: new Date(Date.now() - DAY_MS + 60_000),
+      }),
+      // No turn ran and nothing was captured: the volume is all there is.
+      noRestorePoint: await insertUnassigned({
+        updatedAt: new Date(Date.now() - DAY_MS - 60_000),
+      }),
+      mirrorError: await detached({ checkpointPendingReason: "mirror_error" }),
+      transcriptTooLarge: await detached({
+        checkpointPendingReason: "transcript_too_large",
+      }),
+      uncovered,
+      queued,
+      running,
+      needsInput,
+      // A restore stops before it clears the tree it replaces.
+      restoreFailed: await detached({ restoreFailureCount: 1 }),
+      legacyPod: await detached({ podId: "pod-1" }),
+      bound,
+      recovery: await detached({ admissionState: "recovery_required" }),
+    };
+
+    const verdicts: Record<string, string> = {};
+    for (const [why, sessionId] of Object.entries(kept)) {
+      const claim = await store.claimWorkspaceReclaim({
+        ...DETACHED,
+        sessionId,
+        workspaceId: `ap-ws-${sessionId}`,
+      });
+      verdicts[why] = claim.kind;
+    }
+    expect(verdicts).toEqual(
+      Object.fromEntries(Object.keys(kept).map((why) => [why, "retained"])),
+    );
+    // What the row alone tells is kept without a claim; the rest is the
+    // claim's to refuse, under the lock.
+    expect(
+      new Set(
+        await store.filterRetainedSessions(Object.values(kept), DETACHED),
+      ),
+    ).toEqual(
+      new Set([
+        kept.recent,
+        kept.aMinuteShortOfADay,
+        kept.noRestorePoint,
+        kept.restoreFailed,
+        kept.legacyPod,
+        kept.bound,
+        kept.recovery,
+      ]),
+    );
+  });
+
+  test("a pass takes the workspaces of as many detached sessions as its batch, and the next pass those it left", async () => {
+    const ids = [await detached(), await detached(), await detached()];
+    const volumes = new Map(ids.map((id) => [`ap-ws-${id}`, id]));
+    const unused = () => {
+      throw new Error("not part of workspace reclaim");
+    };
+    const backend: ExecutionBackend = {
+      assertReplaceable: unused,
+      capabilities: () => ({ suspend: false }),
+      ensureExecution: unused,
+      inspect: unused,
+      kind: "local_docker",
+      listManaged: unused,
+      async listWorkspaces() {
+        return [...volumes].map(([id, sessionId]) => ({
+          createdAt: new Date(0),
+          id,
+          sessionId,
+        }));
+      },
+      async removeWorkspace(id) {
+        volumes.delete(id);
+        return { outcome: "removed" };
+      },
+      resolveImage: unused,
+      terminate: unused,
+    };
+    const pass = () =>
+      reclaimWorkspaces({
+        backend,
+        logger: { error() {}, info() {}, warn() {} },
+        store,
+        workspaceTtls: { ...DETACHED, detachedBatch: 2 },
+      });
+
+    const first = await pass();
+    expect(first.workspacesReclaimed).toHaveLength(2);
+    expect(first.workspacesFailed).toEqual([]);
+    // Left as it was, not refused: no claim, nothing recorded gone.
+    const [[workspace, left] = []] = [...volumes];
+    expect(volumes.size).toBe(1);
+    const [row] = await db
+      .select({
+        claim: sessions.workspaceReclaimId,
+        reclaimedAt: sessions.workspaceReclaimedAt,
+      })
+      .from(sessions)
+      .where(eq(sessions.id, left ?? ""));
+    expect(row).toEqual({ claim: null, reclaimedAt: null });
+
+    expect((await pass()).workspacesReclaimed).toEqual([workspace ?? ""]);
+    expect(volumes.size).toBe(0);
+  });
+
+  test("more workspaces than a statement takes parameters are judged in one query", async () => {
+    const gone = Array.from({ length: 70_000 }, () => crypto.randomUUID());
+    const active = await insertUnassigned();
+    const sessionId = await detached();
+
+    expect(
+      await store.filterRetainedSessions(
+        [...gone, active, sessionId],
+        DETACHED,
+      ),
+    ).toEqual([active]);
   });
 
   test("an expired stopped session is claimed once, and nothing else is", async () => {
@@ -2790,6 +3153,19 @@ describe("long work in line waits only behind short work: no count of long work 
       startedAt: ago(ranS + 30),
       endedAt: ago(30),
     });
+    await carriedOn(sessionId, inLine);
+    return sessionId;
+  }
+
+  /**
+   * Turn 1 carried on by the session's last queued turn; with `personAhead`,
+   * a turn a person sent while turn 1 ran is queued ahead of it.
+   */
+  async function carriedOn(
+    sessionId: string,
+    inLine: InLine & { personAhead?: boolean },
+    reason = "boundary_stop",
+  ) {
     if (inLine.personAhead) {
       await db.insert(turns).values({
         sessionId,
@@ -2805,9 +3181,78 @@ describe("long work in line waits only behind short work: no count of long work 
       sequence: inLine.personAhead ? 3 : 2,
       message: "carry on",
       status: "queued",
-      requesterAuth: { carried_from: { turn: "1", reason: "boundary_stop" } },
+      requesterAuth: { carried_from: { turn: "1", reason } },
       ...queued(inLine),
     });
+  }
+
+  /**
+   * A session in line whose first turn ran `ranS` and ended `ran_long`, and
+   * whose worker went at that boundary and gave its slot back. `drained`:
+   * the scheduler had asked the launch to drain for its replacement; else
+   * the worker gave the slot back at the turn's end on its own. `completed`:
+   * the first turn finished instead, and the queued one follows up a push.
+   */
+  async function ranLongInLine(
+    ranS: number,
+    {
+      drained,
+      completed,
+      ...inLine
+    }: InLine & {
+      drained: boolean;
+      completed?: boolean;
+      personAhead?: boolean;
+    },
+  ) {
+    const sessionId = await insertUnassigned();
+    const executionId = `exec-${sessionId}`;
+    const attemptId = `attempt-${sessionId}`;
+    await db.insert(executions).values({
+      backend: "local_docker",
+      desiredState: "terminated",
+      generation: 1,
+      id: executionId,
+      observedState: "terminated",
+      sessionId,
+    });
+    await db.insert(workerLaunches).values({
+      backend: "local_docker",
+      executionId,
+      generation: 1,
+      sessionId,
+      slotReleasedAt: ago(20),
+      ...(drained ? { drainRequestedAt: ago(ranS) } : {}),
+    });
+    await db.insert(attempts).values({
+      id: attemptId,
+      sessionId,
+      executionId,
+      leaseEpoch: 1,
+      executionGeneration: 1,
+      authRevision: 1,
+      state: "exited",
+      leaseExpiresAt: ago(20),
+    });
+    await db.insert(turns).values({
+      sessionId,
+      sequence: 1,
+      message: "long",
+      ...(completed
+        ? { status: "completed" as const }
+        : {
+            status: "interrupted" as const,
+            terminalReason: TURN_RAN_LONG_REASON,
+          }),
+      attemptId,
+      startedAt: ago(ranS + 30),
+      endedAt: ago(30),
+    });
+    await carriedOn(
+      sessionId,
+      inLine,
+      completed ? "push_follow_up" : undefined,
+    );
     return sessionId;
   }
 
@@ -3124,6 +3569,163 @@ describe("long work in line waits only behind short work: no count of long work 
         ]);
         read.push(expected);
       }
+    });
+  });
+
+  describe("a long turn cut at its turn time on a worker drained for its replacement: its session comes back as one that yielded", () => {
+    const readLine = async () =>
+      new Map(
+        (await store.inspectDemand({ limit: 20 })).waiting.map((waits) => [
+          `${waits.sessionId}`,
+          {
+            long: waits.long,
+            carriesYield: waits.carriesYield,
+            order: lineOrderOf(waits),
+          },
+        ]),
+      );
+
+    test("the turn that carries it on keeps its place: behind a short session that came later and ahead of new long work that came first; with a person's turn queued ahead it moves from short work to coming back; a second short of the long-turn time it is short work", async () => {
+      const fresh = await newLongInLine({ waitedS: 600 });
+      const back = await ranLongInLine(RAN_LONG_S, {
+        drained: true,
+        waitedS: 300,
+      });
+      const short = await shortInLine({ waitedS: 10 });
+
+      expect(await pickedInOrder()).toEqual([short, back, fresh]);
+
+      const personAhead = await ranLongInLine(RAN_LONG_S, {
+        drained: true,
+        personAhead: true,
+      });
+      const shortTurn = await ranLongInLine(SEAT_RULES.longTurnSec - 1, {
+        drained: true,
+      });
+      const read = await readLine();
+      expect(read.get(back)).toEqual({
+        long: true,
+        carriesYield: true,
+        order: 1,
+      });
+      expect(read.get(personAhead)).toEqual({
+        long: false,
+        carriesYield: true,
+        order: 1,
+      });
+      expect(read.get(shortTurn)).toEqual({
+        long: false,
+        carriesYield: undefined,
+        order: 0,
+      });
+    });
+
+    test("a long turn cut at its turn time whose worker gave its slot back at the turn's end on its own waits as other long work, as before: behind new long work that came first", async () => {
+      const fresh = await newLongInLine({ waitedS: 600 });
+      const gaveBack = await ranLongInLine(RAN_LONG_S, {
+        drained: false,
+        waitedS: 300,
+      });
+      const short = await shortInLine({ waitedS: 10 });
+
+      expect(await pickedInOrder()).toEqual([short, fresh, gaveBack]);
+
+      const personAhead = await ranLongInLine(RAN_LONG_S, {
+        drained: false,
+        personAhead: true,
+      });
+      const read = await readLine();
+      expect(read.get(gaveBack)).toEqual({
+        long: true,
+        carriesYield: undefined,
+        order: 2,
+      });
+      expect(read.get(personAhead)).toEqual({
+        long: false,
+        carriesYield: undefined,
+        order: 0,
+      });
+    });
+
+    test("a long turn that completed on a drained worker carries nothing on: its follow-up waits behind new long work that came first", async () => {
+      const fresh = await newLongInLine({ waitedS: 600 });
+      const followUp = await ranLongInLine(RAN_LONG_S, {
+        drained: true,
+        completed: true,
+        waitedS: 300,
+      });
+
+      expect(await pickedInOrder()).toEqual([fresh, followUp]);
+      expect((await readLine()).get(followUp)).toEqual({
+        long: true,
+        carriesYield: undefined,
+        order: 2,
+      });
+    });
+
+    test("the seat rule holds: it counts as long work, keeps no seat a yield entrusted, and asks no running turn to yield, where the same session given back on its own would", async () => {
+      const ME = "agent:me";
+      const drained = await ranLongInLine(RAN_LONG_S, {
+        drained: true,
+        owner: "agent:drained",
+      });
+      const drainedPerson = await ranLongInLine(RAN_LONG_S, {
+        drained: true,
+        owner: "agent:drained-person",
+        personAhead: true,
+      });
+      const gaveBackPerson = await ranLongInLine(RAN_LONG_S, {
+        drained: false,
+        owner: "agent:gave-back-person",
+        personAhead: true,
+      });
+      const line = await store.inspectDemand({ limit: 20 });
+      const now = new Date();
+      const waitsOf = (sessionId: string) =>
+        line.waiting.filter((waits) => waits.sessionId === sessionId);
+
+      expect(waitsOf(drained)).toMatchObject([{ long: true }]);
+      expect(
+        line.waiting.map((waits) => waits.gaveSlotByYield ?? false),
+      ).toEqual([false, false, false]);
+      expect(entrustedSeats(line.waiting, now)).toBe(0);
+
+      const running = parseSessionId(crypto.randomUUID());
+      const asks = (sessionId: string) =>
+        yieldsWanted({
+          enabled: true,
+          afterMs: 0,
+          askAfterWaitMs: 0,
+          holdMs: 0,
+          slotLimit: SLOTS,
+          ownerSharePercent: SEAT_RULES.ownerSharePercent,
+          free: 0,
+          returning: 0,
+          owners: [
+            {
+              owner: queueOwnerKeySchema.parse(ME),
+              running: 7,
+              releasedAt: null,
+              lastSource: null,
+            },
+          ],
+          waiting: waitsOf(sessionId),
+          turns: [
+            {
+              sessionId: running,
+              owner: queueOwnerKeySchema.parse(ME),
+              source: queueSourceKeySchema.parse("chat"),
+              ranMs: RAN_LONG_S * 1_000,
+              asked: false,
+              requestedAt: ago(RAN_LONG_S),
+              yieldedRecently: false,
+            },
+          ],
+          now,
+        }).ask;
+      expect(asks(drained)).toEqual([]);
+      expect(asks(drainedPerson)).toEqual([]);
+      expect(asks(gaveBackPerson)).toEqual([running]);
     });
   });
 });

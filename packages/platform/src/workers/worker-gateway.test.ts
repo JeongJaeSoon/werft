@@ -47,14 +47,17 @@ import type {
   WorkerUnitOfWork,
 } from "./ports/worker-unit-of-work.ts";
 import { runtimeConfigOfSpec } from "./runtime-config-of-spec.ts";
+import { withSettingsNamedFor } from "./settings-named-for.ts";
 import {
   type CheckpointProtocol,
   createWorkerGateway,
-  DEFAULT_LEASE_TTL_MS,
   hashWorkerToken,
   WorkerGatewayError,
-  withSettingsNamedFor,
 } from "./worker-gateway.ts";
+import {
+  DEFAULT_LEASE_TTL_MS,
+  RESTART_LEASE_TTL_MS,
+} from "./worker-gateway-lease.ts";
 
 const scope = {
   session_id: "0b3f1c2d-3e4f-4a5b-8c6d-7e8f9a0b1c2d",
@@ -87,6 +90,7 @@ function unimplemented(): never {
 
 function work(overrides: Partial<WorkerUnitOfWork>): WorkerUnitOfWork {
   return {
+    recordLaunch: async () => {},
     claimAtomic: unimplemented,
     resolveCredential: unimplemented,
     authorizeEgressAtomic: unimplemented,
@@ -163,6 +167,8 @@ function notified(stopWaiting?: AbortSignal) {
     naps: [] as number[],
     waiters: [] as { sessionId: string; signal: AbortSignal; wake(): void }[],
     queued: false,
+    /** What the next fenced reads say of a seat handover, one each. */
+    handover: [] as ({ handoverUnread: true } | { stopBackground: true })[],
     listening: true,
     async napping(count: number) {
       for (let tries = 0; harness.naps.length < count; tries += 1) {
@@ -181,6 +187,7 @@ function notified(stopWaiting?: AbortSignal) {
           outcome: "ok",
           leaseExpiresAt: new Date(input.now.getTime() + 30_000),
           input: harness.queued ? GO(input.now) : null,
+          ...harness.handover.shift(),
         };
       },
       async nextInputPending() {
@@ -725,6 +732,47 @@ describe("WorkerGateway", () => {
       true,
       true,
       true,
+    ]);
+  });
+
+  test("a fenced read that found a seat handover's launch row held is made again at the poll's next wake, the short interval on, and tells the worker once the row is free", async () => {
+    const poll = notified();
+    poll.handover.push(
+      { handoverUnread: true },
+      { handoverUnread: true },
+      { stopBackground: true },
+    );
+    const polling = poll.instance.nextInput(principal, {
+      ...scope,
+      wait_ms: 20_000,
+    });
+    await poll.napping(1);
+    // Nothing is handed out, and the wait is not the 5 s of a poll nothing
+    // is queued for: the lock-free question is not even asked.
+    expect(poll.naps).toEqual([250]);
+    expect(poll.order).toEqual(["armed", "fenced"]);
+
+    // The wait over (a wake stands in for the 250 ms), the fenced read is
+    // made again without the lock-free question, which knows of no miss.
+    poll.waiters[0]?.wake();
+    await poll.napping(2);
+    expect(poll.naps).toEqual([250, 250]);
+    expect(poll.order).toEqual(["armed", "fenced", "armed", "fenced"]);
+
+    poll.waiters[1]?.wake();
+    expect(await polling).toEqual({
+      input: null,
+      lease_expires_at: "2026-09-22T00:00:30.000Z",
+      stop_background: true,
+    });
+    expect(poll.naps).toEqual([250, 250]);
+    expect(poll.order).toEqual([
+      "armed",
+      "fenced",
+      "armed",
+      "fenced",
+      "armed",
+      "fenced",
     ]);
   });
 
@@ -2357,6 +2405,7 @@ describe("WorkerGateway", () => {
       status: "ready",
       revision: 4,
       manifest_ref: "sessions/s/checkpoints/0000000004/att_1/manifest.json",
+      checkpoint_workspace_limit_bytes: 10 * 1024 ** 3,
     });
     // The pointer the protocol sees is the one the fenced read returned.
     expect(protocolCalls).toEqual([
@@ -2412,9 +2461,69 @@ describe("WorkerGateway", () => {
       pendingReason: "workspace_too_large",
       workspaceLimitBytes: 10 * 1024 ** 3,
     });
+    // The worker's own words go along, for the thread to be told what went
+    // over.
+    expect(stateCalls[3]).toMatchObject({
+      preparation: {
+        status: "rejected",
+        reason: "workspace_too_large",
+        detail: "the checkpoint would pin 11 bytes",
+      },
+    });
     // The protocol was consulted for the ready request only: a refusal is
     // answered without reading the pointer.
     expect(protocolCalls).toHaveLength(1);
+  });
+
+  test("each ready checkpoint answer carries the workspace limit as saved now, not as the claim read it", async () => {
+    let workspaceLimit = 10 * 1024 ** 3;
+    const instance = createWorkerGateway({
+      work: work({
+        async checkpointStateAtomic() {
+          return {
+            outcome: "ok",
+            pointer: null,
+            restorable: true,
+            pendingReason: null,
+          };
+        },
+      }),
+      catalog: { connections: {}, repositories: {} },
+      checkpoints: acceptAllCheckpoints,
+      checkpointProtocol: {
+        async requestCheckpoint(input) {
+          return {
+            status: "ready",
+            request: {
+              manifestRef:
+                "sessions/s/checkpoints/0000000000/att_1/manifest.json",
+              revision: 0,
+              sessionId: input.sessionId,
+            },
+          };
+        },
+        async getRestorePlan() {
+          return unimplemented();
+        },
+      },
+      options: {
+        sessionBudget: { costUsd: 1_000, tokens: null },
+        checkpointWorkspaceLimitBytes: async () => workspaceLimit,
+        leaseTtlMs: 30_000,
+      },
+    });
+    const ask = () =>
+      instance.requestCheckpoint(principal, {
+        ...scope,
+        preparation: { status: "ready" },
+      });
+    expect(await ask()).toMatchObject({
+      checkpoint_workspace_limit_bytes: 10 * 1024 ** 3,
+    });
+    workspaceLimit = 20 * 1024 ** 3;
+    expect(await ask()).toMatchObject({
+      checkpoint_workspace_limit_bytes: 20 * 1024 ** 3,
+    });
   });
 
   describe("protectedCommits", () => {
@@ -3197,6 +3306,82 @@ describe("WorkerGateway", () => {
     expect(beat.lease_expires_at).toBe("2026-09-22T00:00:30.000Z");
   });
 
+  test("model check: the long lease goes out on a claim and a heartbeat exactly while leaving() is true", async () => {
+    const at = new Date("2026-09-22T00:00:00Z");
+    const asked: { claim: number[]; heartbeat: number[] } = {
+      claim: [],
+      heartbeat: [],
+    };
+    let leaving = false;
+    const instance = createWorkerGateway({
+      work: work({
+        claimAtomic: async (input) => {
+          asked.claim.push(input.leaseTtlMs);
+          return {
+            outcome: "claimed",
+            binding: testBinding({
+              sessionId: scope.session_id,
+              leaseExpiresAt: new Date(input.now.getTime() + input.leaseTtlMs),
+              leaseRemainingMs: input.leaseTtlMs,
+            }),
+          };
+        },
+        heartbeatAtomic: async (input) => {
+          asked.heartbeat.push(input.leaseTtlMs);
+          return {
+            outcome: "ok",
+            leaseExpiresAt: new Date(input.now.getTime() + input.leaseTtlMs),
+            leaseRemainingMs: input.leaseTtlMs,
+            authRevision: 0,
+            controlPending: false,
+          };
+        },
+      }),
+      catalog: testCatalog({}),
+      checkpoints: acceptAllCheckpoints,
+      options: {
+        sessionBudget: { costUsd: 1_000, tokens: null },
+        now: () => at,
+        leaving: () => leaving,
+      },
+    });
+    const claim = () =>
+      instance.bootstrapClaim(
+        { kind: "bootstrap" },
+        {
+          execution_id: "e",
+          execution_generation: 1,
+          credential: { kind: "launch_nonce", nonce: "n" },
+        },
+      );
+    const beat = () =>
+      instance.heartbeat(BEARER, { ...scope, attempt_state: "running" });
+
+    // Every order of "api runs" and "api leaves" over three calls of each kind.
+    const orders = [false, true].flatMap((a) =>
+      [false, true].flatMap((b) => [false, true].map((c) => [a, b, c])),
+    );
+    for (const order of orders) {
+      asked.claim.length = 0;
+      asked.heartbeat.length = 0;
+      const answered: { claim: number[]; heartbeat: number[] } = {
+        claim: [],
+        heartbeat: [],
+      };
+      for (const now of order) {
+        leaving = now;
+        answered.claim.push((await claim()).lease_remaining_ms);
+        answered.heartbeat.push((await beat()).lease_remaining_ms);
+      }
+      const expected = order.map((now) =>
+        now ? RESTART_LEASE_TTL_MS : DEFAULT_LEASE_TTL_MS,
+      );
+      expect(asked).toEqual({ claim: expected, heartbeat: expected });
+      expect(answered).toEqual({ claim: expected, heartbeat: expected });
+    }
+    expect(RESTART_LEASE_TTL_MS).toBe(75_000);
+  });
+
   test("a checkpoint store that throws is a retryable 503, a verdict stays a 409", async () => {
     const outage = new Error("S3 answered 503 SlowDown");
     const throwing = createWorkerGateway({
@@ -3604,6 +3789,52 @@ describe("authorizeEgress", () => {
         purpose,
       })),
     );
+  });
+
+  test("a call of an emergency-stopped workspace is refused as workspace_stopped on every route, and an attempt fenced out keeps its own refusal", async () => {
+    const answers = (outcome: "workspace_stopped" | "stale_epoch") =>
+      createWorkerGateway({
+        work: work({
+          authorizeEgressAtomic: async () =>
+            outcome === "stale_epoch"
+              ? { outcome }
+              : { outcome, sessionId: scope.session_id, attemptId: "att_1" },
+        }),
+        catalog: testCatalog({ repositories: { app: repository } }),
+        checkpoints: acceptAllCheckpoints,
+        options: {
+          sessionBudget: { costUsd: 1_000, tokens: null },
+          leaseTtlMs: 30_000,
+        },
+      });
+    const token = crypto.randomUUID();
+    const refusal = {
+      status: 403,
+      code: "FORBIDDEN",
+      message:
+        "An admin emergency-stopped this workspace; it starts no session, takes no input and makes no call out until it is turned on again",
+      retryable: false,
+      reasonCode: "workspace_stopped",
+    };
+    const stopped = answers("workspace_stopped");
+    await expect(
+      stopped.authorizeEgress({ token, purpose: "provider" }),
+    ).rejects.toMatchObject(refusal);
+    await expect(
+      stopped.authorizeEgress({ token, purpose: "repository" }),
+    ).rejects.toMatchObject(refusal);
+    await expect(
+      stopped.authorizePackagesEgress({ token, registry: "npm" }),
+    ).rejects.toMatchObject(refusal);
+    const fencedOut = await answers("stale_epoch")
+      .authorizeEgress({ token, purpose: "provider" })
+      .catch((error: unknown) => error);
+    expect(fencedOut).toMatchObject({
+      status: 403,
+      code: "FORBIDDEN",
+      message: "The attempt this token belongs to no longer owns its session",
+    });
+    expect((fencedOut as { reasonCode?: string }).reasonCode).toBeUndefined();
   });
 
   test("a provider token is answered with the connection's endpoint and the key to inject", async () => {
@@ -4592,5 +4823,14 @@ describe("the lease the gateway grants", () => {
     expect(DEFAULT_LEASE_TTL_MS).toBeGreaterThan(
       WORKER_LEASE_SAFETY_MARGIN_MS + WORKER_HEARTBEAT_INTERVAL_MS,
     );
+  });
+
+  test("a leaving api's lease holds a worker past the 60 s its event and input retries run", () => {
+    // The worker's retry limit is apps/worker/src/config.ts
+    // nextInputRetryTimeoutMs: it must not give the lease up before that.
+    expect(RESTART_LEASE_TTL_MS).toBe(75_000);
+    expect(
+      RESTART_LEASE_TTL_MS - WORKER_LEASE_SAFETY_MARGIN_MS,
+    ).toBeGreaterThan(60_000);
   });
 });

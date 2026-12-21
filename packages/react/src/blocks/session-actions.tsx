@@ -312,7 +312,7 @@ function useHeldBack() {
   ) => t(key, { reason: t(CALLER_LIMITED[refused.dimension]) });
 }
 
-function useRefusal(refusal: SessionActionProps["refusal"]) {
+export function useRefusal(refusal: SessionActionProps["refusal"]) {
   const { t } = useBlockText();
   return (error: ApiError) => {
     const code = SESSION_REFUSALS.find((known) => known === error.code);
@@ -834,6 +834,19 @@ export function PendingAnswers({
     request.expired === true
       ? t("session.pending.expiredHeld")
       : t("session.pending.expires", { at });
+  const waited = (minutes: number) => {
+    const hours = Math.floor(minutes / 60);
+    if (hours === 0)
+      return minutes === 0
+        ? t("session.pending.waitedNow")
+        : t("session.pending.waitedMinutes", { minutes });
+    return minutes % 60 === 0
+      ? t("session.pending.waitedHours", { hours })
+      : t("session.pending.waitedHoursMinutes", {
+          hours,
+          minutes: minutes % 60,
+        });
+  };
   // A parked group expires together, at its earliest.
   const parkedUntil = items
     .filter((request) => request.state === "parked" && !request.expired)
@@ -873,7 +886,9 @@ export function PendingAnswers({
         title: t("session.pending.question"),
         expires: expiresFor(request),
         expired: expiredFor(request),
+        waited,
         freeText: t("session.answer.freeText"),
+        answerDirect: t("session.answer.direct"),
         unanswered: t("session.answer.unanswered"),
         submit: t("session.answer.submit"),
       }}
@@ -983,8 +998,15 @@ export function PendingAnswers({
                       once: t("session.pending.classifierOnce"),
                     },
                     input: t("session.answer.input"),
+                    inputNames: {
+                      tool: t("session.input.tool"),
+                      change: t("session.input.change"),
+                      branch: t("session.input.branch"),
+                      reason: t("session.input.reason"),
+                    },
                     expires: expiresFor(request),
                     expired: expiredFor(request),
+                    waited,
                     allow: t("session.answer.allow"),
                     deny: t("session.answer.deny"),
                     allowName: (tool) =>
@@ -992,8 +1014,7 @@ export function PendingAnswers({
                     denyName: (tool) =>
                       t("session.answer.denyFor", { tool, session: short }),
                     denyReason: t("session.answer.denyReason"),
-                    denySubmit: t("session.answer.denySubmit"),
-                    cancel: t("session.answer.cancel"),
+                    denyReasonOpen: t("session.answer.denyReasonOpen"),
                   }}
                   onAllow={() =>
                     send({
@@ -1163,11 +1184,7 @@ export interface SessionControlsProps extends SessionActionProps {
   readonly session: SessionDetailData;
 }
 
-/**
- * The session's commands for its page header: each with its icon and label
- * from 1280px, and as a square icon below, where the body is too narrow to
- * keep the title beside labelled buttons.
- */
+/** The session's commands at its details tab's foot, each with its label. */
 export function SessionControls({
   session,
   unavailable,
@@ -1287,13 +1304,9 @@ export function SessionControls({
         aria-disabled={why !== undefined || control.isPending || undefined}
         size="sm"
         className={cn(
-          "aria-disabled:opacity-50 max-xl:w-[var(--werft-control-height-sm)] max-xl:px-0",
+          "aria-disabled:opacity-50",
           action === "terminate" && "text-destructive hover:text-destructive",
         )}
-        // The ui Tooltip opens on a press too, which a command cannot share;
-        // the native one names the icon where the label is hidden. A
-        // withheld command has nothing to press, so it shows the reason.
-        title={why === undefined ? label : undefined}
         onClick={() => {
           if (why !== undefined || control.isPending) return;
           if (CONFIRMED.has(action)) {
@@ -1306,7 +1319,7 @@ export function SessionControls({
         }}
       >
         <Icon strokeWidth={1.5} aria-hidden="true" />
-        <span className="max-xl:sr-only">{label}</span>
+        {label}
       </Button>
     );
     // One tree either way, so a reason that clears keeps the focus.
@@ -1332,19 +1345,16 @@ export function SessionControls({
 
   return (
     <>
-      {/* Under the title on a narrow page, the row starts at the left. Sized
-          by its buttons, so a title that leaves too little room puts the
-          whole row on a line of its own instead of folding the buttons. */}
-      <div className="flex min-w-0 flex-auto flex-col items-start gap-1 md:items-end">
-        <div className="flex flex-wrap items-center gap-2 self-stretch md:justify-end">
+      <div className="flex min-w-0 flex-col items-start gap-1">
+        <div className="flex flex-wrap items-center gap-2 self-stretch">
           {actions.length === 0 ? null : group}
         </div>
-        {/* No say in the width: a long outcome would push the buttons
-            under the title right after a press. */}
+        {/* No say in the width: a long outcome would widen the panel's
+            column right after a press. */}
         <OutcomeLine
           ref={outcomeRef}
           outcome={outcome}
-          className="w-0 min-w-full md:text-end"
+          className="w-0 min-w-full"
         />
       </div>
       <ConfirmDialog

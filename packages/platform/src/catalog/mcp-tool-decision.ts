@@ -47,8 +47,15 @@ export function visibleMcpTools(
 /** What a workspace server lets through of a tool no admin chose for. */
 export type WorkspaceMcpToolDefault = "allow_all" | "read_only";
 export type WorkspaceMcpToolChoice = "allow" | "block";
-/** Who keeps a workspace server's tool from an agent's sessions. */
-export type WorkspaceMcpToolBlocker = "agent" | "admin" | "server_default";
+/**
+ * Who keeps a workspace server's tool from an agent's sessions.
+ * `look_around`: the turn is a look-around run's, which only reads.
+ */
+export type WorkspaceMcpToolBlocker =
+  | "agent"
+  | "admin"
+  | "server_default"
+  | "look_around";
 
 /** A workspace server's tool rules as stored, read by bare tool name. */
 export type WorkspaceMcpToolRules = {
@@ -82,6 +89,20 @@ export function workspaceMcpToolBlocker(
   return rules.toolDefault === "allow_all" || rules.readOnly.includes(tool)
     ? null
     : "server_default";
+}
+
+export type McpToolKind = "read" | "write";
+
+/**
+ * Whether `tool` (a bare name) reads or writes. Only a tool the server marked
+ * `readOnlyHint: true` is `read`; an unmarked tool, a tool the list does not
+ * name, and a list stored before marks were kept all read as `write`.
+ */
+export function mcpToolKind(
+  rules: Pick<WorkspaceMcpToolRules, "readOnly">,
+  tool: string,
+): McpToolKind {
+  return rules.readOnly.includes(tool) ? "read" : "write";
 }
 
 /**

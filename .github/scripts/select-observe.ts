@@ -1,13 +1,16 @@
 #!/usr/bin/env bun
-// Observation of selecting integration test files by what each reaches, in
-// place of selecting whole domains. Nothing here selects: the domains a pull
-// request runs stay what ci-plan.sh plans. After the run's integration and e2e
-// jobs, this lists the files the new rule would run, and counts the failed
-// files it would have left out.
+// Selecting integration tests by what each test file reaches. A pull request
+// runs the domains that hold a file of the new list (`select`, which
+// ci-plan.sh calls). Within those domains every file still runs, so after
+// the run's integration and e2e jobs `observe` lists the files the new rule
+// would run, and counts the failed files it would have left out.
 //
 // usage:
+//   select-observe.ts select <code paths, NUL-separated>      `domains=<JSON array>` and
+//                                                            `product=true|false`
 //   select-observe.ts observe --paths <code paths, NUL-separated> --domains <JSON array>
 //                             --junit <dir> --e2e <dir> --out <json>
+//                             [--integration <the integration jobs' result>]
 //   select-observe.ts report [--days 3] [--repo owner/name]   what the runs of the last days recorded
 
 import {
@@ -21,10 +24,14 @@ import {
 import { tmpdir } from "node:os";
 import { join, normalize } from "node:path";
 import {
+  type AlwaysWith,
+  alwaysWith,
+  alwaysWithFiles,
   assign,
   type IntegrationJob,
   readJobs,
   runAllReason,
+  type Selection,
   selectDomains,
   shardFiles,
   treeReaders,
@@ -39,7 +46,8 @@ export type NewList = { files: string[]; reason: string; deleted: string[] };
  * reaches. Everything runs for a path runAllReason names (contracts aside,
  * which reach covers) and for one the bunfig preload reaches; the policy
  * domain and the files under `treeReaders` prefixes list the tree rather than
- * import what they check, so any change runs them. A path the tree
+ * import what they check, so any change runs them. A changed path under an
+ * `always_with` group's `when` runs that group's files too. A path the tree
  * no longer has cannot be followed: it runs the files of the domains the
  * declared rules give it.
  */
@@ -51,6 +59,7 @@ export function newList(input: {
   preload: string[];
   treeReaders: string[];
   declaration: string;
+  alwaysWith?: AlwaysWith[];
 }): NewList {
   const {
     domains,
@@ -60,6 +69,7 @@ export function newList(input: {
     preload,
     treeReaders,
     declaration,
+    alwaysWith: groups = [],
   } = input;
   const every = [...domains.values()].flat().sort();
   const deleted = changed.filter((path) => !exists(path));
@@ -83,6 +93,12 @@ export function newList(input: {
   const hit = new Set(domains.get("policy") ?? []);
   for (const file of every) {
     if (treeReaders.some((prefix) => file.startsWith(prefix))) hit.add(file);
+  }
+  const suite = new Set(every);
+  // `domains` may be a part of the suite; tests/ci-plan.test.ts checks that
+  // every group file is in the whole one.
+  for (const file of alwaysWithFiles(groups, changed)) {
+    if (suite.has(file)) hit.add(file);
   }
   for (const path of deleted) {
     for (const domain of selectDomains(declaration, [path]).domains) {
@@ -131,7 +147,40 @@ export function changedList(input: {
     preload: reach(preload, options),
     treeReaders: treeReaders(declaration),
     declaration,
+    alwaysWith: alwaysWith(declaration),
   });
+}
+
+/** The domains that hold a file of `list`, in declaration order. */
+export function domainsOf(
+  domains: Map<string, string[]>,
+  list: NewList,
+): string[] {
+  const chosen = new Set(list.files);
+  return [...domains]
+    .filter(([, files]) => files.some((file) => chosen.has(file)))
+    .map(([domain]) => domain);
+}
+
+/**
+ * What a pull request's changed code paths run: the domains that hold a file
+ * of their new list. e2e and the guides still follow the declared rules
+ * (selectDomains), which also throw on an empty list.
+ */
+export function selectByReach(input: {
+  cwd: string;
+  declaration: string;
+  domains: Map<string, string[]>;
+  changed: string[];
+}): Selection {
+  const { product } = selectDomains(input.declaration, input.changed);
+  const list = changedList(input);
+  const every = [...input.domains.values()].flat().length;
+  return {
+    domains: domainsOf(input.domains, list),
+    product,
+    reason: `${list.reason} (${list.files.length} of ${every} files)`,
+  };
 }
 
 /** The files with a failed or errored test case in a bun junit report. */
@@ -187,7 +236,7 @@ export function plannedJobs(
 
 /**
  * One attempt of one integration job: the files it failed, and the files it
- * should have run that its report does not name.
+ * should have run with no report to say how they went.
  */
 export type JobRun = {
   job: string;
@@ -197,22 +246,21 @@ export type JobRun = {
 };
 
 /**
- * The runs of the planned jobs from their reports. A planned job without any
- * report (timed out, runner lost) left all its files unreported.
+ * The runs of the planned jobs from their reports. A file its job's report
+ * does not name failed to load, and counts as failed. A planned job without
+ * any report (its services never came up, it timed out, the runner or the
+ * report was lost) left all its files unreported.
  */
 export function jobRuns(
   plan: PlannedJob[],
   reports: { job: string; attempt: number; xml: string }[],
 ): JobRun[] {
-  const runs = reports.map(({ job, attempt, xml }) => {
+  const runs: JobRun[] = reports.map(({ job, attempt, xml }) => {
     const named = new Set(reportedFiles(xml));
     const files = plan.find((planned) => planned.job === job)?.files ?? [];
-    return {
-      job,
-      attempt,
-      failed: failedFiles(xml),
-      unreported: files.filter((file) => !named.has(file)),
-    };
+    const failed = new Set(failedFiles(xml));
+    for (const file of files) if (!named.has(file)) failed.add(file);
+    return { job, attempt, failed: [...failed], unreported: [] };
   });
   for (const { job, files } of plan) {
     if (!runs.some((run) => run.job === job)) {
@@ -225,7 +273,10 @@ export function jobRuns(
 /**
  * The failed files outside the new list. A job's last attempt decides: a file
  * that failed in an earlier attempt and not in the last one is a flake, and
- * counts apart. A file the last attempt left unreported counts as failed.
+ * counts apart. A file the last attempt left unreported did not run (the
+ * services never came up, the runner was lost, its report never arrived): no
+ * test of it failed or passed, so it counts apart from the failures, and
+ * `notRun` names its job to run again.
  */
 export function countFailures(list: ReadonlySet<string>, runs: JobRun[]) {
   const byJob = new Map<string, JobRun[]>();
@@ -234,28 +285,66 @@ export function countFailures(list: ReadonlySet<string>, runs: JobRun[]) {
   const failed = new Set<string>();
   const unreported = new Set<string>();
   const earlier = new Set<string>();
-  const lost = (run: JobRun) => [...run.failed, ...(run.unreported ?? [])];
+  const notRun = new Set<string>();
   for (const attempts of byJob.values()) {
     attempts.sort((a, b) => a.attempt - b.attempt);
     const last = attempts.pop();
     if (!last) continue;
     for (const file of last.failed) failed.add(file);
     for (const file of last.unreported ?? []) unreported.add(file);
-    const lastLost = lost(last);
+    if ((last.unreported ?? []).length > 0) notRun.add(last.job);
     for (const run of attempts) {
-      for (const file of lost(run)) {
-        if (!lastLost.includes(file)) earlier.add(file);
+      for (const file of run.failed) {
+        if (!last.failed.includes(file)) earlier.add(file);
       }
     }
   }
-  const counted = new Set([...failed, ...unreported]);
-  const flaky = [...earlier].filter((file) => !counted.has(file));
+  const outsideOf = (files: Iterable<string>) =>
+    [...files].filter((file) => !list.has(file)).sort();
   return {
     failed: [...failed].sort(),
     unreported: [...unreported].sort(),
-    outside: [...counted].filter((file) => !list.has(file)).sort(),
-    flakyOutside: flaky.filter((file) => !list.has(file)).sort(),
+    outside: outsideOf(failed),
+    unreportedOutside: outsideOf(unreported),
+    flakyOutside: outsideOf([...earlier].filter((file) => !failed.has(file))),
+    notRun: [...notRun].sort(),
   };
+}
+
+/**
+ * The warnings a run's record calls for: a planned job without a report, and
+ * the jobs whose tests did not run. Those tests neither passed nor failed, so
+ * the jobs run again whether or not the new list holds their files. Where
+ * every integration job passed, `verify` saw each file run: the missing
+ * report was lost on the way here.
+ */
+export function notRunWarnings(input: {
+  plan: PlannedJob[];
+  reports: { job: string }[];
+  notRun: string[];
+  integration: string;
+}): string[] {
+  const { plan, reports, notRun, integration } = input;
+  const missing = plan
+    .map(({ job }) => job)
+    .filter((job) => !reports.some((report) => report.job === job));
+  const warnings: string[] = [];
+  if (missing.length > 0) {
+    warnings.push(
+      `no junit report was read for ${missing.join(", ")}: a lost upload or download, or a job that never ran`,
+    );
+  }
+  if (notRun.length === 0) return warnings;
+  if (integration === "success") {
+    warnings.push(
+      `every integration job passed, so ${notRun.join(", ")} ran all their files; the record lost their reports, and their files count as unreported`,
+    );
+  } else {
+    warnings.push(
+      `the tests of ${notRun.join(", ")} did not run, which is not a pass: run those jobs again, whatever the new rule selects`,
+    );
+  }
+  return warnings;
 }
 
 export type Observation = {
@@ -270,8 +359,16 @@ export type Observation = {
   reduced: number;
   new_only: number;
   failed: number;
-  /** Absent from records written before it was counted. */
+  /**
+   * Absent from records written before it was counted. Up to the records of
+   * the selection itself, it also held the files that failed to load, and
+   * `outside` held the unreported files the new list lacked.
+   */
   unreported?: number;
+  /** The unreported files the new list lacks: not in `outside`. */
+  unreported_outside?: number;
+  /** The jobs whose tests did not run, to be run again. */
+  not_run?: string[];
   outside: number;
   flaky_outside: number;
   e2e_failed: number;
@@ -284,7 +381,7 @@ export type Observation = {
 
 /** The one line a run's log and summary carry, for grep. */
 export const summaryLine = (o: Observation) =>
-  `select-observe: new=${o.new} old=${o.old} reduced=${o.reduced} new_only=${o.new_only} failed=${o.failed} unreported=${o.unreported} outside=${o.outside} flaky_outside=${o.flaky_outside} e2e_failed=${o.e2e_failed} deleted_paths=${o.deleted_paths} jobs_planned=${o.jobs_planned} reports_read=${o.reports_read}`;
+  `select-observe: new=${o.new} old=${o.old} reduced=${o.reduced} new_only=${o.new_only} failed=${o.failed} unreported=${o.unreported} unreported_outside=${o.unreported_outside} outside=${o.outside} flaky_outside=${o.flaky_outside} e2e_failed=${o.e2e_failed} deleted_paths=${o.deleted_paths} jobs_planned=${o.jobs_planned} reports_read=${o.reports_read}`;
 
 function markdown(o: Observation) {
   const files = (title: string, list: string[]) =>
@@ -292,7 +389,7 @@ function markdown(o: Observation) {
       ? []
       : ["", `${title}:`, ...list.map((file) => `- \`${file}\``)];
   return [
-    "### Test file selection, observed (nothing is selected by it)",
+    "### Test file selection, observed (this run selects by domain)",
     "",
     "| | files |",
     "|---|---|",
@@ -300,8 +397,9 @@ function markdown(o: Observation) {
     `| this run's domains run (${o.old_domains.join(", ") || "none"}) | ${o.old} |`,
     `| fewer than this run | ${o.reduced} |`,
     `| only in the new rule | ${o.new_only} |`,
-    `| failed in integration | ${o.failed} |`,
-    `| planned to run, named by no report (counted as failed) | ${o.unreported} |`,
+    `| failed in integration (a file no report names failed to load) | ${o.failed} |`,
+    `| planned to run in a job with no report: did not run | ${o.unreported} |`,
+    `| of those, not in the new rule (not counted below) | ${o.unreported_outside} |`,
     `| **failed and not in the new rule** | **${o.outside}** |`,
     `| failed in an earlier attempt only, not in the new rule | ${o.flaky_outside} |`,
     `| failed in e2e (not chosen by file) | ${o.e2e_failed} |`,
@@ -309,6 +407,12 @@ function markdown(o: Observation) {
     `| integration jobs planned / junit reports read | ${o.jobs_planned} / ${o.reports_read} |`,
     "",
     `The new rule runs: ${o.reason}.`,
+    ...((o.not_run ?? []).length === 0
+      ? []
+      : [
+          "",
+          `Tests that did not run, not a pass: ${(o.not_run ?? []).join(", ")}.`,
+        ]),
     ...files("Failed and not in the new rule", o.outside_files),
     ...files("Flaked and not in the new rule", o.flaky_outside_files),
     "",
@@ -356,6 +460,14 @@ function observe(args: Record<string, string>) {
     xml,
   }));
   const counted = countFailures(chosen, jobRuns(plan, reports));
+  for (const warning of notRunWarnings({
+    plan,
+    reports,
+    notRun: counted.notRun,
+    integration: args.integration ?? "",
+  })) {
+    console.log(`::warning::select-observe: ${warning}`);
+  }
   const e2e = new Set(
     artifactReports(args.e2e ?? "", /^e2e-record-\d+$/).flatMap(({ xml }) =>
       failedFiles(xml),
@@ -374,6 +486,8 @@ function observe(args: Record<string, string>) {
     new_only: [...chosen].filter((file) => !old.has(file)).length,
     failed: counted.failed.length,
     unreported: counted.unreported.length,
+    unreported_outside: counted.unreportedOutside.length,
+    not_run: counted.notRun,
     outside: counted.outside.length,
     flaky_outside: counted.flakyOutside.length,
     e2e_failed: e2e.size,
@@ -406,7 +520,7 @@ export function summarize(
   }
   const all = [...latest.values()];
   const sum = (list: Observation[], key: keyof Observation) =>
-    list.reduce((n, o) => n + (o[key] as number), 0);
+    list.reduce((n, o) => n + ((o[key] as number | undefined) ?? 0), 0);
   const gone = all.filter((o) => o.deleted_paths > 0);
   const kept = all.filter((o) => o.deleted_paths === 0);
   const bad = all.filter((o) => o.outside > 0);
@@ -416,7 +530,7 @@ export function summarize(
     `runs with a record: ${all.length} (${new Set(all.map((o) => o.pr)).size} pull requests), without: ${runsWithoutRecord}`,
     `failed and not in the new rule (flakes left out): ${sum(all, "outside")} in ${bad.length} runs`,
     `  of which in runs with deleted paths: ${sum(gone, "outside")} (${gone.length} runs); in the others: ${sum(kept, "outside")} (${kept.length} runs)`,
-    `runs with planned files no report named (counted as failed): ${unreported.length} runs, ${sum(unreported, "unreported")} files`,
+    `runs with planned files no report named (not counted above): ${unreported.length} runs, ${sum(unreported, "unreported")} files, of which not in the new rule: ${sum(unreported, "unreported_outside")}`,
     `flaked and not in the new rule: ${sum(all, "flaky_outside")}`,
     `failed in e2e: ${sum(all, "e2e_failed")}`,
     `files a run would skip against its domains, in all: ${sum(all, "reduced")}; files only the new rule runs: ${sum(all, "new_only")}`,
@@ -499,8 +613,40 @@ async function report(args: Record<string, string>) {
   console.log(summarize(found, without, since));
 }
 
+function select(pathsFile: string) {
+  const cwd = join(import.meta.dir, "..", "..");
+  const declaration = readFileSync(
+    join(cwd, ".github/integration-domains.yml"),
+    "utf8",
+  );
+  const domains = assign(suiteFiles(cwd), readJobs(declaration));
+  const changed = readFileSync(pathsFile, "utf8").split("\0").filter(Boolean);
+  const {
+    domains: chosen,
+    product,
+    reason,
+  } = selectByReach({
+    cwd,
+    declaration,
+    domains,
+    changed,
+  });
+  console.error(`domains: ${reason}`);
+  console.log(`domains=${JSON.stringify(chosen)}\nproduct=${product}`);
+}
+
 function main(argv: string[]) {
   const [command, ...rest] = argv;
+  if (command === "select" && rest.length === 1) {
+    // ci-plan.sh falls back to the declared rules on a failure here.
+    try {
+      select(rest[0] ?? "");
+    } catch (error) {
+      console.error((error as Error).message);
+      process.exit(1);
+    }
+    return;
+  }
   const args: Record<string, string> = {};
   for (let i = 0; i < rest.length; i += 2) {
     args[(rest[i] ?? "").replace(/^--/, "")] = rest[i + 1] ?? "";
@@ -522,7 +668,7 @@ function main(argv: string[]) {
     return;
   }
   console.error(
-    "usage: select-observe.ts observe --paths <file> --domains <json> --junit <dir> --e2e <dir> --out <json> | report [--days 3] [--repo owner/name]",
+    "usage: select-observe.ts select <paths, NUL-separated> | observe --paths <file> --domains <json> --junit <dir> --e2e <dir> --out <json> [--integration <result>] | report [--days 3] [--repo owner/name]",
   );
   process.exit(2);
 }

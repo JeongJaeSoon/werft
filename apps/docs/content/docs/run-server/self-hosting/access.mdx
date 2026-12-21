@@ -102,7 +102,7 @@ server {
 - 콘솔 입구는 `/internal`과 하위 경로를 `404`로 막는다. nginx가 `/%69nternal/x`와 `/x/../internal/x`를 정리한 뒤 `location`을 고르며, 백슬래시(`\`, `%5C`)가 든 요청은 `400`으로 막는다.
 - `Host`에는 포트를 유지하는 `$http_host`를 쓴다(`$host`는 포트를 떼므로 443 외 포트에서 `Origin` 검사가 실패한다). 콘솔 입구는 SSE buffering을 끄고 read·send timeout을 1시간으로 둔다.
 
-2. 공개 입구의 DNS 이름이 콘솔과 다르면 admin이 **설정 > 연동 > Slack**의 "이벤트 입구 주소"에 `https://<hooks-host>`를 저장한다(`PUT /v1/slack-settings`, 경로 prefix 없이 host만 입력). 저장 시 기존 에이전트 앱 모두에 새 주소를 전송하고 결과를 표시하며, 실패한 앱은 **보내지 못한 앱 다시 보내기**로 재전송한다.
+2. 공개 입구의 DNS 이름이 콘솔과 다르면 admin이 **설정 > 연결·도구 > 앱 연동 > Slack**의 "이벤트 입구 주소"에 `https://<hooks-host>`를 저장한다(경로 prefix 없이 host만 입력). 저장 시 기존 에이전트 앱 모두에 새 주소를 전송하고 결과를 표시하며, 실패한 앱은 **보내지 못한 앱 다시 보내기**로 재전송한다.
 
 Cloudflare Tunnel 같은 터널로 공개 입구를 구성할 때도 공개 hostname에는 Slack 경로 둘만 `http://127.0.0.1:3000`으로 전달하고 나머지는 `404`로 막으며, 콘솔은 별도 hostname과 접근 제한 뒤에 둔다.
 

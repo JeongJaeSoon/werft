@@ -4,6 +4,7 @@ import {
   type InstallationConfig,
   type InstallationConfigKey,
 } from "@werft-ai/contracts";
+import { formatTimestamp } from "@werft-ai/ui";
 import { setupUser } from "@werft-ai/ui/test-support/dom";
 import {
   executionLimitsEn,
@@ -93,6 +94,9 @@ const DEFAULTS: InstallationConfig = {
   slack_input_hold_sec: entry(3600),
   slack_task_reply_wait_sec: entry(30),
   packages_min_release_age_days: entry(7),
+  budget_time_zone: entry("UTC"),
+  slack_channel_kind_check_utc_minute: entry(240),
+  slack_channel_kind_check_interval_hours: entry(24),
   session_archive: { available: true, reason: null },
 };
 
@@ -534,6 +538,71 @@ describe("설정 › 실행 설정의 작업 공간 용량", () => {
     });
     expect(select.value).toBe("fail");
     within(area).getByRole("button", { name: "기본값으로" });
+  });
+});
+
+describe("설정 › 실행 설정의 예산의 달 시간대", () => {
+  test("고른 시간대를 그 키만 보내 저장하고, 다음 달 1일부터라는 것과 그때까지의 기준을 보인다", async () => {
+    let current = DEFAULTS;
+    const { api } = renderAt(PAGE, {
+      ...routes(() => current),
+      [`PATCH ${API}`]: () => {
+        current = {
+          ...DEFAULTS,
+          budget_time_zone: { ...entry("Asia/Seoul", true), default: "UTC" },
+          budget_time_zone_change: {
+            previous: "UTC",
+            applies_from: "2027-01-01T00:00:00.000Z",
+          },
+        };
+        return json(200, { ...current, receipt_id: RECEIPT });
+      },
+    });
+    const user = await setupUser();
+    const area = await sectionOf("예산의 달 시간대");
+    const select = within(area).getByRole("combobox", {
+      name: "예산의 달을 나누는 시간대",
+    }) as HTMLSelectElement;
+    expect(select.value).toBe("UTC");
+    expect(area.textContent).toContain(
+      "바꾸면 다음 달 1일부터 적용됩니다. 이번 달은 지금 경계 그대로 셉니다.",
+    );
+    expect(area.textContent).not.toContain("그 전까지는");
+    await user.selectOptions(select, "Asia/Seoul");
+    await user.click(saveButton());
+    await screen.findByText("예산의 달 시간대를 저장했습니다.");
+    expect(api.calls.find((call) => call.method === "PATCH")?.body).toEqual({
+      budget_time_zone: "Asia/Seoul",
+    });
+    expect(select.value).toBe("Asia/Seoul");
+    expect(area.textContent).toContain(
+      `Asia/Seoul은 ${formatTimestamp("2027-01-01T00:00:00.000Z", "ko")}부터 달을 나눕니다. 그 전까지는 UTC 기준입니다.`,
+    );
+  });
+
+  test("서버가 시간대를 거절하면 그 칸에 까닭을 적고 아무것도 바뀌지 않는다", async () => {
+    const { api } = renderAt(PAGE, {
+      ...routes(() => DEFAULTS),
+      [`PATCH ${API}`]: () =>
+        apiError(400, "BAD_REQUEST", "unknown", false, {
+          reason_code: "unknown_time_zone",
+          issues: [{ path: "budget_time_zone", message: "unknown" }],
+        }),
+    });
+    const user = await setupUser();
+    const area = await sectionOf("예산의 달 시간대");
+    const select = within(area).getByRole("combobox", {
+      name: "예산의 달을 나누는 시간대",
+    }) as HTMLSelectElement;
+    await user.selectOptions(select, "Asia/Seoul");
+    await user.click(saveButton());
+    expect(
+      await within(area).findByText(
+        "이 서버가 아는 IANA 시간대 이름을 골라 주세요.",
+      ),
+    ).toBeDefined();
+    expect(select.getAttribute("aria-invalid")).toBe("true");
+    expect(api.calls.filter((call) => call.method === "PATCH")).toHaveLength(1);
   });
 });
 
@@ -2114,6 +2183,9 @@ describe("limitValueOf", () => {
         "turn_yield_enabled",
         "packages_redirect_hosts",
         "trace_content_mode",
+        "budget_time_zone",
+        "slack_channel_kind_check_utc_minute",
+        "slack_channel_kind_check_interval_hours",
         // Taken and read by nothing: off this screen, dropped two releases on.
         "queue_long_session_sec",
         "turn_yield_after_sec",

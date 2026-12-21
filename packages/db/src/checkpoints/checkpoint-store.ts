@@ -21,6 +21,7 @@ import {
   lte,
   ne,
   notInArray,
+  or,
   sql,
 } from "drizzle-orm";
 import { transactionWithBindingRetry } from "../control-shared.ts";
@@ -374,6 +375,38 @@ export function createPostgresCheckpointStore(
               ),
             ),
         );
+      return rows.map((row) => row.revision);
+    },
+
+    async readRetiredRevisions(sessionId: string): Promise<number[]> {
+      // One statement, so one snapshot. A retired pointer whose objects the
+      // store lost is collected by then (forgetLostCheckpoints) and left out:
+      // its manifest is gone, and a collection that cannot read what it is
+      // to keep skips the whole session.
+      const rows = await db
+        .select({ revision: checkpoints.revision })
+        .from(checkpoints)
+        .where(
+          and(
+            eq(checkpoints.sessionId, sessionId),
+            isNull(checkpoints.collectedAt),
+            or(
+              isNotNull(checkpoints.contextRetiredAt),
+              // Retired before the rows were marked: the session row names
+              // the last one.
+              eq(
+                checkpoints.revision,
+                db
+                  .select({
+                    revision: sessions.contextResetCheckpointRevision,
+                  })
+                  .from(sessions)
+                  .where(eq(sessions.id, sessionId)),
+              ),
+            ),
+          ),
+        )
+        .orderBy(asc(checkpoints.revision));
       return rows.map((row) => row.revision);
     },
 

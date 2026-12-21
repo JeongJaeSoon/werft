@@ -6,8 +6,13 @@
 // the database handle, so where it is built changes nothing observable.
 import {
   createPostgresAgentStore,
+  createPostgresChannelIntroductionStore,
   createPostgresLinkedAccountStore,
+  createPostgresSlackInboundEventStore,
   createPostgresSlackOutboxStore,
+  createPostgresSlackPeopleKindStore,
+  createPostgresSlackSourceMarkStore,
+  createPostgresTaskProposalStore,
   type Database,
 } from "@werft-ai/db";
 import {
@@ -15,16 +20,21 @@ import {
   formatTraceparent,
   type StructuredLogger,
 } from "@werft-ai/observability";
-import type {
-  AgentIdentityStore,
-  ChannelMemberStore,
-  ConversationThreadReader,
-  SecretStore,
-  SessionPlaceObserver,
-  SessionService,
-  SurfaceAppStore,
-  SurfaceBindingStore,
-  SurfaceInstallStore,
+import {
+  type AgentIdentityStore,
+  type ChannelMemberStore,
+  type ConversationThreadReader,
+  createSurfaceBindingService,
+  createTaskProposalListService,
+  messageOf,
+  type RoutineThreadFinder,
+  type SecretStore,
+  type SessionPlaceObserver,
+  type SessionService,
+  type SessionStartChannels,
+  type SurfaceAppStore,
+  type SurfaceBindingStore,
+  type SurfaceInstallStore,
 } from "@werft-ai/platform";
 import type { ApiRouter } from "../api/app.ts";
 import { registerTaskProposalStartRoutes } from "../api/routes/surface/task-proposal-start.ts";
@@ -47,9 +57,11 @@ import {
   createSlackInstallService,
   createSlackInteractionService,
   createSlackLinkAppService,
+  createSlackRoutineThreadFinder,
   createSlackSecretService,
   createSlackSessionPlaceObserver,
   createSlackSigningSecrets,
+  createSlackStartChannels,
   createSlackThreadReader,
   createSlackTokenRevoked,
   createSlackWelcome,
@@ -88,6 +100,7 @@ export interface SlackBotStageDeps {
   bindings: SurfaceBindingStore;
   agents: Param<typeof createSlackWelcome>["agents"];
   outbox: Param<typeof createSlackWelcome>["outbox"];
+  members: Param<typeof createSlackStartChannels>["members"];
   logger: StructuredLogger;
 }
 
@@ -95,8 +108,13 @@ export interface SlackBotStage {
   api: ReturnType<typeof createSlackBotApi>;
   join: ReturnType<typeof createSlackChannelJoiner>;
   welcome: ReturnType<typeof createSlackWelcome>;
-  /** One per process: a turn's read tools and the console's DM reads share it. */
-  threads: ConversationThreadReader;
+  /** The channel a session or turn started in, named for who is looking. */
+  startChannels: SessionStartChannels;
+  /**
+   * One per process: a turn's read tools and the console's DM reads share it;
+   * a routine made in a thread asks it whether the thread is there.
+   */
+  threads: ConversationThreadReader & RoutineThreadFinder;
 }
 
 export function wireSlackBot(deps: SlackBotStageDeps): SlackBotStage {
@@ -118,9 +136,25 @@ export function wireSlackBot(deps: SlackBotStageDeps): SlackBotStage {
     apps: appStore,
     outbox: deps.outbox,
     join,
+    guests: null,
     logger: deps.logger,
   });
-  return { api, join, welcome, threads: wireSlackThreadReader(deps) };
+  return {
+    api,
+    join,
+    welcome,
+    startChannels: createSlackStartChannels({
+      apps: appStore,
+      secrets: secrets(),
+      slack: api,
+      members: deps.members,
+      logger: deps.logger,
+    }),
+    threads: {
+      ...wireSlackThreadReader(deps),
+      ...wireSlackRoutineThreads({ api, appStore, secrets }),
+    },
+  };
 }
 
 /**
@@ -212,6 +246,40 @@ export function wireSlackThreadReader(deps: {
   });
 }
 
+/** Whether the thread a routine is made in is one of its channel, asked of Slack. */
+function wireSlackRoutineThreads(deps: {
+  api: Pick<SlackBotStage["api"], "threadReplies">;
+  appStore: SurfaceAppStore;
+  secrets: SecretStoreSource;
+}): RoutineThreadFinder {
+  return createSlackRoutineThreadFinder({
+    slack: deps.api,
+    botToken: (workspaceId, agentId) =>
+      agentSlackBotToken(
+        { apps: deps.appStore, secrets: deps.secrets() },
+        workspaceId,
+        agentId,
+      ),
+  });
+}
+
+/**
+ * The same ask for a routine's runs, before each scheduled time opens one;
+ * its own bot API, as no stage needs to come first.
+ */
+export function wireSlackRoutineThreadFinder(deps: {
+  apiUrl: string;
+  fetch?: typeof fetch;
+  appStore: SurfaceAppStore;
+  secrets: SecretStoreSource;
+}): RoutineThreadFinder {
+  return wireSlackRoutineThreads({
+    api: createSlackBotApi(slackApiOptions(deps)),
+    appStore: deps.appStore,
+    secrets: deps.secrets,
+  });
+}
+
 export interface SlackChannelsStageDeps {
   api: SlackBotStage["api"];
   appStore: SlackBotStageDeps["appStore"];
@@ -219,7 +287,7 @@ export interface SlackChannelsStageDeps {
   identities: AgentIdentityStore;
   installs: SurfaceInstallStore;
   bindings: Pick<SurfaceBindingStore, "recordExternalShared">;
-  onTokenRevokedError: (error: unknown) => void;
+  logger: Pick<StructuredLogger, "warn">;
 }
 
 export interface SlackChannelsStage {
@@ -236,7 +304,10 @@ export function wireSlackChannels(
     identities: deps.identities,
     installs: deps.installs,
     secrets: deps.secrets(),
-    onError: deps.onTokenRevokedError,
+    onError: (error) =>
+      deps.logger.warn("Slack token_revoked could not revoke the install", {
+        error: messageOf(error),
+      }),
   });
   return {
     tokenRevoked,
@@ -288,6 +359,7 @@ export interface SlackServicesStageDeps {
   inbox: Param<typeof createSlackEventsService>["inbox"];
   sourceMarks: Param<typeof createSlackEventsService>["sourceMarks"];
   mirrorEchoes: Param<typeof createSlackEventsService>["mirrorEchoes"];
+  people: Param<typeof createSlackEventsService>["people"];
   eventsGate: Param<typeof createSlackEventsService>["gate"];
   identities: AgentIdentityStore;
   installs: SurfaceInstallStore;
@@ -301,6 +373,34 @@ export interface SlackServicesStageDeps {
     Param<typeof createSlackAppService>["activeReleaseWarning"]
   >;
   logger: StructuredLogger;
+}
+
+/** The events service's stores that only close over `db`. */
+export function slackEventsStores(
+  db: Database,
+): Pick<
+  SlackServicesStageDeps,
+  "inbox" | "sourceMarks" | "mirrorEchoes" | "people"
+> {
+  return {
+    inbox: createPostgresSlackInboundEventStore(db),
+    sourceMarks: createPostgresSlackSourceMarkStore(db),
+    mirrorEchoes: createPostgresSlackOutboxStore(db),
+    people: createPostgresSlackPeopleKindStore(db),
+  };
+}
+
+/** The binding service, with the introductions store that only closes over `db`. */
+export function wireSlackBindings(
+  db: Database,
+  logger: StructuredLogger,
+  deps: Param<typeof createSurfaceBindingService>,
+) {
+  return createSurfaceBindingService({
+    ...deps,
+    introductions: createPostgresChannelIntroductionStore(db),
+    logger,
+  });
 }
 
 export interface SlackServicesStage {
@@ -375,6 +475,7 @@ export function wireSlackServices(
     inbox: inboxWithRequestTrace(deps.inbox),
     sourceMarks: deps.sourceMarks,
     mirrorEchoes: deps.mirrorEchoes,
+    people: deps.people,
     apps: appStore,
     identities: deps.identities,
     installs: deps.installs,
@@ -428,6 +529,7 @@ export interface SlackInteractionsStageDeps {
   /** The role's session service: a press continues turns and opens tasks. */
   sessions: Param<typeof createSlackInteractionService>["sessions"] &
     Pick<SessionService, "createSession" | "appendMessage">;
+  catalog: Parameters<typeof slackTaskProposalStarter>[0]["catalog"];
   tasks: NonNullable<Param<typeof createSlackInteractionService>["tasks"]>;
   outbox: Param<typeof createSlackInteractionService>["outbox"];
   consoleOrigin: string | null;
@@ -472,9 +574,13 @@ export function wireSlackPresses(
     links: createPostgresLinkedAccountStore(deps.db),
     agentStore: createPostgresAgentStore(deps.db),
   });
+  const proposalList = createTaskProposalListService({
+    authorization: deps.authorization,
+    proposals: createPostgresTaskProposalStore(deps.db),
+  });
   return {
     interactions: wireSlackInteractions(stage),
     proposalStartRoutes: (router: ApiRouter) =>
-      registerTaskProposalStartRoutes(router, proposalStart),
+      registerTaskProposalStartRoutes(router, proposalStart, proposalList),
   };
 }

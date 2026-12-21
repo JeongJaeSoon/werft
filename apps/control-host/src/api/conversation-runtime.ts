@@ -280,7 +280,7 @@ function turnRunsHere(
  * Starts one conversation turn for an operator: writes the turn and its
  * permit, queues the turn for the runtime, waits for how it ends and then
  * ends the turn's row and permit. Each provider call the turn makes is
- * reserved on the agent's team as an operator's call when the proxy asks.
+ * reserved on the agent's account as an operator's call when the proxy asks.
  * Beside a person's mention under rollout `on` (createMentionConversationTurns),
  * the only way a turn starts.
  */
@@ -796,7 +796,7 @@ export function createWebInputConversationTurns(deps: {
 
 /**
  * Starts the agent's unasked turn of an M1 judgment that spoke: writes the
- * turn, its permit (root none, the agent's team) and the turn on the judgment,
+ * turn, its permit (root none, the agent's account) and the turn on the judgment,
  * then queues it under the named post's input, attempt 1, so the queue holds
  * one turn of it. It does not wait: the Slack role's pass ends it. Sized as a
  * mention's turn; it may only answer or stay quiet.

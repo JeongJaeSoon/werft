@@ -263,6 +263,10 @@ export function claudeStartConfig(
     ...(config.responseLanguage === undefined
       ? {}
       : { responseLanguage: config.responseLanguage }),
+    // Same reason: an agent's instructions change under its open sessions.
+    ...(config.agentInstructions === undefined
+      ? {}
+      : { agentInstructions: config.agentInstructions }),
     // Same reason: a workspace may flip the check between two starts.
     ...(config.skipWebFetchPreflight === undefined
       ? {}
@@ -280,6 +284,13 @@ export function claudeStartConfig(
     ...(config.egressReportToken === undefined
       ? {}
       : { egressReportToken: config.egressReportToken }),
+    // Same reason: what a run trusts moves at every rotation.
+    ...(config.egressTrust === undefined
+      ? {}
+      : {
+          trustedCaBundle: config.egressTrust.authorities,
+          combinedCaBundle: config.egressTrust.bundle,
+        }),
     ...trustedToolsOf(
       start.bundle.mcpServers,
       start.bundle.localToolServers,

@@ -631,7 +631,7 @@ describe("claimFingerprint", () => {
   });
 });
 
-describe("user variables from the claim", () => {
+describe("the claim's runtime config", () => {
   const runtimeConfig = runtimeConfigSchema.parse({
     model: "claude-sonnet-5",
     tools: ["Read"],
@@ -643,41 +643,18 @@ describe("user variables from the claim", () => {
     },
   });
   const principal = { owner_scope: "owner-a" };
-  const launch = (env?: Record<string, string>) => ({
+  const launch = () => ({
     mode: "new" as const,
     committedInstructions: () => null,
     correlationId: "corr-1",
     principal,
-    runtimeConfig:
-      env === undefined ? runtimeConfig : { ...runtimeConfig, env },
+    runtimeConfig,
   });
 
-  // An older server holds back a session with a copied value from a worker
-  // that does not announce it; the announcement goes in the next release.
-  test("the worker still announces user_env", () => {
-    expect(WORKER_CAPABILITIES.user_env).toBe(true);
-  });
-
-  test("runtimeStart drops the variables an older server's claim carries", () => {
-    const value = `FAKE-SECRET-${randomUUID()}`;
-    const withEnv = runtimeStart(config, claude, launch({ REGION: value }));
-    expect(JSON.stringify(withEnv)).not.toContain(value);
-    expect(withEnv).toEqual(runtimeStart(config, claude, launch()));
-  });
-
-  test("a variable's value never moves the fingerprint a checkpoint is stamped with", () => {
-    const fingerprint = claimFingerprint(config);
-    const plain = fingerprint({ principal, runtime_config: runtimeConfig });
-    const withEnv = fingerprint({
-      principal,
-      runtime_config: { ...runtimeConfig, env: { REGION: "eu" } },
-    });
-    const other = fingerprint({
-      principal,
-      runtime_config: { ...runtimeConfig, env: { REGION: "us", EXTRA: "1" } },
-    });
-    expect(withEnv).toEqual(plain);
-    expect(other).toEqual(plain);
+  // The contract's `user_env` key goes once no worker in the support window
+  // announces it.
+  test("the worker does not announce user_env", () => {
+    expect("user_env" in WORKER_CAPABILITIES).toBe(false);
   });
 
   test("runtimeStart names the memory folder the host laid out, and none when there is none", () => {
@@ -710,6 +687,27 @@ describe("user variables from the claim", () => {
       fingerprint({
         principal,
         runtime_config: { ...runtimeConfig, skip_web_fetch_preflight: true },
+      }),
+    ).toEqual(fingerprint({ principal, runtime_config: runtimeConfig }));
+  });
+
+  test("runtimeStart hands the claim's agent instructions to the runtime, and the fingerprint does not move", () => {
+    const agents_md = "Review like a release manager.";
+    const withInstructions = {
+      ...launch(),
+      runtimeConfig: { ...runtimeConfig, agents_md },
+    };
+    expect(
+      runtimeStart(config, claude, withInstructions).config.agentInstructions,
+    ).toBe(agents_md);
+    expect(
+      "agentInstructions" in runtimeStart(config, claude, launch()).config,
+    ).toBe(false);
+    const fingerprint = claimFingerprint(config);
+    expect(
+      fingerprint({
+        principal,
+        runtime_config: { ...runtimeConfig, agents_md },
       }),
     ).toEqual(fingerprint({ principal, runtime_config: runtimeConfig }));
   });

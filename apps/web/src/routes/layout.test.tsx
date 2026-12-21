@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { setupUser } from "@werft-ai/ui/test-support/dom";
+import { setupUser, setViewport } from "@werft-ai/ui/test-support/dom";
+import { SIDEBAR_FOLD_STORAGE_KEY } from "../components/sidebar-fold.ts";
 import { THEME_STORAGE_KEY } from "../components/theme.ts";
 import {
   apiError,
@@ -40,6 +41,16 @@ const SECOND = "1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d";
 
 const signedIn = { "GET /v1/auth/me": () => json(200, me()) };
 
+// The work side with no agent and no session: the inbox, then each list's
+// heading link and the row that stands for it folded.
+const WORK_ROWS = [
+  ["수신함", "/inbox"],
+  ["전체 0", "/dm"],
+  ["에이전트 모두 보기 0", "/dm"],
+  ["전체 0", "/my-sessions"],
+  ["세션 모두 보기 0", "/my-sessions"],
+];
+
 // The column inside <main> that centres up to the screen's width.
 const contentColumn = () =>
   document.getElementById("main")?.firstElementChild as HTMLElement | null;
@@ -49,78 +60,166 @@ afterEach(() => {
   localStorage.clear();
 });
 
+const appSidebar = () =>
+  document.querySelector('[data-slot="app-sidebar"]') as HTMLElement;
+const rows = (nav: HTMLElement) =>
+  within(nav)
+    .getAllByRole("link")
+    .map((link) => [link.textContent, link.getAttribute("href")]);
+const pressed = () =>
+  within(screen.getByRole("group", { name: "업무·관리 전환" }))
+    .getAllByRole("button")
+    .map((item) => [item.textContent, item.getAttribute("aria-pressed")]);
+
 describe("app shell", () => {
-  // Members and settings join the workspace group for its managers only; a
-  // member reaches their own settings from the account menu.
-  const MANAGER_NAV = [
-    [
-      ["홈", "/"],
-      ["세션", "/sessions"],
-      ["에이전트", "/agents"],
-      ["대화", "/dm"],
-    ],
-    [
-      ["사용량·한도", "/operations"],
-      ["성과", "/achievements"],
-      ["구성원", "/members"],
-      ["워크스페이스 설정", "/settings/workspace"],
-    ],
+  // The admin side. The overview is the workspace admins' alone; members and
+  // settings are the managers'. A member reaches their own settings from the
+  // account menu.
+  const ADMIN_ROWS = [
+    ["홈", "/"],
+    ["에이전트", "/agents"],
+    ["세션 관리", "/sessions"],
+    ["사용량·한도", "/operations"],
+    ["성과", "/achievements"],
+    ["구성원", "/members"],
+    ["워크스페이스 설정", "/settings/workspace"],
+  ];
+  const MEMBER_ROWS = [
+    ["에이전트", "/agents"],
+    ["세션 관리", "/sessions"],
+    ["사용량·한도", "/operations"],
+    ["성과", "/achievements"],
   ];
   for (const [role, signedInAs, expected] of [
-    ["owner", me(), MANAGER_NAV],
-    ["admin", me(undefined, "admin"), MANAGER_NAV],
-    [
-      "member",
-      memberMe(),
-      [
-        MANAGER_NAV[0],
-        [
-          ["사용량·한도", "/operations"],
-          ["성과", "/achievements"],
-        ],
-      ],
-    ],
+    ["owner", me(), ADMIN_ROWS],
+    ["admin", me(undefined, "admin"), ADMIN_ROWS],
+    ["member", memberMe(), MEMBER_ROWS],
   ] as const) {
-    test(`the sidebar an ${role} sees`, async () => {
-      renderAt("/", { "GET /v1/auth/me": () => json(200, signedInAs) });
+    test(`the admin side an ${role} sees`, async () => {
+      renderAt("/agents", { "GET /v1/auth/me": () => json(200, signedInAs) });
       const nav = await screen.findByRole("navigation", { name: "주요 메뉴" });
       await waitFor(() =>
-        expect(
-          within(nav)
-            .getAllByRole("group")
-            .map((group) =>
-              within(group)
-                .getAllByRole("link")
-                .map((link) => [link.textContent, link.getAttribute("href")]),
-            ),
-        ).toEqual(expected as unknown as string[][][]),
+        expect(rows(nav)).toEqual(expected as unknown as string[][]),
       );
-      expect(within(nav).getByRole("group", { name: "업무" })).toBeDefined();
-      expect(
-        within(nav).getByRole("group", { name: "워크스페이스" }),
-      ).toBeDefined();
-      expect(within(nav).queryByText("운영")).toBeNull();
+      expect(pressed()).toEqual([
+        ["업무", "false"],
+        ["관리", "true"],
+      ]);
     });
   }
 
-  test("a labelled sidebar group folds under its heading and opens again", async () => {
-    renderAt("/", { "GET /v1/auth/me": () => json(200, me()) });
+  test("an address on the work side shows the work rows alone", async () => {
+    renderAt("/dm", signedIn);
     const nav = await screen.findByRole("navigation", { name: "주요 메뉴" });
-    const heading = await within(nav).findByRole("button", {
-      name: "워크스페이스",
+    await waitFor(() => expect(rows(nav)).toEqual(WORK_ROWS));
+    expect(pressed()).toEqual([
+      ["업무", "true"],
+      ["관리", "false"],
+    ]);
+  });
+
+  test("/teams has no row but is a work-side page", async () => {
+    renderAt("/teams", signedIn);
+    const nav = await screen.findByRole("navigation", { name: "주요 메뉴" });
+    await waitFor(() => expect(rows(nav)).toEqual(WORK_ROWS));
+    expect(pressed()).toEqual([
+      ["업무", "true"],
+      ["관리", "false"],
+    ]);
+    await screen.findByRole("heading", { level: 1, name: "팀" });
+  });
+
+  // Settings are no row of the work side, a person's own included. Their
+  // pages take the admin rows' place in the list.
+  for (const path of ["/settings/preferences", "/settings/workspace/login"]) {
+    test(`${path} stays on the admin side, listing the settings`, async () => {
+      renderAt(path, signedIn);
+      const nav = await screen.findByRole("navigation", { name: "주요 메뉴" });
+      await waitFor(() =>
+        expect(rows(nav)[0]).toEqual(["일반", "/settings/workspace"]),
+      );
+      expect(within(nav).queryByRole("link", { name: "에이전트" })).toBe(null);
+      expect(pressed()).toEqual([
+        ["업무", "false"],
+        ["관리", "true"],
+      ]);
     });
-    const group = within(nav).getByRole("group", { name: "워크스페이스" });
-    expect(heading.getAttribute("aria-expanded")).toBe("true");
-    expect(within(group).getAllByRole("link")).toHaveLength(4);
+  }
+
+  for (const [role, signedInAs, first, title] of [
+    ["an admin", me(), "/", "홈"],
+    ["a member", memberMe(), "/agents", "에이전트 관리"],
+  ] as const) {
+    test(`the switch takes ${role} to each side's first row`, async () => {
+      const { history } = renderAt("/sessions", {
+        "GET /v1/auth/me": () => json(200, signedInAs),
+      });
+      await screen.findByRole("heading", { level: 1, name: "세션 관리" });
+      const user = await setupUser();
+      await user.click(screen.getByRole("button", { name: "업무" }));
+      await waitFor(() => expect(history.location.pathname).toBe("/inbox"));
+      await waitFor(() =>
+        expect(pressed()).toEqual([
+          ["업무", "true"],
+          ["관리", "false"],
+        ]),
+      );
+      await user.click(screen.getByRole("button", { name: "관리" }));
+      await waitFor(() => expect(history.location.pathname).toBe(first));
+      await screen.findByRole("heading", { level: 1, name: title });
+    });
+  }
+
+  test("the list has no group heading and no button, and its rows carry plain line icons", async () => {
+    renderAt("/", signedIn);
+    const nav = await screen.findByRole("navigation", { name: "주요 메뉴" });
+    await waitFor(() =>
+      expect(within(nav).getAllByRole("link")).toHaveLength(7),
+    );
+    expect(within(nav).queryAllByRole("group")).toHaveLength(0);
+    expect(nav.querySelectorAll("[data-slot=app-nav-group]")).toHaveLength(0);
+    expect(within(nav).queryAllByRole("button")).toHaveLength(0);
+    expect(nav.querySelectorAll("[aria-expanded]")).toHaveLength(0);
     // Plain line icons: no coloured tile behind them.
     expect(nav.querySelectorAll("[data-slot=icon-tile]")).toHaveLength(0);
-    expect(nav.querySelectorAll("a > svg")).toHaveLength(8);
-    const user = await setupUser();
-    await user.click(heading);
-    expect(heading.getAttribute("aria-expanded")).toBe("false");
-    expect(within(group).queryAllByRole("link")).toHaveLength(0);
-    await user.click(heading);
-    expect(within(group).getAllByRole("link")).toHaveLength(4);
+    expect(
+      nav.querySelectorAll("a[data-slot=app-nav-item] > svg"),
+    ).toHaveLength(7);
+  });
+
+  test("the sidebar foot is the person's row alone: no bell, the avatar shows", async () => {
+    renderAt("/", {
+      ...signedIn,
+      [WAITING_SESSIONS]: () =>
+        json(200, { items: [waiting(FIRST)], next_cursor: null }),
+    });
+    // The sessions item's badge carries the count the bell used to.
+    await screen.findByRole("link", { name: "세션 관리 답변 대기 1개" });
+    const sidebar = appSidebar();
+    expect(
+      within(sidebar)
+        .getAllByRole("link")
+        .filter((link) => link.getAttribute("href") === "/sessions"),
+    ).toHaveLength(1);
+    expect(
+      within(sidebar).queryByRole("link", { name: "답변 대기 1개" }),
+    ).toBeNull();
+    const region = within(sidebar).getByRole("region", { name: "사용자 메뉴" });
+    expect(region.querySelector('[data-slot="avatar"]')).not.toBeNull();
+    expect(region.parentElement?.dataset.slot).toBe("app-nav-foot");
+    expect(region.parentElement?.querySelectorAll("a")).toHaveLength(0);
+  });
+
+  test("the person's row reads the name and the role, and holds the address for a hover", async () => {
+    renderAt("/", signedIn);
+    const region = await screen.findByRole("region", { name: "사용자 메뉴" });
+    const row = within(region).getByRole("button", { name: "Owner · 어드민" });
+    expect(row.dataset.slot).toBe("app-nav-item");
+    expect(row.getAttribute("title")).toBe("owner@example.com");
+    // A row of the list's shape, not a pill.
+    expect(row.className.split(" ")).toContain("rounded-control");
+    expect(row.className.split(" ")).not.toContain("rounded-full");
+    expect(row.textContent).toBe("OOwner · 어드민");
   });
 
   test("a member keeps their own settings in the account menu", async () => {
@@ -129,17 +228,18 @@ describe("app shell", () => {
     const user = await setupUser();
     await user.click(
       within(region).getByRole("button", {
-        name: "Owner owner@example.com · 멤버",
+        name: "Owner · 멤버",
       }),
     );
     const menu = screen.getByRole("menu", {
-      name: "Owner owner@example.com · 멤버",
+      name: "Owner · 멤버",
     });
     expect(
       within(menu)
         .getAllByRole("menuitem")
         .map((item) => [item.textContent, item.getAttribute("href")]),
     ).toEqual([
+      ["모든 팀 보기", "/teams"],
       ["개인 설정", "/settings/preferences"],
       ["연동 계정", "/settings/linked-accounts"],
       ["언어한국어", null],
@@ -153,70 +253,147 @@ describe("app shell", () => {
     ]);
   });
 
-  test("the top bar names the page with the sidebar's words", async () => {
-    renderAt("/settings/api-keys", signedIn);
-    // The page head is a <header> too; the top bar comes first.
-    const [header] = await screen.findAllByRole("banner");
-    await waitFor(() =>
-      expect(header?.textContent).toBe("메뉴 열기개인 설정/API 키"),
-    );
+  // The line above a page's title: the way up from it, read by its name.
+  const trails = () => screen.queryAllByRole("navigation", { name: "위치" });
+
+  test("from md there is no phone line on top or at the foot, and the page keeps its title and trail", async () => {
+    renderAt("/sessions", signedIn);
+    await screen.findByRole("heading", { level: 1, name: "세션 관리" });
+    expect(document.querySelector('[data-slot="phone-header"]')).toBeNull();
+    expect(screen.queryByRole("navigation", { name: "탭 메뉴" })).toBeNull();
+    const main = document.getElementById("main") as HTMLElement;
+    expect(main.className).not.toContain("sr-only");
+    expect(main.className).not.toContain("mobile-tabbar-height");
   });
 
-  test("a member on their teams still reads 구성원 in the top bar", async () => {
+  for (const [path, title] of [
+    ["/", "홈"],
+    ["/sessions", "세션 관리"],
+    ["/agents", "에이전트 관리"],
+    ["/operations", "사용량·한도"],
+    ["/operations/limits", "사용량·한도"],
+    ["/achievements", "성과"],
+  ] as const) {
+    test(`${path} is a sidebar item's own page: ${title} is the first line, with no trail above it`, async () => {
+      renderAt(path, signedIn);
+      const heading = await screen.findByRole("heading", {
+        level: 1,
+        name: title,
+      });
+      expect(trails()).toHaveLength(0);
+      expect(heading.parentElement?.firstElementChild === heading).toBe(true);
+    });
+  }
+
+  test("a member on the teams they are in reads no trail: the title says where they are", async () => {
     renderAt("/members/teams", {
       "GET /v1/auth/me": () => json(200, memberMe()),
     });
     const nav = await screen.findByRole("navigation", { name: "주요 메뉴" });
     await within(nav).findByRole("link", { name: "에이전트" });
     expect(within(nav).queryByRole("link", { name: "구성원" })).toBeNull();
-    const [header] = screen.getAllByRole("banner");
-    await waitFor(() => expect(header?.textContent).toBe("메뉴 열기구성원"));
+    await screen.findByRole("heading", { level: 1, name: "구성원" });
+    expect(trails()).toHaveLength(0);
   });
 
-  // An address with no screen under the settings root must not read as the
-  // "일반" page it only shares a prefix with.
+  // A settings page the member's list leaves out but lets them read by
+  // address: nothing in the sidebar or the list says where they are, so the
+  // trail has to.
+  test("a member on a settings page outside their list still reads its area", async () => {
+    renderAt("/settings/workspace/runtime/packages", {
+      "GET /v1/auth/me": () => json(200, memberMe()),
+    });
+    const heading = await screen.findByRole("heading", { level: 1 });
+    await waitFor(() => expect(trails()).toHaveLength(1));
+    expect(trails()[0]?.textContent).toBe("워크스페이스 설정");
+    expect(trails()[0]?.nextElementSibling === heading).toBe(true);
+  });
+
+  // An address with no screen under the settings root is not one of the
+  // area's pages: it must not read as the "일반" page it shares a prefix with.
   for (const path of [
     "/settings/workspace/connections",
     "/settings/workspace/nothing/here",
   ]) {
-    test(`${path} has no screen and the top bar reads only the area, not 일반`, async () => {
+    test(`${path} has no screen and reads no trail`, async () => {
       renderAt(path, signedIn);
-      const [header] = await screen.findAllByRole("banner");
+      await screen.findByRole("navigation", { name: "주요 메뉴" });
       await waitFor(() =>
-        expect(header?.textContent).toBe("메뉴 열기워크스페이스 설정"),
+        expect(document.getElementById("main")?.textContent).not.toBe(""),
       );
+      expect(trails()).toHaveLength(0);
+      expect(
+        screen.queryByRole("heading", { level: 1, name: "일반" }),
+      ).toBeNull();
     });
   }
 
-  for (const [path, title] of [
-    ["/settings/workspace", "일반"],
-    ["/settings/workspace/", "일반"],
-    ["/settings/workspace/achievement-rules", "성과 규칙"],
-    ["/settings/workspace/integrations/slack", "연동"],
-    ["/settings/workspace/integrations/github/new-app", "연동"],
-    ["/settings/workspace/api-keys", "조직 관리 키"],
+  for (const [path, area] of [
+    ["/settings/workspace", "워크스페이스 설정"],
+    ["/settings/workspace/", "워크스페이스 설정"],
+    ["/settings/workspace/achievement-rules", "워크스페이스 설정"],
+    ["/settings/workspace/integrations/slack", "워크스페이스 설정"],
+    ["/settings/workspace/api-keys", "워크스페이스 설정"],
+    ["/settings/api-keys", "개인 설정"],
+    ["/settings/preferences", "개인 설정"],
   ] as const) {
-    test(`${path} still reads ${title} in the top bar`, async () => {
+    test(`${path} reads its area, ${area}, once above its title`, async () => {
       renderAt(path, signedIn);
-      const [header] = await screen.findAllByRole("banner");
-      await waitFor(() =>
-        expect(header?.textContent).toBe(`메뉴 열기워크스페이스 설정/${title}`),
-      );
+      const heading = await screen.findByRole("heading", { level: 1 });
+      await waitFor(() => expect(trails()).toHaveLength(1));
+      const [trail] = trails();
+      expect(trail?.textContent).toBe(area);
+      // Words, not a link: the area is no page of its own.
+      expect(within(trail as HTMLElement).queryByRole("link")).toBeNull();
+      expect(trail?.nextElementSibling === heading).toBe(true);
     });
   }
 
-  for (const [path, title] of [
-    ["/operations", "사용량·한도"],
-    ["/operations/limits", "사용량·한도"],
-    ["/achievements", "성과"],
+  // These screens name their own way up; the shell's trail does not stack a
+  // second line over it.
+  for (const [path, links] of [
+    ["/settings/api-keys/new", [["개인 키", "/settings/api-keys"]]],
+    [
+      "/settings/api-keys/agents/new",
+      [["에이전트 키", "/settings/api-keys/agents"]],
+    ],
+    [
+      "/settings/workspace/login/sso",
+      [["로그인", "/settings/workspace/login"]],
+    ],
+    [
+      "/settings/workspace/skills/deploy-check",
+      [["스킬 라이브러리", "/settings/workspace/skills"]],
+    ],
+    [
+      "/settings/workspace/skills/repositories/repo-1",
+      [
+        ["스킬 라이브러리", "/settings/workspace/skills"],
+        ["저장소", "/settings/workspace/skills?tab=repositories"],
+      ],
+    ],
+    [
+      "/settings/workspace/skills/deploy-check/versions/v-1",
+      [
+        ["스킬 라이브러리", "/settings/workspace/skills"],
+        ["deploy-check", "/settings/workspace/skills/deploy-check"],
+      ],
+    ],
   ] as const) {
-    test(`${path} is named ${title} in the top bar and the page head`, async () => {
+    test(`${path} keeps one trail, its own, and no crumb repeats its title`, async () => {
       renderAt(path, signedIn);
-      await screen.findByRole("heading", { level: 1, name: title });
-      const [header] = screen.getAllByRole("banner");
-      await waitFor(() =>
-        expect(header?.textContent).toBe(`메뉴 열기${title}`),
-      );
+      const heading = await screen.findByRole("heading", { level: 1 });
+      await waitFor(() => expect(trails()).toHaveLength(1));
+      const [trail] = trails();
+      expect(
+        within(trail as HTMLElement)
+          .getAllByRole("link")
+          .map((link) => [link.textContent, link.getAttribute("href")]),
+      ).toEqual(links as unknown as string[][]);
+      // Links only: no crumb for the page itself trails them.
+      expect(trail?.textContent).toBe(links.map(([text]) => text).join(""));
+      expect(trail?.querySelector("[aria-current]")).toBeNull();
+      expect(trail?.textContent).not.toContain(heading.textContent ?? "");
     });
   }
 
@@ -225,12 +402,12 @@ describe("app shell", () => {
   // shared frame like settings and forms.
   for (const [path, title] of [
     ["/", "홈"],
-    ["/sessions", "세션"],
+    ["/sessions", "세션 관리"],
     ["/operations/tools", "사용량·한도"],
     ["/settings/api-keys", "API 키"],
     ["/settings/workspace", "일반"],
     ["/settings/workspace/", "일반"],
-    ["/settings/workspace/integrations/slack", "연동"],
+    ["/settings/workspace/integrations/slack", "앱 연동"],
     ["/settings/preferences", "언어·테마"],
     ["/settings/linked-accounts", "연동 계정"],
     ["/settings/api-keys/new", "새 개인 키"],
@@ -240,7 +417,7 @@ describe("app shell", () => {
       await screen.findByRole("heading", { level: 1, name: title });
       const frame = contentColumn();
       expect(frame?.dataset.slot).toBe("page-frame");
-      expect(frame?.className).toContain("md:px-6");
+      expect(frame?.className).toContain("md:px-[var(--werft-gutter)]");
       expect(
         frame?.querySelector('[data-slot="page-frame-body"]')?.className,
       ).toContain("max-w-[var(--werft-w-page)]");
@@ -250,11 +427,11 @@ describe("app shell", () => {
   // Settings tabs and forms run to the frame's edge like the lists: nothing
   // between the frame and the page caps its width.
   for (const [path, title] of [
-    ["/sessions", "세션"],
+    ["/sessions", "세션 관리"],
     ["/settings/api-keys", "API 키"],
     ["/settings/workspace", "일반"],
-    ["/settings/workspace/integrations/slack", "연동"],
-    ["/settings/workspace/integrations/github", "연동"],
+    ["/settings/workspace/integrations/slack", "앱 연동"],
+    ["/settings/workspace/integrations/github", "앱 연동"],
     ["/settings/workspace/api-keys", "조직 관리 키"],
     ["/settings/preferences", "언어·테마"],
     ["/settings/linked-accounts", "연동 계정"],
@@ -281,30 +458,26 @@ describe("app shell", () => {
     });
   }
 
-  test("the top bar's trail is a named nav: a list, the item a link back, the page current", async () => {
+  test("a screen under a sidebar item has the way back above its title: the item a link, the page only in the title", async () => {
     renderAt("/agents/new", signedIn);
-    const [header] = await screen.findAllByRole("banner");
-    const trail = await within(header as HTMLElement).findByRole("navigation", {
-      name: "메뉴 위치",
+    const heading = await screen.findByRole("heading", {
+      level: 1,
+      name: "새 에이전트",
     });
-    // The item and the page; the separator between them is hidden.
-    await waitFor(() =>
-      expect(within(trail).getAllByRole("listitem")).toHaveLength(2),
+    await waitFor(() => expect(trails()).toHaveLength(1));
+    const [trail] = trails();
+    // Inside the page, not in the menu line.
+    expect(document.getElementById("main")?.contains(trail ?? null)).toBe(true);
+    expect(trail?.nextElementSibling === heading).toBe(true);
+    expect(within(trail as HTMLElement).getAllByRole("listitem")).toHaveLength(
+      1,
     );
-    const back = within(trail).getByRole("link", { name: "에이전트" });
+    const back = within(trail as HTMLElement).getByRole("link", {
+      name: "에이전트",
+    });
     expect(back.getAttribute("href")).toBe("/agents");
-    expect(
-      [...trail.querySelectorAll("[aria-current=page]")].map(
-        (item) => item.textContent,
-      ),
-    ).toEqual(["새 에이전트"]);
-    // The separator is drawn, not read.
-    expect(
-      within(trail)
-        .getAllByRole("listitem", { hidden: true })
-        .filter((item) => item.getAttribute("aria-hidden") === "true")
-        .map((item) => item.textContent),
-    ).toEqual(["/"]);
+    expect(trail?.querySelector("[aria-current]")).toBeNull();
+    expect(trail?.textContent).toBe("에이전트");
   });
 
   test("only the current page's sidebar row is marked, and its icon inherits the text colour", async () => {
@@ -318,18 +491,32 @@ describe("app shell", () => {
       ).toEqual(["에이전트"]),
     );
     const current = nav.querySelector("a[aria-current=page]");
-    for (const cls of [
-      "aria-[current=page]:bg-sidebar-selected",
-      "aria-[current=page]:text-sidebar-selected-text",
-      "data-[status=active]:bg-sidebar-selected",
-      "data-[status=active]:text-sidebar-selected-text",
-    ]) {
-      expect(current?.className).toContain(cls);
-    }
+    expect((current as HTMLElement).dataset.slot).toBe("app-nav-item");
+    // The row colours its own icon; the icon carries no colour of its own.
     expect(current?.querySelector("svg")?.getAttribute("class")).not.toMatch(
       /text-/,
     );
   });
+
+  // A settings row stands for every address under it, also one whose own
+  // page the router has no exact link for; 일반 for its own address alone.
+  for (const [path, marked] of [
+    ["/settings/workspace/integrations/slack", "앱 연동"],
+    ["/settings/workspace/login", "로그인"],
+    ["/settings/workspace/", "일반"],
+  ] as const) {
+    test(`${path} marks the ${marked} row alone`, async () => {
+      renderAt(path, signedIn);
+      const nav = await screen.findByRole("navigation", { name: "주요 메뉴" });
+      await waitFor(() =>
+        expect(
+          [...nav.querySelectorAll("a[aria-current=page]")].map(
+            (link) => link.textContent,
+          ),
+        ).toEqual([marked]),
+      );
+    });
+  }
 
   test("a session's detail lays out the whole area itself", async () => {
     renderAt(`/sessions/${FIRST}`, signedIn);
@@ -339,14 +526,6 @@ describe("app shell", () => {
     const main = document.getElementById("main");
     expect(main?.className).not.toContain("p-4");
     expect(contentColumn()?.className).not.toContain("max-w-");
-  });
-
-  test("the top bar makes nothing; each list offers its own", async () => {
-    renderAt("/sessions", signedIn);
-    const [header] = await screen.findAllByRole("banner");
-    await within(header as HTMLElement).findByText("세션");
-    expect(within(header as HTMLElement).queryByRole("link")).toBeNull();
-    expect(within(header as HTMLElement).queryByText("새로 만들기")).toBeNull();
   });
 
   test("the sessions item counts the sessions waiting for an answer", async () => {
@@ -359,7 +538,7 @@ describe("app shell", () => {
         }),
     });
     const link = await screen.findByRole("link", {
-      name: "세션 답변 대기 2개",
+      name: "세션 관리 답변 대기 2개",
     });
     expect(link.getAttribute("href")).toBe("/sessions");
     expect(
@@ -380,14 +559,14 @@ describe("app shell", () => {
           next_cursor: null,
         }),
     });
-    await screen.findByRole("link", { name: "세션 답변 대기 1개" });
+    await screen.findByRole("link", { name: "세션 관리 답변 대기 1개" });
     // What a session's status event invalidates.
     await services.queryClient.invalidateQueries({
       queryKey: keys.waitingSessions,
       exact: true,
     });
     await waitFor(() =>
-      expect(screen.getByRole("link", { name: "세션" })).toBeDefined(),
+      expect(screen.getByRole("link", { name: "세션 관리" })).toBeDefined(),
     );
   });
 
@@ -398,7 +577,7 @@ describe("app shell", () => {
         json(200, { items: [waiting(FIRST)], next_cursor: "next-1" }),
     });
     const link = await screen.findByRole("link", {
-      name: "세션 답변 대기 1개 이상",
+      name: "세션 관리 답변 대기 1개 이상",
     });
     expect(link.textContent).toContain("1+");
   });
@@ -427,15 +606,15 @@ describe("app shell", () => {
       ...signedIn,
       [WAITING_SESSIONS]: () => json(500, { error: { code: "INTERNAL" } }),
     });
-    const link = await screen.findByRole("link", { name: "세션" });
-    expect(link.textContent).toBe("세션");
+    const link = await screen.findByRole("link", { name: "세션 관리" });
+    expect(link.textContent).toBe("세션 관리");
   });
 
   test("the account menu holds personal settings, linked accounts, language, theme, keys and logout", async () => {
     renderAt("/", signedIn);
     const region = await screen.findByRole("region", { name: "사용자 메뉴" });
     const trigger = within(region).getByRole("button", {
-      name: "Owner owner@example.com · 어드민",
+      name: "Owner · 어드민",
     });
     expect(trigger.getAttribute("aria-expanded")).toBe("false");
     expect(screen.queryByRole("menu")).toBeNull();
@@ -444,7 +623,7 @@ describe("app shell", () => {
     const user = await setupUser();
     await user.click(trigger);
     const menu = screen.getByRole("menu", {
-      name: "Owner owner@example.com · 어드민",
+      name: "Owner · 어드민",
     });
     expect(within(menu).getByText("owner@example.com")).toBeDefined();
     expect(within(menu).getByText("어드민 · Acme")).toBeDefined();
@@ -454,6 +633,7 @@ describe("app shell", () => {
         .getAllByRole("menuitem")
         .map((item) => item.textContent),
     ).toEqual([
+      "모든 팀 보기",
       "개인 설정",
       "연동 계정",
       "언어한국어",
@@ -544,12 +724,12 @@ describe("app shell", () => {
     ).toBe("https://jeongjaesoon.github.io/werft/ja/");
   });
 
-  test("the docs item is reached by arrow keys and hands focus back to the pill", async () => {
+  test("the docs item is reached by arrow keys and hands focus back to the person's row", async () => {
     renderAt("/", signedIn);
     const region = await screen.findByRole("region", { name: "사용자 메뉴" });
     const user = await setupUser();
-    const pill = within(region).getByRole("button", { name: /Owner/ });
-    pill.focus();
+    const row = within(region).getByRole("button", { name: /Owner/ });
+    row.focus();
     await user.keyboard("{ArrowDown}");
     // The first item has focus; up wraps to logout, up again is the docs item.
     await user.keyboard("{ArrowUp}{ArrowUp}");
@@ -559,7 +739,7 @@ describe("app shell", () => {
     await user.click(docs);
     // Not toBeNull(): Bun passes it for an element that is still there.
     expect(screen.queryByRole("menu") === null).toBe(true);
-    expect(document.activeElement === pill).toBe(true);
+    expect(document.activeElement === row).toBe(true);
   });
 
   test("following a link in the account menu puts focus on the page", async () => {
@@ -578,7 +758,7 @@ describe("app shell", () => {
   });
 
   // happy-dom has no layout; the width at 390px is measured in the browser.
-  test("below md the account menu spans the whole user bar, not the pill", async () => {
+  test("below md the account menu spans the whole foot and opens under it", async () => {
     renderAt("/", signedIn);
     const region = await screen.findByRole("region", { name: "사용자 메뉴" });
     const user = await setupUser();
@@ -586,13 +766,90 @@ describe("app shell", () => {
     const menu = screen.getByRole("menu", { name: /Owner/ });
     expect(menu.classList.contains("inset-x-0")).toBe(true);
     let anchor = menu.parentElement;
-    while (anchor && !anchor.classList.contains("relative")) {
+    while (anchor && !anchor.classList.contains("max-md:relative")) {
       anchor = anchor.parentElement;
     }
     expect(anchor?.contains(region)).toBe(true);
-    expect(
-      anchor?.querySelector('a[href="/sessions"][aria-label]'),
-    ).not.toBeNull();
+    expect(anchor).not.toBe(region);
+    expect(anchor?.dataset.slot).toBe("app-nav-foot");
+    // Under the foot, not over it: the work side's one row leaves no room
+    // above, and what opens past the screen's top cannot be scrolled to.
+    const classes = menu.className.split(" ");
+    expect(classes).toContain("top-full");
+    expect(classes).not.toContain("bottom-full");
+    expect(classes).toContain("md:top-auto");
+    expect(classes).toContain("md:bottom-11");
+  });
+
+  // The sidebar cuts what passes its edge while it folds. The menu is wider
+  // than the folded sidebar and its submenus open beside it, so from md it
+  // hangs from the box around the sidebar: nothing between the two may be
+  // positioned, or the menu would be cut with the rest.
+  test("from md the account menu hangs from the box around the sidebar, not from inside it", async () => {
+    renderAt("/", signedIn);
+    const region = await screen.findByRole("region", { name: "사용자 메뉴" });
+    const user = await setupUser();
+    await user.click(within(region).getByRole("button", { name: /Owner/ }));
+    const menu = screen.getByRole("menu", { name: /Owner/ });
+    const box = appSidebar().parentElement as HTMLElement;
+    expect(box.className.split(" ")).toContain("md:sticky");
+    // Over a page's own sticky bars (z-10), which come later in the document.
+    expect(box.className.split(" ")).toContain("md:z-20");
+    const positioned: string[] = [];
+    for (let el = menu.parentElement; el && el !== box; el = el.parentElement) {
+      if (
+        /(^|\s)((md|lg|xl|2xl):)?(relative|absolute|sticky|fixed)(\s|$)/.test(
+          el.className,
+        )
+      )
+        positioned.push(el.className);
+    }
+    expect(positioned).toEqual([]);
+    const classes = appSidebar().className.split(" ");
+    expect(classes).toContain("overflow-hidden");
+    expect(classes).not.toContain("md:overflow-visible");
+    expect(classes).not.toContain("overflow-visible");
+  });
+
+  test("the box around the sidebar is no landmark and no stop: Tab runs head, switch, search, rows, person", async () => {
+    renderAt("/", signedIn);
+    const nav = await screen.findByRole("navigation", { name: "주요 메뉴" });
+    await waitFor(() =>
+      expect(within(nav).getAllByRole("link")).toHaveLength(7),
+    );
+    const box = appSidebar().parentElement as HTMLElement;
+    expect(box.tagName).toBe("DIV");
+    expect(box.getAttributeNames()).toEqual(["class"]);
+    expect([...box.children]).toEqual([appSidebar()]);
+    // One list of links for the whole shell, inside the sidebar.
+    expect(screen.getAllByRole("navigation")).toEqual([nav]);
+    expect(appSidebar().contains(nav)).toBe(true);
+    expect(appSidebar().getAttribute("role")).toBeNull();
+
+    const user = await setupUser();
+    screen.getByRole("button", { name: "사이드바 접기" }).focus();
+    const stops = ["사이드바 접기"];
+    for (let stop = 0; stop < 11; stop++) {
+      await user.tab();
+      const active = document.activeElement as HTMLElement;
+      expect(box.contains(active)).toBe(true);
+      stops.push(active.textContent ?? "");
+    }
+    expect(stops).toEqual([
+      "사이드바 접기",
+      "업무",
+      "관리",
+      // The key hint is hidden from screen readers but is the row's text.
+      "검색Ctrl K",
+      "홈",
+      "에이전트",
+      "세션 관리",
+      "사용량·한도",
+      "성과",
+      "구성원",
+      "워크스페이스 설정",
+      "OOwner · 어드민",
+    ]);
   });
 
   test("the account menu works from the keyboard", async () => {
@@ -602,6 +859,8 @@ describe("app shell", () => {
     const user = await setupUser();
     trigger.focus();
     await user.keyboard("{ArrowUp}");
+    expect(document.activeElement?.textContent).toBe("모든 팀 보기");
+    await user.keyboard("{ArrowDown}");
     expect(document.activeElement?.textContent).toBe("개인 설정");
     await user.keyboard("{ArrowDown}{ArrowDown}{ArrowRight}");
     expect(document.activeElement?.textContent).toBe("한국어");
@@ -633,36 +892,356 @@ describe("app shell", () => {
     await screen.findByRole("heading", { name: "로그인" });
     expect(document.documentElement.dataset.theme).toBe("light");
   });
+});
 
-  test("the menu button opens the sidebar and a link followed closes it", async () => {
+describe("folding the sidebar", () => {
+  afterEach(() => setViewport({ width: 1440, height: 900 }));
+
+  const foldButtons = () =>
+    screen.queryAllByRole("button", { name: /^사이드바 (접기|펼치기)$/ });
+
+  test("the fold button folds and opens it, and the choice is stored", async () => {
     renderAt("/", signedIn);
-    const toggle = await screen.findByRole("button", { name: "메뉴 열기" });
-    const sidebar = document.getElementById(
-      toggle.getAttribute("aria-controls") ?? "",
-    );
-    expect(sidebar?.dataset.open).toBe("false");
+    const fold = await screen.findByRole("button", { name: "사이드바 접기" });
+    expect(appSidebar().dataset.collapsed).toBe("false");
+    expect(fold.getAttribute("aria-expanded")).toBe("true");
     const user = await setupUser();
-    await user.click(toggle);
-    expect(toggle.getAttribute("aria-expanded")).toBe("true");
-    expect(sidebar?.dataset.open).toBe("true");
-    await user.click(
-      within(sidebar as HTMLElement).getByRole("link", { name: "구성원" }),
-    );
-    expect(sidebar?.dataset.open).toBe("false");
-    expect(
-      screen
-        .getByRole("button", { name: "메뉴 열기" })
-        .getAttribute("aria-expanded"),
-    ).toBe("false");
-    const title = await screen.findByRole("heading", {
-      level: 1,
-      name: "구성원",
+    await user.click(fold);
+    expect(appSidebar().dataset.collapsed).toBe("true");
+    expect(localStorage.getItem(SIDEBAR_FOLD_STORAGE_KEY)).toBe("folded");
+    const open = screen.getByRole("button", { name: "사이드바 펼치기" });
+    expect(open.getAttribute("aria-expanded")).toBe("false");
+    await user.click(open);
+    expect(appSidebar().dataset.collapsed).toBe("false");
+    expect(localStorage.getItem(SIDEBAR_FOLD_STORAGE_KEY)).toBe("open");
+  });
+
+  test("a stored fold applies on the next load", async () => {
+    localStorage.setItem(SIDEBAR_FOLD_STORAGE_KEY, "folded");
+    renderAt("/", signedIn);
+    await screen.findByRole("button", { name: "사이드바 펼치기" });
+    expect(appSidebar().dataset.collapsed).toBe("true");
+  });
+
+  test("at 1279 wide it is folded whatever was chosen, with no fold button", async () => {
+    localStorage.setItem(SIDEBAR_FOLD_STORAGE_KEY, "open");
+    setViewport({ width: 1279, height: 900 });
+    renderAt("/", signedIn);
+    await screen.findByRole("navigation", { name: "주요 메뉴" });
+    expect(appSidebar().dataset.collapsed).toBe("true");
+    expect(foldButtons()).toHaveLength(0);
+  });
+
+  test("at 1280 wide it follows the choice", async () => {
+    setViewport({ width: 1280, height: 900 });
+    renderAt("/", signedIn);
+    await screen.findByRole("button", { name: "사이드바 접기" });
+    expect(appSidebar().dataset.collapsed).toBe("false");
+  });
+
+  test("at 767 wide the phone's lines stand in for it: never folded, never opened, no fold button", async () => {
+    localStorage.setItem(SIDEBAR_FOLD_STORAGE_KEY, "folded");
+    setViewport({ width: 767, height: 900 });
+    renderAt("/", signedIn);
+    await screen.findByRole("navigation", { name: "탭 메뉴" });
+    expect(appSidebar().dataset.collapsed).toBe("false");
+    expect(appSidebar().dataset.open).toBe("false");
+    expect(foldButtons()).toHaveLength(0);
+    expect(screen.queryByRole("button", { name: /^메뉴/ })).toBeNull();
+  });
+
+  // The phone's lines are left out of the document from md, not hidden: the
+  // tabs would repeat the sidebar's rows by name.
+  for (const width of [768, 1023]) {
+    test(`at ${width} wide the phone's header and tab line are not in the document`, async () => {
+      setViewport({ width, height: 900 });
+      renderAt("/", signedIn);
+      await screen.findByRole("navigation", { name: "주요 메뉴" });
+      expect(document.querySelector('[data-slot="phone-header"]')).toBeNull();
+      expect(document.querySelector('[data-slot="phone-tab-bar"]')).toBeNull();
+      expect(screen.queryByRole("navigation", { name: "탭 메뉴" })).toBeNull();
     });
-    await waitFor(() => expect(document.activeElement === title).toBe(true));
+  }
+
+  // A write can be refused (a full or blocked store) while the old choice
+  // still reads back: the button must not go dead.
+  test("a choice the browser refuses to keep still folds this page", async () => {
+    localStorage.setItem(SIDEBAR_FOLD_STORAGE_KEY, "open");
+    renderAt("/", signedIn);
+    const fold = await screen.findByRole("button", { name: "사이드바 접기" });
+    // happy-dom's store keeps its own setItem whatever is assigned over it,
+    // so the whole store is swapped for one that reads and refuses to write.
+    const store = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
+    if (!store) throw new Error("no localStorage to swap");
+    let refused = 0;
+    Object.defineProperty(globalThis, "localStorage", {
+      configurable: true,
+      value: {
+        getItem: () => "open",
+        setItem: () => {
+          refused += 1;
+          throw new Error("the store is full");
+        },
+      },
+    });
+    const user = await setupUser();
+    try {
+      await user.click(fold);
+      expect(refused).toBe(1);
+      expect(appSidebar().dataset.collapsed).toBe("true");
+    } finally {
+      Object.defineProperty(globalThis, "localStorage", store);
+    }
+    expect(localStorage.getItem(SIDEBAR_FOLD_STORAGE_KEY)).toBe("open");
+    // Once a write goes through, what is stored is the choice again.
+    await user.click(screen.getByRole("button", { name: "사이드바 펼치기" }));
+    expect(appSidebar().dataset.collapsed).toBe("false");
+    expect(localStorage.getItem(SIDEBAR_FOLD_STORAGE_KEY)).toBe("open");
+  });
+
+  // Folded, every icon stands on one vertical line. The part centres what
+  // is a row's own first child (16px icons as they are, the 24px avatar
+  // moved 4 left), so each must be exactly that. The x itself is measured in
+  // a browser; happy-dom has no layout.
+  test("folded, each row's icon and the person's avatar are the row's own first child", async () => {
+    localStorage.setItem(SIDEBAR_FOLD_STORAGE_KEY, "folded");
+    renderAt("/", {
+      ...signedIn,
+      [WAITING_SESSIONS]: () =>
+        json(200, { items: [waiting(FIRST)], next_cursor: null }),
+    });
+    const sessions = await screen.findByRole("link", {
+      name: "세션 관리 답변 대기 1개",
+    });
+    const sidebar = appSidebar();
+    expect(sidebar.dataset.collapsed).toBe("true");
+    const nav = within(sidebar).getByRole("navigation", { name: "주요 메뉴" });
+    expect(
+      within(nav)
+        .getAllByRole("link")
+        .map((link) => link.firstElementChild?.tagName.toLowerCase()),
+    ).toEqual(["svg", "svg", "svg", "svg", "svg", "svg", "svg"]);
+    const region = within(sidebar).getByRole("region", { name: "사용자 메뉴" });
+    const person = within(region).getByRole("button", {
+      name: "Owner · 어드민",
+    });
+    expect((person.firstElementChild as HTMLElement).dataset.slot).toBe(
+      "avatar",
+    );
+    // The foot is the avatar's row alone: no bell for what waits. The
+    // sessions row says it, as a small count on its icon.
+    expect(region.parentElement?.children).toHaveLength(1);
+    expect(
+      within(region.parentElement as HTMLElement).queryAllByRole("link"),
+    ).toHaveLength(0);
+    expect(
+      within(sidebar).queryByRole("link", { name: "답변 대기 1개" }),
+    ).toBeNull();
+    expect(
+      sessions.querySelector('[data-slot="item-count"]')?.textContent,
+    ).toBe("1");
+    expect(nav.querySelectorAll("[aria-expanded]")).toHaveLength(0);
+  });
+});
+
+describe("my teams in the account menu", () => {
+  // The list comes by name from the server.
+  const myTeams = (...names: string[]) =>
+    names.map((name, index) => ({
+      id: crypto.randomUUID(),
+      name,
+      role: index === 1 ? "lead" : "member",
+    }));
+  const withTeams = (items: readonly { id: string }[]) => ({
+    ...signedIn,
+    "GET /v1/my-teams": () => json(200, { items, next_cursor: null }),
+  });
+  const openMenu = async () => {
+    const region = await screen.findByRole("region", { name: "사용자 메뉴" });
+    const user = await setupUser();
+    await user.click(within(region).getByRole("button", { name: /Owner/ }));
+    return { user, menu: screen.getByRole("menu", { name: /Owner/ }) };
+  };
+  const items = (menu: HTMLElement) =>
+    within(menu)
+      .getAllByRole("menuitem")
+      .map((item) => [item.textContent, item.getAttribute("href")]);
+  // What the menu held before teams came to it, all still there.
+  const ACCOUNT_ITEMS = [
+    ["개인 설정", "/settings/preferences"],
+    ["연동 계정", "/settings/linked-accounts"],
+    ["언어한국어", null],
+    ["테마시스템 설정", null],
+    ["API 키", "/settings/api-keys"],
+    ["Werft 문서(새 탭에서 열림)", "https://jeongjaesoon.github.io/werft/ko/"],
+    ["로그아웃", null],
+  ];
+
+  test("from the fourth team on, the menu names three and counts the rest", async () => {
+    const teams = myTeams("고객지원 팀", "문서 팀", "플랫폼 팀", "회계 팀");
+    renderAt("/", withTeams(teams));
+    const { menu } = await openMenu();
+    await waitFor(() =>
+      expect(items(menu)).toEqual([
+        ["고객지원 팀 · 멤버", `/teams?team=${teams[0]?.id}`],
+        ["문서 팀 · 리드", `/teams?team=${teams[1]?.id}`],
+        ["플랫폼 팀 · 멤버", `/teams?team=${teams[2]?.id}`],
+        ["내 팀 1개 더", "/teams"],
+        ["모든 팀 보기", "/teams"],
+        ...ACCOUNT_ITEMS,
+      ]),
+    );
+    expect(within(menu).getByRole("group", { name: "내 팀 4" })).toBeDefined();
+  });
+
+  test("my teams are read when the menu opens, not on every page", async () => {
+    // Not the home page: it shows my teams itself.
+    const { api } = renderAt("/agents", withTeams(myTeams("고객지원 팀")));
+    await screen.findByRole("heading", { level: 1, name: "에이전트 관리" });
+    const read = () => api.calls.some((call) => call.path === "/v1/my-teams");
+    expect(read()).toBe(false);
+    const { menu } = await openMenu();
+    await within(menu).findByRole("menuitem", { name: "고객지원 팀 · 멤버" });
+    expect(read()).toBe(true);
+  });
+
+  test("three teams are all named, with nothing more, and every team is counted", async () => {
+    const teams = myTeams("고객지원 팀", "문서 팀", "플랫폼 팀");
+    renderAt("/", {
+      ...withTeams(teams),
+      // Five in the workspace, two of them not mine.
+      "GET /v1/teams": () =>
+        json(200, {
+          items: [...teams, ...myTeams("회계 팀", "보안 팀")].map(
+            ({ id, name }) => ({
+              id,
+              name,
+              workspace_id: crypto.randomUUID(),
+              member_count: 1,
+              created_by: crypto.randomUUID(),
+              created_at: "2026-12-01T00:00:00.000Z",
+              revision: 1,
+            }),
+          ),
+          next_cursor: null,
+        }),
+    });
+    const { menu } = await openMenu();
+    await waitFor(() =>
+      expect(items(menu)).toEqual([
+        ["고객지원 팀 · 멤버", `/teams?team=${teams[0]?.id}`],
+        ["문서 팀 · 리드", `/teams?team=${teams[1]?.id}`],
+        ["플랫폼 팀 · 멤버", `/teams?team=${teams[2]?.id}`],
+        ["모든 팀 보기 · 5", "/teams"],
+        ...ACCOUNT_ITEMS,
+      ]),
+    );
+    expect(within(menu).getByRole("group", { name: "내 팀 3" })).toBeDefined();
+  });
+
+  test("no team says so, and every team is still a click away", async () => {
+    renderAt("/", withTeams([]));
+    const { menu } = await openMenu();
+    const group = await within(menu).findByRole("group", { name: "내 팀 0" });
+    expect(within(group).getByText("아직 속한 팀이 없습니다")).toBeDefined();
+    expect(items(menu)).toEqual([["모든 팀 보기", "/teams"], ...ACCOUNT_ITEMS]);
+  });
+
+  test("the folded sidebar opens the same menu", async () => {
+    localStorage.setItem(SIDEBAR_FOLD_STORAGE_KEY, "folded");
+    const teams = myTeams("고객지원 팀", "문서 팀", "플랫폼 팀", "회계 팀");
+    renderAt("/", withTeams(teams));
+    await waitFor(() => expect(appSidebar().dataset.collapsed).toBe("true"));
+    const { menu } = await openMenu();
+    await waitFor(() =>
+      expect(items(menu).map(([text]) => text)).toEqual([
+        "고객지원 팀 · 멤버",
+        "문서 팀 · 리드",
+        "플랫폼 팀 · 멤버",
+        "내 팀 1개 더",
+        "모든 팀 보기",
+        ...ACCOUNT_ITEMS.map(([text]) => text),
+      ]),
+    );
+  });
+
+  test("a team in the menu opens the team page on the work side, the team picked", async () => {
+    const teams = myTeams("고객지원 팀");
+    const { history } = renderAt("/agents", withTeams(teams));
+    const { user, menu } = await openMenu();
+    await user.click(
+      await within(menu).findByRole("menuitem", { name: "고객지원 팀 · 멤버" }),
+    );
+    expect(history.location.pathname).toBe("/teams");
+    expect(history.location.search).toBe(`?team=${teams[0]?.id}`);
+    expect(screen.queryByRole("menu")).toBeNull();
+    await screen.findByRole("heading", { level: 1, name: "팀" });
+    expect(pressed()).toEqual([
+      ["업무", "true"],
+      ["관리", "false"],
+    ]);
   });
 });
 
 describe("focus after a page change", () => {
+  test("the title it lands on draws no ring, a Tab stop still does", async () => {
+    const style = document.createElement("style");
+    const css = await Bun.file(
+      new URL("../styles.css", import.meta.url),
+    ).text();
+    // Only the ring rules: happy-dom cannot read the whole Tailwind sheet, nor
+    // the token the ring's color comes from.
+    const rings = css.match(/^[^\s/@}][^{}]*:focus-visible[^{}]*\{[^}]*\}/gm);
+    style.textContent = (rings?.join("\n") ?? "").replace(
+      /var\(.*?\)/g,
+      "blue",
+    );
+    // happy-dom keeps a computed style across a focus change; a new attribute
+    // drops it.
+    let reads = 0;
+    const outlineOf = (element: Element) => {
+      element.setAttribute("data-read", String(reads++));
+      return getComputedStyle(element).outlineStyle;
+    };
+    renderAt("/", signedIn);
+    document.head.append(style);
+    try {
+      const nav = await screen.findByRole("navigation", { name: "주요 메뉴" });
+      const user = await setupUser();
+      const link = within(nav).getByRole("link", { name: "에이전트" });
+      link.focus();
+      expect(outlineOf(link)).toBe("solid");
+      await user.click(link);
+      const title = await screen.findByRole("heading", {
+        level: 1,
+        name: "에이전트 관리",
+      });
+      await waitFor(() => expect(document.activeElement === title).toBe(true));
+      expect(outlineOf(title)).toBe("none");
+      // The rest of what code focuses: <main>, a section or step title, and a
+      // name inside a page title.
+      const made = (tag: string, parent: Element) => {
+        const element = parent.appendChild(document.createElement(tag));
+        element.tabIndex = -1;
+        return element;
+      };
+      for (const element of [
+        screen.getByRole("main"),
+        made("h2", document.body),
+        made("h3", document.body),
+        made("span", title),
+      ]) {
+        element.focus();
+        expect([element.tagName, outlineOf(element)]).toEqual([
+          element.tagName,
+          "none",
+        ]);
+      }
+    } finally {
+      style.remove();
+    }
+  });
+
   test("a sidebar link puts focus on the next page's title", async () => {
     renderAt("/", signedIn);
     const nav = await screen.findByRole("navigation", { name: "주요 메뉴" });
@@ -670,7 +1249,7 @@ describe("focus after a page change", () => {
     await user.click(within(nav).getByRole("link", { name: "에이전트" }));
     const title = await screen.findByRole("heading", {
       level: 1,
-      name: "에이전트",
+      name: "에이전트 관리",
     });
     await waitFor(() => expect(document.activeElement === title).toBe(true));
     expect(title.getAttribute("tabindex")).toBe("-1");
@@ -691,7 +1270,7 @@ describe("focus after a page change", () => {
     const user = await setupUser();
     await user.click(
       await screen.findByRole("button", {
-        name: "Owner owner@example.com · 어드민",
+        name: "Owner · 어드민",
       }),
     );
     await user.click(screen.getByRole("menuitem", { name: "로그아웃" }));
@@ -735,7 +1314,7 @@ describe("focus after a page change", () => {
       const user = await setupUser();
       await user.click(
         await screen.findByRole("button", {
-          name: "Owner owner@example.com · 어드민",
+          name: "Owner · 어드민",
         }),
       );
       await user.click(screen.getByRole("menuitem", { name: "로그아웃" }));
@@ -799,19 +1378,19 @@ describe("focus after a page change", () => {
 
   test("the first page leaves focus where the browser put it", async () => {
     renderAt("/agents", signedIn);
-    await screen.findByRole("heading", { level: 1, name: "에이전트" });
+    await screen.findByRole("heading", { level: 1, name: "에이전트 관리" });
     await screen.findByRole("navigation", { name: "주요 메뉴" });
     expect(document.activeElement?.tagName).toBe("BODY");
   });
 
   test("a status tab, a change of search alone, keeps focus on the tab", async () => {
     const { history } = renderAt("/sessions", signedIn);
-    await screen.findByRole("heading", { level: 1, name: "세션" });
+    await screen.findByRole("heading", { level: 1, name: "세션 관리" });
     const user = await setupUser();
-    const failed = screen.getByRole("button", { name: "실패" });
+    const failed = screen.getByRole("tab", { name: "실패" });
     await user.click(failed);
     await waitFor(() =>
-      expect(failed.getAttribute("aria-pressed")).toBe("true"),
+      expect(failed.getAttribute("aria-selected")).toBe("true"),
     );
     expect(history.location.search).toBe("?status=failed");
     expect(document.activeElement === failed).toBe(true);
@@ -823,7 +1402,7 @@ describe("focus after a page change", () => {
     const { api, history } = renderAt("/agents", {
       "GET /v1/auth/me": () => hold ?? json(200, me()),
     });
-    await screen.findByRole("heading", { level: 1, name: "에이전트" });
+    await screen.findByRole("heading", { level: 1, name: "에이전트 관리" });
     hold = new Promise((resolve) => {
       release = () => resolve(json(200, me()));
     });
@@ -835,7 +1414,7 @@ describe("focus after a page change", () => {
         api.calls.slice(asked).some((call) => call.path === "/v1/auth/me"),
       ).toBe(true),
     );
-    const toggle = screen.getByRole("button", { name: "메뉴 열기" });
+    const toggle = screen.getByRole("button", { name: "사이드바 접기" });
     toggle.focus();
     release();
     await going;
@@ -865,35 +1444,35 @@ describe("focus after a page change", () => {
     await user.click(within(nav).getByRole("link", { name: "에이전트" }));
     const title = await screen.findByRole("heading", {
       level: 1,
-      name: "에이전트",
+      name: "에이전트 관리",
     });
     await waitFor(() => expect(document.activeElement === title).toBe(true));
   });
 
   test("back from an open account menu leaves focus in the menu", async () => {
     const { history } = renderAt("/agents", signedIn);
-    await screen.findByRole("heading", { level: 1, name: "에이전트" });
+    await screen.findByRole("heading", { level: 1, name: "에이전트 관리" });
     await history.push("/achievements");
     await screen.findByRole("heading", { level: 1, name: "성과" });
     const region = screen.getByRole("region", { name: "사용자 메뉴" });
     const user = await setupUser();
     within(region).getByRole("button", { name: /Owner/ }).focus();
     await user.keyboard("{ArrowUp}");
-    const item = screen.getByRole("menuitem", { name: "개인 설정" });
+    const item = screen.getByRole("menuitem", { name: "모든 팀 보기" });
     expect(document.activeElement === item).toBe(true);
     history.back();
-    await screen.findByRole("heading", { level: 1, name: "에이전트" });
+    await screen.findByRole("heading", { level: 1, name: "에이전트 관리" });
     expect(document.activeElement === item).toBe(true);
   });
 
   test("focus taken while the page changes stays there", async () => {
     const { history } = renderAt("/", signedIn);
     await screen.findByRole("heading", { level: 1, name: "홈" });
-    const toggle = screen.getByRole("button", { name: "메뉴 열기" });
+    const toggle = screen.getByRole("button", { name: "사이드바 접기" });
     const going = history.push("/agents");
     toggle.focus();
     await going;
-    await screen.findByRole("heading", { level: 1, name: "에이전트" });
+    await screen.findByRole("heading", { level: 1, name: "에이전트 관리" });
     expect(document.activeElement === toggle).toBe(true);
   });
 });
@@ -932,7 +1511,7 @@ describe("who the cache belongs to", () => {
       ...signedIn,
       [WAITING_SESSIONS]: ownerWaiting,
     });
-    await screen.findByRole("link", { name: "세션 답변 대기 1개" });
+    await screen.findByRole("link", { name: "세션 관리 답변 대기 1개" });
     // Unrouted reads fail, but their keys are cached all the same.
     for (const path of [
       "/sessions",
@@ -965,17 +1544,17 @@ describe("who the cache belongs to", () => {
       [WAITING_SESSIONS]: () =>
         who === "owner" ? ownerWaiting() : new Promise<Response>(() => {}),
     });
-    await screen.findByRole("link", { name: "세션 답변 대기 1개" });
+    await screen.findByRole("link", { name: "세션 관리 답변 대기 1개" });
     who = "mate";
     await services.queryClient.refetchQueries({ queryKey: ["me"] });
-    await screen.findByRole("button", { name: /^Mate mate@example\.com · / });
+    await screen.findByRole("button", { name: /^Mate · / });
     await waitFor(() => {
       const cached = scopedKeys(services);
       expect(cached.length).toBeGreaterThan(0);
       for (const key of cached) expect(key[0]).toEqual(MATE_SCOPE);
     });
     expect(
-      screen.queryByRole("link", { name: "세션 답변 대기 1개" }),
+      screen.queryByRole("link", { name: "세션 관리 답변 대기 1개" }),
     ).toBeNull();
   });
 
@@ -990,7 +1569,7 @@ describe("who the cache belongs to", () => {
     await screen.findByRole("link", { name: `세션 열기: ${FIRST}` });
     who = "mate";
     await services.queryClient.refetchQueries({ queryKey: ["me"] });
-    await screen.findByRole("button", { name: /^Mate mate@example\.com · / });
+    await screen.findByRole("button", { name: /^Mate · / });
     expect(
       screen.queryByRole("link", { name: `세션 열기: ${FIRST}` }),
     ).toBeNull();
@@ -1012,17 +1591,15 @@ describe("who the cache belongs to", () => {
           ? ownerWaiting()
           : json(200, { items: [], next_cursor: null }),
     });
-    await screen.findByRole("link", { name: "세션 답변 대기 1개" });
+    await screen.findByRole("link", { name: "세션 관리 답변 대기 1개" });
     const user = await setupUser();
-    await user.click(
-      screen.getByRole("button", { name: "Owner owner@example.com · 어드민" }),
-    );
+    await user.click(screen.getByRole("button", { name: "Owner · 어드민" }));
     await user.click(screen.getByRole("menuitem", { name: "로그아웃" }));
     await screen.findByText("로그아웃했습니다.");
     // Mate signs in elsewhere in this browser; the cookie is theirs now.
     who = "mate";
     await history.push("/");
-    await screen.findByRole("button", { name: /^Mate mate@example\.com · / });
+    await screen.findByRole("button", { name: /^Mate · / });
     await screen.findByRole("heading", { name: "홈" });
     const waitingReads = api.calls.filter(
       (call) =>
@@ -1033,7 +1610,7 @@ describe("who the cache belongs to", () => {
     expect(cached.length).toBeGreaterThan(0);
     for (const key of cached) expect(key[0]).toEqual(MATE_SCOPE);
     expect(
-      screen.queryByRole("link", { name: "세션 답변 대기 1개" }),
+      screen.queryByRole("link", { name: "세션 관리 답변 대기 1개" }),
     ).toBeNull();
   });
 });

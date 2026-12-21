@@ -96,13 +96,16 @@ curl -sS "$API/v1/sessions/$SID/turns" -H "Authorization: Bearer $KEY" | jq -c '
 </Tab>
 </Tabs>
 
-턴 상태는 진행 중(`queued`·`running`·`needs_input`)과 종료(`completed`·`failed`·`interrupted`·`cancelled`·`outcome_unknown`)로 나뉜다. `completed`는 엔진이 정상 종료했다는 뜻일 뿐 과제 달성을 보장하지 않으므로 `assistant`·`tool_result` 이벤트로 확인한다(`result` 이벤트도 완료 판정이 아니다).
+턴 상태는 끝나지 않은 상태(`queued`·`running`·`needs_input`)와 종료(`completed`·`failed`·`interrupted`·`cancelled`·`outcome_unknown`)로 나뉜다. `completed`는 엔진이 정상 종료했다는 뜻일 뿐 과제 달성을 보장하지 않으므로 `assistant`·`tool_result` 이벤트로 확인한다(`result` 이벤트도 완료 판정이 아니다).
 
 - **worker 끊김**: worker가 lease를 잃으면 `failed`(`terminal_reason: worker_ownership_lost`, 접수 `WORKER_OWNERSHIP_LOST`), OOM·강제 종료·노드 상실 등으로 사라지면 `failed`(`terminal_reason: worker_gone`)로 끝난다. 세션은 `idle`로 남아 마지막 checkpoint에서 이어 갈 수 있으며, 다시 돌지 않는 끊긴 턴이면 콘솔에 **중단됨**과 **이어서 하기**(`POST /v1/sessions/{id}/turns/{turn_id}/continue`)가 뜬다(Slack 스레드에도 동일). 웹·Slack 어디서 여러 번 눌러도 새 턴은 하나만 들어가고, 뒤에 이미 다른 턴이 있으면 `409 CONTROL_SUPERSEDED`다. 이어 가는 후속 턴에는 끊긴 턴의 입력이 앞에 한 번 붙는다(`prepended_turn_id`, 원문 삭제나 이어서 하기 턴은 제외). 끊긴 턴이 밖에 닿은 흔적을 남겼으면 같은 일이 두 번 될 수 있어 붙이지 않으니, 그 요청이 아직 필요하면 다시 보낸다. 사람이 요청한 종료(`terminate`·`close`·실행 권한 회수·해당 턴 `interrupt`) 도중 worker가 사라진 경우에만 `outcome_unknown`과 `recovery_required`가 된다.
 - **끊긴 턴 자동 재시도**: 끊긴 턴이 밖에 닿은 흔적(허용 주소로 나가는 호출을 허락받은 표시, 받아들인 MCP 도구 호출)을 남기지 않았으면 플랫폼이 그 입력 그대로 새 턴을 대기열에 넣고, 30초 뒤(두 번째로 끊기면 60초 뒤) 다음 worker가 마지막 checkpoint에서 이어 간다. 한 요청은 처음까지 합쳐 3번까지 돈다. 3은 자동 재시도가 끝나는 자리이지 받는 일의 개수가 아니며, 사람이 누르는 **이어서 하기**와 새 메시지는 횟수와 상관없이 받는다. Slack 스레드에는 처음 끊길 때 "하던 턴이 끊겨 다시 시도합니다." 한 줄만 올라가고, 3번째도 끊기면 마지막 턴에 "하던 턴이 끊겨 다시 시도했지만 이어 가지 못했습니다."와 **이어서 하기** 버튼이 올라간다. 세션을 누가 시작했는지(사람, API key, 에이전트, 루틴)와 상관없이 같다. 다만 턴을 청한 쪽이 지금 그 에이전트를 쓸 수 없거나(사용자나 멤버십이 꺼짐, API key 폐기·만료, 루틴이 꺼짐, Slack bot이 허용 목록에서 빠짐), 에이전트가 보관됐거나, 세션이 일시 정지 중이면 다시 돌리지 않는다. 흔적이 있는 끊긴 턴도 스스로 다시 돌지 않는다. 운영자가 업그레이드 끝에 적는 시각(`cut_turn_retry_since`, [Compose 업그레이드의 4단계](/run-server/self-hosting/upgrade-compose#4-끊긴-턴-재시도-시각-적기)) 전에 시작한 턴은 흔적이 있는 것으로 보고, 값이 없으면 재시도는 돌지 않는다. 그 턴을 돌린 worker가 시작할 때 밖으로 나가는 호출의 토큰을 자기 주소에 묶지 못했거나(묶기가 실패했거나 답을 받지 못함), 그 토큰이 다른 주소에서 쓰여 회수됐을 때도 호출이 표시 없이 나갔을 수 있어 흔적이 있는 것으로 본다. 마지막 checkpoint 뒤에 그 턴이 한 일은 남아 있을 수 있으니 확인한다.
 - **멈춘 턴**: 한 턴의 도구 호출 수는 따로 세지 않으며, 오래 도는 턴은 턴 시간이 지나면 다음 도구 앞에서 멈추고 이어 간다. 모델 스트리밍 조각이나 도구 출력 없이 `turn_stall_after_sec`(기본 30분, 사람 답 대기·엔진 전달 전 제외, 단일 긴 도구 호출은 포함)가 지나면 `failed`(`terminal_reason: turn_stalled`)로 끝나고 Slack 스레드에 한 줄을 남긴다. 유예 안에 엔진이 멈추지 않으면 `outcome_unknown`이 된다.
 - **저장 서버 장애**: 턴 도중 객체 저장소가 답하지 않으면(연결 거부, 이름 풀이 실패, 응답 head를 받기 전의 시간 초과, 응답 head를 받기 전의 연결 끊김) worker는 대화 기록 쓰기를 쥔 채 다시 보내고, 저장소가 돌아오면 순서대로 써서 턴을 그대로 끝낸다. 2분 넘게 돌아오지 않으면 그 턴은 `failed`(`terminal_reason: storage_unavailable`)로 끝나고 worker는 내려간다. 저장소가 답하지 않기 시작한 때부터 턴이 실제로 끝나기까지는 최대 약 3분 30초가 걸릴 수 있다. 저장소가 실패로 답하면(5xx 등) 이 경우가 아니며, 전처럼 checkpoint가 막히고 새 입력은 `409 CHECKPOINT_UNAVAILABLE`로 거절된다(내려간 worker가 그 턴의 결과를 모름으로 남겼으면 `409 RECOVERY_REQUIRED`). 그 턴에서 바뀐 파일은 저장되지 않는다. 세션은 `idle`로 남아 마지막 checkpoint에서 이어 가며, worker 끊김과 같이 **이어서 하기**가 뜨고 다음 턴 앞에 끊긴 턴의 입력이 한 번 붙는다(밖에 닿은 흔적을 남긴 턴은 붙이지 않는다). 스스로 다시 돌리지는 않는다.
 - **Slack 채널 긴급 정지**: 관리자가 에이전트 Slack 탭에서 사유와 함께 **긴급 정지**(`POST /v1/agents/{id}/slack-bindings/{binding_id}/emergency-stop`)를 누르면 같은 Slack team의 모든 설치에서 해당 채널이 함께 멈춘다. 실행 중 턴은 `failed`(`terminal_reason: emergency_stopped`), 대기 입력은 취소되고 checkpoint가 있는 세션은 `pause_reason: emergency_stopped`로 정지한다. 꺼진 동안 메시지와 재개는 `403 FORBIDDEN`이다. 다시 켜려면 사유와 함께 `POST /v1/agents/{id}/slack-bindings/{binding_id}/reenable`(세션 상세의 `emergency_stop_binding_id`, 비공개 채널은 최대 5분 캐시의 현재 채널 멤버도 가능, API 키 불가)을 부른 뒤 사람이 직접 재개한다. 재개 후 첫 메시지에는 끊긴 턴 입력을 앞에 붙이지 않는다(`prepend_skip_reason: emergency_stopped`).
+- **에이전트 긴급 정지**: 채널 하나가 아니라 에이전트의 모든 세션을 같은 방식으로 멈춘다. 기다리던 승인과 질문도 취소된다. 세션 화면에는 "에이전트가 긴급 정지됨"과 멈춘 이유가 보인다. 관리자가 에이전트를 다시 켠 뒤 **다시 시작**을 눌러 이어 간다([에이전트 긴급 정지](/agents/create#emergency-stop)).
+- **관리자 종료**: 관리자가 세션 목록의 아이콘 단추(이름은 `aria-label`의 `관리자 종료: <세션 제목>`)로 이유를 적어 멈춘 세션은 이어 갈 수 없다. 재개와 `start_fresh` 복구 결정은 `403 FORBIDDEN`(`reason_code: admin_terminated`)이다. 세션 화면은 글 칸을 끄고 "관리자가 이 세션을 멈췄습니다. 이유: …", `관리자 종료 · <시각>` 줄, **이 에이전트로 새 세션** 단추를 보인다. 글 칸 자리에는 재개할 수 없다는 안내가 뜬다. 이어서 하려면 새 세션을 연다.
+- **워크스페이스 긴급 정지**: 이 정지와 재개를 하는 화면은 준비 중이다. 그때까지는 예외로 로그인한 워크스페이스 관리자가 사유와 함께 `POST /v1/workspaces/{id}/emergency-stop`을 부르면 그 워크스페이스의 열린 세션이 에이전트와 상관없이 에이전트 긴급 정지와 같은 방식(`terminal_reason: emergency_stopped`, `pause_reason: emergency_stopped`)으로 한꺼번에 멈춘다. 기다리던 승인·질문은 `closed_reason: workspace_emergency_stopped`로 닫히고(에이전트 정지는 `agent_emergency_stopped` 그대로), 대화 턴과 아직 안 보낸 Slack 게시물도 끝난다. 꺼진 동안 새 세션은 `409 AGENT_NOT_RUNNABLE`, 세션 메시지·재개·복구 결정과 외부 접속은 `403 FORBIDDEN`이며 모두 `reason_code: workspace_stopped`가 붙고, 이미 흐르던 외부 호출은 30초 안에 끊긴다. 다시 켜려면 사유와 함께 `POST /v1/workspaces/{id}/reenable`을 부른다(API 키는 두 호출 모두 거절). 다시 켜도 저절로 이어지는 일은 없어 멈춘 세션은 사람이 재개하고 끊긴 턴은 **이어서 하기**로만 이어진다. 현재 값은 `GET /v1/auth/me`의 `workspace.settings.kill_switch`다.
 
 ## 실행 중인 턴 멈추기 (`interrupt`)
 
@@ -197,19 +200,29 @@ curl -sS "$API/v1/sessions/$SID/usage" -H "Authorization: Bearer $KEY" \
 </Tab>
 </Tabs>
 
-기간 합계(`GET /v1/usage/summary`)와 개인 세션 설정값(`GET /v1/limits?scope=me`)은 HTTP API로 조회한다. `since`는 `YYYY-MM-DD`(UTC 00:00) 또는 offset이 붙은 시각이며 `until`을 빼면 현재까지다. `group_by=agent` 또는 `group_by=user`를 붙이면 `groups[{id, name, session_count, run_seconds, cost_usd, cost_complete}]`가 함께 온다(이메일 미포함, `scope=me`에서 본인 외 `name`은 `null`, 에이전트·사용자 없는 세션은 `id: null`).
+기간 합계(`GET /v1/usage/summary`)와 개인 세션 설정값(`GET /v1/limits?scope=me`)은 웹 로그인 세션의 쿠키(`$WERFT_COOKIE`, 받는 예는 [API 가이드](/reference/api-guide#before-you-start)의 시작하기 전에)로 HTTP API를 불러 조회하며, API 키는 `403` `web_session_required`로 거절된다. `since`는 `YYYY-MM-DD`(UTC 00:00) 또는 offset이 붙은 시각이며 `until`을 빼면 현재까지다. `group_by=agent` 또는 `group_by=user`를 붙이면 `groups[{id, name, session_count, run_seconds, cost_usd, cost_complete}]`가 함께 온다(이메일 미포함, `scope=me`에서 본인 외 `name`은 `null`, 에이전트·사용자 없는 세션은 `id: null`).
 
 ```bash
-curl -sS "$API/v1/usage/summary?scope=me&since=2026-10-01&group_by=agent" -H "Authorization: Bearer $KEY" \
+curl -sS "$API/v1/usage/summary?scope=me&since=2026-10-01&group_by=agent" -H "Cookie: $WERFT_COOKIE" \
   | jq '{session_count, cost_usd, cost_complete, groups: [.groups[] | {name, session_count, cost_usd}]}'
 ```
 
-- `scope=me`: 본인(개인 키는 발급자)이 기간 내 시작한 세션 합계.
-- `scope=agent&agent_id=…`: 해당 에이전트 전체 세션 합계. workspace admin과 그 에이전트 관리자만 조회 가능(그 외 구성원·API 키는 `403`, 없는 에이전트는 `404`, `group_by`와 병행 불가).
-- `scope=installation`과 `GET /v1/limits`(SDK `limits.get()` 포함): 로그인한 workspace admin 전용(API 키·일반 구성원은 `403`). `GET /v1/limits`의 `usage.outputs`는 `out/` 산출물 크기(`used_bytes`, `updated_at`, `complete`)로 checkpoint 간 중복 없이 계산되며 `usage.storage`·`storage_limit_bytes`와 별개다.
+- `scope=me`: 본인이 기간 내 시작한 세션 합계.
+- `scope=agent&agent_id=…`: 해당 에이전트 전체 세션 합계. workspace admin과 그 에이전트 관리자만 조회 가능(그 외 구성원은 `403`, 없는 에이전트는 `404`, `group_by`와 병행 불가).
+- `scope=installation`과 `GET /v1/limits`: 로그인한 workspace admin 전용(일반 구성원은 `403`, API 키는 `403` `web_session_required`). `GET /v1/limits`의 `usage.outputs`는 `out/` 산출물 크기(`used_bytes`, `updated_at`, `complete`)로 checkpoint 간 중복 없이 계산되며 `usage.storage`·`storage_limit_bytes`와 별개다.
 - `GET /v1/limits?scope=me`: 로그인한 구성원 누구나 세션 단위 값(`max_turn_seconds`, `session_cost_limit_usd`, `session_token_limit`)만 조회(`usage` 제외, API 키는 `403`).
 
 레퍼런스: [`GET /v1/usage/summary`](/reference/http-api/limits-and-receipts/getUsageSummary), [`GET /v1/limits`](/reference/http-api/limits-and-receipts/getInstallationLimits)
+
+## 웹 콘솔의 세션 화면 [#console-screen]
+
+웹 콘솔의 세션 화면은 위에서부터 **내 세션**으로 돌아가는 경로, 제목과 상태 점, 진행 줄(단계, 도구 호출, 걸린 시간, 비용 합계)을 두고, 가운데에 대화와 입력 칸, 옆에 세션 정보 칸을 둔다. 세션 정보 칸에는 세 탭이 있다.
+
+- **결과물**: 성과, PR·리뷰, `out/` 파일, GitHub 작업. 처음 여는 탭이다.
+- **활동**: 턴마다 한 줄(지시, 상태, 걸린 시간). 끝난 턴의 컨텍스트 토큰, 앞부분을 요약했는지, 시간이 어디에 쓰였는지(대기·시작·모델·도구·승인 대기·마무리)와 끊긴 까닭·막힌 까닭은 그 줄 아래에 펼치지 않아도 늘 보인다. 체크포인트: 작업 공간을 저장한 곳을 새것부터 타임라인으로 보이고, 10개씩 더 본다. 시도가 바뀐 자리에는 '#n에서 이어 감'·'새로 시작'이 붙고, 저장소 없는 세션은 바뀐 파일을 세지 않는다.
+- **상세**: 제목과 이름 바꾸기, 세션 ID, 에이전트와 릴리스, 요청자, 시작한 곳, 첫 메시지, 시작 시각, 공유 범위, 비용(토큰 수와 추정 근거 포함), 컨텍스트 사용량. 값 목록 아래의 **관리 화면에서 보기** 링크는 워크스페이스 관리자에게만 보이며 관리 쪽 세션 관리 목록을 연다. 맨 아래에 **일시 정지**·**다시 시작**·**세션 종료** 같은 조작 단추가 있다.
+
+넓은 화면에서는 세션 정보 칸이 대화 옆에 늘 열려 있고, 좁은 화면에서는 머리의 **옆 칸 열기**로 연다. 주소에 `?tab=activity`나 `?tab=info`를 붙이면 그 탭으로 열린다.
 
 ## 홈 시간축
 
@@ -225,23 +238,18 @@ curl -sS "$API/v1/usage/summary?scope=me&since=2026-10-01&group_by=agent" -H "Au
 2. **열린 것**과 **끝난 것**을 전환해 상태를 본다. **열린 것**에는 줄마다 **메모**(상태 **지켜보는 중**), **다음 리마인드**, **청한 사람**, **스레드**(**Slack 스레드** 링크)가 나오고, **끝난 것**에는 **어떻게 끝났나**(`woken`·`cancelled`·`replaced`·`dropped`와 사유), **끝난 때**, **청한 사람**, **스레드**가 나온다.
 3. 열린 리마인드를 멈추려면 해당 줄의 **끄기**를 누른다. **끄기**는 해당 에이전트 관리자(`routine.manage`)와 처음 청한 Werft 사용자만 할 수 있다.
 
-API는 웹 로그인 세션(`WEB` 헤더, [에이전트 만들기](/agents/create#로그인))으로 호출하며 API 키는 거절된다. `GET /v1/agents/{id}/follow-ups`는 `state=pending` 또는 `state=ended`로 거르고 `cursor`·`next_cursor`로 다음 쪽을 읽으며 `pending_count`를 함께 돌려준다. `POST /v1/agents/{id}/follow-ups/{follow_up_id}/cancel`은 리마인드를 `cancelled`(`end_reason: "cancelled_by_person"`)로 끝내고 메모를 비운다(이미 끝난 리마인드는 그대로 반환하며 `receipt_id`는 `null`).
-
-```bash
-curl -sS "$API/v1/agents/$AID/follow-ups?state=pending" "${WEB[@]}" \
-  | jq '{pending_count, items: [.items[] | {id, due_at, note, withheld, url: .slack_thread.url}]}'
-curl -sS -X POST "$API/v1/agents/$AID/follow-ups/$FID/cancel" "${WEB[@]}" \
-  | jq '{state: .follow_up.state, receipt_id}'
-```
+이 화면이 부르는 경로는 웹 로그인 세션만 받고 API 키는 거절된다. `GET /v1/agents/{id}/follow-ups`는 `state=pending` 또는 `state=ended`로 거르고 `cursor`·`next_cursor`로 다음 쪽을 읽으며 `pending_count`를 함께 돌려준다. `POST /v1/agents/{id}/follow-ups/{follow_up_id}/cancel`은 리마인드를 `cancelled`(`end_reason: "cancelled_by_person"`)로 끝내고 메모를 비운다(이미 끝난 리마인드는 그대로 반환하며 `receipt_id`는 `null`).
 
 ## 막은 주소
 
-egress proxy가 허용 목록에 없는 연결을 막으면 세션 기록에 `막은 주소: api.example.com:443 (허용 목록에 없음)`이 남는다. `host:port`만 기록하고 경로나 본문은 남기지 않는다. 같은 턴의 중복 호출과 같은 실행 시도(attempt) 안 5초 캐시 내 재시도는 합쳐지며, 시도 하나당 최대 50개까지 기록된다.
+egress proxy가 허용 목록에 없는 연결을 막으면 세션 기록에 `막은 주소: api.example.com:443 (허용 목록에 없음)`이 남는다. `host:port`만 기록하고 경로나 본문은 남기지 않는다. 같은 턴의 중복 호출과 같은 실행 시도(attempt) 안 5초 캐시 내 재시도는 한 줄로 합쳐진다.
 
-기록은 `GET /v1/sessions/{id}/egress-denials`(cursor 페이지네이션)로 읽는다. workspace admin과 해당 에이전트 관리자만 볼 수 있고(읽기 권한 없는 세션은 `404`, 그 외 `403`), 조회할 때마다 감사 기록이 남는다. 실행 시도가 끝나도 워크스페이스 감사 보존 기간(`audit_retention_days`, 기본 90일, 최소 30일) 동안 유지된 뒤 reconciler가 삭제한다.
+각 기록에는 막힌 까닭(`reason`), 풀어 본 요청이면 그 메서드(`method`), git clone·fetch가 막혔으면 안내 종류(`hint: "git_fetch"`)가 함께 실린다. 경로는 이때도 남기지 않으며, 이 칸이 생기기 전의 기록에는 셋이 없다. 값의 뜻은 [막힌 주소 확인하기](/agents/network-access#막힌-주소-확인하기)에 있다.
+
+기록은 `GET /v1/sessions/{id}/egress-denials`(cursor 페이지네이션)로 읽는다. workspace admin과 해당 에이전트 관리자만 볼 수 있고(읽기 권한 없는 세션은 `404`, 그 외 `403`), 조회할 때마다 감사 기록이 남는다. 기록은 실행 시도가 끝나도, 워크스페이스 감사 보존 기간(`audit_retention_days`)이 지나도 지우지 않는다.
 
 ## 다음 단계
 
 - [승인 대기와 재개](/sessions/waiting-and-resume): 권한 요청·질문 응답과 pause·resume
 - [닫기](/sessions/close): close, terminate, 복구 결정
-- [사용량과 예산](/usage-and-limits): 팀 월 예산과 실행 설정
+- [사용량과 예산](/usage-and-limits): 에이전트 월 예산과 실행 설정

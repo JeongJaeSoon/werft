@@ -391,7 +391,7 @@ describe("presentTurnEvent", () => {
   });
 
   test("a budget account's refusal says whose account by key; a refusal without an owner keeps its text", () => {
-    const refused = (budget_owner?: "user" | "team") => ({
+    const refused = (budget_owner?: string) => ({
       code: contracts.BUDGET_ACCOUNT_REFUSED_EVENT_CODE,
       message: "refused",
       ...(budget_owner === undefined ? {} : { budget_owner }),
@@ -399,6 +399,7 @@ describe("presentTurnEvent", () => {
     for (const [owner, key] of [
       ["user", "session.event.error.budgetAccountUser"],
       ["team", "session.event.error.budgetAccountTeam"],
+      ["agent", "session.event.error.budgetAccountAgent"],
     ] as const) {
       expect(
         presentTurnEvent({ event: "error", data: refused(owner) }),
@@ -408,9 +409,91 @@ describe("presentTurnEvent", () => {
         error: true,
       });
     }
+    // No owner, or one no account kind names (an object's own key either).
+    for (const owner of [undefined, "workspace", "toString"]) {
+      expect(
+        presentTurnEvent({ event: "error", data: refused(owner) }).summary,
+      ).toEqual([{ text: "refused" }]);
+    }
+  });
+
+  test("a budget account's refusal names the budget time zone it was cut in; UTC, or none an older image kept, keeps the UTC key", () => {
+    const refused = (
+      budget_owner: "user" | "team",
+      budget_time_zone?: string,
+    ) => ({
+      code: contracts.BUDGET_ACCOUNT_REFUSED_EVENT_CODE,
+      message: "refused",
+      budget_owner,
+      ...(budget_time_zone === undefined ? {} : { budget_time_zone }),
+    });
     expect(
-      presentTurnEvent({ event: "error", data: refused() }).summary,
-    ).not.toContainEqual({ key: "session.event.error.budgetAccountUser" });
+      presentTurnEvent({ event: "error", data: refused("user", "Asia/Seoul") })
+        .summary,
+    ).toEqual([
+      {
+        key: "session.event.error.budgetAccountUserZoned",
+        params: { zone: "Asia/Seoul" },
+      },
+    ]);
+    expect(
+      presentTurnEvent({
+        event: "error",
+        data: refused("team", "America/New_York"),
+      }).summary,
+    ).toEqual([
+      {
+        key: "session.event.error.budgetAccountTeamZoned",
+        params: { zone: "America/New_York" },
+      },
+    ]);
+    for (const data of [refused("team", "UTC"), refused("team")]) {
+      expect(presentTurnEvent({ event: "error", data }).summary).toEqual([
+        { key: "session.event.error.budgetAccountTeam" },
+      ]);
+    }
+  });
+
+  test("a budget account's refusal kept with the day it lifts on names that day and its zone, UTC too", () => {
+    const refused = (
+      budget_owner: "user" | "team" | "agent",
+      budget_time_zone: string,
+    ) => ({
+      code: contracts.BUDGET_ACCOUNT_REFUSED_EVENT_CODE,
+      message: "refused",
+      budget_owner,
+      budget_time_zone,
+      budget_lifts_on: "2027-02-01",
+    });
+    expect(
+      presentTurnEvent({ event: "error", data: refused("agent", "Asia/Seoul") })
+        .summary,
+    ).toEqual([
+      {
+        key: "session.event.error.budgetAccountAgentDated",
+        params: { date: "2027-02-01", zone: "Asia/Seoul" },
+      },
+    ]);
+    expect(
+      presentTurnEvent({ event: "error", data: refused("user", "UTC") })
+        .summary,
+    ).toEqual([
+      {
+        key: "session.event.error.budgetAccountUserDated",
+        params: { date: "2027-02-01", zone: "UTC" },
+      },
+    ]);
+    expect(
+      presentTurnEvent({
+        event: "error",
+        data: refused("team", "Pacific/Pago_Pago"),
+      }).summary,
+    ).toEqual([
+      {
+        key: "session.event.error.budgetAccountTeamDated",
+        params: { date: "2027-02-01", zone: "Pacific/Pago_Pago" },
+      },
+    ]);
   });
 
   test("a budget account's refusal only the call's reserve made names its cost; one an older image wrote reads as the limit reached", () => {
@@ -764,6 +847,33 @@ describe("presentTurnEvent", () => {
         data: { ...moved, reason: "rebuilt" },
       }),
     ).toMatchObject({ summary: [{ text: "worker_image_replaced" }] });
+  });
+
+  test("a session lowered from the highest level to standard says so without naming a runtime", () => {
+    const lowered = {
+      type: "system",
+      subtype: "isolation_lowered",
+      from: "highest",
+      to: "standard",
+      reason: "highest_unavailable",
+    };
+    expect(presentTurnEvent({ event: "system", data: lowered })).toEqual({
+      label: { key: "session.event.kind.system" },
+      summary: [{ key: "session.event.isolationLowered" }],
+    });
+    // A step or reason this reader does not know reads as its bare subtype.
+    expect(
+      presentTurnEvent({
+        event: "system",
+        data: { ...lowered, to: "reduced" },
+      }),
+    ).toMatchObject({ summary: [{ text: "isolation_lowered" }] });
+    expect(
+      presentTurnEvent({
+        event: "system",
+        data: { ...lowered, reason: "other" },
+      }),
+    ).toMatchObject({ summary: [{ text: "isolation_lowered" }] });
   });
 
   test("a restore that went back to an earlier checkpoint says what was lost", () => {
