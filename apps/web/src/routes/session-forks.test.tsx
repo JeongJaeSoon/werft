@@ -101,13 +101,23 @@ async function heading() {
 const headLine = () =>
   document.querySelector<HTMLElement>("[data-slot=session-meta]");
 
+/** A link among words: underlined faintly at rest, in full under the pointer. */
+const FAINT_UNDERLINE = [
+  "text-(color:--werft-color-link)",
+  "underline",
+  "decoration-1",
+  "decoration-link/40",
+  "underline-offset-2",
+  "hover:decoration-link",
+];
+
 const follows = (earlier: Element, later: Element) =>
   Boolean(
     earlier.compareDocumentPosition(later) & Node.DOCUMENT_POSITION_FOLLOWING,
   );
 
 describe("세션 화면: 갈라진 세션", () => {
-  test("머리 설명 줄에 갈라져 나온 세션과 여기서 갈라진 세션 하나를 밑줄 없는 링크로 보인다", async () => {
+  test("머리 설명 줄에 갈라져 나온 세션과 여기서 갈라진 세션 하나를 옅은 밑줄 링크로 보인다", async () => {
     at({
       forked_from: {
         session_id: SOURCE_ID,
@@ -159,12 +169,8 @@ describe("세션 화면: 갈라진 세션", () => {
       within(info).getByRole("link", { name: "결제 봇" }),
     ]) {
       expect([...link.classList]).toEqual(
-        expect.arrayContaining([
-          "text-(color:--werft-color-link)",
-          "hover:underline",
-        ]),
+        expect.arrayContaining(FAINT_UNDERLINE),
       );
-      expect(link.classList.contains("underline")).toBe(false);
     }
   });
 
@@ -244,7 +250,9 @@ describe("세션 화면: 갈라진 세션", () => {
     const count = screen.getByRole("button", {
       name: "여기서 갈라진 세션 2개",
     });
-    expect(count.classList.contains("underline")).toBe(false);
+    expect([...count.classList]).toEqual(
+      expect.arrayContaining(FAINT_UNDERLINE),
+    );
     await user.click(count);
     expect(
       screen.getByRole("tab", { name: "상세" }).getAttribute("aria-selected"),

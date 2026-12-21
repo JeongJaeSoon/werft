@@ -29,8 +29,12 @@ export function hasForkLinks(session: ForkLinks | undefined): boolean {
   return Boolean(session?.forked_from) || (session?.forks?.length ?? 0) > 0;
 }
 
-/** A link inside the head's grey line: its colour marks it, the line on hover. */
-export const HEAD_LINK = "text-(color:--werft-color-link) hover:underline";
+/**
+ * A link inside a line of words. A faint underline marks it without relying on
+ * colour alone, and hover draws it in full.
+ */
+export const HEAD_LINK =
+  "text-(color:--werft-color-link) underline decoration-1 decoration-link/40 underline-offset-2 hover:decoration-link";
 
 /** The message with a node where its `{title}` stands. */
 function around(text: string, title: ReactNode): ReactNode {
@@ -133,7 +137,7 @@ export function useForkParts(session: ForkLinks, onShowForks: () => void) {
         <Button
           variant="link"
           // The line's own size and a link's look: it opens the list.
-          className="h-auto p-0 font-normal text-control"
+          className={`h-auto p-0 font-normal text-control ${HEAD_LINK}`}
           onClick={(event) => {
             onShowForks();
             focusForks(event.currentTarget.ownerDocument);
