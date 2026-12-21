@@ -105,3 +105,4 @@ jobs:
           name: contract-record-${{ inputs.service }}
           path: contract-record/
           if-no-files-found: ignore
+          retention-days: 1

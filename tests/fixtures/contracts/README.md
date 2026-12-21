@@ -5,10 +5,13 @@ The test compares keys and types, not values. It lists what each fake leaves
 out, so a field the fake drops turns it red.
 
 The `contract-record` workflow (run by hand) records new shapes with every
-string and number blanked. A person copies them here in a pull request.
+string and number blanked, except the `type` and `kind` names. A person copies
+the shapes here in a pull request.
 
-The first versions come from public documentation. Ids and tokens are replaced
-with `redacted`.
+The first versions come from public documentation. Tokens and the message,
+tool use, request, node and container ids are replaced with `redacted`. Other
+example values from the documentation stay, such as the Slack team, user, bot
+and channel ids and the GitHub repository id.
 
 | File | Source |
 | --- | --- |
