@@ -393,6 +393,16 @@ describe("createTopicSessionChecks", () => {
     expect((await s.serve()).topic_session).toBe("keep");
   });
 
+  test("drops when the first runtime takes the turn after another runtime's context assembly failed", async () => {
+    const s = setup();
+    const runtimeB = conversationRuntimeIdSchema.parse(crypto.randomUUID());
+    await s.serve();
+    s.state.result = "throw";
+    await s.serve(turnOf(), true, runtimeB);
+    s.state.result = null;
+    expect((await s.serve()).topic_session).toBe("drop");
+  });
+
   test("another topic's session is checked apart", async () => {
     const s = setup();
     await s.serve();
