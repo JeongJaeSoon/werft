@@ -695,21 +695,22 @@ node "$B" "$RUN" open /sessions
 
 기대: 390px에서 sidebar가 “메뉴 열기” 뒤에 숨고 내용이 viewport보다 넓어지지 않는다. 구성원 320px은 표 내부만 스크롤된다. blockshot은 오류 안내·재시도, slowshot은 로딩 상태이며 빈 목록 성공으로 보이지 않는다. 마지막 open 뒤 실제 목록이 돌아온다. source: `apps/web/src/routes/layout.tsx`, `members.tsx`, `scripts/verify/browser.mjs`.
 
-## P-API-CLEANUP — key·팀·로그아웃
+## P-API-CLEANUP — 에이전트·key·팀·로그아웃
 
-전제: 본문 앞 절차를 마쳤다. key 폐기를 마지막에 한다.
+전제: 본문 앞 절차를 마쳤다. key 폐기를 마지막에 한다. 만든 에이전트는 모두 지운다. `AID` 말고도 화면이나 다른 절차로 만든 것이 있으면 같은 요청으로 지운다([SKILL.md 원칙](../SKILL.md#원칙)).
 
 ```sh
 # Actor: owner.
 ap_as owner
 ap_web DELETE "/v1/agents/$AID/admins/teams/$TID"
+ap_web DELETE "/v1/agents/$AID"
 ap_web DELETE "/v1/teams/$TID/members/$MID"
 ap_web DELETE "/v1/teams/$TID"
 ap_web GET /v1/teams
 ap_web GET /v1/api-keys
 ```
 
-기대: 삭제 200, 팀 목록에서 TID가 없다. 다음 블록은 owner 개인 key로 먼저 me 200과 key ID를 확인하고, 그 key 자체를 폐기한 뒤 같은 값으로 401을 확인한다.
+기대: 삭제 200, `GET /v1/agents`에서 AID가, 팀 목록에서 TID가 없다. 다음 블록은 owner 개인 key로 먼저 me 200과 key ID를 확인하고, 그 key 자체를 폐기한 뒤 같은 값으로 401을 확인한다.
 
 ```sh
 # Actor: owner.
