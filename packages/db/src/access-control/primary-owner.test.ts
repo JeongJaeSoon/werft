@@ -7,6 +7,7 @@ import type { IdentityReader } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
+import { createPostgresMemberStore } from "../index.ts";
 import { MIGRATIONS_FOLDER } from "../migration-journal.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
@@ -16,7 +17,6 @@ import { acting, idOf, person } from "../testing/people.ts";
 import { bootstrapAdmin } from "./identity.ts";
 import { createDatabaseIdentityReader } from "./identity-reader.ts";
 import { createPostgresInviteStore } from "./invites.ts";
-import { createPostgresMemberStore } from "./members.ts";
 
 type Person = {
   role?: "admin" | "member";
@@ -223,7 +223,7 @@ describe("member writes on the primary owner", () => {
     const admin = await person(db, workspaceId, "admin");
     await name(client, workspaceId, idOf(owner));
     const actor = acting(admin);
-    const members = createPostgresMemberStore(db, async () => {});
+    const members = createPostgresMemberStore(db);
     const write = () => ({
       decision: allowFor(actor),
       actor,
