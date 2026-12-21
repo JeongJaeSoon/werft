@@ -50,6 +50,18 @@ export type UpstreamDialer = (options: {
 /** The line a request stands in: the control API's, or all other work's. */
 export type Lane = "work" | "control";
 
+export type EgressProxyServer = {
+  readonly port: number;
+  /** Bytes queued for slow peers on open connections; high when waits grow. */
+  queuedBytes(): number;
+  /**
+   * Connections that found their line full, stood in it and were served,
+   * by line, and the longest any of them stood.
+   */
+  stood(): Record<Lane, { connections: number; longestMs: number }>;
+  stop(): void;
+};
+
 /** Methods an upstream handles twice as it handles once. */
 const IDEMPOTENT_METHODS: ReadonlySet<string> = new Set([
   "GET",

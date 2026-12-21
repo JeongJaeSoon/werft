@@ -43,6 +43,7 @@ import {
 } from "./proxy-sockets.ts";
 import type {
   ClientState,
+  EgressProxyServer,
   Lane,
   UpstreamAttempt,
   UpstreamDialer,
@@ -54,7 +55,13 @@ import {
   owed,
   resendable,
 } from "./proxy-state.ts";
-import { describe, loggedHost, plainReply, reportable } from "./proxy-words.ts";
+import {
+  describe,
+  loggedHost,
+  plainReply,
+  refusalWords,
+  reportable,
+} from "./proxy-words.ts";
 import { createBodyFramer, type ProxyRequest, takeRequest } from "./request.ts";
 import { createResponseRewriter, type ResponseRewriter } from "./response.ts";
 import { MAX_CLIENT_HELLO_BYTES } from "./tls.ts";
@@ -84,7 +91,7 @@ import { createUpstreamPool, type UpstreamHandlers } from "./upstream-pool.ts";
  * itself would dial for it, never off anything the client says about it.
  */
 
-export type { Lane };
+export type { EgressProxyServer, Lane };
 export { systemResolver };
 
 export const DEFAULT_PROXY_PORT = 3128;
@@ -210,18 +217,6 @@ export type EgressProxyOptions = {
   connect?: UpstreamDialer;
   /** Injected by tests; production resolves through the OS. */
   resolve?: EgressResolver;
-};
-
-export type EgressProxyServer = {
-  readonly port: number;
-  /** Bytes queued for slow peers on open connections; high when waits grow. */
-  queuedBytes(): number;
-  /**
-   * Connections that found their line full, stood in it and were served,
-   * by line, and the longest any of them stood.
-   */
-  stood(): Record<Lane, { connections: number; longestMs: number }>;
-  stop(): void;
 };
 
 export async function startEgressProxy(
@@ -1045,20 +1040,6 @@ export async function startEgressProxy(
     upstream.adopt();
     forward(socket, upstream.socket, new TextEncoder().encode(request.head));
     releaseEarly(socket, upstream.socket);
-  }
-
-  /**
-   * The lists' 403 text. The host and port are the client's own words back;
-   * the reason's text stays first for whoever matches it.
-   */
-  function refusalWords(
-    destination: EgressDestination,
-    reason: string,
-    unlisted: boolean,
-  ): string {
-    return unlisted
-      ? `egress denied: ${reason} (${describe(destination)})`
-      : `egress denied: ${reason}`;
   }
 
   /** Hands the client's early bytes to the upstream once it may have them. */
