@@ -413,6 +413,8 @@ export const sessionsKo = {
     "에이전트의 설정이 바뀌었습니다. 이 턴부터 새 설정으로 실행됩니다. 모델: {from} → {to}",
   "session.event.workerImageReplaced":
     "worker 이미지 {from}이(가) 철회되어 {to}(으)로 띄웁니다.",
+  "session.event.isolationLowered":
+    "이 설치에 '최고' 보안 수준이 준비되어 있지 않아 '표준' 수준으로 실행했습니다.",
   "session.event.checkpointRestoreFallback":
     "마지막 체크포인트를 복원하지 못해 그 전 체크포인트에서 이어 갑니다. 그 뒤에 바뀐 파일과 대화 문맥은 되살리지 못했습니다.",
   "session.event.workspacePathsNotRestored":
@@ -880,6 +882,8 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
     "The agent's settings changed. The session runs with the new settings from this turn on. Model: {from} → {to}",
   "session.event.workerImageReplaced":
     "Worker image {from} was retracted, so the session launches on {to} instead.",
+  "session.event.isolationLowered":
+    "This installation has no Highest security level set up, so the session ran at Standard.",
   "session.event.checkpointRestoreFallback":
     "The latest checkpoint could not be restored, so the session goes on from the one before it. Files changed and conversation context since then could not be brought back.",
   "session.event.workspacePathsNotRestored":
@@ -1339,6 +1343,8 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
     "エージェントの設定が変わりました。このターンから新しい設定で実行されます。モデル: {from} → {to}",
   "session.event.workerImageReplaced":
     "worker イメージ {from} が撤回されたため、{to} で起動します。",
+  "session.event.isolationLowered":
+    "この環境には「最高」のセキュリティレベルが用意されていないため、「標準」で実行しました。",
   "session.event.checkpointRestoreFallback":
     "最新のチェックポイントを復元できなかったため、その前のチェックポイントから続けます。それ以降に変わったファイルと会話の文脈は戻せませんでした。",
   "session.event.workspacePathsNotRestored":
