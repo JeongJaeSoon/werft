@@ -196,7 +196,7 @@ export const ERROR_CODE_WHEN: Partial<Record<ApiErrorCode, When>> = {
   PAUSE_COMMITTING:
     "The pause has already committed its stop and can no longer be cancelled; wait for it, then resume.",
   TAKEOVER_REQUIRED:
-    "The person who asked for the session was offboarded; it takes no input until an admin takes it over.",
+    "The session is private and the person who asked for it was disabled; it takes no input, answers or resume until they are enabled again or it is taken over.",
   SOURCE_DELETED:
     "A Slack message the input or the session drew on was deleted, so no turn is made from it. A session stopped for it (attention SOURCE_DELETED) takes no input and does not resume; close is the only control left.",
   MEMORY_REVISION_CURRENT:

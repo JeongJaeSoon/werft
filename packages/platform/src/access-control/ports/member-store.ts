@@ -1,4 +1,5 @@
 import type { SessionStatus } from "@werft-ai/contracts";
+import type { SessionViewer } from "../../sessions/ports/session-share-store.ts";
 import type { Principal } from "../index.ts";
 import { refusals, type UnrecordedAllow } from "./decision-log.ts";
 import type { ActingManager, MemberRecord } from "./identity-store.ts";
@@ -12,7 +13,8 @@ export type AccessEffects =
       revokedWebSessions: number;
       revokedPersonalKeys: number;
       revokedLinkedAccounts: number;
-      sessionsAwaitingTakeover: number;
+      sessionsFrozen: number;
+      turnsStopped: number;
       /**
        * Agents of the actor's workspace whose managing team the disable left
        * with no active member. Never a refusal: a departing person is always
@@ -57,6 +59,13 @@ export type TakeoverRecord = {
   takeoverRequiredAt: Date;
 };
 
+export type DepartedRequesterSession = {
+  sessionId: string;
+  createdAt: Date;
+  departedUserId: string;
+  departedDisplayName: string;
+};
+
 export type TakeOverResult =
   | { outcome: "taken_over"; receiptId: string }
   | { outcome: "not_found" }
@@ -67,9 +76,10 @@ export interface MemberStore {
   /**
    * Disabling, in one transaction with its receipt: the membership (or the
    * account) disabled, every web session of the user revoked, their personal
-   * keys and linked accounts revoked, and every open session they asked for
-   * marked as awaiting takeover. Enabling restores none of the sessions or keys; it only
-   * releases the sessions still waiting for them. The actor is re-checked as
+   * keys and linked accounts revoked, the turns they asked for stopped, and
+   * their open private sessions frozen (marked as awaiting takeover). Enabling
+   * restores no key or stopped turn; it only releases the sessions still
+   * waiting for them. The actor is re-checked as
    * a member manager under the same locks. `decision` is kept in that
    * transaction as `accessRefusal` reads the outcome.
    */
@@ -88,6 +98,17 @@ export interface MemberStore {
     limit: number,
     filter?: { agentId?: string; sessionId?: string },
   ): Promise<{ items: TakeoverRecord[]; total: number }>;
+  /**
+   * The agent's open sessions `viewer` may see whose requester is no longer a
+   * live member, newest first; null when the workspace has no such agent.
+   * `total` counts them all, past `limit`.
+   */
+  listDepartedRequesterSessions(input: {
+    workspaceId: string;
+    agentId: string;
+    viewer: SessionViewer;
+    limit: number;
+  }): Promise<{ items: DepartedRequesterSession[]; total: number } | null>;
   takeOver(input: {
     principal: Principal;
     workspaceId: string;

@@ -1,0 +1,107 @@
+# Test Pod for the question "does rootless Docker run as a sidecar inside a
+# Kata microVM without privileged". Two containers share one unix socket: the
+# worker slot keeps the worker's current rights, the docker slot is the only
+# one whose securityContext moves, one rung at a time (see run.sh and the
+# ticket 94S-3296 ladder). run.sh replaces __HYPERVISOR__ and __MTU__.
+#
+# Current rung: 1 (the docker slot has the worker's rights: read-only root, no
+# added capabilities; /run/user/1000 and /tmp are memory emptyDirs).
+apiVersion: v1
+kind: Pod
+metadata:
+  name: kata-docker-check
+spec:
+  runtimeClassName: kata-__HYPERVISOR__
+  automountServiceAccountToken: false
+  restartPolicy: Never
+  containers:
+    - name: worker
+      image: docker:29.10.2-cli@sha256:cc8dfc3346c62e18fef4a763004e6a4a09edbe23c2796b5a531bc416fea27439
+      command: ["sleep", "infinity"]
+      env:
+        - name: DOCKER_HOST
+          value: unix:///run/docker-sock/docker.sock
+        - name: HOME
+          value: /tmp
+        - name: DOCKER_CONFIG
+          value: /tmp/.docker
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        privileged: false
+        allowPrivilegeEscalation: false
+        readOnlyRootFilesystem: true
+        capabilities:
+          drop: ["ALL"]
+        seccompProfile:
+          type: RuntimeDefault
+      resources:
+        requests:
+          cpu: 100m
+          memory: 128Mi
+        limits:
+          memory: 1Gi
+      volumeMounts:
+        - name: docker-sock
+          mountPath: /run/docker-sock
+        - name: tmp
+          mountPath: /tmp
+    - name: docker
+      image: docker:29.10.2-dind-rootless@sha256:e56c5ebc87cf108b571f65b11955793eeeda593c7ef40565e368a222c28f9ad9
+      # The entrypoint also opens tcp://0.0.0.0:2375 when it gets no arguments.
+      args: ["dockerd", "--host=unix:///run/docker-sock/docker.sock"]
+      env:
+        - name: DOCKER_TLS_CERTDIR
+          value: ""
+        - name: DOCKER_HOST
+          value: unix:///run/docker-sock/docker.sock
+        - name: DOCKERD_ROOTLESS_ROOTLESSKIT_MTU
+          value: "__MTU__"
+      # Same rights as the worker slot. The rootless entrypoint writes to
+      # /run/user/1000 and /tmp, so those two are memory-backed emptyDirs. A
+      # further write place that a real run logs becomes the next rung.
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        privileged: false
+        allowPrivilegeEscalation: false
+        readOnlyRootFilesystem: true
+        capabilities:
+          drop: ["ALL"]
+        seccompProfile:
+          type: RuntimeDefault
+      resources:
+        requests:
+          cpu: 500m
+          memory: 512Mi
+        limits:
+          memory: 4Gi
+      volumeMounts:
+        - name: docker-sock
+          mountPath: /run/docker-sock
+        - name: docker-data
+          mountPath: /home/rootless/.local/share/docker
+        - name: docker-run
+          mountPath: /run/user/1000
+        - name: docker-tmp
+          mountPath: /tmp
+  volumes:
+    - name: docker-run
+      emptyDir:
+        medium: Memory
+        sizeLimit: 64Mi
+    - name: docker-tmp
+      emptyDir:
+        medium: Memory
+        sizeLimit: 64Mi
+    - name: docker-sock
+      emptyDir:
+        medium: Memory
+    - name: docker-data
+      emptyDir:
+        medium: Memory
+        sizeLimit: 2Gi
+    - name: tmp
+      emptyDir: {}
