@@ -99,12 +99,15 @@ done
 # own compose files: a role the release has and this checkout lacks (or the
 # reverse) is named only where it exists. Arguments after the checkout are more
 # `-f` pairs, read on top of `files`.
-roles() {
+config_json() {
   local dir="$1"
   shift
   (cd "$dir" && API_IMAGE=compat-control-host WORKER_IMAGE=compat-worker \
     EGRESS_PROXY_IMAGE=compat-egress-proxy \
-    docker compose "${files[@]}" "$@" --profile apps config --format json) |
+    docker compose "${files[@]}" "$@" --profile apps config --format json)
+}
+roles() {
+  config_json "$@" |
     jq -r '.services | to_entries[]
       | (.value.build.dockerfile // "") as $file
       | if .key == "fake-git" or (.key == "fake-mcp" and $file != "") then "fake-build \(.key)"
@@ -134,12 +137,18 @@ export EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST="fake-git:3000,fake-messages:4010,fak
 # build; the fakes run from this checkout. A role given no image keeps the
 # build of its own compose files. The API signs for `store`, which it adds.
 overlay() {
-  local dir="$1" control_host="$2" egress_proxy="$3" path="$4"
+  local dir="$1" control_host="$2" egress_proxy="$3" path="$4" own
   shift 4
+  # A fake runs this checkout's code, so it starts the way this checkout's
+  # files start it: a release names the paths its own testkit had.
+  own="$(config_json "$root")"
+  own_field() {
+    jq -c --arg s "$1" --arg f "$2" '.services[$s][$f] // empty' <<<"$own"
+  }
   {
     echo "services:"
     roles "$dir" "$@" | while read -r role service; do
-      local image=""
+      local image="" command dockerfile
       case "$role" in
         control-host) image="$control_host" ;;
         worker) image="$worker_image" ;;
@@ -147,11 +156,21 @@ overlay() {
       esac
       echo "  ${service}:"
       case "$role" in
-        fake-build)
-          printf '    build:\n      context: %s\n' "$root"
-          continue ;;
-        fake)
-          printf '    volumes: !override\n      - %s:/app:ro\n' "$root"
+        fake-build | fake)
+          if [ "$role" = fake-build ]; then
+            printf '    build:\n      context: %s\n' "$root"
+            dockerfile="$(jq -r --arg s "$service" '.services[$s].build | "\(.dockerfile // "")\t\(.target // "")"' <<<"$own")"
+            [ -z "${dockerfile%%$'\t'*}" ] || printf '      dockerfile: %s\n' "${dockerfile%%$'\t'*}"
+            [ -z "${dockerfile#*$'\t'}" ] || printf '      target: %s\n' "${dockerfile#*$'\t'}"
+          else
+            printf '    volumes: !override\n      - %s:/app:ro\n' "$root"
+          fi
+          command="$(own_field "$service" command)"
+          if [ -n "$command" ]; then
+            printf '    command: !override %s\n' "$command"
+          else
+            printf '    command: !reset null\n'
+          fi
           continue ;;
       esac
       if [ -n "$image" ]; then
