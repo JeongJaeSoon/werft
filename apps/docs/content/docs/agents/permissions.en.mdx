@@ -135,6 +135,8 @@ Only a signed-in person answers permission requests and questions: a web console
 | Slack DM session | Requester only |
 | Scheduled run | That agent's administrators only (not workspace admins alone) |
 
+The agent's own follow-up turn is judged by the last input before it that was not the agent's own. After a scheduled run's (routine's) turn, in a session the routine opened or in a thread a person opened, it follows the scheduled-run row too. The card and the notification go to that agent's administrators, it is refused at once with `409 NO_APPROVER` when there is no one to approve, and with no answer the session pauses. After a person's word it is that person's work: the person answers the card, and the agent's administrators answer as in a session that person started. The session's GitHub pushes and pull requests go by the same server verdict as in a session a person started. Even in a session a person started, GitHub writes from another person's word, and from the agent's own turns that follow it, go out through the App, and that person's name (not the starter's) is kept on the receipts, the push request and the audit log. The permission stays the session's.
+
 A caller who can only view a shared session gets `403 FORBIDDEN` (`reason_code: role`) and the session stays in `needs_input` (unseen sessions return `404`). Check `answerable` in `GET /v1/sessions/{id}/pending-requests`; when `false`, the console disables allow/deny buttons with the reason.
 
 Opening a PR is separate from approval eligibility: any caller allowed to send input to the session (including via share) can open a PR. [Preview](/sessions/start#preview) sessions are the exception: only the creator sees them, and only a signed-in web console user who can currently manage the agent can open or comment on their PR (never an API key or Slack). See [Waiting for approval and resuming](/sessions/waiting-and-resume) for how to answer.
@@ -143,7 +145,7 @@ Opening a PR is separate from approval eligibility: any caller allowed to send i
 
 The creator becomes an agent's administrator, and every agent has one **responsible team** that can be changed but never cleared (non-admins can only pick a team they belong to). Every member (`lead` and `member`) of the responsible team administers the agent. For agents held by the **holding team**, only its `lead` members administer the agent while `member` has read-only access.
 
-Even a workspace `member` who administers an agent can edit the card, create and activate releases, bind credentials, manage administrators, and issue agent keys. Only workspace admins can add a team as administrator; a `member` administrator can add/remove people and remove existing teams. Direct SQL/script inserts into `agents` must insert an `agent_admins` or `agent_admin_teams` row in the same transaction or commit fails. Team roles (`lead` and `member`) are managed on the team screen (`PATCH /v1/teams/{team_id}/members/{user_id}` `{"role"}`).
+Even a workspace `member` who administers an agent can edit the card, create and activate releases, bind credentials, manage administrators, and issue agent keys. Only workspace admins can add a team as administrator; a `member` administrator can add/remove people and remove existing teams. Direct SQL/script inserts into `agents` must insert an `agent_admins` or `agent_admin_teams` row in the same transaction or commit fails. Team roles (`lead` and `member`) are managed on the team screen.
 
 | Role | Read agent info | Read settings, bindings, receipts | Change settings |
 | --- | --- | --- | --- |
@@ -166,7 +168,19 @@ A responsible team must always have at least one active member. The following ch
 
 Changing a team role is not blocked. Deleting a responsible team returns `409 TEAM_MANAGES_AGENTS`; move or archive its agents first. Disabling a member or account is not blocked: agents left without an active responsible-team member appear in `agents_left_without_admin` (`{id, name}`, disabler's workspace only) and in a persistent console notice. Approval requests for such agents where workspace admins do not answer (such as scheduled runs) fail with `409 NO_APPROVER`.
 
-### Members outside the responsible team
+### Who can use it [#who-can-use]
+
+**Who can use it**, on the agent's **Permissions** tab, sets who besides the responsible team and admins can use the agent. Only workspace admins and the agent's admins see it.
+
+- **Everyone in the workspace** (the default) or **Chosen teams only** (choose at least one team). The responsible team and admins can always use the agent.
+- A workspace admin can choose any team. An agent admin who is a `member` can add only teams they are in, and can remove any team.
+- It applies once the agent is published. Before that, only the people who manage it reach it.
+- It sets usage only and does not lift the limits on [members outside the responsible team](#outside-members). With chosen teams only, people outside those teams cannot post in web conversations, DMs included, or send new input to existing sessions.
+- Caller limits, which narrow tools, repositories, MCP servers and credentials per person, are stored separately.
+
+In the API this is `GET /v1/agents/{id}/usage` and `PUT /v1/agents/{id}/usage` (`If-Match` required).
+
+### Members outside the responsible team [#outside-members]
 
 Only workspace admins, agent administrators, and responsible team members ("inside") can view and use an agent. No workspace setting widens this (behavior is always `none` / `managing_team`).
 
@@ -175,28 +189,7 @@ Only workspace admins, agent administrators, and responsible team members ("insi
 - `workspace`-shared sessions are also visible only inside (`audience_limited: true` in `GET /v1/sessions/{id}/share`); usage totals stay unchanged while unreadable rows drop from recent achievements. Outside members still see sessions they started or sessions shared via `people`/`team`. Holding-team agents (recognized even if renamed) keep `workspace` sessions visible to all members with plain-text agent name and filtering until moved, while the agent page stays `404`.
 - Changing or leaving the responsible team applies from the next request for existing sessions too; open event streams close at the next check.
 
-Continuing with `AID` and `WEB` from [Create](/agents/create):
-
-```bash
-curl -sS "$API/v1/agents/$AID/admins" "${WEB[@]}" | jq '{users: [.users[].email], teams}'
-```
-
-```text
-{
-  "users": [
-    "owner@example.test"
-  ],
-  "teams": []
-}
-```
-
-| Request | Action |
-| --- | --- |
-| `POST /v1/agents/{id}/admins` (`{"user_id"}` or `{"team_id"}`) | Add administrator |
-| `DELETE /v1/agents/{id}/admins/users/{user_id}`, `…/teams/{team_id}` | Remove administrator |
-| `PUT /v1/agents/{id}/managing-team` (`{"team_id"}`) | Set or change responsible team |
-| `GET /v1/administered-agents` | List agents I administer |
-| `DELETE /v1/agents/{id}` | Delete agent (web only, API key `403`, cuts Slack/keys at once, keeps past sessions, frees slug) |
+Adding and removing administrators, setting or changing the responsible team, and deleting an agent are done only on the agent's console screens. They are not for API keys or scripts (`403`). Deleting an agent cuts Slack and keys at once, keeps past sessions, and frees the slug.
 
 ### Agents with no administrator
 
@@ -204,11 +197,11 @@ An agent is `ownerless: true` when no active individual admin, admin-team member
 
 An active ownerless agent continues starting and running sessions across web, API, Slack, and agent keys. Pause it or revoke keys if needed, and recover administrators in order:
 
-1. Open **Settings › Workspace › Needs an admin** (API: `GET /v1/ownerless-agents`, earliest `ownerless_since` first, up to 100 items plus total `count`, web admin only).
-2. Click **Name admin** and pick an active member or a team with an active member (API: `POST /v1/ownerless-agents/{id}/admins`, writes `assign_ownerless_agent_admin` receipt). Adding an admin, changing the responsible team, or adding an active member (or `lead` for the holding team) also clears `ownerless`.
-3. Take over any sessions whose requester was disabled separately (independent of naming an admin): check the detail warning or `GET /v1/takeovers?agent_id={id}`, then run **Take over session** (`POST /v1/sessions/{id}/takeover`; unshared sessions require a reason).
+1. Open **Settings › Workspace › Needs an admin** (earliest `ownerless_since` first, up to 100 items plus the total, web admin only).
+2. Click **Name admin** and pick an active member or a team with an active member (writes `assign_ownerless_agent_admin` receipt). Adding an admin, changing the responsible team, or adding an active member (or `lead` for the holding team) also clears `ownerless`.
+3. Take over any sessions whose requester was disabled separately (independent of naming an admin): check the detail warning, then run **Take over session** (unshared sessions require a reason).
 
-| Status / code (`POST /v1/ownerless-agents/{id}/admins`) | Cause |
+| Status / code (naming an admin) | Cause |
 | --- | --- |
 | `403` | API key call (web admin session only) |
 | `404` | Archived agent (`deleted_at` set) or user/team not in workspace |
@@ -220,21 +213,7 @@ An active ownerless agent continues starting and running sessions across web, AP
 
 A card lists only credential **names** in `capabilities.credential_refs`; values live outside Werft (secret store or remote MCP connection). If any named credential is not bound by an administrator, release activation fails with `409 CREDENTIAL_UNBOUND`.
 
-```bash
-curl -sS "$API/v1/agents/$AID/credential-bindings" "${WEB[@]}" -d '{"credential_ref": "notion-token"}' \
-  | jq '{credential_ref: .binding.credential_ref, created}'
-curl -sS "$API/v1/agents/$AID/credential-bindings" "${WEB[@]}" | jq -c '[.items[].credential_ref]'
-```
-
-```text
-{
-  "credential_ref": "notion-token",
-  "created": true
-}
-["notion-token"]
-```
-
-Removing a binding (`DELETE /v1/agents/{id}/credential-bindings/{binding_id}`) does not stop running sessions and blocks from the next session. Revoke the credential at the external service to cut access immediately.
+Bindings are created and removed on the agent's console screen only; they are not for API keys or scripts. Removing a binding does not stop running sessions and blocks from the next session. Revoke the credential at the external service to cut access immediately.
 
 ## Workspace MCP servers [#workspace-mcp-servers]
 
@@ -291,11 +270,19 @@ When the channel's shared account could not complete an MCP server call, or writ
 
 ### Sign-in methods [#workspace-mcp-accepted-auth-kinds]
 
-Each server has the **sign-in methods** it takes: a static token, an OAuth sign-in, or both. A workspace admin chooses them when registering the server (the register dialog's box for also taking the other method) and changes them under **Sign-in methods** on the server's row. The API is `PUT /v1/workspace/mcp-servers/{id}/accepted-auth-kinds`. Putting in a token or starting a sign-in with a method the server does not take is refused with `400` (`not_bearer`, `not_oauth`).
+Each server has the **sign-in methods** it takes: a static token, an OAuth sign-in, or both. A workspace admin chooses them when registering the server (the register dialog's box for also taking the other method) and changes them under **Sign-in methods** on the server's row. Putting in a token or starting a sign-in with a method the server does not take is refused with `400` (`not_bearer`, `not_oauth`).
 
-The method belongs to **each connection**, not to the server. A connection signs in with one method, and connecting it again with the other deletes the earlier credential. The workspace's connection and an agent's connection sign in with one of the methods the server takes. **A person's own connection signs in with OAuth only;** no one puts in a token of their own. A call goes out with the one credential read for that connection's method, and when the server refuses it with `401` or `403`, it is not sent again with another method or another connection. The console currently connects the workspace's connection.
+The method belongs to **each connection**, not to the server. A connection signs in with one method, and connecting it again with the other deletes the earlier credential. All three connections (the workspace's, an agent's and a person's own) sign in with one of the methods the server takes. **Only that person connects, changes and disconnects their own connection.** When it is a token, an admin can neither read nor put in its value; deleting the server or taking the token method out of what it takes only removes it. A call goes out with the one credential read for that connection's method, and when the server refuses it with `401` or `403`, it is not sent again with another method or another connection. The console currently connects the workspace's connection.
 
 Taking a method out disconnects every connection made with it, whoever's it is. When some would be disconnected, the request is first refused with `400` (`details.reason_code` is `connections_would_disconnect`, `details.connections` the number) and saves only when sent again with `acknowledge_disconnects: true`. The screen shows the number and asks you to press **Disconnect and save** once more. Each change leaves a `set_workspace_mcp_accepted_auth_kinds` receipt.
+
+### Connection levels [#workspace-mcp-connection-layers]
+
+Each server has its **connection levels**: whose connections it may have. They are one or more of workspace, agent and personal. A server nobody has set takes all three, whichever sign-in methods it takes. A workspace admin changes them under **Connection levels** on the server's row (`PUT /v1/workspace/mcp-servers/{id}/connection-layers`).
+
+Turning a level off disconnects the connections at that level and deletes their stored secrets. Connections at the other levels stay. When some would be disconnected, the number is confirmed first, as with sign-in methods (`acknowledge_disconnects: true`). Each change leaves a `set_workspace_mcp_connection_layers` receipt.
+
+On a server with the workspace level off, putting in a token or starting the workspace's sign-in is refused with `400` (`layer_off`). Registering through the API with `workspace` left out of `connection_layers` needs no token. This version cannot connect an agent's or a person's own connection, so no tools are read from a server with the workspace level off.
 
 ### Personal account MCP review switch
 
@@ -303,7 +290,7 @@ The workspace setting **Personal account MCP review** (**Review every result fro
 
 This version **only stores** the value. Applying it to results comes in a later PR, and until that lands nothing about how results are posted changes.
 
-The API is `POST /v1/workspaces/{id}/personal-mcp-review` with the body `{ "personal_mcp_review_all": true }`. It needs a signed-in admin; API keys are refused. The response carries the saved value and a `receipt_id`, and every change leaves a `set_personal_mcp_review_all` receipt naming who made it. Read the current value from `workspace.settings.personal_mcp_review_all` in `GET /v1/auth/me`.
+It is a console screen only and cannot be changed with API keys or scripts. Every change leaves a `set_personal_mcp_review_all` receipt naming who made it. Read the current value from `workspace.settings.personal_mcp_review_all` in `GET /v1/auth/me`.
 
 ### Built-in `werft` MCP server
 
@@ -313,7 +300,7 @@ Every task session also carries the built-in `werft` server (`werft://docs/…`)
 
 Choose one of two actions depending on whether an active turn must stop immediately:
 
-1. **Block new inputs, pending approvals, and automatic continuations**: An agent administrator adds the tool to a caller limit (`PUT /v1/agents/{id}/caller-limits`). Covered callers get `403 FORBIDDEN` (`reason_code: caller_limited`) on new sessions and inputs, and existing "Allow for session" or parked-turn approvals are refused without re-prompting. Platform follow-up turns (parked-turn continuations, post-push-approval turns, recovery `start_fresh` replays) are not created: parked requests close as `cancelled`, receipts end `failed` with `FORBIDDEN` and are audited, and timer-paused sessions stay paused until manually resumed or closed. Widening a limit applies to new sessions at once and to sessions already started from their next turn.
+1. **Block new inputs, pending approvals, and automatic continuations**: An agent administrator or a workspace admin adds the tool to the caller limit. The screen for reading and changing caller limits is not ready yet; until then, as an exception, call `GET /v1/agents/{id}/caller-limits` and `PUT /v1/agents/{id}/caller-limits` from a sign-in session. Covered callers get `403 FORBIDDEN` (`reason_code: caller_limited`) on new sessions and inputs, and existing "Allow for session" or parked-turn approvals are refused without re-prompting. Platform follow-up turns (parked-turn continuations, post-push-approval turns, recovery `start_fresh` replays) are not created: parked requests close as `cancelled`, receipts end `failed` with `FORBIDDEN` and are audited, and timer-paused sessions stay paused until manually resumed or closed. Widening a limit applies to new sessions at once and to sessions already started from their next turn.
 2. **Stop unasked calls in a running turn immediately**: Caller limits do not stop calls already allowed in an in-flight turn (sessions keep their start-time limit). Close the session with **Terminate session** (`POST /v1/sessions/{id}/terminate`).
 
 ## Next steps

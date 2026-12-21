@@ -626,6 +626,15 @@ const agent = createRoute({
   component: AgentDetailScreen,
 });
 
+const agentRoutine = createRoute({
+  getParentRoute: () => authed,
+  path: "/agents/$id/routines/$routineId",
+  component: lazyRouteComponent(
+    () => import("./routes/agent-detail/routine-detail.tsx"),
+    "RoutineDetailScreen",
+  ),
+});
+
 const routeTree = root.addChildren([
   login,
   bootstrap,
@@ -640,6 +649,7 @@ const routeTree = root.addChildren([
     agents,
     newAgent,
     agent,
+    agentRoutine,
     sessions,
     session,
     mySessions,

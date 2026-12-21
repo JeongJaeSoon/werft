@@ -14,6 +14,8 @@ export type ErrorContext = {
   scopeCheckedBy: "api" | "service";
   // "public": no credential; "session": a cookie session only.
   auth: "public" | "session" | "any";
+  // A cookie-only route that no console screen calls yet.
+  screenPending: boolean;
   // "always": every caller sends the CSRF header (login). "cookie": only a
   // cookie-authenticated caller does (every cookie mutation).
   csrf: "always" | "cookie" | "none";
@@ -55,11 +57,11 @@ What a credential holds:
 ## Starting a session with an API key
 
 1. Issue an agent key for the agent with \`sessions:write\` and \`sessions:read\`: in the console's API keys screen, or \`POST /v1/api-keys\` with \`kind: "agent"\` and its \`agent_id\`. A workspace admin or that agent's admin may.
-2. \`GET /v1/agents\` with that key answers its agent alone. Its \`active_release_id\` is the release to start on; null until the agent is activated.
-3. \`POST /v1/sessions\` with an \`Idempotency-Key\` and \`{"agent_release_id": "<active_release_id>", "message": "..."}\`. The release supplies the connection, the model and the repository.
+2. \`GET /v1/usable-agents\` with that key lists its agent alone, once the key could start a session on it.
+3. \`POST /v1/sessions\` with an \`Idempotency-Key\` and \`{"agent_id": "<id>", "message": "..."}\`. The agent's settings supply the connection, the model and the repository.
 4. \`GET /v1/sessions/{id}\` follows it.
 
-A personal key with \`sessions:write\` may start sessions on any agent's release too, but lists no agents: read \`active_release_id\` from \`GET /v1/agents\` signed in to the console as an admin.
+A personal key with \`sessions:write\` starts sessions too: \`GET /v1/usable-agents\` lists the agents its creator may start.
 
 ## Idempotency
 
@@ -334,11 +336,14 @@ export function accessNote(
   context: ErrorContext,
   method: "get" | "post" | "put" | "patch" | "delete",
 ): string {
+  const cookieOnly = context.screenPending
+    ? "console screen in preparation; until then call it from the sign-in session of a person with the admin right it needs (an exception); not for external callers"
+    : "console only (cookie session); not for external callers";
   const who =
     context.auth === "session"
       ? context.scope
-        ? `**Auth:** cookie session only; scope \`${context.scope}\`.`
-        : "**Auth:** cookie session only; no scope."
+        ? `**Auth:** ${cookieOnly}; scope \`${context.scope}\`.`
+        : `**Auth:** ${cookieOnly}; no scope.`
       : context.scope
         ? `**Scope:** \`${context.scope}\` (API key or cookie session).`
         : "**Auth:** public; no credential.";

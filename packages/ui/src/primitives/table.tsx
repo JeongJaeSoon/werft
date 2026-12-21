@@ -563,7 +563,7 @@ export function TableHead({
       data-ratio={ratio}
       className={cn(
         CELL,
-        "h-[var(--werft-row-head-min-height)] text-left font-normal text-caption text-subtle-foreground",
+        "h-[var(--werft-row-head-min-height)] text-left font-normal text-caption text-subtle-foreground leading-5",
         CELL_VARIANT[variant],
         className,
       )}
@@ -599,7 +599,7 @@ export function TableCell({
       data-keep={keepOnPhone || undefined}
       className={cn(
         CELL,
-        "h-[var(--werft-row-min-height)] text-left group-data-[framed]/frame:[tr:last-child>&]:border-b-0",
+        "h-[var(--werft-row-min-height)] text-left leading-5 group-data-[framed]/frame:[tr:last-child>&]:border-b-0",
         CELL_VARIANT[variant],
         "max-md:group-data-[stack]/table:hidden max-md:group-data-[stack]/table:h-auto max-md:group-data-[stack]/table:border-0 max-md:group-data-[stack]/table:p-0",
         "max-md:group-data-[stack]/table:first:block max-md:group-data-[stack]/table:first:min-w-0 max-md:group-data-[stack]/table:first:max-w-none max-md:group-data-[stack]/table:first:flex-1",

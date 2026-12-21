@@ -49,6 +49,15 @@ function demoRoutes() {
   );
 }
 
+/** Resolves once the app has made no new call for four turns of 25 ms. */
+async function untilQuiet(calls: readonly unknown[]) {
+  for (let quiet = 0, seen = -1; quiet < 4; ) {
+    await new Promise((settle) => setTimeout(settle, 25));
+    quiet = calls.length === seen ? quiet + 1 : 0;
+    seen = calls.length;
+  }
+}
+
 describe("데모 픽스처", () => {
   test("데모 관리자는 모든 세션을 보는 권한이 있어 세션 관리 표에 종료 단추가 선다", () => {
     const me = answer<{ permissions: string[] }>("/v1/auth/me");
@@ -168,7 +177,8 @@ describe("데모 픽스처", () => {
     ]) {
       cleanup();
       const { api } = renderAt(path, routes);
-      await new Promise((settle) => setTimeout(settle, 1500));
+      await screen.findByRole("heading", { level: 1 });
+      await untilQuiet(api.calls);
       for (const call of api.calls)
         if (call.method === "GET" && !recorded.has(call.path))
           missing.push(`${path}: ${call.path}`);
@@ -178,7 +188,7 @@ describe("데모 픽스처", () => {
     const table = await screen.findByRole("table", { name: "에이전트별" });
     for (const name of ["문의 분류", "배포 지기", "리뷰 도우미", "문서 지기"])
       expect(within(table).getByText(name)).toBeDefined();
-  }, 60_000);
+  });
 
   // The inbox clock starts just before the fetch's, so a request recorded
   // exactly N minutes old would read N-1: the recording sits 30 s further back.
@@ -203,6 +213,45 @@ describe("데모 픽스처", () => {
     const tabs = await screen.findByRole("navigation", { name: "구성원 보기" });
     expect(within(tabs).getByRole("link", { name: "구성원" })).toBeDefined();
     expect(within(tabs).getByRole("link", { name: "팀" })).toBeDefined();
+  });
+
+  test("수신함에서 처음 고른 요청의 상세 칸에 대화 맥락 두 줄과 세션 링크가 보인다", async () => {
+    const { api } = renderAt("/inbox", demoRoutes());
+    const context = await screen.findByRole(
+      "region",
+      { name: "대화 맥락" },
+      { timeout: 10000 },
+    );
+    await untilQuiet(api.calls);
+    expect(
+      within(context).getByText("온보딩 문서에서 낡은 것 정리해 줘."),
+    ).toBeDefined();
+    expect(
+      within(context).getByText(
+        "1년 넘게 손대지 않은 문서가 넷입니다. 셋은 새 문서와 내용이 겹쳐 합쳤습니다. 하나가 남았습니다.",
+      ),
+    ).toBeDefined();
+    expect(within(context).getAllByRole("listitem").length).toBe(2);
+    expect(screen.getByRole("link", { name: /세션에서 보기/ })).toBeDefined();
+  });
+
+  test("설정 > 로그인은 녹화한 최대 수명으로 그려지고 불러오지 못했다는 안내가 없다", async () => {
+    const routes = demoRoutes();
+    const { api } = renderAt("/settings/workspace/login", routes);
+    await screen.findByText("로그인·API 키 최대 수명", {}, { timeout: 10000 });
+    await untilQuiet(api.calls);
+    expect(
+      screen.queryByText("불러오지 못했습니다", { exact: false }),
+    ).toBeNull();
+    expect(screen.getAllByText("90일").length).toBe(2);
+    expect(screen.getAllByText("365일").length).toBe(2);
+    expect(screen.getAllByText("제한 없음").length).toBeGreaterThan(0);
+    expect(
+      api.calls
+        .filter((call) => call.method === "GET")
+        .map((call) => call.path)
+        .filter((path) => path.startsWith("/v1/credential-lifetimes")),
+    ).toContain("/v1/credential-lifetimes/existing-keys");
   });
 
   test("설정 사이드바에 시안처럼 오래된 세션 정리 줄이 보인다", async () => {

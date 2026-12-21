@@ -9,7 +9,6 @@ import {
   maskSecrets,
   nfkc,
 } from "../text-checks.ts";
-import { MEMORY_VARIABLE_MIN_LENGTH } from "./limits.ts";
 
 export type MemoryFileVerdict =
   | { kind: "clean" }
@@ -26,14 +25,13 @@ const NUL = String.fromCharCode(0);
 /**
  * What one file a session wrote to its agent's memory folder earns, checked
  * in this order: its path (hidden or control characters refuse it too), a NUL
- * in its body, its size, a secret's shape, one of the session's plain
- * variable values, then instruction patterns and hidden text, which hold the
- * revision back rather than refuse it. A check that throws refuses.
+ * in its body, its size, a secret's shape, then instruction patterns and
+ * hidden text, which hold the revision back rather than refuse it. A check
+ * that throws refuses.
  */
 export function checkMemoryFile(input: {
   path: string;
   body: string;
-  variableValues: readonly string[];
 }): MemoryFileVerdict {
   try {
     if (
@@ -51,14 +49,6 @@ export function checkMemoryFile(input: {
     }
     if (maskSecrets(input.body) !== input.body) {
       return { kind: "refused", reason: "secret" };
-    }
-    for (const value of input.variableValues) {
-      if (
-        value.length >= MEMORY_VARIABLE_MIN_LENGTH &&
-        input.body.includes(value)
-      ) {
-        return { kind: "refused", reason: "variable_value" };
-      }
     }
     const findings = instructionFindings(input.body);
     return findings.length > 0

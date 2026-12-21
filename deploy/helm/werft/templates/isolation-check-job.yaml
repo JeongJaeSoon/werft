@@ -53,6 +53,7 @@ spec:
     metadata:
       labels:
         {{- include "ap.labels" (dict "root" . "component" "worker") | nindent 8 }}
+        {{- include "ap.meshExcludedLabels" . | nindent 8 }}
         werft.installation: {{ $installation | quote }}
     spec:
       restartPolicy: Never
@@ -111,6 +112,9 @@ spec:
             - name: CLOSED
               value: {{ join " " $check.closed | quote }}
             {{- end }}
+            # RFC 5737 TEST-NET-1: no network answers at this address.
+            - name: CONTROL
+              value: "192.0.2.1:9"
             - name: RESOLV_CONF
               value: /etc/resolv.conf
           args:
@@ -175,6 +179,11 @@ spec:
               done
               echo "ok       egress proxy ${PROXY} answers (allowed)"
               sleep 5
+              # Where nothing answers, an open connection was taken inside the Pod.
+              if [ -n "${CONTROL:-}" ] && tcp "${CONTROL%:*}" "${CONTROL##*:}"; then
+                echo "UNPROVEN ${CONTROL}, where nothing answers, took a connection: something in this Pod accepts every connection (a service mesh sidecar or ztunnel), so a reached address shows nothing"
+                verdict unproven ""
+              fi
               reached=""
               untried=""
               probe() {

@@ -17,6 +17,7 @@ import {
   workspaces,
 } from "../schema.ts";
 import { expression, sourcesColumn } from "../sessions/index.ts";
+import { slackSessionThreadNotices } from "../surface/model-cut-notices.ts";
 import { createPostgresSlackOutboxStore } from "../surface/slack-outbox.ts";
 import {
   createPostgresSlackSourceMarkStore,
@@ -143,7 +144,9 @@ describe("turn sources", () => {
       [pushRequestId, sessionId],
     );
     await client.query("SET session_replication_role = origin");
-    expect(await queuePushFollowUps(db, { session })).toBe(1);
+    expect(
+      await queuePushFollowUps(db, slackSessionThreadNotices, { session }),
+    ).toBe(1);
     expect((await sourcesOf(sessionId))[1]).toEqual({
       direct: [],
       inherited: [place(A)],

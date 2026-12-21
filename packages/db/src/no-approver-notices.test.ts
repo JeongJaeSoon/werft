@@ -12,7 +12,10 @@ import { testCaller } from "@werft-ai/testkit/callers";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { and, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
-import { createPostgresPendingRequests } from "./index.ts";
+import {
+  createPostgresPendingRequests,
+  createPostgresWorkerPendingStore,
+} from "./index.ts";
 import type { Database } from "./queries.ts";
 import * as schema from "./schema.ts";
 import {
@@ -29,7 +32,7 @@ import {
   workspaces,
 } from "./schema.ts";
 import { noteNoApprover } from "./sessions/no-approver-notices.ts";
-import { createPostgresWorkerPendingStore } from "./sessions/pending-control.ts";
+import { slackSessionThreadNotices } from "./surface/model-cut-notices.ts";
 import { fixtureAgent } from "./testing/fixture-agent.ts";
 import { testWorkerGateway } from "./testing/gateway.ts";
 import { claimedSession } from "./testing/sessions.ts";
@@ -360,7 +363,7 @@ describe("noteNoApprover in a session's Slack thread", () => {
     }
     const note = (requestId: string, place: "private_channel" | "scheduled") =>
       db.transaction((tx) =>
-        noteNoApprover(tx, {
+        noteNoApprover(tx, slackSessionThreadNotices, {
           sessionId,
           attemptId: "att_1",
           turnRowId: 1,

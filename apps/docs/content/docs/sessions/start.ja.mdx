@@ -233,9 +233,9 @@ curl -sS "$API/v1/sessions/$SID" -H "Authorization: Bearer $KEY" | jq -c .reposi
 | `agent_id` | 特定エージェントのセッションのみ抽出 |
 | `last_turn_cut_off` | `status=idle` と併用し、lease 喪失で中断したセッション（`true`）と通常待機（`false`）を分離 |
 
-`GET /v1/sessions/counts`（HTTP API 専用。ログイン Cookie `$WERFT_COOKIE` で呼び、API キーは `403` `web_session_required` で拒否される。Cookie は[エージェントを作る](/agents/create)と同じようにログインして受け取る）は状態別件数・`total`・`idle` のうち最終ターンが lease 喪失で中断した `cut_off` 件数を返す。コンソールのセッション一覧の **すべて**・**入力待ち**・**中断**・**停止**・**失敗** タブは、件数が 1,000 を超えると `1,000+` と表示される。各項目には `agent`（エージェント・リリース情報）、`created_by`（引き継ぎ後も不変）、`channel`（`web`・`api`・`slack`）、Slack 起点時の `slack_permalink` が含まれる。`repository` は作成時点の `id`・`full_name`・clone した `branch` のスナップショットであり、リポジトリ URL 自体は返さない。
+`GET /v1/sessions/counts`（HTTP API 専用。ログイン Cookie `$WERFT_COOKIE` で呼び、API キーは `403` `web_session_required` で拒否される。Cookie の受け取り方は [API ガイド](/reference/api-guide#before-you-start)の「始める前に」）は状態別件数・`total`・`idle` のうち最終ターンが lease 喪失で中断した `cut_off` 件数を返す。コンソールのセッション一覧の **すべて**・**入力待ち**・**中断**・**停止**・**失敗** タブは、件数が 1,000 を超えると `1,000+` と表示される。各項目には `agent`（エージェント・リリース情報）、`created_by`（引き継ぎ後も不変）、`channel`（`web`・`api`・`slack`）、Slack 起点時の `slack_permalink` と `slack_channel`（開始チャンネルの `name`・`is_private`。[非公開チャンネル名が見える範囲](/integrations/slack)）が含まれる。`repository` は作成時点の `id`・`full_name`・clone した `branch` のスナップショットであり、リポジトリ URL 自体は返さない。
 
-管理側の **セッション管理** 画面（`/sessions`）は、この一覧を表で表示する。列は タイトル・エージェント・状態・依頼者・開始元・ID・開始・所要時間・費用 の順で、状態は点と文字（回答待ちは経過時間、休止中のセッションは「要復旧」などの補足付き）で示す。開始元は `channel` の種類（Slack・Webコンソール・API）だけを表示する。所要時間は終わったターンの合計なので、進行中のセッションは「進行中」と表示する。表の下の行には、このページのセッション数とこのページの費用合計を表示する。すべてのセッションを一覧できる管理者には、開いているセッションの行末にグレーの **管理者による終了** アイコンボタンが表示される（[管理者による終了](/sessions/lifecycle)）。幅の狭い画面（スマートフォン）では、行ごとにタイトルの下に「状態 · エージェント · 依頼者」の 1 行だけを表示し、終了ボタンと費用合計は横に残る。
+管理側の **セッション管理** 画面（`/sessions`）は、この一覧を表で表示する。列は タイトル・エージェント・状態・依頼者・開始元・ID・開始・所要時間・費用 の順で、状態は点と文字（回答待ちは経過時間、休止中のセッションは「要復旧」などの補足付き）で示す。開始元は `channel` の種類（Slack・Webコンソール・API）だけを表示する。所要時間は終わったターンの合計なので、終わっていないセッションは「未完了」と表示する。表の下の行には、このページのセッション数とこのページの費用合計を表示する。すべてのセッションを一覧できる管理者には、開いているセッションの行末にグレーの **管理者による終了** アイコンボタンが表示される（[管理者による終了](/sessions/lifecycle)）。幅の狭い画面（スマートフォン）では、行ごとにタイトルの下に「状態 · エージェント · 依頼者」の 1 行だけを表示し、終了ボタンと費用合計は横に残る。
 
 別のセッションのチェックポイントから分岐したセッションでは、詳細の `forked_from` が分岐元のセッションとそのチェックポイントの `revision` を、`forks` がここから分岐したセッションを新しい順に最大 20 件返す（呼び出し元が閲覧できないセッションは名前とリンクを隠すか、一覧から除く）。Webコンソールでは、タイトル下の行（「… から分岐 · チェックポイント #n · ここから分岐したセッション n件」）と **詳細** タブの **分岐元**・**ここから分岐したセッション** のまとまりで相互に行き来できる。
 
@@ -243,35 +243,7 @@ curl -sS "$API/v1/sessions/$SID" -H "Authorization: Bearer $KEY" | jq -c .reposi
 
 ## 共有範囲 [#공유-범위]
 
-セッションを閲覧できる呼び出し元（`sessions:read`）は共有範囲を取得できる。共有範囲の変更（`POST /v1/sessions/{id}/share`）は Web ログイン専用である（[`setSessionShare`](/reference/http-api/sessions/setSessionShare)）。
-
-<Tabs groupId="client" persist items={["SDK", "HTTP API"]}>
-<Tab>
-
-```ts
-const share = await werft.sessions.share(sessionId);
-console.log(share.scope, share.revision);
-```
-
-```text
-workspace 0
-```
-
-</Tab>
-<Tab>
-
-```bash
-curl -sS "$API/v1/sessions/$SID/share" -H "Authorization: Bearer $KEY" | jq -c '{scope, revision}'
-```
-
-```text
-{"scope":"workspace","revision":0}
-```
-
-リファレンス: [`GET /v1/sessions/{id}/share`](/reference/http-api/sessions/getSessionShare)
-
-</Tab>
-</Tabs>
+セッションを閲覧できるログイン済みのユーザーは共有範囲を取得できる（[`getSessionShare`](/reference/http-api/sessions/getSessionShare)）。取得と変更（[`setSessionShare`](/reference/http-api/sessions/setSessionShare)）はどちらも Web ログイン専用で、API キーで呼び出すと `403 FORBIDDEN`（`reason_code: web_session_required`）になる。
 
 | `scope` の値 | 閲覧できる対象 |
 | --- | --- |
@@ -292,7 +264,7 @@ Webコンソールでは、人が始めたセッションの作成者にだけ�
 
 非公開 Slack チャンネルで始まったセッションは `private_channel` になる（`private` に狭めた場合でもチャンネルメンバー確認が先に適用される）。チャンネルを抜けると作成者やワークスペースの管理者でも閲覧できなくなる（ワークスペースの管理者は理由付きの[監査読み取り](/reference/http-api/admin/auditReadSession)のみ可能）。個人・エージェント API キーでは一覧および `/v1/sessions/{id}` 配下の全経路が `404` になり、`POST /v1/sessions/{id}/share` による変更は `409 REVISION_CONFLICT`（`reason_code: private_channel_session`）で拒否される。
 
-非公開チャンネルセッションでターン依頼者が退出すると、権限・質問カードに退出表示が付き `session.approve` を持つ現在チャンネルメンバーが代理応答できる（このときの「このセッション中は許可」は応答したメンバーにのみ紐付く）。報告や通知はすべてそのチャンネルのスレッドにのみ投稿され、DM には送られない。チャンネルを公開へ変更すると、`private` にしていないセッションはワークスペース全体から閲覧できる。
+非公開チャンネルセッションでターン依頼者が退出すると、権限・質問カードに退出表示が付き `session.approve` を持つ現在チャンネルメンバーが代理応答できる（このときの「このセッション中は許可」は応答したメンバーにのみ紐付く）。報告や通知はすべてそのチャンネルのスレッドにのみ投稿され、DM には送られない。チャンネルを公開へ変更すると、`private` にしていないセッションはワークスペース全体から閲覧できる。Slack の切り替え通知を見逃した場合は、そのチャンネルでエージェントを新しくメンションしたときに Slack へチャンネル種別を再確認し、接続とセッションを合わせる。非公開になったチャンネルのメンションには承認待ちの案内が返り、公開になったチャンネルのメンションは通常どおり処理される。
 
 ## タイトル
 

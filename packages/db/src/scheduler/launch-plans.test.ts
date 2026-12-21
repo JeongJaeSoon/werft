@@ -522,6 +522,51 @@ describe("the plan a launch is reserved from", () => {
   });
 });
 
+describe("the line a pass reads", () => {
+  const waitingIds = async (limit = 10) =>
+    (await store.inspectDemand({ limit })).waiting.map((w) => `${w.sessionId}`);
+
+  test("only a session whose plan launches is in the line: one with no plan or a hold takes no place", async () => {
+    const none = await waiting("standard", new Date("2026-12-20T00:01:00Z"));
+    const held = await waiting("highest", new Date("2026-12-20T00:02:00Z"));
+    const planned = await waiting("standard", new Date("2026-12-20T00:03:00Z"));
+    await store.recordLaunchPlan(hold(held));
+    await store.recordLaunchPlan(plan(planned, { agentLevel: "standard" }));
+    expect(await waitingIds()).toEqual([planned.sessionId]);
+    expect(none.sessionId).not.toBe(planned.sessionId);
+  });
+
+  test("the sessions behind a hold are read within the limit", async () => {
+    const held = await waiting("highest", new Date("2026-12-20T00:01:00Z"));
+    const behind = await waiting("standard", new Date("2026-12-20T00:02:00Z"));
+    await store.recordLaunchPlan(hold(held));
+    await store.recordLaunchPlan(plan(behind, { agentLevel: "standard" }));
+    expect(await waitingIds(1)).toEqual([behind.sessionId]);
+  });
+
+  test("a held session is in the line once a plan that launches replaces its hold, and not once that plan is used", async () => {
+    const who = await waiting("highest");
+    await store.recordLaunchPlan(hold(who));
+    expect(await waitingIds()).toEqual([]);
+    await store.recordLaunchPlan(
+      plan(who, {
+        agentLevel: "highest",
+        level: "highest",
+        runtime: "highest",
+      }),
+    );
+    expect(await waitingIds()).toEqual([who.sessionId]);
+    await reserve(who.sessionId, { launchPlan: { installed: BOTH } });
+    expect(await waitingIds()).toEqual([]);
+  });
+
+  test("a session with no plan or a hold adds nothing to its owner's share", async () => {
+    await waiting("standard");
+    await store.recordLaunchPlan(hold(await waiting("highest")));
+    expect((await store.inspectDemand({ limit: 10 })).owners).toEqual([]);
+  });
+});
+
 describe("reading the plans of a session", () => {
   test("the open plan says launch or hold, and a plan used or replaced is neither", async () => {
     const launches = await waiting("standard");

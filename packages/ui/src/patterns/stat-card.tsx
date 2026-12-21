@@ -1,6 +1,7 @@
 import type { ComponentProps, JSX, ReactNode } from "react";
 
 import { cn } from "../foundations/cn.ts";
+import { Card } from "../primitives/card.tsx";
 import { StatValue } from "../primitives/stat-value.tsx";
 
 export type StatCardProps = Omit<ComponentProps<"div">, "children"> & {
@@ -32,20 +33,22 @@ export function StatCard({
   ...props
 }: StatCardProps): JSX.Element {
   return (
-    <div
+    <Card
       data-slot="stat-card"
       className={cn(
-        "flex min-w-0 flex-col gap-1 rounded-card bg-(color:--werft-color-surface-sunken) p-4 max-md:p-3",
+        "min-w-0 gap-1 border-0 bg-surface-sunken py-4 max-md:py-3",
         className,
       )}
       {...props}
     >
-      <div className="flex items-center gap-2 text-caption text-muted-foreground leading-4">
+      <div className="flex items-center gap-2 whitespace-nowrap px-4 text-caption leading-4 text-muted-foreground max-md:px-3">
         {label}
         {badge}
       </div>
-      <div>
-        <StatValue className={cn(muted && "text-subtle-foreground")}>
+      <div className="whitespace-nowrap px-4 max-md:px-3">
+        <StatValue
+          className={cn("max-md:text-title", muted && "text-subtle-foreground")}
+        >
           {value}
         </StatValue>
         {outOf === undefined ? null : (
@@ -57,12 +60,19 @@ export function StatCard({
           </>
         )}
       </div>
-      {chart ? <div data-slot="stat-card-chart">{chart}</div> : null}
+      {chart ? (
+        <div data-slot="stat-card-chart" className="px-4 max-md:px-3">
+          {chart}
+        </div>
+      ) : null}
       {description ? (
-        <div className="truncate text-caption text-subtle-foreground leading-4">
+        <div
+          title={typeof description === "string" ? description : undefined}
+          className="truncate px-4 text-caption text-subtle-foreground leading-4 max-md:px-3"
+        >
           {description}
         </div>
       ) : null}
-    </div>
+    </Card>
   );
 }

@@ -77,6 +77,7 @@ import {
   agentSettingsKo,
 } from "./agent-settings.ts";
 import { agentSkillsEn, agentSkillsJa, agentSkillsKo } from "./agent-skills.ts";
+import { agentUsageEn, agentUsageJa, agentUsageKo } from "./agent-usage.ts";
 import { apiKeysEn, apiKeysJa, apiKeysKo } from "./api-keys.ts";
 import { auditLogEn, auditLogJa, auditLogKo } from "./audit-log.ts";
 import { authEn, authJa, authKo } from "./auth.ts";
@@ -549,6 +550,9 @@ describe("i18n", () => {
       "ja",
       "ワークスペース > 使われていないセッションの整理 画面でオフにします。",
     ],
+    ["ko", "작업 중"],
+    ["en", "Working"],
+    ["ja", "作業中"],
   ] as const)("the old names catch the %s path %p", (locale, old) => {
     const caught = OLD_MENU_NAMES[locale].filter((pattern) =>
       pattern.test(old),
@@ -560,6 +564,24 @@ describe("i18n", () => {
     const sentence = "Workspace > Packages lists every bun workspace member.";
     expect(
       OLD_MENU_NAMES.en.filter((pattern) => pattern.test(sentence)),
+    ).toEqual([]);
+  });
+
+  // The old running name is a bare word, so each lookahead exception and each
+  // word boundary has a sentence that must pass and a name that must not.
+  test.each([
+    ["ko", "작업 중 답글의 판단 기다림"],
+    ["en", "Working through earlier requests."],
+    ["en", "Working tree changed"],
+    ["en", "Working on it"],
+    ["en", "isWorking"],
+    ["en", "WorkingDir"],
+    ["ja", "作業中のターンが途切れました。"],
+    ["ja", "作業中の返信の判定待ち"],
+    ["ja", "作業中のスレッドへの返信"],
+  ] as const)("the old names skip the %s sentence %p", (locale, text) => {
+    expect(
+      OLD_MENU_NAMES[locale].filter((pattern) => pattern.test(text)),
     ).toEqual([]);
   });
 
@@ -724,6 +746,7 @@ describe("i18n", () => {
         agentOverviewKo,
         agentAdminsKo,
         agentBudgetKo,
+        agentUsageKo,
         modelsKo,
         sessionsKo,
         sessionListKo,
@@ -789,6 +812,7 @@ describe("i18n", () => {
         agentOverviewJa,
         agentAdminsJa,
         agentBudgetJa,
+        agentUsageJa,
         modelsJa,
         sessionsJa,
         sessionListJa,
@@ -854,6 +878,7 @@ describe("i18n", () => {
         agentOverviewEn,
         agentAdminsEn,
         agentBudgetEn,
+        agentUsageEn,
         modelsEn,
         sessionsEn,
         sessionListEn,

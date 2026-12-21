@@ -26,7 +26,7 @@ export const sessionsKo = {
   "sessions.none": "—",
 
   "sessions.status.queued": "대기 중",
-  "sessions.status.running": "작업 중",
+  "sessions.status.running": "진행 중",
   "sessions.status.needs_input": "답변 대기",
   "sessions.status.idle": "쉬는 중",
   "sessions.status.failed": "실패",
@@ -135,8 +135,6 @@ export const sessionsKo = {
   "session.blocked.needsDecision": "관리자의 복구 결정을 기다립니다.",
   "session.blocked.transcriptLimit":
     "대화 기록이 한도를 넘어 새 턴을 받지 않습니다.",
-  "session.blocked.variableRefused":
-    "에이전트가 쓰는 변수를 받을 수 없어 실행할 수 없습니다.",
   "session.blocked.sourceDeleted":
     "원본 Slack 메시지가 지워져 세션이 멈췄습니다.",
   "session.checkpointHeld.tooLarge":
@@ -297,7 +295,7 @@ export const sessionsKo = {
   "session.composer.hintParked":
     "Enter로 보내고 Shift+Enter로 줄을 바꿉니다. 세션이 답을 기다리며 일시 정지했습니다. 요청에 답하면 그 답을 먼저 반영한 뒤 이 메시지를 처리합니다.",
   "session.composer.queued": "기다리는 메시지",
-  "session.composer.inactive": "진행 중인 세션만 메시지를 받습니다.",
+  "session.composer.inactive": "끝나지 않은 세션만 메시지를 받습니다.",
   "session.composer.adminStopped":
     "관리자가 종료한 세션이라 재개할 수 없습니다. 이어서 하려면 이 에이전트로 새 세션을 여세요.",
   "session.composer.sent": "메시지를 보냈습니다.",
@@ -482,7 +480,7 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
   "sessions.none": "—",
 
   "sessions.status.queued": "Queued",
-  "sessions.status.running": "Working",
+  "sessions.status.running": "In progress",
   "sessions.status.needs_input": "Waiting for an answer",
   "sessions.status.idle": "Idle",
   "sessions.status.failed": "Failed",
@@ -598,8 +596,6 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
     "It waits for an administrator's recovery decision.",
   "session.blocked.transcriptLimit":
     "The conversation record is over its limit, so no new turn is taken.",
-  "session.blocked.variableRefused":
-    "A variable the agent uses cannot be given to it, so it cannot run.",
   "session.blocked.sourceDeleted":
     "The Slack message it came from was deleted, so the session stopped.",
   "session.checkpointHeld.tooLarge":
@@ -952,7 +948,7 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
   "sessions.none": "—",
 
   "sessions.status.queued": "待機中",
-  "sessions.status.running": "作業中",
+  "sessions.status.running": "進行中",
   "sessions.status.needs_input": "回答待ち",
   "sessions.status.idle": "入力待ち",
   "sessions.status.failed": "失敗",
@@ -1065,8 +1061,6 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
   "session.blocked.needsDecision": "管理者の復旧の判断を待っています。",
   "session.blocked.transcriptLimit":
     "会話記録が上限を超えたため、新しいターンを受け付けません。",
-  "session.blocked.variableRefused":
-    "エージェントが使う変数を渡せないため、実行できません。",
   "session.blocked.sourceDeleted":
     "元の Slack メッセージが削除されたため、セッションは停止しました。",
   "session.checkpointHeld.tooLarge":
@@ -1232,7 +1226,7 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
     "Enterで送信、Shift+Enterで改行します。セッションは回答を待ったまま一時停止しています。リクエストに答えると、その回答を先に反映してから、このメッセージを実行します。",
   "session.composer.queued": "待機中のメッセージ",
   "session.composer.inactive":
-    "メッセージを受け付けるのは進行中のセッションのみです。",
+    "メッセージを受け付けるのは未完了のセッションのみです。",
   "session.composer.adminStopped":
     "管理者が終了したセッションのため、再開できません。続けるには、このエージェントで新しいセッションを開いてください。",
   "session.composer.sent": "メッセージを送信しました。",

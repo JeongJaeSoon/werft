@@ -85,6 +85,26 @@ const UNDOCUMENTED_OPERATIONS = new Set<ApiOperationId>([
 
 const ROUTES: readonly RouteDeclaration[] = API_ROUTE_DECLARATIONS;
 
+// Cookie-only operations no console screen calls yet.
+const SCREEN_PENDING_AUTH =
+  "console screen in preparation; until then call it from the sign-in session of a person with the admin right it needs (an exception); not for external callers";
+const SCREEN_PENDING_OPERATIONS = [
+  "get /v1/admin/sessions",
+  "get /v1/agents/{id}/caller-limits",
+  "post /v1/admin/sessions/{id}/execution-restore",
+  "post /v1/admin/sessions/{id}/execution-revocation",
+  "post /v1/admin/sessions/{id}/recovery-decisions",
+  "post /v1/installation/settings/repositories/{id}/credential",
+  "post /v1/sessions/{id}/audit-read",
+  "post /v1/workspaces/{id}/emergency-stop",
+  "post /v1/workspaces/{id}/reenable",
+  "put /v1/agents/{id}/caller-limits",
+  "put /v1/workspace/mcp-servers/{id}/default-install",
+  "put /v1/workspace/skills/{name}/default-install",
+  "put /v1/workspaces/{id}/github-apps/{role}/webhook-secret",
+  "put /v1/workspaces/{id}/slack/apps/{app_id}/secrets/{purpose}",
+];
+
 type Operation = {
   description: string;
   tags?: string[];
@@ -318,7 +338,6 @@ describe("OpenAPI document", () => {
           "GitHub callbacks",
           "Audit log",
           "Achievements",
-          "Variables",
         ],
       },
       { name: "Administration", tags: ["Admin", "Recovery"] },
@@ -673,10 +692,6 @@ describe("OpenAPI document", () => {
         "/v1/agents/{id}/dm/topics/{topic_id}",
         "/v1/agents/{id}/usage",
         "/v1/agents/{id}/caller-limits",
-        "/v1/agents/{id}/variables",
-        "/v1/agents/{id}/variables/{name}",
-        "/v1/workspace/variables",
-        "/v1/workspace/variables/{name}",
         "/v1/workspace/egress-destinations",
         "/v1/workspace/egress-destinations/{id}",
         "/v1/workspace/egress-ca",
@@ -701,6 +716,7 @@ describe("OpenAPI document", () => {
         "/v1/workspace/mcp-servers/{id}/tools/refresh",
         "/v1/workspace/mcp-servers/{id}/default-install",
         "/v1/workspace/mcp-servers/{id}/accepted-auth-kinds",
+        "/v1/workspace/mcp-servers/{id}/connection-layers",
         "/v1/workspace/skill-repositories",
         "/v1/workspace/skill-repositories/{id}",
         "/v1/workspace/skill-repositories/{id}/access",
@@ -715,7 +731,6 @@ describe("OpenAPI document", () => {
         "/v1/workspace/skills/{name}/attachment",
         "/v1/workspace/skills/{name}/default-install",
         "/v1/workspace/skills/{name}/revert",
-        "/v1/workspace/variables/{name}/grants",
         "/v1/agents/{id}/identities",
         "/v1/agents/{id}/identities/{identity_id}",
         "/v1/agents/{id}/managing-team",
@@ -962,8 +977,11 @@ describe("OpenAPI document", () => {
       const scope = rest["x-scope"];
       if (scope && route.auth === "session") {
         // A scope beside `auth: "session"` is the signed-in role's check.
+        const cookieOnly = route.screenPending
+          ? SCREEN_PENDING_AUTH
+          : "console only (cookie session); not for external callers";
         expect(description, route.operationId).toContain(
-          `**Auth:** cookie session only; scope \`${scope}\`.`,
+          `**Auth:** ${cookieOnly}; scope \`${scope}\`.`,
         );
         expect(description, route.operationId).not.toContain(
           "(API key or cookie session)",
@@ -997,8 +1015,25 @@ describe("OpenAPI document", () => {
       }
     }
     expect(operation("post", "/v1/auth/logout").description).toContain(
-      "**Auth:** cookie session only",
+      "**Auth:** console only (cookie session); not for external callers",
     );
+    expect(
+      ROUTES.filter((r) => r.screenPending)
+        .map((r) => `${r.method} ${r.path}`)
+        .sort(),
+    ).toEqual([...SCREEN_PENDING_OPERATIONS].sort());
+    expect(
+      operations()
+        .filter(([, op]) => op.description.includes("screen in preparation"))
+        .map(([key]) => key)
+        .sort(),
+    ).toEqual([...SCREEN_PENDING_OPERATIONS].sort());
+    for (const key of SCREEN_PENDING_OPERATIONS) {
+      const [method, path] = key.split(" ") as [string, string];
+      expect(operation(method, path).description, key).toContain(
+        `**Auth:** ${SCREEN_PENDING_AUTH}; `,
+      );
+    }
     expect(
       operation("get", "/v1/sessions/{id}/events").parameters.find(
         (p) => p.name === "Last-Event-ID",
@@ -1084,13 +1119,8 @@ describe("OpenAPI document", () => {
     >;
     const retired = ROUTES.filter((route) => "never" in route.success);
     expect(retired.map((route) => route.operationId).sort()).toEqual([
-      "listAgentVariables",
-      "listWorkspaceVariables",
       "putAgentPullRequestSettings",
-      "putAgentVariable",
       "putGitHubPullRequestSettings",
-      "putWorkspaceVariable",
-      "putWorkspaceVariableGrants",
     ]);
     for (const route of retired) {
       const operation = paths[route.path]?.[route.method];
@@ -1098,23 +1128,6 @@ describe("OpenAPI document", () => {
       const codes = Object.keys(operation?.responses ?? {});
       expect(codes).toContain("410");
       expect(codes.filter((code) => code.startsWith("2"))).toEqual([]);
-    }
-  });
-
-  test("the two variable deletes are still documented with their 200 answer and no 410", () => {
-    const paths = buildOpenApiDocument().paths as Record<
-      string,
-      Record<string, { responses: Record<string, unknown> }>
-    >;
-    for (const path of [
-      "/v1/workspace/variables/{name}",
-      "/v1/agents/{id}/variables/{name}",
-    ]) {
-      const codes = Object.keys(paths[path]?.delete?.responses ?? {});
-      expect(codes).toContain("200");
-      expect(codes).toContain("412");
-      expect(codes).toContain("428");
-      expect(codes).not.toContain("410");
     }
   });
 

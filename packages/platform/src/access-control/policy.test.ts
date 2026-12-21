@@ -1800,8 +1800,7 @@ describe("callers that turned a failed check into less, when the store cannot be
     const error = await services({
       usageOfRelease: async () => ({
         agentId: "019a0000-0000-7000-8000-0000000000aa",
-        usage: { allowed: false } as never,
-        inside: false,
+        relation: "outside" as const,
       }),
       authorize: async () => {
         throw undecided();

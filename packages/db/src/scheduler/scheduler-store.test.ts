@@ -36,7 +36,7 @@ import {
   workerLaunches,
 } from "../schema.ts";
 import { SLACK_WAKE_CHANNEL } from "../slack-wake.ts";
-import { TEST_QUEUE, waitingIds } from "../testing/launches.ts";
+import { planLaunchFor, TEST_QUEUE, waitingIds } from "../testing/launches.ts";
 
 let client: PGlite;
 let db: PgliteDatabase<typeof schema>;
@@ -66,6 +66,8 @@ async function insertUnassigned(
     ...overrides,
   });
   await db.insert(unassignedSessions).values({ sessionId: id });
+  // Only a session with a plan that launches is in the line.
+  await planLaunchFor(db, id);
   return id;
 }
 
