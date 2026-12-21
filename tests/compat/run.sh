@@ -376,7 +376,7 @@ upgrade_control_host() {
 order="$(bun tests/compat/upgrade-order.ts CHANGELOG.md | grep -E '^(control-host|egress-proxy)$' | tr '\n' ' ')"
 echo "== upgrade order: ${order:-none, so the proxy first}" >&2
 case "$order" in
-  "control-host egress-proxy ") upgrade_proxy; upgrade_control_host ;;
+  "control-host egress-proxy ") upgrade_control_host; upgrade_proxy ;;
   *) upgrade_proxy; upgrade_control_host ;;
 esac
 
