@@ -16,8 +16,8 @@ import { join } from "node:path";
 import { PGlite } from "@electric-sql/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import { migrate } from "../src/migrate.ts";
-import { dumpRows, type ReleaseData } from "../src/testing/release-data.ts";
 import { migrationsThrough } from "../src/testing/migrations-through.ts";
+import { dumpRows, type ReleaseData } from "../src/testing/release-data.ts";
 
 const root = join(import.meta.dir, "..", "..", "..");
 const golden = join(root, "tests/fixtures/golden/db");

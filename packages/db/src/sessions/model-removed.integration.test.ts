@@ -275,174 +275,175 @@ integration("on PostgreSQL", () => {
 });
 
 function modelRemoved() {
-describe("a session whose model left its connection's list", () => {
-  test("starts no next turn: the claim is refused, the stream says which model left which connection, and the session and its message stay", async () => {
-    const sessionId = await queuedSession();
-    expect(await stoppedAtNextTurn(sessionId)).toMatchObject(REFUSED);
-    expect(await state(sessionId)).toEqual({
-      // Not moved to the newer model the connection still lists.
-      model: TEST_MODEL,
-      status: "failed",
-      admission: "active",
-      turns: ["queued"],
-      inLine: false,
-      stops: [STOP],
+  describe("a session whose model left its connection's list", () => {
+    test("starts no next turn: the claim is refused, the stream says which model left which connection, and the session and its message stay", async () => {
+      const sessionId = await queuedSession();
+      expect(await stoppedAtNextTurn(sessionId)).toMatchObject(REFUSED);
+      expect(await state(sessionId)).toEqual({
+        // Not moved to the newer model the connection still lists.
+        model: TEST_MODEL,
+        status: "failed",
+        admission: "active",
+        turns: ["queued"],
+        inLine: false,
+        stops: [STOP],
+      });
     });
-  });
 
-  test("meets the stop again at each message sent while the model is off the list, and keeps them all", async () => {
-    const sessionId = await queuedSession();
-    const { linkId, workspaceId } = await fixtureSessionThread(db, sessionId);
-    await stoppedAtNextTurn(sessionId);
-    await send(sessionId, "second input");
-    expect(await stoppedAtNextTurn(sessionId)).toMatchObject(REFUSED);
-    expect(await state(sessionId)).toMatchObject({
-      model: TEST_MODEL,
-      turns: ["queued", "queued"],
-      inLine: false,
-      stops: [STOP, STOP],
+    test("meets the stop again at each message sent while the model is off the list, and keeps them all", async () => {
+      const sessionId = await queuedSession();
+      const { linkId, workspaceId } = await fixtureSessionThread(db, sessionId);
+      await stoppedAtNextTurn(sessionId);
+      await send(sessionId, "second input");
+      expect(await stoppedAtNextTurn(sessionId)).toMatchObject(REFUSED);
+      expect(await state(sessionId)).toMatchObject({
+        model: TEST_MODEL,
+        turns: ["queued", "queued"],
+        inLine: false,
+        stops: [STOP, STOP],
+      });
+      // Its thread is told once for each message that met the stop, not once.
+      const { turnIds, notices } = await told(sessionId);
+      const key = `model-not-allowed:${workspaceId}:${sessionId}:${linkId}`;
+      expect(notices).toEqual([
+        { kind: "model_notice", dedupeKey: `${key}:${turnIds[0]}` },
+        { kind: "model_notice", dedupeKey: `${key}:${turnIds[1]}` },
+      ]);
     });
-    // Its thread is told once for each message that met the stop, not once.
-    const { turnIds, notices } = await told(sessionId);
-    const key = `model-not-allowed:${workspaceId}:${sessionId}:${linkId}`;
-    expect(notices).toEqual([
-      { kind: "model_notice", dedupeKey: `${key}:${turnIds[0]}` },
-      { kind: "model_notice", dedupeKey: `${key}:${turnIds[1]}` },
-    ]);
-  });
 
-  test("runs again once the model is listed: the next message runs the session from the message that waited", async () => {
-    const sessionId = await queuedSession();
-    await stoppedAtNextTurn(sessionId);
-    await send(sessionId, "second input");
-    const { claimed, worker } = await claim(listed, sessionId);
-    expect(claimed.session_id).toBe(sessionId);
-    expect(claimed.runtime_config.model).toBe(TEST_MODEL);
-    const first = await listed.nextInput(worker.principal, worker.scope);
-    expect(first.input?.message).toBe("first input");
-    await finish(worker, first.input?.turn_id ?? "", sessionId);
-    expect(
-      (await listed.nextInput(worker.principal, worker.scope)).input?.message,
-    ).toBe("second input");
-    expect((await state(sessionId)).turns).toEqual(["completed", "running"]);
-  });
+    test("runs again once the model is listed: the next message runs the session from the message that waited", async () => {
+      const sessionId = await queuedSession();
+      await stoppedAtNextTurn(sessionId);
+      await send(sessionId, "second input");
+      const { claimed, worker } = await claim(listed, sessionId);
+      expect(claimed.session_id).toBe(sessionId);
+      expect(claimed.runtime_config.model).toBe(TEST_MODEL);
+      const first = await listed.nextInput(worker.principal, worker.scope);
+      expect(first.input?.message).toBe("first input");
+      await finish(worker, first.input?.turn_id ?? "", sessionId);
+      expect(
+        (await listed.nextInput(worker.principal, worker.scope)).input?.message,
+      ).toBe("second input");
+      expect((await state(sessionId)).turns).toEqual(["completed", "running"]);
+    });
 
-  test("lets the turn its worker holds run to its end, its model calls granted, and hands that worker no other turn", async () => {
-    const sessionId = await queuedSession();
-    const { claimed, worker } = await claim(listed, sessionId);
-    const held = await listed.nextInput(worker.principal, worker.scope);
-    expect(held.input?.message).toBe("first input");
-    await send(sessionId, "second input");
-    // The model leaves the list while the turn runs.
-    const { auth } = claimed.runtime_config.provider;
-    expect(
-      (
-        await removed.authorizeEgress({
-          token: auth.token,
-          purpose: "provider",
-        })
-      ).session_id,
-    ).toBe(sessionId);
-    // A worker that asks again mid-turn gets the turn it holds, no other.
-    expect(
-      (await removed.nextInput(worker.principal, worker.scope)).input?.turn_id,
-    ).toBe(held.input?.turn_id);
-    await finish(worker, held.input?.turn_id ?? "", sessionId);
-    expect(
-      await removed.nextInput(worker.principal, worker.scope),
-    ).toMatchObject({ input: null, draining: true });
-    expect(await state(sessionId)).toMatchObject({
-      model: TEST_MODEL,
-      turns: ["completed", "queued"],
-      // Nothing was cut, so nothing is said until the next turn would start.
-      stops: [],
+    test("lets the turn its worker holds run to its end, its model calls granted, and hands that worker no other turn", async () => {
+      const sessionId = await queuedSession();
+      const { claimed, worker } = await claim(listed, sessionId);
+      const held = await listed.nextInput(worker.principal, worker.scope);
+      expect(held.input?.message).toBe("first input");
+      await send(sessionId, "second input");
+      // The model leaves the list while the turn runs.
+      const { auth } = claimed.runtime_config.provider;
+      expect(
+        (
+          await removed.authorizeEgress({
+            token: auth.token,
+            purpose: "provider",
+          })
+        ).session_id,
+      ).toBe(sessionId);
+      // A worker that asks again mid-turn gets the turn it holds, no other.
+      expect(
+        (await removed.nextInput(worker.principal, worker.scope)).input
+          ?.turn_id,
+      ).toBe(held.input?.turn_id);
+      await finish(worker, held.input?.turn_id ?? "", sessionId);
+      expect(
+        await removed.nextInput(worker.principal, worker.scope),
+      ).toMatchObject({ input: null, draining: true });
+      expect(await state(sessionId)).toMatchObject({
+        model: TEST_MODEL,
+        turns: ["completed", "queued"],
+        // Nothing was cut, so nothing is said until the next turn would start.
+        stops: [],
+      });
     });
-  });
 
-  test("hands a worker that holds no turn nothing, and tells it to go", async () => {
-    const sessionId = await queuedSession();
-    const { worker } = await claim(listed, sessionId);
-    expect(
-      await removed.nextInput(worker.principal, worker.scope),
-    ).toMatchObject({ input: null, draining: true });
-    expect((await state(sessionId)).turns).toEqual(["queued"]);
-    // The same poll on a host that lists the model hands the turn over.
-    expect(
-      (await listed.nextInput(worker.principal, worker.scope)).input?.message,
-    ).toBe("first input");
-  });
+    test("hands a worker that holds no turn nothing, and tells it to go", async () => {
+      const sessionId = await queuedSession();
+      const { worker } = await claim(listed, sessionId);
+      expect(
+        await removed.nextInput(worker.principal, worker.scope),
+      ).toMatchObject({ input: null, draining: true });
+      expect((await state(sessionId)).turns).toEqual(["queued"]);
+      // The same poll on a host that lists the model hands the turn over.
+      expect(
+        (await listed.nextInput(worker.principal, worker.scope)).input?.message,
+      ).toBe("first input");
+    });
 
-  test("stops at once while it awaits takeover, its thread told of the model once, and after the takeover runs from the message that waited once the model is listed", async () => {
-    const sessionId = await queuedSession();
-    const { linkId, workspaceId } = await fixtureSessionThread(db, sessionId);
-    const launch = await launchSession(db, { sessionId });
-    // Its requester left between the launch and the worker's claim. A
-    // takeover has no end, so the session is not left to wait for it.
-    await db
-      .update(schema.sessions)
-      .set({ takeoverRequiredAt: new Date() })
-      .where(eq(schema.sessions.id, sessionId));
-    expect(await stopped(removed, launch)).toMatchObject({
-      status: 409,
-      code: "CATALOG_MISMATCH",
+    test("stops at once while it awaits takeover, its thread told of the model once, and after the takeover runs from the message that waited once the model is listed", async () => {
+      const sessionId = await queuedSession();
+      const { linkId, workspaceId } = await fixtureSessionThread(db, sessionId);
+      const launch = await launchSession(db, { sessionId });
+      // Its requester left between the launch and the worker's claim. A
+      // takeover has no end, so the session is not left to wait for it.
+      await db
+        .update(schema.sessions)
+        .set({ takeoverRequiredAt: new Date() })
+        .where(eq(schema.sessions.id, sessionId));
+      expect(await stopped(removed, launch)).toMatchObject({
+        status: 409,
+        code: "CATALOG_MISMATCH",
+      });
+      expect(await state(sessionId)).toEqual({
+        model: TEST_MODEL,
+        status: "failed",
+        admission: "active",
+        turns: ["queued"],
+        inLine: false,
+        stops: [STOP],
+      });
+      const { turnIds, notices } = await told(sessionId);
+      expect(notices).toEqual([
+        {
+          kind: "model_notice",
+          dedupeKey: `model-not-allowed:${workspaceId}:${sessionId}:${linkId}:${turnIds[0]}`,
+        },
+      ]);
+      // Taken over, with the model still off the list: the same stop.
+      await db
+        .update(schema.sessions)
+        .set({ takeoverRequiredAt: null })
+        .where(eq(schema.sessions.id, sessionId));
+      await send(sessionId, "second input");
+      await stoppedAtNextTurn(sessionId);
+      expect((await state(sessionId)).stops).toEqual([STOP, STOP]);
+      await send(sessionId, "third input");
+      const { worker } = await claim(listed, sessionId);
+      expect(
+        (await listed.nextInput(worker.principal, worker.scope)).input?.message,
+      ).toBe("first input");
     });
-    expect(await state(sessionId)).toEqual({
-      model: TEST_MODEL,
-      status: "failed",
-      admission: "active",
-      turns: ["queued"],
-      inLine: false,
-      stops: [STOP],
-    });
-    const { turnIds, notices } = await told(sessionId);
-    expect(notices).toEqual([
-      {
-        kind: "model_notice",
-        dedupeKey: `model-not-allowed:${workspaceId}:${sessionId}:${linkId}:${turnIds[0]}`,
-      },
-    ]);
-    // Taken over, with the model still off the list: the same stop.
-    await db
-      .update(schema.sessions)
-      .set({ takeoverRequiredAt: null })
-      .where(eq(schema.sessions.id, sessionId));
-    await send(sessionId, "second input");
-    await stoppedAtNextTurn(sessionId);
-    expect((await state(sessionId)).stops).toEqual([STOP, STOP]);
-    await send(sessionId, "third input");
-    const { worker } = await claim(listed, sessionId);
-    expect(
-      (await listed.nextInput(worker.principal, worker.scope)).input?.message,
-    ).toBe("first input");
-  });
 
-  test("is left in line while its restore backoff runs on the database clock, though the claiming host's clock is past the backoff's end", async () => {
-    const sessionId = await queuedSession();
-    const launch = await launchSession(db, { sessionId });
-    await db
-      .update(schema.sessions)
-      .set({ restoreRetryAt: sql`clock_timestamp() + interval '1 hour'` })
-      .where(eq(schema.sessions.id, sessionId));
-    const hostAhead = testWorkerGateway(db, catalogOf([NEWER]), {
-      options: {
-        sessionBudget: { costUsd: 1_000, tokens: null },
-        leaseTtlMs: 60_000,
-        sleep: async () => {},
-        now: () => new Date(Date.now() + 2 * 3_600_000),
-      },
-    });
-    await expect(bootstrap(hostAhead, launch)).rejects.toMatchObject({
-      status: 404,
-      code: "NOT_FOUND",
-    });
-    expect(await state(sessionId)).toEqual({
-      model: TEST_MODEL,
-      status: "queued",
-      admission: "active",
-      turns: ["queued"],
-      inLine: true,
-      stops: [],
+    test("is left in line while its restore backoff runs on the database clock, though the claiming host's clock is past the backoff's end", async () => {
+      const sessionId = await queuedSession();
+      const launch = await launchSession(db, { sessionId });
+      await db
+        .update(schema.sessions)
+        .set({ restoreRetryAt: sql`clock_timestamp() + interval '1 hour'` })
+        .where(eq(schema.sessions.id, sessionId));
+      const hostAhead = testWorkerGateway(db, catalogOf([NEWER]), {
+        options: {
+          sessionBudget: { costUsd: 1_000, tokens: null },
+          leaseTtlMs: 60_000,
+          sleep: async () => {},
+          now: () => new Date(Date.now() + 2 * 3_600_000),
+        },
+      });
+      await expect(bootstrap(hostAhead, launch)).rejects.toMatchObject({
+        status: 404,
+        code: "NOT_FOUND",
+      });
+      expect(await state(sessionId)).toEqual({
+        model: TEST_MODEL,
+        status: "queued",
+        admission: "active",
+        turns: ["queued"],
+        inLine: true,
+        stops: [],
+      });
     });
   });
-});
 }

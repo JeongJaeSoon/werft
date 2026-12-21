@@ -25,10 +25,7 @@ import {
   source,
   valueSpecs,
 } from "../.github/scripts/reach.ts";
-import {
-  newList,
-  selectByReach,
-} from "../.github/scripts/select-observe.ts";
+import { newList, selectByReach } from "../.github/scripts/select-observe.ts";
 import { suiteFiles } from "../.github/scripts/test-files.ts";
 import {
   partOf,
@@ -1532,7 +1529,7 @@ describe("the declared rules choose a pull request's integration domains when th
     ],
     [
       ["apps/control-host/src/a.ts"],
-      '["api","surface","storage","docker","egress","worker","policy"]',
+      '["db","sessions","api","surface","storage","docker","egress","worker","policy"]',
       "true",
       "",
     ],
@@ -1542,7 +1539,12 @@ describe("the declared rules choose a pull request's integration domains when th
       "true",
       "",
     ],
-    [["packages/client/src/a.ts"], '["surface","worker","policy"]', "true", ""],
+    [
+      ["packages/client/src/a.ts"],
+      '["api","surface","worker","policy"]',
+      "true",
+      "",
+    ],
     // egress's container imports /app/tests/object-route-fixture.ts, which
     // reaches the codecs.
     [
@@ -1939,17 +1941,17 @@ describe("the declared rules choose a pull request's integration domains when th
       expect(group!.files.filter((file) => !ownerOf(file))).toEqual([]);
     });
 
-    test.each([
-      "packages/db/src/foo.ts",
-      "apps/control-host/src/foo.ts",
-    ])("a change to %s alone runs every file of it, whatever it reaches", (path) => {
-      expect(listFor([path])).toEqual(expect.arrayContaining(group!.files));
-      // The declared rules, the fallback, plan their domains too.
-      const owners = [...new Set(group!.files.map(ownerOf))];
-      expect(selectDomains(declaration, [path]).domains).toEqual(
-        expect.arrayContaining(owners),
-      );
-    });
+    test.each(["packages/db/src/foo.ts", "apps/control-host/src/foo.ts"])(
+      "a change to %s alone runs every file of it, whatever it reaches",
+      (path) => {
+        expect(listFor([path])).toEqual(expect.arrayContaining(group!.files));
+        // The declared rules, the fallback, plan their domains too.
+        const owners = [...new Set(group!.files.map(ownerOf))];
+        expect(selectDomains(declaration, [path]).domains).toEqual(
+          expect.arrayContaining(owners),
+        );
+      },
+    );
 
     test("a change to apps/web alone runs none of it", () => {
       const files = listFor(["apps/web/src/foo.tsx"]);
@@ -1986,24 +1988,25 @@ describe("the declared rules choose a pull request's integration domains when th
       expect(files).toContain(file);
     });
 
-    test("a malformed group or one naming a file no domain runs fails", () => {
+    test("a malformed group fails", () => {
       expect(() =>
         alwaysWith(declaration.replace("    when:\n", "    whenever:\n")),
       ).toThrow("pg concurrency: when and files");
-      expect(() =>
-        newList({
-          domains,
-          changed: ["packages/db/src/foo.ts"],
-          exists: () => true,
-          reachOf: () => [],
-          preload: [],
-          treeReaders: [],
-          declaration,
-          alwaysWith: [
-            { name: "x", when: ["packages/db/"], files: ["gone.test.ts"] },
-          ],
-        }),
-      ).toThrow("always_with names gone.test.ts");
+    });
+
+    test("a list over part of the suite adds only the group files it holds", () => {
+      const [held] = group!.files;
+      const files = newList({
+        domains: new Map([["any", [held!]]]),
+        changed: ["packages/db/src/foo.ts"],
+        exists: () => true,
+        reachOf: () => [],
+        preload: [],
+        treeReaders: [],
+        declaration,
+        alwaysWith: alwaysWith(declaration),
+      }).files;
+      expect(files).toEqual([held]);
     });
   });
 

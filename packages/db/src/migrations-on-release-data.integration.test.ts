@@ -8,9 +8,6 @@ import {
   testDatabaseUrl,
 } from "@werft-ai/testkit/postgres";
 import { Pool } from "pg";
-import releaseData from "../../../tests/fixtures/golden/db/release-data.json" with {
-  type: "json",
-};
 import { migrateDatabase, runsOutsideTransaction } from "./migrate.ts";
 import { MIGRATIONS_FOLDER, readJournal } from "./migration-journal.ts";
 import { migrationsThrough } from "./testing/migrations-through.ts";
@@ -30,7 +27,15 @@ import {
  */
 
 const integration = testDatabaseUrl() ? describe : describe.skip;
-const data = releaseData as ReleaseData;
+const data = JSON.parse(
+  readFileSync(
+    join(
+      import.meta.dir,
+      "../../../tests/fixtures/golden/db/release-data.json",
+    ),
+    "utf8",
+  ),
+) as ReleaseData;
 
 /**
  * Tables a migration since the release empties or drops on purpose, and why.

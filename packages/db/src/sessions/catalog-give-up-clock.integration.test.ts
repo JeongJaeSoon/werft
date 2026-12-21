@@ -56,105 +56,108 @@ const removed = (): SessionCatalog =>
     ...READ,
   });
 
-integration("a catalog give-up judges the restore backoff on the database clock", () => {
-  let database: TempDatabase;
-  let pool: Pool;
-  let db: NodePgDatabase<typeof schema>;
+integration(
+  "a catalog give-up judges the restore backoff on the database clock",
+  () => {
+    let database: TempDatabase;
+    let pool: Pool;
+    let db: NodePgDatabase<typeof schema>;
 
-  beforeAll(async () => {
-    database = await createTempDatabase({ prefix: "catalog_give_up_clock" });
-    pool = new Pool({ connectionString: database.url, max: 4 });
-    db = drizzle(pool, { schema });
-  }, 60_000);
+    beforeAll(async () => {
+      database = await createTempDatabase({ prefix: "catalog_give_up_clock" });
+      pool = new Pool({ connectionString: database.url, max: 4 });
+      db = drizzle(pool, { schema });
+    }, 60_000);
 
-  afterAll(async () => {
-    await pool?.end();
-    await database?.drop();
-  }, 60_000);
+    afterAll(async () => {
+      await pool?.end();
+      await database?.drop();
+    }, 60_000);
 
-  /** A queued session whose restore backoff ends `endsIn` from the database's now. */
-  async function backingOff(endsIn: string) {
-    const accepted = await createPostgresSessionUnitOfWork(
-      db,
-    ).acceptInputAtomic({
-      limits: { storageLimitBytes: 1e15 },
-      principal: OWNER,
-      idempotencyKey: crypto.randomUUID(),
-      payloadHash: crypto.randomUUID(),
-      agentReleaseId: await fixtureRelease(db),
-      model: TEST_MODEL,
-      repository: {
-        id: "sample-app",
-        url: "https://example.invalid/app.git",
-        branch: "main",
-      },
-      message: "first input",
-    });
-    if (accepted.outcome !== "accepted") throw new Error(accepted.outcome);
-    const sessionId = accepted.response.session_id;
-    const launch = await launchSession(db, { sessionId });
-    await db
-      .update(schema.sessions)
-      .set({
-        restoreRetryAt: sql`clock_timestamp() + ${endsIn}::interval`,
-      })
-      .where(eq(schema.sessions.id, sessionId));
-    return { sessionId, launch };
-  }
-
-  const hostAt = (offsetMs: number): WorkerGateway =>
-    testWorkerGateway(db, removed(), {
-      options: {
-        ...TEST_WORKER_OPTIONS,
-        now: () => new Date(Date.now() + offsetMs),
-      },
-    });
-
-  async function claimed(
-    gateway: WorkerGateway,
-    launch: Awaited<ReturnType<typeof backingOff>>["launch"],
-  ) {
-    try {
-      await gateway.bootstrapClaim(
-        { kind: "bootstrap" },
-        {
-          execution_id: launch.executionId,
-          execution_generation: launch.generation,
-          credential: { kind: "launch_nonce", nonce: launch.nonce },
+    /** A queued session whose restore backoff ends `endsIn` from the database's now. */
+    async function backingOff(endsIn: string) {
+      const accepted = await createPostgresSessionUnitOfWork(
+        db,
+      ).acceptInputAtomic({
+        limits: { storageLimitBytes: 1e15 },
+        principal: OWNER,
+        idempotencyKey: crypto.randomUUID(),
+        payloadHash: crypto.randomUUID(),
+        agentReleaseId: await fixtureRelease(db),
+        model: TEST_MODEL,
+        repository: {
+          id: "sample-app",
+          url: "https://example.invalid/app.git",
+          branch: "main",
         },
-      );
-    } catch (error) {
-      const { status, code } = error as { status: number; code: string };
-      return { status, code };
+        message: "first input",
+      });
+      if (accepted.outcome !== "accepted") throw new Error(accepted.outcome);
+      const sessionId = accepted.response.session_id;
+      const launch = await launchSession(db, { sessionId });
+      await db
+        .update(schema.sessions)
+        .set({
+          restoreRetryAt: sql`clock_timestamp() + ${endsIn}::interval`,
+        })
+        .where(eq(schema.sessions.id, sessionId));
+      return { sessionId, launch };
     }
-    throw new Error("claimed");
-  }
 
-  async function status(sessionId: string) {
-    const [row] = await db
-      .select({ status: schema.sessions.status })
-      .from(schema.sessions)
-      .where(eq(schema.sessions.id, sessionId));
-    return row?.status;
-  }
+    const hostAt = (offsetMs: number): WorkerGateway =>
+      testWorkerGateway(db, removed(), {
+        options: {
+          ...TEST_WORKER_OPTIONS,
+          now: () => new Date(Date.now() + offsetMs),
+        },
+      });
 
-  test("a host two hours ahead leaves in line a session whose backoff the database still runs", async () => {
-    const { sessionId, launch } = await backingOff("1 hour");
+    async function claimed(
+      gateway: WorkerGateway,
+      launch: Awaited<ReturnType<typeof backingOff>>["launch"],
+    ) {
+      try {
+        await gateway.bootstrapClaim(
+          { kind: "bootstrap" },
+          {
+            execution_id: launch.executionId,
+            execution_generation: launch.generation,
+            credential: { kind: "launch_nonce", nonce: launch.nonce },
+          },
+        );
+      } catch (error) {
+        const { status, code } = error as { status: number; code: string };
+        return { status, code };
+      }
+      throw new Error("claimed");
+    }
 
-    expect(await claimed(hostAt(2 * HOUR_MS), launch)).toEqual({
-      status: 404,
-      code: "NOT_FOUND",
-    });
-    expect(await status(sessionId)).toBe("queued");
-  }, 30_000);
+    async function status(sessionId: string) {
+      const [row] = await db
+        .select({ status: schema.sessions.status })
+        .from(schema.sessions)
+        .where(eq(schema.sessions.id, sessionId));
+      return row?.status;
+    }
 
-  test("a host two hours behind gives up a session whose backoff the database already ended", async () => {
-    const { sessionId, launch } = await backingOff("-1 hour");
+    test("a host two hours ahead leaves in line a session whose backoff the database still runs", async () => {
+      const { sessionId, launch } = await backingOff("1 hour");
 
-    expect(await claimed(hostAt(-2 * HOUR_MS), launch)).toEqual({
-      status: 409,
-      code: "CATALOG_MISMATCH",
-    });
-    expect(await status(sessionId)).toBe("failed");
-  }, 30_000);
-});
+      expect(await claimed(hostAt(2 * HOUR_MS), launch)).toEqual({
+        status: 404,
+        code: "NOT_FOUND",
+      });
+      expect(await status(sessionId)).toBe("queued");
+    }, 30_000);
+
+    test("a host two hours behind gives up a session whose backoff the database already ended", async () => {
+      const { sessionId, launch } = await backingOff("-1 hour");
+
+      expect(await claimed(hostAt(-2 * HOUR_MS), launch)).toEqual({
+        status: 409,
+        code: "CATALOG_MISMATCH",
+      });
+      expect(await status(sessionId)).toBe("failed");
+    }, 30_000);
+  },
+);

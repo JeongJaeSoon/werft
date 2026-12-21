@@ -95,11 +95,10 @@ export function newList(input: {
     if (treeReaders.some((prefix) => file.startsWith(prefix))) hit.add(file);
   }
   const suite = new Set(every);
+  // `domains` may be a part of the suite; tests/ci-plan.test.ts checks that
+  // every group file is in the whole one.
   for (const file of alwaysWithFiles(groups, changed)) {
-    if (!suite.has(file)) {
-      throw new Error(`always_with names ${file}, which no domain runs`);
-    }
-    hit.add(file);
+    if (suite.has(file)) hit.add(file);
   }
   for (const path of deleted) {
     for (const domain of selectDomains(declaration, [path]).domains) {

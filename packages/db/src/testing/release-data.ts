@@ -41,9 +41,7 @@ export async function rowCounts(
 }
 
 /** Every row of every public table that has one, in a stable order. */
-export async function dumpRows(
-  db: Queryable,
-): Promise<ReleaseData["tables"]> {
+export async function dumpRows(db: Queryable): Promise<ReleaseData["tables"]> {
   const tables: ReleaseData["tables"] = {};
   for (const table of await publicTables(db)) {
     const { rows } = await db.query<{ row: Record<string, unknown> }>(
