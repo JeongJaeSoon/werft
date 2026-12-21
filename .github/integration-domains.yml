@@ -177,6 +177,8 @@ domains:
       - apps/worker/
       - packages/adapters/chat/
       - packages/adapters/runtimes/
+      - packages/client/
+      - packages/sdk/
       - packages/storage/
       - docs/api/
       - docs/openapi.json
@@ -235,6 +237,7 @@ domains:
       - apps/control-host/src/wiring/
       - packages/adapters/forge/
       - tests/catalog-mismatch.
+      - tests/cli-sdk-api.
       - tests/context-gap-flow.
       - tests/conversation-call-flow.
       - tests/conversation-runtime-queue.
