@@ -13,6 +13,7 @@ import type {
 import { sql } from "drizzle-orm";
 import {
   bigint,
+  boolean,
   check,
   foreignKey,
   index,
@@ -170,11 +171,14 @@ export const routineRuns = pgTable(
       .notNull()
       .defaultNow(),
     endedAt: timestamp("ended_at", { withTimezone: true }),
-    // The first GitHub write the run's agent tried and a routine may not
-    // make; set once, so the console can say the run left work undone.
+    // Not written any more: a routine's GitHub writes are not refused for
+    // being a routine's. The column stays so no migration drops it.
     githubWriteBlockedAt: timestamp("github_write_blocked_at", {
       withTimezone: true,
     }),
+    // A skipped run only: the work it would have joined was paused on a
+    // request nobody answered when its time came.
+    awaitingInput: boolean("awaiting_input").notNull().default(false),
   },
   (table) => [
     unique("routine_runs_scheduled_uniq").on(

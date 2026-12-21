@@ -1691,3 +1691,191 @@ describe("a beat answered 404", () => {
     expect(lost).toEqual([]);
   });
 });
+
+// The lease an api that is leaving gives is 75 s; the usual one is 30 s. The
+// worker holds the latest end any answer named and lets go a margin before it.
+describe("a long lease from a leaving api", () => {
+  const NORMAL_MS = 30_000;
+  const LONG_MS = 75_000;
+
+  type Event = "normal" | "long" | "none" | "404" | "late";
+  const EVENTS: Event[] = ["normal", "long", "none", "404", "late"];
+
+  function orders(length: number): Event[][] {
+    if (length === 0) return [[]];
+    return orders(length - 1).flatMap((head) =>
+      EVENTS.map((event) => [...head, event]),
+    );
+  }
+
+  // Beats follow the script one by one, then the gateway stays down. Returns
+  // when the worker gave the lease up and the latest end any accepted answer
+  // named.
+  async function play(script: readonly Event[]) {
+    const grants: { sentAt: number; remainingMs: number }[] = [
+      { sentAt: 0, remainingMs: NORMAL_MS },
+    ];
+    const lost: { at: number; reason: string }[] = [];
+    let beats = 0;
+    const instance = new Heartbeat({
+      gateway: {
+        heartbeat: async () => {
+          const sentAt = timer.now();
+          const event = script[beats++];
+          if (event === undefined || event === "none") {
+            throw new WorkerGatewayRequestError(
+              503,
+              "BACKEND_UNAVAILABLE",
+              "Storage is unavailable, retry later",
+              true,
+            );
+          }
+          if (event === "404") {
+            throw new WorkerGatewayRequestError(
+              404,
+              "NOT_FOUND",
+              "No such attempt",
+              false,
+            );
+          }
+          const remainingMs = event === "long" ? LONG_MS : NORMAL_MS;
+          // An answer that comes back after later beats were answered.
+          await timer.sleep(event === "late" ? 5_000 : 20);
+          grants.push({ sentAt, remainingMs });
+          return answer(remainingMs);
+        },
+      },
+      scope: () => scope,
+      attemptState: () => "running",
+      intervalMs: WORKER_HEARTBEAT_INTERVAL_MS,
+      lease: { remainingMs: NORMAL_MS, sentAt: 0 },
+      monotonicNow: timer.now,
+      scheduleTimer: timer.schedule,
+      safetyMarginMs: WORKER_LEASE_SAFETY_MARGIN_MS,
+      onLost: (reason) => lost.push({ at: timer.now(), reason }),
+    });
+    instance.start();
+    await timer.advance(110_000);
+    await instance.stop();
+    return {
+      lost,
+      latestEnd: Math.max(...grants.map((g) => g.sentAt + g.remainingMs)),
+    };
+  }
+
+  test("model check: it lets go exactly a margin before the latest end any answer named, never later and never earlier", async () => {
+    const scripts = [1, 2, 3, 4, 5].flatMap(orders);
+    expect(scripts).toHaveLength(3905);
+    for (const script of scripts) {
+      timer = new FakeClock();
+      const { lost, latestEnd } = await play(script);
+      const label = script.join(",");
+      expect([label, lost.length]).toEqual([label, 1]);
+      expect([label, lost[0]?.at]).toEqual([
+        label,
+        latestEnd - WORKER_LEASE_SAFETY_MARGIN_MS,
+      ]);
+      // Given up on its own clock, not told so by a 409.
+      expect(lost[0]?.reason).toContain("lease given up");
+    }
+  }, 120_000);
+
+  test("a long answer carries the turn through 25 s with no gateway, then a usual answer comes", async () => {
+    // The first beat goes out at 2 s and is answered with the long lease.
+    const outageFrom = 3_000;
+    const outageTo = outageFrom + 25_000;
+    let first = true;
+    const { heartbeat: beat, lost } = heartbeat(
+      async () => {
+        const now = timer.now();
+        if (now >= outageFrom && now < outageTo) {
+          throw new WorkerGatewayRequestError(
+            0,
+            null,
+            "connection refused",
+            true,
+          );
+        }
+        if (first) {
+          first = false;
+          return answer(LONG_MS);
+        }
+        return answer(NORMAL_MS);
+      },
+      {
+        intervalMs: WORKER_HEARTBEAT_INTERVAL_MS,
+        safetyMarginMs: WORKER_LEASE_SAFETY_MARGIN_MS,
+        // The first beat is sent at 0 s and carries the long lease.
+        remainingMs: NORMAL_MS,
+      },
+    );
+    beat.start();
+    await timer.advance(outageTo + 10_000);
+    expect(lost).toEqual([]);
+    expect(beat.leaseLeftMs).toBeGreaterThan(0);
+    await beat.stop();
+    expect(lost).toEqual([]);
+  });
+
+  test("without the long answer the same 25 s gap gives the lease up 20 s after the last accepted beat", async () => {
+    const outageFrom = 3_000;
+    const outageTo = outageFrom + 25_000;
+    const { heartbeat: beat, lost } = heartbeat(
+      async () => {
+        const now = timer.now();
+        if (now >= outageFrom && now < outageTo) {
+          throw new WorkerGatewayRequestError(
+            0,
+            null,
+            "connection refused",
+            true,
+          );
+        }
+        return answer(NORMAL_MS);
+      },
+      {
+        intervalMs: WORKER_HEARTBEAT_INTERVAL_MS,
+        safetyMarginMs: WORKER_LEASE_SAFETY_MARGIN_MS,
+        remainingMs: NORMAL_MS,
+      },
+    );
+    beat.start();
+    await timer.advance(outageTo + 10_000);
+    expect(lost).toHaveLength(1);
+    expect(lost[0]).toContain("lease given up 10000ms before it runs out");
+    await beat.stop();
+  });
+
+  test("while the gateway cannot be reached, a beat goes out at least every 2 s", async () => {
+    const sentAt: number[] = [];
+    const { heartbeat: beat, lost } = heartbeat(
+      async () => {
+        sentAt.push(timer.now());
+        throw new WorkerGatewayRequestError(
+          0,
+          null,
+          "connection refused",
+          true,
+        );
+      },
+      {
+        intervalMs: WORKER_HEARTBEAT_INTERVAL_MS,
+        safetyMarginMs: WORKER_LEASE_SAFETY_MARGIN_MS,
+        remainingMs: LONG_MS,
+      },
+    );
+    beat.start();
+    await timer.advance(40_000);
+    expect(lost).toEqual([]);
+    expect(sentAt.length).toBeGreaterThan(15);
+    expect(sentAt[0]).toBeLessThanOrEqual(WORKER_HEARTBEAT_INTERVAL_MS);
+    for (const [n, at] of sentAt.entries()) {
+      if (n === 0) continue;
+      expect(at - (sentAt[n - 1] ?? 0)).toBeLessThanOrEqual(
+        WORKER_HEARTBEAT_INTERVAL_MS,
+      );
+    }
+    await timer.advance(80_000);
+    await beat.stop();
+  });
+});

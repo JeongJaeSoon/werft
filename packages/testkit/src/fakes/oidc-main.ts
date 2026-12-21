@@ -1,10 +1,10 @@
-import { startMockOidcServer } from "./mock-oidc.ts";
+import { startMockOidcServer } from "./oidc.ts";
 
 // The mock OIDC provider as a process, for driving provider sign-in against
 // a running stack. The API container
 // reaches it on MOCK_OIDC_ISSUER (host.docker.internal), a shell on this
 // host on MOCK_OIDC_PUBLIC_URL; the account signing in is the `login_hint`
-// added to the authorization URL (testkit/mock-oidc.ts loginHint).
+// added to the authorization URL (testkit/fakes/oidc.ts loginHint).
 const port = Number(process.env.MOCK_OIDC_PORT ?? "4020");
 const server = await startMockOidcServer({
   clientId: process.env.MOCK_OIDC_CLIENT_ID ?? "mock-client",

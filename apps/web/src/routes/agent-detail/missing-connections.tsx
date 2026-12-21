@@ -56,7 +56,11 @@ export function MissingConnections({
   );
   return (
     <Alert data-slot="missing-connections">
-      <AlertTitle>{t("agent.missing.title")}</AlertTitle>
+      <AlertTitle>
+        {t("agent.missing.title", {
+          count: Number(noSlack) + Number(noGitHubApp),
+        })}
+      </AlertTitle>
       <AlertDescription>
         <ul className="flex flex-col gap-2">
           {noSlack ? (

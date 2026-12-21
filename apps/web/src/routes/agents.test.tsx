@@ -2149,6 +2149,49 @@ describe("새 에이전트", () => {
     expect(currentStep()).toBe("1이름");
   });
 
+  test("시험 대화에서 내가 보낸 말은 오른쪽에 그린다", async () => {
+    const at = "2026-11-02T00:00:00.000Z";
+    const preview = previewSession();
+    renderAt("/agents/new", {
+      ...meOk,
+      ...agentServer().routes,
+      ...preview,
+      [`GET /v1/sessions/${PREVIEW_SESSION}/turns`]: () =>
+        json(200, {
+          items: [
+            {
+              turn_id: "1",
+              session_id: PREVIEW_SESSION,
+              status: "completed",
+              message: "환불 문의에 답해 봐",
+              channel: "web",
+              created_by: { user_id: USER_ID, display_name: "Owner" },
+              slack_permalink: null,
+              terminal_reason: null,
+              checkpoint_revision: null,
+              created_at: at,
+              started_at: at,
+              ended_at: at,
+            },
+          ],
+          next_cursor: null,
+        }),
+    });
+    const user = await setupUser();
+    await toJobStep(user);
+    await fillJob(user);
+    await atStep("시험");
+    await user.type(
+      screen.getByLabelText("보낼 메시지"),
+      "환불 문의에 답해 봐",
+    );
+    await user.click(screen.getByRole("button", { name: "보내기" }));
+    const said = (await screen.findByText("환불 문의에 답해 봐")).closest(
+      "[data-slot='chat-message']",
+    );
+    expect(said?.getAttribute("data-side")).toBe("self");
+  });
+
   test("하는 일 칸이 비면 칸마다 이유를 보이고 아무것도 저장하지 않는다", async () => {
     const { api } = renderAt("/agents/new", {
       ...meOk,
