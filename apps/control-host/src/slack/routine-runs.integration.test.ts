@@ -19,6 +19,8 @@ import { createMemorySlackNoticeSink } from "@werft-ai/chat-slack/testing/slack"
 import {
   agentCardRequestSchema,
   BOT_SCOPES,
+  type ConversationId,
+  type ConversationTopicId,
   DEFAULT_SURFACE_CEILING,
   formatSurfaceRef,
   type RoutineLocalTime,
@@ -32,6 +34,7 @@ import * as schema from "@werft-ai/db";
 import {
   agents,
   createDatabaseIdentityReader,
+  createPostgresAgentBudgetStore,
   createPostgresAgentIdentityStore,
   createPostgresAgentStore,
   createPostgresChannelMemberStore,
@@ -83,6 +86,7 @@ import { eq, sql } from "drizzle-orm";
 import { drizzle as drizzlePostgres } from "drizzle-orm/node-postgres";
 import { drizzle } from "drizzle-orm/pglite";
 import { Pool } from "pg";
+import { installedRuntimeKinds } from "../api/catalog-config.ts";
 import { TEST_RUNTIMES } from "../testing/catalog.ts";
 import {
   seedSettings,
@@ -91,6 +95,8 @@ import {
 } from "../testing/settings.ts";
 import { wireAuthorization } from "../wiring/authorization.ts";
 import { slackRoutinePauser } from "../wiring/slack-routine-pause.ts";
+import { createChannelIntroductionWakes } from "./channel-introductions.ts";
+import { slackFollowUpPlaces } from "./follow-up-wakes.ts";
 import { slackCatalog, slackRoutineRuns, slackSessionHandler } from "./main.ts";
 
 // A routine's runs through the `slack` role's own step: the real stores, the
@@ -175,11 +181,13 @@ function useDatabase(engine: string) {
 
 /**
  * An active agent with a release, its Slack app installed and bound to one
- * public channel, an owner who administers it, and a budget on its team.
+ * public channel, an owner who administers it, and a budget of its own.
  */
 async function agentInSlack(
   options: {
     budgetUsd?: number | null;
+    /** A budget on the agent's managing team as well; none by default. */
+    teamBudgetUsd?: number;
     /**
      * A private channel, approved, in place of the public one: Slack lists
      * the bot in it, and the owner unless they are said to have left.
@@ -322,11 +330,14 @@ async function agentInSlack(
   }
   const budgetUsd = options.budgetUsd === undefined ? 100 : options.budgetUsd;
   if (budgetUsd !== null) {
+    await setAgentBudget({ workspaceId, agentId, owner }, budgetUsd);
+  }
+  if (options.teamBudgetUsd !== undefined) {
     const set = await createPostgresTeamStore(db).setBudgetLimit({
       actor: { principal: owner, workspaceId, userId: ownerId },
       receiptId: randomUUID(),
       teamId,
-      limit: { costUsd: budgetUsd, tokens: null },
+      limit: { costUsd: options.teamBudgetUsd, tokens: null },
     });
     if (set.outcome !== "set") throw new Error(set.outcome);
   }
@@ -343,6 +354,7 @@ async function agentInSlack(
   return {
     workspaceId,
     ownerId,
+    owner,
     agentId,
     teamId,
     slackAppId,
@@ -353,6 +365,22 @@ async function agentInSlack(
 }
 
 type Fixture = Awaited<ReturnType<typeof agentInSlack>>;
+
+async function setAgentBudget(
+  of: { workspaceId: string; agentId: string; owner: Caller },
+  costUsd: number,
+) {
+  const set = await createPostgresAgentBudgetStore(db).set({
+    workspaceId: of.workspaceId,
+    agentId: of.agentId,
+    principal: of.owner,
+    managerRoles: MANAGERS,
+    agentAdmins: false,
+    receiptId: randomUUID(),
+    limit: { costUsd, tokens: null },
+  });
+  if (set.outcome !== "set") throw new Error(set.outcome);
+}
 
 const INSTRUCTIONS = "List the pull requests that wait for review.";
 
@@ -844,14 +872,21 @@ describe.each(ENGINES)("a routine's runs (%s)", (engine) => {
     },
   );
 
-  test("a team with no budget takes no routine run: skipped as budget_refused", async () => {
-    const fixture = await agentInSlack({ budgetUsd: null });
+  test("an agent with no budget takes no routine run though its team has one: skipped as budget_refused, nothing posted", async () => {
+    const fixture = await agentInSlack({ budgetUsd: null, teamBudgetUsd: 100 });
+    // What the settings tab reads to say its own work is off.
+    const screen = await createPostgresAgentBudgetStore(db).get(
+      fixture.workspaceId,
+      fixture.agentId,
+    );
+    expect(screen?.limit).toEqual({ costUsd: null, tokens: null });
     const routine = await routineOf(fixture);
     expect(await pass()).toEqual({ ...NOTHING, skipped: 1 });
+    expect(await noticesOf(routine.id)).toEqual([]);
+    expect(await sessionsOf(fixture)).toEqual([]);
     expect(
       (await runsOf(routine.id)).map((run) => [run.state, run.reason]),
     ).toEqual([["skipped", "budget_refused"]]);
-    expect(await noticesOf(routine.id)).toEqual([]);
   });
 
   test("a budget that refuses three times in a row: after two the routine is on; the third pauses it for misses and one line goes to the top of its channel, calling its maker and admin once", async () => {
@@ -944,6 +979,84 @@ describe.each(ENGINES)("a routine's runs (%s)", (engine) => {
       runs: (await runsOf(routineId)).map((run) => [run.state, run.reason]),
     };
   };
+
+  test("a channel introduction waits though the agent's team has a budget, and queues once the agent has its own", async () => {
+    const fixture = await agentInSlack({ budgetUsd: null, teamBudgetUsd: 100 });
+    const catalog = slackCatalog(db, LIMITS);
+    await catalog.refresh();
+    let queued = 0;
+    const token = randomUUID();
+    const wake = createChannelIntroductionWakes({
+      store: {
+        placeAtomic: async () => ({
+          conversationId: randomUUID() as ConversationId,
+          topicId: randomUUID() as ConversationTopicId,
+        }),
+      },
+      agents: createPostgresAgentStore(db),
+      budgets: createPostgresAgentBudgetStore(db),
+      issue: async () => ({ outcome: "issued", token }),
+      endTurn: async () => {},
+      queue: {
+        enqueue: async () => {
+          queued += 1;
+          return "queued";
+        },
+      },
+      catalog,
+      runtimeKinds: installedRuntimeKinds,
+    });
+    const intro = {
+      installationId: fixture.installationId,
+      channelId: CHANNEL,
+      workspaceId: fixture.workspaceId,
+      agentId: fixture.agentId,
+      teamId: TEAM,
+      state: "queued" as const,
+      invitedAt: Date.now(),
+      queuedAt: Date.now(),
+      changedAt: Date.now(),
+      attempt: 0,
+      turnId: null,
+      conversationId: null,
+      topicId: null,
+    };
+    const how = { attempt: 1, text: "introduce", sources: ["1.0"] };
+    expect(await wake(intro, how)).toEqual({ outcome: "wait" });
+    expect(queued).toBe(0);
+
+    await setAgentBudget(fixture, 100);
+    expect((await wake(intro, how)).outcome).toBe("queued");
+  });
+
+  test("a due follow-up of the agent is read against the agent's budget: its team's alone wakes none, its own does", async () => {
+    const fixture = await agentInSlack({ budgetUsd: null, teamBudgetUsd: 100 });
+    const read = slackFollowUpPlaces(db, {
+      membership: async () => {
+        throw new Error("no channel's membership is asked here");
+      },
+      slackMembership: async () => {
+        throw new Error("no channel's membership is asked here");
+      },
+    });
+    const due = {
+      followUp: {
+        workspaceId: fixture.workspaceId,
+        agentId: fixture.agentId,
+        askedBy: { kind: "user", id: fixture.ownerId },
+      } as never,
+      channelId: null,
+      binding: null,
+    };
+    expect(await read(due)).toEqual({
+      block: "budget_refused",
+      asker: null,
+      release: expect.objectContaining({ id: fixture.releaseId }),
+    });
+
+    await setAgentBudget(fixture, 100);
+    expect((await read(due)).block).toBeNull();
+  });
 
   test("while a run's turn is not over the next time is skipped; once it is over the run ends, though its session stays, and the next run is told what was skipped", async () => {
     const fixture = await agentInSlack();

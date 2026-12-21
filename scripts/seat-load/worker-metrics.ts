@@ -18,7 +18,9 @@ import {
   nextHeartbeatDelay,
   renewedLeaseDeadline,
 } from "../../apps/worker/src/heartbeat.ts";
-import { NO_DATA } from "./model-calls.ts";
+
+/** What a summary with no samples says in place of a number. */
+export const NO_DATA = "값 없음";
 
 export type Reply = { status: number; body: string };
 export type NoData = { status: "no_data"; note: typeof NO_DATA };

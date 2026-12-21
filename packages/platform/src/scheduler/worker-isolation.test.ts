@@ -79,19 +79,32 @@ describe("chooseWorkerIsolation", () => {
     }
   });
 
-  test("highest without a highest runtime holds instead of launching weaker", () => {
-    for (const standard of BOOLS) {
-      expect(
-        chooseWorkerIsolation({
-          installed: { standard, highest: false },
-          agentLevel: "highest",
-        }),
-      ).toEqual({
-        kind: "hold",
-        level: "highest",
-        reason: "highest_unavailable",
-      });
-    }
+  test("highest without a highest runtime launches the standard one and says why", () => {
+    expect(
+      chooseWorkerIsolation({
+        installed: { standard: true, highest: false },
+        agentLevel: "highest",
+      }),
+    ).toEqual({
+      kind: "launch",
+      level: "highest",
+      runtime: "standard",
+      deviation: "highest_unavailable",
+      decidedBy: "installation",
+    });
+  });
+
+  test("highest with neither runtime holds instead of launching the default", () => {
+    expect(
+      chooseWorkerIsolation({
+        installed: { standard: false, highest: false },
+        agentLevel: "highest",
+      }),
+    ).toEqual({
+      kind: "hold",
+      level: "highest",
+      reason: "highest_unavailable",
+    });
   });
 
   test("a level outside the type throws instead of launching", () => {
@@ -126,7 +139,7 @@ describe("chooseWorkerIsolation", () => {
         }
       }
     }
-    // 12 inputs, of which highest without a highest runtime (2) holds.
-    expect(launches).toBe(10);
+    // 12 inputs, of which highest with neither runtime (1) holds.
+    expect(launches).toBe(11);
   });
 });

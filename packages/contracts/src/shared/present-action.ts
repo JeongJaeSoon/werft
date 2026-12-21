@@ -44,14 +44,29 @@ export interface ToolRequestContext {
   readonly branch?: string | undefined;
 }
 
+export const TOOL_DETAIL_NAMES = ["change", "branch", "reason"] as const;
+export type ToolDetailName = (typeof TOOL_DETAIL_NAMES)[number];
+
+/**
+ * `change`: the file a tool writes. `branch`: the branch a push goes to.
+ * `reason`: what the agent wrote about why it runs a command.
+ */
+export interface ToolRequestDetail {
+  readonly name: ToolDetailName;
+  readonly value: string;
+}
+
 /**
  * `target`: what the tool acts on. `excerpt`: the first lines of what a file
  * tool writes, so a person sees the content without opening the raw input.
+ * `details`: named values in the order a surface lists them; a value the
+ * request does not carry has no entry, and with none the field is left out.
  */
 export interface ToolRequestPresentation {
   readonly verb: ToolVerbMessage;
   readonly target: string | null;
   readonly excerpt: string | null;
+  readonly details?: ToolRequestDetail[] | undefined;
 }
 
 const TARGET_MAX = 200;
@@ -170,15 +185,54 @@ function githubPresentation(
   }
 }
 
+// One line each: a value must not be able to draw a row of its own.
+function detailsOf(
+  tool: string,
+  input: unknown,
+  context: ToolRequestContext,
+): ToolRequestDetail[] {
+  const found: [ToolDetailName, string | null | undefined][] = [];
+  switch (tool) {
+    case "Bash":
+      found.push(["reason", firstLine(field(input, "description"))]);
+      break;
+    case "Edit":
+    case "MultiEdit":
+    case "Write":
+      found.push(["change", field(input, "file_path")]);
+      break;
+    case "NotebookEdit":
+      found.push(["change", field(input, "notebook_path")]);
+      break;
+    case `${GITHUB}request_push`:
+      found.push(["branch", context.branch]);
+  }
+  return found.flatMap(([name, value]) =>
+    value
+      ? [{ name, value: clip(value.replace(/[\r\n]+/g, " "), TARGET_MAX) }]
+      : [],
+  );
+}
+
 /**
  * The plain-words line a card shows over a tool's raw input: what the tool
- * does and what it does it to. It helps a person decide; the raw input
+ * does and what it does it to, with the named values under it. It helps a person decide; the raw input
  * still goes with it, folded. Never throws.
  */
 export function presentPendingRequest(
   tool: string,
   input: unknown,
   context: ToolRequestContext = {},
+): ToolRequestPresentation {
+  const presented = lineOf(tool, input, context);
+  const details = detailsOf(tool, input, context);
+  return details.length === 0 ? presented : { ...presented, details };
+}
+
+function lineOf(
+  tool: string,
+  input: unknown,
+  context: ToolRequestContext,
 ): ToolRequestPresentation {
   const of = (
     name: ToolVerb,

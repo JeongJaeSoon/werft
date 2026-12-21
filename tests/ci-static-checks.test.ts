@@ -586,11 +586,8 @@ test("required check only accepts verified product or documentation results", ()
     "integration-domain",
     "docs-checks",
     "docs",
-    "ui-pack",
-    "sdk-pack-smoke",
     "workspace-quota",
     "helm-chart",
-    "k8s-smoke",
     "pages",
   ]);
   expect(job?.if).toMatch(/^always\(\)/);
@@ -693,13 +690,13 @@ test("required check only accepts verified product or documentation results", ()
 
 const plannedConsumers = [
   "helm-chart",
-  "k8s-smoke",
   "docs",
   "pages",
-  "ui-pack",
-  "sdk-pack-smoke",
   "workspace-quota",
 ] as const;
+
+// The heavy jobs `integration` holds to the plan; `check` does not wait for them.
+const heavyConsumers = ["k8s-smoke", "sdk-pack-smoke", "ui-pack"] as const;
 
 function productNeeds() {
   return {
@@ -809,18 +806,15 @@ test.each(plannedConsumers)(
   },
 );
 
-test.each(["helm", "k8s", "sdk_pack", "site", "product", "ui_pack"])(
+test.each(["helm", "site", "product"])(
   "the %s plan accepts only explicit boolean strings",
   (flag) => {
     for (const value of ["", "TRUE", "unknown", true, false, null, undefined]) {
       const needs = productNeeds();
       const consumers = {
         helm: ["helm-chart"],
-        k8s: ["k8s-smoke"],
-        sdk_pack: ["sdk-pack-smoke"],
         site: ["docs", "pages"],
         product: ["workspace-quota"],
-        ui_pack: ["ui-pack"],
       } as const;
       for (const job of consumers[flag as keyof typeof consumers])
         needs[job].result = "skipped";
@@ -929,6 +923,9 @@ test("required integration never treats an unplanned skip as success", () => {
     "e2e-gate",
     "conformance",
     "quickstart-gate",
+    "k8s-smoke",
+    "sdk-pack-smoke",
+    "ui-pack",
   ]);
   expect(job?.if).toMatch(/^always\(\)/);
   expect(job?.steps.find((s) => s.id === "verdict")?.env?.RESULT).toBe(
@@ -966,6 +963,72 @@ test("required integration never treats an unplanned skip as success", () => {
   expect(verdict("integration", { ...docs, DOCS_ONLY: "" })).not.toBe(0);
   expect(verdict("integration", { ...docs, RESULT: "failure" })).not.toBe(0);
 });
+
+function heavyVerdict(needs: unknown, only = "all") {
+  return verdict(
+    "integration",
+    { RESULTS: JSON.stringify(needs), ONLY: only },
+    "heavy-results",
+  );
+}
+
+const planKey = {
+  "k8s-smoke": "k8s",
+  "sdk-pack-smoke": "sdk_pack",
+  "ui-pack": "ui_pack",
+} as const;
+
+test("heavy results bind named jobs to the plan and selection", () => {
+  const step = workflow.jobs.integration?.steps.find(
+    (s) => s.id === "heavy-results",
+  );
+  expect(step?.if).toBe("!cancelled()");
+  expect(step?.env).toEqual({
+    RESULTS: `\${{ toJSON(needs) }}`,
+    ONLY: `\${{ github.event.inputs.only || 'all' }}`,
+  });
+});
+
+test.each(heavyConsumers)(
+  "integration holds %s to the plan: a planned run must succeed, an omitted one must skip",
+  (job) => {
+    const flag = planKey[job];
+    const needs = (plan: string, result: string | null | undefined) => ({
+      changes: {
+        result: "success",
+        outputs: {
+          k8s: "false",
+          sdk_pack: "false",
+          ui_pack: "false",
+          [flag]: plan,
+        },
+      },
+      "k8s-smoke": { result: "skipped" },
+      "sdk-pack-smoke": { result: "skipped" },
+      "ui-pack": { result: "skipped" },
+      [job]: result === undefined ? undefined : { result },
+    });
+    expect(heavyVerdict(needs("true", "success"))).toBe(0);
+    expect(heavyVerdict(needs("false", "skipped"))).toBe(0);
+    for (const result of [
+      "skipped",
+      "failure",
+      "cancelled",
+      "",
+      null,
+      undefined,
+    ])
+      expect(heavyVerdict(needs("true", result))).not.toBe(0);
+    for (const result of ["success", "failure", "cancelled"])
+      expect(heavyVerdict(needs("false", result))).not.toBe(0);
+    // An `only` other than all or integration plans no heavy job at all.
+    expect(heavyVerdict(needs("true", "skipped"), "k8s-smoke")).not.toBe(0);
+    expect(heavyVerdict(needs("true", "success"), "integration")).not.toBe(0);
+    expect(heavyVerdict(needs("true", "skipped"), "integration")).toBe(0);
+    for (const value of ["", "TRUE", "unknown"])
+      expect(heavyVerdict(needs(value, "skipped"))).not.toBe(0);
+  },
+);
 
 /** The integration verdict's list of every domain, as its step sets it. */
 function integrationDomains() {
@@ -1434,6 +1497,7 @@ test("the required e2e and quickstart names are gate jobs of this workflow, neve
   }
   expect(workflow.jobs.integration?.steps.map((s) => s.id)).toEqual([
     "verdict",
+    "heavy-results",
     "cancelled",
   ]);
 });

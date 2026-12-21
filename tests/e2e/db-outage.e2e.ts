@@ -27,12 +27,10 @@ import { heldOffHost, restartedLoops, splitUnresolved } from "./outage-log.ts";
  * beats an outage of 15 s that began there outlasted the lease and lost the
  * turn (`worker_ownership_lost`).
  *
- * The slack loop passes every 2 s, so it fails three passes in a row in the
- * outage and exits; it comes back as the product's would, through its
- * restart policy (tests/e2e/compose.yml). Until it is back its name answers
- * nothing, and the API keeps granting egress against the addresses that name
- * answered with in the last five minutes. Its restart count and log are read
- * the way postgres is stopped.
+ * The slack loop passes every 10 s and waits that long after a failed pass,
+ * so the outage cannot fail three in a row: it rides the outage out, and has
+ * only to finish a pass once postgres is started again. Its log is read the
+ * way postgres is stopped.
  *
  * A stopped container leaves Docker's DNS, and a name nobody holds is asked
  * of the host's resolver, which can leave a lookup waiting four seconds for
@@ -45,14 +43,14 @@ import { heldOffHost, restartedLoops, splitUnresolved } from "./outage-log.ts";
  * answering. The API's log in the outage must show the 57P01 and no
  * EAI_AGAIN; the slack loop's log, no EAI_AGAIN.
  *
- * One line is not an EAI_AGAIN failure: while the slack container restarts
- * its name is briefly empty in Docker's DNS, and the API says it holds that
- * host off at the addresses it last answered with. The scheduler loop passes
- * every 5 s, so it too can fail three passes in the outage, exit and leave
- * its name empty for that moment. That is the product doing what it is meant
- * to, so splitUnresolved leaves those lines out of the count, but only for a
- * loop whose container's restart count rose since before the stop, and the
- * count is printed; every other EAI_AGAIN line still fails the test.
+ * One line is not an EAI_AGAIN failure. The scheduler loop passes every 5 s,
+ * so it can fail three passes in the outage and exit, and while its restart
+ * policy (tests/e2e/compose.yml) brings it back its name is briefly empty in
+ * Docker's DNS: the API says it holds that host off at the addresses it last
+ * answered with. That is the product doing what it is meant to, so
+ * splitUnresolved leaves those lines out of the count, but only for a loop
+ * whose container's restart count rose since before the stop, and the count
+ * is printed; every other EAI_AGAIN line still fails the test.
  */
 const api = new Api(await e2eStack());
 afterAll(deleteMadeAgents);
@@ -150,19 +148,14 @@ async function restartCount(id: string): Promise<number> {
   return Number((await must("inspect", "-f", "{{.RestartCount}}", id)).trim());
 }
 
-/** The slack loop restarted after `before` restarts and finished a pass since. */
-function slackBack(id: string, before: number): Promise<number> {
-  return poll("the slack loop to come back and pass", 120_000, async () => {
-    const restarts = await restartCount(id);
-    if (restarts <= before) return null;
-    const started = (
-      await must("inspect", "-f", "{{.State.StartedAt}}", id)
-    ).trim();
-    const logs = await docker("logs", "--since", started, id);
+/** The slack loop finished a pass after `since`. */
+function slackPassed(id: string, since: Date): Promise<true> {
+  return poll("the slack loop to pass again", 120_000, async () => {
+    const logs = await docker("logs", "--since", since.toISOString(), id);
     return `${logs.stdout}${logs.stderr}`.includes(
       '"message":"Slack pass completed"',
     )
-      ? restarts
+      ? true
       : null;
   });
 }
@@ -239,6 +232,7 @@ async function throughOutage(attempt: number): Promise<boolean> {
   const apiContainer = await container("api");
   const holder = await createNameHolder(postgres);
   let stopAt = new Date();
+  let startedAt = new Date();
   try {
     // Started before postgres stops, so the alias is never without an owner.
     // It is up before the beat is picked, so nothing but the stop follows the
@@ -262,6 +256,7 @@ async function throughOutage(attempt: number): Promise<boolean> {
     try {
       await Bun.sleep(Math.max(0, OUTAGE_MS - (Date.now() - down)));
     } finally {
+      startedAt = new Date();
       await must("start", postgres);
     }
   } finally {
@@ -307,12 +302,10 @@ async function throughOutage(attempt: number): Promise<boolean> {
   expect(slackUnresolved).toEqual([]);
   // The name holder must not hide the outage: open connections still end 57P01.
   expect(dropped.length).toBeGreaterThan(0);
-  const restarted = Date.now();
-  expect(await slackBack(slack, restarts.slack)).toBeGreaterThan(
-    restarts.slack,
-  );
+  const answered = Date.now();
+  await slackPassed(slack, startedAt);
   console.log(
-    `db outage: slack loop back and passing ${Date.now() - restarted} ms after the API answered`,
+    `db outage: slack loop passing ${Date.now() - answered} ms after the API answered`,
   );
   const turn = await api.settledTurn(sessionId, long.turn_id);
   const calls = await api.modelCalls(spec("long"));

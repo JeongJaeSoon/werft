@@ -8,6 +8,7 @@ on:
       - .github/scripts/pr-ticket-ref.ts
       - .github/scripts/pr-ticket-ref.test.ts
       - .github/workflows/pr-ticket-ref-test.yml
+  workflow_dispatch:
 
 permissions:
   contents: read

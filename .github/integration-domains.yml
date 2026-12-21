@@ -434,6 +434,7 @@ domains:
       - tests/agent-cleanup.test.ts
       - tests/ci-images.test.ts
       - tests/ci-static-checks.test.ts
+      - tests/contract-record.test.ts
       - tests/e2e/real-model.test.ts
       - tests/e2e/shared-network.test.ts
       - tests/local-sh.test.ts
@@ -452,14 +453,15 @@ domains:
       - packages/system/
       - packages/ui/
       - packages/testkit/src/busy-answers.
-      - packages/testkit/src/fake-anthropic.
-      - packages/testkit/src/fake-bucket.
+      - packages/testkit/src/fakes/anthropic.
+      - packages/testkit/src/fakes/bucket.
+      - packages/testkit/src/fakes/contracts.
       - packages/testkit/src/fakes/github.
-      - packages/testkit/src/fake-latency.
+      - packages/testkit/src/fakes/latency.
       - packages/testkit/src/property.
       - packages/testkit/src/git-http.
-      - packages/testkit/src/request-log.
-      - packages/testkit/src/scripted-messages.
+      - packages/testkit/src/fakes/request-log.
+      - packages/testkit/src/fakes/scripted-messages.
       - packages/testkit/src/workspace.
       - tests/agent-cleanup.
       - tests/agent-sdk-compat/
@@ -467,6 +469,8 @@ domains:
       - tests/fake-servers
       - tests/shell-early-close.
       - tests/ci-concurrency.
+      - tests/ci-dispatch-coverage.
+      - tests/contract-record.
       - tests/ci-images.
       - tests/ci-services.
       - tests/ci-plan.
@@ -488,6 +492,7 @@ domains:
       - tests/integration-jobs.
       - tests/seat-load.
       - tests/kind-smoke.
+      - tests/kind-measure.
       - tests/local-sh.
       - tests/pages-target.
       - tests/pages-workflow.

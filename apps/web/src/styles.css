@@ -74,6 +74,13 @@ select:focus-visible,
   outline-offset: 2px;
 }
 
+/* Code moves focus to these so a screen reader starts there. Tab never reaches
+   them, and browsers still call that focus visible, so they draw no ring. */
+:is(h1, h2, h3, main)[tabindex="-1"]:focus-visible,
+h1 [tabindex="-1"]:focus-visible {
+  outline: none;
+}
+
 .web-auth {
   width: 100%;
   max-width: min(100%, 28rem);

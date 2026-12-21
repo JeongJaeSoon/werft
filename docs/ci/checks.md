@@ -18,6 +18,16 @@
 
 T2와 T4의 gate는 PR의 merge를 막지 않는다. 실패가 어디에 남는지는 [필수가 아닌 gate](#필수가-아닌-gate)의 표에 있다.
 
+## 3단 구성
+
+| 단 | 이름 | 무엇 | 도는 때 |
+| --- | --- | --- | --- |
+| 1단 | `check` | 타입, lint, 정책·단위 시험, 문서, chart. `integration (<domain>)` job도 함께 기다린다 | 모든 PR, main push |
+| 2단 | `integration` | 서비스가 붙는 시험, `e2e`, `quickstart`, 그리고 무거운 job(`k8s-smoke`, `sdk-pack-smoke`, `ui-pack`). 뒤 티켓이 더하는 무거운 job도 여기에 둔다 | 모든 PR, main push. 무거운 job은 계획이 true일 때만 |
+| 3단 | main, 야간, 릴리스 | conformance, `workspace-quota`, 릴리스 gate, 야간 gate | main push, schedule, 수동 dispatch |
+
+VL 확인 worker는 job 하나만 필요하면 `gh workflow run ci.yml -f only=<job>`으로 돌린다. `only`에는 `check`, `integration`과 위 job 이름이 있고, `all`이 아닌 값은 나머지를 skip한다. schedule이나 `pull_request.paths`로 도는 workflow는 모두 `workflow_dispatch`가 있어야 하고, `tests/ci-dispatch-coverage.test.ts`가 이를 지킨다.
+
 ## 필수 check
 
 ruleset의 필수 이름은 아래 여섯 개다. 이름은 그 job이 PR에서 내는 check 이름이다. `tests/ci-static-checks.test.ts`가 이 표의 이름이 표에 적힌 job의 이름과 같은지, PR에서 도는 workflow에 같은 이름의 job이 둘이 아닌지를 확인한다. 그 시험은 job의 `if`와 `paths`, matrix 값에서 오는 이름을 보지 않는다.
@@ -26,8 +36,8 @@ ruleset의 필수 이름은 아래 여섯 개다. 이름은 그 job이 PR에서 
 | --- | --- | --- | --- | --- |
 | `gitleaks` | `gitleaks.yml` · `gitleaks` | 새 commit 범위에 secret이 없다. 범위 안 merge commit의 diff도 본다. 클라우드 agent의 commit처럼 로컬 hook을 거치지 않은 commit에는 이것이 유일한 secret 검사다 | 모든 PR, main push | 2분 / 10분 |
 | `supply-chain` | `images.yml` · `supply-chain` | 이미지 빌드가 계획됐으면 그 빌드가 끝났다. 빌드한 이미지와 npm 의존성에 고칠 수 있는 high·critical 취약점이 없다. 예외 항목마다 이유와 만료일이 있다. 빌드나 scan이 실패하거나 결과가 없으면 실패다. scan이 돌았지만 advisory 쪽 장애로 답을 얻지 못한 것만 PR과 main push에서 경고로 지나간다 | 모든 PR, main push, 릴리스 tag, 매일 03:17 UTC. 이미지에 닿지 않는 변경은 npm 감사만 한다 | 10분 / 빌드 30분, 판정 10분 |
-| `check` | `ci.yml` · `check` | 집계. 타입, lint, 정책 시험, 제품 산출물, chart ([구성원](#check의-구성원)) | 모든 PR, main push | 구성원 표 / 2분 |
-| `integration` | `ci.yml` · `integration` | 집계. 서비스가 붙는 시험 전체와 `e2e`, `quickstart`, conformance ([구성원](#integration의-구성원)) | 모든 PR, main push | 구성원 표 / 2분 |
+| `check` | `ci.yml` · `check` | 집계. 타입, lint, 정책 시험, 문서 사이트, chart ([구성원](#check의-구성원)) | 모든 PR, main push | 구성원 표 / 2분 |
+| `integration` | `ci.yml` · `integration` | 집계. 서비스가 붙는 시험 전체와 `e2e`, `quickstart`, conformance, `k8s-smoke`, `sdk-pack-smoke`, `ui-pack` ([구성원](#integration의-구성원)) | 모든 PR, main push | 구성원 표 / 2분 |
 | `e2e` | `ci.yml` · `e2e-gate` | compose 스택에서 세션 한 바퀴가 돈다(`tests/e2e/run.sh`). 판정은 `e2e (scenario)` job의 결과다 | 판정은 모든 PR과 main push. 시나리오 job은 릴리스용 push, 하루 한 번 main head의 수동 run(`daily-suites.yml`), 직접 수동 실행에서 돈다 | 9분 / 시나리오 30분, 판정 2분 |
 | `quickstart` | `ci.yml` · `quickstart-gate` | `docs/quickstart.md`와 API 가이드의 명령이 적힌 대로 돈다. 판정은 `quickstart (guides)` job의 결과다 | 판정은 모든 PR과 main push. 가이드 job은 릴리스용 push, 하루 한 번 main head의 수동 run(`daily-suites.yml`), 직접 수동 실행에서 돈다 | 8분 / 가이드 30분, 판정 2분 |
 
@@ -53,21 +63,23 @@ ruleset의 필수 이름은 아래 여섯 개다. 이름은 그 job이 PR에서 
 | `integration (<domain>)` | [integration의 구성원](#integration의-구성원)과 같은 job이다. `check`도 읽는다 | 아래 | 아래 |
 | `docs` | 문서 사이트가 빌드되고 self-hosting URL 규칙을 지킨다 | PR에서만. 사이트가 빌드에 쓰는 경로(`ci-plan.sh`의 `is_site_path`)나 사이트 내용을 바꿨을 때 | 3분 / 10분 |
 | `pages` | Pages에 올릴 사이트의 구조와 크기 예산 | `docs` 뒤 | 1분 / 5분 |
-| `ui-pack` | UI 패키지의 tarball 내용, 빈 앱에서의 설치·타입·빌드·렌더 | UI 패키지가 쓰는 경로(`is_ui_pack_path`)를 바꾼 PR. 재사용하지 않은 main push | 2분 / 10분 |
-| `sdk-pack-smoke` | SDK 번들의 버전, 빈 프로젝트에서의 설치·타입·샘플 실행 | `packages/sdk`, `packages/client`, `packages/contracts`, `examples`, lockfile처럼 SDK를 받는 쪽에 닿는 것을 바꾼 PR과 push | 2분 / 15분 |
 | `workspace-quota` | quota가 되는 daemon에서 workspace 시험 | `docker` domain을 계획한 릴리스용 push 또는 수동 실행. `daily-suites.yml`이 main head에서 하루 한 번 확인한다 | 3분 / 15분 |
 | `helm-chart` | `helm lint`, render 검사, kubeconform | chart 검사가 쓰는 경로(`is_helm_path`)를 바꾼 PR. 재사용하지 않은 main push | 1분 / 10분 |
-| `k8s-smoke` | kind에 chart를 설치하고 install, session, reclaim, egress, upgrade, contract 단계를 지난다 | `deploy/` 아래, 실행 backend, scheduler, kind가 쓰는 stand-in, Dockerfile, lockfile, CI 계획 파일을 바꾼 PR. main push는 게시물을 이루는 경로와 릴리스가 필요한 commit도. 목록은 `.github/scripts/ci-plan.sh`의 `is_k8s_path`, `is_publish_path` | 9분 / 30분 |
 
-`pages`와 `k8s-smoke`도 실패하면 `check`가 빨갛다. 필수 이름은 아니지만 필수 check를 막는다.
+`pages`도 실패하면 `check`가 빨갛다. 필수 이름은 아니지만 필수 check를 막는다.
 
 ### integration의 구성원
+
+무거운 job(`k8s-smoke`, `sdk-pack-smoke`, `ui-pack`)은 `check`가 아니라 `integration`이 기다린다. `integration`의 `heavy-results` 단계가 `changes`의 계획과 대조한다. 계획이 true인 job은 `success`여야 하고, false이거나 dispatch `only`가 그 job이 아니면 `skipped`여야 한다. 돌아야 하는데 skip된 job, cancelled, failure는 실패다. 새 무거운 job은 그 단계의 jq 표에 한 줄 더한다.
 
 | job | 지키는 것 | 도는 때 | 실행 시간 예산 (p90) / 한도 |
 | --- | --- | --- | --- |
 | `integration (<domain>)` 또는 `integration (<domain> i/N)` | 그 domain의 시험 파일 전부. junit을 읽어, 맡은 파일이 모두 돌았고 선언된 skip만 건너뛰었는지 확인한다 | 문서만 바꾼 변경은 없음. web console만 바꾼 변경은 `surface`. 그 밖의 PR은 바뀐 경로가 닿는 시험 파일이 든 domain(아래). 그런 domain이 없으면 없음. main push는 전부 | 6분 / 15분 |
 | `e2e` (`e2e-gate`) | 위 표 | 위 표 | 위 표 |
 | `quickstart` (`quickstart-gate`) | 위 표 | 위 표 | 위 표 |
+| `k8s-smoke` | kind에 chart를 설치하고 install, session, reclaim, egress, upgrade, contract 단계를 지난다 | `deploy/` 아래, 실행 backend, scheduler, kind가 쓰는 stand-in, Dockerfile, lockfile, CI 계획 파일을 바꾼 PR. main push는 게시물을 이루는 경로와 릴리스가 필요한 commit도. 목록은 `.github/scripts/ci-plan.sh`의 `is_k8s_path`, `is_publish_path` | 9분 / 30분 |
+| `sdk-pack-smoke` | SDK 번들의 버전, 빈 프로젝트에서의 설치·타입·샘플 실행 | `packages/sdk`, `packages/client`, `packages/contracts`, `examples`, lockfile처럼 SDK를 받는 쪽에 닿는 것을 바꾼 PR과 push | 2분 / 15분 |
+| `ui-pack` | UI 패키지의 tarball 내용, 빈 앱에서의 설치·타입·빌드·렌더 | UI 패키지가 쓰는 경로(`is_ui_pack_path`)를 바꾼 PR. 재사용하지 않은 main push | 2분 / 10분 |
 | `conformance (<engine>)` | 엔진 셋의 conformance suite | PR에서는 돌지 않는다. 릴리스가 필요한 main push(릴리스 여부를 읽지 못한 push도), 수동 run, 하루 한 번 main head의 수동 run(`daily-suites.yml`) | - / 30분 |
 
 domain과 그 서비스는 `.github/integration-domains.yml`에 한 번 적는다.
@@ -112,7 +124,7 @@ PR의 merge를 막지 않는다. 아래 표의 다섯 workflow(D2 gate, Keycloak
 
 - main을 깨는 변경을 찾는 때가 최대 하루 늦다. 이 다섯 workflow는 병합 직후가 아니라 다음 야간 run에서 처음 본다.
 - 릴리스를 다시 시도하기 전에는 `ci.yml`을 `only=<suite>`로 손으로 돌린다. 일반 main push가 e2e, 가이드, `workspace-quota`를 돌리지 않아서 그 head에 릴리스 gate가 읽을 근거가 없을 수 있다(아래 [취소된 릴리스 push run](#취소된-릴리스-push-run)).
-- chart나 실행 backend를 바꾸는 PR은 병합 전에 K8s 묶음(`k8s-replicas.yml`, `k8s-upgrade.yml`, `k8s-netpol.yml`)을 그 branch에서 수동 dispatch한다. PR 단계에 남는 것은 필수 `check` 안의 `k8s-smoke`뿐이다.
+- chart나 실행 backend를 바꾸는 PR은 병합 전에 K8s 묶음(`k8s-replicas.yml`, `k8s-upgrade.yml`, `k8s-netpol.yml`)을 그 branch에서 수동 dispatch한다. PR 단계에 남는 것은 필수 `integration` 안의 `k8s-smoke`뿐이다.
 
 | workflow | 지키는 것 | PR에서 도는 경로 | 야간 (UTC) | main·야간·수동 run이 실패하면 |
 | --- | --- | --- | --- | --- |
@@ -125,6 +137,7 @@ PR의 merge를 막지 않는다. 아래 표의 다섯 workflow(D2 gate, Keycloak
 | `install-rehearsal.yml` | 게시된 릴리스를 바깥 운영자처럼(로그인과 token 없이) compose와 kind에 설치하면 `/readyz`가 200을 낸다 | workflow 자신, `rehearsal-release.sh` | 없음. 수동(릴리스 tag를 줄 수 있다) | 빨간 run뿐 |
 | `litellm-price-drift.yml` | 모델 가격표가 LiteLLM의 가격에서 벗어나지 않았다. 적어 둔 의도한 차이는 허용한다 | 가격표와 비교 스크립트 | 월요일 00:17 | 이슈 `litellm-price-drift` |
 | `package-retention.yml` | 패키지 보존 규칙의 시험과 dry run | 스크립트, 그 시험, workflow 자신 | 일요일 20:41 | 빨간 run뿐 |
+| `contract-record.yml` | 계약 fixture(`tests/fixtures/contracts/`)에 옮길 실제 응답 모양을 녹화한다. 문자열과 숫자를 지운 뒤(`.github/scripts/contract-blank.jq`) 하루만 남는 artifact로 올린다. secret `CONTRACT_SLACK_BOT_TOKEN`, `CONTRACT_GITHUB_APP_ID`, `CONTRACT_GITHUB_APP_PRIVATE_KEY`, `CONTRACT_GITHUB_INSTALLATION_ID`, `CONTRACT_ANTHROPIC_API_KEY`, `CONTRACT_KUBECONFIG`를 읽고, 고른 service의 secret이 없으면 `skipped: no secret`으로 성공한다 | - | 없음. 수동(service를 고른다) | 빨간 run뿐 |
 | `pr-ticket-ref.yml` | PR 본문에 `Fixes`, `Part of`, `Refs` 가운데 하나와 `94S-<번호>`가 줄 어디엔가 있다(대소문자 무시, 코드 블록 안도 센다). 없으면 무엇을 적을지 알리고 실패한다. 작성자가 GitHub bot(`user.type`이 `Bot`이거나 login이 `[bot]`으로 끝남, 예: dependabot)이면 "bot PR이라 티켓 검사 생략"을 찍고 통과한다. 사람과 worker PR은 예외가 없다. 필수 check는 아니다 | 모든 PR, 본문을 고칠 때도. 판정 시험은 `pr-ticket-ref-test.yml`이 스크립트와 시험이 바뀐 PR에서 돌린다 | - | 빨간 run뿐 |
 | `images.yml`의 야간 run | checkout의 Dockerfile로 두 아키텍처의 이미지를 빌드해 취약점을 다시 본다(게시하지 않는다). npm 감사도 한다 | - | 매일 03:17 | 이슈 `ci-supply-chain` |
 | `images.yml`의 릴리스 경로(`release-gate`, `worker-compat-release`) | 릴리스할 commit에서 `ci.yml`의 push run이 green이고, 세 엔진의 conformance가 통과했고, 그 commit의 push·수동 run에서 `e2e (scenario)` 세 shard, `quickstart` 두 가이드, `workspace-quota`가 시험 step까지 통과했고(`release-auto.sh suites`), main의 게시 chain이 chart 게시까지 갔고, core 번들 entry가 총량(`packages/core/src/bundle-total.ts`의 `TOTAL_BYTES`, 재는 쪽은 `.github/scripts/bundle-size.ts`) 안이고, 이전 worker와 호환된다. 릴리스가 필요한 main push는 이 근거를 남기려고 PR run을 재사용하지 않고 직접 돈다 | - | 릴리스가 필요한 main push. 손으로 민 `v*` 태그(`tag-conformance`) | 릴리스가 멈춘다 |
@@ -171,7 +184,7 @@ gate가 지키는 동작은 어느 경로의 코드로도 바뀔 수 있다. 아
 | 막힌 것이 정책 때문이다(정책을 끄면 열리고, 켜면 다시 막힌다) | 보지 않는다 | 본다 |
 | 정책 변경이 node에 닿을 때까지 기다렸다가 판정한다 | 한 번만 시도한다 | 기다린다 |
 
-`k8s-smoke`는 필수 `check`의 구성원이고 chart와 실행 backend를 바꾼 PR에서 돈다. 그래서 worker Pod가 cluster 안의 api, DB, DNS에 닿게 되는 회귀는 PR에서 잡힌다. worker Pod가 바깥 주소나 kube-apiserver에 닿게 되는 회귀와, 막힌 것이 정책 덕분인지는 `k8s-netpol`만 본다.
+`k8s-smoke`는 필수 `integration`의 구성원이고 chart와 실행 backend를 바꾼 PR에서 돈다. 그래서 worker Pod가 cluster 안의 api, DB, DNS에 닿게 되는 회귀는 PR에서 잡힌다. worker Pod가 바깥 주소나 kube-apiserver에 닿게 되는 회귀와, 막힌 것이 정책 덕분인지는 `k8s-netpol`만 본다.
 
 ## 시간 목표와 runner
 
@@ -217,6 +230,7 @@ bun run check:fast
 - 타입을 바꿨으면 `bun run typecheck`도 돌린다(CI에서 약 5분. tsc를 CPU 수만큼씩만 동시에 돌려 러너 메모리 안에서 끝난다). 묶음에는 넣지 않았다. CI 밖에서는 동시에 3개만 돌린다(`CI` 변수가 있으면 CPU 수, `--jobs`로 덮어쓴다).
 - 로컬은 `bun run typecheck:changed`와 `bun run test:changed`, 전체는 CI다. origin/main과의 merge-base 대비 바뀐 패키지만 돈다. typecheck는 그 패키지에 의존하는 패키지와 `root`·`tests`까지, test는 바뀐 패키지(와 `tests/`, `examples/`)만 돌고 `*.integration.test.ts`는 CI에 맡긴다. 루트의 `tsconfig*.json`, 루트 `package.json`, `bun.lock`이 바뀌면 전체로 돈다(패키지 안의 `tsconfig.json`은 그 패키지만 고른다). `scripts/`나 `.github/scripts/`만 바뀌면 typecheck는 `root`·`tests`를 돌지만 test는 아무것도 부르지 않는다. origin/main이 없으면 `git fetch origin main`을 안내하고 2로 끝난다.
 - `bun run lint`는 진단을 20개까지만 보인다. warning이 그보다 많아서, 실패해도 error의 위치가 "Diagnostics not shown"에 묻힌다. 묶음은 error만 보이게 돌린다.
+- PR을 열기 전에는 commit한 뒤 `bun scripts/pre-pr.ts`를 돌린다. `origin/main`을 받고, 바뀐 패키지 시험, lint, baseline ratchet, 바뀐 시험 파일이 도는 integration 잡, main 병합 충돌, migration을 바꿨으면 `db:restack --check`를 차례로 보고, 처음 실패한 단계에서 1로 끝난다.
 - 로컬의 typecheck, lint, 시험 전체는 `bun run check`다.
 
 ## 규칙
