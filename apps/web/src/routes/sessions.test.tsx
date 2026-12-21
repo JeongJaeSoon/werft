@@ -383,6 +383,44 @@ describe("sessions screen without the approval inbox", () => {
     const tabs = await screen.findByRole("tablist", { name: "상태로 보기" });
     expect(tabs.getAttribute("data-variant")).toBe("line");
   });
+
+  // Layout the DOM cannot measure, so the classes that make it are named.
+  test("the tabs and the search keep the classes that place them", async () => {
+    renderAt("/sessions", {
+      "GET /v1/auth/me": () => json(200, me()),
+      "GET /v1/sessions": () =>
+        json(200, { items: [summary(SESSION_ID)], next_cursor: null }),
+    });
+    const classes = (node: Element | null | undefined) =>
+      node?.className.split(" ") ?? [];
+    const tabs = await screen.findByRole("tablist", { name: "상태로 보기" });
+    expect(classes(tabs)).toEqual(
+      expect.arrayContaining([
+        "w-auto",
+        "justify-start",
+        "gap-4.5",
+        "border-b",
+        "max-md:-mx-4",
+        "max-md:px-4",
+        "md:w-full",
+      ]),
+    );
+    const line = "group-data-[variant=line]/tabs-list:";
+    expect(classes(within(tabs).getAllByRole("tab")[0])).toEqual(
+      expect.arrayContaining([
+        `${line}h-9.25`,
+        `${line}pb-px`,
+        `${line}leading-5`,
+      ]),
+    );
+    const wrapper = screen.getByRole("searchbox", {
+      name: "제목이나 ID로 찾기",
+    }).parentElement;
+    expect(classes(wrapper)).toEqual(
+      expect.arrayContaining(["w-full", "max-w-none", "flex-none", "sm:w-60"]),
+    );
+    expect(classes(wrapper?.parentElement)).toContain("mt-2");
+  });
 });
 
 describe("sessions list", () => {
@@ -1145,6 +1183,9 @@ describe("sessions list", () => {
     expect(running?.querySelector("span[title]")?.getAttribute("title")).toBe(
       "끝난 턴의 합, 지금 도는 턴은 빠짐",
     );
+    expect(
+      running?.querySelector("span[title] > span")?.className.split(" "),
+    ).toContain("max-xl:hidden");
     const idle = await timeOf(IDLE_ID);
     expect(idle?.textContent).toBe("5분");
     expect(idle?.querySelector("[title]")).toBeNull();

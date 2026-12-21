@@ -301,7 +301,7 @@ export function SessionsScreen() {
                   countTone={
                     name === "all" ? undefined : FILTER_COUNT_TONE[name]
                   }
-                  className="group-data-[variant=line]/tabs-list:h-9.25 group-data-[variant=line]/tabs-list:px-0.5 group-data-[variant=line]/tabs-list:pb-px group-data-[variant=line]/tabs-list:leading-5 group-data-[orientation=horizontal]/tabs:after:inset-x-0"
+                  className="group-data-[variant=line]/tabs-list:h-9.25 group-data-[variant=line]/tabs-list:pb-px group-data-[variant=line]/tabs-list:leading-5"
                 >
                   {name === "all"
                     ? t("sessionList.filter.all")
@@ -310,9 +310,10 @@ export function SessionsScreen() {
               ))}
             </TabsList>
           </Tabs>
+          {/* 24px under the tabs, where the column's own gap is 16. */}
           <div
             data-slot="list-toolbar"
-            className="flex flex-wrap items-center gap-2"
+            className="mt-2 flex flex-wrap items-center gap-2"
           >
             <SearchInput
               ref={search}
@@ -325,7 +326,7 @@ export function SessionsScreen() {
                 setQuery(event.target.value);
                 if (address.page) goToPage(1, { replace: true });
               }}
-              wrapperClassName="w-full flex-none sm:w-[260px]"
+              wrapperClassName="w-full max-w-none flex-none sm:w-60"
             />
             <SelectFilter
               label={t("sessionList.relation.label")}
