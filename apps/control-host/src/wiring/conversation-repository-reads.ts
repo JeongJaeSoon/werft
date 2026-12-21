@@ -31,7 +31,8 @@ export function wireConversationRepositoryReads(deps: RepositoryReadDeps) {
  */
 export function wireConversationReads(
   deps: Omit<RepositoryReadDeps, "store"> &
-    Omit<ReadToolDeps, "repositories" | "contexts"> & {
+    Omit<ReadToolDeps, "repositories" | "repositoriesOf" | "contexts"> & {
+      repositoriesOf: NonNullable<ReadToolDeps["repositoriesOf"]>;
       contexts: ReadToolDeps["contexts"] &
         Parameters<typeof createTopicSessionChecks>[0]["contexts"];
     },
@@ -50,6 +51,7 @@ export function wireConversationReads(
       contexts: deps.contexts,
       events: deps.events,
       repositories: repositories.reads,
+      repositoriesOf: deps.repositoriesOf,
     }),
   };
 }
