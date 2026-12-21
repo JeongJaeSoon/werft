@@ -35,7 +35,7 @@ export function createFakeControlApi(
         headers: { "set-cookie": "__Host-werft_session=owner; Path=/" },
       }),
     "GET /v1/auth/me": () =>
-      Response.json({ user: { id: "owner" }, workspace: { id: "workspace" } }),
+      Response.json({ user: { id: "user" }, workspace: { id: "workspace" } }),
     "GET /v1/connections": () =>
       Response.json({ items: [{ id: "fake", models: ["model"] }] }),
     "GET /v1/limits": () =>
