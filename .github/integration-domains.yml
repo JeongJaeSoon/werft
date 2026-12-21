@@ -451,14 +451,14 @@ domains:
       - packages/system/
       - packages/ui/
       - packages/testkit/src/busy-answers.
-      - packages/testkit/src/fake-anthropic.
-      - packages/testkit/src/fake-bucket.
+      - packages/testkit/src/fakes/anthropic.
+      - packages/testkit/src/fakes/bucket.
       - packages/testkit/src/fakes/github.
-      - packages/testkit/src/fake-latency.
+      - packages/testkit/src/fakes/latency.
       - packages/testkit/src/property.
       - packages/testkit/src/git-http.
-      - packages/testkit/src/request-log.
-      - packages/testkit/src/scripted-messages.
+      - packages/testkit/src/fakes/request-log.
+      - packages/testkit/src/fakes/scripted-messages.
       - packages/testkit/src/workspace.
       - tests/agent-sdk-compat/
       - tests/baseline-ratchet.

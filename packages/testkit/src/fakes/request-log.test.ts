@@ -3,7 +3,7 @@ import {
   type FakeAnthropicServer,
   startFakeAnthropicServer,
   textReply,
-} from "./fake-anthropic.ts";
+} from "./anthropic.ts";
 import { createRequestLog } from "./request-log.ts";
 
 const call = (id: string, history: string[] = []) => ({

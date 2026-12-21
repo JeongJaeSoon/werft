@@ -1,12 +1,12 @@
 import { describe, expect, test } from "bun:test";
-import type { RecordedRequest } from "./fake-anthropic.ts";
-import { startFakeAnthropicServer, textReply } from "./fake-anthropic.ts";
+import type { RecordedRequest } from "./anthropic.ts";
+import { startFakeAnthropicServer, textReply } from "./anthropic.ts";
 import {
   bucketFrom,
   createAdmissionLog,
   createRefusalLog,
   rateLimitResponse,
-} from "./fake-bucket.ts";
+} from "./bucket.ts";
 import {
   CALL_SPEC_MARKER,
   costOf,

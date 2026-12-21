@@ -1,4 +1,4 @@
-import type { RecordedRequest } from "./fake-anthropic.ts";
+import type { RecordedRequest } from "./anthropic.ts";
 import {
   carriedIn,
   type GateRequest,

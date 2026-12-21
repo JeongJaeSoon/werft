@@ -1,11 +1,11 @@
-import { startFakeAnthropicServer } from "./fake-anthropic.ts";
+import { startFakeAnthropicServer } from "./anthropic.ts";
 import {
   bucketFrom,
   createAdmissionLog,
   createRefusalLog,
   rateLimitResponse,
-} from "./fake-bucket.ts";
-import { latencyFrom } from "./fake-latency.ts";
+} from "./bucket.ts";
+import { latencyFrom } from "./latency.ts";
 import { createRequestLog } from "./request-log.ts";
 import { costOf, specIdOf } from "./scripted-messages.ts";
 
