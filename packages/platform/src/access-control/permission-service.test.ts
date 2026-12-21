@@ -138,6 +138,12 @@ test("the explanation distinguishes team rules, inherited rights, missing rights
     sources: [{ target: { kind: "team", id: team } }],
   });
   expect(byAction["session.submit"]?.result).toBe("deny");
+  expect(byAction["task.spawn"]).toMatchObject({
+    result: "deny",
+    sources: [{ action: "session.submit" }],
+  });
+  expect(byAction["session.rename"]?.result).toBe("conditional");
+  expect(byAction["session.recover"]?.result).toBe("unset");
   expect(byAction["workspace.read"]?.result).toBe("allow");
   expect(byAction["member.manage"]?.result).toBe("unset");
   expect(byAction["binding.approve"]?.result).toBe("conditional");

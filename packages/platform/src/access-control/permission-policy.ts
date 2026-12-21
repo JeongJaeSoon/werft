@@ -217,15 +217,21 @@ export function permissionSources(
   return sources;
 }
 
+/** Starting a task submits work to a session after its conversation checks. */
+export function permissionFor(action: AuthorizationAction) {
+  return action === "task.spawn" ? "session.submit" : action;
+}
+
 /** An absent rule preserves the existing decision. Any explicit denial wins. */
 export function permissionEffect(
   action: AuthorizationAction,
   sources: readonly PermissionSource[],
 ) {
-  if (!ASSIGNABLE_ACTIONS.has(action)) return null;
+  const permission = permissionFor(action);
+  if (!ASSIGNABLE_ACTIONS.has(permission)) return null;
   let allowed = false;
   for (const rule of sources) {
-    if (rule.action !== action) continue;
+    if (rule.action !== permission) continue;
     if (rule.effect === "deny") return "deny";
     allowed = true;
   }

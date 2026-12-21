@@ -10,6 +10,7 @@ import {
   exportPermissionPolicy,
   holdsWorkspacePermission,
   permissionEffect,
+  permissionFor,
   permissionMatrix,
   permissionSources,
   previewPermissionPolicy,
@@ -106,26 +107,28 @@ export function createPermissionService({
         user_id: userId,
         role: user.role,
         revision,
-        permissions: permissionMatrix.map(({ action, check, agent_admin }) => {
-          const paths = sources.filter((s) => s.action === action);
-          const effect = permissionEffect(action, paths);
-          const granted = holdsWorkspacePermission(user.role, action, paths);
-          const result =
-            check === "unavailable"
-              ? "unavailable"
-              : effect === "deny"
-                ? "deny"
-                : action === "workspace.read"
-                  ? "allow"
-                  : check !== "role" ||
-                      (granted && action === "session.audit_read") ||
-                      (!granted && agent_admin)
-                    ? "conditional"
-                    : granted
-                      ? "allow"
-                      : "unset";
-          return { action, result, sources: paths };
-        }),
+        permissions: permissionMatrix.map(
+          ({ action, check, agent_admin, roles }) => {
+            const permission = permissionFor(action);
+            const paths = sources.filter((s) => s.action === permission);
+            const row = { action, sources: paths };
+            if (check === "unavailable")
+              return { ...row, result: "unavailable" };
+            if (permissionEffect(action, paths) === "deny")
+              return { ...row, result: "deny" };
+            if (action === "workspace.read") return { ...row, result: "allow" };
+            if (check === "scope" && !roles.includes(user.role))
+              return { ...row, result: "unset" };
+            if (check !== "role") return { ...row, result: "conditional" };
+            const granted = holdsWorkspacePermission(user.role, action, paths);
+            if (!granted)
+              return { ...row, result: agent_admin ? "conditional" : "unset" };
+            return {
+              ...row,
+              result: action === "session.audit_read" ? "conditional" : "allow",
+            };
+          },
+        ),
       };
     },
   };
