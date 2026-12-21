@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { hashJudgmentToken } from "./sessions/achievements/judgment-token.ts";
-import { hashTitleToken } from "./sessions/session-titler.ts";
+import { hashJudgmentToken } from "./achievements/judgment-token.ts";
+import { hashTitleToken } from "./titles/session-titler.ts";
 import { hashToken } from "./token-hash.ts";
 import { hashWorkerToken } from "./workers/worker-gateway.ts";
 

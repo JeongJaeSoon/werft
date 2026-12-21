@@ -1,25 +1,31 @@
 import {
   createPostgresAgentBudgetStore,
   createPostgresAgentEmergencyStopStore,
+  createPostgresAgentGitHubStore,
+  createPostgresAgentWorkspaceMcpStore,
   createPostgresDmSettingsStore,
   createPostgresMemoryAccessStore,
   createPostgresMemoryRefusalListStore,
   createPostgresRoutineStore,
   createPostgresSurfaceBindingStore,
+  createPostgresWorkspaceEmergencyStopStore,
 } from "@werft-ai/db";
 import type { StructuredLogger } from "@werft-ai/observability";
 import {
   type AgentStore,
   type AuthorizationPolicy,
+  type ChannelMemberCheckable,
   createAgentBudgetService,
   createAgentEmergencyStopService,
   createDmSettingsService,
   createMemoryAccessService,
   createMemoryRefusalListService,
   createRoutineService,
+  createWorkspaceEmergencyStopService,
   type RoutineThreadFinder,
 } from "@werft-ai/platform";
 import type { ApiRouter } from "./app.ts";
+import { registerWorkspaceEmergencyStopRoutes } from "./routes/access-control/workspace-emergency-stop.ts";
 import { registerAgentBudgetRoutes } from "./routes/agents/agent-budget.ts";
 import { registerAgentEmergencyStopRoutes } from "./routes/agents/agent-emergency-stop.ts";
 import { registerDmSettingsRoutes } from "./routes/agents/dm-settings.ts";
@@ -30,7 +36,9 @@ import { registerMemoryRefusalRoutes } from "./routes/memory/memory-refusals.ts"
 /**
  * The console's routes on an agent's settings that apply at once, not
  * through a release: its memory, what a harvest left out, its one-to-one
- * conversations, its routines, its emergency stop, and its monthly budget.
+ * conversations, its routines, its emergency stop, and its monthly budget;
+ * and the emergency stop of the whole workspace, which applies at once as
+ * an agent's does.
  */
 export function agentSettingRoutes(
   deps: {
@@ -38,6 +46,7 @@ export function agentSettingRoutes(
     authorization: AuthorizationPolicy;
     agents: Pick<AgentStore, "get">;
     routineThreads: RoutineThreadFinder;
+    channelMembers: ChannelMemberCheckable;
   },
   logger: StructuredLogger,
 ): (router: ApiRouter) => void {
@@ -59,17 +68,28 @@ export function agentSettingRoutes(
     authorization,
     store: createPostgresRoutineStore(db),
     bindings: createPostgresSurfaceBindingStore(db),
+    github: createPostgresAgentGitHubStore(db),
+    workspaceMcp: createPostgresAgentWorkspaceMcpStore(db),
     threads: deps.routineThreads,
+    members: deps.channelMembers,
   });
   const emergencyStop = createAgentEmergencyStopService({
     authorization,
     store: createPostgresAgentEmergencyStopStore(db),
+  });
+  const workspaceStop = createWorkspaceEmergencyStopService({
+    authorization,
+    store: createPostgresWorkspaceEmergencyStopStore(db),
   });
   const budget = createAgentBudgetService({
     authorization,
     store: createPostgresAgentBudgetStore(db),
   });
   return (router) => {
+    registerWorkspaceEmergencyStopRoutes(router, {
+      service: workspaceStop,
+      logger,
+    });
     registerMemoryRefusalRoutes(router, refusals);
     registerMemoryAccessRoutes(router, access);
     registerDmSettingsRoutes(router, dm);

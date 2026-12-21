@@ -3,7 +3,10 @@ import {
   type AgentRelease,
   type ApiErrorCode,
   apiErrorResponseSchema,
+  CSRF_HEADER_NAME,
+  CSRF_HEADER_VALUE,
   requestBodyInvalidDetailsSchema,
+  WEB_SESSION_COOKIE_NAME,
 } from "@werft-ai/contracts";
 import { MemoryLogSink, StructuredLogger } from "@werft-ai/observability";
 import {
@@ -11,7 +14,9 @@ import {
   type Caller,
   createAuthorizationPolicy,
   createSessionService,
+  type IdentityStore,
   InvalidCursorError,
+  type ResolvedWebSession,
   type SessionControl,
   type SessionDetailRecord,
   type SessionReader,
@@ -104,7 +109,11 @@ function app(
   overrides: Partial<SessionUnitOfWork & SessionReader & SessionControl> = {},
   logger?: StructuredLogger,
   authorization: AuthorizationPolicy = createAuthorizationPolicy(),
-  options: { workspace?: boolean; connectionId?: string } = {},
+  options: {
+    workspace?: boolean;
+    connectionId?: string;
+    identity?: IdentityStore;
+  } = {},
 ) {
   const build = (policy: AuthorizationPolicy) =>
     createSessionService({
@@ -119,6 +128,8 @@ function app(
       releases: {
         resolveRelease: async () => release(options.connectionId),
         activeReleaseOf: async (_workspaceId, releaseId) => releaseId,
+        activeReleaseOfAgent: async (_workspaceId, agentId) =>
+          agentId === release().agent_id ? RELEASE : null,
         notRunnableReason: async () => null,
         agentGitHubSettings: async () => null,
         repositoryCeiling: async () => ({
@@ -179,6 +190,7 @@ function app(
   const starter = build(allowing);
   return createApiApp({
     ...(logger ? { logger } : {}),
+    ...(options.identity ? { identity: options.identity } : {}),
     registerRoutes: (router) =>
       registerSessionRoutes(
         router,
@@ -233,13 +245,143 @@ describe("POST /v1/sessions validation", () => {
     };
     const { agent_release_id: _, ...withoutRelease } = valid;
     expect((await issuesOf(withoutRelease)).map((issue) => issue.path)).toEqual(
-      ["agent_release_id"],
+      ["agent_id"],
     );
     expect(
       (await issuesOf({ ...valid, message: "", title: 7 })).map(
         (issue) => issue.path,
       ),
     ).toEqual(["title", "message"]);
+  });
+
+  test("a session names its agent by agent_id or, deprecated, agent_release_id: exactly one", async () => {
+    const pinned: string[] = [];
+    const answer = {
+      session_id: crypto.randomUUID(),
+      turn_id: "1",
+      receipt_id: crypto.randomUUID(),
+      receipt_status: "accepted",
+      status: "queued",
+    } as const;
+    const request = (body: unknown) =>
+      app({
+        acceptInputAtomic: async (input) => {
+          pinned.push(input.agentReleaseId);
+          return { outcome: "accepted", response: answer };
+        },
+      }).request("/v1/sessions", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: bearerFor("owner-a"),
+          "Idempotency-Key": crypto.randomUUID(),
+        },
+        body: JSON.stringify(body),
+      });
+    const { agent_release_id: _, ...unnamed } = valid;
+    const agentId = release().agent_id;
+    const cases = [
+      ["agent_id alone", { ...unnamed, agent_id: agentId }],
+      ["agent_release_id alone", valid],
+      ["both", { ...valid, agent_id: agentId }],
+      ["neither", unnamed],
+      [
+        "an agent not in the workspace",
+        { ...unnamed, agent_id: crypto.randomUUID() },
+      ],
+      [
+        "a preview by agent_id",
+        { ...unnamed, agent_id: agentId, preview: true },
+      ],
+    ] as const;
+    const answered = [];
+    for (const [name, body] of cases) {
+      const response = await request(body);
+      answered.push([
+        name,
+        response.status,
+        response.status === 201 ? null : await errorCode(response),
+        response.headers.get("Deprecation"),
+      ]);
+    }
+    expect(answered).toEqual([
+      ["agent_id alone", 201, null, null],
+      ["agent_release_id alone", 201, null, "true"],
+      ["both", 400, "BAD_REQUEST", null],
+      ["neither", 400, "BAD_REQUEST", null],
+      ["an agent not in the workspace", 404, "NOT_FOUND", null],
+      ["a preview by agent_id", 400, "BAD_REQUEST", null],
+    ]);
+    // Both starts run the agent's active release.
+    expect(pinned).toEqual([RELEASE, RELEASE]);
+  });
+
+  // A key's preview is refused by the service anyway; only a console caller,
+  // whom the service lets preview, shows the body check itself.
+  test("a console preview by agent_id is 400 on agent_id; by agent_release_id it starts", async () => {
+    const session: ResolvedWebSession = {
+      sessionId: crypto.randomUUID(),
+      userId: crypto.randomUUID(),
+      email: "ada@example.com",
+      displayName: "Ada",
+      locale: null,
+      workspaceId: crypto.randomUUID(),
+      role: "admin",
+      expiresAt: new Date(Date.now() + 60_000),
+    };
+    const identity = {
+      resolveWebSession: async () => session,
+      renewWebSession: async () => null,
+    } as unknown as IdentityStore;
+    const pinned: string[] = [];
+    const console = app(
+      {
+        acceptInputAtomic: async (input) => {
+          pinned.push(input.agentReleaseId);
+          return {
+            outcome: "accepted",
+            response: {
+              session_id: crypto.randomUUID(),
+              turn_id: "1",
+              receipt_id: crypto.randomUUID(),
+              receipt_status: "accepted",
+              status: "queued",
+            },
+          };
+        },
+      },
+      undefined,
+      undefined,
+      { identity },
+    );
+    const request = (body: unknown) =>
+      console.request("/v1/sessions", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          [CSRF_HEADER_NAME]: CSRF_HEADER_VALUE,
+          Cookie: `${WEB_SESSION_COOKIE_NAME}=${crypto.randomUUID()}`,
+          "Idempotency-Key": crypto.randomUUID(),
+        },
+        body: JSON.stringify(body),
+      });
+    const { agent_release_id: _, ...unnamed } = valid;
+    const byAgent = await request({
+      ...unnamed,
+      agent_id: release().agent_id,
+      preview: true,
+    });
+    expect(byAgent.status).toBe(400);
+    const { error } = apiErrorResponseSchema.parse(await byAgent.json());
+    expect(
+      requestBodyInvalidDetailsSchema
+        .parse(error.details)
+        .issues.map((issue) => issue.path),
+    ).toEqual(["agent_id"]);
+    expect(pinned).toEqual([]);
+    const byRelease = await request({ ...valid, preview: true });
+    expect(byRelease.status).toBe(201);
+    expect(pinned).toEqual([RELEASE]);
   });
 
   // 94S-1999: a session's Slack thread (and with it a private channel's
@@ -533,19 +675,23 @@ describe("GET /v1/sessions validation", () => {
       },
       total: 3,
     };
-    const reader = app({
-      listSessions: async (_owner, query) => {
-        seen.push(query);
-        return { items: [], next_cursor: null };
+    const reader = app(
+      {
+        listSessions: async (_owner, query) => {
+          seen.push(query);
+          return { items: [], next_cursor: null };
+        },
+        countSessions: async (_owner, query) => {
+          seen.push(query);
+          return counts;
+        },
+        getSession: async () => {
+          throw new Error("counts is not a session id");
+        },
       },
-      countSessions: async (_owner, query) => {
-        seen.push(query);
-        return counts;
-      },
-      getSession: async () => {
-        throw new Error("counts is not a session id");
-      },
-    });
+      undefined,
+      allowing,
+    );
     const headers = { Authorization: bearerFor("owner-a") };
     expect(
       (
@@ -567,13 +713,17 @@ describe("GET /v1/sessions validation", () => {
   });
 
   test("answers a counts read that cannot reach storage with a retryable 503", async () => {
-    const response = await app({
-      countSessions: async () => {
-        throw Object.assign(new Error("connection terminated"), {
-          code: "57P01",
-        });
+    const response = await app(
+      {
+        countSessions: async () => {
+          throw Object.assign(new Error("connection terminated"), {
+            code: "57P01",
+          });
+        },
       },
-    }).request("/v1/sessions/counts", {
+      undefined,
+      allowing,
+    ).request("/v1/sessions/counts", {
       headers: { Authorization: bearerFor("owner-a") },
     });
     expect(response.status).toBe(503);
@@ -1543,6 +1693,7 @@ describe("session titles (94S-804)", () => {
     created_by: null,
     channel: null,
     slack_permalink: null,
+    slack_channel: null,
     revision: 2,
     admission_state: "active",
     status: "idle",
@@ -1657,7 +1808,7 @@ describe("session titles (94S-804)", () => {
   function patch(
     body: unknown,
     overrides: Partial<SessionUnitOfWork & SessionReader & SessionControl>,
-    authorization?: AuthorizationPolicy,
+    authorization: AuthorizationPolicy = allowing,
   ) {
     return app(overrides, undefined, authorization).request(path, {
       method: "PATCH",

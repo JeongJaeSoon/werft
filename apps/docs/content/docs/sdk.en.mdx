@@ -32,7 +32,7 @@ const werft = new Werft({
 
 `apiKey` never appears in error messages, `inspect`, or JSON output. Types are generated from OpenAPI with open response enums so new server values do not break callers, while request types remain closed. The SDK does not schema-validate response bodies; validation belongs to `validate` in `@werft-ai/client`.
 
-`sessions.list` and `turns.list` return the first page on `await` (`page.nextPage()` is `null` on the last page) and iterate all items with `for await`. Callers must supply `expected_revision` for `pause`, `resume`, `terminate`, and `close`; the SDK never auto-fills it or retries `REVISION_CONFLICT`. `limits.get` (`GET /v1/limits`) requires a signed-in workspace admin and returns 403 with an API key.
+`sessions.list` and `turns.list` return the first page on `await` (`page.nextPage()` is `null` on the last page) and iterate all items with `for await`. Callers must supply `expected_revision` for `pause`, `resume`, `terminate`, and `close`; the SDK never auto-fills it or retries `REVISION_CONFLICT`.
 
 ## Using a separate approval key [#separate-approval-key]
 
@@ -44,7 +44,7 @@ const approver = werft.withOptions({
 });
 ```
 
-Only a person signed in to the web console or Slack can answer permission requests and questions; personal and agent API keys receive `403 FORBIDDEN` ([Waiting for approval and resuming](/sessions/waiting-and-resume)). An agent key creates sessions on its own `agent_release_id` and needs `sessions:read`, `sessions:write`, and `sessions:control`. Pull requests can be opened by a key with `sessions:write` or a separate key with `sessions:read` and `sessions:approve` whose owner is in the session's share scope. See the [push sample README](https://github.com/JeongJaeSoon/werft/blob/main/examples/sdk-push/README.md) for setup and output.
+Only a person signed in to the web console or Slack can answer permission requests and questions; personal and agent API keys receive `403 FORBIDDEN` ([Waiting for approval and resuming](/sessions/waiting-and-resume)). An agent key creates sessions on its own `agent_id` and needs `sessions:read`, `sessions:write`, and `sessions:control`. Pull requests can be opened by a key with `sessions:write` or a separate key with `sessions:read` and `sessions:approve` whose owner is in the session's share scope. See the [push sample README](https://github.com/JeongJaeSoon/werft/blob/main/examples/sdk-push/README.md) for setup and output.
 
 ## Wrapped methods
 
@@ -52,14 +52,14 @@ Field names use the HTTP API's snake_case. Web-only management APIs (agents, mem
 
 | Methods | Purpose | Guide |
 | --- | --- | --- |
-| `sessions.create` · `get` · `list` · `usage` · `share` | Create, read, list, usage, and share sessions | [Start a session](/sessions/start) |
+| `sessions.create` · `get` · `list` · `usage` | Create, read, list, and usage of sessions | [Start a session](/sessions/start) |
 | `sessions.messages.send`, `sessions.turns.get` · `list` | Send follow-up messages and read turns | [Send a message](/messages/send) |
 | `sessions.events.stream` | Subscribe to the SSE event stream | [Receiving a stream](/messages/streaming) |
 | `sessions.requests.list` · `answer` | List and answer pending requests | [Waiting and resuming](/sessions/waiting-and-resume) |
 | `sessions.interrupt` · `pause` · `resume` · `terminate` · `close` | Control and close sessions | [Lifecycle](/sessions/lifecycle), [Close](/sessions/close) |
 | `sessions.recoveryDecisions.create` | Submit a recovery decision | [Lifecycle](/sessions/lifecycle) |
 | `sessions.pushRequests.create` · `list` · `get` · `openPullRequest` · `commentPullRequest` | Push requests and pull requests | [Push requests and receipts](/approvals/request) |
-| `receipts.get`, `auth.me`, `connections.list`, `limits.get`, `root.get` | Receipts, auth, connections, limits, root | [Push requests and receipts](/approvals/request) |
+| `receipts.get`, `auth.me`, `root.get` | Receipts, auth, root | [Push requests and receipts](/approvals/request) |
 
 ## Errors [#errors]
 
@@ -132,7 +132,7 @@ console.log(turn.status);
 
 A turn is done when `GET …/turns/{turn_id}` reports a terminal `status` (`completed`, `failed`, `interrupted`, `cancelled`, or `outcome_unknown`) or `ended_at` is set; a `result` event does not mark completion. Treat `onRequest` as a security boundary: allow only exact matches and return `deny` with a `reason` for everything else. Returning `undefined` or omitting a kind leaves the request open for humans in the web console or Slack.
 
-`AnswerOutcome` is `accepted`, `left_open`, `too_late` (`REQUEST_EXPIRED` or `REQUEST_STALE`), or `conflict`. Answering via API requires `sessions:approve`, and personal/agent workspace keys still receive `403 FORBIDDEN` (`reason_code: role`); outside a development server's operator key, wait without a handler so humans answer in the UI. `signal` is the sole deadline. Enabling `events` opens an extra stream to wake polling earlier and falls back to polling on failure. Use `answerPending(werft, sessionId, approvals)` for a single pass.
+`AnswerOutcome` is `accepted`, `left_open`, `too_late` (`REQUEST_EXPIRED` or `REQUEST_STALE`), or `conflict`. Answering via API requires `sessions:approve`, and personal/agent workspace keys still receive `403 FORBIDDEN` (`reason_code: web_session_required`); outside a development server's operator key, wait without a handler so humans answer in the UI. `signal` is the sole deadline. Enabling `events` opens an extra stream to wake polling earlier and falls back to polling on failure. Use `answerPending(werft, sessionId, approvals)` for a single pass.
 
 ## Closing sessions and push
 

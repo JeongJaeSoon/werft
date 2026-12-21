@@ -1,15 +1,24 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
-import type { AgentGitHub } from "@werft-ai/contracts";
+import type {
+  AgentGitHub,
+  RoutineLocalTime,
+  RoutineTimeZone,
+} from "@werft-ai/contracts";
 import * as schema from "@werft-ai/db";
 import {
   createPostgresGitHubMcpStore,
   createPostgresMcpEgressStore,
+  createPostgresPullRequests,
+  createPostgresPushIntents,
+  createPostgresPushRequests,
   createPostgresSessionUnitOfWork,
   createPostgresWerftStatusStore,
   createPostgresWorkerUnitOfWork,
   sessionResponseLanguage,
+  settleTurnPushIntents,
+  turnRowPlace,
 } from "@werft-ai/db";
 import { fixtureAgent } from "@werft-ai/db/testing/fixture-agent";
 import { fixtureTeam } from "@werft-ai/db/testing/fixture-team";
@@ -24,6 +33,8 @@ import { createLogger } from "@werft-ai/observability";
 import {
   createAuthorizationPolicy,
   createGitHubMcpServer,
+  createPullRequestService,
+  createPushRequestService,
   createWerftMcpServer,
   createWorkerGateway,
   GITHUB_MCP_UPSTREAM_PATH,
@@ -105,11 +116,17 @@ let serve: (request: Request) => Promise<Response>;
 let gateway: ReturnType<typeof createWorkerGateway>;
 let pushes: Array<{ actor: PushActor; sessionId: string }>;
 let werftParts: WerftMcpPart[];
+// The services a test wants in place of the recording stubs, made with the
+// authorization the call's session is bound to.
+let realServices:
+  | Parameters<typeof createGitHubMcpServer>[0]["services"]
+  | null;
 
 beforeEach(async () => {
   client = await migratedPGlite();
   db = drizzle(client, { schema });
   pushes = [];
+  realServices = null;
   werftParts = werftMcpParts(
     { version: WERFT_VERSION },
     {
@@ -156,34 +173,35 @@ beforeEach(async () => {
       grantKey: GRANT_KEY,
       handle: createGitHubMcpServer({
         store,
-        services: () => ({
-          pushRequests: {
-            create: unused,
-            get: unused,
-            snapshot: unused,
-            requestIntent: async (actor, sessionId) => {
-              pushes.push({ actor, sessionId });
-              return { status: "unavailable" } as never;
+        services: (bound) =>
+          realServices?.(bound) ?? {
+            pushRequests: {
+              create: unused,
+              get: unused,
+              snapshot: unused,
+              requestIntent: async (actor, sessionId) => {
+                pushes.push({ actor, sessionId });
+                return { status: "unavailable" } as never;
+              },
             },
+            pullRequests: {
+              schedule: unused,
+              open: unused,
+              read: unused,
+              update: unused,
+              comment: unused,
+              setState: unused,
+              merge: unused,
+            },
+            githubWork: {
+              dispatch: unused,
+              getRun: unused,
+              ciStatus: unused,
+              rerun: unused,
+              review: unused,
+            },
+            attachments: { list: unused, attach: unused },
           },
-          pullRequests: {
-            schedule: unused,
-            open: unused,
-            read: unused,
-            update: unused,
-            comment: unused,
-            setState: unused,
-            merge: unused,
-          },
-          githubWork: {
-            dispatch: unused,
-            getRun: unused,
-            ciStatus: unused,
-            rerun: unused,
-            review: unused,
-          },
-          attachments: { list: unused, attach: unused },
-        }),
       }),
     },
   });
@@ -1116,5 +1134,355 @@ describe("the built-in werft MCP server on stored rows", () => {
         },
       }),
     ).toBe("hidden");
+  });
+});
+
+describe("the built-in github MCP server in a session a routine opened", () => {
+  // The session's agent had no person start this session: a run of its routine
+  // did, and its turn is the routine's.
+  async function routineOpened(
+    world: Awaited<ReturnType<typeof seeded>>,
+    asked: {
+      kind: "routine" | "agent" | "user";
+      id?: string;
+      /** A person started the session (a thread they opened), not the routine. */
+      startedByPerson?: boolean;
+    } = {
+      kind: "routine",
+    },
+  ) {
+    const [session] = await db
+      .select({ workspaceId: schema.sessions.workspaceId })
+      .from(schema.sessions)
+      .where(eq(schema.sessions.id, world.claim.session_id));
+    if (session?.workspaceId == null) throw new Error("no session");
+    const routineId = randomUUID();
+    const runId = randomUUID();
+    // The installation the routine posts in is not under test.
+    await client.exec("SET session_replication_role = replica");
+    await db.insert(schema.routines).values({
+      id: routineId,
+      workspaceId: session.workspaceId,
+      agentId: world.agentId,
+      name: "weekly report",
+      instructions: "open the weekly report pull request",
+      schedule: { kind: "daily", time: "09:00" as RoutineLocalTime },
+      timeZone: "Asia/Seoul" as RoutineTimeZone,
+      installationId: randomUUID(),
+      channelId: "C1",
+      state: "on",
+    });
+    await db.insert(schema.routineRuns).values({
+      id: runId,
+      routineId,
+      scheduledAt: new Date(),
+      state: "open",
+      sessionId: world.claim.session_id,
+      turnSequence: 1,
+    });
+    await client.exec("SET session_replication_role = DEFAULT");
+    await db
+      .update(schema.sessions)
+      .set({
+        createdByUserId: asked.startedByPerson === true ? world.userId : null,
+        createdByApiKeyId: null,
+      })
+      .where(eq(schema.sessions.id, world.claim.session_id));
+    await db
+      .update(schema.turns)
+      .set({
+        requesterKind: asked.kind,
+        requesterId:
+          asked.kind === "routine"
+            ? routineId
+            : (asked.id ??
+              (asked.kind === "agent" ? world.agentId : world.userId)),
+      })
+      .where(eq(schema.turns.sessionId, world.claim.session_id));
+    return { routineId, runId, workspaceId: session.workspaceId };
+  }
+
+  // The services as the server makes them, over the stored rows, with a
+  // checkpoint the push can read.
+  function realPushPath() {
+    const intents = createPostgresPushIntents(db);
+    let service: ReturnType<typeof createPushRequestService> | null = null;
+    realServices = (bound) => {
+      const unused = async (): Promise<never> => {
+        throw new Error("not used");
+      };
+      service = createPushRequestService({
+        authorization: bound,
+        store: createPostgresPushRequests(db),
+        intents,
+        source: {
+          readPushSource: async () => ({
+            status: "ready",
+            gitCommit: "a".repeat(40),
+            revision: 1,
+          }),
+          readPushSourceAt: async () => ({
+            status: "ready",
+            gitCommit: "a".repeat(40),
+            revision: 1,
+          }),
+        },
+        catalog,
+      });
+      return {
+        pushRequests: service,
+        pullRequests: {
+          schedule: createPullRequestService({
+            authorization: bound,
+            store: createPostgresPullRequests(db),
+            catalog,
+            gate: { grant: async () => null } as never,
+            redact: (line) => line,
+            attribution: {
+              attribution: async () => null,
+              requesterOfPushRequest: async () => null,
+            } as never,
+            consoleOrigin: null,
+            logger: { warn() {} },
+          }).schedule,
+          open: unused,
+          read: unused,
+          update: unused,
+          comment: unused,
+          setState: unused,
+          merge: unused,
+        },
+        githubWork: {
+          dispatch: unused,
+          getRun: unused,
+          ciStatus: unused,
+          rerun: unused,
+          review: unused,
+        },
+        attachments: { list: unused, attach: unused },
+      };
+    };
+    return {
+      intents,
+      /** The turn ends with a checkpoint, and the runner makes the request. */
+      async finishTurn(sessionId: string) {
+        const [turn] = await db
+          .select({ id: schema.turns.id })
+          .from(schema.turns)
+          .where(eq(schema.turns.sessionId, sessionId));
+        if (turn === undefined) throw new Error("no turn");
+        await db.transaction((tx) =>
+          // Every intent here is pinned, so no thread is told of an ended one.
+          settleTurnPushIntents(
+            tx as never,
+            { enqueueEndedIntentNotices: async () => {} } as never,
+            { turnRowId: turn.id, completedRevision: 1 },
+          ),
+        );
+        const job = await intents.claimNext(60_000);
+        if (job === null) throw new Error("no pinned intent");
+        if (service === null) throw new Error("no service");
+        return service.createFromIntent(job);
+      },
+    };
+  }
+
+  const requestPush = (token: unknown) =>
+    relay(token, {
+      jsonrpc: "2.0",
+      id: 7,
+      method: "tools/call",
+      params: { name: "request_push", arguments: {} },
+    });
+
+  const receiptsOf = async (operation: string) =>
+    (
+      await db
+        .select({
+          result: schema.receipts.result,
+          actor: schema.receipts.actor,
+        })
+        .from(schema.receipts)
+        .where(eq(schema.receipts.operation, operation))
+    ).map(({ result, actor }) => ({
+      result: result as Record<string, unknown>,
+      actor: actor as Record<string, unknown> | null,
+    }));
+
+  test("a push and the pull request that follows it go through the server's verdict as the routine's installation, and the records name the routine", async () => {
+    const world = await seeded();
+    const { routineId, runId } = await routineOpened(world);
+    const path = realPushPath();
+    const asked = await requestPush(world.token);
+    expect(asked.status).toBe(200);
+    expect(JSON.stringify(asked.body)).toContain("deferred");
+    const [intent] = await db.select().from(schema.pushIntents);
+    expect(intent?.actor).toMatchObject({
+      principal: { kind: "installation" },
+      actor_user_id: null,
+      agent_id: world.agentId,
+    });
+    const scheduled = await relay(world.token, {
+      jsonrpc: "2.0",
+      id: 8,
+      method: "tools/call",
+      params: {
+        name: "open_pull_request",
+        arguments: { push_intent_id: intent?.id, title: "Weekly report" },
+      },
+    });
+    expect(JSON.stringify(scheduled.body)).toContain("scheduled");
+
+    expect(await path.finishTurn(world.claim.session_id)).toBe("requested");
+    const [request] = await db.select().from(schema.pushRequests);
+    expect(request).toMatchObject({
+      state: "approved",
+      approvalBasis: "policy",
+      sessionId: world.claim.session_id,
+    });
+    expect(request?.requestedBy).toMatchObject({
+      principal: { kind: "installation" },
+      agent_id: world.agentId,
+    });
+    expect(request?.pullRequestIntent).not.toBeNull();
+
+    // Every record of the write names the routine and its run.
+    const call = (await receiptsOf("call_mcp")).find(
+      ({ result }) => result.tool === "open_pull_request",
+    );
+    expect(call?.result).toMatchObject({
+      routine_id: routineId,
+      routine_run_id: runId,
+    });
+    const [pushRecord] = await receiptsOf("request_push");
+    expect(pushRecord?.result).toMatchObject({
+      verdict: "allow",
+      routine_id: routineId,
+      routine_run_id: runId,
+    });
+    expect(pushRecord?.actor).toMatchObject({
+      principal: { kind: "installation" },
+      agent_id: world.agentId,
+    });
+  });
+
+  test("a push the agent's push policy denies is refused as in any session, and the refusal names the routine", async () => {
+    const world = await seeded();
+    const { routineId, runId, workspaceId } = await routineOpened(world);
+    // The agent's saved switches: pushing to an attached repository is off.
+    await db.insert(schema.agentGitHubSettings).values({
+      agentId: world.agentId,
+      workspaceId,
+      repositories: ["app"],
+      pushApproval: false,
+      features: settings().features,
+      actionsAllow: [],
+      pushAttached: "deny",
+      updatedBy: world.userId,
+    });
+    realPushPath();
+    const asked = await requestPush(world.token);
+    expect(asked.status).toBe(200);
+    expect(JSON.stringify(asked.body)).toContain("repository_not_allowed");
+    expect(await db.select().from(schema.pushIntents)).toEqual([]);
+    const [refusal] = await receiptsOf("request_push");
+    expect(refusal?.result).toMatchObject({
+      verdict: "refuse",
+      refusal: "repository_not_allowed",
+      routine_id: routineId,
+      routine_run_id: runId,
+    });
+  });
+
+  test("a routine's turn in a thread a person opened writes as the routine's installation, not the person, and the records name the routine", async () => {
+    const world = await seeded();
+    const { routineId, runId } = await routineOpened(world, {
+      kind: "routine",
+      startedByPerson: true,
+    });
+    const path = realPushPath();
+    const asked = await requestPush(world.token);
+    expect(asked.status).toBe(200);
+    expect(JSON.stringify(asked.body)).toContain("deferred");
+    const [intent] = await db.select().from(schema.pushIntents);
+    expect(intent?.actor).toMatchObject({
+      principal: { kind: "installation" },
+      actor_user_id: null,
+      agent_id: world.agentId,
+    });
+    expect(await path.finishTurn(world.claim.session_id)).toBe("requested");
+    const [record] = await receiptsOf("request_push");
+    expect(record?.result).toMatchObject({
+      verdict: "allow",
+      routine_id: routineId,
+      routine_run_id: runId,
+    });
+    expect(record?.actor).toMatchObject({
+      principal: { kind: "installation" },
+      actor_user_id: null,
+    });
+  });
+
+  test("a push another person asked for in a session someone else started is requested in that person's name", async () => {
+    const world = await seeded();
+    const speaker = randomUUID();
+    await db
+      .update(schema.turns)
+      .set({ requesterKind: "user", requesterId: speaker })
+      .where(eq(schema.turns.sessionId, world.claim.session_id));
+    const path = realPushPath();
+    const asked = await requestPush(world.token);
+    expect(JSON.stringify(asked.body)).toContain("deferred");
+    const [intent] = await db.select().from(schema.pushIntents);
+    expect(intent?.actor).toMatchObject({
+      principal: { kind: "user", id: speaker },
+      actor_user_id: speaker,
+    });
+    expect(await path.finishTurn(world.claim.session_id)).toBe("requested");
+    const [request] = await db.select().from(schema.pushRequests);
+    expect(request?.requestedBy).toMatchObject({
+      principal: { kind: "user", id: speaker },
+      actor_user_id: speaker,
+    });
+    const [record] = await receiptsOf("request_push");
+    expect(record?.actor).toMatchObject({
+      principal: { kind: "user", id: speaker },
+    });
+  });
+
+  test("the agent's own turn after a routine's turn is asked where only the agent's admins answer", async () => {
+    const world = await seeded();
+    await routineOpened(world);
+    const [own] = await db
+      .insert(schema.turns)
+      .values({
+        sessionId: world.claim.session_id,
+        sequence: 2,
+        message: "the agent goes on",
+        status: "queued",
+        requesterKind: "agent",
+        requesterId: world.agentId,
+      })
+      .returning({ id: schema.turns.id });
+    if (own === undefined) throw new Error("no turn");
+    const place = await turnRowPlace(db as never, async () => [], own.id);
+    expect(place?.place).toBe("scheduled");
+  });
+
+  test("a person's turn in a routine's session, and its push, name no routine", async () => {
+    const world = await seeded();
+    await routineOpened(world, { kind: "user" });
+    const path = realPushPath();
+    const asked = await requestPush(world.token);
+    expect(asked.status).toBe(200);
+    expect(JSON.stringify(asked.body)).toContain("deferred");
+    expect(await path.finishTurn(world.claim.session_id)).toBe("requested");
+    const [record] = await receiptsOf("request_push");
+    expect(record?.result).toMatchObject({ verdict: "allow" });
+    expect(record?.result).not.toHaveProperty("routine_id");
+    expect(record?.result).not.toHaveProperty("routine_run_id");
+    expect(record?.actor).toMatchObject({
+      principal: { kind: "user", id: world.userId },
+    });
   });
 });

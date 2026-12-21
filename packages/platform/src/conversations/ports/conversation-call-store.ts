@@ -38,8 +38,8 @@ import type { ConversationTurnSurfaceSubject } from "../conversation-tasks.ts";
  */
 export interface ConversationCallStore {
   /**
-   * Chooses the account from the root and the agent's team, reserves on it
-   * and records the call, in one transaction: refused, neither exists.
+   * Reserves on the agent's account, held to the line its root picks, and
+   * records the call, in one transaction: refused, neither exists.
    */
   issueAtomic(
     input: ConversationCallIssueInput,
@@ -279,7 +279,7 @@ export type { ConversationCallRefusedBy };
 
 export type ConversationCallIssue =
   | { outcome: "issued"; expiresAt: Date }
-  // The account cannot hold it, or the agent's own work has no team limit,
+  // The account cannot hold it, or the agent's own work has no budget,
   // or the model or the account's month holds an unknown price.
   | {
       outcome: "refused";

@@ -2,6 +2,7 @@ export {
   agentOf,
   audienceLimited,
   emergencyStopperName,
+  lockAgent,
   lockAgentToChange,
   managingTeamName,
   releaseSuperseded,
@@ -26,6 +27,7 @@ export {
   agentStatusOfRelease,
   packagesEnabledOfRelease,
 } from "./release-agent-name.ts";
+export { earlierInSecond, releaseLabel } from "./release-labels.ts";
 export { releaseMcpOf } from "./release-mcp.ts";
 export { releaseSnapshotOf } from "./release-snapshot.ts";
 export { unarchivedAgents } from "./unarchived-agents.ts";

@@ -3,6 +3,9 @@ import { z } from "zod";
 /** How much of an agent's instruction file its conversation judgment reads. */
 export const JUDGMENT_INSTRUCTIONS_MAX_BYTES = 4_096;
 
+/** How many secret-looking line numbers a snapshot keeps. */
+export const SECRET_LINES_MAX = 20;
+
 export const instructionsCommitSchema = z
   .string()
   .regex(/^[0-9a-f]{40}([0-9a-f]{24})?$/);
@@ -38,6 +41,15 @@ export const releaseInstructionsSchema = z.discriminatedUnion("kind", [
       bytes: z.number().int().nonnegative(),
       /** Only its start is kept: the file passed JUDGMENT_INSTRUCTIONS_MAX_BYTES. */
       truncated: z.boolean(),
+      /**
+       * The first lines (1-based) of the whole file that look like a secret.
+       * Numbers only, never the lines. Absent when none, or on a release made
+       * before they were kept.
+       */
+      secret_lines: z
+        .array(z.number().int().positive())
+        .max(SECRET_LINES_MAX)
+        .optional(),
     })
     .strict(),
   // The file is there and the rules refuse it, as a session's worker would.

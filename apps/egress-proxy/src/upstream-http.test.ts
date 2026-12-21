@@ -1,12 +1,11 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { createServer, type Server, type Socket } from "node:net";
-import { join } from "node:path";
 import {
   failedBeforeRequest,
   unanswered,
   upstreamExchange,
   wroteNothing,
-} from "./upstream-http.ts";
+} from "@werft-ai/system/upstream-http";
 
 /** A server that answers every connection with the bytes it is given. */
 function raw(
@@ -71,16 +70,6 @@ function call(port: number, init: { method?: string; body?: string } = {}) {
 }
 
 describe("upstreamExchange", () => {
-  test("is the platform's client, copied byte for byte", async () => {
-    expect(
-      await Bun.file(join(import.meta.dir, "upstream-http.ts")).text(),
-    ).toBe(
-      await Bun.file(
-        join(import.meta.dir, "../../../packages/system/src/upstream-http.ts"),
-      ).text(),
-    );
-  });
-
   test("writes one framed request and reads a sized body", async () => {
     const up = await raw((socket) =>
       socket.end("HTTP/1.1 200 OK\r\ncontent-length: 5\r\nx-a: 1\r\n\r\nhello"),

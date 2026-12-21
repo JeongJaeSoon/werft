@@ -301,8 +301,9 @@ export function createConversationCalls(deps: {
      * A turn an operator started by hand, for the operator's command alone:
      * nothing a person, a key or Slack reaches calls this. Writes the turn
      * and its permit; each provider call the turn makes on the permit is
-     * reserved when the proxy asks for it, charged to the agent's team as an
-     * operator key's call, which runs whether or not the team has a limit.
+     * reserved when the proxy asks for it, charged to the agent's account as
+     * an operator key's call, which runs whether or not the agent has a
+     * budget.
      */
     async issueOperatorTurn(input: {
       workspaceId: string;
@@ -365,7 +366,8 @@ export function createConversationCalls(deps: {
      * A person's mention of the agent in Slack as a turn: writes the turn,
      * its permit and the mention's engagement. The person is the turn's
      * requester as the server knows them, and each provider call the turn
-     * makes on the permit is reserved on their budget when the proxy asks.
+     * makes on the permit is reserved on the agent's budget, as a person's
+     * request, when the proxy asks.
      */
     async issueMentionTurn(input: {
       workspaceId: string;
@@ -426,8 +428,8 @@ export function createConversationCalls(deps: {
     /**
      * A person's input taken from the web as a turn: writes the turn and its
      * permit. The person who wrote it is the turn's requester, and each
-     * provider call the turn makes on the permit is reserved on their budget
-     * when the proxy asks, as a mention's is.
+     * provider call the turn makes on the permit is reserved on the agent's
+     * budget when the proxy asks, as a mention's is.
      */
     async issueWebInputTurn(
       input: Omit<
@@ -469,8 +471,8 @@ export function createConversationCalls(deps: {
     /**
      * The agent's unasked turn of a judgment that spoke: no one
      * is its requester, and each provider call the turn makes on the
-     * permit is reserved on the agent's team as root none, which stops at
-     * the account's 80%.
+     * permit is reserved on the agent's account as root none, which stops
+     * at 80% of its budget.
      */
     async issueUnsolicitedTurn(input: {
       judgmentId: ConversationJudgmentId;

@@ -12,7 +12,6 @@ import {
 import {
   type BudgetRoot,
   CONVERSATION_CALL_TOKEN_PREFIX,
-  chooseBudgetAccount,
   conversationCallGates,
   conversationCallReserve,
   createConversationCalls,
@@ -254,13 +253,13 @@ async function accountOf(ownerId: string) {
 const person = (userId: string): BudgetRoot => ({ kind: "user", userId });
 
 describe("a conversation call's reservation", () => {
-  test("a person's call: reserved before the token, used once, settled on their account", async () => {
+  test("a person's call: reserved before the token, used once, settled on the agent's account", async () => {
     const { agentId } = await agentOf();
     const userId = crypto.randomUUID();
     const call = await issued(agentId, person(userId));
     expect(call.token.startsWith(CONVERSATION_CALL_TOKEN_PREFIX)).toBe(true);
 
-    // Reserved on the person's account with no limit: recorded, not refused.
+    // Reserved on the agent's account with no limit: recorded, not refused.
     expect(await callOf(call.callId)).toMatchObject({
       state: "reserved",
       rootKind: "user",
@@ -280,10 +279,12 @@ describe("a conversation call's reservation", () => {
       rootKind: "user",
       tokens: RESERVE.tokens,
     });
-    expect(await accountOf(userId)).toMatchObject({
+    expect(await accountOf(agentId)).toMatchObject({
+      ownerKind: "agent",
       reservedTokens: RESERVE.tokens,
       spentTokens: 0,
     });
+    expect(await accountOf(userId)).toBeUndefined();
 
     const exchange = crypto.randomUUID();
     expect(await grant(call.token, exchange)).toEqual({
@@ -320,7 +321,7 @@ describe("a conversation call's reservation", () => {
       settledCostUsd: BILLED,
       settledTokens: reservationTokens(USED),
     });
-    expect(await accountOf(userId)).toMatchObject({
+    expect(await accountOf(agentId)).toMatchObject({
       reservedTokens: 0,
       reservedCostUsd: 0,
       spentCostUsd: BILLED,
@@ -333,12 +334,12 @@ describe("a conversation call's reservation", () => {
   });
 
   test("a call the provider answered 429, settled at no tokens, leaves no reservation: the next call is not refused for budget", async () => {
-    const { agentId, teamId } = await agentOf();
+    const { agentId } = await agentOf();
     // Room for one held reserve and not two.
     await saveBudgetLimit(
       db,
       WORKSPACE,
-      { kind: "team", teamId },
+      { kind: "agent", agentId },
       { costUsd: null, tokens: RESERVE.tokens * 2 },
     );
     const refused = await issued(agentId, { kind: "none" });
@@ -350,7 +351,7 @@ describe("a conversation call's reservation", () => {
     expect(await settle(refused.callId, exchange, none)).toMatchObject({
       outcome: "settled",
     });
-    expect(await accountOf(teamId)).toMatchObject({
+    expect(await accountOf(agentId)).toMatchObject({
       reservedTokens: 0,
       reservedCostUsd: 0,
       spentTokens: reservationTokens(none),
@@ -408,8 +409,14 @@ describe("a conversation call's reservation", () => {
     });
   });
 
-  test("the agent's own call needs a team limit; a person's passes with none", async () => {
+  test("the agent's own call needs the agent's budget; a person's passes with none, and a team's budget is not it", async () => {
     const { agentId, teamId } = await agentOf();
+    await saveBudgetLimit(
+      db,
+      WORKSPACE,
+      { kind: "team", teamId },
+      { costUsd: 10, tokens: null },
+    );
     expect(await issue(agentId, { kind: "none" })).toEqual({
       outcome: "refused",
       rootKind: "none",
@@ -423,7 +430,7 @@ describe("a conversation call's reservation", () => {
     await saveBudgetLimit(
       db,
       WORKSPACE,
-      { kind: "team", teamId },
+      { kind: "agent", agentId },
       { costUsd: 10, tokens: null },
     );
     const own = await issued(agentId, { kind: "none" });
@@ -431,17 +438,39 @@ describe("a conversation call's reservation", () => {
       rootKind: "none",
       requesterUserId: null,
     });
-    expect(await accountOf(teamId)).toMatchObject({
-      reservedTokens: RESERVE.tokens,
+    // The person's call and the agent's own, on the one account.
+    expect(await accountOf(agentId)).toMatchObject({
+      ownerKind: "agent",
+      reservedTokens: RESERVE.tokens * 2,
     });
+    expect(await accountOf(teamId)).toBeUndefined();
   });
 
-  test("a team account at 80% of its limit refuses the agent's own call, not a key's; at 100% both", async () => {
+  test("an agent's budget cleared: its M1 call is refused, though its team has a budget", async () => {
     const { agentId, teamId } = await agentOf();
     await saveBudgetLimit(
       db,
       WORKSPACE,
       { kind: "team", teamId },
+      { costUsd: 10, tokens: null },
+    );
+    const agent = { kind: "agent", agentId } as const;
+    await saveBudgetLimit(db, WORKSPACE, agent, { costUsd: 5, tokens: null });
+    await saveBudgetLimit(db, WORKSPACE, agent, {
+      costUsd: null,
+      tokens: null,
+    });
+    expect(
+      await issue(agentId, { kind: "none" }, CONNECTION, { callClass: "m1" }),
+    ).toMatchObject({ outcome: "refused", by: "budget" });
+  });
+
+  test("the agent's account at 80% of its budget refuses the agent's own call, not a person's, a key's or a Slack bot's; at 100% all of them", async () => {
+    const { agentId } = await agentOf();
+    await saveBudgetLimit(
+      db,
+      WORKSPACE,
+      { kind: "agent", agentId },
       { costUsd: null, tokens: RESERVE.tokens * 100 },
     );
     const agentKey: BudgetRoot = {
@@ -449,12 +478,22 @@ describe("a conversation call's reservation", () => {
       keyKind: "agent",
       createdByUserId: null,
     };
+    const asked: BudgetRoot[] = [
+      person(crypto.randomUUID()),
+      {
+        kind: "key",
+        keyKind: "personal",
+        createdByUserId: crypto.randomUUID(),
+      },
+      agentKey,
+      { kind: "slack_bot" },
+    ];
     await issued(agentId, agentKey);
     const useAt = (percent: number) =>
       db
         .update(budgetAccounts)
         .set({ spentTokens: RESERVE.tokens * (percent - 1) })
-        .where(eq(budgetAccounts.ownerId, teamId));
+        .where(eq(budgetAccounts.ownerId, agentId));
     // Spent and held to just under 79% with the new reserve: issued.
     await useAt(78);
     expect((await issue(agentId, { kind: "none" })).outcome).toBe("issued");
@@ -463,27 +502,47 @@ describe("a conversation call's reservation", () => {
       outcome: "refused",
       rootKind: "none",
     });
-    expect((await issue(agentId, agentKey)).outcome).toBe("issued");
-    expect((await issue(agentId, { kind: "slack_bot" })).outcome).toBe(
+    const outcomes = async (roots: BudgetRoot[]) => {
+      const each: string[] = [];
+      for (const root of roots) each.push((await issue(agentId, root)).outcome);
+      return each;
+    };
+    expect(await outcomes(asked)).toEqual([
       "issued",
-    );
+      "issued",
+      "issued",
+      "issued",
+    ]);
     await useAt(100);
-    for (const root of [{ kind: "none" } as const, agentKey]) {
-      expect((await issue(agentId, root)).outcome).toBe("refused");
-    }
+    expect(await outcomes([{ kind: "none" }, ...asked])).toEqual([
+      "refused",
+      "refused",
+      "refused",
+      "refused",
+      "refused",
+    ]);
   });
 
-  test("an agent whose team is archived: its own call is refused with no account", async () => {
+  test("an agent whose team is archived: a key's call is counted on the agent's account, and its own call needs the agent's budget", async () => {
     const { agentId } = await agentOf({ teamArchived: true });
     expect(await issue(agentId, { kind: "none" })).toEqual({
       outcome: "refused",
       rootKind: "none",
-      accountId: null,
+      accountId: expect.any(String),
       by: "budget",
+    });
+    await issued(agentId, {
+      kind: "key",
+      keyKind: "agent",
+      createdByUserId: null,
+    });
+    expect(await accountOf(agentId)).toMatchObject({
+      ownerKind: "agent",
+      reservedTokens: RESERVE.tokens,
     });
   });
 
-  test("a personal key is charged to its maker as a key; an agent key to the team", async () => {
+  test("a personal key and an agent key are both charged to the agent as a key, the maker kept on the call", async () => {
     const { agentId, teamId } = await agentOf();
     const maker = crypto.randomUUID();
     const personal = await issued(agentId, {
@@ -495,9 +554,6 @@ describe("a conversation call's reservation", () => {
       rootKind: "key",
       requesterUserId: maker,
     });
-    expect(await accountOf(maker)).toMatchObject({
-      reservedTokens: RESERVE.tokens,
-    });
     const agentKey = await issued(agentId, {
       kind: "key",
       keyKind: "agent",
@@ -507,9 +563,12 @@ describe("a conversation call's reservation", () => {
       rootKind: "key",
       requesterUserId: null,
     });
-    expect(await accountOf(teamId)).toMatchObject({
-      reservedTokens: RESERVE.tokens,
+    expect(await accountOf(agentId)).toMatchObject({
+      ownerKind: "agent",
+      reservedTokens: RESERVE.tokens * 2,
     });
+    expect(await accountOf(maker)).toBeUndefined();
+    expect(await accountOf(teamId)).toBeUndefined();
   });
 
   test("an unknown or deleted agent, or a connection that serves no Messages, gets nothing", async () => {
@@ -566,7 +625,7 @@ describe("a conversation call's token running out", () => {
       state: "reserved",
       unknownAt: expect.any(Date),
     });
-    expect(await accountOf(userId)).toMatchObject({
+    expect(await accountOf(agentId)).toMatchObject({
       reservedTokens: RESERVE.tokens,
       spentTokens: 0,
     });
@@ -585,7 +644,7 @@ describe("a conversation call's token running out", () => {
       state: "settled",
       unknownAt: null,
     });
-    expect(await accountOf(userId)).toMatchObject({
+    expect(await accountOf(agentId)).toMatchObject({
       reservedTokens: 0,
       spentTokens: reservationTokens(USED),
     });
@@ -867,7 +926,7 @@ describe("the account after any order of issues, grants, reports, give-ups and s
             await saveBudgetLimit(
               db,
               WORKSPACE,
-              { kind: "user", userId },
+              { kind: "agent", agentId },
               { costUsd: null, tokens: limit },
             );
           }
@@ -975,7 +1034,7 @@ describe("the account after any order of issues, grants, reports, give-ups and s
 
           // The account, the agent's calls and their reservations, as amounts.
           async function amounts() {
-            const account = await accountOf(userId);
+            const account = await accountOf(agentId);
             const rows = await db
               .select()
               .from(conversationCalls)
@@ -1144,7 +1203,7 @@ describe("what a conversation call is for", () => {
       callKey,
       attempt: 2,
     });
-    expect(await accountOf(userId)).toMatchObject({
+    expect(await accountOf(agentId)).toMatchObject({
       reservedTokens: RESERVE.tokens * 2,
     });
     const used = [10, 20].map((outputTokens) => ({ ...USED, outputTokens }));
@@ -1161,7 +1220,7 @@ describe("what a conversation call is for", () => {
       });
     }
     expect(await callOf(retry.callId)).toMatchObject({ callKey, attempt: 2 });
-    expect(await accountOf(userId)).toMatchObject({
+    expect(await accountOf(agentId)).toMatchObject({
       reservedTokens: 0,
       spentTokens: used.reduce(
         (total, usage) => total + reservationTokens(usage),
@@ -1241,7 +1300,8 @@ describe("what a conversation call is for", () => {
 
 /**
  * What an image from before migration 0340 writes on an issue: the
- * reservation and the call's row with the columns it knew, none of the new.
+ * reservation, held on the person's account as that image chose it, and the
+ * call's row with the columns it knew, none of the new.
  */
 async function issuedByOlderImage(agentId: string, userId: string) {
   const callId = conversationCallIdSchema.parse(crypto.randomUUID());
@@ -1252,7 +1312,7 @@ async function issuedByOlderImage(agentId: string, userId: string) {
     const reserved = await reserveBudgetIn(tx, {
       callId,
       workspaceId: WORKSPACE,
-      choice: chooseBudgetAccount(person(userId), null),
+      choice: { rootKind: "user", owner: { kind: "user", userId } },
       reserve: RESERVE,
       unmetered: false,
     });
@@ -1270,7 +1330,7 @@ async function issuedByOlderImage(agentId: string, userId: string) {
 }
 
 describe("rows an older image issued, beside keyed ones", () => {
-  test("an older image's call is granted, settled and released as before", async () => {
+  test("an older image's call is granted, settled and released as before, on the person's account it was held on", async () => {
     const { agentId } = await agentOf();
     const userId = crypto.randomUUID();
     const keyed = await issued(agentId, person(userId));
@@ -1296,9 +1356,17 @@ describe("rows an older image issued, beside keyed ones", () => {
     expect(await store().releaseExpired({ limit: 10, dryRun: false })).toEqual({
       released: 1,
     });
+    // The older image's two calls: one spent, one given back.
     expect(await accountOf(userId)).toMatchObject({
+      ownerKind: "user",
       reservedTokens: 0,
-      spentTokens: reservationTokens(USED) * 2,
+      spentTokens: reservationTokens(USED),
+    });
+    // The keyed call alone.
+    expect(await accountOf(agentId)).toMatchObject({
+      ownerKind: "agent",
+      reservedTokens: 0,
+      spentTokens: reservationTokens(USED),
     });
   });
 
@@ -1316,7 +1384,12 @@ describe("rows an older image issued, beside keyed ones", () => {
       unknown: 1,
     });
     expect((await settle(old.callId, exchange)).outcome).toBe("settled");
-    expect(await accountOf(userId)).toMatchObject({ reservedTokens: 0 });
+    expect(await accountOf(userId)).toMatchObject({
+      ownerKind: "user",
+      reservedTokens: 0,
+      spentTokens: reservationTokens(USED),
+    });
+    expect(await accountOf(agentId)).toBeUndefined();
   });
 });
 
@@ -1632,7 +1705,7 @@ describe("a grant whose upstream is refused before its token is used", () => {
       outcome: "released",
     });
     expect((await callOf(refused.callId))?.state).toBe("released");
-    expect(await accountOf(userId)).toMatchObject({
+    expect(await accountOf(agentId)).toMatchObject({
       reservedTokens: 0,
       reservedCostUsd: 0,
     });
@@ -1684,5 +1757,24 @@ describe("a grant whose upstream is refused before its token is used", () => {
         tokenHash: hashConversationCallToken("unknown"),
       }),
     ).toBeNull();
+  });
+
+  test("reads none for a call of an emergency-stopped workspace, and reads it again once the workspace is on", async () => {
+    const { agentId } = await agentOf();
+    const call = await issued(agentId, person(crypto.randomUUID()));
+    const tokenHash = hashConversationCallToken(call.token);
+    // The fixture's agents name a workspace it writes no row for.
+    const stopped = (on: boolean) =>
+      db.execute(sql`
+        INSERT INTO workspaces (id, slug, name, settings)
+        VALUES (${WORKSPACE}::uuid, 'calls', 'calls',
+          jsonb_build_object('kill_switch', ${on}::boolean))
+        ON CONFLICT (id) DO UPDATE SET settings = excluded.settings`);
+    await stopped(true);
+    expect(await store().peekAuthorize({ tokenHash })).toBeNull();
+    await stopped(false);
+    expect(await store().peekAuthorize({ tokenHash })).toEqual({
+      connectionId: CONNECTION,
+    });
   });
 });

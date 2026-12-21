@@ -17,8 +17,10 @@ import {
 import type { Database } from "../queries.ts";
 import {
   agentReleases,
+  authzDecisionRepeats,
   authzDecisions,
   receipts,
+  routines,
   sessions,
   workspaces,
 } from "../schema.ts";
@@ -30,8 +32,8 @@ function atText(column: PgColumn): SQL<string> {
   return sql<string>`to_char(${column} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`;
 }
 
-// The same window expireByAuditRetention deletes outside of, so a listed row
-// is one the reconciler keeps.
+// Rows older than the workspace's retention stay in the table; this window is
+// what the list shows of them.
 async function retentionStart(db: Database, ownerId: string): Promise<string> {
   const rows = rowsOf<{ start: string }>(
     await db.execute(sql`
@@ -153,6 +155,13 @@ const receiptAgentId = sql<string | null>`coalesce(
   END
 )`;
 
+// The routine a call's or a push request's receipt names (the turn that asked
+// was a routine run's), as the uuid it was written as.
+const routineIdOf = sql<string | null>`CASE
+  WHEN ${inArray(receipts.operation, ["call_mcp", "request_push"])}
+    AND ${receipts.result} ->> 'routine_id' ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+  THEN ${receipts.result} ->> 'routine_id' END`;
+
 // What a filter keeps of each table, so a count reads the rows a page lists.
 function matching(ownerId: string, filter: AuditLogFilter, start: string) {
   const userId = filter.actor_user_id?.toLowerCase();
@@ -178,6 +187,11 @@ function matching(ownerId: string, filter: AuditLogFilter, start: string) {
             filter.outcome
               ? eq(authzDecisions.outcome, filter.outcome)
               : undefined,
+            // As the partial index spells it, so the default list reads
+            // past the ordinary allows without visiting them.
+            filter.include_ordinary_allows === "true"
+              ? undefined
+              : sql`NOT ${authzDecisions.ordinaryAllow}`,
           ),
     receipts:
       filter.kind === "decision"
@@ -251,8 +265,16 @@ export function createPostgresAuditLogReader(db: Database): AuditLogReader {
                 surface: sql<
                   string | null
                 >`${authzDecisions.surface} ->> 'kind'`,
+                count: authzDecisionRepeats.count,
+                lastAt: atText(authzDecisionRepeats.lastAt),
               })
               .from(authzDecisions)
+              // The count of a read is kept beside its row, which takes no
+              // update; every other decision has none.
+              .leftJoin(
+                authzDecisionRepeats,
+                eq(authzDecisionRepeats.decisionId, authzDecisions.id),
+              )
               .where(
                 and(
                   where.decisions,
@@ -282,6 +304,16 @@ export function createPostgresAuditLogReader(db: Database): AuditLogReader {
                   WHEN ${receipts.operation} = 'call_mcp'
                   THEN ${receipts.result} ->> 'server_id' END`,
                 mcpTool: sql<string | null>`${receipts.result} ->> 'tool'`,
+                routineId: routineIdOf,
+                // Read now, so a renamed routine shows its new name; a routine
+                // that was deleted leaves the id alone.
+                routineName: sql<
+                  string | null
+                >`CASE WHEN ${routineIdOf} IS NOT NULL THEN (
+                  SELECT r.name FROM ${routines} r
+                  WHERE r.id = ${routineIdOf}::uuid
+                    AND r.deleted_at IS NULL
+                    AND r.workspace_id::text = ${receipts.ownerId}) END`,
                 operation: receipts.operation,
                 targetRef: receipts.targetRef,
                 status: receipts.status,
@@ -322,6 +354,9 @@ export function createPostgresAuditLogReader(db: Database): AuditLogReader {
             reason_code: row.reasonCode,
             surface: row.surface,
             mcp: null,
+            ...(row.count !== null && {
+              counted: { count: row.count, last_at: row.lastAt },
+            }),
           }),
         ),
         ...receiptRows.map((row): AuditEvent => {
@@ -346,6 +381,9 @@ export function createPostgresAuditLogReader(db: Database): AuditLogReader {
               row.mcpServer === null
                 ? null
                 : { server: row.mcpServer, tool: row.mcpTool },
+            ...(row.routineId !== null && {
+              routine: { id: row.routineId, name: row.routineName },
+            }),
           };
         }),
       ].sort(newerFirst);

@@ -89,7 +89,7 @@ function useConfigToken() {
 }
 
 /**
- * Integrations > Slack, laid out like Integrations > GitHub: one Slack card (the
+ * App integrations > Slack, laid out like App integrations > GitHub: one Slack card (the
  * app-making token, then the apps it made) and the guest card. Until a token
  * works and no app exists, nothing else can take effect, so only the card's
  * start is shown.

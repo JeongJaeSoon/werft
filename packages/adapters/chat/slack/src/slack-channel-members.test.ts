@@ -9,7 +9,7 @@ import {
   type RequestPlace,
   type SurfaceInboundClaim,
 } from "@werft-ai/platform";
-import { createFakeSlackWebApi } from "@werft-ai/testkit/fake-slack-api";
+import { createFakeSlackWebApi } from "@werft-ai/testkit/fakes/slack";
 import {
   createSlackChannelMembers,
   createSlackMemberCacheInvalidator,

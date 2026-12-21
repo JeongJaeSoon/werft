@@ -117,7 +117,51 @@ describe("conversation decision tools by requester (G2)", () => {
       "mcp__conversation__spawn_task",
       "mcp__conversation__no_reply",
       "mcp__conversation__propose_task",
+      "mcp__conversation__introduce",
     ]);
+  });
+});
+
+describe("an introduce decision", () => {
+  const task = (title: string) => ({
+    title,
+    goal: `${title}, end to end`,
+    done_when: "it is written up in the channel",
+  });
+  const introduce = {
+    tool: "introduce" as const,
+    body: "Hi, I help this team with its deploys.",
+    proposals: [task("Triage failing deploys")],
+    reason: "a deploys channel",
+  };
+
+  test("takes its words and one to three tasks, each with its title, goal and end", () => {
+    expect(conversationDecisionSchema.parse(introduce)).toEqual(introduce);
+    const three = [
+      task("One"),
+      { ...task("Two"), repository: "acme/ci" },
+      task("Three"),
+    ];
+    expect(
+      conversationDecisionSchema.parse({ ...introduce, proposals: three }),
+    ).toEqual({ ...introduce, proposals: three });
+  });
+
+  test("no task, a fourth, a blank title or words, or any other key is no decision", () => {
+    for (const proposals of [
+      [],
+      [task("One"), task("Two"), task("Three"), task("Four")],
+      [task(" ")],
+      [{ ...task("One"), evidence: ["1765400000.000100"] }],
+    ]) {
+      expect(
+        conversationDecisionSchema.safeParse({ ...introduce, proposals })
+          .success,
+      ).toBe(false);
+    }
+    expect(
+      conversationDecisionSchema.safeParse({ ...introduce, body: " " }).success,
+    ).toBe(false);
   });
 });
 

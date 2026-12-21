@@ -15,7 +15,7 @@ Agent permissions work in three layers:
 
 A release pins every built-in tool of its connection's runtime (`effective_tools.tools` in the release response). There is no setting to turn off individual built-in tools. Whether a tool asks before running is decided by the permission mode below and the platform's workspace rules.
 
-Cards do not block MCP tools. Allow or block each MCP tool in **Tool access** on its [workspace MCP server](#workspace-mcp-servers); an agent administrator can block additional tools for that agent on its access tab. In a card's `tool_policy`, the default for MCP tools is `ask`.
+Cards do not block MCP tools. Allow or block each MCP tool in **Tool access** on its [workspace MCP server](#workspace-mcp-servers); an agent administrator can block additional tools for that agent on its **Settings** tab. In a card's `tool_policy`, the default for MCP tools is `ask`.
 
 ## Permission mode
 
@@ -44,11 +44,11 @@ In `default` mode, routine development work inside the session workspace runs wi
 
 - **Pre-allowed**: File writes and edits inside the workspace; `git`, `gh`, `sed`, `mkdir`, `touch`, `cp`, `mv`, and `rm` outside the deny/ask groups below; tests and builds (`bun`/`npm`/`pnpm`/`yarn` `test`/`run`/`install`, `npm ci`, `pytest`, `go test`/`build`/`vet`, `cargo test`/`build`/`check`, `make`); read-only commands (`ls`, `cat`, `grep`, `find`, and similar).
 - **Refused automatically**: Writes to key or certificate files; reads, `git add`, `git commit`, `cp`, or `mv` naming a secret file; `git -c` and `git config` scope/file/alias (`alias.*`; workspace settings like `git config user.name` are allowed); `gh` auth, alias, extension, clone, download, and file-sending `gh api`; wrapped shells (`bash -c`, etc.).
-- **Asks a person**: Writes under `.git`, `.claude`, `.mcp.json`, `.aws`, `.ssh`, `.docker`, or `.kube`; writes to other `.env.*` or `credentials` files; `sed -i` and `w`; `git` targeting another folder/repo, writing files, running programs, or `git add -f`; `rg` searching hidden files; tests or builds pointing to another folder.
+- **Asks a person**: Writes under `.git`, `.mcp.json`, `.aws`, `.ssh`, `.docker`, or `.kube`; writes to other `.env.*` or `credentials` files; `sed -i` and `w`; `git` targeting another folder/repo, writing files, running programs, or `git add -f`; `rg` searching hidden files; tests or builds pointing to another folder.
 
 Shell deny rules match text patterns, so refusals can reach further (for example, any `gh api` argument containing `@`, `--global*` on other git commands, or `cp cache.env.local x`). Secret files blocked by the Read tool (`.git/config`, `.aws/credentials`, `.npmrc`, `.yarnrc*`, `.pypirc`, `.netrc`, `service-account*.json`, and exact secret env names) also block Write and Edit without asking. Samples like `.env.example` are readable with Read and go to the ask list only when read or copied via shell.
 
-Lines the engine cannot split (such as long commands with heredocs) are matched whole against both lists. Commands outside the lists (`curl`, `python`, `tee`), compound lines the engine cannot parse to the end (redirection and heredoc after `&&`, substitutions, pipes), and writes outside the workspace or to dot paths like `.vscode/` all become human permission requests. The platform never auto-answers; container isolation, the egress authorizer, and GitHub branch protection enforce the actual boundary.
+Lines the engine cannot split (such as long commands with heredocs) are matched whole against both lists. Commands outside the lists (`curl`, `python`, `tee`), compound lines the engine cannot parse to the end (redirection and heredoc after `&&`, substitutions, pipes), and writes outside the workspace or to dot paths like `.claude/` and `.vscode/` all become human permission requests. The platform never auto-answers; container isolation, the egress authorizer, and GitHub branch protection enforce the actual boundary.
 
 ### `auto` mode behavior
 
@@ -56,7 +56,8 @@ In `auto` mode, a model classifier judges each call instead of a person, with no
 
 - **Same deny list as `default`**: Matching calls are refused immediately without reaching the classifier or a person.
 - **Workspace file edits skip the classifier**: File writes and edits inside the workspace (`acceptEdits` scope) run directly. Only `gh` remains pre-allowed for shell commands; routine commands like `git status`, `bun test`, `sed -i`, and `mkdir` go to the classifier.
-- **Sensitive file-write paths and engine asks go to a person**: Writes under `.git`, `.claude`, `.mcp.json`, `.aws`, `.env.*`, `credentials`, and paths outside the workspace go straight to a person as permission requests when written with the Write and Edit tools. Writes made with shell commands go to the classifier.
+- **Sensitive file-write paths and engine asks go to a person**: Writes under `.git`, `.mcp.json`, `.aws`, `.env.*`, `credentials`, and paths outside the workspace go straight to a person as permission requests when written with the Write and Edit tools. Writes made with shell commands go to the classifier.
+- **Writes under `.claude` go to the classifier**: Whether made with the Write and Edit tools or with shell commands, the classifier judges them (in `default`, the engine asks a person).
 - **Blocked, unjudged, or repeated blocks**: Calls the classifier blocks or cannot judge (including a third consecutive blocked call) go to a person with the classifier's reason. Allowing runs the call once in that turn; denying or letting it expire returns a refusal to the model (retries of the same call in that turn are refused without asking). These requests have no "Allow for session", and the session is not paused while waiting.
 - **Built-in GitHub tools exception**: Push, PR writes, and repository reads skip the classifier and are decided by the server (push policy, release tool list, session grant). Review submissions and workflow tools still go through the classifier.
 
@@ -69,7 +70,7 @@ The workspace policy divides non-auto-allowed calls into 19 groups and sets each
 | Group | What | `default` | `auto` |
 | --- | --- | --- | --- |
 | 1 | A write under `.git` | asks a person | asks a person |
-| 2 | A write under `.claude` or to `.mcp.json` | asks a person | asks a person |
+| 2 | A write to `.mcp.json` | asks a person | asks a person |
 | 3 | A write under `.aws`, `.ssh`, `.docker` or `.kube` | asks a person | asks a person |
 | 4 | A write to a secret env file or a config file such as `.npmrc` (samples included) | asks a person | asks a person |
 | 5 | A write to a key or certificate file | refused | refused |
@@ -102,7 +103,7 @@ The shapes are copied from the policy file as they are. `*` matches any characte
 | Group | Shapes |
 | --- | --- |
 | 1 | `.git/**` |
-| 2 | `.claude/**` `.mcp.json` |
+| 2 | `.mcp.json` |
 | 3 | `.aws/**` `.ssh/**` `.docker/**` `.kube/**` |
 | 4 | `**/.env` `**/.env.*` `**/.npmrc` `**/.yarnrc.yml` `**/.pypirc` `**/.netrc` |
 | 5 | `**/*.pem` `**/*.key` `**/*.p12` `**/*.pfx` `**/*.keystore` `**/id_rsa*` `**/id_ecdsa*` `**/id_ed25519*` |
@@ -123,9 +124,20 @@ The shapes are copied from the policy file as they are. `*` matches any characte
 
 </details>
 
+### File writes the platform always refuses [#platform-file-denies]
+
+Apart from the workspace rules, the platform adds rules to the engine settings at every start of a Claude session. They refuse writes by the file tools (Write, Edit and NotebookEdit) to the two places below. The call is refused without asking in every permission mode, and no setting turns this off.
+
+| Place | Why it is refused |
+| --- | --- |
+| The engine settings file (`launcher-settings.json`) | The agent must not change the permission rules it runs under |
+| The engine's mods folder (`dev-mods/`), under both the engine config directory and `~/.claude` | A mod written there is code that runs before tool decisions |
+
+A shell write is refused too when the engine can tell its target path, such as a redirect, `tee`, `cp`, `mv` or `sed -i`. This does not guarantee that every shell write is stopped. A script that writes the file from inside an interpreter, for example, is not caught by these rules.
+
 ## Approval: only a person answers
 
-Only a signed-in person answers permission requests and questions: a web console user (session cookie + `X-Requested-With: werft-web`) or a Slack user linked to a Werft account. The agent inside a worker gets `401` on `/v1` and cannot approve itself. Personal and agent API keys get `403 FORBIDDEN` even with `sessions:approve` (`reason_code: self_approval` for the key that started the session, otherwise `role`); only the development server's operator key (`scripts/local.sh key`) is exempt.
+Only a signed-in person answers permission requests and questions: a web console user (session cookie + `X-Requested-With: werft-web`) or a Slack user linked to a Werft account. The agent inside a worker gets `401` on `/v1` and cannot approve itself. Personal and agent API keys get `403 FORBIDDEN` even with `sessions:approve` (`reason_code: web_session_required`); only the development server's operator key (`scripts/local.sh key`) is exempt.
 
 | Session type | Who can answer permission requests/questions and approve PRs |
 | --- | --- |
@@ -133,6 +145,8 @@ Only a signed-in person answers permission requests and questions: a web console
 | Private Slack channel session | Members of the above who are currently in that channel |
 | Slack DM session | Requester only |
 | Scheduled run | That agent's administrators only (not workspace admins alone) |
+
+The agent's own follow-up turn is judged by the last input before it that was not the agent's own. After a scheduled run's (routine's) turn, in a session the routine opened or in a thread a person opened, it follows the scheduled-run row too. The card and the notification go to that agent's administrators, it is refused at once with `409 NO_APPROVER` when there is no one to approve, and with no answer the session pauses. After a person's word it is that person's work: the person answers the card, and the agent's administrators answer as in a session that person started. The session's GitHub pushes and pull requests go by the same server verdict as in a session a person started. Even in a session a person started, GitHub writes from another person's word, and from the agent's own turns that follow it, go out through the App, and that person's name (not the starter's) is kept on the receipts, the push request and the audit log. The permission stays the session's.
 
 A caller who can only view a shared session gets `403 FORBIDDEN` (`reason_code: role`) and the session stays in `needs_input` (unseen sessions return `404`). Check `answerable` in `GET /v1/sessions/{id}/pending-requests`; when `false`, the console disables allow/deny buttons with the reason.
 
@@ -142,7 +156,7 @@ Opening a PR is separate from approval eligibility: any caller allowed to send i
 
 The creator becomes an agent's administrator, and every agent has one **responsible team** that can be changed but never cleared (non-admins can only pick a team they belong to). Every member (`lead` and `member`) of the responsible team administers the agent. For agents held by the **holding team**, only its `lead` members administer the agent while `member` has read-only access.
 
-Even a workspace `member` who administers an agent can edit the card, create and activate releases, bind credentials, manage administrators, and issue agent keys. Only workspace admins can add a team as administrator; a `member` administrator can add/remove people and remove existing teams. Direct SQL/script inserts into `agents` must insert an `agent_admins` or `agent_admin_teams` row in the same transaction or commit fails. Team roles (`lead` and `member`) are managed on the team screen (`PATCH /v1/teams/{team_id}/members/{user_id}` `{"role"}`).
+Even a workspace `member` who administers an agent can edit the card, create and activate releases, bind credentials, manage administrators, and issue agent keys. Only workspace admins can add a team as administrator; a `member` administrator can add/remove people and remove existing teams. Direct SQL/script inserts into `agents` must insert an `agent_admins` or `agent_admin_teams` row in the same transaction or commit fails. Team roles (`lead` and `member`) are managed on the team screen.
 
 | Role | Read agent info | Read settings, bindings, receipts | Change settings |
 | --- | --- | --- | --- |
@@ -165,7 +179,19 @@ A responsible team must always have at least one active member. The following ch
 
 Changing a team role is not blocked. Deleting a responsible team returns `409 TEAM_MANAGES_AGENTS`; move or archive its agents first. Disabling a member or account is not blocked: agents left without an active responsible-team member appear in `agents_left_without_admin` (`{id, name}`, disabler's workspace only) and in a persistent console notice. Approval requests for such agents where workspace admins do not answer (such as scheduled runs) fail with `409 NO_APPROVER`.
 
-### Members outside the responsible team
+### Who can use it [#who-can-use]
+
+**Who can use it**, on the agent's **Permissions** tab, sets who besides the responsible team and admins can use the agent. Only workspace admins and the agent's admins see it.
+
+- **Everyone in the workspace** (the default) or **Chosen teams only** (choose at least one team). The responsible team and admins can always use the agent.
+- A workspace admin can choose any team. An agent admin who is a `member` can add only teams they are in, and can remove any team.
+- It applies once the agent is published. Before that, only the people who manage it reach it.
+- It sets usage only and does not lift the limits on [members outside the responsible team](#outside-members). With chosen teams only, people outside those teams cannot post in web conversations, DMs included, or send new input to existing sessions.
+- Caller limits, which narrow tools, repositories, MCP servers and credentials per person, are stored separately.
+
+In the API this is `GET /v1/agents/{id}/usage` and `PUT /v1/agents/{id}/usage` (`If-Match` required).
+
+### Members outside the responsible team [#outside-members]
 
 Only workspace admins, agent administrators, and responsible team members ("inside") can view and use an agent. No workspace setting widens this (behavior is always `none` / `managing_team`).
 
@@ -174,28 +200,7 @@ Only workspace admins, agent administrators, and responsible team members ("insi
 - `workspace`-shared sessions are also visible only inside (`audience_limited: true` in `GET /v1/sessions/{id}/share`); usage totals stay unchanged while unreadable rows drop from recent achievements. Outside members still see sessions they started or sessions shared via `people`/`team`. Holding-team agents (recognized even if renamed) keep `workspace` sessions visible to all members with plain-text agent name and filtering until moved, while the agent page stays `404`.
 - Changing or leaving the responsible team applies from the next request for existing sessions too; open event streams close at the next check.
 
-Continuing with `AID` and `WEB` from [Create](/agents/create):
-
-```bash
-curl -sS "$API/v1/agents/$AID/admins" "${WEB[@]}" | jq '{users: [.users[].email], teams}'
-```
-
-```text
-{
-  "users": [
-    "owner@example.test"
-  ],
-  "teams": []
-}
-```
-
-| Request | Action |
-| --- | --- |
-| `POST /v1/agents/{id}/admins` (`{"user_id"}` or `{"team_id"}`) | Add administrator |
-| `DELETE /v1/agents/{id}/admins/users/{user_id}`, `…/teams/{team_id}` | Remove administrator |
-| `PUT /v1/agents/{id}/managing-team` (`{"team_id"}`) | Set or change responsible team |
-| `GET /v1/administered-agents` | List agents I administer |
-| `DELETE /v1/agents/{id}` | Delete agent (web only, API key `403`, cuts Slack/keys at once, keeps past sessions, frees slug) |
+Adding and removing administrators, setting or changing the responsible team, and deleting an agent are done only on the agent's console screens. They are not for API keys or scripts (`403`). Deleting an agent cuts Slack and keys at once, keeps past sessions, and frees the slug.
 
 ### Agents with no administrator
 
@@ -203,11 +208,11 @@ An agent is `ownerless: true` when no active individual admin, admin-team member
 
 An active ownerless agent continues starting and running sessions across web, API, Slack, and agent keys. Pause it or revoke keys if needed, and recover administrators in order:
 
-1. Open **Settings › Workspace › Agents without admins** (API: `GET /v1/ownerless-agents`, earliest `ownerless_since` first, up to 100 items plus total `count`, web admin only).
-2. Click **Name admin** and pick an active member or a team with an active member (API: `POST /v1/ownerless-agents/{id}/admins`, writes `assign_ownerless_agent_admin` receipt). Adding an admin, changing the responsible team, or adding an active member (or `lead` for the holding team) also clears `ownerless`.
-3. Take over any sessions whose requester was disabled separately (independent of naming an admin): check the detail warning or `GET /v1/takeovers?agent_id={id}`, then run **Take over session** (`POST /v1/sessions/{id}/takeover`; unshared sessions require a reason).
+1. Open **Settings › Workspace › Needs an admin** (earliest `ownerless_since` first, up to 100 items plus the total, web admin only).
+2. Click **Name admin** and pick an active member or a team with an active member (writes `assign_ownerless_agent_admin` receipt). Adding an admin, changing the responsible team, or adding an active member (or `lead` for the holding team) also clears `ownerless`.
+3. Take over any sessions whose requester was disabled separately (independent of naming an admin): check the detail warning, then run **Take over session** (unshared sessions require a reason).
 
-| Status / code (`POST /v1/ownerless-agents/{id}/admins`) | Cause |
+| Status / code (naming an admin) | Cause |
 | --- | --- |
 | `403` | API key call (web admin session only) |
 | `404` | Archived agent (`deleted_at` set) or user/team not in workspace |
@@ -219,25 +224,11 @@ An active ownerless agent continues starting and running sessions across web, AP
 
 A card lists only credential **names** in `capabilities.credential_refs`; values live outside Werft (secret store or remote MCP connection). If any named credential is not bound by an administrator, release activation fails with `409 CREDENTIAL_UNBOUND`.
 
-```bash
-curl -sS "$API/v1/agents/$AID/credential-bindings" "${WEB[@]}" -d '{"credential_ref": "notion-token"}' \
-  | jq '{credential_ref: .binding.credential_ref, created}'
-curl -sS "$API/v1/agents/$AID/credential-bindings" "${WEB[@]}" | jq -c '[.items[].credential_ref]'
-```
-
-```text
-{
-  "credential_ref": "notion-token",
-  "created": true
-}
-["notion-token"]
-```
-
-Removing a binding (`DELETE /v1/agents/{id}/credential-bindings/{binding_id}`) does not stop running sessions and blocks from the next session. Revoke the credential at the external service to cut access immediately.
+Bindings are created and removed on the agent's console screen only; they are not for API keys or scripts. Removing a binding does not stop running sessions and blocks from the next session. Revoke the credential at the external service to cut access immediately.
 
 ## Workspace MCP servers [#workspace-mcp-servers]
 
-Remote MCP servers registered by a workspace admin under **Settings › Agent connections › MCP servers** are enabled by default for every agent across web, API, and Slack sessions. Agent administrators can disable a server on the agent's **Access** tab: disabled servers are refused from the next call in running sessions too, while newly enabled or registered servers apply to new sessions at once and to sessions already started from their next turn (the turn running ends with the servers it started with). If a caller limit lists MCP servers, unlisted servers are omitted at session start and at each turn.
+Remote MCP servers registered by a workspace admin under **Settings › Connections & tools › MCP servers** are enabled by default for every agent across web, API, and Slack sessions. Agent administrators can disable a server on the agent's **Settings** tab: disabled servers are refused from the next call in running sessions too, while newly enabled or registered servers apply to new sessions at once and to sessions already started from their next turn (the turn running ends with the servers it started with). If a caller limit lists MCP servers, unlisted servers are omitted at session start and at each turn.
 
 ### Task sessions only
 
@@ -246,7 +237,7 @@ Workspace MCP servers, built-in `werft` and `github` servers, and skills load on
 ### Per-tool allow and block
 
 1. A workspace admin opens **Tool access** on the server row, sets the default for unset tools (new servers default to read allowed, write blocked; no block-all default) and each tool's override (follow default, allow, block), then clicks **Save tool access**. Members view read-only.
-2. An agent administrator can block additional workspace-allowed tools on the agent's **Access** tab (cannot allow tools blocked by the workspace).
+2. An agent administrator can block additional workspace-allowed tools on the agent's **Settings** tab (cannot allow tools blocked by the workspace).
 
 Blocked tools fail from the next call even in running sessions; allowed tools apply to sessions already started from their next turn. Read allowance trusts the server's reported `readOnlyHint`, so block tools individually or turn off untrusted servers. If any tool has a non-boolean `readOnlyHint`, `destructiveHint`, `idempotentHint`, or `openWorldHint`, sessions cannot read that server's tool list and use none of its tools; **Tool access** (after **Read tools again** if needed) names the offending tool.
 
@@ -254,13 +245,13 @@ Blocked tools fail from the next call even in running sessions; allowed tools ap
 
 Servers and tools have no fixed count cap, but a session loads up to **2 MiB** total for enabled server names, URLs, and tool names (about 10,000 tools at 128 bytes each). When exceeded, whole servers are loaded in priority order and overflow servers are dropped whole (never partial tools), with names and reasons shown once before the first input:
 
-1. Servers with per-agent settings saved on the **Access** tab
+1. Servers with per-agent settings saved on the **Settings** tab
 2. Servers called by that agent in the last 30 days (most recent first)
 3. Earliest registered servers
 
 | `session_left_out` value | Cause | Action |
 | --- | --- | --- |
-| `session_full` | Excluded after hitting the 2 MiB limit | Turn off unused servers on the agent's Access tab |
+| `session_full` | Excluded after hitting the 2 MiB limit | Turn off unused servers on the agent's Settings tab |
 | `server_too_large` | Single server's tool list exceeds 2 MiB on its own | Reduce exposed tools on the server |
 | `tools_unfinished` | Paginated tool list read did not finish within 20 seconds | Check server response and click **Read tools again** |
 
@@ -277,13 +268,42 @@ Workspace MCP servers run with the **shared connection's credentials**, not the 
 
 When a server the workspace registered rejects the connected credential with a 401 (expired, revoked, and so on), the egress proxy does not pass the server's body or headers to the session and answers only `401 mcp_server_unauthorized`. As with the refusals above, the Claude engine reports that the server's tools cannot be found. A workspace admin reconnecting the server clears it. The built-in servers (`werft`, `github`) are not covered by this note.
 
+For calls and refusals made as a routine's work (a scheduled run), the `call_mcp` receipt names the routine's installation as the actor and carries `routine_id` and `routine_run_id`. The same holds for a turn the agent continues on its own after a routine's turn. A routine's turn in a thread a person started is not recorded under that person. When a person speaks in a turn that is not a routine's work, the receipt names that person, even if someone else started the session, and so do the turns the agent continues afterwards. A turn an API key or a Slack bot sends after a run keeps the session's opener as the actor and carries both ids. Only the record changes: the server is still called with the shared connection's credentials, as above.
+
+### Slack card asking which account to try again with
+
+This version does not send this card yet. Sending the card and retrying with the chosen value will be added in a later PR.
+
+When the channel's shared account could not complete an MCP server call, or writing to the server from the channel is allowed only with the account of the person who asked, the agent asks that person which account to try again with. The card is an ephemeral Slack message in the turn's thread that only the requester sees. Others in the channel do not see it, and the answer goes to the requester only.
+
+- **Buttons**: only the choices the card offers appear, from **With the agent's account**, **With my own account** (**Do it with my account** for a write), **Allow**, **Review before posting** and **Don't**. When none of the choices uses a personal account, a **Connect (server name) in the console** link appears instead, but only if a `connectUrl` exists and is safe.
+- When **Allow** and **Review before posting** appear together, the card adds: "The check for sensitive content is a screen, not a guarantee. To see everything first, choose [Review before posting]." To see every result first, choose **Review before posting**.
+- Pressing a button with the **Do the same for (server name) next time** checkbox ticked records the chosen value (it is put to use in a later PR).
+- **Who can press**: only the person who asked the turn. A question takes one answer. If someone else presses, only they see "Only the person who asked can answer this question". On a question already answered they see "This question has already been answered", and once its time has run out, "This question has closed because its time ran out. Ask again if it is still needed". A button that does not match the card is refused with "This button can't be handled. Please ask again".
+
+### Sign-in methods [#workspace-mcp-accepted-auth-kinds]
+
+Each server has the **sign-in methods** it takes: a static token, an OAuth sign-in, or both. A workspace admin chooses them when registering the server (the register dialog's box for also taking the other method) and changes them under **Sign-in methods** on the server's row. Putting in a token or starting a sign-in with a method the server does not take is refused with `400` (`not_bearer`, `not_oauth`).
+
+The method belongs to **each connection**, not to the server. A connection signs in with one method, and connecting it again with the other deletes the earlier credential. All three connections (the workspace's, an agent's and a person's own) sign in with one of the methods the server takes. **Only that person connects, changes and disconnects their own connection.** When it is a token, an admin can neither read nor put in its value; deleting the server or taking the token method out of what it takes only removes it. A call goes out with the one credential read for that connection's method, and when the server refuses it with `401` or `403`, it is not sent again with another method or another connection. The console currently connects the workspace's connection.
+
+Taking a method out disconnects every connection made with it, whoever's it is. When some would be disconnected, the request is first refused with `400` (`details.reason_code` is `connections_would_disconnect`, `details.connections` the number) and saves only when sent again with `acknowledge_disconnects: true`. The screen shows the number and asks you to press **Disconnect and save** once more. Each change leaves a `set_workspace_mcp_accepted_auth_kinds` receipt.
+
+### Connection levels [#workspace-mcp-connection-layers]
+
+Each server has its **connection levels**: whose connections it may have. They are one or more of workspace, agent and personal. A server nobody has set takes all three, whichever sign-in methods it takes. A workspace admin changes them under **Connection levels** on the server's row (`PUT /v1/workspace/mcp-servers/{id}/connection-layers`).
+
+Turning a level off disconnects the connections at that level and deletes their stored secrets. Connections at the other levels stay. When some would be disconnected, the number is confirmed first, as with sign-in methods (`acknowledge_disconnects: true`). Each change leaves a `set_workspace_mcp_connection_layers` receipt.
+
+On a server with the workspace level off, putting in a token or starting the workspace's sign-in is refused with `400` (`layer_off`). Registering through the API with `workspace` left out of `connection_layers` needs no token. This version cannot connect an agent's or a person's own connection, so no tools are read from a server with the workspace level off.
+
 ### Personal account MCP review switch
 
 The workspace setting **Personal account MCP review** (**Review every result from a personal account before posting**) is off by default. While it is on, a result that someone's own MCP connection produced in a channel is never posted to the thread before that person reviews it, and the question card no longer offers [Allow]. An [Allow] chosen before the switch was turned on is read as review. DMs and sessions only that person can see post nothing to a shared place, so they do not change. Only workspace admins can change it.
 
 This version **only stores** the value. Applying it to results comes in a later PR, and until that lands nothing about how results are posted changes.
 
-The API is `POST /v1/workspaces/{id}/personal-mcp-review` with the body `{ "personal_mcp_review_all": true }`. It needs a signed-in admin; API keys are refused. The response carries the saved value and a `receipt_id`, and every change leaves a `set_personal_mcp_review_all` receipt naming who made it. Read the current value from `workspace.settings.personal_mcp_review_all` in `GET /v1/auth/me`.
+It is a console screen only and cannot be changed with API keys or scripts. Every change leaves a `set_personal_mcp_review_all` receipt naming who made it. Read the current value from `workspace.settings.personal_mcp_review_all` in `GET /v1/auth/me`.
 
 ### Built-in `werft` MCP server
 
@@ -293,7 +313,7 @@ Every task session also carries the built-in `werft` server (`werft://docs/…`)
 
 Choose one of two actions depending on whether an active turn must stop immediately:
 
-1. **Block new inputs, pending approvals, and automatic continuations**: An agent administrator adds the tool to a caller limit (`PUT /v1/agents/{id}/caller-limits`). Covered callers get `403 FORBIDDEN` (`reason_code: caller_limited`) on new sessions and inputs, and existing "Allow for session" or parked-turn approvals are refused without re-prompting. Platform follow-up turns (parked-turn continuations, post-push-approval turns, recovery `start_fresh` replays) are not created: parked requests close as `cancelled`, receipts end `failed` with `FORBIDDEN` and are audited, and timer-paused sessions stay paused until manually resumed or closed. Widening a limit applies to new sessions at once and to sessions already started from their next turn.
+1. **Block new inputs, pending approvals, and automatic continuations**: An agent administrator or a workspace admin adds the tool to the caller limit. The screen for reading and changing caller limits is not ready yet; until then, as an exception, call `GET /v1/agents/{id}/caller-limits` and `PUT /v1/agents/{id}/caller-limits` from a sign-in session. Covered callers get `403 FORBIDDEN` (`reason_code: caller_limited`) on new sessions and inputs, and existing "Allow for session" or parked-turn approvals are refused without re-prompting. Platform follow-up turns (parked-turn continuations, post-push-approval turns, recovery `start_fresh` replays) are not created: parked requests close as `cancelled`, receipts end `failed` with `FORBIDDEN` and are audited, and timer-paused sessions stay paused until manually resumed or closed. Widening a limit applies to new sessions at once and to sessions already started from their next turn.
 2. **Stop unasked calls in a running turn immediately**: Caller limits do not stop calls already allowed in an in-flight turn (sessions keep their start-time limit). Close the session with **Terminate session** (`POST /v1/sessions/{id}/terminate`).
 
 ## Next steps

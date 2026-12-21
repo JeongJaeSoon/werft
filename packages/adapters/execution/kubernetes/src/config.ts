@@ -55,10 +55,33 @@ export type KubernetesBackendConfig = {
   nodeSelector: Record<string, string>;
   tolerations: Toleration[];
   /**
-   * A RuntimeClass the cluster operator made (gVisor, for one); null runs
-   * the Pod on the node's default runtime.
+   * A RuntimeClass the cluster operator made (gVisor, for one) for workers
+   * at the standard level; null runs those Pods on the node's default runtime.
    */
   runtimeClassName: string | null;
+  /**
+   * The RuntimeClass of workers at the highest level; null means the
+   * installation has none, and no worker is launched at that level.
+   */
+  vmRuntimeClassName: string | null;
+  /**
+   * true sets `hostUsers: false` on the worker Pod, so its root is an
+   * unprivileged user on the node. Absent or false leaves the field out.
+   */
+  userNamespace?: boolean;
+  /**
+   * The worker container's memory request, held under its launch's memory:
+   * the Pod is then Burstable, so a node counts this toward what fits while
+   * the worker may still grow to the whole. Absent: the request is the
+   * launch's memory, and the Pod Guaranteed.
+   */
+  memoryRequestBytes?: number;
+  /**
+   * PriorityClasses the cluster has: `person` names a launch for a person's
+   * work (`LaunchIntent.forPerson`), `background` any other. Absent: the Pod
+   * names none.
+   */
+  priorityClasses?: { person: string; background: string };
   /** The workspace PVC's requested size; enforcement depends on storage. */
   workspaceSizeBytes: number;
   /** Operator declaration covering all workspace PVCs, including existing ones. */
@@ -161,6 +184,18 @@ export function kubernetesConfigFromEnv(
     installationId:
       nonEmpty(environment.EXECUTION_INSTALLATION_ID) ??
       DEFAULT_INSTALLATION_ID,
+    ...(nonEmpty(environment.EXECUTION_K8S_WORKER_MEMORY_REQUEST_MB) === null
+      ? {}
+      : {
+          memoryRequestBytes:
+            integerSetting(
+              environment,
+              "EXECUTION_K8S_WORKER_MEMORY_REQUEST_MB",
+              { min: 1 },
+            ) *
+            1024 *
+            1024,
+        }),
     namespace,
     previousNamespace: nonEmpty(environment.EXECUTION_K8S_PREVIOUS_NAMESPACE),
     nodeSelector: jsonSetting(
@@ -172,6 +207,7 @@ export function kubernetesConfigFromEnv(
       bucket: required(environment, "S3_BUCKET"),
       region: required(environment, "AWS_REGION"),
     },
+    ...priorityClassesFromEnv(environment),
     requestTimeoutMs: DEFAULT_REQUEST_TIMEOUT_MS,
     runtimeClassName: nonEmpty(environment.EXECUTION_K8S_WORKER_RUNTIME_CLASS),
     stopTimeoutSeconds: DEFAULT_STOP_TIMEOUT_SECONDS,
@@ -183,11 +219,21 @@ export function kubernetesConfigFromEnv(
       [],
     ) as Toleration[],
     user: DEFAULT_WORKER_USER,
+    vmRuntimeClassName: nonEmpty(
+      environment.EXECUTION_K8S_WORKER_VM_RUNTIME_CLASS,
+    ),
+    userNamespace: booleanFromEnv(
+      "EXECUTION_K8S_WORKER_USER_NAMESPACE",
+      environment.EXECUTION_K8S_WORKER_USER_NAMESPACE,
+    ),
     workerServiceAccount: nonEmpty(
       environment.EXECUTION_K8S_WORKER_SERVICE_ACCOUNT,
     ),
     workspaceDir: "/workspace",
-    workspaceEnforcedByStorage: workspaceEnforcedByStorageFromEnv(environment),
+    workspaceEnforcedByStorage: booleanFromEnv(
+      "EXECUTION_WORKSPACE_ENFORCED_BY_STORAGE",
+      environment.EXECUTION_WORKSPACE_ENFORCED_BY_STORAGE,
+    ),
     workspaceSizeBytes: quotaMb * 1024 * 1024,
     volumeNamePrefix:
       nonEmpty(environment.EXECUTION_VOLUME_NAME_PREFIX) ??
@@ -222,6 +268,15 @@ export function validateKubernetesConfig(
     ["EXECUTION_K8S_WORKER_SERVICE_ACCOUNT", config.workerServiceAccount],
     ["EXECUTION_K8S_STORAGE_CLASS", config.storageClass],
     ["EXECUTION_K8S_WORKER_RUNTIME_CLASS", config.runtimeClassName],
+    ["EXECUTION_K8S_WORKER_VM_RUNTIME_CLASS", config.vmRuntimeClassName],
+    [
+      "EXECUTION_K8S_WORKER_PRIORITY_CLASS_PERSON",
+      config.priorityClasses?.person ?? null,
+    ],
+    [
+      "EXECUTION_K8S_WORKER_PRIORITY_CLASS_BACKGROUND",
+      config.priorityClasses?.background ?? null,
+    ],
     ...config.imagePullSecrets.map(
       (secret) => ["EXECUTION_K8S_IMAGE_PULL_SECRETS", secret] as const,
     ),
@@ -272,6 +327,9 @@ export function validateKubernetesConfig(
     ["requestTimeoutMs", config.requestTimeoutMs],
     ["tmpfsSizeBytes", config.tmpfsSizeBytes],
     ["ephemeralStorageBytes", config.ephemeralStorageBytes],
+    ...(config.memoryRequestBytes === undefined
+      ? []
+      : [["memoryRequestBytes", config.memoryRequestBytes] as const]),
   ] as const) {
     if (!Number.isSafeInteger(value) || value < 1) {
       throw new Error(`${name} ${value} is not a positive integer`);
@@ -316,13 +374,27 @@ function nonEmpty(value: string | undefined): string | null {
   return value === undefined || value.trim() === "" ? null : value.trim();
 }
 
-function workspaceEnforcedByStorageFromEnv(
+/** Both or neither: a Pod for one kind of work alone would rank nothing. */
+function priorityClassesFromEnv(
   environment: KubernetesBackendEnvironment,
-): boolean {
-  const value = environment.EXECUTION_WORKSPACE_ENFORCED_BY_STORAGE;
+): Pick<KubernetesBackendConfig, "priorityClasses"> {
+  const person = nonEmpty(
+    environment.EXECUTION_K8S_WORKER_PRIORITY_CLASS_PERSON,
+  );
+  const background = nonEmpty(
+    environment.EXECUTION_K8S_WORKER_PRIORITY_CLASS_BACKGROUND,
+  );
+  if (person === null && background === null) return {};
+  if (person === null || background === null) {
+    throw new Error(
+      "EXECUTION_K8S_WORKER_PRIORITY_CLASS_PERSON and EXECUTION_K8S_WORKER_PRIORITY_CLASS_BACKGROUND are set together",
+    );
+  }
+  return { priorityClasses: { background, person } };
+}
+
+function booleanFromEnv(name: string, value: string | undefined): boolean {
   if (value === undefined || value === "false") return false;
   if (value === "true") return true;
-  throw new Error(
-    "EXECUTION_WORKSPACE_ENFORCED_BY_STORAGE must be true or false",
-  );
+  throw new Error(`${name} must be true or false`);
 }

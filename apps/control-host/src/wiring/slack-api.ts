@@ -6,11 +6,13 @@
 // the database handle, so where it is built changes nothing observable.
 import {
   createPostgresAgentStore,
+  createPostgresChannelIntroductionStore,
   createPostgresLinkedAccountStore,
   createPostgresSlackInboundEventStore,
   createPostgresSlackOutboxStore,
   createPostgresSlackPeopleKindStore,
   createPostgresSlackSourceMarkStore,
+  createPostgresTaskProposalStore,
   type Database,
 } from "@werft-ai/db";
 import {
@@ -18,17 +20,21 @@ import {
   formatTraceparent,
   type StructuredLogger,
 } from "@werft-ai/observability";
-import type {
-  AgentIdentityStore,
-  ChannelMemberStore,
-  ConversationThreadReader,
-  RoutineThreadFinder,
-  SecretStore,
-  SessionPlaceObserver,
-  SessionService,
-  SurfaceAppStore,
-  SurfaceBindingStore,
-  SurfaceInstallStore,
+import {
+  type AgentIdentityStore,
+  type ChannelMemberStore,
+  type ConversationThreadReader,
+  createSurfaceBindingService,
+  createTaskProposalListService,
+  messageOf,
+  type RoutineThreadFinder,
+  type SecretStore,
+  type SessionPlaceObserver,
+  type SessionService,
+  type SessionStartChannels,
+  type SurfaceAppStore,
+  type SurfaceBindingStore,
+  type SurfaceInstallStore,
 } from "@werft-ai/platform";
 import type { ApiRouter } from "../api/app.ts";
 import { registerTaskProposalStartRoutes } from "../api/routes/surface/task-proposal-start.ts";
@@ -55,6 +61,7 @@ import {
   createSlackSecretService,
   createSlackSessionPlaceObserver,
   createSlackSigningSecrets,
+  createSlackStartChannels,
   createSlackThreadReader,
   createSlackTokenRevoked,
   createSlackWelcome,
@@ -93,6 +100,7 @@ export interface SlackBotStageDeps {
   bindings: SurfaceBindingStore;
   agents: Param<typeof createSlackWelcome>["agents"];
   outbox: Param<typeof createSlackWelcome>["outbox"];
+  members: Param<typeof createSlackStartChannels>["members"];
   logger: StructuredLogger;
 }
 
@@ -100,6 +108,8 @@ export interface SlackBotStage {
   api: ReturnType<typeof createSlackBotApi>;
   join: ReturnType<typeof createSlackChannelJoiner>;
   welcome: ReturnType<typeof createSlackWelcome>;
+  /** The channel a session or turn started in, named for who is looking. */
+  startChannels: SessionStartChannels;
   /**
    * One per process: a turn's read tools and the console's DM reads share it;
    * a routine made in a thread asks it whether the thread is there.
@@ -126,12 +136,20 @@ export function wireSlackBot(deps: SlackBotStageDeps): SlackBotStage {
     apps: appStore,
     outbox: deps.outbox,
     join,
+    guests: null,
     logger: deps.logger,
   });
   return {
     api,
     join,
     welcome,
+    startChannels: createSlackStartChannels({
+      apps: appStore,
+      secrets: secrets(),
+      slack: api,
+      members: deps.members,
+      logger: deps.logger,
+    }),
     threads: {
       ...wireSlackThreadReader(deps),
       ...wireSlackRoutineThreads({ api, appStore, secrets }),
@@ -269,7 +287,7 @@ export interface SlackChannelsStageDeps {
   identities: AgentIdentityStore;
   installs: SurfaceInstallStore;
   bindings: Pick<SurfaceBindingStore, "recordExternalShared">;
-  onTokenRevokedError: (error: unknown) => void;
+  logger: Pick<StructuredLogger, "warn">;
 }
 
 export interface SlackChannelsStage {
@@ -286,7 +304,10 @@ export function wireSlackChannels(
     identities: deps.identities,
     installs: deps.installs,
     secrets: deps.secrets(),
-    onError: deps.onTokenRevokedError,
+    onError: (error) =>
+      deps.logger.warn("Slack token_revoked could not revoke the install", {
+        error: messageOf(error),
+      }),
   });
   return {
     tokenRevoked,
@@ -367,6 +388,19 @@ export function slackEventsStores(
     mirrorEchoes: createPostgresSlackOutboxStore(db),
     people: createPostgresSlackPeopleKindStore(db),
   };
+}
+
+/** The binding service, with the introductions store that only closes over `db`. */
+export function wireSlackBindings(
+  db: Database,
+  logger: StructuredLogger,
+  deps: Param<typeof createSurfaceBindingService>,
+) {
+  return createSurfaceBindingService({
+    ...deps,
+    introductions: createPostgresChannelIntroductionStore(db),
+    logger,
+  });
 }
 
 export interface SlackServicesStage {
@@ -495,6 +529,7 @@ export interface SlackInteractionsStageDeps {
   /** The role's session service: a press continues turns and opens tasks. */
   sessions: Param<typeof createSlackInteractionService>["sessions"] &
     Pick<SessionService, "createSession" | "appendMessage">;
+  catalog: Parameters<typeof slackTaskProposalStarter>[0]["catalog"];
   tasks: NonNullable<Param<typeof createSlackInteractionService>["tasks"]>;
   outbox: Param<typeof createSlackInteractionService>["outbox"];
   consoleOrigin: string | null;
@@ -539,9 +574,13 @@ export function wireSlackPresses(
     links: createPostgresLinkedAccountStore(deps.db),
     agentStore: createPostgresAgentStore(deps.db),
   });
+  const proposalList = createTaskProposalListService({
+    authorization: deps.authorization,
+    proposals: createPostgresTaskProposalStore(deps.db),
+  });
   return {
     interactions: wireSlackInteractions(stage),
     proposalStartRoutes: (router: ApiRouter) =>
-      registerTaskProposalStartRoutes(router, proposalStart),
+      registerTaskProposalStartRoutes(router, proposalStart, proposalList),
   };
 }

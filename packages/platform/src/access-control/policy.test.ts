@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
+  AUTHORIZATION_ACTION_VALUES,
   type AuthorizationAction,
   type AuthorizationDecision,
   type AuthorizationRequest,
@@ -15,6 +16,7 @@ import { createPendingRequestService } from "../sessions/pending-service.ts";
 import type { RequestPlace } from "../sessions/ports/session-share-store.ts";
 import { createSessionService } from "../sessions/session-service.ts";
 import { createUsageService } from "../usage/usage-service.ts";
+import { judgedAction } from "./action-rules.ts";
 import {
   ACTION_SCOPES,
   type AuthorizationPolicy,
@@ -976,21 +978,75 @@ describe("decision log", () => {
       using,
     );
     expect(entries).toEqual([
-      { request: request(web, { action: "session.recover" }), decision },
+      {
+        request: request(web, { action: "session.recover" }),
+        decision,
+        ordinary: false,
+      },
     ]);
     expect(entries[0]?.request.request_id).toBe("req-log");
   });
 
-  test("keeps an approval but not a plain read", async () => {
+  test("keeps a plain read as an ordinary allow, and an approval as none", async () => {
     const { entries, policy: using } = logged();
-    await decide(request(web), using);
-    expect(entries).toEqual([]);
+    const read = await decide(request(web), using);
+    expect(read.outcome).toBe("allow");
+    expect(entries).toEqual([
+      { request: request(web), decision: read, ordinary: true },
+    ]);
     const approval = await decide(
       request(web, { action: "session.approve" }),
       using,
     );
     expect(approval.outcome).toBe("allow");
-    expect(entries.map((entry) => entry.decision)).toEqual([approval]);
+    expect(entries.slice(1)).toEqual([
+      {
+        request: request(web, { action: "session.approve" }),
+        decision: approval,
+        ordinary: false,
+      },
+    ]);
+  });
+
+  test("the ordinary allows are eight actions, and a reason or a Slack submit makes one no ordinary allow", () => {
+    const allowed: AuthorizationDecision = {
+      outcome: "allow",
+      reason_code: "ok",
+      effective_scopes: [],
+      policy_version: "m17",
+      decision_id: crypto.randomUUID(),
+    };
+    // Of the actions the policy can allow at all: one with no rule yet
+    // (artifact.read) is refused whoever asks.
+    const ordinary = AUTHORIZATION_ACTION_VALUES.filter(
+      (action) =>
+        judgedAction(action) && !mustRecord(request(web, { action }), allowed),
+    );
+    expect([...ordinary].sort()).toEqual([
+      "agent.read",
+      "agent.settings_read",
+      "session.control",
+      "session.read",
+      "session.recover",
+      "session.rename",
+      "session.submit",
+      "workspace.read",
+    ]);
+    for (const action of ordinary) {
+      expect(
+        mustRecord(request(web, { action }), { ...allowed, outcome: "deny" }),
+      ).toBe(true);
+      const reasoned = request(web, { action });
+      expect(
+        mustRecord(
+          {
+            ...reasoned,
+            subject: { ...reasoned.subject, justification: "incident" },
+          },
+          allowed,
+        ),
+      ).toBe(true);
+    }
   });
 
   test("keeps every Slack input, and not a Slack read that was allowed", () => {
@@ -1028,14 +1084,78 @@ describe("decision log", () => {
     ]);
   });
 
-  test("an allow that must be kept and cannot be is refused", async () => {
+  test("an allow that cannot be kept is refused, a plain read too", async () => {
     const { policy: using } = logged(true);
     const approval = await decide(
       request(web, { action: "session.approve" }),
       using,
     );
     expect(approval).toMatchObject({ outcome: "deny", reason_code: "error" });
-    expect((await decide(request(web), using)).outcome).toBe("allow");
+    // Nothing is read under an allow that is on no record.
+    expect(await decide(request(web), using)).toMatchObject({
+      outcome: "deny",
+      reason_code: "error",
+    });
+  });
+
+  test("a plain read whose row cannot be written while storage is down is undecided, not allowed", async () => {
+    const down = new Error("terminating connection");
+    const using = createAuthorizationPolicy({
+      decisions: {
+        async record() {
+          throw down;
+        },
+      },
+      sessions: {
+        visibleTo: async () => true,
+        originOf: async () => ({ creatorUserId: USER, creatorApiKeyId: null }),
+        cleanedUp: async () => null,
+      },
+      storageUnavailable: (error) => error === down,
+    });
+    await expect(decide(request(web), using)).rejects.toBeInstanceOf(
+      AuthorizationUndecidedError,
+    );
+  });
+
+  test("record: false keeps nothing of a plain read, allowed or refused", async () => {
+    const { entries, policy: using } = logged();
+    const offered = await using.authorize(request(web), { record: false });
+    expect(offered.outcome).toBe("allow");
+    const refused = await using.authorize(
+      request(web, { action: "session.recover" }),
+      { record: false },
+    );
+    expect(refused.outcome).toBe("deny");
+    expect(entries).toEqual([]);
+  });
+
+  test('record: "deny" keeps no plain read that is still allowed, and the refusal it turns into', async () => {
+    const entries: Parameters<DecisionLog["record"]>[0][] = [];
+    let visible = true;
+    const using = createAuthorizationPolicy({
+      decisions: {
+        async record(entry) {
+          entries.push(entry);
+        },
+      },
+      sessions: {
+        visibleTo: async () => visible,
+        originOf: async () => ({ creatorUserId: USER, creatorApiKeyId: null }),
+        cleanedUp: async () => null,
+      },
+    });
+    const first = await using.authorize(request(web));
+    const again = await using.authorize(request(web), { record: "deny" });
+    expect([first.outcome, again.outcome]).toEqual(["allow", "allow"]);
+    expect(entries.map((entry) => entry.decision)).toEqual([first]);
+    visible = false;
+    const since = await using.authorize(request(web), { record: "deny" });
+    expect(since.outcome).toBe("deny");
+    expect(entries.map((entry) => [entry.decision, entry.ordinary])).toEqual([
+      [first, true],
+      [since, false],
+    ]);
   });
 
   test('record: "deny" keeps a refusal and leaves an allow to its store', async () => {
@@ -1144,7 +1264,7 @@ describe("access axes", () => {
       const { entries, policy: using } = logged();
       const decision = await decide(act, using);
       expect(decision).toMatchObject({ outcome: "deny", reason_code: "error" });
-      expect(entries).toEqual([{ request: act, decision }]);
+      expect(entries).toEqual([{ request: act, decision, ordinary: false }]);
     }
   });
 
@@ -1680,8 +1800,7 @@ describe("callers that turned a failed check into less, when the store cannot be
     const error = await services({
       usageOfRelease: async () => ({
         agentId: "019a0000-0000-7000-8000-0000000000aa",
-        usage: { allowed: false } as never,
-        inside: false,
+        relation: "outside" as const,
       }),
       authorize: async () => {
         throw undecided();

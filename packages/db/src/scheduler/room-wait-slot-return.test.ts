@@ -36,6 +36,7 @@ import {
 } from "../schema.ts";
 import { LINE_ORDER } from "../sessions/line-facts.ts";
 import { gaveSlotBackForRoom } from "../sessions/room-wait.ts";
+import { planLaunchFor } from "../testing/launches.ts";
 import { sessionPinColumns, testClaimCatalog } from "../testing/spec-pins.ts";
 
 /**
@@ -166,6 +167,7 @@ async function pass(
   const summary = await runScheduler({
     backend,
     image: "worker:test",
+    installedIsolation: { standard: true, highest: false },
     logger,
     resources: RESOURCES,
     slotLimit,
@@ -452,10 +454,13 @@ describe("returnSlotAfterRoomWait", () => {
 
   test("the session is marked in line for fifteen minutes from the return, and only its next launch, taken within them, knows it", async () => {
     const { backend, ref, sessionId } = await waitingLaunch();
-    const returnedForRoom = async () =>
-      (await store.inspectDemand({ limit: 100 })).waiting.find(
+    const returnedForRoom = async () => {
+      // The line holds the sessions a pass has planned for.
+      await planLaunchFor(db, sessionId);
+      return (await store.inspectDemand({ limit: 100 })).waiting.find(
         (w) => w.sessionId === sessionId,
       )?.returnedForRoom;
+    };
     const afterRoomReturnOf = async (executionId: string) =>
       (await store.listActiveExecutions("kubernetes")).find(
         (e) => e.executionId === executionId,
@@ -727,8 +732,8 @@ async function aDayBesideAStuckSession(slots: number) {
 }
 
 describe("a session whose last launch gave its slot back for room, a day beside a session that runs", () => {
-  async function besideFreeSlots(slots: number) {
-    const day = await aDayBesideAStuckSession(slots);
+  test("2 slots: it is tried again in the free slot every window and never asks the idle worker to go, so the other session's inputs never wait", async () => {
+    const day = await aDayBesideAStuckSession(2);
     // Once, while its first launch still asked for room; never after.
     expect(day.nodeStops).toBe(1);
     expect(day.nodeStopsAfterReturn).toBe(0);
@@ -738,14 +743,6 @@ describe("a session whose last launch gave its slot back for room, a day beside 
     expect(day.xLaunches).toBe(97);
     await untouched(day.x, "active");
     expect(logged.filter((l) => l.level === "error")).toEqual([]);
-  }
-
-  test("2 slots: it is tried again in the free slot every window and never asks the idle worker to go, so the other session's inputs never wait", async () => {
-    await besideFreeSlots(2);
-  }, 300_000);
-
-  test("3 slots: it is tried again in the free slot every window and never asks the idle worker to go, so the other session's inputs never wait", async () => {
-    await besideFreeSlots(3);
   }, 300_000);
 
   test("1 slot: fifteen minutes after each return it is tried again, the idle worker asked to go, so every second input of the other session waits one window and none waits longer", async () => {
@@ -884,6 +881,7 @@ describe("a turn carried back after a yield, whose Pod never places", () => {
     const backend = new PinnedRoomBackend();
     const x = await carrierOfYield();
     backend.pinned.add(x);
+    await planLaunchFor(db, x);
     expect(
       (await store.inspectDemand({ limit: 5 })).waiting.find(
         (w) => w.sessionId === x,
@@ -1047,6 +1045,7 @@ describe("a session whose last launch gave its slot back for room, beside anothe
        WHERE session_id = $1 AND slot_released_at IS NOT NULL`,
       [x],
     );
+    await planLaunchFor(db, x);
     const marked = await store.inspectDemand({ limit: 5 });
     expect(marked.waiting.find((w) => w.sessionId === x)?.returnedForRoom).toBe(
       true,

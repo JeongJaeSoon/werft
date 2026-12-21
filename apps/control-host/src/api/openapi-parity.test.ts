@@ -29,11 +29,11 @@ import type {
   DirectMessageReadService,
   DirectMessageWriteService,
   DmSettingsService,
+  EgressAccessReadService,
   EgressAllowRequestService,
   EgressCaService,
   EgressDenialReadService,
   EgressDestinationService,
-  EnvVariableService,
   ExecutionRevocationAdminService,
   GitHubAppService,
   GitHubRepositoryService,
@@ -68,9 +68,11 @@ import type {
   SkillRepositoryService,
   SkillService,
   SurfaceBindingService,
+  TaskProposalListService,
   TeamService,
   TimelineService,
   UsageService,
+  WorkspaceEmergencyStopService,
   WorkspaceMcpService,
 } from "@werft-ai/platform";
 import type { AccountLinkCookies } from "./account-link-cookie.ts";
@@ -94,7 +96,6 @@ import {
   registerPublicAuthRoutes,
 } from "./routes/access-control/auth.ts";
 import { registerCredentialBindingRoutes } from "./routes/access-control/credential-bindings.ts";
-import { registerEnvVariableRoutes } from "./routes/access-control/env-variables.ts";
 import {
   registerInviteRoutes,
   registerPublicInviteRoutes,
@@ -105,6 +106,7 @@ import { registerLoginSettingsRoutes } from "./routes/access-control/login-setti
 import { registerMemberRoutes } from "./routes/access-control/members.ts";
 import { registerSessionShareRoutes } from "./routes/access-control/session-shares.ts";
 import { registerTeamRoutes } from "./routes/access-control/teams.ts";
+import { registerWorkspaceEmergencyStopRoutes } from "./routes/access-control/workspace-emergency-stop.ts";
 import {
   registerWorkspaceRoutes,
   type WorkspaceRouteDeps,
@@ -144,6 +146,7 @@ import {
 } from "./routes/sessions/achievements.ts";
 import { registerCloseRoutes } from "./routes/sessions/close.ts";
 import { registerConsoleRoutes } from "./routes/sessions/console-stream.ts";
+import { registerEgressAccessRoutes } from "./routes/sessions/egress-accesses.ts";
 import { registerSessionEgressDenialRoutes } from "./routes/sessions/egress-denials.ts";
 import { registerEventRoutes } from "./routes/sessions/events.ts";
 import { registerExecutionRevocationRoutes } from "./routes/sessions/execution-revocations.ts";
@@ -258,12 +261,17 @@ function apiApp() {
       });
       registerSlackJudgmentRoutes(router, {} as JudgmentReviewService);
       registerSessionEgressDenialRoutes(router, {} as EgressDenialReadService);
+      registerEgressAccessRoutes(router, {} as EgressAccessReadService);
       registerConversationTurnRoutes(router, {} as ConversationTurnListService);
       registerConversationFollowUpRoutes(
         router,
         {} as ConversationFollowUpService,
       );
-      registerTaskProposalStartRoutes(router, {} as ConsoleTaskProposalStart);
+      registerTaskProposalStartRoutes(
+        router,
+        {} as ConsoleTaskProposalStart,
+        {} as TaskProposalListService,
+      );
       registerDirectMessageRoutes(router, {} as DirectMessageReadService);
       registerDirectMessageWriteRoutes(router, {} as DirectMessageWriteService);
       registerMemoryRefusalRoutes(router, {} as MemoryRefusalListService);
@@ -272,6 +280,9 @@ function apiApp() {
       registerRoutineRoutes(router, {} as RoutineService);
       registerAgentEmergencyStopRoutes(router, {
         service: {} as AgentEmergencyStopService,
+      });
+      registerWorkspaceEmergencyStopRoutes(router, {
+        service: {} as WorkspaceEmergencyStopService,
       });
       registerAgentBudgetRoutes(router, {} as AgentBudgetService);
       registerSlackInstructionsHeadRoutes(
@@ -285,11 +296,15 @@ function apiApp() {
         github: { oauth: { client: async () => null }, redirectUri: null },
       });
       registerApiKeyRoutes(router, {} as ApiKeyService);
-      registerTeamRoutes(router, {} as TeamService, {} as AgentAdminService);
+      registerTeamRoutes(
+        router,
+        {} as TeamService,
+        {} as AgentAdminService,
+        {} as SlackChannelSearchService,
+      );
       registerAgentUsageRoutes(router, {} as AgentUsageService);
       registerAgentCallerLimitsRoutes(router, {} as AgentCallerLimitsService);
       registerCredentialBindingRoutes(router, {} as CredentialBindingService);
-      registerEnvVariableRoutes(router, {} as EnvVariableService);
       registerWorkspaceMcpServerRoutes(router, {} as WorkspaceMcpService);
       registerEgressDestinationRoutes(router, {} as EgressDestinationService);
       registerEgressAllowRequestRoutes(router, {} as EgressAllowRequestService);
