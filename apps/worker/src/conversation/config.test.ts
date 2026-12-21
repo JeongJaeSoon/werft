@@ -36,6 +36,7 @@ describe("conversationRuntimeConfigFromEnv", () => {
 
   test("names the variable that is missing or malformed, never a value", () => {
     for (const name of Object.keys(env) as Array<keyof typeof env>) {
+      if (name === "CONVERSATION_RUNTIME_TOKEN") continue;
       expect(() =>
         conversationRuntimeConfigFromEnv({ ...env, [name]: "" }),
       ).toThrow(name);
@@ -56,6 +57,19 @@ describe("conversationRuntimeConfigFromEnv", () => {
       expect(message).toContain(name);
       expect(message).not.toContain("somewhere-odd");
     }
+  });
+
+  test("starts without the operator's bearer: a runtime that enrols needs none", () => {
+    const { CONVERSATION_RUNTIME_TOKEN: _omitted, ...without } = env;
+    expect(
+      conversationRuntimeConfigFromEnv(without).gatewayToken,
+    ).toBeUndefined();
+    expect(
+      conversationRuntimeConfigFromEnv({
+        ...env,
+        CONVERSATION_RUNTIME_TOKEN: "",
+      }).gatewayToken,
+    ).toBeUndefined();
   });
 
   test("takes no provider credential: none of what it reads is one", () => {

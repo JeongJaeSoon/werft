@@ -1,4 +1,5 @@
 import { readFile } from "node:fs/promises";
+import { hostname } from "node:os";
 import {
   CONVERSATION_NEXT_TURN_MAX_WAIT_MS,
   CONVERSATION_TURN_LEASE_MS,
@@ -22,6 +23,7 @@ import {
 } from "./config.ts";
 import { ConversationHost } from "./conversation-host.ts";
 import { ConversationTools } from "./conversation-tools.ts";
+import { leaveRuntimeBearer, obtainRuntimeBearer } from "./enrollment.ts";
 import {
   cgroupMemoryBytes,
   memoryRoom,
@@ -81,10 +83,20 @@ export async function main(
     relay,
     { room: room.turns },
   );
+  const runtimeId = conversationRuntimeIdSchema.parse(crypto.randomUUID());
+  // The bearer lives in this process's memory alone, for as long as it runs.
+  const bearer = await obtainRuntimeBearer({
+    gatewayUrl: config.gatewayUrl,
+    runtimeId,
+    seat: hostname(),
+    envToken: config.gatewayToken,
+    requestTimeoutMs: config.requestTimeoutMs,
+    logger,
+  });
   const source = new HttpConversationTurnSource({
     baseUrl: config.gatewayUrl,
-    token: config.gatewayToken,
-    runtimeId: conversationRuntimeIdSchema.parse(crypto.randomUUID()),
+    token: bearer.token,
+    runtimeId,
     waitMs: CONVERSATION_NEXT_TURN_MAX_WAIT_MS,
     requestTimeoutMs: config.requestTimeoutMs,
     turnsAtOnce: room.turns,
@@ -108,6 +120,9 @@ export async function main(
   });
   try {
     await host.run();
+    // Only a run that ended on a stop reaches here, every turn reported; one
+    // refused for good threw, its bearer already taken back.
+    await leaveRuntimeBearer(bearer, source, logger);
   } finally {
     for (const { signal, handler } of handlers) process.off(signal, handler);
     relay.stop();

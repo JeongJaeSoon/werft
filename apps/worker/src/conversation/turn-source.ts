@@ -269,6 +269,17 @@ export class HttpConversationTurnSource implements ConversationTurnSource {
       .strip()
       .parse(await response.json()).lost;
   }
+
+  /** Gives the bearer up once every turn is reported; the caller ends after. */
+  async leave(): Promise<void> {
+    const response = await this.post(
+      "/leave",
+      { runtime_id: this.options.runtimeId },
+      AbortSignal.timeout(this.options.requestTimeoutMs),
+    );
+    if (!response.ok) throw await refusal(response);
+    await response.body?.cancel();
+  }
 }
 
 /**
@@ -276,7 +287,9 @@ export class HttpConversationTurnSource implements ConversationTurnSource {
  * request. Retryable as the session worker's gateway client reads it: the
  * server's own word when its error body came, else only 429 and 5xx.
  */
-async function refusal(response: Response): Promise<WorkerGatewayRequestError> {
+export async function refusal(
+  response: Response,
+): Promise<WorkerGatewayRequestError> {
   const parsed = apiErrorResponseSchema.safeParse(
     await response.json().catch(() => null),
   );
@@ -286,5 +299,6 @@ async function refusal(response: Response): Promise<WorkerGatewayRequestError> {
     parsed.success ? parsed.data.error.code : null,
     `The control host answered ${status}${parsed.success ? ` ${parsed.data.error.code}` : ""}`,
     parsed.success ? parsed.data.error.retryable : isTransientStatus(status),
+    parsed.success ? parsed.data.error.details : undefined,
   );
 }
