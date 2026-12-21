@@ -26,7 +26,11 @@ import type {
   Admission,
   Refusal,
 } from "../../packages/testkit/src/fake-bucket.ts";
-import { e2eOwnerCookie } from "../../tests/e2e/client.ts";
+import {
+  deleteAtEnd,
+  deleteMadeAgents,
+  e2eOwnerCookie,
+} from "../../tests/e2e/client.ts";
 import { playChat, setUpChat, stats } from "./company-chat.ts";
 import {
   admittedRequests,
@@ -245,6 +249,7 @@ async function makeAgent(slug: string) {
     },
     201,
   );
+  deleteAtEnd(apiUrl, "cookie" in owner ? owner.cookie : "", made.agent.id);
   const { release } = await call<{ release: { id: string } }>(
     owner,
     "POST",
@@ -910,3 +915,4 @@ for (let i = 0; i < 180; i += 1) {
     log(`${now.usage.execution_slots_used} slots still held after 15 min`);
   await Bun.sleep(5000);
 }
+await deleteMadeAgents();
