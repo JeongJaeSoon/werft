@@ -23,6 +23,8 @@ import {
   openAiCardsSchema,
   openAiNames,
 } from "./model-prices-openai.ts";
+import { routeNames } from "./model-prices-route.ts";
+import { tieredNames } from "./model-prices-tiered.ts";
 
 const nothing = {
   inputTokens: 0,
@@ -186,6 +188,13 @@ describe("priceProviderUsage", () => {
       costUsd: 0,
       pricedBy: "unknown",
     });
+    // Operator rates stored for a card model do not take over past its window.
+    expect(
+      priceProviderUsage(
+        { ...nothing, model: "claude-sonnet-4-5", inputTokens: 200_001 },
+        { "claude-sonnet-4-5": { input: 1, output: 1, setAt: "" } },
+      ),
+    ).toEqual({ costUsd: 0, pricedBy: "unknown" });
     expect(
       priceProviderUsage({
         ...nothing,
@@ -337,6 +346,8 @@ describe("a model name with a provider prefix", () => {
     const own = LITELLM_TOKEN_RATES.find(([name, input = 0]) => {
       const slash = name.indexOf("/");
       if (slash < 0 || name.includes("/", slash + 1)) return false;
+      // A name a hand table prices as it came is not the snapshot's to price.
+      if (routeNames(name) || tieredNames(name)) return false;
       const bare = priceProviderUsage({
         ...nothing,
         model: name.slice(slash + 1),

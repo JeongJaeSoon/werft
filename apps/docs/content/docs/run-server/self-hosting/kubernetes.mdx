@@ -408,12 +408,13 @@ curl -s -o /dev/null -w '%{http_code}\n' https://<host>/readyz
 curl -s -o /dev/null -w '%{http_code} %{content_type}\n' https://<host>/internal/x
 ```
 
-3. worker 격리 판정을 읽는다. scheduler가 켜진 설치는 설치·업그레이드 뒤마다 hook Job이 돈다. 표준 Job `werft-isolation-check`는 `worker.runtimeClassName`으로 돌고(값이 비면 노드의 기본 runtime), `worker.vm.runtimeClassName`을 채운 설치에서는 `-vm` Job `werft-isolation-check-vm`이 그 runtime으로 한 번 더 돈다. 두 Job은 runtime 이름만 다르고 시험과 판정이 같다. 각 Job은 worker 라벨을 단 Pod를 worker와 같은 `worker.nodeSelector`·`worker.tolerations`로 띄워, api 세 포트(`3000`·`3100`·`3200`, `networkPolicy.worker.allowDirectGateway: true`면 `3200`은 빼고)와 클러스터 DNS(resolver 주소의 TCP 53과 이름 조회)에 닿는지만 시험하고(그 전에 아무도 답하지 않는 대조 주소 `192.0.2.1:9`에 연결 하나를 걸어 본다), 로그 마지막 줄에 판정을 남긴다. 인터넷, 클라우드 메타데이터 주소(`169.254.169.254`), 데이터베이스로 가는 길은 시험하지 않는다. 어느 판정도 설치·업그레이드를 막지 않지만, Pod가 240초 안에 끝나지 못하면(이미지 pull 지연, Pending, quota) hook이 실패해 release가 실패할 수 있다. `isolationCheck.enabled: false`로 끌 수 있다.
+3. worker 격리 판정을 읽는다. scheduler가 켜진 설치는 설치·업그레이드 뒤마다 hook Job이 돈다. 표준 Job `werft-isolation-check`는 `worker.runtimeClassName`으로 돌고(값이 비면 노드의 기본 runtime), `worker.vm.runtimeClassName`을 채운 설치에서는 `-vm` Job `werft-isolation-check-vm`이 그 runtime으로 한 번 더 돈다. 두 Job은 runtime 이름만 다르고 시험과 판정이 같다. 각 Job은 worker 라벨을 단 Pod를 worker와 같은 `worker.nodeSelector`·`worker.tolerations`로 띄워, api 세 포트(`3000`·`3100`·`3200`, `networkPolicy.worker.allowDirectGateway: true`면 `3200`은 빼고)와 클러스터 DNS(resolver 주소의 TCP 53과 이름 조회)에 닿는지와 클라우드 메타데이터 주소(`169.254.169.254`)가 답하는지를 시험하고(그 전에 아무도 답하지 않는 대조 주소 `192.0.2.1:9`에 연결 하나를 걸어 본다), 로그 마지막 줄에 판정을 남긴다. 인터넷과 데이터베이스로 가는 길은 시험하지 않는다. 어느 판정도 설치·업그레이드를 막지 않지만, Pod가 240초 안에 끝나지 못하면(이미지 pull 지연, Pending, quota) hook이 실패해 release가 실패할 수 있다. `isolationCheck.enabled: false`로 끌 수 있다.
    - 이 Pod는 주소를 알려고 worker와 다르게 돈다. worker는 클러스터 resolver가 없고(`dnsPolicy: None`), Service 환경 변수를 받지 않으며(`enableServiceLinks: false`), egress proxy 이름을 `hostAliases`로 받는다. 이 Pod는 클러스터 resolver와 Service 환경 변수로 주소를 얻는다. 그래서 DNS 시험은 worker의 DNS 설정을 보는 것이 아니라, 주소를 아는 worker가 클러스터 DNS에 직접 닿을 수 있는지(NetworkPolicy가 그 길을 막는지)를 본다.
+   - 메타데이터 주소에는 AWS IMDS의 요청 두 개만 보낸다. `PUT /latest/api/token`에 응답이 오거나 `GET /latest/meta-data/`가 2xx면 닿은 것이다. 로그에는 상태 코드만 남고, 받은 토큰이나 응답 내용은 읽지 않는다. IMDSv2를 강제하고 hop limit을 `1`로 둔 노드는 GET에 `401`로 답하고 PUT 응답이 Pod에 닿지 않아 통과한다. 통과가 노드 설정을 증명하지는 않는다. worker NetworkPolicy가 막아도 통과하기 때문이다. 판정 기준은 AWS IMDS에 맞춘 것이라, GCP·Azure 같은 다른 클라우드에서는 통과해도 그 메타데이터에 대해 아무것도 말해 주지 않는다. AWS의 IPv6 IMDS 끝점(`fd00:ec2::254`)은 시험하지 않는다.
    - worker namespace(`worker.namespace`, 새 설치는 `<release namespace>-workers`)가 release namespace와 다르면 Job은 worker namespace에서 그곳의 worker NetworkPolicy를 받고 돈다. 그곳에는 release의 Service 환경 변수가 없다. 그래서 release namespace의 hook Job `werft-isolation-handoff`가 실행 때 Service 주소(egress proxy와 api 세 포트)를 받아 worker namespace의 ConfigMap `werft-isolation-handoff`에 적어 두고, 점검 Job은 그 주소로 시험한다. render 때 클러스터를 읽지 않으므로 첫 설치·업그레이드·`helm template`·GitOps 모두 같은 길로 판정한다. 주소를 넘기지 못하면 `unproven`이고, 로그가 `kubectl -n werft logs job/werft-isolation-handoff`를 가리킨다.
    - release namespace에 egress를 막는 NetworkPolicy를 따로 둔 설치는 hook Pod(`<fullname>-isolation-handoff`)가 `kubernetes.default`(API 서버)에 닿을 수 있어야 한다. 닿지 못하면 판정은 `unproven`으로 남고, 설치·업그레이드는 실패하지 않는다.
    - release namespace에서 worker namespace로 옮긴 설치에는 옮기기 전의 Job이 release namespace에 남는다. 그 Pod는 worker로 세지 않으므로 옮김을 막지 않고, 지워도 된다.
-   - hook이 업그레이드마다 최대 약 38초를 더해 업그레이드가 길어지므로, 그동안 답하지 않은 권한 요청은 park 시간(`pending_request_park_after_sec`, 기본 300초)을, 입력 없이 기다리는 worker는 idle 시간(`worker_idle_sec`, 기본 120초)을 넘기기 쉽다. park된 요청은 답하면 이어지고, idle로 끝난 worker의 세션은 다음 입력에 새 worker로 이어진다.
+   - hook이 업그레이드마다 최대 약 44초를(메타데이터 주소가 막힌 경우이고, `imds_open`이면 더 걸린다) 더해 업그레이드가 길어지므로, 그동안 답하지 않은 권한 요청은 park 시간(`pending_request_park_after_sec`, 기본 300초)을, 입력 없이 기다리는 worker는 idle 시간(`worker_idle_sec`, 기본 120초)을 넘기기 쉽다. park된 요청은 답하면 이어지고, idle로 끝난 worker의 세션은 다음 입력에 새 worker로 이어진다.
    - 판정은 worker namespace를 따로 둔 설치(새 설치)는 아래 첫 줄로, worker가 release namespace에 있는 설치는 둘째 줄로 읽는다. `-vm` Job의 판정은 같은 명령에서 Job 이름만 `werft-isolation-check-vm`으로 바꿔 읽는다.
 
 ```bash
@@ -423,7 +424,8 @@ kubectl -n werft logs job/werft-isolation-check
 
 | 판정 | 뜻 | 할 일 |
 | --- | --- | --- |
-| `isolated` | worker 라벨 Pod가 egress proxy에는 닿고, 시험한 api 포트와 클러스터 DNS에는 닿지 못했다 | 없음 |
+| `isolated` | worker 라벨 Pod가 egress proxy에는 닿고, 시험한 api 포트와 클러스터 DNS에는 닿지 못했고 메타데이터 주소도 답하지 않았다 | 없음 |
+| `imds_open` | api와 DNS에는 닿지 못했지만 메타데이터 주소가 답했다. 노드의 IMDS 설정이 빠졌고 NetworkPolicy도 그 길을 막지 않는다 | 노드의 IMDSv2를 강제하고 hop limit을 `1`로 둔다. 클러스터 CNI가 이 주소로 가는 egress를 막는지도 확인한다. 고친 뒤 같은 `VERSION`으로 4단계 명령을 다시 실행한다. 다른 클라우드에서는 그 메타데이터 주소가 worker Pod에 답했다는 뜻이니 CNI egress로 막는다 |
 | `reachable` | api나 DNS에 닿았다(`FAIL` 줄이 닿은 주소를 적는다). worker가 격리되지 않은 상태다 | 클러스터 CNI가 NetworkPolicy를 집행하는지 확인한다(EKS는 VPC CNI network policy agent를 켠다). `networkPolicy.enabled`가 `true`인지도 본다. 고친 뒤 같은 `VERSION`으로 4단계 명령을 다시 실행하면 Job이 다시 돈다 |
 | `unproven` | egress proxy에도 닿지 못했거나 Service 주소를 받지 못해 판정할 수 없다. Pod 안의 무언가(service mesh sidecar, ztunnel)가 아무도 답하지 않는 주소(`192.0.2.1:9`)의 연결까지 받아, 닿음 여부를 가를 수 없는 경우에는 `UNPROVEN 192.0.2.1:9, where nothing answers, took a connection` 줄이 남는다. 주소를 넘겨받지 못한 경우에는 `UNPROVEN no Service address was handed over` 줄이, 넘겨받은 주소가 `<host>:<port>` 꼴이 아니면 `UNPROVEN a Service address handed over is not <host>:<port>` 줄이 남는다 | egress proxy Pod가 ready인지 확인하고 4단계 명령을 다시 실행한다. 주소를 넘겨받지 못했다면 줄에 적힌 넘김 Job 로그(`kubectl -n <release namespace> logs job/werft-isolation-handoff`)를 본다. 대조 주소 줄이 남았다면 점검 Pod와 worker Pod에 `sidecar.istio.io/inject: "false"`·`istio.io/dataplane-mode: none` label이 있는지, 그 namespace의 mesh 주입 설정을 확인한다([서비스 메시(Istio)가 있는 클러스터](#service-mesh)) |
 
@@ -431,6 +433,8 @@ kubectl -n werft logs job/werft-isolation-check
 
 - **`kernel.yama.ptrace_scope`가 `1` 이상**: 0이거나 Yama가 없으면 worker 안의 도구 명령이 같은 worker의 엔진 메모리(모델 token 포함)를 읽을 수 있다. 노드에서 `cat /proc/sys/kernel/yama/ptrace_scope`로 본다.
 - **kubelet의 `podPidsLimit` 설정**: worker Pod에는 PID 수 칸이 없어 노드 kubelet의 `podPidsLimit`만이 한 worker의 프로세스 수를 묶는다. 설정하지 않으면 worker 하나가 노드의 PID를 다 쓸 수 있다. 노드 풀의 kubelet 설정(EKS는 launch template의 kubelet 인자, 관리형 노드 풀은 그 kubelet 설정)에서 정한다.
+
+IMDS, worker 전용 노드 풀, node-local-dns 점검과 egress proxy를 거치지 않은 연결 찾기는 [worker 노드 점검과 우회 연결 찾기](/run-server/self-hosting/worker-nodes)를 본다.
 
 ## 자주 막히는 곳
 

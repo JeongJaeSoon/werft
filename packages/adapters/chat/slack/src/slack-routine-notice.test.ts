@@ -15,6 +15,7 @@ import {
   slackOutboxAiLabel,
   slackOutboxPresentation,
 } from "./slack-outbox-render.ts";
+import { slackRoutineRunOver } from "./slack-routine-run-over.ts";
 
 const CHANNEL = "C0OPS";
 const THREAD_TS = "1761300000.000100";
@@ -110,6 +111,65 @@ describe("a routine run's first line", () => {
     expect(shown).not.toContain("<!channel>");
     expect(shown).not.toContain("<@U0OTHER>");
   });
+});
+
+describe("a run's first line once the run is over", () => {
+  const lines = {
+    ko: [
+      "이 회차는 끝났어요",
+      "이 회차는 멈췄어요",
+      "이 회차는 실패했어요",
+      "이 회차는 건너뛰었어요",
+    ],
+    ja: [
+      "この回は終了しました",
+      "この回は停止しました",
+      "この回は失敗しました",
+      "この回はスキップしました",
+    ],
+    en: [
+      "This run finished",
+      "This run was stopped",
+      "This run failed",
+      "This run was skipped",
+    ],
+  } as const;
+  const outcomes = ["ended", "stopped", "failed", "skipped"] as const;
+
+  test.each(
+    (["ko", "ja", "en"] as const).flatMap((locale) =>
+      outcomes.map(
+        (outcome, i) => [locale, outcome, lines[locale][i]] as const,
+      ),
+    ),
+  )(
+    "in %s, %s, keeps its words and says so where [Pause] was",
+    (locale, outcome, line) => {
+      const text = routineNoticeText(locale, {
+        kind: "run_started",
+        name: "매일 보고",
+        createdBy: "민수",
+      });
+      const claim = routineRow({
+        threadTs: "",
+        text,
+        locale,
+        routineId: crypto.randomUUID(),
+      });
+      const posted = slackOutboxPresentation(claim);
+      if (posted.kind !== "blocks") throw new Error("no blocks");
+      expect(
+        slackRoutineRunOver({ channelId: CHANNEL, body: claim.body, outcome })
+          .blocks,
+      ).toEqual([
+        posted.blocks[0],
+        {
+          type: "context",
+          elements: [{ type: "mrkdwn", text: line, verbatim: true }],
+        },
+      ]);
+    },
+  );
 });
 
 describe("a grey line about a routine", () => {
