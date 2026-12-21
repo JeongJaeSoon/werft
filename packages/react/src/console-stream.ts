@@ -12,6 +12,7 @@ import {
   consoleFrameKey,
   consoleFramesKey,
   pendingRequestsQuery,
+  queryKeys,
   scopedKey,
   sessionListStatusOf,
   sessionListsFilter,
@@ -267,21 +268,25 @@ export function useConsoleStream(enabled = true): { live: boolean } {
       readConsoleAgain(queryClient, client, ids),
     );
     let cover: ReturnType<typeof setInterval> | undefined;
+    const resync = () => {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.me });
+      void queryClient.invalidateQueries({
+        queryKey: scopedKey(client, "permissions"),
+      });
+      readConsoleAgain(queryClient, client, []);
+    };
     void subscribeConsoleEvents(client, {
       signal: stop.signal,
       onState: (state) => {
         setLive(state === "open");
         clearInterval(cover);
         if (state === "open") {
-          cover = setInterval(
-            () => readConsoleAgain(queryClient, client, []),
-            CONSOLE_COVER_MS,
-          );
+          cover = setInterval(resync, CONSOLE_COVER_MS);
         }
       },
       onEvent: (event) => {
         if (event.event === "resync") {
-          readConsoleAgain(queryClient, client, []);
+          resync();
           return;
         }
         applyConsoleChanges(queryClient, client, event.data.items);

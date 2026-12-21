@@ -85,6 +85,14 @@ export class ConsoleNotifier {
 
   #heard(id: string | null): void {
     if (this.#subscribers.size === 0) return;
+    if (id?.startsWith("permissions:")) {
+      const workspaceId = id.slice("permissions:".length);
+      for (const subscriber of this.#subscribers) {
+        if (subscriber.caller.ownerId === workspaceId)
+          subscriber.send({ event: "resync", data: {} });
+      }
+      return;
+    }
     if (id === null) this.#resync = true;
     else this.#pending.add(id.toLowerCase());
     if (this.#cancelWindow === null) this.#flush();

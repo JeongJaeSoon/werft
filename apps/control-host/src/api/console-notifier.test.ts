@@ -81,6 +81,17 @@ function harness(seen: (caller: Caller, id: string) => boolean = () => true) {
 }
 
 describe("the console notifier", () => {
+  test("a permissions change refreshes only the affected workspace without a session lookup", async () => {
+    const { feed, listen, notifier, reads } = harness();
+    const workspace = randomUUID();
+    const ours = listen(callerOf(workspace));
+    const theirs = listen(callerOf(randomUUID()));
+    feed.tell(`permissions:${workspace}`);
+    await notifier.settled();
+    expect(ours).toEqual([{ event: "resync", data: {} }]);
+    expect(theirs).toEqual([]);
+    expect(reads).toEqual([]);
+  });
   test("the first change after a quiet spell goes out at once", async () => {
     const { feed, owners, notifier, listen, reads } = harness();
     const session = randomUUID();
