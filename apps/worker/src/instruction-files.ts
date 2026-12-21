@@ -208,6 +208,20 @@ async function ignored(
   return true;
 }
 
+/**
+ * What goes ahead of a turn's input when the agent's instructions changed
+ * since the session's previous turn. The engine keeps the ones its system
+ * prompt started with, so the new text says it replaces them.
+ */
+export function agentsMdPreface(
+  preface: { agents_md: string | null } | undefined,
+): string | undefined {
+  if (preface === undefined) return undefined;
+  return preface.agents_md === null
+    ? "Your instructions as this agent were removed. Disregard the ones you were given before."
+    : `Your instructions as this agent changed. These replace the ones you were given before:\n\n${preface.agents_md}`;
+}
+
 async function repositoryTracks(
   root: string,
   files: readonly string[],
