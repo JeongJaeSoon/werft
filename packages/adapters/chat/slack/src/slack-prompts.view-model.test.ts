@@ -113,9 +113,8 @@ describe("the Slack permission card and its view model", () => {
         { ...prompt(REQUESTS[0]), ...request },
         { locale: "en", requesterSlackUserId: null },
       );
-      expect(
-        blocks.slice(1, 3).map((block) => textsOf(block).at(-1)),
-      ).toEqual(lines);
+      const shown = blocks.slice(1, 3).map((block) => textsOf(block).at(-1));
+      expect(shown).toEqual([...lines]);
     },
   );
 
