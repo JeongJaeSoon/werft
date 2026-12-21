@@ -78,7 +78,7 @@ function wiring(
       },
     },
     budgets: {
-      async getBudgetLimit() {
+      async get() {
         const stopped = options.budget === "stopped";
         return {
           usage: {
@@ -148,7 +148,7 @@ describe("how the Slack role's pass writes an introduction's turn", () => {
 
   test.each<[string, Parameters<typeof wiring>[0]]>([
     ["an agent with no release", { release: null }],
-    ["a team whose budget stopped the agent's own work", { budget: "stopped" }],
+    ["a budget that stopped the agent's own work", { budget: "stopped" }],
     [
       "a connection gone from the catalog",
       { issued: { outcome: "unavailable" } },
