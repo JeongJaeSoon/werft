@@ -122,6 +122,13 @@ export function createGitPusher(
       const { remoteBase } = input;
       if (remoteBase?.fetch === true) {
         for (const [at, commit] of remoteBase.commits.entries()) {
+          // Only an object id: a refspec would also take a ref name or a flag.
+          if (!/^[0-9a-f]{40}$/.test(commit)) {
+            return refused(
+              "push_failed",
+              `base commit ${at} is not a commit id`,
+            );
+          }
           const fetched = await git(
             inRepo([
               ...gitConfigArgs(FETCH_CHECK_GIT_CONFIG),

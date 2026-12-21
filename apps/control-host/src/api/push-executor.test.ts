@@ -155,8 +155,8 @@ async function run(
     /** What the session's claims issued; absent, the ledger is empty. */
     issued?: AttributionExpectation[];
     internalOrigins?: string[];
-    /** The checkpoint is a light one, and the session's own repository is this. */
-    light?: { sessionRepositoryId: string };
+    /** The checkpoint is a light one, and this is what the session row says. */
+    light?: { session: { repositoryId: string | null } | null };
   } = {},
 ): Promise<Run> {
   const finished: PushOutcome[] = [];
@@ -203,7 +203,7 @@ async function run(
     claimNextApproved: async () => job,
     findSession: async () => {
       if (options.light === undefined) throw new Error("no light checkpoint");
-      return { repositoryId: options.light.sessionRepositoryId };
+      return options.light.session;
     },
     finish: async (_job: PushJob, outcome: PushOutcome) => {
       finished.push(outcome);
@@ -763,15 +763,21 @@ describe("the platform's push", () => {
         args.some((arg) => arg.endsWith(":refs/push/remote/0")),
       );
     const own = await run(catalog, jobFor(catalog, "app"), {
-      light: { sessionRepositoryId: "app" },
+      light: { session: { repositoryId: "app" } },
     });
     expect(own.outcome).toMatchObject({ state: "pushed" });
     expect(fetchesBase(own)).toBe(true);
-    const another = await run(catalog, jobFor(catalog, "app"), {
-      light: { sessionRepositoryId: "elsewhere" },
-    });
-    expect(another.outcome).toMatchObject({ state: "pushed" });
-    expect(fetchesBase(another)).toBe(false);
+    for (const session of [
+      { repositoryId: "elsewhere" },
+      { repositoryId: null },
+      null,
+    ]) {
+      const other = await run(catalog, jobFor(catalog, "app"), {
+        light: { session },
+      });
+      expect(other.outcome).toMatchObject({ state: "pushed" });
+      expect(fetchesBase(other)).toBe(false);
+    }
   });
 
   test("a bundle chain without the pinned commit fails the push", async () => {

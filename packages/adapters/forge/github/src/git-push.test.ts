@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { GitPushInput } from "@werft-ai/platform";
@@ -202,12 +202,22 @@ describe("a push of a light checkpoint", () => {
       head,
       { commits: [base], fetch: true, needs: [base] },
     );
+    const remote = join(server.root, `${name}.git`);
+    // Keeps what the push sends as a pack of its own, to be listed below.
+    await git(remote, "config", "receive.unpackLimit", "1");
     expect(await createGitPusher().push(input)).toEqual({
       status: "pushed",
       previousCommit: null,
     });
-    const remote = join(server.root, `${name}.git`);
     expect(await git(remote, "rev-parse", input.ref)).toBe(head);
+    const packs = join(remote, "objects", "pack");
+    const sent: string[] = [];
+    for (const file of await readdir(packs)) {
+      if (!file.endsWith(".idx")) continue;
+      const listed = await git(remote, "verify-pack", "-v", join(packs, file));
+      sent.push(...(listed.match(/^[0-9a-f]{40}(?= )/gm) ?? []));
+    }
+    expect(sent.sort()).toEqual((await objectsOf(head, "--not", base)).sort());
     // The remote's own history stands under the new commit, whole.
     await git(remote, "rev-list", "--objects", head);
     await git(remote, "cat-file", "-e", older);
@@ -232,21 +242,44 @@ describe("a push of a light checkpoint", () => {
   }, 30_000);
 
   test("refuses with push_failed when the remote no longer has the base", async () => {
+    // `head` is a commit the remote never held, first or after one it has.
+    for (const commits of [[head], [base, head]]) {
+      const name = await serve(base);
+      const result = await createGitPusher().push(
+        await inputFor(
+          name,
+          await lightBundle(carried, ["refs/heads/main", head]),
+          head,
+          { commits, fetch: true, needs: [base] },
+        ),
+      );
+      expect(result).toMatchObject({
+        status: "refused",
+        refusal: "push_failed",
+      });
+      const remote = join(server.root, `${name}.git`);
+      await expect(
+        git(remote, "rev-parse", `refs/heads/agent/${name}`),
+      ).rejects.toThrow();
+    }
+  }, 30_000);
+
+  test("fetches a base only by its commit id", async () => {
     const name = await serve(base);
     const result = await createGitPusher().push(
       await inputFor(
         name,
         await lightBundle(carried, ["refs/heads/main", head]),
         head,
-        // A commit the remote never held.
-        { commits: [head], fetch: true, needs: [base] },
+        // A name the remote would answer to.
+        { commits: ["refs/heads/main"], fetch: true, needs: [base] },
       ),
     );
-    expect(result).toMatchObject({ status: "refused", refusal: "push_failed" });
-    const remote = join(server.root, `${name}.git`);
-    await expect(
-      git(remote, "rev-parse", `refs/heads/agent/${name}`),
-    ).rejects.toThrow();
+    expect(result).toEqual({
+      status: "refused",
+      refusal: "push_failed",
+      detail: "base commit 0 is not a commit id",
+    });
   }, 30_000);
 
   test("refuses with push_failed a bundle that lacks an object of its own", async () => {
