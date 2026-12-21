@@ -2206,6 +2206,7 @@ const slackPresses = wireSlackPresses({
   bindings: surfaceBindingStore,
   pending: pendingRequests,
   sessions,
+  catalog,
   tasks: createTaskClose({ authorization, closes: taskCloses }),
   consoleOrigin,
   logger,

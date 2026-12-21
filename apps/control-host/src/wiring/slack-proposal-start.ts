@@ -25,6 +25,7 @@ import {
   type M1ProposalStarter,
   type ProposalStarterWords,
   type SecretStore,
+  type SessionCatalog,
   type SessionService,
   type SurfaceBindingStore,
   startTaskProposal,
@@ -39,6 +40,7 @@ import {
   slackWerftNoticeEphemeral,
   type TaskProposalStarter,
 } from "./chat-slack.ts";
+import { agentRepositoriesOn } from "./github-agent-context.ts";
 import { type Param, slackConnectUrl } from "./slack-shared.ts";
 
 type InteractionDeps = Param<typeof createSlackInteractionService>;
@@ -56,6 +58,8 @@ export type SlackProposalStartDeps = {
   links: InteractionDeps["links"];
   bindings: SurfaceBindingStore;
   sessions: Pick<SessionService, "createSession" | "appendMessage">;
+  /** What a proposal's drafted repository is looked up in. */
+  catalog: Pick<SessionCatalog, "repositories">;
   outbox: InteractionDeps["outbox"];
   consoleOrigin: string | null;
   logger: StructuredLogger;
@@ -133,6 +137,7 @@ export function slackTaskProposalStarter(
           dropUnopenedLink: (link) => dropUnopenedSessionLink(db, link),
         },
         authorization: deps.authorization,
+        repositoriesOf: agentRepositoriesOn(db, deps.catalog),
         messages: createPostgresTaskProposalMessages(db),
         connectUrl,
         logger: deps.logger,

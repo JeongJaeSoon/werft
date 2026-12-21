@@ -131,6 +131,7 @@ import {
   type InstallationConfigSource,
   installationConfigOf,
 } from "../wiring/installation-config.ts";
+import { agentRepositoriesOn } from "../wiring/github-agent-context.ts";
 import { releaseStartableIn } from "../wiring/release-startable.ts";
 import {
   wireSlackChannelMembers,
@@ -660,6 +661,7 @@ export function slackConversationTasks(deps: {
       conversations: createPostgresConversationStore(db),
     }),
     store: createPostgresConversationTasks(db, deps.secretKey),
+    repositoriesOf: agentRepositoriesOn(db, deps.catalog),
     // The receive path's own notice for a DM from an unlinked person: the
     // same once key, so a thread told it already is not told again.
     async tellLinkInDm(

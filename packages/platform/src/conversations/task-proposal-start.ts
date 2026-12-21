@@ -19,7 +19,9 @@ import type {
   SessionLinkStore,
 } from "../surface/ports/session-link-store.ts";
 import {
+  type AgentRepositoriesOf,
   type ConversationTaskStore,
+  draftRepositoryId,
   callerOf,
   openThreadTask,
   RETRYABLE_SESSION_CODES,
@@ -169,6 +171,7 @@ export async function startTaskProposal(
     threads: Pick<ThreadSessionRouter, "reserveLink" | "open">;
     tasks: Pick<ConversationTaskStore, "dropUnopenedLink">;
     authorization: Pick<AuthorizationPolicy, "authorize">;
+    repositoriesOf: AgentRepositoriesOf;
     /** The handling table's view of the proposal's channel; null for none. */
     placeOf(
       proposal: StartableTaskProposal,
@@ -384,7 +387,13 @@ export async function startTaskProposal(
       message,
       ...(proposal.draft.repository === null
         ? {}
-        : { repositoryId: proposal.draft.repository }),
+        : {
+            repositoryId: await draftRepositoryId(
+              deps.repositoriesOf,
+              proposal,
+              proposal.draft.repository,
+            ),
+          }),
       shareScope: proposal.shareScope ?? undefined,
       parent: { conversationId: proposal.conversationId },
       origin: messageOrigin(

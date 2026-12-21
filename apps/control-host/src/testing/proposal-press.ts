@@ -367,6 +367,7 @@ export function wiredProposalPresses(
     bindings: createPostgresSurfaceBindingStore(db),
     pending: {} as SlackInteractionsStageDeps["pending"],
     sessions,
+    catalog: { repositories: {} },
     tasks: {} as SlackInteractionsStageDeps["tasks"],
     outbox: {
       readerLocale: async () => "en",

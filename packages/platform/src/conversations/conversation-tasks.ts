@@ -5,6 +5,7 @@ import {
   type ConversationTaskEffect,
   type ConversationTopicId,
   type ConversationTurnId,
+  newSessionGitHubPolicy,
   parseSessionId,
   type SessionId,
   type SlackNotice,
@@ -17,6 +18,13 @@ import {
   type Caller,
   SessionServiceError,
 } from "../access-control/index.ts";
+import {
+  repositoryIdOf,
+  type SessionCatalog,
+  type UsableRepository,
+  usableRepositories,
+} from "../catalog/index.ts";
+import type { GitHubAgentContextReader } from "../github/ports/github-gate.ts";
 import type {
   SessionLinkRecord,
   SessionLinkStore,
@@ -176,6 +184,7 @@ export async function spawnConversationTask(
     links: Pick<SessionLinkStore, "find">;
     threads: Pick<ThreadSessionRouter, "reserveLink" | "open" | "attach">;
     authorization: Pick<AuthorizationPolicy, "authorize">;
+    repositoriesOf: AgentRepositoriesOf;
     /** An ephemeral line to the requester; false when Slack did not take it. */
     tellRequester(
       task: PendingConversationTask,
@@ -341,7 +350,13 @@ export async function spawnConversationTask(
     message: requestText,
     ...(task.draft.repository === null
       ? {}
-      : { repositoryId: task.draft.repository }),
+      : {
+          repositoryId: await draftRepositoryId(
+            deps.repositoriesOf,
+            task,
+            task.draft.repository,
+          ),
+        }),
     shareScope: task.shareScope ?? undefined,
     parent: { conversationId: task.conversationId },
     origin: messageOrigin(
@@ -374,6 +389,41 @@ export async function spawnConversationTask(
     session_id: opened.sessionId,
   });
   return "opened";
+}
+
+/** The repositories an agent may use now; none for no agent. */
+export type AgentRepositoriesOf = (
+  workspaceId: string,
+  agentId: string,
+) => Promise<readonly Pick<UsableRepository, "id" | "repo">[]>;
+
+export function agentRepositoriesOf(deps: {
+  agents: GitHubAgentContextReader;
+  catalog: Pick<SessionCatalog, "repositories">;
+}): AgentRepositoriesOf {
+  return async (workspaceId, agentId) => {
+    const agent = await deps.agents.agentContext(workspaceId, agentId);
+    return agent === null
+      ? []
+      : usableRepositories(
+          deps.catalog,
+          newSessionGitHubPolicy(agent.settings, agent.releasePin).settings,
+          agent.repositoryCeiling,
+        );
+  };
+}
+
+/**
+ * A draft's repository as the id a session start takes. One that names none
+ * of the agent's, or more than one, is kept: the start refuses it.
+ */
+export async function draftRepositoryId(
+  repositoriesOf: AgentRepositoriesOf,
+  agent: { workspaceId: string; agentId: string },
+  named: string,
+): Promise<string> {
+  const repositories = await repositoriesOf(agent.workspaceId, agent.agentId);
+  return repositoryIdOf(named, repositories) ?? named;
 }
 
 /** A task session's terms: its request, the draft read of it, the defaults. */
