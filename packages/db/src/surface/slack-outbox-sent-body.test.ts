@@ -100,6 +100,7 @@ describe("the body of an outbox row", () => {
     const done = await row("input_notice", "sent");
     await set(done, "settle_state = 'settled'");
     const cards = createPostgresSlackOutboxStore(db).cards;
+    if (cards === undefined) throw new Error("no card store");
     expect(
       await cards.markDueAt({ channelId: "C0ONE", messageTs: "1.1" }),
     ).toBe(false);

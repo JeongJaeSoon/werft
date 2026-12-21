@@ -199,7 +199,7 @@ const unsentWords = async () =>
 
 /** What is left, as "table agent team channel" lines. */
 async function left() {
-  const names = new Map([
+  const names = new Map<string, string>([
     [AGENT, "agent"],
     [OTHER_AGENT, "other"],
   ]);
