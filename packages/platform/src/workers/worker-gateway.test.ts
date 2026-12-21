@@ -47,7 +47,7 @@ import type {
   WorkerUnitOfWork,
 } from "./ports/worker-unit-of-work.ts";
 import { runtimeConfigOfSpec } from "./runtime-config-of-spec.ts";
-import { withSettingsNamedFor } from "./settings-naming.ts";
+import { withSettingsNamedFor } from "./settings-named-for.ts";
 import {
   type CheckpointProtocol,
   createWorkerGateway,

@@ -4919,13 +4919,14 @@ describe("session runtime", () => {
       [`POST /v1/sessions/${SESSION_ID}/answers`]: () =>
         apiError(409, "REQUEST_EXPIRED", "request expired"),
     });
-    // Deny opens its form; the reason is optional and typed there.
-    await user.click(await screen.findByRole("button", { name: "거절" }));
+    // The reason is optional and typed in the card's own field, unfolded by
+    // its text button; deny sends at once.
+    await user.click(await screen.findByRole("button", { name: "까닭 쓰기" }));
     await user.type(
       screen.getByRole("textbox", { name: "거절하는 이유 (선택)" }),
       "not now",
     );
-    await user.click(screen.getByRole("button", { name: "거절 보내기" }));
+    await user.click(screen.getByRole("button", { name: "거절" }));
     expect(
       await screen.findByText("이미 답했거나 만료되었거나 닫힌 요청입니다."),
     ).toBeTruthy();
@@ -4970,8 +4971,7 @@ describe("session runtime", () => {
       [`POST /v1/sessions/${SESSION_ID}/answers`]: () =>
         json(202, { receipt_id: RECEIPT_ID, receipt_status: "accepted" }),
     });
-    await user.click(await screen.findByRole("radio", { name: "dev" }));
-    await user.click(screen.getByRole("button", { name: "답 보내기" }));
+    await user.click(await screen.findByRole("button", { name: "dev" }));
     await waitFor(() =>
       expect(api.calls.find((call) => call.method === "POST")?.body).toEqual({
         request_id: "req_q",

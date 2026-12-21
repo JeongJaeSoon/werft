@@ -265,7 +265,7 @@ import { sessionRuntimeConfig } from "./runtime-config-of-spec.ts";
 import {
   withRestoreSettingsNamedFor,
   withSettingsNamedFor,
-} from "./settings-naming.ts";
+} from "./settings-named-for.ts";
 import { type TurnSettingOptions, turnSettingsOf } from "./turn-settings.ts";
 import {
   type EgressAccessWriter,
@@ -1923,6 +1923,11 @@ export function createWorkerGateway(deps: {
                 request.capabilities?.response_language === true
                   ? { response_language: binding.releaseLanguage }
                   : {}),
+                // An older worker refuses the field; it runs without them.
+                ...(binding.agentsMd != null &&
+                request.capabilities?.agents_md === true
+                  ? { agents_md: binding.agentsMd }
+                  : {}),
                 // An older worker refuses the field; it runs with the check on.
                 ...(binding.skipWebFetchPreflight === true &&
                 request.capabilities?.web_fetch_preflight === true
@@ -2781,6 +2786,10 @@ export function createWorkerGateway(deps: {
                       ...(stallAfterSec === undefined
                         ? {}
                         : { stall_after_sec: stallAfterSec }),
+                      // Sent to every worker: an older one drops it.
+                      ...(result.input.preface === undefined
+                        ? {}
+                        : { preface: result.input.preface }),
                     }
                   : null,
                 lease_expires_at: result.leaseExpiresAt.toISOString(),

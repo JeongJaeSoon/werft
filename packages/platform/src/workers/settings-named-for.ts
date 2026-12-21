@@ -1,7 +1,5 @@
-import {
-  type RuntimeConfig,
-  repositoryInstructionsOn,
-} from "@werft-ai/contracts";
+import type { RuntimeConfig } from "@werft-ai/contracts";
+import { repositoryInstructionsOn } from "@werft-ai/contracts";
 
 // A worker that announced `repository_instructions` is handed the project
 // settings switch by that name; any other gets `claude_md`, the only one it

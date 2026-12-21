@@ -1,5 +1,5 @@
 {
-  "id": "2ceeb611-5e87-4104-b508-e2ba5dfce75b",
+  "id": "88103453-3f6b-4654-81d6-700943b72d98",
   "prevId": "04766acd-8331-4e0f-b1ed-40f60dca611f",
   "version": "7",
   "dialect": "postgresql",
@@ -20590,6 +20590,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "agents_md_digest": {
+          "name": "agents_md_digest",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "prepended_turn": {
           "name": "prepended_turn",
           "type": "integer",
@@ -26401,42 +26407,6 @@
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
-        },
-        "generation": {
-          "name": "generation",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "image": {
-          "name": "image",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "runtime_class_name": {
-          "name": "runtime_class_name",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "disk": {
-          "name": "disk",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "extensions": {
-          "name": "extensions",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "launched_at": {
-          "name": "launched_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
         }
       },
       "indexes": {
@@ -26493,28 +26463,6 @@
           "concurrently": false,
           "method": "btree",
           "with": {}
-        },
-        "launch_plans_session_launched_idx": {
-          "name": "launch_plans_session_launched_idx",
-          "columns": [
-            {
-              "expression": "session_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "generation",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "where": "\"launch_plans\".\"launched_at\" IS NOT NULL",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
         }
       },
       "foreignKeys": {
@@ -26532,10 +26480,6 @@
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {
-        "launch_plans_disk_check": {
-          "name": "launch_plans_disk_check",
-          "value": "\"launch_plans\".\"disk\" IS NULL OR \"launch_plans\".\"disk\" IN ('restored', 'fresh', 'none')"
-        },
         "launch_plans_outcome_check": {
           "name": "launch_plans_outcome_check",
           "value": "\"launch_plans\".\"outcome\" IN ('launch', 'hold')"
