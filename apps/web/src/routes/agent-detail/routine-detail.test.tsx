@@ -136,7 +136,7 @@ describe("정해진 시간 실행 한 줄의 쪽", () => {
         .getAttribute("href"),
     ).toBe(`/sessions/${sessionId}`);
     expect(rows[1]?.textContent).toContain("실패");
-    expect(rows[1]?.textContent).toContain("팀 예산이 모자랐습니다");
+    expect(rows[1]?.textContent).toContain("에이전트 예산이 모자랐습니다");
     // A run skipped behind a paused one says why, on its own row only.
     const behindInput = "그때 세션이 승인이나 답을 기다리며 멈춰 있었습니다.";
     expect(rows[3]?.textContent).toContain(behindInput);
@@ -337,7 +337,7 @@ describe("정해진 시간 실행 한 줄의 쪽", () => {
       text: "실패",
       dot: "failed",
     });
-    expect(rows[1]?.textContent).not.toContain("팀 예산이 모자랐습니다");
+    expect(rows[1]?.textContent).not.toContain("에이전트 예산이 모자랐습니다");
     const head = document.querySelector(
       "[data-slot=page-header]",
     ) as HTMLElement;

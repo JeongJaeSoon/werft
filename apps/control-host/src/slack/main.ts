@@ -8,6 +8,7 @@ import {
 import * as schema from "@werft-ai/db";
 import {
   CommitNoticeSender,
+  createPostgresAgentBudgetStore,
   createPostgresAgentIdentityStore,
   createPostgresAgentStore,
   createPostgresBotTalkFacts,
@@ -47,7 +48,6 @@ import {
   createPostgresSlackInboundEventStore,
   createPostgresSlackOutboxStore,
   createPostgresSurfaceBindingStore,
-  createPostgresTeamStore,
   createPostgresTurnInterrupts,
   type Database,
   dropUnopenedSessionLink,
@@ -743,7 +743,7 @@ export function slackRoutineRuns(deps: {
         sessions: store,
         authorization,
       }),
-      budgets: createPostgresTeamStore(db),
+      budgets: createPostgresAgentBudgetStore(db),
     }),
     notice: createPostgresRoutineRunNotices(db, deps.outbox),
     serverDown: createPostgresRoutineRunDownLines(db, deps.outbox),

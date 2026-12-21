@@ -269,7 +269,7 @@ function engineShapeReadAllowed(hit: string): boolean {
     path.startsWith("packages/db/src/testing/") ||
     path.startsWith("packages/platform/src/testing/") ||
     // The fake model and the egress proxy read Messages API bodies, not events.
-    path === "packages/testkit/src/scripted-messages.ts" ||
+    path === "packages/testkit/src/fakes/scripted-messages.ts" ||
     (path === "apps/egress-proxy/src/usage.ts" &&
       text.includes("SDK's `total_cost_usd`")) ||
     // Operator pages explain the cost and event fields they cite.

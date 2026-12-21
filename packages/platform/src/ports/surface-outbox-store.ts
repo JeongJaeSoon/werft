@@ -87,6 +87,12 @@ import type {
  * that who sees its sessions widened, with no session, at the top of the
  * channel (`threadTs` ""), keyed once per agent, channel and the event or
  * operator run that widened them.
+ * `agent_admin_dm`: Werft's own line to one admin of an agent in their direct
+ * message with the agent (`channelId` is their Slack user id, `threadTs` ""),
+ * with a link to the session it is about (`body.session_id`; the row has no
+ * `sessionId`, see there). No request waits behind it, so it goes while that
+ * person is still the agent's admin and nothing more. Keyed once per agent,
+ * person and run of lowered launches (`isolationLoweredDmKey`).
  */
 export const SURFACE_OUTBOX_KIND_VALUES = [
   "instruction",
@@ -109,6 +115,7 @@ export const SURFACE_OUTBOX_KIND_VALUES = [
   "channel_introduction",
   "publish_notice",
   "channel_scope_notice",
+  "agent_admin_dm",
 ] as const;
 export type SurfaceOutboxKind = (typeof SURFACE_OUTBOX_KIND_VALUES)[number];
 
@@ -144,6 +151,7 @@ export const SURFACE_OUTBOX_KIND_TABLE = {
   channel_introduction: { send: "direct", aiLabelled: true, look: "answer" },
   publish_notice: { send: "direct", aiLabelled: true, look: "answer" },
   channel_scope_notice: { send: "direct", aiLabelled: true, look: "notice" },
+  agent_admin_dm: { send: "notify", aiLabelled: false, look: "notice" },
 } as const satisfies SurfaceOutboxKindTable;
 
 /** Every kind's row of the table; a kind missing any column does not compile. */
@@ -288,6 +296,12 @@ export type SurfaceOutboxBody = {
    * one of the agent's admins, which is checked again before it goes.
    */
   approver_as?: "requester" | "agent_admin";
+  /**
+   * On an `agent_admin_dm`: the session it tells of, which its link opens. The
+   * row's own `sessionId` stays null so an image from before the kind, which
+   * closes a row with a session and no link in a thread, leaves it pending.
+   */
+  session_id?: string;
   /**
    * On an `approval_dm` whose person's membership of the request's private
    * channels the cached list could not say: the sender asks Slack before it
