@@ -270,6 +270,20 @@ describe("open task proposals across agents", () => {
     expect(ids(await w.list(member))).toEqual([open.proposalId]);
   });
 
+  test("an archived agent's open proposal is not listed, to an admin either", async () => {
+    const w = await world();
+    await w.propose();
+    const member = await w.person("member", true);
+    const admin = await w.person("admin");
+    await db.execute(sql`
+      UPDATE agents SET status = 'archived', deleted_at = now(),
+        deleted_by = ${admin}::uuid
+      WHERE id = ${w.agentId}::uuid`);
+
+    expect(await w.list(member)).toEqual({ items: [], nextCursor: null });
+    expect(await w.list(admin)).toEqual({ items: [], nextCursor: null });
+  });
+
   test("a page holds the oldest opened first, and its cursor reads on from there", async () => {
     const w = await world();
     const first = await w.propose();
