@@ -1,0 +1,93 @@
+import { envNameProblem } from "@werft-ai/contracts";
+import { sanitizeText } from "@werft-ai/system";
+
+export type EnvSkipReason =
+  | "invalid_name"
+  | "reserved"
+  | "secret_name"
+  | "looks_secret";
+
+/** A line that was left out. The value is never kept. */
+export interface SkippedEnv {
+  readonly name: string;
+  readonly reason: EnvSkipReason;
+}
+
+const URL_TOKEN = /([a-z][a-z0-9+.-]{0,31}:\/\/)(\S+)/gi;
+const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
+// Whitespace and characters that do not show.
+const UNSEEN = /[\s\p{Cc}\u200b-\u200f\u202a-\u202e]/u;
+
+// The login of a URL whose host is this machine (a database inside the
+// session), as the URL parser reads the host: a backslash can move it. libpq
+// lets `host` and `hostaddr` in the query replace that host, even after a `#`.
+function localLogin(scheme: string, rest: string): string | null {
+  const query = new URLSearchParams(rest.slice(rest.indexOf("?") + 1));
+  if (query.has("host") || query.has("hostaddr")) return null;
+  let host: string;
+  try {
+    host = new URL(scheme + rest).hostname.toLowerCase();
+  } catch {
+    return null;
+  }
+  return LOCAL_HOSTS.has(host)
+    ? (/^[^/?#]*(?=@)/.exec(rest)?.[0] ?? null)
+    : null;
+}
+
+/**
+ * Whether `NAME=value` is a line the log's redaction rules would change. A
+ * login in a URL to this machine is not held against it, but what the login
+ * holds is still looked at on its own.
+ *
+ * The same rules as the instructions' secret-line check, which is not on main
+ * yet: when it is, this becomes `secretLikeLines(...).length > 0`.
+ */
+function looksSecret(name: string, value: string): boolean {
+  const logins: string[] = [];
+  // A URL token ends at whitespace, but the parser reads on past most of it and
+  // drops some unseen characters, so a value with any of them gets no pass.
+  const rest = UNSEEN.test(value)
+    ? value
+    : value.replace(URL_TOKEN, (match, scheme: string, tail: string) => {
+        const login = localLogin(scheme, tail);
+        if (login === null) return match;
+        logins.push(login);
+        return scheme + tail.slice(login.length + 1);
+      });
+  return [`${name}=${rest}`, ...logins].some(
+    (text) => sanitizeText(text) !== text,
+  );
+}
+
+function reasonToSkip(
+  name: string,
+  value: string,
+  connectionNames: ReadonlySet<string>,
+): EnvSkipReason | null {
+  const problem = envNameProblem(name);
+  if (problem === "invalid") return "invalid_name";
+  if (problem === "reserved") return "reserved";
+  if (connectionNames.has(name)) return "secret_name";
+  return looksSecret(name, value) ? "looks_secret" : null;
+}
+
+/**
+ * The lines of a repository's `env` a session may take. A line is left out
+ * when its name is not a variable name, is one the platform sets, is the name
+ * of a secret an API connection of the workspace gives the session, or its
+ * value looks like a secret.
+ */
+export function usableEnv(
+  env: Readonly<Record<string, string>>,
+  options: { readonly connectionNames: ReadonlySet<string> },
+): { env: Record<string, string>; skipped: SkippedEnv[] } {
+  const usable: Record<string, string> = {};
+  const skipped: SkippedEnv[] = [];
+  for (const [name, value] of Object.entries(env)) {
+    const reason = reasonToSkip(name, value, options.connectionNames);
+    if (reason === null) usable[name] = value;
+    else skipped.push({ name: name.slice(0, 64), reason });
+  }
+  return { env: usable, skipped };
+}
