@@ -263,6 +263,12 @@ export async function bootstrapAdmin(
     await tx
       .update(loginSettings)
       .set({ emergencyAdminUserId: user.id, updatedAt: DB_NOW });
+    // And the primary owner. The receipt below, bootstrap_admin or
+    // recover_admin, is the record of who that is.
+    await tx
+      .update(workspaces)
+      .set({ primaryOwnerUserId: user.id })
+      .where(eq(workspaces.id, workspace.id));
     if (recovered) {
       const members = tx
         .select({ userId: memberships.userId })

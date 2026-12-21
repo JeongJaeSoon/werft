@@ -267,6 +267,7 @@ describe("invite service", () => {
                   ...MEMBER_ROW,
                   membershipDisabled: false,
                   accountDisabled: false,
+                  primaryOwner: true,
                   administeredAgents: [],
                   lastActiveAt: null,
                 },
@@ -288,6 +289,7 @@ describe("invite service", () => {
         expect.objectContaining({
           user_id: MEMBER,
           disabled_at: null,
+          primary_owner: true,
           actions: expect.objectContaining({ disable: { allowed: true } }),
         }),
       ],

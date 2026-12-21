@@ -39,7 +39,14 @@ const admin = person("admin");
 function policy(cleanedUp: Date | null) {
   return createAuthorizationPolicy({
     identity: {
-      reread: async (s) => ({ status: "ok", principal: s.principal }),
+      reread: async (s) => ({
+        status: "ok",
+        principal: s.principal,
+        // The admin here is the primary owner, who may audit read.
+        ...(s.principal.id === admin.subject.principal.id
+          ? { primaryOwner: true }
+          : {}),
+      }),
     },
     agents: { agentOf: async () => AGENT, isAdmin: async () => false },
     sessions: {

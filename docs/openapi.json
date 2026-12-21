@@ -12723,6 +12723,10 @@
                   "format": "date-time",
                   "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
                 },
+                "primary_owner": {
+                  "description": "Whether the member is the workspace's primary owner: an admin, and the only one who may audit read others' sessions and conversations. Absent from a server that has no such role.",
+                  "type": "boolean"
+                },
                 "actions": {
                   "type": "object",
                   "properties": {
@@ -17791,6 +17795,7 @@
               "bootstrap_admin",
               "recover_owner",
               "bootstrap_owner",
+              "set_primary_owner",
               "lock_login",
               "takeover",
               "link_account",
@@ -29763,6 +29768,9 @@
                         "type": "null"
                       }
                     ]
+                  },
+                  "primary_owner": {
+                    "type": "boolean"
                   }
                 },
                 "required": [
@@ -89253,7 +89261,7 @@
           "Admin"
         ],
         "summary": "Read a session outside its share, with a reason",
-        "description": "Admins. The session detail and a page of its turns, whatever the share; nothing on the session changes and no other action is opened by it. Every read is recorded with its `justification`.\n\n**Auth:** console screen in preparation; until then call it from the sign-in session of a person with the admin right it needs (an exception); not for external callers; no scope. **Idempotency-Key:** ignored.",
+        "description": "The workspace's primary owner only; other admins get `403`. Returns the session detail and a page of its turns, whatever the share. Nothing on the session changes and no other action is opened by it. Every read and every refusal is recorded with its `justification`.\n\n**Auth:** console screen in preparation; until then call it from the sign-in session of a person with the admin right it needs (an exception); not for external callers; no scope. **Idempotency-Key:** ignored.",
         "security": [
           {
             "cookieSession": []

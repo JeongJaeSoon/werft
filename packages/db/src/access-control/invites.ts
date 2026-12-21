@@ -51,6 +51,7 @@ import {
   memberTeams,
   users,
   webSessions,
+  workspaces,
 } from "../schema.ts";
 import { insertPrincipalReceipt } from "../sessions/index.ts";
 import { writeSucceededReceipt } from "../succeeded-receipt.ts";
@@ -59,7 +60,11 @@ import { liveAdminTeam, liveAdminTeamMember } from "./administers.ts";
 import { decidedTransaction } from "./authz-decisions.ts";
 import { createWebSession } from "./identity.ts";
 import { keepsAdminSignIn, lockLoginSettings } from "./login-settings.ts";
-import { leftWithoutAdmin, lockActorAccount } from "./people-locks.ts";
+import {
+  isPrimaryOwner,
+  leftWithoutAdmin,
+  lockActorAccount,
+} from "./people-locks.ts";
 
 // Invites and roles. Lock order, everywhere here: invite, then
 // user, then membership, then web session — the user -> link -> session
@@ -555,6 +560,10 @@ async function changeMemberRole(
     if (settings.emergencyAdminUserId === userId) {
       return { outcome: "emergency_admin" };
     }
+    // They are an admin and the role differs, so this would demote them.
+    if (await isPrimaryOwner(tx, userId, actor.workspaceId)) {
+      return { outcome: "primary_owner" };
+    }
     await tx
       .update(memberships)
       .set({ role: input.role })
@@ -700,10 +709,12 @@ export function createPostgresInviteStore(db: Database): InviteStore {
           ...memberColumns,
           membershipDisabledAt: memberships.disabledAt,
           userDisabledAt: users.disabledAt,
+          primaryOwner: sql<boolean>`${workspaces.primaryOwnerUserId} is not distinct from ${users.id}`,
           cursorAt: sql<string>`${memberships.createdAt}::text`,
         })
         .from(memberships)
         .innerJoin(users, eq(users.id, memberships.userId))
+        .innerJoin(workspaces, eq(workspaces.id, memberships.workspaceId))
         .where(
           and(
             eq(memberships.workspaceId, workspaceId),

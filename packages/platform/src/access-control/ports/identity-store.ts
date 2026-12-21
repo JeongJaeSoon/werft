@@ -25,6 +25,7 @@ export type IdentityWorkspace = {
   name: string;
   settings: unknown;
   createdAt: Date;
+  primaryOwnerUserId: string | null;
 };
 
 export type MembershipRole = WorkspaceRole;
@@ -335,6 +336,7 @@ export type MemberRecord = {
 export type MemberRowRecord = MemberRecord & {
   membershipDisabled: boolean;
   accountDisabled: boolean;
+  primaryOwner: boolean;
   administeredAgents: { id: string; name: string; via: "user" | "team" }[];
   lastActiveAt: Date | null;
 };
@@ -364,6 +366,8 @@ export type ChangeRoleResult =
   | { outcome: "not_found" | "last_admin" | "actor_inactive" }
   /** The emergency admin stays an admin; name another one first. */
   | { outcome: "emergency_admin" }
+  /** The primary owner stays a live admin; the role moves off them first. */
+  | { outcome: "primary_owner" }
   // What `memberVerdict` refuses.
   | {
       outcome: "self_protected" | "member_disabled" | "account_disabled";
@@ -382,6 +386,7 @@ export const roleRefusal = refusals<ChangeRoleResult["outcome"]>({
   self_protected: "self_protected",
   last_admin: "last_admin",
   emergency_admin: "emergency_admin",
+  primary_owner: "role",
 });
 
 /** What redeeming a token would do, read before any password is hashed. */

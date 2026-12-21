@@ -2,7 +2,7 @@ import type { Principal } from "@werft-ai/platform";
 import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { findPgError } from "../control-shared.ts";
 import type { Database } from "../queries.ts";
-import { memberships, users } from "../schema.ts";
+import { memberships, users, workspaces } from "../schema.ts";
 
 /**
  * The actor's user row, before any membership: accepting takes it in that
@@ -81,6 +81,28 @@ export async function actorStillMember(
     .limit(1)
     .for("share", { of: memberships });
   return live.length > 0;
+}
+
+/**
+ * Whether `userId` is the primary owner of `workspaceId`, or of any workspace
+ * when it is null. Ask with the person's rows locked: naming them holds those.
+ */
+export async function isPrimaryOwner(
+  tx: Database,
+  userId: string,
+  workspaceId: string | null,
+): Promise<boolean> {
+  const [row] = await tx
+    .select({ id: workspaces.id })
+    .from(workspaces)
+    .where(
+      and(
+        eq(workspaces.primaryOwnerUserId, userId),
+        workspaceId === null ? undefined : eq(workspaces.id, workspaceId),
+      ),
+    )
+    .limit(1);
+  return row !== undefined;
 }
 
 // The constraint triggers that keep every workspace a live admin.

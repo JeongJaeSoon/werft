@@ -137,7 +137,11 @@ function members(
 }
 
 const plain: IdentityReader = {
-  reread: async (s) => ({ status: "ok", principal: s.principal }),
+  reread: async (s) => ({
+    status: "ok",
+    principal: s.principal,
+    ...(s.principal.id === USERS.owner ? { primaryOwner: true } : {}),
+  }),
 };
 
 function person(who: Person): Caller {

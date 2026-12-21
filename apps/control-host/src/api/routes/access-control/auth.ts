@@ -49,6 +49,7 @@ import {
   MANAGEMENT_ROLES,
   NOT_FOUND,
   PasswordSignIn,
+  PRIMARY_OWNER_ACTIONS,
   passwordLoginAccepted,
   passwordResetIssueDenial,
   type ResolvedWebSession,
@@ -181,15 +182,22 @@ function invalidSetupLink(): SessionServiceError {
   );
 }
 
-/** The workspace management actions a role holds, from the policy's own table. */
-export function permissionsOf(role: WorkspaceRole): AuthorizationAction[] {
+/** The workspace management actions a person holds, from the policy's own table. */
+export function permissionsOf(
+  role: WorkspaceRole,
+  primaryOwner: boolean,
+): AuthorizationAction[] {
   return (
     Object.entries(MANAGEMENT_ROLES) as [
       AuthorizationAction,
       readonly WorkspaceRole[],
     ][]
   )
-    .filter(([, roles]) => roles.includes(role))
+    .filter(
+      ([action, roles]) =>
+        roles.includes(role) &&
+        (primaryOwner || !PRIMARY_OWNER_ACTIONS.has(action)),
+    )
     .map(([action]) => action);
 }
 
@@ -1214,6 +1222,7 @@ export function registerAuthRoutes(router: ApiRouter, deps: AuthRouteDeps) {
           "Session is no longer valid",
         );
       }
+      const primaryOwner = workspace.primaryOwnerUserId === session.userId;
       return jsonWithSchema(context, authMeResponseSchema, {
         principal,
         user: {
@@ -1221,10 +1230,11 @@ export function registerAuthRoutes(router: ApiRouter, deps: AuthRouteDeps) {
           email: session.email,
           display_name: session.displayName,
           locale: session.locale,
+          primary_owner: primaryOwner,
         },
         workspace: workspaceView(workspace),
         scopes: principal.scopes,
-        permissions: permissionsOf(principal.role),
+        permissions: permissionsOf(principal.role, primaryOwner),
         session_defaults: {
           share_scope: session.newSessionShareScope ?? "workspace",
         },

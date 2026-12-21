@@ -927,6 +927,16 @@ integration("session share scopes over HTTP on PostgreSQL", () => {
       .from(sessions)
       .where(eq(sessions.id, sessionId));
     expect(after).toEqual(before);
+    // The owner is the bootstrapped admin, so the primary owner: another admin
+    // is refused, and the refusal is kept.
+    const other = await send("POST", path, asCookie(cookies.admin), {
+      justification: "incident 44",
+    });
+    expect(other.status).toBe(403);
+    expect((await codeOf(other)).details).toEqual({ reason_code: "role" });
+    expect(await decisionsOf("session.audit_read", "admin")).toEqual([
+      { outcome: "deny", reasonCode: "role", justification: "incident 44" },
+    ]);
     // A member is no auditor, reason or not: outside the share the session
     // is not there, and inside it the role refuses.
     const member = await send("POST", path, asCookie(cookies.outsider), {

@@ -176,6 +176,17 @@ function subject(
       };
     default: {
       const role = ROLES[who];
+      // `admin` is the workspace's primary owner, `other_admin` is not.
+      const person: IdentityReader =
+        who === "admin"
+          ? {
+              reread: async (s) => ({
+                status: "ok",
+                principal: s.principal,
+                primaryOwner: true,
+              }),
+            }
+          : plain;
       return {
         caller: callerFor(
           {
@@ -188,7 +199,7 @@ function subject(
           { kind: "web" },
           "r",
         ),
-        identity: plain,
+        identity: person,
       };
     }
   }
@@ -325,18 +336,18 @@ describe("a manager outside the share", () => {
 });
 
 describe("audit read (D22)", () => {
-  test("is an admin's, with a reason every time", async () => {
-    for (const who of ["admin"] as const) {
-      for (const id of [PERSONS, OPEN]) {
-        expect(await reason(who, "session.audit_read", on(id))).toBe(
-          "justification_required",
-        );
-        expect(
-          await reason(who, "session.audit_read", on(id), {
-            justification: "security review",
-          }),
-        ).toBe("ok");
-      }
+  test("audit read is the primary owner's alone", async () => {
+    const with_ = { justification: "security review" };
+    for (const id of [PERSONS, OPEN]) {
+      expect(await reason("admin", "session.audit_read", on(id))).toBe(
+        "justification_required",
+      );
+      expect(await reason("admin", "session.audit_read", on(id), with_)).toBe(
+        "ok",
+      );
+      expect(
+        await reason("other_admin", "session.audit_read", on(id), with_),
+      ).toBe("role");
     }
   });
 
@@ -344,7 +355,7 @@ describe("audit read (D22)", () => {
     const with_ = { justification: "x" };
     expect(
       await reason("agent_admin", "session.audit_read", on(PERSONS), with_),
-    ).toBe("not_found");
+    ).toBe("role");
     expect(await reason("member", "session.audit_read", on(OPEN), with_)).toBe(
       "role",
     );
@@ -833,7 +844,7 @@ describe("what is kept", () => {
 
   test("every allowed audit read, share and reasoned action, with its reason, and a plain read as an ordinary allow", async () => {
     const { rows, decisions } = log();
-    await decide("other_admin", "session.audit_read", on(PERSONS), {
+    await decide("admin", "session.audit_read", on(PERSONS), {
       justification: "incident 42",
       decisions,
     });

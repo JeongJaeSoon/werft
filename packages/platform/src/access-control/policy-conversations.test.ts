@@ -148,8 +148,13 @@ const agents: AgentAuthority = {
   },
 };
 
+// `owner` is the workspace's primary owner, `admin` is not.
 const plain: IdentityReader = {
-  reread: async (s) => ({ status: "ok", principal: s.principal }),
+  reread: async (s) => ({
+    status: "ok",
+    principal: s.principal,
+    ...(s.principal.id === USERS.owner ? { primaryOwner: true } : {}),
+  }),
 };
 
 function userSubject(who: Who): AuthorizationSubject {
@@ -381,13 +386,13 @@ describe("task.spawn", () => {
 });
 
 describe("session.audit_read on a conversation", () => {
-  test("is the workspace's managers', with a reason, on DMs and private channels", async () => {
+  test("is the primary owner's, with a reason, on DMs and private channels", async () => {
     for (const id of [MEMBERS_DM, PRIVATE, PUBLIC]) {
       expect(await reason("owner", "session.audit_read", id, "dispute")).toBe(
         "ok",
       );
       expect(await reason("admin", "session.audit_read", id, "dispute")).toBe(
-        "ok",
+        "role",
       );
       expect(await reason("member", "session.audit_read", id, "dispute")).toBe(
         "role",
@@ -407,12 +412,12 @@ describe("session.audit_read on a conversation", () => {
   test("leaves one decision row per read, with its reason", async () => {
     const recorded: DecisionEntry[] = [];
     await decide(
-      { ...userSubject("admin"), justification: "dispute" },
+      { ...userSubject("owner"), justification: "dispute" },
       "session.audit_read",
       MEMBERS_DM,
       { recorded },
     );
-    await decide(userSubject("admin"), "session.audit_read", MEMBERS_DM, {
+    await decide(userSubject("owner"), "session.audit_read", MEMBERS_DM, {
       recorded,
     });
     expect(

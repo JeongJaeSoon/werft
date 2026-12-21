@@ -40,6 +40,7 @@ import {
   judgedAction,
   MANAGEMENT_ROLES,
   OUT_OF_SHARE_ACTIONS,
+  PRIMARY_OWNER_ACTIONS,
   RECORDED_ALLOW_ACTIONS,
   scopeOf,
 } from "./action-rules.ts";
@@ -176,6 +177,8 @@ export type IdentityReading =
       status: "ok";
       principal: AuthenticatedPrincipal;
       keyCreator?: { userId: string; role: WorkspaceRole };
+      /** Set for a person who is their workspace's primary owner now. */
+      primaryOwner?: true;
       /**
        * Set for an agent key, for a Slack bot the agent allows and for a
        * routine's run: the one agent it reaches, with no person behind it.
@@ -346,6 +349,7 @@ export {
   CONVERSATION_ACTIONS,
   MANAGEMENT_ROLES,
   OUT_OF_SHARE_ACTIONS,
+  PRIMARY_OWNER_ACTIONS,
   RECORDED_ALLOW_ACTIONS,
   scopeOf,
 };
@@ -676,7 +680,6 @@ export function createAuthorizationPolicy(
     if (!id.success || deps.conversations === undefined) return "error";
     const conversations = deps.conversations;
     if (action === "session.audit_read") {
-      if (!WORKSPACE_MANAGERS.includes(principal.role)) return "role";
       if (!justified) return "justification_required";
       return (await conversations.placeOf(workspaceId, id.data)) === null
         ? "not_found"
@@ -947,6 +950,15 @@ export function createAuthorizationPolicy(
     const justified = (subject.justification?.trim() ?? "") !== "";
     if (action === "binding.reenable") {
       return [await reenableReason(reading, resource), []];
+    }
+    // Ahead of the resource, so anyone else learns nothing of it. A key is
+    // refused further down, as for every action a role holds.
+    if (
+      PRIMARY_OWNER_ACTIONS.has(action) &&
+      principal.kind === "user" &&
+      reading.primaryOwner !== true
+    ) {
+      return ["role", authorityScopes(reading)];
     }
     if (resource.kind === "conversation") {
       let scopes = authorityScopes(reading);
