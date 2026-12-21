@@ -15,7 +15,12 @@ export function attachedConfigKeys(
   rows: readonly Pick<RepositoryAttachmentRow, "repositoryId" | "status">[],
 ): WerftConfigKey[] {
   const { agent, policy, repositoryId: own } = context;
-  if (!agent?.githubEnabled || policy.settings === "invalid") return [];
+  if (
+    !agent?.githubEnabled ||
+    !policy.enabledAtStart ||
+    policy.settings === "invalid"
+  )
+    return [];
   const keys: WerftConfigKey[] = [];
   const add = (repositoryId: string, branch: string) =>
     keys.push({ workspaceId: agent.workspaceId, repositoryId, branch });
