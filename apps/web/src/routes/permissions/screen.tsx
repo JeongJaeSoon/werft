@@ -245,7 +245,7 @@ function Editor({ data }: { data: WorkspacePermissions }) {
       >
         {preview ? (
           <>
-            <Changes before={data.policy} preview={preview} />
+            <Changes data={data} preview={preview} />
             <div className="flex gap-2">
               <Button
                 variant="outline"

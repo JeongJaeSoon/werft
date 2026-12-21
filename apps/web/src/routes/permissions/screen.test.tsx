@@ -88,6 +88,8 @@ test("an administrator reviews a personal denial before saving only the reviewed
   await user.click(await screen.findByRole("button", { name: "변경 검토" }));
   const save = await screen.findByRole("button", { name: "저장" });
   expect(api.calls.some((c) => c.method === "PUT")).toBe(false);
+  await user.click(await screen.findByText(/구성원 · Ada/));
+  await screen.findByText("세션에 글 보내기 · 거부");
   await user.click(save);
   await screen.findByText("권한을 저장했습니다.");
   expect(api.calls.find((c) => c.method === "PUT")?.body).toEqual({
@@ -109,6 +111,76 @@ test("an administrator reviews a personal denial before saving only the reviewed
       api.calls.filter((c) => c.path === "/v1/auth/me").length,
     ).toBeGreaterThan(1),
   );
+});
+
+test("a team assignment keeps multiple roles and groups and removes deleted references before review", async () => {
+  const user = await setupUser();
+  const team = { id: crypto.randomUUID(), name: "Reviewers" };
+  const groups = ["Readers", "Writers"].map((name) => ({
+    id: crypto.randomUUID(),
+    name,
+    permissions: [],
+  }));
+  const roles = ["Operations", "Support"].map((name) => ({
+    id: crypto.randomUUID(),
+    name,
+    groups: groups.map((g) => g.id),
+    permissions: [],
+  }));
+  const { api } = renderAt(page, {
+    ...routes,
+    [`GET ${endpoint}`]: () =>
+      json(200, {
+        ...current,
+        teams: [team],
+        policy: { ...current.policy, roles, groups },
+      }),
+    [`POST ${endpoint}/preview`]: async (request) => {
+      const { document } = (await request.json()) as {
+        document: PermissionPolicySnapshot["policy"];
+      };
+      return json(200, {
+        revision: 0,
+        policy: document,
+        changes: [
+          { section: "assignments", id: `team:${team.id}`, change: "add" },
+        ],
+      });
+    },
+  });
+  await user.click(await screen.findByRole("tab", { name: "할당" }));
+  await user.selectOptions(
+    screen.getByRole("combobox", { name: "대상" }),
+    `team:${team.id}`,
+  );
+  for (const { name } of [...roles, ...groups])
+    await user.click(screen.getByRole("checkbox", { name }));
+  await user.click(screen.getByRole("tab", { name: "역할과 그룹" }));
+  await user.selectOptions(
+    screen.getByRole("combobox", { name: "역할과 그룹" }),
+    "groups",
+  );
+  await user.click(screen.getByRole("button", { name: "삭제" }));
+  await user.click(screen.getByRole("button", { name: "변경 검토" }));
+  await user.click(await screen.findByText(/팀 · Reviewers/));
+  expect(
+    api.calls.find((c) => c.path.endsWith("/preview"))?.body,
+  ).toMatchObject({
+    document: {
+      groups: groups.slice(1),
+      roles: roles.map((r) => ({ ...r, groups: [groups[1]?.id] })),
+      assignments: [
+        {
+          target: { kind: "team", id: team.id },
+          roles: roles.map((r) => r.id),
+          groups: [groups[1]?.id],
+        },
+      ],
+    },
+  });
+  expect(screen.queryByText("Readers")).toBeNull();
+  await screen.findByText("Support");
+  await screen.findByText("Writers");
 });
 
 test("a stale import never sends a replacement", async () => {

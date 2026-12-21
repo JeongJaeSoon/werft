@@ -445,10 +445,10 @@ export function EffectiveAccess({
 }
 
 export function Changes({
-  before,
+  data,
   preview,
 }: {
-  before: PermissionPolicy;
+  data: WorkspacePermissions;
   preview: PermissionPreview;
 }) {
   const { t } = useI18n();
@@ -463,6 +463,12 @@ export function Changes({
           policy[section].find(
             (r) => ("target" in r ? keyOf(r.target) : r.id) === id,
           );
+        const before = row(data.policy);
+        const after = row(preview.policy);
+        const entry = after ?? before;
+        const name =
+          entry &&
+          ("target" in entry ? targetName(t, data, entry.target) : entry.name);
         return (
           <details key={section + id}>
             <summary className="cursor-pointer [overflow-wrap:anywhere]">
@@ -472,21 +478,46 @@ export function Changes({
                   ? "permissions.change"
                   : `permissions.${change}`,
               )}{" "}
-              · {id}
+              · <bdi>{name ?? id}</bdi>
             </summary>
             {(
               [
-                ["before", row(before)],
-                ["after", row(preview.policy)],
+                ["before", before, data.policy],
+                ["after", after, preview.policy],
               ] as const
             ).map(
-              ([side, value]) =>
+              ([side, value, policy]) =>
                 value && (
-                  <div key={side}>
+                  <div key={side} className="py-2 [overflow-wrap:anywhere]">
                     <strong>{t(`permissions.${side}`)}</strong>
-                    <pre className="whitespace-pre-wrap [overflow-wrap:anywhere]">
-                      {JSON.stringify(value, null, 2)}
-                    </pre>
+                    {"name" in value && (
+                      <div>
+                        <bdi>{value.name}</bdi>
+                      </div>
+                    )}
+                    {"roles" in value &&
+                      value.roles.map((id) => (
+                        <div key={id}>
+                          {t("permissions.roles")} ·{" "}
+                          <bdi>
+                            {policy.roles.find((r) => r.id === id)?.name ?? id}
+                          </bdi>
+                        </div>
+                      ))}
+                    {"groups" in value &&
+                      value.groups.map((id) => (
+                        <div key={id}>
+                          {t("permissions.groups")} ·{" "}
+                          <bdi>
+                            {policy.groups.find((g) => g.id === id)?.name ?? id}
+                          </bdi>
+                        </div>
+                      ))}
+                    {value.permissions.map(({ action, effect }) => (
+                      <div key={action}>
+                        {label(t, action)} · {t(`permissions.${effect}`)}
+                      </div>
+                    ))}
                   </div>
                 ),
             )}
