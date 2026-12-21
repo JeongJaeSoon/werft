@@ -255,7 +255,8 @@ describe("gatewaySend cuts a call", () => {
         signal = init.signal as AbortSignal;
         return json(200, {});
       }) as unknown as typeof fetch;
-      await gatewaySend("http://api", stop.signal, call)(0, "/release", "t", {});
+      const send = gatewaySend("http://api", stop.signal, call);
+      await send(0, "/release", "t", {});
       expect(timer).toHaveBeenCalledWith(WORKER_TIMEOUTS.requestTimeoutMs);
       expect(signal?.aborted).toBe(false);
       (cut === "stop" ? stop : timeout).abort();

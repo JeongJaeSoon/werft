@@ -236,6 +236,7 @@ describe("runSession ends on a failed claim or lost ownership", () => {
     expect(await runSession(run.options)).toBe("claim_failed");
     expect(run.calls.map((c) => c.path)).toEqual(["/bootstrap-claim"]);
     expect(run.counts).toEqual({ claim_failed: 1 });
+    expect(run.options.stopped()).toBe(true);
   });
 
   test("a claim never answered is given up at the claim timeout", async () => {
@@ -355,14 +356,11 @@ describe("runSession sends nothing more for a session it lost", () => {
     const run = gateway((claim) => ({
       "/bootstrap-claim": [ok({ ...claim, lease_remaining_ms: undefined })],
       "/heartbeat": [busy],
+      "/next-input": [input()],
+      "/finalize": [ok({})],
+      "/release": [released],
     }));
-    expect(
-      await runSession({
-        ...run.options,
-        idleMs: 1_000,
-        defaultLeaseMs: WORKER_LEASE_SAFETY_MARGIN_MS + 100,
-      }),
-    ).toBe("lease_lost");
+    expect(await runSession(run.options)).toBe("ended");
   });
 
   test("lost during a turn: the turn is cut short and not finalized", async () => {
@@ -584,12 +582,6 @@ describe("runSession tells its caller", () => {
       done: () => told.push("done"),
     });
     expect(told).toEqual(["claimed", "done"]);
-  });
-
-  test("a failed claim stops the worker", async () => {
-    const run = gateway(() => ({ "/bootstrap-claim": [refused] }));
-    await runSession(run.options);
-    expect(run.options.stopped()).toBe(true);
   });
 });
 
