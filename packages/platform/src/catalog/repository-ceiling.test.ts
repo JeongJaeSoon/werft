@@ -5,6 +5,7 @@ const repositories = [
   { id: "sandbox", repo: { owner: "acme", name: "werft-sandbox" } },
   { id: "app", repo: { owner: "acme", name: "app" } },
   { id: "fork", repo: { owner: "other", name: "app" } },
+  { id: "docs", repo: { owner: "Acme", name: "Docs" } },
 ];
 
 describe("repositoryIdOf", () => {
@@ -13,6 +14,7 @@ describe("repositoryIdOf", () => {
     ["werft-sandbox", "sandbox"],
     ["Acme/Werft-Sandbox", "sandbox"],
     ["other/app", "fork"],
+    ["acme/docs", "docs"],
     // An id wins over a name two repositories share.
     ["app", "app"],
   ])("%s is %s", (named, id) => {
