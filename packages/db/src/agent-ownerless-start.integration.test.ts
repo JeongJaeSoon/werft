@@ -26,8 +26,8 @@ import {
   credentialBindings,
   memberships,
   memberTeams,
-  sessions,
   sessionShares,
+  sessions,
   users,
   workspaces,
 } from "./schema.ts";
