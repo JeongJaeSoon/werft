@@ -326,7 +326,7 @@ export function SessionsScreen() {
                 setQuery(event.target.value);
                 if (address.page) goToPage(1, { replace: true });
               }}
-              wrapperClassName="w-full max-w-none flex-none sm:w-60"
+              wrapperClassName="w-full max-w-none flex-none sm:w-65"
             />
             <SelectFilter
               label={t("sessionList.relation.label")}

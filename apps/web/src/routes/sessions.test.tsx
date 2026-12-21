@@ -417,7 +417,7 @@ describe("sessions screen without the approval inbox", () => {
       name: "제목이나 ID로 찾기",
     }).parentElement;
     expect(classes(wrapper)).toEqual(
-      expect.arrayContaining(["w-full", "max-w-none", "flex-none", "sm:w-60"]),
+      expect.arrayContaining(["w-full", "max-w-none", "flex-none", "sm:w-65"]),
     );
     expect(classes(wrapper?.parentElement)).toContain("mt-2");
   });
