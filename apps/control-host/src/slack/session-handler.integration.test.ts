@@ -17144,6 +17144,21 @@ describe.each(ENGINES)("a bare mention of cut-off work on %s", (engine) => {
     expect(slack.updates.slice(updatesBefore)).toEqual([]);
   });
 
+  test("a reply with no text that does not mention the agent is no bare mention", async () => {
+    const { fixture, view, sessionId } = await workEnded(
+      { status: "failed", reason: "worker_ownership_lost" },
+      { card: true },
+    );
+    const updatesBefore = slack.updates.length;
+    await deliver(
+      fixture,
+      message("100.000200", { text: "", thread_ts: ROOT }),
+    );
+    expect(await drain(view.handle)).toMatchObject({ failed: 0 });
+    expect(await turnsOf(sessionId)).toMatchObject([{ sequence: 1 }]);
+    expect(slack.updates.slice(updatesBefore)).toEqual([]);
+  });
+
   test("another agent's bot, allowed to ask for work, does not go on from a cut-off turn by a bare mention", async () => {
     const { fixture, view, sessionId } = await workEnded(
       { status: "failed", reason: "worker_ownership_lost" },
