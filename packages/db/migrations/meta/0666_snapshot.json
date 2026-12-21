@@ -1,10 +1,6 @@
 {
-<<<<<<<< HEAD:packages/db/migrations/meta/0668_snapshot.json
-  "id": "360079ab-33bb-4140-ae68-a15490054395",
-========
-  "id": "26afc474-55f1-4f4c-a413-927bf3dbdbca",
->>>>>>>> origin/main:packages/db/migrations/meta/0665_snapshot.json
-  "prevId": "3a94f2aa-84d1-4e8a-a365-b94782a9cf62",
+  "id": "a59da995-62d1-4e6f-a10c-5e0211029346",
+  "prevId": "26afc474-55f1-4f4c-a413-927bf3dbdbca",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
