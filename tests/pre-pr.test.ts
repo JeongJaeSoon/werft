@@ -26,10 +26,11 @@ const MERGE_BASE = "git merge-base HEAD origin/main";
 const MERGE_TREE = "git merge-tree --write-tree HEAD origin/main";
 const DIFF = "git diff --name-only origin/main...HEAD";
 const FILES = "bun .github/scripts/integration-jobs.ts files db";
+const RESTACK = "bun run --cwd packages/db db:restack --check";
 
 describe("scripts/pre-pr.ts", () => {
-  test("runs the checks in order", () => {
-    const { code, commands, envs } = check({
+  test("runs the checks in order and skips the migration check", () => {
+    const { code, commands, envs, output } = check({
       [MERGE_BASE]: { stdout: `${BASE}\n` },
     });
 
@@ -47,6 +48,15 @@ describe("scripts/pre-pr.ts", () => {
     expect(envs["bun .github/scripts/baseline-ratchet.ts"]).toEqual({
       BASE_SHA: BASE,
     });
+    expect(output).toContain("skipped: the branch changes no migration");
+  });
+
+  test("checks the migration when the branch changes one", () => {
+    const { commands } = check({
+      [DIFF]: { stdout: "packages/db/migrations/0700_new.sql\n" },
+    });
+
+    expect(commands.at(-1)).toBe(RESTACK);
   });
 
   test("names the job of each changed test file", () => {

@@ -8,9 +8,12 @@
 //   4. the integration job of each changed test file, from the `files` command
 //      of .github/scripts/integration-jobs.ts
 //   5. merge with origin/main, which fails on a conflict
+//   6. only when the branch changes a database migration: the read-only check of
+//      `db:restack --check`. It also requires a branch that already contains
+//      origin/main.
 //
-// The full typecheck and the full test suite are left to CI. Commit your work
-// and run `git fetch origin main` first.
+// The full typecheck and the full test suite are left to CI. Before you run it,
+// commit your work and run `git fetch origin main`.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
@@ -97,6 +100,15 @@ export function checkBeforePullRequest(
 
     start("merge with origin/main");
     exec(["git", "merge-tree", "--write-tree", "HEAD", "origin/main"]);
+
+    start("migration");
+    if (
+      [...changed].some((file) => file.startsWith("packages/db/migrations/"))
+    ) {
+      exec(["bun", "run", "--cwd", "packages/db", "db:restack", "--check"]);
+    } else {
+      log("skipped: the branch changes no migration");
+    }
   } catch (error) {
     log(`\nfailed: ${step} (${(error as Error).message})`);
     return 1;
