@@ -427,10 +427,57 @@ kubectl -n werft logs job/werft-isolation-check
 | `reachable` | api または DNS に届いた（`FAIL` 行が届いたアドレスを示す）。worker は隔離されていない | クラスタの CNI が NetworkPolicy を強制しているか確認します（EKS では VPC CNI network policy agent を有効にします）。`networkPolicy.enabled` が `true` かも確認します。修正後、同じ `VERSION` で手順 4 のコマンドを再実行すると Job が再び実行されます |
 | `unproven` | egress proxy にも届かなかったか Service のアドレスを得られず、判定できない。Pod 内の何か（service mesh sidecar、ztunnel）が誰も答えないアドレス（`192.0.2.1:9`）への接続まで受け付け、届いたかどうかを判別できない場合は `UNPROVEN 192.0.2.1:9, where nothing answers, took a connection` 行が残る。アドレスを受け取れなかった場合は `UNPROVEN no Service address was handed over` 行が、受け取ったアドレスが `<host>:<port>` の形でない場合は `UNPROVEN a Service address handed over is not <host>:<port>` 行が残る | egress proxy の Pod が ready か確認し、手順 4 のコマンドを再実行します。アドレスを受け取れなかった場合は、行が示す受け渡し Job のログ（`kubectl -n <release namespace> logs job/werft-isolation-handoff`）を見ます。対照アドレスの行が残った場合は、点検 Pod と worker Pod に `sidecar.istio.io/inject: "false"`・`istio.io/dataplane-mode: none` ラベルがあるか、その namespace の mesh 注入設定を確認します（[サービスメッシュ（Istio）があるクラスタ](#service-mesh)） |
 
-4. worker ノードを点検します。次の二つはノードの設定で、上の Job も Werft も確認しません。誤っていても worker は黙って動きます。worker が動くノード（`worker.nodeSelector` で選んだノードプール）ごとに確認します。
+4. <a id="node-check" />worker ノードを点検します。次の項目はノードの設定で、上の Job も Werft も確認しません。誤っていても worker は黙って動きます。worker が動くノード（`worker.nodeSelector` で選んだノードプール）ごとに確認します。
 
 - **`kernel.yama.ptrace_scope` が `1` 以上**: 0 または Yama がない場合、worker 内のツールコマンドが同じ worker のエンジンのメモリ（モデル token を含む）を読めます。ノードで `cat /proc/sys/kernel/yama/ptrace_scope` で確認します。
 - **kubelet の `podPidsLimit` を設定**: worker Pod には PID 数の項目がなく、ノード kubelet の `podPidsLimit` だけが一つの worker のプロセス数を抑えます。未設定だと一つの worker がノードの PID を使い切れます。ノードプールの kubelet 設定（EKS は launch template の kubelet 引数、マネージドノードプールはその kubelet 設定）で指定します。
+- **IMDS の hop limit が `1`（EC2）**: `2` 以上だと Pod がノードのメタデータからノードの IAM 認証情報を取得できます。IMDSv1 は hop limit では止められないため、`HttpTokens` が `required` かも確認します。下の最初の二つのコマンドで、すべてのノードが `required` と `1` なら正常です。
+- **worker 専用のノードプール**: `worker.nodeSelector` と `worker.tolerations` を指定し、そのプールに taint を付けます。下の三番目のコマンドに taint が表示され、四番目のコマンドに worker と DaemonSet の Pod だけが表示されれば正常です。
+- **worker ノードに node-local-dns がない**: ノードごとに DNS を受けるアドレスがあると、NetworkPolicy がその経路を塞げないことがあります。下の五番目のコマンドで、worker ノード上で動く Pod がなければ正常です。
+
+```bash
+kubectl get nodes -l <worker-node-label> -o jsonpath='{.items[*].spec.providerID}'
+aws ec2 describe-instances --instance-ids <instance-id> --query 'Reservations[].Instances[].[InstanceId,MetadataOptions.HttpTokens,MetadataOptions.HttpPutResponseHopLimit]' --output text
+kubectl get nodes -l <worker-node-label> -o custom-columns=NAME:.metadata.name,TAINTS:.spec.taints
+kubectl get pods -A -o wide --field-selector spec.nodeName=<worker-node-name>
+kubectl get pods -A -l k8s-app=node-local-dns -o wide
+```
+
+## egress proxy を経由しない接続を探す [#proxy-bypass]
+
+worker の NetworkPolicy は、`app.kubernetes.io/part-of=werft`、`app.kubernetes.io/component=worker`、`werft.installation` ラベルを持つ Pod の外向き接続を、egress proxy の Pod の TCP `3128`、`3129` だけに許可します。`networkPolicy.worker.allowDirectGateway: true` の場合は api の `3200` も開きます。worker は DNS を使いません（`dnsPolicy: None`）。ポリシーが強制されなかった接続は、次の二つのログで探します。例は AWS の VPC flow log と Route 53 Resolver query log を CloudWatch Logs Insights で読むものです。
+
+まずアドレスを控えます。flow log には Service の ClusterIP ではなく Pod のアドレスが残ります。
+
+```bash
+kubectl -n werft get pods -l app.kubernetes.io/component=egress-proxy -o wide
+kubectl -n werft-workers get pods -l app.kubernetes.io/part-of=werft,app.kubernetes.io/component=worker -o wide
+```
+
+VPC flow log で、worker ノードの subnet から出た接続のうち egress proxy に向かわなかったものを選びます。
+
+```text
+fields @timestamp, srcAddr, dstAddr, dstPort, protocol, action
+| filter isIpv4InSubnet(srcAddr, "<worker-node-subnet-cidr>")
+| filter not (dstAddr in ["<egress-proxy-pod-ip>"] and dstPort in [3128, 3129])
+| stats count(*) as flows, sum(bytes) as total_bytes by srcAddr, dstAddr, dstPort, action
+| sort total_bytes desc
+| limit 100
+```
+
+結果にはノード自身の接続（kubelet、image pull）や DaemonSet の接続、応答方向のトラフィックも混ざります。分かっている宛先を除いて残ったものを確認します。VPC CNI は VPC の外へ出る Pod トラフィックの送信元をノードのアドレスに置き換えることがあるため、worker の Pod アドレスだけで絞り込みません。`action` が `ACCEPT` の見覚えのない宛先は、ポリシーが塞げなかった接続です。
+
+flow log には同じノード内のトラフィック、VPC resolver への DNS、メタデータアドレス（`169.254.169.254`）への接続は残りません。DNS は Resolver query log で確認します。worker の Pod は DNS を問い合わせないため、worker の Pod アドレスからの問い合わせはすべて異常です。
+
+```text
+fields @timestamp, srcaddr, srcids.instance, query_name, query_type
+| filter srcids.instance in ["<worker-node-instance-id>"]
+| stats count(*) as queries by srcaddr, query_name, query_type
+| sort queries desc
+| limit 100
+```
+
+クラスタ DNS を経由した問い合わせは CoreDNS のアドレスで残るため、flow log で worker アドレスから `53` 番ポートへの接続も確認します。egress proxy が受けた接続は `kubectl -n werft logs deploy/werft-egress-proxy` の `Egress allowed` と `Egress denied` の行に残ります。
 
 ## よくある問題 [#자주-막히는-곳]
 
