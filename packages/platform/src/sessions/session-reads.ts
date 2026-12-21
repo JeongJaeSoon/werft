@@ -311,7 +311,6 @@ export function sessionReads(
         ListTurnsQuery,
     ): Promise<AuditReadResponse> {
       const { cursor, limit, ...reason } = input;
-      const query: ListTurnsQuery = { cursor, limit };
       await requirePermitted(
         authorization,
         { ...actor, subject: { ...actor.subject, ...reason } },
@@ -319,7 +318,10 @@ export function sessionReads(
         { kind: "session", id: sessionId },
       );
       const session = await detailOf(actor, sessionId);
-      const turns = await reader.listTurns(actor.ownerId, sessionId, query);
+      const turns = await reader.listTurns(actor.ownerId, sessionId, {
+        cursor,
+        limit,
+      });
       if (!turns) {
         throw NOT_FOUND();
       }
