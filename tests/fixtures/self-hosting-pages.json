@@ -277,5 +277,14 @@
     "audience": "Kubernetes 설치의 노드와 네트워크를 맡는 운영자",
     "outcome": "worker 노드 설정이 맞는지 판정하고 egress proxy를 우회한 연결을 찾는 질의를 돌릴 수 있다",
     "codeBlocks": "some"
+  },
+  {
+    "id": "P44",
+    "path": "explanation/outbound-traffic",
+    "title": "Werft의 바깥 통신",
+    "type": "설명",
+    "audience": "보안 운영자",
+    "outcome": "Werft의 바깥 통신을 갈래별로 설명하고 방화벽 규칙을 좁힐 목록을 만든다",
+    "codeBlocks": "none"
   }
 ]
