@@ -474,6 +474,7 @@ domains:
       - tests/ci-services.
       - tests/ci-plan.
       - tests/ci-reuse.
+      - tests/compat/upgrade-order.
       - tests/ci-static-checks.
       - tests/image-cache-to.
       - tests/install-rehearsal.

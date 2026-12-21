@@ -4,8 +4,13 @@
 #
 #   1  the old release, from its own checkout and its own images
 #   2  this checkout's migrate (the new schema) under the old control-host
-#   3  this checkout's proxy, image and settings, under the old control-host
+#   3  this checkout's proxy, image and settings
 #   4  this checkout's control-host in every role, the old worker image
+#
+# 3 and 4 run in the order CHANGELOG.md's newest release tells an operator
+# (tests/compat/upgrade-order.ts), the proxy first where it tells none; each
+# stage writes the part it brought up to $COMPAT_OUT/applied, and the run
+# fails unless that is the told order.
 #
 # and with COMPAT_RESUME=1, the scene a release's restorableRuntimes rests on:
 #
@@ -13,10 +18,9 @@
 #   6  the new worker image for every launch, its runtime naming the old
 #      image's build as one it resumes: that session resumes on it
 #
-# The proxy goes before the control-host and never after it: the new API
-# grants no private upstream while a proxy that does not report its own
-# addresses is still running, so the two images are upgraded together or the
-# proxy first.
+# The new API grants no private upstream while a proxy that does not report
+# its own addresses is still running: with the control-host first, stage 4's
+# turns reach only what needs no such grant until stage 3.
 #
 # One compose project lives through all four, so the database, object
 # store, installation id and secrets stay, except the catalog MCP's.
@@ -309,6 +313,7 @@ built=()
   { tail -50 "$out/build.log" >&2; exit 1; }
 dc run --rm --no-deps migrate >"$out/migrate.log" 2>&1 ||
   { tail -50 "$out/migrate.log" >&2; exit 1; }
+echo migrate >>"$out/applied"
 # A release that still has the owner role reads the first owner as an admin
 # now and refuses its owner-only settings writes until stage 4 replaces it: a
 # connection's key, not a repository's, which it lets an admin write. A
@@ -327,19 +332,34 @@ answered="$(compat_owner_cookie | sed 's/^/cookie: /' |
   { echo "compat: the old release answered $answered, not $expected, to the first admin's settings write after the migrate" >&2; exit 1; }
 drive 2
 
-begin 3 "the proxy of ${new_egress_proxy:-this checkout}"
-# An upgrade applies the release's deployment config as a whole, so the proxy
-# takes this checkout's settings with its image.
-dc up -d --no-deps --wait "${proxies[@]}" >"$out/up-proxy.log" 2>&1 ||
-  { tail -50 "$out/up-proxy.log" >&2; exit 1; }
-drive 3
+upgrade_proxy() {
+  begin 3 "the proxy of ${new_egress_proxy:-this checkout}"
+  # An upgrade applies the release's deployment config as a whole, so the
+  # proxy takes this checkout's settings with its image.
+  dc up -d --no-deps --wait "${proxies[@]}" >"$out/up-proxy.log" 2>&1 ||
+    { tail -50 "$out/up-proxy.log" >&2; exit 1; }
+  echo egress-proxy >>"$out/applied"
+  drive 3
+}
 
-begin 4 "every control-host role of ${new_control_host:-this checkout}"
-dc up -d --no-deps --wait "${control_hosts[@]}" >"$out/up-new.log" 2>&1 ||
-  { tail -50 "$out/up-new.log" >&2; exit 1; }
-# The recreated api has a new ephemeral port.
-export E2E_API_URL="http://127.0.0.1:$(dc port api 3000 | sed 's/.*://')"
-drive 4
+upgrade_control_host() {
+  begin 4 "every control-host role of ${new_control_host:-this checkout}"
+  dc up -d --no-deps --wait "${control_hosts[@]}" >"$out/up-new.log" 2>&1 ||
+    { tail -50 "$out/up-new.log" >&2; exit 1; }
+  echo control-host >>"$out/applied"
+  # The recreated api has a new ephemeral port.
+  export E2E_API_URL="http://127.0.0.1:$(dc port api 3000 | sed 's/.*://')"
+  drive 4
+}
+
+# The proxy and the control-host go up in the order CHANGELOG.md tells an
+# operator; with none told, the proxy first.
+order="$(bun tests/compat/upgrade-order.ts CHANGELOG.md | grep -E '^(control-host|egress-proxy)$' | tr '\n' ' ')"
+echo "== upgrade order: ${order:-none, so the proxy first}" >&2
+case "$order" in
+  "control-host egress-proxy ") upgrade_control_host; upgrade_proxy ;;
+  *) upgrade_proxy; upgrade_control_host ;;
+esac
 
 if [ "${COMPAT_RESUME:-0}" = 1 ]; then
   begin 5 "a checkpoint that thinks and runs a tool, on the old worker"
@@ -382,8 +402,11 @@ if [ "${COMPAT_RESUME:-0}" = 1 ]; then
   docker compose -p "$project" "${files[@]}" -f "$out/overlay-resume.yml" --profile apps \
     up -d --no-deps --wait "${control_hosts[@]}" >"$out/up-resume.log" 2>&1 ||
     { tail -50 "$out/up-resume.log" >&2; exit 1; }
+  echo worker >>"$out/applied"
   export E2E_API_URL="http://127.0.0.1:$(dc port api 3000 | sed 's/.*://')"
   drive 6
 fi
 
+# What the run brought up, as it did, against what CHANGELOG.md tells.
+bun tests/compat/upgrade-order.ts check CHANGELOG.md "$out/applied" >&2
 echo "compat: passed in $((SECONDS - started))s" >&2
