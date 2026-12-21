@@ -1295,6 +1295,24 @@ describe("login, logout, me", () => {
     expect(after.status).toBe(401);
   });
 
+  test("an admin who is not the primary owner is told so, and has no audit read", async () => {
+    const h = harness();
+    await h.bootstrap();
+    const cookie = cookieOf(await h.login());
+    const workspace = h.identity.workspaces[0];
+    if (!workspace) throw new Error("bootstrap left no workspace");
+    workspace.primaryOwnerUserId = crypto.randomUUID();
+
+    const me = await h.app.request("/v1/auth/me", {
+      headers: { Cookie: cookie },
+    });
+    const body = authMeResponseSchema.parse(await me.json());
+    expect(body.principal.kind).toBe("user");
+    expect(body.user?.primary_owner).toBe(false);
+    expect(body.permissions).toContain("team.manage");
+    expect(body.permissions).not.toContain("session.audit_read");
+  });
+
   test("a session saves its user's language, which me then returns", async () => {
     const h = harness();
     await h.bootstrap();

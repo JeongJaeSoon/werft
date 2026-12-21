@@ -612,6 +612,9 @@ integration("invites and roles over HTTP on PostgreSQL", () => {
     // The first admin is the primary owner, who stays an admin.
     const kept = await demote();
     expect(kept.status).toBe(403);
+    const keptError = (await kept.json()).error;
+    expect(keptError.code).toBe("FORBIDDEN");
+    expect(keptError.message).toBe("The primary owner stays an active admin");
     expect(await receiptsOf("change_member_role")).toHaveLength(1);
     expect(await liveAdmins()).toBe(2);
 
@@ -624,7 +627,9 @@ integration("invites and roles over HTTP on PostgreSQL", () => {
     expect(self.status).toBe(403);
     expect((await self.json()).error.code).toBe("SELF_PROTECTED");
 
-    // A demoted admin loses the right at once, with their session intact.
+    // A demoted admin loses the right at once, with their session intact. The
+    // second admin is no longer the emergency admin, so the demotion goes through.
+    expect((await emergencyAdmin(ownerId)).status).toBe(200);
     const demoted = await send(
       "PATCH",
       `/v1/members/${memberId}`,
@@ -641,9 +646,6 @@ integration("invites and roles over HTTP on PostgreSQL", () => {
       as(ownerCookie),
     );
     expect(restored.status).toBe(200);
-    // Back as the tests below found it: the first admin is the one who cannot
-    // be turned off or demoted.
-    expect((await emergencyAdmin(ownerId)).status).toBe(200);
   });
 
   describe("races: an invite is spent once, a workspace keeps an admin", () => {

@@ -237,6 +237,17 @@ describe("invite service", () => {
     await expect(
       EVERY_ENTRY.changeMemberRole(
         service({
+          changeMemberRole: async () => ({ outcome: "primary_owner" }),
+        }),
+        admin,
+      ),
+    ).rejects.toMatchObject({
+      code: "FORBIDDEN",
+      message: "The primary owner stays an active admin",
+    });
+    await expect(
+      EVERY_ENTRY.changeMemberRole(
+        service({
           changeMemberRole: async () => ({ outcome: "actor_inactive" }),
         }),
         admin,

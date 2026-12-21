@@ -1,7 +1,10 @@
 -- Every workspace names one primary owner: a live admin, the only one who
 -- reads others' conversations for audit. The previous release reads none of
 -- this, so it runs on the migrated database; it cannot disable, demote or
--- suspend the primary owner.
+-- suspend the primary owner. Adding the foreign key and the triggers waits for
+-- locks on users, memberships and workspaces; past 30 s the wait ends and the
+-- migration is run again.
+SET lock_timeout = '30s';--> statement-breakpoint
 ALTER TABLE "workspaces" ADD COLUMN "primary_owner_user_id" uuid;--> statement-breakpoint
 ALTER TABLE "workspaces" ADD CONSTRAINT "workspaces_primary_owner_user_id_users_id_fk" FOREIGN KEY ("primary_owner_user_id") REFERENCES "public"."users"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 -- So a running replica cannot turn off the admin picked below before it commits.
@@ -92,4 +95,5 @@ $$;--> statement-breakpoint
 CREATE CONSTRAINT TRIGGER "workspaces_primary_owner_is_admin" AFTER INSERT OR UPDATE OF "primary_owner_user_id" ON "workspaces" DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN (NEW."primary_owner_user_id" IS NOT NULL) EXECUTE FUNCTION "primary_owner_stays_admin"();--> statement-breakpoint
 CREATE CONSTRAINT TRIGGER "memberships_keep_primary_owner_update" AFTER UPDATE OF "role", "disabled_at", "workspace_id", "user_id" ON "memberships" DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN (OLD."role" = 'admin' AND OLD."disabled_at" IS NULL) EXECUTE FUNCTION "primary_owner_stays_admin"();--> statement-breakpoint
 CREATE CONSTRAINT TRIGGER "memberships_keep_primary_owner_delete" AFTER DELETE ON "memberships" DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN (OLD."role" = 'admin' AND OLD."disabled_at" IS NULL) EXECUTE FUNCTION "primary_owner_stays_admin"();--> statement-breakpoint
-CREATE CONSTRAINT TRIGGER "users_keep_primary_owner" AFTER UPDATE OF "disabled_at" ON "users" DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN (OLD."disabled_at" IS NULL AND NEW."disabled_at" IS NOT NULL) EXECUTE FUNCTION "primary_owner_stays_admin"();
+CREATE CONSTRAINT TRIGGER "users_keep_primary_owner" AFTER UPDATE OF "disabled_at" ON "users" DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN (OLD."disabled_at" IS NULL AND NEW."disabled_at" IS NOT NULL) EXECUTE FUNCTION "primary_owner_stays_admin"();--> statement-breakpoint
+RESET lock_timeout;
