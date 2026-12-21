@@ -52,7 +52,7 @@ spec:
       image: docker.io/kata-check/dind-rootless-setuid:local
       imagePullPolicy: Never
       # The entrypoint also opens tcp://0.0.0.0:2375 when it gets no arguments.
-      args: ["dockerd", "--host=unix:///run/docker-sock/docker.sock"]
+      args: ["dockerd", "--host=unix:///run/docker-sock/docker.sock", "--data-root=/home/rootless/.local/share/docker/root"]
       env:
         - name: DOCKER_TLS_CERTDIR
           value: ""
