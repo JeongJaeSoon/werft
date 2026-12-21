@@ -23,6 +23,9 @@ export const agentRoutinesKo = {
   "agent.routines.open": "{name} 열기",
   "agent.routines.state.on": "켜짐",
   "agent.routines.state.paused": "멈춤",
+  "agent.routines.state.ended": "끝남",
+  "agent.routines.detail.ended":
+    "한 번짜리 실행은 끝났습니다. 다시 하려면 새로 만드세요.",
   "agent.routines.state.unknown": "알 수 없음",
   "agent.routines.paused.person": "사람이 멈췄습니다.",
   "agent.routines.paused.misses": "회차가 이어서 돌지 못해 스스로 멈췄습니다.",
@@ -173,6 +176,9 @@ export const agentRoutinesEn: Record<keyof typeof agentRoutinesKo, string> = {
   "agent.routines.open": "Open {name}",
   "agent.routines.state.on": "On",
   "agent.routines.state.paused": "Paused",
+  "agent.routines.state.ended": "Ended",
+  "agent.routines.detail.ended":
+    "This one-time run is over. To run it again, make a new one.",
   "agent.routines.state.unknown": "Unknown",
   "agent.routines.paused.person": "Paused by a person.",
   "agent.routines.paused.misses":
@@ -328,6 +334,9 @@ export const agentRoutinesJa: Record<keyof typeof agentRoutinesKo, string> = {
   "agent.routines.open": "{name} を開く",
   "agent.routines.state.on": "有効",
   "agent.routines.state.paused": "停止中",
+  "agent.routines.state.ended": "終了",
+  "agent.routines.detail.ended":
+    "1回だけの実行は終わりました。もう一度実行するには、新しく作成してください。",
   "agent.routines.state.unknown": "不明",
   "agent.routines.paused.person": "人が停止しました。",
   "agent.routines.paused.misses":

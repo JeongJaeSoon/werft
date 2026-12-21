@@ -101,7 +101,8 @@ export function slackRoutinePauser(deps: {
         return "run_over";
       }
       if (routine.state === "deleted") return "deleted";
-      if (routine.state === "paused") return "already_paused";
+      // An ended one opens no more runs either.
+      if (routine.state !== "on") return "already_paused";
       const botToken = await slackBotToken(
         deps.secrets(),
         pressed.workspaceId,

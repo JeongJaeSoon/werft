@@ -564,6 +564,13 @@ describe("routineNoticeText", () => {
       count: 0,
       mentionUserIds: [],
     },
+    skipped_once_maker_unseen: {
+      kind: "paused_itself",
+      name,
+      cause: "once_maker_unseen",
+      count: 0,
+      mentionUserIds: [],
+    },
     run_interrupted: { kind: "run_interrupted", name },
     run_token_max: { kind: "run_token_max", tokens: 2_000_000 },
     server_down: { kind: "server_down", name, count: 4 },
@@ -585,6 +592,8 @@ describe("routineNoticeText", () => {
           "'월요일 PR 정리' 정해진 시간 실행을 멈췄어요. 만든 스레드를 찾을 수 없어 회차가 3번 이어서 돌지 못했어요. 웹 콘솔에서 다시 켤 수 있어요.",
         paused_maker_unseen:
           "'월요일 PR 정리' 정해진 시간 실행을 멈췄어요. 만든 사람이 이 비공개 채널에 있는지 확인할 수 없었어요. 웹 콘솔에서 다시 켤 수 있어요.",
+        skipped_once_maker_unseen:
+          "'월요일 PR 정리' 정해진 시간 실행의 회차를 건너뛰었어요. 만든 사람이 이 비공개 채널에 있는지 확인할 수 없었어요. 한 번짜리 실행이라 다시 돌지 않아요.",
         run_interrupted:
           "'월요일 PR 정리' 정해진 시간 실행의 이번 회차가 중간에 끊겼어요. 끊긴 턴에서 [이어서 하기]를 누르거나 작업을 닫아 주세요. 그때까지 다음 회차는 건너뛰어요.",
         run_token_max:
@@ -608,6 +617,8 @@ describe("routineNoticeText", () => {
           "定期実行「월요일 PR 정리」を停止しました。作成したスレッドが見つからず、3回続けて実行できませんでした。Webコンソールで再開できます。",
         paused_maker_unseen:
           "定期実行「월요일 PR 정리」を停止しました。作成者がこの非公開チャンネルに参加していることを確認できませんでした。Webコンソールで再開できます。",
+        skipped_once_maker_unseen:
+          "定期実行「월요일 PR 정리」の実行をスキップしました。作成者がこの非公開チャンネルに参加していることを確認できませんでした。1回だけの実行なので、もう実行されません。",
         run_interrupted:
           "定期実行「월요일 PR 정리」の今回の実行が途中で途切れました。途切れたターンで［続きから進める］を押すか、作業を閉じてください。それまで次の実行はスキップします。",
         run_token_max:
@@ -631,6 +642,8 @@ describe("routineNoticeText", () => {
           "The scheduled run '월요일 PR 정리' is paused. The thread it was made in could not be found, so 3 runs in a row didn't go through. You can turn it back on in the web console.",
         paused_maker_unseen:
           "The scheduled run '월요일 PR 정리' is paused. Whoever made it could not be confirmed as a member of this private channel. You can turn it back on in the web console.",
+        skipped_once_maker_unseen:
+          "The scheduled run '월요일 PR 정리' was skipped. Whoever made it could not be confirmed as a member of this private channel. It was a one-time run, so it will not run again.",
         run_interrupted:
           "This run of the scheduled run '월요일 PR 정리' was cut off. Press [Continue] on the cut-off turn or close the task. Until then, the next runs are skipped.",
         run_token_max:
