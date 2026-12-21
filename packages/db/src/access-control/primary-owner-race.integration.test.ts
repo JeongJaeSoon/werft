@@ -125,7 +125,7 @@ integration("the primary owner under concurrent writes, on PostgreSQL", () => {
              AND m.role = 'admin' AND m.disabled_at IS NULL AND u.disabled_at IS NULL
          ) AS live,
          (SELECT count(*)::int FROM workspaces x
-           WHERE x.primary_owner_user_id IS NOT NULL AND NOT EXISTS (
+           WHERE x.id = w.id AND x.primary_owner_user_id IS NOT NULL AND NOT EXISTS (
              SELECT 1 FROM memberships m JOIN users u ON u.id = m.user_id
              WHERE m.workspace_id = x.id AND m.user_id = x.primary_owner_user_id
                AND m.role = 'admin' AND m.disabled_at IS NULL AND u.disabled_at IS NULL
