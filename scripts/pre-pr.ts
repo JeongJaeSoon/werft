@@ -5,19 +5,33 @@
 //   2. lint
 //   3. baseline ratchet, against the merge base with origin/main. It cannot see
 //      the pull request's labels, which only CI has.
-//   4. merge with origin/main, which fails on a conflict
+//   4. the integration job of each changed test file, from the `files` command
+//      of .github/scripts/integration-jobs.ts
+//   5. merge with origin/main, which fails on a conflict
 //
 // The full typecheck and the full test suite are left to CI. Commit your work
 // and run `git fetch origin main` first.
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import {
+  type IntegrationJob,
+  readJobs,
+} from "../.github/scripts/integration-jobs.ts";
 
 export type Run = (
   argv: string[],
   options?: { capture?: boolean; env?: Record<string, string> },
 ) => { exitCode: number; stdout: string };
 
+/**
+ * Runs the checks in order and returns the exit code for the process.
+ *
+ * @param run runs one command from the repository root
+ * @param jobs the integration jobs CI declares
+ */
 export function checkBeforePullRequest(
   run: Run,
+  jobs: IntegrationJob[],
   log: (line: string) => void = console.log,
 ): number {
   let step = "";
@@ -29,6 +43,33 @@ export function checkBeforePullRequest(
     const { exitCode, stdout } = run(argv, options);
     if (exitCode !== 0) throw new Error(`${argv.join(" ")}: exit ${exitCode}`);
     return stdout.trim();
+  };
+
+  // One line for each changed file that an integration job runs, shard by shard.
+  const listIntegrationJobs = (changed: Set<string>) => {
+    let found = false;
+    for (const { domain, shards } of jobs) {
+      for (let shard = 1; shard <= shards; shard++) {
+        const files = exec(
+          [
+            "bun",
+            ".github/scripts/integration-jobs.ts",
+            "files",
+            domain,
+            String(shard),
+          ],
+          { capture: true },
+        );
+        const name = shards === 1 ? domain : `${domain} ${shard}/${shards}`;
+        for (const line of files.split("\n")) {
+          const file = line.replace(/^\.\//, "");
+          if (!changed.has(file)) continue;
+          log(`${name}: ${file}`);
+          found = true;
+        }
+      }
+    }
+    if (!found) log("no changed test file runs in an integration job");
   };
 
   try {
@@ -45,6 +86,14 @@ export function checkBeforePullRequest(
     exec(["bun", ".github/scripts/baseline-ratchet.ts"], {
       env: { BASE_SHA: base },
     });
+
+    start("integration jobs");
+    const changed = new Set(
+      exec(["git", "diff", "--name-only", "origin/main...HEAD"], {
+        capture: true,
+      }).split("\n"),
+    );
+    listIntegrationJobs(changed);
 
     start("merge with origin/main");
     exec(["git", "merge-tree", "--write-tree", "HEAD", "origin/main"]);
@@ -70,4 +119,8 @@ const spawn: Run = (argv, { capture, env } = {}) => {
   };
 };
 
-if (import.meta.main) process.exit(checkBeforePullRequest(spawn));
+if (import.meta.main) {
+  const declaration = join(root, ".github/integration-domains.yml");
+  const jobs = readJobs(readFileSync(declaration, "utf8"));
+  process.exit(checkBeforePullRequest(spawn, jobs));
+}

@@ -17,12 +17,15 @@ function check(
     envs[command] = options?.env;
     return { exitCode: 0, stdout: "", ...replies[command] };
   };
-  const code = checkBeforePullRequest(run, (line) => lines.push(line));
+  const jobs = [{ domain: "db", shards: 2, paths: [], skips: [], weights: {} }];
+  const code = checkBeforePullRequest(run, jobs, (line) => lines.push(line));
   return { code, commands, envs, output: lines.join("\n") };
 }
 
 const MERGE_BASE = "git merge-base HEAD origin/main";
 const MERGE_TREE = "git merge-tree --write-tree HEAD origin/main";
+const DIFF = "git diff --name-only origin/main...HEAD";
+const FILES = "bun .github/scripts/integration-jobs.ts files db";
 
 describe("scripts/pre-pr.ts", () => {
   test("runs the checks in order", () => {
@@ -36,11 +39,27 @@ describe("scripts/pre-pr.ts", () => {
       "bun run lint",
       MERGE_BASE,
       "bun .github/scripts/baseline-ratchet.ts",
+      DIFF,
+      `${FILES} 1`,
+      `${FILES} 2`,
       MERGE_TREE,
     ]);
     expect(envs["bun .github/scripts/baseline-ratchet.ts"]).toEqual({
       BASE_SHA: BASE,
     });
+  });
+
+  test("names the job of each changed test file", () => {
+    const { output } = check({
+      [DIFF]: { stdout: "packages/db/src/new.integration.test.ts\n" },
+      [`${FILES} 1`]: { stdout: "./packages/db/src/old.test.ts\n" },
+      [`${FILES} 2`]: {
+        stdout: "./packages/db/src/new.integration.test.ts\n",
+      },
+    });
+
+    expect(output).toContain("db 2/2: packages/db/src/new.integration.test.ts");
+    expect(output).not.toContain("old.test.ts");
   });
 
   test("stops at the first failing check and names it", () => {
