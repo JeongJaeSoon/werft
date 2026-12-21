@@ -3445,6 +3445,13 @@
       "when": 1797874762505,
       "tag": "0666_routine_ended",
       "breakpoints": true
+    },
+    {
+      "idx": 667,
+      "version": "7",
+      "when": 1797876123579,
+      "tag": "0667_workspace_permissions",
+      "breakpoints": true
     }
   ]
 }
