@@ -375,6 +375,9 @@ describe("the workspace's reached addresses", () => {
       { last_at: "x" },
       { last_at: "x", key: "k" },
       { last_at: "2026-12-08 09:00:00+00" },
+      // ::timestamptz takes both, so only the decoder refuses them.
+      { last_at: "infinity", key: "k" },
+      { last_at: "2026-12-08T09:00:00Z", key: "k" },
     ]) {
       await expect(
         accesses.listWorkspaceEgressAccesses(admin(), {
