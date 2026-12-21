@@ -106,13 +106,14 @@ describe("rulesBody", () => {
     ).toEqual(NEW_ENTRY_RULES);
   });
 
-  test("전체 메서드에 경로가 없으면 칸을 하나도 싣지 않고, 경로가 있으면 경로만 싣는다", () => {
-    expect(rulesBody({ choice: "all", custom: [], patterns: " \n" })).toEqual(
-      {},
-    );
+  test("[보안] 전체 메서드는 일곱 메서드를 모두 싣는다: 메서드를 빼면 API가 읽기 전용으로 연다", () => {
+    const all = ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"];
+    expect(rulesBody({ choice: "all", custom: [], patterns: " \n" })).toEqual({
+      methods: all,
+    });
     expect(
       rulesBody({ choice: "all", custom: [], patterns: " ^/a \n\n^/b" }),
-    ).toEqual({ path_patterns: ["^/a", "^/b"] });
+    ).toEqual({ methods: all, path_patterns: ["^/a", "^/b"] });
   });
 
   test("사용자 지정은 고른 메서드를 API의 차례로 싣고, 하나도 고르지 않으면 null이다", () => {
@@ -356,7 +357,7 @@ describe("주소 더하기 창의 고급", () => {
     ]);
   });
 
-  test("전체 메서드에 경로가 없으면 메서드도 경로도 싣지 않고, 풀어 본다는 안내도 없다", async () => {
+  test("[보안] 전체 메서드에 경로가 없으면 일곱 메서드를 모두 싣고 경로는 싣지 않으며, 풀어 본다는 안내도 없다", async () => {
     const { api } = renderAt(PAGE, {
       ...routes([]),
       [`POST ${LIST}`]: () => json(201, destination({})),
@@ -367,7 +368,13 @@ describe("주소 더하기 창의 고급", () => {
     expect(within(dialog).queryByText(INSPECTED)).toBe(null);
     await user.click(within(dialog).getByRole("button", { name: "더하기" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBe(null));
-    expect(posts(api.calls)).toEqual([{ host: "git.example.com", port: 443 }]);
+    expect(posts(api.calls)).toEqual([
+      {
+        host: "git.example.com",
+        port: 443,
+        methods: ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+      },
+    ]);
   });
 
   test("읽기 전용 설명이 git clone·fetch가 POST를 쓴다고 알린다", async () => {

@@ -31,12 +31,18 @@ describe("the methods an allowed address is saved with", () => {
     expect([...ENTRY_METHODS]).toEqual(egressEntryMethodSchema.options);
   });
 
-  test("left out or null is every method, and no path pattern is every path", () => {
-    expect(egressEntryRulesOf({})).toEqual({ methods: null, pathPatterns: [] });
-    expect(egressEntryRulesOf({ methods: null, path_patterns: [] })).toEqual({
-      methods: null,
-      pathPatterns: [],
-    });
+  test("[보안] left out or null is read only, and no path pattern is every path", () => {
+    const readOnly = { methods: ["GET", "HEAD", "OPTIONS"], pathPatterns: [] };
+    expect(egressEntryRulesOf({})).toEqual(readOnly);
+    expect(egressEntryRulesOf({ methods: null, path_patterns: [] })).toEqual(
+      readOnly,
+    );
+  });
+
+  test("all seven named is every method, kept as null", () => {
+    expect(
+      egressEntryRulesOf({ methods: [...ENTRY_METHODS].reverse() }),
+    ).toEqual({ methods: null, pathPatterns: [] });
   });
 
   test("each method is kept once, in the kept order whatever order it came in", () => {
