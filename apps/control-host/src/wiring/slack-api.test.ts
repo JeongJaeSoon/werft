@@ -5,7 +5,7 @@ import type {
   SurfaceInboundEventInput,
   SurfaceInboundEventStore,
 } from "@werft-ai/platform";
-import { slackEventEnvelope } from "@werft-ai/testkit/fake-slack-api";
+import { slackEventEnvelope } from "@werft-ai/testkit/fakes/slack";
 import {
   inboxWithRequestTrace,
   type SlackServicesStageDeps,

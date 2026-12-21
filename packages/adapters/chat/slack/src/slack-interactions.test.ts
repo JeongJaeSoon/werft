@@ -1755,6 +1755,24 @@ describe("the [Pause] button on a routine run's first line", () => {
     },
   );
 
+  test.each([
+    ["paused", true],
+    ["already_paused", true],
+    ["deleted", false],
+    ["refused", false],
+    ["unavailable", false],
+  ] as const)(
+    "a press the pauser answers %s links the routine's page: %s",
+    async (result, linked) => {
+      routinePause = result;
+      const routineId = crypto.randomUUID();
+      await send(press("routine.pause", { t: routineId }));
+      const told = JSON.stringify(called("ephemeral")[0]?.args);
+      const page = `https://app.example/agents/${AGENT}/routines/${routineId}`;
+      expect(told.includes(page)).toBe(linked);
+    },
+  );
+
   test("a pauser that throws reads as cannot pause now, told to the presser", async () => {
     routinePause = new Error("store down");
     const outcome = await send(

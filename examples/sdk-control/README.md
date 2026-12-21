@@ -13,7 +13,7 @@
 
 | 환경 변수 | 기본값 |
 | --- | --- |
-| `WERFT_AGENT_ID` | 없음(필수). 세션을 만들 에이전트의 ID(`GET /v1/agents`의 `id`) |
+| `WERFT_AGENT_ID` | 없음(필수). 세션을 만들 에이전트의 ID(`GET /v1/usable-agents`의 `id`) |
 
 ```sh
 bun examples/sdk-control/src/control.ts

@@ -191,7 +191,6 @@ import {
   createWorkerGateway,
   createWorkspaceMcpService,
   derivedSecretKey,
-  messageOf,
   publicUpstreamJudge,
   registryCatalog,
   resolveAgentRelease,
@@ -302,7 +301,7 @@ import {
 } from "./conversation-runtime.ts";
 import { startConversationTurnNotifier } from "./conversation-turn-notifier.ts";
 import { apiDatabases } from "./databases.ts";
-import { carryAllowlist, skillGateHosts } from "./egress/egress-allowlist.ts";
+import { skillGateHosts } from "./egress/egress-allowlist.ts";
 import {
   createEgressAuthorizer,
   egressAuthorizerConfigFromEnv,
@@ -387,7 +386,6 @@ import { createProviderAdmin } from "./provider-admin.ts";
 import { createProviderLogin } from "./provider-login.ts";
 import { githubWebhookGateOf, slackEventsGateOf } from "./rate-limit.ts";
 import { createReadinessProbe } from "./readiness.ts";
-import { RequestTracing } from "./request-tracing.ts";
 import { registerAgentCallerLimitsRoutes } from "./routes/access-control/agent-caller-limits.ts";
 import { registerAgentIdentityRoutes } from "./routes/access-control/agent-identities.ts";
 import { registerAgentUsageRoutes } from "./routes/access-control/agent-usage.ts";
@@ -765,6 +763,7 @@ const {
   api: slackBotApi,
   join: slackJoin,
   welcome: slackWelcome,
+  startChannels: slackStartChannels,
   threads: slackThreads,
 } = wireSlackBot({
   ...outbound.slack,
@@ -773,6 +772,7 @@ const {
   bindings: surfaceBindingStore,
   agents: agentStore,
   outbox: createPostgresSlackOutboxStore(db),
+  members: slackChannelMembers,
   logger,
 });
 // Asked for every turn a session takes, from the web, a key or Slack, and
@@ -794,7 +794,6 @@ const agents = createAgentService({
   githubSettings: githubSettingsStore,
   repositoryCeiling: (id) => workspaceRepositoryCeiling(db, id),
   welcome: slackWelcome,
-  keys: createPostgresWorkspaceKeyStore(db),
   ...installedAgentDeps(process.env),
   releaseInstructions: wireReleaseInstructions({
     catalog,
@@ -823,6 +822,7 @@ const sessions = createSessionService({
   catalog,
   releases: { ...agents, ...newSessionGitHubReaders(db) },
   extensions: extensionDeps,
+  slackChannels: slackStartChannels,
   credentials: credentialBindings,
   callerLimits: createPostgresCallerLimitGate(db, logger),
   launchable: (spec) => launchableKind(spec.runtime.kind),
@@ -868,10 +868,7 @@ const { tokenRevoked: slackTokenRevoked, channelKinds: slackChannelKinds } =
     identities: slackIdentityStore,
     installs: slackInstallStore,
     bindings: surfaceBindingStore,
-    onTokenRevokedError: (error) =>
-      logger.warn("Slack token_revoked could not revoke the install", {
-        error: messageOf(error),
-      }),
+    logger,
   });
 const slackBindings = wireSlackBindings(db, logger, {
   authorization,
@@ -1435,10 +1432,6 @@ carryOperatorPrivateOnStart({
   },
   // The same for repositories' git hosts.
   repositories: createRepositoryNetworkCarry(db),
-});
-carryAllowlist(db, objectStoreUrl, connectionNetworkJudged, {
-  logger,
-  stop: carryStop.signal,
 });
 const agentAdmins = createAgentAdminService({
   authorization,
@@ -2058,12 +2051,12 @@ const workers = createWorkerGateway({
     checkpointWorkspaceLimitBytes: () =>
       installationConfig.get("checkpoint_workspace_limit_bytes"),
     ...installationConfig.turnSettings(executionSeats),
-    // How long a permission or question takes answers. The worker waits
-    // exactly this long once the request is registered.
+    // The worker waits this long for an answer to a registered request.
     pendingTtlMs: async () =>
       (await installationConfig.get("pending_request_ttl_sec")) * 1000,
     timedPark: installationConfig.timedPark,
     stopWaiting: shutdown.stopWaiting,
+    leaving: () => shutdown.leaving(),
   },
 });
 // Shared by every listener below, so the count is the process's.
@@ -2465,7 +2458,7 @@ const internalApp = createInternalApiApp({
   registerInternalRoutes: (router) =>
     registerInternalApiRoutes(router, {
       workers,
-      tracing: new RequestTracing(tracer),
+      ...listener,
       stop: shutdown.stopWaiting,
       ...runtimeRoutes,
     }),

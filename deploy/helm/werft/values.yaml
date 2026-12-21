@@ -190,13 +190,6 @@ config:
     # Sized with api.resources.limits.memory (2 x 2 x this + 512 MiB).
     gitMemoryMb: 1536
   egress:
-    # Read by the egress proxy no more: a worker reaches the worker gateway
-    # and what a workspace allows in the console. Handed one release more,
-    # allowlist to the migrate Job and privateAllowlist to the api, which
-    # carry what they name once into every workspace's allowed addresses
-    # (public and private ones); remove both once carried.
-    allowlist: ""
-    privateAllowlist: ""
     # Read by the egress proxy no more: the credential routes open what the
     # connection, repository and object store settings name. Handed one
     # release more to the api alone, which keeps a connection, repository
@@ -220,9 +213,9 @@ api:
   replicas: 2
   # workspaceEnforce is set in the console now (the setting above); a value
   # set here goes to the migrate Job only, to be named as ignored. Remove it.
-  # The api's preStop sleep (5s) plus SHUTDOWN_DRAIN_MS + SHUTDOWN_CLOSE_MS
-  # (35s + 5s) and 5s to spare.
-  terminationGracePeriodSeconds: 50
+  # The api's preStop sleep (5s) plus SHUTDOWN_FAREWELL_MS + SHUTDOWN_DRAIN_MS +
+  # SHUTDOWN_CLOSE_MS (3s + 35s + 5s) and 7s to spare.
+  terminationGracePeriodSeconds: 55
   # 2 bundle verifications x (git fetch + index-pack) x gitMemoryMb + 512 MiB.
   resources:
     requests: {cpu: 250m, memory: 512Mi}
@@ -380,10 +373,11 @@ egressProxy:
 # Off: nothing sends it a person's message yet, and an operator's
 # `conversation-turn` command in the api Pod is the one way a turn starts.
 # It is held as a worker Pod is (egress proxy only, no DNS, no provider key),
-# on the worker Pods' nodes (worker.nodeSelector, worker.tolerations), and
-# needs CONVERSATION_RUNTIME_TOKEN in the Secret. Its turns are queued in one
-# api process's memory, so with api.replicas above 1 an operator's turn is
-# refused from the api Pods the runtime is not asking.
+# on the worker Pods' nodes (worker.nodeSelector, worker.tolerations), under
+# the standard level's runtime (worker.runtimeClassName; never the highest
+# level's), and needs CONVERSATION_RUNTIME_TOKEN in the Secret. Its turns are
+# queued in one api process's memory, so with api.replicas above 1 an
+# operator's turn is refused from the api Pods the runtime is not asking.
 conversationRuntime:
   enabled: false
   # A stopped runtime lets its running turns end, each until its lease (150s)
@@ -552,8 +546,9 @@ worker:
   nodeSelector: {}
   tolerations: []
   # A RuntimeClass the cluster already has (gVisor's runsc, for one), named
-  # on the worker Pods of the standard level only; the chart does not create
-  # it. Empty or only spaces: the node's default runtime. Quote both names:
+  # on the worker Pods of the standard level and on the conversation runtime
+  # Pod; the chart does not create it. Empty or only spaces: the node's
+  # default runtime. Quote both names:
   # unquoted, YAML reads 0 and false as no name and 007 as the name "7".
   runtimeClassName: ""
   vm:

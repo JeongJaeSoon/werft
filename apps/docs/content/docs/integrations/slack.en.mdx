@@ -162,6 +162,8 @@ Platform notices and **Open in web** links follow the language selected in web c
 
 Sessions and turns created from Slack mentions, DMs, or thread replies store the source permalink (`slack_permalink`) from `chat.getPermalink`. The web session screen shows **View in Slack**, which opens only for users who have access to that message in Slack.
 
+API responses for sessions and turns started in a channel carry the channel name in `slack_channel`. A private channel's name is shown only to people confirmed as members of that channel. For everyone else, for API keys, and when this cannot be confirmed, `name` is `null` and `is_private` is `true`. For a DM, `slack_channel` is `null`.
+
 ## Next steps
 
 - [Use agents in Slack](/integrations/slack-use): Team guide for mentions, DMs, approvals, and stopping tasks

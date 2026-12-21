@@ -655,7 +655,7 @@ export function OperationsUsageScreen() {
   const table = (
     shownAnswer: Answer<UsageBreakdownResponse> | undefined,
     retry: () => unknown,
-    by: UsageBreakdownBy,
+    by: "model" | "agent",
     label: string,
     head: string,
   ) => (
