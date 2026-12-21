@@ -1,0 +1,108 @@
+{
+  "/v1/agents/00000000-0000-4000-8000-000200000001/slack/app": {
+    "status": 200,
+    "json": {
+      "slack_app": {
+        "id": "00000000-0000-4000-8000-000900000001",
+        "kind": "agent",
+        "agent_id": "00000000-0000-4000-8000-000200000001",
+        "state": "created",
+        "app_id": "A0DEMO",
+        "client_id": "100.200",
+        "redirect_url": "https://console.demo/agents/00000000-0000-4000-8000-000200000001/slack/callback",
+        "created_by_token_user": "U0DEMO",
+        "created_at": "2026-12-01T00:00:00.000Z",
+        "updated_at": "2026-12-01T00:00:00.000Z",
+        "secrets": {
+          "slack_signing_secret": {
+            "configured": true,
+            "last4": null,
+            "updated_at": null,
+            "updated_by": null
+          },
+          "slack_client_secret": {
+            "configured": true,
+            "last4": null,
+            "updated_at": null,
+            "updated_by": null
+          },
+          "slack_bot_token": {
+            "configured": true,
+            "last4": null,
+            "updated_at": null,
+            "updated_by": null
+          }
+        }
+      },
+      "event_url": "https://events.demo/v1/slack/events/00000000-0000-4000-8000-000200000001",
+      "events": { "state": "pending", "checked_at": null, "url": null },
+      "manifest_sync": null,
+      "reauthorization": null,
+      "warnings": [],
+      "config_token": "active"
+    }
+  },
+  "/v1/agents/00000000-0000-4000-8000-000200000001/identities": {
+    "status": 200,
+    "json": {
+      "items": [
+        {
+          "id": "00000000-0000-4000-8000-000900000002",
+          "agent_id": "00000000-0000-4000-8000-000200000001",
+          "provider": "slack_bot",
+          "app_id": "A0DEMO",
+          "team_id": "T0DEMO",
+          "bot_user_id": "U0DEMOBOT",
+          "credential_ref": "slack/bot",
+          "status": "active",
+          "revision": 0,
+          "created_by": null,
+          "created_at": "2026-12-01T00:00:00.000Z",
+          "revoked_at": null
+        }
+      ]
+    }
+  },
+  "/v1/agents/00000000-0000-4000-8000-000200000001/slack-bindings": {
+    "status": 200,
+    "json": { "items": [] }
+  },
+  "/v1/agents/00000000-0000-4000-8000-000200000001/slack-channels": {
+    "status": 200,
+    "json": { "items": [] }
+  },
+  "/v1/agents/00000000-0000-4000-8000-000200000001/slack/app/settings": {
+    "status": 200,
+    "json": { "mention_only": true }
+  },
+  "/v1/agents/00000000-0000-4000-8000-000200000001/slack/notice": {
+    "status": 200,
+    "json": { "rollout": "off", "can_approve": true }
+  },
+  "/v1/agents/00000000-0000-4000-8000-000200000001/slack/app/bots": {
+    "status": 200,
+    "json": { "items": [], "truncated": false }
+  },
+  "/v1/agents/00000000-0000-4000-8000-000200000001/slack/channels": {
+    "status": 200,
+    "json": {
+      "items": [],
+      "next_cursor": null,
+      "stale": false,
+      "truncated": false
+    }
+  },
+  "/v1/agents/00000000-0000-4000-8000-000200000001/slack/judgments": {
+    "status": 200,
+    "json": {
+      "window_days": 7,
+      "since": "2026-12-09T00:00:00.000Z",
+      "channels": [],
+      "recent": []
+    }
+  },
+  "/v1/agents/00000000-0000-4000-8000-000200000001/slack/instructions-head": {
+    "status": 200,
+    "json": { "state": "unread", "reason": "no_commit" }
+  }
+}

@@ -992,6 +992,7 @@ describe("web-e2e", () => {
     ["packages/ui/src/a.tsx", "true"],
     ["packages/react/src/components/a.tsx", "true"],
     ["tests/web-e2e/console.web.ts", "true"],
+    ["tests/web-snapshots/baseline/en-US/1440/home.png", "true"],
     [".github/workflows/ci.yml", "true"],
     ["apps/worker/src/a.ts", "false"],
     ["packages/db/src/a.ts", "false"],

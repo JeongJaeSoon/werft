@@ -143,7 +143,7 @@ is_web_path() {
   is_ci_core_path "$1" && return 0
   case "$1" in
     apps/web/* | packages/ui/* | packages/react/src/* | tests/web-e2e/* | \
-      scripts/verify/browser-path.mjs) return 0 ;;
+      tests/web-snapshots/* | scripts/verify/browser-path.mjs) return 0 ;;
     *) return 1 ;;
   esac
 }

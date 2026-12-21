@@ -26,11 +26,22 @@ export type Console = {
   close(): Promise<void>;
 };
 
-export async function startConsole(): Promise<Console> {
+export const DEMO_FIXTURES = fixtures as DemoFixtures;
+
+export async function startConsole(
+  options: {
+    readonly fixtures?: DemoFixtures;
+    /** Answers as at this time instead of now: a fixed day, fixed dates. */
+    readonly now?: () => number;
+  } = {},
+): Promise<Console> {
   if (!existsSync(join(DIST, "index.html"))) {
     throw new Error(`no build at ${DIST}: run bun run --cwd apps/web build`);
   }
-  const answer = createDemoFetch(fixtures as DemoFixtures);
+  const answer = createDemoFetch(
+    options.fixtures ?? DEMO_FIXTURES,
+    options.now ? { now: options.now } : {},
+  );
   const server = Bun.serve({
     port: 0,
     hostname: "127.0.0.1",
@@ -64,13 +75,22 @@ export async function startConsole(): Promise<Console> {
   };
 }
 
-/** A page of its own context, in English, 1440 wide, traced. */
-export async function openPage(console: Console): Promise<Page> {
+/** A page of its own context, in English and 1440 wide unless told, traced. */
+export async function openPage(
+  console: Console,
+  view: {
+    readonly locale?: string;
+    readonly width?: number;
+    readonly trace?: boolean;
+  } = {},
+): Promise<Page> {
   const context = await console.browser.newContext({
-    locale: "en-US",
-    viewport: { width: 1440, height: 900 },
+    locale: view.locale ?? "en-US",
+    viewport: { width: view.width ?? 1440, height: 900 },
   });
-  await context.tracing.start({ screenshots: true, snapshots: true });
+  if (view.trace !== false) {
+    await context.tracing.start({ screenshots: true, snapshots: true });
+  }
   return context.newPage();
 }
 

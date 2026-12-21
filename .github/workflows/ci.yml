@@ -12,7 +12,12 @@ on:
         type: choice
         required: false
         default: all
-        options: [all, check, integration, workspace-quota, e2e, conformance, quickstart, helm-chart, k8s-smoke, agent-sdk-compat, docs, ui-pack, sdk-pack-smoke, compose-scenes, web-e2e]
+        options: [all, check, integration, workspace-quota, e2e, conformance, quickstart, helm-chart, k8s-smoke, agent-sdk-compat, docs, ui-pack, sdk-pack-smoke, compose-scenes, web-e2e, web-snapshots]
+      update_snapshots:
+        description: 'web-snapshots: upload the taken images as the web-snapshots-baseline artifact instead of comparing (a person commits them)'
+        type: boolean
+        required: false
+        default: false
       allow_parallel:
         description: 'Allow independent parallel manual runs for deliberate flake testing (uses extra minutes)'
         type: boolean
@@ -696,7 +701,7 @@ jobs:
   # Heavy jobs stay cancellable; this required gate rejects missing or cancelled results.
   # The scenario and the guides reach it as the verdicts of their own gates.
   integration:
-    needs: [changes, integration-domain, e2e-gate, conformance, quickstart-gate, k8s-smoke, sdk-pack-smoke, ui-pack, compose-scenes, web-e2e]
+    needs: [changes, integration-domain, e2e-gate, conformance, quickstart-gate, k8s-smoke, sdk-pack-smoke, ui-pack, compose-scenes, web-e2e, web-snapshots]
     if: >-
       always()
       && contains(fromJSON('["all","integration"]'), github.event.inputs.only || 'all')
@@ -771,7 +776,8 @@ jobs:
                 "sdk-pack-smoke": ($plan.sdk_pack == "true"),
                 "ui-pack": ($plan.ui_pack == "true"),
                 "compose-scenes": ($plan.compose_scenes == "true"),
-                "web-e2e": ($plan.web_e2e == "true")
+                "web-e2e": ($plan.web_e2e == "true"),
+                "web-snapshots": ($plan.web_e2e == "true")
               } as $expected
             | (["all", "integration"] | index($only) != null)
               and (["k8s", "sdk_pack", "ui_pack", "compose_scenes", "web_e2e"] | all(.[]; $plan[.] == "true" or $plan[.] == "false"))
@@ -1526,6 +1532,60 @@ jobs:
         with:
           name: web-e2e-traces
           path: ${{ runner.temp }}/web-e2e
+          if-no-files-found: ignore
+          retention-days: 14
+
+  # The demo console's main screens at 1440, 2560 and 390 wide in Korean,
+  # English and Japanese against tests/web-snapshots/baseline, with no
+  # sideways scroll, one breadcrumb x across settings and the Slack tab of an
+  # agent with no home channel. The same paths as web-e2e. A dispatch with
+  # update_snapshots uploads the taken images for a person to commit.
+  web-snapshots:
+    needs: [changes, main-push-delay]
+    if: >-
+      needs.changes.outputs.web_e2e == 'true'
+      && contains(fromJSON('["all","web-snapshots"]'), github.event.inputs.only || 'all')
+      && !cancelled()
+      && contains(fromJSON('["success","skipped"]'), needs.main-push-delay.result)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      CHROME_SHELL_VERSION: 156.0.8078.4
+      CHROME_SHELL_SHA256: c3e50596aef52c58f8fda3c6b3411c33d34c88b177b3ed1c2243359fd3b8ba20
+      WEB_SNAPSHOTS_UPDATE: ${{ github.event.inputs.update_snapshots == 'true' && '1' || '' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/bun-setup
+      - run: scripts/bun-install.sh --frozen-lockfile
+      - name: Headless browser
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -fsSLo shell.zip "https://cdn.playwright.dev/builds/cft/${CHROME_SHELL_VERSION}/linux64/chrome-headless-shell-linux64.zip"
+          echo "${CHROME_SHELL_SHA256}  shell.zip" | sha256sum -c -
+          unzip -q shell.zip
+          echo "WEB_E2E_BROWSER=$RUNNER_TEMP/chrome-headless-shell-linux64/chrome-headless-shell" >>"$GITHUB_ENV"
+      - name: Build the console
+        run: bun run --cwd apps/web build
+      - name: Screens against the baseline
+        env:
+          WEB_SNAPSHOTS_OUT: ${{ runner.temp }}/web-snapshots
+        run: |
+          mkdir -p "$WEB_SNAPSHOTS_OUT"
+          bun test ./tests/web-snapshots/snapshots.web.ts --timeout 300000
+      - if: env.WEB_SNAPSHOTS_UPDATE == '1'
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: web-snapshots-baseline
+          path: ${{ runner.temp }}/web-snapshots/baseline
+          if-no-files-found: error
+          retention-days: 14
+      - if: failure()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: web-snapshots-diff
+          path: |
+            ${{ runner.temp }}/web-snapshots/actual
+            ${{ runner.temp }}/web-snapshots/diff
           if-no-files-found: ignore
           retention-days: 14
 
