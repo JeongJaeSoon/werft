@@ -144,6 +144,7 @@ describe("newList", () => {
       "packages/platform/src/extensions/builtin/parts/docs.test.ts",
       "packages/react/src/boundary.test.ts",
       "packages/ui/src/package.test.ts",
+      "tests/agent-cleanup.test.ts",
       "tests/ci-images.test.ts",
       "tests/ci-static-checks.test.ts",
       "tests/e2e/real-model.test.ts",

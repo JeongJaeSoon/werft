@@ -1,5 +1,5 @@
-import { describe, expect, test } from "bun:test";
-import { Api, e2eStack } from "../e2e/client.ts";
+import { afterAll, describe, expect, test } from "bun:test";
+import { Api, deleteMadeAgents, e2eStack } from "../e2e/client.ts";
 import { modelCallSeen, scriptId } from "./engine.ts";
 import { engineFromEnv } from "./engines.ts";
 
@@ -13,6 +13,7 @@ const api = new Api(
   await e2eStack({ needsMessages: false, connectionId: engine.connectionId }),
 );
 const TIMEOUT = 600_000;
+afterAll(deleteMadeAgents);
 
 /** An event id is `ev_` and the stored row's id in base 36. */
 function position(id: string | undefined): number {
