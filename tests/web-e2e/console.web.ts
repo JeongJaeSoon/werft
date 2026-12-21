@@ -4,6 +4,7 @@ import fixtures from "../../apps/web/src/demo/fixtures.json" with {
   type: "json",
 };
 import { commonEn } from "../../apps/web/src/i18n/common.ts";
+import { errorsEn } from "../../apps/web/src/i18n/errors.ts";
 import { membersEn } from "../../apps/web/src/i18n/members.ts";
 import { ERROR_GUIDANCE_BY_LOCALE } from "../../packages/react/src/components/feedback/error-guidance.ts";
 import {
@@ -146,17 +147,17 @@ scene(
   "a dropped connection offers a retry, and the retry succeeds",
   async (open) => {
     const page = await open();
-    let dropped = 0;
-    await page.route("**/v1/members", (route) => {
-      if (dropped > 0) return route.fallback();
-      dropped += 1;
-      return route.abort("connectionreset");
-    });
+    // Dropped until the screen offers its retry: the client may try a read
+    // again on its own first.
+    let dropping = true;
+    await page.route("**/v1/members", (route) =>
+      dropping ? route.abort("connectionreset") : route.fallback(),
+    );
     await page.goto(`${site.url}/members`);
-    const retry = page.getByRole("button", { name: commonEn["common.retry"] });
-    await retry.click();
+    await page.getByText(errorsEn["error.NETWORK_ERROR"]).waitFor();
+    dropping = false;
+    await page.getByRole("button", { name: commonEn["common.retry"] }).click();
     await page.getByText(doHyun.display_name).first().waitFor();
-    expect(dropped).toBe(1);
   },
 );
 
