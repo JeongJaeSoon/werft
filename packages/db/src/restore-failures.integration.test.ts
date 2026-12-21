@@ -32,7 +32,6 @@ import {
   deliverTurn,
   finalizeTurn,
   testWorkerGateway,
-  type TestWorker as Worker,
   workerOf,
 } from "./testing/gateway.ts";
 import {
@@ -135,10 +134,6 @@ integration("startup failures before ready on PostgreSQL", () => {
 
   const sessionRow = (id: string) => readSession(db, id);
 
-  // Turn 1 ends completed, with checkpoint 0.
-  const finishFirstTurn = async (worker: Worker) =>
-    finalizeTurn(gateway, worker, await deliverTurn(gateway, worker), 0);
-
   async function queuedTurns(sessionId: string) {
     return (
       await db
@@ -199,7 +194,7 @@ integration("startup failures before ready on PostgreSQL", () => {
   async function checkpointedSession(name: string): Promise<Session> {
     const session = await newSession(name);
     const { worker } = await claimReserved(session);
-    await finishFirstTurn(worker);
+    await finalizeTurn(gateway, worker, await deliverTurn(gateway, worker), 0);
     await gateway.release(worker.principal, {
       ...worker.scope,
       reason: "idle",
