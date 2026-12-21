@@ -112,6 +112,31 @@ export async function causeOfTurn(
 }
 
 /**
+ * Whether the input that caused a turn is a run of one of the agent's
+ * look-around routines: such a turn only reads. A person's word in the same
+ * session is that person's, and reads and writes as their own.
+ */
+export async function causeIsLookAround(
+  db: Database,
+  cause: TurnCause | null,
+  agentId: string,
+): Promise<boolean> {
+  if (cause?.kind !== "routine" || cause.id === null) return false;
+  const [routine] = await db
+    .select({ id: routines.id })
+    .from(routines)
+    .where(
+      and(
+        sql`${routines.id}::text = ${cause.id}`,
+        eq(routines.agentId, agentId),
+        eq(routines.kind, "look_around"),
+      ),
+    )
+    .limit(1);
+  return routine !== undefined;
+}
+
+/**
  * In SQL: whether the turn at `sequence` of the session is, or carries on,
  * work of one of the agent's routines. The answer `causeOfTurn` gives: a
  * follow-up's root, else the last input at or before the turn that was not

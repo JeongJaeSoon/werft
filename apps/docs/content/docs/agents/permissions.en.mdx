@@ -270,6 +270,8 @@ When a server the workspace registered rejects the connected credential with a 4
 
 For calls and refusals made as a routine's work (a scheduled run), the `call_mcp` receipt names the routine's installation as the actor and carries `routine_id` and `routine_run_id`. The same holds for a turn the agent continues on its own after a routine's turn. A routine's turn in a thread a person started is not recorded under that person. When a person speaks in a turn that is not a routine's work, the receipt names that person, even if someone else started the session, and so do the turns the agent continues afterwards. A turn an API key or a Slack bot sends after a run keeps the session's opener as the actor and carries both ids. Only the record changes: the server is still called with the shared connection's credentials, as above.
 
+A run of a look-around routine (`kind: "look_around"`) only reads. In the run's turn, and in the turns the agent continues on its own after it, only tools the server marks `readOnlyHint: true` can be called; a write tool an admin allowed is refused too (the receipt says `blocked_by: "look_around"`). The built-in `github` server refuses push requests and pull request, workflow and review writes as `forbidden` (`details.reason_code: "look_around_reads_only"`), and its read tools work as usual. A turn a person sends in the same session follows that person's permissions.
+
 ### Slack card asking which account to try again with
 
 This version does not send this card yet. Sending the card and retrying with the chosen value will be added in a later PR.

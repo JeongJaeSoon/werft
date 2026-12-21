@@ -196,6 +196,8 @@ export type ToolCall = {
     enabled: boolean;
     /** The workspace ceiling now; absent when it was not read. */
     ceiling?: GitHubCeiling;
+    /** A look-around run's turn: only tools that read are served. */
+    readsOnly: boolean;
   };
 };
 
@@ -252,6 +254,19 @@ export function createToolDispatcher(deps: {
       return toolAnswer(
         refused(
           refusalOf(tool, "feature_off", switchOffDetails(switched, "ceiling")),
+        ),
+      );
+    }
+    // A push writes later, from the checkpoint; the rest write within the call.
+    if (
+      state.readsOnly &&
+      (GITHUB_MCP_TOOL_WRITES_AT_ONCE[tool] || tool === "request_push")
+    ) {
+      return toolAnswer(
+        refused(
+          refusalOf(tool, "forbidden", {
+            reason_code: "look_around_reads_only",
+          }),
         ),
       );
     }

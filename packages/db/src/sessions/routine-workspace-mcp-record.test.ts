@@ -181,6 +181,59 @@ const asPerson = (id: string) => ({
 
 const agentTurn = () => ({ kind: "agent", id: world.agentId });
 
+describe("a look-around run's turn", () => {
+  test("may call only the tools the server marked read-only, whatever an admin allowed; a person's turn after it may call the rest", async () => {
+    const listedAt = new Date();
+    await db
+      .update(workspaceMcpServers)
+      .set({
+        tools: [
+          { name: "create", description: null },
+          { name: "list", description: null },
+        ],
+        toolsReadOnly: ["list"],
+        toolsReadAt: listedAt,
+        toolsHintsReadAt: listedAt,
+        toolChoices: { create: "allow" },
+      })
+      .where(eq(workspaceMcpServers.id, serverId));
+    await db
+      .update(sessions)
+      .set({
+        workspaceMcpStart: {
+          servers: [
+            {
+              id: serverId,
+              name: "tracker",
+              url: "https://tracker.example.com/mcp",
+              tools: ["mcp__tracker__create", "mcp__tracker__list"],
+            },
+          ],
+        },
+      })
+      .where(eq(sessions.id, world.sessionId));
+    const lookAround = await createPostgresRoutineStore(db).create(
+      routineInput(world, {
+        kind: "look_around",
+        sources: [{ id: crypto.randomUUID(), kind: "past_tasks" }],
+      }),
+    );
+
+    await runs(1, { kind: "routine", id: lookAround.id });
+    expect(await state()).toMatchObject({
+      tools: ["mcp__tracker__list"],
+      toolBlocks: { mcp__tracker__create: "look_around" },
+    });
+    await runs(2, agentTurn());
+    expect((await state()).tools).toEqual(["mcp__tracker__list"]);
+    await runs(3, { kind: "user", id: await person() });
+    expect(await state()).toMatchObject({
+      tools: ["mcp__tracker__create", "mcp__tracker__list"],
+      toolBlocks: {},
+    });
+  });
+});
+
 describe("whom a workspace MCP call is recorded as", () => {
   test("in a person's thread, a routine's turn and then the person's, each with the agent's own turn after it", async () => {
     const { routine, runId } = await routineRun();

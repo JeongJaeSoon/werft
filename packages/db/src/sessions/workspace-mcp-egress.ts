@@ -13,6 +13,7 @@ import {
   deniedMcpTools,
   type McpCallRefusalRecord,
   type McpRefusalCap,
+  mcpToolKind,
   type SessionWorkspaceMcp,
   WORKSPACE_MCP_WORKSPACE_REF as SUBJECT,
   visibleMcpTools,
@@ -22,6 +23,7 @@ import {
   type WorkspaceMcpRefusalRecord,
   type WorkspaceMcpServerRefusalRecord,
   type WorkspaceMcpSessionState,
+  type WorkspaceMcpToolBlocker,
 } from "@werft-ai/platform";
 import { and, eq, inArray } from "drizzle-orm";
 import { releaseMcpOf } from "../agents/index.ts";
@@ -30,7 +32,12 @@ import {
   toolRulesOf,
   workspaceMcpTurnedOff,
 } from "../extensions/index.ts";
-import { actorOf, causeOfTurn, routineOfTurn } from "../github/index.ts";
+import {
+  actorOf,
+  causeIsLookAround,
+  causeOfTurn,
+  routineOfTurn,
+} from "../github/index.ts";
 import type { Database } from "../queries.ts";
 import {
   sessions,
@@ -369,22 +376,6 @@ export function createPostgresWorkspaceMcpEgressStore(
         (row?.tools ?? []).map((tool) => `mcp__${started.name}__${tool.name}`),
       );
       const kept = started.tools.filter((tool) => stored.has(tool));
-      // The rules as they are now, not as the session started: a tool
-      // blocked since is refused, whatever the snapshot listed.
-      const blocked =
-        row === undefined
-          ? new Map()
-          : blockedWorkspaceMcpTools(
-              started.name,
-              kept,
-              toolRulesOf(row),
-              (
-                await agentBlockedToolsOf(db, release.agentId, [started.id])
-              ).get(started.id) ?? [],
-            );
-      const tools = visibleMcpTools(started.name, kept, release.deny, [
-        ...blocked.keys(),
-      ]);
       // The running turn is read once: the actor and the routine are those of
       // the turn the record names.
       const { turnId, requesterSlackKind } = await runningTurnOf(db, input);
@@ -395,6 +386,38 @@ export function createPostgresWorkspaceMcpEgressStore(
               sessionId: input.sessionId,
               turn: { sequence: Number(turnId) },
             });
+      // The rules as they are now, not as the session started: a tool
+      // blocked since is refused, whatever the snapshot listed.
+      const blocked: Map<string, WorkspaceMcpToolBlocker> =
+        row === undefined
+          ? new Map()
+          : blockedWorkspaceMcpTools(
+              started.name,
+              kept,
+              toolRulesOf(row),
+              (
+                await agentBlockedToolsOf(db, release.agentId, [started.id])
+              ).get(started.id) ?? [],
+            );
+      // A look-around run reads only, whatever an admin allowed: a tool the
+      // server did not mark read-only is refused in its turn.
+      if (
+        row !== undefined &&
+        (await causeIsLookAround(db, cause, release.agentId))
+      ) {
+        const prefix = `mcp__${started.name}__`;
+        for (const tool of kept) {
+          if (
+            !blocked.has(tool) &&
+            mcpToolKind(toolRulesOf(row), tool.slice(prefix.length)) === "write"
+          ) {
+            blocked.set(tool, "look_around");
+          }
+        }
+      }
+      const tools = visibleMcpTools(started.name, kept, release.deny, [
+        ...blocked.keys(),
+      ]);
       const routine = await routineOfTurn(db, {
         sessionId: input.sessionId,
         agentId: release.agentId,

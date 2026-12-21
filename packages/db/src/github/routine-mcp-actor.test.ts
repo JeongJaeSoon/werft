@@ -751,6 +751,63 @@ describe("who a session's GitHub MCP calls act as", () => {
   });
 });
 
+describe("which turn of a session reads only", () => {
+  const readsOnlyAt = async (attemptId: string) =>
+    (
+      await createPostgresGitHubMcpStore(db).sessionState(
+        world.sessionId,
+        attemptId,
+      )
+    )?.readsOnly;
+
+  test("a look-around run's turn and the agent's own after it; not a task routine's, a person's, or between turns", async () => {
+    const store = createPostgresRoutineStore(db);
+    const lookAround = await store.create(
+      routineInput(world, {
+        kind: "look_around",
+        sources: [{ id: crypto.randomUUID(), kind: "past_tasks" }],
+      }),
+    );
+    const { routine: task } = await routineRun();
+    await secondTurn();
+    const attemptId = crypto.randomUUID();
+    expect(await readsOnlyAt(attemptId)).toBe(false);
+    const ends = (sequence: number) =>
+      db
+        .update(turns)
+        .set({ status: "completed" })
+        .where(
+          and(
+            eq(turns.sessionId, world.sessionId),
+            eq(turns.sequence, sequence),
+          ),
+        );
+    await runningTurn(attemptId, { kind: "routine", id: lookAround.id });
+    expect(await readsOnlyAt(attemptId)).toBe(true);
+    await ends(1);
+    await runningTurn(attemptId, { kind: "agent", id: world.agentId }, 2);
+    expect(await readsOnlyAt(attemptId)).toBe(true);
+    await ends(2);
+    await runningTurn(attemptId, { kind: "routine", id: task.id });
+    expect(await readsOnlyAt(attemptId)).toBe(false);
+    await runningTurn(attemptId, { kind: "user", id: await person() });
+    expect(await readsOnlyAt(attemptId)).toBe(false);
+  });
+
+  test("another agent's look-around routine makes no turn of this agent read only", async () => {
+    const other = await createPostgresRoutineStore(db).create(
+      routineInput(world, {
+        agentId: await otherAgent(),
+        kind: "look_around",
+        sources: [{ id: crypto.randomUUID(), kind: "past_tasks" }],
+      }),
+    );
+    const attemptId = crypto.randomUUID();
+    await runningTurn(attemptId, { kind: "routine", id: other.id });
+    expect(await readsOnlyAt(attemptId)).toBe(false);
+  });
+});
+
 describe("which routine an agent's own turn names", () => {
   test("its own routine's run, not a later run of another agent's routine", async () => {
     const own = await routineRun(1);

@@ -435,6 +435,7 @@ function harness(state: Partial<GitHubMcpSessionState> = {}) {
           github: github(),
           enabled: true,
           actor: creator,
+          readsOnly: false,
           ...state,
         };
       },
@@ -1413,6 +1414,7 @@ describe("tools/call", () => {
           github: github(),
           enabled: true,
           actor: creator,
+          readsOnly: false,
         }),
         runningTurn: async () => 7,
         recordToolCall: async () => ({
@@ -1501,6 +1503,7 @@ describe("tools/call", () => {
           github: github(),
           enabled: true,
           actor: creator,
+          readsOnly: false,
         }),
         runningTurn: async () => 7,
         recordToolCall: async () => ({
@@ -2217,6 +2220,36 @@ describe("a session a routine opened", () => {
       details: { reason_code: "actions_off" },
     });
     expect(h.dispatches).toEqual([]);
+  });
+
+  test("a look-around run's turn is refused every write, a push included, and still reads", async () => {
+    const h = harness({
+      actor: routineActor,
+      github: github({ actions: true, workflows: true }),
+      readsOnly: true,
+    });
+    h.control.runStatus = "completed";
+    const PUSH = "55555555-5555-4555-8555-555555555555";
+    const writes = [
+      await h.call("request_push", {}),
+      await h.call("open_pull_request", { push_request_id: PUSH }),
+      await h.call("close_pull_request", { push_request_id: PUSH }),
+      await h.call("dispatch_workflow", { workflow: "ci.yml", ref: "main" }),
+    ].map(payload);
+    for (const answer of writes) {
+      expect(answer.body.refusal).toMatchObject({
+        code: "forbidden",
+        details: { reason_code: "look_around_reads_only" },
+      });
+    }
+    expect(h.pushes).toEqual([]);
+    expect(h.control.intents).toHaveLength(0);
+    expect(h.opened).toEqual([]);
+    expect(h.states).toEqual([]);
+    expect(h.dispatches).toEqual([]);
+    expect(
+      payload(await h.call("get_workflow_run", { run_id: 7 })).body,
+    ).toMatchObject({ ok: true, result: { id: 7, final: true } });
   });
 });
 
