@@ -10,6 +10,8 @@ export {
 } from "./github-settings.ts";
 export { actorOf, sessionGitHubMcpOf } from "./mcp-egress.ts";
 export {
+  attemptReadsOnly,
+  causeIsLookAround,
   causeOfTurn,
   routineOfTurn,
   turnCarriesRoutine,

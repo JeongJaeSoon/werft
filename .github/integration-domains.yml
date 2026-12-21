@@ -436,6 +436,7 @@ domains:
       - tests/ci-static-checks.test.ts
       - tests/e2e/real-model.test.ts
       - tests/e2e/shared-network.test.ts
+      - tests/kata-docker-check.test.ts
       - tests/local-sh.test.ts
       - tests/seat-load.test.ts
       - tests/select-observe.test.ts
@@ -489,6 +490,7 @@ domains:
       - tests/ci-issue-scripts.
       - tests/integration-jobs.
       - tests/seat-load.
+      - tests/kata-docker-check.
       - tests/kind-smoke.
       - tests/kind-measure.
       - tests/local-sh.
