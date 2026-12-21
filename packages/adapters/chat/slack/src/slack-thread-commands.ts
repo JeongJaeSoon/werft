@@ -181,8 +181,9 @@ export type MentionContinueDeps = {
 };
 
 /**
- * A post with no text to send. `route`, false where the post is no person's
- * mention, names the thread's work; a cut-off turn of it is gone on from.
+ * A post no turn can be made of. `route`, false where the post is no person's
+ * mention, names the thread's work; a cut-off turn of it is gone on from only
+ * for an empty `message`: one too long to send is not a bare mention.
  */
 export async function continueOnMention(
   deps: MentionContinueDeps,
@@ -195,10 +196,14 @@ export async function continueOnMention(
     botToken: string;
     ids: Record<string, unknown>;
     notice: (reason: string, text: SlackNotice) => Promise<unknown>;
+    message: string;
   },
 ): Promise<void> {
   const went =
-    route && route.link !== null && route.sessionId !== null
+    asked.message === "" &&
+    route &&
+    route.link !== null &&
+    route.sessionId !== null
       ? await continueCutTurn(deps, {
           caller: slackCallerOf(asked.decision, asked.requestId),
           linkId: route.link.id,

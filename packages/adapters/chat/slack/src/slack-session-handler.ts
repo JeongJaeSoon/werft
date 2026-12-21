@@ -2631,7 +2631,7 @@ export function createSlackSessionHandler(
           ? unescapeSlackText(withoutBotMention(event.text, agent.botUserId))
           : withoutBotMention(editedText, agent.botUserId);
     if (!messageTextSchema.safeParse(message).success) {
-      const on = { ...asked, botToken, notice, decision, requestId };
+      const on = { ...asked, botToken, notice, decision, requestId, message };
       await continueOnMention(deps, mentioned && !fromBot && route, on);
       return;
     }
