@@ -3274,25 +3274,42 @@ describe("session detail", () => {
     ).toHaveLength(1);
   });
 
-  test("in en the tool call line counts the calls after its words", async () => {
-    renderAt(`/sessions/${SESSION_ID}`, detailRoutes, "en");
-    await waitFor(() => expect(stream.requests).toHaveLength(1));
-    await act(async () => stream.open());
-    act(() =>
-      stream.emit("ev_call", "tool_use", {
-        type: "assistant",
-        tool_call: { id: "tu_1", name: "Bash", input: {} },
-      }),
-    );
-    expect(await screen.findByText("Tool calls 1")).toBeTruthy();
-    act(() =>
-      stream.emit("ev_call_2", "tool_use", {
-        type: "assistant",
-        tool_call: { id: "tu_2", name: "Read", input: {} },
-      }),
-    );
-    expect(await screen.findByText("Tool calls 2")).toBeTruthy();
-  });
+  test.each([
+    ["ko", "이 세션에 메시지", "도구 호출 1", "도구 호출 2"],
+    ["en", "Message this session", "Tool calls 1", "Tool calls 2"],
+    [
+      "ja",
+      "このセッションにメッセージ",
+      "ツール呼び出し 1",
+      "ツール呼び出し 2",
+    ],
+  ] as const)(
+    "%s: the composer names the session and the tool call line ends with its count",
+    async (locale, placeholder, one, two) => {
+      renderAt(`/sessions/${SESSION_ID}`, detailRoutes, locale);
+      await waitFor(() => expect(stream.requests).toHaveLength(1));
+      await act(async () => stream.open());
+      act(() =>
+        stream.emit("ev_call", "tool_use", {
+          type: "assistant",
+          tool_call: { id: "tu_1", name: "Bash", input: {} },
+        }),
+      );
+      expect(await screen.findByText(one)).toBeTruthy();
+      expect(
+        document
+          .querySelector("[data-slot=composer] textarea")
+          ?.getAttribute("placeholder"),
+      ).toBe(placeholder);
+      act(() =>
+        stream.emit("ev_call_2", "tool_use", {
+          type: "assistant",
+          tool_call: { id: "tu_2", name: "Read", input: {} },
+        }),
+      );
+      expect(await screen.findByText(two)).toBeTruthy();
+    },
+  );
 
   test("each instruction is the person's message on the right, read again as turns start", async () => {
     const turn = (
@@ -5662,9 +5679,7 @@ describe("session runtime", () => {
         return new Promise<Response>(() => {});
       },
     });
-    const field = await screen.findByRole("textbox", { name: "다음 지시" });
-    expect(field.getAttribute("placeholder")).toBe("이 세션에 메시지");
-    await user.click(field);
+    await user.click(await screen.findByRole("textbox", { name: "다음 지시" }));
     await user.keyboard("next step");
     await user.click(screen.getByRole("button", { name: "보내기" }));
     await waitFor(() => expect(posts).toBe(1));

@@ -133,12 +133,69 @@ describe("세션 화면: 갈라진 세션", () => {
       ["결제 웹훅 조사", `/sessions/${SOURCE_ID}`],
       ["v2 브랜치에도 고치기", `/sessions/${FORK_ID}`],
     ]);
+    // The words and the name they hold stand in one element of their own, so
+    // the line's flex puts no gap between them.
     expect(
-      links.filter((link) => link.classList.contains("underline")),
-    ).toEqual([]);
+      links
+        .slice(1)
+        .map((link) => [
+          link.parentElement?.className,
+          link.parentElement?.textContent,
+        ]),
+    ).toEqual([
+      ["", "결제 웹훅 조사에서 갈라짐"],
+      ["", "여기서 갈라진 세션 v2 브랜치에도 고치기"],
+    ]);
     // Under the title, above the tabs.
     expect(follows(h1, line)).toBe(true);
     expect(follows(line, screen.getByRole("tablist"))).toBe(true);
+
+    await (await setupUser()).click(screen.getByRole("tab", { name: "상세" }));
+    const info = document.querySelector<HTMLElement>(
+      "[data-slot=session-info]",
+    ) as HTMLElement;
+    for (const link of [
+      ...links,
+      within(info).getByRole("link", { name: "결제 봇" }),
+    ]) {
+      expect([...link.classList]).toEqual(
+        expect.arrayContaining([
+          "text-(color:--werft-color-link)",
+          "hover:underline",
+        ]),
+      );
+      expect(link.classList.contains("underline")).toBe(false);
+    }
+  });
+
+  test("갈라진 세션 부분은 공유 범위 앞에 온다", async () => {
+    renderAt(`/sessions/${SESSION_ID}`, {
+      ...routes(() =>
+        json(
+          200,
+          detail({
+            forks: [fork(FORK_ID, "v2 브랜치에도 고치기", "running", 4)],
+          }),
+        ),
+      ),
+      [`GET /v1/sessions/${SESSION_ID}/share`]: () =>
+        json(200, {
+          session_id: SESSION_ID,
+          scope: "private",
+          user_ids: [],
+          team_ids: [],
+          revision: 0,
+          updated_by: null,
+          updated_at: null,
+          audience_limited: false,
+        }),
+    });
+    await heading();
+    await waitFor(() =>
+      expect(headLine()?.textContent).toBe(
+        "에이전트 결제 봇·여기서 갈라진 세션 v2 브랜치에도 고치기·공유 범위: 만든 사람만 보기",
+      ),
+    );
   });
 
   test("볼 수 없는 세션에서 갈라졌으면 이름도 링크도 없이 체크포인트만 보인다", async () => {
@@ -184,9 +241,11 @@ describe("세션 화면: 갈라진 세션", () => {
     );
     expect(screen.queryByRole("region", { name: "갈라져 나온 곳" })).toBeNull();
 
-    await user.click(
-      screen.getByRole("button", { name: "여기서 갈라진 세션 2개" }),
-    );
+    const count = screen.getByRole("button", {
+      name: "여기서 갈라진 세션 2개",
+    });
+    expect(count.classList.contains("underline")).toBe(false);
+    await user.click(count);
     expect(
       screen.getByRole("tab", { name: "상세" }).getAttribute("aria-selected"),
     ).toBe("true");
