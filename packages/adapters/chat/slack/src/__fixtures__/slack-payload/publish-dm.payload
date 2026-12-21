@@ -1,0 +1,154 @@
+{
+  "dm": {
+    "en": {
+      "agentId": "019a0000-0000-7000-8000-0000000000a5",
+      "appId": "019a0000-0000-7000-8000-0000000000a5",
+      "body": {
+        "blocks": [
+          {
+            "text": {
+              "emoji": false,
+              "text": "Your agent is published: Deploy",
+              "type": "plain_text"
+            },
+            "type": "header"
+          },
+          {
+            "fields": [
+              {
+                "text": "*Responsible team*\nPlatform",
+                "type": "mrkdwn"
+              }
+            ],
+            "type": "section"
+          },
+          {
+            "text": {
+              "text": "*How to reach it*\nMention it in a channel (@Deploy) and it answers in a thread. With direct messages on, open the app and message it there too. The first time you open the app, its Home tab shows an introduction.",
+              "type": "mrkdwn"
+            },
+            "type": "section"
+          },
+          {
+            "text": {
+              "text": "*Introduction to paste into an announcement (use the code block's copy button)*\n```Deploy is published. Watches deploys and picks up the work around them.\nTo use it, mention @Deploy in a channel. In a channel it is invited to, it only listens for the first day, then offers help when it can.```",
+              "type": "mrkdwn"
+            },
+            "type": "section"
+          }
+        ],
+        "locale": "en",
+        "text": "Your agent is published: Deploy"
+      },
+      "channelId": "U0PUBLISHER",
+      "dedupeKey": "publish-dm:019a0000-0000-7000-8000-0000000000a5",
+      "installationId": "019a0000-0000-7000-8000-0000000000a5",
+      "kind": "publish_dm",
+      "sessionId": null,
+      "sessionLinkId": null,
+      "surfaceUserId": null,
+      "threadTs": "",
+      "workspaceId": "019a0000-0000-7000-8000-0000000000a5"
+    },
+    "ja": {
+      "agentId": "019a0000-0000-7000-8000-0000000000a5",
+      "appId": "019a0000-0000-7000-8000-0000000000a5",
+      "body": {
+        "blocks": [
+          {
+            "text": {
+              "emoji": false,
+              "text": "公開が完了しました: Deploy",
+              "type": "plain_text"
+            },
+            "type": "header"
+          },
+          {
+            "fields": [
+              {
+                "text": "*担当チーム*\nPlatform",
+                "type": "mrkdwn"
+              }
+            ],
+            "type": "section"
+          },
+          {
+            "text": {
+              "text": "*呼び方*\nチャンネルでメンションすると（@Deploy）、スレッドで返信します。個人チャットが有効なら、アプリを開いて DM でも使えます。最初にアプリを開くと、ホームタブに案内が表示されます。",
+              "type": "mrkdwn"
+            },
+            "type": "section"
+          },
+          {
+            "text": {
+              "text": "*お知らせに貼る紹介文（コードブロックのコピーボタンでコピーできます）*\n```Deploy を公開しました。Watches deploys and picks up the work around them.\n使うにはチャンネルで @Deploy をメンションしてください。招待されたチャンネルでは、最初の1日は会話を聞くだけで、その後、手伝えそうなときに提案します。```",
+              "type": "mrkdwn"
+            },
+            "type": "section"
+          }
+        ],
+        "locale": "ja",
+        "text": "公開が完了しました: Deploy"
+      },
+      "channelId": "U0PUBLISHER",
+      "dedupeKey": "publish-dm:019a0000-0000-7000-8000-0000000000a5",
+      "installationId": "019a0000-0000-7000-8000-0000000000a5",
+      "kind": "publish_dm",
+      "sessionId": null,
+      "sessionLinkId": null,
+      "surfaceUserId": null,
+      "threadTs": "",
+      "workspaceId": "019a0000-0000-7000-8000-0000000000a5"
+    },
+    "ko": {
+      "agentId": "019a0000-0000-7000-8000-0000000000a5",
+      "appId": "019a0000-0000-7000-8000-0000000000a5",
+      "body": {
+        "blocks": [
+          {
+            "text": {
+              "emoji": false,
+              "text": "게시를 마쳤습니다: Deploy",
+              "type": "plain_text"
+            },
+            "type": "header"
+          },
+          {
+            "fields": [
+              {
+                "text": "*담당 팀*\nPlatform",
+                "type": "mrkdwn"
+              }
+            ],
+            "type": "section"
+          },
+          {
+            "text": {
+              "text": "*부르는 법*\n채널에서 멘션하면(@Deploy) 스레드에서 답해요. 개인 대화가 켜져 있으면 앱을 열어 DM으로도 쓸 수 있어요. 처음 앱을 열면 홈 탭에 안내가 보여요.",
+              "type": "mrkdwn"
+            },
+            "type": "section"
+          },
+          {
+            "text": {
+              "text": "*공지에 붙일 소개 문안 (코드 블록의 복사 단추로 복사하세요)*\n```Deploy 에이전트가 게시됐습니다. Watches deploys and picks up the work around them.\n쓰려면 채널에서 @Deploy 멘션하세요. 초대된 채널에서는 처음 하루 동안 대화를 듣기만 하고, 그 뒤 도울 만한 때 제안합니다.```",
+              "type": "mrkdwn"
+            },
+            "type": "section"
+          }
+        ],
+        "locale": "ko",
+        "text": "게시를 마쳤습니다: Deploy"
+      },
+      "channelId": "U0PUBLISHER",
+      "dedupeKey": "publish-dm:019a0000-0000-7000-8000-0000000000a5",
+      "installationId": "019a0000-0000-7000-8000-0000000000a5",
+      "kind": "publish_dm",
+      "sessionId": null,
+      "sessionLinkId": null,
+      "surfaceUserId": null,
+      "threadTs": "",
+      "workspaceId": "019a0000-0000-7000-8000-0000000000a5"
+    }
+  }
+}

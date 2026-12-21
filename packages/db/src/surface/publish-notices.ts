@@ -7,6 +7,21 @@ import { rowsOf } from "../statement-rows.ts";
 import { noticeLocale } from "./notice-locale.ts";
 
 /**
+ * The joins from agent `a` to its own installed Slack app `sa`, its bot
+ * identity `ai` and the install `i` it posts through (in a Slack team).
+ */
+export const agentSlackInstall = sql`
+  JOIN slack_apps sa ON sa.workspace_id = a.workspace_id
+    AND sa.agent_id = a.id AND sa.kind = 'agent' AND sa.state = 'created'
+    AND sa.bot_token_ref IS NOT NULL
+  JOIN agent_identities ai ON ai.workspace_id = a.workspace_id
+    AND ai.agent_id = a.id AND ai.provider = 'slack_bot'
+    AND ai.status = 'active'
+  JOIN slack_installations i ON i.id = ai.installation_id
+    AND i.app_id = sa.app_id AND i.status <> 'revoked'
+    AND i.team_id IS NOT NULL`;
+
+/**
  * The agents whose publish notice is owed, read from the database alone: a
  * live, published agent whose managing team names a channel, with its own
  * Slack app installed, and no `publish_notice` row (sent, waiting, or failed
@@ -42,15 +57,7 @@ export function createPostgresPublishNoticeStore(
           JOIN member_teams t ON t.id = a.managing_team_id
           JOIN agent_releases r ON r.id = a.active_release_id
           LEFT JOIN users pu ON pu.id = r.created_by
-          JOIN slack_apps sa ON sa.workspace_id = a.workspace_id
-            AND sa.agent_id = a.id AND sa.kind = 'agent' AND sa.state = 'created'
-            AND sa.bot_token_ref IS NOT NULL
-          JOIN agent_identities ai ON ai.workspace_id = a.workspace_id
-            AND ai.agent_id = a.id AND ai.provider = 'slack_bot'
-            AND ai.status = 'active'
-          JOIN slack_installations i ON i.id = ai.installation_id
-            AND i.app_id = sa.app_id AND i.status <> 'revoked'
-            AND i.team_id IS NOT NULL
+          ${agentSlackInstall}
           WHERE a.status = 'active' AND a.deleted_at IS NULL
             AND t.archived_at IS NULL
             AND t.managing_slack_channel_id IS NOT NULL

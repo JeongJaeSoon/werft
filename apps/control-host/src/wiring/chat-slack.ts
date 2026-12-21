@@ -30,6 +30,7 @@ export {
   createSlackMemberCacheInvalidator,
   createSlackMemberJoinedHandler,
   createSlackMemberLeftHandler,
+  createSlackPublishDm,
   createSlackPublishNotice,
   createSlackRoutineThreadFinder,
   createSlackSecretService,

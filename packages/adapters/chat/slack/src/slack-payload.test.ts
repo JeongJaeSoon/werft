@@ -53,6 +53,7 @@ import {
   slackQuestionView,
   slackSettledCard,
 } from "./slack-prompts.ts";
+import { publishDmEntry } from "./slack-publish-notice.ts";
 import {
   type SlackRoutineDraft,
   slackExpiredRoutineProposalMessage,
@@ -453,6 +454,27 @@ describe("Slack payload fixtures: cards", () => {
       ),
       greeting: Object.fromEntries(
         LOCALES.map((locale) => [locale, slackGreetingText("Deploy", locale)]),
+      ),
+    });
+  });
+
+  test("the publish DM to the person who first published an agent, in every language", () => {
+    expectFixture("publish-dm", {
+      dm: Object.fromEntries(
+        LOCALES.map((locale) => [
+          locale,
+          publishDmEntry({
+            workspaceId: SESSION,
+            agentId: SESSION,
+            agentName: "Deploy",
+            agentSummary: "Watches deploys and picks up the work around them.",
+            teamName: "Platform",
+            appId: SESSION,
+            installationId: SESSION,
+            slackUserId: "U0PUBLISHER",
+            locale,
+          }),
+        ]),
       ),
     });
   });

@@ -1,5 +1,6 @@
 import {
   createPostgresChannelMemberStore,
+  createPostgresPublishDmStore,
   createPostgresPublishNoticeStore,
   createPostgresSecretStore,
   createPostgresSlackAppStore,
@@ -13,6 +14,7 @@ import {
   agentSlackBotToken,
   createSlackBotApi,
   createSlackChannelGuests,
+  createSlackPublishDm,
   createSlackPublishNotice,
   type SlackChannelMembers,
 } from "../wiring/chat-slack.ts";
@@ -30,6 +32,7 @@ export type PublishNoticeTurn = {
 };
 
 const shared: PublishNoticeTurn = { retryAt: new Map(), after: null };
+const sharedDms = { after: null as string | null };
 
 /**
  * The pass's step that tells each published agent's team channel about it:
@@ -93,16 +96,41 @@ export function slackPublishNotices(deps: {
   };
 }
 
-/** Runs the notices' step: one that fails is logged and leaves the pass its others. */
+/**
+ * The pass's step that tells the person who first published each agent, in a
+ * direct message: nothing to ask Slack, so only the outbox is written, and
+ * the outbox goes out in the same pass.
+ */
+export function slackPublishDms(deps: {
+  db: Database;
+  outbox: Pick<SurfaceOutboxWriter, "enqueue">;
+  logger: Pick<StructuredLogger, "info" | "warn">;
+  turn?: { after: string | null };
+}) {
+  const turn = deps.turn ?? sharedDms;
+  const dm = createSlackPublishDm({
+    store: createPostgresPublishDmStore(deps.db),
+    outbox: deps.outbox,
+    logger: deps.logger,
+  });
+  return async (options: { limit: number }) => {
+    const swept = await dm.sweep({ limit: options.limit, after: turn.after });
+    turn.after = swept.next;
+    return { sent: swept.sent, waiting: 0 };
+  };
+}
+
+/** Runs a publish step: one that fails is logged and leaves the pass its others. */
 export async function slackPublishNoticeStep(
   run: () => Promise<{ sent: number; waiting: number }>,
   logger: Pick<StructuredLogger, "info" | "warn">,
+  what = "notices",
 ): Promise<void> {
   try {
     const { sent, waiting } = await run();
-    if (sent > 0) logger.info("Slack publish notices pass", { sent, waiting });
+    if (sent > 0) logger.info(`Slack publish ${what} pass`, { sent, waiting });
   } catch (error) {
-    logger.warn("Slack publish notices pass failed", {
+    logger.warn(`Slack publish ${what} pass failed`, {
       error: error instanceof Error ? error.message : "error",
     });
   }
