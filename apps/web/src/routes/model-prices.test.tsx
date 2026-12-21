@@ -161,6 +161,10 @@ describe("model prices table", () => {
       "claude-haiku",
     );
     expect(models()).toEqual(["anthropic.claude-haiku-5-5"]);
+    // A changed filter starts again at the first page.
+    for (const name of ["시리즈", "제공사"])
+      await user.selectOptions(screen.getByRole("combobox", { name }), "");
+    expect(screen.getByText("전체 29개 중 1–25")).toBeDefined();
   });
 
   test("prices are searched by model name", async () => {
