@@ -5,7 +5,7 @@ description: Manage agent monthly budgets and installation execution settings, r
 
 This page explains how workspace admins and members inspect model usage and execution queues, configure agent monthly budgets and installation execution settings, and handle budget-exceeded stops.
 
-Model cost and token usage are controlled at two layers: **Execution settings** cap a single session, and each agent's **Monthly budget** caps the cost and tokens that agent uses in a month. All costs shown on this page are price-table estimates rather than bills, and there is no monthly cost limit per member (the **Limits** tab also states "No monthly cost limit per member").
+Model cost and token usage are controlled at two layers: **Execution settings** limit a single session, and each agent's **Monthly budget** sets how much cost and how many tokens that agent may use in a month. All costs shown on this page are price-table estimates rather than bills, and there is no monthly cost limit per member (the **Limits** tab also states "No monthly cost limit per member").
 
 | What to check | Console path | Who can view |
 | --- | --- | --- |
@@ -118,7 +118,7 @@ API callers do not receive this `403` directly. The blocked turn fails, the sess
 | Agent monthly budget | `attention.code: BUDGET_EXCEEDED`, `budget_owner: agent` (plus Slack thread notice) | 1st of next month in the budget month time zone (UTC by default; notices name the day and the zone, and `attention.budget_lifts_on` gives the day), or sooner if an admin raises the agent's **Monthly budget** |
 | Model with unknown price | `attention.session_limit: unknown_price_tokens` (billed public endpoints only) | Start a new session on a priced model (if the agent budget is affected, lifts 1st of next month in the budget month time zone) |
 
-On private-network connections, models without a known price are counted at 0 cost. `budget_owner` identifies the refusing account (`team`, `user`, or `agent` for an agent's monthly budget), and mention turns refused by a budget account post one notice line without retrying ([Slack](/integrations/slack)).
+On private-network connections, models without a known price are counted at 0 cost. `budget_owner` identifies the refusing account (`team`, `user`, or `agent` for an agent's monthly budget; `team` and `user` appear only when a reservation made before agents had accounts is read again), and mention turns refused by a budget account post one notice line without retrying ([Slack](/integrations/slack)).
 
 ## Read next
 
