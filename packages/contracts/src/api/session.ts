@@ -12,6 +12,7 @@ import {
 import { conversationIdSchema } from "../domain/conversation.ts";
 import { costUsdSchema } from "../domain/cost.ts";
 import { taskClosedReasonSchema } from "../domain/task.ts";
+import { REPOSITORY_INSTRUCTIONS_MAX_BYTES } from "../shared/agent-card.ts";
 import {
   agentIdSchema,
   agentReleaseIdSchema,
@@ -845,6 +846,12 @@ export const sessionDetailSchema = sessionSummarySchema.extend({
 export const MESSAGE_MAX_BYTES = 32 * 1024;
 export const PAYLOAD_TOO_LARGE_ISSUE = "PAYLOAD_TOO_LARGE";
 export const REQUEST_BODY_MAX_BYTES = 64 * 1024;
+/**
+ * An agent save may carry `agents_md` up to its own refusal size; the rest of
+ * the body keeps the default room.
+ */
+export const AGENT_SAVE_BODY_MAX_BYTES =
+  REPOSITORY_INSTRUCTIONS_MAX_BYTES + REQUEST_BODY_MAX_BYTES;
 const utf8 = new TextEncoder();
 export const messageTextSchema = z
   .string()

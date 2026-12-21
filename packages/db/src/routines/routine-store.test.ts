@@ -19,6 +19,7 @@ import {
   routineInput,
   routineWorld,
 } from "../testing/routines.ts";
+import { newPartitionedSession } from "../testing/sessions.ts";
 import { createPostgresRoutineStore } from "./routine-store.ts";
 import { ROUTINE_SKIP_REASON_VALUES } from "./schema.ts";
 
@@ -792,6 +793,276 @@ describe("routine store", () => {
     expect(await paused()).toEqual([false, false]);
     await pauseAs("paused", null);
     expect(await paused()).toEqual([false, false]);
+  });
+
+  const pauseSession = (admission: string, reason: string | null) =>
+    client.query(
+      "UPDATE sessions SET admission_state = $2, pause_reason = $3 WHERE id = $1",
+      [world.sessionId, admission, reason],
+    );
+
+  /** The session's first turn is `kind`'s (a routine's by its id), and it left a request no one answered. */
+  const askedAs = async (kind: "routine" | "user", requesterId: string) => {
+    await client.query(
+      "UPDATE turns SET requester_kind = $2, requester_id = $3 WHERE session_id = $1 AND sequence = 1",
+      [world.sessionId, kind, requesterId],
+    );
+    await client.query(
+      `INSERT INTO pending_requests (request_id, session_id, turn_id, attempt_id,
+         kind, payload, input_hash, expires_at)
+       SELECT $2, $1, t.id, $3, 'permission',
+         '{"kind":"permission","tool":"Bash","input":{}}'::jsonb, $4,
+         now() + interval '1 hour'
+       FROM turns t WHERE t.session_id = $1 AND t.sequence = 1`,
+      [
+        world.sessionId,
+        crypto.randomUUID(),
+        crypto.randomUUID(),
+        crypto.randomUUID(),
+      ],
+    );
+  };
+
+  test("a run page says an open run is paused for input only while its session is paused or pausing on a request no one answered", async () => {
+    const open = await openRun(1_000);
+    const ended = await openRun(1_000);
+    await store.finishRun(ended.id, "ended");
+    const paused = () =>
+      Promise.all(
+        [open, ended].map(
+          async ({ routineId }) =>
+            (await store.runPage(routineId, { size: 10 })).runs[0]
+              ?.pausedForInput,
+        ),
+      );
+    expect(await paused()).toEqual([false, false]);
+    await askedAs("routine", open.routineId);
+    await pauseSession("pausing", "awaiting_input");
+    expect(await paused()).toEqual([true, false]);
+    await pauseSession("paused", "awaiting_input");
+    expect(await paused()).toEqual([true, false]);
+    await pauseSession("paused", "heavy_token_use");
+    expect(await paused()).toEqual([false, false]);
+    await pauseSession("paused", null);
+    expect(await paused()).toEqual([false, false]);
+  });
+
+  test("a run page does not say a run is paused for input when the request a person's turn made is what waits", async () => {
+    const open = await openRun(1_000);
+    await askedAs("user", crypto.randomUUID());
+    await pauseSession("paused", "awaiting_input");
+    const paused = async () =>
+      (await store.runPage(open.routineId, { size: 10 })).runs[0]
+        ?.pausedForInput;
+    expect(await paused()).toBe(false);
+    // The same wait, once it is the routine's turn that asked.
+    await client.query(
+      "UPDATE turns SET requester_kind = 'routine', requester_id = $2 WHERE session_id = $1 AND sequence = 1",
+      [world.sessionId, open.routineId],
+    );
+    expect(await paused()).toBe(true);
+    // And once the request is answered, nothing waits.
+    await client.query(
+      "UPDATE pending_requests SET resolved_at = now() WHERE session_id = $1",
+      [world.sessionId],
+    );
+    expect(await paused()).toBe(false);
+  });
+
+  test("a run page reads a follow-up turn's request as its root's: a person's does not count after a routine's turn, a routine's does after a person's word", async () => {
+    const open = await openRun(1_000);
+    const person = crypto.randomUUID();
+    const asker = (kind: "routine" | "user") => ({
+      requester_kind: kind,
+      requester_id: kind === "user" ? person : open.routineId,
+    });
+    await db.insert(schema.turns).values({
+      sessionId: world.sessionId,
+      sequence: 2,
+      message: "the push was approved",
+      status: "queued",
+      requesterKind: "agent",
+      requesterId: world.agentId,
+    });
+    await client.query(
+      `INSERT INTO pending_requests (request_id, session_id, turn_id, attempt_id,
+         kind, payload, input_hash, expires_at)
+       SELECT $2, $1, t.id, $3, 'permission',
+         '{"kind":"permission","tool":"Bash","input":{}}'::jsonb, $4,
+         now() + interval '1 hour'
+       FROM turns t WHERE t.session_id = $1 AND t.sequence = 2`,
+      [
+        world.sessionId,
+        crypto.randomUUID(),
+        crypto.randomUUID(),
+        crypto.randomUUID(),
+      ],
+    );
+    await pauseSession("paused", "awaiting_input");
+    const waiting = async (
+      before: "routine" | "user",
+      root: "routine" | "user",
+    ) => {
+      const first = asker(before);
+      await client.query(
+        "UPDATE turns SET requester_kind = $2, requester_id = $3 WHERE session_id = $1 AND sequence = 1",
+        [world.sessionId, first.requester_kind, first.requester_id],
+      );
+      await client.query(
+        "UPDATE turns SET requester_auth = $2::jsonb WHERE session_id = $1 AND sequence = 2",
+        [
+          world.sessionId,
+          JSON.stringify({ method: "push_decision", root: asker(root) }),
+        ],
+      );
+      return (await store.runPage(open.routineId, { size: 10 })).runs[0]
+        ?.pausedForInput;
+    };
+    expect(await waiting("routine", "user")).toBe(false);
+    expect(await waiting("user", "routine")).toBe(true);
+  });
+
+  test("a run skipped behind a run whose session waits for input keeps saying so after the answer; a skip behind a running session, or for another reason, does not", async () => {
+    const routine = await created();
+    const first = await store.claim(startDue);
+    if (first?.run == null) throw new Error("no run");
+    await store.attachRunSession(first.run.id, {
+      sessionId: world.sessionId,
+      sessionTokensAtStart: 0,
+      turnSequence: 1,
+      noticeTs: null,
+    });
+    const skipAt = async (
+      minutes: number,
+      reason: RoutineSkipReason,
+    ): Promise<string> => {
+      await client.query(
+        "UPDATE routines SET next_run_at = now() - make_interval(mins => $2) WHERE id = $1",
+        [routine.id, minutes],
+      );
+      const claim = await store.claim(skipDue(reason, 1));
+      if (claim?.run == null) throw new Error("no run");
+      return claim.run.id;
+    };
+    const behindRunning = await skipAt(2, "previous_run_open");
+    await askedAs("routine", routine.id);
+    await pauseSession("paused", "awaiting_input");
+    const behindInput = await skipAt(3, "previous_run_open");
+    const downWhilePaused = await skipAt(4, "server_down");
+    await pauseSession("paused", null);
+    const page = await store.runPage(routine.id, { size: 10 });
+    const waiting = (id: string) =>
+      page.runs.find((run) => run.id === id)?.pausedForInput;
+    expect({
+      behindRunning: waiting(behindRunning),
+      behindInput: waiting(behindInput),
+      downWhilePaused: waiting(downWhilePaused),
+      // Answered since: the open run's session runs again.
+      open: waiting(first.run.id),
+    }).toEqual({
+      behindRunning: false,
+      behindInput: true,
+      downWhilePaused: false,
+      open: false,
+    });
+  });
+
+  test("a run skipped because a thread's work stopped, while the thread's session waits for input, says so", async () => {
+    const routine = await created({ threadTs: "1700000000.000100" });
+    const first = await store.claim(startDue);
+    if (first?.run == null) throw new Error("no run");
+    await store.attachRunSession(first.run.id, {
+      sessionId: world.sessionId,
+      sessionTokensAtStart: 0,
+      turnSequence: 1,
+      noticeTs: null,
+    });
+    await store.finishRun(first.run.id, "ended");
+    await askedAs("routine", routine.id);
+    await pauseSession("paused", "awaiting_input");
+    await client.query(
+      "UPDATE routines SET next_run_at = now() - interval '2 minutes' WHERE id = $1",
+      [routine.id],
+    );
+    const claim = await store.claim(skipDue("thread_work_stopped", 1));
+    if (claim?.run == null) throw new Error("no run");
+    const page = await store.runPage(routine.id, { size: 10 });
+    expect(page.runs.find((run) => run.id === claim.run?.id)).toMatchObject({
+      state: "skipped",
+      reason: "thread_work_stopped",
+      pausedForInput: true,
+    });
+  });
+
+  test("the first run of a thread's routine, skipped because the thread's work stopped, says so with no run before it; a person's request does not", async () => {
+    const threadTs = "1700000000.000100";
+    await client.query(
+      "UPDATE session_links SET thread_id = $2 WHERE session_id = $1",
+      [world.sessionId, threadTs],
+    );
+    const waiting = async (requestedBy: "routine" | "user") => {
+      const routine = await created({ threadTs });
+      await client.query("DELETE FROM pending_requests WHERE session_id = $1", [
+        world.sessionId,
+      ]);
+      await askedAs(
+        requestedBy,
+        requestedBy === "routine" ? routine.id : crypto.randomUUID(),
+      );
+      await pauseSession("paused", "awaiting_input");
+      const claim = await store.claim(skipDue("thread_work_stopped", 1), {
+        routineId: routine.id,
+      });
+      if (claim?.run == null) throw new Error("no run");
+      expect(await runCount(routine.id)).toBe(1);
+      const page = await store.runPage(routine.id, { size: 10 });
+      return page.runs[0]?.pausedForInput;
+    };
+    expect(await waiting("routine")).toBe(true);
+    expect(await waiting("user")).toBe(false);
+  });
+
+  test("the first run of a thread's routine reads the thread's open session, not a closed link the thread had", async () => {
+    const threadTs = "1700000000.000100";
+    await client.query(
+      "UPDATE session_links SET thread_id = $2 WHERE session_id = $1",
+      [world.sessionId, threadTs],
+    );
+    const { sessionId: closedSessionId } = await newPartitionedSession(
+      db,
+      "routines",
+    );
+    await client.query(
+      `CREATE TEMP TABLE open_link AS
+         SELECT * FROM session_links WHERE session_id = $1`,
+      [world.sessionId],
+    );
+    // The thread's first link closed; a newer open link took over.
+    await client.query(
+      `UPDATE session_links SET session_id = $2,
+         closed_at = now(), closed_reason = 'failed'
+       WHERE id = $1`,
+      [
+        (await client.query<{ id: string }>("SELECT id FROM open_link")).rows[0]
+          ?.id,
+        closedSessionId,
+      ],
+    );
+    await client.query(
+      `UPDATE open_link SET id = $1, surface_ref = surface_ref || '-2',
+         opened_by_ts = opened_by_ts || '1'`,
+      [crypto.randomUUID()],
+    );
+    await client.query("INSERT INTO session_links SELECT * FROM open_link");
+    const routine = await created({ threadTs });
+    await askedAs("routine", routine.id);
+    await pauseSession("paused", "awaiting_input");
+    const claim = await store.claim(skipDue("thread_work_stopped", 1), {
+      routineId: routine.id,
+    });
+    if (claim?.run == null) throw new Error("no run");
+    const page = await store.runPage(routine.id, { size: 10 });
+    expect(page.runs[0]?.pausedForInput).toBe(true);
   });
 
   test("a run page goes back by scheduled time from its cursor, and a forged cursor is refused", async () => {

@@ -135,6 +135,7 @@ export function createPushRequestService(deps: {
             requestId: requestIdOf(actor),
             operation: "request_push",
             refusal: judged.refusal,
+            turnId: input.turnId,
             result: {
               push_request_id: null,
               action: null,

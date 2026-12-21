@@ -1077,8 +1077,8 @@ describe("a routine's runs", () => {
       sessionTokensAtEnd: null,
       sessionTokensNow: null,
       pausedForTokens: false,
+      pausedForInput: false,
       endedAt: NOW,
-      githubWriteBlockedAt: null,
       ...over,
     });
     runs.push(
@@ -1108,15 +1108,14 @@ describe("a routine's runs", () => {
     ]);
   });
 
-  test("a run whose GitHub write was refused says when", async () => {
+  test("a run paused for an unanswered request, and a run skipped behind one, say so; no run is blocked for GitHub", async () => {
     const made = routine();
     const { service, runs } = world([readAgent(READER)], [made]);
-    const blockedAt = NOW + 1_000;
-    runs.push({
+    const run = (over: Partial<RoutineRunRead>): RoutineRunRead => ({
       id: crypto.randomUUID(),
       routineId: made.id,
       scheduledAt: NOW,
-      state: "ended",
+      state: "open",
       reason: null,
       missedCount: 0,
       noticeTs: null,
@@ -1126,12 +1125,32 @@ describe("a routine's runs", () => {
       sessionTokensAtEnd: null,
       sessionTokensNow: null,
       pausedForTokens: false,
-      endedAt: NOW + 2_000,
-      githubWriteBlockedAt: blockedAt,
+      pausedForInput: false,
+      endedAt: null,
+      ...over,
     });
+    runs.push(
+      run({ pausedForInput: true }),
+      run({
+        state: "skipped",
+        reason: "previous_run_open",
+        pausedForInput: true,
+        endedAt: NOW,
+      }),
+      run({ state: "ended", endedAt: NOW }),
+    );
     const detail = await service.get(person(READER), made.id, { limit: 50 });
+    expect(
+      detail.runs.map((r) => [r.state, r.reason, r.paused_for_input]),
+    ).toEqual([
+      ["open", null, true],
+      ["skipped", "previous_run_open", true],
+      ["ended", null, false],
+    ]);
     expect(detail.runs.map((r) => r.github_write_blocked_at)).toEqual([
-      new Date(blockedAt).toISOString(),
+      null,
+      null,
+      null,
     ]);
   });
 });

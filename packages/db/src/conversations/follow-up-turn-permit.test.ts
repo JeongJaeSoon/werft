@@ -155,14 +155,11 @@ describe("the permit of a turn a follow-up woke", () => {
     db = drizzle(client, { schema }) as unknown as Database;
     world = await followUpWorld(db);
     await followUpPlace(db, world);
-    const team = await client.query<{ managing_team_id: string }>(
-      "SELECT managing_team_id FROM agents WHERE id = $1",
-      [world.agentId],
-    );
+    // A woken turn is the agent's own work: it needs the agent's budget.
     await saveBudgetLimit(
       db,
       world.workspaceId,
-      { kind: "team", teamId: team.rows[0]?.managing_team_id ?? "" },
+      { kind: "agent", agentId: world.agentId },
       { costUsd: null, tokens: RESERVE.tokens * 100 },
     );
   }, 60_000);

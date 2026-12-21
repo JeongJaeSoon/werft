@@ -15,6 +15,7 @@ import {
   agentListItemSchema,
   agentReleaseSchema,
   agentSchema,
+  agentsMdWarnings,
   agentVersionSchema,
   behaviorKey,
   CARD_FORBIDDEN_REMOVED_MESSAGE,
@@ -26,7 +27,10 @@ import {
   listAgentsQuerySchema,
   listAgentsResponseSchema,
   policyPinsSchema,
+  REPOSITORY_INSTRUCTIONS_MAX_BYTES,
+  REPOSITORY_INSTRUCTIONS_WARN_LENGTH,
   releaseInstructionsSchema,
+  saveAgentResponseSchema,
   storedAgentCapabilitiesSchema,
   storedAgentCardSchema,
   updateAgentRequestSchema,
@@ -472,6 +476,77 @@ describe("behaviorKey", () => {
   test("keeps MCP policy entries", () => {
     const mcp = { ...base, tool_policy: { per_tool: { mcp__a__b: "allow" } } };
     expect(key(mcp)).not.toBe(key(base));
+  });
+
+  test("keeps agents_md, still leaving the legacy role and instructions out", () => {
+    const keyOf = (extra: Record<string, unknown>) =>
+      behaviorKey(
+        agentCardSchema.parse({ ...card, ...extra }),
+        "claude-sonnet-5",
+        "coding",
+      );
+    expect(keyOf({ agents_md: "보고서는 표로 쓴다." })).not.toBe(keyOf({}));
+    expect(keyOf({ instructions: "다르게", role: "다른 역할" })).toBe(
+      keyOf({}),
+    );
+  });
+});
+
+describe("agents_md", () => {
+  test("a card without it keeps the hash it had before the field existed", () => {
+    const parsed = agentCardSchema.parse(card);
+    expect("agents_md" in parsed).toBe(false);
+    expect(
+      cardHash(agentCardSchema.parse({ ...card, agents_md: "표로 쓴다." })),
+    ).not.toBe(cardHash(parsed));
+  });
+
+  test("a stored card and a request read it back as written", () => {
+    const text = "# 역할\n\n재무 보고서를 요약한다.";
+    expect(
+      storedAgentCardSchema.parse({ ...card, agents_md: text }).agents_md,
+    ).toBe(text);
+    expect(
+      agentCardRequestSchema.parse({ ...card, agents_md: text }).agents_md,
+    ).toBe(text);
+  });
+
+  test("refuses empty text and a NUL, which jsonb cannot hold", () => {
+    for (const agents_md of ["", "a\u0000b", 1]) {
+      expect(agentCardSchema.safeParse({ ...card, agents_md }).success).toBe(
+        false,
+      );
+    }
+  });
+
+  test("takes 256 KiB of UTF-8 and refuses one byte more", () => {
+    const accepts = (agents_md: string) =>
+      agentCardRequestSchema.safeParse({ ...card, agents_md }).success;
+    const full = "a".repeat(REPOSITORY_INSTRUCTIONS_MAX_BYTES);
+    expect(accepts(full)).toBe(true);
+    expect(accepts(`${full}a`)).toBe(false);
+    // Bytes, not characters: three-byte characters reach the line sooner.
+    const korean = "가".repeat(
+      Math.floor(REPOSITORY_INSTRUCTIONS_MAX_BYTES / 3),
+    );
+    expect(accepts(korean)).toBe(true);
+    expect(accepts(`${korean}가`)).toBe(false);
+  });
+
+  test("warns past 40,000 characters and never at or under it", () => {
+    const atLine = "가".repeat(REPOSITORY_INSTRUCTIONS_WARN_LENGTH);
+    expect(agentsMdWarnings(undefined)).toEqual([]);
+    expect(agentsMdWarnings(atLine)).toEqual([]);
+    expect(agentsMdWarnings(`${atLine}a`)).toEqual(["agents_md_long"]);
+  });
+
+  test("a save answer's warnings are absent or name at least one known warning", () => {
+    const warnings = saveAgentResponseSchema.shape.warnings;
+    expect(warnings.parse(undefined)).toBeUndefined();
+    expect(warnings.parse(["agents_md_long"])).toEqual(["agents_md_long"]);
+    for (const refused of [[], ["other"]]) {
+      expect(warnings.safeParse(refused).success).toBe(false);
+    }
   });
 });
 
