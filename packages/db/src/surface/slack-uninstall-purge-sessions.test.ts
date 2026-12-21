@@ -89,10 +89,49 @@ describe("deleting the sessions a removed install started", () => {
     ).toEqual([{ title: null, message: "" }]);
   });
 
-  test("keeps a session started on the web that a Slack thread joined", async () => {
+  test("keeps a web session a Slack thread joined, without that team's messages", async () => {
     const id = await removedThread("web");
-    expect(await purge()).toEqual({ finished: 1, waiting: 0, failed: 0 });
+    const [web] = rowsOf<{ message: string }>(
+      await db.execute(
+        sql`SELECT message FROM turns WHERE session_id = ${id}::uuid`,
+      ),
+    );
+    // The web's own turn, then one from each team, all run but the last.
+    for (const [sequence, team, status] of [
+      [2, "T1", "completed"],
+      [3, "T2", "completed"],
+      [4, "T1", "queued"],
+    ] as const) {
+      await db.execute(sql`
+        INSERT INTO turns (session_id, sequence, message, status, channel,
+          slack_message)
+        VALUES (${id}::uuid, ${sequence}, ${`from ${team} ${status}`},
+          ${status}, 'slack',
+          ${JSON.stringify({ team_id: team, channel_id: "C1", ts: `${sequence}.1` })}::jsonb)`);
+    }
+    const messages = async () =>
+      rowsOf<{ message: string }>(
+        await db.execute(sql`
+          SELECT message FROM turns WHERE session_id = ${id}::uuid
+          ORDER BY sequence`),
+      ).map((turn) => turn.message);
+
+    expect(await purge()).toEqual({ finished: 0, waiting: 1, failed: 0 });
     expect(await session(id)).toEqual({ admission: "active", cleanup: null });
+    expect(await messages()).toEqual([
+      web?.message ?? "",
+      "",
+      "from T2 completed",
+      "from T1 queued",
+    ]);
+
+    await db.execute(sql`
+      UPDATE turns SET status = 'completed'
+      WHERE session_id = ${id}::uuid AND sequence = 4`);
+    expect(await purge()).toEqual({ finished: 1, waiting: 0, failed: 0 });
+    expect((await messages())[3]).toBe("");
+    const [booking] = await db.select().from(schema.slackUninstallPurges);
+    expect(booking?.counts.joined_turns).toBe(2);
   });
 
   test("keeps the sessions of an install that was not removed", async () => {
