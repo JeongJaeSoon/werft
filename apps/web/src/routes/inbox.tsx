@@ -545,7 +545,7 @@ export function InboxScreen() {
 
 const LATE = "text-(color:--werft-tone-attention-fg)";
 
-const EMPTY = "m-0 py-8 text-muted-foreground text-sm";
+const EMPTY = "m-0 py-8 text-description text-muted-foreground";
 
 /** Where a setup row leads: the agent's Slack tab, or the team that owns the managing channel. */
 function setupTarget({
