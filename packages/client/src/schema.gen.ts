@@ -19254,8 +19254,11 @@ export interface components {
                     /** Format: uuid */
                     id: string;
                 })[] | null;
-                /** @enum {string} */
-                state: "on" | "paused";
+                /**
+                 * @description `ended`: a one-time routine whose one run is over, whether it ran, failed or was skipped. It is not counted as on and cannot be turned on again (`no_run_left`); it stays listed until deleted.
+                 * @enum {string}
+                 */
+                state: "on" | "paused" | "ended";
                 paused_reason: ("person" | "misses") | null;
                 next_run_at: string | null;
                 consecutive_misses: number;
@@ -19458,8 +19461,11 @@ export interface components {
                     /** Format: uuid */
                     id: string;
                 })[] | null;
-                /** @enum {string} */
-                state: "on" | "paused";
+                /**
+                 * @description `ended`: a one-time routine whose one run is over, whether it ran, failed or was skipped. It is not counted as on and cannot be turned on again (`no_run_left`); it stays listed until deleted.
+                 * @enum {string}
+                 */
+                state: "on" | "paused" | "ended";
                 paused_reason: ("person" | "misses") | null;
                 next_run_at: string | null;
                 consecutive_misses: number;
@@ -19559,8 +19565,11 @@ export interface components {
                     /** Format: uuid */
                     id: string;
                 })[] | null;
-                /** @enum {string} */
-                state: "on" | "paused";
+                /**
+                 * @description `ended`: a one-time routine whose one run is over, whether it ran, failed or was skipped. It is not counted as on and cannot be turned on again (`no_run_left`); it stays listed until deleted.
+                 * @enum {string}
+                 */
+                state: "on" | "paused" | "ended";
                 paused_reason: ("person" | "misses") | null;
                 next_run_at: string | null;
                 consecutive_misses: number;

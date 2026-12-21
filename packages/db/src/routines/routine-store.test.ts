@@ -1,6 +1,10 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import type { PGlite } from "@electric-sql/pglite";
-import type { RoutineSkipReason } from "@werft-ai/contracts";
+import type {
+  RoutineLocalDate,
+  RoutineLocalTime,
+  RoutineSkipReason,
+} from "@werft-ai/contracts";
 import {
   type ClaimedRoutine,
   InvalidCursorError,
@@ -674,6 +678,67 @@ describe("routine store", () => {
       (await store.find(world.workspaceId, routine.id))?.consecutiveMisses,
     ).toBe(2);
     expect(await outcome(store.skipRun(claim.run.id))).toBe("refused");
+  });
+
+  test("a one-time routine stays on while its run is open and is ended once it is over, however it went", async () => {
+    const once = () =>
+      created({
+        schedule: {
+          kind: "once",
+          date: "2026-12-01" as RoutineLocalDate,
+          time: "09:00" as RoutineLocalTime,
+        },
+      });
+    const startOnly = (claimed: ClaimedRoutine) => ({
+      ...startDue(claimed),
+      nextRunAt: null,
+    });
+    const open = async () => {
+      const routine = await once();
+      const claim = await store.claim(startOnly, { routineId: routine.id });
+      if (claim?.run == null) throw new Error("no run");
+      expect(claim.routine.state).toBe("on");
+      return { id: routine.id, runId: claim.run.id };
+    };
+    const stateOf = async (id: string) => {
+      const read = await store.find(world.workspaceId, id);
+      return [read?.state, read?.pausedReason];
+    };
+
+    const ran = await open();
+    await store.finishRun(ran.runId, "ended");
+    const failed = await open();
+    await store.finishRun(failed.runId, "failed", "failed");
+    const down = await open();
+    await store.skipRun(down.runId);
+    const stopped = await open();
+    await store.pause(stopped.id, "person");
+    await store.finishRun(stopped.runId, "ended");
+    const blocked = await once();
+    const claim = await store.claim(
+      (claimed) => ({
+        ...skipDue("place_unreachable", 1)(claimed),
+        nextRunAt: null,
+      }),
+      { routineId: blocked.id },
+    );
+    expect([claim?.routine.state, claim?.stopped]).toEqual(["ended", false]);
+    const deleted = await open();
+    await store.remove(deleted.id);
+    await store.finishRun(deleted.runId, "ended");
+
+    expect(
+      await Promise.all(
+        [ran, failed, down, stopped, blocked, deleted].map(({ id }) =>
+          stateOf(id),
+        ),
+      ),
+    ).toEqual([...Array(5).fill(["ended", null]), ["deleted", null]]);
+    expect([
+      await outcome(store.resume(ran.id, Date.now() + DAY, true)),
+      await outcome(store.pause(ran.id, "person")),
+      await outcome(store.remove(ran.id)),
+    ]).toEqual(["refused", "refused", "accepted"]);
   });
 
   test("find answers only inside the routine's own workspace", async () => {

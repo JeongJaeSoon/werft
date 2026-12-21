@@ -1004,10 +1004,13 @@ describe("stopping, turning on again and deleting", () => {
     ]);
   });
 
-  test("a one-time routine whose time has passed is not turned on again; it stays as it was, with no receipt", async () => {
+  test.each([
+    ["paused", "person"],
+    ["ended", null],
+  ] as const)("a %s one-time routine whose time has passed is not turned on again; it stays as it was, with no receipt", async (state, pausedReason) => {
     const past = routine({
-      state: "paused",
-      pausedReason: "person",
+      state,
+      pausedReason,
       schedule: {
         kind: "once",
         date: "2026-12-01" as never,
@@ -1020,7 +1023,7 @@ describe("stopping, turning on again and deleting", () => {
       "BAD_REQUEST no_run_left",
     );
     expect(moves).toEqual([]);
-    expect(past.state).toBe("paused");
+    expect(past.state).toBe(state);
   });
 
   const resumes: [
@@ -1303,6 +1306,20 @@ describe("what the list and the detail say the caller may do", () => {
       { pause: true, resume: false, delete: false },
       none,
       null,
+    ]);
+  });
+
+  test("an ended routine offers only deleting, to the same callers", async () => {
+    const made = routine({ state: "ended" });
+    const { service } = world(rules, [made]);
+    const answers = [];
+    for (const id of [MANAGER, READER]) {
+      const detail = await service.get(person(id), made.id, { limit: 50 });
+      answers.push(detail.routine.allowed);
+    }
+    expect(answers).toEqual([
+      { pause: false, resume: false, delete: true },
+      { pause: false, resume: false, delete: false },
     ]);
   });
 

@@ -1,6 +1,6 @@
 {
-  "id": "3a94f2aa-84d1-4e8a-a365-b94782a9cf62",
-  "prevId": "626e2c45-6377-4061-af2c-99e16d287c2c",
+  "id": "1e6d6a4c-65f9-4b75-b73a-484a96cf88fc",
+  "prevId": "3a94f2aa-84d1-4e8a-a365-b94782a9cf62",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -16607,7 +16607,7 @@
         },
         "routines_state_check": {
           "name": "routines_state_check",
-          "value": "\"routines\".\"state\" IN ('on','paused','deleted') AND (\"routines\".\"state\" = 'paused') = (\"routines\".\"paused_reason\" IS NOT NULL) AND (\"routines\".\"paused_reason\" IS NULL OR \"routines\".\"paused_reason\" IN ('person','misses')) AND (\"routines\".\"state\" = 'deleted') = (\"routines\".\"deleted_at\" IS NOT NULL)"
+          "value": "\"routines\".\"state\" IN ('on','paused','ended','deleted') AND (\"routines\".\"state\" = 'paused') = (\"routines\".\"paused_reason\" IS NOT NULL) AND (\"routines\".\"paused_reason\" IS NULL OR \"routines\".\"paused_reason\" IN ('person','misses')) AND (\"routines\".\"state\" = 'deleted') = (\"routines\".\"deleted_at\" IS NOT NULL)"
         }
       },
       "isRLSEnabled": false

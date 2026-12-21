@@ -55,7 +55,8 @@ import { writeSucceededReceipt } from "../succeeded-receipt.ts";
 const ROUTINE_MOVES = {
   on: ["paused"],
   paused: ["on"],
-  deleted: ["on", "paused"],
+  ended: ["on", "paused"],
+  deleted: ["on", "paused", "ended"],
 } as const satisfies Record<RoutineState, readonly RoutineState[]>;
 const RUN_MOVES = {
   ended: ["open"],
@@ -113,7 +114,7 @@ const MOVE_OPERATIONS = {
   paused: "pause_routine",
   on: "resume_routine",
   deleted: "delete_routine",
-} as const satisfies Record<RoutineState, ReceiptOperation>;
+} as const satisfies Record<Exclude<RoutineState, "ended">, ReceiptOperation>;
 const CREATE_OPERATION = "create_routine" satisfies ReceiptOperation;
 
 const ms = (at: Instant) => new Date(at).getTime();
@@ -212,8 +213,9 @@ async function moveRoutine(
 
 /**
  * Writes the routine's misses in a row after one more result, under the
- * routine's lock, and pauses it there when it is `on` and the result stops
- * it: a crash between the two cannot leave it on past its stop.
+ * routine's lock. There a one-time routine is ended, its one run being over,
+ * and any other is paused when it is `on` and the result stops it: a crash
+ * between the two cannot leave it on past either.
  */
 async function recordResult(
   tx: Database,
@@ -233,6 +235,17 @@ async function recordResult(
       RETURNING *`),
   );
   if (counted === undefined) throw new Error("routine store: held row lost");
+  if (counted.schedule.kind === "once" && counted.state !== "deleted") {
+    return {
+      routine: await moveRoutine(
+        tx,
+        routineId,
+        "ended",
+        sql`paused_reason = NULL`,
+      ),
+      stopped: false,
+    };
+  }
   if (!stop || counted.state !== "on") {
     return { routine: routineOf(counted), stopped: false };
   }
@@ -559,20 +572,23 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
       return row?.refused === true;
     },
 
-    async skipRun(runId) {
-      const [row] = rowsOf<RunRow>(
-        await db.execute(sql`
-          UPDATE routine_runs SET state = 'skipped', reason = 'server_down',
-            missed_count = 1, ended_at = now()
-          WHERE id = ${runId}::uuid
-            AND state = ANY(${textArrayLiteral(RUN_MOVES.skipped)})
-          RETURNING *`),
-      );
-      if (row === undefined) {
-        throw new RoutineTransitionRefusedError("run", runId, "skipped");
-      }
-      return runOf(row);
-    },
+    skipRun: (runId) =>
+      db.transaction(async (tx) => {
+        const [row] = rowsOf<RunRow>(
+          await tx.execute(sql`
+            UPDATE routine_runs SET state = 'skipped', reason = 'server_down',
+              missed_count = 1, ended_at = now()
+            WHERE id = ${runId}::uuid
+              AND state = ANY(${textArrayLiteral(RUN_MOVES.skipped)})
+            RETURNING *`),
+        );
+        if (row === undefined) {
+          throw new RoutineTransitionRefusedError("run", runId, "skipped");
+        }
+        // Not a miss (`countsTowardStop`), but it ends a one-time routine.
+        await recordResult(tx, row.routine_id, "server_down");
+        return runOf(row);
+      }),
 
     async runs(routineId) {
       return rowsOf<RunRow>(
