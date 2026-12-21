@@ -243,8 +243,6 @@ export function blockedReason(
       return attention.reason === "transcript_near_limit"
         ? null
         : { text: t("session.blocked.transcriptLimit"), agent: false };
-    case "VARIABLE_REFUSED":
-      return { text: t("session.blocked.variableRefused"), agent: true };
     case "SOURCE_DELETED":
       return { text: t("session.blocked.sourceDeleted"), agent: false };
     default:

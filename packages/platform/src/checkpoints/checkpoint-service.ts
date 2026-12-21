@@ -232,11 +232,6 @@ export type SessionOutputBodyResult =
   | { status: "missing" }
   | { reason: string; status: "unavailable" };
 
-export type PushBundlesResult =
-  /** The bundle files, oldest first, each hashed to its manifest digest. */
-  | { files: string[]; status: "ready" }
-  | { reason: string; status: "unavailable" };
-
 export type CheckpointServiceDependencies = {
   /** Manifest codecs by engine name. */
   codecs: Readonly<Record<string, CheckpointCodec>>;
