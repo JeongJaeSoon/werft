@@ -4,6 +4,7 @@ import {
   type ConversationRuntimeTurn,
   type ConversationTurnId,
   conversationIdSchema,
+  conversationRuntimeIdSchema,
   conversationRuntimeTurnSchema,
   conversationTopicIdSchema,
 } from "@werft-ai/contracts";
@@ -15,6 +16,8 @@ import type {
 import type { ConversationTopicTurn } from "./ports/conversation-read-tool-store.ts";
 import { SOURCE_SET_LIMIT, type SourceKey } from "./source-sets.ts";
 import { createTopicSessionChecks } from "./topic-session-checks.ts";
+
+const runtimeA = conversationRuntimeIdSchema.parse(crypto.randomUUID());
 
 const place = (ts: string): SourceKey => ({
   inputId: null,
@@ -138,9 +141,9 @@ function setup(options: { repositoryReads?: false } = {}) {
     tick: (ms: number) => {
       clock += ms;
     },
-    async handOut(turn: ConversationRuntimeTurn) {
+    async handOut(turn: ConversationRuntimeTurn, runtimeId = runtimeA) {
       row(turn);
-      return checks.handOut(turn);
+      return checks.handOut(turn, runtimeId);
     },
     /** What a turn's tools read, into its row. */
     read(turn: ConversationRuntimeTurn, keys: SourceKey[]) {
@@ -159,8 +162,8 @@ function setup(options: { repositoryReads?: false } = {}) {
       if (found !== undefined) found.ended = true;
     },
     /** One whole turn: handed out, then ended. */
-    async serve(turn = turnOf(), completed = true) {
-      const out = await this.handOut(turn);
+    async serve(turn = turnOf(), completed = true, runtimeId = runtimeA) {
+      const out = await this.handOut(turn, runtimeId);
       this.end(turn, completed);
       return out;
     },
@@ -218,10 +221,22 @@ describe("a topic session that may have read a repository", () => {
 });
 
 describe("createTopicSessionChecks", () => {
+  test("drops when another runtime than the one the last turn went to takes the topic's next turn, and again when the first one takes the turn after", async () => {
+    const s = setup();
+    const runtimeB = conversationRuntimeIdSchema.parse(crypto.randomUUID());
+    await s.serve();
+    const second = await s.serve(turnOf(), true, runtimeB);
+    const third = await s.serve();
+    expect([second.topic_session, third.topic_session]).toEqual([
+      "drop",
+      "drop",
+    ]);
+  });
+
   test("a topic's first turn starts anew from the context assembled as it is handed out", async () => {
     const s = setup();
     const turn = turnOf();
-    const out = await s.checks.handOut(turn);
+    const out = await s.checks.handOut(turn, runtimeA);
     expect(out.topic_session).toBe("drop");
     expect(out.fresh_input).toEqual({
       id: turn.fresh_input.id,
@@ -374,6 +389,8 @@ describe("createTopicSessionChecks", () => {
       expect(out.topic_session).toBe("drop");
       expect(out.fresh_input.text).toBe("hi");
     }
+    s.state.result = null;
+    expect((await s.serve()).topic_session).toBe("keep");
   });
 
   test("another topic's session is checked apart", async () => {
