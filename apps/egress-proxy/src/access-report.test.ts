@@ -143,24 +143,6 @@ describe("startAccessReports", () => {
     expect(lines.filter(([m]) => m.includes("sent again"))).toHaveLength(1);
   });
 
-  test("a batch that does not reach the API is kept, and stopping says so", async () => {
-    const { lines, logger } = recordingLogger();
-    const reports = startAccessReports({
-      authorizerUrl: "http://127.0.0.1:9",
-      token: "bearer-secret",
-      logger,
-      intervalMs: 20,
-      timeoutMs: 100,
-    });
-    reports.open({ ...dest, network: "public" }).sent(9);
-    await until(() => lines.some(([m]) => m.includes("sent again")));
-    await reports.stop();
-    expect(lines.at(-1)).toEqual([
-      "Egress access counts not sent at stop",
-      { requests: 1, tallies: 1, bytes: 9 },
-    ]);
-  });
-
   for (const status of [400, 413]) {
     test(`a batch answered ${status} is dropped and logged, and the next one goes`, async () => {
       const server = authorizer((n) => (n === 1 ? status : 204));

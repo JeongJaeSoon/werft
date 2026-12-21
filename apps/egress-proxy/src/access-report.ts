@@ -2,8 +2,6 @@ import { createHash, randomUUID } from "node:crypto";
 import type { ProxyLogger } from "./logger.ts";
 import { messageOf } from "./message-of.ts";
 
-export const EGRESS_ACCESSES_PATH = "/egress-accesses";
-
 /** Where an exchange went, and whose attempt it was. */
 export type AccessKey = {
   /** The request's `egress_report` token; only its digest is kept. */
@@ -72,49 +70,45 @@ export function startAccessReports(options: {
   timeoutMs?: number;
   now?: () => number;
 }): AccessCounts & { stop(): Promise<void> } {
-  const url = new URL(EGRESS_ACCESSES_PATH, options.authorizerUrl);
+  const url = new URL("/egress-accesses", options.authorizerUrl);
   const instance = randomUUID();
   const now = options.now ?? Date.now;
-  const stamp = () => new Date(now()).toISOString();
   let pending = new Map<string, Tally>();
+  // When the first and the last count in `pending` were made.
   let from = "";
   let to = "";
   let sequence = 0;
   let frozen: Request[] = [];
-  let sending: Promise<void> = Promise.resolve();
+  let sending: Promise<void> | null = null;
   let failures = 0;
   let skip = 0;
-  let busy = false;
-  let stopped = false;
   let unknownTold = false;
-
-  const tally = (key: string, make: () => Tally): Tally => {
-    to = stamp();
-    if (pending.size === 0) from = to;
-    let one = pending.get(key);
-    if (one === undefined) {
-      one = make();
-      pending.set(key, one);
-    }
-    return one;
-  };
 
   const open = (key: AccessKey): AccessCounter => {
     // The digest the API finds the attempt by; the token itself goes no further.
     const token_hash = createHash("sha256").update(key.token).digest("hex");
     const id = `${token_hash} ${key.host} ${key.port} ${key.network}`;
-    const mine = () =>
-      tally(id, () => ({
-        token_hash,
-        route: "forward",
-        route_ref: null,
-        host: key.host,
-        port: key.port,
-        network: key.network,
-        connections: 0,
-        bytes_sent: 0,
-        bytes_received: 0,
-      }));
+    // Looked up at every count: a batch takes the tallies with it.
+    const mine = (): Tally => {
+      to = new Date(now()).toISOString();
+      if (pending.size === 0) from = to;
+      let one = pending.get(id);
+      if (one === undefined) {
+        one = {
+          token_hash,
+          route: "forward",
+          route_ref: null,
+          host: key.host,
+          port: key.port,
+          network: key.network,
+          connections: 0,
+          bytes_sent: 0,
+          bytes_received: 0,
+        };
+        pending.set(id, one);
+      }
+      return one;
+    };
     mine().connections += 1;
     return {
       sent(bytes) {
@@ -158,25 +152,21 @@ export function startAccessReports(options: {
     return requests;
   }
 
-  async function post(request: Request): Promise<Response> {
-    return fetch(url, {
-      method: "POST",
-      headers: {
-        authorization: `Bearer ${options.token}`,
-        "content-type": "application/json",
-      },
-      body: request.body,
-      redirect: "error",
-      signal: AbortSignal.timeout(options.timeoutMs ?? TIMEOUT_MS),
-    });
-  }
-
   async function drain(): Promise<void> {
     if (frozen.length === 0) frozen = freeze();
     for (const request of frozen.slice()) {
       let why: string;
       try {
-        const response = await post(request);
+        const response = await fetch(url, {
+          method: "POST",
+          headers: {
+            authorization: `Bearer ${options.token}`,
+            "content-type": "application/json",
+          },
+          body: request.body,
+          redirect: "error",
+          signal: AbortSignal.timeout(options.timeoutMs ?? TIMEOUT_MS),
+        });
         await response.body?.cancel();
         if (response.ok || DROPPED.has(response.status)) {
           frozen.shift();
@@ -213,10 +203,8 @@ export function startAccessReports(options: {
       skip -= 1;
       return;
     }
-    if (busy) return;
-    busy = true;
-    sending = drain().finally(() => {
-      busy = false;
+    sending ??= drain().finally(() => {
+      sending = null;
     });
   }, options.intervalMs ?? INTERVAL_MS);
   timer.unref();
@@ -224,8 +212,6 @@ export function startAccessReports(options: {
   return {
     open,
     async stop() {
-      if (stopped) return;
-      stopped = true;
       clearInterval(timer);
       await sending;
       const left = [...frozen, ...freeze()];

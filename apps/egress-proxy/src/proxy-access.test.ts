@@ -59,6 +59,7 @@ const resolve: EgressResolver = async (host) => {
   const found: Record<string, string[]> = {
     "api.example.com": ["93.184.216.34"],
     "registry.example.com": ["93.184.216.40"],
+    "nas.corp": ["10.0.0.7"],
   };
   const addresses = found[host];
   if (addresses === undefined) throw new Error("NXDOMAIN");
@@ -243,13 +244,32 @@ describe("what the forward proxy counts", () => {
     );
   });
 
-  test("an address on the proxy's own lists is not counted", async () => {
+  test("a private address is counted as private", async () => {
+    forwardAnswer = () =>
+      Response.json({
+        decision: "allow",
+        network: "private",
+        deny: ["db.internal"],
+        credential_hosts: [],
+        recheck: true,
+      });
     const talk = await client(proxy.port);
-    talk.socket.write(request("http://registry.example.com/x"));
+    talk.socket.write(request("http://nas.corp/x"));
     await until(() => talk.text().endsWith("ok"));
     talk.socket.end();
-    expect(talk.text()).toStartWith("HTTP/1.1 200");
-    expect(counted).toEqual([]);
+    expect(counted.map((one) => one.key.network)).toEqual(["private"]);
+  });
+
+  test("an address on the proxy's own lists is not counted, not even to the exchange before it", async () => {
+    const talk = await client(proxy.port);
+    talk.socket.write(request("http://api.example.com/one"));
+    await until(() => talk.text().endsWith("ok"));
+    talk.socket.write(request("http://registry.example.com/x"));
+    await until(() => talk.text().split("\r\n\r\nok").length === 3);
+    talk.socket.end();
+    expect(counted.map((one) => [one.key.host, one.received])).toEqual([
+      ["api.example.com", ANSWER.length],
+    ]);
   });
 
   test("a request the workspace does not allow is refused and not counted", async () => {
