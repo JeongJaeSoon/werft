@@ -125,6 +125,7 @@ import {
   dispatchWorkflowResponseSchema,
   dmMessageParamsSchema,
   dmTopicParamsSchema,
+  effectivePermissionsSchema,
   egressAllowRequestParamsSchema,
   egressAllowRequestSchema,
   egressCaStatusSchema,
@@ -284,6 +285,11 @@ import {
   passwordResetResponseSchema,
   patchGitHubRepositoryRequestSchema,
   pauseSessionRequestSchema,
+  permissionExportQuerySchema,
+  permissionExportSchema,
+  permissionPolicySnapshotSchema,
+  permissionPreviewRequestSchema,
+  permissionPreviewSchema,
   personalMcpReviewRequestSchema,
   personalMcpReviewResponseSchema,
   pickAgentGitHubRepositoryRequestSchema,
@@ -545,6 +551,7 @@ import {
   workspaceMcpServerParamsSchema,
   workspaceMcpServerSchema,
   workspaceParamsSchema,
+  workspacePermissionsSchema,
 } from "@werft-ai/contracts";
 import {
   EXECUTION_QUEUE_WINDOW_SEC,
@@ -581,6 +588,9 @@ const openApiDocumentResponseSchema = z.looseObject({
 
 // Request schemas are rendered as input (defaults optional); responses as output.
 const requestComponents = {
+  PermissionExportQuery: permissionExportQuerySchema,
+  PermissionPreviewRequest: permissionPreviewRequestSchema,
+  ReplaceWorkspacePermissionsRequest: permissionPolicySnapshotSchema,
   CreateSessionRequest: createSessionRequestSchema,
   ListSessionsQuery: listSessionsQuerySchema,
   ListAgentsQuery: listAgentsQuerySchema,
@@ -730,6 +740,11 @@ const requestComponents = {
   PutAgentBudgetLimitRequest: putAgentBudgetLimitRequestSchema,
 } satisfies Record<string, z.ZodType>;
 const responseComponents = {
+  WorkspacePermissions: workspacePermissionsSchema,
+  PermissionExport: permissionExportSchema,
+  PermissionPolicySnapshot: permissionPolicySnapshotSchema,
+  PermissionPreview: permissionPreviewSchema,
+  EffectivePermissions: effectivePermissionsSchema,
   ApiErrorResponse: apiErrorResponseSchema,
   ApiRootResponse: apiRootResponseSchema,
   HealthResponse: healthResponseSchema,
@@ -1806,6 +1821,20 @@ const ALL_SCOPES = [
   "sessions:control",
   "sessions:recover",
 ];
+const EXAMPLE_POLICY = {
+  version: 1,
+  workspace_id: EXAMPLE_WORKSPACE.id,
+  groups: [],
+  roles: [],
+  assignments: [
+    {
+      target: { kind: "user", id: EXAMPLE_USER_ID },
+      roles: [],
+      groups: [],
+      permissions: [{ action: "agent.create", effect: "deny" }],
+    },
+  ],
+};
 const EXAMPLE_TEAM_ID = "019a0000-0000-7000-8000-00000000b0a1";
 const EXAMPLE_TEAM_MEMBER_ID = "5b9e2d7c-1a4f-4c3b-9e8d-7f6a5b4c3d21";
 const EXAMPLE_TEAM = {
@@ -10600,6 +10629,149 @@ export const API_ROUTE_DECLARATIONS = [
     success: { status: 200, schema: "RevokeApiKeyResponse" },
     errors: [401, 403, 404, 503],
     idempotent: false,
+  },
+  {
+    method: "get",
+    path: "/v1/workspace/permissions",
+    operationId: "getWorkspacePermissions",
+    tag: "Members",
+    summary: "Read roles, groups, assignments and the permission matrix",
+    description:
+      "Signed-in workspace admins (`member.manage`). Returns the current revision, base role rules, active members and teams. Only actions marked assignable accept overrides. A role or scope alone cannot grant access to a private resource.",
+    auth: "session",
+    success: {
+      status: 200,
+      schema: "WorkspacePermissions",
+      description:
+        "The current policy, active directory and action matrix. This example shows one row.",
+      example: {
+        revision: 1,
+        policy: EXAMPLE_POLICY,
+        teams: [],
+        users: [{ id: EXAMPLE_USER_ID, name: "Ada", role: "member" }],
+        matrix: [
+          {
+            action: "agent.create",
+            roles: ["admin", "member"],
+            agent_admin: false,
+            scope: null,
+            outside_share: false,
+            assignable: true,
+            check: "role",
+          },
+        ],
+      },
+    },
+    errors: [401, 403, 503],
+  },
+  {
+    method: "post",
+    path: "/v1/workspace/permissions/preview",
+    operationId: "previewWorkspacePermissions",
+    tag: "Members",
+    summary: "Review a proposed policy",
+    description:
+      "Signed-in workspace admins (`member.manage`). Send a policy object or the original JSON or YAML text in document. The server checks the revision, workspace, targets, references and permitted actions before returning normalized data and a diff. Nothing is saved.",
+    auth: "session",
+    body: "PermissionPreviewRequest",
+    requestExample: { revision: 0, document: EXAMPLE_POLICY },
+    success: {
+      status: 200,
+      schema: "PermissionPreview",
+      description:
+        "The full proposed replacement and each added, modified or removed entry.",
+      example: {
+        revision: 0,
+        policy: EXAMPLE_POLICY,
+        changes: [
+          {
+            section: "assignments",
+            id: `user:${EXAMPLE_USER_ID}`,
+            change: "add",
+          },
+        ],
+      },
+    },
+    errors: [400, 401, 403, 409, 413, 503],
+    errorCodes: { 409: ["REVISION_CONFLICT"] },
+    idempotent: false,
+  },
+  {
+    method: "put",
+    path: "/v1/workspace/permissions",
+    operationId: "replaceWorkspacePermissions",
+    tag: "Members",
+    summary: "Apply a reviewed permission policy",
+    description:
+      "Signed-in workspace admins (`member.manage`). Send the revision and policy from preview. Omitted entries are removed. The save rechecks the editor and live targets. On REVISION_CONFLICT, read and review the current policy again. A change records a set_workspace_permissions receipt.",
+    auth: "session",
+    body: "ReplaceWorkspacePermissionsRequest",
+    requestExample: { revision: 0, policy: EXAMPLE_POLICY },
+    success: {
+      status: 200,
+      schema: "PermissionPolicySnapshot",
+      description:
+        "The saved document and revision. Saving identical content preserves the revision.",
+      example: { revision: 1, policy: EXAMPLE_POLICY },
+    },
+    errors: [400, 401, 403, 409, 413, 503],
+    errorCodes: { 409: ["REVISION_CONFLICT"] },
+    idempotent: false,
+  },
+  {
+    method: "get",
+    path: "/v1/workspace/permissions/export",
+    operationId: "exportWorkspacePermissions",
+    tag: "Members",
+    summary: "Export the saved policy",
+    description:
+      "Signed-in workspace admins (`member.manage`). Choose json or yaml. The document contains workspace-local identifiers. It omits memberships, resource relationships, credentials and the revision.",
+    auth: "session",
+    query: "PermissionExportQuery",
+    success: {
+      status: 200,
+      schema: "PermissionExport",
+      description: "The current policy encoded as requested.",
+      example: { document: JSON.stringify(EXAMPLE_POLICY, null, 2) },
+    },
+    errors: [400, 401, 403, 503],
+  },
+  {
+    method: "get",
+    path: "/v1/members/{user_id}/permissions",
+    operationId: "getEffectivePermissions",
+    tag: "Members",
+    summary: "Explain a member’s saved permissions",
+    description:
+      "Signed-in workspace admins (`member.manage`). Returns effects and their direct, team, role and group sources. Denials take priority. A conditional result still needs the actual resource or scope check. An inactive or unknown member returns 404.",
+    auth: "session",
+    success: {
+      status: 200,
+      schema: "EffectivePermissions",
+      description:
+        "The base role and effective actions. This example shows one direct denial.",
+      example: {
+        revision: 1,
+        user_id: EXAMPLE_USER_ID,
+        role: "member",
+        permissions: [
+          {
+            action: "agent.create",
+            result: "deny",
+            sources: [
+              {
+                target: { kind: "user", id: EXAMPLE_USER_ID },
+                action: "agent.create",
+                effect: "deny",
+                role_id: null,
+                group_id: null,
+              },
+            ],
+          },
+        ],
+      },
+    },
+    errors: [401, 403, 404, 503],
   },
   {
     method: "post",

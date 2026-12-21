@@ -1,0 +1,136 @@
+import { expect, test } from "bun:test";
+import {
+  CSRF_HEADER_NAME,
+  CSRF_HEADER_VALUE,
+  type PermissionPolicySnapshot,
+  REQUEST_BODY_MAX_BYTES,
+} from "@werft-ai/contracts";
+import {
+  createAuthorizationPolicy,
+  createPermissionService,
+  emptyPermissionPolicy,
+  requirePermissionRevision,
+} from "@werft-ai/platform";
+import { fakeWebSessions } from "../../../testing/web-session.ts";
+import { recordRouteErrors } from "../../route-error-coverage.ts";
+import { registerPermissionRoutes } from "./permissions.ts";
+
+const createApiApp = recordRouteErrors(
+  "routes/access-control/permissions.test.ts",
+);
+const workspaceId = crypto.randomUUID(),
+  userId = crypto.randomUUID();
+const { identity, keyStore, cookieFor } = fakeWebSessions(workspaceId);
+const policy = emptyPermissionPolicy(workspaceId);
+const snapshot: PermissionPolicySnapshot = { revision: 3, policy };
+const service = createPermissionService({
+  authorization: createAuthorizationPolicy(),
+  store: {
+    async directory() {
+      return {
+        ...snapshot,
+        users: [{ id: userId, role: "member", name: "Member" }],
+        teams: [],
+      };
+    },
+    async teamIds() {
+      return new Set();
+    },
+    async sources() {
+      return [];
+    },
+    async replace(actor, next) {
+      expect(actor.workspaceId).toBe(workspaceId);
+      requirePermissionRevision(snapshot.revision, next.revision);
+      return { ...next, revision: 4 };
+    },
+  },
+});
+const app = createApiApp({
+  identity,
+  keyStore,
+  registerRoutes: (router) => registerPermissionRoutes(router, service),
+});
+const path = "/v1/workspace/permissions";
+const preview = `${path}/preview`;
+const effective = `/v1/members/${userId}/permissions`;
+const readExport = `${path}/export?format=yaml`;
+function request(
+  url: string,
+  body?: unknown,
+  role: "admin" | "member" = "admin",
+) {
+  return app.request(url, {
+    method: body === undefined ? "GET" : url === preview ? "POST" : "PUT",
+    headers: {
+      Cookie: cookieFor(role),
+      [CSRF_HEADER_NAME]: CSRF_HEADER_VALUE,
+      "Content-Type": "application/json",
+    },
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+  });
+}
+
+test("a member cannot inspect the catalog or another member, export, preview or save", async () => {
+  for (const url of [path, effective, readExport])
+    expect((await request(url, undefined, "member")).status).toBe(403);
+  expect(
+    (await request(preview, { revision: 3, document: policy }, "member"))
+      .status,
+  ).toBe(403);
+  expect((await request(path, snapshot, "member")).status).toBe(403);
+});
+
+test("a manager can export and review a versioned change before applying it", async () => {
+  expect(await (await request(path)).json()).toMatchObject(snapshot);
+  expect(await (await request(effective)).json()).toMatchObject({
+    user_id: userId,
+    revision: 3,
+  });
+  const exported = (await (await request(readExport)).json()) as {
+    document: string;
+  };
+  expect(
+    await (
+      await request(preview, { revision: 3, document: exported.document })
+    ).json(),
+  ).toEqual({ ...snapshot, changes: [] });
+  const group = {
+    id: crypto.randomUUID(),
+    name: "Auditors",
+    permissions: [{ action: "audit_log.read", effect: "allow" }],
+  };
+  const edited = { ...policy, groups: [group] };
+  const diff = await request(preview, { revision: 3, document: edited });
+  expect(await diff.json()).toEqual({
+    revision: 3,
+    policy: edited,
+    changes: [{ section: "groups", id: group.id, change: "add" }],
+  });
+  expect(
+    await (await request(path, { revision: 3, policy: edited })).json(),
+  ).toEqual({ revision: 4, policy: edited });
+});
+
+test("both writes reject invalid bodies, stale versions and oversized documents", async () => {
+  for (const url of [path, preview]) {
+    expect((await request(url, {})).status).toBe(400);
+    expect(
+      (
+        await request(url, {
+          revision: 2,
+          ...(url === preview ? { document: policy } : { policy }),
+        })
+      ).status,
+    ).toBe(409);
+    expect(
+      (await request(url, { document: "x".repeat(REQUEST_BODY_MAX_BYTES) }))
+        .status,
+    ).toBe(413);
+  }
+  expect((await request(`${path}/export?format=csv`)).status).toBe(400);
+  expect((await request("/v1/members/invalid/permissions")).status).toBe(404);
+  expect(
+    (await request(`/v1/members/${crypto.randomUUID()}/permissions`)).status,
+  ).toBe(404);
+});

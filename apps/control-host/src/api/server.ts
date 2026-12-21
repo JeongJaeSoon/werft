@@ -52,6 +52,7 @@ import {
   createPostgresMemberStore,
   createPostgresMemoryStore,
   createPostgresPendingRequests,
+  createPostgresPermissionStore,
   createPostgresPullRequestDrain,
   createPostgresPullRequests,
   createPostgresPushIntents,
@@ -162,6 +163,7 @@ import {
   createMemoryService,
   createOutcomeRefresher,
   createPendingRequestService,
+  createPermissionService,
   createPullRequestDrain,
   createPullRequestService,
   createPushExecutor,
@@ -401,6 +403,7 @@ import { registerLinkedAccountRoutes } from "./routes/access-control/linked-acco
 import { registerLoginProviderRoutes } from "./routes/access-control/login-providers.ts";
 import { registerLoginSettingsRoutes } from "./routes/access-control/login-settings.ts";
 import { registerMemberRoutes } from "./routes/access-control/members.ts";
+import { registerPermissionRoutes } from "./routes/access-control/permissions.ts";
 import { registerSessionShareRoutes } from "./routes/access-control/session-shares.ts";
 import { registerTeamRoutes } from "./routes/access-control/teams.ts";
 import { registerAgentPullRequestRoutes } from "./routes/action/agent-pull-request.ts";
@@ -1362,6 +1365,10 @@ const apiKeys = createApiKeyService({
 const shares = createSessionShareService({
   authorization,
   store: sessionShares,
+});
+const permissions = createPermissionService({
+  authorization,
+  store: createPostgresPermissionStore(db),
 });
 const teams = createTeamService({
   authorization,
@@ -2378,6 +2385,7 @@ const app = createApiApp({
     registerSlackNoticeRoutes(router, slackNotices);
     registerApiKeyRoutes(router, apiKeys);
     registerTeamRoutes(router, teams, agentAdmins, slackChannels);
+    registerPermissionRoutes(router, permissions);
     registerAgentUsageRoutes(router, agentUsage);
     registerAgentCallerLimitsRoutes(router, agentCallerLimits);
     registerCredentialBindingRoutes(router, credentialBindingService);
