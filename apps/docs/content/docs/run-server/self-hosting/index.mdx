@@ -66,9 +66,11 @@ Werft 서버는 API(웹 콘솔 포함), scheduler, reconciler, egress proxy, Pos
 | LiteLLM을 거친 Claude 세션에 auto mode 판정이 나온다 | [아래](#auto-mode-check) | 확인됨(오너 실측) |
 | 허용 주소에 LLM 서비스 주소와 GitHub API 주소가 없다 | 설정의 **외부 접속 주소** 화면 또는 `GET /v1/workspace/egress-destinations` ([허용 주소](/agents/network-access)) | `api.anthropic.com`, `api.openai.com`, `api.github.com`이 없다 |
 | WebFetch 사전 도메인 확인이 꺼져 있다 | `GET /v1/auth/me`의 `workspace.settings.web_fetch_preflight`. 화면에서는 **WebFetch 사전 도메인 확인(Anthropic)** | `false` (기본값은 `true`) |
-| MCP 개인 연결 | 결정 대기 | 결정 대기 |
+| GitHub 개인 연결용 App(역할 `personal`)을 등록하지 않는다 | `/settings/workspace/integrations/github`의 App 목록 ([GitHub](/integrations/github)) | 개인 연결용 App이 없다. 지금 판의 App 역할은 `author`와 `reviewer`뿐이다 |
 | worker 격리 확인 Job의 판정 | `kubectl -n werft-workers logs job/werft-isolation-check` ([확인](/run-server/self-hosting/kubernetes#확인)) | `isolated` |
 | worker 노드 점검 | [worker 노드 점검](/run-server/self-hosting/worker-nodes#node-check) | 모든 항목이 정상 |
+
+MCP 개인 연결 줄은 오너 결정 대기(보안 질문 2)이며, 정해지면 이 표에 더한다.
 
 LLM 서비스 주소를 허용 주소에 넣어도 앱은 막지 않는다. 그 호출은 사내 LiteLLM을 거치지 않아 사용량과 비용에 잡히지 않으므로, 이 점검표에서 없는지 본다.
 

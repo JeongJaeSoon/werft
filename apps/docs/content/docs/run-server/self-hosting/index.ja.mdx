@@ -66,9 +66,11 @@ Werft サーバーは API（Webコンソール含む）、scheduler、reconciler
 | LiteLLM を経由した Claude セッションで auto mode の判定が出ます | [下](#auto-mode-check) | 確認済み（オーナー実測） |
 | 許可アドレスに LLM サービスのアドレスと GitHub API のアドレスがありません | 設定の **外部接続先** 画面、または `GET /v1/workspace/egress-destinations`（[許可アドレス](/agents/network-access)） | `api.anthropic.com`、`api.openai.com`、`api.github.com` がない |
 | WebFetch の事前ドメイン確認がオフです | `GET /v1/auth/me` の `workspace.settings.web_fetch_preflight`。画面では **WebFetch の事前ドメイン確認(Anthropic)** | `false`（既定値は `true`） |
-| MCP の個人接続 | 決定待ち | 決定待ち |
+| GitHub の個人接続用 App（ロール `personal`）を登録しません | `/settings/workspace/integrations/github` の App 一覧（[GitHub](/integrations/github)） | 個人接続用の App がない。このバージョンの App ロールは `author` と `reviewer` だけ |
 | worker 隔離確認 Job の判定 | `kubectl -n werft-workers logs job/werft-isolation-check`（[確認](/run-server/self-hosting/kubernetes#확인)） | `isolated` |
 | worker ノードの点検 | [worker ノードの点検](/run-server/self-hosting/worker-nodes#node-check) | すべての項目が正常 |
+
+MCP の個人接続の行はオーナーの決定待ち（セキュリティ質問 2）で、決まり次第この表に追加します。
 
 LLM サービスのアドレスを許可アドレスに追加しても、アプリはブロックしません。その呼び出しは社内の LiteLLM を経由せず、使用量と費用に記録されないため、このチェックリストで存在しないことを確認します。
 
