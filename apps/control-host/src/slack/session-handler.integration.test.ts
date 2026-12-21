@@ -17150,6 +17150,7 @@ describe.each(ENGINES)("a bare mention of cut-off work on %s", (engine) => {
       { card: true },
     );
     await allowBots(fixture, [REVIEW_BOT]);
+    slack.users.set(REVIEW_BOT, { isBot: true, name: "code-review" });
     const updatesBefore = slack.updates.length;
     await deliver(
       fixture,
