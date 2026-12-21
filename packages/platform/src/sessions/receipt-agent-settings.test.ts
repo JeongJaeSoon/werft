@@ -78,7 +78,13 @@ function service(
 ) {
   const authorization = createAuthorizationPolicy({
     identity: {
-      reread: async (s) => ({ status: "ok", principal: s.principal }),
+      reread: async (s) => ({
+        status: "ok",
+        principal: s.principal,
+        ...(s.principal.kind === "api_key"
+          ? { keyCreator: { userId: PEOPLE.W[1], role: PEOPLE.W[0] } }
+          : {}),
+      }),
     },
     agents: {
       agentOf: async (_ws, resource) =>
@@ -162,6 +168,29 @@ test("a receipt on an agent's settings is read by those inside it", async () => 
   const inside = { W: "ok", L: "ok", T: "ok", O: "NOT_FOUND" };
   expect(await readers(onAgent)).toEqual(inside);
   expect(await readers(onBinding)).toEqual(inside);
+});
+
+test("an admin's personal key reads no receipt on an agent's settings", async () => {
+  const caller = callerFor(
+    {
+      kind: "api_key",
+      id: crypto.randomUUID(),
+      owner_id: WORKSPACE,
+      workspace_id: WORKSPACE,
+      scopes: ["sessions:read"],
+    },
+    { kind: "api" },
+    "r",
+    { creatorId: PEOPLE.W[1] },
+  );
+  for (const stored of [onAgent, onBinding]) {
+    await expect(
+      service(stored).getReceipt(caller, stored.id),
+    ).rejects.toMatchObject({
+      code: "FORBIDDEN",
+      details: { reason_code: "role" },
+    });
+  }
 });
 
 test("a binding receipt that names no agent is shown to nobody", async () => {

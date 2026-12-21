@@ -569,6 +569,7 @@ const PUBLISH_PATHS = [
   "packages/runtime-core/src/image-runtime.ts",
   "apps/worker/src/image-runtime.ts",
   "apps/worker/git-hooks/pre-push",
+  "apps/worker/managed-settings.json",
   "packages/testkit/src/seed-credentials-main.ts",
   "packages/testkit/src/fakes/github.ts",
   "packages/testkit/src/git-http.ts",

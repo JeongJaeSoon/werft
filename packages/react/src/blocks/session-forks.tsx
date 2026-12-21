@@ -7,7 +7,7 @@ import {
   titleGraphemes,
 } from "@werft-ai/contracts";
 import { Button, formatTimestamp, Input, Text } from "@werft-ai/ui";
-import { ChevronRight, GitBranch, Pencil } from "lucide-react";
+import { ChevronRight, Pencil } from "lucide-react";
 import {
   type FormEvent,
   type ReactNode,
@@ -29,7 +29,12 @@ export function hasForkLinks(session: ForkLinks | undefined): boolean {
   return Boolean(session?.forked_from) || (session?.forks?.length ?? 0) > 0;
 }
 
-const LINK = "text-(color:--werft-color-link) underline underline-offset-2";
+/**
+ * A link inside a line of words. A faint underline marks it without relying on
+ * colour alone, and hover draws it in full.
+ */
+export const HEAD_LINK =
+  "text-(color:--werft-color-link) underline decoration-1 decoration-link/40 underline-offset-2 hover:decoration-link";
 
 /** The message with a node where its `{title}` stands. */
 function around(text: string, title: ReactNode): ReactNode {
@@ -69,61 +74,59 @@ function forkCount(forks: readonly SessionFork[]): {
 }
 
 /**
- * The line under the title: where the session was forked from and what was
+ * The head line's parts for where the session was forked from and what was
  * forked from it. More than one fork opens the details tab's list.
  */
-export function SessionForkLine({
-  session,
-  onShowForks,
-}: {
-  readonly session: ForkLinks;
-  readonly onShowForks: () => void;
-}) {
+export function useForkParts(session: ForkLinks, onShowForks: () => void) {
   const { t } = useBlockText();
   const { renderLink } = useWerft();
   const from = session.forked_from;
   const forks = session.forks ?? [];
-  if (!hasForkLinks(session)) return null;
   const parts: { readonly key: string; readonly node: ReactNode }[] = [];
   if (from) {
     parts.push({
       key: "from",
+      // One element, so the words stay against the name in the line's flex.
       node:
-        from.session_id && from.readable
-          ? around(
+        from.session_id && from.readable ? (
+          <span>
+            {around(
               t("session.fork.headFrom"),
               renderLink({
                 to: "session",
                 id: from.session_id,
-                className: LINK,
+                className: HEAD_LINK,
                 children: (
                   <SessionName id={from.session_id} title={from.title} />
                 ),
               }),
-            )
-          : t("session.fork.headFromHidden"),
+            )}
+          </span>
+        ) : (
+          t("session.fork.headFromHidden")
+        ),
     });
     parts.push({
       key: "checkpoint",
-      node: (
-        <span className="text-muted-foreground">
-          {t("session.fork.checkpoint", { revision: from.revision })}
-        </span>
-      ),
+      node: t("session.fork.checkpoint", { revision: from.revision }),
     });
   }
   const only = forks.length === 1 ? forks[0] : undefined;
   if (only) {
     parts.push({
       key: "fork",
-      node: around(
-        t("session.fork.kidsOne"),
-        renderLink({
-          to: "session",
-          id: only.id,
-          className: LINK,
-          children: <SessionName id={only.id} title={only.title} />,
-        }),
+      node: (
+        <span>
+          {around(
+            t("session.fork.kidsOne"),
+            renderLink({
+              to: "session",
+              id: only.id,
+              className: HEAD_LINK,
+              children: <SessionName id={only.id} title={only.title} />,
+            }),
+          )}
+        </span>
       ),
     });
   } else if (forks.length > 1) {
@@ -134,7 +137,7 @@ export function SessionForkLine({
         <Button
           variant="link"
           // The line's own size and a link's look: it opens the list.
-          className="h-auto p-0 font-normal text-control underline underline-offset-2 md:text-body"
+          className={`h-auto p-0 font-normal text-control ${HEAD_LINK}`}
           onClick={(event) => {
             onShowForks();
             focusForks(event.currentTarget.ownerDocument);
@@ -145,31 +148,7 @@ export function SessionForkLine({
       ),
     });
   }
-  return (
-    <p
-      data-slot="session-fork-line"
-      className="m-0 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 text-control text-foreground leading-5 md:text-body"
-    >
-      {/* Each dot leads the part after it, and the icon the first part's
-          text, so a wrap never strands either. */}
-      {parts.map((part, at) => (
-        <span key={part.key} className="min-w-0">
-          {at > 0 ? (
-            <span className="mr-2 text-muted-foreground" aria-hidden="true">
-              ·
-            </span>
-          ) : (
-            <GitBranch
-              className="mr-2 inline size-4 align-middle"
-              strokeWidth={1.5}
-              aria-hidden="true"
-            />
-          )}
-          {part.node}
-        </span>
-      ))}
-    </p>
-  );
+  return parts;
 }
 
 /** Names the details tab's list of forks, where the line's count lands. */

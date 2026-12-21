@@ -6,6 +6,8 @@ export type McpChannelGuests = "absent" | "present" | "unknown";
 /**
  * Where a session runs, as far as whose account its MCP calls may use.
  * - `channel`: a Slack channel, with its per-channel switch.
+ * - `routine`: the channel a routine's turn runs in, with that switch. A
+ *   routine is no person, so it never takes a person's account.
  * - `external`: a channel shared with another organization, or a turn a
  *   Slack guest or a person of another organization asked for.
  * - `team_web`: a web session only the agent's managing team sees.
@@ -17,6 +19,7 @@ export type McpChannelGuests = "absent" | "present" | "unknown";
  */
 export type McpAccountPlace =
   | { kind: "channel"; switchedOn: boolean; guests: McpChannelGuests }
+  | { kind: "routine"; switchedOn: boolean; guests: McpChannelGuests }
   | { kind: "external" }
   | { kind: "team_web" }
   | { kind: "wide_web" }
@@ -54,7 +57,8 @@ export type McpAccountChoice =
  * workspace. A switched-on channel with no guest and a team-only web
  * session go agent, workspace. Anywhere else only the workspace's. The
  * tool's kind and who asked do not matter, so a session keeps its account
- * from turn to turn.
+ * from turn to turn. A routine's turn is the exception: it goes as its
+ * channel does, and never on a person's account.
  */
 export function chooseMcpAccount(input: {
   place: McpAccountPlace;
@@ -74,6 +78,7 @@ export function chooseMcpAccount(input: {
       placeIsAgentFirst = true;
       break;
     case "channel":
+    case "routine":
       placeIsAgentFirst =
         place.switchedOn === true && place.guests === "absent";
       break;
@@ -84,7 +89,8 @@ export function chooseMcpAccount(input: {
       throw new Error(`unknown MCP account place: ${String(unknownPlace)}`);
     }
   }
-  const personal = personalChosen === true || placeIsPersonal;
+  const personal =
+    place.kind !== "routine" && (personalChosen === true || placeIsPersonal);
   const agentFirst = personal || placeIsAgentFirst;
   const account: McpAccount | null =
     personal && connections.user !== null

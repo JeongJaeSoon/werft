@@ -47,6 +47,21 @@ describe("which lines of env a session may take", () => {
     );
   });
 
+  test("a line that moves where libpq connects is left out, so a local login goes nowhere else", () => {
+    const lines = {
+      PGHOST: "db.example.com",
+      PGHOSTADDR: "203.0.113.7",
+      PGSERVICE: "prod",
+      PGSERVICEFILE: "/workspace/repo/pg_service.conf",
+      PGSYSCONFDIR: "/workspace/repo",
+    };
+    const result = usableEnv(lines, { connectionNames: none });
+    expect(result.env).toEqual({});
+    expect(result.skipped).toEqual(
+      Object.keys(lines).map((name) => ({ name, reason: "reserved" })),
+    );
+  });
+
   test("the connection's name is secret_name only when the workspace has that connection; without it the sensitive name still holds the line back", () => {
     expect(
       usableEnv({ SLACK_API_KEY: "a" }, { connectionNames: none }).skipped,
@@ -132,11 +147,40 @@ describe("which lines of env a session may take", () => {
         "?host=evil.example",
         "?sslmode=require&hostaddr=203.0.113.7",
         "#x?host=evil.example",
+        "?service=prod",
       ]) {
         expect(reasonOf(`postgres://u:${pw}@localhost/db${tail}`)).toBe(
           "looks_secret",
         );
       }
+    });
+
+    test("the exception is only for a value that starts with the URL", () => {
+      const url = `postgres://u:${crypto.randomUUID()}@localhost/db`;
+      expect(reasonOf(`evil.example/?x=${url}`)).toBe("looks_secret");
+    });
+
+    test("a format or ignorable character ends the exception wherever it stands", () => {
+      const pw = crypto.randomUUID();
+      // U+0600 is a format character only, U+034F ignorable only.
+      for (const unseen of ["\u0600", "\u034f"]) {
+        expect(reasonOf(`postgres://u:${pw}@localhost/a${unseen}b`)).toBe(
+          "looks_secret",
+        );
+      }
+    });
+
+    test("an sslpassword in a URL or a connection string is a secret", () => {
+      const pw = crypto.randomUUID();
+      for (const value of [
+        `postgres://localhost/db?sslpassword=${pw}`,
+        `host=db.example.com sslpassword=${pw}`,
+      ]) {
+        expect(reasonOf(value)).toBe("looks_secret");
+      }
+      expect(
+        reasonOf("postgres://localhost/db?sslpassword=&sslmode=require"),
+      ).toBeNull();
     });
 
     test("a login to this machine that holds a credential is still a secret", () => {

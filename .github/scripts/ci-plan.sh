@@ -137,6 +137,7 @@ is_publish_path() {
       package.json | */package.json | bunfig.toml | tsconfig.base.json | \
       packages/adapters/runtimes/registry/* | packages/runtime-core/src/image-runtime.ts | \
       apps/worker/src/image-runtime.ts | apps/worker/git-hooks/* | \
+      apps/worker/managed-settings.json | \
       THIRD_PARTY_NOTICES.md | scripts/third-party-notices.ts | scripts/image-packages.ts | \
       packages/testkit/src/seed-credentials-main.ts | packages/testkit/src/fakes/github.ts | \
       packages/testkit/src/git-http.ts | apps/control-host/src/cli/settings.ts | \
