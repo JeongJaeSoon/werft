@@ -56,6 +56,7 @@ export interface StateView {
 const STATE = {
   on: { label: "agent.routines.state.on", dot: "done" },
   paused: { label: "agent.routines.state.paused", dot: "idle" },
+  ended: { label: "agent.routines.state.ended", dot: "idle" },
 } as const satisfies Record<Routine["state"], StateView>;
 const STATE_UNKNOWN: StateView = {
   label: "agent.routines.state.unknown",
