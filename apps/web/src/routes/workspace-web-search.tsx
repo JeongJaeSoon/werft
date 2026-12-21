@@ -166,17 +166,18 @@ export function WebSearchSetting({
           }
         />
       }
-    >
-      <DomainList
-        key={JSON.stringify(stored)}
-        stored={stored}
-        disabled={reason !== undefined || me?.workspace === undefined}
-        pending={save.isPending}
-        onSave={(domains) =>
-          save.mutate({ web_search: enabled, web_search_domains: domains })
-        }
-      />
-    </SettingsSection>
+      foot={
+        <DomainList
+          key={JSON.stringify(stored)}
+          stored={stored}
+          disabled={reason !== undefined || me?.workspace === undefined}
+          pending={save.isPending}
+          onSave={(domains) =>
+            save.mutate({ web_search: enabled, web_search_domains: domains })
+          }
+        />
+      }
+    />
   );
 }
 
@@ -227,7 +228,7 @@ function DomainList({
   ] as const;
 
   return (
-    <form className="flex flex-col gap-4" onSubmit={submit} noValidate>
+    <form className="flex w-full flex-col gap-4" onSubmit={submit} noValidate>
       <Field>
         <p className="m-0 font-medium text-sm leading-snug" id={`${id}-title`}>
           {t("workspace.webSearchDomains")}
