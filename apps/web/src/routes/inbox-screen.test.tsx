@@ -191,12 +191,34 @@ describe("inbox screen", () => {
     ]);
   });
 
-  test("with no requests the list says so and the all tab stays", async () => {
+  test("with no requests both the list and the detail say nothing waits", async () => {
     renderAt("/inbox", routes([]));
-    expect(await screen.findByText("받은 것이 없습니다.")).toBeTruthy();
+    const panel = await screen.findByRole("complementary", {
+      name: "요청 상세",
+    });
+    expect(await within(panel).findByText("받은 것이 없습니다.")).toBeTruthy();
+    const [list, detail, ...rest] = screen
+      .getAllByText("받은 것이 없습니다.")
+      .map((words) => words.className.split(" "));
+    expect(rest).toEqual([]);
+    const look = ["py-8", "text-description", "text-muted-foreground"];
+    expect(list).toEqual(expect.arrayContaining([...look, "md:mt-2"]));
+    expect(detail).toEqual(expect.arrayContaining(look));
     expect(screen.getAllByRole("tab").map((tab) => tab.textContent)).toEqual([
       "전체 0",
     ]);
+  });
+
+  test("while the requests cannot be read the detail claims nothing", async () => {
+    renderAt("/inbox", {
+      ...routes([]),
+      "GET /v1/pending-requests": () =>
+        apiError(503, "BACKEND_UNAVAILABLE", "down"),
+    });
+    await screen.findByRole("alert");
+    expect(
+      screen.getByRole("complementary", { name: "요청 상세" }).textContent,
+    ).toBe("");
   });
 
   test("a wait over an hour is in the attention colour and a shorter one is not", async () => {
@@ -229,6 +251,34 @@ describe("inbox screen", () => {
       within(panel).getByRole("heading", { name: "12월 릴리스 노트 초안" }),
     ).toBeTruthy();
     expect(history.location.pathname).toBe("/inbox");
+  });
+
+  test("a summary from a server without named values leaves the raw input to read", async () => {
+    const old = permission(FIRST, "결제 웹훅 재시도 고치기", 65, "req_a");
+    renderAt(
+      "/inbox",
+      routes([
+        {
+          ...old,
+          request: {
+            ...old.request,
+            summary: {
+              verb: { key: "action.tool.runCommand" },
+              target: "bun test",
+              excerpt: null,
+            },
+          } as typeof old.request,
+        },
+      ]),
+    );
+    const panel = await screen.findByRole("complementary", {
+      name: "요청 상세",
+    });
+    await waitFor(() =>
+      expect(panel.querySelector("details pre")?.textContent).toContain(
+        '"command": "bun test"',
+      ),
+    );
   });
 
   test("allow sends one answer, the row leaves, the next row is picked and holds the keyboard", async () => {

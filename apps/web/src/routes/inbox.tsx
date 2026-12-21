@@ -322,11 +322,7 @@ export function InboxScreen() {
           </TabsList>
         </Tabs>
         {listed.length === 0 ? (
-          <p
-            ref={emptyRef}
-            tabIndex={-1}
-            className="m-0 text-muted-foreground text-body"
-          >
+          <p ref={emptyRef} tabIndex={-1} className={cn(EMPTY, "md:mt-2")}>
             {t("inbox.nothing")}
           </p>
         ) : (
@@ -441,7 +437,9 @@ export function InboxScreen() {
             label={t("inbox.panel")}
             closeLabel={t("inbox.panelClose")}
           >
-            {picked === undefined ? null : (
+            {picked === undefined ? (
+              read.data && <p className={EMPTY}>{t("inbox.nothing")}</p>
+            ) : (
               <div className="flex min-w-0 flex-col gap-3">
                 <div className="flex min-w-0 flex-col gap-1">
                   <div className="flex min-w-0 items-center gap-2">
@@ -546,6 +544,8 @@ export function InboxScreen() {
 }
 
 const LATE = "text-(color:--werft-tone-attention-fg)";
+
+const EMPTY = "m-0 py-8 text-description text-muted-foreground";
 
 /** Where a setup row leads: the agent's Slack tab, or the team that owns the managing channel. */
 function setupTarget({

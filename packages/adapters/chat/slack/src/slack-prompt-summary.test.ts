@@ -33,7 +33,12 @@ describe("summarizeToolRequest", () => {
         {},
         "ko",
       ),
-    ).toEqual({ verb: "명령 실행", target: "Run the tests", excerpt: null });
+    ).toEqual({
+      verb: "명령 실행",
+      target: "Run the tests",
+      excerpt: null,
+      details: [{ label: "까닭", value: "Run the tests" }],
+    });
     expect(
       summarizeToolRequest(
         "Write",
@@ -41,7 +46,12 @@ describe("summarizeToolRequest", () => {
         {},
         "en",
       ),
-    ).toEqual({ verb: "Write a file", target: "a.ts", excerpt: "1\n2\n3\n…" });
+    ).toEqual({
+      verb: "Write a file",
+      target: "a.ts",
+      excerpt: "1\n2\n3\n…",
+      details: [{ label: "Change", value: "a.ts" }],
+    });
   });
 
   test("GitHub tools read the push row and the catalog through their context", () => {

@@ -3862,6 +3862,24 @@ const composeServices = (path: string) =>
 /** The local stack's services as infra/compose.yml merges them. */
 const localStack = () => layeredServices<ComposeService>(LOCAL_LAYERS);
 
+test("every source file a compose command runs from /app is in the repository", () => {
+  const files = [
+    ...new Bun.Glob("{infra,scripts,tests,deploy}/**/*compose*.yml").scanSync(
+      root,
+    ),
+  ];
+  const entries = files.flatMap((file) =>
+    // A healthcheck's /app is its own image's, not always the repository.
+    [
+      ...read(file).matchAll(
+        /^\s*(?:command|entrypoint):.*"\/app\/([^"]+\.(?:ts|mjs|js))"/gm,
+      ),
+    ].map(([, entry]) => entry as string),
+  );
+  expect(entries).toContain("packages/testkit/src/fakes/anthropic-main.ts");
+  expect(entries.filter((entry) => !existsSync(join(root, entry)))).toEqual([]);
+});
+
 describe("the conversation runtime in compose", () => {
   type RuntimeService = ComposeService & {
     cap_drop?: string[];

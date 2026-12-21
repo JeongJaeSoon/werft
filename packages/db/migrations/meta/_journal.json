@@ -3410,6 +3410,27 @@
       "when": 1797820985245,
       "tag": "0661_agent_docker_policy",
       "breakpoints": true
+    },
+    {
+      "idx": 662,
+      "version": "7",
+      "when": 1797822174669,
+      "tag": "0662_slack_channel_kind_checks",
+      "breakpoints": true
+    },
+    {
+      "idx": 663,
+      "version": "7",
+      "when": 1797823524485,
+      "tag": "0663_channel_scope_notice",
+      "breakpoints": true
+    },
+    {
+      "idx": 664,
+      "version": "7",
+      "when": 1797825649584,
+      "tag": "0664_agent_admin_dm",
+      "breakpoints": true
     }
   ]
 }

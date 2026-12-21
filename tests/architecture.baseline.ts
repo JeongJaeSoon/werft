@@ -80,6 +80,15 @@ export type Baseline = {
 export const baseline: Baseline = {
   crossDomainImports: [],
   kielToWacheImports: [
+    // What api/routes and apps/worker held when L1 came to read them.
+    "apps/control-host/src/api/routes/workers/conversation-runtime.ts -> packages/contracts/src/conversations/repository-reads.ts",
+    "apps/control-host/src/api/routes/workers/conversation-runtime.ts -> packages/platform/src/conversations/conversation-read-tools.ts",
+    "apps/control-host/src/api/routes/workers/conversation-runtime.ts -> packages/platform/src/conversations/conversation-turns.ts",
+    "apps/control-host/src/api/routes/workers/conversation-runtime.ts -> packages/platform/src/conversations/ports/runtime-token-store.ts",
+    "apps/control-host/src/api/routes/workers/internal.ts -> packages/platform/src/conversations/conversation-read-tools.ts",
+    "apps/control-host/src/api/routes/workers/internal.ts -> packages/platform/src/conversations/conversation-turns.ts",
+    "apps/control-host/src/api/routes/workers/internal.ts -> packages/platform/src/conversations/ports/runtime-token-store.ts",
+    "apps/worker/src/conversation/conversation-tools.ts -> packages/contracts/src/conversations/repository-reads.ts",
     // What the code held when L1 came in, after the db root move: each pair
     // is a Wache file a Kiel file loads, or one that declares a name it uses.
     "packages/db/src/action/push-follow-ups.ts -> packages/db/src/conversations/index.ts",
@@ -282,6 +291,7 @@ export const pathFixed: readonly string[] = [
   "packages/contracts/src/conversations/follow-ups.ts",
   "packages/contracts/src/conversations/follow-ups-api.ts",
   "packages/contracts/src/conversations/repository-reads.ts",
+  "packages/contracts/src/conversations/task-proposals-api.ts",
   "packages/contracts/src/github/github-rules.ts",
   "packages/contracts/src/shared/agent-card.ts",
   "packages/contracts/src/shared/error-definitions.ts",

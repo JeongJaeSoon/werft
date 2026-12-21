@@ -17,6 +17,7 @@
     "./follow-ups": "./src/conversations/follow-ups.ts",
     "./follow-ups-api": "./src/conversations/follow-ups-api.ts",
     "./repository-reads": "./src/conversations/repository-reads.ts",
+    "./task-proposals-api": "./src/conversations/task-proposals-api.ts",
     "./errors": "./src/shared/error-definitions.ts"
   },
   "dependencies": {

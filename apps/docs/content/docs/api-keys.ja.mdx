@@ -16,7 +16,7 @@ API キーは `/v1` セッション API を呼ぶ Bearer トークン（`Authori
 | 個人キー (`personal`) | すべてのメンバー（自分用のみ） | 発行者の現在のロールとキー scope の共通部分 |
 | エージェントキー (`agent`) | ワークスペースの管理者、対象エージェント管理者 | 指定したエージェントのセッションのみ |
 
-API キーで呼び出せるのは、キーの確認（`GET /v1`、`/v1/auth/me`）、利用できるエージェントの検索（`GET /v1/usable-agents`）、セッションの開始・状態・メッセージ・ターン・イベント・保留中のリクエスト・コスト・結果ファイル、セッションの制御（`interrupt`・`pause`・`resume`・`restart`・`close`・`terminate`）と復旧判断、push リクエストと PR、レシートです。セッション一覧（`GET /v1/sessions`）を呼び出せるのは個人キーと運用者キーだけです。それ以外の経路は `403 FORBIDDEN`（`reason_code: web_session_required`）になります。
+API キーで呼び出せるのは、キーの確認（`GET /v1`、`/v1/auth/me`）、利用できるエージェントの検索（`GET /v1/usable-agents`）、セッションの開始・状態・メッセージ・ターン・イベント・保留中のリクエスト・コスト・結果ファイル、セッションの制御（`interrupt`・`pause`・`resume`・`restart`・`close`・`terminate`）と復旧判断、push リクエストと PR、レシートです。ただし、エージェント設定を変更したレシートは個人キーでも `403 FORBIDDEN`（`reason_code: role`）になるため、Web コンソールにログインして確認します。セッション一覧（`GET /v1/sessions`）を呼び出せるのは個人キーと運用者キーだけです。それ以外の経路は `403 FORBIDDEN`（`reason_code: web_session_required`）になります。
 
 個人キーは発行した人として動作し、そのアカウントが無効化されると `401` で止まります。エージェントキーはキー自体として動作するため、発行者が離れても有効です。
 

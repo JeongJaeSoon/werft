@@ -24,12 +24,13 @@ Mention the agent (or write directly in a DM) with a single `!` command to run i
 
 - **`!help`**: Shows available commands and stop words only to you (no linked Slack account needed). Example: `@agent !help`
 - **Unknown command**: A single unknown `!` word (such as `!stauts`) starts no work and shows only to you: ``Unknown command. Run `!help` to see available commands.``
+- **Continue with a bare mention**: In a task's thread whose turn was cut off, mention the agent with nothing else to continue from the last save point, as **Continue** does. Example: `@agent`
 
 ## Replies and task reports
 
 - **👀 reaction**: One 👀 is added to messages the agent decides to answer (none when it stays quiet).
 - **Replies and wait notices**: Replies carry the footer `AI agent · Werft · Requested by <name>`. Queued mentions post wait notices at 10 seconds and 2 minutes; retries and refusals appear as `ℹ️ Werft notice · …`. Externally shared channels, guest requests, or unconfirmed channels add a line noting that workspace tools were not used.
-- **Progress message**: Tasks post one status message that updates through `Starting soon`, `Working`, `Waiting for confirmation` / `Waiting for next request`, and `Finished` (plus a temporary wait status on provider 429 limits).
+- **Progress message**: Tasks post one status message that updates through `Starting soon`, `Working on it`, `Waiting for input` / `Waiting for the next request`, and `This task is done` (plus a temporary wait status on provider 429 limits).
 
 Choose each channel's **Report mode** under **Connected channels** in the agent's **Slack** tab. **Default** uses **One progress message** when **Answer when called** is on, and **New message per step** otherwise (DMs always use **One progress message** when on).
 
@@ -49,7 +50,7 @@ The session stays open so you can continue in the same thread. If interrupted be
 
 ## Answer approval cards
 
-When work waits on a tool permission or question, a card appears in the thread. Linked users authorized on the session click **Allow** or **Deny** on permission cards, or pick an option / **Type answer** / **Answer** on question cards ([Approvals and answers](/integrations/slack#approvals-and-answers)).
+When work waits on a tool permission or question, a card appears in the thread. Linked users authorized on the session click **Allow** or **Deny** on permission cards, or pick an option / **Type answer** / **Answer** on question cards ([Approvals and answers](/integrations/slack#approvals-and-answers)). A tool permission card also lists, each on its own labelled line, the file being changed, the branch to push to, and the reason given for a command, when the request has them.
 
 After 5 minutes without a reply (or immediately if slots are full and another task is waiting), the task pauses with a notice. Even after expiry, the session stays open: answer on the card or mention the agent (treating the pending request as denied) to resume. Mentions sent while waiting are queued and run after the answer ([Waiting and resuming](/sessions/waiting-and-resume)).
 

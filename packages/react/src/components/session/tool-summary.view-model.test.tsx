@@ -56,9 +56,16 @@ const verbIn =
 describe("the web tool summary and its view model", () => {
   test("the view model has the three fields the summary is drawn from", () => {
     for (const request of REQUESTS) {
-      expect(
-        Object.keys(presentPendingRequest(request.tool, request.input)).sort(),
-      ).toEqual(["excerpt", "target", "verb"]);
+      // `details` is drawn by the request card, not by this summary.
+      const { details: _, ...summary } = presentPendingRequest(
+        request.tool,
+        request.input,
+      );
+      expect(Object.keys(summary).sort()).toEqual([
+        "excerpt",
+        "target",
+        "verb",
+      ]);
     }
   });
 

@@ -95,7 +95,7 @@ const tabTriggerClassName = cn(
 
 export type TabsTriggerProps = ComponentProps<typeof TabsPrimitive.Trigger> & {
   /** Drawn after the label, 0 included; omit for no count. */
-  readonly count?: number | undefined;
+  readonly count?: number | string | undefined;
   /**
    * Screen-reader text for the count, e.g. "3개". Without it the number
    * itself is read after the label.

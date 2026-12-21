@@ -1,14 +1,14 @@
 import { describe, expect, test } from "bun:test";
 import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
-import type { RecordedRequest } from "../packages/testkit/src/fake-anthropic.ts";
-import { createAdmissionLog } from "../packages/testkit/src/fake-bucket.ts";
-import { createFakeSlackWebApi } from "../packages/testkit/src/fakes/slack.ts";
+import type { RecordedRequest } from "../packages/testkit/src/fakes/anthropic.ts";
+import { createAdmissionLog } from "../packages/testkit/src/fakes/bucket.ts";
 import {
   callPlanOf,
   costOf,
   planOf,
-} from "../packages/testkit/src/scripted-messages.ts";
+} from "../packages/testkit/src/fakes/scripted-messages.ts";
+import { createFakeSlackWebApi } from "../packages/testkit/src/fakes/slack.ts";
 import {
   chatEvents,
   chatResult,

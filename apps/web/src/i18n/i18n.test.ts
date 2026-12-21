@@ -189,6 +189,11 @@ import {
   skillRepositoryWaitKo,
 } from "./skill-repository-wait.ts";
 import { skillReviewEn, skillReviewJa, skillReviewKo } from "./skill-review.ts";
+import {
+  slackChannelKindCheckEn,
+  slackChannelKindCheckJa,
+  slackChannelKindCheckKo,
+} from "./slack-channel-kind-check.ts";
 import { teamBudgetEn, teamBudgetJa, teamBudgetKo } from "./team-budget.ts";
 import { teamsEn, teamsJa, teamsKo } from "./teams.ts";
 import { usageEn, usageJa, usageKo } from "./usage.ts";
@@ -759,6 +764,7 @@ describe("i18n", () => {
         rosterKo,
         executionLimitsKo,
         budgetTimeZoneKo,
+        slackChannelKindCheckKo,
         auditLogKo,
         outputsKo,
         sessionTaskKo,
@@ -825,6 +831,7 @@ describe("i18n", () => {
         rosterJa,
         executionLimitsJa,
         budgetTimeZoneJa,
+        slackChannelKindCheckJa,
         auditLogJa,
         outputsJa,
         sessionTaskJa,
@@ -891,6 +898,7 @@ describe("i18n", () => {
         rosterEn,
         executionLimitsEn,
         budgetTimeZoneEn,
+        slackChannelKindCheckEn,
         auditLogEn,
         outputsEn,
         sessionTaskEn,

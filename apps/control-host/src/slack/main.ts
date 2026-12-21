@@ -8,6 +8,7 @@ import {
 import * as schema from "@werft-ai/db";
 import {
   CommitNoticeSender,
+  createPostgresAgentBudgetStore,
   createPostgresAgentIdentityStore,
   createPostgresAgentStore,
   createPostgresBotTalkFacts,
@@ -47,7 +48,6 @@ import {
   createPostgresSlackInboundEventStore,
   createPostgresSlackOutboxStore,
   createPostgresSurfaceBindingStore,
-  createPostgresTeamStore,
   createPostgresTurnInterrupts,
   type Database,
   dropUnopenedSessionLink,
@@ -155,6 +155,10 @@ import {
   slackChannelIntroductionStep,
   slackChannelIntroductions,
 } from "./channel-introductions.ts";
+import {
+  slackChannelKindCheck,
+  slackChannelKindCheckStep,
+} from "./channel-kind-check.ts";
 import { slackFollowUpStep, slackFollowUpWakes } from "./follow-up-wakes.ts";
 import {
   slackPublishNoticeStep,
@@ -443,6 +447,7 @@ export function slackSessionHandler(deps: {
         getSlackAppSettings(db, workspaceId, agentId),
     },
     sessionLinks: createPostgresSessionLinkStore(db),
+    outbox: createPostgresSlackOutboxStore(db),
     conversations: createPostgresConversationStore(db),
     buffer: createPostgresJudgmentBufferStore(db),
     boundReplies: createPostgresBoundReplyStore(db),
@@ -737,7 +742,7 @@ export function slackRoutineRuns(deps: {
         sessions: store,
         authorization,
       }),
-      budgets: createPostgresTeamStore(db),
+      budgets: createPostgresAgentBudgetStore(db),
     }),
     notice: createPostgresRoutineRunNotices(db, deps.outbox),
     serverDown: createPostgresRoutineRunDownLines(db, deps.outbox),
@@ -1079,6 +1084,18 @@ export async function main(
           ...send,
           logger,
         })({ limit: settings.batchSize }),
+      logger,
+    );
+    // Before the outbox, so a line a changed channel writes goes out now.
+    await slackChannelKindCheckStep(
+      slackChannelKindCheck({
+        db,
+        secretKey,
+        config,
+        apiUrl: slackApiUrlFrom(environment),
+        ...send,
+        logger,
+      }),
       logger,
     );
     // A routines' step that fails is logged and leaves the answers their pass.

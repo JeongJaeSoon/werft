@@ -1,5 +1,5 @@
 import type { AgentIdentityStore } from "../access-control/ports/agent-identity-store.ts";
-import type { TeamStore } from "../access-control/ports/team-store.ts";
+import type { AgentBudgetStore } from "../agents/ports/agent-budget-store.ts";
 import type { AgentStore } from "../agents/ports/agent-store.ts";
 import type { JudgmentBufferStore } from "../conversations/ports/conversation-store.ts";
 import { budgetTakesAgentWork } from "../limits/index.ts";
@@ -20,10 +20,10 @@ const IDENTITIES_READ = 20;
  * Reads, for a routine, why none of its runs may open now, or where one
  * opens. Checked in order: the agent (stopped, or stopped in an emergency in
  * the channel), someone administering it, the channel (the install, the
- * binding, the bot in it), the thread of a routine made in one, the team's
- * budget. The channel's listen setting and the agent's conversation switch
- * are not asked: a person turned the routine on, and nothing of it is heard
- * in the channel.
+ * binding, the bot in it), the thread of a routine made in one, the agent's
+ * own budget. The channel's listen setting and the agent's conversation
+ * switch are not asked: a person turned the routine on, and nothing of it is
+ * heard in the channel.
  */
 export function routineRunPlaces(deps: {
   agents: Pick<AgentStore, "get">;
@@ -37,7 +37,7 @@ export function routineRunPlaces(deps: {
     threadTs: string,
     place: RoutineRunPlace,
   ): Promise<RoutineRunBlock | null>;
-  budgets: Pick<TeamStore, "getBudgetLimit">;
+  budgets: Pick<AgentBudgetStore, "get">;
 }): RoutinePassDeps["placeOf"] {
   return async (routine: RoutineRecord) => {
     const { workspaceId, agentId, installationId, channelId } = routine;
@@ -128,14 +128,7 @@ export function routineRunPlaces(deps: {
         ? null
         : await deps.thread(routine, routine.threadTs, at);
     if (inThread !== null) return { block: inThread };
-    if (
-      !budgetTakesAgentWork(
-        await deps.budgets.getBudgetLimit(
-          workspaceId,
-          detail.agent.managing_team_id,
-        ),
-      )
-    ) {
+    if (!budgetTakesAgentWork(await deps.budgets.get(workspaceId, agentId))) {
       return { block: "budget_refused" };
     }
     return { block: null, place: at };

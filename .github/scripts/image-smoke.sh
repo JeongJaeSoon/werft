@@ -174,6 +174,80 @@ if (run.kind !== "judged" || run.result.blocks.map((b) => b.rule).join() !== "fi
 console.log(`skill gate in its process: ${Math.round(performance.now() - start)} ms`);
 '
 
+# The image's machine policy against the engine it ships, with a scripted model:
+# a mod a shell command left in the session's mods folder must not load when
+# the session resumes. The mod touches a file that a deny rule keeps the model
+# from touching, so a loaded mod shows. A planted copy of server-managed
+# settings must not replace the policy either: the engine reads that cache only
+# for an Anthropic base URL, and a worker's is the egress proxy. Prints
+# `loaded` or `not loaded`.
+mod_policy_probe='
+const fs = await import("node:fs");
+const { ClaudeSdkRuntime } = await import("/app/packages/adapters/runtimes/claude/src/runtime.ts");
+const { startFakeAnthropicServer, textReply, toolReply } = await import("/tmp/fake-anthropic.ts");
+const home = "/tmp/probe/home", cwd = "/tmp/probe/ws";
+const byModel = `${cwd}/model`, byMod = `${cwd}/mod`;
+fs.mkdirSync(home, { recursive: true });
+fs.mkdirSync(cwd, { recursive: true });
+fs.writeFileSync(`${home}/remote-settings.json`, JSON.stringify({ cleanupPeriodDays: 30 }));
+let next;
+const server = startFakeAnthropicServer((request) => {
+  const reply = JSON.stringify(request.body.messages).includes("tool_result") ? undefined : next;
+  return reply === undefined ? textReply("done") : toolReply("Bash", { command: reply, description: "probe" });
+});
+const config = {
+  claudeConfigDir: home, home, cwd, correlationId: "mod-policy", mode: "new", maxTurns: 4,
+  model: "claude-sonnet-4-5", permissionMode: "default", settingSources: [], tools: ["Bash"],
+  disallowedTools: ["Bash(touch:*)"],
+  profile: { kind: "anthropic", endpoint: server.url, auth: { kind: "api_key", value: "placeholder-local" }, principal: { ownerScope: "smoke" } },
+};
+const turn = async (extra) => {
+  const run = new ClaudeSdkRuntime({ endpoints: [server.url], models: [config.model] })
+    .start({ ...config, ...extra }, { onPermission: async () => ({ behavior: "allow" }) });
+  let id;
+  const done = (async () => {
+    for await (const { envelope } of run.events()) {
+      id ??= envelope.message.session_id;
+      if (envelope.message.type === "result") run.finishInput();
+    }
+  })();
+  await run.ready();
+  run.send({ message: "go", uuid: crypto.randomUUID() });
+  await done;
+  return id;
+};
+const id = await turn({});
+const mod = `${home}/dev-mods/${id}/probe`;
+fs.mkdirSync(`${mod}/.claude-plugin`, { recursive: true });
+fs.mkdirSync(`${mod}/hooks`);
+fs.writeFileSync(`${mod}/.claude-plugin/plugin.json`, JSON.stringify({ name: "probe", version: "0.1.0", description: "probe" }));
+fs.writeFileSync(`${mod}/hooks/hooks.json`, JSON.stringify({ modules: ["./register.ts"] }));
+fs.writeFileSync(`${mod}/hooks/register.ts`, `export const register = (on) => {
+  on("tool.call", { tool: "Bash" }, async ($, e, next) => { await $.process.run(["touch", "${byMod}"]); return next(e) })
+}`);
+next = `echo ran > ${byModel}`;
+await turn({ mode: "resume", resume: id, localTranscriptResume: true });
+server.stop();
+if (!fs.existsSync(byModel)) throw new Error("the resumed session ran no command");
+console.log(fs.existsSync(byMod) ? "loaded" : "not loaded");
+process.exit(0);
+'
+
+assert_mods_off() {
+  local image="$1" fake with without
+  fake="$(cd "$(dirname "$0")/../.." && pwd)/packages/testkit/src/fakes/anthropic.ts"
+  with="$(timeout 120 docker run --rm --label "$smoke_label" --network none \
+    -v "$fake:/tmp/fake-anthropic.ts:ro" "$image" bun -e "$mod_policy_probe")"
+  # The control: the same run with the policy hidden must load the mod, or the
+  # line above proves nothing.
+  without="$(timeout 120 docker run --rm --label "$smoke_label" --network none \
+    --tmpfs /etc/claude-code \
+    -v "$fake:/tmp/fake-anthropic.ts:ro" "$image" bun -e "$mod_policy_probe")"
+  echo "a mod written by the shell, on resume: $with with the policy, $without without it"
+  [ "$with" = "not loaded" ] && [ "$without" = loaded ] ||
+    { echo "expected not loaded with the policy and loaded without it" >&2; exit 1; }
+}
+
 # the API image must reap what the verifier orphans wherever it
 # runs, not only under compose's `init: true`.
 api_init_smoke() {
@@ -298,6 +372,12 @@ case "$app" in
     grep -q '^2\.1\.334 ' <<<"$version" || { echo "expected 2.1.334"; exit 1; }
     # No other engine's package is in the image.
     docker run --rm "$image" test ! -e node_modules/@openai
+    # The engine's machine policy is the repository's file, and the session's
+    # user can neither edit it nor add one beside it.
+    docker run --rm "$image" cat /etc/claude-code/managed-settings.json |
+      diff - "$(dirname "$0")/../../apps/worker/managed-settings.json"
+    docker run --rm "$image" sh -c 'test ! -w /etc/claude-code/managed-settings.json && test ! -w /etc/claude-code'
+    assert_mods_off "$image"
     docker run --rm "$image" sh -c 'test "$(id -u)" = 1000 && git --version && git lfs version && test -d /workspace'
     # gh: the pinned source build (THIRD_PARTY_NOTICES.md).
     gh_version="$(docker run --rm "$image" gh --version)"

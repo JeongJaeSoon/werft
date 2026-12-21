@@ -121,14 +121,14 @@ integration("members, identity and takeover on PostgreSQL", () => {
   async function key(
     workspaceId: string,
     options: {
-      personalFor?: string;
+      createdBy?: string;
       expiresAt?: Date;
       scopes?: SessionScope[];
     } = {},
   ) {
     const id = randomUUID();
     // Without a person, the key is an agent's: no key reaches a workspace.
-    const agentId = options.personalFor === undefined ? randomUUID() : null;
+    const agentId = options.createdBy === undefined ? randomUUID() : null;
     if (agentId !== null) {
       await fixtureAgent(db, {
         id: agentId,
@@ -169,7 +169,7 @@ integration("members, identity and takeover on PostgreSQL", () => {
       workspaceId,
       scopes: options.scopes ?? ALL_SCOPES,
       ...(agentId === null
-        ? { kind: "personal", createdByUserId: options.personalFor }
+        ? { kind: "personal", createdByUserId: options.createdBy }
         : { kind: "agent", agentId }),
       ...(options.expiresAt === undefined
         ? {}
@@ -364,7 +364,7 @@ integration("members, identity and takeover on PostgreSQL", () => {
       const ws = await workspace();
       const owner = await member(ws, "admin");
       const service = await key(ws);
-      const personal = await key(ws, { personalFor: owner });
+      const personal = await key(ws, { createdBy: owner });
 
       const byService = await createSession(
         asKey(ws, service, null),
@@ -417,7 +417,7 @@ integration("members, identity and takeover on PostgreSQL", () => {
     test("a personal key stops with its creator while a service key keeps working", async () => {
       const ws = await workspace();
       const creator = await member(ws, "member");
-      const personal = await key(ws, { personalFor: creator });
+      const personal = await key(ws, { createdBy: creator });
       const service = await key(ws);
 
       const before = await reader().reread(keySubject(personal, ws));
@@ -526,7 +526,7 @@ integration("members, identity and takeover on PostgreSQL", () => {
       const leaver = await member(ws, "member");
       const cookie = await webSession(leaver);
       const ownerCookie = await webSession(owner);
-      const personal = await key(ws, { personalFor: leaver });
+      const personal = await key(ws, { createdBy: leaver });
       const service = await key(ws);
       const asked = await createSession(asUser(ws, leaver));
       const ownersOwn = await createSession(asUser(ws, owner));
@@ -650,7 +650,7 @@ integration("members, identity and takeover on PostgreSQL", () => {
     test("restoring the membership does not bring a personal key back", async () => {
       const ws = await workspace();
       const leaver = await member(ws, "member");
-      const personal = await key(ws, { personalFor: leaver });
+      const personal = await key(ws, { createdBy: leaver });
       await offboardBy(ws, leaver);
       await db
         .update(memberships)
@@ -755,7 +755,7 @@ integration("members, identity and takeover on PostgreSQL", () => {
       const owner = await member(ws, "admin");
       const target = await member(ws, "member");
       const cookie = await webSession(target);
-      const personal = await key(ws, { personalFor: target });
+      const personal = await key(ws, { createdBy: target });
       const asked = await createSession(asUser(ws, target));
       await setAccess(ws, owner, target);
 
@@ -913,8 +913,8 @@ integration("members, identity and takeover on PostgreSQL", () => {
       await db
         .insert(memberships)
         .values({ workspaceId: other, userId: owner, role: "admin" });
-      const here = await key(ws, { personalFor: target });
-      const there = await key(other, { personalFor: target });
+      const here = await key(ws, { createdBy: target });
+      const there = await key(other, { createdBy: target });
       const asked = await createSession(asUser(other, target));
       expect(
         await setAccess(ws, owner, target, { scope: "account" }),
