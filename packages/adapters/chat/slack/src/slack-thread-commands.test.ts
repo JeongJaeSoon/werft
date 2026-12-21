@@ -48,7 +48,7 @@ async function bareMention(
         seen.updates.push(update);
       },
     },
-    logger: { info: log, warn: log, error: log },
+    logger: { info: log, warn: log },
     connectUrl: options.connectUrl ?? `${CONSOLE}/connect`,
   };
   const done = continueOnMention(
