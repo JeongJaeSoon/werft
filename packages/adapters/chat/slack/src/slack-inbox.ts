@@ -81,6 +81,21 @@ export class SlackInboundDeferred extends Error {
   }
 }
 
+export class SlackLeaseLost extends Error {
+  constructor() {
+    super("Slack event lease lost before its effects");
+  }
+}
+
+/** How soon a reply waiting for its judgment is looked at again. */
+export const SLACK_TASK_REPLY_RECHECK_MS = 2_000;
+/**
+ * How often a mention looks again at work in its thread that is closing, or
+ * closed with its link still open: it waits until the link closes or the close
+ * fails, however long the drain takes.
+ */
+export const SLACK_CLOSED_WORK_MENTION_RECHECK_MS = 5_000;
+
 /** How long a reply of work going on waits for its judgment. */
 export const SLACK_TASK_REPLY_WAIT_MS = 30_000;
 
