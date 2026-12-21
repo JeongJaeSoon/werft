@@ -32,6 +32,8 @@ describe("scripts/pre-pr.ts", () => {
   test("runs the checks in order and skips the migration check", () => {
     const { code, commands, envs, output } = check({
       [MERGE_BASE]: { stdout: `${BASE}\n` },
+      // A database change that is not a migration.
+      [DIFF]: { stdout: "packages/db/src/schema.ts\n" },
     });
 
     expect(code).toBe(0);
