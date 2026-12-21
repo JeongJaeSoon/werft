@@ -19,26 +19,26 @@ const isObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
 /**
- * Paths of `recorded` that `answered` lacks or answers with another type.
- * Values are not compared, and a recorded `null` only asks for the key. An
+ * Paths of `expected` that `answered` lacks or answers with another type.
+ * Values are not compared, and an expected `null` only asks for the key. An
  * array is judged by its first element.
  */
-function gaps(recorded: unknown, answered: unknown, path = ""): string[] {
-  if (recorded === null) return [];
-  if (Array.isArray(recorded)) {
+function gaps(expected: unknown, answered: unknown, path = ""): string[] {
+  if (expected === null) return [];
+  if (Array.isArray(expected)) {
     if (!Array.isArray(answered)) return [path];
-    if (recorded.length === 0) return [];
+    if (expected.length === 0) return [];
     if (answered.length === 0) return [`${path}[]`];
-    return gaps(recorded[0], answered[0], `${path}[]`);
+    return gaps(expected[0], answered[0], `${path}[]`);
   }
-  if (isObject(recorded)) {
+  if (isObject(expected)) {
     if (!isObject(answered)) return [path];
-    return Object.entries(recorded).flatMap(([key, value]) => {
+    return Object.entries(expected).flatMap(([key, value]) => {
       const at = path === "" ? key : `${path}.${key}`;
       return key in answered ? gaps(value, answered[key], at) : [at];
     });
   }
-  return typeof recorded === typeof answered ? [] : [path];
+  return typeof expected === typeof answered ? [] : [path];
 }
 
 /** Stream events keyed by what they are, the first of each kind. */
@@ -77,7 +77,7 @@ describe("the Messages API fake", () => {
       body: JSON.stringify({ messages: [], stream }),
     });
 
-  test("answers a message in the recorded shape", async () => {
+  test("answers a message in the fixture's shape", async () => {
     const answered = await (await ask(server.url)).json();
     expect(gaps(fixture("anthropic/message.json"), answered)).toEqual([
       "container",
@@ -94,24 +94,24 @@ describe("the Messages API fake", () => {
     ]);
   });
 
-  test("streams the recorded events", async () => {
+  test("streams the fixture's events", async () => {
     const text = await (await ask(server.url, true)).text();
     const events = text
       .split("\n")
       .filter((line) => line.startsWith("data: "))
       .map((line) => JSON.parse(line.slice("data: ".length)));
-    const recorded = fixture("anthropic/message-stream.json") as unknown[];
-    expect(gaps(eventKinds(recorded), eventKinds(events))).toEqual(["ping"]);
+    const expected = fixture("anthropic/message-stream.json") as unknown[];
+    expect(gaps(eventKinds(expected), eventKinds(events))).toEqual(["ping"]);
   });
 
-  test("turns a call away in the recorded shape", async () => {
+  test("turns a call away in the fixture's shape", async () => {
     const answered = await (await ask(failing.url)).json();
     expect(gaps(fixture("anthropic/error.json"), answered)).toEqual([
       "request_id",
     ]);
   });
 
-  test("lists models in the recorded shape", async () => {
+  test("lists models in the fixture's shape", async () => {
     const answered = await (await fetch(`${server.url}/v1/models`)).json();
     expect(gaps(fixture("anthropic/models.json"), answered)).toEqual([
       "data[].capabilities",
@@ -150,7 +150,7 @@ describe("the Slack Web API fake", () => {
     return response?.json();
   };
 
-  test("answers auth.test in the recorded shape", async () => {
+  test("answers auth.test in the fixture's shape", async () => {
     const answered = await call("auth.test", bot);
     expect(gaps(fixture("slack/auth.test.json"), answered)).toEqual([
       "url",
@@ -159,7 +159,7 @@ describe("the Slack Web API fake", () => {
     ]);
   });
 
-  test("answers chat.postMessage in the recorded shape", async () => {
+  test("answers chat.postMessage in the fixture's shape", async () => {
     const answered = await call("chat.postMessage", bot, {
       channel: "C0CONTRACT",
       text: "hi",
@@ -169,14 +169,14 @@ describe("the Slack Web API fake", () => {
     ]);
   });
 
-  test("refuses a call in the recorded shape", async () => {
+  test("refuses a call in the fixture's shape", async () => {
     const answered = await call("chat.postMessage", "unknown");
     expect(gaps(fixture("slack/auth.test-error.json"), answered)).toEqual([]);
   });
 });
 
 describe("the GitHub fake", () => {
-  test("issues an installation token in the recorded shape", async () => {
+  test("issues an installation token in the fixture's shape", async () => {
     const app = generateKeyPairSync("rsa", { modulusLength: 2048 });
     const github = await startFakeGitHub({
       appId: 7,
@@ -236,7 +236,7 @@ describe("the Kubernetes API fake", () => {
       "status-not-found",
       ["metadata", "message", "details"],
     ],
-  ])("answers %s in the recorded shape", async (path, name, omitted) => {
+  ])("answers %s in the fixture's shape", async (path, name, omitted) => {
     expect(gaps(fixture(`kube/${name}.json`), await get(path))).toEqual(
       omitted,
     );

@@ -272,6 +272,7 @@ async function makeAgent() {
       card,
     },
   });
+  agentId = made.agent.id;
   const release = (
     await must(200, `/v1/agents/${made.agent.id}/releases`, {
       ...web,
@@ -290,6 +291,7 @@ async function makeAgent() {
 }
 
 let release;
+let agentId;
 async function createSession(message) {
   const made = await must(201, "/v1/sessions", {
     method: "POST",
@@ -1378,5 +1380,7 @@ try {
   );
   for (const child of children) child.kill();
   console.error(`evidence: ${evidence}`);
+  if (agentId)
+    await must(200, `/v1/agents/${agentId}`, { method: "DELETE", web: true });
 }
 process.exit(failed ? 1 : 0);
