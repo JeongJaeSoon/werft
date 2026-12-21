@@ -1,5 +1,6 @@
 import {
   type AuthorizationReason,
+  type AuthorizationRequest,
   type AuthorizationSubject,
   MESSAGE_MAX_BYTES,
   parseSessionId,
@@ -148,7 +149,10 @@ export type ProposalPressPlace = Pick<
  * A proposal started whose session did not open (a session refusal that
  * waiting may clear, of which its starter is told, or a stop in between) has
  * its session opened by its starter's next press: the thread's link keys the
- * session, so it is one.
+ * session, so it is one. A refusal that waiting does not clear puts the
+ * proposal back to `open` for anyone who may start it, its reason on the
+ * audit log, and the press is `refused`. One whose source was deleted stays
+ * started.
  *
  * A reply M1 read as telling the agent to go ahead is a press of its
  * replier's, with `words`: its text follows the draft in the task's first
@@ -165,7 +169,7 @@ export async function startTaskProposal(
   deps: {
     store: Pick<
       TaskProposalStore,
-      "startable" | "startAtomic" | "expireOnPress" | "recordSession"
+      "startable" | "startAtomic" | "expireOnPress" | "recordSession" | "reopen"
     >;
     links: Pick<SessionLinkStore, "find">;
     threads: Pick<ThreadSessionRouter, "reserveLink" | "open">;
@@ -260,31 +264,28 @@ export async function startTaskProposal(
   const judged = await deps.judgePresser(press, proposal);
   if (judged.status === "dropped") return not("unavailable", "dropped");
   const requestId = deps.newRequestId?.() ?? crypto.randomUUID();
-  const reason =
-    judged.status === "refused"
-      ? judged.reason
-      : await (async () => {
-          const decision = await deps.authorization.authorize({
-            action: "task.spawn",
-            subject: judged.subject,
-            resource: {
-              kind: "conversation",
-              id: proposal.conversationId,
-              owner_scope: proposal.workspaceId,
-            },
-            request_id: requestId,
-          });
-          return decision.outcome === "allow" ? null : decision.reason_code;
-        })();
-  const userId =
-    judged.status === "allowed" ? judged.subject.actor_user_id : undefined;
-  if (reason !== null || judged.status !== "allowed" || !userId) {
+  const refused = async (reason: AuthorizationReason) => {
     await deps.tellPresser(
       press,
-      taskRefusalNotice(reason ?? "unlinked", deps.connectUrl),
+      taskRefusalNotice(reason, deps.connectUrl),
     );
-    return not("refused", reason ?? "unlinked");
-  }
+    return not("refused", reason);
+  };
+  if (judged.status === "refused") return refused(judged.reason);
+  const spawn: AuthorizationRequest = {
+    action: "task.spawn",
+    subject: judged.subject,
+    resource: {
+      kind: "conversation",
+      id: proposal.conversationId,
+      owner_scope: proposal.workspaceId,
+    },
+    request_id: requestId,
+  };
+  const decision = await deps.authorization.authorize(spawn);
+  if (decision.outcome !== "allow") return refused(decision.reason_code);
+  const userId = judged.subject.actor_user_id;
+  if (!userId) return refused("unlinked");
   const starter = parseUserId(userId);
 
   // Its starter again, for a session that never opened: anyone else is told
@@ -368,8 +369,30 @@ export async function startTaskProposal(
     });
     return "started" as const;
   };
+  // Waiting will not clear it: the proposal is open again, and the audit log
+  // says why.
+  const reopened = async (line: SlackNotice | null, why: string) => {
+    await failed(line, why);
+    const moved = await deps.store.reopen({
+      ...key,
+      starter,
+      denial: {
+        request: spawn,
+        decision: {
+          ...decision,
+          access: undefined,
+          effective_scopes: [],
+          decision_id: crypto.randomUUID(),
+          outcome: "deny",
+          // The log keeps any code as written; these are the session's.
+          reason_code: why as AuthorizationReason,
+        },
+      },
+    });
+    return moved ? ("refused" as const) : ("started" as const);
+  };
   if (link.openedByTs !== proposal.sourceTs) {
-    return failed({ message: "taskFailed" }, "thread_taken");
+    return reopened({ message: "taskFailed" }, "thread_taken");
   }
   let sessionId =
     link.sessionId === null ? null : parseSessionId(link.sessionId);
@@ -431,7 +454,9 @@ export async function startTaskProposal(
       throw error;
     }
     if (!("sessionId" in opened)) {
-      return failed(
+      // A deleted source stays deleted: nothing is left to start.
+      if (opened.effect === "voided") return failed(null, opened.reason);
+      return reopened(
         opened.line === null ? null : { message: opened.line },
         opened.reason,
       );

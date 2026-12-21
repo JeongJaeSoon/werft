@@ -135,6 +135,43 @@ describe("a proposal's [Start] through the API role's interactions", () => {
     ]);
   });
 
+  test("a start refused for good leaves the proposal open for the next press, the refusal and its reason on the audit log", async () => {
+    const stage = await proposalPressStage(db);
+    const first = await stage.member();
+    const later = await stage.member();
+    const wired = wiredProposalPresses(db, stage);
+    wired.refuseNextSession(
+      new SessionServiceError("GITHUB_REFUSED", "no", undefined, {
+        reason_code: "repository_not_allowed",
+      }),
+    );
+
+    await wired.press(first.slackUserId);
+    expect(await wired.results(1)).toEqual(["proposal:refused"]);
+    const row = await proposalRow(db, stage.proposalId);
+    expect(row?.state).toBe("open");
+    expect(row?.started_by_user_id).toBeNull();
+    const denied = await client.query(
+      `SELECT action, reason_code, actor_user_id FROM authz_decisions
+       WHERE owner_id = $1 AND outcome = 'deny'`,
+      [stage.workspaceId],
+    );
+    expect(denied.rows).toEqual([
+      {
+        action: "task.spawn",
+        reason_code: "repository_not_allowed",
+        actor_user_id: first.userId,
+      },
+    ]);
+
+    await wired.press(later.slackUserId);
+    await wired.results(2);
+    expect((await proposalRow(db, stage.proposalId))?.started_by_user_id).toBe(
+      later.userId,
+    );
+    expect(wired.created).toHaveLength(1);
+  });
+
   test("another member pressing after the start opens nothing and is told it already started", async () => {
     const stage = await proposalPressStage(db);
     const first = await stage.member();

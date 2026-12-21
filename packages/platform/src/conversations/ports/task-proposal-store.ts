@@ -9,6 +9,7 @@ import type {
   UserId,
 } from "@werft-ai/contracts";
 import type { RepositoryReadLocation } from "@werft-ai/contracts/repository-reads";
+import type { DecisionEntry } from "../../access-control/ports/decision-log.ts";
 import type { ConversationTaskDraft } from "../conversation-tasks.ts";
 import type { StoredSourceSet } from "../source-sets.ts";
 import type {
@@ -19,9 +20,9 @@ import type {
 
 /**
  * Tasks an agent proposed in a Slack thread on its own, one row each, moved
- * only out of `open`: to `started` by the person who starts it, `expired`
- * once its time is up, `withdrawn` once its source message is deleted. Times
- * are the database's clock.
+ * out of `open`: to `started` by the person who starts it, `expired` once its
+ * time is up, `withdrawn` once its source message is deleted. A started one
+ * whose task was refused goes back to `open`. Times are the database's clock.
  */
 export interface TaskProposalStore {
   /**
@@ -81,6 +82,17 @@ export interface TaskProposalStore {
   expireOnPress(input: {
     proposalId: TaskProposalId;
     agentId: string;
+  }): Promise<boolean>;
+  /**
+   * Moves a proposal `starter` started, with no session, back to `open`, and
+   * keeps `denial` on the audit log in the same write; true when this call
+   * moved it.
+   */
+  reopen(input: {
+    proposalId: TaskProposalId;
+    agentId: string;
+    starter: UserId;
+    denial: DecisionEntry;
   }): Promise<boolean>;
   /**
    * Writes the session a started proposal opened, once: true when this call
