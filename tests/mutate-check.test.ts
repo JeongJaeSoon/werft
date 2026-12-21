@@ -43,7 +43,7 @@ describe("scripts/mutate-check.ts findMutants", () => {
 
   test("leaves strings, comments, types and other operators alone", () => {
     const source = `const a: Array<string> = ["x === y"]; // a && b
-const c = d! ?? e + f;`;
+const c = d! ?? e + f - -g;`;
     expect(flipped(source)).toEqual([]);
   });
 });
@@ -122,19 +122,26 @@ test("sample", async () => {
     expect(runs()).toBe("sample.test.ts\nsample.test.ts\n");
   });
 
+  const ONE_TEST = ["--test", "sample.test.ts"];
+  // git prints a "usage:" text of its own, so match the script's name too.
+  const USAGE = "usage: bun scripts/mutate-check.ts";
+
   test.each([
-    [[]],
-    [[TARGET]],
-    [["--test", "sample.test.ts"]],
-    [["--test", "sample.test.ts", "--test", "sample.test.ts", TARGET]],
-    [["--test", "sample.test.ts", TARGET, TARGET]],
-    [["--test", ".", TARGET]],
-    [["--test", "missing.test.ts", TARGET]],
-    [["--test", "sample.test.ts", "sample.ts"]],
-    [["--unknown", TARGET]],
-  ])("runs nothing and exits 2 for %j", async (args) => {
+    [[], USAGE],
+    [[TARGET], USAGE],
+    [ONE_TEST, USAGE],
+    [[...ONE_TEST, ...ONE_TEST, TARGET], USAGE],
+    [[...ONE_TEST, TARGET, TARGET], USAGE],
+    [[...ONE_TEST, "sample.ts"], USAGE],
+    [["--table", ...ONE_TEST], USAGE],
+    [["--table", TARGET], USAGE],
+    [["--test", ".", TARGET], "not a file"],
+    [["--test", "missing.test.ts", TARGET], "not a file"],
+    [["--unknown", TARGET], "Unknown option"],
+  ])("runs nothing and exits 2 for %j", async (args, message) => {
     writeTest("sample.test.ts", "");
     const result = await run(...args);
+    expect(result.stderr).toContain(message);
     expect(result.code).toBe(2);
     expect(runs()).toBe("");
   });

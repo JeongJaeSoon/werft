@@ -1,26 +1,30 @@
-// Checks that a test file notices when a condition is wrong. A mutant is the
-// source with one comparison or boolean operator on the chosen line flipped. A
-// test that still passes against a mutant does not guard that condition.
+// Checks whether a test file notices when a condition is wrong. A mutant is a
+// copy of the source with one comparison or boolean operator flipped. When the
+// test still passes against a mutant, the mutant "survived": nothing in that
+// test guards the condition.
 //
 // Run from the repository root:
 //   bun scripts/mutate-check.ts --test <test file> <source file>:<line>
 //   bun scripts/mutate-check.ts --table
 //
-// --table prints a Markdown table for a pull request body, with one row for each
-// line the branch changed (committed changes since origin/main) that has an
-// operator to flip. Test files are left out. Fill in the second column with the
-// test that fails when that condition is flipped. A condition without such an
-// operator, such as `if (ready)`, gets no row.
+// With --test, the test file runs once on the unchanged source and then once for
+// each mutant of the line. No other test file runs. Survivors are listed as
+// `file:line  original → mutant`.
 //
-// The test file runs once as it is, then once for each mutant on the line. No
-// other test file runs. The source file is put back when the run ends, including
-// after Ctrl-C or SIGTERM (SIGKILL cannot be caught, so check `git diff` after
-// one). Do not edit the source file while the check runs.
+// The source file is restored when the run ends, also after Ctrl-C, SIGTERM or
+// a closed terminal. SIGKILL cannot be caught, so check `git diff` after one. Do
+// not edit the source file while the check runs. A flipped loop condition can
+// loop forever. Press Ctrl-C to stop it.
 //
-// Exit 0: the test failed for every mutant, or the table was printed. Exit 1: at
-// least one mutant survived. Exit 2: nothing was checked.
+// --table prints a Markdown table to paste into a pull request body. It has one
+// row for each line with an operator to flip that was added or changed in a
+// commit since origin/main. Test files are left out. Fill in the second column
+// with the test that fails when you flip the condition. A condition without such
+// an operator, such as `if (ready)`, gets no row.
 //
-// A flipped loop condition can loop forever. Stop the run with Ctrl-C.
+// Exit 0: every mutant made the test fail, or the table was printed.
+// Exit 1: at least one mutant survived.
+// Exit 2: nothing was checked.
 
 import { readFileSync, statSync, writeFileSync } from "node:fs";
 import { constants } from "node:os";
@@ -55,10 +59,12 @@ export interface Mutant {
 }
 
 /**
- * Lists one mutant for each operator in `source` that can be flipped, in source
- * order. A `!` is flipped by removing it. The operator is replaced in the text,
- * the same way you would edit it by hand. `fileName` selects the TS or TSX
- * parser.
+ * Returns one mutant for each comparison or boolean operator in `source`, in
+ * source order. A `!` is flipped by removing it. Only the operator's text
+ * changes, as in a hand edit, so flipping `&&` or `||` can also change how the
+ * surrounding expression groups.
+ *
+ * @param fileName - Its extension selects the TS or TSX parser.
  */
 export function findMutants(fileName: string, source: string): Mutant[] {
   const file = ts.createSourceFile(fileName, source, ts.ScriptTarget.Latest);
@@ -89,19 +95,19 @@ export function findMutants(fileName: string, source: string): Mutant[] {
 }
 
 /** A problem that stops the run before any condition is checked (exit 2). */
-class CannotCheck extends Error {}
+class CannotCheckError extends Error {}
 
-async function exitCodeOf(testPath: string, output: "inherit" | "ignore") {
+// The latest test run, so that a signal can stop it.
+let testProcess: ReturnType<typeof Bun.spawn> | undefined;
+
+async function runTest(testPath: string, output: "inherit" | "ignore") {
   const { argv, env } = testRun([testPath], process.env);
-  const child = Bun.spawn(argv, { env, stdout: output, stderr: output });
-  running = child;
-  return child.exited;
+  testProcess = Bun.spawn(argv, { env, stdout: output, stderr: output });
+  return testProcess.exited;
 }
 
-let running: ReturnType<typeof Bun.spawn> | undefined;
-
-/** Returns the mutants the test still passes with. */
-async function survivorsOf(
+/** Returns the mutants that the test still passes against. */
+async function findSurvivors(
   sourcePath: string,
   mutants: Mutant[],
   testPath: string,
@@ -109,7 +115,7 @@ async function survivorsOf(
   const original = readFileSync(sourcePath);
   const restore = () => writeFileSync(sourcePath, original);
   const stop = (signal: "SIGINT" | "SIGTERM" | "SIGHUP") => {
-    running?.kill();
+    testProcess?.kill();
     restore();
     process.exit(128 + constants.signals[signal]);
   };
@@ -119,7 +125,7 @@ async function survivorsOf(
     const survivors: Mutant[] = [];
     for (const mutant of mutants) {
       writeFileSync(sourcePath, mutant.text);
-      if ((await exitCodeOf(testPath, "ignore")) === 0) survivors.push(mutant);
+      if ((await runTest(testPath, "ignore")) === 0) survivors.push(mutant);
     }
     return survivors;
   } finally {
@@ -131,7 +137,9 @@ async function survivorsOf(
 function git(...args: string[]): string {
   const result = Bun.spawnSync(["git", "-c", "core.quotePath=false", ...args]);
   if (result.exitCode !== 0)
-    throw new CannotCheck(`git ${args[0]}: ${result.stderr.toString().trim()}`);
+    throw new CannotCheckError(
+      `git ${args[0]}: ${result.stderr.toString().trim()}`,
+    );
   return result.stdout.toString();
 }
 
@@ -198,14 +206,14 @@ function parseCommand(args: string[]) {
     allowPositionals: true,
   });
   if (values.table) {
-    if (values.test || positionals.length) throw new CannotCheck(USAGE);
+    if (values.test || positionals.length) throw new CannotCheckError(USAGE);
     return "table";
   }
   const [testFile, ...otherTests] = values.test ?? [];
   const [target, ...otherTargets] = positionals;
   const match = target?.match(/^(.+):([1-9]\d*)$/);
   if (!testFile || !match || otherTests.length || otherTargets.length)
-    throw new CannotCheck(USAGE);
+    throw new CannotCheckError(USAGE);
   return {
     testPath: resolve(testFile),
     sourcePath: resolve(match[1] as string),
@@ -216,7 +224,7 @@ function parseCommand(args: string[]) {
 // A directory or a partial name would make `bun test` run more than one file.
 function assertFile(path: string) {
   if (!statSync(path, { throwIfNoEntry: false })?.isFile())
-    throw new CannotCheck(`not a file: ${path}`);
+    throw new CannotCheckError(`not a file: ${path}`);
 }
 
 async function run(args: string[]): Promise<number> {
@@ -234,14 +242,16 @@ async function run(args: string[]): Promise<number> {
   );
   const name = relative(process.cwd(), sourcePath);
   if (mutants.length === 0)
-    throw new CannotCheck(
+    throw new CannotCheckError(
       `${name}:${line} has no comparison or boolean operator to flip`,
     );
   // A test that fails on its own would seem to catch every mutant.
-  if ((await exitCodeOf(testPath, "inherit")) !== 0)
-    throw new CannotCheck("the test fails before any change. Fix it first.");
+  if ((await runTest(testPath, "inherit")) !== 0)
+    throw new CannotCheckError(
+      "the test fails before any change. Fix it first.",
+    );
 
-  const survivors = await survivorsOf(sourcePath, mutants, testPath);
+  const survivors = await findSurvivors(sourcePath, mutants, testPath);
   console.log(
     `${survivors.length} of ${mutants.length} mutants survived on ${name}:${line}`,
   );
