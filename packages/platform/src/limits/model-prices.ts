@@ -75,7 +75,7 @@ const CARDS = Object.entries(CLAUDE_CARDS);
  * and its card's rates stop there: an answer that used more came from a
  * provider charging a long-context rate the table does not know.
  */
-const BEFORE_4_6_CONTEXT_TOKENS = 200_000;
+export const BEFORE_4_6_CONTEXT_TOKENS = 200_000;
 
 /**
  * What a speed multiplies a Claude model's rates by. A tier its card does not
@@ -88,7 +88,7 @@ export const CLAUDE_UNLISTED_SPEED_MULTIPLIER = Math.max(
   ...CARDS.flatMap(([, card]) => (card.fast === undefined ? [] : [card.fast])),
 );
 
-function claudeSpeedMultiplier(card: ClaudeCard, speed: string): number {
+export function claudeSpeedMultiplier(card: ClaudeCard, speed: string): number {
   if (speed === "standard") return 1;
   return speed === "fast" && card.fast !== undefined
     ? card.fast
@@ -593,7 +593,7 @@ const SNAPSHOT_WRITES = {
  * prefix (`azure/claude-…`) is a route no page confirmed: its calls are
  * priced as the snapshot does, so migrate carries that price.
  */
-function namedByTables(model: string): boolean {
+export function namedByTables(model: string): boolean {
   return (
     Object.hasOwn(CLAUDE_CARDS, model) ||
     openAiNames(model) ||

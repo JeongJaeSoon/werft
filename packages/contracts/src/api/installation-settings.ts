@@ -212,6 +212,50 @@ export const listSettingsConnectionsResponseSchema = z
   })
   .strict();
 
+const modelPriceRatesShape = {
+  input: z.number(),
+  output: z.number(),
+  /** null: the table gives this part no rate of its own. */
+  cache_read: z.number().nullable(),
+  cache_write: z.number().nullable(),
+  cache_write_long: z.number().nullable(),
+};
+
+/** One name of the platform's price tables, USD per million tokens. */
+export const modelPriceSchema = z
+  .object({
+    model: z.string(),
+    ...modelPriceRatesShape,
+    /** Priced for the achievement judge only, never for a session. */
+    judge_only: z.boolean(),
+    /** Rates for a longer prompt, shortest first. */
+    long_context: z.array(
+      z
+        .object({
+          above_tokens: z.number().int(),
+          /** The rates start at `above_tokens` itself. */
+          inclusive: z.boolean(),
+          ...modelPriceRatesShape,
+        })
+        .strict(),
+    ),
+    /** What each speed other than standard multiplies every rate by. */
+    speeds: z.record(z.string(), z.number()),
+    /** What `inference_geo: us` multiplies every rate by. */
+    us_multiplier: z.number().nullable(),
+    /** A longer prompt has no price in the tables. */
+    max_prompt_tokens: z.number().int().nullable(),
+  })
+  .strict();
+
+export const listSettingsModelPricesResponseSchema = z
+  .object({
+    items: z.array(modelPriceSchema),
+    /** The fee of one web search, added to the tokens of a session's call. */
+    web_search_usd: z.number(),
+  })
+  .strict();
+
 export const createSettingsConnectionRequestSchema = z
   .object({
     id: consoleEntryId,
@@ -332,6 +376,10 @@ export type SettingsCredentialView = z.infer<
 export type SettingsConnection = z.infer<typeof settingsConnectionSchema>;
 export type ListSettingsConnectionsResponse = z.infer<
   typeof listSettingsConnectionsResponseSchema
+>;
+export type ModelPrice = z.infer<typeof modelPriceSchema>;
+export type ListSettingsModelPricesResponse = z.infer<
+  typeof listSettingsModelPricesResponseSchema
 >;
 export type CreateSettingsConnectionRequest = z.infer<
   typeof createSettingsConnectionRequestSchema

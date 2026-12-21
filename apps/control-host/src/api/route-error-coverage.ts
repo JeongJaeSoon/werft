@@ -55,6 +55,7 @@ export const ROUTE_ERROR_EXCEPTIONS: Record<string, string[]> = {
     "GET /v1/installation/settings/connections",
     "POST /v1/installation/settings/connections",
     "GET /v1/installation/settings/connections/{id}/impact",
+    "GET /v1/installation/settings/model-prices",
     "POST /v1/installation/settings/connections/{id}/models",
     "POST /v1/installation/settings/connections/{id}/models/discover",
     "POST /v1/installation/settings/connections/{id}/model-billing",

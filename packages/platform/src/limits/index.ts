@@ -29,6 +29,7 @@ export {
   requireInstallationReader,
 } from "./limits-service.ts";
 export { meteredCallReserve } from "./metered-calls.ts";
+export { listModelPrices } from "./model-price-list.ts";
 export {
   type CallNetwork,
   chargedOn,
@@ -50,6 +51,7 @@ export {
   storedModelBillings,
   storedModelRates,
 } from "./model-prices.ts";
+export { WEB_SEARCH_MICRO_USD } from "./model-prices-claude.ts";
 export type { BudgetAmount } from "./ports/budget-ledger.ts";
 export type { LimitsReader } from "./ports/limits-reader.ts";
 export type {

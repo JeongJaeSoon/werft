@@ -35263,6 +35263,148 @@
         ],
         "additionalProperties": false
       },
+      "ListSettingsModelPricesResponse": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "model": {
+                  "type": "string"
+                },
+                "input": {
+                  "type": "number"
+                },
+                "output": {
+                  "type": "number"
+                },
+                "cache_read": {
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                },
+                "cache_write": {
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                },
+                "cache_write_long": {
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                },
+                "judge_only": {
+                  "type": "boolean"
+                },
+                "long_context": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "above_tokens": {
+                        "type": "integer",
+                        "minimum": -9007199254740991,
+                        "maximum": 9007199254740991
+                      },
+                      "inclusive": {
+                        "type": "boolean"
+                      },
+                      "input": {
+                        "type": "number"
+                      },
+                      "output": {
+                        "type": "number"
+                      },
+                      "cache_read": {
+                        "type": [
+                          "number",
+                          "null"
+                        ]
+                      },
+                      "cache_write": {
+                        "type": [
+                          "number",
+                          "null"
+                        ]
+                      },
+                      "cache_write_long": {
+                        "type": [
+                          "number",
+                          "null"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "above_tokens",
+                      "inclusive",
+                      "input",
+                      "output",
+                      "cache_read",
+                      "cache_write",
+                      "cache_write_long"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "speeds": {
+                  "type": "object",
+                  "propertyNames": {
+                    "type": "string"
+                  },
+                  "additionalProperties": {
+                    "type": "number"
+                  }
+                },
+                "us_multiplier": {
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                },
+                "max_prompt_tokens": {
+                  "anyOf": [
+                    {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "model",
+                "input",
+                "output",
+                "cache_read",
+                "cache_write",
+                "cache_write_long",
+                "judge_only",
+                "long_context",
+                "speeds",
+                "us_multiplier",
+                "max_prompt_tokens"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "web_search_usd": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "items",
+          "web_search_usd"
+        ],
+        "additionalProperties": false
+      },
       "CreateSettingsConnectionRequest": {
         "type": "object",
         "properties": {
@@ -161210,6 +161352,170 @@
                               "type": "string",
                               "enum": [
                                 "REVISION_CONFLICT"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "description": "- `BACKEND_UNAVAILABLE`: Storage is unavailable or the request exceeded its 30-second deadline. Retry the same request, with the same `Idempotency-Key`, after `Retry-After`.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/RetryAfter"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "BACKEND_UNAVAILABLE"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/installation/settings/model-prices": {
+      "get": {
+        "operationId": "listSettingsModelPrices",
+        "tags": [
+          "Installation settings"
+        ],
+        "summary": "The price tables this release charges by",
+        "description": "A workspace admin (`installation.settings.manage`), signed in; an API key is 403 whatever its scopes. Every name the platform's tables and the LiteLLM snapshot price, in USD per million tokens, with the rates and multiples past the standard ones. An operator's own rates are not here: they are in each connection's `model_billing`.\n\n**Auth:** console only (cookie session); not for external callers; no scope.",
+        "security": [
+          {
+            "cookieSession": []
+          }
+        ],
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "The names and their rates.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "example": {
+                  "items": [
+                    {
+                      "model": "claude-sonnet-5-5",
+                      "input": 2,
+                      "output": 10,
+                      "cache_read": 0.1,
+                      "cache_write": 2.5,
+                      "cache_write_long": 4,
+                      "judge_only": false,
+                      "long_context": [],
+                      "speeds": {
+                        "fast": 6
+                      },
+                      "us_multiplier": 1.1,
+                      "max_prompt_tokens": null
+                    }
+                  ],
+                  "web_search_usd": 0.01
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ListSettingsModelPricesResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "- `UNAUTHORIZED`: No credential, a malformed bearer token, an unknown or revoked API key, or a missing or expired session cookie.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "UNAUTHORIZED"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "- `FORBIDDEN`: Credential: a signed-in web session is required (`details.reason_code` `web_session_required`). Permission: where the description names who may call it, the signed-in member is not one of them.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "FORBIDDEN"
                               ]
                             }
                           }

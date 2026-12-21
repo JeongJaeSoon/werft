@@ -1,0 +1,85 @@
+import { describe, expect, test } from "bun:test";
+import { listModelPrices } from "./model-price-list.ts";
+import { priceProviderUsage } from "./model-prices.ts";
+
+const rows = listModelPrices();
+const row = (model: string) => rows.find((each) => each.model === model);
+
+describe("listModelPrices", () => {
+  test("every row is charged at the rates it lists", () => {
+    const call = {
+      inputTokens: 1000,
+      outputTokens: 1000,
+      cacheCreationInputTokens: 0,
+      cacheCreation1hInputTokens: 0,
+      cacheReadInputTokens: 0,
+      speed: "standard",
+      inferenceGeo: "global",
+      webSearchRequests: 0,
+      webFetchRequests: 0,
+      codeExecutionRequests: 0,
+      estimated: false,
+    };
+    const off = rows.filter(
+      ({ model, judge_only, input, output }) =>
+        !judge_only &&
+        Math.abs(
+          priceProviderUsage({ ...call, model }).costUsd -
+            (input + output) / 1000,
+        ) > 1e-9,
+    );
+    expect(off.map(({ model }) => model)).toEqual([]);
+    expect(new Set(rows.map(({ model }) => model)).size).toBe(rows.length);
+  });
+
+  test("a Claude card lists its cache writes, speed and region multiples", () => {
+    expect(row("claude-opus-5-5")).toEqual({
+      model: "claude-opus-5-5",
+      input: 4,
+      output: 20,
+      cache_read: 0.2,
+      cache_write: 5,
+      cache_write_long: 8,
+      judge_only: false,
+      long_context: [],
+      speeds: { fast: 2 },
+      us_multiplier: 1.1,
+      max_prompt_tokens: null,
+    });
+    expect(row("claude-opus-4-1")).toMatchObject({
+      us_multiplier: null,
+      max_prompt_tokens: 200_000,
+    });
+  });
+
+  test("a longer prompt's rates come with the row", () => {
+    expect(row("gpt-5.5")?.long_context).toMatchObject([
+      { above_tokens: 272_000, inclusive: false },
+    ]);
+    expect(row("anthropic.claude-haiku-5-5")?.long_context).toEqual([
+      {
+        above_tokens: 100_000,
+        inclusive: false,
+        input: 0.55,
+        output: 2.75,
+        cache_read: 0.055,
+        cache_write: 0.6875,
+        cache_write_long: 1.1,
+      },
+    ]);
+  });
+
+  test("a part the snapshot has no rate for is null, and judge models are marked", () => {
+    expect(row("gpt-4o")).toMatchObject({
+      input: 2.5,
+      cache_write: null,
+      cache_write_long: null,
+    });
+    expect(row("azure_ai/Microsoft-Decision-1.1")).toMatchObject({
+      input: 0.042,
+      output: 0,
+      judge_only: true,
+      speeds: {},
+    });
+  });
+});

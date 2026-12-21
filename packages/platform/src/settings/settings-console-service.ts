@@ -3,6 +3,7 @@ import type {
   CreateSettingsConnectionRequest,
   DiscoverConnectionModelsResponse,
   ListSettingsConnectionsResponse,
+  ListSettingsModelPricesResponse,
   SetConnectionModelBillingRequest,
   SettingsChangeResponse,
   SettingsConnection,
@@ -44,10 +45,12 @@ import {
 } from "../extensions/ports/installation-hosts.ts";
 import { rsaPrivateKey } from "../github/index.ts";
 import {
+  listModelPrices,
   modelBillingOf,
   modelBillingRefusal,
   snapshotPromptTiers,
   storedModelRates,
+  WEB_SEARCH_MICRO_USD,
 } from "../limits/index.ts";
 import type { OutboundHttp } from "../ports/outbound-http.ts";
 import type {
@@ -489,6 +492,16 @@ export function createSettingsConsoleService(deps: {
   }
 
   return {
+    async listModelPrices(
+      caller: Caller,
+    ): Promise<ListSettingsModelPricesResponse> {
+      await writer(caller, "connection");
+      return {
+        items: listModelPrices(),
+        web_search_usd: WEB_SEARCH_MICRO_USD / 1_000_000,
+      };
+    },
+
     async listConnections(
       caller: Caller,
     ): Promise<ListSettingsConnectionsResponse> {

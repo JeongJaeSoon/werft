@@ -6640,6 +6640,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/installation/settings/model-prices": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The price tables this release charges by
+         * @description A workspace admin (`installation.settings.manage`), signed in; an API key is 403 whatever its scopes. Every name the platform's tables and the LiteLLM snapshot price, in USD per million tokens, with the rates and multiples past the standard ones. An operator's own rates are not here: they are in each connection's `model_billing`.
+         *
+         *     **Auth:** console only (cookie session); not for external callers; no scope.
+         */
+        get: operations["listSettingsModelPrices"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/installation/settings/connections/{id}/impact": {
         parameters: {
             query?: never;
@@ -14500,6 +14522,32 @@ export interface components {
             endpoint_defaults: {
                 [key: string]: string;
             };
+        };
+        ListSettingsModelPricesResponse: {
+            items: {
+                model: string;
+                input: number;
+                output: number;
+                cache_read: number | null;
+                cache_write: number | null;
+                cache_write_long: number | null;
+                judge_only: boolean;
+                long_context: {
+                    above_tokens: number;
+                    inclusive: boolean;
+                    input: number;
+                    output: number;
+                    cache_read: number | null;
+                    cache_write: number | null;
+                    cache_write_long: number | null;
+                }[];
+                speeds: {
+                    [key: string]: number;
+                };
+                us_multiplier: number | null;
+                max_prompt_tokens: number | null;
+            }[];
+            web_search_usd: number;
         };
         CreateSettingsConnectionRequest: {
             id: string;
@@ -68096,6 +68144,96 @@ export interface operations {
                         error?: {
                             /** @enum {string} */
                             code?: "REVISION_CONFLICT";
+                        };
+                    };
+                };
+            };
+            500: components["responses"]["InternalError"];
+            /** @description - `BACKEND_UNAVAILABLE`: Storage is unavailable or the request exceeded its 30-second deadline. Retry the same request, with the same `Idempotency-Key`, after `Retry-After`. */
+            503: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    "Retry-After": components["headers"]["RetryAfter"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "BACKEND_UNAVAILABLE";
+                        };
+                    };
+                };
+            };
+        };
+    };
+    listSettingsModelPrices: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The names and their rates. */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "items": [
+                     *         {
+                     *           "model": "claude-sonnet-5-5",
+                     *           "input": 2,
+                     *           "output": 10,
+                     *           "cache_read": 0.1,
+                     *           "cache_write": 2.5,
+                     *           "cache_write_long": 4,
+                     *           "judge_only": false,
+                     *           "long_context": [],
+                     *           "speeds": {
+                     *             "fast": 6
+                     *           },
+                     *           "us_multiplier": 1.1,
+                     *           "max_prompt_tokens": null
+                     *         }
+                     *       ],
+                     *       "web_search_usd": 0.01
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ListSettingsModelPricesResponse"];
+                };
+            };
+            /** @description - `UNAUTHORIZED`: No credential, a malformed bearer token, an unknown or revoked API key, or a missing or expired session cookie. */
+            401: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "UNAUTHORIZED";
+                        };
+                    };
+                };
+            };
+            /** @description - `FORBIDDEN`: Credential: a signed-in web session is required (`details.reason_code` `web_session_required`). Permission: where the description names who may call it, the signed-in member is not one of them. */
+            403: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "FORBIDDEN";
                         };
                     };
                 };

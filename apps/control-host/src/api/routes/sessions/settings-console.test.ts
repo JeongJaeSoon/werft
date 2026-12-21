@@ -3,6 +3,7 @@ import {
   apiErrorResponseSchema,
   discoverConnectionModelsResponseSchema,
   listSettingsConnectionsResponseSchema,
+  listSettingsModelPricesResponseSchema,
   settingsChangeResponseSchema,
   settingsConnectionImpactResponseSchema,
 } from "@werft-ai/contracts";
@@ -200,6 +201,51 @@ describe("GET /v1/installation/settings/{kind}", () => {
         503,
       );
     }
+  });
+});
+
+describe("GET /v1/installation/settings/model-prices", () => {
+  const path = `${BASE}/model-prices`;
+  const PRICES = {
+    items: [
+      {
+        model: "claude-x",
+        input: 2,
+        output: 10,
+        cache_read: null,
+        cache_write: null,
+        cache_write_long: null,
+        judge_only: false,
+        long_context: [],
+        speeds: {},
+        us_multiplier: null,
+        max_prompt_tokens: null,
+      },
+    ],
+    web_search_usd: 0.01,
+  };
+
+  test("answers the service's price list", async () => {
+    const response = await request(
+      { listModelPrices: async () => PRICES },
+      "GET",
+      path,
+    );
+    expect(response.status).toBe(200);
+    expect(
+      listSettingsModelPricesResponseSchema.parse(await response.json()),
+    ).toEqual(PRICES);
+  });
+
+  test("a refusal is a 403 and a store outage a 503", async () => {
+    const refused = await request(
+      { listModelPrices: refusing("FORBIDDEN") },
+      "GET",
+      path,
+    );
+    expect(refused.status).toBe(403);
+    const down = await request({ listModelPrices: outage }, "GET", path);
+    expect(down.status).toBe(503);
   });
 });
 

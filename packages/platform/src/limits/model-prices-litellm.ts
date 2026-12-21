@@ -187,10 +187,13 @@ export function liteLlmPrices(
     ): { input: number; output: number } | undefined {
       return decisions.get(model);
     },
+    /** Every row as the snapshot gives it, with no part filled in. */
+    rows: () => ({ tokens: [...byName], decisions: [...decisions] }),
   };
 }
 
 export const {
   ratesFor: liteLlmRatesFor,
   decisionRatesFor: liteLlmDecisionRatesFor,
+  rows: liteLlmRows,
 } = liteLlmPrices(LITELLM_TOKEN_RATES, LITELLM_DECISION_RATES);

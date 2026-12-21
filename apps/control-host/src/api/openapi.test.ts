@@ -523,6 +523,7 @@ describe("OpenAPI document", () => {
         "/v1/installation/settings/connections/{id}/models/discover",
         "/v1/installation/settings/export",
         "/v1/installation/settings/import",
+        "/v1/installation/settings/model-prices",
         "/v1/installation/settings/repositories/{id}/credential",
         "/v1/limits",
         "/v1/linked-accounts",
