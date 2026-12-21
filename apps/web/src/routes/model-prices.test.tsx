@@ -170,6 +170,10 @@ describe("model prices table", () => {
   test("prices are searched by model name", async () => {
     const { user } = await open();
     const search = screen.getByRole("searchbox", { name: "모델 검색" });
+    await user.click(screen.getByRole("button", { name: "다음" }));
+    await user.type(search, "a");
+    await user.clear(search);
+    expect(screen.getByText("전체 29개 중 1–25")).toBeDefined();
     await user.type(search, " OPUS ");
     expect(models()).toEqual(["claude-opus-5-5"]);
     await user.clear(search);
