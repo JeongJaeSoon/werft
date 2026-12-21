@@ -1656,7 +1656,8 @@ describe("WebFetch on an address the proxy reads request by request", () => {
             ? Response.json({
                 decision: "allow",
                 network: "public",
-                deny: [],
+                // The API always names itself; an empty list is not an answer.
+                deny: ["authorizer.internal"],
                 credential_hosts: [],
                 rules: [READ_ONLY],
               })
@@ -1719,7 +1720,7 @@ describe("WebFetch on an address the proxy reads request by request", () => {
       const whole = JSON.stringify(request.body.messages ?? []);
       // WebFetch hands the page to a model of its own to answer from.
       if (whole.includes(marker) && !whole.includes("FETCH_PROBE")) {
-        fetchSummaries.push(whole);
+        fetchSummaries.push(String(request.body.model));
         return textReply(`The page says ${marker}.`);
       }
       if (!whole.includes("FETCH_PROBE")) return textReply("auxiliary");
@@ -1795,7 +1796,8 @@ describe("WebFetch on an address the proxy reads request by request", () => {
           },
           settingSources: [],
           tools: ["WebFetch", "Bash"],
-          egressReportToken: crypto.randomUUID(),
+          // The proxy asks about an address only for a report token's call.
+          egressReportToken: ["wed", crypto.randomUUID()].join("_"),
           trustedCaBundle: authorities,
           combinedCaBundle: authorities,
           skipWebFetchPreflight: true,
@@ -1820,7 +1822,9 @@ describe("WebFetch on an address the proxy reads request by request", () => {
     // The page came through the proxy's reading, under a leaf the engine
     // trusted only by the bundle it was given.
     expect(forwardAsked).toContain("docs.example.com");
-    expect(fetchSummaries.length).toBeGreaterThan(0);
+    // WebFetch's own model call asks for the session's model, so the
+    // provider route must answer it for that name too.
+    expect(fetchSummaries).toEqual(["claude-sonnet-4-5"]);
     expect(results.get("toolu_fetch")).toContain(marker);
     // The POST was answered by the proxy inside the TLS and reached nothing.
     expect(results.get("toolu_post")).toContain("status=403");
