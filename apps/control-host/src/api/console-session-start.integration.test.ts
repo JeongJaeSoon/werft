@@ -32,7 +32,7 @@ import {
 } from "@werft-ai/platform";
 import { createTempDatabase, type TempDatabase } from "@werft-ai/testkit";
 import { eq, sql } from "drizzle-orm";
-import type { NodePgDatabase } from "drizzle-orm/node-postgres";
+import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
 import {
   asCookie,
@@ -115,7 +115,8 @@ integration("starting an agent's session from the console", () => {
   beforeAll(async () => {
     database = await createTempDatabase({ prefix: "console_session_start" });
     pool = new Pool({ connectionString: database.url, max: 8 });
-    ({ db, send } = testApiApp(pool, ({ db }) => {
+    db = drizzle(pool, { schema });
+    ({ send } = testApiApp(db, ({ db }) => {
       const credentials = createPostgresCredentialBindingStore(db);
       const authorization = createAuthorizationPolicy({
         identity: createDatabaseIdentityReader(db),

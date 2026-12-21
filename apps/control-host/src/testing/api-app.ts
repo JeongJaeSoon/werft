@@ -1,5 +1,5 @@
 import { CSRF_HEADER_NAME, CSRF_HEADER_VALUE } from "@werft-ai/contracts";
-import * as schema from "@werft-ai/db";
+import type * as schema from "@werft-ai/db";
 import {
   createPostgresSessionControl,
   createPostgresSessionReader,
@@ -11,8 +11,7 @@ import {
   MemoryLogSink,
   StructuredLogger,
 } from "@werft-ai/observability";
-import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
-import type { Pool } from "pg";
+import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import { createApiApp } from "../api/app.ts";
 import { DatabaseApiKeyStore } from "../api/keys.ts";
 import { PasswordChecks } from "../api/password-checks.ts";
@@ -32,11 +31,12 @@ export interface TestApiDeps {
 }
 
 /**
- * An API app on `pool` with the sign-in routes mounted. `wire` builds the rest
+ * An API app on `db` with the sign-in routes mounted. `wire` builds the rest
  * from the database: `authorization` reaches the app only when it is returned.
+ * The caller opens `db`, so this is not another place that opens a database.
  */
 export function testApiApp(
-  pool: Pool,
+  db: NodePgDatabase<typeof schema>,
   wire: (deps: TestApiDeps) => {
     routes: (router: Router) => void;
     authorization?: NonNullable<AppOptions["authorization"]>;
@@ -45,7 +45,6 @@ export function testApiApp(
   },
   sink: LogSink = new MemoryLogSink(),
 ) {
-  const db = drizzle(pool, { schema });
   const identity = new DatabaseIdentityStore(db);
   const logger = new StructuredLogger({ sinks: [sink] });
   const {
@@ -77,7 +76,7 @@ export function testApiApp(
       headers: { "Content-Type": "application/json", ...headers },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     });
-  return { db, app, identity, logger, send };
+  return { app, identity, logger, send };
 }
 
 export type TestApiSend = ReturnType<typeof testApiApp>["send"];

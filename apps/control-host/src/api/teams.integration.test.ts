@@ -12,7 +12,7 @@ import {
   teamDetailSchema,
   teamPublicDetailSchema,
 } from "@werft-ai/contracts";
-import type * as schema from "@werft-ai/db";
+import * as schema from "@werft-ai/db";
 import {
   authzDecisions,
   createDatabaseAgentAuthority,
@@ -35,7 +35,7 @@ import {
 } from "@werft-ai/platform";
 import { createTempDatabase, type TempDatabase } from "@werft-ai/testkit";
 import { and, eq } from "drizzle-orm";
-import type { NodePgDatabase } from "drizzle-orm/node-postgres";
+import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
 import { REVIEWER_CARD, testApiApp } from "../testing/api-app.ts";
 import { TEST_RUNTIMES } from "../testing/catalog.ts";
@@ -65,7 +65,8 @@ integration("teams as agent admins over HTTP on PostgreSQL", () => {
   beforeAll(async () => {
     database = await createTempDatabase({ prefix: "teams_api" });
     pool = new Pool({ connectionString: database.url, max: 8 });
-    ({ db, app } = testApiApp(pool, ({ db }) => {
+    db = drizzle(pool, { schema });
+    ({ app } = testApiApp(db, ({ db }) => {
       const authorization = createAuthorizationPolicy({
         identity: createDatabaseIdentityReader(db),
         agents: createDatabaseAgentAuthority(db),

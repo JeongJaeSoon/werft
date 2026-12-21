@@ -28,7 +28,7 @@ import {
 } from "@werft-ai/platform";
 import { createTempDatabase, type TempDatabase } from "@werft-ai/testkit";
 import { and, eq, sql } from "drizzle-orm";
-import type { NodePgDatabase } from "drizzle-orm/node-postgres";
+import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
 import {
   asCookie,
@@ -70,7 +70,8 @@ integration("teams and agent admins refuse every API key over HTTP", () => {
   beforeAll(async () => {
     database = await createTempDatabase({ prefix: "team_admin_keys" });
     pool = new Pool({ connectionString: database.url, max: 8 });
-    ({ db, send } = testApiApp(pool, ({ db }) => {
+    db = drizzle(pool, { schema });
+    ({ send } = testApiApp(db, ({ db }) => {
       const authorization = createAuthorizationPolicy({
         identity: createDatabaseIdentityReader(db),
         agents: createDatabaseAgentAuthority(db),

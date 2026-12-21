@@ -40,7 +40,7 @@ import {
   type SessionCatalog,
 } from "@werft-ai/platform";
 import { createTempDatabase, type TempDatabase } from "@werft-ai/testkit";
-import type { NodePgDatabase } from "drizzle-orm/node-postgres";
+import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
 import {
   asCookie,
@@ -125,7 +125,8 @@ integration("agent GitHub tab over HTTP on PostgreSQL", () => {
   beforeAll(async () => {
     database = await createTempDatabase({ prefix: "agent_github_api" });
     pool = new Pool({ connectionString: database.url, max: 8 });
-    ({ db, send } = testApiApp(pool, ({ db }) => {
+    db = drizzle(pool, { schema });
+    ({ send } = testApiApp(db, ({ db }) => {
       const credentials = createPostgresCredentialBindingStore(db);
       const authorization = createAuthorizationPolicy({
         identity: createDatabaseIdentityReader(db),

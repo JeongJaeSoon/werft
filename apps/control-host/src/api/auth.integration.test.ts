@@ -25,7 +25,7 @@ import {
 } from "@werft-ai/platform";
 import { createTempDatabase, type TempDatabase } from "@werft-ai/testkit";
 import { eq, type SQL, sql } from "drizzle-orm";
-import type { NodePgDatabase } from "drizzle-orm/node-postgres";
+import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
 import {
   SAMPLE_REPOSITORIES,
@@ -87,8 +87,9 @@ integration("auth API on PostgreSQL", () => {
   beforeAll(async () => {
     database = await createTempDatabase({ prefix: "auth" });
     pool = new Pool({ connectionString: database.url, max: 8 });
-    ({ db, app } = testApiApp(
-      pool,
+    db = drizzle(pool, { schema });
+    ({ app } = testApiApp(
+      db,
       ({ db, logger }) => {
         keys = new DatabaseApiKeyStore(db);
         const catalog = testCatalog({ repositories: SAMPLE_REPOSITORIES });

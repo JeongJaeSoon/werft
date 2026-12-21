@@ -29,7 +29,7 @@ import {
 } from "@werft-ai/platform";
 import type { StoredOutput } from "@werft-ai/runtime-core";
 import { createTempDatabase, type TempDatabase } from "@werft-ai/testkit";
-import type { NodePgDatabase } from "drizzle-orm/node-postgres";
+import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
 import {
   litellmCatalog,
@@ -97,7 +97,8 @@ integration("session outputs over HTTP on PostgreSQL", () => {
   beforeAll(async () => {
     database = await createTempDatabase({ prefix: "session_outputs_api" });
     pool = new Pool({ connectionString: database.url, max: 4 });
-    ({ db, send } = testApiApp(pool, ({ db }) => {
+    db = drizzle(pool, { schema });
+    ({ send } = testApiApp(db, ({ db }) => {
       const authorization = createAuthorizationPolicy({
         identity: createDatabaseIdentityReader(db),
         agents: createDatabaseAgentAuthority(db),

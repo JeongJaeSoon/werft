@@ -53,7 +53,7 @@ import {
 } from "@werft-ai/platform";
 import { createTempDatabase, type TempDatabase } from "@werft-ai/testkit";
 import { and, eq } from "drizzle-orm";
-import type { NodePgDatabase } from "drizzle-orm/node-postgres";
+import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
 import {
   asCookie,
@@ -102,8 +102,9 @@ integration("session share scopes over HTTP on PostgreSQL", () => {
   beforeAll(async () => {
     database = await createTempDatabase({ prefix: "session_shares_api" });
     pool = new Pool({ connectionString: database.url, max: 8 });
-    ({ db, app, send } = testApiApp(
-      pool,
+    db = drizzle(pool, { schema });
+    ({ app, send } = testApiApp(
+      db,
       ({ db, logger }) => {
         const authorization = createAuthorizationPolicy({
           identity: createDatabaseIdentityReader(db),
