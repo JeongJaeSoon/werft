@@ -126,6 +126,19 @@ describe("which lines of env a session may take", () => {
       ).toBeNull();
     });
 
+    test("a query that sends libpq to another host ends the exception", () => {
+      const pw = crypto.randomUUID();
+      for (const tail of [
+        "?host=evil.example",
+        "?sslmode=require&hostaddr=203.0.113.7",
+        "#x?host=evil.example",
+      ]) {
+        expect(reasonOf(`postgres://u:${pw}@localhost/db${tail}`)).toBe(
+          "looks_secret",
+        );
+      }
+    });
+
     test("a login to this machine that holds a credential is still a secret", () => {
       expect(reasonOf(`postgres://app:${credential()}@localhost/app`)).toBe(
         "looks_secret",

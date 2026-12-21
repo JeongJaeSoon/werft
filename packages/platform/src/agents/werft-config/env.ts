@@ -19,8 +19,11 @@ const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
 const UNSEEN = /[\s\p{Cc}\u200b-\u200f\u202a-\u202e]/u;
 
 // The login of a URL whose host is this machine (a database inside the
-// session), as the URL parser reads the host: a backslash or a tab can move it.
+// session), as the URL parser reads the host: a backslash can move it. libpq
+// lets `host` and `hostaddr` in the query replace that host, even after a `#`.
 function localLogin(scheme: string, rest: string): string | null {
+  const query = new URLSearchParams(rest.slice(rest.indexOf("?") + 1));
+  if (query.has("host") || query.has("hostaddr")) return null;
   let host: string;
   try {
     host = new URL(scheme + rest).hostname.toLowerCase();
