@@ -741,6 +741,7 @@ describe("ci.yml main push group", () => {
     expect(indirect.sort()).toEqual(
       [
         "check",
+        "ci-budget",
         "e2e-gate",
         "integration",
         "pages",

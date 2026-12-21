@@ -1165,6 +1165,7 @@ test("each job behind integration-domain sets its own condition, so a skipped do
   );
   expect(behind.map(([name]) => name).sort()).toEqual([
     "check",
+    "ci-budget",
     "integration",
     "select-observe",
   ]);
