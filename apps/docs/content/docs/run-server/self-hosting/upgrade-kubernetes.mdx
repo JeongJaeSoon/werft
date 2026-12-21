@@ -236,7 +236,7 @@ api가 예고하고 멈추면(upgrade, Pod 교체), api가 없는 동안 새 모
 
 api 종료 대기는 이 3초만큼 늘었다(Compose `stop_grace_period` 50초, Helm `api.terminationGracePeriodSeconds` 55). 따로 정한 값이 있으면 그 아래로 내리지 않는다.
 
-Helm 설치에서 api rolling은 한 대도 먼저 내리지 않는다(`maxUnavailable: 0`, `maxSurge: 1`). 새 Pod가 ready가 된 뒤에 옛 Pod가 내려가므로 rolling 중에는 api Pod가 한 대 더 뜨고 DB 연결을 최대 15개 더 연다. api가 한 대인 설치는 rolling이 아닌 Pod 재시작이나 node drain 때는 그동안 api가 없다.
+Helm 설치에서 api rolling은 한 대도 먼저 내리지 않는다(`maxUnavailable: 0`, `maxSurge: 1`). 새 Pod가 ready가 된 뒤에 옛 Pod가 내려가므로 rolling 중에는 api Pod가 한 대 더 뜨고 DB 연결을 최대 15개 더 연다. api가 한 대인 설치는 rolling이 아닌 Pod 재시작이나 node drain 때는 그동안 api가 없다. 노드에 새 Pod를 띄울 여유(api 요청 250m, 512Mi)가 없으면 rollout이 멈출 수 있고, 옛 Pod는 남아 있다.
 
 ### 노드를 비울 때 도는 turn 지키기
 

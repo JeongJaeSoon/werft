@@ -9,7 +9,7 @@ worker:
   # limit, and the worker restarts until the session is recovery_required.
   memoryMb: 2048
   # To count less per session toward a node's room, uncomment these. Workers
-  # in a turn measured p95 347 MiB, at most 376 MiB (C-80). Resuming a large
+  # in a turn measured p95 347 MiB, at most 376 MiB. Resuming a large
   # transcript takes far more, and a node short of memory then evicts workers
   # above their request. priorityClasses is cluster-scoped.
   # memoryRequestMb: 350
