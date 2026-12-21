@@ -63,7 +63,7 @@ Before you put company data in, check the following on a validation install. The
 | What to check | How to check | Expected |
 | --- | --- | --- |
 | The only model connection is the in-house LiteLLM. The achievement judge connection (`openai_decisions`) is [below](#decisions-connection) | Read `connections` in the result of `bun run settings:k8s export` ([Model connections](/run-server/self-hosting/model-connections)) | One agent connection whose `kind` is `litellm`. No `openai_decisions` connection, or a disabled one, or its `endpoint` is the in-house LiteLLM |
-| Claude sessions through LiteLLM get an auto mode verdict | [Below](#auto-mode-check) | Not verified |
+| Claude sessions through LiteLLM get an auto mode verdict | [Below](#auto-mode-check) | Verified (measured by the owner) |
 | The allowed addresses include no LLM service address and no GitHub API address | The **External addresses** screen in settings, or `GET /v1/workspace/egress-destinations` ([Allowed addresses](/agents/network-access)) | No `api.anthropic.com`, `api.openai.com`, or `api.github.com` |
 | The WebFetch domain pre-check is off | `workspace.settings.web_fetch_preflight` in `GET /v1/auth/me`. On screen, **WebFetch domain pre-check (Anthropic)** | `false` (the default is `true`) |
 | Personal MCP connections | Decision pending | Decision pending |
@@ -81,7 +81,7 @@ The `openai_decisions` connection of the achievement judge Luna is not shown on 
 
 A Claude session on a `litellm` connection with a Claude model ID runs in `auto`. The classifier that judges is also a Claude model called over the same connection, so LiteLLM has to pass the engine's review request (beta) and its result. When a gateway returns `403` with no cause code, the engine reads it as a refusal of the review beta, and that process stops asking for server verdicts.
 
-LiteLLM has to pass the `anthropic-beta` header and `safeguards` body of the request and the `safeguard_results` of the response. The egress proxy does not remove or change these three (checked in the code). Whether the in-house LiteLLM passes them is **not verified**: testing needs a model key, so no call was made.
+LiteLLM has to pass the `anthropic-beta` header and `safeguards` body of the request and the `safeguard_results` of the response. The egress proxy does not remove or change these three (checked in the code). That auto mode works in Claude model sessions through the in-house LiteLLM is **verified (measured by the owner)**. After changing or upgrading LiteLLM, check again as follows.
 
 1. A person who holds a LiteLLM key connects Claude Code `2.1.345` or later to the in-house LiteLLM and starts `claude --permission-mode auto`.
 2. Ask for one shell command, and after the response check that `Auto mode server` in `/status` is `Enabled`.
@@ -90,7 +90,7 @@ The Werft engine runs with nonessential traffic turned off, so when a verdict is
 
 - **Engine version deadline**: the engine Werft pins is Claude Code `2.1.334`. After `2027-02-16` `18:00` UTC, `2.1.345` or later is required.
 
-Werft has no Codex runtime, so there is no Codex session to check.
+Werft has no Codex runtime, so there is no Codex session to check. On a machine where someone uses Codex outside Werft with `auto_review` turned on, a separate reviewer judges the requests that need approval.
 
 For the data that remains and who can read it, see [What is kept where](/run-server/self-hosting/data-locations).
 

@@ -63,7 +63,7 @@ Werft 서버는 API(웹 콘솔 포함), scheduler, reconciler, egress proxy, Pos
 | 확인할 것 | 확인 방법 | 정상 |
 | --- | --- | --- |
 | 모델 연결은 사내 LiteLLM 하나뿐이다. 성과 판정 연결(`openai_decisions`)은 [아래](#decisions-connection) | `bun run settings:k8s export` 결과의 `connections`를 본다 ([모델 연결](/run-server/self-hosting/model-connections)) | 에이전트 연결은 `kind`가 `litellm`인 하나. `openai_decisions` 연결은 없거나, 사용 중지이거나, `endpoint`가 사내 LiteLLM |
-| LiteLLM을 거친 Claude 세션에 auto mode 판정이 나온다 | [아래](#auto-mode-check) | 확인 못 함 |
+| LiteLLM을 거친 Claude 세션에 auto mode 판정이 나온다 | [아래](#auto-mode-check) | 확인됨(오너 실측) |
 | 허용 주소에 LLM 서비스 주소와 GitHub API 주소가 없다 | 설정의 **외부 접속 주소** 화면 또는 `GET /v1/workspace/egress-destinations` ([허용 주소](/agents/network-access)) | `api.anthropic.com`, `api.openai.com`, `api.github.com`이 없다 |
 | WebFetch 사전 도메인 확인이 꺼져 있다 | `GET /v1/auth/me`의 `workspace.settings.web_fetch_preflight`. 화면에서는 **WebFetch 사전 도메인 확인(Anthropic)** | `false` (기본값은 `true`) |
 | MCP 개인 연결 | 결정 대기 | 결정 대기 |
@@ -81,7 +81,7 @@ Werft 서버는 API(웹 콘솔 포함), scheduler, reconciler, egress proxy, Pos
 
 `litellm` 연결에서 모델 ID가 Claude인 Claude 세션은 `auto`로 돈다. 판정하는 분류기도 같은 연결로 부르는 Claude 모델이라, LiteLLM이 엔진의 검토 요청(beta)과 그 결과를 넘겨야 한다. `403`을 원인 코드 없이 돌려주는 gateway는 엔진이 검토 beta를 거절당한 것으로 읽어, 그 프로세스는 서버 판정을 더 요청하지 않는다.
 
-LiteLLM이 넘겨야 하는 것은 요청의 `anthropic-beta` 헤더와 `safeguards` 본문, 응답의 `safeguard_results`다. egress proxy는 이 셋을 지우거나 고치지 않는다(코드로 확인). 사내 LiteLLM이 넘기는지는 **확인 못 함**이다. 모델 키가 있어야 시험할 수 있어 호출하지 않았다.
+LiteLLM이 넘겨야 하는 것은 요청의 `anthropic-beta` 헤더와 `safeguards` 본문, 응답의 `safeguard_results`다. egress proxy는 이 셋을 지우거나 고치지 않는다(코드로 확인). 사내 LiteLLM을 거친 Claude 모델 세션에서 auto mode가 동작하는 것은 **확인됨(오너 실측)**이다. LiteLLM을 바꾸거나 올린 뒤에는 아래로 다시 본다.
 
 1. LiteLLM 키를 가진 사람이 Claude Code `2.1.345` 이상을 사내 LiteLLM에 붙여 `claude --permission-mode auto`로 띄운다.
 2. 셸 명령 하나를 시키고, 응답 뒤 `/status`의 `Auto mode server`가 `Enabled`인지 본다.
@@ -90,7 +90,7 @@ Werft의 엔진은 비필수 트래픽을 끄고 돌기 때문에, 판정이 빠
 
 - **엔진 버전 기한**: Werft가 고정한 엔진은 Claude Code `2.1.334`다. `2027-02-16` `18:00` UTC 뒤에는 `2.1.345` 이상이 필요하다.
 
-Werft에는 Codex 런타임이 없어 Codex 세션은 점검 대상이 아니다.
+Werft에는 Codex 런타임이 없어 Codex 세션은 점검 대상이 아니다. Werft 밖에서 Codex를 직접 쓰는 기기에 `auto_review`가 켜져 있으면, 승인이 필요한 요청은 별도 검토자가 판정한다.
 
 남는 데이터와 읽을 수 있는 사람은 [무엇이 어디에 남는가](/run-server/self-hosting/data-locations)를 본다.
 
