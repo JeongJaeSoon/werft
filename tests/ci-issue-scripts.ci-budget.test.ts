@@ -1,0 +1,340 @@
+import { describe, expect, test } from "bun:test";
+import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import {
+  BUDGET_KEYS,
+  type Budgets,
+  junitTimes,
+  layerOf,
+  overBudget,
+  parseBudgets,
+  reportedOver,
+  summaryOf,
+  threeDaysOver,
+} from "../.github/scripts/ci-budget";
+
+const root = join(import.meta.dir, "..");
+const script = join(root, ".github", "scripts", "ci-budget.ts");
+
+const budgets: Budgets = {
+  unit_file_seconds: 10,
+  integration_file_seconds: 60,
+  unit_part_minutes: 4,
+  shard_test_minutes: 6,
+  e2e_shard_minutes: 10,
+  kind_job_minutes: 25,
+  pr_check_wall_minutes: 10,
+};
+
+const at = (minute: number) =>
+  new Date(Date.UTC(2026, 11, 22, 0, minute)).toISOString();
+
+const junit = (total: number, files: [string, number][]) =>
+  `<?xml version="1.0" encoding="UTF-8"?>
+<testsuites name="bun test" tests="3" failures="0" time="${total}">
+${files
+  .map(
+    ([file, time]) => `  <testsuite name="${file}" file="${file}" tests="1" time="${time}">
+    <testsuite name="a describe" file="${file}" line="3" tests="1" time="${time}">
+      <testcase name="a test" classname="a describe" time="${time}" file="${file}" line="4" />
+    </testsuite>
+  </testsuite>`,
+  )
+  .join("\n")}
+</testsuites>
+`;
+
+describe("the budgets file", () => {
+  test("the checked-in file has every budget, each a positive number", async () => {
+    const parsed = parseBudgets(
+      Bun.YAML.parse(await readFile(join(root, ".github/ci-budgets.yml"), "utf8")),
+    );
+    expect(Object.keys(parsed).sort()).toEqual([...BUDGET_KEYS].sort());
+  });
+
+  test("an unknown key, a missing one or a non-positive one is refused", () => {
+    expect(() => parseBudgets({ ...budgets, unit_file_secs: 3 })).toThrow(
+      "unknown key unit_file_secs",
+    );
+    const { kind_job_minutes: _, ...missing } = budgets;
+    expect(() => parseBudgets(missing)).toThrow("kind_job_minutes must be");
+    expect(() => parseBudgets({ ...budgets, unit_part_minutes: 0 })).toThrow(
+      "unit_part_minutes must be",
+    );
+    expect(() => parseBudgets({ ...budgets, unit_part_minutes: "4" })).toThrow(
+      "unit_part_minutes must be",
+    );
+    expect(() => parseBudgets(null)).toThrow("not a mapping");
+  });
+
+  test("docs/ci/checks.md gives every budget its number", async () => {
+    const docs = await readFile(join(root, "docs/ci/checks.md"), "utf8");
+    const start = docs.indexOf("### 시간 예산 (`ci-budget`)");
+    expect(start).toBeGreaterThan(-1);
+    const section = docs.slice(start);
+    for (const key of BUDGET_KEYS)
+      expect(section).toContain(`\`${key}\` | ${budgets[key]} `);
+  });
+});
+
+describe("layer of a test file", () => {
+  test("an .integration.test file, or one that starts a store or a process, is integration", () => {
+    expect(layerOf("packages/db/src/a.integration.test.ts", "")).toBe("integration");
+    expect(layerOf("packages/db/src/a.test.ts", 'import { migratedPGlite } from "./pglite"')).toBe(
+      "integration",
+    );
+    expect(layerOf("tests/a.test.ts", "Bun.spawn(['bash'])")).toBe("integration");
+    expect(layerOf("tests/a.test.ts", "expect(sum(1, 2)).toBe(3)")).toBe("unit");
+  });
+});
+
+describe("junit times", () => {
+  test("the report's total and each file's own suite, not its describes", () => {
+    const times = junitTimes(
+      junit(80.5, [
+        ["tests/a &amp; b.test.ts", 12.25],
+        ["tests/c.test.ts", 0.5],
+      ]),
+    );
+    expect(times).toEqual({
+      total: 80.5,
+      files: [
+        { file: "tests/a & b.test.ts", seconds: 12.25 },
+        { file: "tests/c.test.ts", seconds: 0.5 },
+      ],
+    });
+  });
+
+  test("a report without a total is refused", () => {
+    expect(() => junitTimes("<testsuites></testsuites>")).toThrow("no <testsuites time>");
+  });
+});
+
+describe("over budget", () => {
+  const none = { files: [], shards: [], jobs: [], event: "push", runCreatedAt: at(0) };
+
+  test("files by their layer, and a shard's tests, past their budgets", () => {
+    const over = overBudget({
+      ...none,
+      budgets,
+      files: [
+        { file: "u.test.ts", seconds: 10.5, layer: "unit" },
+        { file: "u2.test.ts", seconds: 10, layer: "unit" },
+        { file: "i.test.ts", seconds: 59, layer: "integration" },
+        { file: "i2.test.ts", seconds: 61, layer: "integration" },
+      ],
+      shards: [
+        { name: "storage-1-1", seconds: 361 },
+        { name: "worker-1-1", seconds: 360 },
+      ],
+    });
+    expect(over).toEqual([
+      { what: "unit file u.test.ts", took: "10.5 s", budget: "10 s" },
+      { what: "integration file i2.test.ts", took: "61.0 s", budget: "60 s" },
+      { what: "tests of storage-1-1", took: "6.0 min", budget: "6 min" },
+    ]);
+  });
+
+  test("unit parts, e2e shards and the kind job by their own budgets; other or skipped jobs not at all", () => {
+    const over = overBudget({
+      ...none,
+      budgets,
+      jobs: [
+        { name: "check (unit: db 1/2)", started_at: at(0), completed_at: at(5) },
+        { name: "check (unit: web)", started_at: at(0), completed_at: at(4) },
+        { name: "e2e (scenario 1/3)", started_at: at(0), completed_at: at(11) },
+        { name: "k8s-smoke", started_at: at(0), completed_at: at(26) },
+        { name: "integration (db 1/4)", started_at: at(0), completed_at: at(50) },
+        {
+          name: "e2e (scenario 2/3)",
+          conclusion: "skipped",
+          started_at: at(0),
+          completed_at: at(30),
+        },
+        { name: "e2e (scenario 3/3)", started_at: at(0), completed_at: null },
+      ],
+    });
+    expect(over.map(({ what }) => what)).toEqual([
+      "job check (unit: db 1/2)",
+      "job e2e (scenario 1/3)",
+      "job k8s-smoke",
+    ]);
+  });
+
+  test("a pull request's run to `check` past its budget; a push's is not held to it", () => {
+    const jobs = [{ name: "check", started_at: at(10), completed_at: at(11) }];
+    const pr = overBudget({ ...none, budgets, jobs, event: "pull_request" });
+    expect(pr).toEqual([
+      { what: "pull request run to `check`", took: "11.0 min", budget: "10 min" },
+    ]);
+    expect(overBudget({ ...none, budgets, jobs })).toEqual([]);
+  });
+});
+
+test("the summary is a table of what is over, or says nothing is", () => {
+  expect(summaryOf([])).toContain("Nothing over budget");
+  expect(summaryOf([{ what: "job k8s-smoke", took: "26.0 min", budget: "25 min" }])).toContain(
+    "| job k8s-smoke | 26.0 min | 25 min |",
+  );
+});
+
+describe("three days running", () => {
+  test("only today and both days before over budget", () => {
+    expect(threeDaysOver([1, 2, 3])).toBe(true);
+    expect(threeDaysOver([1, 0, 3])).toBe(false);
+    expect(threeDaysOver([1, undefined, 3])).toBe(false);
+    expect(threeDaysOver([0, 2, 3])).toBe(false);
+    expect(threeDaysOver([1, 2])).toBe(false);
+  });
+
+  test("a run's count is read from its `Over budget <n>` step", () => {
+    expect(
+      reportedOver([
+        { steps: [{ name: "Set up job" }] },
+        { steps: [{ name: "Run actions/checkout" }, { name: "Over budget 4" }] },
+      ]),
+    ).toBe(4);
+    expect(reportedOver([{ steps: [{ name: "Over budget " }] }, {}])).toBeUndefined();
+  });
+});
+
+describe("the command", () => {
+  async function inTemp<T>(body: (directory: string) => Promise<T>) {
+    const directory = await mkdtemp(join(tmpdir(), "ci-budget-"));
+    try {
+      return await body(directory);
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  }
+
+  test("check warns per item over, writes the summary and over=", () =>
+    inTemp(async (directory) => {
+      await mkdir(join(directory, "junit", "junit-storage-1-1"), { recursive: true });
+      await writeFile(
+        join(directory, "junit", "junit-storage-1-1", "junit.xml"),
+        junit(400, [
+          ["tests/not-in-the-tree.integration.test.ts", 70],
+          ["tests/also-not.test.ts", 11],
+        ]),
+      );
+      await writeFile(
+        join(directory, "jobs.json"),
+        JSON.stringify({
+          jobs: [{ name: "check", started_at: at(5), completed_at: at(9) }],
+        }),
+      );
+      await writeFile(
+        join(directory, "run.json"),
+        JSON.stringify({ event: "pull_request", created_at: at(0) }),
+      );
+      const summary = join(directory, "summary.md");
+      const output = join(directory, "output");
+      const run = Bun.spawnSync(
+        [
+          "bun",
+          script,
+          "check",
+          "--junit",
+          join(directory, "junit"),
+          "--jobs",
+          join(directory, "jobs.json"),
+          "--run",
+          join(directory, "run.json"),
+        ],
+        { env: { ...process.env, GITHUB_STEP_SUMMARY: summary, GITHUB_OUTPUT: output } },
+      );
+      expect(run.stderr.toString()).toBe("");
+      expect(run.exitCode).toBe(0);
+      expect(run.stdout.toString()).toBe(
+        [
+          "::warning title=ci-budget::integration file tests/not-in-the-tree.integration.test.ts took 70.0 s, over 60 s",
+          "::warning title=ci-budget::unit file tests/also-not.test.ts took 11.0 s, over 10 s",
+          "::warning title=ci-budget::tests of storage-1-1 took 6.7 min, over 6 min",
+          "3 over budget",
+          "",
+        ].join("\n"),
+      );
+      expect(await readFile(summary, "utf8")).toContain("| tests of storage-1-1 | 6.7 min | 6 min |");
+      expect(await readFile(output, "utf8")).toBe("over=3\n");
+    }));
+
+  /** A fake gh on PATH: two earlier days' runs whose budget step says `days`. */
+  async function streak(directory: string, over: string, days: string[]) {
+    const log = join(directory, "calls.log");
+    const count = join(directory, "list-count");
+    const jobs = (step: string) =>
+      JSON.stringify({ jobs: [{ steps: [{ name: "Set up job" }, { name: step }] }] });
+    await writeFile(
+      join(directory, "gh"),
+      `#!/usr/bin/env bash
+printf '%s\\n' "$*" >>"${log}"
+case "$*" in
+  "api repos/o/r/actions/workflows/ci.yml/runs?"*) echo '{"workflow_runs":[{"id":11},{"id":12}]}' ;;
+  "api repos/o/r/actions/runs/11/jobs"*) echo '${jobs(days[0] ?? "")}' ;;
+  "api repos/o/r/actions/runs/12/jobs"*) echo '${jobs(days[1] ?? "")}' ;;
+  "label create"*) ;;
+  "issue list"*)
+    n=$(cat "${count}" 2>/dev/null || echo 0); echo $((n + 1)) >"${count}"
+    if [ "$n" = 0 ]; then echo '[]'; else echo '[{"number":7,"title":"t"}]'; fi ;;
+  "issue create"*) echo "https://github.com/o/r/issues/7" ;;
+  *) echo "unexpected gh call: $*" >&2; exit 9 ;;
+esac
+`,
+    );
+    await chmod(join(directory, "gh"), 0o755);
+    const run = Bun.spawnSync(["bun", script, "streak", "--over", over], {
+      env: {
+        ...process.env,
+        PATH: `${directory}:${process.env.PATH}`,
+        GH_REPO: "o/r",
+        RUNNER_TEMP: directory,
+        RUN_URL: "https://github.com/o/r/actions/runs/99",
+      },
+    });
+    const calls = await readFile(log, "utf8").catch(() => "");
+    return { run, calls };
+  }
+
+  test("streak opens the ci-budget issue when today and the two days before were over", () =>
+    inTemp(async (directory) => {
+      const { run, calls } = await streak(directory, "2", ["Over budget 1", "Over budget 5"]);
+      expect(run.stderr.toString()).toBe("");
+      expect(run.exitCode).toBe(0);
+      expect(run.stdout.toString()).toContain("today first: 2, 1, 1");
+      expect(calls).toContain("label create ci-budget --force");
+      expect(calls).toContain(
+        "issue create --repo o/r --label ci-budget --title CI over its time budgets three days running",
+      );
+      expect(await readFile(join(directory, "ci-budget-issue.md"), "utf8")).toContain(
+        "https://github.com/o/r/actions/runs/99",
+      );
+    }));
+
+  test("streak opens nothing when a day was in budget or did not report", () =>
+    inTemp(async (directory) => {
+      for (const days of [
+        ["Over budget 0", "Over budget 0"],
+        ["Some other step", "Some other step"],
+      ]) {
+        const { run, calls } = await streak(directory, "3", days);
+        expect(run.exitCode).toBe(0);
+        expect(calls).not.toContain("issue");
+        await rm(join(directory, "calls.log"), { force: true });
+      }
+      const { calls } = await streak(directory, "0", ["Over budget 2", "Over budget 2"]);
+      expect(calls).not.toContain("issue");
+    }));
+});
+
+test("the ci-budget job can fail without changing a required result", async () => {
+  const workflow = Bun.YAML.parse(
+    await readFile(join(root, ".github/workflows/ci.yml"), "utf8"),
+  ) as { jobs: Record<string, { needs?: string | string[]; "continue-on-error"?: boolean }> };
+  expect(workflow.jobs["ci-budget"]?.["continue-on-error"]).toBe(true);
+  const needing = Object.entries(workflow.jobs)
+    .filter(([, job]) => [job.needs ?? []].flat().includes("ci-budget"))
+    .map(([name]) => name);
+  expect(needing).toEqual([]);
+});

@@ -1,0 +1,11 @@
+# Time budgets of CI's layers, read by .github/scripts/ci-budget.ts. A run
+# over one gets a warning and a summary row; it fails nothing. Main over
+# budget three days running opens (or updates) a `ci-budget` issue.
+# Why each number: docs/ci/checks.md, "시간 예산 (`ci-budget`)".
+unit_file_seconds: 10
+integration_file_seconds: 60
+unit_part_minutes: 4
+shard_test_minutes: 6
+e2e_shard_minutes: 10
+kind_job_minutes: 25
+pr_check_wall_minutes: 10

@@ -207,6 +207,25 @@ gh run list --workflow ci.yml --event pull_request --status success --limit 100 
   --jq '.[] | "\(.databaseId) \(((.updatedAt | fromdate) - (.createdAt | fromdate)) / 60 | floor)분"'
 ```
 
+### 시간 예산 (`ci-budget`)
+
+시험이 늘면 PR CI가 다시 길어진다. 층마다 예산을 `.github/ci-budgets.yml`에 적고, `ci.yml`의 `ci-budget` job이 run마다 integration job의 junit 보고서와 job 시각을 예산과 대조한다. 넘은 것마다 `::warning` 주석과 job summary의 표 한 줄이 남는다. PR을 막지 않는다. 어떤 job도 `ci-budget`을 기다리지 않고 `continue-on-error`라서, 이 job이 실패해도 필수 결과는 그대로다.
+
+| 예산 | 값 | 이유 |
+| --- | --- | --- |
+| `pr_check_wall_minutes` | 10 분 | PR run이 생긴 때부터 `check`가 끝날 때까지. PR 한 라운드의 목표(위 표의 p50 10분)를 run 하나에 건다 |
+| `shard_test_minutes` | 6 분 | integration shard의 시험 단계(junit 총 시간). 설치와 서비스 기동 2~3분을 더해도 shard가 8~9분이라 10분 안에 `check`가 끝난다 |
+| `integration_file_seconds` | 60 초 | 파일 하나가 shard의 1/6을 넘지 않는다. 넘으면 그 파일이 shard 길이를 정한다 |
+| `unit_file_seconds` | 10 초 | DB, bucket, Docker, server, process를 띄우지 않는 파일(아래 분류). 이보다 길면 단위 시험이 아니라 숨은 integration이다 |
+| `unit_part_minutes` | 4 분 | dispatch(`only=check`)와 web만 바꾼 PR의 단위 part. 설치를 더해도 6분 안이다 |
+| `e2e_shard_minutes` | 10 분 | e2e는 PR에서 돌지 않지만 main과 dispatch의 길이를 붙잡는다 |
+| `kind_job_minutes` | 25 분 | `k8s-smoke`. kind cluster와 image 빌드가 대부분이다. 이를 넘으면 chart PR이 한 시간 단위로 밀린다 |
+
+- 층은 시험 피라미드의 첫 셈과 같은 규칙으로 나눈다. 이름이 `.integration.test.*`이거나, 본문이 DB(PGlite, postgres), LocalStack, Docker, `Bun.serve`, `Bun.spawn`, `child_process`를 쓰면 integration이고 나머지는 단위다.
+- 파일 시간은 PR이 고른 domain의 파일만 잰다. 단위 part는 junit을 남기지 않으므로 그 job 길이만 본다.
+- main push run에서 넘은 수는 `Over budget <n>` step 이름으로 남는다. 다음 main push가 앞 이틀의 가장 새로운 보고를 읽어, 오늘과 그 이틀이 모두 넘었으면 `ci-budget` 이름표 이슈 하나를 열거나 갱신한다(`upsert-ci-issue.sh`). 보고가 없는 날이 있으면 열지 않는다.
+- 예산을 바꾸면 이 표도 같이 바꾼다. `tests/ci-issue-scripts.ci-budget.test.ts`가 두 값이 같은지 본다.
+
 ## push 전에
 
 PR CI 실패의 절반은 로컬에서 몇 초면 잡히는 결정적 가드다. CI에서는 push하고 5~9분이 지나야 드러나고, 그때마다 한 라운드를 버린다. push 전에 이것을 돌린다. 15초쯤 걸린다.
