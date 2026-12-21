@@ -1,11 +1,11 @@
-import { useQueries, useQuery } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { Link as RouterLink, useSearch } from "@tanstack/react-router";
 import type {
   AgentListItem,
   GetTeamResponse,
   ListMyTeamsResponse,
+  TeamListItem,
   TeamMemberRole,
-  TeamView,
 } from "@werft-ai/contracts";
 import { useWerft } from "@werft-ai/react";
 import {
@@ -41,7 +41,6 @@ import { LoadFailure } from "../components/load-failure.tsx";
 import { useI18n } from "../i18n/i18n.tsx";
 
 type MyTeam = ListMyTeamsResponse["items"][number];
-type TeamPerson = GetTeamResponse["members"][number];
 
 /** How many of my teams the account menu names; the rest wait on the page. */
 export const MENU_TEAMS = 3;
@@ -236,10 +235,14 @@ function TeamDetail({
   readonly agentsRead: ReturnType<typeof useTeamDirectory>["agents"];
 }) {
   const { t } = useI18n();
+  const { client } = useWerft();
+  const detail = useQuery(teamQuery(client, row.id)).data as
+    | GetTeamResponse
+    | undefined;
   const principal = useMe()?.principal;
   const meId = principal?.kind === "user" ? principal.id : undefined;
   // The public view already leaves out whoever stopped using the workspace.
-  const people = (row.detail?.members ?? []).filter(
+  const people = (detail?.members ?? []).filter(
     (person) => !("disabled_at" in person && person.disabled_at),
   );
   const facts = [
@@ -359,11 +362,13 @@ export interface DirectoryTeam {
   readonly memberCount: number;
   /** My role in the team, null when I am not in it. */
   readonly myRole: TeamMemberRole | null;
+  /** Undefined from an api older than the field: not the same as no lead. */
+  readonly leads: TeamListItem["leads"];
 }
 
 /** My teams first, each part in the order the list came in (by name). */
 export function directoryTeams(
-  teams: readonly TeamView[],
+  teams: readonly TeamListItem[],
   mine: readonly MyTeam[],
 ): DirectoryTeam[] {
   const roles = new Map(mine.map((team) => [team.id, team.role]));
@@ -372,6 +377,7 @@ export function directoryTeams(
     name: team.name,
     memberCount: team.member_count,
     myRole: roles.get(team.id) ?? null,
+    leads: team.leads,
   }));
   return [
     ...rows.filter((row) => row.myRole !== null),
@@ -394,11 +400,6 @@ export function teamAgents<A extends Pick<AgentListItem, "managing_team_id">>(
   return agents.filter((agent) => agent.managing_team_id === team.id);
 }
 
-/** The team's leads, in the order the team lists its people. */
-export function teamLeads(team: GetTeamResponse): readonly TeamPerson[] {
-  return team.members.filter((person) => person.role === "lead");
-}
-
 /** My teams the account menu names, and how many more the page has. */
 export function menuTeams(mine: readonly MyTeam[]): {
   readonly shown: readonly MyTeam[];
@@ -410,11 +411,7 @@ export function menuTeams(mine: readonly MyTeam[]): {
   };
 }
 
-/**
- * Every team with my role in it, each row's leads read from its detail (the
- * list carries none; a row whose detail fails keeps its lead cell empty), and
- * the agents the page may show.
- */
+/** Every team with my role in it, and the agents the page may show. */
 export function useTeamDirectory() {
   const { client } = useWerft();
   const managesTeams = useHasPermission("team.manage");
@@ -427,22 +424,16 @@ export function useTeamDirectory() {
     teams.data && mine.data
       ? directoryTeams(teams.data.items, mine.data.items)
       : [];
-  const details = useQueries({
-    queries: rows.map((row) => teamQuery(client, row.id)),
-  });
   const agentItems = agents.data?.items;
   return {
     teams,
     mine,
     agents,
     managesTeams,
-    rows: rows.map((row, index) => {
-      const detail = details[index]?.data as GetTeamResponse | undefined;
+    rows: rows.map((row) => {
       const shown = teamAgents(row, agentItems ?? [], managesTeams);
       return {
         ...row,
-        detail,
-        leads: detail ? teamLeads(detail) : undefined,
         // undefined while the agent list is not read: not the same as none.
         agents: shown && !agentItems ? undefined : shown,
       };

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import type { TeamView } from "@werft-ai/contracts";
+import type { TeamListItem } from "@werft-ai/contracts";
 import { agentServer } from "../test-support/fake-agents.ts";
 import {
   apiError,
@@ -15,7 +15,6 @@ import {
   menuTeams,
   teamAgents,
   teamDirectorySearch,
-  teamLeads,
 } from "./team-directory.tsx";
 
 const { renderAt, screen, within } = await appHarness();
@@ -23,7 +22,7 @@ const { renderAt, screen, within } = await appHarness();
 const WORKSPACE = crypto.randomUUID();
 const ME = crypto.randomUUID();
 
-function team(name: string, memberCount: number): TeamView {
+function team(name: string, memberCount: number): TeamListItem {
   return {
     id: crypto.randomUUID(),
     workspace_id: WORKSPACE,
@@ -92,26 +91,6 @@ describe("teamAgents", () => {
 
   test("a team of mine with no agents reads as an empty list, not as hidden", () => {
     expect(teamAgents(row("고객지원 팀"), agents, false)).toEqual([]);
-  });
-});
-
-describe("teamLeads", () => {
-  test("the leads only, in the team's order", () => {
-    const lead = { user_id: crypto.randomUUID(), display_name: "박하린" };
-    const member = { user_id: ME, display_name: "김도현" };
-    expect(
-      teamLeads({
-        ...platform,
-        members: [
-          { ...member, role: "member" },
-          { ...lead, role: "lead" },
-        ],
-      }).map((person) => person.display_name),
-    ).toEqual(["박하린"]);
-  });
-
-  test("a team with no lead has none", () => {
-    expect(teamLeads({ ...docs, members: [] })).toEqual([]);
   });
 });
 
@@ -250,10 +229,21 @@ describe("the team page", () => {
     agent("문서 지기", docs.id),
   ];
 
+  // The list names each team's leads; the details below are read one at a time.
+  const lead = (userId: string, name: string) => ({
+    user_id: userId,
+    display_name: name,
+  });
+  const LISTED: TeamListItem[] = [
+    { ...support, leads: [] },
+    { ...docs, leads: [] },
+    { ...platform, leads: [lead(LEAD, "박하린"), lead(USER_ID, "김도현")] },
+  ];
+
   function open(path: string, who = memberMe()) {
     const routes: Record<string, (request: Request) => Response> = {
       "GET /v1/auth/me": () => json(200, who),
-      "GET /v1/teams": () => json(200, { items: ALL, next_cursor: null }),
+      "GET /v1/teams": () => json(200, { items: LISTED, next_cursor: null }),
       "GET /v1/my-teams": () => json(200, { items: MINE, next_cursor: null }),
       "GET /v1/agents": () => json(200, { items: AGENTS, next_cursor: null }),
     };
@@ -292,6 +282,17 @@ describe("the team page", () => {
       "3",
       "0",
     ]);
+  });
+
+  test("an api that names no leads leaves the cell empty, not reading as none", async () => {
+    renderAt("/teams", {
+      "GET /v1/auth/me": () => json(200, memberMe()),
+      "GET /v1/teams": () => json(200, { items: ALL, next_cursor: null }),
+      "GET /v1/my-teams": () => json(200, { items: MINE, next_cursor: null }),
+      "GET /v1/agents": () => json(200, { items: AGENTS, next_cursor: null }),
+      [`GET /v1/teams/${support.id}`]: () => json(200, DETAILS[support.id]),
+    });
+    expect(cells(await rowOf("플랫폼 팀"))[1]).toBe("");
   });
 
   test("the table's heads name the team manager column and no count of teams", async () => {
