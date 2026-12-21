@@ -15,8 +15,8 @@ export interface InputViewNames {
 }
 
 /**
- * The folded view of a tool request's input: its values by name. A server
- * that sent no named values leaves the raw input to read instead.
+ * The folded view of a tool request's input: its values by name, then the
+ * raw input, because the target line above may cut a long command short.
  */
 export function InputView({
   request,
@@ -46,11 +46,9 @@ export function InputView({
           })),
         ]}
       />
-      {details.length > 0 ? null : (
-        <CodeBlock className="max-h-60 overflow-y-auto">
-          {inputText(request.input)}
-        </CodeBlock>
-      )}
+      <CodeBlock className="max-h-60 overflow-y-auto">
+        {inputText(request.input)}
+      </CodeBlock>
     </div>
   );
 }

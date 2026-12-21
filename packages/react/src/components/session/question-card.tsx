@@ -239,6 +239,7 @@ function ChoiceRow({
 }) {
   const [typing, setTyping] = useState(false);
   const [text, setText] = useState("");
+  const [picked, setPicked] = useState<string | null>(null);
   const blocked = disabled || pending;
   const answer = (selected: string[], free?: string) =>
     onAnswer({
@@ -266,10 +267,12 @@ function ChoiceRow({
               disabled={blocked && !pending}
               aria-disabled={pending || undefined}
               onClick={() => {
-                if (!blocked) answer([option.option_id]);
+                if (blocked) return;
+                setPicked(option.option_id);
+                answer([option.option_id]);
               }}
             >
-              {index === 0 ? <Busy shown={pending} /> : null}
+              <Busy shown={pending && picked === option.option_id} />
               {option.label}
             </Button>
           ))}
@@ -294,7 +297,9 @@ function ChoiceRow({
           onSubmit={(event) => {
             event.preventDefault();
             const free = text.trim();
-            if (free !== "" && !blocked) answer([], free);
+            if (free === "" || blocked) return;
+            setPicked(null);
+            answer([], free);
           }}
         >
           <Input
@@ -313,6 +318,7 @@ function ChoiceRow({
             disabled={blocked && !pending}
             aria-disabled={pending || undefined}
           >
+            <Busy shown={pending && picked === null} />
             {messages.submit}
           </Button>
         </form>

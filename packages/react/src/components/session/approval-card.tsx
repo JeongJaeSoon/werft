@@ -82,6 +82,7 @@ export function ApprovalCard({
 }: ApprovalCardProps): JSX.Element {
   const titleId = useId();
   const [reason, setReason] = useState("");
+  const [denying, setDenying] = useState(false);
   const [inputOpen, setInputOpen] = useState(false);
   const inputId = `${titleId}-input`;
   const expired = useExpired(request, now);
@@ -153,10 +154,12 @@ export function ApprovalCard({
             disabled={blocked && !pending}
             aria-disabled={pending || undefined}
             onClick={() => {
-              if (!blocked) onAllow();
+              if (blocked) return;
+              setDenying(false);
+              onAllow();
             }}
           >
-            <Busy shown={pending} />
+            <Busy shown={pending && !denying} />
             {messages.allow}
           </Button>
           <Button
@@ -167,9 +170,12 @@ export function ApprovalCard({
             disabled={blocked && !pending}
             aria-disabled={pending || undefined}
             onClick={() => {
-              if (!blocked) onDeny(reason.trim());
+              if (blocked) return;
+              setDenying(true);
+              onDeny(reason.trim());
             }}
           >
+            <Busy shown={pending && denying} />
             {messages.deny}
           </Button>
           <InputToggle

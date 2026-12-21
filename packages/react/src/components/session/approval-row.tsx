@@ -66,6 +66,7 @@ export function ApprovalRow({
   const inputId = useId();
   const [inputOpen, setInputOpen] = useState(false);
   const [reason, setReason] = useState("");
+  const [denying, setDenying] = useState(false);
   const expired = useExpired(request, now);
   const { noticeRef, within } = useExpiryFocus(expired);
   const blocked = pending || disabled;
@@ -197,10 +198,12 @@ export function ApprovalRow({
               aria-disabled={pending || undefined}
               aria-label={messages.allowName(request.tool)}
               onClick={() => {
-                if (!blocked) onAllow();
+                if (blocked) return;
+                setDenying(false);
+                onAllow();
               }}
             >
-              <Busy shown={pending} />
+              <Busy shown={pending && !denying} />
               {messages.allow}
             </RowAction>
             <RowAction
@@ -208,9 +211,12 @@ export function ApprovalRow({
               aria-disabled={pending || undefined}
               aria-label={messages.denyName(request.tool)}
               onClick={() => {
-                if (!blocked) onDeny(reason.trim());
+                if (blocked) return;
+                setDenying(true);
+                onDeny(reason.trim());
               }}
             >
+              <Busy shown={pending && denying} />
               {messages.deny}
             </RowAction>
           </div>

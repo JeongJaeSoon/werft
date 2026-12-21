@@ -159,6 +159,7 @@ function PermissionBody({
 }) {
   const { t } = useBlockText();
   const [reason, setReason] = useState("");
+  const [denying, setDenying] = useState(false);
   const { summary } = request;
   return (
     <>
@@ -195,7 +196,8 @@ function PermissionBody({
         messages={{
           blocked: t("session.pending.classifierBlocked"),
           unavailable: t("session.pending.classifierUnavailable"),
-          reason: (reason) => t("session.pending.classifierReason", { reason }),
+          reason: (why) =>
+            t("session.pending.classifierReason", { reason: why }),
           unavailableReason: t("session.pending.classifierUnavailableReason"),
           once: t("session.pending.classifierOnce"),
         }}
@@ -210,15 +212,16 @@ function PermissionBody({
             disabled={blocked && !pending}
             aria-disabled={pending || undefined}
             onClick={() => {
-              if (!blocked)
-                send({
-                  request_id: request.request_id,
-                  kind: "permission",
-                  action: "allow",
-                });
+              if (blocked) return;
+              setDenying(false);
+              send({
+                request_id: request.request_id,
+                kind: "permission",
+                action: "allow",
+              });
             }}
           >
-            <Busy shown={pending} />
+            <Busy shown={pending && !denying} />
             {labels.allow}
           </Button>
           <Button
@@ -229,17 +232,18 @@ function PermissionBody({
             disabled={blocked && !pending}
             aria-disabled={pending || undefined}
             onClick={() => {
-              if (!blocked) {
-                const text = reason.trim();
-                send({
-                  request_id: request.request_id,
-                  kind: "permission",
-                  action: "deny",
-                  ...(text ? { reason: text } : {}),
-                });
-              }
+              if (blocked) return;
+              setDenying(true);
+              const text = reason.trim();
+              send({
+                request_id: request.request_id,
+                kind: "permission",
+                action: "deny",
+                ...(text ? { reason: text } : {}),
+              });
             }}
           >
+            <Busy shown={pending && denying} />
             {labels.deny}
           </Button>
         </div>

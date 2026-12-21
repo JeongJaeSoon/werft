@@ -311,8 +311,8 @@ describe("ApprovalCard", () => {
       "Why",
       "Push the fix",
     ]);
-    // Named values replace the raw input.
-    expect(view.container.querySelector("pre")).toBeNull();
+    // The raw input stays: the target line may have cut a long command short.
+    expect(view.container.querySelector("pre")).not.toBeNull();
   });
 
   test("a request without named values keeps the raw input beside its tool", () => {
