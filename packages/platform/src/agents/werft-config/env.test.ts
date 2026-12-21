@@ -160,6 +160,29 @@ describe("which lines of env a session may take", () => {
       expect(reasonOf(`evil.example/?x=${url}`)).toBe("looks_secret");
     });
 
+    test("a format or ignorable character ends the exception wherever it stands", () => {
+      const pw = crypto.randomUUID();
+      // U+0600 is a format character only, U+034F ignorable only.
+      for (const unseen of ["\u0600", "\u034f"]) {
+        expect(reasonOf(`postgres://u:${pw}@localhost/a${unseen}b`)).toBe(
+          "looks_secret",
+        );
+      }
+    });
+
+    test("an sslpassword in a URL or a connection string is a secret", () => {
+      const pw = crypto.randomUUID();
+      for (const value of [
+        `postgres://localhost/db?sslpassword=${pw}`,
+        `host=db.example.com sslpassword=${pw}`,
+      ]) {
+        expect(reasonOf(value)).toBe("looks_secret");
+      }
+      expect(
+        reasonOf("postgres://localhost/db?sslpassword=&sslmode=require"),
+      ).toBeNull();
+    });
+
     test("a login to this machine that holds a credential is still a secret", () => {
       expect(reasonOf(`postgres://app:${credential()}@localhost/app`)).toBe(
         "looks_secret",

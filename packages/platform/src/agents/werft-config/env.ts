@@ -15,8 +15,11 @@ export interface SkippedEnv {
 
 const LEADING_URL = /^([a-z][a-z0-9+.-]{0,31}:\/\/)(\S+)/i;
 const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
-// Whitespace and characters that do not show.
-const UNSEEN = /[\s\p{Cc}\u200b-\u200f\u202a-\u202e]/u;
+// Whitespace, control, format and ignorable characters.
+const UNSEEN = /[\s\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}]/u;
+// The passphrase of a client key. The log's rules only know `password` where a
+// word starts.
+const SSL_PASSWORD = /sslpassword=[^&]/;
 
 // The login of a URL whose host is this machine (a database inside the
 // session), as the URL parser reads the host: a backslash can move it. libpq
@@ -58,8 +61,9 @@ function looksSecret(name: string, value: string): boolean {
         logins.push(login);
         return scheme + tail.slice(login.length + 1);
       });
-  return [`${name}=${rest}`, ...logins].some(
-    (text) => sanitizeText(text) !== text,
+  return (
+    SSL_PASSWORD.test(value) ||
+    [`${name}=${rest}`, ...logins].some((text) => sanitizeText(text) !== text)
   );
 }
 
