@@ -631,9 +631,7 @@ export const turns = pgTable(
     // judged once when the turn is handed out; harvesting reads this, never
     // the worker's word. Null when nothing judged it.
     memoryAccess: text("memory_access"),
-    // SHA-256 of the agent's instructions the turn was handed out under, set
-    // at every hand-out; a later turn compares its own against it. Null when
-    // there were none, and for a turn handed out before 0666.
+    // sha256 of the agent instructions it was handed out under; null: none.
     agentsMdDigest: text("agents_md_digest"),
     // The turn right before, which its worker's lost lease cut off, as the
     // first delivery of this turn judged it: its input went in front of this

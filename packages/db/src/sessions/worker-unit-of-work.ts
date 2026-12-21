@@ -103,7 +103,7 @@ import {
 } from "drizzle-orm";
 import { builtinToolsDenyOf } from "../access-control/index.ts";
 import { queuePushFollowUps, settleTurnPushIntents } from "../action/index.ts";
-import { sessionAgentsMd } from "../agents/session-agents-md.ts";
+import { sessionAgentsMd } from "../agents/index.ts";
 import {
   type RuntimeFingerprint,
   runtimeColumns,

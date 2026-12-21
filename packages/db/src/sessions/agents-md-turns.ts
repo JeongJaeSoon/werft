@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { and, desc, eq, isNotNull, lt } from "drizzle-orm";
-import { sessionAgentsMd } from "../agents/session-agents-md.ts";
+import { sessionAgentsMd } from "../agents/index.ts";
 import type { Database } from "../queries.ts";
 import { turns } from "../schema.ts";
 
