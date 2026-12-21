@@ -9,6 +9,8 @@ export const networkAccessKo = {
   "networkAccess.noMatch": "찾는 주소가 없습니다.",
   "networkAccess.scope.workspace": "워크스페이스 전체",
   "networkAccess.scope.agent": "에이전트: {name}",
+  "networkAccess.notice.credentialRoute":
+    "이 주소는 이미 열려 있고 Werft가 처리합니다. 이 줄은 따로 하는 일이 없습니다.",
   "networkAccess.private": "사설 주소",
   "networkAccess.createdBy": "더한 사람 {name} · {at}",
   "networkAccess.createdByUnknown": "알 수 없음",
@@ -220,6 +222,8 @@ export const networkAccessEn: Record<keyof typeof networkAccessKo, string> = {
   "networkAccess.noMatch": "No address matches.",
   "networkAccess.scope.workspace": "Whole workspace",
   "networkAccess.scope.agent": "Agent: {name}",
+  "networkAccess.notice.credentialRoute":
+    "This address is already open and Werft handles it. This entry does nothing on its own.",
   "networkAccess.private": "Private address",
   "networkAccess.createdBy": "Added by {name} · {at}",
   "networkAccess.createdByUnknown": "Unknown",
@@ -431,6 +435,8 @@ export const networkAccessJa: Record<keyof typeof networkAccessKo, string> = {
   "networkAccess.noMatch": "該当するアドレスはありません。",
   "networkAccess.scope.workspace": "ワークスペース全体",
   "networkAccess.scope.agent": "エージェント: {name}",
+  "networkAccess.notice.credentialRoute":
+    "このアドレスはすでに開いていて、Werft が処理します。この行は単独では何もしません。",
   "networkAccess.private": "プライベートアドレス",
   "networkAccess.createdBy": "追加した人 {name} · {at}",
   "networkAccess.createdByUnknown": "不明",

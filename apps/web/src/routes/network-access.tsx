@@ -320,6 +320,11 @@ function DestinationRow({
           })}
         </Text>
         <RulesLine row={destination} unnarrowed={unnarrowed} />
+        {destination.notice === "credential_route" ? (
+          <Text as="span" variant="meta">
+            {t("networkAccess.notice.credentialRoute")}
+          </Text>
+        ) : null}
       </RowLines>
       <RowAction
         variant="danger"

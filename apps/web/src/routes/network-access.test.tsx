@@ -86,6 +86,19 @@ describe("허용 주소 화면", () => {
     expect(within(rows[0] as HTMLElement).queryByText("사설 주소")).toBe(null);
   });
 
+  test("[보안] 이미 열린 주소(패키지 레지스트리 등)의 줄 옆에만 '이미 열려 있음' 안내가 보인다", async () => {
+    const registry = destination({
+      host: "registry.npmjs.org",
+      notice: "credential_route",
+    });
+    renderAt(PAGE, routes([registry, PUBLIC]));
+    const rows = within(await list()).getAllByRole("listitem");
+    const notice =
+      "이 주소는 이미 열려 있고 Werft가 처리합니다. 이 줄은 따로 하는 일이 없습니다.";
+    expect(rows[0]?.textContent).toContain(notice);
+    expect(rows[1]?.textContent).not.toContain(notice);
+  });
+
   for (const [status, code] of [
     [403, "FORBIDDEN"],
     [500, "INTERNAL"],

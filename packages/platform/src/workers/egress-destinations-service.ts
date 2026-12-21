@@ -51,6 +51,14 @@ export type EgressDestinationServiceDeps = {
   /** The hosts a credential is carried to for the workspace, at `port`. */
   credentialHosts: (workspaceId: string, port: number) => Promise<string[]>;
   /**
+   * Whether host:port is one the credential routes serve for every
+   * workspace (a public package registry, GitHub Packages, the object
+   * store). An allowed address for it is saved and listed with `notice`
+   * `credential_route`: the egress proxy keeps sending it through that route,
+   * so the row does nothing. Left out, none is.
+   */
+  routedHost?: (host: string, port: number) => boolean;
+  /**
    * The installation's package download hosts, `host:port` as saved: the
    * packages route alone follows a redirect there, so a worker never
    * reaches one straight.
@@ -113,6 +121,7 @@ export type EgressAddressRules = Pick<
   EgressDestinationServiceDeps,
   | "credentialRoute"
   | "credentialHosts"
+  | "routedHost"
   | "redirectHosts"
   | "resolve"
   | "collectorHost"
@@ -203,11 +212,13 @@ export async function egressAddressRefusal(
   if (host === null) return { refused: "host_invalid" };
   if (host === rules.collectorHost) return { refused: "trace_collector_host" };
   // An address written out is held to the credential hosts' answers as
-  // well as to their names: the proxy would never open it.
+  // well as to their names: the proxy would never open it. One every
+  // workspace's routes serve is saved, and only told it is open already.
   if (
-    (await rules.credentialRoute(workspaceId, host, port)) ||
-    (isIP(host) !== 0 &&
-      (await credentialAddress(rules, workspaceId, [host], port)))
+    rules.routedHost?.(host, port) !== true &&
+    ((await rules.credentialRoute(workspaceId, host, port)) ||
+      (isIP(host) !== 0 &&
+        (await credentialAddress(rules, workspaceId, [host], port))))
   ) {
     return { refused: "credential_route_host" };
   }
@@ -298,7 +309,10 @@ export function addedRedirectHostOverlaps(
   );
 }
 
-const viewOf = (record: EgressDestinationRecord): EgressDestination => ({
+const viewOf = (
+  record: EgressDestinationRecord,
+  routedHost: EgressDestinationServiceDeps["routedHost"],
+): EgressDestination => ({
   id: record.id,
   agent_id: record.agentId,
   host: record.host,
@@ -315,6 +329,9 @@ const viewOf = (record: EgressDestinationRecord): EgressDestination => ({
           display_name: record.createdBy.displayName,
         },
   created_at: record.createdAt.toISOString(),
+  ...(routedHost?.(record.host, record.port) === true
+    ? { notice: "credential_route" as const }
+    : {}),
 });
 
 /** The signed-in person behind a console session; any other caller is refused. */
@@ -430,7 +447,9 @@ export function createEgressDestinationService(
     async list(caller: Caller): Promise<EgressDestinationList> {
       const change = await manager(caller);
       const records = await store.list(change.workspaceId);
-      return { items: records.map(viewOf) };
+      return {
+        items: records.map((record) => viewOf(record, deps.routedHost)),
+      };
     },
 
     /**
@@ -450,7 +469,9 @@ export function createEgressDestinationService(
       // A manager is allowed whatever the id names.
       const records = await store.listOfAgent(caller.ownerId, agentId);
       if (records === null) throw NOT_FOUND();
-      return { items: records.map(viewOf) };
+      return {
+        items: records.map((record) => viewOf(record, deps.routedHost)),
+      };
     },
 
     async add(
@@ -490,7 +511,7 @@ export function createEgressDestinationService(
         );
       }
       return {
-        destination: viewOf(added.record),
+        destination: viewOf(added.record, deps.routedHost),
         created: added.outcome === "added",
       };
     },

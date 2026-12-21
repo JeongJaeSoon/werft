@@ -47,7 +47,7 @@ export const egressEntryMethodSchema = z.enum([
 ]);
 export type EgressEntryMethod = z.infer<typeof egressEntryMethodSchema>;
 
-/** Left out or null: every method. Never empty. */
+/** Left out or null: read only (GET, HEAD, OPTIONS). Never empty. */
 export const egressEntryMethodsSchema = z
   .array(egressEntryMethodSchema)
   .min(1)
@@ -78,6 +78,13 @@ export const egressDestinationSchema = z
     methods: egressEntryMethodsSchema.optional(),
     /** Regular expressions a request's path must match one of; none: every path. */
     path_patterns: z.array(z.string()).optional(),
+    /**
+     * `credential_route`: Werft's credential routes already serve this
+     * address for every workspace (a public package registry, GitHub
+     * Packages, the object store), so the row does nothing; requests to it
+     * keep going through that route. Absent otherwise.
+     */
+    notice: z.literal("credential_route").optional(),
     created_by: z
       .object({ user_id: userIdSchema, display_name: displayNameSchema })
       .strict()
@@ -114,7 +121,8 @@ export const createEgressDestinationRequestSchema = z
      */
     acknowledge_private: z.boolean().optional(),
     /**
-     * Left out or null: every method. A method named twice is kept once.
+     * Left out or null: read only (GET, HEAD, OPTIONS); all seven: every
+     * method, kept as null. A method named twice is kept once.
      * With `path_patterns` or these, the address is its own row beside any
      * other row of the same host:port, and a request passes when one row
      * allows it.
