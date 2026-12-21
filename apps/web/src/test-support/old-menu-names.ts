@@ -13,10 +13,20 @@
 // Connections & tools under Workspace are the old group with new row names.
 // "Unused session cleanup" is still a section title inside Execution
 // settings, so only the path that made it a Workspace row is old.
+// "Security level" read as what an agent is allowed to do; the setting is the
+// execution isolation level. tests/old-menu-names.test.ts also reads these in
+// the docs site and the session messages. "Pod Security level" is Kubernetes'.
 // i18n.test.ts holds the catalogs to these; tests/old-menu-names.test.ts holds
 // every other tracked source.
+export const OLD_ISOLATION_NAMES = {
+  ko: /보안 수준/,
+  en: /(?<!Pod )\bsecurity levels?\b/i,
+  ja: /セキュリティレベル/,
+} as const;
+
 export const OLD_MENU_NAMES = {
   ko: [
+    OLD_ISOLATION_NAMES.ko,
     /에이전트 연결/,
     /(?<!앱 )연동 >/,
     /> 연동(?! 계정)/,
@@ -32,6 +42,7 @@ export const OLD_MENU_NAMES = {
     /작업 중(?! 답글)/,
   ],
   en: [
+    OLD_ISOLATION_NAMES.en,
     /Agent connections/,
     /\bIntegrations\b/,
     /\bModel connections\b/,
@@ -43,6 +54,7 @@ export const OLD_MENU_NAMES = {
     /\bWorking\b(?! (through earlier|tree|on it))/,
   ],
   ja: [
+    OLD_ISOLATION_NAMES.ja,
     /エージェント接続/,
     /(?<!アプリ)連携 >/,
     /> 連携(?!アカウント)/,

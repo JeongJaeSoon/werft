@@ -1,7 +1,10 @@
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { OLD_MENU_NAMES } from "../apps/web/src/test-support/old-menu-names.ts";
+import {
+  OLD_ISOLATION_NAMES,
+  OLD_MENU_NAMES,
+} from "../apps/web/src/test-support/old-menu-names.ts";
 
 const root = join(import.meta.dir, "..");
 const DEFINITIONS = "apps/web/src/test-support/old-menu-names.ts";
@@ -67,3 +70,23 @@ test("no source outside the catalogs names a settings menu by its old name", () 
   // it is fixed, so the entry cannot go stale.
   expect(stale).toEqual([DEFERRED_LINE]);
 }, 60_000);
+
+// The two places the test above leaves out: apps/docs and the session messages.
+test("neither the docs site nor the session messages say security level", () => {
+  const tracked = Bun.spawnSync(
+    ["git", "ls-files", "apps/docs/content", "packages/react/src/messages"],
+    { cwd: root },
+  )
+    .stdout.toString()
+    .split("\n")
+    .filter((path) => /\.(mdx|ts)$/.test(path) && !path.includes(".test."));
+  expect(tracked).toContain("packages/react/src/messages/sessions.ts");
+  expect(tracked).toContain(
+    "apps/docs/content/docs/run-server/self-hosting/kubernetes.mdx",
+  );
+  const stale = tracked.filter((path) => {
+    const text = readFileSync(join(root, path), "utf8");
+    return Object.values(OLD_ISOLATION_NAMES).some((old) => old.test(text));
+  });
+  expect(stale).toEqual([]);
+});
