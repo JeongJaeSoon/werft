@@ -4734,6 +4734,9 @@ describe("architecture", () => {
             extends: "./tsconfig.json",
             compilerOptions: { paths: { "@werft-ai/platform": ["../x.ts"] } },
           }),
+          "apps/control-host/tsconfig.json": JSON.stringify({
+            compilerOptions: { paths: { "#conv/*": ["./src/*"] } },
+          }),
           "apps/worker/tsconfig.json": JSON.stringify({
             compilerOptions: { baseUrl: "." },
           }),
@@ -4747,6 +4750,7 @@ describe("architecture", () => {
       "packages/contracts/tsconfig.build.json",
       "packages/platform/tsconfig.json",
       "packages/db/tsconfig.json",
+      "apps/control-host/tsconfig.json",
       "apps/worker/tsconfig.json",
     ]);
   });
