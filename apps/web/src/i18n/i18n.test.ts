@@ -53,6 +53,11 @@ import {
   agentFollowUpsKo,
 } from "./agent-follow-ups.ts";
 import { agentGitHubEn, agentGitHubJa, agentGitHubKo } from "./agent-github.ts";
+import {
+  agentInstructionsEn,
+  agentInstructionsJa,
+  agentInstructionsKo,
+} from "./agent-instructions.ts";
 import { agentListEn, agentListJa, agentListKo } from "./agent-list.ts";
 import { agentMemoryEn, agentMemoryJa, agentMemoryKo } from "./agent-memory.ts";
 import { agentNewEn, agentNewJa, agentNewKo } from "./agent-new.ts";
@@ -670,9 +675,7 @@ describe("i18n", () => {
         "tools",
         "settings",
         "secrets",
-      ].map(
-        (area) => `agent.releases.area.${area}`,
-      ),
+      ].map((area) => `agent.releases.area.${area}`),
       "agent.releases.absent.workspaceRepositories",
       "agent.releases.changed",
       "agent.releases.secretsHidden",
@@ -792,6 +795,7 @@ describe("i18n", () => {
         githubKo,
         githubUserLinkKo,
         agentGitHubKo,
+        agentInstructionsKo,
         agentAccessKo,
         agentConversationsKo,
         agentFollowUpsKo,
@@ -859,6 +863,7 @@ describe("i18n", () => {
         githubJa,
         githubUserLinkJa,
         agentGitHubJa,
+        agentInstructionsJa,
         agentAccessJa,
         agentConversationsJa,
         agentFollowUpsJa,
@@ -926,6 +931,7 @@ describe("i18n", () => {
         githubEn,
         githubUserLinkEn,
         agentGitHubEn,
+        agentInstructionsEn,
         agentAccessEn,
         agentConversationsEn,
         agentFollowUpsEn,

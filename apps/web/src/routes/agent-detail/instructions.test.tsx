@@ -1,0 +1,214 @@
+import { describe, expect, test } from "bun:test";
+import { setupUser } from "@werft-ai/ui/test-support/dom";
+import { AGENT_ID, agentServer, CARD } from "../../test-support/fake-agents.ts";
+import { apiError, json, me, memberMe } from "../../test-support/fake-api.ts";
+import { appHarness } from "../../test-support/render-app.tsx";
+
+const { fireEvent, renderAt, screen, waitFor, within } = await appHarness();
+
+const SETTINGS = `/agents/${AGENT_ID}?tab=settings`;
+const PATCH = `PATCH /v1/agents/${AGENT_ID}`;
+const MAX = 256 * 1024;
+
+function routes(
+  server: ReturnType<typeof agentServer>,
+  patches: unknown[],
+  answer?: (request: Request) => Promise<Response> | Response,
+) {
+  return {
+    "GET /v1/auth/me": () => json(200, me()),
+    ...server.routes,
+    [PATCH]: async (request: Request) => {
+      patches.push(await request.clone().json());
+      return (answer ?? server.routes[PATCH])?.(request) ?? json(500, {});
+    },
+  };
+}
+
+/** Publishes the first card, so a save applies unless sent as a draft. */
+async function published(server: ReturnType<typeof agentServer>) {
+  await server.routes[PATCH]?.(
+    new Request("https://console.test/", {
+      method: "PATCH",
+      body: JSON.stringify({
+        card: server.versions[0]?.card,
+        connection_id: "anthropic-main",
+      }),
+    }),
+  );
+}
+
+async function section() {
+  const heading = await screen.findByRole("heading", { name: "에이전트 지침" });
+  const found = heading.closest("section");
+  if (found === null) throw new Error("no section");
+  return found;
+}
+
+async function openEditor() {
+  const found = await section();
+  const user = await setupUser();
+  await user.click(within(found).getByRole("button", { name: "지침 편집" }));
+  const field = within(found).getByLabelText("지침 (Markdown)");
+  return { found, field, user };
+}
+
+describe("에이전트 지침 구역", () => {
+  test("지금 판의 지침을 보이고, 편집 칸은 한글과 이모지를 UTF-8 바이트로 센다", async () => {
+    const server = agentServer({ card: { ...CARD, agents_md: "가😀" } });
+    renderAt(SETTINGS, routes(server, []));
+    expect((await section()).querySelector("pre")?.textContent).toBe("가😀");
+    const { found, user } = await openEditor();
+    expect(within(found).getByText("7 / 262,144바이트")).toBeDefined();
+    await user.click(
+      within(found).getByRole("button", {
+        name: "변경 이력에서 지난 지침 보기",
+      }),
+    );
+    expect(document.activeElement?.id).toBe("set-release");
+  });
+
+  test("상한과 같은 바이트는 저장하고, 1바이트 넘으면 저장 단추를 막고 까닭을 보인다", async () => {
+    const patches: unknown[] = [];
+    const server = agentServer();
+    renderAt(SETTINGS, routes(server, patches));
+    const { found, field, user } = await openEditor();
+    const save = within(found).getByRole("button", { name: "저장" });
+
+    fireEvent.change(field, { target: { value: "a".repeat(MAX + 1) } });
+    expect(save.hasAttribute("disabled")).toBe(true);
+    expect(within(found).getByRole("alert").textContent).toBe(
+      "262,144바이트를 넘어 저장할 수 없습니다. 1바이트를 줄이세요.",
+    );
+
+    fireEvent.change(field, { target: { value: "a".repeat(MAX) } });
+    expect(save.hasAttribute("disabled")).toBe(false);
+    expect(within(found).queryByRole("alert")).toBeNull();
+    await user.click(save);
+    await waitFor(() => expect(patches).toHaveLength(1));
+    // The other fields of the card go back as they were; an unpublished
+    // agent's save is never what publishes it.
+    expect(patches[0]).toEqual({
+      card: { ...CARD, agents_md: "a".repeat(MAX) },
+      activate: false,
+    });
+  });
+
+  test("40,000자까지는 경고가 없고 40,001자부터 저장하기 전에 경고한다", async () => {
+    renderAt(SETTINGS, routes(agentServer(), []));
+    const { found, field } = await openEditor();
+    const warning =
+      "40,000자를 넘는 지침입니다. 저장은 되지만 이 에이전트의 모든 실행이 그만큼 더 읽습니다.";
+    fireEvent.change(field, { target: { value: "가".repeat(40_000) } });
+    expect(within(found).queryByText(warning)).toBeNull();
+    fireEvent.change(field, { target: { value: "가".repeat(40_001) } });
+    expect(within(found).getByText(warning)).toBeDefined();
+  });
+
+  test("게시한 에이전트는 저장하면 적용하고, 초안으로 저장하면 activate: false로 보내 지금 판과의 줄 차이를 보인다", async () => {
+    const patches: unknown[] = [];
+    const server = agentServer();
+    await published(server);
+    renderAt(SETTINGS, routes(server, patches));
+    const { found, field, user } = await openEditor();
+    const draftButton = () =>
+      within(found).getByRole("button", { name: "초안으로 저장" });
+    fireEvent.change(field, { target: { value: "a".repeat(MAX + 1) } });
+    expect(draftButton().hasAttribute("disabled")).toBe(true);
+    fireEvent.change(field, { target: { value: "" } });
+    await user.type(field, "표로 답한다.");
+    await user.click(within(found).getByRole("button", { name: "저장" }));
+    await within(found).findByText(
+      "저장했습니다. 새 세션은 바로, 끝나지 않은 세션은 다음 턴부터 이 설정을 씁니다.",
+    );
+    await user.click(within(found).getByRole("button", { name: "지침 편집" }));
+    await user.type(within(found).getByLabelText("지침 (Markdown)"), " 짧게.");
+    await user.click(draftButton());
+    await waitFor(() => expect(patches).toHaveLength(2));
+    await within(found).findByText("지금 판 → 초안");
+    expect(
+      [...found.querySelectorAll("[data-kind]")].map((line) => [
+        line.getAttribute("data-kind"),
+        line.textContent?.replace(/\s+$/, ""),
+      ]),
+    ).toEqual([
+      ["removed", "-삭제: 표로 답한다."],
+      ["added", "+추가: 표로 답한다. 짧게."],
+    ]);
+    expect(patches).toEqual([
+      {
+        card: { ...CARD, agents_md: "표로 답한다." },
+        connection_id: "anthropic-main",
+      },
+      {
+        card: { ...CARD, agents_md: "표로 답한다. 짧게." },
+        connection_id: "anthropic-main",
+        activate: false,
+      },
+    ]);
+  });
+
+  test("저장 응답이 경고하면 저장한 뒤 긴 지침과 비밀처럼 보이는 줄 번호를 알린다", async () => {
+    const server = agentServer();
+    renderAt(
+      SETTINGS,
+      routes(server, [], async (request) => {
+        const saved = await (await server.routes[PATCH]?.(request))?.json();
+        return json(200, {
+          ...saved,
+          warnings: ["agents_md_long", "agents_md_secret_lines"],
+          agents_md_secret_lines: [2, 5],
+        });
+      }),
+    );
+    const { found, field, user } = await openEditor();
+    await user.type(field, "지침");
+    await user.click(within(found).getByRole("button", { name: "저장" }));
+    expect(
+      await within(found).findByText(
+        "비밀처럼 보이는 줄이 있습니다(2, 5번째 줄). 비밀은 연결 설정에 넣으세요.",
+      ),
+    ).toBeDefined();
+    expect(
+      within(found).getByText(
+        "40,000자를 넘는 지침입니다. 저장은 되지만 이 에이전트의 모든 실행이 그만큼 더 읽습니다.",
+      ),
+    ).toBeDefined();
+  });
+
+  test("서버가 거절하면 고치던 글을 두고 칸 아래에 까닭을 보인다", async () => {
+    renderAt(
+      SETTINGS,
+      routes(agentServer(), [], () =>
+        apiError(400, "BAD_REQUEST", "card.agents_md: too big"),
+      ),
+    );
+    const { found, field, user } = await openEditor();
+    await user.type(field, "지침");
+    await user.click(within(found).getByRole("button", { name: "저장" }));
+    expect(
+      await within(found).findByText(/card\.agents_md: too big/),
+    ).toBeDefined();
+    expect(
+      (within(found).getByLabelText("지침 (Markdown)") as HTMLTextAreaElement)
+        .value,
+    ).toBe("지침");
+  });
+
+  test("에이전트를 관리하지 않는 구성원은 지침을 읽기만 한다", async () => {
+    const server = agentServer({
+      card: { ...CARD, agents_md: "표로 답한다." },
+    });
+    renderAt(SETTINGS, {
+      ...server.routes,
+      "GET /v1/auth/me": () => json(200, memberMe()),
+      "GET /v1/my-teams": () => json(200, { items: [], next_cursor: null }),
+    });
+    await screen.findByText(/설정을 볼 수만 있습니다/);
+    const found = await section();
+    expect(found.querySelector("pre")?.textContent).toBe("표로 답한다.");
+    expect(
+      within(found).queryByRole("button", { name: "지침 편집" }),
+    ).toBeNull();
+  });
+});
