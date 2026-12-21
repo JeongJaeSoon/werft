@@ -3,6 +3,7 @@
  * upstream address it dials for one (proxy.ts).
  */
 import type { Socket } from "bun";
+import type { AccessCounter } from "./access-report.ts";
 import type { EntryRule } from "./entry-rules.ts";
 import type { EgressDecision } from "./policy.ts";
 import type { Queue } from "./proxy-sockets.ts";
@@ -169,6 +170,8 @@ export type ClientState = {
    */
   resend: Queue | null;
   upstream: Socket<undefined> | null;
+  /** Counts the bytes of the exchange in flight; null when it is not counted. */
+  access: AccessCounter | null;
 };
 
 /** What the connection's two queues hold together, in bytes. */

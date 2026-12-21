@@ -1,4 +1,5 @@
 import type { Socket, TCPSocketListener } from "bun";
+import type { AccessCounts } from "./access-report.ts";
 import { interfaceAddresses, ownAddress } from "./address-report.ts";
 import { createAdmission, createWaitRoom, type WaitRoom } from "./admission.ts";
 import { withDeadline } from "./deadline.ts";
@@ -194,6 +195,11 @@ export type EgressProxyOptions = {
   leaves?: LeafCerts;
   /** Whose attempt an allowed line names (egress-identity.ts); unset, no one's. */
   who?: EgressWho;
+  /**
+   * Counts each exchange to an address the workspace allows, for the token
+   * it carried (access-report.ts); unset, none is.
+   */
+  access?: AccessCounts;
   /** Reported on `/healthz` and at start; see `sourceDigest`. */
   sourceDigest?: string;
   /** How long a queue may stay over `maxBufferedBytes` before the drop. */
@@ -401,6 +407,7 @@ export async function startEgressProxy(
           tunnelHost: null,
           inspect: null,
           upstream: null,
+          access: null,
           waitingSince: performance.now(),
         };
         // With all other work, until its head says otherwise.
@@ -584,6 +591,7 @@ export async function startEgressProxy(
     bytes: Uint8Array,
   ): boolean {
     const state = socket.data;
+    state.access?.sent(bytes.byteLength);
     if (state.resend !== null) {
       state.resend.bytes += bytes.byteLength;
       if (state.resend.bytes > MAX_RESEND_BYTES) state.resend = null;
@@ -734,6 +742,7 @@ export async function startEgressProxy(
       return;
     }
     state.phase = "connecting";
+    state.access = null;
     if (request.kind === "forward") {
       state.body = createBodyFramer(request.body);
       state.keepAlive = request.keepAlive;
@@ -913,6 +922,22 @@ export async function startEgressProxy(
           return null;
         }
         allowedLine(request, state.remote, address, decision.scope, mark);
+        // Only what the workspace's own addresses open, and only for a
+        // request that says whose it is.
+        const counted =
+          inspect?.token ?? reportTokenOf(request.proxyAuthorization());
+        if (
+          options.access !== undefined &&
+          counted !== undefined &&
+          (inspect !== null || opened !== null)
+        ) {
+          state.access = options.access.open({
+            token: counted,
+            host: request.host,
+            port: request.port,
+            network: decision.scope,
+          });
+        }
         dialled = address;
         return attempt;
       }
@@ -1171,6 +1196,7 @@ export async function startEgressProxy(
     /** false once the client's queue is past its cap. */
     const deliver = (chunk: Uint8Array): boolean => {
       if (phase === "finished" || client.data.phase === "closed") return true;
+      client.data.access?.received(chunk.byteLength);
       if (answer === null) {
         return enqueue(client, client.data.toClient, chunk);
       }
