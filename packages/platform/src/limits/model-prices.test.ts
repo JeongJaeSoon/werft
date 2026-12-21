@@ -359,6 +359,23 @@ describe("a model name with a provider prefix", () => {
     ).toBe("table");
   });
 
+  test("a name no hand table has a row for stays unknown: another region's id, a date no page confirmed, a changed case or an arbitrary prefix", () => {
+    for (const model of [
+      // Bedrock has a row for haiku-5-5 only; other models' regional ids have none.
+      "us.anthropic.claude-opus-5",
+      "global.anthropic.claude-sonnet-5-5",
+      // Azure has no gpt-5.5 of 2026-04-23.
+      "azure/gpt-5.5-2026-04-23",
+      "Azure/gpt-5.1",
+      "mirror/azure/gpt-5.1",
+    ]) {
+      expect([
+        model,
+        priceProviderUsage({ ...nothing, model, inputTokens: 1_000_000 }),
+      ]).toEqual([model, { costUsd: 0, pricedBy: "unknown" }]);
+    }
+  });
+
   test("stays unknown when the name past it is no card", () => {
     for (const model of [
       "openai/werft-test-model-nothing-prices",

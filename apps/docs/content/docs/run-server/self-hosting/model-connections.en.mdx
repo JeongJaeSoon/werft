@@ -148,6 +148,25 @@ The route names below are not in the price tables because their rates could not 
 | `vertex_ai/` | `claude-mythos-5-2` | No row in Google Cloud's partner model price list |
 | `vertex_ai/` | `claude-opus-5-5` | Google Cloud's price list leaves the input rate past 200K empty |
 
+The price tables charge only names that have a row. The same model under another region's ID (`us.anthropic.claude-opus-5` and the like; the Bedrock regional rows cover only `claude-haiku-5-5` today), a dated version with no row (`azure/gpt-5.5-2026-04-23`), a name in another letter case, or a name with an extra prefix (`mirror/azure/gpt-5.1`) is not joined to another row and has an unknown price. Adding more Bedrock regional rows is follow-up ticket 94S-3518.
+
+**How far prices disappear.** Of the 4,457 model names in the LiteLLM price snapshot shipped with v0.6.15, 4,051 have no row in this release's price tables and have an unknown price unless the operator enters rates (85 kinds of prefix, names with no prefix included). The prefixes with the most names are below; the other 75 prefixes hold 1,531 names together.
+
+| Prefix | Names | Example |
+| --- | --- | --- |
+| `bedrock/` | 551 | `bedrock/ap-northeast-1/amazon.nova-2-lite-v1:0` |
+| No prefix | 443 | `ai21.j2-mid-v1` |
+| `bedrock_mantle/` | 421 | `bedrock_mantle/anthropic.claude-haiku-4-5` |
+| `fireworks_ai/` | 337 | `fireworks_ai/accounts/fireworks/models/code-llama-13b` |
+| `azure/` | 186 | `azure/codex-mini` |
+| `deepinfra/` | 140 | `deepinfra/ByteDance/Seed-2.0-code` |
+| `novita/` | 130 | `novita/baichuan/baichuan-m2-32b` |
+| `gmi/` | 122 | `gmi/MiniMaxAI/MiniMax-M2` |
+| `vertex_ai/` | 101 | `vertex_ai/claude-3-5-haiku` |
+| `vercel_ai_gateway/` | 89 | `vercel_ai_gateway/alibaba/qwen-3-14b` |
+
+To count them for your connections, read `model_billing[]` from `GET /v1/installation/settings/connections` for each connection's model list: a model whose `basis` is `unpriced` (public endpoint) or `private_unlisted` (private network) has no price. The console marks the same models "Not in the price tables". The numbers above come from looking up every name of the v0.6.15 snapshot in this release's price tables; calls that an earlier release charged by putting an arbitrary prefix on a priced model's name are not counted.
+
 An admin can enter rates for a model the Claude and OpenAI price tables, the length-tier price table and the route price table do not list. In the console, use the rate fields in **Cost per model**; through the API, send `rates` with `per_token`; in a settings document, write `connections.<id>.model_rates` as `{"<model>": {"input": "0.5", "output": "2"}}`. Values are USD per million tokens as strings (`0` to `10000`, at most 6 decimal places); an empty cache field is filled from `input` (`cache_read` equal to it, `cache_write` at 1.25 times, `cache_write_long` at 2.5 times). Calls are reserved and settled at these rates from their next open, and the ledger records `priced_by=admin` and `price_version=admin@<time the rates were set>`. When the requested model has operator rates, the call is charged at them even if the response names a model of unknown price; when the response names a model in the price tables, the higher of the two applies. Unlisted models without rates work as above (cost 0 on a private network, refused on a public endpoint).
 
 Any write that zeroes a priced model (per-model billing, adding a priced model to a `billing: none` connection, or importing a `billing: none` connection or `model_billing`) returns `warning: "paid_model_zeroed"` with `zeroed_models` and records it in the receipt. Per-model billing updates also leave a `set_connection_model_billing` receipt (actor, timestamp, model, previous value, new value).
