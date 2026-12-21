@@ -113,7 +113,7 @@ describe("chooseWorkerIsolation", () => {
         installed: { standard: true, highest: true },
         agentLevel: "HIGHEST" as unknown as SecurityLevel,
       }),
-    ).toThrow("unknown security level");
+    ).toThrow("unknown isolation level");
   });
 
   test("no input launches a runtime weaker than the level without a deviation", () => {

@@ -116,7 +116,7 @@ describe("the line to an agent's admins that a session ran at a lower level", ()
         status: "pending",
       });
       expect(row.body).toMatchObject({ session_id: world.sessionId });
-      expect(row.body.text).toContain("Highest");
+      expect(row.body.text).toContain("Dedicated VM · Kata");
     }
     expect(new Set(rows.map((row) => row.dedupeKey)).size).toBe(2);
     // Said again for the same run: nothing more is written.

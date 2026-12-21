@@ -130,6 +130,16 @@ describe("관리자가 0원으로 바꾼 호출의 표시", () => {
   }
 });
 
+test("전용 VM 없이 띄운 세션의 줄은 세 언어로 표준으로 띄웠다고 말한다", () => {
+  expect(
+    CATALOGS.map(({ catalog }) => catalog["session.event.isolationLowered"]),
+  ).toEqual([
+    "전용 VM을 쓸 수 없어 표준으로 띄웠습니다.",
+    "A dedicated VM was not available, so this session started at Standard.",
+    "専用VMを使えないため、標準で起動しました。",
+  ]);
+});
+
 describe("권한 요청 카드의 단추 글", () => {
   test("허용·거절을 세 언어가 시안의 낱말로 쓴다", () => {
     expect([

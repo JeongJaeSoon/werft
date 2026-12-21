@@ -65,7 +65,7 @@ export function chooseWorkerIsolation(input: {
         : { kind: "hold", level: "highest", reason: "highest_unavailable" };
     default: {
       const unknownLevel: never = agentLevel;
-      throw new Error(`unknown security level: ${String(unknownLevel)}`);
+      throw new Error(`unknown isolation level:${String(unknownLevel)}`);
     }
   }
 }
