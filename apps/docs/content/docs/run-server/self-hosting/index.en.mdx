@@ -62,7 +62,7 @@ Before you put company data in, check the following on a validation install. The
 
 | What to check | How to check | Expected |
 | --- | --- | --- |
-| The only model connection is the in-house LiteLLM. The achievement judge connection (`openai_decisions`) is [below](#decisions-connection) | Read `connections` in the result of `bun run settings:k8s export` ([Model connections](/run-server/self-hosting/model-connections)) | One agent connection whose `kind` is `litellm`. No `openai_decisions` connection, or a disabled one, or its `endpoint` is the in-house LiteLLM |
+| The only model connection is the in-house LiteLLM. The achievement judge connection (`openai_decisions`) is [below](#decisions-connection) | Read `connections` in the result of `bun run settings:k8s export` ([Model providers](/run-server/self-hosting/model-connections)) | One agent connection whose `kind` is `litellm`. No `openai_decisions` connection, or a disabled one, or its `endpoint` is the in-house LiteLLM |
 | Claude sessions through LiteLLM get an auto mode verdict | [Below](#auto-mode-check) | Verified (measured by the owner) |
 | The allowed addresses include no LLM service address and no GitHub API address | The **External addresses** screen in settings, or `GET /v1/workspace/egress-destinations` ([Allowed addresses](/agents/network-access)) | No `api.anthropic.com`, `api.openai.com`, or `api.github.com` |
 | The WebFetch domain pre-check is off | `workspace.settings.web_fetch_preflight` in `GET /v1/auth/me`. On screen, **WebFetch domain pre-check (Anthropic)** | `false` (the default is `true`) |
@@ -74,7 +74,7 @@ The app does not block an LLM service address that is added to the allowed addre
 
 ### Achievement judge connection [#decisions-connection]
 
-The `openai_decisions` connection of the achievement judge Luna is not shown on the model connections screen, and its default address is `https://api.openai.com`. Manage it under **Set up decision model** in [Achievement rules](/achievements).
+The `openai_decisions` connection of the achievement judge Luna is not shown on the **Model providers** screen, and its default address is `https://api.openai.com`. Manage it under **Set up decision model** in [Achievement rules](/achievements).
 
 - **Point it at the in-house LiteLLM**: set `connections.<id>.endpoint` of the connection to the in-house LiteLLM address. Judge calls go to `/v1/decisions` of that address. Whether the in-house LiteLLM serves that path is not verified. Add an internal network address through [settings document import](/run-server/self-hosting/model-connections), not the screen.
 - **Turn it off**: do not create the connection, or **Disable** it. With no enabled connection no judgment is queued and achievement rules are read only. With the workspace setting `achievement_judge.connection_id` at `null` (the default), Luna rules are not judged.

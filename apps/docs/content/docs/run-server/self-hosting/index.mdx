@@ -62,7 +62,7 @@ Werft 서버는 API(웹 콘솔 포함), scheduler, reconciler, egress proxy, Pos
 
 | 확인할 것 | 확인 방법 | 정상 |
 | --- | --- | --- |
-| 모델 연결은 사내 LiteLLM 하나뿐이다. 성과 판정 연결(`openai_decisions`)은 [아래](#decisions-connection) | `bun run settings:k8s export` 결과의 `connections`를 본다 ([모델 연결](/run-server/self-hosting/model-connections)) | 에이전트 연결은 `kind`가 `litellm`인 하나. `openai_decisions` 연결은 없거나, 사용 중지이거나, `endpoint`가 사내 LiteLLM |
+| 모델 연결은 사내 LiteLLM 하나뿐이다. 성과 판정 연결(`openai_decisions`)은 [아래](#decisions-connection) | `bun run settings:k8s export` 결과의 `connections`를 본다 ([모델 프로바이더](/run-server/self-hosting/model-connections)) | 에이전트가 쓰는 연결은 `kind`가 `litellm`인 하나. `openai_decisions` 연결은 없거나, 사용 중지이거나, `endpoint`가 사내 LiteLLM |
 | LiteLLM을 거친 Claude 세션에 auto mode 판정이 나온다 | [아래](#auto-mode-check) | 확인됨(오너 실측) |
 | 허용 주소에 LLM 서비스 주소와 GitHub API 주소가 없다 | 설정의 **외부 접속 주소** 화면 또는 `GET /v1/workspace/egress-destinations` ([허용 주소](/agents/network-access)) | `api.anthropic.com`, `api.openai.com`, `api.github.com`이 없다 |
 | WebFetch 사전 도메인 확인이 꺼져 있다 | `GET /v1/auth/me`의 `workspace.settings.web_fetch_preflight`. 화면에서는 **WebFetch 사전 도메인 확인(Anthropic)** | `false` (기본값은 `true`) |
@@ -74,7 +74,7 @@ LLM 서비스 주소를 허용 주소에 넣어도 앱은 막지 않는다. 그 
 
 ### 성과 판정 연결 [#decisions-connection]
 
-성과 판정기 Luna의 `openai_decisions` 연결은 모델 연결 화면에 나오지 않고 기본 주소가 `https://api.openai.com`이다. [성과 규칙](/achievements)의 **판정 모델 설정**에서 다룬다.
+성과 판정기 Luna의 `openai_decisions` 연결은 **모델 프로바이더** 화면에 나오지 않고 기본 주소가 `https://api.openai.com`이다. [성과 규칙](/achievements)의 **판정 모델 설정**에서 다룬다.
 
 - **사내 LiteLLM을 가리키기**: 연결의 `connections.<id>.endpoint`를 사내 LiteLLM 주소로 둔다. 판정 호출은 그 주소의 `/v1/decisions`로 간다. 사내 LiteLLM이 그 경로를 처리하는지는 확인 못 함. 내부 네트워크 주소는 화면이 아니라 [설정 문서 가져오기](/run-server/self-hosting/model-connections)로 넣는다.
 - **끄기**: 연결을 만들지 않거나 **사용 중지**한다. 켜진 연결이 없으면 판정이 대기열에 들어가지 않고 성과 규칙은 읽기 전용이 된다. 워크스페이스 설정 `achievement_judge.connection_id`가 `null`(기본값)이면 Luna 규칙은 판정하지 않는다.

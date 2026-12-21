@@ -74,7 +74,7 @@ LLM サービスのアドレスを許可アドレスに追加しても、アプ�
 
 ### 成果判定の接続 [#decisions-connection]
 
-成果判定器 Luna の `openai_decisions` 接続はモデル接続画面に表示されず、既定のアドレスは `https://api.openai.com` です。[成果ルール](/achievements)の**判定モデルを設定**で管理します。
+成果判定器 Luna の `openai_decisions` 接続は**モデルプロバイダー**画面に表示されず、既定のアドレスは `https://api.openai.com` です。[成果ルール](/achievements)の**判定モデルを設定**で管理します。
 
 - **社内の LiteLLM に向ける**: 接続の `connections.<id>.endpoint` を社内の LiteLLM のアドレスにします。判定の呼び出しはそのアドレスの `/v1/decisions` に送られます。社内の LiteLLM がそのパスを処理するかは未確認です。内部ネットワークのアドレスは、画面ではなく[設定ドキュメントのインポート](/run-server/self-hosting/model-connections)で追加します。
 - **無効にする**: 接続を作らないか、**無効化**します。有効な接続がないと判定は待ち行列に入らず、成果ルールは読み取り専用になります。ワークスペース設定 `achievement_judge.connection_id` が `null`（既定値）なら Luna のルールは判定しません。
