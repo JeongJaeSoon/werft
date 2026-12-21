@@ -30,7 +30,7 @@ bun build "$root/scripts/seat-load/pod-worker.ts" --target=bun \
   --outfile "$context/pod-worker.js" >/dev/null
 docker build -q -f "$root/scripts/seat-load/pod-worker.Dockerfile" \
   --build-arg "BUN_IMAGE=$bun_image" -t "$tag" "$context" >/dev/null
-kind load docker-image --name "$cluster" "$tag" >/dev/null 2>&1
+kind load docker-image --name "$cluster" "$tag" >/dev/null
 
 # A loaded image has its tag alone: a Pod naming it by digest finds nothing
 # on the node and is sent to pull from Docker Hub. So each node also gets
@@ -51,4 +51,8 @@ for node in $(kind get nodes --name "$cluster"); do
   docker exec "$node" ctr -n k8s.io images tag --force "$tag" \
     "${repository}@${digest}" >/dev/null
 done
+[ -n "$digest" ] || {
+  echo "kind cluster ${cluster} has no nodes" >&2
+  exit 1
+}
 echo "--set images.worker.repository=${repository} --set images.worker.digest=${digest}"

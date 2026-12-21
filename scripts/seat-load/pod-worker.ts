@@ -135,8 +135,9 @@ if (import.meta.main) {
   const at = Bun.argv.indexOf("--turn-sec");
   const turnSec = at < 0 ? 30 : Number(Bun.argv[at + 1]);
   if (!(turnSec > 0)) throw new Error("--turn-sec is not positive");
-  // A stop signal winds down as the real worker's drain does: no more
-  // input is asked for, and the session is released.
+  // A stop signal asks for no more input: a turn already running ends, then
+  // the session is released. Unlike the real worker, no draining beat tells
+  // the gateway.
   let draining = false;
   for (const signal of ["SIGTERM", "SIGINT"] as const)
     process.on(signal, () => {
