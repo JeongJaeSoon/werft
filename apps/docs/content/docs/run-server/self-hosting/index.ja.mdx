@@ -70,6 +70,8 @@ Werft サーバーは API（Webコンソール含む）、scheduler、reconciler
 | worker 隔離確認 Job の判定 | `kubectl -n werft-workers logs job/werft-isolation-check`（[確認](/run-server/self-hosting/kubernetes#확인)） | `isolated` |
 | worker ノードの点検 | [worker ノードの点検](/run-server/self-hosting/worker-nodes#node-check) | すべての項目が正常 |
 
+LLM サービスのアドレスを許可アドレスに追加しても、アプリはブロックしません。その呼び出しは社内の LiteLLM を経由せず、使用量と費用に記録されないため、このチェックリストで存在しないことを確認します。
+
 ### 成果判定の接続 [#decisions-connection]
 
 成果判定器 Luna の `openai_decisions` 接続はモデル接続画面に表示されず、既定のアドレスは `https://api.openai.com` です。[成果ルール](/achievements)の**判定モデルを設定**で管理します。

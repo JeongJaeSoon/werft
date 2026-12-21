@@ -70,6 +70,8 @@ Before you put company data in, check the following on a validation install. The
 | Verdict of the worker isolation check Job | `kubectl -n werft-workers logs job/werft-isolation-check` ([Verify](/run-server/self-hosting/kubernetes#확인)) | `isolated` |
 | Worker node check | [Worker node check](/run-server/self-hosting/worker-nodes#node-check) | Every item is fine |
 
+The app does not block an LLM service address that is added to the allowed addresses. Those calls do not go through the in-house LiteLLM and do not show up in usage or cost, so this checklist checks that none is there.
+
 ### Achievement judge connection [#decisions-connection]
 
 The `openai_decisions` connection of the achievement judge Luna is not shown on the model connections screen, and its default address is `https://api.openai.com`. Manage it under **Set up decision model** in [Achievement rules](/achievements).
