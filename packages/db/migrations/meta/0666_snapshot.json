@@ -1,5 +1,5 @@
 {
-  "id": "c80d5281-f04d-41db-aa8f-2ee46d84e092",
+  "id": "fbf5c4c8-47eb-444e-9999-ac29b9891c11",
   "prevId": "26afc474-55f1-4f4c-a413-927bf3dbdbca",
   "version": "7",
   "dialect": "postgresql",
@@ -1094,18 +1094,6 @@
         },
         "justification": {
           "name": "justification",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "justification_category": {
-          "name": "justification_category",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "justification_reference": {
-          "name": "justification_reference",
           "type": "text",
           "primaryKey": false,
           "notNull": false
@@ -16681,7 +16669,7 @@
         },
         "routines_state_check": {
           "name": "routines_state_check",
-          "value": "\"routines\".\"state\" IN ('on','paused','deleted') AND (\"routines\".\"state\" = 'paused') = (\"routines\".\"paused_reason\" IS NOT NULL) AND (\"routines\".\"paused_reason\" IS NULL OR \"routines\".\"paused_reason\" IN ('person','misses')) AND (\"routines\".\"state\" = 'deleted') = (\"routines\".\"deleted_at\" IS NOT NULL)"
+          "value": "\"routines\".\"state\" IN ('on','paused','ended','deleted') AND (\"routines\".\"state\" = 'paused') = (\"routines\".\"paused_reason\" IS NOT NULL) AND (\"routines\".\"paused_reason\" IS NULL OR \"routines\".\"paused_reason\" IN ('person','misses')) AND (\"routines\".\"state\" = 'deleted') = (\"routines\".\"deleted_at\" IS NOT NULL)"
         }
       },
       "isRLSEnabled": false
