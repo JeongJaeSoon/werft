@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import {
+  activateAgentResponseSchema,
   apiErrorResponseSchema,
   bootstrapResponseSchema,
   CSRF_HEADER_NAME,
@@ -205,6 +206,7 @@ integration("API keys by authority over HTTP on PostgreSQL", () => {
     other: "",
   };
   let memberId = "";
+  let settingsReceiptId = "";
   const releases: Record<"mine" | "owners", string> = { mine: "", owners: "" };
   const agentIds: Record<"mine" | "owners", string> = { mine: "", owners: "" };
 
@@ -292,7 +294,10 @@ integration("API keys by authority over HTTP on PostgreSQL", () => {
       { release_id: release.id, expected_revision: -1 },
     );
     expect(activated.status).toBe(200);
-    return { agentId: detail.agent.id, releaseId: release.id };
+    const { receipt_id } = activateAgentResponseSchema.parse(
+      await activated.json(),
+    );
+    return { agentId: detail.agent.id, releaseId: release.id, receipt_id };
   }
 
   async function issue(headers: HeadersInit, body: unknown) {
@@ -394,6 +399,7 @@ integration("API keys by authority over HTTP on PostgreSQL", () => {
     agentIds.owners = owners.agentId;
     releases.mine = mine.releaseId;
     releases.owners = owners.releaseId;
+    settingsReceiptId = owners.receipt_id ?? "";
     // Whoever makes an agent administers it.
     expect(
       await db
@@ -534,6 +540,24 @@ integration("API keys by authority over HTTP on PostgreSQL", () => {
       });
       expect(refused.status).toBe(403);
     }
+  });
+
+  test("an owner's personal key reads no receipt on an agent's settings; the owner's cookie does", async () => {
+    const issued = await issue(asCookie(cookies.owner), {
+      kind: "personal",
+      scopes: ["sessions:read"],
+    });
+    const ownersKey = createApiKeyResponseSchema.parse(
+      await issued.json(),
+    ).secret;
+    const path = `/v1/receipts/${settingsReceiptId}`;
+    const refused = await send("GET", path, bearer(ownersKey));
+    expect(refused.status).toBe(403);
+    expect(await errorOf(refused)).toMatchObject({
+      code: "FORBIDDEN",
+      details: { reason_code: "role" },
+    });
+    expect((await send("GET", path, asCookie(cookies.owner))).status).toBe(200);
   });
 
   test("no key renames a session, even the one its person made; the person's cookie does", async () => {
