@@ -2,6 +2,7 @@ import type {
   ConversationId,
   ConversationTopicId,
   ConversationTurnId,
+  ReadConversationTurnResponse,
   SessionId,
   TaskProposalId,
   TaskProposalStartResult,
@@ -91,7 +92,36 @@ export interface TaskProposalStore {
     agentId: string;
     sessionId: SessionId;
   }): Promise<boolean>;
+  /**
+   * The workspace's proposals open and not yet past their expiry, of the
+   * agents `userId` is inside, the oldest opened first. `cursor` is a
+   * page's `nextCursor`.
+   */
+  openPage(input: {
+    workspaceId: string;
+    userId: string;
+    cursor?: string;
+    limit: number;
+  }): Promise<{ items: OpenTaskProposal[]; nextCursor: string | null }>;
 }
+
+/** An open proposal as a list across agents reads it. */
+export type OpenTaskProposal = {
+  proposalId: TaskProposalId;
+  agentId: string;
+  agentName: string;
+  conversationId: ConversationId;
+  openedAt: Date;
+  expiresAt: Date;
+  draft: ConversationTaskDraft;
+  /** The proposing turn's answer and its one-line reason. */
+  words: string | null;
+  reason: string | null;
+  repositoryReads: NonNullable<
+    ReadConversationTurnResponse["repository_reads"]
+  >;
+  thread: { teamId: string; channelId: string; threadTs: string } | null;
+};
 
 /** A proposal as a press of its [Start] finds it. */
 export type StartableTaskProposal = StartedTaskProposal & {

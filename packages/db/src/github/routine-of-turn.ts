@@ -18,7 +18,9 @@ const ROOTED_METHODS_SQL = [...ROOTED_REQUESTER_METHODS]
   .map((method) => `'${method}'`)
   .join(", ");
 
-export type RoutineOfTurn = { routine_id?: string; routine_run_id?: string };
+export type RoutineOfTurn =
+  | { routine_id: string; routine_run_id: string }
+  | { routine_id?: undefined; routine_run_id?: undefined };
 
 /** The input a turn carries on: its requester, and the turn's own sequence. */
 export type TurnCause = {
@@ -150,14 +152,13 @@ export const turnCarriesRoutine = (
  */
 export async function routineOfTurn(
   db: Database,
-  input: {
-    sessionId: string;
-    agentId: string | null;
-    turn: { sequence: number } | { id: number };
-  },
+  input: { sessionId: string; agentId: string | null } & (
+    | { turn: { sequence: number } | { id: number } }
+    | { cause: TurnCause | null }
+  ),
 ): Promise<RoutineOfTurn> {
   if (input.agentId === null) return {};
-  const cause = await causeOfTurn(db, input);
+  const cause = "cause" in input ? input.cause : await causeOfTurn(db, input);
   if (cause === null || !ROUTINE_NAMING_REQUESTER_KINDS.has(cause.kind ?? "")) {
     return {};
   }

@@ -4,17 +4,23 @@ export const SLACK_USER_CHANNEL_CODE = "user_channel";
 /**
  * A Slack user id (`U…`, or `W…` on Enterprise Grid) as an outbox row's channel
  * would have chat.postMessage open a direct message the person never started,
- * and the agent opens none first. One kind goes that way: an approval wait's
- * reminder (`approval_dm`) to an approver whose Slack account is linked, as
- * the approver table has them told of a parked request. A model notice goes to
- * its session's thread; the `slack_outbox_channel_check` constraint still lets
- * one in, for the image before this one, and it fails at send.
+ * and the agent opens none first. Two kinds go that way, each to a person
+ * whose Slack account is linked: an approval wait's reminder (`approval_dm`)
+ * to an approver, as the approver table has them told of a parked request,
+ * and the line to an agent's admin that its sessions ran at a lower level
+ * (`agent_admin_dm`). A model notice goes to its session's thread; the
+ * `slack_outbox_channel_check` constraint still lets one in, for the image
+ * before this one, and it fails at send.
  */
 export function slackOutboxChannelRefused(row: {
   kind: string;
   channelId: string;
 }): boolean {
-  return row.kind !== "approval_dm" && /^[UW]/.test(row.channelId);
+  return (
+    row.kind !== "approval_dm" &&
+    row.kind !== "agent_admin_dm" &&
+    /^[UW]/.test(row.channelId)
+  );
 }
 
 /** Why a row bound for the top of a direct message was refused. */
