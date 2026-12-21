@@ -3,7 +3,13 @@ export const agentInstructionsKo = {
   "agent.instructions.intro":
     "에이전트 자체만 씁니다: 누구인지, 역할, 말투, 맡는 일, 하지 말 것. 빌드·테스트·코딩 규칙은 저장소의 AGENTS.md에 둡니다.",
   "agent.instructions.empty": "아직 지침이 없습니다.",
-  "agent.instructions.edit": "지침 편집",
+  "agent.instructions.source": "지침",
+  "agent.instructions.from": "어디서",
+  "agent.instructions.changed": "마지막 바뀜",
+  "agent.instructions.console": "콘솔 지침",
+  "agent.instructions.here": "이 화면",
+  "agent.instructions.changedAt": "{date} (v{version})",
+  "agent.instructions.edit": "고치기",
   "agent.instructions.field": "지침 (Markdown)",
   "agent.instructions.size": "{bytes} / {max}바이트",
   "agent.instructions.tooBig":
@@ -28,11 +34,17 @@ export const agentInstructionsEn: Record<
   "agent.instructions.intro":
     "Write only about the agent itself: who it is, its role and tone, the work it takes on and what it must not do. Build, test and coding rules belong in the repository's AGENTS.md.",
   "agent.instructions.empty": "No instructions yet.",
-  "agent.instructions.edit": "Edit instructions",
+  "agent.instructions.source": "Instruction",
+  "agent.instructions.from": "From",
+  "agent.instructions.changed": "Last changed",
+  "agent.instructions.console": "Console instructions",
+  "agent.instructions.here": "This screen",
+  "agent.instructions.changedAt": "{date} (v{version})",
+  "agent.instructions.edit": "Edit",
   "agent.instructions.field": "Instructions (Markdown)",
   "agent.instructions.size": "{bytes} / {max} bytes",
   "agent.instructions.tooBig":
-    "Over {max} bytes, so it cannot be saved. Remove {over} bytes.",
+    "Over {max} bytes by {over}, so it cannot be saved. Shorten it.",
   "agent.instructions.long":
     "These instructions are over {warn} characters. They can be saved, but every run of this agent reads that much more.",
   "agent.instructions.secret":
@@ -53,7 +65,13 @@ export const agentInstructionsJa: Record<
   "agent.instructions.intro":
     "エージェント自身のことだけを書きます：誰か、役割、口調、引き受ける仕事、してはいけないこと。ビルド・テスト・コーディングのルールはリポジトリの AGENTS.md に置きます。",
   "agent.instructions.empty": "まだ指示がありません。",
-  "agent.instructions.edit": "指示を編集",
+  "agent.instructions.source": "指示",
+  "agent.instructions.from": "場所",
+  "agent.instructions.changed": "最終更新",
+  "agent.instructions.console": "コンソールの指示",
+  "agent.instructions.here": "この画面",
+  "agent.instructions.changedAt": "{date} (v{version})",
+  "agent.instructions.edit": "編集",
   "agent.instructions.field": "指示（Markdown）",
   "agent.instructions.size": "{bytes} / {max} バイト",
   "agent.instructions.tooBig":

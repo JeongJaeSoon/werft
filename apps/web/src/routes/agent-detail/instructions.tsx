@@ -3,10 +3,13 @@ import { type ApiError, unwrap } from "@werft-ai/client";
 import type {
   AgentCard,
   AgentDetail,
+  AgentVersion,
   SaveAgentResponse,
 } from "@werft-ai/contracts";
 import { useWerft } from "@werft-ai/react";
 import {
+  Alert,
+  AlertDescription,
   Button,
   CodeBlock,
   Field,
@@ -14,6 +17,13 @@ import {
   FieldError,
   FieldLabel,
   Section,
+  Table,
+  TableBody,
+  TableCell,
+  TableContainer,
+  TableHead,
+  TableHeader,
+  TableRow,
   Text,
   Textarea,
 } from "@werft-ai/ui";
@@ -23,6 +33,7 @@ import { useRole } from "../../auth/guard.tsx";
 import {
   REPOSITORY_INSTRUCTIONS_MAX_BYTES,
   REPOSITORY_INSTRUCTIONS_WARN_LENGTH,
+  REQUEST_BODY_MAX_BYTES,
 } from "../../auth/limits.ts";
 import { useManagesAgent } from "../../components/agent-access.tsx";
 import { toApiCard } from "../../components/agent-card-form.tsx";
@@ -48,6 +59,41 @@ const SAVED: Record<
   superseded: "agent.save.superseded",
 };
 
+/** The save a card with only its instructions changed sends. */
+function requestBody(
+  detail: AgentDetail,
+  card: AgentCard,
+  agentsMd: string,
+  activate: boolean,
+) {
+  const { agents_md: _replaced, ...rest } = card;
+  const connection = detail.draft?.connection_id ?? releasedConnection(detail);
+  return {
+    card: toApiCard({
+      ...rest,
+      ...(agentsMd === "" ? {} : { agents_md: agentsMd }),
+    }),
+    ...(connection ? { connection_id: connection } : {}),
+    ...(activate ? {} : { activate: false }),
+  };
+}
+
+/** The version that gave `shown` its instructions: the last one to change them. */
+function changedIn(
+  detail: AgentDetail,
+  shown: AgentVersion | undefined,
+): AgentVersion | undefined {
+  if (!shown) return undefined;
+  let since: AgentVersion | undefined;
+  for (const version of [...detail.versions].sort(
+    (a, b) => a.version_no - b.version_no,
+  )) {
+    if (version.version_no > shown.version_no) break;
+    if (since?.card.agents_md !== version.card.agents_md) since = version;
+  }
+  return since;
+}
+
 interface Result {
   readonly outcome: Outcome;
   /** What the save stored but warns about. */
@@ -71,7 +117,9 @@ export function AgentInstructions({
   const queryClient = useQueryClient();
   const role = useRole();
   const manages = useManagesAgent();
-  const current = shownVersion(detail)?.card.agents_md ?? "";
+  const shown = shownVersion(detail);
+  const current = shown?.card.agents_md ?? "";
+  const changed = current === "" ? undefined : changedIn(detail, shown);
   // A save starts from the version a waiting save holds, as the card
   // editor's does, so it never drops that save's other changes.
   const draft = draftVersion(detail);
@@ -91,24 +139,13 @@ export function AgentInstructions({
       readonly activate: boolean;
     }
   >({
-    mutationFn: ({ card, agentsMd, activate }) => {
-      const { agents_md: _replaced, ...rest } = card;
-      const connection =
-        detail.draft?.connection_id ?? releasedConnection(detail);
-      return unwrap(
+    mutationFn: ({ card, agentsMd, activate }) =>
+      unwrap(
         client.PATCH("/v1/agents/{id}", {
           params: { path: { id: detail.agent.id } },
-          body: {
-            card: toApiCard({
-              ...rest,
-              ...(agentsMd === "" ? {} : { agents_md: agentsMd }),
-            }),
-            ...(connection ? { connection_id: connection } : {}),
-            ...(activate ? {} : { activate: false }),
-          },
+          body: requestBody(detail, card, agentsMd, activate),
         }),
-      ) as Promise<SaveAgentResponse>;
-    },
+      ) as Promise<SaveAgentResponse>,
     onMutate: () => setResult(null),
     onSuccess: async (updated) => {
       const {
@@ -159,7 +196,18 @@ export function AgentInstructions({
   });
 
   const bytes = text === null ? 0 : utf8.encode(text).length;
-  const over = bytes - REPOSITORY_INSTRUCTIONS_MAX_BYTES;
+  // The server takes the instructions' own size only from a workspace admin's
+  // console; anyone else's whole body fits REQUEST_BODY_MAX_BYTES, so the
+  // instructions get what the rest of it leaves. Measured as a draft save,
+  // the longest body, so neither button sends what the server refuses.
+  const max =
+    role === "admin" || text === null || !base
+      ? REPOSITORY_INSTRUCTIONS_MAX_BYTES
+      : REQUEST_BODY_MAX_BYTES -
+        (utf8.encode(JSON.stringify(requestBody(detail, base, text, false)))
+          .length -
+          bytes);
+  const over = bytes - max;
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     // A textarea never submits on Enter, so only the enabled buttons get here.
@@ -197,6 +245,40 @@ export function AgentInstructions({
       <div className={SECTION_BODY}>
         {text === null ? (
           <>
+            {changed ? (
+              <TableContainer label={t("agent.instructions.title")} framed>
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead scope="col">
+                        {t("agent.instructions.source")}
+                      </TableHead>
+                      <TableHead scope="col">
+                        {t("agent.instructions.from")}
+                      </TableHead>
+                      <TableHead scope="col">
+                        {t("agent.instructions.changed")}
+                      </TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    <TableRow>
+                      <TableCell>{t("agent.instructions.console")}</TableCell>
+                      <TableCell>{t("agent.instructions.here")}</TableCell>
+                      <TableCell>
+                        {t("agent.instructions.changedAt", {
+                          date: new Intl.DateTimeFormat(locale, {
+                            month: "short",
+                            day: "numeric",
+                          }).format(new Date(changed.created_at)),
+                          version: changed.version_no,
+                        })}
+                      </TableCell>
+                    </TableRow>
+                  </TableBody>
+                </Table>
+              </TableContainer>
+            ) : null}
             {current === "" ? (
               <Text variant="sub">{t("agent.instructions.empty")}</Text>
             ) : (
@@ -224,7 +306,7 @@ export function AgentInstructions({
               <FieldDescription>
                 {t("agent.instructions.size", {
                   bytes: number(bytes),
-                  max: number(REPOSITORY_INSTRUCTIONS_MAX_BYTES),
+                  max: number(max),
                 })}
               </FieldDescription>
               {text.length > REPOSITORY_INSTRUCTIONS_WARN_LENGTH ? (
@@ -237,7 +319,7 @@ export function AgentInstructions({
               <FieldError>
                 {over > 0
                   ? t("agent.instructions.tooBig", {
-                      max: number(REPOSITORY_INSTRUCTIONS_MAX_BYTES),
+                      max: number(max),
                       over: number(over),
                     })
                   : null}
@@ -274,12 +356,14 @@ export function AgentInstructions({
         )}
         <TakesFocus on={result}>
           {result ? (
-            <div className="flex flex-col gap-1">
+            <div className="flex flex-col gap-2">
               <OutcomeLine outcome={result.outcome} />
               {result.warnings.map((warning) => (
-                <Text key={warning} variant="sub" className="wrap-anywhere">
-                  {warning}
-                </Text>
+                <Alert key={warning} variant="amber">
+                  <AlertDescription className="wrap-anywhere">
+                    {warning}
+                  </AlertDescription>
+                </Alert>
               ))}
             </div>
           ) : null}
