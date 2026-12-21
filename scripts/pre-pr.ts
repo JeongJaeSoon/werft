@@ -1,5 +1,7 @@
 // `bun scripts/pre-pr.ts` runs the checks to make before you open a pull
-// request. It stops at the first check that fails, names it and exits with 1.
+// request. It first fetches origin/main, so that every check compares with the
+// same, current main. It stops at the first check that fails, names it and exits
+// with 1.
 //
 //   1. Tests of the changed packages (scripts/changed.ts).
 //   2. Lint.
@@ -10,8 +12,8 @@
 //   6. If the branch changes a database migration, `db:restack --check`. It
 //      fails unless the branch already contains origin/main.
 //
-// Commit your work and run `git fetch origin main` first. The full typecheck
-// and the full test suite are left to CI.
+// Commit your work first. The full typecheck and the full test suite are left to
+// CI.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
@@ -83,6 +85,9 @@ export function checkBeforePullRequest(
   };
 
   try {
+    start("fetch origin/main");
+    output(["git", "fetch", "--quiet", "origin", "main"]);
+
     start("changed tests");
     output(["bun", "scripts/changed.ts", "test"]);
 

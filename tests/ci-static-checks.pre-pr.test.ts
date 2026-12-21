@@ -1,10 +1,20 @@
-import { describe, expect, test } from "bun:test";
+import { afterAll, describe, expect, test } from "bun:test";
+import {
+  copyFileSync,
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
 import { checkBeforePullRequest, type RunCommand } from "../scripts/pre-pr.ts";
 
 const BASE = "base-commit";
 
 // Stands in for git and bun. `replies` answers the commands it names; every
-// other command succeeds and prints nothing.
+// other command succeeds and prints nothing. As with a real command, `stdout`
+// reaches the caller only when it asks to capture it.
 function check(
   replies: Record<string, { exitCode?: number; stdout?: string }>,
 ) {
@@ -15,7 +25,8 @@ function check(
     const command = argv.join(" ");
     commands.push(command);
     envs[command] = options?.env;
-    return { exitCode: 0, stdout: "", ...replies[command] };
+    const { exitCode = 0, stdout = "" } = replies[command] ?? {};
+    return { exitCode, stdout: options?.capture ? stdout : "" };
   };
   const jobs = [{ domain: "db", shards: 2, paths: [], skips: [], weights: {} }];
   const code = checkBeforePullRequest(run, jobs, (line) => lines.push(line));
@@ -38,6 +49,7 @@ describe("scripts/pre-pr.ts", () => {
 
     expect(code).toBe(0);
     expect(commands).toEqual([
+      "git fetch --quiet origin main",
       "bun scripts/changed.ts test",
       "bun run lint",
       MERGE_BASE,
@@ -51,11 +63,16 @@ describe("scripts/pre-pr.ts", () => {
       BASE_SHA: BASE,
     });
     expect(output).toContain("skipped: the branch changes no migration");
+    expect(output).toContain("no changed test file runs in an integration job");
   });
 
   test("checks the migration when the branch changes one", () => {
     const { commands } = check({
-      [DIFF]: { stdout: "packages/db/migrations/0700_new.sql\n" },
+      // A migration comes with other files, such as the schema it was made from.
+      [DIFF]: {
+        stdout:
+          "packages/db/migrations/0700_new.sql\npackages/db/src/schema.ts\n",
+      },
     });
 
     expect(commands.at(-1)).toBe(RESTACK);
@@ -72,6 +89,7 @@ describe("scripts/pre-pr.ts", () => {
 
     expect(output).toContain("db 2/2: packages/db/src/new.integration.test.ts");
     expect(output).not.toContain("old.test.ts");
+    expect(output).not.toContain("no changed test file");
   });
 
   test("stops at the first failing check and names it", () => {
@@ -82,5 +100,80 @@ describe("scripts/pre-pr.ts", () => {
     expect(code).toBe(1);
     expect(output).toContain("failed: lint");
     expect(commands.at(-1)).toBe("bun run lint");
+  });
+});
+
+// Runs the script itself, in a throwaway repository where small stand-ins take
+// the place of the scripts it calls.
+describe("scripts/pre-pr.ts as a command", () => {
+  const repo = mkdtempSync(join(tmpdir(), "pre-pr-"));
+  afterAll(() => rmSync(repo, { recursive: true, force: true }));
+
+  const write = (path: string, text: string) => {
+    mkdirSync(dirname(join(repo, path)), { recursive: true });
+    writeFileSync(join(repo, path), text);
+  };
+  const git = (...args: string[]) => {
+    const result = Bun.spawnSync(
+      ["git", "-c", "user.name=test", "-c", "user.email=test@invalid", ...args],
+      { cwd: repo },
+    );
+    if (result.exitCode !== 0) throw new Error(result.stderr.toString());
+  };
+
+  write("package.json", '{ "scripts": { "lint": "echo lint ran" } }');
+  write(".github/integration-domains.yml", "");
+  write(
+    ".github/scripts/integration-jobs.ts",
+    `export const readJobs = () => [{ domain: "db", shards: 1 }];
+if (import.meta.main) console.log("./new.test.ts");`,
+  );
+  // Fails unless it gets BASE_SHA on top of the variables it already had.
+  write(
+    ".github/scripts/baseline-ratchet.ts",
+    "process.exit(process.env.BASE_SHA && process.env.PATH ? 0 : 1);",
+  );
+  write("scripts/changed.ts", 'console.log("changed tests ran");');
+  copyFileSync(
+    join(import.meta.dir, "../scripts/pre-pr.ts"),
+    join(repo, "scripts/pre-pr.ts"),
+  );
+
+  git("init", "--quiet", "--initial-branch=main");
+  git("add", ".");
+  git("commit", "--quiet", "-m", "base");
+  // The repository is its own origin, so the fetch needs no second one.
+  git("remote", "add", "origin", repo);
+  git("switch", "--quiet", "-c", "work");
+  write("new.test.ts", "");
+  git("add", ".");
+  git("commit", "--quiet", "-m", "work");
+
+  // Started outside the root, which the script has to find by itself.
+  const runScript = () => {
+    const result = Bun.spawnSync(
+      [process.execPath, join(repo, "scripts/pre-pr.ts")],
+      { cwd: join(repo, "scripts") },
+    );
+    return { code: result.exitCode, output: result.stdout.toString() };
+  };
+
+  test("runs real commands and exits with 0", () => {
+    const { code, output } = runScript();
+
+    expect(output).toContain("changed tests ran");
+    expect(output).toContain("db: new.test.ts");
+    expect(output).toContain("all checks passed");
+    expect(code).toBe(0);
+  });
+
+  test("exits with 1 when a command fails", () => {
+    write("scripts/changed.ts", "process.exit(3);");
+
+    const { code, output } = runScript();
+
+    expect(output).toContain("failed: changed tests");
+    expect(output).toContain("exit 3");
+    expect(code).toBe(1);
   });
 });
