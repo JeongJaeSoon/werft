@@ -63,13 +63,13 @@ import { notDeleted } from "../soft-delete.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { TxSignal } from "../tx-abort.ts";
 import { webSessionExpiry } from "./login-sessions.ts";
-import { namePrimaryOwner } from "./people-locks.ts";
 import {
   adminBySignIn,
   lockLoginSettings,
   passwordOpenTo,
   revokePasswordSessions,
 } from "./login-settings.ts";
+import { namePrimaryOwner } from "./people-locks.ts";
 import { wakeRevokedWebSessions } from "./web-session-wake.ts";
 
 // Identity queries for the cookie-session path. API keys keep
