@@ -26,7 +26,7 @@ import type { ModuleMessageKey } from "../messages/index.ts";
 import { useWerft } from "../provider.tsx";
 import { useAgentOpenable } from "../sessions.ts";
 import { focusLost } from "./session-actions.tsx";
-import { SessionRename } from "./session-forks.tsx";
+import { HEAD_LINK, SessionRename, useForkParts } from "./session-forks.tsx";
 import { SlackMark } from "./slack-mark.tsx";
 import { SlackMessageLink } from "./slack-message-link.tsx";
 import { type BlockText, useBlockText } from "./text.ts";
@@ -78,7 +78,7 @@ function shareShows(
 
 /**
  * The head's one line under the title: the agent, who asked, where it was
- * started, and who sees it. Grey; it wraps on a narrow screen.
+ * started, its forks, and who sees it. Grey; it wraps on a narrow screen.
  */
 export function SessionHeadLine({
   session,
@@ -86,8 +86,13 @@ export function SessionHeadLine({
   shareFailure,
   retryShare,
   viewerUserId,
-}: ShareProps & { readonly session: SessionDetailData }) {
+  onShowForks,
+}: ShareProps & {
+  readonly session: SessionDetailData;
+  readonly onShowForks: () => void;
+}) {
   const { t } = useBlockText();
+  const forkParts = useForkParts(session, onShowForks);
   const person = session.created_by?.display_name;
   const channel = session.channel;
   const mine = startedBy(session, viewerUserId);
@@ -120,6 +125,7 @@ export function SessionHeadLine({
       ),
     });
   }
+  parts.push(...forkParts);
   if (shareShows(t, share, shareFailure, mine)) {
     parts.push({
       key: "share",
@@ -464,8 +470,7 @@ function AgentName({ session }: { readonly session: SessionDetailData }) {
     ? renderLink({
         to: "agent",
         id: agent.id,
-        className:
-          "text-(color:--werft-color-link) underline underline-offset-2",
+        className: HEAD_LINK,
         children: agent.name,
       })
     : agent.name;

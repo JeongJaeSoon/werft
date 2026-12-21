@@ -200,8 +200,8 @@ export const sessionsKo = {
     "자동 모드의 분류기를 쓸 수 없어 판정하지 못했습니다.",
   "session.pending.classifierOnce":
     "허용하면 에이전트가 이번 턴에 같은 호출을 한 번 다시 실행할 수 있습니다.",
-  "session.chat.tools": "도구 호출 {count}개",
-  "session.chat.tools.one": "도구 호출 1개",
+  "session.chat.tools": "도구 호출 {count}",
+  "session.chat.tools.one": "도구 호출 1",
   "session.chat.agent": "에이전트",
   "session.chat.egressDenied": "막은 주소: {destination} (허용 목록에 없음)",
   "session.preview": "미리보기",
@@ -243,7 +243,7 @@ export const sessionsKo = {
   "session.release.unapplied.skillsUnresolved":
     "새 설정을 적용하지 못함: 스킬을 실을 수 없음",
   "session.controls.title": "세션 조작",
-  "session.composer.placeholder": "메시지를 입력하세요",
+  "session.composer.placeholder": "이 세션에 메시지",
   "session.answer.notAnswerer":
     "이 요청을 시킨 사람, 에이전트 관리자, 워크스페이스 어드민만 답할 수 있습니다. 비공개 채널에서는 그 채널에 있는 사람만, DM에서는 시킨 사람만 답합니다.",
   "session.answer.denyReason": "거절하는 이유 (선택)",
@@ -667,8 +667,8 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
     "Auto mode's classifier was unavailable, so it gave no verdict.",
   "session.pending.classifierOnce":
     "If allowed, the agent may run the same call once more in this turn.",
-  "session.chat.tools": "{count} tool calls",
-  "session.chat.tools.one": "1 tool call",
+  "session.chat.tools": "Tool calls {count}",
+  "session.chat.tools.one": "Tool calls 1",
   "session.chat.agent": "Agent",
   "session.chat.egressDenied":
     "Blocked destination: {destination} (not on the allow list)",
@@ -711,7 +711,7 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
   "session.release.unapplied.skillsUnresolved":
     "New settings not applied: their skills cannot be loaded",
   "session.controls.title": "Session controls",
-  "session.composer.placeholder": "Type a message",
+  "session.composer.placeholder": "Message this session",
   "session.answer.notAnswerer":
     "Only the person who asked for this, the agent's admins and the workspace's admins can answer. In a private channel only those in it answer; in a DM, only the person who asked.",
   "session.answer.denyReason": "Why deny? (optional)",
@@ -1132,8 +1132,8 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
     "自動モードの分類器が使えず、判定できませんでした。",
   "session.pending.classifierOnce":
     "許可すると、エージェントはこのターンで同じ呼び出しをもう一度だけ実行できます。",
-  "session.chat.tools": "ツール呼び出し {count} 件",
-  "session.chat.tools.one": "ツール呼び出し 1 件",
+  "session.chat.tools": "ツール呼び出し {count}",
+  "session.chat.tools.one": "ツール呼び出し 1",
   "session.chat.agent": "エージェント",
   "session.chat.egressDenied":
     "ブロックした宛先: {destination}（許可リストにありません）",
@@ -1176,7 +1176,7 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
   "session.release.unapplied.skillsUnresolved":
     "新しい設定は未適用: スキルを読み込めない",
   "session.controls.title": "セッション操作",
-  "session.composer.placeholder": "メッセージを入力",
+  "session.composer.placeholder": "このセッションにメッセージ",
   "session.answer.notAnswerer":
     "このリクエストを依頼した人、エージェント管理者、ワークスペースの管理者のみ回答できます。プライベートチャンネルではそのチャンネルにいる人だけ、DM では依頼した人だけが回答します。",
   "session.answer.denyReason": "拒否する理由(任意)",
