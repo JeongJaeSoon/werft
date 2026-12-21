@@ -21,6 +21,9 @@ import {
   installationHostsUnknown,
 } from "../extensions/index.ts";
 import { egressEntryRulesOf } from "./egress-entry-rules.ts";
+
+export { egressHostsOpening } from "@werft-ai/system";
+
 import type {
   EgressDestinationChange,
   EgressDestinationNetworkCheck,
@@ -90,7 +93,7 @@ const REFUSED: Record<EgressAddressRefusal, () => SessionServiceError> = {
   host_invalid: () =>
     refused(
       "host_invalid",
-      "An allowed address is one exact name or IP address, with no wildcard, scheme, path or port (the port is its own field)",
+      "An allowed address is one exact name or IP address, or *. and a name of two labels or more (*.example.com), with no other wildcard, scheme, path or port (the port is its own field)",
     ),
   trace_collector_host: () =>
     refused(
@@ -208,6 +211,13 @@ export async function egressAddressRefusal(
   text: string,
   port: number,
 ): Promise<{ host: string } | { refused: EgressAddressRefusal }> {
+  // A wildcard names no one host to judge here: the proxy resolves and
+  // judges each name it opens, and a credential route or a package download
+  // host under it still takes its own requests first.
+  if (text.startsWith("*.")) {
+    const wildcard = egressWildcardOf(text);
+    return wildcard === null ? { refused: "host_invalid" } : { host: wildcard };
+  }
   const host = egressHostOf(text);
   if (host === null) return { refused: "host_invalid" };
   if (host === rules.collectorHost) return { refused: "trace_collector_host" };
@@ -264,6 +274,17 @@ export function egressHostOf(text: string): string | null {
   const labels = host.split(".");
   const label = /^[a-z0-9](?:[a-z0-9_-]{0,61}[a-z0-9])?$/;
   return labels.every((one) => label.test(one)) ? host : null;
+}
+
+/**
+ * `*.` and a name of two labels or more, as `egressHostOf` keeps the name;
+ * null for anything else: `*`, `*.com`, a second or inner `*`, an address.
+ */
+export function egressWildcardOf(text: string): string | null {
+  if (!text.startsWith("*.")) return null;
+  const rest = egressHostOf(text.slice(2));
+  if (rest === null || isIP(rest) !== 0 || !rest.includes(".")) return null;
+  return `*.${rest}`;
 }
 
 /**
@@ -431,6 +452,10 @@ export function createEgressDestinationService(
       }
       throw REFUSED[rule.refused]();
     }
+    // A wildcard is public: the proxy holds each name under it to public
+    // answers, request by request.
+    if (rule.host.startsWith("*."))
+      return { host: rule.host, network: "public" };
     // The name is resolved again for the network judgment, and the answer
     // may differ from the one the refusal above read (a lookup that failed or
     // answered public). Only an address literal is kept as private, so a

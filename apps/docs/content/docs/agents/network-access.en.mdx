@@ -31,11 +31,22 @@ Workspace admins manage entries in the console under **Settings > Connections & 
 
 There is no cap on the number of addresses. Adding an address leaves an `allow_egress_destination` receipt and removing one leaves `remove_egress_destination`. Leaving the port empty uses `443`, and picking no agent applies the entry to the whole workspace. Picking methods (one or more of GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS) and path patterns makes an entry that opens only those requests. When `methods` is left out, the API and the console both save the entry as read-only (`GET`, `HEAD`, `OPTIONS`). To open every method, name all seven; the console's **All methods** sends them so. An entry saved without methods before this default keeps every method. Write a private address as its IP address and press **Allow private address** in the confirmation to add it as `private`. That confirmation applies to IP addresses only. A name that resolves to a private address is refused with `resolves_to_private` whether or not it is confirmed, because the address a name points to can change after it is saved. Agent code reaches internal addresses with no credentials and no request inspection, so verify the target before allowing it.
 
+### Opening every name under a name [#wildcard]
+
+A leading `*.` opens every name under the rest. `*.docs.example.com` opens `cdn1.docs.example.com` and `a.b.docs.example.com` at any depth, and not `docs.example.com` itself; add that as its own entry. Only a leading `*.` and a name of two labels or more is accepted. `*` alone, `*.com`, `docs.*.com`, `example.*`, `cdn*.example.com` and `*.*.example.com` are refused with `400 host_invalid`.
+
+- Port, methods, paths and scope work as for any entry. The list shows "Every name under it" beside it.
+- A wildcard entry is a public entry. Its name is not resolved when it is saved; the egress proxy resolves each name per request and refuses private, metadata, loopback and link-local answers.
+- Where a wildcard entry and another entry overlap, a request passes when either allows it, and the methods are those of the entry that let it through.
+- A credential route address under a wildcard (a model endpoint, a repository Git host and so on) does not stop the save. Requests to that name still go through the credential route first.
+- The access record keeps the name actually reached, and `allowed_by` names the wildcard entry (`*.docs.example.com`) when one opened it.
+- **Allow** on a [refused address](#check-refused-addresses) still adds that one name.
+
 ### Error codes when adding an address
 
 | Status · Code | Cause |
 | --- | --- |
-| `400 host_invalid` | `host` contains a wildcard, scheme, path, port, or zone id |
+| `400 host_invalid` | `host` contains a wildcard other than a leading `*.` (`*` alone, `*.com`, `docs.*.com`, `cdn*.example.com`, `*.*.example.com`), a scheme, path, port, or zone id |
 | `400 credential_route_host` | `host:port` belongs to one of the workspace's credential routes (model endpoint, repository Git host, MCP server, etc.), or another name resolves to that host's non-public address |
 
 The public package registries, GitHub Packages and the object store are saved. Werft already opens and handles them through their own routes, so the entry shows "This address is already open and Werft handles it. This entry does nothing on its own." (the API returns `notice: "credential_route"`). Requests to them keep their route with or without the entry: the public registries through the packages route, GET and HEAD only; GitHub Packages with the workspace token and its allowlist; the object store through its credential route. No direct path without the credential opens.

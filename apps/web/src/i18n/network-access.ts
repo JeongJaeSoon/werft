@@ -11,6 +11,9 @@ export const networkAccessKo = {
   "networkAccess.scope.agent": "에이전트: {name}",
   "networkAccess.notice.credentialRoute":
     "이 주소는 이미 열려 있고 Werft가 처리합니다. 이 줄은 따로 하는 일이 없습니다.",
+  "networkAccess.wildcard": "하위 이름 전부",
+  "networkAccess.otherPaths":
+    "이 표는 WebFetch와 세션 안 프로그램(curl 등)이 여는 주소입니다. 목록 밖 공개 주소를 읽기 전용으로 열려면 공개 웹 읽기를 켭니다. 웹 검색은 이 표와 상관없이 따로 켜고 끕니다.",
   "networkAccess.private": "사설 주소",
   "networkAccess.createdBy": "더한 사람 {name} · {at}",
   "networkAccess.createdByUnknown": "알 수 없음",
@@ -27,7 +30,8 @@ export const networkAccessKo = {
   "networkAccess.form.body":
     "정확한 이름이나 IP 주소 하나와 포트를 적습니다. 와일드카드, scheme, 경로는 받지 않습니다.",
   "networkAccess.form.host": "주소",
-  "networkAccess.form.hostHint": "예: api.example.com",
+  "networkAccess.form.hostHint":
+    "예: api.example.com. *.docs.example.com은 docs.example.com 아래의 모든 이름을 엽니다(docs.example.com 자신은 아님).",
   "networkAccess.form.port": "포트",
   "networkAccess.form.portHint": "비우면 443입니다.",
   "networkAccess.form.scope": "적용 범위",
@@ -74,7 +78,7 @@ export const networkAccessKo = {
     "이 주소는 사설 네트워크 주소입니다. 허용하면 이 에이전트가 내부 망에 있는 이 주소에 접속할 수 있습니다.",
   "networkAccess.private.confirm": "사설 주소 허용",
   "networkAccess.error.host_invalid":
-    "주소는 정확한 이름이나 IP 주소 하나입니다. 와일드카드, scheme, 경로, 포트는 넣지 않습니다(포트는 따로 적습니다).",
+    "주소는 정확한 이름이나 IP 주소 하나, 또는 맨 왼쪽 *.과 이름 둘 이상(*.example.com)입니다. 다른 와일드카드, scheme, 경로, 포트는 넣지 않습니다(포트는 따로 적습니다).",
   "networkAccess.error.credential_route_host":
     "이 주소와 포트로는 자격 증명이 실려 갑니다(모델 연결, 저장소의 Git 호스트, object store, MCP 서버, 패키지 레지스트리). 에이전트는 그 길로만 닿으므로 허용 주소에 넣을 수 없습니다.",
   "networkAccess.error.packages_redirect_host":
@@ -224,6 +228,9 @@ export const networkAccessEn: Record<keyof typeof networkAccessKo, string> = {
   "networkAccess.scope.agent": "Agent: {name}",
   "networkAccess.notice.credentialRoute":
     "This address is already open and Werft handles it. This entry does nothing on its own.",
+  "networkAccess.wildcard": "Every name under it",
+  "networkAccess.otherPaths":
+    "This table is the addresses WebFetch and programs in a session (curl and the like) open. To open public addresses outside the list read-only, turn on public web reading. Web search is turned on and off on its own, apart from this table.",
   "networkAccess.private": "Private address",
   "networkAccess.createdBy": "Added by {name} · {at}",
   "networkAccess.createdByUnknown": "Unknown",
@@ -240,7 +247,8 @@ export const networkAccessEn: Record<keyof typeof networkAccessKo, string> = {
   "networkAccess.form.body":
     "Enter one exact name or IP address and a port. Wildcards, schemes and paths are not accepted.",
   "networkAccess.form.host": "Address",
-  "networkAccess.form.hostHint": "For example: api.example.com",
+  "networkAccess.form.hostHint":
+    "For example: api.example.com. *.docs.example.com opens every name under docs.example.com (not docs.example.com itself).",
   "networkAccess.form.port": "Port",
   "networkAccess.form.portHint": "Left empty, it is 443.",
   "networkAccess.form.scope": "Applies to",
@@ -287,7 +295,7 @@ export const networkAccessEn: Record<keyof typeof networkAccessKo, string> = {
     "This is a private network address. If you allow it, this agent can connect to this address on your internal network.",
   "networkAccess.private.confirm": "Allow private address",
   "networkAccess.error.host_invalid":
-    "An address is one exact name or IP address, with no wildcard, scheme, path or port (the port has its own field).",
+    "An address is one exact name or IP address, or a leading *. and a name of two labels or more (*.example.com), with no other wildcard, scheme, path or port (the port has its own field).",
   "networkAccess.error.credential_route_host":
     "A credential is carried to this address and port (a model connection, a repository's Git host, the object store, an MCP server or a package registry). Agents reach it only that way, so it cannot be an allowed address.",
   "networkAccess.error.packages_redirect_host":
@@ -437,6 +445,9 @@ export const networkAccessJa: Record<keyof typeof networkAccessKo, string> = {
   "networkAccess.scope.agent": "エージェント: {name}",
   "networkAccess.notice.credentialRoute":
     "このアドレスはすでに開いていて、Werft が処理します。この行は単独では何もしません。",
+  "networkAccess.wildcard": "下のすべての名前",
+  "networkAccess.otherPaths":
+    "この表は、WebFetch とセッション内のプログラム（curl など）が開くアドレスです。リスト外の公開アドレスを読み取り専用で開くには、公開 Web の読み取りをオンにします。Web 検索はこの表とは関係なく、別にオン・オフします。",
   "networkAccess.private": "プライベートアドレス",
   "networkAccess.createdBy": "追加した人 {name} · {at}",
   "networkAccess.createdByUnknown": "不明",
@@ -453,7 +464,8 @@ export const networkAccessJa: Record<keyof typeof networkAccessKo, string> = {
   "networkAccess.form.body":
     "正確な名前か IP アドレス1つとポートを入力します。ワイルドカード、scheme、パスは受け付けません。",
   "networkAccess.form.host": "アドレス",
-  "networkAccess.form.hostHint": "例: api.example.com",
+  "networkAccess.form.hostHint":
+    "例: api.example.com。*.docs.example.com は docs.example.com の下のすべての名前を開きます（docs.example.com 自体は含みません）。",
   "networkAccess.form.port": "ポート",
   "networkAccess.form.portHint": "空欄なら443です。",
   "networkAccess.form.scope": "適用範囲",
@@ -500,7 +512,7 @@ export const networkAccessJa: Record<keyof typeof networkAccessKo, string> = {
     "このアドレスはプライベートネットワークのアドレスです。許可すると、このエージェントは内部ネットワーク上のこのアドレスに接続できます。",
   "networkAccess.private.confirm": "プライベートアドレスを許可",
   "networkAccess.error.host_invalid":
-    "アドレスは正確な名前か IP アドレス1つです。ワイルドカード、scheme、パス、ポートは入れません(ポートは別の欄に入力します)。",
+    "アドレスは正確な名前か IP アドレス1つ、または先頭の *. と2つ以上のラベルの名前(*.example.com)です。ほかのワイルドカード、scheme、パス、ポートは入れません(ポートは別の欄に入力します)。",
   "networkAccess.error.credential_route_host":
     "このアドレスとポートには認証情報が付いて送られます(モデル接続、リポジトリの Git ホスト、object store、MCP サーバー、パッケージレジストリ)。エージェントはその経路でだけ届くため、許可するアドレスにはできません。",
   "networkAccess.error.packages_redirect_host":

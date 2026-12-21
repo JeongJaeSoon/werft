@@ -58,7 +58,10 @@ export const egressDestinationSchema = z
     id: z.uuid(),
     /** Null: the whole workspace. Otherwise only this agent. */
     agent_id: z.uuid().nullable(),
-    /** Lower case ASCII, an international name as punycode; an IPv6 address without brackets. */
+    /**
+     * Lower case ASCII, an international name as punycode; an IPv6 address
+     * without brackets. `*.` first: every name under the rest, not the rest.
+     */
     host: z.string(),
     port: portSchema,
     /** `private` only once an owner or admin acknowledged it. */
@@ -105,7 +108,11 @@ export const egressDestinationParamsSchema = z
 
 export const createEgressDestinationRequestSchema = z
   .object({
-    /** A name or an address, exactly; no wildcard, scheme, path or port. */
+    /**
+     * A name or an address, exactly, or `*.` and a name of two labels or more
+     * (`*.example.com`): every name under it, at any depth, and not the name
+     * itself. No other wildcard, no scheme, path or port.
+     */
     host: z.string().min(1).max(HOST_TEXT_MAX).refine(isStorableIdentifier, {
       message: "must hold no control character or lone surrogate",
     }),

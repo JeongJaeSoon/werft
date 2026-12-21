@@ -669,10 +669,16 @@ describe("what is never an allowed address", () => {
     expect(await rowCount()).toBe(0);
   });
 
-  test("a wildcard, a port in the host, a scheme, a path or a zone id", async () => {
+  test("[보안] a wildcard other than a leading *. over two labels, a port in the host, a scheme, a path or a zone id", async () => {
     for (const host of [
-      "*.example.com",
       "*",
+      "*.com",
+      "docs.*.com",
+      "example.*",
+      "cdn*.example.com",
+      "*.*.example.com",
+      "*.10.0.0.1",
+      "*.example.com:443",
       "api.example.com:443",
       "https://api.example.com",
       "api.example.com/v1",
@@ -686,6 +692,56 @@ describe("what is never an allowed address", () => {
         { code: "BAD_REQUEST", reason: "host_invalid" },
       ]);
     }
+  });
+
+  test("[보안] a leading *. over two labels is saved as public, unresolved, over the API and the console route, even over a credential host", async () => {
+    const web = fakeWebSessions(ws.a);
+    const app = createApiApp({
+      identity: web.identity,
+      keyStore: web.keyStore,
+      registerRoutes: egressDestinationRoutes({
+        db,
+        authorization: deps.authorization,
+        network: deps.network,
+        objectStoreUrl: null,
+        redirectHosts: deps.redirectHosts,
+      }),
+    });
+    const post = (host: string) =>
+      app.request("/v1/workspace/egress-destinations", {
+        method: "POST",
+        headers: {
+          Cookie: web.cookieFor("admin", { userId: people.admin }),
+          [CSRF_HEADER_NAME]: CSRF_HEADER_VALUE,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ host }),
+      });
+    const saved = await post("*.Docs.Example.com.");
+    expect(saved.status).toBe(201);
+    expect(await saved.json()).toMatchObject({
+      host: "*.docs.example.com",
+      port: 443,
+      network: "public",
+      methods: ["GET", "HEAD", "OPTIONS"],
+    });
+    for (const host of ["*", "*.com", "docs.*.com", "cdn*.example.com"]) {
+      const response = await post(host);
+      expect([
+        host,
+        response.status,
+        (await errorOf(response)).details,
+      ]).toEqual([host, 400, { reason_code: "host_invalid" }]);
+    }
+    // llm.example.com is a model connection's: the wildcard still saves, and
+    // the credential route keeps taking that name's requests.
+    const over = await service.add(admin(), { host: "*.example.com" });
+    expect(over.destination.host).toBe("*.example.com");
+    expect(over.destination.notice).toBeUndefined();
+    // An agent's admin asks; only a workspace admin adds.
+    expect(
+      await refusal(service.add(member(), { host: "*.example.org" })),
+    ).toMatchObject({ code: "FORBIDDEN" });
   });
 
   test("an IPv6 spelling isIP takes and the URL parser refuses is a 400 host_invalid, not a 500", async () => {

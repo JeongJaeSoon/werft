@@ -193,6 +193,7 @@ function NetworkAccess() {
         </TabsContent>
         <TabsContent value="allowed">
           <div className="flex flex-col gap-[var(--werft-space-block)]">
+            <Text variant="sub">{t("networkAccess.otherPaths")}</Text>
             <OutcomeLine outcome={outcome} live />
             {destinations.isPending ? (
               <Skeleton width="60%" label={t("status.loading.title")} />
@@ -309,6 +310,9 @@ function DestinationRow({
           </Badge>
           {destination.network === "private" ? (
             <Badge variant="amber">{t("networkAccess.private")}</Badge>
+          ) : null}
+          {destination.host.startsWith("*.") ? (
+            <Badge>{t("networkAccess.wildcard")}</Badge>
           ) : null}
         </div>
         <Text as="span" variant="meta">
