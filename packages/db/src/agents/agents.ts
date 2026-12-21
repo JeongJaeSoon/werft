@@ -85,7 +85,7 @@ import {
 import { insertPrincipalReceipt } from "../sessions/index.ts";
 import { notDeleted } from "../soft-delete.ts";
 import { destroyAgentSlackAppSecrets } from "../surface/index.ts";
-import { agentSummaries } from "./agent-summaries.ts";
+import { agentSummaries, slackInstalledNow } from "./agent-summaries.ts";
 import { earlierInSecond, releaseLabel } from "./release-labels.ts";
 
 type AgentRow = typeof agents.$inferSelect;
@@ -691,6 +691,7 @@ export function createPostgresAgentStore(db: Database): AgentStore {
           draft: sql<number>`(count(*) filter (where ${agents.status} <> 'archived' and ${agents.activeReleaseId} is null))::int`,
           inactive: sql<number>`(count(*) filter (where ${agents.status} = 'archived' or (${agents.status} <> 'active' and ${agents.activeReleaseId} is not null)))::int`,
           ownerless: sql<number>`(count(*) filter (where ${ownerlessNow(db)}))::int`,
+          slackInstalled: sql<number>`(count(*) filter (where ${agents.status} <> 'archived' and ${slackInstalledNow(db, workspaceId, agents.id)}))::int`,
         })
         .from(agents)
         .where(
@@ -707,6 +708,7 @@ export function createPostgresAgentStore(db: Database): AgentStore {
         draft: row?.draft ?? 0,
         inactive: row?.inactive ?? 0,
         ownerless: row?.ownerless ?? 0,
+        slack_installed: row?.slackInstalled ?? 0,
       };
     },
 

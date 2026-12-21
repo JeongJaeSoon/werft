@@ -170,6 +170,7 @@ function agentCountsFrom(
         active_release_id: string | null;
         managing_team_id?: string | null;
         ownerless?: boolean;
+        summary?: { channels?: readonly string[] };
       }[];
     };
     const mine = administered
@@ -193,6 +194,11 @@ function agentCountsFrom(
             (a.status !== "active" && a.active_release_id !== null),
         ).length,
         ownerless: items.filter((a) => a.ownerless === true).length,
+        slack_installed: items.filter(
+          (a) =>
+            a.status !== "archived" &&
+            (a.summary?.channels?.includes("slack") ?? false),
+        ).length,
       },
     });
   };

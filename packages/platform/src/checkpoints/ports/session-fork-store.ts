@@ -28,11 +28,8 @@ export type SessionForkFailure =
   | "store_unsupported"
   | SessionForkOpenRefusal;
 
-/**
- * Why an open ended a copied fork. `extensions_changed` is kept apart so that
- * opening the fork again says why, where any other refusal is not there.
- */
-export type SessionForkOpenRefusal = "open_refused" | "extensions_changed";
+/** Why an open ended a copied fork. */
+export type SessionForkOpenRefusal = "open_refused";
 
 /**
  * What the new session's first checkpoint row records, settled when the copy

@@ -1,5 +1,9 @@
 {
+<<<<<<<< HEAD:packages/db/migrations/meta/0659_snapshot.json
   "id": "940e185d-21e3-41d0-a2d2-e6c882ecb7bc",
+========
+  "id": "20c8564d-98c9-4eaf-8b86-aab6171e54b7",
+>>>>>>>> origin/main:packages/db/migrations/meta/0660_snapshot.json
   "prevId": "aa579823-9b64-4d20-a189-3f86c9d772a9",
   "version": "7",
   "dialect": "postgresql",
@@ -16499,6 +16503,13 @@
           "primaryKey": false,
           "notNull": true,
           "default": 0
+        },
+        "maker_checked": {
+          "name": "maker_checked",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
         },
         "created_at": {
           "name": "created_at",
