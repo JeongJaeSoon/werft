@@ -1145,6 +1145,9 @@ export function createPostgresPendingRequests(
         ) {
           return { outcome: "source_deleted" };
         }
+        if (session.takeoverRequiredAt !== null) {
+          return { outcome: "awaiting_takeover" };
+        }
         // A preview goes on only for a person who still manages its agent,
         // whoever started it.
         if (
