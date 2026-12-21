@@ -92,17 +92,17 @@ PR은 바뀐 경로가 닿는 시험 파일이 하나라도 든 domain만 돌린
 
 | domain | job 수 | 서비스 |
 | --- | --- | --- |
-| `db` | 6 | postgres |
-| `sessions` | 5 | postgres |
-| `api` | 3 | postgres, localstack |
+| `db` | 7 | postgres |
+| `sessions` | 6 | postgres |
+| `api` | 4 | postgres, localstack |
 | `surface` | 4 | postgres |
-| `storage` | 1 | localstack |
+| `storage` | 2 | localstack |
 | `docker` | 1 | postgres, docker |
 | `egress` | 1 | docker |
-| `worker` | 3 | 없음 |
+| `worker` | 4 | 없음 |
 | `policy` | 2 | 없음 |
 
-**shard 다시 나누기.** 한 shard의 시험 단계(`Tests of this domain`)가 6분(목표 5분)을 넘으면 `bun .github/scripts/shard-weights.ts`를 돌린다. 최근 main push run(run id를 인자로 줄 수도 있다)의 `junit-<domain>-<shard>-<attempt>` artifact를 받아 파일별 중앙값 시간을 구하고, domain마다 가장 느린 shard가 `--target`초(기본 300) 안에 드는 가장 적은 shard 수와 `weights`를 YAML로 낸다. 그 조각을 `.github/integration-domains.yml`에 옮기고 `bun .github/scripts/integration-jobs.ts check`로 모든 파일이 한 job에 속하는지 본다. `integration-jobs.ts`는 파일을 큰 것부터 가장 가벼운 shard에 주므로(LPT) 가중치에 없는 파일은 1초로 센다. 한 파일이 shard 하나보다 길면 shard를 늘려도 줄지 않으니 그 파일을 먼저 쪼갠다. shard를 늘리면 job-분이 조금 늘고 동시 job 수가 는다. `integration (<domain> i/N)`은 필수 check가 아니고 `integration`이 matrix 전체를 읽으므로 이름이 바뀌어도 ruleset은 그대로다. `ci-reuse.sh`는 shard 수를 고정으로 두지 않고 병합 tree의 matrix 이름을 PR run의 job 이름과 맞댄다. shard 수가 바뀐 뒤에 base를 갱신하지 않은 PR run은 이름이 달라 재사용되지 않고 main push가 직접 돈다.
+**shard 다시 나누기.** 한 shard의 시험 단계(`Tests of this domain`)가 6분을 넘으면 `bun .github/scripts/shard-weights.ts --target 240`을 돌린다. 같은 job이 run마다 80~100초 흔들리므로 추정 목표를 4분으로 둔다. 최근 main push run(run id를 인자로 줄 수도 있다)의 `junit-<domain>-<shard>-<attempt>` artifact를 받아 파일별 중앙값 시간을 구하고, domain마다 가장 느린 shard가 `--target`초(기본 300) 안에 드는 가장 적은 shard 수와 `weights`를 YAML로 낸다. 그 조각을 `.github/integration-domains.yml`에 옮기고 `bun .github/scripts/integration-jobs.ts check`로 모든 파일이 한 job에 속하는지 본다. `integration-jobs.ts`는 파일을 큰 것부터 가장 가벼운 shard에 주므로(LPT) 가중치에 없는 파일은 1초로 센다. 한 파일이 shard 하나보다 길면 shard를 늘려도 줄지 않으니 그 파일을 먼저 쪼갠다. shard를 늘리면 job-분이 조금 늘고 동시 job 수가 는다. `integration (<domain> i/N)`은 필수 check가 아니고 `integration`이 matrix 전체를 읽으므로 이름이 바뀌어도 ruleset은 그대로다. `ci-reuse.sh`는 shard 수를 고정으로 두지 않고 병합 tree의 matrix 이름을 PR run의 job 이름과 맞댄다. shard 수가 바뀐 뒤에 base를 갱신하지 않은 PR run은 이름이 달라 재사용되지 않고 main push가 직접 돈다.
 
 ## 필수가 아닌 gate
 
