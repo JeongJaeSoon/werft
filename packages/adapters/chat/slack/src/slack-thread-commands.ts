@@ -265,7 +265,7 @@ export async function runThreadCommand(
     threadTs: string;
     dm: boolean;
     /** The thread's work: its link and session; null for none. */
-    work: { linkId: string; sessionId: string } | null;
+    route: { link: { id: string } | null; sessionId: string | null };
     /** The inbox row's ids, for the log. */
     ids: Record<string, unknown>;
   },
@@ -321,9 +321,15 @@ export async function runThreadCommand(
     case "unknown":
       lines = [{ message: ANSWER(name, place.rollout === "on") }];
       break;
-    case "status":
-      lines = await statusOf(deps, post);
+    case "status": {
+      const { link, sessionId } = post.route;
+      const work =
+        link === null || sessionId === null
+          ? null
+          : { linkId: link.id, sessionId };
+      lines = await statusOf(deps, { ...post, work });
       break;
+    }
   }
   const [notice, ...more] = lines;
   if (notice !== undefined) {

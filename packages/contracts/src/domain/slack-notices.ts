@@ -139,7 +139,7 @@ const SLACK_NOTICE_MESSAGES_KO = {
   commandUnknown:
     "모르는 명령이에요. `!help`로 쓸 수 있는 명령을 볼 수 있어요.",
   // `!status`: its writer alone reads it, one line after another.
-  statusRunning: "작업 중이에요. 이번 턴 {count}분째예요.",
+  statusRunning: "일하는 중이에요. 이번 턴 {count}분째예요.",
   statusStarting: "곧 시작해요.",
   statusQueued: "기다리는 글 {count}개.",
   // The platform's own run again of a cut-off turn: the request's `{count}`th run.
@@ -493,7 +493,7 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "使えるコマンドです。私をメンションして、コマンドだけを書いてください。\n• `!help` 使えるコマンドを見る（自分にだけ表示されます）\n• `!status` 今何をしているかを見る（自分にだけ表示されます）\n• 途切れた作業を続ける: ターンが途切れた作業スレッドで、私をメンションだけする\n• 止める: 作業を依頼した人が、作業スレッドに `止めて`、`やめて`、`stop` のどれかだけを書く",
     commandUnknown:
       "知らないコマンドです。`!help`で使えるコマンドを見られます。",
-    statusRunning: "作業中です。このターンは{count}分目です。",
+    statusRunning: "実行中です。このターンは{count}分目です。",
     statusStarting: "まもなく始めます。",
     statusQueued: "待っているメッセージ{count}件。",
     statusRetrying: "もう一度試しています（{count}回目）。",
