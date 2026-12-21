@@ -2917,11 +2917,8 @@ async function inFixture<T>(
 
 const manifestOf = (name: string) => JSON.stringify({ name });
 
-/** Where masking rules may be written: the one file and the proxy's copy of it. */
-const maskingRuleFiles = new Set([
-  "packages/system/src/redaction.ts",
-  "apps/egress-proxy/src/redaction.ts",
-]);
+/** The one file masking rules may be written in. */
+const maskingRuleFiles = new Set(["packages/system/src/redaction.ts"]);
 // A regular expression that names a credential shape is a masking rule.
 const credentialShape =
   /gh\[pousr\]|github_pat|xox|xapp|AKIA|PRIVATE KEY|eyJ|(?:\\b|[^A-Za-z])sk-|\[a-z\]\{2,4\}_/;
@@ -5096,15 +5093,9 @@ describe("architecture", () => {
     expect(
       await inFixture(
         {
-          "package.json": JSON.stringify({
-            workspaces: ["apps/*", "packages/*"],
-          }),
+          "package.json": JSON.stringify({ workspaces: ["packages/*"] }),
           "packages/system/package.json": manifestOf("@werft-ai/system"),
           "packages/system/src/redaction.ts": leak,
-          "apps/egress-proxy/package.json": manifestOf(
-            "@werft-ai/egress-proxy",
-          ),
-          "apps/egress-proxy/src/redaction.ts": leak,
           "packages/platform/package.json": manifestOf("@werft-ai/platform"),
           "packages/platform/src/leak.ts": leak,
           "packages/platform/src/leak.test.ts": leak,

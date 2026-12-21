@@ -6,7 +6,6 @@ import {
   scopesForRole,
   type TaskProposalId,
 } from "@werft-ai/contracts";
-import { testCaller } from "@werft-ai/testkit/callers";
 import type {
   OpenTaskProposal,
   TaskProposalStore,
@@ -32,6 +31,21 @@ const person = (id: string): Caller =>
     },
     { kind: "web" },
     crypto.randomUUID(),
+  );
+
+/** A stored API key acts with its creator's user id. */
+const keyMadeBy = (creatorId: string): Caller =>
+  callerFor(
+    {
+      kind: "api_key",
+      id: crypto.randomUUID(),
+      owner_id: WORKSPACE,
+      workspace_id: WORKSPACE,
+      scopes: [...scopesForRole("admin")],
+    },
+    { kind: "api" },
+    crypto.randomUUID(),
+    { creatorId },
   );
 
 /** Allows conversation.view of SEEN alone, keeping what it was asked. */
@@ -95,12 +109,20 @@ function row(
   };
 }
 
-function store(items: OpenTaskProposal[], nextCursor: string | null = null) {
+function store(
+  items: OpenTaskProposal[],
+  nextCursor: string | null = null,
+  skippable = true,
+) {
   const asked: unknown[] = [];
-  const proposals: Pick<TaskProposalStore, "openPage"> = {
+  const proposals: Pick<TaskProposalStore, "openPage" | "skip"> = {
     async openPage(input) {
       asked.push(input);
       return { items, nextCursor };
+    },
+    async skip(input) {
+      asked.push(input);
+      return skippable;
     },
   };
   return { proposals, asked };
@@ -207,17 +229,15 @@ describe("open task proposals, as the list shows them", () => {
     ]);
   });
 
-  test("a key is refused before anything is read", async () => {
+  test("a key is refused before anything is read, whoever made it", async () => {
     const { authorization, asked } = policy();
     const { proposals, asked: read } = store([row(SEEN)]);
     const service = createTaskProposalListService({ authorization, proposals });
 
-    const refused = await service
-      .list(testCaller(WORKSPACE) as Caller, { limit: 10 })
-      .then(
-        () => null,
-        (error: unknown) => error,
-      );
+    const refused = await service.list(keyMadeBy(MEMBER), { limit: 10 }).then(
+      () => null,
+      (error: unknown) => error,
+    );
     expect(refused).toBeInstanceOf(SessionServiceError);
     expect(refused).toMatchObject({
       code: "FORBIDDEN",
@@ -225,5 +245,54 @@ describe("open task proposals, as the list shows them", () => {
     });
     expect(read).toEqual([]);
     expect(asked).toEqual([]);
+  });
+});
+
+describe("skipping an open task proposal", () => {
+  test("asks the store for the caller's own skip in their workspace, judging nothing", async () => {
+    const { authorization, asked } = policy();
+    const { proposals, asked: written } = store([]);
+    const service = createTaskProposalListService({ authorization, proposals });
+    const proposalId = crypto.randomUUID() as TaskProposalId;
+
+    await service.skip(person(MEMBER), proposalId);
+
+    expect(written).toEqual([
+      { workspaceId: WORKSPACE, userId: MEMBER, proposalId },
+    ]);
+    expect(asked).toEqual([]);
+  });
+
+  test("one the store does not find for the caller answers NOT_FOUND", async () => {
+    const { authorization } = policy();
+    const { proposals } = store([], null, false);
+    const service = createTaskProposalListService({ authorization, proposals });
+
+    const refused = await service
+      .skip(person(MEMBER), crypto.randomUUID() as TaskProposalId)
+      .then(
+        () => null,
+        (error: unknown) => error,
+      );
+    expect(refused).toBeInstanceOf(SessionServiceError);
+    expect(refused).toMatchObject({ code: "NOT_FOUND" });
+  });
+
+  test("a key is refused before anything is written, whoever made it", async () => {
+    const { authorization } = policy();
+    const { proposals, asked: written } = store([]);
+    const service = createTaskProposalListService({ authorization, proposals });
+
+    const refused = await service
+      .skip(keyMadeBy(MEMBER), crypto.randomUUID() as TaskProposalId)
+      .then(
+        () => null,
+        (error: unknown) => error,
+      );
+    expect(refused).toMatchObject({
+      code: "FORBIDDEN",
+      details: { reason_code: "role" },
+    });
+    expect(written).toEqual([]);
   });
 });

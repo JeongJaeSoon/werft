@@ -133,7 +133,10 @@ export function createPostgresRoutinePausedLines(
         text: routineNoticeText(locale, {
           kind: "paused_itself",
           name: routine.name,
-          cause: cause ?? "missed",
+          cause:
+            cause === "maker_unseen" && routine.state === "ended"
+              ? "once_maker_unseen"
+              : (cause ?? "missed"),
           count: routine.consecutiveMisses,
           mentionUserIds,
         }),
@@ -184,6 +187,61 @@ export function createPostgresRoutineRunDownLines(
       dedupeKey: routineRunDownKey(run.id),
     });
   };
+}
+
+export type RoutineRunLine = {
+  workspaceId: string;
+  /** The agent's Slack app as Werft keeps it. */
+  slackAppId: string;
+  channelId: string;
+  ts: string;
+  body: { text: string; locale?: UserLocale };
+};
+
+/** A run's first line as it went up; null for one Slack never confirmed. */
+export async function routineRunLine(
+  db: Database,
+  runId: string,
+): Promise<RoutineRunLine | null> {
+  const [row] = rowsOf<{
+    workspace_id: string;
+    slack_app_id: string;
+    channel_id: string;
+    slack_ts: string;
+    body: RoutineRunLine["body"];
+  }>(
+    await db.execute(sql`
+      SELECT workspace_id, slack_app_id, channel_id, slack_ts, body
+      FROM slack_outbox
+      WHERE dedupe_key = ${routineRunNoticeKey(runId)}
+        AND slack_ts IS NOT NULL`),
+  );
+  return row === undefined
+    ? null
+    : {
+        workspaceId: row.workspace_id,
+        slackAppId: row.slack_app_id,
+        channelId: row.channel_id,
+        ts: row.slack_ts,
+        body: row.body,
+      };
+}
+
+/** Whether `ts` is the first line of a run of the routine that is over. */
+export async function routineRunOverAt(
+  db: Database,
+  routineId: string,
+  ts: string,
+): Promise<boolean> {
+  const rows = rowsOf(
+    await db.execute(sql`
+      SELECT 1 FROM routine_runs r
+      JOIN slack_outbox o
+        ON o.dedupe_key = ${routineRunNoticeKey("")}::text || r.id
+      WHERE r.routine_id = ${routineId}::uuid AND r.state <> 'open'
+        AND o.slack_ts = ${ts}`),
+  );
+  return rows.length > 0;
 }
 
 /**

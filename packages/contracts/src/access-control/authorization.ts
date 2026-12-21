@@ -615,6 +615,15 @@ export function ownerScopeOf(principal: Principal): string {
     : principal.owner_id;
 }
 
+/** The kinds of reason an audit read is made for. */
+export const AUDIT_READ_CATEGORY_VALUES = [
+  "security_incident",
+  "legal_request",
+  "subject_request",
+  "incident_support",
+  "other",
+] as const;
+
 export const AUTHORIZATION_OUTCOME_VALUES = [
   "allow",
   "deny",
@@ -792,6 +801,9 @@ export const authorizationSubjectSchema = z
       .optional(),
     surface: authorizationSurfaceSchema,
     justification: z.string().min(1).max(1000).optional(),
+    /** An audit read's kind of reason and its record kept outside Werft. */
+    justification_category: z.enum(AUDIT_READ_CATEGORY_VALUES).optional(),
+    justification_reference: z.string().min(1).max(200).optional(),
   })
   .strict();
 

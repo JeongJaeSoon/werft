@@ -146,7 +146,10 @@ export const routineSchema = z
     kind: z.enum(ROUTINE_KIND_VALUES).default("task"),
     /** Null for a `task` routine, and for a caller `instructions` is null for. */
     sources: z.array(lookAroundSourceSchema).nullable().default(null),
-    state: z.enum(["on", "paused"]),
+    state: z.enum(["on", "paused", "ended"]).meta({
+      description:
+        "`ended`: a one-time routine whose one run is over, whether it ran, failed or was skipped. It is not counted as on and cannot be turned on again (`no_run_left`); it stays listed until deleted.",
+    }),
     paused_reason: z.enum(["person", "misses"]).nullable(),
     next_run_at: timestampSchema.nullable(),
     consecutive_misses: z.int().min(0),

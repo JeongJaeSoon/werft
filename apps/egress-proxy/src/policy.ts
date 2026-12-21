@@ -13,7 +13,7 @@ import {
   type AddressClass,
   classifyAddress,
   isMetadataName,
-} from "./ip-address.ts";
+} from "@werft-ai/system/ip-address";
 import { messageOf } from "./message-of.ts";
 
 export { type AddressClass, classifyAddress };

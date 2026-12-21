@@ -1,5 +1,6 @@
 import {
   type AuditReadResponse,
+  type AuthorizationSubject,
   type CountSessionsQuery,
   type CountSessionsResponse,
   type ListSessionsQuery,
@@ -303,18 +304,24 @@ export function sessionReads(
     async auditRead(
       actor: Caller,
       sessionId: string,
-      input: { justification: string } & ListTurnsQuery,
+      input: Pick<
+        AuthorizationSubject,
+        "justification" | "justification_category" | "justification_reference"
+      > &
+        ListTurnsQuery,
     ): Promise<AuditReadResponse> {
-      const { justification, ...query } = input;
+      const { cursor, limit, ...reason } = input;
       await requirePermitted(
         authorization,
-        actor,
+        { ...actor, subject: { ...actor.subject, ...reason } },
         "session.audit_read",
         { kind: "session", id: sessionId },
-        justification,
       );
       const session = await detailOf(actor, sessionId);
-      const turns = await reader.listTurns(actor.ownerId, sessionId, query);
+      const turns = await reader.listTurns(actor.ownerId, sessionId, {
+        cursor,
+        limit,
+      });
       if (!turns) {
         throw NOT_FOUND();
       }

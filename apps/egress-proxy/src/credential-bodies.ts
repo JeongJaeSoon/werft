@@ -1,3 +1,4 @@
+import type { UpstreamBody } from "@werft-ai/system/upstream-http";
 import {
   MAX_OBJECT_BODY_BYTES,
   MAX_REQUEST_BODY_BYTES,
@@ -6,7 +7,6 @@ import type { EgressGrant } from "./credential-grant.ts";
 import { MAX_LFS_BATCH_ANSWER_BYTES } from "./credential-route.ts";
 import type { EgressPurpose } from "./purposes.ts";
 import { arrivingWithin, BodyStalledError } from "./request-bodies.ts";
-import type { UpstreamBody } from "./upstream-http.ts";
 
 /** `work`, or the signal's reason if it fires first: a hung lookup too. */
 export function untilEnded<T>(
