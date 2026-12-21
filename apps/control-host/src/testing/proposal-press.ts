@@ -73,6 +73,7 @@ const allow = {
   outcome: "allow",
   reason_code: "role",
   effective_scopes: [],
+  policy_version: "test",
 } as unknown as AuthorizationDecision;
 
 /**
