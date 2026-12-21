@@ -3,6 +3,7 @@ import {
   type AuthorizationAction,
   type AuthorizationRequest,
   type AuthorizationResource,
+  actionAppliesTo,
   authorizationDecisionSchema,
   type Principal,
   SESSION_SCOPE_VALUES,
@@ -11,6 +12,7 @@ import {
   WORKSPACE_ROLE_VALUES,
   type WorkspaceRole,
 } from "@werft-ai/contracts";
+import { permissionMatrix } from "./permission-policy.ts";
 import {
   type AgentAuthority,
   type Caller,
@@ -342,6 +344,27 @@ const TABLE: [
 ];
 
 describe("design 4.1 role table", () => {
+  test("the published role matrix agrees with actual decisions on matching targets", async () => {
+    for (const { action, check, roles, agent_admin } of permissionMatrix) {
+      if (check !== "role" || action === "session.audit_read") continue;
+      const resource = actionAppliesTo(action, "agent")
+        ? onAgentA
+        : onWorkspace;
+      for (const column of COLUMNS) {
+        const expected =
+          column === "agent_admin"
+            ? agent_admin || roles.includes("member")
+            : (column === "member" || column === "admin") &&
+              roles.includes(column);
+        expect({
+          action,
+          column,
+          allowed: await allowed(column, action, resource),
+        }).toEqual({ action, column, allowed: expected });
+      }
+    }
+  });
+
   test("ownership does not add another membership role", () => {
     expect(WORKSPACE_ROLE_VALUES).toEqual(["admin", "member"]);
   });

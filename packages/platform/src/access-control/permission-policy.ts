@@ -1,0 +1,252 @@
+import { isDeepStrictEqual } from "node:util";
+import {
+  AUTHORIZATION_ACTION_VALUES,
+  type AuthorizationAction,
+  type PermissionAssignment,
+  type PermissionPolicy,
+  permissionPolicySchema,
+  scopesForRole,
+  WORKSPACE_ROLE_VALUES,
+  type WorkspacePermissionRule,
+  type WorkspaceRole,
+} from "@werft-ai/contracts";
+import { parseDocument, stringify } from "yaml";
+import {
+  AGENT_ADMIN_ACTIONS,
+  judgedAction,
+  MANAGEMENT_ROLES,
+  OUT_OF_SHARE_ACTIONS,
+  scopeOf,
+} from "./action-rules.ts";
+import { SessionServiceError } from "./service-errors.ts";
+
+// A grant may replace only a workspace role check. Scope, visibility,
+// approval and agent relationship checks never consult a grant.
+export const ASSIGNABLE_ACTIONS: ReadonlySet<AuthorizationAction> = new Set([
+  "audit_log.read",
+  "agent.create",
+  "session.submit",
+  "session.control",
+]);
+
+/** Workspace defaults. A scope is necessary but does not prove resource access. */
+export const permissionMatrix = AUTHORIZATION_ACTION_VALUES.map((action) => {
+  const scope = scopeOf(action);
+  const roles = MANAGEMENT_ROLES[action];
+  return {
+    action,
+    roles: scope
+      ? WORKSPACE_ROLE_VALUES.filter((role) =>
+          scopesForRole(role).includes(scope),
+        )
+      : action === "workspace.read"
+        ? WORKSPACE_ROLE_VALUES
+        : (roles ?? []),
+    scope: scope ?? null,
+    agent_admin: AGENT_ADMIN_ACTIONS.has(action),
+    outside_share: OUT_OF_SHARE_ACTIONS.has(action),
+    assignable: ASSIGNABLE_ACTIONS.has(action),
+    check: !judgedAction(action)
+      ? "unavailable"
+      : scope
+        ? "scope"
+        : roles
+          ? "role"
+          : "resource",
+  } as const;
+});
+
+export function emptyPermissionPolicy(workspaceId: string): PermissionPolicy {
+  return {
+    version: 1,
+    workspace_id: workspaceId,
+    roles: [],
+    groups: [],
+    assignments: [],
+  };
+}
+
+function invalid(reason: string): never {
+  throw new SessionServiceError(
+    "BAD_REQUEST",
+    "Invalid workspace permission policy",
+    undefined,
+    { reason_code: reason },
+  );
+}
+
+function readDocument(text: string): unknown {
+  try {
+    // JSON is a YAML subset. One parser rejects duplicate keys in both formats.
+    const doc = parseDocument(text, { uniqueKeys: true, stringKeys: true });
+    if (!doc.errors.length && !doc.warnings.length)
+      return doc.toJS({ maxAliasCount: 0 });
+  } catch {
+    // Parser messages can contain excerpts from the uploaded document.
+  }
+  return invalid("invalid_document");
+}
+
+export function exportPermissionPolicy(
+  policy: PermissionPolicy,
+  format: "json" | "yaml",
+): string {
+  return format === "json"
+    ? JSON.stringify(policy, null, 2)
+    : stringify(policy, { aliasDuplicateObjects: false });
+}
+
+function unique<T extends string>(values: T[]): Set<T> {
+  const set = new Set(values);
+  if (set.size !== values.length) invalid("duplicate_entry");
+  return set;
+}
+
+const targetKey = ({ target }: PermissionAssignment) =>
+  `${target.kind}:${target.id}`;
+
+/** Validate imports and edits alike. The store checks live targets again under lock. */
+export function validatePermissionPolicy(
+  input: unknown,
+  workspaceId: string,
+): PermissionPolicy {
+  const parsed = permissionPolicySchema.safeParse(
+    typeof input === "string" ? readDocument(input) : input,
+  );
+  if (!parsed.success) invalid("invalid_schema");
+  const policy = parsed.data;
+  if (policy.workspace_id !== workspaceId) invalid("wrong_workspace");
+  const groups = unique(policy.groups.map((group) => group.id));
+  const roles = unique(policy.roles.map((role) => role.id));
+  unique(policy.assignments.map(targetKey));
+  for (const list of [policy.roles, policy.groups]) {
+    unique(list.map((entry) => entry.name.normalize("NFKC").toLowerCase()));
+  }
+  for (const entry of [
+    ...policy.groups,
+    ...policy.roles,
+    ...policy.assignments,
+  ]) {
+    for (const action of unique(entry.permissions.map((p) => p.action))) {
+      if (!ASSIGNABLE_ACTIONS.has(action)) invalid("not_assignable");
+    }
+    if ("groups" in entry) {
+      for (const id of unique(entry.groups))
+        if (!groups.has(id)) invalid("unknown_group");
+    }
+    if ("roles" in entry) {
+      for (const id of unique(entry.roles))
+        if (!roles.has(id)) invalid("unknown_role");
+    }
+  }
+  return policy;
+}
+
+/** Preview against a specific revision, using live targets from that workspace. */
+export function previewPermissionPolicy(
+  current: PermissionPolicy,
+  input: unknown,
+  targets: { user: ReadonlySet<string>; team: ReadonlySet<string> },
+) {
+  const policy = validatePermissionPolicy(input, current.workspace_id);
+  for (const { target } of policy.assignments) {
+    if (!targets[target.kind].has(target.id)) invalid("unknown_target");
+  }
+  const changes: {
+    section: "groups" | "roles" | "assignments";
+    id: string;
+    change: "add" | "remove" | "edit";
+  }[] = [];
+  for (const section of ["groups", "roles", "assignments"] as const) {
+    const index = (doc: PermissionPolicy) =>
+      new Map(
+        doc[section].map(
+          (row) => ["target" in row ? targetKey(row) : row.id, row] as const,
+        ),
+      );
+    const before = index(current);
+    const after = index(policy);
+    for (const id of new Set([...before.keys(), ...after.keys()])) {
+      if (isDeepStrictEqual(before.get(id), after.get(id))) continue;
+      changes.push({
+        section,
+        id,
+        change: !after.has(id) ? "remove" : before.has(id) ? "edit" : "add",
+      });
+    }
+  }
+  return { policy, changes };
+}
+
+export type PermissionSource = WorkspacePermissionRule & {
+  target: PermissionAssignment["target"];
+  role_id: string | null;
+  group_id: string | null;
+};
+
+/** Expand only the person's direct assignments and current teams in this workspace. */
+export function permissionSources(
+  policy: PermissionPolicy,
+  userId: string,
+  teamIds: ReadonlySet<string>,
+): PermissionSource[] {
+  const roles = new Map(policy.roles.map((role) => [role.id, role]));
+  const groups = new Map(policy.groups.map((group) => [group.id, group]));
+  const sources: PermissionSource[] = [];
+  for (const {
+    target,
+    permissions,
+    roles: assignedRoles,
+    groups: assignedGroups,
+  } of policy.assignments) {
+    if (target.kind === "user" ? target.id !== userId : !teamIds.has(target.id))
+      continue;
+    function add(
+      rules: WorkspacePermissionRule[],
+      groupIds: string[],
+      role_id: string | null,
+    ) {
+      for (const rule of rules)
+        sources.push({ ...rule, target, role_id, group_id: null });
+      for (const group_id of groupIds) {
+        const group = groups.get(group_id);
+        if (!group) invalid("unknown_group");
+        for (const rule of group.permissions)
+          sources.push({ ...rule, target, role_id, group_id });
+      }
+    }
+    add(permissions, assignedGroups, null);
+    for (const roleId of assignedRoles) {
+      const role = roles.get(roleId);
+      if (!role) invalid("unknown_role");
+      add(role.permissions, role.groups, roleId);
+    }
+  }
+  return sources;
+}
+
+/** An absent rule preserves the existing decision. Any explicit denial wins. */
+export function permissionEffect(
+  action: AuthorizationAction,
+  sources: readonly PermissionSource[],
+) {
+  if (!ASSIGNABLE_ACTIONS.has(action)) return null;
+  let allowed = false;
+  for (const rule of sources) {
+    if (rule.action !== action) continue;
+    if (rule.effect === "deny") return "deny";
+    allowed = true;
+  }
+  return allowed ? "allow" : null;
+}
+
+export function holdsWorkspacePermission(
+  role: WorkspaceRole,
+  action: AuthorizationAction,
+  sources: readonly PermissionSource[],
+): boolean {
+  const roles = MANAGEMENT_ROLES[action];
+  if (!roles) return false;
+  const effect = permissionEffect(action, sources);
+  return effect === null ? roles.includes(role) : effect === "allow";
+}

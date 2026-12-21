@@ -1,0 +1,30 @@
+import { permissionMatrix } from "../packages/platform/src/access-control/permission-policy.ts";
+
+console.log("# 워크스페이스 권한 매트릭스\n");
+console.log(
+  "역할과 범위는 요청에 필요한 조건입니다. 대상의 소속, 세션 공유, 채널과 승인자 조건은 요청마다 확인합니다.\n",
+);
+console.log(
+  "| 동작 | 기본 역할 | 범위 | 에이전트 관리자 | 공유 밖 사유 필요 | 할당 가능 | 판정 |",
+);
+console.log("| --- | --- | --- | --- | --- | --- | --- |");
+const mark = (yes: boolean) => (yes ? "예" : "—");
+for (const row of permissionMatrix) {
+  console.log(
+    "|",
+    row.action,
+    "|",
+    row.roles.join(", ") || "—",
+    "|",
+    row.scope ?? "—",
+    "|",
+    mark(row.agent_admin),
+    "|",
+    mark(row.outside_share),
+    "|",
+    mark(row.assignable),
+    "|",
+    row.check,
+    "|",
+  );
+}
