@@ -623,6 +623,33 @@ describe("routine store", () => {
     });
   });
 
+  test("a one-time routine whose maker is not seen is ended, and the claim says it stopped", async () => {
+    const once = await created({
+      schedule: {
+        kind: "once",
+        date: "2026-12-01" as RoutineLocalDate,
+        time: "09:00" as RoutineLocalTime,
+      },
+    });
+    await client.query(
+      "UPDATE routines SET maker_checked = false WHERE id = $1",
+      [once.id],
+    );
+    const claim = await store.claim(
+      (claimed) => ({
+        ...skipDue("place_unreachable", 1)(claimed),
+        nextRunAt: null,
+        maker: "unseen",
+      }),
+      { routineId: once.id },
+    );
+    expect([
+      claim?.stopped,
+      claim?.routine.state,
+      claim?.routine.pausedReason,
+    ]).toEqual([true, "ended", null]);
+  });
+
   test("with three misses in a row already on an on routine: a time the server let pass keeps it on and the count as it is, a budget's refusal pauses it, a run that ends clears it", async () => {
     const down = await withMisses(3);
     const downClaim = await store.claim(skipDue("server_down", 2));

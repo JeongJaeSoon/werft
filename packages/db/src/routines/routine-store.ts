@@ -412,9 +412,13 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
           return { routine: routineOf(moved), run, stopped: false };
         }
         const counted = await recordResult(tx, routine.id, run.reason);
-        if (decision.maker !== "unseen" || counted.routine.state !== "on") {
-          return { ...counted, run };
+        if (decision.maker !== "unseen") return { ...counted, run };
+        // A one-time routine the maker's absence skipped is already ended; it
+        // is told of like a paused one, whose notice words it differently.
+        if (counted.routine.state === "ended") {
+          return { routine: counted.routine, run, stopped: true };
         }
+        if (counted.routine.state !== "on") return { ...counted, run };
         return {
           routine: await moveRoutine(
             tx,

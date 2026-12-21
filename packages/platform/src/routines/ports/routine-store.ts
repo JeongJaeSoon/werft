@@ -167,7 +167,10 @@ export type RoutineClaim = {
   routine: RoutineRecord;
   /** Null when the decision recorded nothing or the time already had its run. */
   run: RoutineRunRecord | null;
-  /** The skip it recorded paused the routine for misses in a row. */
+  /**
+   * The skip it recorded paused the routine for misses in a row, or, for a
+   * maker not seen, paused it or ended a one-time one.
+   */
   stopped: boolean;
 };
 
