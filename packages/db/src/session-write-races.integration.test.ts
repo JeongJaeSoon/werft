@@ -24,6 +24,7 @@ import { createPostgresSessionShareStore } from "./access-control/session-shares
 import {
   createPostgresMemberStore,
   createPostgresPendingRequests,
+  createSessionUnitOfWorkWithoutSurface as createPostgresSessionUnitOfWork,
 } from "./index.ts";
 import { createPostgresRoutineStore } from "./routines/routine-store.ts";
 import * as schema from "./schema.ts";
@@ -41,7 +42,6 @@ import {
   users,
   workspaces,
 } from "./schema.ts";
-import { createPostgresSessionUnitOfWork } from "./sessions/postgres-unit-of-work.ts";
 import { emptyAdminTeam } from "./testing/empty-admin-team.ts";
 import { fixtureAgent } from "./testing/fixture-agent.ts";
 import {
@@ -655,7 +655,8 @@ integration("session writes re-judge their requester on PostgreSQL", () => {
       const ws = await workspace();
       const creator = await person(ws);
       const sessionId = await session(creator);
-      for (const scope of ["private", "workspace"] as const) {
+      // People first, then private: a private session is not widened again.
+      for (const scope of ["people", "private"] as const) {
         const client = await pool.connect();
         try {
           await client.query("BEGIN");
@@ -664,7 +665,9 @@ integration("session writes re-judge their requester on PostgreSQL", () => {
             [sessionId],
           );
           let settled = false;
-          const change = share(creator, sessionId, scope).then((result) => {
+          const change = share(creator, sessionId, scope, {
+            userIds: [idOf(creator)],
+          }).then((result) => {
             settled = true;
             return result;
           });
@@ -877,20 +880,50 @@ integration("session writes re-judge their requester on PostgreSQL", () => {
   // The other side of each race: a write that already holds its rows makes
   // the revocation wait, so it is judged wholly before the revocation.
   describe("a write that holds its rows", () => {
+    // The backend `query` picks out, looked for until `settled` is over: null
+    // when none showed by then.
+    async function backend(
+      settled: Promise<unknown>,
+      query: string,
+      values: unknown[] = [],
+    ) {
+      const over = settled.then(
+        () => true,
+        () => true,
+      );
+      for (;;) {
+        const { rows } = await pool.query<{ pid: number }>(query, values);
+        if (rows[0]) return rows[0].pid;
+        if (await Promise.race([over, Bun.sleep(10).then(() => false)])) {
+          return null;
+        }
+      }
+    }
+
+    // Judged by what the server says of the two backends, never by which of
+    // their answers this process reads first: the server lets a write's locks
+    // go before it answers the commit, so a revocation of one statement can
+    // be answered in the same instant.
     async function revocationWaits(
       write: Promise<{ outcome: string }>,
       revoke: () => Promise<unknown>,
     ) {
-      let written = false;
-      const done = write.then((result) => {
-        written = true;
-        return result;
-      });
-      await Bun.sleep(300);
-      expect(written).toBe(false);
-      await revoke();
-      expect(written).toBe(true);
-      expect(await done).toMatchObject({ outcome: "accepted" });
+      // The write, asleep in the trigger with every lock it took held.
+      const holder = await backend(
+        write,
+        "SELECT pid FROM pg_stat_activity WHERE datname = current_database() AND wait_event = 'PgSleep'",
+      );
+      expect(holder).not.toBeNull();
+      const revoked = revoke();
+      // The revocation, queued on one of those locks.
+      const queued = await backend(
+        revoked,
+        "SELECT pid FROM pg_stat_activity WHERE $1 = ANY(pg_blocking_pids(pid))",
+        [holder],
+      );
+      expect(queued).not.toBeNull();
+      expect(await write).toMatchObject({ outcome: "accepted" });
+      await revoked;
     }
 
     test("a key revoke and a Slack unlink wait for an input", async () => {

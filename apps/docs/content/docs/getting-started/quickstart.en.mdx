@@ -14,7 +14,7 @@ This guide walks SDK and HTTP API developers through installing `@werft-ai/sdk`,
 | Runtime | Node 20.3 or later, or Bun |
 | Agent release ID | Set in `WERFT_AGENT_RELEASE_ID` |
 
-If you do not have a server yet, start the [development server](/run-server/dev-server) with `--fake-model` and get an [API key](/run-server/dev-server#get-an-api-key). On a live server, issue a key in the web console ([API keys](/api-keys)). If you have no release yet, create an agent in [Create](/agents/create) and make a release on the `fake-messages` connection.
+If you do not have a server yet, start the [development server](/run-server/dev-server) with `--fake-model` and get an [API key](/run-server/dev-server#get-an-api-key). On a live server, issue a key in the web console ([API keys](/api-keys)). If you have no release yet, create an agent in [Create](/agents/create) make a release on the `fake-messages` connection, and then use it as the current settings. A release that is only made and never used makes session creation fail with `AGENT_NOT_RUNNABLE` (`release_unapproved`). To use it, send `{"release_id": "<release ID>", "expected_revision": -1}` to `POST /v1/agents/{id}/activate` (`-1` is the value for the first activation; the call works only with a console login cookie, not with an API key; see [Use as the current settings](/agents/create#activate)).
 
 ## 1. Install the package
 
@@ -59,7 +59,7 @@ WERFT_API_KEY=csp_… node check.ts
 
 ## 3. Create a session and read the reply
 
-Every session runs an agent release and inherits the connection, model, runtime, and permission mode pinned by that release. The examples below target the development server's `--fake-model` and read-only `sample-app` repository using `GATE-SPEC {…}` scripts; on a server running real Claude, send plain text.
+Every session runs on the agent's current settings (an agent release in the API) and inherits the connection, model, runtime, and permission mode those settings pin. When the current settings change, new sessions use them at once, and sessions under way from their next turn (preview sessions excepted). The examples below target the development server's `--fake-model` and read-only `sample-app` repository using `GATE-SPEC {…}` scripts; on a server running real Claude, send plain text.
 
 1. Create `first-session.ts` to start a session, wait for turn 1, and stream the assistant's text.
 
@@ -95,9 +95,9 @@ stream.close();
 
 ## 4. Permission approval, follow-up message, and closing
 
-Workspace rules route writes under `.claude/` to a person in every permission mode ([Permissions](/agents/permissions#workspace-rule-groups)). When a session pauses for permission (`status: "needs_input"`), personal and agent API keys cannot answer (`403 FORBIDDEN`, `reason_code: role`). While the script waits for the turn, a user signed in to the web console or Slack approves the request (unanswered requests expire as denied after 30 minutes).
+Workspace rules route writes under credential folders such as `.kube/` made with the Write and Edit tools to a person in every permission mode. They skip the classifier even in `auto`, so this example shows a permission request with a `.kube/hello.txt` write. Writes under `.claude/` go to the classifier in `auto` ([Permissions](/agents/permissions#workspace-rule-groups)). When a session pauses for permission (`status: "needs_input"`), personal and agent API keys cannot answer (`403 FORBIDDEN`, `reason_code: web_session_required`). While the script waits for the turn, a user signed in to the web console or Slack approves the request (unanswered requests expire as denied after 30 minutes).
 
-1. Create `approve-and-close.ts` to handle a `.claude/hello.txt` write approval, send a follow-up turn, and close the session.
+1. Create `approve-and-close.ts` to handle a `.kube/hello.txt` write approval, send a follow-up turn, and close the session.
 
 ```ts title="approve-and-close.ts"
 import { closeResult, waitForReceipt, waitForTurn } from "@werft-ai/sdk";
@@ -110,8 +110,8 @@ const created = await werft.sessions.create({
   repository_id: "sample-app",
   message: `GATE-SPEC ${JSON.stringify({
     id: "first",
-    steps: [{ tool: "Write", input: { file_path: ".claude/hello.txt", content: "alpha\n" } }],
-    final: "wrote .claude/hello.txt",
+    steps: [{ tool: "Write", input: { file_path: ".kube/hello.txt", content: "alpha\n" } }],
+    final: "wrote .kube/hello.txt",
   })}`,
 });
 const sessionId = created.session_id;
@@ -131,7 +131,7 @@ console.log(`turn ${first.turn_id}: ${first.status}`);
 
 const sent = await werft.sessions.messages.send(sessionId, {
   message:
-    'GATE-SPEC {"id":"second","steps":[{"tool":"Bash","input":{"command":"cat .claude/hello.txt","description":"read .claude/hello.txt"}}],"final":"read it"}',
+    'GATE-SPEC {"id":"second","steps":[{"tool":"Bash","input":{"command":"cat .kube/hello.txt","description":"read .kube/hello.txt"}}],"final":"read it"}',
 });
 const second = await waitForTurn(werft, sessionId, sent.turn_id, { signal });
 console.log(`turn ${second.turn_id}: ${second.status}`);

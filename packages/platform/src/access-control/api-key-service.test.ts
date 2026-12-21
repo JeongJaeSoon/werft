@@ -66,6 +66,7 @@ function fakeStore() {
         expiresAt: input.expiresAt,
         revokedAt: null,
         lastUsedAt: null,
+        lifetimeAppliedAt: null,
       };
       keys.set(key.id, key);
       return { outcome: "issued", key };
@@ -252,6 +253,7 @@ describe("issuing a key", () => {
         "actor_inactive",
         "outranked",
         "scope_not_grantable",
+        "expiry_beyond_lifetime",
       ]),
     ).toEqual({
       issued: null,
@@ -259,6 +261,8 @@ describe("issuing a key", () => {
       actor_inactive: "role",
       outranked: "role",
       scope_not_grantable: "scope_not_grantable",
+      // A bad request by someone who may issue: the allow stands.
+      expiry_beyond_lifetime: null,
     });
     expect(
       table(keyRevokeRefusal, [
@@ -286,6 +290,19 @@ describe("issuing a key", () => {
       }),
     );
     expect(error.code).toBe("BAD_REQUEST");
+  });
+
+  test("the expiry asked for reaches the store as it is, a blank one as null: the store puts it inside the lifetime", async () => {
+    const { keys, issued } = service();
+    await keys.issue(user(MEMBER, "member"), personal);
+    await keys.issue(user(MEMBER, "member"), {
+      ...personal,
+      expires_at: "2031-10-11T00:00:00.000Z",
+    });
+    expect(issued.map((input) => input.expiresAt)).toEqual([
+      null,
+      new Date("2031-10-11T00:00:00.000Z"),
+    ]);
   });
 });
 
@@ -333,6 +350,7 @@ describe("each store outcome keeps its code, words, status and receipt byte for 
     expiresAt: null,
     revokedAt: null,
     lastUsedAt: null,
+    lifetimeAppliedAt: null,
   };
   const keysAnswering = (result: Record<string, unknown>) =>
     createApiKeyService({
@@ -388,6 +406,16 @@ describe("each store outcome keeps its code, words, status and receipt byte for 
         "SCOPE_NOT_GRANTABLE",
         "The issuer does not hold sessions:write, sessions:read",
         403,
+      ),
+    ],
+    [
+      "issue",
+      { outcome: "expiry_beyond_lifetime", maxDays: 30 },
+      error(
+        "BAD_REQUEST",
+        "expires_at is at most 30 days from now for this kind of key",
+        400,
+        { reason_code: "expires_beyond_max", max_days: 30 },
       ),
     ],
     ["revoke", { outcome: "revoked", key: KEY }, RECEIPT],

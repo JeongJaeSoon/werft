@@ -161,7 +161,7 @@ CREATE ROLE datadog LOGIN PASSWORD :'datadog_password';
 ALTER ROLE datadog SET default_transaction_read_only = on;
 GRANT CONNECT ON DATABASE sessions TO datadog;
 GRANT USAGE ON SCHEMA public TO datadog;
-GRANT SELECT ON TABLE queue_messages, sessions, turns, attempts, provider_usage TO datadog;
+GRANT SELECT ON TABLE queue_messages, sessions, turns, attempts, provider_usage, egress_denials, tool_call_audits TO datadog;
 ```
 
 3. Append `-f infra/compose.datadog.yml` and `--env-file /etc/werft/datadog.env` to your Compose deployment command (shown here on top of `infra/compose.yml`).
@@ -194,6 +194,7 @@ All thresholds are initial baselines tagged `threshold_stage:first-week-tuning` 
 | Oldest queue age | `werft.queue.oldest_age_seconds` | max `> 30`s (`5`m) | [Execution isolation](/run-server/self-hosting/explanation/isolation#개요) |
 | `/readyz` availability | HTTP check `werft-readyz` (`http.can_connect`) | Failure in last `3` checks or `5`m no-data | [Configuration reference](/run-server/self-hosting/reference/configuration#계약) |
 | Provider cost and unknown price | `werft.provider.cost_usd_1h`, `werft.provider.fallback_pricing_count_1h`, `werft.provider.unmetered_tokens_1h` | cost `> 20` USD/1h, unknown `> 0`/1h | [Installation limits](/run-server/self-hosting/reference/configuration#설치-상한) |
+| Security anomalies (blocked destinations, authorizer refusals, tool refusals) | `werft.egress.denials_top_attempt_10m`, `event:egress.authorizer.refused` → `werft.egress.authorizer_refusals` (`status`), `werft.tool.denials_10m` (`basis`) | one attempt `> 20` (`10`m), each of 401 and 409 `> 5` (`10`m), tool refusals in total `> 20` (`10`m). No automatic isolation | [Metrics contract](/run-server/self-hosting/reference/metrics) |
 | Host disk and inodes | `system.disk.in_use`, `system.fs.inodes.in_use`, manual `xfs_quota` | `> 0.8` (`10`m) | [Storage reference](/run-server/self-hosting/reference/storage#계약) |
 
 No monitor definitions exist yet for S3 5xx/stalls ([Prepare checkpoint bucket](/run-server/self-hosting/prepare-storage#보호-모드와-기동-검사)), provider 429/5xx ([Execution isolation](/run-server/self-hosting/explanation/isolation#provider-키와-저장소-자격-증명)), post-outage convergence duration, per-workspace XFS usage, legal hold/orphans ([Storage reference](/run-server/self-hosting/reference/storage#공통-object-store-보호)), or backup failures ([Backup and restore](/run-server/self-hosting/backup-and-restore#1-백업)); rely on logs and manual checks for these.
@@ -207,6 +208,8 @@ All `custom_queries` in [`infra/datadog/conf.d/postgres.d/conf.yaml`](https://gi
 - **`outcome_unknown`**: count of `turns.outcome_unknown = true` rows created in the last `5` minutes.
 - **Stale lease**: count of non-`exited`/`lost` attempts with `lease_expires_at < clock_timestamp()`.
 - **Provider cost**: rolling `1`-hour `cost_usd` sum, count of rows with `priced_by` of `unknown` or legacy `fallback`, and `werft.provider.unmetered_tokens_1h` (token sum for `priced_by = 'unmetered'` to spot misconfigured `billing: none` connections).
+- **Blocked destinations**: `egress_denials` rows recorded in the last `10` minutes, and the most rows one attempt recorded. The query names no session id, so it groups by attempt rather than by session. When an alert fires, find the session in the blocked-destination records.
+- **Tool refusals**: `tool_call_audits` rows with `decision = 'deny'` in the last `10` minutes, by the `basis` tag. A `basis` with no refusal has no series.
 
 No query returns `session_id`, and `log-metrics.json` groups only by low-cardinality fields (`service`, `env`). Review [`log-facets.json`](https://github.com/JeongJaeSoon/werft/blob/main/infra/datadog/definitions/log-facets.json), `log-metrics.json`, [`dashboard.json`](https://github.com/JeongJaeSoon/werft/blob/main/infra/datadog/definitions/dashboard.json), and `monitors.json`, then apply each file's `requests` manually to its `endpoint`. Update existing monitors, dashboards, and pipelines in place instead of creating duplicates.
 

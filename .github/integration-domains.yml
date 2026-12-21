@@ -12,17 +12,22 @@
 # port. Every file of the domain runs in exactly one shard.
 # `weights` (seconds per test file) deals a sharded domain's files by time
 # instead of by sorted position; name only the files that outweigh the rest.
-# `inputs` (path prefixes) and `shared` say which domains a pull request's
-# changed path runs (integration-jobs.ts select): a domain runs for its own
+# A pull request runs the domains that hold a test file its changed paths
+# reach (select-observe.ts select). `inputs` (path prefixes) and `shared`
+# choose instead for a path the tree no longer has, and for every path when
+# that selection fails (integration-jobs.ts select): a domain runs for its own
 # `paths` and its `inputs`, every domain for `shared`. They name what the
 # domain's test files reach, a whole workspace package at a time;
 # tests/ci-plan.test.ts follows those files and fails on a path they reach
 # that does not select the domain. A main push runs every domain.
 # `reads_tree` (prefixes; write whole paths, since `tests/images.` would take
 # its siblings too) names the domain's test files that list the tree (git
-# ls-files, a directory read) rather than import what they check, so
-# following imports from a changed path cannot find them: select-observe.ts
-# picks them for every change, as it does the policy files.
+# ls-files, a directory read), or read a path they build from their own place
+# out of pieces reach cannot follow (join(import.meta.dir, name)), rather than
+# import what they check, so following imports from a changed path cannot
+# find them: select-observe.ts picks them for every change, as it does the
+# policy files. tests/select-observe.test.ts fails on such a test file
+# without a place here or in policy.
 # What every domain's test files reach (testkit imports db, db imports
 # platform), and what bunfig.toml preloads into every test process.
 shared:
@@ -40,7 +45,9 @@ domains:
     localstack: false
     docker: false
     inputs:
+      - deploy/helm/werft/templates/migrate-job.yaml
       - infra/compose.core.yml
+      - infra/datadog/conf.d/postgres.d/conf.yaml
       - tests/fixtures/golden/db/
     # ~460s of tests in one job: the longest cell of a PR run.
     shards: 3
@@ -108,7 +115,12 @@ domains:
     reads_tree:
       - apps/control-host/src/api/conversation-runtime.test.ts
       - apps/control-host/src/api/master-key-loader.test.ts
+      - apps/control-host/src/api/openapi-parity.test.ts
       - apps/control-host/src/api/openapi-schema-binding.test.ts
+      - apps/control-host/src/api/redirect-hosts-wiring.test.ts
+      - apps/control-host/src/cli/database-command.test.ts
+      - apps/control-host/src/ingest/lanes.test.ts
+      - apps/control-host/src/wiring/authorization.test.ts
     paths:
       - apps/control-host/src/api/
       - apps/control-host/src/cli/
@@ -162,6 +174,7 @@ domains:
       apps/web/src/routes/teams.test.tsx: 22
       apps/web/src/routes/agent-detail/github.test.tsx: 21
     reads_tree:
+      - apps/web/src/routes/workspace-shell-split.test.tsx
       - packages/client/src/boundary.test.ts
       - packages/core/src/boundary.test.ts
       - packages/core/src/schemas/schemas.test.ts
@@ -243,6 +256,7 @@ domains:
       - scripts/lib/
       - scripts/test-ops.sh
       - scripts/third-party-notices.
+      - scripts/verify-restore.sh
       - scripts/verify/github-sandbox/settings.json
       - tests/compat/run.sh
       - tests/compose-layers.
@@ -288,6 +302,7 @@ domains:
       - tests/sdk-egress-proxy.
       - tests/address-report-retries.
       - tests/egress-denial-memory.
+      - tests/egress-address-arrival.
       - tests/api-shutdown-kept-connection.
       - tests/conversation-runtime-flow.
       - tests/egress-purposes.
@@ -323,14 +338,18 @@ domains:
       tests/dev/hot-restart.test.ts: 20
     reads_tree:
       - apps/worker/src/conversation/wording.test.ts
+      - apps/worker/src/main.test.ts
       - packages/platform/src/catalog/small-call.test.ts
       - packages/platform/src/checkpoints/hold-release-paths.test.ts
+      - packages/platform/src/extensions/builtin/parts/docs.test.ts
       - packages/ui/src/package.test.ts
       - tests/ci-images.test.ts
+      - tests/ci-static-checks.test.ts
       - tests/e2e/real-model.test.ts
       - tests/e2e/shared-network.test.ts
       - tests/local-sh.test.ts
       - tests/seat-load.test.ts
+      - tests/select-observe.test.ts
       - tests/shell-early-close.test.ts
       - tests/stack-cleanup.test.ts
       - tests/supply-chain.test.ts
@@ -346,7 +365,7 @@ domains:
       - packages/testkit/src/busy-answers.
       - packages/testkit/src/fake-anthropic.
       - packages/testkit/src/fake-bucket.
-      - packages/testkit/src/fake-github.
+      - packages/testkit/src/fakes/github.
       - packages/testkit/src/fake-latency.
       - packages/testkit/src/property.
       - packages/testkit/src/git-http.
@@ -355,6 +374,7 @@ domains:
       - packages/testkit/src/workspace.
       - tests/agent-sdk-compat/
       - tests/baseline-ratchet.
+      - tests/fake-servers
       - tests/shell-early-close.
       - tests/ci-concurrency.
       - tests/ci-images.
@@ -372,6 +392,7 @@ domains:
       - tests/e2e/real-model.
       - tests/e2e/shared-network.
       - tests/execution-backend-env.
+      - tests/workspace-storage-declaration.
       - tests/fetch-pinned.
       - tests/ci-issue-scripts.
       - tests/integration-jobs.
@@ -382,6 +403,10 @@ domains:
       - tests/pages-workflow.
       - tests/prepare-xfs.
       - tests/property-daily.
+      - tests/verify-browser-path.
+      - tests/verify-design-compare-cleanup.
+      - tests/verify-design-compare.
+      - tests/verify-design-values.
       - tests/verify-werft-response-capture.
       - tests/verify-werft-keycloak.
       - tests/verify-slack-event-args.
@@ -400,6 +425,28 @@ domains:
       - tests/verify-stack.
       - tests/worker-protocol-compat.
     skips:
+      # skipIf(no browser): the runner has neither ego lite nor Playwright's
+      # chromium; these run wherever one is installed.
+      - file: tests/verify-design-compare-cleanup.test.ts
+        test: when a screen fails to load
+      - file: tests/verify-design-compare-cleanup.test.ts
+        test: when interrupted with SIGINT mid-run
+      - file: tests/verify-design-compare.test.ts
+        test: counts visible slots only, and reads colour as the painted value
+      - file: tests/verify-design-compare.test.ts
+        test: a matching pair passes, once per requested combination
+      - file: tests/verify-design-compare.test.ts
+        test: pages with no data-slot and a thrown error fail, not pass
+      - file: tests/verify-design-compare.test.ts
+        test: a run with only unconfirmed values and no FAIL exits 1, not 0
+      - file: tests/verify-design-compare.test.ts
+        test: a console that ignores the language key fails the shot
+      - file: tests/verify-design-compare.test.ts
+        test: a page error alone fails the shot
+      - file: tests/verify-design-compare.test.ts
+        test: a screen name that leaves --out is refused before any browser starts
+      - file: tests/verify-design-compare.test.ts
+        test: an empty widths list is refused, not an empty pass
       # skipIf(linux): the runner can enforce the limits.
       - file: packages/system/src/git-runner.test.ts
         test: where limits cannot be enforced git still runs, and says so once
@@ -525,6 +572,7 @@ domains:
       - tests/codex-purge-setting.
       - tests/comment-tags.
       - tests/commit-notice-roles.
+      - tests/docs-guide-write-paths.
       - tests/docs-i18n-code.
       - tests/docs-links.
       - tests/docs-meta-pairs.
@@ -543,6 +591,7 @@ domains:
       - tests/module-load.
       - tests/module-map.
       - tests/no-owner-role.
+      - tests/old-menu-names.
       - tests/package-tests-stay-in-package.
       - tests/receipt-agent-refs.
       - tests/receipt-writes.

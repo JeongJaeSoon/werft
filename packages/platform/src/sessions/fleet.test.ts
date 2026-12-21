@@ -63,6 +63,19 @@ function fakeFleet(
       seen.push(["openRequests", ...args]);
       return refs;
     },
+    openPlaces: async (...args) => {
+      seen.push(["openPlaces", ...args]);
+      return refs.map((one) => ({
+        ...one,
+        place: {
+          workspaceId: "owner-a",
+          agentId: one.agentId,
+          place: "console",
+          requesterUserId: null,
+          channels: [],
+        },
+      }));
+    },
     costOf: async (...args) => {
       seen.push(["costOf", ...args]);
       return "3.500000";
@@ -75,8 +88,9 @@ function fakeFleet(
             ? {
                 costUsd: "2.000000",
                 currentTask: { session_id: "s-1", title: "fix" },
+                sessionCount: 74,
               }
-            : { costUsd: "0", currentTask: null },
+            : { costUsd: "0", currentTask: null, sessionCount: 0 },
         ]),
       ),
   };
@@ -149,9 +163,134 @@ describe("the fleet's awaiting-me count", () => {
         { relation: "started" },
         viewer,
         ANSWERABLE_PENDING_REQUESTS_MAX + 1,
+        undefined,
       ],
       ["costOf", "owner-a", { relation: "started" }, viewer],
     ]);
+  });
+});
+
+/**
+ * `answering`'s policy with the approver table's judgement of every open
+ * request at once: the caller may answer all but those in `refused`.
+ */
+function answeringAmong(refused: string[] = [], surface = "web") {
+  const { policy, asked } = answering(refused);
+  const among: AuthorizationPolicy = {
+    ...policy,
+    answerableAmong: async (_subject, _owner, places) =>
+      surface === "slack"
+        ? null
+        : places.map(
+            (at) => !refused.includes((at as unknown as { id: string }).id),
+          ),
+  };
+  return { policy: among, asked };
+}
+
+// The places a fake fleet reads carry their request id, so a fake policy can
+// refuse one by it.
+function placedFleet(refs: OpenRequestRef[], seen: unknown[] = []) {
+  const fleet = fakeFleet(refs, seen);
+  return {
+    ...fleet,
+    openPlaces: async (...args: Parameters<typeof fleet.openPlaces>) =>
+      (await fleet.openPlaces(...args)).map((one) => ({
+        ...one,
+        place: { ...one.place, id: one.requestId },
+      })),
+  } satisfies SessionFleetReader;
+}
+
+describe("the fleet's awaiting-me count over every open request", () => {
+  const many = (count: number, agentId: string | null = null) =>
+    Array.from({ length: count }, (_, index) => ref(`r${index}`, agentId));
+
+  test("counts past the oldest 100: 150 open, the caller may answer the 30 newest", async () => {
+    const refs = many(150);
+    const { policy, asked } = answeringAmong(
+      refs.slice(0, 120).map((one) => one.requestId),
+    );
+    const seen: unknown[] = [];
+    const counts = await fleetCounts(
+      policy,
+      placedFleet(refs, seen),
+      caller,
+      { relation: "started" },
+      viewer,
+    );
+    expect(counts).toEqual({
+      cost_usd: "3.500000",
+      awaiting_me: 30,
+      awaiting_me_more: false,
+    });
+    // One read of them all, judged together; none one at a time.
+    expect(seen).toContainEqual([
+      "openPlaces",
+      "owner-a",
+      { relation: "started" },
+      viewer,
+      undefined,
+    ]);
+    expect(seen.some((call) => (call as string[])[0] === "openRequests")).toBe(
+      false,
+    );
+    expect(asked).toEqual([]);
+  });
+
+  test("a request the caller may not answer is not counted", async () => {
+    const { policy } = answeringAmong(["r1"]);
+    const counts = await fleetCounts(
+      policy,
+      placedFleet([ref("r0"), ref("r1"), ref("r2")]),
+      caller,
+      {},
+      viewer,
+    );
+    expect(counts.awaiting_me).toBe(2);
+  });
+
+  test("each agent's count covers all its open requests, past the oldest 100", async () => {
+    const refs = [...many(130, "agent-a"), ref("b0", "agent-b")];
+    const { policy } = answeringAmong(["r5", "b0"]);
+    const merged = await withFleet(
+      policy,
+      placedFleet(refs),
+      caller,
+      new Map([
+        ["agent-a", { running_count: 1 } as unknown as AgentSummary],
+        ["agent-b", { running_count: 1 } as unknown as AgentSummary],
+      ]),
+      viewer,
+    );
+    const counted = (id: string) =>
+      merged.get(id) as unknown as {
+        awaiting_me_count: number;
+        awaiting_me_more: boolean;
+      };
+    expect(counted("agent-a")).toMatchObject({
+      awaiting_me_count: 129,
+      awaiting_me_more: false,
+    });
+    expect(counted("agent-b")).toMatchObject({
+      awaiting_me_count: 0,
+      awaiting_me_more: false,
+    });
+  });
+
+  test("on Slack, whose requests are judged a session at a time, the oldest 100 alone", async () => {
+    const { policy } = answeringAmong([], "slack");
+    const counts = await fleetCounts(
+      policy,
+      placedFleet(many(150)),
+      caller,
+      {},
+      viewer,
+    );
+    expect(counts).toMatchObject({
+      awaiting_me: ANSWERABLE_PENDING_REQUESTS_MAX,
+      awaiting_me_more: true,
+    });
   });
 });
 
@@ -197,7 +336,7 @@ describe("withFleet", () => {
     ).toBe(summaries);
   });
 
-  test("adds each agent's cost, current task and the requests the caller may answer", async () => {
+  test("adds each agent's cost, current task, session count and the requests the caller may answer", async () => {
     const { policy } = answering(["r3"]);
     const merged = await withFleet(
       policy,
@@ -218,6 +357,7 @@ describe("withFleet", () => {
       running_count: 1,
       cost_usd: "2.000000",
       current_task: { session_id: "s-1", title: "fix" },
+      session_count: 74,
       awaiting_me_count: 2,
       awaiting_me_more: false,
     } as unknown as AgentSummary);
@@ -225,6 +365,7 @@ describe("withFleet", () => {
       running_count: 1,
       cost_usd: "0",
       current_task: null,
+      session_count: 0,
       awaiting_me_count: 0,
       awaiting_me_more: false,
     } as unknown as AgentSummary);

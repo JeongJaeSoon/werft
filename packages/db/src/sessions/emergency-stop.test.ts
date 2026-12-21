@@ -27,7 +27,6 @@ import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { and, asc, eq, inArray } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { createPostgresAgentIdentityStore } from "../access-control/agent-identities.ts";
-import { createPostgresSurfaceBindingStore } from "../access-control/surface-bindings.ts";
 import { createPostgresConversationCalls } from "../conversations/conversation-call-store.ts";
 import { createPostgresConversationStore } from "../conversations/conversation-store.ts";
 import { createPostgresConversationTurnQueue } from "../conversations/conversation-turn-queue.ts";
@@ -59,6 +58,7 @@ import {
   emergencyStopBindingOf,
   emergencyStopHolds,
 } from "../surface/emergency-stop-hold.ts";
+import { slackSessionThreadNotices } from "../surface/model-cut-notices.ts";
 import { slackSessionInputParticipation } from "../surface/session-input-participation.ts";
 import { createPostgresSessionLinkStore } from "../surface/session-links.ts";
 import {
@@ -66,6 +66,7 @@ import {
   verifySlackInstallation,
 } from "../surface/slack-installations.ts";
 import { createPostgresSlackOutboxStore } from "../surface/slack-outbox.ts";
+import { createPostgresSurfaceBindingStore } from "../surface/surface-bindings.ts";
 import { commitCheckpoint } from "../testing/checkpoints.ts";
 import { conversationTurnQueueFixture } from "../testing/conversation-turn-queue.ts";
 import { fixtureAgent } from "../testing/fixture-agent.ts";
@@ -112,11 +113,16 @@ let db: Database;
 const decideRecoveryAtomic = (
   on: Database,
   input: Parameters<typeof decideRecoveryWith>[1],
-) => decideRecoveryWith(on, input, slackSessionInputParticipation);
+) =>
+  decideRecoveryWith(on, input, {
+    ...slackSessionInputParticipation,
+    notices: slackSessionThreadNotices,
+  });
 const resumeAtomic = (on: Database, input: Parameters<typeof resumeWith>[1]) =>
   resumeWith(on, input, {
     sessionHeld: slackSessionInputParticipation.sessionHeld,
     continuedSources: conversationSessionSourceParticipation.continuedSources,
+    notices: slackSessionThreadNotices,
   });
 let gateway: WorkerGateway;
 
@@ -2012,6 +2018,7 @@ describe("a stop of a session without its surface's part", () => {
             told.push(id);
           },
           queuedInputCancelled: async () => {},
+          notices: slackSessionThreadNotices,
         },
       ),
     );
@@ -2055,6 +2062,7 @@ describe("a stop of a session without its surface's part", () => {
             told.push(id);
           },
           queuedInputCancelled: async () => {},
+          notices: slackSessionThreadNotices,
         },
       ),
     );

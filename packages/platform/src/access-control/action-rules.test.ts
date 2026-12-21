@@ -12,6 +12,7 @@ import {
   MANAGEMENT_ROLES,
   OUT_OF_SHARE_ACTIONS,
   RECORDED_ALLOW_ACTIONS,
+  readOnlyAction,
   scopeOf,
 } from "./action-rules.ts";
 
@@ -39,6 +40,7 @@ describe("the tables read off the action rules", () => {
   test("MANAGEMENT_ROLES keeps its roles and its order", () => {
     expect(Object.entries(MANAGEMENT_ROLES)).toEqual([
       ["workspace.manage", ["admin"]],
+      ["workspace.emergency_stop", ["admin"]],
       ["audit_retention.manage", ["admin"]],
       ["audit_log.read", ["admin"]],
       ["member.manage", ["admin"]],
@@ -48,10 +50,13 @@ describe("the tables read off the action rules", () => {
       ["account.link", ["admin", "member"]],
       ["agent.create", ["admin", "member"]],
       ["agent.manage", ["admin"]],
+      ["agent.emergency_stop", ["admin"]],
       ["agent.restore", ["admin"]],
       ["agent.admin.manage", ["admin"]],
       ["agent.ownerless.manage", ["admin"]],
       ["agent.usage.manage", ["admin"]],
+      ["agent.budget_read", ["admin"]],
+      ["agent.budget.manage", ["admin"]],
       ["credential.bind", ["admin"]],
       ["variable.workspace.manage", ["admin"]],
       ["variable.agent.manage", ["admin"]],
@@ -61,6 +66,7 @@ describe("the tables read off the action rules", () => {
       ["session.audit_read", ["admin"]],
       ["session.admin_list", ["admin"]],
       ["session.cleanup_restore", ["admin"]],
+      ["session.execution_revoke", ["admin"]],
       ["usage.installation_read", ["admin"]],
       ["usage.agent_read", ["admin"]],
       ["usage.people_read", ["admin"]],
@@ -88,6 +94,8 @@ describe("the tables read off the action rules", () => {
     expect(sorted(AGENT_ADMIN_ACTIONS)).toEqual([
       "achievement.review",
       "agent.admin.manage",
+      "agent.budget_read",
+      "agent.emergency_stop",
       "agent.manage",
       "agent.usage.manage",
       "api_key.manage",
@@ -127,7 +135,10 @@ describe("the tables read off the action rules", () => {
       "achievement.review",
       "achievement_rule.manage",
       "agent.admin.manage",
+      "agent.budget.manage",
+      "agent.budget_read",
       "agent.create",
+      "agent.emergency_stop",
       "agent.manage",
       "agent.ownerless.manage",
       "agent.restore",
@@ -154,6 +165,7 @@ describe("the tables read off the action rules", () => {
       "session.approve",
       "session.audit_read",
       "session.cleanup_restore",
+      "session.execution_revoke",
       "session.share",
       "task.spawn",
       "team.manage",
@@ -162,8 +174,26 @@ describe("the tables read off the action rules", () => {
       "usage.people_read",
       "variable.agent.manage",
       "variable.workspace.manage",
+      "workspace.emergency_stop",
       "workspace.manage",
     ]);
+  });
+});
+
+describe("readOnlyAction", () => {
+  test("four reads, and no action that changes anything", () => {
+    expect(AUTHORIZATION_ACTION_VALUES.filter(readOnlyAction).sort()).toEqual([
+      "agent.read",
+      "agent.settings_read",
+      "session.read",
+      "workspace.read",
+    ]);
+  });
+
+  test("an action it does not know is a change, whatever its name says", () => {
+    for (const action of ["session.peek", "workspace.read.all", "", "read"]) {
+      expect(readOnlyAction(action)).toBe(false);
+    }
   });
 });
 

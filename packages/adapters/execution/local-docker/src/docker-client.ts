@@ -90,6 +90,8 @@ export type ContainerCreateBody = {
   };
   Image: string;
   Labels: Record<string, string>;
+  /** Seconds `docker stop` waits after SIGTERM before SIGKILL (Docker's default is 10). */
+  StopTimeout?: number;
   User: string;
 };
 
@@ -97,6 +99,7 @@ export type ContainerInspect = {
   Config: {
     Env: string[] | null;
     Labels: Record<string, string> | null;
+    StopTimeout?: number | null;
     User: string;
   };
   HostConfig: Record<string, unknown>;
@@ -163,13 +166,18 @@ export type ContainerSummary = {
   Labels: Record<string, string> | null;
   Names: string[];
   /**
-   * Each network the container is on with its address there, empty while
-   * it is not running. A listing carries it; nothing here writes it.
+   * Each network the container is on, keyed by name, with its address and
+   * endpoint there; both empty while it is not running. A listing carries
+   * it; nothing here writes it.
    */
   NetworkSettings?: {
     Networks?: Record<
       string,
-      { GlobalIPv6Address?: string; IPAddress?: string } | null
+      {
+        EndpointID?: string;
+        GlobalIPv6Address?: string;
+        IPAddress?: string;
+      } | null
     > | null;
   } | null;
   State: string;

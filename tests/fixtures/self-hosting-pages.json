@@ -250,5 +250,14 @@
     "audience": "최초 설치 담당자",
     "outcome": "새로 설치한 서버의 에이전트가 Slack 멘션에 답한다",
     "codeBlocks": "none"
+  },
+  {
+    "id": "P41",
+    "path": "incident-response",
+    "title": "보안 사고 대응 (의심 세션 끊기)",
+    "type": "작업",
+    "audience": "보안 사고 대응 운영자",
+    "outcome": "의심 세션을 끊고 기록을 모은 뒤 닫고 새 세션으로 옮긴다",
+    "codeBlocks": "some"
   }
 ]

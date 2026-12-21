@@ -1,4 +1,11 @@
-import { describe, expect, test } from "bun:test";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  setSystemTime,
+  test,
+} from "bun:test";
 import {
   installationLimitsResponseSchema,
   memberLimitsResponseSchema,
@@ -7,8 +14,11 @@ import {
   type UsageToolsResponse,
   usageAchievementsQuerySchema,
   usageAchievementsResponseSchema,
+  usageAgentCostsQuerySchema,
+  usageAgentCostsResponseSchema,
   usageBreakdownQuerySchema,
   usageBreakdownResponseSchema,
+  usageOutcomesQuerySchema,
   usagePeopleQuerySchema,
   usagePeopleResponseSchema,
   usageSeriesQuerySchema,
@@ -38,14 +48,18 @@ import type {
   SessionLimits,
 } from "../limits/installation-limits.ts";
 import { decimalUsd } from "../limits/limits-service.ts";
-import type { ExecutionQueueFlowRecord } from "../limits/ports/limits-reader.ts";
+import type {
+  ExecutionQueueFlowRecord,
+  InstallationSessionCounts,
+} from "../limits/ports/limits-reader.ts";
 import type {
   AdminZeroedUsageRecord,
   SessionUsageRecord,
+  UsageNarrow,
   UsageToolCallsFilter,
   UsageTotalsFilter,
 } from "./ports/usage-reader.ts";
-import { createUsageService } from "./usage-service.ts";
+import { createUsageService, sumUsd } from "./usage-service.ts";
 
 const limits: InstallationLimits &
   SessionLimits & { maxTurnSeconds: number; providerMaxRetries: number } = {
@@ -117,7 +131,15 @@ let adminZeroed: AdminZeroedUsageRecord = {
   models: [],
 };
 const adminZeroedAsked: unknown[] = [];
-const peopleAsked: { ownerId: string; agentId?: string }[] = [];
+const peopleAsked: UsageNarrow[] = [];
+// The workspace's agents and their spend, as the reader would sum them.
+const agentCosts = new Map<string, number>();
+const costsAsked: {
+  ownerId: string;
+  agentIds: readonly string[];
+  since: Date;
+}[] = [];
+const unitsAsked: string[] = [];
 // What the reader says of the execution queue, and the windows asked for.
 const queueHistory: ExecutionQueueFlowRecord["history"] = {
   from: new Date("2026-10-01T23:57:00.000Z"),
@@ -130,15 +152,25 @@ let queueFlow: ExecutionQueueFlowRecord = {
   endedTurns: 0,
   claimWaitP95Ms: null,
   history: queueHistory,
+  agents: [],
 };
 const queueFlowAsked: number[] = [];
+const noSessions = (): InstallationSessionCounts => ({
+  queued: 0,
+  running: 0,
+  needsInput: 0,
+  counted: { idle: 0, failed: 0, stopped: 0, total: 0 },
+  sampled: { idle: null, failed: null, stopped: null, total: null },
+});
+let installationSessions = noSessions();
 
 function service(
   session: SessionUsageRecord | null = record,
   incompleteTurnCount = 0,
+  authorization = createAuthorizationPolicy(),
 ) {
   return createUsageService({
-    authorization: createAuthorizationPolicy(),
+    authorization,
     limits,
     reader: {
       installationUsage: async () => ({
@@ -156,6 +188,7 @@ function service(
         outputsComplete: true,
         archivedEventsBytes: 2048,
         archivedEventsUpdatedAt: readAt,
+        sessions: installationSessions,
       }),
       executionQueueFlow: async (windowSec) => {
         queueFlowAsked.push(windowSec);
@@ -163,6 +196,15 @@ function service(
       },
       agentExists: async (ownerId, agentId) =>
         ownerId === WORKSPACE && agentId === AGENT,
+      agentCosts: async (ownerId, agentIds, since) => {
+        costsAsked.push({ ownerId, agentIds, since });
+        return new Map(
+          agentIds.flatMap((id) => {
+            const micros = agentCosts.get(id);
+            return micros === undefined ? [] : [[id, micros] as const];
+          }),
+        );
+      },
       sessionUsage: async () => session,
       unknownPriceUsage: async (of) => {
         unknownPriceAsked.push(of);
@@ -214,14 +256,18 @@ function service(
           ],
         };
       },
-      usageSeries: async (filter, period) => {
+      usageSeries: async (filter, period, unit) => {
         asked.push(filter);
+        unitsAsked.push(unit);
         return {
           readAt,
           until: period.until ?? readAt,
           buckets: [
             {
               date: "2026-10-01",
+              since: new Date("2026-10-01T00:00:00.000Z"),
+              until: new Date("2026-10-02T00:00:00.000Z"),
+              days: 1,
               sessionCount: 2,
               costUsd: "1.000000",
               providerTokens: 40,
@@ -232,6 +278,9 @@ function service(
             },
             {
               date: "2026-10-02",
+              since: new Date("2026-10-02T00:00:00.000Z"),
+              until: new Date("2026-10-03T00:00:00.000Z"),
+              days: 1,
               sessionCount: 0,
               costUsd: "0",
               providerTokens: 0,
@@ -362,8 +411,35 @@ function service(
         };
       },
       usageToolDays: async () => [{ date: "2026-10-01", calls: 1 }],
-      usageOutcomes: async () => {
-        throw new Error("not read");
+      usageOutcomes: async (filter, period) => {
+        asked.push(filter);
+        const figures = {
+          sessionCount: 0,
+          costUsd: "0.000000",
+          providerTokens: 0,
+          incompleteTurnCount: 0,
+          sessionsWithPr: 0,
+          sessionsWithMergedPr: 0,
+          prCount: 0,
+          mergedPrCount: 0,
+          closedPrCount: 0,
+          costOfMergedSessionsUsd: "0.000000",
+          mergedPrFileChanges: {
+            added: 0,
+            modified: 0,
+            removed: 0,
+            recordedPrCount: 0,
+          },
+          costPerMergedPrUsd: null,
+          conversationCostUsd: "0.000000",
+          conversationIncompleteCallCount: 0,
+        };
+        return {
+          ...figures,
+          readAt,
+          until: period.until ?? readAt,
+          groups: [],
+        };
       },
       usageAchievements: async () => {
         throw new Error("not read");
@@ -422,6 +498,43 @@ describe("usage service", () => {
       count: 2,
       oldest_received_at: readAt.toISOString(),
     });
+  });
+
+  test("a piled-up session figure is exact to 1,000, the minute's count past it, and null (more than 1,000) while that count lags", async () => {
+    // [counted at the read, the last minute's count, the figure]
+    const cases: [number, number | null, number | null][] = [
+      [1_000, null, 1_000],
+      [1_000, 1_412_003, 1_000],
+      [1_001, 1_000, null],
+      [1_001, null, null],
+      [1_001, 1_001, 1_001],
+      [1_001, 1_412_003, 1_412_003],
+    ];
+    try {
+      for (const [counted, sampled, figure] of cases) {
+        installationSessions = {
+          ...noSessions(),
+          running: 1_005,
+          counted: { idle: counted, failed: 0, stopped: 0, total: counted },
+          sampled: { idle: sampled, failed: 0, stopped: 0, total: sampled },
+        };
+        const body = await service().getInstallationLimits(user("admin"));
+        expect(
+          installationLimitsResponseSchema.parse(body).usage.sessions,
+        ).toEqual({
+          queued: 0,
+          // A live figure is never shortened, past 1,000 too.
+          running: 1_005,
+          needs_input: 0,
+          idle: figure,
+          failed: 0,
+          stopped: 0,
+          total: figure,
+        });
+      }
+    } finally {
+      installationSessions = noSessions();
+    }
   });
 
   test("an open turn or an unreported one makes the cost incomplete", async () => {
@@ -583,7 +696,7 @@ describe("usage service", () => {
         { ended_turns: 42, claim_wait_p95_ms: 8150 },
       ],
     ] as const) {
-      queueFlow = { readAt, ...record, history: queueHistory };
+      queueFlow = { readAt, ...record, history: queueHistory, agents: [] };
       const body = await service().getExecutionQueueFlow(user("admin"));
       expect(executionQueueFlowSchema.parse(body)).toMatchObject({
         window_sec: EXECUTION_QUEUE_WINDOW_SEC,
@@ -601,6 +714,7 @@ describe("usage service", () => {
       endedTurns: 0,
       claimWaitP95Ms: null,
       history: queueHistory,
+      agents: [],
     };
     const body = await service().getExecutionQueueFlow(user("admin"));
     expect(executionQueueFlowSchema.parse(body).history).toEqual({
@@ -610,6 +724,52 @@ describe("usage service", () => {
       execution_slots_used: [4, null, 4],
       execution_slot_limit: [4, null, 6],
     });
+  });
+
+  test("the execution queue carries each agent waiting in the line as read, in its order", async () => {
+    const agent = { id: AGENT, slug: "reviewer", name: "Reviewer" };
+    const triage = { id: crypto.randomUUID(), slug: "triage", name: "Triage" };
+    queueFlow = {
+      readAt,
+      endedTurns: 0,
+      claimWaitP95Ms: null,
+      history: queueHistory,
+      agents: [
+        {
+          agent,
+          seatLine: { waiting: 3, oldestWaitSec: 420 },
+          modelLine: { waiting: 7, oldestWaitSec: 95 },
+        },
+        {
+          agent: null,
+          seatLine: null,
+          modelLine: { waiting: 1, oldestWaitSec: 0 },
+        },
+        {
+          agent: triage,
+          seatLine: { waiting: 2, oldestWaitSec: 30 },
+          modelLine: null,
+        },
+      ],
+    };
+    const body = await service().getExecutionQueueFlow(user("admin"));
+    expect(executionQueueFlowSchema.parse(body).agents).toEqual([
+      {
+        agent,
+        seat_line: { waiting: 3, oldest_wait_sec: 420 },
+        model_line: { waiting: 7, oldest_wait_sec: 95 },
+      },
+      {
+        agent: null,
+        seat_line: null,
+        model_line: { waiting: 1, oldest_wait_sec: 0 },
+      },
+      {
+        agent: triage,
+        seat_line: { waiting: 2, oldest_wait_sec: 30 },
+        model_line: null,
+      },
+    ]);
   });
 
   test("tools for scope=me count what the caller started, as the summary does, with a description only where one was declared", async () => {
@@ -682,18 +842,33 @@ describe("usage service", () => {
     ]);
   });
 
-  test("scope=me sums what the caller started: a person's, else the key's", async () => {
+  test("scope=me sums what the person started; a caller that is no person is refused", async () => {
     asked.length = 0;
     await service().getUsageSummary(user("member"), query("me"));
-    await service().getUsageSummary(serviceKey(), query("me"));
-    expect(asked).toEqual([
-      { kind: "user", ownerId: WORKSPACE, userId: USER },
-      { kind: "api_key", ownerId: WORKSPACE, apiKeyId: SERVICE_KEY_ID },
-    ]);
-    const error = await service()
-      .getUsageSummary(testCaller(WORKSPACE), query("me"))
-      .catch((caught: unknown) => caught);
-    expect((error as SessionServiceError).code).toBe("FORBIDDEN");
+    expect(asked).toEqual([{ kind: "user", ownerId: WORKSPACE, userId: USER }]);
+    const storedOperatorKey = callerFor(
+      {
+        kind: "api_key",
+        id: SERVICE_KEY_ID,
+        owner_id: WORKSPACE,
+        workspace_id: null,
+        scopes: ["sessions:read"],
+      },
+      { kind: "api" },
+      crypto.randomUUID(),
+      { creatorId: null, kind: "operator" },
+    );
+    for (const caller of [
+      serviceKey(),
+      testCaller(WORKSPACE),
+      storedOperatorKey,
+    ]) {
+      const error = await service()
+        .getUsageSummary(caller, query("me"))
+        .catch((caught: unknown) => caught);
+      expect((error as SessionServiceError).code).toBe("FORBIDDEN");
+    }
+    expect(asked).toHaveLength(1);
   });
 
   test("scope=agent sums one agent's sessions for its managers, after the agent is found", async () => {
@@ -731,17 +906,113 @@ describe("usage service", () => {
     ]);
   });
 
-  test("scope=agent needs agent_id and no group_by; agent_id needs scope=agent", () => {
+  test("scope=agent needs agent_id and no group_by; the other scopes take agent_id as a narrowing", () => {
     for (const input of [
       { scope: "agent" },
       { scope: "agent", agent_id: AGENT, group_by: "user" },
-      { scope: "me", agent_id: AGENT },
     ]) {
       expect(
         usageSummaryQuerySchema.safeParse({ ...input, since: "2026-10-01" })
           .success,
       ).toBe(false);
     }
+    expect(
+      usageSummaryQuerySchema.safeParse({
+        scope: "me",
+        agent_id: AGENT,
+        since: "2026-10-01",
+      }).success,
+    ).toBe(true);
+  });
+
+  test("team_id and agent_id narrow each read to the caller's workspace, and ask for no standing of their own", async () => {
+    const team = crypto.randomUUID();
+    const since = "2026-10-01";
+    const narrow = { ownerId: WORKSPACE, teamId: team, agentId: AGENT };
+    asked.length = 0;
+    peopleAsked.length = 0;
+    // A member reads its own sessions narrowed, though it manages no agent.
+    await service().getUsageSummary(
+      user("member"),
+      usageSummaryQuerySchema.parse({
+        scope: "me",
+        team_id: team,
+        agent_id: AGENT,
+        since,
+      }),
+    );
+    await service().getUsageSeries(
+      user("member"),
+      usageSeriesQuerySchema.parse({ scope: "me", team_id: team, since }),
+    );
+    await service().getUsageBreakdown(
+      user("admin"),
+      usageBreakdownQuerySchema.parse({
+        scope: "installation",
+        by: "agent",
+        agent_id: AGENT,
+        since,
+      }),
+    );
+    // Omitted, the read is the one it was.
+    await service().getUsageSeries(
+      user("member"),
+      usageSeriesQuerySchema.parse({ scope: "me", since }),
+    );
+    // With scope=agent, agent_id is the scope and team_id narrows it.
+    await service().getUsageSummary(
+      user("admin"),
+      usageSummaryQuerySchema.parse({
+        scope: "agent",
+        agent_id: AGENT,
+        team_id: team,
+        since,
+      }),
+    );
+    await service().getUsageOutcomes(
+      user("member"),
+      usageOutcomesQuerySchema.parse({ scope: "me", team_id: team, since }),
+    );
+    expect(asked).toEqual([
+      { kind: "user", ownerId: WORKSPACE, userId: USER, narrow },
+      {
+        kind: "user",
+        ownerId: WORKSPACE,
+        userId: USER,
+        narrow: { ownerId: WORKSPACE, teamId: team },
+      },
+      {
+        kind: "installation",
+        narrow: { ownerId: WORKSPACE, agentId: AGENT },
+      },
+      { kind: "user", ownerId: WORKSPACE, userId: USER },
+      {
+        kind: "agent",
+        ownerId: WORKSPACE,
+        agentId: AGENT,
+        narrow: { ownerId: WORKSPACE, teamId: team },
+      },
+      {
+        kind: "user",
+        ownerId: WORKSPACE,
+        userId: USER,
+        narrow: { ownerId: WORKSPACE, teamId: team },
+      },
+    ]);
+    // A team id the workspace may not have is the reader's to find empty.
+    await service().getUsagePeople(
+      user("admin"),
+      usagePeopleQuerySchema.parse({ team_id: team, since }),
+    );
+    expect(peopleAsked).toEqual([{ ownerId: WORKSPACE, teamId: team }]);
+    // Narrowing gives a member no people of the workspace.
+    const error = await service()
+      .getUsagePeople(
+        user("member"),
+        usagePeopleQuerySchema.parse({ team_id: team, since }),
+      )
+      .catch((caught: unknown) => caught);
+    expect((error as SessionServiceError).code).toBe("FORBIDDEN");
   });
 
   // The rule GET /v1/sessions applies: a key bound to an agent reaches that
@@ -766,6 +1037,7 @@ describe("usage service", () => {
           throw new Error("not read");
         },
         agentExists: async () => false,
+        agentCosts: async () => new Map(),
         sessionUsage: async () => null,
         usageSummary: async () => {
           throw new Error("not read");
@@ -949,9 +1221,7 @@ describe("usage service", () => {
       "남",
     ]);
     expect(await names(user("member"), "me", "user")).toEqual(["나", null]);
-    expect(await names(serviceKey(), "me", "user")).toEqual([null, null]);
     expect(await names(user("member"), "me", "agent")).toEqual(["나", "남"]);
-    expect(await names(serviceKey(), "me", "agent")).toEqual(["나", "남"]);
     const [mine, theirs] =
       (await service().getUsageSummary(user("admin"), grouped("me", "user")))
         .groups ?? [];
@@ -1023,6 +1293,17 @@ describe("usage service", () => {
     });
   });
 
+  test("sumUsd adds the printed amounts exactly, carrying past the decimal point", () => {
+    expect(sumUsd(["0.999999", "0.000001"])).toBe("1.000000");
+    expect(sumUsd(["9.999999", "0.000001", "90"])).toBe("100.000000");
+    // As floats these would read 0.30000000000000004.
+    expect(sumUsd(["0.1", "0.2"])).toBe("0.3");
+    expect(sumUsd(["0.5", "0.25"])).toBe("0.75");
+    expect(sumUsd(["0.000001", "-0.000002"])).toBe("-0.000001");
+    expect(sumUsd(["12", "3"])).toBe("15");
+    expect(sumUsd([])).toBe("0");
+  });
+
   test("breakdown token counts stop at the largest safe integer as provider_tokens does", async () => {
     const max = Number.MAX_SAFE_INTEGER;
     // One session at the cap plus one more call, and two sessions at it.
@@ -1046,6 +1327,7 @@ describe("usage service", () => {
           throw new Error("not read");
         },
         agentExists: async () => false,
+        agentCosts: async () => new Map(),
         sessionUsage: async () => null,
         usageSummary: async () => {
           throw new Error("not read");
@@ -1157,6 +1439,7 @@ describe("usage service", () => {
             installationUsage: notRead,
             executionQueueFlow: notRead,
             agentExists: async () => false,
+            agentCosts: async () => new Map(),
             sessionUsage: async () => null,
             usageSummary: notRead,
             unknownPriceUsage: notRead,
@@ -1261,6 +1544,7 @@ describe("usage service", () => {
         installationUsage: notRead,
         executionQueueFlow: notRead,
         agentExists: async () => false,
+        agentCosts: async () => new Map(),
         sessionUsage: async () => null,
         usageSummary: notRead,
         unknownPriceUsage: notRead,
@@ -1435,10 +1719,14 @@ describe("usage service", () => {
         until: readAt.toISOString(),
       },
       refreshed_at: readAt.toISOString(),
+      bucket: "day",
       unknown_price: { call_count: 2, token_count: 900 },
       buckets: [
         {
           date: "2026-10-01",
+          since: "2026-10-01T00:00:00.000Z",
+          until: "2026-10-02T00:00:00.000Z",
+          days: 1,
           session_count: 2,
           cost_usd: "1.000000",
           cost_complete: false,
@@ -1449,6 +1737,9 @@ describe("usage service", () => {
         },
         {
           date: "2026-10-02",
+          since: "2026-10-02T00:00:00.000Z",
+          until: "2026-10-03T00:00:00.000Z",
+          days: 1,
           session_count: 0,
           cost_usd: "0",
           cost_complete: true,
@@ -1459,6 +1750,47 @@ describe("usage service", () => {
         },
       ],
     });
+  });
+
+  test("bucket=auto reads hours up to a day, days up to 31 days and weeks past that, and says which", async () => {
+    unitsAsked.length = 0;
+    const DAY = 86_400_000;
+    const since = new Date("2026-10-01T00:00:00.000Z");
+    const read = async (bucket: string, ms?: number) =>
+      (
+        await service().getUsageSeries(
+          user("admin"),
+          usageSeriesQuerySchema.parse({
+            scope: "me",
+            since: since.toISOString(),
+            ...(ms === undefined
+              ? {}
+              : { until: new Date(since.getTime() + ms).toISOString() }),
+            bucket,
+          }),
+        )
+      ).bucket;
+    expect([
+      await read("auto", DAY),
+      await read("auto", DAY + 1),
+      await read("auto", 31 * DAY),
+      await read("auto", 31 * DAY + 1),
+      await read("auto", 90 * DAY),
+      // No until: the period runs to now, months past since.
+      await read("auto"),
+      await read("hour", 2 * DAY),
+      await read("week", DAY),
+    ]).toEqual(["hour", "day", "day", "week", "week", "week", "hour", "week"]);
+    expect(unitsAsked).toEqual([
+      "hour",
+      "day",
+      "day",
+      "week",
+      "week",
+      "week",
+      "hour",
+      "week",
+    ]);
   });
   test("a hidden recent achievement has no session, title or link fields, and its pull request's address and file changes when it has them", async () => {
     const notRead = async () => {
@@ -1487,6 +1819,7 @@ describe("usage service", () => {
         installationUsage: notRead,
         executionQueueFlow: notRead,
         agentExists: async () => false,
+        agentCosts: async () => new Map(),
         sessionUsage: async () => null,
         usageSummary: notRead,
         unknownPriceUsage: notRead,
@@ -1582,5 +1915,95 @@ describe("usage service", () => {
       { added: 2, modified: 3, removed: 0 },
       null,
     ]);
+  });
+});
+
+describe("agent costs", () => {
+  const MINE = crypto.randomUUID();
+  const THEIRS = crypto.randomUUID();
+  const IDLE = crypto.randomUUID();
+  // Administers MINE alone; reads no other agent's usage.
+  const adminOfMine = createAuthorizationPolicy({
+    agents: {
+      agentOf: async (_workspace, resource) =>
+        resource.kind === "agent" ? resource.id : null,
+      isAdmin: async (workspace, agentId, userId) =>
+        workspace === WORKSPACE && agentId === MINE && userId === USER,
+    },
+  });
+  const read = (
+    caller: Caller,
+    ids: readonly string[],
+    policy = createAuthorizationPolicy(),
+  ) =>
+    service(record, 0, policy).getUsageAgentCosts(
+      caller,
+      usageAgentCostsQuerySchema.parse({ ids: ids.join(",") }),
+    );
+
+  beforeEach(() => {
+    agentCosts.clear();
+    agentCosts.set(MINE, 96_400_000);
+    agentCosts.set(THEIRS, 1_500_000);
+    agentCosts.set(IDLE, 0);
+    costsAsked.length = 0;
+    setSystemTime(new Date("2026-12-18T15:30:00.000Z"));
+  });
+  afterEach(() => {
+    setSystemTime();
+  });
+
+  test("a workspace admin reads every agent the reader found, in the order asked, from 00:00 UTC 30 days back", async () => {
+    const unknown = crypto.randomUUID();
+    const costs = await read(user("admin"), [THEIRS, unknown, IDLE, MINE]);
+    expect(usageAgentCostsResponseSchema.parse(costs)).toEqual({
+      since: "2026-11-18T00:00:00.000Z",
+      items: [
+        { agent_id: THEIRS, cost_micros: 1_500_000 },
+        { agent_id: IDLE, cost_micros: 0 },
+        { agent_id: MINE, cost_micros: 96_400_000 },
+      ],
+    });
+    expect(costsAsked).toEqual([
+      {
+        ownerId: WORKSPACE,
+        agentIds: [THEIRS, unknown, IDLE, MINE],
+        since: new Date("2026-11-18T00:00:00.000Z"),
+      },
+    ]);
+  });
+
+  test("an agent's admin reads that agent alone, and the others leave no trace", async () => {
+    const both = await read(user("member"), [THEIRS, MINE], adminOfMine);
+    expect(both.items).toEqual([{ agent_id: MINE, cost_micros: 96_400_000 }]);
+    // Asking for an agent it may not read answers as asking without it.
+    expect(await read(user("member"), [MINE], adminOfMine)).toEqual(both);
+  });
+
+  test("a member who administers no agent reads none, the same as for ids of no agent", async () => {
+    const stranger = await read(user("member"), [MINE, THEIRS, IDLE]);
+    expect(stranger).toEqual({
+      since: "2026-11-18T00:00:00.000Z",
+      items: [],
+    });
+    expect(
+      await read(user("member"), [crypto.randomUUID(), crypto.randomUUID()]),
+    ).toEqual(stranger);
+  });
+
+  test("an id given twice, or in capitals, is asked for once", async () => {
+    await read(user("admin"), [MINE.toUpperCase(), MINE, THEIRS]);
+    expect(costsAsked.map((asked) => asked.agentIds)).toEqual([[MINE, THEIRS]]);
+  });
+
+  test("the window starts at 00:00 UTC, whatever the hour of the read", async () => {
+    setSystemTime(new Date("2026-12-18T00:00:00.000Z"));
+    expect((await read(user("admin"), [MINE])).since).toBe(
+      "2026-11-18T00:00:00.000Z",
+    );
+    setSystemTime(new Date("2026-12-18T23:59:59.999Z"));
+    expect((await read(user("admin"), [MINE])).since).toBe(
+      "2026-11-18T00:00:00.000Z",
+    );
   });
 });

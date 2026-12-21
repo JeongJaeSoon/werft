@@ -3,8 +3,10 @@ import { achievementRulesKo } from "./achievement-rules.ts";
 import { achievementsKo } from "./achievements.ts";
 import { agentAccessKo } from "./agent-access.ts";
 import { agentAdminsKo } from "./agent-admins.ts";
+import { agentBudgetKo } from "./agent-budget.ts";
 import { agentConversationsKo } from "./agent-conversations.ts";
 import { agentCredentialsKo } from "./agent-credentials.ts";
+import { agentEmergencyStopKo } from "./agent-emergency-stop.ts";
 import { agentFollowUpsKo } from "./agent-follow-ups.ts";
 import { agentGitHubKo } from "./agent-github.ts";
 import { agentListKo } from "./agent-list.ts";
@@ -12,11 +14,14 @@ import { agentMemoryKo } from "./agent-memory.ts";
 import { agentNewKo } from "./agent-new.ts";
 import { agentOverviewKo } from "./agent-overview.ts";
 import { agentReleasesKo } from "./agent-releases.ts";
+import { agentRoutinesKo } from "./agent-routines.ts";
 import { agentSettingsKo } from "./agent-settings.ts";
 import { agentSkillsKo } from "./agent-skills.ts";
+import { agentUsageKo } from "./agent-usage.ts";
 import { apiKeysKo } from "./api-keys.ts";
 import { auditLogKo } from "./audit-log.ts";
 import { authKo } from "./auth.ts";
+import { budgetTimeZoneKo } from "./budget-time-zone.ts";
 import { commonKo } from "./common.ts";
 import { dmKo } from "./dm.ts";
 import { errorsKo } from "./errors.ts";
@@ -25,6 +30,7 @@ import { githubKo } from "./github.ts";
 import { githubUserLinkKo } from "./github-user-link.ts";
 import { homeKo } from "./home.ts";
 import { homeTimelineKo } from "./home-timeline.ts";
+import { inboxKo } from "./inbox.ts";
 import { linkedKo } from "./linked.ts";
 import { loginMethodsKo } from "./login-methods.ts";
 import { loginProvidersKo } from "./login-providers.ts";
@@ -35,6 +41,7 @@ import { modelsKo } from "./models.ts";
 import { networkAccessKo } from "./network-access.ts";
 import { outputsKo } from "./outputs.ts";
 import { preferencesKo } from "./preferences.ts";
+import { rosterKo } from "./roster.ts";
 import { runtimePackagesKo } from "./runtime-packages.ts";
 import { sessionCleanupsKo } from "./session-cleanups.ts";
 import { sessionListKo } from "./session-list.ts";
@@ -74,7 +81,7 @@ export const slackKo = {
   "slack.error.consoleOrigin":
     "콘솔의 공개 주소(CONSOLE_ORIGIN)가 설정되지 않아 Slack 앱을 만들 수 없습니다. 관리자에게 설정을 요청하세요.",
   "slack.error.eventsUrl":
-    "Slack이 이벤트를 보낼 https 주소를 알 수 없습니다. 관리자에게 CONSOLE_ORIGIN 설정을 요청하거나, 이벤트를 콘솔과 따로 받으면 어드민이 설정 > 연동 > Slack의 이벤트 입구 주소를 적으세요.",
+    "Slack이 이벤트를 보낼 https 주소를 알 수 없습니다. 관리자에게 CONSOLE_ORIGIN 설정을 요청하거나, 이벤트를 콘솔과 따로 받으면 어드민이 설정 > 연결·도구 > 앱 연동 > Slack의 이벤트 입구 주소를 적으세요.",
   "slack.error.creating":
     "앱 생성 결과를 확인 중입니다. Slack에 앱이 있는지 관리자에게 확인한 뒤 새로고침하세요.",
   "slack.error.notInstalled": "Slack 앱을 설치한 뒤 채널을 연결하세요.",
@@ -148,23 +155,23 @@ export const slackKo = {
     "Slack이 이 앱의 설정 갱신에 답하지 않았습니다. 새로 더해진 이벤트를 받지 못할 수 있습니다. 다시 확인을 누르세요. 누르지 않으면 서버가 다음에 시작할 때 다시 시도합니다.",
   "slack.repositoryRequired.title": "Slack에서는 세션을 시작할 수 없습니다",
   "slack.repositoryRequired.body":
-    "활성 릴리스({release})로는 Slack 세션이 시작되지 못합니다. 릴리스의 저장소가 카탈로그에서 빠졌거나 워크스페이스 상한이 허용하지 않거나, 에이전트의 GitHub 설정을 읽을 수 없기 때문입니다. Slack 멘션과 DM은 거절되고 스레드에 안내만 남습니다. 연결은 할 수 있습니다. GitHub 설정을 확인하고 상세 설정에서 다시 저장하면 새 릴리스가 만들어집니다.",
+    "지금 설정({release})으로는 Slack 세션이 시작되지 못합니다. 그 설정의 저장소가 카탈로그에서 빠졌거나 워크스페이스 상한이 허용하지 않거나, 에이전트의 GitHub 설정을 읽을 수 없기 때문입니다. Slack 멘션과 DM은 거절되고 스레드에 안내만 남습니다. 연결은 할 수 있습니다. GitHub 설정을 확인하고 상세 설정에서 다시 저장하면 새 설정이 만들어집니다.",
   "slack.issuerChanged.title": "다른 Slack 사용자가 만든 앱입니다",
   "slack.issuerChanged.body":
     "앱을 만든 Slack 사용자({previous})와 지금 App Configuration Token의 사용자({user})가 다릅니다. 이 토큰으로는 앱을 설치하거나 고치지 못할 수 있습니다. 설치가 실패하면 {previous}의 토큰을 다시 등록하거나 {user}를 앱 공동 작업자로 추가하세요. 앱을 Slack에서 이미 지웠다면 위험 구역에서 앱을 삭제하고 다시 설치하세요.",
   "slack.releaseUnavailable.title": "Slack에서는 세션을 시작할 수 없습니다",
   "slack.releaseUnavailable.body":
-    "지금 설정({release})의 모델 연결이 꺼졌거나, 그 모델이 연결의 모델 목록에서 빠졌습니다. Slack 멘션과 DM은 거절되고 스레드에 안내만 남습니다. 상세 설정에서 쓸 수 있는 연결과 모델을 골라 저장하면 새 릴리스가 만들어집니다.",
+    "지금 설정({release})의 모델 연결이 꺼졌거나, 그 모델이 연결의 모델 목록에서 빠졌습니다. Slack 멘션과 DM은 거절되고 스레드에 안내만 남습니다. 상세 설정에서 쓸 수 있는 연결과 모델을 골라 저장하면 새 설정이 만들어집니다.",
   "slack.noActiveRelease.title": "지금 설정이 없습니다",
   "slack.noActiveRelease.body":
-    "첫 설정을 쓰기 전에는 Slack 멘션과 DM이 거절되고 스레드에 안내만 남습니다. 상세 설정에서 연결과 모델을 골라 저장하면 첫 릴리스가 만들어집니다.",
+    "첫 설정을 쓰기 전에는 Slack 멘션과 DM이 거절되고 스레드에 안내만 남습니다. 상세 설정에서 연결과 모델을 골라 저장하면 첫 설정이 만들어집니다.",
   "slack.state.error": "오류",
   "slack.createInstall": "Slack 앱 만들고 설치",
   "slack.configToken.unset":
     "워크스페이스에 App Configuration Token이 등록되지 않아 앱을 만들 수 없습니다.",
   "slack.configToken.needs_reentry":
     "워크스페이스에 저장된 토큰을 사용할 수 없어 앱을 만들 수 없습니다.",
-  "slack.configToken.settings": "연동 > Slack에서 토큰 등록",
+  "slack.configToken.settings": "앱 연동 > Slack에서 토큰 등록",
   "slack.configToken.askAdmin": "어드민에게 토큰 등록을 요청하세요.",
   "slack.install": "Slack 앱 설치",
   "slack.reinstall": "다시 설치",
@@ -177,6 +184,8 @@ export const slackKo = {
   "slack.deleted": "Slack 앱을 삭제했습니다.",
   "slack.deletedCleanupFailed":
     "Werft에서는 Slack 앱을 삭제했지만 Slack 쪽 정리에 실패했습니다. Slack 앱 관리 화면(api.slack.com/apps)에서 앱을 지워 주세요.",
+  "slack.deletedTokenUnreadable":
+    "Werft에서는 Slack 앱을 삭제했지만 봇 토큰을 이 서버에서 열지 못해(키가 다르거나 저장된 값이 망가짐) Slack에서 철회하지 못했습니다. 앱 설정 화면(api.slack.com/apps의 OAuth & Permissions)에서 직접 철회하고, 앱이 아직 남아 있으면 지워 주세요.",
   "slack.revoke": "연결 해제",
   "slack.revokeTitle": "Slack 연결 해제",
   "slack.revokeWarning":
@@ -207,8 +216,8 @@ export const slackKo = {
   "slack.addChannel": "채널 추가",
   "slack.cardHint": "이 에이전트가 Slack에서 쓰는 앱, 주소, 채널입니다.",
   "slack.tokenHint":
-    "이 에이전트의 Slack 앱을 만들 때 쓰는 워크스페이스의 {token}입니다. 등록과 교체는 연동 > Slack에서 합니다.",
-  "slack.tokenManage": "연동 > Slack에서 관리",
+    "이 에이전트의 Slack 앱을 만들 때 쓰는 워크스페이스의 {token}입니다. 등록과 교체는 앱 연동 > Slack에서 합니다.",
+  "slack.tokenManage": "앱 연동 > Slack에서 관리",
   "slack.addressesHint":
     "이 에이전트의 앱이 쓰는 이벤트 요청 URL입니다. 콘솔이 앱을 만들 때 자동으로 넣고, Slack이 이 주소를 확인해야 채널 글을 받습니다.",
   "slack.appsHint":
@@ -314,14 +323,14 @@ export const slackKo = {
   "slack.judgments.noRelease":
     "지금 설정이 없어 판단에 쓰는 에이전트 지침이 없습니다.",
   "slack.judgments.noSnapshot":
-    "지금 설정은 지침을 남기기 전에 만들어 판단은 고정 기준만 씁니다. 새 릴리스를 만들면 저장소의 지침이 반영됩니다.",
+    "지금 설정은 지침을 남기기 전에 만들어 판단은 고정 기준만 씁니다. 설정을 바꿔 저장하면 저장소의 지침이 반영됩니다.",
   "slack.judgments.noRepository":
     "판단 지침은 저장소의 AGENTS.md로 정합니다. 저장소를 연결하면 쓸 수 있습니다.",
-  "slack.judgments.instructions": "M1 지침: 릴리스 {release}, commit {commit}",
+  "slack.judgments.instructions": "M1 지침: 설정 {release}, commit {commit}",
   "slack.judgments.instructionsAbsent":
-    "M1 지침: 릴리스 {release}, commit {commit}에 지침 파일이 없어 고정 기준만 씁니다.",
+    "M1 지침: 설정 {release}, commit {commit}에 지침 파일이 없어 고정 기준만 씁니다.",
   "slack.judgments.instructionsNewer":
-    "저장소에 더 새 지침이 있습니다. 새 릴리스를 만들면 반영됩니다.",
+    "저장소에 더 새 지침이 있습니다. 설정을 바꿔 저장하면 반영됩니다.",
   "slack.judgments.headRefused":
     "GitHub가 저장소 읽기 요청을 거절해 더 새 지침이 있는지 모릅니다. 다시 해도 낫지 않습니다. GitHub App의 권한, 저장소 상태, GitHub의 IP allow list 등을 확인하세요.",
   "slack.judgments.headApiBase":
@@ -464,6 +473,7 @@ export const ko = {
   ...authKo,
   ...homeKo,
   ...homeTimelineKo,
+  ...inboxKo,
   ...membersKo,
   ...teamsKo,
   ...teamBudgetKo,
@@ -474,6 +484,8 @@ export const ko = {
   ...agentCredentialsKo,
   ...agentOverviewKo,
   ...agentAdminsKo,
+  ...agentBudgetKo,
+  ...agentUsageKo,
   ...modelsKo,
   ...settingsKo,
   ...sessionsKo,
@@ -482,12 +494,15 @@ export const ko = {
   ...linkedKo,
   ...loginSessionsKo,
   ...dmKo,
+  ...rosterKo,
   ...loginMethodsKo,
   ...loginProvidersKo,
   ...executionLimitsKo,
+  ...budgetTimeZoneKo,
   ...auditLogKo,
   ...outputsKo,
   ...sessionTaskKo,
+  ...agentEmergencyStopKo,
   ...sessionCleanupsKo,
   ...runtimePackagesKo,
   ...apiKeysKo,
@@ -507,6 +522,7 @@ export const ko = {
   ...agentAccessKo,
   ...agentConversationsKo,
   ...agentFollowUpsKo,
+  ...agentRoutinesKo,
   ...agentMemoryKo,
   ...memoryAccessKo,
   ...usageKo,

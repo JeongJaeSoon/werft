@@ -2,8 +2,18 @@
 // Every name, label and help line lives here; apps/docs/content/docs/run-server/self-hosting/reference/metrics.mdx is
 // their reference for operators.
 import { ENDED_ADMISSION_STATES } from "@werft-ai/contracts";
-import type { PlatformMetricsSnapshot } from "@werft-ai/db";
-import { publicStatus } from "@werft-ai/platform";
+import {
+  type PlatformMetricsSnapshot,
+  SEAT_HANDOVER_BUCKETS,
+  WORKER_STARTUP_BUCKETS,
+  WORKER_STARTUP_PHASES,
+} from "@werft-ai/db";
+import {
+  type ProviderCallGrade,
+  publicStatus,
+  SCHEDULER_PASS_DURATION_BUCKETS,
+  SCHEDULER_PASS_PHASES,
+} from "@werft-ai/platform";
 
 /** The one place the metric prefix is set. */
 export const METRIC_PREFIX = "werft";
@@ -27,6 +37,8 @@ export const TURN_DURATION_BUCKETS = [
 export const TOOL_LABEL_LIMIT = 100;
 const MODEL_LABEL_LIMIT = 50;
 export const OTHER = "other";
+
+const PROVIDER_CALL_GRADES: readonly ProviderCallGrade[] = ["first", "second"];
 
 export type SessionState =
   | "ended"
@@ -128,6 +140,21 @@ class Tally {
   }
 }
 
+/** Keeps the largest value of samples whose labels became equal, in first order. */
+class Longest {
+  private readonly rows = new Map<string, Sample>();
+  add(labels: Labels, value: number) {
+    const key = JSON.stringify(labels);
+    const row = this.rows.get(key);
+    if (row === undefined || Number(row.value) < value) {
+      this.rows.set(key, { labels, value });
+    }
+  }
+  samples(): Sample[] {
+    return [...this.rows.values()];
+  }
+}
+
 // cost_usd is numeric(14, 6): summed as integer micro-dollars, so folding
 // several models into `other` adds no float error.
 function micros(text: string): bigint {
@@ -219,6 +246,46 @@ export function metricFamilies(snapshot: PlatformMetricsSnapshot): Family[] {
     throttles.add(labels, BigInt(row.count));
   }
 
+  // Each grade of every line a provider stood up has a series, 0 while
+  // empty; an agent has one only while it has a call in a line.
+  const lineWaiting = new Tally();
+  const lineOldest = new Longest();
+  for (const row of snapshot.providerThrottles) {
+    for (const grade of PROVIDER_CALL_GRADES) {
+      const labels = {
+        connection: row.connectionId,
+        model: throttledModel(row.model),
+        grade,
+      };
+      lineWaiting.add(labels, 0n);
+      lineOldest.add(labels, 0);
+    }
+  }
+  const agentWaiting = new Tally();
+  const agentOldest = new Longest();
+  for (const row of snapshot.providerLineWaits) {
+    const labels = {
+      connection: row.connectionId,
+      model: throttledModel(row.model),
+      grade: row.grade,
+    };
+    lineWaiting.add(labels, BigInt(row.waiting));
+    lineOldest.add(labels, row.oldestWaitSeconds);
+    agentWaiting.add({ ...labels, agent: row.agent }, BigInt(row.waiting));
+    agentOldest.add({ ...labels, agent: row.agent }, row.oldestWaitSeconds);
+  }
+  const agentSent = new Tally();
+  for (const row of snapshot.providerLineOuts) {
+    agentSent.add(
+      {
+        connection: row.connectionId,
+        model: throttledModel(row.model),
+        agent: row.agent,
+      },
+      BigInt(row.sent),
+    );
+  }
+
   const durations: Sample[] = [];
   for (const row of snapshot.settledTurns) {
     TURN_DURATION_BUCKETS.forEach((bound, i) => {
@@ -239,12 +306,70 @@ export function metricFamilies(snapshot: PlatformMetricsSnapshot): Family[] {
     );
   }
 
+  // No row (no pass yet, or a scheduler older than the totals): every
+  // scheduler family is left without samples rather than read as zero.
+  const passes = snapshot.schedulerPasses;
+  const passTotal = (
+    value: (totals: NonNullable<typeof passes>) => number,
+  ): Sample[] =>
+    passes === null ? [] : [{ labels: {}, value: value(passes) }];
+  const passDurations: Sample[] = [];
+  if (passes !== null) {
+    const count = passes.completed + passes.more + passes.failed;
+    SCHEDULER_PASS_DURATION_BUCKETS.forEach((bound, i) => {
+      passDurations.push({
+        suffix: "_bucket",
+        labels: { le: String(bound) },
+        value: passes.durationLe[i] ?? 0,
+      });
+    });
+    passDurations.push(
+      { suffix: "_bucket", labels: { le: "+Inf" }, value: count },
+      { suffix: "_sum", labels: {}, value: passes.durationSeconds },
+      { suffix: "_count", labels: {}, value: count },
+    );
+  }
+
+  // A start kind no worker reported has no series, as under an older gateway.
+  const startupDurations: Sample[] = [];
+  for (const row of snapshot.workerStartups) {
+    for (const phase of WORKER_STARTUP_PHASES) {
+      const totals = row.phases[phase];
+      const labels = { phase, start_kind: row.startKind };
+      WORKER_STARTUP_BUCKETS.forEach((bound, i) => {
+        startupDurations.push({
+          suffix: "_bucket",
+          labels: { ...labels, le: String(bound) },
+          value: totals.le[i] ?? 0,
+        });
+      });
+      startupDurations.push(
+        {
+          suffix: "_bucket",
+          labels: { ...labels, le: "+Inf" },
+          value: totals.count,
+        },
+        { suffix: "_sum", labels, value: totals.seconds },
+        { suffix: "_count", labels, value: totals.count },
+      );
+    }
+  }
+
   return [
     {
       name: "sessions",
       type: "gauge",
       help: "Sessions by state, with the public status and the admission state it is read from.",
       samples: sessions.samples(),
+    },
+    {
+      name: "sessions_open",
+      type: "gauge",
+      help: "Sessions not stopping, stopped, closing or closed, by the agent's slug and what each holds, under the first that fits: seat (a launch holds a worker slot), paused (pausing or paused), checkpoint (set aside by a task's time rules, its volume reclaimable once a restore point covers it), volume (its workspace volume and no worker). Only agents with an open session. agent _none is a session no agent runs, _unknown one whose agent is not read back.",
+      samples: snapshot.openSessions.map((row) => ({
+        labels: { agent: row.agent, holding: row.holding },
+        value: row.count,
+      })),
     },
     {
       name: "sessions_by_worker_image",
@@ -322,6 +447,36 @@ export function metricFamilies(snapshot: PlatformMetricsSnapshot): Family[] {
       samples: throttles.samples(),
     },
     {
+      name: "provider_line_waiting",
+      type: "gauge",
+      help: "Model calls standing in a provider's line on the connection and model and still asking, by grade: first (a person waits on it), second (anything else). 0 when none waits.",
+      samples: lineWaiting.samples(),
+    },
+    {
+      name: "provider_line_oldest_wait_seconds",
+      type: "gauge",
+      help: "How long the longest-waiting call of provider_line_waiting has waited since its first ask, by grade; 0 when none waits.",
+      samples: lineOldest.samples(),
+    },
+    {
+      name: "provider_line_agent_waiting",
+      type: "gauge",
+      help: "provider_line_waiting by the agent's slug; only agents with a call in a line. agent _none is a session with no agent, _unknown a call whose agent is not read back (a judgment or summary call).",
+      samples: agentWaiting.samples(),
+    },
+    {
+      name: "provider_line_agent_oldest_wait_seconds",
+      type: "gauge",
+      help: "provider_line_oldest_wait_seconds by the agent's slug; only agents with a call in a line.",
+      samples: agentOldest.samples(),
+    },
+    {
+      name: "provider_line_agent_sent_last_minute",
+      type: "gauge",
+      help: "Second-grade model calls a standing line let out for the agent's own work in the last minute, by the agent's slug; only agents it let one out for. A call the provider turned away and the line let out again counts again. agent _unknown is an agent no longer read back.",
+      samples: agentSent.samples(),
+    },
+    {
       name: "launch_queue_sessions",
       type: "gauge",
       help: "Sessions waiting for the scheduler to launch a worker.",
@@ -338,6 +493,113 @@ export function metricFamilies(snapshot: PlatformMetricsSnapshot): Family[] {
         snapshot.launchQueue === null
           ? []
           : [{ labels: {}, value: snapshot.launchQueue.oldestWaitSeconds }],
+    },
+    {
+      name: "seat_handover_requested_total",
+      type: "counter",
+      help: "Idle workers told to stop the background work their session left running so a waiting person gets their slot, each launch once. Less seat_handover_duration_seconds_count: the workers that kept their slot (a capture that failed, or one that stops for no one) and the few still stopping. One that kept it says so in its own log: worker.handover.kept, metric seat_handover_kept_total.",
+      samples: [{ labels: {}, value: snapshot.seatHandovers.told }],
+    },
+    {
+      name: "seat_handover_duration_seconds",
+      type: "histogram",
+      help: "From the scheduler's ask to the slot coming back, for the workers of seat_handover_requested_total that gave their slot up.",
+      samples: [
+        ...SEAT_HANDOVER_BUCKETS.map((bound, i) => ({
+          suffix: "_bucket",
+          labels: { le: String(bound) },
+          value: snapshot.seatHandovers.le[i] ?? 0,
+        })),
+        {
+          suffix: "_bucket",
+          labels: { le: "+Inf" },
+          value: snapshot.seatHandovers.handed,
+        },
+        { suffix: "_sum", labels: {}, value: snapshot.seatHandovers.seconds },
+        { suffix: "_count", labels: {}, value: snapshot.seatHandovers.handed },
+      ],
+    },
+    {
+      name: "seat_handover_late_total",
+      type: "counter",
+      help: "Of the workers of seat_handover_duration_seconds, those whose slot came back more than 120 seconds after they were told: the scheduler had stopped counting on that slot and asked the next worker for the same person.",
+      samples: [{ labels: {}, value: snapshot.seatHandovers.late }],
+    },
+    {
+      name: "scheduler_pass_duration_seconds",
+      type: "histogram",
+      help: "Wall-clock time of each scheduler pass that ran under the pass lock, from taking the lock to its summary line.",
+      samples: passDurations,
+    },
+    {
+      name: "scheduler_passes_total",
+      type: "counter",
+      help: "Scheduler passes that ran under the pass lock: completed, more (it stopped launching at its time with sessions still in line), or failed (a step failed, the pass exited non-zero; it outranks more).",
+      samples:
+        passes === null
+          ? []
+          : [
+              { labels: { outcome: "completed" }, value: passes.completed },
+              { labels: { outcome: "more" }, value: passes.more },
+              { labels: { outcome: "failed" }, value: passes.failed },
+            ],
+    },
+    {
+      name: "scheduler_pass_launches_total",
+      type: "counter",
+      help: "Workers the scheduler passes launched.",
+      samples: passTotal((totals) => totals.launches),
+    },
+    {
+      name: "scheduler_pass_reconciled_total",
+      type: "counter",
+      help: "Executions the scheduler passes went through against the provider, summed over the passes.",
+      samples: passTotal((totals) => totals.reconciled),
+    },
+    {
+      name: "scheduler_pass_idle_stops_total",
+      type: "counter",
+      help: "Idle workers the scheduler passes asked to stop so a waiting session gets their room.",
+      samples: passTotal((totals) => totals.idleStops),
+    },
+    {
+      name: "scheduler_pass_workspaces_scanned_total",
+      type: "counter",
+      help: "Workspace volumes the scheduler passes listed for reclaim, every one listed, summed over the passes.",
+      samples: passTotal((totals) => totals.workspacesScanned),
+    },
+    {
+      name: "scheduler_pass_phase_seconds_total",
+      type: "counter",
+      help: "Time the scheduler passes spent in each phase: reconcile (rows against the provider, orphans, networks), make_room (idle stops, parks, seat handovers, yields), fill (launches), workspaces (volume reclaim).",
+      samples:
+        passes === null
+          ? []
+          : SCHEDULER_PASS_PHASES.map((phase) => ({
+              labels: { phase },
+              value: passes.phaseSeconds[phase],
+            })),
+    },
+    {
+      name: "scheduler_last_pass_end_timestamp_seconds",
+      type: "gauge",
+      help: "When the last scheduler pass that ran under the pass lock ended, in Unix seconds on the database's clock.",
+      samples: passTotal((totals) => totals.lastPassEndAt.getTime() / 1_000),
+    },
+    {
+      name: "worker_startups_total",
+      type: "counter",
+      help: "Worker startups that reached the engine's first answer, by how the worker found its workspace: restore (from a checkpoint), clone, reuse (the volume's own checkout), recreate (its own unsound checkout started over), init (an empty local git), keep (its own local git).",
+      samples: snapshot.workerStartups.map((row) => ({
+        labels: { start_kind: row.startKind },
+        value: row.startups,
+      })),
+    },
+    {
+      name: "worker_startup_duration_seconds",
+      type: "histogram",
+      help: "Time of each phase of the startups in worker_startups_total: launch (slot reserved to the worker's claim, on the database clock; left out when the launch row no longer says it), workspace (preparing the workspace to its restore and pinned repositories in place), engine (from there to the engine's first answer).",
+      samples: startupDurations,
     },
     {
       name: "conversation_turns_waiting",
@@ -371,6 +633,36 @@ export function metricFamilies(snapshot: PlatformMetricsSnapshot): Family[] {
       type: "counter",
       help: "Overheard channel posts removed from the judgment buffer before any judgment read them, because the agent stopped listening to the channel.",
       samples: [{ labels: {}, value: snapshot.overheardUnlistenedDropped }],
+    },
+    {
+      name: "conversation_repository_reads_total",
+      type: "counter",
+      help: "Repository reads by agents' own conversation turns, by tool and outcome: read, or the reason it was refused (such as private_repository, repository_not_allowed or unavailable).",
+      samples: snapshot.repositoryReads.map((row) => ({
+        labels: { tool: row.tool, outcome: row.outcome },
+        value: row.count,
+      })),
+    },
+    {
+      name: "egress_denials_last_10m",
+      type: "gauge",
+      help: "Destinations the egress proxy refused a session's engine that were first recorded in the last ten minutes, all sessions together: one per turn, host, port, method and reason, however often it was refused again.",
+      samples: [{ labels: {}, value: snapshot.recentEgressDenials.total }],
+    },
+    {
+      name: "egress_denials_top_session_last_10m",
+      type: "gauge",
+      help: "The most egress_denials_last_10m one session recorded; which session it is is read off egress_denials.",
+      samples: [{ labels: {}, value: snapshot.recentEgressDenials.topSession }],
+    },
+    {
+      name: "tool_denials_last_10m",
+      type: "gauge",
+      help: "Tool calls refused in the last ten minutes, by the audit record's basis: not_permitted (the agent's tool policy), hook_deny, approval_denied, approval_expired or approval_cancelled.",
+      samples: snapshot.recentToolDenials.map((row) => ({
+        labels: { basis: row.basis },
+        value: row.count,
+      })),
     },
     {
       name: "input_queue_oldest_age_seconds",

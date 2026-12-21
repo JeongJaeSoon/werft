@@ -6,7 +6,11 @@ import {
   runtimeConfigSchema,
 } from "@werft-ai/contracts";
 import { runtimeConfigWithMcp } from "../catalog/index.ts";
-import { attachedMcpServers } from "../extensions/index.ts";
+import {
+  type AttachedSkill,
+  attachedMcpServers,
+  attachedSkills,
+} from "../extensions/index.ts";
 import {
   builtinMcpServers,
   type McpClaimSession,
@@ -38,16 +42,15 @@ export function withEarlierConfig(
 /**
  * A config as `sessions.legacy_runtime_configs` holds it: one a session ran
  * before it was pinned to another, kept so a checkpoint made under it
- * restores. Without the credentials and variables a claim sets itself, none
- * of which a digest reads; its MCP servers stay, as `storedMcp` keeps them.
+ * restores. Without the credentials and rules a claim sets itself, none
+ * of which a digest reads; its MCP servers stay, as `storedMcp` keeps them,
+ * and so do its skills, which a digest reads by name and version.
  */
 export function storableLegacyConfig(config: RuntimeConfig): RuntimeConfig {
   const {
     disallowed_tools: _denied,
     // Re-merged at every claim from the rules saved then, like the denies.
     engine_settings: _settings,
-    env: _env,
-    extensions: _extensions,
     mcp_servers: _mcp,
     ...kept
   } = config;
@@ -81,24 +84,90 @@ function storedMcp(config: RuntimeConfig): Pick<RuntimeConfig, "mcp_servers"> {
 }
 
 /**
- * The config a claim of the session runs, with the servers that claim names
- * in it and a checkpoint's fingerprint reads: its workspace servers and the
+ * The config a claim of the session runs, with what that claim attaches and
+ * a checkpoint's fingerprint reads: its skills, its workspace servers and the
  * built-in `github`, on the release the session holds. What a session keeps
  * of itself when it is pinned to another release, or hands a session that
  * restores its checkpoints.
  */
-export function ranConfigWithMcp(
+export function ranConfigWithAttachments(
   ran: RuntimeConfig,
-  session: Pick<McpClaimSession, "workspaceMcp" | "githubMcp">,
+  session: Pick<McpClaimSession, "workspaceMcp" | "githubMcp" | "extensions">,
 ): RuntimeConfig {
   const attached = sessionAttachmentsOf(builtinMcpServers({}), session, {
     trust: false,
     werft: false,
   });
-  return runtimeConfigWithMcp(
+  const withMcp = runtimeConfigWithMcp(
     ran,
     attachedMcpServers(attached, "claimed"),
     LEGACY_CONFIG_TOKEN,
+  );
+  return withExtensions(withMcp, claimedExtensionsOf(attachedSkills(attached)));
+}
+
+/** The skills a session pinned, as a claim's config names them. */
+export function claimedExtensionsOf(
+  pinned: readonly AttachedSkill[],
+): RuntimeConfig["extensions"] {
+  return pinned.length === 0
+    ? undefined
+    : pinned.map(({ name, digest, scope, pluginName }) => ({
+        name,
+        digest,
+        scope,
+        ...(pluginName === undefined ? {} : { plugin_name: pluginName }),
+      }));
+}
+
+export function withExtensions(
+  config: RuntimeConfig,
+  extensions: RuntimeConfig["extensions"],
+): RuntimeConfig {
+  return extensions === undefined ? config : { ...config, extensions };
+}
+
+/**
+ * The configs a claim offers to restore under, each with its skills. One
+ * kept with its own keeps them. One without ran with the session's skills
+ * now, which is every config but those its row keeps; and when the row keeps
+ * one without, that one ran with none, or was kept before a session's skills
+ * could move, when they were the session's now: nothing tells which, so the
+ * configs without are offered both ways, the second filling what the cap
+ * leaves.
+ */
+export function withRestoreExtensions(
+  restore: { restore_runtime_configs?: RuntimeConfig[] },
+  extensions: RuntimeConfig["extensions"],
+  stored: unknown,
+): { restore_runtime_configs?: RuntimeConfig[] } {
+  const configs = restore.restore_runtime_configs;
+  if (configs === undefined) return restore;
+  const bare = configs.filter((config) => config.extensions === undefined);
+  const filled = configs.map((config) =>
+    config.extensions === undefined
+      ? withExtensions(config, extensions)
+      : config,
+  );
+  const keptBare = legacyConfigsFromRow(stored).some(
+    (config) => config.extensions === undefined,
+  );
+  return {
+    restore_runtime_configs: keptBare
+      ? appendNew(filled, bare).slice(0, MAX_RESTORE_CONFIGS)
+      : filled,
+  };
+}
+
+/**
+ * Every skill a config the session's row keeps names: a claim hands them to
+ * its worker with that config, so the worker's claim schema has to take them.
+ */
+export function legacyExtensions(
+  stored: unknown,
+): NonNullable<RuntimeConfig["extensions"]> {
+  return legacyConfigsFromRow(stored).flatMap(
+    (config) => config.extensions ?? [],
   );
 }
 

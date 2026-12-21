@@ -136,7 +136,7 @@ export const githubKo = {
   "github.newApp.working": "GitHub에서 만든 App을 저장하는 중…",
   "github.newApp.done": "App을 저장했습니다. 설치 화면으로 이동합니다.",
   "github.newApp.stateInvalid":
-    "이 링크는 만료되었거나 이미 쓰였습니다. 연동 > GitHub에서 다시 시작하세요.",
+    "이 링크는 만료되었거나 이미 쓰였습니다. 앱 연동 > GitHub에서 다시 시작하세요.",
   "github.newApp.codeRejected":
     "GitHub가 이 요청을 받지 않았습니다(만료되었거나 이미 쓰였습니다). 다시 시작하세요.",
   "github.newApp.changed":
@@ -144,13 +144,13 @@ export const githubKo = {
   "github.newApp.storeFailed":
     "App은 GitHub에 만들어졌지만 키를 저장하지 못했습니다. App 설정에서 새 개인 키를 만들어 '이미 있는 App 연결'로 연결하세요.",
   "github.newApp.openApp": "GitHub에서 App 열기",
-  "github.newApp.back": "연동 > GitHub로",
+  "github.newApp.back": "앱 연동 > GitHub로",
   "github.newApp.webhookFailed":
     "App을 저장했지만 webhook URL을 GitHub에 넣지 못했습니다",
   "github.newApp.webhookFailedHint":
-    "GitHub에는 이 App을 만들 때의 webhook URL이 남아 있습니다. 다시 시도하거나, 설치를 이어간 뒤 설정 > 연동 > GitHub의 웹훅 입구 주소를 비웠다가 다시 저장하세요.",
+    "GitHub에는 이 App을 만들 때의 webhook URL이 남아 있습니다. 다시 시도하거나, 설치를 이어간 뒤 설정 > 연결·도구 > 앱 연동 > GitHub의 웹훅 입구 주소를 비웠다가 다시 저장하세요.",
   "github.newApp.webhookFailedHintMember":
-    "GitHub에는 이 App을 만들 때의 webhook URL이 남아 있습니다. 설치는 이어갈 수 있습니다. 어드민에게 설정 > 연동 > GitHub의 웹훅 입구 주소를 비웠다가 다시 저장해 달라고 하세요.",
+    "GitHub에는 이 App을 만들 때의 webhook URL이 남아 있습니다. 설치는 이어갈 수 있습니다. 어드민에게 설정 > 연결·도구 > 앱 연동 > GitHub의 웹훅 입구 주소를 비웠다가 다시 저장해 달라고 하세요.",
   "github.newApp.install": "GitHub에 설치하기",
   "github.newApp.retryFailed": "다시 시도했지만 이번에도 넣지 못했습니다.",
   "github.install.done": "GitHub 설치를 연결했습니다.",
@@ -265,7 +265,7 @@ export const githubKo = {
     "사용자가 머지하라고 지시하면 에이전트가 자기 세션이 연 PR을 squash로 머지합니다. 필수 check와 리뷰는 GitHub가 판단하고 브랜치 보호는 우회하지 않습니다. 기본값은 꺼짐이고, 에이전트의 GitHub 탭에서도 켜야 머지합니다.",
   "github.ceiling.title": "에이전트가 쓸 수 있는 기능",
   "github.ceiling.hint":
-    "워크스페이스 전체의 상한입니다. 에이전트마다 켜는 것은 에이전트의 GitHub 탭에서 합니다. 스위치를 바꾸면 바로 저장되고, 앞 릴리스로 도는 세션도 다음 GitHub 요청부터 따릅니다.",
+    "워크스페이스 전체의 상한입니다. 에이전트마다 켜는 것은 에이전트의 GitHub 탭에서 합니다. 스위치를 바꾸면 바로 저장되고, 앞 설정으로 도는 세션도 다음 GitHub 요청부터 따릅니다.",
   "github.ceiling.always": "항상 켜짐",
   "github.ceiling.agentsUsing": "지금 설정에서 켠 에이전트 {count}개",
   "github.ceiling.viaApp": "{name}(으)로 · {using}",
@@ -278,9 +278,9 @@ export const githubKo = {
     "다른 곳에서 먼저 바꿨습니다. 스위치를 지금 저장된 값으로 되돌렸습니다.",
   "github.ceiling.lowerTitle": "기능을 끌까요?",
   "github.ceiling.lowerBody":
-    "{feature}을(를) 끕니다(지금 설정에서 켠 에이전트 {count}개). 앞 릴리스로 도는 세션도 다음 GitHub 요청부터 거절됩니다.",
+    "{feature}을(를) 끕니다(지금 설정에서 켠 에이전트 {count}개). 앞 설정으로 도는 세션도 다음 GitHub 요청부터 거절됩니다.",
   "github.ceiling.lowerBodyNoCount":
-    "{feature}을(를) 끕니다. 앞 릴리스로 도는 세션도 다음 GitHub 요청부터 머지가 거절됩니다.",
+    "{feature}을(를) 끕니다. 앞 설정으로 도는 세션도 다음 GitHub 요청부터 머지가 거절됩니다.",
   "github.ceiling.lowerConfirm": "끄기",
   "github.permissions.level.read": "읽기",
   "github.permissions.level.write": "쓰기",
@@ -474,7 +474,7 @@ export const githubEn: Record<keyof typeof githubKo, string> = {
   "github.newApp.working": "Saving the App created on GitHub…",
   "github.newApp.done": "Saved the App. Going to the install screen.",
   "github.newApp.stateInvalid":
-    "This link has expired or was already used. Start again from Integrations > GitHub.",
+    "This link has expired or was already used. Start again from App integrations > GitHub.",
   "github.newApp.codeRejected":
     "GitHub did not accept this request (it expired or was already used). Start again.",
   "github.newApp.changed":
@@ -482,13 +482,13 @@ export const githubEn: Record<keyof typeof githubKo, string> = {
   "github.newApp.storeFailed":
     "The App was created on GitHub but its key could not be stored. Generate a new private key in the App's settings and connect it with 'Connect an existing App'.",
   "github.newApp.openApp": "Open the App on GitHub",
-  "github.newApp.back": "Back to Integrations > GitHub",
+  "github.newApp.back": "Back to App integrations > GitHub",
   "github.newApp.webhookFailed":
     "Saved the App, but its webhook URL could not be set on GitHub",
   "github.newApp.webhookFailedHint":
-    "GitHub keeps the webhook URL the App was made with. Retry, or go on to install and later clear and save again the webhook entrance in Settings > Integrations > GitHub.",
+    "GitHub keeps the webhook URL the App was made with. Retry, or go on to install and later clear and save again the webhook entrance in Settings > Connections & tools > App integrations > GitHub.",
   "github.newApp.webhookFailedHintMember":
-    "GitHub keeps the webhook URL the App was made with. You can still install it. Ask an admin to clear and save again the webhook entrance in Settings > Integrations > GitHub.",
+    "GitHub keeps the webhook URL the App was made with. You can still install it. Ask an admin to clear and save again the webhook entrance in Settings > Connections & tools > App integrations > GitHub.",
   "github.newApp.install": "Install on GitHub",
   "github.newApp.retryFailed":
     "Retried, and it could not be set this time either.",
@@ -605,7 +605,7 @@ export const githubEn: Record<keyof typeof githubKo, string> = {
     "When a person tells it to, an agent squash-merges a pull request its own session opened. GitHub still decides on required checks and reviews, and branch protection is never bypassed. Off by default, and the agent's GitHub tab must have it on as well.",
   "github.ceiling.title": "Features agents may use",
   "github.ceiling.hint":
-    "The workspace's ceiling. Each agent turns features on in its own GitHub tab. A switch saves at once, and sessions still on an earlier release follow it from their next GitHub request.",
+    "The workspace's ceiling. Each agent turns features on in its own GitHub tab. A switch saves at once, and sessions still on earlier settings follow it from their next GitHub request.",
   "github.ceiling.always": "Always on",
   "github.ceiling.agentsUsing":
     "{count} agents turn it on in their current settings",
@@ -620,9 +620,9 @@ export const githubEn: Record<keyof typeof githubKo, string> = {
     "Someone changed this first. The switches show what is saved now.",
   "github.ceiling.lowerTitle": "Turn this feature off?",
   "github.ceiling.lowerBody":
-    "Turns off {feature} ({count} agents turn it on in their current settings). Sessions still on an earlier release are refused from their next GitHub request too.",
+    "Turns off {feature} ({count} agents turn it on in their current settings). Sessions still on earlier settings are refused from their next GitHub request too.",
   "github.ceiling.lowerBodyNoCount":
-    "Turns off {feature}. Sessions still on an earlier release are refused a merge from their next GitHub request.",
+    "Turns off {feature}. Sessions still on earlier settings are refused a merge from their next GitHub request.",
   "github.ceiling.lowerConfirm": "Turn off",
   "github.permissions.level.read": "read",
   "github.permissions.level.write": "write",
@@ -816,7 +816,7 @@ export const githubJa: Record<keyof typeof githubKo, string> = {
   "github.newApp.working": "GitHub で作成した App を保存中…",
   "github.newApp.done": "App を保存しました。インストール画面に移動します。",
   "github.newApp.stateInvalid":
-    "このリンクは期限切れか、すでに使われています。連携 > GitHub からやり直してください。",
+    "このリンクは期限切れか、すでに使われています。アプリ連携 > GitHub からやり直してください。",
   "github.newApp.codeRejected":
     "GitHub がこのリクエストを受け付けませんでした (期限切れか使用済み)。やり直してください。",
   "github.newApp.changed":
@@ -824,13 +824,13 @@ export const githubJa: Record<keyof typeof githubKo, string> = {
   "github.newApp.storeFailed":
     "App は GitHub に作成されましたが、鍵を保存できませんでした。App 設定で新しい秘密鍵を作成し、「既存の App を接続」で接続してください。",
   "github.newApp.openApp": "GitHub で App を開く",
-  "github.newApp.back": "連携 > GitHub に戻る",
+  "github.newApp.back": "アプリ連携 > GitHub に戻る",
   "github.newApp.webhookFailed":
     "App を保存しましたが、webhook URL を GitHub に設定できませんでした",
   "github.newApp.webhookFailedHint":
-    "GitHub には App を作成したときの webhook URL が残っています。再試行するか、インストールを続けたあとで 設定 > 連携 > GitHub の Webhook の入口アドレスを空にしてからもう一度保存してください。",
+    "GitHub には App を作成したときの webhook URL が残っています。再試行するか、インストールを続けたあとで 設定 > 接続・ツール > アプリ連携 > GitHub の Webhook の入口アドレスを空にしてからもう一度保存してください。",
   "github.newApp.webhookFailedHintMember":
-    "GitHub には App を作成したときの webhook URL が残っています。インストールは続けられます。アドミンに 設定 > 連携 > GitHub の Webhook の入口アドレスを空にしてからもう一度保存するよう依頼してください。",
+    "GitHub には App を作成したときの webhook URL が残っています。インストールは続けられます。管理者に 設定 > 接続・ツール > アプリ連携 > GitHub の Webhook の入口アドレスを空にしてからもう一度保存するよう依頼してください。",
   "github.newApp.install": "GitHub にインストール",
   "github.newApp.retryFailed": "再試行しましたが、今回も設定できませんでした。",
   "github.install.done": "GitHub のインストールを接続しました。",
@@ -947,7 +947,7 @@ export const githubJa: Record<keyof typeof githubKo, string> = {
     "人が指示したとき、エージェントは自分のセッションが開いた PR を squash でマージします。必須チェックとレビューは GitHub が判断し、ブランチ保護は回避しません。既定はオフで、エージェントの GitHub タブでもオンにする必要があります。",
   "github.ceiling.title": "エージェントが使える機能",
   "github.ceiling.hint":
-    "ワークスペース全体の上限です。エージェントごとに有効にするのは、エージェントの GitHub タブで行います。スイッチを変えるとすぐに保存され、以前のリリースで動くセッションも次の GitHub リクエストから従います。",
+    "ワークスペース全体の上限です。エージェントごとに有効にするのは、エージェントの GitHub タブで行います。スイッチを変えるとすぐに保存され、以前の設定で動くセッションも次の GitHub リクエストから従います。",
   "github.ceiling.always": "常に有効",
   "github.ceiling.agentsUsing": "現在の設定で有効にしたエージェント {count} 件",
   "github.ceiling.viaApp": "{name} で · {using}",
@@ -961,9 +961,9 @@ export const githubJa: Record<keyof typeof githubKo, string> = {
     "ほかの場所で先に変更されました。スイッチをいま保存されている値に戻しました。",
   "github.ceiling.lowerTitle": "機能を無効にしますか?",
   "github.ceiling.lowerBody":
-    "{feature} を無効にします (現在の設定で有効にしたエージェント {count} 件)。以前のリリースで動いているセッションも、次の GitHub リクエストから拒否されます。",
+    "{feature} を無効にします (現在の設定で有効にしたエージェント {count} 件)。以前の設定で動いているセッションも、次の GitHub リクエストから拒否されます。",
   "github.ceiling.lowerBodyNoCount":
-    "{feature} をオフにします。以前のリリースで動いているセッションも、次の GitHub リクエストからマージが拒否されます。",
+    "{feature} をオフにします。以前の設定で動いているセッションも、次の GitHub リクエストからマージが拒否されます。",
   "github.ceiling.lowerConfirm": "無効にする",
   "github.permissions.level.read": "読み取り",
   "github.permissions.level.write": "書き込み",

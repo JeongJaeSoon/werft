@@ -239,10 +239,10 @@ export const authJa: Record<keyof typeof authKo, string> = {
   "login.tooManyAttempts":
     "試行回数が多すぎます。しばらくしてからもう一度お試しください。",
   "login.notice.bootstrapDone":
-    "アドミンはすでに存在します。そのアカウントでログインしてください。",
+    "管理者はすでに存在します。そのアカウントでログインしてください。",
   "login.notice.loggedOut": "ログアウトしました。",
   "login.notice.created":
-    "アドミンを作成しました。設定したパスワードでログインしてください。",
+    "管理者を作成しました。設定したパスワードでログインしてください。",
 
   "login.or": "または",
   "login.alternatives": "その他のログイン方法",
@@ -264,10 +264,10 @@ export const authJa: Record<keyof typeof authKo, string> = {
   "login.provider.unavailable":
     "このログイン方法は現在利用できません。ログイン画面で別の方法を選んでください。",
 
-  "bootstrap.title": "最初のアドミンを作成",
+  "bootstrap.title": "最初の管理者を作成",
   "bootstrap.intro":
-    "このインストールの最初のアドミンとワークスペースを作成します。この設定リンクは一度だけ使えます。",
-  "bootstrap.email": "アドミンのメールアドレス",
+    "このインストールの最初の管理者とワークスペースを作成します。この設定リンクは一度だけ使えます。",
+  "bootstrap.email": "管理者のメールアドレス",
   "bootstrap.displayName": "名前",
   "bootstrap.password": "パスワード",
   "bootstrap.passwordHint": "{min}文字以上",
@@ -275,16 +275,16 @@ export const authJa: Record<keyof typeof authKo, string> = {
   "bootstrap.workspaceSlug": "ワークスペース識別子（slug）",
   "bootstrap.workspaceSlugHint":
     "ワークスペースを区別する名前のため、ほかのワークスペースと重複できず、あとから変更できません。英小文字・数字・ハイフン（-）",
-  "bootstrap.submit": "アドミンを作成",
+  "bootstrap.submit": "管理者を作成",
   "bootstrap.submitting": "作成中…",
-  "bootstrap.loginLink": "アドミンがすでにいる場合はログイン",
+  "bootstrap.loginLink": "管理者がすでにいる場合はログイン",
   "bootstrap.ownerExistsLogin": "ログイン",
   "bootstrap.linkMissing.title": "設定リンクから開いてください",
   "bootstrap.linkMissing.body":
-    "最初のアドミンは、運用者が setup-link コマンドで作る一回限りの設定リンクからのみ作成できます。そのリンクをそのまま開いてください。",
+    "最初の管理者は、運用者が setup-link コマンドで作る一回限りの設定リンクからのみ作成できます。そのリンクをそのまま開いてください。",
   "bootstrap.linkInvalid.title": "この設定リンクは使えません",
   "bootstrap.linkInvalid.body":
-    "すでに使われたか、{hours}時間が過ぎたか、新しいリンクに置き換えられました。まだアドミンがいない場合は、運用者に setup-link コマンドをもう一度実行してもらってください。",
+    "すでに使われたか、{hours}時間が過ぎたか、新しいリンクに置き換えられました。まだ管理者がいない場合は、運用者に setup-link コマンドをもう一度実行してもらってください。",
 
   "invite.title": "招待を承諾",
   "invite.intro":
@@ -298,7 +298,7 @@ export const authJa: Record<keyof typeof authKo, string> = {
   "invite.submit": "招待を承諾",
   "invite.submitting": "承諾中…",
   "invite.wrongPassword":
-    "パスワードが一致しません。このメールアドレスのアカウントがすでにある場合は、そのアカウントのパスワードを入力してください。SSO ログインのみで利用してきたアカウントにはパスワードがないため、ここでは承諾できません。アドミンに再有効化を依頼してください。",
+    "パスワードが一致しません。このメールアドレスのアカウントがすでにある場合は、そのアカウントのパスワードを入力してください。SSO ログインのみで利用してきたアカウントにはパスワードがないため、ここでは承諾できません。管理者に再有効化を依頼してください。",
   "invite.expired.title": "この招待は使用できません",
   "invite.expired.body":
     "期限切れか、取り消された招待です。招待した人に新しいリンクを依頼してください。",

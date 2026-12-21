@@ -1,5 +1,24 @@
-import { describe, expect, test } from "bun:test";
-import { OutboundRefusedError, publicUpstreamJudge } from "@werft-ai/platform";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import type { PGlite } from "@electric-sql/pglite";
+import { scopesForRole } from "@werft-ai/contracts";
+import * as schema from "@werft-ai/db";
+import {
+  createPostgresCatalogRepositoryStore,
+  createPostgresInstallationSettingsStore,
+  createPostgresSettingsDocumentStore,
+} from "@werft-ai/db";
+import {
+  callerFor,
+  createAuthorizationPolicy,
+  createSettingsDocumentService,
+  OutboundRefusedError,
+  publicUpstreamJudge,
+  SessionServiceError,
+} from "@werft-ai/platform";
+import { migratedPGlite } from "@werft-ai/testkit/pglite";
+import { drizzle } from "drizzle-orm/pglite";
+import ts from "typescript";
 import { createProviderRequest } from "../oidc/provider-http.ts";
 import { recordedExchange } from "../oidc/test-support/recorded-exchange.ts";
 import {
@@ -10,15 +29,20 @@ import {
   connectionNetworkCheck,
   judgedOnBeat,
   objectStoreOnBeat,
+  privateConnectionAllowsUrl,
   privateConnectionOutbound,
+  UNJUDGED_BEAT_MS,
 } from "./connection-network.ts";
 
 describe("judgedOnBeat", () => {
-  test("holds the last judgment, and none after one that names no network or fails", async () => {
+  test("holds the last judgment: refused for addresses never reached, and none after one that could not tell or failed", async () => {
     const answers: Array<() => Promise<unknown>> = [
       async () => ({ network: "public" }),
       async () => ({ problem: "unreachable" }),
       async () => ({ network: "private" }),
+      async () => ({ problem: "address_not_allowed" }),
+      async () => ({ problem: "installation_hosts_unavailable" }),
+      async () => ({ problem: "installation_hosts_pending" }),
       async () => {
         throw new Error("lookup failed");
       },
@@ -29,12 +53,41 @@ describe("judgedOnBeat", () => {
       return (await (answers.shift() as () => Promise<never>)()) as never;
     });
     const seen = [at.network()];
-    for (let beat = 0; beat < 4; beat += 1) {
+    for (let beat = 0; beat < 7; beat += 1) {
       await at.judge();
       seen.push(at.network());
     }
-    expect(seen).toEqual([null, "public", null, "private", null]);
+    expect(seen).toEqual([
+      null,
+      "public",
+      null,
+      "private",
+      "refused",
+      null,
+      null,
+      null,
+    ]);
     expect(new Set(asked)).toEqual(new Set(["http://seaweedfs:8333"]));
+  });
+
+  test("a judgment that throws leaves nothing held, whatever the one before it said", async () => {
+    const judged = [
+      { network: "public" },
+      { network: "private" },
+      { problem: "address_not_allowed" },
+    ];
+    for (const before of judged) {
+      let throws = false;
+      const at = judgedOnBeat("http://seaweedfs:8333", async () => {
+        if (throws) throw new Error("lookup failed");
+        return before as never;
+      });
+      await at.judge();
+      expect(at.network()).not.toBeNull();
+      throws = true;
+      await at.judge();
+      expect(at.network()).toBeNull();
+    }
   });
 });
 
@@ -361,6 +414,67 @@ describe("privateConnectionOutbound", () => {
   });
 });
 
+describe("privateConnectionAllowsUrl", () => {
+  test("allows http and https, whatever the host", () => {
+    for (const url of [
+      "http://llm.corp:4000/v1/models",
+      "https://llm.corp/mcp",
+      "http://10.0.0.5:4000",
+    ]) {
+      expect([url, privateConnectionAllowsUrl(url)]).toEqual([url, true]);
+    }
+  });
+
+  test("refuses every other scheme", () => {
+    for (const url of [
+      "ftp://llm.corp/mcp",
+      "file:///srv/mcp",
+      "ws://llm.corp/mcp",
+      "javascript:void(0)",
+    ]) {
+      expect([url, privateConnectionAllowsUrl(url)]).toEqual([url, false]);
+    }
+  });
+
+  // The route tests run on a service of their own, so only this reads what
+  // server.ts gives a private MCP server's requests.
+  test("server.ts holds a private MCP server's requests to it", () => {
+    const path = new URL("../server.ts", import.meta.url);
+    const source = ts.createSourceFile(
+      "server.ts",
+      readFileSync(path, "utf8"),
+      ts.ScriptTarget.Latest,
+      true,
+    );
+    const property = (node: ts.Node | undefined, name: string) =>
+      node !== undefined && ts.isObjectLiteralExpression(node)
+        ? node.properties.find(
+            (one): one is ts.PropertyAssignment =>
+              ts.isPropertyAssignment(one) &&
+              ts.isIdentifier(one.name) &&
+              one.name.text === name,
+          )?.initializer
+        : undefined;
+    const given: Array<string | null> = [];
+    const visit = (node: ts.Node) => {
+      if (
+        ts.isCallExpression(node) &&
+        ts.isIdentifier(node.expression) &&
+        node.expression.text === "createWorkspaceMcpService"
+      ) {
+        const allowsUrl = property(
+          property(node.arguments[0], "privateRemote"),
+          "allowsUrl",
+        );
+        given.push(allowsUrl?.getText(source) ?? null);
+      }
+      ts.forEachChild(node, visit);
+    };
+    visit(source);
+    expect(given).toEqual(["privateConnectionAllowsUrl"]);
+  });
+});
+
 describe("carryOperatorPrivateConnections", () => {
   const entry = (endpoint: string) => ({ kind: "litellm", endpoint });
   function pass(
@@ -407,7 +521,7 @@ describe("carryOperatorPrivateConnections", () => {
     expect(carriedBy).toEqual(["inside"]);
   });
 
-  test("a listed row the private rules refuse stays on the proxy's lists and is named", async () => {
+  test("a listed row the private rules refuse stays without a network and is named", async () => {
     const { run, carriedBy } = pass(
       [
         // Loopback, or one of the installation's own hosts.
@@ -760,7 +874,7 @@ describe("carryOperatorPrivateOnStart", () => {
     ]);
     expect(events).toContainEqual([
       "warn",
-      "Connections on the private allowlist may not be registered as private and stay on the proxy's lists; give each an address that is not loopback or the installation's own",
+      "Connections on the private allowlist may not be registered as private and are judged as public ones; give each an address that is not loopback or the installation's own",
       { connection_ids: ["c-loop"] },
     ]);
     expect(events).toContainEqual([
@@ -770,7 +884,7 @@ describe("carryOperatorPrivateOnStart", () => {
     ]);
     expect(events).toContainEqual([
       "warn",
-      "MCP servers on the private allowlist may not be registered as private and stay on the proxy's lists; register each again at an address that is not loopback or the installation's own",
+      "MCP servers on the private allowlist may not be registered as private and are judged as public ones; register each again at an address that is not loopback or the installation's own",
       { server_ids: ["m-loop"] },
     ]);
     expect(events).toContainEqual([
@@ -780,7 +894,7 @@ describe("carryOperatorPrivateOnStart", () => {
     ]);
     expect(events).toContainEqual([
       "warn",
-      "Repositories on the private allowlist may not be registered as private and stay on the proxy's lists; give each git host an address that is not loopback or the installation's own",
+      "Repositories on the private allowlist may not be registered as private and are judged as public ones; give each git host an address that is not loopback or the installation's own",
       { repository_ids: ["r-loop"] },
     ]);
     // Each right after the line of what was carried.
@@ -861,6 +975,8 @@ describe("objectStoreOnBeat", () => {
         asked.push(options);
         return [];
       },
+      undefined,
+      resolving({ "10.0.0.9": ["10.0.0.9"] }),
     );
     expect(at.network()).toBeNull();
     for (let tick = 0; tick < 100 && at.network() === null; tick += 1) {
@@ -871,5 +987,203 @@ describe("objectStoreOnBeat", () => {
     expect(asked.length).toBeGreaterThan(1);
     for (const options of asked)
       expect(options).toEqual({ except: "10.0.0.9:8333" });
+    // The one host:port the judgment is of, a default port written out.
+    expect(at.hostPort).toBe("10.0.0.9:8333");
+    expect(
+      objectStoreOnBeat("10.0.0.9", "http://10.0.0.9", async () => []).hostPort,
+    ).toBe("10.0.0.9:80");
+    expect(
+      objectStoreOnBeat("10.0.0.9", undefined, async () => []).hostPort,
+    ).toBe("10.0.0.9:443");
+  });
+
+  test("a store not judged is judged again every 5 s, a judged one every 30 s, and never two judgments at once", async () => {
+    let now = 0;
+    let period = 0;
+    let beat: () => void = () => {};
+    // The installation's hosts: untold (no judgment of a private store),
+    // told, or an ask that hangs until it is let go.
+    let hosts: readonly string[] | null | Promise<readonly string[]> = null;
+    const judgedAt = new Set<number>();
+    const at = objectStoreOnBeat(
+      "10.0.0.9:8333",
+      undefined,
+      async () => {
+        judgedAt.add(now);
+        return hosts;
+      },
+      {
+        now: () => now,
+        every: (ms, run) => {
+          period = ms;
+          beat = run;
+        },
+      },
+      // Answers without leaving the process, so a judgment ends within a tick.
+      resolving({ "10.0.0.9": ["10.0.0.9"] }),
+    );
+    const tick = async (ms: number) => {
+      now += ms;
+      beat();
+      await Bun.sleep(1);
+    };
+    await Bun.sleep(1);
+    expect(period).toBe(UNJUDGED_BEAT_MS);
+    expect(period).toBe(5_000);
+    expect([at.network(), [...judgedAt]]).toEqual([null, [0]]);
+    // Not judged: again on the next 5 s beat, and the one after.
+    await tick(5_000);
+    expect([at.network(), [...judgedAt]]).toEqual([null, [0, 5_000]]);
+    hosts = [];
+    await tick(5_000);
+    expect([at.network(), [...judgedAt]]).toEqual([
+      "private",
+      [0, 5_000, 10_000],
+    ]);
+    // Judged: the beats in between ask nothing until 30 s have passed.
+    for (let beats = 0; beats < 5; beats += 1) await tick(5_000);
+    expect([...judgedAt]).toEqual([0, 5_000, 10_000]);
+    hosts = null;
+    await tick(5_000);
+    expect([at.network(), [...judgedAt]]).toEqual([
+      null,
+      [0, 5_000, 10_000, 40_000],
+    ]);
+    // A judgment still in flight is not joined by another.
+    let release: (hosts: readonly string[]) => void = () => {};
+    hosts = new Promise((resolve) => {
+      release = resolve;
+    });
+    await tick(5_000);
+    await tick(5_000);
+    await tick(5_000);
+    expect([...judgedAt]).toEqual([0, 5_000, 10_000, 40_000, 45_000]);
+    release([]);
+    await Bun.sleep(1);
+    expect(at.network()).toBe("private");
+  });
+});
+
+describe("a repository the API's import adds, judged as it is added", () => {
+  let pool: PGlite;
+  let db: schema.Database;
+  let admin: ReturnType<typeof callerFor>;
+  const judge = connectionNetworkCheck(
+    own(["postgres", "10.0.0.9"]),
+    resolving({
+      "ghe.corp": ["10.0.0.5"],
+      "github.com": ["140.82.112.3"],
+      "git.self": ["10.0.0.9"],
+      postgres: ["10.0.0.9"],
+    }),
+  );
+  const repository = (url: string, host: string) => ({
+    url,
+    branch: "main",
+    auth: {
+      kind: "github_app",
+      app_id: 7,
+      installation_id: 9,
+      stored: true,
+      api_base: `https://${host}/api/v3`,
+    },
+  });
+  const document = (repositories: Record<string, unknown>) => ({
+    version: 1,
+    connections: {},
+    repositories,
+  });
+  const imports = () =>
+    createSettingsDocumentService({
+      authorization: createAuthorizationPolicy({}),
+      store: createPostgresSettingsDocumentStore(db),
+      reread: async () => {},
+      repositoryNetwork: judge,
+    });
+
+  beforeEach(async () => {
+    pool = await migratedPGlite();
+    db = drizzle(pool, { schema }) as unknown as schema.Database;
+    const workspaceId = crypto.randomUUID();
+    const userId = crypto.randomUUID();
+    await db
+      .insert(schema.workspaces)
+      .values({ id: workspaceId, slug: "acme", name: "Acme" });
+    await db
+      .insert(schema.users)
+      .values({ id: userId, email: "admin@example.com", displayName: "A" });
+    await db
+      .insert(schema.memberships)
+      .values({ workspaceId, userId, role: "admin" });
+    admin = callerFor(
+      {
+        kind: "user",
+        id: userId,
+        workspace_id: workspaceId,
+        role: "admin",
+        scopes: [...scopesForRole("admin")],
+      },
+      { kind: "web" },
+      crypto.randomUUID(),
+    );
+  });
+
+  afterEach(async () => {
+    await pool.close();
+  });
+
+  test("a GHES repository added while the API runs is kept, and granted, as private; a public name stays public", async () => {
+    const result = await imports().import(
+      admin,
+      document({
+        ghe: repository("https://ghe.corp/org/app.git", "ghe.corp"),
+        dotcom: {
+          url: "https://github.com/org/app.git",
+          branch: "main",
+          auth: { kind: "github_app" },
+        },
+      }),
+      { dryRun: false },
+    );
+    expect(result.added).toEqual(["repository:dotcom", "repository:ghe"]);
+    // What the settings reread hands grants: no restart, no carry.
+    const read = await createPostgresInstallationSettingsStore(db, null).read();
+    expect(read.repositories.map(({ id, network }) => [id, network])).toEqual([
+      ["ghe", "private"],
+    ]);
+    const listed = await createPostgresCatalogRepositoryStore(db).readCatalog();
+    expect(listed?.map(({ id, network }) => [id, network])).toEqual([
+      ["dotcom", "public"],
+    ]);
+    const { rows } = await pool.query<{ network: string | null }>(
+      "SELECT result->>'network' AS network FROM receipts WHERE operation = 'import_repository' ORDER BY result->>'repository_id'",
+    );
+    expect(rows).toEqual([{ network: "public" }, { network: "private" }]);
+  });
+
+  test("a git host at the installation's own address, by name or by what it resolves to, is refused and nothing is added", async () => {
+    for (const host of ["git.self", "postgres"]) {
+      let refused: unknown;
+      try {
+        await imports().import(
+          admin,
+          document({
+            ghe: repository("https://ghe.corp/org/app.git", "ghe.corp"),
+            own: repository(`https://${host}/org/app.git`, host),
+          }),
+          { dryRun: false },
+        );
+      } catch (error) {
+        refused = error;
+      }
+      expect(refused).toBeInstanceOf(SessionServiceError);
+      expect([
+        host,
+        (refused as SessionServiceError).code,
+        (refused as SessionServiceError).details,
+      ]).toEqual([host, "BAD_REQUEST", { reason_code: "address_not_allowed" }]);
+    }
+    const { rows } = await pool.query("SELECT id FROM catalog_repositories");
+    expect(rows).toEqual([]);
   });
 });

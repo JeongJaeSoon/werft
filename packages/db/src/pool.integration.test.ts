@@ -2,8 +2,11 @@ import { describe, expect, test } from "bun:test";
 import { createLogger, MemoryLogSink } from "@werft-ai/observability";
 import { Pool } from "pg";
 import {
+  ConnectionLineStalledError,
+  connectionFailureKind,
   createEnforcedPool,
   JOB_POOL_TIMEOUTS,
+  LINE_STALL_MS,
   RequestDeadline,
   RequestDeadlineExceededError,
   runWithDeadline,
@@ -365,4 +368,110 @@ integration("enforced pool on PostgreSQL", () => {
       await writer.end();
     }
   });
+});
+
+integration("the line in front of the pool on PostgreSQL", () => {
+  const openPool = (max: number, connectMs = 5_000) =>
+    createEnforcedPool(
+      databaseUrl ?? "",
+      createLogger(),
+      "api",
+      { connectMs, statementMs: 30_000, queryMs: 30_000 },
+      { max },
+    );
+  const failure = (work: Promise<unknown>) =>
+    work.then(
+      () => null,
+      (error: unknown) => error,
+    );
+
+  test("ten slow statements on a pool of two all answer, none refused", async () => {
+    // Five rounds of 0.5 s: the last pair waits 2 s, twice what pg-pool
+    // alone would have let a waiter wait.
+    const pool = openPool(2, 1_000);
+    try {
+      const failures = await Promise.all(
+        Array.from({ length: 10 }, () =>
+          failure(pool.query("SELECT pg_sleep(0.5)")),
+        ),
+      );
+      expect(failures).toEqual(Array.from({ length: 10 }, () => null));
+      expect(pool.totalCount).toBeLessThanOrEqual(2);
+    } finally {
+      await pool.end();
+    }
+  }, 30_000);
+
+  test("a request in line while every connection sleeps 6 s is refused at 5 s", async () => {
+    const pool = openPool(2);
+    try {
+      const sleepers = Array.from({ length: 2 }, () =>
+        failure(pool.query("SELECT pg_sleep(6)")),
+      );
+      await Bun.sleep(100);
+      const started = performance.now();
+      const refused = await failure(pool.query("SELECT 1"));
+      const waited = performance.now() - started;
+      expect(refused).toBeInstanceOf(ConnectionLineStalledError);
+      expect(connectionFailureKind(refused)).toBe("line_stalled");
+      expect(waited).toBeGreaterThanOrEqual(LINE_STALL_MS - 150);
+      expect(waited).toBeLessThan(LINE_STALL_MS + 800);
+      expect(await Promise.all(sleepers)).toEqual([null, null]);
+    } finally {
+      await pool.end();
+    }
+  }, 30_000);
+
+  // 12-13: a session detail held its transaction's connection while asking
+  // the same pool for a second one; with every connection held that way no
+  // one is ever let in, and only the stalled line ends it.
+  test("transactions that each wait on a second connection are freed at 5 s, and the pool serves again", async () => {
+    const pool = openPool(2);
+    try {
+      const started = performance.now();
+      const seconds = await Promise.all(
+        Array.from({ length: 2 }, async () => {
+          const client = await pool.connect();
+          try {
+            await client.query("BEGIN");
+            await client.query("SELECT 1");
+            return await failure(pool.query("SELECT 1"));
+          } finally {
+            await client.query("ROLLBACK");
+            client.release();
+          }
+        }),
+      );
+      const waited = performance.now() - started;
+      for (const refused of seconds) {
+        expect(refused).toBeInstanceOf(ConnectionLineStalledError);
+      }
+      expect(waited).toBeGreaterThanOrEqual(LINE_STALL_MS - 150);
+      expect(waited).toBeLessThan(LINE_STALL_MS + 2_000);
+      expect((await pool.query("SELECT 1 AS ok")).rows).toEqual([{ ok: 1 }]);
+      expect(pool.waitingCount).toBe(0);
+    } finally {
+      await pool.end();
+    }
+  }, 30_000);
+
+  test("a caller cut off while in line leaves it, and the next in line gets the connection", async () => {
+    const pool = openPool(1);
+    try {
+      const holder = await pool.connect();
+      const deadline = new RequestDeadline(performance.now() + 60_000);
+      const cut = failure(
+        runWithDeadline(deadline, () => pool.query("SELECT 1")),
+      );
+      const next = pool.query("SELECT 2 AS two");
+      expect(pool.waitingCount).toBe(2);
+      deadline.expire();
+      expect(await cut).toBeInstanceOf(RequestDeadlineExceededError);
+      expect(pool.waitingCount).toBe(1);
+      holder.release();
+      expect((await next).rows).toEqual([{ two: 2 }]);
+    } finally {
+      await pool.end();
+    }
+  }, 30_000);
 });

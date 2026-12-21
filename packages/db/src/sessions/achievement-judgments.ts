@@ -44,6 +44,7 @@ import {
   lockedAdministers,
   lockPeople,
   lockSessionReach,
+  workspaceStopped,
 } from "../access-control/index.ts";
 import { findPgError } from "../control-shared.ts";
 import { lockProviderExchange } from "../limits/index.ts";
@@ -55,6 +56,7 @@ import {
   achievementRules,
   achievementTypes,
   agentReleases,
+  attempts,
   checkpoints,
   sessionAchievements,
   sessionOutcomes,
@@ -442,6 +444,23 @@ export function createPostgresAchievementJudgments(
         throw new Error("judged session has no workspace");
       }
       const agentId = session.agentId ?? null;
+      // A judgment runs after the quiet time, by when the session may be
+      // pinned to a newer release for a turn still running: what it judges
+      // ran on the release of the attempt behind its last ended turn. An
+      // attempt from before that was recorded leaves the session's own.
+      const [ran] = await db
+        .select({ agentReleaseId: attempts.agentReleaseId })
+        .from(turns)
+        .innerJoin(attempts, eq(attempts.id, turns.attemptId))
+        .where(
+          and(
+            eq(turns.sessionId, judgment.sessionId),
+            isNotNull(turns.endedAt),
+          ),
+        )
+        .orderBy(desc(turns.sequence))
+        .limit(1);
+      const agentReleaseId = ran?.agentReleaseId ?? session.agentReleaseId;
       // Read once, as text to keep every microsecond: a window that restarts
       // while the judgment reads is not mixed into it.
       const [window] = rowsOf<{ at: string | null }>(
@@ -545,7 +564,7 @@ export function createPostgresAchievementJudgments(
           id: session.id,
           title: session.title,
           agentId,
-          agentReleaseId: session.agentReleaseId,
+          agentReleaseId,
         },
         judge: {
           connectionId: settings.connection_id,
@@ -1056,6 +1075,8 @@ export function createPostgresJudgmentEgress(
             eq(achievementJudgments.tokenHash, tokenHash),
             eq(achievementJudgments.status, "running"),
             sql`${achievementJudgments.leaseExpiresAt} > now()`,
+            // No call goes out for an emergency-stopped workspace.
+            sql`NOT ${workspaceStopped(sql`${workspaces.settings}`)}`,
           ),
         )
         .limit(1);

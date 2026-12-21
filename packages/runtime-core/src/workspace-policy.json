@@ -18,7 +18,6 @@
   ],
   "sensitiveEditPaths": [
     ".git/**",
-    ".claude/**",
     ".mcp.json",
     ".aws/**",
     ".ssh/**",

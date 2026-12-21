@@ -18,6 +18,7 @@ import type {
 import type {
   ClaimInput,
   ClaimResult,
+  EgressAuthorization,
   EgressIssue,
   WorkerUnitOfWork,
 } from "./ports/worker-unit-of-work.ts";
@@ -26,7 +27,7 @@ import type {
   WorkspaceMcpSessionState,
 } from "./ports/workspace-mcp-egress.ts";
 import type { PrivateUpstreamGate } from "./private-upstream.ts";
-import { createWorkerGateway } from "./worker-gateway.ts";
+import { createWorkerGateway, hashWorkerToken } from "./worker-gateway.ts";
 
 const SESSION = "0b3f1c2d-3e4f-4a5b-8c6d-7e8f9a0b1c2d";
 const DOCS_ID = "6f9a2d4e-1b3c-4d5e-8f70-123456789abc";
@@ -530,7 +531,6 @@ describe("the MCP egress route of a workspace server", () => {
     };
     const told = routed(lan, {
       deny: async () => ["api"],
-      operatorListed: () => false,
     });
     expect((await told.gateway.authorizeMcpEgress(marked)).upstream).toEqual({
       url: "http://mcp.lan:8080/mcp",
@@ -541,7 +541,6 @@ describe("the MCP egress route of a workspace server", () => {
     });
     const untold = routed(lan, {
       deny: async () => null,
-      operatorListed: () => false,
     });
     await expect(
       untold.gateway.authorizeMcpEgress(marked),
@@ -558,5 +557,156 @@ describe("the MCP egress route of a workspace server", () => {
       .authorizeMcpEgress(ask("github", "request_push"))
       .catch(() => undefined);
     expect(workspaceAsked).toEqual([]);
+  });
+});
+
+describe("a workspace server's own refusal, reported by the egress proxy", () => {
+  const OTHER = crypto.randomUUID();
+  const state: WorkspaceMcpSessionState = {
+    ownerId: "owner-a",
+    workspaceId: "ws-1",
+    agentId: "agent-1",
+    releaseId: "rel-1",
+    serverId: DOCS_ID,
+    available: true,
+    url: docs.url,
+    network: null,
+    connection: { state: "active", generation: 3 },
+    tools: ["mcp__docs__search"],
+    toolBlocks: {},
+    turnId: "7",
+    place: "internal",
+    requesterSlackKind: null,
+    actor: null,
+  };
+
+  // `docs` is in SESSION's snapshot only; OTHER has no workspace server.
+  function reporting(byToken: Map<string, EgressAuthorization>) {
+    const recorded: unknown[] = [];
+    const workspaceStore: WorkspaceMcpEgressStore = {
+      async sessionState(input) {
+        return input.sessionId === SESSION && input.server === "docs"
+          ? state
+          : null;
+      },
+      async recordRefusal(record, cap) {
+        recorded.push({ record, cap });
+        return record.id;
+      },
+      async recordCall() {
+        throw new Error("not reached");
+      },
+    };
+    const gateway = gatewayWith(
+      {
+        authorizeEgressAtomic: async (input: { tokenHash: Uint8Array }) =>
+          byToken.get(Buffer.from(input.tokenHash).toString("hex")) ?? {
+            outcome: "invalid_token",
+          },
+      },
+      {
+        workspaceMcp: {
+          store: workspaceStore,
+          credentialFor: async () => null,
+        },
+      },
+    );
+    return { gateway, recorded };
+  }
+  const keyOf = (token: string) =>
+    Buffer.from(hashWorkerToken(token)).toString("hex");
+  const owning = (sessionId: string, attemptId: string) =>
+    ({
+      outcome: "ok",
+      sessionId,
+      attemptId,
+      binding: "b",
+      connectionId: null,
+      model: null,
+      repository: null,
+      githubPolicySource: "release",
+      costUsd: 0,
+      providerTokens: 0,
+    }) as const;
+  const report = (token: string) => ({
+    token,
+    server: "docs",
+    method: "tools/call",
+    tool: "search",
+    status: 401 as const,
+  });
+
+  test("is kept on the session its token stands for, with the turn, server and tool", async () => {
+    const token = `wet_${crypto.randomUUID()}`;
+    const { gateway, recorded } = reporting(
+      new Map([[keyOf(token), owning(SESSION, "att_1")]]),
+    );
+    expect(await gateway.recordMcpServerRefusal(report(token))).toBe(
+      "recorded",
+    );
+    expect(recorded).toEqual([
+      {
+        record: {
+          id: expect.any(String),
+          code: "CREDENTIAL_UNBOUND",
+          ownerId: "owner-a",
+          sessionId: SESSION,
+          turnId: "7",
+          status: "failed",
+          actor: null,
+          result: {
+            attempt_id: "att_1",
+            agent_id: "agent-1",
+            release_id: "rel-1",
+            server_id: "docs",
+            workspace_server_id: DOCS_ID,
+            connection_generation: 3,
+            method: "tools/call",
+            tool: "search",
+            upstream_status: 401,
+            reason: "mcp_server_unauthorized",
+          },
+          message:
+            "The MCP server did not accept the credential sent for it (HTTP 401)",
+        },
+        cap: undefined,
+      },
+    ]);
+    // The token is the proxy's to prove who asks; the receipt never keeps it.
+    const kept = JSON.stringify(recorded);
+    expect(kept).not.toContain(token);
+    expect(kept.toLowerCase()).not.toContain("token");
+  });
+
+  test("another session's token naming this session's server keeps nothing", async () => {
+    const token = `wet_${crypto.randomUUID()}`;
+    const { gateway, recorded } = reporting(
+      new Map([[keyOf(token), owning(OTHER, "att_other")]]),
+    );
+    expect(await gateway.recordMcpServerRefusal(report(token))).toBe(
+      "not_workspace_server",
+    );
+    expect(recorded).toEqual([]);
+  });
+
+  test("a token no attempt holds, or one whose attempt lost its session, is refused and keeps nothing", async () => {
+    const unknown = `wet_${crypto.randomUUID()}`;
+    const fenced = `wet_${crypto.randomUUID()}`;
+    const expired = `wet_${crypto.randomUUID()}`;
+    const { gateway, recorded } = reporting(
+      new Map<string, EgressAuthorization>([
+        [keyOf(fenced), { outcome: "stale_epoch" }],
+        [keyOf(expired), { outcome: "lease_expired" }],
+      ]),
+    );
+    await expect(
+      gateway.recordMcpServerRefusal(report(unknown)),
+    ).rejects.toMatchObject({ status: 401, code: "UNAUTHORIZED" });
+    for (const token of [fenced, expired]) {
+      await expect(
+        gateway.recordMcpServerRefusal(report(token)),
+      ).rejects.toMatchObject({ status: 403, code: "FORBIDDEN" });
+    }
+    expect(recorded).toEqual([]);
   });
 });

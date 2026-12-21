@@ -96,6 +96,7 @@ import {
   lockChannelBindingsBeforeSession,
 } from "../surface/emergency-stop-hold.ts";
 import { createPostgresM1JudgmentStore } from "../surface/m1-judgments.ts";
+import { slackSessionThreadNotices } from "../surface/model-cut-notices.ts";
 import { slackSessionCloseParticipation } from "../surface/session-close-participation.ts";
 import { createPostgresSessionLinkStore } from "../surface/session-links.ts";
 import { createPostgresSlackOutboxStore } from "../surface/slack-outbox.ts";
@@ -1894,7 +1895,10 @@ export async function a2Statements(
         tx as unknown as Database,
         row,
         { by: "answer", at: new Date() },
-        conversationSessionSourceParticipation,
+        {
+          ...conversationSessionSourceParticipation,
+          notices: slackSessionThreadNotices,
+        },
       );
     }),
   );
@@ -1904,13 +1908,23 @@ export async function a2Statements(
       WHERE session_id = ${parkedHere}::uuid ORDER BY sequence`),
   );
   // A turn cut off with a web input, and the turn after it: the input given
-  // to that turn puts the cut-off one first.
+  // to that turn puts the cut-off one first. Begun, with its attempt, after
+  // every control-host marked what a turn let out; else it reads as traced.
   const cutHere = await standalone();
   const webInput = await replyIn("600.991001");
+  await db.execute(sql`
+    INSERT INTO installation_config (key, value)
+    VALUES ('cut_turn_retry_since', to_jsonb(clock_timestamp() - interval '1 minute'))`);
+  await db.execute(sql`
+    INSERT INTO attempts (id, session_id, execution_id, lease_epoch,
+      execution_generation, auth_revision, state, lease_expires_at, ended_at)
+    VALUES ('a2-cut-attempt', ${cutHere}::uuid, 'a2-cut-execution', 1,
+      1, 0, 'ended', now(), now())`);
   await db.insert(turns).values([
     {
       sessionId: cutHere,
       sequence: 1,
+      attemptId: "a2-cut-attempt",
       message: "the cut-off input",
       status: "failed",
       terminalReason: "worker_ownership_lost",

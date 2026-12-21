@@ -1,5 +1,9 @@
 import type { ConversationTurnId } from "@werft-ai/contracts";
-import { type ProviderLineAnswer, providerCallGrade } from "@werft-ai/platform";
+import {
+  leaseRequester,
+  type ProviderLineAnswer,
+  providerCallGrade,
+} from "@werft-ai/platform";
 import { and, eq } from "drizzle-orm";
 import {
   askProviderLine,
@@ -13,10 +17,12 @@ import type { Database } from "../queries.ts";
 import { conversationTurnPermits, conversationTurnQueue } from "../schema.ts";
 import {
   createJudgmentExchangeLedger,
-  runningTurnPersonFlags,
   sessionCallTargetOf,
 } from "../sessions/index.ts";
-import { providerCallGradeOf } from "./provider-call-grade.ts";
+import {
+  providerCallGradeOf,
+  sessionCallGrade,
+} from "./provider-call-grade.ts";
 
 /**
  * Whose model call asks the line: a session's attempt, a turn's permit, or
@@ -86,13 +92,13 @@ export async function askProviderLineFor(
   if ("sessionId" in asker) {
     const target = await sessionCallTargetOf(db, asker.sessionId);
     if (!target?.connectionId || !target.model) return { go: true };
-    const turn = await runningTurnPersonFlags(db, asker);
-    const grade = providerCallGrade({ call: "session", turn });
+    const { turn, grade } = await sessionCallGrade(db, asker);
     const answer = await askProviderLine(db, {
       connectionId: target.connectionId,
       model: target.model,
       key: turn === null ? `attempt:${asker.attemptId}` : `turn:${turn.id}`,
       grade,
+      ownerKey: turn?.queueOwner ?? null,
       exchangeId,
       uncachedBytes,
     });
@@ -108,6 +114,8 @@ export async function askProviderLineFor(
       model: conversationTurnPermits.model,
       inputId: conversationTurnQueue.inputId,
       priorityClass: conversationTurnQueue.priorityClass,
+      requesterKind: conversationTurnQueue.requesterKind,
+      requesterId: conversationTurnQueue.requesterId,
     })
     .from(conversationTurnPermits)
     .leftJoin(
@@ -128,6 +136,11 @@ export async function askProviderLineFor(
     model: permit.model,
     key: `input:${permit.inputId ?? permit.turnId}`,
     grade,
+    // The requester the conversation turn queue orders by.
+    ownerKey:
+      permit.requesterKind == null || permit.requesterId == null
+        ? null
+        : leaseRequester(permit.requesterKind, permit.requesterId),
     exchangeId,
     uncachedBytes,
   });
@@ -163,6 +176,8 @@ async function conversationCallAsks(
     model: call.model,
     key: `call:${call.callKey ?? call.id}`,
     grade,
+    // No one asked for it: the agent's, as the slots key an agent's own work.
+    ownerKey: `agent:${call.agentId}`,
     exchangeId,
     uncachedBytes,
   });

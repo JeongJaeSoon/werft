@@ -7,7 +7,7 @@
 | 환경 변수 | 값 |
 | --- | --- |
 | `WERFT_API_KEY` | 에이전트 key(`sessions:read`, `sessions:write`, `sessions:control`) |
-| `WERFT_AGENT_RELEASE_ID` | 그 에이전트 릴리스의 `sha256:…` ID. 필수 |
+| `WERFT_AGENT_ID` | 그 에이전트의 ID(`GET /v1/usable-agents`의 `id`). 필수 |
 | `WERFT_APPROVER_API_KEY` | PR을 여는 같은 workspace의 개인 key(`sessions:read`, `sessions:approve`). 권한 요청이 오면 이 key로 답하려 하지만, key의 답은 403 `FORBIDDEN`이다. 생략하면 `WERFT_API_KEY`로 한다. 그 key는 자기가 시작한 세션에 입력을 보낼 수 있으므로(`sessions:write`) `sessions:approve` 없이도 PR을 열고 코멘트를 단다 |
 
 ```sh

@@ -16,6 +16,7 @@ import {
   WORKSPACE_ID,
 } from "../../test-support/fake-api.ts";
 import { appHarness } from "../../test-support/render-app.tsx";
+import { expectStackGap } from "../../test-support/stack-gap.ts";
 
 const { act, renderAt, screen, waitFor, within } = await appHarness();
 // After the harness: the module pulls in @werft-ai/ui, which needs the DOM.
@@ -278,6 +279,10 @@ describe("Slack management", () => {
       screen.getByRole("region", { name: "자동으로 만든 Slack 앱" }),
     ).toBeDefined();
     expect(screen.getByRole("region", { name: "위험 구역" })).toBeDefined();
+    expectStackGap(
+      screen.getByRole("region", { name: "위험 구역" }),
+      "var(--werft-space-section)",
+    );
     expect(screen.queryByRole("link", { name: "기본" })).toBeNull();
     await user.click(screen.getByRole("button", { name: "홈 채널 고르기" }));
     await screen.findByText(
@@ -546,10 +551,12 @@ describe("Slack management", () => {
       window.dispatchEvent(new Event("resize"));
       await new Promise((done) => setTimeout(done, 50));
       expect(hidden()).toEqual([]);
-      // The list holds its links even while the narrow fold is closed: lg:flex
-      // opens it at wide widths.
-      const list = nav.querySelector("[id]");
-      expect(list?.classList.contains("lg:flex")).toBe(true);
+      // The list holds its links even while the narrow fold is closed: only
+      // widths below md hide it.
+      const list = nav.querySelector("[data-slot=side-nav-list]");
+      expect(
+        [...(list?.classList ?? [])].filter((name) => name.endsWith("hidden")),
+      ).toEqual(["max-md:hidden"]);
     } finally {
       Reflect.deleteProperty(root, "clientHeight");
       Reflect.deleteProperty(root, "scrollHeight");
@@ -563,10 +570,15 @@ describe("Slack management", () => {
     const toggle = within(nav).getByRole("button", { name: /^Slack 구역/ });
     await user.click(toggle);
     expect(toggle.getAttribute("aria-expanded")).toBe("true");
+    // The sheet is outside the nav element.
     await user.click(
-      within(nav).getByRole("link", { name: "자동으로 만든 Slack 앱" }),
+      within(screen.getByRole("dialog", { name: "Slack 구역" })).getByRole(
+        "link",
+        { name: "자동으로 만든 Slack 앱" },
+      ),
     );
     expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    await new Promise((done) => setTimeout(done, 20));
     expect(toggle.textContent).toContain("자동으로 만든 Slack 앱");
     expect(
       document.activeElement ===
@@ -1554,6 +1566,10 @@ describe("Slack management", () => {
       within(dialog).queryByLabelText("Slack 사용자 ID로 추가") === null,
     ).toBe(true);
     const old = within(dialog).getByRole("checkbox", { name: /old/ });
+    // The list scrolls: 4px of padding (and -4px margin) keep the checkboxes' focus ring from being cut.
+    expect(old.closest(".overflow-y-auto")?.className.split(" ")).toEqual(
+      expect.arrayContaining(["-m-1", "p-1"]),
+    );
     expect(old.getAttribute("aria-checked")).toBe("true");
     await user.click(old);
     // A bot Slack lost can be let go, not picked again.
@@ -1966,7 +1982,7 @@ describe("Slack management", () => {
     });
   }
 
-  test("lists the agent's app as Integrations > Slack does, with reinstall on its row", async () => {
+  test("lists the agent's app as App integrations > Slack does, with reinstall on its row", async () => {
     renderAt(DETAIL, routes(APP, true));
     await screen.findByRole("navigation", { name: "Slack 구역" });
     const section = await screen.findByRole("region", {
@@ -1996,7 +2012,7 @@ describe("Slack management", () => {
     );
   });
 
-  test("names the shared sections as Integrations > Slack does, in its order", async () => {
+  test("names the shared sections as App integrations > Slack does, in its order", async () => {
     renderAt(DETAIL, routes(APP, true));
     await screen.findByRole("region", { name: "자동으로 만든 Slack 앱" });
     const headings = screen
@@ -2020,10 +2036,10 @@ describe("Slack management", () => {
     expect(token.textContent).toContain("App Configuration Token입니다");
     expect(
       screen.getByRole("region", { name: "Slack" }).textContent,
-    ).not.toContain("연동 > Slack");
+    ).not.toContain("앱 연동 > Slack");
     expect(
       within(token)
-        .getByRole("link", { name: "연동 > Slack에서 관리" })
+        .getByRole("link", { name: "앱 연동 > Slack에서 관리" })
         .getAttribute("href"),
     ).toBe("/settings/workspace/integrations/slack");
   });
@@ -2144,7 +2160,7 @@ describe("Slack management", () => {
       await screen.findByText("Slack에서는 세션을 시작할 수 없습니다"),
     ).toBeDefined();
     expect(document.body.textContent).toContain(
-      "활성 릴리스(sha256:rel-1)로는 Slack 세션이 시작되지 못합니다. 릴리스의 저장소가 카탈로그에서 빠졌거나",
+      "지금 설정(sha256:rel-1)으로는 Slack 세션이 시작되지 못합니다. 그 설정의 저장소가 카탈로그에서 빠졌거나",
     );
     expect(
       screen.getByRole("button", { name: "Slack 앱 만들고 설치" }),
@@ -2168,7 +2184,7 @@ describe("Slack management", () => {
       reason.closest("[id]")?.id ?? "missing",
     );
     const link = screen.getByRole("link", {
-      name: "연동 > Slack에서 토큰 등록",
+      name: "앱 연동 > Slack에서 토큰 등록",
     });
     expect(link.getAttribute("href")).toBe(
       "/settings/workspace/integrations/slack",
@@ -2208,7 +2224,7 @@ describe("Slack management", () => {
     expect(reason?.textContent).toContain("어드민에게 토큰 등록을 요청하세요.");
     expect(create.getAttribute("aria-describedby")).toBe(reason?.id ?? "");
     expect(
-      screen.queryByRole("link", { name: "연동 > Slack에서 토큰 등록" }),
+      screen.queryByRole("link", { name: "앱 연동 > Slack에서 토큰 등록" }),
     ).toBeNull();
   });
 
@@ -3424,7 +3440,7 @@ describe("Slack management", () => {
         false,
         { reason_code: "events_url_unset" },
       ],
-      text: "Slack이 이벤트를 보낼 https 주소를 알 수 없습니다. 관리자에게 CONSOLE_ORIGIN 설정을 요청하거나, 이벤트를 콘솔과 따로 받으면 어드민이 설정 > 연동 > Slack의 이벤트 입구 주소를 적으세요.",
+      text: "Slack이 이벤트를 보낼 https 주소를 알 수 없습니다. 관리자에게 CONSOLE_ORIGIN 설정을 요청하거나, 이벤트를 콘솔과 따로 받으면 어드민이 설정 > 연결·도구 > 앱 연동 > Slack의 이벤트 입구 주소를 적으세요.",
       absent: [],
     },
     {
@@ -3483,7 +3499,7 @@ describe("Slack management", () => {
         { reason_code: "events_url_unset" },
       ],
       lang: "ja",
-      text: "Slack がイベントを送る https アドレスが分かりません。管理者に CONSOLE_ORIGIN の設定を依頼するか、イベントをコンソールと別に受ける場合はアドミンが 設定 > 連携 > Slack のイベントの入口アドレスを入力してください。",
+      text: "Slack がイベントを送る https アドレスが分かりません。運用者に CONSOLE_ORIGIN の設定を依頼するか、イベントをコンソールと別に受ける場合はワークスペースの管理者が 設定 > 接続・ツール > アプリ連携 > Slack のイベントの入口アドレスを入力してください。",
       absent: [],
     },
     {
@@ -3639,6 +3655,7 @@ describe("Slack management", () => {
             outcome: "failed",
             failed_steps: ["apps.manifest.delete"],
             message: "Slack-side cleanup failed",
+            bot_token_unreadable: false,
           },
         });
       },
@@ -3658,6 +3675,45 @@ describe("Slack management", () => {
       ),
     ).toBeDefined();
     expect(screen.queryByText("Slack 앱을 삭제했습니다.") === null).toBe(true);
+  });
+
+  test("tells to revoke the bot token in Slack when it could not be opened", async () => {
+    let app: typeof APP | null = APP;
+    renderAt(DETAIL, {
+      ...routes(APP),
+      [`GET ${PATH}/slack/app`]: () => json(200, appResponse(app)),
+      [`DELETE /v1/workspaces/${WORKSPACE_ID}/slack/apps/${ID}`]: () => {
+        app = null;
+        return json(200, {
+          slack_app: { ...APP, state: "deleted" },
+          slack_cleanup: {
+            outcome: "failed",
+            failed_steps: ["auth.revoke"],
+            message: "bot token not revoked",
+            bot_token_unreadable: true,
+          },
+        });
+      },
+    });
+    const user = await setupUser();
+    await user.click(
+      await screen.findByRole("button", { name: "Slack 앱 삭제" }),
+    );
+    await user.click(
+      within(await screen.findByRole("dialog")).getByRole("button", {
+        name: "앱 삭제",
+      }),
+    );
+    expect(
+      await screen.findByText(
+        "Werft에서는 Slack 앱을 삭제했지만 봇 토큰을 이 서버에서 열지 못해(키가 다르거나 저장된 값이 망가짐) Slack에서 철회하지 못했습니다. 앱 설정 화면(api.slack.com/apps의 OAuth & Permissions)에서 직접 철회하고, 앱이 아직 남아 있으면 지워 주세요.",
+      ),
+    ).toBeDefined();
+    expect(
+      screen.queryByText(
+        "Werft에서는 Slack 앱을 삭제했지만 Slack 쪽 정리에 실패했습니다. Slack 앱 관리 화면(api.slack.com/apps)에서 앱을 지워 주세요.",
+      ) === null,
+    ).toBe(true);
   });
 
   test("drops the delete notice once a new app is asked for", async () => {
@@ -4150,7 +4206,7 @@ describe("M1 shadow records on the Slack tab (a1/S3)", () => {
     expect(recent.textContent).toContain("끼어들기");
     expect(recent.textContent).toContain("에이전트가 필요함");
     expect(document.body.textContent).toContain(
-      "M1 지침: 릴리스 2026-10-11_10:01:00, commit abcdef0",
+      "M1 지침: 설정 2026-10-11_10:01:00, commit abcdef0",
     );
   });
 
@@ -4772,7 +4828,7 @@ describe("M1 shadow records on the Slack tab (a1/S3)", () => {
     truncated: false,
   } as const;
   const NEWER =
-    "저장소에 더 새 지침이 있습니다. 새 릴리스를 만들면 반영됩니다.";
+    "저장소에 더 새 지침이 있습니다. 설정을 바꿔 저장하면 반영됩니다.";
 
   test("tells when the repository's branch has moved past the snapshot", async () => {
     const { api } = renderAt(DETAIL, {
@@ -4822,7 +4878,7 @@ describe("M1 shadow records on the Slack tab (a1/S3)", () => {
         ).toBe(true),
       );
       expect(document.body.textContent).toContain(
-        "M1 지침: 릴리스 2026-10-11_10:01:00, commit abcdef0",
+        "M1 지침: 설정 2026-10-11_10:01:00, commit abcdef0",
       );
       expect(screen.queryByText(NEWER)).toBeNull();
     });
@@ -4891,7 +4947,7 @@ describe("M1 shadow records on the Slack tab (a1/S3)", () => {
     await waitFor(() => expect(heads()).toBe(2));
     await waitFor(() => expect(screen.queryByText(NEWER)).toBeNull());
     expect(document.body.textContent).toContain(
-      "M1 지침: 릴리스 2026-10-11_10:01:00, commit abcdef0",
+      "M1 지침: 설정 2026-10-11_10:01:00, commit abcdef0",
     );
   });
 

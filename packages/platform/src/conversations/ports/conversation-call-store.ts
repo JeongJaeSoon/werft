@@ -37,8 +37,8 @@ import type { ConversationTurnSurfaceSubject } from "../conversation-tasks.ts";
  */
 export interface ConversationCallStore {
   /**
-   * Chooses the account from the root and the agent's team, reserves on it
-   * and records the call, in one transaction: refused, neither exists.
+   * Reserves on the agent's account, held to the line its root picks, and
+   * records the call, in one transaction: refused, neither exists.
    */
   issueAtomic(
     input: ConversationCallIssueInput,
@@ -278,7 +278,7 @@ export type { ConversationCallRefusedBy };
 
 export type ConversationCallIssue =
   | { outcome: "issued"; expiresAt: Date }
-  // The account cannot hold it, or the agent's own work has no team limit,
+  // The account cannot hold it, or the agent's own work has no budget,
   // or the model or the account's month holds an unknown price.
   | {
       outcome: "refused";
@@ -435,7 +435,8 @@ export type ConversationTurnPermitIssue =
   | { outcome: "unknown_agent" }
   // The conversation is not the agent's, or the topic not the conversation's.
   | { outcome: "unknown_conversation" }
-  // An admin stopped the agent in the conversation's channel.
+  // An admin stopped the agent in the conversation's channel, or the agent
+  // as a whole.
   | { outcome: "channel_stopped" };
 
 /** The limit that ended a turn, and who held the turn there. */

@@ -1,5 +1,6 @@
 import { z } from "zod";
 import {
+  agentIdSchema,
   opaqueCursorSchema,
   timestampSchema,
   userIdSchema,
@@ -32,6 +33,9 @@ export const listAuditEventsQuerySchema = z
     actor_user_id: userIdSchema.optional().meta({
       description: "Keeps the rows of what this person did or tried to do.",
     }),
+    agent_id: agentIdSchema.optional().meta({
+      description: "Keeps the rows whose `actor.agent_id` is this agent.",
+    }),
     action: optionalText(128).meta({
       description:
         "Keeps one action: a decision's `action` or a receipt's operation.",
@@ -39,6 +43,10 @@ export const listAuditEventsQuerySchema = z
     outcome: optionalText(64).meta({
       description:
         "Keeps one outcome: a decision's (`allow`, `deny`, `redact`, `require_approval`) or a receipt's status.",
+    }),
+    include_ordinary_allows: z.literal("true").optional().meta({
+      description:
+        "Also keeps the ordinary allows: an allowed read of a workspace, an agent or a session, and an allowed session write (submit, control, recover, rename) with no reason given. Without it the decisions listed are the refusals and the allows of management, approval and Slack input.",
     }),
     cursor: opaqueCursorSchema.optional(),
     limit: z.coerce
@@ -87,6 +95,39 @@ export const auditEventSchema = z
       description:
         "Where a decision's request came from (`web`, `api`, `slack`, …); null on receipts.",
     }),
+    mcp: z
+      .object({ server: z.string(), tool: z.string().nullable() })
+      .strict()
+      .nullable()
+      .meta({
+        description:
+          "The server and tool a `call_mcp` receipt names (`tool` null when the call named none); null on every other row.",
+      }),
+    routine: z
+      .object({
+        id: z.uuid(),
+        name: z.string().nullable().meta({
+          description:
+            "The routine's name now; null when the routine no longer exists, which leaves its `id` alone.",
+        }),
+      })
+      .strict()
+      .optional()
+      .meta({
+        description:
+          "Only on a `call_mcp` or `request_push` receipt of a routine's work, a turn its run asked for or the agent's own turn after it: the routine, so a screen reads \"routine, agent\" whoever else the row names. The agent is `actor.agent_id`. Absent from a server older than the field, from a turn a person sent directly, and from the agent's own turn after a person's word.",
+      }),
+    counted: z
+      .object({
+        count: z.number().int().positive(),
+        last_at: timestampSchema,
+      })
+      .strict()
+      .optional()
+      .meta({
+        description:
+          "Only on an ordinary allow of a read: the row stands for every such read by the same principal of the same target within one hour (UTC). `count` is how many there were, `at` the first and `last_at` the last; `request_id` is the first one's.",
+      }),
   })
   .strict();
 

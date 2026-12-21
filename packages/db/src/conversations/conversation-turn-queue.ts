@@ -11,6 +11,7 @@ import {
 } from "@werft-ai/contracts";
 import {
   assertAttempt,
+  type ConversationRuntimeReport,
   type ConversationTurnOutcome,
   type ConversationTurnQueue,
   derivedSecretKey,
@@ -111,9 +112,13 @@ const untakenAt = (w: SQL) => sql`CASE
     ) + ${w}.take_ms * interval '1 millisecond')
 END`;
 
+/** What the master key is derived under for a queued turn. */
+export const CONVERSATION_TURN_QUEUE_KEY_USE = "conversation-turn-queue";
+
 // The sealed turn opens under its own row alone.
-const aadOf = (turnId: string) =>
+export const conversationTurnQueueAad = (turnId: string) =>
   Buffer.from(`conversation_turn_queue|${turnId}`, "utf8");
+const aadOf = conversationTurnQueueAad;
 
 /**
  * Where the queue tells what changed, for a waiting poll to look at once:
@@ -303,7 +308,7 @@ export async function keptTurnRequest(
   try {
     const opened = JSON.parse(
       openWithKey(
-        derivedSecretKey(secretKey, "conversation-turn-queue"),
+        derivedSecretKey(secretKey, CONVERSATION_TURN_QUEUE_KEY_USE),
         aadOf(turnId),
         {
           nonce: Buffer.from(row.nonce),
@@ -496,6 +501,22 @@ export async function withdrawUntakenTurn(
 }
 
 /**
+ * The last report a conversation runtime made when it asked for a turn; null
+ * when none ever asked, as on an install that runs no runtime.
+ */
+export async function conversationRuntimeReport(
+  db: Database,
+): Promise<ConversationRuntimeReport | null> {
+  const [row] = await db
+    .select({
+      turnsAtOnce: conversationRuntimeReports.turnsAtOnce,
+      reportedAt: conversationRuntimeReports.reportedAt,
+    })
+    .from(conversationRuntimeReports);
+  return row ?? null;
+}
+
+/**
  * The turn queue in the database: what is queued outlives a restart, and
  * every API process sees the same turns. A topic's turns change under that
  * topic's lock alone, so a turn is leased to one runtime once and a topic has
@@ -509,7 +530,7 @@ export function createPostgresConversationTurnQueue(
   db: Database,
   secretKey: SecretKey,
 ): ConversationTurnQueue {
-  const key = derivedSecretKey(secretKey, "conversation-turn-queue");
+  const key = derivedSecretKey(secretKey, CONVERSATION_TURN_QUEUE_KEY_USE);
 
   const inQueue = <T>(work: (tx: Database) => Promise<T>) =>
     db.transaction(async (tx) => {
@@ -871,15 +892,7 @@ export function createPostgresConversationTurnQueue(
         });
     },
 
-    async runtimeReport() {
-      const [row] = await db
-        .select({
-          turnsAtOnce: conversationRuntimeReports.turnsAtOnce,
-          reportedAt: conversationRuntimeReports.reportedAt,
-        })
-        .from(conversationRuntimeReports);
-      return row ?? null;
-    },
+    runtimeReport: () => conversationRuntimeReport(db),
 
     async enqueue(
       turn,

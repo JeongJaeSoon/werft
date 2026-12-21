@@ -203,6 +203,27 @@ describe("runSession speaks the protocol in the real worker's order", () => {
     });
     expect(run.counts.release_failed).toBeUndefined();
   });
+
+  test("a turn added while the session runs is worked before the release", async () => {
+    const run = gateway((claim) => ({
+      "/bootstrap-claim": [ok(claim)],
+      "/heartbeat": [beat],
+      "/next-input": [ok({ input: { turn_id: crypto.randomUUID() } })],
+      "/finalize": [ok({})],
+      "/release": [ok({ released: true })],
+    }));
+    let turns = 1;
+    await runSession({
+      ...run.options,
+      get turns() {
+        return turns;
+      },
+      finalized: () => {
+        turns = 2;
+      },
+    });
+    expect(run.counts.turns_finalized).toBe(2);
+  });
 });
 
 describe("runSession ends on a failed claim or lost ownership", () => {

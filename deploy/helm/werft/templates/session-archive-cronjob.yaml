@@ -21,6 +21,7 @@ spec:
         metadata:
           labels:
             {{- include "ap.labels" (dict "root" . "component" "session-archive") | nindent 12 }}
+            {{- include "ap.meshExcludedLabels" . | nindent 12 }}
         spec:
           restartPolicy: Never
           # The api's: writing and holding archive objects takes the control
@@ -36,7 +37,7 @@ spec:
               imagePullPolicy: {{ .Values.images.pullPolicy }}
               args: ["bun", "run", "apps/control-host/src/cli/session-archive.ts"]
               env:
-                {{- include "ap.secretEnv" (dict "root" . "key" "DATABASE_URL") | nindent 16 }}
+                {{- include "ap.appDatabaseEnv" . | nindent 16 }}
                 - name: LOG_LEVEL
                   value: {{ .Values.config.logLevel | quote }}
                 {{- include "ap.checkpointEnv" . | nindent 16 }}

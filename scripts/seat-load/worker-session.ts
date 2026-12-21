@@ -196,7 +196,7 @@ export async function runSession(options: SessionOptions): Promise<SessionEnd> {
   }).then((ended) => {
     if (ended === "gave_up") loseOwnership(true);
   });
-  let turnsLeft = options.turns;
+  let turnsDone = 0;
   let idleSince = now();
   while (!stopped() && !draining()) {
     // worker-host.ts next-input poll: `withRetry` every half second.
@@ -270,11 +270,11 @@ export async function runSession(options: SessionOptions): Promise<SessionEnd> {
     }
     count("turns_finalized");
     idleSince = now();
-    turnsLeft -= 1;
+    turnsDone += 1;
     options.finalized?.();
     // The session is done with: its worker gives the slot back now rather
     // than idling until the scheduler asks for it.
-    if (turnsLeft <= 0) {
+    if (turnsDone >= options.turns) {
       options.done?.();
       break;
     }

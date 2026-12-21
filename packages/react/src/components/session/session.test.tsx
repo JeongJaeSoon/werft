@@ -30,7 +30,6 @@ const { sessionWaitMessage, withWaitPlace } = await import(
 );
 const { StageIndicator } = await import("./stage-indicator.tsx");
 const { Timeline } = await import("./timeline.tsx");
-const { formatRelativeTime } = await import("@werft-ai/ui");
 
 // One track per column: minmax(0,…), fixed, or as wide as the column's content.
 const TRACK = /^(minmax\((0|\d+px),[\d.]+fr\)|\d+px|max-content)$/;
@@ -316,6 +315,7 @@ const SESSION: SessionSummary = {
   created_by: null,
   channel: null,
   slack_permalink: null,
+  slack_channel: null,
   revision: 3,
   admission_state: "active",
   status: "running",
@@ -702,20 +702,35 @@ describe("SessionOverviewRow", () => {
     );
   });
 
+  test("상태 뒤 짧은 글은 좁은 화면의 행에도 남는다", () => {
+    const { getByText, getAllByRole } = overviewRow(
+      { ...SESSION, status: "stopped" },
+      { statusNote: "관리자 종료" },
+    );
+    expect(getByText("관리자 종료").className).not.toContain("hidden");
+    expect(
+      getAllByRole("row")[1]?.querySelectorAll(
+        "[class*='[@container(width<600px)]:hidden']",
+      ).length,
+    ).toBe(0);
+  });
+
   test("시작 시각은 연도 없는 절대 시각이고 툴팁에 상대 시각을 둔다", () => {
+    jest.useFakeTimers({ now: new Date("2026-12-17T00:00:00.000Z") });
     const { getAllByRole } = overviewRow({
       ...SESSION,
       created_at: "2026-11-11T00:42:00.000Z",
     });
     const time = cellsOf(getAllByRole("row")[1])[4]?.querySelector("time");
-    expect(time?.textContent).toBe("11월 11일 오전 09:42");
+    expect(time?.textContent).toBe("11월 11일 09:42");
     expect(time?.getAttribute("dateTime")).toBe("2026-11-11T00:42:00.000Z");
     expect(time?.getAttribute("data-slot")).toBe("table-time");
     expect(time?.tabIndex).toBe(0);
     expect(
       document.getElementById(time?.getAttribute("aria-describedby") ?? "")
         ?.textContent,
-    ).toBe(formatRelativeTime("2026-11-11T00:42:00.000Z", "ko"));
+    ).toBe("11월 11일");
+    jest.useRealTimers();
   });
 
   test("소요 시간은 일하는 세션이면 진행 중, 아니면 끝난 턴들이 돈 시간의 합이다", () => {
@@ -969,7 +984,7 @@ describe("rows' relative time", () => {
 });
 
 describe("StatusLabel dot", () => {
-  test("점은 배지 없이 색 점과 글자이고 작업 중은 회전 테다", () => {
+  test("점은 배지 없이 색 점과 글자이고 작업 중은 진행 중 점이다", () => {
     const { container } = render(
       <>
         <StatusLabel
@@ -986,8 +1001,8 @@ describe("StatusLabel dot", () => {
     expect(waiting?.getAttribute("data-tone")).toBe("attention");
     expect(waiting?.textContent).toBe("작업: 답변 대기 · 12분");
     const ring = running?.querySelector('[aria-hidden="true"]');
-    expect(ring?.getAttribute("data-animated")).toBe("true");
-    expect(ring?.className).toContain("border-r-transparent");
+    expect(ring?.getAttribute("data-status")).toBe("run");
+    expect(ring?.className).not.toContain("border-r-transparent");
   });
 
   test("기본은 지금처럼 배지다", () => {

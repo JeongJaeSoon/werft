@@ -44,7 +44,7 @@ When protocol or [pre-upgrade gate](#실행-전-게이트) fields change, apply 
 2. Update `egress_proxy` while keeping the current `worker` digest.
 3. Update `worker` to the final target digest, then restart `conversation-runtime` on the new worker image.
 
-Upgrading `control-host` first ensures API routes expected by the new `egress-proxy` exist (avoiding `503` gaps), and upgrading `worker` last prevents older APIs from rejecting new worker fields.
+Upgrading `control-host` first ensures API routes expected by the new `egress-proxy` exist (avoiding `503` gaps), and upgrading `worker` last prevents older APIs from rejecting new worker fields. Upgraded all at once with `compose up`, the `egress-proxy` can come back up before the api, and outgoing requests can get `503` for a short while in between. Upgrading in the order above avoids this.
 
 ### 3. Upgrade and affected sessions [#3-upgrade와-영향-세션]
 
@@ -56,7 +56,17 @@ scripts/test-ops.sh upgrade release-new.json
 
 When the worker image changes, `upgrade` verifies whether uncollected checkpoints can restore on the new image. Incompatible sessions stop the command with exit code `3` and write affected IDs to `$TEST_OPS_STATE_DIR/upgrade-<timestamp>.sessions`. After notifying users, re-run with the exact ID list: `scripts/test-ops.sh upgrade release-new.json --approve-sessions approved.txt` (any mismatch is rejected). If verification cannot finish, `upgrade` fails closed with all sessions holding uncollected checkpoints.
 
+When the api stops with notice (`compose stop`, an upgrade), a turn that makes no new model call while the api is away (a model response already arriving, a long tool run) carries on for up to about 65 seconds. A model call that starts in that time gets a 503 from egress authorization. For 3 seconds before it stops, the api hands workers a 75-second lease, and a worker lets go 10 seconds before that ends. If the api dies suddenly (SIGKILL, out of memory), the usual lease applies and the limit is 20 seconds.
+
 If `upgrade` stops before the new release comes up, `pending.json` remains in the state directory and blocks `start` and rollbacks to earlier releases. Fix the root cause and re-run `upgrade` with the same target release file. For a plain restart after `compose down` or reboot, use `scripts/test-ops.sh start` instead ([Stop and restart Compose](/run-server/self-hosting/stop-and-remove#1-compose-중지재시작제거)).
+
+### 4. Write the cut-off turn retry time [#4-끊긴-턴-재시도-시각-적기]
+
+As the last step, once every control-host container (api, scheduler, reconciler, slack) and the egress-proxy container run the new release, run the command below once. The platform runs a turn cut off by a lost worker again by itself, when it left no trace of reaching outside ([session lifecycle](/sessions/lifecycle)), only for turns begun after the time this command writes. With no value, no turn is run again: a cut-off turn waits for "Continue" as before. Running it again moves the time to then, so if a container of the old release may still be running, run it again once that container is gone.
+
+```bash
+docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/cut-turn-retry-since.ts
+```
 
 ## Upgrade compatibility [#업그레이드-호환성]
 
@@ -65,7 +75,7 @@ API `/readyz` alone does not guarantee a safe upgrade. Database schema, worker p
 - **Current and previous image support window**: the scheduler selects the image matching a checkpoint pointer's runtime combination (engine, SDK, CLI, profile digest scheme) in current → previous order. If neither matches, the session stops in `recovery_required`. The window spans one release; resume or close older-image sessions before the next worker upgrade.
 - **Rolling update order**: migrations and control-host must lead workers so strict APIs do not reject new worker reports. Features such as `billing: none`, session prompts, transcript reasons, and `outputs` write durable DB state, so disabling a setting is not equivalent to rolling back binaries.
 - **Checkpoints and restoration**: incremental bundle chains and release tool lists belong to the restore contract. Formats unknown to an older build fail even when `/readyz` succeeds, and `start_fresh` discards previous context rather than preserving compatibility.
-- **Schemas and running workers**: migrations run before rollout and follow expand → switch → contract. Replacing a worker image does not kill running containers immediately; workers whose isolation stamp changed drain at turn boundaries. Isolation contract bumps, egress proxy address/credential port changes, and retracted worker images enforce a drain deadline (turn time + `5` minutes), ending overdue turns as `worker_gone` for human resume ([Execution isolation](/run-server/self-hosting/explanation/isolation#계약이-오를-때-claim된-worker의-drain)).
+- **Schemas and running workers**: migrations run before rollout and follow expand → switch → contract. Replacing a worker image does not kill running containers immediately; workers whose isolation stamp changed drain at turn boundaries. After a version upgrade, a worker whose background build was running stays on the old image for up to about 32 minutes. Isolation contract bumps, egress proxy address/credential port changes, and retracted worker images enforce a drain deadline (turn time + `5` minutes), ending overdue turns as `worker_gone` for human resume ([Execution isolation](/run-server/self-hosting/explanation/isolation#계약이-오를-때-claim된-worker의-drain)).
 
 ## Pre-upgrade gates [#실행-전-게이트]
 
@@ -121,17 +131,30 @@ For releases up through `v0.6.13`, follow the corresponding version sections in 
 <a id="비공개-채널의-옛-세션을-옮기는-릴리스" />
 <a id="the-release-that-moves-old-private-channel-sessions" />
 
+<a id="v0615-다음-판으로-올릴-때" />
+### Upgrading past `v0.6.15`
+
+<a id="옛-egress-env를-받기만-하던-줄을-지우는-릴리스" />
+#### The release that stops passing the old egress env variables
+
+From this release nothing reads `EGRESS_ALLOWLIST` or `EGRESS_PRIVATE_ALLOWLIST`. A value left in the env is ignored, with no warning. The release's compose file and chart no longer pass either name, and the chart values `config.egress.allowlist` and `config.egress.privateAllowlist` are gone. If you still keep them in the env, check the allowed addresses in the console under [Network access](/agents/network-access), add what is missing, then remove them from the env and the values. An upgrade that skips `v0.6.15` never carried the private list, and one that comes straight from before `v0.6.13` never carried the public list either. There is no migration.
+
 <a id="v0615로-올릴-때" />
 ### Upgrading to `v0.6.15`
+
+<a id="작업자가-떠난-지-24시간-지난-세션의-작업-공간을-지우는-릴리스" />
+#### The release that removes the workspace of a session its worker left 24 hours ago
+
+From this release the scheduler removes the workspace (a Docker volume; a PVC on Kubernetes) of an open session whose worker ended more than 24 hours ago, up to 100 a pass, and the session's next input is restored from its checkpoint onto a new workspace (files `.gitignore` leaves out are installed again). Only a session whose checkpoint covers its last turn and never failed a restore loses its workspace, and the 24 hours are not a setting. Upgrading and rolling back need nothing done, and there is no migration.
 
 <a id="스냅샷-단가를-운영자-단가로-옮겨-적는-릴리스" />
 #### The release that carries the snapshot's rates into operator rates
 
 This release's migrate copies, once, the LiteLLM snapshot's rates into operator rates for each connection model the snapshot priced. The next release drops the snapshot, so a carried model keeps being charged at the same rates. There is no migration.
 
-- **Which models.** A connection's allowed models that no admin has set and that the snapshot prices (`model_billing[].basis` is `litellm` in the API). When calls asked for an alias the snapshot does not know and the answer named a model it does, the asked-for name (when the connection lists it) takes the dearest part of those answers' rates. Disabled connections are carried too. A connection whose definition says `billing: none`, the achievement judge connection, a model an admin already set, and a name the Claude or OpenAI price tables know (also after dropping what is before the first `/`, as in `azure/`) are left as they are.
+- **Which models.** A connection's allowed models that no admin has set and that the snapshot prices (`model_billing[].basis` is `litellm` in the API). When calls asked for an alias the snapshot does not know and the answer named a model it does, the asked-for name (when the connection lists it) takes the dearest part of those answers' rates. Disabled connections are carried too. A connection whose definition says `billing: none`, the achievement judge connection, a model an admin already set, and a model the Claude or OpenAI price tables or the length-tier price table know by that exact name are left as they are. A name with a prefix, such as `azure/claude-…`, is not a name those tables know: when the snapshot has a row for that exact name, its rates are carried.
 - A carried model's basis becomes `admin` with no person set, and its stored entry gets the snapshot's `price_version` as `carried_from`. Each connection gets a `set_connection_model_billing` receipt with `by: price_snapshot_carry`. Calls after it are recorded `priced_by=admin`, `price_version=admin@<when carried>`, at the same amount. A snapshot rate with more than 6 decimal places is rounded up to 6.
-- **A model whose rates change with the prompt length is not carried.** Operator rates have no length tiers. During this release the snapshot keeps charging it by its tiers. In the API it is the model with `not_carried: "prompt_tiers"` in `model_billing[]`. Set its rates in the console before upgrading to the next release. Otherwise, from the next release, its calls are refused before they run on a public endpoint and cost nothing inside the operator's network.
+- **A model whose rates change with the prompt length is not carried.** Operator rates have no length tiers. From this release, Werft's length-tier price table charges each route, such as a Bedrock region, an Azure data zone or a reseller, the tier rates read from that route's official price page (basis `table`). A route whose confirmed rates differ from the snapshot is charged the confirmed ones, so its amounts change (for example, `us.openai.gpt-5.6-sol` output goes from 22 to 33 USD per million tokens). A route whose tier rates, or the token count where a tier starts, the official pages did not confirm is still charged by the snapshot's tiers during this release. Its row in the console's **Cost per model** shows "Not carried (length tiers)", and in the API it has `not_carried: "prompt_tiers"` in `model_billing[]`. Enter its rates in that row's rate fields before upgrading to the next release. Otherwise, from the next release, its calls are refused before they run on a public endpoint and cost nothing inside the operator's network.
 - After upgrading, read the result in migrate's `note:` lines. `The LiteLLM snapshot's rates were carried into the operator's rates of N models on M connections` means it ran. The number of models not carried is on the `prices by prompt length were not carried` line, and the number of calls whose connection or asked-for name is unknown on the `were not read for names to carry` line. The carry runs once (`model_rates_carried` in `installation_config`), and later migrates leave no line. Rates an admin removes later do not come back.
 - **While an earlier api is still running, do not change a carried model's value in the console.** An earlier api drops the model's entry when it saves `per_token` that matches the connection definition, which removes the carried rates. An earlier release still charges a carried model at the snapshot's rates, so the amount is the same while versions are mixed.
 - Rolling back needs no cleanup. An earlier release does not read the rates and charges from the snapshot.
@@ -175,6 +198,33 @@ This release's egress proxy does not read `EGRESS_PACKAGES_REDIRECT_ALLOWLIST`. 
 - **Upgrade the api before the egress proxy, or together.** An api before `v0.6.13` puts no list on its grants, so this release's proxy attached to it follows nothing.
 - If a value is left, the migrate log and the egress proxy's start log show `Ignored removed settings: EGRESS_PACKAGES_REDIRECT_ALLOWLIST`. Remove it from the Compose env and from Helm `config.egress.packagesRedirectAllowlist`. The release's compose file passes the name to migrate alone, one release more, for this warning.
 
+<a id="egress-proxy가-credential-목록-둘을-버리는-릴리스" />
+#### Release where the egress proxy drops both credential lists
+
+This release's egress proxy reads neither `EGRESS_CREDENTIAL_ALLOWLIST` nor `EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST`. A credential route opens only by the mark the API puts on each grant: model connections, repositories and MCP servers by their registered network (private ones to the private address rules, the rest as public https), the object store by the object store setting, and package registries by the packages route. A grant with no mark is refused. The console does not take these hosts as a workspace's allowed addresses. There is no migration.
+
+- **A row with an empty network is judged as public.** Unless it is https resolving to public addresses alone, no key goes to it. Connections and MCP servers registered in the console, and repositories in a settings document imported through the API, are judged as they are added, so there is nothing to do for them.
+- **Keep rows on private addresses private with the api's `EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST`.** At start the api keeps as private, once, the connections, repositories and MCP servers at a `host:port` on that list whose network is empty. Rows that already have a network are left as they are. A private GHES repository added from the command line (`bun run settings import`) or by the `PLATFORM_SETTINGS_DOCUMENT` seed is left with no network, carried when the api next starts, and refused until then. The route for attaching an internal-address model connection with the operator's settings import (`bun run settings import`) and this environment variable stays supported.
+- **The object store opens once the api has judged its address.** An object store on plain `http` at a public address is refused. While there is no judgment yet (the api has just started, or cannot tell the installation's own addresses for a moment), a worker's object store request is not refused: it gets a `503` to send again (`object_store_unjudged`), and the api judges again every 5 seconds. If no judgment ever comes, the worker stops at its startup wait limit and says why in the `worker.checkpoint.store_wait_ended` log line.
+- **Where the local stack's `localstack` service is the object store, do not upgrade the egress proxy alone first.** The scheduler reports that container's addresses in its place, so they count as the installation's own; this release's api opens the address that name answers with now for the object store grant alone, at the object store's `host:port`. Every other grant, and registering a connection or an MCP server, still refuses that address. An earlier api puts no mark on this object store's grant, and this release's proxy refuses it. That order is not supported: upgrade the api first, or both together.
+- **`EGRESS_CREDENTIAL_ALLOWLIST` opens nothing.** The api reads it only to leave its hosts out of the private list's carry.
+- A value left shows `Ignored removed settings` in the egress proxy's start log and an `EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST opens nothing …` warning in the api's. Do not remove the private list (the Compose env `EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST` and Helm `config.egress.credentialPrivateAllowlist`): the api keeps reading it while you use connections or repositories on private addresses. The chart passes `credentialPrivateAllowlist` to the api alone and `credentialAllowlist` to nothing. The release's compose file passes the private list to the api alone, to keep the local fake servers private.
+- **Upgrade the api before the egress proxy, or together.** This release's proxy refuses a grant the earlier api gave with no mark. Kubernetes upgrades the egress proxy first, so such grants are refused between the two `helm upgrade` runs.
+- On a rollback the earlier proxy reads both lists again. Write back the lists you removed before rolling back.
+
+<a id="egress-proxy가-forward-목록-둘을-버리는-릴리스" />
+#### Release where the egress proxy drops both forward lists
+
+This release's egress proxy reads neither `EGRESS_ALLOWLIST` nor `EGRESS_PRIVATE_ALLOWLIST`. A worker reaches without asking the API only the host and port of `WORKER_GATEWAY_URL` and, when set, those of `TRACE_INGEST_URL`; every other forward connection opens only by the workspace's [allowed addresses](/agents/network-access). There is no migration.
+
+- **The egress proxy does not start without `WORKER_GATEWAY_URL`.** The release's compose file and the chart already pass it. An installation that runs the egress proxy from its own Compose file adds `WORKER_GATEWAY_URL: ${WORKER_GATEWAY_URL:-http://api:3200}` to its `environment`. If the api runs on the host, write `WORKER_GATEWAY_URL=http://host.docker.internal:3200` in `.env`.
+- **The api carries `EGRESS_PRIVATE_ALLOWLIST` once at start into every workspace's allowed addresses as private ones.** The carried rows apply to all agents, with source `env_import`: the same scope the old list had across the installation. The worker gateway's old compose defaults `api:3200` and `host.docker.internal:3200` and the trace ingest (the host and port of `TRACE_INGEST_URL`) are left out quietly. A worker gateway entry that `WORKER_GATEWAY_URL` points at (the old Helm default among them) is refused as the installation's own address and named in the warning by its place in the list. Entries the console would not take as a private address (anything that is no host:port, the trace collector's host, loopback, the installation's own addresses, names that do not resolve or resolve to public addresses, one that overlaps a package download host, a credential route host) are not carried, and the log names them by their place in the list alone. A credential route host is left out only of the workspaces where it is a credential route upstream. Once carried, nothing is carried again, so an address removed in the console stays removed.
+- **An installation with OTLP traces on has nothing to do.** The trace ingest (`api:4319` or the like) that `EGRESS_PRIVATE_ALLOWLIST` opened so far the proxy opens by `TRACE_INGEST_URL`. The release's compose file and the chart (`api.extraEnv`) pass the proxy the same value. An installation that runs the egress proxy from its own Compose file also adds `TRACE_INGEST_URL: ${TRACE_INGEST_URL:-}` to its `environment`.
+- **migrate has carried `EGRESS_ALLOWLIST` since `v0.6.13`.** Upgrading straight from an earlier release, this release's migrate carries it. An entry the console would refuse in a workspace (the address of a model connection, a repository's Git host, an MCP server or a package registry, or one that overlaps a package download host) is not carried there, and the log names it by its place in the list alone. Such allowed addresses already saved, public or private, including the object store's host, which migrate does not know, are not removed: Execution settings shows them as a warning at the package download hosts. Remove them from that workspace's allowed addresses.
+- When the api log shows `EGRESS_PRIVATE_ALLOWLIST … is no longer read; remove it` and the migrate log `EGRESS_ALLOWLIST … is no longer read; remove it`, remove them from the Compose env and from Helm `config.egress.allowlist` and `config.egress.privateAllowlist`. For the carry, the release's compose file passes `EGRESS_ALLOWLIST` to migrate and `EGRESS_PRIVATE_ALLOWLIST` to the api one release more. A value left on the egress proxy shows `Ignored removed settings` in its start log.
+- **Credential route upstreams that were only on a forward list are opened by the setting rows.** The earlier proxy also took the Git hosts, object stores and providers on the forward lists on its credential route. This release follows only the mark the API puts on the grant by the model connection, repository and object store settings ([Release where the egress proxy drops both credential lists](#egress-proxy가-credential-목록-둘을-버리는-릴리스)).
+- **Upgrade the api before the egress proxy, or together.** The private list is carried when the api starts; until then this release's proxy refuses the old list's private addresses. Kubernetes upgrades the egress proxy first, so those addresses are refused between the two `helm upgrade` runs.
+
 <a id="실행-설정으로-옮긴-다섯-env를-버리는-릴리스" />
 #### Release that drops the five env variables moved into Execution settings
 
@@ -183,6 +233,15 @@ This release's migrate no longer carries `WORKER_IDLE_TIMEOUT_SEC`, `CHECKPOINT_
 - **Upgrading straight from a release before `v0.6.14` carries no old value.** The defaults run instead (120 s, off, off, on, 3600 s). Save the values in the console after upgrading.
 - If a value is left, the migrate log shows `Ignored removed settings: <name>`. Remove it from the Compose env, from Helm `worker.idleTimeoutSeconds`, `worker.workspace.gcMinAgeSec` and `checkpointGc.dryRun`, and from the same names in `extraEnv` or `config.limits`. The release's compose file and chart pass the names to migrate alone, one release more, for this warning. As before, compose does not pass `RECONCILER_DRY_RUN`.
 - An installation that starts the roles from its own Compose file removes those lines from the scheduler, maintenance and slack. Left in place, nothing reads them.
+
+<a id="처음-실행-설정으로-옮긴-열한-env를-버리는-릴리스" />
+#### Release that drops the eleven env variables first moved into Execution settings
+
+From this release migrate no longer carries `PENDING_REQUEST_TTL_SEC`, `STORAGE_LIMIT_BYTES`, `SESSION_COST_LIMIT_USD`, `SESSION_TOKEN_LIMIT`, `WORKSPACE_ENFORCE`, `MAX_TURN_SECONDS`, `PROVIDER_MAX_RETRIES`, `SESSION_ARCHIVE_AFTER_DAYS`, `SESSION_ARCHIVE_DRY_RUN`, `EXECUTION_WORKSPACE_STOPPED_TTL_SEC` or `EXECUTION_WORKSPACE_PAUSED_TTL_SEC`. Since `v0.4.0` the eleven are set by the console's Execution settings ("Human answers", "Kept input", "Session cost", "Session tokens", "Workspace size", "Turn time", "Model request retries", the two session event archive settings, "Stopped sessions' workspaces", "Paused sessions' workspaces"), and no role has read the env since. There is no migration.
+
+- **An old value is carried only if the installation was upgraded once, before this release, to `v0.4.0` or later.** That release's migrate carried it in once into each key with nothing saved. Upgrading straight from a release before `v0.4.0` carries no old value: the defaults run instead (1800 s, 1073741824 bytes, 25 USD, tokens not checked, `warn`, 3600 s, 2 retries, 180 days, count only, 86400 s, 86400 s). Save the values in the console after upgrading. `saved` on each key in `GET /v1/installation-config` shows whether a value is saved.
+- A key an earlier migrate blocked, because its value was out of range and could not be carried, stays blocked in this release. Saving a value in the console unblocks it.
+- If a value is left, the migrate log shows `Ignored removed settings: <name>`. Remove it from the Compose env and from Helm `config.limits`, `api.extraEnv`, `scheduler.extraEnv`, `api.workspaceEnforce`, `sessionArchive.afterDays` and `sessionArchive.dryRun`. The release's compose file and chart pass the names to migrate alone, one release more, for this warning.
 
 <a id="쉬는-작업자-대기-시간-기본값을-120초로-내리는-릴리스" />
 #### Release that lowers the idle worker default to 120 seconds
@@ -193,6 +252,34 @@ From this release the default of the Execution setting "Idle worker" (`worker_id
 - A background command left running at the end of a turn (a build, a dev server) also stops when the worker ends. If the last turn is not saved yet, the worker waits thirty more minutes before it stops it.
 - **To keep 30 minutes, save 1800 in the console under Settings > Workspace > Execution settings, "Idle worker".** `worker_idle_sec.saved` in `GET /v1/installation-config` shows whether a value is saved.
 - After a rollback, newly started workers use 1800 seconds again. Nothing else to do.
+
+<a id="로그인과-api-key에-최대-수명을-두는-릴리스" />
+#### Release that sets a maximum lifetime for sign-ins and API keys
+
+From this release the installation has a maximum lifetime, in days, for a sign-in and for each kind of API key: 90 days for a sign-in, 365 for a personal, agent or operator key ([Maximum lifetime of sign-ins and API keys](/run-server/self-hosting/users-and-keys#로그인과-키의-최대-수명)). Migration `0537_credential_lifetimes` adds the values to the one settings row; it writes no key and no sign-in.
+
+- **A sign-in made more than 90 days before the upgrade signs in again on its next request.** Agent sessions keep running on the server, so nothing is lost.
+- **A key issued without an expiry now expires 90 days later**, from the API, the console and `keys create` alike, and an expiry more than 365 days out is refused with `400`. A script that issues keys and relies on one never expiring sets a date, or `--expires-in-days`, inside the maximum.
+- **Keys that exist are not touched**, with or without an expiry.
+- To keep the earlier behavior for a kind, an admin sets it to **No maximum** in **Maximum lifetime of sign-ins and API keys** under **Settings > Workspace > Login**.
+- After a rollback the earlier release does not read the values: sign-ins slide as before and keys are issued with the expiry asked for. Keys issued meanwhile keep the expiry they got.
+
+<a id="이미-시작한-세션도-다음-턴부터-스킬-지정을-따르는-릴리스" />
+#### Release in which started sessions follow skill attachments from their next turn
+
+From this release a session already started also settles its skill list again from the current skill attachments when a turn starts. When you change an attachment, approve a new version, or turn a skill off, it takes the changed list from its next turn ([Skills in a session](/agents/skills#skills-in-a-session)). There is no migration.
+
+- **Upgrade the web before the api, or together with it.** When no new list can be settled and a session keeps running on its previous list, the api sends the new value `skills_unresolved` in `agent.release_unapplied_reason` of the session response. An earlier web does not know the value and shows no reason on the session screen.
+- Nothing to remove on rollback. After a rollback a session keeps the skill list it has to the end.
+
+<a id="감사-기록을-보존-기간-뒤에도-지우지-않는-릴리스" />
+#### Release that no longer deletes audit rows after their retention
+
+From this release authorization decisions (`authz_decisions`), tool call audits (`tool_call_audits`) and refused addresses (`egress_denials`) are not deleted from the database when the workspace's audit retention (`audit_retention_days`) passes. The retention only sets the period the audit screens show. Migration `0582_audit_rows_kept` turns the cleanup functions `authz_decisions_expire` and `tool_call_audits_expire` into functions that delete no row, and the apps' role step of migrate takes back the role's `DELETE` on `egress_denials`. The two functions stay by name and are dropped in the next release.
+
+- **Bring control-host up right after migrate finishes.** In between, the reconciler of the previous release gets a permission error (`42501`) deleting refused addresses and ends that pass as failed. While a pass has failed the reconciler's healthcheck is unhealthy, and when three in a row fail the role restarts and repeats it. A new control-host ends it.
+- **Cleanup that waits meanwhile.** The previous reconciler does not reach the steps after that delete: deleting expired web session rows, clearing copied session variable values, cleaning up long-unused sessions, settling ended-attempt, judgment and provider exchanges and budgets (including reporting unknown budgets), conversation call cleanup, expiring task proposals and copying session forks. Nothing is lost; the new reconciler picks it up on its next pass.
+- **The audit tables keep growing.** The database and its backups grow by the audit rows, so watch disk and backup size.
 
 <a id="v0614로-올릴-때" />
 ### Upgrading to `v0.6.14`

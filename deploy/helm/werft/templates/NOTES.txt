@@ -2,10 +2,19 @@
 Werft is installed as release {{ .Release.Name }} in namespace {{ .Release.Namespace }}.
 
 Worker memory
+{{- with .Values.worker.memoryRequestMb }}
+  worker.memoryMb: {{ $memoryMb }} MiB per session, of which a worker Pod requests
+  worker.memoryRequestMb: {{ . }} MiB. A node runs about this many sessions at once:
+
+    sessions per node ~ node allocatable memory / {{ . }} MiB
+
+  and, under memory pressure, evicts workers that use more than they requested.
+{{- else }}
   worker.memoryMb: {{ $memoryMb }} MiB per session. A worker Pod requests its whole
   limit, so a node runs about this many sessions at once:
 
     sessions per node ~ node allocatable memory / {{ $memoryMb }} MiB
+{{- end }}
 
   less the memory other Pods on that node request. Each node's allocatable memory:
 
@@ -23,4 +32,49 @@ Worker memory
   scheduler.nodeCapacityCheck.enabled=true makes the scheduler warn at startup for each
   worker node that holds fewer than two workers. It creates a ClusterRole that reads Nodes.
 {{- end }}
+{{- $workers := include "ap.workerNamespaces" . | fromJson }}
+
+Worker namespace
+  Worker Pods, their Secrets and workspace PVCs are in namespace {{ $workers.current }}.
+{{- with $workers.previous }}
+  Sessions that were running in {{ . }} end there. Once it holds no worker or
+  workspace, upgrade again: the scheduler's Role there goes with that upgrade.
+{{- end }}
+{{- if ne $workers.current .Release.Namespace }}
+{{- if not .Values.worker.namespace.create }}
+  The chart did not make {{ $workers.current }} and put no pod-security.kubernetes.io
+  label on it: give it the ones {{ .Release.Namespace }} has, if any.
+{{- else if and (not (include "ap.workerPodSecurity" . | fromJson).read) (empty .Values.worker.namespace.podSecurity) }}
+  {{ include "ap.workerPodSecurityUnread" . }}
+{{- end }}
+{{- end }}
+{{- if and .Values.images.pullSecrets (ne $workers.current .Release.Namespace) }}
+  images.pullSecrets must also be in {{ $workers.current }}; the chart copies no Secret:
+    kubectl -n {{ $workers.current }} create secret docker-registry <name> ...
+{{- end }}
+{{- end }}
+{{- if and .Values.scheduler.enabled .Values.isolationCheck.enabled }}
+{{- $check := include "ap.isolationCheckTargets" . | fromJson }}
+
+Worker isolation
+  A Pod with the worker labels just tried the api and the cluster DNS. Its last log line
+  is the verdict: isolated, reachable (workers are not isolated: the CNI does not enforce
+  NetworkPolicy, or networkPolicy.enabled is false) or unproven. No verdict fails the
+  release, but a Pod that does not finish within 240 seconds (a slow image pull, Pending,
+  a quota) fails the hook, and the release with it.
+
+    kubectl -n {{ $check.namespace }} logs job/{{ include "ap.fullname" . }}-isolation-check
+{{- if (include "ap.workerRuntimeClasses" . | fromJson).vm }}
+
+  worker.vm.runtimeClassName is set: the same check ran once more under it, as a Job of its own.
+
+    kubectl -n {{ $check.namespace }} logs job/{{ include "ap.fullname" . }}-isolation-check-vm
+{{- end }}
+{{- end }}
+{{- if and (not .Values.api.autoscaling.enabled) (lt (int .Values.api.replicas) 2) }}
+
+Api availability
+  api.replicas is {{ .Values.api.replicas }}: while that one Pod restarts, a turn in flight lasts only about
+  65 seconds after an announced stop and 20 seconds after a sudden death. Two or more
+  replicas are recommended.
 {{- end }}

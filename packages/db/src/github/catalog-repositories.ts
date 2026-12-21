@@ -9,11 +9,11 @@ import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { holdsRight, lockedRole } from "../access-control/index.ts";
 import type { Database } from "../queries.ts";
 import { agentReleases, agents, catalogRepositories } from "../schema.ts";
-import { insertPrincipalReceipt } from "../sessions/index.ts";
 import {
+  insertPrincipalReceipt,
   lockSettingsGeneration,
   repositoryNetworkOf,
-} from "../sessions/installation-settings.ts";
+} from "../sessions/index.ts";
 import { notDeleted } from "../soft-delete.ts";
 
 type Row = typeof catalogRepositories.$inferSelect;
@@ -220,6 +220,10 @@ export function createPostgresCatalogRepositoryStore(
               owner: input.owner,
               name: input.name,
               url: input.url,
+              // A network judged for one git host says nothing of another.
+              ...(URL.parse(byId.url)?.host === URL.parse(input.url)?.host
+                ? {}
+                : { network: null }),
               version: sql`${catalogRepositories.version} + 1`,
               updatedAt: sql`now()`,
               updatedBy: input.userId,

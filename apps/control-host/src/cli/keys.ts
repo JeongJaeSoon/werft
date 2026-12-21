@@ -3,8 +3,7 @@ import {
   type SessionScope,
   sessionScopeSchema,
 } from "@werft-ai/contracts";
-import { findLiveRole, findWorkspace } from "@werft-ai/db";
-import { messageOf } from "@werft-ai/platform";
+import { messageOf, UsageError } from "@werft-ai/platform";
 import { DatabaseApiKeyStore, issueApiKey } from "../api/keys.ts";
 import { readArgs, withUsage } from "./cli-args.ts";
 import { runParsedDatabaseCommand } from "./database-command.ts";
@@ -33,19 +32,36 @@ function parseScopes(value: string): SessionScope[] {
   return SESSION_SCOPE_VALUES.filter((scope) => words.includes(scope));
 }
 
-const USAGE = `Usage: bun run apps/control-host/src/cli/keys.ts create <owner_id> --scopes <scope>[,<scope>...]
-       bun run apps/control-host/src/cli/keys.ts create --workspace <workspace_id> --personal <user_id> --scopes <scope>[,<scope>...]
+const USAGE = `Usage: bun run apps/control-host/src/cli/keys.ts create <owner_id> --scopes <scope>[,<scope>...] [--expires-in-days <days>]
        bun run apps/control-host/src/cli/keys.ts revoke <key_id>
-Scopes: ${SESSION_SCOPE_VALUES.join(", ")}`;
+Scopes: ${SESSION_SCOPE_VALUES.join(", ")}
+Without --expires-in-days a key expires in 90 days, or at the installation's maximum for its kind when that is shorter.
+This command issues operator keys only. A personal key is made by its owner on the web console, signed in as themselves.`;
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export type KeysCommand =
-  | ({ command: "create" } & (
-      | { ownerId: string; scopes: SessionScope[] }
-      | { workspaceId: string; scopes: SessionScope[]; personalFor: string }
-    ))
+  | {
+      command: "create";
+      ownerId: string;
+      scopes: SessionScope[];
+      expiresInDays?: number;
+    }
   | { command: "revoke"; keyId: string };
+
+/**
+ * `--expires-in-days` as an option of the command, present only when given.
+ * Whether it is inside the kind's maximum is the store's to say.
+ */
+function expiryOption(value: string | undefined): { expiresInDays?: number } {
+  if (value === undefined) return {};
+  if (!/^[1-9][0-9]{0,3}$/.test(value)) {
+    throw new Error(
+      `--expires-in-days must be a whole number of days\n${USAGE}`,
+    );
+  }
+  return { expiresInDays: Number(value) };
+}
 
 function scopesOption(value: string): SessionScope[] {
   try {
@@ -55,9 +71,13 @@ function scopesOption(value: string): SessionScope[] {
   }
 }
 
-function uuidOption(value: string, name: string): string {
-  if (!UUID.test(value)) throw new Error(`${name} must be a UUID\n${USAGE}`);
-  return value.toLowerCase();
+// The parser's advice to pass an unknown option after `--` only reaches the
+// usage refusal of an extra argument, so the refusal keeps its first sentence.
+function argsRefusal(error: unknown): string {
+  return messageOf(error).replace(
+    / To specify a positional argument[\s\S]*$/,
+    "",
+  );
 }
 
 export function parseKeysCommand(argv: string[]): KeysCommand {
@@ -65,40 +85,18 @@ export function parseKeysCommand(argv: string[]): KeysCommand {
     argv,
     {
       scopes: { type: "string" },
-      workspace: { type: "string" },
-      personal: { type: "string" },
+      "expires-in-days": { type: "string" },
     },
-    (error) => new Error(withUsage(USAGE, messageOf(error))),
+    (error) => new Error(withUsage(USAGE, argsRefusal(error))),
   );
   const [command, target, ...extra] = parsed.positionals;
-  const { workspace, personal } = parsed.values;
-  if (command === "create" && workspace !== undefined) {
-    if (target !== undefined) throw new Error(USAGE);
-    if (parsed.values.scopes === undefined) {
-      throw new Error(`--scopes is required\n${USAGE}`);
-    }
-    const workspaceId = uuidOption(workspace, "--workspace");
-    if (personal === undefined) {
-      throw new Error(
-        `--workspace needs --personal: a key in a workspace is a member's own\n${USAGE}`,
-      );
-    }
-    return {
-      command: "create",
-      workspaceId,
-      scopes: scopesOption(parsed.values.scopes),
-      personalFor: uuidOption(personal, "--personal"),
-    };
-  }
-  if (personal !== undefined) {
-    throw new Error(`--personal needs --workspace\n${USAGE}`);
-  }
+  const expiresInDays = parsed.values["expires-in-days"];
   // An empty target is still an argument: it gets the reason below.
   if (target === undefined || extra.length > 0) {
     throw new Error(USAGE);
   }
   if (command === "revoke") {
-    if (parsed.values.scopes !== undefined || workspace !== undefined) {
+    if (parsed.values.scopes !== undefined || expiresInDays !== undefined) {
       throw new Error(USAGE);
     }
     // Checked here: a malformed id would reach the uuid column as a 22P02.
@@ -121,6 +119,7 @@ export function parseKeysCommand(argv: string[]): KeysCommand {
     command: "create",
     ownerId,
     scopes: scopesOption(parsed.values.scopes),
+    ...expiryOption(expiresInDays),
   };
 }
 
@@ -142,27 +141,18 @@ export async function runCommand(): Promise<void> {
         );
         return;
       }
-      if ("workspaceId" in command) {
-        if (!(await findWorkspace(db, command.workspaceId))) {
-          console.error(`Workspace ${command.workspaceId} not found`);
-          process.exitCode = 1;
-          return;
-        }
-        if (
-          (await findLiveRole(db, command.personalFor, command.workspaceId)) ===
-          null
-        ) {
-          console.error(
-            `User ${command.personalFor} is not a live member of workspace ${command.workspaceId}`,
-          );
-          process.exitCode = 1;
-          return;
-        }
-      }
-      const issued = await issueApiKey(store, command);
+      const issued = await issueApiKey(store, command).catch((error) => {
+        // An expiry past the kind's maximum is the operator's to fix.
+        if (!(error instanceof UsageError)) throw error;
+        console.error(error.message);
+        process.exitCode = 1;
+        return null;
+      });
+      if (issued === null) return;
       // stdout carries the plaintext alone so scripts can capture it; the id,
-      // which `revoke` takes, goes to stderr.
+      // which `revoke` takes, and the expiry the key got go to stderr.
       console.error(`key_id ${issued.keyId}`);
+      console.error(`expires_at ${issued.expiresAt?.toISOString() ?? "never"}`);
       console.log(issued.plaintext);
     },
   );

@@ -8,9 +8,10 @@ import {
 
 const MESSAGES_URL = "E2E_MESSAGES_URL";
 // The release runs auto mode and the fake's safety check allows every call,
-// so no shell line reaches a person; a write under .claude/ does in every
-// mode. The approval "command" names that Write step.
-const APPROVAL = "write .claude/approved.txt";
+// so no shell line (nor a write under .claude/) reaches a person; a write
+// under .kube/ does in every mode. The approval "command" names that Write
+// step.
+const APPROVAL = "write .kube/approved.txt";
 
 /** claude_agent_sdk against the compose fake Messages API. */
 export function claudeEngine(env = process.env): EngineFixture {
@@ -31,7 +32,7 @@ export function claudeEngine(env = process.env): EngineFixture {
         [
           ...script.commands.map((command) =>
             command === APPROVAL
-              ? write(".claude/approved.txt", "conformance\n")
+              ? write(".kube/approved.txt", "conformance\n")
               : bash(command),
           ),
           ...(script.pushTool ? [{ tool: PUSH_TOOL, input: {} }] : []),

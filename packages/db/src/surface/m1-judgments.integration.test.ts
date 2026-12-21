@@ -20,7 +20,6 @@ import {
 import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
-import { createPostgresSurfaceBindingStore } from "../access-control/surface-bindings.ts";
 import {
   appendChannelSummaryLines,
   createPostgresChannelSummaryStore,
@@ -42,6 +41,7 @@ import {
 } from "../testing/spec-pins.ts";
 import { createPostgresM1JudgmentStore } from "./m1-judgments.ts";
 import { createPostgresSlackSourceMarkStore } from "./slack-source-marks.ts";
+import { createPostgresSurfaceBindingStore } from "./surface-bindings.ts";
 
 const integration = testDatabaseUrl() ? describe : describe.skip;
 

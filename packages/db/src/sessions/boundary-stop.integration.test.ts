@@ -9,13 +9,13 @@ import {
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
+import { createPostgresWorkerPendingStore } from "../index.ts";
 import * as schema from "../schema.ts";
 import { turns, workerLaunches } from "../schema.ts";
 import { testWorkerGateway } from "../testing/gateway.ts";
 import { claimedSession } from "../testing/sessions.ts";
 import { testSessionCatalog } from "../testing/spec-pins.ts";
 import { requestBoundaryStop, withdrawBoundaryStop } from "./boundary-stop.ts";
-import { createPostgresWorkerPendingStore } from "./pending-control.ts";
 
 /**
  * What only separate connections show of a boundary stop: two asks at once,

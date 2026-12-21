@@ -8,6 +8,7 @@ import {
   checkpointRequestResponseSchema,
   finalizeResponseSchema,
   heartbeatResponseSchema,
+  INT4_MAX,
   nextInputResponseSchema,
   REQUEST_BODY_MAX_BYTES,
   releaseResponseSchema,
@@ -26,16 +27,30 @@ import {
   turns,
 } from "@werft-ai/db";
 import {
+  ConnectionLineStalledError,
+  RequestDeadlineExceededError,
+} from "@werft-ai/db/pool";
+import {
   insertUnreservedLaunch,
   launchSession,
 } from "@werft-ai/db/testing/launches";
 import { TEST_MODEL } from "@werft-ai/db/testing/spec-pins";
-import { formatTraceparent, turnTraceId } from "@werft-ai/observability";
+import {
+  formatTraceparent,
+  MemoryLogSink,
+  PARAMS_WITHHELD,
+  StructuredLogger,
+  turnTraceId,
+} from "@werft-ai/observability";
 import { createOtelTracer } from "@werft-ai/observability/otel";
-import { createWorkerGateway, type WorkerGateway } from "@werft-ai/platform";
+import {
+  createWorkerGateway,
+  type WorkerGateway,
+  WorkerGatewayError,
+} from "@werft-ai/platform";
 import { acceptAllCheckpoints } from "@werft-ai/platform/testing/checkpoints";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
-import { and, count, eq, isNotNull } from "drizzle-orm";
+import { and, count, DrizzleQueryError, eq, isNotNull, sql } from "drizzle-orm";
 import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
 import { testCatalog } from "../../../testing/catalog.ts";
 import { releaseIn, TEST_OWNER } from "../../../testing/releases.ts";
@@ -1033,6 +1048,7 @@ describe("/internal/worker", () => {
       status: "ready",
       revision: 0,
       manifest_ref: `sessions/${binding.session_id}/checkpoints/0000000000/${binding.attempt_id}/manifest.json`,
+      checkpoint_workspace_limit_bytes: 10_737_418_240,
     });
     expect(protocolCalls.at(-1)).toMatchObject({
       attemptId: binding.attempt_id,
@@ -1389,4 +1405,429 @@ describe("/internal/worker bundles", () => {
       expect(heartbeat.status).not.toBe(200);
     }
   });
+
+  test("a pending-control poll with nothing due is answered empty, and refused byte for byte as any other call for its token or body", async () => {
+    const { nonce, binding } = await claimed((await seedSession()).session_id);
+    const { binding: revoked } = await claimed(
+      (await seedSession()).session_id,
+    );
+    const quiet = await post("pending-control", binding.session_credential, {
+      ...scope(binding),
+      answers_after: 0,
+    });
+    expect(quiet.status).toBe(200);
+    expect(await quiet.json()).toEqual({ control: null, answers: [] });
+    await db
+      .update(schema.workerCredentials)
+      .set({ revokedAt: new Date() })
+      .where(eq(schema.workerCredentials.attemptId, revoked.attempt_id));
+    const said = async (response: Response) => ({
+      status: response.status,
+      type: response.headers.get("content-type"),
+      body: (await response.text()).replace(
+        /"request_id":"[^"]+"/,
+        '"request_id":""',
+      ),
+    });
+    const tokens: [string, string | null, BootstrapClaimResponse][] = [
+      ["no token", null, binding],
+      ["an unknown token", "wsc_nope", binding],
+      ["a revoked token", revoked.session_credential, revoked],
+      ["the bootstrap nonce", nonce, binding],
+      ["a token on another binding", binding.session_credential, revoked],
+    ];
+    for (const [what, token, of] of tokens) {
+      for (const extra of [{}, { unknown_field: true }]) {
+        const polled = await said(
+          await post("pending-control", token, {
+            ...scope(of),
+            answers_after: 0,
+            ...extra,
+          }),
+        );
+        const nextInput = await said(
+          await post("next-input", token, {
+            ...scope(of),
+            wait_ms: 0,
+            ...extra,
+          }),
+        );
+        expect({ what, extra, ...polled }).toEqual({
+          what,
+          extra,
+          ...nextInput,
+        });
+        expect(polled.status).not.toBe(200);
+      }
+    }
+    // A body that will not parse, under a token that holds, is a bad request.
+    expect(
+      await errorOf(
+        await post("pending-control", binding.session_credential, {
+          ...scope(binding),
+          answers_after: 0,
+          unknown_field: true,
+        }),
+      ),
+    ).toEqual({ status: 400, code: "BAD_REQUEST" });
+  });
+
+  test("a pending-control poll whose cursor is past int4 is refused for its token first, and logs no error", async () => {
+    const sink = new MemoryLogSink();
+    app = createApiApp({
+      logger: new StructuredLogger({ sinks: [sink] }),
+      registerInternalRoutes: (router) => registerWorkerRoutes(router, gateway),
+    });
+    const { binding } = await claimed((await seedSession()).session_id);
+    expect(
+      await errorOf(
+        await post("pending-control", "wsc_nope", {
+          ...scope(binding),
+          answers_after: INT4_MAX + 1,
+        }),
+      ),
+    ).toEqual({ status: 401, code: "UNAUTHORIZED" });
+    expect(sink.records.filter((record) => record.level === "error")).toEqual(
+      [],
+    );
+  });
+
+  test("a pending-control poll whose cursor is past int4 is a bad request under a token that holds, and logs no error", async () => {
+    const sink = new MemoryLogSink();
+    app = createApiApp({
+      logger: new StructuredLogger({ sinks: [sink] }),
+      registerInternalRoutes: (router) => registerWorkerRoutes(router, gateway),
+    });
+    const { binding } = await claimed((await seedSession()).session_id);
+    expect(
+      await errorOf(
+        await post("pending-control", binding.session_credential, {
+          ...scope(binding),
+          answers_after: INT4_MAX + 1,
+        }),
+      ),
+    ).toEqual({ status: 400, code: "BAD_REQUEST" });
+    expect(sink.records.filter((record) => record.level === "error")).toEqual(
+      [],
+    );
+  });
+
+  test("a pending-control poll of an epoch the session moved past is a 409 STALE_EPOCH, as the fenced read gave", async () => {
+    const { binding } = await claimed((await seedSession()).session_id);
+    await db
+      .update(sessions)
+      .set({ leaseEpoch: sql`${sessions.leaseEpoch} + 1` })
+      .where(eq(sessions.id, binding.session_id));
+    const response = await post("pending-control", binding.session_credential, {
+      ...scope(binding),
+      answers_after: 0,
+    });
+    expect(await errorOf(response)).toEqual({
+      status: 409,
+      code: "STALE_EPOCH",
+    });
+  });
+
+  test("a stale pending-control poll joins its turn's trace as the 409 it was answered", async () => {
+    const exported: string[] = [];
+    const tracer = createOtelTracer({
+      serviceName: "werft-api-test",
+      sampler: { kind: "always_on", ratio: 1 },
+      headers: {},
+      tenantHeaders: () => ({}),
+      exporter: {
+        export(batch, done) {
+          for (const span of batch) exported.push(span.spanContext().traceId);
+          done({ code: 0 });
+        },
+        shutdown: async () => {},
+      },
+    });
+    app = createApiApp({
+      tracer,
+      registerInternalRoutes: (router) =>
+        registerWorkerRoutes(router, gateway, new RequestTracing(tracer)),
+    });
+    const { binding } = await claimed((await seedSession()).session_id);
+    await db
+      .update(sessions)
+      .set({ leaseEpoch: sql`${sessions.leaseEpoch} + 1` })
+      .where(eq(sessions.id, binding.session_id));
+    const response = await app.request("/internal/worker/pending-control", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        authorization: `Bearer ${binding.session_credential}`,
+        traceparent: formatTraceparent({
+          traceId: turnTraceId(binding.session_id, 1),
+          spanId: "00f067aa0ba902b7",
+          sampled: true,
+        }),
+      },
+      body: JSON.stringify({ ...scope(binding, "1"), answers_after: 0 }),
+    });
+    expect(response.status).toBe(409);
+    await tracer.shutdown();
+    expect(exported).toEqual([turnTraceId(binding.session_id, 1)]);
+  });
+
+  test("a pending-control poll its token refuses is not traced into the turn it names", async () => {
+    const exported: string[] = [];
+    const tracer = createOtelTracer({
+      serviceName: "werft-api-test",
+      sampler: { kind: "always_on", ratio: 1 },
+      headers: {},
+      tenantHeaders: () => ({}),
+      exporter: {
+        export(batch, done) {
+          for (const span of batch) exported.push(span.spanContext().traceId);
+          done({ code: 0 });
+        },
+        shutdown: async () => {},
+      },
+    });
+    const refusing = {
+      quietPendingControl: async () => {
+        throw new WorkerGatewayError(403, "FORBIDDEN", "not this session's");
+      },
+    } as unknown as WorkerGateway;
+    const { binding } = await claimed((await seedSession()).session_id);
+    app = createApiApp({
+      tracer,
+      registerInternalRoutes: (router) =>
+        registerWorkerRoutes(router, refusing, new RequestTracing(tracer)),
+    });
+    const response = await app.request("/internal/worker/pending-control", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        authorization: `Bearer ${binding.session_credential}`,
+        traceparent: formatTraceparent({
+          traceId: turnTraceId(binding.session_id, 1),
+          spanId: "00f067aa0ba902b7",
+          sampled: true,
+        }),
+      },
+      body: JSON.stringify({ ...scope(binding, "1"), answers_after: 0 }),
+    });
+    expect(response.status).toBe(403);
+    await tracer.shutdown();
+    expect(exported).toEqual([]);
+  });
+});
+
+describe("/internal/worker over storage that fails a query", () => {
+  test("answers a retryable 503 that carries none of the failed query's parameters, and logs its statement alone", async () => {
+    const planted = `planted-${crypto.randomUUID()}`;
+    const failing = async (): Promise<never> => {
+      await db.execute(sql`select ${planted}::text, ${INT4_MAX + 1}::int4`);
+      throw new Error("the query was meant to fail");
+    };
+    await expect(failing()).rejects.toBeInstanceOf(DrizzleQueryError);
+    const sink = new MemoryLogSink();
+    const failingApp = createApiApp({
+      logger: new StructuredLogger({ sinks: [sink] }),
+      registerInternalRoutes: (router) =>
+        registerWorkerRoutes(
+          router,
+          createWorkerGateway({
+            work: createPostgresWorkerUnitOfWork(db),
+            catalog: { connections: {}, repositories: {} },
+            checkpoints: acceptAllCheckpoints,
+            checkpointProtocol: {
+              requestCheckpoint: failing,
+              getRestorePlan: failing,
+              protectedCommits: failing,
+            },
+            options: {
+              sessionBudget: failing,
+              leaseTtlMs: LEASE_TTL_MS,
+              now: () => clock,
+            },
+          }),
+        ),
+    });
+    const send = (path: string, token: string, body: unknown) =>
+      failingApp.request(`/internal/worker/${path}`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify(body),
+      });
+    const launch = await launchSession(db, {
+      sessionId: (await seedSession()).session_id,
+    });
+    const { binding } = await claimed((await seedSession()).session_id);
+    const answers = [
+      // The setting reads (unreadable) and the checkpoint reads
+      // (checkpointInfrastructure) answer alike.
+      await send("bootstrap-claim", launch.nonce, {
+        execution_id: launch.executionId,
+        execution_generation: launch.generation,
+        credential: { kind: "launch_nonce", nonce: launch.nonce },
+      }),
+      await send(
+        "protected-commits",
+        binding.session_credential,
+        scope(binding),
+      ),
+    ];
+    const bodies: string[] = [];
+    for (const answer of answers) {
+      expect(answer.status).toBe(503);
+      const body = await answer.text();
+      bodies.push(body);
+      expect(
+        apiErrorResponseSchema.parse(JSON.parse(body)).error,
+      ).toMatchObject({ code: "BACKEND_UNAVAILABLE", retryable: true });
+    }
+    expect(bodies.join("\n")).not.toContain(planted);
+    expect(bodies.map((body) => JSON.parse(body).error.message)).toEqual([
+      "The session's cost and token limits could not be read",
+      "Checkpoint storage could not be read",
+    ]);
+    // Every line the app wrote, the request lines beside the causes.
+    expect(JSON.stringify(sink.records)).not.toContain(planted);
+    const causes = sink.records.filter(
+      (record) => record.message === "API request answered without its cause",
+    );
+    expect(causes.map(({ level, error }) => ({ level, error }))).toEqual(
+      Array.from({ length: 2 }, () => ({
+        level: "warn",
+        error: {
+          kind: "DrizzleQueryError",
+          message: `Failed query: select $1::text, $2::int4\nparams: ${PARAMS_WITHHELD}`,
+          code: "22003",
+        },
+      })),
+    );
+  });
+});
+
+describe("/internal/worker/pending-control whose caller left while it waited for storage", () => {
+  type Stage = "quiet" | "authenticate" | "handle";
+  const STAGES: Stage[] = ["quiet", "authenticate", "handle"];
+  const PRESSURE = {
+    pool_waiting: 33,
+    pool_total: 8,
+    pool_idle: 0,
+    heartbeat_waiting: 0,
+  };
+
+  /**
+   * One poll that fails at `stage` with `error` once `release` runs; `leave`
+   * says whether its caller hung up first.
+   */
+  async function failing(stage: Stage, error: Error, leave: boolean) {
+    const sink = new MemoryLogSink();
+    const logger = new StructuredLogger({ sinks: [sink] });
+    let release: () => void = () => {};
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let reached = false;
+    const fail = async (): Promise<never> => {
+      reached = true;
+      await held;
+      throw error;
+    };
+    const principal = {
+      kind: "session",
+      sessionId: crypto.randomUUID(),
+      attemptId: "att_1",
+      leaseEpoch: 1,
+      executionGeneration: 1,
+      authRevision: 0,
+    };
+    const fake = {
+      quietPendingControl: stage === "quiet" ? fail : async () => null,
+      authenticate: stage === "authenticate" ? fail : async () => principal,
+      pendingControl: fail,
+    } as unknown as WorkerGateway;
+    const polled = createApiApp({
+      logger,
+      registerInternalRoutes: (router) =>
+        registerWorkerRoutes(router, fake, undefined, {
+          logger,
+          pressure: () => PRESSURE,
+        }),
+    });
+    const caller = new AbortController();
+    const answered = polled.request("/internal/worker/pending-control", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        authorization: `Bearer ${crypto.randomUUID()}`,
+      },
+      body: JSON.stringify({
+        session_id: principal.sessionId,
+        turn_id: "1",
+        attempt_id: "att_1",
+        lease_epoch: 1,
+        execution_generation: 1,
+        auth_revision: 0,
+        answers_after: 0,
+      }),
+      signal: caller.signal,
+    });
+    while (!reached) await Bun.sleep(1);
+    if (leave) caller.abort();
+    release();
+    const response = await answered;
+    const lines = (message: string) =>
+      sink.records.filter((record) => record.message === message);
+    return {
+      response,
+      left: lines("Worker call left by its caller"),
+      unavailable: lines("Storage unavailable during API request"),
+    };
+  }
+
+  for (const stage of STAGES) {
+    test(`at its ${stage} step is answered empty and noted, not counted as a storage 503`, async () => {
+      const { response, left, unavailable } = await failing(
+        stage,
+        new RequestDeadlineExceededError(),
+        true,
+      );
+      expect(response.status).toBe(200);
+      expect(await response.text()).toBe("");
+      expect(unavailable).toHaveLength(0);
+      expect(left).toHaveLength(1);
+      expect(left[0]).toMatchObject({
+        level: "info",
+        fields: {
+          path: "/internal/worker/pending-control",
+          line_rank: "other",
+          pool_waiting: 33,
+          pool_total: 8,
+        },
+      });
+      expect(left[0]?.fields?.waited_ms).toBeNumber();
+    });
+
+    test(`at its ${stage} step with its caller still there is a storage 503`, async () => {
+      const { response, left, unavailable } = await failing(
+        stage,
+        new RequestDeadlineExceededError(),
+        false,
+      );
+      expect(response.status).toBe(503);
+      expect(left).toHaveLength(0);
+      expect(unavailable).toHaveLength(1);
+    });
+
+    test(`at its ${stage} step with another storage failure after its caller left is a storage 503`, async () => {
+      const { response, left, unavailable } = await failing(
+        stage,
+        new ConnectionLineStalledError(),
+        true,
+      );
+      expect(response.status).toBe(503);
+      expect(left).toHaveLength(0);
+      expect(unavailable).toHaveLength(1);
+    });
+  }
 });

@@ -5,7 +5,17 @@ metadata:
   labels:
     {{- include "ap.labels" (dict "root" . "component" "api") | nindent 4 }}
 spec:
+  {{- if not .Values.api.autoscaling.enabled }}
   replicas: {{ .Values.api.replicas }}
+  {{- end }}
+  # A rollout takes no Pod down before its replacement is ready, so workers'
+  # heartbeats keep reaching an api. The percentage defaults promise that only
+  # up to three replicas.
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
   selector:
     matchLabels:
       {{- include "ap.selectorLabels" (dict "root" . "component" "api") | nindent 6 }}
@@ -31,6 +41,14 @@ spec:
           image: {{ include "ap.image" (dict "root" . "name" "controlHost") }}
           imagePullPolicy: {{ .Values.images.pullPolicy }}
           args: ["bun", "run", "apps/control-host/src/main.ts", "api"]
+          # The api closes its listener on SIGTERM, while the Service still
+          # sends it connections until the endpoint is gone; this sleep holds
+          # the signal back so those connections are still answered. It counts
+          # inside terminationGracePeriodSeconds.
+          lifecycle:
+            preStop:
+              exec:
+                command: ["sleep", "5"]
           ports:
             - name: http
               containerPort: 3000
@@ -53,7 +71,7 @@ spec:
             - name: METRICS_PORT
               value: {{ .Values.api.metrics.port | quote }}
             {{- end }}
-            {{- include "ap.secretEnv" (dict "root" . "key" "DATABASE_URL") | nindent 12 }}
+            {{- include "ap.appDatabaseEnv" . | nindent 12 }}
             {{- include "ap.secretEnv" (dict "root" . "key" "EGRESS_AUTHORIZER_TOKEN") | nindent 12 }}
             - name: PLATFORM_SECRET_KEY
               valueFrom:
@@ -71,16 +89,11 @@ spec:
                   optional: true
             {{- end }}
             {{- with include "ap.workerRuntimeEnv" . | trim }}{{ . | nindent 12 }}{{ end }}
-            # The same lists the proxy enforces. The API only reads them to warn
-            # when the trace collector's host is on one (workers must not reach it).
-            - name: EGRESS_ALLOWLIST
-              value: {{ .Values.config.egress.allowlist | quote }}
-            - name: EGRESS_PRIVATE_ALLOWLIST
-              value: {{ include "ap.privateAllowlist" . | quote }}
-            - name: EGRESS_CREDENTIAL_ALLOWLIST
-              value: {{ .Values.config.egress.credentialAllowlist | quote }}
+            {{- with include "ap.workerRuntimeClassEnv" . | trim }}{{ . | nindent 12 }}{{ end }}
+            # Read only as the API starts, to keep what it names as private;
+            # handed one release more for that.
             - name: EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST
-              value: {{ .Values.config.egress.credentialPrivateAllowlist | quote }}
+              value: {{ .Values.config.egress.credentialPrivateAllowlist | default "" | quote }}
             - name: EGRESS_PRIVATE_DENY_HOSTS
               value: {{ include "ap.privateDenyHosts" . | quote }}
             # The chart's own Services, always held off a private upstream;
@@ -102,8 +115,6 @@ spec:
             - name: AUTH_MODE
               value: {{ .Values.config.authMode | quote }}
             {{- include "ap.limitsEnv" . | nindent 12 }}
-            - name: HEARTBEAT_TTL_SEC
-              value: {{ .Values.config.heartbeatTtlSec | quote }}
             - name: JUDGMENT_BUFFER_DISK_MB
               value: {{ .Values.config.judgmentBufferDiskMb | quote }}
             - name: LOG_LEVEL
@@ -122,6 +133,7 @@ spec:
             {{- include "ap.removedCodexSandboxValues" . }}
             {{- include "ap.componentHostsReserved" . }}
             {{- include "ap.checkpointEnvReserved" . }}
+            {{- include "ap.isolationEnvReserved" . }}
             {{- include "ap.checkpointEnv" . | nindent 12 }}
             {{- include "ap.extraEnv" .Values.api.extraEnv | nindent 12 }}
           # /healthz answers while the process serves HTTP; /readyz also
@@ -158,6 +170,10 @@ spec:
       {{- with .Values.api.affinity }}
       affinity:
         {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- if .Values.api.topologySpread.enabled }}
+      topologySpreadConstraints:
+        {{- include "ap.topologySpread" (dict "root" . "component" "api") | trim | nindent 8 }}
       {{- end }}
 ---
 # The public listener. It has no /internal route.
@@ -255,3 +271,38 @@ spec:
       port: {{ .Values.api.metrics.port }}
       targetPort: metrics
 {{- end }}
+{{- with .Values.api.autoscaling }}
+{{- if .enabled }}
+{{- include "ap.positiveInt" (dict "name" "api.autoscaling.minReplicas" "value" .minReplicas) }}
+{{- include "ap.positiveInt" (dict "name" "api.autoscaling.maxReplicas" "value" .maxReplicas) }}
+{{- include "ap.positiveInt" (dict "name" "api.autoscaling.targetCPUUtilizationPercentage" "value" .targetCPUUtilizationPercentage) }}
+{{- if lt (int .maxReplicas) (int .minReplicas) }}
+{{- fail (printf "api.autoscaling.maxReplicas (%d) must not be below minReplicas (%d)" (int .maxReplicas) (int .minReplicas)) }}
+{{- end }}
+{{- if not (dig "requests" "cpu" "" $.Values.api.resources) }}
+{{- fail "api.autoscaling needs api.resources.requests.cpu: the target is a share of it" }}
+{{- end }}
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: {{ include "ap.apiHost" $ }}
+  labels:
+    {{- include "ap.labels" (dict "root" $ "component" "api") | nindent 4 }}
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: {{ include "ap.apiHost" $ }}
+  minReplicas: {{ int .minReplicas }}
+  maxReplicas: {{ int .maxReplicas }}
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: {{ int .targetCPUUtilizationPercentage }}
+{{- end }}
+{{- end }}
+{{- include "ap.podDisruptionBudget" (dict "root" . "component" "api" "name" (include "ap.apiHost" .) "label" "api" "values" .Values.api.podDisruptionBudget) }}

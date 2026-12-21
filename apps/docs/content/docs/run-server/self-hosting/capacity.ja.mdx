@@ -54,6 +54,8 @@ outcome: "復元時の余裕を計算し、対応するリソースサイズを�
 sessions per node = floor((node allocatable memory - sum of other Pod requests on the node) / worker.memoryMb)
 ```
 
+`worker.memoryRequestMb` を設定した場合は、`worker.memoryMb` の代わりにその値を入れます（[メモリ request の引き下げと優先度](#메모리-request-낮추기와-우선순위선택)）。
+
 worker 専用ノードグループ（`worker.nodeSelector`、`worker.tolerations`）なら、他の Pod は DaemonSet 程度です。30GiB allocatable のノードで DaemonSet の使用分を 0 とすると次のとおりです。
 
 | `worker.memoryMb` | ノードごとのセッション |
@@ -72,6 +74,8 @@ slot がすべて埋まっているときは、付いているセッションも
 
 長い仕事は、待っている短い仕事があるときだけその後ろに並びます。空いている slot があり、待っている短い仕事がなければ、長い仕事もすぐ起動します。長い仕事がいくつの slot を使っているかは見ません。直近 24 時間のうちに最後に終わった turn が 5 分（`queue_long_turn_sec`）を超えて動いたセッションが長い仕事です。人の最初の入力を待つうちにターンの時間が尽きた turn は動いた時間に数えず、その前の turn で判断します。短い turn だけを続けて動かすセッションは、合計でどれだけ長く動いても短い仕事として並びます。turn の終わりで slot を争い直すときも、列で待つときも同じ基準です。ただし、人が自分で送ったメッセージで始まった turn（Web の入力欄、個人の API key、Slack で人が送った投稿）と、人が答えて承認・質問の待ちから戻った turn は、セッションがどれだけ動いたかにかかわらず短い仕事として並びます。逆に、許可した Slack ボットのメンションで始まった turn は、セッションがどれだけ短く動いても長い仕事として並びます。その答えを待つ人がいないためです。譲って戻るセッションにある人のメッセージは、戻りの順に従います。同じ持ち主が同じ場所からセッションをいくつも待たせていても、短い仕事が先に起動します。すでに動いている長い turn は止めません。短い仕事が途切れなければ、長い仕事は捨てられずに待ちます。長いセッションが turn の終わりに争い直すと、待っている短い仕事がほかの長い仕事より先にその slot を受け取ります。次の turn が列に並んでいる短いセッションは、長い仕事だけが待っているあいだ slot を保ちます。次の turn がなく休んでいる worker と、人の答えを待っている turn は、これまでどおり待っている仕事に slot を渡します。slot がすべて埋まっているとき、待っている長い仕事も短い仕事と同じように休んでいる worker を止めさせます。長いターンの時間は設定 > ワークスペース > 実行の設定で変えられます。`queue_long_session_sec` はもう読みません。保存された値は残り、二つ先のリリースで削除します。古いキー `queue_long_share_percent` は削除したので、これを含む `PATCH /v1/installation-config` は `400 BAD_REQUEST` を受けます。
 
+slot がすべて埋まっているとき、slot を空ける手順は 4 つです。まず、次の turn がなく idle の worker を止めます。次に、人の回答だけを待っている turn の一時停止を早めます。それでも人が待っているセッションが残っていれば、バックグラウンド作業（`nohup` や `&` で起動したビルド、開発サーバーなど）を残したまま idle になっている worker に、その作業を止めて保存してから止まるよう求めます（席の引き渡し）。最後が下のターンの譲りです。席の引き渡しは、人が待っているセッションのためにだけ求めます。人が直接送った turn（Web の入力欄、人の API key、Slack で人が送った投稿）、または人の Slack メンション・DM が引き継いだ turn が列に並んでいるセッションです。API key、routine、許可した Slack ボット、エージェント自身の仕事で開かれたセッションは列で順番を待つだけで、席の引き渡しを求めません。その人が 10 秒を超えて待ったとき、待っている人 1 人につき worker 1 つに、idle が最も長い worker から求めます。最後の turn が終わってから idle worker の待ち時間（`worker_idle_sec`）が過ぎていない worker、turn が動いている・人の回答を待っている・入力が列に並んでいるセッションの worker には求めません。求められた worker はバックグラウンド作業を止め（セッション画面に止めたコマンド名が出ます）、checkpoint を保存してから止まり、その slot は 30 秒のあいだ人が待っているセッションが先に受け取ります。受け取るセッションがなければ列の順のとおりに進みます。作業を止めたセッションは閉じません。次の入力が来ると checkpoint から続け、エージェントは入力の先頭でどのバックグラウンド作業が止まったかを読みます。保存に失敗すると worker は止まらず、そのセッションはその場で続け（バックグラウンド作業はすでに止まっています）、scheduler は次の worker に求めます。その worker には、セッションがもう 1 回 turn を動かすまで再び求めません。worker に伝えてから 2 分たっても slot が戻らないときも、scheduler は次の worker に求めます。先に伝えられた worker は保存を終えてから止まり（その slot も 30 秒のあいだ人が待っているセッションが先に受け取ります）、それまで再び求められることはありません。求めが worker に届く前にそのセッションへ入力が来たら、求めを取り下げて入力をそのまま動かします。scheduler のログは `Background work asked to stop; a person waits for the seat`、メトリクスは `werft_seat_handover_requested_total`、`werft_seat_handover_duration_seconds`、`werft_seat_handover_late_total` です。
+
 slot がすべて埋まっていて、他の所有者の短いセッションが 10 秒を超えて待っており、slot が空けば上の順でそのセッションが選ばれるとき、長いターンの時間（`queue_long_turn_sec`、既定 5 分）を超えて動いた turn に譲りを求めます（ターンの譲り、`turn_yield_enabled`、既定はオン）。待った時間は、そのセッションが列に並んだときと枠を返したときのうち、遅いほうから数えます。譲りを求める turn は次の順で選びます。slot をいちばん多く使っている所有者の turn が先です。同じなら、直近 30 分のうちに譲ったセッションの turn は後ろに回ります。その次は、いちばん遅く入ってきた仕事が先です。譲りを引き継ぐ turn は、最初の turn が入ってきたときで数えます。長い仕事を分ける時間と譲りを求める時間が同じなので、譲った turn のセッションは短い仕事として戻らず、ほかの turn に譲りを求めません。`turn_yield_after_sec` はもう読みません。保存された値は残り、二つ先のリリースで削除します。求められた turn は途中で切られません。送信中のモデルリクエストを終えてから次のツール呼び出しの前で止まり、`interrupted`（`slot_yielded`）で終わります。checkpoint を取り、worker が止まって、slot は待っていたセッションに渡ります。作業は、同じ所有者の新しい `queued` turn が人の操作なしに checkpoint から続けます。この turn は列で順番を待ち、slot が空くと戻ります。続きの turn は新しい turn なので、ターンの時間上限（既定 1 時間）は最初から数え直します。そのため、一つの入力で始まった作業が、譲りを繰り返すと合計で 1 時間を超えて動くことがあります。譲りを求めるまでの時間は、枠を保つ時間（`queue_slot_hold_sec`）より短くなりません。ツールを呼ばない turn、background task がある turn、checkpoint を取れない turn は止めません。一度断った turn（background task がある turn、checkpoint を取れない turn）には、その turn が終わるまで再び求めません。checkpoint が持つのは、会話、commit、git が無視しないファイルだけです。譲った turn が別の worker で続くとき、`.gitignore` が無視するファイル（`node_modules`、ビルドキャッシュ）、ワークスペースの外のファイル（`/tmp`、ホームディレクトリのキャッシュ）、動いていたプロセスは残りません。譲った長い turn を引き継ぐセッション（戻りセッション）は、待っている短い仕事の後ろ、新しく起動する長い仕事の前に並びます。人が送った turn も短い仕事なので、その後ろです。新しく起動する長い仕事が先に列に並んでいても、その所有者が使っている slot が少なくても、戻りセッションが先です。列でほかに待っている仕事がなければ、空いた slot にすぐ戻ります。戻りセッションどうしは通常の順に従います。長いセッションが turn の終わりに slot を争い直すときも、列の戻りセッションがほかの長い仕事より先に受け取ります。続きの worker Pod を置ける node がなく 15 分後に枠を列に返したセッションは、その後 15 分間、譲りで空いた slot を受け取りません（node の待ちはセッションの復旧のページ）。譲りを求めるのは短いセッションのためだけです。長い仕事や戻りセッションのためには求めません。長い仕事どうしが slot を回すのは turn の終わりだけです。譲りで空いた slot は 30 秒のあいだ、その譲りを求めた短いセッションが先に受け取ります。列で前にいる戻りセッション、譲った turn 自身、長い仕事はその slot を受け取りません。そのため、短いセッション一つに譲りは一回です。その短いセッションがそのあいだに終わったり別の slot を受け取ったりしたときは次の短いセッションが受け取り、短いセッションがいなければ slot は戻りセッション、次に長い仕事の順で渡ります。続きの turn は再び長いターンの時間を動かないと求められず、直近 30 分のうちに譲ったセッションはほかの turn の後ろに回ります。slot が余っている環境では何も変わらず、ターンの譲りをオフにするとどの turn にも求めません。ターンの譲りと長いターンの時間は設定 > ワークスペース > 実行の設定で変えられます。
 
 譲りで作業を失わないための規則は次のとおりです。
@@ -85,7 +89,7 @@ slot がすべて埋まっていて、他の所有者の短いセッションが
 <a id="작은-노드와-시험-설치" />
 #### 小さいノードと試験設置
 
-worker Pod は requests と limits が同じなので、待機中も `worker.memoryMb` 全体を予約します。そのため、同時に起動できるのはおおよそ次の数です。
+既定では worker Pod の requests と limits が同じなので、待機中も `worker.memoryMb` 全体を予約します。そのため、同時に起動できるのはおおよそ次の数です。
 
 ```text
 concurrent working sessions ≈ node allocatable / worker.memoryMb
@@ -110,12 +114,57 @@ worker:
 
 2048MiB は 1 節の半分基準を小さい transcript でのみ満たします。64–150MiB の transcript の resume peak は 726–839MiB だったため、半分（1024MiB）に収まるのは約 150MiB までです。それより大きい transcript を compaction なしで resume すると上限に達することがあり、worker が再起動を繰り返してセッションが `recovery_required` になります。大きな transcript を扱う運用環境では既定値を使います。
 
-requests を limits より小さくする方法はサポートしていません（下の ②）。忙しい worker が複数同時に OOM で終了することがあり、turn の途中で終了するのは空きを待つより悪い結果です。
+limit はそのままで request だけを下げる方法は次の節です。
+
+<a id="메모리-request-낮추기와-우선순위선택" />
+#### メモリ request の引き下げと優先度（任意）
+
+既定のインストールでは、worker Pod のメモリ request と limit はどちらも `worker.memoryMb` です（Guaranteed QoS）。`worker.memoryRequestMb` をより小さくすると Pod は Burstable になります。ノードは request の分だけを空きとして数え、worker はこれまでどおり `worker.memoryMb` まで使えます（コンテナのメモリ上限は変わりません）。ノードあたりのセッションが増える代わりに、ノードのメモリが足りなくなると kubelet が request より多く使っている worker を退避（evict）し、その turn は途切れます。
+
+```yaml
+worker:
+  memoryMb: 4608
+  memoryRequestMb: 1024
+  priorityClasses:
+    enabled: true
+config:
+  limits:
+    EXECUTION_SLOT_LIMIT: 20
+```
+
+- `worker.memoryRequestMb` は 1 以上 `worker.memoryMb` 以下の整数です。0 や小数を含め範囲外ならインストールが失敗します。空にするとこれまでどおり request と limit が同じです。次の launch から適用され、動いている worker は変わりません。
+- request は resume peak より大きくします。64–150MiB transcript の peak は 726–839MiB なので、1024 なら request で満杯のノードが一斉に resume してもあふれませんでした。768（peak より下）では 11 個のうち 3 個が退避されました。512MiB transcript（peak 約 1970MiB）まで見るなら 2048 にします。
+- CPU も数えます。CPU request は `worker.cpus`（既定 1）のままなので、ノードの vCPU が（allocatable ÷ memory request）より少ないと CPU が先に埋まります。16GiB・4vCPU のノードでは 1024 に下げても 3 個でした。
+- slot 数（`EXECUTION_SLOT_LIMIT`）はメモリを読みません。増えた空きの分だけ slot を上げます。slot がノードの空きより多いと、残りのセッションは[サーバーの空きを待つセッション](/run-server/self-hosting/recover#서버에-빈-곳을-기다리는-세션)のように待ちます。
+- `worker.priorityClasses.enabled: true` なら chart が PriorityClass を二つ作ります。人の turn（Web 入力欄、個人 API key、Slack で人が送った投稿）で確保された launch の worker は `<release>-worker-person-…`（値 0）を、routine、Slack bot、サービス key、エージェント自身の作業で確保された launch の worker は `<release>-worker-background-…`（値 -1000）を受け取ります。優先度は launch 時に決まります。バックグラウンド作業で起動した worker に人が話しかけても、その worker が停止するまではバックグラウンドのままです。
+- 二つの PriorityClass はどちらも `preemptionPolicy: Never` です。動いている worker を押し出して空きを作ることはしません。turn を途中で切るより待つほうがよいからです。代わりに、ノードに空きができると待っていた人の worker がバックグラウンドの worker より先に入り、メモリ圧迫時には kubelet が request より多く使うバックグラウンドの worker を先に退避します。人の側の値が 0 なのは、worker が chart の他の Pod（api、scheduler など、既定 0）より上にならないようにするためです。
+- PriorityClass はクラスタ範囲のリソースなので、namespace 権限だけを持つインストール担当者は作れません。そのため既定はオフです。
+- カーネルの OOM は優先度を見ません。kubelet が退避する前にノードのメモリが一気に埋まると、カーネルは request の小さい Burstable コンテナから終了させます（`oom_score_adj` は Burstable で約 975、Guaranteed で -997）。
+
+測定（kind ノード 1 台、Kubernetes 1.37、worker と同じ limit の試験 Pod）:
+
+| `worker.memoryRequestMb` | 16GiB・vCPU 18 ノードの worker 数 | 16GiB・vCPU 4 ノード |
+|---|---|---|
+| 空（4608） | 3 | 3 |
+| 2048 | 7 | – |
+| 1536 | 10 | – |
+| 1024 | 15 | 3（CPU が先に埋まる） |
+| 768 | 17（CPU が先に埋まる） | – |
+| 350 | 未測定 | 未測定 |
+
+350 は、作業中の worker のメモリの実測値（計測した値: p95 347MiB、最大 376MiB）に合わせた request です。上記の resume peak より小さいため、大きな transcript を resume する worker は request を超え、ノードのメモリが足りなくなると先に退避されることがあります。ここまで下げるのは request（`worker.memoryRequestMb`）だけで、limit（`worker.memoryMb`）はそのままにします。
+
+| メモリ圧迫の場面（allocatable 8GiB） | 結果 |
+|---|---|
+| request 1024、人の worker 3・バックグラウンド worker 3 が 1700MiB まで使用 | kubelet がバックグラウンド二つを退避、人の三つは残った |
+| request で満杯のノードに人の worker が来る | 待つ（プリエンプションなし）。バックグラウンド一つが止まると、待っていたバックグラウンドより先に入った |
+| request 1024 の worker 7 個が一斉に 848MiB peak | 退避なし |
+| request 768 の worker 11 個が一斉に 848MiB peak | 3 個退避 |
 
 <a id="설치-때-노드-크기-경고선택" />
 #### 起動時のノードサイズ警告（任意）
 
-values に `scheduler.nodeCapacityCheck.enabled: true` を置くと、scheduler は起動時に worker Pod が載るノード（`worker.nodeSelector`・`worker.tolerations` が選び、cordon されていないノード）を読みます。allocatable が worker 二つを受け入れられないノードごとに、scheduler ログへ警告 `Node holds fewer than 2 workers` を記録します。フィールド `node`、`allocatable_mib`、`worker_memory_mb`、`workers_fit` も出力されます。
+values に `scheduler.nodeCapacityCheck.enabled: true` を置くと、scheduler は起動時に worker Pod が載るノード（`worker.nodeSelector`・`worker.tolerations` が選び、cordon されていないノード）を読みます。allocatable が worker 二つのメモリ request（`worker.memoryRequestMb`、空なら `worker.memoryMb`）を受け入れられないノードごとに、scheduler ログへ警告 `Node holds fewer than 2 workers` を記録します。フィールド `node`、`allocatable_mib`、`worker_memory_mb`（その request）、`workers_fit` も出力されます。
 
 ```bash
 kubectl -n werft logs deploy/werft-scheduler | grep -E 'Node capacity check|Node holds fewer'
@@ -143,7 +192,7 @@ kubectl -n werft logs deploy/werft-scheduler | grep -E 'Node capacity check|Node
 | 方法 | 操作 | 得られるもの | 代償 |
 |---|---|---|---|
 | ① `worker.memoryMb` を下げる | values の値を一つ変更します（`WORKER_MEMORY_MB`、次の launch から適用） | ノードごとのセッション数が増えます。例えば 3584MiB なら 30GiB ノードに 8 件です | compaction なしの大きな transcript を resume する余裕も減ります。半分基準を守るには上限も下げる必要があります（3584MiB なら上限約 400MiB、推定）。上限はコード定数なのでビルドが必要です |
-| ②（現在未対応）`requests` を `limits` より小さくするオーバーコミット | chart の worker Pod requests を limits より小さくします | 小さなセッションが多い場合、ノードごとのセッション数を大きく増やせます。実測では 64–150MiB transcript の resume peak は 726–839MiB でした | 現在の chart と scheduler は requests = limits でのみ Pod を作成します。変更にはコード修正が必要です。QoS が Burstable に下がり、大きなセッションが複数同時に resume するとノードのメモリ圧迫で OOM kill や eviction が起きます |
+| ② `worker.memoryRequestMb` で `requests` を `limits` より小さくする | values の値一つで worker Pod のメモリ request だけを下げます（[メモリ request の引き下げと優先度](#메모리-request-낮추기와-우선순위선택)） | ノードごとのセッション数を大きく増やせます。16GiB ノードで 1024MiB なら 3 個が 15 個になります（vCPU に余裕がある場合） | QoS が Burstable に下がり、ノードのメモリが足りなくなると request より多く使う worker が退避され turn が途切れます。`worker.priorityClasses.enabled` でバックグラウンド作業から退避されるようにします |
 | ③ ノードグループを拡大する | worker ノード数またはノードサイズを増やします | セッションごとの保証を維持して総セッション数を増やします | 費用が増えます。コード変更はありません |
 | ④（現在未対応）セッションサイズ別の Pod サイズ | 復元する transcript のサイズから scheduler が Pod メモリを選びます | 小さなセッションは小さく、大きなセッションだけ大きく起動します | コード修正が必要です。scheduler が launch 前に checkpoint サイズを把握する必要があり、実行中に同じ Pod 内で transcript が大きくなる場合も別途扱う必要があります |
 
@@ -166,7 +215,7 @@ API だけが小さい transcript 上限を使うと、worker では上限以内
 <a id="자주-막히는-곳" />
 ## よくある問題
 
-transcript 上限だけを上げてメモリを据え置くと、再起動後に recovery_required になる場合があります。requests を limits より小さくするオーバーコミットと、セッションサイズ別の Pod サイズには現在対応していません。
+transcript 上限だけを上げてメモリを据え置くと、再起動後に recovery_required になる場合があります。`worker.memoryRequestMb` を設定したあと worker Pod が `Evicted` で終わるなら、request を resume peak より大きくするかノードを増やします。セッションサイズ別の Pod サイズには現在対応していません。
 
 <a id="되돌리기" />
 ## 元に戻す

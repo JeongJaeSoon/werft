@@ -145,7 +145,7 @@ export interface SessionOverviewRowMessages {
   readonly cutOff?: string | undefined;
   /** Names the channel icon: "Slack", "웹 콘솔", "API". */
   readonly channel: (channel: SurfaceKind) => string;
-  /** The duration of a session still at work: "진행 중". */
+  /** The duration of a session still at work: "끝나지 않음". */
   readonly inProgress: string;
   /** Stands in for a value the session does not have: channel, time. */
   readonly unknown: string;
@@ -177,6 +177,10 @@ export interface SessionOverviewRowProps {
    * tooltip trigger in it gets its own hover and focus.
    */
   readonly statusDetail?: ReactNode;
+  /** After the status like the detail, but kept on a phone's row too. */
+  readonly statusNote?: string | undefined;
+  /** At the row's end, raised above its opener: a command on the session. */
+  readonly trailing?: ReactNode;
   readonly locale?: TimestampLocale | undefined;
   readonly className?: string | undefined;
 }
@@ -241,6 +245,8 @@ export function SessionOverviewRow({
   renderLink,
   messages,
   statusDetail,
+  statusNote,
+  trailing,
   locale = "ko",
   className,
 }: SessionOverviewRowProps): JSX.Element {
@@ -258,7 +264,7 @@ export function SessionOverviewRow({
     : session.admission_state;
   const atWork = AT_WORK.has(session.status);
   const cutOff = messages.cutOff !== undefined && isSessionCutOff(session);
-  // A session at work is "in progress"; otherwise its finished turns' run
+  // A session at work is "not finished"; otherwise its finished turns' run
   // time, so idle, paused and answer-waiting time between turns is not counted.
   const duration = atWork
     ? messages.inProgress
@@ -354,6 +360,11 @@ export function SessionOverviewRow({
             {statusDetail}
           </span>
         ) : null}
+        {statusNote ? (
+          <span className="whitespace-nowrap text-caption text-muted-foreground">
+            {statusNote}
+          </span>
+        ) : null}
       </GridTableCell>
       <GridTableCell hideNarrow={true} className="whitespace-nowrap">
         {/* Above the opener, so hovering and focus reach it. */}
@@ -365,12 +376,16 @@ export function SessionOverviewRow({
           className="relative truncate focus-visible:-outline-offset-2!"
         />
       </GridTableCell>
-      <GridTableCell className="whitespace-nowrap">
+      <GridTableCell className="gap-2 whitespace-nowrap">
         <span
           className={cn("truncate", atWork ? "text-muted-foreground" : null)}
         >
           {duration}
         </span>
+        {/* Empty when the command is not the viewer's: no gap is left. */}
+        {trailing ? (
+          <span className="relative flex empty:hidden">{trailing}</span>
+        ) : null}
       </GridTableCell>
     </GridTableRow>
   );

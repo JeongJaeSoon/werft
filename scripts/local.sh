@@ -12,11 +12,12 @@
 #   scripts/local.sh status              containers and /readyz
 #   scripts/local.sh logs [service...]   follow the logs, one readable line per JSON log line (scripts/local-logs.jq)
 #   scripts/local.sh key <owner> --scopes <scope>[,<scope>...]
-#   scripts/local.sh key --workspace <workspace_id> --personal <user_id> --scopes <scope>[,<scope>...]
-#                                        print a new API key once (same CLI as `bun run keys create`):
-#                                        an operator key, or that member's personal key in the workspace
+#                                        print a new operator API key once (same CLI as `bun run keys create`)
 #   scripts/local.sh demo-key --scopes <scope>[,<scope>...]
-#                                        print a new personal API key of the demo owner in workspace `demo`
+#                                        print a new personal API key of the demo owner in workspace `demo`,
+#                                        made through the key route with the owner's web login
+#   scripts/local.sh demo-agent <agent slug>
+#                                        print the id of a demo agent (e.g. release-notes), the agent_id a session names
 #   scripts/local.sh demo-release <agent slug>
 #                                        print the active release id of a demo agent (e.g. release-notes)
 #   scripts/local.sh forget-lost-checkpoints
@@ -39,8 +40,9 @@
 #
 # `up` runs the real Messages API: tests/fixtures/settings/real-model.json,
 # which migrate imports, the caller's ANTHROPIC_API_KEY, stored on the
-# `anthropic` connection by the seed step below when there is one, and the
-# real-model e2e's cost limits (infra/compose.real-model.yml). The key is
+# `anthropic` connection by the seed step below when there is one, and a
+# session cost of 3 USD and a turn time of 600 s, which the demo owner saves
+# in the console's execution settings (real_model_settings). The key is
 # optional: it comes from the shell or, failing that, the repository's .env, and
 # without it the stack still starts on this overlay with its connection waiting
 # for a key (no session runs) until the key is entered on the console's model
@@ -69,6 +71,15 @@
 # and keeps it, since what the console stores opens with no other key. A
 # stack whose api names PLATFORM_SECRET_KEY_FILE gets none: it is set empty. With no
 # key file but the project's postgres-data volume present it makes none and stops.
+#
+# EGRESS_AUTHORIZER_TOKEN and POSTGRES_APP_PASSWORD, whose compose.core.yml
+# fallbacks are public, come the same way: from the shell or .env, failing
+# both (an empty value is none) one random value each per project in that
+# directory, kept and never printed; `forget-lost-checkpoints` passes them
+# too. A kept file that cannot be read stops the command before anything is
+# touched; a blank one is made again. migrate sets the apps' role password
+# on every start, so a value made for a project whose database already
+# exists takes as well.
 #
 # COMPOSE_PROJECT_NAME, COMPOSE_FILE and EXECUTION_INSTALLATION_ID are
 # compose's to resolve: the ports checked, the /readyz waited on
@@ -158,6 +169,74 @@ secret_key() {
   export PLATFORM_SECRET_KEY
 }
 
+# Runs "$@" with xtrace off: `bash -x scripts/local.sh` would print the
+# secrets it reads, the rendered stack's included.
+untraced() {
+  local restore=""
+  case $- in *x*) restore=1; set +x ;; esac
+  "$@"
+  [ -z "$restore" ] || set -x
+}
+
+# Whether the dotenv file gives $1 a value, read as compose reads it: the last
+# `$1=` or `export $1=` line counts, an unquoted value ends at " #", and a
+# blank or "" one is none.
+dotenv_has() {
+  local file="${AGENT_PLATFORM_DOTENV:-.env}" line value=""
+  [ -f "$file" ] || return 1
+  while IFS= read -r line || [ -n "$line" ]; do
+    line="${line%$'\r'}"
+    case "$line" in
+      "export $1="*) value="${line#"export $1="}" ;;
+      "$1="*) value="${line#"$1="}" ;;
+    esac
+  done <"$file"
+  value="${value#"${value%%[![:space:]]*}"}"
+  case "$value" in
+    '""'* | "''"*) return 1 ;;
+    '"'* | "'"*) return 0 ;;
+  esac
+  value="${value%%[[:space:]]#*}"
+  [ -n "${value//[[:space:]]/}" ]
+}
+
+stack_secrets() {
+  local stack project name bytes file value tmp
+  stack=$(rendered) || die "cannot render the compose stack; nothing was started"
+  project=$(jq -r '.name // empty' <<<"$stack") && [ -n "$project" ] ||
+    die "cannot read the compose project name; nothing was started"
+  local dir="${AGENT_PLATFORM_STATE_DIR:-$HOME/.local/state/werft}"
+  for name in EGRESS_AUTHORIZER_TOKEN:24 POSTGRES_APP_PASSWORD:16; do
+    bytes=${name#*:}
+    name=${name%:*}
+    # compose.core.yml takes an empty value as unset.
+    [ -z "${!name:-}" ] || continue
+    if dotenv_has "$name"; then
+      # An empty one from the shell would win over the file's.
+      unset "$name"
+      continue
+    fi
+    file="$dir/${project}.${name}"
+    value=""
+    if [ -e "$file" ]; then
+      value=$(cat "$file") || die "cannot read $file; nothing was started"
+    fi
+    if [ -z "$value" ]; then
+      tmp=""
+      # Renamed into place whole, so no run reads it cut short.
+      {
+        value=$(openssl rand -hex "$bytes") && [ -n "$value" ] &&
+          tmp=$(umask 077 && mkdir -p "$dir" && mktemp "$dir/.$project.$name.XXXXXX") &&
+          printf '%s\n' "$value" >"$tmp" && mv -f "$tmp" "$file"
+      } || {
+        [ -z "$tmp" ] || rm -f "$tmp"
+        die "cannot keep $name in $dir; nothing was started"
+      }
+    fi
+    export "$name=$value"
+  done
+}
+
 # The mode `up` and `reset` take, settled before either touches Docker.
 mode() {
   local key_status
@@ -172,7 +251,7 @@ mode() {
         # Never a quiet fallback to the fake: that stack would look fine. The
         # real-model stack starts with its connection waiting for a key
         # instead, and the key goes in on the console.
-        echo "local.sh: no ANTHROPIC_API_KEY in the shell or .env; the stack starts with the anthropic connection waiting for its key (not the fake). Set the key in the console: 설정 > 에이전트 연결 > 모델 연결 > anthropic > API 키 설정" >&2
+        echo "local.sh: no ANTHROPIC_API_KEY in the shell or .env; the stack starts with the anthropic connection waiting for its key (not the fake). Set the key in the console: 설정 > 연결·도구 > 모델 프로바이더 > anthropic > API 키 설정" >&2
       fi
       overlay=infra/compose.real-model.yml
       ;;
@@ -253,7 +332,8 @@ readyz() {
 
 up() {
   preflight
-  secret_key
+  untraced secret_key
+  untraced stack_secrets
   if ! compose up -d --build; then
     echo "local.sh: the stack did not start; last API log lines:" >&2
     compose logs --no-color --tail 20 api >&2 || true
@@ -269,8 +349,13 @@ up() {
       die "API not ready after ${READY_TIMEOUT_SEC}s: ${body:-no answer from the api /readyz}"
     sleep 2
   done
+  # The last step of bringing control-hosts up: `compose up` has replaced
+  # them all, so a cut-off turn begun from now may be run again by itself.
+  compose exec -T api bun run apps/control-host/src/cli/cut-turn-retry-since.ts >&2 ||
+    die "writing cut_turn_retry_since failed; the stack itself is up"
   if [ "${LOCAL_DEMO_ACCOUNTS:-1}" = 0 ]; then
-    echo "local.sh: no demo accounts, so no stored keys; enter the settings' keys on the console (설정 > 에이전트 연결)" >&2
+    echo "local.sh: no demo accounts, so no stored keys; enter the settings' keys on the console (설정 > 연결·도구)" >&2
+    real_model_settings_notice
   else
     demo_accounts
   fi
@@ -359,13 +444,45 @@ demo_accounts() {
   local refusal
   refusal=$(demo_accounts_refusal)
   if [ -n "$refusal" ]; then
-    echo "local.sh: demo accounts not added: $refusal; enter the settings' keys on the console (설정 > 에이전트 연결)" >&2
+    echo "local.sh: demo accounts not added: $refusal; enter the settings' keys on the console (설정 > 연결·도구)" >&2
+    real_model_settings_notice
     return
   fi
   compose exec -T -e DEMO_ACCOUNTS=local ${demo_password[@]+"${demo_password[@]}"} api bun run apps/control-host/src/cli/demo-accounts.ts >&2 ||
     die "adding the demo accounts failed; the stack itself is up"
   seed_stored_keys
+  [ "$overlay" != infra/compose.real-model.yml ] || real_model_settings
   [ "${LOCAL_DEMO_DATA:-1}" = 0 ] || demo_data
+}
+
+# The real model spends money: a session stops at 3 USD and a turn goes on in
+# a new one after 600 s, unless the shell says otherwise. Saved as the demo
+# owner in the console's execution settings and read back. A stack that could
+# not save them would run on the product's defaults, so it is stopped instead.
+real_model_settings() {
+  local settings="{\"session_cost_limit_usd\":${SESSION_COST_LIMIT_USD:-3},\"max_turn_seconds\":${MAX_TURN_SECONDS:-600}}"
+  demo_owner_cookie | compose exec -T -e LOCAL_EXECUTION_SETTINGS="$settings" fake-git bun -e '
+    const values = JSON.parse(process.env.LOCAL_EXECUTION_SETTINGS);
+    const cookie = (await Bun.stdin.text()).trim();
+    const url = "http://api:3000/v1/installation-config";
+    const headers = { cookie, "content-type": "application/json", "x-requested-with": "werft-web" };
+    const saved = await fetch(url, { method: "PATCH", headers, body: JSON.stringify(values) });
+    const read = await fetch(url, { headers });
+    const entries = read.status === 200 ? await read.json() : {};
+    const wrong = Object.keys(values).filter((key) => entries[key]?.saved !== true || entries[key]?.value !== values[key]);
+    if (saved.status !== 200 || read.status !== 200 || wrong.length > 0) {
+      console.error(`saving answered ${saved.status}, reading ${read.status}; not as given: ${wrong.join(", ") || "none"}`);
+      process.exit(1);
+    }
+  ' >&2 && return
+  compose stop >&2 || true
+  die "saving the real model's session cost and turn time failed, so the stack was stopped rather than run on the defaults; run up again"
+}
+
+# Without a demo owner nothing can save them; the console has to.
+real_model_settings_notice() {
+  [ "$overlay" != infra/compose.real-model.yml ] ||
+    echo "local.sh: save the session cost (3 USD) and the turn time (600 s) on the console (설정 > 워크스페이스 > 실행 설정) before any session runs; until then the defaults apply" >&2
 }
 
 # The demo owner's session cookie, logged in from fake-git (the local image,
@@ -415,7 +532,7 @@ seed_stored_keys() {
   local cookie_fn=${1:-demo_owner_cookie} doc row seeds=() console=() placeholder_key=local-placeholder-key
   doc=$(settings_document)
   if [ -z "$doc" ] || [ ! -f "$doc" ]; then
-    echo "local.sh: cannot read the imported settings document; enter the settings' keys on the console (설정 > 에이전트 연결)" >&2
+    echo "local.sh: cannot read the imported settings document; enter the settings' keys on the console (설정 > 연결·도구)" >&2
     return
   fi
   for row in $(jq -r '
@@ -431,7 +548,7 @@ seed_stored_keys() {
     esac
   done
   [ "${#console[@]}" = 0 ] ||
-    echo "local.sh: no key for ${console[*]}; enter it on the console (설정 > 에이전트 연결)" >&2
+    echo "local.sh: no key for ${console[*]}; enter it on the console (설정 > 연결·도구)" >&2
   [ "${#seeds[@]}" != 0 ] || return 0
   seed_credentials "$cookie_fn" "${seeds[@]}" -- \
     compose exec -T -e SEED_COOKIE fake-git bun run packages/testkit/src/seed-credentials-main.ts >&2 ||
@@ -478,7 +595,7 @@ logs() {
 
 key() {
   [ "$#" -ge 1 ] || die "usage: scripts/local.sh key <owner> --scopes <scope>[,<scope>...]
-       scripts/local.sh key --workspace <workspace_id> --personal <user_id> --scopes <scope>[,<scope>...]"
+       (an operator key; a personal key is made by its owner on the web console)"
   compose exec -T api bun run apps/control-host/src/cli/keys.ts create "$@"
 }
 
@@ -488,16 +605,26 @@ demo_read() {
 }
 
 # Sessions run an agent release in a workspace, so the guides' key is the
-# demo admin's own key in workspace `demo`, not an operator key.
+# demo owner's own key in workspace `demo`, not an operator key. The owner
+# makes it as a person does: signed in, through the key route.
 demo_key() {
-  local ids workspace user
-  ids=$(demo_read "SELECT w.id, u.id FROM workspaces w
-    JOIN memberships m ON m.workspace_id = w.id AND m.role = 'admin'
-    JOIN users u ON u.id = m.user_id
-    WHERE w.slug = 'demo' AND u.email = 'demo-owner@example.test'")
-  read -r workspace user <<<"$ids"
-  [ -n "${user:-}" ] || die "no demo admin in workspace demo; start the stack with scripts/local.sh up --fake-model"
-  key --workspace "$workspace" --personal "$user" "$@"
+  [ "$#" -eq 2 ] && [ "$1" = --scopes ] ||
+    die "usage: scripts/local.sh demo-key --scopes <scope>[,<scope>...]"
+  # Its text, as fake-git's image carries no scripts/.
+  local program
+  program=$(<scripts/local-demo-key.ts)
+  demo_owner_cookie | compose exec -T -e DEMO_KEY_SCOPES="$2" fake-git bun -e "$program"
+}
+
+demo_agent() {
+  [ "$#" -eq 1 ] || die "usage: scripts/local.sh demo-agent <agent slug>"
+  [[ "$1" =~ ^[a-z0-9-]+$ ]] || die "an agent slug is lowercase letters, digits and hyphens"
+  local agent
+  agent=$(demo_read "SELECT a.id FROM agents a
+    JOIN workspaces w ON w.id = a.workspace_id
+    WHERE w.slug = 'demo' AND a.slug = '$1' AND a.active_release_id IS NOT NULL")
+  [ -n "$agent" ] || die "demo agent $1 has no active release; start the stack with scripts/local.sh up --fake-model"
+  printf '%s\n' "$agent"
 }
 
 demo_release() {
@@ -513,8 +640,11 @@ demo_release() {
 
 # The API refuses to start in exactly the state this fixes, so a one-off
 # api container runs it; `run` starts postgres, migrate and LocalStack first.
-# Built first: an image from before this command has no CLI to run.
+# Built first: an image from before this command has no CLI to run. The
+# stack's own secrets too, or `run` would start migrate and the api on the
+# public fallbacks.
 forget_lost_checkpoints() {
+  untraced stack_secrets
   compose run --rm -T --build api bun run apps/control-host/src/cli/forget-lost-checkpoints.ts
 }
 
@@ -533,11 +663,12 @@ case "${1:-}" in
   down) shift; down "$@" ;;
   # Checked before down too, so a reset that cannot start deletes nothing.
   # Not `down && up`: errexit would not hold inside down.
-  reset) shift; mode "$@"; preflight; secret_key; down; up ;;
+  reset) shift; mode "$@"; preflight; untraced secret_key; untraced stack_secrets; down; up ;;
   status) status ;;
   logs) shift; logs "$@" ;;
   key) shift; key "$@" ;;
   demo-key) shift; demo_key "$@" ;;
+  demo-agent) shift; demo_agent "$@" ;;
   demo-release) shift; demo_release "$@" ;;
   forget-lost-checkpoints) forget_lost_checkpoints ;;
   demo-accounts) demo_accounts ;;

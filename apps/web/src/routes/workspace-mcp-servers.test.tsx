@@ -472,7 +472,7 @@ describe("워크스페이스 MCP 서버", () => {
       within(dialog).getByText(/풀린 주소가 모두 공개 주소여야/),
     ).toBeDefined();
     expect(
-      within(dialog).getByText(/예외는 운영자가 사설 목록에 둔 호스트 이름뿐/),
+      within(dialog).getByText(/예외는 사설 주소로만 풀리는 호스트 이름뿐/),
     ).toBeDefined();
     expect(within(dialog).queryByText(/허용 목록/) === null).toBe(true);
   });
@@ -496,7 +496,7 @@ describe("워크스페이스 MCP 서버", () => {
     const refusal =
       await within(dialog).findByText(/계정 정보나 #이 들어 있거나/);
     expect(refusal.textContent).toContain(
-      "(http는 운영자가 사설 목록에 둔 호스트만 됩니다)",
+      "(http는 사설 주소로만 풀리는 서버만 됩니다)",
     );
     expect(within(dialog).queryByLabelText("이름") === null).toBe(true);
   });
@@ -523,7 +523,7 @@ describe("워크스페이스 MCP 서버", () => {
     expect(refusal.textContent).toContain("IP 주소가 아닌 호스트 이름");
   });
 
-  test("an old API's host_not_allowed answer still says who can add the host", async () => {
+  test("an old API's host_not_allowed answer says the operator opens it by upgrading the API", async () => {
     renderAt(PAGE, {
       ...routes([]),
       [`POST ${LIST}/discover`]: () =>
@@ -541,7 +541,7 @@ describe("워크스페이스 MCP 서버", () => {
     await user.click(within(dialog).getByRole("button", { name: "탐색" }));
     expect(
       await within(dialog).findByText(
-        /egress proxy의 EGRESS_CREDENTIAL_ALLOWLIST에 넣어 달라고/,
+        /운영자 설정에 없는 host:port의 서버는 등록할 수 없습니다\. 운영자에게 API 업그레이드를 요청하세요/,
       ),
     ).toBeDefined();
   });
@@ -712,6 +712,378 @@ describe("워크스페이스 MCP 서버", () => {
     // Not in any copy either, the page description included.
     expect(document.body.textContent).toContain("어드민이 등록하고 인증합니다");
     expect(document.body.textContent).not.toContain("카탈로그");
+  });
+});
+
+describe("서버가 받는 인증 방식", () => {
+  const MCP_URL = "https://tracker.example.com/mcp";
+  const fakeSecret = () => `fake-${crypto.randomUUID()}`;
+  const discovered = () =>
+    json(200, {
+      url: MCP_URL,
+      oauth: {
+        issuer: "https://auth.example.com",
+        scopes_supported: ["read", "write"],
+        default_scope: "read",
+        dcr_supported: true,
+      },
+    });
+  /** A token server that takes OAuth sign-ins too. */
+  const tokenAndOauth = (): WorkspaceMcpServer => ({
+    ...bearerServer(),
+    accepted_auth_kinds: ["bearer", "oauth"],
+    redirect_uri: oauthServer().redirect_uri,
+    oauth: oauthServer().oauth,
+  });
+  const closed = () =>
+    waitFor(() => expect(screen.queryByRole("dialog") === null).toBe(true));
+  /** Opens the register dialog and discovers the URL. */
+  const discover = async (user: Awaited<ReturnType<typeof setupUser>>) => {
+    await user.click(await screen.findByRole("button", { name: "서버 등록" }));
+    const dialog = await screen.findByRole("dialog");
+    await user.type(within(dialog).getByLabelText("서버 URL"), MCP_URL);
+    await user.click(within(dialog).getByRole("button", { name: "탐색" }));
+    await within(dialog).findByRole("region", { name: "탐색 결과" });
+    return dialog;
+  };
+
+  test("a token server on a URL that offers OAuth registers taking both, unless the box is cleared", async () => {
+    const { api } = renderAt(PAGE, {
+      ...routes([]),
+      [`POST ${LIST}/discover`]: discovered,
+      [`POST ${LIST}`]: () => json(201, tokenAndOauth()),
+    });
+    const user = await setupUser();
+    const secret = fakeSecret();
+    const register = async (clear: boolean) => {
+      const dialog = await discover(user);
+      await user.selectOptions(
+        within(dialog).getByLabelText("인증 방식"),
+        "bearer",
+      );
+      const box = within(dialog).getByRole("checkbox", {
+        name: "OAuth로도 연결할 수 있게 합니다",
+      });
+      // On to start with: the server was found to offer a sign-in.
+      expect(box.getAttribute("aria-checked")).toBe("true");
+      if (clear) await user.click(box);
+      await user.type(within(dialog).getByLabelText("이름"), "tracker");
+      await user.type(
+        dialog.querySelector('input[name="token"]') as HTMLInputElement,
+        secret,
+      );
+      await user.click(within(dialog).getByRole("button", { name: "등록" }));
+      await closed();
+      return writes(api.calls).at(-1)?.body;
+    };
+    expect(await register(false)).toEqual({
+      name: "tracker",
+      url: MCP_URL,
+      auth_kind: "bearer",
+      token: secret,
+      accepted_auth_kinds: ["bearer", "oauth"],
+    });
+    expect(await register(true)).toEqual({
+      name: "tracker",
+      url: MCP_URL,
+      auth_kind: "bearer",
+      token: secret,
+    });
+  });
+
+  test("a sign-in server takes tokens too only once its box is checked", async () => {
+    const { api } = renderAt(PAGE, {
+      ...routes([]),
+      [`POST ${LIST}/discover`]: discovered,
+      [`POST ${LIST}`]: () =>
+        json(201, oauthServer({ connection: UNCONNECTED })),
+    });
+    const user = await setupUser();
+    const dialog = await discover(user);
+    const box = within(dialog).getByRole("checkbox", {
+      name: "정적 token으로도 연결할 수 있게 합니다",
+    });
+    // Off to start with: nothing says the server takes a token.
+    expect(box.getAttribute("aria-checked")).toBe("false");
+    await user.click(box);
+    await user.type(within(dialog).getByLabelText("이름"), "wiki");
+    await user.click(within(dialog).getByRole("button", { name: "등록" }));
+    await closed();
+    expect(writes(api.calls).at(-1)?.body).toEqual({
+      name: "wiki",
+      url: MCP_URL,
+      auth_kind: "oauth",
+      scope: "read",
+      accepted_auth_kinds: ["bearer", "oauth"],
+    });
+  });
+
+  test("a row offers the other kind its server takes: a token where the workspace signed in, a sign-in where it has a token", async () => {
+    const authorization = "https://auth.example.com/authorize?state=s2";
+    const secret = fakeSecret();
+    const { api, left } = renderAt(PAGE, {
+      ...routes([
+        oauthServer({ accepted_auth_kinds: ["bearer", "oauth"] }),
+        tokenAndOauth(),
+      ]),
+      [`PUT ${LIST}/${WIKI}/token`]: () => json(200, oauthServer()),
+      [`POST ${LIST}/${TRACKER}/oauth/start`]: () =>
+        json(200, { authorization_url: authorization, expires_at: AT }),
+    });
+    const user = await setupUser();
+    await user.click(
+      within(await rowOf("wiki")).getByRole("button", {
+        name: "wiki을(를) token으로 바꾸기",
+      }),
+    );
+    const dialog = await screen.findByRole("dialog");
+    // Says what goes: the sign-in the token replaces.
+    expect(dialog.textContent).toContain(
+      "워크스페이스가 OAuth로 붙인 연결을 이 token으로 바꿉니다.",
+    );
+    await user.type(
+      dialog.querySelector('input[name="token"]') as HTMLInputElement,
+      secret,
+    );
+    await user.click(within(dialog).getByRole("button", { name: "저장" }));
+    await closed();
+    await user.click(
+      within(await rowOf("tracker")).getByRole("button", {
+        name: "tracker을(를) OAuth로 바꾸기",
+      }),
+    );
+    await waitFor(() => expect(left).toEqual([authorization]));
+    expect(writes(api.calls).map((call) => call.path)).toEqual([
+      `${LIST}/${WIKI}/token`,
+      `${LIST}/${TRACKER}/oauth/start`,
+    ]);
+    expect(writes(api.calls)[0]?.body).toEqual({ token: secret });
+  });
+
+  test("a row from an API before the field offers no other kind", async () => {
+    renderAt(PAGE, routes([oauthServer(), bearerServer()]));
+    const names = async (row: string) =>
+      within(await rowOf(row))
+        .getAllByRole("button")
+        .map((button) => button.getAttribute("aria-label") ?? "");
+    for (const row of ["wiki", "tracker"]) {
+      const labels = await names(row);
+      expect(labels.filter((label) => label.includes("로 바꾸기"))).toEqual([]);
+      // What the server takes can still be set.
+      expect(labels).toContain(`${row}이(가) 받는 방식`);
+      // Nor the levels, which that API has no route for.
+      expect(labels).not.toContain(`${row}의 연결 단위`);
+    }
+  });
+
+  test("turning a level off sends the levels that stay, asking first with the number of connections", async () => {
+    let asked = 0;
+    const { api } = renderAt(PAGE, {
+      ...routes([
+        {
+          ...bearerServer(),
+          connection_layers: ["workspace", "agent", "user"],
+        },
+      ]),
+      [`PUT ${LIST}/${TRACKER}/connection-layers`]: () => {
+        asked += 1;
+        return asked === 1
+          ? apiError(400, "BAD_REQUEST", "refused", false, {
+              reason_code: "connections_would_disconnect",
+              connections: 2,
+            })
+          : json(200, {
+              server: bearerServer(),
+              receipt_id: crypto.randomUUID(),
+              disconnected: 2,
+            });
+      },
+    });
+    const user = await setupUser();
+    await user.click(
+      within(await rowOf("tracker")).getByRole("button", {
+        name: "tracker의 연결 단위",
+      }),
+    );
+    const dialog = await screen.findByRole("dialog");
+    expect(
+      within(dialog)
+        .getAllByRole("checkbox")
+        .map((box) => box.getAttribute("aria-checked")),
+    ).toEqual(["true", "true", "true"]);
+    await user.click(
+      within(dialog).getByRole("checkbox", { name: "워크스페이스" }),
+    );
+    await user.click(within(dialog).getByRole("button", { name: "저장" }));
+    await user.click(
+      await within(dialog).findByRole("button", { name: "끊고 저장" }),
+    );
+    expect(
+      await screen.findByText("tracker의 연결 단위를 바꿨습니다."),
+    ).toBeDefined();
+    expect(writes(api.calls).map((call) => call.body)).toEqual([
+      { connection_layers: ["agent", "user"] },
+      { connection_layers: ["agent", "user"], acknowledge_disconnects: true },
+    ]);
+  });
+
+  test("a server with the workspace level off offers the workspace no token and no sign-in", async () => {
+    renderAt(
+      PAGE,
+      routes([
+        {
+          ...tokenAndOauth(),
+          connection: UNCONNECTED,
+          connection_layers: ["agent", "user"],
+        },
+      ]),
+    );
+    const row = await rowOf("tracker");
+    expect(row.textContent).toContain(
+      "이 서버는 워크스페이스 단위 연결을 받지 않습니다.",
+    );
+    expect(
+      within(row)
+        .getAllByRole("button")
+        .map((button) => button.getAttribute("aria-label"))
+        .filter((label) => label !== null),
+    ).toEqual([
+      "tracker 도구 권한 저장",
+      "tracker이(가) 받는 방식",
+      "tracker의 연결 단위",
+      "tracker 삭제",
+    ]);
+  });
+
+  test("an OAuth server with the workspace level off shows no acting identity and no switch to a token", async () => {
+    renderAt(
+      PAGE,
+      routes([
+        {
+          ...oauthServer(),
+          accepted_auth_kinds: ["bearer", "oauth"],
+          connection: UNCONNECTED,
+          connection_layers: ["agent"],
+        },
+      ]),
+    );
+    const row = await rowOf("wiki");
+    expect(row.textContent).toContain(
+      "이 서버는 워크스페이스 단위 연결을 받지 않습니다.",
+    );
+    expect(row.textContent).not.toContain("이 연결의 신원(계정 권한)으로");
+    expect(
+      within(row).queryByRole("region", { name: "이 계정으로 동작함" }) ===
+        null,
+    ).toBe(true);
+    expect(
+      within(row).queryByRole("button", {
+        name: "wiki을(를) token으로 바꾸기",
+      }) === null,
+    ).toBe(true);
+  });
+
+  test("a server with no authentication offers no connection levels button", async () => {
+    renderAt(
+      PAGE,
+      routes([
+        { ...noneServer(), connection_layers: ["agent", "user", "workspace"] },
+      ]),
+    );
+    const row = await rowOf("deepwiki");
+    expect(
+      within(row).queryByRole("button", { name: "deepwiki의 연결 단위" }) ===
+        null,
+    ).toBe(true);
+  });
+
+  test("taking a kind out asks with the number of connections, then saves with the acknowledgement", async () => {
+    let asked = 0;
+    const { api } = renderAt(PAGE, {
+      ...routes([tokenAndOauth()]),
+      [`PUT ${LIST}/${TRACKER}/accepted-auth-kinds`]: () => {
+        asked += 1;
+        return asked === 1
+          ? apiError(400, "BAD_REQUEST", "refused", false, {
+              reason_code: "connections_would_disconnect",
+              connections: 2,
+            })
+          : json(200, {
+              server: bearerServer(),
+              receipt_id: crypto.randomUUID(),
+              disconnected: 2,
+            });
+      },
+    });
+    const user = await setupUser();
+    const opener = within(await rowOf("tracker")).getByRole("button", {
+      name: "tracker이(가) 받는 방식",
+    });
+    await user.click(opener);
+    const dialog = await screen.findByRole("dialog");
+    const [token, signIn] = within(dialog).getAllByRole("checkbox");
+    if (!token || !signIn) throw new Error("two kinds expected");
+    expect(
+      within(dialog).getByRole("checkbox", { name: "OAuth" }) === signIn,
+    ).toBe(true);
+    expect(
+      [token, signIn].map((box) => box.getAttribute("aria-checked")),
+    ).toEqual(["true", "true"]);
+
+    // A server takes at least one kind: nothing is sent with both cleared.
+    await user.click(token);
+    await user.click(signIn);
+    await user.click(within(dialog).getByRole("button", { name: "저장" }));
+    expect(writes(api.calls)).toEqual([]);
+    await user.click(token);
+
+    await user.click(within(dialog).getByRole("button", { name: "저장" }));
+    expect(
+      await within(dialog).findByText(
+        "저장하면 연결 2개가 끊깁니다. 끊고 저장하려면 한 번 더 누르세요.",
+      ),
+    ).toBeDefined();
+    await user.click(within(dialog).getByRole("button", { name: "끊고 저장" }));
+    expect(
+      await screen.findByText("tracker이(가) 받는 방식을 바꿨습니다."),
+    ).toBeDefined();
+    expect(writes(api.calls).map((call) => call.body)).toEqual([
+      { accepted_auth_kinds: ["bearer"] },
+      { accepted_auth_kinds: ["bearer"], acknowledge_disconnects: true },
+    ]);
+    await waitFor(() => expect(document.activeElement === opener).toBe(true));
+  });
+
+  test("a change of the boxes after the question asks again before it disconnects", async () => {
+    const { api } = renderAt(PAGE, {
+      ...routes([tokenAndOauth()]),
+      [`PUT ${LIST}/${TRACKER}/accepted-auth-kinds`]: () =>
+        apiError(400, "BAD_REQUEST", "refused", false, {
+          reason_code: "connections_would_disconnect",
+          connections: 1,
+        }),
+    });
+    const user = await setupUser();
+    await user.click(
+      within(await rowOf("tracker")).getByRole("button", {
+        name: "tracker이(가) 받는 방식",
+      }),
+    );
+    const dialog = await screen.findByRole("dialog");
+    const [token, signIn] = within(dialog).getAllByRole("checkbox");
+    if (!token || !signIn) throw new Error("two kinds expected");
+    await user.click(signIn);
+    await user.click(within(dialog).getByRole("button", { name: "저장" }));
+    await within(dialog).findByRole("button", { name: "끊고 저장" });
+    // The number was for taking the sign-in out; now the token goes instead.
+    await user.click(signIn);
+    await user.click(token);
+    await user.click(within(dialog).getByRole("button", { name: "저장" }));
+    await within(dialog).findByRole("button", { name: "끊고 저장" });
+    expect(writes(api.calls).map((call) => call.body)).toEqual([
+      { accepted_auth_kinds: ["bearer"] },
+      { accepted_auth_kinds: ["oauth"] },
+    ]);
   });
 });
 

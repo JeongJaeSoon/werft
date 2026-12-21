@@ -1,6 +1,7 @@
 import type { ExecutionState } from "@werft-ai/contracts";
 import { ENV, NO_PROXY_VALUE } from "@werft-ai/contracts/execution";
 import {
+  assertRuntimeInstalled,
   type EnsureExecutionResult,
   type ExecutionBackend,
   type ExecutionBackendCapabilities,
@@ -49,7 +50,10 @@ import {
 import {
   apiAtLeast,
   assertOnlyOn,
+  membersFrom,
+  type NetworkReadingLog,
   onlyOnProblem,
+  sharedNetworkStrangers,
   strangersIn,
   workerNetworkProblem,
 } from "./network-checks.ts";
@@ -474,8 +478,14 @@ export class LocalDockerBackend implements ExecutionBackend {
    */
   private readonly replacementWorkspaces = new Map<string, string>();
   private readonly room: NetworkRoom;
+  private readonly debug: NetworkReadingLog | undefined;
 
-  constructor(config: LocalDockerBackendConfig, client?: DockerClient) {
+  constructor(
+    config: LocalDockerBackendConfig,
+    client?: DockerClient,
+    options: { debug?: NetworkReadingLog | undefined } = {},
+  ) {
+    this.debug = options.debug;
     this.config = validateLocalDockerConfig(config);
     this.client =
       client ??
@@ -662,14 +672,13 @@ export class LocalDockerBackend implements ExecutionBackend {
     return this.room.during(intent, () => this.ensure(intent));
   }
   private async ensure(intent: LaunchIntent): Promise<EnsureExecutionResult> {
+    assertRuntimeInstalled(intent, { highest: false });
     const name = containerNameFor(intent, this.config.installationId);
     const proxy = await this.egressProxy();
-    // A tag is mutable: the image inspected here and the image a later create
-    // resolves need not be the same one. Creating from the id that was
-    // actually inspected closes that window.
+    // A tag is mutable: a later create could resolve it to another image, so
+    // the create is from the id inspected here.
     const image = await this.inspectedImage(intent.image);
-    // Room first, so a launch that has to wait leaves nothing behind; the
-    // volume, then the network.
+    // Room first, so a launch that waits leaves nothing behind: volume, network.
     const { network, volume } = await this.room.enter(intent, async () => ({
       volume: await this.ensureWorkspaceVolume(intent.sessionId),
       network: await this.ensureWorkerNetwork(
@@ -1087,7 +1096,13 @@ export class LocalDockerBackend implements ExecutionBackend {
     network: NetworkInspect,
     proxyIds: Set<string>,
   ): Promise<void> {
-    const strangers = await this.sharedNetworkStrangers(network, proxyIds);
+    const strangers = await sharedNetworkStrangers(
+      this.client,
+      network,
+      proxyIds,
+      this.config.installationId,
+      this.debug,
+    );
     const problem =
       workerNetworkProblem(network, null, this.config.installationId) ??
       (strangers.length > 0
@@ -1099,25 +1114,6 @@ export class LocalDockerBackend implements ExecutionBackend {
         `${problem}; ${await this.detachProxies(network, proxyIds)}`,
       );
     }
-  }
-
-  /** Members of the shared network outside `allowed` and this installation's workers. */
-  private async sharedNetworkStrangers(
-    network: NetworkInspect,
-    allowed: Set<string>,
-  ): Promise<string[]> {
-    const workers = (await this.client.listContainersOn(network))
-      .filter(
-        (container) =>
-          container.Labels?.[LABELS.installation] ===
-            this.config.installationId &&
-          (container.Labels?.[LABELS.executionId] ?? "") !== "",
-      )
-      .map((container) => container.Id);
-    return strangersIn(
-      await this.membersOf(network),
-      new Set([...allowed, ...workers]),
-    );
   }
 
   /**
@@ -1150,25 +1146,11 @@ export class LocalDockerBackend implements ExecutionBackend {
     return true;
   }
 
-  /**
-   * Everything attached to the network, id → name: the running endpoints
-   * the inspect lists and the stopped or never-started containers it
-   * leaves out, which rejoin the moment they start.
-   */
+  /** Everything attached to the network, id → name, as the daemon has it now. */
   private async membersOf(
     network: NetworkInspect,
   ): Promise<Map<string, string>> {
-    const members = new Map<string, string>();
-    for (const [id, member] of Object.entries(network.Containers ?? {})) {
-      members.set(id, member.Name);
-    }
-    for (const container of await this.client.listContainersOn(network)) {
-      members.set(
-        container.Id,
-        container.Names[0]?.replace(/^\//, "") ?? container.Id,
-      );
-    }
-    return members;
+    return membersFrom(network, await this.client.listContainersOn(network));
   }
 
   /**
@@ -1295,7 +1277,13 @@ export class LocalDockerBackend implements ExecutionBackend {
     // By id, not by name: a container under the worker's name that is not
     // this launch's was already refused by `launchedContainer`.
     const strangers = shared
-      ? await this.sharedNetworkStrangers(network, new Set([proxy.Id]))
+      ? await sharedNetworkStrangers(
+          this.client,
+          network,
+          new Set([proxy.Id]),
+          installationId,
+          this.debug,
+        )
       : strangersIn(
           await this.membersOf(network),
           new Set(worker === null ? [proxy.Id] : [proxy.Id, worker.Id]),
@@ -1776,8 +1764,7 @@ export class LocalDockerBackend implements ExecutionBackend {
     network: string,
   ): Promise<ContainerCreateBody> {
     const { config } = this;
-    // Docker reads 0 (and for pids, -1) as "no limit"; the isolation contract
-    // says every worker is bounded, so refuse anything that would drop one.
+    // Docker reads 0 (pids: -1) as unbounded; every worker must stay bounded.
     const { cpus, memoryBytes, pidsLimit } = intent.resources;
     const nanoCpus = Math.round(cpus * 1_000_000_000);
     if (!Number.isFinite(cpus) || nanoCpus < 1) {
@@ -1839,6 +1826,7 @@ export class LocalDockerBackend implements ExecutionBackend {
         [LABELS.operationId]: intent.operationId,
         [LABELS.sessionId]: intent.sessionId,
       },
+      StopTimeout: config.stopTimeoutSeconds,
       User: config.user,
     };
   }

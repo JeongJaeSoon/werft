@@ -1466,6 +1466,30 @@ describe("tools/call", () => {
     expect(JSON.stringify(answer)).not.toContain("secret detail");
   });
 
+  test("the session state is read for the grant's attempt, so who a call acts as is the running turn's", async () => {
+    const read: unknown[] = [];
+    const handle = createGitHubMcpServer({
+      store: {
+        sessionState: async (sessionId, attemptId) => {
+          read.push([sessionId, attemptId]);
+          return null;
+        },
+        runningTurn: async () => 7,
+        recordToolCall: async () => ({
+          outcome: "recorded",
+          receiptId: "receipt-call",
+        }),
+      },
+      services: () => ({}) as GitHubMcpServices,
+    });
+    await handle(
+      grant,
+      { jsonrpc: "2.0", id: 1, method: "tools/list" },
+      "req-1",
+    );
+    expect(read).toEqual([[SESSION, "att_1"]]);
+  });
+
   test("a fault in the intent store, or in the logger, is still an internal_error answer", async () => {
     const handle = createGitHubMcpServer({
       store: {
@@ -2143,6 +2167,56 @@ describe("close_pull_request and reopen_pull_request", () => {
       });
     }
     expect(h.states).toEqual([]);
+  });
+});
+
+describe("a session a routine opened", () => {
+  const INSTALLATION = crypto.randomUUID();
+  const routineActor: ReceiptActor = {
+    principal: { kind: "installation", id: INSTALLATION },
+    actor_user_id: null,
+    agent_id: creator.agent_id,
+  };
+
+  test("writes reach the services as the routine's installation, like a person's", async () => {
+    const h = harness({
+      actor: routineActor,
+      github: github({ actions: true }),
+    });
+    const PUSH = "55555555-5555-4555-8555-555555555555";
+    const answers = [
+      await h.call("request_push", {}),
+      await h.call("open_pull_request", { push_request_id: PUSH }),
+      await h.call("close_pull_request", { push_request_id: PUSH }),
+      await h.call("dispatch_workflow", { workflow: "ci.yml", ref: "main" }),
+    ].map(payload);
+    expect(answers.map((answer) => answer.body.ok)).toEqual([
+      true,
+      true,
+      true,
+      true,
+    ]);
+    expect(h.pushes.map((push) => push.actor.principal.id)).toEqual([
+      INSTALLATION,
+    ]);
+    expect(h.control.intents).toHaveLength(1);
+    expect(h.opened.map((pr) => pr.pushRequestId)).toEqual([PUSH]);
+    expect(h.states).toEqual([
+      { sessionId: SESSION, pushRequestId: PUSH, state: "closed" },
+    ]);
+    expect(h.dispatches).toHaveLength(1);
+  });
+
+  test("a write is refused only for what the agent's settings say, not for being a routine's", async () => {
+    const h = harness({ actor: routineActor, github: github() });
+    const answer = payload(
+      await h.call("dispatch_workflow", { workflow: "ci.yml", ref: "main" }),
+    );
+    expect(answer.body.refusal).toMatchObject({
+      code: "feature_off",
+      details: { reason_code: "actions_off" },
+    });
+    expect(h.dispatches).toEqual([]);
   });
 });
 

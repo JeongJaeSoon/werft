@@ -5,7 +5,12 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
-import { useNavigate, useParams, useSearch } from "@tanstack/react-router";
+import {
+  Link,
+  useNavigate,
+  useParams,
+  useSearch,
+} from "@tanstack/react-router";
 import { type ApiClient, isApiError, unwrap } from "@werft-ai/client";
 import type {
   CountSessionsResponse,
@@ -23,8 +28,9 @@ import {
   ApprovalInbox,
   type SessionActionProps,
   SessionDetail,
+  type SessionDetailTab,
 } from "@werft-ai/react/blocks";
-import { ListToolbar } from "@werft-ai/react/components";
+import { ListToolbar, piledCountText } from "@werft-ai/react/components";
 import {
   AppliedFilters,
   Button,
@@ -35,10 +41,10 @@ import {
   Page,
   SegmentedControl,
   SegmentedControlItem,
-  Text,
+  Link as TextLink,
 } from "@werft-ai/ui";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useCan } from "../auth/guard.tsx";
+import { useCan, useMe, useRole } from "../auth/guard.tsx";
 import {
   CursorListFailure,
   type GoToPage,
@@ -50,12 +56,16 @@ import {
 import { LoadFailure } from "../components/load-failure.tsx";
 import { NoApproverAdminsLink } from "../components/no-approver-admins-link.tsx";
 import { PrivateChannelsPending } from "../components/private-channels-pending.tsx";
+import { reasonCode } from "../components/refusal.ts";
 import { SEARCH_MAX, useSearchTerm } from "../components/search-term.ts";
 import { StatusScreen } from "../components/status-screen.tsx";
 import { errorKey, useI18n } from "../i18n/i18n.tsx";
+import { AdminStopNotice } from "./session-admin-stop.tsx";
+import { useAgentStopOnSession } from "./session-agent-stop.tsx";
 import { SessionGitHubWork } from "./session-github-work.tsx";
 import { SessionOutputsPanel } from "./session-outputs.tsx";
 import { SessionsOverview } from "./session-overview.tsx";
+import { SessionShareAction } from "./session-share-change.tsx";
 import { SessionTakeover } from "./session-takeover.tsx";
 import { SessionTaskClosing } from "./session-task.tsx";
 import { SessionWorkspaceRetention } from "./session-workspace.tsx";
@@ -93,12 +103,34 @@ function statusQuery(status: SessionFilter) {
 }
 
 /** A tab's count; `counts.idle` counts the cut-off sessions too. */
-function tabCount(response: CountSessionsResponse, status: SessionFilter) {
+function tabCount(
+  response: CountSessionsResponse,
+  status: SessionFilter | "all",
+) {
   const { counts } = response;
+  if (status === "all") return response.total;
   // A server older than cut_off leaves it out: none are cut off then.
   return status === "idle"
     ? counts.idle - (counts.cut_off ?? 0)
     : counts[status];
+}
+
+// The tabs whose sessions pile up: the API stops their counts one past 1,000.
+const PILED_TABS: readonly (SessionFilter | "all")[] = [
+  "all",
+  "idle",
+  "cut_off",
+  "stopped",
+  "failed",
+];
+
+/** A tab's count as shown: "1,000+" past where the API stopped counting. */
+function tabCountText(
+  response: CountSessionsResponse,
+  status: SessionFilter | "all",
+) {
+  const count = tabCount(response, status);
+  return PILED_TABS.includes(status) ? piledCountText(count) : count;
 }
 
 /**
@@ -174,12 +206,16 @@ export function sessionsSearch(
 }
 
 export interface SessionSearch {
-  /** Absent for the chat, so a plain session link opens it. */
-  readonly tab?: "outputs";
+  /** The side panel's tab; absent for the outputs, which open first. */
+  readonly tab?: SessionDetailTab;
 }
 
 export function sessionSearch(search: Record<string, unknown>): SessionSearch {
-  return search.tab === "outputs" ? { tab: "outputs" } : {};
+  return search.tab === "outputs" ||
+    search.tab === "activity" ||
+    search.tab === "info"
+    ? { tab: search.tab }
+    : {};
 }
 
 export function SessionsScreen() {
@@ -251,11 +287,7 @@ export function SessionsScreen() {
       ? t("session.status.ownershipLost")
       : t(`sessions.status.${name}`);
   const countIn = (response: CountSessionsResponse | undefined) =>
-    response === undefined
-      ? undefined
-      : tab === "all"
-        ? response.total
-        : tabCount(response, tab);
+    response && tabCountText(response, tab);
   const facets: ListFilterFacet[] = [
     {
       id: "status",
@@ -265,12 +297,12 @@ export function SessionsScreen() {
         {
           value: "all",
           label: t("sessionList.filter.all"),
-          count: counts.data?.total,
+          count: counts.data && tabCountText(counts.data, "all"),
         },
         ...statuses.map((name) => ({
           value: name,
           label: statusLabel(name),
-          count: counts.data ? tabCount(counts.data, name) : undefined,
+          count: counts.data && tabCountText(counts.data, name),
         })),
       ],
     },
@@ -302,7 +334,7 @@ export function SessionsScreen() {
     search.current?.focus();
   };
   return (
-    <Page title={t("sessions.title")} description={t("sessions.intro")}>
+    <Page title={t("sessionList.adminTitle")} description={t("sessions.intro")}>
       <div className="flex flex-col gap-[var(--werft-space-block)]">
         <ApprovalInbox
           layout="summary"
@@ -319,16 +351,17 @@ export function SessionsScreen() {
                 onValueChange={pick}
                 scroll={true}
               >
-                <SegmentedControlItem value="all" count={counts.data?.total}>
+                <SegmentedControlItem
+                  value="all"
+                  count={counts.data && tabCountText(counts.data, "all")}
+                >
                   {t("sessionList.filter.all")}
                 </SegmentedControlItem>
                 {statuses.map((name) => (
                   <SegmentedControlItem
                     key={name}
                     value={name}
-                    count={
-                      counts.data ? tabCount(counts.data, name) : undefined
-                    }
+                    count={counts.data && tabCountText(counts.data, name)}
                     countTone={FILTER_COUNT_TONE[name]}
                   >
                     {statusLabel(name)}
@@ -384,11 +417,12 @@ export function SessionsScreen() {
               ...(q ? { q } : {}),
             }}
             total={
-              counts.isPlaceholderData || !counts.data
+              // "1,000+" is no total: the pages run on by the list alone.
+              counts.isPlaceholderData ||
+              !counts.data ||
+              typeof tabCountText(counts.data, tab) === "string"
                 ? undefined
-                : tab === "all"
-                  ? counts.data.total
-                  : tabCount(counts.data, tab)
+                : tabCount(counts.data, tab)
             }
             page={address.page ?? 1}
             onPageChange={goToPage}
@@ -617,13 +651,7 @@ function SessionsView({
         <CursorListFailure list={sessions} page={listed} />
       )}
       {/* The last filter's pages would lead past the new one's rows. */}
-      {!stale && isPaged(listed) ? (
-        <ListPagination list={listed} />
-      ) : (
-        <Text variant="meta">
-          {t("sessionList.shown", { count: listed.items.length })}
-        </Text>
-      )}
+      {!stale && isPaged(listed) ? <ListPagination list={listed} /> : null}
     </div>
   );
 }
@@ -648,17 +676,31 @@ export function SessionDetailScreen() {
   const { tab } = sessionSearch(useSearch({ from: "/authed/sessions/$id" }));
   const navigate = useNavigate({ from: "/sessions/$id" });
   const unavailable = useUnavailable();
+  const agentStop = useAgentStopOnSession(id);
   const [takenOver, setTakenOver] = useState<string | null>(null);
+  const principal = useMe()?.principal;
+  // The admin side's session list is a workspace admin's screen to work in.
+  const admin = useRole() === "admin";
   return (
-    // The screen fills the area under the top bar, so the chat reaches the bottom.
+    // The screen fills the shell's main area, so the chat reaches the bottom.
     <div className="flex flex-1 flex-col">
       <SessionDetail
+        adminView={
+          admin
+            ? (label) => (
+                <TextLink asChild className="font-normal">
+                  <Link to="/sessions">{label}</Link>
+                </TextLink>
+              )
+            : undefined
+        }
         id={id}
-        tab={tab ?? "chat"}
+        viewerUserId={principal?.kind === "user" ? principal.id : undefined}
+        tab={tab ?? "outputs"}
         onTabChange={(next) =>
           void navigate({
             search: ({ tab: _, ...rest }) =>
-              next === "chat" ? rest : { ...rest, tab: next },
+              next === "outputs" ? rest : { ...rest, tab: next },
             replace: true,
           })
         }
@@ -670,6 +712,8 @@ export function SessionDetailScreen() {
         timelineExtra={(session) => <SessionGitHubWork session={session} />}
         notice={(session) => (
           <>
+            {agentStop.notice}
+            {session ? <AdminStopNotice session={session} /> : null}
             {session ? <SessionTaskClosing session={session} /> : null}
             {session ? <SessionWorkspaceRetention session={session} /> : null}
             <SessionTakeover
@@ -680,13 +724,20 @@ export function SessionDetailScreen() {
             />
           </>
         )}
+        shareAction={(session, share) => (
+          <SessionShareAction session={session} share={share} />
+        )}
         noApproverAction={(session) =>
           session.agent ? (
             <NoApproverAdminsLink agentId={session.agent.id} />
           ) : null
         }
-        unavailable={unavailable}
-        refusal={(error) => t(errorKey(error.code))}
+        unavailable={{ ...agentStop.unavailable, ...unavailable }}
+        refusal={(error) =>
+          reasonCode(error) === "admin_terminated"
+            ? t("session.adminStop.refused")
+            : t(errorKey(error.code))
+        }
       />
     </div>
   );
