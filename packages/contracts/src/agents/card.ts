@@ -1,5 +1,10 @@
 import { z } from "zod";
-import { CARD_LEGACY_INSTRUCTIONS_MAX_LENGTH } from "../shared/agent-card.ts";
+import {
+  agentsMdSchema,
+  CARD_LEGACY_INSTRUCTIONS_MAX_LENGTH,
+  REPOSITORY_INSTRUCTIONS_MAX_BYTES,
+  REPOSITORY_INSTRUCTIONS_WARN_LENGTH,
+} from "../shared/agent-card.ts";
 import { isRecord } from "../shared/record.ts";
 import { forbiddenIssue } from "./card-forbidden.ts";
 import { cardEnvDeclarationSchema } from "./env-variables.ts";
@@ -180,8 +185,8 @@ export const agentCapabilitiesSchema = z
  * mint a new immutable version.
  *
  * `role` and `instructions` never reach a run: new cards leave them out and
- * older ones keep theirs. What steers an agent is the repository's
- * CLAUDE.md / AGENTS.md, never a card field.
+ * older ones keep theirs. The agent's own instructions are `agents_md`; the
+ * repository's CLAUDE.md / AGENTS.md holds the rest.
  *
  * `.strict()` is what enforces "a card holds no secrets": there is
  * structurally nowhere to put one, and a credential field is rejected rather
@@ -195,6 +200,10 @@ export const agentCardSchema = z
       .min(1)
       .max(CARD_LEGACY_INSTRUCTIONS_MAX_LENGTH)
       .optional(),
+    /** No default, so a card written before it keeps its content hash. */
+    agents_md: agentsMdSchema.optional().meta({
+      description: `The agent's own instructions in Markdown, written like a CLAUDE.md: who it is, its role and tone, the work it takes on and what it must not do. Refused past ${REPOSITORY_INSTRUCTIONS_MAX_BYTES} UTF-8 bytes; past ${REPOSITORY_INSTRUCTIONS_WARN_LENGTH} characters it is stored and the save answers \`warnings: ["agents_md_long"]\`. Changing it alone makes a new release. No session or judgment reads it yet.`,
+    }),
     language: z.enum(AGENT_CARD_LANGUAGE_VALUES).default("follow-user"),
     /** Must be one of the models the release's connection offers. */
     model: z.string().min(1).max(128),
