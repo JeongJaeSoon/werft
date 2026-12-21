@@ -1,0 +1,77 @@
+---
+title: "What is kept where"
+description: "One table of where session and operations data is kept, when it is deleted, and who can read it"
+pageId: "P42"
+docType: "설명"
+audience: "Operators who run Werft and are responsible for data retention and access"
+outcome: "You can state the storage location, redaction, deletion time, and readers of each item that remains"
+---
+
+Werft aims to keep no credential values and no values of files covered by `.gitignore` anywhere. Some places do not meet that goal yet; they are listed under [Things to fix](#gaps). For retention periods and cleanup jobs, see [Storage and limits](/run-server/self-hosting/reference/storage).
+
+## Storage and deletion [#storage]
+
+| ID | What remains | Where | Secret redaction | When it is deleted |
+| --- | --- | --- | --- | --- |
+| D1 | Text a person sent (turn input, queue) | PostgreSQL | None. Stored as is | When cleanup of unused sessions, if turned on, removes it. Off by default |
+| D2 | Session events (answers, tool input and output, questions and permission requests) | PostgreSQL | Yes. Only known secret shapes and the secrets that run received are redacted | When the archive job moves them or session cleanup removes them |
+| D3 | Archived session events | bucket `session-archive/` | Same as D2 | When session cleanup removes them. The archive job is a dry run by default and moves nothing until that is turned off |
+| D4 | Tool call summary (name, time, outcome) | PostgreSQL | Holds no body | Not deleted |
+| D5 | Tool permission audit (tool, decision, hash and size of the input) | PostgreSQL | Holds no input body | Not deleted |
+| D6 | Receipts (change requests and results) and permission decisions | PostgreSQL | Holds no secret values | Not deleted. The audit log screen shows only those within the set period |
+| D7 | Blocked addresses (host, port) | PostgreSQL | Holds no path or body | Not deleted |
+| D8 | Access records of allowed connections (host, port, connection count, bytes) | PostgreSQL | Holds no path or body | Not deleted |
+| D9 | Engine conversation transcript | bucket `sessions/<id>/` | None. Stored as is | Checkpoint GC or session cleanup. In a bucket without object protection the object stays |
+| D10 | Checkpoint (git bundle, untracked files that are not ignored) | bucket `sessions/<id>/` | None. Files as they are | Same as D9 |
+| D11 | Outputs (`out/` files) | bucket `sessions/<id>/` | None. Files as they are | Same as D9 |
+| D12 | Workspace volume (every file, ignored files included) | Docker volume / PVC | None. Files as they are | After the `stopped`·`paused` TTL (`24` hours by default); sessions closed without a decision after `14` days |
+| D13 | Memory | PostgreSQL | Content with a key shape is not harvested, and it is masked when read | Session cleanup does not delete it. Bodies of earlier revisions can be erased on screen |
+| D14 | Channel and DM conversation turns, judgment records, channel summaries | PostgreSQL | The original text of people is read from the Slack conversation and not stored in the turn table. It stays briefly in the judgment buffer | [Administrator deletion of conversation records](/run-server/self-hosting/reference/storage#대화-기록의-관리자-삭제). The buffer and old summary revisions are deleted automatically |
+| D15 | Slack outgoing rows and incoming originals | PostgreSQL | Outgoing rows as stored; incoming originals are not redacted | Incoming until processed (failures `7` days); outgoing rows at session cleanup |
+| D16 | Stored credentials (model connection keys, App secrets) | PostgreSQL | Only ciphertext is stored | When the connection or App is deleted |
+| D17 | Process logs (control, worker, egress proxy) | Container stdout | Yes. Known secret shapes are masked and body fields are left out by default | Log rotation. Compose keeps `50` MB × `5` files per container |
+| D18 | Traces | External collector, when export is on | Bodies are included by default (`full` of `trace_content_mode`). Only known secret shapes are masked | Collector settings. Export is off by default |
+
+Backups of the database and the bucket contain all of the above; how long backups are kept and who reads them is decided outside Werft.
+
+## Who can read it [#readers]
+
+The cells mean the following. `screen` and `public API` are ways to read through Werft; `direct` needs access to the database, the bucket, `kubectl`, or log tools. `internal` means a Werft internal program reads it and no person sees it. `audit read` is a sign-in only call that needs a reason and has no console screen. `none` means there is no way to read it, and `not verified` means the code did not settle it.
+
+The role columns show what that role grants. The requester and other members read only within the [share scope](/sessions/start#공유-범위). Agent admins and workspace admins have no privilege to read session bodies outside that scope on screen. The `public API` column is a call with an API key; an API key cannot read private channel sessions and cannot open an audit read.
+
+The primary owner is not implemented yet; that column is the design. Today any workspace admin who writes a reason can do an audit read.
+
+| ID | Werft internal programs | Requester | Other members of a shared session | Agent admin | Workspace admin | Primary owner (design) | Public API (API key) | Infrastructure operator |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| D1 | internal | screen, public API | screen, public API | screen in scope | screen in scope, audit read outside | audit read | read in scope | direct |
+| D2 | internal | screen, public API | screen, public API | screen in scope | screen in scope | not verified | read in scope | direct |
+| D3 | internal | screen, public API | screen, public API | screen in scope | screen in scope | not verified | read in scope | direct |
+| D4 | internal | screen, public API | screen, public API | screen in scope | screen in scope | not verified | read in scope | direct |
+| D5 | internal | none | none | none | none | not verified | none | direct |
+| D6 | internal | public API (receipt read) | public API (receipt read) | receipt read in scope | screen (audit log) | not verified | receipt read in scope | direct |
+| D7 | internal | none | none | screen | screen | not verified | none | direct |
+| D8 | internal | none | none | public API (sign-in) | public API (sign-in) | not verified | none | direct |
+| D9 | internal | none | none | none | none | not verified | none | direct |
+| D10 | internal | none | none | none | none | not verified | none | direct |
+| D11 | internal | screen, public API | screen, public API | screen in scope | screen in scope | not verified | read in scope | direct |
+| D12 | internal | none | none | none | none | not verified | none | direct |
+| D13 | internal | none | none | screen | screen | not verified | none | direct |
+| D14 | internal | not verified | not verified | screen | screen | audit read | none | direct |
+| D15 | internal | none | none | none | none | not verified | none | direct |
+| D16 | internal | none | none | none | last `4` characters on screen | not verified | none | direct (ciphertext) |
+| D17 | none | none | none | none | none | none | none | direct |
+| D18 | none | none | none | none | none | none | none | direct |
+
+The `screen` for blocked addresses is the workspace and agent lists in [Allowed addresses](/agents/network-access). An operator who also holds `PLATFORM_SECRET_KEY` can decrypt the ciphertext.
+
+## Things to fix [#gaps]
+
+- **The engine transcript stays in the bucket unredacted.** When an agent reads a secret file, even one covered by `.gitignore`, its content stays in the transcript (D9).
+- **Text a person sent stays as is.** A credential pasted into input shows unchanged on screen and in the public API (D1).
+- **Untracked files that are not ignored go into checkpoints.** A file with a key that is not on the ignore list stays in the bucket (D10).
+- **Permission and access records have no deletion path.** D4 through D8 pile up indefinitely.
+
+## Stop test results [#stop-test]
+
+No results yet. After session stop and workspace emergency stop are tested on a real install, they are written here.

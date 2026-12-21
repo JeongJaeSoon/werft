@@ -259,5 +259,14 @@
     "audience": "보안 사고 대응 운영자",
     "outcome": "의심 세션을 끊고 기록을 모은 뒤 닫고 새 세션으로 옮긴다",
     "codeBlocks": "some"
+  },
+  {
+    "id": "P42",
+    "path": "data-locations",
+    "title": "무엇이 어디에 남는가",
+    "type": "설명",
+    "audience": "Werft를 운영하고 데이터 보존과 열람 범위를 책임지는 운영자",
+    "outcome": "남는 것마다 저장 위치, 가림, 삭제 시점, 읽을 수 있는 역할을 말할 수 있다",
+    "codeBlocks": "none"
   }
 ]

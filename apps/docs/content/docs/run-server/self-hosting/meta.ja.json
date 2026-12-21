@@ -23,6 +23,7 @@
     "diagnose-database",
     "observability",
     "collect-metrics",
+    "data-locations",
     "recover",
     "incident-response",
     "docker-host-maintenance",
