@@ -81,15 +81,16 @@ Werft 서버는 API(웹 콘솔 포함), scheduler, reconciler, egress proxy, Pos
 
 `litellm` 연결에서 모델 ID가 Claude인 Claude 세션은 `auto`로 돈다. 판정하는 분류기도 같은 연결로 부르는 Claude 모델이라, LiteLLM이 엔진의 검토 요청(beta)과 그 결과를 넘겨야 한다. `403`을 원인 코드 없이 돌려주는 gateway는 엔진이 검토 beta를 거절당한 것으로 읽어, 그 프로세스는 서버 판정을 더 요청하지 않는다.
 
-1. 그 모델의 `auto` 세션에서 작업 공간에 `mkdir` 같은 셸 명령을 시킨다.
-2. 권한 요청 없이 실행되면 판정이 나온 것이다. 권한 요청의 `classifier.verdict`가 `unavailable`이면 판정이 나오지 않은 것이다.
-3. LiteLLM 요청 로그에서 검토 요청과 결과가 그대로 지나가는지 본다.
+LiteLLM이 넘겨야 하는 것은 요청의 `anthropic-beta` 헤더와 `safeguards` 본문, 응답의 `safeguard_results`다. egress proxy는 이 셋을 지우거나 고치지 않는다(코드로 확인). 사내 LiteLLM이 넘기는지는 **확인 못 함**이다. 모델 키가 있어야 시험할 수 있어 호출하지 않았다.
 
-판정이 나오지 않으면 `auto`에서 분류기가 맡는 호출이 사람의 권한 요청으로 간다. 답할 사람이 없는 실행은 거기서 멈추고, 그 요청을 기다리는 세션은 일시 정지되지 않는다.
+1. LiteLLM 키를 가진 사람이 Claude Code `2.1.345` 이상을 사내 LiteLLM에 붙여 `claude --permission-mode auto`로 띄운다.
+2. 셸 명령 하나를 시키고, 응답 뒤 `/status`의 `Auto mode server`가 `Enabled`인지 본다.
 
-실제 결과는 **확인 못 함**이다. 사내 LiteLLM을 붙인 설치에서 돌려야 알 수 있다.
+Werft의 엔진은 비필수 트래픽을 끄고 돌기 때문에, 판정이 빠졌을 때 엔진 자체 분류기로 대신하는 길이 없을 수 있다. 그러면 `auto`에서 분류기가 맡는 호출이 사람의 권한 요청(`classifier.verdict`가 `unavailable`)이 되거나 판정 없이 거절된다. 답할 사람이 없는 실행은 거기서 멈춘다.
 
-Codex 세션은 `default` 모드라 분류기가 없고, 규칙이 정하지 않은 호출은 사람이 답한다.
+- **엔진 버전 기한**: Werft가 고정한 엔진은 Claude Code `2.1.334`다. `2027-02-16` `18:00` UTC 뒤에는 `2.1.345` 이상이 필요하다.
+
+Werft에는 Codex 런타임이 없어 Codex 세션은 점검 대상이 아니다.
 
 남는 데이터와 읽을 수 있는 사람은 [무엇이 어디에 남는가](/run-server/self-hosting/data-locations)를 본다.
 

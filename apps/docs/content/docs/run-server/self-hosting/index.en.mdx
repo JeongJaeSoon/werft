@@ -81,15 +81,16 @@ The `openai_decisions` connection of the achievement judge Luna is not shown on 
 
 A Claude session on a `litellm` connection with a Claude model ID runs in `auto`. The classifier that judges is also a Claude model called over the same connection, so LiteLLM has to pass the engine's review request (beta) and its result. When a gateway returns `403` with no cause code, the engine reads it as a refusal of the review beta, and that process stops asking for server verdicts.
 
-1. In an `auto` session on that model, ask for a shell command such as `mkdir` in the workspace.
-2. If it runs without a permission request, a verdict came. If the permission request has `classifier.verdict` `unavailable`, no verdict came.
-3. In the LiteLLM request log, check that the review request and result pass through unchanged.
+LiteLLM has to pass the `anthropic-beta` header and `safeguards` body of the request and the `safeguard_results` of the response. The egress proxy does not remove or change these three (checked in the code). Whether the in-house LiteLLM passes them is **not verified**: testing needs a model key, so no call was made.
 
-When no verdict comes, the calls the classifier handles in `auto` go to a person as permission requests. A run with nobody to answer stops there, and a session waiting for that request is not paused.
+1. A person who holds a LiteLLM key connects Claude Code `2.1.345` or later to the in-house LiteLLM and starts `claude --permission-mode auto`.
+2. Ask for one shell command, and after the response check that `Auto mode server` in `/status` is `Enabled`.
 
-The actual result is **not verified**. It needs a run on an install connected to the in-house LiteLLM.
+The Werft engine runs with nonessential traffic turned off, so when a verdict is missing there may be no fallback to the engine's own classifier. Then the calls the classifier handles in `auto` become permission requests to a person (`classifier.verdict` `unavailable`) or are denied with no verdict. A run with nobody to answer stops there.
 
-A Codex session runs in `default` mode, has no classifier, and a person answers the calls the rules do not settle.
+- **Engine version deadline**: the engine Werft pins is Claude Code `2.1.334`. After `2027-02-16` `18:00` UTC, `2.1.345` or later is required.
+
+Werft has no Codex runtime, so there is no Codex session to check.
 
 For the data that remains and who can read it, see [What is kept where](/run-server/self-hosting/data-locations).
 
