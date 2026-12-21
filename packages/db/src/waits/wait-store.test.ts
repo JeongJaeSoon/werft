@@ -911,18 +911,19 @@ describe("agent waits", () => {
       );
     });
 
-    test("deleting the session or the arming turn takes its waits", async () => {
-      await armed();
+    // A session has many other rows that hold it, so its delete is read from
+    // the key: the wait goes with it, as the cleanup's "keep" relies on.
+    test("a session's delete takes its waits", async () => {
+      const { rows } = await client.query<{ confdeltype: string }>(`
+        SELECT confdeltype FROM pg_constraint
+        WHERE conname = 'agent_waits_session_id_sessions_id_fk'`);
+      expect(rows).toEqual([{ confdeltype: "c" }]);
+    });
+
+    test("deleting the arming turn takes its waits", async () => {
       await armed({
         place: { topicId: world.topicId, armedTurnId: world.armedTurnId },
       });
-      await db
-        .delete(schema.queueMessages)
-        .where(eq(schema.queueMessages.sessionId, world.sessionId));
-      await db
-        .delete(schema.sessions)
-        .where(eq(schema.sessions.id, world.sessionId));
-      expect(await countRows()).toBe(1);
       await db
         .delete(schema.conversationTurns)
         .where(eq(schema.conversationTurns.id, world.armedTurnId));
