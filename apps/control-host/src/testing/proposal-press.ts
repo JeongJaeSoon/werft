@@ -222,6 +222,7 @@ export async function proposalPressStage(db: Database) {
     installationId,
     appId,
     proposalId,
+    conversationId: conversation.id,
     topicId: topic.id as ConversationTopicId,
     cardTs,
     member,
@@ -251,6 +252,8 @@ export function wiredProposalPresses(
   /** Slack's answer to an ephemeral line while set, as to a non-member. */
   let ephemeralRefusal: Error | null = null;
   const asked: AuthorizationRequest[] = [];
+  /** The requests of `asked` whose decision was not to be recorded. */
+  const unrecorded: AuthorizationRequest[] = [];
   /** The thread's posts as Slack gives them now. */
   const thread: { ts: string; user?: string; text: string }[] = [];
   /** What the next session to be created is refused with, once. */
@@ -344,8 +347,12 @@ export function wiredProposalPresses(
       }),
     } as unknown as SlackInteractionsStageDeps["botApi"],
     authorization: {
-      authorize: async (request: AuthorizationRequest) => {
+      authorize: async (
+        request: AuthorizationRequest,
+        options?: { record?: unknown },
+      ) => {
         asked.push(request);
+        if (options?.record === false) unrecorded.push(request);
         return decide(request);
       },
       refuse: async () => {
@@ -471,18 +478,25 @@ export function wiredProposalPresses(
   });
   /**
    * `userId`'s press of [Start] in the console, signed in to `workspaceId`,
-   * the stage's by default.
+   * the stage's by default; `principal` `api_key` presses with a key they made.
    */
   const web = (
     userId: string,
     proposalId: string = stage.proposalId,
     workspaceId: string = stage.workspaceId,
+    principal: "user" | "api_key" = "user",
   ) =>
     consoleStart.startTaskProposal(
       {
         ownerId: workspaceId,
         actor: { userId, workspaceId },
-        subject: { actor_user_id: userId },
+        subject: {
+          actor_user_id: userId,
+          principal: {
+            kind: principal,
+            id: principal === "user" ? userId : randomUUID(),
+          },
+        },
         requestId: randomUUID(),
       } as unknown as Caller,
       stage.agentId,
@@ -497,6 +511,7 @@ export function wiredProposalPresses(
     created,
     ephemerals,
     asked,
+    unrecorded,
     thread,
     /** The warnings logged, in order. */
     warnings: () => sink.records.filter((record) => record.level === "warn"),

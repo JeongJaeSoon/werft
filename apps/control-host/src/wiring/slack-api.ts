@@ -12,6 +12,7 @@ import {
   createPostgresSlackOutboxStore,
   createPostgresSlackPeopleKindStore,
   createPostgresSlackSourceMarkStore,
+  createPostgresTaskProposalStore,
   type Database,
 } from "@werft-ai/db";
 import {
@@ -24,6 +25,7 @@ import {
   type ChannelMemberStore,
   type ConversationThreadReader,
   createSurfaceBindingService,
+  createTaskProposalListService,
   messageOf,
   type RoutineThreadFinder,
   type SecretStore,
@@ -572,9 +574,13 @@ export function wireSlackPresses(
     links: createPostgresLinkedAccountStore(deps.db),
     agentStore: createPostgresAgentStore(deps.db),
   });
+  const proposalList = createTaskProposalListService({
+    authorization: deps.authorization,
+    proposals: createPostgresTaskProposalStore(deps.db),
+  });
   return {
     interactions: wireSlackInteractions(stage),
     proposalStartRoutes: (router: ApiRouter) =>
-      registerTaskProposalStartRoutes(router, proposalStart),
+      registerTaskProposalStartRoutes(router, proposalStart, proposalList),
   };
 }
