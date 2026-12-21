@@ -125,6 +125,11 @@ describe("reconciler run", () => {
         waiting: 6,
         failed: 7,
       }),
+      purgeSlackUninstalls: async () => ({
+        finished: 0,
+        waiting: 0,
+        failed: 0,
+      }),
       reconcileOwnership: async (options) => {
         expect(options).toEqual({ dryRun: false, limit: 100 });
         return { flagged: ["agent-a"], cleared: ["agent-b", "agent-c"] };
@@ -430,6 +435,9 @@ describe("reconciler run", () => {
       applySessionCleanup: async () => {
         throw new Error("a dry run tells, deletes or closes no session");
       },
+      purgeSlackUninstalls: async () => {
+        throw new Error("a dry run deletes no Slack record");
+      },
       reconcileOwnership: async ({ dryRun }) => {
         seen.push(dryRun);
         return { flagged: [], cleared: [] };
@@ -542,6 +550,11 @@ describe("reconciler run", () => {
         syncHandOffClosing: async () => ({ filled: 0, cleared: 0 }),
         applyTaskTimeRules: async () => ({ dormant: 0, closed: 0, held: 0 }),
         applySessionCleanup: async () => null,
+        purgeSlackUninstalls: async () => ({
+          finished: 0,
+          waiting: 0,
+          failed: 0,
+        }),
         reconcileOwnership: async () => ({ flagged: [], cleared: [] }),
         projectToolCalls: async () => ({
           eventsRead: 10,
@@ -625,6 +638,11 @@ describe("reconciler run", () => {
       applyTaskTimeRules: async () => ({ dormant: 0, closed: 0, held: 0 }),
       // Not its hour, or off with nothing to see to: no line is logged.
       applySessionCleanup: async () => null,
+      purgeSlackUninstalls: async () => ({
+        finished: 0,
+        waiting: 0,
+        failed: 0,
+      }),
       reconcileOwnership: async () => ({ flagged: [], cleared: [] }),
       projectToolCalls: async () => ({
         eventsRead: 0,
