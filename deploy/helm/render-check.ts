@@ -5737,7 +5737,9 @@ async function checkIsolationCheck(): Promise<string[]> {
   for (const server of imdsServers) server.stop(true);
   // These two requests and no other, such as one for a role's credentials.
   const requests = JSON.stringify([...asked].sort());
-  if (requests !== '["GET /latest/meta-data/ null","PUT /latest/api/token 1"]') {
+  if (
+    requests !== '["GET /latest/meta-data/ null","PUT /latest/api/token 1"]'
+  ) {
     fail(`it asked IMDS ${requests}`);
   }
   if (runs.some((run) => run.out.includes(credential))) {
