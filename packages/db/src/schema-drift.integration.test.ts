@@ -166,7 +166,7 @@ const MIGRATIONS_ONLY = [
   // 0300: a live admin lost outdates every setup link issued before.
   "function setup_link_epoch_bump() trigger language plpgsql volatility=v parallel=u body md5 386ede13af30baad69f5769e44fcff23",
   "function slack_outbox_empty_sent_body() trigger language plpgsql volatility=v parallel=u body md5 215de554190e5ba806697abe7a20f3a6",
-  "function slack_thread_status_of_row()trigger language plpgsql volatility=v parallel=u body md5 82b785c73c74e41ac9d4ca426506e7d3",
+  "function slack_thread_status_of_row() trigger language plpgsql volatility=v parallel=u body md5 82b785c73c74e41ac9d4ca426506e7d3",
   "function slack_thread_status_of_session() trigger language plpgsql volatility=v parallel=u body md5 2dfe6ae6f5da387e822bf624ebaeb999",
   "function slack_thread_status_touch(session uuid) void language sql volatility=v parallel=u body md5 c4d8bde1fd53798d7cd4a18e5187512f",
   // 0107: retained input is charged to storage_usage; storage_charge_at_commit
