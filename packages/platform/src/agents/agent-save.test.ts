@@ -7,6 +7,7 @@ import {
   REPOSITORY_INSTRUCTIONS_MAX_BYTES,
   REPOSITORY_INSTRUCTIONS_WARN_LENGTH,
 } from "@werft-ai/contracts";
+import { fakeSecrets } from "@werft-ai/testkit/secret-shapes";
 import {
   callerFor,
   createAuthorizationPolicy,
@@ -641,8 +642,30 @@ describe("a card's agents_md", () => {
   test("plain text is stored as sent and released", async () => {
     const text = "너는 재무 분석가다. 수치에는 출처를 단다.";
     const { calls, result } = save({}, { card: withAgentsMd(text) });
-    await result;
+    const saved = await result;
     expect(written(calls)).toBe(text);
     expect(calls.insert).toHaveLength(1);
+    expect(saved.agents_md_secret_lines).toBeUndefined();
+  });
+
+  test("secret-looking lines are stored and answered by their numbers only, never their text", async () => {
+    const [fake] = fakeSecrets();
+    const text = `# 역할\n키는 ${fake?.value} 이다.\n표로 답한다.`;
+    const { calls, result } = save({}, { card: withAgentsMd(text) });
+    const saved = await result;
+    expect(written(calls)).toBe(text);
+    expect(calls.insert).toHaveLength(1);
+    expect(saved.warnings).toEqual(["agents_md_secret_lines"]);
+    expect(saved.agents_md_secret_lines).toEqual([2]);
+    expect(JSON.stringify(saved)).not.toContain(String(fake?.value));
+  });
+
+  test("past 20 secret-looking lines only the first 20 numbers are answered", async () => {
+    const [fake] = fakeSecrets();
+    const lines = Array.from({ length: 21 }, () => `use ${fake?.value}`);
+    const { result } = save({}, { card: withAgentsMd(lines.join("\n")) });
+    expect((await result).agents_md_secret_lines).toEqual(
+      Array.from({ length: 20 }, (_, index) => index + 1),
+    );
   });
 });
