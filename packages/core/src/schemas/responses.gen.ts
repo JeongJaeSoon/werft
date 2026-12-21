@@ -484,6 +484,7 @@ export const responseSchemas = {
   "POST /v1/workspace/mcp-servers/{id}/tools/refresh": workspaceMcpServerSchema,
   "PUT /v1/workspace/mcp-servers/{id}/tools": putWorkspaceMcpToolsResponseSchema,
   "PUT /v1/workspace/mcp-servers/{id}/default-install": putWorkspaceMcpDefaultInstallResponseSchema,
+  "PUT /v1/workspace/mcp-servers/{id}/connection-layers": putWorkspaceMcpAcceptedAuthKindsResponseSchema,
   "PUT /v1/workspace/mcp-servers/{id}/accepted-auth-kinds": putWorkspaceMcpAcceptedAuthKindsResponseSchema,
   "GET /v1/workspace/skills": skillListSchema,
   "POST /v1/workspace/skills": registerSkillResponseSchema,

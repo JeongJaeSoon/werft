@@ -82,6 +82,9 @@
  *     gateway's envelope) for heartbeat, pending_control, finalize, and the
  *     other routes. A fake worker makes no model or tool calls, so "other"
  *     is the claim, next-input and release.
+ *   - api_503_by_route: every 503 a worker call got, per route (method and
+ *     path) with the count per response code; humans.received_503_by_route
+ *     is the same for a person's requests, retried attempts included.
  *   - db.pool_waits.api_checkout_ms_by_grade: the api pool's waits by the
  *     grade of the request they served (worker-metrics.ts requestGrade);
  *     `none` is a checkout outside any request.
@@ -169,6 +172,9 @@ import { startEgressProxy } from "../../apps/egress-proxy/src/proxy.ts";
 import { Link, SlowDownload } from "./link.ts";
 import { scaleClusterRefusal } from "./scale-cluster.ts";
 import {
+  api503ByRoute,
+  api503Key,
+  api503Totals,
   beatWhileLeased,
   countLockWaits,
   dist,
@@ -524,7 +530,12 @@ class FakeWorker {
       );
       record(path, performance.now() - t);
       bump(`${path} ${reply.status}`);
-      if (reply.status === 503) counters.proxy_503 += 1;
+      if (reply.status === 503) {
+        counters.proxy_503 += 1;
+        bump(
+          `api503 ${api503Key("POST", `/internal/worker${path}`, reply.body)}`,
+        );
+      }
       if (isProxyRefusal(reply)) bump(`proxy503 ${path}`);
       // A proxy refusal says why in a line of plain text; an API error is
       // its error envelope. Both name a cause, never a credential.
@@ -1806,6 +1817,7 @@ try {
     launch_delay_ms: dist(launchDelays),
     route_ms: finalLatencies,
     statuses: Object.fromEntries(finalStatuses),
+    api_503_by_route: api503Totals(finalStatuses),
     humans: HUMAN_PER_SEC > 0 ? humans.summary() : noData,
     harness: {
       worker_processes: children.length,
@@ -1889,6 +1901,8 @@ try {
       human_503_received:
         humans.counts.read.received_503 + humans.counts.send.received_503,
       human_503_left: humans.counts.read.left_503 + humans.counts.send.left_503,
+      api_503_by_route: result.api_503_by_route,
+      human_503_by_route: api503ByRoute(humans.received503),
     }),
   );
 } finally {
