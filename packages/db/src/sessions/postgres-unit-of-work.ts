@@ -196,6 +196,7 @@ import { insertAcceptance, principalReceipt } from "./receipt-writes.ts";
 import { startFreshAvailable } from "./recovery-control.ts";
 import { releaseStanding } from "./release-follow.ts";
 import { startupFailedAttention } from "./restore-failures.ts";
+import { resultParts } from "./result-parts.ts";
 import {
   lockedNotRunnable,
   workspaceStopRefusesInput,
@@ -1305,22 +1306,6 @@ const turnSourceDeletedAt = (sources: ReaderSources) =>
   sql<Date | null>`${sources.directSourceDeletedAt(sql`${turns.sources}`, turnWorkspace)}`.mapWith(
     (value: string | Date | null) => (value === null ? null : new Date(value)),
   );
-
-// result_json holds the SDK result message: its `result` and `usage` when
-// present, otherwise the whole document is the result.
-function resultParts(resultJson: unknown): {
-  result: unknown;
-  usage: unknown;
-} {
-  if (resultJson && typeof resultJson === "object") {
-    const record = resultJson as Record<string, unknown>;
-    return {
-      result: "result" in record ? record.result : resultJson,
-      usage: record.usage ?? null,
-    };
-  }
-  return { result: resultJson ?? null, usage: null };
-}
 
 /** A title cut or made from a deleted first message reads as none. */
 function withheldTitle(

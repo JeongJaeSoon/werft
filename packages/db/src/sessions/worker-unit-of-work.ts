@@ -259,6 +259,7 @@ import {
 } from "./restore-failures.ts";
 import { completeResume, failResume } from "./resume-control.ts";
 import { noteRetiredCatalogMcp } from "./retired-catalog-mcp-note.ts";
+import { sameEvent } from "./same-event.ts";
 import { wakeScheduler } from "./scheduler-wake.ts";
 import {
   notBefore,
@@ -428,30 +429,6 @@ async function outsideTurnTarget(
     };
   }
   return { outcome: "ok", turnRowId: turn.id };
-}
-
-// Two submissions of one source_sequence are the same event only if every
-// stored field matches: a reused sequence that moved to another turn or
-// another time is a different event wearing the same number. The time stored
-// is the one sent raised to `floor`, the stream's clock when it was written.
-function sameEvent(
-  stored: {
-    type: string;
-    payload: unknown;
-    turnId: number | null;
-    occurredAt: Date | null;
-  },
-  event: WorkerEvent,
-  turnRowId: number | null,
-  floor: Date | null = null,
-): boolean {
-  return (
-    stored.type === event.event &&
-    stored.turnId === turnRowId &&
-    stored.occurredAt?.getTime() ===
-      notBefore(new Date(event.occurred_at), floor).getTime() &&
-    payloadHash(stored.payload) === payloadHash(event.data)
-  );
 }
 
 // The worker drops its local buffer up to this number, so it must be the end

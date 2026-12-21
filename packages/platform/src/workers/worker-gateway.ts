@@ -67,7 +67,6 @@ import {
   IMAGE_GIT_AUTHOR,
   MAX_RESTORE_CONFIGS,
   type RuntimeKind,
-  repositoryInstructionsOn,
   sanitizeToolDecision,
   WORKSPACE_STOPPED_MESSAGE,
   WORKSPACE_STOPPED_REASON,
@@ -263,6 +262,10 @@ import {
 } from "./restorable-runtimes.ts";
 import { restorePlanOnWire } from "./restore-plan-wire.ts";
 import { sessionRuntimeConfig } from "./runtime-config-of-spec.ts";
+import {
+  withRestoreSettingsNamedFor,
+  withSettingsNamedFor,
+} from "./settings-naming.ts";
 import { type TurnSettingOptions, turnSettingsOf } from "./turn-settings.ts";
 import {
   type EgressAccessWriter,
@@ -450,36 +453,6 @@ export type MeteredCallEgressGrant = {
     max_request_bytes: number;
   };
 };
-
-// A worker that announced `repository_instructions` is handed the project
-// settings switch by that name; any other gets `claude_md`, the only one it
-// parses. The value is the same, so no fingerprint moves with the name.
-export function withSettingsNamedFor(
-  config: RuntimeConfig,
-  neutral: boolean,
-): RuntimeConfig {
-  const settings = config.project_settings;
-  if (!neutral || settings === undefined) return config;
-  return {
-    ...config,
-    project_settings: {
-      repository_instructions: repositoryInstructionsOn(settings),
-    },
-  };
-}
-
-function withRestoreSettingsNamedFor(
-  restore: { restore_runtime_configs?: RuntimeConfig[] },
-  neutral: boolean,
-): { restore_runtime_configs?: RuntimeConfig[] } {
-  return restore.restore_runtime_configs === undefined
-    ? restore
-    : {
-        restore_runtime_configs: restore.restore_runtime_configs.map((config) =>
-          withSettingsNamedFor(config, neutral),
-        ),
-      };
-}
 
 /**
  * The checkpoint service answers a bad checkpoint with a verdict and throws
