@@ -1112,7 +1112,17 @@ describe("my teams in the account menu", () => {
       // Five in the workspace, two of them not mine.
       "GET /v1/teams": () =>
         json(200, {
-          items: [...teams, ...myTeams("회계 팀", "보안 팀")],
+          items: [...teams, ...myTeams("회계 팀", "보안 팀")].map(
+            ({ id, name }) => ({
+              id,
+              name,
+              workspace_id: crypto.randomUUID(),
+              member_count: 1,
+              created_by: crypto.randomUUID(),
+              created_at: "2026-12-01T00:00:00.000Z",
+              revision: 1,
+            }),
+          ),
           next_cursor: null,
         }),
     });

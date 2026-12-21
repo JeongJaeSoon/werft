@@ -88,7 +88,9 @@ describe("the team page's head", () => {
       screen.getByText("팀을 만들거나 사람을 넣고 빼는 일은 관리자가 합니다."),
     ).toBeDefined();
     expect(screen.queryByRole("link", { name: "관리에서 바꾸기" })).toBeNull();
-    expect(screen.queryByRole("link", { name: "관리 › 구성원·팀" })).toBeNull();
+    expect(
+      screen.queryByRole("link", { name: "관리 > 구성원 > 팀" }),
+    ).toBeNull();
   });
 
   test("whoever manages teams gets an outlined button and a note that both lead to the admin side", async () => {
@@ -96,10 +98,10 @@ describe("the team page's head", () => {
     const link = await screen.findByRole("link", { name: "관리에서 바꾸기" });
     expect(link.getAttribute("href")).toBe("/members/teams");
     expect(link.className).toContain("border-border");
-    const place = screen.getByRole("link", { name: "관리 › 구성원·팀" });
+    const place = screen.getByRole("link", { name: "관리 > 구성원 > 팀" });
     expect(place.getAttribute("href")).toBe("/members/teams");
     expect(place.parentElement?.textContent).toBe(
-      "팀원 이메일과 팀의 이번 달 사용액은 관리 › 구성원·팀에서 봅니다.",
+      "팀원 이메일과 팀의 이번 달 사용액은 관리 > 구성원 > 팀에서 봅니다.",
     );
   });
 
