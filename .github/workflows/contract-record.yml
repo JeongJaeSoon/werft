@@ -21,6 +21,9 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: Record
         env:
           SERVICE: ${{ inputs.service }}
@@ -48,10 +51,7 @@ jobs:
           mkdir -p contract-record
           # blank <name>: JSON on stdin, written without its values.
           blank() {
-            jq 'def hide: if type == "string" then "redacted" elif type == "number" then 0 else . end;
-              walk(if type == "object"
-                then with_entries(if .key == "type" or .key == "kind" then . else .value |= hide end)
-                elif type == "array" then map(hide) else . end)' >"contract-record/$1.json"
+            jq -f .github/scripts/contract-blank.jq >"contract-record/$1.json"
           }
 
           case "$SERVICE" in

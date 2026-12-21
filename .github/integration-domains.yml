@@ -467,6 +467,7 @@ domains:
       - tests/shell-early-close.
       - tests/ci-concurrency.
       - tests/ci-dispatch-coverage.
+      - tests/contract-record.
       - tests/ci-images.
       - tests/ci-services.
       - tests/ci-plan.

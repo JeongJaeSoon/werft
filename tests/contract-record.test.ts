@@ -1,0 +1,63 @@
+import { describe, expect, test } from "bun:test";
+import { spawnSync } from "node:child_process";
+import { randomBytes, randomInt } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+
+const root = join(import.meta.dir, "..");
+const filter = ".github/scripts/contract-blank.jq";
+
+function blank(response: unknown): unknown {
+  const { status, stdout, stderr } = spawnSync("jq", ["-f", filter], {
+    cwd: root,
+    input: JSON.stringify(response),
+    encoding: "utf8",
+  });
+  expect(stderr).toBe("");
+  expect(status).toBe(0);
+  return JSON.parse(stdout);
+}
+
+const secret = () => `ghs_${randomBytes(18).toString("hex")}`;
+const number = () => randomInt(1, 1_000_000);
+
+describe("what contract-record.yml uploads", () => {
+  test("keeps no string or number but the type and kind names", () => {
+    const response = {
+      type: "message",
+      kind: "Status",
+      id: secret(),
+      count: number(),
+      ok: true,
+      none: null,
+      nested: {
+        token: secret(),
+        list: [secret(), number(), [secret()], { type: "text", id: secret() }],
+      },
+    };
+
+    expect(blank(response)).toEqual({
+      type: "message",
+      kind: "Status",
+      id: "redacted",
+      count: 0,
+      ok: true,
+      none: null,
+      nested: {
+        token: "redacted",
+        list: ["redacted", 0, ["redacted"], { type: "text", id: "redacted" }],
+      },
+    });
+  });
+
+  test("blanks a response that is one bare string or number", () => {
+    expect(blank(secret())).toBe("redacted");
+    expect(blank(number())).toBe(0);
+  });
+
+  test("is what the workflow runs", () => {
+    expect(
+      readFileSync(join(root, ".github/workflows/contract-record.yml"), "utf8"),
+    ).toContain(`jq -f ${filter} >"contract-record/$1.json"`);
+  });
+});
