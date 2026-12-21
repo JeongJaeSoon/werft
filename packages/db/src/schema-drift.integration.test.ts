@@ -90,10 +90,10 @@ const MIGRATIONS_ONLY = [
   // it; the start waits for a table's writes under way, and only the backlog
   // moves on over the rows from before. All by the owner's right, and PUBLIC
   // may not run them.
-  "function audit_export_backlog(p_table_name text, p_max_rows integer) TABLE(marked integer, done boolean) language plpgsql volatility=v parallel=u security definer set search_path=pg_catalog, pg_temp body md5 866afda834f1ac68f310461d9c2426a4",
+  "function audit_export_backlog(p_table_name text, p_max_rows integer) TABLE(marked integer, done boolean) language plpgsql volatility=v parallel=u security definer set search_path=pg_catalog, pg_temp body md5 1ad9f03a9db34057a542406a99f192d9",
   "function audit_export_confirm(p_object_key text, p_version_id text, p_sha256 text, p_table_name text, p_workspace_id uuid, p_first_at timestamp with time zone, p_last_at timestamp with time zone, p_rows jsonb) integer language sql volatility=v parallel=u security definer set search_path=pg_catalog, pg_temp body md5 d96528bcf92a65e9f20d69b056f29cd7",
   "function audit_export_mark() trigger language plpgsql volatility=v parallel=u security definer set search_path=pg_catalog, pg_temp body md5 5f40c8bad3425fdc7bc9a616e24dfb43",
-  "function audit_export_start(p_table_name text) void language plpgsql volatility=v parallel=u security definer set search_path=pg_catalog, pg_temp,lock_timeout=200ms body md5 33bd2a8b999dc78b87bbc32eedf1c403",
+  "function audit_export_start(p_table_name text) void language plpgsql volatility=v parallel=u security definer set search_path=pg_catalog, pg_temp,lock_timeout=200ms body md5 55d796adac2c7daa465043eafd19a90a",
   // 0602: a count that goes up marks its decision row for the audit export
   // again, by the owner's right; PUBLIC may not run it.
   "function authz_decision_repeats_audit_export_mark() trigger language plpgsql volatility=v parallel=u security definer set search_path=pg_catalog, pg_temp body md5 2f7f538cfd43f576a1b28f2c59af0eba",
@@ -130,8 +130,8 @@ const MIGRATIONS_ONLY = [
   // 0410: the two procfs files that list the database server's addresses,
   // read by the owner's right for a caller that has none; PUBLIC may not run it.
   "function installation_database_network_files() TABLE(fib_trie text, if_inet6 text) language sql volatility=v parallel=u security definer set search_path=pg_catalog, pg_temp body md5 6d8068ac8b3e6260a227f164172d6ca0",
-  // 0624: a launch plan changes only worker_launch_id and superseded_at, each once.
-  "function launch_plans_fill_once() trigger language plpgsql volatility=v parallel=u body md5 e9d243252d033a9ed63bbe485ec2b895",
+  // 0624, 0670: a launch plan changes only its fill-once columns, each once.
+  "function launch_plans_fill_once() trigger language plpgsql volatility=v parallel=u body md5 12100168869ab4876730696c2bd82732",
   // Any other agent's managing team keeps an active member; checked at commit.
   "function managing_team_keep_one() trigger language plpgsql volatility=v parallel=u body md5 4d44bc5c5492f9fcd46098fc3767f30e",
   // An account just made an admin is held until that commits.
@@ -243,6 +243,7 @@ const MIGRATIONS_ONLY = [
   "trigger CREATE TRIGGER credential_bindings_exclusive_target BEFORE INSERT OR UPDATE ON public.credential_bindings FOR EACH ROW EXECUTE FUNCTION credential_bindings_exclusive_target() enabled=O",
   "trigger CREATE TRIGGER egress_accesses_audit_export_mark AFTER INSERT OR DELETE OR UPDATE ON public.egress_accesses FOR EACH ROW EXECUTE FUNCTION audit_export_mark() enabled=O",
   "trigger CREATE TRIGGER egress_denials_audit_export_mark AFTER INSERT OR DELETE OR UPDATE ON public.egress_denials FOR EACH ROW EXECUTE FUNCTION audit_export_mark() enabled=O",
+  "trigger CREATE TRIGGER launch_plans_audit_export_mark AFTER INSERT OR DELETE OR UPDATE ON public.launch_plans FOR EACH ROW EXECUTE FUNCTION audit_export_mark() enabled=O",
   "trigger CREATE TRIGGER launch_plans_fill_once BEFORE UPDATE ON public.launch_plans FOR EACH ROW EXECUTE FUNCTION launch_plans_fill_once() enabled=O",
   "trigger CREATE TRIGGER memberships_hold_new_admin AFTER INSERT OR UPDATE OF role, disabled_at, user_id, workspace_id ON public.memberships FOR EACH ROW WHEN (((new.role = 'admin'::text) AND (new.disabled_at IS NULL))) EXECUTE FUNCTION memberships_hold_new_admin() enabled=O",
   "trigger CREATE TRIGGER memory_revisions_immutable BEFORE DELETE OR UPDATE ON public.memory_revisions FOR EACH ROW EXECUTE FUNCTION memory_revisions_immutable() enabled=O",
