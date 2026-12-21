@@ -924,8 +924,7 @@ export async function startEgressProxy(
         allowedLine(request, state.remote, address, decision.scope, mark);
         // Only what the workspace's own addresses open, and only for a
         // request that says whose it is.
-        const whose =
-          inspect?.token ?? reportTokenOf(request.proxyAuthorization());
+        const whose = reportTokenOf(request.proxyAuthorization());
         if (whose !== undefined && (inspect ?? opened) !== null) {
           state.access =
             options.access?.open({
