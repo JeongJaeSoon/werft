@@ -65,9 +65,12 @@ describe("agentSearch", () => {
 describe("movedTab", () => {
   test("each old tab names the tab and section that took it in, and nothing else is moved", () => {
     expect(
-      ["card", "release", "access", "admins"].map((tab) => movedTab(tab)),
+      ["card", "instructions", "release", "access", "admins"].map((tab) =>
+        movedTab(tab),
+      ),
     ).toEqual([
       { tab: "settings", section: "set-basic" },
+      { tab: "settings", section: "set-instr" },
       { tab: "settings", section: "set-release" },
       { tab: "settings", section: "set-mcp" },
       { tab: "permissions", section: "acc-people" },
