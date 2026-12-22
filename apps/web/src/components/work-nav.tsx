@@ -250,7 +250,7 @@ export function useInboxCount() {
   }).data;
   const setups = useInboxSetups().length;
   // The list shows no line until the requests are read, so neither does the badge.
-  if (requests === undefined) return { count: 0, more: false };
+  if (requests === undefined) return undefined;
   return { count: requests.count + setups, more: requests.more };
 }
 
@@ -321,9 +321,10 @@ export function WorkNavList({
       <NewConversation agents={agents} onStarted={onNavigate} />
       <AppNavItem
         icon={<Inbox aria-hidden="true" />}
-        {...(inbox.count > 0
+        {...(inbox
           ? {
-              count: inbox.more ? `${inbox.count}+` : inbox.count,
+              // Text, so 0 keeps its badge too.
+              count: inbox.more ? `${inbox.count}+` : `${inbox.count}`,
               countLabel: t(
                 inbox.more ? "shell.inboxWaitingMore" : "shell.inboxWaiting",
                 {

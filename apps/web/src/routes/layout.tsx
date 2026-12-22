@@ -498,7 +498,7 @@ function ShellPhoneTabs({ pathname }: { readonly pathname: string }) {
   return (
     <PhoneTabBar aria-label={t("shell.tabs")}>
       {PHONE_TABS.map((tab) => {
-        const count = tab.id === "inbox" && inbox.count > 0 ? inbox : undefined;
+        const count = tab.id === "inbox" ? inbox : undefined;
         return (
           <PhoneTab
             key={tab.id}

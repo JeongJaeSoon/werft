@@ -70,15 +70,12 @@ import {
   useI18n,
 } from "../i18n/i18n.tsx";
 import { menuTeams, TEAM_ROLE_LABEL } from "../routes/team-directory.tsx";
+import { personInitials } from "./agent-avatar.tsx";
 import { useEgressRequestAttention } from "./egress-request-marker.tsx";
 import { MAIN_CONTENT_ID } from "./main.tsx";
 import { MenuSearch } from "./menu-search.tsx";
 import { useSidebarFold } from "./sidebar-fold.ts";
-import {
-  type Attention,
-  attentionOf,
-  useSkillAttention,
-} from "./skill-pending-marker.tsx";
+import { type Attention, useSkillAttention } from "./skill-pending-marker.tsx";
 import { chooseTheme, THEMES, type Theme, useTheme } from "./theme.ts";
 import { isWorkPath, WorkNavList } from "./work-nav.tsx";
 
@@ -493,6 +490,7 @@ export function AppSidebar({
         {/* The workspace this console is signed in to. */}
         <AppNavHead
           className="max-md:hidden"
+          home={<Link to="/" onClick={onNavigate} />}
           mark={initial(workspace ?? appName)}
           name={workspace ? `${workspace} · ${appName}` : appName}
           collapseLabel={t("shell.collapse")}
@@ -544,12 +542,6 @@ export function AppSidebar({
             {side.items.map((item) =>
               item.to === "/sessions" ? (
                 <SessionsRow
-                  key={item.to}
-                  item={item}
-                  onNavigate={onNavigate}
-                />
-              ) : item.to === "/settings/workspace" ? (
-                <WorkspaceSettingsRow
                   key={item.to}
                   item={item}
                   onNavigate={onNavigate}
@@ -666,13 +658,6 @@ function CountedRow({
       title={`${t(props.item.label)} · ${label}`}
     />
   );
-}
-
-/** The settings row counts all that waits on the workspace's managers. */
-function WorkspaceSettingsRow(props: NavRowProps) {
-  const skills = useSkillAttention();
-  const egress = useEgressRequestAttention();
-  return <CountedRow {...props} attention={attentionOf([skills, egress])} />;
 }
 
 function SkillsRow(props: NavRowProps) {
@@ -1138,7 +1123,8 @@ function UserMenu({
         }}
         icon={
           <Avatar
-            initials={initial(
+            tone={2}
+            initials={personInitials(
               me?.user?.display_name ?? me?.workspace?.name ?? "",
             )}
           />

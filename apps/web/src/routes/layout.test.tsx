@@ -231,7 +231,33 @@ describe("app shell", () => {
     // A row of the list's shape, not a pill.
     expect(row.className.split(" ")).toContain("rounded-control");
     expect(row.className.split(" ")).not.toContain("rounded-full");
-    expect(row.textContent).toBe("OOwner · 어드민");
+    expect(row.textContent).toBe("OWOwner · 어드민");
+  });
+
+  test("the avatar shows the given name of a Korean name", async () => {
+    renderAt("/", {
+      "GET /v1/auth/me": () => {
+        const signedInAs = me(undefined, "admin");
+        return json(200, {
+          ...signedInAs,
+          user: { ...signedInAs.user, display_name: "정서윤" },
+        });
+      },
+    });
+    const region = await screen.findByRole("region", { name: "사용자 메뉴" });
+    expect(
+      region.querySelector('[data-slot="avatar"]')?.textContent,
+    ).toBe("서윤");
+  });
+
+  test("the workspace name links to the first screen", async () => {
+    renderAt("/agents", signedIn);
+    const head = await waitFor(() => {
+      const found = document.querySelector("[data-slot=app-nav-head] a");
+      if (!found) throw new Error("no link in the sidebar's head");
+      return found;
+    });
+    expect(head.getAttribute("href")).toBe("/");
   });
 
   test("a member keeps their own settings in the account menu", async () => {

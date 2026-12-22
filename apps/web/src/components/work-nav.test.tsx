@@ -372,6 +372,7 @@ describe("the work side's rows", () => {
   });
 
   for (const [items, more, shown, name] of [
+    [0, false, "0", "수신함 할 일 0개"],
     [2, false, "2", "수신함 할 일 2개"],
     [100, true, "100+", "수신함 할 일 100개 이상"],
   ] as const) {

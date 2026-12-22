@@ -476,36 +476,6 @@ describe("열린 주소 요청 수", () => {
     });
   }
 
-  test("관리 쪽 워크스페이스 설정 줄은 스킬과 주소 요청을 더한 수 하나를 센다", async () => {
-    renderAt("/agents", {
-      ...routes([OPEN]),
-      "GET /v1/workspace/skills": () =>
-        json(200, {
-          items: [
-            {
-              name: "release-notes",
-              source: "upload",
-              git: null,
-              pending_count: 2,
-              versions: [],
-              attachable_version_ids: [],
-              workspace_attachment: null,
-              default_install: false,
-            },
-          ],
-        }),
-    });
-    const nav = await screen.findByRole("navigation", { name: "주요 메뉴" });
-    const link = await within(nav).findByRole("link", {
-      name: "워크스페이스 설정 승인 대기 2개 열린 주소 요청 1개",
-    });
-    expect(
-      [...link.querySelectorAll("[data-slot=item-count]")].map(
-        (count) => count.textContent,
-      ),
-    ).toEqual(["3"]);
-  });
-
   test("[보안] 구성원은 요청 수를 묻지 않는다", async () => {
     const { api } = renderAt("/", {
       ...routes([OPEN], [], memberMe()),

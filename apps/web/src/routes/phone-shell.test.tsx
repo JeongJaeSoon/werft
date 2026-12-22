@@ -554,30 +554,36 @@ describe("the phone's tab line", () => {
     );
   });
 
-  for (const [what, reply] of [
-    ["nothing to answer", () => json(200, answerable(0))],
-    [
-      "a list that failed",
-      () => json(500, { error: { code: "INTERNAL", message: "down" } }),
-    ],
-  ] as const) {
-    test(`${what} draws no count`, async () => {
-      const { api } = renderAt("/dm", {
-        ...signedIn,
-        "GET /v1/pending-requests": reply,
-      });
-      const bar = await tabBar();
-      await waitFor(() =>
-        expect(
-          api.calls.some((call) => call.path === "/v1/pending-requests"),
-        ).toBe(true),
-      );
-      await new Promise((resolve) => setTimeout(resolve, 50));
-      const inbox = within(bar).getByRole("link", { name: /^수신함/ });
-      expect(inbox.textContent).toBe("수신함");
-      expect(inbox.querySelector('[data-slot="item-count"]')).toBeNull();
+  test("nothing to answer counts 0", async () => {
+    renderAt("/dm", {
+      ...signedIn,
+      "GET /v1/pending-requests": () => json(200, answerable(0)),
     });
-  }
+    const inbox = await within(await tabBar()).findByRole("link", {
+      name: "수신함 할 일 0개",
+    });
+    expect(inbox.querySelector('[data-slot="item-count"]')?.textContent).toBe(
+      "0",
+    );
+  });
+
+  test("a list that failed draws no count", async () => {
+    const { api } = renderAt("/dm", {
+      ...signedIn,
+      "GET /v1/pending-requests": () =>
+        json(500, { error: { code: "INTERNAL", message: "down" } }),
+    });
+    const bar = await tabBar();
+    await waitFor(() =>
+      expect(
+        api.calls.some((call) => call.path === "/v1/pending-requests"),
+      ).toBe(true),
+    );
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    const inbox = within(bar).getByRole("link", { name: /^수신함/ });
+    expect(inbox.textContent).toBe("수신함");
+    expect(inbox.querySelector('[data-slot="item-count"]')).toBeNull();
+  });
 
   test("requests the reader may not read draw no count, though setup waits", async () => {
     const { api } = renderAt("/dm", {

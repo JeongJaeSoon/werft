@@ -10,6 +10,7 @@ import {
 } from "@werft-ai/ui";
 import { LogOut, Users } from "lucide-react";
 import { useMe, useRole } from "../auth/guard.tsx";
+import { personInitials } from "../components/agent-avatar.tsx";
 import {
   type NavItem,
   PERSONAL_SETTINGS_GROUP,
@@ -142,7 +143,7 @@ function Person() {
   return (
     <PhoneMenuRow
       lead={
-        <Avatar initials={Array.from(name.trim())[0]?.toUpperCase() ?? ""} />
+        <Avatar tone={2} initials={personInitials(name)} />
       }
       title={name}
       description={me?.user?.email}
