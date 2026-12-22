@@ -47,6 +47,7 @@ const LINE: Partial<Record<SurfaceOutboxKind, boolean>> = {
   agent_admin_dm: false,
   channel_notice: false,
   channel_scope_notice: false,
+  listen_change: false,
   emergency_stop_notice: false,
   routine_notice: false,
   // A person's own words under their name.
@@ -371,6 +372,13 @@ describe("the AI line on outbox rows", () => {
               value: JSON.stringify({ p: proposalId }),
               text: expect.objectContaining({
                 text: SLACK_NOTICE_MESSAGES.en.proposalStart,
+              }),
+            }),
+            expect.objectContaining({
+              action_id: SLACK_INTERACTION_ACTIONS.listenMentionOnly,
+              value: JSON.stringify({ p: proposalId }),
+              text: expect.objectContaining({
+                text: SLACK_NOTICE_MESSAGES.en.listenMentionOnly,
               }),
             }),
           ],

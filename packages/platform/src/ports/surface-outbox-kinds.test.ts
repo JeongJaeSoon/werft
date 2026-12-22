@@ -33,6 +33,7 @@ test("the kind table sends a notice by Notifiable, a decision request by Approva
     "channel_introduction",
     "publish_notice",
     "channel_scope_notice",
+    "listen_change",
   ]);
 });
 
@@ -52,6 +53,7 @@ test("Werft's own lines look like notices; answers, cards, a person's words and 
     "routine_notice",
     "channel_scope_notice",
     "agent_admin_dm",
+    "listen_change",
   ]);
   // A single line of an answer kind is marked on its body.
   expect(
@@ -82,5 +84,6 @@ test("a person's words, a reaction and a routine's line carry no AI line; every 
     "reaction",
     "routine_notice",
     "agent_admin_dm",
+    "listen_change",
   ]);
 });
