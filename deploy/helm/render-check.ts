@@ -2263,6 +2263,11 @@ const MUST_FAIL: [string, string[], RegExp][] = [
     ],
     error,
   ]),
+  ...["0", "-1", "1.5"].map((value): [string, string[], RegExp] => [
+    `conversation runtime replicas ${value}`,
+    ["-f", ciDigests, "--set", `conversationRuntime.replicas=${value}`],
+    /conversationRuntime\.replicas must be a positive integer/,
+  ]),
   [
     "api.autoscaling on with no api CPU request",
     [
@@ -6582,6 +6587,79 @@ function checkApiRollout(): string[] {
   return found;
 }
 errors.push(...checkApiRollout());
+
+function checkConversationRuntimeReplicas(): string[] {
+  const found: string[] = [];
+  const NAME = "ap-werft-conversation-runtime";
+  const of = (replicas?: number) => {
+    const manifests = render([
+      "-f",
+      ciDigests,
+      ...(replicas === undefined
+        ? []
+        : ["--set", `conversationRuntime.replicas=${replicas}`]),
+    ]).filter((m) => m.metadata.name === NAME);
+    const spec = manifests.find((m) => m.kind === "Deployment")?.spec;
+    return {
+      spec,
+      spread: (spec?.template.spec.topologySpreadConstraints ?? []).map(
+        (c: {
+          topologyKey: string;
+          labelSelector: { matchLabels: Record<string, string> };
+        }) =>
+          `${c.topologyKey} ${c.labelSelector.matchLabels["app.kubernetes.io/component"]}`,
+      ),
+      budgets: manifests
+        .filter((m) => m.kind === "PodDisruptionBudget")
+        .map((m) => [
+          m.spec.maxUnavailable,
+          m.spec.selector.matchLabels["app.kubernetes.io/component"],
+        ]),
+    };
+  };
+  const one = of();
+  const two = of(2);
+  const three = of(3);
+  if (one.spec?.replicas !== 1 || three.spec?.replicas !== 3) {
+    found.push(
+      `conversation runtime replicas: one by default, the value when set: got ${one.spec?.replicas} and ${three.spec?.replicas}`,
+    );
+  }
+  for (const { spec } of [one, two]) {
+    const strategy = spec?.strategy;
+    if (
+      strategy?.type !== "RollingUpdate" ||
+      strategy.rollingUpdate?.maxSurge !== 0 ||
+      strategy.rollingUpdate?.maxUnavailable !== 1
+    ) {
+      found.push(
+        `the conversation runtime rolls one at a time, never one more than asked: ${JSON.stringify(strategy)}`,
+      );
+    }
+  }
+  const got = JSON.stringify([
+    one.spread,
+    one.budgets,
+    two.spread,
+    two.budgets,
+  ]);
+  const want = JSON.stringify([
+    [],
+    [],
+    [
+      "topology.kubernetes.io/zone conversation-runtime",
+      "kubernetes.io/hostname conversation-runtime",
+    ],
+    [[1, "conversation-runtime"]],
+  ]);
+  if (got !== want) {
+    found.push(
+      `two conversation runtimes are spread over nodes and drained one at a time: ${got}`,
+    );
+  }
+  return found;
+}
+errors.push(...checkConversationRuntimeReplicas());
 
 /**
  * worker.lowestIsolation reaches the api and the scheduler alone, as the same

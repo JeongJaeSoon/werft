@@ -3,8 +3,10 @@
 {{- /* The proxy Service's address, from the Service variables the kubelet
 sets: the Pod has no resolver to ask for its name. */ -}}
 {{- $proxy := printf "$(%s_SERVICE_HOST)" (include "ap.proxyHost" . | upper | replace "-" "_") -}}
-# The conversation runtime: the worker image on its other entry point, one
-# process for every agent's conversation turns. It asks the api for turns
+{{- include "ap.positiveInt" (dict "name" "conversationRuntime.replicas" "value" .Values.conversationRuntime.replicas) -}}
+{{- $several := gt (int .Values.conversationRuntime.replicas) 1 }}
+# The conversation runtime: the worker image on its other entry point, each
+# Pod serving every agent's conversation turns. It asks the api for turns
 # through the egress proxy and sends each turn's one provider call to the
 # proxy's credential route with that turn's token: no provider key, no
 # workspace volume, no checkout, and nothing connects to it.
@@ -15,10 +17,14 @@ metadata:
   labels:
     {{- include "ap.labels" (dict "root" . "component" "conversation-runtime") | nindent 4 }}
 spec:
-  replicas: 1
-  # Never two at once: the old one's turns end and are reported before the new one asks.
+  replicas: {{ int .Values.conversationRuntime.replicas }}
+  # One at a time and never one more: an old Pod's turns end and are reported
+  # before the Pod that replaces it asks.
   strategy:
-    type: Recreate
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 0
+      maxUnavailable: 1
   selector:
     matchLabels:
       {{- include "ap.selectorLabels" (dict "root" . "component" "conversation-runtime") | nindent 6 }}
@@ -128,6 +134,10 @@ spec:
                   audience: werft-conversation-runtime
                   expirationSeconds: 3600
                   path: token
+      {{- if $several }}
+      topologySpreadConstraints:
+        {{- include "ap.topologySpread" (dict "root" . "component" "conversation-runtime") | trim | nindent 8 }}
+      {{- end }}
       {{- with .Values.worker.nodeSelector }}
       nodeSelector:
         {{- toYaml . | nindent 8 }}
@@ -156,4 +166,5 @@ spec:
   publishNotReadyAddresses: true
   selector:
     {{- include "ap.selectorLabels" (dict "root" . "component" "conversation-runtime") | nindent 4 }}
+{{- include "ap.podDisruptionBudget" (dict "root" . "component" "conversation-runtime" "name" (printf "%s-conversation-runtime" (include "ap.fullname" .)) "label" "conversationRuntime" "values" (dict "enabled" $several "maxUnavailable" 1)) }}
 {{- end }}
