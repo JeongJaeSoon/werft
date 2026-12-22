@@ -1553,6 +1553,34 @@ describe("startCredentialProxy", () => {
     expect(up.seen).toHaveLength(1);
   });
 
+  test("[보안] with web search off, a model call sent encoded is refused and reported even when its body reads as plain JSON", async () => {
+    const up = upstream(() => Response.json({ id: "msg_1" }));
+    const withPort = authorizer(() =>
+      Response.json({
+        session_id: "sess-1",
+        attempt_id: "att-1",
+        upstream: {
+          url: `http://upstream.test:${up.port}/base`,
+          headers: [["x-api-key", PROVIDER_KEY]],
+        },
+        web_search: { off: true },
+      }),
+    );
+    const reports: EgressDenial[] = [];
+    const server = proxy(withPort.url, up.port, {
+      reportDenial: (denial) => reports.push(denial),
+    });
+    const own = ["call", crypto.randomUUID()].join("-");
+    const refused = await messages(server.port, {
+      headers: { "x-api-key": own, "content-encoding": "gzip" },
+      body: '{"model":"m","messages":[]}',
+    });
+    expect(refused.status).toBe(403);
+    expect(await refused.text()).toContain("web_search_off");
+    expect(up.seen).toHaveLength(0);
+    expect(reports.map((report) => report.reason)).toEqual(["web_search_off"]);
+  });
+
   test("[보안] a grant's domain list is written into the web search tool the upstream receives", async () => {
     const up = upstream(() => Response.json({ id: "msg_1" }));
     const withPort = authorizer(() =>

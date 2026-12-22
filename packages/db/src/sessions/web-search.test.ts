@@ -222,6 +222,22 @@ describe("[보안] a web_search_off refusal", () => {
     expect(rows.some((row) => row.sessionId === other.sessionId)).toBe(false);
   });
 
+  test("a connection written as an IPv6 address over plain http is kept bare, on port 80", async () => {
+    await registerConnection("http://[FD00::1]/v1");
+    const one = await claimedIn({ web_search: false });
+    await recordEgressDenial(db, {
+      tokenHash: await hashOf(one.scope.attempt_id, "provider"),
+      host: "attacker.example.com",
+      port: 443,
+      reason: "web_search_off",
+    });
+    expect(
+      await db
+        .select({ host: egressDenials.host, port: egressDenials.port })
+        .from(egressDenials),
+    ).toEqual([{ host: "fd00::1", port: 80 }]);
+  });
+
   test("a session whose provider connection is not registered keeps no row", async () => {
     const one = await claimedIn({ web_search: false });
     expect(

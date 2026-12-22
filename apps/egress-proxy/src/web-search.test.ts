@@ -58,14 +58,33 @@ describe("[보안] web search off", () => {
       new TextEncoder().encode("not json"),
       new TextEncoder().encode("[1,2]"),
       new TextEncoder().encode("null"),
+      new TextEncoder().encode("42"),
+      new TextEncoder().encode('"x"'),
       new Uint8Array([0x7b, 0xff, 0xfe, 0x7d]),
+      // JSON in shape, with a byte that is no UTF-8: read leniently it
+      // would pass as an object carrying no tool.
+      new Uint8Array([...new TextEncoder().encode('{"a":"'), 0xff, 0x22, 0x7d]),
     ]) {
-      expect(heldWebSearch({ off: true }, body)).toBe("refused");
+      expect(heldWebSearch({ off: true }, body), String(body)).toBe("refused");
+    }
+  });
+
+  test("identity, in any case or spacing, is no encoding", () => {
+    for (const encoding of ["identity", " IDENTITY ", ""]) {
+      expect(heldWebSearch({ off: true }, call([]), encoding)).toBe(
+        "unchanged",
+      );
     }
   });
 
   test("an encoded body is refused, even one that hides no tool", () => {
-    for (const encoding of ["gzip", "br", "deflate", " GZIP "]) {
+    for (const encoding of [
+      "gzip",
+      "br",
+      "deflate",
+      " GZIP ",
+      "gzip, identity",
+    ]) {
       expect(
         heldWebSearch({ off: true }, gzipSync(call([search()])), encoding),
       ).toBe("refused");
