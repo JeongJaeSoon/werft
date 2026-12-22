@@ -28,6 +28,7 @@ import {
   privateChannelsPending,
   refetchWhilePending,
   scopedKey,
+  teamsQuery,
 } from "@werft-ai/core";
 import { useWerft } from "@werft-ai/react";
 import {
@@ -50,19 +51,25 @@ import {
   ToolsFilter,
   ToolsSummary,
   ToolTable,
+  USAGE_BREAKDOWN_LIMIT,
+  USAGE_SPLITS,
+  USAGE_TAB_PERIODS,
   UsageBasis,
-  UsageCard,
+  UsageBreakdown,
   UsageCell,
   UsageCostTable,
-  UsageDailyCost,
+  UsageCostTrend,
   UsageFilters,
   UsageGrid,
   UsageInitiatorSplit,
   UsageKpis,
   UsageOutcomes,
   type UsagePeriod,
+  type UsagePickOption,
   UsageReadAt,
+  type UsageSplit,
   UsageTokenMix,
+  UsageToolCallsCard,
   UsageTotalsCard,
   UsageTrendCard,
   type UsageTrendKind,
@@ -76,7 +83,7 @@ import {
   Section,
   Skeleton,
 } from "@werft-ai/ui";
-import { useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { useHasPermission } from "../auth/guard.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
 import { PrivateChannelsPending } from "../components/private-channels-pending.tsx";
@@ -84,11 +91,20 @@ import { useI18n } from "../i18n/i18n.tsx";
 import { slotsOf, useInstallationLimits } from "./execution-now.tsx";
 import {
   type OperationsSearch,
+  type OperationsToolsSearch,
+  type OperationsUsageSearch,
   operationsSearch,
 } from "./operations-search.ts";
 import { builtinToolNote } from "./operations-tool-notes.ts";
 import { SESSION_FILTERS } from "./sessions.tsx";
-import { usagePeriod } from "./usage.tsx";
+import {
+  narrowed,
+  narrowKey,
+  narrowQuery,
+  type UsageBreakdownRows,
+  type UsageNarrow,
+  usagePeriod,
+} from "./usage.tsx";
 import { UsageAdminZeroed } from "./usage-admin-zeroed.tsx";
 
 const USAGE_STALE_MS = 60_000;
@@ -130,12 +146,25 @@ function usageSeriesQuery(
   until: string,
   /** Left out, the API reads days. */
   bucket?: UsageSeriesQuery["bucket"],
+  narrow: UsageNarrow = {},
+  /** Splits each bucket's cost into the period's top names and the rest. */
+  by?: UsageBreakdownBy,
 ) {
+  const key = narrowed(narrow)
+    ? scopedKey(
+        client,
+        "usage-series",
+        scope,
+        since,
+        until,
+        bucket ?? null,
+        ...narrowKey(narrow),
+      )
+    : bucket === undefined
+      ? scopedKey(client, "usage-series", scope, since, until)
+      : scopedKey(client, "usage-series", scope, since, until, bucket);
   return queryOptions({
-    queryKey:
-      bucket === undefined
-        ? scopedKey(client, "usage-series", scope, since, until)
-        : scopedKey(client, "usage-series", scope, since, until, bucket),
+    queryKey: by === undefined ? key : ([...key, "by", by] as const),
     queryFn: () =>
       unwrap(
         client.GET("/v1/usage/series", {
@@ -145,6 +174,8 @@ function usageSeriesQuery(
               since,
               until,
               ...(bucket === undefined ? {} : { bucket }),
+              ...narrowQuery(narrow),
+              ...(by === undefined ? {} : { by }),
             },
           },
         }),
@@ -159,13 +190,37 @@ function usageBreakdownQuery(
   since: string,
   by: UsageBreakdownBy,
   until: string,
+  narrow: UsageNarrow = {},
+  rows: UsageBreakdownRows = {},
 ) {
   return queryOptions({
-    queryKey: scopedKey(client, "usage-breakdown", scope, since, until, by),
+    queryKey: scopedKey(
+      client,
+      "usage-breakdown",
+      scope,
+      since,
+      until,
+      by,
+      ...narrowKey(narrow),
+      // One object, so a search never takes a narrow's place in the key.
+      ...(rows.limit === undefined && rows.q === undefined
+        ? []
+        : [{ limit: rows.limit ?? null, q: rows.q ?? null }]),
+    ),
     queryFn: () =>
       unwrap(
         client.GET("/v1/usage/breakdown", {
-          params: { query: { scope, since, by, until } },
+          params: {
+            query: {
+              scope,
+              since,
+              by,
+              until,
+              ...narrowQuery(narrow),
+              ...(rows.limit === undefined ? {} : { limit: rows.limit }),
+              ...(rows.q === undefined ? {} : { q: rows.q }),
+            },
+          },
         }),
       ) as Promise<UsageBreakdownResponse>,
     retry: false,
@@ -178,30 +233,149 @@ function usageOutcomesQuery(
   scope: UsageSummaryScope,
   since: string,
   until: string,
+  narrow: UsageNarrow = {},
 ) {
   return queryOptions({
-    queryKey: scopedKey(client, "usage-outcomes", scope, since, until),
+    queryKey: scopedKey(
+      client,
+      "usage-outcomes",
+      scope,
+      since,
+      until,
+      ...narrowKey(narrow),
+    ),
     queryFn: () =>
       unwrap(
         client.GET("/v1/usage/outcomes", {
-          params: { query: { scope, since, until } },
+          params: { query: { scope, since, until, ...narrowQuery(narrow) } },
         }),
       ) as Promise<UsageOutcomesResponse>,
     retry: false,
   });
 }
 
-function usagePeopleQuery(client: ApiClient, since: string, until: string) {
+function usagePeopleQuery(
+  client: ApiClient,
+  since: string,
+  until: string,
+  agentId: string | null = null,
+  teamId: string | null = null,
+) {
   return queryOptions({
-    queryKey: scopedKey(client, "usage-people", since, until, null),
+    queryKey:
+      teamId === null
+        ? scopedKey(client, "usage-people", since, until, agentId)
+        : scopedKey(client, "usage-people", since, until, agentId, teamId),
     queryFn: () =>
       unwrap(
         client.GET("/v1/usage/people", {
-          params: { query: { since, until } },
+          params: {
+            query: {
+              since,
+              until,
+              ...(agentId === null ? {} : { agent_id: agentId }),
+              ...(teamId === null ? {} : { team_id: teamId }),
+            },
+          },
         }),
       ) as Promise<UsagePeopleResponse>,
     retry: false,
   });
+}
+
+/** The agents a breakdown by agent lists, for an agent pick. */
+function agentOptions(
+  breakdown: UsageBreakdownResponse | undefined,
+): readonly UsagePickOption[] | undefined {
+  return breakdown?.rows.flatMap((row) =>
+    row.key === null ? [] : [{ id: row.key, label: row.label ?? row.key }],
+  );
+}
+
+/**
+ * The usage tab's team and agent picks, as the address holds them. The
+ * agents offered are the period's agents of the team picked; a team is
+ * picked only by a viewer who may list the workspace's teams.
+ */
+function useUsageNarrow(
+  scope: UsageSummaryScope,
+  since: string,
+  until: string,
+) {
+  const { client } = useWerft();
+  const navigate = useNavigate();
+  const search = useSearch({ from: "/authed/operations/usage" });
+  const listsTeams = useHasPermission("team.manage");
+  const teamId = listsTeams ? search.team_id : undefined;
+  const agentId = search.agent_id;
+  const agents = useQuery({
+    ...usageBreakdownQuery(
+      client,
+      scope,
+      since,
+      "agent",
+      until,
+      teamId === undefined ? {} : { team_id: teamId },
+    ),
+    placeholderData: keepPreviousData,
+    staleTime: USAGE_STALE_MS,
+  });
+  const teams = useQuery({ ...teamsQuery(client), enabled: listsTeams });
+  const go = (next: UsageNarrow, replace = false) =>
+    void navigate({
+      to: ".",
+      search: (prev: OperationsUsageSearch) => ({ ...prev, ...next }),
+      replace,
+    });
+  // The team the reader just picked, until its own agents answer: an agent
+  // outside it then goes. An address opened as it is keeps both.
+  const [pickedTeam, setPickedTeam] = useState<string>();
+  const teamAgents = agents.isPlaceholderData ? undefined : agents.data;
+  const settling = pickedTeam !== undefined && pickedTeam === teamId;
+  useEffect(() => {
+    if (!settling || (teamAgents === undefined && !agents.isError)) return;
+    setPickedTeam(undefined);
+    // Without the list there is nothing to check the agent against: it stays.
+    if (teamAgents && !teamAgents.rows.some((row) => row.key === agentId))
+      go({ agent_id: undefined }, true);
+  });
+  return {
+    narrow: {
+      ...(teamId === undefined ? {} : { team_id: teamId }),
+      ...(agentId === undefined ? {} : { agent_id: agentId }),
+    } satisfies UsageNarrow,
+    /** The agent may yet go: the figures for the pair are not shown. */
+    settling,
+    team: listsTeams
+      ? {
+          value: teamId,
+          options: teams.data?.items.map((team) => ({
+            id: team.id,
+            label: team.name,
+          })),
+          onChange: (next: string | undefined) => {
+            setPickedTeam(agentId === undefined ? undefined : next);
+            go({ team_id: next });
+          },
+        }
+      : undefined,
+    agent: {
+      value: agentId,
+      // While the list loads, the previous one names the pick and offers
+      // nothing else: those agents may not be the team's.
+      options:
+        agentOptions(teamAgents) ??
+        agentOptions(agents.data)?.filter((option) => option.id === agentId),
+      onChange: (next: string | undefined) => {
+        setPickedTeam(undefined);
+        go({ agent_id: next });
+      },
+    },
+    onClear: () => {
+      setPickedTeam(undefined);
+      go({ team_id: undefined, agent_id: undefined });
+    },
+  };
 }
 
 function usageToolsQuery(
@@ -548,9 +722,19 @@ type UsageSet = {
   readonly key: string;
   readonly scope: UsageSummaryScope;
   readonly series: Answer<UsageSeriesResponse>;
-  readonly trends: Answer<UsageSeriesResponse>;
+  /** The same buckets split by the split's top names. */
+  readonly cost: Answer<UsageSeriesResponse>;
+  readonly split: UsageSplit;
+  readonly days: UsagePeriod;
+  readonly names: Answer<UsageBreakdownResponse>;
   readonly models: Answer<UsageBreakdownResponse>;
   readonly agents: Answer<UsageBreakdownResponse>;
+  /** With the split, the search and the unfolding it was read for. */
+  readonly splits: Answer<UsageBreakdownResponse> & {
+    readonly by: UsageSplit;
+    readonly find: string | undefined;
+    readonly all: boolean;
+  };
   readonly outcomes: Answer<UsageOutcomesResponse>;
   /** Absent when the reader may not see each person's share. */
   readonly people: Answer<UsagePeopleResponse> | undefined;
@@ -562,27 +746,75 @@ export function OperationsUsageScreen() {
   const filters = useUsageFilters();
   const period = usagePeriod(filters.days);
   const { since, until } = period;
+  const picks = useUsageNarrow(filters.scope, since, until);
+  const { narrow } = picks;
+  // The split the address holds; the filters' own default without one. The
+  // router keeps the raw value of a key the validator left out, so it is
+  // checked here again.
+  const { by } = useSearch({ from: "/authed/operations/usage" });
+  const split: UsageSplit = USAGE_SPLITS.find((name) => name === by) ?? "agent";
+  // Every card takes the buckets the API picks for the period: hours over
+  // 24 hours, weeks over 90 days.
   const series = useQuery({
-    ...usageSeriesQuery(client, filters.scope, since, until),
+    ...usageSeriesQuery(client, filters.scope, since, until, "auto", narrow),
     placeholderData: keepPreviousData,
     staleTime: USAGE_STALE_MS,
   });
-  // The session, run time and token charts take the buckets the API picks
-  // for the period (weeks over 90 days); the cost cards keep days.
-  const trends = useQuery({
-    ...usageSeriesQuery(client, filters.scope, since, until, "auto"),
+  const cost = useQuery({
+    ...usageSeriesQuery(
+      client,
+      filters.scope,
+      since,
+      until,
+      "auto",
+      narrow,
+      split,
+    ),
     placeholderData: keepPreviousData,
     staleTime: USAGE_STALE_MS,
   });
   const breakdown = (by: UsageBreakdownBy) => ({
-    ...usageBreakdownQuery(client, filters.scope, since, by, until),
+    ...usageBreakdownQuery(client, filters.scope, since, by, until, narrow),
     placeholderData: keepPreviousData,
     staleTime: USAGE_STALE_MS,
   });
   const models = useQuery(breakdown("model"));
   const agents = useQuery(breakdown("agent"));
+  // The breakdown card's own read: the first rows unless every row or a name
+  // is asked for.
+  const [find, setFind] = useState<string>();
+  const [all, setAll] = useState(false);
+  const splits = useQuery({
+    ...usageBreakdownQuery(
+      client,
+      filters.scope,
+      since,
+      split,
+      until,
+      narrow,
+      find !== undefined
+        ? { q: find }
+        : all
+          ? {}
+          : { limit: USAGE_BREAKDOWN_LIMIT },
+    ),
+    placeholderData: keepPreviousData,
+    staleTime: USAGE_STALE_MS,
+  });
+  const navigate = useNavigate();
+  const setSplit = (next: UsageSplit) => {
+    setFind(undefined);
+    setAll(false);
+    void navigate({
+      to: ".",
+      search: (prev: OperationsUsageSearch) => ({ ...prev, by: next }),
+    });
+  };
+  // The split's every name, for how many the cost trend's rest holds; by
+  // agent or model the same answer as above.
+  const names = useQuery(breakdown(split));
   const outcomes = useQuery({
-    ...usageOutcomesQuery(client, filters.scope, since, until),
+    ...usageOutcomesQuery(client, filters.scope, since, until, narrow),
     placeholderData: keepPreviousData,
     staleTime: USAGE_STALE_MS,
   });
@@ -591,7 +823,13 @@ export function OperationsUsageScreen() {
   const seesPeople =
     useHasPermission("usage.people_read") && filters.scope === "installation";
   const people = useQuery({
-    ...usagePeopleQuery(client, since, until),
+    ...usagePeopleQuery(
+      client,
+      since,
+      until,
+      narrow.agent_id ?? null,
+      narrow.team_id ?? null,
+    ),
     enabled: seesPeople,
     placeholderData: keepPreviousData,
     staleTime: USAGE_STALE_MS,
@@ -601,22 +839,34 @@ export function OperationsUsageScreen() {
   // picked scope and period and none is fetching, or at once when the picked
   // period is already cached; otherwise the set on screen stays.
   const queries = seesPeople
-    ? [series, trends, models, agents, outcomes, people]
-    : [series, trends, models, agents, outcomes];
-  const key = `${filters.scope} ${since} ${until}`;
-  const answered = queries.every(
-    (query) => !query.isPlaceholderData && (query.isSuccess || query.isError),
-  );
-  const fetching = queries.some((query) => query.isFetching);
+    ? [series, cost, names, models, agents, splits, outcomes, people]
+    : [series, cost, names, models, agents, splits, outcomes];
+  const key = `${filters.scope} ${since} ${until} ${narrow.team_id} ${narrow.agent_id} ${split}`;
+  const answered =
+    !picks.settling &&
+    queries.every(
+      (query) => !query.isPlaceholderData && (query.isSuccess || query.isError),
+    );
+  const fetching = picks.settling || queries.some((query) => query.isFetching);
   const set = useRef<UsageSet | undefined>(undefined);
   if (answered && (!fetching || set.current?.key !== key))
     set.current = {
       key,
       scope: filters.scope,
       series: { data: series.data, error: series.error },
-      trends: { data: trends.data, error: trends.error },
+      cost: { data: cost.data, error: cost.error },
+      split,
+      days: filters.days,
+      names: { data: names.data, error: names.error },
       models: { data: models.data, error: models.error },
       agents: { data: agents.data, error: agents.error },
+      splits: {
+        data: splits.data,
+        error: splits.error,
+        by: split,
+        find,
+        all,
+      },
       outcomes: { data: outcomes.data, error: outcomes.error },
       people: seesPeople
         ? { data: people.data, error: people.error }
@@ -646,45 +896,6 @@ export function OperationsUsageScreen() {
       <LoadFailure error={error} onRetry={() => void retry()} />
     </Card>
   );
-  // Inside a card, which frames it already.
-  const cardFailure = (error: Error, retry: () => unknown) => (
-    <div className="px-4">
-      <LoadFailure error={error} onRetry={() => void retry()} />
-    </div>
-  );
-  const table = (
-    shownAnswer: Answer<UsageBreakdownResponse> | undefined,
-    retry: () => unknown,
-    by: "model" | "agent",
-    label: string,
-    head: string,
-  ) => (
-    <UsageCard card={by === "agent" ? "byAgent" : "byModel"} title={label}>
-      {shownAnswer?.error ? (
-        cardFailure(shownAnswer.error, retry)
-      ) : (
-        <UsageCostTable
-          label={label}
-          head={head}
-          by={by}
-          rows={shownAnswer?.data?.rows}
-          conversation={by === "agent"}
-          framed={false}
-          judgmentLink={(agentId, children) => (
-            <Link
-              to="/agents/$id"
-              params={{ id: agentId }}
-              search={{ tab: "slack" }}
-              hash="slack-judgments"
-              className={linkVariants()}
-            >
-              {children}
-            </Link>
-          )}
-        />
-      )}
-    </UsageCard>
-  );
   const totals = (
     <UsageTotalsCard
       buckets={shown?.series.data?.buckets}
@@ -700,6 +911,12 @@ export function OperationsUsageScreen() {
           : {})}
         days={filters.days}
         onDaysChange={filters.setDays}
+        periods={USAGE_TAB_PERIODS}
+        team={picks.team}
+        agent={picks.agent}
+        onClear={picks.onClear}
+        split={split}
+        onSplitChange={setSplit}
         basis={
           shown?.series.error || empty ? undefined : (
             <UsageReadAt
@@ -711,7 +928,10 @@ export function OperationsUsageScreen() {
       />
       {shown?.series.error ? (
         <div aria-busy={fetching || undefined}>
-          {failure(shown.series.error, series.refetch)}
+          {/* An API that refuses bucket=auto refused both. */}
+          {failure(shown.series.error, () =>
+            Promise.all([series.refetch(), cost.refetch()]),
+          )}
         </div>
       ) : empty ? (
         <div
@@ -730,9 +950,24 @@ export function OperationsUsageScreen() {
         >
           <UsageGrid>
             <UsageCell span={8}>
-              <UsageDailyCost
-                buckets={shown?.series.data?.buckets}
-                days={shown?.series.data?.buckets.length ?? filters.days}
+              <UsageCostTrend
+                series={shown?.cost.data}
+                split={shown?.split ?? split}
+                restCount={
+                  shown?.names.error || !shown?.names.data
+                    ? undefined
+                    : shown.names.data.rows.length -
+                      (shown.cost.data?.top?.length ?? 0)
+                }
+                days={shown?.days ?? filters.days}
+                error={
+                  shown?.cost.error ? (
+                    <LoadFailure
+                      error={shown.cost.error}
+                      onRetry={() => void cost.refetch()}
+                    />
+                  ) : undefined
+                }
               />
             </UsageCell>
             <UsageCell span={4}>{totals}</UsageCell>
@@ -740,41 +975,52 @@ export function OperationsUsageScreen() {
               <UsageCell key={kind} span={4}>
                 <UsageTrendCard
                   kind={kind}
-                  buckets={shown?.trends.data?.buckets}
-                  unit={shown?.trends.data?.bucket}
-                  error={
-                    shown?.trends.error ? (
-                      <LoadFailure
-                        error={shown.trends.error}
-                        onRetry={() => void trends.refetch()}
-                      />
-                    ) : undefined
-                  }
+                  buckets={shown?.series.data?.buckets}
+                  unit={shown?.series.data?.bucket}
                 />
               </UsageCell>
             ))}
-            {/* The agents' rows run long with their conversation lines; the
-                models' and the token mix stack beside them. */}
-            <UsageCell span={7} tall>
-              {table(
-                shown?.agents,
-                agents.refetch,
-                "agent",
-                t("operations.byAgent"),
-                t("operations.agent"),
-              )}
+            <UsageCell span={7}>
+              <UsageBreakdown
+                // A new split starts with an empty search box.
+                key={shown?.splits.by ?? split}
+                by={shown?.splits.by ?? split}
+                answer={shown?.splits.error ? undefined : shown?.splits.data}
+                error={
+                  shown?.splits.error ? (
+                    <LoadFailure
+                      error={shown.splits.error}
+                      onRetry={() => void splits.refetch()}
+                    />
+                  ) : undefined
+                }
+                find={shown?.splits.find}
+                // The old split's card stays until the new one is read; what
+                // was typed there is not the new split's search.
+                onFind={(q) => {
+                  if ((shown?.splits.by ?? split) === split) setFind(q);
+                }}
+                all={shown?.splits.all ?? false}
+                onShowAll={() => setAll(true)}
+                judgmentLink={(agentId, children) => (
+                  <Link
+                    to="/agents/$id"
+                    params={{ id: agentId }}
+                    search={{ tab: "slack" }}
+                    hash="slack-judgments"
+                    className={linkVariants()}
+                  >
+                    {children}
+                  </Link>
+                )}
+              />
             </UsageCell>
             <UsageCell span={5}>
-              {table(
-                shown?.models,
-                models.refetch,
-                "model",
-                t("operations.byModel"),
-                t("operations.model"),
-              )}
-            </UsageCell>
-            <UsageCell span={5}>
-              {shown?.models.error ? null : (
+              {/* The models' read fills the token mix: its failure, and the
+                  retry, take the card's place. */}
+              {shown?.models.error ? (
+                failure(shown.models.error, models.refetch)
+              ) : (
                 <UsageTokenMix totals={shown?.models.data?.totals} />
               )}
             </UsageCell>
@@ -814,6 +1060,7 @@ export function OperationsUsageScreen() {
                 scope={filters.scope}
                 since={since}
                 until={until}
+                narrow={narrow}
               />
             </UsageCell>
           </UsageGrid>
@@ -832,9 +1079,16 @@ export function OperationsToolsScreen() {
   const { client } = useWerft();
   const filters = useUsageFilters();
   const { agent_id: agentId } = useSearch({ from: "/authed/operations/tools" });
+  const navigate = useNavigate();
   const { since, until } = usagePeriod(filters.days);
   const tools = useQuery({
     ...usageToolsQuery(client, filters.scope, since, until, agentId),
+    placeholderData: keepPreviousData,
+    staleTime: USAGE_STALE_MS,
+  });
+  // The tab's one filter, over its table: no team and no split here.
+  const agents = useQuery({
+    ...usageBreakdownQuery(client, filters.scope, since, "agent", until),
     placeholderData: keepPreviousData,
     staleTime: USAGE_STALE_MS,
   });
@@ -922,11 +1176,15 @@ export function OperationsToolsScreen() {
         aria-busy={tools.isPending || undefined}
         className="@container flex min-w-0 flex-col gap-8"
       >
-        {tools.isError ? null : rows?.length === 0 ? null : (
+        {tools.isError ? null : rows?.length === 0 ? null : tools.data &&
+          tools.data.per_day === undefined ? (
+          // An API from before per_day: its sentence over the listed tools.
           <ToolsSummary
             tools={rows}
             period={t("operations.recent", { days: filters.days })}
           />
+        ) : (
+          <UsageToolCallsCard perDay={tools.data?.per_day} />
         )}
         <PrivateChannelsPending pending={privateChannelsPending(calls.data)} />
         {/* No gap of its own: the picked tool keeps its space from the
@@ -954,6 +1212,18 @@ export function OperationsToolsScreen() {
               sort={sort}
               onSortChange={setSort}
               onQueryChange={setQuery}
+              agent={{
+                value: agentId,
+                options: agentOptions(agents.data),
+                onChange: (next) =>
+                  void navigate({
+                    to: ".",
+                    search: (prev: OperationsToolsSearch) => ({
+                      ...prev,
+                      agent_id: next,
+                    }),
+                  }),
+              }}
             />
             {tools.isError ? (
               <Card className="py-0">
