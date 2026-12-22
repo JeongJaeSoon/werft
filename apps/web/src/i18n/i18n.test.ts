@@ -336,16 +336,16 @@ describe("i18n", () => {
     }
   });
 
-  test("the link-required error sends people to an admin, never to a settings page or a password", () => {
-    // People do not link a provider to their own account in the console,
-    // and the existing account may have no password, or password sign-in
-    // may be closed to it.
-    const settings = { ko: /설정 >/, en: /Settings >/, ja: /設定 >/ };
+  test("the link-required error sends people to the sign-in methods, never to a password", () => {
+    // The existing account may have no password, or password sign-in may be
+    // closed to it.
     const password = { ko: /비밀번호/, en: /password/i, ja: /パスワード/ };
     for (const locale of LOCALES) {
       const catalog = catalogs[locale];
       const text = catalog["error.LOGIN_LINK_REQUIRED"];
-      expect([locale, settings[locale].test(text)]).toEqual([locale, false]);
+      expect(text).toContain(
+        `${catalog["nav.personalSettings"]} > ${catalog["nav.loginMethods"]}`,
+      );
       expect([locale, password[locale].test(text)]).toEqual([locale, false]);
       // Someone who cannot sign in any way they had is told whom to ask.
       expect(text.toLowerCase()).toContain(catalog["role.admin"].toLowerCase());

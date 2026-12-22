@@ -57,6 +57,7 @@ import {
   loginSearch,
   safeRedirect,
 } from "./routes/login.tsx";
+import { LoginMethodsScreen } from "./routes/login-methods.tsx";
 import {
   LoginProviderScreen,
   LoginProvidersScreen,
@@ -394,14 +395,10 @@ const personalSettings = createRoute({
   },
 });
 
-// Sign-in methods are the workspace managers' (워크스페이스 설정 > 로그인);
-// the personal page that linked and removed them is gone.
 const loginMethods = createRoute({
   getParentRoute: () => authed,
   path: "/settings/login-methods",
-  beforeLoad: () => {
-    throw redirect({ to: "/settings/preferences", replace: true });
-  },
+  component: LoginMethodsScreen,
 });
 
 const workspaceSettings = createRoute({
