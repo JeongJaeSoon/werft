@@ -261,6 +261,13 @@ export function SlackProactiveSection({
                 ) : (
                   <>
                     {calling.length > 0 ? (
+                      <Text variant="sub" aria-hidden="true">
+                        {t("slack.proactive.listCap", {
+                          count: calling.length,
+                        })}
+                      </Text>
+                    ) : null}
+                    {calling.length > 0 ? (
                       <CompactList
                         aria-label={t("slack.proactive.listCap", {
                           count: calling.length,
