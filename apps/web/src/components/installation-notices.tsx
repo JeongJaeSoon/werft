@@ -7,8 +7,8 @@ import type {
 import { scopedKey } from "@werft-ai/core";
 import { useWerft } from "@werft-ai/react";
 import { Alert, Button, Link, Text } from "@werft-ai/ui";
-import { useLayoutEffect, useRef } from "react";
-import { useHasPermission } from "../auth/guard.tsx";
+import { useLayoutEffect, useRef, useState } from "react";
+import { useHasPermission, useMe } from "../auth/guard.tsx";
 import { docsSiteUrl } from "../docs-site.ts";
 import { errorKey, useI18n } from "../i18n/i18n.tsx";
 import { FormError } from "./auth-page.tsx";
@@ -74,11 +74,37 @@ export function DiskQuotaNotice() {
   );
 }
 
+const OWNER_NOTICE_CLOSED = "werft.primaryOwnerNoticeClosed";
+
 /**
- * Standing notes above every console page for the people who run the
- * installation (admins). Checkpoints a test installation gave up
- * when it was switched back on stay until one of them closes the note, which
- * closes it for all of them.
+ * Tells a person they were made primary owner, while the server dates it.
+ * Closing is kept in this browser for that date: a later handover shows again.
+ */
+function usePrimaryOwnerNotice(): (() => void) | undefined {
+  const since = useMe()?.user?.primary_owner_since;
+  const [closed, setClosed] = useState(() => {
+    try {
+      return globalThis.localStorage?.getItem(OWNER_NOTICE_CLOSED);
+    } catch {
+      return null;
+    }
+  });
+  if (since === undefined || closed === since) return undefined;
+  return () => {
+    setClosed(since);
+    try {
+      globalThis.localStorage?.setItem(OWNER_NOTICE_CLOSED, since);
+    } catch {
+      // Storage off: closed for this page only.
+    }
+  };
+}
+
+/**
+ * Standing notes above every console page. Checkpoints a test installation
+ * gave up when it was switched back on are for the people who run it
+ * (admins), and stay until one of them closes the note, which closes it for
+ * all of them.
  */
 export function InstallationNotices() {
   const { t } = useI18n();
@@ -119,7 +145,9 @@ export function InstallationNotices() {
     onError: () => queryClient.invalidateQueries({ queryKey: key }),
   });
   const notices = read.data?.notices ?? [];
-  const shown = manages && notices.length > 0;
+  const lost = manages && notices.length > 0;
+  const closeOwnerNotice = usePrimaryOwnerNotice();
+  const shown = lost || closeOwnerNotice !== undefined;
 
   // The session chat sizes itself to the screen; it has to know how much of
   // that this takes, which changes as the text wraps.
@@ -146,33 +174,53 @@ export function InstallationNotices() {
   const count = notices.reduce((sum, notice) => sum + notice.sessions, 0);
   return (
     <div ref={box} data-slot="installation-notice">
-      <Alert
-        variant="amber"
-        // One line beside a taller button: the icon centres on the row. The
-        // page frame's gutter, so the icon starts on the page's left line.
-        className="items-center rounded-none border-x-0 border-t-0 md:px-[var(--werft-gutter)]"
-      >
-        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-          <Text className="text-foreground">
-            {t("shell.lostCheckpoints", { count })}
-          </Text>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            disabled={close.isPending}
-            onClick={() => close.mutate(notices.map((notice) => notice.id))}
-          >
-            {t("shell.lostCheckpoints.close")}
-          </Button>
-        </div>
-        {close.error ? (
-          <FormError>
-            {t("shell.lostCheckpoints.closeFailed")}{" "}
-            {t(errorKey(close.error.code))}
-          </FormError>
-        ) : null}
-      </Alert>
+      {closeOwnerNotice ? (
+        <Alert
+          variant="blue"
+          className="items-center rounded-none border-x-0 border-t-0 md:px-[var(--werft-gutter)]"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+            <Text className="text-foreground">{t("shell.primaryOwner")}</Text>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={closeOwnerNotice}
+            >
+              {t("shell.primaryOwner.close")}
+            </Button>
+          </div>
+        </Alert>
+      ) : null}
+      {lost ? (
+        <Alert
+          variant="amber"
+          // One line beside a taller button: the icon centres on the row. The
+          // page frame's gutter, so the icon starts on the page's left line.
+          className="items-center rounded-none border-x-0 border-t-0 md:px-[var(--werft-gutter)]"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+            <Text className="text-foreground">
+              {t("shell.lostCheckpoints", { count })}
+            </Text>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={close.isPending}
+              onClick={() => close.mutate(notices.map((notice) => notice.id))}
+            >
+              {t("shell.lostCheckpoints.close")}
+            </Button>
+          </div>
+          {close.error ? (
+            <FormError>
+              {t("shell.lostCheckpoints.closeFailed")}{" "}
+              {t(errorKey(close.error.code))}
+            </FormError>
+          ) : null}
+        </Alert>
+      ) : null}
     </div>
   );
 }
