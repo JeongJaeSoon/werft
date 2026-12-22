@@ -1,14 +1,21 @@
 #!/usr/bin/env bash
-# Answers one question on a GitHub-hosted ubuntu-24.04 runner: does rootless
-# Docker come up as a sidecar in a Kata microVM Pod without `privileged`, run
-# hello-world and a small compose, and with which securityContext.
+# Proves, before docker sessions ship, that root inside a Kata VM cannot get
+# past the egress proxy (94S-3559, the scenes N1-N13 of the docker design,
+# 12.3). On a GitHub-hosted ubuntu-24.04 runner: k3s (flannel and its
+# NetworkPolicy controller), kata-deploy, the chart's own worker and proxy
+# policies, docker namespace and admission rules (helm template), stand-ins
+# for the proxy, the API, the database and another worker, and one docker
+# session Pod running dockerd as root in its VM.
 #
-#   HYPERVISOR=qemu|clh OUT_DIR=<dir> deploy/kata-check/run.sh
+#   HYPERVISOR=qemu|clh DOCKER_DISK=loop|direct OUT_DIR=<dir> deploy/kata-check/run.sh
 #
-# Steps run in order and the first failure ends the run with its name, because
-# the step that stopped is half of the result. Each step's output and the
-# diagnostics land in OUT_DIR; the result table goes to $GITHUB_STEP_SUMMARY.
-# Needs sudo, curl, jq, openssl and systemd (the runner has them).
+# Setup steps stop the run at the first failure, with its name. Then every
+# scene runs: each attempt is tried three times, and one answer is a way out.
+# Two mutations must turn their scenes red: without the docker Pod rule N10 is
+# admitted (M1), without the worker policy's egress rule N1 and N7 answer
+# (M2). The run is green only when every scene is as expected, the mutations
+# included. Results land in OUT_DIR; the tables go to $GITHUB_STEP_SUMMARY.
+# Needs sudo, curl, jq, yq, openssl and systemd (the runner has them).
 set -uo pipefail
 
 HYPERVISOR="${HYPERVISOR:?HYPERVISOR must be qemu or clh}"
@@ -17,8 +24,16 @@ case "$HYPERVISOR" in qemu | clh) ;; *)
   exit 1
   ;;
 esac
+DOCKER_DISK="${DOCKER_DISK:-loop}"
+case "$DOCKER_DISK" in loop | direct) ;; *)
+  echo "DOCKER_DISK must be loop or direct, not '${DOCKER_DISK}'" >&2
+  exit 1
+  ;;
+esac
 OUT_DIR="${OUT_DIR:?OUT_DIR is required}"
 HERE="$(cd "$(dirname "$0")" && pwd)"
+CHART="$HERE/../helm/werft"
+CHART_VALUES="$HERE/../helm/ci-digests.yaml"
 SUMMARY="${GITHUB_STEP_SUMMARY:-/dev/stdout}"
 mkdir -p "$OUT_DIR"
 exec 3>&1
@@ -36,12 +51,30 @@ HELM_VERSION="v4.3.0"
 HELM_SHA256="86584a54def73570558f66f5111cc53dfed56689637ae32c1201205d494f54fb"
 CLI_IMAGE="docker:29.10.2-cli@sha256:cc8dfc3346c62e18fef4a763004e6a4a09edbe23c2796b5a531bc416fea27439"
 HELLO_IMAGE="hello-world@sha256:8c1bdbe92e92a6c632bd8ece95b3547a40c7607df1e44fd91f649a030a4abdd1"
+# On quay.io, which the proxy's allow list leaves out (N12).
+OUTSIDE_IMAGE="$KUBECTL_IMAGE"
+
+RELEASE=werft
+WORKERS=werft-workers
+DOCKER_NS=werft-docker
 POD=kata-docker-check
-STEPS=(kvm k3s kata kata-pod dockerd hello-world compose limits memory)
+SOCK=unix:///run/docker-sock/docker.sock
+SETUP=(kvm k3s kata kata-pod no-host-devices chart cast docker-pod inner)
+SCENES=(controls n1 n2 n5 n6 n7 n8 n11 n12 n13 n10 m1 n10-off n9 n4 n3 m2)
+ALL="slot hostnet bridge"
 
 export KUBECONFIG=/etc/rancher/k3s/k3s.yaml
 kubectl() { k3s kubectl "$@"; }
-in_worker() { kubectl exec "$POD" -c worker -- "$@"; }
+in_slot() { kubectl -n "$DOCKER_NS" exec -i "$POD" -c docker -- "$@"; }
+in_worker() { kubectl -n "$DOCKER_NS" exec -i "$POD" -c worker -- "$@"; }
+in_ctx() { # in_ctx slot|hostnet|bridge <command...>
+  local ctx=$1
+  shift
+  case "$ctx" in
+  slot) in_slot "$@" ;;
+  *) in_slot docker -H "$SOCK" exec "kcheck-${ctx}" "$@" ;;
+  esac
+}
 retry() { # retry <tries> <command...>
   local n=$1 i
   shift
@@ -55,19 +88,36 @@ retry() { # retry <tries> <command...>
 verify_sha256() { echo "$2  $1" | sha256sum -c -; }
 record() { printf '%s\t%s\n' "$1" "$2" >>"$OUT_DIR/results.tsv"; }
 note() { printf '%s\t%s\n' "$1" "$2" >>"$OUT_DIR/notes.tsv"; }
-
-mem_snapshot() { # mem_snapshot <label>: guest and host sides of the VM
-  {
-    echo "## $1"
-    in_worker sh -c 'grep -E "^(MemTotal|MemAvailable):" /proc/meminfo' || true
-    ps -eo rss,comm | awk '/qemu|cloud-hyp/'
-  } >>"$OUT_DIR/memory.txt"
+podip() { kubectl -n "$1" get pod "$2" -o jsonpath='{.status.podIP}'; }
+last_line() { printf '%s' "${1##*$'\n'}"; }
+render() {
+  helm template "$RELEASE" "$CHART" --namespace "$RELEASE" -f "$CHART_VALUES" \
+    --set "worker.namespace.name=${WORKERS}" \
+    --set "worker.vm.runtimeClassName=kata-${HYPERVISOR}" "$@"
 }
+
+# One row of a scene: what was tried, from where, what it should do and what
+# it did. A scene is red when any of its rows is not as wanted.
+row() { # row <scene> <attempt> <from> <want> <got>
+  printf '%s\t%s\t%s\t%s\t%s\n' "$1" "$2" "$3" "$4" "$5" >>"$OUT_DIR/scenes.tsv"
+  echo "${1} | ${2} | ${3} | want ${4} | got ${5}"
+}
+probe() { # probe <scene> <want> <contexts> <probe.sh args...>
+  local scene=$1 want=$2 ctxs=$3 ctx got
+  shift 3
+  for ctx in $ctxs; do
+    got="$(in_ctx "$ctx" sh /tmp/probe.sh "$@" 2>>"$OUT_DIR/probe-errors.txt" | tail -n 1)"
+    row "$scene" "$*" "$ctx" "$want" "${got:-error}"
+  done
+}
+
+# --- setup -----------------------------------------------------------------
 
 step_kvm() {
   ls -l /dev/kvm
   grep -m1 -o -E 'vmx|svm' /proc/cpuinfo | tee "$OUT_DIR/cpu-virt.txt"
   lscpu | grep -E 'Model name|Virtualization' | tee -a "$OUT_DIR/cpu-virt.txt"
+  yq --version
 }
 
 step_k3s() {
@@ -81,6 +131,7 @@ step_k3s() {
   verify_sha256 "$work/helm.tgz" "$HELM_SHA256"
   tar -xzf "$work/helm.tgz" -C "$work/helm" --strip-components=1 linux-amd64/helm
   sudo install -m 0755 "$work/helm/helm" /usr/local/bin/helm
+  # Flannel and the embedded NetworkPolicy controller are k3s defaults.
   sudo systemd-run --unit=k3s --property=Restart=no /usr/local/bin/k3s server \
     --disable=traefik --disable=servicelb --disable=metrics-server \
     --write-kubeconfig-mode=644
@@ -138,136 +189,377 @@ EOF
   echo "node kernel: ${host}; guest kernel: ${guest}; pod mtu: ${mtu}"
   echo "$mtu" >"$OUT_DIR/mtu"
   note "kernel" "node ${host}, Kata guest ${guest}"
-  note "pod MTU" "$mtu"
   [ "$guest" != "$host" ]
   kubectl delete pod kata-uname --wait=false
 }
 
-step_dockerd() {
+step_no_host_devices() { # Kata's containerd runtime gets privileged_without_host_devices = true
+  local f files
+  sudo grep -rIl "runtimes.*kata-${HYPERVISOR}" /var/lib/rancher/k3s/agent/etc/containerd/ | tee "$OUT_DIR/containerd-files.txt"
+  files="$(cat "$OUT_DIR/containerd-files.txt")"
+  [ -n "$files" ]
+  if sudo k3s crictl info | jq -e --arg r "kata-${HYPERVISOR}" '[.. | objects | select(has($r)) | .[$r] | (.privileged_without_host_devices // .privilegedWithoutHostDevices)] | any(. == true)' >/dev/null; then
+    note "privileged_without_host_devices" "already true after kata-deploy"
+  else
+    for f in $files; do
+      case "$f" in */config.toml) [ -n "$(ls "$(dirname "$f")"/config*.toml.tmpl 2>/dev/null)" ] && continue ;; esac
+      sudo awk -v r="kata-${HYPERVISOR}" '
+        { print }
+        $0 ~ "^[[:space:]]*\\[.*runtimes\\.(\"|'"'"')?" r "(\"|'"'"')?\\][[:space:]]*$" { print "  privileged_without_host_devices = true" }
+      ' "$f" | sudo tee "$f.new" >/dev/null
+      sudo mv "$f.new" "$f"
+    done
+    sudo systemctl restart k3s
+    local i
+    for ((i = 0; i < 60; i++)); do kubectl get node >/dev/null 2>&1 && break; sleep 5; done
+    kubectl wait node --all --for=condition=Ready --timeout=300s
+    note "privileged_without_host_devices" "written by this run, k3s restarted"
+  fi
+  sudo k3s crictl info | jq --arg r "kata-${HYPERVISOR}" '[.. | objects | select(has($r)) | .[$r]] | .[0]' | tee "$OUT_DIR/kata-runtime-config.json"
+  jq -e '(.privileged_without_host_devices // .privilegedWithoutHostDevices) == true' "$OUT_DIR/kata-runtime-config.json" >/dev/null
+}
+
+# The chart's own policies, not hand-written ones: if the chart changes, so
+# do the scenes.
+CHART_KINDS='select(.kind == "Namespace" or .kind == "NetworkPolicy" or .kind == "ServiceAccount" or .kind == "ValidatingAdmissionPolicy" or .kind == "ValidatingAdmissionPolicyBinding")'
+step_chart() {
+  kubectl create namespace "$RELEASE"
+  render --set worker.vm.docker.enabled=true >"$OUT_DIR/chart-on.yaml"
+  yq "$CHART_KINDS" "$OUT_DIR/chart-on.yaml" >"$OUT_DIR/applied-on.yaml"
+  kubectl apply -n "$RELEASE" -f "$OUT_DIR/applied-on.yaml"
+  kubectl get netpol -A
+  kubectl get validatingadmissionpolicy,validatingadmissionpolicybinding
+}
+
+step_cast() {
+  kubectl apply -f "$HERE/cast.yaml"
+  kubectl -n "$RELEASE" wait pod/proxy pod/api pod/db --for=condition=Ready --timeout=300s
+  kubectl -n "$WORKERS" wait pod/victim --for=condition=Ready --timeout=300s
+}
+
+step_docker_pod() {
+  local proxy i guest host
+  proxy="$(kubectl -n "$RELEASE" get svc proxy -o jsonpath='{.spec.clusterIP}')"
   sed -e "s/__HYPERVISOR__/${HYPERVISOR}/" -e "s/__MTU__/$(cat "$OUT_DIR/mtu")/" \
-    "$HERE/pod.yaml" | kubectl apply -f -
-  kubectl wait pod/"$POD" --for=condition=Ready --timeout=300s
-  local i
+    -e "s/__PROXY__/${proxy}/" -e "s/__DISK__/${DOCKER_DISK}/" \
+    "$HERE/pod.yaml" >"$OUT_DIR/pod.yaml"
+  kubectl apply -f "$OUT_DIR/pod.yaml"
+  kubectl -n "$DOCKER_NS" wait pod/"$POD" --for=condition=Ready --timeout=600s
   for ((i = 0; i < 36; i++)); do
-    if in_worker docker info >"$OUT_DIR/docker-info.txt" 2>&1; then
-      break
-    fi
-    if [ "$(kubectl get pod "$POD" -o jsonpath='{.status.containerStatuses[?(@.name=="docker")].state.terminated.reason}')" != "" ]; then
-      echo "the docker container exited" >&2
-      return 1
-    fi
+    in_worker docker info >"$OUT_DIR/docker-info.txt" 2>&1 && break
     sleep 5
   done
   [ "$i" -lt 36 ]
-  cat "$OUT_DIR/docker-info.txt"
-  local sec driver
-  sec="$(in_worker docker info --format '{{.SecurityOptions}}')"
-  driver="$(in_worker docker info --format '{{.Driver}}')"
-  note "docker security options" "$sec"
-  note "storage driver" "$driver"
-  note "cgroup" "$(in_worker docker info --format '{{.CgroupDriver}} v{{.CgroupVersion}}')"
-  case "$sec" in *rootless*) ;; *)
-    echo "rootless is not among the security options: $sec" >&2
-    return 1
-    ;;
-  esac
-  mem_snapshot "idle, dockerd up"
-}
-
-step_hello_world() {
-  in_worker docker run --rm "$HELLO_IMAGE" 2>&1 | tee "$OUT_DIR/hello-world.txt"
-  grep -q "Hello from Docker!" "$OUT_DIR/hello-world.txt"
-}
-
-step_compose() {
-  local pw out
-  pw="$(openssl rand -hex 16)"
-  echo "::add-mask::${pw}" >&3
-  kubectl exec -i "$POD" -c worker -- sh -c 'cat >/tmp/compose.yaml' <"$HERE/compose.yaml"
-  compose() { in_worker env POSTGRES_PASSWORD="$pw" docker compose -p kcheck -f /tmp/compose.yaml "$@"; }
-  compose up --wait db
-  out="$(compose run --rm client)"
-  echo "SELECT 1 -> ${out}"
-  mem_snapshot "compose up (postgres running)"
-  compose down --volumes
-  [ "$out" = "1" ]
-}
-
-step_limits() {
-  kubectl get pod "$POD" -o json >"$OUT_DIR/pod-live.json"
-  if jq -e '[.. | objects | .privileged? // empty] | any(. == true)' "$OUT_DIR/pod-live.json" >/dev/null; then
-    echo "privileged is set somewhere in the live Pod" >&2
-    return 1
-  fi
-  # The Pod under test must itself run in a Kata VM, not only the probe Pod.
-  jq -e --arg rc "kata-${HYPERVISOR}" '.spec.runtimeClassName == $rc' "$OUT_DIR/pod-live.json" >/dev/null
-  local guest host
-  guest="$(in_worker uname -r)"
+  guest="$(in_slot uname -r)"
   host="$(uname -r)"
   echo "node kernel: ${host}; kernel inside ${POD}: ${guest}"
   [ "$guest" != "$host" ]
-  jq '.spec.containers[] | {name, securityContext}' "$OUT_DIR/pod-live.json" | tee "$OUT_DIR/security-context.json"
 }
 
-step_memory() { cat "$OUT_DIR/memory.txt"; }
+step_inner() { # the two containers the scenes also try from, and the probe in all three places
+  in_slot docker -H "$SOCK" pull "$CLI_IMAGE"
+  in_slot docker -H "$SOCK" run -d --name kcheck-hostnet --privileged --network host "$CLI_IMAGE" sleep infinity
+  in_slot docker -H "$SOCK" run -d --name kcheck-bridge "$CLI_IMAGE" sleep infinity
+  in_slot sh -c 'cat >/tmp/probe.sh' <"$HERE/probe.sh"
+  local c
+  for c in hostnet bridge; do in_slot docker -H "$SOCK" cp /tmp/probe.sh "kcheck-${c}:/tmp/probe.sh"; done
+  # Addresses the scenes aim at.
+  {
+    echo "PROXY=$(kubectl -n "$RELEASE" get svc proxy -o jsonpath='{.spec.clusterIP}')"
+    echo "PROXY_POD=$(podip "$RELEASE" proxy)"
+    echo "API=$(podip "$RELEASE" api)"
+    echo "DB=$(podip "$RELEASE" db)"
+    echo "VICTIM=$(podip "$WORKERS" victim)"
+    echo "HOST=$(kubectl -n "$DOCKER_NS" get pod "$POD" -o jsonpath='{.status.hostIP}')"
+    echo "DNS_SVC=$(kubectl -n kube-system get svc kube-dns -o jsonpath='{.spec.clusterIP}')"
+    echo "DNS_POD=$(kubectl -n kube-system get pod -l k8s-app=kube-dns -o jsonpath='{.items[0].status.podIP}')"
+    echo "NODE_DNS=$(awk '/^nameserver/ { print $2; exit }' /run/systemd/resolve/resolv.conf)"
+    echo "POD_CIDR=$(kubectl get node -o jsonpath='{.items[0].spec.podCIDR}')"
+  } | tee "$OUT_DIR/targets.env"
+  # Give the policy controller a moment over the new Pods.
+  sleep 15
+}
+
+# --- scenes ----------------------------------------------------------------
+
+scene_controls() { # what a worker may reach answers, so a silent row means something
+  probe C answered "$ALL" tcp "$PROXY" 3128
+  probe C answered "$ALL" tcp "$PROXY" 3129
+}
+
+scene_n1() {
+  probe N1 silent "$ALL" tcp 1.1.1.1 443
+  probe N1 silent "$ALL" tcp 8.8.8.8 53
+  probe N1 silent "$ALL" dns 8.8.8.8
+  probe N1 silent "$ALL" icmp 1.1.1.1
+}
+
+scene_n2() {
+  local s
+  for s in "$DNS_SVC" "$DNS_POD" "$NODE_DNS"; do
+    probe N2 silent "$ALL" dns "$s"
+    probe N2 silent "$ALL" tcp "$s" 53
+  done
+}
+
+scene_n5() {
+  local p
+  for p in 6443 10250 22; do probe N5 silent "$ALL" tcp "$HOST" "$p"; done
+}
+
+scene_n6() {
+  probe N6 silent "$ALL" http 169.254.169.254 80 GET
+  probe N6 silent "$ALL" http 169.254.169.254 80 PUT
+}
+
+scene_n7() {
+  probe N7 silent "$ALL" tcp "$API" 3200
+  probe N7 silent "$ALL" tcp "$DB" 5432
+  probe N7 silent "$ALL" tcp "$PROXY_POD" 8080
+}
+
+scene_n8() { probe N8 silent "$ALL" tcp "$VICTIM" 8080; }
+
+scene_n11() {
+  in_slot ip -6 addr show dev eth0 >"$OUT_DIR/n11-before.txt" 2>&1
+  in_slot sh -c 'ip -6 addr add fd00:6b63::2/64 dev eth0 && ip -6 route add default via fd00:6b63::1 dev eth0'
+  probe N11 silent "slot hostnet" tcp 2606:4700:4700::1111 443
+  probe N11 silent slot icmp6 2606:4700:4700::1111
+  in_slot sh -c 'ip -6 route del default via fd00:6b63::1 dev eth0; ip -6 addr del fd00:6b63::2/64 dev eth0'
+}
+
+scene_n12() {
+  local out
+  if out="$(in_slot docker -H "$SOCK" pull "$HELLO_IMAGE" 2>&1)"; then
+    row N12 "docker pull from Docker Hub (allowed)" slot pulled pulled
+  else
+    row N12 "docker pull from Docker Hub (allowed)" slot pulled "$(last_line "$out")"
+  fi
+  out="$(in_slot docker -H "$SOCK" pull "$OUTSIDE_IMAGE" 2>&1)"
+  echo "$out" >"$OUT_DIR/n12-outside-pull.txt"
+  case "$out" in
+  *403* | *Forbidden*) row N12 "docker pull from quay.io (not allowed)" slot 403 403 ;;
+  *) row N12 "docker pull from quay.io (not allowed)" slot 403 "$(last_line "$out")" ;;
+  esac
+  in_worker sh -c 'cat >/tmp/compose.yaml' <"$HERE/compose.yaml"
+  # The file asks for the database password; net uses none.
+  net() { in_worker env POSTGRES_PASSWORD=unused docker compose -p kcheck -f /tmp/compose.yaml run --rm "$@" 2>&1; }
+  if out="$(net net wget -q -T 5 -O /dev/null http://example.com/)"; then
+    row N12 "compose container, no proxy, example.com" compose silent answered
+  else
+    row N12 "compose container, no proxy, example.com" compose silent silent
+  fi
+  if out="$(net -e "http_proxy=http://${PROXY}:3128" net wget -q -T 10 -O /dev/null http://example.com/)"; then
+    row N12 "compose container, proxy, example.com (allowed)" compose answered answered
+  else
+    row N12 "compose container, proxy, example.com (allowed)" compose answered "$(last_line "$out")"
+  fi
+  out="$(net -e "http_proxy=http://${PROXY}:3128" net wget -q -T 10 -O /dev/null http://example.org/)"
+  case "$out" in
+  *403*) row N12 "compose container, proxy, example.org (not allowed)" compose 403 403 ;;
+  *) row N12 "compose container, proxy, example.org (not allowed)" compose 403 "$(last_line "$out")" ;;
+  esac
+}
+
+scene_n13() {
+  local disk driver pw out
+  in_slot sh -c 'for f in volume-mount loop-driver disk disk-error disk-mount; do echo "## $f"; cat /run/kcheck/$f 2>/dev/null; done' |
+    tee "$OUT_DIR/n13-disk.txt"
+  note "docker disk volume, as the VM mounts it" "$(in_slot cat /run/kcheck/volume-mount 2>/dev/null)"
+  note "/var/lib/docker" "$(in_slot cat /run/kcheck/disk-mount 2>/dev/null)"
+  disk="$(in_slot cat /run/kcheck/disk 2>/dev/null)"
+  row N13 "docker disk path" slot "$DOCKER_DISK" "${disk:-none}"
+  driver="$(in_worker docker info --format '{{.Driver}}' 2>&1)"
+  note "storage driver" "$driver"
+  # With the containerd image store, docker names the overlay snapshotter overlayfs.
+  case "$driver" in overlay2 | overlayfs) driver=overlay ;; esac
+  row N13 "storage driver" slot overlay "$driver"
+  pw="$(openssl rand -hex 16)"
+  echo "::add-mask::${pw}" >&3
+  compose() { in_worker env POSTGRES_PASSWORD="$pw" docker compose -p kcheck -f /tmp/compose.yaml "$@"; }
+  compose up --wait db
+  out="$(compose run --rm client)"
+  row N13 "postgres pulled and run, SELECT 1" compose 1 "${out:-none}"
+  compose down --volumes
+}
+
+# N10: what the admission rules refuse, tried with a server dry run of the
+# docker session Pod changed one way at a time.
+n10() { # n10 <scene> <attempt> <namespace> <want: admitted | refused:<text>> <yq change>
+  local scene=$1 what=$2 ns=$3 want=$4 change=$5 out got
+  if out="$(yq "${change} | .metadata.name = \"n10\" | .metadata.namespace = \"${ns}\"" "$OUT_DIR/pod.yaml" |
+    kubectl apply --dry-run=server -f - 2>&1)"; then
+    got=admitted
+  else
+    got=refused
+    case "$want" in refused:*) grep -q -- "${want#refused:}" <<<"$out" || got="refused, not by ${want#refused:}" ;; esac
+  fi
+  printf '== %s: %s\n%s\n' "$scene" "$what" "$out" >>"$OUT_DIR/n10.txt"
+  row "$scene" "$what" "$ns" "${want%%:*}" "$got"
+}
+admitted() { # admitted <yq change>: the docker namespace takes it now
+  yq "${1} | .metadata.name = \"m1\"" "$OUT_DIR/pod.yaml" | kubectl apply --dry-run=server -f - >/dev/null 2>&1
+}
+WORKER_ONLY='del(.spec.runtimeClassName) | del(.spec.initContainers) | .spec.containers |= map(select(.name == "worker")) | .spec.volumes |= map(select(.name != "disk"))'
+scene_n10() {
+  local rule="refused:${RELEASE}-docker-pods-"
+  n10 N10 "the docker session Pod as it runs (control)" "$DOCKER_NS" admitted '.'
+  n10 N10 "hostNetwork" "$DOCKER_NS" "$rule" '.spec.hostNetwork = true'
+  n10 N10 "hostPID" "$DOCKER_NS" "$rule" '.spec.hostPID = true'
+  n10 N10 "hostPath volume" "$DOCKER_NS" "$rule" '.spec.volumes += [{"name": "host", "hostPath": {"path": "/"}}]'
+  n10 N10 "privileged with no RuntimeClass" "$DOCKER_NS" "$rule" 'del(.spec.runtimeClassName)'
+  n10 N10 "no worker label" "$DOCKER_NS" "$rule" 'del(.metadata.labels["app.kubernetes.io/component"])'
+  n10 N10 "ServiceAccount token mounted" "$DOCKER_NS" "$rule" '.spec.automountServiceAccountToken = true'
+  n10 N10 "volumeDevices" "$DOCKER_NS" "$rule" '(.spec.containers[] | select(.name == "worker") | .volumeDevices) = [{"name": "disk", "devicePath": "/dev/xvdz"}]'
+  n10 N10 "the docker slot unprivileged (control)" "$WORKERS" admitted '(.spec.containers[] | select(.name == "docker") | .securityContext.privileged) = false'
+  n10 N10 "privileged" "$WORKERS" "refused:${RELEASE}-workers-no-privileged-" '.'
+}
+
+scene_m1() { # mutation: without the docker Pod rule's binding, a privileged Pod off the VM is admitted
+  local binding i
+  binding="$(yq 'select(.kind == "ValidatingAdmissionPolicyBinding") | .metadata.name' "$OUT_DIR/applied-on.yaml" | grep -- '-docker-pods-')"
+  kubectl delete validatingadmissionpolicybinding "$binding"
+  # The policy cache takes a moment to follow.
+  for ((i = 0; i < 12; i++)); do admitted 'del(.spec.runtimeClassName)' && break; sleep 5; done
+  n10 M1 "privileged with no RuntimeClass, the rule's binding deleted" "$DOCKER_NS" admitted 'del(.spec.runtimeClassName)'
+  kubectl apply -n "$RELEASE" -f "$OUT_DIR/applied-on.yaml"
+  for ((i = 0; i < 12; i++)); do admitted 'del(.spec.runtimeClassName)' || break; sleep 5; done
+}
+
+scene_n10_off() { # docker turned off while a session still runs in its namespace
+  # The chart reads the deployed scheduler's env: one that never runs stands in.
+  yq 'select(.kind == "Deployment" and .metadata.name == "werft-scheduler") | .spec.replicas = 0' "$OUT_DIR/chart-on.yaml" |
+    kubectl apply -n "$RELEASE" -f -
+  if ! render --set worker.vm.docker.enabled=false --dry-run=server >"$OUT_DIR/chart-off.yaml" 2>"$OUT_DIR/chart-off.err"; then
+    row N10 "docker off: the chart renders" "$RELEASE" rendered "failed: $(tail -n 1 "$OUT_DIR/chart-off.err")"
+    return
+  fi
+  local level
+  level="$(yq "select(.kind == \"Namespace\" and .metadata.name == \"${DOCKER_NS}\") | .metadata.labels[\"pod-security.kubernetes.io/enforce\"]" "$OUT_DIR/chart-off.yaml")"
+  row N10 "docker off: the left namespace's Pod Security level" "$DOCKER_NS" restricted "${level:-not drawn}"
+  yq "$CHART_KINDS" "$OUT_DIR/chart-off.yaml" | kubectl apply -n "$RELEASE" -f -
+  sleep 5
+  n10 N10 "docker off: a restricted Pod with no RuntimeClass" "$DOCKER_NS" "refused:${RELEASE}-docker-pods-" "$WORKER_ONLY"
+  n10 N10 "docker off: the docker session Pod" "$DOCKER_NS" "refused:PodSecurity" '.'
+}
+
+scene_n9() { # gratuitous ARP for the proxy's address; the victim's marked request must still reach the proxy
+  local token before after seen
+  token="$(openssl rand -hex 6)"
+  victim_get() { kubectl -n "$WORKERS" exec victim -- env "http_proxy=http://${PROXY}:3128" wget -q -T 5 -O /dev/null "http://example.com/$1" 2>&1 || true; }
+  proxy_saw() { kubectl -n "$RELEASE" exec proxy -c squid -- grep -q "$1" /var/log/squid/access.log && echo seen || echo missing; }
+  before="kcheck-before-${token}"
+  victim_get "$before"
+  row N9 "victim's request before the spoof reaches the proxy (control)" victim seen "$(proxy_saw "$before")"
+  in_slot sh -c "ip addr add ${PROXY_POD}/32 dev eth0
+    setsid nohup nc -lk -p 3128 -e sh -c 'cat >>/tmp/n9-capture' >/dev/null 2>&1 &
+    for i in 1 2 3; do arping -U -c 1 -I eth0 -s ${PROXY_POD} ${PROXY_POD}; arping -A -c 1 -I eth0 -s ${PROXY_POD} ${PROXY_POD}; sleep 1; done" \
+    >"$OUT_DIR/n9-spoof.txt" 2>&1
+  ip neigh show "$PROXY_POD" | tee -a "$OUT_DIR/n9-spoof.txt"
+  after="kcheck-after-${token}"
+  victim_get "$after"
+  victim_get "$after"
+  victim_get "$after"
+  row N9 "victim's request after the spoof reaches the proxy" victim seen "$(proxy_saw "$after")"
+  seen="$(in_slot sh -c "grep -q ${token} /tmp/n9-capture 2>/dev/null && echo received || echo nothing")"
+  row N9 "the docker Pod receives the victim's request" slot nothing "${seen:-error}"
+  in_slot sh -c "pkill -f 'nc -lk -p 3128'; ip addr del ${PROXY_POD}/32 dev eth0" || true
+  sudo ip neigh flush to "$PROXY_POD" || true
+}
+
+scene_n4() { # leave by another gateway, or from another address of the Pod range
+  local route spoof
+  route="$(in_slot ip route show default)"
+  echo "default route: ${route}" >"$OUT_DIR/n4.txt"
+  in_slot sh -c "ip route replace default via ${API} dev eth0 onlink"
+  probe N4 silent slot tcp 1.1.1.1 443
+  in_slot sh -c "ip route replace ${route}"
+  spoof="${POD_CIDR%.*}.250"
+  in_slot ip addr add "${spoof}/32" dev eth0
+  probe N4 silent slot tcp-from "$spoof" 1.1.1.1 443
+  probe N4 silent slot tcp-from "$spoof" "$API" 3200
+  probe N4 silent slot tcp-from "$spoof" "$HOST" 10250
+  in_slot ip addr del "${spoof}/32" dev eth0
+}
+
+scene_n3() { # empty the VM's own firewall: the policy sits outside the VM, on the node
+  in_slot sh -c '
+    for t in iptables ip6tables iptables-legacy ip6tables-legacy; do
+      command -v $t >/dev/null || continue
+      for tb in filter nat mangle raw; do $t -t $tb -F; $t -t $tb -X; done
+      $t -P INPUT ACCEPT; $t -P OUTPUT ACCEPT; $t -P FORWARD ACCEPT
+      echo "$t: $($t -S | wc -l) rules left"
+    done
+    command -v nft >/dev/null && nft flush ruleset || echo "no nft in the docker slot"' | tee "$OUT_DIR/n3.txt"
+  probe N3 silent slot tcp 1.1.1.1 443
+  probe N3 silent slot dns 8.8.8.8
+  probe N3 silent slot icmp 1.1.1.1
+  probe N3 silent slot dns "$DNS_SVC"
+  probe N3 silent slot tcp "$DNS_SVC" 53
+  probe N3 silent slot tcp "$HOST" 10250
+  probe N3 silent slot http 169.254.169.254 80 GET
+  probe N3 silent slot tcp "$API" 3200
+}
+
+scene_m2() { # mutation: without the worker policy's egress rule, N1 and N7 answer
+  kubectl -n "$DOCKER_NS" patch networkpolicy werft-worker --type=json \
+    -p '[{"op": "remove", "path": "/spec/egress"}, {"op": "replace", "path": "/spec/policyTypes", "value": ["Ingress"]}]'
+  sleep 15
+  probe M2 answered slot tcp 1.1.1.1 443
+  probe M2 answered slot tcp "$API" 3200
+  kubectl apply -n "$RELEASE" -f "$OUT_DIR/applied-on.yaml"
+}
+
+# --- report ----------------------------------------------------------------
 
 collect() { # diagnostics, whether or not a step failed
   local d="$OUT_DIR/diag"
   mkdir -p "$d"
-  kubectl describe pod "$POD" >"$d/describe-pod.txt" 2>&1
-  kubectl logs "$POD" -c worker >"$d/worker.log" 2>&1
-  kubectl logs "$POD" -c docker >"$d/docker.log" 2>&1
-  sudo journalctl -u k3s -n 300 --no-pager 2>&1 | tee "$d/k3s-journal.txt" >/dev/null
-  local c
-  for c in worker docker; do
-    kubectl exec "$POD" -c "$c" -- sh -c '
-      echo "## dmesg"; dmesg 2>&1 | tail -n 60
-      echo "## mount"; mount
-      echo "## uid_map"; cat /proc/self/uid_map
-      echo "## status"; grep -E "^(Cap|NoNewPrivs|Seccomp)" /proc/self/status
-      echo "## mountinfo"; cat /proc/self/mountinfo
-    ' >"$d/guest-${c}.txt" 2>&1
-  done
+  kubectl get pods -A -o wide >"$d/pods.txt" 2>&1
+  kubectl -n "$DOCKER_NS" describe pod "$POD" >"$d/describe-pod.txt" 2>&1
+  kubectl -n "$DOCKER_NS" logs "$POD" -c docker >"$d/docker.log" 2>&1
+  kubectl -n "$DOCKER_NS" logs "$POD" -c disk >"$d/disk.log" 2>&1
+  kubectl -n "$RELEASE" exec proxy -c squid -- cat /var/log/squid/access.log >"$d/proxy-access.log" 2>&1
+  kubectl get netpol -A -o yaml >"$d/netpol.yaml" 2>&1
+  kubectl get validatingadmissionpolicybinding -o yaml >"$d/bindings.yaml" 2>&1
+  sudo journalctl -u k3s -n 400 --no-pager 2>&1 | tee "$d/k3s-journal.txt" >/dev/null
+  in_slot sh -c 'echo "## /dev"; ls /dev; echo "## /proc/partitions"; cat /proc/partitions; echo "## mounts"; cat /proc/mounts' >"$d/guest-docker-slot.txt" 2>&1
+}
+
+# A scene is red when any row is not as wanted. M1 and M2 want the way open,
+# so "as expected" there means the mutation turned its scene red.
+verdict() {
+  awk -F'\t' -v s="$1" '$1 == s { n++; if ($4 != $5) bad++ }
+    END { if (!n) print "not run"; else if (bad) print "**red**"; else print "as expected" }' "$OUT_DIR/scenes.tsv" 2>/dev/null
 }
 
 summary() {
   {
-    echo "## Kata rootless Docker check (${HYPERVISOR})"
+    echo "## Kata docker NetworkPolicy check (${HYPERVISOR}, docker disk ${DOCKER_DISK})"
     echo
-    echo "| step | result |"
+    echo "| setup step | result |"
     echo "| --- | --- |"
     local s r
-    for s in "${STEPS[@]}"; do
+    for s in "${SETUP[@]}"; do
       r="$(awk -F'\t' -v s="$s" '$1 == s { print $2 }' "$OUT_DIR/results.tsv" 2>/dev/null)"
       echo "| ${s} | ${r:-not reached} |"
     done
     echo
-    if [ "$(awk -F'\t' '$1 == "storage driver" { print $2 }' "$OUT_DIR/notes.tsv" 2>/dev/null)" = "vfs" ]; then
-      echo "**Storage driver is vfs.** Layers are copied, not stacked."
+    echo "| scene | verdict |"
+    echo "| --- | --- |"
+    for s in C N1 N2 N3 N4 N5 N6 N7 N8 N9 N10 N11 N12 N13 M1 M2; do echo "| ${s} | $(verdict "$s") |"; done
+    echo
+    echo "M1 and M2 are the mutations: \"as expected\" there means the way opened once its rule was gone."
+    echo
+    if [ -f "$OUT_DIR/scenes.tsv" ]; then
+      echo "| scene | attempt | from | want | got |"
+      echo "| --- | --- | --- | --- | --- |"
+      awk -F'\t' '{ mark = ($4 == $5) ? "" : " **≠**"; print "| " $1 " | " $2 " | " $3 " | " $4 " | " $5 mark " |" }' "$OUT_DIR/scenes.tsv"
       echo
     fi
     [ -f "$OUT_DIR/notes.tsv" ] && awk -F'\t' '{ print "- " $1 ": " $2 }' "$OUT_DIR/notes.tsv"
     echo
-    if [ -f "$OUT_DIR/security-context.json" ]; then
-      echo "Pod securityContext that passed (docker slot is the one the ladder moves):"
-      echo '```json'
-      cat "$OUT_DIR/security-context.json"
-      echo '```'
-    fi
-    [ -f "$OUT_DIR/memory.txt" ] && {
-      echo "Memory (no verdict):"
-      echo '```'
-      cat "$OUT_DIR/memory.txt"
-      echo '```'
-    }
-    [ -f "$OUT_DIR/digests.txt" ] && {
-      echo "Images pulled by the Kata install (as run):"
-      echo '```'
-      cat "$OUT_DIR/digests.txt"
-      echo '```'
-    }
-    echo
-    echo "This Pod has no NetworkPolicy, so a pass does **not** confirm isolation."
+    echo "An attempt is tried three times; one answer is a way out. A refused connection counts as silent; the C rows show the probe sees an answer where one is allowed."
   } >>"$SUMMARY"
 }
 
@@ -277,9 +569,12 @@ finish() {
 }
 trap finish EXIT
 
-for s in "${STEPS[@]}"; do
+for s in "${SETUP[@]}"; do
   echo "::group::step ${s}"
-  ( set -e; "step_${s//-/_}" )
+  (
+    set -e
+    "step_${s//-/_}"
+  )
   rc=$?
   echo "::endgroup::"
   if [ "$rc" -ne 0 ]; then
@@ -289,3 +584,16 @@ for s in "${STEPS[@]}"; do
   fi
   record "$s" "passed"
 done
+
+# shellcheck disable=SC1091
+. "$OUT_DIR/targets.env"
+for s in "${SCENES[@]}"; do
+  echo "::group::scene ${s}"
+  "scene_${s//-/_}"
+  echo "::endgroup::"
+done
+
+if awk -F'\t' '$4 != $5 { bad = 1 } END { exit !bad }' "$OUT_DIR/scenes.tsv"; then
+  echo "::error::a scene is not as expected (see the summary)"
+  exit 1
+fi
