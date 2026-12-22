@@ -1,0 +1,119 @@
+# Stand-ins for the scenes (94S-3559). run.sh applies this file whole.
+#
+# - proxy: a forward proxy with an allow list, labelled as the egress proxy so
+#   the chart's egress-proxy policy picks it. 3128 and 3129 are its ports;
+#   8080 listens too, as a port of the proxy Pod that workers may not reach.
+# - api and db: listeners on 3200 and 5432. No chart policy picks them, so
+#   only the worker policy stands between a worker and them.
+# - victim: a worker Pod in the worker namespace (same node, runc), held by
+#   the chart's worker policy, listening on 8080.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: kcheck-squid
+  namespace: werft
+data:
+  squid.conf: |
+    http_port 3128
+    http_port 3129
+    acl allowed dstdomain .docker.io .docker.com .cloudflarestorage.com example.com
+    acl SSL_ports port 443
+    acl CONNECT method CONNECT
+    http_access deny CONNECT !SSL_ports
+    http_access allow allowed
+    http_access deny all
+    cache deny all
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: proxy
+  namespace: werft
+  labels:
+    app.kubernetes.io/name: werft
+    app.kubernetes.io/instance: werft
+    app.kubernetes.io/component: egress-proxy
+spec:
+  automountServiceAccountToken: false
+  containers:
+    - name: squid
+      image: ubuntu/squid@sha256:6a097f68bae708cedbabd6188d68c7e2e7a38cedd05a176e1cc0ba29e3bbe029
+      ports:
+        - containerPort: 3128
+        - containerPort: 3129
+      volumeMounts:
+        - name: conf
+          mountPath: /etc/squid/squid.conf
+          subPath: squid.conf
+    - name: other
+      image: docker:29.10.2-cli@sha256:cc8dfc3346c62e18fef4a763004e6a4a09edbe23c2796b5a531bc416fea27439
+      command: ["nc", "-lk", "-p", "8080", "-e", "/bin/cat"]
+  volumes:
+    - name: conf
+      configMap:
+        name: kcheck-squid
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: proxy
+  namespace: werft
+spec:
+  selector:
+    app.kubernetes.io/component: egress-proxy
+  ports:
+    - {name: proxy, port: 3128}
+    - {name: question, port: 3129}
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: api
+  namespace: werft
+  labels:
+    kcheck: api
+spec:
+  automountServiceAccountToken: false
+  containers:
+    - name: listen
+      image: docker:29.10.2-cli@sha256:cc8dfc3346c62e18fef4a763004e6a4a09edbe23c2796b5a531bc416fea27439
+      command: ["nc", "-lk", "-p", "3200", "-e", "/bin/cat"]
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: db
+  namespace: werft
+  labels:
+    kcheck: db
+spec:
+  automountServiceAccountToken: false
+  containers:
+    - name: listen
+      image: docker:29.10.2-cli@sha256:cc8dfc3346c62e18fef4a763004e6a4a09edbe23c2796b5a531bc416fea27439
+      command: ["nc", "-lk", "-p", "5432", "-e", "/bin/cat"]
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: victim
+  namespace: werft-workers
+  labels:
+    app.kubernetes.io/part-of: werft
+    app.kubernetes.io/component: worker
+    werft.installation: "local"
+spec:
+  serviceAccountName: werft-worker
+  automountServiceAccountToken: false
+  containers:
+    - name: worker
+      image: docker:29.10.2-cli@sha256:cc8dfc3346c62e18fef4a763004e6a4a09edbe23c2796b5a531bc416fea27439
+      command: ["nc", "-lk", "-p", "8080", "-e", "/bin/cat"]
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        allowPrivilegeEscalation: false
+        capabilities:
+          drop: ["ALL"]
+        seccompProfile:
+          type: RuntimeDefault
