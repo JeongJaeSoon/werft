@@ -59,7 +59,6 @@ import { skillRepositorySkillsJa } from "./skill-repository-skills.ts";
 import { skillRepositoryWaitJa } from "./skill-repository-wait.ts";
 import { skillReviewJa } from "./skill-review.ts";
 import { slackChannelKindCheckJa } from "./slack-channel-kind-check.ts";
-import { teamBudgetJa } from "./team-budget.ts";
 import { teamsJa } from "./teams.ts";
 import { usageJa } from "./usage.ts";
 import { workspaceJa } from "./workspace.ts";
@@ -479,7 +478,6 @@ export const ja: Record<MessageKey, string> = {
   ...inboxJa,
   ...membersJa,
   ...teamsJa,
-  ...teamBudgetJa,
   ...agentListJa,
   ...agentNewJa,
   ...agentSettingsJa,

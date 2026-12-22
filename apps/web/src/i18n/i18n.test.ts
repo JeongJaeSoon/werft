@@ -201,7 +201,6 @@ import {
   slackChannelKindCheckJa,
   slackChannelKindCheckKo,
 } from "./slack-channel-kind-check.ts";
-import { teamBudgetEn, teamBudgetJa, teamBudgetKo } from "./team-budget.ts";
 import { teamsEn, teamsJa, teamsKo } from "./teams.ts";
 import { usageEn, usageJa, usageKo } from "./usage.ts";
 import { workspaceEn, workspaceJa, workspaceKo } from "./workspace.ts";
@@ -754,7 +753,6 @@ describe("i18n", () => {
         inboxKo,
         membersKo,
         teamsKo,
-        teamBudgetKo,
         agentListKo,
         agentNewKo,
         agentSettingsKo,
@@ -824,7 +822,6 @@ describe("i18n", () => {
         inboxJa,
         membersJa,
         teamsJa,
-        teamBudgetJa,
         agentListJa,
         agentNewJa,
         agentSettingsJa,
@@ -894,7 +891,6 @@ describe("i18n", () => {
         inboxEn,
         membersEn,
         teamsEn,
-        teamBudgetEn,
         agentListEn,
         agentNewEn,
         agentSettingsEn,

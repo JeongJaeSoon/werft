@@ -208,8 +208,6 @@ export type ChatSetup = {
   slackUrl: string;
   owner: Cookie;
   workspaceId: string;
-  /** The managing team of the run's agents. */
-  teamId: string;
   tag: string;
   chat: ChatSpec;
   makeAgent: (slug: string) => Promise<Agent>;
@@ -291,12 +289,6 @@ export async function setUpChat(setup: ChatSetup): Promise<Channel[]> {
     body: unknown = {},
     expect = 200,
   ) => send(apiUrl, owner.cookie, method, path, body, expect);
-  // An agent's own calls (the judgments of overheard posts) are refused
-  // while its team has no budget limit: one the scene never reaches.
-  await ownerSend("PUT", `/v1/teams/${setup.teamId}/budget-limit`, {
-    cost_usd: null,
-    tokens: 1_000_000_000_000,
-  });
   const minted = await mock(slackUrl, "/fake/config-tokens", {});
   await ownerSend(
     "PUT",
@@ -310,6 +302,12 @@ export async function setUpChat(setup: ChatSetup): Promise<Channel[]> {
   // One at a time: each install rewrites the workspace's Slack state.
   for (let index = 0; index < chat.channels; index += 1) {
     const { agentId } = await setup.makeAgent(`seat-${setup.tag}-ch${index}`);
+    // An agent's own calls (the judgments of overheard posts) are refused
+    // while it has no budget: one the scene never reaches.
+    await ownerSend("PUT", `/v1/agents/${agentId}/budget-limit`, {
+      cost_usd: null,
+      tokens: 1_000_000_000_000,
+    });
     await ownerSend("POST", `/v1/agents/${agentId}/slack/app`);
     const app = (await ownerSend("GET", `/v1/agents/${agentId}/slack/app`)).json
       .slack_app as { app_id: string };

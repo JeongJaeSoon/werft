@@ -32,7 +32,7 @@ export PLATFORM_SECRET_KEY=$(openssl rand -hex 32)
 scripts/verify/up.sh infra/compose.mock-slack.yml infra/compose.conversation-runtime.yml
 ```
 
-새 RUN으로 [procedures.md](./procedures.md)의 P-SETUP, P-WEB-LOGIN의 owner 생성·로그인, `ap_store_keys`, P-API-AGENTS의 팀·에이전트·release·활성화, P-SLACK-SETUP의 앱·설치까지 끝낸다. ids.sh에는 `WS`·`TEAM`·`AID`를 적는다. P-API-AGENTS는 `TEAM`(에이전트의 담당 팀)을 출력하지 않으므로, 그 셸에서 `printf 'TEAM=%s\n' "$TEAM"`으로 출력해 적는다(아래 한도 PUT이 쓴다). 이어서 이벤트 입구를 확인하고 앱 id를 적는다.
+새 RUN으로 [procedures.md](./procedures.md)의 P-SETUP, P-WEB-LOGIN의 owner 생성·로그인, `ap_store_keys`, P-API-AGENTS의 팀·에이전트·release·활성화, P-SLACK-SETUP의 앱·설치까지 끝낸다. ids.sh에는 `WS`·`AID`를 적는다. 이어서 이벤트 입구를 확인하고 앱 id를 적는다.
 
 ```sh
 # Actor: owner.
@@ -82,7 +82,7 @@ printf 'OFFC=%s\n' "$(jq -r --arg n z1-off '.channels[] | select(.name == $n) | 
 ```sh
 # Actor: owner.
 ap_as owner
-ap_web PUT "/v1/teams/$TEAM/budget-limit" '{"cost_usd":null,"tokens":5000000}' | tail -1
+ap_web PUT "/v1/agents/$AID/budget-limit" '{"cost_usd":null,"tokens":5000000}' | tail -1
 ap_web PUT "/v1/agents/$AID/slack-bindings" "{\"channel_id\":\"$MAIN\",\"mode\":\"on\",\"home\":true}" | tail -1
 ap_web PUT "/v1/agents/$AID/slack-bindings" "{\"channel_id\":\"$SPK\",\"mode\":\"on\",\"listen\":\"free\",\"m1_judgments_per_hour\":60}" | tail -1
 ap_web PUT "/v1/agents/$AID/slack-bindings" "{\"channel_id\":\"$OFFC\",\"mode\":\"on\",\"listen\":\"off\"}" | tail -1
@@ -94,7 +94,7 @@ for i in $(seq 1 30); do [ "$(a0_val "select count(*) from slack_outbox where ki
 a0_sql "select kind, status, channel_id from slack_outbox order by created_at"
 ```
 
-기대: 한도 200, binding 넷 200(새 binding의 `listen` 기본값은 `free`, `report_mode` null). rollout은 `{"rollout":"shadow",…}` 뒤 `{"rollout":"on",…}`. receipt 두 줄 `off→shadow`, `shadow→on`, 둘 다 `by:"web"`. outbox에 `welcome`(MAIN) 하나와 `channel_notice`(MAIN, SPK) 둘이 `sent`.
+기대: 에이전트 예산 200(예산이 없으면 스스로 하는 일인 엿들은 글 판단이 돌지 않는다), binding 넷 200(새 binding의 `listen` 기본값은 `free`, `report_mode` null). rollout은 `{"rollout":"shadow",…}` 뒤 `{"rollout":"on",…}`. receipt 두 줄 `off→shadow`, `shadow→on`, 둘 다 `by:"web"`. outbox에 `welcome`(MAIN) 하나와 `channel_notice`(MAIN, SPK) 둘이 `sent`.
 
 대본: M2 턴에는 도구가 실리므로 fake 모델은 글 안의 `GATE-SPEC`을 읽는다. 결정 도구는 `mcp__conversation__reply`·`spawn_task`·`route_to_task`·`no_reply`이고 입력은 `packages/contracts/src/worker-protocol/conversation-runtime.ts`의 `conversationDecisionSchema`다. 작업 세션은 요청한 사람의 글 그대로를 받으므로 같은 `GATE-SPEC`을 다시 읽는다. 작업 쪽 엔진에는 결정 도구가 없어 그 단계는 오류로 돌아오고, 대본의 `final`이 작업의 답이 된다.
 

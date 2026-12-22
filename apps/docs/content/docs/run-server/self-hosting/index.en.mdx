@@ -52,7 +52,7 @@ A workspace admin stops all of the workspace's work at once with `POST /v1/works
 
 ### Agent monthly budget [#팀-월-예산-한도]
 
-The monthly budget in an agent's settings (`/agents/<agent-id>?tab=settings`) applies to that agent's model calls. Work the agent starts itself (routines, watched items, first introductions in a channel, and judging messages that do not mention it) does not start when the agent has no budget or has reached 80% of it. Team budgets are not used for this.
+The monthly budget in an agent's settings (`/agents/<agent-id>?tab=settings`) applies to that agent's model calls. Work the agent starts itself (routines, watched items, first introductions in a channel, and judging messages that do not mention it) does not start when the agent has no budget or has reached 80% of it.
 
 Work a person starts on the web, via a linked Slack account, or with an API key, and mentions from other bots, count against the same agent budget, and with a budget it stops at 100%. When a budget account rejects a model call, Slack posts a single notice line and does not retry automatically.
 
