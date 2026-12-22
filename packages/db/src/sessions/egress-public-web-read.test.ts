@@ -149,16 +149,19 @@ describe("public web read of an address no allowed address lists", () => {
       "workspace",
       (ids: { workspaceId: string }) => workspaceOn(ids.workspaceId),
     ],
-  ])("off it is unlisted, turned on for the %s it opens read-only", async (_unit, on) => {
-    const asked = await asking();
-    expect(await asked.find()).toEqual({ outcome: "unlisted" });
-    await on(asked);
-    expect(await asked.find()).toEqual({
-      ...opened,
-      workspaceId: asked.workspaceId,
-      rules: [READ_ONLY],
-    });
-  });
+  ])(
+    "off it is unlisted, turned on for the %s it opens read-only",
+    async (_unit, on) => {
+      const asked = await asking();
+      expect(await asked.find()).toEqual({ outcome: "unlisted" });
+      await on(asked);
+      expect(await asked.find()).toEqual({
+        ...opened,
+        workspaceId: asked.workspaceId,
+        rules: [READ_ONLY],
+      });
+    },
+  );
 
   test("the workspace's switch stored as off opens nothing", async () => {
     const { workspaceId, find } = await asking();
@@ -292,7 +295,11 @@ describe("the proxy's question while public web read is on", () => {
       deny: ["db.internal"],
       credential_hosts: [],
       rules: [
-        { kind: "allow", methods: ["GET", "HEAD", "OPTIONS"], path_patterns: [] },
+        {
+          kind: "allow",
+          methods: ["GET", "HEAD", "OPTIONS"],
+          path_patterns: [],
+        },
       ],
     });
     expect(recorded).toEqual([

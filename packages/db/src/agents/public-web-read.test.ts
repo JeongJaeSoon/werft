@@ -111,9 +111,10 @@ describe("one agent's public web read switch", () => {
     });
     const first = await store.set({ ...change(), agentId, enabled: true });
     expect(first.outcome === "saved" && first.receiptId).toBeTruthy();
-    expect(
-      await store.set({ ...change(), agentId, enabled: true }),
-    ).toEqual({ outcome: "saved", receiptId: null });
+    expect(await store.set({ ...change(), agentId, enabled: true })).toEqual({
+      outcome: "saved",
+      receiptId: null,
+    });
     expect(await receiptsOf("set_agent_public_web_read")).toEqual([
       { public_web_read_before: false, public_web_read_after: true },
     ]);

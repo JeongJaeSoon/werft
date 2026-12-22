@@ -14,7 +14,12 @@ import {
 } from "@werft-ai/ui";
 import { useId, useState } from "react";
 import { queryKeys, scopedKey } from "../api/queries.ts";
-import { refusalText, useHasPermission, useMe, useRole } from "../auth/guard.tsx";
+import {
+  refusalText,
+  useHasPermission,
+  useMe,
+  useRole,
+} from "../auth/guard.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
 import type { Outcome } from "../components/outcome.tsx";
 import { SECTION_BODY } from "../components/section-body.ts";
@@ -191,9 +196,7 @@ export function AgentPublicWebRead({ agentId }: { readonly agentId: string }) {
       await queryClient.invalidateQueries({ queryKey: key });
       setNotice(
         t(
-          next
-            ? "publicWebRead.agent.savedOn"
-            : "publicWebRead.agent.savedOff",
+          next ? "publicWebRead.agent.savedOn" : "publicWebRead.agent.savedOff",
         ),
       );
     },

@@ -18,9 +18,9 @@ import {
   type DecisionLog,
   type PersonalMcpReviewSettingStore,
   type Principal,
+  type PublicWebReadSettingStore,
   type SlackGuestSettingStore,
   type WebFetchPreflightSettingStore,
-  type PublicWebReadSettingStore,
   type WebSearchSettingStore,
 } from "@werft-ai/platform";
 import { fakeWebSessions } from "../../../testing/web-session.ts";

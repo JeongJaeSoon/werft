@@ -8,9 +8,7 @@ import { recordRouteErrors } from "../../route-error-coverage.ts";
 import { bearerFor } from "../../test-support/bearer.ts";
 import { registerAgentPublicWebReadRoutes } from "./public-web-read.ts";
 
-const createApiApp = recordRouteErrors(
-  "routes/agents/public-web-read.test.ts",
-);
+const createApiApp = recordRouteErrors("routes/agents/public-web-read.test.ts");
 
 const WORKSPACE = crypto.randomUUID();
 const AGENT = crypto.randomUUID();

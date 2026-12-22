@@ -106,9 +106,9 @@ const on = async () => ({ public_web_read: true });
 describe("one agent's public web read", () => {
   test("[보안] an admin turns it on for the agent asked", async () => {
     const { service, calls } = serviceWith();
-    expect(
-      await outcome(service.putAgentPublicWebRead(admin, AGENT, on)),
-    ).toBe('{"public_web_read":true,"workspace_public_web_read":false}');
+    expect(await outcome(service.putAgentPublicWebRead(admin, AGENT, on))).toBe(
+      '{"public_web_read":true,"workspace_public_web_read":false}',
+    );
     expect(calls).toEqual([
       {
         workspaceId: WORKSPACE,
@@ -175,7 +175,9 @@ describe("one agent's public web read", () => {
       ),
     ).toMatch(/^FORBIDDEN|^UNAUTHORIZED/);
     expect(
-      await outcome(serviceWith().service.getAgentPublicWebRead(admin, "other")),
+      await outcome(
+        serviceWith().service.getAgentPublicWebRead(admin, "other"),
+      ),
     ).toMatch(/^NOT_FOUND|^FORBIDDEN/);
   });
 });

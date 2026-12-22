@@ -1,12 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { setupUser } from "@werft-ai/ui/test-support/dom";
 import { AGENT_ID, agentServer } from "../test-support/fake-agents.ts";
-import {
-  json,
-  me,
-  memberMe,
-  WORKSPACE_ID,
-} from "../test-support/fake-api.ts";
+import { json, me, memberMe, WORKSPACE_ID } from "../test-support/fake-api.ts";
 import { appHarness } from "../test-support/render-app.tsx";
 
 const { renderAt, screen, waitFor, within } = await appHarness();

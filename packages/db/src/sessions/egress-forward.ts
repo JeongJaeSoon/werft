@@ -1,4 +1,6 @@
 import { randomUUID } from "node:crypto";
+import { isIP } from "node:net";
+import { ALLOWED_BY_PUBLIC_WEB_READ } from "@werft-ai/contracts";
 import type {
   ClaimInput,
   EgressForwardBinding,
@@ -6,8 +8,6 @@ import type {
   EgressForwardRead,
   EgressForwardRevocation,
 } from "@werft-ai/platform";
-import { isIP } from "node:net";
-import { ALLOWED_BY_PUBLIC_WEB_READ } from "@werft-ai/contracts";
 import { egressClientAddressOf, egressHostsOpening } from "@werft-ai/platform";
 import { READ_ONLY_METHODS } from "@werft-ai/system/entry-rules";
 import {
