@@ -8,8 +8,11 @@ import {
   type ReceiptActor,
   type RepositoryAttachment,
   type RepositoryAttachRefusal,
+  type WerftConfigReadOutcome,
 } from "@werft-ai/contracts";
 import { NOT_FOUND, SessionServiceError } from "../access-control/index.ts";
+import type { WerftConfigKey } from "../agents/werft-config/ports.ts";
+import { WERFT_CONFIG_READ_TIMEOUT_MS } from "../agents/werft-config/read.ts";
 import type { SessionCatalog } from "../catalog/index.ts";
 import type {
   GitHubGateStore,
@@ -30,6 +33,19 @@ import type {
 import { pathNameOf } from "./session-repository.ts";
 
 const ATTACH_POLL_MS = 500;
+
+export interface AttachmentConfiguration {
+  read(key: WerftConfigKey): Promise<{ outcome: WerftConfigReadOutcome }>;
+  deliver(
+    input: {
+      sessionId: string;
+      attemptId: string;
+      repositoryId: string;
+      receiptId: string;
+    },
+    refresh: (key: WerftConfigKey) => Promise<WerftConfigReadOutcome>,
+  ): Promise<string | null>;
+}
 
 export type AttachRepositoryInput = {
   sessionId: string;
@@ -70,6 +86,7 @@ function answer(
  */
 export function createRepositoryAttachmentService(deps: {
   store: RepositoryAttachmentStore;
+  configuration?: AttachmentConfiguration;
   /** Absent: no repository shows a restore failure. */
   pins?: Pick<RepositoryPinStore, "restoreFailures">;
   context: Pick<GitHubGateStore, "context">;
@@ -384,10 +401,55 @@ export function createRepositoryAttachmentService(deps: {
         };
       }
       const row = await settled(sessionId, outcome.row, deadline);
-      return answer(
+      const response = answer(
         row,
         outcome.outcome === "unchanged" && outcome.row.status === "attached",
       );
+      const configuration = deps.configuration;
+      if (
+        !configuration ||
+        row.status !== "attached" ||
+        row.attemptId !== input.attemptId
+      )
+        return response;
+      try {
+        const instructions = await configuration.deliver(
+          {
+            sessionId,
+            attemptId: input.attemptId,
+            repositoryId,
+            receiptId: row.receiptId,
+          },
+          async (key) => {
+            const remaining = Math.min(
+              WERFT_CONFIG_READ_TIMEOUT_MS,
+              deadline - now(),
+            );
+            // A zero-wait poll may warm the memory but cannot wait on GitHub.
+            const read = configuration.read(key).then(
+              (r) => r.outcome,
+              () => "unreachable" as const,
+            );
+            if (remaining <= 0) return "unreachable";
+            let timer: ReturnType<typeof setTimeout> | undefined;
+            try {
+              return await Promise.race([
+                read,
+                new Promise<"unreachable">((resolve) => {
+                  timer = setTimeout(() => resolve("unreachable"), remaining);
+                }),
+              ]);
+            } finally {
+              clearTimeout(timer);
+            }
+          },
+        );
+        if (instructions) response.repository_instructions = instructions;
+      } catch {
+        response.repository_instructions =
+          "The repository is attached. Its configuration could not be read.";
+      }
+      return response;
     },
   };
 }

@@ -273,14 +273,23 @@ export const repositoryAttachmentSchema = z.object({
   already_attached: z.boolean(),
   receipt_id: z.string().nullable(),
 });
-export type RepositoryAttachment = z.infer<typeof repositoryAttachmentSchema>;
+// Only the answer to the agent can carry instructions. The receipt must
+// never retain commands or environment values.
+export type RepositoryAttachment = z.infer<
+  typeof repositoryAttachmentSchema
+> & {
+  repository_instructions?: string;
+};
 
 /**
  * What the MCP tool answers: the attachment and whether it can still change.
  * `final` is false only while `status` is `pending` at the end of the wait.
  */
 export const waitedRepositoryAttachmentSchema =
-  repositoryAttachmentSchema.safeExtend({ final: z.boolean() });
+  repositoryAttachmentSchema.safeExtend({
+    final: z.boolean(),
+    repository_instructions: z.string().optional(),
+  });
 
 /**
  * What `get_workflow_run` answers: the run and whether it can still change.
