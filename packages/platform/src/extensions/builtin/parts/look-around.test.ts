@@ -61,7 +61,12 @@ describe("propose_task", () => {
       expiresAt: new Date("2026-12-23T00:00:00Z"),
     });
     const result = await tool.call(
-      { ...ARGS, item: { kind: "task", task_id: "t-1" }, repository: "o/r" },
+      {
+        ...ARGS,
+        item: { kind: "task", task_id: "t-1" },
+        repository: "o/r",
+        importance: "low",
+      },
       CALL,
     );
     expect(result.isError).toBeUndefined();
@@ -77,7 +82,20 @@ describe("propose_task", () => {
         doneWhen: "CI is green on main",
         repository: "o/r",
       },
+      importance: "low",
     });
+  });
+
+  test("a call that says nothing of how much it matters is medium, and a word outside the three is refused", async () => {
+    const { tool, asked } = partWith({
+      outcome: "opened",
+      expiresAt: new Date(),
+    });
+    await tool.call(ARGS, CALL);
+    expect(asked[0]?.input.importance).toBe("medium");
+    const refused = await tool.call({ ...ARGS, importance: "urgent" }, CALL);
+    expect(refused.isError).toBe(true);
+    expect(asked).toHaveLength(1);
   });
 
   for (const [what, extra] of [

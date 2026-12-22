@@ -1,5 +1,7 @@
 import { randomUUID } from "node:crypto";
 import {
+  LOOK_AROUND_IMPORTANCE_VALUES,
+  type LookAroundImportance,
   type LookAroundItem,
   TASK_INTERPRETATION_TEXT_MAX,
   type TaskProposalId,
@@ -18,6 +20,8 @@ export type LookAroundProposalInput = {
   /** When the item last changed, as the model read it from its place. */
   changedAt: number;
   draft: ConversationTaskDraft;
+  /** Where its run's list puts it among the run's proposals. */
+  importance: LookAroundImportance;
 };
 
 export type LookAroundProposalOutcome =
@@ -73,6 +77,12 @@ const input = z.strictObject({
     .max(128)
     .optional()
     .describe("owner/name to work in; leave out for the agent's own."),
+  importance: z
+    .enum(LOOK_AROUND_IMPORTANCE_VALUES)
+    .default("medium")
+    .describe(
+      "How much the task matters beside this run's other proposals; the run's list shows high first.",
+    ),
 });
 
 const itemOf = (item: z.infer<typeof input>["item"]): LookAroundItem => {
@@ -112,7 +122,7 @@ const REFUSED: Record<
 
 const DESCRIPTION = [
   "Proposes one task about one item found in a place this look-around routine watches. A person starts it, or it expires; nothing runs until then.",
-  "It writes only the proposal in Werft and nothing outside it. Call it once per item worth a task, with the place's id, the item, when the item last changed, and what the task would do.",
+  "It writes only the proposal in Werft and nothing outside it. Call it once per item worth a task, with the place's id, the item, when the item last changed, what the task would do, and how much it matters beside the run's others.",
   "The answer says whether it was proposed, or why not: a proposal or work about the item is already open, or an earlier one expired with no change since.",
 ].join(" ");
 
@@ -141,6 +151,7 @@ export function lookAroundPart(deps: {
                 doneWhen: args.done_when,
                 repository: args.repository ?? null,
               },
+              importance: args.importance,
             });
             switch (outcome.outcome) {
               case "opened":

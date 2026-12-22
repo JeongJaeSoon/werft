@@ -1,6 +1,6 @@
 {
-  "id": "9f8063db-3344-45f1-817a-c717b5a460a4",
-  "prevId": "b8716a05-5201-4c1e-aba5-fbb5f5c87fc2",
+  "id": "5a3109b6-0d8c-4ea6-bbe6-e8885e96053d",
+  "prevId": "7727f425-9480-4057-92df-e8c3d90a1805",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -9141,6 +9141,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "importance": {
+          "name": "importance",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "draft": {
           "name": "draft",
           "type": "jsonb",
@@ -9375,6 +9381,10 @@
         "task_proposals_source_kind_check": {
           "name": "task_proposals_source_kind_check",
           "value": "CASE \"task_proposals\".\"source_kind\"\n        WHEN 'conversation' THEN \"task_proposals\".\"conversation_id\" IS NOT NULL AND \"task_proposals\".\"topic_id\" IS NOT NULL AND \"task_proposals\".\"turn_id\" IS NOT NULL AND \"task_proposals\".\"source_ts\" IS NOT NULL AND \"task_proposals\".\"routine_run_id\" IS NULL AND \"task_proposals\".\"target_key\" IS NULL\n        WHEN 'look_around' THEN \"task_proposals\".\"conversation_id\" IS NULL AND \"task_proposals\".\"topic_id\" IS NULL AND \"task_proposals\".\"turn_id\" IS NULL AND \"task_proposals\".\"source_ts\" IS NULL AND \"task_proposals\".\"routine_run_id\" IS NOT NULL AND \"task_proposals\".\"target_key\" IS NOT NULL AND char_length(\"task_proposals\".\"target_key\") BETWEEN 1 AND 1024\n        ELSE false\n      END"
+        },
+        "task_proposals_importance_check": {
+          "name": "task_proposals_importance_check",
+          "value": "\"task_proposals\".\"importance\" IS NULL OR (\"task_proposals\".\"source_kind\" = 'look_around' AND \"task_proposals\".\"importance\" IN ('high','medium','low'))"
         },
         "task_proposals_state_check": {
           "name": "task_proposals_state_check",

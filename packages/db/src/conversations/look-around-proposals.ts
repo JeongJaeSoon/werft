@@ -165,11 +165,12 @@ export function createPostgresLookAroundProposals(
           await tx.execute(sql`
             INSERT INTO task_proposals (
               id, workspace_id, agent_id, source_kind, routine_run_id,
-              target_key, draft, state, opened_at, expires_at
+              target_key, importance, draft, state, opened_at, expires_at
             ) VALUES (
               ${input.proposalId}::uuid, ${run.workspaceId}::uuid,
               ${run.agentId}::uuid, 'look_around', ${run.runId}::uuid,
-              ${target}, ${JSON.stringify(input.draft)}::jsonb, 'open',
+              ${target}, ${input.importance},
+              ${JSON.stringify(input.draft)}::jsonb, 'open',
               now(), now() + ${openForMs} * interval '1 millisecond'
             )
             RETURNING expires_at`),

@@ -1,6 +1,12 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import type { PGlite } from "@electric-sql/pglite";
-import type { LookAroundSource, TaskProposalId } from "@werft-ai/contracts";
+import type {
+  ConversationId,
+  ConversationTopicId,
+  ConversationTurnId,
+  LookAroundSource,
+  TaskProposalId,
+} from "@werft-ai/contracts";
 import type {
   ClaimedRoutine,
   LookAroundProposalInput,
@@ -21,6 +27,7 @@ import {
   routineInput,
   routineWorld,
 } from "../testing/routines.ts";
+import { createPostgresConversationStore } from "./conversation-store.ts";
 import { createPostgresLookAroundProposals } from "./look-around-proposals.ts";
 import { createPostgresTaskProposalStore } from "./task-proposals.ts";
 
@@ -117,6 +124,7 @@ const proposal = (
     doneWhen: "CI is green",
     repository: null,
   },
+  importance: "high",
   ...overrides,
 });
 
@@ -129,6 +137,7 @@ const rows = () =>
       sourceKind: taskProposals.sourceKind,
       routineRunId: taskProposals.routineRunId,
       targetKey: taskProposals.targetKey,
+      importance: taskProposals.importance,
       turnId: taskProposals.turnId,
       topicId: taskProposals.topicId,
       conversationId: taskProposals.conversationId,
@@ -178,6 +187,7 @@ describe("a look-around run's turn", () => {
         sourceKind: "look_around",
         routineRunId: runId,
         targetKey: JSON.stringify([ISSUES.id, "number", 7]),
+        importance: "high",
         turnId: null,
         topicId: null,
         conversationId: null,
@@ -272,6 +282,17 @@ describe("any other turn", () => {
     await refusedAndNothingWritten(attemptId);
   });
 
+  // The run's own session still answers what its latest run was for these.
+  test.each([
+    ["an API key's", "api_key", crypto.randomUUID()],
+    ["a Slack bot's", "slack_bot", "B0OTHERBOT"],
+  ])("%s turn in the run's session is refused", async (_name, kind, id) => {
+    await routineRun();
+    const attemptId = crypto.randomUUID();
+    await turn("running", attemptId, { kind, id });
+    await refusedAndNothingWritten(attemptId);
+  });
+
   test("a turn another agent's look-around routine names is refused: the session's agent is the only one written for", async () => {
     const { routineId } = await routineRun({ agentId: await otherAgent() });
     const attemptId = crypto.randomUUID();
@@ -288,6 +309,36 @@ describe("any other turn", () => {
     await refusedAndNothingWritten(crypto.randomUUID());
   });
 });
+
+/** A conversation proposal's own columns: its thread, its turn and message. */
+async function conversationColumns() {
+  const conversations = createPostgresConversationStore(db);
+  const conversation = await conversations.findOrCreateConversation({
+    kind: "channel",
+    workspaceId: world.workspaceId,
+    agentId: world.agentId,
+    teamId: "T1",
+    channelId: "C1",
+  });
+  const topic = await conversations.findOrCreateThreadTopic(conversation.id, {
+    teamId: "T1",
+    channelId: "C1",
+    threadTs: "100.000100",
+  });
+  const turnId = crypto.randomUUID() as ConversationTurnId;
+  await db.execute(sql`
+    INSERT INTO conversation_turns (id, workspace_id, agent_id,
+      conversation_id, topic_id, origin, state, requester_kind, requester_id)
+    VALUES (${turnId}::uuid, ${world.workspaceId}::uuid,
+      ${world.agentId}::uuid, ${conversation.id}::uuid, ${topic.id}::uuid,
+      'm2', 'running', 'agent', ${world.agentId})`);
+  return {
+    conversationId: conversation.id as ConversationId,
+    topicId: topic.id as ConversationTopicId,
+    turnId,
+    sourceTs: "100.000100",
+  };
+}
 
 describe("the row's shape by where it came from", () => {
   const insert = async (values: Partial<typeof taskProposals.$inferInsert>) => {
@@ -317,6 +368,15 @@ describe("the row's shape by where it came from", () => {
     await expect(
       insert({ sourceKind: "look_around", routineRunId: runId }),
     ).rejects.toThrow();
+    // A conversation row whole in its own columns names no run nor target.
+    const conversation = await conversationColumns();
+    await expect(
+      insert({ ...conversation, targetKey: "x" as never }),
+    ).rejects.toThrow();
+    await expect(
+      insert({ ...conversation, routineRunId: runId }),
+    ).rejects.toThrow();
+    await insert(conversation);
     await expect(
       insert({ sourceKind: "other" as never, routineRunId: runId }),
     ).rejects.toThrow();
@@ -325,7 +385,7 @@ describe("the row's shape by where it came from", () => {
       routineRunId: runId,
       targetKey: "x" as never,
     });
-    expect(await rows()).toHaveLength(1);
+    expect(await rows()).toHaveLength(2);
   });
 
   test("the expiry pass, which closes a thread's message, leaves a look-around row past its time alone", async () => {
