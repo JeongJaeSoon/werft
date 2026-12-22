@@ -673,10 +673,25 @@ describe("the plan a launch is reserved from", () => {
     ).toBe("written");
     expect(await toPlan(RAISED)).toEqual([]);
     const rows = await plansOf(who.sessionId);
-    expect(rows.map((row) => row.installedLowest)).toEqual([
+    expect(rows.map((row) => row.installedLowest).sort()).toEqual([
       "reduced",
       "standard",
     ]);
+    const intent = await reserve(who.sessionId, {
+      launchPlan: { installed: RAISED },
+    });
+    expect(intent?.runtime).toBe("standard");
+  });
+
+  test("a raised lowest level that decides the same writes a new plan, and the launch is reserved from it", async () => {
+    const who = await waiting("standard");
+    await store.recordLaunchPlan(plan(who, { agentLevel: "standard" }));
+    const RAISED: InstalledIsolation = { ...BOTH, lowest: "standard" };
+    expect(
+      await store.recordLaunchPlan(
+        plan(who, { agentLevel: "standard", installed: RAISED }),
+      ),
+    ).toBe("written");
     const intent = await reserve(who.sessionId, {
       launchPlan: { installed: RAISED },
     });
