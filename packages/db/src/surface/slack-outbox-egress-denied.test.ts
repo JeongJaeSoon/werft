@@ -24,6 +24,8 @@ type Denial = {
   port: number;
   /** Seconds before now. */
   ago: number;
+  /** Set for a refusal at an address that is open, such as a method. */
+  reason?: "method";
 };
 
 const SCENES: Record<string, { turns: number; denials: Denial[] }> = {
@@ -53,6 +55,20 @@ const SCENES: Record<string, { turns: number; denials: Denial[] }> = {
     turns: 2,
     denials: [
       { turn: 1, attempt: "att-1", host: "old.example", port: 443, ago: 50 },
+    ],
+  },
+  // Opened by an allowed row or public web read, then refused a method.
+  "a refused method at an open address": {
+    turns: 1,
+    denials: [
+      {
+        turn: 1,
+        attempt: "att-1",
+        host: "open.example",
+        port: 443,
+        ago: 30,
+        reason: "method",
+      },
     ],
   },
   "a refusal naming no turn": {
@@ -130,10 +146,10 @@ beforeAll(async () => {
     for (const denial of scene.denials) {
       await db.execute(sql`
         INSERT INTO egress_denials (id, session_id, attempt_id, turn_id, host,
-          port, created_at)
+          port, reason, created_at)
         VALUES (gen_random_uuid(), ${sessionId}::uuid, ${denial.attempt},
           ${denial.turn === null ? null : turnIds.get(denial.turn)}::bigint,
-          ${denial.host}, ${denial.port},
+          ${denial.host}, ${denial.port}, ${denial.reason ?? null},
           now() - ${`${denial.ago} seconds`}::interval)`);
     }
   }
@@ -162,6 +178,7 @@ test("a turn's answer names the addresses the egress refused in that turn, each 
       ],
     ],
     "an earlier turn's refusal": [[{ host: "old.example", port: 443 }], null],
+    "a refused method at an open address": [null],
     "a refusal naming no turn": [null],
   });
 });

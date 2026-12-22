@@ -613,13 +613,13 @@ export async function enqueueSlackCapacityWaits(deps: {
   return waits.length;
 }
 
-// The agent's access tab, where its admin sees blocked addresses and asks
-// for them.
+// The agent's permissions tab, where its admin sees blocked addresses and
+// asks for them.
 const agentAccessUrl = (consoleOrigin: string | null, agentId: string) =>
   consoleOrigin === null
     ? undefined
     : new URL(
-        `/agents/${encodeURIComponent(agentId)}?tab=access`,
+        `/agents/${encodeURIComponent(agentId)}?tab=permissions`,
         consoleOrigin,
       ).toString();
 

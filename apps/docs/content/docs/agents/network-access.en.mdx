@@ -118,6 +118,8 @@ A push gets through `GET …/info/refs?service=git-receive-pack` (only the part 
 
 Connections blocked because their address is not listed, or because the request is outside the allowed methods and paths, appear in the session as [blocked destinations](/sessions/lifecycle#blocked-destinations) and are aggregated per agent and `host:port`. Only the host and port, the refusal reason, and the method of an opened request are stored, never paths. Each row tracks first refused time, last refused time, and recorded refused turns.
 
+When a turn asked for in Slack ends after a connection outside the allowed addresses was refused, one line under that turn's answer names the refused `host:port`. Paths and queries are not included. A method or path refused at an address that is already open is not listed there.
+
 Each row's `reasons`, `methods`, and `hints` carry each value from the refusals grouped into it once, and the console shows the reasons and refused methods under the row. The API and records from before these fields existed have none of the three.
 
 | `reasons` value | Meaning |

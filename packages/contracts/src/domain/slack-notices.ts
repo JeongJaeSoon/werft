@@ -292,7 +292,8 @@ const SLACK_NOTICE_MESSAGES_KO = {
     "Slack에서 이 채널의 공유 여부나 요청한 사람을 확인하지 못해 워크스페이스에 연결된 도구를 쓰지 않았어요",
   // Under a turn's answer, once: the addresses the egress refused in it
   // (egressDeniedText).
-  egressDenied: "막힌 주소: {hosts}. 에이전트 관리자가 허용을 요청할 수 있어요",
+  egressDenied:
+    "막힌 주소: {hosts}. 워크스페이스 관리자만 열 수 있고, 에이전트 관리자는 허용을 요청할 수 있어요",
   egressDeniedMore: "{hosts} 외 {count}곳",
   // Once per person and thread, as Slack's not telling who wrote a post
   // ends its last try with no turn made.
@@ -613,7 +614,7 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     workspaceToolsUnconfirmed:
       "Slackでこのチャンネルの共有状況または依頼した人を確認できなかったため、ワークスペースに接続されたツールは使いませんでした",
     egressDenied:
-      "ブロックされた宛先: {hosts}。エージェントの管理者が許可を依頼できます",
+      "ブロックされた宛先: {hosts}。開けるのはワークスペースの管理者だけで、エージェントの管理者は許可を依頼できます",
     egressDeniedMore: "{hosts} ほか{count}件",
     authorUnconfirmed:
       "Slackで送信した人を確認できなかったため、このメッセージを処理できませんでした。しばらくしてからもう一度メンションしてください",
@@ -895,7 +896,7 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     workspaceToolsUnconfirmed:
       "Slack could not confirm whether this channel is shared or who made this request, so tools connected to the workspace were not used",
     egressDenied:
-      "Blocked addresses: {hosts}. An agent admin can ask for them to be allowed",
+      "Blocked addresses: {hosts}. Only a workspace admin can open them; an agent admin can ask for that",
     egressDeniedMore: "{hosts} and {count} more",
     authorUnconfirmed:
       "Slack could not confirm who sent this message, so it was not handled. Please mention me again in a moment.",

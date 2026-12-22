@@ -46,7 +46,7 @@ async function textsFor(
 }
 
 const ACCESS =
-  "https://console.example/agents/00000000-0000-4000-8000-00000000a6e1?tab=access";
+  "https://console.example/agents/00000000-0000-4000-8000-00000000a6e1?tab=permissions";
 
 test("a turn the egress refused addresses in says which under its answer, once, with the agent's access page, in the thread's language", async () => {
   expect(
@@ -73,15 +73,15 @@ test("a turn the egress refused addresses in says which under its answer, once, 
     { kind: "reply", text: "done" },
     {
       kind: "reply",
-      text: `done\n\n막힌 주소: \`api.example.com:443\`. 에이전트 관리자가 허용을 요청할 수 있어요\n${ACCESS}`,
+      text: `done\n\n막힌 주소: \`api.example.com:443\`. 워크스페이스 관리자만 열 수 있고, 에이전트 관리자는 허용을 요청할 수 있어요\n${ACCESS}`,
     },
     {
       kind: "failure_notice",
-      text: `We couldn't process the request right now. Try again shortly\n\nBlocked addresses: \`a.example:443\`, \`[2001:db8::1]:8443\`. An agent admin can ask for them to be allowed\n${ACCESS}`,
+      text: `We couldn't process the request right now. Try again shortly\n\nBlocked addresses: \`a.example:443\`, \`[2001:db8::1]:8443\`. Only a workspace admin can open them; an agent admin can ask for that\n${ACCESS}`,
     },
     {
       kind: "reply",
-      text: `done\n\nこのチャンネルは外部と共有されているため、ワークスペースに接続されたツールは使いませんでした\n\nブロックされた宛先: \`10.0.0.7:5432\`。エージェントの管理者が許可を依頼できます\n${ACCESS}`,
+      text: `done\n\nこのチャンネルは外部と共有されているため、ワークスペースに接続されたツールは使いませんでした\n\nブロックされた宛先: \`10.0.0.7:5432\`。開けるのはワークスペースの管理者だけで、エージェントの管理者は許可を依頼できます\n${ACCESS}`,
     },
     { kind: "reply", text: "done" },
   ]);
@@ -103,7 +103,7 @@ test("past five addresses the line counts the rest, and with no console it names
   ).toEqual([
     {
       kind: "reply",
-      text: "done\n\n막힌 주소: `a.example:443`, `b.example:443`, `c.example:443`, `d.example:443`, `e.example:443` 외 2곳. 에이전트 관리자가 허용을 요청할 수 있어요",
+      text: "done\n\n막힌 주소: `a.example:443`, `b.example:443`, `c.example:443`, `d.example:443`, `e.example:443` 외 2곳. 워크스페이스 관리자만 열 수 있고, 에이전트 관리자는 허용을 요청할 수 있어요",
     },
   ]);
 });
