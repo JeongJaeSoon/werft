@@ -12,6 +12,7 @@ name: K8s Istio
 
 on:
   pull_request:
+    branches: [main]
     paths:
       - deploy/helm/**
       - deploy/kind/**
