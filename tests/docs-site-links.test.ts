@@ -42,7 +42,7 @@ const ALLOWED_PREFIXES: Record<string, string> = {
 };
 
 const SCANNED = [
-  "README.md",
+  "README*.md",
   "apps/**/*.{md,mdx,ts,tsx,js,jsx,mjs,json,html}",
   "packages/**/*.{md,mdx,ts,tsx,js,jsx,mjs,json,html}",
 ];
