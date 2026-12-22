@@ -311,6 +311,42 @@ describe("wireConversationReads", () => {
     await client.close();
   });
 
+  test("the follow-up tool asks Slack whether the turn's channel is shared now, and refuses a shared one", async () => {
+    const stage = await proposalPressStage(db);
+    const asked: string[] = [];
+    const turn = {
+      turnId: stage.turnId,
+      workspaceId: stage.workspaceId,
+      agentId: stage.agentId,
+      requester: { kind: "slack_user", id: "U0ASKER" },
+      place: { kind: "channel" },
+    } as unknown as ConversationToolTurn;
+    const { followUpTool } = wireConversationReads({
+      db,
+      catalog: PRESS_CATALOG,
+      store: {
+        admit: async () => ({ outcome: "admitted", turn }),
+        channelBinding: async () => ({
+          channelId: "C1",
+          externalShared: false,
+          sharingObservedAt: null,
+        }),
+      },
+      sharing: {
+        sharingOf: async (_workspace: string, _agent: string, at: string) => {
+          asked.push(at);
+          return "external";
+        },
+      },
+    } as unknown as Parameters<typeof wireConversationReads>[0]);
+    expect(
+      await followUpTool.call({
+        args: { action: "set", after_minutes: 60, note: "look again" },
+      } as unknown as Parameters<typeof followUpTool.call>[0]),
+    ).toEqual({ outcome: "refused", reason: "external_shared_channel" });
+    expect(asked).toEqual(["C1"]);
+  });
+
   test("a task's drafted repository is judged by the agent's own list over the database: written as its id, or refused", async () => {
     const stage = await proposalPressStage(db);
     const recorded: unknown[] = [];

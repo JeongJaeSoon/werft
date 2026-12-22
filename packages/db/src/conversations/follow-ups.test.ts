@@ -1085,6 +1085,21 @@ describe("follow-ups", () => {
     });
   });
 
+  test("a deleted post drops the follow-ups of its own workspace and team alone, where channel and ts are the same", async () => {
+    const { followUp } = await armed(await followUpTurn(db, world, topicId));
+    const mark = {
+      workspaceId: world.workspaceId,
+      teamId: FOLLOW_UP_TEAM,
+      channelId: FOLLOW_UP_CHANNEL,
+      ts: followUp.sourceTs,
+    };
+    await dropFollowUpsOfSource(db, { ...mark, workspaceId: randomUUID() });
+    await dropFollowUpsOfSource(db, { ...mark, teamId: "T0OTHER" });
+    expect((await rows()).map((row) => row.state)).toEqual(["pending"]);
+    await dropFollowUpsOfSource(db, mark);
+    expect((await rows()).map((row) => row.state)).toEqual(["dropped"]);
+  });
+
   describe("a set checked again as it writes", () => {
     const noted = async () => (await rows()).filter((row) => row.note !== null);
     const set = (turnId: ConversationTurnId) =>
@@ -1464,6 +1479,37 @@ describe("follow-ups", () => {
           turnId: bare,
         }),
       ).toEqual({ wokenFor: null, sourceTs: null, authorKind: null });
+    });
+
+    test("a post the turn only replied under or took up unasked is no mention to rest on", async () => {
+      const turnId = await followUpTurn(db, world, topicId);
+      for (const [ts, kind] of [
+        ["1700000000.000310", "reply"],
+        ["1700000000.000320", "proactive"],
+      ]) {
+        await client.query(
+          `INSERT INTO conversation_engagements (workspace_id, agent_id,
+             team_id, channel_id, ts, kind, conversation_turn_id)
+           VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+          [
+            world.workspaceId,
+            world.agentId,
+            FOLLOW_UP_TEAM,
+            FOLLOW_UP_CHANNEL,
+            ts,
+            kind,
+            turnId,
+          ],
+        );
+      }
+      expect(
+        (
+          await store().armingOf({
+            workspaceId: world.workspaceId,
+            turnId,
+          })
+        )?.sourceTs,
+      ).toBeNull();
     });
 
     test("a turn a follow-up woke, by its try in the line or its row: for who asked first, on the post it rested on", async () => {

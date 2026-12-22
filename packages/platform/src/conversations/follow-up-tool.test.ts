@@ -15,6 +15,7 @@ import {
   QUIET_FOLLOW_UP_CHAIN,
 } from "./follow-up-tool.ts";
 import type {
+  ConversationReadToolStore,
   ConversationToolAdmission,
   ConversationToolTurn,
 } from "./ports/conversation-read-tool-store.ts";
@@ -25,6 +26,7 @@ import type {
   FollowUpCancelInput,
   FollowUpRecord,
 } from "./ports/follow-up-store.ts";
+import type { ConversationRuntimeToken } from "./ports/runtime-token-store.ts";
 
 const id = () => crypto.randomUUID();
 const NOW = Date.parse("2026-12-16T09:00:00.000Z");
@@ -73,10 +75,14 @@ function rig(
     open?: boolean;
     chain?: FollowUpChain;
     noChains?: boolean;
+    token?: ConversationRuntimeToken;
   } = {},
 ) {
   const seen = {
     admitted: [] as string[],
+    admit: [] as Parameters<ConversationReadToolStore["admit"]>[0][],
+    arming: [] as { workspaceId: string; turnId: string }[],
+    budgetOf: [] as [string, string][],
     armingRead: 0,
     armed: [] as FollowUpArmInput[],
     cancelled: [] as FollowUpCancelInput[],
@@ -94,11 +100,13 @@ function rig(
     store: {
       admit: async (input) => {
         seen.admitted.push(input.tool);
+        seen.admit.push(input);
         return options.admission ?? { outcome: "admitted", turn };
       },
     },
     followUps: {
-      armingOf: async () => {
+      armingOf: async (input) => {
+        seen.arming.push(input);
         seen.armingRead += 1;
         return arming;
       },
@@ -124,8 +132,10 @@ function rig(
     sharingOf: async () =>
       options.sharing === undefined ? "internal" : options.sharing,
     budgets: {
-      get: async () =>
-        (options.budget === undefined ? TAKES : options.budget) as never,
+      get: async (workspaceId, agentId) => {
+        seen.budgetOf.push([workspaceId, agentId]);
+        return (options.budget === undefined ? TAKES : options.budget) as never;
+      },
     },
     ...(options.noChains === true
       ? {}
@@ -143,6 +153,7 @@ function rig(
       turnId: turn.turnId,
       leaseId: id() as ConversationTurnLeaseId,
       args,
+      ...(options.token === undefined ? {} : { token: options.token }),
     });
   return { call, seen };
 }
@@ -187,6 +198,19 @@ describe("a person's call in a channel's thread", () => {
       outcome: "set",
       replaced_note: "Look at the deploy.",
     });
+  });
+
+  test("the store is asked about the turn's own workspace and agent, under the runtime's token", async () => {
+    const turn = person();
+    const token = { id: id(), seat: "seat-a", origin: "env" as const };
+    const { call, seen } = rig(turn, { token });
+    expect((await call(SET)).outcome).toBe("set");
+    expect(seen.admit[0]?.token).toEqual(token);
+    expect(seen.arming).toEqual([
+      { workspaceId: turn.workspaceId, turnId: turn.turnId },
+    ]);
+    expect(seen.budgetOf).toEqual([[turn.workspaceId, turn.agentId]]);
+    expect(seen.armed[0]?.holder.token).toEqual(token);
   });
 
   test("365 days ahead is set; a minute past it is refused with the latest time, and nothing is written", async () => {
@@ -373,6 +397,14 @@ describe("a woken turn", () => {
       reason: "waits_for_person",
     });
     expect(seen.armed).toEqual([]);
+  });
+
+  test("its author was judged when the chain began: set with none kept on the woken turn", async () => {
+    const { call, seen } = rig(agentTurn(), {
+      arming: { wokenFor: asker, authorKind: null },
+    });
+    expect((await call(SET)).outcome).toBe("set");
+    expect(seen.armed).toHaveLength(1);
   });
 
   test("may cancel its thread's follow-up", async () => {
