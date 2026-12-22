@@ -1561,7 +1561,7 @@ describe("사용량·한도", () => {
     }
   });
 
-  test("사용량 탭: 모든 카드가 bucket=auto series를 읽고, 비용 추이만 나눠 보기 상위 4로 한 번 더 읽으며, 나눠 보기 이름·모델·에이전트·나눠 보기 카드가 breakdown을 읽는다", async () => {
+  test("사용량 탭: 모든 카드가 bucket=auto series를 읽고, 비용 추이만 나눠 보기 키 하나(상위 수는 서버 기본값)로 한 번 더 읽으며, 나눠 보기 이름·모델·에이전트·나눠 보기 카드가 breakdown을 읽는다", async () => {
     setSystemTime(NOW);
     const { api } = renderAt("/operations/usage", {
       "GET /v1/auth/me": () => json(200, me()),
@@ -1613,7 +1613,7 @@ describe("사용량·한도", () => {
         .sort(),
     ).toEqual([
       ["auto", null, null],
-      ["auto", "agent", "4"],
+      ["auto", "agent", null],
     ]);
     expect(
       usage.find((call) => call.path === "/v1/usage/summary")?.search,

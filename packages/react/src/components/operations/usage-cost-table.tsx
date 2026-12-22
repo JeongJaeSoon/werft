@@ -266,9 +266,7 @@ export function UsageCostTable({
                   by === "model" && row?.label && "font-mono text-control",
                 )}
               >
-                <Value loading={loading} width="8rem">
-                  {name}
-                </Value>
+                <Value loading={loading}>{name}</Value>
               </Text>
               <div className={cn("w-full", hide)}>
                 <UsageMeter

@@ -249,7 +249,7 @@ export function UsageCostTrend({
             className="flex min-w-0 flex-wrap items-baseline gap-x-2"
           >
             <StatValue className="text-title">
-              <Value loading={series === undefined} width="5rem">
+              <Value loading={series === undefined}>
                 {format.usd(sessions + conversations)}
               </Value>
             </StatValue>
@@ -421,15 +421,13 @@ function CostRow({
   return (
     <GridTableRow>
       <GridTableCell className="flex-col items-stretch gap-1 tabular-nums">
-        <span className="truncate [@container(width<480px)]:hidden">
-          {when}
-        </span>
+        <span className="truncate @max-md:hidden">{when}</span>
         <button
           type="button"
           aria-expanded={open}
           aria-controls={listId}
           onClick={() => setOpen(!open)}
-          className="hidden min-w-0 cursor-pointer items-center gap-1 border-0 bg-transparent p-0 text-start text-inherit focus-visible:outline-2 focus-visible:outline-focus-ring focus-visible:outline-offset-2 [@container(width<480px)]:flex"
+          className="hidden min-w-0 cursor-pointer items-center gap-1 border-0 bg-transparent p-0 text-start text-inherit focus-visible:outline-2 focus-visible:outline-focus-ring focus-visible:outline-offset-2 @max-md:flex"
         >
           <span className="min-w-0 truncate">{when}</span>
           <ChevronDown
@@ -443,7 +441,7 @@ function CostRow({
           id={listId}
           data-slot="cost-trend-names"
           hidden={!open}
-          className="grid-cols-[minmax(0,1fr)_max-content] gap-x-3 text-caption text-muted-foreground leading-5 [@container(width>=480px)]:hidden [&:not([hidden])]:grid"
+          className="grid-cols-[minmax(0,1fr)_max-content] gap-x-3 text-caption text-muted-foreground leading-5 @md:hidden [&:not([hidden])]:grid"
         >
           {columns.map((column, index) => (
             <span key={column.id} className="contents">

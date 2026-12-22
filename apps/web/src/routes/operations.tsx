@@ -24,7 +24,6 @@ import type {
   UsageToolCallsResponse,
   UsageToolsResponse,
 } from "@werft-ai/contracts";
-import { USAGE_SERIES_TOP_DEFAULT } from "@werft-ai/contracts";
 import {
   privateChannelsPending,
   refetchWhilePending,
@@ -176,9 +175,7 @@ function usageSeriesQuery(
               until,
               ...(bucket === undefined ? {} : { bucket }),
               ...narrowQuery(narrow),
-              ...(by === undefined
-                ? {}
-                : { by, top: USAGE_SERIES_TOP_DEFAULT }),
+              ...(by === undefined ? {} : { by }),
             },
           },
         }),
