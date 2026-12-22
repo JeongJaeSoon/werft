@@ -3505,22 +3505,22 @@
     {
       "idx": 675,
       "version": "7",
-      "when": 1797917453303,
-      "tag": "0675_proposal_channel_mention_only",
+      "when": 1797915397654,
+      "tag": "0675_slack_uninstall_purges",
       "breakpoints": true
     },
     {
       "idx": 676,
       "version": "7",
-      "when": 1797918025957,
-      "tag": "0676_agent_proactive_enabled",
+      "when": 1797922636634,
+      "tag": "0676_proposal_channel_mention_only",
       "breakpoints": true
     },
     {
       "idx": 677,
       "version": "7",
-      "when": 1797918147002,
-      "tag": "0677_surface_binding_listen_changed",
+      "when": 1797923084030,
+      "tag": "0677_agent_proactive_enabled",
       "breakpoints": true
     }
   ]
