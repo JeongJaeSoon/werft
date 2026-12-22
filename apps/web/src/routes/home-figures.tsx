@@ -83,7 +83,7 @@ export function HomeNow({ now }: { readonly now: number }) {
   const line = slots?.usage.sessions_in_line;
   return (
     <Section className="@container min-w-0" title={t("home.now.title")}>
-      <ul className="m-0 grid list-none grid-cols-2 gap-2 p-0 @[720px]:grid-cols-[repeat(auto-fit,minmax(10rem,1fr))] @[720px]:gap-3">
+      <ul className="m-0 grid list-none grid-cols-2 gap-2 p-0 @3xl:grid-cols-[repeat(auto-fit,minmax(--spacing(40),1fr))] @3xl:gap-3">
         <Stat
           label={t("home.now.running")}
           value={figure(figures?.running)}
@@ -157,7 +157,7 @@ function Stat({
         link,
         {
           className:
-            "block min-w-0 rounded-[var(--werft-radius-card)] bg-surface-sunken p-3 text-foreground no-underline hover:bg-hover @[720px]:p-4",
+            "block min-w-0 rounded-[var(--werft-radius-card)] bg-surface-sunken p-3 text-foreground no-underline hover:bg-hover @3xl:p-4",
         },
         <Text key="label" variant="meta" className="block">
           {label}
@@ -236,8 +236,8 @@ export function HomeCost() {
         </MoreLink>
       }
     >
-      <div className="grid grid-cols-1 gap-4 @[720px]:grid-cols-3">
-        <Card className="min-w-0 gap-3 p-4 @[720px]:col-span-2">
+      <div className="grid grid-cols-1 gap-4 @3xl:grid-cols-3">
+        <Card className="min-w-0 gap-3 p-4 @3xl:col-span-2">
           {series.isError ? (
             <LoadFailure
               error={series.error}
@@ -270,7 +270,11 @@ export function HomeCost() {
               />
             </>
           ) : (
-            <Skeleton shape="block" height="12rem" decorative />
+            <Skeleton
+              shape="block"
+              height="calc(var(--spacing) * 48)"
+              decorative
+            />
           )}
         </Card>
         <Card className="min-w-0 gap-3 p-4">
@@ -283,7 +287,7 @@ export function HomeCost() {
           ) : (
             <ul
               aria-label={t("home.cost.byAgent")}
-              className="m-0 grid list-none grid-cols-[minmax(0,max-content)_minmax(2.5rem,1fr)_max-content_max-content] items-center gap-x-3 gap-y-2 p-0"
+              className="m-0 grid list-none grid-cols-[minmax(0,max-content)_minmax(--spacing(10),1fr)_max-content_max-content] items-center gap-x-3 gap-y-2 p-0"
             >
               {rows.map((row) => (
                 <li key={row.id} className="contents">

@@ -253,7 +253,7 @@ describe("home timeline", () => {
       within(section)
         .getAllByRole("columnheader")
         .map((header) => header.textContent),
-    ).toEqual(["때", "사건", "에이전트", "어디서"]);
+    ).toEqual(["시각", "사건", "에이전트", "어디서"]);
     const rows = eventRows(section);
     expect(rows).toHaveLength(4);
     // The last cell is "어디서": a title, else the session's short id, and a
