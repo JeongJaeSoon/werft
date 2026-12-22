@@ -3508,6 +3508,13 @@
       "when": 1797917453303,
       "tag": "0675_proposal_channel_mention_only",
       "breakpoints": true
+    },
+    {
+      "idx": 676,
+      "version": "7",
+      "when": 1797918025957,
+      "tag": "0676_agent_proactive_enabled",
+      "breakpoints": true
     }
   ]
 }
