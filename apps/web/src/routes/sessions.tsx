@@ -246,7 +246,7 @@ export function SessionTabs({
       ? t("session.status.ownershipLost")
       : t(`sessions.status.${name}`);
   const row = useRef<HTMLDivElement>(null);
-  const counted = counts !== undefined;
+  const counted = Boolean(counts);
   // A phone's row is wider than the page, and its last tab is a screen of its
   // own; the counts widen the tabs once more when they arrive.
   // biome-ignore lint/correctness/useExhaustiveDependencies: runs when the tab changes or the counts arrive
