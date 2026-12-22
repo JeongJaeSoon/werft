@@ -912,6 +912,9 @@ describe("되돌리기 어려운 동작의 확인", () => {
     const edit = within(menu).getByRole("menuitem", { name: "구성원 편집" });
     await waitFor(() => expect(document.activeElement === edit).toBe(true));
     await user.keyboard("{ArrowDown}");
+    const keys = within(menu).getByRole("menuitem", { name: "개인 API 키" });
+    expect(document.activeElement === keys).toBe(true);
+    await user.keyboard("{ArrowDown}");
     const refused = within(menu).getByRole("menuitem", { name: "비활성화" });
     expect(document.activeElement === refused).toBe(true);
     expect(descriptionOf(refused)).toBe("자기 자신은 비활성화할 수 없습니다.");

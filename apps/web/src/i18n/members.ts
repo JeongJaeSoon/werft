@@ -94,8 +94,7 @@ export const membersKo = {
   "members.keys.revokeStops": "이 키로 돌던 자동화가 바로 멈춥니다.",
   "members.keys.revokeUndo":
     "되돌릴 수 없습니다. 다시 쓰려면 새 키를 만들어야 합니다.",
-  "members.keys.revokeShown":
-    "키 주인의 API 키 화면에 까닭과 함께 표시됩니다.",
+  "members.keys.revokeShown": "키 주인의 API 키 화면에 까닭과 함께 표시됩니다.",
   "members.keys.revokeKeeps": "{name} 님의 로그인과 다른 키는 그대로입니다.",
   "members.keys.revokeConfirm": "키 폐기",
   "members.keys.reason": "이유",
@@ -217,8 +216,7 @@ export const membersEn: Record<keyof typeof membersKo, string> = {
     "This cannot be undone. A new key has to be created to replace it.",
   "members.keys.revokeShown":
     "The key's owner sees it, with your reason, on their API keys screen.",
-  "members.keys.revokeKeeps":
-    "{name}'s sign-in and other keys keep working.",
+  "members.keys.revokeKeeps": "{name}'s sign-in and other keys keep working.",
   "members.keys.revokeConfirm": "Revoke key",
   "members.keys.reason": "Reason",
   "members.keys.reasonHint":
@@ -337,13 +335,13 @@ export const membersJa: Record<keyof typeof membersKo, string> = {
   "members.keys.neverUsed": "なし",
   "members.keys.empty": "個人 API キーはありません。",
   "members.keys.revokeTitle": "キーの失効: {key}",
-  "members.keys.revokeStops": "このキーで動いている自動処理はすぐに止まります。",
+  "members.keys.revokeStops":
+    "このキーで動いている自動処理はすぐに止まります。",
   "members.keys.revokeUndo":
     "元に戻せません。使い続けるには新しいキーを作成する必要があります。",
   "members.keys.revokeShown":
     "キーの持ち主の API キー画面に、理由とともに表示されます。",
-  "members.keys.revokeKeeps":
-    "{name}さんのログインと他のキーはそのままです。",
+  "members.keys.revokeKeeps": "{name}さんのログインと他のキーはそのままです。",
   "members.keys.revokeConfirm": "キーを失効",
   "members.keys.reason": "理由",
   "members.keys.reasonHint":

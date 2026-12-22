@@ -75,6 +75,9 @@ function fakeStore() {
     async list() {
       return { items: [...keys.values()], nextCursor: null };
     },
+    async listOfMember() {
+      return null;
+    },
     async revoke(input) {
       const key = keys.get(input.keyId);
       if (!key) return { outcome: "not_found" };
@@ -360,6 +363,7 @@ describe("each store outcome keeps its code, words, status and receipt byte for 
         revoke: async () => result as never,
         find: async () => KEY,
         list: async () => ({ items: [], nextCursor: null }),
+        listOfMember: async () => null,
       },
       mint: () => ({ secret: "minted", hash: new Uint8Array([1]) }),
       newId: () => RECEIPT,

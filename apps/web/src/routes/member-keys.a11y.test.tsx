@@ -82,8 +82,6 @@ describe("구성원 개인 API 키 접근성", () => {
     await waitFor(() =>
       expect(screen.queryByRole("alertdialog") === null).toBe(true),
     );
-    await waitFor(() =>
-      expect(document.activeElement === button).toBe(true),
-    );
+    await waitFor(() => expect(document.activeElement === button).toBe(true));
   });
 });

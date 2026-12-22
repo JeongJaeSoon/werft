@@ -284,9 +284,7 @@ describe("an admin and a member's personal keys", () => {
             ? { displayName: "Member", items: [listed], nextCursor: null }
             : null;
         },
-        revoke: async (
-          input: Parameters<WorkspaceKeyStore["revoke"]>[0],
-        ) => {
+        revoke: async (input: Parameters<WorkspaceKeyStore["revoke"]>[0]) => {
           if (options.down) await outage();
           if (input.workspaceId !== WORKSPACE) return { outcome: "not_found" };
           const again = (options.revoked?.length ?? 0) > 0;
@@ -383,6 +381,8 @@ describe("an admin and a member's personal keys", () => {
     ]) {
       expect((await revoke(api, body)).status, JSON.stringify(body)).toBe(400);
     }
+    const oversized = { reason: "x".repeat(REQUEST_BODY_MAX_BYTES) };
+    expect((await revoke(api, oversized)).status).toBe(413);
     expect(revoked).toEqual([]);
     expect((await revoke(api, { reason: "x".repeat(1000) })).status).toBe(200);
   });
@@ -411,9 +411,9 @@ describe("an admin and a member's personal keys", () => {
 
   test("a malformed id, a malformed cursor and an outage", async () => {
     const api = memberKeys();
-    expect(
-      (await list(api, owner, "/v1/members/nobody/api-keys")).status,
-    ).toBe(404);
+    expect((await list(api, owner, "/v1/members/nobody/api-keys")).status).toBe(
+      404,
+    );
     expect(
       (await revoke(api, undefined, owner, `${LIST}/not-a-key/revoke`)).status,
     ).toBe(404);

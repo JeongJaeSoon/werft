@@ -75,7 +75,10 @@ describe("a member's personal API keys", () => {
       ),
     ).toBeDefined();
     expect(screen.getAllByText("없음")).toHaveLength(2);
-    expect(screen.getByRole("link", { name: "구성원" })).toBeDefined();
+    const trail = screen.getByRole("navigation", {
+      name: ko["shell.breadcrumb"],
+    });
+    expect(within(trail).getByRole("link", { name: "구성원" })).toBeDefined();
   });
 
   test("says so when the member has no key", async () => {
@@ -111,9 +114,7 @@ describe("a member's personal API keys", () => {
     expect(
       await screen.findByText("deploy check 키를 폐기했습니다."),
     ).toBeDefined();
-    await waitFor(() =>
-      expect(screen.queryByText("deploy check")).toBeNull(),
-    );
+    await waitFor(() => expect(screen.queryByText("deploy check")).toBeNull());
     expect(api.calls.find((call) => call.method === "POST")?.body).toEqual({
       reason: "leaked",
     });
@@ -150,7 +151,7 @@ describe("a member's personal API keys", () => {
     const primary = {
       ...person({ user_id: MATE_ID, display_name: "Mate" }),
       primary_owner: true,
-      actions: refusedActions("primary_owner"),
+      actions: refusedActions("self_protected"),
     };
     const other = person({});
     const user = await setupUser();

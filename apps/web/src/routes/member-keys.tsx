@@ -18,7 +18,6 @@ import {
   FieldDescription,
   FieldError,
   FieldLabel,
-  FormError,
   GridTable,
   GridTableCell,
   type GridTableColumnAlign,
@@ -30,15 +29,16 @@ import {
   TableTime,
   Text,
   Textarea,
-  useNotify,
 } from "@werft-ai/ui";
 import { useId, useRef, useState } from "react";
 
 import { scopedKey } from "../api/queries.ts";
 import { useHasPermission } from "../auth/guard.tsx";
+import { FormError } from "../components/auth-page.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
 import { PagedListFooter } from "../components/paged-list-footer.tsx";
 import { StatusScreen } from "../components/status-screen.tsx";
+import { ToastProvider, useNotify } from "../components/toast.tsx";
 import { errorKey, useI18n } from "../i18n/i18n.tsx";
 
 // The contract's; the web takes contracts as types only, so a test pins it.
@@ -54,6 +54,15 @@ const ALIGN: readonly GridTableColumnAlign[] = [
 
 /** One member's personal keys, for an admin to revoke one of. */
 export function MemberKeysScreen() {
+  const { t } = useI18n();
+  return (
+    <ToastProvider dismissLabel={t("common.dismiss")}>
+      <MemberKeys />
+    </ToastProvider>
+  );
+}
+
+function MemberKeys() {
   const { t, locale } = useI18n();
   const { client } = useWerft();
   const queryClient = useQueryClient();
@@ -101,7 +110,9 @@ export function MemberKeysScreen() {
           {t("members.keys.title")}
         </h2>
         {member === undefined ? null : (
-          <Text variant="meta">{t("members.keys.intro", { name: member })}</Text>
+          <Text variant="meta">
+            {t("members.keys.intro", { name: member })}
+          </Text>
         )}
       </div>
       {keys.isPending ? (

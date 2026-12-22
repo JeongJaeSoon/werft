@@ -396,10 +396,13 @@ export function createPostgresWorkspaceKeyStore(
         eq(apiKeys.kind, "agent"),
         or(seesEveryAgentKey, administered),
       );
-      return keyPage(and(eq(apiKeys.workspaceId, workspaceId), or(own, agentKey)), {
-        limit: query.limit,
-        cursor,
-      });
+      return keyPage(
+        and(eq(apiKeys.workspaceId, workspaceId), or(own, agentKey)),
+        {
+          limit: query.limit,
+          cursor,
+        },
+      );
     },
 
     async listOfMember(workspaceId, userId, query) {
