@@ -82,6 +82,7 @@ docker run --rm -i --network none --entrypoint bun <worker-image> \
 | 使われていないセッションの整理（`session_cleanup_after_days`） | `0`（オフ） | `0`（オフ）または `30`–`3650` 日 | `7` 日前通知 → 非表示 → `7` 日後 purge（[未使用セッション整理](/run-server/self-hosting/reference/storage#안-쓰는-세션-정리)） |
 | 停止したセッションの作業領域（`EXECUTION_WORKSPACE_STOPPED_TTL_SEC`） | `86400`（`1` 日） | `0`–`315360000` 秒 | 経過後に scheduler が workspace 回収（[ストレージ](/run-server/self-hosting/reference/storage)） |
 | 一時停止したセッションの作業領域（`EXECUTION_WORKSPACE_PAUSED_TTL_SEC`） | `86400`（`1` 日） | `0`–`315360000` 秒 | 復元可能な `paused` セッションの workspace 回収 |
+| 待機中のセッションの作業領域（`workspace_detached_ttl_sec`、env なし） | `86400`（`1` 日） | `0`–`315360000` 秒 | worker が離れた開いたセッションのうち、最後のターンまで checkpoint が覆っているものの workspace 回収 |
 | 新しい作業領域の保護（`EXECUTION_WORKSPACE_GC_MIN_AGE_SEC`） | `3600`（`1` 時間） | `0`–`315360000` 秒 | 未満経過の workspace は回収候補から除外 |
 | イベントの再送のまとまり（`SSE_REPLAY_MAX_BYTES`） | `1048576`（`1` MiB） | `1`–`16777216` bytes | 追いつき再送でこの大きさずつ分けて送る |
 | トレースの内容（`TRACE_CONTENT_MODE`） | `full` | `full`・`metadata` | `metadata` はプロンプト・応答・ツール入出力を除外 |

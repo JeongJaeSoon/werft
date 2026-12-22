@@ -1,5 +1,5 @@
 {
-  "id": "95835b44-6f5f-4e3e-b7b5-fd8cac94856d",
+  "id": "20e0433a-eb52-43b9-88ba-aa62e4edcfba",
   "prevId": "91870443-2f79-4eea-8df7-6c933595d549",
   "version": "7",
   "dialect": "postgresql",
@@ -6251,12 +6251,6 @@
         "lines_deleted": {
           "name": "lines_deleted",
           "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "remote_base_commit": {
-          "name": "remote_base_commit",
-          "type": "text",
           "primaryKey": false,
           "notNull": false
         }
@@ -31692,6 +31686,12 @@
           "type": "bigint",
           "primaryKey": false,
           "notNull": true
+        },
+        "cache_creation_1h_input_tokens": {
+          "name": "cache_creation_1h_input_tokens",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": false
         },
         "cost_usd": {
           "name": "cost_usd",

@@ -77,7 +77,12 @@ import {
   SessionComposer,
   SessionControls,
 } from "./session-actions.tsx";
-import { SessionChat, StreamRestMark } from "./session-chat.tsx";
+import {
+  SessionChat,
+  StreamRestMark,
+  sessionEndedAt,
+  sessionFinished,
+} from "./session-chat.tsx";
 import { hasForkLinks, SessionForkGroup } from "./session-forks.tsx";
 import {
   SessionHeadLine,
@@ -90,6 +95,7 @@ import {
   SessionProgress,
   SessionStepList,
 } from "./session-progress.tsx";
+import { SessionRecord } from "./session-record.tsx";
 import { readSessionSteps, readsDisagree } from "./session-steps.ts";
 import { useBlockText } from "./text.ts";
 import { SessionContextMeter } from "./turn-figures.tsx";
@@ -328,6 +334,7 @@ export function SessionDetail({
   // While the platform opens the work again the stored status still reads as
   // rest, so the head says what the line under it says.
   const reopening = blockedReason(t, detail.attention)?.pending === true;
+  const finished = sessionFinished(detail);
   // Abandon settles the earliest first, as the server does. Until the turns
   // are read, nobody knows whether one is unknown, so nothing is offered.
   const unknownTurnId =
@@ -430,10 +437,22 @@ export function SessionDetail({
               ? {}
               : { noApproverAction: () => noApproverAction(detail) })}
             turns={turns.data?.items}
-            egressDenials={egressDenials}
             agentName={detail.agent?.name}
             viewerUserId={viewerUserId}
+            routine={
+              detail.routine_source
+                ? {
+                    name:
+                      "name" in detail.routine_source
+                        ? detail.routine_source.name
+                        : null,
+                  }
+                : undefined
+            }
             working={working}
+            finishedAt={
+              finished ? sessionEndedAt(detail, events.events) : undefined
+            }
             ended={ENDED_SESSION_STATUSES.some(
               (status) => status === detail.status,
             )}
@@ -567,7 +586,6 @@ export function SessionDetail({
           <SessionStepList
             session={detail}
             steps={steps}
-            now={now}
             cutOffAction={(step) =>
               continueTurn(step.turn.turn_id, t("session.steps.continue"))
             }
@@ -589,6 +607,19 @@ export function SessionDetail({
           now={now}
           held={<CheckpointHeld session={detail} />}
         />
+        {/* Drawn while its tab shows only: it repeats the chat's lines,
+            and holds nothing a switch could lose. */}
+        {current === "activity" ? (
+          <SessionRecord
+            key={`record:${detail.id}`}
+            session={detail}
+            events={events.events}
+            turns={turns.data?.items}
+            requests={pending.data?.items}
+            egressDenials={egressDenials}
+            now={now}
+          />
+        ) : null}
       </TabsContent>
       <TabsContent
         {...tabPanel("info")}
@@ -669,34 +700,45 @@ export function SessionDetail({
                 {title}
               </span>
               <span className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1 font-normal text-control">
-                <SessionStatusLabel
-                  status={cutOff && !reopening ? "failed" : detail.status}
-                  label={
-                    reopening
-                      ? t("session.status.reopening")
-                      : cutOff
-                        ? t("session.status.ownershipLost")
-                        : t(`sessions.status.${detail.status}`)
-                  }
-                  wait={detail}
-                  waitLabel={(reason) => {
-                    const key = sessionWaitMessage(reason);
-                    return (
-                      key &&
-                      withWaitPlace(t(key), detail.wait_position, {
-                        at: (place) => t("sessions.waitPlace", { place }),
-                        past: (counted) =>
-                          t("sessions.waitPlacePast", { counted }),
-                      })
-                    );
-                  }}
-                  axisLabel={t("sessions.column.status")}
-                  appearance="dot"
-                  // The kit's dot and words sit as close as StatusText's.
-                  className="min-w-0 gap-1.5 text-control"
-                />
+                {finished ? (
+                  <StatusLabel
+                    axis="turn"
+                    state="completed"
+                    label={t("session.status.finished")}
+                    axisLabel={t("sessions.column.status")}
+                    appearance="dot"
+                    className="shrink-0 gap-1.5 text-control"
+                  />
+                ) : (
+                  <SessionStatusLabel
+                    status={cutOff && !reopening ? "failed" : detail.status}
+                    label={
+                      reopening
+                        ? t("session.status.reopening")
+                        : cutOff
+                          ? t("session.status.ownershipLost")
+                          : t(`sessions.status.${detail.status}`)
+                    }
+                    wait={detail}
+                    waitLabel={(reason) => {
+                      const key = sessionWaitMessage(reason);
+                      return (
+                        key &&
+                        withWaitPlace(t(key), detail.wait_position, {
+                          at: (place) => t("sessions.waitPlace", { place }),
+                          past: (counted) =>
+                            t("sessions.waitPlacePast", { counted }),
+                        })
+                      );
+                    }}
+                    axisLabel={t("sessions.column.status")}
+                    appearance="dot"
+                    // The kit's dot and words sit as close as StatusText's.
+                    className="min-w-0 gap-1.5 text-control"
+                  />
+                )}
                 {/* A paused session otherwise reads the same as an idle one. */}
-                {detail.admission_state === "active" ? null : (
+                {detail.admission_state === "active" || finished ? null : (
                   <StatusLabel
                     axis="admission"
                     state={detail.admission_state}

@@ -1,8 +1,10 @@
 import type { SecretKey, SessionReader } from "@werft-ai/platform";
 import { createPostgresMemberStore as createMemberStoreWith } from "./access-control/members.ts";
+import { sessionAudienceCount } from "./access-control/session-shares.ts";
 import { createPullRequestDrainWith } from "./action/pull-request-drain.ts";
 import { createPostgresPushIntents as createPushIntentsWith } from "./action/push-intents.ts";
 import { createPostgresPushRequests as createPushRequestsWith } from "./action/push-requests.ts";
+import { sessionAgentStopOf } from "./agents/agent-emergency-stop.ts";
 import { conversationTurnEnded } from "./conversations/conversation-turns.ts";
 import { rewrapInstallationMasterKeyWith } from "./conversations/master-key-rewrap.ts";
 import { conversationSessionSourceParticipation as sessionSources } from "./conversations/session-source-participation.ts";
@@ -424,10 +426,13 @@ export const createPostgresSessionReader = (
       if (!session) return session;
       // A stop refuses start_fresh whatever the session's state says.
       const held = await emergencyStopHolds(db, session.id);
+      const stop = await sessionAgentStopOf(db, session.id);
       return {
         ...session,
         emergency_stop_binding_id: await emergencyStopBindingOf(db, session.id),
         emergency_stopped: held,
+        agent_emergency_stop: stop,
+        audience_count: await sessionAudienceCount(db, session.id),
         ...(held && session.start_fresh_available !== undefined
           ? { start_fresh_available: false }
           : {}),
@@ -681,5 +686,6 @@ export * from "./surface/task-proposal-messages.ts";
 export * from "./surface/thread-personal-sessions.ts";
 export * from "./surface/welcome-due.ts";
 export * from "./usage/agent-usage.ts";
+export { fillCacheHourWrites } from "./usage/cache-hour-writes.ts";
 export * from "./usage/metrics-reader.ts";
 export * from "./usage/usage-reader.ts";

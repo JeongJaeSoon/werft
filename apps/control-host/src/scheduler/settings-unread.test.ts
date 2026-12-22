@@ -137,23 +137,28 @@ describe("a scheduler pass whose saved settings are blocked", () => {
     return id;
   }
 
-  test("a blocked workspace_stopped_ttl_sec keeps the stopped session's workspace, still reclaims one nothing returns to, and fails the pass", async () => {
-    const stopped = await expiredStoppedSession();
-    const gone = crypto.randomUUID();
-    const volumes = new Map([
-      [`ap-ws-it-${stopped}-a1b2c3d4`, stopped],
-      [`ap-ws-it-${gone}-a1b2c3d4`, gone],
-    ]);
-    const removed: string[] = [];
-    await block("workspace_stopped_ttl_sec");
+  for (const key of [
+    "workspace_stopped_ttl_sec",
+    "workspace_detached_ttl_sec",
+  ]) {
+    test(`a blocked ${key} keeps the stopped session's workspace, still reclaims one nothing returns to, and fails the pass`, async () => {
+      const stopped = await expiredStoppedSession();
+      const gone = crypto.randomUUID();
+      const volumes = new Map([
+        [`ap-ws-it-${stopped}-a1b2c3d4`, stopped],
+        [`ap-ws-it-${gone}-a1b2c3d4`, gone],
+      ]);
+      const removed: string[] = [];
+      await block(key);
 
-    const summary = await pass(daemon(volumes, removed));
+      const summary = await pass(daemon(volumes, removed));
 
-    expect(removed).toEqual([`ap-ws-it-${gone}-a1b2c3d4`]);
-    expect(volumes.has(`ap-ws-it-${stopped}-a1b2c3d4`)).toBe(true);
-    expect(summary.settingsUnread).toBe(true);
-    expect(exitCodeFor(summary)).toBe(1);
-  });
+      expect(removed).toEqual([`ap-ws-it-${gone}-a1b2c3d4`]);
+      expect(volumes.has(`ap-ws-it-${stopped}-a1b2c3d4`)).toBe(true);
+      expect(summary.settingsUnread).toBe(true);
+      expect(exitCodeFor(summary)).toBe(1);
+    });
+  }
 
   test("readable settings reclaim the same stopped session's workspace once its time is up, and end the pass", async () => {
     const stopped = await expiredStoppedSession();

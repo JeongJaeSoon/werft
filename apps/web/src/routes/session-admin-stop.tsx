@@ -3,9 +3,6 @@ import type { AgentDetail, SessionSummary } from "@werft-ai/contracts";
 import { agentQuery } from "@werft-ai/core";
 import { useAdminTerminateSession, useWerft } from "@werft-ai/react";
 import {
-  Alert,
-  AlertActions,
-  AlertDescription,
   Button,
   ConfirmDialog,
   Field,
@@ -13,10 +10,9 @@ import {
   FieldError,
   FieldLabel,
   formatTableDateTime,
-  Text,
   Textarea,
 } from "@werft-ai/ui";
-import { CircleStop, OctagonX } from "lucide-react";
+import { CircleStop } from "lucide-react";
 import { useId, useState } from "react";
 import { useCan, useHasPermission } from "../auth/guard.tsx";
 import { FormError } from "../components/auth-page.tsx";
@@ -25,6 +21,7 @@ import {
   NewSessionButton,
   useNewSessionStart,
 } from "./agent-detail/new-session.tsx";
+import { SessionStopBand } from "./session-stop-band.tsx";
 
 /** contracts justificationSchema's max; apps/web imports contracts as types only. */
 const REASON_MAX = 1000;
@@ -165,23 +162,16 @@ export function AdminStopNotice({
   const stop = session.admin_termination;
   if (!stop) return null;
   return (
-    <Alert variant="red" role="status" icon={<OctagonX strokeWidth={1.5} />}>
-      <AlertDescription>
-        <Text as="p" className="m-0 font-medium text-foreground">
-          {t("session.adminStop.notice", { reason: stop.reason })}
-        </Text>
-        <Text as="p" variant="meta" className="m-0">
-          {t("session.adminStop.meta", {
-            at: formatTableDateTime(stop.at, locale),
-          })}
-        </Text>
-      </AlertDescription>
-      {session.agent ? (
-        <AlertActions>
-          <NewSessionWith agentId={session.agent.id} />
-        </AlertActions>
-      ) : null}
-    </Alert>
+    <SessionStopBand
+      role="status"
+      title={t("session.adminStop.notice", { reason: stop.reason })}
+      meta={t("session.adminStop.meta", {
+        at: formatTableDateTime(stop.at, locale),
+      })}
+      action={
+        session.agent ? <NewSessionWith agentId={session.agent.id} /> : null
+      }
+    />
   );
 }
 
