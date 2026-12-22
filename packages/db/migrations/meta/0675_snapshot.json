@@ -1,6 +1,6 @@
 {
-  "id": "27962270-281a-4d81-9d0b-bfa05de4e5ac",
-  "prevId": "6797647b-a474-4887-8766-4eb9c87dca54",
+  "id": "063003c3-36ab-4074-a910-4fa5de1b845b",
+  "prevId": "915c0f20-40ad-48c9-9fe2-ce98f2e7349f",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -16387,6 +16387,12 @@
           "primaryKey": false,
           "notNull": true,
           "default": false
+        },
+        "marks": {
+          "name": "marks",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
         }
       },
       "indexes": {
@@ -16459,7 +16465,7 @@
         },
         "routine_runs_reason_check": {
           "name": "routine_runs_reason_check",
-          "value": "(\"routine_runs\".\"state\" <> 'skipped' OR \"routine_runs\".\"reason\" IS NOT NULL) AND (\"routine_runs\".\"reason\" IS NULL OR \"routine_runs\".\"state\" IN ('skipped', 'failed')) AND (\"routine_runs\".\"reason\" IS NULL OR \"routine_runs\".\"reason\" IN ('previous_run_open','server_down','failed','agent_stopped','no_agent_admin','place_unreachable','thread_work_stopped','budget_refused','membership_unconfirmed'))"
+          "value": "(\"routine_runs\".\"state\" <> 'skipped' OR \"routine_runs\".\"reason\" IS NOT NULL) AND (\"routine_runs\".\"reason\" IS NULL OR \"routine_runs\".\"state\" IN ('skipped', 'failed')) AND (\"routine_runs\".\"reason\" IS NULL OR \"routine_runs\".\"reason\" IN ('previous_run_open','server_down','failed','agent_stopped','no_agent_admin','place_unreachable','thread_work_stopped','budget_refused','membership_unconfirmed','unchanged','source_unreadable','awaited_input'))"
         },
         "routine_runs_missed_check": {
           "name": "routine_runs_missed_check",
@@ -23275,6 +23281,12 @@
           "primaryKey": false,
           "notNull": true
         },
+        "allowed_by": {
+          "name": "allowed_by",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "first_allowed_at": {
           "name": "first_allowed_at",
           "type": "timestamp with time zone",
@@ -23861,7 +23873,7 @@
       "checkConstraints": {
         "egress_bundle_entries_value_check": {
           "name": "egress_bundle_entries_value_check",
-          "value": "((\"egress_bundle_entries\".\"kind\" = 'allow' AND \"egress_bundle_entries\".\"network\" IS NOT NULL AND \"egress_bundle_entries\".\"network\" IN ('public', 'private')) OR (\"egress_bundle_entries\".\"kind\" = 'block' AND \"egress_bundle_entries\".\"network\" IS NULL)) AND \"egress_bundle_entries\".\"port\" BETWEEN 1 AND 65535 AND \"egress_bundle_entries\".\"source\" IN ('console', 'env_import') AND \"egress_bundle_entries\".\"host\" <> '' AND \"egress_bundle_entries\".\"host\" = lower(\"egress_bundle_entries\".\"host\") AND \"egress_bundle_entries\".\"host\" !~ '[*/ ]' AND (\"egress_bundle_entries\".\"methods\" IS NULL OR (cardinality(\"egress_bundle_entries\".\"methods\") > 0 AND \"egress_bundle_entries\".\"methods\" <@ ARRAY['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS']::text[])) AND (cardinality(\"egress_bundle_entries\".\"path_patterns\") = 0 OR '' <> ALL(\"egress_bundle_entries\".\"path_patterns\"))"
+          "value": "((\"egress_bundle_entries\".\"kind\" = 'allow' AND \"egress_bundle_entries\".\"network\" IS NOT NULL AND \"egress_bundle_entries\".\"network\" IN ('public', 'private')) OR (\"egress_bundle_entries\".\"kind\" = 'block' AND \"egress_bundle_entries\".\"network\" IS NULL)) AND \"egress_bundle_entries\".\"port\" BETWEEN 1 AND 65535 AND \"egress_bundle_entries\".\"source\" IN ('console', 'env_import') AND \"egress_bundle_entries\".\"host\" <> '' AND \"egress_bundle_entries\".\"host\" = lower(\"egress_bundle_entries\".\"host\") AND \"egress_bundle_entries\".\"host\" !~ '[/ ]' AND (\"egress_bundle_entries\".\"host\" !~ '[*]' OR (\"egress_bundle_entries\".\"host\" ~ '^[*][.][^*]+[.][^*]+$' AND \"egress_bundle_entries\".\"network\" = 'public')) AND (\"egress_bundle_entries\".\"methods\" IS NULL OR (cardinality(\"egress_bundle_entries\".\"methods\") > 0 AND \"egress_bundle_entries\".\"methods\" <@ ARRAY['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS']::text[])) AND (cardinality(\"egress_bundle_entries\".\"path_patterns\") = 0 OR '' <> ALL(\"egress_bundle_entries\".\"path_patterns\"))"
         }
       },
       "isRLSEnabled": false
@@ -26412,6 +26424,13 @@
           "primaryKey": false,
           "notNull": true
         },
+        "installed_lowest": {
+          "name": "installed_lowest",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'reduced'"
+        },
         "worker_launch_id": {
           "name": "worker_launch_id",
           "type": "text",
@@ -26577,6 +26596,10 @@
         "launch_plans_decided_by_check": {
           "name": "launch_plans_decided_by_check",
           "value": "\"launch_plans\".\"decided_by\" IN ('agent_setting', 'installation')"
+        },
+        "launch_plans_installed_lowest_check": {
+          "name": "launch_plans_installed_lowest_check",
+          "value": "\"launch_plans\".\"installed_lowest\" IN ('reduced', 'standard', 'highest')"
         },
         "launch_plans_agent_level_check": {
           "name": "launch_plans_agent_level_check",
@@ -29279,6 +29302,21 @@
           "method": "btree",
           "with": {}
         },
+        "slack_outbox_installation_idx": {
+          "name": "slack_outbox_installation_idx",
+          "columns": [
+            {
+              "expression": "installation_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
         "slack_outbox_input_idx": {
           "name": "slack_outbox_input_idx",
           "columns": [
@@ -30649,6 +30687,130 @@
       },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.slack_uninstall_purges": {
+      "name": "slack_uninstall_purges",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "workspace_id": {
+          "name": "workspace_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "installation_id": {
+          "name": "installation_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "revoked_at": {
+          "name": "revoked_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "booked_by_user_id": {
+          "name": "booked_by_user_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "purge_after": {
+          "name": "purge_after",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "due_at": {
+          "name": "due_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "cancelled_at": {
+          "name": "cancelled_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "finished_at": {
+          "name": "finished_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "counts": {
+          "name": "counts",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'{}'::jsonb"
+        },
+        "session_ids": {
+          "name": "session_ids",
+          "type": "uuid[]",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'{}'"
+        }
+      },
+      "indexes": {
+        "slack_uninstall_purges_open_idx": {
+          "name": "slack_uninstall_purges_open_idx",
+          "columns": [
+            {
+              "expression": "purge_after",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"slack_uninstall_purges\".\"cancelled_at\" IS NULL AND \"slack_uninstall_purges\".\"finished_at\" IS NULL",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "slack_uninstall_purges_workspace_id_workspaces_id_fk": {
+          "name": "slack_uninstall_purges_workspace_id_workspaces_id_fk",
+          "tableFrom": "slack_uninstall_purges",
+          "tableTo": "workspaces",
+          "columnsFrom": ["workspace_id"],
+          "columnsTo": ["id"],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "slack_uninstall_purges_installation_id_slack_installations_id_fk": {
+          "name": "slack_uninstall_purges_installation_id_slack_installations_id_fk",
+          "tableFrom": "slack_uninstall_purges",
+          "tableTo": "slack_installations",
+          "columnsFrom": ["installation_id"],
+          "columnsTo": ["id"],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "slack_uninstall_purges_removal_key": {
+          "name": "slack_uninstall_purges_removal_key",
+          "nullsNotDistinct": false,
+          "columns": ["installation_id", "revoked_at"]
+        }
+      },
       "policies": {},
       "checkConstraints": {},
       "isRLSEnabled": false

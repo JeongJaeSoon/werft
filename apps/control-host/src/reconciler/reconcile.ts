@@ -5,6 +5,7 @@ import type {
   OwnershipReconciled,
   ReconciledInterrupt,
   ReconciledLease,
+  SlackUninstallPurgeRun,
   ToolCallProjection,
 } from "@werft-ai/db";
 import type {
@@ -52,6 +53,8 @@ export type ReconcilerRun = {
   // What this pass's cleanup of sessions long unused did; null on a dry run,
   // within the hour of the last run, or off with nothing to see to.
   sessionCleanup: SessionCleanupApplied | null;
+  // What removed Slack installs brought in, deleted; null on a dry run.
+  slackUninstallPurge: SlackUninstallPurgeRun | null;
   ownership: OwnershipReconciled;
   // null on a dry run, which projects nothing.
   toolCalls: ToolCallProjection | null;
@@ -170,6 +173,10 @@ export async function runReconciler(input: {
   // deleted closed as their restore days run out. After the time rules, so a
   // task they closed this pass is read closed. Null when it did not run.
   applySessionCleanup(): Promise<SessionCleanupApplied | null>;
+  // The booked deletes of removed Slack installs whose day came.
+  purgeSlackUninstalls(): Promise<SlackUninstallPurgeRun>;
+  // Those still not done after the 14th business day: warned of every pass.
+  overdueSlackUninstalls(): Promise<{ installationId: string; dueAt: Date }[]>;
   // Agents no one live administers get their ownerless mark; agents that
   // have someone again lose it.
   reconcileOwnership(options: {
@@ -369,6 +376,27 @@ export async function runReconciler(input: {
       failed_count: sessionCleanup.failed,
     });
   }
+  const slackUninstallPurge = dryRun
+    ? null
+    : await input.purgeSlackUninstalls();
+  if (
+    slackUninstallPurge !== null &&
+    Object.values(slackUninstallPurge).some((n) => n > 0)
+  ) {
+    input.logger.info("Removed Slack installs purged", {
+      finished_count: slackUninstallPurge.finished,
+      waiting_count: slackUninstallPurge.waiting,
+      failed_count: slackUninstallPurge.failed,
+    });
+  }
+  if (!dryRun) {
+    for (const overdue of await input.overdueSlackUninstalls()) {
+      input.logger.warn("Removed Slack install purge is overdue", {
+        installation_id: overdue.installationId,
+        due_at: overdue.dueAt.toISOString(),
+      });
+    }
+  }
   const ownership = await input.reconcileOwnership({ dryRun, limit });
   input.logger.info("Agent ownership reconciled", {
     dry_run: dryRun,
@@ -418,6 +446,7 @@ export async function runReconciler(input: {
     handOffClosing,
     taskTimeRules,
     sessionCleanup,
+    slackUninstallPurge,
     ownership,
     toolCalls,
   };

@@ -140,7 +140,7 @@ export const decideEgressAllowRequestSchema = z.discriminatedUnion("decision", [
       /** `agent`: one allowed address for each agent that asked. */
       scope: egressAllowRequestScopeSchema,
       acknowledge_private: z.boolean().optional(),
-      /** Left out or null: every method. */
+      /** Left out or null: read only (GET, HEAD, OPTIONS). All seven: every method. */
       methods: egressEntryMethodsSchema.optional(),
     })
     .strict(),
