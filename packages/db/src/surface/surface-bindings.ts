@@ -24,7 +24,6 @@ import {
   isNull,
   lt,
   lte,
-  ne,
   notInArray,
   or,
   sql,
@@ -53,6 +52,7 @@ import {
   surfaceBindings,
 } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
+import { noteChosenChannel } from "./channel-introductions.ts";
 import {
   bindingStatusAfter,
   channelBindingKind,
@@ -72,6 +72,7 @@ import { tellChannelNowPublic } from "./slack-channel-notices.ts";
 import {
   ACTIVE_OR_LEFT,
   channelOf,
+  clearOtherHomes,
   isLiveConflict,
   type LockedBinding,
   recordOf,
@@ -184,6 +185,7 @@ async function set(
           agentId: surfaceBindings.agentId,
           status: surfaceBindings.status,
           surfaceKind: surfaceBindings.surfaceKind,
+          home: surfaceBindings.home,
           emergencyStoppedAt: surfaceBindings.emergencyStoppedAt,
           emergencyStoppedBy: surfaceBindings.emergencyStoppedBy,
           emergencyStopReason: surfaceBindings.emergencyStopReason,
@@ -220,23 +222,7 @@ async function set(
       if (endsStop && input.reason === undefined) {
         return { outcome: "reason_required" };
       }
-      if (input.home) {
-        await tx
-          .update(surfaceBindings)
-          .set({
-            home: false,
-            revision: sql`${surfaceBindings.revision} + 1`,
-            updatedAt: DB_NOW,
-          })
-          .where(
-            and(
-              eq(surfaceBindings.agentId, agentId),
-              eq(surfaceBindings.home, true),
-              isNull(surfaceBindings.revokedAt),
-              ...(current ? [ne(surfaceBindings.id, current.id)] : []),
-            ),
-          );
-      }
+      if (input.home) await clearOtherHomes(tx, agentId, current?.id);
       const values = {
         surfaceKind: input.channelKind,
         mode: input.mode,
@@ -348,6 +334,7 @@ async function set(
           "request_surface_binding",
         );
       }
+      await noteChosenChannel(tx, binding, current);
       return { outcome: "set", binding, receiptId, droppedBuffered };
     });
   } catch (error) {

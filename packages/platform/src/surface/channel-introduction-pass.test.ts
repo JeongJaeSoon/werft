@@ -29,6 +29,7 @@ function introOf(
     teamId: "T1",
     state: "queued",
     invitedAt: QUEUED_AT,
+    invited: true,
     queuedAt: QUEUED_AT,
     changedAt: QUEUED_AT,
     attempt: 0,
@@ -54,9 +55,13 @@ function passOver(
   },
 ) {
   const steps: string[] = [];
+  const joinedLimits: number[] = [];
   const woken: { attempt: number; text: string; sources: readonly string[] }[] =
     [];
   const store: ChannelIntroductionTurnStore = {
+    async joined(limit) {
+      joinedLimits.push(limit);
+    },
     async due(_limit, after) {
       return after === undefined ? [intro] : [];
     },
@@ -129,6 +134,7 @@ function passOver(
   };
   return {
     steps,
+    joinedLimits,
     woken,
     run: () =>
       runChannelIntroductionPass(deps, {
@@ -200,6 +206,12 @@ describe("an introduction waiting for its turn", () => {
     });
     await pass.run();
     expect(pass.steps).toEqual(["guests", "channel", "wake:1"]);
+  });
+
+  test("a pass moves the introductions awaiting their join before it reads the due ones", async () => {
+    const pass = passOver(introOf(), { at: QUEUED_AT + HOUR });
+    await pass.run();
+    expect(pass.joinedLimits).toEqual([10]);
   });
 
   test("a later try is written under the next attempt", async () => {
@@ -389,10 +401,14 @@ describe("an introduction's turn input", () => {
   const about = { name: "payments", topic: "Card payments", purpose: "Ops" };
 
   test("holds the channel and its messages in data blocks, their ts its sources", () => {
-    const input = channelIntroductionTurnInput(about, [
-      { ts: "1.000001", text: "first" },
-      { ts: "2.000002", text: "second" },
-    ]);
+    const input = channelIntroductionTurnInput(
+      about,
+      [
+        { ts: "1.000001", text: "first" },
+        { ts: "2.000002", text: "second" },
+      ],
+      true,
+    );
     expect(input.sources).toEqual(["1.000001", "2.000002"]);
     expect(input.text).toContain("name: #payments");
     expect(input.text).toContain("[message] first\n");
@@ -404,10 +420,11 @@ describe("an introduction's turn input", () => {
       { ts: "1.000001", text: "a".repeat(400) },
       { ts: "2.000002", text: "newest" },
     ];
-    const whole = channelIntroductionTurnInput(about, messages);
+    const whole = channelIntroductionTurnInput(about, messages, true);
     const fitted = channelIntroductionTurnInput(
       about,
       messages,
+      true,
       whole.text.length - 1,
     );
     expect(fitted.sources).toEqual(["2.000002"]);
@@ -415,10 +432,19 @@ describe("an introduction's turn input", () => {
   });
 
   test("with no messages says so, and has no sources", () => {
-    const input = channelIntroductionTurnInput(about, []);
+    const input = channelIntroductionTurnInput(about, [], true);
     expect(input.sources).toEqual([]);
     expect(input.text).toContain(
       "Its people wrote nothing in the week before you were invited.",
+    );
+  });
+
+  test("starts with who connected the agent: a person who invited it, or one who chose the channel in the console", () => {
+    const first = (invited: boolean) =>
+      channelIntroductionTurnInput(about, [], invited).text.split(",")[0];
+    expect(first(true)).toBe("A person just invited you to this Slack channel");
+    expect(first(false)).toBe(
+      "A person just connected you to this Slack channel in the console",
     );
   });
 });

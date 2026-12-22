@@ -162,8 +162,13 @@ describe("a new agent's shadow day", () => {
     });
     const place = { workspaceId, agentId };
 
-    const bind = (channelId: string, kind: "public" | "private") =>
+    const bind = (
+      channelId: string,
+      kind: "public" | "private",
+      home = false,
+    ) =>
       db.insert(surfaceBindings).values({
+        home,
         id: randomUUID(),
         workspaceId,
         agentId,
@@ -187,8 +192,8 @@ describe("a new agent's shadow day", () => {
     const ofChannel = (channelId: string) =>
       sql`installation_id = ${installationId}::uuid AND channel_id = ${channelId}`;
     /** A person's invite to a bound public channel, at `at`: heard at once. */
-    const invite = async (channelId: string, at: Date) => {
-      await bind(channelId, "public");
+    const invite = async (channelId: string, at: Date, home = false) => {
+      await bind(channelId, "public", home);
       const claimed = await claim(channelId);
       await db.execute(sql`
         UPDATE channel_introductions
@@ -393,6 +398,19 @@ describe("a new agent's shadow day", () => {
     expect(await w.receipts()).toEqual([
       { by: "shadow_day", before: "off", after: "shadow", actor: null },
     ]);
+  });
+
+  test("a new agent with only a home channel is introduced there as in any other, so its day begins and it is on a day later", async () => {
+    const w = await world();
+    expect(await w.invite("C0HOME", INVITED_AT, true)).toBe("queued");
+    expect((await w.woken("C0HOME")).outcome).toBe("issued");
+    expect(await w.agent()).toEqual({
+      rollout: "shadow",
+      awaitsInvite: false,
+      since: INVITED_AT,
+    });
+    await endShadowDays(db, DAY_OVER, 1_000);
+    expect((await w.agent())?.rollout).toBe("on");
   });
 
   test("no conversation runtime has ever asked a turn: a first invite past its guest check is introduced, and the agent stays at off, still waiting, with no receipt", async () => {

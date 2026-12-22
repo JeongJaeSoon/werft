@@ -31,7 +31,11 @@ import {
 import type { Database } from "../queries.ts";
 import { conversationTopics, conversationTurns } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
-import { placeOfIntroduction } from "./channel-introductions.ts";
+import {
+  joinedIntroductions,
+  moveWaiting,
+  placeOfIntroduction,
+} from "./channel-introductions.ts";
 import { beginShadowDay, lockForShadowDay } from "./conversation-rollout.ts";
 import { noticeLocale } from "./notice-locale.ts";
 import { carriedPublishPart, markNoticeCarried } from "./publish-notices.ts";
@@ -56,6 +60,7 @@ type Row = {
   team_id: string;
   state: DueChannelIntroduction["state"];
   created_at: Date | string;
+  inviter_slack_user_id: string | null;
   queued_at: Date | string;
   updated_at: Date | string;
   attempt: number;
@@ -74,6 +79,7 @@ const dueOf = (row: Row): DueChannelIntroduction => ({
   teamId: row.team_id,
   state: row.state,
   invitedAt: ms(row.created_at),
+  invited: row.inviter_slack_user_id !== null,
   queuedAt: ms(row.queued_at),
   changedAt: ms(row.updated_at),
   attempt: Number(row.attempt),
@@ -140,6 +146,17 @@ export function createPostgresChannelIntroductionTurns(
   },
 ): ChannelIntroductionTurnStore {
   return {
+    async joined(limit) {
+      for (const { installationId, channelId } of await joinedIntroductions(
+        db,
+        limit,
+      )) {
+        await db.transaction((tx) =>
+          moveWaiting(tx, installationId, channelId, "awaiting_join"),
+        );
+      }
+    },
+
     async due(limit, after) {
       const from =
         after === undefined
@@ -148,7 +165,8 @@ export function createPostgresChannelIntroductionTurns(
       const rows = rowsOf<Row>(
         await db.execute(sql`
           SELECT ci.installation_id, ci.channel_id, ci.workspace_id,
-            ci.agent_id, i.team_id, ci.state, ci.created_at, ci.queued_at,
+            ci.agent_id, i.team_id, ci.state, ci.created_at,
+            ci.inviter_slack_user_id, ci.queued_at,
             ci.updated_at, ci.attempt, ci.turn_id, ci.conversation_id,
             ci.topic_id
           FROM channel_introductions ci
