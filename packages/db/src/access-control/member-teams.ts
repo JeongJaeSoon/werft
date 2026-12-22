@@ -25,8 +25,8 @@ import {
 import { containsPattern, findPgError, UUID } from "../control-shared.ts";
 import {
   decodeTeamCursor,
-  encodeTeamCursor,
-  type TeamCursor,
+  encodeNameCursor,
+  type NameCursor,
 } from "../cursors.ts";
 import { DB_NOW } from "../db-clock.ts";
 import {
@@ -62,7 +62,7 @@ import {
 
 // Team lists page by (name, id), so a team renamed mid-walk can show again
 // or not at all; the rest show exactly once.
-const after = (cursor: TeamCursor | null) =>
+const after = (cursor: NameCursor | null) =>
   cursor
     ? sql`(${memberTeams.name}, ${memberTeams.id}) > (${cursor.name}::text, ${cursor.id}::uuid)`
     : undefined;
@@ -78,7 +78,7 @@ function pageOf<T extends { id: string; name: string }>(
     items,
     nextCursor:
       rows.length > limit && last
-        ? encodeTeamCursor({ name: last.name, id: last.id })
+        ? encodeNameCursor({ name: last.name, id: last.id })
         : null,
   };
 }

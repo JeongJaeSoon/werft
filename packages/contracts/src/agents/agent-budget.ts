@@ -1,5 +1,10 @@
 import { z } from "zod";
-import { agentIdSchema, receiptIdSchema } from "../shared/index.ts";
+import {
+  agentIdSchema,
+  pageSchema,
+  paginationQuerySchema,
+  receiptIdSchema,
+} from "../shared/index.ts";
 
 // An agent's monthly budget (the agent's budget account), months cut in the
 // installation's budget time zone. Every agent has one: 0 until an admin sets
@@ -100,6 +105,36 @@ export const agentBudgetLimitResponseSchema = agentBudgetLimitBaseSchema
     }),
   })
   .strict();
+export const listAgentBudgetsQuerySchema = paginationQuerySchema;
+/** Every agent not deleted, drafts included, by name then id. */
+export const listAgentBudgetsResponseSchema = pageSchema(
+  agentBudgetLimitResponseSchema
+    .extend({
+      name: z.string(),
+      team: z
+        .object({ id: z.uuid(), name: z.string() })
+        .strict()
+        .nullable()
+        .meta({
+          description: "The managing team, or null when it is archived.",
+        }),
+      days: z
+        .array(
+          z
+            .object({
+              date: z.iso.date(),
+              cost_usd: z.number(),
+              tokens: z.number().int(),
+            })
+            .strict(),
+        )
+        .meta({
+          description:
+            "What was charged each day this month, oldest first. The days add up to `spent` in `usage`.",
+        }),
+    })
+    .strict(),
+);
 export const putAgentBudgetLimitResponseSchema = agentBudgetLimitBaseSchema
   .extend({
     /** Null when the limit already was what was asked: nothing was written. */
@@ -115,6 +150,10 @@ export type AgentBudgetLimitResponse = z.infer<
   typeof agentBudgetLimitResponseSchema
 >;
 export type AgentBudgetUsage = z.infer<typeof agentBudgetUsageSchema>;
+export type ListAgentBudgetsQuery = z.infer<typeof listAgentBudgetsQuerySchema>;
+export type ListAgentBudgetsResponse = z.infer<
+  typeof listAgentBudgetsResponseSchema
+>;
 export type PutAgentBudgetLimitResponse = z.infer<
   typeof putAgentBudgetLimitResponseSchema
 >;

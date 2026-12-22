@@ -695,6 +695,7 @@ describe("OpenAPI document", () => {
         "/v1/workspaces/{id}/emergency-stop",
         "/v1/workspaces/{id}/reenable",
         "/v1/agents/{id}/budget-limit",
+        "/v1/agent-budgets",
         "/v1/agents/{id}/routines",
         "/v1/agents/{id}/routines/preview",
         "/v1/routines/{id}",

@@ -1,5 +1,7 @@
 import type {
   AgentBudgetLimitResponse,
+  ListAgentBudgetsQuery,
+  ListAgentBudgetsResponse,
   PutAgentBudgetLimitRequest,
   PutAgentBudgetLimitResponse,
 } from "@werft-ai/contracts";
@@ -17,6 +19,7 @@ import {
 import { microsOf } from "../limits/index.ts";
 import type {
   AgentBudgetLimitValue,
+  AgentBudgetRead,
   AgentBudgetStore,
   AgentBudgetUsage,
 } from "./ports/agent-budget-store.ts";
@@ -52,6 +55,17 @@ const usageView = (usage: AgentBudgetUsage) => ({
   tokens: usage.tokens,
 });
 
+const budgetView = (
+  agentId: string,
+  read: AgentBudgetRead,
+): AgentBudgetLimitResponse => ({
+  agent_id: agentId,
+  limit: limitView(read.limit),
+  revision: read.revision,
+  usage: usageView(read.usage),
+  unpriced_model: read.unpricedModel,
+});
+
 /**
  * An agent's monthly budget: read by the workspace's managers and the
  * agent's admins, set by the managers. A saved budget holds from the next
@@ -76,12 +90,32 @@ export function createAgentBudgetService(deps: {
       });
       const read = await store.get(caller.ownerId, agentId);
       if (!read) throw NOT_FOUND();
+      return budgetView(agentId.toLowerCase(), read);
+    },
+
+    async listAgentBudgets(
+      caller: Caller,
+      query: ListAgentBudgetsQuery,
+    ): Promise<ListAgentBudgetsResponse> {
+      // On the workspace no agent's admin holds it, so only the workspace's
+      // managers read every agent.
+      await requirePermitted(authorization, caller, READ, {
+        kind: "workspace",
+        id: caller.ownerId,
+      });
+      const page = await store.list(caller.ownerId, query);
       return {
-        agent_id: agentId.toLowerCase(),
-        limit: limitView(read.limit),
-        revision: read.revision,
-        usage: usageView(read.usage),
-        unpriced_model: read.unpricedModel,
+        items: page.items.map((agent) => ({
+          ...budgetView(agent.id, agent),
+          name: agent.name,
+          team: agent.team,
+          days: agent.days.map((day) => ({
+            date: day.date,
+            cost_usd: day.costUsd,
+            tokens: day.tokens,
+          })),
+        })),
+        next_cursor: page.nextCursor,
       };
     },
 

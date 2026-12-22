@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import type { PGlite } from "@electric-sql/pglite";
 import {
+  listAgentBudgetsResponseSchema,
   REQUEST_BODY_MAX_BYTES,
   scopesForRole,
   type WorkspaceRole,
@@ -25,6 +26,7 @@ import {
   callerFor,
   createAgentBudgetService,
   createAuthorizationPolicy,
+  InvalidCursorError,
   MANAGEMENT_ROLES,
   type Principal,
   SessionServiceError,
@@ -144,6 +146,66 @@ describe("/v1/agents/{id}/budget-limit, the route alone", () => {
   });
 });
 
+test("/v1/agent-budgets, the route alone: a page as the service gives it, a bad page refused, refusals keep their status", async () => {
+  const queries: unknown[] = [];
+  const page = {
+    items: [
+      {
+        agent_id: AGENT,
+        name: "release keeper",
+        team: null,
+        limit: LIMIT,
+        revision: null,
+        usage: {
+          period_start: "2026-12-01",
+          time_zone: "UTC",
+          agent_stop_percent: 80,
+          estimated_call_count: 0,
+          cost_usd: {
+            spent: 41.6,
+            billed: 40,
+            converted: 1.6,
+            reserved: 0,
+            agent_stopped: true,
+            stopped: false,
+          },
+          tokens: { spent: 1200, reserved: 0 },
+        },
+        unpriced_model: null,
+        days: [{ date: "2026-12-01", cost_usd: 41.6, tokens: 1200 }],
+      },
+    ],
+    next_cursor: "next",
+  };
+  const listed = app({
+    listAgentBudgets: async (_caller, query) => {
+      queries.push(query);
+      if (query.cursor === "forged") throw new InvalidCursorError();
+      return page;
+    },
+  });
+  const read = await call(listed, "GET", "/v1/agent-budgets?limit=100");
+  expect(read.status).toBe(200);
+  expect(await read.json()).toEqual(page);
+  expect((await call(listed, "GET", "/v1/agent-budgets")).status).toBe(200);
+  expect(queries).toEqual([{ limit: 100 }, { limit: 50 }]);
+  for (const bad of ["?cursor=forged", "?limit=0", "?limit=101"]) {
+    expect(
+      (await call(listed, "GET", `/v1/agent-budgets${bad}`)).status,
+      bad,
+    ).toBe(400);
+  }
+  expect(
+    (
+      await call(
+        app({ listAgentBudgets: failing("FORBIDDEN") }),
+        "GET",
+        "/v1/agent-budgets",
+      )
+    ).status,
+  ).toBe(403);
+});
+
 describe("/v1/agents/{id}/budget-limit over the real policy and stores", () => {
   let pool: PGlite;
   let db: schema.Database;
@@ -232,6 +294,8 @@ describe("/v1/agents/{id}/budget-limit over the real policy and stores", () => {
             service.getAgentBudgetLimit(who, id),
           putAgentBudgetLimit: (_key, id, body) =>
             service.putAgentBudgetLimit(who, id, body),
+          listAgentBudgets: (_key, query) =>
+            service.listAgentBudgets(who, query),
         }),
     });
   const read = async (who: Caller, agentId = agentOf.a) => {
@@ -262,6 +326,19 @@ describe("/v1/agents/{id}/budget-limit over the real policy and stores", () => {
         "SELECT target_ref->'resource' AS resource, result FROM receipts WHERE operation = 'set_agent_budget_limit'",
       )
     ).rows;
+  const serviceKey = () =>
+    callerFor(
+      {
+        kind: "api_key",
+        id: crypto.randomUUID(),
+        owner_id: ws.a,
+        workspace_id: ws.a,
+        scopes: [...scopesForRole("admin")],
+      },
+      { kind: "api" },
+      crypto.randomUUID(),
+      { creatorId: null },
+    );
   // This month's account row of the agent, as the ledger would keep it.
   const account = (spentCostUsd: number, reservedCostUsd: number) =>
     db.insert(budgetAccounts).values({
@@ -375,6 +452,33 @@ describe("/v1/agents/{id}/budget-limit over the real policy and stores", () => {
     ).toEqual([{ workspace_id: ws.b, cost_usd: 9 }]);
   });
 
+  test("/v1/agent-budgets: an admin reads this workspace's agents alone (200); the agent's admin, a member and an API key are 403", async () => {
+    await save(people.admin, { cost_usd: 75 });
+    await account(1.5, 0.5);
+    const list = (who: Caller) => call(as(who), "GET", "/v1/agent-budgets");
+    const read = await list(people.admin);
+    expect(read.status).toBe(200);
+    expect(
+      listAgentBudgetsResponseSchema.parse(await read.json()),
+    ).toMatchObject({
+      items: [
+        {
+          agent_id: agentOf.a,
+          name: "budgeted",
+          team: { name: "fixture team" },
+          limit: { cost_usd: 75 },
+          usage: { cost_usd: { spent: 1.5, billed: 1.5, reserved: 0.5 } },
+        },
+      ],
+      next_cursor: null,
+    });
+    for (const who of [people.agentAdmin, people.member, serviceKey()]) {
+      const refused = await list(who);
+      expect(refused.status).toBe(403);
+      expect(await refused.json()).not.toHaveProperty("items");
+    }
+  });
+
   test("the same limit sent again is unchanged: no receipt, receipt_id null", async () => {
     const first = await save(people.admin, { cost_usd: 50 });
     const again = await save(people.admin, { cost_usd: 50 });
@@ -428,19 +532,7 @@ describe("/v1/agents/{id}/budget-limit over the real policy and stores", () => {
     expect(await storeSet(disabled.caller)).toEqual({
       outcome: "actor_inactive",
     });
-    const serviceKey = callerFor(
-      {
-        kind: "api_key",
-        id: crypto.randomUUID(),
-        owner_id: ws.a,
-        workspace_id: ws.a,
-        scopes: [...scopesForRole("admin")],
-      },
-      { kind: "api" },
-      crypto.randomUUID(),
-      { creatorId: null },
-    );
-    expect(await storeSet(serviceKey)).toEqual({ outcome: "actor_inactive" });
+    expect(await storeSet(serviceKey())).toEqual({ outcome: "actor_inactive" });
     await noLimitRow();
   });
 

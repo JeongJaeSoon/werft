@@ -200,6 +200,8 @@ import {
   listAchievementTypesResponseSchema,
   listAdministeredAgentsResponseSchema,
   listAdminSessionsResponseSchema,
+  listAgentBudgetsQuerySchema,
+  listAgentBudgetsResponseSchema,
   listAgentEgressAllowRequestsQuerySchema,
   listAgentEgressAllowRequestsResponseSchema,
   listAgentGitHubRepositoriesResponseSchema,
@@ -761,6 +763,7 @@ const requestComponents = {
   ReenableSlackBindingRequest: reenableSlackBindingRequestSchema,
   AgentEmergencyStopRequest: agentEmergencyStopRequestSchema,
   PutAgentBudgetLimitRequest: putAgentBudgetLimitRequestSchema,
+  ListAgentBudgetsQuery: listAgentBudgetsQuerySchema,
 } satisfies Record<string, z.ZodType>;
 const responseComponents = {
   WorkspacePermissions: workspacePermissionsSchema,
@@ -1121,6 +1124,7 @@ const responseComponents = {
   ReenableAgentResponse: reenableAgentResponseSchema,
   AgentBudgetLimitResponse: agentBudgetLimitResponseSchema,
   PutAgentBudgetLimitResponse: putAgentBudgetLimitResponseSchema,
+  ListAgentBudgetsResponse: listAgentBudgetsResponseSchema,
   ListRoutinesResponse: listRoutinesResponseSchema,
   PreviewRoutineRequest: previewRoutineRequestSchema,
   RoutineCounts: routineCountsSchema,
@@ -9711,6 +9715,55 @@ export const API_ROUTE_DECLARATIONS = [
     },
     errors: [400, 401, 403, 404, 409, 413, 503],
     errorCodes: { 409: ["REVISION_CONFLICT"] },
+  },
+  {
+    method: "get",
+    path: "/v1/agent-budgets",
+    operationId: "listAgentBudgets",
+    tag: "Agents",
+    summary: "Every agent's monthly budget",
+    description:
+      "Admins only. An agent's admins read their own agent with `GET /v1/agents/{id}/budget-limit` and are 403 here, as is anyone else.\n\nLists every agent of this workspace that is not deleted, drafts included, with the fields of that route plus the agent's `name`, its managing `team` and `days`.\n\n`days` is what the agent's account was charged each day this month, cut in `usage.time_zone`. Days with no charge are left out. A call counts on the day it ended, and a corrected amount that arrives later counts on the day it came, so a day can be negative. The days add up to `usage.cost_usd.spent` and `usage.tokens.spent`.\n\nSorted by `name`, then `agent_id`, `limit` per page. Pass `next_cursor` back as `cursor` for the next page. It is null on the last one. An agent renamed while you page can show twice or not at all.",
+    auth: "session",
+    query: "ListAgentBudgetsQuery",
+    success: {
+      status: 200,
+      schema: "ListAgentBudgetsResponse",
+      description: "A page of the workspace's agents and their budgets.",
+      example: {
+        items: [
+          {
+            agent_id: EXAMPLE_AGENT_ID,
+            name: "release keeper",
+            team: { id: EXAMPLE_TEAM_ID, name: EXAMPLE_TEAM.name },
+            limit: { cost_usd: 50 },
+            revision: "1764892800123456",
+            usage: {
+              period_start: "2026-12-01",
+              time_zone: "Asia/Seoul",
+              agent_stop_percent: 80,
+              estimated_call_count: 0,
+              cost_usd: {
+                spent: 12.75,
+                billed: 8.25,
+                converted: 4.5,
+                reserved: 0.5,
+                agent_stopped: false,
+                stopped: false,
+              },
+              tokens: { spent: 410000, reserved: 8000 },
+            },
+            unpriced_model: null,
+            days: [
+              { date: "2026-12-01", cost_usd: 4.5, tokens: 150000 },
+              { date: "2026-12-03", cost_usd: 8.25, tokens: 260000 },
+            ],
+          },
+        ],
+        next_cursor: null,
+      },
+    },
+    errors: [400, 401, 403, 503],
   },
   {
     method: "get",

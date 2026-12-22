@@ -1,13 +1,16 @@
 import {
+  type AgentBudgetRead,
   type AgentBudgetStore,
   agentBudgetOf,
   modelHasPrice,
   type SetAgentBudgetLimitResult,
 } from "@werft-ai/platform";
-import { and, eq, ne, sql } from "drizzle-orm";
+import { and, asc, eq, isNull, ne, sql } from "drizzle-orm";
 import { holdsRight, lockedRole } from "../access-control/index.ts";
 import { UUID } from "../control-shared.ts";
+import { decodeAgentNameCursor, encodeNameCursor } from "../cursors.ts";
 import {
+  budgetDaysOf,
   budgetLimitRowOf,
   budgetUsageOf,
   connectionRatesColumn,
@@ -15,7 +18,7 @@ import {
   toStoredCost,
 } from "../limits/index.ts";
 import type { Database } from "../queries.ts";
-import { agentReleases, agents } from "../schema.ts";
+import { agentReleases, agents, memberTeams } from "../schema.ts";
 import { usageEstimated } from "../sessions/index.ts";
 import { writeSucceededReceipt } from "../succeeded-receipt.ts";
 
@@ -87,60 +90,142 @@ async function set(
   });
 }
 
+// The agents of a budget read, each with the model it runs on and the rates
+// its connection gives that model.
+const agentsRead = (tx: Database) =>
+  tx
+    .select({
+      id: agents.id,
+      name: agents.name,
+      teamId: memberTeams.id,
+      teamName: memberTeams.name,
+      model: sql<
+        string | null
+      >`${agentReleases.runtimeConfigSnapshot}->>'model'`,
+      rates: connectionRatesColumn(sql`${agentReleases.connectionId}`),
+    })
+    .from(agents)
+    .leftJoin(
+      agentReleases,
+      and(
+        eq(agentReleases.id, agents.activeReleaseId),
+        eq(agentReleases.agentId, agents.id),
+      ),
+    )
+    .leftJoin(
+      memberTeams,
+      and(
+        eq(memberTeams.id, agents.managingTeamId),
+        eq(memberTeams.workspaceId, agents.workspaceId),
+        isNull(memberTeams.archivedAt),
+      ),
+    );
+
+async function budgetIn(
+  tx: Database,
+  workspaceId: string,
+  agent: Pick<
+    Awaited<ReturnType<typeof agentsRead>>[number],
+    "id" | "model" | "rates"
+  >,
+): Promise<AgentBudgetRead> {
+  const target = { kind: "agent" as const, agentId: agent.id };
+  const row = await budgetLimitRowOf(tx, workspaceId, target);
+  const limit = agentBudgetOf(row?.limit ?? null);
+  const { costUsd, tokens, convertedCostUsd, ...usage } = await budgetUsageOf(
+    tx,
+    workspaceId,
+    target,
+    limit,
+    usageEstimated,
+  );
+  return {
+    limit: { costUsd: limit.costUsd },
+    revision: row?.revision ?? null,
+    unpricedModel:
+      agent.model === null ||
+      modelHasPrice(agent.model, agent.rates ?? undefined)
+        ? null
+        : agent.model,
+    usage: {
+      ...usage,
+      costUsd: {
+        spent: costUsd.spent,
+        converted: convertedCostUsd,
+        reserved: costUsd.reserved,
+        // Null is no limit, which an agent never has.
+        agentStopped: costUsd.agentStopped !== false,
+        stopped: costUsd.stopped !== false,
+      },
+      tokens: { spent: tokens.spent, reserved: tokens.reserved },
+    },
+  };
+}
+
+// One snapshot, so the stops are judged on the limit shown beside them and
+// every agent of a page is read at the same moment.
+const ONE_SNAPSHOT = {
+  isolationLevel: "repeatable read",
+  accessMode: "read only",
+} as const;
+
 export function createPostgresAgentBudgetStore(db: Database): AgentBudgetStore {
   return {
     async get(workspaceId, agentId) {
       if (!UUID.test(workspaceId) || !UUID.test(agentId)) return null;
-      // One snapshot, so the stops are judged on the limit shown beside them.
-      return db.transaction(
-        async (tx) => {
-          const [agent] = await tx
-            .select({
-              id: agents.id,
-              model: sql<
-                string | null
-              >`${agentReleases.runtimeConfigSnapshot}->>'model'`,
-              rates: connectionRatesColumn(sql`${agentReleases.connectionId}`),
-            })
-            .from(agents)
-            .leftJoin(
-              agentReleases,
-              and(
-                eq(agentReleases.id, agents.activeReleaseId),
-                eq(agentReleases.agentId, agents.id),
-              ),
-            )
-            .where(liveAgentOf(workspaceId, agentId.toLowerCase()));
-          if (!agent) return null;
-          const target = { kind: "agent" as const, agentId: agent.id };
-          const row = await budgetLimitRowOf(tx, workspaceId, target);
-          const limit = agentBudgetOf(row?.limit ?? null);
-          const { costUsd, tokens, convertedCostUsd, ...usage } =
-            await budgetUsageOf(tx, workspaceId, target, limit, usageEstimated);
-          return {
-            limit: { costUsd: limit.costUsd },
-            revision: row?.revision ?? null,
-            unpricedModel:
-              agent.model === null ||
-              modelHasPrice(agent.model, agent.rates ?? undefined)
+      return db.transaction(async (tx) => {
+        const [agent] = await agentsRead(tx).where(
+          liveAgentOf(workspaceId, agentId.toLowerCase()),
+        );
+        return agent ? budgetIn(tx, workspaceId, agent) : null;
+      }, ONE_SNAPSHOT);
+    },
+
+    async list(workspaceId, query) {
+      const cursor = query.cursor ? decodeAgentNameCursor(query.cursor) : null;
+      if (!UUID.test(workspaceId)) return { items: [], nextCursor: null };
+      return db.transaction(async (tx) => {
+        const rows = await agentsRead(tx)
+          .where(
+            and(
+              eq(agents.workspaceId, workspaceId),
+              ne(agents.status, "archived"),
+              cursor
+                ? sql`(${agents.name}, ${agents.id}) > (${cursor.name}::text, ${cursor.id}::uuid)`
+                : undefined,
+            ),
+          )
+          .orderBy(asc(agents.name), asc(agents.id))
+          .limit(query.limit + 1);
+        const page = rows.slice(0, query.limit);
+        const items = [];
+        for (const row of page) {
+          const read = await budgetIn(tx, workspaceId, row);
+          items.push({
+            ...read,
+            id: row.id,
+            name: row.name,
+            team:
+              row.teamId === null || row.teamName === null
                 ? null
-                : agent.model,
-            usage: {
-              ...usage,
-              costUsd: {
-                spent: costUsd.spent,
-                converted: convertedCostUsd,
-                reserved: costUsd.reserved,
-                // Null is no limit, which an agent never has.
-                agentStopped: costUsd.agentStopped !== false,
-                stopped: costUsd.stopped !== false,
-              },
-              tokens: { spent: tokens.spent, reserved: tokens.reserved },
-            },
-          };
-        },
-        { isolationLevel: "repeatable read", accessMode: "read only" },
-      );
+                : { id: row.teamId, name: row.teamName },
+            days: await budgetDaysOf(
+              tx,
+              workspaceId,
+              { kind: "agent", agentId: row.id },
+              read.usage.periodStart,
+            ),
+          });
+        }
+        const last = page.at(-1);
+        return {
+          items,
+          nextCursor:
+            rows.length > query.limit && last
+              ? encodeNameCursor({ name: last.name, id: last.id })
+              : null,
+        };
+      }, ONE_SNAPSHOT);
     },
 
     set: (input) => set(db, input),

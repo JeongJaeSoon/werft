@@ -1,6 +1,7 @@
 // Every public page cursor is minted and checked here. Anything a decoder
 // does not recognise is InvalidCursorError, which the routes answer with 400.
 import {
+  AGENT_NAME_MAX_LENGTH,
   type AuditEventKind,
   auditEventKindSchema,
   TEAM_NAME_MAX,
@@ -419,25 +420,26 @@ export function decodeMemberCursor(value: string): MemberCursor {
   );
 }
 
-// Teams page by name, then id. A NUL never reaches the query: PostgreSQL text
-// cannot hold one and would answer 500 instead of 400.
-export type TeamCursor = { name: string; id: string };
+// Teams, and agents' budgets, page by name, then id. A NUL never reaches the
+// query: PostgreSQL text cannot hold one and would answer 500 instead of 400.
+export type NameCursor = { name: string; id: string };
 
-export function encodeTeamCursor(cursor: TeamCursor): string {
+export function encodeNameCursor(cursor: NameCursor): string {
   return encodeJsonCursor({ name: cursor.name, id: cursor.id });
 }
 
-export function decodeTeamCursor(value: string): TeamCursor {
-  return decodeJsonCursor(value, (parsed) =>
+const decodeNameCursor = (maxLength: number) => (value: string) =>
+  decodeJsonCursor<NameCursor>(value, (parsed) =>
     typeof parsed.name === "string" &&
     parsed.name.length >= 1 &&
-    parsed.name.length <= TEAM_NAME_MAX &&
+    parsed.name.length <= maxLength &&
     !parsed.name.includes("\0") &&
     uuidSchema.safeParse(parsed.id).success
       ? { name: parsed.name, id: parsed.id as string }
       : undefined,
   );
-}
+export const decodeTeamCursor = decodeNameCursor(TEAM_NAME_MAX);
+export const decodeAgentNameCursor = decodeNameCursor(AGENT_NAME_MAX_LENGTH);
 
 // A routine's runs page on their scheduled time, newest first: a routine has
 // one row per scheduled time. `at` as the audit cursor writes it.

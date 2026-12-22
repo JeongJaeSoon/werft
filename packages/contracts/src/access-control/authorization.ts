@@ -479,7 +479,7 @@ const ACTION_RESOURCE_KINDS: Record<
   "agent.admin.manage": new Set(["agent"]),
   "agent.ownerless.manage": new Set(["workspace"]),
   "agent.usage.manage": new Set(["agent"]),
-  "agent.budget_read": new Set(["agent"]),
+  "agent.budget_read": new Set(["agent", "workspace"]),
   // On the workspace: a budget given with a new agent.
   "agent.budget.manage": new Set(["workspace", "agent"]),
   "credential.bind": new Set(["agent"]),

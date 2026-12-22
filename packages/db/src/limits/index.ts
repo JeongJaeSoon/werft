@@ -2,6 +2,7 @@
 // only the names other domains use, not a barrel over the directory.
 export {
   agentBudgetIsZero,
+  budgetDaysOf,
   budgetLimitRowOf,
   budgetUsageOf,
   lateReportJoin,
