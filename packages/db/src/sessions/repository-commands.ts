@@ -14,7 +14,7 @@ import {
   type WorkerBinding,
   type WorkerFence,
 } from "@werft-ai/platform";
-import { and, desc, eq, isNotNull, isNull, lt, sql } from "drizzle-orm";
+import { and, eq, isNull, lt, sql } from "drizzle-orm";
 import { dbNow } from "../db-clock.ts";
 import { causeIsLookAround, causeOfTurn } from "../github/index.ts";
 import type { Database } from "../queries.ts";
@@ -213,6 +213,7 @@ export async function commandHistory(
       outcome: commands.outcome,
       ended: turns.endedAt,
       unknown: turns.outcomeUnknown,
+      status: turns.status,
     })
     .from(commands)
     .innerJoin(turns, eq(turns.id, commands.turnId))
@@ -225,11 +226,18 @@ export async function commandHistory(
     )
     .orderBy(commands.turnId);
   const runs: EnvironmentRun[] = [];
+  // Silence says nothing about a turn that did not run to its end.
+  const unfinished = (row: (typeof latest)[number]) =>
+    row.outcome === "no_result" &&
+    (row.status !== "completed" || row.unknown === true);
   for (const row of latest) {
+    // Neither counted nor starting the count over: silence that says nothing,
+    // and a refusal, which is not a failed command.
     if (
       !row.ended ||
-      row.unknown ||
       !row.outcome ||
+      row.outcome === "refused" ||
+      unfinished(row) ||
       (row.outcome === "no_result" && !row.canReport)
     )
       continue;
@@ -242,9 +250,13 @@ export async function commandHistory(
           : { ran: false, reason: row.outcome },
     });
   }
-  // A delivery whose turn was cut or parked has no outcome: the worker that
-  // goes on may never have run it, so it is not resumed from.
-  return { handedOver: latest.some((row) => row.outcome !== null), runs };
+  // The worker that goes on may never have run a delivery whose turn was
+  // cut, parked or did not finish in silence, so it is not resumed from.
+  return {
+    handedOver: latest.some((row) => row.outcome !== null && !unfinished(row)),
+    toldBefore: latest.length > 0,
+    runs,
+  };
 }
 
 type Grant = Parameters<RepositoryCommandStore["available"]>[0];
@@ -363,6 +375,11 @@ export async function finishRepositoryCommands(
         eq(commands.attemptId, attemptId),
       ),
     );
+  if (!deliveries.length) return;
+  const [turn] = await tx
+    .select({ status: turns.status })
+    .from(turns)
+    .where(eq(turns.id, turnId));
   for (const row of deliveries) {
     const { repositoryId: repository, moment } = row;
     const outcome = row.outcome ?? "no_result";
@@ -377,6 +394,8 @@ export async function finishRepositoryCommands(
             eq(commands.turnId, turnId),
           ),
         );
+    // No result was asked for, so there is none to record.
+    if (!row.canReport) continue;
     await recordEvent(tx, {
       sessionId,
       turnRowId: turnId,
@@ -390,7 +409,10 @@ export async function finishRepositoryCommands(
         outcome,
       },
     });
-    if (!row.canReport || outcome === "succeeded") continue;
+    const failed =
+      outcome === "command_failed" ||
+      (outcome === "no_result" && turn?.status === "completed");
+    if (!failed) continue;
     const { runs } = await commandHistory(tx, sessionId, repository);
     if (!firstRepositoryStop(runs)) continue;
     await recordEvent(tx, {
@@ -446,26 +468,37 @@ export async function repositoryTurnInstructions(
       )
       .for("update", { of: sessions });
     if (!current?.workspaceId) return null;
-    const [previous] = await tx
-      .select({ attempt: turns.attemptId, sequence: turns.sequence })
-      .from(turns)
-      .where(
-        and(
-          eq(turns.sessionId, sessionId),
-          lt(turns.sequence, sequence),
-          isNotNull(turns.attemptId),
-        ),
+    const earlier = attachment
+      ? []
+      : await tx
+          .select({ sequence: turns.sequence, reason: turns.terminalReason })
+          .from(turns)
+          .where(
+            and(
+              eq(turns.sessionId, sessionId),
+              eq(turns.attemptId, scope.attempt_id),
+              lt(turns.sequence, sequence),
+            ),
+          )
+          .orderBy(turns.sequence);
+    // The engine has the commands once a turn that carries them reached it: a
+    // look-around run's turn carries none.
+    for (const turn of earlier) {
+      if (
+        !(BEFORE_INPUT_TURN_REASONS as readonly (string | null)[]).includes(
+          turn.reason,
+        ) &&
+        !(await isLookAroundTurn(tx, sessionId, turn.sequence))
       )
-      .orderBy(desc(turns.sequence))
-      .limit(1);
-    const sameWorker = !attachment && previous?.attempt === scope.attempt_id;
-    // A worker whose earlier turn was a look-around run's was handed nothing,
-    // so a person who steps into that session gets the commands and, as text,
-    // the values.
-    const skipped =
-      sameWorker && (await isLookAroundTurn(tx, sessionId, previous.sequence));
-    if (sameWorker && !skipped) return null;
+        return null;
+    }
     if (await isLookAroundTurn(tx, sessionId, sequence)) return null;
+    // A claim for a look-around turn set no values, so a person who steps
+    // into that session gets them as text.
+    const [first] = earlier;
+    const lacksValues =
+      first !== undefined &&
+      (await isLookAroundTurn(tx, sessionId, first.sequence));
     const configs = await sources(tx, sessionId);
     if (!configs.length) return null;
     const inputs: CommandSource[] = [];
@@ -491,11 +524,8 @@ export async function repositoryTurnInstructions(
         : {
             kind: "worker",
             attemptId: brandedAttemptIdSchema.parse(scope.attempt_id),
-            previousTurnAttemptId:
-              previous?.attempt && !skipped
-                ? brandedAttemptIdSchema.parse(previous.attempt)
-                : null,
-            acceptsEnvironment: current.acceptsEnvironment && !skipped,
+            previousTurnAttemptId: null,
+            acceptsEnvironment: current.acceptsEnvironment && !lacksValues,
             sessionHasSavedCopy: current.checkpoint !== null,
           },
       shell: Array.isArray(tools) && tools.includes("Bash"),
@@ -503,7 +533,8 @@ export async function repositoryTurnInstructions(
     });
     const now = await dbNow(tx);
     for (const delivery of result.deliveries) {
-      const { repositoryId, commit, moment, environmentHash } = delivery;
+      const { repositoryId, commit, moment, environmentHash, due, said } =
+        delivery;
       const inserted = await tx
         .insert(commands)
         .values({
@@ -514,11 +545,11 @@ export async function repositoryTurnInstructions(
           moment,
           configCommit: commit,
           configHash: environmentHash,
-          canReport: current.reportsResults,
+          canReport: current.reportsResults && due,
         })
         .onConflictDoNothing()
         .returning({ id: commands.repositoryId });
-      if (!inserted.length) continue;
+      if (!inserted.length || !said) continue;
       await recordEvent(tx, {
         sessionId,
         turnRowId: current.turn,

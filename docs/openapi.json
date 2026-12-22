@@ -40109,6 +40109,12 @@
                             "boolean",
                             "null"
                           ]
+                        },
+                        "unusable_names": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
                         }
                       },
                       "required": [
@@ -41743,6 +41749,12 @@
                             "boolean",
                             "null"
                           ]
+                        },
+                        "unusable_names": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
                         }
                       },
                       "required": [

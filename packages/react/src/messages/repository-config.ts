@@ -20,7 +20,7 @@ export const repositoryConfigKo = {
   "session.event.commandResult.no_result":
     "{repository}의 명령 결과를 받지 못했습니다.",
   "session.event.commandsStopped":
-    "{repository}의 명령이 세 번 연속 성공하지 못해, 명령이 바뀔 때까지 이 세션에서는 건너뜁니다.",
+    "{repository}의 명령이 세 번 연속 성공하지 못해 이 세션에서는 건너뜁니다. 다시 켜려면 설정 파일의 명령을 고치거나 새 세션을 여세요.",
 };
 
 export const repositoryConfigEn: Record<
@@ -50,7 +50,7 @@ export const repositoryConfigEn: Record<
   "session.event.commandResult.no_result":
     "No result was reported for the commands of {repository}.",
   "session.event.commandsStopped":
-    "The commands of {repository} did not succeed three times in a row. This session skips them until they change.",
+    "The commands of {repository} did not succeed three times in a row, so this session skips them. To run them again, change them in the configuration file or start a new session.",
 };
 
 export const repositoryConfigJa: Record<
@@ -79,5 +79,5 @@ export const repositoryConfigJa: Record<
   "session.event.commandResult.no_result":
     "{repository} のコマンドの結果が届きませんでした。",
   "session.event.commandsStopped":
-    "{repository} のコマンドが3回続けて成功しなかったため、コマンドが変わるまでこのセッションでは省きます。",
+    "{repository} のコマンドが3回続けて成功しなかったため、このセッションでは省きます。再び実行するには、設定ファイルのコマンドを直すか、新しいセッションを開始してください。",
 };

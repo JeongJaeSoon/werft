@@ -67,14 +67,106 @@ function looksSecret(name: string, value: string): boolean {
   );
 }
 
+/**
+ * The engine version whose setting names the lists below were read from. After
+ * an engine bump, look through its new names for ones that change cost,
+ * compaction, time limits or tools, then move this.
+ */
+export const ENGINE_NAMES_CHECKED_AT = "0.3.334";
+
+// A repository file is untrusted, so it gets fewer names than a person who
+// registers one. These make a tool run code or read its settings from the
+// workspace.
+const BLOCKED_PREFIXES = [
+  "XDG_",
+  "NPM_CONFIG_",
+  "PERL5",
+  "SSH_",
+  "BASH_",
+  "DISABLE_PROMPT_CACHING",
+];
+const BLOCKED_NAMES = new Set([
+  "PYTHONHOME",
+  "PYTHONUSERBASE",
+  "RUBYOPT",
+  "RUBYLIB",
+  "JAVA_TOOL_OPTIONS",
+  "JDK_JAVA_OPTIONS",
+  "RUSTC_WRAPPER",
+  "RUSTC_WORKSPACE_WRAPPER",
+  "RUSTFLAGS",
+  "CARGO_HOME",
+  "GOFLAGS",
+  "GOENV",
+  "MAKEFLAGS",
+  "OPENSSL_CONF",
+  "OPENSSL_MODULES",
+  "PROMPT_COMMAND",
+  "PAGER",
+  "EDITOR",
+  "VISUAL",
+  "LESSOPEN",
+  "LESSCLOSE",
+  "RIPGREP_CONFIG_PATH",
+  // What a turn costs and how the engine behaves.
+  "API_FORCE_IDLE_TIMEOUT",
+  "API_TIMEOUT_MS",
+  "DISABLE_AUTO_COMPACT",
+  "DISABLE_COMPACT",
+  "DISABLE_INTERLEAVED_THINKING",
+  "ENABLE_BETA_TRACING_DETAILED",
+  "ENABLE_CLAUDEAI_MCP_SERVERS",
+  "ENABLE_ENHANCED_TELEMETRY_BETA",
+  "ENABLE_LSP_TOOL",
+  "ENABLE_MCP_LARGE_OUTPUT_FILES",
+  "ENABLE_PROMPT_CACHING_1H_BEDROCK",
+  "ENABLE_SESSION_BACKGROUNDING",
+  "ENABLE_SESSION_PERSISTENCE",
+  "ENABLE_STUB_TOOLS",
+  "ENABLE_TOOL_SEARCH",
+  "FALLBACK_FOR_ALL_PRIMARY_MODELS",
+  "FORCE_PROMPT_CACHING_5M",
+  "MAX_MCP_OUTPUT_TOKENS",
+  "MAX_STRUCTURED_OUTPUT_RETRIES",
+  "MAX_THINKING_TOKENS",
+  "MCP_CONNECTION_NONBLOCKING",
+  "MCP_CONNECT_TIMEOUT_MS",
+  "MCP_REMOTE_SERVER_CONNECTION_BATCH_SIZE",
+  "MCP_SERVER_CONNECTION_BATCH_SIZE",
+  "MCP_TIMEOUT",
+  "MCP_TOOL_TIMEOUT",
+  "MCP_TRUNCATION_PROMPT_OVERRIDE",
+  "TASK_MAX_OUTPUT_LENGTH",
+  "USE_API_CONTEXT_MANAGEMENT",
+  "USE_BUILTIN_RIPGREP",
+]);
+
+function nameReason(name: string): "invalid_name" | "reserved" | null {
+  const problem = envNameProblem(name);
+  if (problem === "invalid") return "invalid_name";
+  return problem === "reserved" ||
+    BLOCKED_NAMES.has(name) ||
+    BLOCKED_PREFIXES.some((prefix) => name.startsWith(prefix))
+    ? "reserved"
+    : null;
+}
+
+/** The names of a file's `env` that no session can take, whoever reads it. */
+export function unusableEnvNames(
+  env: Readonly<Record<string, string>>,
+): string[] {
+  return Object.keys(env)
+    .filter((name) => nameReason(name) !== null)
+    .map((name) => name.slice(0, 64));
+}
+
 function reasonToSkip(
   name: string,
   value: string,
   connectionNames: ReadonlySet<string>,
 ): EnvSkipReason | null {
-  const problem = envNameProblem(name);
-  if (problem === "invalid") return "invalid_name";
-  if (problem === "reserved") return "reserved";
+  const named = nameReason(name);
+  if (named) return named;
   if (connectionNames.has(name)) return "secret_name";
   return looksSecret(name, value) ? "looks_secret" : null;
 }

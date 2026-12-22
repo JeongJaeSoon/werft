@@ -15744,6 +15744,7 @@ export interface components {
                     line: number | null;
                     wrong_name: boolean;
                     docker: boolean | null;
+                    unusable_names?: string[];
                 } | null;
             }[];
             docker_available?: boolean;
@@ -16052,6 +16053,7 @@ export interface components {
                     line: number | null;
                     wrong_name: boolean;
                     docker: boolean | null;
+                    unusable_names?: string[];
                 } | null;
             }[];
             docker_available?: boolean;

@@ -96,7 +96,7 @@ let proposalStart: TaskProposalStartResult | Error;
 let routineProposalStart: TaskProposalStartResult | Error;
 // What pausing a routine answers its run's [Pause]; an Error is thrown.
 let routinePause: RoutinePauseResult | Error;
-let dockerBlock: Awaited<ReturnType<DockerBlocker["block"]>>;
+let dockerBlock: Awaited<ReturnType<DockerBlocker["block"]>> | Error;
 let presserLocale: "ko" | "ja" | "en";
 let progressLinks: Record<string, SurfaceProgressLink>;
 // The cards the outbox posted: a row with no `card` stands for any request.
@@ -459,6 +459,7 @@ function deps(): SlackInteractionDeps {
     docker: {
       block: async (input) => {
         calls.push({ method: "docker_block", args: [input] });
+        if (dockerBlock instanceof Error) throw dockerBlock;
         return dockerBlock;
       },
     },
@@ -1724,6 +1725,15 @@ describe("the [Block] button on a docker notice", () => {
       expect(JSON.stringify(told[0]?.args)).toContain(LINKED);
     },
   );
+
+  test("a blocker that throws still tells the presser it did not block", async () => {
+    dockerBlock = new Error("store down");
+    await send(press("docker.block", { a: AGENT }));
+    expect(called("update")).toEqual([]);
+    expect(JSON.stringify(called("ephemeral")[0]?.args)).toContain(
+      SLACK_NOTICE_MESSAGES.en.dockerBlockUnavailable,
+    );
+  });
 
   test.each([
     ["another agent", { a: crypto.randomUUID() }],

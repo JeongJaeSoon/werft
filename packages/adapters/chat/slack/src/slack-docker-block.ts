@@ -89,12 +89,18 @@ export function createDockerPress(
       const locale = await host.localeOf(agentId, app, input);
       const pressed = { agentId, ...app, ...input, botToken, locale };
       try {
-        const outcome = (await host.blocker?.block({
-          agentId,
-          workspaceId: app.workspaceId,
-          teamId: input.teamId,
-          slackUserId: input.userId,
-        })) ?? { result: "unavailable" as const };
+        // A blocker that fails still owes the presser a word.
+        const outcome = (await host.blocker
+          ?.block({
+            agentId,
+            workspaceId: app.workspaceId,
+            teamId: input.teamId,
+            slackUserId: input.userId,
+          })
+          .catch((error: unknown) => {
+            host.failed(pressed, error);
+            return undefined;
+          })) ?? { result: "unavailable" as const };
         if (outcome.result !== "blocked") {
           const message = DOCKER_BLOCK_NOTICES[outcome.result];
           await host.tell(pressed, SLACK_NOTICE_MESSAGES[locale][message]);

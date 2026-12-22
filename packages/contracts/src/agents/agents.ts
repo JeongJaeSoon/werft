@@ -277,6 +277,8 @@ export const repositoryConfigStatusSchema = z
         wrong_name: z.boolean(),
         /** Null if there is no usable config, including a previous one. */
         docker: z.boolean().nullable(),
+        /** Names under `env` in the usable config that no session can take. */
+        unusable_names: z.array(z.string()).optional(),
       })
       .strict()
       .nullable(),
