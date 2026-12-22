@@ -18,7 +18,7 @@ Werft 서버는 API(웹 콘솔 포함), scheduler, reconciler, egress proxy, Pos
 | 단일 서버 | Linux 1대, Docker Compose (세션당 worker 컨테이너) | Docker 28+, Compose 2.24.6+, XFS `prjquota`, 영속 AWS S3 | [단일 서버 설치](/run-server/self-hosting/single-server) |
 | Kubernetes | 게시 Helm chart (세션당 worker Pod) | `helm` 3, NetworkPolicy 지원 CNI, PostgreSQL 16, S3 호환 저장소 | [Kubernetes 설치](/run-server/self-hosting/kubernetes) |
 
-서버 한 대를 `scripts/test-ops.sh`로 운영하려면 단일 서버를, 기존 클러스터·PostgreSQL·object store가 있고 고가용성이나 사용자 정의 S3 endpoint가 필요하면 Kubernetes를 고른다. 단일 서버 경로는 영속 AWS S3만 지원하며 고가용성(HA)은 범위 밖이다. Kubernetes 설치 자체에는 저장소 checkout이 필요 없으며, `bun run keys:k8s`·`bun run grants:k8s`·`bun run settings:k8s` 운영 명령만 설치 버전의 checkout과 호스트 Bun·`kubectl`을 쓴다([폐기 연락과 실행 권한](/run-server/self-hosting/users-and-keys#3-폐기-연락과-실행-권한), [설정 문서 가져오기·내보내기](/run-server/self-hosting/model-connections#3-설정-문서-가져오기내보내기)).
+서버 한 대를 `scripts/test-ops.sh`로 운영하려면 단일 서버를, 기존 클러스터·PostgreSQL·object store가 있고 고가용성이나 사용자 정의 S3 endpoint가 필요하면 Kubernetes를 고른다. 단일 서버 경로는 영속 AWS S3만 지원하며 고가용성(HA)은 범위 밖이다. Kubernetes 설치 자체에는 저장소 checkout이 필요 없으며, `bun run grants:k8s`·`bun run settings:k8s` 운영 명령만 설치 버전의 checkout과 호스트 Bun·`kubectl`을 쓴다([폐기 연락과 실행 권한](/run-server/self-hosting/users-and-keys#3-폐기-연락과-실행-권한), [설정 문서 가져오기·내보내기](/run-server/self-hosting/model-connections#3-설정-문서-가져오기내보내기)).
 
 | 목적 | 먼저 읽을 곳 |
 | --- | --- |

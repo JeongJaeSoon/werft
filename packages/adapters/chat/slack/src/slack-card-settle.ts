@@ -6,6 +6,10 @@ import type {
 } from "@werft-ai/platform";
 import { messageOf } from "@werft-ai/platform";
 import {
+  type SlackIntroductionItem,
+  slackChannelIntroductionMessage,
+} from "./slack-channel-introduction.ts";
+import {
   SlackApiError,
   type SlackBotApi,
   SlackRateLimitedError,
@@ -23,6 +27,11 @@ import {
   slackGuardedCardText,
   slackSettledCard,
 } from "./slack-prompts.ts";
+import {
+  slackExpiredRoutineProposalMessage,
+  slackRoutineDraftOf,
+  slackStartedRoutineProposalMessage,
+} from "./slack-routine-proposal.ts";
 import { slackSettledResult } from "./slack-settled-result.ts";
 import {
   slackExpiredTaskProposalMessage,
@@ -85,8 +94,8 @@ async function drawChoice(
   // A proposal's post loses its [Start] once the proposal expired, or once
   // its task's session opened; a started one whose session did not open
   // keeps it for its starter's next press. Any other state is drawn as it
-  // was posted.
-  if (prefix === "task_proposal") {
+  // was posted. A look-around proposal's card is drawn the same.
+  if (prefix === "task_proposal" || prefix === "look_around_proposal") {
     const proposal = await store.proposal(claim);
     const locale = claim.body.locale ?? DEFAULT_USER_LOCALE;
     if (proposal?.state === "expired") {
@@ -107,6 +116,72 @@ async function drawChoice(
       };
     }
     return "keep";
+  }
+  // A routine draft's card loses its [Start] once its proposal expired or
+  // was turned on; drawn again from the draft it went out with.
+  const routine = claim.body.routine_proposal;
+  if (prefix === "routine_proposal" && routine !== undefined) {
+    const proposal = await store.proposal(claim);
+    const card = {
+      locale: claim.body.locale ?? DEFAULT_USER_LOCALE,
+      text: claim.body.text,
+      draft: slackRoutineDraftOf(routine),
+    };
+    if (proposal?.state === "expired") {
+      return {
+        rendered: "expired",
+        ...slackExpiredRoutineProposalMessage(card),
+      };
+    }
+    if (proposal?.state === "started") {
+      return {
+        rendered: "started",
+        ...slackStartedRoutineProposalMessage({
+          ...card,
+          starterSlackUserId: proposal.starterSlackUserId,
+        }),
+      };
+    }
+    return "keep";
+  }
+  // An introduction's post is one card of up to three tasks, each drawn as
+  // its own proposal stands, so it is redrawn whole whenever one moves: the
+  // rendered mark names every task's state, and a post whose tasks are all
+  // open is left as it was posted.
+  if (prefix === "channel_introduction") {
+    const offered = claim.body.proposals ?? [];
+    const states = new Map(
+      (await store.introduction(claim)).map((item) => [item.proposalId, item]),
+    );
+    const items = offered.map(
+      ({ proposal_id, title, goal }): SlackIntroductionItem => {
+        const item = states.get(proposal_id);
+        const base = { proposalId: proposal_id, title, goal };
+        if (item?.state === "expired") return { ...base, state: "expired" };
+        if (item?.state === "started" && item.sessionId !== null) {
+          return {
+            ...base,
+            state: "started",
+            starterSlackUserId: item.starterSlackUserId,
+            linkUrl: sessionUrl(consoleOrigin, item.sessionId) ?? null,
+          };
+        }
+        return { ...base, state: "open" };
+      },
+    );
+    if (items.every((item) => item.state === "open")) return "keep";
+    return {
+      rendered: `items:${items.map((item) => item.state).join(",")}`,
+      ...slackChannelIntroductionMessage({
+        locale: claim.body.locale ?? DEFAULT_USER_LOCALE,
+        text: claim.body.text,
+        items,
+        ...(claim.body.notice === undefined
+          ? {}
+          : { notice: claim.body.notice }),
+        publish: claim.body.publish,
+      }),
+    };
   }
   if (prefix !== "prompt" && prefix !== "push") {
     if (await store.turnWaits(claim)) return open;
@@ -260,12 +335,16 @@ export async function settleSlackCards(deps: {
           continue;
         }
         const { locale } = claim.body;
+        // A routine draft's line names the person who asked, as it went out.
+        const label = claim.dedupeKey.startsWith("routine_proposal:")
+          ? { requestedBy: claim.body.requested_by ?? null }
+          : claim.aiLabel;
         const edit = (blocks: unknown[]) =>
           deps.slack.updateMessage(botToken, {
             channelId: claim.channelId,
             ts: claim.messageTs,
-            text: drawn.text + slackAiLabelSuffix(locale, claim.aiLabel),
-            blocks: withSlackAiLabel(blocks, locale, claim.aiLabel),
+            text: drawn.text + slackAiLabelSuffix(locale, label),
+            blocks: withSlackAiLabel(blocks, locale, label),
           });
         let failure: Error | null = null;
         try {

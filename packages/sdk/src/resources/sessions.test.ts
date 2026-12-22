@@ -91,18 +91,6 @@ describe("requests carry the generated shape", () => {
     expect((error as { code?: string }).code).toBe("NETWORK_ERROR");
     expect(api.seen).toHaveLength(1);
   });
-
-  test("an explicit answer key wins over answer:<request_id>", async () => {
-    const api = fakeApi(() =>
-      json(202, { receipt_id: "r", receipt_status: "accepted" }),
-    );
-    await werft(api.fetch).sessions.requests.answer(
-      "s1",
-      { request_id: "q1", kind: "permission", action: "allow" },
-      { idempotencyKey: "after-restart" },
-    );
-    expect(api.seen[0]?.headers.get("idempotency-key")).toBe("after-restart");
-  });
 });
 
 describe("pagination", () => {

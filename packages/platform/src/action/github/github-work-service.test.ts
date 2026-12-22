@@ -69,6 +69,9 @@ function harness(
     getBranchHead: async () => {
       throw new Error("not used");
     },
+    itemState: async () => {
+      throw new Error("not used");
+    },
     readTree: async () => {
       throw new Error("not used");
     },
@@ -88,6 +91,15 @@ function harness(
       throw new Error("not used");
     },
     listPullRequestFileStatuses: async () => {
+      throw new Error("not used");
+    },
+    listPullRequestFiles: async () => {
+      throw new Error("not used");
+    },
+    listWorkflowRunJobs: async () => {
+      throw new Error("not used");
+    },
+    readJobLog: async () => {
       throw new Error("not used");
     },
     getPullRequest: async (number) => {

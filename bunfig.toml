@@ -3,6 +3,7 @@ linker = "hoisted"
 
 [test]
 preload = [
+  "./tests/support/allow-unguarded-test-engine.ts",
   "./packages/db/src/testing/pglite-release.ts",
   "./packages/ui/src/test-support/preload-dom-libraries.ts",
 ]

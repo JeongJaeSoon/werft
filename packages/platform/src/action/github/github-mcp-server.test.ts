@@ -177,6 +177,7 @@ function harness(state: Partial<GitHubMcpSessionState> = {}) {
   const api: GitHubApi = {
     maxBodyLength: 65_536,
     getRepository: unused,
+    itemState: unused,
     getBranchHead: unused,
     readTree: unused,
     readBlob: unused,
@@ -187,6 +188,9 @@ function harness(state: Partial<GitHubMcpSessionState> = {}) {
     listPullRequestFileStatuses: async () => {
       throw new Error("not used");
     },
+    listPullRequestFiles: unused,
+    listWorkflowRunJobs: unused,
+    readJobLog: unused,
     getPullRequest: async (number) => ({
       pullRequest: {
         number,

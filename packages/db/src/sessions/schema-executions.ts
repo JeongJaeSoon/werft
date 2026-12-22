@@ -372,6 +372,8 @@ export const attempts = pgTable(
       .defaultNow(),
     endedAt: timestamp("ended_at", { withTimezone: true }),
     endReason: text("end_reason"),
+    retireAfterTurn: boolean("retire_after_turn").notNull().default(false),
+    retireDeadline: timestamp("retire_deadline", { withTimezone: true }),
     // The session's model when this attempt claimed it. The attempt runs it
     // to the end, so a model move takes effect at the next claim.
     model: text(),
@@ -819,6 +821,8 @@ export const egressDenials = pgTable(
     // is kept cut to 253. Not a reason, so a reader that knows only the
     // reasons reads the row as before.
     hostTruncated: boolean("host_truncated").notNull().default(false),
+    // A credential is carried to the address, so no admin opens it.
+    credentialRoute: boolean("credential_route").notNull().default(false),
   },
   (table) => [
     check(

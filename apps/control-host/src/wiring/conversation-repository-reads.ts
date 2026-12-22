@@ -1,8 +1,14 @@
 import type { ConversationRuntimeTurn } from "@werft-ai/contracts";
-import { createPostgresTopicTurnContexts } from "@werft-ai/db";
 import {
+  createPostgresAgentBudgetStore,
+  createPostgresToldFollowUps,
+  createPostgresTopicTurnContexts,
+} from "@werft-ai/db";
+import {
+  channelSharingNow,
   createConversationReadTools,
   createConversationRepositoryReads,
+  createFollowUpTool,
   createTopicSessionChecks,
 } from "@werft-ai/platform";
 import { agentRepositoriesOn } from "./github-agent-context.ts";
@@ -37,16 +43,27 @@ export function wireConversationReads(
       db: Parameters<typeof agentRepositoriesOn>[0];
     },
 ) {
+  const { store } = deps;
   const repositories = wireConversationRepositoryReads(deps);
   const contexts = createPostgresTopicTurnContexts(deps.db);
   return {
+    followUpTool: createFollowUpTool({
+      store,
+      followUps: createPostgresToldFollowUps(deps.db),
+      sharingOf: channelSharingNow({
+        store,
+        sharing: deps.sharing,
+        now: () => new Date(),
+      }),
+      budgets: createPostgresAgentBudgetStore(deps.db),
+    }),
     topicSessionChecks: createTopicSessionChecks({
       contexts,
-      turns: deps.store,
+      turns: store,
       repositoryReads: repositories.readable,
     }),
     readTools: createConversationReadTools({
-      store: deps.store,
+      store,
       threads: deps.threads,
       door: deps.door,
       contexts,

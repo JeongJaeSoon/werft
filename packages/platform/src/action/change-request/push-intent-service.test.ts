@@ -78,6 +78,7 @@ function harness(
   const transitions: unknown[] = [];
   const store = {
     findSession: async () => ({
+      stopped: false,
       repositoryId: "sample-app",
       attached: null,
       github: {

@@ -2,7 +2,7 @@ import { readFile } from "node:fs/promises";
 import { hostname } from "node:os";
 import {
   CONVERSATION_NEXT_TURN_MAX_WAIT_MS,
-  CONVERSATION_TURN_LEASE_MS,
+  CONVERSATION_RUNTIME_STALE_MS,
   conversationRuntimeIdSchema,
 } from "@werft-ai/contracts";
 import { removedTimerSettingsWarning } from "@werft-ai/contracts/settings";
@@ -40,13 +40,6 @@ const ROOM_REASONS = {
   memory_unknown: `메모리 한도를 읽지 못해 ${TURNS_WHEN_MEMORY_UNKNOWN}`,
   memory_small: "메모리가 작아 1",
 } as const;
-// No poll is made while as many turns run as the runtime runs at once, each
-// of which its lease bounds, and the poll after one ends is held for up to
-// the wait and its request timeout. Staler than all of that is a loop that
-// no longer reaches the control host.
-export const HEALTH_STALE_MS =
-  CONVERSATION_TURN_LEASE_MS + CONVERSATION_NEXT_TURN_MAX_WAIT_MS + 30_000;
-
 /**
  * The conversation runtime: the worker image started on this entry point
  * instead of the session worker's. One process serves the conversation turns
@@ -142,7 +135,7 @@ export async function healthy(
     };
     return (
       typeof polled_at === "string" &&
-      now - Date.parse(polled_at) <= HEALTH_STALE_MS
+      now - Date.parse(polled_at) <= CONVERSATION_RUNTIME_STALE_MS
     );
   } catch {
     return false;

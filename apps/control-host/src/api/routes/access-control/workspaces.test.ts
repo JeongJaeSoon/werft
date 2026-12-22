@@ -18,12 +18,14 @@ import {
   type DecisionLog,
   type PersonalMcpReviewSettingStore,
   type Principal,
+  type PublicWebReadSettingStore,
   type SlackGuestSettingStore,
   type WebFetchPreflightSettingStore,
   type WebSearchSettingStore,
 } from "@werft-ai/platform";
 import { fakeWebSessions } from "../../../testing/web-session.ts";
 import { recordRouteErrors } from "../../route-error-coverage.ts";
+import { adminIsPrimaryOwner } from "../../test-support/primary-owner.ts";
 import { registerWorkspaceRoutes } from "./workspaces.ts";
 
 const createApiApp = recordRouteErrors(
@@ -112,6 +114,15 @@ const webSearch: WebSearchSettingStore = {
   },
 };
 
+const publicWebReadWrites: { workspaceId: string; enabled: boolean }[] = [];
+const PUBLIC_WEB_READ_RECEIPT = "019a0000-0000-7000-8000-00000000f003";
+const publicWebRead: PublicWebReadSettingStore = {
+  async setPublicWebRead({ workspaceId, enabled }) {
+    publicWebReadWrites.push({ workspaceId, enabled });
+    return PUBLIC_WEB_READ_RECEIPT;
+  },
+};
+
 const reviewAll = new Map<string, boolean>([[WORKSPACE, false]]);
 const reviewWrites: { principal: Principal; actorUserId: string }[] = [];
 const REVIEW_RECEIPT = "019a0000-0000-7000-8000-00000000f002";
@@ -137,11 +148,15 @@ const app = createApiApp({
   keyStore,
   registerRoutes: (router) =>
     registerWorkspaceRoutes(router, {
-      authorization: createAuthorizationPolicy({ decisions }),
+      authorization: createAuthorizationPolicy({
+        identity: adminIsPrimaryOwner,
+        decisions,
+      }),
       retention,
       slackGuests,
       webFetchPreflight,
       webSearch,
+      publicWebRead,
       personalMcpReview,
     }),
 });
@@ -584,6 +599,69 @@ test("web search needs a session and a workspace that is the caller's", async ()
   }
 });
 
+function setPublicWebRead(
+  cookie: string | null,
+  body: unknown,
+  workspaceId = WORKSPACE,
+) {
+  return app.request(`/v1/workspaces/${workspaceId}/public-web-read`, {
+    method: "POST",
+    headers: {
+      ...(cookie === null ? {} : { Cookie: cookie }),
+      [CSRF_HEADER_NAME]: CSRF_HEADER_VALUE,
+      "Content-Type": "application/json",
+    },
+    body: typeof body === "string" ? body : JSON.stringify(body),
+  });
+}
+
+test("[보안] an admin turns public web read on and off, with the receipt of each change", async () => {
+  for (const enabled of [true, false]) {
+    publicWebReadWrites.length = 0;
+    const response = await setPublicWebRead(cookieFor("admin"), {
+      public_web_read: enabled,
+    });
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({
+      public_web_read: enabled,
+      receipt_id: PUBLIC_WEB_READ_RECEIPT,
+    });
+    expect(publicWebReadWrites).toEqual([{ workspaceId: WORKSPACE, enabled }]);
+  }
+});
+
+test("[보안] a member is refused public web read before the body is read", async () => {
+  publicWebReadWrites.length = 0;
+  for (const body of [{ public_web_read: true }, "not json"]) {
+    const response = await setPublicWebRead(cookieFor("member"), body);
+    expect(response.status).toBe(403);
+    expect(
+      apiErrorResponseSchema.parse(await response.json()).error,
+    ).toMatchObject({ code: "FORBIDDEN", details: { reason_code: "role" } });
+  }
+  expect(publicWebReadWrites).toEqual([]);
+});
+
+test("public web read takes one boolean, from a session, for the caller's workspace", async () => {
+  publicWebReadWrites.length = 0;
+  const body = { public_web_read: true };
+  const statuses = [];
+  for (const bad of [
+    { public_web_read: "true" },
+    {},
+    { ...body, extra: 1 },
+    `{"public_web_read":${" ".repeat(REQUEST_BODY_MAX_BYTES)}true}`,
+  ]) {
+    statuses.push((await setPublicWebRead(cookieFor("admin"), bad)).status);
+  }
+  statuses.push((await setPublicWebRead(null, body)).status);
+  statuses.push(
+    (await setPublicWebRead(cookieFor("admin"), body, OTHER_WORKSPACE)).status,
+  );
+  expect(statuses).toEqual([400, 400, 400, 413, 401, 404]);
+  expect(publicWebReadWrites).toEqual([]);
+});
+
 function setPersonalMcpReview(
   auth: { cookie: string } | { key: true } | null,
   body: unknown,
@@ -668,6 +746,7 @@ test("an API key is refused the review switch even by a policy that allows it, s
         slackGuests,
         webFetchPreflight,
         webSearch,
+        publicWebRead,
         personalMcpReview,
       }),
   });

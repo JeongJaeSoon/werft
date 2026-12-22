@@ -50,12 +50,7 @@ import {
 } from "../testing/releases.ts";
 import { liveSetupToken } from "../testing/setup-link.ts";
 import type { createApiApp } from "./app.ts";
-import {
-  DatabaseApiKeyStore,
-  generateApiKey,
-  hashApiKey,
-  issueApiKey,
-} from "./keys.ts";
+import { DatabaseApiKeyStore, generateApiKey, hashApiKey } from "./keys.ts";
 import { registerInviteRoutes } from "./routes/access-control/invites.ts";
 import { registerMemberRoutes } from "./routes/access-control/members.ts";
 import { registerEventRoutes } from "./routes/sessions/events.ts";
@@ -249,35 +244,6 @@ integration("members and actors over HTTP on PostgreSQL", () => {
     await allowRepositories(db, workspaceId, ["sample-app"]);
   });
 
-  test("a legacy key answers /auth/me as before and starts no session", async () => {
-    const legacy = await issueApiKey(keys, {
-      ownerId: "legacy-owner",
-      scopes: ALL,
-    });
-    const me = authMeResponseSchema.parse(
-      await (await get("/v1/auth/me", bearer(legacy.plaintext))).json(),
-    );
-    expect(me).toEqual({
-      principal: {
-        kind: "api_key",
-        id: legacy.keyId,
-        owner_id: "legacy-owner",
-        workspace_id: null,
-        scopes: ALL,
-      },
-      user: null,
-      workspace: null,
-      scopes: ALL,
-      permissions: [],
-    });
-    // It names no workspace, so no release: it starts nothing now.
-    const refused = await post("/v1/sessions", sessionBody, {
-      ...bearer(legacy.plaintext),
-      "Idempotency-Key": crypto.randomUUID(),
-    });
-    expect(refused.status).toBe(404);
-  });
-
   test("a member's key sees the sessions they made on the web, and /auth/me names the workspace", async () => {
     const others = await issuePersonalKey(db, {
       workspaceId,
@@ -389,10 +355,6 @@ integration("members and actors over HTTP on PostgreSQL", () => {
       scopes: ALL,
       userId: ownerId,
     });
-    const operator = await issueApiKey(keys, {
-      ownerId: crypto.randomUUID(),
-      scopes: ALL,
-    });
     const [release] = await db
       .select({ agentId: schema.agentReleases.agentId })
       .from(schema.agentReleases)
@@ -412,7 +374,6 @@ integration("members and actors over HTTP on PostgreSQL", () => {
     const keyHeaders = {
       personal: bearer(personal.plaintext),
       agent: bearer(agentSecret),
-      operator: bearer(operator.plaintext),
     };
 
     // A live invite to revoke, made by the admin's cookie.

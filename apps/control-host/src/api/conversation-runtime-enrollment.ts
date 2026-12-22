@@ -1,5 +1,4 @@
-import { rmSync, statSync } from "node:fs";
-import { dirname } from "node:path";
+import { rmSync } from "node:fs";
 import {
   CONVERSATION_RUNTIME_ENROLL_SOCKET,
   REQUEST_BODY_MAX_BYTES,
@@ -16,12 +15,15 @@ import {
   type ConversationRuntimeEnrollmentService,
   type ConversationRuntimeTurns,
   createConversationRuntimeEnrollment,
+  type FollowUpTool,
+  liveRuntimes,
 } from "@werft-ai/platform";
 import type { AmbiguousPathGuard } from "./ambiguous-path.ts";
 import { type ApiRouter, createInternalApiApp } from "./app.ts";
 import {
   type ConversationRuntimeConfig,
   conversationRuntimeRoutes,
+  enrollmentSocketMounted,
 } from "./conversation-runtime.ts";
 import {
   createConversationRuntimeTokensAdmin,
@@ -68,10 +70,7 @@ export function serveConversationRuntimeEnrollment(deps: {
   socketPath?: string;
 }): { stop(): Promise<void> } | undefined {
   const socketPath = deps.socketPath ?? CONVERSATION_RUNTIME_ENROLL_SOCKET;
-  const mounted = statSync(dirname(socketPath), {
-    throwIfNoEntry: false,
-  })?.isDirectory();
-  if (!mounted) return undefined;
+  if (!enrollmentSocketMounted(socketPath)) return undefined;
   rmSync(socketPath, { force: true });
   const server = Bun.serve({
     unix: socketPath,
@@ -148,6 +147,9 @@ export function startConversationRuntimeEnrollment(deps: {
   }
   return {
     doors,
+    /** The runtimes that are there now, whichever API process each asks. */
+    live: () =>
+      liveRuntimes({ rows: tokens, queue: deps.queue, now: new Date() }),
     admin: createConversationRuntimeTokensAdmin({
       authorization: deps.authorization,
       tokens,
@@ -167,11 +169,15 @@ export function startConversationRuntimeEnrollment(deps: {
      */
     routes: (
       turns: ConversationRuntimeTurns,
-      reads: { readTools: Pick<ConversationReadTools, "call" | "decide"> },
+      reads: {
+        readTools: Pick<ConversationReadTools, "call" | "decide">;
+        followUpTool: Pick<FollowUpTool, "call">;
+      },
     ) =>
       conversationRuntimeRoutes(tokens, deps.config, logger, {
         turns,
         readTools: reads.readTools,
+        followUpTool: reads.followUpTool,
         enrollment: doors,
       }),
     /**

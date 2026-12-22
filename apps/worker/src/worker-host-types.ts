@@ -10,6 +10,7 @@ import type {
   RuntimeConfig,
   SessionRuntime,
   TerminalTurnStatus,
+  TranscriptReport,
   TurnContextReport,
   WorkspaceDescriptor,
 } from "@werft-ai/contracts";
@@ -228,7 +229,11 @@ export type WorkerHostOptions = {
    * Sends the engine's own fetches of the session's repositories through
    * their route; true when routes were written.
    */
-  repositoryRoutes?: (workspace: WorkspaceDescriptor) => Promise<boolean>;
+  repositoryRoutes?: (
+    workspace: WorkspaceDescriptor,
+    token?: string,
+  ) => Promise<boolean>;
+  closeRepositoryRelay?: () => void;
   /** Points the engine's package managers at the claim's packages route. */
   packageManagers?: (
     token: string,
@@ -258,7 +263,39 @@ export type Stop = {
    * failure does.
    */
   requested?: true;
+  /** Why an idle stop came before the idle timeout, for the stop count. */
+  cause?: "budget_exceeded" | "drain_requested";
 };
+
+/**
+ * Logs the `worker_stops_total` count of the stop an attempt ended on, and
+ * gives that stop; none is a loop that ran out, which counts as a drain.
+ * Once, after the shutdown: `worker.stopping` repeats when a drain loses its
+ * lease or its release proves to have been the pause.
+ */
+export function countStop(logger: WorkerLogger, ended: Stop | undefined): Stop {
+  const stop: Stop = ended ?? { kind: "drain", reason: "loop ended" };
+  logger.info("worker.stopped", {
+    kind: stop.kind,
+    cause: stop.cause ?? (stop.requested ? "drain_signal" : stop.kind),
+    metric: "worker_stops_total",
+    value: 1,
+  });
+  return stop;
+}
+
+/** What a heartbeat tells of the transcript mirror, when the port keeps one. */
+export function transcriptReportOf(
+  checkpoints: WorkerCheckpointPort,
+  mirrorError: string | undefined,
+): TranscriptReport | undefined {
+  const mirror = checkpoints.mirror?.();
+  if (mirror === undefined) return undefined;
+  return {
+    persisted_at: mirror.persistedAt?.toISOString() ?? null,
+    mirror_error: mirrorError ?? null,
+  };
+}
 
 export type Settlement = {
   /** What the model's context held at the end; absent when the engine said nothing. */

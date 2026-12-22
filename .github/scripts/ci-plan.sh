@@ -22,6 +22,9 @@ helm=true
 k8s=true
 domains=$all_domains
 selected=
+# The test files a pull request runs in place of whole domains (select-observe.ts
+# narrowedFiles); empty runs each planned domain whole.
+files=
 # A pull request that runs everything for a CI file or a root config: the
 # domains select-observe.ts select gives the rest of its changes. Shown only
 # (the step summary and a step name); no plan value reads it.
@@ -120,7 +123,7 @@ is_helm_path() {
       packages/adapters/execution/kubernetes/src/testing/runtime-class-names.ts | \
       packages/testkit/src/fakes/kube-api.ts | \
       apps/control-host/src/api/shutdown.ts | apps/control-host/src/api/deadline.ts | \
-      infra/localstack/init/* | deploy/kind/deps.yaml) return 0 ;;
+      infra/localstack/init/* | deploy/kind/deps.yaml | LICENSE-FREEE.md) return 0 ;;
     *) return 1 ;;
   esac
 }
@@ -132,13 +135,16 @@ is_ui_pack_path() {
     *) return 1 ;;
   esac
 }
-# compose-scenes: the worker and egress-proxy on the compose stack, the
+# compose-scenes: the worker and egress-proxy on the compose stack, what pauses,
+# resumes and runs them (scheduler, worker gateway, execution backends), the
 # stack's files and teardown, and the scenes with the e2e driver they run on.
 is_compose_scenes_path() {
   is_ci_core_path "$1" && return 0
   case "$1" in
     apps/worker/* | apps/egress-proxy/* | apps/control-host/Dockerfile | \
-      scripts/verify/* | infra/compose*.yml | tests/compose-scenes/* | \
+      apps/control-host/src/scheduler/* | packages/platform/src/scheduler/* | \
+      packages/platform/src/workers/* | packages/db/src/scheduler/* | \
+      packages/adapters/execution/* | scripts/verify/* | infra/compose*.yml | tests/compose-scenes/* | \
       tests/e2e/run.sh | tests/e2e/client.ts | tests/e2e/compose*.yml) return 0 ;;
     *) return 1 ;;
   esac
@@ -160,6 +166,9 @@ is_otel_path() {
   case "$1" in
     apps/control-host/src/ingest/* | packages/observability/* | \
       apps/worker/src/telemetry/* | packages/platform/src/workers/worker-gateway.ts | \
+      apps/worker/src/conversation/* | \
+      apps/control-host/src/api/conversation-runtime* | \
+      apps/control-host/src/api/routes/workers/conversation-runtime* | \
       packages/db/migrations/*trace_context* | infra/compose.conversation-runtime.yml | \
       packages/db/src/conversations/runtime-tokens* | \
       packages/db/src/conversations/schema-runtime-tokens.ts | \
@@ -385,6 +394,7 @@ if [ -n "$base" ]; then
         fi
         if [ "$event" = pull_request ]; then
           domains=$(sed -n 's/^domains=//p' <<<"$selection")
+          files=$(sed -n 's/^files=//p' <<<"$selection")
           product=$(sed -n 's/^product=//p' <<<"$selection")
           case "$product" in
             true) ;;
@@ -432,10 +442,9 @@ if [ -n "$base" ]; then
   fi
 fi
 
-# ci.yml's main group cancels a push run, waiting or going, for a newer push.
-# The jobs a main push plans by path (the kind jobs, a publish path included,
-# the chart checks, the packed UI library and SDK, the SDK
-# compatibility probe) then never saw what the dropped commits changed, so
+# ci.yml's main group drops a waiting push run for a newer push. The jobs a
+# main push plans by path (the chart checks, the packed UI library and SDK, the
+# SDK compatibility probe) then never saw what the dropped commits changed, so
 # ci.yml's push (PLAN_DROPPED=true) also plans them for those changes, by the
 # lists a pull request uses plus the publish paths, from the newest earlier
 # commit whose push run passed: a cancelled, failed or unfinished run, or none
@@ -488,14 +497,12 @@ if [ "$event" = push ] && [ "${PLAN_DROPPED:-}" = true ] && [ -n "$diff_base" ];
   dropped_code=false
   if [ "$dropped" = unknown ]; then
     echo "::warning::cannot read which earlier main commits lack a passed push run; planning every job a main push plans by path"
-    k8s=true
     helm=true
     ui_pack=true
     dropped_code=true
   elif [ -n "$dropped" ]; then
     echo "No push run passed after ${dropped}; planning the jobs a main push plans by path for the changes since"
     while IFS= read -r -d '' path; do
-      if is_k8s_path "$path" || is_publish_path "$path"; then k8s=true; fi
       if is_helm_path "$path"; then helm=true; fi
       if is_ui_pack_path "$path"; then ui_pack=true; fi
       is_doc_path "$path" || dropped_code=true
@@ -516,19 +523,14 @@ if [ "$event" = push ] && [ "$k8s" = false ] && release_pending; then
   echo "A release needs this commit; running the kind jobs"
   k8s=true
 fi
-# compose-scenes and otel-ingest run on a pull request by path and by hand; on a main push
-# only for a commit a release needs.
+# A main push runs the kind, compose, trace and browser jobs on every commit,
+# whatever its paths, and a release holds its commit to their pass. images.yml
+# reads only k8s, to plan the chart publish, so that one stays by path there.
 if [ "$event" = push ]; then
-  if release_pending; then
-    compose_scenes=true
-    web_e2e=true
-    otel=true
-    echo "A release needs this commit; running compose-scenes, web-e2e and otel-ingest"
-  else
-    compose_scenes=false
-    web_e2e=false
-    otel=false
-  fi
+  compose_scenes=true
+  web_e2e=true
+  otel=true
+  [ "${PLAN_DROPPED:-}" != true ] || k8s=true
 fi
 
 # Site builds and deploys belong to pages.yml on release tags; CI verifies the site on PRs and by hand.
@@ -554,4 +556,5 @@ printf '%s\n' \
   "dropped=$dropped" \
   "selected=$selected" \
   "observed=$observed" >>"${GITHUB_OUTPUT:?}"
+[ -z "$files" ] || echo "files=$files" >>"$GITHUB_OUTPUT"
 echo "CI plan: files=$count docs_only=$docs_only docs_pages=$docs_pages tests=$tests product=$product ui_pack=$ui_pack compose_scenes=$compose_scenes web_e2e=$web_e2e otel=$otel site=$site quickstart=$quickstart helm=$helm k8s=$k8s domains=$domains selected=${selected:--} observed=${observed:--}"

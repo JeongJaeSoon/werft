@@ -63,7 +63,7 @@ kubectl -n werft exec deploy/werft-api -c api -- \
 | API key | **API 키** 또는 **조직 관리 키** 화면의 **폐기** | `DELETE /v1/api-keys/{id}` | 그 key의 다음 요청부터 거절. 돌던 세션은 멈추지 않으므로 1·2단계가 먼저다 |
 | 사람 | **구성원** 화면 | `POST /v1/members/{user_id}/disable` | 그 사람의 로그인, 개인 key, Slack 연결을 한 번에 회수 |
 
-세션을 시작한 key는 관리 목록 `GET /v1/admin/sessions`의 `created_by_api_key_id`로 찾는다(관리 목록 화면은 준비 중이며, 그때까지는 예외로 admin 로그인 세션으로 API를 부른다). 운영자는 checkout에서 `scripts/test-ops.sh key revoke <key_id>`로도 폐기한다([폐기 연락과 실행 권한](/run-server/self-hosting/users-and-keys#3-폐기-연락과-실행-권한)). 허용 주소와 MCP 도구의 자세한 규칙은 [허용 주소](/agents/network-access)와 [워크스페이스 MCP 서버](/agents/permissions#workspace-mcp-servers)를 본다.
+세션을 시작한 key는 관리 목록 `GET /v1/admin/sessions`의 `created_by_api_key_id`로 찾는다(관리 목록 화면은 준비 중이며, 그때까지는 예외로 admin 로그인 세션으로 API를 부른다). 개인 key는 만든 사람이, 에이전트 key는 admin이나 그 에이전트의 관리자가 폐기한다. 개인 key를 만든 사람이 폐기할 수 없으면 admin이 그 멤버를 비활성화한다([폐기 연락과 실행 권한](/run-server/self-hosting/users-and-keys#3-폐기-연락과-실행-권한)). 허용 주소와 MCP 도구의 자세한 규칙은 [허용 주소](/agents/network-access)와 [워크스페이스 MCP 서버](/agents/permissions#workspace-mcp-servers)를 본다.
 
 ### 4. 기록 모으기
 

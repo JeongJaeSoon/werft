@@ -54,6 +54,7 @@ import {
 } from "./object-store.ts";
 import { writePackageManagerConfig } from "./package-managers.ts";
 import { createPushPrecheck } from "./push-precheck.ts";
+import { RepositoryRelay } from "./repository-relay.ts";
 import { writeRepositoryRoutes } from "./repository-routes.ts";
 import { scrubbingLogger } from "./secret-scrubber.ts";
 import { SessionCheckpoints } from "./session-checkpoints.ts";
@@ -127,12 +128,13 @@ export function createWorkerHost(
     });
   const runtime = imageRuntime();
   const instructionFiles = runtime.descriptor.instructionFiles;
+  const repositoryRelay = new RepositoryRelay(config.egressCredentialUrl);
   const workspace =
     overrides.workspace ??
     new GitWorkspace(
       config.runtime.cwd,
       instructionFiles,
-      config.egressCredentialUrl,
+      repositoryRelay.originFor,
       config.attachLimits,
       egressBind.bound,
     );
@@ -157,7 +159,7 @@ export function createWorkerHost(
                 fetchBranchInstructions({
                   ...input,
                   instructionFiles,
-                  egressTransport: config.egressCredentialUrl,
+                  repositoryTransport: repositoryRelay.originFor,
                   egressReportToken: egressBind.bound(),
                 }),
             }
@@ -243,12 +245,13 @@ export function createWorkerHost(
         github,
         privateModules,
       ),
-    repositoryRoutes: (workspace) =>
+    repositoryRoutes: async (workspace, token) =>
       writeRepositoryRoutes(
         config.runtime.home,
-        config.egressCredentialUrl,
+        token === undefined ? null : repositoryRelay.originFor(token),
         workspace,
       ),
+    closeRepositoryRelay: repositoryRelay.stop,
     imageRuntime: parseImageRuntime(runtime.imageFingerprint()),
     ...(imageList !== undefined && gateway instanceof HttpWorkerGatewayClient
       ? {

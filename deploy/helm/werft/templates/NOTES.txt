@@ -113,6 +113,12 @@ Lowest worker level
   WARNING: worker.lowestIsolation is {{ $lowest }} and {{ $missing }} is empty. No worker
   launches below {{ $lowest }}, so sessions that need that runtime wait until it is named.
 {{- end }}
+{{- if and .Values.conversationRuntime.enabled (not (include "ap.conversationRuntimeOn" .)) }}
+
+Conversation runtime
+  Left out: there is no Claude worker image that is not retracted. Add one to
+  images.workers (or images.worker), or set conversationRuntime.enabled=false.
+{{- end }}
 {{- if and (not .Values.api.autoscaling.enabled) (lt (int .Values.api.replicas) 2) }}
 
 Api availability

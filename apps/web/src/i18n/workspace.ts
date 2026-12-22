@@ -13,7 +13,7 @@ export const workspaceKo = {
   "workspace.retentionHint":
     "감사 기록 화면에 허용·거절한 요청을 이 기간만큼 보여 줍니다. 기록은 지우지 않습니다.",
   "workspace.retentionFoot":
-    "30일보다 짧게 할 수 없고, 어드민만 바꿀 수 있습니다.",
+    "30일보다 짧게 할 수 없고, 프라이머리 오너만 바꿀 수 있습니다.",
   "workspace.retentionFloor":
     "감사 기록 화면에는 30일보다 짧게 보여 줄 수 없습니다. 30일 이상(최대 3650일)으로 정하세요.",
   "workspace.retentionCeiling":
@@ -203,7 +203,7 @@ export const workspaceKo = {
   "workspace.webSearch": "웹 검색(WebSearch)",
   "workspace.webSearchLabel": "세션에서 웹 검색 쓰기",
   "workspace.webSearchNote":
-    "모델 제공사가 검색하고 결과를 에이전트에게 돌려줍니다. 에이전트가 주소를 직접 여는 것(WebFetch, curl 등)은 이 스위치와 관계없이 허용 주소 표를 따릅니다.",
+    "모델 제공사가 검색하고 결과를 에이전트에게 돌려줍니다. 에이전트가 주소를 직접 여는 것(WebFetch, curl 등)은 이 스위치와 관계없이 허용 주소 표와 공개 웹 읽기를 따릅니다.",
   "workspace.webSearchOffNote":
     "새 워크스페이스에서는 꺼져 있습니다. 켜면 이 워크스페이스의 모든 에이전트가 쓸 수 있고, 에이전트마다 따로 끌 수 있습니다.",
   "workspace.webSearchSavedOn":
@@ -247,7 +247,8 @@ export const workspaceEn: Record<keyof typeof workspaceKo, string> = {
   "workspace.retentionUnit": "days",
   "workspace.retentionHint":
     "The audit log shows allowed and denied requests for this long. Records are never deleted.",
-  "workspace.retentionFoot": "At least 30 days. Only an admin can change this.",
+  "workspace.retentionFoot":
+    "At least 30 days. Only the primary owner can change this.",
   "workspace.retentionFloor":
     "The audit log must show at least 30 days. Choose a number from 30 to 3650.",
   "workspace.retentionCeiling":
@@ -439,7 +440,7 @@ export const workspaceEn: Record<keyof typeof workspaceKo, string> = {
   "workspace.webSearch": "Web search (WebSearch)",
   "workspace.webSearchLabel": "Let sessions use web search",
   "workspace.webSearchNote":
-    "The model provider searches and returns the results to the agent. Addresses the agent opens itself (WebFetch, curl and so on) follow the allowed-address table whatever this switch says.",
+    "The model provider searches and returns the results to the agent. Addresses the agent opens itself (WebFetch, curl and so on) follow the allowed-address table and public web reading, whatever this switch says.",
   "workspace.webSearchOffNote":
     "Off in new workspaces. Turned on, every agent in this workspace can use it, and each agent can be turned off on its own.",
   "workspace.webSearchSavedOn":
@@ -483,7 +484,8 @@ export const workspaceJa: Record<keyof typeof workspaceKo, string> = {
   "workspace.retentionUnit": "日",
   "workspace.retentionHint":
     "監査ログの画面に、許可・拒否されたリクエストをこの期間だけ表示します。記録は削除しません。",
-  "workspace.retentionFoot": "最短 30 日です。変更できるのは管理者のみです。",
+  "workspace.retentionFoot":
+    "最短 30 日です。変更できるのはプライマリーオーナーのみです。",
   "workspace.retentionFloor":
     "監査ログの画面には 30 日分以上を表示する必要があります。30〜3650 の数値を入力してください。",
   "workspace.retentionCeiling":
@@ -678,7 +680,7 @@ export const workspaceJa: Record<keyof typeof workspaceKo, string> = {
   "workspace.webSearch": "Web 検索(WebSearch)",
   "workspace.webSearchLabel": "セッションで Web 検索を使う",
   "workspace.webSearchNote":
-    "モデル提供元が検索し、結果をエージェントに返します。エージェントが自分でアドレスを開くこと（WebFetch、curl など）は、このスイッチと関係なく許可するアドレスの表に従います。",
+    "モデル提供元が検索し、結果をエージェントに返します。エージェントが自分でアドレスを開くこと（WebFetch、curl など）は、このスイッチと関係なく、許可するアドレスの表と公開 Web の読み取りに従います。",
   "workspace.webSearchOffNote":
     "新しいワークスペースではオフです。オンにするとこのワークスペースのすべてのエージェントが使え、エージェントごとにオフにできます。",
   "workspace.webSearchSavedOn":

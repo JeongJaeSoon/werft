@@ -796,6 +796,29 @@ describe("대화 턴의 판단 까닭과 상세", () => {
     expect(dialog.textContent).not.toContain("에이전트 답");
   });
 
+  test("a routine draft's turn shows its words under the proposal's title, not as an answer", async () => {
+    const drafting = turn(1, { decision: "propose_routine" });
+    serve(
+      [drafting],
+      detail(1, {
+        turn: drafting,
+        answer: { body: "매일 아침 9시에 올릴게요.", body_state: null },
+      }),
+    );
+    const user = await setupUser();
+    await user.click(
+      await within(await table()).findByRole("button", {
+        name: /대화 턴 자세히 보기/,
+      }),
+    );
+    const dialog = await screen.findByRole("dialog", { name: "대화 턴" });
+    const words = (
+      await within(dialog).findByRole("heading", { name: "제안 글" })
+    ).closest("section");
+    expect(words?.textContent).toContain("매일 아침 9시에 올릴게요.");
+    expect(dialog.textContent).not.toContain("에이전트 답");
+  });
+
   describe("a proposal's [Start]", () => {
     const proposing = turn(1, { decision: "propose_task" });
     const proposalId = crypto.randomUUID();

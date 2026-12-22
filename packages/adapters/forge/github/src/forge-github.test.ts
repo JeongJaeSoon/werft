@@ -1,19 +1,36 @@
 import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
-import { generateKeyPairSync } from "node:crypto";
+import { createHmac, generateKeyPairSync } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { GitHubAppRole } from "@werft-ai/contracts";
+import {
+  GITHUB_CEILING_NONE,
+  GITHUB_FEATURES_NONE,
+  type GitHubAppRole,
+  type PushRequest,
+} from "@werft-ai/contracts";
 import {
   type CatalogRepository,
+  createAuthorizationPolicy,
+  createGitHubConnectionResolver,
+  createGitHubGate,
+  createGitHubWebhookDeliveries,
+  createPushRequestService,
   ForgeCredentialError,
   GitHubAppCheckError,
   type GitHubAppCredential,
+  GitHubCallError,
   type GitHubConnectionSource,
   GitHubPermissionError,
+  type PushRefusalRecord,
+  type PushRequestStore,
   type SessionCatalog,
 } from "@werft-ai/platform";
-import { type FakeGitHub, startFakeGitHub } from "@werft-ai/testkit";
+import {
+  type FakeGitHub,
+  startFakeGitHub,
+  testCaller,
+} from "@werft-ai/testkit";
 import {
   connectionsOf,
   createAppBotUsers,
@@ -22,6 +39,8 @@ import {
   createRegisteredGitHubConnections,
   REFRESH_BEFORE_EXPIRY_MS,
 } from "./forge-github.ts";
+
+import { createInstallationCredentials } from "./installation-credentials.ts";
 
 const keys = generateKeyPairSync("rsa", { modulusLength: 2048 });
 const privateKey = keys.privateKey
@@ -52,7 +71,7 @@ function appConnection(options: { now?: () => Date; apiBase?: string } = {}) {
   const warnings: Array<Record<string, unknown>> = [];
   const connection = createGitHubConnection({
     apiBase: options.apiBase ?? github.origin,
-    credentials: { kind: "app", appId: 101, installationId: 202, privateKey },
+    credentials: { kind: "app", appId: 101, installationId: 1, privateKey },
     ...(options.now === undefined ? {} : { now: options.now }),
     retryAfterBaseMs: 1,
     paced: false,
@@ -117,7 +136,7 @@ describe("a GitHub App connection", () => {
     const [asked] = github.tokenRequests.slice(before);
     expect(github.tokenRequests.length - before).toBe(1);
     expect(asked).toMatchObject({
-      installationId: 202,
+      installationId: 1,
       status: 201,
       body: { repositories: ["app"], permissions: { contents: "read" } },
       jwt: { iss: "101" },
@@ -352,6 +371,139 @@ describe("a GitHub App connection", () => {
     });
   });
 
+  test("a stop event cuts cached credentials and unsuspend issues a fresh token", async () => {
+    const { connection } = appConnection();
+    const first = await connection.credential(repo, WRITE, "session");
+    connection.installationChanged?.(2, true);
+    expect((await connection.credential(repo, WRITE, "session")).fresh).toBe(
+      false,
+    );
+
+    connection.installationChanged?.(1, true);
+    const before = github.tokenRequests.length;
+    await expect(connection.credential(repo, WRITE, "session")).rejects.toThrow(
+      "installation access changed",
+    );
+    expect(github.tokenRequests.length).toBe(before);
+
+    connection.installationChanged?.(1, false);
+    const next = await connection.credential(repo, WRITE, "session");
+    expect(next.fresh).toBe(true);
+    expect(next.credential.password).not.toBe(first.credential.password);
+    expect(github.tokenRequests.length).toBe(before + 1);
+
+    connection.installationChanged?.(1, true);
+    connection.installationChanged?.(1, false);
+    expect((await connection.credential(repo, WRITE, "session")).fresh).toBe(
+      true,
+    );
+    expect(github.tokenRequests.length).toBe(before + 2);
+  });
+
+  test("a missed suspend response or deleted installation cannot reuse cached credentials", async () => {
+    const fake = await startFakeGitHub({
+      appId: 101,
+      publicKey,
+      control: true,
+    });
+    const { connection } = appConnection({ apiBase: fake.origin });
+    const event = (action: string) =>
+      fetch(`${fake.origin}/_fake/installation/event`, {
+        method: "POST",
+        body: JSON.stringify({ action }),
+      });
+    try {
+      await fake.createRepository("acme", "app", { "README.md": "hello\n" });
+      await connection.credential(repo, WRITE, "session");
+      expect(await (await event("suspend")).json()).toEqual({
+        action: "suspend",
+        installation: { id: 1, app_id: 101 },
+      });
+      await expect(
+        connection.credential(repo, WRITE, "session"),
+      ).rejects.toThrow("installation is suspended");
+      expect(fake.tokenRequests).toHaveLength(1);
+
+      expect((await event("unsuspend")).status).toBe(200);
+      expect((await connection.credential(repo, WRITE, "session")).fresh).toBe(
+        true,
+      );
+      expect(fake.tokenRequests).toHaveLength(2);
+
+      expect((await event("deleted")).status).toBe(200);
+      await expect(
+        connection.credential(repo, WRITE, "session"),
+      ).rejects.toThrow("not installed");
+      expect(fake.tokenRequests).toHaveLength(2);
+    } finally {
+      await fake.stop();
+    }
+  });
+
+  test.each(["/installation", "/access_tokens"])(
+    "a lifecycle event discards a credential while %s is in flight",
+    async (path) => {
+      const started = Promise.withResolvers<void>();
+      const resume = Promise.withResolvers<void>();
+      const send: typeof fetch = Object.assign(
+        async (input: RequestInfo | URL, init?: RequestInit) => {
+          if (String(input).endsWith(path)) {
+            started.resolve();
+            await resume.promise;
+          }
+          return fetch(input, init);
+        },
+        { preconnect: fetch.preconnect },
+      );
+      const connection = createGitHubConnection({
+        apiBase: github.origin,
+        credentials: { kind: "app", appId: 101, installationId: 1, privateKey },
+        paced: false,
+        fetch: send,
+      });
+      const requesting = connection.credential(repo, WRITE, "session");
+      await started.promise;
+      // Both deliveries can arrive while a call that began before either is
+      // pending. A new call may proceed, but the old one must be dropped.
+      connection.installationChanged?.(1, true);
+      connection.installationChanged?.(1, false);
+      resume.resolve();
+      await expect(requesting).rejects.toThrow("installation access changed");
+    },
+  );
+
+  test("a cache hit waiting for a mint is also discarded after installation invalidation", async () => {
+    const mint = Promise.withResolvers<{
+      username: string;
+      password: string;
+    }>();
+    const started = Promise.withResolvers<void>();
+    const joined = Promise.withResolvers<void>();
+    let lookups = 0;
+    const credentials = createInstallationCredentials({
+      findInstallation: async () => {
+        if (++lookups === 2) joined.resolve();
+        return { id: 1, suspended: false };
+      },
+      issue: () => {
+        started.resolve();
+        return mint.promise;
+      },
+      lookupFailure: (cause) => new Error("installation lookup", { cause }),
+      now: () => new Date(),
+    });
+    const first = credentials.credentialFor([repo], WRITE, "session");
+    await started.promise;
+    const same = credentials.credentialFor([repo], WRITE, "session");
+    await joined.promise;
+    await Bun.sleep(0);
+    credentials.installationChanged(1, true);
+    mint.resolve({ username: "fixture", password: "fixture" });
+    expect(
+      (await Promise.allSettled([first, same])).map((one) => one.status),
+    ).toEqual(["rejected", "rejected"]);
+  });
+
   test("names itself Werft in the User-Agent", async () => {
     const calls = spyOn(globalThis, "fetch");
     try {
@@ -381,7 +533,7 @@ describe("a GitHub App connection", () => {
     );
     const connection = createGitHubConnection({
       apiBase: github.origin,
-      credentials: { kind: "app", appId: 101, installationId: 202, privateKey },
+      credentials: { kind: "app", appId: 101, installationId: 1, privateKey },
       paced: false,
       fetch: send,
     });
@@ -389,10 +541,346 @@ describe("a GitHub App connection", () => {
     const api = connection.api(repo, credential);
     await api.getRepository();
     await api.getPullRequest(1).catch(() => undefined);
-    expect(sent).toContain("/app/installations/202/access_tokens");
+    expect(sent).toContain("/app/installations/1/access_tokens");
     expect(sent).toContain("/repos/acme/app");
     expect(sent).toContain("/repos/acme/app/pulls/1");
   });
+
+  test("an issue's state is read with the token and no redirect is followed: a transferred issue is told from a renamed repository's", async () => {
+    let answer: () => Response = () => new Response(null, { status: 500 });
+    let repository: () => Response = () => new Response(null, { status: 500 });
+    const warnings: unknown[] = [];
+    const asked: {
+      path: string;
+      redirect?: RequestRedirect;
+      auth: string | null;
+    }[] = [];
+    const send = Object.assign(
+      (input: string | URL | Request, init?: RequestInit) => {
+        const url = new URL(String(input));
+        // The token's own requests go to the fake GitHub.
+        if (/^\/app\/|\/installation$/.test(url.pathname))
+          return fetch(input, init);
+        asked.push({
+          path: url.pathname,
+          ...(init?.redirect === undefined ? {} : { redirect: init.redirect }),
+          auth: new Headers(init?.headers).get("authorization"),
+        });
+        return Promise.resolve(
+          url.pathname.includes("/issues/") ? answer() : repository(),
+        );
+      },
+      { preconnect: fetch.preconnect },
+    );
+    const connection = createGitHubConnection({
+      apiBase: github.origin,
+      credentials: { kind: "app", appId: 101, installationId: 1, privateKey },
+      paced: false,
+      fetch: send,
+      logger: { warn: (_message, fields) => warnings.push(fields) },
+    });
+    const { credential } = await connection.credential(
+      repo,
+      { issues: "read" },
+      "conversation_read",
+    );
+    const api = connection.api(repo, credential);
+    const json = (body: unknown) => () => Response.json(body);
+
+    answer = json({ state: "open" });
+    expect(await api.itemState(7)).toBe("open");
+    expect(asked).toEqual([
+      {
+        path: "/repos/acme/app/issues/7",
+        redirect: "manual",
+        auth: `token ${credential.password}`,
+      },
+    ]);
+    answer = json({ state: "closed" });
+    expect(await api.itemState(7)).toBe("closed");
+    // Not there, and deleted or in a repository that keeps no issues.
+    for (const status of [404, 410]) {
+      answer = () => new Response("{}", { status });
+      expect(await api.itemState(7)).toBe("not_found");
+    }
+    const moved = (to: string) => () =>
+      new Response(null, {
+        status: 301,
+        headers: { location: `${github.origin}${to}` },
+      });
+    answer = moved("/repos/acme/other/issues/1");
+    repository = json({ id: 1 });
+    asked.length = 0;
+    expect(await api.itemState(7)).toBe("transferred");
+    expect(asked).toEqual(
+      ["/repos/acme/app/issues/7", "/repos/acme/app"].map((path) => ({
+        path,
+        redirect: "manual",
+        auth: `token ${credential.password}`,
+      })),
+    );
+    repository = moved("/repositories/1");
+    expect(await api.itemState(7)).toBe("renamed");
+    for (const status of [302, 401, 403, 429, 502]) {
+      repository = () => new Response(null, { status });
+      await expect(api.itemState(7)).rejects.toBeInstanceOf(GitHubCallError);
+    }
+    warnings.length = 0;
+    // An error, a rate limit, and a body with no state.
+    for (const failing of [
+      () => new Response(null, { status: 502 }),
+      () =>
+        new Response("{}", {
+          status: 403,
+          headers: {
+            "x-ratelimit-remaining": "0",
+            "x-github-request-id": "AB:12",
+          },
+        }),
+      json({ state: "unknown" }),
+    ]) {
+      answer = failing;
+      await expect(api.itemState(7)).rejects.toBeInstanceOf(GitHubCallError);
+    }
+    expect(warnings).toEqual([
+      { request: "issue read", status: 502, error: "HttpError" },
+      {
+        request: "issue read",
+        status: 403,
+        error: "HttpError",
+        github_request_id: "AB:12",
+      },
+      { request: "issue read", error: "Error" },
+    ]);
+    // The other one-shot reads refuse a redirect: the token goes nowhere else.
+    asked.length = 0;
+    await api.getPullRequest(7).catch(() => undefined);
+    expect(asked.map((a) => [a.path, a.redirect])).toEqual([
+      ["/repos/acme/app/pulls/7", "error"],
+    ]);
+  });
+});
+
+describe("session writes under a stopped installation", () => {
+  test.each(["suspend", "deleted"] as const)(
+    "installation %s refuses a new push request with a receipt and cuts push and PR grants",
+    async (action) => {
+      const fake = await startFakeGitHub({
+        appId: 101,
+        publicKey,
+        control: true,
+      });
+      try {
+        await fake.createRepository("acme", "app", { "README.md": "fixture" });
+        const { connection } = appConnection({ apiBase: fake.origin });
+        const connections = () => ({ kind: "fixed" as const, connection });
+        const installations = createGitHubConnectionResolver({
+          connections,
+          pins: null,
+        });
+        const sessionId = "11111111-1111-4111-8111-111111111111";
+        const ownerId = "owner-a";
+        const caller = testCaller(ownerId);
+        const actor = {
+          principal: {
+            kind: "api_key" as const,
+            id: "key",
+            owner_id: ownerId,
+            workspace_id: null,
+            scopes: ["sessions:write" as const],
+          },
+          ownerId,
+          caller,
+        };
+        const repository = {
+          url: "https://github.com/acme/app.git",
+          branch: "main",
+        };
+        const catalog: SessionCatalog = {
+          connections: {},
+          repositories: {
+            app: {
+              ...repository,
+              auth: { kind: "github_app", registered: true },
+            },
+          },
+        };
+        const settings = {
+          repositories: ["app"],
+          features: GITHUB_FEATURES_NONE,
+          actions_allow: [],
+        };
+        const refusals: PushRefusalRecord[] = [];
+        let created = 0;
+        const approved = { state: "approved" } as PushRequest;
+        const push = createPushRequestService({
+          authorization: createAuthorizationPolicy(),
+          catalog,
+          installations,
+          intents: {} as never,
+          source: {
+            readPushSource: async () => ({
+              status: "ready",
+              revision: 1,
+              gitCommit: "a".repeat(40),
+            }),
+            readPushSourceAt: async () => ({ status: "none" }),
+          },
+          store: {
+            findSession: async () => ({
+              repositoryId: "app",
+              policyApproval: {
+                releaseId: "release",
+                source: "release",
+                settingsRevision: null,
+              },
+              push: "allow",
+            }),
+            replayCreate: async ({
+              idempotencyKey,
+            }: {
+              idempotencyKey: string;
+            }) =>
+              created > 0 && idempotencyKey === "before"
+                ? { outcome: "replayed", request: approved }
+                : null,
+            recordRefusal: async (record: PushRefusalRecord) => {
+              refusals.push(record);
+              return "refusal-receipt";
+            },
+            create: async () => {
+              created++;
+              return {
+                outcome: "written",
+                request: approved,
+              };
+            },
+          } as unknown as PushRequestStore,
+        });
+        const gate = createGitHubGate({
+          catalog,
+          connections,
+          resolver: installations,
+          store: {
+            context: async () => ({
+              ownerId,
+              sessionId,
+              repositoryId: "app",
+              repository,
+              attachedRepositoryIds: null,
+              startedBy: null,
+              agent: { id: "agent", workspaceId: ownerId, githubEnabled: true },
+              release: { id: "release" },
+              policy: {
+                source: "release",
+                settings,
+                enabledAtStart: true,
+                pushAttached: "allow",
+                agentSettingsRevision: null,
+                currentRepositories: null,
+                startRepositoryId: null,
+                startActionsAllow: null,
+              },
+              ceiling: GITHUB_CEILING_NONE,
+              ceilingRevision: 0,
+              repositoryCeiling: {
+                repository_ids: ["app"],
+                github_app_repositories: "listed",
+              },
+            }),
+            recordReceipt: async () => "github-receipt",
+            findDispatch: async () => null,
+            ownPullRequest: async () => null,
+          },
+        });
+        const webhookSecret = "fixture-only-webhook-secret";
+        const delivery = createGitHubWebhookDeliveries({
+          webhookSecrets: async () => [
+            {
+              workspaceId: ownerId,
+              connectionId: "app",
+              secret: webhookSecret,
+            },
+          ],
+          gate: {
+            lookup: () => ({ ok: true }),
+            admit: async () => ({ ok: true }),
+          },
+          pushed: async () => {},
+          installationChanged: (change) =>
+            connection.installationChanged?.(
+              change.installationId,
+              change.action !== "unsuspend",
+            ),
+        });
+        const changeInstallation = async (action: string) => {
+          const result = await fetch(
+            `${fake.origin}/_fake/installation/event`,
+            {
+              method: "POST",
+              body: JSON.stringify({ action }),
+            },
+          );
+          expect(result.status).toBe(200);
+          const body = new Uint8Array(await result.arrayBuffer());
+          expect(
+            await delivery.receive({
+              appId: "101",
+              event: "installation",
+              deliveryId: null,
+              body,
+              signature: `sha256=${createHmac("sha256", webhookSecret).update(body).digest("hex")}`,
+            }),
+          ).toBe("accepted");
+        };
+
+        expect(
+          await push.create(actor, sessionId, { idempotencyKey: "before" }),
+        ).toMatchObject({ state: "approved" });
+        for (const purpose of ["push", "pull_request"] as const) {
+          expect(await gate.grant({ sessionId, purpose })).not.toBeNull();
+        }
+        const tokenCount = fake.tokenRequests.length;
+
+        await changeInstallation(action);
+        for (const idempotencyKey of ["before", "stopped"]) {
+          await expect(
+            push.create(actor, sessionId, { idempotencyKey }),
+          ).rejects.toMatchObject({
+            code: "GITHUB_REFUSED",
+            details: {
+              refusal: "github_refused",
+              receipt_id: "refusal-receipt",
+            },
+          });
+        }
+        expect(refusals).toMatchObject([
+          { sessionId, operation: "request_push", refusal: "github_refused" },
+          { sessionId, operation: "request_push", refusal: "github_refused" },
+        ]);
+        for (const purpose of ["push", "pull_request"] as const) {
+          await expect(
+            gate.grant({ sessionId, purpose }),
+          ).rejects.toBeInstanceOf(ForgeCredentialError);
+        }
+        expect(created).toBe(1);
+        expect(fake.tokenRequests).toHaveLength(tokenCount);
+
+        if (action === "suspend") {
+          await changeInstallation("unsuspend");
+          expect(
+            await push.create(actor, sessionId, { idempotencyKey: "restored" }),
+          ).toMatchObject({ state: "approved" });
+          expect(
+            await gate.grant({ sessionId, purpose: "push" }),
+          ).not.toBeNull();
+          expect(fake.tokenRequests).toHaveLength(tokenCount + 1);
+        }
+      } finally {
+        await fake.stop();
+      }
+    },
+  );
 });
 
 describe("connectionsOf", () => {
@@ -508,6 +996,58 @@ describe("the App registered in the console", () => {
       status: 201,
       body: { repositories: ["app"], permissions: { contents: "read" } },
     });
+  });
+
+  test("registry installation events isolate Apps and connections and an unsuspend reopens the matching one", async () => {
+    const author = credential();
+    const other = credential({ id: "8b0d2f4e-0000-4000-8000-000000000002" });
+    const registry = createRegisteredGitHubConnections({
+      store: {
+        credentials: async (role) => (role === "author" ? [author, other] : []),
+      },
+      paced: false,
+    });
+    await registry.refresh();
+    const connection = registry
+      .connections("author")
+      .find((entry) => entry.id === author.id)?.connection;
+    const otherConnection = registry
+      .connections("author")
+      .find((entry) => entry.id === other.id)?.connection;
+    if (connection === undefined || otherConnection === undefined)
+      throw new Error("fixture connections missing");
+    const initial = await connection.credential(repo, WRITE, "session");
+    const event = {
+      installationId: 1,
+      appId: author.appId,
+      connectionIds: [author.id],
+      action: "suspend" as const,
+    };
+
+    registry.installationChanged({ ...event, appId: 202 });
+    expect((await connection.credential(repo, WRITE, "session")).fresh).toBe(
+      false,
+    );
+
+    registry.installationChanged({ ...event, connectionIds: [other.id] });
+    await expect(
+      otherConnection.credential(repo, WRITE, "session"),
+    ).rejects.toThrow("installation access changed");
+    expect((await connection.credential(repo, WRITE, "session")).fresh).toBe(
+      false,
+    );
+
+    registry.installationChanged(event);
+    await expect(connection.credential(repo, WRITE, "session")).rejects.toThrow(
+      "installation access changed",
+    );
+    registry.installationChanged({ ...event, action: "unsuspend" });
+    const resumed = await connection.credential(repo, WRITE, "session");
+    expect(resumed.fresh).toBe(true);
+    expect(resumed.credential.password).not.toBe(initial.credential.password);
+    await expect(
+      otherConnection.credential(repo, WRITE, "session"),
+    ).rejects.toThrow("installation access changed");
   });
 
   test("reads its own role's App only, with the other registered beside it", async () => {

@@ -45,7 +45,10 @@ export {
   sessionHidden,
 } from "./hidden-session.ts";
 export { INSTALLATION_STORAGE_SCOPE } from "./input-limits.ts";
-export type { SessionInputParticipation } from "./input-participation.ts";
+export type {
+  SessionHoldParticipation,
+  SessionInputParticipation,
+} from "./input-participation.ts";
 export {
   lockSettingsGeneration,
   repositoryNetworkOf,
@@ -95,6 +98,7 @@ export {
   sessionScopes,
 } from "./private-channel-scope.ts";
 export { usageEstimated } from "./provider-usage.ts";
+export { pushStopped, sessionPushStopped } from "./push-stop.ts";
 export {
   attemptEndedTurn,
   newTurnQueue,
@@ -294,14 +298,17 @@ export {
   sessionTurnIn,
   sourcedTurnsOf,
   sourcesThroughTurn,
+  turnAskedByOutsider,
   turnCompleted,
   turnIsRetry,
+  turnNoteColumns,
   turnRequester,
   turnsJoined,
   turnsNamingSource,
   unfinishedTurnMark,
   type WaitingTurnAlias,
   waitingTurnColumns,
+  withoutNullNotes,
   workerLaunchesJoined,
   workspaceToolsSkippedOfTurn,
 } from "./turn-projections.ts";

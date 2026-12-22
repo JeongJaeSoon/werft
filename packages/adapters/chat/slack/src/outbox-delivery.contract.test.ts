@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe } from "bun:test";
-import type { TaskProposalId } from "@werft-ai/contracts";
+import type { RoutineLocalTime, TaskProposalId } from "@werft-ai/contracts";
 import type { SurfaceOutboxClaim, SurfaceOutboxKind } from "@werft-ai/platform";
 import { describeApprovableContract } from "@werft-ai/platform/testing/approvable";
 import type {
@@ -49,6 +49,12 @@ const bodies: Record<SurfaceOutboxKind, SurfaceOutboxClaim["body"]> = {
   emergency_stop_notice: { text: "관리자가 이 에이전트를 멈췄어요" },
   approval_dm: { text: "This task is paused, waiting for approval." },
   agent_admin_dm: { text: "Agent Ops ran at Standard, not Highest." },
+  listen_change: {
+    text: "Set to mentions only.",
+    locale: "en",
+    binding_id: crypto.randomUUID(),
+  },
+  publish_dm: { text: "Your agent is published: Ops" },
   task_proposal: {
     text: "The nightly build keeps failing. I can look into it.",
     proposal_id: crypto.randomUUID() as TaskProposalId,
@@ -58,7 +64,28 @@ const bodies: Record<SurfaceOutboxKind, SurfaceOutboxClaim["body"]> = {
     locale: "en",
     routine_id: crypto.randomUUID(),
   },
+  routine_proposal: {
+    text: "Here is the routine you asked for.",
+    requested_by: "Ada",
+    routine_proposal: {
+      id: crypto.randomUUID(),
+      name: "Nightly report",
+      instructions: "Sum up the day's failed builds.",
+      schedule: { kind: "daily", time: "09:00" as RoutineLocalTime },
+      time_zone: "Asia/Seoul",
+      next_run_at: "2026-12-18T00:00:00.000Z",
+      thread_ts: null,
+      on_count: 1,
+      runs_within_day: 1,
+      run_token_max: null,
+    },
+  },
   channel_introduction: { text: "Hi, I can help here.\n\n1. Triage issues" },
+  look_around_post: { text: "Two things to look at from this run." },
+  look_around_proposal: {
+    text: "Issue #7 has been open a week. I can fix it.",
+    proposal_id: crypto.randomUUID() as TaskProposalId,
+  },
   publish_notice: {
     ...publishNoticeBody({
       agentName: "Ops",
@@ -87,6 +114,7 @@ function rowOf(kind: SurfaceOutboxKind): SurfaceOutboxClaim {
       kind === "channel_scope_notice" ||
       kind === "channel_introduction" ||
       kind === "publish_notice" ||
+      kind === "publish_dm" ||
       kind === "emergency_stop_notice"
         ? ""
         : "100.000100",

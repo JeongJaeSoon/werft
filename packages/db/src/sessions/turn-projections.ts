@@ -164,6 +164,14 @@ export const sessionLimitOfTurn = sql<SessionRefusedLimit | null>`(
   END
 )`;
 
+// The Slack kind of whoever asked for the outer statement's `turns` row.
+const slackRequesterKind = sql`coalesce(
+  ${turns.requesterAuth}->>'slack_user_kind',
+  ${turns.requesterAuth}->'root'->'requester_auth'->>'slack_user_kind')`;
+
+/** Whether a Slack guest or a person of another organization asked for it. */
+export const turnAskedByOutsider = sql`${slackRequesterKind} IN ('guest', 'external')`;
+
 /**
  * Why the turn left the workspace's MCP servers unused: an exchange of it the
  * egress refused for its place. A refusal the worker met as it started, before
@@ -177,10 +185,7 @@ export const workspaceToolsSkippedOfTurn = sql<NonNullable<
 > | null>`(
   SELECT CASE
     WHEN bool_or(mr.result->>'reason' = 'mcp_place_external')
-    THEN CASE WHEN coalesce(
-        ${turns.requesterAuth}->>'slack_user_kind',
-        ${turns.requesterAuth}->'root'->'requester_auth'->>'slack_user_kind'
-      ) IN ('guest', 'external') THEN 'requester' ELSE 'shared_channel' END
+    THEN CASE WHEN ${turnAskedByOutsider} THEN 'requester' ELSE 'shared_channel' END
     WHEN bool_or(mr.result->>'reason' = 'mcp_place_unconfirmed')
     THEN 'unconfirmed'
   END
@@ -199,6 +204,60 @@ export const workspaceToolsSkippedOfTurn = sql<NonNullable<
       )
     )
 )`;
+
+/**
+ * The addresses off the lists that the egress refused in the turn, in any of
+ * its attempts, each once, by first refusal. Null when none was. A refusal
+ * with a reason is of a request to an address that is open (a method or a
+ * path), or of nothing an admin opens.
+ */
+export const egressDeniedOfTurn = sql<NonNullable<
+  SurfaceUnansweredTurn["egressDenied"]
+> | null>`(
+  SELECT jsonb_agg(jsonb_build_object('host', d.host, 'port', d.port)
+    ORDER BY d.first, d.host, d.port)
+  FROM (
+    SELECT ed.host, ed.port, min(ed.created_at) AS first
+    FROM egress_denials ed
+    WHERE ed.session_id = ${turns.sessionId}
+      AND ed.turn_id = ${turns.id}
+      AND ed.reason IS NULL
+      AND NOT ed.credential_route
+    GROUP BY ed.host, ed.port
+  ) d
+)`;
+
+/** What the lines under a turn's answer are read from. */
+export const turnNoteColumns = {
+  workspaceToolsSkipped: workspaceToolsSkippedOfTurn,
+  egressDenied: egressDeniedOfTurn,
+};
+
+/** `turnNoteColumns` as read: null for a note the turn has none of. */
+type TurnNotes = {
+  workspaceToolsSkipped: NonNullable<
+    SurfaceUnansweredTurn["workspaceToolsSkipped"]
+  > | null;
+  egressDenied: NonNullable<SurfaceUnansweredTurn["egressDenied"]> | null;
+  egressWithheld: true | null;
+};
+
+/** A row without the notes its turn has none of. */
+export function withoutNullNotes<Rest>({
+  workspaceToolsSkipped,
+  egressDenied,
+  egressWithheld,
+  ...rest
+}: Rest & TurnNotes) {
+  return {
+    ...rest,
+    ...(workspaceToolsSkipped === null ? {} : { workspaceToolsSkipped }),
+    ...(egressDenied === null ? {} : { egressDenied }),
+    ...(egressWithheld === null || egressDenied === null
+      ? {}
+      : { egressWithheld }),
+  };
+}
 
 /** Who asked `session`'s first turn, if a person did. */
 export const firstTurnActor = (session: Expression) =>

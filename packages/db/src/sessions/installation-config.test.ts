@@ -79,7 +79,24 @@ test("the first save of conversation_cells names the conversation_slots value it
   ]);
 });
 
+const namePrimaryOwner = () =>
+  db.update(workspaces).set({ primaryOwnerUserId: userId });
+
+test("an admin who is not the primary owner saves other settings but not the cleanup period", async () => {
+  const store = createPostgresInstallationConfigStore(db);
+  await expect(
+    store.setValues({
+      values: { session_cleanup_after_days: 30, conversation_cells: 9 },
+      audit: audit(),
+    }),
+  ).rejects.toMatchObject({ code: "FORBIDDEN" });
+  expect(await store.readAll()).toEqual({});
+  await store.setValues({ values: { conversation_cells: 9 }, audit: audit() });
+  expect(await store.readAll()).toEqual({ conversation_cells: 9 });
+});
+
 test("turning the cleanup of unused sessions on, changing its period and turning it off each leave a receipt with the value and the one before", async () => {
+  await namePrimaryOwner();
   const store = createPostgresInstallationConfigStore(db);
   const written: unknown[] = [];
   for (const days of [30, 90, 90, 0]) {

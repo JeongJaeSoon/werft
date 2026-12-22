@@ -38,7 +38,7 @@ export const apiKeyIdParamsSchema = z.object({ id: apiKeyIdSchema }).strict();
  */
 export const deciderKeySchema = z.object({
   id: apiKeyIdSchema,
-  /** `operator`: a key CLI key, which no person issues through the API. */
+  /** `operator`: a kind no longer issued, which past receipts still name. */
   kind: z.enum([...API_KEY_KIND_VALUES, "operator"]),
   /** Null on a key issued before keys recorded who issued them. */
   issued_by_user_id: userIdSchema.nullable(),
@@ -75,6 +75,53 @@ export const apiKeyViewSchema = z
       description:
         "When an admin applied the maximum lifetime to this key, which had no expiry until then, and gave it the `expires_at` it has. Null on every other key.",
     }),
+    admin_revocation: z
+      .object({ reason: z.string() })
+      .strict()
+      .optional()
+      .meta({
+        description:
+          "Only on a key a workspace admin revoked for its owner, with the reason the admin gave. `revoked_at` is when.",
+      }),
+  })
+  .strict();
+
+export const API_KEY_REVOKE_REASON_MAX = 1000;
+
+/** What an admin sees of a member's personal key: nothing of its secret. */
+export const memberApiKeySchema = z
+  .object({
+    id: apiKeyIdSchema,
+    name: z.string().nullable(),
+    created_at: timestampSchema,
+    last_used_at: timestampSchema.nullable(),
+  })
+  .strict();
+
+export const memberApiKeyParamsSchema = z
+  .object({ user_id: userIdSchema, key_id: apiKeyIdSchema })
+  .strict();
+
+export const listMemberApiKeysResponseSchema = pageSchema(
+  memberApiKeySchema,
+).extend({
+  /** Whose keys these are, so a screen opened by address can name them. */
+  member: z.object({ display_name: z.string() }).strict(),
+});
+
+export const revokeMemberApiKeyRequestSchema = z
+  .object({
+    reason: z.string().trim().min(1).max(API_KEY_REVOKE_REASON_MAX).meta({
+      description:
+        "Why the key is revoked. Its owner and the audit log show it.",
+    }),
+  })
+  .strict();
+
+export const revokeMemberApiKeyResponseSchema = z
+  .object({
+    /** Null when the key was already revoked and nothing was written. */
+    receipt_id: receiptIdSchema.nullable(),
   })
   .strict();
 
@@ -137,3 +184,13 @@ export type CreateApiKeyResponse = z.infer<typeof createApiKeyResponseSchema>;
 export type ListApiKeysQuery = z.infer<typeof listApiKeysQuerySchema>;
 export type ListApiKeysResponse = z.infer<typeof listApiKeysResponseSchema>;
 export type RevokeApiKeyResponse = z.infer<typeof revokeApiKeyResponseSchema>;
+export type MemberApiKey = z.infer<typeof memberApiKeySchema>;
+export type ListMemberApiKeysResponse = z.infer<
+  typeof listMemberApiKeysResponseSchema
+>;
+export type RevokeMemberApiKeyRequest = z.infer<
+  typeof revokeMemberApiKeyRequestSchema
+>;
+export type RevokeMemberApiKeyResponse = z.infer<
+  typeof revokeMemberApiKeyResponseSchema
+>;

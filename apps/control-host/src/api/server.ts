@@ -207,6 +207,7 @@ import { wireEgressLedgers } from "../wiring/egress-ledgers.ts";
 import { executionSeatsOf } from "../wiring/execution-seats.ts";
 import { githubAgentContextOn } from "../wiring/github-agent-context.ts";
 import {
+  githubMcpLogs,
   wireAppBotUsers,
   wireGitHubAppDirectory,
   wireGitHubAppHookConfig,
@@ -239,7 +240,10 @@ import {
   wireSlackSessionPlace,
 } from "../wiring/slack-api.ts";
 import { startConfigReads } from "../wiring/werft-config-pass.ts";
-import { werftMcpStores } from "../wiring/werft-mcp-stores.ts";
+import {
+  werftMcpStores,
+  wireLookAroundTargetReader,
+} from "../wiring/werft-mcp-stores.ts";
 import { createAccountLinkCookies } from "./account-link-cookie.ts";
 import {
   createAddressPool,
@@ -917,7 +921,7 @@ const installationConfigAdmin = createInstallationConfigAdmin({
   source: installationConfig,
   store: installationConfigStore,
   sessionArchive: sessionArchiveStatusOf(checkpointStorage),
-  runtimeReport: () => conversationTurns.runtimeReport(),
+  liveRuntimes: () => runtimeEnrollment.live(),
 });
 const lostCheckpointNoticesAdmin = createLostCheckpointNoticesAdmin({
   authorization,
@@ -1584,6 +1588,7 @@ const pushRequestsFor = (authorization: AuthorizationPolicy) =>
     store: pushStore,
     intents: pushIntentStore,
     source: checkpoints.pushSource,
+    installations: githubResolver,
     catalog,
   });
 const pushRequests = pushRequestsFor(authorization);
@@ -1614,22 +1619,7 @@ const repositoryAttachments = createRepositoryAttachmentService({
 const githubMcp = createGitHubMcpServer({
   store: githubMcpStore,
   authorization,
-  // The same fields the egress authorizer logs for a failed call: no message,
-  // which can carry a connection string or GitHub's text.
-  onInternalError: (error, { tool, sessionId, requestId }) =>
-    logger.error("GitHub MCP call failed", {
-      session_id: sessionId,
-      tool,
-      request_id: requestId,
-      error: error instanceof Error ? error.name : "error",
-    }),
-  // The call is refused as unapproved; this tells a store fault apart.
-  onJudgeError: (error, { sessionId, requestId }) =>
-    logger.warn("GitHub MCP approval could not be judged", {
-      session_id: sessionId,
-      request_id: requestId,
-      error: error instanceof Error ? error.name : "error",
-    }),
+  ...githubMcpLogs(logger),
   services: (bound) => ({
     pushRequests: pushRequestsFor(bound),
     pullRequests: pullRequestsFor(bound),
@@ -1701,6 +1691,18 @@ const achievementJudge = createAchievementJudge({
         },
       }),
 }).start();
+// What starts a task proposal, for a reply M1 read so and for a press.
+const proposalStarts = {
+  secrets: slackSecretStore,
+  botApi: slackBotApi,
+  authorization,
+  agents: slackIdentityStore,
+  bindings: surfaceBindingStore,
+  sessions,
+  outbox: createPostgresSlackOutboxStore(db),
+  consoleOrigin,
+  lookAroundTargets: wireLookAroundTargetReader(db, github),
+};
 // M1 judges unmentioned Slack posts; without it they wait for the disk's floor.
 const m1Judgments =
   judgeEgressUrl === null
@@ -1712,16 +1714,7 @@ const m1Judgments =
         catalog,
         egressUrl: judgeEgressUrl,
         logger,
-        proposals: {
-          secrets: slackSecretStore,
-          botApi: slackBotApi,
-          authorization,
-          agents: slackIdentityStore,
-          bindings: surfaceBindingStore,
-          sessions,
-          outbox: createPostgresSlackOutboxStore(db),
-          consoleOrigin,
-        },
+        proposals: proposalStarts,
       }).start();
 const interrupts = createInterruptService({
   authorization,
@@ -1746,7 +1739,7 @@ const githubMcpGrantKey =
 const werftVersion = werftVersionOf(process.env);
 const werftMcpServerParts = werftMcpParts(
   { version: werftVersion },
-  { ...werftMcpStores(db, installationConfig), authorization },
+  { ...werftMcpStores(db, installationConfig, github, logger), authorization },
 );
 const werftMcp = createWerftMcpServer({
   parts: werftMcpServerParts,
@@ -2174,19 +2167,13 @@ const auth = {
   logger,
 };
 const slackPresses = wireSlackPresses({
-  secrets: slackSecretStore,
+  ...proposalStarts,
   signingSecrets: slackSigningSecrets,
   gate: slackEventsGateOf(installationConfig),
-  botApi: slackBotApi,
-  authorization,
-  agents: slackIdentityStore,
   db,
-  bindings: surfaceBindingStore,
   pending: pendingRequests,
-  sessions,
   catalog,
   tasks: createTaskClose({ authorization, closes: taskCloses }),
-  consoleOrigin,
   logger,
 });
 const probePool = createProbePool(databaseUrl, logger);
@@ -2214,30 +2201,28 @@ const app = createApiApp({
       interactions: slackPresses.interactions,
       logger,
     });
-    // Signature checked, then 202; a push wakes the checks of the skill
-    // repositories it names.
-    if (skillRepositories !== undefined) {
-      registerGitHubWebhookRoutes(router, {
-        deliveries: createGitHubWebhookDeliveries({
-          webhookSecrets: (appId) => githubAppStore.webhookSecrets(appId),
-          gate: githubWebhookGateOf(),
-          pushed: async ({ deliveryId, connectionIds, ...push }) => {
-            const woken = await skillRepositories.pushed({
-              ...push,
-              connectionIds,
-            });
-            logger.info("A GitHub push woke skill repository checks", {
-              delivery_id: deliveryId,
-              installation_id: push.installationId,
-              repository_id: push.repositoryId,
-              ref: push.ref,
-              woken,
-            });
-          },
-        }),
-        logger,
-      });
-    }
+    registerGitHubWebhookRoutes(router, {
+      deliveries: createGitHubWebhookDeliveries({
+        webhookSecrets: (appId) => githubAppStore.webhookSecrets(appId),
+        gate: githubWebhookGateOf(),
+        installationChanged: registeredGitHub.installationChanged,
+        pushed: async ({ deliveryId, connectionIds, ...push }) => {
+          if (skillRepositories === undefined) return;
+          const woken = await skillRepositories.pushed({
+            ...push,
+            connectionIds,
+          });
+          logger.info("A GitHub push woke skill repository checks", {
+            delivery_id: deliveryId,
+            installation_id: push.installationId,
+            repository_id: push.repositoryId,
+            ref: push.ref,
+            woken,
+          });
+        },
+      }),
+      logger,
+    });
     registerPublicInviteRoutes(router, {
       invites: inviteStore,
       identity,
@@ -2344,6 +2329,7 @@ const app = createApiApp({
       logger,
     });
     registerMemberRoutes(router, members, invites);
+    agentSettings(router);
     registerAgentRoutes(router, agents);
     registerAgentIdentityRoutes(router, { service: agentIdentities, logger });
     registerSlackBindingRoutes(router, {
@@ -2355,7 +2341,6 @@ const app = createApiApp({
     sessionCleanupRoutes({ db, authorization })(router);
     conversationConsole(router);
     slackPresses.proposalStartRoutes(router);
-    agentSettings(router);
     registerSlackInstructionsHeadRoutes(router, slackInstructionsHead);
     registerSlackChannelRoutes(router, { service: slackChannels, logger });
     registerSlackAppRoutes(router, {
@@ -2434,8 +2419,7 @@ const runtimeRoutes = await startupWait(
   () => runtimeEnrollment.routes(conversationTurns, conversationReads),
   isStorageUnavailable,
 );
-// Workers and the conversation runtime call /internal here, through the
-// egress proxy; the public listener above has no /internal route at all.
+// /internal, which the public listener above does not serve at all.
 const internalApp = createInternalApiApp({
   ...listener,
   registerInternalRoutes: (router) =>
@@ -2474,6 +2458,7 @@ const operatorTurns =
           agents: agentStore,
           catalog,
           runtimeKinds: installedRuntimeKinds,
+          liveRuntimes: () => runtimeEnrollment.live(),
         }),
         runtimeTokens: runtimeEnrollment.operator,
         logger,

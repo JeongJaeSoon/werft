@@ -131,7 +131,6 @@ describe("scripts/test-ops.sh", () => {
     [["stop", "-v"]],
     [["backup", "--now"]],
     [["backup", "--stop", "--now"]],
-    [["key"]],
     [["setup-link"]],
     [["setup-link", "--email", "owner@example.com"]],
     [["setup-link", "--out", "owner-link.json"]],
@@ -1955,6 +1954,75 @@ exec "${bun}" "$@"
     expect(result.stderr).toContain("deploy: done");
     expect(result.exitCode).toBe(0);
     expect(await dockerCalls()).toContain("--dry-run");
+  });
+
+  const OVERLAY = `-f ${repoRoot}/infra/compose.conversation-runtime.yml`;
+  const started = async () =>
+    (await dockerCalls()).split("\n").filter((line) => line.includes(" up "));
+
+  test("without --conversation-runtime, deploy lays no overlay and starts no runtime", async () => {
+    await freshHost();
+    expect(
+      (await run(["deploy", join(dir, "release.json")], env)).exitCode,
+    ).toBe(0);
+    expect(await dockerCalls()).not.toContain("conversation-runtime");
+  });
+
+  test("deploy --conversation-runtime lays the overlay and starts the runtime, and the upgrade after it does too", async () => {
+    await freshHost();
+    const release = join(dir, "release.json");
+    const deployed = await run(
+      ["deploy", release, "--conversation-runtime"],
+      env,
+    );
+    expect(deployed.exitCode).toBe(0);
+    await writeFile(calls, "");
+    expect((await run(["upgrade", release], env)).exitCode).toBe(0);
+    const [up] = await started();
+    expect(up).toContain(OVERLAY);
+    expect(up).toEndWith("maintenance conversation-runtime");
+  });
+
+  test("start --conversation-runtime adds the runtime to a deployed installation, which keeps it", async () => {
+    await deployedSameWorker();
+    expect((await run(["start", "--conversation-runtime"], env)).exitCode).toBe(
+      0,
+    );
+    await writeFile(calls, "");
+    expect((await run(["start"], env)).exitCode).toBe(0);
+    const [up] = await started();
+    expect(up).toContain(OVERLAY);
+    expect(up).toEndWith("maintenance conversation-runtime");
+  });
+
+  test("a deploy or start --conversation-runtime that fails to start the apps still records the runtime", async () => {
+    const mark = join(dir, "state", "conversation-runtime");
+    const failUp = async () => {
+      const path = join(dir, "bin", "docker");
+      await writeFile(
+        path,
+        (await readFile(path, "utf8")).replace(
+          "esac\nexit 0",
+          'esac\ncase "$*" in *" up -d"*" api scheduler "*) exit 1 ;; esac\nexit 0',
+        ),
+      );
+    };
+    await freshHost();
+    await failUp();
+    const deployed = await run(
+      ["deploy", join(dir, "release.json"), "--conversation-runtime"],
+      env,
+    );
+    expect(deployed.exitCode).toBe(1);
+    expect(deployed.stderr).toContain("start failed");
+    expect(await Bun.file(mark).exists()).toBe(true);
+
+    await rm(join(dir, "state"), { recursive: true });
+    await deployedSameWorker();
+    await failUp();
+    const restarted = await run(["start", "--conversation-runtime"], env);
+    expect(restarted.stderr).toContain("start failed");
+    expect(await Bun.file(mark).exists()).toBe(true);
   });
 
   // The console keeps the settings after deploy: what the document says

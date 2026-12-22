@@ -3,7 +3,7 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { readdir } from "node:fs/promises";
 import { join } from "node:path";
 import { PGlite } from "@electric-sql/pglite";
-import type { IdentityReader } from "@werft-ai/platform";
+import { callerFor, type IdentityReader } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
@@ -14,9 +14,22 @@ import * as schema from "../schema.ts";
 import { receipts, setupLinks, workspaces } from "../schema.ts";
 import { allowFor } from "../testing/member-manage-allow.ts";
 import { acting, idOf, person } from "../testing/people.ts";
-import { bootstrapAdmin } from "./identity.ts";
+import { createPostgresAuditRetention } from "./authz-decisions.ts";
+import {
+  bootstrapAdmin,
+  consumePasswordReset,
+  issuePasswordReset,
+} from "./identity.ts";
 import { createDatabaseIdentityReader } from "./identity-reader.ts";
 import { createPostgresInviteStore } from "./invites.ts";
+import { createPostgresTeamStore } from "./member-teams.ts";
+import { resetVerdictOn } from "./password-reset-verdict.ts";
+import { isPrimaryOwner } from "./people-locks.ts";
+import {
+  primaryOwnerNamedAt,
+  setPrimaryOwnerAsOperator,
+  transferPrimaryOwner,
+} from "./primary-owner.ts";
 
 type Person = {
   role?: "admin" | "member";
@@ -267,6 +280,61 @@ describe("member writes on the primary owner", () => {
     await client.close();
   });
 
+  test("an admin's reset link for the primary owner is refused, and one issued before is withdrawn", async () => {
+    const client = await migratedPGlite();
+    const db = drizzle(client, { schema }) as unknown as Database;
+    const workspaceId = randomUUID();
+    await db
+      .insert(workspaces)
+      .values({ id: workspaceId, slug: "ws", name: "ws" });
+    const admin = idOf(await person(db, workspaceId, "admin"));
+    const owner = idOf(await person(db, workspaceId, "admin"));
+    const issuerPasswordHash = randomUUID();
+    await client.query(
+      "UPDATE users SET password_hash = $1 WHERE id IN ($2, $3)",
+      [issuerPasswordHash, admin, owner],
+    );
+    const tokenHash = randomBytes(32);
+    const issue = (hash: Uint8Array) =>
+      issuePasswordReset(db, {
+        id: randomUUID(),
+        workspaceId,
+        userId: owner,
+        issuedBy: admin,
+        issuerPasswordHash,
+        tokenHash: hash,
+        ttlMs: 60_000,
+        receiptId: randomUUID(),
+        requestId: randomUUID(),
+      });
+    expect(await issue(tokenHash)).toMatchObject({ outcome: "issued" });
+
+    await name(client, workspaceId, owner);
+    expect(
+      await consumePasswordReset(db, {
+        tokenHash,
+        passwordHash: randomUUID(),
+        receiptId: randomUUID(),
+        requestId: randomUUID(),
+      }),
+    ).toEqual({ outcome: "withdrawn" });
+    expect(await issue(randomBytes(32))).toEqual({ outcome: "primary_owner" });
+    const kept = await db
+      .select({
+        status: receipts.status,
+        result: receipts.result,
+        actor: receipts.actor,
+      })
+      .from(receipts)
+      .where(eq(receipts.operation, "issue_password_reset"));
+    expect(kept).toContainEqual({
+      status: "failed",
+      result: { reason_code: "primary_owner" },
+      actor: expect.objectContaining({ actor_user_id: admin }),
+    });
+    await client.close();
+  });
+
   test("the identity reread and the member list mark the primary owner alone", async () => {
     const client = await migratedPGlite();
     const db = drizzle(client, { schema }) as unknown as Database;
@@ -290,6 +358,258 @@ describe("member writes on the primary owner", () => {
     expect(
       Object.fromEntries(items.map((row) => [row.userId, row.primaryOwner])),
     ).toEqual({ [idOf(owner)]: true, [idOf(admin)]: false });
+    await client.close();
+  });
+});
+
+describe("set-primary-owner", () => {
+  let client: PGlite;
+  let db: Database;
+  let workspaceId: string;
+  let owner: string;
+
+  beforeEach(async () => {
+    client = await migratedPGlite();
+    db = drizzle(client, { schema }) as unknown as Database;
+    workspaceId = await newWorkspace(client);
+    owner = await newPerson(client, workspaceId, { joinedDaysAgo: 9 });
+    await name(client, workspaceId, owner);
+  });
+
+  afterEach(async () => {
+    await client.close();
+  });
+
+  const set = (userId: string) =>
+    setPrimaryOwnerAsOperator(db, {
+      email: `${userId}@example.invalid`,
+      receiptId: randomUUID(),
+    });
+  const records = async () =>
+    db
+      .select({ ownerId: receipts.ownerId, result: receipts.result })
+      .from(receipts)
+      .where(eq(receipts.operation, "set_primary_owner"));
+  const named = async () =>
+    (
+      await db
+        .select({ userId: workspaces.primaryOwnerUserId })
+        .from(workspaces)
+    )[0]?.userId;
+
+  test("set-primary-owner names a live admin", async () => {
+    const next = await newPerson(client, workspaceId);
+    expect(await set(next)).toEqual({
+      outcome: "set",
+      userId: next,
+      workspaceId,
+      previousUserId: owner,
+    });
+    expect(await named()).toBe(next);
+    expect(await records()).toEqual([
+      {
+        ownerId: workspaceId,
+        result: {
+          user_id: next,
+          previous_user_id: owner,
+          via: "operator_cli",
+        },
+      },
+    ]);
+    expect((await set(next)).outcome).toBe("unchanged");
+    expect(await records()).toHaveLength(1);
+  });
+
+  test.each([
+    ["a member", { role: "member" as const }],
+    ["a disabled membership", { membershipOff: true }],
+    ["a suspended account", { accountOff: true }],
+    ["nobody", null],
+  ])("set-primary-owner refuses %s", async (_, person) => {
+    const other =
+      person === null
+        ? randomUUID()
+        : await newPerson(client, workspaceId, person);
+    expect(await set(other)).toEqual({ outcome: "not_found" });
+    expect(await named()).toBe(owner);
+    expect(await records()).toEqual([]);
+  });
+});
+
+describe("transfer", () => {
+  let client: PGlite;
+  let db: Database;
+  let workspaceId: string;
+  let owner: string;
+  let next: string;
+  const hash = randomUUID();
+
+  beforeEach(async () => {
+    client = await migratedPGlite();
+    db = drizzle(client, { schema }) as unknown as Database;
+    workspaceId = await newWorkspace(client);
+    owner = await newPerson(client, workspaceId);
+    next = await newPerson(client, workspaceId);
+    await client.query("UPDATE users SET password_hash = $2 WHERE id = $1", [
+      owner,
+      hash,
+    ]);
+    await name(client, workspaceId, owner);
+  });
+
+  afterEach(async () => {
+    await client.close();
+  });
+
+  const transfer = (toUserId: string, fromPasswordHash: string = hash) =>
+    transferPrimaryOwner(db, {
+      workspaceId,
+      fromUserId: owner,
+      toUserId,
+      fromPasswordHash,
+      receiptId: randomUUID(),
+      requestId: "req_transfer",
+    });
+  const since = () => new Date(Date.now() - 60_000);
+
+  test("transfer moves the primary owner and leaves the previous one an admin", async () => {
+    expect(await transfer(next)).toEqual({ outcome: "transferred" });
+    expect(await isPrimaryOwner(db, next, workspaceId)).toBe(true);
+    const roles = await client.query<{ role: string }>(
+      "SELECT role FROM memberships WHERE user_id = $1 AND disabled_at IS NULL",
+      [owner],
+    );
+    expect(roles.rows).toEqual([{ role: "admin" }]);
+    const [receipt] = await db
+      .select({ ownerId: receipts.ownerId, result: receipts.result })
+      .from(receipts)
+      .where(eq(receipts.operation, "transfer_primary_owner"));
+    expect(receipt).toEqual({
+      ownerId: workspaceId,
+      result: { user_id: next, previous_user_id: owner },
+    });
+    expect(
+      await primaryOwnerNamedAt(db, workspaceId, next, since()),
+    ).toBeInstanceOf(Date);
+    // The one who handed it on, and a naming older than asked for, get none.
+    expect(
+      await primaryOwnerNamedAt(db, workspaceId, owner, since()),
+    ).toBeNull();
+    expect(
+      await primaryOwnerNamedAt(
+        db,
+        workspaceId,
+        next,
+        new Date(Date.now() + 60_000),
+      ),
+    ).toBeNull();
+  });
+
+  test("a second transfer from the same owner finds the name moved", async () => {
+    const third = await newPerson(client, workspaceId);
+    const outcomes = await Promise.all([transfer(next), transfer(third)]);
+    expect(outcomes.map((result) => result.outcome).sort()).toEqual([
+      "not_primary_owner",
+      "transferred",
+    ]);
+  });
+
+  test("a changed password or a recipient who is no live admin moves nothing", async () => {
+    expect(await transfer(next, randomUUID())).toEqual({
+      outcome: "sender_changed",
+    });
+    const member = await newPerson(client, workspaceId, { role: "member" });
+    const off = await newPerson(client, workspaceId, { accountOff: true });
+    const elsewhere = await newPerson(client, await newWorkspace(client));
+    for (const to of [member, off, elsewhere]) {
+      expect(await transfer(to)).toEqual({ outcome: "not_live_admin" });
+    }
+    expect(await isPrimaryOwner(db, owner, workspaceId)).toBe(true);
+    expect(
+      await primaryOwnerNamedAt(db, workspaceId, owner, since()),
+    ).toBeNull();
+  });
+});
+
+describe("audit retention", () => {
+  test("only the primary owner of the admins changes it", async () => {
+    const client = await migratedPGlite();
+    const db = drizzle(client, { schema }) as unknown as Database;
+    const workspaceId = await newWorkspace(client);
+    const owner = await newPerson(client, workspaceId);
+    const admin = await newPerson(client, workspaceId);
+    await name(client, workspaceId, owner);
+    const set = (userId: string) =>
+      createPostgresAuditRetention(db).setAuditRetentionDays({
+        workspaceId,
+        adminUserId: userId,
+        principal: callerFor(
+          {
+            kind: "user",
+            id: userId,
+            workspace_id: workspaceId,
+            role: "admin",
+            scopes: [],
+          },
+          { kind: "web" },
+          "req_retention",
+        ),
+        days: 45,
+      });
+    expect(await set(admin)).toBe(false);
+    expect(await set(owner)).toBe(true);
+    await client.close();
+  });
+});
+
+describe("reset link verdict", () => {
+  test("the issuer's role is read in the link's workspace, the target's management in any other", () => {
+    const workspaceId = "here";
+    const row = (userId: string, role: string, at = workspaceId) => ({
+      userId,
+      role,
+      workspaceId: at,
+    });
+    const verdict = (roles: ReturnType<typeof row>[]) =>
+      resetVerdictOn(roles, "issuer", { userId: "target", workspaceId }, false);
+    expect(
+      verdict([row("issuer", "admin"), row("target", "admin")]),
+    ).toBeNull();
+    // Another person's role, or the issuer's elsewhere, lends nothing.
+    expect(
+      verdict([
+        row("target", "admin"),
+        row("issuer", "admin", "there"),
+        row("other", "admin"),
+      ]),
+    ).toBe("issuer");
+    expect(
+      verdict([row("issuer", "admin"), row("target", "admin", "there")]),
+    ).toBe("target");
+    expect(
+      verdict([row("issuer", "admin"), row("other", "admin", "there")]),
+    ).toBeNull();
+  });
+});
+
+describe("workspace admin names", () => {
+  test("a workspace's admin names are its live admins alone", async () => {
+    const client = await migratedPGlite();
+    const db = drizzle(client, { schema }) as unknown as Database;
+    const workspaceId = await newWorkspace(client);
+    const owner = await newPerson(client, workspaceId);
+    await name(client, workspaceId, owner);
+    await newPerson(client, workspaceId, { role: "member" });
+    await newPerson(client, workspaceId, { membershipOff: true });
+    await newPerson(client, workspaceId, { accountOff: true });
+    await newPerson(client, await newWorkspace(client));
+    await client.query("UPDATE users SET display_name = 'Ada' WHERE id = $1", [
+      owner,
+    ]);
+
+    expect(
+      await createPostgresTeamStore(db).workspaceAdmins(workspaceId),
+    ).toEqual([{ displayName: "Ada", primaryOwner: true }]);
     await client.close();
   });
 });

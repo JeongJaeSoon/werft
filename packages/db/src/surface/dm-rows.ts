@@ -1,6 +1,9 @@
 import { randomUUID } from "node:crypto";
-import { DEFAULT_SURFACE_CEILING } from "@werft-ai/contracts";
-import { sql } from "drizzle-orm";
+import {
+  type BindingListen,
+  DEFAULT_SURFACE_CEILING,
+} from "@werft-ai/contracts";
+import { type SQL, sql } from "drizzle-orm";
 import {
   installStillLive,
   liveIdentityOfInstall,
@@ -22,6 +25,20 @@ export const bindingModeRead = () =>
     WHEN ${surfaceBindings.surfaceKind} = 'dm'
       THEN ${dmModeOf(sql`${surfaceBindings.agentId}`)}
     ELSE ${surfaceBindings.mode} END`;
+
+/**
+ * What a Slack channel binding hears, as SQL over the binding's alias: its
+ * own listen setting, except that an agent that does not speak first hears
+ * mentions alone where the channel would hear every message. The platform's
+ * `effectiveListen` says the same; a test holds the two to one table.
+ */
+export function heardListen(binding: string): SQL<BindingListen> {
+  const b = sql.raw(binding);
+  return sql<BindingListen>`(CASE WHEN ${b}.listen = 'free' AND NOT EXISTS (
+    SELECT 1 FROM agents heard_agent
+    WHERE heard_agent.id = ${b}.agent_id AND heard_agent.proactive_enabled
+  ) THEN 'mention' ELSE ${b}.listen END)`;
+}
 
 /**
  * Writes the install's DM row on its first DM when there is none live, its

@@ -1,22 +1,12 @@
 import { describe, expect, test } from "bun:test";
 import {
-  AbortedError,
-  type AnswerOutcome,
-  answerPending,
-  type PendingRequestHandlers,
   readSessionAccess,
   TurnBlockedError,
   waitForPushRequest,
   waitForReceipt,
   waitForTurn,
 } from "./index.ts";
-import {
-  apiError,
-  fakeApi,
-  json,
-  type Seen,
-  werft,
-} from "./testing/fake-api.ts";
+import { apiError, fakeApi, json, werft } from "./testing/fake-api.ts";
 
 const NOW = "2026-10-21T00:00:00.000Z";
 
@@ -83,150 +73,24 @@ function turn(status: string, ended = false) {
   };
 }
 
-function permission(id: string, command: string, created_at = NOW) {
-  return {
-    request_id: id,
-    turn_id: "t1",
-    attempt_id: "a1",
-    created_at,
-    expires_at: NOW,
-    kind: "permission",
-    tool: "Bash",
-    input: { command },
-  };
-}
-
-/**
- * A session whose turn needs every pending request answered before it
- * completes. `admission` is read on each GET session.
- */
-function session(
-  pending: unknown[],
-  options: { admission?: () => string; answer?: () => Response } = {},
-) {
-  const open = [...pending];
-  const api = fakeApi((request: Seen) => {
-    const { method, path } = request;
-    if (method === "GET" && path === "/v1/sessions/s1/turns/t1")
+/** A session with one turn that ends on its `reads`-th read. */
+function session(reads: number, admission: () => string) {
+  let read = 0;
+  return fakeApi(({ path }) => {
+    if (path === "/v1/sessions/s1/turns/t1")
       return json(
         200,
-        open.length === 0 ? turn("completed", true) : turn("needs_input"),
+        ++read >= reads ? turn("completed", true) : turn("needs_input"),
       );
-    if (method === "GET" && path === "/v1/sessions/s1/pending-requests")
-      return json(200, { items: open });
-    if (method === "POST" && path === "/v1/sessions/s1/answers") {
-      const answer = options.answer?.();
-      if (answer) return answer;
-      const id = (request.body as { request_id: string }).request_id;
-      open.splice(
-        open.findIndex((r) => (r as { request_id: string }).request_id === id),
-        1,
-      );
-      return json(202, { receipt_id: `r-${id}`, receipt_status: "accepted" });
-    }
-    if (method === "GET" && path === "/v1/sessions/s1")
-      return json(200, {
-        admission_state: options.admission?.() ?? "active",
-        attention: null,
-      });
+    if (path === "/v1/sessions/s1")
+      return json(200, { admission_state: admission(), attention: null });
     return apiError(404, "NOT_FOUND");
   });
-  return { ...api, open };
 }
 
-const ALLOWED = new Set(["git status"]);
-const allowList: PendingRequestHandlers = {
-  permission(request) {
-    const command = (request.input as { command?: unknown } | null)?.command;
-    if (typeof command === "string" && ALLOWED.has(command))
-      return { action: "allow" };
-    return { action: "deny", reason: "only git status is allowed" };
-  },
-};
-
 describe("waitForTurn", () => {
-  test("answers a pending permission request in the same loop and returns the ended turn", async () => {
-    const api = session([
-      permission("p2", "rm -rf /", "2026-10-21T00:00:02.000Z"),
-      permission("p1", "git status", "2026-10-21T00:00:01.000Z"),
-    ]);
-    const outcomes: AnswerOutcome[] = [];
-    const ended = await waitForTurn(werft(api.fetch), "s1", "t1", {
-      onRequest: allowList,
-      onAnswer: (outcome) => outcomes.push(outcome),
-      pollIntervalMs: 5,
-    });
-    expect(ended.status).toBe("completed");
-    const answers = api.seen.filter((r) => r.path.endsWith("/answers"));
-    // Oldest first, each with its own fixed key.
-    expect(answers.map((r) => r.body)).toEqual([
-      { request_id: "p1", kind: "permission", action: "allow" },
-      {
-        request_id: "p2",
-        kind: "permission",
-        action: "deny",
-        reason: "only git status is allowed",
-      },
-    ]);
-    expect(answers.map((r) => r.headers.get("idempotency-key"))).toEqual([
-      "answer:p1",
-      "answer:p2",
-    ]);
-    expect(outcomes.map((o) => [o.request_id, o.outcome])).toEqual([
-      ["p1", "accepted"],
-      ["p2", "accepted"],
-    ]);
-  });
-
-  test("a request no handler takes is left open and handed over only once", async () => {
-    const api = session([permission("p1", "git status")]);
-    const outcomes: AnswerOutcome[] = [];
-    const controller = new AbortController();
-    const wait = waitForTurn(werft(api.fetch), "s1", "t1", {
-      onRequest: { question: () => undefined },
-      onAnswer: (outcome) => {
-        outcomes.push(outcome);
-      },
-      pollIntervalMs: 5,
-      signal: controller.signal,
-    });
-    await Bun.sleep(40);
-    controller.abort();
-    expect(await wait.catch((e: unknown) => e)).toBeInstanceOf(AbortedError);
-    expect(outcomes).toEqual([{ request_id: "p1", outcome: "left_open" }]);
-    expect(api.seen.some((r) => r.path.endsWith("/answers"))).toBe(false);
-  });
-
-  test("a deny without a reason is refused before it is sent", async () => {
-    const api = session([permission("p1", "git status")]);
-    const error = await waitForTurn(werft(api.fetch), "s1", "t1", {
-      onRequest: {
-        permission: () => ({ action: "deny" }) as never,
-      },
-      pollIntervalMs: 5,
-    }).catch((e: unknown) => e);
-    expect(error).toBeInstanceOf(TypeError);
-    expect(api.seen.some((r) => r.path.endsWith("/answers"))).toBe(false);
-  });
-
-  test("an answer that came too late or conflicts is an outcome, not a failure", async () => {
-    for (const [code, expected] of [
-      ["REQUEST_EXPIRED", { outcome: "too_late", code: "REQUEST_EXPIRED" }],
-      ["REQUEST_STALE", { outcome: "too_late", code: "REQUEST_STALE" }],
-      ["IDEMPOTENCY_CONFLICT", { outcome: "conflict" }],
-    ] as const) {
-      const api = session([permission("p1", "git status")], {
-        answer: () => apiError(409, code),
-      });
-      const outcomes = await answerPending(werft(api.fetch), "s1", allowList);
-      expect(outcomes).toEqual([{ request_id: "p1", ...expected }]);
-    }
-  });
-
   test("fails with TurnBlockedError once the session leaves active for a state that needs someone", async () => {
-    const api = session([permission("p1", "git status")], {
-      admission: () => "paused",
-    });
+    const api = session(Number.POSITIVE_INFINITY, () => "paused");
     const error = await waitForTurn(werft(api.fetch), "s1", "t1", {
       pollIntervalMs: 5,
     }).catch((e: unknown) => e);
@@ -256,14 +120,12 @@ describe("waitForTurn", () => {
 
   test("keeps waiting through a state that passes on its own", async () => {
     const states = ["closing", "pausing", "active"];
-    const api = session([permission("p1", "git status")], {
-      admission: () => states.shift() ?? "active",
-    });
+    const api = session(4, () => states.shift() ?? "active");
     const ended = await waitForTurn(werft(api.fetch), "s1", "t1", {
-      onRequest: allowList,
       pollIntervalMs: 5,
     });
     expect(ended.status).toBe("completed");
+    expect(states).toEqual([]);
   });
 
   test("a turn status newer than this SDK still ends the wait when ended_at is set", async () => {

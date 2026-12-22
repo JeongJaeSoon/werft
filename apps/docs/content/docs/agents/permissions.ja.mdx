@@ -137,7 +137,7 @@ GitHub の `push` は権限モードに関係なく人の承認を求めない�
 
 ## 承認: 人だけが答える
 
-権限リクエストと質問に答えられるのはログインした人 (Webコンソールのセッション cookie + `X-Requested-With: werft-web`、または Werft アカウント連携済み Slack ユーザー) だけである。worker 内のエージェントは `/v1` で `401` になり自己承認できない。個人・エージェント API キーは `sessions:approve` があっても `403 FORBIDDEN` (`reason_code: web_session_required`) を返し、開発サーバーの運用者キー (`scripts/local.sh key`) のみ例外である。
+権限リクエストと質問に答えられるのはログインした人 (Webコンソールのセッション cookie + `X-Requested-With: werft-web`、または Werft アカウント連携済み Slack ユーザー) だけである。worker 内のエージェントは `/v1` で `401` になり自己承認できない。個人・エージェント API キーは `sessions:approve` があっても `403 FORBIDDEN` (`reason_code: web_session_required`) を返す。
 
 | セッションの種類 | 権限リクエスト・質問への回答と PR 承認ができる人 |
 | --- | --- |
@@ -313,7 +313,7 @@ routine (定時実行) の作業として行った呼び出しと拒否は、`ca
 
 すべての作業セッションには導入版のドキュメントを提供する組み込み `werft` サーバー (`werft://docs/…`) が付く。Claude セッションは `plan` モード以外では `ListMcpResourcesTool`・`ReadMcpResourceTool` で人の承認なしに読める。他の MCP サーバーの resource はセッションに渡されない。
 
-このサーバーのツールはすべて読むだけで、例外は `propose_task` だけである。このツールは見回り routine の回のターンにだけ表示され (`readOnlyHint: false`)、その回のエージェントとワークスペースに、1 回の呼び出しで対象 1 つにつき作業提案の行を 1 つ書く。他のセッションが名前を知って直接呼んでも、サーバーが回かどうかを判定し直して拒否する。
+このサーバーのツールはすべて読むだけで、例外は `propose_task` だけである。このツールは見回り routine の回が開いたセッションにだけ表示され (`readOnlyHint: false`)、その回のエージェントとワークスペースに、1 回の呼び出しで対象 1 つにつき作業提案の行を 1 つ書く。呼び出しのたびにサーバーが回のターンかどうかを判定し直すため、同じセッションで人が送ったターンや、名前を知って直接呼んだ他のセッションは拒否される。
 
 ## ツールを急いで止める
 

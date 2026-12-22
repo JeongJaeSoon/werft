@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# Runs one operator CLI of the api (keys, grants, settings) inside an api Pod
-# of a Kubernetes install, the way `bun run keys` does inside the compose api
+# Runs one operator CLI of the api (grants, settings) inside an api Pod
+# of a Kubernetes install, the way `bun run grants` does inside the compose api
 # container: the Pod already has DATABASE_URL from the chart's Secret, so
 # nothing secret passes through this shell. Stdin reaches the CLI:
 # `settings import --document -` reads the document from it.
 #
-#   scripts/k8s-api.sh <keys|grants|settings> <args...>
+#   scripts/k8s-api.sh <grants|settings> <args...>
 #
 # kubectl's current context, or KUBECONFIG, picks the cluster. NAMESPACE and
 # RELEASE name the chart install (both default to werft).
@@ -16,9 +16,9 @@ RELEASE="${RELEASE:-werft}"
 
 cli="${1:-}"
 case "$cli" in
-  keys | grants | settings) shift ;;
+  grants | settings) shift ;;
   *)
-    echo "usage: scripts/k8s-api.sh <keys|grants|settings> <args...>" >&2
+    echo "usage: scripts/k8s-api.sh <grants|settings> <args...>" >&2
     exit 2
     ;;
 esac

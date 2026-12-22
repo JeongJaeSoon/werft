@@ -289,9 +289,15 @@ integration("0100 identity migration on PostgreSQL", () => {
 
       await withPool(database.url, async (pool) => {
         // 0270 drops every session and what hangs off it (the profile
-        // removal); the keys and receipts stay as they were.
+        // removal); the receipts stay as they were, and so does the key but
+        // for its revocation: the upgrade ends every operator key.
         const after = await legacySnapshot(pool);
-        expect(after.api_keys).toEqual(before.api_keys);
+        expect(after.api_keys).toEqual(
+          before.api_keys?.map((row) => ({
+            ...(row as object),
+            revoked_at: expect.any(String),
+          })),
+        );
         expect(after.receipts).toEqual(before.receipts);
         expect(after.sessions).toEqual([]);
         expect(after.turns).toEqual([]);

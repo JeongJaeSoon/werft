@@ -478,13 +478,13 @@ describe("the command", () => {
       });
     const runsOf = (day: 0 | 1) =>
       JSON.stringify({
-        workflow_runs: days[day].map((_, i) => ({ id: (day + 1) * 10 + i })),
+        workflow_runs: days[day].map((_, i) => ({ id: (day + 1) * 1000 + i })),
       });
     const jobCases = days
       .flatMap((steps, day) =>
         steps.map(
           (step, i) =>
-            `  "api repos/o/r/actions/runs/${(day + 1) * 10 + i}/jobs"*) echo '${jobs(step)}' ;;`,
+            `  "api repos/o/r/actions/runs/${(day + 1) * 1000 + i}/jobs"*) echo '${jobs(step)}' ;;`,
         ),
       )
       .join("\n");
@@ -494,6 +494,7 @@ describe("the command", () => {
       join(directory, "gh"),
       `#!/usr/bin/env bash
 printf '%s\\n' "$*" >>"${log}"
+[[ -z "\${FAIL_ON:-}" || "$*" != *"$FAIL_ON"* ]] || { echo "HTTP 502" >&2; exit 1; }
 case "$*" in
   "${query(1)}") echo '${runsOf(0)}' ;;
   "${query(2)}") echo '${runsOf(1)}' ;;
@@ -569,7 +570,56 @@ esac
       expect(run.exitCode).toBe(0);
       expect(run.stdout.toString()).toContain("today first: 2, 3, 1");
       expect(calls).toContain("issue create");
-      expect(calls).not.toContain("runs/12/jobs");
+      expect(calls).not.toContain("runs/1002/jobs");
+    }));
+
+  const silent = (n: number) => Array<string>(n).fill("Some other step");
+
+  test("streak reads at most 20 runs of a day and leaves it undecided past that", () =>
+    inTemp(async (directory) => {
+      const { run, calls } = await streak(directory, "2", [
+        [...silent(30), "Over budget 1"],
+        ["Over budget 1"],
+      ]);
+      expect(run.exitCode).toBe(0);
+      expect(calls.match(/runs\/1\d{3}\/jobs/g)).toHaveLength(20);
+      expect(run.stdout.toString()).toContain(
+        `${utcDay(1)} is undecided: no report in its newest 20 runs`,
+      );
+      expect(run.stdout.toString()).toContain("today first: 2, no report, 1");
+      expect(calls).not.toContain("issue");
+    }));
+
+  test.each([
+    ["the 20th run", [...silent(19), "Over budget 1"], "2, 1, 1"],
+    ["no run of 20", silent(20), "2, no report, 1"],
+    ["no run of a day with none", [], "2, no report, 1"],
+    ["the newest of 30", ["Over budget 1", ...silent(29)], "2, 1, 1"],
+  ])(
+    "streak calls no day undecided when it read them all: a report in %s",
+    (_, yesterday, days) =>
+      inTemp(async (directory) => {
+        const { run } = await streak(directory, "2", [
+          yesterday,
+          ["Over budget 1"],
+        ]);
+        expect(run.stdout.toString()).toContain(`today first: ${days}`);
+        expect(run.stdout.toString()).not.toContain("undecided");
+      }),
+  );
+
+  test("streak fails without touching the issue when the API fails", () =>
+    inTemp(async (directory) => {
+      for (const failing of ["runs?branch", "/jobs?"]) {
+        const { run, calls } = await streak(
+          directory,
+          "1",
+          [["Over budget 1"], ["Over budget 1"]],
+          { FAIL_ON: failing },
+        );
+        expect(run.exitCode).not.toBe(0);
+        expect(calls).not.toContain("issue");
+      }
     }));
 
   // A local clock 14 hours ahead or 12 behind gives another date than UTC
@@ -627,6 +677,32 @@ test("the ci-budget job can fail without changing a required result", async () =
     .filter(([, job]) => [job.needs ?? []].flat().includes("ci-budget"))
     .map(([name]) => name);
   expect(needing).toEqual([]);
+});
+
+test("no ci-budget step can run into the job's timeout, which would cancel the run", async () => {
+  const workflow = Bun.YAML.parse(
+    await readFile(join(root, ".github/workflows/ci.yml"), "utf8"),
+  ) as {
+    jobs: Record<
+      string,
+      {
+        "timeout-minutes": number;
+        steps: {
+          run?: string;
+          "timeout-minutes"?: number;
+          "continue-on-error"?: boolean;
+        }[];
+      }
+    >;
+  };
+  const job = workflow.jobs["ci-budget"];
+  const steps = job?.steps ?? [];
+  const limits = steps.map((step) => step["timeout-minutes"] ?? Infinity);
+  expect(limits.reduce((sum, limit) => sum + limit, 0)).toBeLessThan(
+    job?.["timeout-minutes"] ?? 0,
+  );
+  const reads = steps.find((step) => /\bstreak\b/.test(step.run ?? ""));
+  expect(reads?.["continue-on-error"]).toBe(true);
 });
 
 test("only a main push's streak step can open the ci-budget issue", async () => {
