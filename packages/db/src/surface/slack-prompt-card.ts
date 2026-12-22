@@ -6,10 +6,9 @@ import {
 import type {
   SurfaceCardIntroductionItem,
   SurfaceCardProposal,
-  SurfaceOutboxKind,
   SurfacePromptCard,
 } from "@werft-ai/platform";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, type SQL, sql } from "drizzle-orm";
 import {
   createPostgresPushRequests,
   pushDeciderKind,
@@ -107,10 +106,11 @@ export async function proposalCardOf(
   db: Database,
   outboxId: string,
 ): Promise<SurfaceCardProposal | null> {
-  const [item] = await proposalsOfCard(db, outboxId, [
-    "task_proposal",
-    "routine_proposal",
-  ]);
+  const [item] = await proposalsOfCard(
+    db,
+    outboxId,
+    sql`o.kind IN ('task_proposal', 'routine_proposal')`,
+  );
   return item === undefined
     ? null
     : {
@@ -125,12 +125,12 @@ export async function proposalCardOf(
  * in the order they were offered; none for any other row.
  */
 export const introductionCardOf = (db: Database, outboxId: string) =>
-  proposalsOfCard(db, outboxId, ["channel_introduction"]);
+  proposalsOfCard(db, outboxId, sql`o.kind = 'channel_introduction'`);
 
 async function proposalsOfCard(
   db: Database,
   outboxId: string,
-  kinds: SurfaceOutboxKind[],
+  ofKind: SQL,
 ): Promise<SurfaceCardIntroductionItem[]> {
   const rows = rowsOf<{
     id: string;
@@ -158,11 +158,7 @@ async function proposalsOfCard(
         FROM routine_proposals rp
         WHERE rp.turn_id = o.conversation_turn_id
       ) p ON true
-      WHERE o.id = ${outboxId}
-        AND o.kind IN (${sql.join(
-          kinds.map((kind) => sql`${kind}`),
-          sql`, `,
-        )})
+      WHERE o.id = ${outboxId} AND ${ofKind}
       ORDER BY p.seq`),
   );
   return rows.map((row) => ({

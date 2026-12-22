@@ -130,7 +130,6 @@ export type SlackInteractionDeps = {
   proposals?: TaskProposalStarter;
   /** Pauses a routine for whoever pressed [Pause] on one of its runs. */
   routines?: RoutinePauser;
-  /** Turns a routine draft on for whoever pressed its [Start]. */
   routineProposals?: TaskProposalStarter;
   /** Changes what a channel hears for whoever pressed the buttons that ask. */
   listen?: ListenChanger;
@@ -188,8 +187,7 @@ export const PROPOSAL_NOTICES: Record<
   unavailable: "proposalUnavailable",
 };
 
-// What the presser of a routine draft's [Start] alone is told; a routine
-// turned on shows on its card.
+// Told to the presser alone; a routine turned on shows on its card.
 export const ROUTINE_PROPOSAL_NOTICES: Record<
   TaskProposalStartResult,
   SlackNoticeMessage | null
