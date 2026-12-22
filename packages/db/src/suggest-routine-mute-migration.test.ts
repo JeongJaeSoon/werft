@@ -214,6 +214,49 @@ describe("each CHECK takes main's values and what every feature adds", () => {
     expect(await post("channel_notice", randomUUID(), "1.1")).toBe(false);
   });
 
+  test("a follow-up may be held, and go quiet", async () => {
+    for (const state of [
+      "pending",
+      "woken",
+      "cancelled",
+      "replaced",
+      "dropped",
+      "held",
+    ]) {
+      expect(
+        await holds("conversation_follow_ups_state_check", { state }),
+        state,
+      ).toBe(true);
+    }
+    for (const end_reason of [
+      "cancelled_by_person",
+      "cancelled_by_agent",
+      "arming_turn_unfinished",
+      "source_deleted",
+      "agent_stopped",
+      "no_admin",
+      "channel_unreachable",
+      "conversation_off",
+      "budget_refused",
+      "waits_for_person",
+      "server_down",
+      "thread_quiet",
+    ]) {
+      expect(
+        await holds("conversation_follow_ups_end_reason_check", { end_reason }),
+        end_reason,
+      ).toBe(true);
+    }
+    expect(
+      await holds("conversation_follow_ups_state_check", { state: "other" }),
+    ).toBe(false);
+    expect(
+      await holds("conversation_follow_ups_end_reason_check", {
+        end_reason: "other",
+      }),
+    ).toBe(false);
+  });
+
   test("the cards a redraw may still owe", async () => {
     const { rows } = await client.query<{ def: string }>(
       "SELECT indexdef AS def FROM pg_indexes WHERE indexname = 'slack_outbox_settle_idx'",
