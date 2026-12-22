@@ -3505,29 +3505,29 @@
     {
       "idx": 675,
       "version": "7",
-      "when": 1797917794715,
-      "tag": "0675_channel_introduction_proposals",
+      "when": 1797915397654,
+      "tag": "0675_slack_uninstall_purges",
       "breakpoints": true
     },
     {
       "idx": 676,
       "version": "7",
-      "when": 1797917868809,
-      "tag": "0676_publish_dm",
+      "when": 1797922614827,
+      "tag": "0676_channel_introduction_proposals",
       "breakpoints": true
     },
     {
       "idx": 677,
       "version": "7",
-      "when": 1797917926695,
-      "tag": "0677_publish_notice_carried",
+      "when": 1797923039905,
+      "tag": "0677_publish_dm",
       "breakpoints": true
     },
     {
       "idx": 678,
       "version": "7",
-      "when": 1797922401265,
-      "tag": "0678_introduction_awaits_join",
+      "when": 1797923061638,
+      "tag": "0678_publish_notice_carried",
       "breakpoints": true
     }
   ]

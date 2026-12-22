@@ -118,12 +118,12 @@ describe("세션 상세 탭의 관리 화면 링크", () => {
     ).not.toBeNull();
   });
 
-  test("링크는 값 목록 뒤, 일시 정지·세션 종료 단추 줄 앞에 온다", async () => {
+  test("링크는 값 목록 뒤, 일시 정지·세션 끝내기 단추 줄 앞에 온다", async () => {
     renderAt(`/sessions/${SESSION_ID}?tab=info`, routes(asAdmin));
     const link = await screen.findByRole("link", { name: LINK });
     const values = document.querySelector('[data-slot="session-info"]');
     if (!values) throw new Error("no session info");
-    const end = await screen.findByRole("button", { name: "세션 종료" });
+    const end = await screen.findByRole("button", { name: "세션 끝내기" });
     const pause = screen.getByRole("button", { name: "일시 정지" });
     const follows = Node.DOCUMENT_POSITION_FOLLOWING;
     expect(values.compareDocumentPosition(link) & follows).toBeTruthy();
@@ -133,7 +133,7 @@ describe("세션 상세 탭의 관리 화면 링크", () => {
 
   test("관리자가 아닌 구성원에게는 링크를 그리지 않는다", async () => {
     renderAt(`/sessions/${SESSION_ID}?tab=info`, routes(asMember));
-    await screen.findByRole("button", { name: "세션 종료" });
+    await screen.findByRole("button", { name: "세션 끝내기" });
     await waitFor(() =>
       expect(
         document.querySelector('[data-slot="session-info"]'),

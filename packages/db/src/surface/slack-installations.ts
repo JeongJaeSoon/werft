@@ -3,6 +3,7 @@ import { and, eq, sql } from "drizzle-orm";
 import { DB_NOW } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import { slackApps, slackInstallations } from "../schema.ts";
+import { cancelSlackUninstallPurge } from "./slack-uninstall-bookings.ts";
 
 export type SlackInstallationStatus = "pending" | "verified" | "revoked";
 
@@ -184,6 +185,7 @@ export async function verifySlackInstallation(
       .where(eq(slackInstallations.id, current.id))
       .returning(columns);
     if (!verified) throw new Error(`Slack installation ${current.id} vanished`);
+    await cancelSlackUninstallPurge(tx, verified.id);
     return { outcome: "verified", installation: verified };
   });
 }
