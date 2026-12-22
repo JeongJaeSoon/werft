@@ -28,7 +28,15 @@ export function agentNowText(
   agent: AgentListItem,
 ): string | null {
   const summary = agent.summary;
-  if (!summary || listedAgentState(agent) === "draft") return null;
+  if (!summary) return null;
+  const state = listedAgentState(agent);
+  if (state === "draft") return null;
+  // Nothing starts on a budget of 0; sessions still open are worth counting.
+  if (
+    state === "awaitingBudget" &&
+    summary.running_count + summary.needs_input_count === 0
+  )
+    return null;
   return t("agents.now", {
     running: summary.running_count,
     waiting: summary.needs_input_count,

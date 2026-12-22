@@ -46,17 +46,24 @@ import {
 import { useRole } from "../auth/guard.tsx";
 import { AgentTile } from "../components/agent-avatar.tsx";
 import { listedAgentState } from "../components/agent-state.tsx";
+import { BudgetZeroBanner } from "../components/budget-zero.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
 import { sessionStatusLabel } from "../components/work-nav.tsx";
 import { type MessageKey, useI18n } from "../i18n/i18n.tsx";
 import { emergencyStopLine } from "./agent-detail/emergency-stop.tsx";
 import { dmOn } from "./dm-state.ts";
 
-/** What the roster says of an agent: the answer waits on a person, it works, it rests, or a stop holds it. */
-export type RosterState = "wait" | "run" | "idle" | "stop";
+/** What the roster says of an agent: the answer waits on a person, it works, it rests, it has no budget, or a stop holds it. */
+export type RosterState = "wait" | "run" | "idle" | "budget" | "stop";
 export type RosterTab = RosterState | "managed";
 
-const STATES = ["wait", "run", "idle", "stop"] as const satisfies RosterState[];
+const STATES = [
+  "wait",
+  "run",
+  "idle",
+  "budget",
+  "stop",
+] as const satisfies RosterState[];
 const TAB_VALUES: readonly string[] = [...STATES, "managed"];
 
 /** Where the roster lists its recent sessions from: the five newest. */
@@ -72,9 +79,11 @@ export function rosterSearch(search: Record<string, unknown>): RosterSearch {
     : {};
 }
 
-/** An emergency stop holds the agent whatever else it does; then a request waiting on a person, then work in flight. */
+/** An emergency stop, then a budget of 0, holds the agent whatever else it does; then a request waiting on a person, then work in flight. */
 export function rosterState(agent: AgentListItem): RosterState {
-  if (listedAgentState(agent) === "emergencyStopped") return "stop";
+  const listed = listedAgentState(agent);
+  if (listed === "emergencyStopped") return "stop";
+  if (listed === "awaitingBudget") return "budget";
   if ((agent.summary?.needs_input_count ?? 0) > 0) return "wait";
   return (agent.summary?.running_count ?? 0) > 0 ? "run" : "idle";
 }
@@ -103,6 +112,7 @@ const STATE_TEXT = {
   wait: "sessions.status.needs_input",
   run: "roster.status.run",
   idle: "sessions.status.idle",
+  budget: "budgetZero.state",
   stop: "agent.estop.status",
 } as const satisfies Record<RosterState, MessageKey>;
 
@@ -110,6 +120,7 @@ const STATE_DOT = {
   wait: "wait",
   run: "run",
   idle: "idle",
+  budget: "wait",
   stop: "failed",
 } as const;
 
@@ -499,6 +510,7 @@ function AgentPanel({
           {emergencyStopLine(t, locale, stop)}
         </Text>
       ) : null}
+      {state === "budget" ? <BudgetZeroBanner agent={agent} /> : null}
       {about ? <Text>{about}</Text> : null}
       <div className="flex flex-wrap items-center gap-2">
         {dmOn(agent) ? (

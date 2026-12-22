@@ -12,6 +12,10 @@ export const budgetZeroKo = {
   "budgetZero.session":
     "이 에이전트의 월 예산이 없어 세션이 멈췄습니다. 예산이 정해지면 이어서 쓸 수 있습니다.",
   "budgetZero.state": "예산을 기다리는 중",
+  "budgetZero.filter": "예산",
+  "budgetZero.filterAll": "모든 예산",
+  "budgetZero.filterZero": "예산 0 ({count})",
+  "budgetZero.filterEmpty": "예산이 0인 에이전트가 없습니다.",
   "budgetSpend.used": "쓴 예산",
   "budgetSpend.billed": "청구된 비용",
   "budgetSpend.converted": "환산한 비용",
@@ -40,6 +44,10 @@ export const budgetZeroEn: Record<keyof typeof budgetZeroKo, string> = {
   "budgetZero.session":
     "This agent has no monthly budget, so the session stopped. You can go on once one is set.",
   "budgetZero.state": "Waiting for a budget",
+  "budgetZero.filter": "Budget",
+  "budgetZero.filterAll": "Any budget",
+  "budgetZero.filterZero": "Budget 0 ({count})",
+  "budgetZero.filterEmpty": "No agent has a budget of 0.",
   "budgetSpend.used": "Budget used",
   "budgetSpend.billed": "Billed",
   "budgetSpend.converted": "Converted",
@@ -68,6 +76,10 @@ export const budgetZeroJa: Record<keyof typeof budgetZeroKo, string> = {
   "budgetZero.session":
     "このエージェントに月間予算がないため、セッションが止まりました。予算が設定されると続けられます。",
   "budgetZero.state": "予算の設定待ち",
+  "budgetZero.filter": "予算",
+  "budgetZero.filterAll": "すべての予算",
+  "budgetZero.filterZero": "予算 0（{count}）",
+  "budgetZero.filterEmpty": "予算が0のエージェントはありません。",
   "budgetSpend.used": "使った予算",
   "budgetSpend.billed": "請求された費用",
   "budgetSpend.converted": "換算した費用",
