@@ -181,6 +181,32 @@ describe("a propose_routine decision", () => {
     ).toEqual({ ...draft, run_token_max: 50_000 });
   });
 
+  test("a look-around names each place it watches by its kind and name", () => {
+    const sources = [
+      { kind: "code", repository: "acme/app" },
+      { kind: "issues", repository: "acme/app" },
+      { kind: "ci", repository: "app" },
+      { kind: "past_tasks" },
+      { kind: "connector", server: "sentry" },
+    ];
+    expect(conversationDecisionSchema.parse({ ...draft, sources })).toEqual({
+      ...draft,
+      sources,
+    } as never);
+    for (const bad of [
+      [],
+      [{ kind: "code" }],
+      [{ kind: "connector" }],
+      [{ kind: "past_tasks", repository: "acme/app" }],
+      [{ kind: "wiki", repository: "acme/app" }],
+    ]) {
+      expect(
+        conversationDecisionSchema.safeParse({ ...draft, sources: bad })
+          .success,
+      ).toBe(false);
+    }
+  });
+
   test("without its words, name, task, schedule or zone it is no decision", () => {
     for (const field of [
       "body",

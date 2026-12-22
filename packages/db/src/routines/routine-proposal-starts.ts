@@ -1,12 +1,14 @@
 import { randomUUID } from "node:crypto";
 import {
   type ConversationTurnId,
+  type LookAroundSource,
   normalizeSessionTitle,
   type TaskProposalId,
 } from "@werft-ai/contracts";
 import type {
   ClosedTaskProposal,
   ConversationRoutineDraft,
+  RoutineDraftSource,
   RoutineProposalStartStore,
 } from "@werft-ai/platform";
 import { sql } from "drizzle-orm";
@@ -29,6 +31,17 @@ type ProposalRow = {
   past: boolean;
 };
 
+// The place as the routine keeps it, under an id of its own: its name is the
+// card's alone.
+function watchedSource(source: RoutineDraftSource): LookAroundSource {
+  const id = randomUUID();
+  if (source.kind === "past_tasks") return { id, kind: source.kind };
+  if (source.kind === "connector") {
+    return { id, kind: source.kind, serverId: source.serverId };
+  }
+  return { id, kind: source.kind, repositoryId: source.repositoryId };
+}
+
 /**
  * Routine drafts' proposals as a [Start] press and the expiry pass move
  * them. The proposal's row lock orders presses: two at once make one
@@ -46,11 +59,17 @@ export function createPostgresRoutineProposalStarts(db: Database): {
         Pick<ProposalRow, "id" | "workspace_id" | "agent_id" | "turn_id"> &
           Pick<ProposalRow, "channel_id" | "draft"> & {
             card_thread_ts: string | null;
+            external_shared: boolean;
           }
       >(
         await db.execute(sql`
           SELECT p.id, p.workspace_id, p.agent_id, p.turn_id, p.channel_id,
-            p.draft, o.thread_ts AS card_thread_ts
+            p.draft, o.thread_ts AS card_thread_ts,
+            EXISTS (SELECT 1 FROM surface_bindings b
+              WHERE b.installation_id = p.installation_id
+                AND b.external_surface_id = p.channel_id
+                AND b.revoked_at IS NULL AND b.external_shared
+            ) AS external_shared
           FROM routine_proposals p
           LEFT JOIN slack_outbox o ON o.conversation_turn_id = p.turn_id
             AND o.kind = 'routine_proposal'
@@ -65,6 +84,7 @@ export function createPostgresRoutineProposalStarts(db: Database): {
         turnId: row.turn_id,
         channelId: row.channel_id,
         cardThreadTs: row.card_thread_ts,
+        externalShared: row.external_shared,
         draft: row.draft,
       };
     },
@@ -103,8 +123,8 @@ export function createPostgresRoutineProposalStarts(db: Database): {
           channelId: proposal.channel_id,
           threadTs: proposal.thread_ts,
           runTokenMax: draft.runTokenMax,
-          kind: "task",
-          sources: null,
+          kind: draft.sources === undefined ? "task" : "look_around",
+          sources: draft.sources?.map(watchedSource) ?? null,
           nextRunAt: input.nextRunAt,
         });
         await writeSucceededReceipt(tx, input.audit.principal, {

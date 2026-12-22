@@ -17,6 +17,7 @@ import type {
 import type { ConversationRuntimeTokenCaller } from "../../ports/conversation-turn-queue.ts";
 import type { SessionViewer } from "../../sessions/ports/session-share-store.ts";
 import type { SourceKey, SourcePlace } from "../index.ts";
+import type { RoutineDraftSource } from "../routine-proposal-rules.ts";
 
 /** Where a turn's conversation is, as its read tools see it. */
 export type ConversationToolPlace =
@@ -172,6 +173,8 @@ export interface ConversationReadToolStore {
       leaseId: ConversationTurnLeaseId;
       runtimeId: ConversationRuntimeId;
       decision: ConversationDecision;
+      /** A look-around draft's places, as the agent's own: kept, not the named ones. */
+      sources?: RoutineDraftSource[] | undefined;
     } & ConversationRuntimeTokenCaller,
   ): Promise<
     | { outcome: "recorded"; state: "decided" | "voided_by_delete" }

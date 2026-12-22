@@ -156,13 +156,14 @@ export interface TaskProposalStore {
   /**
    * The workspace's proposals open and not yet past their expiry, of the
    * agents `userId` is inside and not skipped by them, the oldest opened
-   * first. `cursor` is a page's `nextCursor`.
+   * first; a look-around one only once its card is in Slack. `cursor` is a
+   * page's `nextCursor`; `agentId` and `routineId` keep theirs alone.
    */
   openPage(input: {
     workspaceId: string;
     userId: string;
-    /** Only this agent's proposals. */
     agentId?: string;
+    routineId?: string;
     cursor?: string;
     limit: number;
   }): Promise<{ items: OpenTaskProposal[]; nextCursor: string | null }>;
@@ -173,6 +174,9 @@ export type OpenTaskProposal = {
   proposalId: TaskProposalId;
   agentId: string;
   agentName: string;
+  /** Its look-around routine, not deleted; null for a thread's proposal. */
+  routine: { id: string; name: string } | null;
+  /** Its thread's conversation; a look-around's is its channel's. */
   conversationId: ConversationId;
   openedAt: Date;
   expiresAt: Date;

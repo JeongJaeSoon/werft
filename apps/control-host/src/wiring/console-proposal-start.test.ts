@@ -13,10 +13,12 @@ import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import {
+  lookAroundCardStage,
   PROPOSAL_MESSAGE,
   type ProposalPressStage,
   proposalPressStage,
   proposalRow,
+  START_POST_TS,
   wiredProposalPresses,
 } from "../testing/proposal-press.ts";
 
@@ -360,6 +362,53 @@ describe("a proposal's [Start] pressed in the console", () => {
     ]);
     expect(wired.unrecorded).toEqual([]);
     expect(judgedAsMention(wired.asked)).toEqual([]);
+    expect(wired.created).toEqual([]);
+    expect((await proposalRow(db, stage.proposalId))?.state).toBe("open");
+  });
+
+  test("a look-around run's card starts from the console as from Slack: once, as the presser's, under a post of its own", async () => {
+    const stage = await lookAroundCardStage(
+      db,
+      await proposalPressStage(db),
+      "listed",
+    );
+    const { userId } = await stage.member();
+    const wired = wiredProposalPresses(db, stage);
+
+    expect(await wired.web(userId)).toEqual({
+      result: "started",
+      reason: null,
+    });
+    expect(wired.posts).toHaveLength(1);
+    expect(wired.created).toHaveLength(1);
+    expect(await proposalRow(db, stage.proposalId)).toMatchObject({
+      state: "started",
+      started_by_user_id: userId,
+      started_session_id: wired.created[0]?.sessionId ?? "none",
+      start_post_ts: START_POST_TS,
+    });
+  });
+
+  test("a look-around run's card is judged on its channel's conversation: one who may not view it presses nothing, 403 conversation_withheld", async () => {
+    const stage = await lookAroundCardStage(
+      db,
+      await proposalPressStage(db),
+      "alone",
+    );
+    const { userId } = await stage.member();
+    const wired = wiredProposalPresses(db, stage, (request) =>
+      request.action === "conversation.view" ? notFound : allow,
+    );
+
+    await expect(wired.web(userId)).rejects.toMatchObject({
+      code: "FORBIDDEN",
+      details: { reason_code: "conversation_withheld" },
+    });
+    expect(
+      wired.asked
+        .filter((request) => request.action === "conversation.view")
+        .map((request) => request.resource.id),
+    ).toEqual([stage.conversationId]);
     expect(wired.created).toEqual([]);
     expect((await proposalRow(db, stage.proposalId))?.state).toBe("open");
   });

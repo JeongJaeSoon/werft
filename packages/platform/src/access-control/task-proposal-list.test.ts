@@ -48,8 +48,11 @@ const keyMadeBy = (creatorId: string): Caller =>
     { creatorId },
   );
 
-/** Allows conversation.view of SEEN alone, keeping what it was asked. */
-function policy() {
+/**
+ * Allows conversation.view of SEEN alone, and agent.read of `readable`,
+ * keeping what it was asked.
+ */
+function policy(readable?: string) {
   const asked: { request: AuthorizationRequest; record: unknown }[] = [];
   const authorization: AuthorizationPolicy = {
     authorize: async (
@@ -57,8 +60,9 @@ function policy() {
       options?: { record?: unknown },
     ) => {
       asked.push({ request, record: options?.record });
-      return (request.action === "conversation.view" &&
-      request.resource.id === SEEN
+      return ((request.action === "conversation.view" &&
+        request.resource.id === SEEN) ||
+      (request.action === "agent.read" && request.resource.id === readable)
         ? { outcome: "allow", reason_code: "ok", effective_scopes: [] }
         : {
             outcome: "deny",
@@ -81,6 +85,7 @@ function row(
     proposalId,
     agentId: AGENT,
     agentName: "Release helper",
+    routine: null,
     conversationId,
     openedAt: OPENED,
     expiresAt: EXPIRES,
@@ -143,6 +148,7 @@ describe("open task proposals, as the list shows them", () => {
           id: seen.proposalId,
           agent_id: AGENT,
           agent_name: "Release helper",
+          routine: null,
           opened_at: "2026-11-24T00:00:09.000Z",
           expires_at: "2026-11-25T00:00:09.000Z",
           title: "Bump the lodash fix",
@@ -200,6 +206,7 @@ describe("open task proposals, as the list shows them", () => {
           id: unseen.proposalId,
           agent_id: AGENT,
           agent_name: "Release helper",
+          routine: null,
           opened_at: "2026-11-24T00:00:09.000Z",
           expires_at: "2026-11-25T00:00:09.000Z",
           title: null,
@@ -238,6 +245,42 @@ describe("open task proposals, as the list shows them", () => {
     ).toEqual([
       ["conversation.view", "conversation", SEEN, false],
       ["conversation.view", "conversation", UNSEEN, false],
+    ]);
+  });
+
+  test("a look-around proposal's routine is named to a reader of its agent alone, whether or not what it says is withheld", async () => {
+    const routine = { id: crypto.randomUUID(), name: "advisories" };
+    const rows = [
+      { ...row(SEEN), routine },
+      { ...row(UNSEEN), routine },
+    ];
+    const listed = async (readable?: string) => {
+      const { authorization } = policy(readable);
+      const { proposals } = store(rows);
+      const page = await createTaskProposalListService({
+        authorization,
+        proposals,
+      }).list(person(MEMBER), { limit: 10 });
+      return page.items.map((item) => [item.routine, item.title]);
+    };
+    expect(await listed(AGENT)).toEqual([
+      [routine, "Bump the lodash fix"],
+      [routine, null],
+    ]);
+    expect(await listed()).toEqual([
+      [null, "Bump the lodash fix"],
+      [null, null],
+    ]);
+  });
+
+  test("one routine's proposals are asked for by its id", async () => {
+    const { authorization } = policy();
+    const { proposals, asked } = store([]);
+    const service = createTaskProposalListService({ authorization, proposals });
+    const routineId = crypto.randomUUID();
+    await service.list(person(MEMBER), { routine_id: routineId, limit: 10 });
+    expect(asked).toEqual([
+      { workspaceId: WORKSPACE, userId: MEMBER, routineId, limit: 10 },
     ]);
   });
 

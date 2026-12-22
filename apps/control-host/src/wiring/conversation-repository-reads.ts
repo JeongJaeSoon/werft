@@ -2,6 +2,7 @@ import type { ConversationRuntimeTurn } from "@werft-ai/contracts";
 import {
   activeAgentsMd,
   createPostgresAgentBudgetStore,
+  createPostgresAgentWorkspaceMcpStore,
   createPostgresToldFollowUps,
   createPostgresTopicTurnContexts,
 } from "@werft-ai/db";
@@ -41,7 +42,10 @@ export function wireConversationRepositoryReads(deps: RepositoryReadDeps) {
  */
 export function wireConversationReads(
   deps: Omit<RepositoryReadDeps, "store"> &
-    Omit<ReadToolDeps, "repositories" | "repositoriesOf" | "contexts"> & {
+    Omit<
+      ReadToolDeps,
+      "repositories" | "repositoriesOf" | "serversOnOf" | "contexts"
+    > & {
       db: Parameters<typeof agentRepositoriesOn>[0];
       logger: NonNullable<
         Parameters<typeof createTopicSessionChecks>[0]["logger"]
@@ -51,6 +55,7 @@ export function wireConversationReads(
   const { store } = deps;
   const repositories = wireConversationRepositoryReads(deps);
   const contexts = createPostgresTopicTurnContexts(deps.db);
+  const workspaceMcp = createPostgresAgentWorkspaceMcpStore(deps.db);
   return {
     followUpTool: createFollowUpTool({
       store,
@@ -78,6 +83,10 @@ export function wireConversationReads(
       events: deps.events,
       repositories: repositories.reads,
       repositoriesOf: agentRepositoriesOn(deps.db, deps.catalog),
+      serversOnOf: async (workspaceId, agentId) =>
+        ((await workspaceMcp.list(workspaceId, agentId)) ?? []).filter(
+          (server) => server.on,
+        ),
     }),
   };
 }
