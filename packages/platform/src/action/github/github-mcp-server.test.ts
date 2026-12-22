@@ -2413,7 +2413,9 @@ describe("a call the engine asks a person for", () => {
     h.control.approval = {
       kind: "kept",
       ownerScope: "owner-a",
-      allows: [{ requestId: "req-kept", subject: testCaller("owner-a").subject }],
+      allows: [
+        { requestId: "req-kept", subject: testCaller("owner-a").subject },
+      ],
     };
     expect(payload(await h.call("submit_review", review)).body.ok).toBe(true);
     h.control.approverMayApprove = false;
