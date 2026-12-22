@@ -1,9 +1,11 @@
 import { describe, expect, test } from "bun:test";
 import {
   type ListMembersQuery,
+  listDepartedRequesterSessionsResponseSchema,
   listMembersResponseSchema,
   listTakeoversResponseSchema,
   REQUEST_BODY_MAX_BYTES,
+  scopesForRole,
   setAccessResponseSchema,
   takeOverSessionResponseSchema,
   updateMemberResponseSchema,
@@ -11,6 +13,7 @@ import {
 import {
   type AuthorizationPolicy,
   type Caller,
+  callerFor,
   createAuthorizationPolicy,
   createInviteService,
   createMemberService,
@@ -30,6 +33,19 @@ import { registerMemberRoutes } from "./members.ts";
 const createApiApp = recordRouteErrors("routes/access-control/members.test.ts");
 
 const SESSION = "0b3f1c2d-3e4f-4a5b-8c6d-7e8f9a0b1c2d";
+const WORKSPACE = crypto.randomUUID();
+// A signed-in member, as the policy reads one.
+const MEMBER_CALLER = callerFor(
+  {
+    kind: "user",
+    id: crypto.randomUUID(),
+    workspace_id: WORKSPACE,
+    role: "member",
+    scopes: [...scopesForRole("member")],
+  },
+  { kind: "web" },
+  crypto.randomUUID(),
+);
 const DEPARTED = "019a0000-0000-7000-8000-0000000000c1";
 const AGENT = "5e7f9a1b-2c3d-4e5f-8a6b-7c8d9e0f1a2b";
 const OWNER_USER = "019a0000-0000-7000-8000-0000000000a1";
@@ -67,6 +83,17 @@ function store(overrides: Partial<MemberStore> = {}): MemberStore {
       total: 1,
     }),
     takeOver: async () => ({ outcome: "taken_over", receiptId: RECEIPT }),
+    listDepartedRequesterSessions: async () => ({
+      items: [
+        {
+          sessionId: SESSION,
+          createdAt: new Date("2026-10-11T00:00:00.000Z"),
+          departedUserId: DEPARTED,
+          departedDisplayName: "Member",
+        },
+      ],
+      total: 1,
+    }),
     ...overrides,
   };
 }
@@ -106,6 +133,7 @@ const MEMBER_ROW: MemberRowRecord = {
   ...MEMBER,
   membershipDisabled: false,
   accountDisabled: false,
+  primaryOwner: false,
   administeredAgents: [
     { id: "00000000-0000-4000-8000-0000000000a1", name: "Ops", via: "team" },
   ],
@@ -161,6 +189,8 @@ function app(
     options.person === false
       ? service
       : {
+          listDepartedRequesterSessions: (caller, agentId) =>
+            service.listDepartedRequesterSessions(asPerson(caller), agentId),
           listTakeovers: (caller, query) =>
             service.listTakeovers(asPerson(caller), query),
           takeOverSession: (caller, id, justification) =>
@@ -246,6 +276,67 @@ describe("GET /v1/takeovers", () => {
       { headers: owner },
     );
     expect(response.status).toBe(503);
+  });
+});
+
+describe("GET /v1/agents/{id}/departed-requester-sessions", () => {
+  const path = `/v1/agents/${AGENT}/departed-requester-sessions`;
+
+  // A member of the workspace who administers `administers`, if anything.
+  async function asMember(administers: string | null) {
+    const service = createMemberService({
+      authorization: createAuthorizationPolicy({
+        agents: {
+          agentOf: async (_workspace, resource) => resource.id,
+          isAdmin: async (_workspace, agentId) => agentId === administers,
+        },
+      }),
+      store: store(),
+      sessions: { privateChannels: async () => [] },
+    });
+    return createApiApp({
+      registerRoutes: (router) =>
+        registerMemberRoutes(
+          router,
+          {
+            ...service,
+            listDepartedRequesterSessions: (_, agentId) =>
+              service.listDepartedRequesterSessions(MEMBER_CALLER, agentId),
+          },
+          createInviteService({ authorization: allowing, store: roleStore() }),
+        ),
+    }).request(path, { headers: owner });
+  }
+
+  test("answers the agent's admin", async () => {
+    const response = await asMember(AGENT);
+    expect(response.status).toBe(200);
+    expect(
+      listDepartedRequesterSessionsResponseSchema.parse(await response.json()),
+    ).toEqual({
+      items: [
+        {
+          session_id: SESSION,
+          created_at: "2026-10-11T00:00:00.000Z",
+          departed_user: { id: DEPARTED, display_name: "Member" },
+        },
+      ],
+      total: 1,
+    });
+  });
+
+  test("refuses another agent's admin and a member", async () => {
+    for (const administers of [crypto.randomUUID(), null]) {
+      const response = await asMember(administers);
+      expect(response.status).toBe(403);
+    }
+  });
+
+  test("answers 404 for an id that is no agent", async () => {
+    const response = await app(
+      store({ listDepartedRequesterSessions: async () => null }),
+    ).request(path, { headers: owner });
+    expect(response.status).toBe(404);
   });
 });
 
@@ -417,6 +508,7 @@ describe("GET /v1/members", () => {
             },
           ],
           last_active_at: "2026-10-20T09:00:00.000Z",
+          primary_owner: false,
         },
       ],
       next_cursor: null,
@@ -811,7 +903,8 @@ describe.each([
             revokedWebSessions: 0,
             revokedPersonalKeys: 0,
             revokedLinkedAccounts: 0,
-            sessionsAwaitingTakeover: 0,
+            sessionsFrozen: 0,
+            turnsStopped: 0,
             agentsLeftWithoutAdmin: [agent],
           },
         }),

@@ -438,6 +438,7 @@ function harness(state: Partial<GitHubMcpSessionState> = {}) {
           github: github(),
           enabled: true,
           actor: creator,
+          readsOnly: false,
           ...state,
         };
       },
@@ -1416,6 +1417,7 @@ describe("tools/call", () => {
           github: github(),
           enabled: true,
           actor: creator,
+          readsOnly: false,
         }),
         runningTurn: async () => 7,
         recordToolCall: async () => ({
@@ -1504,6 +1506,7 @@ describe("tools/call", () => {
           github: github(),
           enabled: true,
           actor: creator,
+          readsOnly: false,
         }),
         runningTurn: async () => 7,
         recordToolCall: async () => ({
@@ -2220,6 +2223,47 @@ describe("a session a routine opened", () => {
       details: { reason_code: "actions_off" },
     });
     expect(h.dispatches).toEqual([]);
+  });
+
+  test("a look-around run's turn is refused every tool that writes, a push included, and calls each that does not", async () => {
+    const h = harness({
+      actor: routineActor,
+      github: github({
+        actions: true,
+        workflows: true,
+        checks: true,
+        issues: true,
+        review: true,
+      }),
+      readsOnly: true,
+    });
+    h.control.runStatus = "completed";
+    // The tools that write to GitHub neither in the call nor later.
+    const reads = new Set<string>([
+      "get_push_request",
+      "get_pull_request",
+      "get_workflow_run",
+      "get_ci_status",
+      "list_repositories",
+      "attach_repository",
+    ]);
+    for (const tool of GITHUB_MCP_FIXED_TOOLS) {
+      const refusal = payload(await h.call(tool, {})).body.refusal as
+        | { code?: string; details?: { reason_code?: string } }
+        | undefined;
+      const readsOnlyRefusal =
+        refusal?.code === "forbidden" &&
+        refusal.details?.reason_code === "look_around_reads_only";
+      expect([tool, readsOnlyRefusal]).toEqual([tool, !reads.has(tool)]);
+    }
+    expect(h.pushes).toEqual([]);
+    expect(h.control.intents).toHaveLength(0);
+    expect(h.opened).toEqual([]);
+    expect(h.states).toEqual([]);
+    expect(h.dispatches).toEqual([]);
+    expect(
+      payload(await h.call("get_workflow_run", { run_id: 7 })).body,
+    ).toMatchObject({ ok: true, result: { id: 7, final: true } });
   });
 });
 

@@ -24,6 +24,7 @@ import {
   reconcileExpiredLeases,
   reconcileOverdueInterrupts,
   reconcileProviderExchanges,
+  releaseSharedTakeoverMarks,
   remindParkedGroups,
   settleEndedAttemptExchanges,
   settleExpiredJudgmentExchanges,
@@ -64,6 +65,7 @@ import {
   runSessionForkCopy,
   sessionForkCopyOver,
 } from "./session-fork-copy.ts";
+import { runSharedTakeoverRelease } from "./shared-takeover-release.ts";
 import { runTaskProposalExpiry } from "./task-proposal-expiry.ts";
 
 // Measured on 18M events (packages/db/bench/tool-calls.ts, deleted in
@@ -169,6 +171,11 @@ export async function reconcilerPass(
         store: createPostgresTaskProposalStore(db),
         messages: createPostgresTaskProposalMessages(db),
       }),
+  });
+  await runSharedTakeoverRelease({
+    logger,
+    dryRun,
+    release: () => releaseSharedTakeoverMarks(db),
   });
   // Last: it may spend its whole budget on one large object.
   await runSessionForkCopy({
