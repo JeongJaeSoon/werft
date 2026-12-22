@@ -51,6 +51,7 @@ const SETTINGS: AgentGitHub = {
   features: { ...GITHUB_FEATURES_NONE },
   actions_allow: [],
 };
+const DOCS_ONLY: AgentGitHub = { ...SETTINGS, repositories: ["docs"] };
 
 const row = (
   overrides: Partial<AgentGitHubSettingsRow> = {},
@@ -416,7 +417,7 @@ describe("why Slack's start check refuses: who can mend it", () => {
     {
       name: "a repository the release's own settings leave out",
       repositoryId: "app",
-      pin: { ...SETTINGS, repositories: ["docs"] },
+      pin: DOCS_ONLY,
       agent: null,
       ceiling: ceilingOf("app", "docs"),
       app: true,
