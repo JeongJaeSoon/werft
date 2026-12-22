@@ -8,7 +8,7 @@ import {
 } from "@werft-ai/contracts";
 import type { ExecutionRef, WorkerFence } from "@werft-ai/platform";
 import { and, eq, isNotNull, isNull, max, sql } from "drizzle-orm";
-import { DB_NOW } from "../db-clock.ts";
+import { DB_NOW, dbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import {
   attempts,
@@ -31,6 +31,7 @@ import {
 import { carriedTurnQueue } from "./queue-keys.ts";
 import { recordEvent } from "./session-events.ts";
 import type { SessionThreadNotices } from "./thread-notices.ts";
+import { turnStopAccepted } from "./turn-interrupts.ts";
 
 export const TURN_YIELDED = "turn_yielded";
 export const TURN_YIELD_RESUMED = "turn_yield_resumed";
@@ -325,7 +326,7 @@ export function carriedOnUnsaved(reason: string | null): boolean {
  * any turn's end gives one back. The launch row is another lock order's and
  * is not written. Under the session lock of the finalize that ended the turn.
  */
-export async function carryStoppedTurnOn(
+async function carryStoppedTurnOn(
   tx: Database,
   input: {
     fence: WorkerFence;
@@ -422,13 +423,60 @@ export async function carryStoppedTurnOn(
 }
 
 /**
+ * What becomes of a turn its finalize ended interrupted. One stopped at a
+ * boundary is carried on by itself, unless a person also stopped it (their
+ * stop stands) or drains keep cutting it before anything finishes: then it is
+ * held for a person. Null for any other end. Under the session lock of the
+ * finalize.
+ */
+export async function endTurnAtBoundary(
+  tx: Database,
+  input: {
+    fence: WorkerFence;
+    session: SessionRow;
+    turn: { id: number; sequence: number };
+    reason: string | null;
+    checkpointed: boolean;
+    sources: ContinuationSources;
+    notices: Pick<SessionThreadNotices, "enqueueDrainHeldNotice">;
+  },
+): Promise<"carried" | "held" | null> {
+  const { fence, turn } = input;
+  if (!endedAtBoundary(input.reason)) return null;
+  if (await turnStopAccepted(tx, turn.id)) return null;
+  const at = await dbNow(tx);
+  if (
+    input.reason === TURN_WORKER_DRAINED_REASON &&
+    (await drainStalled(tx, fence.sessionId, turn.id))
+  ) {
+    await holdDrainedTurn(tx, {
+      fence,
+      turnRowId: turn.id,
+      turnSequence: turn.sequence,
+      notices: input.notices,
+      at,
+    });
+    return "held";
+  }
+  await carryStoppedTurnOn(tx, {
+    fence,
+    session: input.session,
+    turnRowId: turn.id,
+    checkpointed: input.checkpointed,
+    sources: input.sources,
+    at,
+  });
+  return "carried";
+}
+
+/**
  * Whether the turn a drain just cut is the third continuation in a row in
  * which no tool finished: carried on again it would likely go the same way,
  * so its session waits for a person. Read from the turns and their events,
  * so it holds whichever server asks. A call the cut refused is stored as
  * `not_run`; one that ran and failed is progress.
  */
-export async function drainStalled(
+async function drainStalled(
   tx: Database,
   sessionId: string,
   turnRowId: number,
@@ -479,7 +527,7 @@ export async function drainStalled(
  * Ends a turn `drainStalled` judged: nothing is queued, its worker goes, and
  * the stream and the session's thread say why.
  */
-export async function holdDrainedTurn(
+async function holdDrainedTurn(
   tx: Database,
   input: {
     fence: WorkerFence;

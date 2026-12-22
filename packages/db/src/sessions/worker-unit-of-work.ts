@@ -164,13 +164,7 @@ import {
   contiguousThrough,
   turnWroteEvents,
 } from "./attempt-stream.ts";
-import {
-  carriedOnUnsaved,
-  carryStoppedTurnOn,
-  drainStalled,
-  endedAtBoundary,
-  holdDrainedTurn,
-} from "./boundary-stop.ts";
+import { carriedOnUnsaved, endTurnAtBoundary } from "./boundary-stop.ts";
 import { budgetEnded } from "./budget-ended.ts";
 import {
   checkpointChangeColumns,
@@ -288,7 +282,6 @@ import { type HandoffSources, prepareTurnHandoff } from "./turn-handoff.ts";
 import {
   settleTurnInterrupts,
   turnInterruptPending,
-  turnStopAccepted,
 } from "./turn-interrupts.ts";
 import { builtinToolsOf } from "./web-search.ts";
 import {
@@ -2978,43 +2971,22 @@ export function createPostgresWorkerUnitOfWork(
                 now,
               })
             : [];
-        // A turn stopped at a boundary goes on in a turn queued here.
-        // Not one a person also stopped: their stop stands.
-        const atBoundary =
-          terminal !== undefined &&
-          input.terminal.status === "interrupted" &&
-          endedAtBoundary(ended.reason) &&
-          !(await turnStopAccepted(tx, turn.id));
-        // Drains that keep cutting it before anything finishes leave it for
-        // a person instead.
-        const held =
-          atBoundary &&
-          ended.reason === TURN_WORKER_DRAINED_REASON &&
-          (await drainStalled(tx, fence.sessionId, turn.id));
-        const carriedOn = atBoundary && !held;
-        if (held) {
-          await holdDrainedTurn(tx, {
-            fence,
-            turnRowId: turn.id,
-            turnSequence: turn.sequence,
-            notices,
-            at: await dbNow(tx),
-          });
-        }
-        if (carriedOn) {
-          await carryStoppedTurnOn(tx, {
-            fence,
-            session: fenced.session,
-            turnRowId: turn.id,
-            checkpointed: checkpointRevision !== null,
-            sources,
-            at: await dbNow(tx),
-          });
-        }
+        const boundary =
+          terminal !== undefined && input.terminal.status === "interrupted"
+            ? await endTurnAtBoundary(tx, {
+                fence,
+                session: fenced.session,
+                turn,
+                reason: ended.reason,
+                checkpointed: checkpointRevision !== null,
+                sources,
+                notices,
+              })
+            : null;
         // A park waits for a person, a boundary stop for a slot or for none:
         // none is a failure; the turn that carries on is a turn of its own.
         const receiptStatus =
-          parked.length > 0 || atBoundary
+          parked.length > 0 || boundary !== null
             ? "succeeded"
             : RECEIPT_STATUS_BY_TERMINAL[input.terminal.status];
         const succeeded = receiptStatus === "succeeded";
@@ -3055,9 +3027,9 @@ export function createPostgresWorkerUnitOfWork(
           now,
         });
         const settled =
-          parked.length > 0 || held
+          parked.length > 0 || boundary === "held"
             ? "idle"
-            : carriedOn
+            : boundary === "carried"
               ? "queued"
               : SESSION_STATUS_BY_TERMINAL[input.terminal.status];
         expectFenced(
