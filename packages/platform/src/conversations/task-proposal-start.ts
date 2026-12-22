@@ -180,9 +180,9 @@ export async function startTaskProposal(
     >;
     /**
      * A look-around proposal's target read again now, against its state when
-     * proposed; without it none is read.
+     * proposed.
      */
-    lookAroundTarget?(
+    lookAroundTarget(
       proposal: StartableTaskProposal,
     ): Promise<LookAroundTargetVerdict>;
     links: Pick<SessionLinkStore, "find">;
@@ -358,35 +358,24 @@ export async function startTaskProposal(
   const listed = lookAround !== null && thread.threadTs !== lookAround.cardTs;
   // Its issue or pull request read again: one gone, or closed since it was
   // proposed, is withdrawn; one that cannot be read now stays open.
-  if (
-    lookAround !== null &&
-    proposal.state === "open" &&
-    deps.lookAroundTarget !== undefined
-  ) {
+  if (lookAround !== null && proposal.state === "open") {
     const verdict = await deps.lookAroundTarget(proposal);
     if (verdict.kind === "unknown") {
       await deps.tellPresser(press, { message: "proposalTargetUnread" });
       return not("refused", "target_unread");
     }
-    if (verdict.kind === "withdraw") {
-      if (
-        await deps.store.withdrawForTarget({ ...key, reason: verdict.reason })
-      ) {
-        await deps.tellPresser(press, {
-          message:
-            verdict.reason === "target_gone"
-              ? "proposalTargetGone"
-              : "proposalTargetClosed",
-        });
-        return not("refused", verdict.reason);
-      }
-      // Started, or closed, in between: as it is now.
-      const now = await deps.store.startable(key);
-      if (now?.state === "started") return not("already_started", "started");
-      return not(
-        now?.state === "expired" ? "expired" : "unavailable",
-        "not_open",
-      );
+    // One no longer open is not withdrawn: the start below says how it stands.
+    if (
+      verdict.kind === "withdraw" &&
+      (await deps.store.withdrawForTarget({ ...key, reason: verdict.reason }))
+    ) {
+      await deps.tellPresser(press, {
+        message:
+          verdict.reason === "target_gone"
+            ? "proposalTargetGone"
+            : "proposalTargetClosed",
+      });
+      return not("refused", verdict.reason);
     }
   }
   if (proposal.state !== "started") {

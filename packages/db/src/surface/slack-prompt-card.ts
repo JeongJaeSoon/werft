@@ -97,9 +97,8 @@ export async function promptCardOf(
 
 /**
  * A task proposal's post, or a look-around proposal's card, as its redraw
- * reads it; null for any other row, or
- * a proposal that is gone. Its starter is named only by their Slack account
- * linked in the post's own team.
+ * reads it; null for any other row, or a proposal that is gone. Its starter is
+ * named only by their Slack account linked in the post's own team.
  */
 export async function proposalCardOf(
   db: Database,

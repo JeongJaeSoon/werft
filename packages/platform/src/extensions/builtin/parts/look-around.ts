@@ -5,9 +5,9 @@ import {
   type LookAroundItem,
   type LookAroundTargetKey,
   type LookAroundTargetState,
+  type LookAroundWithdrawnReason,
   TASK_INTERPRETATION_TEXT_MAX,
   type TaskProposalId,
-  type TaskProposalWithdrawnReason,
 } from "@werft-ai/contracts";
 import { z } from "zod";
 import type { ConversationTaskDraft } from "../../../conversations/index.ts";
@@ -55,9 +55,10 @@ export type LookAroundProposalOutcome =
  * and run are the call's grant's alone; nothing in the arguments names them.
  */
 export interface LookAroundProposalStore {
-  /** Whether the attempt is running a turn of a look-around routine's run. */
-  inLookAroundRun(call: WerftMcpCall): Promise<boolean>;
-  /** The run's routine and its places, from the grant; null as above. */
+  /**
+   * The routine and places of the look-around run whose turn the attempt is
+   * running, from the grant; null for any other turn.
+   */
   lookAroundRun(
     call: WerftMcpCall,
   ): Promise<(LookAroundTargetScope & { routineId: string }) | null>;
@@ -77,13 +78,7 @@ export interface LookAroundProposalStore {
   /** Withdraws it if it is still open and still the routine's; whether it did. */
   withdrawForTarget(
     routine: { workspaceId: string; routineId: string },
-    input: {
-      proposalId: TaskProposalId;
-      reason: Extract<
-        TaskProposalWithdrawnReason,
-        "target_gone" | "target_closed"
-      >;
-    },
+    input: { proposalId: TaskProposalId; reason: LookAroundWithdrawnReason },
   ): Promise<boolean>;
 }
 
@@ -213,17 +208,8 @@ export function lookAroundPart(deps: {
             const proposalId = randomUUID() as TaskProposalId;
             const item = itemOf(args.item);
             const run = await deps.store.lookAroundRun(call);
-            let targetState: LookAroundTargetState | null = null;
-            if (
-              run !== null &&
-              run.sources.some((s) => s.id === args.source_id)
-            ) {
-              const now = await deps.readTarget(
-                run,
-                lookAroundTargetKey(args.source_id, item),
-              );
-              if (now === "open" || now === "closed") targetState = now;
-            }
+            const target = lookAroundTargetKey(args.source_id, item);
+            const now = run && (await deps.readTarget(run, target));
             const outcome = await deps.store.propose(call, {
               proposalId,
               sourceId: args.source_id,
@@ -235,7 +221,7 @@ export function lookAroundPart(deps: {
                 repository: args.repository ?? null,
               },
               importance: args.importance,
-              targetState,
+              targetState: now === "open" || now === "closed" ? now : null,
             });
             if (run !== null) {
               await withdrawStale(run, proposalId).catch((error: unknown) =>
@@ -268,7 +254,8 @@ export function lookAroundPart(deps: {
           },
         }),
         writes: true,
-        availableTo: (call) => deps.store.inLookAroundRun(call),
+        availableTo: async (call) =>
+          (await deps.store.lookAroundRun(call)) !== null,
       },
     ],
   };

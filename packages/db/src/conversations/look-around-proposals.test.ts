@@ -182,7 +182,6 @@ describe("a look-around run's turn", () => {
     const attemptId = crypto.randomUUID();
     await turn("running", attemptId, { kind: "routine", id: routineId });
     const call = callOf(attemptId);
-    expect(await store().inLookAroundRun(call)).toBe(true);
 
     const opened = await store().propose(call, proposal());
     expect(opened.outcome).toBe("opened");
@@ -266,7 +265,7 @@ describe("a look-around run's turn", () => {
 describe("any other turn", () => {
   const refusedAndNothingWritten = async (attemptId: string) => {
     const call = callOf(attemptId);
-    expect(await store().inLookAroundRun(call)).toBe(false);
+    expect(await store().lookAroundRun(call)).toBeNull();
     expect(await store().propose(call, proposal())).toEqual({
       outcome: "refused",
       reason: "not_look_around",
@@ -451,11 +450,11 @@ describe("a look-around proposal's target, read again", () => {
     (await rows()).find((row) => row.id === id)?.state;
 
   test("a proposal keeps its target's state as read when proposed, and the run names its routine and places", async () => {
-    const { routineId } = await routineRun();
+    const { routineId, runId } = await routineRun();
     const attemptId = crypto.randomUUID();
     await turn("running", attemptId, { kind: "routine", id: routineId });
     const call = callOf(attemptId);
-    expect(await store().lookAroundRun(call)).toEqual({
+    expect(await store().lookAroundRun(call)).toMatchObject({
       workspaceId: world.workspaceId,
       agentId: world.agentId,
       routineId,
@@ -483,7 +482,6 @@ describe("a look-around proposal's target, read again", () => {
         })
         .execute(),
     ).rejects.toThrow();
-    const { runId } = await otherRun();
     await expect(
       insert(runId, 9, { targetState: "merged" as never }),
     ).rejects.toThrow();

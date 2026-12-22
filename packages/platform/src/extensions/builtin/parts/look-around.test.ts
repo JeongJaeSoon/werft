@@ -46,11 +46,10 @@ function partWith(
   const [tool] =
     lookAroundPart({
       store: {
-        inLookAroundRun: async (call) => {
+        lookAroundRun: async (call) => {
           checked.push(call);
-          return inRun;
+          return inRun ? RUN : null;
         },
-        lookAroundRun: async () => (inRun ? RUN : null),
         propose: async (call, input) => {
           asked.push({ call, input });
           return outcome;
@@ -195,14 +194,10 @@ describe("propose_task: the target as the server reads it", () => {
     }
   });
 
-  test("a place the run does not have, or no run, reads nothing and looks at no other proposal", async () => {
-    const elsewhere = partWith(opened);
-    await elsewhere.tool.call({ ...ARGS, source_id: "src-other" }, CALL);
-    expect(elsewhere.read).toEqual([]);
-    expect(elsewhere.asked[0]?.input.targetState).toBeNull();
-    const none = partWith(opened, false);
-    await none.tool.call(ARGS, CALL);
-    expect([none.read, none.dueAsked]).toEqual([[], []]);
+  test("with no run, it reads nothing and looks at no other proposal", async () => {
+    const { tool, read, dueAsked } = partWith(opened, false);
+    await tool.call(ARGS, CALL);
+    expect([read, dueAsked]).toEqual([[], []]);
   });
 
   const due = (n: number, proposedState: "open" | "closed" | null) => ({

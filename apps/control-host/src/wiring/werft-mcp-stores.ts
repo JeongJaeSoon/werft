@@ -14,7 +14,7 @@ import type { WerftMcpPartDeps } from "../api/routes/extensions/builtin/werft-mc
 import type { createInstallationConfigSource } from "./installation-config.ts";
 
 /** How long one read of a look-around target may take before it is unknown. */
-export const LOOK_AROUND_TARGET_READ_MS = 5_000;
+const LOOK_AROUND_TARGET_READ_MS = 5_000;
 
 /** A look-around target read again with the agent's own read-only token. */
 export function wireLookAroundTargetReader(

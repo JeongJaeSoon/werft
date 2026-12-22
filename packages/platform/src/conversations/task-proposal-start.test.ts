@@ -16,11 +16,11 @@ import {
 } from "@werft-ai/contracts";
 import { SessionServiceError } from "../access-control/index.ts";
 import type { DecisionEntry } from "../access-control/ports/decision-log.ts";
+import type { LookAroundTargetVerdict } from "../routines/index.ts";
 import type {
   SessionLinkRecord,
   SessionLinkReservation,
 } from "../surface/ports/session-link-store.ts";
-import type { LookAroundTargetVerdict } from "../routines/index.ts";
 import type { StartableTaskProposal } from "./ports/task-proposal-store.ts";
 import { SOURCE_SET_LIMIT } from "./source-sets.ts";
 import {
@@ -85,8 +85,8 @@ let infos: { message: string; fields: Record<string, unknown> | undefined }[];
 /** The look-around proposals a post was put up for, and Slack's answer. */
 let putUp: string[];
 let postTaken: string | null;
-/** A look-around target read again at the press; undefined reads none. */
-let targetNow: LookAroundTargetVerdict | undefined;
+/** What a look-around target read again at the press says. */
+let targetNow: LookAroundTargetVerdict;
 let targetReads: number;
 let withdrawals: string[];
 /** Who wins when the press withdraws: a start in between takes it. */
@@ -205,15 +205,11 @@ const run = (input = press(), words?: ProposalStarterWords) =>
           return true;
         },
       },
-      ...(targetNow === undefined
-        ? {}
-        : {
-            lookAroundTarget: async (of: StartableTaskProposal) => {
-              expect(of.proposalId).toBe(proposal.proposalId);
-              targetReads += 1;
-              return targetNow as LookAroundTargetVerdict;
-            },
-          }),
+      lookAroundTarget: async (of) => {
+        expect(of.proposalId).toBe(proposal.proposalId);
+        targetReads += 1;
+        return targetNow;
+      },
       links: {
         find: async (_installation, ref) =>
           held?.surfaceRef === ref ? held : null,
@@ -349,7 +345,7 @@ beforeEach(() => {
   infos = [];
   putUp = [];
   postTaken = POST;
-  targetNow = undefined;
+  targetNow = { kind: "keep" };
   targetReads = 0;
   withdrawals = [];
   startedInBetween = false;
@@ -1079,9 +1075,10 @@ describe("a press of a look-around proposal's card", () => {
     createdBy: PRESSER,
   });
 
-  test("alone, it opens the task in the card's thread, judged on task.spawn in the channel's conversation, and closes the card", async () => {
+  test("alone, its target as it was, it opens the task in the card's thread, judged on task.spawn in the channel's conversation, and closes the card", async () => {
     card("alone");
     expect(await run(press({ threadTs: CARD }))).toBe("started");
+    expect(targetReads).toBe(1);
     expect(authorized.map((r) => [r.action, r.resource.id])).toEqual([
       ["task.spawn", proposal.conversationId],
     ]);
@@ -1180,14 +1177,6 @@ describe("a press of a look-around proposal's card", () => {
     expect(proposal.state).toBe("open");
     expect(told).toEqual([{ message: "proposalTargetUnread" }]);
     expect([withdrawals, starts, reserved]).toEqual([[], [], []]);
-  });
-
-  test("its target as it was: it starts", async () => {
-    card("alone");
-    targetNow = { kind: "keep" };
-    expect(await run(press({ threadTs: CARD }))).toBe("started");
-    expect(targetReads).toBe(1);
-    expect(withdrawals).toEqual([]);
   });
 
   test("a start that wins against the withdrawal stands: the press says it started", async () => {

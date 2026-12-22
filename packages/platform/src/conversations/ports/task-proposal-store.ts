@@ -2,12 +2,12 @@ import type {
   ConversationId,
   ConversationTopicId,
   ConversationTurnId,
+  LookAroundWithdrawnReason,
   ReadConversationTurnResponse,
   SessionId,
   TaskProposalId,
   TaskProposalStartResult,
   TaskProposalState,
-  TaskProposalWithdrawnReason,
   UserId,
 } from "@werft-ai/contracts";
 import type { RepositoryReadLocation } from "@werft-ai/contracts/repository-reads";
@@ -76,10 +76,7 @@ export interface TaskProposalStore {
   withdrawForTarget(input: {
     proposalId: TaskProposalId;
     agentId: string;
-    reason: Extract<
-      TaskProposalWithdrawnReason,
-      "target_gone" | "target_closed"
-    >;
+    reason: LookAroundWithdrawnReason;
   }): Promise<boolean>;
   /**
    * What a press on the proposal's [Start] reads of it, its thread and its

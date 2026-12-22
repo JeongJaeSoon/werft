@@ -4,10 +4,10 @@ import type {
   LookAroundSource,
   LookAroundTargetKey,
   LookAroundTargetState,
+  LookAroundWithdrawnReason,
   SurfaceChannelKind,
   TaskProposalId,
   TaskProposalState,
-  TaskProposalWithdrawnReason,
 } from "@werft-ai/contracts";
 import {
   type ConversationTaskDraft,
@@ -15,6 +15,7 @@ import {
   lookAroundProposalSkip,
   lookAroundTargetKey,
   type StartableTaskProposal,
+  type TaskProposalStore,
   type WerftMcpCall,
 } from "@werft-ai/platform";
 import { and, eq, type SQL, sql } from "drizzle-orm";
@@ -99,18 +100,10 @@ async function lookAroundRunOf(db: Database, call: WerftMcpCall) {
   };
 }
 
-type TargetReason = Extract<
-  TaskProposalWithdrawnReason,
-  "target_gone" | "target_closed"
->;
-
-/**
- * Withdraws the open look-around proposal for its target, judged on every
- * condition given; whether it did.
- */
+/** Withdraws the open look-around proposal, if `where` holds of it too. */
 async function withdrawForTargetWhere(
   db: Database,
-  input: { proposalId: TaskProposalId; reason: TargetReason },
+  input: { proposalId: TaskProposalId; reason: LookAroundWithdrawnReason },
   where: SQL,
 ): Promise<boolean> {
   const rows = rowsOf<{ id: string }>(
@@ -128,7 +121,7 @@ async function withdrawForTargetWhere(
 /** Withdraws the agent's open look-around proposal for its target. */
 export function withdrawLookAroundForTarget(
   db: Database,
-  input: { proposalId: TaskProposalId; agentId: string; reason: TargetReason },
+  input: Parameters<TaskProposalStore["withdrawForTarget"]>[0],
 ): Promise<boolean> {
   return withdrawForTargetWhere(
     db,
@@ -213,14 +206,7 @@ export function createPostgresLookAroundProposals(
   options: { openForMs: () => Promise<number> },
 ): LookAroundProposalStore {
   return {
-    inLookAroundRun: async (call) => (await lookAroundRunOf(db, call)) !== null,
-
-    lookAroundRun: async (call) => {
-      const run = await lookAroundRunOf(db, call);
-      if (run === null) return null;
-      const { workspaceId, agentId, routineId, sources } = run;
-      return { workspaceId, agentId, routineId, sources };
-    },
+    lookAroundRun: (call) => lookAroundRunOf(db, call),
 
     targetsDue: async (routine, input) =>
       rowsOf<{

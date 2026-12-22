@@ -49,6 +49,11 @@ export const TASK_PROPOSAL_WITHDRAWN_REASON_VALUES = [
 ] as const;
 export type TaskProposalWithdrawnReason =
   (typeof TASK_PROPOSAL_WITHDRAWN_REASON_VALUES)[number];
+/** What a look-around proposal's target alone withdraws it for. */
+export type LookAroundWithdrawnReason = Extract<
+  TaskProposalWithdrawnReason,
+  "target_gone" | "target_closed"
+>;
 
 /** A look-around proposal's issue or pull request as read when proposed. */
 export const LOOK_AROUND_TARGET_STATE_VALUES = ["open", "closed"] as const;

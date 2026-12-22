@@ -208,18 +208,16 @@ export type RoutinePauser = {
 };
 
 // What the presser of a paused routine's [Turn back on] alone is told.
-export const ROUTINE_RESUME_NOTICES: Record<
-  RoutineResumeResult,
-  SlackNoticeMessage
-> = {
-  resumed: "routineResumed",
-  already_on: "routineAlreadyOn",
-  deleted: "routineDeleted",
-  unlinked: "routineResumeUnlinked",
-  inactive: "routineResumeInactive",
-  refused: "routineResumeNoRight",
-  unavailable: "routineResumeUnavailable",
-};
+const ROUTINE_RESUME_NOTICES: Record<RoutineResumeResult, SlackNoticeMessage> =
+  {
+    resumed: "routineResumed",
+    already_on: "routineAlreadyOn",
+    deleted: "routineDeleted",
+    unlinked: "routineResumeUnlinked",
+    inactive: "routineResumeInactive",
+    refused: "routineResumeNoRight",
+    unavailable: "routineResumeUnavailable",
+  };
 
 // What the presser of a routine's [Pause] alone is told.
 export const ROUTINE_PAUSE_NOTICES: Record<

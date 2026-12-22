@@ -47,9 +47,9 @@ export function lookAroundCardText(
  * Posts what look-around runs that are over proposed, at the top of each
  * routine's channel: a run's one proposal as its card there; more than one
  * under one post listing them, the most important first, each card in its
- * thread once the post is in Slack, in that order. A proposal open past its time, of a run still open, or of an agent
- * with no Slack app in the install is not posted. Every row is keyed, so
- * asking again writes nothing twice.
+ * thread once the post is in Slack, in that order. A proposal open past its
+ * time, of a run still open, or of an agent with no Slack app in the install
+ * is not posted. Every row is keyed, so asking again writes nothing twice.
  */
 export function createPostgresLookAroundPosts(
   db: Database,

@@ -690,8 +690,7 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     routineResumeNoRight: "この定期実行を再開する権限がありません",
     routineResumeUnlinked:
       "Slackアカウントを連携した人だけが再開できます。WebコンソールでSlackアカウントを連携してください",
-    routineResumeInactive:
-      "アカウントまたはその連携が無効なため再開できません",
+    routineResumeInactive: "アカウントまたはその連携が無効なため再開できません",
     routineResumeUnavailable:
       "今は定期実行を再開できませんでした。しばらくしてからもう一度押してください",
     routineRunEnded: "この回は終了しました",

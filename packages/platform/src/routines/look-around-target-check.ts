@@ -2,7 +2,7 @@ import type {
   LookAroundSource,
   LookAroundTargetKey,
   LookAroundTargetState,
-  TaskProposalWithdrawnReason,
+  LookAroundWithdrawnReason,
 } from "@werft-ai/contracts";
 import type { GitHubConversationReadGate } from "../github/ports/github-gate.ts";
 
@@ -34,28 +34,6 @@ export type LookAroundTargetReader = (
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-/** What a target key names: `lookAroundTargetKey`'s parts again. */
-function partsOf(
-  target: LookAroundTargetKey,
-): [string, string, string | number] | null {
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(target);
-  } catch {
-    return null;
-  }
-  if (
-    !Array.isArray(parsed) ||
-    parsed.length !== 3 ||
-    typeof parsed[0] !== "string" ||
-    typeof parsed[1] !== "string" ||
-    (typeof parsed[2] !== "string" && typeof parsed[2] !== "number")
-  ) {
-    return null;
-  }
-  return [parsed[0], parsed[1], parsed[2]];
-}
-
 /**
  * Reads a target with the agent's own read-only GitHub token, as its turns
  * read; a past task from Werft's records, in the agent's workspace. Never
@@ -75,19 +53,22 @@ export function lookAroundTargetReader(deps: {
     scope: LookAroundTargetScope,
     target: LookAroundTargetKey,
   ): Promise<LookAroundTargetReading> => {
-    const parts = partsOf(target);
-    if (parts === null) return "unchecked";
-    const [sourceId, kind, value] = parts;
+    // As `lookAroundTargetKey` wrote it: only an issue or pull request's
+    // value is a number.
+    const [sourceId, kind, value]: [string, string, string | number] =
+      JSON.parse(target);
     const source = scope.sources.find((s) => s.id === sourceId);
     if (source === undefined) return "unchecked";
-    if (kind === "task" && typeof value === "string") {
-      if (!UUID.test(value)) return "gone";
-      return (await deps.taskSeen(scope.workspaceId, scope.agentId, value))
+    if (kind === "task") {
+      const taskId = String(value);
+      return UUID.test(taskId) &&
+        (await deps.taskSeen(scope.workspaceId, scope.agentId, taskId))
         ? "open"
         : "gone";
     }
-    if (kind !== "number" || typeof value !== "number") return "unchecked";
-    if (!("repositoryId" in source)) return "unchecked";
+    if (typeof value !== "number" || !("repositoryId" in source)) {
+      return "unchecked";
+    }
     const ask = {
       workspaceId: scope.workspaceId,
       agentId: scope.agentId,
@@ -132,13 +113,7 @@ export function lookAroundTargetReader(deps: {
 export type LookAroundTargetVerdict =
   | { kind: "keep" }
   | { kind: "unknown" }
-  | {
-      kind: "withdraw";
-      reason: Extract<
-        TaskProposalWithdrawnReason,
-        "target_gone" | "target_closed"
-      >;
-    };
+  | { kind: "withdraw"; reason: LookAroundWithdrawnReason };
 
 /**
  * What a target read now says of its open proposal, given its state when
