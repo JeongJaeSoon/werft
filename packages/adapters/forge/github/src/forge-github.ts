@@ -33,7 +33,6 @@ import {
   type GitHubPermissions,
   type GitHubSkillReader,
   type GitHubSkillRepository,
-  type GitHubTokenUse,
   type GitHubTreeEntry,
   type GitHubWorkflowRun,
   type GitTreeEntry,
@@ -43,15 +42,13 @@ import {
   repoKeyOf,
   type SessionCatalog,
 } from "@werft-ai/platform";
+import { createInstallationCredentials } from "./installation-credentials.ts";
 import { pullRequestOf } from "./pull-request-of.ts";
 import { githubRetryAt, rateLimitOf } from "./retry-at.ts";
 import { readSkillBlobs, SKILL_BLOB_READS, unexpected } from "./skill-blobs.ts";
 
-/**
- * A cached token is re-issued once it has less than this left, so a
- * request the proxy starts with it has time to finish.
- */
-export const REFRESH_BEFORE_EXPIRY_MS = 10 * 60_000;
+export { REFRESH_BEFORE_EXPIRY_MS } from "./installation-credentials.ts";
+
 /** GitHub's limit on a pull request or comment body, in characters. */
 const GITHUB_MAX_BODY_LENGTH = 65_536;
 export const RATE_LIMIT_RETRIES = 2;
@@ -219,97 +216,13 @@ export function createGitHubConnection(
     credentials,
     logger,
   );
-  type CachedToken = { ready: Promise<GitCredential>; issued?: GitCredential };
-  const tokens = new Map<number, Map<string, CachedToken>>();
-  const changes = new Map<number, { revision: number; blocked: boolean }>();
-  let revision = 0;
-  const repositoryInstallations = new Map<string, number>();
-
-  function installationChanged(installationId: number, blocked: boolean) {
-    changes.set(installationId, { revision: ++revision, blocked });
-    tokens.delete(installationId);
-  }
-
-  async function installationOf(repo: RepoRef): Promise<number | null> {
-    const checkedAt = revision;
-    const found = await findInstallation(repo);
-    if (found === null) return null;
-    const change = changes.get(found.id);
-    if (
-      change !== undefined &&
-      (change.blocked || change.revision > checkedAt)
-    ) {
-      throw new ForgeCredentialError("GitHub installation access changed");
-    }
-    if (found.suspended) {
-      throw new ForgeCredentialError("GitHub installation is suspended");
-    }
-    return found.id;
-  }
-
-  async function credentialFor(
-    repos: RepoBundle,
-    permissions: GitHubPermissions,
-    use: GitHubTokenUse,
-  ): Promise<{ credential: GitCredential; fresh: boolean }> {
-    const [repo] = repos;
-    const repositoryKey = repoKeyOf(repo);
-    const installation = await installationOf(repo)
-      .then((found) => {
-        if (found === null) {
-          throw new ForgeCredentialError(
-            `GitHub App is not installed on ${repo.owner}/${repo.name}`,
-          );
-        }
-        return found;
-      })
-      .catch((error: unknown) => {
-        const previous = repositoryInstallations.get(repositoryKey);
-        if (previous !== undefined) tokens.delete(previous);
-        throw failure(logger, "installation lookup", error);
-      });
-    const previous = repositoryInstallations.get(repositoryKey);
-    if (previous !== undefined && previous !== installation)
-      tokens.delete(previous);
-    repositoryInstallations.set(repositoryKey, installation);
-    const key = `${repos.map(repoKeyOf).sort()}|${Object.entries(permissions)
-      .sort(([a], [b]) => a.localeCompare(b))
-      .map(([name, level]) => `${name}:${level}`)
-      .join(",")}|${use}`;
-    const cache = tokens.get(installation) ?? new Map<string, CachedToken>();
-    tokens.set(installation, cache);
-
-    function assertCurrent() {
-      if (tokens.get(installation) !== cache) {
-        throw new ForgeCredentialError("GitHub installation access changed");
-      }
-    }
-
-    const held = cache.get(key);
-    if (
-      held !== undefined &&
-      (held.issued?.expiresAt === undefined ||
-        held.issued.expiresAt.getTime() - now().getTime() >
-          REFRESH_BEFORE_EXPIRY_MS)
-    ) {
-      const credential = await held.ready;
-      assertCurrent();
-      return { credential, fresh: false };
-    }
-
-    const pending: CachedToken = {
-      ready: issue(installation, repos, permissions),
-    };
-    cache.set(key, pending);
-    try {
-      pending.issued = await pending.ready;
-      assertCurrent();
-      return { credential: pending.issued, fresh: true };
-    } catch (error) {
-      if (cache.get(key) === pending) cache.delete(key);
-      throw error;
-    }
-  }
+  const { installationChanged, installationOf, credentialFor } =
+    createInstallationCredentials({
+      issue,
+      findInstallation,
+      now,
+      lookupFailure: (error) => failure(logger, "installation lookup", error),
+    });
 
   const queues = new Map<string, Promise<unknown>>();
   function oneAtATime<T>(key: string, run: () => Promise<T>): Promise<T> {
