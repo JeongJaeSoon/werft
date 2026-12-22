@@ -228,7 +228,11 @@ export type WorkerHostOptions = {
    * Sends the engine's own fetches of the session's repositories through
    * their route; true when routes were written.
    */
-  repositoryRoutes?: (workspace: WorkspaceDescriptor) => Promise<boolean>;
+  repositoryRoutes?: (
+    workspace: WorkspaceDescriptor,
+    token?: string,
+  ) => Promise<boolean>;
+  closeRepositoryRelay?: () => void;
   /** Points the engine's package managers at the claim's packages route. */
   packageManagers?: (
     token: string,

@@ -232,6 +232,7 @@ function harness(
     policy?: EffectiveGitHubPolicy;
     repositoryCeiling?: RepositoryCeiling | null;
     githubEnabled?: boolean;
+    pushStopped?: boolean;
     ceiling?: GitHubCeiling;
     author?: ReturnType<typeof fakeConnection> | null;
     reviewer?: ReturnType<typeof fakeConnection> | null;
@@ -303,6 +304,7 @@ function harness(
         : {
             ownerId: "owner-a",
             sessionId,
+            pushStopped: options.pushStopped === true,
             repositoryId: state.repositoryId,
             attachedRepositoryIds: state.attached,
             repository,
@@ -765,6 +767,11 @@ describe("refusals", () => {
     setup: Parameters<typeof harness>[0];
     work: Omit<GitHubWork, "sessionId">;
   }> = [
+    {
+      reason: "session_stopped",
+      setup: { pushStopped: true },
+      work: { purpose: "push" },
+    },
     {
       reason: "github_disabled",
       setup: { githubEnabled: false },

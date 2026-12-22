@@ -38,6 +38,7 @@ shared:
   - packages/system/
   - packages/testkit/
   - packages/ui/
+  - tests/support/
 # `always_with` groups name test files a change under any `when` prefix runs
 # whatever it reaches (select-observe.ts newList, integration-jobs.ts
 # selectDomains): reach follows imports, and a change to one store can break

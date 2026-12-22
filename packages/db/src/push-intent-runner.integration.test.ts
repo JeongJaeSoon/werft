@@ -22,7 +22,14 @@ import {
   createPostgresPushRequests,
 } from "./index.ts";
 import * as schema from "./schema.ts";
-import { pushIntents, pushRequests, sessions, turns } from "./schema.ts";
+import {
+  pushIntents,
+  pushRequests,
+  receipts,
+  sessions,
+  turns,
+} from "./schema.ts";
+import { backendPid, waitsOn } from "./testing/lock-wait.ts";
 import { testPolicyApproval } from "./testing/push-approval.ts";
 
 const integration = testDatabaseUrl() ? describe : describe.skip;
@@ -119,7 +126,7 @@ integration("push intent runner on PostgreSQL", () => {
     });
   }
 
-  async function pinnedIntent(
+  async function pushSession(
     over: { admissionState?: "paused" | "closed" | "active" } = {},
   ) {
     const sessionId = crypto.randomUUID();
@@ -134,6 +141,11 @@ integration("push intent runner on PostgreSQL", () => {
         ? {}
         : { admissionState: over.admissionState }),
     });
+    return sessionId;
+  }
+
+  async function pinnedIntent(over: Parameters<typeof pushSession>[0] = {}) {
+    const sessionId = await pushSession(over);
     const [turn] = await db
       .insert(turns)
       .values({
@@ -180,6 +192,78 @@ integration("push intent runner on PostgreSQL", () => {
   });
   const requestsOf = (sessionId: string) =>
     db.select().from(pushRequests).where(eq(pushRequests.sessionId, sessionId));
+
+  test.each([
+    [
+      "terminate",
+      { adminStop: { at: new Date().toISOString(), reason: "stop" } },
+    ],
+    ["emergency pause", { admissionState: "paused" as const }],
+    ["pending emergency pause", { admissionState: "pausing" as const }],
+    ["stopping", { admissionState: "stopping" as const }],
+    ["stopped", { admissionState: "stopped" as const }],
+    ["closed", { admissionState: "closed" as const }],
+    [
+      "execution revocation",
+      { executionRevokedAt: new Date(), executionRevokedReason: "stop" },
+    ],
+  ] as const)(
+    "push creation refuses %s after waiting on the session lock",
+    async (_, stop) => {
+      const sessionId = await pushSession();
+      const store = requests();
+      expect((await store.findSession(OWNER, sessionId))?.stopped).toBe(false);
+      const request = {
+        ownerId: OWNER,
+        sessionId,
+        actor: ACTOR,
+        requestId: null,
+        idempotencyKey: crypto.randomUUID(),
+        payloadHash: "h",
+        repositoryId: "sample-app",
+        repositoryBinding: "sha256:b",
+        checkpointRevision: 5,
+        gitCommit: LATEST_COMMIT,
+        policyApproval: testPolicyApproval,
+        policyFields: {},
+      };
+      let writing: ReturnType<typeof store.create> | undefined;
+      await db.transaction(async (tx) => {
+        await tx.update(sessions).set(stop).where(eq(sessions.id, sessionId));
+        let settled = false;
+        writing = store.create(request).finally(() => {
+          settled = true;
+        });
+        expect(await waitsOn(db, await backendPid(tx), () => settled)).toBe(
+          true,
+        );
+      });
+      const refused = await writing;
+      if (refused?.outcome !== "refused" || refused.receiptId === null) {
+        throw new Error("push created instead of recording the stop");
+      }
+      expect(refused.refusal).toBe("session_stopped");
+      const [receipt] = await db
+        .select()
+        .from(receipts)
+        .where(eq(receipts.id, refused.receiptId));
+      expect(receipt).toMatchObject({
+        status: "failed",
+        error: { code: "SESSION_STOPPED" },
+        result: { refusal: "session_stopped" },
+      });
+      expect(await requestsOf(sessionId)).toHaveLength(0);
+      if ("executionRevokedAt" in stop) {
+        await db
+          .update(sessions)
+          .set({ executionRevokedAt: null, executionRevokedReason: null })
+          .where(eq(sessions.id, sessionId));
+        expect((await store.findSession(OWNER, sessionId))?.stopped).toBe(
+          false,
+        );
+      }
+    },
+  );
 
   test("a pinned intent becomes an intent-origin request on the pinned commit, not the pointer's", async () => {
     pinned = { status: "ready", revision: 1, gitCommit: PINNED_COMMIT };
