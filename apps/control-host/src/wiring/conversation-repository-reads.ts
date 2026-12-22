@@ -1,7 +1,7 @@
 import type { ConversationRuntimeTurn } from "@werft-ai/contracts";
 import {
   createPostgresAgentBudgetStore,
-  createPostgresFollowUpStore,
+  createPostgresToldFollowUps,
   createPostgresTopicTurnContexts,
 } from "@werft-ai/db";
 import {
@@ -49,7 +49,7 @@ export function wireConversationReads(
   return {
     followUpTool: createFollowUpTool({
       store,
-      followUps: createPostgresFollowUpStore(deps.db),
+      followUps: createPostgresToldFollowUps(deps.db),
       sharingOf: channelSharingNow({
         store,
         sharing: deps.sharing,

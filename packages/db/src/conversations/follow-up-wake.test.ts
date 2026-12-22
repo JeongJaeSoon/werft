@@ -25,6 +25,8 @@ import * as schema from "../schema.ts";
 import { deleteConversationRecords } from "../surface/conversation-records.ts";
 import {
   createPostgresLateFollowUps,
+  createPostgresToldFollowUps,
+  followUpCancelledKey,
   followUpDownKey,
 } from "../surface/follow-up-notices.ts";
 import { closeSlackApp } from "../surface/slack-app-close.ts";
@@ -45,6 +47,7 @@ import {
   followUpTurn,
   followUpWorld,
 } from "../testing/follow-ups.ts";
+import { makeFixtureRelease } from "../testing/spec-pins.ts";
 import {
   endUnstartedAgentTurns,
   stopChannelConversationTurns,
@@ -529,6 +532,67 @@ describe("waking a due follow-up", () => {
         session_id: null,
       },
     ]);
+  });
+
+  const cancelInThread = () =>
+    createPostgresToldFollowUps(db).cancelAtomic({
+      workspaceId: world.workspaceId,
+      target: { agentId: world.agentId, topicId },
+      by: { kind: "agent" },
+    });
+  const outbox = async () =>
+    (
+      await client.query(
+        `SELECT kind, status, channel_id, thread_ts, body->>'text' AS text,
+           body->>'look' AS look, dedupe_key
+         FROM slack_outbox WHERE workspace_id = $1`,
+        [world.workspaceId],
+      )
+    ).rows;
+
+  test.each(["ko", "en", "ja"] as const)(
+    "the agent's cancel leaves one grey line in its thread in %s, without the note, kept when its turn ends quiet, and none the second time",
+    async (language) => {
+      const releaseId = await makeFixtureRelease(db, {
+        workspaceId: world.workspaceId,
+        card: { language },
+      });
+      await client.query(
+        "UPDATE agents SET active_release_id = $2, activation_revision = 0 WHERE id = $1",
+        [world.agentId, releaseId],
+      );
+      const followUp = await due({ agoMs: -MINUTE });
+      const turnId = await followUpTurn(db, world, topicId);
+      expect((await cancelInThread())?.followUp.id).toBe(followUp.id);
+      await endedConversationTurn(db, {
+        turnId,
+        end: { state: "decided", decision: "no_reply", reason: "asked to" },
+      });
+      expect(await cancelInThread()).toBeNull();
+      expect(await outbox()).toEqual([
+        {
+          kind: "conversation_reply",
+          status: "pending",
+          channel_id: FOLLOW_UP_CHANNEL,
+          thread_ts: THREAD_TS,
+          // The line's words alone: nothing of the note.
+          text: SLACK_NOTICE_MESSAGES[language].followUpCancelled,
+          look: "notice",
+          dedupe_key: followUpCancelledKey(followUp.id),
+        },
+      ]);
+    },
+  );
+
+  test("a cancel that ends nothing writes no line, and one where the agent is no longer bound ends it with none", async () => {
+    expect(await cancelInThread()).toBeNull();
+    const followUp = await due({ agoMs: -MINUTE });
+    await client.query(
+      "UPDATE surface_bindings SET status = 'revoked', revoked_at = now() WHERE id = $1",
+      [place.bindingId],
+    );
+    expect((await cancelInThread())?.followUp.id).toBe(followUp.id);
+    expect(await outbox()).toEqual([]);
   });
 
   test("a late follow-up whose place no longer holds gets its own reason and no grey line", async () => {
