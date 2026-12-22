@@ -245,12 +245,7 @@ export function LoginMethods() {
     const isLast = (method: MyLoginMethod) =>
       usable.every((other) => other.id === method.id);
     return (
-      <RowList
-        variant="joined"
-        aria-label={t("loginMethods.section")}
-        // The settings layout zeroes the row inset; a framed list needs it.
-        className="[--werft-row-padding-x:var(--werft-space-4)]"
-      >
+      <RowList variant="joined" aria-label={t("loginMethods.section")}>
         {methods.map((method) => {
           const isPassword = method.kind === "password";
           return (
