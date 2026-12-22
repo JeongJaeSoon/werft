@@ -23,7 +23,8 @@ mirrored="$(gh api -H 'Accept: application/vnd.github.raw' \
 }
 echo "mirror run of ${mirror_sha}: $(wc -l <<<"$mirrored" | tr -d ' ') images"
 
-refs="$(git grep -hoE 'ghcr\.io/[a-z0-9_.-]+/werft-ci/[a-z0-9-]+(:[A-Za-z0-9._-]+)?@sha256:[0-9a-f]{64}' | sort -u)"
+# git grep exits 1 when nothing matches; the check below names that.
+refs="$({ git grep -hoE 'ghcr\.io/[a-z0-9_.-]+/werft-ci/[a-z0-9-]+(:[A-Za-z0-9._-]+)?@sha256:[0-9a-f]{64}' || true; } | sort -u)"
 [ -n "$refs" ] || {
   echo "::error::the tree names no werft-ci image"
   exit 1

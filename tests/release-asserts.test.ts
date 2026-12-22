@@ -122,6 +122,84 @@ describe("assert-release-labels.sh", () => {
     expect(result.code).toBe(0);
     expect(result.out.match(/^label ok: /gm)).toHaveLength(4);
   });
+
+  // A release whose CHANGELOG names no version has nothing to hold the
+  // labels to; an empty expected value must not pass as one.
+  test("a release whose CHANGELOG.md has no version heading fails", () => {
+    const staged = stage({ all: "v0.7.0" });
+    writeFileSync(
+      join(directory, "CHANGELOG.md"),
+      "# 변경 기록\n\n## 쓰는 방식\n",
+    );
+    const result = run([script("assert-release-labels.sh"), staged], {
+      TAG: "v0.7.0",
+      GITHUB_SHA: SHA,
+    });
+    expect(result.code).not.toBe(0);
+    expect(result.out).toContain(
+      "::error::CHANGELOG.md has no ## vX.Y.Z heading",
+    );
+    expect(result.out).not.toContain("label ok");
+  });
+
+  // An app index-main never staged is an image the release cannot vouch for.
+  test("a missing staged index fails, naming the app", () => {
+    const staged = stage({ all: "v0.7.0" });
+    rmSync(join(staged, "worker.json"));
+    const result = run([script("assert-release-labels.sh"), staged], {
+      TAG: "v0.7.0",
+      GITHUB_SHA: SHA,
+    });
+    expect(result.code).not.toBe(0);
+    expect(result.out).toContain(
+      `::error::no staged index for worker (${staged}/worker.json)`,
+    );
+  });
+
+  // Both platforms are published, so both labels are read; a staged index
+  // without one platform is not skipped.
+  test("a staged index without a platform digest fails, naming it", () => {
+    const staged = stage({ all: "v0.7.0" });
+    writeFileSync(
+      join(staged, "worker.json"),
+      JSON.stringify({
+        image: "ghcr.io/owner/werft/worker",
+        digest: digest("9"),
+        platforms: { amd64: { digest: digest("3") } },
+      }),
+    );
+    const result = run([script("assert-release-labels.sh"), staged], {
+      TAG: "v0.7.0",
+      GITHUB_SHA: SHA,
+    });
+    expect(result.code).not.toBe(0);
+    expect(result.out).toContain("::error::worker staged no arm64 digest");
+  });
+
+  // A label that could not be read is no pass.
+  test("a skopeo that cannot read the config fails the run", () => {
+    const staged = stage({ all: "v0.7.0" });
+    fakeBin("skopeo", `echo "skopeo: unauthorized reading $*" >&2; exit 1`);
+    const result = run([script("assert-release-labels.sh"), staged], {
+      TAG: "v0.7.0",
+      GITHUB_SHA: SHA,
+    });
+    expect(result.code).not.toBe(0);
+    expect(result.out).toContain("skopeo: unauthorized reading");
+    expect(result.out).not.toContain("label ok");
+  });
+
+  // With neither a tag nor a commit there is no expected version at all.
+  test("no TAG and no GITHUB_SHA fails before reading any label", () => {
+    const staged = stage({ all: SHA });
+    const result = run([script("assert-release-labels.sh"), staged], {
+      TAG: "",
+      GITHUB_SHA: "",
+    });
+    expect(result.code).not.toBe(0);
+    expect(result.out).toContain("GITHUB_SHA");
+    expect(result.out).not.toContain("label ok");
+  });
 });
 
 describe("assert-mirror-digests.sh", () => {
@@ -223,5 +301,72 @@ esac`,
     );
     expect(result.code).toBe(1);
     expect(result.out).toContain("ghcr does not serve it without a login");
+  });
+
+  // Without a mirror run there is nothing CI ran to compare against.
+  test("no successful mirror run on main fails", () => {
+    const tree = repo(uses(digest("b")), matrix(digest("b")));
+    fakeBin(
+      "gh",
+      `case "$*" in *"/runs?"*) printf '' ;; *) echo "unexpected gh $*" >&2; exit 9 ;; esac`,
+    );
+    const result = run(
+      [script("assert-mirror-digests.sh")],
+      { GH_REPO: "owner/repo" },
+      tree,
+    );
+    expect(result.code).not.toBe(0);
+    expect(result.out).toContain(
+      "::error::no successful CI image mirror run on main",
+    );
+    expect(result.out).not.toContain("mirror ok");
+  });
+
+  // An API that does not answer is no pass.
+  test("a failing gh api fails the run", () => {
+    const tree = repo(uses(digest("b")), matrix(digest("b")));
+    fakeBin("gh", `echo "gh: HTTP 502 for $*" >&2; exit 1`);
+    const result = run(
+      [script("assert-mirror-digests.sh")],
+      { GH_REPO: "owner/repo" },
+      tree,
+    );
+    expect(result.code).not.toBe(0);
+    expect(result.out).toContain("gh: HTTP 502 for");
+    expect(result.out).not.toContain("mirror ok");
+  });
+
+  // A matrix read as empty would make every reference "never copied" at
+  // best; it is named as what it is.
+  test("a mirror matrix listing no digest fails", () => {
+    const tree = repo(
+      uses(digest("b")),
+      "jobs:\n  mirror:\n    strategy:\n      matrix:\n        include: []\n",
+    );
+    const result = run(
+      [script("assert-mirror-digests.sh")],
+      { GH_REPO: "owner/repo" },
+      tree,
+    );
+    expect(result.code).not.toBe(0);
+    expect(result.out).toContain(
+      `::error::the mirror matrix at ${MIRROR_SHA} lists no digest`,
+    );
+  });
+
+  // A tree with no reference means the grep looked at the wrong place, not
+  // that every reference is right.
+  test("a tree naming no werft-ci image fails, saying so", () => {
+    const tree = repo(
+      { "ci.yml": "image: postgres:16\n" },
+      matrix(digest("b")),
+    );
+    const result = run(
+      [script("assert-mirror-digests.sh")],
+      { GH_REPO: "owner/repo" },
+      tree,
+    );
+    expect(result.code).not.toBe(0);
+    expect(result.out).toContain("::error::the tree names no werft-ci image");
   });
 });
