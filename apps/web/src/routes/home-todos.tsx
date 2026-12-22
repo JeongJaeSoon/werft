@@ -78,15 +78,16 @@ export function useAgentCosts() {
  * unless one page holds every waiting session and every list answered: a
  * partial read would name the wrong request.
  */
-export function useWaits(now: number) {
+export function useWaits(now: number, live = true) {
   const { client } = useWerft();
   const waiting = useQuery(waitingSessionsQuery(client));
   // A failed refetch keeps the old page in data, so it must have succeeded.
   const complete = waiting.isSuccess && waiting.data.next_cursor === null;
   return useQueries({
-    queries: (waiting.data?.items ?? []).map((session) =>
-      pendingRequestsQuery(client, session.id),
-    ),
+    queries: (waiting.data?.items ?? []).map((session) => ({
+      ...pendingRequestsQuery(client, session.id),
+      ...(live ? {} : { refetchInterval: false as const }),
+    })),
     combine: (lists) => {
       const settled =
         !waiting.isLoading && lists.every((list) => !list.isLoading);
@@ -136,10 +137,10 @@ function slackAsks(agents: readonly AgentListItem[]): SlackAsk[][] {
 }
 
 /**
- * What waits on whoever looks after the workspace, one row per kind, and the
- * stored output size, which asks for nothing.
+ * What waits on whoever looks after the workspace, one row per kind. `live`
+ * false reads each waiting session once, for a count that needs no beat.
  */
-export function useHomeTodos(now: number) {
+export function useHomeTodos(now: number, live = true) {
   const { t, locale } = useI18n();
   const { client } = useWerft();
   const format = OPERATIONS_MESSAGES[locale].format;
@@ -157,7 +158,7 @@ export function useHomeTodos(now: number) {
   const pendingSkills = usePendingSkillCount();
   const egress = useOpenEgressRequestCount();
   const limits = useInstallationLimits(operator);
-  const waits = useWaits(now);
+  const waits = useWaits(now, live);
   const keys = useQuery(apiKeysQuery(client));
   // A key an admin gave an expiry shows from then, not only in its last week.
   const expiring = (keys.data?.items ?? []).filter((key) => {
@@ -426,27 +427,15 @@ export function useHomeTodos(now: number) {
       link: <Link to="/agents">{t("home.todo.toAgents")}</Link>,
     });
 
-  const outputs = limits.isError ? undefined : limits.data?.usage.outputs;
   return {
     todos,
-    storage: outputs
-      ? outputs.complete
-        ? format.bytes(outputs.used_bytes)
-        : t("home.todo.atLeast", { value: format.bytes(outputs.used_bytes) })
-      : undefined,
     privateChannels: [slackActions.data, agents.data],
     settled: waits.settled && !slackActions.isLoading && !keys.isLoading,
   };
 }
 
 /** The to-do list, and where the viewer's own requests are answered. */
-export function HomeTodos({
-  todos,
-  storage,
-}: {
-  readonly todos: readonly Todo[];
-  readonly storage: string | undefined;
-}) {
+export function HomeTodos({ todos }: { readonly todos: readonly Todo[] }) {
   const { t } = useI18n();
   const inbox = useInboxCount();
   return (
@@ -478,13 +467,7 @@ export function HomeTodos({
             </div>
           </li>
         ))}
-        {storage === undefined ? null : (
-          <li className="grid min-w-0 gap-1 py-3">
-            <Text className="font-medium">{t("home.todo.storage")}</Text>
-            <Text variant="meta">{storage}</Text>
-          </li>
-        )}
-        {todos.length === 0 && storage === undefined ? (
+        {todos.length === 0 ? (
           <li className="py-3">
             <Text variant="meta">{t("home.todo.empty")}</Text>
           </li>

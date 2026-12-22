@@ -63,8 +63,6 @@ export const homeKo = {
   "home.todo.keyExpires": "{when} 만료",
   "home.todo.keyLifetimeApplied": "최대 수명 적용 · {when} 만료",
   "home.todo.toKeys": "API 키 보기",
-  "home.todo.storage": "성과물 보관 용량",
-  "home.todo.atLeast": "{value} 이상",
   "home.todo.mine": "내가 받은 요청은 업무의 수신함에서 답합니다.",
   "home.todo.mineCount": "내가 받은 {count}건은 업무의 수신함에서 답합니다.",
   "home.todo.toInbox": "수신함 열기",
@@ -166,8 +164,6 @@ export const homeEn: Record<keyof typeof homeKo, string> = {
   "home.todo.keyExpires": "expires {when}",
   "home.todo.keyLifetimeApplied": "maximum lifetime applied · expires {when}",
   "home.todo.toKeys": "View API keys",
-  "home.todo.storage": "Output storage",
-  "home.todo.atLeast": "At least {value}",
   "home.todo.mine":
     "The requests you received are answered in your Inbox, under Work.",
   "home.todo.mineCount":
@@ -274,8 +270,6 @@ export const homeJa: Record<keyof typeof homeKo, string> = {
   "home.todo.keyExpires": "{when}に期限切れ",
   "home.todo.keyLifetimeApplied": "最大有効期間を適用 · {when}に期限切れ",
   "home.todo.toKeys": "API キーを見る",
-  "home.todo.storage": "成果物の保存容量",
-  "home.todo.atLeast": "{value} 以上",
   "home.todo.mine":
     "あなたに届いたリクエストは「業務」の受信トレイで回答します。",
   "home.todo.mineCount":

@@ -129,7 +129,7 @@ export function MoreScreen() {
 
 /** The overview's to-do count, the same rows it lists. */
 function TodoCount() {
-  const { todos } = useHomeTodos(useMinute(true));
+  const { todos } = useHomeTodos(useMinute(true), false);
   return (
     <ItemCount
       count={todos.length > 0 ? todos.length : undefined}

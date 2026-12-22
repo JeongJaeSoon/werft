@@ -961,13 +961,10 @@ describe("현황", () => {
         ["Slack 앱 설치 대기 · 3곳", "/agents"],
         ["Slack 채널 승인 대기", `/agents/${budgetAgent}?tab=slack`],
         ["곧 만료되는 API 키가 1개 있습니다", "/settings/api-keys"],
-        ["성과물 보관 용량", null],
       ]),
     );
     const todo = await region("할 일");
-    // The storage row asks for nothing, so the badge leaves it out.
     expect(todo.querySelector("h2 + span")?.textContent).toContain("4");
-    expect(within(todo).getByText("300 MB")).toBeTruthy();
     expect(
       within(todo).getByRole("link", { name: "배포 키" }).getAttribute("href"),
     ).toBe("/settings/api-keys/agents");
@@ -1051,25 +1048,6 @@ describe("현황", () => {
     await Bun.sleep(50);
     if (note) expect(todo.textContent).toMatch(note);
     else absent(within(todo).queryByRole("link", { name: "배포 키" }));
-  });
-
-  test("outputs counted only in part read as a lower bound", async () => {
-    renderAt("/", {
-      ...routes(),
-      "GET /v1/limits": () =>
-        json(
-          200,
-          limits({
-            outputs: {
-              used_bytes: 314572800,
-              updated_at: null,
-              complete: false,
-            },
-          }),
-        ),
-    });
-    const todo = await region("할 일");
-    await waitFor(() => expect(todo.textContent).toContain("300 MB 이상"));
   });
 
   test.each([
@@ -1194,20 +1172,13 @@ describe("현황", () => {
     expect(await screen.findByRole("list", { name: "할 일" })).toBeTruthy();
   });
 
-  test.each([
-    ["nothing at all", {}, true],
-    ["a stored size alone", limits(), false],
-  ])("the empty line shows with %s only", async (_, answer, empty) => {
-    renderAt("/", {
-      ...routes(),
-      "GET /v1/limits": () =>
-        "usage" in answer ? json(200, answer) : forbidden(),
-    });
+  test("a stored size alone is no to-do", async () => {
+    renderAt("/", { ...routes(), "GET /v1/limits": () => json(200, limits()) });
     const todo = await region("할 일");
     await waitFor(() =>
-      expect(todo.textContent?.includes("지금 볼 일이 없습니다.")).toBe(empty),
+      expect(todo.textContent).toContain("지금 볼 일이 없습니다."),
     );
-    expect(todo.textContent?.includes("성과물 보관 용량")).toBe(!empty);
+    expect(todo.textContent).not.toContain("300 MB");
   });
 
   test("a to-do list with rows has no empty line", async () => {

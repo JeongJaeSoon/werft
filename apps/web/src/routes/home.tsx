@@ -208,7 +208,7 @@ export function HomeScreen() {
         />
         {checklistShown ? <Checklist steps={steps} /> : null}
         <HomeNow now={now} />
-        <HomeTodos todos={todos.todos} storage={todos.storage} />
+        <HomeTodos todos={todos.todos} />
         <HomeCost />
         <HomeTimeline />
         {/* A workspace admin reaches every agent and team from the menu. */}

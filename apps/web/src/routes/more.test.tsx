@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { setupUser, setViewport } from "@werft-ai/ui/test-support/dom";
+import demo from "../demo/fixtures.json";
 import {
   apiError,
   json,
@@ -116,6 +117,26 @@ describe("More", () => {
       ]),
     );
   });
+
+  // The overview reads these again on a 5 s beat; a count on a menu row must not.
+  test("the to-do count reads each waiting session once", async () => {
+    const id = randomUUID();
+    const session = demo.responses["/v1/sessions?limit=15"].json.items[0];
+    const { api } = renderAt("/more", {
+      "GET /v1/auth/me": () => json(200, me()),
+      "GET /v1/sessions?status=needs_input": () =>
+        json(200, { items: [{ ...session, id }], next_cursor: null }),
+      [`GET /v1/sessions/${id}/pending-requests`]: () =>
+        json(200, { items: [], answerable: true }),
+    });
+    const reads = () =>
+      api.calls.filter(
+        (call) => call.path === `/v1/sessions/${id}/pending-requests`,
+      ).length;
+    await waitFor(() => expect(reads()).toBe(1));
+    await Bun.sleep(5_500);
+    expect(reads()).toBe(1);
+  }, 10_000);
 
   test("a row opens its page", async () => {
     const { history } = renderAt("/more", {
