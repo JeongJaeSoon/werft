@@ -424,9 +424,9 @@ describe("Table 칸", () => {
   test("본문 줄에 마우스를 올리면 넓은 화면에서 줄을 네모로 옅게 칠한다", () => {
     const { container } = render(<MembersTable />);
     const body = container.querySelector("tbody");
-    expect(body?.classList.contains("md:[&>tr:hover>td]:bg-surface-sunken")).toBe(
-      true,
-    );
+    expect(
+      body?.classList.contains("md:[&>tr:hover>td]:bg-surface-sunken"),
+    ).toBe(true);
     expect(body?.className).not.toContain("rounded");
   });
 
