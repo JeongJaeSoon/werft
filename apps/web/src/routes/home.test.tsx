@@ -866,6 +866,10 @@ describe("현황", () => {
   });
 
   const region = (name: string) => screen.findByRole("region", { name });
+  // A boolean: `toBeNull` on a found element prints the whole DOM graph, which
+  // took gigabytes when one of these failed.
+  const absent = (element: Element | null) =>
+    expect(element === null).toBe(true);
   const todoRows = async () =>
     within(await screen.findByRole("list", { name: "할 일" }))
       .getAllByRole("listitem")
@@ -907,7 +911,7 @@ describe("현황", () => {
       "최근 세션",
       "답이 필요한 요청",
     ])
-      expect(screen.queryByRole("heading", { name: gone })).toBeNull();
+      absent(screen.queryByRole("heading", { name: gone }));
   });
 
   test("a member gets their own counts and no seat figure", async () => {
@@ -1016,7 +1020,7 @@ describe("현황", () => {
       ).toBe(true),
     );
     await Bun.sleep(50);
-    expect(within(todo).queryByRole("link", { name: "예산 보기" })).toBeNull();
+    absent(within(todo).queryByRole("link", { name: "예산 보기" }));
   });
 
   test.each([
@@ -1046,8 +1050,7 @@ describe("현황", () => {
     );
     await Bun.sleep(50);
     if (note) expect(todo.textContent).toMatch(note);
-    else
-      expect(within(todo).queryByRole("link", { name: "배포 키" })).toBeNull();
+    else absent(within(todo).queryByRole("link", { name: "배포 키" }));
   });
 
   test("outputs counted only in part read as a lower bound", async () => {
@@ -1186,7 +1189,7 @@ describe("현황", () => {
     });
     await waitFor(() => expect(api.calls.length).toBeGreaterThan(3));
     await Bun.sleep(50);
-    expect(screen.queryByRole("list", { name: "할 일" })).toBeNull();
+    absent(screen.queryByRole("list", { name: "할 일" }));
     gate.resolve();
     expect(await screen.findByRole("list", { name: "할 일" })).toBeTruthy();
   });
