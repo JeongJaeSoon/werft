@@ -26,6 +26,7 @@ export * from "./agents/werft-config/merge.ts";
 export * from "./agents/werft-config/parse.ts";
 export * from "./agents/werft-config/ports.ts";
 export * from "./agents/werft-config/read.ts";
+export * from "./agents/werft-config/results.ts";
 export * from "./workers/runtime-config-of-spec.ts";
 export { createGate, type GateTurn } from "./checkpoints/bundle-throttle.ts";
 export * from "./checkpoints/checkpoint-collector.ts";

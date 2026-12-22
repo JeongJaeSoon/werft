@@ -270,6 +270,7 @@ export * from "./sessions/pending-control.ts";
 export * from "./sessions/postgres-unit-of-work.ts";
 export {
   claimRepositoryEnvironment,
+  createPostgresRepositoryCommandStore,
   repositoryTurnInstructions,
 } from "./sessions/repository-commands.ts";
 export {

@@ -22,6 +22,7 @@ import {
   modelCutNoticeText,
   releaseUnappliedDedupeKey,
   releaseUnappliedNoticeText,
+  repositoryStopText,
   runtimeRetiredDedupeKey,
   runtimeRetiredNoticeText,
   workerImageReplacedDedupeKey,
@@ -301,6 +302,12 @@ export function enqueueCheckpointUnrestoredNotices(
 
 /** The Slack thread's part of the session runtime's notices. */
 export const slackSessionThreadNotices: SessionThreadNotices = {
+  enqueueRepositoryStop(tx, { sessionId, repository, reason }) {
+    return enqueueThreadNotice(tx, sessionId, {
+      text: (locale) => repositoryStopText(locale, repository, reason),
+      dedupeKey: () => `repository-stop:${sessionId}:${repository}`,
+    });
+  },
   enqueueActionNotice,
   enqueueEndedIntentNotices,
   enqueueNoApproverNotice,
