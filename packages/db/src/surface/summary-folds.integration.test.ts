@@ -121,7 +121,7 @@ integration("channel summary folds (a1/J10)", () => {
         db,
         workspaceId,
         { kind: "agent", agentId },
-        { costUsd: null, tokens: 10_000_000 },
+        { costUsd: 1_000 },
       );
     }
     await pool.query(

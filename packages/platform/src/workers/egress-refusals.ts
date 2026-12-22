@@ -24,6 +24,7 @@ export function exchangeBudgetRefusal(
       keep: "account";
       owner: BudgetOwnerKind | null;
       reserveCostUsd?: number;
+      budgetZero?: true;
       error: WorkerGatewayError;
     } {
   if (refused.by === "session") {
@@ -48,10 +49,13 @@ export function exchangeBudgetRefusal(
     ...(refused.reserveCostUsd === undefined
       ? {}
       : { reserveCostUsd: refused.reserveCostUsd }),
+    ...(refused.budgetZero ? { budgetZero: true } : {}),
     error: new WorkerGatewayError(
       403,
       "BUDGET_EXCEEDED",
-      "The budget account this call is charged to cannot hold its reserve",
+      refused.budgetZero
+        ? "The agent has no monthly budget; a workspace admin has to set one"
+        : "The budget account this call is charged to cannot hold its reserve",
       false,
       undefined,
       EXCHANGE_REFUSED_BY.account,

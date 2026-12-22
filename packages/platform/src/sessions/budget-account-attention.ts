@@ -18,7 +18,18 @@ export function budgetAccountAttention(refused: {
   reserveCostUsd: number | null;
   timeZone?: string | null;
   liftsOn?: string | null;
+  /** The agent has no budget at all, which no month lifts. */
+  zero?: boolean;
 }): SessionAttention {
+  if (refused.zero) {
+    return {
+      code: "BUDGET_EXCEEDED",
+      reason:
+        "The agent has no monthly budget, so its model call was refused; a workspace admin has to set one",
+      budget_owner: refused.owner,
+      budget_zero: true,
+    };
+  }
   const whose = WHOSE[refused.owner];
   const reserve = refused.reserveCostUsd;
   return {

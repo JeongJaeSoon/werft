@@ -14,9 +14,9 @@ import {
   requirePermitted,
   SessionServiceError,
 } from "../access-control/index.ts";
+import { microsOf } from "../limits/index.ts";
 import type {
   AgentBudgetLimitValue,
-  AgentBudgetPartUsage,
   AgentBudgetStore,
   AgentBudgetUsage,
 } from "./ports/agent-budget-store.ts";
@@ -28,14 +28,6 @@ const MANAGE = "agent.budget.manage";
 
 const limitView = (limit: AgentBudgetLimitValue) => ({
   cost_usd: limit.costUsd,
-  tokens: limit.tokens,
-});
-
-const partView = (part: AgentBudgetPartUsage) => ({
-  spent: part.spent,
-  reserved: part.reserved,
-  agent_stopped: part.agentStopped,
-  stopped: part.stopped,
 });
 
 const usageView = (usage: AgentBudgetUsage) => ({
@@ -43,13 +35,26 @@ const usageView = (usage: AgentBudgetUsage) => ({
   time_zone: usage.timeZone,
   agent_stop_percent: usage.agentStopPercent,
   estimated_call_count: usage.estimatedCallCount,
-  cost_usd: partView(usage.costUsd),
-  tokens: partView(usage.tokens),
+  cost_usd: {
+    spent: usage.costUsd.spent,
+    // Never below 0: an older image's late report can take a converted
+    // amount off `spent` alone.
+    billed: Math.max(
+      0,
+      (microsOf(usage.costUsd.spent) - microsOf(usage.costUsd.converted)) /
+        1_000_000,
+    ),
+    converted: usage.costUsd.converted,
+    reserved: usage.costUsd.reserved,
+    agent_stopped: usage.costUsd.agentStopped,
+    stopped: usage.costUsd.stopped,
+  },
+  tokens: usage.tokens,
 });
 
 /**
- * An agent's monthly budget limit: read by the workspace's managers and the
- * agent's admins, set by the managers. A saved limit holds from the next
+ * An agent's monthly budget: read by the workspace's managers and the
+ * agent's admins, set by the managers. A saved budget holds from the next
  * reserve; it is no part of a release.
  */
 export function createAgentBudgetService(deps: {
@@ -76,6 +81,7 @@ export function createAgentBudgetService(deps: {
         limit: limitView(read.limit),
         revision: read.revision,
         usage: usageView(read.usage),
+        unpriced_model: read.unpricedModel,
       };
     },
 
@@ -96,7 +102,7 @@ export function createAgentBudgetService(deps: {
         managerRoles: MANAGEMENT_ROLES[MANAGE] ?? [],
         agentAdmins: AGENT_ADMIN_ACTIONS.has(MANAGE),
         receiptId,
-        limit: { costUsd: request.cost_usd, tokens: request.tokens },
+        limit: { costUsd: request.cost_usd },
         ...(request.expected_revision === undefined
           ? {}
           : { expectedRevision: request.expected_revision }),

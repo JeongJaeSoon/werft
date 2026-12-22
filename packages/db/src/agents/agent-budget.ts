@@ -1,24 +1,23 @@
-import type {
-  AgentBudgetLimitValue,
-  AgentBudgetStore,
-  SetAgentBudgetLimitResult,
+import {
+  type AgentBudgetStore,
+  agentBudgetOf,
+  modelHasPrice,
+  type SetAgentBudgetLimitResult,
 } from "@werft-ai/platform";
-import { and, eq, ne } from "drizzle-orm";
+import { and, eq, ne, sql } from "drizzle-orm";
 import { holdsRight, lockedRole } from "../access-control/index.ts";
 import { UUID } from "../control-shared.ts";
 import {
   budgetLimitRowOf,
   budgetUsageOf,
+  connectionRatesColumn,
   saveBudgetLimit,
   toStoredCost,
 } from "../limits/index.ts";
 import type { Database } from "../queries.ts";
-import { agents } from "../schema.ts";
+import { agentReleases, agents } from "../schema.ts";
 import { usageEstimated } from "../sessions/index.ts";
 import { writeSucceededReceipt } from "../succeeded-receipt.ts";
-
-// No row, or a row with neither part, is no limit (budgetLimitOf).
-const NO_LIMIT: AgentBudgetLimitValue = { costUsd: null, tokens: null };
 
 // The workspace's live agent: another workspace's, or an archived one, is none.
 const liveAgentOf = (workspaceId: string, agentId: string) =>
@@ -63,29 +62,24 @@ async function set(
     ) {
       return { outcome: "revision_conflict" };
     }
-    const before = row?.limit ?? NO_LIMIT;
-    const { costUsd, tokens } = input.limit;
-    const limit = {
-      costUsd: costUsd === null ? null : toStoredCost(costUsd),
-      tokens,
-    };
-    if (before.costUsd === limit.costUsd && before.tokens === limit.tokens) {
+    const before = agentBudgetOf(row?.limit ?? null).costUsd;
+    const limit = { costUsd: toStoredCost(input.limit.costUsd) };
+    if (before === limit.costUsd) {
       return {
         outcome: "unchanged",
         limit,
         revision: row?.revision ?? null,
       };
     }
-    const unset = limit.costUsd === null && limit.tokens === null;
-    await saveBudgetLimit(tx, workspaceId, target, unset ? null : limit);
+    await saveBudgetLimit(tx, workspaceId, target, limit);
     await writeSucceededReceipt(tx, input.principal, {
       id: input.receiptId,
       operation: "set_agent_budget_limit",
       resource: { kind: "agent", id: agentId },
       workspaceId,
       result: {
-        from: { cost_usd: before.costUsd, tokens: before.tokens },
-        to: { cost_usd: limit.costUsd, tokens: limit.tokens },
+        from: { cost_usd: before },
+        to: { cost_usd: limit.costUsd },
       },
     });
     const after = await budgetLimitRowOf(tx, workspaceId, target);
@@ -101,23 +95,49 @@ export function createPostgresAgentBudgetStore(db: Database): AgentBudgetStore {
       return db.transaction(
         async (tx) => {
           const [agent] = await tx
-            .select({ id: agents.id })
+            .select({
+              id: agents.id,
+              model: sql<
+                string | null
+              >`${agentReleases.runtimeConfigSnapshot}->>'model'`,
+              rates: connectionRatesColumn(sql`${agentReleases.connectionId}`),
+            })
             .from(agents)
+            .leftJoin(
+              agentReleases,
+              and(
+                eq(agentReleases.id, agents.activeReleaseId),
+                eq(agentReleases.agentId, agents.id),
+              ),
+            )
             .where(liveAgentOf(workspaceId, agentId.toLowerCase()));
           if (!agent) return null;
           const target = { kind: "agent" as const, agentId: agent.id };
-          const read = (await budgetLimitRowOf(tx, workspaceId, target)) ?? {
-            limit: NO_LIMIT,
-            revision: null,
+          const row = await budgetLimitRowOf(tx, workspaceId, target);
+          const limit = agentBudgetOf(row?.limit ?? null);
+          const { costUsd, tokens, convertedCostUsd, ...usage } =
+            await budgetUsageOf(tx, workspaceId, target, limit, usageEstimated);
+          return {
+            limit: { costUsd: limit.costUsd },
+            revision: row?.revision ?? null,
+            unpricedModel:
+              agent.model === null ||
+              modelHasPrice(agent.model, agent.rates ?? undefined)
+                ? null
+                : agent.model,
+            usage: {
+              ...usage,
+              costUsd: {
+                spent: costUsd.spent,
+                converted: convertedCostUsd,
+                reserved: costUsd.reserved,
+                // Null is no limit, which an agent never has.
+                agentStopped: costUsd.agentStopped !== false,
+                stopped: costUsd.stopped !== false,
+              },
+              tokens: { spent: tokens.spent, reserved: tokens.reserved },
+            },
           };
-          const usage = await budgetUsageOf(
-            tx,
-            workspaceId,
-            target,
-            read.limit,
-            usageEstimated,
-          );
-          return { ...read, usage };
         },
         { isolationLevel: "repeatable read", accessMode: "read only" },
       );

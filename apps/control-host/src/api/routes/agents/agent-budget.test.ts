@@ -41,7 +41,7 @@ const createApiApp = recordRouteErrors("routes/agents/agent-budget.test.ts");
 const WORKSPACE = "019a0000-0000-7000-8000-0000000000f1";
 const AGENT = "019a0000-0000-7000-8000-00000000a0a1";
 const RECEIPT = "019a0000-0000-7000-8000-0000000000e1";
-const LIMIT = { cost_usd: 50, tokens: null };
+const LIMIT = { cost_usd: 50 };
 
 const app = (service: Partial<AgentBudgetService>) =>
   createApiApp({
@@ -74,11 +74,12 @@ describe("/v1/agents/{id}/budget-limit, the route alone", () => {
 
   test("a bad amount, another field or a body too large is refused before the service", async () => {
     for (const body of [
-      { cost_usd: -1, tokens: null },
-      { cost_usd: 100_000_000, tokens: null },
-      { cost_usd: null, tokens: 1.5 },
-      { cost_usd: "50", tokens: null },
-      { cost_usd: 50 },
+      { cost_usd: -1 },
+      { cost_usd: 100_000_000 },
+      { cost_usd: null },
+      { cost_usd: "50" },
+      {},
+      { ...LIMIT, tokens: 1000 },
       { ...LIMIT, agent_id: AGENT },
       { ...LIMIT, expected_revision: "" },
     ]) {
@@ -124,7 +125,7 @@ describe("/v1/agents/{id}/budget-limit, the route alone", () => {
       app({
         putAgentBudgetLimit: async (_caller, agentId, body) => ({
           agent_id: agentId,
-          limit: { cost_usd: body.cost_usd, tokens: body.tokens },
+          limit: { cost_usd: body.cost_usd },
           revision: "2",
           receipt_id: RECEIPT,
         }),
@@ -136,7 +137,7 @@ describe("/v1/agents/{id}/budget-limit, the route alone", () => {
     expect(saved.status).toBe(200);
     expect(await saved.json()).toEqual({
       agent_id: AGENT,
-      limit: { cost_usd: 50, tokens: null },
+      limit: { cost_usd: 50 },
       revision: "2",
       receipt_id: RECEIPT,
     });
@@ -190,7 +191,7 @@ describe("/v1/agents/{id}/budget-limit over the real policy and stores", () => {
   }
 
   beforeEach(async () => {
-    pool = await migratedPGlite();
+    pool = await migratedPGlite({ agentBudgets: false });
     db = drizzle(pool, { schema }) as unknown as schema.Database;
     for (const key of ["a", "b"] as const) {
       ws[key] = crypto.randomUUID();
@@ -277,11 +278,10 @@ describe("/v1/agents/{id}/budget-limit over the real policy and stores", () => {
   test("an admin's PUT is what the next GET reads, with one receipt", async () => {
     const saved = await save(people.admin, {
       cost_usd: 120.5,
-      tokens: 3_000_000,
       expected_revision: null,
     });
     expect(saved.status).toBe(200);
-    expect(saved.body.limit).toEqual({ cost_usd: 120.5, tokens: 3_000_000 });
+    expect(saved.body.limit).toEqual({ cost_usd: 120.5 });
     const got = await read(people.admin);
     expect(got.status).toBe(200);
     const body = got.body as {
@@ -291,77 +291,69 @@ describe("/v1/agents/{id}/budget-limit over the real policy and stores", () => {
       usage: unknown;
     };
     expect(body.agent_id).toBe(agentOf.a);
-    expect(body.limit).toEqual({ cost_usd: 120.5, tokens: 3_000_000 });
+    expect(body.limit).toEqual({ cost_usd: 120.5 });
     expect(body.revision).toBe(saved.body.revision as string);
     expect(await receiptRows()).toEqual([
       {
         resource: { kind: "agent", id: agentOf.a },
         result: {
-          from: { cost_usd: null, tokens: null },
-          to: { cost_usd: 120.5, tokens: 3_000_000 },
+          from: { cost_usd: 0 },
+          to: { cost_usd: 120.5 },
         },
       },
     ]);
   });
 
-  test("both parts null takes the limit off", async () => {
-    await save(people.admin, { cost_usd: 40, tokens: 1000 });
-    const cleared = await save(people.admin, { cost_usd: null, tokens: null });
-    expect(cleared.status).toBe(200);
-    expect(cleared.body.revision).toBeNull();
-    expect(await read(people.admin)).toMatchObject({
+  test("an agent no budget was set for reads 0 and stopped, as one set to 0 does", async () => {
+    const zero = {
       status: 200,
-      body: { limit: { cost_usd: null, tokens: null }, revision: null },
+      body: {
+        limit: { cost_usd: 0 },
+        usage: { cost_usd: { agent_stopped: true, stopped: true } },
+      },
+    };
+    expect(await read(people.admin)).toMatchObject(zero);
+    await save(people.admin, { cost_usd: 40 });
+    expect((await save(people.admin, { cost_usd: 0 })).body.limit).toEqual({
+      cost_usd: 0,
     });
-    expect(
-      (
-        await pool.query(
-          "SELECT 1 FROM budget_limits WHERE subject = 'agent' AND subject_id = $1",
-          [agentOf.a],
-        )
-      ).rows,
-    ).toEqual([]);
+    expect(await read(people.admin)).toMatchObject(zero);
   });
 
   test("a revision other than the one now held is 409 and writes nothing", async () => {
-    const first = await save(people.admin, { cost_usd: 10, tokens: null });
+    const first = await save(people.admin, { cost_usd: 10 });
     await save(people.admin, {
       cost_usd: 20,
-      tokens: null,
       expected_revision: first.body.revision,
     });
     const late = await save(people.admin, {
       cost_usd: 30,
-      tokens: null,
       expected_revision: first.body.revision,
     });
     expect(late.status).toBe(409);
     expect((late.body as { error: { code: string } }).error.code).toBe(
       "REVISION_CONFLICT",
     );
-    expect(await limitOf(people.admin)).toEqual({ cost_usd: 20, tokens: null });
+    expect(await limitOf(people.admin)).toEqual({ cost_usd: 20 });
     expect((await receiptRows()).length).toBe(2);
   });
 
   test("the agent's admin reads it (200) and may not set it (403)", async () => {
-    await save(people.admin, { cost_usd: 75, tokens: null });
+    await save(people.admin, { cost_usd: 75 });
     expect(await read(people.agentAdmin)).toMatchObject({
       status: 200,
-      body: { limit: { cost_usd: 75, tokens: null } },
+      body: { limit: { cost_usd: 75 } },
     });
     const refused = await save(people.agentAdmin, {
       cost_usd: 1000,
-      tokens: null,
     });
     expect(refused.status).toBe(403);
-    expect(await limitOf(people.admin)).toEqual({ cost_usd: 75, tokens: null });
+    expect(await limitOf(people.admin)).toEqual({ cost_usd: 75 });
   });
 
   test("a member who neither manages the workspace nor administers the agent: GET and PUT 403", async () => {
     expect((await read(people.member)).status).toBe(403);
-    expect(
-      (await save(people.member, { cost_usd: 5, tokens: null })).status,
-    ).toBe(403);
+    expect((await save(people.member, { cost_usd: 5 })).status).toBe(403);
   });
 
   test("another workspace's agent is 404 to an admin, read or set", async () => {
@@ -370,10 +362,9 @@ describe("/v1/agents/{id}/budget-limit over the real policy and stores", () => {
       [ws.b, agentOf.b],
     );
     expect((await read(people.admin, agentOf.b)).status).toBe(404);
-    expect(
-      (await save(people.admin, { cost_usd: 5, tokens: null }, agentOf.b))
-        .status,
-    ).toBe(404);
+    expect((await save(people.admin, { cost_usd: 5 }, agentOf.b)).status).toBe(
+      404,
+    );
     expect(
       (
         await pool.query(
@@ -385,12 +376,12 @@ describe("/v1/agents/{id}/budget-limit over the real policy and stores", () => {
   });
 
   test("the same limit sent again is unchanged: no receipt, receipt_id null", async () => {
-    const first = await save(people.admin, { cost_usd: 50, tokens: null });
-    const again = await save(people.admin, { cost_usd: 50, tokens: null });
+    const first = await save(people.admin, { cost_usd: 50 });
+    const again = await save(people.admin, { cost_usd: 50 });
     expect(again.status).toBe(200);
     expect(again.body).toEqual({
       agent_id: agentOf.a,
-      limit: { cost_usd: 50, tokens: null },
+      limit: { cost_usd: 50 },
       revision: first.body.revision,
       receipt_id: null,
     });
@@ -407,7 +398,7 @@ describe("/v1/agents/{id}/budget-limit over the real policy and stores", () => {
       managerRoles: MANAGEMENT_ROLES["agent.budget.manage"] ?? [],
       agentAdmins,
       receiptId: crypto.randomUUID(),
-      limit: { costUsd: 5, tokens: null },
+      limit: { costUsd: 5 },
     });
   const noLimitRow = async () =>
     expect(
@@ -460,7 +451,7 @@ describe("/v1/agents/{id}/budget-limit over the real policy and stores", () => {
     await noLimitRow();
     expect(await storeSet(people.agentAdmin, true)).toMatchObject({
       outcome: "set",
-      limit: { costUsd: 5, tokens: null },
+      limit: { costUsd: 5 },
     });
   });
 
@@ -489,26 +480,35 @@ describe("/v1/agents/{id}/budget-limit over the real policy and stores", () => {
     }
   });
 
-  test("stopped: spent and held reaching 100% of a part is true, 99% is false", async () => {
-    await save(people.admin, { cost_usd: 100, tokens: null });
+  test("stopped: spent and held reaching 100% is true, 99% is false; what nobody is billed for is told apart", async () => {
+    await save(people.admin, { cost_usd: 100 });
     await account(99, 0);
     const usage = async () =>
       ((await read(people.admin)).body as { usage: Record<string, unknown> })
         .usage;
     expect((await usage()).cost_usd).toEqual({
       spent: 99,
+      billed: 99,
+      converted: 0,
       reserved: 0,
       agent_stopped: true,
       stopped: false,
     });
     await pool.query(
-      "UPDATE budget_accounts SET reserved_cost_usd = 1 WHERE owner_kind = 'agent' AND owner_id = $1",
+      "UPDATE budget_accounts SET reserved_cost_usd = 1, spent_converted_usd = 40.5 WHERE owner_kind = 'agent' AND owner_id = $1",
       [agentOf.a],
     );
     expect(await usage()).toMatchObject({
       agent_stop_percent: 80,
-      cost_usd: { spent: 99, reserved: 1, agent_stopped: true, stopped: true },
-      tokens: { spent: 0, reserved: 0, agent_stopped: null, stopped: null },
+      cost_usd: {
+        spent: 99,
+        billed: 58.5,
+        converted: 40.5,
+        reserved: 1,
+        agent_stopped: true,
+        stopped: true,
+      },
+      tokens: { spent: 0, reserved: 0 },
     });
   });
 });

@@ -120,8 +120,20 @@ function rootOfColumns(turn: StoredTurnRequester): BudgetRoot | null {
   }
 }
 
-/** Either limit may be unset; a row with neither limits nothing. */
+/** A limit row's two parts; one that is unset limits nothing by itself. */
 export type BudgetLimit = { costUsd: number | null; tokens: number | null };
+
+/**
+ * An agent's monthly budget, in dollars alone. With no row, or a row whose
+ * cost an older release left empty, it is 0. The tokens such a release may
+ * have saved beside it are not read.
+ */
+export function agentBudgetOf(stored: Pick<BudgetLimit, "costUsd"> | null): {
+  costUsd: number;
+  tokens: null;
+} {
+  return { costUsd: stored?.costUsd ?? 0, tokens: null };
+}
 
 /** One account period as its row keeps it. */
 export type BudgetHeld = { spent: BudgetAmount; reserved: BudgetAmount };
@@ -135,30 +147,24 @@ export type BudgetHeld = { spent: BudgetAmount; reserved: BudgetAmount };
 export const ROOT_NONE_LIMIT_PERCENT = 80;
 
 /**
- * Whether an agent's budget, as read, takes its own work: not without
- * a limit, and not once a part of it has stopped that work. The judgment is
+ * Whether an agent's budget, as read, takes its own work: not once a part of
+ * it has stopped that work, which a budget of 0 always has. The judgment is
  * the one a reserve of nothing gets, read from the same account.
  */
 export function budgetTakesAgentWork(
-  read: {
-    usage: Record<"costUsd" | "tokens", { agentStopped: boolean | null }>;
-  } | null,
+  read: { usage: { costUsd: { agentStopped: boolean } } } | null,
 ): boolean {
-  if (read === null) return false;
-  const stopped = [
-    read.usage.costUsd.agentStopped,
-    read.usage.tokens.agentStopped,
-  ];
-  return stopped.some((part) => part !== null) && !stopped.includes(true);
+  return read !== null && !read.usage.costUsd.agentStopped;
 }
 
 /**
- * Whether one more reserve fits. Without a limit (no account, or one with
- * no limit) only the agent's own work is refused: a person's and a key's
- * calls run and are recorded. With one, spent, held (an unknown end
- * included) and the new reserve together must stay under it, the predicate
- * the session limits use (limitsReached): a limit is reached once the sum
- * gets to it. Root kind `none` is held to ROOT_NONE_LIMIT_PERCENT of it.
+ * Whether one more reserve fits. Spent, held (an unknown end included) and the
+ * new reserve together must stay under the limit, the predicate the session
+ * limits use (limitsReached): a limit is reached once the sum gets to it, so
+ * a limit of 0 always is. Root kind `none` is held to
+ * ROOT_NONE_LIMIT_PERCENT of it. An agent always has a limit (agentBudgetOf);
+ * a call with none is charged to no agent, and there only work nobody asked
+ * for is refused.
  */
 export function admitsBudgetReserve(input: {
   rootKind: BudgetRootKind;
@@ -196,18 +202,19 @@ export function admitsBudgetReserve(input: {
 }
 
 /**
- * Why admitsBudgetReserve refused a reserve: what the account spent and holds
- * already reaches its line (`spent`), or only this call's reserve on top of
- * it does (`reserve`). The same sums; it judges nothing admitsBudgetReserve
- * does not.
+ * Why admitsBudgetReserve refused a reserve: the budget is 0 (`zero`), what
+ * the account spent and holds already reaches its line (`spent`), or only
+ * this call's reserve on top of it does (`reserve`). The same sums; it judges
+ * nothing admitsBudgetReserve does not.
  */
-export type BudgetRefusalReason = "spent" | "reserve";
+export type BudgetRefusalReason = "zero" | "spent" | "reserve";
 
 export function budgetRefusalReason(input: {
   rootKind: BudgetRootKind;
   limit: BudgetLimit | null;
   held: BudgetHeld | null;
 }): BudgetRefusalReason {
+  if (input.limit?.costUsd === 0) return "zero";
   return admitsBudgetReserve({ ...input, reserve: { costUsd: 0, tokens: 0 } })
     ? "reserve"
     : "spent";

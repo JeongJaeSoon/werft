@@ -1,4 +1,6 @@
 import {
+  type BudgetZeroReader,
+  budgetZeroNotice,
   type ConversationCallRefusedBy,
   type ConversationId,
   type ConversationInputId,
@@ -32,6 +34,7 @@ import {
   PERSON_TURN_TAKE_MS,
 } from "@werft-ai/platform";
 import { type SQL, sql } from "drizzle-orm";
+import { budgetZeroReader } from "../access-control/index.ts";
 import {
   countedTries,
   forgetUnansweredInputs,
@@ -49,6 +52,7 @@ import { rowsOf } from "../statement-rows.ts";
 import { conversationReplyDedupeKey } from "./conversation-replies.ts";
 import { turnNoticeLocale } from "./notice-locale.ts";
 import { mentionOf, receivedAt } from "./ports/mentions-waiting.ts";
+import { channelShared } from "./slack-channel-left.ts";
 import { createPostgresSlackOutboxStore } from "./slack-outbox.ts";
 
 /** A mention's "trying again" line: one per input, however many tries. */
@@ -268,6 +272,8 @@ export function createPostgresMentionTurnRetries(
         unknown_price_too: boolean;
         reserve_cost_usd: string | null;
         unasked_root: boolean;
+        slack_user_id: string | null;
+        zero_reader: BudgetZeroReader | null;
         stopped: boolean;
         engaged: boolean;
         engaged_reply: boolean;
@@ -292,6 +298,31 @@ export function createPostgresMentionTurnRetries(
             CASE WHEN p.refusal = 'budget' AND p.refused_by = 'budget'
               THEN p.refused_reserve_cost_usd::text END AS reserve_cost_usd,
             coalesce(p.root_kind = 'none', false) AS unasked_root,
+            CASE t.requester_kind
+              WHEN 'slack_user' THEN t.requester_id
+              WHEN 'user' THEN (
+                SELECT la.external_user_id FROM linked_accounts la
+                JOIN slack_installations li ON li.id = t.slack_installation_id
+                WHERE la.workspace_id = t.workspace_id
+                  AND la.provider = 'slack'
+                  AND la.external_tenant = li.team_id
+                  AND la.user_id::text = t.requester_id
+                  AND la.status <> 'revoked')
+            END AS slack_user_id,
+            CASE WHEN p.refused_by = 'budget_zero'
+              AND t.requester_kind = 'user'
+              AND coalesce(t.slack_subject ->> 'slack_user_kind', 'member')
+                = 'member'
+              AND NOT ${channelShared(
+                sql`t.slack_installation_id`,
+                sql`tp.slack_channel_id`,
+              )}
+            THEN ${budgetZeroReader(
+              db,
+              sql`t.workspace_id`,
+              sql`t.agent_id`,
+              sql`u.id`,
+            )} END AS zero_reader,
             (coalesce(q.outcome ->> 'reason' = 'emergency_stopped', false)
               -- Or the channel stopped since the try ended (the stop's
               -- notice stays after it is on again), its line not yet written.
@@ -348,6 +379,14 @@ export function createPostgresMentionTurnRetries(
       ) {
         return "silent";
       }
+      // An agent with no budget is told in place in a DM, and in a channel to
+      // whoever asked alone: a bot that asked reads no such line.
+      const zeroNotice =
+        line === "budget" && turn.refused_by === "budget_zero"
+          ? budgetZeroNotice(turn.zero_reader)
+          : null;
+      const alone = zeroNotice !== null && !turn.channel_id.startsWith("D");
+      if (alone && turn.slack_user_id === null) return "silent";
       // A model of unknown price, which no budget limit lifts, else the
       // call's reserve alone when only that took the account over its line,
       // else the agent's account, which every call is held on, with the
@@ -375,15 +414,17 @@ export function createPostgresMentionTurnRetries(
                       ? "mentionExpired"
                       : line === "unfinished"
                         ? "mentionUnfinished"
-                        : turn.refused_by === "unknown_price_tokens"
-                          ? "unknownPriceTokens"
-                          : reserveCost !== undefined
-                            ? turn.unasked_root
-                              ? "budgetReserveUnasked"
-                              : "budgetReserve"
-                            : turn.unknown_price_too
-                              ? "budgetAccountAgentAndUnknownPrice"
-                              : "budgetAccountAgent";
+                        : zeroNotice
+                          ? zeroNotice.message
+                          : turn.refused_by === "unknown_price_tokens"
+                            ? "unknownPriceTokens"
+                            : reserveCost !== undefined
+                              ? turn.unasked_root
+                                ? "budgetReserveUnasked"
+                                : "budgetReserve"
+                              : turn.unknown_price_too
+                                ? "budgetAccountAgentAndUnknownPrice"
+                                : "budgetAccountAgent";
       const locale = turn.locale ?? DEFAULT_USER_LOCALE;
       // A budget line lifts on the next 1st of the month under way.
       const lift = line === "budget" ? await budgetTimeZoneNow(db) : null;
@@ -396,15 +437,16 @@ export function createPostgresMentionTurnRetries(
           agentId: turn.agent_id,
           appId: slack_app_id,
           installationId: installation_id,
-          kind: "conversation_reply",
+          kind: alone ? "notice" : "conversation_reply",
           channelId: channel_id,
           threadTs: thread_ts,
-          surfaceUserId: null,
+          surfaceUserId: alone ? turn.slack_user_id : null,
           sessionLinkId: null,
           sessionId: null,
           body: asWerftNotice({
             text: inBudgetTimeZone(
               slackNoticeText(locale, {
+                ...zeroNotice,
                 message: text,
                 ...(reserveCost === undefined ? {} : { cost: reserveCost }),
               }),
@@ -419,7 +461,7 @@ export function createPostgresMentionTurnRetries(
               ? conversationReplyDedupeKey(turnId)
               : keyOfInput(turn.input_id),
           sources: turn.sources,
-          conversationTurnId: turnId,
+          ...(alone ? {} : { conversationTurnId: turnId }),
         });
       // The picked-up line is read again as it is written, its turn locked
       // against a decision: the pass chose it before, and its answer may have

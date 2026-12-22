@@ -1,7 +1,9 @@
 import type { BudgetAccountId, BudgetAccountKind } from "@werft-ai/contracts";
 import {
   admitsBudgetReserve,
+  agentBudgetOf,
   assertBudgetAmount,
+  type BudgetActual,
   type BudgetAmount,
   type BudgetLimit,
   type BudgetOwner,
@@ -62,14 +64,17 @@ function subjectIs(workspaceId: string, target: BudgetLimitTarget) {
   );
 }
 
-/** Sets one limit row; null removes it, which is no limit. */
+/**
+ * Sets one limit row; null removes it, which is no limit. An agent's has no
+ * tokens: the row keeps whatever an older image stored there.
+ */
 export async function saveBudgetLimit(
   db: Database,
   workspaceId: string,
   target: BudgetLimitTarget,
-  limit: BudgetLimit | null,
+  limit: (Pick<BudgetLimit, "costUsd"> & Partial<BudgetLimit>) | null,
 ): Promise<void> {
-  if (limit !== null) assertBudgetAmount(limit);
+  if (limit !== null) assertBudgetAmount({ tokens: null, ...limit });
   if (limit === null) {
     await db.delete(budgetLimits).where(subjectIs(workspaceId, target));
     return;
@@ -117,7 +122,26 @@ export async function budgetLimitRowOf(
     : null;
 }
 
-/** The limit an owner's account is held to; null is none. */
+/**
+ * Whether an agent's budget is 0, so nothing of it starts for anyone. A save
+ * locks the agent's row, so a caller holding that row reads the last one.
+ */
+export async function agentBudgetIsZero(
+  db: Database,
+  workspaceId: string,
+  agentId: string,
+): Promise<boolean> {
+  const limit = await budgetLimitOf(db, workspaceId, {
+    kind: "agent",
+    agentId,
+  });
+  return limit?.costUsd === 0;
+}
+
+/**
+ * The limit an owner's account is held to; null is none, which an agent's
+ * never is.
+ */
 export async function budgetLimitOf(
   db: Database,
   workspaceId: string,
@@ -130,7 +154,7 @@ export async function budgetLimitOf(
     .select({ costUsd: budgetLimits.costUsd, tokens: budgetLimits.tokens })
     .from(budgetLimits)
     .where(subjectIs(workspaceId, owner));
-  return row ? { costUsd: row.costUsd, tokens: row.tokens } : null;
+  return owner.kind === "agent" ? agentBudgetOf(row ?? null) : (row ?? null);
 }
 
 // The month an account period covers, in the installation's budget zone.
@@ -268,10 +292,9 @@ export async function reserveBudgetIn(
   input: BudgetReserveInput,
   admitsUnknownPrice?: (accountId: BudgetAccountId | null) => Promise<boolean>,
 ): Promise<BudgetReserveResult> {
-  const costUsd = input.unmetered ? 0 : toStoredCost(input.reserve.costUsd);
-  const tokens = input.reserve.tokens;
-  // The amount as given, before an unmetered call's cost is dropped.
   assertBudgetAmount(input.reserve);
+  const costUsd = toStoredCost(input.reserve.costUsd);
+  const tokens = input.reserve.tokens;
   await lockBudgetCall(tx, input.callId);
   const replay = await replayOf(tx, input, costUsd);
   if (replay) return replay;
@@ -303,15 +326,12 @@ export async function reserveBudgetIn(
   const unknownPriceAdmits =
     admitsUnknownPrice === undefined || (await admitsUnknownPrice(accountId));
   if (!admitted) {
+    const reason = budgetRefusalReason(judged);
     const limitBy =
-      budgetRefusalReason(judged) === "spent"
-        ? ({ reason: "spent" } as const)
-        : ({
-            reason: "reserve",
-            // No amount to name: a call that bills nothing, or a model
-            // nothing prices, went past the token line.
-            reserveCostUsd: costUsd > 0 ? costUsd : null,
-          } as const);
+      reason === "reserve"
+        ? // No amount to name: a model nothing prices reserves none.
+          { reason, reserveCostUsd: costUsd > 0 ? costUsd : null }
+        : { reason };
     return unknownPriceAdmits
       ? { outcome: "refused", accountId, limitBy }
       : {
@@ -351,10 +371,29 @@ export async function reserveBudgetIn(
   return { outcome: "reserved", accountId, rootKind: input.choice.rootKind };
 }
 
+/**
+ * What a reservation's charge adds to its account's spent. One no one bills
+ * is added to the converted part too, so the two are told apart.
+ */
+export function spentIncrease(
+  reservation: { unmetered: boolean },
+  charged: BudgetAmount,
+) {
+  return {
+    spentCostUsd: sql`${budgetAccounts.spentCostUsd} + ${charged.costUsd}`,
+    spentTokens: sql`${budgetAccounts.spentTokens} + ${charged.tokens}`,
+    ...(reservation.unmetered
+      ? {
+          spentConvertedUsd: sql`${budgetAccounts.spentConvertedUsd} + ${charged.costUsd}`,
+        }
+      : {}),
+  };
+}
+
 /** The settle in a transaction the caller holds, locked as reserveBudgetIn. */
 export async function settleBudgetIn(
   tx: Database,
-  input: { callId: string; actual: BudgetAmount },
+  input: { callId: string; actual: BudgetActual },
 ): Promise<BudgetSettleResult> {
   const { callId, actual } = input;
   assertBudgetAmount(actual);
@@ -366,7 +405,9 @@ export async function settleBudgetIn(
     .for("update");
   if (!row) return "unknown";
   if (row.state === "settled") return "already_settled";
-  const costUsd = row.unmetered ? 0 : toStoredCost(actual.costUsd);
+  const costUsd = toStoredCost(
+    row.unmetered ? (actual.convertedUsd ?? 0) : actual.costUsd,
+  );
   if (row.state === "resolved") {
     return adjustResolvedIn(tx, row, { costUsd, tokens: actual.tokens });
   }
@@ -388,8 +429,7 @@ export async function settleBudgetIn(
     await tx
       .update(budgetAccounts)
       .set({
-        spentCostUsd: sql`${budgetAccounts.spentCostUsd} + ${costUsd}`,
-        spentTokens: sql`${budgetAccounts.spentTokens} + ${actual.tokens}`,
+        ...spentIncrease(row, { costUsd, tokens: actual.tokens }),
         ...(held
           ? {
               reservedCostUsd: sql`${budgetAccounts.reservedCostUsd} - ${row.costUsd}`,
@@ -473,7 +513,8 @@ async function adjustResolvedIn(
       callId: row.callId,
       workspaceId: row.workspaceId,
       accountId: row.accountId,
-      reportedCostUsd: reported.costUsd,
+      // What usage reads take as billed; `costUsd` is the budget's side.
+      reportedCostUsd: row.unmetered ? 0 : reported.costUsd,
       reportedTokens: reported.tokens,
       ...adjustment,
     })
@@ -483,10 +524,7 @@ async function adjustResolvedIn(
   if (row.accountId !== null) {
     await tx
       .update(budgetAccounts)
-      .set({
-        spentCostUsd: sql`${budgetAccounts.spentCostUsd} + ${adjustment.costUsd}`,
-        spentTokens: sql`${budgetAccounts.spentTokens} + ${adjustment.tokens}`,
-      })
+      .set(spentIncrease(row, adjustment))
       .where(eq(budgetAccounts.id, row.accountId));
   }
   return "adjusted";
@@ -614,6 +652,8 @@ export type BudgetUsage = {
   agentStopPercent: number;
   /** Charged calls whose amount is still an estimate. */
   estimatedCallCount: number;
+  /** The part of the dollars spent no provider bills, at list price. */
+  convertedCostUsd: number;
   costUsd: BudgetPartUsage;
   tokens: BudgetPartUsage;
 };
@@ -664,6 +704,7 @@ export async function budgetUsageOf(
       timeZone: sql<string>`now_month.time_zone`,
       spentCostUsd: budgetAccounts.spentCostUsd,
       spentTokens: budgetAccounts.spentTokens,
+      spentConvertedUsd: budgetAccounts.spentConvertedUsd,
       reservedCostUsd: budgetAccounts.reservedCostUsd,
       reservedTokens: budgetAccounts.reservedTokens,
       estimated: sql<number>`(
@@ -711,6 +752,7 @@ export async function budgetUsageOf(
     timeZone: row.timeZone,
     agentStopPercent: ROOT_NONE_LIMIT_PERCENT,
     estimatedCallCount: row.estimated ?? 0,
+    convertedCostUsd: row.spentConvertedUsd ?? 0,
     costUsd: partOf(
       (amount) => amount.costUsd,
       limit.costUsd === null ? null : { costUsd: limit.costUsd, tokens: null },

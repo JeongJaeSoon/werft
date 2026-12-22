@@ -1,4 +1,6 @@
 import {
+  AGENT_BUDGET_ZERO_REASON,
+  budgetZeroNotice,
   CONVERSATION_TURN_TEXT_MAX,
   type ConversationTopicId,
   type EngagementKind,
@@ -204,7 +206,7 @@ export type SlackSessionHandlerDeps = BotTalkDeps & {
   /** Stops a thread's work when its requester asks. */
   stops: Pick<SessionStop, "stop" | "stoppedBefore">;
   /** The agent's active release, which a new thread's session runs. */
-  agentDetails: Pick<AgentStore, "get">;
+  agentDetails: Pick<AgentStore, "get" | "budgetZeroReader">;
   /**
    * Slack names no repository, so a session starts as `releaseStartable`
    * says; true when it cannot (no usable repository, a repository outside the
@@ -2982,6 +2984,29 @@ export function createSlackSessionHandler(
         await notice("repository_required", { message: "repositoryRequired" });
       } else if (error.code === "RELEASE_SPEC_UNAVAILABLE") {
         await notice("release_unavailable", { message: "releaseUnavailable" });
+      } else if (reasonCodeOf(error.details) === AGENT_BUDGET_ZERO_REASON) {
+        const outsider =
+          slackUserKindOf(user, claim.teamId) !== "member" ||
+          (!dm &&
+            (
+              await deps.bindings.findLiveSlackChannel(
+                agent.installationId,
+                event.channel,
+              )
+            )?.externalShared === true);
+        const userId = outsider ? null : caller.actor?.userId;
+        await notice(
+          AGENT_BUDGET_ZERO_REASON,
+          budgetZeroNotice(
+            userId
+              ? await deps.agentDetails.budgetZeroReader(
+                  agent.workspaceId,
+                  agent.agentId,
+                  userId,
+                )
+              : null,
+          ),
+        );
       } else if (reasonCodeOf(error.details) === "caller_limited") {
         await notice("caller_limited", {
           message: CALLER_LIMITED_NOTICE[callerLimitDimensionOf(error.details)],

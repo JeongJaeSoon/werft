@@ -7,6 +7,7 @@ export {
   managingTeamName,
   releaseSuperseded,
 } from "./agents.ts";
+export { awaitingBudget } from "./awaiting-budget.ts";
 export {
   type ConversationGate,
   conversationGate,

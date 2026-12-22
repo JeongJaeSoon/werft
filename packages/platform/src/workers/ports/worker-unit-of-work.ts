@@ -333,6 +333,7 @@ export type ProviderUsageInput = {
     rates: ModelRateBook;
   }): {
     costUsd: number;
+    convertedUsd?: number;
     pricedBy: PricedBy;
     ratesSetAt?: string;
   };

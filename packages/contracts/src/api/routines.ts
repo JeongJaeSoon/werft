@@ -178,6 +178,7 @@ export const routineRunSchema = z
         "place_unreachable",
         "thread_work_stopped",
         "budget_refused",
+        "budget_zero",
         "membership_unconfirmed",
         "unchanged",
         "source_unreadable",

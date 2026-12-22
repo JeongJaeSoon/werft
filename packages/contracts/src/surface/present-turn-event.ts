@@ -56,6 +56,7 @@ export type TurnEventMessageKey =
   | "session.event.error.budgetAccountUserDated"
   | "session.event.error.budgetAccountTeamDated"
   | "session.event.error.budgetAccountAgentDated"
+  | "session.event.error.agentBudgetZero"
   | "session.event.error.budgetReserve"
   | "session.event.error.sessionSpend"
   | "session.event.error.sessionUnknownPriceTokens"
@@ -744,6 +745,13 @@ function present(
         typeof data.budget_owner === "string" &&
         Object.hasOwn(BUDGET_ACCOUNT_EVENT_MESSAGES, data.budget_owner)
       ) {
+        if (data.budget_zero === "true") {
+          return {
+            label: message("session.event.kind.error"),
+            summary: [message("session.event.error.agentBudgetZero")],
+            error: true,
+          };
+        }
         // Only the call's reserve took the account over its line; an event
         // an older image wrote keeps none and reads as the limit reached.
         const reserve = costUsdSchema.safeParse(data.reserve_cost_usd);

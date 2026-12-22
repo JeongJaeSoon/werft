@@ -21,11 +21,13 @@ import {
 import type { Database } from "./queries.ts";
 import * as schema from "./schema.ts";
 import {
+  agentAdmins,
   agentReleases,
   attempts,
   events,
   installationConfig,
   linkedAccounts,
+  memberships,
   memberTeams,
   sessionLinks,
   sessions,
@@ -325,6 +327,71 @@ const refuse = (
     owner,
   });
 
+test("a turn refused over a budget of 0 is owed an answer with what the person is to the agent and whom to ask; a guest, someone who left and a shared channel get none of it", async () => {
+  const who = await threaded();
+  await db
+    .insert(memberships)
+    .values({ workspaceId: WORKSPACE, userId: who.userId, role: "member" });
+  await who.run();
+  expect(
+    await recordBudgetAccountRefusal(db, {
+      ...who,
+      turnId: "1",
+      owner: "agent",
+      budgetZero: true,
+    }),
+  ).toBe("recorded");
+  await who.run();
+  const read = async () => {
+    const [turn] = (
+      await createPostgresSlackOutboxStore(db).unansweredTurns(50)
+    ).filter((owedTurn) => owedTurn.turnId === 1);
+    expect(turn?.budgetRefusal?.zero).toBe(true);
+    return turn?.budgetZeroReader;
+  };
+  const member = { admins: ["Admin"], more_admins: 0, role: "member" };
+  expect(await read()).toEqual(member as never);
+
+  await db
+    .insert(agentAdmins)
+    .values({
+      workspaceId: WORKSPACE,
+      agentId: who.agentId,
+      userId: who.userId,
+    });
+  expect(await read()).toEqual({ ...member, role: "agent_admin" } as never);
+
+  const setKind = (kind: string) =>
+    client.query(
+      "UPDATE turns SET requester_auth = jsonb_set(requester_auth, '{slack_user_kind}', to_jsonb($1::text))",
+      [kind],
+    );
+  await setKind("guest");
+  expect(await read()).toBeNull();
+  await setKind("member");
+  expect(await read()).not.toBeNull();
+
+  const sharing = (shared: boolean) =>
+    client.query("UPDATE surface_bindings SET external_shared = $1", [shared]);
+  await client.query(
+    `INSERT INTO surface_bindings (id, workspace_id, agent_id, surface,
+       installation_id, external_surface_id, surface_kind, mode,
+       ceiling_actions, ceiling_disclosure, status, external_shared)
+     SELECT gen_random_uuid(), workspace_id, agent_id, 'slack', installation_id,
+       channel_id, 'public_channel', 'on', '{}', 'full', 'ready', true
+     FROM session_links`,
+  );
+  expect(await read()).toBeNull();
+  await sharing(false);
+  expect(await read()).not.toBeNull();
+
+  await db
+    .update(memberships)
+    .set({ disabledAt: new Date() })
+    .where(eq(memberships.userId, who.userId));
+  expect(await read()).toBeNull();
+});
+
 describe("a budget account's refusal on its session", () => {
   test("a person's call the agent's budget refused names the agent's account, on the turn the call was chosen for, once", async () => {
     const who = await threaded();
@@ -409,6 +476,7 @@ describe("a budget account's refusal on its session", () => {
       reserveCostUsd: 0.99804,
       timeZone: "UTC",
       liftsOn: NEXT_UTC_FIRST,
+      zero: false,
     });
     await who.run();
     expect(await owed(who.sessionId)).toEqual([
@@ -450,6 +518,7 @@ describe("a budget account's refusal on its session", () => {
         reserveCostUsd: null,
         timeZone: "UTC",
         liftsOn: NEXT_UTC_FIRST,
+        zero: false,
       });
     }
   });
@@ -472,6 +541,7 @@ describe("a budget account's refusal on its session", () => {
       reserveCostUsd: null,
       timeZone: "UTC",
       liftsOn: NEXT_UTC_FIRST,
+      zero: false,
     });
     await who.run();
     expect(await owed(who.sessionId)).toEqual([
@@ -513,6 +583,7 @@ describe("a budget account's refusal on its session", () => {
       reserveCostUsd: null,
       timeZone: "Asia/Seoul",
       liftsOn,
+      zero: false,
     });
     expect((await owed(who.sessionId))[0]?.budgetRefusal).toEqual({
       owner: "team",
@@ -899,6 +970,7 @@ describe("budgetAccountRefused", () => {
       reserveCostUsd: null,
       timeZone: "UTC",
       liftsOn: NEXT_UTC_FIRST,
+      zero: false,
     });
     // The refused turn ends failed; the next one is still before any
     // completion, so the refusal still shows.
@@ -912,6 +984,7 @@ describe("budgetAccountRefused", () => {
       reserveCostUsd: null,
       timeZone: "UTC",
       liftsOn: NEXT_UTC_FIRST,
+      zero: false,
     });
     // That turn's calls went through: its events follow the refusal.
     await db.insert(events).values({
@@ -950,6 +1023,7 @@ describe("budgetAccountRefused", () => {
       reserveCostUsd: null,
       timeZone: "UTC",
       liftsOn: NEXT_UTC_FIRST,
+      zero: false,
     });
   });
 

@@ -1,6 +1,7 @@
 import type {
   AdmissionState,
   BudgetOwnerKind,
+  BudgetZeroReader,
   ConversationInputId,
   ConversationKind,
   ConversationTurnId,
@@ -478,7 +479,9 @@ export type SurfaceUnansweredTurn = SurfaceLinkedTurnTarget & {
    * reserve took the account over its line; null when it spent to the line,
    * or an older image kept the refusal. `timeZone`: the budget time zone its
    * month lifts in; absent when an older image kept it, which lifts in UTC.
-   * `liftsOn`: the day it lifts on there, absent likewise.
+   * `liftsOn`: the day it lifts on there, absent likewise. `zero`: the agent
+   * has no budget at all, told each time to the person who asked alone,
+   * except in a direct message.
    * Null or absent otherwise.
    */
   budgetRefusal?: {
@@ -487,7 +490,14 @@ export type SurfaceUnansweredTurn = SurfaceLinkedTurnTarget & {
     reserveCost?: string | null;
     timeZone?: string | null;
     liftsOn?: string | null;
+    zero?: true;
   } | null;
+  /**
+   * What the person who asked is to the agent, read when `budgetRefusal.zero`;
+   * null for a guest, for someone who left, and in a channel shared with
+   * another organization.
+   */
+  budgetZeroReader?: BudgetZeroReader | null;
   /**
    * Which of the session's own limits refused a call of the turn, as
    * recordSessionLimitRefusal kept it on the turn; null or absent when none

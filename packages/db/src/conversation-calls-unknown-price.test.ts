@@ -155,6 +155,24 @@ const usageOf = (model: string, inputTokens: number): ProviderUsage => ({
 
 const conversationOf = new Map<string, ConversationId>();
 
+/** Gives the agent a budget it has already spent this month. */
+async function spendBudget(agentId: string) {
+  await saveBudgetLimit(
+    db,
+    WORKSPACE,
+    { kind: "agent", agentId },
+    { costUsd: 1 },
+  );
+  await db.insert(budgetAccounts).values({
+    id: randomUUID() as never,
+    workspaceId: WORKSPACE,
+    ownerKind: "agent",
+    ownerId: agentId,
+    periodStart: sql<string>`date_trunc('month', clock_timestamp() AT TIME ZONE 'UTC')::date`,
+    spentCostUsd: 1,
+  });
+}
+
 async function agentOf(options: { teamArchived?: boolean } = {}) {
   const teamId = randomUUID();
   const agentId = randomUUID();
@@ -1026,12 +1044,7 @@ describe("a conversation turn's calls and a model of unknown price", () => {
 
   test("a turn's call refused where the account had already reached its line keeps no reserve cost", async () => {
     const { agentId, conversationId } = await agentOf();
-    await saveBudgetLimit(
-      db,
-      WORKSPACE,
-      { kind: "agent", agentId },
-      { costUsd: 0, tokens: null },
-    );
+    await spendBudget(agentId);
     const turn = await permitOf(agentId, conversationId, PRICED);
     expect(await turn.call()).toMatchObject({
       outcome: "refused",
@@ -1054,12 +1067,7 @@ describe("a conversation turn's calls and a model of unknown price", () => {
 
   test("a turn's call its account's limit and the model's unknown price both refused keeps both: a budget refusal, the unknown price beside it", async () => {
     const { agentId, conversationId } = await agentOf();
-    await saveBudgetLimit(
-      db,
-      WORKSPACE,
-      { kind: "agent", agentId },
-      { costUsd: null, tokens: 1 },
-    );
+    await spendBudget(agentId);
     const turn = await permitOf(agentId, conversationId, UNPRICED);
     expect(await turn.call()).toMatchObject({
       outcome: "refused",
@@ -1074,7 +1082,7 @@ describe("a conversation turn's calls and a model of unknown price", () => {
       })
       .from(conversationTurnPermits)
       .where(eq(conversationTurnPermits.turnId, turn.turnId));
-    // Past the token line with no amount held: no cost to name.
+    // Past the line with no amount held: no cost to name.
     expect(permit).toEqual({
       refusal: "budget",
       refusedBy: "budget",
@@ -1136,8 +1144,8 @@ describe("a conversation turn's calls and a model of unknown price", () => {
 describe("reserveBudgetIn asks the judgment of unknown price whatever the limit says", () => {
   // The four meetings of the account's limit and the judgment: refused when
   // either refuses, as before; asked in all four. The limit's refusal says
-  // the reserve took it past its token line, holding no amount to name.
-  const byReserve = { reason: "reserve", reserveCostUsd: null } as const;
+  // the reserve took it past its line, and what the reserve was.
+  const byReserve = { reason: "reserve", reserveCostUsd: 2 } as const;
   test.each([
     [true, true, { outcome: "reserved" }],
     [true, false, { outcome: "refused", by: "unknown_price_tokens" }],
@@ -1155,14 +1163,12 @@ describe("reserveBudgetIn asks the judgment of unknown price whatever the limit 
     "limit admits %p, judgment admits %p",
     async (limitAdmits, judgmentAdmits, expected) => {
       const agentId = randomUUID();
-      if (!limitAdmits) {
-        await saveBudgetLimit(
-          db,
-          WORKSPACE,
-          { kind: "agent", agentId },
-          { costUsd: null, tokens: 1 },
-        );
-      }
+      await saveBudgetLimit(
+        db,
+        WORKSPACE,
+        { kind: "agent", agentId },
+        { costUsd: 1 },
+      );
       const asked: (string | null)[] = [];
       const result = await db.transaction((tx) =>
         reserveBudgetIn(
@@ -1171,7 +1177,7 @@ describe("reserveBudgetIn asks the judgment of unknown price whatever the limit 
             callId: randomUUID(),
             workspaceId: WORKSPACE,
             choice: { rootKind: "key", owner: { kind: "agent", agentId } },
-            reserve: { costUsd: 0, tokens: T },
+            reserve: { costUsd: limitAdmits ? 0 : 2, tokens: T },
             unmetered: false,
           },
           async (accountId) => {

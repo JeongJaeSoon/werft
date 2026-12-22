@@ -95,6 +95,7 @@ export {
 } from "./session-shares.ts";
 export { requesterAuthOf, turnSubmitter } from "./turn-submission.ts";
 export { userDisplayName } from "./user-names.ts";
+export { budgetZeroReader, namedWorkspaceAdmins } from "./workspace-admins.ts";
 export { lockManager } from "./workspace-settings.ts";
 export {
   recordEgressStopRefusal,

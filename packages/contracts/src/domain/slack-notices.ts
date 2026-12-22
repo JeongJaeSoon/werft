@@ -9,7 +9,13 @@ import {
   TURN_STORAGE_UNAVAILABLE_REASON,
   TURN_WORKER_GONE_REASON,
 } from "../worker-protocol/turn-reasons.ts";
-import type { BudgetOwnerKind } from "./budget.ts";
+import {
+  type BudgetOwnerKind,
+  type BudgetZeroReader,
+  type NamedAdmins,
+  namedAdminsText,
+  withNamedAdmins,
+} from "./budget.ts";
 import { noticeUsd } from "./cost.ts";
 
 // What the person a Slack decision refused sees, only them and once per
@@ -184,6 +190,17 @@ const SLACK_NOTICE_MESSAGES_KO = {
     "에이전트 팀의 이번 달 예산 한도에 닿아 모델을 부르지 못했어요. 다음 달 1일(UTC)에 풀리고, 그 전에는 워크스페이스 관리자가 한도를 올리면 풀려요",
   budgetAccountAgent:
     "에이전트의 이번 달 예산 한도에 닿아 모델을 부르지 못했어요. 다음 달 1일(UTC)에 풀리고, 그 전에는 워크스페이스 관리자가 한도를 올리면 풀려요",
+  // The agent has no budget at all, so it runs for no one: said to a workspace
+  // admin, the agent's own admin and any other member, in the console's words
+  // (`{admins}`: who can set one). The last is all a guest or a channel shared
+  // with another organization is told.
+  agentBudgetZeroAdmin:
+    "월 예산이 $0이라 누가 불러도 움직이지 않습니다. 예산을 정하면 바로 움직입니다.",
+  agentBudgetZeroAgentAdmin:
+    "월 예산이 $0이라 누가 불러도 움직이지 않습니다. 워크스페이스 어드민({admins})이 예산을 정하면 움직입니다.",
+  agentBudgetZeroMember:
+    "월 예산이 없어 지금은 움직이지 않습니다. 워크스페이스 어드민({admins})이 예산을 정하면 쓸 수 있습니다.",
+  agentUnavailable: "지금은 쓸 수 없습니다.",
   // The account's limit refused only for the call's reserve, its `{cost}`:
   // what it spent is still under the line. The unasked line is an agent's
   // own turn's, which a mention makes a person's request.
@@ -540,6 +557,13 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "エージェントのチームの今月の予算上限に達したため、モデルを呼び出せませんでした。来月1日（UTC）に解除されます。それより前に使うには、ワークスペースの管理者に上限を上げてもらってください",
     budgetAccountAgent:
       "エージェントの今月の予算上限に達したため、モデルを呼び出せませんでした。来月1日（UTC）に解除されます。それより前に使うには、ワークスペースの管理者に上限を上げてもらってください",
+    agentBudgetZeroAdmin:
+      "月間予算が$0のため、誰が呼び出しても動きません。予算を設定するとすぐに動きます。",
+    agentBudgetZeroAgentAdmin:
+      "月間予算が$0のため、誰が呼び出しても動きません。ワークスペースの管理者（{admins}）が予算を設定すると動きます。",
+    agentBudgetZeroMember:
+      "月間予算がないため、今は動きません。ワークスペースの管理者（{admins}）が予算を設定すると使えます。",
+    agentUnavailable: "現在は使えません。",
     budgetReserve:
       "この呼び出しの最大見込み費用（{cost}）が予算の残りの基準を超えるため、モデルを呼び出しませんでした",
     budgetReserveUnasked:
@@ -820,6 +844,13 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "The agent team's monthly budget limit was reached, so the model could not be called. It lifts on the 1st of next month (UTC), or sooner when a workspace admin raises the limit",
     budgetAccountAgent:
       "The agent's monthly budget limit was reached, so the model could not be called. It lifts on the 1st of next month (UTC), or sooner when a workspace admin raises the limit",
+    agentBudgetZeroAdmin:
+      "The monthly budget is $0, so this agent does not run for anyone. It runs as soon as you set one.",
+    agentBudgetZeroAgentAdmin:
+      "The monthly budget is $0, so this agent does not run for anyone. It runs once a workspace admin ({admins}) sets one.",
+    agentBudgetZeroMember:
+      "It has no monthly budget, so it does not run now. You can use it once a workspace admin ({admins}) sets one.",
+    agentUnavailable: "Not available right now.",
     budgetReserve:
       "This call's highest expected cost ({cost}) goes past what is left of the budget, so the model was not called",
     budgetReserveUnasked:
@@ -1044,6 +1075,8 @@ export type SlackNotice = {
   time?: Date;
   /** What a message's `{cost}` stands for, in USD. */
   cost?: number;
+  /** What a message's `{admins}` stands for. */
+  admins?: NamedAdmins;
   /** A console page the line points to: where the person links their Slack account, or the agent list. */
   link_url?: string;
 };
@@ -1066,12 +1099,39 @@ export function slackCutOffWords(
   return undefined;
 }
 
-/** A notice's words in one language, its `{count}`, `{time}` and `{cost}` filled in. */
+const BUDGET_ZERO_NOTICE = {
+  admin: "agentBudgetZeroAdmin",
+  agent_admin: "agentBudgetZeroAgentAdmin",
+  member: "agentBudgetZeroMember",
+} as const satisfies Record<BudgetZeroReader["role"], SlackNoticeMessage>;
+
+/**
+ * What the person who called an agent with a budget of 0 is told; `null` is
+ * anyone outside the workspace, who learns neither why nor whom to ask.
+ */
+export function budgetZeroNotice(reader: BudgetZeroReader | null): SlackNotice {
+  if (reader === null) return { message: "agentUnavailable" };
+  const { role, admins, more_admins } = reader;
+  return {
+    message: BUDGET_ZERO_NOTICE[role],
+    ...(role === "admin" ? {} : { admins: { admins, more_admins } }),
+  };
+}
+
+// A name is written by its owner: as Slack text it must not read as a mention
+// or a link.
+const slackEscaped = (text: string) =>
+  text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
+
+/** A notice's words in one language, its `{count}`, `{time}`, `{cost}` and `{admins}` filled in. */
 export function slackNoticeText(
   locale: UserLocale,
-  notice: Pick<SlackNotice, "message" | "count" | "time" | "cost">,
+  notice: Pick<SlackNotice, "message" | "count" | "time" | "cost" | "admins">,
 ): string {
-  let text: string = SLACK_NOTICE_MESSAGES[locale][notice.message];
+  let text = withNamedAdmins(
+    SLACK_NOTICE_MESSAGES[locale][notice.message],
+    slackEscaped(namedAdminsText(locale, notice.admins)),
+  );
   if (notice.count !== undefined) {
     text = text.replaceAll("{count}", String(notice.count));
   }

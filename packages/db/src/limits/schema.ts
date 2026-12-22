@@ -272,6 +272,15 @@ export const budgetAccounts = pgTable(
     spentTokens: bigint("spent_tokens", { mode: "number" })
       .notNull()
       .default(0),
+    // The part of spent_cost_usd no provider bills: calls on a connection
+    // that bills nothing, counted at the model's list price.
+    spentConvertedUsd: numeric("spent_converted_usd", {
+      precision: 14,
+      scale: 6,
+      mode: "number",
+    })
+      .notNull()
+      .default(0),
     reservedCostUsd: numeric("reserved_cost_usd", {
       precision: 14,
       scale: 6,
@@ -326,7 +335,7 @@ export const budgetReservations = pgTable(
       .$type<BudgetAccountId>()
       .references(() => budgetAccounts.id),
     rootKind: text("root_kind").$type<BudgetRootKind>().notNull(),
-    // The connection bills nothing: the costs stay 0 and only tokens count.
+    // The connection bills nothing: the costs are the model's list price.
     unmetered: boolean().notNull(),
     costUsd: numeric("cost_usd", {
       precision: 14,
@@ -378,10 +387,6 @@ export const budgetReservations = pgTable(
     check(
       "budget_reservations_nonneg_check",
       sql`${budgetCostOk(table.costUsd)} AND ${budgetTokensOk(table.tokens)} AND ${budgetCostOk(table.settledCostUsd)} AND ${budgetTokensOk(table.settledTokens)}`,
-    ),
-    check(
-      "budget_reservations_unmetered_check",
-      sql`NOT ${table.unmetered} OR (${table.costUsd} = 0 AND coalesce(${table.settledCostUsd}, 0) = 0)`,
     ),
   ],
 );

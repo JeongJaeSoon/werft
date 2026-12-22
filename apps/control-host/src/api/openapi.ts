@@ -5578,10 +5578,13 @@ export const API_ROUTE_DECLARATIONS = [
         "CHECKPOINT_UNAVAILABLE",
         "TAKEOVER_REQUIRED",
         "SOURCE_DELETED",
+        "AGENT_NOT_RUNNABLE",
       ],
       413: ["PAYLOAD_TOO_LARGE", "STORAGE_LIMIT_EXCEEDED"],
     },
     errorNotes: {
+      AGENT_NOT_RUNNABLE:
+        "Here `details.reason_code` is `agent_budget_zero`: the agent's monthly budget is 0. Nothing is queued; send the message again once a workspace admin sets a budget.",
       UNSUPPORTED_CAPABILITY:
         "A failed session that has no runtime spec pinned on its own model, which it needs to run again once specs are authoritative; nothing is queued.",
       CHECKPOINT_UNAVAILABLE:
@@ -6821,9 +6824,12 @@ export const API_ROUTE_DECLARATIONS = [
         "PENDING_REQUESTS_OPEN",
         "TAKEOVER_REQUIRED",
         "SOURCE_DELETED",
+        "AGENT_NOT_RUNNABLE",
       ],
     },
     errorNotes: {
+      AGENT_NOT_RUNNABLE:
+        "Here `details.reason_code` is `agent_budget_zero`: the agent's monthly budget is 0. The session stays as it is; resume it once a workspace admin sets a budget.",
       SOURCE_DELETED:
         "A Slack message among the sources of one of the session's turns was deleted. The session cannot resume; close it.",
       PENDING_REQUESTS_OPEN:
@@ -7282,7 +7288,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Agents",
     summary: "The workspace's agents",
     description:
-      "Lists the workspace's agents newest `created_at` first (ties by `id`, descending), `limit` per page (default 50, at most 100). Pass `next_cursor` back as `cursor` for the next page; it is null on the last one. A cursor that does not decode to a position in that order answers 400; a cursor only positions the read, so one from another workspace shows nothing of it. A member lists only the agents they are inside (admins every agent, anyone else the agents they administer or whose managing team they are a live member of), and of those not a private agent they may not use, as if it did not exist (the same rule as `GET /v1/usable-agents` and a session start), each agent's row being its information (name, slug, description, managing team id and name, status, active release id) and its `activation`. `status` is the record's state, as before (a draft never switched on is `active` too), and does not say whether the agent is switched on: `activation` does, `active` for the agents `GET /v1/agents/counts` counts in `active` and `draft` for those it counts in `draft`. `include=summary` adds to each item a `summary` of what a card shows (the version people talk to, its connection, live credential bindings, admins, and how many of the agent's sessions the caller can see are `needs_input` and `running`, as `GET /v1/sessions` shows them, and `pending_channel_count`: how many of its private channels wait for approval while its Slack app is installed, counted only for a caller who may approve them and 0 for anyone else, `session_count`: all of the agent's sessions the caller can see, `connection_counts`: its Slack channels in use and the repositories its GitHub settings name while the switch is on, and `routine_count`: its routines not deleted), read for the whole page at once, only on the agents whose settings the caller reads (`GET /v1/agents/{id}`); the other items come without it. Without `include` the items are as before. `q` keeps the agents whose name or slug contains it, ignoring case, `ids` the agents named (at most 100; an id of no agent in the workspace is left out), `ownerless=true` the agents no one live administers now (`ownerless` true: no admin of its own, no live member of an admin team and no lead of its live managing team; workspace admins do not count); each narrows the same order, so the cursor works as before. API keys are refused.",
+      "Lists the workspace's agents newest `created_at` first (ties by `id`, descending), `limit` per page (default 50, at most 100). Pass `next_cursor` back as `cursor` for the next page; it is null on the last one. A cursor that does not decode to a position in that order answers 400; a cursor only positions the read, so one from another workspace shows nothing of it. A member lists only the agents they are inside (admins every agent, anyone else the agents they administer or whose managing team they are a live member of), and of those not a private agent they may not use, as if it did not exist (the same rule as `GET /v1/usable-agents` and a session start), each agent's row being its information (name, slug, description, managing team id and name, status, active release id) and its `activation`. `status` is the record's state, as before (a draft never switched on is `active` too), and does not say whether the agent is switched on: `activation` does, `active` for the agents `GET /v1/agents/counts` counts in `active` and `draft` for those it counts in `draft`. `include=summary` adds to each item a `summary` of what a card shows (the version people talk to, its connection, live credential bindings, admins, and how many of the agent's sessions the caller can see are `needs_input` and `running`, as `GET /v1/sessions` shows them, and `pending_channel_count`: how many of its private channels wait for approval while its Slack app is installed, counted only for a caller who may approve them and 0 for anyone else, `session_count`: all of the agent's sessions the caller can see, `connection_counts`: its Slack channels in use and the repositories its GitHub settings name while the switch is on, and `routine_count`: its routines not deleted), read for the whole page at once, only on the agents whose settings the caller reads (`GET /v1/agents/{id}`); the other items come without it. Without `include` the items are as before. `q` keeps the agents whose name or slug contains it, ignoring case, `ids` the agents named (at most 100; an id of no agent in the workspace is left out), `ownerless=true` the agents no one live administers now (`ownerless` true: no admin of its own, no live member of an admin team and no lead of its live managing team; workspace admins do not count), `awaiting_budget=true` the agents whose monthly budget is 0; each narrows the same order, so the cursor works as before. API keys are refused.",
     scope: "write",
     auth: "session",
     query: "ListAgentsQuery",
@@ -7306,7 +7312,7 @@ export const API_ROUTE_DECLARATIONS = [
     summary:
       "How many agents the workspace has, by state, and how many the caller administers",
     description:
-      "`all` is how many agents GET /v1/agents lists read to the last page; `administered` is how many of them the caller administers now, directly or through a team they are a live member of; `active` is how many are `active` with an `active_release_id`, and `draft` how many are not `archived` and have none yet; `ownerless` how many no one live administers now, the rows `ownerless=true` lists; `slack_installed` how many, archived ones aside, have their Slack app installed now, a hand-made app included. Answered for the same callers as the list, over the same agents: every member counts what the list shows them, so a private agent the caller may not use is in no count. API keys are refused. It changes nothing.",
+      "`all` is how many agents GET /v1/agents lists read to the last page; `administered` is how many of them the caller administers now, directly or through a team they are a live member of; `active` is how many are `active` with an `active_release_id`, and `draft` how many are not `archived` and have none yet; `ownerless` how many no one live administers now, the rows `ownerless=true` lists; `awaiting_budget` how many have a monthly budget of 0, the rows `awaiting_budget=true` lists; `slack_installed` how many, archived ones aside, have their Slack app installed now, a hand-made app included. Answered for the same callers as the list, over the same agents: every member counts what the list shows them, so a private agent the caller may not use is in no count. API keys are refused. It changes nothing.",
     auth: "session",
     success: {
       status: 200,
@@ -7320,6 +7326,7 @@ export const API_ROUTE_DECLARATIONS = [
           draft: 24,
           inactive: 7,
           ownerless: 1,
+          awaiting_budget: 2,
           slack_installed: 12,
         },
       },
@@ -7333,7 +7340,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Agents",
     summary: "Create an agent and its first card version",
     description:
-      "Without `connection_id` nothing is released or activated. With it the save makes the first release on that connection and activates it, as `PATCH /v1/agents/{id}` does; the card's `model` must be one the connection offers (`GET /v1/connections`). The agent and its card are kept when the release is refused: `release.status` is then `failed` with the reason, and the agent's `draft` holds the request until a new save. The creator administers the agent. `managing_team_id` is required (400 BAD_REQUEST with a `details.issues` entry at `managing_team_id` when absent): an admin names any live team (404 when there is none by that id), anyone else only a team they are in (403 FORBIDDEN, `details.reason_code` `team_not_allowed`). A slug already used in the workspace answers 409 ALREADY_EXISTS. A team with no active member answers 409 LAST_AGENT_ADMIN (`details.agent_ids` empty): its members would be the agent's admins, and there would be none. API keys are refused. The body is at most 320 KiB for a console session of a workspace admin, so `card.agents_md` can reach its 256 KiB, and the usual 64 KiB for a member's console session (413 beyond it). An API key gets 403 `web_session_required` whatever the size.",
+      "Without `connection_id` nothing is released or activated. With it the save makes the first release on that connection and activates it, as `PATCH /v1/agents/{id}` does; the card's `model` must be one the connection offers (`GET /v1/connections`). The agent and its card are kept when the release is refused: `release.status` is then `failed` with the reason, and the agent's `draft` holds the request until a new save. The creator administers the agent. `monthly_budget_usd` sets its monthly budget with it: only a workspace admin may send it, and from anyone else the request is 403 and no agent is made. Left out, the budget is 0 and the agent runs for no one until an admin sets one (`PUT /v1/agents/{id}/budget-limit`). `managing_team_id` is required (400 BAD_REQUEST with a `details.issues` entry at `managing_team_id` when absent): an admin names any live team (404 when there is none by that id), anyone else only a team they are in (403 FORBIDDEN, `details.reason_code` `team_not_allowed`). A slug already used in the workspace answers 409 ALREADY_EXISTS. A team with no active member answers 409 LAST_AGENT_ADMIN (`details.agent_ids` empty): its members would be the agent's admins, and there would be none. API keys are refused. The body is at most 320 KiB for a console session of a workspace admin, so `card.agents_md` can reach its 256 KiB, and the usual 64 KiB for a member's console session (413 beyond it). An API key gets 403 `web_session_required` whatever the size.",
     auth: "session",
     body: "CreateAgentRequest",
     success: { status: 201, schema: "SaveAgentResponse" },
@@ -9645,17 +9652,17 @@ export const API_ROUTE_DECLARATIONS = [
     path: "/v1/agents/{id}/budget-limit",
     operationId: "getAgentBudgetLimit",
     tag: "Agents",
-    summary: "An agent's monthly budget limit",
+    summary: "An agent's monthly budget",
     description:
-      "Admins and the agent's admins (`agent.budget_read`); anyone else is 403. An id that is no live agent of this workspace is 404. What the agent's calls are held to each month, months cut in the installation's budget time zone (`usage.time_zone`). Both parts `null` is no limit. `revision` is opaque: compare it, never read it as a number or a time. It changes on every write of the limit and is `null` while the agent has no limit. `usage` is the agent's account this month as the budget ledger keeps it: `spent` counts calls settled from an estimate, `reserved` what running calls hold. `agent_stopped` judges the two together against `agent_stop_percent` of the part's limit, and `stopped` against all of it, as a reservation does.",
+      "Admins and the agent's admins (`agent.budget_read`); anyone else is 403. An id that is no live agent of this workspace is 404. The budget is what the agent may spend each month in USD, months cut in the installation's budget time zone (`usage.time_zone`). It is 0 until an admin sets it, and at 0 the agent does not run for anyone. `revision` is opaque: compare it, never read it as a number or a time. It changes on every write of the budget and is `null` while none was ever set.\n\n`usage` is the agent's account this month. `cost_usd.spent` is taken from the budget and is the sum of two parts: `billed`, what the provider charges, and `converted`, what calls on connections nobody is billed for (`billing: none`) would have cost at the model's list price. A call settled from an estimate counts too. `reserved` is what running calls hold. `agent_stopped` judges `spent` and `reserved` together against `agent_stop_percent` of the budget, where the agent's own work stops, and `stopped` against all of it.\n\n`unpriced_model` names the model the agent runs on when nothing prices it: its calls take nothing from the budget until an admin enters its rates (`PUT /v1/installation/settings/connections/{id}/model-billing`). It is `null` otherwise.",
     auth: "session",
     success: {
       status: 200,
       schema: "AgentBudgetLimitResponse",
-      description: "The agent's limit and its account this month.",
+      description: "The agent's budget and its account this month.",
       example: {
         agent_id: EXAMPLE_AGENT_ID,
-        limit: { cost_usd: 50, tokens: null },
+        limit: { cost_usd: 50 },
         revision: "1764892800123456",
         usage: {
           period_start: "2026-12-01",
@@ -9664,17 +9671,15 @@ export const API_ROUTE_DECLARATIONS = [
           estimated_call_count: 1,
           cost_usd: {
             spent: 41.6,
+            billed: 30.2,
+            converted: 11.4,
             reserved: 0.5,
             agent_stopped: true,
             stopped: false,
           },
-          tokens: {
-            spent: 1250000,
-            reserved: 8000,
-            agent_stopped: null,
-            stopped: null,
-          },
+          tokens: { spent: 1250000, reserved: 8000 },
         },
+        unpriced_model: null,
       },
     },
     errors: [401, 403, 404, 503],
@@ -9684,23 +9689,22 @@ export const API_ROUTE_DECLARATIONS = [
     path: "/v1/agents/{id}/budget-limit",
     operationId: "putAgentBudgetLimit",
     tag: "Agents",
-    summary: "Set an agent's monthly budget limit",
+    summary: "Set an agent's monthly budget",
     description:
-      "Admins (`agent.budget.manage`); the agent's admins and anyone else are 403. An id that is no live agent of this workspace is 404. Replaces both parts: `cost_usd` (USD, kept to six decimals) and `tokens`, each `null` for no limit on it; both `null` takes the limit off. A `cost_usd` above 0 and below 0.0000005 is kept as 0, a $0 limit. It holds from the next reservation on, against what the agent's account has spent and holds this month, and is no part of a release. Writes a `set_agent_budget_limit` receipt with the limit before and after unless nothing changed (`receipt_id` null). Send the `revision` you read as `expected_revision` (`null` when it was `null`): a limit changed since (another tab, another admin) is 409 REVISION_CONFLICT and nothing is written. Left out, the limit is replaced whatever it is now.",
+      "Admins (`agent.budget.manage`); the agent's admins and anyone else are 403. An id that is no live agent of this workspace is 404. `cost_usd` is the new budget in USD, kept to six decimals (an amount below 0.0000005 is kept as 0). There is no unlimited budget. At 0 the agent stops for everyone: it starts nothing new, and its open sessions stop at their next model call. The budget holds from the next model call on, against what the agent has spent and holds this month, so raising it lets the agent run at once. It is no part of a release. Writes a `set_agent_budget_limit` receipt with the budget before and after unless nothing changed (`receipt_id` null). Send the `revision` you read as `expected_revision` (`null` when it was `null`): a budget changed since (another tab, another admin) is 409 REVISION_CONFLICT and nothing is written. Left out, the budget is replaced whatever it is now.",
     auth: "session",
     body: "PutAgentBudgetLimitRequest",
     requestExample: {
       cost_usd: 50,
-      tokens: null,
       expected_revision: "1764892800123456",
     },
     success: {
       status: 200,
       schema: "PutAgentBudgetLimitResponse",
-      description: "The limit now held.",
+      description: "The budget now held.",
       example: {
         agent_id: EXAMPLE_AGENT_ID,
-        limit: { cost_usd: 50, tokens: null },
+        limit: { cost_usd: 50 },
         revision: "1764892800234567",
         receipt_id: EXAMPLE_RECEIPT_ID,
       },
@@ -9782,7 +9786,7 @@ export const API_ROUTE_DECLARATIONS = [
     operationId: "getRoutine",
     tag: "Agents",
     summary: "A routine and its runs",
-    description: `The routine and its runs, newest scheduled time first, \`limit\` per page; pass \`next_cursor\` back as \`cursor\` for the next page. Each run's \`tokens_used\` is what its session used from the run's start: to now while it is \`open\`, to its end once ended; null for a skipped run, one with no session, and one that ended before this was kept. A \`skipped\` run with \`reason\` \`server_down\` stands for \`missed_count\` scheduled times the server was down for. A \`failed\` run says why in \`reason\` too: \`budget_refused\` when a budget refused its model call, what was in the way when that stopped it, else \`failed\`; null only on one that failed before reasons were kept. A paused routine's \`next_run_at\` is null: it does not run until it is on again. ${ROUTINE_WHO_SEES} A deleted routine, or one of another workspace, is 404. Signed in; API keys are refused. It changes nothing.`,
+    description: `The routine and its runs, newest scheduled time first, \`limit\` per page; pass \`next_cursor\` back as \`cursor\` for the next page. Each run's \`tokens_used\` is what its session used from the run's start: to now while it is \`open\`, to its end once ended; null for a skipped run, one with no session, and one that ended before this was kept. A \`skipped\` run with \`reason\` \`server_down\` stands for \`missed_count\` scheduled times the server was down for. One with \`reason\` \`budget_zero\` came while the agent's monthly budget was 0: it does not count toward the skips in a row that pause a routine. A \`failed\` run says why in \`reason\` too: \`budget_refused\` when a budget refused its model call, what was in the way when that stopped it, else \`failed\`; null only on one that failed before reasons were kept. A paused routine's \`next_run_at\` is null: it does not run until it is on again. ${ROUTINE_WHO_SEES} A deleted routine, or one of another workspace, is 404. Signed in; API keys are refused. It changes nothing.`,
     auth: "session",
     query: "GetRoutineQuery",
     success: {
@@ -12165,7 +12169,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Installation settings",
     summary: "Add the entries of a settings document the installation lacks",
     description:
-      "A workspace admin (`installation.settings.manage`), signed in; an API key is 403 whatever its scopes. Adds each entry whose id no row holds, in one transaction, and writes an `import_connection` or `import_repository` receipt for each. An id held with the same content is `unchanged` (`inactive` when that row is disabled or removed: it stays so), and nothing is overwritten: an id held with other content, a GitHub App repository another id already holds, or a new stored entry whose id already has a value is 409 REVISION_CONFLICT (`details.reason_code: settings_conflict`, `details.entries`) and nothing changes. A credential is `stored: true` only: an entry naming `value_env` or `secret_id` is 400 `invalid_document`, its message naming the field. A `stored: true` entry always means its own row's value and runs once the value is set (`needs_value`). A wrong outline (`version`, the top-level keys) is 400 with `details.issues`; an entry the settings rules refuse is 400 `invalid_document`. The installation catalog MCP is retired: a non-empty `mcp_servers` is 400 `invalid_document` naming its servers and no value; an empty or missing one is accepted. A connection's `model_billing` sets some of its `models` to `per_token` or `none` as the console does one: a model it does not list, `none` on an endpoint whose name is not on the internal network, or `per_token` for a model the price data do not price is 400 `invalid_document`. A connection's `model_rates` gives some of its `models` the operator's own rates, as the console's `rates` do, and makes them `per_token`; an export names a model with rates there and not under `model_billing`. An added connection that charges nothing for a model the price data price answers `warning: paid_model_zeroed` with `zeroed_models` by connection, and its receipt names them. An added repository is kept, and granted, as `private` or `public` by what its git host's name resolves to now, as a new connection's endpoint is: a git host at an address a repository may never be fetched from (loopback, metadata, the installation's own) is 400 `address_not_allowed`, a name that does not resolve is 503 `endpoint_unreachable`, and while the installation's own addresses cannot be told it is 503 `installation_hosts_unavailable` or `installation_hosts_pending`; nothing changes. `dry_run=true` answers the same without writing.",
+      "A workspace admin (`installation.settings.manage`), signed in; an API key is 403 whatever its scopes. Adds each entry whose id no row holds, in one transaction, and writes an `import_connection` or `import_repository` receipt for each. An id held with the same content is `unchanged` (`inactive` when that row is disabled or removed: it stays so), and nothing is overwritten: an id held with other content, a GitHub App repository another id already holds, or a new stored entry whose id already has a value is 409 REVISION_CONFLICT (`details.reason_code: settings_conflict`, `details.entries`) and nothing changes. A credential is `stored: true` only: an entry naming `value_env` or `secret_id` is 400 `invalid_document`, its message naming the field. A `stored: true` entry always means its own row's value and runs once the value is set (`needs_value`). A wrong outline (`version`, the top-level keys) is 400 with `details.issues`; an entry the settings rules refuse is 400 `invalid_document`. The installation catalog MCP is retired: a non-empty `mcp_servers` is 400 `invalid_document` naming its servers and no value; an empty or missing one is accepted. A connection's `model_billing` sets some of its `models` to `per_token` or `none` as the console does one: a model it does not list, `none` on an endpoint whose name is not on the internal network, or `per_token` for a model the price data do not price is 400 `invalid_document`. A connection's `model_rates` gives some of its `models` the operator's own rates, as the console's `rates` do. Such a model is `per_token` unless `model_billing` sets it to `none`, which an export then names beside its rates. An added connection that charges nothing for a model the price data price answers `warning: paid_model_zeroed` with `zeroed_models` by connection, and its receipt names them. An added repository is kept, and granted, as `private` or `public` by what its git host's name resolves to now, as a new connection's endpoint is: a git host at an address a repository may never be fetched from (loopback, metadata, the installation's own) is 400 `address_not_allowed`, a name that does not resolve is 503 `endpoint_unreachable`, and while the installation's own addresses cannot be told it is 503 `installation_hosts_unavailable` or `installation_hosts_pending`; nothing changes. `dry_run=true` answers the same without writing.",
     auth: "session",
     query: "ImportSettingsQuery",
     body: "SettingsDocument",
@@ -12339,7 +12343,7 @@ export const API_ROUTE_DECLARATIONS = [
     operationId: "setSettingsConnectionModelBilling",
     tag: "Installation settings",
     summary: "Set how one model of a connection is charged",
-    description: `${SETTINGS_MANAGERS} Sets one of the connection's \`models\` to \`per_token\` or \`none\`, beside its definition as the models are: the list answers it in \`model_billing\` with \`basis: admin\`, who and when. A value the definition already says (its \`billing\`, else \`per_token\`) drops the model's own setting, and the price data decide again. \`none\` is 400 \`invalid_entry\` on a connection that is not on the internal network; \`per_token\` is 400 \`invalid_entry\` for a model the price tables and the LiteLLM snapshot do not price, whose calls could not be charged, unless \`rates\` come with it; a model the connection does not list is 400 \`invalid_entry\`. \`rates\` are the operator's own, in USD per million tokens as decimal strings from \`0\` to \`10000\` with at most 6 decimal places (another value is 400 naming the range): \`input\` and \`output\`, and the cache parts, each left out charged from \`input\`. They come only with \`per_token\` and only for a model the price tables do not price (else 400 \`invalid_entry\`), and the list answers them in the model's \`rates\`; a write without \`rates\` drops the model's rates. A call that asked for the model is priced by them from its next open, recorded \`priced_by: admin\` with \`price_version\` \`admin@<when they were set>\`, even when the answer names a model nothing prices; an answer naming a model the price tables price is charged the dearer of the two. Making a model the price data price cost nothing answers \`warning: paid_model_zeroed\` with \`zeroed_models\`. A call reads the setting from its next open; a session keeps what it shows as unbilled, and its pause after many tokens, from when it was accepted. A disabled connection is 409 \`disabled\`, a stored one of a kind this release no longer runs 409 \`kind_unsupported\`. Writes a \`set_connection_model_billing\` receipt with the model, \`billing\` and the \`previous\` charge, also when the setting is dropped.`,
+    description: `${SETTINGS_MANAGERS} Sets one of the connection's \`models\` to \`per_token\` or \`none\`, beside its definition as the models are: the list answers it in \`model_billing\` with \`basis: admin\`, who and when. A value the definition already says (its \`billing\`, else \`per_token\`) drops the model's own setting, and the price data decide again. \`none\` is 400 \`invalid_entry\` on a connection that is not on the internal network; \`per_token\` is 400 \`invalid_entry\` for a model the price tables and the LiteLLM snapshot do not price, whose calls could not be charged, unless \`rates\` come with it; a model the connection does not list is 400 \`invalid_entry\`. \`rates\` are the operator's own, in USD per million tokens as decimal strings from \`0\` to \`10000\` with at most 6 decimal places (another value is 400 naming the range): \`input\` and \`output\`, and the cache parts, each left out charged from \`input\`. They come only for a model the price tables do not price (else 400 \`invalid_entry\`), and the list answers them in the model's \`rates\`. With \`none\` nobody is billed: calls take what they would cost at these rates from the agent's monthly budget, and without rates they take nothing; a write without \`rates\` drops the model's rates. A call that asked for the model is priced by them from its next open, recorded \`priced_by: admin\` with \`price_version\` \`admin@<when they were set>\`, even when the answer names a model nothing prices; an answer naming a model the price tables price is charged the dearer of the two. Making a model the price data price cost nothing answers \`warning: paid_model_zeroed\` with \`zeroed_models\`. A call reads the setting from its next open; a session keeps what it shows as unbilled, and its pause after many tokens, from when it was accepted. A disabled connection is 409 \`disabled\`, a stored one of a kind this release no longer runs 409 \`kind_unsupported\`. Writes a \`set_connection_model_billing\` receipt with the model, \`billing\` and the \`previous\` charge, also when the setting is dropped.`,
     auth: "session",
     body: "SetConnectionModelBillingRequest",
     requestExample: { model: "claude-sonnet-5", billing: "none" },

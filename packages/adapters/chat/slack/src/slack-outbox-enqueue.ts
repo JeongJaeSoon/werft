@@ -1,5 +1,7 @@
 import {
   BUDGET_ACCOUNT_NOTICE,
+  type BudgetZeroReader,
+  budgetZeroNotice,
   costUsdSchema,
   DEFAULT_USER_LOCALE,
   eventText,
@@ -220,7 +222,12 @@ export function slackTurnDedupeKey(
 function budgetRefusalText(
   locale: UserLocale,
   refusal: NonNullable<SurfaceUnansweredTurn["budgetRefusal"]>,
+  /** Who reads a refusal over no budget; null outside the workspace. */
+  zeroReader: BudgetZeroReader | null,
 ): string {
+  if (refusal.zero) {
+    return slackNoticeText(locale, budgetZeroNotice(zeroReader));
+  }
   const reserve = costUsdSchema.safeParse(refusal.reserveCost);
   return reserve.success
     ? slackNoticeText(locale, {
@@ -647,7 +654,7 @@ export async function enqueueSlackTurnAnswers(deps: {
     // the first, and every one in a direct message, to the thread.
     const alone =
       refusal != null &&
-      !refusal.first &&
+      (!refusal.first || refusal.zero === true) &&
       !turn.channelId.startsWith("D") &&
       turn.requesterSlackUserId !== null
         ? turn.requesterSlackUserId
@@ -686,7 +693,11 @@ export async function enqueueSlackTurnAnswers(deps: {
           : card !== null
             ? card.text
             : refusal != null
-              ? budgetRefusalText(locale, refusal)
+              ? budgetRefusalText(
+                  locale,
+                  refusal,
+                  turn.budgetZeroReader ?? null,
+                )
               : sessionLimit !== null
                 ? SLACK_NOTICE_MESSAGES[locale][
                     sessionLimit === "spend"

@@ -3423,7 +3423,7 @@ export interface paths {
         };
         /**
          * The workspace's agents
-         * @description Lists the workspace's agents newest `created_at` first (ties by `id`, descending), `limit` per page (default 50, at most 100). Pass `next_cursor` back as `cursor` for the next page; it is null on the last one. A cursor that does not decode to a position in that order answers 400; a cursor only positions the read, so one from another workspace shows nothing of it. A member lists only the agents they are inside (admins every agent, anyone else the agents they administer or whose managing team they are a live member of), and of those not a private agent they may not use, as if it did not exist (the same rule as `GET /v1/usable-agents` and a session start), each agent's row being its information (name, slug, description, managing team id and name, status, active release id) and its `activation`. `status` is the record's state, as before (a draft never switched on is `active` too), and does not say whether the agent is switched on: `activation` does, `active` for the agents `GET /v1/agents/counts` counts in `active` and `draft` for those it counts in `draft`. `include=summary` adds to each item a `summary` of what a card shows (the version people talk to, its connection, live credential bindings, admins, and how many of the agent's sessions the caller can see are `needs_input` and `running`, as `GET /v1/sessions` shows them, and `pending_channel_count`: how many of its private channels wait for approval while its Slack app is installed, counted only for a caller who may approve them and 0 for anyone else, `session_count`: all of the agent's sessions the caller can see, `connection_counts`: its Slack channels in use and the repositories its GitHub settings name while the switch is on, and `routine_count`: its routines not deleted), read for the whole page at once, only on the agents whose settings the caller reads (`GET /v1/agents/{id}`); the other items come without it. Without `include` the items are as before. `q` keeps the agents whose name or slug contains it, ignoring case, `ids` the agents named (at most 100; an id of no agent in the workspace is left out), `ownerless=true` the agents no one live administers now (`ownerless` true: no admin of its own, no live member of an admin team and no lead of its live managing team; workspace admins do not count); each narrows the same order, so the cursor works as before. API keys are refused.
+         * @description Lists the workspace's agents newest `created_at` first (ties by `id`, descending), `limit` per page (default 50, at most 100). Pass `next_cursor` back as `cursor` for the next page; it is null on the last one. A cursor that does not decode to a position in that order answers 400; a cursor only positions the read, so one from another workspace shows nothing of it. A member lists only the agents they are inside (admins every agent, anyone else the agents they administer or whose managing team they are a live member of), and of those not a private agent they may not use, as if it did not exist (the same rule as `GET /v1/usable-agents` and a session start), each agent's row being its information (name, slug, description, managing team id and name, status, active release id) and its `activation`. `status` is the record's state, as before (a draft never switched on is `active` too), and does not say whether the agent is switched on: `activation` does, `active` for the agents `GET /v1/agents/counts` counts in `active` and `draft` for those it counts in `draft`. `include=summary` adds to each item a `summary` of what a card shows (the version people talk to, its connection, live credential bindings, admins, and how many of the agent's sessions the caller can see are `needs_input` and `running`, as `GET /v1/sessions` shows them, and `pending_channel_count`: how many of its private channels wait for approval while its Slack app is installed, counted only for a caller who may approve them and 0 for anyone else, `session_count`: all of the agent's sessions the caller can see, `connection_counts`: its Slack channels in use and the repositories its GitHub settings name while the switch is on, and `routine_count`: its routines not deleted), read for the whole page at once, only on the agents whose settings the caller reads (`GET /v1/agents/{id}`); the other items come without it. Without `include` the items are as before. `q` keeps the agents whose name or slug contains it, ignoring case, `ids` the agents named (at most 100; an id of no agent in the workspace is left out), `ownerless=true` the agents no one live administers now (`ownerless` true: no admin of its own, no live member of an admin team and no lead of its live managing team; workspace admins do not count), `awaiting_budget=true` the agents whose monthly budget is 0; each narrows the same order, so the cursor works as before. API keys are refused.
          *
          *     **Auth:** console only (cookie session); not for external callers; scope `sessions:write`.
          */
@@ -3431,7 +3431,7 @@ export interface paths {
         put?: never;
         /**
          * Create an agent and its first card version
-         * @description Without `connection_id` nothing is released or activated. With it the save makes the first release on that connection and activates it, as `PATCH /v1/agents/{id}` does; the card's `model` must be one the connection offers (`GET /v1/connections`). The agent and its card are kept when the release is refused: `release.status` is then `failed` with the reason, and the agent's `draft` holds the request until a new save. The creator administers the agent. `managing_team_id` is required (400 BAD_REQUEST with a `details.issues` entry at `managing_team_id` when absent): an admin names any live team (404 when there is none by that id), anyone else only a team they are in (403 FORBIDDEN, `details.reason_code` `team_not_allowed`). A slug already used in the workspace answers 409 ALREADY_EXISTS. A team with no active member answers 409 LAST_AGENT_ADMIN (`details.agent_ids` empty): its members would be the agent's admins, and there would be none. API keys are refused. The body is at most 320 KiB for a console session of a workspace admin, so `card.agents_md` can reach its 256 KiB, and the usual 64 KiB for a member's console session (413 beyond it). An API key gets 403 `web_session_required` whatever the size.
+         * @description Without `connection_id` nothing is released or activated. With it the save makes the first release on that connection and activates it, as `PATCH /v1/agents/{id}` does; the card's `model` must be one the connection offers (`GET /v1/connections`). The agent and its card are kept when the release is refused: `release.status` is then `failed` with the reason, and the agent's `draft` holds the request until a new save. The creator administers the agent. `monthly_budget_usd` sets its monthly budget with it: only a workspace admin may send it, and from anyone else the request is 403 and no agent is made. Left out, the budget is 0 and the agent runs for no one until an admin sets one (`PUT /v1/agents/{id}/budget-limit`). `managing_team_id` is required (400 BAD_REQUEST with a `details.issues` entry at `managing_team_id` when absent): an admin names any live team (404 when there is none by that id), anyone else only a team they are in (403 FORBIDDEN, `details.reason_code` `team_not_allowed`). A slug already used in the workspace answers 409 ALREADY_EXISTS. A team with no active member answers 409 LAST_AGENT_ADMIN (`details.agent_ids` empty): its members would be the agent's admins, and there would be none. API keys are refused. The body is at most 320 KiB for a console session of a workspace admin, so `card.agents_md` can reach its 256 KiB, and the usual 64 KiB for a member's console session (413 beyond it). An API key gets 403 `web_session_required` whatever the size.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
          */
@@ -3451,7 +3451,7 @@ export interface paths {
         };
         /**
          * How many agents the workspace has, by state, and how many the caller administers
-         * @description `all` is how many agents GET /v1/agents lists read to the last page; `administered` is how many of them the caller administers now, directly or through a team they are a live member of; `active` is how many are `active` with an `active_release_id`, and `draft` how many are not `archived` and have none yet; `ownerless` how many no one live administers now, the rows `ownerless=true` lists; `slack_installed` how many, archived ones aside, have their Slack app installed now, a hand-made app included. Answered for the same callers as the list, over the same agents: every member counts what the list shows them, so a private agent the caller may not use is in no count. API keys are refused. It changes nothing.
+         * @description `all` is how many agents GET /v1/agents lists read to the last page; `administered` is how many of them the caller administers now, directly or through a team they are a live member of; `active` is how many are `active` with an `active_release_id`, and `draft` how many are not `archived` and have none yet; `ownerless` how many no one live administers now, the rows `ownerless=true` lists; `awaiting_budget` how many have a monthly budget of 0, the rows `awaiting_budget=true` lists; `slack_installed` how many, archived ones aside, have their Slack app installed now, a hand-made app included. Answered for the same callers as the list, over the same agents: every member counts what the list shows them, so a private agent the caller may not use is in no count. API keys are refused. It changes nothing.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope.
          */
@@ -5234,15 +5234,19 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * An agent's monthly budget limit
-         * @description Admins and the agent's admins (`agent.budget_read`); anyone else is 403. An id that is no live agent of this workspace is 404. What the agent's calls are held to each month, months cut in the installation's budget time zone (`usage.time_zone`). Both parts `null` is no limit. `revision` is opaque: compare it, never read it as a number or a time. It changes on every write of the limit and is `null` while the agent has no limit. `usage` is the agent's account this month as the budget ledger keeps it: `spent` counts calls settled from an estimate, `reserved` what running calls hold. `agent_stopped` judges the two together against `agent_stop_percent` of the part's limit, and `stopped` against all of it, as a reservation does.
+         * An agent's monthly budget
+         * @description Admins and the agent's admins (`agent.budget_read`); anyone else is 403. An id that is no live agent of this workspace is 404. The budget is what the agent may spend each month in USD, months cut in the installation's budget time zone (`usage.time_zone`). It is 0 until an admin sets it, and at 0 the agent does not run for anyone. `revision` is opaque: compare it, never read it as a number or a time. It changes on every write of the budget and is `null` while none was ever set.
+         *
+         *     `usage` is the agent's account this month. `cost_usd.spent` is taken from the budget and is the sum of two parts: `billed`, what the provider charges, and `converted`, what calls on connections nobody is billed for (`billing: none`) would have cost at the model's list price. A call settled from an estimate counts too. `reserved` is what running calls hold. `agent_stopped` judges `spent` and `reserved` together against `agent_stop_percent` of the budget, where the agent's own work stops, and `stopped` against all of it.
+         *
+         *     `unpriced_model` names the model the agent runs on when nothing prices it: its calls take nothing from the budget until an admin enters its rates (`PUT /v1/installation/settings/connections/{id}/model-billing`). It is `null` otherwise.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope.
          */
         get: operations["getAgentBudgetLimit"];
         /**
-         * Set an agent's monthly budget limit
-         * @description Admins (`agent.budget.manage`); the agent's admins and anyone else are 403. An id that is no live agent of this workspace is 404. Replaces both parts: `cost_usd` (USD, kept to six decimals) and `tokens`, each `null` for no limit on it; both `null` takes the limit off. A `cost_usd` above 0 and below 0.0000005 is kept as 0, a $0 limit. It holds from the next reservation on, against what the agent's account has spent and holds this month, and is no part of a release. Writes a `set_agent_budget_limit` receipt with the limit before and after unless nothing changed (`receipt_id` null). Send the `revision` you read as `expected_revision` (`null` when it was `null`): a limit changed since (another tab, another admin) is 409 REVISION_CONFLICT and nothing is written. Left out, the limit is replaced whatever it is now.
+         * Set an agent's monthly budget
+         * @description Admins (`agent.budget.manage`); the agent's admins and anyone else are 403. An id that is no live agent of this workspace is 404. `cost_usd` is the new budget in USD, kept to six decimals (an amount below 0.0000005 is kept as 0). There is no unlimited budget. At 0 the agent stops for everyone: it starts nothing new, and its open sessions stop at their next model call. The budget holds from the next model call on, against what the agent has spent and holds this month, so raising it lets the agent run at once. It is no part of a release. Writes a `set_agent_budget_limit` receipt with the budget before and after unless nothing changed (`receipt_id` null). Send the `revision` you read as `expected_revision` (`null` when it was `null`): a budget changed since (another tab, another admin) is 409 REVISION_CONFLICT and nothing is written. Left out, the budget is replaced whatever it is now.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** required.
          */
@@ -5313,7 +5317,7 @@ export interface paths {
         };
         /**
          * A routine and its runs
-         * @description The routine and its runs, newest scheduled time first, `limit` per page; pass `next_cursor` back as `cursor` for the next page. Each run's `tokens_used` is what its session used from the run's start: to now while it is `open`, to its end once ended; null for a skipped run, one with no session, and one that ended before this was kept. A `skipped` run with `reason` `server_down` stands for `missed_count` scheduled times the server was down for. A `failed` run says why in `reason` too: `budget_refused` when a budget refused its model call, what was in the way when that stopped it, else `failed`; null only on one that failed before reasons were kept. A paused routine's `next_run_at` is null: it does not run until it is on again. Whoever may read the agent sees its routines, instructions and watched places included. Someone who may start work in the routine's channel, or who made the routine, but not read the agent gets `instructions` and `sources` null in the answer to stopping or making one. A deleted routine, or one of another workspace, is 404. Signed in; API keys are refused. It changes nothing.
+         * @description The routine and its runs, newest scheduled time first, `limit` per page; pass `next_cursor` back as `cursor` for the next page. Each run's `tokens_used` is what its session used from the run's start: to now while it is `open`, to its end once ended; null for a skipped run, one with no session, and one that ended before this was kept. A `skipped` run with `reason` `server_down` stands for `missed_count` scheduled times the server was down for. One with `reason` `budget_zero` came while the agent's monthly budget was 0: it does not count toward the skips in a row that pause a routine. A `failed` run says why in `reason` too: `budget_refused` when a budget refused its model call, what was in the way when that stopped it, else `failed`; null only on one that failed before reasons were kept. A paused routine's `next_run_at` is null: it does not run until it is on again. Whoever may read the agent sees its routines, instructions and watched places included. Someone who may start work in the routine's channel, or who made the routine, but not read the agent gets `instructions` and `sources` null in the answer to stopping or making one. A deleted routine, or one of another workspace, is 404. Signed in; API keys are refused. It changes nothing.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope.
          */
@@ -6945,7 +6949,7 @@ export interface paths {
         put?: never;
         /**
          * Add the entries of a settings document the installation lacks
-         * @description A workspace admin (`installation.settings.manage`), signed in; an API key is 403 whatever its scopes. Adds each entry whose id no row holds, in one transaction, and writes an `import_connection` or `import_repository` receipt for each. An id held with the same content is `unchanged` (`inactive` when that row is disabled or removed: it stays so), and nothing is overwritten: an id held with other content, a GitHub App repository another id already holds, or a new stored entry whose id already has a value is 409 REVISION_CONFLICT (`details.reason_code: settings_conflict`, `details.entries`) and nothing changes. A credential is `stored: true` only: an entry naming `value_env` or `secret_id` is 400 `invalid_document`, its message naming the field. A `stored: true` entry always means its own row's value and runs once the value is set (`needs_value`). A wrong outline (`version`, the top-level keys) is 400 with `details.issues`; an entry the settings rules refuse is 400 `invalid_document`. The installation catalog MCP is retired: a non-empty `mcp_servers` is 400 `invalid_document` naming its servers and no value; an empty or missing one is accepted. A connection's `model_billing` sets some of its `models` to `per_token` or `none` as the console does one: a model it does not list, `none` on an endpoint whose name is not on the internal network, or `per_token` for a model the price data do not price is 400 `invalid_document`. A connection's `model_rates` gives some of its `models` the operator's own rates, as the console's `rates` do, and makes them `per_token`; an export names a model with rates there and not under `model_billing`. An added connection that charges nothing for a model the price data price answers `warning: paid_model_zeroed` with `zeroed_models` by connection, and its receipt names them. An added repository is kept, and granted, as `private` or `public` by what its git host's name resolves to now, as a new connection's endpoint is: a git host at an address a repository may never be fetched from (loopback, metadata, the installation's own) is 400 `address_not_allowed`, a name that does not resolve is 503 `endpoint_unreachable`, and while the installation's own addresses cannot be told it is 503 `installation_hosts_unavailable` or `installation_hosts_pending`; nothing changes. `dry_run=true` answers the same without writing.
+         * @description A workspace admin (`installation.settings.manage`), signed in; an API key is 403 whatever its scopes. Adds each entry whose id no row holds, in one transaction, and writes an `import_connection` or `import_repository` receipt for each. An id held with the same content is `unchanged` (`inactive` when that row is disabled or removed: it stays so), and nothing is overwritten: an id held with other content, a GitHub App repository another id already holds, or a new stored entry whose id already has a value is 409 REVISION_CONFLICT (`details.reason_code: settings_conflict`, `details.entries`) and nothing changes. A credential is `stored: true` only: an entry naming `value_env` or `secret_id` is 400 `invalid_document`, its message naming the field. A `stored: true` entry always means its own row's value and runs once the value is set (`needs_value`). A wrong outline (`version`, the top-level keys) is 400 with `details.issues`; an entry the settings rules refuse is 400 `invalid_document`. The installation catalog MCP is retired: a non-empty `mcp_servers` is 400 `invalid_document` naming its servers and no value; an empty or missing one is accepted. A connection's `model_billing` sets some of its `models` to `per_token` or `none` as the console does one: a model it does not list, `none` on an endpoint whose name is not on the internal network, or `per_token` for a model the price data do not price is 400 `invalid_document`. A connection's `model_rates` gives some of its `models` the operator's own rates, as the console's `rates` do. Such a model is `per_token` unless `model_billing` sets it to `none`, which an export then names beside its rates. An added connection that charges nothing for a model the price data price answers `warning: paid_model_zeroed` with `zeroed_models` by connection, and its receipt names them. An added repository is kept, and granted, as `private` or `public` by what its git host's name resolves to now, as a new connection's endpoint is: a git host at an address a repository may never be fetched from (loopback, metadata, the installation's own) is 400 `address_not_allowed`, a name that does not resolve is 503 `endpoint_unreachable`, and while the installation's own addresses cannot be told it is 503 `installation_hosts_unavailable` or `installation_hosts_pending`; nothing changes. `dry_run=true` answers the same without writing.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
          */
@@ -7083,7 +7087,7 @@ export interface paths {
         put?: never;
         /**
          * Set how one model of a connection is charged
-         * @description A workspace admin (`installation.settings.manage`), signed in; an API key is 403 whatever its scopes. Sets one of the connection's `models` to `per_token` or `none`, beside its definition as the models are: the list answers it in `model_billing` with `basis: admin`, who and when. A value the definition already says (its `billing`, else `per_token`) drops the model's own setting, and the price data decide again. `none` is 400 `invalid_entry` on a connection that is not on the internal network; `per_token` is 400 `invalid_entry` for a model the price tables and the LiteLLM snapshot do not price, whose calls could not be charged, unless `rates` come with it; a model the connection does not list is 400 `invalid_entry`. `rates` are the operator's own, in USD per million tokens as decimal strings from `0` to `10000` with at most 6 decimal places (another value is 400 naming the range): `input` and `output`, and the cache parts, each left out charged from `input`. They come only with `per_token` and only for a model the price tables do not price (else 400 `invalid_entry`), and the list answers them in the model's `rates`; a write without `rates` drops the model's rates. A call that asked for the model is priced by them from its next open, recorded `priced_by: admin` with `price_version` `admin@<when they were set>`, even when the answer names a model nothing prices; an answer naming a model the price tables price is charged the dearer of the two. Making a model the price data price cost nothing answers `warning: paid_model_zeroed` with `zeroed_models`. A call reads the setting from its next open; a session keeps what it shows as unbilled, and its pause after many tokens, from when it was accepted. A disabled connection is 409 `disabled`, a stored one of a kind this release no longer runs 409 `kind_unsupported`. Writes a `set_connection_model_billing` receipt with the model, `billing` and the `previous` charge, also when the setting is dropped.
+         * @description A workspace admin (`installation.settings.manage`), signed in; an API key is 403 whatever its scopes. Sets one of the connection's `models` to `per_token` or `none`, beside its definition as the models are: the list answers it in `model_billing` with `basis: admin`, who and when. A value the definition already says (its `billing`, else `per_token`) drops the model's own setting, and the price data decide again. `none` is 400 `invalid_entry` on a connection that is not on the internal network; `per_token` is 400 `invalid_entry` for a model the price tables and the LiteLLM snapshot do not price, whose calls could not be charged, unless `rates` come with it; a model the connection does not list is 400 `invalid_entry`. `rates` are the operator's own, in USD per million tokens as decimal strings from `0` to `10000` with at most 6 decimal places (another value is 400 naming the range): `input` and `output`, and the cache parts, each left out charged from `input`. They come only for a model the price tables do not price (else 400 `invalid_entry`), and the list answers them in the model's `rates`. With `none` nobody is billed: calls take what they would cost at these rates from the agent's monthly budget, and without rates they take nothing; a write without `rates` drops the model's rates. A call that asked for the model is priced by them from its next open, recorded `priced_by: admin` with `price_version` `admin@<when they were set>`, even when the answer names a model nothing prices; an answer naming a model the price tables price is charged the dearer of the two. Making a model the price data price cost nothing answers `warning: paid_model_zeroed` with `zeroed_models`. A call reads the setting from its next open; a session keeps what it shows as unbilled, and its pause after many tokens, from when it was accepted. A disabled connection is 409 `disabled`, a stored one of a kind this release no longer runs 409 `kind_unsupported`. Writes a `set_connection_model_billing` receipt with the model, `billing` and the `previous` charge, also when the setting is dropped.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
          */
@@ -7736,6 +7740,11 @@ export interface components {
              * @constant
              */
             ownerless?: "true";
+            /**
+             * @description Keeps the agents whose monthly budget is 0 (`awaiting_budget` set).
+             * @constant
+             */
+            awaiting_budget?: "true";
             /**
              * Format: uuid
              * @description Keeps the agents this team manages (`managing_team_id`). A team of no agent, or of another workspace, gives an empty page.
@@ -8768,6 +8777,8 @@ export interface components {
             connection_id?: string;
             /** @description Whether a save that changes what the agent does activates the release it makes. Omitted, true. With false the release is made but not activated (`release.status: saved`): the agent's draft keeps the change, a preview session (`POST /v1/sessions` with `preview: true`) can try it, and `POST /v1/agents/{id}/activate` publishes it. An agent with no active release is unpublished: only its admins and the workspace's admins see it. */
             activate?: boolean;
+            /** @description The agent's monthly budget in USD, to six decimals. Only a workspace admin may send it; from anyone else the request is refused. Left out, the budget is 0 and the agent does not run until an admin sets one. */
+            monthly_budget_usd?: number;
         };
         UpdateAgentRequest: {
             name?: string;
@@ -8983,10 +8994,8 @@ export interface components {
             reason: string;
         };
         PutAgentBudgetLimitRequest: {
-            /** @description USD a month, to six decimals; null leaves cost unlimited. */
-            cost_usd: number | null;
-            /** @description Tokens a month; null leaves tokens unlimited. */
-            tokens: number | null;
+            /** @description USD a month, to six decimals. At 0, which is what an agent has until an admin sets a budget, the agent does not run for anyone. */
+            cost_usd: number;
             expected_revision?: string | null;
         };
         WorkspacePermissions: {
@@ -9794,6 +9803,8 @@ export interface components {
                 /** @constant */
                 code: "BUDGET_EXCEEDED";
                 reason: string;
+                /** @constant */
+                budget_zero?: true;
                 /** @enum {string} */
                 budget_owner?: "user" | "team" | "agent";
                 budget_reserve_cost_usd?: string;
@@ -15145,6 +15156,13 @@ export interface components {
                     } | null;
                     reason: string;
                 } | null;
+                /** @description Set while the agent's monthly budget is 0, which is what an agent has until a workspace admin sets one: the agent runs for no one, whoever calls it. Null once it has a budget. Absent from a server older than the field. */
+                awaiting_budget?: {
+                    /** @description The names of up to two workspace admins, who can set a budget. */
+                    admins: string[];
+                    /** @description How many workspace admins there are besides `admins`. */
+                    more_admins: number;
+                } | null;
                 active_release_id: string | null;
                 activation_revision: number;
                 /** @constant */
@@ -15234,6 +15252,8 @@ export interface components {
                 inactive: number;
                 /** @description How many of `all` no one live administers now (`ownerless` true). */
                 ownerless: number;
+                /** @description How many of `all` have a monthly budget of 0 (`awaiting_budget` set). Absent from a server older than the field. */
+                awaiting_budget?: number;
                 /** @description How many of `all`, archived ones aside, have their Slack app installed now, a hand-made app included: those whose summary `channels` has `slack`. Absent from a server older than the field. */
                 slack_installed?: number;
             };
@@ -15482,6 +15502,8 @@ export interface components {
                     basis: "table" | "litellm" | "private_unlisted" | "unpriced" | "admin" | "admin_carried";
                     /** @enum {string} */
                     not_carried?: "prompt_tiers";
+                    /** @description Whether a price table or `rates` price the model. When false, its calls take nothing from an agent's monthly budget. An older API leaves it out. */
+                    priced?: boolean;
                     changed_by: string | null;
                     changed_at: string | null;
                 }[];
@@ -15596,6 +15618,13 @@ export interface components {
                         name: string;
                     } | null;
                     reason: string;
+                } | null;
+                /** @description Set while the agent's monthly budget is 0, which is what an agent has until a workspace admin sets one: the agent runs for no one, whoever calls it. Null once it has a budget. Absent from a server older than the field. */
+                awaiting_budget?: {
+                    /** @description The names of up to two workspace admins, who can set a budget. */
+                    admins: string[];
+                    /** @description How many workspace admins there are besides `admins`. */
+                    more_admins: number;
                 } | null;
                 active_release_id: string | null;
                 activation_revision: number;
@@ -15904,6 +15933,13 @@ export interface components {
                         name: string;
                     } | null;
                     reason: string;
+                } | null;
+                /** @description Set while the agent's monthly budget is 0, which is what an agent has until a workspace admin sets one: the agent runs for no one, whoever calls it. Null once it has a budget. Absent from a server older than the field. */
+                awaiting_budget?: {
+                    /** @description The names of up to two workspace admins, who can set a budget. */
+                    admins: string[];
+                    /** @description How many workspace admins there are besides `admins`. */
+                    more_admins: number;
                 } | null;
                 active_release_id: string | null;
                 activation_revision: number;
@@ -16649,6 +16685,13 @@ export interface components {
                     } | null;
                     reason: string;
                 } | null;
+                /** @description Set while the agent's monthly budget is 0, which is what an agent has until a workspace admin sets one: the agent runs for no one, whoever calls it. Null once it has a budget. Absent from a server older than the field. */
+                awaiting_budget?: {
+                    /** @description The names of up to two workspace admins, who can set a budget. */
+                    admins: string[];
+                    /** @description How many workspace admins there are besides `admins`. */
+                    more_admins: number;
+                } | null;
                 active_release_id: string | null;
                 activation_revision: number;
                 /** @constant */
@@ -16703,6 +16746,13 @@ export interface components {
                     } | null;
                     reason: string;
                 } | null;
+                /** @description Set while the agent's monthly budget is 0, which is what an agent has until a workspace admin sets one: the agent runs for no one, whoever calls it. Null once it has a budget. Absent from a server older than the field. */
+                awaiting_budget?: {
+                    /** @description The names of up to two workspace admins, who can set a budget. */
+                    admins: string[];
+                    /** @description How many workspace admins there are besides `admins`. */
+                    more_admins: number;
+                } | null;
                 active_release_id: string | null;
                 activation_revision: number;
                 /** @constant */
@@ -16756,6 +16806,13 @@ export interface components {
                             name: string;
                         } | null;
                         reason: string;
+                    } | null;
+                    /** @description Set while the agent's monthly budget is 0, which is what an agent has until a workspace admin sets one: the agent runs for no one, whoever calls it. Null once it has a budget. Absent from a server older than the field. */
+                    awaiting_budget?: {
+                        /** @description The names of up to two workspace admins, who can set a budget. */
+                        admins: string[];
+                        /** @description How many workspace admins there are besides `admins`. */
+                        more_admins: number;
                     } | null;
                     active_release_id: string | null;
                     activation_revision: number;
@@ -16813,6 +16870,13 @@ export interface components {
                         name: string;
                     } | null;
                     reason: string;
+                } | null;
+                /** @description Set while the agent's monthly budget is 0, which is what an agent has until a workspace admin sets one: the agent runs for no one, whoever calls it. Null once it has a budget. Absent from a server older than the field. */
+                awaiting_budget?: {
+                    /** @description The names of up to two workspace admins, who can set a budget. */
+                    admins: string[];
+                    /** @description How many workspace admins there are besides `admins`. */
+                    more_admins: number;
                 } | null;
                 active_release_id: string | null;
                 activation_revision: number;
@@ -19739,7 +19803,7 @@ export interface components {
                     /** @enum {string} */
                     by: "runner" | "server";
                 } | null;
-                refusal: ("budget" | "unknown_price_tokens") | null;
+                refusal: ("budget" | "unknown_price_tokens" | "budget_zero") | null;
                 refusal_reserve_cost_usd?: string | null;
                 end_reason: ("completed_no_decision" | "engine_failed" | "runtime_failed" | "model_call_limit" | "tool_call_limit" | "time_limit" | "interrupted" | "not_taken" | "stale" | "lease_expired" | "emergency_stopped" | "rollout_lowered" | "dm_turned_off" | "not_queued" | "budget" | "concurrency" | "gave_up_after_retries") | null;
                 end_detail: string | null;
@@ -19803,7 +19867,7 @@ export interface components {
                     /** @enum {string} */
                     by: "runner" | "server";
                 } | null;
-                refusal: ("budget" | "unknown_price_tokens") | null;
+                refusal: ("budget" | "unknown_price_tokens" | "budget_zero") | null;
                 refusal_reserve_cost_usd?: string | null;
                 end_reason: ("completed_no_decision" | "engine_failed" | "runtime_failed" | "model_call_limit" | "tool_call_limit" | "time_limit" | "interrupted" | "not_taken" | "stale" | "lease_expired" | "emergency_stopped" | "rollout_lowered" | "dm_turned_off" | "not_queued" | "budget" | "concurrency" | "gave_up_after_retries") | null;
                 end_detail: string | null;
@@ -20028,7 +20092,7 @@ export interface components {
                     /** @enum {string} */
                     state: "waiting" | "running" | "ended";
                     decision: ("reply" | "route_to_task" | "spawn_task" | "no_reply" | "propose_task" | "introduce") | null;
-                    end_reason: ("decided" | "deleted" | "budget" | "unknown_price_tokens" | "model_call_limit" | "tool_call_limit" | "time_limit" | "not_taken" | "lease_expired" | "stopped" | "dm_turned_off" | "failed") | null;
+                    end_reason: ("decided" | "deleted" | "budget" | "unknown_price_tokens" | "budget_zero" | "model_call_limit" | "tool_call_limit" | "time_limit" | "not_taken" | "lease_expired" | "stopped" | "dm_turned_off" | "failed") | null;
                 } | null;
                 slack_thread: {
                     /** Format: uri */
@@ -20087,7 +20151,7 @@ export interface components {
                     started_at: string;
                     ended_at: string | null;
                     decision: ("reply" | "route_to_task" | "spawn_task" | "no_reply" | "propose_task" | "introduce") | null;
-                    end_reason: ("decided" | "deleted" | "budget" | "unknown_price_tokens" | "model_call_limit" | "tool_call_limit" | "time_limit" | "not_taken" | "lease_expired" | "stopped" | "dm_turned_off" | "failed") | null;
+                    end_reason: ("decided" | "deleted" | "budget" | "unknown_price_tokens" | "budget_zero" | "model_call_limit" | "tool_call_limit" | "time_limit" | "not_taken" | "lease_expired" | "stopped" | "dm_turned_off" | "failed") | null;
                     refusal_reserve_cost_usd?: string | null;
                     answer: string | null;
                 }[];
@@ -20212,10 +20276,8 @@ export interface components {
             /** Format: uuid */
             agent_id: string;
             limit: {
-                /** @description USD a month, to six decimals; null leaves cost unlimited. */
-                cost_usd: number | null;
-                /** @description Tokens a month; null leaves tokens unlimited. */
-                tokens: number | null;
+                /** @description USD a month, to six decimals. At 0, which is what an agent has until an admin sets a budget, the agent does not run for anyone. */
+                cost_usd: number;
             };
             revision: string | null;
             usage: {
@@ -20226,40 +20288,41 @@ export interface components {
                 period_start: string;
                 /** @description The installation's budget time zone that cut this month: it starts at 00:00 on the 1st there. */
                 time_zone: string;
-                /** @description Where the agent's own work stops, in percent of a limit. */
+                /** @description Where work the agent starts on its own stops, in percent of the budget. */
                 agent_stop_percent: number;
                 /** @description Calls in `spent` charged from an estimate. */
                 estimated_call_count: number;
                 cost_usd: {
-                    /** @description Charged this month, estimates included. */
+                    /** @description What counts against the budget this month, estimates included: `billed` and `converted` together. */
                     spent: number;
+                    /** @description The part of `spent` that providers bill for. */
+                    billed?: number;
+                    /** @description The part of `spent` that nobody bills for: calls on connections that charge nothing, counted at the model's price. */
+                    converted?: number;
                     /** @description Held by running calls. */
                     reserved: number;
-                    /** @description Spent and reserved together reached `agent_stop_percent` of this part's limit: the agent's own work is refused. Null: no limit. */
-                    agent_stopped: boolean | null;
-                    /** @description Spent and reserved together reached this part's limit: every call is refused. Null: no limit. */
-                    stopped?: boolean | null;
+                    /** @description `spent` and `reserved` together reached `agent_stop_percent` of the budget, so work the agent starts on its own is refused. */
+                    agent_stopped: boolean;
+                    /** @description `spent` and `reserved` together reached the budget, so every call is refused. */
+                    stopped: boolean;
                 };
+                /** @description For information: tokens stop nothing. */
                 tokens: {
-                    /** @description Charged this month, estimates included. */
+                    /** @description Used this month, estimates included. */
                     spent: number;
                     /** @description Held by running calls. */
                     reserved: number;
-                    /** @description Spent and reserved together reached `agent_stop_percent` of this part's limit: the agent's own work is refused. Null: no limit. */
-                    agent_stopped: boolean | null;
-                    /** @description Spent and reserved together reached this part's limit: every call is refused. Null: no limit. */
-                    stopped?: boolean | null;
                 };
             };
+            /** @description The model of the agent's active release when no price table or operator rate prices it, so its calls take nothing from the budget; otherwise null. */
+            unpriced_model?: string | null;
         };
         PutAgentBudgetLimitResponse: {
             /** Format: uuid */
             agent_id: string;
             limit: {
-                /** @description USD a month, to six decimals; null leaves cost unlimited. */
-                cost_usd: number | null;
-                /** @description Tokens a month; null leaves tokens unlimited. */
-                tokens: number | null;
+                /** @description USD a month, to six decimals. At 0, which is what an agent has until an admin sets a budget, the agent does not run for anyone. */
+                cost_usd: number;
             };
             revision: string | null;
             receipt_id: string | null;
@@ -20681,7 +20744,7 @@ export interface components {
                 scheduled_at: string;
                 /** @enum {string} */
                 state: "open" | "ended" | "skipped" | "failed";
-                reason: ("previous_run_open" | "server_down" | "failed" | "agent_stopped" | "no_agent_admin" | "place_unreachable" | "thread_work_stopped" | "budget_refused" | "membership_unconfirmed" | "unchanged" | "source_unreadable" | "awaited_input") | null;
+                reason: ("previous_run_open" | "server_down" | "failed" | "agent_stopped" | "no_agent_admin" | "place_unreachable" | "thread_work_stopped" | "budget_refused" | "budget_zero" | "membership_unconfirmed" | "unchanged" | "source_unreadable" | "awaited_input") | null;
                 missed_count: number;
                 session_id: string | null;
                 tokens_used: number | null;
@@ -34095,7 +34158,7 @@ export interface operations {
             /**
              * @description - `IDEMPOTENCY_CONFLICT`: This `Idempotency-Key` was already used for this operation and resource with a different body. Use a new key for a new intent.
              *     - `RELEASE_SPEC_UNAVAILABLE`: The release's connection is disabled or gone, or its model left the connection's list; release the agent again. `error.details.reason_code` is `connection_missing` or `model_removed`. `release_unreadable`: the release row was stored by a newer build and this build cannot read it (`details.release_id`, and `details.unreadable` `policy_pins_unreadable` or `row_unreadable`); upgrade to a newer build, or activate another release.
-             *     - `AGENT_NOT_RUNNABLE`: A new session cannot start: `error.details.reason_code` is `agent_inactive` (the agent is paused or archived) or `release_unapproved` (the release named was never approved by an activation). A session pinned to an older release that was approved still starts while the agent is active. An active agent no one administers (`ownerless`) is not refused for that.
+             *     - `AGENT_NOT_RUNNABLE`: The agent cannot run: `error.details.reason_code` is `agent_inactive` (the agent is paused or archived), `release_unapproved` (the release named was never approved by an activation) or `agent_budget_zero` (the agent's monthly budget is 0, so it runs for no one until a workspace admin sets one; a session's next message and its resume answer this too). A session pinned to an older release that was approved still starts while the agent is active. An active agent no one administers (`ownerless`) is not refused for that.
              *     - `CREDENTIAL_UNBOUND`: The release names a credential its agent has no live binding for; an agent admin must bind it first.
              */
             409: {
@@ -36756,6 +36819,7 @@ export interface operations {
              *     - `CHECKPOINT_UNAVAILABLE`: The session has no committed checkpoint that can serve this request. A pending checkpoint problem holds new work, so a new turn could not be checkpointed; `message` names it.
              *     - `TAKEOVER_REQUIRED`: The session is private and the person who asked for it was disabled; it takes no input, answers or resume until they are enabled again or it is taken over.
              *     - `SOURCE_DELETED`: A Slack message the input or the session drew on was deleted, so no turn is made from it. A session stopped for it (attention SOURCE_DELETED) takes no input and does not resume; close is the only control left.
+             *     - `AGENT_NOT_RUNNABLE`: The agent cannot run: `error.details.reason_code` is `agent_inactive` (the agent is paused or archived), `release_unapproved` (the release named was never approved by an activation) or `agent_budget_zero` (the agent's monthly budget is 0, so it runs for no one until a workspace admin sets one; a session's next message and its resume answer this too). A session pinned to an older release that was approved still starts while the agent is active. An active agent no one administers (`ownerless`) is not refused for that. Here `details.reason_code` is `agent_budget_zero`: the agent's monthly budget is 0. Nothing is queued; send the message again once a workspace admin sets a budget.
              */
             409: {
                 headers: {
@@ -36766,7 +36830,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorResponse"] & {
                         error?: {
                             /** @enum {string} */
-                            code?: "IDEMPOTENCY_CONFLICT" | "SESSION_PAUSED" | "SESSION_RESUMING" | "SESSION_STOPPED" | "RECOVERY_REQUIRED" | "SESSION_CLOSING" | "SESSION_CLOSED" | "CHECKPOINT_UNAVAILABLE" | "TAKEOVER_REQUIRED" | "SOURCE_DELETED";
+                            code?: "IDEMPOTENCY_CONFLICT" | "SESSION_PAUSED" | "SESSION_RESUMING" | "SESSION_STOPPED" | "RECOVERY_REQUIRED" | "SESSION_CLOSING" | "SESSION_CLOSED" | "CHECKPOINT_UNAVAILABLE" | "TAKEOVER_REQUIRED" | "SOURCE_DELETED" | "AGENT_NOT_RUNNABLE";
                         };
                     };
                 };
@@ -41647,6 +41711,7 @@ export interface operations {
              *     - `PENDING_REQUESTS_OPEN`: A request the parked turn waits on is neither answered nor expired yet. The session's parked turn still has a request that is neither answered nor expired: answer it, or wait for its `expires_at`. Its answer then resumes the session.
              *     - `TAKEOVER_REQUIRED`: The session is private and the person who asked for it was disabled; it takes no input, answers or resume until they are enabled again or it is taken over.
              *     - `SOURCE_DELETED`: A Slack message the input or the session drew on was deleted, so no turn is made from it. A session stopped for it (attention SOURCE_DELETED) takes no input and does not resume; close is the only control left. A Slack message among the sources of one of the session's turns was deleted. The session cannot resume; close it.
+             *     - `AGENT_NOT_RUNNABLE`: The agent cannot run: `error.details.reason_code` is `agent_inactive` (the agent is paused or archived), `release_unapproved` (the release named was never approved by an activation) or `agent_budget_zero` (the agent's monthly budget is 0, so it runs for no one until a workspace admin sets one; a session's next message and its resume answer this too). A session pinned to an older release that was approved still starts while the agent is active. An active agent no one administers (`ownerless`) is not refused for that. Here `details.reason_code` is `agent_budget_zero`: the agent's monthly budget is 0. The session stays as it is; resume it once a workspace admin sets a budget.
              */
             409: {
                 headers: {
@@ -41657,7 +41722,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorResponse"] & {
                         error?: {
                             /** @enum {string} */
-                            code?: "IDEMPOTENCY_CONFLICT" | "REVISION_CONFLICT" | "REQUEST_STALE" | "SESSION_RESUMING" | "SESSION_CLOSING" | "SESSION_CLOSED" | "RECOVERY_REQUIRED" | "CHECKPOINT_UNAVAILABLE" | "PAUSE_COMMITTING" | "PENDING_REQUESTS_OPEN" | "TAKEOVER_REQUIRED" | "SOURCE_DELETED";
+                            code?: "IDEMPOTENCY_CONFLICT" | "REVISION_CONFLICT" | "REQUEST_STALE" | "SESSION_RESUMING" | "SESSION_CLOSING" | "SESSION_CLOSED" | "RECOVERY_REQUIRED" | "CHECKPOINT_UNAVAILABLE" | "PAUSE_COMMITTING" | "PENDING_REQUESTS_OPEN" | "TAKEOVER_REQUIRED" | "SOURCE_DELETED" | "AGENT_NOT_RUNNABLE";
                         };
                     };
                 };
@@ -44296,6 +44361,7 @@ export interface operations {
                 ids?: string;
                 connection_id?: string;
                 ownerless?: "true";
+                awaiting_budget?: "true";
                 managing_team_id?: string;
             };
             header?: never;
@@ -44587,6 +44653,7 @@ export interface operations {
                      *         "draft": 24,
                      *         "inactive": 7,
                      *         "ownerless": 1,
+                     *         "awaiting_budget": 2,
                      *         "slack_installed": 12
                      *       }
                      *     }
@@ -56059,7 +56126,7 @@ export interface operations {
                 };
             };
             /**
-             * @description - `AGENT_NOT_RUNNABLE`: A new session cannot start: `error.details.reason_code` is `agent_inactive` (the agent is paused or archived) or `release_unapproved` (the release named was never approved by an activation). A session pinned to an older release that was approved still starts while the agent is active. An active agent no one administers (`ownerless`) is not refused for that. Here `details.reason_code` is `dm_off`: the agent's one-to-one conversations are off.
+             * @description - `AGENT_NOT_RUNNABLE`: The agent cannot run: `error.details.reason_code` is `agent_inactive` (the agent is paused or archived), `release_unapproved` (the release named was never approved by an activation) or `agent_budget_zero` (the agent's monthly budget is 0, so it runs for no one until a workspace admin sets one; a session's next message and its resume answer this too). A session pinned to an older release that was approved still starts while the agent is active. An active agent no one administers (`ownerless`) is not refused for that. Here `details.reason_code` is `dm_off`: the agent's one-to-one conversations are off.
              *     - `IDEMPOTENCY_CONFLICT`: This `Idempotency-Key` was already used for this operation and resource with a different body. Use a new key for a new intent. Here the key is `client_message_id`, sent before with another `body` or `topic_id`.
              */
             409: {
@@ -57780,7 +57847,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The agent's limit and its account this month. */
+            /** @description The agent's budget and its account this month. */
             200: {
                 headers: {
                     "X-Request-Id": components["headers"]["RequestId"];
@@ -57791,8 +57858,7 @@ export interface operations {
                      * @example {
                      *       "agent_id": "8d2c4f1a-6b3e-4a9d-b7c5-2e1f0a9b8c7d",
                      *       "limit": {
-                     *         "cost_usd": 50,
-                     *         "tokens": null
+                     *         "cost_usd": 50
                      *       },
                      *       "revision": "1764892800123456",
                      *       "usage": {
@@ -57802,17 +57868,18 @@ export interface operations {
                      *         "estimated_call_count": 1,
                      *         "cost_usd": {
                      *           "spent": 41.6,
+                     *           "billed": 30.2,
+                     *           "converted": 11.4,
                      *           "reserved": 0.5,
                      *           "agent_stopped": true,
                      *           "stopped": false
                      *         },
                      *         "tokens": {
                      *           "spent": 1250000,
-                     *           "reserved": 8000,
-                     *           "agent_stopped": null,
-                     *           "stopped": null
+                     *           "reserved": 8000
                      *         }
-                     *       }
+                     *       },
+                     *       "unpriced_model": null
                      *     }
                      */
                     "application/json": components["schemas"]["AgentBudgetLimitResponse"];
@@ -57902,7 +57969,6 @@ export interface operations {
                 /**
                  * @example {
                  *       "cost_usd": 50,
-                 *       "tokens": null,
                  *       "expected_revision": "1764892800123456"
                  *     }
                  */
@@ -57910,7 +57976,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The limit now held. */
+            /** @description The budget now held. */
             200: {
                 headers: {
                     "X-Request-Id": components["headers"]["RequestId"];
@@ -57921,8 +57987,7 @@ export interface operations {
                      * @example {
                      *       "agent_id": "8d2c4f1a-6b3e-4a9d-b7c5-2e1f0a9b8c7d",
                      *       "limit": {
-                     *         "cost_usd": 50,
-                     *         "tokens": null
+                     *         "cost_usd": 50
                      *       },
                      *       "revision": "1764892800234567",
                      *       "receipt_id": "c4a1e9d2-7b3f-4e8a-a6c5-1d2e3f4a5b6c"

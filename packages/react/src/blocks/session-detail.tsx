@@ -1099,25 +1099,27 @@ function BudgetExceeded({
   const date = refused?.budget_lifts_on;
   const text = usage?.budget_exceeded
     ? t("session.usage.budgetExceeded")
-    : owner !== undefined && reserve !== undefined
-      ? t("session.event.error.budgetReserve", {
-          cost: OPERATIONS_MESSAGES[locale].format.usd(reserve),
-        })
-      : owner !== undefined &&
-          Object.hasOwn(BUDGET_ACCOUNT_EVENT_MESSAGES, owner)
-        ? date !== undefined
-          ? t(BUDGET_ACCOUNT_EVENT_MESSAGES[owner].dated, {
-              date,
-              zone: zone ?? "UTC",
-            })
-          : zone === undefined
-            ? t(BUDGET_ACCOUNT_EVENT_MESSAGES[owner].plain)
-            : t(BUDGET_ACCOUNT_EVENT_MESSAGES[owner].zoned, { zone })
-        : refused?.session_limit === "spend"
-          ? t("session.event.error.sessionSpend")
-          : refused?.session_limit === "unknown_price_tokens"
-            ? t("session.event.error.sessionUnknownPriceTokens")
-            : null;
+    : refused?.budget_zero
+      ? t("session.event.error.agentBudgetZero")
+      : owner !== undefined && reserve !== undefined
+        ? t("session.event.error.budgetReserve", {
+            cost: OPERATIONS_MESSAGES[locale].format.usd(reserve),
+          })
+        : owner !== undefined &&
+            Object.hasOwn(BUDGET_ACCOUNT_EVENT_MESSAGES, owner)
+          ? date !== undefined
+            ? t(BUDGET_ACCOUNT_EVENT_MESSAGES[owner].dated, {
+                date,
+                zone: zone ?? "UTC",
+              })
+            : zone === undefined
+              ? t(BUDGET_ACCOUNT_EVENT_MESSAGES[owner].plain)
+              : t(BUDGET_ACCOUNT_EVENT_MESSAGES[owner].zoned, { zone })
+          : refused?.session_limit === "spend"
+            ? t("session.event.error.sessionSpend")
+            : refused?.session_limit === "unknown_price_tokens"
+              ? t("session.event.error.sessionUnknownPriceTokens")
+              : null;
   return text === null ? null : (
     <output className="rounded-control border border-[var(--werft-tone-attention-border)] bg-card px-3 py-2 text-body">
       {text}

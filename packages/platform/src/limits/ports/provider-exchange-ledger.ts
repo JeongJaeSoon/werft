@@ -88,6 +88,8 @@ export type ProviderExchangeOpenResult =
       // By the account: the call's reserved cost when only that reserve
       // took it over its line, not what it spent. Absent otherwise.
       reserveCostUsd?: number;
+      // By the account: the agent's budget is 0, so no month lifts it.
+      budgetZero?: true;
     }
   // No such attempt of that session.
   | { outcome: "unknown_attempt" }

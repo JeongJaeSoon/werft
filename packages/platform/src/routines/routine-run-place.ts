@@ -135,9 +135,9 @@ export function routineRunPlaces(deps: {
         ? null
         : await deps.thread(routine, routine.threadTs, at);
     if (inThread !== null) return { block: inThread };
-    if (!budgetTakesAgentWork(await deps.budgets.get(workspaceId, agentId))) {
-      return { block: "budget_refused" };
-    }
+    const budget = await deps.budgets.get(workspaceId, agentId);
+    if (budget?.limit.costUsd === 0) return { block: "budget_zero" };
+    if (!budgetTakesAgentWork(budget)) return { block: "budget_refused" };
     return { block: null, place: at };
   };
 }

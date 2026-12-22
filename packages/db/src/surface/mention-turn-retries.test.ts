@@ -25,6 +25,7 @@ import { drizzle } from "drizzle-orm/pglite";
 import { createPostgresConversationTurnQueue } from "../conversations/conversation-turn-queue.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
+import { insertInstallationManager } from "../testing/installation-manager.ts";
 import { conversationReplyDedupeKey } from "./conversation-replies.ts";
 import {
   createPostgresMentionTurnRetries,
@@ -325,6 +326,74 @@ test("a waiting line is told of a try waiting in its queue; of one handed out or
     "SELECT kind, body->>'look' AS look FROM slack_outbox",
   );
   expect(rows).toEqual([{ kind: "conversation_reply", look: "notice" }]);
+});
+
+test("a turn refused over a budget of 0 is told once, to whoever asked alone: whom to ask to a member, nothing of why to a guest or in a shared channel", async () => {
+  const topic = await threadOf();
+  await insertInstallationManager(db, WORKSPACE, randomUUID());
+  await client.query(
+    "INSERT INTO users (id, email, display_name, locale) VALUES ($1, 'asker@example.invalid', 'Asker', 'en')",
+    [PERSON],
+  );
+  await client.query(
+    "INSERT INTO memberships (workspace_id, user_id, role) VALUES ($1, $2, 'member')",
+    [WORKSPACE, PERSON],
+  );
+  await client.query(
+    `INSERT INTO linked_accounts (id, workspace_id, user_id, provider,
+       external_tenant, external_user_id, verified_via, verified_at)
+     VALUES ($1, $2, $3, 'slack', 'T1', 'U0ASKER', 'slack_oidc', now())`,
+    [randomUUID(), WORKSPACE, PERSON],
+  );
+  const retries = createPostgresMentionTurnRetries(
+    db,
+    SecretKey.fromHex(randomBytes(32).toString("hex"), "TEST_KEY"),
+  );
+  const refused = async (slackUserKind?: "guest") => {
+    const { turn } = await tryOf({ ageMs: 1_000, topic, state: "ended" });
+    await client.query(
+      `INSERT INTO conversation_turn_permits (turn_id, token_hash, root_kind,
+         connection_id, path, model, max_tokens, max_request_bytes, call_key,
+         expires_at, refusal, refused_by)
+       VALUES ($1, $2, 'user', 'main', '/v1/messages', 'claude-sonnet-5', 1, 1,
+         $3, now(), 'budget', 'budget_zero')`,
+      [turn, randomBytes(32), `turn-${turn}:m2`],
+    );
+    if (slackUserKind !== undefined) {
+      await client.query(
+        "UPDATE conversation_turns SET slack_subject = $2 WHERE id = $1",
+        [turn, JSON.stringify({ slack_user_kind: slackUserKind })],
+      );
+    }
+    return turn;
+  };
+  const member = await refused();
+  expect(await retries.tell(member, "budget")).toBe("enqueued");
+  expect(await retries.tell(member, "budget")).toBe("duplicate");
+  expect(await retries.tell(await refused("guest"), "budget")).toBe("enqueued");
+  await client.query(
+    `INSERT INTO surface_bindings (id, workspace_id, agent_id, surface,
+       installation_id, external_surface_id, surface_kind, mode,
+       ceiling_actions, ceiling_disclosure, status, external_shared)
+     VALUES ($1, $2, $3, 'slack', $4, 'C1', 'public_channel', 'on', '{}',
+       'full', 'ready', true)`,
+    [randomUUID(), WORKSPACE, AGENT, INSTALLATION],
+  );
+  expect(await retries.tell(await refused(), "budget")).toBe("enqueued");
+
+  const { rows } = await client.query<Record<string, string | null>>(
+    `SELECT kind, slack_user_id AS "to", body->>'text' AS text
+     FROM slack_outbox ORDER BY created_at`,
+  );
+  const alone = { kind: "notice", to: "U0ASKER" };
+  expect(rows).toEqual([
+    {
+      ...alone,
+      text: "It has no monthly budget, so it does not run now. You can use it once a workspace admin (Admin) sets one.",
+    },
+    { ...alone, text: "Not available right now." },
+    { ...alone, text: "Not available right now." },
+  ]);
 });
 
 test("a try that ended on a call larger than all its provider gives is told so as the turn's own last line, though its mention was already told it is tried again", async () => {

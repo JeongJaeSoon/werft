@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import {
+  type BudgetZeroReader,
   type ConversationInputId,
   type RuntimeKind,
   type SessionEventPayload,
@@ -57,6 +58,7 @@ import {
 import {
   agentAdminDmHolds,
   approvalDmRecipientHolds,
+  budgetZeroReader,
 } from "../access-control/index.ts";
 import {
   pushIntentActorOf,
@@ -135,6 +137,7 @@ import {
   sessionPaused,
   sessionRuntimeKind,
   sessionsJoined,
+  slackUserKindOfTurn,
   startFreshOffered,
   surfacePromptOf,
   taskCloseReason,
@@ -161,7 +164,7 @@ import {
 import { noticeLocale, sessionNoticeLocale } from "./notice-locale.ts";
 import { cleanupNoticeRow } from "./session-cleanup-notice.ts";
 import { SLACK_OUTBOX_APP_DELETED } from "./slack-app-close.ts";
-import { channelLeft } from "./slack-channel-left.ts";
+import { channelLeft, channelShared } from "./slack-channel-left.ts";
 import {
   channelNoticeCurrent,
   channelNoticeListening,
@@ -1320,6 +1323,19 @@ export function createPostgresSlackOutboxStore(
           requesterSlackUserId: linkedAccounts.externalUserId,
           locale: workLocale,
           budgetRefusal: budgetRefusalOfTurn,
+          budgetZeroReader: sql<BudgetZeroReader | null>`(
+            CASE WHEN ${budgetRefusalOfTurn} ? 'zero'
+              AND coalesce(${slackUserKindOfTurn}, 'member') = 'member'
+              AND NOT ${channelShared(
+                sql`${sessionLinks.installationId}`,
+                sql`${sessionLinks.channelId}`,
+              )}
+            THEN ${budgetZeroReader(
+              db,
+              sql`${sessionLinks.workspaceId}`,
+              sql`${sessionLinks.agentId}`,
+              sql`${linkedAccounts.userId}`,
+            )} END)`,
           sessionLimit: sessionLimitOfTurn,
           workspaceToolsSkipped: workspaceToolsSkippedOfTurn,
         })

@@ -189,7 +189,7 @@ describe("a sized conversation call of no turn, of unknown end", () => {
       db,
       workspaceId,
       { kind: "agent", agentId },
-      { costUsd: null, tokens: 10_000_000 },
+      { costUsd: 1_000 },
     );
     const conversationId = conversationIdSchema.parse(crypto.randomUUID());
     await pool.query(

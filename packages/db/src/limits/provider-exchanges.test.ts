@@ -910,7 +910,7 @@ describe("the ledger after any order of opens, renewals, releases, reports and s
     noticed: boolean;
     unknown: boolean;
   };
-  function modelOf(limit: number | null) {
+  function modelOf(limit: number) {
     const calls = new Map<number, Call>();
     const total = (pick: (call: Call) => Amount | null): Amount =>
       [...calls.values()].reduce(
@@ -962,8 +962,8 @@ describe("the ledger after any order of opens, renewals, releases, reports and s
             return { outcome: "open" };
           }
           const sum =
-            spent().tokens + held().tokens + SIZES[command.size].tokens;
-          if (limit !== null && sum >= limit) {
+            spent().micros + held().micros + SIZES[command.size].micros;
+          if (sum >= limit) {
             return { outcome: "budget_exceeded", by: "account" };
           }
           calls.set(command.id, {
@@ -1046,12 +1046,15 @@ describe("the ledger after any order of opens, renewals, releases, reports and s
   );
 
   test("the account's spend is its settled calls' sum, only calls not ended hold, and a call again changes nothing", async () => {
-    const examples: [number | null, Command[], Final | undefined][] = [
+    // Limits in micro-USD: one that is never reached, one with room for a big
+    // reserve and not a small one beside it, and one with room for both.
+    const [never, one, both] = [1e12, 1_150_000, 1_750_000];
+    const examples: [number, Command[], Final | undefined][] = [
       [
-        40_000,
+        one,
         [
           { op: "open", id: 0, size: "big" },
-          // 33,968 held and 9,392 more reach 40,000: refused.
+          // 998,040 held and 260,760 more reach 1,150,000: refused.
           { op: "open", id: 1, size: "small" },
           { op: "report", id: 0, use: "a" },
           { op: "again" },
@@ -1072,7 +1075,7 @@ describe("the ledger after any order of opens, renewals, releases, reports and s
         },
       ],
       [
-        null,
+        never,
         [
           { op: "release", id: 0, size: "big" },
           { op: "open", id: 0, size: "big" },
@@ -1095,7 +1098,7 @@ describe("the ledger after any order of opens, renewals, releases, reports and s
     ];
     await assertProperty(
       fc.asyncProperty(
-        fc.constantFrom<number | null>(null, 40_000, 60_000),
+        fc.constantFrom(never, one, both),
         fc.array(command, { minLength: 1, maxLength: 12 }),
         fc.constant<Final | undefined>(undefined),
         async (limit, commands, final) => {
@@ -1108,14 +1111,12 @@ describe("the ledger after any order of opens, renewals, releases, reports and s
             .set({ workspaceId: WORKSPACE })
             .where(eq(sessions.id, who.sessionId));
           const agentId = crypto.randomUUID();
-          if (limit !== null) {
-            await saveBudgetLimit(
-              db,
-              WORKSPACE,
-              { kind: "agent", agentId },
-              { costUsd: null, tokens: limit },
-            );
-          }
+          await saveBudgetLimit(
+            db,
+            WORKSPACE,
+            { kind: "agent", agentId },
+            { costUsd: limit / 1e6 },
+          );
           const budget: BudgetChoice = {
             rootKind: "user",
             owner: { kind: "agent", agentId },

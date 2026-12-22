@@ -26,6 +26,7 @@ describe("countsTowardStop", () => {
       place_unreachable: true,
       thread_work_stopped: true,
       budget_refused: true,
+      budget_zero: false,
       membership_unconfirmed: false,
       unchanged: false,
       source_unreadable: true,

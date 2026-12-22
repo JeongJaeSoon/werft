@@ -189,6 +189,7 @@ import { releaseStanding } from "./release-follow.ts";
 import { startupFailedAttention } from "./restore-failures.ts";
 import { resultParts } from "./result-parts.ts";
 import {
+  agentBudgetRefusesSession,
   lockedNotRunnable,
   workspaceStopRefusesInput,
   workspaceStopRefusesStart,
@@ -988,6 +989,9 @@ export function createPostgresSessionUnitOfWork(
             outcome: "rejected",
             admissionState: session.admissionState,
           };
+        }
+        if (await agentBudgetRefusesSession(tx, session)) {
+          return { outcome: "agent_budget_zero" };
         }
         // A turn accepted now would run on a transcript the platform cannot
         // read back; it could never be reported as durably finished. An

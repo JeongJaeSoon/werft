@@ -14,3 +14,15 @@ export const channelLeft = (installationId: SQL, channelId: SQL) => sql`EXISTS (
     AND lb.status IN ('left', 'gone')
     AND lb.revoked_at IS NULL
 )`;
+
+/** True when the channel was last seen shared with another organization. */
+export const channelShared = (
+  installationId: SQL,
+  channelId: SQL,
+) => sql<boolean>`EXISTS (
+  SELECT 1 FROM surface_bindings sb
+  WHERE sb.installation_id = ${installationId}
+    AND sb.external_surface_id = ${channelId}
+    AND sb.external_shared
+    AND sb.revoked_at IS NULL
+)`;

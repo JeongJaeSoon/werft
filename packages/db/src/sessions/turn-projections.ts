@@ -101,6 +101,7 @@ export const budgetRefusalOfTurn = sql<NonNullable<
       'reserveCost', r.payload->>'reserve_cost_usd',
       'timeZone', r.payload->>'budget_time_zone',
       'liftsOn', r.payload->>'budget_lifts_on',
+      'zero', CASE WHEN r.payload->>'budget_zero' = 'true' THEN true END,
       'first', NOT EXISTS (
         SELECT 1 FROM events p
         WHERE p.session_id = r.session_id
@@ -164,6 +165,11 @@ export const sessionLimitOfTurn = sql<SessionRefusedLimit | null>`(
   END
 )`;
 
+/** The Slack kind of who asked for the turn, on their turn or its root's; null off Slack. */
+export const slackUserKindOfTurn = sql<string | null>`coalesce(
+  ${turns.requesterAuth}->>'slack_user_kind',
+  ${turns.requesterAuth}->'root'->'requester_auth'->>'slack_user_kind')`;
+
 /**
  * Why the turn left the workspace's MCP servers unused: an exchange of it the
  * egress refused for its place. A refusal the worker met as it started, before
@@ -177,10 +183,7 @@ export const workspaceToolsSkippedOfTurn = sql<NonNullable<
 > | null>`(
   SELECT CASE
     WHEN bool_or(mr.result->>'reason' = 'mcp_place_external')
-    THEN CASE WHEN coalesce(
-        ${turns.requesterAuth}->>'slack_user_kind',
-        ${turns.requesterAuth}->'root'->'requester_auth'->>'slack_user_kind'
-      ) IN ('guest', 'external') THEN 'requester' ELSE 'shared_channel' END
+    THEN CASE WHEN ${slackUserKindOfTurn} IN ('guest', 'external') THEN 'requester' ELSE 'shared_channel' END
     WHEN bool_or(mr.result->>'reason' = 'mcp_place_unconfirmed')
     THEN 'unconfirmed'
   END

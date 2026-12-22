@@ -3832,7 +3832,7 @@ export async function recordProviderUsageIn(
     }
     const ledger = await settleProviderExchange(tx, {
       ...input,
-      actual: { costUsd, tokens },
+      actual: { costUsd, tokens, convertedUsd: priced.convertedUsd },
     });
     return {
       outcome: "replayed",
@@ -3849,7 +3849,11 @@ export async function recordProviderUsageIn(
     .where(eq(sessions.id, input.sessionId));
   const ledger = await settleProviderExchange(tx, {
     ...input,
-    actual: { costUsd: inserted.costUsd, tokens },
+    actual: {
+      costUsd: inserted.costUsd,
+      tokens,
+      convertedUsd: priced.convertedUsd,
+    },
   });
   return {
     outcome: "recorded",

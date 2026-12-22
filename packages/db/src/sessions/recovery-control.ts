@@ -80,6 +80,7 @@ import {
   RESUME,
   resumePauseFamily,
 } from "./resume-control.ts";
+import { agentBudgetRefusesSession } from "./runnable-gates.ts";
 import { wakeScheduler } from "./scheduler-wake.ts";
 import { recordEvent, recordStatus } from "./session-events.ts";
 import { pinRefusesLive } from "./session-spec-pin.ts";
@@ -1261,6 +1262,13 @@ export function resumeAtomic(
         outcome: "recovery_required",
         unconfirmedTurnId: await earliestUnknownTurn(tx, sessionId),
       };
+    }
+    if (
+      session.admissionState !== "active" &&
+      session.admissionState !== "resuming" &&
+      (await agentBudgetRefusesSession(tx, session))
+    ) {
+      return { outcome: "agent_budget_zero" };
     }
     if (
       session.admissionState === "paused" ||

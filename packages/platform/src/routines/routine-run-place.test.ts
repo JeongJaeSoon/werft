@@ -8,35 +8,33 @@ import { routineRunPlaces } from "./routine-run-place.ts";
 type Deps = Parameters<typeof routineRunPlaces>[0];
 type Budget = Awaited<ReturnType<Deps["budgets"]["get"]>>;
 
-const part = (agentStopped: boolean | null) => ({
-  spent: 0,
-  reserved: 0,
-  agentStopped,
-  stopped: agentStopped === null ? null : false,
-});
-const budget = (cost: boolean | null, tokens: boolean | null) =>
-  ({
-    limit: { costUsd: cost === null ? null : 100, tokens: null },
-    revision: "1",
-    usage: {
-      periodStart: "2026-12-01",
-      agentStopPercent: 80,
-      estimatedCallCount: 0,
-      costUsd: part(cost),
-      tokens: part(tokens),
+/** An agent's budget of `costUsd`, and whether its own work stopped there. */
+const budget = (costUsd: number, agentStopped: boolean): Budget => ({
+  limit: { costUsd },
+  revision: "1",
+  unpricedModel: null,
+  usage: {
+    periodStart: "2026-12-01",
+    timeZone: "UTC",
+    agentStopPercent: 80,
+    estimatedCallCount: 0,
+    costUsd: {
+      spent: 0,
+      converted: 0,
+      reserved: 0,
+      agentStopped,
+      stopped: costUsd === 0,
     },
-  }) as Budget;
+    tokens: { spent: 0, reserved: 0 },
+  },
+});
 
 describe("budgetTakesAgentWork", () => {
   const cases: [string, Budget, boolean][] = [
     ["no such agent", null, false],
-    ["an agent with no limit", budget(null, null), false],
-    ["a cost limit not reached", budget(false, null), true],
-    ["a token limit not reached", budget(null, false), true],
-    ["both limits, neither reached", budget(false, false), true],
-    ["a cost limit that stopped the agent's work", budget(true, null), false],
-    ["a token limit that stopped it", budget(null, true), false],
-    ["both limits, one reached", budget(false, true), false],
+    ["a budget of 0", budget(0, true), false],
+    ["a budget not reached", budget(100, false), true],
+    ["a budget that stopped the agent's work", budget(100, true), false],
   ];
   test.each(cases)("%s: %j → %s", (_what, read, takes) => {
     expect(budgetTakesAgentWork(read)).toBe(takes);
@@ -102,7 +100,7 @@ function placesOf(change: Partial<World> = {}) {
     maker: MAKER,
     threadTs: null,
     inThread: null,
-    budget: budget(false, null),
+    budget: budget(100, false),
     kind: "task",
     ...change,
   };
@@ -345,14 +343,10 @@ describe("routineRunPlaces", () => {
       { binding: { ...PRIVATE, status: "left" } },
       "place_unreachable",
     ],
-    [
-      "an agent with no budget",
-      { budget: budget(null, null) },
-      "budget_refused",
-    ],
+    ["a budget of 0", { budget: budget(0, true) }, "budget_zero"],
     [
       "a budget that stopped the agent's work",
-      { budget: budget(true, null) },
+      { budget: budget(100, true) },
       "budget_refused",
     ],
     ["no live agent's budget to read", { budget: null }, "budget_refused"],

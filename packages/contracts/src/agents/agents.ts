@@ -23,6 +23,7 @@ import {
   workspaceIdSchema,
 } from "../shared/index.ts";
 import { providerKindSchema } from "../shared/provider-kind.ts";
+import { agentBudgetLimitSchema } from "./agent-budget.ts";
 import {
   type AgentCard,
   agentCardRequestSchema,
@@ -143,6 +144,23 @@ export const agentSchema = z
       .meta({
         description:
           "Set while the agent is emergency-stopped (POST /v1/agents/{id}/emergency-stop): who stopped it, when and why; its `status` is then `paused`. An agent key reading its own agent (`GET /v1/agents`) gets `stopped_by` null: when and why, not who. Turning it on again (POST /v1/agents/{id}/reenable) clears it. A deleted agent keeps the stop it was deleted under. Null otherwise; absent from a server older than the field.",
+      }),
+    awaiting_budget: z
+      .object({
+        admins: z.array(z.string()).meta({
+          description:
+            "The names of up to two workspace admins, who can set a budget.",
+        }),
+        more_admins: z.number().int().nonnegative().meta({
+          description: "How many workspace admins there are besides `admins`.",
+        }),
+      })
+      .strict()
+      .nullable()
+      .optional()
+      .meta({
+        description:
+          "Set while the agent's monthly budget is 0, which is what an agent has until a workspace admin sets one: the agent runs for no one, whoever calls it. Null once it has a budget. Absent from a server older than the field.",
       }),
     active_release_id: agentReleaseIdSchema.nullable(),
     activation_revision: activationRevisionSchema,
@@ -559,6 +577,10 @@ export const listAgentsQuerySchema = paginationQuerySchema.extend({
     description:
       "Keeps the agents no one live administers now (`ownerless` true).",
   }),
+  awaiting_budget: z.literal("true").optional().meta({
+    description:
+      "Keeps the agents whose monthly budget is 0 (`awaiting_budget` set).",
+  }),
   managing_team_id: z.uuid().optional().meta({
     description:
       "Keeps the agents this team manages (`managing_team_id`). A team of no agent, or of another workspace, gives an empty page.",
@@ -596,6 +618,10 @@ export const countAgentsResponseSchema = z.object({
         description:
           "How many of `all` no one live administers now (`ownerless` true).",
       }),
+      awaiting_budget: agentCountSchema.optional().meta({
+        description:
+          "How many of `all` have a monthly budget of 0 (`awaiting_budget` set). Absent from a server older than the field.",
+      }),
       slack_installed: agentCountSchema.optional().meta({
         description:
           "How many of `all`, archived ones aside, have their Slack app installed now, a hand-made app included: those whose summary `channels` has `slack`. Absent from a server older than the field.",
@@ -629,6 +655,10 @@ export const createAgentRequestSchema = z
      */
     connection_id: z.string().min(1).max(128).optional(),
     activate: saveActivateSchema,
+    monthly_budget_usd: agentBudgetLimitSchema.shape.cost_usd.optional().meta({
+      description:
+        "The agent's monthly budget in USD, to six decimals. Only a workspace admin may send it; from anyone else the request is refused. Left out, the budget is 0 and the agent does not run until an admin sets one.",
+    }),
   })
   .strict();
 /**

@@ -58,6 +58,7 @@ export const ROUTINE_SKIP_REASON_VALUES = [
   "place_unreachable",
   "thread_work_stopped",
   "budget_refused",
+  "budget_zero",
   "membership_unconfirmed",
   "unchanged",
   "source_unreadable",

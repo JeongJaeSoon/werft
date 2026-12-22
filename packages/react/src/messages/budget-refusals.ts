@@ -1,5 +1,7 @@
 /** A budget account refusal's words in a session's events, per owner. */
 export const budgetRefusalsKo = {
+  "session.event.error.agentBudgetZero":
+    "에이전트에 월 예산이 없어 모델을 부르지 않았습니다. 워크스페이스 관리자가 예산을 정하면 바로 쓸 수 있습니다.",
   "session.event.error.budgetAccountUser":
     "요청한 사람의 이번 달 예산 한도에 닿아 모델을 부르지 못했습니다. 다음 달 1일(UTC)에 풀리며, 그 전에는 워크스페이스 관리자가 한도를 올리면 풀립니다.",
   "session.event.error.budgetAccountTeam":
@@ -23,6 +25,8 @@ export const budgetRefusalsKo = {
 } as const;
 
 export const budgetRefusalsEn: Record<keyof typeof budgetRefusalsKo, string> = {
+  "session.event.error.agentBudgetZero":
+    "The agent has no monthly budget, so the model was not called. It works as soon as a workspace admin sets one.",
   "session.event.error.budgetAccountUser":
     "The requester's monthly budget limit was reached, so the model could not be called. It lifts on the 1st of next month (UTC), or sooner when a workspace admin raises the limit.",
   "session.event.error.budgetAccountTeam":
@@ -46,6 +50,8 @@ export const budgetRefusalsEn: Record<keyof typeof budgetRefusalsKo, string> = {
 };
 
 export const budgetRefusalsJa: Record<keyof typeof budgetRefusalsKo, string> = {
+  "session.event.error.agentBudgetZero":
+    "エージェントに月間予算がないため、モデルを呼び出しませんでした。ワークスペースの管理者が予算を設定すると、すぐに使えます。",
   "session.event.error.budgetAccountUser":
     "依頼した人の今月の予算上限に達したため、モデルを呼び出せませんでした。来月1日（UTC）に解除されます。それより前に使うには、ワークスペースの管理者に上限を上げてもらってください。",
   "session.event.error.budgetAccountTeam":

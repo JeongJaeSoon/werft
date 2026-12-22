@@ -95,7 +95,7 @@ type Place = {
 };
 
 async function place(
-  options: { rollout?: "off" | "shadow" | "on"; budgetTokens?: number } = {},
+  options: { rollout?: "off" | "shadow" | "on"; budgetUsd?: number } = {},
 ): Promise<Place> {
   const teamId = randomUUID();
   await db
@@ -114,7 +114,7 @@ async function place(
     db,
     WORKSPACE,
     { kind: "agent", agentId: AGENT },
-    { costUsd: null, tokens: options.budgetTokens ?? reserve.tokens * 100 },
+    { costUsd: options.budgetUsd ?? reserve.costUsd * 100 },
   );
   const installationId = randomUUID();
   await client.query(
@@ -728,14 +728,14 @@ describe("the unasked turn of a judgment that spoke (v1-b/U1)", () => {
 
   test("its calls are the agent's own work on the agent's account: refused from 80% of its budget, under the 100% a mention is held to", async () => {
     const reserve = conversationCallReserve(LIMITS);
-    for (const [tokens, outcome] of [
-      [reserve.tokens * 100, "ok"],
+    for (const [budgetUsd, outcome] of [
+      [reserve.costUsd * 100, "ok"],
       // One call's reserve is five sixths of the budget: past root none's
       // 80%, and under the whole of it.
-      [Math.floor(reserve.tokens * 1.2), "refused"],
+      [reserve.costUsd * 1.2, "refused"],
     ] as const) {
       await fresh();
-      const at = await place({ budgetTokens: tokens });
+      const at = await place({ budgetUsd });
       const { token, issued } = issue(at, await spoke(at));
       expect((await issued).outcome).toBe("issued");
       const granted = await calls().authorizeTurnCallAtomic({

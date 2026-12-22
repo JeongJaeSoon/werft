@@ -225,9 +225,18 @@ export async function recordBudgetAccountRefusal(
     owner: BudgetOwnerKind | null;
     /** Only the call's reserve took the account over its line: its cost. */
     reserveCostUsd?: number;
+    /** The agent has no budget at all: no month lifts it, so none is kept. */
+    budgetZero?: true;
   },
 ): Promise<"recorded" | "recorded_before" | "no_session"> {
   const owner = input.owner ?? "agent";
+  if (input.budgetZero) {
+    return recordRefusalEvent(db, input, budgetAccountRefusalEvent(), {
+      message: slackNoticeText("en", { message: "agentBudgetZeroMember" }),
+      budget_owner: owner,
+      budget_zero: "true",
+    });
+  }
   const reserve = input.reserveCostUsd;
   // The month the refusal lifts at is the one under way, cut in this zone.
   const { timeZone, liftsOn } = await budgetTimeZoneNow(db);
@@ -425,6 +434,8 @@ export async function budgetAccountRefused(
   timeZone: string | null;
   /** The day it lifts on in `timeZone`; null as the zone is. */
   liftsOn: string | null;
+  /** The agent had no budget at all. */
+  zero: boolean;
 } | null> {
   const [row] = await tx
     .select({
@@ -432,6 +443,7 @@ export async function budgetAccountRefused(
       reserveCost: sql<string | null>`${events.payload}->>'reserve_cost_usd'`,
       timeZone: sql<string | null>`${events.payload}->>'budget_time_zone'`,
       liftsOn: sql<string | null>`${events.payload}->>'budget_lifts_on'`,
+      zero: sql<boolean>`${events.payload}->>'budget_zero' IS NOT DISTINCT FROM 'true'`,
     })
     .from(events)
     .where(
@@ -450,6 +462,7 @@ export async function budgetAccountRefused(
         reserveCostUsd: reserveCostOf(row?.reserveCost ?? null),
         timeZone: row?.timeZone ?? null,
         liftsOn: row?.liftsOn ?? null,
+        zero: row?.zero ?? false,
       }
     : null;
 }

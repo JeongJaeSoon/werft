@@ -3,6 +3,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { migrateDatabase } from "@werft-ai/db/migrate";
 import { Pool } from "pg";
+import { DEFAULT_AGENT_BUDGETS_SQL } from "./agent-budgets.ts";
 
 export type TempDatabase = {
   /** Drops the database. Safe to call more than once. */
@@ -23,8 +24,10 @@ export type TempDatabaseOptions = {
    *
    * Left unset (and without `template`), the database is a copy of one this
    * server migrated once for the current migrations: the same schema, without
-   * paying about a second for every database. `true` runs the migrations on
-   * the new database itself, for a test about what migrating does.
+   * paying about a second for every database, and a monthly budget for every
+   * agent inserted (DEFAULT_AGENT_BUDGETS_SQL). `true` runs the migrations on
+   * the new database itself, for a test about what migrating does, and adds
+   * nothing to them.
    */
   migrate?: boolean;
   /** Prefix of the generated database name. */
@@ -136,6 +139,7 @@ function migrationsDigest(): string {
       .update("\0");
   }
   hash.update(readFileSync(join(db, "src", "migrate.ts")));
+  hash.update(DEFAULT_AGENT_BUDGETS_SQL);
   return hash.digest("hex").slice(0, 16);
 }
 
@@ -175,6 +179,9 @@ async function buildTemplate(adminUrl: string): Promise<string> {
   );
   try {
     await migrateDatabase(target.toString());
+    await withAdminPool(target.toString(), (pool) =>
+      pool.query(DEFAULT_AGENT_BUDGETS_SQL),
+    );
     await withAdminPool(adminUrl, (pool) =>
       pool.query(`ALTER DATABASE "${building}" RENAME TO "${name}"`),
     );

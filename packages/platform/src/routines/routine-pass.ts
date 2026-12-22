@@ -61,6 +61,7 @@ export type RoutineRunBlock = Extract<
   | "place_unreachable"
   | "thread_work_stopped"
   | "budget_refused"
+  | "budget_zero"
   | "source_unreadable"
   | "unchanged"
 >;
@@ -158,6 +159,7 @@ const SKIP_WORDS = {
   membership_unconfirmed: "Slack could not say who was in the channel",
   thread_work_stopped: "the work in the thread was stopped",
   budget_refused: "the agent's budget took no more of its own work",
+  budget_zero: "the agent had no budget",
   unchanged: "nothing it watches had changed",
   source_unreadable: "a place it watches could not be read",
   awaited_input: "the run waited for a person",

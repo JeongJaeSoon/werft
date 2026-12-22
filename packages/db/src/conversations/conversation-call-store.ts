@@ -1151,7 +1151,9 @@ export function createPostgresConversationCalls(
             // it goes beside, for the thread's notice and the turn list.
             await refuse(
               "budget",
-              reserved.by ?? "budget",
+              reserved.limitBy?.reason === "zero"
+                ? "budget_zero"
+                : (reserved.by ?? "budget"),
               reserved.alsoBy === "unknown_price_tokens",
               reserved.limitBy?.reason === "reserve"
                 ? reserved.limitBy.reserveCostUsd

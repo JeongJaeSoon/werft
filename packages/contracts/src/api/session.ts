@@ -251,10 +251,12 @@ export const sessionAttentionSchema = z.discriminatedUnion("code", [
   // installation's budget time zone whose next 1st lifts the refusal;
   // absent for a refusal kept before it was recorded, which lifts in UTC.
   // budget_lifts_on is that 1st, as a date in budget_time_zone; absent for
-  // a refusal kept before it was recorded.
+  // a refusal kept before it was recorded. With budget_zero, the agent has
+  // no budget at all: no month lifts it, only an admin setting one.
   z.object({
     code: z.literal("BUDGET_EXCEEDED"),
     reason: z.string().min(1),
+    budget_zero: z.literal(true).optional(),
     budget_owner: z.enum(BUDGET_OWNER_KIND_VALUES).optional(),
     budget_reserve_cost_usd: costUsdSchema.optional(),
     budget_time_zone: z.string().min(1).optional(),

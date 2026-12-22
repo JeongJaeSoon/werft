@@ -233,6 +233,58 @@ test("an agent's own account refusal kept with the day it lifts on names that da
   ]);
 });
 
+test("an agent with no budget tells whoever asked, alone, what they are to it: whom to ask, and nothing to someone outside", async () => {
+  const zero = {
+    budgetRefusal: { owner: "agent", first: true, zero: true },
+  } as const;
+  const named = { admins: ["Ada", "<!here>"], more_admins: 2 };
+  const rows = await rowsFor([
+    turn(1, { ...zero, budgetZeroReader: { ...named, role: "admin" } }),
+    turn(2, { ...zero, budgetZeroReader: { ...named, role: "agent_admin" } }),
+    turn(3, { ...zero, budgetZeroReader: { ...named, role: "member" } }),
+    turn(4, {
+      ...zero,
+      locale: "ja",
+      budgetZeroReader: { admins: [], more_admins: 0, role: "member" },
+    }),
+    turn(5, { ...zero, budgetZeroReader: null }),
+    turn(6, {
+      ...zero,
+      channelId: "D0ASKER",
+      locale: "en",
+      budgetZeroReader: { ...named, role: "member" },
+    }),
+  ]);
+  expect(rows.map((row) => [row.kind, row.slackUserId, row.text])).toEqual([
+    [
+      "notice",
+      "U0ASKER",
+      "월 예산이 $0이라 누가 불러도 움직이지 않습니다. 예산을 정하면 바로 움직입니다.",
+    ],
+    [
+      "notice",
+      "U0ASKER",
+      "월 예산이 $0이라 누가 불러도 움직이지 않습니다. 워크스페이스 어드민(Ada, &lt;!here&gt; 외 2명)이 예산을 정하면 움직입니다.",
+    ],
+    [
+      "notice",
+      "U0ASKER",
+      "월 예산이 없어 지금은 움직이지 않습니다. 워크스페이스 어드민(Ada, &lt;!here&gt; 외 2명)이 예산을 정하면 쓸 수 있습니다.",
+    ],
+    [
+      "notice",
+      "U0ASKER",
+      "月間予算がないため、今は動きません。ワークスペースの管理者が予算を設定すると使えます。",
+    ],
+    ["notice", "U0ASKER", "지금은 쓸 수 없습니다."],
+    [
+      "failure_notice",
+      null,
+      "It has no monthly budget, so it does not run now. You can use it once a workspace admin (Ada, &lt;!here&gt; +2) sets one.",
+    ],
+  ]);
+});
+
 test("a direct message hears every refusal in the thread", async () => {
   const rows = await rowsFor([
     turn(2, {

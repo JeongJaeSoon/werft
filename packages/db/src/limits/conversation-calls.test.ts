@@ -12,6 +12,7 @@ import {
 import {
   type BudgetRoot,
   CONVERSATION_CALL_TOKEN_PREFIX,
+  chargeSettledUsage,
   conversationCallGates,
   conversationCallReserve,
   createConversationCalls,
@@ -33,6 +34,7 @@ import * as schema from "../schema.ts";
 import {
   agents,
   budgetAccounts,
+  budgetLimits,
   budgetReservations,
   conversationCalls,
   conversationInputs,
@@ -259,7 +261,6 @@ describe("a conversation call's reservation", () => {
     const call = await issued(agentId, person(userId));
     expect(call.token.startsWith(CONVERSATION_CALL_TOKEN_PREFIX)).toBe(true);
 
-    // Reserved on the agent's account with no limit: recorded, not refused.
     expect(await callOf(call.callId)).toMatchObject({
       state: "reserved",
       rootKind: "user",
@@ -340,7 +341,7 @@ describe("a conversation call's reservation", () => {
       db,
       WORKSPACE,
       { kind: "agent", agentId },
-      { costUsd: null, tokens: RESERVE.tokens * 2 },
+      { costUsd: RESERVE.costUsd * 2 },
     );
     const refused = await issued(agentId, { kind: "none" });
     expect((await issue(agentId, { kind: "none" })).outcome).toBe("refused");
@@ -383,7 +384,7 @@ describe("a conversation call's reservation", () => {
     });
   });
 
-  test("an unmetered connection's call costs nothing, and says so on a replay", async () => {
+  test("an unmetered connection's call is billed nothing, says so on a replay, and takes its list price from the agent's budget", async () => {
     const { agentId } = await agentOf();
     const result = await issue(
       agentId,
@@ -393,23 +394,42 @@ describe("a conversation call's reservation", () => {
     if (result.outcome !== "issued") throw new Error(result.outcome);
     const exchange = crypto.randomUUID();
     await grant(result.token, exchange);
-    expect(await settle(result.callId, exchange)).toEqual({
+    // Held at the list price too, so calls in flight together stay under it.
+    expect(await accountOf(agentId)).toMatchObject({
+      reservedCostUsd: RESERVE.costUsd,
+      spentCostUsd: 0,
+    });
+    const report = () =>
+      store().settleAtomic({
+        callId: result.callId,
+        exchangeId: exchange,
+        usage: USED,
+        priceFor: (call) => chargeSettledUsage(USED, call),
+      });
+    expect(await report()).toEqual({
       outcome: "settled",
       costUsd: 0,
       unmetered: true,
       model: MODEL,
       pricedBy: "unmetered",
     });
-    expect(await settle(result.callId, exchange)).toEqual({
+    expect(await report()).toEqual({
       outcome: "already_settled",
       costUsd: 0,
       unmetered: true,
       model: MODEL,
       pricedBy: "unmetered",
     });
+    // 900 tokens in at $1 and 40 out at $5 per million.
+    expect(await accountOf(agentId)).toMatchObject({
+      reservedCostUsd: 0,
+      spentCostUsd: 0.0011,
+      spentConvertedUsd: 0.0011,
+    });
+    expect((await callOf(result.callId))?.costUsd).toBe(0);
   });
 
-  test("the agent's own call needs the agent's budget; a person's passes with none, and a team's budget is not it", async () => {
+  test("an agent with no budget is refused its own call and a person's alike, and a team's budget is not it", async () => {
     const { agentId, teamId } = await agentOf();
     await saveBudgetLimit(
       db,
@@ -417,22 +437,28 @@ describe("a conversation call's reservation", () => {
       { kind: "team", teamId },
       { costUsd: 10, tokens: null },
     );
-    expect(await issue(agentId, { kind: "none" })).toEqual({
-      outcome: "refused",
-      rootKind: "none",
-      accountId: expect.any(String),
-      by: "budget",
-    });
+    // Its budget row gone is what an agent no admin set one for has.
+    await db.delete(budgetLimits).where(eq(budgetLimits.subjectId, agentId));
+    for (const root of [
+      { kind: "none" } as const,
+      person(crypto.randomUUID()),
+    ]) {
+      expect(await issue(agentId, root)).toEqual({
+        outcome: "refused",
+        rootKind: root.kind,
+        accountId: expect.any(String),
+        by: "budget",
+      });
+    }
     expect(await db.select().from(conversationCalls)).toEqual([]);
-    expect((await issue(agentId, person(crypto.randomUUID()))).outcome).toBe(
-      "issued",
-    );
     await saveBudgetLimit(
       db,
       WORKSPACE,
       { kind: "agent", agentId },
       { costUsd: 10, tokens: null },
     );
+    // The first call after a budget is set goes, with nothing to wait for.
+    await issued(agentId, person(crypto.randomUUID()));
     const own = await issued(agentId, { kind: "none" });
     expect(await callOf(own.callId)).toMatchObject({
       rootKind: "none",
@@ -456,10 +482,7 @@ describe("a conversation call's reservation", () => {
     );
     const agent = { kind: "agent", agentId } as const;
     await saveBudgetLimit(db, WORKSPACE, agent, { costUsd: 5, tokens: null });
-    await saveBudgetLimit(db, WORKSPACE, agent, {
-      costUsd: null,
-      tokens: null,
-    });
+    await saveBudgetLimit(db, WORKSPACE, agent, { costUsd: 0 });
     expect(
       await issue(agentId, { kind: "none" }, CONNECTION, { callClass: "m1" }),
     ).toMatchObject({ outcome: "refused", by: "budget" });
@@ -471,7 +494,7 @@ describe("a conversation call's reservation", () => {
       db,
       WORKSPACE,
       { kind: "agent", agentId },
-      { costUsd: null, tokens: RESERVE.tokens * 100 },
+      { costUsd: RESERVE.costUsd * 100 },
     );
     const agentKey: BudgetRoot = {
       kind: "key",
@@ -492,7 +515,7 @@ describe("a conversation call's reservation", () => {
     const useAt = (percent: number) =>
       db
         .update(budgetAccounts)
-        .set({ spentTokens: RESERVE.tokens * (percent - 1) })
+        .set({ spentCostUsd: RESERVE.costUsd * (percent - 1) })
         .where(eq(budgetAccounts.ownerId, agentId));
     // Spent and held to just under 79% with the new reserve: issued.
     await useAt(78);
@@ -523,14 +546,8 @@ describe("a conversation call's reservation", () => {
     ]);
   });
 
-  test("an agent whose team is archived: a key's call is counted on the agent's account, and its own call needs the agent's budget", async () => {
+  test("an agent whose team is archived: a key's call is counted on the agent's account", async () => {
     const { agentId } = await agentOf({ teamArchived: true });
-    expect(await issue(agentId, { kind: "none" })).toEqual({
-      outcome: "refused",
-      rootKind: "none",
-      accountId: expect.any(String),
-      by: "budget",
-    });
     await issued(agentId, {
       kind: "key",
       keyKind: "agent",
@@ -685,7 +702,7 @@ describe("the account after any order of issues, grants, reports, give-ups and s
     unknown: boolean;
     use: Use | null;
   };
-  function modelOf(limit: number | null) {
+  function modelOf(limit: number) {
     const calls = new Map<number, Call>();
     // The issues that got a call, by the request: again, it is the same key.
     const issuedBy = new WeakSet<Command>();
@@ -723,8 +740,8 @@ describe("the account after any order of issues, grants, reports, give-ups and s
             return { outcome: "concurrency_limited", limit: "channel" };
           }
           // How many of one agent's calls are at once is not counted.
-          const sum = spent().tokens + held().tokens + HOLD.tokens;
-          if (limit !== null && sum >= limit) return { outcome: "refused" };
+          const sum = spent().micros + held().micros + HOLD.micros;
+          if (sum >= limit) return { outcome: "refused" };
           issuedBy.add(command);
           calls.set(calls.size, {
             cls: command.cls,
@@ -861,9 +878,12 @@ describe("the account after any order of issues, grants, reports, give-ups and s
     );
 
   test("the account's spend is its settled calls' sum, an ended call holds no place, and a report again changes nothing", async () => {
-    const examples: [number | null, Command[], Final | undefined][] = [
+    // Limits in micro-USD, a reserve holding 56,832: one that is never
+    // reached, one with room for two reserves and one with room for three.
+    const [never, two, three] = [1e12, 150_000, 200_000];
+    const examples: [number, Command[], Final | undefined][] = [
       [
-        10_000,
+        two,
         [
           { op: "issue", cls: "m1" },
           { op: "issue", cls: "m1" },
@@ -874,7 +894,7 @@ describe("the account after any order of issues, grants, reports, give-ups and s
           { op: "report", n: 0, use: "a" },
           { op: "again" },
           { op: "issue", cls: "m2" },
-          // 940 spent, 8,704 held and 4,352 more pass 10,000: refused.
+          // 2,100 spent, 113,664 held and 56,832 more pass 150,000: refused.
           { op: "issue", cls: "m2" },
           { op: "expire", n: 1 },
           { op: "grant", n: 1 },
@@ -887,7 +907,7 @@ describe("the account after any order of issues, grants, reports, give-ups and s
         },
       ],
       [
-        null,
+        never,
         [
           { op: "issue", cls: "summary" },
           { op: "grant", n: 0 },
@@ -911,7 +931,7 @@ describe("the account after any order of issues, grants, reports, give-ups and s
     ];
     await assertProperty(
       fc.asyncProperty(
-        fc.constantFrom<number | null>(null, null, 10_000, 14_000),
+        fc.constantFrom(never, never, two, three),
         commands,
         fc.constant<Final | undefined>(undefined),
         async (limit, commands, final) => {
@@ -922,14 +942,12 @@ describe("the account after any order of issues, grants, reports, give-ups and s
           await store().markUnknown({ limit: 100, dryRun: false });
           const { agentId } = await agentOf();
           const userId = crypto.randomUUID();
-          if (limit !== null) {
-            await saveBudgetLimit(
-              db,
-              WORKSPACE,
-              { kind: "agent", agentId },
-              { costUsd: null, tokens: limit },
-            );
-          }
+          await saveBudgetLimit(
+            db,
+            WORKSPACE,
+            { kind: "agent", agentId },
+            { costUsd: limit / 1e6 },
+          );
           const issuedCalls: {
             callId: string;
             token: string;

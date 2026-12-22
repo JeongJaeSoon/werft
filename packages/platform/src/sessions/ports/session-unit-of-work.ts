@@ -183,8 +183,15 @@ export type AcceptSessionResult =
   | { outcome: "preview_refused" }
   | {
       outcome: "not_runnable";
-      /** `workspace_stopped`: the whole workspace is emergency-stopped. */
-      reason: "agent_inactive" | "release_unapproved" | "workspace_stopped";
+      /**
+       * `workspace_stopped`: the whole workspace is emergency-stopped.
+       * `agent_budget_zero`: no admin has given the agent a budget.
+       */
+      reason:
+        | "agent_inactive"
+        | "release_unapproved"
+        | "workspace_stopped"
+        | "agent_budget_zero";
     }
   | { outcome: "credential_unbound"; receiptId: string }
   /** A source the input came from was deleted; no session was created. */
@@ -252,6 +259,8 @@ export type AppendMessageResult =
   | { outcome: "superseded" }
   /** A session the requester sees, of an agent they may not use. */
   | { outcome: "agent_private" }
+  /** No admin has given the session's agent a budget. */
+  | { outcome: "agent_budget_zero" }
   | { outcome: "caller_limited"; dimension: CallerLimitDimension }
   /** A preview session's sender no longer manages its agent. */
   | { outcome: "preview_refused" }
