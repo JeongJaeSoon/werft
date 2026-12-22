@@ -94,6 +94,14 @@ export const PLATFORM_SYSTEM_SUBTYPE_VALUES = [
   "repository_commands",
   "repository_command_result",
   "repository_commands_stopped",
+  "repository_environment",
+  "repository_attachment_config",
+  "repository_docker_no_recipient",
+  "isolation_lowered",
+  "worker_image_replaced",
+  "agent_release_changed",
+  // No longer written; stored sessions still hold it.
+  "model_migrated",
   "catalog_mcp_skipped",
   "no_approver",
   // Written by a worker, not the control plane: background work it stopped

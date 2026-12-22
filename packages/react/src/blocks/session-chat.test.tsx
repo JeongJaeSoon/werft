@@ -795,6 +795,39 @@ describe("chatItems for a repository's commands", () => {
       ),
     ).toEqual([["notice", "session.event.commandsStopped"]]);
   });
+
+  test("says when a session starts with other repository settings", () => {
+    const reasons = [
+      "config_previous",
+      "config_default",
+      "docker_blocked",
+      "docker_unavailable",
+      "tool_image_unavailable",
+    ];
+    expect(
+      shape(
+        chatItems(
+          reasons.map((reason, index) =>
+            system(String(index + 1), {
+              subtype: "repository_environment",
+              reason,
+              repositories: ["web"],
+            }),
+          ),
+          [],
+          (part) => part.key,
+        ),
+      ),
+    ).toEqual(
+      [
+        "configPrevious",
+        "configDefault",
+        "configBlocked",
+        "configUnavailable",
+        "configTools",
+      ].map((key) => ["notice", `session.event.${key}`]),
+    );
+  });
 });
 
 describe("chatItems for a turn that asked for several tools and was stopped before some", () => {
