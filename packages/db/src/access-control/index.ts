@@ -54,6 +54,7 @@ export {
   actorStillMember,
   lockActorAccount,
   lockPeople,
+  lockPrimaryOwner,
 } from "./people-locks.ts";
 export {
   lockWritePermission,

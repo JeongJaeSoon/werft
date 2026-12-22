@@ -1354,6 +1354,7 @@ describe("authorize, for any caller, action and store failure", () => {
     "binding.manage": { roles: ["admin"], agentAdmin: true },
     "binding.approve": { roles: [], agentAdmin: true },
     "routine.manage": { roles: ["admin"], agentAdmin: true },
+    "routine.resume": { roles: ["admin"], agentAdmin: true },
   };
   const ON_WORKSPACE = [
     "workspace.manage",

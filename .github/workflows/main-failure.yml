@@ -22,9 +22,9 @@ permissions:
 jobs:
   report:
     # Main push failures and scheduled NetworkPolicy failures. A skipped job
-    # takes no runner, so a green run costs nothing here. A newer push cancels
-    # a CI push run still going, and a job that failed before that leaves the
-    # run `cancelled`: such a run is read too, and reported only for a job that
+    # takes no runner, so a green run costs nothing here. A person's cancel or a
+    # job timeout leaves a CI push run `cancelled`, and a job may have failed
+    # before that: such a run is read too, and reported only for a job that
     # failed before the cancellation, not for the gates it fails.
     if: >-
       (github.event.workflow_run.event == 'push'

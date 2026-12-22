@@ -97,6 +97,7 @@ export * from "./access-control/login-sessions.ts";
 export * from "./access-control/login-settings.ts";
 export * from "./access-control/member-teams.ts";
 export { createPostgresPermissionStore } from "./access-control/permission-store.ts";
+export * from "./access-control/primary-owner.ts";
 export * from "./access-control/session-shares.ts";
 export * from "./access-control/view-marks.ts";
 export * from "./access-control/workspace-settings.ts";
@@ -142,7 +143,11 @@ export {
   type JudgmentBufferPurge,
   purgeJudgmentBuffer,
 } from "./conversations/judgment-buffer.ts";
-export { createPostgresLookAroundProposals } from "./conversations/look-around-proposals.ts";
+export {
+  createPostgresLookAroundProposals,
+  lookAroundTargetOf,
+  lookAroundTaskSeen,
+} from "./conversations/look-around-proposals.ts";
 export { createPostgresMentionTurnStatuses } from "./conversations/mention-turn-statuses.ts";
 export { providerCallGradeOf } from "./conversations/provider-call-grade.ts";
 export { createProviderLine } from "./conversations/provider-line-ask.ts";
@@ -201,6 +206,7 @@ export * from "./memory/refusal-list.ts";
 export * from "./migration-head.ts";
 export * from "./queries.ts";
 export {
+  createPostgresLookAroundStops,
   createPostgresRoutineProposalStarts,
   createPostgresRoutineStore,
 } from "./routines/index.ts";
@@ -669,6 +675,7 @@ export * from "./surface/conversation-tasks.ts";
 export * from "./surface/follow-up-notices.ts";
 export * from "./surface/judgment-review.ts";
 export * from "./surface/link-posting.ts";
+export * from "./surface/look-around-posts.ts";
 export * from "./surface/m1-judgments.ts";
 export * from "./surface/mention-turn-retries.ts";
 export * from "./surface/publish-dms.ts";

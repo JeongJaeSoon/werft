@@ -162,6 +162,7 @@ export function createPostgresRoutineProposalStarts(db: Database): {
           agentId: row.agent_id,
           topicId: row.topic_id as ClosedTaskProposal["topicId"],
           turnId: row.turn_id,
+          routineRunId: null,
         })),
       };
     },

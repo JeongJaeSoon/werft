@@ -16,6 +16,7 @@ import {
   type LoginProviderEndpoints,
   type LoginProviderRecord,
   type LoginProviderSecretSummary,
+  requireLoginMethodOwner,
   requireSignInAdmin,
   SessionServiceError,
 } from "@werft-ai/platform";
@@ -96,8 +97,10 @@ export function createProviderAdmin(deps: {
   request?: ProviderRequest;
 }) {
   const { store } = deps;
-  const owner = (caller: Caller) =>
+  const admin = (caller: Caller) =>
     requireSignInAdmin(deps.authorization, caller);
+  const owner = (caller: Caller) =>
+    requireLoginMethodOwner(deps.authorization, caller);
 
   const viewOf = (record: LoginProviderRecord): LoginProviderView => ({
     id: record.id,
@@ -180,7 +183,7 @@ export function createProviderAdmin(deps: {
 
   return {
     async list(caller: Caller): Promise<ListLoginProvidersResponse> {
-      await owner(caller);
+      await admin(caller);
       return {
         providers: (await store.list()).map(viewOf),
         console_origin_configured: deps.consoleOrigin !== null,
@@ -192,7 +195,7 @@ export function createProviderAdmin(deps: {
       caller: Caller,
       issuer: string,
     ): Promise<DiscoverLoginProviderResponse> {
-      await owner(caller);
+      await admin(caller);
       const read = await discovered(issuer);
       if ("problem" in read)
         return { outcome: "failed", problem: read.problem };

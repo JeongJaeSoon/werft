@@ -1,7 +1,10 @@
 import { afterAll, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { CONVERSATION_RUNTIME_ENROLL_SOCKET } from "@werft-ai/contracts";
+import {
+  CONVERSATION_RUNTIME_ENROLL_SOCKET,
+  type ConversationRuntimeTokens,
+} from "@werft-ai/contracts";
 import { conversationTurnTraceId, turnTraceId } from "@werft-ai/observability";
 import { docker, serviceContainer } from "../conformance/docker.ts";
 import {
@@ -289,9 +292,24 @@ test(
 test(
   "the runtime lane takes a span under the turn's lease and refuses another lease (403)",
   async () => {
+    // The stack's own runtime has to have enrolled by itself: the scene's
+    // enrolment below would pass without the socket mounted on it.
+    const container = await serviceContainer("conversation-runtime");
+    const seat = (await docker(["exec", container, "hostname"])).trim();
+    await poll("the stack's runtime to enrol", 60_000, async () => {
+      const { tokens } = (await web(
+        "GET",
+        "/v1/conversation-runtime-tokens",
+      )) as ConversationRuntimeTokens;
+      return (
+        tokens.find(
+          (one) => one.seat === seat && one.enrolled_via === "socket",
+        ) ?? null
+      );
+    });
     // The scene is the runtime that leases the DM turn: the stack's own
     // runtime would take it first, and its bearer never leaves its memory.
-    await docker(["stop", await serviceContainer("conversation-runtime")]);
+    await docker(["stop", container]);
     runtime = await enroll("otel-ingest-scene");
     const { items } = (await web("GET", "/v1/agents?limit=100")) as {
       items: { id: string; slug: string }[];

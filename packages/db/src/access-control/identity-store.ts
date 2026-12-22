@@ -6,6 +6,7 @@ import type {
   IdentityStore,
   IssuePasswordResetInput,
   IssueSetupLinkInput,
+  TransferPrimaryOwnerInput,
   ViewMarkOwner,
 } from "@werft-ai/platform";
 import type { Database } from "../queries.ts";
@@ -31,6 +32,7 @@ import {
   revokeOtherLoginSessions,
   revokeWebSession,
 } from "./login-sessions.ts";
+import { primaryOwnerNamedAt, transferPrimaryOwner } from "./primary-owner.ts";
 import { markViewSeen, readViewMark } from "./view-marks.ts";
 
 export class DatabaseIdentityStore implements IdentityStore {
@@ -49,6 +51,12 @@ export class DatabaseIdentityStore implements IdentityStore {
   }
   issuePasswordReset(input: IssuePasswordResetInput) {
     return issuePasswordReset(this.db, input);
+  }
+  transferPrimaryOwner(input: TransferPrimaryOwnerInput) {
+    return transferPrimaryOwner(this.db, input);
+  }
+  primaryOwnerNamedAt(workspaceId: string, userId: string, since: Date) {
+    return primaryOwnerNamedAt(this.db, workspaceId, userId, since);
   }
   consumePasswordReset(input: ConsumePasswordResetInput) {
     return consumePasswordReset(this.db, input);
