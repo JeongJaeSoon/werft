@@ -143,8 +143,8 @@ import {
   turnsJoined,
   unfinishedTurnMark,
   type WaitingTurnAlias,
+  withoutNullNotes,
   workerLaunchesJoined,
-  workspaceToolsSkippedOfTurn,
 } from "../sessions/index.ts";
 import { sqlLiterals } from "../sql-literals.ts";
 import { rowsOf } from "../statement-rows.ts";
@@ -161,6 +161,7 @@ import {
 } from "./link-posting.ts";
 import { beginMuted, mutedWorkTakes, passesMute } from "./muted-lines.ts";
 import { noticeLocale, sessionNoticeLocale } from "./notice-locale.ts";
+import { slackTurnNoteColumns } from "./session-slack-place.ts";
 import { SLACK_OUTBOX_APP_DELETED } from "./slack-app-close.ts";
 import { channelLeft } from "./slack-channel-left.ts";
 import {
@@ -1305,7 +1306,7 @@ export function createPostgresSlackOutboxStore(
           locale: workLocale,
           budgetRefusal: budgetRefusalOfTurn,
           sessionLimit: sessionLimitOfTurn,
-          workspaceToolsSkipped: workspaceToolsSkippedOfTurn,
+          ...slackTurnNoteColumns,
         })
         .from(sessionLinks)
         .innerJoin(
@@ -1407,12 +1408,10 @@ export function createPostgresSlackOutboxStore(
           turnRowId,
           status,
           attemptId: _,
-          workspaceToolsSkipped,
           cutTurnRetry,
           ...row
         }): SurfaceUnansweredTurn => ({
-          ...row,
-          ...(workspaceToolsSkipped === null ? {} : { workspaceToolsSkipped }),
+          ...withoutNullNotes(row),
           ...(cutTurnRetry === null ? {} : { cutTurnRetry }),
           state: status === "completed" ? "completed" : "failed",
           events: said
