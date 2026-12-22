@@ -3480,6 +3480,13 @@
       "when": 1797896480897,
       "tag": "0671_workspace_primary_owner",
       "breakpoints": true
+    },
+    {
+      "idx": 672,
+      "version": "7",
+      "when": 1797899496902,
+      "tag": "0672_slack_uninstall_purges",
+      "breakpoints": true
     }
   ]
 }
