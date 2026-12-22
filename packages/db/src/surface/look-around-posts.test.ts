@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import {
+  type LookAroundImportance,
   type LookAroundSource,
   slackNoticeText,
   type UserLocale,
@@ -74,14 +75,20 @@ describe("what a look-around run proposed, in its routine's channel", () => {
   let made = 0;
 
   /** An open proposal of the run, or past its time when told. */
-  async function proposal(runId: string, goal: string, expired = false) {
+  async function proposal(
+    runId: string,
+    goal: string,
+    expired = false,
+    importance: LookAroundImportance | null = null,
+  ) {
     const id = randomUUID();
     made += 1;
     await client.query(
       `INSERT INTO task_proposals (id, workspace_id, agent_id, source_kind,
-         routine_run_id, target_key, draft, state, opened_at, expires_at)
+         routine_run_id, target_key, draft, state, opened_at, expires_at,
+         importance)
        VALUES ($1, $2, $3, 'look_around', $4, $5, $6, 'open',
-         $7::timestamptz - interval '1 day', $7)`,
+         $7::timestamptz - interval '1 day', $7, $8)`,
       [
         id,
         world.workspaceId,
@@ -90,6 +97,7 @@ describe("what a look-around run proposed, in its routine's channel", () => {
         `issue:${id}`,
         { goal, doneWhen: `${goal} is done`, repository: null },
         new Date(Date.now() + (expired ? -60_000 : DAY) + made),
+        importance,
       ],
     );
     return id;
@@ -177,6 +185,33 @@ describe("what a look-around run proposed, in its routine's channel", () => {
       [lookAroundProposalKey(first), "100.000200"],
       [lookAroundProposalKey(second), "100.000200"],
     ]);
+  });
+
+  const sent = (key: string, ts: string) =>
+    client.query(
+      "UPDATE slack_outbox SET status = 'sent', slack_ts = $2 WHERE dedupe_key = $1",
+      [key, ts],
+    );
+
+  test("a run's post lists the most important first, whenever each was proposed, and its cards go in its thread in that order", async () => {
+    const { runId } = await run();
+    const low = await proposal(runId, "tidy the readme", false, "low");
+    const unsaid = await proposal(runId, "close the stale issue");
+    const high = await proposal(runId, "fix the failing deploy", false, "high");
+    const medium = await proposal(runId, "rename the flag", false, "medium");
+    await post();
+    const [top] = await rows();
+    expect(top?.body.text.split("\n").slice(2)).toEqual([
+      "1. fix the failing deploy",
+      "2. close the stale issue",
+      "3. rename the flag",
+      "4. tidy the readme",
+    ]);
+    await sent(lookAroundPostKey(runId), "100.000200");
+    await post();
+    expect((await rows()).slice(1).map((card) => card.dedupe_key)).toEqual(
+      [high, unsaid, medium, low].map(lookAroundProposalKey),
+    );
   });
 
   test("nothing goes up for a run still open, a proposal past its time or no longer open, or a run's proposals while its post waits for Slack", async () => {

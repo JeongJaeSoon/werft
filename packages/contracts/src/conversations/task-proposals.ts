@@ -28,6 +28,15 @@ export type TaskProposalSourceKind =
   (typeof TASK_PROPOSAL_SOURCE_KIND_VALUES)[number];
 
 /**
+ * How much a look-around proposal matters beside its run's others, as the
+ * run judged it: its run's list puts the most important first. There is no
+ * count limit, only this order.
+ */
+export const LOOK_AROUND_IMPORTANCE_VALUES = ["high", "medium", "low"] as const;
+export type LookAroundImportance =
+  (typeof LOOK_AROUND_IMPORTANCE_VALUES)[number];
+
+/**
  * Why a proposal was withdrawn: its source message was deleted, or work was
  * opened in its thread by another way than its [Start].
  */

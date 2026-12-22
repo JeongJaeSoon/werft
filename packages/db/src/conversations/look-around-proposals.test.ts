@@ -124,6 +124,7 @@ const proposal = (
     doneWhen: "CI is green",
     repository: null,
   },
+  importance: "high",
   ...overrides,
 });
 
@@ -136,6 +137,7 @@ const rows = () =>
       sourceKind: taskProposals.sourceKind,
       routineRunId: taskProposals.routineRunId,
       targetKey: taskProposals.targetKey,
+      importance: taskProposals.importance,
       turnId: taskProposals.turnId,
       topicId: taskProposals.topicId,
       conversationId: taskProposals.conversationId,
@@ -185,6 +187,7 @@ describe("a look-around run's turn", () => {
         sourceKind: "look_around",
         routineRunId: runId,
         targetKey: JSON.stringify([ISSUES.id, "number", 7]),
+        importance: "high",
         turnId: null,
         topicId: null,
         conversationId: null,

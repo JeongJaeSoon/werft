@@ -94,6 +94,7 @@ integration("a look-around run's proposals of one target at once", () => {
             item: { kind: n % 2 === 0 ? "issue" : "pull_request", number: 7 },
             changedAt: Date.now() - 60_000,
             draft: { goal: `look ${n}`, doneWhen: "done", repository: null },
+            importance: "medium",
           },
         ),
       ),

@@ -46,8 +46,8 @@ export function lookAroundCardText(
 /**
  * Posts what look-around runs that are over proposed, at the top of each
  * routine's channel: a run's one proposal as its card there; more than one
- * under one post listing them, each card in its thread once the post is in
- * Slack. A proposal open past its time, of a run still open, or of an agent
+ * under one post listing them, the most important first, each card in its
+ * thread once the post is in Slack, in that order. A proposal open past its time, of a run still open, or of an agent
  * with no Slack app in the install is not posted. Every row is keyed, so
  * asking again writes nothing twice.
  */
@@ -82,7 +82,8 @@ export function createPostgresLookAroundPosts(
           AND p.expires_at > now()
           AND NOT EXISTS (SELECT 1 FROM slack_outbox card
             WHERE card.dedupe_key = 'look_around_proposal:' || p.id::text)
-        ORDER BY p.opened_at, p.id
+        ORDER BY CASE p.importance WHEN 'high' THEN 0 WHEN 'low' THEN 2
+          ELSE 1 END, p.opened_at, p.id
         LIMIT ${limit}`),
     );
     for (const row of owed) {

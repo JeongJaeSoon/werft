@@ -43,6 +43,8 @@ import {
   DM_NOT_STARTED_REASON_VALUES,
   ENGAGEMENT_KIND_VALUES,
   type EngagementKind,
+  LOOK_AROUND_IMPORTANCE_VALUES,
+  type LookAroundImportance,
   type LookAroundTargetKey,
   type SessionId,
   SLACK_CHANNEL_NAME_MAX,
@@ -1132,6 +1134,9 @@ export const taskProposals = pgTable(
     // A look-around proposal alone: the run that made it, and its target.
     routineRunId: uuid("routine_run_id"),
     targetKey: text("target_key").$type<LookAroundTargetKey>(),
+    // How much it matters beside its run's others; none from an image
+    // before the column, read as medium.
+    importance: text().$type<LookAroundImportance>(),
     // The model's reading of what to do, never the thread's text.
     draft: jsonb().$type<ConversationTaskDraft>().notNull(),
     state: text().$type<TaskProposalState>().notNull(),
@@ -1209,6 +1214,10 @@ export const taskProposals = pgTable(
         WHEN 'look_around' THEN ${table.conversationId} IS NULL AND ${table.topicId} IS NULL AND ${table.turnId} IS NULL AND ${table.sourceTs} IS NULL AND ${table.routineRunId} IS NOT NULL AND ${table.targetKey} IS NOT NULL AND char_length(${table.targetKey}) BETWEEN 1 AND 1024
         ELSE false
       END`,
+    ),
+    check(
+      "task_proposals_importance_check",
+      sql`${table.importance} IS NULL OR (${table.sourceKind} = 'look_around' AND ${table.importance} IN (${sql.raw(sqlList(LOOK_AROUND_IMPORTANCE_VALUES))}))`,
     ),
     index("task_proposals_open_expiry_idx")
       .on(table.expiresAt)
