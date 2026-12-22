@@ -215,6 +215,35 @@ test("another admin revokes the primary owner's key too", async () => {
   expect(result.outcome).toBe("revoked");
 });
 
+/** A live key the member holds in a second workspace of theirs. */
+async function keyElsewhere() {
+  const elsewhere = crypto.randomUUID();
+  await db
+    .insert(workspaces)
+    .values({ id: elsewhere, slug: "other", name: "Other" });
+  await db
+    .insert(memberships)
+    .values({ workspaceId: elsewhere, userId: member, role: "member" });
+  return key(member, { ownerId: elsewhere, workspaceId: elsewhere });
+}
+
+test("a member's key of another workspace is not listed", async () => {
+  const here = await key(member);
+  await keyElsewhere();
+  const page = await createPostgresWorkspaceKeyStore(db).listOfMember(
+    workspaceId,
+    member,
+    { limit: 20 },
+  );
+  expect(page?.items.map((item) => item.id)).toEqual([here]);
+});
+
+test("a member's key of another workspace is not found to revoke", async () => {
+  const there = await keyElsewhere();
+  const byAdmin = { ownerUserId: member, reason: "no" };
+  expect((await revoke(there, { byAdmin })).outcome).toBe("not_found");
+});
+
 test("an admin's revoke reaches no other key, and takes an admin", async () => {
   const theirs = await key(other);
   const own = await key(member);
