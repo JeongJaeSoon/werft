@@ -9,6 +9,7 @@ tests=true
 product=true
 ui_pack=true
 compose_scenes=true
+web_e2e=true
 otel=true
 site=true
 quickstart=true
@@ -138,6 +139,16 @@ is_compose_scenes_path() {
     *) return 1 ;;
   esac
 }
+# web-e2e: the console, the components it draws with, and its scenes.
+is_web_path() {
+  is_ci_core_path "$1" && return 0
+  case "$1" in
+    apps/web/* | packages/ui/* | packages/react/* | packages/client/* | \
+      packages/contracts/* | packages/core/* | tests/web-e2e/* | \
+      tests/web-snapshots/* | scripts/verify/browser-path.mjs) return 0 ;;
+    *) return 1 ;;
+  esac
+}
 # otel-ingest: the trace ingest listener and what feeds or reads it, and the
 # job's own scenes.
 is_otel_path() {
@@ -256,6 +267,7 @@ if [ -n "$base" ]; then
     helm_path=false
     ui_pack_path=false
     compose_path=false
+    web_path=false
     otel_path=false
     while IFS= read -r -d '' path; do
       count=$((count + 1))
@@ -281,6 +293,7 @@ if [ -n "$base" ]; then
       is_helm_path "$path" && helm_path=true
       is_ui_pack_path "$path" && ui_pack_path=true
       is_compose_scenes_path "$path" && compose_path=true
+      is_web_path "$path" && web_path=true
       is_otel_path "$path" && otel_path=true
       if is_k8s_path "$path" || { [ "$event" = push ] && is_publish_path "$path"; }; then
         k8s_path=true
@@ -299,6 +312,7 @@ if [ -n "$base" ]; then
       product=false
       ui_pack=false
       compose_scenes=false
+      web_e2e=false
       otel=false
       quickstart=$guide
       helm=false
@@ -318,6 +332,7 @@ if [ -n "$base" ]; then
         ui_pack=$ui_pack_path
         helm=$helm_path
         compose_scenes=$compose_path
+        web_e2e=$web_path
         otel=$otel_path
       fi
       # A main push lists the web package.json among what the images build from.
@@ -341,6 +356,7 @@ if [ -n "$base" ]; then
         helm=$helm_path
         ui_pack=$ui_pack_path
         compose_scenes=$compose_path
+        web_e2e=$web_path
         otel=$otel_path
       fi
       # A pull request runs the integration domains that hold a test file its
@@ -472,10 +488,12 @@ fi
 if [ "$event" = push ]; then
   if release_pending; then
     compose_scenes=true
+    web_e2e=true
     otel=true
-    echo "A release needs this commit; running compose-scenes and otel-ingest"
+    echo "A release needs this commit; running compose-scenes, web-e2e and otel-ingest"
   else
     compose_scenes=false
+    web_e2e=false
     otel=false
   fi
 fi
@@ -490,6 +508,7 @@ printf '%s\n' \
   "product=$product" \
   "ui_pack=$ui_pack" \
   "compose_scenes=$compose_scenes" \
+  "web_e2e=$web_e2e" \
   "otel=$otel" \
   "site=$site" \
   "quickstart=$quickstart" \
@@ -501,4 +520,4 @@ printf '%s\n' \
   "base=$diff_base" \
   "dropped=$dropped" \
   "selected=$selected" >>"${GITHUB_OUTPUT:?}"
-echo "CI plan: files=$count docs_only=$docs_only docs_pages=$docs_pages tests=$tests product=$product ui_pack=$ui_pack compose_scenes=$compose_scenes otel=$otel site=$site quickstart=$quickstart helm=$helm k8s=$k8s domains=$domains selected=${selected:--}"
+echo "CI plan: files=$count docs_only=$docs_only docs_pages=$docs_pages tests=$tests product=$product ui_pack=$ui_pack compose_scenes=$compose_scenes web_e2e=$web_e2e otel=$otel site=$site quickstart=$quickstart helm=$helm k8s=$k8s domains=$domains selected=${selected:--}"

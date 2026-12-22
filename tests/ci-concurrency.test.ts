@@ -547,6 +547,8 @@ describe("ci.yml main push group", () => {
         "quickstart",
         "sdk-pack-smoke",
         "ui-pack",
+        "web-e2e",
+        "web-snapshots",
         "workspace-quota",
       ].sort(),
     );
@@ -562,6 +564,7 @@ describe("ci.yml main push group", () => {
       conformance: "true",
       compose_scenes: "true",
       otel: "true",
+      web_e2e: "true",
       reused: "",
       dropped: "",
     };

@@ -179,6 +179,7 @@ function plan(
     dropped,
     selected,
     compose_scenes: composeScenes,
+    web_e2e: webE2e,
     otel,
     ...output
   } = Object.fromEntries(
@@ -199,6 +200,8 @@ function plan(
     selected,
     /** Whether compose-scenes runs: tested on its own, below. */
     composeScenes,
+    /** Whether web-e2e runs: tested on its own, below. */
+    webE2e,
     /** Whether otel-ingest runs: tested on its own, below. */
     otel,
     stdout: result.stdout.toString(),
@@ -987,6 +990,46 @@ describe("compose-scenes", () => {
   });
 });
 
+describe("web-e2e", () => {
+  test.each([
+    ["apps/web/src/routes/members.tsx", "true"],
+    ["packages/ui/src/a.tsx", "true"],
+    ["packages/react/src/components/a.tsx", "true"],
+    // The console's client, contracts and core decide the 401, 500, dropped
+    // connection and 409 the scenes hold.
+    ["packages/client/src/a.ts", "true"],
+    ["packages/contracts/src/a.ts", "true"],
+    ["packages/core/src/a.ts", "true"],
+    ["tests/web-e2e/console.web.ts", "true"],
+    ["tests/web-snapshots/baseline/en-US/1440/home.png", "true"],
+    [".github/workflows/ci.yml", "true"],
+    ["apps/worker/src/a.ts", "false"],
+    ["packages/db/src/a.ts", "false"],
+    ["docs/a.md", "false"],
+  ])("a pull request of %s plans it: %s", (path, planned) => {
+    expect(plan(fixture(undefined, [path])).webE2e).toBe(planned);
+  });
+
+  test("a main push plans it only where a release needs the commit", () => {
+    const push = (gh: Parameters<typeof fakeGh>[0]) => {
+      const f = fixture();
+      put(f.repo, "CHANGELOG.md", "# Changelog\n## v0.2.0\n");
+      const base = commit(f.repo);
+      put(f.repo, "apps/web/src/a.ts", "after\n");
+      commit(f.repo);
+      return plan(f, "push", base, "main", gh).webE2e;
+    };
+    expect(push("untagged")).toBe("true");
+    expect(push("tagged")).toBe("false");
+  });
+
+  test("a manual run plans it", () => {
+    expect(
+      plan(fixture(undefined, ["docs/a.md"]), "workflow_dispatch").webE2e,
+    ).toBe("true");
+  });
+});
+
 describe("otel-ingest", () => {
   test.each([
     ["apps/control-host/src/ingest/listener.ts", "true"],
@@ -1453,6 +1496,11 @@ test.each([
   ["is_site_path", ["docs", "pages"], () => source("apps/docs")],
   ["is_helm_path", ["helm-chart"], () => filesUnder("deploy/helm")],
   ["is_ui_pack_path", ["ui-pack"], () => source("packages/ui")],
+  [
+    "is_web_path",
+    ["web-e2e"],
+    () => [...source("apps/web"), ...source("tests/web-e2e")],
+  ],
 ] as const)("%s names every path its job's files reach", (fn, jobs, own) => {
   const named = stepPaths(...jobs);
   // A directory a step names counts whole: its files are what the job reads.
