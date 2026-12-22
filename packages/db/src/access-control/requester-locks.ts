@@ -32,7 +32,7 @@ import { usageOf } from "../usage/index.ts";
 import { adminByManagingRole, reachesBeforePublishNow } from "./administers.ts";
 import { routineOnFor } from "./identity-reader.ts";
 import { lockActorAccount } from "./people-locks.ts";
-import { behindPrivateChannel } from "./session-shares.ts";
+import { behindPrivateChannel, inPublicChannel } from "./session-shares.ts";
 
 // A session create, input or answer is decided by the policy before its
 // write opens, so the write judges the requester and their reach again over
@@ -645,7 +645,7 @@ export async function lockSessionReach(
     .limit(1);
   const scope = share?.scope ?? "workspace";
   const [door] = await tx
-    .select({ behind: behindPrivateChannel })
+    .select({ behind: behindPrivateChannel, public: inPublicChannel })
     .from(sessions)
     .where(eq(sessions.id, session.id))
     .limit(1);
@@ -718,6 +718,21 @@ export async function lockSessionReach(
       gated = false;
     }
   }
+  // A public channel's session also reaches whoever may use its agent. Judged
+  // before any team lock, as lockAgentUsage asks.
+  const used =
+    gated &&
+    userId !== null &&
+    session.agentReleaseId !== null &&
+    door?.public === true &&
+    (
+      await lockAgentUsage(
+        tx,
+        { ...requester, keyAgentId: null, slackBotUserId: null },
+        workspaceId,
+        session.agentReleaseId,
+      )
+    ).allowed;
   if (agentId !== null && userId !== null) {
     ({ direct: directAdmin, adminTeams } = await lockDirectAdmin(
       tx,
@@ -782,7 +797,7 @@ export async function lockSessionReach(
     owns ||
     named ||
     shareTeams.some((id) => memberOf.has(id)) ||
-    (scope === "workspace" && (!gated || inside));
+    (scope === "workspace" && (!gated || inside || used));
   // Slack cannot be asked under the lock: a private channel's door is the
   // policy's call, made just before for this person; never a key's or a
   // bot's. A routine's run passes the door of its routine's own channel, as

@@ -83,9 +83,9 @@ function filterSessions(
             .where(
               and(
                 eq(agentReleases.agentId, query.agent_id),
-                // An agent the viewer may not use, or is outside, filters
-                // like one that is not there, save one the holding team
-                // holds, named on its sessions.
+                // An agent the viewer may not use filters like one that is
+                // not there, save one the holding team holds, named on its
+                // sessions.
                 agentNamedInSession(
                   db,
                   agents.workspaceId,

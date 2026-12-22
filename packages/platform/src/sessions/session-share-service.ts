@@ -65,6 +65,7 @@ function shareView(share: SessionShare): SessionShareView {
     updated_by: share.updatedBy,
     updated_at: share.updatedAt?.toISOString() ?? null,
     audience_limited: share.audienceLimited,
+    ...(share.audience === undefined ? {} : { audience: share.audience }),
   };
 }
 

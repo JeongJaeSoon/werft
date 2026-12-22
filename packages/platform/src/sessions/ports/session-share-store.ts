@@ -2,6 +2,7 @@ import type {
   AdmissionState,
   APPROVAL_PLACE_VALUES,
   SessionShareScope,
+  SessionShareView,
   SessionStatus,
   WorkspaceRole,
 } from "@werft-ai/contracts";
@@ -82,6 +83,8 @@ export type SessionShare = {
    * the "Unassigned agents" team of migration 0243 (`holds_unassigned`).
    */
   audienceLimited: boolean;
+  /** As the contract's `audience`. */
+  audience?: SessionShareView["audience"];
 };
 
 export type SetSessionShareInput = {

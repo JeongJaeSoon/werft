@@ -58,7 +58,7 @@ import {
   sessionCleanedUpAt,
 } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
-import { administers, insideAgent } from "./administers.ts";
+import { administers, insideAgent, usableByScope } from "./administers.ts";
 import { lockPeople } from "./people-locks.ts";
 
 // The kind the channel of conversation `conversation` (a conversations row
@@ -161,14 +161,30 @@ function insideSessionAgent(db: Database, viewer: SessionViewer): SQL[] {
 }
 
 /**
+ * A public channel's session: its parent is a channel whose bindings record it
+ * public. One with no parent conversation, or of a kind not known, is not.
+ */
+export const inPublicChannel = sql`(${sessions}.parent_conversation_id IS NOT NULL AND EXISTS (SELECT 1 FROM ${conversations} pubc WHERE pubc.id = ${sessions}.parent_conversation_id AND pubc.kind = 'channel' AND ${channelKindOf(sql`pubc`)} = 'public_channel'))`;
+
+// Whoever may use the agent reads its public channel sessions, past too.
+const usedInPublicChannel = (db: Database, userId: string | SQL): SQL =>
+  sql`(${inPublicChannel} AND EXISTS (SELECT 1 FROM ${agentReleases} par WHERE par.id = ${sessions}.agent_release_id AND ${usableByScope(db, sql`${sessions}.workspace_id`, userId, sql`par.agent_id`)}))`;
+
+// A person, or a personal key read as its person.
+const publicChannelReader = (db: Database, viewer: SessionViewer): SQL[] => {
+  const userId = uuidOrNull(viewer.userId);
+  return userId === null ? [] : [usedInPublicChannel(db, userId)];
+};
+
+/**
  * Whether `viewer` sees the session row the enclosing query reads from
  * `sessions`. One predicate for a decision on one session and for a list,
  * so what a list shows and what a detail answers never disagree.
  *
  * `workspace` reaches every member, save that a session of an agent with a
- * managing team reaches only those inside the agent. Read at this decision, so
- * a new managing team or a member leaving the team applies to sessions already
- * made.
+ * managing team reaches only those inside the agent, and a public channel's
+ * also whoever may use the agent. Read at this decision, so a new managing
+ * team, usage scope or membership applies to sessions already made.
  */
 export function sessionVisibleTo(db: Database, viewer: SessionViewer): SQL {
   return withinShare(db, viewer, inViewerChannel(viewer));
@@ -199,7 +215,7 @@ export async function submittedTurnInShare(
 function withinShare(db: Database, viewer: SessionViewer, channel: SQL | null) {
   const scope = sql`coalesce((SELECT ${sessionShares.scope} FROM ${sessionShares} WHERE ${sessionShares.sessionId} = ${sessions.id}), 'workspace')`;
   const byScope = anyOf([
-    sql`(${scope} = 'workspace' AND ${workspaceWide(db, viewer)})`,
+    sql`(${scope} = 'workspace' AND ${anyOf([workspaceWide(db, viewer), ...publicChannelReader(db, viewer)])})`,
     sql`(${scope} <> 'private_channel' AND ${anyOf([...ownedBy(viewer), ...sharedWith(viewer)])})`,
   ]);
   // The channel goes before whoever made or was named on the session, then
@@ -259,6 +275,7 @@ export function sessionVisibilityBranches(
           sql`${sessions.id} IN (SELECT st.session_id FROM ${sessionShareTargets} st JOIN member_team_members mm ON mm.team_id = st.team_id AND mm.removed_at IS NULL WHERE mm.user_id = ${userId})`,
         ]),
     ...(channel === null ? [] : [channel]),
+    ...publicChannelReader(db, viewer),
     workspaceWide(db, viewer),
   ];
 }
@@ -312,7 +329,7 @@ export async function sessionAudienceCount(
         aud_u.id = ${sessions}.created_by_user_id
         OR (${scope} = 'people' AND aud_u.id IN (SELECT aud_st.user_id FROM ${sessionShareTargets} aud_st WHERE aud_st.session_id = ${sessions}.id))
         OR (${scope} = 'team' AND aud_u.id IN (SELECT aud_mm.user_id FROM ${sessionShareTargets} aud_st JOIN member_teams aud_mt ON aud_mt.id = aud_st.team_id AND aud_mt.archived_at IS NULL JOIN member_team_members aud_mm ON aud_mm.team_id = aud_mt.id AND aud_mm.removed_at IS NULL WHERE aud_st.session_id = ${sessions}.id))
-        OR (${scope} = 'workspace' AND (NOT ${managedAgentSession} OR EXISTS (SELECT 1 FROM ${agentReleases} aud_ar WHERE aud_ar.id = ${sessions}.agent_release_id AND ${insideAgent(db, sql`${sessions}.workspace_id`, reader, sql`aud_ar.agent_id`)})))
+        OR (${scope} = 'workspace' AND (NOT ${managedAgentSession} OR ${usedInPublicChannel(db, reader)} OR EXISTS (SELECT 1 FROM ${agentReleases} aud_ar WHERE aud_ar.id = ${sessions}.agent_release_id AND ${insideAgent(db, sql`${sessions}.workspace_id`, reader, sql`aud_ar.agent_id`)})))
       )
     ) END AS count
     FROM ${sessions} WHERE ${sessions.id} = ${sessionId}`);
@@ -335,6 +352,8 @@ async function readShare(
       updatedBy: sessionShares.updatedBy,
       updatedAt: sessionShares.updatedAt,
       audienceLimited: sql<boolean>`(${sessions}.workspace_id IS NOT NULL AND ${managedAgentSession})`,
+      behindDoor: sql<boolean>`${behindPrivateChannel}`,
+      publicChannel: sql<boolean>`${inPublicChannel}`,
     })
     .from(sessions)
     .leftJoin(sessionShares, eq(sessionShares.sessionId, sessions.id))
@@ -351,15 +370,27 @@ async function readShare(
     .orderBy(asc(sessionShareTargets.addedAt), asc(sessionShareTargets.id));
   // A row at revision 0 is the placeholder a first change locks on.
   const changed = row.revision !== null && row.revision > 0;
+  const scope = (changed ? row.scope : "workspace") as SessionShareScope;
+  const audience =
+    scope === "private_channel"
+      ? "channel_members"
+      : scope !== "workspace" || row.behindDoor === true
+        ? undefined
+        : row.audienceLimited !== true
+          ? "workspace"
+          : row.publicChannel === true
+            ? "agent_users"
+            : "managing_team";
   return {
     sessionId: row.sessionId,
-    scope: (changed ? row.scope : "workspace") as SessionShareScope,
+    scope,
     userIds: targets.flatMap((t) => (t.userId === null ? [] : [t.userId])),
     teamIds: targets.flatMap((t) => (t.teamId === null ? [] : [t.teamId])),
     revision: changed ? (row.revision ?? 0) : 0,
     updatedBy: changed ? row.updatedBy : null,
     updatedAt: changed ? row.updatedAt : null,
     audienceLimited: row.audienceLimited === true,
+    ...(audience === undefined ? {} : { audience }),
   };
 }
 

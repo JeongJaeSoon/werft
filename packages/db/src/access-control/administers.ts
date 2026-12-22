@@ -323,6 +323,60 @@ const usageTarget = alias(agentUsageTargets, "usage_target");
 const usageTeam = alias(memberTeams, "usage_team");
 const usageMember = alias(memberTeamMembers, "usage_member");
 
+// No usage row reads as open to the workspace.
+const usageLimited = (db: Database, agentId: string | SQLWrapper): SQL =>
+  exists(
+    db
+      .select({ one: sql`1` })
+      .from(usageScope)
+      .where(
+        and(eq(usageScope.agentId, agentId), ne(usageScope.scope, "workspace")),
+      ),
+  );
+
+// A usage row without a team (a user row) lists no one.
+const listedByUsage = (
+  db: Database,
+  userId: string | SQLWrapper,
+  agentId: string | SQLWrapper,
+): SQL =>
+  exists(
+    db
+      .select({ one: sql`1` })
+      .from(usageTarget)
+      .innerJoin(
+        usageTeam,
+        and(eq(usageTeam.id, usageTarget.teamId), isNull(usageTeam.archivedAt)),
+      )
+      .innerJoin(
+        usageMember,
+        and(
+          eq(usageMember.teamId, usageTarget.teamId),
+          isNull(usageMember.removedAt),
+        ),
+      )
+      .where(
+        and(eq(usageTarget.agentId, agentId), eq(usageMember.userId, userId)),
+      ),
+  );
+
+/** A live member's use of a published agent by its usage scope, inside or not. */
+export function usableByScope(
+  db: Database,
+  workspaceId: string | SQLWrapper,
+  userId: string | SQLWrapper,
+  agentId: string | SQLWrapper,
+): SQL {
+  return and(
+    liveMember(db, workspaceId, userId),
+    agentPublished(db, agentId),
+    or(
+      sql`NOT ${usageLimited(db, agentId)}`,
+      listedByUsage(db, userId, agentId),
+    ),
+  ) as SQL;
+}
+
 /**
  * The one SQL answer to "may this requester use this agent": the
  * session start's re-decision (`usageOf` in agent-usage.ts, which parity
@@ -341,18 +395,13 @@ export function agentUsable(
   who: { userId: string | null; keyAgentId: string | null },
   agentId: string | SQLWrapper,
 ): SQL {
-  const closed = exists(
-    db
-      .select({ one: sql`1` })
-      .from(usageScope)
-      .where(
-        and(eq(usageScope.agentId, agentId), ne(usageScope.scope, "workspace")),
-      ),
-  );
   // An unpublished agent is open to no one by its usage (agent key aside):
   // only those `insideAgent` lets through, who reach it before publish.
   const branches: SQL[] = [
-    and(sql`NOT ${closed}`, agentPublished(db, agentId)) as SQL,
+    and(
+      sql`NOT ${usageLimited(db, agentId)}`,
+      agentPublished(db, agentId),
+    ) as SQL,
   ];
   // A malformed id names nobody; it must not reach a uuid comparison.
   if (who.keyAgentId !== null && UUID.test(who.keyAgentId)) {
@@ -360,33 +409,11 @@ export function agentUsable(
   }
   if (who.userId !== null && UUID.test(who.userId)) {
     const userId = who.userId.toLowerCase();
-    const listed = exists(
-      db
-        .select({ one: sql`1` })
-        .from(usageTarget)
-        .innerJoin(
-          usageTeam,
-          and(
-            eq(usageTeam.id, usageTarget.teamId),
-            isNull(usageTeam.archivedAt),
-          ),
-        )
-        .innerJoin(
-          usageMember,
-          and(
-            eq(usageMember.teamId, usageTarget.teamId),
-            isNull(usageMember.removedAt),
-          ),
-        )
-        .where(
-          and(eq(usageTarget.agentId, agentId), eq(usageMember.userId, userId)),
-        ),
-    );
     branches.push(
       insideAgent(db, workspaceId, userId, agentId),
       and(
         liveMember(db, workspaceId, userId),
-        listed,
+        listedByUsage(db, userId, agentId),
         agentPublished(db, agentId),
       ) as SQL,
     );
@@ -422,10 +449,11 @@ const heldAgent = alias(agents, "held_agent");
 const heldTeam = alias(memberTeams, "held_team");
 
 /**
- * Whether a session's reader sees its agent by name: `agentReachable`, or a
- * live member reading a session of an agent the holding team of migration
- * 0243 still holds. Those sessions reach every member (session-shares.ts), so
- * their agent's name goes with them; the agent's own page stays closed.
+ * Whether a session's reader sees its agent by name: `agentReachable`, a person
+ * who may use the agent (`usableByScope`), or a live member reading a session
+ * of an agent the holding team of migration 0243 still holds. Those sessions
+ * reach every member (session-shares.ts), so their agent's name goes with them;
+ * the agent's own page stays closed.
  */
 export function agentNamedInSession(
   db: Database,
@@ -444,9 +472,11 @@ export function agentNamedInSession(
         and(eq(heldAgent.id, agentId), eq(heldTeam.holdsUnassigned, true)),
       ),
   );
+  const userId = who.userId.toLowerCase();
   return or(
     reachable,
-    and(held, liveMember(db, workspaceId, who.userId.toLowerCase())),
+    usableByScope(db, workspaceId, userId, agentId),
+    and(held, liveMember(db, workspaceId, userId)),
   ) as SQL;
 }
 

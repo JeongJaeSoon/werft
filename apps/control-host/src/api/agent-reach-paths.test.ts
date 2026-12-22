@@ -535,7 +535,7 @@ describe("who reaches an agent, path by path", () => {
       await each((who) =>
         followUp(who, PUBLIC, links.public, sessionIds.public),
       ),
-    ).toBe("onp");
+    ).toBe("oop");
   });
 
   test("private_channel × continue: from its Slack thread", async () => {
@@ -560,7 +560,7 @@ describe("who reaches an agent, path by path", () => {
   });
 
   test.each([
-    ["public_channel", sessionIds.public, true, "onn"],
+    ["public_channel", sessionIds.public, true, "oon"],
     ["private_channel, a member", sessionIds.private, true, "oon"],
     ["private_channel, not a member", sessionIds.private, false, "nnn"],
     ["dm, another person's", sessionIds.dm, true, "nnn"],
@@ -573,6 +573,30 @@ describe("who reaches an agent, path by path", () => {
     );
     inChannel = true;
     expect(seen).toBe(letters);
+  });
+
+  test("public_channel × view_session: a channel of unknown kind stays inside", async () => {
+    // Only a binding that is not ready may record no kind.
+    const set = (status: string, kind: string | null) =>
+      client.query(
+        "UPDATE surface_bindings SET status = $2, surface_kind = $3 WHERE id = $1",
+        [bindings.public, status, kind],
+      );
+    await set("failed", null);
+    try {
+      expect(
+        await each(async (who) =>
+          letter(
+            await web(who, "session.read", {
+              kind: "session",
+              id: sessionIds.public,
+            }),
+          ),
+        ),
+      ).toBe("onn");
+    } finally {
+      await set("ready", "public_channel");
+    }
   });
 
   test("web × list_manage and list_callable", async () => {

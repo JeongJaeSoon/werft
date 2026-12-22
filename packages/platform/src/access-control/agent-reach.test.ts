@@ -49,7 +49,7 @@ describe("decideReach", () => {
         act: "continue",
         session: session("workspace"),
       },
-      "onp",
+      "oop",
     ],
     [
       "public_channel × view_session, another's session",
@@ -58,7 +58,7 @@ describe("decideReach", () => {
         act: "view_session",
         session: session("workspace"),
       },
-      "onn",
+      "oon",
     ],
     ["private_channel × start", { ...member, act: "start" }, "orp"],
     [

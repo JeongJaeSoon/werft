@@ -60,7 +60,7 @@ const REACH: Record<ReachAct, Record<ReachPlace, Row>> = {
   start: everywhere(row("ok", "role", "agent_private")),
   continue: everywhere(row("ok", "ok", "agent_private")),
   view_session: {
-    public_channel: row("ok", "not_found", "not_found"),
+    public_channel: row("ok", "ok", "not_found"),
     private_channel: row("ok", "ok", "not_found"),
     dm: row("not_found", "not_found", "not_found"),
     web: row("ok", "not_found", "not_found"),
