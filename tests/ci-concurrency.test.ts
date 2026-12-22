@@ -548,6 +548,7 @@ describe("ci.yml main push group", () => {
         "sdk-pack-smoke",
         "ui-pack",
         "web-e2e",
+        "web-snapshots",
         "workspace-quota",
       ].sort(),
     );
