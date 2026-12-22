@@ -585,6 +585,33 @@ describe("no write makes a priced model cost nothing without the warning and a r
     expect(receipt).toMatchObject({ billing: "none" });
     expect(receipt).not.toHaveProperty("zeroed_models");
   });
+
+  test("a model only the operator's rates priced, set to none", async () => {
+    await made("lite-internal", {
+      endpoint: RELAY,
+      network: "private",
+      models: [UNLISTED],
+    });
+    await store().setConnectionModelBilling(
+      "lite-internal",
+      {
+        model: UNLISTED,
+        billing: "per_token",
+        rates: { input: "1.5", output: "6" } as never,
+      },
+      owner,
+    );
+    expect(
+      await store().setConnectionModelBilling(
+        "lite-internal",
+        { model: UNLISTED, billing: "none" },
+        owner,
+      ),
+    ).toMatchObject({ outcome: "done", zeroedModels: [UNLISTED] });
+    expect(
+      (await receiptsOf("set_connection_model_billing")).at(-1)?.result,
+    ).toMatchObject({ zeroed_models: [UNLISTED] });
+  });
 });
 
 describe("an operator's own rates for a model no price table names", () => {
