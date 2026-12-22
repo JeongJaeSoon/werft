@@ -40,6 +40,7 @@ import {
   agentIdParamsSchema,
   agentMemoryAccessResponseSchema,
   agentProactiveSchema,
+  agentPublicWebReadSchema,
   agentPullRequestResponseSchema,
   agentSkillListSchema,
   agentSkillParamsSchema,
@@ -233,6 +234,7 @@ import {
   listLinkedAccountsResponseSchema,
   listLoginProvidersResponseSchema,
   listLoginSessionsResponseSchema,
+  listMemberApiKeysResponseSchema,
   listMembersQuerySchema,
   listMembersResponseSchema,
   listMemoryHarvestRefusalsQuerySchema,
@@ -283,6 +285,7 @@ import {
   lookupSlackChannelsResponseSchema,
   lostCheckpointNoticesSchema,
   markViewSeenRequestSchema,
+  memberApiKeyParamsSchema,
   memberLimitsResponseSchema,
   memberParamsSchema,
   memberUserParamsSchema,
@@ -318,6 +321,8 @@ import {
   previewRoutineRequestSchema,
   providerLoginCallbackRequestSchema,
   providerLoginCallbackResponseSchema,
+  publicWebReadRequestSchema,
+  publicWebReadResponseSchema,
   pullRequestReviewParamsSchema,
   pushRequestParamsSchema,
   pushRequestSchema,
@@ -421,6 +426,8 @@ import {
   revokeApiKeyResponseSchema,
   revokeConversationRuntimeTokenResponseSchema,
   revokeCredentialBindingResponseSchema,
+  revokeMemberApiKeyRequestSchema,
+  revokeMemberApiKeyResponseSchema,
   revokeOtherLoginSessionsResponseSchema,
   rotateEgressCaRequestSchema,
   rotateEgressCaResponseSchema,
@@ -710,6 +717,9 @@ const requestComponents = {
   SlackGuestRequest: slackGuestRequestSchema,
   WebFetchPreflightRequest: webFetchPreflightRequestSchema,
   WebSearchRequest: webSearchRequestSchema,
+  PublicWebReadRequest: publicWebReadRequestSchema,
+  PublicWebReadResponse: publicWebReadResponseSchema,
+  AgentPublicWebRead: agentPublicWebReadSchema,
   AgentWebSearchRequest: agentWebSearchRequestSchema,
   WorkspaceEmergencyStopRequest: workspaceEmergencyStopRequestSchema,
   PersonalMcpReviewRequest: personalMcpReviewRequestSchema,
@@ -996,6 +1006,9 @@ const responseComponents = {
   CreateApiKeyResponse: createApiKeyResponseSchema,
   ListApiKeysResponse: listApiKeysResponseSchema,
   RevokeApiKeyResponse: revokeApiKeyResponseSchema,
+  ListMemberApiKeysResponse: listMemberApiKeysResponseSchema,
+  RevokeMemberApiKeyRequest: revokeMemberApiKeyRequestSchema,
+  RevokeMemberApiKeyResponse: revokeMemberApiKeyResponseSchema,
   ListTeamsResponse: listTeamsResponseSchema,
   TeamDetail: teamDetailSchema,
   TeamPublicDetail: teamPublicDetailSchema,
@@ -2690,7 +2703,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Audit log",
     summary: "List or export the workspace's audit log",
     description:
-      'Lists the caller\'s workspace\'s access decisions (`kind: decision`: who tried what, and whether it was allowed or why it was refused) and command receipts (`kind: receipt`: what was changed), newest first by `at`, `kind` and `id`. Rows of one request share `request_id`, the `X-Request-Id` of that request. Only rows inside the workspace\'s retention window (`audit_retention_days`) are listed, from both sources; `retention_start` is its start, and an earlier `from` reads as it. A receipt\'s `result` and `error` are not listed, except the server and tool of an MCP call (`mcp`): read them with GET /v1/receipts/{id}. Pass `next_cursor` back as `cursor` for the next page; it is null on the last one.\n\nWith `Accept: application/x-ndjson` the same filters stream every matching row, one JSON object per line and `limit` ignored, starting after `cursor` when one is sent. Each row also carries `cursor`, its own position. The export reads page by page to the last matching row, however many there are. The last line is `{"kind":"end","rows":N}`; a stream without it was cut short (the reader signed out or lost access, storage failed, or the client stopped reading) and resumes with the `cursor` of the last row received. One export per workspace runs at a time in each API process; another waits its turn instead of being refused, and until then its stream carries only `{"kind":"waiting","ahead":N}` lines, N being how many exports go first, again each time that changes and every 15 seconds.\n\nRequires a signed-in member with `audit_log.read`. Admins have this permission by default. A team or individual assignment can grant it to other members. An explicit denial takes precedence, including for admins. Members without access receive 403. Each allowed or refused read records an access decision.',
+      'Lists the caller\'s workspace\'s access decisions (`kind: decision`: who tried what, and whether it was allowed or why it was refused) and command receipts (`kind: receipt`: what was changed), newest first by `at`, `kind` and `id`. Rows of one request share `request_id`, the `X-Request-Id` of that request. Only rows inside the workspace\'s retention window (`audit_retention_days`) are listed, from both sources; `retention_start` is its start, and an earlier `from` reads as it. A receipt\'s `result` and `error` are not listed, except the server and tool of an MCP call (`mcp`) and, for an admin\'s revoke of a member\'s personal key, the key\'s name and the reason (`key_revocation`): read the rest with GET /v1/receipts/{id}. Pass `next_cursor` back as `cursor` for the next page; it is null on the last one.\n\nWith `Accept: application/x-ndjson` the same filters stream every matching row, one JSON object per line and `limit` ignored, starting after `cursor` when one is sent. Each row also carries `cursor`, its own position. The export reads page by page to the last matching row, however many there are. The last line is `{"kind":"end","rows":N}`; a stream without it was cut short (the reader signed out or lost access, storage failed, or the client stopped reading) and resumes with the `cursor` of the last row received. One export per workspace runs at a time in each API process; another waits its turn instead of being refused, and until then its stream carries only `{"kind":"waiting","ahead":N}` lines, N being how many exports go first, again each time that changes and every 15 seconds.\n\nRequires a signed-in member with `audit_log.read`. Admins have this permission by default. A team or individual assignment can grant it to other members. An explicit denial takes precedence, including for admins. Members without access receive 403. Each allowed or refused read records an access decision.',
     scope: "read",
     auth: "session",
     query: "ListAuditEventsQuery",
@@ -2807,6 +2820,29 @@ export const API_ROUTE_DECLARATIONS = [
         web_search: true,
         web_search_domains: { kind: "allow", domains: ["docs.example.com"] },
         receipt_id: "019a0000-0000-7000-8000-0000000000c1",
+      },
+    },
+    errors: [400, 401, 403, 404, 413, 503],
+    idempotent: false,
+  },
+  {
+    method: "post",
+    path: "/v1/workspaces/{id}/public-web-read",
+    operationId: "setPublicWebRead",
+    tag: "Workspace settings",
+    summary: "Turn public web read on or off for the workspace (admin)",
+    description:
+      "Off by default. While on, the egress proxy opens a public address that no allowed address lists, for GET, HEAD and OPTIONS requests only, to the sessions of every agent in the workspace. It reads each request under the workspace's certificate authority for inspected HTTPS, so a tool that does not trust that authority fails. It applies to hosts written as names. An IP address opens only when an allowed address lists it. A name that resolves to a private, metadata, link-local, loopback or installation address stays refused, and so does an address a credential is carried to. An allowed address that lists the host keeps deciding it. A change applies from the next new connection, at most 5 s later, and open connections are asked about again every 30 s. The access record of an address opened this way carries `allowed_by` `public:web_read`. One agent can be turned on while the workspace is off (PUT /v1/agents/{id}/public-web-read). Web search is a separate switch. Writes a `set_public_web_read` receipt with the values before and after. The current value is `workspace.settings.public_web_read` in GET /v1/auth/me.",
+    auth: "session",
+    body: "PublicWebReadRequest",
+    requestExample: { public_web_read: true },
+    success: {
+      status: 200,
+      schema: "PublicWebReadResponse",
+      description: "Saved; the value as stored and the receipt's id.",
+      example: {
+        public_web_read: true,
+        receipt_id: "019a0000-0000-7000-8000-0000000000c2",
       },
     },
     errors: [400, 401, 403, 404, 413, 503],
@@ -5045,7 +5081,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Sessions",
     summary: "Durably accept a session and its first input",
     description:
-      "Creates a session of an agent (`agent_id`) and queues `message` as turn `1`; the session starts on the agent's settings as they are now, the last saved. `agent_release_id`, the agent named by any release of it, is still taken for one release, and a session created with it answers with a `Deprecation: true` header; send one of the two, not both (400). A preview needs `agent_release_id`. A private agent (`GET /v1/agents/{id}/usage`) is used only by the members of its teams, the workspace's admins, its admins and the members of its managing team; for anyone else its release answers 404, the very answer of a release that does not exist, before the integrity and state refusals below and whatever else the caller lacks (a key without the scope, or bound to another agent, or a Slack channel past its ceiling, included). Only those inside the agent start it: the workspace's admins, its admins and its managing team's live members, or a personal key's creator who is one of them; anyone else is refused with 403 `FORBIDDEN`, `details.reason_code` `role`. The session runs the spec of the agent's active release (its connection, runtime and the card's model), whichever of its releases is sent as `agent_release_id` (a preview alone runs the release named). The session's detail shows that release in `agent` (`release_label`, `release_version_no`, `release_is_active`), and `GET /v1/admin/sessions` in `agent_release_id`. `repository_id` is optional; a repository named here is checked against the agent's GitHub settings list where those apply and against the workspace ceiling, else 403 GITHUB_REFUSED. A session created without one starts in an empty workspace, has no default push target (`POST /v1/sessions/{id}/push-requests` must name an attached repository, else it answers 409 PUSH_SOURCE_MISSING) and its detail's `repository_id` is null. The 201 means the input is stored, not that it ran: follow the turn with `GET /v1/sessions/{id}/turns/{turn_id}` or the event stream. `model` picks one of the models the release's connection offers; omitted, the model of the release's card runs. The session's detail reports it as `model`. A session waits in `queued` while no execution slot is free; it is never refused for that. A key bound to the agent may create it (it reads the agent's `id` from `GET /v1/usable-agents`). Omitted, an agent with GitHub settings starts without a repository and attaches what it needs, and an agent with none uses the release's `repository_id`. A release whose connection is disabled or gone, or whose model left the connection's list, answers 409 RELEASE_SPEC_UNAVAILABLE; so does a release row this build cannot read (one a newer build stored) when it is the release the session would run, with `details.reason_code` `release_unreadable` and its `release_id`. An agent that is paused or archived answers 409 AGENT_NOT_RUNNABLE with `details.reason_code` `agent_inactive`, and an agent with no active release, sent a release no activation ever approved, answers it with `release_unapproved`; sent as `agent_id`, such an agent answers 404. An active agent no one administers (`ownerless`) is not refused for that. An older release of the agent starts the session on the active release, and a retry of a session made earlier gets its first answer. Every credential the release names must still be bound to its agent; otherwise 409 CREDENTIAL_UNBOUND, whose `details` carry the guidance to show the requester and the agent's admins to ask (`SessionCredentialUnboundDetails`), never the missing names. The caller limits of the agent (`GET /v1/agents/{id}/caller-limits`) that reach the caller are merged (the workspace's, those of the teams the caller is in, and the Slack channel's) and fixed on the session as `caller_limit`; the first turn runs under the creator's limit, so a start is checked on all four dimensions the way an input is: a repository outside the merged `repositories`, a credential the merged `credentials_deny` names, an MCP server outside `mcp_servers`, or a tool the release loads that `tools_deny` names answers 403 `FORBIDDEN` with `details` `{reason_code: caller_limited, dimension: repository | credential | mcp_server | tool}` and no session. The write merges the limits again under lock, and its result wins over a rule changed since. The receipt settles with turn `1`: `succeeded` when it completes, parks to wait for a person's answers (`interrupted` with reason `input_wait_parked`; the turn that carries on is a turn of its own), gives its slot up (`interrupted` with reason `slot_yielded`; the turn that carries on is a turn of its own) or goes on in a new turn after a long run (`interrupted` with reason `ran_long`; the turn that carries on is a turn of its own), `failed` when it fails, is otherwise interrupted, or is cancelled, `unknown` when its outcome is unknown.",
+      "Creates a session of an agent (`agent_id`) and queues `message` as turn `1`; the session starts on the agent's settings as they are now, the last saved. `agent_release_id`, the agent named by any release of it, is still taken for one release, and a session created with it answers with a `Deprecation: true` header; send one of the two, not both (400). A preview needs `agent_release_id`. A private agent (`GET /v1/agents/{id}/usage`) is used only by the members of its teams, the workspace's admins, its admins and the members of its managing team; for anyone else its release answers 404, the very answer of a release that does not exist, before the integrity and state refusals below and whatever else the caller lacks (a key without the scope, or bound to another agent, or a Slack channel past its ceiling, included). Only those inside the agent start it: the workspace's admins, its admins and its managing team's live members, or a personal key's creator who is one of them; anyone else is refused with 403 `FORBIDDEN`, `details.reason_code` `role`. The session runs the spec of the agent's active release (its connection, runtime and the card's model), whichever of its releases is sent as `agent_release_id` (a preview alone runs the release named). The session's detail shows that release in `agent` (`release_label`, `release_version_no`, `release_is_active`), and `GET /v1/admin/sessions` in `agent_release_id`. `repository_id` is optional; a repository named here is checked against the agent's GitHub settings list where those apply and against the workspace ceiling, else 403 GITHUB_REFUSED. A session created without one starts in an empty workspace, has no default push target (`POST /v1/sessions/{id}/push-requests` must name an attached repository, else it answers 409 PUSH_SOURCE_MISSING) and its detail's `repository_id` is null. The 201 means the input is stored, not that it ran: follow the turn with `GET /v1/sessions/{id}/turns/{turn_id}` or the event stream. `model` picks one of the models the release's connection offers; omitted, the model of the release's card runs. The session's detail reports it as `model`. A session waits in `queued` while no execution slot is free; it is never refused for that. A key bound to the agent may create it (it reads the agent's `id` from `GET /v1/usable-agents`). Omitted, an agent with GitHub settings starts without a repository and attaches what it needs, and an agent with none uses the release's `repository_id`. A release whose connection is disabled or gone, or whose model left the connection's list, answers 409 RELEASE_SPEC_UNAVAILABLE; so does a release row this build cannot read (one a newer build stored) when it is the release the session would run, with `details.reason_code` `release_unreadable` and its `release_id`. An agent that is paused or archived answers 409 AGENT_NOT_RUNNABLE with `details.reason_code` `agent_inactive`, and an agent with no active release, sent a release no activation ever approved, answers it with `release_unapproved`; sent as `agent_id`, such an agent answers 404. An active agent no one administers (`ownerless`) is not refused for that. An older release of the agent starts the session on the active release, and a retry of a session made earlier gets its first answer. Every credential the release names must still be bound to its agent; otherwise 409 CREDENTIAL_UNBOUND, whose `details` carry the guidance to show the requester and the agent's admins to ask (`SessionCredentialUnboundDetails`), never the missing names. The caller limits of the agent (`GET /v1/agents/{id}/caller-limits`) that reach the caller are merged (the workspace's, those of the teams the caller is in, and the Slack channel's) and fixed on the session as `caller_limit`; the first turn runs under the creator's limit, so a start is checked on all four dimensions the way an input is: a repository outside the merged `repositories`, a credential the merged `credentials_deny` names, an MCP server outside `mcp_servers`, or a tool the release loads that `tools_deny` names answers 403 `FORBIDDEN` with `details` `{reason_code: caller_limited, dimension: repository | credential | mcp_server | tool}` and no session. The write merges the limits again under lock, and its result wins over a rule changed since. The receipt settles with turn `1`: `succeeded` when it completes, parks to wait for a person's answers (`interrupted` with reason `input_wait_parked`; the turn that carries on is a turn of its own), gives its slot up (`interrupted` with reason `slot_yielded`; the turn that carries on is a turn of its own), goes on in a new turn after a long run (`interrupted` with reason `ran_long`; the turn that carries on is a turn of its own) or goes on in another worker because its own was told to stop (`interrupted` with reason `worker_drained`; the turn that carries on is a turn of its own), `failed` when it fails, is otherwise interrupted, or is cancelled, `unknown` when its outcome is unknown.",
     scope: "write",
     body: "CreateSessionRequest",
     requestExample: {
@@ -5614,7 +5650,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Messages & turns",
     summary: "Enqueue the next input after the current turn",
     description:
-      "Queues `message` as the session's next turn in the same engine conversation, after every turn already queued. An `active` session takes input, and so does one the platform paused to wait for a person's answer (`pausing` or `paused` with `pause_reason` `awaiting_input`): its turn stays queued while the session is paused and runs once the answer carries the work on, after the turn that carries the answer, so its `turn_id` may skip a number. Once every request the session is paused on expired unanswered, a person's input wakes it instead: the parked turn goes on first with them declined, then this input, and the response says `resumed: true`; input from a bot or a key waits for an answer or a resume. A session the platform paused for heavy token use (`pause_reason` `heavy_token_use`) takes input too: a person's input wakes it (`resumed: true`) unless its spend is past the session's cost or token limit, which the response says with `held_by: session_limit`; input from a bot or a key waits for a resume. The other admission states, a pause a person asked for included, answer the 409 codes below. The 202 means the input is stored under a new sequential `turn_id`, not that it ran: follow the turn with `GET /v1/sessions/{id}/turns/{turn_id}` or on the event stream. A session over its budget still queues input but runs no new turn (`attention.code: BUDGET_EXCEEDED`). The receipt settles with the turn: `succeeded` when it completes, parks to wait for a person's answers (`interrupted` with reason `input_wait_parked`; the turn that carries on is a turn of its own), gives its slot up (`interrupted` with reason `slot_yielded`; the turn that carries on is a turn of its own) or goes on in a new turn after a long run (`interrupted` with reason `ran_long`; the turn that carries on is a turn of its own), `failed` when it fails, is otherwise interrupted, or is cancelled, `unknown` when its outcome is unknown. A caller who sees the session but may not use its private agent (`GET /v1/agents/{id}/usage`) is refused with 403 `FORBIDDEN`, `reason_code` `agent_private`, and no one to ask; a retry of an input taken before they lost the agent still gets its stored answer. A sender whose caller limits (`GET /v1/agents/{id}/caller-limits`) leave out something the session loads, after the limit the session was created under took its part away, is refused with 403 `FORBIDDEN`, `reason_code` `caller_limited` and `details.dimension` (`tool`, `mcp_server`, `repository` or `credential`); a rule change counts from the next input.",
+      "Queues `message` as the session's next turn in the same engine conversation, after every turn already queued. An `active` session takes input, and so does one the platform paused to wait for a person's answer (`pausing` or `paused` with `pause_reason` `awaiting_input`): its turn stays queued while the session is paused and runs once the answer carries the work on, after the turn that carries the answer, so its `turn_id` may skip a number. Once every request the session is paused on expired unanswered, a person's input wakes it instead: the parked turn goes on first with them declined, then this input, and the response says `resumed: true`; input from a bot or a key waits for an answer or a resume. A session the platform paused for heavy token use (`pause_reason` `heavy_token_use`) takes input too: a person's input wakes it (`resumed: true`) unless its spend is past the session's cost or token limit, which the response says with `held_by: session_limit`; input from a bot or a key waits for a resume. The other admission states, a pause a person asked for included, answer the 409 codes below. The 202 means the input is stored under a new sequential `turn_id`, not that it ran: follow the turn with `GET /v1/sessions/{id}/turns/{turn_id}` or on the event stream. A session over its budget still queues input but runs no new turn (`attention.code: BUDGET_EXCEEDED`). The receipt settles with the turn: `succeeded` when it completes, parks to wait for a person's answers (`interrupted` with reason `input_wait_parked`; the turn that carries on is a turn of its own), gives its slot up (`interrupted` with reason `slot_yielded`; the turn that carries on is a turn of its own), goes on in a new turn after a long run (`interrupted` with reason `ran_long`; the turn that carries on is a turn of its own) or goes on in another worker because its own was told to stop (`interrupted` with reason `worker_drained`; the turn that carries on is a turn of its own), `failed` when it fails, is otherwise interrupted, or is cancelled, `unknown` when its outcome is unknown. A caller who sees the session but may not use its private agent (`GET /v1/agents/{id}/usage`) is refused with 403 `FORBIDDEN`, `reason_code` `agent_private`, and no one to ask; a retry of an input taken before they lost the agent still gets its stored answer. A sender whose caller limits (`GET /v1/agents/{id}/caller-limits`) leave out something the session loads, after the limit the session was created under took its part away, is refused with 403 `FORBIDDEN`, `reason_code` `caller_limited` and `details.dimension` (`tool`, `mcp_server`, `repository` or `credential`); a rule change counts from the next input.",
     scope: "write",
     body: "PostSessionMessageRequest",
     requestExample: { message: "Now add the endpoint to the README." },
@@ -7079,6 +7115,33 @@ export const API_ROUTE_DECLARATIONS = [
     errorNotes: {
       REVISION_CONFLICT: KEPT_ADMIN_NOTE,
     },
+    idempotent: false,
+  },
+  {
+    method: "get",
+    path: "/v1/members/{user_id}/api-keys",
+    operationId: "listMemberApiKeys",
+    tag: "Members",
+    summary: "A member's personal keys",
+    description:
+      "Signed-in workspace admins (`member.manage`). The member's personal keys that still work, newest first: name and times only, never the secret or any part of it. Paged as GET /v1/api-keys is. A user who is no member of the workspace answers 404.",
+    auth: "session",
+    query: "ListApiKeysQuery",
+    success: { status: 200, schema: "ListMemberApiKeysResponse" },
+    errors: [400, 401, 403, 404, 503],
+  },
+  {
+    method: "post",
+    path: "/v1/members/{user_id}/api-keys/{key_id}/revoke",
+    operationId: "revokeMemberApiKey",
+    tag: "Members",
+    summary: "Revoke a member's personal key",
+    description:
+      "Signed-in workspace admins (`member.manage`). Revokes the one key: the member's web sessions and other keys go on. The reason (1-1000 characters once trimmed) is required; the key's owner sees it on their own keys (GET /v1/api-keys), without who revoked it, and the audit log shows it with the admin. A key that is not this member's personal key answers 404. Revoking a key already revoked changes nothing and answers a null `receipt_id`; otherwise writes a `revoke_api_key` receipt.",
+    auth: "session",
+    body: "RevokeMemberApiKeyRequest",
+    success: { status: 200, schema: "RevokeMemberApiKeyResponse" },
+    errors: [400, 401, 403, 404, 413, 503],
     idempotent: false,
   },
   {
@@ -9670,6 +9733,43 @@ export const API_ROUTE_DECLARATIONS = [
       schema: "AgentWebSearch",
       description: "Saved; the setting as it is now.",
       example: { web_search_off: true, workspace_web_search: true },
+    },
+    errors: [400, 401, 403, 404, 413, 503],
+    idempotent: false,
+  },
+  {
+    method: "get",
+    path: "/v1/agents/{id}/public-web-read",
+    operationId: "getAgentPublicWebRead",
+    tag: "Agents",
+    summary: "Read whether the agent may read unlisted public addresses",
+    description:
+      "`public_web_read` is the agent's own switch; `workspace_public_web_read` is its workspace's. The agent's sessions have public web read when either is on. Whoever reads the agent's settings (`agent.settings_read`); anyone else is 403. An id that is no agent of this workspace, or a deleted one, is 404.",
+    auth: "session",
+    success: {
+      status: 200,
+      schema: "AgentPublicWebRead",
+      description: "The agent's switch and its workspace's.",
+      example: { public_web_read: false, workspace_public_web_read: false },
+    },
+    errors: [401, 403, 404, 503],
+  },
+  {
+    method: "put",
+    path: "/v1/agents/{id}/public-web-read",
+    operationId: "putAgentPublicWebRead",
+    tag: "Agents",
+    summary: "Turn public web read on or off for one agent (admin)",
+    description:
+      "Saves the agent's own switch; it makes no release. While on, the egress proxy opens a public address that no allowed address lists to the agent's sessions, for GET, HEAD and OPTIONS requests only, as the workspace's switch does (POST /v1/workspaces/{id}/public-web-read). Turning it off changes nothing while the workspace's switch is on. A change writes a `set_agent_public_web_read` receipt with `public_web_read_before` and `public_web_read_after`; saving the value already stored writes none. Admins of the workspace, signed in; the agent's admins, members and API keys are 403, refused before the body is read.",
+    auth: "session",
+    body: "PublicWebReadRequest",
+    requestExample: { public_web_read: true },
+    success: {
+      status: 200,
+      schema: "AgentPublicWebRead",
+      description: "Saved; the setting as it is now.",
+      example: { public_web_read: true, workspace_public_web_read: false },
     },
     errors: [400, 401, 403, 404, 413, 503],
     idempotent: false,
@@ -13589,6 +13689,9 @@ function paramsSchemaFor(path: string): z.ZodObject {
   if (path.includes("{app_id}")) return slackAppParamsSchema;
   if (path === "/v1/invites/{id}") return inviteIdParamsSchema;
   if (path === "/v1/api-keys/{id}") return apiKeyIdParamsSchema;
+  if (path === "/v1/members/{user_id}/api-keys/{key_id}/revoke") {
+    return memberApiKeyParamsSchema;
+  }
   if (path.startsWith("/v1/members/{user_id}")) return memberUserParamsSchema;
   if (path.startsWith("/v1/users/{user_id}")) return memberUserParamsSchema;
   if (

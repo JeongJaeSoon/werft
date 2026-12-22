@@ -687,13 +687,29 @@ function AuditTable({
               <Line text={row.action} code={true} />
             </GridTableCell>
             <GridTableCell cardLabel={column.target} className="min-w-0">
-              <Line
-                text={
-                  row.target.id
-                    ? `${row.target.kind} ${short(row.target.id)}`
-                    : row.target.kind
-                }
-              />
+              {row.key_revocation ? (
+                // The cell lays its children out in a row.
+                <div className="min-w-0">
+                  <Line
+                    text={row.key_revocation.name ?? t("apiKeys.unnamed")}
+                  />
+                  {/* The admin's own words, whole: cut text would hide why. */}
+                  <Text
+                    variant="meta"
+                    className="whitespace-pre-wrap [overflow-wrap:anywhere]"
+                  >
+                    {row.key_revocation.reason}
+                  </Text>
+                </div>
+              ) : (
+                <Line
+                  text={
+                    row.target.id
+                      ? `${row.target.kind} ${short(row.target.id)}`
+                      : row.target.kind
+                  }
+                />
+              )}
             </GridTableCell>
             <GridTableCell
               cardLabel={row.mcp ? column.server : undefined}

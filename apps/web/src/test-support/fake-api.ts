@@ -337,6 +337,7 @@ export function me(
         web_fetch_preflight: false,
         web_search: true,
         web_search_domains: null,
+        public_web_read: false,
         personal_mcp_review_all: false,
         achievement_judge: {
           connection_id: null,

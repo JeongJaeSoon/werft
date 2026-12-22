@@ -54,7 +54,7 @@ const DANA_NAMED = {
   emergency_admin: { ...owner(OTHER, "Dana"), eligible: true },
 };
 const LOCKED_OUT =
-  "아직 닫을 수 없습니다. 켜진 공급자가 내 계정에 연결되어 있지 않아, 닫으면 내가 다시 들어올 수 없습니다. 켜진 공급자로 한 번 로그인해 내 계정에 연결하세요. 공급자가 확인한 이메일이 내 계정의 이메일과 같으면 자동으로 연결됩니다.";
+  "아직 닫을 수 없습니다. 켜진 공급자가 내 계정에 연결되어 있지 않아, 닫으면 내가 다시 들어올 수 없습니다. 개인 설정 > 로그인 수단에서 연결하세요. 공급자가 확인한 이메일이 내 계정의 이메일과 같으면 그 공급자로 한 번 로그인해도 연결됩니다.";
 
 const LIFETIMES: CredentialLifetimes = {
   web_session_max_days: 30,

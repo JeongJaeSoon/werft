@@ -981,6 +981,24 @@ describe("API key", () => {
     expect(screen.queryByRole("button", { name: /폐기$/ })).toBeNull();
   });
 
+  test("관리자가 폐기한 키는 그 사실과 까닭, 시각을 보인다", async () => {
+    renderAt(PERSONAL, {
+      ...ownerOk,
+      ...keysServer([
+        key({
+          kind: "personal",
+          agent_id: null,
+          revoked_at: "2026-10-11T01:00:00.000Z",
+          admin_revocation: { reason: "노트북을 잃어버림" },
+        }),
+      ]),
+    });
+    expect(
+      await screen.findByText("관리자가 폐기함 · 노트북을 잃어버림"),
+    ).toBeDefined();
+    expect(screen.getByText(/^폐기됨/)).toBeDefined();
+  });
+
   test("가진 것보다 넓은 범위(403)는 우리 문구만 보이고 서버의 영어 문구는 없다", async () => {
     renderAt(NEW_PERSONAL, {
       ...ownerOk,

@@ -123,9 +123,9 @@ Allowed domains and **Verified email** still apply to invite sign-up. A provider
 
 ### 8. Link and unlink accounts [#8-계정-연결과-끊기]
 
-When the IdP's proven email matches a werft account's email, signing in once links it automatically. Because the console has no self-service linking screen, use the `/v1/auth/me/login-methods` API to link an account with a different email or to unlink a method.
+When the IdP's proven email matches a werft account's email, signing in once links it automatically. To link an account with a different email or to unlink a method, use **Personal settings > Sign-in methods** (`/settings/login-methods`) in the console. The screen calls the `/v1/auth/me/login-methods` API.
 
-- Call `POST /v1/auth/me/login-methods/{provider_id}/link/start` and sign in at the IdP to link that provider account even if the email differs (the provider's allowed domains and **Verified email** rules still apply).
+- Choose **Connect** and sign in at the IdP to link that provider account even if the email differs; you return to the same screen (the provider's allowed domains and **Verified email** rules still apply). Over the API, start with `POST /v1/auth/me/login-methods/{provider_id}/link/start`.
 - Linking and unlinking work only within 10 minutes of signing in (sign in again if expired). Each provider account links to one user, and each user links at most one account per provider.
 - You cannot unlink your last usable sign-in method (disabled providers do not count). Unlinking ends all sessions created with that method.
 - Unlinking your password deletes it and you cannot set one again yourself (an operator can restore an admin's password with `reset-password` in [Recover sign-in](/run-server/self-hosting/recover#2-로그인-복구-sso-장애)).
@@ -156,7 +156,7 @@ Closing password sign-in requires all three conditions below (otherwise the butt
 | Emergency admin is set and can currently sign in with a password | `no_emergency_admin` |
 | Acting admin is the emergency admin or linked to an enabled provider | `locks_out_actor` |
 
-If the acting admin is not yet linked to an enabled provider, sign in once with that provider (matching email links automatically). Closing immediately ends all password sessions except the emergency admin's, and changing the emergency admin while closed ends the previous emergency admin's password sessions.
+If the acting admin is not yet linked to an enabled provider, connect it in **Personal settings > Sign-in methods** (when the email matches, signing in once with that provider links it too). Closing immediately ends all password sessions except the emergency admin's, and changing the emergency admin while closed ends the previous emergency admin's password sessions.
 
 | Action | Result while password sign-in is closed |
 | --- | --- |
@@ -188,8 +188,8 @@ Expected response: `{"password":"on","providers":[{"id":"<provider-id>","display
 - **Sign-in `401` ("Could not sign in with this account — …")**: No linked account, invite, or sign-up rule matched, or auto-linking was refused because the IdP did not prove the address (`email_verified` not `true` or Google `hd` mismatch). Have an admin run test sign-in with that account to inspect "If this account signs in" and the reason code.
 - **Sign-in `403` ("This account cannot sign in — …")**: The email domain is outside allowed domains.
 - **Post-IdP `503` ("Server is not responding — …")**: The API could not reach the IdP, received an IdP error, or blocked the IdP address. Run test sign-in to check the `provider_` reason code.
-- **`409 LOGIN_LINK_REQUIRED`**: Another account from the same provider is already linked to that email, or the IdP's proven email differs from the invite email. Sign in with the originally linked method, or have an admin [reopen password sign-in](#되돌리기).
-- **Link/unlink API `403` (`session_too_old`)**: More than 10 minutes elapsed since sign-in. Sign in again and retry.
+- **`409 LOGIN_LINK_REQUIRED`**: Another account from the same provider is already linked to that email, or the IdP's proven email differs from the invite email. Sign in with the originally linked method, then connect the account in **Personal settings > Sign-in methods** (disconnect first if another account of the same provider is linked). If you cannot sign in that way, have an admin [reopen password sign-in](#되돌리기).
+- **Buttons on the sign-in methods screen are disabled, or the link/unlink API returns `403` (`session_too_old`)**: More than 10 minutes elapsed since sign-in. Log out, sign in again, and retry.
 - **Rejected when returning from IdP**: The console was opened under a host different from `CONSOLE_ORIGIN`, breaking the cookie. Open it at `CONSOLE_ORIGIN`.
 
 All reason codes are listed in [SSO provider values and reason codes](/run-server/self-hosting/reference/sso-providers). If everyone is locked out, follow [Recover sign-in](/run-server/self-hosting/recover#2-로그인-복구-sso-장애).
