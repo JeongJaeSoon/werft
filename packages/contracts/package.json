@@ -13,6 +13,7 @@
     "./agent-card": "./src/shared/agent-card.ts",
     "./queue-keys": "./src/access-control/queue-keys.ts",
     "./execution-queue": "./src/api/execution-queue.ts",
+    "./egress-presets": "./src/api/egress-presets.ts",
     "./github-rules": "./src/github/github-rules.ts",
     "./follow-ups": "./src/conversations/follow-ups.ts",
     "./follow-ups-api": "./src/conversations/follow-ups-api.ts",

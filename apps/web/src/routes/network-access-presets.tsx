@@ -1,11 +1,11 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { type ApiClient, type ApiError, unwrap } from "@werft-ai/client";
-import {
-  EGRESS_PRESETS,
-  type EgressDestination,
-  type EgressEntryMethod,
-  type EgressPresetId,
+import type {
+  EgressDestination,
+  EgressEntryMethod,
+  EgressPresetId,
 } from "@werft-ai/contracts";
+import { EGRESS_PRESETS } from "@werft-ai/core";
 import { useWerft } from "@werft-ai/react";
 import {
   Badge,
