@@ -120,7 +120,7 @@ Exit codes: 0 created, or the agent or workspace already had it, or finalized, o
             (allow-bot and disallow-bot also exit 0 when the list was already as asked); 1 unexpected error; 2 usage;
             3 the config token is missing or Slack no longer takes it (paste a new one);
             4 agent or workspace not found, or the agent has no created app;
-            5 the agent has no active release;
+            5 the agent is not published yet;
             6 the app is still being created or is being deleted (after checking
               api.slack.com/apps, --replace-uncertain gives up on a lost creation);
             7 Slack refused or could not be reached;

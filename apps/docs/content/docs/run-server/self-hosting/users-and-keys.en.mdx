@@ -216,7 +216,7 @@ Every authorization decision is recorded in the audit log, allow or denial. An a
 
 Even for admins, a session outside its share scope does not appear in lists, details or turns (`404`). Such sessions are handled only through the paths below. The reason (`justification`, up to 1000 characters) is kept in the decision record. The screens for the admin list, audit read and admin recovery are not ready yet; until then, as an exception, call these APIs from an admin sign-in session. Admin terminate is done on the screen.
 
-- **Admin list.** `GET /v1/admin/sessions` shows admins the workspace's sessions, newest first, whatever their scope. Entries hold metadata only, such as who made it, the agent release, state and share scope; no messages, titles or summaries.
+- **Admin list.** `GET /v1/admin/sessions` shows admins the workspace's sessions, newest first, whatever their scope. Entries hold metadata only, such as who made it, the agent, state and share scope; no messages, titles or summaries.
 - **Audit read.** `POST /v1/sessions/{id}/audit-read` is for the [primary owner](#5-멤버-내보내기와-인수) only; other admins get `403`. It returns the session detail and one page of turns (`cursor`, `limit`), and every read adds one audit record. It only reads, so messages, answers and termination stay `404` afterwards. Send all three fields below with every request, next pages included. A request whose note or reference is missing or only whitespace, or whose category is missing, reads nothing, answers `403` (`reason_code: justification_required`) and is recorded as refused. A missing reason used to answer `400` and now answers `403`. A category outside the five values, an empty or whitespace-only string included, answers `400`.
   - `justification_category`: the kind of reason. One of `security_incident`, `legal_request`, `subject_request`, `incident_support` or `other`.
   - `justification`: why you are reading the session, up to 1000 characters.
@@ -361,7 +361,7 @@ bun run apps/control-host/src/cli/slack-app.ts disallow-bot --agent <agent_id> -
 | 2 | Usage error |
 | 3 | App Configuration Token missing or refused by Slack |
 | 4 | Agent, workspace, or created app not found |
-| 5 | Agent has no active release |
+| 5 | Agent is not published yet |
 | 6 | App is still being created (under 60 seconds) or being deleted |
 | 7 | Slack refused or could not be reached |
 | 8 | No https events URL configured (`events_url_unset`) |
