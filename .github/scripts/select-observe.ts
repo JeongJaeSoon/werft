@@ -186,9 +186,7 @@ export function narrowedFiles(
   const product = changed.some(
     (path) => PRODUCT_ROOT.test(path) && !TEST_FILE.test(path),
   );
-  return !product &&
-    list.reason === REACHED &&
-    list.files.length <= every / 2
+  return !product && list.reason === REACHED && list.files.length <= every / 2
     ? list.files
     : undefined;
 }
@@ -670,9 +668,7 @@ function select(pathsFile: string) {
     changed,
   });
   console.error(`domains: ${reason}`);
-  console.log(
-    `domains=${JSON.stringify(chosen)}\nproduct=${product}`,
-  );
+  console.log(`domains=${JSON.stringify(chosen)}\nproduct=${product}`);
   if (files) console.log(`files=${JSON.stringify(files)}`);
 }
 

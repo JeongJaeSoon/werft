@@ -467,9 +467,7 @@ describe("integration-jobs.ts", () => {
     // 16 of db's 20 seconds, but no more shards than files.
     expect(shards(["a"])).toEqual([1, 0]);
     expect(shards(["b", "c"])).toEqual([1, 0]);
-    expect(
-      narrow(jobs, assigned, JSON.stringify(["b", "x"])).assigned,
-    ).toEqual(
+    expect(narrow(jobs, assigned, JSON.stringify(["b", "x"])).assigned).toEqual(
       new Map([
         ["db", ["b"]],
         ["api", ["x"]],

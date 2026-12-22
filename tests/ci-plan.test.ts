@@ -943,7 +943,10 @@ describe("otel-ingest", () => {
     // credential, and the scene that posed as it broke.
     ["apps/worker/src/conversation/enrollment.ts", "true"],
     ["apps/control-host/src/api/conversation-runtime-enrollment.ts", "true"],
-    ["apps/control-host/src/api/routes/workers/conversation-runtime.ts", "true"],
+    [
+      "apps/control-host/src/api/routes/workers/conversation-runtime.ts",
+      "true",
+    ],
     ["packages/db/src/conversations/follow-ups.ts", "false"],
     ["packages/db/src/sessions/a.ts", "false"],
     ["apps/worker/src/a.ts", "false"],

@@ -74,7 +74,10 @@ const ROWS: [path: string, accepted: string][] = [
   ["deploy/kind/smoke.sh", "k8s"],
   ["deploy/helm/werft/templates/api.yaml", "k8s helm"],
   ["deploy/helm/werft/values.yaml", "k8s helm"],
-  ["packages/adapters/execution/kubernetes/src/backend.ts", "k8s compose_scenes"],
+  [
+    "packages/adapters/execution/kubernetes/src/backend.ts",
+    "k8s compose_scenes",
+  ],
   ["apps/control-host/src/scheduler/launch.ts", "k8s compose_scenes"],
   ["packages/platform/src/scheduler/index.ts", "k8s compose_scenes"],
   ["packages/testkit/src/fakes/github-main.ts", "k8s"],
