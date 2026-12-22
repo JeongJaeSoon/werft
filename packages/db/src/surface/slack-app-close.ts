@@ -12,6 +12,7 @@ import { forgetInstallationMembers } from "./slack-channel-members.ts";
 import { closeHeldOfFailedMirror } from "./slack-input-holds.ts";
 import { forgetInstallationPeople } from "./slack-people-kinds.ts";
 import { released } from "./slack-shared.ts";
+import { bookSlackUninstallPurge } from "./slack-uninstall-bookings.ts";
 
 /** The outbox reason of a row its app's delete closed unsent. */
 export const SLACK_OUTBOX_APP_DELETED = "app_deleted";
@@ -80,6 +81,9 @@ export async function closeSlackApp(
       )
       .returning({ id: slackInstallations.id });
     closed.installations = revoked.length;
+    for (const { id } of revoked) {
+      await bookSlackUninstallPurge(tx, id, app.closedBy);
+    }
     for (const id of ids) {
       const identities = await revokeInstallationIdentities(
         tx,
