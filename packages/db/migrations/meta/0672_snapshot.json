@@ -1,5 +1,5 @@
 {
-  "id": "28351da6-1dcb-4364-89a0-534b0c127108",
+  "id": "f414c464-577a-47b2-8804-fb26b80d47a4",
   "prevId": "27962270-281a-4d81-9d0b-bfa05de4e5ac",
   "version": "7",
   "dialect": "postgresql",
@@ -16387,12 +16387,6 @@
           "primaryKey": false,
           "notNull": true,
           "default": false
-        },
-        "marks": {
-          "name": "marks",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": false
         }
       },
       "indexes": {
@@ -16465,7 +16459,7 @@
         },
         "routine_runs_reason_check": {
           "name": "routine_runs_reason_check",
-          "value": "(\"routine_runs\".\"state\" <> 'skipped' OR \"routine_runs\".\"reason\" IS NOT NULL) AND (\"routine_runs\".\"reason\" IS NULL OR \"routine_runs\".\"state\" IN ('skipped', 'failed')) AND (\"routine_runs\".\"reason\" IS NULL OR \"routine_runs\".\"reason\" IN ('previous_run_open','server_down','failed','agent_stopped','no_agent_admin','place_unreachable','thread_work_stopped','budget_refused','membership_unconfirmed','unchanged','source_unreadable','awaited_input'))"
+          "value": "(\"routine_runs\".\"state\" <> 'skipped' OR \"routine_runs\".\"reason\" IS NOT NULL) AND (\"routine_runs\".\"reason\" IS NULL OR \"routine_runs\".\"state\" IN ('skipped', 'failed')) AND (\"routine_runs\".\"reason\" IS NULL OR \"routine_runs\".\"reason\" IN ('previous_run_open','server_down','failed','agent_stopped','no_agent_admin','place_unreachable','thread_work_stopped','budget_refused','membership_unconfirmed'))"
         },
         "routine_runs_missed_check": {
           "name": "routine_runs_missed_check",
@@ -26418,6 +26412,13 @@
           "primaryKey": false,
           "notNull": true
         },
+        "installed_lowest": {
+          "name": "installed_lowest",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'reduced'"
+        },
         "worker_launch_id": {
           "name": "worker_launch_id",
           "type": "text",
@@ -26583,6 +26584,10 @@
         "launch_plans_decided_by_check": {
           "name": "launch_plans_decided_by_check",
           "value": "\"launch_plans\".\"decided_by\" IN ('agent_setting', 'installation')"
+        },
+        "launch_plans_installed_lowest_check": {
+          "name": "launch_plans_installed_lowest_check",
+          "value": "\"launch_plans\".\"installed_lowest\" IN ('reduced', 'standard', 'highest')"
         },
         "launch_plans_agent_level_check": {
           "name": "launch_plans_agent_level_check",

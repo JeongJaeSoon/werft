@@ -619,7 +619,7 @@ export const updateAgentRequestSchema = z
     description: agentDescriptionInputSchema.nullable().optional(),
     /** Changes the row only, at once; no release is made. */
     packages_enabled: z.boolean().optional(),
-    /** Row only, no release. `highest` is refused where the installation has no runtime for it (`isolation_level_unavailable`) unless it is the agent's own; `standard` is always accepted. */
+    /** Row only, no release. `highest` is refused where the installation has no runtime for it (`isolation_level_unavailable`) unless it is the agent's own; a level below the installation's lowest is refused first (`isolation_level_below_lowest`), with the same exception. */
     security_level: securityLevelSchema.optional(),
     /** Row only, no release. `blocked` stops Docker for the agent whatever its repository's file says. */
     docker_policy: dockerPolicySchema.optional(),
