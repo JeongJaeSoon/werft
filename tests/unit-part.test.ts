@@ -349,11 +349,8 @@ describe("unit-part.ts", () => {
       ["matrix", "--paths", "x"],
       ["matrix", "--exclude-surface", "--paths"],
       ["packages", "--paths", "x"],
-      ["docs"],
-      ["docs", "0"],
-      ["docs", "4"],
-      ["docs", "1.5"],
-      ["docs", "1", "2"],
+      ["docs", "1"],
+      ["docs", "--pages", "1"],
     ]) {
       const outcome = await part(args);
       expect(outcome.exitCode).toBe(2);

@@ -120,7 +120,7 @@ describe("layer of a test file", () => {
     ['import { spawn } from "node:child_process"', "integration"],
     ["Bun.serveStatic", "unit"],
     ["const postgres = 1", "unit"],
-  ])("a file whose text has %s is %s", (text, layer) => {
+  ] as const)("a file whose text has %s is %s", (text, layer) => {
     expect(layerOf("tests/a.test.ts", text)).toBe(layer);
   });
 });
@@ -253,17 +253,11 @@ describe("over budget", () => {
     ["k8s-smoke", 20],
     ["pull request wall", 10],
   ] as const)("%s: %d is in budget", (what, value) => {
+    const layer: "unit" | "integration" =
+      what === "unit file" ? "unit" : "integration";
     const input = (n: number) => {
       if (what === "integration file" || what === "unit file")
-        return {
-          files: [
-            {
-              file: "f.test.ts",
-              seconds: n,
-              layer: what === "unit file" ? ("unit" as const) : ("integration" as const),
-            },
-          ],
-        };
+        return { files: [{ file: "f.test.ts", seconds: n, layer }] };
       if (what === "shard") return { shards: [{ name: "db-1-4", seconds: n }] };
       if (what === "pull request wall")
         return {
@@ -274,7 +268,9 @@ describe("over budget", () => {
     };
     const step = what.endsWith("file") || what === "shard" ? 0.1 : 1;
     expect(overBudget({ ...none, budgets, ...input(value) })).toEqual([]);
-    expect(overBudget({ ...none, budgets, ...input(value + step) })).toHaveLength(1);
+    expect(
+      overBudget({ ...none, budgets, ...input(value + step) }),
+    ).toHaveLength(1);
   });
 });
 
@@ -385,7 +381,9 @@ describe("the command", () => {
       await writeFile(
         join(directory, "jobs.json"),
         JSON.stringify({
-          jobs: [{ name: "k8s-smoke", started_at: at(0), completed_at: at(21) }],
+          jobs: [
+            { name: "k8s-smoke", started_at: at(0), completed_at: at(21) },
+          ],
         }),
       );
       await writeFile(
@@ -440,9 +438,9 @@ describe("the command", () => {
       JSON.stringify({
         jobs: [{ steps: [{ name: "Set up job" }, { name: step }] }],
       });
-    const runsOf = (day: number) =>
+    const runsOf = (day: 0 | 1) =>
       JSON.stringify({
-        workflow_runs: days[day]!.map((_, i) => ({ id: (day + 1) * 10 + i })),
+        workflow_runs: days[day].map((_, i) => ({ id: (day + 1) * 10 + i })),
       });
     const jobCases = days
       .flatMap((steps, day) =>
