@@ -51,6 +51,7 @@ export function createPostgresConversationReplies(
         requester_name: string | null;
         locale: UserLocale | null;
         awaits_mirror: boolean;
+        muted: boolean;
       }>(
         await db.execute(sql`
           SELECT t.workspace_id, t.agent_id, t.state, t.decision,
@@ -65,7 +66,8 @@ export function createPostgresConversationReplies(
                 AND sa.agent_id = t.agent_id), web.slack_app_id) AS slack_app_id,
             u.display_name AS requester_name,
             ${turnNoticeLocale(sql`t`, sql`u.locale`)} AS locale,
-            ${replyAwaitsMirror(sql`t`)} AS awaits_mirror
+            ${replyAwaitsMirror(sql`t`)} AS awaits_mirror,
+            tp.muted_at IS NOT NULL AS muted
           FROM conversation_turns t
           JOIN conversation_topics tp ON tp.id = t.topic_id
           -- A web turn holds no install: its answer goes where the topic's
@@ -105,7 +107,9 @@ export function createPostgresConversationReplies(
         turn === undefined ||
         turn.state !== "decided" ||
         turn.decision !== "reply" ||
-        turn.answer_text === null
+        turn.answer_text === null ||
+        // `!mute`: the answer stays where the web shows it, none in Slack.
+        turn.muted
       ) {
         return "none";
       }

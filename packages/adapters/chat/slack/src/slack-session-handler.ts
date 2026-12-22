@@ -36,7 +36,6 @@ import type {
   SurfaceInboundFollower,
   SurfaceOutboxCards,
   TaskReplyRoute,
-  ThreadConversationReadable,
   ThreadSessionRouter,
 } from "@werft-ai/platform";
 import {
@@ -119,6 +118,8 @@ import {
   continueOnMention,
   runThreadCommand,
   slackThreadCommand,
+  type ThreadCommandDeps,
+  unmuteOnRequest,
 } from "./slack-thread-commands.ts";
 import {
   dmOffHandling,
@@ -167,9 +168,9 @@ export type SlackSessionHandlerDeps = BotTalkDeps & {
   /** A turn's record, closed work and cut-off turn, as Slack names them. */
   sessionLinks: Pick<
     SessionLinkStore,
-    "closedSessions" | "slackTurn" | "cutOffTurn" | "statusOf"
+    "closedSessions" | "slackTurn" | "cutOffTurn" | "statusOf" | "setMuted"
   >;
-  threadConversations: ThreadConversationReadable;
+  threadConversations: ThreadCommandDeps["threadConversations"];
   outbox: Pick<SurfaceOutboxCards, "aiLabelFor">;
   /**
    * Which session a thread's message goes to, and where it is taken as its
@@ -2532,7 +2533,6 @@ export function createSlackSessionHandler(
     // for no linked account.
     const asked = { ...agent, claim, event, user, threadTs, dm, ids, route };
     if (await runThreadCommand(deps, command, asked)) return;
-
     let release: { id: string } | null = null;
     let resource: SlackInput["resource"];
     if (found === null) {
@@ -2620,7 +2620,6 @@ export function createSlackSessionHandler(
       });
       return;
     }
-
     // A held text an edit changed is decoded already, so it is not decoded
     // again; the agent's mention is still taken out of it, as an edit may add
     // one (a stop, say).
@@ -2635,6 +2634,7 @@ export function createSlackSessionHandler(
       await continueOnMention(deps, mentioned && !fromBot && route, on);
       return;
     }
+    await unmuteOnRequest(deps, { ...asked, mentioned, fromBot, message });
     if (mentionHandling === "m2") {
       // Only where the thread's work closed: the mentions its close let go
       // together are one turn. Elsewhere each is its own.
