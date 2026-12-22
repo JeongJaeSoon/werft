@@ -4,12 +4,14 @@ import type { PGlite } from "@electric-sql/pglite";
 import {
   type AuthorizationDecision,
   type ConversationTopicId,
+  type LookAroundTargetKey,
   SLACK_NOTICE_MESSAGES,
 } from "@werft-ai/contracts";
 import type { Database } from "@werft-ai/db";
 import * as schema from "@werft-ai/db";
 import { SessionServiceError, STARTER_WORDS_LABEL } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
+import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import {
   lookAroundCardStage,
@@ -311,6 +313,98 @@ describe("a look-around run's card [Start] through the API role's interactions",
     expect(wired.posts).toEqual([]);
     expect(wired.created).toEqual([]);
     expect((await proposalRow(db, stage.proposalId))?.state).toBe("open");
+  });
+
+  /** A card alone, its target read as open when proposed or not read then. */
+  const cardWith = async (proposed: "open" | null) => {
+    const stage = await lookAroundCardStage(
+      db,
+      await proposalPressStage(db),
+      "alone",
+    );
+    await db.execute(
+      sql`UPDATE task_proposals SET target_state = ${proposed} WHERE id = ${stage.proposalId}::uuid`,
+    );
+    return stage;
+  };
+  const reasonOf = async (proposalId: string) => {
+    const result = (await db.execute(
+      sql`SELECT withdrawn_reason FROM task_proposals WHERE id = ${proposalId}::uuid`,
+    )) as unknown as { rows: { withdrawn_reason: string | null }[] };
+    return result.rows[0]?.withdrawn_reason ?? null;
+  };
+
+  for (const [now, proposed, reason, line] of [
+    ["gone", null, "target_gone", "proposalTargetGone"],
+    ["closed", "open", "target_closed", "proposalTargetClosed"],
+  ] as const) {
+    test(`its target read again as ${now} (proposed ${proposed ?? "unread"}): withdrawn as ${reason}, its presser told, no task`, async () => {
+      const stage = await cardWith(proposed);
+      const { slackUserId } = await stage.member();
+      const wired = wiredProposalPresses(db, stage);
+      wired.targetReadsAs(now);
+
+      await wired.press(slackUserId);
+      expect(await wired.results(1)).toEqual(["proposal:refused"]);
+      expect(wired.targetReads).toEqual([
+        [
+          {
+            workspaceId: stage.workspaceId,
+            agentId: stage.agentId,
+            sources: [expect.objectContaining({ id: "src-issues" })],
+          },
+          `issue:${stage.proposalId}` as LookAroundTargetKey,
+        ],
+      ]);
+      expect((await proposalRow(db, stage.proposalId))?.state).toBe(
+        "withdrawn",
+      );
+      expect(await reasonOf(stage.proposalId)).toBe(reason);
+      expect(wired.ephemerals).toEqual([
+        { userId: slackUserId, text: SLACK_NOTICE_MESSAGES.en[line] },
+      ]);
+      expect(wired.created).toEqual([]);
+    });
+  }
+
+  test("its target unread now: it stays open for a later press, its presser told to press again, no task", async () => {
+    const stage = await cardWith("open");
+    const { slackUserId } = await stage.member();
+    const wired = wiredProposalPresses(db, stage);
+    wired.targetReadsAs("unknown");
+
+    await wired.press(slackUserId);
+    expect(await wired.results(1)).toEqual(["proposal:refused"]);
+    expect((await proposalRow(db, stage.proposalId))?.state).toBe("open");
+    expect(wired.ephemerals).toEqual([
+      {
+        userId: slackUserId,
+        text: SLACK_NOTICE_MESSAGES.en.proposalTargetUnread,
+      },
+    ]);
+    expect(wired.created).toEqual([]);
+
+    wired.targetReadsAs("open");
+    await wired.press(slackUserId);
+    expect(await wired.results(2)).toEqual([
+      "proposal:refused",
+      "proposal:started",
+    ]);
+  });
+
+  test("closed when proposed and closed now, moved away, or not to be read: it starts", async () => {
+    for (const [proposed, now] of [
+      [null, "closed"],
+      ["open", "moved"],
+      ["open", "unchecked"],
+    ] as const) {
+      const stage = await cardWith(proposed);
+      const { slackUserId } = await stage.member();
+      const wired = wiredProposalPresses(db, stage);
+      wired.targetReadsAs(now);
+      await wired.press(slackUserId);
+      expect(await wired.results(1)).toEqual(["proposal:started"]);
+    }
   });
 });
 

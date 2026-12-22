@@ -3,8 +3,10 @@ import {
   type ConversationTopicId,
   type ConversationTurnId,
   LOOK_AROUND_IMPORTANCE_VALUES,
+  LOOK_AROUND_TARGET_STATE_VALUES,
   type LookAroundImportance,
   type LookAroundTargetKey,
+  type LookAroundTargetState,
   TASK_PROPOSAL_STATE_VALUES,
   TASK_PROPOSAL_WITHDRAWN_REASON_VALUES,
   type TaskProposalId,
@@ -58,6 +60,11 @@ export const taskProposals = pgTable(
     // A look-around proposal alone: the run that made it, and its target.
     routineRunId: uuid("routine_run_id"),
     targetKey: text("target_key").$type<LookAroundTargetKey>(),
+    // Its issue or pull request as the server read it when proposed; none
+    // when it was not read, or the target is no issue or pull request.
+    targetState: text("target_state").$type<LookAroundTargetState>(),
+    // When a later call of its routine's run last read its target again.
+    targetCheckedAt: timestamp("target_checked_at", { withTimezone: true }),
     // How much it matters beside its run's others; none from an image
     // before the column, read as medium.
     importance: text().$type<LookAroundImportance>(),
@@ -141,6 +148,10 @@ export const taskProposals = pgTable(
         WHEN 'look_around' THEN ${table.conversationId} IS NULL AND ${table.topicId} IS NULL AND ${table.turnId} IS NULL AND ${table.sourceTs} IS NULL AND ${table.routineRunId} IS NOT NULL AND ${table.targetKey} IS NOT NULL AND char_length(${table.targetKey}) BETWEEN 1 AND 1024
         ELSE false
       END`,
+    ),
+    check(
+      "task_proposals_target_state_check",
+      sql`${table.targetState} IS NULL OR (${table.sourceKind} = 'look_around' AND ${table.targetState} IN (${sql.raw(sqlList(LOOK_AROUND_TARGET_STATE_VALUES))}))`,
     ),
     check(
       "task_proposals_importance_check",

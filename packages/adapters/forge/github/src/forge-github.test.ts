@@ -9,6 +9,7 @@ import {
   ForgeCredentialError,
   GitHubAppCheckError,
   type GitHubAppCredential,
+  GitHubCallError,
   type GitHubConnectionSource,
   GitHubPermissionError,
   type SessionCatalog,
@@ -392,6 +393,71 @@ describe("a GitHub App connection", () => {
     expect(sent).toContain("/app/installations/202/access_tokens");
     expect(sent).toContain("/repos/acme/app");
     expect(sent).toContain("/repos/acme/app/pulls/1");
+  });
+
+  test("an issue's state is one request with the token, a transfer's redirect not followed", async () => {
+    let answer: () => Response = () => new Response(null, { status: 500 });
+    const asked: { path: string; redirect?: RequestRedirect; auth: string | null }[] = [];
+    const send = Object.assign(
+      (input: string | URL | Request, init?: RequestInit) => {
+        const url = new URL(String(input));
+        if (!url.pathname.includes("/issues/")) return fetch(input, init);
+        asked.push({
+          path: url.pathname,
+          ...(init?.redirect === undefined ? {} : { redirect: init.redirect }),
+          auth: new Headers(init?.headers).get("authorization"),
+        });
+        return Promise.resolve(answer());
+      },
+      { preconnect: fetch.preconnect },
+    );
+    const connection = createGitHubConnection({
+      apiBase: github.origin,
+      credentials: { kind: "app", appId: 101, installationId: 202, privateKey },
+      paced: false,
+      fetch: send,
+    });
+    const { credential } = await connection.credential(
+      repo,
+      { issues: "read" },
+      "conversation_read",
+    );
+    const api = connection.api(repo, credential);
+    const json = (body: unknown) => () => Response.json(body);
+
+    answer = json({ state: "open" });
+    expect(await api.itemState(7)).toBe("open");
+    expect(asked).toEqual([
+      {
+        path: "/repos/acme/app/issues/7",
+        redirect: "manual",
+        auth: `token ${credential.password}`,
+      },
+    ]);
+    answer = json({ state: "closed" });
+    expect(await api.itemState(7)).toBe("closed");
+    answer = () =>
+      new Response(null, {
+        status: 301,
+        headers: { location: `${github.origin}/repos/acme/other/issues/1` },
+      });
+    expect(await api.itemState(7)).toBe("moved");
+    answer = () => new Response("{}", { status: 404 });
+    expect(await api.itemState(7)).toBe("not_found");
+    // An error, a rate limit, and a body with no state.
+    for (const failing of [
+      () => new Response(null, { status: 502 }),
+      () =>
+        new Response("{}", {
+          status: 403,
+          headers: { "x-ratelimit-remaining": "0" },
+        }),
+      json({ state: "unknown" }),
+    ]) {
+      answer = failing;
+      await expect(api.itemState(7)).rejects.toBeInstanceOf(GitHubCallError);
+    }
+    expect(asked.every((a) => a.redirect === "manual")).toBe(true);
   });
 });
 

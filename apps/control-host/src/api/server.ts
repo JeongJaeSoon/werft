@@ -241,7 +241,10 @@ import {
   wireSlackServices,
   wireSlackSessionPlace,
 } from "../wiring/slack-api.ts";
-import { werftMcpStores } from "../wiring/werft-mcp-stores.ts";
+import {
+  werftMcpStores,
+  wireLookAroundTargetReader,
+} from "../wiring/werft-mcp-stores.ts";
 import { createAccountLinkCookies } from "./account-link-cookie.ts";
 import {
   createAddressPool,
@@ -1732,6 +1735,7 @@ const m1Judgments =
           sessions,
           outbox: createPostgresSlackOutboxStore(db),
           consoleOrigin,
+          lookAroundTargets: wireLookAroundTargetReader(db, github),
         },
       }).start();
 const interrupts = createInterruptService({
@@ -1757,7 +1761,7 @@ const githubMcpGrantKey =
 const werftVersion = werftVersionOf(process.env);
 const werftMcpServerParts = werftMcpParts(
   { version: werftVersion },
-  { ...werftMcpStores(db, installationConfig), authorization },
+  { ...werftMcpStores(db, installationConfig, github, logger), authorization },
 );
 const werftMcp = createWerftMcpServer({
   parts: werftMcpServerParts,
@@ -2198,6 +2202,7 @@ const slackPresses = wireSlackPresses({
   catalog,
   tasks: createTaskClose({ authorization, closes: taskCloses }),
   consoleOrigin,
+  lookAroundTargets: wireLookAroundTargetReader(db, github),
   logger,
 });
 const probePool = createProbePool(databaseUrl, logger);

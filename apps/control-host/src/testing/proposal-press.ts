@@ -50,6 +50,8 @@ import { MemoryLogSink, StructuredLogger } from "@werft-ai/observability";
 import type {
   AgentRecord,
   Caller,
+  LookAroundTargetReader,
+  LookAroundTargetReading,
   SecretStore,
   SessionService,
 } from "@werft-ai/platform";
@@ -379,6 +381,9 @@ export function wiredProposalPresses(
   const posts: { channelId: string; threadTs: string; text: string }[] = [];
   /** Slack's answer to an ephemeral line while set, as to a non-member. */
   let ephemeralRefusal: Error | null = null;
+  /** A look-around target as GitHub answers a press's read of it now. */
+  let targetReading: LookAroundTargetReading = "unchecked";
+  const targetReads: Parameters<LookAroundTargetReader>[] = [];
   const asked: AuthorizationRequest[] = [];
   /** The requests of `asked` whose decision was not to be recorded. */
   const unrecorded: AuthorizationRequest[] = [];
@@ -516,6 +521,10 @@ export function wiredProposalPresses(
       readerLocale: async () => "en",
     } as unknown as SlackInteractionsStageDeps["outbox"],
     consoleOrigin: "https://console.example",
+    lookAroundTargets: async (scope, target) => {
+      targetReads.push([scope, target]);
+      return targetReading;
+    },
     logger: new StructuredLogger({ sinks: [sink] }),
   };
   const service = wireSlackInteractions(deps);
@@ -668,6 +677,11 @@ export function wiredProposalPresses(
     },
     /** The info lines logged, in order. */
     infos: () => sink.records.filter((record) => record.level === "info"),
+    /** A press reads a look-around target as `reading` from now on. */
+    targetReadsAs: (reading: LookAroundTargetReading) => {
+      targetReading = reading;
+    },
+    targetReads,
   };
 }
 

@@ -12,6 +12,7 @@ import {
   type Database,
   dropUnopenedSessionLink,
   findAgentSlackApp,
+  lookAroundTargetOf,
   recordProposalStart,
 } from "@werft-ai/db";
 import type { StructuredLogger } from "@werft-ai/observability";
@@ -21,7 +22,9 @@ import {
   type AuthorizationPolicy,
   createConsoleTaskProposalStart,
   createThreadSessionRouter,
+  type LookAroundTargetReader,
   lifecycleStopOf,
+  lookAroundTargetVerdict,
   type M1ProposalStarter,
   type ProposalStarterWords,
   type SecretStore,
@@ -63,6 +66,8 @@ export type SlackProposalStartDeps = {
   catalog: Pick<SessionCatalogView, "repositories">;
   outbox: InteractionDeps["outbox"];
   consoleOrigin: string | null;
+  /** A look-around proposal's target, read again at each press. */
+  lookAroundTargets: LookAroundTargetReader;
   logger: StructuredLogger;
 };
 
@@ -142,6 +147,14 @@ export function slackTaskProposalStarter(
         messages: createPostgresTaskProposalMessages(db),
         connectUrl,
         logger: deps.logger,
+        async lookAroundTarget(proposal) {
+          const of = await lookAroundTargetOf(db, proposal);
+          if (of === null) return { kind: "keep" };
+          return lookAroundTargetVerdict(
+            of.proposedState,
+            await deps.lookAroundTargets(of.scope, of.target),
+          );
+        },
         async readStarterReply(press, ts) {
           try {
             const bot = await token(pressed);

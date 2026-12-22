@@ -27,7 +27,10 @@ import {
 import type { Database } from "../queries.ts";
 import { closedTaskReasonOf } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
-import { lookAroundStartable } from "./look-around-proposals.ts";
+import {
+  lookAroundStartable,
+  withdrawLookAroundForTarget,
+} from "./look-around-proposals.ts";
 import { threadWorkAdmission, threadWorkLinkedAt } from "./session-work.ts";
 
 /**
@@ -333,6 +336,8 @@ export function createPostgresTaskProposalStore(
       );
       return { expired: rows.map(closed) };
     },
+
+    withdrawForTarget: (input) => withdrawLookAroundForTarget(db, input),
 
     withdrawOfSource: async (input) => {
       const rows = rowsOf<ProposalRow>(

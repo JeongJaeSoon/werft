@@ -5,6 +5,7 @@ import type {
   ConversationTopicId,
   ConversationTurnId,
   LookAroundSource,
+  LookAroundTargetKey,
   TaskProposalId,
 } from "@werft-ai/contracts";
 import type {
@@ -28,7 +29,11 @@ import {
   routineWorld,
 } from "../testing/routines.ts";
 import { createPostgresConversationStore } from "./conversation-store.ts";
-import { createPostgresLookAroundProposals } from "./look-around-proposals.ts";
+import {
+  createPostgresLookAroundProposals,
+  lookAroundTargetOf,
+  lookAroundTaskSeen,
+} from "./look-around-proposals.ts";
 import { createPostgresTaskProposalStore } from "./task-proposals.ts";
 
 // What a look-around run's propose_task may write: one proposal row of the
@@ -125,6 +130,7 @@ const proposal = (
     repository: null,
   },
   importance: "high",
+  targetState: null,
   ...overrides,
 });
 
@@ -388,7 +394,7 @@ describe("the row's shape by where it came from", () => {
     expect(await rows()).toHaveLength(2);
   });
 
-  test("the expiry pass, which closes a thread's message, leaves a look-around row past its time alone", async () => {
+  test("the expiry pass closes a look-around row past its time, naming its run for the ignored count", async () => {
     const { runId } = await routineRun();
     await insert({
       sourceKind: "look_around",
@@ -397,12 +403,229 @@ describe("the row's shape by where it came from", () => {
       openedAt: new Date(Date.now() - 2 * DAY),
       expiresAt: new Date(Date.now() - DAY),
     });
+    const { expired } = await createPostgresTaskProposalStore(db).expireDue({
+      limit: 10,
+      dryRun: false,
+    });
+    expect(expired).toEqual([
+      expect.objectContaining({ routineRunId: runId, turnId: null }),
+    ]);
+    expect((await rows())[0]?.state).toBe("expired");
+  });
+});
+
+describe("a look-around proposal's target, read again", () => {
+  const target = (n: number) =>
+    JSON.stringify([ISSUES.id, "number", n]) as LookAroundTargetKey;
+  /** A run of another look-around routine of the world's agent. */
+  const otherRun = async () => {
+    const store = createPostgresRoutineStore(db);
+    const routine = await store.create(
+      routineInput(world, { kind: "look_around", sources: [ISSUES] }),
+    );
+    const claim = await store.claim(startDue, { routineId: routine.id });
+    if (claim?.run == null) throw new Error("no run");
+    return { routineId: routine.id, runId: claim.run.id };
+  };
+  const insert = async (
+    runId: string,
+    n: number,
+    values: Partial<typeof taskProposals.$inferInsert> = {},
+  ) => {
+    const id = crypto.randomUUID() as TaskProposalId;
+    await db.insert(taskProposals).values({
+      id,
+      workspaceId: world.workspaceId,
+      agentId: world.agentId,
+      sourceKind: "look_around",
+      routineRunId: runId,
+      targetKey: target(n) as never,
+      draft: { goal: "g", doneWhen: "d", repository: null },
+      state: "open",
+      expiresAt: new Date(Date.now() + DAY),
+      ...values,
+    });
+    return id;
+  };
+  const stateOf = async (id: string) =>
+    (await rows()).find((row) => row.id === id)?.state;
+
+  test("a proposal keeps its target's state as read when proposed, and the run names its routine and places", async () => {
+    const { routineId } = await routineRun();
+    const attemptId = crypto.randomUUID();
+    await turn("running", attemptId, { kind: "routine", id: routineId });
+    const call = callOf(attemptId);
+    expect(await store().lookAroundRun(call)).toEqual({
+      workspaceId: world.workspaceId,
+      agentId: world.agentId,
+      routineId,
+      sources: [ISSUES, CI],
+    });
+    await store().propose(call, proposal({ targetState: "closed" }));
+    const [row] = rowsOf<{ target_state: string | null }>(
+      await db.execute(sql`SELECT target_state FROM task_proposals`),
+    );
+    expect(row?.target_state).toBe("closed");
+    // Only a look-around row may hold one, and only open or closed.
+    const conversation = await conversationColumns();
+    await expect(
+      db
+        .insert(taskProposals)
+        .values({
+          id: crypto.randomUUID() as TaskProposalId,
+          workspaceId: world.workspaceId,
+          agentId: world.agentId,
+          draft: { goal: "g", doneWhen: "d", repository: null },
+          state: "open",
+          expiresAt: new Date(Date.now() + DAY),
+          ...conversation,
+          targetState: "open",
+        })
+        .execute(),
+    ).rejects.toThrow();
+    const { runId } = await otherRun();
+    await expect(
+      insert(runId, 9, { targetState: "merged" as never }),
+    ).rejects.toThrow();
+  });
+
+  test("one withdrawn for its target does not hold back a new proposal of that target", async () => {
+    const { routineId, runId } = await routineRun();
+    const old = await insert(runId, 7);
     expect(
-      await createPostgresTaskProposalStore(db).expireDue({
-        limit: 10,
-        dryRun: false,
+      await store().withdrawForTarget(
+        { workspaceId: world.workspaceId, routineId },
+        { proposalId: old, reason: "target_closed" },
+      ),
+    ).toBe(true);
+    const attemptId = crypto.randomUUID();
+    await turn("running", attemptId, { kind: "routine", id: routineId });
+    expect((await store().propose(callOf(attemptId), proposal())).outcome).toBe(
+      "opened",
+    );
+  });
+
+  test("a call looks at a few of its routine's other open proposals, the longest unlooked-at first, and the next call at the rest", async () => {
+    const { routineId, runId } = await routineRun();
+    const routine = { workspaceId: world.workspaceId, routineId };
+    const hour = 3_600_000;
+    const a = await insert(runId, 1, {
+      openedAt: new Date(Date.now() - 3 * hour),
+      targetState: "open",
+    });
+    const b = await insert(runId, 2, {
+      openedAt: new Date(Date.now() - 2 * hour),
+    });
+    const c = await insert(runId, 3, { openedAt: new Date(Date.now() - hour) });
+    const self = await insert(runId, 4);
+    await insert(runId, 5, { state: "expired", endedAt: new Date() });
+    // Another routine's proposal of the same target, and another workspace's
+    // ask, are not this routine's.
+    const other = await otherRun();
+    await insert(other.runId, 1);
+
+    const first = await store().targetsDue(routine, { limit: 2, except: self });
+    expect(first).toEqual([
+      { proposalId: a, target: target(1), proposedState: "open" },
+      { proposalId: b, target: target(2), proposedState: null },
+    ]);
+    const second = await store().targetsDue(routine, {
+      limit: 2,
+      except: self,
+    });
+    expect(second.map((d) => d.proposalId)).toEqual([c, a]);
+    expect(
+      await store().targetsDue(
+        { workspaceId: crypto.randomUUID(), routineId },
+        { limit: 5, except: self },
+      ),
+    ).toEqual([]);
+  });
+
+  test("a withdrawal for a target takes only an open proposal of that routine, in that workspace", async () => {
+    const { routineId, runId } = await routineRun();
+    const routine = { workspaceId: world.workspaceId, routineId };
+    const open = await insert(runId, 1);
+    const started = await insert(runId, 2, {
+      state: "started",
+      startedAt: new Date(),
+      startedByUserId: await person(),
+    });
+    const other = await otherRun();
+    const theirs = await insert(other.runId, 1);
+    const take = (proposalId: TaskProposalId, on = routine) =>
+      store().withdrawForTarget(on, { proposalId, reason: "target_gone" });
+
+    expect(await take(theirs)).toBe(false);
+    expect(
+      await take(open, { workspaceId: crypto.randomUUID(), routineId }),
+    ).toBe(false);
+    expect(await take(started)).toBe(false);
+    expect(await take(open)).toBe(true);
+    expect(await take(open)).toBe(false);
+    expect([
+      await stateOf(open),
+      await stateOf(started),
+      await stateOf(theirs),
+    ]).toEqual(["withdrawn", "started", "open"]);
+    const [why] = rowsOf<{ withdrawn_reason: string }>(
+      await db.execute(
+        sql`SELECT withdrawn_reason FROM task_proposals WHERE id = ${open}::uuid`,
+      ),
+    );
+    expect(why?.withdrawn_reason).toBe("target_gone");
+  });
+
+  test("a press withdraws only the agent's own open look-around proposal, once", async () => {
+    const { runId } = await routineRun();
+    const id = await insert(runId, 1);
+    const proposals = createPostgresTaskProposalStore(db);
+    const press = (agentId: string) =>
+      proposals.withdrawForTarget({
+        proposalId: id,
+        agentId,
+        reason: "target_closed",
+      });
+    expect(await press(await otherAgent())).toBe(false);
+    expect(await press(world.agentId)).toBe(true);
+    expect(await press(world.agentId)).toBe(false);
+  });
+
+  test("a press reads its target with the routine's places now and its state when proposed; another agent's reads none", async () => {
+    const { runId } = await routineRun();
+    const id = await insert(runId, 3, { targetState: "open" });
+    expect(
+      await lookAroundTargetOf(db, { proposalId: id, agentId: world.agentId }),
+    ).toEqual({
+      scope: {
+        workspaceId: world.workspaceId,
+        agentId: world.agentId,
+        sources: [ISSUES, CI],
+      },
+      target: target(3),
+      proposedState: "open",
+    });
+    expect(
+      await lookAroundTargetOf(db, {
+        proposalId: id,
+        agentId: await otherAgent(),
       }),
-    ).toEqual({ expired: [] });
-    expect((await rows())[0]?.state).toBe("open");
+    ).toBeNull();
+  });
+
+  test("a past task is one of the agent's sessions in its workspace", async () => {
+    const seen = (workspaceId: string, agentId: string) =>
+      lookAroundTaskSeen(db, workspaceId, agentId, world.sessionId);
+    expect(await seen(world.workspaceId, world.agentId)).toBe(true);
+    expect(await seen(crypto.randomUUID(), world.agentId)).toBe(false);
+    expect(await seen(world.workspaceId, await otherAgent())).toBe(false);
+    expect(
+      await lookAroundTaskSeen(
+        db,
+        world.workspaceId,
+        world.agentId,
+        crypto.randomUUID(),
+      ),
+    ).toBe(false);
   });
 });

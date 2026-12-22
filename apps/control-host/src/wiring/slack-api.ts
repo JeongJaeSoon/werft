@@ -533,6 +533,9 @@ export interface SlackInteractionsStageDeps {
   tasks: NonNullable<Param<typeof createSlackInteractionService>["tasks"]>;
   outbox: Param<typeof createSlackInteractionService>["outbox"];
   consoleOrigin: string | null;
+  lookAroundTargets: Parameters<
+    typeof slackTaskProposalStarter
+  >[0]["lookAroundTargets"];
   logger: StructuredLogger;
 }
 

@@ -3,9 +3,11 @@ import type {
   LookAroundItem,
   LookAroundSource,
   LookAroundTargetKey,
+  LookAroundTargetState,
   SurfaceChannelKind,
   TaskProposalId,
   TaskProposalState,
+  TaskProposalWithdrawnReason,
 } from "@werft-ai/contracts";
 import {
   type ConversationTaskDraft,
@@ -15,7 +17,7 @@ import {
   type StartableTaskProposal,
   type WerftMcpCall,
 } from "@werft-ai/platform";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, type SQL, sql } from "drizzle-orm";
 import {
   causeIsLookAround,
   causeOfTurn,
@@ -91,9 +93,114 @@ async function lookAroundRunOf(db: Database, call: WerftMcpCall) {
   return {
     workspaceId: session.workspaceId,
     agentId: session.agentId,
+    routineId: run.routine_id,
     runId: run.routine_run_id,
     sources: routine.sources ?? [],
   };
+}
+
+type TargetReason = Extract<
+  TaskProposalWithdrawnReason,
+  "target_gone" | "target_closed"
+>;
+
+/**
+ * Withdraws the open look-around proposal for its target, judged on every
+ * condition given; whether it did.
+ */
+async function withdrawForTargetWhere(
+  db: Database,
+  input: { proposalId: TaskProposalId; reason: TargetReason },
+  where: SQL,
+): Promise<boolean> {
+  const rows = rowsOf<{ id: string }>(
+    await db.execute(sql`
+      UPDATE task_proposals p SET state = 'withdrawn', ended_at = now(),
+        withdrawn_reason = ${input.reason}
+      FROM routine_runs rr
+      WHERE p.id = ${input.proposalId}::uuid AND p.source_kind = 'look_around'
+        AND p.state = 'open' AND rr.id = p.routine_run_id AND ${where}
+      RETURNING p.id`),
+  );
+  return rows.length > 0;
+}
+
+/** Withdraws the agent's open look-around proposal for its target. */
+export function withdrawLookAroundForTarget(
+  db: Database,
+  input: { proposalId: TaskProposalId; agentId: string; reason: TargetReason },
+): Promise<boolean> {
+  return withdrawForTargetWhere(
+    db,
+    input,
+    sql`p.agent_id = ${input.agentId}::uuid`,
+  );
+}
+
+/**
+ * A look-around proposal's target as a press of its [Start] reads it again:
+ * its routine's places now, and its state when proposed. Null for none of
+ * the agent's.
+ */
+export async function lookAroundTargetOf(
+  db: Database,
+  input: { proposalId: TaskProposalId; agentId: string },
+): Promise<{
+  scope: { workspaceId: string; agentId: string; sources: LookAroundSource[] };
+  target: LookAroundTargetKey;
+  proposedState: LookAroundTargetState | null;
+} | null> {
+  const [row] = rowsOf<{
+    workspace_id: string;
+    agent_id: string;
+    sources: LookAroundSource[] | null;
+    target_key: LookAroundTargetKey;
+    target_state: LookAroundTargetState | null;
+  }>(
+    await db.execute(sql`
+      SELECT p.workspace_id, p.agent_id, r.sources, p.target_key,
+        p.target_state
+      FROM task_proposals p
+      JOIN routine_runs rr ON rr.id = p.routine_run_id
+      JOIN routines r ON r.id = rr.routine_id
+        AND r.workspace_id = p.workspace_id AND r.agent_id = p.agent_id
+      WHERE p.id = ${input.proposalId}::uuid
+        AND p.agent_id = ${input.agentId}::uuid
+        AND p.source_kind = 'look_around'`),
+  );
+  if (row === undefined) return null;
+  return {
+    scope: {
+      workspaceId: row.workspace_id,
+      agentId: row.agent_id,
+      sources: row.sources ?? [],
+    },
+    target: row.target_key,
+    proposedState: row.target_state,
+  };
+}
+
+/** Whether `taskId` is a task (a session) of the agent, in its workspace. */
+export async function lookAroundTaskSeen(
+  db: Database,
+  workspaceId: string,
+  agentId: string,
+  taskId: string,
+): Promise<boolean> {
+  const [seen] = await db
+    .select({ id: sessions.id })
+    .from(sessions)
+    .innerJoin(agentReleases, eq(agentReleases.id, sessions.agentReleaseId))
+    .innerJoin(agents, eq(agents.id, agentReleases.agentId))
+    .where(
+      and(
+        eq(sessions.id, taskId),
+        eq(agents.id, agentId),
+        eq(agents.workspaceId, workspaceId),
+      ),
+    )
+    .limit(1);
+  return seen !== undefined;
 }
 
 /**
@@ -107,6 +214,47 @@ export function createPostgresLookAroundProposals(
 ): LookAroundProposalStore {
   return {
     inLookAroundRun: async (call) => (await lookAroundRunOf(db, call)) !== null,
+
+    lookAroundRun: async (call) => {
+      const run = await lookAroundRunOf(db, call);
+      if (run === null) return null;
+      const { workspaceId, agentId, routineId, sources } = run;
+      return { workspaceId, agentId, routineId, sources };
+    },
+
+    targetsDue: async (routine, input) =>
+      rowsOf<{
+        id: TaskProposalId;
+        target_key: LookAroundTargetKey;
+        target_state: LookAroundTargetState | null;
+      }>(
+        await db.execute(sql`
+          WITH due AS (
+            SELECT p.id FROM task_proposals p
+            JOIN routine_runs rr ON rr.id = p.routine_run_id
+            WHERE rr.routine_id = ${routine.routineId}::uuid
+              AND p.workspace_id = ${routine.workspaceId}::uuid
+              AND p.source_kind = 'look_around' AND p.state = 'open'
+              AND p.id <> ${input.except}::uuid
+            ORDER BY p.target_checked_at NULLS FIRST, p.opened_at, p.id
+            LIMIT ${input.limit}
+            FOR UPDATE OF p SKIP LOCKED)
+          UPDATE task_proposals p SET target_checked_at = now()
+          FROM due WHERE p.id = due.id
+          RETURNING p.id, p.target_key, p.target_state`),
+      ).map((row) => ({
+        proposalId: row.id,
+        target: row.target_key,
+        proposedState: row.target_state,
+      })),
+
+    withdrawForTarget: (routine, input) =>
+      withdrawForTargetWhere(
+        db,
+        input,
+        sql`p.workspace_id = ${routine.workspaceId}::uuid
+          AND rr.routine_id = ${routine.routineId}::uuid`,
+      ),
 
     propose: async (call, input) => {
       const openForMs = await options.openForMs();
@@ -165,11 +313,12 @@ export function createPostgresLookAroundProposals(
           await tx.execute(sql`
             INSERT INTO task_proposals (
               id, workspace_id, agent_id, source_kind, routine_run_id,
-              target_key, importance, draft, state, opened_at, expires_at
+              target_key, target_state, importance, draft, state, opened_at,
+              expires_at
             ) VALUES (
               ${input.proposalId}::uuid, ${run.workspaceId}::uuid,
               ${run.agentId}::uuid, 'look_around', ${run.runId}::uuid,
-              ${target}, ${input.importance},
+              ${target}, ${input.targetState}, ${input.importance},
               ${JSON.stringify(input.draft)}::jsonb, 'open',
               now(), now() + ${openForMs} * interval '1 millisecond'
             )

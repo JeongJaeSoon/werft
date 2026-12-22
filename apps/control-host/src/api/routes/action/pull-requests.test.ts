@@ -89,6 +89,9 @@ function app(
     getRepository: async () => {
       throw new Error("not used");
     },
+    itemState: async () => {
+      throw new Error("not used");
+    },
     getBranchHead: async () => {
       throw new Error("not used");
     },

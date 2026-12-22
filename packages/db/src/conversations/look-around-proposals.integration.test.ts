@@ -95,6 +95,7 @@ integration("a look-around run's proposals of one target at once", () => {
             changedAt: Date.now() - 60_000,
             draft: { goal: `look ${n}`, doneWhen: "done", repository: null },
             importance: "medium",
+            targetState: null,
           },
         ),
       ),
