@@ -336,7 +336,10 @@ function isolationCheckHandedOver(namespace: string, fullname = "ap-werft") {
       { name: "CONTROL", value: "192.0.2.1:9" },
       { name: "IMDS", value: "169.254.169.254:80" },
       { name: "RESOLV_CONF", value: "/etc/resolv.conf" },
-      { name: "NODE_IP", valueFrom: { fieldRef: { fieldPath: "status.hostIP" } } },
+      {
+        name: "NODE_IP",
+        valueFrom: { fieldRef: { fieldPath: "status.hostIP" } },
+      },
       { name: "NODE_PORTS", value: "10250 22" },
     ];
     // R1, R2
