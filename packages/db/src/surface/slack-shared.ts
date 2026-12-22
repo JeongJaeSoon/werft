@@ -7,7 +7,7 @@ export const ms = (value: number) =>
 
 export const released = { claimToken: null, leaseExpiresAt: null } as const;
 
-// The sent cards a redraw may still be owed (slack_outbox_settle_idx).
+// The sent cards a redraw may still be owed, not one emptied (settle_idx).
 export const SENT_CARD = sql`
   o.kind IN ('input_notice', 'task_proposal', 'channel_introduction') AND o.status = 'sent' AND o.slack_ts IS NOT NULL
-  AND o.settle_state IS DISTINCT FROM 'abandoned'`;
+  AND o.settle_state IS DISTINCT FROM 'abandoned' AND o.body ->> 'text' <> ''`;
