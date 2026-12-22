@@ -522,6 +522,7 @@ export function createEgressDestinationService(
         port,
         network,
         ...rules,
+        ...(body.preset === undefined ? {} : { preset: body.preset }),
       });
       if (added.outcome === "actor_inactive") throw ACTOR_INACTIVE();
       if (added.outcome === "packages_redirect_host") {
