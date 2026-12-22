@@ -120,7 +120,7 @@ Connections blocked because their address is not listed, or because the request 
 
 When a turn asked for in Slack ends after a connection outside the allowed addresses was refused, one line under that turn's answer names the refused `host:port`. Paths and queries are not included. A method or path refused at an address that is already open is not listed there, and neither is a `host:port` refused because it carries a credential.
 
-Where someone outside the company may read it, the line names no address and says only "Some addresses were blocked. Ask a workspace admin." That covers a channel shared with another organization, a turn asked for by a guest or a person of another organization, a channel already known to hold a guest, and a channel whose kind or sharing is unknown. Werft does not ask Slack again to find guests, so an internal channel where no guest is known yet does show the addresses.
+Where someone outside the company may read it, the line names no address and says only "Some addresses were blocked. Ask a workspace admin." That covers a channel shared with another organization, a turn asked for by a guest or a person of another organization, a channel already known to hold a guest, and a channel whose kind or sharing is unknown. Werft does not ask Slack again to find guests, so an internal channel where no guest is known yet does show the addresses. Sharing is read from what Slack last reported, so a channel whose share event (`channel_shared`) was missed still counts as internal.
 
 Each row's `reasons`, `methods`, and `hints` carry each value from the refusals grouped into it once, and the console shows the reasons and refused methods under the row. The API and records from before these fields existed have none of the three.
 
