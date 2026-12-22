@@ -1650,9 +1650,13 @@ describe("설정 › 실행 설정의 안 쓰는 세션 정리", () => {
     });
     const area = await cleanupSection();
     expect(days(area).disabled).toBe(true);
-    expect(
-      within(area).getByText("프라이머리 오너만 바꿀 수 있습니다"),
-    ).toBeDefined();
+    // Read with the field, not only shown beside it.
+    const [first] = (days(area).getAttribute("aria-describedby") ?? "").split(
+      " ",
+    );
+    expect(document.getElementById(first ?? "")?.textContent).toBe(
+      "프라이머리 오너만 바꿀 수 있습니다",
+    );
     expect(within(area).queryByRole("button")).toBeNull();
     // The other limits stay an admin's.
     expect(field(await section()).disabled).toBe(false);
@@ -1687,6 +1691,8 @@ describe("설정 › 실행 설정의 안 쓰는 세션 정리", () => {
     newer(routes(() => withCleanup(0)));
     const area = await cleanupSection();
     expect(days(area).value).toBe("0");
+    // Nothing to reset while it holds the default.
+    expect(within(area).queryByRole("button")).toBeNull();
     expect(area.textContent).toContain(
       "저장한 값이 없어 기본값(정리하지 않음(0))을 씁니다.",
     );

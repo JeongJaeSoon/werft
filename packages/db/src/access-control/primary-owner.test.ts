@@ -3,7 +3,7 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { readdir } from "node:fs/promises";
 import { join } from "node:path";
 import { PGlite } from "@electric-sql/pglite";
-import type { IdentityReader } from "@werft-ai/platform";
+import { callerFor, type IdentityReader } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
@@ -14,6 +14,7 @@ import * as schema from "../schema.ts";
 import { receipts, setupLinks, workspaces } from "../schema.ts";
 import { allowFor } from "../testing/member-manage-allow.ts";
 import { acting, idOf, person } from "../testing/people.ts";
+import { createPostgresAuditRetention } from "./authz-decisions.ts";
 import {
   bootstrapAdmin,
   consumePasswordReset,
@@ -22,6 +23,7 @@ import {
 import { createDatabaseIdentityReader } from "./identity-reader.ts";
 import { createPostgresInviteStore } from "./invites.ts";
 import { createPostgresTeamStore } from "./member-teams.ts";
+import { resetVerdictOn } from "./password-reset-verdict.ts";
 import { isPrimaryOwner } from "./people-locks.ts";
 import {
   primaryOwnerNamedAt,
@@ -520,6 +522,67 @@ describe("transfer", () => {
     expect(await isPrimaryOwner(db, owner, workspaceId)).toBe(true);
     expect(
       await primaryOwnerNamedAt(db, workspaceId, owner, since()),
+    ).toBeNull();
+  });
+});
+
+describe("audit retention", () => {
+  test("only the primary owner of the admins changes it", async () => {
+    const client = await migratedPGlite();
+    const db = drizzle(client, { schema }) as unknown as Database;
+    const workspaceId = await newWorkspace(client);
+    const owner = await newPerson(client, workspaceId);
+    const admin = await newPerson(client, workspaceId);
+    await name(client, workspaceId, owner);
+    const set = (userId: string) =>
+      createPostgresAuditRetention(db).setAuditRetentionDays({
+        workspaceId,
+        adminUserId: userId,
+        principal: callerFor(
+          {
+            kind: "user",
+            id: userId,
+            workspace_id: workspaceId,
+            role: "admin",
+            scopes: [],
+          },
+          { kind: "web" },
+          "req_retention",
+        ),
+        days: 45,
+      });
+    expect(await set(admin)).toBe(false);
+    expect(await set(owner)).toBe(true);
+    await client.close();
+  });
+});
+
+describe("reset link verdict", () => {
+  test("the issuer's role is read in the link's workspace, the target's management in any other", () => {
+    const workspaceId = "here";
+    const row = (userId: string, role: string, at = workspaceId) => ({
+      userId,
+      role,
+      workspaceId: at,
+    });
+    const verdict = (roles: ReturnType<typeof row>[]) =>
+      resetVerdictOn(roles, "issuer", { userId: "target", workspaceId }, false);
+    expect(
+      verdict([row("issuer", "admin"), row("target", "admin")]),
+    ).toBeNull();
+    // Another person's role, or the issuer's elsewhere, lends nothing.
+    expect(
+      verdict([
+        row("target", "admin"),
+        row("issuer", "admin", "there"),
+        row("other", "admin"),
+      ]),
+    ).toBe("issuer");
+    expect(
+      verdict([row("issuer", "admin"), row("target", "admin", "there")]),
+    ).toBe("target");
+    expect(
+      verdict([row("issuer", "admin"), row("other", "admin", "there")]),
     ).toBeNull();
   });
 });

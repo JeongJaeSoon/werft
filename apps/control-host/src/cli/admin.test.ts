@@ -444,13 +444,14 @@ describe("set-primary-owner", () => {
       workspaceId: "ws",
       previousUserId: "previous",
     };
-    for (const outcome of ["set", "unchanged"] as const) {
-      await setPrimaryOwner(
+    const set = (outcome: "set" | "unchanged") =>
+      setPrimaryOwner(
         { email: "a@example.com" },
         { set: async () => ({ outcome, ...named }), audit },
       );
-    }
-    expect(sink.records).toHaveLength(1);
+    await set("unchanged");
+    expect(sink.records).toEqual([]);
+    await set("set");
     expect(sink.records[0]).toMatchObject({
       event: "primary_owner_set",
       fields: {
@@ -459,6 +460,27 @@ describe("set-primary-owner", () => {
         previous_user_id: "previous",
       },
     });
+  });
+});
+
+describe("runAdmin set-primary-owner", () => {
+  const argv = ["set-primary-owner", "--email", "nobody@example.com"];
+
+  test("exits 3 when no live admin has the address, and 1 without a database", async () => {
+    const client = await migratedPGlite();
+    const withDatabase: typeof withJobDatabase = (_name, _url, _log, work) =>
+      work({ db: drizzle(client) as never, pool: undefined as never });
+    const stderr = spyOn(console, "error").mockImplementation(() => {});
+    try {
+      expect(
+        await runAdmin(argv, { DATABASE_URL: "unused" }, withDatabase),
+      ).toBe(3);
+      expect(await runAdmin(argv, {}, withDatabase)).toBe(1);
+      expect(stderr.mock.calls.at(-1)).toEqual(["DATABASE_URL is required"]);
+    } finally {
+      stderr.mockRestore();
+      await client.close();
+    }
   });
 });
 
