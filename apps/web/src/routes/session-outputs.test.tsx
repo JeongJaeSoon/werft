@@ -1750,22 +1750,27 @@ describe("the session's changed files", () => {
   });
 
   test("a changed-files list gone (404) is neither a failure nor a section", async () => {
-    let asked = 0;
-    renderAt(
+    const { services } = renderAt(
       `/sessions/${SESSION_ID}`,
-      withCheckpoints(() => {
-        asked += 1;
-        return apiError(404, "NOT_FOUND", "no such session", false);
-      }),
+      withCheckpoints(() =>
+        apiError(404, "NOT_FOUND", "no such session", false),
+      ),
     );
     const panel = await screen.findByRole("tabpanel", { name: /^결과물/ });
-    await waitFor(() => expect(asked).toBeGreaterThan(0));
-    // The other lists answered: the tab's count is unknown, not a failure.
+    // Assert once the 404 has landed, not before the list was even answered.
     await waitFor(() =>
       expect(
-        within(panel).queryByRole("button", { name: "다시 시도" }),
-      ).toBeNull(),
+        services.queryClient
+          .getQueryCache()
+          .findAll()
+          .filter((query) => query.queryKey.at(-1) === "checkpoints")
+          .map((query) => query.state.status),
+      ).toContain("error"),
     );
+    await act(async () => {});
+    expect(
+      within(panel).queryByRole("button", { name: "다시 시도" }),
+    ).toBeNull();
     expect(
       within(panel).queryByRole("region", { name: "바뀐 파일" }),
     ).toBeNull();
