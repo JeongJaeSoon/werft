@@ -295,7 +295,11 @@ describe("에이전트 지침 구역", () => {
         const saved = await (await server.routes[PATCH]?.(request))?.json();
         return json(200, {
           ...saved,
-          warnings: ["agents_md_long", "agents_md_secret_lines"],
+          warnings: [
+            "agents_md_long",
+            "agents_md_past_conversation_turn",
+            "agents_md_secret_lines",
+          ],
           agents_md_secret_lines: [2, 5],
         });
       }),
@@ -311,6 +315,11 @@ describe("에이전트 지침 구역", () => {
     expect(
       within(found).getByText(
         "40,000자를 넘는 지침입니다. 저장은 되지만 이 에이전트의 모든 실행이 그만큼 더 읽습니다.",
+      ),
+    ).toBeDefined();
+    expect(
+      within(found).getByText(
+        "대화 턴에 싣기에는 긴 지침입니다. 작업은 이 지침을 다 읽지만, 대화에서는 지침 없이 답합니다.",
       ),
     ).toBeDefined();
   });

@@ -177,6 +177,9 @@ export function AgentInstructions({
                 }),
               ]
             : []),
+          ...(warnings.includes("agents_md_past_conversation_turn")
+            ? [t("agent.instructions.pastConversation")]
+            : []),
           ...(secretLines
             ? [
                 t("agent.instructions.secret", {

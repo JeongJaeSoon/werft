@@ -5,6 +5,7 @@ import {
   AGENT_SAVE_WARNING_VALUES,
   REPOSITORY_INSTRUCTIONS_WARN_LENGTH,
 } from "../shared/agent-card.ts";
+import { CONVERSATION_TURN_FRESH_TEXT_MAX } from "../shared/conversation-bounds.ts";
 import {
   agentIdSchema,
   agentReleaseIdSchema,
@@ -337,7 +338,7 @@ export const saveAgentResponseSchema = agentDetailSchema
       .min(1)
       .optional()
       .meta({
-        description: `What the save stored but warns about; absent when nothing is. \`agents_md_long\`: the card sent has \`agents_md\` longer than ${REPOSITORY_INSTRUCTIONS_WARN_LENGTH} characters, which every run of the agent pays for. \`agents_md_secret_lines\`: some lines of the card's \`agents_md\` look like a secret, listed in \`agents_md_secret_lines\`. Absent from a server older than the field.`,
+        description: `What the save stored but warns about; absent when nothing is. \`agents_md_long\`: the card sent has \`agents_md\` longer than ${REPOSITORY_INSTRUCTIONS_WARN_LENGTH} characters, which every run of the agent pays for. \`agents_md_past_conversation_turn\`: the card's \`agents_md\` is too long for a conversation turn (about ${CONVERSATION_TURN_FRESH_TEXT_MAX} characters, or 16,000 in Korean or Japanese), so the agent answers in conversations without it. Its work sessions still read it whole. \`agents_md_secret_lines\`: some lines of the card's \`agents_md\` look like a secret, listed in \`agents_md_secret_lines\`. Absent from a server older than the field.`,
       }),
     agents_md_secret_lines: z
       .array(z.number().int().positive())
