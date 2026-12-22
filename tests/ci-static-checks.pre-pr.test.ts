@@ -92,6 +92,17 @@ describe("scripts/pre-pr.ts", () => {
     expect(output).not.toContain("no changed test file");
   });
 
+  test("tests left to CI let the other checks run and are no pass", () => {
+    const { code, commands, output } = check({
+      "bun scripts/changed.ts test": { exitCode: 3 },
+    });
+
+    expect(code).toBe(3);
+    expect(commands).toContain(MERGE_TREE);
+    expect(output).toContain("the tests were not run");
+    expect(output).not.toContain("all checks passed");
+  });
+
   // Every command of a branch that changes a migration, with its step's name.
   test.each([
     ["git fetch --quiet origin main", "fetch origin/main"],
@@ -156,7 +167,10 @@ if (import.meta.main) console.log("./new.test.ts");`,
     ".github/scripts/baseline-ratchet.ts",
     "process.exit(process.env.BASE_SHA && process.env.PATH ? 0 : 1);",
   );
-  write("scripts/changed.ts", 'console.log("changed tests ran");');
+  write(
+    "scripts/changed.ts",
+    'export const DEFERRED = 3;\nif (import.meta.main) console.log("changed tests ran");',
+  );
   copyFileSync(
     join(import.meta.dir, "../scripts/pre-pr.ts"),
     join(repo, "scripts/pre-pr.ts"),
@@ -191,12 +205,15 @@ if (import.meta.main) console.log("./new.test.ts");`,
   });
 
   test("exits with 1 when a command fails", () => {
-    write("scripts/changed.ts", "process.exit(3);");
+    write(
+      "scripts/changed.ts",
+      "export const DEFERRED = 3;\nif (import.meta.main) process.exit(2);",
+    );
 
     const { code, output } = runScript();
 
     expect(output).toContain("failed: changed tests");
-    expect(output).toContain("exit 3");
+    expect(output).toContain("exit 2");
     expect(code).toBe(1);
   });
 });
