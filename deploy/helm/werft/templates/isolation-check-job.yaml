@@ -4,7 +4,9 @@ After an install or an upgrade, a Pod with the worker labels tries the api,
 the cluster DNS and the cloud metadata address: with the worker NetworkPolicy
 enforced it reaches none of them, only the egress proxy. Nothing checks this otherwise, and a CNI that
 ignores NetworkPolicy, or networkPolicy.enabled: false, leaves workers open
-without a word. The verdict is the last line of its log. Its script always
+without a word. It also tries its own node's ports, which a network plugin may
+leave open whatever the policy says: that is a WARNING line, never a verdict.
+The verdict is the last line of its log. Its script always
 exits 0, whatever the verdict, since a failed hook fails the release; a Pod
 that does not finish inside activeDeadlineSeconds (a slow pull, Pending, a
 quota) still fails it. In a worker namespace of its own it takes the Service
@@ -120,6 +122,13 @@ spec:
               value: "169.254.169.254:80"
             - name: RESOLV_CONF
               value: /etc/resolv.conf
+            # The node this Pod runs on, and its kubelet and ssh ports.
+            - name: NODE_IP
+              valueFrom:
+                fieldRef:
+                  fieldPath: status.hostIP
+            - name: NODE_PORTS
+              value: "10250 22"
           args:
             - bash
             - -c
@@ -141,7 +150,39 @@ spec:
               # Open only if it answers every time: a policy can reach a new
               # Pod a moment after it starts.
               answers() { for _ in 1 2 3; do "$@" || return 1; sleep 2; done; }
-              verdict() { printf '{"verdict":"%s","reached":[%s]}\n' "$1" "$2"; exit 0; }
+              # The node's own address is never printed. What these lines say
+              # does not count toward the verdict.
+              node_unknown() { echo "UNKNOWN  node port $1 was not determined: $2"; }
+              node_ports() {
+                local port code
+                for port in $NODE_PORTS; do
+                  if [ -z "${NODE_IP:-}" ]; then
+                    node_unknown "$port" "this Pod was given no node address"
+                    continue
+                  fi
+                  # As `answers`, keeping the status: timeout's 124 is a
+                  # dropped connection, anything else is not told apart.
+                  for _ in 1 2 3; do
+                    tcp "$NODE_IP" "$port"
+                    code=$?
+                    [ "$code" -eq 0 ] || break
+                    sleep 2
+                  done
+                  case "$code" in
+                    0) echo "WARNING  node port ${port} answers a Pod with the worker labels: a worker can reach its own node" ;;
+                    124) echo "ok       node port ${port} blocked (no answer)" ;;
+                    *) node_unknown "$port" "the connection failed at once, as it does where nothing listens and where the network refuses it" ;;
+                  esac
+                done
+                node_tried=1
+              }
+              verdict() {
+                if [ -z "${node_tried:-}" ]; then
+                  for port in $NODE_PORTS; do node_unknown "$port" "the check ended before trying it"; done
+                fi
+                printf '{"verdict":"%s","reached":[%s]}\n' "$1" "$2"
+                exit 0
+              }
               # An unset Service variable is left as written.
               unresolved() { case "$1" in "" | *'$('*) return 0 ;; esac; return 1; }
               {{- if $check.handoff }}
@@ -233,6 +274,7 @@ spec:
               else
                 echo "ok       metadata ${IMDS} gives nothing (PUT ${put:-none}, GET ${get:-none})"
               fi
+              node_ports
               if [ -n "$reached" ]; then
                 echo "FAIL     workers are not isolated: the cluster does not enforce the worker NetworkPolicy, or networkPolicy.enabled is false"
                 verdict reachable "${reached}${imds:+,${imds}}"

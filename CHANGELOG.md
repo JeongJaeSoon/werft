@@ -12,6 +12,176 @@ Werft를 설치하거나 올리는 사람이 릴리스마다 꼭 읽어야 하�
 - 이 파일은 사람이 쓴다. 태그가 있다고 전제하고 쓰지 않는다.
 - `v0.1.1`·`v0.1.0` 절은 이 형식 이전에 쓴 것이라 다른 절(GitHub 작업, 게시 패키지 등)이 남아 있다.
 
+## v0.6.16
+
+- **깨지는 업그레이드 안내: `v0.6.14` 이하에서 바로 올리면 `v0.6.15`를 거친다.** `v0.6.15`의 migrate가 LiteLLM 단가 스냅샷을 운영자 단가로 옮겨 적고, 이 판은 스냅샷을 지운다. `v0.6.15`를 거치지 않으면 migrate가 schema를 건드리기 전에 `Upgrade to v0.6.15 first`로 멈춘다(JeongJaeSoon/werft#3864).
+- **운영자가 할 일: 은퇴한 사용자 변수 값은 올리기 전에 옮겨 적어야 한다. 이 판의 migration `0658`이 남은 값을 지우고, 되돌려도 지운 값은 돌아오지 않는다**(JeongJaeSoon/werft#3777).
+- 이 판의 대화 런타임은 기본으로 꺼져 있다(Helm `conversationRuntime.enabled: false`). 기본 켜기는 아직 병합 전이다.
+- 이 판은 워크스페이스 권한 정책(#3924), 웹 검색 워크스페이스 스위치와 도메인 목록(#3951), 저장소 설정 파일 `.werft/config.yaml` 읽기(#3951), 대화 런타임 등록(#3889, #3890), 바깥 통신 기본값 변경(#3865)을 싣는다. migration은 29개다(0637, 0650, 0654, 0656, 0658, 0660–0683).
+
+### 보안
+
+- **워크스페이스에서 역할과 권한 그룹을 만들고 팀과 구성원별로 할당할 수 있다**([JeongJaeSoon/werft#3924](https://github.com/JeongJaeSoon/werft/pull/3924)). 할당 전에는 기존 권한을 유지한다. 감사 목록 열람, 에이전트 생성, 세션 입력과 제어에 예외를 둘 수 있다. 명시적 거부가 허용보다 우선하며 입력 권한을 잃으면 해당 요청자의 실행이 중단될 수 있다. 주 소유자 보호와 비공개 세션의 공유 조건은 유지한다.
+- **허용 주소 추가와 허용 요청 승인에서 `methods`를 빼거나 null로 보내면 읽기 전용(GET, HEAD, OPTIONS)으로 연다**(JeongJaeSoon/werft#3865). 모든 메서드를 열려면 일곱 메서드를 모두 적는다. 콘솔의 **전체 메서드**는 이렇게 보낸다. 이미 저장된 메서드 없는 줄은 그대로 모든 메서드이고 migration은 없다. API로 메서드 없이 줄을 넣던 스크립트는 일곱 메서드를 적도록 고친다. 그렇지 않으면 POST 등이 막히고, 데이터베이스처럼 HTTPS가 아닌 포트는 풀어 볼 수 없어 막힌다.
+- **공개 패키지 레지스트리, GitHub Packages, object store 주소를 허용 주소에 저장할 수 있다**(JeongJaeSoon/werft#3865). 400 `credential_route_host` 대신 저장되고 응답과 콘솔에 "이미 열려 있음" 안내(`notice: "credential_route"`)가 붙는다. 그 주소로 가는 요청은 줄이 있어도 지금처럼 전용 길을 따르고, forward 포트는 그 주소를 그대로 거절한다. 올릴 때 할 일은 없고, 되돌리면 저장된 줄은 남지만 아무 일도 하지 않는다.
+- **워크스페이스 admin이 웹 검색 결과의 도메인을 허용 목록이나 차단 목록으로 좁힐 수 있다.**(JeongJaeSoon/werft#3875) egress proxy가 모델 요청의 web search 도구에 `allowed_domains`(모델이 고른 것과의 교집합, 없으면 목록 전체) 또는 `blocked_domains`(모델이 고른 것에 더함)를 넣는다. 검색어가 밖으로 나가는 것은 막지 않으며 허용 주소·공개 웹 읽기와 따로다. 최대 100개, 바꾼 전과 후가 receipt `set_web_search`에 남는다. 목록이 없으면 요청을 바꾸지 않는다.
+- **워크스페이스 admin이 웹 검색(WebSearch)을 워크스페이스 단위로 켜고 끄고, 에이전트 하나만 끌 수 있다.**(JeongJaeSoon/werft#3875) 새 워크스페이스는 꺼진 채 만들어진다. 이 판으로 올릴 때 이미 있는 워크스페이스는 migration이 켬으로 적어 동작이 그대로다. 에이전트는 권한 탭에서 끄며, 끄는 사람은 워크스페이스 admin뿐이다. 꺼진 세션에는 WebSearch 도구가 보이지 않고, 이미 돌던 세션은 egress proxy가 web search 도구가 든 모델 요청을 `403`으로 거절하며 막힌 주소에 까닭 `web_search_off`로 한 줄 남긴다(요청 본문은 남기지 않는다). 바꿀 때마다 receipt `set_web_search`·`set_agent_web_search`가 남는다.
+  - 새 경로: `POST /v1/workspaces/{id}/web-search`, `GET`·`PUT /v1/agents/{id}/web-search`. 워크스페이스 설정 응답에 `web_search`, `web_search_domains` 칸이 더해진다.
+  - migration `web_search`가 `agents.web_search_off` 열을 더하고, 이미 있는 워크스페이스 설정에 `web_search: true`를 적고, `egress_denials`의 까닭 CHECK에 `web_search_off`를 더한다.
+- **허용 주소에 맨 왼쪽 `*.` 와일드카드를 넣을 수 있다**(JeongJaeSoon/werft#3865). `*.example.com`은 그 아래의 모든 이름을 깊이와 상관없이 열고 `example.com` 자신은 열지 않는다. `*` 하나, `*.com`, 중간·오른쪽·이름 안의 `*`는 400 `host_invalid`다. 와일드카드 줄은 공개 주소 줄이며 egress proxy가 요청마다 이름을 풀어 사설 답을 거절한다. 접속 기록의 새 칸 `allowed_by`에 그 줄이 남는다. migration 0674가 `egress_bundle_entries` CHECK를 고치고 `egress_accesses.allowed_by`를 더하므로 api를 먼저 올린다. 옛 판으로 되돌리면 와일드카드 줄은 남지만 아무 이름도 열지 않는다(옛 판은 정확한 이름만 찾는다).
+- **Kubernetes의 격리 확인 Job이 클라우드 메타데이터 주소 `169.254.169.254`도 시험한다.**(JeongJaeSoon/werft#3853) AWS IMDS의 `PUT /latest/api/token`에 응답이 오거나 `GET /latest/meta-data/`가 2xx이고 api와 DNS에는 닿지 않으면, 판정은 새 값 `imds_open`이고 로그가 노드 IMDS 설정이 빠졌다고 적는다. 판정은 설치·업그레이드를 막지 않는다. 통과가 노드 설정을 증명하지는 않으며, 판정 기준은 AWS IMDS의 것이라 다른 클라우드에서의 통과는 그 메타데이터에 대해 아무것도 말해 주지 않는다.
+- **구성원을 끄면 그 사람이 요청한 turn이 멈춘다.** 줄 서 있던 것은 취소되고 돌던 것은 중단된다. 다른 사람이 요청한 turn은 그대로 돈다.
+- **얼린 세션은 승인 답과 재개도 거절한다.** (`409 TAKEOVER_REQUIRED`)
+- **감사 열람(`POST /v1/sessions/{id}/audit-read`)은 workspace의 Primary Owner만 할 수 있다**(JeongJaeSoon/werft#3863). 다른 admin은 `403`이고 판정 기록에 남는다. Primary Owner는 비활성화, 정지, member로 내리기가 거절된다.
+  - 올리는 동안 옛 api가 남아 있으면 그 api에서는 다른 admin도 감사 열람을 할 수 있고, Primary Owner를 비활성화하는 요청은 DB가 거절한다.
+- **"보안 수준"의 이름이 "실행 격리 수준"이 되었다.** 단계는 가벼움 · 컨테이너, 표준 · gVisor, 전용 VM · Kata다. 세션의 알림 줄, 에이전트 관리자의 Slack DM, 문서가 새 이름을 쓴다. 동작, API 값(`reduced`·`standard`·`highest`), 저장 값은 그대로다.
+- **routine, 지켜보는 일, 채널 첫 소개를 열지 정할 때 담당 팀 예산 대신 에이전트 예산을 봅니다**(JeongJaeSoon/werft#3825). 에이전트 예산이 없으면 팀 예산이 있어도 열지 않습니다.
+- **팀의 월 예산 한도 화면은 더는 그 한도가 에이전트의 일을 멈춘다고 말하지 않습니다**(JeongJaeSoon/werft#3825). "80%에 이르러 멈췄습니다" 표시를 없앴고, 스스로 하는 일은 각 에이전트의 월 예산을 본다고 적습니다.
+- **Werft 작업자에서는 Claude Code mod를 쓸 수 없다**. 작업자 이미지에 관리 정책 파일(`/etc/claude-code/managed-settings.json`)이 들어 있어 조직이 관리하는 mod만 허용하고, Werft는 그런 mod를 두지 않는다. 그전에는 세션이 셸로 써 둔 mod가 그 세션을 다시 열 때 켜져 도구 판정과 사람 승인을 건너뛸 수 있었다. 작업자 이미지에서 파생한 이미지를 쓰면 `/etc/claude-code`를 바꾸거나 지우지 않는다. (JeongJaeSoon/werft#3827)
+- **에이전트 설정을 바꾼 receipt를 개인 API 키로 읽으면 `403 FORBIDDEN`(`reason_code: role`)입니다**(JeongJaeSoon/werft#3819). 만든 사람이 그 에이전트 설정을 볼 수 있어도 같습니다. 웹 콘솔에 로그인해 읽습니다. 다른 receipt는 그대로 키로 읽습니다.
+- 사람이 시작한 세션에서 다른 사람이 한 말과 그 뒤 에이전트가 이어 가는 턴의 GitHub 쓰기는, 세션을 시작한 사람이 아니라 그 사람의 이름으로 `call_mcp`·`request_push` receipt, push 요청 `requested_by`, 감사 기록에 남는다. 권한 판정과 GitHub 연결 요구는 바뀌지 않는다. 이 이름은 이미 기록된 행에는 소급하지 않는다.
+- **남아 있던 사용자 변수 값을 지운다**(JeongJaeSoon/werft#3777). 등록한 변수와 grant의 행은 migration이 지우고, 닫히지 않은 세션에 복사된 값은 reconciler가 30일을 기다리지 않고 지운다. 영수증과 감사 기록은 남는다. DB 백업 안의 사본은 이 판으로 지워지지 않는다.
+- **API 키로 `GET /v1/sessions/{id}/share`(세션 공유 범위), `GET /v1/connections`(모델 연결 목록), `GET /v1/agents`(에이전트 키의 자기 에이전트 찾기)를 부르면 `403 FORBIDDEN`(`reason_code: web_session_required`)입니다**(JeongJaeSoon/werft#3783). 웹 로그인 화면은 그대로입니다. 에이전트 키는 `GET /v1/usable-agents`로 자기 에이전트를 찾습니다.
+  - 에이전트 키로 `GET /v1/sessions`를 부르면 거절 이유가 `agent_ceiling`에서 `web_session_required`로 바뀝니다. 개인 키와 운영자 키는 그대로 부를 수 있습니다.
+- **SDK에서 `sessions.share`와 `connections.list`가 빠졌습니다. 공개 SDK의 깨지는 변경입니다**(JeongJaeSoon/werft#3783). 이 메서드를 부르던 코드는 지웁니다.
+- **비공개 채널이 공개로 바뀌면 그 채널에 Werft가 한 줄 알린다**. 그 채널의 세션 몇 개를 더 넓게 볼 수 있게 됐는지 적는다. 누가 볼 수 있는지의 판정은 바뀌지 않는다.
+- slack role이 세션이 있는 Slack 채널이 공개인지 비공개인지 정해진 시각마다 다시 확인해 세션을 채널에 맞춥니다. 놓친 전환도 여기서 맞춰집니다. 설치 설정 두 개가 늘었습니다: `slack_channel_kind_check_utc_minute`(기본 `240`, 04:00 UTC), `slack_channel_kind_check_interval_hours`(기본 `24`).
+- 채널 종류 확인은 채널마다 마지막으로 확인한 시각을 새 표 `slack_channel_kind_checks`에 남깁니다. 채널이 한 차례에 닿는 수보다 많아도 가장 오래 확인하지 않은 채널부터 돌아 모두에 닿습니다. 마이그레이션 `0662`가 표를 만듭니다.
+- **놓친 Slack 채널 공개·비공개 전환은 이제 새 메시지 때 세션까지 맞춘다.**(JeongJaeSoon/werft#3788) 비공개가 된 채널은 세션이 바로 채널을 따르고 연결이 승인을 기다리며, 공개가 된 채널에 온 메시지는 거절되지 않고 처리되고 세션이 워크스페이스로 넓어진다("나만 보기" 세션은 그대로).
+- **에이전트 지침(`agents_md`)에 비밀처럼 보이는 줄이 있으면 저장은 하되, 저장 응답이 그 줄 번호만 알리고 콘솔이 "비밀은 연결 설정에 넣으세요"라고 경고한다**(JeongJaeSoon/werft#3849). `POST /v1/agents`와 `PATCH /v1/agents/{id}`의 응답 `warnings`에 `agents_md_secret_lines`가 들고, 같은 이름의 새 선택 칸에 줄 번호(1부터, 처음 20개까지)가 실린다. 경고에는 줄 번호만 싣고 줄 내용은 싣지 않는다(응답의 `versions[].card.agents_md`에는 저장한 지침이 그대로 있다). 판정은 로그와 세션 이벤트의 가림 규칙과 같다. 새 web이 옛 api와 섞이면 이 경고만 보이지 않는다.
+  - 에이전트 상세 설정 탭에 에이전트 지침 구역이 생겼다(주소 `?tab=instructions`). 글의 바이트 수와 저장할 수 있는 바이트 수를 보이고(워크스페이스 member는 요청 본문 64 KiB에 맞춘다), release 비교의 바뀐 것 창에 지침의 앞뒤 줄 차이가 나온다.
+- **release를 만들 때 읽은 지침 파일(`AGENTS.md`·`CLAUDE.md`)에 비밀처럼 보이는 줄이 있으면, 변경 이력에 파일 이름과 줄 번호만 경고로 보인다. 경고에는 줄 번호만 남고, release와 세션은 막지 않는다. 다만 대화 판단용으로 저장하는 앞 4 KB에는 파일 원문이 그대로 들어가므로, 비밀은 파일에서 빼고 연결 설정에 넣는다.** 판정은 로그와 세션 이벤트가 쓰는 가림 규칙을 그대로 쓴다. 릴리스 응답의 `instructions_snapshot`(`kind: "text"`)에 선택 칸 `secret_lines`(줄 번호, 처음 20개까지)가 더해진다. 옛 release에는 없고 경고도 없다. 새 web이 옛 api와 섞이면 경고만 보이지 않는다.
+- **설치가 worker의 가장 낮은 실행 격리 수준을 정한다.**(JeongJaeSoon/werft#3884) Helm `worker.lowestIsolation`, Docker Compose `EXECUTION_WORKER_LOWEST_ISOLATION`이고 기본 `reduced`라 올리기만 해서는 바뀌는 것이 없다. 이보다 낮은 에이전트의 세션은 이 수준으로 뜨고, 이 수준의 runtime이 설치에 없어 더 약한 runtime으로만 뜰 수 있는 세션은 worker를 띄우지 않고 줄에서 기다린다. 이보다 낮은 수준으로 바꾸는 요청은 `400` `isolation_level_below_lowest`로 거절한다. 대화 런타임 Pod는 바닥이 `highest`여도 표준 runtime으로 돈다.
+- **대화 런타임 Pod가 이제 `worker.runtimeClassName`의 표준 runtime(gVisor)으로 뜬다.** 이전에는 노드의 기본 runtime으로 떴다. `worker.vm.runtimeClassName`(최고 수준)은 이 Pod에 싣지 않고, 값을 비운 설치는 지금과 같다. Compose는 바뀌지 않는다(JeongJaeSoon/werft#3791).
+- **worker가 어떻게 떴는지 지워지지 않는 기록이 남는다**(JeongJaeSoon/werft#3862). 실행 격리 수준, 이미지 digest, 작업 폴더가 온 곳, 실린 스킬과 MCP 서버 이름을 워크스페이스 관리자와 그 에이전트의 관리자가 세션 화면의 상세 탭이나 `GET /v1/sessions/{id}/launch-records`에서 읽는다. 감사 기록 내보내기에는 RuntimeClass 이름까지 담긴 `launch_plans` 줄이 더해진다.
+- **에이전트의 실행 격리 수준이 이제 worker가 도는 runtime을 실제로 정한다**(JeongJaeSoon/werft#3742). scheduler가 줄에 선 세션마다 worker를 띄우기 전에 수준을 정해 `launch_plans`에 적고, 그 계획의 runtime으로 띄운다. 지금까지는 모든 worker가 표준으로 떴다. 수준은 K3부터 고를 수 있었으므로, 이 판부터 그 값이 닿는다.
+  - "낮춤" 에이전트의 새 worker는 노드의 기본 runtime으로 뜬다(보통 컨테이너). 지금까지의 표준보다 약하다.
+  - "표준"인데 설치에 표준 runtime 값(`worker.runtimeClassName`)이 없으면 노드의 기본 runtime으로 뜬다. Docker Compose 설치도 같다. 표준 runtime이 따로 없으니 기본 runtime으로 계획하고 계획 줄에 `standard_unavailable`을 적는다. worker가 도는 곳은 전과 같다(데몬의 기본 runtime).
+  - "최고" 에이전트의 세션은 설치에 최고 runtime 값(`worker.vm.runtimeClassName`)이 없을 때, 표준 runtime 값(`worker.runtimeClassName`)에 gVisor가 있으면 표준 runtime으로 뜬다. 에이전트의 수준은 "최고"로 남고, 계획 줄에 `highest_unavailable`이 적히며, 세션 화면에 한 줄이 남고, 그 에이전트의 관리자에게 Slack DM이 간다(에이전트 앱이 설치된 Slack 팀에 계정을 이은 관리자만. 앱이나 연결이 없으면 DM은 없다). 두 값이 모두 없으면 worker를 띄우지 않고 줄에 남는다. 이 세션은 기다리는 세션으로 세지 않으므로 뒤에 선 세션을 막지 않고, turn 끝의 slot 반환도 이 세션 때문에 일어나지 않는다. 값이 채워지면 다음 pass에 뜬다.
+  - 이미 떠 있는 worker는 끝날 때까지 그대로다. 수준을 바꾸면 그 세션의 다음 worker부터 닿는다.
+- **워크스페이스 관리자가 콘솔 로그인 세션으로 API 연결(주소, 붙이는 자리, 가짜 값 꼴)을 등록하고, 워크스페이스 단위와 에이전트 단위 키를 저장하고, 에이전트마다 켜고 끌 수 있다.**(JeongJaeSoon/werft#3887) 새 권한 동작 `api_connection.manage`는 워크스페이스 관리자만 허용한다. 에이전트 관리자, 멤버, API 키는 거절한다. 이 연결로 요청이 나가며 가짜 값이 진짜 값으로 바뀌는 동작은 아직 없다. 올릴 때 운영자가 할 일은 없다.
+  - 새 `POST /v1/workspace/api-connections`, `PUT /v1/workspace/api-connections/{id}/key`, `PUT /v1/workspace/api-connections/{id}/agents/{agent_id}`가 생긴다. 개인 단위 키는 받지 않는다.
+  - 키를 저장하는 응답과 영수증에는 값 없이 끝 네 글자만 남는다. 연결 등록, 키 저장, 켬·끔은 같은 트랜잭션에서 영수증을 쓴다.
+  - 비밀 저장소가 꺼져 있으면 키 저장은 거절한다. migration, 새 env, chart 값은 없다.
+- **콘솔에서 에이전트 제안의 [시작]을 누를 수 있는 사람이 에이전트 관리자에서 그 에이전트의 관리 팀 멤버까지 넓어진다.**(JeongJaeSoon/werft#3786) 대신 그 제안의 대화를 볼 수 없는 사람은 관리자라도 콘솔에서 시작하지 못한다. 시작한 세션이 그 스레드를 문맥으로 이어받기 때문이다. 운영자가 할 일은 없고, 관리 팀 멤버가 콘솔에서 시작하지 않아야 하는 에이전트는 관리 팀 구성을 먼저 확인한다.
+  - 새 `GET /v1/task-proposals`는 열린(만료 전) 제안 가운데 부른 사람이 워크스페이스 관리자, 그 에이전트의 관리자, 관리 팀 멤버인 것만 낸다. 팀 밖 사람에게는 줄도 수도 없다. 로그인한 사람만 부르고, API 키는 거절한다.
+  - 그 대화를 볼 수 없는 사람(비공개 채널의 지금 멤버가 아닌 사람, 남의 DM)에게는 제안의 에이전트 이름과 때만 보이고, 제목·할 일·제안 글·까닭·읽은 저장소 위치·스레드는 null이며 `withheld`가 참이다.
+  - `POST /v1/agents/{id}/task-proposals/{proposal_id}/start`는 팀 밖 사람에게 404, 그 대화를 볼 수 없는 사람에게 403(`details.reason_code: conversation_withheld`)을 낸다. 실제로 일을 시킬 수 있는지는 전처럼 Slack 눌림의 판정(연결 계정, `task.spawn`, 비공개 채널 멤버)이 정한다.
+  - migration, 새 env, chart 값은 없다. 옛 api에는 이 목록 경로가 없어 404를 낸다. 올리는 순서는 따로 없다.
+- **api가 대화 runtime의 등록을 받고, runtime마다 따로 준 토큰만 그 runtime의 턴을 다룬다.** runtime도 이 판에서 시작할 때 등록해 자기 토큰을 받는다(JeongJaeSoon/werft#3890). 등록을 쓰지 않는 옛 runtime은 `CONVERSATION_RUNTIME_TOKEN`으로 계속 돈다.
+  - Kubernetes에서는 `/internal/conversation-runtime/enroll`이 runtime Pod의 서비스 계정 토큰(쓰임 `werft-conversation-runtime`)만 받는다. api는 자기 서비스 계정 토큰으로 클러스터의 서명 키(`/openid/v1/jwks`)를 읽어 서명, 낸 곳, 쓰임, 만료, 네임스페이스와 계정 이름(`<release>-conversation-runtime`), Pod 이름과 uid를 확인한다. 새 Role은 없다. 지원하는 Kubernetes는 1.21부터다.
+  - Compose에서는 api가 `/run/werft-conversation-runtime` 폴더가 있을 때만 그 안에 등록 소켓을 연다. 소켓은 등록 하나만 받는다. 이 볼륨은 api와 대화 runtime에만 붙인다.
+  - 등록 거절은 까닭과 상관없이 401 `UNAUTHORIZED`에 `details.reason_code` `conversation_runtime_enrollment_refused`로 답한다. 까닭은 api 로그의 `conversation_runtime.enrollment_refused` 줄에만 남는다.
+  - 같은 자리(Pod 이름, 컨테이너 hostname)가 다시 등록하면 앞 토큰을 거두고 그 토큰이 쥔 턴을 곧바로 끝낸다. 등록한 토큰이 다른 `runtime_id`로 쓰이면 api가 그 토큰을 거둔다(`conversation_runtime.revoked_misuse`). 그 runtime은 다시 떠서 스스로 다시 등록한다.
+  - 설치 관리자는 `GET /v1/conversation-runtime-tokens`로 토큰을 보고, `POST /v1/conversation-runtime-tokens/{token_id}/revoke`로 거두고, `DELETE /v1/conversation-runtime-tokens/{token_id}`로 거둔 토큰을 지운다. 거둔 Pod과 hostname은 다시 등록되지 않는다. api 컨테이너 안에서는 `bun run apps/control-host/src/cli/conversation-runtime-tokens.ts list`와 `revoke --id <token_id>`를 쓴다. 토큰의 원문과 해시는 어디에도 보이지 않는다.
+- **대화 runtime이 시작할 때 api에 등록해 자기 bearer를 받고, 그 값을 메모리에만 둔다.** Kubernetes에서는 chart가 runtime Pod에 쓰임 `werft-conversation-runtime`의 서비스 계정 토큰을 붙이고, Compose에서는 api와 runtime만 붙는 메모리 볼륨의 등록 소켓을 쓴다. api가 판단해 거절하면 runtime은 30초 뒤 내려가고 다시 뜬 프로세스가 새 `runtime_id`로 다시 등록한다. 정상 종료는 진행 중 턴을 모두 보고한 뒤 bearer를 돌려준다.
+- 내장 `werft` MCP 서버에 둘러보기 회차만 쓰는 `propose_task` 도구를 더했다. 이 서버에서 쓰는 도구는 이것 하나다. 둘러보기 routine의 회차 턴에만 보이며(`readOnlyHint: false`), 그 회차의 에이전트와 워크스페이스에 한 번 부를 때 대상 하나에 작업 제안 행 하나를 쓴다. 다른 세션이 이름으로 직접 불러도 서버가 회차인지 다시 판정해 거절한다. 나머지 도구는 그대로 읽기만 한다.
+- **둘러보기 routine(`kind: "look_around"`)이 정해진 시각마다 채널 공지 없이 읽기만 하는 세션을 연다**(JeongJaeSoon/werft#3886). 회차가 막는 것은 MCP 쓰기 도구와 push 요청이고, git 토큰은 저장소 내용 읽기(contents read)뿐이다. 허용된 바깥 호스트로 가는 요청은 이번 판에서 아직 읽기 메서드로 좁히지 않고, 뒤의 판에서 좁힌다. 사람이 시킨 세션과 같은 세션 서비스로 열고, 볼 곳의 표식을 읽어 지난 회차가 본 뒤 바뀐 것이 없으면 열지 않는다(`unchanged`). 에이전트가 더는 읽을 수 없는 곳이 있으면 `source_unreadable`로 건너뛰고, 회차 세션이 사람의 답을 기다리면 `awaited_input`으로 닫는다(둘 다 연속 실패에 셈). 다른 조직과 공유된 채널에서는 회차를 열지 않는다. 둘러보기 routine도 이제 목록의 켜진 routine 수와 하루 안 회차 수에 센다.
+- **둘러보기 세션에 사람, Slack 봇, API key의 턴이 들어오면 그때부터 그 사람의 권한을 따르는 일반 세션이 된다**(JeongJaeSoon/werft#3886). 세션 활동에 한 줄이 남고 영수증 `interject_look_around`가 적힌다. 세션 응답에 `reads_only`가 생겼다(앞선 서버는 이 칸을 보내지 않는다). 화면 머리의 "읽기만" 표시는 뒤의 판에서 더한다.
+- **둘러보기 routine(`kind: "look_around"`)의 회차는 읽기만 한다.** 회차의 턴, 그 뒤 에이전트가 스스로 이어 가는 턴, 그 턴들이 끝난 뒤 엔진이 턴 사이에 부르는 도구에서 워크스페이스 MCP는 서버가 `readOnlyHint: true`로 알린 도구만 부를 수 있고, 관리자가 허용한 쓰기 도구도 거절한다(`call_mcp` 거절 영수증의 `blocked_by: "look_around"`). 내장 `github` 서버는 push 요청과 PR 열기·고치기·댓글·닫기·머지, workflow 실행·재실행, 리뷰를 `forbidden`(`details.reason_code: "look_around_reads_only"`)으로 거절하고 읽는 도구는 그대로 둔다. 같은 세션이라도 사람이 보낸 턴은 그 사람의 권한을 따른다. 쓰는 도구를 `readOnlyHint`로 읽기라고 잘못 알리는 서버는 막지 못하므로 그런 서버는 등록에서 뺀다.
+- **routine의 일로 부른 워크스페이스 MCP 호출은 그 routine의 것으로 기록한다.** `call_mcp` 영수증(허용, 거절, 서버의 401·403)의 행위자가 세션을 연 사람이 아니라 routine의 설치 계정이 되고, `routine_id`, `routine_run_id`가 함께 남는다. 사람이 연 스레드 안의 routine 턴도 같다. routine의 일이 아닌 턴에서 세션을 시작하지 않은 사람이 말하면, GitHub 호출처럼 그 사람이 행위자로 남는다. 판정 결과와 서버를 부르는 계정(연결된 공통 자격)은 바뀌지 않고, 이미 적힌 기록은 고치지 않는다.
+- **도구 판정 기록의 요청자 칸(`requester_kind`, `requester_id`)이 채워진다.** 도는 턴의 요청자를 그대로 적는다. 앞 판이 적은 행은 빈 채로 남는다.
+- 비공개 채널의 정해진 시간 실행은 만든 사람이 그 채널이나 워크스페이스에서 나가도 계속 돕니다. 비공개 채널에 routine을 만들거나 만든 사람이 다시 켤 때는 지금 그 채널에 있어야 하고, 만든 사람이 다시 켜려면 그 채널에서 작업을 시작할 수 있어야 합니다. 에이전트 관리자의 다시 켜기는 그대로입니다. 앞 규칙으로 이미 멈춘 routine은 저절로 켜지지 않습니다.
+- 비공개 채널의 routine 가운데 회차가 끝까지 돈 적이 없는 것은 배포 뒤 첫 회차 때 만든 사람이 그 채널에 있는지 확인합니다. 없거나 확인할 수 없으면 회차를 열지 않고 routine을 멈추며, 채널에 알림 한 줄을 올립니다.
+- **Slack 앱을 삭제하면 그 설치를 통해 Slack에서 온 내용을 14영업일 안에 지운다.**(JeongJaeSoon/werft#3874) Slack에서 앱을 제거하거나 콘솔에서 Slack 앱을 삭제하면, 7영업일 뒤부터 판단 버퍼·판단 기록·관여 기록·채널 요약·답하지 못한 입력 사본과 그 설치에서 시작한 세션의 기록을 지운다. 그 전에 다시 설치하면 취소한다. 세션 ID·비용·감사 기록·PR 목록과 무엇을 언제 지웠는지의 기록은 남는다.
+- **앱을 지운 설치로 보낸 글의 본문도 지운다.**(JeongJaeSoon/werft#3874) 게시 위치(채널, ts)만 남는다. 앱을 지우지 않은 설치의 글은 그대로다.
+- **WebFetch 사전 도메인 확인의 기본값이 꺼짐이 된다**(JeongJaeSoon/werft#3865). 값을 한 번도 저장하지 않은 워크스페이스의 새 세션은 api.anthropic.com에 호스트 이름을 묻지 않고, 허용 주소로 바로 간다. 관리자가 켜 둔(true로 저장한) 워크스페이스는 그대로 묻는다. 되돌리려면 **설정 > 워크스페이스**의 "WebFetch 전에 Anthropic에 도메인 확인하기"를 켜거나 `POST /v1/workspaces/{id}/web-fetch-preflight`에 `{"web_fetch_preflight": true}`를 보낸다.
+
+### 운영자가 할 일
+
+- **세션에 붙은 저장소의 `.werft/config.yaml`을 읽기 시작한다**(JeongJaeSoon/werft#3951). 올릴 때 설정할 것은 없고, 이 파일이 없는 저장소의 세션은 그대로다. 이 이름의 파일이 이미 있는 저장소는 내용을 확인한다.
+  - 이 판에서 되는 것: api가 등록된 브랜치의 최신 커밋에서 파일을 읽는다. 새 worker를 띄울 때 scheduler가 그 읽기를 최대 5초 기다리고, 넘으면 마지막으로 제대로 읽은 설정으로 띄운다. api가 멈춰 있어도 세션을 막지 않는다. 파일이 틀렸거나, 파일이 적은 도구나 docker를 설치가 주지 않으면 세션 기록에 까닭이 한 줄 남는다. 세션 중에 저장소를 붙이면 그 저장소의 명령과 값을 붙이기 답으로 에이전트에게 알린다. 에이전트 설정에 Docker 구역이 생겼고 관리자가 막을 수 있다.
+  - 아직 안 되는 것: 파일의 `env`와 준비·시작 명령을 새 세션의 첫 턴에 전달하지 않는다. 같은 명령이 거듭 실패할 때 멈추는 일, docker 알림의 [막기] 버튼, 도구 이미지 고르기, 세션 안 docker도 아직 없다.
+  - migration `0680`, `0682`, `0683`이 읽은 설정, 명령 기록, docker 알림의 표를 더하고, `0681`은 띄울 때 쓴 입력을 `launch_plans`의 칸으로 더한다.
+- **릴리스에 담아 오던 LiteLLM 단가 스냅샷을 지운다.** 가격표(Claude·OpenAI 가격표, 길이 구간 가격표, 경로 가격표)와 운영자 단가에 없는 모델은 공개 주소 연결에서 호출 전에 거절되고, 사설망 연결에서는 0원(`priced_by=unmetered`)이 된다. 판촉가가 끝난 길이 구간 경로도 운영자 단가가 없으면 같다. migration은 없다.
+  - `v0.6.15`를 거쳐 올린다. 그 판의 migrate가 스냅샷 단가를 운영자 단가로 옮겨 적는다. 거치지 않고 올리면 migrate가 schema를 건드리기 전에 `Upgrade to v0.6.15 first: …`로 멈춘다. 모델 연결이 성과 판정 연결뿐이거나 없는 설치는 멈추지 않는다.
+  - 가격표는 모델 이름을 온 그대로 찾는다. 첫 `/` 앞을 떼고 다시 찾던 동작을 없애고, `anthropic/<Claude 가격표 모델>`과 `openai/<OpenAI 가격표 모델>`만 그 가격표의 모델로 센다. `azure/gpt-5.5`처럼 다른 경로가 붙은 이름은 길이 구간 가격표나 경로 가격표에 그 경로 이름의 행이 있을 때만 단가가 있다. 운영자 단가와 성과 판정 모델도 이름 그대로 찾는다.
+  - 공식 가격 페이지에서 단가를 확인하지 못한 경로 이름(`snowflake/`, `github_copilot/` 등)은 모델 연결 문서의 표에 있다. 그 모델과, `v0.6.15` 콘솔에서 "옮기지 않음(길이 구간)"이 보이던 모델 가운데 이 릴리스의 가격표에 없는 모델은 올리기 전에 콘솔 **모델별 비용**에서 단가를 넣는다.
+  - 사설망 연결에서 운영자 단가가 있는 모델을 0원으로 바꾸는 쓰기도 `warning: "paid_model_zeroed"`를 돌려준다.
+  - `model_billing[]`은 `not_carried`를 더 보내지 않고 `basis`는 `litellm`을 더 돌려주지 않는다. 계약의 `not_carried` 값은 한 릴리스 동안 남는다. 이미 적힌 ledger와 지표의 `priced_by=litellm` 행은 그대로다.
+  - 가격표 판(`price_version`)이 `litellm@<날짜>`에서 `tables@<가격표 digest>`로 바뀐다.
+  - 되돌릴 때 지울 것은 없다. `v0.6.15`는 스냅샷으로 다시 센다.
+- **기존 설치는 v0.6.15 기준선과 백업을 확인한 뒤 쓰기와 실행을 멈추고 이관한다**([JeongJaeSoon/werft#3924](https://github.com/JeongJaeSoon/werft/pull/3924)). 서버, 워커, 콘솔과 SDK를 함께 올린다. 역할 할당 전에 기존 판정을 확인하고 정책을 내보낸다. 이전 서버는 새 거부 규칙을 모른다. 배포를 되돌릴 때는 이전 버전과 그 시점의 DB·체크포인트를 함께 복원한다.
+- **허용 주소 [묶음 가져오기]는 api를 web보다 먼저 올린다**(JeongJaeSoon/werft#3892). 묶음에서 온 줄을 저장할 때 콘솔은 `POST /v1/workspace/egress-destinations` 본문에 `preset`(묶음 id)을 싣고, 이 판의 api는 그 값을 `allow_egress_destination` receipt에 남긴다. 옛 api는 모르는 칸이라 그 저장을 400으로 거절한다. 손으로 넣는 줄은 `preset`을 싣지 않아 판이 섞여도 그대로다. migration은 없고, 저장한 줄은 보통 줄이라 묶음과 이어지지 않는다(다음 판에서 묶음이 바뀌어도 그대로다).
+- migration을 먼저 돌리고 api와 egress proxy를 함께 올린 뒤 web을 올린다. 앞선 egress proxy는 grant의 웹 검색 값을 모르고 지나치므로, proxy를 올리기 전에는 이미 돌던 세션의 끔과 도메인 목록이 지켜지지 않는다(새로 시작하는 세션에는 끈 도구가 보이지 않는다).
+- 새 워크스페이스에서 웹 검색을 쓰려면 **설정 › 일반**에서 켠다.
+- 올린 뒤 `kubectl -n <namespace> logs job/<fullname>-isolation-check`를 읽는다. `imds_open`이면 노드의 IMDSv2를 강제하고 hop limit을 `1`로 둔다. 판정 줄을 읽는 자동화가 있으면 새 값 `imds_open`을 더한다.
+- **구성원을 꺼도 "나만 보기"가 아닌 세션은 더 이상 인수 대기가 되지 않는다.** 그 세션에 쓸 수 있는 사람이 이어 쓴다. "나만 보기" 세션만 언다. 할 일은 없다.
+  - 업그레이드 때 이미 묶여 있던 공유 세션은 조정 작업(reconciler)의 다음 패스에서 풀린다. 올리는 동안 옛 replica가 끈 구성원의 공유 세션도 같다. 기록은 지워지지 않는다.
+  - 에이전트의 admin은 `GET /v1/agents/{id}/departed-requester-sessions`로 요청자가 나간 세션을 읽는다.
+- **`disable_member`·`disable_user` receipt의 결과에서 `sessions_awaiting_takeover`가 `sessions_frozen`으로 바뀌고 `turns_stopped`가 더해진다.** 감사 내보내기에서 옛 이름을 읽는 도구가 있으면 새 이름도 읽게 한다. 지난 기록은 옛 이름 그대로다.
+- **감사 열람(`POST /v1/sessions/{id}/audit-read`)은 사유의 종류(`justification_category`), 글(`justification`), 근거 번호(`justification_reference`)를 모두 요구합니다**(JeongJaeSoon/werft#3856). 사유가 없으면 예전의 `400` 대신 `403`(`justification_required`)이고, 종류가 다섯 값 밖이면 `400`입니다. 글만 보내는 스크립트는 두 칸을 더합니다. api를 먼저 올립니다. 옛 api는 새 칸이 든 요청을 `400`으로 거절합니다.
+- **올린 뒤 감사 열람을 쓰는 사람이 Primary Owner인지 확인한다**(JeongJaeSoon/werft#3863). migration이 workspace마다 마지막으로 만들거나 복구한 admin을, 그 사람이 살아 있는 admin이 아니면 가장 오래된 살아 있는 admin을 Primary Owner로 둔다. 누구인지는 receipt `set_primary_owner`와 `GET /v1/auth/me`의 `user.primary_owner`로 본다. 지금은 다른 사람에게 넘기는 기능이 없다.
+- **길이 구간이 없는 경로의 단가도 Werft의 손 표가 센다.** Azure 배포(`azure/`, `azure_ai/`), Vertex AI(`vertex_ai/`), 재판매사(`kyma/`, `aihubmix/`, `hostinger_router/`, `zerogpu/`)의 모델 65개를 경로 이름 그대로 새 경로 가격표에 실었고, 행마다 출처 주소와 확인 날짜(2026-12-18, `hostinger_router/`는 2026-12-21)가 있다. 길이 구간 가격표에도 행 66개(AIHubMix·OpenCode Go, Azure Global·Foundry 39개는 2026-12-18 확인, Azure Data Zone 27개는 값이 2026-12-16·길이 경계가 2026-12-18 확인)가 더해졌다(JeongJaeSoon/werft#3844). 그 경로의 호출은 근거가 `litellm`에서 `table`로 바뀌고, 운영자 단가를 받지 않으며, LiteLLM 스냅샷이 바뀌어도 값이 움직이지 않는다. 이미 이 이름에 운영자 단가를 넣어 둔 연결은 그 단가 대신 표의 값으로 센다. migration은 없다.
+  - Azure는 Global 배포 값이다. Data Zone과 Regional은 값이 다르다.
+  - 값이 달라지는 곳: 길이 구간이 새로 생기는 `aihubmix/gpt-5.5`, `aihubmix/gpt-5.5-pro`, `aihubmix/gpt-5.6-luna`, `aihubmix/gpt-5.6-terra`, `opencode_go/claude-haiku-5-5`, `opencode_go/gpt-5.6-luna`, `opencode_go/gpt-6-luna`(긴 프롬프트가 더 비싸게 센다), 구간이 없어지는 `kyma/gpt-5.6-terra`, 지역 변형 값을 쓰던 `hostinger_router/claude-sonnet-5`(입력 2.64→2.4, 출력 13.2→12, 캐시 읽기 0.264→0.24, 5분 캐시 쓰기 3.3→3). `hostinger_router/gpt-5.2`는 캐시 읽기 0.21→0.216, 5분 캐시 쓰기 2.625→2.1, 1시간 캐시 쓰기 5.25→2.1이다. `hostinger_router/`의 캐시 단가는 페이지의 화면 표에는 없고 내장 데이터(`__NUXT_DATA__`)에서 읽었다. 1시간 캐시 쓰기는 `aihubmix/claude-*` 4개가 입력의 2.5배에서 페이지의 값(2배)으로 내려가고(예: `aihubmix/claude-opus-5` 12.5→10). Vertex AI와 `azure_ai/`의 Claude는 이전과 같이 입력의 2배다.
+  - 확인하지 못한 경로(Snowflake, GitHub Copilot, 일부 Azure·Vertex 모델 등)는 운영자 단가가 센다.
+- **Slack 승인 카드가 바뀌는 파일, push할 브랜치, 명령의 까닭을 이름과 함께 한 줄씩 보인다**(JeongJaeSoon/werft#3837). 올릴 때 할 일은 없다. 저장하는 값과 migration이 없어 되돌릴 수 있다.
+- **세션 목록에 복수 상태 거르개를 보내는 클라이언트보다 API를 먼저 올립니다.** 이전 API는 복수 `status` 값을 받으면 400을 반환합니다(JeongJaeSoon/werft#3883).
+- **routine이나 지켜보는 일을 쓰는 에이전트마다 월 예산을 정합니다**(에이전트 › 설정 › 월 예산)(JeongJaeSoon/werft#3825). 팀 예산은 옮겨지지 않습니다. 예산이 없어 세 번 이어 건너뛴 routine은 멈추며, 예산을 정한 뒤 다시 켜야 합니다.
+- api를 worker보다 먼저 올린다. 대화 decision 도구의 거절 값 `unknown_repository`가 늘었고, 옛 worker는 이 값을 읽지 못해 "결정이 도착하지 않았다"고 다시 부른다. (JeongJaeSoon/werft#3839)
+- **성과 판정기 Luna의 비용이 전보다 크게 잡힐 수 있다.** 캐시 쓰기는 입력 100만 토큰당 $0.10이 아니라 $0.125로, 입력이 272,000토큰을 넘는 요청은 $0.20(캐시 쓰기 $0.25)으로 센다. 판정의 하루 예산을 빠듯하게 두었다면 한도를 다시 본다. 이미 기록한 비용은 바뀌지 않는다.
+- 할 일은 없습니다. routine(정해진 시간 실행)의 회차가 끝나면 Slack 공지에서 [멈춤] 버튼이 빠지고 결과 한 줄이 보입니다. 배포 전에 끝난 회차의 공지에 남은 [멈춤]을 누르면 누른 사람에게만 "이미 끝난 회차예요"가 보이고 routine은 바뀌지 않습니다. 회차 사이에 routine을 멈추려면 웹 콘솔의 routine 쪽에서 멈춥니다. (JeongJaeSoon/werft#3851)
+- **한 번만 실행하는 routine은 그 한 번이 끝나면 "끝남"이 됩니다**(JeongJaeSoon/werft#3850). 다시 켤 수 없어 다시 하려면 새로 만듭니다. 이미 회차를 마치고 켜진 채 남은 routine도 올릴 때 "끝남"으로 옮겨집니다. 올린 뒤 이전 판으로 되돌리면 "끝남" routine이 있는 에이전트의 routine 목록이 열리지 않습니다.
+- **`EGRESS_ALLOWLIST`·`EGRESS_PRIVATE_ALLOWLIST`는 이제 읽는 곳이 없고, 값이 남아 있어도 경고 없이 무시한다**(JeongJaeSoon/werft#3778). 아직 env로 두었다면 콘솔의 네트워크 접근에서 허용 주소를 확인해 빠진 주소를 더한 뒤 Compose env와 Helm values(`config.egress.allowlist`·`config.egress.privateAllowlist`)에서 지운다. `v0.6.15`를 거치지 않고 올리면 사설 목록은 옮겨지지 않았고, `v0.6.13`보다 앞선 판에서 바로 올리면 공개 목록도 옮겨지지 않았다. migration은 없다([업그레이드 문서](https://jeongjaesoon.github.io/werft/ko/run-server/self-hosting/upgrade-compose)).
+- **에이전트에 `docker_policy` 칸이 생겼다**. 값은 `repository`(기본)와 `blocked`이고, 이미 있던 에이전트는 모두 `repository`라 동작은 바뀌지 않는다. `PATCH /v1/agents/{id}`의 `docker_policy`로 바꾸며 release를 만들지 않는다. 이 칸을 응답에 싣는 새 api를 먼저 올리고 web을 그 뒤에 올린다. 올릴 때 마이그레이션 0661이 `agents` 표에 열을 더하며, 되돌리려면 앞 판으로 내리면 된다(열은 남아도 앞 판은 읽지 않는다).
+- **MCP 서버마다 연결 단위(워크스페이스·에이전트·개인)를 켜고 끌 수 있다**(JeongJaeSoon/werft#3781). 올린 뒤에도 모든 서버는 셋 다 받으므로 동작은 그대로다. 서버 등록 요청에 `connection_layers` 필드가 생겼으므로 api를 web보다 먼저 올린다.
+- **worker 컨테이너가 만들 때부터 멈춤 신호 뒤 120초를 받는다**. 이전에는 scheduler가 아닌 쪽(`docker stop`, `docker restart`, 호스트 정비)이 멈추면 10초 뒤 SIGKILL이 와서 worker가 진행 중인 턴을 잃었다. 이제 worker가 턴을 최대 100초 기다려 끝내고 checkpoint를 남긴다. `docker stop -t`로 더 짧은 값을 주면 턴이 잘린다. 업그레이드 전에 뜬 컨테이너는 다음 launch까지 10초이며, 확인은 `docker inspect -f '{{.Config.StopTimeout}}' <container>`로 한다.
+- **Helm 설치의 api rolling은 Pod를 한 대도 먼저 내리지 않는다**(`maxUnavailable: 0`, `maxSurge: 1`)(JeongJaeSoon/werft#3774).
+  - 운영자가 할 일은 없다. rolling 중에는 api Pod가 한 대 더 떠 DB 연결을 최대 15개 더 쓰므로, DB `max_connections`가 빠듯한 설치는 그만큼 남겨 둔다.
+- **api가 예고하고 멈추면, api가 없는 동안 새 모델 호출이 없는 턴은 약 65초까지 이어진다**(JeongJaeSoon/werft#3770). api는 멈추기 전 3초 동안 worker에게 75초짜리 lease를 주고, worker는 그보다 10초 앞서 스스로 놓는다. 지금까지는 마지막 beat에서 20초가 한계라 api가 25초쯤 비면 턴 대부분이 `worker_ownership_lost`·`worker_lease_lost`로 끝났다. 갑자기 죽으면(SIGKILL, 메모리 부족) 평소 lease라 20초다. api가 없는 동안 새로 나가는 모델 호출은 전과 같이 egress 인가에서 503을 받는다. Kubernetes에서 api가 한 대면 긴 lease가 worker에 닿는다는 보장이 없다.
+  - 운영자가 할 일은 없다. api의 종료 대기가 3초 늘어 Compose `stop_grace_period`는 45초에서 50초로, Helm `api.terminationGracePeriodSeconds`는 50에서 55로 바뀌고 release의 파일과 chart가 따라온다. 이 값을 따로 정했다면 각각 50초, 55 아래로 내리지 않는다.
+  - api와 노드 유실이 겹치면 scheduler가 못 본 worker의 정리가 최대 75초 뒤에 일어난다(지금은 30초).
+- **pending-control 호출이 풀 대기열에서 기다리는 사이 호출한 쪽이 먼저 끊으면 이제 503이 아니라 info 로그 `Worker call left by its caller`(필드 `path`, `waited_ms`, `line_rank`, `pool_waiting`, `pool_total`)가 남고, 5xx 집계에 들지 않는다**(JeongJaeSoon/werft#3769). 다른 worker 호출(next-input, finalize 등)은 인증 뒤 처리 단계에서 끊긴 경우만 같다. 인증 단계에서 끊긴 호출과 heartbeat는 전과 같이 503이다. 할 일은 없다.
+- **옮겨 적지 않은 변수 값은 올리기 전에 옮겨 적는다**(JeongJaeSoon/werft#3777). 올린 뒤에는 읽을 수 없고, 되돌려도 지운 값은 돌아오지 않는다.
+  - 실행 설정의 "상태 맞추기 시험 실행"을 켠 설치는 세션에 복사된 값이 남는다. 끄면 지워진다.
+- **변수 API 일곱 개를 없앴다**(JeongJaeSoon/werft#3777). `/v1/workspace/variables`와 `/v1/agents/{id}/variables` 아래의 요청은 이제 404를 받는다. 이 경로를 부르는 스크립트가 있으면 지운다.
+- 위 세 경로를 API 키로 부르던 자동화를 거둡니다(JeongJaeSoon/werft#3783).
+- api를 web보다 먼저 올립니다. 새 web이 옛 api에 새 설정 키를 보내면 `400`이 됩니다.
+- **에이전트 설정의 권한 탭에서 "쓸 수 있는 사람"을 정할 수 있다**(JeongJaeSoon/werft#3776). 기본값은 "워크스페이스 모두"이므로, 담당 팀 밖에 열고 싶지 않은 에이전트는 "고른 팀만"으로 좁혀 둔다.
+- **릴리스는 직전 판에서 이 판으로 올리는 K8s upgrade가 통과해야 진행된다**(JeongJaeSoon/werft#3900). 릴리스 commit의 `K8s upgrade` run이 직전 릴리스의 chart와 이미지를 설치하고 문서 절차대로 올린다. 그 run이 실패하면 릴리스 gate가 멈춘다. 운영자가 올릴 때 따로 할 일은 없다.
+- **격리 점검은 아무도 답하지 않는 주소(`192.0.2.1:9`)의 연결이 열리면 `unproven`으로 끝난다**(JeongJaeSoon/werft#3757). Pod 안의 service mesh sidecar나 ztunnel이 모든 연결을 받으면 닫힌 주소도 열린 것으로 보이므로, 그때는 `reachable`이나 `isolated`를 말하지 않는다. 로그에 `UNPROVEN 192.0.2.1:9, where nothing answers, took a connection` 줄이 남으면 점검 Pod와 worker Pod에 `sidecar.istio.io/inject: "false"`·`istio.io/dataplane-mode: none` label이 있는지, 그 namespace의 mesh 주입 설정을 확인한다. 점검 hook은 업그레이드마다 최대 5초를 더 쓴다.
+- **세션과 턴 응답에 `slack_channel`(`name`, `is_private`) 칸이 더해진다. 올릴 때 할 일은 없고, 새 web은 api를 먼저 올린 뒤에 올린다.** 공개 채널은 이름이 오고, 비공개 채널은 그 채널의 멤버로 확인된 사람에게만 이름이 간다. 멤버가 아니거나 확인되지 않은 사람, API key는 이름 없이 `is_private: true`만 받는다. 이름은 Slack `conversations.info`를 에이전트의 bot 토큰으로 읽어 60초 동안 들고 있으며 로그에 남기지 않는다. 옛 api에는 이 칸이 없어 새 web은 채널 이름 없이 보인다(JeongJaeSoon/werft#3764).
+- **에이전트 지침(`agents_md`)이 작업 세션에 실린다. 지침은 이 판 이상의 worker에서만 실린다.** worker가 새 capability `agents_md`를 알리면 claim의 `runtime_config.agents_md`로 에이전트의 지금 active release 지침 전문을 받아 시스템 프롬프트에 넣는다(플랫폼 글 → 에이전트 지침 → 저장소 지침 순서). 미리보기 세션은 자기 release의 지침을 쓴다. 지침을 바꾸면 열린 세션의 다음 턴에 새 지침 전문이(지웠으면 "없어졌다"가) 그 턴의 글 앞에 붙는다. 웹과 Slack에 보이는 사용자 입력은 바뀌지 않는다. 지침은 checkpoint 지문 밖이라 바꿔도 열린 세션의 checkpoint가 그대로 복원된다.
+  - 앞선 worker 이미지로 도는 세션은 지침 없이 돈다. worker 이미지를 control-host와 같은 판으로 올린다. 앞선 control-host는 모르는 capability `agents_md`를 `400`으로 거절하는데, 이 판의 worker는 그 거절을 받으면 `agents_md`만 빼고 claim을 한 번 다시 보내 지침 없이 돈다. 그래서 어느 쪽을 먼저 올려도 세션은 멈추지 않는다. 지침은 둘 다 이 판이 된 뒤 시작하는 attempt부터 실린다.
+  - migration 0669가 `turns`에 nullable 칸 `agents_md_digest` 하나를 더한다(표를 다시 쓰지 않는다).
+- **routine 목록과 상세 응답에 호출자별 `allowed`(`pause`, `resume`, `delete`)가 더해진다.** 새 웹은 이 칸이 있어야 멈춤·다시 켜기·지우기 단추를 보이므로 api를 web보다 먼저 올린다. 서버의 권한 규칙은 바뀌지 않고, api만 먼저 올리면 옛 웹은 그대로 동작한다.
+- **새 `POST /v1/task-proposals/{proposal_id}/skip`은 열린 작업 제안을 부른 사람 자신의 제안 목록에서만 내린다.** 제안 상태, Slack 카드의 [시작], 다른 사람의 목록은 그대로다.(JeongJaeSoon/werft#3852) migration `task_proposal_skips`가 새 표 `task_proposal_skips` 하나를 만들고, `task_proposals`와 `users`에 외래 키를 건다(`lock_timeout` 30초). 새 env와 chart 값은 없고, 옛 api에는 이 경로가 없어 404를 내므로 올리는 순서는 따로 없다.
+- 바닥을 올리려면 그 수준의 runtime을 먼저 둔다. `standard`는 `worker.runtimeClassName`, `highest`는 `worker.vm.runtimeClassName`이 있어야 하고, 없으면 `helm install`·`helm upgrade` 출력에 경고가 나오며 그 수준이 필요한 세션은 모두 기다린다. Docker Compose 설치에는 RuntimeClass가 없으므로 `reduced` 말고는 모든 세션이 기다린다. 수준이 아닌 값은 Helm이 렌더를 거절하고, Compose에서는 api와 scheduler가 시작하지 않는다. `reduced`로 되돌리면 원래대로 돌아간다.
+- **`conversationRuntime.enabled: true`이고 `worker.runtimeClassName`을 적은 설치는 이 판에서 대화 런타임 Pod가 gVisor로 다시 뜬다.** 그 Pod가 뜰 노드(`worker.nodeSelector`)에 `runsc`가 있어야 하고, 이름이 클러스터에 없으면 Pod가 만들어지지 않는다. 되돌리는 법은 `conversationRuntime.enabled=false`거나 `worker.runtimeClassName`을 비우는 것이다(뒤는 worker도 노드 기본 runtime으로 바뀐다)(JeongJaeSoon/werft#3791).
+- **웹 콘솔의 승인·질문 카드가 시안 꼴로 바뀐다. 거절은 확인 단계 없이 바로 처리되고, 거절 까닭은 비워 둬도 된다**(JeongJaeSoon/werft#3869). 올릴 때 할 일은 없다. 저장하는 값과 migration이 없어 되돌릴 수 있다.
+- **이 판을 올리면 "낮춤" 에이전트의 새 worker가 표준보다 약한 runtime으로 뜨고, "최고" 에이전트의 세션은 설치에 `worker.vm.runtimeClassName`이 없으면 gVisor(`worker.runtimeClassName`)로 뜬다. 둘 다 없으면 뜨지 않고 줄에서 기다린다.** 올리기 전에 어떤 에이전트가 낮춤·최고인지 확인하고, 최고를 쓰는 설치는 `worker.vm.runtimeClassName`을 채운다. 최고를 쓰는데 Kata가 없고 gVisor만 있는 설치는, 이 판을 올린 직후 줄에서 기다리던 세션이 gVisor로 뜬다. 그렇게 뜨는 것을 원하지 않으면 올리기 전에 그 세션을 닫거나 Kata를 준비한다. 올린 뒤 첫 pass가 줄에 선 세션의 계획을 100개씩 쓰고 같은 pass에서 띄운다. 줄이 100을 넘으면 pass마다 100개씩 늘어난다. migration은 `0664`가 하나 있다(Slack outbox의 새 종류 `agent_admin_dm`과 `launch_plans`의 부분 인덱스. `launch_plans`는 앞선 판의 `0624`).
+  - 이 판을 되돌리는 경계: 앞 판(K3, K2 뒤)의 scheduler는 `launch_plans`를 모르고 모든 새 worker를 표준으로 띄운다. "최고" 에이전트의 세션과 계획이 hold였던 세션이 표준으로 뜨고, "낮춤"도 표준으로 뜬다. 조용히 낮춰 띄우는 길이 되살아나는 셈이다. 열린 계획 줄은 그대로 남고, 다시 올리면 낡은 계획은 계획 단계와 예약 대조가 걸러 낸다. K2 앞 판까지 되돌리면 옛 scheduler가 새 label의 미할당 worker를 `spec_mismatch`로 교체한다.
+  - 이 판의 "최고→표준" 길을 되돌려도 이미 쓴 표준 계획과 이미 뜬 worker는 그대로다. 보내지 않은 관리자 DM(`agent_admin_dm`)은 옛 판의 slack이 집어 가지 않는다. 이 줄은 세션 없이 쓰이므로(세션 id는 본문에 있다) 옛 판이 "스레드가 없는 줄"로 닫지도 않고, outbox에 pending으로 남는다.
+  - 올리기 전에 이미 예약된 worker는 계획이 없다. 이 worker와 그 다시 짓기·이어받기는 저장된 runtime(없으면 표준)을 그대로 쓴다.
+- **routine(정해진 시간 실행)이 연 세션의 GitHub 쓰기가 열린다. 사람이 시킨 세션과 같은 길로 간다**(JeongJaeSoon/werft#3647 이어서). 앞 판은 routine 세션의 읽기만 열고 쓰기(push 요청, PR 열기·고치기·댓글·닫기·머지, workflow 실행·재실행, 리뷰)는 routine 전용으로 막았다. 이제 그 막을 걷는다. 그 에이전트의 GitHub 설정(스위치, push 정책, 머지 스위치)이 정하고, push와 PR은 사람 세션처럼 서버 판정으로 간다. 행위자는 그 routine의 설치 계정이고, 에이전트는 `actor.agent_id`로 남는다. 판정은 세션을 연 사람이 아니라 그 턴을 보낸 쪽으로 하므로, 사람이 연 스레드 안의 routine 턴도 그 사람 이름이 아니라 routine의 설치 계정으로 쓴다. 막혔던 쓰기가 풀리니, 올리기 전에 routine을 둔 에이전트의 push 정책과 머지 스위치를 한 번 확인해 둔다.
+  - routine이 연 세션의 `call_mcp`·`request_push` receipt와 감사 기록에는 그 routine과 회차 id가 `routine_id`, `routine_run_id`로 남는다. 감사 기록 화면의 누가 칸은 "routine 이름, 에이전트 이름"으로 보이고, 지운 routine은 id로 보인다. 사람이 직접 보낸 턴의 기록에는 싣지 않고, 회차보다 앞선 턴이나 실행 중 턴이 없는 호출에도 싣지 않는다.
+  - 에이전트가 스스로 이어 가는 턴은 그 턴 앞에서 에이전트 자신이 아닌 마지막 입력으로 판단한다. routine 턴 뒤라면 승인 카드가 routine 턴처럼 그 에이전트의 관리자에게 가고(`scheduled` 자리) 설치 계정으로 쓴다. 승인할 사람이 없으면 곧바로 `NO_APPROVER`로 거절하는 것은 그대로다. 사람이 한 말 뒤라면 그 사람의 일이라 그 사람으로 쓰고, 카드에는 그 사람이 답하며 에이전트 관리자도 그 사람이 시작한 세션과 같게 답한다.
+  - 답이 없으면 세션이 멈추는 것은 그대로이고, **회차 기록**의 그 회차 줄에 "승인이나 답을 기다리며 멈췄습니다"가 보인다. 그 세션이 멈춰 있어서 건너뛴 다음 회차(`previous_run_open`, `thread_work_stopped`)에도 같은 까닭이 남고, 처음 도는 스레드 routine이 건너뛴 회차에도 보인다. routine의 일이 낸 요청만 센다. 사람의 턴이 낸 요청 때문에 멈춘 것은 그 사람이 답할 일이라 보이지 않는다. 승인 요청뿐 아니라 에이전트의 질문도 같은 말로 보인다.
+  - migration `0654_routine_run_awaiting_input`이 `routine_runs`에 `awaiting_input` 칸(기본 false) 하나를 더한다. 옛 행은 채우지 않는다. 앞 판의 `0619`가 더한 `github_write_blocked_at` 칸은 지우지 않지만 더는 쓰지 않는다.
+  - 올리는 순서는 상관없다. `GET /v1/routines/{id}`의 회차에 `paused_for_input`이, 감사 기록 행에 `routine`이, push 요청 receipt 결과에 `routine_id`·`routine_run_id`가 더해졌고 모두 없어도 되는 칸이다. 옛 응답은 새 web이 그대로 읽고(`github_write_blocked_at`은 계속 null), 옛 web이 새 api 응답을 엄격하게(개발) 읽으면 모르는 칸이라 거절하고 운영(off/warn)은 통과한다.
+- **홈 채널의 첫 인사는 이제 slack worker가 올린다**(JeongJaeSoon/werft#3758). 게스트나 다른 조직 사람이 있는 채널에는 올리지 않아야 해서, 채널 멤버를 읽는 worker만 판정한다. api가 새 판이고 worker가 옛 판이면 첫 인사가 올라가지 않으므로 worker를 api보다 먼저(또는 함께) 올린다. 인사는 worker의 한 pass 안에 올라가고, 되돌리면 이전 동작으로 돌아간다.
+- **콘솔에 모든 구성원이 읽는 팀 화면이 생겼다.** 사이드바 아래 내 이름 메뉴의 내 팀과 **모든 팀 보기**로, 휴대폰에서는 **더보기**의 **내 팀**으로 연다. 할 일은 없다.
+  - 팀이 맡은 에이전트는 화면에서 그 팀 사람과 admin에게만 보인다.
+  - 팀을 만들고 팀원을 바꾸는 곳은 그대로 **구성원 > 팀**이다.
+  - 팀 역할 `lead`의 화면 이름이 **팀 관리자**에서 **리드**(Lead, リード)로, `member`의 한국어 화면 이름이 **구성원**에서 **멤버**로 바뀐다. 권한은 그대로다.
+- **api를 대화 runtime보다 먼저 올린다.** chart의 단계 순서가 이미 그렇다. 등록을 모르는 옛 api에는 runtime이 `CONVERSATION_RUNTIME_TOKEN`으로 돌고 경고 한 줄을 남긴다. `CONVERSATION_RUNTIME_TOKEN`은 이 릴리스에서도 api와 runtime에 그대로 두고, 다음 릴리스에서 뺀다.
+  - Kubernetes: `conversationRuntime.enabled`를 켠 설치는 chart가 서비스 계정 `<release>-conversation-runtime`을 새로 만들고, runtime Pod에 토큰 볼륨을, api Pod에 자기 계정 토큰·클러스터 CA 볼륨을 붙인다. runtime이 release 네임스페이스에서 쓰던 `<release>-worker` 서비스 계정은 더 만들지 않는다. 새 Role은 없고 Kubernetes 1.21 이상이 필요하다.
+  - Compose: `infra/compose.conversation-runtime.yml`이 볼륨 `conversation-runtime-enroll`을 api와 runtime에만 붙인다(runtime은 읽기 전용). 직접 만든 compose 파일은 같은 볼륨을 이 둘에만 붙이고 runtime에 `depends_on: api: condition: service_healthy`를 둔다.
+- 새 이미지 전에 migration을 적용한다. `task_proposals`에 칸 셋을 더하고 대화 칸 넷이 NULL을 받게 한다. 행을 다시 쓰지 않고 색인은 CONCURRENTLY로 만든다. 이전 이미지로 돌아가려면 둘러보기 제안 행(`source_kind = 'look_around'`)이 없어야 한다.
+- **둘러보기 routine을 쓰는 설치는 올리는 동안과 되돌린 뒤에 그 routine의 상세 화면이 열리지 않을 수 있다**(JeongJaeSoon/werft#3885, JeongJaeSoon/werft#3886). 회차가 도는 것과 새 까닭을 읽는 것이 이 판에 함께 들어왔다. `v0.6.15`의 api는 새 까닭(`unchanged`·`source_unreadable`·`awaited_input`)이 적힌 회차를 응답 검증에서 거절해, 그 routine의 상세가 500이 된다. 올리는 동안은 모든 api가 이 판이 되면 풀린다. 되돌리면 그 회차가 목록에 있는 동안 남고, 둘러보기 회차는 다시 돌지 않는다. 둘러보기 routine이 없는 설치는 해당하지 않는다.
+- **둘러보기 routine 회차의 새 까닭 세 가지(`unchanged`·`source_unreadable`·`awaited_input`)를 이 판부터 읽는다**(JeongJaeSoon/werft#3885). 이 판의 둘러보기 회차는 `unchanged`(지난 회차 뒤 바뀐 것이 없어 열지 않음)·`source_unreadable`(읽을 수 없게 된 곳이 있어 건너뜀)을 적고, 회차 세션이 사람의 답을 기다리다 닫히면 `awaited_input`을 적는다. migration이 `routine_runs`에 `marks` 칸(빈 값 허용, 기본값 없음)을 더하고 까닭 CHECK를 넓힌다(NOT VALID로 더한 뒤 VALIDATE). 올릴 때 따로 할 일은 없다. 앞선 판으로 되돌려도 넓힌 CHECK와 새 까닭이 적힌 회차 행은 남는다.
+- **하던 턴이 끊긴 Slack 작업 스레드에서 에이전트를 멘션만 하면 [이어서 하기]를 누른 것처럼 이어 간다.**(JeongJaeSoon/werft#3824) 올릴 때 따로 할 일은 없고, 옛 판으로 되돌릴 수 있다.
+- **Slack 스레드에서 `@에이전트 !status`를 쓰면 그 작업이나 대화의 상태가 쓴 사람에게만 보인다.**(JeongJaeSoon/werft#3918) 올릴 때 따로 할 일은 없고, 옛 판으로 되돌릴 수 있다.
+- **slack 역할이 알림 없이 도는 주기 pass를 2초가 아니라 10초마다 돈다.** Slack 이벤트 접수, turn 끝, outbox 글은 지금처럼 알림으로 바로 pass를 연다. 주기 pass가 맡는 일은 최대 10초 늦게 붙는다: 알림이 오지 않는 설치(transaction 모드 pooler를 거쳐 `Pass wake notices do not arrive on the listening connection` 경고가 남은 곳)의 모든 Slack 반응, 진행 메시지 고침, 잠시 붙잡아 둔 글 내보내기, 결정 없는 대화 turn의 다시 하기, 다시 보낼 때가 된 Slack 글과 이벤트, 긴급 정지가 끊은 실행 중 turn의 안내. 쉬는 pass가 1/5로 줄어 쉬는 DB 질의와 commit이 같이 준다. 새 env나 설정 키는 없고, 되돌리려면 이전 판으로 내린다.
+- 지표 `werft_slack_uninstall_purges_overdue`가 0보다 크면 14영업일 삭제 약속을 넘길 수 있으니 이 값에 경보를 건다. reconciler 로그의 `Removed Slack install purge is overdue`에 어느 설치인지 남는다.
+- 앱 삭제 뒤 세션의 완전 삭제는 `session-purge` 작업이 하므로, 이 작업(Helm `sessionPurge`, Compose `maintenance`)을 꺼 두지 않는다.
+- 콘솔에서 Slack 앱을 지웠다가 새로 만드는 경우, 새 앱을 7영업일 안에 설치하지 않으면 그 에이전트의 앞 설치에서 온 내용이 지워진다.
+- **에이전트 card에 선택 칸 `agents_md`(에이전트 지침)가 생겼다.** `POST /v1/agents`와 `PATCH /v1/agents/{id}`의 `card`로 저장한다. 크기 기준은 저장소 지침 파일과 같다. UTF-8 256 KiB를 넘으면 `400 BAD_REQUEST`로 거절하고, 40,000자를 넘으면 저장하되 응답에 새 선택 칸 `warnings: ["agents_md_long"]`를 싣는다. 지침만 바꾼 저장도 새 release를 만든다. 작업 세션에는 시스템 프롬프트로, 지침이 바뀌면 다음 턴의 입력 앞에 실린다. 대화 판단에는 아직 실리지 않는다. 칸이 없는 card는 content hash가 그대로다.
+  - 이 두 경로는 워크스페이스 admin의 콘솔 세션이면 요청 본문을 320 KiB까지 받는다(그 밖에는 지금처럼 64 KiB). 공개 API listener의 본문 상한도 128 KiB에서 320 KiB로 올랐다. API 앞에 둔 reverse proxy·ingress의 본문 상한이 320 KiB보다 작으면 큰 지침 저장이 proxy에서 끊기니 맞춘다.
+  - api를 web보다 먼저 올리고, api 복제가 여럿이면 한 번에 올린다. 앞선 api는 `agents_md`가 든 card를 읽지 못해 그 에이전트의 상세 조회와 저장이 실패한다.
+  - 앞선 control-host로 되돌리기 전에 `agents_md`를 저장한 에이전트가 없는지 본다. 있으면 그 에이전트를 앞선 api가 읽지 못한다.
+
 ## v0.6.15
 
 - **깨지는 업그레이드 안내: `v0.6.14`에서 올린다. 순서는 migrate, control-host(api)와 scheduler·reconciler·slack(같은 판으로), egress proxy, conversation runtime과 worker 이미지, web이다. `v0.6.13` 이하에서 바로 올리지 않고 `v0.6.14`를 거친다.** 이 판에서 이 순서를 뒤집어야 하는 변경은 없다.

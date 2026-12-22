@@ -543,7 +543,11 @@ integration("stopped workspace reclaim against resume on PostgreSQL", () => {
       }),
       logger: quiet,
       store: store(),
-      workspaceTtls: { stoppedTtlMs: DAY_MS, pausedTtlMs: DAY_MS },
+      workspaceTtls: {
+        stoppedTtlMs: DAY_MS,
+        pausedTtlMs: DAY_MS,
+        detachedTtlMs: DAY_MS,
+      },
     });
 
     expect(removed).toEqual([covered.workspace]);

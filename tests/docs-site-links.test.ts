@@ -31,6 +31,7 @@ function repoPath(refAndPath: string): string {
 // below fails on one nothing links to any more.
 const ALLOWED: Record<string, string> = {
   "examples/LICENSE": "license file of the sample code",
+  "LICENSE-FREEE.md": "licence text, kept only at the repository root",
   "CHANGELOG.md":
     "the changelog is one repository file in Korean, holding what a release's generated notes cannot: security fixes and operator actions",
   "docs/quickstart.md":

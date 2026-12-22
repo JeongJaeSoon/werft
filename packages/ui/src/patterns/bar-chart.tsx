@@ -11,12 +11,55 @@ import {
 
 import { cn } from "../foundations/cn.ts";
 
+/** A hue of a chart split by name: the four largest, then the grey rest. */
+export type BarChartSeries = 1 | 2 | 3 | 4 | "rest";
+
+const SERIES_FILL: Record<BarChartSeries, string> = {
+  1: "bg-series-1",
+  2: "bg-series-2",
+  3: "bg-series-3",
+  4: "bg-series-4",
+  rest: "bg-series-rest",
+};
+
+export interface BarChartSegment {
+  readonly value: number;
+  readonly series: BarChartSeries;
+}
+
 export interface BarChartDatum {
   /** The bar's key, such as a UTC date "2026-10-24"; formatX draws it. */
   readonly x: string;
   readonly y: number;
-  /** A bar whose value is not final yet, drawn hatched instead of solid. */
+  /**
+   * A bar whose value is not final yet, drawn hatched instead of solid; a
+   * stacked bar keeps its hues and takes one hatch layer over the whole bar.
+   */
   readonly partial?: boolean | undefined;
+  /**
+   * The bar stacked from the bottom up, each part its share of `y`. The
+   * hatching alone is not read out, so its tooltip must say it is partial.
+   */
+  readonly segments?: readonly BarChartSegment[] | undefined;
+}
+
+/** A stacked bar's parts, each its share of the bar's height. */
+function stack(
+  segments: readonly BarChartSegment[],
+  total: number,
+): JSX.Element[] {
+  return segments
+    .filter((segment) => segment.value > 0)
+    .map((segment) => (
+      <span
+        key={segment.series}
+        data-series={segment.series}
+        className={cn("block w-full", SERIES_FILL[segment.series])}
+        style={{
+          height: `${((segment.value / total) * 100).toFixed(1)}%`,
+        }}
+      />
+    ));
 }
 
 export interface BarChartProps {
@@ -475,26 +518,49 @@ function FullChart({
                 small && "px-px",
               )}
             >
-              <span
-                className={cn(
-                  "block w-full rounded-t-[4px] group-data-active:[--werft-chart-mark:var(--werft-chart-mark-active)]",
-                  small && "mx-auto max-w-6",
-                  datum.partial ? HATCH : "bg-chart-mark",
-                )}
-                style={{ height: height(datum.y) }}
-              />
+              {datum.segments ? (
+                // The hues name the parts, so the bar pointed at only fades.
+                <span
+                  data-slot="bar-chart-stack"
+                  className={cn(
+                    "relative mx-auto flex w-full flex-col-reverse overflow-hidden rounded-t-[4px] group-data-active:opacity-80",
+                    small && "max-w-6",
+                  )}
+                  style={{ height: height(datum.y) }}
+                >
+                  {datum.y > 0 ? stack(datum.segments, datum.y) : null}
+                  {datum.partial && datum.y > 0 ? (
+                    // One layer over the whole bar, so the parts keep their hues.
+                    <span
+                      aria-hidden="true"
+                      data-slot="bar-chart-hatch"
+                      className="pointer-events-none absolute inset-0 bg-[repeating-linear-gradient(135deg,var(--werft-chart-hatch)_0_2px,transparent_2px_6px)]"
+                    />
+                  ) : null}
+                </span>
+              ) : (
+                <span
+                  className={cn(
+                    "block w-full rounded-t-[4px] group-data-active:[--werft-chart-mark:var(--werft-chart-mark-active)]",
+                    small && "mx-auto max-w-6",
+                    datum.partial ? HATCH : "bg-chart-mark",
+                  )}
+                  style={{ height: height(datum.y) }}
+                />
+              )}
             </button>
           );
         })}
       </div>
       {xAxis}
-      {/* The bar's own name says the same, so the tip is not read twice. */}
+      {/* The bar's own name says the same, so the tip is not read twice.
+          A stacked bar's tip puts each part on a line of its own. */}
       <div
         ref={tip}
         aria-hidden="true"
         hidden={tipDatum === undefined}
         data-slot="bar-chart-tip"
-        className="absolute -top-2 left-(--tip-left) z-2 whitespace-nowrap rounded-card bg-surface px-3 py-2 text-caption leading-4 shadow-pop"
+        className="absolute -top-2 left-(--tip-left) z-2 whitespace-pre rounded-card bg-surface px-3 py-2 text-caption leading-4 shadow-pop"
         style={{ "--tip-left": `${tipLeft}px` } as CSSProperties}
       >
         {tipDatum ? formatTip(tipDatum) : null}
@@ -507,11 +573,13 @@ export interface BarChartLegendProps {
   readonly items: readonly {
     readonly label: string;
     readonly partial?: boolean | undefined;
+    /** A stacked part's hue; otherwise the one series' mark. */
+    readonly series?: BarChartSeries | undefined;
   }[];
   readonly className?: string | undefined;
 }
 
-/** The swatches that tell a solid bar from a hatched one. */
+/** The swatches that tell a solid bar from a hatched one, or name each part. */
 export function BarChartLegend({
   items,
   className,
@@ -525,15 +593,23 @@ export function BarChartLegend({
       )}
     >
       {items.map((item) => (
-        <span key={item.label} className="inline-flex items-center gap-2">
+        <span
+          // Two names can share a label; a series is one swatch.
+          key={item.series ?? item.label}
+          className="inline-flex min-w-0 max-w-full items-center gap-2"
+        >
           <span
             aria-hidden="true"
             className={cn(
-              "size-3 rounded-[4px]",
-              item.partial ? HATCH : "bg-chart-mark",
+              "size-3 flex-none rounded-[4px]",
+              item.series
+                ? SERIES_FILL[item.series]
+                : item.partial
+                  ? HATCH
+                  : "bg-chart-mark",
             )}
           />
-          {item.label}
+          <span className="min-w-0 truncate">{item.label}</span>
         </span>
       ))}
     </div>
