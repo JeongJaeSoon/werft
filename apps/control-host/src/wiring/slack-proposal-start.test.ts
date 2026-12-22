@@ -287,6 +287,39 @@ describe("a look-around run's card [Start] through the API role's interactions",
     expect(wired.created).toHaveLength(1);
   });
 
+  test("in its run's list, a second press while the first one's post is going up puts up none; Slack refusing that post lets the next press put one up", async () => {
+    const stage = await lookAroundCardStage(
+      db,
+      await proposalPressStage(db),
+      "listed",
+    );
+    const { slackUserId } = await stage.member();
+    const wired = wiredProposalPresses(db, stage);
+    const slack = Promise.withResolvers<object>();
+    wired.answerNextPost(slack.promise);
+
+    await wired.press(slackUserId);
+    while (wired.posts.length === 0) await Bun.sleep(5);
+    await wired.press(slackUserId);
+    expect(await wired.results(1)).toEqual(["proposal:already_started"]);
+    slack.resolve({ ok: false, error: "channel_not_found" });
+    expect(await wired.results(2)).toEqual([
+      "proposal:already_started",
+      "proposal:started",
+    ]);
+    expect(wired.posts).toHaveLength(1);
+    expect(wired.created).toEqual([]);
+
+    await wired.press(slackUserId);
+    await wired.results(3);
+    expect(wired.posts).toHaveLength(2);
+    expect(wired.created).toHaveLength(1);
+    expect(await proposalRow(db, stage.proposalId)).toMatchObject({
+      started_session_id: wired.created[0]?.sessionId ?? "none",
+      start_post_ts: START_POST_TS,
+    });
+  });
+
   test("in its run's list, a member task.spawn refuses puts up nothing and starts nothing", async () => {
     const stage = await lookAroundCardStage(
       db,

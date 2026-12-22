@@ -99,6 +99,11 @@ export const taskProposals = pgTable(
     // A look-around one started from a card in its run's list: the post its
     // task works under, put up on its starter's press.
     startPostTs: text("start_post_ts"),
+    // When a press took the turn to put that post up; null once it is up or
+    // Slack did not take it.
+    startPostClaimedAt: timestamp("start_post_claimed_at", {
+      withTimezone: true,
+    }),
   },
   (table) => [
     foreignKey({

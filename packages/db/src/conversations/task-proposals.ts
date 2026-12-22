@@ -455,7 +455,8 @@ export function createPostgresTaskProposalStore(
           await tx.execute(sql`
             UPDATE task_proposals
             SET state = 'open', started_by_user_id = NULL, started_at = NULL,
-              start_reply_ts = NULL, start_post_ts = NULL
+              start_reply_ts = NULL, start_post_ts = NULL,
+              start_post_claimed_at = NULL
             WHERE id = ${input.proposalId}::uuid
               AND agent_id = ${input.agentId}::uuid AND state = 'started'
               AND started_by_user_id = ${input.starter}::uuid
@@ -480,11 +481,30 @@ export function createPostgresTaskProposalStore(
       return rows.length > 0;
     },
 
+    async claimStartPost(input) {
+      // A claim a stopped process left ends by itself, well past the one
+      // Slack call it is held for.
+      const rows = rowsOf(
+        await db.execute(sql`
+          UPDATE task_proposals SET start_post_claimed_at = now()
+          WHERE id = ${input.proposalId}::uuid
+            AND agent_id = ${input.agentId}::uuid
+            AND source_kind = 'look_around' AND state = 'started'
+            AND started_by_user_id = ${input.starter}::uuid
+            AND start_post_ts IS NULL
+            AND (start_post_claimed_at IS NULL
+              OR start_post_claimed_at <= now() - interval '1 minute')
+          RETURNING id`),
+      );
+      return rows.length > 0;
+    },
+
     async recordStartPost(input) {
-      const [row] = rowsOf<{ start_post_ts: string }>(
+      const [row] = rowsOf<{ start_post_ts: string | null }>(
         await db.execute(sql`
           UPDATE task_proposals
-          SET start_post_ts = coalesce(start_post_ts, ${input.ts})
+          SET start_post_ts = coalesce(start_post_ts, ${input.ts}),
+            start_post_claimed_at = NULL
           WHERE id = ${input.proposalId}::uuid
             AND agent_id = ${input.agentId}::uuid
             AND source_kind = 'look_around' AND state = 'started'

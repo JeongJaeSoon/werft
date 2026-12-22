@@ -291,7 +291,11 @@ describe("what a look-around run proposed, in its routine's channel", () => {
       topicId: null,
       turnId: null,
       sourceTs: "100.000300",
-      lookAround: { cardTs: "100.000300", startPostTs: null },
+      lookAround: {
+        cardTs: "100.000300",
+        startPostTs: null,
+        pastExpiry: false,
+      },
       thread: {
         teamId: "T1",
         channelId: "C1",
@@ -301,6 +305,15 @@ describe("what a look-around run proposed, in its routine's channel", () => {
       shareScope: null,
     });
     expect(await startable(id, randomUUID())).toBeNull();
+    // Its time up, before the pass closes it.
+    await client.query(
+      "UPDATE task_proposals SET opened_at = now() - interval '2 days', expires_at = now() WHERE id = $1",
+      [id],
+    );
+    expect(await startable(id)).toMatchObject({
+      state: "open",
+      lookAround: { pastExpiry: true },
+    });
     // A private channel's task is its members' alone.
     await client.query(
       "UPDATE surface_bindings SET surface_kind = 'private_channel' WHERE id = $1",
@@ -335,21 +348,44 @@ describe("what a look-around run proposed, in its routine's channel", () => {
     await sent(lookAroundProposalKey(id), "100.000300");
     const store = createPostgresTaskProposalStore(db);
     const starter = await person();
-    const keep = (ts: string, by = starter, agentId = world.agentId) =>
+    const keep = (ts: string | null, by = starter, agentId = world.agentId) =>
       store.recordStartPost({ proposalId: id, agentId, starter: by, ts });
+    const claim = (by = starter, agentId = world.agentId) =>
+      store.claimStartPost({ proposalId: id, agentId, starter: by });
+    expect(await claim()).toBe(false);
     expect(await keep("100.000600")).toBeNull();
     await store.startAtomic({
       proposalId: id,
       agentId: world.agentId,
       starter,
     });
+    // One press at a time puts it up; a post Slack did not take gives the
+    // turn back, and one a stopped process kept ends by itself.
+    expect(await claim(await person())).toBe(false);
+    expect(await claim(starter, randomUUID())).toBe(false);
+    expect(await claim()).toBe(true);
+    expect(await claim()).toBe(false);
+    expect(await keep(null)).toBeNull();
+    expect(await claim()).toBe(true);
+    const heldFor = (seconds: number) =>
+      client.query(
+        "UPDATE task_proposals SET start_post_claimed_at = now() - $2 * interval '1 second' WHERE id = $1",
+        [id, seconds],
+      );
+    await heldFor(50);
+    expect(await claim()).toBe(false);
+    await heldFor(61);
+    expect(await claim()).toBe(true);
     expect(await keep("100.000600", starter, randomUUID())).toBeNull();
     expect(await keep("100.000600")).toBe("100.000600");
+    expect(await claim()).toBe(false);
     expect(await keep("100.000700")).toBe("100.000600");
     expect(await keep("100.000700", await person())).toBeNull();
     expect((await startable(id))?.lookAround?.startPostTs).toBe("100.000600");
 
-    // Put back to open, its next starter puts up a post of their own.
+    // Put back to open, its next starter puts up a post of their own, a turn
+    // left behind not in their way.
+    await heldFor(0);
     const denial = {
       request: {
         action: "task.spawn",
@@ -384,6 +420,7 @@ describe("what a look-around run proposed, in its routine's channel", () => {
       agentId: world.agentId,
       starter: next,
     });
+    expect(await claim(next)).toBe(true);
     expect(await keep("100.000800", starter)).toBeNull();
     expect(await keep("100.000800", next)).toBe("100.000800");
 

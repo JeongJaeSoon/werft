@@ -85,6 +85,9 @@ let infos: { message: string; fields: Record<string, unknown> | undefined }[];
 /** The look-around proposals a post was put up for, and Slack's answer. */
 let putUp: string[];
 let postTaken: string | null;
+/** Whether a press holds the turn to put it up, and what happens meanwhile. */
+let postClaimed: boolean;
+let whilePosting: () => Promise<void>;
 /** What a look-around target read again at the press says. */
 let targetNow: LookAroundTargetVerdict;
 let targetReads: number;
@@ -186,7 +189,20 @@ const run = (input = press(), words?: ProposalStarterWords) =>
           recorded.push(sessionId);
           return true;
         },
+        async claimStartPost({ starter }) {
+          if (
+            postClaimed ||
+            proposal.state !== "started" ||
+            proposal.startedByUserId !== starter ||
+            proposal.lookAround?.startPostTs !== null
+          ) {
+            return false;
+          }
+          postClaimed = true;
+          return true;
+        },
         async recordStartPost({ starter, ts }) {
+          postClaimed = false;
           if (
             proposal.state !== "started" ||
             proposal.startedByUserId !== starter ||
@@ -254,6 +270,7 @@ const run = (input = press(), words?: ProposalStarterWords) =>
       },
       async putUpStartPost(_press, of) {
         putUp.push(of.proposalId);
+        await whilePosting();
         return postTaken;
       },
       async readStarterReply(by, ts) {
@@ -345,6 +362,8 @@ beforeEach(() => {
   infos = [];
   putUp = [];
   postTaken = POST;
+  postClaimed = false;
+  whilePosting = async () => {};
   targetNow = { kind: "keep" };
   targetReads = 0;
   withdrawals = [];
@@ -1059,7 +1078,11 @@ describe("a press of a look-around proposal's card", () => {
     proposal.turnId = null;
     proposal.sources = null;
     proposal.sourceTs = CARD;
-    proposal.lookAround = { cardTs: CARD, startPostTs: null };
+    proposal.lookAround = {
+      cardTs: CARD,
+      startPostTs: null,
+      pastExpiry: false,
+    };
     proposal.thread.threadTs = where === "alone" ? CARD : LIST;
   };
   const link = (ts: string) => ({
@@ -1130,6 +1153,27 @@ describe("a press of a look-around proposal's card", () => {
     expect(await run(press({ threadTs: LIST }))).toBe("started");
     expect(putUp).toHaveLength(2);
     expect(reserved).toEqual([link(POST)]);
+  });
+
+  test("in its run's list, its starter's second press while the post is going up puts up none and opens nothing", async () => {
+    card("listed");
+    let second: string | undefined;
+    whilePosting = async () => {
+      second = await run(press({ threadTs: LIST }));
+    };
+    expect(await run(press({ threadTs: LIST }))).toBe("started");
+    expect(second).toBe("already_started");
+    expect(putUp).toHaveLength(1);
+    expect(reserved).toEqual([link(POST)]);
+    expect(opened).toHaveLength(1);
+  });
+
+  test("past its time and not closed yet, it is told expired with no target read", async () => {
+    card("alone");
+    if (proposal.lookAround !== null) proposal.lookAround.pastExpiry = true;
+    targetNow = { kind: "unknown" };
+    expect(await run(press({ threadTs: CARD }))).toBe("expired");
+    expect([targetReads, starts, told]).toEqual([0, [], []]);
   });
 
   test("in its run's list, work another message opened in the list's thread does not hold it back", async () => {

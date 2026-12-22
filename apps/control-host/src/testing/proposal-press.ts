@@ -379,6 +379,10 @@ export function wiredProposalPresses(
   const ephemerals: { userId: string; text: string }[] = [];
   /** The posts put up in the channel. */
   const posts: { channelId: string; threadTs: string; text: string }[] = [];
+  let postAnswer = async (): Promise<object> => ({
+    ok: true,
+    ts: START_POST_TS,
+  });
   /** Slack's answer to an ephemeral line while set, as to a non-member. */
   let ephemeralRefusal: Error | null = null;
   /** A look-around target as GitHub answers a press's read of it now. */
@@ -472,7 +476,7 @@ export function wiredProposalPresses(
         message: { channelId: string; threadTs: string; text: string },
       ) => {
         posts.push(message);
-        return { httpStatus: 200, body: { ok: true, ts: START_POST_TS } };
+        return { httpStatus: 200, body: await postAnswer() };
       },
       threadReplies: async (
         _token: string,
@@ -682,6 +686,14 @@ export function wiredProposalPresses(
       targetReading = reading;
     },
     targetReads,
+    /** What Slack answers the next post with; the ones after go up again. */
+    answerNextPost: (answer: Promise<object>) => {
+      const later = postAnswer;
+      postAnswer = () => {
+        postAnswer = later;
+        return answer;
+      };
+    },
   };
 }
 

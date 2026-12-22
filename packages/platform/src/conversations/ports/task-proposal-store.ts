@@ -115,15 +115,25 @@ export interface TaskProposalStore {
     sessionId: SessionId;
   }): Promise<boolean>;
   /**
-   * Keeps the post a look-around proposal's task works under, put up on its
-   * starter's press, once: the post kept, whichever press put one up first;
-   * null when `starter` has not started it.
+   * Takes the turn to put up the post a look-around proposal's task works
+   * under: false when another press holds it, a post is kept already, or
+   * `starter` has not started it. A turn never given back ends by itself.
+   */
+  claimStartPost(input: {
+    proposalId: TaskProposalId;
+    agentId: string;
+    starter: UserId;
+  }): Promise<boolean>;
+  /**
+   * Gives the turn back and keeps the post it put up, once: the post kept,
+   * whichever press put one up first; null when there is none (`ts` null:
+   * Slack took none) or `starter` has not started it.
    */
   recordStartPost(input: {
     proposalId: TaskProposalId;
     agentId: string;
     starter: UserId;
-    ts: string;
+    ts: string | null;
   }): Promise<string | null>;
   /**
    * Takes the proposal off `userId`'s own list, once however often asked:
@@ -174,11 +184,15 @@ export type StartableTaskProposal = Omit<
   /** The channel's conversation its task opens in; a look-around's too. */
   conversationId: ConversationId;
   /**
-   * A look-around run's proposal: its card's post, and the post its task
-   * works under once a press on a card in a run's list put one up. Null for
-   * a conversation's.
+   * A look-around run's proposal: its card's post, the post its task works
+   * under once a press on a card in a run's list put one up, and whether its
+   * time is up. Null for a conversation's.
    */
-  lookAround: { cardTs: string; startPostTs: string | null } | null;
+  lookAround: {
+    cardTs: string;
+    startPostTs: string | null;
+    pastExpiry: boolean;
+  } | null;
   agentId: string;
   state: TaskProposalState;
   /** Set once started; the session stays null until it is opened. */

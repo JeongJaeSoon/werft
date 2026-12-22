@@ -175,6 +175,7 @@ export async function startTaskProposal(
       | "expireOnPress"
       | "recordSession"
       | "reopen"
+      | "claimStartPost"
       | "recordStartPost"
       | "withdrawForTarget"
     >;
@@ -359,6 +360,7 @@ export async function startTaskProposal(
   // Its issue or pull request read again: one gone, or closed since it was
   // proposed, is withdrawn; one that cannot be read now stays open.
   if (lookAround !== null && proposal.state === "open") {
+    if (lookAround.pastExpiry) return not("expired", "expired");
     const verdict = await deps.lookAroundTarget(proposal);
     if (verdict.kind === "unknown") {
       await deps.tellPresser(press, { message: "proposalTargetUnread" });
@@ -414,11 +416,16 @@ export async function startTaskProposal(
   if (listed && lookAround !== null) {
     let kept = lookAround.startPostTs;
     if (kept === null) {
+      // Its starter's other press is putting the post up, and goes on to open
+      // the task there.
+      if (!(await deps.store.claimStartPost({ ...key, starter }))) {
+        return not("already_started", "start_post_claimed");
+      }
       const posted = await deps.putUpStartPost(press, proposal);
+      kept = await deps.store.recordStartPost({ ...key, starter, ts: posted });
       if (posted === null) {
         return failed({ message: "proposalStartUnfinished" }, "no_start_post");
       }
-      kept = await deps.store.recordStartPost({ ...key, starter, ts: posted });
       // Put back to open in between: its post is left for nothing.
       if (kept === null) return not("unavailable", "not_started");
     }

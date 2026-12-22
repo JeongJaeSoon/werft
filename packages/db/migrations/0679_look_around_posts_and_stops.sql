@@ -2,8 +2,10 @@
 -- A look-around run's post and its proposals' cards: the `look_around_post`
 -- and `look_around_proposal` outbox kinds, each proposal's `importance` as its
 -- run judged it, and the post the task of a card in a run's list works under
--- (`start_post_ts`). Such a card is redrawn as a conversation's post is once
--- its task opened, so the index of cards a redraw may still be owed takes it.
+-- (`start_post_ts`), one press at a time putting it up
+-- (`start_post_claimed_at`). Such a card is redrawn as a conversation's post
+-- is once its task opened, so the index of cards a redraw may still be owed
+-- takes it.
 -- A proposal keeps its issue or pull request's state as the server read it
 -- when proposed (`target_state`), and when a later run read it again
 -- (`target_checked_at`). One found gone, or closed since, is withdrawn as
@@ -22,6 +24,7 @@ ALTER TABLE "slack_outbox" DROP CONSTRAINT IF EXISTS "slack_outbox_kind_check", 
 ALTER TABLE "slack_outbox" VALIDATE CONSTRAINT "slack_outbox_kind_check";--> statement-breakpoint
 ALTER TABLE "task_proposals" ADD COLUMN IF NOT EXISTS "importance" text;--> statement-breakpoint
 ALTER TABLE "task_proposals" ADD COLUMN IF NOT EXISTS "start_post_ts" text;--> statement-breakpoint
+ALTER TABLE "task_proposals" ADD COLUMN IF NOT EXISTS "start_post_claimed_at" timestamp with time zone;--> statement-breakpoint
 ALTER TABLE "task_proposals" ADD COLUMN IF NOT EXISTS "target_state" text;--> statement-breakpoint
 ALTER TABLE "task_proposals" ADD COLUMN IF NOT EXISTS "target_checked_at" timestamp with time zone;--> statement-breakpoint
 ALTER TABLE "task_proposals" DROP CONSTRAINT IF EXISTS "task_proposals_importance_check", ADD CONSTRAINT "task_proposals_importance_check" CHECK ("task_proposals"."importance" IS NULL OR ("task_proposals"."source_kind" = 'look_around' AND "task_proposals"."importance" IN ('high','medium','low'))) NOT VALID;--> statement-breakpoint
