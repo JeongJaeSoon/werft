@@ -3,6 +3,7 @@ import {
   announceLapsedInputWaits,
   createPostgresConversationCalls,
   createPostgresSessionCleanup,
+  createPostgresSlackUninstallPurge,
   createPostgresTaskCloses,
   createPostgresTaskProposalMessages,
   createPostgresTaskProposalStore,
@@ -281,6 +282,14 @@ export function reconcileOnce(
     applyTaskTimeRules: (limit) =>
       createPostgresTaskCloses(db).applyTimeRules(limit),
     applySessionCleanup: sessionCleanupStep(db, logger, onSettingUnread),
+    purgeSlackUninstalls: () =>
+      createPostgresSlackUninstallPurge(db).run(new Date(), (error) =>
+        logger.warn("Removed Slack install purge failed", {
+          error: String(error),
+        }),
+      ),
+    overdueSlackUninstalls: () =>
+      createPostgresSlackUninstallPurge(db).overdue(new Date()),
     reconcileOwnership: (options) => reconcileAgentOwnership(db, options),
     projectToolCalls: () =>
       projectToolCalls(db, {
