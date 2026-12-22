@@ -12,6 +12,7 @@ import {
   text,
   timestamp,
   unique,
+  uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
 import {
@@ -41,9 +42,10 @@ export const API_CONNECTION_PLACEMENTS = [
 ] as const;
 export type ApiConnectionPlacement = (typeof API_CONNECTION_PLACEMENTS)[number];
 
-// An HTTP API a workspace admin registered: the addresses its keys go to and
-// what requests may carry them. Deleting it deletes its hosts, fields, keys,
-// agents' switches and every key value.
+// An HTTP API's keys: the addresses they go to and what requests may carry
+// them. The workspace's, which every agent uses, or one agent's, which wins
+// over a workspace one of the same variable name. Deleting it deletes its
+// hosts, fields, keys and every key value.
 export const apiConnections = pgTable(
   "api_connections",
   {
@@ -52,7 +54,14 @@ export const apiConnections = pgTable(
       .notNull()
       .references(() => workspaces.id, { onDelete: "cascade" }),
     name: text().notNull(),
-    /** The levels whose keys it takes; none: both. */
+    /** Null: the workspace's. */
+    agentId: uuid("agent_id"),
+    /**
+     * Whether its hosts are opened by the connection itself: a workspace
+     * admin set them. Otherwise a key goes only to an address allowed apart.
+     */
+    opensHosts: boolean("opens_hosts").notNull().default(true),
+    /** Unused: a connection's level is its `agentId`. */
     subjectKinds: text("subject_kinds")
       .array()
       .$type<ApiConnectionSubjectKind[]>()
@@ -70,7 +79,21 @@ export const apiConnections = pgTable(
   },
   (table) => [
     unique("api_connections_workspace_id_key").on(table.workspaceId, table.id),
-    unique("api_connections_name_key").on(table.workspaceId, table.name),
+    uniqueIndex("api_connections_workspace_name_idx")
+      .on(table.workspaceId, table.name)
+      .where(sql`${table.agentId} IS NULL`),
+    uniqueIndex("api_connections_agent_name_idx")
+      .on(table.workspaceId, table.agentId, table.name)
+      .where(sql`${table.agentId} IS NOT NULL`),
+    foreignKey({
+      name: "api_connections_agent_fk",
+      columns: [table.workspaceId, table.agentId],
+      foreignColumns: [agents.workspaceId, agents.id],
+    }).onDelete("cascade"),
+    check(
+      "api_connections_opens_hosts_check",
+      sql`${table.opensHosts} OR ${table.agentId} IS NOT NULL`,
+    ),
     check(
       "api_connections_value_check",
       sql`${table.name} = btrim(${table.name}) AND char_length(${table.name}) BETWEEN 1 AND 64 AND ${table.subjectKinds} <@ ARRAY[${sqlLiterals(API_CONNECTION_SUBJECT_KINDS)}]::text[] AND (${table.methods} IS NULL OR (cardinality(${table.methods}) > 0 AND ${table.methods} <@ ARRAY[${sqlLiterals(EGRESS_ENTRY_METHODS)}]::text[])) AND (cardinality(${table.pathPatterns}) = 0 OR '' <> ALL(${table.pathPatterns}))`,
@@ -111,13 +134,16 @@ export const apiConnectionHosts = pgTable(
 
 // One key a connection's requests carry: the variable a session finds its
 // stand-in under and where the proxy puts the real value. A variable name is
-// the workspace's one connection's, or two would meet in a session.
+// one connection's at each level (the workspace's, each agent's), or two would
+// meet in a session.
 export const apiConnectionFields = pgTable(
   "api_connection_fields",
   {
     connectionId: uuid("connection_id").notNull(),
     workspaceId: uuid("workspace_id").notNull(),
     fieldNo: integer("field_no").notNull(),
+    /** Its connection's `agentId`, for the name index. */
+    agentId: uuid("agent_id"),
     envName: text("env_name").notNull(),
     placement: text().$type<ApiConnectionPlacement>().notNull(),
     /** The header's (lower-case) or query parameter's name; null otherwise. */
@@ -137,10 +163,12 @@ export const apiConnectionFields = pgTable(
       columns: [table.workspaceId, table.connectionId],
       foreignColumns: [apiConnections.workspaceId, apiConnections.id],
     }).onDelete("cascade"),
-    unique("api_connection_fields_env_name_key").on(
-      table.workspaceId,
-      table.envName,
-    ),
+    uniqueIndex("api_connection_fields_workspace_env_name_idx")
+      .on(table.workspaceId, table.envName)
+      .where(sql`${table.agentId} IS NULL`),
+    uniqueIndex("api_connection_fields_agent_env_name_idx")
+      .on(table.workspaceId, table.agentId, table.envName)
+      .where(sql`${table.agentId} IS NOT NULL`),
     check(
       "api_connection_fields_value_check",
       sql`${table.fieldNo} >= 1 AND ${table.envName} ~ ${sql.raw(`'${ENV_VARIABLE_NAME_PATTERN}'`)} AND ${table.placement} IN (${sqlLiterals(API_CONNECTION_PLACEMENTS)}) AND CASE ${table.placement} WHEN 'header' THEN ${table.paramName} IS NOT NULL AND ${table.paramName} ~ '^[a-z0-9][a-z0-9_-]*$' WHEN 'query' THEN ${table.paramName} IS NOT NULL AND ${table.paramName} <> '' AND ${table.paramName} !~ '[&=# ]' ELSE ${table.paramName} IS NULL END AND ${table.fakePrefix} ~ '^[!-~]*$' AND (${table.fakeLength} IS NULL OR ${table.fakeLength} BETWEEN char_length(${table.fakePrefix}) + 1 AND 4096)`,
@@ -181,9 +209,8 @@ export const apiConnectionKeys = pgTable(
   ],
 );
 
-// A connection an agent admin turned on for an agent: a row is on, and none
-// is off. Both keys carry the workspace, so a row cannot pair an agent with
-// another workspace's connection.
+// Unused: every agent uses the workspace's connections. Dropped once no
+// running release writes it.
 export const agentApiConnections = pgTable(
   "agent_api_connections",
   {
@@ -262,5 +289,9 @@ export const egressRequests = pgTable(
       table.allowedAt,
     ),
     index("egress_requests_session_idx").on(table.sessionId, table.allowedAt),
+    // A connection's last use.
+    index("egress_requests_connection_idx")
+      .on(table.connectionId, table.allowedAt)
+      .where(sql`${table.keySubject} IS NOT NULL`),
   ],
 );

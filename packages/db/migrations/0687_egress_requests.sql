@@ -34,4 +34,5 @@ ALTER TABLE "egress_requests" DROP CONSTRAINT IF EXISTS "egress_requests_attempt
 ALTER TABLE "egress_requests" DROP CONSTRAINT IF EXISTS "egress_requests_turn_id_turns_id_fk", ADD CONSTRAINT "egress_requests_turn_id_turns_id_fk" FOREIGN KEY ("turn_id") REFERENCES "public"."turns"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 CREATE INDEX IF NOT EXISTS "egress_requests_agent_idx" ON "egress_requests" USING btree ("workspace_id","agent_id","allowed_at");--> statement-breakpoint
 CREATE INDEX IF NOT EXISTS "egress_requests_session_idx" ON "egress_requests" USING btree ("session_id","allowed_at");--> statement-breakpoint
+CREATE INDEX IF NOT EXISTS "egress_requests_connection_idx" ON "egress_requests" USING btree ("connection_id","allowed_at") WHERE "egress_requests"."key_subject" IS NOT NULL;--> statement-breakpoint
 RESET lock_timeout;

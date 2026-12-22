@@ -3592,6 +3592,13 @@
       "when": 1797965007475,
       "tag": "0687_egress_requests",
       "breakpoints": true
+    },
+    {
+      "idx": 688,
+      "version": "7",
+      "when": 1797969377241,
+      "tag": "0688_api_connection_levels",
+      "breakpoints": true
     }
   ]
 }
