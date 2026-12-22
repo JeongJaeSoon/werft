@@ -68313,13 +68313,25 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Success */
+            /** @description The repositories, per agent. */
             200: {
                 headers: {
                     "X-Request-Id": components["headers"]["RequestId"];
                     [name: string]: unknown;
                 };
                 content: {
+                    /**
+                     * @example {
+                     *       "items": [
+                     *         {
+                     *           "agent_id": "019a0000-0000-7000-8000-0000000000a2",
+                     *           "agent_name": "Builder",
+                     *           "repository_id": "acme/billing",
+                     *           "notified_at": "2026-12-01T00:00:00.000Z"
+                     *         }
+                     *       ]
+                     *     }
+                     */
                     "application/json": components["schemas"]["ListRepositoryDockerNoticesResponse"];
                 };
             };

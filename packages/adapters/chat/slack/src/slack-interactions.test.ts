@@ -28,9 +28,9 @@ import {
   type SurfacePromptCard,
 } from "@werft-ai/platform";
 import { slackAiLabelBlock } from "./slack-ai-label.ts";
+import type { DockerBlocker } from "./slack-docker-block.ts";
 import {
   createSlackInteractionService,
-  type DockerBlocker,
   type SlackInteractionDeps,
 } from "./slack-interactions.ts";
 import { SLACK_PROMPT_MESSAGES, slackPromptMessage } from "./slack-prompts.ts";
@@ -1690,7 +1690,7 @@ describe("the [Block] button on a docker notice", () => {
         slackUserId: LINKED,
       },
     ]);
-    expect(settledText()).toBe("Mina blocked docker");
+    expect(settledText()).toBe("Mina blocked Docker");
     expect(JSON.stringify(called("update")[0]?.args)).not.toContain(
       '"actions"',
     );

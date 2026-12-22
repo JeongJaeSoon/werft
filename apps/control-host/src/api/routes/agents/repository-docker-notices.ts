@@ -1,5 +1,4 @@
 import { listRepositoryDockerNoticesResponseSchema } from "@werft-ai/contracts";
-import type { repositoryDockerNoticesFor } from "@werft-ai/db";
 import { type ApiRouter, apiRoute, jsonWithSchema } from "../../app.ts";
 
 export function registerRepositoryDockerNoticeRoutes(
@@ -7,7 +6,14 @@ export function registerRepositoryDockerNoticeRoutes(
   noticesFor: (
     workspaceId: string,
     userId: string,
-  ) => Promise<Awaited<ReturnType<typeof repositoryDockerNoticesFor>>>,
+  ) => PromiseLike<
+    readonly {
+      agentId: string;
+      agentName: string;
+      repositoryId: string;
+      notifiedAt: Date;
+    }[]
+  >,
 ) {
   apiRoute(router, "listRepositoryDockerNotices", async (context) => {
     const caller = context.get("caller");

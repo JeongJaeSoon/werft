@@ -149,10 +149,10 @@ describe("a line to an agent's admin", () => {
       "https://console.example",
     );
     expect(sent.outcome.kind).toBe("sent");
-    const posted = JSON.stringify(fakeSlack.messages[0]);
-    expect(posted).toContain('"action_id":"docker.block"');
-    expect(posted).toContain(agentId);
-    expect(posted).toContain(
+    const blocks = String(fakeSlack.messages[0]?.options?.blocks);
+    expect(blocks).toContain('"action_id":"docker.block"');
+    expect(blocks).toContain(`"value":"{\\"a\\":\\"${agentId}\\"}"`);
+    expect(blocks).toContain(
       `https://console.example/agents/${agentId}?tab=settings`,
     );
   });

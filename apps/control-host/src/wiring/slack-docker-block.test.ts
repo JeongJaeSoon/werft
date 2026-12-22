@@ -6,6 +6,7 @@ import {
   type WorkspaceRole,
 } from "@werft-ai/contracts";
 import {
+  agentAdmins,
   createDatabaseIdentityReader,
   createPostgresAgentStore,
   createPostgresCredentialBindingStore,
@@ -185,6 +186,7 @@ test("[Block] judges the presser as they are now and changes nothing for anyone 
   await db
     .delete(memberTeamMembers)
     .where(eq(memberTeamMembers.userId, adminId));
+  await db.delete(agentAdmins).where(eq(agentAdmins.userId, adminId));
   await db
     .delete(memberships)
     .where(
