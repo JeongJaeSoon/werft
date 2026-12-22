@@ -41,6 +41,7 @@ const CONVERSATION_RUNTIME_ROUTE_RANKS: Record<string, LineRank> = {
   "/heartbeat": "finishing",
   "/read-tool": "other",
   "/decision-tool": "other",
+  "/follow-up-tool": "other",
 };
 
 /**
