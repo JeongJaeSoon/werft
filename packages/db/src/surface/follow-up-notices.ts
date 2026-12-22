@@ -16,6 +16,7 @@ import { sql } from "drizzle-orm";
 import { createPostgresFollowUpStore } from "../conversations/index.ts";
 import type { Database } from "../queries.ts";
 import { rowsOf } from "../statement-rows.ts";
+import { MENTION_RETRY_NOTICE_KEY_PREFIX } from "./mention-turn-retries.ts";
 import { noticeLocale } from "./notice-locale.ts";
 import { createPostgresSlackOutboxStore } from "./slack-outbox.ts";
 
@@ -23,9 +24,12 @@ import { createPostgresSlackOutboxStore } from "./slack-outbox.ts";
 export const followUpDownKey = (followUpId: string) =>
   `follow-up-down:${followUpId}`;
 
-/** One "cancelled" line per follow-up. */
+/**
+ * One "cancelled" line per follow-up. Under the retry line's prefix, so it is
+ * not read as something that went out of the turn that wrote it.
+ */
 export const followUpCancelledKey = (followUpId: string) =>
-  `follow-up-cancelled:${followUpId}`;
+  `${MENTION_RETRY_NOTICE_KEY_PREFIX}follow-up-cancelled:${followUpId}`;
 
 /**
  * The follow-ups as a turn's tool writes them: a cancel says so with a grey

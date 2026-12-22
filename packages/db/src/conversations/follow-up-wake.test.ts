@@ -575,10 +575,14 @@ describe("waking a due follow-up", () => {
         workspaceId: world.workspaceId,
         card: { language },
       });
+      // Lends this agent the fixture's release for its language: with the
+      // foreign key on, an agent takes a release of its own alone.
+      await client.exec("SET session_replication_role = replica");
       await client.query(
         "UPDATE agents SET active_release_id = $2, activation_revision = 0 WHERE id = $1",
         [world.agentId, releaseId],
       );
+      await client.exec("SET session_replication_role = origin");
       const followUp = await due({ agoMs: -MINUTE });
       const turnId = await followUpTurn(db, world, topicId);
       expect((await cancelInThread())?.followUp.id).toBe(followUp.id);
