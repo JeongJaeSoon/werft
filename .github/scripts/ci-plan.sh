@@ -210,8 +210,17 @@ release_pending() {
 
 event=${GITHUB_EVENT_NAME:-}
 base=
+stacked=false
 if [ "$event" = pull_request ] && [ "${BASE_REF:-}" = main ]; then
   base="${BASE_SHA:?BASE_SHA is required for a pull request}"
+elif [ "$event" = pull_request ]; then
+  # A stacked pull request is planned by everything that differs from main now,
+  # the pull requests below it included: what they proved is not relied on.
+  # A main that cannot be fetched keeps the full plan.
+  if git fetch --no-tags --depth=1 origin main; then
+    base=$(git rev-parse FETCH_HEAD)
+    stacked=true
+  fi
 elif [ "$event" = push ] && [ "${GITHUB_REF:-}" = refs/heads/main ]; then
   base=${BEFORE_SHA:-}
   # A new branch or a missing event range must keep full validation.
@@ -238,7 +247,7 @@ fi
 # only the merge's own first parent may stand in for it: when the checkout is
 # GitHub's two-parent merge of this very head (HEAD^2 = the event's head SHA),
 # HEAD^1 is the main this run tests against.
-if [ -n "$base" ] && [ "$event" = pull_request ]; then
+if [ -n "$base" ] && [ "$event" = pull_request ] && [ "$stacked" = false ]; then
   first_parent=$(git rev-parse --verify -q 'HEAD^1' || true)
   second_parent=$(git rev-parse --verify -q 'HEAD^2' || true)
   third_parent=$(git rev-parse --verify -q 'HEAD^3' || true)
@@ -252,7 +261,7 @@ fi
 diff_base=
 if [ -n "$base" ]; then
   checkout_base=$(git rev-parse --verify 'HEAD^1' 2>/dev/null || true)
-  if [ "$event" = push ] || [ "$base" = "$checkout_base" ]; then
+  if [ "$event" = push ] || [ "$stacked" = true ] || [ "$base" = "$checkout_base" ]; then
     diff_base=$base
     paths="${RUNNER_TEMP:?}/ci-paths"
     git diff --name-only --no-renames -z "$base" HEAD >"$paths"
