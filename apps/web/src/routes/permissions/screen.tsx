@@ -27,6 +27,7 @@ import {
 } from "../../api/queries.ts";
 import { useHasPermission } from "../../auth/guard.tsx";
 import { LoadFailure } from "../../components/load-failure.tsx";
+import { reasonKey } from "../../components/refusal.ts";
 import { StatusScreen } from "../../components/status-screen.tsx";
 import { errorKey, useI18n } from "../../i18n/i18n.tsx";
 import {
@@ -223,7 +224,9 @@ function Editor({ data }: { data: WorkspacePermissions }) {
           <p role="alert">
             {t(
               isApiError(error, "BAD_REQUEST")
-                ? "permissions.invalid"
+                ? (reasonKey(error, {
+                    primary_owner_denied: "permissions.primaryOwnerDenied",
+                  }) ?? "permissions.invalid")
                 : errorKey(isApiError(error) ? error.code : "UNKNOWN"),
             )}
           </p>

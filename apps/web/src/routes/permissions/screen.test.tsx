@@ -184,6 +184,26 @@ test("a team assignment keeps multiple roles and groups and removes deleted refe
   await screen.findByText("Writers");
 });
 
+test("a denial of the primary owner is refused in its own words", async () => {
+  const user = await setupUser();
+  renderAt(page, {
+    ...routes,
+    [`POST ${endpoint}/preview`]: () =>
+      apiError(400, "BAD_REQUEST", "Refused", false, {
+        reason_code: "primary_owner_denied",
+      }),
+  });
+  await user.click(await screen.findByRole("tab", { name: "할당" }));
+  await user.selectOptions(
+    await screen.findByRole("combobox", { name: "세션에 글 보내기" }),
+    "deny",
+  );
+  await user.click(await screen.findByRole("button", { name: "변경 검토" }));
+  await screen.findByText(
+    /프라이머리 오너에게는 거부를 직접 지정할 수 없습니다/,
+  );
+});
+
 test("a stale import never sends a replacement", async () => {
   const user = await setupUser();
   const { api } = renderAt(page, {

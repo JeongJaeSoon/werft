@@ -379,18 +379,20 @@ describe("a grant against what it cannot lift", () => {
     ).toBe("role");
   });
 
-  test("a session not shared with them stays missing", async () => {
+  test("a session not shared with them stays missing, to the primary owner too", async () => {
     const hidden = { visibleTo: async () => false };
-    for (const [action, sources] of [
-      ["session.submit", send],
-      ["session.control", control],
-    ] as const) {
-      expect(
-        await reason("outside", action, onSession, {
-          sources: [...sources],
-          sessions: hidden,
-        }),
-      ).toBe("not_found");
+    for (const column of ["outside", "primary"] as const) {
+      for (const [action, sources] of [
+        ["session.submit", send],
+        ["session.control", control],
+      ] as const) {
+        expect(
+          await reason(column, action, onSession, {
+            sources: [...sources],
+            sessions: hidden,
+          }),
+        ).toBe("not_found");
+      }
     }
   });
 

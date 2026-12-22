@@ -80,13 +80,13 @@ export function emptyPermissionPolicy(workspaceId: string): PermissionPolicy {
   };
 }
 
-function invalid(reason: string): never {
-  throw new SessionServiceError(
-    "BAD_REQUEST",
-    "Invalid workspace permission policy",
-    undefined,
-    { reason_code: reason },
-  );
+function invalid(
+  reason: string,
+  message = "Invalid workspace permission policy",
+): never {
+  throw new SessionServiceError("BAD_REQUEST", message, undefined, {
+    reason_code: reason,
+  });
 }
 
 function readDocument(text: string): unknown {
@@ -156,15 +156,49 @@ export function validatePermissionPolicy(
   return policy;
 }
 
-/** Preview against a specific revision, using live targets from that workspace. */
+const denies = (entry: PermissionAssignment | undefined, action: string) =>
+  entry?.permissions.some((p) => p.action === action && p.effect === "deny") ===
+  true;
+
+/**
+ * Preview against a specific revision, using live targets from that workspace.
+ * A target no longer live keeps an assignment the current revision, or the
+ * one before it (an undo), already has; the primary owner keeps a denial the
+ * current one has, which permissionSources leaves out.
+ */
 export function previewPermissionPolicy(
   current: PermissionPolicy,
   input: unknown,
-  targets: { user: ReadonlySet<string>; team: ReadonlySet<string> },
+  targets: {
+    user: ReadonlySet<string>;
+    team: ReadonlySet<string>;
+    primaryOwner: string | null;
+    previous: PermissionPolicy | null;
+  },
 ) {
   const policy = validatePermissionPolicy(input, current.workspace_id);
-  for (const { target } of policy.assignments) {
-    if (!targets[target.kind].has(target.id)) invalid("unknown_target");
+  const saved = new Map(current.assignments.map((a) => [targetKey(a), a]));
+  const known = new Set([
+    ...saved.keys(),
+    ...(targets.previous?.assignments.map(targetKey) ?? []),
+  ]);
+  for (const entry of policy.assignments) {
+    const { target, permissions } = entry;
+    const key = targetKey(entry);
+    if (!targets[target.kind].has(target.id) && !known.has(key))
+      invalid("unknown_target");
+    if (
+      target.kind === "user" &&
+      target.id === targets.primaryOwner &&
+      permissions.some(
+        ({ action }) =>
+          denies(entry, action) && !denies(saved.get(key), action),
+      )
+    )
+      invalid(
+        "primary_owner_denied",
+        "The primary owner cannot be denied a permission",
+      );
   }
   const changes: PermissionPreview["changes"] = [];
   for (const section of ["groups", "roles", "assignments"] as const) {
@@ -188,11 +222,16 @@ export function previewPermissionPolicy(
   return { policy, changes };
 }
 
-/** Expand only the person's direct assignments and current teams in this workspace. */
+/**
+ * Expand only the person's direct assignments and current teams in this
+ * workspace. No denial reaches the workspace's primary owner, however it
+ * came to them: the one exception to a denial winning.
+ */
 export function permissionSources(
   policy: PermissionPolicy,
   userId: string,
   teamIds: ReadonlySet<string>,
+  primaryOwner: boolean,
 ): PermissionSource[] {
   const roles = new Map(policy.roles.map((role) => [role.id, role]));
   const groups = new Map(policy.groups.map((group) => [group.id, group]));
@@ -226,7 +265,9 @@ export function permissionSources(
       add(role.permissions, role.groups, roleId);
     }
   }
-  return sources;
+  return primaryOwner
+    ? sources.filter(({ effect }) => effect !== "deny")
+    : sources;
 }
 
 /** Starting a task submits work to a session after its conversation checks. */
