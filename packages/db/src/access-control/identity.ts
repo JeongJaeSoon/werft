@@ -2,7 +2,6 @@ import {
   clampDisplayName,
   parseRequestId,
   type UserLocale,
-  type WorkspaceRole,
 } from "@werft-ai/contracts";
 import {
   BootstrapDoneError,
@@ -22,8 +21,6 @@ import {
   type IssueSetupLinkResult,
   type LiveMembership,
   type MembershipRole,
-  managesMembers,
-  passwordResetVerdict,
   SetupLinkEmailMismatchError,
   SetupLinkInvalidError,
 } from "@werft-ai/platform";
@@ -69,7 +66,11 @@ import {
   passwordOpenTo,
   revokePasswordSessions,
 } from "./login-settings.ts";
-import { namePrimaryOwner } from "./people-locks.ts";
+import {
+  recordPrimaryOwnerReset,
+  resetVerdictOn,
+} from "./password-reset-verdict.ts";
+import { isPrimaryOwner, namePrimaryOwner } from "./people-locks.ts";
 import { wakeRevokedWebSessions } from "./web-session-wake.ts";
 
 // Identity queries for the cookie-session path. API keys keep
@@ -414,7 +415,13 @@ export async function issuePasswordReset(
         ),
       );
     const issuer = locked.find((row) => row.id === input.issuedBy);
-    const verdict = resetVerdictOn(roles, input.issuedBy, input);
+    const verdict = resetVerdictOn(
+      roles,
+      input.issuedBy,
+      input,
+      // The target's user row is locked, so naming them waits.
+      await isPrimaryOwner(tx, input.userId, null),
+    );
     if (
       !issuer ||
       issuer.passwordHash !== input.issuerPasswordHash ||
@@ -436,6 +443,10 @@ export async function issuePasswordReset(
     }
     if (verdict === "target") {
       return { outcome: "admin_elsewhere" };
+    }
+    if (verdict === "primary_owner") {
+      await recordPrimaryOwnerReset(tx, input);
+      return { outcome: "primary_owner" };
     }
     // A password nobody may sign in with is not handed out.
     if (!passwordOpenTo(settings, input.userId)) {
@@ -675,7 +686,12 @@ export async function consumePasswordReset(
     // back does not bring it back.
     if (
       reset.issuedBy !== null &&
-      resetVerdictOn(roles, reset.issuedBy, member) !== null
+      resetVerdictOn(
+        roles,
+        reset.issuedBy,
+        member,
+        await isPrimaryOwner(tx, reset.userId, null),
+      ) !== null
     ) {
       await tx
         .update(passwordResets)
@@ -747,29 +763,6 @@ export async function consumePasswordReset(
       userId: reset.userId,
       workspaceId: reset.workspaceId,
     };
-  });
-}
-
-/**
- * passwordResetVerdict on live membership rows of the issuer and the target:
- * `target` is the target's row in the link's workspace.
- */
-function resetVerdictOn(
-  roles: readonly { userId: string; workspaceId: string; role: string }[],
-  issuerId: string,
-  target: { userId: string; workspaceId: string },
-) {
-  const issuer = roles.find(
-    (row) => row.userId === issuerId && row.workspaceId === target.workspaceId,
-  );
-  // The memberships CHECK holds role to the workspace roles.
-  return passwordResetVerdict((issuer?.role as WorkspaceRole) ?? null, {
-    adminElsewhere: roles.some(
-      (row) =>
-        row.userId === target.userId &&
-        row.workspaceId !== target.workspaceId &&
-        managesMembers(row.role),
-    ),
   });
 }
 

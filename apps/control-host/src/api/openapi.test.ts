@@ -609,6 +609,7 @@ describe("OpenAPI document", () => {
         "/v1/workspaces/{id}/slack/apps/{app_id}",
         "/v1/workspaces/{id}/slack/apps/{app_id}/secrets/{purpose}",
         "/v1/workspaces/{id}/members/{userId}/password-reset",
+        "/v1/workspaces/{id}/primary-owner",
         "/v1/takeovers",
         "/v1/agents/{id}/departed-requester-sessions",
         "/v1/task-proposals",

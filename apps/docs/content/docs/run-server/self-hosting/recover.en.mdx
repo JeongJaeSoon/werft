@@ -112,7 +112,7 @@ Stdout starts with `closing` (draining), `closed`, or `already_closed` (exit cod
 
 ### 2. Sign-in recovery (SSO outage) [#2-로그인-복구-sso-장애]
 
-If the emergency admin knows their password, sign in via **Emergency admin sign-in** on `/login` and disable or fix the broken provider under **Settings > Workspace > Login**. Otherwise run `login-recovery.ts` inside the API container.
+If the emergency admin is also the [primary owner](/run-server/self-hosting/users-and-keys#5-멤버-내보내기와-인수) and knows their password, sign in via **Emergency admin sign-in** on `/login` and disable or fix the broken provider under **Settings > Workspace > Login**. Only the primary owner can change sign-in methods, so in every other case run `login-recovery.ts` inside the API container.
 
 1. Inspect the current sign-in state (`password_login`, `emergency_admin.eligible`, `providers`).
 
@@ -150,7 +150,22 @@ jq -n --arg token "$WERFT_RESET_TOKEN" --arg password "$WERFT_NEW_PASSWORD" '{to
 unset WERFT_RESET_TOKEN WERFT_NEW_PASSWORD
 ```
 
-5. Sign in, fix the IdP configuration, and re-enable it after test sign-in passes. To close password sign-in again, follow [Configure SSO sign-in](/run-server/self-hosting/sso#10-비밀번호-로그인-닫기와-비상-관리자).
+5. Sign in, fix the IdP configuration, and re-enable it after test sign-in passes. Only the primary owner can fix and re-enable a provider. If the primary owner cannot sign in, name another admin with the command below. To close password sign-in again, follow [Configure SSO sign-in](/run-server/self-hosting/sso#10-비밀번호-로그인-닫기와-비상-관리자).
+
+#### When the primary owner is gone [#프라이머리-오너가-사라졌을-때]
+
+If the [primary owner](/run-server/self-hosting/users-and-keys#5-멤버-내보내기와-인수) has left or cannot sign in, the operator names another active admin as primary owner. The previous one stays an admin. If the person is not an admin yet, make them one first. This is not `bootstrap-owner`, which creates the first admin when no active admin exists.
+
+```bash
+docker exec "$API_CONTAINER" bun run apps/control-host/src/main.ts admin set-primary-owner --email next@example.com
+```
+
+```bash
+kubectl -n werft exec deploy/werft-api -c api -- \
+  bun run apps/control-host/src/main.ts admin set-primary-owner --email next@example.com
+```
+
+The output starts with `set`, or `unchanged` when that person already is the primary owner. If no active admin has the address (unknown address, member, or disabled), nothing changes and the command exits with code `3`. The audit log records a `set_primary_owner` receipt (`via: operator_cli`), and the container log gets a `primary_owner_set` line.
 
 ### 3. Change the master key [#3-마스터-키-바꾸기]
 

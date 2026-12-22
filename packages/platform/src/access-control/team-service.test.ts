@@ -243,6 +243,10 @@ function recordingStore() {
       calls.push(`joined:${workspaceId}:${userId}:${JSON.stringify(query)}`);
       return { items: [{ ...TEAM_ROW, role: "lead" }], nextCursor: null };
     },
+    async workspaceAdmins(workspaceId) {
+      calls.push(`admins:${workspaceId}`);
+      return [{ displayName: "Admin", primaryOwner: true }];
+    },
     async isMember(workspaceId, teamId, userId) {
       return (
         workspaceId === WORKSPACE &&
@@ -847,9 +851,11 @@ describe("one's own teams", () => {
     expect(await s.teams.listMyTeams(caller("member"), PAGE)).toEqual({
       items: [{ id: TEAM_ROW.id, name: TEAM_ROW.name, role: "lead" }],
       next_cursor: null,
+      workspace_admins: [{ display_name: "Admin", primary_owner: true }],
     });
     expect(s.calls).toEqual([
       `joined:${WORKSPACE}:${USERS.member}:${JSON.stringify(PAGE)}`,
+      `admins:${WORKSPACE}`,
     ]);
     expect(s.recorded).toEqual([]);
   });

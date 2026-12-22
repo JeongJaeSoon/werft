@@ -38,10 +38,13 @@ export class AuthorizationUndecidedError extends SessionServiceError {
 export const NOT_FOUND = () =>
   new SessionServiceError("NOT_FOUND", "Resource not found");
 
+/** The primary owner stays a live admin until they hand the role on. */
 export const PRIMARY_OWNER = () =>
   new SessionServiceError(
-    "FORBIDDEN",
-    "The primary owner stays an active admin",
+    "REVISION_CONFLICT",
+    "This person is the primary owner; transfer primary owner first",
+    undefined,
+    { reason_code: "primary_owner" },
   );
 
 /** The emergency admin stays a live admin with a password. */
