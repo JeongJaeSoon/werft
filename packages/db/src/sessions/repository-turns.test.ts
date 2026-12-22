@@ -1,6 +1,9 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import type { PGlite } from "@electric-sql/pglite";
-import { GITHUB_CEILING_DEFAULT } from "@werft-ai/contracts";
+import {
+  GITHUB_CEILING_DEFAULT,
+  TURN_RAN_LONG_REASON,
+} from "@werft-ai/contracts";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { and, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
@@ -171,6 +174,25 @@ test("a person's first turn carries the commands and the claim the values, and s
   // The same worker's next turn is handed nothing again.
   const next = await gateway.nextInput(worker.principal, worker.scope);
   expect(next.input?.message).toBe("second input");
+});
+
+test("a turn that stops at a boundary and carries on is not judged", async () => {
+  const { sessionId } = await sessionWithConfig();
+  const { gateway, worker, input } = await firstTurn(sessionId);
+  await gateway.finalize(worker.principal, {
+    ...worker.scope,
+    turn_id: input.turn_id,
+    finalize_key: `${worker.scope.attempt_id}:${input.turn_id}`,
+    final_source_sequence: 0,
+    terminal: {
+      status: "interrupted",
+      reason: TURN_RAN_LONG_REASON,
+      result: null,
+      usage: null,
+    },
+    checkpoint: null,
+  });
+  expect(await deliveries()).toMatchObject([{ outcome: null }]);
 });
 
 test("a look-around turn gets no command and no value, and counts no silent run", async () => {
