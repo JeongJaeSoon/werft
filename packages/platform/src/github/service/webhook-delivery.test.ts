@@ -178,6 +178,7 @@ describe("the counters a delivery meets", () => {
     const secret = randomBytes(24).toString("hex");
     const calls: string[] = [];
     const pushed: GitHubPush[] = [];
+    const installations: GitHubInstallationChange[] = [];
     const deliveries = createGitHubWebhookDeliveries({
       webhookSecrets: async (appId) => {
         calls.push(`read:${appId}`);
@@ -187,6 +188,9 @@ describe("the counters a delivery meets", () => {
       },
       pushed: async (push) => {
         pushed.push(push);
+      },
+      installationChanged: (change) => {
+        installations.push(change);
       },
       gate: {
         lookup: () => {
@@ -203,15 +207,20 @@ describe("the counters a delivery meets", () => {
         },
       },
     });
-    const deliver = (appId: string, signer = secret) =>
+    const deliver = (
+      appId: string,
+      signer = secret,
+      event = "push",
+      body = PUSH_BODY,
+    ) =>
       deliveries.receive({
         appId,
-        event: "push",
+        event,
         deliveryId: "d-1",
-        signature: sign(PUSH_BODY, signer),
-        body: new TextEncoder().encode(PUSH_BODY),
+        signature: sign(body, signer),
+        body: new TextEncoder().encode(body),
       });
-    return { calls, pushed, deliver };
+    return { calls, pushed, installations, deliver };
   }
 
   test("a forged delivery is counted nowhere, and an unknown App's read is counted once before it", async () => {
@@ -249,5 +258,19 @@ describe("the counters a delivery meets", () => {
     });
     expect(calls).toEqual(["lookup", "read:1234", "admit:1234"]);
     expect(pushed).toEqual([]);
+  });
+
+  test("a signed installation event past the App rate limit does not change any installation", async () => {
+    const { calls, installations, deliver } = counted({ admitOk: false });
+    const body = JSON.stringify({
+      action: "suspend",
+      installation: { id: 60 },
+    });
+    expect(await deliver("1234", undefined, "installation", body)).toEqual({
+      kind: "rate_limited",
+      retryAfter: 9,
+    });
+    expect(calls).toEqual(["lookup", "read:1234", "admit:1234"]);
+    expect(installations).toEqual([]);
   });
 });

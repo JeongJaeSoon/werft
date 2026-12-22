@@ -4436,6 +4436,15 @@ describe("architecture", () => {
     ]);
   });
 
+  test("the API wires verified installation webhooks to the GitHub credential registry", async () => {
+    const server = await Bun.file(
+      join(root, "apps/control-host/src/api/server.ts"),
+    ).text();
+    expect(server).toMatch(
+      /createGitHubWebhookDeliveries\(\{[\s\S]*?installationChanged:\s*registeredGitHub\.installationChanged,\s*pushed:/,
+    );
+  });
+
   test("db sessions and its Wache folders meet only at index.ts: Wache reaches sessions through sessions/index.ts, sessions imports no surface or conversations file, and only index.ts puts a Wache part with a session factory", async () => {
     expect(await dbSessionSurfaceSeams(root)).toEqual([]);
   });

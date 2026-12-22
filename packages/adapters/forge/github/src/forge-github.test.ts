@@ -39,6 +39,8 @@ import {
   REFRESH_BEFORE_EXPIRY_MS,
 } from "./forge-github.ts";
 
+import { createInstallationCredentials } from "./installation-credentials.ts";
+
 const keys = generateKeyPairSync("rsa", { modulusLength: 2048 });
 const privateKey = keys.privateKey
   .export({ type: "pkcs1", format: "pem" })
@@ -469,6 +471,38 @@ describe("a GitHub App connection", () => {
     },
   );
 
+  test("a cache hit waiting for a mint is also discarded after installation invalidation", async () => {
+    const mint = Promise.withResolvers<{
+      username: string;
+      password: string;
+    }>();
+    const started = Promise.withResolvers<void>();
+    const joined = Promise.withResolvers<void>();
+    let lookups = 0;
+    const credentials = createInstallationCredentials({
+      findInstallation: async () => {
+        if (++lookups === 2) joined.resolve();
+        return { id: 1, suspended: false };
+      },
+      issue: () => {
+        started.resolve();
+        return mint.promise;
+      },
+      lookupFailure: (cause) => new Error("installation lookup", { cause }),
+      now: () => new Date(),
+    });
+    const first = credentials.credentialFor([repo], WRITE, "session");
+    await started.promise;
+    const same = credentials.credentialFor([repo], WRITE, "session");
+    await joined.promise;
+    await Bun.sleep(0);
+    credentials.installationChanged(1, true);
+    mint.resolve({ username: "fixture", password: "fixture" });
+    expect(
+      (await Promise.allSettled([first, same])).map((one) => one.status),
+    ).toEqual(["rejected", "rejected"]);
+  });
+
   test("names itself Werft in the User-Agent", async () => {
     const calls = spyOn(globalThis, "fetch");
     try {
@@ -833,6 +867,58 @@ describe("the App registered in the console", () => {
       status: 201,
       body: { repositories: ["app"], permissions: { contents: "read" } },
     });
+  });
+
+  test("registry installation events isolate Apps and connections and an unsuspend reopens the matching one", async () => {
+    const author = credential();
+    const other = credential({ id: "8b0d2f4e-0000-4000-8000-000000000002" });
+    const registry = createRegisteredGitHubConnections({
+      store: {
+        credentials: async (role) => (role === "author" ? [author, other] : []),
+      },
+      paced: false,
+    });
+    await registry.refresh();
+    const connection = registry
+      .connections("author")
+      .find((entry) => entry.id === author.id)?.connection;
+    const otherConnection = registry
+      .connections("author")
+      .find((entry) => entry.id === other.id)?.connection;
+    if (connection === undefined || otherConnection === undefined)
+      throw new Error("fixture connections missing");
+    const initial = await connection.credential(repo, WRITE, "session");
+    const event = {
+      installationId: 1,
+      appId: author.appId,
+      connectionIds: [author.id],
+      action: "suspend" as const,
+    };
+
+    registry.installationChanged({ ...event, appId: 202 });
+    expect((await connection.credential(repo, WRITE, "session")).fresh).toBe(
+      false,
+    );
+
+    registry.installationChanged({ ...event, connectionIds: [other.id] });
+    await expect(
+      otherConnection.credential(repo, WRITE, "session"),
+    ).rejects.toThrow("installation access changed");
+    expect((await connection.credential(repo, WRITE, "session")).fresh).toBe(
+      false,
+    );
+
+    registry.installationChanged(event);
+    await expect(connection.credential(repo, WRITE, "session")).rejects.toThrow(
+      "installation access changed",
+    );
+    registry.installationChanged({ ...event, action: "unsuspend" });
+    const resumed = await connection.credential(repo, WRITE, "session");
+    expect(resumed.fresh).toBe(true);
+    expect(resumed.credential.password).not.toBe(initial.credential.password);
+    await expect(
+      otherConnection.credential(repo, WRITE, "session"),
+    ).rejects.toThrow("installation access changed");
   });
 
   test("reads its own role's App only, with the other registered beside it", async () => {
