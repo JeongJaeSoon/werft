@@ -245,6 +245,16 @@ export function SessionTabs({
     name === "cut_off"
       ? t("session.status.ownershipLost")
       : t(`sessions.status.${name}`);
+  const row = useRef<HTMLDivElement>(null);
+  const counted = counts !== undefined;
+  // A phone's row is wider than the page, and its last tab is a screen of its
+  // own; the counts widen the tabs once more when they arrive.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: runs when the tab changes or the counts arrive
+  useEffect(() => {
+    row.current
+      ?.querySelector<HTMLElement>('[role="tab"][data-state="active"]')
+      ?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+  }, [value, counted]);
   const trigger =
     "group-data-[variant=line]/tabs-list:h-9.25 group-data-[variant=line]/tabs-list:pb-px group-data-[variant=line]/tabs-list:leading-5";
   return (
@@ -260,6 +270,7 @@ export function SessionTabs({
     >
       {/* The rule runs the table's width; the kit's bar, 1px past each tab, sits on it. */}
       <TabsList
+        ref={row}
         variant="line"
         aria-label={t("sessionList.filter.label")}
         className="w-auto justify-start gap-4.5 overflow-x-auto border-b max-md:-mx-4 max-md:px-4 md:w-full"

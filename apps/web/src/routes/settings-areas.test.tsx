@@ -94,7 +94,7 @@ describe("settings in the app sidebar", () => {
       await waitFor(() =>
         expect(
           [...main.querySelectorAll<HTMLElement>("section")].map((group) => [
-            group.getAttribute("aria-label"),
+            within(group).getByRole("heading").textContent,
             links(group),
           ]),
         ).toEqual(menuIn(locale)),

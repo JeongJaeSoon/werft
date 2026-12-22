@@ -121,6 +121,41 @@ const list = () =>
 const tabs = () => screen.findByRole("navigation", { name: "정리 목록" });
 
 describe("설정 › 안 쓰는 세션 정리 › 곧 지울 세션", () => {
+  test("이 화면의 탭은 줄의 맨 끝이라, 열 때와 수가 도착했을 때 보이는 데까지 스크롤한다", async () => {
+    const scrolled: (string | null)[] = [];
+    const scroll = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = function (this: HTMLElement) {
+      scrolled.push(this.textContent);
+    };
+    const counts = Promise.withResolvers<Response>();
+    try {
+      renderAt(PAGE, {
+        ...server({}),
+        "GET /v1/sessions/counts": () => counts.promise,
+      });
+      await screen.findByRole("tab", { name: "삭제 예정·삭제됨" });
+      expect(scrolled).toEqual(["삭제 예정·삭제됨"]);
+      counts.resolve(
+        json(200, {
+          counts: {
+            queued: 0,
+            running: 12,
+            needs_input: 0,
+            idle: 0,
+            failed: 0,
+            stopped: 0,
+            cut_off: 0,
+          },
+          total: 12,
+        }),
+      );
+      await screen.findByRole("tab", { name: /전체.*12/ });
+      expect(scrolled).toEqual(["삭제 예정·삭제됨", "삭제 예정·삭제됨"]);
+    } finally {
+      Element.prototype.scrollIntoView = scroll;
+    }
+  });
+
   test("지울 날과 Slack 알림 결과를 보이고, 실패와 스레드 없음은 이 목록으로만 알렸다고 적는다", async () => {
     const long = "아주 긴 제목 ".repeat(30).trim();
     renderAt(

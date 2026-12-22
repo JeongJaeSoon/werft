@@ -30,11 +30,15 @@ export function MoreSettingsScreen() {
         className="max-md:sr-only"
         title={t("nav.workspaceSettings")}
       />
-      {/* The groups are told apart by the space between them, as in the
-          prototype; each is a region named for screen readers. */}
-      <div className="flex flex-col gap-9 pt-9">
+      <div className="flex flex-col gap-5 pt-5">
         {groups.map((group) => (
-          <section key={group.label} aria-label={t(group.label)}>
+          <section key={group.label} aria-labelledby={group.label}>
+            <h2
+              id={group.label}
+              className="m-0 mb-1.5 font-medium text-caption text-muted-foreground leading-4"
+            >
+              {t(group.label)}
+            </h2>
             <PhoneMenu>
               {group.items.map((item) => (
                 <li key={item.to}>
