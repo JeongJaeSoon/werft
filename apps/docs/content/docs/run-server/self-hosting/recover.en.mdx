@@ -152,6 +152,21 @@ unset WERFT_RESET_TOKEN WERFT_NEW_PASSWORD
 
 5. Sign in, fix the IdP configuration, and re-enable it after test sign-in passes. To close password sign-in again, follow [Configure SSO sign-in](/run-server/self-hosting/sso#10-비밀번호-로그인-닫기와-비상-관리자).
 
+#### When the primary owner is gone [#프라이머리-오너가-사라졌을-때]
+
+If the [primary owner](/run-server/self-hosting/users-and-keys#5-멤버-내보내기와-인수) has left or cannot sign in, the operator names another active admin as primary owner. The previous one stays an admin. If the person is not an admin yet, make them one first. This is not `bootstrap-owner`, which creates the first admin when no active admin exists.
+
+```bash
+docker exec "$API_CONTAINER" bun run apps/control-host/src/main.ts admin set-primary-owner --email next@example.com
+```
+
+```bash
+kubectl -n werft exec deploy/werft-api -c api -- \
+  bun run apps/control-host/src/main.ts admin set-primary-owner --email next@example.com
+```
+
+The output starts with `set`, or `unchanged` when that person already is the primary owner. If no active admin has the address (unknown address, member, or disabled), nothing changes and the command exits with code `3`. The audit log records a `set_primary_owner` receipt (`via: operator_cli`), and the container log gets a `primary_owner_set` line.
+
 ### 3. Change the master key [#3-마스터-키-바꾸기]
 
 Change `PLATFORM_SECRET_KEY` when it leaked or may have leaked. `master-key-rewrap.ts` seals again under the new key what the old key sealed in the database: stored integration secrets (`secret_values`), the installation CA's private keys (`egress_cas`), and turns waiting in the conversation queue (`conversation_turn_queue`). The key version does not change.

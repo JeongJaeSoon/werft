@@ -152,6 +152,21 @@ unset WERFT_RESET_TOKEN WERFT_NEW_PASSWORD
 
 5. 로그인 뒤 IdP 설정을 고치고 테스트 로그인이 통과하면 공급자를 다시 켠다. 비밀번호 로그인을 다시 닫으려면 [SSO 로그인 구성](/run-server/self-hosting/sso#10-비밀번호-로그인-닫기와-비상-관리자)을 따른다.
 
+#### 프라이머리 오너가 사라졌을 때
+
+[Primary Owner](/run-server/self-hosting/users-and-keys#5-멤버-내보내기와-인수)가 퇴사했거나 로그인할 수 없으면, 운영자가 살아 있는 다른 admin을 Primary Owner로 지정한다. 앞 사람은 admin으로 남는다. 대상이 아직 admin이 아니면 먼저 admin으로 만든다. (`bootstrap-owner`는 살아 있는 admin이 없을 때 첫 admin을 만드는 명령이고, 이 명령과 다르다.)
+
+```bash
+docker exec "$API_CONTAINER" bun run apps/control-host/src/main.ts admin set-primary-owner --email next@example.com
+```
+
+```bash
+kubectl -n werft exec deploy/werft-api -c api -- \
+  bun run apps/control-host/src/main.ts admin set-primary-owner --email next@example.com
+```
+
+`set`이면 지정됐고, `unchanged`면 이미 그 사람이다. 그 주소의 살아 있는 admin이 없으면(없는 주소, member, 비활성) 아무것도 바꾸지 않고 종료 코드 `3`으로 끝난다. 지정은 감사 기록에 `set_primary_owner`(`via: operator_cli`)로 남고, 컨테이너 로그에 `primary_owner_set` 한 줄이 남는다.
+
 ### 3. 마스터 키 바꾸기
 
 `PLATFORM_SECRET_KEY`가 새었거나 새었을 수 있으면 새 키로 바꾼다. `master-key-rewrap.ts`가 옛 키로 봉인된 DB의 값을 새 키로 다시 싼다. 대상은 저장한 연동 비밀(`secret_values`), 설치 CA의 개인 키(`egress_cas`), 대화 큐에 선 turn(`conversation_turn_queue`)이다. 키 판 번호는 바뀌지 않는다.
