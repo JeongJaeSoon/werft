@@ -139,6 +139,7 @@ export {
   type JudgmentBufferPurge,
   purgeJudgmentBuffer,
 } from "./conversations/judgment-buffer.ts";
+export { createPostgresLookAroundProposals } from "./conversations/look-around-proposals.ts";
 export { createPostgresMentionTurnStatuses } from "./conversations/mention-turn-statuses.ts";
 export { providerCallGradeOf } from "./conversations/provider-call-grade.ts";
 export { createProviderLine } from "./conversations/provider-line-ask.ts";

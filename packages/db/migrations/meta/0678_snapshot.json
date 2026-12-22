@@ -1,6 +1,6 @@
 {
-  "id": "66ad6503-52eb-4265-9b0a-56e5b15ea451",
-  "prevId": "b3a7b81a-6382-4401-a13d-c7a50eaf337c",
+  "id": "5f4cdd0b-a6fc-4916-86ec-faab0c1584f3",
+  "prevId": "39e03dc4-2418-4812-88f7-49d1040656e3",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -5724,185 +5724,6 @@
       },
       "isRLSEnabled": false
     },
-    "public.repository_configs": {
-      "name": "repository_configs",
-      "schema": "",
-      "columns": {
-        "workspace_id": {
-          "name": "workspace_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "repository_id": {
-          "name": "repository_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "branch": {
-          "name": "branch",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "checked_at": {
-          "name": "checked_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "outcome": {
-          "name": "outcome",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "reason": {
-          "name": "reason",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "line": {
-          "name": "line",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "head_commit": {
-          "name": "head_commit",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "good_commit": {
-          "name": "good_commit",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "good_config": {
-          "name": "good_config",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "good_at": {
-          "name": "good_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "repository_configs_workspace_id_workspaces_id_fk": {
-          "name": "repository_configs_workspace_id_workspaces_id_fk",
-          "tableFrom": "repository_configs",
-          "tableTo": "workspaces",
-          "columnsFrom": ["workspace_id"],
-          "columnsTo": ["id"],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "repository_configs_repository_id_catalog_repositories_id_fk": {
-          "name": "repository_configs_repository_id_catalog_repositories_id_fk",
-          "tableFrom": "repository_configs",
-          "tableTo": "catalog_repositories",
-          "columnsFrom": ["repository_id"],
-          "columnsTo": ["id"],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {
-        "repository_configs_workspace_id_repository_id_branch_pk": {
-          "name": "repository_configs_workspace_id_repository_id_branch_pk",
-          "columns": ["workspace_id", "repository_id", "branch"]
-        }
-      },
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "repository_configs_outcome_check": {
-          "name": "repository_configs_outcome_check",
-          "value": "\"repository_configs\".\"outcome\" IN ('ok', 'absent', 'unreachable', 'invalid', 'unknown_version')"
-        },
-        "repository_configs_good_check": {
-          "name": "repository_configs_good_check",
-          "value": "(\"repository_configs\".\"good_commit\" IS NULL) = (\"repository_configs\".\"good_config\" IS NULL) AND (\"repository_configs\".\"good_commit\" IS NULL) = (\"repository_configs\".\"good_at\" IS NULL)"
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "public.repository_docker_notices": {
-      "name": "repository_docker_notices",
-      "schema": "",
-      "columns": {
-        "agent_id": {
-          "name": "agent_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "repository_id": {
-          "name": "repository_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "config_commit": {
-          "name": "config_commit",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "notified_at": {
-          "name": "notified_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "cleared_at": {
-          "name": "cleared_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "repository_docker_notices_agent_id_agents_id_fk": {
-          "name": "repository_docker_notices_agent_id_agents_id_fk",
-          "tableFrom": "repository_docker_notices",
-          "tableTo": "agents",
-          "columnsFrom": ["agent_id"],
-          "columnsTo": ["id"],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "repository_docker_notices_repository_id_catalog_repositories_id_fk": {
-          "name": "repository_docker_notices_repository_id_catalog_repositories_id_fk",
-          "tableFrom": "repository_docker_notices",
-          "tableTo": "catalog_repositories",
-          "columnsFrom": ["repository_id"],
-          "columnsTo": ["id"],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {
-        "repository_docker_notices_agent_id_repository_id_pk": {
-          "name": "repository_docker_notices_agent_id_repository_id_pk",
-          "columns": ["agent_id", "repository_id"]
-        }
-      },
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
     "public.checkpoint_bundle_verdicts": {
       "name": "checkpoint_bundle_verdicts",
       "schema": "",
@@ -9235,344 +9056,6 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
-    "public.task_proposal_sources": {
-      "name": "task_proposal_sources",
-      "schema": "",
-      "columns": {
-        "proposal_id": {
-          "name": "proposal_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "workspace_id": {
-          "name": "workspace_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "team_id": {
-          "name": "team_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "channel_id": {
-          "name": "channel_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "ts": {
-          "name": "ts",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        }
-      },
-      "indexes": {
-        "task_proposal_sources_message_idx": {
-          "name": "task_proposal_sources_message_idx",
-          "columns": [
-            {
-              "expression": "workspace_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "team_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "channel_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "ts",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "task_proposal_sources_proposal_fk": {
-          "name": "task_proposal_sources_proposal_fk",
-          "tableFrom": "task_proposal_sources",
-          "tableTo": "task_proposals",
-          "columnsFrom": ["proposal_id"],
-          "columnsTo": ["id"],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {
-        "task_proposal_sources_pkey": {
-          "name": "task_proposal_sources_pkey",
-          "columns": ["proposal_id", "team_id", "channel_id", "ts"]
-        }
-      },
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "task_proposal_sources_slack_check": {
-          "name": "task_proposal_sources_slack_check",
-          "value": "\"task_proposal_sources\".\"team_id\" ~ '^[A-Za-z0-9_-]{1,64}$' AND \"task_proposal_sources\".\"channel_id\" ~ '^[A-Za-z0-9_-]{1,64}$' AND \"task_proposal_sources\".\"ts\" ~ '^[0-9]{1,20}\\.[0-9]{1,20}$'"
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "public.task_proposals": {
-      "name": "task_proposals",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "workspace_id": {
-          "name": "workspace_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "agent_id": {
-          "name": "agent_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "conversation_id": {
-          "name": "conversation_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "topic_id": {
-          "name": "topic_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "turn_id": {
-          "name": "turn_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "source_ts": {
-          "name": "source_ts",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "draft": {
-          "name": "draft",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "state": {
-          "name": "state",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "opened_at": {
-          "name": "opened_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "expires_at": {
-          "name": "expires_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "started_by_user_id": {
-          "name": "started_by_user_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "started_at": {
-          "name": "started_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "started_session_id": {
-          "name": "started_session_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "ended_at": {
-          "name": "ended_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "sources_overflow": {
-          "name": "sources_overflow",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
-        },
-        "first_reply_at": {
-          "name": "first_reply_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "replies_recorded": {
-          "name": "replies_recorded",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
-        },
-        "withdrawn_reason": {
-          "name": "withdrawn_reason",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "start_reply_ts": {
-          "name": "start_reply_ts",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        }
-      },
-      "indexes": {
-        "task_proposals_topic_idx": {
-          "name": "task_proposals_topic_idx",
-          "columns": [
-            {
-              "expression": "topic_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "task_proposals_open_expiry_idx": {
-          "name": "task_proposals_open_expiry_idx",
-          "columns": [
-            {
-              "expression": "expires_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "where": "\"task_proposals\".\"state\" = 'open'",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "task_proposals_agent_fk": {
-          "name": "task_proposals_agent_fk",
-          "tableFrom": "task_proposals",
-          "tableTo": "agents",
-          "columnsFrom": ["workspace_id", "agent_id"],
-          "columnsTo": ["workspace_id", "id"],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "task_proposals_conversation_fk": {
-          "name": "task_proposals_conversation_fk",
-          "tableFrom": "task_proposals",
-          "tableTo": "conversations",
-          "columnsFrom": ["conversation_id"],
-          "columnsTo": ["id"],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "task_proposals_topic_fk": {
-          "name": "task_proposals_topic_fk",
-          "tableFrom": "task_proposals",
-          "tableTo": "conversation_topics",
-          "columnsFrom": ["topic_id"],
-          "columnsTo": ["id"],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "task_proposals_turn_fk": {
-          "name": "task_proposals_turn_fk",
-          "tableFrom": "task_proposals",
-          "tableTo": "conversation_turns",
-          "columnsFrom": ["turn_id"],
-          "columnsTo": ["id"],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "task_proposals_session_fk": {
-          "name": "task_proposals_session_fk",
-          "tableFrom": "task_proposals",
-          "tableTo": "sessions",
-          "columnsFrom": ["started_session_id"],
-          "columnsTo": ["id"],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {
-        "task_proposals_turn_uniq": {
-          "name": "task_proposals_turn_uniq",
-          "nullsNotDistinct": false,
-          "columns": ["turn_id"]
-        }
-      },
-      "policies": {},
-      "checkConstraints": {
-        "task_proposals_state_check": {
-          "name": "task_proposals_state_check",
-          "value": "\"task_proposals\".\"state\" IN ('open','started','expired','withdrawn')"
-        },
-        "task_proposals_withdrawn_check": {
-          "name": "task_proposals_withdrawn_check",
-          "value": "\"task_proposals\".\"withdrawn_reason\" IS NULL OR (\"task_proposals\".\"state\" = 'withdrawn' AND \"task_proposals\".\"withdrawn_reason\" IN ('source_deleted','thread_work'))"
-        },
-        "task_proposals_source_check": {
-          "name": "task_proposals_source_check",
-          "value": "\"task_proposals\".\"source_ts\" ~ '^[0-9]{1,20}\\.[0-9]{1,20}$'"
-        },
-        "task_proposals_start_reply_check": {
-          "name": "task_proposals_start_reply_check",
-          "value": "\"task_proposals\".\"start_reply_ts\" IS NULL OR (\"task_proposals\".\"state\" = 'started' AND \"task_proposals\".\"start_reply_ts\" ~ '^[0-9]{1,20}\\.[0-9]{1,20}$')"
-        },
-        "task_proposals_shape_check": {
-          "name": "task_proposals_shape_check",
-          "value": "\"task_proposals\".\"expires_at\" > \"task_proposals\".\"opened_at\" AND CASE \"task_proposals\".\"state\"\n        WHEN 'open' THEN \"task_proposals\".\"started_by_user_id\" IS NULL AND \"task_proposals\".\"started_at\" IS NULL AND \"task_proposals\".\"started_session_id\" IS NULL AND \"task_proposals\".\"ended_at\" IS NULL\n        WHEN 'started' THEN \"task_proposals\".\"started_by_user_id\" IS NOT NULL AND \"task_proposals\".\"started_at\" IS NOT NULL AND \"task_proposals\".\"ended_at\" IS NULL\n        ELSE \"task_proposals\".\"started_by_user_id\" IS NULL AND \"task_proposals\".\"started_at\" IS NULL AND \"task_proposals\".\"started_session_id\" IS NULL AND \"task_proposals\".\"ended_at\" IS NOT NULL\n      END"
-        }
-      },
-      "isRLSEnabled": false
-    },
     "public.conversation_follow_ups": {
       "name": "conversation_follow_ups",
       "schema": "",
@@ -9949,6 +9432,22 @@
           "concurrently": false,
           "method": "btree",
           "with": {}
+        },
+        "conversation_runtime_tokens_live_seat_uniq": {
+          "name": "conversation_runtime_tokens_live_seat_uniq",
+          "columns": [
+            {
+              "expression": "seat",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"conversation_runtime_tokens\".\"origin\" = 'enrolled' AND \"conversation_runtime_tokens\".\"revoked_at\" IS NULL",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
         }
       },
       "foreignKeys": {},
@@ -10039,6 +9538,420 @@
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.task_proposal_sources": {
+      "name": "task_proposal_sources",
+      "schema": "",
+      "columns": {
+        "proposal_id": {
+          "name": "proposal_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "workspace_id": {
+          "name": "workspace_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "team_id": {
+          "name": "team_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "channel_id": {
+          "name": "channel_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "ts": {
+          "name": "ts",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {
+        "task_proposal_sources_message_idx": {
+          "name": "task_proposal_sources_message_idx",
+          "columns": [
+            {
+              "expression": "workspace_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "team_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "channel_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "ts",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "task_proposal_sources_proposal_fk": {
+          "name": "task_proposal_sources_proposal_fk",
+          "tableFrom": "task_proposal_sources",
+          "tableTo": "task_proposals",
+          "columnsFrom": ["proposal_id"],
+          "columnsTo": ["id"],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "task_proposal_sources_pkey": {
+          "name": "task_proposal_sources_pkey",
+          "columns": ["proposal_id", "team_id", "channel_id", "ts"]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "task_proposal_sources_slack_check": {
+          "name": "task_proposal_sources_slack_check",
+          "value": "\"task_proposal_sources\".\"team_id\" ~ '^[A-Za-z0-9_-]{1,64}$' AND \"task_proposal_sources\".\"channel_id\" ~ '^[A-Za-z0-9_-]{1,64}$' AND \"task_proposal_sources\".\"ts\" ~ '^[0-9]{1,20}\\.[0-9]{1,20}$'"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.task_proposals": {
+      "name": "task_proposals",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "workspace_id": {
+          "name": "workspace_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "agent_id": {
+          "name": "agent_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "source_kind": {
+          "name": "source_kind",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'conversation'"
+        },
+        "conversation_id": {
+          "name": "conversation_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "topic_id": {
+          "name": "topic_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "turn_id": {
+          "name": "turn_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "source_ts": {
+          "name": "source_ts",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "routine_run_id": {
+          "name": "routine_run_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "target_key": {
+          "name": "target_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "draft": {
+          "name": "draft",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "state": {
+          "name": "state",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "opened_at": {
+          "name": "opened_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "expires_at": {
+          "name": "expires_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "started_by_user_id": {
+          "name": "started_by_user_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "started_at": {
+          "name": "started_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "started_session_id": {
+          "name": "started_session_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "ended_at": {
+          "name": "ended_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "sources_overflow": {
+          "name": "sources_overflow",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "first_reply_at": {
+          "name": "first_reply_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "replies_recorded": {
+          "name": "replies_recorded",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "withdrawn_reason": {
+          "name": "withdrawn_reason",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "start_reply_ts": {
+          "name": "start_reply_ts",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "task_proposals_topic_idx": {
+          "name": "task_proposals_topic_idx",
+          "columns": [
+            {
+              "expression": "topic_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "task_proposals_target_idx": {
+          "name": "task_proposals_target_idx",
+          "columns": [
+            {
+              "expression": "workspace_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "agent_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "target_key",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"task_proposals\".\"target_key\" IS NOT NULL",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "task_proposals_routine_run_idx": {
+          "name": "task_proposals_routine_run_idx",
+          "columns": [
+            {
+              "expression": "routine_run_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"task_proposals\".\"routine_run_id\" IS NOT NULL",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "task_proposals_open_expiry_idx": {
+          "name": "task_proposals_open_expiry_idx",
+          "columns": [
+            {
+              "expression": "expires_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"task_proposals\".\"state\" = 'open'",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "task_proposals_agent_fk": {
+          "name": "task_proposals_agent_fk",
+          "tableFrom": "task_proposals",
+          "tableTo": "agents",
+          "columnsFrom": ["workspace_id", "agent_id"],
+          "columnsTo": ["workspace_id", "id"],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "task_proposals_conversation_fk": {
+          "name": "task_proposals_conversation_fk",
+          "tableFrom": "task_proposals",
+          "tableTo": "conversations",
+          "columnsFrom": ["conversation_id"],
+          "columnsTo": ["id"],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "task_proposals_topic_fk": {
+          "name": "task_proposals_topic_fk",
+          "tableFrom": "task_proposals",
+          "tableTo": "conversation_topics",
+          "columnsFrom": ["topic_id"],
+          "columnsTo": ["id"],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "task_proposals_turn_fk": {
+          "name": "task_proposals_turn_fk",
+          "tableFrom": "task_proposals",
+          "tableTo": "conversation_turns",
+          "columnsFrom": ["turn_id"],
+          "columnsTo": ["id"],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "task_proposals_session_fk": {
+          "name": "task_proposals_session_fk",
+          "tableFrom": "task_proposals",
+          "tableTo": "sessions",
+          "columnsFrom": ["started_session_id"],
+          "columnsTo": ["id"],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "task_proposals_routine_run_fk": {
+          "name": "task_proposals_routine_run_fk",
+          "tableFrom": "task_proposals",
+          "tableTo": "routine_runs",
+          "columnsFrom": ["routine_run_id"],
+          "columnsTo": ["id"],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "task_proposals_turn_uniq": {
+          "name": "task_proposals_turn_uniq",
+          "nullsNotDistinct": false,
+          "columns": ["turn_id"]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "task_proposals_source_kind_check": {
+          "name": "task_proposals_source_kind_check",
+          "value": "CASE \"task_proposals\".\"source_kind\"\n        WHEN 'conversation' THEN \"task_proposals\".\"conversation_id\" IS NOT NULL AND \"task_proposals\".\"topic_id\" IS NOT NULL AND \"task_proposals\".\"turn_id\" IS NOT NULL AND \"task_proposals\".\"source_ts\" IS NOT NULL AND \"task_proposals\".\"routine_run_id\" IS NULL AND \"task_proposals\".\"target_key\" IS NULL\n        WHEN 'look_around' THEN \"task_proposals\".\"conversation_id\" IS NULL AND \"task_proposals\".\"topic_id\" IS NULL AND \"task_proposals\".\"turn_id\" IS NULL AND \"task_proposals\".\"source_ts\" IS NULL AND \"task_proposals\".\"routine_run_id\" IS NOT NULL AND \"task_proposals\".\"target_key\" IS NOT NULL AND char_length(\"task_proposals\".\"target_key\") BETWEEN 1 AND 1024\n        ELSE false\n      END"
+        },
+        "task_proposals_state_check": {
+          "name": "task_proposals_state_check",
+          "value": "\"task_proposals\".\"state\" IN ('open','started','expired','withdrawn')"
+        },
+        "task_proposals_withdrawn_check": {
+          "name": "task_proposals_withdrawn_check",
+          "value": "\"task_proposals\".\"withdrawn_reason\" IS NULL OR (\"task_proposals\".\"state\" = 'withdrawn' AND \"task_proposals\".\"withdrawn_reason\" IN ('source_deleted','thread_work'))"
+        },
+        "task_proposals_source_check": {
+          "name": "task_proposals_source_check",
+          "value": "\"task_proposals\".\"source_ts\" ~ '^[0-9]{1,20}\\.[0-9]{1,20}$'"
+        },
+        "task_proposals_start_reply_check": {
+          "name": "task_proposals_start_reply_check",
+          "value": "\"task_proposals\".\"start_reply_ts\" IS NULL OR (\"task_proposals\".\"state\" = 'started' AND \"task_proposals\".\"start_reply_ts\" ~ '^[0-9]{1,20}\\.[0-9]{1,20}$')"
+        },
+        "task_proposals_shape_check": {
+          "name": "task_proposals_shape_check",
+          "value": "\"task_proposals\".\"expires_at\" > \"task_proposals\".\"opened_at\" AND CASE \"task_proposals\".\"state\"\n        WHEN 'open' THEN \"task_proposals\".\"started_by_user_id\" IS NULL AND \"task_proposals\".\"started_at\" IS NULL AND \"task_proposals\".\"started_session_id\" IS NULL AND \"task_proposals\".\"ended_at\" IS NULL\n        WHEN 'started' THEN \"task_proposals\".\"started_by_user_id\" IS NOT NULL AND \"task_proposals\".\"started_at\" IS NOT NULL AND \"task_proposals\".\"ended_at\" IS NULL\n        ELSE \"task_proposals\".\"started_by_user_id\" IS NULL AND \"task_proposals\".\"started_at\" IS NULL AND \"task_proposals\".\"started_session_id\" IS NULL AND \"task_proposals\".\"ended_at\" IS NOT NULL\n      END"
+        }
+      },
       "isRLSEnabled": false
     },
     "public.agent_api_connections": {
@@ -22844,20 +22757,6 @@
           "primaryKey": false,
           "notNull": true
         },
-        "accepts_session_environment": {
-          "name": "accepts_session_environment",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
-        },
-        "reports_repository_commands": {
-          "name": "reports_repository_commands",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
-        },
         "execution_generation": {
           "name": "execution_generation",
           "type": "integer",
@@ -25499,120 +25398,6 @@
       },
       "isRLSEnabled": false
     },
-    "public.session_repository_commands": {
-      "name": "session_repository_commands",
-      "schema": "",
-      "columns": {
-        "session_id": {
-          "name": "session_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "repository_id": {
-          "name": "repository_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "turn_id": {
-          "name": "turn_id",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "attempt_id": {
-          "name": "attempt_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "moment": {
-          "name": "moment",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "config_commit": {
-          "name": "config_commit",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "config_hash": {
-          "name": "config_hash",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "can_report": {
-          "name": "can_report",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
-        },
-        "outcome": {
-          "name": "outcome",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "reported_at": {
-          "name": "reported_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "session_repository_commands_session_id_sessions_id_fk": {
-          "name": "session_repository_commands_session_id_sessions_id_fk",
-          "tableFrom": "session_repository_commands",
-          "tableTo": "sessions",
-          "columnsFrom": ["session_id"],
-          "columnsTo": ["id"],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "session_repository_commands_turn_id_turns_id_fk": {
-          "name": "session_repository_commands_turn_id_turns_id_fk",
-          "tableFrom": "session_repository_commands",
-          "tableTo": "turns",
-          "columnsFrom": ["turn_id"],
-          "columnsTo": ["id"],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {
-        "session_repository_commands_pk": {
-          "name": "session_repository_commands_pk",
-          "columns": ["session_id", "repository_id", "turn_id"]
-        }
-      },
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "session_repository_commands_moment_check": {
-          "name": "session_repository_commands_moment_check",
-          "value": "\"session_repository_commands\".\"moment\" IN ('session_start', 'resume')"
-        },
-        "session_repository_commands_outcome_check": {
-          "name": "session_repository_commands_outcome_check",
-          "value": "(\"session_repository_commands\".\"outcome\" IS NULL) = (\"session_repository_commands\".\"reported_at\" IS NULL) AND \"session_repository_commands\".\"outcome\" IN ('succeeded','refused','command_failed','no_result')"
-        }
-      },
-      "isRLSEnabled": false
-    },
     "public.session_repository_pins": {
       "name": "session_repository_pins",
       "schema": "",
@@ -26815,59 +26600,6 @@
           "notNull": true,
           "default": "'reduced'"
         },
-        "installed_docker": {
-          "name": "installed_docker",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
-        },
-        "docker_requested": {
-          "name": "docker_requested",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
-        },
-        "docker": {
-          "name": "docker",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
-        },
-        "docker_deviation": {
-          "name": "docker_deviation",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "docker_policy": {
-          "name": "docker_policy",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "repository_configs": {
-          "name": "repository_configs",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'[]'::jsonb"
-        },
-        "tools": {
-          "name": "tools",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'{}'::jsonb"
-        },
-        "tool_deviation": {
-          "name": "tool_deviation",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
         "worker_launch_id": {
           "name": "worker_launch_id",
           "type": "text",
@@ -27032,7 +26764,7 @@
         },
         "launch_plans_decided_by_check": {
           "name": "launch_plans_decided_by_check",
-          "value": "\"launch_plans\".\"decided_by\" IN ('agent_setting', 'installation', 'repository_file')"
+          "value": "\"launch_plans\".\"decided_by\" IN ('agent_setting', 'installation')"
         },
         "launch_plans_installed_lowest_check": {
           "name": "launch_plans_installed_lowest_check",
@@ -27041,10 +26773,6 @@
         "launch_plans_agent_level_check": {
           "name": "launch_plans_agent_level_check",
           "value": "\"launch_plans\".\"agent_level\" IS NULL OR \"launch_plans\".\"agent_level\" IN ('reduced', 'standard', 'highest')"
-        },
-        "launch_plans_docker_check": {
-          "name": "launch_plans_docker_check",
-          "value": "NOT \"launch_plans\".\"docker\" OR (\"launch_plans\".\"runtime\" IS NOT DISTINCT FROM 'highest' AND \"launch_plans\".\"docker_requested\" AND \"launch_plans\".\"installed_docker\" AND \"launch_plans\".\"installed_highest\" AND \"launch_plans\".\"docker_policy\" IS NOT DISTINCT FROM 'repository')"
         },
         "launch_plans_runtime_outcome_check": {
           "name": "launch_plans_runtime_outcome_check",

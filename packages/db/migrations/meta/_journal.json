@@ -3519,29 +3519,15 @@
     {
       "idx": 677,
       "version": "7",
-      "when": 1797944018071,
-      "tag": "0677_repository_configs",
+      "when": 1797943172879,
+      "tag": "0677_conversation_runtime_tokens_live_seat",
       "breakpoints": true
     },
     {
       "idx": 678,
       "version": "7",
-      "when": 1797944025500,
-      "tag": "0678_launch_repository_inputs",
-      "breakpoints": true
-    },
-    {
-      "idx": 679,
-      "version": "7",
-      "when": 1797944030837,
-      "tag": "0679_session_repository_commands",
-      "breakpoints": true
-    },
-    {
-      "idx": 680,
-      "version": "7",
-      "when": 1797944036502,
-      "tag": "0680_repository_docker_notices",
+      "when": 1797946969637,
+      "tag": "0678_task_proposal_look_around",
       "breakpoints": true
     }
   ]

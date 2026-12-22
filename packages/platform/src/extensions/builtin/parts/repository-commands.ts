@@ -24,7 +24,8 @@ export function repositoryCommandsPart(
         description:
           "Report the outcome of this turn's setup and start commands once per repository. Use its exact name from the instructions. If permission was denied, report refused. Never send command output. The first outcome stands.",
         inputSchema: z.toJSONSchema(report, { io: "input" }),
-        reportable: (grant) => store.available(grant),
+        writes: true,
+        availableTo: (grant) => store.available(grant),
         async call(args, grant) {
           // An unrecognized field name can itself contain output. Never echo it.
           const parsed = report.safeParse(args);

@@ -16,6 +16,13 @@ export { werftTool } from "./part.ts";
 export { docsPart } from "./parts/docs.ts";
 export { guidePart } from "./parts/guide.ts";
 export {
+  type LookAroundProposalInput,
+  type LookAroundProposalOutcome,
+  type LookAroundProposalStore,
+  lookAroundPart,
+  WERFT_PROPOSE_TASK_TOOL,
+} from "./parts/look-around.ts";
+export {
   type RepositoryCommandStore,
   repositoryCommandsPart,
 } from "./parts/repository-commands.ts";

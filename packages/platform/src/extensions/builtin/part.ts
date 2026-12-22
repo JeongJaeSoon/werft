@@ -14,19 +14,26 @@ export type WerftMcpToolResult = {
 };
 
 /**
- * A tool of the built-in `werft` server. Every one answers
+ * A tool of the built-in `werft` server. Only reports and look-around
+ * proposals write to Werft. Every tool answers
  * with no secret value: a token, a key or a credential is never part of a
  * result, only whether one is set. The server masks what looks like one on
  * the way out, as a second line and not as the way to keep it out.
  */
 export type WerftMcpTool = {
   name: string;
-  /** A report is visible only while its delivery is current. */
-  reportable?: (call: WerftMcpCall) => Promise<boolean>;
   /** When to use it, what it returns and what it never returns, with example questions. */
   description: string;
   /** JSON Schema of the arguments; an object at its root. */
   inputSchema: Record<string, unknown>;
+  /** Writes in Werft: listed without the read-only hint. */
+  writes?: true;
+  /**
+   * Whether the call's session sees the tool, asked on every list and every
+   * call: a session it is not available to finds no such tool. Every
+   * session sees a tool without it.
+   */
+  availableTo?(call: WerftMcpCall): Promise<boolean>;
   call(args: unknown, call: WerftMcpCall): Promise<WerftMcpToolResult>;
 };
 
