@@ -11,7 +11,7 @@ import {
   surfaceOutboxLook,
 } from "@werft-ai/platform";
 import { slackAiLabelBlock, slackAiLabelMrkdwn } from "./slack-ai-label.ts";
-import { slackPostedIntroductionBlocks } from "./slack-channel-introduction.ts";
+import { slackStartCardBlocks } from "./slack-channel-introduction.ts";
 import { markdownToSlackMrkdwn, markdownToSlackParts } from "./slack-mrkdwn.ts";
 import {
   escapeSlackControls,
@@ -20,7 +20,6 @@ import {
 } from "./slack-presentation.ts";
 import { slackRoutineRunBlocks } from "./slack-routine-notice.ts";
 import { slackContextLine, slackTextSections } from "./slack-sections.ts";
-import { slackTaskProposalMessage } from "./slack-task-proposal.ts";
 
 /** chat.postMessage truncates `text` past this many characters. */
 export const SLACK_TEXT_MAX = 40_000;
@@ -331,35 +330,6 @@ export function slackOutboxPresentation(
     return { kind: "instruction", sender };
   }
   const { locale } = claim.body;
-  // A proposal's words over its [Start], as plain text that mentions no one.
-  // Without the button it is no proposal, so it never goes as text alone.
-  if (claim.kind === "task_proposal" && claim.body.proposal_id !== undefined) {
-    const { blocks } = slackTaskProposalMessage({
-      locale: locale ?? DEFAULT_USER_LOCALE,
-      proposalId: claim.body.proposal_id,
-      text: claim.body.text,
-    });
-    return {
-      kind: "blocks",
-      blocks: withSlackAiLabel(blocks, locale, label),
-      fallback: false,
-    };
-  }
-  // An introduction's tasks, each with its [Start], never go as text alone.
-  if (
-    claim.kind === "channel_introduction" &&
-    claim.body.proposals !== undefined
-  ) {
-    const blocks = slackPostedIntroductionBlocks(
-      claim.body,
-      locale ?? DEFAULT_USER_LOCALE,
-    );
-    return {
-      kind: "blocks",
-      blocks: withSlackAiLabel(blocks, locale, label),
-      fallback: false,
-    };
-  }
   // A routine run's first line, as Werft's line with its [Pause].
   if (claim.kind === "routine_notice" && claim.body.routine_id !== undefined) {
     const text = slackOutboxText(claim.body, guard);
@@ -375,11 +345,13 @@ export function slackOutboxPresentation(
       return { kind: "blocks", blocks, fallback: false };
     }
   }
-  // A card's own blocks are far under a message's 50, the line included.
-  if (claim.body.blocks !== undefined) {
+  // A card with [Start]s, or a card's own blocks: far under a message's 50,
+  // the line included.
+  const card = slackStartCardBlocks(claim) ?? claim.body.blocks;
+  if (card !== undefined) {
     return {
       kind: "blocks",
-      blocks: withSlackAiLabel(claim.body.blocks, locale, label),
+      blocks: withSlackAiLabel(card, locale, label),
       fallback: false,
     };
   }
