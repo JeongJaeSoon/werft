@@ -1,9 +1,5 @@
-import { createHash } from "node:crypto";
-import { createReadStream, createWriteStream } from "node:fs";
 import { lstat, mkdir, mkdtemp, rm, symlink, unlink } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import { Readable } from "node:stream";
-import { pipeline } from "node:stream/promises";
 import {
   type BootstrapClaimResponse,
   CHECKPOINT_WORKSPACE_LIMIT_BYTES_DEFAULT,
@@ -96,7 +92,11 @@ import {
   RemoteBaseUnreachable,
   remoteHolds,
 } from "./remote-base.ts";
-import { mergeOntoClone, type ReplacedWorkspace } from "./replaced-workspace.ts";
+import {
+  mergeOntoClone,
+  type ReplacedWorkspace,
+} from "./replaced-workspace.ts";
+import { downloadAll, spooledParts } from "./restore-artifacts.ts";
 import {
   answeredBusy,
   distinctRefs,
@@ -132,8 +132,6 @@ import {
 const UPLOAD_CONCURRENCY = 8;
 /** One read of an untracked part on its way to the store. */
 const PART_READ_BYTES = 1024 * 1024;
-/** Objects a restore downloads at once, each streamed and verified to disk. */
-const DOWNLOAD_CONCURRENCY = 8;
 /**
  * An object-store operation needed at startup is redone after 1s, doubling to
  * 30s, until the startup budget (`WORKER_TIMEOUTS.startupTimeoutMs`) stops it.
@@ -651,7 +649,13 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
     ];
     let restored = false;
     try {
-      await downloadAll(objects, artifacts, spool, signal);
+      await downloadAll(
+        objects,
+        artifacts,
+        spool,
+        signal,
+        (reason) => new RestoreRefused("CHECKPOINT_UNAVAILABLE", reason),
+      );
       signal.throwIfAborted();
       const { repository } = claim.workspace;
       const baseFiles = bases.map((_, index) =>
@@ -659,9 +663,7 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
       );
       const files = restoredFiles(manifest.workspace.untracked);
       let replacedBase: ReplacedWorkspace | undefined;
-      let tree:
-        | Awaited<ReturnType<typeof restoreCheckpointTree>>
-        | undefined;
+      let tree: Awaited<ReturnType<typeof restoreCheckpointTree>> | undefined;
       if (replaced && light !== undefined) {
         replacedBase = await mergeOntoClone({
           root: workspaceRoot,
@@ -1453,7 +1455,9 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
     try {
       const workspaceCapture =
         this.#options.captureWorkspace ?? captureWorkspace;
-      const capture = (extra: Partial<Parameters<typeof captureWorkspace>[0]>) =>
+      const capture = (
+        extra: Partial<Parameters<typeof captureWorkspace>[0]>,
+      ) =>
         workspaceCapture({
           root: this.#options.workspaceRoot,
           bundlePath: join(spool, "workspace.bundle"),
@@ -1944,46 +1948,6 @@ function planFor(
 }
 
 /**
- * Streams `ref` into a new file at `path`, held to the manifest's size and
- * digest as it arrives: a body longer than pinned stops at the first byte
- * past it.
- */
-async function download(
-  objects: CheckpointObjectStore,
-  ref: ObjectRef,
-  path: string,
-  signal: AbortSignal,
-): Promise<void> {
-  const damaged = () =>
-    new RestoreRefused(
-      "CHECKPOINT_UNAVAILABLE",
-      `${ref.key} is missing or not the bytes the manifest pinned`,
-    );
-  const body = await objects.stream(ref.key, ref.version);
-  if (body === undefined) throw damaged();
-  const hash = createHash("sha256");
-  let bytes = 0;
-  await pipeline(
-    Readable.from(
-      (async function* () {
-        for await (const chunk of body) {
-          bytes += chunk.byteLength;
-          if (bytes > ref.bytes) throw damaged();
-          hash.update(chunk);
-          // Copied: the store may refill the chunk before the file takes it.
-          yield Buffer.from(chunk);
-        }
-      })(),
-    ),
-    createWriteStream(path, { flags: "wx", mode: 0o600 }),
-    { signal },
-  );
-  if (bytes !== ref.bytes || hash.digest("hex") !== ref.sha256) {
-    throw damaged();
-  }
-}
-
-/**
  * The object store failing to answer, or the gateway failing to plan for the
  * same reason (it reads the checkpoint's objects too, and answers a
  * retryable error then). Everything else fails the claim as before.
@@ -2009,46 +1973,6 @@ function retryAfterMs(error: unknown, draw: () => number) {
   return Math.min(Number(value) * 1000 + spread, LONGEST_RETRY_WAIT_MS);
 }
 
-/**
- * Every artifact into `spool`, `DOWNLOAD_CONCURRENCY` at a time. The first
- * failure stops the rest and they are waited out before it is thrown, so a
- * restore redone after it never shares the volume with this one's streams.
- */
-async function downloadAll(
-  objects: CheckpointObjectStore,
-  artifacts: readonly { name: string; ref: ObjectRef }[],
-  spool: string,
-  signal: AbortSignal,
-): Promise<void> {
-  const round = new AbortController();
-  const stop = () => round.abort(signal.reason);
-  signal.addEventListener("abort", stop, { once: true });
-  let failure: { error: unknown } | undefined;
-  try {
-    for (
-      let start = 0;
-      start < artifacts.length;
-      start += DOWNLOAD_CONCURRENCY
-    ) {
-      await Promise.allSettled(
-        artifacts
-          .slice(start, start + DOWNLOAD_CONCURRENCY)
-          .map(({ name, ref }) =>
-            download(objects, ref, join(spool, name), round.signal).catch(
-              (error: unknown) => {
-                failure ??= { error };
-                round.abort(error);
-              },
-            ),
-          ),
-      );
-      if (failure !== undefined) throw failure.error;
-    }
-  } finally {
-    signal.removeEventListener("abort", stop);
-  }
-}
-
 /** `untracked` as files; `#refuseManifest` has already refused any other. */
 function restoredFiles(
   untracked: readonly WorkspaceArtifact[],
@@ -2058,16 +1982,6 @@ function restoredFiles(
     throw new RestoreRefused("CHECKPOINT_UNAVAILABLE", files.problem);
   }
   return files.files;
-}
-
-async function* spooledParts(
-  spool: string,
-  spooled: ReadonlyMap<string, string>,
-  parts: readonly ObjectRef[],
-): AsyncGenerator<Uint8Array> {
-  for (const part of parts) {
-    yield* createReadStream(join(spool, spooled.get(part.key) as string));
-  }
 }
 
 /** What the captured untracked files store, one part's digest counted once. */

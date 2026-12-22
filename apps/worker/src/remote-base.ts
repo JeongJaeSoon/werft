@@ -2,6 +2,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { WorkspaceDescriptor } from "@werft-ai/contracts";
+import { OutsideError } from "@werft-ai/runtime-core";
 import {
   check,
   type Git,
@@ -21,18 +22,16 @@ export type RepositoryAccess = {
 };
 
 /** The remote would not let this session read its repository. */
-export class RemoteBaseRefused extends Error {
+export class RemoteBaseRefused extends OutsideError {
   constructor(said: string) {
-    super(`The repository refused the fetch: ${said}`);
-    this.name = "RemoteBaseRefused";
+    super("git", `The repository refused the fetch: ${said}`);
   }
 }
 
 /** The remote did not answer; the restore waits and asks again. */
-export class RemoteBaseUnreachable extends Error {
+export class RemoteBaseUnreachable extends OutsideError {
   constructor(said: string) {
-    super(`The repository did not answer: ${said}`);
-    this.name = "RemoteBaseUnreachable";
+    super("git", `The repository did not answer: ${said}`);
   }
 }
 
@@ -60,7 +59,7 @@ export function repositoryGit(
 ): { git: Git; url: string } {
   const { repository } = access.descriptor;
   if (repository === null) {
-    throw new Error("The session has no repository to fetch from");
+    throw new Error("The session has no repository");
   }
   const remote = routed(
     splitSecret(repository.url),

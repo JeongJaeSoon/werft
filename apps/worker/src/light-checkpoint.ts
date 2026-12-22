@@ -2,8 +2,8 @@ import type {
   BootstrapClaimResponse,
   WorkspaceDescriptor,
 } from "@werft-ai/contracts";
-import type { RepositoryAccess } from "./remote-base.ts";
 import { localGit } from "./checkpoint-restore.ts";
+import type { RepositoryAccess } from "./remote-base.ts";
 import type {
   captureWorkspace,
   WorkspaceCaptureResult,

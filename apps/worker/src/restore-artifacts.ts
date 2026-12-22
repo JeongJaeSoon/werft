@@ -1,0 +1,102 @@
+import { createHash } from "node:crypto";
+import { createReadStream, createWriteStream } from "node:fs";
+import { join } from "node:path";
+import { Readable } from "node:stream";
+import { pipeline } from "node:stream/promises";
+import type { CheckpointObjectStore, ObjectRef } from "@werft-ai/runtime-core";
+
+/** Objects a restore downloads at once, each streamed and verified to disk. */
+const DOWNLOAD_CONCURRENCY = 8;
+
+/**
+ * Streams `ref` into a new file at `path`, held to the manifest's size and
+ * digest as it arrives: a body longer than pinned stops at the first byte
+ * past it.
+ */
+async function download(
+  objects: CheckpointObjectStore,
+  ref: ObjectRef,
+  path: string,
+  signal: AbortSignal,
+  refused: (reason: string) => Error,
+): Promise<void> {
+  const damaged = () =>
+    refused(`${ref.key} is missing or not the bytes the manifest pinned`);
+  const body = await objects.stream(ref.key, ref.version);
+  if (body === undefined) throw damaged();
+  const hash = createHash("sha256");
+  let bytes = 0;
+  await pipeline(
+    Readable.from(
+      (async function* () {
+        for await (const chunk of body) {
+          bytes += chunk.byteLength;
+          if (bytes > ref.bytes) throw damaged();
+          hash.update(chunk);
+          // Copied: the store may refill the chunk before the file takes it.
+          yield Buffer.from(chunk);
+        }
+      })(),
+    ),
+    createWriteStream(path, { flags: "wx", mode: 0o600 }),
+    { signal },
+  );
+  if (bytes !== ref.bytes || hash.digest("hex") !== ref.sha256) {
+    throw damaged();
+  }
+}
+
+/**
+ * Every artifact into `spool`, `DOWNLOAD_CONCURRENCY` at a time. The first
+ * failure stops the rest and they are waited out before it is thrown, so a
+ * restore redone after it never shares the volume with this one's streams.
+ */
+export async function downloadAll(
+  objects: CheckpointObjectStore,
+  artifacts: readonly { name: string; ref: ObjectRef }[],
+  spool: string,
+  signal: AbortSignal,
+  refused: (reason: string) => Error,
+): Promise<void> {
+  const round = new AbortController();
+  const stop = () => round.abort(signal.reason);
+  signal.addEventListener("abort", stop, { once: true });
+  let failure: { error: unknown } | undefined;
+  try {
+    for (
+      let start = 0;
+      start < artifacts.length;
+      start += DOWNLOAD_CONCURRENCY
+    ) {
+      await Promise.allSettled(
+        artifacts
+          .slice(start, start + DOWNLOAD_CONCURRENCY)
+          .map(({ name, ref }) =>
+            download(
+              objects,
+              ref,
+              join(spool, name),
+              round.signal,
+              refused,
+            ).catch((error: unknown) => {
+              failure ??= { error };
+              round.abort(error);
+            }),
+          ),
+      );
+      if (failure !== undefined) throw failure.error;
+    }
+  } finally {
+    signal.removeEventListener("abort", stop);
+  }
+}
+
+export async function* spooledParts(
+  spool: string,
+  spooled: ReadonlyMap<string, string>,
+  parts: readonly ObjectRef[],
+): AsyncGenerator<Uint8Array> {
+  for (const part of parts) {
+    yield* createReadStream(join(spool, spooled.get(part.key) as string));
+  }
+}

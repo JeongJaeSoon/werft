@@ -1,6 +1,6 @@
 import {
-  type SessionAttention,
   type ReplacedBase,
+  type SessionAttention,
   type StashLeftOut,
   WORKSPACE_BASE_MISSING_SUBTYPE,
   WORKSPACE_PATHS_NOT_RESTORED_SUBTYPE,

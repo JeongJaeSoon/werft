@@ -246,8 +246,8 @@ import { awaitingInputAt } from "./pending-status.ts";
 import { followActiveRelease, leavesForRelease } from "./release-follow.ts";
 import {
   boundedReason,
-  RESTORE_FAILURES_CLEARED,
   noticeRemoteBaseRefused,
+  RESTORE_FAILURES_CLEARED,
   recordRestoreLeftOut,
 } from "./restore-failures.ts";
 import { completeResume, failResume } from "./resume-control.ts";

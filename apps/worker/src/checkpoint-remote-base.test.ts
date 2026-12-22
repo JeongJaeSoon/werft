@@ -94,6 +94,7 @@ const attempt = (
     maxBundleBytes?: number;
     tips?: readonly string[];
     chainBytes?: number;
+    writeStash?: boolean;
   } = {},
 ) =>
   captureWorkspace({
@@ -102,7 +103,7 @@ const attempt = (
     signal,
     keepBranches: true,
     writeIndex: true,
-    writeStash: true,
+    writeStash: more.writeStash ?? true,
     limits: {
       ...DEFAULT_WORKSPACE_CAPTURE_LIMITS,
       ...(more.maxBundleBytes === undefined
@@ -367,13 +368,13 @@ describe("a light checkpoint, opened where the remote's history is", () => {
     }
   });
 
-  test("leaves a stash out of the bundle and the restored tree", async () => {
+  test("leaves a stash out of the bundle and the restored tree while stash writing is off", async () => {
     await writeFile(join(work, "a.txt"), "a, stashed\n");
     await git(work, "stash", "push", "--quiet", "-m", "set aside");
     const stash = (await git(work, "rev-parse", "refs/stash")).trim();
     await commitLocally("n.txt", "new\n", "local");
 
-    const light = await capture();
+    const light = await capture({ writeStash: false });
     const root = await restored(light);
 
     expect(await packed(light.bundle.path)).not.toContain(stash);

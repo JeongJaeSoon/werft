@@ -23,6 +23,10 @@ import {
   type MemoryCheckpointObjectStore,
 } from "@werft-ai/testkit/checkpoint-objects";
 import { isolatedGit } from "@werft-ai/testkit/git";
+import {
+  type GitHttpServer,
+  startGitHttpServer,
+} from "@werft-ai/testkit/git-http";
 
 import { captureOntoChain } from "./light-checkpoint.ts";
 import { SessionCheckpoints } from "./session-checkpoints.ts";
@@ -62,48 +66,17 @@ let origin: string;
 let other: string;
 /** How the served remote answers. */
 let status: number | undefined;
-let server: ReturnType<typeof Bun.serve>;
+let server: GitHttpServer;
 const git = isolatedGit(() => scratch);
 
 /** git's smart HTTP without protocol v2, so no commit is fetched unadvertised. */
-function served() {
-  return Bun.serve({
-    hostname: "127.0.0.1",
-    port: 0,
-    async fetch(request) {
-      if (status !== undefined) return new Response("no", { status });
-      const url = new URL(request.url);
-      const body = new Uint8Array(await request.arrayBuffer());
-      const child = Bun.spawn(["git", "http-backend"], {
-        env: {
-          PATH: process.env.PATH ?? "/usr/bin:/bin",
-          HOME: scratch,
-          GIT_CONFIG_NOSYSTEM: "1",
-          GIT_PROJECT_ROOT: scratch,
-          GIT_HTTP_EXPORT_ALL: "1",
-          PATH_INFO: url.pathname,
-          QUERY_STRING: url.search.slice(1),
-          REQUEST_METHOD: request.method,
-          CONTENT_TYPE: request.headers.get("content-type") ?? "",
-          CONTENT_LENGTH: String(body.byteLength),
-          HTTP_CONTENT_ENCODING: request.headers.get("content-encoding") ?? "",
-        },
-        stdin: body,
-        stdout: "pipe",
-      });
-      const out = Buffer.from(await new Response(child.stdout).arrayBuffer());
-      const end = out.indexOf("\r\n\r\n");
-      const headers = new Headers();
-      let code = 200;
-      for (const line of out.subarray(0, end).toString().split("\r\n")) {
-        const [name = "", value = ""] = line.split(/: (.*)/s);
-        if (name === "Status") code = Number.parseInt(value, 10);
-        else headers.set(name, value);
-      }
-      return new Response(out.subarray(end + 4), { status: code, headers });
+const served = () =>
+  startGitHttpServer({
+    intercept(request) {
+      request.headers.delete("git-protocol");
+      return status === undefined ? undefined : new Response("no", { status });
     },
   });
-}
 
 async function commit(at: string, files: Record<string, string>) {
   for (const [path, text] of Object.entries(files)) {
@@ -120,7 +93,8 @@ const lines = (...words: string[]) => `${words.join("\n")}\n`;
 beforeEach(async () => {
   scratch = await mkdtemp(join(tmpdir(), "94s-3596-light-"));
   workspace = join(scratch, "workspace");
-  origin = join(scratch, "origin.git");
+  server = await served();
+  origin = join(server.root, "origin.git");
   other = join(scratch, "other");
   status = undefined;
   await git(
@@ -141,11 +115,10 @@ beforeEach(async () => {
     "untouched.txt": "only the remote's\n",
   });
   await git(other, "push", "--quiet", origin, "main");
-  server = served();
 });
 
 afterEach(async () => {
-  server.stop(true);
+  await server.stop();
   await rm(scratch, { force: true, recursive: true });
 });
 
@@ -299,7 +272,10 @@ function planOf({ manifest, ref }: Published): RestorePlanResponse {
 /** A replacement worker on a volume with nothing of the session's. */
 async function replacement(
   from: Published & { objects: MemoryCheckpointObjectStore },
-  { light = true, sleep }: { light?: boolean; sleep?: () => Promise<void> } = {},
+  {
+    light = true,
+    sleep,
+  }: { light?: boolean; sleep?: () => Promise<void> } = {},
 ) {
   await rm(workspace, { force: true, recursive: true });
   await mkdir(workspace);
@@ -568,9 +544,6 @@ describe("captureOntoChain", () => {
         captured(false, true),
         captured(false, false),
       ]),
-    ).toEqual([
-      { base, remoteBase: { commits: ["c"], carried: ["x"] } },
-      {},
-    ]);
+    ).toEqual([{ base, remoteBase: { commits: ["c"], carried: ["x"] } }, {}]);
   });
 });

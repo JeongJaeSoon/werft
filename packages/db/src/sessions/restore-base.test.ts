@@ -99,9 +99,7 @@ describe("a restore onto a replaced base", () => {
     const told = await db
       .select({ payload: events.payload })
       .from(events)
-      .where(
-        sql`${events.payload}->>'subtype' = 'workspace_base_missing'`,
-      );
+      .where(sql`${events.payload}->>'subtype' = 'workspace_base_missing'`);
     expect(told.map(({ payload }) => payload)).toEqual([
       {
         type: "system",
