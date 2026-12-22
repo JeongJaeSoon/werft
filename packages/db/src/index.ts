@@ -1,8 +1,10 @@
 import type { SecretKey, SessionReader } from "@werft-ai/platform";
 import { createPostgresMemberStore as createMemberStoreWith } from "./access-control/members.ts";
+import { sessionAudienceCount } from "./access-control/session-shares.ts";
 import { createPullRequestDrainWith } from "./action/pull-request-drain.ts";
 import { createPostgresPushIntents as createPushIntentsWith } from "./action/push-intents.ts";
 import { createPostgresPushRequests as createPushRequestsWith } from "./action/push-requests.ts";
+import { sessionAgentStopOf } from "./agents/agent-emergency-stop.ts";
 import { conversationTurnEnded } from "./conversations/conversation-turns.ts";
 import { rewrapInstallationMasterKeyWith } from "./conversations/master-key-rewrap.ts";
 import { conversationSessionSourceParticipation as sessionSources } from "./conversations/session-source-participation.ts";
@@ -62,8 +64,6 @@ import {
   emergencyStopBindingOf,
   emergencyStopHolds,
 } from "./surface/emergency-stop-hold.ts";
-import { sessionAudienceCount } from "./access-control/session-shares.ts";
-import { sessionAgentStopOf } from "./agents/agent-emergency-stop.ts";
 import { slackSessionThreadNotices } from "./surface/model-cut-notices.ts";
 import { slackSessionCleanupNotices } from "./surface/session-cleanup-notice.ts";
 import { slackSessionCloseParticipation } from "./surface/session-close-participation.ts";

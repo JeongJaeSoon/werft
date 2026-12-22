@@ -187,7 +187,10 @@ export function createPostgresAgentEmergencyStopStore(
 /** The agent stop that paused a session: who, when and why. */
 export type SessionAgentStop = {
   readonly stopped_at: string;
-  readonly stopped_by: { readonly user_id: string; readonly name: string } | null;
+  readonly stopped_by: {
+    readonly user_id: string;
+    readonly name: string;
+  } | null;
   readonly reason: string;
 };
 

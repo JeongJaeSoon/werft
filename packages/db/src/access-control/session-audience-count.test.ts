@@ -123,7 +123,10 @@ describe("how many people read a session", () => {
     // Never shared reads `workspace`: every live member, the left ones not.
     const id = await session();
     expect(await sessionAudienceCount(db, id)).toBe(4);
-    await share(id, { scope: "people", userIds: [creator, member] as string[] });
+    await share(id, {
+      scope: "people",
+      userIds: [creator, member] as string[],
+    });
     expect(await sessionAudienceCount(db, id)).toBe(2);
     await share(id, { scope: "team", teamIds: [team] });
     expect(await sessionAudienceCount(db, id)).toBe(3);
