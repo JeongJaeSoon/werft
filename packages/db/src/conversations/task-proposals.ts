@@ -489,7 +489,6 @@ export function createPostgresTaskProposalStore(
           UPDATE task_proposals SET start_post_claimed_at = now()
           WHERE id = ${input.proposalId}::uuid
             AND agent_id = ${input.agentId}::uuid
-            AND source_kind = 'look_around' AND state = 'started'
             AND started_by_user_id = ${input.starter}::uuid
             AND start_post_ts IS NULL
             AND (start_post_claimed_at IS NULL
