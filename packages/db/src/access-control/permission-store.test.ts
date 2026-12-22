@@ -13,6 +13,10 @@ import {
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
+import {
+  type CommitNotice,
+  sendNoticesAfterCommit,
+} from "../commit-notices.ts";
 import { createPostgresAgentStore } from "../index.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
@@ -26,6 +30,8 @@ import {
   workspaces,
 } from "../schema.ts";
 import { insertInstallationManager } from "../testing/installation-manager.ts";
+import { acting } from "../testing/people.ts";
+import { createPostgresTeamStore } from "./member-teams.ts";
 import { createPostgresPermissionStore } from "./permission-store.ts";
 
 const id = () => crypto.randomUUID();
@@ -192,16 +198,25 @@ test("a manager denied agent creation between authorization and insert cannot ta
   expect(await db.select().from(schema.agents)).toHaveLength(0);
 });
 
-test("a team change affects the next read without changing the policy or another workspace", async () => {
+test("removing a team member notifies only their workspace and revokes inherited access", async () => {
   await service.replace(manager, draft);
   expect(
     (await store.sources(workspaceId, userId)).map((s) => s.action),
   ).toEqual(["session.submit", "audit_log.read"]);
   expect(await store.sources(otherId, userId)).toEqual([]);
-  await db
-    .update(memberTeamMembers)
-    .set({ removedAt: new Date() })
-    .where(eq(memberTeamMembers.teamId, teamId));
+  const notices: CommitNotice[] = [];
+  sendNoticesAfterCommit(db, { send: (batch) => notices.push(...batch) });
+  const teams = createPostgresTeamStore(db);
+  const remove = () =>
+    teams.removeMember({
+      actor: acting(manager),
+      teamId,
+      userId,
+      receiptId: id(),
+    });
+  expect((await remove()).outcome).toBe("removed");
+  expect((await remove()).outcome).toBe("unchanged");
+  expect(notices).toEqual([["session_events", `permissions:${workspaceId}`]]);
   expect(
     (await store.sources(workspaceId, userId)).map((s) => s.action),
   ).toEqual(["session.submit"]);

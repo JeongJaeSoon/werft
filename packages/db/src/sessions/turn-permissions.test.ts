@@ -4,7 +4,10 @@ import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { asc, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { createPostgresPermissionStore } from "../access-control/permission-store.ts";
-import { interruptRevokedTurns } from "../index.ts";
+import {
+  createPostgresSessionUnitOfWork,
+  interruptRevokedTurns,
+} from "../index.ts";
 import * as schema from "../schema.ts";
 import { fixtureTeam } from "../testing/fixture-team.ts";
 import { testWorkerGateway } from "../testing/gateway.ts";
@@ -15,6 +18,10 @@ import {
   sampleAppCatalog,
   sendInput,
 } from "../testing/sessions.ts";
+import {
+  slackAcceptanceStage,
+  slackStart,
+} from "../testing/slack-acceptance.ts";
 import { fixtureRelease, TEST_MODEL } from "../testing/spec-pins.ts";
 
 test("a team denial interrupts only its requester's running turn once, even after a missed notification", async () => {
@@ -82,6 +89,44 @@ test("a team denial interrupts only its requester's running turn once, even afte
     await client.close();
   }
 }, 60000);
+
+test.each([1, 2])(
+  "a queued Slack input tied to revision 1 is rechecked at handoff against link revision %i",
+  async (revision) => {
+    const client = await migratedPGlite();
+    try {
+      const db = drizzle(client, { schema });
+      const stage = await slackAcceptanceStage(db);
+      const accepted = await createPostgresSessionUnitOfWork(
+        db,
+      ).acceptInputAtomic(slackStart(stage));
+      if (accepted.outcome !== "accepted") throw new Error(accepted.outcome);
+      const sessionId = accepted.response.session_id;
+      const gateway = testWorkerGateway(db, sampleAppCatalog([TEST_MODEL]));
+      const { worker } = await claimLaunch(db, gateway, sessionId);
+      const { linkedAccounts, turns } = schema;
+      await db
+        .update(linkedAccounts)
+        .set({ revision })
+        .where(eq(linkedAccounts.id, stage.linkedAccountId));
+      const { input } = await gateway.nextInput(worker.principal, worker.scope);
+      if (revision === 1) {
+        expect(input?.message).toBe("write the notes");
+      } else {
+        expect(input).toBeNull();
+        expect(
+          await db
+            .select({ reason: turns.terminalReason })
+            .from(turns)
+            .where(eq(turns.sessionId, sessionId)),
+        ).toEqual([{ reason: "permission_revoked" }]);
+      }
+    } finally {
+      await client.close();
+    }
+  },
+  60000,
+);
 
 test.each(["submission permission", "session share"])(
   "revoking the first requester's %s after claim cancels only that queued turn and hands out the next person's input",

@@ -1425,6 +1425,33 @@ describe("login, logout, me", () => {
     expect(after.principal).toEqual(before.principal);
   });
 
+  test("me removes only the write scope when session submission is denied", async () => {
+    const h = harness({
+      permissionReader: {
+        async sources(_workspaceId, userId) {
+          return [
+            {
+              action: "session.submit",
+              effect: "deny",
+              target: { kind: "user", id: userId },
+              role_id: null,
+              group_id: null,
+            },
+          ];
+        },
+      },
+    });
+    await h.bootstrap();
+    const me = await h.app.request("/v1/auth/me", {
+      headers: { Cookie: cookieOf(await h.login()) },
+    });
+    const { principal, scopes } = authMeResponseSchema.parse(await me.json());
+    expect(principal.scopes).toContain("sessions:write");
+    expect(scopes).toEqual(
+      principal.scopes.filter((scope) => scope !== "sessions:write"),
+    );
+  });
+
   test("permissions follow the policy's role table, an admin's beyond a member's", () => {
     // Audit read is the primary owner's alone, not every admin's.
     expect(permissionsOf("admin", true)).toContain("session.audit_read");
