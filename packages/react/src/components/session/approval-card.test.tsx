@@ -27,13 +27,18 @@ const REQUEST: PermissionRequest = {
 const MESSAGES: ApprovalCardMessages = {
   title: (tool) => `${tool} asks`,
   input: "input",
+  inputNames: {
+    tool: "Tool",
+    change: "Change",
+    branch: "Branch",
+    reason: "Why",
+  },
   expires: (at) => `expires ${at}`,
   expired: "expired",
   allow: "Allow",
   deny: "Deny",
   denyReason: "Reason",
-  denySubmit: "Send denial",
-  cancel: "Cancel",
+  denyReasonOpen: "Write a reason",
 };
 
 const CLASSIFIER = {
@@ -122,7 +127,7 @@ describe("ApprovalCard", () => {
 
     await user.click(toggle);
     const pre = (await view.findByText(/echo alpha/)).closest("pre");
-    const panel = pre?.parentElement as HTMLElement;
+    const panel = pre?.closest("[id]") as HTMLElement;
 
     expect(toggle.getAttribute("aria-expanded")).toBe("true");
     expect(toggle.getAttribute("aria-controls")).toBe(panel.id);
@@ -174,7 +179,7 @@ describe("ApprovalCard", () => {
       />,
     );
     const pre = view.getByText(/echo alpha/).closest("pre");
-    const panel = pre?.parentElement as HTMLElement;
+    const panel = pre?.closest("[id]") as HTMLElement;
 
     expect(view.queryAllByRole("button")).toHaveLength(0);
     expect(panel.classList.contains("flex")).toBe(true);
@@ -215,8 +220,7 @@ describe("ApprovalCard", () => {
     expect(controls[0]).not.toBe(controls[1]);
   });
 
-  test("단추 줄과 거절 폼의 단추 줄은 위에 mt-1을 더하고, 허용·거절 단추 안쪽은 좌우 10이다", async () => {
-    const user = await setupUser();
+  test("단추 줄은 위에 mt-1을 더하고, 허용·거절 단추 안쪽은 좌우 10이다", () => {
     const view = render(
       <ApprovalCard
         request={REQUEST}
@@ -237,10 +241,6 @@ describe("ApprovalCard", () => {
     expect(allow.classList.contains("border")).toBe(true);
     expect(allow.classList.contains("border-transparent")).toBe(true);
     expect(deny.classList.contains("border-border-strong")).toBe(true);
-
-    await user.click(deny);
-    const send = view.getByRole("button", { name: "Send denial" });
-    expect(send.parentElement?.classList.contains("mt-1")).toBe(true);
   });
 
   test("입력 보기 토글은 세로 안쪽 1과 화살표 12를 쓴다", () => {
@@ -277,10 +277,125 @@ describe("ApprovalCard", () => {
         now={NOW}
       />,
     );
-    expect(
-      view.getByText(/verb:action\.tool\.writeFile · src\/a\.ts/),
-    ).toBeTruthy();
+    expect(view.getByText("verb:action.tool.writeFile")).toBeTruthy();
+    expect(view.getByText("src/a.ts").tagName).toBe("CODE");
     expect(view.getByText("line one")).toBeTruthy();
+  });
+
+  test("the input view lists named values", () => {
+    const view = render(
+      <ApprovalCard
+        request={{
+          ...REQUEST,
+          summary: {
+            verb: { key: "action.tool.runCommand" },
+            target: "git push",
+            excerpt: null,
+            details: [
+              { name: "branch", value: "fix/webhook-retry" },
+              { name: "reason", value: "Push the fix" },
+            ],
+          },
+        }}
+        messages={MESSAGES}
+        onAllow={() => {}}
+        onDeny={() => {}}
+        now={NOW}
+      />,
+    );
+    const list = view.container.querySelector("dl") as HTMLElement;
+    expect(Array.from(list.children).map((cell) => cell.textContent)).toEqual([
+      "Tool",
+      "Bash",
+      "Branch",
+      "fix/webhook-retry",
+      "Why",
+      "Push the fix",
+    ]);
+    // The raw input stays: the target line may have cut a long command short.
+    expect(view.container.querySelector("pre")).not.toBeNull();
+  });
+
+  test("a request without named values keeps the raw input beside its tool", () => {
+    const view = render(
+      <ApprovalCard
+        request={REQUEST}
+        messages={MESSAGES}
+        onAllow={() => {}}
+        onDeny={() => {}}
+        now={NOW}
+      />,
+    );
+    expect(view.container.querySelector("dd")?.textContent).toBe("Bash");
+    expect(view.container.querySelector("pre")?.textContent).toContain(
+      "echo alpha",
+    );
+  });
+
+  test("a request waiting over an hour shows the warning tone", () => {
+    const messages = { ...MESSAGES, waited: (m: number) => `waited ${m}m` };
+    const at = (created_at: string) => (
+      <ApprovalCard
+        request={{ ...REQUEST, created_at }}
+        messages={messages}
+        onAllow={() => {}}
+        onDeny={() => {}}
+        now={NOW}
+      />
+    );
+    const fresh = render(at("2026-10-21T00:48:00.000Z"));
+    const notice = fresh.getByText(/waited 12m/);
+    expect(notice.textContent?.startsWith("waited 12m · expires ")).toBe(true);
+    expect(notice.getAttribute("data-late")).toBeNull();
+    fresh.unmount();
+
+    const late = render(at("2026-10-20T23:55:00.000Z"));
+    const warned = late.getByText(/waited 65m/);
+    expect(warned.getAttribute("data-late")).toBe("true");
+    expect(warned.className).toContain("text-[var(--werft-tone-attention-fg)]");
+    late.unmount();
+
+    // Exactly an hour is not yet late.
+    const edge = render(at("2026-10-21T00:00:00.000Z"));
+    expect(edge.getByText(/waited 60m/).getAttribute("data-late")).toBeNull();
+  });
+
+  test("a lapsed request waiting over an hour says only that it expired, with no warning tone", () => {
+    const view = render(
+      <ApprovalCard
+        request={{
+          ...REQUEST,
+          created_at: "2026-10-20T22:00:00.000Z",
+          expires_at: "2026-10-21T00:30:00.000Z",
+        }}
+        messages={{ ...MESSAGES, waited: (m: number) => `waited ${m}m` }}
+        onAllow={() => {}}
+        onDeny={() => {}}
+        now={NOW}
+      />,
+    );
+    const notice = view.getByText("expired");
+    expect(notice.getAttribute("data-late")).toBeNull();
+    expect(notice.className).not.toContain("attention");
+  });
+
+  test("a request held after its deadline shows no wait", () => {
+    const view = render(
+      <ApprovalCard
+        request={{
+          ...REQUEST,
+          created_at: "2026-10-20T22:00:00.000Z",
+          expires_at: "2026-10-21T00:30:00.000Z",
+          expired: true,
+        }}
+        messages={{ ...MESSAGES, waited: (m: number) => `waited ${m}m` }}
+        onAllow={() => {}}
+        onDeny={() => {}}
+        now={NOW}
+      />,
+    );
+    expect(view.container.textContent).not.toContain("waited");
+    expect(view.getByText(/^expires /)).toBeTruthy();
   });
 
   test("요약이 없거나 문구 함수가 없으면 요약 영역을 그리지 않는다", () => {

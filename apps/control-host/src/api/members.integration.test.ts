@@ -613,6 +613,17 @@ integration("members and actors over HTTP on PostgreSQL", () => {
     expect(row.createdByApiKeyId).toBeNull();
     const byKey = await createSession(bearer(personal.plaintext));
     expect((await sessionRow(byKey.session_id)).createdByUserId).toBe(memberId);
+    // Two sessions only the member reaches, beside `asked`, which all share.
+    const alone = await createSession(asCookie(memberCookie));
+    const frozen = [byKey.session_id, alone.session_id];
+    await db.insert(schema.sessionShares).values(
+      frozen.map((sessionId) => ({
+        sessionId,
+        ownerId: row.ownerId,
+        workspaceId,
+        scope: "private" as const,
+      })),
+    );
 
     const cookieStream = await stream(asked.session_id, {
       Cookie: memberCookie,
@@ -680,7 +691,8 @@ integration("members and actors over HTTP on PostgreSQL", () => {
         revoked_web_sessions: 1,
         revoked_personal_keys: 1,
         revoked_linked_accounts: 0,
-        sessions_awaiting_takeover: 2,
+        sessions_frozen: 2,
+        turns_stopped: 3,
       },
     });
     const offboardedAt = Date.now();
@@ -723,21 +735,20 @@ integration("members and actors over HTTP on PostgreSQL", () => {
     expect(alive).toBe(true);
     await othersStream.cancel();
 
-    const refused = await post(
-      `/v1/sessions/${asked.session_id}/messages`,
-      { message: "continue" },
-      { ...asCookie(ownerCookie), "Idempotency-Key": crypto.randomUUID() },
-    );
-    expect(refused.status).toBe(409);
-    expect(
-      ((await refused.json()) as { error: { code: string } }).error.code,
-    ).toBe("TAKEOVER_REQUIRED");
+    const write = (sessionId: string) =>
+      post(
+        `/v1/sessions/${sessionId}/messages`,
+        { message: "continue" },
+        { ...asCookie(ownerCookie), "Idempotency-Key": crypto.randomUUID() },
+      );
+    expect((await write(asked.session_id)).status).toBe(202);
+    expect((await write(alone.session_id)).status).toBe(404);
 
     const listed = listTakeoversResponseSchema.parse(
       await (await get("/v1/takeovers", { Cookie: ownerCookie })).json(),
     );
     expect(listed.items.map((item) => item.session_id).sort()).toEqual(
-      [asked.session_id, byKey.session_id].sort(),
+      [...frozen].sort(),
     );
     expect(
       listed.items.every((item) => item.departed_user_id === memberId),
@@ -757,9 +768,11 @@ integration("members and actors over HTTP on PostgreSQL", () => {
     });
     expect(noCsrf.status).toBe(403);
 
+    // A private session is outside the admin's share: a reason is asked for.
     const taken = await app.request(`/v1/sessions/${sessionId}/takeover`, {
       method: "POST",
-      headers: asCookie(ownerCookie),
+      headers: { ...asCookie(ownerCookie), "Content-Type": "application/json" },
+      body: JSON.stringify({ justification: "carrying on their work" }),
     });
     expect(taken.status).toBe(200);
     const { receipt_id } = (await taken.json()) as { receipt_id: string };
