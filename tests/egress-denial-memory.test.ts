@@ -99,11 +99,16 @@ async function scene(
     [hashToken(WORKER_TOKEN), attemptId],
   );
 
+  /** Each address the API let through: the host and the wildcard that did. */
+  const accesses: [string, string | undefined][] = [];
   const forward = createEgressForwardHandler({
     service: createEgressForwardService({
       read: createPostgresEgressForwardRead(db),
       binding: createPostgresEgressForwardBinding(db),
       mark: createPostgresEgressForwardMark(db),
+      recordAccess: async (access) => {
+        accesses.push([access.host, access.allowedBy]);
+      },
       revoked: () => {},
       credentialRoute: async () => false,
       credentialHosts: async () => [],
@@ -293,6 +298,7 @@ async function scene(
     attemptId,
     knock,
     ask,
+    accesses,
     allow,
     nextTurn,
     anotherAttempt,
@@ -374,6 +380,11 @@ describe("a wildcard row, asked about on each of the proxy's paths", () => {
         ["example.com", "reply", 403],
         ["badexample.com", "reply", 403],
         ["example.com.evil.test", "reply", 403],
+      ]);
+      // The access record names the wildcard row that let each through.
+      expect(s.accesses).toEqual([
+        ["docs.example.com", "*.example.com"],
+        ["a.b.example.com", "*.example.com"],
       ]);
     });
   }
