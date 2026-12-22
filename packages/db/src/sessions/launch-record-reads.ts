@@ -1,0 +1,88 @@
+import {
+  isolationDecidedBySchema,
+  isolationDeviationSchema,
+  launchDiskSchema,
+  workerRuntimeSchema,
+} from "@werft-ai/contracts";
+import {
+  InvalidCursorError,
+  imageIdentity,
+  type LaunchRecordReadStore,
+} from "@werft-ai/platform";
+import { and, desc, eq, isNotNull, isNull, lt } from "drizzle-orm";
+import type { Database } from "../queries.ts";
+import { launchPlans, workerLaunches } from "../schema.ts";
+import { sessionAgentOf } from "./egress-denials.ts";
+import type { LaunchExtensions } from "./schema-launch-plans.ts";
+
+/** The runtime of the worker that took up the session and still holds its slot. */
+export async function runningRuntimeOf(
+  db: Database,
+  executionId: string | null,
+) {
+  if (executionId === null) return null;
+  const [running] = await db
+    .select({ runtime: launchPlans.runtime })
+    .from(workerLaunches)
+    .innerJoin(launchPlans, eq(launchPlans.id, workerLaunches.planId))
+    .where(
+      and(
+        eq(workerLaunches.executionId, executionId),
+        isNull(workerLaunches.slotReleasedAt),
+        isNotNull(launchPlans.launchedAt),
+      ),
+    );
+  return running ? workerRuntimeSchema.parse(running.runtime) : null;
+}
+
+/** A cursor is the generation of the last record of the page before. */
+function generationOf(cursor: string): number {
+  const generation = Number(cursor);
+  // `generation` is an int4 column: a larger number would fail the query.
+  if (!/^\d{1,9}$/.test(cursor)) throw new InvalidCursorError();
+  return generation;
+}
+
+export function createPostgresLaunchRecordRead(
+  db: Database,
+): LaunchRecordReadStore {
+  return {
+    sessionAgent: (sessionId) => sessionAgentOf(db, sessionId),
+
+    async listOfSession({ sessionId, cursor, limit }) {
+      const rows = await db
+        .select()
+        .from(launchPlans)
+        .where(
+          and(
+            eq(launchPlans.sessionId, sessionId),
+            isNotNull(launchPlans.launchedAt),
+            cursor === undefined
+              ? undefined
+              : lt(launchPlans.generation, generationOf(cursor)),
+          ),
+        )
+        .orderBy(desc(launchPlans.generation))
+        .limit(limit + 1);
+      const page = rows.slice(0, limit);
+      return {
+        // `launched_at` marks a record complete: the reservation wrote the
+        // launch, generation and image before it, and the claim the rest.
+        items: page.map((row) => ({
+          execution_id: row.workerLaunchId as string,
+          generation: row.generation as number,
+          launched_at: (row.launchedAt as Date).toISOString(),
+          runtime: workerRuntimeSchema.parse(row.runtime),
+          decided_by: isolationDecidedBySchema.parse(row.decidedBy),
+          deviation: isolationDeviationSchema.nullable().parse(row.deviation),
+          image_digest: imageIdentity(row.image as string),
+          disk: launchDiskSchema.parse(row.disk),
+          skills: (row.extensions as LaunchExtensions).skills,
+          mcp_servers: (row.extensions as LaunchExtensions).mcp_servers,
+        })),
+        nextCursor:
+          rows.length > limit ? String(page.at(-1)?.generation) : null,
+      };
+    },
+  };
+}
