@@ -414,7 +414,7 @@ curl -s -o /dev/null -w '%{http_code} %{content_type}\n' https://<host>/internal
    - worker namespace(`worker.namespace`, 새 설치는 `<release namespace>-workers`)가 release namespace와 다르면 Job은 worker namespace에서 그곳의 worker NetworkPolicy를 받고 돈다. 그곳에는 release의 Service 환경 변수가 없다. 그래서 release namespace의 hook Job `werft-isolation-handoff`가 실행 때 Service 주소(egress proxy와 api 세 포트)를 받아 worker namespace의 ConfigMap `werft-isolation-handoff`에 적어 두고, 점검 Job은 그 주소로 시험한다. render 때 클러스터를 읽지 않으므로 첫 설치·업그레이드·`helm template`·GitOps 모두 같은 길로 판정한다. 주소를 넘기지 못하면 `unproven`이고, 로그가 `kubectl -n werft logs job/werft-isolation-handoff`를 가리킨다.
    - release namespace에 egress를 막는 NetworkPolicy를 따로 둔 설치는 hook Pod(`<fullname>-isolation-handoff`)가 `kubernetes.default`(API 서버)에 닿을 수 있어야 한다. 닿지 못하면 판정은 `unproven`으로 남고, 설치·업그레이드는 실패하지 않는다.
    - release namespace에서 worker namespace로 옮긴 설치에는 옮기기 전의 Job이 release namespace에 남는다. 그 Pod는 worker로 세지 않으므로 옮김을 막지 않고, 지워도 된다.
-   - hook이 업그레이드마다 최대 약 44초를(메타데이터 주소가 막힌 경우이고, `imds_open`이면 더 걸린다) 더해 업그레이드가 길어지므로, 그동안 답하지 않은 권한 요청은 park 시간(`pending_request_park_after_sec`, 기본 300초)을, 입력 없이 기다리는 worker는 idle 시간(`worker_idle_sec`, 기본 120초)을 넘기기 쉽다. park된 요청은 답하면 이어지고, idle로 끝난 worker의 세션은 다음 입력에 새 worker로 이어진다.
+   - hook이 업그레이드마다 최대 약 54초를(메타데이터 주소와 노드 포트가 막힌 경우이고, `imds_open`이면 더 걸린다) 더해 업그레이드가 길어지므로, 그동안 답하지 않은 권한 요청은 park 시간(`pending_request_park_after_sec`, 기본 300초)을, 입력 없이 기다리는 worker는 idle 시간(`worker_idle_sec`, 기본 120초)을 넘기기 쉽다. park된 요청은 답하면 이어지고, idle로 끝난 worker의 세션은 다음 입력에 새 worker로 이어진다.
    - 판정은 worker namespace를 따로 둔 설치(새 설치)는 아래 첫 줄로, worker가 release namespace에 있는 설치는 둘째 줄로 읽는다. `-vm` Job의 판정은 같은 명령에서 Job 이름만 `werft-isolation-check-vm`으로 바꿔 읽는다.
 
 ```bash
