@@ -44,7 +44,7 @@ test(
       // names: an error that echoes a command cannot pass for it.
       scripted(
         "cs-pause-1",
-        [bash('echo "$((6 * 7))-kept" > kept.txt')],
+        [bash('echo "$((6 * 7))-kept" > /dev/null')],
         "written",
       ),
     );
