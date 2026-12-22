@@ -993,6 +993,22 @@ describe("fourth review", () => {
     ).toEqual(["outside.example", "other.example"]);
   });
 
+  test("a wildcard row allows every name under it, not the name itself nor a look-alike", () => {
+    const result = gate({
+      allowedHosts: new Set(["*.docs.example"]),
+      after: [
+        ...licensed("s"),
+        text(
+          "skills/s/scripts/a.js",
+          'fetch("https://cdn.docs.example/a")\nfetch("https://a.b.docs.example/b")\nfetch("https://docs.example/c")\nfetch("https://baddocs.example/d")\n',
+        ),
+      ],
+    });
+    expect(
+      result.warnings.find((w) => w.rule === "host_not_allowlisted")?.samples,
+    ).toEqual(["docs.example", "baddocs.example"]);
+  });
+
   test("an autolink keeps its whole host", () => {
     const result = gate({
       allowedHosts: new Set(["svc.example"]),

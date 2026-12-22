@@ -712,6 +712,76 @@ describe("GET /v1/sessions validation", () => {
     ]);
   });
 
+  test("accepts lists of public statuses and admission states on list and counts", async () => {
+    const seen: unknown[] = [];
+    const counts = {
+      counts: {
+        queued: 0,
+        running: 1,
+        needs_input: 0,
+        idle: 2,
+        failed: 0,
+        stopped: 0,
+        cut_off: 0,
+      },
+      total: 3,
+    };
+    const reader = app(
+      {
+        listSessions: async (_owner, query) => {
+          seen.push(query);
+          return { items: [], next_cursor: null };
+        },
+        countSessions: async (_owner, query) => {
+          seen.push(query);
+          return counts;
+        },
+        getSession: async () => {
+          throw new Error("counts is not a session id");
+        },
+      },
+      undefined,
+      allowing,
+    );
+    const headers = { Authorization: bearerFor("owner-a") };
+    expect(
+      (
+        await reader.request(
+          "/v1/sessions?status=idle,stopped&admission_state=closed,stopped",
+          { headers },
+        )
+      ).status,
+    ).toBe(200);
+    const response = await reader.request(
+      "/v1/sessions/counts?status=idle,stopped&admission_state=closed,stopped",
+      { headers },
+    );
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual(counts);
+    expect(seen).toEqual([
+      {
+        limit: 50,
+        status: "idle,stopped",
+        admission_state: "closed,stopped",
+      },
+      {
+        status: "idle,stopped",
+        admission_state: "closed,stopped",
+      },
+    ]);
+    for (const path of ["/v1/sessions", "/v1/sessions/counts"]) {
+      for (const filter of [
+        "status=idle,unknown",
+        "status=idle,",
+        "admission_state=closed,unknown",
+      ]) {
+        expect(
+          (await reader.request(`${path}?${filter}`, { headers })).status,
+        ).toBe(400);
+      }
+    }
+  });
+
   test("answers a counts read that cannot reach storage with a retryable 503", async () => {
     const response = await app(
       {
@@ -1739,6 +1809,64 @@ describe("session titles (94S-804)", () => {
     receipt_status: "accepted",
     status: "queued",
   } as const;
+
+  test("shows routine provenance only to readers of the routine", async () => {
+    const routine = {
+      id: crypto.randomUUID(),
+      agentId: crypto.randomUUID(),
+      name: "Weekly report",
+      scheduleText: "Weekly on Wed at 14:00 (Asia/Seoul)",
+    };
+    const readable = {
+      id: routine.id,
+      name: routine.name,
+      schedule_text: "Weekly on Wed at 14:00 (Asia/Seoul)",
+    };
+    const withheld = { withheld: true };
+    const anotherSessionId = crypto.randomUUID();
+    for (const [canRead, expected] of [
+      [true, readable],
+      [false, withheld],
+    ] as const) {
+      const api = app(
+        {
+          listSessions: async () => ({
+            items: [
+              { ...record, startingRoutine: routine },
+              { ...record, id: anotherSessionId, startingRoutine: null },
+              { ...record, id: crypto.randomUUID() },
+            ],
+            next_cursor: null,
+          }),
+          getSession: async () => ({ ...record, startingRoutine: routine }),
+        },
+        undefined,
+        {
+          authorize: async ({ action }) => ({
+            outcome: action === "agent.read" && !canRead ? "deny" : "allow",
+            reason_code: action === "agent.read" && !canRead ? "role" : "ok",
+            effective_scopes: [],
+            policy_version: "test",
+            decision_id: crypto.randomUUID(),
+          }),
+        },
+      );
+      const headers = { Authorization: bearerFor("owner-a") };
+      const list = await api.request("/v1/sessions", { headers });
+      expect(list.status).toBe(200);
+      const page = (await list.json()) as {
+        items: Array<{ routine_source: unknown }>;
+      };
+      expect(page.items.map((item) => item.routine_source)).toEqual([
+        expected,
+        withheld,
+        null,
+      ]);
+      const detail = await api.request(path, { headers });
+      expect(detail.status).toBe(200);
+      expect(await detail.json()).toHaveProperty("routine_source", expected);
+    }
+  });
 
   async function createdTitle(body: unknown) {
     let title: string | null | undefined;

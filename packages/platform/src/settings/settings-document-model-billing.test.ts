@@ -256,9 +256,10 @@ describe("what an import makes cost nothing that the price data price", () => {
           "claude-sonnet-5",
           UNLISTED,
           "deepseek-chat",
+          "anthropic/claude-opus-5",
         ]),
       ),
-    ).toEqual(["claude-sonnet-5", "deepseek-chat"]);
+    ).toEqual(["claude-sonnet-5", "anthropic/claude-opus-5"]);
     expect(
       zeroedModelsOfAdd(
         add({}, ["claude-sonnet-5", "claude-opus-5"], {

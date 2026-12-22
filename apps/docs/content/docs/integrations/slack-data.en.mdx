@@ -25,10 +25,26 @@ Werft does not train any AI model on messages it reads in Slack. Agents call mod
 | Engagement records | Location and kind (mention, reply, etc.) of messages the agent joined (no text) | Not deleted automatically |
 | Unanswered input copy | Encrypted input of a mention, DM, or [web one-to-one](/agents/dm) message abandoned after retries (no UI or API view) | Kept for 7 days after abandonment, then deleted; deleted immediately if removed in Slack |
 | Work requests and session records | Request text, agent replies, session events | When **Unused session cleanup** (off by default) is enabled, inactive sessions (30–3650 days) get a 7-day notice, are soft-deleted, and purged with workspace files 7 days later. Active or awaiting-input sessions are skipped |
+| Messages sent to Slack | Text to post and its location (channel, ts) | When the app is removed, the text of every message sent through that install, or meant to be, is deleted whatever its state, and the location stays. The text of an install whose app was not removed is kept as it is |
 | Session metadata | Session ID, timestamps, cost ledger, audit receipts, pull request list | Retained even after a session is purged |
 
 At an organization admin's request, an operator can delete the engagement records, channel summary, and judgment buffer of a channel conversation ([Admin delete of conversation records](/run-server/self-hosting/reference/storage#admin-delete-of-conversation-records)).
 
-## Not yet
+## When the app is removed
 
-- Deleting the Slack app does not automatically delete previously stored records.
+When the app is removed from a Slack workspace, or the Slack app is deleted in the console, Werft deletes what came from Slack through that install within 14 business days. Business days are counted in UTC and skip Saturdays and Sundays. Public holidays count. Deletion starts after 7 business days, and reinstalling the app before then cancels it. A `tokens_revoked` event for user tokens only is not a removal.
+
+Deleted:
+
+- The judgment buffer, judgment records, engagement records, unanswered input copies, and the text of messages waiting to be posted
+- Channel summaries, unless another agent installed in the same channel still uses them
+- Records of sessions that a mention or DM through that install started. The session closes right away, and the next [session purge](/run-server/self-hosting/reference/storage) run removes it, including its workspace and stored files
+- Text of messages from that Slack workspace in sessions that were started on the web
+
+Kept:
+
+- Session ID, timestamps, cost ledger, audit records, pull request list
+- What was written on the web, agent replies, and sessions started on the web
+- A record of what was deleted and when (install, count per kind, session IDs, time)
+
+If a new Slack app of the same agent is already installed in that workspace, Werft cannot tell which app the judgment buffer, judgment records, engagement records, and channel summaries came from, so it keeps them.

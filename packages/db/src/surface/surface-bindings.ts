@@ -77,8 +77,8 @@ import { tellChannelNowPublic } from "./slack-channel-notices.ts";
 import {
   ACTIVE_OR_LEFT,
   channelOf,
-  bindingColumns as columns,
   clearOtherHomes,
+  bindingColumns as columns,
   isLiveConflict,
   type LockedBinding,
   recordOf,
