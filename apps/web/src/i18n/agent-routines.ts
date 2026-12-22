@@ -71,6 +71,12 @@ export const agentRoutinesKo = {
   "agent.routines.detail.readOnly": "읽기만 합니다",
   "agent.routines.detail.nextRun": "다음 회차",
   "agent.routines.detail.pausedWhy": "멈춘 까닭",
+  "agent.routines.detail.sources": "볼 곳",
+  "agent.routines.source.code": "{repository}의 코드",
+  "agent.routines.source.issues": "{repository}의 이슈와 PR",
+  "agent.routines.source.ci": "{repository}의 CI 결과",
+  "agent.routines.source.connector": "워크스페이스 MCP 서버 {server}",
+  "agent.routines.source.past_tasks": "이 에이전트의 지난 작업",
   "agent.routines.detail.runsAbout.look_around":
     "빈손인 회차는 채널에 글을 올리지 않고 여기에만 남습니다.",
   "agent.routines.detail.runsAbout.task":
@@ -233,6 +239,12 @@ export const agentRoutinesEn: Record<keyof typeof agentRoutinesKo, string> = {
   "agent.routines.detail.readOnly": "Read-only",
   "agent.routines.detail.nextRun": "Next run",
   "agent.routines.detail.pausedWhy": "Paused because",
+  "agent.routines.detail.sources": "Looks at",
+  "agent.routines.source.code": "The code of {repository}",
+  "agent.routines.source.issues": "Issues and pull requests of {repository}",
+  "agent.routines.source.ci": "CI results of {repository}",
+  "agent.routines.source.connector": "Workspace MCP server {server}",
+  "agent.routines.source.past_tasks": "This agent's past tasks",
   "agent.routines.detail.runsAbout.look_around":
     "A run that finds nothing posts nothing and is recorded here only.",
   "agent.routines.detail.runsAbout.task":
@@ -396,6 +408,12 @@ export const agentRoutinesJa: Record<keyof typeof agentRoutinesKo, string> = {
   "agent.routines.detail.readOnly": "読み取りのみ",
   "agent.routines.detail.nextRun": "次回の実行",
   "agent.routines.detail.pausedWhy": "停止の理由",
+  "agent.routines.detail.sources": "確認する場所",
+  "agent.routines.source.code": "{repository} のコード",
+  "agent.routines.source.issues": "{repository} の Issue と PR",
+  "agent.routines.source.ci": "{repository} の CI 結果",
+  "agent.routines.source.connector": "ワークスペースの MCP サーバー {server}",
+  "agent.routines.source.past_tasks": "このエージェントの過去の作業",
   "agent.routines.detail.runsAbout.look_around":
     "何も見つからなかった実行はチャンネルに投稿せず、ここにのみ記録されます。",
   "agent.routines.detail.runsAbout.task":
