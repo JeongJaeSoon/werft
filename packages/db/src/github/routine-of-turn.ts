@@ -177,23 +177,18 @@ export async function attemptReadsOnly(
 }
 
 /**
- * Whether the session's last started turn, below `below` when given, is a
- * look-around run's or the agent's own after one. A queued turn has not
- * started and says nothing yet.
+ * Whether the session's last started turn is a look-around run's or the
+ * agent's own after one. A queued turn has not started and says nothing yet.
  */
 export async function sessionReadsOnly(
   db: Database,
-  input: { sessionId: string; agentId: string; below?: number },
+  input: { sessionId: string; agentId: string },
 ): Promise<boolean> {
   const [turn] = await db
     .select({ sequence: turns.sequence })
     .from(turns)
     .where(
-      and(
-        eq(turns.sessionId, input.sessionId),
-        ne(turns.status, "queued"),
-        input.below === undefined ? undefined : lt(turns.sequence, input.below),
-      ),
+      and(eq(turns.sessionId, input.sessionId), ne(turns.status, "queued")),
     )
     .orderBy(sql`${turns.sequence} DESC`)
     .limit(1);
