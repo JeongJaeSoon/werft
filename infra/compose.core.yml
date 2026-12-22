@@ -360,9 +360,8 @@ services:
       # env file must not get migrated by starting the local stack. An
       # external database is run against by the apps outside compose.
       DATABASE_URL: *app-database-url
-      # /v1 takes API keys only; readiness fails on any other value. Issue one
-      # with `docker compose exec api bun run apps/control-host/src/cli/keys.ts create <owner>
-      # --scopes sessions:read,sessions:write`.
+      # /v1 takes API keys only; readiness fails on any other value. A member
+      # makes one in the web console under Personal settings > API keys.
       # /internal routes carry their own worker authentication.
       AUTH_MODE: ${AUTH_MODE:-api-key}
       WORKER_IMAGE_RUNTIME: *worker-image-runtime

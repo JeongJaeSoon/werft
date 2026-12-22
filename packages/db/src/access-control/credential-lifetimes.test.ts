@@ -17,11 +17,7 @@ import { fixtureAgent } from "../testing/fixture-agent.ts";
 import { fixtureTeam } from "../testing/fixture-team.ts";
 import { allowOf } from "../testing/member-manage-allow.ts";
 import { idOf, person } from "../testing/people.ts";
-import {
-  createApiKey,
-  createApiKeyWithinLifetime,
-  findApiKey,
-} from "./api-key-records.ts";
+import { createApiKey, findApiKey } from "./api-key-records.ts";
 import { createPostgresWorkspaceKeyStore } from "./api-keys.ts";
 import { createWebSession } from "./identity.ts";
 import {
@@ -521,45 +517,6 @@ describe("a key's expiry is put on it when it is issued", () => {
     expect(await issuedExpiry(null)).toBeNull();
     const far = daysFromNow(5000);
     expect((await issuedExpiry(far))?.toISOString()).toBe(far.toISOString());
-  });
-
-  test("the key CLI's key takes its own kind's maximum, and one asked past it is not made", async () => {
-    const cliKey = (kind: "operator" | "personal", expiresInDays?: number) =>
-      createApiKeyWithinLifetime(db, {
-        id: randomUUID(),
-        ownerId: kind === "operator" ? "owner-a" : workspaceId,
-        keyHash: new Uint8Array(randomBytes(32)),
-        scopes: ["sessions:read"],
-        kind,
-        ...(kind === "personal"
-          ? { workspaceId, createdByUserId: idOf(admin) }
-          : {}),
-        ...(expiresInDays === undefined ? {} : { expiresInDays }),
-      });
-    const expiryOf = async (
-      ...args: Parameters<typeof cliKey>
-    ): Promise<Date | null> => {
-      const made = await cliKey(...args);
-      if (!("expiresAt" in made)) throw new Error("not made");
-      return made.expiresAt;
-    };
-
-    expectDaysOut(await expiryOf("operator"), 90);
-    expectDaysOut(await expiryOf("operator", 200), 200);
-    expectDaysOut(await expiryOf("operator", 365), 365);
-    expect(await cliKey("operator", 366)).toEqual({ beyondMaxDays: 365 });
-
-    await save({ operator_key_max_days: 10, personal_key_max_days: null });
-    expectDaysOut(await expiryOf("operator"), 10);
-    expect(await cliKey("operator", 11)).toEqual({ beyondMaxDays: 10 });
-    expect(await expiryOf("personal")).toBeNull();
-    expectDaysOut(await expiryOf("personal", 2000), 2000);
-
-    const stored = await db
-      .select({ expiresAt: apiKeys.expiresAt })
-      .from(apiKeys);
-    // The two refused ones made no row.
-    expect(stored).toHaveLength(6);
   });
 
   test("a key made without the lifetime, as tests and older code do, keeps what it was given", async () => {

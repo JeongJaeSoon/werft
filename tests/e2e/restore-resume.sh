@@ -12,8 +12,8 @@
 #    nothing but the backup carries the session over.
 # 3. scripts/restore.sh into a new project, scripts/verify-restore.sh, then
 #    starts the same apps on it (restore override on top, same images) and
-#    resumes the session through the public API with the key issued on the
-#    source — the key is in the restored database too.
+#    resumes the session through the public API as the source's first owner,
+#    whose account is in the restored database too.
 # 4. The new worker must restore the checkpoint and continue the same Claude
 #    session: the resumed turn reads back what turns 1 and 2 wrote, exactly
 #    once; the fake Messages API sees only the new prompt asked, with the two
@@ -201,10 +201,6 @@ fi
 src up -d "$build" >"$out/up-source.log" 2>&1 || { tail -50 "$out/up-source.log" >&2; exit 1; }
 # restore.sh leaves the git host down; the restored apps start it --no-build.
 docker tag "${project}-fake-git:latest" "${restored}-fake-git:latest" || fail "project ${project} has no fake-git image"
-api_key="$(COMPOSE_PROJECT_NAME="$project" COMPOSE_FILE="infra/compose.yml:infra/compose.fake-model.yml:tests/e2e/compose.yml" \
-  bun run --silent keys create rr-owner \
-  --scopes sessions:read,sessions:write,sessions:approve,sessions:control)"
-export E2E_API_KEY="$api_key"
 
 image_id() { docker image inspect --format '{{.Id}}' "$1"; }
 {

@@ -1,8 +1,4 @@
-import {
-  apiKeyExpiry,
-  type SessionScope,
-  type WorkspaceRole,
-} from "@werft-ai/contracts";
+import type { SessionScope, WorkspaceRole } from "@werft-ai/contracts";
 import {
   and,
   eq,
@@ -42,8 +38,8 @@ export async function createApiKey(
     agentId?: string | null;
   },
 ) {
-  // Without a kind, a key is the agent's when it names one and the CLI's
-  // operator key otherwise, which the table refuses inside a workspace.
+  // Without a kind, a key is the agent's when it names one and an operator
+  // key otherwise, which the table refuses inside a workspace.
   const kind = input.kind ?? (input.agentId == null ? "operator" : "agent");
   if (kind === "operator") {
     // Partitions compare as text, so only the workspace's exact id is its own.
@@ -100,33 +96,6 @@ export async function apiKeyLifetime(
     .from(loginSettings);
   if (!row) throw new Error("login_settings has no row");
   return { maxDays: row.maxDays, now: parseDbNow(row.epochMs) };
-}
-
-/**
- * What the key CLI issues: a key that ends `expiresInDays` from now, or with
- * none named, when a key issued blank does. Past the kind's maximum no key
- * is made and `beyondMaxDays` is that maximum.
- */
-export async function createApiKeyWithinLifetime(
-  db: Database,
-  input: Omit<Parameters<typeof createApiKey>[1], "expiresAt"> & {
-    kind: ApiKeyKind;
-    expiresInDays?: number;
-  },
-): Promise<ReturnType<typeof apiKeyExpiry>> {
-  const { expiresInDays, ...key } = input;
-  const lifetime = await apiKeyLifetime(db, key.kind);
-  const expiry = apiKeyExpiry({
-    ...lifetime,
-    requested:
-      expiresInDays === undefined
-        ? null
-        : new Date(lifetime.now.getTime() + expiresInDays * 86_400_000),
-  });
-  if ("expiresAt" in expiry) {
-    await createApiKey(db, { ...key, expiresAt: expiry.expiresAt });
-  }
-  return expiry;
 }
 
 export type ApiKeyRecord = {

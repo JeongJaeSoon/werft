@@ -1959,7 +1959,7 @@ describe("the declared rules choose a pull request's integration domains when th
     });
 
     test("a real control-host change plans the domains that hold it", () => {
-      const path = "apps/control-host/src/cli/keys.ts";
+      const path = "apps/control-host/src/cli/grants.ts";
       expect(existsSync(join(repo, path))).toBe(true);
       const { domains: planned } = selectByReach({
         cwd: repo,

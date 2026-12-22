@@ -258,33 +258,27 @@ ap_web GET "/v1/agents/$AID/credential-bindings"
 
 기대: 최초 연결 200 `created:true`, binding.credential_ref verify-reference, receipt_id. 중복 연결 200 `created:false`, receipt_id null. 목록에 해당 이름, 삭제 200 revoked_at·revoke_notice·receipt_id. 마지막 활성 목록에서 빠진다. source: `packages/contracts/src/access-control/credential-bindings.ts`, `packages/platform/src/access-control/credential-binding-service.ts`.
 
-## P-API-KEYS — 개인 key·에이전트 key·CLI
+## P-API-KEYS — 개인 key·에이전트 key
 
 전제: owner/member cookie. key secret은 helper만 받는다.
 
 ```sh
-# Actor: owner.
+# Actor: owner. A read-only key first: the next `key owner` replaces keys/owner.
+node "$U" "$RUN" key owner personal sessions:read
 ap_as owner
+ap_get /v1
+ap_post /v1/sessions "$(jq -nc --arg r "$REL" '{agent_release_id:$r,repository_id:"sample-app",message:"scope probe"}')"
+KID=$(ap_web GET /v1/api-keys | head -1 | jq -r '[.items[] | select(.scopes == ["sessions:read"] and .revoked_at == null)][0].id')
+ap_web DELETE "/v1/api-keys/$KID"
+ap_get /v1
 node "$U" "$RUN" key owner personal sessions:read,sessions:write,sessions:approve,sessions:control,sessions:recover
 node "$U" "$RUN" key member personal sessions:read,sessions:write,sessions:approve,sessions:control
 ap_as owner
 ap_web GET /v1/api-keys
 ap_get /v1/auth/me
-OPKEY=$(ap_key verify --scopes sessions:read 2>"$VERIFY_RUN/operator-id.txt")
-SAVED_KEY=$KEY
-KEY=$OPKEY
-ap_get /v1
-ap_post /v1/sessions "$(jq -nc --arg r "$REL" '{agent_release_id:$r,repository_id:"sample-app",message:"scope probe"}')"
-OKID=$(sed -n 's/.*key_id \([^ ]*\).*/\1/p' "$VERIFY_RUN/operator-id.txt" | head -1)
-printf 'OKID=%s\n' "$OKID"
-ap_revoke "$OKID"
-KEY=$OPKEY
-ap_get /v1
-KEY=$SAVED_KEY
-unset OPKEY SAVED_KEY
 ```
 
-기대: 두 개인 key 201, 목록 200 `items`, key me 200 `principal.kind:"api_key"`. CLI key의 root는 200 `owner_id:"verify"`, read-only key POST는 403(scope 검사). 이어 revoked 출력과 같은 key로 401을 확인한다. 원시 CLI key는 이 블록의 변수로만 보관하고 마지막에 지운다. 사용자 개인 key는 뒤 절차에 쓰므로 아직 폐기하지 않는다. 에이전트 key 상한은 [access-control.md](access-control.md) d(별도 사용자 이름 사용).
+기대: read-only key의 root는 200, POST는 403(scope 검사), 폐기 200 뒤 같은 key로 401. 이어 두 개인 key 201, 목록 200 `items`, key me 200 `principal.kind:"api_key"`. 사용자 개인 key는 뒤 절차에 쓰므로 아직 폐기하지 않는다. 에이전트 key 상한은 [access-control.md](access-control.md) d(별도 사용자 이름 사용).
 
 ## P-API-SESSIONS-CREATE — 모델 선택·턴·receipt
 

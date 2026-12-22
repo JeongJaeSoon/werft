@@ -12,7 +12,7 @@
 ## 몰기 규칙
 
 - 경로·헤더·JSON 키는 적힌 그대로 쓴다.
-- 웹 사용자 행동은 `ap_web`, key 호출자는 `ap_get`·`ap_post`, 운영자 CLI는 `ap_key`·`ap_revoke`로 한다. 비밀번호·초대 token·key secret이 본문에 드는 요청은 `web-user.mjs`, 화면은 `browser.mjs`로 한다. 그 값을 명령에 쓰면 agent-guard가 거부한다.
+- 웹 사용자 행동은 `ap_web`, key 호출자는 `ap_get`·`ap_post`로 한다. API key는 `web-user.mjs <run id> key`로 낸 개인 key·에이전트 key뿐이다. 비밀번호·초대 token·key secret이 본문에 드는 요청은 `web-user.mjs`, 화면은 `browser.mjs`로 한다. 그 값을 명령에 쓰면 agent-guard가 거부한다.
 - 응답 마지막 줄이 HTTP 상태 코드다. 판정은 상태 코드와 본문의 `error.code`로 한다.
 - bootstrap은 한 run에 한 번만 된다. 다른 상태에서 시작해야 하면 [SKILL.md Cleanup](../SKILL.md#cleanup) 뒤 `up.sh`.
 
@@ -36,7 +36,7 @@
 - [웹 초대·구성원·에이전트](./web-members-agents.md): `/members`의 초대 대화상자 → `/invite/{token}` 두 단계 수락 → 역할 변경(확인)·비활성, `/agents/new` 다섯 단계 마법사(member도), 상세 카드 탭 저장 → 릴리스 탭 release·활성화와 두 탭 409.
 - [웹 로그인 선택·팀·연동 계정·API key·워크스페이스 설정](./web-settings.md): 비밀번호/로그인 공급자 선택, 팀과 에이전트 관리자 지정, Slack 연결·해제, API key 화면의 개인 key·에이전트 key 탭과 만들기 화면, 조직 관리 key 자리(준비 중), 감사 보존 29일 거절, Slack 게스트 사용 토글(member는 읽기 전용).
 - [실제 Keycloak으로 로그인 공급자 몰기](./keycloak-login.md): 별도 run(`scripts/verify/keycloak-up.sh`)에서 화면으로 공급자 추가 → Keycloak의 폼을 거친 테스트 로그인 → 켜기 → 계정 연결 → 첫 가입 → 검증 안 된 주소 거절 → 끄기와 세션 끊김, 틀린 PKCE verifier 거절(`scripts/verify/keycloak-pkce.sh`), 로그에 secret 없음. `scripts/verify/keycloak-login.sh`가 전부 돌고, CI의 `Keycloak login` workflow도 같은 스크립트를 부른다.
-- [API key](./api-keys.md): key CLI로 운영자 key·workspace key 발급, scope 검사, 폐기 후 401. 웹의 권한별 key는 access-control d.
+- [API key](./api-keys.md): 개인 key를 내 scope 검사와 폐기 후 401을 확인한다. 역할별 상한과 에이전트 key는 access-control d.
 - [세션](./sessions.md): fake model 대본으로 세션 생성·turn 완료·권한 요청·pause/resume (전체 경로는 `docs/quickstart.md` 3장), 웹 사용자가 개인 key로 만든 세션이 웹 `/sessions`에 보이기.
 - [운영 조회](./ops-endpoints.md): `/readyz`, `/docs`(API reference), `/v1/limits`(owner, `scope=me`는 구성원), `/v1/usage/summary`, 세션 usage.
 - [GitHub sandbox](./github-sandbox.md): 실제 `JeongJaeSoon/werft-sandbox`. 별도 run(`scripts/verify/github-sandbox/overlay.yml`, 버리는 master key)에서 App 등록(키는 파일 경로로만), 상한, 에이전트 릴리스의 GitHub 설정, clone·push(정책이 승인)·PR, 바로 인정 규칙의 PR 성과, workflow dispatch·rerun 거절, 게이트 receipt, 자기 PR 닫기와 volume 유지 정리.
