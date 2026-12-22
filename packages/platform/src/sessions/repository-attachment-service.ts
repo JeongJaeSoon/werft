@@ -35,7 +35,10 @@ import { pathNameOf } from "./session-repository.ts";
 const ATTACH_POLL_MS = 500;
 
 export interface AttachmentConfiguration {
-  read(key: WerftConfigKey): Promise<{ outcome: WerftConfigReadOutcome }>;
+  read(
+    key: WerftConfigKey,
+    sessionId: string,
+  ): Promise<{ outcome: WerftConfigReadOutcome }>;
   deliver(
     input: {
       sessionId: string;
@@ -426,7 +429,7 @@ export function createRepositoryAttachmentService(deps: {
               deadline - now(),
             );
             // A zero-wait poll may warm the memory but cannot wait on GitHub.
-            const read = configuration.read(key).then(
+            const read = configuration.read(key, sessionId).then(
               (r) => r.outcome,
               () => "unreachable" as const,
             );

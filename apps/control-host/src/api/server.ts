@@ -1551,7 +1551,11 @@ const github = createGitHubGate({
   resolver: githubResolver,
   agents: githubAgentContextOn(db, agentStore, githubSettingsStore),
 });
+const repositoryIsolation = installedAgentDeps(
+  process.env,
+).installedIsolation();
 const readPendingConfigs = configReadPass({
+  installed: repositoryIsolation,
   db,
   catalog,
   gate: github,
@@ -1641,6 +1645,7 @@ const repositoryAttachmentStore = createPostgresRepositoryAttachments(db);
 const repositoryPinStore = createPostgresRepositoryPins(db);
 const repositoryAttachments = createRepositoryAttachmentService({
   configuration: wireAttachmentConfiguration({
+    installed: repositoryIsolation,
     db,
     catalog,
     gate: github,
