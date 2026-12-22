@@ -340,9 +340,23 @@ second fence.
 {{- end -}}
 
 {{/*
-The RuntimeClass names of the standard and the highest worker level, as env
-entries: the scheduler names them on the worker Pods it makes, and the api
-reads which of the two the installation has. An unset value adds no entry.
+worker.lowestIsolation as one of the three levels; anything else fails the
+render, since a typo would otherwise launch workers below what was meant.
+*/}}
+{{- define "ap.workerLowestIsolation" -}}
+{{- $value := default "reduced" .Values.worker.lowestIsolation | toString | trim -}}
+{{- if not (has $value (list "reduced" "standard" "highest")) -}}
+{{- fail (printf "worker.lowestIsolation must be reduced, standard or highest (got %q)" $value) -}}
+{{- end -}}
+{{- $value -}}
+{{- end -}}
+
+{{/*
+The RuntimeClass names of the standard and the highest worker level, and the
+lowest level, as env entries: the scheduler names the classes on the worker
+Pods it makes and plans no launch below the lowest level, and the api reads
+which levels the installation has. An unset name, or the lowest level left at
+reduced, adds no entry.
 */}}
 {{- define "ap.workerRuntimeClassEnv" -}}
 {{- $names := include "ap.workerRuntimeClasses" . | fromJson }}
@@ -353,6 +367,11 @@ reads which of the two the installation has. An unset value adds no entry.
 {{- with $names.vm }}
 - name: EXECUTION_K8S_WORKER_VM_RUNTIME_CLASS
   value: {{ . | quote }}
+{{- end }}
+{{- $lowest := include "ap.workerLowestIsolation" . }}
+{{- if ne $lowest "reduced" }}
+- name: EXECUTION_WORKER_LOWEST_ISOLATION
+  value: {{ $lowest | quote }}
 {{- end }}
 {{- end -}}
 
@@ -584,6 +603,7 @@ the api offer a level no worker runs under.
   "EXECUTION_BACKEND" "leave it out: the chart's workers run on Kubernetes alone, and the api offers the highest level only when worker.vm.runtimeClassName is set"
   "EXECUTION_K8S_WORKER_RUNTIME_CLASS" "set worker.runtimeClassName"
   "EXECUTION_K8S_WORKER_VM_RUNTIME_CLASS" "set worker.vm.runtimeClassName"
+  "EXECUTION_WORKER_LOWEST_ISOLATION" "set worker.lowestIsolation"
 -}}
 {{- range $name := sortAlpha $names -}}
 {{- if hasKey $keys $name -}}
