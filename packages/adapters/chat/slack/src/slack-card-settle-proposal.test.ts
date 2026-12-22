@@ -220,6 +220,17 @@ describe("a task proposal's post in the card settle pass", () => {
     expect(calls).toEqual([["skip"]]);
   });
 
+  test("a look-around proposal's card is drawn started the same; a turn's notice never reads as a proposal", async () => {
+    const lookAround = await settle(started(), {
+      claim: { dedupeKey: "look_around_proposal:proposal-1" },
+    });
+    expect(lookAround.calls.at(-1)).toEqual(["finish", "started"]);
+    const notice = await settle(started(), {
+      claim: { dedupeKey: "input_notice:turn-1" },
+    });
+    expect(notice.calls).not.toContainEqual(["finish", "started"]);
+  });
+
   test("an open proposal's card is not edited either", async () => {
     const { calls } = await settle({
       state: "open",

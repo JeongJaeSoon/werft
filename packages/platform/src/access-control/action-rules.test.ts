@@ -64,6 +64,7 @@ describe("the tables read off the action rules", () => {
       ["binding.manage", ["admin"]],
       ["binding.approve", []],
       ["routine.manage", ["admin"]],
+      ["routine.resume", ["admin"]],
       ["session.audit_read", ["admin"]],
       ["session.admin_list", ["admin"]],
       ["session.cleanup_restore", ["admin"]],
@@ -116,6 +117,7 @@ describe("the tables read off the action rules", () => {
       "judgment.read",
       "launch_record.read",
       "routine.manage",
+      "routine.resume",
       "variable.agent.manage",
     ]);
   });
@@ -172,6 +174,7 @@ describe("the tables read off the action rules", () => {
       "member.manage",
       "primary_owner.transfer",
       "routine.manage",
+      "routine.resume",
       "session.admin_list",
       "session.approve",
       "session.audit_read",

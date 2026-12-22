@@ -1,9 +1,10 @@
 // `bun scripts/pre-pr.ts` runs the checks to make before you open a pull
 // request. It first fetches origin/main, so that every check compares with the
 // same, current main. It stops at the first check that fails, names it and exits
-// with 1.
+// with 1. When the tests were left to CI it runs the other checks and exits
+// with 3.
 //
-//   1. Tests of the changed packages (scripts/changed.ts).
+//   1. Changed tests and those that import a changed file (scripts/changed.ts).
 //   2. Lint.
 //   3. The baseline ratchet, against the merge base with origin/main. CI can
 //      also see the pull request's labels, so its verdict may differ.
@@ -20,6 +21,7 @@ import {
   type IntegrationJob,
   readJobs,
 } from "../.github/scripts/integration-jobs.ts";
+import { DEFERRED } from "./changed.ts";
 
 /**
  * Runs one command from the repository root and waits for it to exit.
@@ -34,7 +36,8 @@ export type RunCommand = (
 
 /**
  * Runs the checks in order and returns the exit code for the process: 0 when
- * all of them pass, 1 at the first one that fails.
+ * all of them pass, 1 at the first one that fails, `DEFERRED` when the others
+ * pass and the tests were not run.
  *
  * @param run how to run each command
  * @param jobs the integration jobs that CI declares
@@ -46,6 +49,7 @@ export function checkBeforePullRequest(
   log: (line: string) => void = console.log,
 ): number {
   let step = "";
+  let deferred = false;
   const start = (name: string) => {
     step = name;
     log(`\n== ${name}`);
@@ -89,7 +93,11 @@ export function checkBeforePullRequest(
     output(["git", "fetch", "--quiet", "origin", "main"]);
 
     start("changed tests");
-    output(["bun", "scripts/changed.ts", "test"]);
+    const tests = ["bun", "scripts/changed.ts", "test"];
+    const { exitCode } = run(tests);
+    deferred = exitCode === DEFERRED;
+    if (exitCode !== 0 && !deferred)
+      throw new Error(`${tests.join(" ")}: exit ${exitCode}`);
 
     start("lint");
     output(["bun", "run", "lint"]);
@@ -124,6 +132,10 @@ export function checkBeforePullRequest(
   } catch (error) {
     log(`\nfailed: ${step} (${(error as Error).message})`);
     return 1;
+  }
+  if (deferred) {
+    log("\nthe other checks passed; the tests were not run, check them in CI");
+    return DEFERRED;
   }
   log("\nall checks passed");
   return 0;

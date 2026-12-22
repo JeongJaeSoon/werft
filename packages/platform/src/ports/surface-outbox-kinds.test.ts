@@ -36,6 +36,8 @@ test("the kind table sends a notice by Notifiable, a decision request by Approva
     "channel_scope_notice",
     "listen_change",
     "publish_dm",
+    "look_around_post",
+    "look_around_proposal",
   ]);
 });
 

@@ -1418,6 +1418,19 @@ describe("설정 › 실행 설정의 대화 턴", () => {
     ).toBeNull();
   });
 
+  test("런타임이 둘 이상이면 몇 개가 모두 몇 턴을 돌리는지 적는다", async () => {
+    renderAt(
+      PAGE,
+      routes(() => ({ ...turnsOf(16), conversation_runtimes: 2 })),
+    );
+    const area = await sectionOf("대화 턴");
+    await waitFor(() =>
+      expect(area.textContent).toContain(
+        "대화 런타임 2개가 저마다 메모리에 맞춰 대화 턴을 모두 16개 함께 돌립니다.",
+      ),
+    );
+  });
+
   const unknownShown = async (turns: null | undefined) => {
     renderAt(
       PAGE,
@@ -1453,7 +1466,7 @@ describe("설정 › 실행 설정의 대화 턴", () => {
       const names = Object.keys(copy).filter((key) =>
         key.startsWith("limits.conversationTurns."),
       );
-      expect(names).toHaveLength(5);
+      expect(names).toHaveLength(6);
       for (const key of names) {
         const text = copy[key as keyof typeof copy].replace(/\{[a-z]+\}/g, "");
         expect(text).not.toMatch(capWords);

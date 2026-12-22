@@ -327,7 +327,14 @@ export function createPostgresAuditLogReader(db: Database): AuditLogReader {
                 operation: receipts.operation,
                 targetRef: receipts.targetRef,
                 status: receipts.status,
-                // Only this fixed word leaves `result`: without it the
+                keyName: sql<string | null>`CASE
+                  WHEN ${receipts.operation} = 'revoke_api_key'
+                  THEN ${receipts.result} ->> 'name' END`,
+                adminReason: sql<string | null>`CASE
+                  WHEN ${receipts.operation} = 'revoke_api_key'
+                    AND ${receipts.result} ->> 'by_admin' = 'true'
+                  THEN ${receipts.result} ->> 'reason' END`,
+                // Only this fixed word leaves `result` here: without it the
                 // turn's one summary reads as a single refusal.
                 reasonCode: sql<string | null>`CASE
                   WHEN ${receipts.operation} = 'call_mcp'
@@ -393,6 +400,9 @@ export function createPostgresAuditLogReader(db: Database): AuditLogReader {
                 : { server: row.mcpServer, tool: row.mcpTool },
             ...(row.routineId !== null && {
               routine: { id: row.routineId, name: row.routineName },
+            }),
+            ...(row.adminReason !== null && {
+              key_revocation: { name: row.keyName, reason: row.adminReason },
             }),
           };
         }),

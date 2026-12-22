@@ -10,9 +10,8 @@
 # report.
 #
 # A cancelled attempt failed only if one of its jobs did before the
-# cancellation (ci.yml's main group cancels a running push run for a newer
-# push); the gates that fail because of it do not count, a job that timed out
-# does. With no such job it prints nothing and exits 3: nothing to report.
+# cancellation (a person cancelled the run, or a job timed out); the gates that
+# fail because of it do not count, a job that timed out does. With no such job it prints nothing and exits 3: nothing to report.
 #
 # usage: main-failure-body.sh <run-id> <attempt>
 # env:   GH_REPO (owner/name), GH_TOKEN with actions:read, checks:read and

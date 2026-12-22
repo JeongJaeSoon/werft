@@ -67,6 +67,7 @@ const MATRIX: Record<AuthorizationAction, [Target, string]> = {
   // By being in the channel alone, as everyone here is.
   "binding.reenable": [on("surface_binding"), PEOPLE_ONLY],
   "routine.manage": [onAgent, AGENT_ADMINS],
+  "routine.resume": [onAgent, AGENT_ADMINS],
   "session.read": [onSession, EVERYONE],
   "session.submit": [onSession, EVERYONE],
   "session.approve": [onSession, "ooo..oo"],

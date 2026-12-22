@@ -620,7 +620,7 @@ jobs:
         run: |
           files=$(bun .github/scripts/integration-jobs.ts files "$DOMAIN" "$SHARD")
           mapfile -t files <<<"$files"
-          bun test --timeout=15000 --reporter=junit --reporter-outfile="$RUNNER_TEMP/junit.xml" "${files[@]}"
+          env -u PLAN_FILES bun test --timeout=15000 --reporter=junit --reporter-outfile="$RUNNER_TEMP/junit.xml" "${files[@]}"
           bun .github/scripts/integration-jobs.ts verify "$DOMAIN" "$SHARD" "$RUNNER_TEMP/junit.xml"
       # select-observe counts the files a job failed from this report; a
       # failed job never reaches `verify`. The attempt is in the name, which

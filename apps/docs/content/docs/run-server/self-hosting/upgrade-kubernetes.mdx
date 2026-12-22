@@ -73,14 +73,14 @@ deployed_values && next_workers control > control-phase.json \
   && kubectl -n werft rollout status deploy/werft-egress-proxy --timeout=600s
 ```
 
-3. 대화 런타임(`conversationRuntime.enabled`)을 켠 설치는 제어 영역 교체 전에 런타임을 먼저 내리고 종료를 기다린다(최대 `165`초).
+3. 지금 대화 런타임이 떠 있는 설치는 제어 영역 교체 전에 런타임을 먼저 내리고 종료를 기다린다(최대 `165`초).
 
 ```bash
 kubectl -n werft scale deploy/werft-conversation-runtime --replicas=0 \
   && kubectl -n werft wait --for=delete pod -l app.kubernetes.io/instance=werft,app.kubernetes.io/component=conversation-runtime --timeout=180s
 ```
 
-4. 제어 영역을 교체한다(대화 런타임이 켜진 설치는 `--set conversationRuntime.enabled=false`를 덧붙여 `2`단계에서 새 worker 이미지로 다시 띄운다).
+4. 제어 영역을 교체한다. 여기서는 대화 런타임을 두지 않고(`--set conversationRuntime.enabled=false`), `2`단계에서 새 worker 이미지로 띄운다.
 
 ```bash
 KNOWN='{}'
@@ -88,6 +88,7 @@ deployed_values && next_workers control > control-phase.json \
   && helm upgrade --install werft oci://ghcr.io/jeongjaesoon/werft --version "$VERSION" \
     --namespace werft -f values-<installation>.yaml \
     -f worker-reset.json -f worker-previous-reset.json -f control-phase.json \
+    --set conversationRuntime.enabled=false \
     --set-json 'upgrade.approvedSessions=[]' --timeout 10m \
   && kubectl -n werft rollout status deploy/werft-api --timeout=600s
 ```
@@ -248,14 +249,21 @@ api 종료 대기는 이 3초만큼 늘었다(Compose `stop_grace_period` 50초,
 
 Helm 설치에서 api rolling은 한 대도 먼저 내리지 않는다(`maxUnavailable: 0`, `maxSurge: 1`). 새 Pod가 ready가 된 뒤에 옛 Pod가 내려가므로 rolling 중에는 api Pod가 한 대 더 뜨고 DB 연결을 최대 15개 더 연다. api가 한 대인 설치는 rolling이 아닌 Pod 재시작이나 node drain 때는 그동안 api가 없다. 노드에 새 Pod를 띄울 여유(api 요청 250m, 512Mi)가 없으면 rollout이 멈출 수 있고, 옛 Pod는 남아 있다.
 
-### 대화 런타임이 서비스 계정 토큰으로 등록하는 릴리스
+### 대화 런타임이 기본으로 켜지는 릴리스
 
-`conversationRuntime.enabled: true`인 설치에서 이 릴리스의 chart는 런타임이 시작할 때 api에 등록해 자기 bearer를 받게 한다([설정 레퍼런스의 등록](/run-server/self-hosting/reference/configuration#대화-런타임)). 켜지 않은 설치에서는 달라지는 것이 없다. 위 단계 순서가 이미 api(제어 영역)를 런타임보다 먼저 올린다.
+`conversationRuntime.enabled`의 기본값이 `true`가 되었다. 값을 두지 않은 설치는 올리면 대화 런타임 Pod가 새로 뜬다. 런타임은 시작할 때 api에 등록해 자기 bearer를 받는다([설정 레퍼런스의 등록](/run-server/self-hosting/reference/configuration#대화-런타임)). 위 단계 순서가 이미 api(제어 영역)를 런타임보다 먼저 올린다.
 
+- 메모리 요청이 런타임 몫만큼 늘어난다(기본 `2560Mi`). 자리가 없으면 런타임 Pod가 Pending으로 남는다. 네임스페이스의 ResourceQuota나 LimitRange에 걸리면 Pod 생성이 거절되고 `helm --wait`가 실패할 수 있다.
+- Secret에 넣을 값이 없다. `CONVERSATION_RUNTIME_TOKEN`은 이제 선택 값이고, 이미 둔 설치는 그대로 동작한다.
+- 끄려면 먼저 `on`이나 `shadow`인 에이전트를 **끔**으로 내린다(이 절 끝). 그다음 `conversationRuntime.enabled=false`를 설치 values에 둔다.
+- 런타임이 처음 api에 턴을 물으면 대화 rollout의 첫 단계가 시작된다. 올리면 새로 시작하는 설치는 이 시점을 알고 올린다.
+- Claude worker 이미지가 없는 설치(목록이 모두 회수된 경우)는 런타임만 빠지고, `helm` NOTES에 까닭이 한 줄 남는다.
 - chart가 새로 만든다: 런타임 전용 ServiceAccount `<release>-conversation-runtime`, 런타임 Pod의 토큰 볼륨(쓰임 `werft-conversation-runtime`, 만료 `3600`초, kubelet이 갈아 끼운다), api Pod의 자기 계정 토큰·클러스터 CA 볼륨. 두 Pod 모두 기본 토큰 붙이기는 그대로 끈다. 런타임이 release 네임스페이스에서 쓰던 `<release>-worker` ServiceAccount는 더 만들지 않는다.
 - 새 Role은 없다. api는 자기 토큰으로 클러스터의 서명 키(`/openid/v1/jwks`)를 읽으므로, 서비스 계정이 그 주소를 읽을 수 있어야 한다(기본 설정이면 그렇다). Kubernetes `1.21` 이상이 필요하다.
-- Secret의 `CONVERSATION_RUNTIME_TOKEN`은 이 릴리스에서도 그대로 둔다. api가 이 값이 있어야 런타임 경로를 연다. 런타임은 이 값이 없어도 Pod가 뜨고, api가 판단했다는 코드 없이 일시 장애도 아닌 답을 줄 때(등록을 모르는 옛 api, 중간 장치의 `403` 포함)만 이 값을 쓴다. 다음 릴리스에서 뺀다.
-- 되돌릴 때 지울 것은 없다. 앞선 chart의 런타임은 `<release>-worker` 계정과 `CONVERSATION_RUNTIME_TOKEN`으로 돈다.
+- `CONVERSATION_RUNTIME_TOKEN`이 없는 런타임은 등록을 모르는 옛 api를 만나면 계속 다시 묻고, 새 api가 뜨면 붙는다. 값이 있는 런타임은 그때 그 값으로 돈다.
+- 앞 릴리스로 되돌리면 그 chart의 값대로 돈다. 켠 적이 없던 설치는 런타임이 다시 꺼지므로, 되돌리기 전에 `on`이나 `shadow`인 에이전트를 **끔**으로 내린다. 켰던 설치의 앞선 chart 런타임은 `<release>-worker` 계정과 `CONVERSATION_RUNTIME_TOKEN`으로 돈다.
+
+런타임 없이 `on`인 에이전트는 멘션과 DM에 답하지 못하고, `shadow`인 에이전트는 하루 뒤 `on`으로 올라갈 수 있다. 그런 에이전트는 DB에서 `SELECT id, name, conversation_rollout FROM agents WHERE conversation_rollout <> 'off' AND deleted_at IS NULL;`로 찾고, [대화 방식 바꾸기(운영자)](/integrations/slack-use)로 **끔**을 고른다. 런타임을 끈 뒤에 만든 에이전트도 첫 초대 뒤에 저절로 올라갈 수 있으니 다시 확인한다.
 
 ### 노드를 비울 때 도는 turn 지키기
 

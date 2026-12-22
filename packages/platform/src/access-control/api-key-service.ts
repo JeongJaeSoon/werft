@@ -6,11 +6,14 @@ import type {
   CreateApiKeyResponse,
   ListApiKeysQuery,
   ListApiKeysResponse,
+  ListMemberApiKeysResponse,
   RevokeApiKeyResponse,
+  RevokeMemberApiKeyResponse,
 } from "@werft-ai/contracts";
 import type { AuthorizationPolicy, Caller } from "./policy.ts";
 import type { WorkspaceKey, WorkspaceKeyStore } from "./ports/api-key-store.ts";
 import {
+  managingWrite,
   requireAllowedUnrecorded,
   requirePermitted,
 } from "./require-permitted.ts";
@@ -73,6 +76,7 @@ export function viewOf(key: WorkspaceKey): ApiKeyView {
     revoked_at: key.revokedAt?.toISOString() ?? null,
     last_used_at: key.lastUsedAt?.toISOString() ?? null,
     lifetime_applied_at: key.lifetimeAppliedAt?.toISOString() ?? null,
+    ...(key.adminRevocation && { admin_revocation: key.adminRevocation }),
   };
 }
 
@@ -227,6 +231,57 @@ export function createApiKeyService(deps: {
       );
       return {
         key: viewOf(result.key),
+        receipt_id: result.outcome === "already_revoked" ? null : receiptId,
+      };
+    },
+
+    async listForMember(
+      caller: Caller,
+      userId: string,
+      query: ListApiKeysQuery,
+    ): Promise<ListMemberApiKeysResponse> {
+      await requirePermitted(authorization, caller, "member.manage", {
+        kind: "workspace",
+        id: caller.ownerId,
+      });
+      const page = await store.listOfMember(
+        caller.ownerId,
+        userId.toLowerCase(),
+        query,
+      );
+      if (!page) throw NOT_FOUND();
+      return {
+        member: { display_name: page.displayName },
+        items: page.items.map((key) => ({
+          id: key.id,
+          name: key.name,
+          created_at: key.createdAt.toISOString(),
+          last_used_at: key.lastUsedAt?.toISOString() ?? null,
+        })),
+        next_cursor: page.nextCursor,
+      };
+    },
+
+    async revokeForMember(
+      caller: Caller,
+      target: { userId: string; keyId: string; reason: string },
+    ): Promise<RevokeMemberApiKeyResponse> {
+      const receiptId = newId();
+      const { decision } = await managingWrite(authorization, caller);
+      const result = passed(
+        await store.revoke({
+          decision,
+          principal: caller,
+          workspaceId: caller.ownerId,
+          keyId: target.keyId,
+          receiptId,
+          byAdmin: {
+            ownerUserId: target.userId.toLowerCase(),
+            reason: target.reason,
+          },
+        }),
+      );
+      return {
         receipt_id: result.outcome === "already_revoked" ? null : receiptId,
       };
     },

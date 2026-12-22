@@ -352,10 +352,24 @@ const SLACK_NOTICE_MESSAGES_KO = {
   // To its starter alone, when the task's session could not open yet.
   proposalStartUnfinished:
     "지금은 시작을 마치지 못했어요. 잠시 뒤 다시 누르면 이어서 열어요",
+  // A look-around proposal's issue or pull request, read again at the press.
+  proposalTargetGone: "원본이 없어져 시작하지 않았어요",
+  proposalTargetClosed: "그사이 닫혀서 시작하지 않았어요",
+  proposalTargetUnread: "지금 확인할 수 없어요. 잠시 뒤 다시 눌러 주세요",
   // To its starter alone, when the reply it started with could not be read
   // again for the task's first turn.
   proposalStartWordsUnread:
     "처음 답에 쓴 말을 다시 읽지 못해서, 그 말을 빼고 초안만으로 작업을 열었어요",
+  // A look-around run's post over what it proposed, `{name}` its routine and
+  // `{count}` the proposals, each a card in its thread; and a card's line
+  // before how a person would know the task is done.
+  lookAroundPostHeading:
+    "'{name}' 둘러보기에서 할 만한 일을 {count}개 찾았어요. 스레드의 제안마다 [시작]을 누르면 작업을 열어요.",
+  lookAroundDoneWhen: "끝났다고 볼 때:",
+  // Werft's post a task started from a card in a look-around run's list
+  // works under.
+  lookAroundStartPost:
+    "둘러보기 제안에서 작업을 시작했어요. 이 스레드에서 진행해요.",
   // Once per notice in the thread of a session long unused, its {days} the
   // days unused it was told at, {time} the earliest it goes (cleanupNoticeText).
   // It is gone from then on, not on the dot, and a person's post keeps it.
@@ -378,10 +392,13 @@ const SLACK_NOTICE_MESSAGES_KO = {
   // a run's first line and its [Pause], and the grey lines after.
   routineLabel: "정해진 시간 실행",
   routinePause: "멈춤",
+  routineResume: "다시 켜기",
   routineSkipsContinue:
     "'{name}' 정해진 시간 실행의 회차를 {count}번 이어서 건너뛰었어요. 이대로 이어지면 스스로 멈춰요.",
   routinePausedMissed:
     "'{name}' 정해진 시간 실행을 멈췄어요. 회차가 {count}번 이어서 돌지 못했어요. 웹 콘솔에서 다시 켤 수 있어요.",
+  routinePausedIgnored:
+    "'{name}' 둘러보기를 멈췄어요. 제안을 낸 회차가 {count}번 이어서 아무도 시작하지 않은 채 기한이 지났어요. [다시 켜기]로 다시 켤 수 있어요.",
   routinePausedRunTokenMax:
     "'{name}' 정해진 시간 실행을 멈췄어요. 앞 회차가 한 회차 최대 토큰을 넘겨 멈춘 채 {count}번 건너뛰었어요. 웹 콘솔에서 다시 켤 수 있어요.",
   routinePausedThreadGone:
@@ -413,6 +430,15 @@ const SLACK_NOTICE_MESSAGES_KO = {
   routineProposalNoRight:
     "이 채널에서 정해진 시간 실행을 켤 권한이 없어요. 이 에이전트의 담당 팀에 켜 달라고 부탁해 주세요",
   routinePauseRunOver: "이미 끝난 회차예요",
+  // What the presser of [Turn back on] alone is told.
+  routineResumed: "정해진 시간 실행을 다시 켰어요",
+  routineAlreadyOn: "이 정해진 시간 실행은 이미 켜져 있어요",
+  routineResumeNoRight: "이 정해진 시간 실행을 다시 켤 권한이 없어요",
+  routineResumeUnlinked:
+    "Slack 계정을 연결한 사람만 다시 켤 수 있어요. 웹 콘솔에서 Slack 계정을 연결해 주세요",
+  routineResumeInactive: "계정이나 그 연결이 비활성이라 다시 켤 수 없어요",
+  routineResumeUnavailable:
+    "지금은 정해진 시간 실행을 다시 켜지 못했어요. 잠시 뒤 다시 눌러 주세요",
   // The line that takes [Pause]'s place under a run's first line.
   routineRunEnded: "이 회차는 끝났어요",
   routineRunStopped: "이 회차는 멈췄어요",
@@ -695,8 +721,17 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "今はこの提案を開始できません。しばらくしてからもう一度押してください",
     proposalStartUnfinished:
       "今は開始を完了できませんでした。しばらくしてからもう一度押すと、続きから開きます",
+    proposalTargetGone: "元の項目がなくなったため、開始しませんでした",
+    proposalTargetClosed: "その間に閉じられたため、開始しませんでした",
+    proposalTargetUnread:
+      "今は確認できません。しばらくしてからもう一度押してください",
     proposalStartWordsUnread:
       "最初の返信をもう一度読めなかったため、その言葉を除いて下書きだけで作業を開きました",
+    lookAroundPostHeading:
+      "「{name}」の見回りで、取り組めそうなことが{count}件見つかりました。スレッドの提案ごとに［開始］を押すと作業を開きます。",
+    lookAroundDoneWhen: "完了の目安:",
+    lookAroundStartPost:
+      "見回りの提案から作業を始めました。このスレッドで進めます。",
     cleanupNoticeTask:
       "この作業セッションは{days}日間使われていません。{time}以降に削除されます（作業スペースのファイルを含む）。残すには、このスレッドで話しかけてください。",
     cleanupNoticeSession:
@@ -711,10 +746,13 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "このセッションには決めることが残っているため、整理を延期しました。",
     routineLabel: "定期実行",
     routinePause: "停止",
+    routineResume: "再開",
     routineSkipsContinue:
       "定期実行「{name}」の実行を{count}回続けてスキップしました。このまま続くと自動で停止します。",
     routinePausedMissed:
       "定期実行「{name}」を停止しました。{count}回続けて実行できませんでした。Webコンソールで再開できます。",
+    routinePausedIgnored:
+      "見回り「{name}」を停止しました。提案を出した回が{count}回続けて、誰も開始しないまま期限が過ぎました。[再開]で再開できます。",
     routinePausedRunTokenMax:
       "定期実行「{name}」を停止しました。前の実行が1回あたりの最大トークンを超えて止まったまま、{count}回スキップしました。Webコンソールで再開できます。",
     routinePausedThreadGone:
@@ -742,6 +780,14 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     routineProposalNoRight:
       "このチャンネルで定期実行を開始する権限がありません。このエージェントの担当チームに開始を依頼してください",
     routinePauseRunOver: "この回はすでに終了しています",
+    routineResumed: "定期実行を再開しました",
+    routineAlreadyOn: "この定期実行はすでに動いています",
+    routineResumeNoRight: "この定期実行を再開する権限がありません",
+    routineResumeUnlinked:
+      "Slackアカウントを連携した人だけが再開できます。WebコンソールでSlackアカウントを連携してください",
+    routineResumeInactive: "アカウントまたはその連携が無効なため再開できません",
+    routineResumeUnavailable:
+      "今は定期実行を再開できませんでした。しばらくしてからもう一度押してください",
     routineRunEnded: "この回は終了しました",
     routineRunStopped: "この回は停止しました",
     routineRunFailed: "この回は失敗しました",
@@ -1011,8 +1057,17 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "This proposal can't start right now. Press again in a moment",
     proposalStartUnfinished:
       "Starting didn't finish just now. Press again in a moment to carry on",
+    proposalTargetGone: "The original is gone, so it didn't start",
+    proposalTargetClosed: "It was closed in the meantime, so it didn't start",
+    proposalTargetUnread:
+      "This can't be checked right now. Press again in a moment",
     proposalStartWordsUnread:
       "Your first reply couldn't be read again, so the task opened with the draft alone, without it",
+    lookAroundPostHeading:
+      "The '{name}' look-around found {count} things worth doing. Press [Start] on a proposal in the thread to open its task.",
+    lookAroundDoneWhen: "Done when:",
+    lookAroundStartPost:
+      "Started work from a look-around proposal. It goes on in this thread.",
     cleanupNoticeTask:
       "This task session hasn't been used for {days} days. It will be deleted after {time}, along with the files in its workspace. To keep it, write in this thread.",
     cleanupNoticeSession:
@@ -1027,10 +1082,13 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "This session still has something to decide, so its cleanup was put off.",
     routineLabel: "Scheduled run",
     routinePause: "Pause",
+    routineResume: "Turn back on",
     routineSkipsContinue:
       "The scheduled run '{name}' skipped {count} runs in a row. If this goes on, it pauses itself.",
     routinePausedMissed:
       "The scheduled run '{name}' is paused. {count} runs in a row didn't go through. You can turn it back on in the web console.",
+    routinePausedIgnored:
+      "The look-around '{name}' is paused. {count} runs in a row that proposed work ran past their time with no one starting any. You can turn it back on with [Turn back on].",
     routinePausedRunTokenMax:
       "The scheduled run '{name}' is paused. Its last run stopped past its per-run token maximum and {count} runs were skipped after it. You can turn it back on in the web console.",
     routinePausedThreadGone:
@@ -1060,6 +1118,16 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     routineProposalNoRight:
       "You don't have permission to turn on a scheduled run in this channel. Ask the agent's managing team to turn it on",
     routinePauseRunOver: "This run is already over",
+    routineResumed: "The scheduled run is back on",
+    routineAlreadyOn: "This scheduled run is already on",
+    routineResumeNoRight:
+      "You don't have permission to turn this scheduled run back on",
+    routineResumeUnlinked:
+      "Only someone who linked their Slack account can turn it back on. Link yours in the web console",
+    routineResumeInactive:
+      "Your account or its link is inactive, so you can't turn it back on",
+    routineResumeUnavailable:
+      "The scheduled run couldn't be turned back on right now. Press again in a moment",
     routineRunEnded: "This run finished",
     routineRunStopped: "This run was stopped",
     routineRunFailed: "This run failed",
@@ -1341,110 +1409,4 @@ export function cleanupNoticeText(
   return messages[input.task ? "cleanupNoticeTask" : "cleanupNoticeSession"]
     .replaceAll("{days}", String(input.idleDays))
     .replaceAll("{time}", slackDateTime(input.deleteAfter));
-}
-
-/**
- * A line Werft posts about a routine where its runs go: a run's first line
- * (`run_started`, which carries the [Pause]), runs skipped in a row, the
- * routine pausing itself (with the people it tells), a run cut off, a run
- * stopped past its per-run token maximum, and runs a down server let pass.
- */
-export type RoutineNotice =
-  | { kind: "run_started"; name: string; createdBy: string | null }
-  | { kind: "skips_continue"; name: string; count: number }
-  | {
-      kind: "paused_itself";
-      name: string;
-      cause:
-        | "missed"
-        | "run_token_max"
-        | "thread_gone"
-        | "maker_unseen"
-        | "once_maker_unseen";
-      count: number;
-      mentionUserIds: readonly string[];
-    }
-  | { kind: "run_interrupted"; name: string }
-  | { kind: "run_token_max"; tokens: number }
-  | { kind: "server_down"; name: string; count: number };
-
-const SLACK_USER_ID = /^[UW][A-Z0-9]{2,}$/;
-
-function wholeAboveZero(field: string, value: number): string {
-  if (!Number.isSafeInteger(value) || value < 1) {
-    throw new RangeError(`${field} must be a whole number, 1 or more`);
-  }
-  return String(value);
-}
-
-/**
- * The routine line's words in one language. The routine's name and its
- * maker are filled in as given, after the counts, so neither is read as a
- * placeholder; the renderer escapes them.
- */
-export function routineNoticeText(
-  locale: UserLocale,
-  notice: RoutineNotice,
-): string {
-  const messages = SLACK_NOTICE_MESSAGES[locale];
-  const nameOf = (name: string) => {
-    if (name.trim() === "") throw new RangeError("name must not be empty");
-    return name;
-  };
-  const named = (text: string, name: string) =>
-    text.replaceAll("{name}", () => nameOf(name));
-  switch (notice.kind) {
-    case "run_started": {
-      const maker = notice.createdBy?.trim();
-      return [messages.routineLabel, nameOf(notice.name)]
-        .concat(maker ? [maker] : [])
-        .join(" · ");
-    }
-    case "skips_continue":
-      return named(
-        messages.routineSkipsContinue.replaceAll(
-          "{count}",
-          wholeAboveZero("count", notice.count),
-        ),
-        notice.name,
-      );
-    case "paused_itself": {
-      const bad = notice.mentionUserIds.find((id) => !SLACK_USER_ID.test(id));
-      if (bad !== undefined) {
-        throw new RangeError("mentionUserIds must be Slack user ids");
-      }
-      const key = {
-        missed: "routinePausedMissed",
-        run_token_max: "routinePausedRunTokenMax",
-        thread_gone: "routinePausedThreadGone",
-        maker_unseen: "routinePausedMakerUnseen",
-        once_maker_unseen: "routineSkippedMakerUnseen",
-      } as const;
-      // Checked only where a line says it: one stopped for its maker may
-      // have missed no run.
-      const text = named(
-        messages[key[notice.cause]].replaceAll("{count}", () =>
-          wholeAboveZero("count", notice.count),
-        ),
-        notice.name,
-      );
-      return [text, ...notice.mentionUserIds.map((id) => `<@${id}>`)].join(" ");
-    }
-    case "run_interrupted":
-      return named(messages.routineRunInterrupted, notice.name);
-    case "run_token_max":
-      wholeAboveZero("tokens", notice.tokens);
-      return messages.routineRunTokenMax.replaceAll(
-        "{tokens}",
-        new Intl.NumberFormat(locale).format(notice.tokens),
-      );
-    case "server_down":
-      return named(
-        messages.routineServerDown.replaceAll(
-          "{count}",
-          wholeAboveZero("count", notice.count),
-        ),
-        notice.name,
-      );
-  }
 }

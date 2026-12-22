@@ -234,6 +234,7 @@ import {
   listLinkedAccountsResponseSchema,
   listLoginProvidersResponseSchema,
   listLoginSessionsResponseSchema,
+  listMemberApiKeysResponseSchema,
   listMembersQuerySchema,
   listMembersResponseSchema,
   listMemoryHarvestRefusalsQuerySchema,
@@ -284,6 +285,7 @@ import {
   lookupSlackChannelsResponseSchema,
   lostCheckpointNoticesSchema,
   markViewSeenRequestSchema,
+  memberApiKeyParamsSchema,
   memberLimitsResponseSchema,
   memberParamsSchema,
   memberUserParamsSchema,
@@ -422,6 +424,8 @@ import {
   revokeApiKeyResponseSchema,
   revokeConversationRuntimeTokenResponseSchema,
   revokeCredentialBindingResponseSchema,
+  revokeMemberApiKeyRequestSchema,
+  revokeMemberApiKeyResponseSchema,
   revokeOtherLoginSessionsResponseSchema,
   rotateEgressCaRequestSchema,
   rotateEgressCaResponseSchema,
@@ -998,6 +1002,9 @@ const responseComponents = {
   CreateApiKeyResponse: createApiKeyResponseSchema,
   ListApiKeysResponse: listApiKeysResponseSchema,
   RevokeApiKeyResponse: revokeApiKeyResponseSchema,
+  ListMemberApiKeysResponse: listMemberApiKeysResponseSchema,
+  RevokeMemberApiKeyRequest: revokeMemberApiKeyRequestSchema,
+  RevokeMemberApiKeyResponse: revokeMemberApiKeyResponseSchema,
   ListTeamsResponse: listTeamsResponseSchema,
   TeamDetail: teamDetailSchema,
   TeamPublicDetail: teamPublicDetailSchema,
@@ -2099,7 +2106,7 @@ const SETTINGS_CONNECTION_EXAMPLE = {
   endpoint: "https://api.anthropic.com",
   billing: "per_token",
   auth_kind: "api_key",
-  models: ["claude-sonnet-5", "claude-haiku-5"],
+  models: ["claude-sonnet-5", "claude-haiku-5-5"],
   model_families: null,
   credential: { source: "stored", last4: "x9Qa" },
   created_at: "2026-11-04T03:00:00.000Z",
@@ -2113,7 +2120,7 @@ const SETTINGS_CONNECTION_EXAMPLE = {
       changed_at: null,
     },
     {
-      model: "claude-haiku-5",
+      model: "claude-haiku-5-5",
       billing: "per_token",
       basis: "table",
       changed_by: null,
@@ -2692,7 +2699,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Audit log",
     summary: "List or export the workspace's audit log",
     description:
-      'Lists the caller\'s workspace\'s access decisions (`kind: decision`: who tried what, and whether it was allowed or why it was refused) and command receipts (`kind: receipt`: what was changed), newest first by `at`, `kind` and `id`. Rows of one request share `request_id`, the `X-Request-Id` of that request. Only rows inside the workspace\'s retention window (`audit_retention_days`) are listed, from both sources; `retention_start` is its start, and an earlier `from` reads as it. A receipt\'s `result` and `error` are not listed, except the server and tool of an MCP call (`mcp`): read them with GET /v1/receipts/{id}. Pass `next_cursor` back as `cursor` for the next page; it is null on the last one.\n\nWith `Accept: application/x-ndjson` the same filters stream every matching row, one JSON object per line and `limit` ignored, starting after `cursor` when one is sent. Each row also carries `cursor`, its own position. The export reads page by page to the last matching row, however many there are. The last line is `{"kind":"end","rows":N}`; a stream without it was cut short (the reader signed out or lost access, storage failed, or the client stopped reading) and resumes with the `cursor` of the last row received. One export per workspace runs at a time in each API process; another waits its turn instead of being refused, and until then its stream carries only `{"kind":"waiting","ahead":N}` lines, N being how many exports go first, again each time that changes and every 15 seconds.\n\nRequires a signed-in member with `audit_log.read`. Admins have this permission by default. A team or individual assignment can grant it to other members. An explicit denial takes precedence, including for admins. Members without access receive 403. Each allowed or refused read records an access decision.',
+      'Lists the caller\'s workspace\'s access decisions (`kind: decision`: who tried what, and whether it was allowed or why it was refused) and command receipts (`kind: receipt`: what was changed), newest first by `at`, `kind` and `id`. Rows of one request share `request_id`, the `X-Request-Id` of that request. Only rows inside the workspace\'s retention window (`audit_retention_days`) are listed, from both sources; `retention_start` is its start, and an earlier `from` reads as it. A receipt\'s `result` and `error` are not listed, except the server and tool of an MCP call (`mcp`) and, for an admin\'s revoke of a member\'s personal key, the key\'s name and the reason (`key_revocation`): read the rest with GET /v1/receipts/{id}. Pass `next_cursor` back as `cursor` for the next page; it is null on the last one.\n\nWith `Accept: application/x-ndjson` the same filters stream every matching row, one JSON object per line and `limit` ignored, starting after `cursor` when one is sent. Each row also carries `cursor`, its own position. The export reads page by page to the last matching row, however many there are. The last line is `{"kind":"end","rows":N}`; a stream without it was cut short (the reader signed out or lost access, storage failed, or the client stopped reading) and resumes with the `cursor` of the last row received. One export per workspace runs at a time in each API process; another waits its turn instead of being refused, and until then its stream carries only `{"kind":"waiting","ahead":N}` lines, N being how many exports go first, again each time that changes and every 15 seconds.\n\nRequires a signed-in member with `audit_log.read`. Admins have this permission by default. A team or individual assignment can grant it to other members. An explicit denial takes precedence, including for admins. Members without access receive 403. Each allowed or refused read records an access decision.',
     scope: "read",
     auth: "session",
     query: "ListAuditEventsQuery",
@@ -7109,6 +7116,33 @@ export const API_ROUTE_DECLARATIONS = [
     idempotent: false,
   },
   {
+    method: "get",
+    path: "/v1/members/{user_id}/api-keys",
+    operationId: "listMemberApiKeys",
+    tag: "Members",
+    summary: "A member's personal keys",
+    description:
+      "Signed-in workspace admins (`member.manage`). The member's personal keys that still work, newest first: name and times only, never the secret or any part of it. Paged as GET /v1/api-keys is. A user who is no member of the workspace answers 404.",
+    auth: "session",
+    query: "ListApiKeysQuery",
+    success: { status: 200, schema: "ListMemberApiKeysResponse" },
+    errors: [400, 401, 403, 404, 503],
+  },
+  {
+    method: "post",
+    path: "/v1/members/{user_id}/api-keys/{key_id}/revoke",
+    operationId: "revokeMemberApiKey",
+    tag: "Members",
+    summary: "Revoke a member's personal key",
+    description:
+      "Signed-in workspace admins (`member.manage`). Revokes the one key: the member's web sessions and other keys go on. The reason (1-1000 characters once trimmed) is required; the key's owner sees it on their own keys (GET /v1/api-keys), without who revoked it, and the audit log shows it with the admin. A key that is not this member's personal key answers 404. Revoking a key already revoked changes nothing and answers a null `receipt_id`; otherwise writes a `revoke_api_key` receipt.",
+    auth: "session",
+    body: "RevokeMemberApiKeyRequest",
+    success: { status: 200, schema: "RevokeMemberApiKeyResponse" },
+    errors: [400, 401, 403, 404, 413, 503],
+    idempotent: false,
+  },
+  {
     method: "post",
     path: "/v1/members/{user_id}/disable",
     operationId: "disableMember",
@@ -9050,7 +9084,7 @@ export const API_ROUTE_DECLARATIONS = [
               user_id: "019a0000-0000-7000-8000-0000000000a1",
             },
             decision: "reply",
-            models: ["claude-sonnet-4-5"],
+            models: ["claude-sonnet-5-6"],
             input_tokens: 900,
             output_tokens: 40,
             cost_usd: "0.003300",
@@ -9101,7 +9135,7 @@ export const API_ROUTE_DECLARATIONS = [
             user_id: "019a0000-0000-7000-8000-0000000000a1",
           },
           decision: "reply",
-          models: ["claude-sonnet-4-5"],
+          models: ["claude-sonnet-5-6"],
           input_tokens: 900,
           output_tokens: 40,
           cost_usd: "0.003300",
@@ -11931,7 +11965,7 @@ export const API_ROUTE_DECLARATIONS = [
             id: "anthropic-main",
             kind: "anthropic",
             billing: "metered",
-            models: ["claude-sonnet-5", "claude-haiku-5"],
+            models: ["claude-sonnet-5", "claude-haiku-5-5"],
             model_successors: {},
           },
         ],
@@ -12473,7 +12507,7 @@ export const API_ROUTE_DECLARATIONS = [
     auth: "session",
     body: "SetConnectionModelsRequest",
     requestExample: {
-      models: ["claude-sonnet-5", "claude-haiku-5"],
+      models: ["claude-sonnet-5", "claude-haiku-5-5"],
     },
     success: {
       status: 200,
@@ -12530,12 +12564,12 @@ export const API_ROUTE_DECLARATIONS = [
             selected: true,
           },
           {
-            id: "claude-haiku-5",
-            display_name: "Claude Haiku 5",
+            id: "claude-haiku-5-5",
+            display_name: "Claude Haiku 5.5",
             selected: false,
           },
         ],
-        missing: ["claude-sonnet-4-5"],
+        missing: ["claude-sonnet-5-6"],
         skipped: 0,
         truncated: false,
       },
@@ -13616,6 +13650,9 @@ function paramsSchemaFor(path: string): z.ZodObject {
   if (path.includes("{app_id}")) return slackAppParamsSchema;
   if (path === "/v1/invites/{id}") return inviteIdParamsSchema;
   if (path === "/v1/api-keys/{id}") return apiKeyIdParamsSchema;
+  if (path === "/v1/members/{user_id}/api-keys/{key_id}/revoke") {
+    return memberApiKeyParamsSchema;
+  }
   if (path.startsWith("/v1/members/{user_id}")) return memberUserParamsSchema;
   if (path.startsWith("/v1/users/{user_id}")) return memberUserParamsSchema;
   if (

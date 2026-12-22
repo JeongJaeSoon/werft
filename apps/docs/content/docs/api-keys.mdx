@@ -52,6 +52,8 @@ curl -sS -o /dev/null -w '%{http_code}\n' "$API/v1" -H "Authorization: Bearer $M
 
 `DELETE /v1/api-keys/{id}`로 폐기한 키는 다음 요청부터 `401`이다. 이미 폐기된 키를 다시 폐기하면 변경 없이 `receipt_id: null`이 돌아온다.
 
+개인 키는 워크스페이스 admin도 폐기할 수 있다([구성원의 개인 API 키 폐기](/members#구성원의-개인-api-키-폐기)). 그렇게 폐기된 키는 본인 목록에 `admin_revocation.reason`(admin이 적은 까닭)이 함께 온다.
+
 ## 3. SDK와 HTTP API에서 키 확인하기
 
 `new Werft()`는 환경 변수 `WERFT_BASE_URL`과 `WERFT_API_KEY`를 읽거나 `baseUrl`·`apiKey` 옵션을 받는다. SDK는 키를 `Authorization` 헤더로만 보내고 브라우저나 loopback 외 `http://` 주소에서는 클라이언트를 만들지 않는다([클라이언트 옵션](/sdk#client-options)). `auth.me`와 `root.get`은 `sessions:read`가 있는 키로 호출한다.

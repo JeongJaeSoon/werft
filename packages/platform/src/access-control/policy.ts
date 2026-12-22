@@ -17,7 +17,6 @@ import {
   RESTRICTED_BY_ADMIN_REASON,
   type ReceiptActor,
   type SessionScope,
-  SLACK_SURFACE_ACTION_VALUES,
   type SlackUserKind,
   scopesForRole,
   type WebSessionId,
@@ -49,6 +48,10 @@ import {
 import { type AgentRelation, decideReach } from "./agent-reach.ts";
 import type { UsageDecision } from "./agent-usage-decision.ts";
 import { approves, approvesEach } from "./approvers.ts";
+import {
+  channelCeilingAdmits,
+  channelCeilingScopes,
+} from "./channel-ceiling.ts";
 import {
   ASSIGNABLE_ACTIONS,
   permissionEffect,
@@ -435,10 +438,6 @@ export function mustRecord(
   );
 }
 
-const SLACK_ACTIONS: ReadonlySet<AuthorizationAction> = new Set(
-  SLACK_SURFACE_ACTION_VALUES,
-);
-
 type Judgement = [
   AuthorizationReason,
   SessionScope[],
@@ -446,22 +445,6 @@ type Judgement = [
   // With cleaned_up, for one who could have seen the session.
   cleanedUpAt?: Date,
 ];
-
-// Web and api add no ceiling of their own. On Slack the person acts through
-// the installation and the channel: the smallest of the three.
-function slackCeilingScopes(
-  subject: AuthorizationSubject,
-  surface: AuthorizationSurface,
-  scopes: readonly SessionScope[],
-): SessionScope[] {
-  const installation = new Set<SessionScope>(
-    subject.principal?.kind === "installation" ? subject.principal.scopes : [],
-  );
-  const channel = new Set(
-    (surface.ceiling?.actions ?? []).map((allowed) => ACTION_SCOPES[allowed]),
-  );
-  return scopes.filter((held) => installation.has(held) && channel.has(held));
-}
 
 export function createAuthorizationPolicy(
   deps: {
@@ -987,7 +970,7 @@ export function createAuthorizationPolicy(
         // Slack opens a start alone: seeing and posting stay the web's and
         // the API's. A start passes the ceiling a session start does.
         const start = scopeOf("session.submit");
-        scopes = slackCeilingScopes(subject, surface, scopes);
+        scopes = channelCeilingScopes(subject, surface, scopes);
         if (
           action !== "task.spawn" ||
           start === undefined ||
@@ -1139,12 +1122,8 @@ export function createAuthorizationPolicy(
     }
     let redact = false;
     if (surface.kind === "slack") {
-      scopes = slackCeilingScopes(subject, surface, scopes);
-      if (
-        !SLACK_ACTIONS.has(action) ||
-        scope === undefined ||
-        !scopes.includes(scope)
-      ) {
+      scopes = channelCeilingScopes(subject, surface, scopes);
+      if (!channelCeilingAdmits(action, scope, scopes)) {
         return ["surface_ceiling", scopes];
       }
       // One agent's app never reaches another agent's sessions, even in the

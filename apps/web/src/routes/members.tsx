@@ -1,5 +1,11 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link, Outlet, useLocation, useParams } from "@tanstack/react-router";
+import {
+  Link,
+  Outlet,
+  useLocation,
+  useNavigate,
+  useParams,
+} from "@tanstack/react-router";
 import { type ApiError, isApiError, unwrap } from "@werft-ai/client";
 import type {
   Invite,
@@ -189,7 +195,7 @@ function MembersPage() {
       <div className="flex flex-col gap-[var(--werft-space-block)]">
         <LinkTabs aria-label={t("members.tabs")}>
           {manages ? (
-            <LinkTab asChild current={pathname === "/members"}>
+            <LinkTab asChild current={!onTeams}>
               <Link to="/members" activeOptions={{ exact: true }}>
                 {t("members.tab.members")}
               </Link>
@@ -473,6 +479,7 @@ function MemberTable({
   const editedId = useRef<string | null>(null);
   const roleSent = useRef(false);
   const self = useMe()?.user?.id;
+  const navigate = useNavigate();
 
   const settle = async (text: string) => {
     notify(text);
@@ -663,7 +670,11 @@ function MemberTable({
                     <>
                       <RowMenuItem
                         reason={
-                          disabled ? t("members.edit.disabledNote") : undefined
+                          disabled
+                            ? t("members.edit.disabledNote")
+                            : member.primary_owner
+                              ? t(errorKey("PRIMARY_OWNER"))
+                              : undefined
                         }
                         onSelect={() => {
                           editOpener.current = close();
@@ -674,6 +685,20 @@ function MemberTable({
                       >
                         {t("members.edit.title")}
                       </RowMenuItem>
+                      {/* A disabled member's keys were revoked with them. */}
+                      {disabled ? null : (
+                        <RowMenuItem
+                          onSelect={() => {
+                            close();
+                            void navigate({
+                              to: "/members/$userId/keys",
+                              params: { userId: member.user_id },
+                            });
+                          }}
+                        >
+                          {t("members.keys.open")}
+                        </RowMenuItem>
+                      )}
                       {disabled ? (
                         <RowMenuItem
                           reason={busy ? undefined : keepWhy}
