@@ -227,6 +227,48 @@ test("muting edits a task's run-again line already out into one that ends it", a
   expect(begun).toMatchObject({ progress: { ts: "900.000200" } });
 });
 
+test("a muted thread is told a person is needed, not that its work started", async () => {
+  await turn(1, "running");
+  await client.exec(
+    `UPDATE session_links SET report_mode = 'notify_only';
+     UPDATE sessions SET admission_state = 'recovery_required'`,
+  );
+  const due = async () =>
+    (await outbox().workReportsDue(10)).map((r) => r.report).sort();
+  expect(await due()).toEqual(["recovery", "started"]);
+  await mute();
+  expect(await due()).toEqual(["recovery"]);
+});
+
+test.each([
+  [
+    "a progress message's last line",
+    `UPDATE session_links SET report_mode = 'progress';
+     INSERT INTO slack_outbox (id, workspace_id, agent_id, slack_app_id,
+       installation_id, kind, channel_id, thread_ts, body, dedupe_key,
+       progress_key, status, slack_ts)
+     SELECT gen_random_uuid(), workspace_id, agent_id, '${APP}',
+       installation_id, 'progress', channel_id, thread_id, '{}',
+       'progress:' || id || ':1:running', 'progress:' || id, 'sent', '1.1'
+     FROM session_links`,
+  ],
+  [
+    "an instruction still to mirror",
+    `UPDATE session_links SET report_mode = 'none', mirror_instructions = true;
+     INSERT INTO turns (session_id, sequence, message, status, channel)
+     VALUES ('${SESSION}', 1, 'from the web', 'running', 'web')`,
+  ],
+])(
+  "a muted link, which takes no more of them, closes without waiting for %s",
+  async (_name, setup) => {
+    await client.exec(setup);
+    await client.exec("UPDATE sessions SET admission_state = 'closed'");
+    expect(await outbox().closeFinishedLinks(10)).toBe(0);
+    await mute();
+    expect(await outbox().closeFinishedLinks(10)).toBe(1);
+  },
+);
+
 test("a muted task's session that closed keeps its link until its failure is written", async () => {
   await turn(1, "completed");
   await turn(2, "failed");

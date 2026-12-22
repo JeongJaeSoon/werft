@@ -270,6 +270,33 @@ test("a muted thread's status names the run its turn is on and that a mention wa
   expect((await status()).turn).toEqual({ state: "answering", retrying: 3 });
 });
 
+test.each([
+  ["revoked", "revoked_at", "now()"],
+  ["closed", "closed_at, closed_reason", "now(), 'completed'"],
+])(
+  "a muted link that was %s holds no line back",
+  async (_name, columns, values) => {
+    await client.query(
+      `INSERT INTO session_links (id, workspace_id, owner_id, session_id,
+         installation_id, surface_binding_id, surface_ref, channel_id,
+         thread_id, opened_by_ts, agent_id, release_id, muted, ${columns})
+       VALUES ($1, $2, 'owner', $3, $4, $5, 'C1:100.000100', 'C1', $6, $6, $7,
+         'release-1', true, ${values})`,
+      [
+        randomUUID(),
+        WORKSPACE,
+        randomUUID(),
+        INSTALLATION,
+        randomUUID(),
+        thread.threadTs,
+        AGENT,
+      ],
+    );
+    await retries().tell(TURN, "late");
+    expect(await sends()).toHaveLength(1);
+  },
+);
+
 test("muting a task's thread drops and closes the lines of a mention there too", async () => {
   await lineRow(`mention_retry_notice:${INPUT}`, "sent");
   await client.query(
