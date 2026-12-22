@@ -76,6 +76,7 @@ import type { EgressResolver } from "../apps/egress-proxy/src/policy.ts";
 import { startEgressProxy } from "../apps/egress-proxy/src/proxy.ts";
 import { testAuthority } from "../apps/egress-proxy/src/test-support/test-authority.ts";
 import { engineProfile } from "../apps/worker/src/composition.ts";
+import { RepositoryRelay } from "../apps/worker/src/repository-relay.ts";
 import { writeRepositoryRoutes } from "../apps/worker/src/repository-routes.ts";
 import {
   claimSecrets,
@@ -102,6 +103,7 @@ let messages: FakeAnthropicServer | undefined;
 let repository: GitHttpServer | undefined;
 let authorizer: ReturnType<typeof Bun.serve> | undefined;
 let proxy: CredentialProxyServer | undefined;
+let repositoryRelay: RepositoryRelay | undefined;
 let isolated: IsolatedWorkspace | undefined;
 let scratch: string | undefined;
 // The repositories the gateway asked the gate for, one entry per grant.
@@ -112,6 +114,8 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
+  repositoryRelay?.stop();
+  repositoryRelay = undefined;
   proxy?.stop();
   for (const relay of relays.splice(0)) relay.stop(true);
   relayed = [];
@@ -137,6 +141,7 @@ type Topology = {
   gateway: WorkerGateway;
   bootstrapNonce: string;
   credentialUrl: string;
+  repositoryRelay: RepositoryRelay;
   providerValue: string;
   repositoryPassword: string;
   repositoryUrl: string;
@@ -364,11 +369,14 @@ async function topology(
       credential: { kind: "launch_nonce", nonce: launch.nonce },
     },
   );
+  const credentialUrl = `http://127.0.0.1:${proxy.port}`;
+  repositoryRelay = new RepositoryRelay(credentialUrl);
   return {
     claim,
     gateway,
     bootstrapNonce: launch.nonce,
-    credentialUrl: `http://127.0.0.1:${proxy.port}`,
+    credentialUrl,
+    repositoryRelay,
     providerValue,
     repositoryPassword,
     repositoryUrl,
@@ -470,11 +478,16 @@ describe("credential routes end to end", () => {
   }, 60_000);
 
   test("AC2: the repository is cloned through the route and stored without userinfo", async () => {
-    const { claim, credentialUrl, repositoryPassword, repositoryUrl } =
-      await topology();
+    const {
+      claim,
+      credentialUrl,
+      repositoryRelay,
+      repositoryPassword,
+      repositoryUrl,
+    } = await topology();
     if (repository === undefined) throw new Error("no repository server");
     expect(JSON.stringify(claim)).not.toContain(repositoryPassword);
-    const access = claim.workspace.repository.access;
+    const access = claim.workspace.repository?.access;
     if (access === undefined) throw new Error("no repository token");
 
     scratch = await mkdtemp(join(tmpdir(), "94s-252-clone-"));
@@ -482,7 +495,7 @@ describe("credential routes end to end", () => {
     const action = await new GitWorkspace(
       root,
       ["CLAUDE.md"],
-      credentialUrl,
+      repositoryRelay.originFor,
     ).prepare({
       descriptor: claim.workspace,
       restore: null,
@@ -517,23 +530,38 @@ describe("credential routes end to end", () => {
       bootstrapNonce,
       credentialUrl,
       providerValue,
+      repositoryRelay,
       repositoryPassword,
     } = await topology();
+    const token = claim.workspace.repository?.access?.token;
+    if (token === undefined) throw new Error("no repository token");
     scratch = await mkdtemp(join(tmpdir(), "94s-252-dump-"));
     const root = join(scratch, "workspace");
-    await new GitWorkspace(root, ["CLAUDE.md"], credentialUrl).prepare({
+    const home = join(scratch, "home");
+    await new GitWorkspace(
+      root,
+      ["CLAUDE.md"],
+      repositoryRelay.originFor,
+    ).prepare({
       descriptor: claim.workspace,
       restore: null,
       signal: AbortSignal.timeout(60_000),
     });
+    expect(
+      await writeRepositoryRoutes(
+        home,
+        repositoryRelay.originFor(token),
+        claim.workspace,
+      ),
+    ).toBe(true);
     // What a Bash tool call in the engine sees: the engine's own
     // environment, in the checkout the worker prepared.
     const environment = runtimeEnvironment(
       {
-        claudeConfigDir: join(scratch, "home"),
+        claudeConfigDir: home,
         correlationId: "94s-252",
         cwd: root,
-        home: join(scratch, "home"),
+        home,
         maxTurns: 1,
         mode: "new",
         model: claim.runtime_config.model,
@@ -559,6 +587,7 @@ describe("credential routes end to end", () => {
     // The catalog's credentials are not there to print at all.
     expect(printed).not.toContain(providerValue);
     expect(printed).not.toContain(repositoryPassword);
+    expect(printed).not.toContain(token);
     // Nor is the engine's own token: it goes down a descriptor the engine
     // closes. Whatever else of the attempt's a tool finds, the
     // scrubber the worker puts in front of its events removes.
@@ -913,7 +942,7 @@ describe("credential routes end to end", () => {
       token: string,
       sandbox: { cwd: string; env: Record<string, string> },
     ) {
-      const { credentialUrl, gateway } = topology;
+      const { credentialUrl, gateway, repositoryRelay } = topology;
       if (repository === undefined || messages === undefined) {
         throw new Error("no topology");
       }
@@ -946,9 +975,8 @@ describe("credential routes end to end", () => {
         expect(push.stderr).toContain(PUSH_NOTICE);
       }
 
-      // Another catalog repository, through the same route and header git
-      // sends anywhere under it: the gate is asked and refuses.
-      const route = `${credentialUrl}/repository/other/.git`;
+      // The same relay goes through the gate for another catalog repository.
+      const route = `${repositoryRelay.originFor(token)}/repository/other/.git`;
       const other = await git(["ls-remote", route], sandbox.cwd, sandbox.env);
       expect(other.status).not.toBe(0);
       expect(other.stdout).toBe("");
@@ -1089,16 +1117,23 @@ describe("credential routes end to end", () => {
       }
     }
 
-    test("as the engine's git reads it from its user-level config", async () => {
+    test("the engine's Git config routes to the relay without carrying the token", async () => {
       const shape = await topology();
-      const { claim, credentialUrl, repositoryUrl } = shape;
+      const { claim, repositoryRelay, repositoryUrl } = shape;
       const token = claim.workspace.repository?.access?.token;
       if (token === undefined) throw new Error("no repository token");
       scratch = await mkdtemp(join(tmpdir(), "sandbox-token-"));
       const home = join(scratch, "home");
       expect(
-        await writeRepositoryRoutes(home, credentialUrl, claim.workspace),
+        await writeRepositoryRoutes(
+          home,
+          repositoryRelay.originFor(token),
+          claim.workspace,
+        ),
       ).toBe(true);
+      expect(
+        await Bun.file(join(home, ".config/git/config")).text(),
+      ).not.toContain(token);
       // What a Bash tool call's git has: HOME and PATH, no system config.
       const env = {
         PATH: process.env.PATH ?? "",
@@ -1120,9 +1155,9 @@ describe("credential routes end to end", () => {
       await onlyFetches(shape, token, { cwd: checkout, env });
     }, 60_000);
 
-    test("as the worker's own git children carry it in their environment", async () => {
+    test("the worker's Git children use the relay without carrying an attempt token", async () => {
       const shape = await topology();
-      const { claim, bootstrapNonce, credentialUrl } = shape;
+      const { claim, bootstrapNonce, repositoryRelay } = shape;
       const token = claim.workspace.repository?.access?.token;
       if (token === undefined) throw new Error("no repository token");
       scratch = await mkdtemp(join(tmpdir(), "worker-git-env-"));
@@ -1149,7 +1184,11 @@ describe("credential routes end to end", () => {
       const path = process.env.PATH;
       process.env.PATH = `${shims}:${path ?? ""}`;
       try {
-        await new GitWorkspace(root, ["CLAUDE.md"], credentialUrl).prepare({
+        await new GitWorkspace(
+          root,
+          ["CLAUDE.md"],
+          repositoryRelay.originFor,
+        ).prepare({
           descriptor: claim.workspace,
           restore: null,
           signal: AbortSignal.timeout(60_000),
@@ -1178,17 +1217,6 @@ describe("credential routes end to end", () => {
       );
       // The fixture's own `git http-backend` is not the worker's.
       const worker = children.filter(({ args }) => args[0] !== "http-backend");
-      const headers = ({ environment }: (typeof worker)[number]) =>
-        Array.from(
-          { length: Number(environment.GIT_CONFIG_COUNT ?? "0") },
-          (_, index) =>
-            [
-              environment[`GIT_CONFIG_KEY_${index}`],
-              environment[`GIT_CONFIG_VALUE_${index}`],
-            ] as const,
-        ).filter(([, value]) => /^\s*authorization\s*:/i.test(value ?? ""));
-      // Which children talk to a remote is read from their arguments, not
-      // from whether they were handed a header.
       const subcommand = (args: string[]) => {
         for (let index = 0; index < args.length; index += 1) {
           const arg = args[index] ?? "";
@@ -1201,54 +1229,28 @@ describe("credential routes end to end", () => {
       const network = worker.filter(({ args }) =>
         NETWORK.has(subcommand(args) ?? ""),
       );
-      expect(network.map(({ args }) => subcommand(args))).toContain("clone");
-      // Each network child is given the claim's repository token, in one
-      // header scoped to the repository route and nowhere else on the proxy.
-      for (const child of network) {
-        expect(headers(child)).toEqual([
-          [
-            `http.${credentialUrl}/repository.extraHeader`,
-            `Authorization: Bearer ${token}`,
-          ],
-        ]);
-        expect(child.environment.GIT_ALLOW_PROTOCOL).toBe("http");
-      }
-      // The local ones get no token at all, and no child gets any other
-      // secret of the attempt.
       expect(worker.length).toBeGreaterThan(network.length);
-      for (const child of worker) {
-        if (!network.includes(child)) {
-          expect({ args: child.args, headers: headers(child) }).toEqual({
-            args: child.args,
-            headers: [],
-          });
+      for (const { args, dump } of worker) {
+        for (const value of claimSecrets(claim, bootstrapNonce)) {
+          if (value === undefined) continue;
+          expect(args.join("\n")).not.toContain(value);
+          expect(dump).not.toContain(value);
         }
-      }
-      const others = claimSecrets(claim, bootstrapNonce).filter(
-        (value): value is string => value !== undefined && value !== token,
-      );
-      expect(others.length).toBeGreaterThan(0);
-      for (const { dump } of worker) {
-        if (!network.some((child) => child.dump === dump)) {
-          expect(dump).not.toContain(token);
-        }
-        for (const value of others) expect(dump).not.toContain(value);
       }
 
       // The worker's clone child's environment, as it was, from the
       // sandbox's side: what it fetched it fetches again, and nothing more.
       const cloned = network.find(({ args }) => subcommand(args) === "clone");
       if (cloned === undefined) throw new Error("no clone child");
+      const route = `${repositoryRelay.originFor(token)}/repository`;
+      expect(cloned.args).toContain(route);
+      expect(cloned.environment.GIT_ALLOW_PROTOCOL).toBe("http");
       const env = {
         ...cloned.environment,
         PATH: process.env.PATH ?? "",
         HOME: join(scratch, "home"),
       };
-      const clone = await git(
-        ["clone", `${credentialUrl}/repository`, "checkout"],
-        scratch,
-        env,
-      );
+      const clone = await git(["clone", route, "checkout"], scratch, env);
       expect(clone.status).toBe(0);
       expect(
         await readFile(join(scratch, "checkout", "README.md"), "utf8"),
