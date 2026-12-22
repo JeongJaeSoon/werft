@@ -512,7 +512,7 @@ describe("a conversation turn of an input tried before", () => {
     });
     await runner.run(next, live());
     expect(
-      seen.sent
+      (seen.sent as { message: string }[])
         .map(({ message }) => message)
         .filter((message) => message !== DECISION_ASKED_AGAIN),
     ).toEqual(["assembled: hello", "assembled: hello"]);

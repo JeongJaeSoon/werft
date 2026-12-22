@@ -43,7 +43,9 @@ export function wireConversationReads(
   deps: Omit<RepositoryReadDeps, "store"> &
     Omit<ReadToolDeps, "repositories" | "repositoriesOf" | "contexts"> & {
       db: Parameters<typeof agentRepositoriesOn>[0];
-      logger: Parameters<typeof createTopicSessionChecks>[0]["logger"];
+      logger: NonNullable<
+        Parameters<typeof createTopicSessionChecks>[0]["logger"]
+      >;
     },
 ) {
   const { store } = deps;

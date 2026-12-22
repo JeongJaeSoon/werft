@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import {
   type AgentGitHub,
   type AgentRelease,
+  type AgentSaveWarning,
   type AgentVersion,
   agentCardSchema,
   REPOSITORY_INSTRUCTIONS_MAX_BYTES,
@@ -588,7 +589,10 @@ describe("a card's agents_md", () => {
       .agents_md;
 
   // Past 40,000 characters no conversation turn carries it either.
-  const LONG = ["agents_md_long", "agents_md_past_conversation_turn"];
+  const LONG: AgentSaveWarning[] = [
+    "agents_md_long",
+    "agents_md_past_conversation_turn",
+  ];
 
   test("up to 40,000 characters it is stored with no length warning, one more stores it and warns", async () => {
     const atLine = "가".repeat(REPOSITORY_INSTRUCTIONS_WARN_LENGTH);

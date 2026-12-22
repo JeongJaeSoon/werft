@@ -547,7 +547,9 @@ describe("agents_md", () => {
 
   test("warns when a conversation turn cannot carry them, by length and by escaped bytes", () => {
     const heading = conversationInstructions("").length;
-    const warned = ["agents_md_past_conversation_turn"];
+    const warned: ReturnType<typeof agentsMdWarnings> = [
+      "agents_md_past_conversation_turn",
+    ];
     const ascii = "a".repeat(CONVERSATION_TURN_FRESH_TEXT_MAX - heading);
     expect(agentsMdWarnings(ascii)).toEqual([]);
     expect(agentsMdWarnings(`${ascii}a`)).toEqual(warned);

@@ -182,6 +182,7 @@ const said = (n: number, body: string): ContextFragment => ({
   sources: [{ inputId: null, place: place(`3.${n}`) }],
   inputId: `00000000-0000-4000-8000-0000000003${n}` as ConversationInputId,
   body,
+  poster: { kind: "slack_user", id: "U1" },
   receivedAt: at(n % 9),
 });
 
