@@ -1,0 +1,482 @@
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  test,
+} from "bun:test";
+import { randomUUID } from "node:crypto";
+import type { PGlite } from "@electric-sql/pglite";
+import {
+  callerFor,
+  DEFAULT_SURFACE_CEILING,
+  MANAGEMENT_ROLES,
+} from "@werft-ai/platform";
+import { migratedPGlite } from "@werft-ai/testkit/pglite";
+import { drizzle } from "drizzle-orm/pglite";
+import type { Database } from "../queries.ts";
+import * as schema from "../schema.ts";
+import { withAdminTeam } from "../testing/fixture-agent.ts";
+import { fixtureTeamSql } from "../testing/fixture-team.ts";
+import {
+  changeBindingListen,
+  type ListenChangeInput,
+  type ListenPress,
+} from "./surface-binding-listen.ts";
+import { createPostgresSurfaceBindingStore } from "./surface-bindings.ts";
+
+const TEAM = "T0LISTEN";
+const CHANNEL = "C0LISTEN";
+const BOT = "U0BOT";
+const PRESSER = "U0PRESSER";
+const POST_TS = "300.000001";
+
+let client: PGlite;
+let db: Database;
+let workspaceId: string;
+let admin: string;
+let member: string;
+let outsider: string;
+let agentId: string;
+let installationId: string;
+let bindingId: string;
+let proposalId: string;
+
+async function user(role: string | null) {
+  const id = randomUUID();
+  await client.query(
+    "INSERT INTO users (id, email, display_name) VALUES ($1, $2, 'u')",
+    [id, `u-${id.slice(0, 8)}@example.invalid`],
+  );
+  if (role !== null) {
+    await client.query(
+      "INSERT INTO memberships (workspace_id, user_id, role) VALUES ($1, $2, $3)",
+      [workspaceId, id, role],
+    );
+  }
+  return id;
+}
+
+beforeAll(async () => {
+  client = await migratedPGlite();
+  db = drizzle(client, { schema }) as unknown as Database;
+  workspaceId = randomUUID();
+  await client.query(
+    "INSERT INTO workspaces (id, slug, name) VALUES ($1, $2, 'ws')",
+    [workspaceId, `ws-${workspaceId.slice(0, 8)}`],
+  );
+  admin = await user("admin");
+  member = await user("member");
+  outsider = await user(null);
+}, 60_000);
+
+afterAll(async () => {
+  await client.close();
+});
+
+/** A binding of `channel`, and the proposal post a press of it comes from. */
+async function seat(listen: "free" | "mention", shared = false) {
+  agentId = randomUUID();
+  const app = `A${agentId.slice(0, 8).toUpperCase()}`;
+  await client.query(
+    withAdminTeam(
+      "INSERT INTO agents (id, workspace_id, managing_team_id, slug, name, status, proactive_enabled) VALUES ($1, $2, $3, $4, 'listener', 'active', true)",
+    ),
+    [
+      agentId,
+      workspaceId,
+      await fixtureTeamSql(client, workspaceId),
+      app.toLowerCase(),
+    ],
+  );
+  installationId = randomUUID();
+  await client.query(
+    "INSERT INTO slack_installations (id, workspace_id, app_id, team_id, bot_user_id) VALUES ($1, $2, $3, $4, $5)",
+    [installationId, workspaceId, app, TEAM, BOT],
+  );
+  bindingId = randomUUID();
+  await client.query(
+    `INSERT INTO surface_bindings (id, workspace_id, agent_id, surface,
+      installation_id, external_surface_id, surface_kind, mode, listen,
+      external_shared, ceiling_actions, ceiling_disclosure, status)
+     VALUES ($1, $2, $3, 'slack', $4, $5, 'public_channel', 'on', $6, $7,
+      '{}', 'full', 'ready')`,
+    [bindingId, workspaceId, agentId, installationId, CHANNEL, listen, shared],
+  );
+  const turnId = randomUUID();
+  proposalId = randomUUID();
+  await client.query("SET session_replication_role = replica");
+  try {
+    await client.query(
+      `INSERT INTO task_proposals (id, workspace_id, agent_id, conversation_id,
+         topic_id, turn_id, source_ts, draft, state, expires_at)
+       VALUES ($1, $2, $3, $4, $5, $6, '100.000002', '{}'::jsonb, 'open',
+         now() + interval '1 day')`,
+      [proposalId, workspaceId, agentId, randomUUID(), randomUUID(), turnId],
+    );
+    await client.query(
+      `INSERT INTO slack_outbox (id, workspace_id, agent_id, slack_app_id,
+         installation_id, kind, channel_id, thread_ts, body, dedupe_key,
+         status, slack_ts)
+       VALUES ($1, $2, $3, $4, $5, 'task_proposal', $6, '100.000002',
+         '{"text":"proposal"}'::jsonb, $7, 'sent', $8)`,
+      [
+        randomUUID(),
+        workspaceId,
+        agentId,
+        randomUUID(),
+        installationId,
+        CHANNEL,
+        `task_proposal:${turnId}`,
+        POST_TS,
+      ],
+    );
+  } finally {
+    await client.query("SET session_replication_role = DEFAULT");
+  }
+}
+
+function inputOf(
+  userId: string,
+  press: ListenPress,
+  over: Partial<ListenChangeInput> = {},
+): ListenChangeInput {
+  return {
+    workspaceId,
+    agentId,
+    channelId: CHANNEL,
+    messageTs: POST_TS,
+    principal: callerFor(
+      {
+        kind: "user",
+        id: userId,
+        workspace_id: workspaceId,
+        role: "admin",
+        scopes: [],
+      },
+      { kind: "web" },
+      randomUUID(),
+    ),
+    managerRoles: MANAGEMENT_ROLES["binding.manage"] ?? [],
+    slackUserId: PRESSER,
+    locale: "en",
+    press,
+    ...over,
+  };
+}
+
+const mentionOnly = (userId = admin, over: Partial<ListenChangeInput> = {}) =>
+  changeBindingListen(
+    db,
+    inputOf(userId, { kind: "mention_only", proposalId }, over),
+  );
+const undo = (userId = admin, over: Partial<ListenChangeInput> = {}) =>
+  changeBindingListen(db, inputOf(userId, { kind: "undo", bindingId }, over));
+
+async function binding() {
+  const { rows } = await client.query<{
+    listen: string;
+    by: string | null;
+    via: string | null;
+    at: Date | null;
+    revision: number;
+  }>(
+    `SELECT listen, listen_changed_by AS by, listen_changed_via AS via,
+       listen_changed_at AS at, revision FROM surface_bindings WHERE id = $1`,
+    [bindingId],
+  );
+  return rows[0];
+}
+
+async function lines() {
+  const { rows } = await client.query<{
+    body: { text: string; mention_user_ids: string[]; binding_id: string };
+    thread_ts: string;
+    id: string;
+  }>(
+    "SELECT id, body, thread_ts FROM slack_outbox WHERE agent_id = $1 AND kind = 'listen_change'",
+    [agentId],
+  );
+  return rows;
+}
+
+async function markSent(id: string, ts: string) {
+  await client.query(
+    "UPDATE slack_outbox SET status = 'sent', slack_ts = $2 WHERE id = $1",
+    [id, ts],
+  );
+}
+
+const receipts = async () =>
+  (
+    await client.query(
+      `SELECT result FROM receipts WHERE operation = 'set_surface_binding'
+       AND target_ref->'resource'->>'id' = $1`,
+      [bindingId],
+    )
+  ).rows;
+
+async function holdChatter(count: number) {
+  for (let i = 0; i < count; i += 1) {
+    await client.query("SET session_replication_role = replica");
+    try {
+      await client.query(
+        `INSERT INTO conversation_inputs (id, workspace_id, agent_id,
+           conversation_id, topic_id, slack_team_id, slack_channel_id, slack_ts,
+           slack_user_id, kind, body, buffer_expires_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'U0PERSON', 'buffered',
+           '{}'::jsonb, now() + interval '1 hour')`,
+        [
+          randomUUID(),
+          workspaceId,
+          agentId,
+          randomUUID(),
+          randomUUID(),
+          TEAM,
+          CHANNEL,
+          `400.00000${i}`,
+        ],
+      );
+    } finally {
+      await client.query("SET session_replication_role = DEFAULT");
+    }
+  }
+}
+
+describe("the mention-only button", () => {
+  beforeEach(() => seat("free"));
+
+  test("a workspace admin's press flips free to mention once, with who, when, a receipt and one line in the proposal's thread", async () => {
+    const result = await mentionOnly();
+
+    expect(result).toEqual({ outcome: "changed" });
+    expect(await binding()).toMatchObject({
+      listen: "mention",
+      by: admin,
+      via: "slack",
+      revision: 2,
+    });
+    expect((await binding())?.at).toBeInstanceOf(Date);
+    const [line, ...rest] = await lines();
+    expect(rest).toEqual([]);
+    expect(line).toMatchObject({
+      thread_ts: "100.000002",
+      body: {
+        mention_user_ids: [PRESSER, BOT],
+        binding_id: bindingId,
+      },
+    });
+    expect(line?.body.text).toContain(`<@${PRESSER}>`);
+    expect(await receipts()).toHaveLength(1);
+  });
+
+  test("the same button pressed twice writes one change and one line", async () => {
+    await mentionOnly();
+    const again = await mentionOnly();
+
+    expect(again).toEqual({ outcome: "already" });
+    expect(await lines()).toHaveLength(1);
+    expect(await receipts()).toHaveLength(1);
+    expect((await binding())?.revision).toBe(2);
+  });
+
+  test("what was held for judgment in the channel is dropped with the change", async () => {
+    await holdChatter(2);
+    const count = async () =>
+      (
+        await client.query<{ n: number }>(
+          "SELECT count(*)::int AS n FROM conversation_inputs WHERE agent_id = $1 AND buffer_expires_at IS NOT NULL",
+          [agentId],
+        )
+      ).rows[0]?.n;
+    expect(await count()).toBe(2);
+
+    await mentionOnly();
+
+    expect(await count()).toBe(0);
+  });
+
+  test.each([
+    ["a member without the right", () => member],
+    ["someone outside the workspace", () => outsider],
+  ])("%s is refused and nothing changes", async (_name, who) => {
+    const result = await mentionOnly(who());
+
+    expect(result).toEqual({ outcome: "refused" });
+    expect(await binding()).toMatchObject({ listen: "free", by: null });
+    expect(await lines()).toEqual([]);
+    expect(await receipts()).toEqual([]);
+  });
+
+  test("a proposal id of another agent changes nothing", async () => {
+    const own = proposalId;
+    await seat("free");
+    const other = agentId;
+    const otherBinding = bindingId;
+    agentId = other;
+
+    const result = await changeBindingListen(
+      db,
+      inputOf(admin, { kind: "mention_only", proposalId: own }),
+    );
+
+    expect(result).toEqual({ outcome: "unavailable" });
+    const { rows } = await client.query<{ listen: string }>(
+      "SELECT listen FROM surface_bindings WHERE id = $1",
+      [otherBinding],
+    );
+    expect(rows[0]?.listen).toBe("free");
+  });
+
+  test("a post ts that is not the proposal's post changes nothing", async () => {
+    const result = await mentionOnly(admin, { messageTs: "999.000001" });
+
+    expect(result).toEqual({ outcome: "unavailable" });
+    expect((await binding())?.listen).toBe("free");
+    expect(await lines()).toEqual([]);
+  });
+
+  test("a press naming another channel than the post's changes nothing", async () => {
+    const result = await mentionOnly(admin, { channelId: "C0ELSEWHERE" });
+
+    expect(result).toEqual({ outcome: "unavailable" });
+    expect((await binding())?.listen).toBe("free");
+  });
+});
+
+describe("[Undo]", () => {
+  beforeEach(async () => {
+    await seat("free");
+    await mentionOnly();
+  });
+
+  const sendLine = async (ts = "500.000001") => {
+    const [line] = await lines();
+    if (!line) throw new Error("no line");
+    await markSent(line.id, ts);
+    return ts;
+  };
+
+  test("flips back to free, returns the stored line to show again, and a second press finds it already done", async () => {
+    const ts = await sendLine();
+
+    const result = await undo(admin, { messageTs: ts });
+
+    expect(result).toMatchObject({
+      outcome: "undone",
+      agentOff: false,
+      line: { mentionUserIds: [PRESSER, BOT] },
+    });
+    expect(await binding()).toMatchObject({ listen: "free", via: "slack" });
+    expect(await receipts()).toHaveLength(2);
+    expect(await undo(admin, { messageTs: ts })).toEqual({
+      outcome: "already",
+    });
+    expect(await receipts()).toHaveLength(2);
+  });
+
+  test("with the agent's speaking first off the value is free and the result says so", async () => {
+    const ts = await sendLine();
+    await client.query(
+      "UPDATE agents SET proactive_enabled = false WHERE id = $1",
+      [agentId],
+    );
+
+    const result = await undo(admin, { messageTs: ts });
+
+    expect(result).toMatchObject({ outcome: "undone", agentOff: true });
+    expect((await binding())?.listen).toBe("free");
+  });
+
+  test("a shared channel's undo is refused and the value stays", async () => {
+    const ts = await sendLine();
+    await client.query(
+      "UPDATE surface_bindings SET external_shared = true WHERE id = $1",
+      [bindingId],
+    );
+
+    const result = await undo(admin, { messageTs: ts });
+
+    expect(result).toEqual({ outcome: "shared" });
+    expect((await binding())?.listen).toBe("mention");
+  });
+
+  test("a Slack user without the right is refused and nothing changes", async () => {
+    const ts = await sendLine();
+
+    const result = await undo(member, { messageTs: ts });
+
+    expect(result).toEqual({ outcome: "refused" });
+    expect((await binding())?.listen).toBe("mention");
+    expect(await receipts()).toHaveLength(1);
+  });
+
+  test("a ts that is not the line's post undoes nothing", async () => {
+    await sendLine();
+
+    const result = await undo(admin, { messageTs: "999.000009" });
+
+    expect(result).toEqual({ outcome: "unavailable" });
+    expect((await binding())?.listen).toBe("mention");
+  });
+
+  test("a binding id of another agent's channel undoes nothing", async () => {
+    const ts = await sendLine();
+    const mine = bindingId;
+    await seat("mention");
+
+    const result = await changeBindingListen(
+      db,
+      inputOf(admin, { kind: "undo", bindingId: mine }, { messageTs: ts }),
+    );
+
+    expect(result).toEqual({ outcome: "unavailable" });
+    expect((await binding())?.listen).toBe("mention");
+  });
+
+  test("a value the console set is not the line's to undo", async () => {
+    const ts = await sendLine();
+    await client.query(
+      "UPDATE surface_bindings SET listen_changed_via = 'web' WHERE id = $1",
+      [bindingId],
+    );
+
+    const result = await undo(admin, { messageTs: ts });
+
+    expect(result).toEqual({ outcome: "unavailable" });
+    expect((await binding())?.listen).toBe("mention");
+  });
+});
+
+describe("the console's save", () => {
+  beforeEach(() => seat("free"));
+
+  const save = (listen: "free" | "mention") =>
+    createPostgresSurfaceBindingStore(db).set({
+      principal: inputOf(admin, { kind: "undo", bindingId }).principal,
+      workspaceId,
+      agentId,
+      channelId: CHANNEL,
+      channelKind: "public_channel",
+      mode: "on",
+      listen,
+      home: false,
+      ceiling: DEFAULT_SURFACE_CEILING,
+      managerRoles: MANAGEMENT_ROLES["binding.manage"] ?? [],
+    });
+
+  test("stamps web only when the listen value really changes", async () => {
+    expect((await binding())?.via).toBeNull();
+
+    expect(await save("free")).toMatchObject({ outcome: "set" });
+    expect((await binding())?.via).toBeNull();
+
+    expect(await save("mention")).toMatchObject({ outcome: "set" });
+    expect(await binding()).toMatchObject({
+      listen: "mention",
+      via: "web",
+      by: admin,
+    });
+  });
+});

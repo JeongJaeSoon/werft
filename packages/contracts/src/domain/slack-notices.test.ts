@@ -10,6 +10,8 @@ import { APPROVAL_PLACE_VALUES } from "../api/event.ts";
 import {
   approvalWaitText,
   cleanupNoticeText,
+  listenChangedText,
+  listenUndoneText,
   type RoutineNotice,
   routineNoticeText,
   SLACK_NOTICE_MESSAGES,
@@ -751,5 +753,51 @@ describe("routineNoticeText", () => {
     ],
   ] satisfies [string, RoutineNotice][])("%s is refused", (_name, notice) => {
     expect(() => routineNoticeText("ko", notice)).toThrow(RangeError);
+  });
+});
+
+describe("the listen change lines", () => {
+  test.each(USER_LOCALE_VALUES)(
+    "%s: the change line names the person and the bot and leaves no placeholder",
+    (locale) => {
+      const text = listenChangedText(locale, {
+        person: "<@U0PERSON>",
+        bot: "<@U0BOT>",
+      });
+
+      expect(text).toContain("<@U0PERSON>");
+      expect(text).toContain("<@U0BOT>");
+      expect(text).not.toMatch(/\{(person|bot)\}/);
+    },
+  );
+
+  test.each(USER_LOCALE_VALUES)(
+    "%s: an undone line says who, and the agent-off form differs from the plain one",
+    (locale) => {
+      const plain = listenUndoneText(locale, {
+        person: "<@U0PERSON>",
+        agentOff: false,
+      });
+      const off = listenUndoneText(locale, {
+        person: "<@U0PERSON>",
+        agentOff: true,
+      });
+
+      expect(plain).toContain("<@U0PERSON>");
+      expect(off).toContain("<@U0PERSON>");
+      expect(off).not.toBe(plain);
+    },
+  );
+
+  test("the button words are the specified ones", () => {
+    expect(SLACK_NOTICE_MESSAGES.ko.listenMentionOnly).toBe(
+      "이 채널에서는 부를 때만 답",
+    );
+    expect(SLACK_NOTICE_MESSAGES.en.listenMentionOnly).toBe(
+      "Only answer when mentioned here",
+    );
+    expect(SLACK_NOTICE_MESSAGES.ja.listenMentionOnly).toBe(
+      "このチャンネルでは呼ばれた時だけ答える",
+    );
   });
 });
