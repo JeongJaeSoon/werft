@@ -30,7 +30,8 @@ type Owed = {
   routine_name: string;
   app_id: string | null;
   locale: UserLocale | null;
-  post_status: string | null;
+  has_post: boolean;
+  /** The post's ts once Slack has it. */
   post_ts: string | null;
 };
 
@@ -65,7 +66,8 @@ export function createPostgresLookAroundPosts(
             sql`a.active_release_id`,
             sql`(SELECT u.locale FROM users u WHERE u.id = r.created_by_user_id)`,
           )} AS locale,
-          post.status AS post_status, post.slack_ts AS post_ts
+          post.dedupe_key IS NOT NULL AS has_post,
+          CASE WHEN post.status = 'sent' THEN post.slack_ts END AS post_ts
         FROM task_proposals p
         JOIN routine_runs rr ON rr.id = p.routine_run_id AND rr.state <> 'open'
         JOIN routines r ON r.id = rr.routine_id
@@ -83,7 +85,6 @@ export function createPostgresLookAroundPosts(
         ORDER BY p.opened_at, p.id
         LIMIT ${limit}`),
     );
-    const posted = new Set<string>();
     for (const row of owed) {
       if (row.app_id === null) continue;
       const locale = row.locale ?? DEFAULT_USER_LOCALE;
@@ -109,20 +110,17 @@ export function createPostgresLookAroundPosts(
           },
           dedupeKey: lookAroundProposalKey(row.id),
         });
-      if (row.post_status !== null) {
+      if (row.has_post) {
         // Its run's post went up first: the card goes in its thread once
         // Slack has it, and never at the top in its place.
-        if (row.post_status === "sent" && row.post_ts !== null) {
-          await card(row.post_ts);
-        }
+        if (row.post_ts !== null) await card(row.post_ts);
         continue;
       }
       if (row.run_count === 1) {
         await card("");
         continue;
       }
-      if (posted.has(row.run_id)) continue;
-      posted.add(row.run_id);
+      // Every proposal of the run asks for the one post: its key keeps it one.
       const goals = owed
         .filter((other) => other.run_id === row.run_id)
         .map((other, index) => `${index + 1}. ${other.draft.goal}`);

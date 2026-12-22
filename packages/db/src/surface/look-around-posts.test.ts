@@ -175,11 +175,16 @@ describe("what a look-around run proposed, in its routine's channel", () => {
     ]);
   });
 
-  test("nothing goes up for a run still open, a proposal past its time, or a run's proposals while its post waits for Slack", async () => {
+  test("nothing goes up for a run still open, a proposal past its time or no longer open, or a run's proposals while its post waits for Slack", async () => {
     const open = await run("open");
     await proposal(open.runId, "still looking");
     const over = await run();
     await proposal(over.runId, "too late", true);
+    const withdrawn = await run();
+    await client.query(
+      "UPDATE task_proposals SET state = 'withdrawn', ended_at = now() WHERE id = $1",
+      [await proposal(withdrawn.runId, "taken back")],
+    );
     await post();
     expect(await rows()).toEqual([]);
 
@@ -189,5 +194,15 @@ describe("what a look-around run proposed, in its routine's channel", () => {
     await post();
     await post();
     expect((await rows()).map((row) => row.kind)).toEqual(["look_around_post"]);
+  });
+
+  test("nothing goes up for an agent with no Slack app in the routine's install", async () => {
+    const { runId } = await run();
+    await proposal(runId, "fix the flaky test");
+    await client.query("DELETE FROM slack_apps WHERE agent_id = $1", [
+      world.agentId,
+    ]);
+    await post();
+    expect(await rows()).toEqual([]);
   });
 });
