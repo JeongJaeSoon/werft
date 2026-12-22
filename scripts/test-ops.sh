@@ -3,10 +3,10 @@
 #
 #   scripts/test-ops.sh preflight [<manifest>]  check host and its workspace quota, checkout, env file, settings document, and on s3 the bucket
 #                                              and S3 key (the deployed release when no manifest is named)
-#   scripts/test-ops.sh deploy <manifest> [--conversation-runtime]
-#                                              preflight, then start a release on an empty host
-#                                              (--conversation-runtime: with the conversation runtime;
-#                                              the installation keeps it from then on)
+#   scripts/test-ops.sh deploy <manifest> [--no-conversation-runtime]
+#                                              preflight, then start a release on an empty host, with
+#                                              the conversation runtime unless turned off here
+#                                              (the installation keeps the choice from then on)
 #   scripts/test-ops.sh upgrade <manifest> [--approve-sessions <file>]
 #                                              preflight, then move to another release. A worker image
 #                                              change is refused while a session has an uncollected
@@ -14,12 +14,12 @@
 #                                              one when that cannot be checked), unless <file> lists
 #                                              exactly the affected sessions
 #   scripts/test-ops.sh stop                    take the deployed release down; the volumes stay (never -v)
-#   scripts/test-ops.sh start [--conversation-runtime]
+#   scripts/test-ops.sh start [--conversation-runtime | --no-conversation-runtime]
 #                                              bring the deployed release back on the same volumes, after a
 #                                              stop, a compose down, or a host restart that left it down; on a
 #                                              running one, reapply a changed env file (CONSOLE_ORIGIN, ports),
-#                                              or add the conversation runtime
-#   scripts/test-ops.sh status                  containers, release, /readyz, scheduler and reconciler health, disk
+#                                              or turn the conversation runtime on or off
+#   scripts/test-ops.sh status                 containers, release, /readyz, scheduler and reconciler health, disk
 #   scripts/test-ops.sh key create <owner> --scopes <scope>[,<scope>...] | key revoke <key_id>
 #   scripts/test-ops.sh setup-link --email <address> --out <file>
 #                                              write a one-time link that creates the first owner (that
@@ -119,8 +119,8 @@ PREVIOUS_WORKER="${STATE_DIR}/previous-worker"
 CARRY="${STATE_DIR}/upgrade-objects"
 # Each worker image's runtime combination, by digest.
 RUNTIMES_DIR="${STATE_DIR}/worker-runtimes"
-# Kept once deploy or start was given --conversation-runtime.
-CONVERSATION_RUNTIME_MARK="${STATE_DIR}/conversation-runtime"
+# Kept while the installation was told --no-conversation-runtime.
+CONVERSATION_RUNTIME_OFF="${STATE_DIR}/no-conversation-runtime"
 HELPER="${REPO_ROOT}/scripts/lib/test-ops.ts"
 RELEASE_MANIFEST="${REPO_ROOT}/release-manifest.json"
 MIN_ENGINE_MAJOR=28
@@ -147,7 +147,7 @@ KEEP=0
 STOP=0
 SETUP_EMAIL=""
 SETUP_OUT=""
-CONVERSATION_RUNTIME=0
+CONVERSATION_RUNTIME=""
 INIT_ORIGIN=""
 INIT_API_PORT=""
 INIT_POSTGRES_PORT=""
@@ -164,7 +164,12 @@ case "$VERB" in
   deploy)
     [ $# -ge 1 ] || usage
     MANIFEST="$1"
-    case "${*:2}" in "") ;; --conversation-runtime) CONVERSATION_RUNTIME=1 ;; *) usage ;; esac
+    case "${*:2}" in
+      "") ;;
+      --conversation-runtime) CONVERSATION_RUNTIME=1 ;;
+      --no-conversation-runtime) CONVERSATION_RUNTIME=0 ;;
+      *) usage ;;
+    esac
     ;;
   upgrade)
     [ $# -ge 1 ] || usage
@@ -181,7 +186,12 @@ case "$VERB" in
     [ $# -eq 0 ] || usage
     ;;
   start)
-    case "$*" in "") ;; --conversation-runtime) CONVERSATION_RUNTIME=1 ;; *) usage ;; esac
+    case "$*" in
+      "") ;;
+      --conversation-runtime) CONVERSATION_RUNTIME=1 ;;
+      --no-conversation-runtime) CONVERSATION_RUNTIME=0 ;;
+      *) usage ;;
+    esac
     ;;
   setup-link)
     while [ $# -gt 0 ]; do
@@ -409,8 +419,45 @@ restorable_args() {
   RESTORABLE_ARGS=(--restorable-runtimes "$file")
 }
 
-conversation_runtime_on() {
-  [ "$CONVERSATION_RUNTIME" = 1 ] || [ -e "$CONVERSATION_RUNTIME_MARK" ]
+conversation_runtime_wanted() {
+  case "$CONVERSATION_RUNTIME" in 0) return 1 ;; 1) return 0 ;; esac
+  [ ! -e "$CONVERSATION_RUNTIME_OFF" ]
+}
+
+# The runtime is the worker image on its other entry point, and runs on a
+# Claude one alone. An image too old to print its engine is one.
+claude_worker() {
+  worker_images
+  [ -z "$WORKER_IMAGE_RUNTIME" ] \
+    || jq -e '(.engine // "claude") == "claude"' <<<"$WORKER_IMAGE_RUNTIME" >/dev/null
+}
+
+conversation_runtime_on() { conversation_runtime_wanted && claude_worker; }
+
+# The choice this command was given, kept for the ones after it.
+keep_conversation_runtime_choice() {
+  case "$CONVERSATION_RUNTIME" in
+    0) : > "$CONVERSATION_RUNTIME_OFF" ;;
+    1) rm -f "$CONVERSATION_RUNTIME_OFF" ;;
+  esac
+}
+
+# Says what the runtime takes of the daemon's memory; it refuses nothing, since
+# what else the host runs is not known here.
+runtime_memory() {
+  local replicas total need
+  conversation_runtime_on || return 0
+  replicas="$(printf '%s' "$RENDER" | jq -r '.services["conversation-runtime"].deploy.replicas // 1')"
+  need=$((replicas * 2560))
+  total="$(docker info --format '{{.MemTotal}}' 2>/dev/null)" || total=""
+  if ! [[ "$total" =~ ^[1-9][0-9]*$ ]]; then
+    log "preflight: the conversation runtime takes ${need} MiB; this daemon's memory could not be read"
+    return 0
+  fi
+  total=$((total / 1048576))
+  log "preflight: the conversation runtime takes ${need} MiB of this daemon's ${total} MiB"
+  [ "$total" -ge "$need" ] \
+    || log "preflight: WARNING: this daemon has less memory than the conversation runtime takes; --no-conversation-runtime leaves it out"
 }
 
 # compose on the installation's settings: the env file through --env-file,
@@ -708,6 +755,7 @@ preflight() {
       || die "cannot read the port of the running LocalStack"
   fi
   check_render ${SETTINGS_DIGEST:+--settings-digest "$SETTINGS_DIGEST"} ${running_port:+--localstack-port "${running_port##*:}"}
+  runtime_memory
   if [ "$STORE" = s3 ]; then
     with_render probe-store || die "the bucket or the API's S3 key failed (above)"
   else
@@ -729,7 +777,13 @@ readyz() { curl -sS --max-time 3 "$API_URL/readyz" 2>/dev/null || true; }
 start_apps() {
   ops_compose up -d --wait --wait-timeout "$WAIT_TIMEOUT_SEC" "$@" api scheduler reconciler slack maintenance \
     || start_failed migrate egress-proxy scheduler api slack
-  ! conversation_runtime_on || start_runtimes "$@"
+  if conversation_runtime_on; then
+    start_runtimes "$@"
+  else
+    ! conversation_runtime_wanted \
+      || log "conversation runtime: left out, the release's worker image is not a Claude one"
+    [ "${1:-}" = --no-recreate ] || remove_runtimes
+  fi
   log "readyz: $(readyz)"
 }
 
@@ -760,6 +814,14 @@ start_runtimes() {
     done
   fi
   runtimes_up
+}
+
+# Those an installation that now runs none still has.
+remove_runtimes() {
+  [ -z "$(ops_compose ps -aq conversation-runtime)" ] && return 0
+  log "removing the conversation runtime"
+  ops_compose rm --stop --force --volumes conversation-runtime \
+    || die "could not remove the conversation runtime; run the same command again"
 }
 
 # Starts as many as CONVERSATION_RUNTIME_REPLICAS asks for, replacing none.
@@ -928,7 +990,7 @@ deploy() {
   release_runtime
   start_apps
   settings_applied
-  [ "$CONVERSATION_RUNTIME" = 0 ] || : > "$CONVERSATION_RUNTIME_MARK"
+  keep_conversation_runtime_choice
   record_release "$MANIFEST" deploy
   log "deploy: done — the link that creates the first owner: scripts/test-ops.sh setup-link --email <address> --out <file>"
   log "deploy: then issue a key with scripts/test-ops.sh key create <owner> --scopes sessions:read,sessions:write"
@@ -1138,7 +1200,7 @@ start() {
     log "start: LocalStack was down, so its in-memory bucket is empty; the API gives up the checkpoints it held and their sessions wait in recovery_required. reseed, not start, puts the objects of a backup --stop back (https://jeongjaesoon.github.io/werft/ko/run-server/self-hosting/try-localstack/)"
   fi
   start_apps
-  [ "$CONVERSATION_RUNTIME" = 0 ] || : > "$CONVERSATION_RUNTIME_MARK"
+  keep_conversation_runtime_choice
   printf '%s start by %s: source %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$(id -un)" "$SOURCE_COMMIT" \
     >> "${STATE_DIR}/history.log"
   log "start: done"
@@ -1319,7 +1381,7 @@ reset() {
   docker volume ls -q --filter "label=${volume_namespace:-werft}.installation=${installation}" | xargs -r docker volume rm >/dev/null
   old="${STATE_DIR}/reset-$(date -u +%Y%m%dT%H%M%SZ).json"
   mv "$CURRENT" "$old"
-  rm -f "$IDENTITY" "$PENDING" "$CONVERSATION_RUNTIME_MARK"
+  rm -f "$IDENTITY" "$PENDING" "$CONVERSATION_RUNTIME_OFF"
   rm -rf "$CARRY"
   printf '%s reset by %s: project %s, release %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$(id -un)" "$PROJECT" "$old" \
     >> "${STATE_DIR}/history.log"
