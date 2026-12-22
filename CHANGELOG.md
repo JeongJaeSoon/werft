@@ -3107,4 +3107,4 @@ Werft를 설치하거나 올리는 사람이 릴리스마다 꼭 읽어야 하�
 ### 라이선스
 
 - 저장소는 [PolyForm Small Business License 1.0.0](LICENSE)을 따르는 source-available 코드다.
-- `packages/sdk`(npm `@werft-ai/sdk`)와 `examples/`만 Apache License 2.0이다. 범위는 [README](README.md#라이선스)에 있다.
+- `packages/sdk`(npm `@werft-ai/sdk`)와 `examples/`만 Apache License 2.0이다. 범위는 [README](README.ko.md#라이선스)에 있다.
