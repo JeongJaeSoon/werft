@@ -70,6 +70,7 @@ type Purged = {
  */
 export const PURGED_BY = {
   permission_grants: "session_id",
+  approval_spends: "session_id",
   pending_requests: "here",
   approval_checkpoint_voids: "session_id",
   approval_checkpoints: "session_id",

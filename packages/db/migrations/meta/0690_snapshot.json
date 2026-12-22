@@ -1,6 +1,6 @@
 {
-  "id": "3783ebe8-5a40-4dbb-b9e0-215d88ef3d1a",
-  "prevId": "2d6b67fa-4532-4af9-af6b-b2f08ed69262",
+  "id": "9b79b3f1-166d-4a73-9c9d-88846970e62e",
+  "prevId": "3783ebe8-5a40-4dbb-b9e0-215d88ef3d1a",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -24442,6 +24442,65 @@
           "value": "(\"session_achievements\".\"reviewed_by\" IS NULL) = (\"session_achievements\".\"reviewed_at\" IS NULL)"
         }
       },
+      "isRLSEnabled": false
+    },
+    "public.approval_spends": {
+      "name": "approval_spends",
+      "schema": "",
+      "columns": {
+        "request_id": {
+          "name": "request_id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "session_id": {
+          "name": "session_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "spent_at": {
+          "name": "spent_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "approval_spends_request_id_pending_requests_request_id_fk": {
+          "name": "approval_spends_request_id_pending_requests_request_id_fk",
+          "tableFrom": "approval_spends",
+          "tableTo": "pending_requests",
+          "columnsFrom": [
+            "request_id"
+          ],
+          "columnsTo": [
+            "request_id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "approval_spends_session_id_sessions_id_fk": {
+          "name": "approval_spends_session_id_sessions_id_fk",
+          "tableFrom": "approval_spends",
+          "tableTo": "sessions",
+          "columnsFrom": [
+            "session_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
       "isRLSEnabled": false
     },
     "public.audit_export_backfills": {
