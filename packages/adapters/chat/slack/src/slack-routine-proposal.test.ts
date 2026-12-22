@@ -14,6 +14,7 @@ import {
   type SlackRoutineDraft,
   slackExpiredRoutineProposalMessage,
   slackRoutineProposalMessage,
+  slackRoutineProposalRowBlocks,
   slackStartedRoutineProposalMessage,
 } from "./slack-routine-proposal.ts";
 
@@ -214,6 +215,57 @@ describe("a routine's draft card", () => {
     expect(contextOf(card({ runTokenMax: 2_000_000 }, "ja"))[2]).toBe(
       "1回あたりの最大トークン 2,000,000。超えると実行中のターンを終えて停止します",
     );
+  });
+
+  test("a look-around's says which places it reads, that it only proposes in the channel, and never as a task", () => {
+    const sources: SlackRoutineDraft["sources"] = [
+      { kind: "code", name: "acme/app" },
+      { kind: "issues", name: "acme/app" },
+      { kind: "ci", name: "acme/app" },
+      { kind: "connector", name: "tracker" },
+      { kind: "past_tasks" },
+    ];
+    const message = card({ sources });
+    expect(message.text).toBe("둘러보기 초안: Weekly CI report");
+    expect(fieldsOf(message)[3]).toBe(
+      "제안 자리\n이 채널에, 할 만한 일을 찾았을 때만",
+    );
+    expect(blocksOf(message)[2]?.text).toEqual({
+      type: "plain_text",
+      text: [
+        "볼 곳",
+        "acme/app의 코드",
+        "acme/app의 이슈와 PR",
+        "acme/app의 CI 결과",
+        "워크스페이스 MCP 서버 tracker",
+        "이 에이전트의 지난 작업",
+      ].join("\n"),
+      emoji: false,
+    } as never);
+    expect(contextOf(message)[0]).toBe(
+      "읽기만 해요. 찾은 일은 제안으로만 올리고, 사람이 [시작]을 눌러야 시작해요",
+    );
+    // Its row is drawn with the places it keeps.
+    const { runTokenMax, nextRunAt, timeZone, ...shown } = draft({ sources });
+    expect(
+      slackRoutineProposalRowBlocks({
+        kind: "routine_proposal",
+        body: {
+          text: "I can post this every Monday.",
+          locale: "ko",
+          routine_proposal: {
+            ...shown,
+            id: crypto.randomUUID(),
+            time_zone: timeZone,
+            next_run_at: new Date(nextRunAt).toISOString(),
+            thread_ts: null,
+            on_count: 2,
+            runs_within_day: 5,
+            run_token_max: runTokenMax,
+          },
+        },
+      })?.slice(0, -1),
+    ).toEqual(blocksOf(message).slice(0, -1));
   });
 
   test("everything the model wrote goes as plain text, and the notification text is escaped", () => {

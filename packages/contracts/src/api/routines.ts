@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { costUsdSchema } from "../domain/cost.ts";
 import {
   agentIdSchema,
   opaqueCursorSchema,
@@ -163,6 +164,19 @@ export const routineSchema = z
   .strict();
 export type Routine = z.infer<typeof routineSchema>;
 
+const routineRunProposalsSchema = z
+  .object({
+    open: z.int().min(0),
+    started: z.int().min(0),
+    expired: z.int().min(0),
+    withdrawn: z.int().min(0),
+    unposted: z.int().min(0).meta({
+      description:
+        "Those of the counted that never went up in the routine's channel and will not: the send of the proposal's card, or of the post its run's cards go under, is over without Slack confirming it, or the proposal expired before a card was sent. One still being sent, or to be tried again, is not counted.",
+    }),
+  })
+  .strict();
+
 export const routineRunSchema = z
   .object({
     id: z.uuid(),
@@ -196,6 +210,10 @@ export const routineRunSchema = z
         "On an open run: true while its session is `pausing` or `paused` with `pause_reason` `awaiting_input`, because a request of the run (an approval or a question) went unanswered. Someone who may answer it, or a person's line in the session, carries the run on. On a skipped run (`previous_run_open` or `thread_work_stopped`): true when the work it would have joined was paused that way when its time came. Absent from a server older than the field.",
     }),
     ended_at: timestampSchema.nullable(),
+    proposals: routineRunProposalsSchema.nullable().optional().meta({
+      description:
+        "How the proposals the run made stand now, counted; one open past its time counts as `expired`. Null on a `task` routine's run. Absent from a server older than the field.",
+    }),
     github_write_blocked_at: timestampSchema.nullable().default(null).meta({
       deprecated: true,
       description:
@@ -230,6 +248,22 @@ export const routineDetailSchema = z
     routine: routineSchema,
     runs: z.array(routineRunSchema),
     next_cursor: opaqueCursorSchema.nullable(),
+    this_month: z
+      .object({
+        /** Every scheduled time of the month so far, skipped ones included. */
+        runs: z.int().min(0),
+        proposals: z.int().min(0),
+        started: z.int().min(0),
+        /** Null for a caller who may not read the agent's usage. */
+        cost_usd: costUsdSchema.nullable(),
+      })
+      .strict()
+      .nullable()
+      .optional()
+      .meta({
+        description:
+          "A `look_around` routine's calendar month so far, in its own time zone: the runs scheduled in it, the proposals they made and how many of those were started, and what the runs' own sessions cost. The sessions a started proposal opened are not in that cost. Null for a `task` routine. Absent from a server older than the field.",
+      }),
   })
   .strict();
 export type RoutineDetail = z.infer<typeof routineDetailSchema>;

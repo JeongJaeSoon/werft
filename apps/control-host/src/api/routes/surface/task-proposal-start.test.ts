@@ -24,6 +24,7 @@ const createApiApp = recordRouteErrors(
 const WORKSPACE = randomUUID();
 const AGENT = randomUUID();
 const PROPOSAL = randomUUID();
+const ROUTINE = randomUUID();
 const owner = { Authorization: bearerFor(WORKSPACE) };
 const path = `/v1/agents/${AGENT}/task-proposals/${PROPOSAL}/start`;
 
@@ -66,6 +67,7 @@ describe("GET /v1/task-proposals", () => {
           id: PROPOSAL,
           agent_id: AGENT,
           agent_name: "Release helper",
+          routine: { id: ROUTINE, name: "advisories" },
           opened_at: "2026-11-24T00:00:09.000Z",
           expires_at: "2026-11-25T00:00:09.000Z",
           title: null,
@@ -84,13 +86,15 @@ describe("GET /v1/task-proposals", () => {
     const response = await app(unpressed, async (_caller, query) => {
       asked.push(query);
       return page;
-    }).request("/v1/task-proposals?limit=5", { headers: owner });
+    }).request(`/v1/task-proposals?limit=5&routine_id=${ROUTINE}`, {
+      headers: owner,
+    });
 
     expect(response.status).toBe(200);
     expect(
       listTaskProposalsResponseSchema.parse(await response.json()),
     ).toEqual(page);
-    expect(asked).toEqual([{ limit: 5 }]);
+    expect(asked).toEqual([{ limit: 5, routine_id: ROUTINE }]);
   });
 
   test("passes one agent's narrowing on, and refuses an agent id that is no id", async () => {
