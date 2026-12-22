@@ -13,7 +13,7 @@ export const workspaceKo = {
   "workspace.retentionHint":
     "감사 기록 화면에 허용·거절한 요청을 이 기간만큼 보여 줍니다. 기록은 지우지 않습니다.",
   "workspace.retentionFoot":
-    "30일보다 짧게 할 수 없고, 어드민만 바꿀 수 있습니다.",
+    "30일보다 짧게 할 수 없고, 프라이머리 오너만 바꿀 수 있습니다.",
   "workspace.retentionFloor":
     "감사 기록 화면에는 30일보다 짧게 보여 줄 수 없습니다. 30일 이상(최대 3650일)으로 정하세요.",
   "workspace.retentionCeiling":
@@ -247,7 +247,7 @@ export const workspaceEn: Record<keyof typeof workspaceKo, string> = {
   "workspace.retentionUnit": "days",
   "workspace.retentionHint":
     "The audit log shows allowed and denied requests for this long. Records are never deleted.",
-  "workspace.retentionFoot": "At least 30 days. Only an admin can change this.",
+  "workspace.retentionFoot": "At least 30 days. Only the primary owner can change this.",
   "workspace.retentionFloor":
     "The audit log must show at least 30 days. Choose a number from 30 to 3650.",
   "workspace.retentionCeiling":
@@ -483,7 +483,7 @@ export const workspaceJa: Record<keyof typeof workspaceKo, string> = {
   "workspace.retentionUnit": "日",
   "workspace.retentionHint":
     "監査ログの画面に、許可・拒否されたリクエストをこの期間だけ表示します。記録は削除しません。",
-  "workspace.retentionFoot": "最短 30 日です。変更できるのは管理者のみです。",
+  "workspace.retentionFoot": "最短 30 日です。変更できるのはプライマリーオーナーのみです。",
   "workspace.retentionFloor":
     "監査ログの画面には 30 日分以上を表示する必要があります。30〜3650 の数値を入力してください。",
   "workspace.retentionCeiling":
