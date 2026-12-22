@@ -3269,7 +3269,7 @@ export interface paths {
         };
         /**
          * Sessions that go on without the person who asked for them
-         * @description The agent's open sessions whose requester is no longer a live member of the workspace, newest first, at most 200; `total` counts them all. Only sessions the caller may read are listed, so a private session of a departed member is not. Owners, admins and the agent's admins (`usage.people_read` on the agent); anyone else is 403. API keys are refused. An id that is no agent of this workspace, or a deleted one, is 404.
+         * @description The agent's open sessions whose requester is no longer a live member of the workspace, newest first, at most 200; `total` counts them all. Only sessions the caller may read are listed, so a private session of a departed member is not. Owners, admins and the agent's admins (`agent.manage` on the agent); anyone else is 403. API keys are refused. An id that is no agent of this workspace, or a deleted one, is 404.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope.
          */
@@ -7277,7 +7277,7 @@ export interface paths {
          *
          *     - `scope=me`: the sessions the caller started. Sessions shared with the caller are not added.
          *     - `scope=installation`: every session of every owner. Only the workspace's admins read it: any other member gets 403.
-         *     - `scope=agent` with `agent_id`: the sessions started from any release of that agent, whoever started them. the workspace's admins and the agent's admins read it; anyone else gets 403, and an agent of another workspace, or none, is 404 for everyone. `agent_id` is required with it and refused with any other scope, and `group_by` is refused with it.
+         *     - `scope=agent` with `agent_id`: the sessions started from any release of that agent, whoever started them. The workspace's admins, the agent's admins and the current members of its managing team read it; anyone else gets 403, and an agent of another workspace, or none, is 404 for everyone. `agent_id` is required with it and refused with any other scope, and `group_by` is refused with it.
          *
          *     `cost_usd` is the sum of `cost.amount_usd` from `GET /v1/sessions/{id}/usage` over the same sessions: an estimate, not a bill, of the calls whose price is known. `unknown_price` counts the sessions' calls no price is known for (a model neither the price tables nor the LiteLLM snapshot names, or a call outside the entry of one a table names) and their tokens: those calls have no amount and are not in `cost_usd`. `cost_complete: false` means one of them has a turn still open or one that ended without reporting its cost, so the true total is unknown. `run_seconds` is wall-clock turn time, waiting for an answer included; an open turn counts up to `refreshed_at`. Sessions from before tokens were metered count 0 tokens.
          *
@@ -7426,7 +7426,7 @@ export interface paths {
          * What each of a page of agents cost in the last 30 days
          * @description For each agent named in `ids` (comma-separated, at most 100), what it cost since `since`, 00:00 UTC 30 days before today: its sessions created since then (`GET /v1/usage/breakdown` `by=agent`'s `cost_usd`) and its conversation calls made since then (that row's `conversation.cost_usd`), added up in millionths of a dollar (`cost_micros`, so 1.5 USD is 1500000). A call reserved, in flight or timed out adds 0 until it settles; a released call adds nothing. An agent with no session or call since then has `cost_micros` 0.
          *
-         *     Who reads which agent is as for `GET /v1/usage/summary` with `scope=agent`: the workspace's admins every agent, an agent's admins that agent. An agent the caller may not read, an agent of another workspace and an id of no agent are left out of `items` alike, with no error, so a list can ask for its whole page. `items` follow the order of `ids`, each agent once. More than 100 ids, or an id that is not a UUID, is 400.
+         *     Who reads which agent is as for `GET /v1/usage/summary` with `scope=agent`: the workspace's admins every agent, an agent's admins and the current members of its managing team that agent. An agent the caller may not read, an agent of another workspace and an id of no agent are left out of `items` alike, with no error, so a list can ask for its whole page. `items` follow the order of `ids`, each agent once. More than 100 ids, or an id that is not a UUID, is 400.
          *
          *     It changes nothing.
          *
@@ -7452,7 +7452,7 @@ export interface paths {
          * What each person's conversation calls cost in a period
          * @description Splits the person part of the conversation cost (`by_requester.person_usd` of `GET /v1/usage/breakdown`) per person: the conversation calls created in `[since, until)` whose chain a person started (budget root `user`, or `key` for a key a person made), one row per requester, largest cost first. `user_id` is the requester and `label` their display name; a key no person made is the row whose `user_id` and `label` are null. Calls count as the breakdown counts them: `cost_usd` is the settled calls' cost, a call reserved, in flight, timed out or resolved without a report adds 0 and makes `cost_complete` false, a report that came after its call was resolved is added as its adjustment, and a released call is not one. `totals` adds up the rows. `since` and `until` work as in `GET /v1/usage/summary`; the period spans at most 366 days.
          *
-         *     Without `agent_id` it reads the whole workspace: its admins only. With `agent_id` it reads that agent's calls: the workspace's admins and the agent's admins; an agent of another workspace, or none, is 404 for everyone. Anyone else gets 403; a member reads their own spend with `scope=me` on the other usage reads. Every place's calls count alike, a DM's and a private channel's too: what is returned is who asked and what it cost, never where or what anyone wrote.
+         *     Without `agent_id` it reads the whole workspace, with it that agent's calls; an agent of another workspace, or none, is 404 for everyone. The workspace's admins alone read either: anyone else, an agent's admins included, gets 403; a member reads their own spend with `scope=me` on the other usage reads. Every place's calls count alike, a DM's and a private channel's too: what is returned is who asked and what it cost, never where or what anyone wrote.
          *
          *     It changes nothing.
          *
@@ -9069,6 +9069,8 @@ export interface components {
                 roles: ("admin" | "member")[];
                 scope: ("sessions:read" | "sessions:write" | "sessions:approve" | "sessions:control" | "sessions:recover") | null;
                 agent_admin: boolean;
+                /** @description Whether everyone inside an agent, its admins and its managing team's members, may do it on that agent whatever their role. Absent from a server older than the field. */
+                agent_inside?: boolean;
                 primary_owner: boolean;
                 outside_share: boolean;
                 assignable: boolean;

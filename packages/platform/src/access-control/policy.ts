@@ -36,6 +36,7 @@ import type { SurfaceBindingLookup } from "../surface/ports/surface-binding-stor
 import {
   ACTION_SCOPES,
   AGENT_ADMIN_ACTIONS,
+  AGENT_INSIDE_ACTIONS,
   AGENT_READ_ACTIONS,
   CONVERSATION_ACTIONS,
   judgedAction,
@@ -632,10 +633,10 @@ export function createAuthorizationPolicy(
         : reading.keyCreator;
     if (starter === undefined) return false;
     if (WORKSPACE_MANAGERS.includes(starter.role)) return true;
-    return agents.isInside
-      ? agents.isInside(workspaceId, agentId, starter.userId)
-      : agents.isAdmin(workspaceId, agentId, starter.userId);
+    return personInside(workspaceId, agentId, starter.userId);
   }
+  const personInside: AgentAuthority["isAdmin"] = (...who) =>
+    agents.isInside ? agents.isInside(...who) : agents.isAdmin(...who);
 
   // For a reach question where use of the agent is already judged, or is not
   // judged at all: whoever is not inside it asks as one of its users.
@@ -1100,9 +1101,7 @@ export function createAuthorizationPolicy(
         if (agentId === null) return ["not_found", scopes];
         const inside =
           WORKSPACE_MANAGERS.includes(principal.role) ||
-          (await (agents.isInside
-            ? agents.isInside(resource.owner_scope, agentId, principal.id)
-            : agents.isAdmin(resource.owner_scope, agentId, principal.id)));
+          (await personInside(resource.owner_scope, agentId, principal.id));
         const reach = decideReach({
           relation: userRelation(inside),
           place: "web",
@@ -1114,12 +1113,16 @@ export function createAuthorizationPolicy(
     } else if (roles !== undefined) {
       if (principal.kind !== "user") return ["role", scopes];
       if (effect !== "allow" && !roles.includes(principal.role)) {
-        const agentId = AGENT_ADMIN_ACTIONS.has(action)
-          ? await agentOfResource(resource)
-          : null;
+        const holds = AGENT_ADMIN_ACTIONS.has(action)
+          ? agents.isAdmin
+          : AGENT_INSIDE_ACTIONS.has(action)
+            ? personInside
+            : null;
+        const agentId = holds && (await agentOfResource(resource));
         if (
+          !holds ||
           agentId === null ||
-          !(await agents.isAdmin(principal.workspace_id, agentId, principal.id))
+          !(await holds(principal.workspace_id, agentId, principal.id))
         ) {
           return ["role", scopes];
         }

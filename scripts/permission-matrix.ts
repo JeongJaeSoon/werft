@@ -14,7 +14,7 @@ for (const row of permissionMatrix) {
     row.action,
     row.roles.join(", ") || "—",
     row.scope ?? "—",
-    mark(row.agent_admin),
+    row.agent_inside ? "예(담당 팀 포함)" : mark(row.agent_admin),
     mark(row.primary_owner),
     mark(row.outside_share),
     mark(row.assignable),

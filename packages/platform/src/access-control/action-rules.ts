@@ -31,6 +31,11 @@ type ActionRule = {
   outOfShare?: true;
   /** What an agent's admin may also do on that agent, whatever their role. */
   agentAdmin?: true;
+  /**
+   * What everyone inside the agent may do on it: its admins and its managing
+   * team's members as they are now.
+   */
+  agentInside?: true;
   /** Of those `roles` names, only the workspace's primary owner. */
   primaryOwner?: true;
   /** Recorded when allowed, besides every action with roles or a conversation's. */
@@ -104,8 +109,8 @@ const ACTION_RULES: Record<AuthorizationAction, ActionRule> = {
   "conversation.post": { judged: "conversation" },
   "task.spawn": { judged: "conversation" },
   "usage.installation_read": { roles: MANAGERS },
-  "usage.agent_read": { roles: MANAGERS, agentAdmin: true },
-  "usage.people_read": { roles: MANAGERS, agentAdmin: true },
+  "usage.agent_read": { roles: MANAGERS, agentInside: true },
+  "usage.people_read": { roles: MANAGERS },
   "judgment.read": { roles: MANAGERS, agentAdmin: true },
   "conversation_turn.read": { roles: MANAGERS, agentAdmin: true },
   "egress_denial.read": { roles: MANAGERS, agentAdmin: true },
@@ -158,6 +163,9 @@ export const OUT_OF_SHARE_ACTIONS = actionsWhere(
 );
 export const AGENT_ADMIN_ACTIONS = actionsWhere(
   (rule) => rule.agentAdmin === true,
+);
+export const AGENT_INSIDE_ACTIONS = actionsWhere(
+  (rule) => rule.agentInside === true,
 );
 export const PRIMARY_OWNER_ACTIONS = actionsWhere(
   (rule) => rule.primaryOwner === true,

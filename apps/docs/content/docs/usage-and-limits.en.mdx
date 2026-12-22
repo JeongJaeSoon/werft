@@ -86,6 +86,8 @@ Below it, **Waiting by agent · now** counts, by agent, the sessions waiting for
 
 On **Usage & limits > Usage**, pick a date range (last 7, 30 or 90 days); admins can switch **Scope** between **My usage** and **Whole installation**. The filter row ends with the time the figures were read, in UTC (for example `As of Dec 16, 14:16 · UTC`). Members who are not admins see only the usage of the sessions they started; `scope=installation` and the per-person usage (`GET /v1/usage/people`) answer `403` for them.
 
+One agent's usage (the 30-day cost on **Manage agents**, `scope=agent`) is for admins, that agent's admins and the members of its managing team as it is now. Moving the agent to another team ends the old team's view at once and starts the new team's. How much each person used is for admins alone; an agent's admins do not see it either.
+
 The **Totals for the period** card sums up the whole period in six tiles.
 
 | Tile | Meaning |

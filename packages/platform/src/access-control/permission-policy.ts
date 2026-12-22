@@ -15,6 +15,7 @@ import {
 import { parseDocument, stringify } from "yaml";
 import {
   AGENT_ADMIN_ACTIONS,
+  AGENT_INSIDE_ACTIONS,
   judgedAction,
   MANAGEMENT_ROLES,
   OUT_OF_SHARE_ACTIONS,
@@ -57,6 +58,7 @@ export const permissionMatrix = AUTHORIZATION_ACTION_VALUES.map((action) => {
         : [...(roles ?? [])],
     scope: scope ?? null,
     agent_admin: AGENT_ADMIN_ACTIONS.has(action),
+    agent_inside: AGENT_INSIDE_ACTIONS.has(action),
     primary_owner: PRIMARY_OWNER_ACTIONS.has(action),
     outside_share: OUT_OF_SHARE_ACTIONS.has(action),
     assignable: ASSIGNABLE_ACTIONS.has(action),

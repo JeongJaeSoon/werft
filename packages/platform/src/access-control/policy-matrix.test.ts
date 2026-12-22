@@ -232,8 +232,8 @@ const MATRIX: Record<
   "conversation.post": [on("conversation"), PEOPLE_ONLY],
   "task.spawn": [on("conversation"), INSIDE],
   "usage.installation_read": [onWorkspace, MANAGERS],
-  "usage.agent_read": [onAgent, AGENT_ADMINS],
-  "usage.people_read": [onAgent, AGENT_ADMINS],
+  "usage.agent_read": [onAgent, INSIDE],
+  "usage.people_read": [onAgent, MANAGERS],
   "judgment.read": [onAgent, AGENT_ADMINS],
   "conversation_turn.read": [onAgent, AGENT_ADMINS],
   "egress_denial.read": [onAgent, AGENT_ADMINS],
@@ -307,12 +307,15 @@ describe("the permission matrix", () => {
           admin: holds("admin"),
           primary: holds("primary"),
           agent_admin: holds("agent_admin"),
+          team: holds("team"),
           outside: holds("outside"),
         }).toEqual({
           action: row.action,
           admin: row.roles.includes("admin") && !row.primary_owner,
           primary: row.roles.includes("admin"),
-          agent_admin: row.agent_admin || row.roles.includes("member"),
+          agent_admin:
+            row.agent_admin || row.agent_inside || row.roles.includes("member"),
+          team: row.agent_inside || row.roles.includes("member"),
           outside: row.roles.includes("member"),
         });
       }

@@ -201,16 +201,10 @@ const TABLE: [
     onWorkspace,
     "oxxxx",
   ],
-  // Each person's conversation cost: the whole workspace for its managers,
-  // one agent's share for that agent's admins, never another agent's.
+  // Each person's conversation cost: the workspace's managers alone, one
+  // agent's share included.
   ["사람별 사용량 읽기(전체)", "usage.people_read", onWorkspace, "oxxxx"],
-  ["그 에이전트의 사람별 사용량 읽기", "usage.people_read", onAgentA, "oxoxx"],
-  [
-    "다른 에이전트의 사람별 사용량 (에이전트 admin)",
-    "usage.people_read",
-    { kind: "agent", id: AGENT_B },
-    "oxxxx",
-  ],
+  ["그 에이전트의 사람별 사용량 읽기", "usage.people_read", onAgentA, "oxxxx"],
   [
     "설치 설정 내보내기·가져오기",
     "installation.settings.manage",

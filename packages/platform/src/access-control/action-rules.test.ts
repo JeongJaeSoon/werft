@@ -113,8 +113,6 @@ describe("the tables read off the action rules", () => {
       "judgment.read",
       "launch_record.read",
       "routine.manage",
-      "usage.agent_read",
-      "usage.people_read",
       "variable.agent.manage",
     ]);
   });
