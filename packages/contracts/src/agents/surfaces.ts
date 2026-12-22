@@ -285,6 +285,27 @@ export const surfaceBindingSchema = z
       .strict()
       .nullable()
       .optional(),
+    /**
+     * When, by whom and where the channel's `listen` last changed (`slack`
+     * for a button on a proposal, `web` for a save); null until it did. By
+     * name only, null when no person is recorded. Absent from a server older
+     * than the field.
+     */
+    listen_changed: z
+      .object({
+        at: timestampSchema,
+        by_name: z.string().nullable(),
+        via: z.enum(["slack", "web"]),
+      })
+      .strict()
+      .nullable()
+      .optional(),
+    /**
+     * Whether Slack last said another organization shares the channel, where
+     * `listen` cannot go back to `free`. Absent from a server older than the
+     * field.
+     */
+    external_shared: z.boolean().optional(),
     revision: revisionSchema,
     created_at: timestampSchema,
     revoked_at: timestampSchema.nullable(),

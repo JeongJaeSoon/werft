@@ -26,7 +26,7 @@ const [request] = pending;
 if (request.kind === "permission") console.log(request.tool, request.input);
 ```
 
-In the SDK, `waitForTurn` (`onRequest`) and `answerPending(werft, sessionId, handlers)` invoke `permission` and `question` handlers (returning `undefined` leaves the request open). `onAnswer` receives `outcome` as `accepted`, `left_open`, `too_late` (`REQUEST_EXPIRED` or `REQUEST_STALE`), or `conflict`; `waitForTurn` throws `TurnBlockedError` if the session becomes `paused`, `stopped`, `recovery_required`, or `closed`. Handlers authenticate with the client's key, so only the dev server operator key can answer via SDK ([TypeScript SDK](/sdk)).
+The SDK has no method that answers. `waitForTurn` waits until the turn ends, and a person answers pending requests in the web console or Slack. `waitForTurn` throws `TurnBlockedError` if the session becomes `paused`, `stopped`, `recovery_required`, or `closed` ([TypeScript SDK](/sdk)).
 
 </Tab>
 <Tab>

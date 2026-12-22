@@ -11,6 +11,8 @@ const { UsageCard } = await import("./usage-card.tsx");
 const { cacheHitRate, UsageTotalsCard } = await import("./usage-totals.tsx");
 const { tokenFigure, UsageTrendCard } = await import("./usage-trend.tsx");
 const { UsageMeter } = await import("./usage-meter.tsx");
+const { UsageInitiatorSplit } = await import("./usage-initiator-split.tsx");
+const { toolCallBuckets } = await import("./usage-tool-calls.tsx");
 
 function withPlatform(node: ReactNode, locale: "ko" | "en" | "ja" = "ko") {
   return render(
@@ -511,6 +513,75 @@ describe("세션 수·실행 시간·토큰 카드", () => {
   });
 });
 
+describe("도구 호출 묶음", () => {
+  /** `days` UTC dates from `first`: calls 1..10 again and again, a failure each fifth day. */
+  const perDay = (first: string, days: number) =>
+    Array.from({ length: days }, (_, i) => ({
+      date: new Date(Date.parse(first) + i * 86_400_000)
+        .toISOString()
+        .slice(0, 10),
+      calls: (i % 10) + 1,
+      failed: i % 5 === 0 ? 1 : 0,
+    }));
+  const spans = (days: ReturnType<typeof perDay>) =>
+    toolCallBuckets(days).buckets.map((b) => [b.first, b.last, b.days]);
+
+  test("90일은 bucket=auto의 주 13개다: 마지막 날부터 7일씩, 첫 묶음은 남은 6일이고 합은 날의 합이다", () => {
+    // The period of the server's own 90-day test, 2026-09-18 to 2026-12-16:
+    // it answers weeks starting 09-18 (6 days), 09-24, … 12-10 (7 days).
+    const days = perDay("2026-09-18", 90);
+    const { week, buckets } = toolCallBuckets(days);
+    expect(week).toBe(true);
+    expect(buckets).toHaveLength(13);
+    expect(buckets.slice(0, 2)).toEqual([
+      {
+        first: "2026-09-18",
+        last: "2026-09-23",
+        days: 6,
+        calls: 21,
+        failed: 2,
+      },
+      {
+        first: "2026-09-24",
+        last: "2026-09-30",
+        days: 7,
+        calls: 40,
+        failed: 1,
+      },
+    ]);
+    expect(buckets.at(-1)).toEqual({
+      first: "2026-12-10",
+      last: "2026-12-16",
+      days: 7,
+      calls: 49,
+      failed: 1,
+    });
+    expect(buckets.slice(1).every((b) => b.days === 7)).toBe(true);
+    expect(buckets.reduce((sum, b) => sum + b.calls, 0)).toBe(495);
+    expect(buckets.reduce((sum, b) => sum + b.failed, 0)).toBe(18);
+  });
+
+  test("31일까지는 날마다, 32일부터 주다(bucket=auto의 31일 경계)", () => {
+    expect(toolCallBuckets(perDay("2026-10-25", 30)).week).toBe(false);
+    expect(spans(perDay("2026-10-25", 30))).toHaveLength(30);
+    expect(spans(perDay("2026-10-25", 30)).at(-1)).toEqual([
+      "2026-11-23",
+      "2026-11-23",
+      1,
+    ]);
+    expect(spans(perDay("2026-10-25", 31))).toHaveLength(31);
+    expect(toolCallBuckets(perDay("2026-10-25", 32)).week).toBe(true);
+    expect(spans(perDay("2026-10-25", 32))).toEqual([
+      ["2026-10-25", "2026-10-28", 4],
+      ["2026-10-29", "2026-11-04", 7],
+      ["2026-11-05", "2026-11-11", 7],
+      ["2026-11-12", "2026-11-18", 7],
+      ["2026-11-19", "2026-11-25", 7],
+    ]);
+    expect(toolCallBuckets([]).buckets).toEqual([]);
+  });
+});
+
 describe("사용량 막대", () => {
   test("한 가지 막대다: 6px 두께, 둥근 끝, 회색 바탕을 토큰으로 두고, 읽는 동안도 같은 높이다", () => {
     const { getByRole, container, rerender } = withPlatform(
@@ -548,6 +619,193 @@ describe("사용량 막대", () => {
     expect(
       (container.querySelector(".werft-skeleton") as HTMLElement).style.height,
     ).toBe("var(--werft-space-1-5)");
+  });
+});
+
+// The breakdown totals of the same period as BUCKETS: $16.00 of sessions
+// and $2.00 of conversation calls.
+const SPLIT_TOTALS = {
+  session_count: 8,
+  input_tokens: 200,
+  output_tokens: 0,
+  cache_read_input_tokens: 600,
+  cache_creation_input_tokens: 200,
+  token_count: 1000,
+  cost_usd: "16.000000",
+  session_by_requester: { person_usd: "12.000000", agent_usd: "4.000000" },
+  conversation: {
+    call_count: 9,
+    cost_usd: "2.000000",
+    cost_complete: true,
+    by_class: {
+      judgment_usd: "0.600000",
+      turn_usd: "1.200000",
+      summary_usd: "0.200000",
+      other_usd: "0",
+    },
+    by_requester: { person_usd: "1.500000", agent_usd: "0.500000" },
+  },
+};
+
+const tableRows = (table: HTMLElement) =>
+  [...table.querySelectorAll("[role=row]")].map((row) =>
+    [...row.querySelectorAll("[role=cell]")].map((cell) => cell.textContent),
+  );
+
+const usd = (text: string | null | undefined) =>
+  Number(text?.match(/\$([\d,.]+)/)?.[1]?.replaceAll(",", ""));
+
+describe("누가 시작했나 카드", () => {
+  test("사람이 시작 + 에이전트 스스로 = 기간 합계의 비용(세션 + 대화)", () => {
+    const view = withPlatform(
+      <>
+        <UsageTotalsCard buckets={BUCKETS} mix={MIX} />
+        <UsageInitiatorSplit totals={SPLIT_TOTALS} />
+      </>,
+    );
+    const kpi = within(view.getByRole("region", { name: "기간 합계" }))
+      .getByText("비용")
+      .closest('[data-slot="stat-card"]')?.textContent;
+    expect(kpi).toBe("비용$18.00추정");
+    const parts = tableRows(
+      view.getByRole("table", { name: "누가 시작했나" }),
+    ).map((cells) => [cells[0], cells[2], cells[3]]);
+    expect(parts).toEqual([
+      ["사람이 시작", "$13.50", "75%"],
+      ["에이전트 스스로 (루틴, 타이머)", "$4.50", "25%"],
+    ]);
+    expect(usd(parts[0]?.[1]) + usd(parts[1]?.[1])).toBe(usd(kpi));
+    expect(view.getByText("두 줄을 더하면 이 기간의 비용입니다")).toBeTruthy();
+    view.unmount();
+  });
+
+  test("사람별 줄은 '사람이 시작' 아래 들여 쓰고, 대화 비용만이라고 한 줄로 밝힌다", () => {
+    const person = (label: string | null, usd: string) => ({
+      user_id: label ? crypto.randomUUID() : null,
+      label,
+      call_count: 1,
+      cost_usd: usd,
+      cost_complete: true,
+    });
+    const view = withPlatform(
+      <UsageInitiatorSplit
+        totals={SPLIT_TOTALS}
+        people={[person("Alice", "1.350000"), person(null, "0.150000")]}
+        sessionsLink={(children) => <a href="/sessions">{children}</a>}
+      />,
+    );
+    const rows = tableRows(view.getByRole("table", { name: "누가 시작했나" }));
+    expect(rows.map((cells) => [cells[0], cells[2], cells[3]])).toEqual([
+      ["사람이 시작", "$13.50", "75%"],
+      ["그 가운데 대화 호출, 사람별", undefined, undefined],
+      ["Alice", "$1.35", "8%"],
+      ["사람 없는 key", "$0.15", "1%"],
+      ["에이전트 스스로 (루틴, 타이머)", "$4.50", "25%"],
+    ]);
+    const alice = view.getByText("Alice").closest('[role="cell"]');
+    expect(alice?.className).toContain("ps-4");
+    // One line a row: a label too long for its cell ends in "…".
+    expect(
+      view.getByText("에이전트 스스로 (루틴, 타이머)").className,
+    ).toContain("truncate");
+    // No task-session part, so nothing links to the session list.
+    expect(view.queryByRole("link")).toBeNull();
+    view.unmount();
+  });
+
+  test("대화 호출 비용의 종류는 턴·판단·요약 셋이고 몫은 대화 비용 대비, 기타는 0이 아닐 때만", () => {
+    const view = withPlatform(<UsageInitiatorSplit totals={SPLIT_TOTALS} />);
+    expect(
+      tableRows(view.getByRole("table", { name: "대화 호출 비용의 종류" })).map(
+        (cells) => [cells[0], cells[2], cells[3]],
+      ),
+    ).toEqual([
+      ["대화 턴", "$1.20", "60%"],
+      ["끼어들지 판단", "$0.60", "30%"],
+      ["채널 요약", "$0.20", "10%"],
+    ]);
+    view.unmount();
+    const legacy = withPlatform(
+      <UsageInitiatorSplit
+        totals={{
+          ...SPLIT_TOTALS,
+          conversation: {
+            ...SPLIT_TOTALS.conversation,
+            by_class: {
+              judgment_usd: "0.600000",
+              turn_usd: "1.000000",
+              summary_usd: "0.200000",
+              other_usd: "0.200000",
+            },
+          },
+        }}
+      />,
+    );
+    expect(
+      tableRows(
+        legacy.getByRole("table", { name: "대화 호출 비용의 종류" }),
+      ).map((cells) => cells[0]),
+    ).toEqual(["대화 턴", "끼어들지 판단", "채널 요약", "기타"]);
+    legacy.unmount();
+  });
+
+  test("단가 미상 호출은 어느 쪽인지 몰라 두 줄 아래 한 줄로 적는다", () => {
+    const view = withPlatform(
+      <UsageInitiatorSplit
+        totals={{
+          ...SPLIT_TOTALS,
+          unknown_price: { call_count: 2, token_count: 45 },
+        }}
+      />,
+    );
+    expect(view.getByText("+ 단가 미상 2건")).toBeTruthy();
+    view.unmount();
+    // Nothing of known price: the two parts say no amount, not a free $0.00.
+    const unpriced = withPlatform(
+      <UsageInitiatorSplit
+        totals={{
+          ...SPLIT_TOTALS,
+          cost_usd: "0",
+          session_by_requester: { person_usd: "0", agent_usd: "0" },
+          conversation: {
+            ...SPLIT_TOTALS.conversation,
+            cost_usd: "0",
+            by_class: {
+              judgment_usd: "0",
+              turn_usd: "0",
+              summary_usd: "0",
+              other_usd: "0",
+            },
+            by_requester: { person_usd: "0", agent_usd: "0" },
+          },
+          unknown_price: { call_count: 2, token_count: 45 },
+        }}
+      />,
+    );
+    expect(
+      tableRows(unpriced.getByRole("table", { name: "누가 시작했나" })).map(
+        (cells) => cells[2],
+      ),
+    ).toEqual(["금액 미상", "금액 미상"]);
+    expect(unpriced.getByText("단가 미상 2건")).toBeTruthy();
+    unpriced.unmount();
+  });
+
+  test("읽는 동안에도 두 줄 꼴과 대화 종류 자리를 두어, 읽고 나서 줄 수가 바뀌지 않는다", () => {
+    const view = withPlatform(<UsageInitiatorSplit totals={undefined} />);
+    expect(
+      tableRows(view.getByRole("table", { name: "누가 시작했나" })).map(
+        (cells) => cells[0],
+      ),
+    ).toEqual(["사람이 시작", "에이전트 스스로 (루틴, 타이머)"]);
+    expect(view.getByText("두 줄을 더하면 이 기간의 비용입니다")).toBeTruthy();
+    expect(
+      tableRows(view.getByRole("table", { name: "대화 호출 비용의 종류" })).map(
+        (cells) => cells[0],
+      ),
+    ).toEqual(["대화 턴", "끼어들지 판단", "채널 요약"]);
+    expect(view.queryByText("작업 세션")).toBeNull();
+    view.unmount();
   });
 });
 

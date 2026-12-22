@@ -21,6 +21,7 @@ import {
   conversationReplyDedupeKey,
   createPostgresConversationReplies,
 } from "./conversation-replies.ts";
+import { createPostgresConversationRoutineProposals } from "./routine-proposals.ts";
 import { mirrorPosted } from "./slack-input-holds.ts";
 import { createPostgresSlackOutboxStore } from "./slack-outbox.ts";
 
@@ -64,6 +65,15 @@ beforeAll(async () => {
   await client.query(
     "INSERT INTO conversations (id, workspace_id, agent_id, kind, team_id, channel_id) VALUES ($1, $2, $3, 'channel', $4, $5)",
     [CONVERSATION, WORKSPACE, AGENT, TEAM, ROOM],
+  );
+  // The channel hears every message: an agent's own proposal is posted.
+  await client.query(
+    `INSERT INTO surface_bindings (id, workspace_id, agent_id, surface,
+       installation_id, external_surface_id, surface_kind, mode, listen,
+       ceiling_actions, ceiling_disclosure, status)
+     VALUES ($1, $2, $3, 'slack', $4, $5, 'public_channel', 'on', 'free',
+       '{}', 'full', 'ready')`,
+    [crypto.randomUUID(), WORKSPACE, AGENT, INSTALL, ROOM],
   );
 }, 60_000);
 
@@ -123,6 +133,10 @@ async function turnOf(input: {
 }
 
 const outbox = () => createPostgresSlackOutboxStore(db);
+const routineProposals = () =>
+  createPostgresConversationRoutineProposals(db, {
+    openForMs: async () => TASK_PROPOSAL_OPEN_FOR_MS,
+  });
 const replies = () =>
   createPostgresConversationReplies(
     db,
@@ -130,6 +144,7 @@ const replies = () =>
     createPostgresConversationProposals(db, {
       openForMs: async () => TASK_PROPOSAL_OPEN_FOR_MS,
     }),
+    routineProposals(),
   );
 
 const rowsOfTurn = async (turnId: string) =>
@@ -147,6 +162,23 @@ const rowsOfTurn = async (turnId: string) =>
   ).rows;
 
 describe("a conversation turn's reply decision", () => {
+  test("in a thread `!mute` muted, its answer stays off Slack: no row; unmuted, it goes", async () => {
+    const threadTs = nextTs();
+    const turnId = await turnOf({ threadTs });
+    await client.query(
+      "UPDATE conversation_topics SET muted_at = now() WHERE slack_thread_ts = $1",
+      [threadTs],
+    );
+    expect(await replies().post(turnId)).toBe("none");
+    expect(await rowsOfTurn(turnId)).toEqual([]);
+    await client.query(
+      "UPDATE conversation_topics SET muted_at = NULL WHERE slack_thread_ts = $1",
+      [threadTs],
+    );
+    expect(await replies().post(turnId)).toBe("enqueued");
+    expect(await rowsOfTurn(turnId)).toHaveLength(1);
+  });
+
   test("enqueues its answer once, in the topic's thread, as no session's row", async () => {
     const threadTs = nextTs();
     const turnId = await turnOf({ threadTs, answer: "The **plan** is set." });
@@ -309,6 +341,43 @@ describe("a conversation turn's reply decision", () => {
         channel_id: ROOM,
         thread_ts: threadTs,
         body: { text: "I can look into the build.", proposal_id: proposal?.id },
+      },
+    ]);
+  });
+
+  test("a person's routine draft is said by its effect, as its card, whatever the agent's rollout", async () => {
+    const threadTs = nextTs();
+    const turnId = await turnOf({ threadTs, source: threadTs });
+    await client.query(
+      `UPDATE conversation_turns SET decision = 'propose_routine',
+         answer_text = 'Here is the routine.', routine_draft = $2::jsonb
+       WHERE id = $1`,
+      [
+        turnId,
+        JSON.stringify({
+          name: "Nightly report",
+          instructions: "Sum up the day's failed builds.",
+          schedule: { kind: "daily", time: "09:00" },
+          timeZone: "Asia/Seoul",
+          runTokenMax: null,
+        }),
+      ],
+    );
+    await client.query(
+      "INSERT INTO conversation_engagements (workspace_id, agent_id, team_id, channel_id, ts, kind, conversation_turn_id) VALUES ($1, $2, $3, $4, $5, 'mention', $6)",
+      [WORKSPACE, AGENT, TEAM, ROOM, threadTs, turnId],
+    );
+    expect(await replies().post(turnId)).toBe("enqueued");
+    expect(await replies().post(turnId)).toBe("none");
+    expect(await rowsOfTurn(turnId)).toMatchObject([
+      {
+        kind: "routine_proposal",
+        channel_id: ROOM,
+        thread_ts: threadTs,
+        body: {
+          text: "Here is the routine.",
+          routine_proposal: { name: "Nightly report", thread_ts: null },
+        },
       },
     ]);
   });

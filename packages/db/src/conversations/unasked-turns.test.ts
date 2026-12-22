@@ -362,6 +362,24 @@ describe("the unasked turn of a judgment that spoke (v1-b/U1)", () => {
     });
   }
 
+  test("an agent turned to not speak first since the batch closed: no turn", async () => {
+    const at = await place();
+    const judgmentId = await spoke(at);
+    const speaksFirst = (enabled: boolean) =>
+      client.query(
+        `UPDATE agents SET proactive_enabled = $1
+         WHERE id = (SELECT agent_id FROM surface_bindings WHERE id = $2)`,
+        [enabled, at.bindingId],
+      );
+    await speaksFirst(false);
+    try {
+      expect((await issue(at, judgmentId).issued).outcome).toBe("no_binding");
+      expect((await turnsOf()).rows).toEqual([]);
+    } finally {
+      await speaksFirst(true);
+    }
+  });
+
   test("an emergency stop of the agent's whole workspace: no turn, as in a stopped channel", async () => {
     const at = await place();
     const judgmentId = await spoke(at);

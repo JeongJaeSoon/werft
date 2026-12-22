@@ -209,7 +209,9 @@ export class GitWorkspace implements WorkspacePreparer {
      * The egress proxy's credential routes. A claim that gives the
      * repository a token is fetched through them and nowhere else.
      */
-    private readonly egressTransport: string | null = null,
+    private readonly repositoryTransport:
+      | ((token: string) => string)
+      | null = null,
     private readonly attachLimits: AttachLimits = DEFAULT_ATTACH_LIMITS,
     /** The claim's `egress_report` token, which a claim keeps once bound. */
     private readonly egressReportToken = (): string | undefined => undefined,
@@ -230,11 +232,11 @@ export class GitWorkspace implements WorkspacePreparer {
   }): Promise<WorkspacePlan["action"]> {
     if (input.descriptor.repository === null) return this.prepareLocal(input);
     const { access, url } = input.descriptor.repository;
-    const remote = routed(splitSecret(url), access, this.egressTransport);
+    const remote = routed(splitSecret(url), access, this.repositoryTransport);
     const redact = redactor(
       url,
       remote.secret,
-      remote.route === undefined ? [] : [remote.route.token],
+      access === undefined ? [] : [access.token],
     );
     // Filled in once the checkout's filter drivers are known.
     const neutralized: Array<[string, string]> = [];
@@ -304,7 +306,7 @@ export class GitWorkspace implements WorkspacePreparer {
           await this.fetchThroughMirror(
             git,
             join(scratch, "origin.git"),
-            remote.route?.url ?? remote.url,
+            remote.route ?? remote.url,
             plan.branch,
             input.signal,
           );
@@ -351,7 +353,12 @@ export class GitWorkspace implements WorkspacePreparer {
     outer: AbortSignal,
   ): Promise<string> {
     const { id, access, url, branch } = repository;
-    const remote = routed(splitSecret(url), access, this.egressTransport, id);
+    const remote = routed(
+      splitSecret(url),
+      access,
+      this.repositoryTransport,
+      id,
+    );
     const limited = new AbortController();
     let exceeded: AttachLimitError | undefined;
     const stop = (error: AttachLimitError) => {
@@ -368,7 +375,7 @@ export class GitWorkspace implements WorkspacePreparer {
         redact: redactor(
           url,
           remote.secret,
-          remote.route === undefined ? [] : [remote.route.token],
+          access === undefined ? [] : [access.token],
         ),
         signal,
       });
@@ -395,7 +402,7 @@ export class GitWorkspace implements WorkspacePreparer {
           measuring = false;
         });
     }, ATTACH_SIZE_CHECK_MS);
-    const source = remote.route?.url ?? remote.url;
+    const source = remote.route ?? remote.url;
     try {
       // The session's pin is fetched by name alone, never through the branch:
       // the branch may have moved past it, been rewritten or deleted since.
@@ -713,7 +720,7 @@ export class GitWorkspace implements WorkspacePreparer {
           "--branch",
           branch,
           "--",
-          remote.route?.url ?? remote.url,
+          remote.route ?? remote.url,
           staging,
         ],
         // `/`, read-only: the mount above the root is the engine's to write
@@ -1006,25 +1013,23 @@ function gitTree(git: Git, cwd: string, rev: string): CommittedTree {
 export function routed(
   remote: Remote,
   access: WorkspaceRepository["access"],
-  transport: string | null,
+  transport: ((token: string) => string) | null,
   /** Another repository than the session's own: its own route. */
   repositoryId?: string,
 ): Remote {
   if (access === undefined) return remote;
   if (transport === null) {
     throw new Error(
-      "The claim routes the repository through the egress proxy, but WORKER_EGRESS_CREDENTIAL_URL is not set",
+      "The claim routes the repository but the worker has no repository relay",
     );
   }
+  const route = `${transport(access.token)}/repository`;
   return {
     ...remote,
-    route: {
-      token: access.token,
-      url:
-        repositoryId === undefined
-          ? `${transport}/repository`
-          : `${transport}/repository/${encodeURIComponent(repositoryId)}`,
-    },
+    route:
+      repositoryId === undefined
+        ? route
+        : `${route}/${encodeURIComponent(repositoryId)}`,
   };
 }
 
@@ -1126,14 +1131,8 @@ function gitEnvironment(
   ];
   const route = network?.route;
   if (route !== undefined) {
-    // No helper at all: the route takes only the token, in a header git
-    // sends to that URL alone, and a redirect elsewhere is not followed.
-    config.push(
-      ["credential.helper", ""],
-      [`http.${route.url}.extraHeader`, `Authorization: Bearer ${route.token}`],
-      ["http.followRedirects", "false"],
-    );
-    const transport = new URL(route.url);
+    config.push(["credential.helper", ""], ["http.followRedirects", "false"]);
+    const transport = new URL(route);
     env.GIT_ALLOW_PROTOCOL = transport.protocol.replace(/:$/, "");
     bypassProxyFor(env, transport.hostname);
   }

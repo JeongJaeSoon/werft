@@ -68,7 +68,7 @@ worker는 gateway 응답을 받기 전까지 전송 큐에서 이벤트를 지�
 
 #### 접근 권한과 보존 기간
 
-세션 이벤트는 `sessions:read` 스코프를 가진 주체가 같은 범위(사용자는 워크스페이스, API key는 key 소유자)의 세션을 볼 수 있을 때만 읽는다. 공유 범위가 `workspace`면 구성원 모두, `people`·`team`이면 생성자와 지정 대상만 읽으며 볼 수 없는 세션은 `404`를 반환한다. 에이전트 key는 해당 에이전트 세션에 한정된다. 공유 범위는 [공유 범위](/sessions/start#공유-범위), 감사 열람과 관리 종료는 [운영자 키와 감사](/run-server/self-hosting/users-and-keys#6-감사-기록과-보존-기간) 및 [공유 범위 밖의 세션](/run-server/self-hosting/users-and-keys#7-공유-범위-밖의-세션)을 본다.
+세션 이벤트는 `sessions:read` 스코프를 가진 주체가 같은 범위(사용자는 워크스페이스, API key는 key 소유자)의 세션을 볼 수 있을 때만 읽는다. 공유 범위가 `workspace`면 구성원 모두, `people`·`team`이면 생성자와 지정 대상만 읽으며 볼 수 없는 세션은 `404`를 반환한다. 에이전트 key는 해당 에이전트 세션에 한정된다. 공유 범위는 [공유 범위](/sessions/start#공유-범위), 감사 열람과 관리 종료는 [감사 기록과 보존 기간](/run-server/self-hosting/users-and-keys#6-감사-기록과-보존-기간) 및 [공유 범위 밖의 세션](/run-server/self-hosting/users-and-keys#7-공유-범위-밖의-세션)을 본다.
 
 오래 쉰 세션의 `events` 행은 object store로 옮겨져 같은 API로 읽힌다([API 가이드](/reference/api-guide)의 `410 CURSOR_EXPIRED`). 보존 기간은 설치 설정 `session_cleanup_after_days`(기본 `0`, 꺼짐)가 정하며, 켜면 미사용 기간 만료 `7`일 전 알림 후 가리고 `7`일 뒤 이벤트·스냅샷·보관 object를 삭제한다(세션 id·비용·감사 기록은 유지). 전체 데이터별 보존 규칙은 [데이터별 보존](/run-server/self-hosting/reference/storage#데이터별-보존)을 본다.
 

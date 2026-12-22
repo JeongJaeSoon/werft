@@ -273,8 +273,32 @@ describe("Claude checkpoint codec", () => {
     ).toEqual(original);
   });
 
+  test("reads an output's line count, and an output from before it without one", () => {
+    const ref = {
+      bytes: 12,
+      key: `sessions/s1/checkpoints/p/outputs/${"e".repeat(64)}`,
+      sha256: "e".repeat(64),
+    };
+    const original = manifest({
+      outputs: [
+        { ...ref, lines: 3, path: "out/report.md" },
+        { ...ref, path: "out/older.md" },
+      ],
+    });
+
+    const decoded = decodeCheckpointManifest(
+      encodeCheckpointManifest(original).bytes,
+    );
+
+    expect(decoded).toEqual(original);
+    expect(decoded.outputs?.[0]).toMatchObject({ lines: 3 });
+    expect(decoded.outputs?.[1] && "lines" in decoded.outputs[1]).toBe(false);
+  });
+
   test.each([
     ["a field this build does not know", { path: "out/a", future: 1 }],
+    ["a negative line count", { lines: -1 }],
+    ["a line count that is not whole", { lines: 1.5 }],
     ["a path outside out/", { path: "notes/a" }],
     ["a climbing path", { path: "out/../secret" }],
     ["a path into .git", { path: "out/.git/config" }],

@@ -90,6 +90,15 @@ function harness(
     listPullRequestFileStatuses: async () => {
       throw new Error("not used");
     },
+    listPullRequestFiles: async () => {
+      throw new Error("not used");
+    },
+    listWorkflowRunJobs: async () => {
+      throw new Error("not used");
+    },
+    readJobLog: async () => {
+      throw new Error("not used");
+    },
     getPullRequest: async (number) => {
       calls.push(`pull ${number}`);
       if (options.failRead) throw options.failRead;

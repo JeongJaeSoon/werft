@@ -76,6 +76,7 @@ import {
   RESUME_LAUNCH_LIMIT,
   resumeLaunchesSpent,
 } from "./resume-control.ts";
+import { wakeScheduler } from "./scheduler-wake.ts";
 import { recordStatus } from "./session-events.ts";
 import {
   refuseWithoutSources,
@@ -379,6 +380,24 @@ export async function endOpenAttempts(
   for (const attempt of open) {
     await revokeCredentials(tx, attempt.id, now);
   }
+}
+
+/** The session lock prevents new dispatch while this generation is fenced. */
+export async function retireOffboardedAttempt(
+  tx: Database,
+  executionId: string,
+  now: Date,
+): Promise<void> {
+  await endOpenAttempts(tx, {
+    executionId,
+    endReason: "requester_disabled",
+    now,
+  });
+  await tx
+    .update(executions)
+    .set({ desiredState: "terminated" })
+    .where(eq(executions.id, executionId));
+  await wakeScheduler(tx, "released");
 }
 
 type LostTurnsInput = {

@@ -87,6 +87,16 @@ const SLACK_NOTICE_MESSAGES_KO = {
   startFreshContinued: "새 문맥에서 같은 요청을 다시 하고 있어요",
   repositoryRequired:
     "이 에이전트의 릴리스에 쓸 수 있는 저장소가 없거나(저장소를 고르지 않았거나, 카탈로그에서 빠졌거나, 워크스페이스 상한이 허용하지 않아요) 에이전트의 GitHub 설정을 읽을 수 없어 시작하지 못했어요. 에이전트 관리자가 웹 콘솔에서 GitHub 설정을 확인하고, 저장소가 필요하면 골라 새 릴리스를 만들고 활성화해야 해요",
+  // The thread's connect card for a start a missing GitHub piece refused:
+  // what is missing, who can connect it, and to mention again after, over
+  // the [connectInConsole] button. The unknown one says the line above.
+  githubAppMissing:
+    "PR을 열려면 이 저장소에 GitHub App이 필요해요. 연결은 워크스페이스 관리자가 할 수 있어요. 연결한 뒤 다시 불러 주세요.",
+  githubRepositoryNotChosen:
+    "이 에이전트가 쓸 저장소가 아직 골라지지 않았어요. 저장소는 에이전트 관리자가 고를 수 있어요. 연결한 뒤 다시 불러 주세요.",
+  githubSetupUnknown:
+    "이 에이전트의 릴리스에 쓸 수 있는 저장소가 없거나(저장소를 고르지 않았거나, 카탈로그에서 빠졌거나, 워크스페이스 상한이 허용하지 않아요) 에이전트의 GitHub 설정을 읽을 수 없어 시작하지 못했어요. 연결은 워크스페이스 관리자나 에이전트 관리자가 할 수 있어요. 연결한 뒤 다시 불러 주세요.",
+  connectInConsole: "콘솔에서 연결",
   releaseUnavailable:
     "이 에이전트의 릴리스가 쓰는 연결이 꺼졌거나 그 모델이 연결 목록에서 빠져 시작하지 못했어요. 에이전트 관리자가 웹 콘솔에서 쓸 수 있는 연결과 모델로 새 릴리스를 만들고 활성화해야 해요",
   noActiveRelease:
@@ -132,9 +142,9 @@ const SLACK_NOTICE_MESSAGES_KO = {
   // `!help`, to its writer alone: only the commands there are now. The stop
   // line is for an agent whose rollout is on, the only one that hears a stop.
   commandHelp:
-    "쓸 수 있는 명령이에요. 저를 멘션하고 명령만 써 주세요.\n• `!help` 쓸 수 있는 명령 보기(나에게만 보여요)\n• `!status` 지금 무엇을 하는지 보기(나에게만 보여요)\n• 끊긴 일 이어 가기: 하던 턴이 끊긴 작업 스레드에서 저를 멘션만 하기",
+    "쓸 수 있는 명령이에요. 저를 멘션하고 명령만 써 주세요.\n• `!help` 쓸 수 있는 명령 보기(나에게만 보여요)\n• `!status` 지금 무엇을 하는지 보기(나에게만 보여요)\n• `!mute` / `!unmute` 이 스레드에서 조용히 있기 / 다시 답하기\n• 끊긴 일 이어 가기: 하던 턴이 끊긴 작업 스레드에서 저를 멘션만 하기",
   commandHelpStop:
-    "쓸 수 있는 명령이에요. 저를 멘션하고 명령만 써 주세요.\n• `!help` 쓸 수 있는 명령 보기(나에게만 보여요)\n• `!status` 지금 무엇을 하는지 보기(나에게만 보여요)\n• 끊긴 일 이어 가기: 하던 턴이 끊긴 작업 스레드에서 저를 멘션만 하기\n• 멈추기: 작업을 맡긴 사람이 작업 스레드에 `그만`, `멈춰`, `stop` 가운데 하나만 쓰기",
+    "쓸 수 있는 명령이에요. 저를 멘션하고 명령만 써 주세요.\n• `!help` 쓸 수 있는 명령 보기(나에게만 보여요)\n• `!status` 지금 무엇을 하는지 보기(나에게만 보여요)\n• `!mute` / `!unmute` 이 스레드에서 조용히 있기 / 다시 답하기\n• 끊긴 일 이어 가기: 하던 턴이 끊긴 작업 스레드에서 저를 멘션만 하기\n• 멈추기: 작업을 맡긴 사람이 작업 스레드에 `그만`, `멈춰`, `stop` 가운데 하나만 쓰기",
   // A `!` word alone that names no command: no turn is made of it.
   commandUnknown:
     "모르는 명령이에요. `!help`로 쓸 수 있는 명령을 볼 수 있어요.",
@@ -154,6 +164,16 @@ const SLACK_NOTICE_MESSAGES_KO = {
   statusWaitingTurn: "차례를 기다리고 있어요({count}초째).",
   statusMuted: "이 스레드는 음소거돼 있어요.",
   statusNoRead: "이 작업의 상태를 볼 수 없어요.",
+  // `!mute` / `!unmute`: the first two said in the thread, the rest to the
+  // writer alone.
+  muteOn:
+    "이 스레드에는 글을 올리지 않을게요. 글은 계속 읽고 일도 계속하며, 결과는 웹에 남겨요. 다시 올리게 하려면 저를 멘션해서 요청하거나 `!unmute`라고 써 주세요.",
+  muteOff: "다시 답할게요.",
+  muteAlready: "이미 조용히 있어요.",
+  unmuteAlready: "지금도 답하고 있어요.",
+  muteNotPermitted: "이 스레드를 음소거할 수 없어요.",
+  // A DM thread with no work and no conversation yet.
+  muteNothing: "이 스레드에는 아직 조용히 할 글이 없어요.",
   // A bot's mention in a thread where bot talk repeated itself or made no
   // progress with no person in it: no turn until a person writes there.
   botTalkWaitsForPerson:
@@ -377,6 +397,7 @@ const SLACK_NOTICE_MESSAGES_KO = {
   // A follow-up the agent set in the thread, whose time the server let pass.
   followUpServerDown:
     "서버가 쉬는 동안 이 스레드를 다시 확인하기로 한 때가 지나가 건너뛰었어요. 아직 필요하면 다시 요청해 주세요.",
+  followUpCancelled: "이 스레드의 예약한 확인을 취소했어요.",
   // What the presser of [Pause] alone is told.
   routinePaused: "정해진 시간 실행을 멈췄어요. 웹 콘솔에서 다시 켤 수 있어요",
   routineAlreadyPaused: "이 정해진 시간 실행은 이미 멈춰 있어요",
@@ -384,6 +405,11 @@ const SLACK_NOTICE_MESSAGES_KO = {
   routinePauseNoRight: "이 정해진 시간 실행을 멈출 권한이 없어요",
   routinePauseUnavailable:
     "지금은 정해진 시간 실행을 멈추지 못했어요. 잠시 뒤 다시 눌러 주세요",
+  // What the presser of a routine draft's [Start] alone is told, besides the
+  // proposal's own expired and unavailable lines.
+  routineProposalAlreadyStarted: "이 정해진 시간 실행은 이미 켜졌어요",
+  routineProposalNoRight:
+    "이 채널에서 정해진 시간 실행을 켤 권한이 없어요. 이 에이전트의 담당 팀에 켜 달라고 부탁해 주세요",
   routinePauseRunOver: "이미 끝난 회차예요",
   // The line that takes [Pause]'s place under a run's first line.
   routineRunEnded: "이 회차는 끝났어요",
@@ -399,6 +425,22 @@ const SLACK_NOTICE_MESSAGES_KO = {
   // A channel that turned public, its `{count}` sessions now seen more widely.
   channelNowPublic:
     "이 채널이 공개로 바뀌어, 이 채널의 세션 {count}개를 이제 이 에이전트의 담당 팀과 관리자가 웹 콘솔에서 볼 수 있습니다.",
+  // A proposal's second button, the line it leaves in the thread (its {person}
+  // the one who pressed, its {bot} the bot to mention), the line added when
+  // that is undone, and what the presser alone is told when nothing changed.
+  listenMentionOnly: "이 채널에서는 부를 때만 답",
+  listenUndo: "되돌리기",
+  listenChanged:
+    "{person} 님이 이 채널을 '부를 때만 답'으로 바꿨어요. 이제 이 채널에서는 먼저 제안하지 않아요. {bot}으로 부르면 그대로 답할게요.",
+  listenUndone: "{person} 님이 되돌렸어요 · 이 채널에서 다시 먼저 제안해요",
+  listenUndoneAgentOff:
+    "{person} 님이 되돌렸어요 · 에이전트의 먼저 제안하기가 꺼져 있어 제안은 나가지 않아요",
+  listenNoRight: "에이전트 관리자나 워크스페이스 관리자만 바꿀 수 있어요.",
+  listenAlready: "이 채널에서는 이미 먼저 제안하지 않아요",
+  listenUndoAlready: "이 채널의 설정이 이미 바뀌어 있어서 되돌릴 것이 없어요",
+  listenUndoShared: "다른 조직과 공유한 채널이라 여기서는 되돌릴 수 없어요",
+  listenUnavailable:
+    "지금은 채널 설정을 바꾸지 못했어요. 잠시 뒤 다시 눌러 주세요",
 } as const;
 
 export type SlackNoticeMessage = keyof typeof SLACK_NOTICE_MESSAGES_KO;
@@ -469,6 +511,13 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     startFreshContinued: "新しい文脈で同じ依頼をやり直しています",
     repositoryRequired:
       "このエージェントのリリースで使えるリポジトリがないか(リポジトリが選ばれていない、カタログから外れている、またはワークスペースの上限が許可していません)、エージェントのGitHub設定を読み取れないため、開始できませんでした。エージェントの管理者がWebコンソールでGitHub設定を確認し、リポジトリが必要なら選んで、新しいリリースを作成して有効化する必要があります",
+    githubAppMissing:
+      "PRを開くには、このリポジトリにGitHub Appが必要です。接続はワークスペースの管理者ができます。接続したあと、もう一度呼んでください。",
+    githubRepositoryNotChosen:
+      "このエージェントが使うリポジトリがまだ選ばれていません。リポジトリはエージェントの管理者が選べます。接続したあと、もう一度呼んでください。",
+    githubSetupUnknown:
+      "このエージェントのリリースで使えるリポジトリがないか(リポジトリが選ばれていない、カタログから外れている、またはワークスペースの上限が許可していません)、エージェントのGitHub設定を読み取れないため、開始できませんでした。接続はワークスペースの管理者かエージェントの管理者ができます。接続したあと、もう一度呼んでください。",
+    connectInConsole: "コンソールで接続",
     releaseUnavailable:
       "このエージェントのリリースが使う接続が無効になったか、そのモデルが接続の一覧から外れたため、開始できませんでした。エージェントの管理者がWebコンソールで使える接続とモデルの新しいリリースを作成して有効化する必要があります",
     noActiveRelease:
@@ -501,9 +550,9 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "ご依頼どおり、作業を始める前に止めて閉じました。待っていた{count}件のメッセージも処理していません。もう一度行うには、新しく依頼してください。",
     nothingToStop: "今止める作業はありません。",
     commandHelp:
-      "使えるコマンドです。私をメンションして、コマンドだけを書いてください。\n• `!help` 使えるコマンドを見る（自分にだけ表示されます）\n• `!status` 今何をしているかを見る（自分にだけ表示されます）\n• 途切れた作業を続ける: ターンが途切れた作業スレッドで、私をメンションだけする",
+      "使えるコマンドです。私をメンションして、コマンドだけを書いてください。\n• `!help` 使えるコマンドを見る（自分にだけ表示されます）\n• `!status` 今何をしているかを見る（自分にだけ表示されます）\n• `!mute` / `!unmute` このスレッドで静かにする / また答える\n• 途切れた作業を続ける: ターンが途切れた作業スレッドで、私をメンションだけする",
     commandHelpStop:
-      "使えるコマンドです。私をメンションして、コマンドだけを書いてください。\n• `!help` 使えるコマンドを見る（自分にだけ表示されます）\n• `!status` 今何をしているかを見る（自分にだけ表示されます）\n• 途切れた作業を続ける: ターンが途切れた作業スレッドで、私をメンションだけする\n• 止める: 作業を依頼した人が、作業スレッドに `止めて`、`やめて`、`stop` のどれかだけを書く",
+      "使えるコマンドです。私をメンションして、コマンドだけを書いてください。\n• `!help` 使えるコマンドを見る（自分にだけ表示されます）\n• `!status` 今何をしているかを見る（自分にだけ表示されます）\n• `!mute` / `!unmute` このスレッドで静かにする / また答える\n• 途切れた作業を続ける: ターンが途切れた作業スレッドで、私をメンションだけする\n• 止める: 作業を依頼した人が、作業スレッドに `止めて`、`やめて`、`stop` のどれかだけを書く",
     commandUnknown:
       "知らないコマンドです。`!help`で使えるコマンドを見られます。",
     statusRunning: "実行中です。このターンは{count}分目です。",
@@ -521,6 +570,13 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     statusWaitingTurn: "順番を待っています（{count}秒目）。",
     statusMuted: "このスレッドはミュートされています。",
     statusNoRead: "この作業の状態は見られません。",
+    muteOn:
+      "このスレッドには投稿しません。メッセージは引き続き読み、作業も続け、結果はWebに残します。また投稿させるには、私をメンションして依頼するか、`!unmute`と書いてください。",
+    muteOff: "また答えます。",
+    muteAlready: "すでに静かにしています。",
+    unmuteAlready: "今も答えています。",
+    muteNotPermitted: "このスレッドをミュートすることはできません。",
+    muteNothing: "このスレッドには、まだ静かにするメッセージがありません。",
     botTalkWaitsForPerson:
       "人を挟まずにボットと同じやり取りを繰り返しているか、進展のないやり取りが続いているため、ここで待ちます。人がこのスレッドに書き込むと続けます",
     stopNotPermitted: "作業を依頼した人だけが止められます",
@@ -671,12 +727,16 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "サーバーが止まっていた間に、定期実行「{name}」の実行{count}回が過ぎたためスキップしました。次の実行は予定の時刻に行います。",
     followUpServerDown:
       "サーバーが止まっていた間に、このスレッドをあとで確認する予定の時刻が過ぎたためスキップしました。まだ必要な場合は、もう一度依頼してください。",
+    followUpCancelled: "このスレッドで予定していた確認を取り消しました。",
     routinePaused: "定期実行を停止しました。Webコンソールで再開できます",
     routineAlreadyPaused: "この定期実行はすでに停止しています",
     routineDeleted: "この定期実行は削除されています",
     routinePauseNoRight: "この定期実行を停止する権限がありません",
     routinePauseUnavailable:
       "今は定期実行を停止できませんでした。しばらくしてからもう一度押してください",
+    routineProposalAlreadyStarted: "この定期実行はすでに開始されています",
+    routineProposalNoRight:
+      "このチャンネルで定期実行を開始する権限がありません。このエージェントの担当チームに開始を依頼してください",
     routinePauseRunOver: "この回はすでに終了しています",
     routineRunEnded: "この回は終了しました",
     routineRunStopped: "この回は停止しました",
@@ -689,6 +749,23 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     mcpAskChanged: "このボタンは処理できません。もう一度依頼してください",
     channelNowPublic:
       "このチャンネルが公開になったため、このチャンネルのセッション{count}件をこのエージェントの担当チームと管理者が Web コンソールで見られるようになりました。",
+    listenMentionOnly: "このチャンネルでは呼ばれた時だけ答える",
+    listenUndo: "元に戻す",
+    listenChanged:
+      "{person}さんがこのチャンネルを「呼ばれた時だけ答える」に変えました。ここでは先に提案しません。{bot}と呼べばこれまで通り答えます。",
+    listenUndone:
+      "{person}さんが元に戻しました · このチャンネルでまた先に提案します",
+    listenUndoneAgentOff:
+      "{person}さんが元に戻しました · エージェントの先に提案する設定がオフのため、提案は出ません",
+    listenNoRight:
+      "エージェント管理者かワークスペース管理者だけが変えられます。",
+    listenAlready: "このチャンネルでは、すでに先に提案しない設定です",
+    listenUndoAlready:
+      "このチャンネルの設定はすでに変わっているため、元に戻すものがありません",
+    listenUndoShared:
+      "他の組織と共有しているチャンネルのため、ここでは元に戻せません",
+    listenUnavailable:
+      "今はチャンネルの設定を変更できませんでした。しばらくしてからもう一度押してください",
   },
   en: {
     connect: "Link your Slack account on the web",
@@ -751,6 +828,13 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     startFreshContinued: "Running the same request again in a new context",
     repositoryRequired:
       "The agent couldn't start because its release has no repository it can use (none was chosen, it was removed from the catalog, or the workspace ceiling does not allow it) or its GitHub settings can't be read. An agent admin needs to check the GitHub settings in the web console and, if a repository is needed, choose one, then create and activate a new release",
+    githubAppMissing:
+      "Opening a pull request needs the GitHub App on this repository. A workspace admin can connect it. Mention me again once it is connected.",
+    githubRepositoryNotChosen:
+      "No repository has been chosen for this agent yet. An agent admin can choose one. Mention me again once it is connected.",
+    githubSetupUnknown:
+      "The agent couldn't start because its release has no repository it can use (none was chosen, it was removed from the catalog, or the workspace ceiling does not allow it) or its GitHub settings can't be read. A workspace admin or an agent admin can connect it. Mention me again once it is connected.",
+    connectInConsole: "Connect in the console",
     releaseUnavailable:
       "The agent couldn't start because its release's connection was disabled or its model left the connection's list. An agent admin needs to create and activate a new release on an available connection and model in the web console",
     noActiveRelease:
@@ -782,9 +866,9 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "Stopped and closed the task before it started, as you asked. {count} waiting messages were not processed either. To do it again, ask for it as a new task.",
     nothingToStop: "There's nothing to stop right now.",
     commandHelp:
-      "Here are the commands you can use. Mention me and write only the command.\n• `!help` See the commands you can use (only you see this)\n• `!status` See what I'm doing now (only you see this)\n• Continue cut-off work: in a task's thread whose turn was cut off, mention me with nothing else",
+      "Here are the commands you can use. Mention me and write only the command.\n• `!help` See the commands you can use (only you see this)\n• `!status` See what I'm doing now (only you see this)\n• `!mute` / `!unmute` Keep quiet in this thread / answer again\n• Continue cut-off work: in a task's thread whose turn was cut off, mention me with nothing else",
     commandHelpStop:
-      "Here are the commands you can use. Mention me and write only the command.\n• `!help` See the commands you can use (only you see this)\n• `!status` See what I'm doing now (only you see this)\n• Continue cut-off work: in a task's thread whose turn was cut off, mention me with nothing else\n• Stop: the person who asked for a task writes only `stop` in its thread",
+      "Here are the commands you can use. Mention me and write only the command.\n• `!help` See the commands you can use (only you see this)\n• `!status` See what I'm doing now (only you see this)\n• `!mute` / `!unmute` Keep quiet in this thread / answer again\n• Continue cut-off work: in a task's thread whose turn was cut off, mention me with nothing else\n• Stop: the person who asked for a task writes only `stop` in its thread",
     commandUnknown:
       "I don't know that command. Write `!help` to see the commands you can use.",
     statusRunning: "Working on it. This turn has run {count} min.",
@@ -801,6 +885,13 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     statusWaitingTurn: "Waiting for my turn ({count}s so far).",
     statusMuted: "This thread is muted.",
     statusNoRead: "You can't see the status of this task.",
+    muteOn:
+      "I won't post in this thread. I'll keep reading and working, and results stay on the web. To have me post here again, mention me with a request or write `!unmute`.",
+    muteOff: "I'll answer here again.",
+    muteAlready: "I'm already quiet here.",
+    unmuteAlready: "I'm already answering here.",
+    muteNotPermitted: "You can't mute this thread.",
+    muteNothing: "There's nothing to keep quiet in this thread yet.",
     botTalkWaitsForPerson:
       "A bot and I have been repeating ourselves or talking with no progress and no person in between, so I'll wait here. I'll carry on once a person writes in this thread",
     stopNotPermitted: "Only the person who asked for this task can stop it",
@@ -950,6 +1041,7 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "{count} runs of the scheduled run '{name}' passed while the server was down, so they were skipped. The next run goes at its scheduled time.",
     followUpServerDown:
       "The time set to check this thread again passed while the server was down, so it was skipped. Ask again if it is still needed.",
+    followUpCancelled: "The scheduled check of this thread was cancelled.",
     routinePaused:
       "The scheduled run is paused. You can turn it back on in the web console",
     routineAlreadyPaused: "This scheduled run is already paused",
@@ -958,6 +1050,9 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "You don't have permission to pause this scheduled run",
     routinePauseUnavailable:
       "The scheduled run couldn't be paused right now. Press again in a moment",
+    routineProposalAlreadyStarted: "This scheduled run is already on",
+    routineProposalNoRight:
+      "You don't have permission to turn on a scheduled run in this channel. Ask the agent's managing team to turn it on",
     routinePauseRunOver: "This run is already over",
     routineRunEnded: "This run finished",
     routineRunStopped: "This run was stopped",
@@ -970,6 +1065,21 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     mcpAskChanged: "This button can't be handled. Please ask again",
     channelNowPublic:
       "This channel is now public, so this agent's responsible team and admins can now see its {count} sessions from this channel in the web console.",
+    listenMentionOnly: "Only answer when mentioned here",
+    listenUndo: "Undo",
+    listenChanged:
+      "{person} set this channel to \"only when mentioned\". I won't suggest things here first. Mention {bot} and I'll answer as before.",
+    listenUndone: "{person} changed it back · I'll suggest things here again",
+    listenUndoneAgentOff:
+      "{person} changed it back · Speaking first is off for this agent, so no suggestions will go out",
+    listenNoRight: "Only an agent admin or a workspace admin can change this.",
+    listenAlready: "I already don't suggest things first in this channel",
+    listenUndoAlready:
+      "This channel's setting has already changed, so there is nothing to change back",
+    listenUndoShared:
+      "This channel is shared with another organization, so it can't be changed back here",
+    listenUnavailable:
+      "I couldn't change this channel's setting just now. Press again in a moment",
   },
 };
 
@@ -1097,6 +1207,35 @@ export function slackChannelNowPublicText(count: number): string {
       slackNoticeText(locale, { message: "channelNowPublic", count }),
     )
     .join("\n");
+}
+
+/**
+ * The line a channel's thread gets when a person sets it to "only when
+ * mentioned": `person` and `bot` are the Slack mentions of whoever pressed
+ * and of the agent's bot, filled in as given.
+ */
+export function listenChangedText(
+  locale: UserLocale,
+  who: { person: string; bot: string },
+): string {
+  return SLACK_NOTICE_MESSAGES[locale].listenChanged
+    .replaceAll("{person}", () => who.person)
+    .replaceAll("{bot}", () => who.bot);
+}
+
+/**
+ * What is added to that line once it is undone. `agentOff`: the agent's
+ * speaking first is off, so the channel hears every message again but no
+ * suggestion will go out.
+ */
+export function listenUndoneText(
+  locale: UserLocale,
+  input: { person: string; agentOff: boolean },
+): string {
+  const messages = SLACK_NOTICE_MESSAGES[locale];
+  return messages[
+    input.agentOff ? "listenUndoneAgentOff" : "listenUndone"
+  ].replaceAll("{person}", () => input.person);
 }
 
 /**

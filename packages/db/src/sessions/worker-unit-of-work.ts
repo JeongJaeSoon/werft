@@ -208,6 +208,7 @@ import {
   recordExitStatus,
   refuseExitWithoutSources,
   releaseLaunchSlot,
+  retireOffboardedAttempt,
   revokeCredentials,
   settleCloseReceipts,
   settleDrainReceipt,
@@ -2806,14 +2807,8 @@ export function createPostgresWorkerUnitOfWork(
         const probe = await probeFinalize(tx, fence, input, true);
         if (probe.state !== "open") return probe.result;
         const { turn, terminalHash } = probe;
-        // `interrupted` is only ever recorded together with the
-        // checkpoint that makes it consistent; without one the worker has to
-        // say outcome_unknown. A replay above is still answered as stored.
-        // An interrupt before the input reached the engine is the exception:
-        // nothing ran for a checkpoint to be consistent with, and the turn
-        // counts as never run (context-gap).
-        // So is a turn stopped at a boundary whose capture failed: its
-        // worker keeps the engine and carries it on in the turn queued below.
+        // Interrupted turns need a checkpoint unless no input ran or the
+        // same engine will carry on after a boundary. Replays return above.
         if (
           input.terminal.status === "interrupted" &&
           !input.checkpoint &&
@@ -3112,6 +3107,9 @@ export function createPostgresWorkerUnitOfWork(
         await pauseForTokens(tx, sources, fenced, input, now, options.logger);
         // The attempt's first turn was told them in its input.
         await clearToldDroppedPaths(tx, fence.sessionId, fence.attemptId);
+        if (fenced.attempt.retireAfterTurn) {
+          await retireOffboardedAttempt(tx, fenced.attempt.executionId, now);
+        }
         return {
           outcome: "finalized",
           result: {

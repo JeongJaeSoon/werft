@@ -148,12 +148,16 @@ export function useSlackInstructionsHead(
   });
 }
 
-/** Channel names for the IDs, at most 50 per read. */
-export function useSlackChannelNames(agentId: string, ids: readonly string[]) {
+/** Channel names for the IDs, at most 50 per read; agent managers only. */
+export function useSlackChannelNames(
+  agentId: string,
+  ids: readonly string[],
+  enabled = true,
+) {
   const { client } = useWerft();
   const wanted = [...new Set(ids)].sort().slice(0, 50);
   return useQuery({
-    enabled: wanted.length > 0,
+    enabled: enabled && wanted.length > 0,
     queryKey: [...slackKey(client, agentId), "channel-names", wanted],
     queryFn: () =>
       unwrap(
@@ -166,13 +170,13 @@ export function useSlackChannelNames(agentId: string, ids: readonly string[]) {
   });
 }
 
-export function useSlackSettings(agentId: string) {
+export function useSlackProactive(agentId: string) {
   const { client } = useWerft();
   return useQuery({
-    queryKey: [...slackKey(client, agentId), "settings"],
+    queryKey: [...slackKey(client, agentId), "proactive"],
     queryFn: () =>
       unwrap(
-        client.GET("/v1/agents/{id}/slack/app/settings", {
+        client.GET("/v1/agents/{id}/slack/proactive", {
           params: { path: { id: agentId } },
         }),
       ),

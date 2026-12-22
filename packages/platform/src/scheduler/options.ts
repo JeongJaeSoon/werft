@@ -49,9 +49,9 @@ export const DEFAULT_PAUSED_WORKSPACE_TTL_MS = 24 * 60 * 60 * 1_000;
 /**
  * How long an active session keeps its workspace once no worker serves it.
  * Past it, with a checkpoint that covers its last turn, the volume is only
- * disk: its next input restores that checkpoint on a new one. Not a setting.
+ * disk: its next input restores that checkpoint on a new one.
  */
-export const DETACHED_WORKSPACE_TTL_MS = 24 * 60 * 60 * 1_000;
+export const DEFAULT_DETACHED_WORKSPACE_TTL_MS = 24 * 60 * 60 * 1_000;
 
 /**
  * Detached sessions one pass takes the workspace of. The first pass after an
@@ -299,10 +299,11 @@ export type SchedulerOptions = {
    */
   turnYield?: Setting<TurnYieldSettings>;
   /**
-   * How long stopped and paused sessions keep their workspaces, read once
-   * per reclaim; left out, the defaults (`DEFAULT_STOPPED_WORKSPACE_TTL_MS`,
-   * `DEFAULT_PAUSED_WORKSPACE_TTL_MS`). While a read fails no stopped or
-   * paused session's workspace is reclaimed.
+   * How long stopped, paused and detached sessions keep their workspaces,
+   * read once per reclaim; left out, the defaults
+   * (`DEFAULT_STOPPED_WORKSPACE_TTL_MS`, `DEFAULT_PAUSED_WORKSPACE_TTL_MS`,
+   * `DEFAULT_DETACHED_WORKSPACE_TTL_MS`). While a read fails none of their
+   * workspaces is reclaimed.
    */
   workspaceTtls?: Setting<WorkspaceTtls>;
   /**
