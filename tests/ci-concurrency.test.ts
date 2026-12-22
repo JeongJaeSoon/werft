@@ -543,6 +543,7 @@ describe("ci.yml main push group", () => {
         "helm-chart",
         "integration-domain",
         "k8s-smoke",
+        "otel-ingest",
         "quickstart",
         "sdk-pack-smoke",
         "ui-pack",
@@ -560,6 +561,7 @@ describe("ci.yml main push group", () => {
       k8s: "true",
       conformance: "true",
       compose_scenes: "true",
+      otel: "true",
       reused: "",
       dropped: "",
     };
