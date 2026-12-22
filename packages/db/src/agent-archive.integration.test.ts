@@ -587,6 +587,60 @@ integration("deleting an agent on PostgreSQL", () => {
     expect(live).toEqual([]);
   }, 30_000);
 
+  test("a session started while the archive waits on the agent is stopped too", async () => {
+    const { workspaceId, userId, owner, teamId } = await setup();
+    const agentsService = service();
+    const agentId = await newAgent(owner, teamId, "late");
+    const { versions } = await agentsService.getAgent(owner, agentId);
+    if (!versions[0]) throw new Error("no version 1");
+    const { release } = await agentsService.createRelease(owner, agentId, {
+      version_id: versions[0].id,
+      connection_id: TEST_CONNECTION_ID,
+    });
+    const start = await pool.connect();
+    let archived: ReturnType<AgentService["deleteAgent"]> | undefined;
+    try {
+      await start.query("BEGIN");
+      await start.query("SELECT 1 FROM agents WHERE id = $1 FOR SHARE", [
+        agentId,
+      ]);
+      const [{ pid }] = (await start.query("SELECT pg_backend_pid() AS pid"))
+        .rows as [{ pid: number }];
+      archived = agentsService.deleteAgent(owner, agentId);
+      archived.catch(() => {});
+      await waitUntil(
+        "the archive waits on the session start",
+        "SELECT 1 FROM pg_stat_activity WHERE $1 = ANY(pg_blocking_pids(pid))",
+        [pid],
+      );
+      await drizzle(start, { schema })
+        .insert(sessions)
+        .values({
+          id: randomUUID(),
+          ownerId: workspaceId,
+          workspaceId,
+          repoUrl: "https://example.invalid/app.git",
+          branch: "main",
+          ...sessionPinColumns(),
+          agentReleaseId: release.id,
+          createdByUserId: userId,
+        });
+      await start.query("COMMIT");
+      const { receipt_id } = await archived;
+      const [receipt] = await db
+        .select({ result: receipts.result })
+        .from(receipts)
+        .where(eq(receipts.id, receipt_id));
+      expect(receipt?.result).toMatchObject({
+        stopped: { sessions: 1, turns: 0 },
+      });
+    } finally {
+      await start.query("ROLLBACK").catch(() => {});
+      start.release();
+      await archived?.catch(() => {});
+    }
+  }, 30_000);
+
   test("takes the agent's keys before the agent, as a session start does", async () => {
     const { workspaceId, owner, teamId } = await setup();
     const agentsService = service();

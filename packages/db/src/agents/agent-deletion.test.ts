@@ -271,6 +271,27 @@ test.each(Object.entries(GOES_ON))(
   },
 );
 
+test("input left queued by a deletion that stopped nothing ends as the agent's deletion, not a lost permission", async () => {
+  const sessionId = await waiting();
+  await sendInput(db, member, sessionId, "after that");
+  const gateway = testWorkerGateway(db, sampleAppCatalog([TEST_MODEL]));
+  const { worker } = await claimLaunch(db, gateway, sessionId);
+  await db
+    .update(agents)
+    .set({
+      status: "archived",
+      deletedAt: new Date(),
+      deletedBy: idOf(admin),
+    })
+    .where(eq(agents.id, agentId));
+  const { input } = await gateway.nextInput(worker.principal, worker.scope);
+  expect(input).toBeNull();
+  expect(await turnsOf(sessionId)).toEqual([
+    { status: "cancelled", reason: DELETED },
+    { status: "cancelled", reason: DELETED },
+  ]);
+});
+
 test("a session of a deleted agent is read as before", async () => {
   const { sessionId } = await running();
   expect((await remove(admin)).outcome).toBe("archived");
