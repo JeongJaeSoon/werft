@@ -19,6 +19,7 @@ import {
   ACTOR_INACTIVE,
   EMERGENCY_ADMIN,
   NOT_FOUND,
+  PRIMARY_OWNER,
   SessionServiceError,
 } from "./service-errors.ts";
 
@@ -30,6 +31,7 @@ const REFUSALS = {
       "The workspace must keep at least one live admin",
     ),
   emergency_admin: EMERGENCY_ADMIN,
+  primary_owner: PRIMARY_OWNER,
   elsewhere: () =>
     new SessionServiceError(
       "FORBIDDEN",

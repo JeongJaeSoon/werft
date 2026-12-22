@@ -275,6 +275,12 @@ export const authMeResponseSchema = z
         display_name: displayNameSchema,
         /** Null until the person picks one; the console then sets it. */
         locale: userLocaleSchema.nullable(),
+        /**
+         * Whether they are the workspace's primary owner: an admin, and the
+         * only one who may audit read others' sessions and conversations.
+         * Absent from a server that has no such role.
+         */
+        primary_owner: z.boolean().exactOptional(),
       })
       .strict()
       .nullable(),
