@@ -13,9 +13,6 @@ export type { Page, PagePromise } from "./core/page.ts";
 export type { MutationOptions, RequestOptions } from "./core/request.ts";
 export type { EventStream, StreamOptions } from "./core/stream.ts";
 export {
-  type AnswerOutcome,
-  answerPending,
-  type PendingRequestHandlers,
   readSessionAccess,
   type WaitForTurnOptions,
   waitForPushRequest,

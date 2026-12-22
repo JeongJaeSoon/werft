@@ -41,7 +41,10 @@ import {
 import {
   insertPrincipalReceipt,
   insertRequestReceipt,
+  pushStopped,
   queueAchievementJudgment,
+  type SessionHoldParticipation,
+  sessionPushStopped,
 } from "../sessions/index.ts";
 import { notDeleted } from "../soft-delete.ts";
 
@@ -358,6 +361,7 @@ const sessionTarget = (sessionId: string) => ({
 /** What the GitHub gate and the work service read and write. */
 export function createPostgresGitHubGateStore(
   db: Database,
+  sessionHeld?: SessionHoldParticipation["sessionHeld"],
 ): GitHubGateStore & GitHubWorkStore {
   return {
     async context(rawSessionId) {
@@ -366,6 +370,7 @@ export function createPostgresGitHubGateStore(
         .select({
           ownerId: sessions.ownerId,
           sessionWorkspaceId: sessions.workspaceId,
+          stopped: pushStopped,
           repositoryId: sessions.repositoryId,
           repoUrl: sessions.repoUrl,
           branch: sessions.branch,
@@ -406,6 +411,12 @@ export function createPostgresGitHubGateStore(
       return {
         ownerId: row.ownerId,
         sessionId,
+        pushStopped: await sessionPushStopped(
+          db,
+          sessionId,
+          row.stopped,
+          sessionHeld,
+        ),
         repositoryId: row.repositoryId,
         attachedRepositoryIds: row.attachedRepositoryIds,
         repository:

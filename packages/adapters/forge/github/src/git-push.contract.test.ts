@@ -31,7 +31,11 @@ let github: FakeGitHub;
 let chain: { base: GitBundleFixture; tip: GitBundleFixture };
 let tempRoot: string;
 beforeAll(async () => {
-  github = await startFakeGitHub({ appId: 101, publicKey });
+  github = await startFakeGitHub({
+    appId: 101,
+    publicKey,
+    installationId: 202,
+  });
   chain = await createGitBundleChain();
   tempRoot = await mkdtemp(join(tmpdir(), "git-push-contract-"));
 });

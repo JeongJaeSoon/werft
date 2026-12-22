@@ -40,8 +40,7 @@ export type RefreshInstructions = (input: {
 export async function fetchBranchInstructions(
   input: Parameters<RefreshInstructions>[0] & {
     instructionFiles: readonly string[];
-    /** The egress proxy's credential routes, as `GitWorkspace` takes them. */
-    egressTransport: string | null;
+    repositoryTransport: ((token: string) => string) | null;
     egressReportToken?: string | undefined;
   },
 ): Promise<PinnedInstructions | null> {
@@ -50,7 +49,7 @@ export async function fetchBranchInstructions(
   const remote = routed(
     splitSecret(repository.url),
     repository.access,
-    input.egressTransport,
+    input.repositoryTransport,
   );
   const git: Git = (args, options = {}) =>
     runGit(args, {
@@ -62,7 +61,7 @@ export async function fetchBranchInstructions(
       redact: redactor(
         repository.url,
         remote.secret,
-        remote.route === undefined ? [] : [remote.route.token],
+        repository.access === undefined ? [] : [repository.access.token],
       ),
       signal: input.signal,
     });
@@ -74,7 +73,7 @@ export async function fetchBranchInstructions(
         "--no-tags",
         "--no-write-fetch-head",
         "--",
-        remote.route?.url ?? remote.url,
+        remote.route ?? remote.url,
         `+refs/heads/${repository.branch}:${BRANCH_TIP_REF}`,
       ],
       { network: true },

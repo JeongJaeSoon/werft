@@ -1,6 +1,7 @@
 import {
   FLEET_COST_DAYS,
   type SessionUsageResponse,
+  USAGE_PERIOD_MAX_DAYS,
   USAGE_RECENT_ACHIEVEMENTS_LIMIT,
   USAGE_SERIES_TOP_DEFAULT,
   USAGE_TOOLS_LIMIT,
@@ -46,6 +47,7 @@ import type { WorkerLimits } from "../scheduler/ports/execution-backend.ts";
 import { pendingField, viewerFor } from "../sessions/index.ts";
 import type {
   AdminZeroedUsageRecord,
+  SessionByRequesterRecord,
   UnknownPriceUsageRecord,
   UsageAchievementCountsRecord,
   UsageBreakdownFiguresRecord,
@@ -90,6 +92,18 @@ function conversationOf(
   };
 }
 
+function sessionByRequesterOf(
+  record: SessionByRequesterRecord | undefined,
+): Pick<UsageSummaryResponse, "session_by_requester"> {
+  if (record === undefined) return {};
+  return {
+    session_by_requester: {
+      person_usd: record.personUsd,
+      agent_usd: record.agentUsd,
+    },
+  };
+}
+
 function breakdownFigures(
   figures: UsageBreakdownFiguresRecord,
 ): UsageBreakdownResponse["totals"] {
@@ -100,6 +114,9 @@ function breakdownFigures(
     output_tokens: saturated(figures.outputTokens),
     cache_read_input_tokens: saturated(figures.cacheReadInputTokens),
     cache_creation_input_tokens: saturated(figures.cacheCreationInputTokens),
+    cache_creation_1h_input_tokens: saturated(
+      figures.cacheCreation1hInputTokens,
+    ),
     token_count: saturated(
       figures.inputTokens +
         figures.outputTokens +
@@ -164,6 +181,7 @@ function breakdownRest(
     outputTokens: count((row) => row.outputTokens),
     cacheReadInputTokens: count((row) => row.cacheReadInputTokens),
     cacheCreationInputTokens: count((row) => row.cacheCreationInputTokens),
+    cacheCreation1hInputTokens: count((row) => row.cacheCreation1hInputTokens),
     costUsd: sumUsd(rows.map((row) => row.costUsd)),
     unknownPrice: {
       callCount: count((row) => row.unknownPrice.callCount),
@@ -330,6 +348,7 @@ export function createUsageService(deps: {
         session_count: summary.sessionCount,
         cost_usd: summary.costUsd,
         cost_complete: summary.incompleteTurnCount === 0,
+        ...sessionByRequesterOf(summary.sessionByRequester),
         token_count: summary.providerTokens,
         unknown_price: unknownPriceFigures(
           await reader.unknownPriceUsage({
@@ -668,6 +687,7 @@ export function createUsageService(deps: {
         totals: {
           ...breakdownFigures(breakdown.totals),
           ...conversationOf(breakdown.totals.conversation),
+          ...sessionByRequesterOf(breakdown.totals.sessionByRequester),
         },
         ...(rest === undefined
           ? {}
@@ -781,9 +801,16 @@ export function createUsageService(deps: {
         },
         ...(query.agent_id === undefined ? {} : { agentId: query.agent_id }),
       };
-      const [rows, findings] = await Promise.all([
+      // Every date of a longer period would be thousands of rows; such a
+      // period answers as before, without them.
+      const until = query.until ?? new Date();
+      const days =
+        until.getTime() - query.since.getTime() <=
+        USAGE_PERIOD_MAX_DAYS * 86_400_000;
+      const [rows, findings, perDay] = await Promise.all([
         reader.usageTools(filter, tools, USAGE_TOOLS_LIMIT),
         reader.usageToolFindings(filter, tools),
+        days ? reader.usageToolDays(filter, tools) : undefined,
       ]);
       return {
         tools: rows.map((row) => ({
@@ -796,6 +823,7 @@ export function createUsageService(deps: {
           name: finding.name,
           figures: toolFigures(finding),
         })),
+        ...(perDay === undefined ? {} : { per_day: perDay }),
       };
     },
 
@@ -832,7 +860,9 @@ export function createUsageService(deps: {
           outcome: call.outcome,
         })),
         next_cursor: page.nextCursor,
-        per_day: await reader.usageToolDays(filter, { ...tools, name }),
+        per_day: (await reader.usageToolDays(filter, { ...tools, name })).map(
+          ({ date, calls }) => ({ date, calls }),
+        ),
         ...pendingField(seen.pending),
       };
     },

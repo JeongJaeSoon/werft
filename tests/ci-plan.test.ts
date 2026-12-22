@@ -2003,7 +2003,7 @@ describe("the declared rules choose a pull request's integration domains when th
     });
 
     test("a real control-host change plans the domains that hold it", () => {
-      const path = "apps/control-host/src/cli/keys.ts";
+      const path = "apps/control-host/src/cli/grants.ts";
       expect(existsSync(join(repo, path))).toBe(true);
       // Only the group's files: the real reach of every suite file took 24 s
       // in CI, and the group comes in whatever those files reach.

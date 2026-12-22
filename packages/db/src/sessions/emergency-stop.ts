@@ -269,6 +269,33 @@ export const cutTurnsOf = (session: "l.session_id") => ({
   sequence: sql`t.sequence`,
 });
 
+/**
+ * The platform's pause, as a deleted source opens it: no person asked, so
+ * the receipt has no actor; one still draining settles once the execution
+ * is seen gone.
+ */
+async function writePlatformPause(
+  tx: Database,
+  session: NonNullable<Awaited<ReturnType<typeof lockSessionForControl>>>,
+  pendingKill: boolean,
+): Promise<void> {
+  await insertReceipt(
+    tx,
+    systemReceipt({
+      id: randomUUID(),
+      ownerId: session.ownerId,
+      actor: null,
+      requestId: null,
+      operation: PAUSE,
+      targetRef: { session_id: session.id, turn_id: null, request_id: null },
+      status: pendingKill ? "accepted" : "succeeded",
+      result: pendingKill ? null : await pauseReceiptResult(tx, session),
+      createdAt: sql`clock_timestamp()`,
+      updatedAt: sql`clock_timestamp()`,
+    }),
+  );
+}
+
 async function stopSession(
   tx: Database,
   sessionId: string,
@@ -295,6 +322,9 @@ async function stopSession(
           updatedAt: now,
         })
         .where(eq(sessions.id, session.id));
+      // The stop's pause from here, as sessionAgentStopOf reads it: one
+      // already paused by a stop keeps that stop's.
+      await writePlatformPause(tx, session, false);
     }
     return { paused: false, cut: 0 };
   }
@@ -348,25 +378,7 @@ async function stopSession(
       updatedAt: now,
     })
     .where(eq(sessions.id, session.id));
-  // The platform's pause, as a deleted source opens it: no person asked, so
-  // the receipt has no actor; it settles once the execution is seen gone.
-  if (pauses) {
-    await insertReceipt(
-      tx,
-      systemReceipt({
-        id: randomUUID(),
-        ownerId: session.ownerId,
-        actor: null,
-        requestId: null,
-        operation: PAUSE,
-        targetRef: { session_id: session.id, turn_id: null, request_id: null },
-        status: pendingKill ? "accepted" : "succeeded",
-        result: pendingKill ? null : await pauseReceiptResult(tx, session),
-        createdAt: sql`clock_timestamp()`,
-        updatedAt: sql`clock_timestamp()`,
-      }),
-    );
-  }
+  if (pauses) await writePlatformPause(tx, session, pendingKill);
   await recordStatus(tx, {
     sessionId: session.id,
     phase: publicStatus(

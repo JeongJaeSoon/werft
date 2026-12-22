@@ -97,7 +97,6 @@ import {
   forgetLostCheckpointsAtStart,
   hasUncollectedCheckpoint,
   listGitHubWebhookApps,
-  moveSummaryLinks,
   newSessionGitHubReaders,
   openLostCheckpointNotices,
   readSettingsGeneration,
@@ -485,6 +484,7 @@ import {
   createSlackSettingsAdmin,
   slackEventsBaseOf,
 } from "./slack-settings.ts";
+import { runStartPasses } from "./start-passes.ts";
 import { createStartupWait } from "./startup-wait.ts";
 import {
   runStorageCounterCheck,
@@ -666,19 +666,7 @@ scheduleStorageCounterCheck(() =>
     logger,
   ),
 );
-// Links from before the posting columns: each start moves the `summary` ones
-// left, so a failed start tries again on the next.
-moveSummaryLinks(db).then(
-  (moved) => {
-    if (moved > 0) logger.info("Summary session links moved", { links: moved });
-  },
-  (error: unknown) => {
-    logger.warn(
-      "Summary session links could not be moved; the next start tries again",
-      { error_name: error instanceof Error ? error.name : typeof error },
-    );
-  },
-);
+runStartPasses(db, logger);
 // Linked sessions from before their parent conversation was kept; each start
 // fills what is left, so one that failed or had no person is tried again.
 fillSessionParents(db).then(
@@ -1596,6 +1584,7 @@ const pushRequestsFor = (authorization: AuthorizationPolicy) =>
     store: pushStore,
     intents: pushIntentStore,
     source: checkpoints.pushSource,
+    installations: githubResolver,
     catalog,
   });
 const pushRequests = pushRequestsFor(authorization);
@@ -2219,30 +2208,28 @@ const app = createApiApp({
       interactions: slackPresses.interactions,
       logger,
     });
-    // Signature checked, then 202; a push wakes the checks of the skill
-    // repositories it names.
-    if (skillRepositories !== undefined) {
-      registerGitHubWebhookRoutes(router, {
-        deliveries: createGitHubWebhookDeliveries({
-          webhookSecrets: (appId) => githubAppStore.webhookSecrets(appId),
-          gate: githubWebhookGateOf(),
-          pushed: async ({ deliveryId, connectionIds, ...push }) => {
-            const woken = await skillRepositories.pushed({
-              ...push,
-              connectionIds,
-            });
-            logger.info("A GitHub push woke skill repository checks", {
-              delivery_id: deliveryId,
-              installation_id: push.installationId,
-              repository_id: push.repositoryId,
-              ref: push.ref,
-              woken,
-            });
-          },
-        }),
-        logger,
-      });
-    }
+    registerGitHubWebhookRoutes(router, {
+      deliveries: createGitHubWebhookDeliveries({
+        webhookSecrets: (appId) => githubAppStore.webhookSecrets(appId),
+        gate: githubWebhookGateOf(),
+        installationChanged: registeredGitHub.installationChanged,
+        pushed: async ({ deliveryId, connectionIds, ...push }) => {
+          if (skillRepositories === undefined) return;
+          const woken = await skillRepositories.pushed({
+            ...push,
+            connectionIds,
+          });
+          logger.info("A GitHub push woke skill repository checks", {
+            delivery_id: deliveryId,
+            installation_id: push.installationId,
+            repository_id: push.repositoryId,
+            ref: push.ref,
+            woken,
+          });
+        },
+      }),
+      logger,
+    });
     registerPublicInviteRoutes(router, {
       invites: inviteStore,
       identity,

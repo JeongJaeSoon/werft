@@ -510,6 +510,7 @@ export const GITHUB_MCP_TOOLS = {
       "not_found",
       "no_repository",
       "repository_not_allowed",
+      "session_stopped",
       "no_checkpoint",
       "checkpoint_unavailable",
       "request_open",

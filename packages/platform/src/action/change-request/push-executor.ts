@@ -118,35 +118,6 @@ export function createPushExecutor(deps: {
       return refuse("target_refused", remote);
     }
     if (branch === repository.branch) return refuse("default_branch", remote);
-    let grant: GrantWith<Pick<RepositoryReadable, "getRepository">> | null;
-    try {
-      grant = await deps.gate.grant({
-        sessionId: job.sessionId,
-        purpose: "push",
-        repositoryId: job.repositoryId,
-        actor: null,
-      });
-    } catch (error) {
-      if (error instanceof GitHubGateError) {
-        return refuse("github_refused", remote, error.reasonCode);
-      }
-      if (error instanceof GitHubUnavailableError) {
-        return refuse("no_push_credential", remote);
-      }
-      throw error;
-    }
-    let headers: ReadonlyArray<readonly [string, string]>;
-    if (grant !== null) {
-      const { defaultBranch } = await grant.api.getRepository();
-      if (branch === defaultBranch) return refuse("default_branch", remote);
-      headers = repositoryUpstreamOf(repository, grant.gitCredential).headers;
-    } else if (repository.auth?.kind === "github_app") {
-      return refuse("no_push_credential", remote);
-    } else {
-      headers = repositoryUpstreamOf(repository).headers;
-    }
-    if (headers.length === 0) return refuse("no_push_credential", remote);
-
     const directory = await mkdtemp(
       join(deps.tempRoot ?? tmpdir(), "platform-push-"),
     );
@@ -181,6 +152,35 @@ export function createPushExecutor(deps: {
         remoteBase === undefined
           ? null
           : (await store.findSession(job.ownerId, job.sessionId))?.repositoryId;
+      let grant: GrantWith<Pick<RepositoryReadable, "getRepository">> | null;
+      try {
+        grant = await deps.gate.grant({
+          sessionId: job.sessionId,
+          purpose: "push",
+          repositoryId: job.repositoryId,
+          actor: null,
+        });
+      } catch (error) {
+        if (error instanceof GitHubGateError) {
+          return refuse("github_refused", remote, error.reasonCode);
+        }
+        if (error instanceof GitHubUnavailableError) {
+          return refuse("no_push_credential", remote);
+        }
+        throw error;
+      }
+      let headers: ReadonlyArray<readonly [string, string]>;
+      if (grant !== null) {
+        const { defaultBranch } = await grant.api.getRepository();
+        if (branch === defaultBranch) return refuse("default_branch", remote);
+        headers = repositoryUpstreamOf(repository, grant.gitCredential).headers;
+      } else if (repository.auth?.kind === "github_app") {
+        return refuse("no_push_credential", remote);
+      } else {
+        headers = repositoryUpstreamOf(repository).headers;
+      }
+      if (headers.length === 0) return refuse("no_push_credential", remote);
+
       const pushed = await deps.pusher.push({
         ...(remoteBase === undefined
           ? {}
