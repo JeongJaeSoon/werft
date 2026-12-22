@@ -7,6 +7,7 @@ import {
   githubRefusalStatus,
   healthResponseSchema,
   LINK_MESSAGES,
+  MASKED_HEADER_NAME,
   ownerScopeOf,
   PAYLOAD_TOO_LARGE_ISSUE,
   type Principal,
@@ -44,6 +45,7 @@ import {
   type ResolvedWebSession,
   SessionServiceError,
 } from "@werft-ai/platform";
+import { maskSecretShapes } from "@werft-ai/system";
 import type { Context, Handler, MiddlewareHandler } from "hono";
 import { routePath } from "hono/route";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
@@ -379,6 +381,32 @@ function errorResponse(
   );
 }
 
+// The fields a person writes why in. What they hold stays in the audit log, so
+// a pasted key is masked before the schema, a handler or an error reads it.
+export const WRITTEN_REASON_FIELDS = [
+  "reason",
+  "justification",
+  "justification_reference",
+  "evidence_ref",
+  "note",
+] as const;
+
+/** Masks those fields of a request body in place; true when one changed. */
+function maskWrittenReasons(body: unknown): boolean {
+  if (typeof body !== "object" || body === null) return false;
+  const fields = body as Record<string, unknown>;
+  let masked = false;
+  for (const name of WRITTEN_REASON_FIELDS) {
+    const written = fields[name];
+    if (typeof written !== "string") continue;
+    const shown = maskSecretShapes(written);
+    if (shown === written) continue;
+    fields[name] = shown;
+    masked = true;
+  }
+  return masked;
+}
+
 export async function parseJsonBody<T extends z.ZodType>(
   context: Context<ApiEnvironment>,
   schema: T,
@@ -397,6 +425,9 @@ export async function parseJsonBody<T extends z.ZodType>(
   } catch {
     throw new ApiHttpError(400, "BAD_REQUEST", "Invalid JSON body");
   }
+  // Workers send these names too; only what a person sends is theirs to hear of.
+  const masked =
+    context.req.path.startsWith("/v1/") && maskWrittenReasons(body);
   const parsed = schema.safeParse(body);
   if (!parsed.success) {
     const oversized = parsed.error.issues.some(
@@ -429,6 +460,7 @@ export async function parseJsonBody<T extends z.ZodType>(
       details,
     );
   }
+  if (masked) context.header(MASKED_HEADER_NAME, "true");
   return parsed.data;
 }
 
