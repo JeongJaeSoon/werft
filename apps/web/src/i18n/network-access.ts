@@ -48,6 +48,30 @@ export const networkAccessKo = {
   "networkAccess.otherPaths":
     "이 표는 WebFetch와 세션 안 프로그램(curl 등)이 여는 주소입니다. 웹 검색은 이 표와 따로 정합니다. 검색은 모델 제공사가 대신 하고 결과만 돌려주므로, 켜고 끄기와 검색할 도메인은 웹 검색 설정에서 바꿉니다.",
   "networkAccess.private": "사설 주소",
+  "publicWebRead.title": "공개 웹 읽기",
+  "publicWebRead.note":
+    "허용 주소 표와 따로입니다. 목록에 넣은 주소는 이 스위치와 상관없이 열립니다. 웹 검색은 따로 켜고 끕니다.",
+  "publicWebRead.ipNote":
+    "IP로 적은 주소는 열리지 않습니다. 필요하면 허용 주소에 추가하세요.",
+  "publicWebRead.workspace.label": "워크스페이스 전체의 공개 웹 읽기",
+  "publicWebRead.workspace.savedOn":
+    "워크스페이스의 모든 세션에서 공개 웹 읽기를 켰습니다.",
+  "publicWebRead.workspace.savedOff":
+    "워크스페이스의 공개 웹 읽기를 껐습니다. 에이전트에 따로 켠 것은 그대로입니다.",
+  "publicWebRead.agent.label": "이 에이전트의 공개 웹 읽기",
+  "publicWebRead.agent.workspaceOn":
+    "워크스페이스에서 켜져 있어 이 에이전트도 켜져 있습니다.",
+  "publicWebRead.agent.adminOnly": "워크스페이스 관리자만 바꿀 수 있습니다.",
+  "publicWebRead.agent.savedOn": "이 에이전트의 공개 웹 읽기를 켰습니다.",
+  "publicWebRead.agent.savedOff": "이 에이전트의 공개 웹 읽기를 껐습니다.",
+  "publicWebRead.confirm.title": "공개 웹 읽기를 켤까요?",
+  "publicWebRead.confirm.exfiltration":
+    "읽기 요청의 URL과 query에 내용을 실어 내보낼 수 있고, 그 길이 모든 공개 주소로 열립니다.",
+  "publicWebRead.confirm.certificate":
+    "Werft CA를 믿지 않는 도구의 HTTPS 요청은 실패합니다.",
+  "publicWebRead.confirm.shell":
+    "WebFetch뿐 아니라 세션 안의 curl 같은 프로그램에도 같이 열립니다.",
+  "publicWebRead.confirm.submit": "켜기",
   "networkAccess.createdBy": "더한 사람 {name} · {at}",
   "networkAccess.createdByUnknown": "알 수 없음",
   "networkAccess.added":
@@ -303,6 +327,31 @@ export const networkAccessEn: Record<keyof typeof networkAccessKo, string> = {
   "networkAccess.otherPaths":
     "This table is the addresses WebFetch and programs in a session (curl and the like) open. Web search is set apart from it: the model provider searches and returns only the results, so turn it on or off and pick its domains in the web search settings.",
   "networkAccess.private": "Private address",
+  "publicWebRead.title": "Public web reading",
+  "publicWebRead.note":
+    "This is separate from the allowed address table. Listed addresses open whatever this switch says. Web search is turned on and off on its own.",
+  "publicWebRead.ipNote":
+    "An address written as an IP does not open. Add it to the allowed addresses if you need it.",
+  "publicWebRead.workspace.label": "Public web reading for the whole workspace",
+  "publicWebRead.workspace.savedOn":
+    "Public web reading is on for every session in the workspace.",
+  "publicWebRead.workspace.savedOff":
+    "Public web reading is off for the workspace. Agents that have it on keep it.",
+  "publicWebRead.agent.label": "Public web reading for this agent",
+  "publicWebRead.agent.workspaceOn":
+    "The workspace has it on, so this agent has it too.",
+  "publicWebRead.agent.adminOnly": "Only workspace admins can change this.",
+  "publicWebRead.agent.savedOn": "This agent now has public web reading.",
+  "publicWebRead.agent.savedOff":
+    "This agent no longer has public web reading of its own.",
+  "publicWebRead.confirm.title": "Turn on public web reading?",
+  "publicWebRead.confirm.exfiltration":
+    "Content can leave in the URL and query of a read request, and that path opens to every public address.",
+  "publicWebRead.confirm.certificate":
+    "HTTPS requests from tools that do not trust the Werft CA will fail.",
+  "publicWebRead.confirm.shell":
+    "It opens for programs such as curl inside a session, not only for WebFetch.",
+  "publicWebRead.confirm.submit": "Turn on",
   "networkAccess.createdBy": "Added by {name} · {at}",
   "networkAccess.createdByUnknown": "Unknown",
   "networkAccess.added":
@@ -561,6 +610,33 @@ export const networkAccessJa: Record<keyof typeof networkAccessKo, string> = {
   "networkAccess.otherPaths":
     "この表は、WebFetch とセッション内のプログラム（curl など）が開くアドレスです。Web 検索はこの表とは別に決めます。検索はモデル提供元が代わりに行い結果だけを返すため、オン・オフと検索するドメインは Web 検索の設定で変えます。",
   "networkAccess.private": "プライベートアドレス",
+  "publicWebRead.title": "公開 Web の読み取り",
+  "publicWebRead.note":
+    "許可アドレスの表とは別の設定です。表にあるアドレスはこのスイッチに関係なく開きます。Web 検索は別にオン・オフします。",
+  "publicWebRead.ipNote":
+    "IP で指定したアドレスは開きません。必要な場合は許可アドレスに追加してください。",
+  "publicWebRead.workspace.label": "ワークスペース全体の公開 Web の読み取り",
+  "publicWebRead.workspace.savedOn":
+    "ワークスペースのすべてのセッションで公開 Web の読み取りをオンにしました。",
+  "publicWebRead.workspace.savedOff":
+    "ワークスペースの公開 Web の読み取りをオフにしました。エージェントごとのオンはそのままです。",
+  "publicWebRead.agent.label": "このエージェントの公開 Web の読み取り",
+  "publicWebRead.agent.workspaceOn":
+    "ワークスペースでオンのため、このエージェントもオンです。",
+  "publicWebRead.agent.adminOnly":
+    "変更できるのはワークスペースの管理者だけです。",
+  "publicWebRead.agent.savedOn":
+    "このエージェントの公開 Web の読み取りをオンにしました。",
+  "publicWebRead.agent.savedOff":
+    "このエージェントの公開 Web の読み取りをオフにしました。",
+  "publicWebRead.confirm.title": "公開 Web の読み取りをオンにしますか？",
+  "publicWebRead.confirm.exfiltration":
+    "読み取りリクエストの URL とクエリに内容を載せて外へ送ることができ、その経路がすべての公開アドレスに開きます。",
+  "publicWebRead.confirm.certificate":
+    "Werft CA を信頼しないツールの HTTPS リクエストは失敗します。",
+  "publicWebRead.confirm.shell":
+    "WebFetch だけでなく、セッション内の curl などのプログラムにも開きます。",
+  "publicWebRead.confirm.submit": "オンにする",
   "networkAccess.createdBy": "追加した人 {name} · {at}",
   "networkAccess.createdByUnknown": "不明",
   "networkAccess.added":
