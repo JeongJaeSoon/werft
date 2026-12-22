@@ -18,12 +18,6 @@ import { SECTION_BODY } from "../../components/section-body.ts";
 import { StatusScreen } from "../../components/status-screen.tsx";
 import { useI18n } from "../../i18n/i18n.tsx";
 
-const NOTES = [
-  "workspace.webSearchQuery",
-  "workspace.webSearchPages",
-  "workspace.webSearchSeparate",
-] as const;
-
 /**
  * Whether this agent may use WebSearch, for whoever manages it. Only the
  * workspace's admins get a switch, and only while the workspace has it on.
@@ -103,13 +97,11 @@ function WebSearchSection({ agentId }: { readonly agentId: string }) {
                     </Text>
                   </li>
                 )}
-                {NOTES.map((note) => (
-                  <li key={note}>
-                    <Text as="span" variant="meta">
-                      {t(note)}
-                    </Text>
-                  </li>
-                ))}
+                <li>
+                  <Text as="span" variant="meta">
+                    {t("workspace.webSearchNote")}
+                  </Text>
+                </li>
               </ul>
               {save.error ? (
                 <FieldError>

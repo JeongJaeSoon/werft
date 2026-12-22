@@ -418,7 +418,7 @@ describe("워크스페이스 설정", () => {
     );
   });
 
-  test("[보안] 관리자가 웹 검색을 켜면 저장하고, 스위치 옆에 검색어·결과 쪽·다른 길 세 줄이 보인다", async () => {
+  test("[보안] 관리자가 웹 검색을 켜면 저장하고, 스위치 옆 설명 줄은 남고 꺼져 있을 때만의 안내는 사라진다", async () => {
     const SEARCH = `/v1/workspaces/${WORKSPACE_ID}/web-search`;
     let saved: { web_search: boolean; web_search_domains: unknown } = {
       web_search: false,
@@ -451,17 +451,17 @@ describe("워크스페이스 설정", () => {
       name: "세션에서 웹 검색 쓰기",
     });
     expect(toggle.getAttribute("aria-checked")).toBe("false");
-    const described = (toggle.getAttribute("aria-describedby") ?? "")
-      .split(" ")
-      .map((id) => document.getElementById(id)?.textContent)
-      .join(" ");
-    for (const line of [
-      "검색어가 모델 회사 검색으로 나갑니다.",
-      "결과 쪽을 읽으려면 허용 주소나 공개 웹 읽기가 필요합니다.",
-      "허용 주소와 공개 웹 읽기는 웹 검색을 막거나 열지 않습니다. 웹 검색은 이 스위치로만 켜고 끕니다.",
-    ]) {
-      expect(described).toContain(line);
-    }
+    const described = () =>
+      (toggle.getAttribute("aria-describedby") ?? "")
+        .split(" ")
+        .map((id) => document.getElementById(id)?.textContent)
+        .join(" ");
+    expect(described()).toContain(
+      "모델 제공사가 검색하고 결과를 에이전트에게 돌려줍니다. 에이전트가 주소를 직접 여는 것(WebFetch, curl 등)은 이 스위치와 관계없이 허용 주소 표를 따릅니다.",
+    );
+    expect(described()).toContain(
+      "새 워크스페이스에서는 꺼져 있습니다. 켜면 이 워크스페이스의 모든 에이전트가 쓸 수 있고, 에이전트마다 따로 끌 수 있습니다.",
+    );
     const user = await setupUser();
     await user.click(toggle);
     expect((await screen.findByRole("status")).textContent).toBe(
@@ -472,6 +472,12 @@ describe("워크스페이스 설정", () => {
     ).toEqual([{ web_search: true, web_search_domains: null }]);
     await waitFor(() =>
       expect(toggle.getAttribute("aria-checked")).toBe("true"),
+    );
+    expect(described()).toContain(
+      "모델 제공사가 검색하고 결과를 에이전트에게 돌려줍니다. 에이전트가 주소를 직접 여는 것(WebFetch, curl 등)은 이 스위치와 관계없이 허용 주소 표를 따릅니다.",
+    );
+    expect(region.textContent).not.toContain(
+      "새 워크스페이스에서는 꺼져 있습니다. 켜면 이 워크스페이스의 모든 에이전트가 쓸 수 있고, 에이전트마다 따로 끌 수 있습니다.",
     );
   });
 
@@ -536,7 +542,7 @@ describe("워크스페이스 설정", () => {
     ]);
   });
 
-  test("멤버는 웹 검색을 읽기만 하고, 목록과 세 줄 안내를 본다", async () => {
+  test("멤버는 웹 검색을 읽기만 하고, 목록과 설명 줄, 꺼져 있을 때의 안내를 본다", async () => {
     const body = memberMe();
     renderAt("/settings/workspace", {
       "GET /v1/auth/me": () =>
@@ -562,7 +568,10 @@ describe("워크스페이스 설정", () => {
     expect(region.textContent).toContain("세션이 웹 검색을 쓰지 않습니다.");
     expect(region.textContent).toContain("차단 목록: spam.example.com");
     expect(region.textContent).toContain(
-      "허용 주소와 공개 웹 읽기는 웹 검색을 막거나 열지 않습니다.",
+      "모델 제공사가 검색하고 결과를 에이전트에게 돌려줍니다. 에이전트가 주소를 직접 여는 것(WebFetch, curl 등)은 이 스위치와 관계없이 허용 주소 표를 따릅니다.",
+    );
+    expect(region.textContent).toContain(
+      "새 워크스페이스에서는 꺼져 있습니다. 켜면 이 워크스페이스의 모든 에이전트가 쓸 수 있고, 에이전트마다 따로 끌 수 있습니다.",
     );
   });
 

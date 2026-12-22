@@ -202,13 +202,10 @@ export const workspaceKo = {
   "workspace.eventsReason.not_found": "이 앱은 더 이상 없습니다.",
   "workspace.webSearch": "웹 검색(WebSearch)",
   "workspace.webSearchLabel": "세션에서 웹 검색 쓰기",
-  "workspace.webSearchHint":
-    "새 워크스페이스는 꺼진 채로 시작합니다. 켜 두면 에이전트 권한 탭에서 에이전트 하나만 끌 수 있습니다.",
-  "workspace.webSearchQuery": "검색어가 모델 회사 검색으로 나갑니다.",
-  "workspace.webSearchPages":
-    "결과 쪽을 읽으려면 허용 주소나 공개 웹 읽기가 필요합니다.",
-  "workspace.webSearchSeparate":
-    "허용 주소와 공개 웹 읽기는 웹 검색을 막거나 열지 않습니다. 웹 검색은 이 스위치로만 켜고 끕니다.",
+  "workspace.webSearchNote":
+    "모델 제공사가 검색하고 결과를 에이전트에게 돌려줍니다. 에이전트가 주소를 직접 여는 것(WebFetch, curl 등)은 이 스위치와 관계없이 허용 주소 표를 따릅니다.",
+  "workspace.webSearchOffNote":
+    "새 워크스페이스에서는 꺼져 있습니다. 켜면 이 워크스페이스의 모든 에이전트가 쓸 수 있고, 에이전트마다 따로 끌 수 있습니다.",
   "workspace.webSearchSavedOn":
     "이제부터 세션이 웹 검색을 쓸 수 있습니다. 에이전트 권한 탭에서 끈 에이전트는 쓰지 않습니다.",
   "workspace.webSearchSavedOff":
@@ -441,14 +438,10 @@ export const workspaceEn: Record<keyof typeof workspaceKo, string> = {
   "workspace.eventsReason.not_found": "This app no longer exists.",
   "workspace.webSearch": "Web search (WebSearch)",
   "workspace.webSearchLabel": "Let sessions use web search",
-  "workspace.webSearchHint":
-    "A new workspace starts with it off. While it is on, you can turn it off for one agent in the agent's Permissions tab.",
-  "workspace.webSearchQuery":
-    "Search queries go to the model provider's search.",
-  "workspace.webSearchPages":
-    "Reading a result page needs an allowed address or public web reads.",
-  "workspace.webSearchSeparate":
-    "Allowed addresses and public web reads neither block nor open web search. Only this switch turns it on or off.",
+  "workspace.webSearchNote":
+    "The model provider searches and returns the results to the agent. Addresses the agent opens itself (WebFetch, curl and so on) follow the allowed-address table whatever this switch says.",
+  "workspace.webSearchOffNote":
+    "Off in new workspaces. Turned on, every agent in this workspace can use it, and each agent can be turned off on its own.",
   "workspace.webSearchSavedOn":
     "Sessions can use web search from now on, except agents turned off in their Permissions tab.",
   "workspace.webSearchSavedOff":
@@ -684,13 +677,10 @@ export const workspaceJa: Record<keyof typeof workspaceKo, string> = {
   "workspace.eventsReason.not_found": "このアプリはもうありません。",
   "workspace.webSearch": "Web 検索(WebSearch)",
   "workspace.webSearchLabel": "セッションで Web 検索を使う",
-  "workspace.webSearchHint":
-    "新しいワークスペースはオフで始まります。オンの間は、エージェントの権限タブでエージェントごとにオフにできます。",
-  "workspace.webSearchQuery": "検索語はモデル提供元の検索に送られます。",
-  "workspace.webSearchPages":
-    "結果のページを読むには、許可するアドレスか公開 Web の読み取りが必要です。",
-  "workspace.webSearchSeparate":
-    "許可するアドレスと公開 Web の読み取りは、Web 検索を止めも開きもしません。Web 検索はこのスイッチだけでオン・オフします。",
+  "workspace.webSearchNote":
+    "モデル提供元が検索し、結果をエージェントに返します。エージェントが自分でアドレスを開くこと（WebFetch、curl など）は、このスイッチと関係なく許可アドレスの表に従います。",
+  "workspace.webSearchOffNote":
+    "新しいワークスペースではオフです。オンにするとこのワークスペースのすべてのエージェントが使え、エージェントごとにオフにできます。",
   "workspace.webSearchSavedOn":
     "これからセッションは Web 検索を使えます。権限タブでオフにしたエージェントを除きます。",
   "workspace.webSearchSavedOff":

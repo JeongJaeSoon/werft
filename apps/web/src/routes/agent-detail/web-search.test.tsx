@@ -38,7 +38,7 @@ function server(
 }
 
 describe("[보안] an agent's web search", () => {
-  test("a workspace admin turns it off for this agent, with the query and the other paths said beside the switch", async () => {
+  test("a workspace admin turns it off for this agent, with what the switch covers said beside it", async () => {
     const { api } = renderAt(
       ACCESS,
       server({ web_search_off: false, workspace_web_search: true }),
@@ -52,13 +52,9 @@ describe("[보안] an agent's web search", () => {
       .split(" ")
       .map((id) => document.getElementById(id)?.textContent)
       .join(" ");
-    for (const line of [
-      "검색어가 모델 회사 검색으로 나갑니다.",
-      "결과 쪽을 읽으려면 허용 주소나 공개 웹 읽기가 필요합니다.",
-      "허용 주소와 공개 웹 읽기는 웹 검색을 막거나 열지 않습니다. 웹 검색은 이 스위치로만 켜고 끕니다.",
-    ]) {
-      expect(described).toContain(line);
-    }
+    expect(described).toContain(
+      "모델 제공사가 검색하고 결과를 에이전트에게 돌려줍니다. 에이전트가 주소를 직접 여는 것(WebFetch, curl 등)은 이 스위치와 관계없이 허용 주소 표를 따릅니다.",
+    );
     const user = await setupUser();
     await user.click(toggle);
     expect(

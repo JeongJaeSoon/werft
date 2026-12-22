@@ -49,11 +49,31 @@ export function domainsOfText(text: string): string[] {
     });
 }
 
-const NOTES = [
-  "workspace.webSearchQuery",
-  "workspace.webSearchPages",
-  "workspace.webSearchSeparate",
-] as const;
+/**
+ * What the switch does and does not cover, and, while it is off, that a new
+ * workspace starts so and what turning it on opens.
+ */
+export function WebSearchNotes({
+  id,
+  off,
+}: {
+  readonly id?: string | undefined;
+  readonly off: boolean;
+}) {
+  const { t } = useI18n();
+  return (
+    <div id={id} className="flex flex-col gap-1">
+      <Text as="p" variant="meta" className="m-0">
+        {t("workspace.webSearchNote")}
+      </Text>
+      {off ? (
+        <Text as="p" variant="meta" className="m-0">
+          {t("workspace.webSearchOffNote")}
+        </Text>
+      ) : null}
+    </div>
+  );
+}
 
 /**
  * WebSearch for the whole workspace, and the one domain list its searches
@@ -74,7 +94,6 @@ export function WebSearchSetting({
   const settings = me?.workspace?.settings;
   const enabled = settings?.web_search ?? false;
   const stored = settings?.web_search_domains ?? null;
-  const hintId = useId();
   const notesId = useId();
   const reasonId = useId();
   const reason = useHasPermission("workspace.manage")
@@ -113,25 +132,12 @@ export function WebSearchSetting({
   return (
     <SettingsSection
       title={t("workspace.webSearch")}
-      description={t("workspace.webSearchHint")}
-      descriptionId={hintId}
       rows={
         <SettingRow
           title={t("workspace.webSearchLabel")}
           meta={
             <div className="flex flex-col gap-1">
-              <ul
-                id={notesId}
-                className="m-0 flex list-none flex-col gap-1 p-0"
-              >
-                {NOTES.map((note) => (
-                  <li key={note}>
-                    <Text as="span" variant="meta">
-                      {t(note)}
-                    </Text>
-                  </li>
-                ))}
-              </ul>
+              <WebSearchNotes id={notesId} off={!enabled} />
               {reason === undefined ? null : (
                 <Text as="div" variant="meta" id={reasonId}>
                   {reason}
@@ -153,7 +159,7 @@ export function WebSearchSetting({
             <Switch
               checked={enabled}
               aria-label={t("workspace.webSearchLabel")}
-              aria-describedby={`${hintId} ${notesId}${reason === undefined ? "" : ` ${reasonId}`}`}
+              aria-describedby={`${notesId}${reason === undefined ? "" : ` ${reasonId}`}`}
               aria-disabled={save.isPending || undefined}
               disabled={reason !== undefined || me?.workspace === undefined}
               onCheckedChange={(next) =>
@@ -306,11 +312,7 @@ export function WebSearchValue() {
   const settings = useMe()?.workspace?.settings;
   const domains = settings?.web_search_domains ?? null;
   return (
-    <SettingsSection
-      title={t("workspace.webSearch")}
-      description={t("workspace.webSearchHint")}
-      box
-    >
+    <SettingsSection title={t("workspace.webSearch")} box>
       <div>
         {t(
           settings?.web_search
@@ -328,15 +330,7 @@ export function WebSearchValue() {
           )}
         </div>
       )}
-      <ul className="m-0 flex list-none flex-col gap-1 p-0">
-        {NOTES.map((note) => (
-          <li key={note}>
-            <Text as="span" variant="meta">
-              {t(note)}
-            </Text>
-          </li>
-        ))}
-      </ul>
+      <WebSearchNotes off={!settings?.web_search} />
     </SettingsSection>
   );
 }
