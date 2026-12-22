@@ -35,7 +35,7 @@ import {
 import { useHasPermission, useRole } from "../auth/guard.tsx";
 import { useInboxCount } from "../components/work-nav.tsx";
 import { knownCodeLabel, useI18n } from "../i18n/i18n.tsx";
-import { objectParticle } from "../i18n/korean-particle.ts";
+import { objectParticle, subjectParticle } from "../i18n/korean-particle.ts";
 import { expiryState } from "./api-keys.tsx";
 import { useOpenEgressRequestCount } from "./egress-allow-requests-data.ts";
 import { useInstallationLimits } from "./execution-now.tsx";
@@ -305,7 +305,10 @@ export function useHomeTodos(now: number) {
         title: t(
           used.stopped ? "home.todo.budgetOut" : "home.todo.budgetStopped",
           {
-            agent: agent.name,
+            agent:
+              locale === "ko"
+                ? `${agent.name}${subjectParticle(agent.name)}`
+                : agent.name,
             percent: limit > 0 ? Math.floor((spent / limit) * 100) : 100,
           },
         ),

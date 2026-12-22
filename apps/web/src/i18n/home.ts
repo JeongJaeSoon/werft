@@ -52,8 +52,8 @@ export const homeKo = {
   "home.todo.toSessions": "세션 관리에서 보기",
   "home.todo.toAgents": "에이전트 관리에서 보기",
   "home.todo.budgetStopped":
-    "{agent} 에이전트가 이번 달 예산의 {percent}%를 써서 스스로 하는 일이 멈췄습니다",
-  "home.todo.budgetOut": "{agent} 에이전트가 이번 달 예산을 다 썼습니다",
+    "{agent} 이번 달 예산의 {percent}%를 써서 스스로 하는 일이 멈췄습니다",
+  "home.todo.budgetOut": "{agent} 이번 달 예산을 다 썼습니다",
   "home.todo.budgetOutNote": "다음 달 1일까지 새 호출을 시작하지 않습니다.",
   "home.todo.budgetPace": "이 속도면 {date}에 다 씁니다.",
   "home.todo.toBudget": "예산 보기",
