@@ -493,7 +493,8 @@ describe("Slack first-suggestion line", () => {
     renderAt(
       DETAIL,
       routes({
-        view: () => json(200, proactive({ state: "off" })),
+        view: () =>
+          json(200, proactive({ state: "off", switches_mention_path: true })),
         extra: {
           [`PUT ${PATH}/slack/proactive`]: () =>
             apiError(409, "REVISION_CONFLICT", "runtime", false, {
@@ -507,9 +508,42 @@ describe("Slack first-suggestion line", () => {
     await user.click(
       await within(box).findByRole("switch", { name: "먼저 제안하기" }),
     );
+    // Asked first, as the turn on would switch the mention path too.
+    await user.click(
+      within(await screen.findByRole("dialog")).getByRole("button", {
+        name: "켜기",
+      }),
+    );
     const alert = await within(box).findByRole("alert");
     expect(alert.textContent).toContain(
       "이 설치에는 대화 실행기가 없어 먼저 제안하기를 켤 수 없습니다.",
+    );
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
+
+  test("a save that changed the server and then failed shows the error, and the switch reads the server again", async () => {
+    let current = proactive({ state: "on" });
+    renderAt(
+      DETAIL,
+      routes({
+        view: () => json(200, current),
+        extra: {
+          [`PUT ${PATH}/slack/proactive`]: () => {
+            current = proactive({ state: "off" });
+            return apiError(500, "INTERNAL", "boom", true);
+          },
+        },
+      }),
+    );
+    const box = await line();
+    const user = await setupUser();
+    const toggle = await within(box).findByRole("switch", {
+      name: "먼저 제안하기",
+    });
+    await user.click(toggle);
+    await within(box).findByRole("alert");
+    await waitFor(() =>
+      expect(toggle.getAttribute("aria-checked")).toBe("false"),
     );
   });
 
