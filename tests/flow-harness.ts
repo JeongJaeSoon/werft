@@ -1,9 +1,11 @@
 import { afterAll, beforeAll } from "bun:test";
 import * as schema from "@werft-ai/db";
 import {
+  createDatabaseIdentityReader,
   createPostgresPendingRequests,
   createPostgresSessionControl,
   createPostgresSessionReader,
+  createPostgresSessionShareStore,
   createPostgresSessionUnitOfWork,
   createPostgresTurnInterrupts,
   createPostgresWorkerPendingStore,
@@ -31,8 +33,10 @@ import { registerSessionRoutes } from "../apps/control-host/src/api/routes/sessi
 import { registerWorkerRoutes } from "../apps/control-host/src/api/routes/workers/worker.ts";
 import { PostgresSessionNotifier } from "../apps/control-host/src/api/session-notifier.ts";
 import {
+  asPerson,
   bearerFor,
   storedKeys,
+  withTestPeople,
 } from "../apps/control-host/src/api/test-support/bearer.ts";
 import {
   allowingPolicy,
@@ -84,7 +88,21 @@ export function flowHarness(options: FlowHarnessOptions): FlowHarness {
     pool = new Pool({ connectionString: database.url, max: 16 });
     db = drizzle(pool, { schema });
     releaseId = await releaseIn(db, owner);
+    // The person `asPerson` signs in as: an admin of the owner's workspace.
+    await db.insert(schema.users).values({
+      id: owner,
+      email: `${owner}@example.invalid`,
+      passwordHash: null,
+      displayName: "admin",
+    });
+    await db
+      .insert(schema.memberships)
+      .values({ workspaceId: owner, userId: owner, role: "admin" });
     await allowRepositories(db, owner, ["sample-app"]);
+    // A person answers, and who may is read from where the request was asked.
+    const approving = createAuthorizationPolicy({
+      sessions: createPostgresSessionShareStore(db),
+    });
     const logger = createLogger({ sinks: [] });
     notifier = new PostgresSessionNotifier(database.url, logger);
     await notifier.start();
@@ -96,7 +114,10 @@ export function flowHarness(options: FlowHarnessOptions): FlowHarness {
     const sessions = startingInWorkspace(
       createSessionService({
         place: { observe: async () => {} },
-        authorization: createAuthorizationPolicy(),
+        // A personal key is judged by the member who made it.
+        authorization: createAuthorizationPolicy({
+          identity: createDatabaseIdentityReader(db),
+        }),
         inputs: createPostgresSessionUnitOfWork(db),
         controls: createPostgresSessionControl(db),
         reader: createPostgresSessionReader(db),
@@ -125,7 +146,7 @@ export function flowHarness(options: FlowHarnessOptions): FlowHarness {
       pending: createPostgresWorkerPendingStore(db),
       // As the control host composes it: a parked allow is judged again on
       // its giver before the call it allows.
-      authorization: createAuthorizationPolicy(),
+      authorization: approving,
       options: {
         leaseTtlMs: 30_000,
         sessionBudget: { costUsd: 1_000, tokens: null },
@@ -134,6 +155,7 @@ export function flowHarness(options: FlowHarnessOptions): FlowHarness {
     });
     const app = createApiApp({
       keyStore: storedKeys(db),
+      identity: withTestPeople(),
       logger,
       registerRoutes: (router) => {
         registerSessionRoutes(router, sessions);
@@ -141,7 +163,7 @@ export function flowHarness(options: FlowHarnessOptions): FlowHarness {
           registerPendingRoutes(
             router,
             createPendingRequestService({
-              authorization: createAuthorizationPolicy(),
+              authorization: approving,
               store: createPostgresPendingRequests(db),
             }),
           );
@@ -176,15 +198,18 @@ export function flowHarness(options: FlowHarnessOptions): FlowHarness {
 
   const base = () => `http://127.0.0.1:${server.port}`;
 
+  // The owner's key, or the owner signed in where no key may call: answering.
   function call(path: string, init: RequestInit = {}) {
-    return fetch(`${base()}${path}`, {
-      ...init,
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: bearerFor(owner),
-        ...init.headers,
-      },
-    });
+    return fetch(
+      ...asPerson(`${base()}${path}`, {
+        ...init,
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: bearerFor(owner),
+          ...init.headers,
+        },
+      }),
+    );
   }
 
   function post(path: string, body: unknown) {

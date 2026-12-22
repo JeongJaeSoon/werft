@@ -36,6 +36,7 @@ describe("API key queries", () => {
       ownerId: "owner-a",
       keyHash: digest,
       scopes: ["sessions:read", "sessions:write"],
+      kind: "operator",
     });
 
     const [stored] = await db.select().from(apiKeys);
@@ -64,6 +65,7 @@ describe("API key queries", () => {
       ownerId: "owner-a",
       keyHash: digest,
       scopes: ["sessions:read"],
+      kind: "operator",
     });
     const lastUsed = async () =>
       (
@@ -106,6 +108,7 @@ describe("API key queries", () => {
       ownerId: "owner-a",
       keyHash: digest,
       scopes: null,
+      kind: "operator",
     });
     expect((await findApiKey(db, digest))?.scopes).toBeNull();
   });
@@ -117,6 +120,7 @@ describe("API key queries", () => {
         ownerId: "owner-a",
         keyHash: new Uint8Array(32).fill(4),
         scopes: ["sessions:admin" as "sessions:read"],
+        kind: "operator",
       }),
     ).rejects.toThrow();
   });
@@ -131,6 +135,7 @@ describe("API key queries", () => {
       ownerId: workspaceId,
       keyHash: new Uint8Array(32).fill(9),
       scopes: ["sessions:read"],
+      kind: "operator",
     }).then(
       () => null,
       (error: Error) => error.message,
@@ -161,6 +166,7 @@ describe("API key queries", () => {
       ownerId: "owner-a",
       keyHash: digest,
       scopes: ["sessions:read"],
+      kind: "operator",
       expiresAt: new Date(Date.now() - 1000),
     });
     expect(await findApiKey(db, digest)).toBeNull();
@@ -207,6 +213,7 @@ describe("API key queries", () => {
       workspaceId,
       keyHash: agentKey,
       scopes: ["sessions:read"],
+      kind: "agent",
       agentId,
       createdByUserId: userId,
     });

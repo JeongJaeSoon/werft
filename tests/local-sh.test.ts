@@ -296,7 +296,7 @@ echo '{"status":"ready"}'
     expect(await calls("docker-calls")).toContain("volume rm ws-1");
   });
 
-  test("demo-key makes the demo owner's personal key through the key route: the owner's cookie on stdin alone, the key on stdout, and nothing of the keys CLI", async () => {
+  test("demo-key makes the demo owner's personal key through the key route: the owner's cookie on stdin alone, the key on stdout", async () => {
     const result = await run([
       "demo-key",
       "--scopes",
@@ -313,8 +313,6 @@ echo '{"status":"ready"}'
     );
     const docker = (await calls("docker-calls")).join("\n");
     expect(docker).not.toContain("stub-cookie");
-    expect(docker).not.toContain("keys.ts");
-    expect(docker).not.toContain("--personal");
   });
 
   test("demo-key takes --scopes and nothing else, without calling docker", async () => {
@@ -330,17 +328,6 @@ echo '{"status":"ready"}'
         "usage: scripts/local.sh demo-key --scopes",
       );
     }
-    expect(await calls("docker-calls")).toEqual([]);
-  });
-
-  test("key with no argument names the operator form and where a personal key is made, without calling docker", async () => {
-    const result = await run(["key"]);
-    expect(result.exitCode).not.toBe(0);
-    expect(result.stderr).toContain("key <owner> --scopes");
-    expect(result.stderr).toContain(
-      "a personal key is made by its owner on the web console",
-    );
-    expect(result.stderr).not.toContain("--personal");
     expect(await calls("docker-calls")).toEqual([]);
   });
 
@@ -1385,7 +1372,7 @@ echo "$VITE_API_TARGET $*" >> "${dir}/bun-calls"
 
 /**
  * scripts/k8s-api.sh against a kubectl stand-in: the Deployment it execs into
- * follows the chart's fullname rule, and only the three operator CLIs run.
+ * follows the chart's fullname rule, and only the two operator CLIs run.
  * It shares this file with local.sh, the other operator wrapper, because the
  * CI integration matrix assigns test files by name.
  */
@@ -1420,13 +1407,7 @@ printf '%s\\n' "$@" > "${dir}/kubectl-args"
     (await readFile(join(dir, "kubectl-args"), "utf8")).trimEnd().split("\n");
 
   test("execs the CLI in the default release's api Deployment", async () => {
-    const result = run([
-      "keys",
-      "create",
-      "team a",
-      "--scopes",
-      "sessions:read",
-    ]);
+    const result = run(["grants", "revoke", "team a", "--reason", "left"]);
     expect(result.exitCode).toBe(0);
     expect(await kubectlArgs()).toEqual([
       "-n",
@@ -1439,11 +1420,11 @@ printf '%s\\n' "$@" > "${dir}/kubectl-args"
       "--",
       "bun",
       "run",
-      "apps/control-host/src/cli/keys.ts",
-      "create",
+      "apps/control-host/src/cli/grants.ts",
+      "revoke",
       "team a",
-      "--scopes",
-      "sessions:read",
+      "--reason",
+      "left",
     ]);
   });
 
@@ -1468,13 +1449,13 @@ printf '%s\\n' "$@" > "${dir}/kubectl-args"
 
   test("truncates the fullname to 50 characters like the chart", async () => {
     // 45 + "-werft" = 51, one over.
-    run(["keys", "revoke", "x"], { RELEASE: "r".repeat(45) });
+    run(["grants", "revoke", "x"], { RELEASE: "r".repeat(45) });
     expect((await kubectlArgs())[3]).toBe(`deploy/${"r".repeat(45)}-werf-api`);
 
-    run(["keys", "revoke", "x"], { RELEASE: "r".repeat(44) });
+    run(["grants", "revoke", "x"], { RELEASE: "r".repeat(44) });
     expect((await kubectlArgs())[3]).toBe(`deploy/${"r".repeat(44)}-werft-api`);
 
-    run(["keys", "revoke", "x"], { RELEASE: `${"r".repeat(49)}-x` });
+    run(["grants", "revoke", "x"], { RELEASE: `${"r".repeat(49)}-x` });
     expect((await kubectlArgs())[3]).toBe(`deploy/${"r".repeat(49)}-api`);
   });
 

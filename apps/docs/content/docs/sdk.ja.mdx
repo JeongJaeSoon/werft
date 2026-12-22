@@ -55,7 +55,7 @@ const approver = werft.withOptions({
 | `sessions.create` · `get` · `list` · `usage` | セッションの作成・取得・一覧・使用量 | [セッション開始](/sessions/start) |
 | `sessions.messages.send`, `sessions.turns.get` · `list` | メッセージ送信とターン取得 | [メッセージ送信](/messages/send) |
 | `sessions.events.stream` | SSE イベントストリーム購読 | [ストリーミングの受信](/messages/streaming) |
-| `sessions.requests.list` · `answer` | 権限リクエスト・質問の取得と応答 | [承認待ちと再開](/sessions/waiting-and-resume) |
+| `sessions.requests.list` | 権限リクエスト・質問の取得（回答は Webコンソール・Slack） | [承認待ちと再開](/sessions/waiting-and-resume) |
 | `sessions.interrupt` · `pause` · `resume` · `terminate` · `close` | セッションの制御とクローズ | [状態とライフサイクル](/sessions/lifecycle)、[クローズ](/sessions/close) |
 | `sessions.recoveryDecisions.create` | 復旧判断の送信 | [状態とライフサイクル](/sessions/lifecycle) |
 | `sessions.pushRequests.create` · `list` · `get` · `openPullRequest` · `commentPullRequest` | push リクエストと PR 操作 | [push リクエストとレシート](/approvals/request) |
@@ -93,7 +93,7 @@ SDK が自動で再試行するのは読み取り（`GET`）と `Idempotency-Key
 
 `Retry-After` ヘッダーがあればその時間だけ待ち、`maxRetryDelayMs`（既定 60 秒）を超える場合は待たずに即失敗して `retryAfterMs` に値を入れます。ヘッダーがなければ `min(0.5 秒·2^n, 8 秒, maxRetryDelayMs)` の範囲でランダムに待機します。`waitForTurn`・`waitForReceipt`・`waitForPushRequest` は再試行可能な読み取り失敗を次回確認へ回し、`Retry-After` があればイベントが届いても早めません。
 
-`Idempotency-Key` が必要なコマンドは呼び出しごとにキーを 1 つ確定し（指定した `{ idempotencyKey }` または自動生成）、すべての再試行で同じキーを送ります。`sessions.requests.answer` の既定キーは `answer:<request_id>` です。プロセス再起動後も安全に再試行するには、エラーの `idempotencyKey` を保存して `{ idempotencyKey }` で渡します。
+`Idempotency-Key` が必要なコマンドは呼び出しごとにキーを 1 つ確定し（指定した `{ idempotencyKey }` または自動生成）、すべての再試行で同じキーを送ります。プロセス再起動後も安全に再試行するには、エラーの `idempotencyKey` を保存して `{ idempotencyKey }` で渡します。
 
 ## イベントストリーム
 
@@ -106,33 +106,21 @@ for await (const event of stream) {
 
 ストリームは切断時に `Last-Event-ID` で再接続し、ターンやセッション終了後も自動では閉じないため `signal` か `stream.close()` で終了します。400・401・403・404・410 は反復を止めて `APIError` を投げます。未読イベントが 10,000 件を超えると保持分をすべて返したあと `code: "STREAM_OVERFLOW"` の `WerftError` を投げるため、`stream.lastEventId` で再開すれば欠落しません。`lastEventId` を省くと先頭から再送され、所有者ごとの同時ストリーム上限を超えると 429 になります。
 
-## ターン待機と権限リクエスト応答
+## ターン待機
 
-`waitForTurn` は 2 秒ごとに REST でターン状態を確認し、同じループ内で待機中のリクエストを `onRequest` ハンドラーへ渡します。
+`waitForTurn` は 2 秒ごとに REST でターン状態を確認します。
 
 ```ts
-import { type PendingRequestHandlers, waitForTurn } from "@werft-ai/sdk";
-
-const approvals: PendingRequestHandlers = {
-  permission(request) {
-    const command = (request.input as { command?: unknown } | null)?.command;
-    if (request.tool === "Bash" && command === "git status") return { action: "allow" };
-    return { action: "deny", reason: "This script only allows: git status" };
-  },
-};
+import { waitForTurn } from "@werft-ai/sdk";
 
 const turn = await waitForTurn(werft, sessionId, turnId, {
   signal: AbortSignal.timeout(30 * 60_000),
-  onRequest: approvals,
-  onAnswer: (outcome) => console.log(outcome.request_id, outcome.outcome),
   events: { onEvent: (event) => console.log(event.kind) },
 });
 console.log(turn.status);
 ```
 
-完了判定は `GET …/turns/{turn_id}` の `status` が終了状態（`completed`・`failed`・`interrupted`・`cancelled`・`outcome_unknown`）になるか `ended_at` が入った時点であり、`result` イベントは完了判定ではありません。`onRequest` ハンドラーはセキュリティ境界なので、厳密に一致する入力だけを許可し、それ以外は `reason` を付けて拒否します。`undefined` を返すか該当 kind のハンドラーを置かなければリクエストは開いたまま残り、Webコンソールや Slack の人が応答できます。
-
-回答結果（`AnswerOutcome`）は `accepted`、`left_open`、`too_late`（`REQUEST_EXPIRED`・`REQUEST_STALE`）、`conflict` の 4 種です。API 応答には `sessions:approve` が必要で、ワークスペース内の個人・エージェントキーはスコープがあっても `403 FORBIDDEN`（`reason_code: web_session_required`）になるため、開発用サーバーの運用者キー以外はハンドラーなしで待機します。期限は `signal` のみで、`events` を有効にすると追加ストリームで検知を早め、失敗時はポーリングで継続します。1 回だけ処理するには `answerPending(werft, sessionId, approvals)` を使います。
+完了判定は `GET …/turns/{turn_id}` の `status` が終了状態（`completed`・`failed`・`interrupted`・`cancelled`・`outcome_unknown`）になるか `ended_at` が入った時点であり、`result` イベントは完了判定ではありません。権限リクエストや質問で止まったターンは、Webコンソールか Slack で人が回答するまで終わりません。期限は `signal` のみで、`events` を有効にすると追加ストリームで検知を早め、失敗時はポーリングで継続します。
 
 ## セッションのクローズと push
 

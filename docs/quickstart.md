@@ -69,7 +69,7 @@ scripts/local.sh status
 - `reconciler`(pass가 끝날 때마다 10초 쉬고 다음 pass를 돈다. lease가 만료된 세션을 다시 queue에 넣거나 복구 대상으로 표시하고, 기한을 넘긴 interrupt·terminate receipt를 `unknown`으로 마감한다. 사용량 API가 읽는 도구 호출 표도 이 pass가 채운다)
 - `worker`는 상주하지 않는다. 이미지 빌드와 `claude --version` 확인만 하고 끝난다. 실제 워커는 scheduler가 세션마다 띄운다
 
-`key`는 API 컨테이너 안에서 key CLI(`apps/control-host/src/cli/keys.ts`)를 돌려 운영자 key를 낸다. key는 stdout에 **한 번만** 출력되고, 폐기할 때 쓰는 key id는 stderr의 `key_id …` 줄에 나온다. 위 `echo`는 발급됐는지만 앞 12자로 확인한다. `demo-key`는 key CLI가 아니라 데모 owner(`demo-owner@example.test`)가 웹 로그인 세션으로 `POST /v1/api-keys`를 불러, 그 owner의 개인 key를 workspace `demo`에 발급한다(화면에서 만드는 것과 같다). 개인 key를 CLI로 내는 길(`--personal`)은 없다. 세션은 언제나 에이전트로 만들므로, `demo-agent release-notes`가 데모 에이전트 `release-notes`의 id를 읽어 `WERFT_AGENT_ID`에 넣는다. 둘 다 `up --fake-model`이 만든 데모 데이터를 읽기만 한다. `--scopes`는 필수이며 위 목록이 전부다. 복구 결정(`sessions:recover`)을 빼면 ⑨의 recovery 호출이 403이다.
+`demo-key`는 데모 owner(`demo-owner@example.test`)가 웹 로그인 세션으로 `POST /v1/api-keys`를 불러, 그 owner의 개인 key를 workspace `demo`에 발급한다(화면에서 만드는 것과 같다). key는 stdout에 **한 번만** 출력되고, key id는 stderr의 `key_id …` 줄에 나온다. 위 `echo`는 발급됐는지만 앞 12자로 확인한다. 세션은 언제나 에이전트로 만들므로, `demo-agent release-notes`가 데모 에이전트 `release-notes`의 id를 읽어 `WERFT_AGENT_ID`에 넣는다. 둘 다 `up --fake-model`이 만든 데모 데이터를 읽기만 한다. `--scopes`는 필수이며 위 목록이 전부다. 복구 결정(`sessions:recover`)을 빼면 ⑨의 recovery 호출이 403이다.
 
 `status`는 컨테이너 목록과 `/readyz` 응답을 보여 준다. api·scheduler·reconciler가 running이면 다음 장으로 넘어간다.
 
@@ -345,8 +345,8 @@ get "/v1/sessions/$SID/usage" | jq .
 | 세션 사용량(비용·대기 입력 수) | `get /v1/sessions/$SID/usage \| jq .` |
 | turn 조회 | `get /v1/sessions/$SID/turns/1 \| jq .` |
 | receipt 조회 | `get /v1/receipts/<receipt_id> \| jq .` |
-| API key 추가 발급 | `scripts/local.sh key <owner> --scopes …`. key id는 stderr의 `key_id …` 줄에 있다 |
-| API key 폐기 | `bun run keys revoke <key id>`. 폐기한 key로 호출하면 401이다 |
+| API key 추가 발급 | `scripts/local.sh demo-key --scopes …`, 또는 웹 콘솔의 **개인 설정 › API 키**. key id는 stderr의 `key_id …` 줄에 있다 |
+| API key 폐기 | 웹 콘솔의 **개인 설정 › API 키**. 폐기한 key로 호출하면 401이다 |
 | Idempotency 확인 | 같은 `Idempotency-Key`로 같은 본문을 다시 보내면 첫 응답이 그대로 온다. 같은 key에 다른 본문을 보내면 409 `IDEMPOTENCY_CONFLICT`다 |
 | 샘플 저장소 clone | 위 샘플 세션으로 확인한다. 로컬 GitHub App이 발급한 설치 토큰이 필요하며 익명 clone과 웹 UI는 제공하지 않는다 |
 

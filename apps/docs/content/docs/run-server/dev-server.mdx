@@ -60,17 +60,18 @@ scripts/local.sh status
 
 ```bash
 API=http://127.0.0.1:3000
-KEY=$(scripts/local.sh key quickstart \
+KEY=$(scripts/local.sh demo-key \
   --scopes sessions:read,sessions:write,sessions:approve,sessions:control,sessions:recover)
 echo "${KEY:0:4}…"
 ```
 
 ```text
 key_id …
+expires_at …
 csp_…
 ```
 
-`key_id`는 stderr로 나오는 key의 id다. key 자체는 stdout에 한 번만 나온다. 다시 볼 수 없으니 변수에만 둔다. `quickstart`는 key의 owner 이름이고, 이 key로 만든 세션은 이 owner의 것이다. scope는 [API key](/api-keys)에 있다.
+`demo-key`는 `up`이 만든 데모 owner의 웹 로그인 세션으로 `POST /v1/api-keys`를 불러 그 owner의 개인 key를 발급한다. `key_id`와 만료 시각은 stderr로, key 자체는 stdout으로 한 번만 나온다. 다시 볼 수 없으니 변수에만 둔다. 이 key로 만든 세션은 데모 owner의 것이다. 세션을 만들 때 쓰는 데모 에이전트의 release id는 `scripts/local.sh demo-release release-notes`가 출력한다. scope는 [API key](/api-keys)에 있다.
 
 SDK에는 `baseUrl`로 서버 주소(`API`)를, `apiKey`로 이 key를 넘긴다([SDK 설치](/getting-started/quickstart#create-a-client)). `WERFT_API_KEY="$KEY"`처럼 환경 변수로 넘겨도 된다. HTTP API 예제는 `API`와 `KEY`를 같은 터미널에서 이어 쓴다.
 

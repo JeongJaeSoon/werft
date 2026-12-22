@@ -50,7 +50,7 @@ Each operation names the one scope it requires, in its description and in its \`
 
 What a credential holds:
 
-- An API key holds exactly the scopes it was issued with (\`scopes\` in \`POST /v1/api-keys\`, or \`--scopes\` in the key CLI). A key issued before scopes existed holds none and must be reissued.
+- An API key holds exactly the scopes it was issued with (\`scopes\` in \`POST /v1/api-keys\`). A key issued before scopes existed holds none and must be reissued.
 - A cookie session holds the scopes of the user's workspace role: \`admin\` holds all five, \`member\` all but \`sessions:recover\`.
 - A credential without the required scope answers \`403 FORBIDDEN\` before the body or the resource is read.
 

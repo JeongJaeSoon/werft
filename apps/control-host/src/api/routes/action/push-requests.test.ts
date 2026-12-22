@@ -221,7 +221,7 @@ function app(
             ? ("personal" as const)
             : agent
               ? ("agent" as const)
-              : ("operator" as const),
+              : ("personal" as const),
           agentId: agent ? AGENT : null,
           createdByUserId: personal ? ISSUER : null,
           creatorRole: personal ? ("admin" as const) : null,
@@ -582,7 +582,7 @@ describe("push receipts name the person behind the credential", () => {
       person: ISSUER,
     },
     {
-      name: "a service key (the CLI's, no issuer): no one",
+      name: "a key with no issuer on record: no one",
       auth: { Authorization: "Bearer csp_service" },
       principal: { kind: "api_key", id: "key-csp_service" },
       person: null,

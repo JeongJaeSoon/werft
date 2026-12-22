@@ -2,8 +2,11 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import * as schema from "@werft-ai/db";
 import {
   authzDecisions,
-  createApiKey,
+  createDatabaseIdentityReader,
   createPostgresDecisionLog,
+  memberships,
+  users,
+  workspaces,
 } from "@werft-ai/db";
 import { createAuthorizationPolicy } from "@werft-ai/platform";
 import {
@@ -14,8 +17,9 @@ import {
 import { eq } from "drizzle-orm";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
+import { issuePersonalKey } from "../testing/personal-key.ts";
 import { createApiApp } from "./app.ts";
-import { DatabaseApiKeyStore, generateApiKey, hashApiKey } from "./keys.ts";
+import { DatabaseApiKeyStore } from "./keys.ts";
 
 const integration = testDatabaseUrl() ? describe : describe.skip;
 
@@ -24,22 +28,34 @@ integration("decision audit over HTTP on PostgreSQL", () => {
   let pool: Pool;
   let db: NodePgDatabase<typeof schema>;
   let app: ReturnType<typeof createApiApp>;
-  const readOnlyKey = generateApiKey();
-  const keyId = crypto.randomUUID();
+  const workspaceId = crypto.randomUUID();
+  const userId = crypto.randomUUID();
+  let readOnlyKey = "";
+  let keyId = "";
 
   beforeAll(async () => {
     database = await createTempDatabase({ prefix: "authz_http_it" });
     pool = new Pool({ connectionString: database.url, max: 4 });
     db = drizzle(pool, { schema });
-    await createApiKey(db, {
-      id: keyId,
-      ownerId: "owner-audit",
-      keyHash: hashApiKey(readOnlyKey),
-      scopes: ["sessions:read"],
+    await db
+      .insert(workspaces)
+      .values({ id: workspaceId, slug: "audit", name: "Audit" });
+    await db.insert(users).values({
+      id: userId,
+      email: `${userId}@example.invalid`,
+      passwordHash: null,
+      displayName: "member",
     });
+    await db.insert(memberships).values({ workspaceId, userId, role: "admin" });
+    ({ keyId, plaintext: readOnlyKey } = await issuePersonalKey(db, {
+      workspaceId,
+      userId,
+      scopes: ["sessions:read"],
+    }));
     app = createApiApp({
       keyStore: new DatabaseApiKeyStore(db),
       authorization: createAuthorizationPolicy({
+        identity: createDatabaseIdentityReader(db),
         decisions: createPostgresDecisionLog(db),
       }),
     });
@@ -70,7 +86,7 @@ integration("decision audit over HTTP on PostgreSQL", () => {
       .where(eq(authzDecisions.requestId, requestId ?? ""));
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({
-      ownerId: "owner-audit",
+      ownerId: workspaceId,
       principalKind: "api_key",
       principalId: keyId,
       surface: { kind: "api" },
