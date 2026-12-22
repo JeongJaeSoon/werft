@@ -94,20 +94,30 @@ describe("a look-around target read again", () => {
     ).toBe("unknown");
   });
 
-  test("an issue transferred away is moved, not gone", async () => {
-    expect(await readerWith({ item: "moved" }).read()).toBe("moved");
+  test("an issue transferred to another repository is gone; one of a renamed repository is not", async () => {
+    const transferred = readerWith({ item: "transferred" });
+    expect(await transferred.read()).toBe("gone");
+    expect(transferred.asked).toEqual(["issue"]);
+    expect(await readerWith({ item: "renamed" }).read()).toBe("renamed");
   });
 
-  test("an error, a rate limit, no access or a late answer is unknown", async () => {
+  test("at any of its reads, an error, a rate limit, no access, no token or a late answer is unknown", async () => {
+    const failures = [
+      status(401),
+      status(403),
+      status(429),
+      status(502),
+      new GitHubCallError("read", null, null),
+    ];
+    const absent = { item: "not_found" } as const;
     for (const github of [
-      { item: status(500) },
-      { item: status(403) },
-      { item: status(429) },
-      { item: new GitHubCallError("read", null, null) },
-      { item: "not_found" as const, pull: status(403) },
-      { noGrant: { issue: null } },
-      { noGrant: { issue: new Error("refused") } },
-      { item: "not_found" as const, noGrant: { pull_request: null } },
+      ...failures.map((item) => ({ item })),
+      ...failures.map((pull) => ({ ...absent, pull })),
+      ...failures.map((repository) => ({ ...absent, repository })),
+      ...[null, new Error("no token")].flatMap((refused) => [
+        { noGrant: { issue: refused } },
+        { ...absent, noGrant: { pull_request: refused } },
+      ]),
       { hang: true },
     ]) {
       expect(await readerWith(github).read()).toBe("unknown");
@@ -154,7 +164,7 @@ describe("what a target read now says of its open proposal", () => {
     [null, "closed", { kind: "keep" }],
     ["open", "open", { kind: "keep" }],
     ["closed", "open", { kind: "keep" }],
-    ["open", "moved", { kind: "keep" }],
+    ["open", "renamed", { kind: "keep" }],
     ["open", "unchecked", { kind: "keep" }],
     ["open", "unknown", { kind: "unknown" }],
   ];

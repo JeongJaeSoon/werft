@@ -97,11 +97,14 @@ export interface GitHubApi {
     rateLimit: GitHubRateLimit;
   }>;
   /**
-   * Issue or pull request `number` as its repository's issue list holds it,
-   * in one request: "moved" for an issue transferred away, which is not
-   * followed; "not_found" for a 404. Any other answer is GitHubCallError.
+   * Issue or pull request `number` as its repository's issue list holds it.
+   * No redirect is followed: "transferred" for an issue moved out of a
+   * repository that reads, "renamed" when the repository itself moved.
+   * "not_found" for a 404 or 410. Any other answer is GitHubCallError.
    */
-  itemState(number: number): Promise<"open" | "closed" | "moved" | "not_found">;
+  itemState(
+    number: number,
+  ): Promise<"open" | "closed" | "transferred" | "renamed" | "not_found">;
   /**
    * Each file's `status` as GitHub lists the pull request's files, 100 a
    * page, reading at most `pages` pages. One request a page, as for

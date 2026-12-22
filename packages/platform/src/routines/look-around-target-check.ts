@@ -8,16 +8,16 @@ import type { GitHubConversationReadGate } from "../github/ports/github-gate.ts"
 
 /**
  * A look-around target as the server reads it now. "gone": its repository
- * reads with the same token and the item does not; "moved": an issue
- * transferred away, not followed; "unknown": no answer to go by (an error,
- * a limit, no access, a repository that does not read, too slow);
- * "unchecked": an item the server has no way to read (a workflow, a
- * connector's item, a place the routine no longer watches).
+ * reads with the same token and the item does not, or was transferred out of
+ * it; "renamed": the repository itself moved, not followed; "unknown": no
+ * answer to go by (an error, a limit, no access, a repository that does not
+ * read, too slow); "unchecked": an item the server has no way to read (a
+ * workflow, a connector's item, a place the routine no longer watches).
  */
 export type LookAroundTargetReading =
   | LookAroundTargetState
   | "gone"
-  | "moved"
+  | "renamed"
   | "unknown"
   | "unchecked";
 
@@ -77,6 +77,7 @@ export function lookAroundTargetReader(deps: {
     const issue = await deps.github.conversationRead({ ...ask, kind: "issue" });
     if (issue === null) return "unknown";
     const state = await issue.api.itemState(value);
+    if (state === "transferred") return "gone";
     if (state !== "not_found") return state;
     // An issues token may not see a pull request: asked again as one.
     const pull = await deps.github.conversationRead({

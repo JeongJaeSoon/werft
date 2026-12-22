@@ -392,10 +392,10 @@ describe("a look-around run's card [Start] through the API role's interactions",
     ]);
   });
 
-  test("closed when proposed and closed now, moved away, or not to be read: it starts", async () => {
+  test("closed when proposed and closed now, in a renamed repository, or not to be read: it starts", async () => {
     for (const [proposed, now] of [
       [null, "closed"],
-      ["open", "moved"],
+      ["open", "renamed"],
       ["open", "unchecked"],
     ] as const) {
       const stage = await cardWith(proposed);

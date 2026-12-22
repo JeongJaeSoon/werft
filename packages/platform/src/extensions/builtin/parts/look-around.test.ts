@@ -183,7 +183,7 @@ describe("propose_task: the target as the server reads it", () => {
       ["closed", "closed"],
       ["unknown", null],
       ["gone", null],
-      ["moved", null],
+      ["renamed", null],
     ] as const) {
       const { tool, asked, read } = partWith(opened, true, {
         readings: { [key(7)]: reading },
@@ -222,7 +222,7 @@ describe("propose_task: the target as the server reads it", () => {
         [key(3)]: "closed",
         [key(4)]: "closed",
         [key(5)]: "unknown",
-        [key(6)]: "moved",
+        [key(6)]: "renamed",
       },
     });
     await tool.call(ARGS, CALL);

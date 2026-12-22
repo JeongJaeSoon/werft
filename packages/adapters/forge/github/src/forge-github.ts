@@ -486,13 +486,22 @@ export function createGitHubConnection(
               request: { redirect: "manual" },
             },
           );
-          if ((status as number) === 301) return "moved";
-          if (data.state === "open" || data.state === "closed") {
+          if ((status as number) === 301) {
+            // A renamed repository's issues answer so too.
+            const repository = await once.request("GET /repos/{owner}/{repo}", {
+              ...target,
+              headers,
+              request: { redirect: "manual" },
+            });
+            if (repository.status === 200) return "transferred";
+            if ((repository.status as number) === 301) return "renamed";
+          } else if (data.state === "open" || data.state === "closed") {
             return data.state;
           }
           throw new Error("no state in the issue");
         } catch (error) {
-          if (statusOf(error) === 404) return "not_found";
+          // 410: deleted, or its repository keeps no issues.
+          if ([404, 410].includes(statusOf(error) ?? 0)) return "not_found";
           throw onceFailure(logger, "issue read", error);
         }
       },

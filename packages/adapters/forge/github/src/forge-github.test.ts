@@ -395,8 +395,9 @@ describe("a GitHub App connection", () => {
     expect(sent).toContain("/repos/acme/app/pulls/1");
   });
 
-  test("an issue's state is one request with the token, a transfer's redirect not followed", async () => {
+  test("an issue's state is read with the token and no redirect is followed: a transferred issue is told from a renamed repository's", async () => {
     let answer: () => Response = () => new Response(null, { status: 500 });
+    let repository: () => Response = () => new Response(null, { status: 500 });
     const warnings: unknown[] = [];
     const asked: {
       path: string;
@@ -406,13 +407,15 @@ describe("a GitHub App connection", () => {
     const send = Object.assign(
       (input: string | URL | Request, init?: RequestInit) => {
         const url = new URL(String(input));
-        if (!url.pathname.includes("/issues/")) return fetch(input, init);
+        if (!url.pathname.startsWith("/repos/")) return fetch(input, init);
         asked.push({
           path: url.pathname,
           ...(init?.redirect === undefined ? {} : { redirect: init.redirect }),
           auth: new Headers(init?.headers).get("authorization"),
         });
-        return Promise.resolve(answer());
+        return Promise.resolve(
+          url.pathname.includes("/issues/") ? answer() : repository(),
+        );
       },
       { preconnect: fetch.preconnect },
     );
@@ -442,14 +445,34 @@ describe("a GitHub App connection", () => {
     ]);
     answer = json({ state: "closed" });
     expect(await api.itemState(7)).toBe("closed");
-    answer = () =>
+    // Not there, and deleted or in a repository that keeps no issues.
+    for (const status of [404, 410]) {
+      answer = () => new Response("{}", { status });
+      expect(await api.itemState(7)).toBe("not_found");
+    }
+    const moved = (to: string) => () =>
       new Response(null, {
         status: 301,
-        headers: { location: `${github.origin}/repos/acme/other/issues/1` },
+        headers: { location: `${github.origin}${to}` },
       });
-    expect(await api.itemState(7)).toBe("moved");
-    answer = () => new Response("{}", { status: 404 });
-    expect(await api.itemState(7)).toBe("not_found");
+    answer = moved("/repos/acme/other/issues/1");
+    repository = json({ id: 1 });
+    asked.length = 0;
+    expect(await api.itemState(7)).toBe("transferred");
+    expect(asked).toEqual(
+      ["/repos/acme/app/issues/7", "/repos/acme/app"].map((path) => ({
+        path,
+        redirect: "manual",
+        auth: `token ${credential.password}`,
+      })),
+    );
+    repository = moved("/repositories/1");
+    expect(await api.itemState(7)).toBe("renamed");
+    for (const status of [302, 401, 403, 429, 502]) {
+      repository = () => new Response(null, { status });
+      await expect(api.itemState(7)).rejects.toBeInstanceOf(GitHubCallError);
+    }
+    warnings.length = 0;
     // An error, a rate limit, and a body with no state.
     for (const failing of [
       () => new Response(null, { status: 502 }),
@@ -476,7 +499,12 @@ describe("a GitHub App connection", () => {
       },
       { request: "issue read", error: "Error" },
     ]);
-    expect(asked.every((a) => a.redirect === "manual")).toBe(true);
+    // The other one-shot reads refuse a redirect: the token goes nowhere else.
+    asked.length = 0;
+    await api.getPullRequest(7).catch(() => undefined);
+    expect(asked.map((a) => [a.path, a.redirect])).toEqual([
+      ["/repos/acme/app/pulls/7", "error"],
+    ]);
   });
 });
 
