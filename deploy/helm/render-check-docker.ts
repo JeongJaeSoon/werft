@@ -56,6 +56,14 @@ const find = (
       (m.metadata.namespace ?? RELEASE) === namespace,
   );
 
+const schedulerEnv = (manifests: Rendered[]): Record<string, string> =>
+  Object.fromEntries(
+    (
+      find(manifests, "Deployment", "ap-werft-scheduler")?.spec?.template?.spec
+        ?.containers?.[0]?.env ?? []
+    ).map((e: { name: string; value: string }) => [e.name, e.value]),
+  );
+
 /** What a render draws of docker, to compare scenes by. */
 function dockerSide(manifests: Rendered[]) {
   const levels = Object.fromEntries(
@@ -73,14 +81,12 @@ function dockerSide(manifests: Rendered[]) {
       m.metadata.name.startsWith("ap-werft-docker-pods-"),
   );
   const env = Object.fromEntries(
-    (
-      find(manifests, "Deployment", "ap-werft-scheduler")?.spec?.template?.spec
-        ?.containers?.[0]?.env ?? []
-    )
-      .filter((e: { name: string }) => e.name.includes("DOCKER"))
-      .map((e: { name: string; value: string }) => [e.name, e.value]),
+    Object.entries(schedulerEnv(manifests)).filter(
+      ([name]) =>
+        name.includes("DOCKER") &&
+        name !== "EXECUTION_K8S_DOCKER_POLICY_DIGEST",
+    ),
   );
-  delete env.EXECUTION_K8S_DOCKER_POLICY_DIGEST;
   // Where the scheduler may end sessions and the workers stay fenced.
   const fenced = [
     ...new Set(
@@ -333,9 +339,14 @@ export async function checkWorkerDocker(
   }
 
   // What the scheduler and the workers have in the docker namespace.
-  if (!find(manifests, "Role", "ap-werft-scheduler", DOCKER)) {
-    fail("no scheduler Role in it");
-  }
+  const side = JSON.stringify(dockerSide(manifests));
+  const WANT_SIDE = JSON.stringify({
+    levels: { [DOCKER]: "privileged" },
+    fenced: [DOCKER],
+    bound: [DOCKER],
+    env: { EXECUTION_K8S_DOCKER_NAMESPACE: DOCKER },
+  });
+  if (side !== WANT_SIDE) fail(`on, draws ${side}, not ${WANT_SIDE}`);
   if (
     JSON.stringify(
       find(manifests, "RoleBinding", "ap-werft-scheduler", DOCKER)?.subjects,
@@ -349,9 +360,6 @@ export async function checkWorkerDocker(
     ])
   ) {
     fail("no RoleBinding of the scheduler in it");
-  }
-  if (!find(manifests, "ServiceAccount", "ap-werft-worker", DOCKER)) {
-    fail("no worker ServiceAccount in it");
   }
   const ports = (namespace: string) =>
     (
@@ -387,25 +395,12 @@ export async function checkWorkerDocker(
   if (peersOf("ap-werft-api", 3200).includes(DOCKER)) {
     fail("the api takes connections from the docker namespace directly");
   }
-  if (
-    JSON.stringify(dockerSide(manifests).env) !==
-    JSON.stringify({ EXECUTION_K8S_DOCKER_NAMESPACE: DOCKER })
-  ) {
-    fail(
-      `the scheduler is told ${JSON.stringify(dockerSide(manifests).env)} of docker`,
-    );
-  }
 
   // The rules' digest: a hash, and another once the rules are drawn otherwise.
   const digestOf = (args: string[]) => {
     const { ok, out } = helm("template", args);
     if (!ok) return `(render failed) ${out.slice(0, 300)}`;
-    return (
-      find(parse(out), "Deployment", "ap-werft-scheduler")?.spec?.template?.spec
-        ?.containers?.[0]?.env ?? []
-    ).find(
-      (e: { name: string }) => e.name === "EXECUTION_K8S_DOCKER_POLICY_DIGEST",
-    )?.value;
+    return schedulerEnv(parse(out)).EXECUTION_K8S_DOCKER_POLICY_DIGEST;
   };
   const digest = digestOf(on);
   if (!/^[a-f0-9]{64}$/.test(digest ?? "")) {
@@ -566,7 +561,7 @@ export async function checkWorkerDocker(
       chart,
       kinds,
       namespace: RELEASE,
-      objects: [account, runtimeClass, ...objects],
+      objects: [account, ...objects],
     });
   const enabled = ["--set", "worker.vm.docker.enabled=true"];
   const renamed = (name: string) => [
@@ -628,7 +623,7 @@ export async function checkWorkerDocker(
     ],
   ];
   for (const [label, objects, args, want] of SCENES) {
-    const { ok, out } = await against(objects, args);
+    const { ok, out } = await against([runtimeClass, ...objects], args);
     const got = ok
       ? JSON.stringify(dockerSide(parse(out)))
       : `render failed: ${out.slice(0, 1500)}`;
@@ -646,6 +641,7 @@ export async function checkWorkerDocker(
     [
       "renamed again while sessions leave the first",
       [
+        runtimeClass,
         scheduler({
           EXECUTION_K8S_DOCKER_NAMESPACE: "werft-docker-2",
           EXECUTION_K8S_PREVIOUS_DOCKER_NAMESPACE: DOCKER,
@@ -657,17 +653,7 @@ export async function checkWorkerDocker(
     ],
   ];
   for (const [label, objects, args, words] of REFUSED_AGAINST) {
-    const { ok, out } = await helmTemplateAgainst({
-      args: ["-f", ciDigests, "--is-upgrade", ...workers, ...vm, ...args],
-      chart,
-      kinds,
-      namespace: RELEASE,
-      objects: [
-        account,
-        ...(label.includes("RuntimeClass") ? [] : [runtimeClass]),
-        ...objects,
-      ],
-    });
+    const { ok, out } = await against(objects, args);
     if (ok || !out.includes(words)) {
       fail(`${label}: not refused with "${words}":\n${out.slice(0, 1500)}`);
     }
