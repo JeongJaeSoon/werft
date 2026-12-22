@@ -1819,11 +1819,22 @@ export class WorkerHost {
     if (parking !== undefined && !parked) this.pending?.unpark();
     // Likewise stopped at a boundary only when that cut is what ended it.
     const ask = interruptTurn?.boundaryStop;
-    const stopped = ask?.cut === true && reported.status === "interrupted";
+    // A drain's cut the engine gave no end for is an unsaved one: finalized
+    // as unknown, its turn would wait for a person rather than end with its
+    // worker.
+    const unended =
+      ask?.reason === DRAIN_STOP_REASON &&
+      reported.reason === "interrupt_unanswered";
+    const stopped =
+      ask?.cut === true && (reported.status === "interrupted" || unended);
     const settlement: Settlement = parked
       ? { ...reported, reason: TURN_INPUT_WAIT_PARKED_REASON }
       : stopped
-        ? { ...reported, reason: stoppedTurnReason(ask.reason) }
+        ? {
+            ...reported,
+            status: "interrupted",
+            reason: stoppedTurnReason(ask.reason),
+          }
         : reported;
     this.wakeups.settled(settlement);
     // The event tail has to be durable before the turn is declared over: a

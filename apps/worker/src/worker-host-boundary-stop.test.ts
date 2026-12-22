@@ -687,6 +687,72 @@ describe("WorkerHost told to stop while a turn runs", () => {
     expect(summary.outcome).toBe("failed");
   });
 
+  // Never, or only after the grace: a store too slow for the engine's own
+  // writes looks the same to the worker.
+  test.each([undefined, 60])(
+    "a cut whose engine gives no end in time (ends after %p ms) is refused as an unsaved one, with the engine closed and nothing captured",
+    async (endsAfterMs) => {
+      const { run, state } = stoppableRun();
+      run.interrupt = async () => {
+        const last = state.sent.at(-1);
+        if (endsAfterMs !== undefined && last !== undefined) {
+          setTimeout(() => run.push(ended(last, true)), endsAfterMs);
+        }
+        return { stillQueued: [] };
+      };
+      let captures = 0;
+      let callsAtClose: number | undefined;
+      const { gateway, worker } = host(
+        run,
+        {
+          capture: async () => {
+            captures += 1;
+            return null;
+          },
+        },
+        undefined,
+        { interruptGraceMs: 20 },
+      );
+      run.closing = async () => {
+        callsAtClose ??= gateway.calls.length;
+      };
+      gateway.enqueue("go");
+      const loop = worker.runLoop();
+      await waitFor(() => run.inputs.length === 1, "the input");
+      worker.drain("received SIGTERM");
+      await waitFor(() => run.admissionGuard !== undefined, "the gate");
+
+      expect(await run.admit("c1")).toBe(false);
+      const summary = await loop;
+
+      expect(gateway.calls).toContain("finalize");
+      expect(gateway.finalized).toEqual([]);
+      expect(captures).toBe(0);
+      // The engine is gone before the worker gives the session up.
+      expect(callsAtClose).toBeLessThanOrEqual(
+        gateway.calls.indexOf("release"),
+      );
+      expect(summary.outcome).toBe("failed");
+    },
+  );
+
+  test("a yield's cut whose engine gives no end is still finalized as unknown", async () => {
+    const { run } = stoppableRun();
+    run.interrupt = async () => ({ stillQueued: [] });
+    const { gateway, worker } = host(run, {}, undefined, {
+      interruptGraceMs: 20,
+    });
+    const { loop } = await asked(run, gateway, worker);
+
+    expect(await run.admit("c1")).toBe(false);
+    await loop;
+
+    expect(gateway.finalized[0]?.terminal).toMatchObject({
+      status: "outcome_unknown",
+      reason: "interrupt_unanswered",
+    });
+  });
+
   test("a second signal and a call made beside the one that stopped the turn cut it once and finalize it once", async () => {
     const { run, state } = stoppableRun();
     const { gateway, log, worker, loop } = await signalled(run);
