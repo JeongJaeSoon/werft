@@ -24,6 +24,9 @@ if (!UUID.test(agentId)) throw new Error("agent UUID required");
 // `bot-mention` is the same mention from another app's bot U0REVIEWBOT (seed
 // it with /fake/users first); with `parent` it is a reply in that thread.
 const botMention = mode === "bot-mention";
+// `home` is U0MOCK opening the app's tab `text` (home when empty; `messages`
+// is the other tab); `seq` tags the event id.
+const home = mode === "home";
 // `own-reply` is this app's bot answering in the thread `parent` opened;
 // `own-mirror` is the outbox posting an instruction there under its
 // sender's name (bot_message, only the app to tell it by). `slackbot` is
@@ -190,112 +193,125 @@ try {
                   ? `EvVerifyUninstall${mode.replace("-", "")}${seq}`
                   : change
                     ? `EvVerify${mode.replace("-", "")}${channel}${seq}${text ?? ""}`
-                    : posted || lifecycle
-                      ? `EvVerify${mode.replace("-", "")}${channel}${seq.replace(/\W/g, "")}`
-                      : "EvVerify1",
-          event: channelEvent
+                    : home
+                      ? `EvVerifyhome${seq.replace(/\W/g, "")}${text ?? ""}`
+                      : posted || lifecycle
+                        ? `EvVerify${mode.replace("-", "")}${channel}${seq.replace(/\W/g, "")}`
+                        : "EvVerify1",
+          event: home
             ? {
-                type: channelEventType,
-                channel:
-                  mode === "rename"
-                    ? { id: channel, name: text || "renamed", created: 1 }
-                    : channel,
-                ...(mode === "archive" || mode === "unarchive"
-                  ? { user: "U0MOCK" }
-                  : {}),
-                event_ts: `${Math.floor(Date.now() / 1000) + Number(seq)}.000001`,
+                type: "app_home_opened",
+                user: "U0MOCK",
+                channel: "D0VERIFYHOME",
+                tab: text || "home",
+                event_ts: `${Math.floor(Date.now() / 1000)}.000001`,
               }
-            : conversion
+            : channelEvent
               ? {
-                  type: "message",
-                  subtype: `channel_convert_to_${mode === "convert-private" ? "private" : "public"}`,
-                  channel,
-                  channel_type: "channel",
-                  user: "U0MOCK",
-                  ts: `${Math.floor(Date.now() / 1000) + Number(seq)}.000001`,
+                  type: channelEventType,
+                  channel:
+                    mode === "rename"
+                      ? { id: channel, name: text || "renamed", created: 1 }
+                      : channel,
+                  ...(mode === "archive" || mode === "unarchive"
+                    ? { user: "U0MOCK" }
+                    : {}),
+                  event_ts: `${Math.floor(Date.now() / 1000) + Number(seq)}.000001`,
                 }
-              : change
-                ? changeEvent
-                : uninstalled
-                  ? { type: "app_uninstalled" }
-                  : lifecycle
-                    ? {
-                        ...(mode === "leave"
-                          ? { type: isPrivate ? "group_left" : "channel_left" }
+              : conversion
+                ? {
+                    type: "message",
+                    subtype: `channel_convert_to_${mode === "convert-private" ? "private" : "public"}`,
+                    channel,
+                    channel_type: "channel",
+                    user: "U0MOCK",
+                    ts: `${Math.floor(Date.now() / 1000) + Number(seq)}.000001`,
+                  }
+                : change
+                  ? changeEvent
+                  : uninstalled
+                    ? { type: "app_uninstalled" }
+                    : lifecycle
+                      ? {
+                          ...(mode === "leave"
+                            ? {
+                                type: isPrivate ? "group_left" : "channel_left",
+                              }
+                            : {
+                                type:
+                                  mode === "join" || mode === "person-join"
+                                    ? "member_joined_channel"
+                                    : "member_left_channel",
+                                user: person
+                                  ? text || "U0MOCK"
+                                  : `U${app.appId}BOT`,
+                                channel_type: isPrivate ? "G" : "C",
+                              }),
+                          channel,
+                          event_ts: `${Math.floor(Date.now() / 1000) + Number(seq)}.000001`,
+                        }
+                      : echo
+                        ? mode === "slackbot"
+                          ? {
+                              type: "message",
+                              channel_type: channel.startsWith("D")
+                                ? "im"
+                                : "channel",
+                              user: "USLACK",
+                              channel,
+                              ts,
+                              text: text || "You were removed from #verify.",
+                            }
                           : {
-                              type:
-                                mode === "join" || mode === "person-join"
-                                  ? "member_joined_channel"
-                                  : "member_left_channel",
-                              user: person
-                                ? text || "U0MOCK"
-                                : `U${app.appId}BOT`,
-                              channel_type: isPrivate ? "G" : "C",
-                            }),
-                        channel,
-                        event_ts: `${Math.floor(Date.now() / 1000) + Number(seq)}.000001`,
-                      }
-                    : echo
-                      ? mode === "slackbot"
-                        ? {
-                            type: "message",
-                            channel_type: channel.startsWith("D")
-                              ? "im"
-                              : "channel",
-                            user: "USLACK",
-                            channel,
-                            ts,
-                            text: text || "You were removed from #verify.",
-                          }
-                        : {
-                            type: "message",
-                            channel_type: "channel",
-                            channel,
-                            ts,
-                            thread_ts: slackTsOf(parent ?? ""),
-                            bot_id: "B0VERIFYOWN",
-                            app_id: app.appId,
-                            text: text || "verify echo",
-                            ...(mode === "own-mirror"
-                              ? {
-                                  subtype: "bot_message",
-                                  username: "Verify (웹 콘솔)",
-                                }
-                              : { user: `U${app.appId}BOT` }),
-                          }
-                      : mode === "plain" || mode === "reply" || personPlain
-                        ? {
-                            type: "message",
-                            // A D… channel is U0MOCK's DM with the bot.
-                            channel_type: channel.startsWith("D")
-                              ? "im"
-                              : "channel",
-                            user: (personPlain && text) || "U0MOCK",
-                            channel,
-                            ts,
-                            text: (!personPlain && text) || "verify plain post",
-                            ...(mode === "reply"
-                              ? {
-                                  thread_ts: slackTsOf(parent ?? ""),
-                                }
-                              : {}),
-                          }
-                        : {
-                            type: "app_mention",
-                            user: botMention ? "U0REVIEWBOT" : "U0MOCK",
-                            channel: posted ? channel : "C0VERIFY",
-                            ts,
-                            text: text || "verify inbox",
-                            ...(mode === "bot" ? { bot_id: "B0VERIFY" } : {}),
-                            ...(botMention ? { bot_id: "B0REVIEW" } : {}),
-                            ...((botMention || mode === "mention") &&
-                            parent &&
-                            parent !== "0"
-                              ? {
-                                  thread_ts: slackTsOf(parent ?? ""),
-                                }
-                              : {}),
-                          },
+                              type: "message",
+                              channel_type: "channel",
+                              channel,
+                              ts,
+                              thread_ts: slackTsOf(parent ?? ""),
+                              bot_id: "B0VERIFYOWN",
+                              app_id: app.appId,
+                              text: text || "verify echo",
+                              ...(mode === "own-mirror"
+                                ? {
+                                    subtype: "bot_message",
+                                    username: "Verify (웹 콘솔)",
+                                  }
+                                : { user: `U${app.appId}BOT` }),
+                            }
+                        : mode === "plain" || mode === "reply" || personPlain
+                          ? {
+                              type: "message",
+                              // A D… channel is U0MOCK's DM with the bot.
+                              channel_type: channel.startsWith("D")
+                                ? "im"
+                                : "channel",
+                              user: (personPlain && text) || "U0MOCK",
+                              channel,
+                              ts,
+                              text:
+                                (!personPlain && text) || "verify plain post",
+                              ...(mode === "reply"
+                                ? {
+                                    thread_ts: slackTsOf(parent ?? ""),
+                                  }
+                                : {}),
+                            }
+                          : {
+                              type: "app_mention",
+                              user: botMention ? "U0REVIEWBOT" : "U0MOCK",
+                              channel: posted ? channel : "C0VERIFY",
+                              ts,
+                              text: text || "verify inbox",
+                              ...(mode === "bot" ? { bot_id: "B0VERIFY" } : {}),
+                              ...(botMention ? { bot_id: "B0REVIEW" } : {}),
+                              ...((botMention || mode === "mention") &&
+                              parent &&
+                              parent !== "0"
+                                ? {
+                                    thread_ts: slackTsOf(parent ?? ""),
+                                  }
+                                : {}),
+                            },
         };
   const body = mode === "malformed" ? "{" : JSON.stringify(payload);
   const timestamp = String(

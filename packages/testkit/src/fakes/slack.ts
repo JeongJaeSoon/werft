@@ -104,6 +104,8 @@ export type FakeSlackWebApi = {
   views: { triggerId: string; view: unknown }[];
   /** Every views.update accepted, in order. */
   viewUpdates: { viewId: string; view: unknown }[];
+  /** Every views.publish accepted, in order: a Home tab as one person sees it. */
+  homes: { appId: string; userId: string; view: unknown }[];
   /** A send method named here answers ok:true without a ts, then forgets. */
   missingTs: Set<string>;
   /** A method named here answers ok:false with this error. */
@@ -281,6 +283,7 @@ export function createFakeSlackWebApi(
   const reactions: FakeSlackWebApi["reactions"] = [];
   const views: FakeSlackWebApi["views"] = [];
   const viewUpdates: FakeSlackWebApi["viewUpdates"] = [];
+  const homes: FakeSlackWebApi["homes"] = [];
   /** The scopes each pending code's authorize URL asked for. */
   const scopesOf = new Map<string, string>();
   /** The scopes each issued bot token holds, as Slack's header lists them. */
@@ -781,6 +784,14 @@ export function createFakeSlackWebApi(
       return { view: { id: `V${views.length}` } };
     },
 
+    "views.publish"(context) {
+      const app = installedBot(context);
+      const { user_id, view } = context.params;
+      if (!user_id || !view) throw new SlackError("invalid_arguments");
+      homes.push({ appId: app.appId, userId: user_id, view: JSON.parse(view) });
+      return { view: { id: `H${homes.length}` } };
+    },
+
     "views.update"(context) {
       installedBot(context);
       const { view_id, view } = context.params;
@@ -1012,6 +1023,7 @@ export function createFakeSlackWebApi(
     updates,
     reactions,
     viewUpdates,
+    homes,
     views,
     conversations,
     seedChannels,
@@ -1297,6 +1309,9 @@ export function createFakeSlackWebApi(
       }
       if (url.pathname === "/fake/reactions" && request.method === "GET") {
         return Response.json({ ok: true, reactions });
+      }
+      if (url.pathname === "/fake/homes" && request.method === "GET") {
+        return Response.json({ ok: true, homes });
       }
       if (url.pathname === "/fake/updates" && request.method === "GET") {
         return Response.json({ ok: true, updates, views, viewUpdates });

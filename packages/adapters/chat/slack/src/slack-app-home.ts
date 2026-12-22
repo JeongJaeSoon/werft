@@ -3,15 +3,15 @@ import {
   SLACK_BINDING_LIST_LIMIT,
   type UserLocale,
 } from "@werft-ai/contracts";
-import {
-  type AgentIdentityStore,
-  agentForSlackEvent,
-  type SurfaceAppLookup,
-  type SurfaceBindingAdmin,
-  type SurfaceOutboxWriter,
+import type {
+  AgentIdentityStore,
+  SurfaceAppLookup,
+  SurfaceBindingAdmin,
+  SurfaceOutboxWriter,
 } from "@werft-ai/platform";
 import { z } from "zod";
 import type { SlackBotApi } from "./slack-config-api.ts";
+import { agentForSlackEvent } from "./slack-decision.ts";
 import type { SlackInboundHandler } from "./slack-inbox.ts";
 
 type AppHomeMessages = Readonly<{
