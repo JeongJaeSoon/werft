@@ -1,9 +1,9 @@
 import { and, asc, eq, isNull, ne, sql } from "drizzle-orm";
-import { administers } from "../access-control/administers.ts";
+import { administers } from "../access-control/index.ts";
 import type { Database } from "../queries.ts";
 import { agents, memberships, users, workspaces } from "../schema.ts";
 import { notDeleted } from "../soft-delete.ts";
-import { agentCostsOf } from "../usage/agent-costs.ts";
+import { agentCostsOf } from "../usage/index.ts";
 import { agentBudgetZero } from "./awaiting-budget.ts";
 
 export type AgentWithoutBudget = {

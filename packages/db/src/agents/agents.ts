@@ -43,7 +43,6 @@ import {
   actorStillMember,
   administers,
   agentUsable,
-  budgetZeroReader,
   credentialsAllowed,
   holdsRight,
   insideAgent,
@@ -89,7 +88,11 @@ import { insertPrincipalReceipt } from "../sessions/index.ts";
 import { notDeleted } from "../soft-delete.ts";
 import { destroyAgentSlackAppSecrets } from "../surface/index.ts";
 import { agentSummaries, slackInstalledNow } from "./agent-summaries.ts";
-import { agentBudgetZero, awaitingBudget } from "./awaiting-budget.ts";
+import {
+  agentBudgetZero,
+  awaitingBudget,
+  readBudgetZeroReader,
+} from "./awaiting-budget.ts";
 import { earlierInSecond, releaseLabel } from "./release-labels.ts";
 import { agentRepositoryConfigs } from "./repository-configs.ts";
 
@@ -771,21 +774,8 @@ export function createPostgresAgentStore(db: Database): AgentStore {
       return (row?.status as AgentStatus | undefined) ?? null;
     },
 
-    async budgetZeroReader(workspaceId, agentId, userId) {
-      const [row] = await db
-        .select({
-          reader: budgetZeroReader(
-            db,
-            sql`${agents.workspaceId}`,
-            sql`${agents.id}`,
-            sql`${userId}::uuid`,
-          ),
-        })
-        .from(agents)
-        .where(and(eq(agents.id, agentId), eq(agents.workspaceId, workspaceId)))
-        .limit(1);
-      return row?.reader ?? null;
-    },
+    budgetZeroReader: (workspaceId, agentId, userId) =>
+      readBudgetZeroReader(db, workspaceId, agentId, userId),
 
     releaseSuperseded: (workspaceId, agentId, releaseId) =>
       releaseSuperseded(db, agentId, releaseId, workspaceId),

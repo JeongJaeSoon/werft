@@ -352,13 +352,11 @@ test("a turn refused over a budget of 0 is owed an answer with what the person i
   const member = { admins: ["Admin"], more_admins: 0, role: "member" };
   expect(await read()).toEqual(member as never);
 
-  await db
-    .insert(agentAdmins)
-    .values({
-      workspaceId: WORKSPACE,
-      agentId: who.agentId,
-      userId: who.userId,
-    });
+  await db.insert(agentAdmins).values({
+    workspaceId: WORKSPACE,
+    agentId: who.agentId,
+    userId: who.userId,
+  });
   expect(await read()).toEqual({ ...member, role: "agent_admin" } as never);
 
   const setKind = (kind: string) =>

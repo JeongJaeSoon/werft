@@ -1,6 +1,10 @@
 import type { Agent } from "@werft-ai/contracts";
-import { type SQL, sql } from "drizzle-orm";
-import { namedWorkspaceAdmins } from "../access-control/index.ts";
+import { and, eq, type SQL, sql } from "drizzle-orm";
+import {
+  budgetZeroReader,
+  namedWorkspaceAdmins,
+} from "../access-control/index.ts";
+import type { Database } from "../queries.ts";
 import { agents, budgetLimits } from "../schema.ts";
 
 /** Beside an agents row: its monthly budget is 0, so it runs for no one. */
@@ -17,3 +21,25 @@ export const awaitingBudget = () => sql<NonNullable<
   Agent["awaiting_budget"]
 > | null>`(
   CASE WHEN ${agentBudgetZero} THEN ${namedWorkspaceAdmins(agents.workspaceId)} END)`;
+
+/** What `userId` is to the agent, for telling them it has no budget. */
+export async function readBudgetZeroReader(
+  db: Database,
+  workspaceId: string,
+  agentId: string,
+  userId: string,
+) {
+  const [row] = await db
+    .select({
+      reader: budgetZeroReader(
+        db,
+        sql`${agents.workspaceId}`,
+        sql`${agents.id}`,
+        sql`${userId}::uuid`,
+      ),
+    })
+    .from(agents)
+    .where(and(eq(agents.id, agentId), eq(agents.workspaceId, workspaceId)))
+    .limit(1);
+  return row?.reader ?? null;
+}
