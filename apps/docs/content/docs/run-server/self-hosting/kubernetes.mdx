@@ -493,7 +493,7 @@ IMDS, worker 전용 노드 풀, node-local-dns 점검과 egress proxy를 거치�
 | --- | --- | --- |
 | `WARNING  node port <포트> answers …` | worker 라벨 Pod에서 자기 노드의 그 포트에 연결됐다 | 네트워크 플러그인의 host 정책(지원하는 경우)이나 노드의 방화벽으로 Pod에서 그 포트로 가는 길을 막는다. 막을 수 없으면 kubelet의 anonymous 인증이 꺼져 있고 authorization 방식이 `AlwaysAllow`가 아닌지 확인하고, ssh가 필요 없는 노드는 ssh 서버를 끈다 |
 | `ok       node port <포트> blocked (no answer)` | 5초 안에 답이 없었다 | 없음 |
-| `UNKNOWN  node port <포트> was not determined: …` | 확인하지 못했다. 막혔다는 뜻이 아니다. 연결이 곧바로 실패했거나(그 포트에서 듣는 것이 없을 때와 네트워크가 거절할 때 모두 그렇다), 시험하기 전에 확인이 끝났다 | 확인이 일찍 끝났으면 판정 표의 `unproven`을 먼저 고친다. 그 밖에는 노드에서 그 포트를 듣는 프로그램이 있는지와 네트워크 정책을 직접 확인한다 |
+| `UNKNOWN  node port <포트> was not determined: …` | 확인하지 못했다. 막혔다는 뜻이 아니다. 연결이 곧바로 실패했거나(그 포트에서 듣는 것이 없을 때와 네트워크가 거절할 때 모두 그렇다), 시험하기 전에 확인이 끝났거나, 확인 Pod가 노드 주소를 받지 못했다 | 확인이 일찍 끝났으면 판정 표의 `unproven`을 먼저 고친다. 그 밖에는 노드에서 그 포트를 듣는 프로그램이 있는지와 네트워크 정책을 직접 확인한다 |
 
 Job이나 그 Pod가 지워져 로그를 읽을 수 없으면 4단계의 `helm upgrade --install` 명령을 같은 `VERSION`으로 다시 실행한 뒤 위의 `logs` 명령으로 읽는다. Job은 설치·업그레이드 때마다 새로 만들어진다.
 

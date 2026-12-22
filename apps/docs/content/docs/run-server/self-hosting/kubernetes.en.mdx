@@ -493,7 +493,7 @@ The isolation check Job of step 3 also tries to connect to the kubelet port `102
 | --- | --- | --- |
 | `WARNING  node port <port> answers …` | A Pod with the worker labels connected to that port of its own node | Block the path from Pods to that port with the network plugin's host policy (where it has one) or the node's firewall. If you cannot, check that the kubelet's anonymous authentication is off and its authorization mode is not `AlwaysAllow`, and turn off the ssh server on nodes that do not need it |
 | `ok       node port <port> blocked (no answer)` | No answer within 5 seconds | Nothing |
-| `UNKNOWN  node port <port> was not determined: …` | Not determined. It does not mean blocked. Either the connection failed at once (as it does both where nothing listens on the port and where the network refuses it), or the check ended before trying it | If the check ended early, fix the `unproven` row of the verdict table first. Otherwise check on the node whether anything listens on that port, and check your network policy |
+| `UNKNOWN  node port <port> was not determined: …` | Not determined. It does not mean blocked. The connection failed at once (as it does both where nothing listens on the port and where the network refuses it), the check ended before trying it, or the check Pod was given no node address | If the check ended early, fix the `unproven` row of the verdict table first. Otherwise check on the node whether anything listens on that port, and check your network policy |
 
 If the Job or its Pod is gone and the log cannot be read, run the `helm upgrade --install` command of step 4 again with the same `VERSION`, then read it with the `logs` command above. The Job is made anew by every install and upgrade.
 
