@@ -131,9 +131,12 @@ describe("a routine draft's [Start] through the API role's interactions", () => 
       (request) => request.action === "session.submit",
     );
     expect(judged).toHaveLength(1);
-    // As [Pause] is: on the channel's binding. Turning a routine on starts no
-    // session; each run is judged when it runs.
-    expect(judged[0]?.resource).toMatchObject({ kind: "surface_binding" });
+    // On the channel's binding, as a routine's: each run it opens later is
+    // judged when it runs.
+    expect(judged[0]?.resource).toMatchObject({
+      kind: "surface_binding",
+      routine: true,
+    });
     const made = await routinesOf(stage.workspaceId);
     expect(made).toEqual([
       { id: expect.any(String), created_by_user_id: userId, name: DRAFT.name },
@@ -198,6 +201,45 @@ describe("a routine draft's [Start] through the API role's interactions", () => 
 
     expect(await routinesOf(stage.workspaceId)).toEqual([]);
     expect((await proposalOf(card.proposalId))?.state).toBe("open");
+  });
+
+  test("a presser who may use the agent but not turn its routines on is sent to the managing team, and still starts a task", async () => {
+    const stage = await proposalPressStage(db);
+    const { slackUserId } = await stage.member();
+    const card = await routineCard(stage);
+    // The policy's answers for someone outside the managing team who may use
+    // the agent: a start is theirs, a routine is not.
+    const wired = wiredProposalPresses(
+      db,
+      stage,
+      (request) =>
+        ({
+          outcome:
+            request.action === "session.submit" &&
+            "routine" in request.resource
+              ? "deny"
+              : "allow",
+          reason_code: "role",
+          effective_scopes: [],
+        }) as unknown as AuthorizationDecision,
+    );
+
+    await wired.press(slackUserId, card.press);
+    expect(await wired.results(1)).toEqual(["proposal:refused"]);
+    expect(await routinesOf(stage.workspaceId)).toEqual([]);
+    expect(wired.ephemerals).toEqual([
+      {
+        userId: slackUserId,
+        text: SLACK_NOTICE_MESSAGES.en.routineProposalNoRight,
+      },
+    ]);
+
+    await wired.press(slackUserId);
+    expect(await wired.results(2)).toEqual([
+      "proposal:refused",
+      "proposal:started",
+    ]);
+    expect(wired.created).toHaveLength(1);
   });
 
   test("a presser whose Slack account links to no one turns nothing on and is told they have no right here", async () => {

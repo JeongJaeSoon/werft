@@ -23,10 +23,10 @@ import { slackConnectUrl } from "./slack-shared.ts";
 
 /**
  * What a press of a routine draft's [Start] does: the presser is judged as
- * their message in that channel would be, as a routine made in the console
- * is (a start of work on the channel's binding), and the routine turned on
- * as theirs, with its receipt. Only a press from the card's own thread, on
- * its own agent's app, reaches it.
+ * their message in that channel would be, for a routine, as one made in the
+ * console is (using the agent is not enough), and the routine turned on as
+ * theirs, with its receipt. Only a press from the card's own thread, on its
+ * own agent's app, reaches it.
  */
 export function slackRoutineProposalStarter(deps: {
   db: Database;
@@ -63,7 +63,7 @@ export function slackRoutineProposalStarter(deps: {
               user: await deps.botApi.userInfo(botToken, pressed.slackUserId),
               action: "session.submit",
               channel: { id: press.channelId, dm: false },
-              resource: { kind: "surface_binding" },
+              resource: { kind: "surface_binding", routine: true },
               requestId,
               connectUrl: slackConnectUrl(deps.consoleOrigin),
             });
