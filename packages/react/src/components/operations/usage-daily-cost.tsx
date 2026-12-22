@@ -428,7 +428,7 @@ function CostRow({
   return (
     <GridTableRow>
       <GridTableCell className="flex-col items-stretch gap-1 tabular-nums">
-        <span className="flex min-w-0 items-center gap-1">
+        <span className="relative flex min-w-0 items-center gap-1">
           <span className="min-w-0 truncate">{when}</span>
           <GridTableNarrowOnly className="flex-none">
             <button
@@ -437,7 +437,7 @@ function CostRow({
               aria-expanded={open}
               aria-controls={listId}
               onClick={() => setOpen(!open)}
-              className="inline-flex cursor-pointer border-0 bg-transparent p-0 text-inherit focus-visible:outline-2 focus-visible:outline-focus-ring focus-visible:outline-offset-2"
+              className="inline-flex cursor-pointer border-0 after:absolute after:inset-0 bg-transparent p-0 text-inherit focus-visible:outline-2 focus-visible:outline-focus-ring focus-visible:outline-offset-2"
             >
               <ChevronDown
                 aria-hidden="true"

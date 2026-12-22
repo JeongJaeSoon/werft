@@ -444,6 +444,29 @@ describe("비용 추이 카드", () => {
       expect(slot?.className).toContain(`width<${at}px`);
   });
 
+  test("펼침 단추의 누르는 자리는 쉐브론만이 아니라 날짜 줄 전체다", async () => {
+    const user = await setupUser();
+    const { getByRole } = withPlatform(
+      <UsageCostTrend
+        series={response(FOUR, [
+          bucket("2026-10-24", ["4", "3", "2", "1"], "5"),
+        ])}
+        split="agent"
+        restCount={9}
+        days={7}
+      />,
+    );
+    await user.click(getByRole("button", { name: "표" }));
+    const open = document.querySelector<HTMLButtonElement>(
+      "button[aria-expanded]",
+    );
+    // The button's ::after fills the date line, which is its positioned box.
+    expect(open?.className.split(" ")).toContain("after:absolute");
+    expect(open?.className.split(" ")).toContain("after:inset-0");
+    const line = open?.closest("span.relative");
+    expect(line?.textContent).toContain("10/24");
+  });
+
   test("좁은 표의 줄은 때와 합계만 두고, 누르면 이름과 값을 펼친다", async () => {
     const user = await setupUser();
     const { getByRole } = withPlatform(
@@ -568,6 +591,39 @@ describe("비용 추이 카드", () => {
         expect(ticks()).toEqual([...want]);
         unmount();
       }
+    });
+
+    test("하루 최대 $5는 $1 단위의 정수 눈금이다(1달러 단위부터 정수)", () => {
+      withPlatform(
+        <UsageCostTrend
+          series={response(FOUR, [one("5.00")])}
+          split="agent"
+          days={7}
+        />,
+      );
+      expect(ticks()).toEqual(["$5", "$4", "$3", "$2", "$1", "$0"]);
+    });
+
+    test("비용이 0이면 최대 $1을 네 칸으로 나눈 센트 눈금이다", () => {
+      withPlatform(
+        <UsageCostTrend
+          series={response(FOUR, [one("0")])}
+          split="agent"
+          days={7}
+        />,
+      );
+      expect(ticks()).toEqual(["$1.00", "$0.75", "$0.50", "$0.25", "$0.00"]);
+    });
+
+    test("하루 최대 $2는 $0.50 단위의 센트 눈금이다", () => {
+      withPlatform(
+        <UsageCostTrend
+          series={response(FOUR, [one("2.00")])}
+          split="agent"
+          days={7}
+        />,
+      );
+      expect(ticks()).toEqual(["$2.00", "$1.50", "$1.00", "$0.50", "$0.00"]);
     });
 
     test("시안처럼 1·2·5 단위에 눈금 다섯 칸 안이라, 하루 최대 $25면 꼭대기가 $25다", () => {
