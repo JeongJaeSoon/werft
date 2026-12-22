@@ -1075,7 +1075,7 @@ test("a repository's command events say which repository and what came of them",
     "refused",
     "command_failed",
     "no_result",
-  ]) {
+  ] as const) {
     expect(said("repository_command_result", outcome)).toEqual([
       { key: `session.event.commandResult.${outcome}`, params },
     ]);
