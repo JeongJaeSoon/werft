@@ -81,6 +81,7 @@ import type {
 } from "@werft-ai/platform";
 import type { AccountLinkCookies } from "./account-link-cookie.ts";
 import { createApiApp } from "./app.ts";
+import type { ConversationRuntimeTokensAdmin } from "./conversation-runtime-tokens-admin.ts";
 import type { GitHubWebhookSettingsAdmin } from "./github-webhook-settings.ts";
 import type { InstallationStatusReader } from "./installation/installation-status.ts";
 import type { InstallationConfigAdmin } from "./installation-config.ts";
@@ -141,6 +142,7 @@ import {
   registerSessionAttributionRoutes,
   registerSessionOutcomeRoutes,
 } from "./routes/github/github-work.ts";
+import { registerConversationRuntimeTokenRoutes } from "./routes/limits/conversation-runtime-tokens.ts";
 import { registerInstallationConfigRoutes } from "./routes/limits/installation-config.ts";
 import { registerInstallationStatusRoutes } from "./routes/limits/installation-status.ts";
 import { registerLostCheckpointNoticeRoutes } from "./routes/limits/lost-checkpoint-notices.ts";
@@ -351,6 +353,10 @@ function apiApp() {
         {} as LostCheckpointNoticesAdmin,
       );
       registerInstallationStatusRoutes(router, {} as InstallationStatusReader);
+      registerConversationRuntimeTokenRoutes(
+        router,
+        {} as ConversationRuntimeTokensAdmin,
+      );
       registerWorkspaceRoutes(router, {} as WorkspaceRouteDeps);
       registerAuditLogRoutes(router, {} as AuditLogService);
       registerAchievementRoutes(router, {} as AchievementRuleService);

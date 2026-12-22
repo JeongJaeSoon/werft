@@ -43,6 +43,10 @@ export const conversationRuntimeTokens = pgTable(
   },
   (table) => [
     uniqueIndex("conversation_runtime_tokens_hash_uniq").on(table.tokenHash),
+    // A seat has one live enrolled token: enrolling takes the one before back.
+    uniqueIndex("conversation_runtime_tokens_live_seat_uniq")
+      .on(table.seat)
+      .where(sql`${table.origin} = 'enrolled' AND ${table.revokedAt} IS NULL`),
     check(
       "conversation_runtime_tokens_seat_check",
       sql`char_length(${table.seat}) BETWEEN 1 AND 253`,

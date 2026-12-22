@@ -17,6 +17,7 @@ import type {
   SurfaceExternalShares,
   SurfaceInboundEventStore,
   SurfaceOutboxCards,
+  ThreadConversationReadable,
   ThreadSessionRouter,
 } from "@werft-ai/platform";
 import type { SlackAudience } from "./slack-audience.ts";
@@ -41,8 +42,9 @@ export type SlackSessionHandlerDeps = BotTalkDeps & {
   /** A turn's record, closed work and cut-off turn, as Slack names them. */
   sessionLinks: Pick<
     SessionLinkStore,
-    "closedSessions" | "slackTurn" | "cutOffTurn"
+    "closedSessions" | "slackTurn" | "cutOffTurn" | "statusOf"
   >;
+  threadConversations: ThreadConversationReadable;
   outbox: Pick<SurfaceOutboxCards, "aiLabelFor">;
   /**
    * Which session a thread's message goes to, and where it is taken as its
@@ -70,7 +72,10 @@ export type SlackSessionHandlerDeps = BotTalkDeps & {
     ): Promise<MentionTurnStart>;
   };
   /** A mention resumes stopped work, a bare one goes on from a cut-off turn. */
-  sessions: Pick<SessionService, "resumeSession" | "continueTurn">;
+  sessions: Pick<
+    SessionService,
+    "resumeSession" | "continueTurn" | "getSession"
+  >;
   /** Stops a thread's work when its requester asks. */
   stops: Pick<SessionStop, "stop" | "stoppedBefore">;
   /** The agent's active release, which a new thread's session runs. */

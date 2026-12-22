@@ -361,9 +361,12 @@ export function createPostgresTaskProposalStore(
       }),
 
     expireDue: async (input) => {
+      // A look-around proposal has no message of its own to close: past its
+      // expiry it reads as expired wherever it is judged.
       const due = sql`
         SELECT id FROM task_proposals
         WHERE state = 'open' AND expires_at <= now()
+          AND source_kind = 'conversation'
         ORDER BY expires_at, id
         LIMIT ${input.limit}`;
       const rows = rowsOf<ProposalRow>(

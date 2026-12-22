@@ -1,6 +1,6 @@
 {
-  "id": "010e1fea-bf92-4b74-8261-05e4c948412b",
-  "prevId": "8be704c7-24f1-4135-b2b5-6112a6512be1",
+  "id": "5f4cdd0b-a6fc-4916-86ec-faab0c1584f3",
+  "prevId": "39e03dc4-2418-4812-88f7-49d1040656e3",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -5415,25 +5415,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "shadow_day_started_at": {
-          "name": "shadow_day_started_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "shadow_day_ended_at": {
-          "name": "shadow_day_ended_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "proactive_enabled": {
-          "name": "proactive_enabled",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": true
-        },
         "slack_allowed_bot_user_ids": {
           "name": "slack_allowed_bot_user_ids",
           "type": "text[]",
@@ -7498,12 +7479,6 @@
           "notNull": false,
           "default": "'{}'::text[]"
         },
-        "repository_reads_closed_at": {
-          "name": "repository_reads_closed_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
         "expires_at": {
           "name": "expires_at",
           "type": "timestamp with time zone",
@@ -8423,7 +8398,7 @@
         },
         "conversation_turns_task_check": {
           "name": "conversation_turns_task_check",
-          "value": "(\"conversation_turns\".\"task_draft\" IS NULL OR \"conversation_turns\".\"decision\" IS NOT DISTINCT FROM 'spawn_task' OR \"conversation_turns\".\"decision\" IS NOT DISTINCT FROM 'propose_task') AND (\"conversation_turns\".\"routed_session_id\" IS NULL OR \"conversation_turns\".\"decision\" IS NOT DISTINCT FROM 'route_to_task') AND (\"conversation_turns\".\"task_effect\" IS NULL OR (\"conversation_turns\".\"decision\" IS NOT DISTINCT FROM 'spawn_task' AND \"conversation_turns\".\"task_effect\" IN ('opened','refused','failed','voided')) OR (\"conversation_turns\".\"decision\" IS NOT DISTINCT FROM 'route_to_task' AND \"conversation_turns\".\"task_effect\" IN ('routed','refused','failed','voided') AND (\"conversation_turns\".\"task_effect\" <> 'routed' OR \"conversation_turns\".\"routed_session_id\" IS NOT NULL)) OR (\"conversation_turns\".\"decision\" IS NOT DISTINCT FROM 'propose_task' AND \"conversation_turns\".\"task_effect\" IN ('proposed','open_proposal','open_work','expired_without_new_signal','rollout_not_on','no_thread','channel_mention_only')))"
+          "value": "(\"conversation_turns\".\"task_draft\" IS NULL OR \"conversation_turns\".\"decision\" IS NOT DISTINCT FROM 'spawn_task' OR \"conversation_turns\".\"decision\" IS NOT DISTINCT FROM 'propose_task') AND (\"conversation_turns\".\"routed_session_id\" IS NULL OR \"conversation_turns\".\"decision\" IS NOT DISTINCT FROM 'route_to_task') AND (\"conversation_turns\".\"task_effect\" IS NULL OR (\"conversation_turns\".\"decision\" IS NOT DISTINCT FROM 'spawn_task' AND \"conversation_turns\".\"task_effect\" IN ('opened','refused','failed','voided')) OR (\"conversation_turns\".\"decision\" IS NOT DISTINCT FROM 'route_to_task' AND \"conversation_turns\".\"task_effect\" IN ('routed','refused','failed','voided') AND (\"conversation_turns\".\"task_effect\" <> 'routed' OR \"conversation_turns\".\"routed_session_id\" IS NOT NULL)) OR (\"conversation_turns\".\"decision\" IS NOT DISTINCT FROM 'propose_task' AND \"conversation_turns\".\"task_effect\" IN ('proposed','open_proposal','open_work','expired_without_new_signal','rollout_not_on','no_thread')))"
         },
         "conversation_turns_text_check": {
           "name": "conversation_turns_text_check",
@@ -9081,355 +9056,6 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
-    "public.task_proposal_sources": {
-      "name": "task_proposal_sources",
-      "schema": "",
-      "columns": {
-        "proposal_id": {
-          "name": "proposal_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "workspace_id": {
-          "name": "workspace_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "team_id": {
-          "name": "team_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "channel_id": {
-          "name": "channel_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "ts": {
-          "name": "ts",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        }
-      },
-      "indexes": {
-        "task_proposal_sources_message_idx": {
-          "name": "task_proposal_sources_message_idx",
-          "columns": [
-            {
-              "expression": "workspace_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "team_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "channel_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "ts",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "task_proposal_sources_proposal_fk": {
-          "name": "task_proposal_sources_proposal_fk",
-          "tableFrom": "task_proposal_sources",
-          "tableTo": "task_proposals",
-          "columnsFrom": ["proposal_id"],
-          "columnsTo": ["id"],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {
-        "task_proposal_sources_pkey": {
-          "name": "task_proposal_sources_pkey",
-          "columns": ["proposal_id", "team_id", "channel_id", "ts"]
-        }
-      },
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "task_proposal_sources_slack_check": {
-          "name": "task_proposal_sources_slack_check",
-          "value": "\"task_proposal_sources\".\"team_id\" ~ '^[A-Za-z0-9_-]{1,64}$' AND \"task_proposal_sources\".\"channel_id\" ~ '^[A-Za-z0-9_-]{1,64}$' AND \"task_proposal_sources\".\"ts\" ~ '^[0-9]{1,20}\\.[0-9]{1,20}$'"
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "public.task_proposals": {
-      "name": "task_proposals",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "workspace_id": {
-          "name": "workspace_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "agent_id": {
-          "name": "agent_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "conversation_id": {
-          "name": "conversation_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "topic_id": {
-          "name": "topic_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "turn_id": {
-          "name": "turn_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "seq": {
-          "name": "seq",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
-        },
-        "source_ts": {
-          "name": "source_ts",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "draft": {
-          "name": "draft",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "state": {
-          "name": "state",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "opened_at": {
-          "name": "opened_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "expires_at": {
-          "name": "expires_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "started_by_user_id": {
-          "name": "started_by_user_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "started_at": {
-          "name": "started_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "started_session_id": {
-          "name": "started_session_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "ended_at": {
-          "name": "ended_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "sources_overflow": {
-          "name": "sources_overflow",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
-        },
-        "first_reply_at": {
-          "name": "first_reply_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "replies_recorded": {
-          "name": "replies_recorded",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
-        },
-        "withdrawn_reason": {
-          "name": "withdrawn_reason",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "start_reply_ts": {
-          "name": "start_reply_ts",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        }
-      },
-      "indexes": {
-        "task_proposals_topic_idx": {
-          "name": "task_proposals_topic_idx",
-          "columns": [
-            {
-              "expression": "topic_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "task_proposals_open_expiry_idx": {
-          "name": "task_proposals_open_expiry_idx",
-          "columns": [
-            {
-              "expression": "expires_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "where": "\"task_proposals\".\"state\" = 'open'",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "task_proposals_agent_fk": {
-          "name": "task_proposals_agent_fk",
-          "tableFrom": "task_proposals",
-          "tableTo": "agents",
-          "columnsFrom": ["workspace_id", "agent_id"],
-          "columnsTo": ["workspace_id", "id"],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "task_proposals_conversation_fk": {
-          "name": "task_proposals_conversation_fk",
-          "tableFrom": "task_proposals",
-          "tableTo": "conversations",
-          "columnsFrom": ["conversation_id"],
-          "columnsTo": ["id"],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "task_proposals_topic_fk": {
-          "name": "task_proposals_topic_fk",
-          "tableFrom": "task_proposals",
-          "tableTo": "conversation_topics",
-          "columnsFrom": ["topic_id"],
-          "columnsTo": ["id"],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "task_proposals_turn_fk": {
-          "name": "task_proposals_turn_fk",
-          "tableFrom": "task_proposals",
-          "tableTo": "conversation_turns",
-          "columnsFrom": ["turn_id"],
-          "columnsTo": ["id"],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "task_proposals_session_fk": {
-          "name": "task_proposals_session_fk",
-          "tableFrom": "task_proposals",
-          "tableTo": "sessions",
-          "columnsFrom": ["started_session_id"],
-          "columnsTo": ["id"],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {
-        "task_proposals_turn_seq_uniq": {
-          "name": "task_proposals_turn_seq_uniq",
-          "nullsNotDistinct": false,
-          "columns": ["turn_id", "seq"]
-        }
-      },
-      "policies": {},
-      "checkConstraints": {
-        "task_proposals_seq_check": {
-          "name": "task_proposals_seq_check",
-          "value": "\"task_proposals\".\"seq\" BETWEEN 0 AND 2"
-        },
-        "task_proposals_state_check": {
-          "name": "task_proposals_state_check",
-          "value": "\"task_proposals\".\"state\" IN ('open','started','expired','withdrawn')"
-        },
-        "task_proposals_withdrawn_check": {
-          "name": "task_proposals_withdrawn_check",
-          "value": "\"task_proposals\".\"withdrawn_reason\" IS NULL OR (\"task_proposals\".\"state\" = 'withdrawn' AND \"task_proposals\".\"withdrawn_reason\" IN ('source_deleted','thread_work'))"
-        },
-        "task_proposals_source_check": {
-          "name": "task_proposals_source_check",
-          "value": "\"task_proposals\".\"source_ts\" ~ '^[0-9]{1,20}\\.[0-9]{1,20}$'"
-        },
-        "task_proposals_start_reply_check": {
-          "name": "task_proposals_start_reply_check",
-          "value": "\"task_proposals\".\"start_reply_ts\" IS NULL OR (\"task_proposals\".\"state\" = 'started' AND \"task_proposals\".\"start_reply_ts\" ~ '^[0-9]{1,20}\\.[0-9]{1,20}$')"
-        },
-        "task_proposals_shape_check": {
-          "name": "task_proposals_shape_check",
-          "value": "\"task_proposals\".\"expires_at\" > \"task_proposals\".\"opened_at\" AND CASE \"task_proposals\".\"state\"\n        WHEN 'open' THEN \"task_proposals\".\"started_by_user_id\" IS NULL AND \"task_proposals\".\"started_at\" IS NULL AND \"task_proposals\".\"started_session_id\" IS NULL AND \"task_proposals\".\"ended_at\" IS NULL\n        WHEN 'started' THEN \"task_proposals\".\"started_by_user_id\" IS NOT NULL AND \"task_proposals\".\"started_at\" IS NOT NULL AND \"task_proposals\".\"ended_at\" IS NULL\n        ELSE \"task_proposals\".\"started_by_user_id\" IS NULL AND \"task_proposals\".\"started_at\" IS NULL AND \"task_proposals\".\"started_session_id\" IS NULL AND \"task_proposals\".\"ended_at\" IS NOT NULL\n      END"
-        }
-      },
-      "isRLSEnabled": false
-    },
     "public.conversation_follow_ups": {
       "name": "conversation_follow_ups",
       "schema": "",
@@ -9806,6 +9432,22 @@
           "concurrently": false,
           "method": "btree",
           "with": {}
+        },
+        "conversation_runtime_tokens_live_seat_uniq": {
+          "name": "conversation_runtime_tokens_live_seat_uniq",
+          "columns": [
+            {
+              "expression": "seat",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"conversation_runtime_tokens\".\"origin\" = 'enrolled' AND \"conversation_runtime_tokens\".\"revoked_at\" IS NULL",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
         }
       },
       "foreignKeys": {},
@@ -9896,6 +9538,420 @@
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.task_proposal_sources": {
+      "name": "task_proposal_sources",
+      "schema": "",
+      "columns": {
+        "proposal_id": {
+          "name": "proposal_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "workspace_id": {
+          "name": "workspace_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "team_id": {
+          "name": "team_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "channel_id": {
+          "name": "channel_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "ts": {
+          "name": "ts",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {
+        "task_proposal_sources_message_idx": {
+          "name": "task_proposal_sources_message_idx",
+          "columns": [
+            {
+              "expression": "workspace_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "team_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "channel_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "ts",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "task_proposal_sources_proposal_fk": {
+          "name": "task_proposal_sources_proposal_fk",
+          "tableFrom": "task_proposal_sources",
+          "tableTo": "task_proposals",
+          "columnsFrom": ["proposal_id"],
+          "columnsTo": ["id"],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "task_proposal_sources_pkey": {
+          "name": "task_proposal_sources_pkey",
+          "columns": ["proposal_id", "team_id", "channel_id", "ts"]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "task_proposal_sources_slack_check": {
+          "name": "task_proposal_sources_slack_check",
+          "value": "\"task_proposal_sources\".\"team_id\" ~ '^[A-Za-z0-9_-]{1,64}$' AND \"task_proposal_sources\".\"channel_id\" ~ '^[A-Za-z0-9_-]{1,64}$' AND \"task_proposal_sources\".\"ts\" ~ '^[0-9]{1,20}\\.[0-9]{1,20}$'"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.task_proposals": {
+      "name": "task_proposals",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "workspace_id": {
+          "name": "workspace_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "agent_id": {
+          "name": "agent_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "source_kind": {
+          "name": "source_kind",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'conversation'"
+        },
+        "conversation_id": {
+          "name": "conversation_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "topic_id": {
+          "name": "topic_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "turn_id": {
+          "name": "turn_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "source_ts": {
+          "name": "source_ts",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "routine_run_id": {
+          "name": "routine_run_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "target_key": {
+          "name": "target_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "draft": {
+          "name": "draft",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "state": {
+          "name": "state",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "opened_at": {
+          "name": "opened_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "expires_at": {
+          "name": "expires_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "started_by_user_id": {
+          "name": "started_by_user_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "started_at": {
+          "name": "started_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "started_session_id": {
+          "name": "started_session_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "ended_at": {
+          "name": "ended_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "sources_overflow": {
+          "name": "sources_overflow",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "first_reply_at": {
+          "name": "first_reply_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "replies_recorded": {
+          "name": "replies_recorded",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "withdrawn_reason": {
+          "name": "withdrawn_reason",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "start_reply_ts": {
+          "name": "start_reply_ts",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "task_proposals_topic_idx": {
+          "name": "task_proposals_topic_idx",
+          "columns": [
+            {
+              "expression": "topic_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "task_proposals_target_idx": {
+          "name": "task_proposals_target_idx",
+          "columns": [
+            {
+              "expression": "workspace_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "agent_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "target_key",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"task_proposals\".\"target_key\" IS NOT NULL",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "task_proposals_routine_run_idx": {
+          "name": "task_proposals_routine_run_idx",
+          "columns": [
+            {
+              "expression": "routine_run_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"task_proposals\".\"routine_run_id\" IS NOT NULL",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "task_proposals_open_expiry_idx": {
+          "name": "task_proposals_open_expiry_idx",
+          "columns": [
+            {
+              "expression": "expires_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"task_proposals\".\"state\" = 'open'",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "task_proposals_agent_fk": {
+          "name": "task_proposals_agent_fk",
+          "tableFrom": "task_proposals",
+          "tableTo": "agents",
+          "columnsFrom": ["workspace_id", "agent_id"],
+          "columnsTo": ["workspace_id", "id"],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "task_proposals_conversation_fk": {
+          "name": "task_proposals_conversation_fk",
+          "tableFrom": "task_proposals",
+          "tableTo": "conversations",
+          "columnsFrom": ["conversation_id"],
+          "columnsTo": ["id"],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "task_proposals_topic_fk": {
+          "name": "task_proposals_topic_fk",
+          "tableFrom": "task_proposals",
+          "tableTo": "conversation_topics",
+          "columnsFrom": ["topic_id"],
+          "columnsTo": ["id"],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "task_proposals_turn_fk": {
+          "name": "task_proposals_turn_fk",
+          "tableFrom": "task_proposals",
+          "tableTo": "conversation_turns",
+          "columnsFrom": ["turn_id"],
+          "columnsTo": ["id"],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "task_proposals_session_fk": {
+          "name": "task_proposals_session_fk",
+          "tableFrom": "task_proposals",
+          "tableTo": "sessions",
+          "columnsFrom": ["started_session_id"],
+          "columnsTo": ["id"],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "task_proposals_routine_run_fk": {
+          "name": "task_proposals_routine_run_fk",
+          "tableFrom": "task_proposals",
+          "tableTo": "routine_runs",
+          "columnsFrom": ["routine_run_id"],
+          "columnsTo": ["id"],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "task_proposals_turn_uniq": {
+          "name": "task_proposals_turn_uniq",
+          "nullsNotDistinct": false,
+          "columns": ["turn_id"]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "task_proposals_source_kind_check": {
+          "name": "task_proposals_source_kind_check",
+          "value": "CASE \"task_proposals\".\"source_kind\"\n        WHEN 'conversation' THEN \"task_proposals\".\"conversation_id\" IS NOT NULL AND \"task_proposals\".\"topic_id\" IS NOT NULL AND \"task_proposals\".\"turn_id\" IS NOT NULL AND \"task_proposals\".\"source_ts\" IS NOT NULL AND \"task_proposals\".\"routine_run_id\" IS NULL AND \"task_proposals\".\"target_key\" IS NULL\n        WHEN 'look_around' THEN \"task_proposals\".\"conversation_id\" IS NULL AND \"task_proposals\".\"topic_id\" IS NULL AND \"task_proposals\".\"turn_id\" IS NULL AND \"task_proposals\".\"source_ts\" IS NULL AND \"task_proposals\".\"routine_run_id\" IS NOT NULL AND \"task_proposals\".\"target_key\" IS NOT NULL AND char_length(\"task_proposals\".\"target_key\") BETWEEN 1 AND 1024\n        ELSE false\n      END"
+        },
+        "task_proposals_state_check": {
+          "name": "task_proposals_state_check",
+          "value": "\"task_proposals\".\"state\" IN ('open','started','expired','withdrawn')"
+        },
+        "task_proposals_withdrawn_check": {
+          "name": "task_proposals_withdrawn_check",
+          "value": "\"task_proposals\".\"withdrawn_reason\" IS NULL OR (\"task_proposals\".\"state\" = 'withdrawn' AND \"task_proposals\".\"withdrawn_reason\" IN ('source_deleted','thread_work'))"
+        },
+        "task_proposals_source_check": {
+          "name": "task_proposals_source_check",
+          "value": "\"task_proposals\".\"source_ts\" ~ '^[0-9]{1,20}\\.[0-9]{1,20}$'"
+        },
+        "task_proposals_start_reply_check": {
+          "name": "task_proposals_start_reply_check",
+          "value": "\"task_proposals\".\"start_reply_ts\" IS NULL OR (\"task_proposals\".\"state\" = 'started' AND \"task_proposals\".\"start_reply_ts\" ~ '^[0-9]{1,20}\\.[0-9]{1,20}$')"
+        },
+        "task_proposals_shape_check": {
+          "name": "task_proposals_shape_check",
+          "value": "\"task_proposals\".\"expires_at\" > \"task_proposals\".\"opened_at\" AND CASE \"task_proposals\".\"state\"\n        WHEN 'open' THEN \"task_proposals\".\"started_by_user_id\" IS NULL AND \"task_proposals\".\"started_at\" IS NULL AND \"task_proposals\".\"started_session_id\" IS NULL AND \"task_proposals\".\"ended_at\" IS NULL\n        WHEN 'started' THEN \"task_proposals\".\"started_by_user_id\" IS NOT NULL AND \"task_proposals\".\"started_at\" IS NOT NULL AND \"task_proposals\".\"ended_at\" IS NULL\n        ELSE \"task_proposals\".\"started_by_user_id\" IS NULL AND \"task_proposals\".\"started_at\" IS NULL AND \"task_proposals\".\"started_session_id\" IS NULL AND \"task_proposals\".\"ended_at\" IS NOT NULL\n      END"
+        }
+      },
       "isRLSEnabled": false
     },
     "public.agent_api_connections": {
@@ -28104,12 +28160,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "notice_outbox_key": {
-          "name": "notice_outbox_key",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -29309,7 +29359,7 @@
             }
           ],
           "isUnique": false,
-          "where": "\"slack_outbox\".\"kind\" IN ('input_notice', 'task_proposal', 'channel_introduction') AND \"slack_outbox\".\"status\" = 'sent' AND \"slack_outbox\".\"settle_state\" IS DISTINCT FROM 'abandoned' AND (\"slack_outbox\".\"settle_state\" IS DISTINCT FROM 'settled' OR \"slack_outbox\".\"settle_uncertain_latest_at\" IS NOT NULL)",
+          "where": "\"slack_outbox\".\"kind\" IN ('input_notice', 'task_proposal') AND \"slack_outbox\".\"status\" = 'sent' AND \"slack_outbox\".\"settle_state\" IS DISTINCT FROM 'abandoned' AND (\"slack_outbox\".\"settle_state\" IS DISTINCT FROM 'settled' OR \"slack_outbox\".\"settle_uncertain_latest_at\" IS NOT NULL)",
           "concurrently": false,
           "method": "btree",
           "with": {}
@@ -29562,11 +29612,11 @@
         },
         "slack_outbox_kind_check": {
           "name": "slack_outbox_kind_check",
-          "value": "\"slack_outbox\".\"kind\" IN ('instruction', 'reply', 'notice', 'failure_notice', 'input_notice', 'welcome', 'action_notice', 'model_notice', 'input_mirror', 'channel_notice', 'progress', 'reaction', 'conversation_reply', 'emergency_stop_notice', 'approval_dm', 'task_proposal', 'routine_notice', 'channel_introduction', 'publish_notice', 'channel_scope_notice', 'agent_admin_dm', 'listen_change', 'publish_dm')"
+          "value": "\"slack_outbox\".\"kind\" IN ('instruction', 'reply', 'notice', 'failure_notice', 'input_notice', 'welcome', 'action_notice', 'model_notice', 'input_mirror', 'channel_notice', 'progress', 'reaction', 'conversation_reply', 'emergency_stop_notice', 'approval_dm', 'task_proposal', 'routine_notice', 'channel_introduction', 'publish_notice', 'channel_scope_notice', 'agent_admin_dm')"
         },
         "slack_outbox_conversation_reply_check": {
           "name": "slack_outbox_conversation_reply_check",
-          "value": "((\"slack_outbox\".\"kind\" IN ('conversation_reply', 'task_proposal', 'channel_introduction')) = (\"slack_outbox\".\"conversation_turn_id\" IS NOT NULL) OR \"slack_outbox\".\"kind\" = 'channel_introduction') AND (\"slack_outbox\".\"kind\" NOT IN ('conversation_reply', 'task_proposal') OR (\"slack_outbox\".\"session_id\" IS NULL AND \"slack_outbox\".\"session_link_id\" IS NULL AND \"slack_outbox\".\"thread_ts\" <> '')) AND (\"slack_outbox\".\"kind\" <> 'channel_introduction' OR (\"slack_outbox\".\"session_id\" IS NULL AND \"slack_outbox\".\"session_link_id\" IS NULL AND \"slack_outbox\".\"thread_ts\" = ''))"
+          "value": "(\"slack_outbox\".\"kind\" IN ('conversation_reply', 'task_proposal', 'channel_introduction')) = (\"slack_outbox\".\"conversation_turn_id\" IS NOT NULL) AND (\"slack_outbox\".\"kind\" NOT IN ('conversation_reply', 'task_proposal') OR (\"slack_outbox\".\"session_id\" IS NULL AND \"slack_outbox\".\"session_link_id\" IS NULL AND \"slack_outbox\".\"thread_ts\" <> '')) AND (\"slack_outbox\".\"kind\" <> 'channel_introduction' OR (\"slack_outbox\".\"session_id\" IS NULL AND \"slack_outbox\".\"session_link_id\" IS NULL AND \"slack_outbox\".\"thread_ts\" = ''))"
         },
         "slack_outbox_progress_check": {
           "name": "slack_outbox_progress_check",
@@ -29578,7 +29628,7 @@
         },
         "slack_outbox_channel_check": {
           "name": "slack_outbox_channel_check",
-          "value": "\"slack_outbox\".\"channel_id\" !~ '^[UW]' OR \"slack_outbox\".\"kind\" IN ('model_notice', 'approval_dm', 'agent_admin_dm', 'publish_dm')"
+          "value": "\"slack_outbox\".\"channel_id\" !~ '^[UW]' OR \"slack_outbox\".\"kind\" IN ('model_notice', 'approval_dm', 'agent_admin_dm')"
         },
         "slack_outbox_user_check": {
           "name": "slack_outbox_user_check",
@@ -30062,24 +30112,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "listen_changed_at": {
-          "name": "listen_changed_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "listen_changed_by": {
-          "name": "listen_changed_by",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "listen_changed_via": {
-          "name": "listen_changed_via",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
         "revision": {
           "name": "revision",
           "type": "integer",
@@ -30195,15 +30227,6 @@
           "onDelete": "no action",
           "onUpdate": "no action"
         },
-        "surface_bindings_listen_changed_by_users_id_fk": {
-          "name": "surface_bindings_listen_changed_by_users_id_fk",
-          "tableFrom": "surface_bindings",
-          "tableTo": "users",
-          "columnsFrom": ["listen_changed_by"],
-          "columnsTo": ["id"],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
         "surface_bindings_created_by_users_id_fk": {
           "name": "surface_bindings_created_by_users_id_fk",
           "tableFrom": "surface_bindings",
@@ -30239,10 +30262,6 @@
         "surface_bindings_emergency_stop_check": {
           "name": "surface_bindings_emergency_stop_check",
           "value": "(\"surface_bindings\".\"emergency_stopped_at\" IS NULL) = (\"surface_bindings\".\"emergency_stop_reason\" IS NULL) AND (\"surface_bindings\".\"emergency_stopped_at\" IS NULL OR \"surface_bindings\".\"mode\" = 'off') AND (\"surface_bindings\".\"emergency_stop_prior_mode\" IS NULL OR \"surface_bindings\".\"emergency_stop_prior_mode\" IN ('off', 'on'))"
-        },
-        "surface_bindings_listen_changed_check": {
-          "name": "surface_bindings_listen_changed_check",
-          "value": "num_nulls(\"surface_bindings\".\"listen_changed_at\", \"surface_bindings\".\"listen_changed_by\", \"surface_bindings\".\"listen_changed_via\") IN (0, 3) AND \"surface_bindings\".\"listen_changed_via\" IN ('slack', 'web')"
         },
         "surface_bindings_surface_check": {
           "name": "surface_bindings_surface_check",
@@ -30450,258 +30469,6 @@
       },
       "isRLSEnabled": false
     },
-    "public.channel_introductions": {
-      "name": "channel_introductions",
-      "schema": "",
-      "columns": {
-        "installation_id": {
-          "name": "installation_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "channel_id": {
-          "name": "channel_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "workspace_id": {
-          "name": "workspace_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "agent_id": {
-          "name": "agent_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "inviter_slack_user_id": {
-          "name": "inviter_slack_user_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "state": {
-          "name": "state",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "queued_at": {
-          "name": "queued_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "attempt": {
-          "name": "attempt",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
-        },
-        "turn_id": {
-          "name": "turn_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "conversation_id": {
-          "name": "conversation_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "topic_id": {
-          "name": "topic_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "drafts": {
-          "name": "drafts",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "posted_ts": {
-          "name": "posted_ts",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "channel_introductions_turn_idx": {
-          "name": "channel_introductions_turn_idx",
-          "columns": [
-            {
-              "expression": "turn_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "where": "\"channel_introductions\".\"turn_id\" IS NOT NULL",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "channel_introductions_agent_fk": {
-          "name": "channel_introductions_agent_fk",
-          "tableFrom": "channel_introductions",
-          "tableTo": "agents",
-          "columnsFrom": ["workspace_id", "agent_id"],
-          "columnsTo": ["workspace_id", "id"],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "channel_introductions_installation_fk": {
-          "name": "channel_introductions_installation_fk",
-          "tableFrom": "channel_introductions",
-          "tableTo": "slack_installations",
-          "columnsFrom": ["workspace_id", "installation_id"],
-          "columnsTo": ["workspace_id", "id"],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {
-        "channel_introductions_pkey": {
-          "name": "channel_introductions_pkey",
-          "columns": ["installation_id", "channel_id"]
-        }
-      },
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "channel_introductions_state_check": {
-          "name": "channel_introductions_state_check",
-          "value": "\"channel_introductions\".\"state\" IN ('awaiting_join', 'awaiting_approval', 'queued', 'turn_queued', 'recorded', 'posting', 'posted', 'silent', 'greeted', 'guests_present', 'withdrawn', 'expired')"
-        },
-        "channel_introductions_slack_check": {
-          "name": "channel_introductions_slack_check",
-          "value": "\"channel_introductions\".\"channel_id\" ~ '^[A-Za-z0-9]{1,64}$' AND \"channel_introductions\".\"inviter_slack_user_id\" ~ '^[A-Za-z0-9]{1,64}$'"
-        },
-        "channel_introductions_turn_check": {
-          "name": "channel_introductions_turn_check",
-          "value": "(\"channel_introductions\".\"queued_at\" IS NULL) = (\"channel_introductions\".\"state\" IN ('awaiting_join', 'awaiting_approval')) AND (\"channel_introductions\".\"turn_id\" IS NOT NULL OR \"channel_introductions\".\"state\" NOT IN ('turn_queued', 'recorded', 'posting', 'posted', 'silent')) AND \"channel_introductions\".\"attempt\" BETWEEN 0 AND 3 AND (\"channel_introductions\".\"posted_ts\" IS NULL OR \"channel_introductions\".\"posted_ts\" ~ '^[0-9]{1,20}\\.[0-9]{1,20}$')"
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "public.slack_people_kinds": {
-      "name": "slack_people_kinds",
-      "schema": "",
-      "columns": {
-        "installation_id": {
-          "name": "installation_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "slack_user_id": {
-          "name": "slack_user_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "kind": {
-          "name": "kind",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "seen_at": {
-          "name": "seen_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "slack_people_kinds_installation_fk": {
-          "name": "slack_people_kinds_installation_fk",
-          "tableFrom": "slack_people_kinds",
-          "tableTo": "slack_installations",
-          "columnsFrom": ["installation_id"],
-          "columnsTo": ["id"],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {
-        "slack_people_kinds_pk": {
-          "name": "slack_people_kinds_pk",
-          "columns": ["installation_id", "slack_user_id"]
-        }
-      },
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "slack_people_kinds_kind_check": {
-          "name": "slack_people_kinds_kind_check",
-          "value": "\"slack_people_kinds\".\"kind\" IN ('member','guest','external')"
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "public.slack_people_reads": {
-      "name": "slack_people_reads",
-      "schema": "",
-      "columns": {
-        "installation_id": {
-          "name": "installation_id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "read_at": {
-          "name": "read_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "slack_people_reads_installation_fk": {
-          "name": "slack_people_reads_installation_fk",
-          "tableFrom": "slack_people_reads",
-          "tableTo": "slack_installations",
-          "columnsFrom": ["installation_id"],
-          "columnsTo": ["id"],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
     "public.thread_personal_sessions": {
       "name": "thread_personal_sessions",
       "schema": "",
@@ -30839,6 +30606,258 @@
           "value": "\"thread_personal_sessions\".\"channel_id\" ~ '^[A-Za-z0-9]{1,64}$' AND \"thread_personal_sessions\".\"thread_ts\" ~ '^[0-9]{1,20}\\.[0-9]{1,20}$'"
         }
       },
+      "isRLSEnabled": false
+    },
+    "public.channel_introductions": {
+      "name": "channel_introductions",
+      "schema": "",
+      "columns": {
+        "installation_id": {
+          "name": "installation_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "channel_id": {
+          "name": "channel_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "workspace_id": {
+          "name": "workspace_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "agent_id": {
+          "name": "agent_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "inviter_slack_user_id": {
+          "name": "inviter_slack_user_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "state": {
+          "name": "state",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "queued_at": {
+          "name": "queued_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "attempt": {
+          "name": "attempt",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "turn_id": {
+          "name": "turn_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "conversation_id": {
+          "name": "conversation_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "topic_id": {
+          "name": "topic_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "drafts": {
+          "name": "drafts",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "posted_ts": {
+          "name": "posted_ts",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "channel_introductions_turn_idx": {
+          "name": "channel_introductions_turn_idx",
+          "columns": [
+            {
+              "expression": "turn_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"channel_introductions\".\"turn_id\" IS NOT NULL",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "channel_introductions_agent_fk": {
+          "name": "channel_introductions_agent_fk",
+          "tableFrom": "channel_introductions",
+          "tableTo": "agents",
+          "columnsFrom": ["workspace_id", "agent_id"],
+          "columnsTo": ["workspace_id", "id"],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "channel_introductions_installation_fk": {
+          "name": "channel_introductions_installation_fk",
+          "tableFrom": "channel_introductions",
+          "tableTo": "slack_installations",
+          "columnsFrom": ["workspace_id", "installation_id"],
+          "columnsTo": ["workspace_id", "id"],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "channel_introductions_pkey": {
+          "name": "channel_introductions_pkey",
+          "columns": ["installation_id", "channel_id"]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "channel_introductions_state_check": {
+          "name": "channel_introductions_state_check",
+          "value": "\"channel_introductions\".\"state\" IN ('awaiting_approval', 'queued', 'turn_queued', 'recorded', 'posting', 'posted', 'silent', 'guests_present', 'withdrawn', 'expired')"
+        },
+        "channel_introductions_slack_check": {
+          "name": "channel_introductions_slack_check",
+          "value": "\"channel_introductions\".\"channel_id\" ~ '^[A-Za-z0-9]{1,64}$' AND \"channel_introductions\".\"inviter_slack_user_id\" ~ '^[A-Za-z0-9]{1,64}$'"
+        },
+        "channel_introductions_turn_check": {
+          "name": "channel_introductions_turn_check",
+          "value": "(\"channel_introductions\".\"queued_at\" IS NULL) = (\"channel_introductions\".\"state\" = 'awaiting_approval') AND (\"channel_introductions\".\"turn_id\" IS NOT NULL OR \"channel_introductions\".\"state\" NOT IN ('turn_queued', 'recorded', 'posting', 'posted', 'silent')) AND \"channel_introductions\".\"attempt\" BETWEEN 0 AND 3 AND (\"channel_introductions\".\"posted_ts\" IS NULL OR \"channel_introductions\".\"posted_ts\" ~ '^[0-9]{1,20}\\.[0-9]{1,20}$')"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.slack_people_kinds": {
+      "name": "slack_people_kinds",
+      "schema": "",
+      "columns": {
+        "installation_id": {
+          "name": "installation_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "slack_user_id": {
+          "name": "slack_user_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "kind": {
+          "name": "kind",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "seen_at": {
+          "name": "seen_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "slack_people_kinds_installation_fk": {
+          "name": "slack_people_kinds_installation_fk",
+          "tableFrom": "slack_people_kinds",
+          "tableTo": "slack_installations",
+          "columnsFrom": ["installation_id"],
+          "columnsTo": ["id"],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "slack_people_kinds_pk": {
+          "name": "slack_people_kinds_pk",
+          "columns": ["installation_id", "slack_user_id"]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "slack_people_kinds_kind_check": {
+          "name": "slack_people_kinds_kind_check",
+          "value": "\"slack_people_kinds\".\"kind\" IN ('member','guest','external')"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.slack_people_reads": {
+      "name": "slack_people_reads",
+      "schema": "",
+      "columns": {
+        "installation_id": {
+          "name": "installation_id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "read_at": {
+          "name": "read_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "slack_people_reads_installation_fk": {
+          "name": "slack_people_reads_installation_fk",
+          "tableFrom": "slack_people_reads",
+          "tableTo": "slack_installations",
+          "columnsFrom": ["installation_id"],
+          "columnsTo": ["id"],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
       "isRLSEnabled": false
     },
     "public.slack_uninstall_purges": {
@@ -31160,7 +31179,7 @@
       "checkConstraints": {
         "conversation_repository_read_tallies_tool_check": {
           "name": "conversation_repository_read_tallies_tool_check",
-          "value": "\"conversation_repository_read_tallies\".\"tool\" IN ('list_repositories','read_repository_tree','read_repository_file','read_pull_request','read_pull_request_files','read_ci_status','read_ci_log')"
+          "value": "\"conversation_repository_read_tallies\".\"tool\" IN ('list_repositories','read_repository_tree','read_repository_file','read_pull_request','read_ci_status','read_ci_log')"
         },
         "conversation_repository_read_tallies_outcome_check": {
           "name": "conversation_repository_read_tallies_outcome_check",

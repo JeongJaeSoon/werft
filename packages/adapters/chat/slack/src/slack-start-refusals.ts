@@ -1,12 +1,6 @@
 import type { SlackNotice } from "@werft-ai/contracts";
 import type { ReleaseStartRefusal } from "@werft-ai/platform";
 
-/** The refusal's machine-readable reason, when its details carry one. */
-export function reasonCodeOf(details: unknown): string | undefined {
-  const reason = (details as { reason_code?: unknown } | null)?.reason_code;
-  return typeof reason === "string" ? reason : undefined;
-}
-
 // The ceiling keeps the line it had; the rest get a connect card.
 const GITHUB_CONNECT_CARD = {
   app_missing: "githubAppMissing",

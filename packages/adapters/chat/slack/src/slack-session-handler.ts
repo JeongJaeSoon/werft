@@ -50,6 +50,7 @@ import { SlackApiError, type SlackThreadApi } from "./slack-config-api.ts";
 import {
   agentForSlackEvent,
   authorizeSlackInput,
+  reasonCodeOf,
   type SlackInput,
   slackBatchCallerOf,
   slackCallerOf,
@@ -80,7 +81,7 @@ import {
   slackBatchMessage,
 } from "./slack-reply-batch.ts";
 import type { SlackSessionHandlerDeps } from "./slack-session-handler-deps.ts";
-import { githubConnectNotice, reasonCodeOf } from "./slack-start-refusals.ts";
+import { githubConnectNotice } from "./slack-start-refusals.ts";
 import {
   closedNotice,
   heldOf,
@@ -2434,7 +2435,7 @@ export function createSlackSessionHandler(
     }
     // After the channel checks, before the decision to submit: `!help` asks
     // for no linked account.
-    const asked = { ...agent, claim, event, user, threadTs, dm, ids };
+    const asked = { ...agent, claim, event, user, threadTs, dm, ids, route };
     if (await runThreadCommand(deps, command, asked)) return;
 
     let release: { id: string } | null = null;

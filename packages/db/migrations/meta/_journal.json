@@ -3519,8 +3519,15 @@
     {
       "idx": 677,
       "version": "7",
-      "when": 1797947233212,
-      "tag": "0677_first_experience_proactive",
+      "when": 1797943172879,
+      "tag": "0677_conversation_runtime_tokens_live_seat",
+      "breakpoints": true
+    },
+    {
+      "idx": 678,
+      "version": "7",
+      "when": 1797946969637,
+      "tag": "0678_task_proposal_look_around",
       "breakpoints": true
     }
   ]

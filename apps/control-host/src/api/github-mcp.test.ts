@@ -9,6 +9,7 @@ import type {
 import * as schema from "@werft-ai/db";
 import {
   createPostgresGitHubMcpStore,
+  createPostgresLookAroundProposals,
   createPostgresMcpEgressStore,
   createPostgresPullRequests,
   createPostgresPushIntents,
@@ -43,6 +44,7 @@ import {
   type SessionCatalog,
   WERFT_MCP_INSTRUCTIONS,
   WERFT_MCP_UPSTREAM_PATH,
+  WERFT_PROPOSE_TASK_TOOL,
   type WerftMcpPart,
   werftMcpBinding,
   werftMcpToolNames,
@@ -136,6 +138,9 @@ beforeEach(async () => {
         identity: schema.createDatabaseIdentityReader(db),
         agents: schema.createDatabaseAgentAuthority(db),
         sessions: schema.createPostgresSessionShareStore(db),
+      }),
+      lookAroundProposals: createPostgresLookAroundProposals(db, {
+        openForMs: async () => 86_400_000,
       }),
     },
   );
@@ -740,7 +745,7 @@ describe("the built-in werft MCP server on stored rows", () => {
     });
   });
 
-  test("a release that denies it still reaches it, and it lists what its parts serve", async () => {
+  test("a release that denies it still reaches it, and it lists what its parts serve but a look-around run's tool, which it refuses by name", async () => {
     const { token } = await seeded({
       github: null,
       denyWerft: true,
@@ -756,7 +761,29 @@ describe("the built-in werft MCP server on stored rows", () => {
       (
         listed.body as { result: { tools: Array<{ name: string }> } }
       ).result.tools.map((tool) => tool.name),
-    ).toEqual(werftMcpToolNames(werftParts));
+    ).toEqual(
+      werftMcpToolNames(werftParts).filter(
+        (name) => name !== WERFT_PROPOSE_TASK_TOOL,
+      ),
+    );
+    const called = await relay(
+      token,
+      {
+        jsonrpc: "2.0",
+        id: 2,
+        method: "tools/call",
+        params: { name: WERFT_PROPOSE_TASK_TOOL, arguments: {} },
+      },
+      "werft",
+    );
+    expect(called.body).toMatchObject({
+      error: { code: -32602, message: "Unknown tool" },
+    });
+    expect(
+      await db
+        .select({ id: schema.taskProposals.id })
+        .from(schema.taskProposals),
+    ).toEqual([]);
   });
 
   test("a grant for one built-in server does not open the other", async () => {

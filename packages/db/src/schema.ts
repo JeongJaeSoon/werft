@@ -9,6 +9,7 @@ export * from "./conversations/schema.ts";
 export * from "./conversations/schema-follow-ups.ts";
 export * from "./conversations/schema-runtime-tokens.ts";
 export * from "./conversations/schema-task-proposal-skips.ts";
+export * from "./conversations/schema-task-proposals.ts";
 export * from "./extensions/api-connections/schema.ts";
 export * from "./extensions/bundles/schema.ts";
 export * from "./extensions/mcp/schema.ts";
