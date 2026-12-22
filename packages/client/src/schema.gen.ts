@@ -13103,6 +13103,7 @@ export interface components {
                 /** Format: date-time */
                 applies_from: string;
             } | null;
+            conversation_runtimes?: number;
             conversation_turns_at_once?: number | null;
             conversation_turns_reported_at?: string | null;
             packages_redirect_overlaps?: string[];
@@ -13402,6 +13403,7 @@ export interface components {
                 /** Format: date-time */
                 applies_from: string;
             } | null;
+            conversation_runtimes?: number;
             conversation_turns_at_once?: number | null;
             conversation_turns_reported_at?: string | null;
             packages_redirect_overlaps?: string[];

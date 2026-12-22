@@ -15,6 +15,7 @@ import {
   type ConversationRuntimeEnrollmentService,
   type ConversationRuntimeTurns,
   createConversationRuntimeEnrollment,
+  liveRuntimes,
 } from "@werft-ai/platform";
 import type { AmbiguousPathGuard } from "./ambiguous-path.ts";
 import { type ApiRouter, createInternalApiApp } from "./app.ts";
@@ -145,6 +146,9 @@ export function startConversationRuntimeEnrollment(deps: {
   }
   return {
     doors,
+    /** The runtimes that are there now, whichever API process each asks. */
+    live: () =>
+      liveRuntimes({ rows: tokens, queue: deps.queue, now: new Date() }),
     admin: createConversationRuntimeTokensAdmin({
       authorization: deps.authorization,
       tokens,

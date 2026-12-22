@@ -258,17 +258,13 @@ describe("conversation turns over the memory queue", () => {
     ]);
   });
 
-  test("a poll waits for a turn up to its wait, and says so to whoever asks if a runtime is there", async () => {
+  test("a poll waits for a turn up to its wait, and an aborted one does not wait", async () => {
     const h = harness();
-    expect(h.turns.runtimePolledWithin(60_000)).toBe(false);
 
     expect(
       await h.turns.nextTurn({ runtimeId: runtimeA, waitMs: 1_000 }),
     ).toBeNull();
     expect(h.at().getTime() - START.getTime()).toBe(1_000);
-    expect(h.turns.runtimePolledWithin(60_000)).toBe(true);
-    h.advance(60_001);
-    expect(h.turns.runtimePolledWithin(60_000)).toBe(false);
 
     const stopped = new AbortController();
     stopped.abort();

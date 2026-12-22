@@ -4,7 +4,6 @@ import { rm } from "node:fs/promises";
 import { dirname } from "node:path";
 import {
   agentIdSchema,
-  CONVERSATION_NEXT_TURN_MAX_WAIT_MS,
   CONVERSATION_RUNTIME_ENROLL_SOCKET,
   CONVERSATION_TURN_DECISION_VALUES,
   CONVERSATION_TURN_LEASE_MS,
@@ -313,6 +312,8 @@ export function createOperatorConversationTurns(deps: {
   catalog: Pick<SessionCatalog, "connections">;
   /** The runtime kinds this build installs; see `turnRunsHere`. */
   runtimeKinds: readonly string[];
+  /** Whether a runtime is there to take the turn, whichever API it asks. */
+  runtimeThere: () => Promise<boolean>;
   now?: () => Date;
 }) {
   const now = deps.now ?? (() => new Date());
@@ -320,9 +321,7 @@ export function createOperatorConversationTurns(deps: {
     async run(request: OperatorTurnRequest): Promise<OperatorTurnResult> {
       // Before the turn is written: one nobody takes stays running until
       // its wait ends.
-      if (
-        !deps.turns.runtimePolledWithin(2 * CONVERSATION_NEXT_TURN_MAX_WAIT_MS)
-      ) {
+      if (!(await deps.runtimeThere())) {
         return { outcome: "no_runtime" };
       }
       const agent = await deps.agents.get(

@@ -931,7 +931,7 @@ const installationConfigAdmin = createInstallationConfigAdmin({
   source: installationConfig,
   store: installationConfigStore,
   sessionArchive: sessionArchiveStatusOf(checkpointStorage),
-  runtimeReport: () => conversationTurns.runtimeReport(),
+  liveRuntimes: () => runtimeEnrollment.live(),
 });
 const lostCheckpointNoticesAdmin = createLostCheckpointNoticesAdmin({
   authorization,
@@ -2491,6 +2491,8 @@ const operatorTurns =
           agents: agentStore,
           catalog,
           runtimeKinds: installedRuntimeKinds,
+          runtimeThere: async () =>
+            (await runtimeEnrollment.live()).runtimes > 0,
         }),
         runtimeTokens: runtimeEnrollment.operator,
         logger,
