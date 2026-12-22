@@ -318,12 +318,12 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * List or export the workspace's audit log (admin only)
+         * List or export the workspace's audit log
          * @description Lists the caller's workspace's access decisions (`kind: decision`: who tried what, and whether it was allowed or why it was refused) and command receipts (`kind: receipt`: what was changed), newest first by `at`, `kind` and `id`. Rows of one request share `request_id`, the `X-Request-Id` of that request. Only rows inside the workspace's retention window (`audit_retention_days`) are listed, from both sources; `retention_start` is its start, and an earlier `from` reads as it. A receipt's `result` and `error` are not listed, except the server and tool of an MCP call (`mcp`): read them with GET /v1/receipts/{id}. Pass `next_cursor` back as `cursor` for the next page; it is null on the last one.
          *
-         *     With `Accept: application/x-ndjson` the same filters stream every matching row, one JSON object per line and `limit` ignored, starting after `cursor` when one is sent. Each row also carries `cursor`, its own position. The export reads page by page to the last matching row, however many there are. The last line is `{"kind":"end","rows":N}`; a stream without it was cut short (the admin signed out, lost the role, storage failed, or the client stopped reading) and resumes with the `cursor` of the last row received. One export per workspace runs at a time in each API process; another waits its turn instead of being refused, and until then its stream carries only `{"kind":"waiting","ahead":N}` lines, N being how many exports go first, again each time that changes and every 15 seconds.
+         *     With `Accept: application/x-ndjson` the same filters stream every matching row, one JSON object per line and `limit` ignored, starting after `cursor` when one is sent. Each row also carries `cursor`, its own position. The export reads page by page to the last matching row, however many there are. The last line is `{"kind":"end","rows":N}`; a stream without it was cut short (the reader signed out or lost access, storage failed, or the client stopped reading) and resumes with the `cursor` of the last row received. One export per workspace runs at a time in each API process; another waits its turn instead of being refused, and until then its stream carries only `{"kind":"waiting","ahead":N}` lines, N being how many exports go first, again each time that changes and every 15 seconds.
          *
-         *     Only a workspace admin, signed in, reads it; every other member gets 403, and each read, allowed or refused, leaves a decision row (`audit_log.read`). It changes nothing else.
+         *     Requires a signed-in member with `audit_log.read`. Admins have this permission by default. A team or individual assignment can grant it to other members. An explicit denial takes precedence, including for admins. Members without access receive 403. Each allowed or refused read records an access decision.
          *
          *     **Auth:** console only (cookie session); not for external callers; scope `sessions:read`.
          */
@@ -344,8 +344,8 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Count the audit rows a list would return, per kind (admin only)
-         * @description Counts, for each `kind`, the rows GET /v1/audit/events would list with the same filters when read to its last page, inside the same retention window; `total` is their sum. Each count stops at 1,000: past it `count` is 1,000 and `more` is true. Only a workspace admin, signed in, reads it; every other member gets 403, and each read, allowed or refused, leaves a decision row (`audit_log.read`). It changes nothing else.
+         * Count matching audit events by kind
+         * @description Counts, for each `kind`, the rows GET /v1/audit/events would list with the same filters when read to its last page, inside the same retention window; `total` is their sum. Each count stops at 1,000: past it `count` is 1,000 and `more` is true. Requires a signed-in member with `audit_log.read`. Admins have this permission by default. A team or individual assignment can grant it to other members. An explicit denial takes precedence, including for admins. Members without access receive 403. Each allowed or refused read records an access decision.
          *
          *     **Auth:** console only (cookie session); not for external callers; scope `sessions:read`.
          */
@@ -1542,7 +1542,7 @@ export interface paths {
         };
         /**
          * The authenticated principal, user and workspace
-         * @description Says who the credential authenticates as and what it may do: the principal with its scopes, the workspace, and for a cookie session the user and the management actions its role holds (`permissions`). An API key has no user, so `user` is null and `permissions` is empty; `workspace` is the key's workspace, or null for a legacy key that predates workspaces. The web app boots from this. It changes nothing.
+         * @description Returns the authenticated principal and workspace. The principal retains its credential scopes. Top-level `scopes` excludes `sessions:write` or `sessions:control` when the person cannot submit or control a session. For a cookie session, `permissions` lists management actions after workspace assignments and primary ownership checks. Each request still checks its target. For an API key, `user` is null and `permissions` is empty. A legacy key may have no workspace.
          *
          *     **Scope:** `sessions:read` (API key or cookie session).
          */
@@ -3576,6 +3576,72 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/workspace/api-connections": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Register an API connection
+         * @description Workspace administrators can register exact HTTPS hosts and a port for each host. The port defaults to 443. Register each field as a Bearer credential or a named request header. Any specified stand-in length must leave at least 14 characters after its prefix. Connections start disabled for every agent. This writes a create_api_connection receipt.
+         *
+         *     **Auth:** console screen in preparation; until then call it from the sign-in session of a person with the admin right it needs (an exception); not for external callers; no scope. **Idempotency-Key:** ignored.
+         */
+        post: operations["createApiConnection"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/workspace/api-connections/{id}/key": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Register or replace a connection key
+         * @description Workspace administrators can set a key for the workspace or for one agent in it. Supply a printable ASCII value of at least eight bytes for every registered field. The response and set_api_connection_key receipt include only each value's last four characters. Each successful save creates a new version.
+         *
+         *     **Auth:** console screen in preparation; until then call it from the sign-in session of a person with the admin right it needs (an exception); not for external callers; no scope. **Idempotency-Key:** ignored.
+         */
+        put: operations["putApiConnectionKey"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/workspace/api-connections/{id}/agents/{agent_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Enable or disable a connection for an agent
+         * @description Workspace administrators can change the switch for an agent in this workspace. This writes a set_agent_api_connection receipt.
+         *
+         *     **Auth:** console screen in preparation; until then call it from the sign-in session of a person with the admin right it needs (an exception); not for external callers; no scope. **Idempotency-Key:** ignored.
+         */
+        put: operations["setAgentApiConnection"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/workspace/egress-destinations": {
         parameters: {
             query?: never;
@@ -5081,7 +5147,7 @@ export interface paths {
         };
         /**
          * The agent's routines
-         * @description The agent's routines that are on or paused, newest first, with `on_count`, how many are on, and `runs_within_day`, how many runs those have in the next 24 hours. A `look_around` routine does not run yet and is not counted. The counts are only shown: no number of routines or runs is refused. Whoever may read the agent sees its routines, instructions and watched places included. Someone who may start work in the routine's channel, or who made the routine, but not read the agent gets `instructions` and `sources` null in the answer to stopping or making one. Signed in; API keys are refused. It changes nothing.
+         * @description The agent's routines that are on or paused, newest first, with `on_count`, how many are on, and `runs_within_day`, how many runs those have in the next 24 hours, a `look_around` routine counted as a `task` one is. The counts are only shown: no number of routines or runs is refused. Whoever may read the agent sees its routines, instructions and watched places included. Someone who may start work in the routine's channel, or who made the routine, but not read the agent gets `instructions` and `sources` null in the answer to stopping or making one. Signed in; API keys are refused. It changes nothing.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope.
          */
@@ -5089,7 +5155,7 @@ export interface paths {
         put?: never;
         /**
          * Make a routine: the agent's task on a schedule in a channel
-         * @description Turns a routine on: at each scheduled time the agent is asked `instructions` in the binding's Slack channel, in a new thread under a notice each run, or in `thread_ts` when given. A `thread_ts` is asked of Slack with the agent's app: one that is not a message of the channel is 400 `thread_not_found`, and 503 when Slack could not be asked. `run_token_max` (default null: none) is the tokens one run may use before its session pauses; it must be a whole number above zero. Judged as a start through the binding (`session.submit` on it); the binding must be the agent's and live, in a Slack channel (a DM binding is 400 `binding_not_channel`). In a private channel only a person in it makes one: anyone else is 403 `not_channel_member`, and 503 when Slack could not say. However many routines the agent has, making one is not refused. A one-time routine whose time is past is 400 `no_run_left`; a time zone, date or schedule that cannot run is 400 with `details.reason_code`. `kind` `look_around` (default `task`) makes one whose runs only read the places in `sources`, each given an `id`; such runs do not start yet. Only whoever may also read the agent makes one; anyone else is 404 before its places are looked at. It is made in a channel, not a thread (400 `look_around_in_thread`), never one another organization shares (400 `look_around_shared_channel`), with one place or more (400 `no_sources`), none named twice (400 `source_repeated`), and each one the agent may read now: a repository its GitHub settings turn on while GitHub is on, or a workspace MCP server it has on (400 `source_unreadable`). A `task` routine takes no `sources` (400 `sources_not_look_around`). Writes a `create_routine` receipt. A replayed Idempotency-Key answers the routine it made with 200. Signed in; API keys are refused.
+         * @description Turns a routine on: at each scheduled time the agent is asked `instructions` in the binding's Slack channel, in a new thread under a notice each run, or in `thread_ts` when given. A `thread_ts` is asked of Slack with the agent's app: one that is not a message of the channel is 400 `thread_not_found`, and 503 when Slack could not be asked. `run_token_max` (default null: none) is the tokens one run may use before its session pauses; it must be a whole number above zero. Judged as a start through the binding (`session.submit` on it); the binding must be the agent's and live, in a Slack channel (a DM binding is 400 `binding_not_channel`). In a private channel only a person in it makes one: anyone else is 403 `not_channel_member`, and 503 when Slack could not say. However many routines the agent has, making one is not refused. A one-time routine whose time is past is 400 `no_run_left`; a time zone, date or schedule that cannot run is 400 with `details.reason_code`. `kind` `look_around` (default `task`) makes one whose runs only read the places in `sources`, each given an `id`. Its run posts no notice and opens its session on its own at every scheduled time; a time with a place the agent may no longer read is skipped as `source_unreadable`, and a run whose session waits for a person fails as `awaited_input`. Only whoever may also read the agent makes one; anyone else is 404 before its places are looked at. It is made in a channel, not a thread (400 `look_around_in_thread`), never one another organization shares (400 `look_around_shared_channel`), with one place or more (400 `no_sources`), none named twice (400 `source_repeated`), and each one the agent may read now: a repository its GitHub settings turn on while GitHub is on, or a workspace MCP server it has on (400 `source_unreadable`). A `task` routine takes no `sources` (400 `sources_not_look_around`). Writes a `create_routine` receipt. A replayed Idempotency-Key answers the routine it made with 200. Signed in; API keys are refused.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** required.
          */
@@ -5111,7 +5177,7 @@ export interface paths {
         put?: never;
         /**
          * The counts the agent would show with one more routine
-         * @description `on_count` and `runs_within_day` as the agent's routine list would show them with this routine on, counted in; a `look_around` routine is not counted. Nothing is saved and nothing is refused for its count. Judged as making it: whoever may start work through the binding (`session.submit` on it). The binding must be the agent's and live, in a Slack channel; a DM binding is 400 `binding_not_channel`. A time zone not known here, a date not on the calendar, or a schedule that can never run is 400 with `details.reason_code`. Signed in; API keys are refused.
+         * @description `on_count` and `runs_within_day` as the agent's routine list would show them with this routine on, counted in, whatever its `kind`. Nothing is saved and nothing is refused for its count. Judged as making it: whoever may start work through the binding (`session.submit` on it). The binding must be the agent's and live, in a Slack channel; a DM binding is 400 `binding_not_channel`. A time zone not known here, a date not on the calendar, or a schedule that can never run is 400 with `details.reason_code`. Signed in; API keys are refused.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
          */
@@ -5926,6 +5992,100 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/workspace/permissions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read roles, groups, assignments and the permission matrix
+         * @description Signed-in workspace admins (`member.manage`). Returns the current revision, base role rules, active members and teams. Only actions marked `assignable` accept overrides. On a matrix row, `primary_owner` requires the workspace's primary owner. On a member, it identifies that person. Private resources also require a visibility check.
+         *
+         *     **Auth:** console only (cookie session); not for external callers; no scope.
+         */
+        get: operations["getWorkspacePermissions"];
+        /**
+         * Apply a reviewed permission policy
+         * @description Signed-in workspace admins (`member.manage`). Send the revision and policy from preview. Omitted entries are removed. The save rechecks the editor and live targets. On REVISION_CONFLICT, read and review the current policy again. A change records a set_workspace_permissions receipt.
+         *
+         *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
+         */
+        put: operations["replaceWorkspacePermissions"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/workspace/permissions/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Review a proposed policy
+         * @description Signed-in workspace admins (`member.manage`). Send a policy object or the original JSON or YAML text in document. The server checks the revision, workspace, targets, references and permitted actions before returning normalized data and a diff. Nothing is saved.
+         *
+         *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
+         */
+        post: operations["previewWorkspacePermissions"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/workspace/permissions/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Export the saved policy
+         * @description Signed-in workspace admins (`member.manage`). Choose json or yaml. The document contains workspace-local identifiers. It omits memberships, resource relationships, credentials and the revision.
+         *
+         *     **Auth:** console only (cookie session); not for external callers; no scope.
+         */
+        get: operations["exportWorkspacePermissions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/members/{user_id}/permissions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Explain a member’s saved permissions
+         * @description Signed-in workspace admins (`member.manage`). Returns effects and their direct, team, role and group sources. Denials take priority. A conditional result still needs the actual resource or scope check. An inactive or unknown member returns 404.
+         *
+         *     **Auth:** console only (cookie session); not for external callers; no scope.
+         */
+        get: operations["getEffectivePermissions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/teams": {
         parameters: {
             query?: never;
@@ -6708,6 +6868,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/installation/settings/model-prices": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The price tables this release charges by
+         * @description A workspace admin (`installation.settings.manage`), signed in; an API key is 403 whatever its scopes. Every name the platform's Claude, OpenAI, length-tier and route price tables price, in USD per million tokens, with the rates and multiples past the standard ones. The rates an operator set on an enabled connection lead the list, naming the connection.
+         *
+         *     **Auth:** console only (cookie session); not for external callers; no scope.
+         */
+        get: operations["listSettingsModelPrices"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/installation/settings/connections/{id}/impact": {
         parameters: {
             query?: never;
@@ -7242,6 +7424,116 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        PermissionExportQuery: {
+            /** @enum {string} */
+            format: "json" | "yaml";
+        };
+        PermissionPreviewRequest: {
+            revision: number;
+            document: {
+                /** @constant */
+                version: 1;
+                /** Format: uuid */
+                workspace_id: string;
+                groups: {
+                    /** Format: uuid */
+                    id: string;
+                    name: string;
+                    permissions: {
+                        /** @enum {string} */
+                        action: "workspace.read" | "workspace.manage" | "workspace.emergency_stop" | "audit_retention.manage" | "audit_log.read" | "member.manage" | "team.manage" | "api_key.manage" | "api_key.manage_own" | "account.link" | "agent.create" | "agent.read" | "agent.settings_read" | "agent.manage" | "agent.emergency_stop" | "agent.restore" | "agent.admin.manage" | "agent.ownerless.manage" | "agent.usage.manage" | "agent.budget_read" | "agent.budget.manage" | "credential.bind" | "variable.workspace.manage" | "api_connection.manage" | "variable.agent.manage" | "binding.manage" | "binding.approve" | "binding.reenable" | "routine.manage" | "session.read" | "session.submit" | "session.approve" | "session.control" | "session.recover" | "session.share" | "session.rename" | "session.audit_read" | "session.admin_list" | "session.cleanup_restore" | "session.execution_revoke" | "conversation.view" | "conversation.post" | "task.spawn" | "usage.installation_read" | "usage.agent_read" | "usage.people_read" | "judgment.read" | "conversation_turn.read" | "egress_denial.read" | "egress_access.read" | "launch_record.read" | "egress_destination.read" | "egress_request.create" | "installation.settings.manage" | "achievement_rule.manage" | "achievement.review" | "memory.read" | "memory.write" | "artifact.read" | "delivery.send" | "mcp.use";
+                        /** @enum {string} */
+                        effect: "allow" | "deny";
+                    }[];
+                }[];
+                roles: {
+                    /** Format: uuid */
+                    id: string;
+                    name: string;
+                    permissions: {
+                        /** @enum {string} */
+                        action: "workspace.read" | "workspace.manage" | "workspace.emergency_stop" | "audit_retention.manage" | "audit_log.read" | "member.manage" | "team.manage" | "api_key.manage" | "api_key.manage_own" | "account.link" | "agent.create" | "agent.read" | "agent.settings_read" | "agent.manage" | "agent.emergency_stop" | "agent.restore" | "agent.admin.manage" | "agent.ownerless.manage" | "agent.usage.manage" | "agent.budget_read" | "agent.budget.manage" | "credential.bind" | "variable.workspace.manage" | "api_connection.manage" | "variable.agent.manage" | "binding.manage" | "binding.approve" | "binding.reenable" | "routine.manage" | "session.read" | "session.submit" | "session.approve" | "session.control" | "session.recover" | "session.share" | "session.rename" | "session.audit_read" | "session.admin_list" | "session.cleanup_restore" | "session.execution_revoke" | "conversation.view" | "conversation.post" | "task.spawn" | "usage.installation_read" | "usage.agent_read" | "usage.people_read" | "judgment.read" | "conversation_turn.read" | "egress_denial.read" | "egress_access.read" | "launch_record.read" | "egress_destination.read" | "egress_request.create" | "installation.settings.manage" | "achievement_rule.manage" | "achievement.review" | "memory.read" | "memory.write" | "artifact.read" | "delivery.send" | "mcp.use";
+                        /** @enum {string} */
+                        effect: "allow" | "deny";
+                    }[];
+                    groups: string[];
+                }[];
+                assignments: {
+                    target: {
+                        /** @constant */
+                        kind: "user";
+                        /** Format: uuid */
+                        id: string;
+                    } | {
+                        /** @constant */
+                        kind: "team";
+                        /** Format: uuid */
+                        id: string;
+                    };
+                    roles: string[];
+                    groups: string[];
+                    permissions: {
+                        /** @enum {string} */
+                        action: "workspace.read" | "workspace.manage" | "workspace.emergency_stop" | "audit_retention.manage" | "audit_log.read" | "member.manage" | "team.manage" | "api_key.manage" | "api_key.manage_own" | "account.link" | "agent.create" | "agent.read" | "agent.settings_read" | "agent.manage" | "agent.emergency_stop" | "agent.restore" | "agent.admin.manage" | "agent.ownerless.manage" | "agent.usage.manage" | "agent.budget_read" | "agent.budget.manage" | "credential.bind" | "variable.workspace.manage" | "api_connection.manage" | "variable.agent.manage" | "binding.manage" | "binding.approve" | "binding.reenable" | "routine.manage" | "session.read" | "session.submit" | "session.approve" | "session.control" | "session.recover" | "session.share" | "session.rename" | "session.audit_read" | "session.admin_list" | "session.cleanup_restore" | "session.execution_revoke" | "conversation.view" | "conversation.post" | "task.spawn" | "usage.installation_read" | "usage.agent_read" | "usage.people_read" | "judgment.read" | "conversation_turn.read" | "egress_denial.read" | "egress_access.read" | "launch_record.read" | "egress_destination.read" | "egress_request.create" | "installation.settings.manage" | "achievement_rule.manage" | "achievement.review" | "memory.read" | "memory.write" | "artifact.read" | "delivery.send" | "mcp.use";
+                        /** @enum {string} */
+                        effect: "allow" | "deny";
+                    }[];
+                }[];
+            } | string;
+        };
+        ReplaceWorkspacePermissionsRequest: {
+            revision: number;
+            policy: {
+                /** @constant */
+                version: 1;
+                /** Format: uuid */
+                workspace_id: string;
+                groups: {
+                    /** Format: uuid */
+                    id: string;
+                    name: string;
+                    permissions: {
+                        /** @enum {string} */
+                        action: "workspace.read" | "workspace.manage" | "workspace.emergency_stop" | "audit_retention.manage" | "audit_log.read" | "member.manage" | "team.manage" | "api_key.manage" | "api_key.manage_own" | "account.link" | "agent.create" | "agent.read" | "agent.settings_read" | "agent.manage" | "agent.emergency_stop" | "agent.restore" | "agent.admin.manage" | "agent.ownerless.manage" | "agent.usage.manage" | "agent.budget_read" | "agent.budget.manage" | "credential.bind" | "variable.workspace.manage" | "api_connection.manage" | "variable.agent.manage" | "binding.manage" | "binding.approve" | "binding.reenable" | "routine.manage" | "session.read" | "session.submit" | "session.approve" | "session.control" | "session.recover" | "session.share" | "session.rename" | "session.audit_read" | "session.admin_list" | "session.cleanup_restore" | "session.execution_revoke" | "conversation.view" | "conversation.post" | "task.spawn" | "usage.installation_read" | "usage.agent_read" | "usage.people_read" | "judgment.read" | "conversation_turn.read" | "egress_denial.read" | "egress_access.read" | "launch_record.read" | "egress_destination.read" | "egress_request.create" | "installation.settings.manage" | "achievement_rule.manage" | "achievement.review" | "memory.read" | "memory.write" | "artifact.read" | "delivery.send" | "mcp.use";
+                        /** @enum {string} */
+                        effect: "allow" | "deny";
+                    }[];
+                }[];
+                roles: {
+                    /** Format: uuid */
+                    id: string;
+                    name: string;
+                    permissions: {
+                        /** @enum {string} */
+                        action: "workspace.read" | "workspace.manage" | "workspace.emergency_stop" | "audit_retention.manage" | "audit_log.read" | "member.manage" | "team.manage" | "api_key.manage" | "api_key.manage_own" | "account.link" | "agent.create" | "agent.read" | "agent.settings_read" | "agent.manage" | "agent.emergency_stop" | "agent.restore" | "agent.admin.manage" | "agent.ownerless.manage" | "agent.usage.manage" | "agent.budget_read" | "agent.budget.manage" | "credential.bind" | "variable.workspace.manage" | "api_connection.manage" | "variable.agent.manage" | "binding.manage" | "binding.approve" | "binding.reenable" | "routine.manage" | "session.read" | "session.submit" | "session.approve" | "session.control" | "session.recover" | "session.share" | "session.rename" | "session.audit_read" | "session.admin_list" | "session.cleanup_restore" | "session.execution_revoke" | "conversation.view" | "conversation.post" | "task.spawn" | "usage.installation_read" | "usage.agent_read" | "usage.people_read" | "judgment.read" | "conversation_turn.read" | "egress_denial.read" | "egress_access.read" | "launch_record.read" | "egress_destination.read" | "egress_request.create" | "installation.settings.manage" | "achievement_rule.manage" | "achievement.review" | "memory.read" | "memory.write" | "artifact.read" | "delivery.send" | "mcp.use";
+                        /** @enum {string} */
+                        effect: "allow" | "deny";
+                    }[];
+                    groups: string[];
+                }[];
+                assignments: {
+                    target: {
+                        /** @constant */
+                        kind: "user";
+                        /** Format: uuid */
+                        id: string;
+                    } | {
+                        /** @constant */
+                        kind: "team";
+                        /** Format: uuid */
+                        id: string;
+                    };
+                    roles: string[];
+                    groups: string[];
+                    permissions: {
+                        /** @enum {string} */
+                        action: "workspace.read" | "workspace.manage" | "workspace.emergency_stop" | "audit_retention.manage" | "audit_log.read" | "member.manage" | "team.manage" | "api_key.manage" | "api_key.manage_own" | "account.link" | "agent.create" | "agent.read" | "agent.settings_read" | "agent.manage" | "agent.emergency_stop" | "agent.restore" | "agent.admin.manage" | "agent.ownerless.manage" | "agent.usage.manage" | "agent.budget_read" | "agent.budget.manage" | "credential.bind" | "variable.workspace.manage" | "api_connection.manage" | "variable.agent.manage" | "binding.manage" | "binding.approve" | "binding.reenable" | "routine.manage" | "session.read" | "session.submit" | "session.approve" | "session.control" | "session.recover" | "session.share" | "session.rename" | "session.audit_read" | "session.admin_list" | "session.cleanup_restore" | "session.execution_revoke" | "conversation.view" | "conversation.post" | "task.spawn" | "usage.installation_read" | "usage.agent_read" | "usage.people_read" | "judgment.read" | "conversation_turn.read" | "egress_denial.read" | "egress_access.read" | "launch_record.read" | "egress_destination.read" | "egress_request.create" | "installation.settings.manage" | "achievement_rule.manage" | "achievement.review" | "memory.read" | "memory.write" | "artifact.read" | "delivery.send" | "mcp.use";
+                        /** @enum {string} */
+                        effect: "allow" | "deny";
+                    }[];
+                }[];
+            };
+        };
         CreateSessionRequest: {
             /** @description The session's name. Omitted, it is derived from `message`: whitespace and line breaks collapsed to one space, the ends trimmed, and text longer than 80 characters cut to 79 and an ellipsis (…). Rename it later with `PATCH /v1/sessions/{id}`. */
             title?: string;
@@ -7292,11 +7584,6 @@ export interface components {
              * @enum {string}
              */
             last_turn_cut_off?: "true" | "false";
-            /**
-             * Format: uuid
-             * @description Keeps the sessions created for this agent, whichever of its releases they are pinned to. An agent with no session the caller can read, or no such agent, gives an empty page.
-             */
-            agent_id?: string;
             /** @description Keeps sessions reporting any of these comma-separated statuses, including derived `needs_input`. For example, `idle,stopped,failed`. */
             status?: string;
             /** @description Keeps sessions in any of these comma-separated admission states, for example `closed,stopped`. When `status` is also supplied, a session must match both filters. */
@@ -7306,6 +7593,11 @@ export interface components {
              * @enum {string}
              */
             relation?: "all" | "started" | "shared" | "administered";
+            /**
+             * Format: uuid
+             * @description Keeps the sessions created for this agent, whichever of its releases they are pinned to. An agent with no session the caller can read, or no such agent, gives an empty page and zero counts.
+             */
+            agent_id?: string;
             /** @description Matches a session whose title contains it, ignoring case, or whose id starts with it. */
             q?: string;
         };
@@ -7502,6 +7794,11 @@ export interface components {
              * @enum {string}
              */
             relation?: "all" | "started" | "shared" | "administered";
+            /**
+             * Format: uuid
+             * @description Keeps the sessions created for this agent, whichever of its releases they are pinned to. An agent with no session the caller can read, or no such agent, gives an empty page and zero counts.
+             */
+            agent_id?: string;
             /** @description Matches a session whose title contains it, ignoring case, or whose id starts with it. */
             q?: string;
         };
@@ -8562,6 +8859,233 @@ export interface components {
             tokens: number | null;
             expected_revision?: string | null;
         };
+        WorkspacePermissions: {
+            revision: number;
+            policy: {
+                /** @constant */
+                version: 1;
+                /** Format: uuid */
+                workspace_id: string;
+                groups: {
+                    /** Format: uuid */
+                    id: string;
+                    name: string;
+                    permissions: {
+                        /** @enum {string} */
+                        action: "workspace.read" | "workspace.manage" | "workspace.emergency_stop" | "audit_retention.manage" | "audit_log.read" | "member.manage" | "team.manage" | "api_key.manage" | "api_key.manage_own" | "account.link" | "agent.create" | "agent.read" | "agent.settings_read" | "agent.manage" | "agent.emergency_stop" | "agent.restore" | "agent.admin.manage" | "agent.ownerless.manage" | "agent.usage.manage" | "agent.budget_read" | "agent.budget.manage" | "credential.bind" | "variable.workspace.manage" | "api_connection.manage" | "variable.agent.manage" | "binding.manage" | "binding.approve" | "binding.reenable" | "routine.manage" | "session.read" | "session.submit" | "session.approve" | "session.control" | "session.recover" | "session.share" | "session.rename" | "session.audit_read" | "session.admin_list" | "session.cleanup_restore" | "session.execution_revoke" | "conversation.view" | "conversation.post" | "task.spawn" | "usage.installation_read" | "usage.agent_read" | "usage.people_read" | "judgment.read" | "conversation_turn.read" | "egress_denial.read" | "egress_access.read" | "launch_record.read" | "egress_destination.read" | "egress_request.create" | "installation.settings.manage" | "achievement_rule.manage" | "achievement.review" | "memory.read" | "memory.write" | "artifact.read" | "delivery.send" | "mcp.use";
+                        /** @enum {string} */
+                        effect: "allow" | "deny";
+                    }[];
+                }[];
+                roles: {
+                    /** Format: uuid */
+                    id: string;
+                    name: string;
+                    permissions: {
+                        /** @enum {string} */
+                        action: "workspace.read" | "workspace.manage" | "workspace.emergency_stop" | "audit_retention.manage" | "audit_log.read" | "member.manage" | "team.manage" | "api_key.manage" | "api_key.manage_own" | "account.link" | "agent.create" | "agent.read" | "agent.settings_read" | "agent.manage" | "agent.emergency_stop" | "agent.restore" | "agent.admin.manage" | "agent.ownerless.manage" | "agent.usage.manage" | "agent.budget_read" | "agent.budget.manage" | "credential.bind" | "variable.workspace.manage" | "api_connection.manage" | "variable.agent.manage" | "binding.manage" | "binding.approve" | "binding.reenable" | "routine.manage" | "session.read" | "session.submit" | "session.approve" | "session.control" | "session.recover" | "session.share" | "session.rename" | "session.audit_read" | "session.admin_list" | "session.cleanup_restore" | "session.execution_revoke" | "conversation.view" | "conversation.post" | "task.spawn" | "usage.installation_read" | "usage.agent_read" | "usage.people_read" | "judgment.read" | "conversation_turn.read" | "egress_denial.read" | "egress_access.read" | "launch_record.read" | "egress_destination.read" | "egress_request.create" | "installation.settings.manage" | "achievement_rule.manage" | "achievement.review" | "memory.read" | "memory.write" | "artifact.read" | "delivery.send" | "mcp.use";
+                        /** @enum {string} */
+                        effect: "allow" | "deny";
+                    }[];
+                    groups: string[];
+                }[];
+                assignments: {
+                    target: {
+                        /** @constant */
+                        kind: "user";
+                        /** Format: uuid */
+                        id: string;
+                    } | {
+                        /** @constant */
+                        kind: "team";
+                        /** Format: uuid */
+                        id: string;
+                    };
+                    roles: string[];
+                    groups: string[];
+                    permissions: {
+                        /** @enum {string} */
+                        action: "workspace.read" | "workspace.manage" | "workspace.emergency_stop" | "audit_retention.manage" | "audit_log.read" | "member.manage" | "team.manage" | "api_key.manage" | "api_key.manage_own" | "account.link" | "agent.create" | "agent.read" | "agent.settings_read" | "agent.manage" | "agent.emergency_stop" | "agent.restore" | "agent.admin.manage" | "agent.ownerless.manage" | "agent.usage.manage" | "agent.budget_read" | "agent.budget.manage" | "credential.bind" | "variable.workspace.manage" | "api_connection.manage" | "variable.agent.manage" | "binding.manage" | "binding.approve" | "binding.reenable" | "routine.manage" | "session.read" | "session.submit" | "session.approve" | "session.control" | "session.recover" | "session.share" | "session.rename" | "session.audit_read" | "session.admin_list" | "session.cleanup_restore" | "session.execution_revoke" | "conversation.view" | "conversation.post" | "task.spawn" | "usage.installation_read" | "usage.agent_read" | "usage.people_read" | "judgment.read" | "conversation_turn.read" | "egress_denial.read" | "egress_access.read" | "launch_record.read" | "egress_destination.read" | "egress_request.create" | "installation.settings.manage" | "achievement_rule.manage" | "achievement.review" | "memory.read" | "memory.write" | "artifact.read" | "delivery.send" | "mcp.use";
+                        /** @enum {string} */
+                        effect: "allow" | "deny";
+                    }[];
+                }[];
+            };
+            matrix: {
+                /** @enum {string} */
+                action: "workspace.read" | "workspace.manage" | "workspace.emergency_stop" | "audit_retention.manage" | "audit_log.read" | "member.manage" | "team.manage" | "api_key.manage" | "api_key.manage_own" | "account.link" | "agent.create" | "agent.read" | "agent.settings_read" | "agent.manage" | "agent.emergency_stop" | "agent.restore" | "agent.admin.manage" | "agent.ownerless.manage" | "agent.usage.manage" | "agent.budget_read" | "agent.budget.manage" | "credential.bind" | "variable.workspace.manage" | "api_connection.manage" | "variable.agent.manage" | "binding.manage" | "binding.approve" | "binding.reenable" | "routine.manage" | "session.read" | "session.submit" | "session.approve" | "session.control" | "session.recover" | "session.share" | "session.rename" | "session.audit_read" | "session.admin_list" | "session.cleanup_restore" | "session.execution_revoke" | "conversation.view" | "conversation.post" | "task.spawn" | "usage.installation_read" | "usage.agent_read" | "usage.people_read" | "judgment.read" | "conversation_turn.read" | "egress_denial.read" | "egress_access.read" | "launch_record.read" | "egress_destination.read" | "egress_request.create" | "installation.settings.manage" | "achievement_rule.manage" | "achievement.review" | "memory.read" | "memory.write" | "artifact.read" | "delivery.send" | "mcp.use";
+                roles: ("admin" | "member")[];
+                scope: ("sessions:read" | "sessions:write" | "sessions:approve" | "sessions:control" | "sessions:recover") | null;
+                agent_admin: boolean;
+                primary_owner: boolean;
+                outside_share: boolean;
+                assignable: boolean;
+                /** @enum {string} */
+                check: "role" | "scope" | "resource" | "unavailable";
+            }[];
+            users: {
+                /** Format: uuid */
+                id: string;
+                name: string;
+                /** @enum {string} */
+                role: "admin" | "member";
+                /** @constant */
+                primary_owner?: true;
+            }[];
+            teams: {
+                /** Format: uuid */
+                id: string;
+                name: string;
+            }[];
+        };
+        PermissionExport: {
+            document: string;
+        };
+        PermissionPolicySnapshot: {
+            revision: number;
+            policy: {
+                /** @constant */
+                version: 1;
+                /** Format: uuid */
+                workspace_id: string;
+                groups: {
+                    /** Format: uuid */
+                    id: string;
+                    name: string;
+                    permissions: {
+                        /** @enum {string} */
+                        action: "workspace.read" | "workspace.manage" | "workspace.emergency_stop" | "audit_retention.manage" | "audit_log.read" | "member.manage" | "team.manage" | "api_key.manage" | "api_key.manage_own" | "account.link" | "agent.create" | "agent.read" | "agent.settings_read" | "agent.manage" | "agent.emergency_stop" | "agent.restore" | "agent.admin.manage" | "agent.ownerless.manage" | "agent.usage.manage" | "agent.budget_read" | "agent.budget.manage" | "credential.bind" | "variable.workspace.manage" | "api_connection.manage" | "variable.agent.manage" | "binding.manage" | "binding.approve" | "binding.reenable" | "routine.manage" | "session.read" | "session.submit" | "session.approve" | "session.control" | "session.recover" | "session.share" | "session.rename" | "session.audit_read" | "session.admin_list" | "session.cleanup_restore" | "session.execution_revoke" | "conversation.view" | "conversation.post" | "task.spawn" | "usage.installation_read" | "usage.agent_read" | "usage.people_read" | "judgment.read" | "conversation_turn.read" | "egress_denial.read" | "egress_access.read" | "launch_record.read" | "egress_destination.read" | "egress_request.create" | "installation.settings.manage" | "achievement_rule.manage" | "achievement.review" | "memory.read" | "memory.write" | "artifact.read" | "delivery.send" | "mcp.use";
+                        /** @enum {string} */
+                        effect: "allow" | "deny";
+                    }[];
+                }[];
+                roles: {
+                    /** Format: uuid */
+                    id: string;
+                    name: string;
+                    permissions: {
+                        /** @enum {string} */
+                        action: "workspace.read" | "workspace.manage" | "workspace.emergency_stop" | "audit_retention.manage" | "audit_log.read" | "member.manage" | "team.manage" | "api_key.manage" | "api_key.manage_own" | "account.link" | "agent.create" | "agent.read" | "agent.settings_read" | "agent.manage" | "agent.emergency_stop" | "agent.restore" | "agent.admin.manage" | "agent.ownerless.manage" | "agent.usage.manage" | "agent.budget_read" | "agent.budget.manage" | "credential.bind" | "variable.workspace.manage" | "api_connection.manage" | "variable.agent.manage" | "binding.manage" | "binding.approve" | "binding.reenable" | "routine.manage" | "session.read" | "session.submit" | "session.approve" | "session.control" | "session.recover" | "session.share" | "session.rename" | "session.audit_read" | "session.admin_list" | "session.cleanup_restore" | "session.execution_revoke" | "conversation.view" | "conversation.post" | "task.spawn" | "usage.installation_read" | "usage.agent_read" | "usage.people_read" | "judgment.read" | "conversation_turn.read" | "egress_denial.read" | "egress_access.read" | "launch_record.read" | "egress_destination.read" | "egress_request.create" | "installation.settings.manage" | "achievement_rule.manage" | "achievement.review" | "memory.read" | "memory.write" | "artifact.read" | "delivery.send" | "mcp.use";
+                        /** @enum {string} */
+                        effect: "allow" | "deny";
+                    }[];
+                    groups: string[];
+                }[];
+                assignments: {
+                    target: {
+                        /** @constant */
+                        kind: "user";
+                        /** Format: uuid */
+                        id: string;
+                    } | {
+                        /** @constant */
+                        kind: "team";
+                        /** Format: uuid */
+                        id: string;
+                    };
+                    roles: string[];
+                    groups: string[];
+                    permissions: {
+                        /** @enum {string} */
+                        action: "workspace.read" | "workspace.manage" | "workspace.emergency_stop" | "audit_retention.manage" | "audit_log.read" | "member.manage" | "team.manage" | "api_key.manage" | "api_key.manage_own" | "account.link" | "agent.create" | "agent.read" | "agent.settings_read" | "agent.manage" | "agent.emergency_stop" | "agent.restore" | "agent.admin.manage" | "agent.ownerless.manage" | "agent.usage.manage" | "agent.budget_read" | "agent.budget.manage" | "credential.bind" | "variable.workspace.manage" | "api_connection.manage" | "variable.agent.manage" | "binding.manage" | "binding.approve" | "binding.reenable" | "routine.manage" | "session.read" | "session.submit" | "session.approve" | "session.control" | "session.recover" | "session.share" | "session.rename" | "session.audit_read" | "session.admin_list" | "session.cleanup_restore" | "session.execution_revoke" | "conversation.view" | "conversation.post" | "task.spawn" | "usage.installation_read" | "usage.agent_read" | "usage.people_read" | "judgment.read" | "conversation_turn.read" | "egress_denial.read" | "egress_access.read" | "launch_record.read" | "egress_destination.read" | "egress_request.create" | "installation.settings.manage" | "achievement_rule.manage" | "achievement.review" | "memory.read" | "memory.write" | "artifact.read" | "delivery.send" | "mcp.use";
+                        /** @enum {string} */
+                        effect: "allow" | "deny";
+                    }[];
+                }[];
+            };
+        };
+        PermissionPreview: {
+            revision: number;
+            policy: {
+                /** @constant */
+                version: 1;
+                /** Format: uuid */
+                workspace_id: string;
+                groups: {
+                    /** Format: uuid */
+                    id: string;
+                    name: string;
+                    permissions: {
+                        /** @enum {string} */
+                        action: "workspace.read" | "workspace.manage" | "workspace.emergency_stop" | "audit_retention.manage" | "audit_log.read" | "member.manage" | "team.manage" | "api_key.manage" | "api_key.manage_own" | "account.link" | "agent.create" | "agent.read" | "agent.settings_read" | "agent.manage" | "agent.emergency_stop" | "agent.restore" | "agent.admin.manage" | "agent.ownerless.manage" | "agent.usage.manage" | "agent.budget_read" | "agent.budget.manage" | "credential.bind" | "variable.workspace.manage" | "api_connection.manage" | "variable.agent.manage" | "binding.manage" | "binding.approve" | "binding.reenable" | "routine.manage" | "session.read" | "session.submit" | "session.approve" | "session.control" | "session.recover" | "session.share" | "session.rename" | "session.audit_read" | "session.admin_list" | "session.cleanup_restore" | "session.execution_revoke" | "conversation.view" | "conversation.post" | "task.spawn" | "usage.installation_read" | "usage.agent_read" | "usage.people_read" | "judgment.read" | "conversation_turn.read" | "egress_denial.read" | "egress_access.read" | "launch_record.read" | "egress_destination.read" | "egress_request.create" | "installation.settings.manage" | "achievement_rule.manage" | "achievement.review" | "memory.read" | "memory.write" | "artifact.read" | "delivery.send" | "mcp.use";
+                        /** @enum {string} */
+                        effect: "allow" | "deny";
+                    }[];
+                }[];
+                roles: {
+                    /** Format: uuid */
+                    id: string;
+                    name: string;
+                    permissions: {
+                        /** @enum {string} */
+                        action: "workspace.read" | "workspace.manage" | "workspace.emergency_stop" | "audit_retention.manage" | "audit_log.read" | "member.manage" | "team.manage" | "api_key.manage" | "api_key.manage_own" | "account.link" | "agent.create" | "agent.read" | "agent.settings_read" | "agent.manage" | "agent.emergency_stop" | "agent.restore" | "agent.admin.manage" | "agent.ownerless.manage" | "agent.usage.manage" | "agent.budget_read" | "agent.budget.manage" | "credential.bind" | "variable.workspace.manage" | "api_connection.manage" | "variable.agent.manage" | "binding.manage" | "binding.approve" | "binding.reenable" | "routine.manage" | "session.read" | "session.submit" | "session.approve" | "session.control" | "session.recover" | "session.share" | "session.rename" | "session.audit_read" | "session.admin_list" | "session.cleanup_restore" | "session.execution_revoke" | "conversation.view" | "conversation.post" | "task.spawn" | "usage.installation_read" | "usage.agent_read" | "usage.people_read" | "judgment.read" | "conversation_turn.read" | "egress_denial.read" | "egress_access.read" | "launch_record.read" | "egress_destination.read" | "egress_request.create" | "installation.settings.manage" | "achievement_rule.manage" | "achievement.review" | "memory.read" | "memory.write" | "artifact.read" | "delivery.send" | "mcp.use";
+                        /** @enum {string} */
+                        effect: "allow" | "deny";
+                    }[];
+                    groups: string[];
+                }[];
+                assignments: {
+                    target: {
+                        /** @constant */
+                        kind: "user";
+                        /** Format: uuid */
+                        id: string;
+                    } | {
+                        /** @constant */
+                        kind: "team";
+                        /** Format: uuid */
+                        id: string;
+                    };
+                    roles: string[];
+                    groups: string[];
+                    permissions: {
+                        /** @enum {string} */
+                        action: "workspace.read" | "workspace.manage" | "workspace.emergency_stop" | "audit_retention.manage" | "audit_log.read" | "member.manage" | "team.manage" | "api_key.manage" | "api_key.manage_own" | "account.link" | "agent.create" | "agent.read" | "agent.settings_read" | "agent.manage" | "agent.emergency_stop" | "agent.restore" | "agent.admin.manage" | "agent.ownerless.manage" | "agent.usage.manage" | "agent.budget_read" | "agent.budget.manage" | "credential.bind" | "variable.workspace.manage" | "api_connection.manage" | "variable.agent.manage" | "binding.manage" | "binding.approve" | "binding.reenable" | "routine.manage" | "session.read" | "session.submit" | "session.approve" | "session.control" | "session.recover" | "session.share" | "session.rename" | "session.audit_read" | "session.admin_list" | "session.cleanup_restore" | "session.execution_revoke" | "conversation.view" | "conversation.post" | "task.spawn" | "usage.installation_read" | "usage.agent_read" | "usage.people_read" | "judgment.read" | "conversation_turn.read" | "egress_denial.read" | "egress_access.read" | "launch_record.read" | "egress_destination.read" | "egress_request.create" | "installation.settings.manage" | "achievement_rule.manage" | "achievement.review" | "memory.read" | "memory.write" | "artifact.read" | "delivery.send" | "mcp.use";
+                        /** @enum {string} */
+                        effect: "allow" | "deny";
+                    }[];
+                }[];
+            };
+            changes: {
+                /** @enum {string} */
+                section: "groups" | "roles" | "assignments";
+                id: string;
+                /** @enum {string} */
+                change: "add" | "edit" | "remove";
+            }[];
+        };
+        EffectivePermissions: {
+            /** Format: uuid */
+            user_id: string;
+            /** @enum {string} */
+            role: "admin" | "member";
+            revision: number;
+            permissions: {
+                /** @enum {string} */
+                action: "workspace.read" | "workspace.manage" | "workspace.emergency_stop" | "audit_retention.manage" | "audit_log.read" | "member.manage" | "team.manage" | "api_key.manage" | "api_key.manage_own" | "account.link" | "agent.create" | "agent.read" | "agent.settings_read" | "agent.manage" | "agent.emergency_stop" | "agent.restore" | "agent.admin.manage" | "agent.ownerless.manage" | "agent.usage.manage" | "agent.budget_read" | "agent.budget.manage" | "credential.bind" | "variable.workspace.manage" | "api_connection.manage" | "variable.agent.manage" | "binding.manage" | "binding.approve" | "binding.reenable" | "routine.manage" | "session.read" | "session.submit" | "session.approve" | "session.control" | "session.recover" | "session.share" | "session.rename" | "session.audit_read" | "session.admin_list" | "session.cleanup_restore" | "session.execution_revoke" | "conversation.view" | "conversation.post" | "task.spawn" | "usage.installation_read" | "usage.agent_read" | "usage.people_read" | "judgment.read" | "conversation_turn.read" | "egress_denial.read" | "egress_access.read" | "launch_record.read" | "egress_destination.read" | "egress_request.create" | "installation.settings.manage" | "achievement_rule.manage" | "achievement.review" | "memory.read" | "memory.write" | "artifact.read" | "delivery.send" | "mcp.use";
+                /** @enum {string} */
+                result: "allow" | "deny" | "unset" | "conditional" | "unavailable";
+                sources: {
+                    /** @enum {string} */
+                    action: "workspace.read" | "workspace.manage" | "workspace.emergency_stop" | "audit_retention.manage" | "audit_log.read" | "member.manage" | "team.manage" | "api_key.manage" | "api_key.manage_own" | "account.link" | "agent.create" | "agent.read" | "agent.settings_read" | "agent.manage" | "agent.emergency_stop" | "agent.restore" | "agent.admin.manage" | "agent.ownerless.manage" | "agent.usage.manage" | "agent.budget_read" | "agent.budget.manage" | "credential.bind" | "variable.workspace.manage" | "api_connection.manage" | "variable.agent.manage" | "binding.manage" | "binding.approve" | "binding.reenable" | "routine.manage" | "session.read" | "session.submit" | "session.approve" | "session.control" | "session.recover" | "session.share" | "session.rename" | "session.audit_read" | "session.admin_list" | "session.cleanup_restore" | "session.execution_revoke" | "conversation.view" | "conversation.post" | "task.spawn" | "usage.installation_read" | "usage.agent_read" | "usage.people_read" | "judgment.read" | "conversation_turn.read" | "egress_denial.read" | "egress_access.read" | "launch_record.read" | "egress_destination.read" | "egress_request.create" | "installation.settings.manage" | "achievement_rule.manage" | "achievement.review" | "memory.read" | "memory.write" | "artifact.read" | "delivery.send" | "mcp.use";
+                    /** @enum {string} */
+                    effect: "allow" | "deny";
+                    target: {
+                        /** @constant */
+                        kind: "user";
+                        /** Format: uuid */
+                        id: string;
+                    } | {
+                        /** @constant */
+                        kind: "team";
+                        /** Format: uuid */
+                        id: string;
+                    };
+                    role_id: string | null;
+                    group_id: string | null;
+                }[];
+            }[];
+        };
         ApiErrorResponse: {
             error: {
                 /** @enum {string} */
@@ -8627,8 +9151,22 @@ export interface components {
             private_channels_pending?: true;
         };
         CountSessionsResponse: {
-            /** @description Counts by status across all pages of GET /v1/sessions with the same `status`, `admission_state`, `relation` and `q` filters. Statuses excluded by the filters count as zero. `queued`, `running` and `needs_input` are counted to the end. `failed`, `stopped`, `cut_off` and the rest of `idle` are each counted up to 1001. Any figure above 1000 means more than 1000. */
+            /** @description Counts by status across all pages of GET /v1/sessions with the same `status`, `admission_state`, `relation`, `agent_id` and `q` filters. Statuses excluded by the filters count as zero. `queued`, `running` and `needs_input` are counted to the end. `failed`, `stopped`, `cut_off` and the rest of `idle` are each counted up to 1001. Any figure above 1000 means more than 1000. */
             counts: {
+                queued: number;
+                running: number;
+                needs_input: number;
+                idle: number;
+                failed: number;
+                stopped: number;
+                /**
+                 * @description How many of the `idle` items have `last_turn_cut_off` set: GET /v1/sessions with `status=idle&last_turn_cut_off=true`. They are counted in `idle` too. Absent from a server older than the field.
+                 * @default 0
+                 */
+                cut_off: number;
+            };
+            /** @description For a workspace admin, the same counts of the workspace's sessions the caller cannot read and `counts` leaves out: others' private sessions and those of private channels the caller is not in, narrowed by the same filters. Numbers only. `queued`, `running` and `needs_input` are counted to the end. `failed`, `stopped`, `cut_off` and the rest of `idle` are each counted up to 1001. Any figure above 1000 means more than 1000. Present only to an admin and only with no `q`, since a count of unreadable sessions matching `q` would tell whether their titles hold it. Absent from a server older than the field. */
+            out_of_view?: {
                 queued: number;
                 running: number;
                 needs_input: number;
@@ -9215,6 +9753,8 @@ export interface components {
             private_channels_pending?: true;
             /** @description Whether `PATCH /v1/sessions/{id}` would rename the session for the caller now, as its policy judges it: in a workspace, with `sessions:write`, the person who started it or an admin of the workspace or of its agent. Always false for an API key, because the route takes a cookie session only. Absent from a server older than the field. */
             renamable?: boolean;
+            /** @description Whether the session's last started turn is a look-around run's, or the agent's own after one: its tools only read. False once a person's, a Slack bot's or an API key's turn has started in it. Absent from a server older than the field. */
+            reads_only?: boolean;
         };
         SessionDurability: {
             last_transcript_persisted_at: string | null;
@@ -11344,7 +11884,7 @@ export interface components {
             /** Format: uuid */
             id: string;
             /** @enum {string} */
-            operation: "create_session" | "append_message" | "answer" | "interrupt" | "pause" | "close" | "terminate" | "resume" | "recovery_decision" | "revoke_execution" | "issue_password_reset" | "reset_password" | "recover_admin" | "bootstrap_admin" | "recover_owner" | "bootstrap_owner" | "set_primary_owner" | "lock_login" | "takeover" | "link_account" | "unlink_account" | "invite_member" | "accept_invite" | "revoke_invite" | "change_member_role" | "disable_member" | "enable_member" | "disable_user" | "enable_user" | "create_agent" | "update_agent" | "create_agent_release" | "activate_agent" | "delete_agent" | "create_api_key" | "revoke_api_key" | "create_team" | "rename_team" | "set_team_managing_channel" | "delete_team" | "add_team_member" | "remove_team_member" | "set_team_member_role" | "set_agent_managing_team" | "set_team_budget_limit" | "set_agent_budget_limit" | "set_agent_usage" | "set_agent_caller_limits" | "set_agent_access_settings" | "add_agent_admin" | "remove_agent_admin" | "assign_ownerless_agent_admin" | "bind_credential" | "unbind_credential" | "link_agent_identity" | "revoke_agent_identity" | "set_surface_binding" | "request_surface_binding" | "resolve_surface_binding" | "share_session" | "request_push" | "resolve_push" | "decide_push" | "push" | "open_pull_request" | "update_pull_request" | "comment_pull_request" | "close_pull_request" | "reopen_pull_request" | "merge_pull_request" | "call_mcp" | "set_slack_secret" | "delete_slack_secret" | "delete_slack_app" | "set_github_app" | "delete_github_app" | "mint_github_token" | "set_github_ceiling" | "set_github_pull_request_settings" | "set_agent_pull_request_settings" | "add_repository" | "set_repository_branch" | "remove_repository" | "import_repository" | "import_connection" | "import_mcp_server" | "create_connection" | "create_mcp_server" | "set_settings_credential" | "set_connection_auto_mode" | "set_connection_models" | "set_connection_model_billing" | "disable_connection" | "enable_connection" | "disable_mcp_server" | "set_mcp_server_workspaces" | "resolve_repository" | "set_agent_github" | "set_agent_mcp" | "set_agent_workspace_mcp" | "set_agent_workspace_mcp_tools" | "set_repository_github_app" | "review_pull_request" | "dispatch_workflow" | "rerun_workflow" | "attach_repository" | "set_github_packages_token" | "delete_github_packages_token" | "set_github_packages_allowlist" | "fetch_github_package" | "fetch_package" | "create_achievement_category" | "update_achievement_category" | "archive_achievement_category" | "create_achievement_type" | "update_achievement_type" | "archive_achievement_type" | "create_achievement_rule" | "update_achievement_rule" | "disable_achievement_rule" | "enable_achievement_rule" | "set_achievement_judge" | "set_web_fetch_preflight" | "set_personal_mcp_review_all" | "set_agent_memory_access" | "set_memory_ceiling" | "set_agent_dm_enabled" | "set_audit_retention" | "rejudge_session" | "review_achievement" | "set_env_variable" | "delete_env_variable" | "set_env_variable_grants" | "resolve_session_env" | "reject_session_env" | "resolve_session_engine_settings" | "set_workspace_engine_settings" | "set_agent_engine_settings" | "register_extension" | "approve_extension" | "attach_extension" | "detach_extension" | "archive_extension" | "revert_extension" | "update_extension_sync" | "register_skill_repository" | "remove_skill_repository" | "update_skill_repository_ref" | "update_skill_repository_access" | "set_skill_repository_switch" | "acknowledge_skill_repository_notice" | "create_login_provider" | "update_login_provider" | "refresh_login_provider_discovery" | "set_login_provider_secret" | "test_login_provider" | "enable_login_provider" | "disable_login_provider" | "delete_login_provider" | "link_login_method" | "unlink_login_method" | "set_password_login" | "set_emergency_admin" | "set_credential_lifetimes" | "apply_credential_lifetimes" | "update_slack_settings" | "update_github_webhook_settings" | "update_installation_config" | "create_workspace_mcp_server" | "delete_workspace_mcp_server" | "set_workspace_mcp_credential" | "connect_workspace_mcp_server" | "disconnect_workspace_mcp_server" | "set_workspace_mcp_tools" | "set_workspace_mcp_default_install" | "set_skill_default_install" | "set_workspace_mcp_accepted_auth_kinds" | "set_workspace_mcp_connection_layers" | "allow_egress_destination" | "remove_egress_destination" | "request_egress_destination" | "decide_egress_request" | "revoke_egress_token" | "create_egress_ca" | "rotate_egress_ca" | "delete_conversation_records" | "set_slack_allowed_bots" | "approve_slack_notice" | "revoke_slack_notice" | "resolve_unknown_budget" | "set_conversation_rollout" | "emergency_stop_surface_binding" | "emergency_stop_agent" | "reenable_agent" | "emergency_stop_workspace" | "reenable_workspace" | "refuse_egress" | "revert_memory_file" | "purge_memory_file" | "release_memory_file" | "erase_memory_revision" | "delete_inactive_session" | "restore_inactive_session" | "purge_inactive_session" | "defer_inactive_session" | "create_routine" | "pause_routine" | "resume_routine" | "delete_routine" | "cancel_follow_up";
+            operation: "create_session" | "append_message" | "answer" | "interrupt" | "pause" | "close" | "terminate" | "resume" | "recovery_decision" | "revoke_execution" | "issue_password_reset" | "reset_password" | "recover_admin" | "bootstrap_admin" | "recover_owner" | "bootstrap_owner" | "set_primary_owner" | "lock_login" | "takeover" | "link_account" | "unlink_account" | "invite_member" | "accept_invite" | "revoke_invite" | "change_member_role" | "disable_member" | "enable_member" | "disable_user" | "enable_user" | "create_agent" | "update_agent" | "create_agent_release" | "activate_agent" | "delete_agent" | "create_api_key" | "revoke_api_key" | "create_team" | "rename_team" | "set_team_managing_channel" | "delete_team" | "add_team_member" | "remove_team_member" | "set_team_member_role" | "set_agent_managing_team" | "set_team_budget_limit" | "set_agent_budget_limit" | "set_agent_usage" | "set_agent_caller_limits" | "set_agent_access_settings" | "add_agent_admin" | "remove_agent_admin" | "assign_ownerless_agent_admin" | "bind_credential" | "unbind_credential" | "link_agent_identity" | "revoke_agent_identity" | "set_surface_binding" | "request_surface_binding" | "resolve_surface_binding" | "share_session" | "request_push" | "resolve_push" | "decide_push" | "push" | "open_pull_request" | "update_pull_request" | "comment_pull_request" | "close_pull_request" | "reopen_pull_request" | "merge_pull_request" | "call_mcp" | "set_slack_secret" | "delete_slack_secret" | "delete_slack_app" | "set_github_app" | "delete_github_app" | "mint_github_token" | "set_github_ceiling" | "set_github_pull_request_settings" | "set_agent_pull_request_settings" | "add_repository" | "set_repository_branch" | "remove_repository" | "import_repository" | "import_connection" | "import_mcp_server" | "create_connection" | "create_mcp_server" | "set_settings_credential" | "set_connection_auto_mode" | "set_connection_models" | "set_connection_model_billing" | "disable_connection" | "enable_connection" | "disable_mcp_server" | "set_mcp_server_workspaces" | "resolve_repository" | "set_agent_github" | "set_agent_mcp" | "set_agent_workspace_mcp" | "set_agent_workspace_mcp_tools" | "set_repository_github_app" | "review_pull_request" | "dispatch_workflow" | "rerun_workflow" | "attach_repository" | "set_github_packages_token" | "delete_github_packages_token" | "set_github_packages_allowlist" | "fetch_github_package" | "fetch_package" | "create_achievement_category" | "update_achievement_category" | "archive_achievement_category" | "create_achievement_type" | "update_achievement_type" | "archive_achievement_type" | "create_achievement_rule" | "update_achievement_rule" | "disable_achievement_rule" | "enable_achievement_rule" | "set_achievement_judge" | "set_web_fetch_preflight" | "set_personal_mcp_review_all" | "set_workspace_permissions" | "set_agent_memory_access" | "set_memory_ceiling" | "set_agent_dm_enabled" | "set_audit_retention" | "rejudge_session" | "review_achievement" | "set_env_variable" | "delete_env_variable" | "set_env_variable_grants" | "resolve_session_env" | "reject_session_env" | "resolve_session_engine_settings" | "set_workspace_engine_settings" | "set_agent_engine_settings" | "register_extension" | "approve_extension" | "attach_extension" | "detach_extension" | "archive_extension" | "revert_extension" | "update_extension_sync" | "register_skill_repository" | "remove_skill_repository" | "update_skill_repository_ref" | "update_skill_repository_access" | "set_skill_repository_switch" | "acknowledge_skill_repository_notice" | "create_login_provider" | "update_login_provider" | "refresh_login_provider_discovery" | "set_login_provider_secret" | "test_login_provider" | "enable_login_provider" | "disable_login_provider" | "delete_login_provider" | "link_login_method" | "unlink_login_method" | "set_password_login" | "set_emergency_admin" | "set_credential_lifetimes" | "apply_credential_lifetimes" | "update_slack_settings" | "update_github_webhook_settings" | "update_installation_config" | "create_workspace_mcp_server" | "delete_workspace_mcp_server" | "set_workspace_mcp_credential" | "create_api_connection" | "set_api_connection_key" | "set_agent_api_connection" | "connect_workspace_mcp_server" | "disconnect_workspace_mcp_server" | "set_workspace_mcp_tools" | "set_workspace_mcp_default_install" | "set_skill_default_install" | "set_workspace_mcp_accepted_auth_kinds" | "set_workspace_mcp_connection_layers" | "allow_egress_destination" | "remove_egress_destination" | "request_egress_destination" | "decide_egress_request" | "revoke_egress_token" | "create_egress_ca" | "rotate_egress_ca" | "delete_conversation_records" | "set_slack_allowed_bots" | "approve_slack_notice" | "revoke_slack_notice" | "resolve_unknown_budget" | "set_conversation_rollout" | "emergency_stop_surface_binding" | "emergency_stop_agent" | "reenable_agent" | "emergency_stop_workspace" | "reenable_workspace" | "refuse_egress" | "revert_memory_file" | "purge_memory_file" | "release_memory_file" | "erase_memory_revision" | "delete_inactive_session" | "restore_inactive_session" | "purge_inactive_session" | "defer_inactive_session" | "create_routine" | "pause_routine" | "resume_routine" | "delete_routine" | "cancel_follow_up" | "interject_look_around";
             target_ref: {
                 /** Format: uuid */
                 session_id: string;
@@ -13672,7 +14212,7 @@ export interface components {
                 created_at: string;
             } | null;
             scopes: ("sessions:read" | "sessions:write" | "sessions:approve" | "sessions:control" | "sessions:recover")[];
-            permissions: ("workspace.read" | "workspace.manage" | "workspace.emergency_stop" | "audit_retention.manage" | "audit_log.read" | "member.manage" | "team.manage" | "api_key.manage" | "api_key.manage_own" | "account.link" | "agent.create" | "agent.read" | "agent.settings_read" | "agent.manage" | "agent.emergency_stop" | "agent.restore" | "agent.admin.manage" | "agent.ownerless.manage" | "agent.usage.manage" | "agent.budget_read" | "agent.budget.manage" | "credential.bind" | "variable.workspace.manage" | "variable.agent.manage" | "binding.manage" | "binding.approve" | "binding.reenable" | "routine.manage" | "session.read" | "session.submit" | "session.approve" | "session.control" | "session.recover" | "session.share" | "session.rename" | "session.audit_read" | "session.admin_list" | "session.cleanup_restore" | "session.execution_revoke" | "conversation.view" | "conversation.post" | "task.spawn" | "usage.installation_read" | "usage.agent_read" | "usage.people_read" | "judgment.read" | "conversation_turn.read" | "egress_denial.read" | "egress_access.read" | "launch_record.read" | "egress_destination.read" | "egress_request.create" | "installation.settings.manage" | "achievement_rule.manage" | "achievement.review" | "memory.read" | "memory.write" | "artifact.read" | "delivery.send" | "mcp.use")[];
+            permissions: ("workspace.read" | "workspace.manage" | "workspace.emergency_stop" | "audit_retention.manage" | "audit_log.read" | "member.manage" | "team.manage" | "api_key.manage" | "api_key.manage_own" | "account.link" | "agent.create" | "agent.read" | "agent.settings_read" | "agent.manage" | "agent.emergency_stop" | "agent.restore" | "agent.admin.manage" | "agent.ownerless.manage" | "agent.usage.manage" | "agent.budget_read" | "agent.budget.manage" | "credential.bind" | "variable.workspace.manage" | "api_connection.manage" | "variable.agent.manage" | "binding.manage" | "binding.approve" | "binding.reenable" | "routine.manage" | "session.read" | "session.submit" | "session.approve" | "session.control" | "session.recover" | "session.share" | "session.rename" | "session.audit_read" | "session.admin_list" | "session.cleanup_restore" | "session.execution_revoke" | "conversation.view" | "conversation.post" | "task.spawn" | "usage.installation_read" | "usage.agent_read" | "usage.people_read" | "judgment.read" | "conversation_turn.read" | "egress_denial.read" | "egress_access.read" | "launch_record.read" | "egress_destination.read" | "egress_request.create" | "installation.settings.manage" | "achievement_rule.manage" | "achievement.review" | "memory.read" | "memory.write" | "artifact.read" | "delivery.send" | "mcp.use")[];
             session_defaults?: {
                 /** @enum {string} */
                 share_scope: "private" | "workspace";
@@ -14695,6 +15235,32 @@ export interface components {
             endpoint_defaults: {
                 [key: string]: string;
             };
+        };
+        ListSettingsModelPricesResponse: {
+            items: {
+                model: string;
+                input: number;
+                output: number;
+                cache_read: number | null;
+                cache_write: number | null;
+                cache_write_long: number | null;
+                operator_connection: string | null;
+                long_context: {
+                    above_tokens: number;
+                    inclusive: boolean;
+                    input: number;
+                    output: number;
+                    cache_read: number | null;
+                    cache_write: number | null;
+                    cache_write_long: number | null;
+                }[];
+                speeds: {
+                    [key: string]: number;
+                };
+                us_multiplier: number | null;
+                max_prompt_tokens: number | null;
+            }[];
+            web_search_usd: number;
         };
         CreateSettingsConnectionRequest: {
             id: string;
@@ -16185,6 +16751,61 @@ export interface components {
             acknowledge_private?: boolean;
             /** @constant */
             auth_kind: "none";
+        };
+        CreateApiConnectionRequest: {
+            name: string;
+            hosts: {
+                host: string;
+                port?: number;
+            }[];
+            fields: ({
+                field_no: number;
+                env_name: string;
+                fake_prefix?: string;
+                fake_length?: number | null;
+                /** @constant */
+                placement: "bearer";
+            } | {
+                field_no: number;
+                env_name: string;
+                fake_prefix?: string;
+                fake_length?: number | null;
+                /** @constant */
+                placement: "header";
+                param_name: string;
+            })[];
+            subject_kinds?: ("workspace" | "agent")[];
+            methods?: ("GET" | "HEAD" | "POST" | "PUT" | "PATCH" | "DELETE" | "OPTIONS")[] | null;
+            path_patterns?: string[];
+        };
+        CreateApiConnectionResponse: {
+            /** Format: uuid */
+            id: string;
+        };
+        PutApiConnectionKeyRequest: {
+            subject: {
+                /** @constant */
+                kind: "workspace";
+            } | {
+                /** @constant */
+                kind: "agent";
+                /** Format: uuid */
+                agent_id: string;
+            };
+            fields: {
+                field_no: number;
+                value: string;
+            }[];
+        };
+        PutApiConnectionKeyResponse: {
+            version: number;
+            fields: {
+                field_no: number;
+                last4: string;
+            }[];
+        };
+        SetAgentApiConnection: {
+            enabled: boolean;
         };
         PutWorkspaceMcpBearerTokenRequest: {
             token: string;
@@ -31293,7 +31914,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The authenticated principal; `scopes` is what it may do. */
+            /** @description The caller and the actions available before resource checks. */
             200: {
                 headers: {
                     "X-Request-Id": components["headers"]["RequestId"];
@@ -32409,10 +33030,10 @@ export interface operations {
                 /** @description How many items a page holds at most. */
                 limit?: number;
                 last_turn_cut_off?: "true" | "false";
-                agent_id?: string;
                 status?: string;
                 admission_state?: string;
                 relation?: "all" | "started" | "shared" | "administered";
+                agent_id?: string;
                 q?: string;
             };
             header?: never;
@@ -32747,6 +33368,7 @@ export interface operations {
                 status?: string;
                 admission_state?: string;
                 relation?: "all" | "started" | "shared" | "administered";
+                agent_id?: string;
                 q?: string;
             };
             header?: never;
@@ -44778,6 +45400,472 @@ export interface operations {
                         error?: {
                             /** @enum {string} */
                             code?: "REQUEST_TIMEOUT";
+                        };
+                    };
+                };
+            };
+            500: components["responses"]["InternalError"];
+            /** @description - `BACKEND_UNAVAILABLE`: Storage is unavailable or the request exceeded its 30-second deadline. Retry the same request, with the same `Idempotency-Key`, after `Retry-After`. */
+            503: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    "Retry-After": components["headers"]["RetryAfter"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "BACKEND_UNAVAILABLE";
+                        };
+                    };
+                };
+            };
+        };
+    };
+    createApiConnection: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Required with a cookie session: the literal `werft-web`. */
+                "X-Requested-With"?: "werft-web";
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "name": "Metrics API",
+                 *       "hosts": [
+                 *         {
+                 *           "host": "metrics.example.com"
+                 *         }
+                 *       ],
+                 *       "fields": [
+                 *         {
+                 *           "field_no": 1,
+                 *           "env_name": "METRICS_TOKEN",
+                 *           "placement": "bearer"
+                 *         }
+                 *       ]
+                 *     }
+                 */
+                "application/json": components["schemas"]["CreateApiConnectionRequest"];
+            };
+        };
+        responses: {
+            /** @description The ID of the registered connection. */
+            201: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "id": "019a0000-0000-7000-8000-0000000000c1"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["CreateApiConnectionResponse"];
+                };
+            };
+            /** @description - `BAD_REQUEST`: The request is malformed: the body is not JSON or does not match the request schema. Fix the request before retrying. */
+            400: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "BAD_REQUEST";
+                        };
+                    };
+                };
+            };
+            /** @description - `UNAUTHORIZED`: No credential, a malformed bearer token, an unknown or revoked API key, or a missing or expired session cookie. */
+            401: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "UNAUTHORIZED";
+                        };
+                    };
+                };
+            };
+            /** @description - `FORBIDDEN`: CSRF: the request lacks `X-Requested-With: werft-web` or is cross-site (`Sec-Fetch-Site`, `Origin`). Credential: a signed-in web session is required (`details.reason_code` `web_session_required`). Permission: where the description names who may call it, the signed-in member is not one of them. */
+            403: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "FORBIDDEN";
+                        };
+                    };
+                };
+            };
+            /** @description - `REQUEST_TIMEOUT`: The request body did not arrive in full within 15 seconds. The connection is closed; resend the request (with the same `Idempotency-Key`). */
+            408: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "REQUEST_TIMEOUT";
+                        };
+                    };
+                };
+            };
+            /** @description - `ALREADY_EXISTS`: A resource with the same identity already exists; the operation names which field must be unique. */
+            409: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "ALREADY_EXISTS";
+                        };
+                    };
+                };
+            };
+            /** @description - `PAYLOAD_TOO_LARGE`: The body is larger than 64 KiB. */
+            413: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "PAYLOAD_TOO_LARGE";
+                        };
+                    };
+                };
+            };
+            500: components["responses"]["InternalError"];
+            /** @description - `BACKEND_UNAVAILABLE`: Storage is unavailable or the request exceeded its 30-second deadline. Retry the same request, with the same `Idempotency-Key`, after `Retry-After`. */
+            503: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    "Retry-After": components["headers"]["RetryAfter"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "BACKEND_UNAVAILABLE";
+                        };
+                    };
+                };
+            };
+        };
+    };
+    putApiConnectionKey: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Required with a cookie session: the literal `werft-web`. */
+                "X-Requested-With"?: "werft-web";
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "subject": {
+                 *         "kind": "workspace"
+                 *       },
+                 *       "fields": [
+                 *         {
+                 *           "field_no": 1,
+                 *           "value": "example-value-0000"
+                 *         }
+                 *       ]
+                 *     }
+                 */
+                "application/json": components["schemas"]["PutApiConnectionKeyRequest"];
+            };
+        };
+        responses: {
+            /** @description The saved version and the last four characters of each field value. */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "version": 1,
+                     *       "fields": [
+                     *         {
+                     *           "field_no": 1,
+                     *           "last4": "0000"
+                     *         }
+                     *       ]
+                     *     }
+                     */
+                    "application/json": components["schemas"]["PutApiConnectionKeyResponse"];
+                };
+            };
+            /** @description - `BAD_REQUEST`: The request is malformed: the body is not JSON or does not match the request schema. Fix the request before retrying. */
+            400: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "BAD_REQUEST";
+                        };
+                    };
+                };
+            };
+            /** @description - `UNAUTHORIZED`: No credential, a malformed bearer token, an unknown or revoked API key, or a missing or expired session cookie. */
+            401: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "UNAUTHORIZED";
+                        };
+                    };
+                };
+            };
+            /** @description - `FORBIDDEN`: CSRF: the request lacks `X-Requested-With: werft-web` or is cross-site (`Sec-Fetch-Site`, `Origin`). Credential: a signed-in web session is required (`details.reason_code` `web_session_required`). Permission: where the description names who may call it, the signed-in member is not one of them. */
+            403: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "FORBIDDEN";
+                        };
+                    };
+                };
+            };
+            /** @description - `NOT_FOUND`: The resource does not exist, its id is malformed, or it belongs to another owner. All three answer the same, so a response never reveals whether someone else's resource exists. */
+            404: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "NOT_FOUND";
+                        };
+                    };
+                };
+            };
+            /** @description - `REQUEST_TIMEOUT`: The request body did not arrive in full within 15 seconds. The connection is closed; resend the request (with the same `Idempotency-Key`). */
+            408: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "REQUEST_TIMEOUT";
+                        };
+                    };
+                };
+            };
+            /** @description - `PAYLOAD_TOO_LARGE`: The body is larger than 64 KiB. */
+            413: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "PAYLOAD_TOO_LARGE";
+                        };
+                    };
+                };
+            };
+            500: components["responses"]["InternalError"];
+            /** @description - `BACKEND_UNAVAILABLE`: Storage is unavailable or the request exceeded its 30-second deadline. Retry the same request, with the same `Idempotency-Key`, after `Retry-After`. */
+            503: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    "Retry-After": components["headers"]["RetryAfter"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "BACKEND_UNAVAILABLE";
+                        };
+                    };
+                };
+            };
+        };
+    };
+    setAgentApiConnection: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Required with a cookie session: the literal `werft-web`. */
+                "X-Requested-With"?: "werft-web";
+            };
+            path: {
+                id: string;
+                agent_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "enabled": true
+                 *     }
+                 */
+                "application/json": components["schemas"]["SetAgentApiConnection"];
+            };
+        };
+        responses: {
+            /** @description The saved switch state. */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "enabled": true
+                     *     }
+                     */
+                    "application/json": components["schemas"]["SetAgentApiConnection"];
+                };
+            };
+            /** @description - `BAD_REQUEST`: The request is malformed: the body is not JSON or does not match the request schema. Fix the request before retrying. */
+            400: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "BAD_REQUEST";
+                        };
+                    };
+                };
+            };
+            /** @description - `UNAUTHORIZED`: No credential, a malformed bearer token, an unknown or revoked API key, or a missing or expired session cookie. */
+            401: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "UNAUTHORIZED";
+                        };
+                    };
+                };
+            };
+            /** @description - `FORBIDDEN`: CSRF: the request lacks `X-Requested-With: werft-web` or is cross-site (`Sec-Fetch-Site`, `Origin`). Credential: a signed-in web session is required (`details.reason_code` `web_session_required`). Permission: where the description names who may call it, the signed-in member is not one of them. */
+            403: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "FORBIDDEN";
+                        };
+                    };
+                };
+            };
+            /** @description - `NOT_FOUND`: The resource does not exist, its id is malformed, or it belongs to another owner. All three answer the same, so a response never reveals whether someone else's resource exists. */
+            404: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "NOT_FOUND";
+                        };
+                    };
+                };
+            };
+            /** @description - `REQUEST_TIMEOUT`: The request body did not arrive in full within 15 seconds. The connection is closed; resend the request (with the same `Idempotency-Key`). */
+            408: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "REQUEST_TIMEOUT";
+                        };
+                    };
+                };
+            };
+            /** @description - `PAYLOAD_TOO_LARGE`: The body is larger than 64 KiB. */
+            413: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "PAYLOAD_TOO_LARGE";
                         };
                     };
                 };
@@ -62376,6 +63464,710 @@ export interface operations {
             };
         };
     };
+    getWorkspacePermissions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The current policy, active directory and action matrix. This example shows one row. */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "revision": 1,
+                     *       "policy": {
+                     *         "version": 1,
+                     *         "workspace_id": "9d2c4e61-8a3b-4f70-b1e5-6c0a7d3f2b98",
+                     *         "groups": [],
+                     *         "roles": [],
+                     *         "assignments": [
+                     *           {
+                     *             "target": {
+                     *               "kind": "user",
+                     *               "id": "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35"
+                     *             },
+                     *             "roles": [],
+                     *             "groups": [],
+                     *             "permissions": [
+                     *               {
+                     *                 "action": "agent.create",
+                     *                 "effect": "deny"
+                     *               }
+                     *             ]
+                     *           }
+                     *         ]
+                     *       },
+                     *       "teams": [],
+                     *       "users": [
+                     *         {
+                     *           "id": "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35",
+                     *           "name": "Ada",
+                     *           "role": "member"
+                     *         }
+                     *       ],
+                     *       "matrix": [
+                     *         {
+                     *           "action": "agent.create",
+                     *           "roles": [
+                     *             "admin",
+                     *             "member"
+                     *           ],
+                     *           "agent_admin": false,
+                     *           "scope": null,
+                     *           "primary_owner": false,
+                     *           "outside_share": false,
+                     *           "assignable": true,
+                     *           "check": "role"
+                     *         }
+                     *       ]
+                     *     }
+                     */
+                    "application/json": components["schemas"]["WorkspacePermissions"];
+                };
+            };
+            /** @description - `UNAUTHORIZED`: No credential, a malformed bearer token, an unknown or revoked API key, or a missing or expired session cookie. */
+            401: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "UNAUTHORIZED";
+                        };
+                    };
+                };
+            };
+            /** @description - `FORBIDDEN`: Credential: a signed-in web session is required (`details.reason_code` `web_session_required`). Permission: where the description names who may call it, the signed-in member is not one of them. */
+            403: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "FORBIDDEN";
+                        };
+                    };
+                };
+            };
+            500: components["responses"]["InternalError"];
+            /** @description - `BACKEND_UNAVAILABLE`: Storage is unavailable or the request exceeded its 30-second deadline. Retry the same request, with the same `Idempotency-Key`, after `Retry-After`. */
+            503: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    "Retry-After": components["headers"]["RetryAfter"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "BACKEND_UNAVAILABLE";
+                        };
+                    };
+                };
+            };
+        };
+    };
+    replaceWorkspacePermissions: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Required with a cookie session: the literal `werft-web`. */
+                "X-Requested-With"?: "werft-web";
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "revision": 0,
+                 *       "policy": {
+                 *         "version": 1,
+                 *         "workspace_id": "9d2c4e61-8a3b-4f70-b1e5-6c0a7d3f2b98",
+                 *         "groups": [],
+                 *         "roles": [],
+                 *         "assignments": [
+                 *           {
+                 *             "target": {
+                 *               "kind": "user",
+                 *               "id": "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35"
+                 *             },
+                 *             "roles": [],
+                 *             "groups": [],
+                 *             "permissions": [
+                 *               {
+                 *                 "action": "agent.create",
+                 *                 "effect": "deny"
+                 *               }
+                 *             ]
+                 *           }
+                 *         ]
+                 *       }
+                 *     }
+                 */
+                "application/json": components["schemas"]["ReplaceWorkspacePermissionsRequest"];
+            };
+        };
+        responses: {
+            /** @description The saved document and revision. Saving identical content preserves the revision. */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "revision": 1,
+                     *       "policy": {
+                     *         "version": 1,
+                     *         "workspace_id": "9d2c4e61-8a3b-4f70-b1e5-6c0a7d3f2b98",
+                     *         "groups": [],
+                     *         "roles": [],
+                     *         "assignments": [
+                     *           {
+                     *             "target": {
+                     *               "kind": "user",
+                     *               "id": "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35"
+                     *             },
+                     *             "roles": [],
+                     *             "groups": [],
+                     *             "permissions": [
+                     *               {
+                     *                 "action": "agent.create",
+                     *                 "effect": "deny"
+                     *               }
+                     *             ]
+                     *           }
+                     *         ]
+                     *       }
+                     *     }
+                     */
+                    "application/json": components["schemas"]["PermissionPolicySnapshot"];
+                };
+            };
+            /** @description - `BAD_REQUEST`: The request is malformed: the body is not JSON or does not match the request schema. Fix the request before retrying. */
+            400: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "BAD_REQUEST";
+                        };
+                    };
+                };
+            };
+            /** @description - `UNAUTHORIZED`: No credential, a malformed bearer token, an unknown or revoked API key, or a missing or expired session cookie. */
+            401: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "UNAUTHORIZED";
+                        };
+                    };
+                };
+            };
+            /** @description - `FORBIDDEN`: CSRF: the request lacks `X-Requested-With: werft-web` or is cross-site (`Sec-Fetch-Site`, `Origin`). Credential: a signed-in web session is required (`details.reason_code` `web_session_required`). Permission: where the description names who may call it, the signed-in member is not one of them. */
+            403: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "FORBIDDEN";
+                        };
+                    };
+                };
+            };
+            /** @description - `REQUEST_TIMEOUT`: The request body did not arrive in full within 15 seconds. The connection is closed; resend the request (with the same `Idempotency-Key`). */
+            408: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "REQUEST_TIMEOUT";
+                        };
+                    };
+                };
+            };
+            /** @description - `REVISION_CONFLICT`: `expected_revision` is not the session's current `revision`. Reread the session, check the intent still holds, and retry with the new revision. */
+            409: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "REVISION_CONFLICT";
+                        };
+                    };
+                };
+            };
+            /** @description - `PAYLOAD_TOO_LARGE`: The body is larger than 64 KiB. */
+            413: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "PAYLOAD_TOO_LARGE";
+                        };
+                    };
+                };
+            };
+            500: components["responses"]["InternalError"];
+            /** @description - `BACKEND_UNAVAILABLE`: Storage is unavailable or the request exceeded its 30-second deadline. Retry the same request, with the same `Idempotency-Key`, after `Retry-After`. */
+            503: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    "Retry-After": components["headers"]["RetryAfter"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "BACKEND_UNAVAILABLE";
+                        };
+                    };
+                };
+            };
+        };
+    };
+    previewWorkspacePermissions: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Required with a cookie session: the literal `werft-web`. */
+                "X-Requested-With"?: "werft-web";
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "revision": 0,
+                 *       "document": {
+                 *         "version": 1,
+                 *         "workspace_id": "9d2c4e61-8a3b-4f70-b1e5-6c0a7d3f2b98",
+                 *         "groups": [],
+                 *         "roles": [],
+                 *         "assignments": [
+                 *           {
+                 *             "target": {
+                 *               "kind": "user",
+                 *               "id": "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35"
+                 *             },
+                 *             "roles": [],
+                 *             "groups": [],
+                 *             "permissions": [
+                 *               {
+                 *                 "action": "agent.create",
+                 *                 "effect": "deny"
+                 *               }
+                 *             ]
+                 *           }
+                 *         ]
+                 *       }
+                 *     }
+                 */
+                "application/json": components["schemas"]["PermissionPreviewRequest"];
+            };
+        };
+        responses: {
+            /** @description The full proposed replacement and each added, modified or removed entry. */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "revision": 0,
+                     *       "policy": {
+                     *         "version": 1,
+                     *         "workspace_id": "9d2c4e61-8a3b-4f70-b1e5-6c0a7d3f2b98",
+                     *         "groups": [],
+                     *         "roles": [],
+                     *         "assignments": [
+                     *           {
+                     *             "target": {
+                     *               "kind": "user",
+                     *               "id": "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35"
+                     *             },
+                     *             "roles": [],
+                     *             "groups": [],
+                     *             "permissions": [
+                     *               {
+                     *                 "action": "agent.create",
+                     *                 "effect": "deny"
+                     *               }
+                     *             ]
+                     *           }
+                     *         ]
+                     *       },
+                     *       "changes": [
+                     *         {
+                     *           "section": "assignments",
+                     *           "id": "user:3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35",
+                     *           "change": "add"
+                     *         }
+                     *       ]
+                     *     }
+                     */
+                    "application/json": components["schemas"]["PermissionPreview"];
+                };
+            };
+            /** @description - `BAD_REQUEST`: The request is malformed: the body is not JSON or does not match the request schema. Fix the request before retrying. */
+            400: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "BAD_REQUEST";
+                        };
+                    };
+                };
+            };
+            /** @description - `UNAUTHORIZED`: No credential, a malformed bearer token, an unknown or revoked API key, or a missing or expired session cookie. */
+            401: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "UNAUTHORIZED";
+                        };
+                    };
+                };
+            };
+            /** @description - `FORBIDDEN`: CSRF: the request lacks `X-Requested-With: werft-web` or is cross-site (`Sec-Fetch-Site`, `Origin`). Credential: a signed-in web session is required (`details.reason_code` `web_session_required`). Permission: where the description names who may call it, the signed-in member is not one of them. */
+            403: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "FORBIDDEN";
+                        };
+                    };
+                };
+            };
+            /** @description - `REQUEST_TIMEOUT`: The request body did not arrive in full within 15 seconds. The connection is closed; resend the request (with the same `Idempotency-Key`). */
+            408: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "REQUEST_TIMEOUT";
+                        };
+                    };
+                };
+            };
+            /** @description - `REVISION_CONFLICT`: `expected_revision` is not the session's current `revision`. Reread the session, check the intent still holds, and retry with the new revision. */
+            409: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "REVISION_CONFLICT";
+                        };
+                    };
+                };
+            };
+            /** @description - `PAYLOAD_TOO_LARGE`: The body is larger than 64 KiB. */
+            413: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "PAYLOAD_TOO_LARGE";
+                        };
+                    };
+                };
+            };
+            500: components["responses"]["InternalError"];
+            /** @description - `BACKEND_UNAVAILABLE`: Storage is unavailable or the request exceeded its 30-second deadline. Retry the same request, with the same `Idempotency-Key`, after `Retry-After`. */
+            503: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    "Retry-After": components["headers"]["RetryAfter"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "BACKEND_UNAVAILABLE";
+                        };
+                    };
+                };
+            };
+        };
+    };
+    exportWorkspacePermissions: {
+        parameters: {
+            query: {
+                format: "json" | "yaml";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The current policy encoded as requested. */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "document": "{\n  \"version\": 1,\n  \"workspace_id\": \"9d2c4e61-8a3b-4f70-b1e5-6c0a7d3f2b98\",\n  \"groups\": [],\n  \"roles\": [],\n  \"assignments\": [\n    {\n      \"target\": {\n        \"kind\": \"user\",\n        \"id\": \"3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35\"\n      },\n      \"roles\": [],\n      \"groups\": [],\n      \"permissions\": [\n        {\n          \"action\": \"agent.create\",\n          \"effect\": \"deny\"\n        }\n      ]\n    }\n  ]\n}"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["PermissionExport"];
+                };
+            };
+            /** @description - `BAD_REQUEST`: The request is malformed: a query parameter or the page cursor is invalid. Fix the request before retrying. */
+            400: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "BAD_REQUEST";
+                        };
+                    };
+                };
+            };
+            /** @description - `UNAUTHORIZED`: No credential, a malformed bearer token, an unknown or revoked API key, or a missing or expired session cookie. */
+            401: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "UNAUTHORIZED";
+                        };
+                    };
+                };
+            };
+            /** @description - `FORBIDDEN`: Credential: a signed-in web session is required (`details.reason_code` `web_session_required`). Permission: where the description names who may call it, the signed-in member is not one of them. */
+            403: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "FORBIDDEN";
+                        };
+                    };
+                };
+            };
+            500: components["responses"]["InternalError"];
+            /** @description - `BACKEND_UNAVAILABLE`: Storage is unavailable or the request exceeded its 30-second deadline. Retry the same request, with the same `Idempotency-Key`, after `Retry-After`. */
+            503: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    "Retry-After": components["headers"]["RetryAfter"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "BACKEND_UNAVAILABLE";
+                        };
+                    };
+                };
+            };
+        };
+    };
+    getEffectivePermissions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The member's user id. */
+                user_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The base role and effective actions. This example shows one direct denial. */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "revision": 1,
+                     *       "user_id": "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35",
+                     *       "role": "member",
+                     *       "permissions": [
+                     *         {
+                     *           "action": "agent.create",
+                     *           "result": "deny",
+                     *           "sources": [
+                     *             {
+                     *               "target": {
+                     *                 "kind": "user",
+                     *                 "id": "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35"
+                     *               },
+                     *               "action": "agent.create",
+                     *               "effect": "deny",
+                     *               "role_id": null,
+                     *               "group_id": null
+                     *             }
+                     *           ]
+                     *         }
+                     *       ]
+                     *     }
+                     */
+                    "application/json": components["schemas"]["EffectivePermissions"];
+                };
+            };
+            /** @description - `UNAUTHORIZED`: No credential, a malformed bearer token, an unknown or revoked API key, or a missing or expired session cookie. */
+            401: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "UNAUTHORIZED";
+                        };
+                    };
+                };
+            };
+            /** @description - `FORBIDDEN`: Credential: a signed-in web session is required (`details.reason_code` `web_session_required`). Permission: where the description names who may call it, the signed-in member is not one of them. */
+            403: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "FORBIDDEN";
+                        };
+                    };
+                };
+            };
+            /** @description - `NOT_FOUND`: The resource does not exist, its id is malformed, or it belongs to another owner. All three answer the same, so a response never reveals whether someone else's resource exists. */
+            404: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "NOT_FOUND";
+                        };
+                    };
+                };
+            };
+            500: components["responses"]["InternalError"];
+            /** @description - `BACKEND_UNAVAILABLE`: Storage is unavailable or the request exceeded its 30-second deadline. Retry the same request, with the same `Idempotency-Key`, after `Retry-After`. */
+            503: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    "Retry-After": components["headers"]["RetryAfter"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "BACKEND_UNAVAILABLE";
+                        };
+                    };
+                };
+            };
+        };
+    };
     listTeams: {
         parameters: {
             query?: {
@@ -68646,6 +70438,96 @@ export interface operations {
                         error?: {
                             /** @enum {string} */
                             code?: "REVISION_CONFLICT";
+                        };
+                    };
+                };
+            };
+            500: components["responses"]["InternalError"];
+            /** @description - `BACKEND_UNAVAILABLE`: Storage is unavailable or the request exceeded its 30-second deadline. Retry the same request, with the same `Idempotency-Key`, after `Retry-After`. */
+            503: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    "Retry-After": components["headers"]["RetryAfter"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "BACKEND_UNAVAILABLE";
+                        };
+                    };
+                };
+            };
+        };
+    };
+    listSettingsModelPrices: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The names and their rates. */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "items": [
+                     *         {
+                     *           "model": "claude-sonnet-5-5",
+                     *           "input": 2,
+                     *           "output": 10,
+                     *           "cache_read": 0.1,
+                     *           "cache_write": 2.5,
+                     *           "cache_write_long": 4,
+                     *           "operator_connection": null,
+                     *           "long_context": [],
+                     *           "speeds": {
+                     *             "fast": 6
+                     *           },
+                     *           "us_multiplier": 1.1,
+                     *           "max_prompt_tokens": null
+                     *         }
+                     *       ],
+                     *       "web_search_usd": 0.01
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ListSettingsModelPricesResponse"];
+                };
+            };
+            /** @description - `UNAUTHORIZED`: No credential, a malformed bearer token, an unknown or revoked API key, or a missing or expired session cookie. */
+            401: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "UNAUTHORIZED";
+                        };
+                    };
+                };
+            };
+            /** @description - `FORBIDDEN`: Credential: a signed-in web session is required (`details.reason_code` `web_session_required`). Permission: where the description names who may call it, the signed-in member is not one of them. */
+            403: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "FORBIDDEN";
                         };
                     };
                 };

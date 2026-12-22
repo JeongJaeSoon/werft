@@ -158,13 +158,8 @@ import {
 } from "../schema.ts";
 import { wakeSlack } from "../slack-wake.ts";
 import { queueAchievementJudgment } from "./achievement-judgments.ts";
-import { agentsMdAtHandOut } from "./agents-md-turns.ts";
 import { claimedColumns } from "./attempt-claim-columns.ts";
-import {
-  carryStoppedTurnOn,
-  endedAtBoundary,
-  recordYieldResumed,
-} from "./boundary-stop.ts";
+import { carryStoppedTurnOn, endedAtBoundary } from "./boundary-stop.ts";
 import { budgetEnded } from "./budget-ended.ts";
 import {
   checkpointChangeColumns,
@@ -182,11 +177,7 @@ import {
   type ControlResultEvent,
   logControlResult,
 } from "./control-observability.ts";
-import {
-  deliveredTurnInput,
-  type InputSources,
-  recordCutOff,
-} from "./cut-off-input.ts";
+import { recordCutOff } from "./cut-off-input.ts";
 import type { RoutinesParticipation } from "./cut-turn-retry.ts";
 import { drainBlocker, drainOf, openDrainReceipt } from "./drain.ts";
 import { authorizeEgress, specConnectionId } from "./egress-authorize.ts";
@@ -243,8 +234,8 @@ import {
   extensionPluginNamesOf,
   pinnedExtensionsOf,
 } from "./legacy-configs.ts";
+import { recordTurnStart } from "./look-around-interjection.ts";
 import { retiredCatalogServerOfSession } from "./mcp-egress.ts";
-import { memoryAccessAtHandOut } from "./memory-turns.ts";
 import {
   type ContinuationSources,
   settleContinuationInputs,
@@ -276,6 +267,7 @@ import type { SessionThreadNotices } from "./thread-notices.ts";
 import { pauseForTokensIfDue as pauseForTokens } from "./token-pause.ts";
 import { insertToolCallAudits } from "./tool-call-audit.ts";
 import { handsSlotBack, newTurnHeld } from "./turn-end-return.ts";
+import { type HandoffSources, prepareTurnHandoff } from "./turn-handoff.ts";
 import {
   settleTurnInterrupts,
   turnInterruptPending,
@@ -283,7 +275,6 @@ import {
 } from "./turn-interrupts.ts";
 import { webFetchPreflightSkipped } from "./web-fetch-preflight.ts";
 import {
-  type SessionPlaceParticipation,
   sessionWorkspaceMcpLeftOutOf,
   sessionWorkspaceMcpOf,
   workspaceMcpUncarried,
@@ -1910,9 +1901,8 @@ async function issueCredentials(
 }
 
 /** The surface's and the routines' parts a worker's side of a session reads through. */
-export type WorkerSources = InputSources &
+export type WorkerSources = HandoffSources &
   ContinuationSources &
-  Pick<SessionPlaceParticipation, "place"> &
   RoutinesParticipation & { notices: SessionThreadNotices };
 
 /**
@@ -2491,25 +2481,16 @@ export function createPostgresWorkerUnitOfWork(
         ) {
           return { ...none, draining: true as const };
         }
-        // Reading the input may wait on a delete's source mark locks: the
-        // lease is judged again after it, before anything is handed over.
-        const delivered = await deliveredTurnInput(
-          tx,
-          { turn, workspaceId: fenced.session.workspaceId, redelivery },
-          sources,
-        );
-        // Judged once, when first handed out: a redelivery keeps it.
-        const memoryAccess = redelivery
-          ? null
-          : await memoryAccessAtHandOut(
-              tx,
-              { session: fenced.session, turn },
-              sources,
-            );
-        const preface = await agentsMdAtHandOut(tx, fenced.session, turn);
-        if (!leaseHeld(fenced.attempt, await dbNow(tx))) {
-          return { outcome: "lease_expired" };
-        }
+        const handoff = await prepareTurnHandoff(tx, sources, {
+          session,
+          attempt,
+          turn,
+          redelivery,
+          now,
+        });
+        if (handoff === "lease_expired") return { outcome: handoff };
+        if (handoff === "revoked") return none;
+        const { delivered, memoryAccess, preface } = handoff;
         let deliveryStartedAt = turn.deliveryStartedAt ?? now;
         if (!redelivery) {
           await recordCutOff(tx, turn.id, delivered.record);
@@ -2559,7 +2540,7 @@ export function createPostgresWorkerUnitOfWork(
             turnRowId: turn.id,
             now,
           });
-          await recordYieldResumed(tx, fence.sessionId, turn, now);
+          await recordTurnStart(tx, fence.sessionId, turn, now);
           expectFenced(
             await tx
               .update(attempts)

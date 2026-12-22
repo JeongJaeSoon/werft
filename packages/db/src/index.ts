@@ -43,6 +43,7 @@ import {
   createPostgresSessionReader as createSessionReaderWith,
   createPostgresSessionUnitOfWork as createSessionUnitOfWorkWith,
 } from "./sessions/postgres-unit-of-work.ts";
+import { interruptRevokedTurns as interruptRevokedTurnsWith } from "./sessions/revoked-turns.ts";
 import { createPostgresSessionFleet as createSessionFleetWith } from "./sessions/session-fleet.ts";
 import { createPostgresSessionStops as createSessionStopsWith } from "./sessions/stop-control.ts";
 import { createPostgresTaskCloses as createTaskClosesWith } from "./sessions/task-close.ts";
@@ -93,6 +94,7 @@ export * from "./access-control/login-providers.ts";
 export * from "./access-control/login-sessions.ts";
 export * from "./access-control/login-settings.ts";
 export * from "./access-control/member-teams.ts";
+export { createPostgresPermissionStore } from "./access-control/permission-store.ts";
 export * from "./access-control/session-shares.ts";
 export * from "./access-control/view-marks.ts";
 export * from "./access-control/workspace-settings.ts";
@@ -149,6 +151,7 @@ export { createPostgresTaskProposalStore } from "./conversations/task-proposals.
 export { recordTurnRepositoryRead } from "./conversations/turn-repository-reads.ts";
 export * from "./conversations/turn-telemetry.ts";
 export { decodeEventCursor, encodeEventCursor } from "./cursors.ts";
+export * from "./extensions/api-connections/store.ts";
 export * from "./extensions/builtin/status.ts";
 export { createPostgresSkillDefaultInstallStore } from "./extensions/bundles/default-installs.ts";
 export * from "./extensions/bundles/extension-bundles.ts";
@@ -432,6 +435,10 @@ const departedTurnsSurface = {
 export const createPostgresMemberStore = (db: Database) =>
   createMemberStoreWith(db, departedTurnsSurface, disconnectWorkspaceMcpOf);
 
+/** Interrupt active turns whose requesters may no longer submit input. */
+export const interruptRevokedTurns = (db: Database, workspaceId?: string) =>
+  interruptRevokedTurnsWith(db, continuationSources, workspaceId);
+
 /** The upgrade pass over takeover marks, telling threads as a disable does. */
 export const releaseSharedTakeoverMarks = (db: Database) =>
   releaseSharedTakeoverMarksWith(db, departedTurnsSurface);
@@ -651,6 +658,7 @@ export * from "./surface/slack-outbox.ts";
 export * from "./surface/slack-people-kinds.ts";
 export * from "./surface/slack-settings.ts";
 export * from "./surface/slack-source-marks.ts";
+export * from "./surface/slack-uninstall-purge.ts";
 export * from "./surface/surface-bindings.ts";
 export * from "./surface/task-proposal-messages.ts";
 export * from "./surface/thread-personal-sessions.ts";

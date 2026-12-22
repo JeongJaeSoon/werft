@@ -115,6 +115,9 @@ export const PLATFORM_SYSTEM_SUBTYPE_VALUES = [
   "wakeup_set",
   "wakeup_dropped",
   "wakeup_fired",
+  // A person's, a Slack bot's or an API key's turn started in a look-around
+  // run's session, which from then on is an ordinary one that may write.
+  "look_around_interjected",
 ] as const;
 /** Why a `wakeup_dropped` wakeup never fired. */
 export const WAKEUP_DROP_REASON_VALUES = [
@@ -128,8 +131,34 @@ export const WAKEUP_DROP_REASON_VALUES = [
   "repeated",
   // A person turned the session's wakeups off.
   "turned_off",
+  "paused",
+  "failed",
 ] as const;
 export type WakeupDropReason = (typeof WAKEUP_DROP_REASON_VALUES)[number];
+// The wakeup notices a worker writes. `at` is when the wakeup was due, as
+// the engine set it.
+export const wakeupSetEventDataSchema = z
+  .object({
+    type: z.literal("system"),
+    subtype: z.literal("wakeup_set"),
+    at: timestampSchema,
+  })
+  .strict();
+export const wakeupFiredEventDataSchema = z
+  .object({
+    type: z.literal("system"),
+    subtype: z.literal("wakeup_fired"),
+    at: timestampSchema,
+  })
+  .strict();
+export const wakeupDroppedEventDataSchema = z
+  .object({
+    type: z.literal("system"),
+    subtype: z.literal("wakeup_dropped"),
+    reason: z.enum(WAKEUP_DROP_REASON_VALUES),
+    at: timestampSchema,
+  })
+  .strict();
 // Why an approval request waits without the checkpoint the worker tried to
 // take for it, so a crash during the wait cannot resume it: the capture
 // failed, ran past the wait's time limit, or the control plane could not

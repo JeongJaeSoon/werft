@@ -288,6 +288,7 @@ describe("database schema", () => {
       "slack_settings",
       "slack_thread_bot_turns",
       "slack_thread_status",
+      "slack_uninstall_purges",
       "storage_usage",
       "surface_bindings",
       "task_proposal_skips",
@@ -317,6 +318,7 @@ describe("database schema", () => {
       "workspace_egress_destinations",
       "workspace_mcp_connections",
       "workspace_mcp_servers",
+      "workspace_permission_policies",
       "workspaces",
     ]);
   });
