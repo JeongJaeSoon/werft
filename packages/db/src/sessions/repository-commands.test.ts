@@ -278,9 +278,7 @@ test("a new worker still gets the setup of a delivery whose turn was cut before 
   await db
     .update(schema.turns)
     .set({ status: "completed", endedAt: new Date() });
-  await db
-    .update(schema.attempts)
-    .set({ endedAt: new Date(), state: "ended" });
+  await db.update(schema.attempts).set({ endedAt: new Date(), state: "ended" });
   await db.update(schema.sessions).set({ checkpointRevision: 1 });
   await db.insert(schema.attempts).values({
     id: "next",
