@@ -7,7 +7,7 @@ import { migrate } from "./migrate.ts";
 import { MIGRATIONS_FOLDER } from "./migration-journal.ts";
 import { migrationsThrough } from "./testing/migrations-through.ts";
 
-const TAG = "0674_surface_binding_listen_changed";
+const TAG = "0677_surface_binding_listen_changed";
 
 let client: PGlite;
 let before: string;
@@ -38,7 +38,7 @@ const outbox = (kind: string) =>
     [kind, `k:${randomUUID()}`],
   );
 
-describe("0674 surface_binding_listen_changed", () => {
+describe("surface_binding_listen_changed", () => {
   test("rows already there get no stamp, the three columns go in together or not at all, and the listen_change kind is allowed", async () => {
     client = new PGlite();
     before = migrationsThrough(TAG, { exclusive: true });
