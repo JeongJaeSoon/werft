@@ -414,7 +414,7 @@ curl -s -o /dev/null -w '%{http_code} %{content_type}\n' https://<host>/internal
    - worker namespace（`worker.namespace`。新しい設置は `<release namespace>-workers`）が release namespace と異なると、Job は worker namespace で、そこの worker NetworkPolicy を受けて動きます。そこには release の Service 環境変数がありません。そのため release namespace の hook Job `werft-isolation-handoff` が実行時に Service のアドレス（egress proxy と api の 3 ポート）を受け取り、worker namespace の ConfigMap `werft-isolation-handoff` に書き込み、点検 Job はそのアドレスで試します。render はクラスタを読まないので、初回の設置・アップグレード・`helm template`・GitOps のいずれも同じ経路で判定します。アドレスを渡せなかった場合は `unproven` で、ログが `kubectl -n werft logs job/werft-isolation-handoff` を指します。
    - release namespace に egress を止める NetworkPolicy を別に置いた設置では、hook Pod（`<fullname>-isolation-handoff`）が `kubernetes.default`（API サーバー）に届く必要があります。届かないと判定は `unproven` のままになり、設置・アップグレードは失敗しません。
    - release namespace から worker namespace へ移した設置では、移す前の Job が release namespace に残ります。その Pod は worker として数えないため移行を止めず、削除してかまいません。
-   - hook はアップグレードごとに最大で約 44 秒（メタデータアドレスが塞がれている場合です。`imds_open` ではさらに長くなります）を加えてアップグレードを長くするため、その間に答えのない権限リクエストは park 時間（`pending_request_park_after_sec`、既定 300 秒）を、入力なしで待つ worker は idle 時間（`worker_idle_sec`、既定 120 秒）を超えやすくなります。park されたリクエストは答えると再開し、idle で終わった worker のセッションは次の入力で新しい worker に引き継がれます。
+   - hook はアップグレードごとに最大で約 54 秒（メタデータアドレスとノードのポートが塞がれている場合です。`imds_open` ではさらに長くなります）を加えてアップグレードを長くするため、その間に答えのない権限リクエストは park 時間（`pending_request_park_after_sec`、既定 300 秒）を、入力なしで待つ worker は idle 時間（`worker_idle_sec`、既定 120 秒）を超えやすくなります。park されたリクエストは答えると再開し、idle で終わった worker のセッションは次の入力で新しい worker に引き継がれます。
    - 判定は、worker namespace を分けた設置（新しい設置）では下の 1 行目で、worker が release namespace にある設置では 2 行目で読みます。`-vm` Job の判定は、同じコマンドで Job 名だけを `werft-isolation-check-vm` に変えて読みます。
 
 ```bash
@@ -435,6 +435,18 @@ kubectl -n werft logs job/werft-isolation-check
 - **kubelet の `podPidsLimit` を設定**: worker Pod には PID 数の項目がなく、ノード kubelet の `podPidsLimit` だけが一つの worker のプロセス数を抑えます。未設定だと一つの worker がノードの PID を使い切れます。ノードプールの kubelet 設定（EKS は launch template の kubelet 引数、マネージドノードプールはその kubelet 設定）で指定します。
 
 IMDS、worker 専用ノードプール、node-local-dns の点検と、egress proxy を経由しない接続の調査は[worker ノードの点検と迂回接続の調査](/run-server/self-hosting/worker-nodes)を参照してください。
+
+### ノードのポートの行を読む [#node-ports]
+
+手順 3 の隔離確認 Job は、自分が動くノードの kubelet ポート `10250` と ssh ポート `22` にも接続を試みます。ネットワークプラグインによっては、worker NetworkPolicy があっても worker が自分のノードのアドレスに届くことがあるためです。Kubernetes のドキュメントにも、[Pod とその Pod が動くノードとの通信は常に許可される](https://kubernetes.io/docs/concepts/services-networking/network-policies/)と書かれています。結果は判定行の前に、ポートごとに 1 行ずつ残ります。この行は判定も Job の終了コードも変えず、設置やアップグレードを止めず、ノードのアドレスは書きません。判定が `isolated` でも別に読んでください。ほかのポートは試しません。
+
+| 行 | 意味 | 対処 |
+| --- | --- | --- |
+| `WARNING  node port <ポート> answers …` | worker ラベルを付けた Pod から、自分のノードのそのポートに接続できた | ネットワークプラグインの host ポリシー（対応している場合）やノードのファイアウォールで、Pod からそのポートへの経路を塞ぎます。塞げない場合は、kubelet の anonymous 認証が無効で authorization の方式が `AlwaysAllow` でないことを確認し、ssh が不要なノードでは ssh サーバーを止めます |
+| `ok       node port <ポート> blocked (no answer)` | 5 秒以内に応答がなかった | なし |
+| `UNKNOWN  node port <ポート> was not determined: …` | 確認できなかった。塞がれているという意味ではありません。接続がすぐに失敗した（そのポートで待ち受けるものがない場合も、ネットワークが拒否する場合も同じです）か、試す前に確認が終わりました | 確認が早く終わった場合は、まず判定表の `unproven` を直します。それ以外は、ノードでそのポートを待ち受けるプログラムの有無とネットワークポリシーを確認します |
+
+Job やその Pod が削除されてログを読めない場合は、手順 4 の `helm upgrade --install` コマンドを同じ `VERSION` でもう一度実行し、上の `logs` コマンドで読みます。Job は設置とアップグレードのたびに作り直されます。
 
 ## よくある問題 [#자주-막히는-곳]
 
