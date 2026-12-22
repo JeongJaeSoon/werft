@@ -112,7 +112,7 @@ async function fixture(db: Database) {
     return id;
   }
   const warnings: string[] = [];
-  const announce = (id = sessionId, docker = true) =>
+  const announce = (id: string = sessionId, docker = true) =>
     notifyRepositoryDocker(db, {
       sessionId: id,
       repositoryId,
