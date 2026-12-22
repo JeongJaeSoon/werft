@@ -130,9 +130,12 @@ describe("설정 › 관리자 없는 에이전트", () => {
       "GET /v1/auth/me": () => json(200, me()),
       ...server(),
     });
+    const tab = await screen.findByRole("link", { name: "관리자 지정 필요" });
     expect(
-      await screen.findByRole("link", { name: "관리자 지정 필요" }),
-    ).toBeDefined();
+      within(tab.closest("nav") as HTMLElement)
+        .getAllByRole("link")
+        .map((each) => each.getAttribute("aria-current")),
+    ).toEqual([null, "page"]);
     const orphanRow = (
       await screen.findByRole("link", { name: "주인 없는 봇" })
     ).closest("li") as HTMLElement;
