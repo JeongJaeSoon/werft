@@ -362,6 +362,10 @@ const detailRoutes = {
   [EVENTS_ROUTE]: (request: Request) => stream.route(request),
 };
 
+/** The list's route, answering one page of `items` with no next one. */
+const sessionList = (items: SessionSummary[]) => () =>
+  json(200, { items, next_cursor: null });
+
 /** `detailRoutes` for a session that differs from `detail` by `body`. */
 const detailWith = (body: Record<string, unknown>) => ({
   ...detailRoutes,
@@ -372,11 +376,9 @@ describe("sessions screen without the approval inbox", () => {
   test("a waiting session's requests are answered in the inbox, not above the list", async () => {
     renderAt("/sessions", {
       "GET /v1/auth/me": () => json(200, me()),
-      "GET /v1/sessions": () =>
-        json(200, {
-          items: [summary(SESSION_ID, { status: "needs_input" })],
-          next_cursor: null,
-        }),
+      "GET /v1/sessions": sessionList([
+        summary(SESSION_ID, { status: "needs_input" }),
+      ]),
     });
     await screen.findByRole("table");
     expect(screen.queryByRole("region", { name: "답변 대기" })).toBeNull();
@@ -386,11 +388,9 @@ describe("sessions screen without the approval inbox", () => {
   test("renders a session and its status tabs from an older server without routine provenance", async () => {
     renderAt("/sessions", {
       "GET /v1/auth/me": () => json(200, me()),
-      "GET /v1/sessions": () =>
-        json(200, {
-          items: [summary(SESSION_ID, { title: "기존 세션" })],
-          next_cursor: null,
-        }),
+      "GET /v1/sessions": sessionList([
+        summary(SESSION_ID, { title: "기존 세션" }),
+      ]),
     });
     await screen.findByRole("table");
     expect(
@@ -404,8 +404,7 @@ describe("sessions screen without the approval inbox", () => {
   test("the tabs and the search keep the classes that place them", async () => {
     renderAt("/sessions", {
       "GET /v1/auth/me": () => json(200, me()),
-      "GET /v1/sessions": () =>
-        json(200, { items: [summary(SESSION_ID)], next_cursor: null }),
+      "GET /v1/sessions": sessionList([summary(SESSION_ID)]),
     });
     const classes = (node: Element | null | undefined) =>
       node?.className.split(" ") ?? [];
@@ -1000,8 +999,7 @@ describe("sessions list", () => {
       "/sessions",
       {
         "GET /v1/auth/me": () => json(200, me()),
-        "GET /v1/sessions": () =>
-          json(200, { items: [summary(SESSION_ID)], next_cursor: null }),
+        "GET /v1/sessions": sessionList([summary(SESSION_ID)]),
       },
       "ja",
     );
@@ -1017,8 +1015,7 @@ describe("sessions list", () => {
       "/sessions",
       {
         "GET /v1/auth/me": () => json(200, me()),
-        "GET /v1/sessions": () =>
-          json(200, { items: [summary(SESSION_ID)], next_cursor: null }),
+        "GET /v1/sessions": sessionList([summary(SESSION_ID)]),
       },
       "en",
     );
@@ -1063,8 +1060,7 @@ describe("sessions list", () => {
     const user = await setupUser();
     const { history } = renderAt("/sessions", {
       ...detailRoutes,
-      "GET /v1/sessions": () =>
-        json(200, { items: [summary(SESSION_ID)], next_cursor: null }),
+      "GET /v1/sessions": sessionList([summary(SESSION_ID)]),
     });
     await user.click(
       await screen.findByRole("link", { name: opener(SESSION_ID) }),
@@ -1078,14 +1074,10 @@ describe("sessions list", () => {
   test("a titled session shows its title over the id's head", async () => {
     renderAt("/sessions", {
       "GET /v1/auth/me": () => json(200, memberMe()),
-      "GET /v1/sessions": () =>
-        json(200, {
-          items: [
-            summary(SESSION_ID, { title: "hello.txt 만들고 commit" }),
-            summary(OTHER_ID, { repository_id: null, runtime: null }),
-          ],
-          next_cursor: null,
-        }),
+      "GET /v1/sessions": sessionList([
+        summary(SESSION_ID, { title: "hello.txt 만들고 commit" }),
+        summary(OTHER_ID, { repository_id: null, runtime: null }),
+      ]),
     });
     const titled = await screen.findByRole("link", {
       name: opener("hello.txt 만들고 commit"),
@@ -1104,34 +1096,30 @@ describe("sessions list", () => {
   test("a row shows its agent, who asked, where it started, its id, time and cost", async () => {
     renderAt("/sessions", {
       "GET /v1/auth/me": () => json(200, memberMe()),
-      "GET /v1/sessions": () =>
-        json(200, {
-          items: [
-            summary(SESSION_ID, {
-              title: "배포 점검",
-              agent: {
-                id: OTHER_ID,
-                name: "Release helper",
-                release_version_no: 2,
-                release_label: "2026-10-30_14:30:28",
-                release_is_active: true,
-                release_unapplied_reason: null,
-                archived: false,
-              },
-              created_by: { user_id: OTHER_ID, display_name: "김하나" },
-              channel: "slack",
-              cost_usd: "0.25",
-            }),
-            summary(OTHER_ID, {
-              status: "stopped",
-              title: "문서 정리",
-              channel: "web",
-              turn_time_ms: 125_000,
-              cost_usd: "1.1",
-            }),
-          ],
-          next_cursor: null,
+      "GET /v1/sessions": sessionList([
+        summary(SESSION_ID, {
+          title: "배포 점검",
+          agent: {
+            id: OTHER_ID,
+            name: "Release helper",
+            release_version_no: 2,
+            release_label: "2026-10-30_14:30:28",
+            release_is_active: true,
+            release_unapplied_reason: null,
+            archived: false,
+          },
+          created_by: { user_id: OTHER_ID, display_name: "김하나" },
+          channel: "slack",
+          cost_usd: "0.25",
         }),
+        summary(OTHER_ID, {
+          status: "stopped",
+          title: "문서 정리",
+          channel: "web",
+          turn_time_ms: 125_000,
+          cost_usd: "1.1",
+        }),
+      ]),
     });
     const link = await screen.findByRole("link", {
       name: "세션 열기: 배포 점검",
@@ -1214,15 +1202,11 @@ describe("sessions list", () => {
     const FRESH_ID = crypto.randomUUID();
     renderAt("/sessions", {
       "GET /v1/auth/me": () => json(200, memberMe()),
-      "GET /v1/sessions": () =>
-        json(200, {
-          items: [
-            summary(SESSION_ID, { status: "running", turn_time_ms: 780_000 }),
-            summary(IDLE_ID, { status: "idle", turn_time_ms: 300_000 }),
-            summary(FRESH_ID, { status: "idle", turn_time_ms: 0 }),
-          ],
-          next_cursor: null,
-        }),
+      "GET /v1/sessions": sessionList([
+        summary(SESSION_ID, { status: "running", turn_time_ms: 780_000 }),
+        summary(IDLE_ID, { status: "idle", turn_time_ms: 300_000 }),
+        summary(FRESH_ID, { status: "idle", turn_time_ms: 0 }),
+      ]),
     });
     const timeOf = async (id: string) => {
       const link = await screen.findByRole("link", { name: opener(id) });
@@ -1247,33 +1231,29 @@ describe("sessions list", () => {
     const THIRD_ID = crypto.randomUUID();
     renderAt("/sessions", {
       "GET /v1/auth/me": () => json(200, memberMe()),
-      "GET /v1/sessions": () =>
-        json(200, {
-          items: [
-            summary(SESSION_ID, {
-              title: "미리 본 세션",
-              preview: true,
-              status: "idle",
-              admission_state: "recovery_required",
-              agent: {
-                id: OTHER_ID,
-                name: "Release helper",
-                release_version_no: 2,
-                release_label: "2026-10-30_14:30:28",
-                release_is_active: true,
-                release_unapplied_reason: null,
-                archived: true,
-              },
-            }),
-            summary(OTHER_ID, {
-              title: null,
-              title_deleted_at: AT,
-              agent_hidden: true,
-            }),
-            summary(THIRD_ID, { title: "요청자 없음" }),
-          ],
-          next_cursor: null,
+      "GET /v1/sessions": sessionList([
+        summary(SESSION_ID, {
+          title: "미리 본 세션",
+          preview: true,
+          status: "idle",
+          admission_state: "recovery_required",
+          agent: {
+            id: OTHER_ID,
+            name: "Release helper",
+            release_version_no: 2,
+            release_label: "2026-10-30_14:30:28",
+            release_is_active: true,
+            release_unapplied_reason: null,
+            archived: true,
+          },
         }),
+        summary(OTHER_ID, {
+          title: null,
+          title_deleted_at: AT,
+          agent_hidden: true,
+        }),
+        summary(THIRD_ID, { title: "요청자 없음" }),
+      ]),
     });
     const row = (
       await screen.findByRole("link", { name: opener("미리 본 세션") })
@@ -1304,8 +1284,7 @@ describe("sessions list", () => {
   test("a page none of whose rows says its cost sums to —", async () => {
     renderAt("/sessions", {
       "GET /v1/auth/me": () => json(200, memberMe()),
-      "GET /v1/sessions": () =>
-        json(200, { items: [summary(SESSION_ID)], next_cursor: null }),
+      "GET /v1/sessions": sessionList([summary(SESSION_ID)]),
     });
     const link = await screen.findByRole("link", { name: opener(SESSION_ID) });
     const cells = within(link.closest("tr") as HTMLElement).getAllByRole(
@@ -1332,18 +1311,14 @@ describe("sessions list", () => {
   test("a waiting row's dot is the wait's, and a cut-off idle row's is the failure's", async () => {
     renderAt("/sessions", {
       "GET /v1/auth/me": () => json(200, memberMe()),
-      "GET /v1/sessions": () =>
-        json(200, {
-          items: [
-            summary(SESSION_ID, { status: "needs_input", title: "기다림" }),
-            summary(OTHER_ID, {
-              status: "idle",
-              last_turn_cut_off: true,
-              title: "끊김",
-            }),
-          ],
-          next_cursor: null,
+      "GET /v1/sessions": sessionList([
+        summary(SESSION_ID, { status: "needs_input", title: "기다림" }),
+        summary(OTHER_ID, {
+          status: "idle",
+          last_turn_cut_off: true,
+          title: "끊김",
         }),
+      ]),
     });
     const dot = async (title: string) =>
       (await screen.findByRole("link", { name: opener(title) }))
@@ -1425,8 +1400,7 @@ describe("sessions list", () => {
     const user = await setupUser();
     const { api } = renderAt("/sessions", {
       "GET /v1/auth/me": () => json(200, memberMe()),
-      "GET /v1/sessions": () =>
-        json(200, { items: [summary(SESSION_ID)], next_cursor: null }),
+      "GET /v1/sessions": sessionList([summary(SESSION_ID)]),
     });
     const search = await screen.findByRole("searchbox", {
       name: "제목이나 ID로 찾기",
@@ -1623,8 +1597,7 @@ describe("sessions list", () => {
   test("the status tabs carry the counts the API reads for the same relation and search", async () => {
     renderAt("/sessions?relation=started", {
       "GET /v1/auth/me": () => json(200, memberMe()),
-      "GET /v1/sessions": () =>
-        json(200, { items: [summary(SESSION_ID)], next_cursor: null }),
+      "GET /v1/sessions": sessionList([summary(SESSION_ID)]),
       "GET /v1/sessions/counts": (request) =>
         new URL(request.url).searchParams.get("relation") === "started"
           ? json(200, {
@@ -1676,8 +1649,7 @@ describe("sessions list", () => {
   test("counts that failed leave the tabs without numbers", async () => {
     renderAt("/sessions", {
       "GET /v1/auth/me": () => json(200, memberMe()),
-      "GET /v1/sessions": () =>
-        json(200, { items: [summary(SESSION_ID)], next_cursor: null }),
+      "GET /v1/sessions": sessionList([summary(SESSION_ID)]),
       "GET /v1/sessions/counts": () =>
         apiError(503, "BACKEND_UNAVAILABLE", "down"),
     });
@@ -1703,11 +1675,9 @@ describe("sessions list", () => {
     const later = new Date(Date.now() - 3 * 60_000).toISOString();
     renderAt("/sessions", {
       "GET /v1/auth/me": () => json(200, memberMe()),
-      "GET /v1/sessions": () =>
-        json(200, {
-          items: [summary(SESSION_ID, { status: "needs_input" })],
-          next_cursor: null,
-        }),
+      "GET /v1/sessions": sessionList([
+        summary(SESSION_ID, { status: "needs_input" }),
+      ]),
       [`GET /v1/sessions/${SESSION_ID}/pending-requests`]: () =>
         json(200, {
           // Newest first, so taking the first item would read 3분.
@@ -1763,11 +1733,9 @@ describe("sessions list", () => {
     const asked = new Date(Date.now() - 120 * 60_000 - 5_000).toISOString();
     renderAt("/sessions", {
       "GET /v1/auth/me": () => json(200, memberMe()),
-      "GET /v1/sessions": () =>
-        json(200, {
-          items: [summary(SESSION_ID, { status: "needs_input" })],
-          next_cursor: null,
-        }),
+      "GET /v1/sessions": sessionList([
+        summary(SESSION_ID, { status: "needs_input" }),
+      ]),
       [`GET /v1/sessions/${SESSION_ID}/pending-requests`]: () =>
         json(200, {
           items: [
@@ -1990,8 +1958,7 @@ describe("sessions list", () => {
   test("a server older than cut_off gets no cut-off tab, and its idle tab counts every idle session", async () => {
     renderAt("/sessions", {
       "GET /v1/auth/me": () => json(200, memberMe()),
-      "GET /v1/sessions": () =>
-        json(200, { items: [summary(SESSION_ID)], next_cursor: null }),
+      "GET /v1/sessions": sessionList([summary(SESSION_ID)]),
       "GET /v1/sessions/counts": () =>
         json(200, {
           counts: {
@@ -2025,15 +1992,11 @@ describe("sessions list", () => {
   test("a row whose idle session a lost lease cut off reads 중단됨, and only while idle", async () => {
     renderAt("/sessions", {
       "GET /v1/auth/me": () => json(200, memberMe()),
-      "GET /v1/sessions": () =>
-        json(200, {
-          items: [
-            summary(OTHER_ID, { status: "idle", last_turn_cut_off: true }),
-            // Running again on its next input: the flag no longer shows.
-            summary(SESSION_ID, { status: "running", last_turn_cut_off: true }),
-          ],
-          next_cursor: null,
-        }),
+      "GET /v1/sessions": sessionList([
+        summary(OTHER_ID, { status: "idle", last_turn_cut_off: true }),
+        // Running again on its next input: the flag no longer shows.
+        summary(SESSION_ID, { status: "running", last_turn_cut_off: true }),
+      ]),
     });
     const cutOff = await screen.findByRole("link", { name: opener(OTHER_ID) });
     const row = (link: HTMLElement) =>
@@ -2047,8 +2010,7 @@ describe("sessions list", () => {
   test("an unknown status in the address opens every session", async () => {
     renderAt("/sessions?status=bogus", {
       "GET /v1/auth/me": () => json(200, memberMe()),
-      "GET /v1/sessions": () =>
-        json(200, { items: [summary(SESSION_ID)], next_cursor: null }),
+      "GET /v1/sessions": sessionList([summary(SESSION_ID)]),
     });
     const tab = await screen.findByRole("tab", { name: "전체" });
     expect(tab.getAttribute("aria-selected")).toBe("true");
@@ -2073,8 +2035,7 @@ describe("sessions list", () => {
     const user = await setupUser();
     const { api } = renderAt("/sessions", {
       "GET /v1/auth/me": () => json(200, memberMe()),
-      "GET /v1/sessions": () =>
-        json(200, { items: [summary(SESSION_ID)], next_cursor: null }),
+      "GET /v1/sessions": sessionList([summary(SESSION_ID)]),
     });
     await screen.findByRole("link", { name: opener(SESSION_ID) });
     const counts = () =>
@@ -2098,8 +2059,7 @@ describe("sessions list", () => {
     const user = await setupUser();
     const { api, history } = renderAt("/sessions?status=failed", {
       "GET /v1/auth/me": () => json(200, memberMe()),
-      "GET /v1/sessions": () =>
-        json(200, { items: [summary(SESSION_ID)], next_cursor: null }),
+      "GET /v1/sessions": sessionList([summary(SESSION_ID)]),
       "GET /v1/sessions/counts": (request) =>
         json(200, {
           counts: {
@@ -2148,8 +2108,7 @@ describe("sessions list", () => {
   test("no summary line sits over the list: the status tabs carry the counts", async () => {
     renderAt("/sessions", {
       "GET /v1/auth/me": () => json(200, memberMe()),
-      "GET /v1/sessions": () =>
-        json(200, { items: [summary(SESSION_ID)], next_cursor: null }),
+      "GET /v1/sessions": sessionList([summary(SESSION_ID)]),
       "GET /v1/sessions/counts": () =>
         json(200, { ...sessionCounts(2), total: 9 }),
     });
