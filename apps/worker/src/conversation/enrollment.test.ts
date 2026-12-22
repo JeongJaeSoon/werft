@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -19,6 +20,34 @@ const newRuntimeId = (): ConversationRuntimeId =>
   conversationRuntimeIdSchema.parse(crypto.randomUUID());
 // A value made as the test runs: never one written in the file.
 const secret = () => crypto.randomUUID() + crypto.randomUUID();
+
+/** A fetch handler over a Unix socket, with node:http (no new Bun.serve fake). */
+async function serveUnix(options: {
+  unix: string;
+  fetch(request: Request): Promise<Response>;
+}): Promise<{ stop(force?: boolean): Promise<void> }> {
+  const server = createServer(async (incoming, outgoing) => {
+    const chunks: Buffer[] = [];
+    for await (const chunk of incoming) chunks.push(chunk as Buffer);
+    const answer = await options.fetch(
+      new Request(`http://enroll${incoming.url ?? "/"}`, {
+        method: incoming.method ?? "POST",
+        headers: incoming.headers as Record<string, string>,
+        body: chunks.length > 0 ? Buffer.concat(chunks) : null,
+      }),
+    );
+    outgoing.writeHead(answer.status, Object.fromEntries(answer.headers));
+    outgoing.end(await answer.text());
+  });
+  await new Promise<void>((resolve) => server.listen(options.unix, resolve));
+  return {
+    stop: () =>
+      new Promise<void>((resolve) => {
+        server.close(() => resolve());
+        server.closeAllConnections();
+      }),
+  };
+}
 
 function errorBody(
   status: number,
@@ -162,7 +191,7 @@ describe("obtainRuntimeBearer: the socket door", () => {
       authorization: string | null;
       body: unknown;
     }> = [];
-    const server = Bun.serve({
+    const server = await serveUnix({
       unix: socketPath,
       async fetch(request) {
         received.push({
