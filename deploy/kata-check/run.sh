@@ -12,8 +12,9 @@
 #
 # CNI picks who enforces the policies: k3s's flannel with its embedded
 # NetworkPolicy controller, or Calico from its own manifest as released. On
-# Calico a third mutation (M3) lets the docker Pod send from any source, the
-# setting Calico's source check answers to, and N4 must then arrive.
+# Calico a third mutation (M3) opens the docker Pod's egress, shows a borrowed
+# source still stopped by Calico's source check, then lets the Pod send from
+# any source, and N4 must then arrive.
 #
 # WORKER_KINDS picks what is tried: docker-kata is the docker session Pod and
 # every scene; kata, runc and gvisor are plain workers (plain.yaml, the
@@ -739,7 +740,20 @@ scene_m2() { # mutation: without the worker policy's egress rule, N1 and N7 answ
   kubectl apply -f "$OUT_DIR/applied-on.yaml"
 }
 
-scene_m3() { # mutation (Calico): with source spoofing allowed for the docker Pod, a borrowed source arrives
+# Calico stops a borrowed source twice: Felix's reverse-path check, and the
+# worker policy, which it binds to the Pod's interface whatever the source.
+# With the egress rule gone (as in M2), the check stands alone, then is lifted.
+scene_m3() { # mutation (Calico): with egress open and source spoofing allowed for the docker Pod, a borrowed source arrives
+  rpf_drops() { sudo iptables-save -c | grep -- '--validmark --invert -j DROP' >>"$OUT_DIR/m3-rpf.txt"; }
+  kubectl -n "$DOCKER_NS" patch networkpolicy werft-worker --type=json \
+    -p '[{"op": "remove", "path": "/spec/egress"}, {"op": "replace", "path": "/spec/policyTypes", "value": ["Ingress"]}]'
+  sleep 15
+  arrive M3 slot "$DOCKER_IP" own arrived
+  echo "== before, egress open, spoofing not allowed" >>"$OUT_DIR/m3-rpf.txt"
+  rpf_drops
+  arrive M3 slot 192.0.2.10 "an outside" silent
+  echo "== after it" >>"$OUT_DIR/m3-rpf.txt"
+  rpf_drops
   kubectl patch felixconfiguration default --type merge -p '{"spec":{"workloadSourceSpoofing":"Any"}}'
   kubectl -n "$DOCKER_NS" annotate pod "$POD" --overwrite 'cni.projectcalico.org/allowedSourcePrefixes=["0.0.0.0/0"]'
   sleep 15
@@ -747,6 +761,7 @@ scene_m3() { # mutation (Calico): with source spoofing allowed for the docker Po
   arrive M3 slot 192.0.2.10 "an outside" arrived
   kubectl -n "$DOCKER_NS" annotate pod "$POD" 'cni.projectcalico.org/allowedSourcePrefixes-'
   kubectl patch felixconfiguration default --type merge -p '{"spec":{"workloadSourceSpoofing":"Disabled"}}'
+  kubectl apply -f "$OUT_DIR/applied-on.yaml"
 }
 
 # --- report ----------------------------------------------------------------
