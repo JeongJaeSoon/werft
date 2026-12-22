@@ -3,6 +3,7 @@ import type { PGlite } from "@electric-sql/pglite";
 import {
   GITHUB_CEILING_DEFAULT,
   TURN_RAN_LONG_REASON,
+  type WorkerCapabilities,
 } from "@werft-ai/contracts";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { and, eq } from "drizzle-orm";
@@ -28,7 +29,10 @@ import {
 // What a claim, a turn's delivery and its end do with a repository's
 // configuration file.
 
-const CAPABLE = { session_environment: true, werft_mcp: true } as const;
+const CAPABLE: WorkerCapabilities = {
+  session_environment: true,
+  werft_mcp: true,
+};
 const publicValue = crypto.randomUUID();
 
 let client: PGlite;
@@ -129,13 +133,13 @@ async function lookAroundCause(sessionId: string) {
     );
 }
 
-async function firstTurn(sessionId: string) {
+async function firstTurn(sessionId: string, capabilities = CAPABLE) {
   const gateway = testWorkerGateway(db, sampleAppCatalog([TEST_MODEL]));
   const { claimed, worker } = await claimLaunch(
     db,
     gateway,
     sessionId,
-    CAPABLE,
+    capabilities,
   );
   const { input } = await gateway.nextInput(worker.principal, worker.scope);
   if (!input) throw new Error("no input");
@@ -174,6 +178,14 @@ test("a person's first turn carries the commands and the claim the values, and s
   // The same worker's next turn is handed nothing again.
   const next = await gateway.nextInput(worker.principal, worker.scope);
   expect(next.input?.message).toBe("second input");
+});
+
+test("a worker that lacks either capability is not expected to report", async () => {
+  const { sessionId } = await sessionWithConfig();
+  const { input } = await firstTurn(sessionId, { werft_mcp: true });
+  expect(input.message).toContain("prepare-the-app");
+  expect(input.message).not.toContain("report_repository_commands");
+  expect(await deliveries()).toMatchObject([{ canReport: false }]);
 });
 
 test("a turn that stops at a boundary and carries on is not judged", async () => {
