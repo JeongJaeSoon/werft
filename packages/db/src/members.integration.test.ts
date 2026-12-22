@@ -19,6 +19,7 @@ import { createDatabaseIdentityReader } from "./access-control/identity-reader.t
 import {
   createPostgresMemberStore,
   createPostgresSchedulerStore,
+  createPostgresSessionControl,
   createSessionUnitOfWorkWithoutSurface as createPostgresSessionUnitOfWork,
 } from "./index.ts";
 import * as schema from "./schema.ts";
@@ -40,7 +41,12 @@ import {
 import { fixtureAgent } from "./testing/fixture-agent.ts";
 import { fixtureTeam, joinFixtureTeam } from "./testing/fixture-team.ts";
 import { TEST_WORKER_OPTIONS, testWorkerGateway } from "./testing/gateway.ts";
-import { planLaunchFor, TEST_QUEUE, waitingIds } from "./testing/launches.ts";
+import {
+  confirmExecutionGone,
+  planLaunchFor,
+  TEST_QUEUE,
+  waitingIds,
+} from "./testing/launches.ts";
 import { memberManageAllow } from "./testing/member-manage-allow.ts";
 import { listenForWakes } from "./testing/session-wakes.ts";
 import {
@@ -1058,14 +1064,14 @@ integration("members, identity and takeover on PostgreSQL", () => {
       ).toBeNull();
     });
 
-    test("a disabled member's running turn is interrupted, another requester's is not", async () => {
+    test("offboarding fences the old worker and preserves another requester's queued turn", async () => {
       const ws = await workspace();
       const owner = await member(ws, "admin");
       const leaver = await member(ws, "member");
       const created = await createSession(asUser(ws, leaver));
       const sessionId = created.session_id;
-      const { worker } = await claimLaunch(db, gateway, sessionId);
-      const { principal, scope } = worker;
+      const { claimed, worker } = await claimLaunch(db, gateway, sessionId);
+      const { executionId, principal, scope } = worker;
       const first = await gateway.nextInput(principal, scope);
       expect(first.input?.turn_id).toBe("1");
       expect((await append(asUser(ws, owner), sessionId)).outcome).toBe(
@@ -1080,25 +1086,43 @@ integration("members, identity and takeover on PostgreSQL", () => {
           .innerJoin(turns, eq(turns.id, controlIntents.targetTurnId))
           .where(eq(controlIntents.sessionId, sessionId)),
       ).toEqual([{ kind: "interrupt", sequence: 1 }]);
-      expect((await gateway.nextInput(principal, scope)).input?.turn_id).toBe(
-        "1",
-      );
-      await gateway.finalize(principal, {
-        ...scope,
-        turn_id: "1",
-        finalize_key: "fin",
-        final_source_sequence: 0,
-        terminal: {
-          status: "completed",
-          reason: null,
-          result: null,
-          usage: null,
-        },
-        checkpoint: null,
+      await expect(
+        gateway.authenticate(claimed.session_credential),
+      ).rejects.toMatchObject({
+        code: "UNAUTHORIZED",
       });
-      expect((await gateway.nextInput(principal, scope)).input?.turn_id).toBe(
-        "2",
+      await expect(gateway.nextInput(principal, scope)).rejects.toMatchObject({
+        code: "STALE_EPOCH",
+      });
+      expect(await confirmExecutionGone(db, executionId)).toMatchObject({
+        sessionReleased: true,
+      });
+      const recovering = await sessionRow(sessionId);
+      expect(recovering).toMatchObject({
+        admissionState: "recovery_required",
+        executionId: null,
+      });
+      expect(
+        await createPostgresSessionControl(db).decideRecoveryAtomic({
+          principal: asUser(ws, owner),
+          sessionId,
+          idempotencyKey: randomUUID(),
+          payloadHash: randomUUID(),
+          decision: {
+            decision: "start_fresh",
+            expected_revision: recovering.revision,
+            reason: "Continue with the remaining request",
+          },
+          now: new Date(),
+        }),
+      ).toMatchObject({ outcome: "accepted" });
+
+      const replacement = (await claimLaunch(db, gateway, sessionId)).worker;
+      const next = await gateway.nextInput(
+        replacement.principal,
+        replacement.scope,
       );
+      expect(next.input?.turn_id).toBe("2");
     });
 
     test("a shared session goes on for its other writers", async () => {
