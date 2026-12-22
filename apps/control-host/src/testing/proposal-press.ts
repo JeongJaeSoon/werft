@@ -45,7 +45,10 @@ import {
   taskProposals,
   users,
 } from "@werft-ai/db";
-import { joinFixtureTeam } from "@werft-ai/db/testing/fixture-team";
+import {
+  holdFixtureTeam,
+  joinFixtureTeam,
+} from "@werft-ai/db/testing/fixture-team";
 import { makeFixtureRelease, TEST_MODEL } from "@werft-ai/db/testing/spec-pins";
 import { MemoryLogSink, StructuredLogger } from "@werft-ai/observability";
 import type {
@@ -121,6 +124,8 @@ export async function proposalPressStage(
     .where(eq(agentReleases.id, releaseId));
   if (agent === undefined) throw new Error("no agent");
   const agentId = agent.id;
+  // A member may use the agent and does not administer it.
+  await holdFixtureTeam(db, workspaceId);
   await db.execute(
     sql`UPDATE agents SET conversation_rollout = 'on' WHERE id = ${agentId}::uuid`,
   );
