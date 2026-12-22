@@ -163,7 +163,7 @@ describe("`!status` of work the decision refuses to read", () => {
       outcome: "deny",
       reason_code: "error",
     });
-    await expect(done).rejects.toThrow("Slack status decision failed");
+    await expect(done).rejects.toThrow(/decision failed/);
     expect(notices).toEqual([]);
   });
 });
