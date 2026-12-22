@@ -35,17 +35,15 @@ function agentRoutes(
       json(200, { items: [] }),
     [`GET /v1/agents/${AGENT_ID}/egress-denials`]: () =>
       json(200, {
-        items: [
-          {
-            agent_id: AGENT_ID,
-            host: "93.184.216.34",
-            port: 443,
-            first_denied_at: "2026-12-08T09:00:00.000Z",
-            last_denied_at: "2026-12-08T09:00:00.000Z",
-            denied_turns: 1,
-            reasons: ["not_listed"],
-          },
-        ],
+        items: ["93.184.216.34", "name.example.com"].map((host) => ({
+          agent_id: AGENT_ID,
+          host,
+          port: 443,
+          first_denied_at: "2026-12-08T09:00:00.000Z",
+          last_denied_at: "2026-12-08T09:00:00.000Z",
+          denied_turns: 1,
+          reasons: ["not_listed"],
+        })),
         next_cursor: null,
       }),
     [`GET ${AGENT_API}`]: () => json(200, held),
@@ -143,10 +141,52 @@ describe("[보안] public web reading in the console", () => {
       agentRoutes({ public_web_read: true, workspace_public_web_read: false }),
     );
     const lines = await screen.findByRole("list", { name: "막힌 주소" });
-    expect(lines.textContent).toContain(
-      "IP로 적은 주소는 열리지 않습니다. 필요하면 허용 주소에 추가하세요.",
-    );
+    // Once, for the address written as an IP, not for the name beside it.
+    expect(
+      lines.textContent?.split(
+        "IP로 적은 주소는 열리지 않습니다. 필요하면 허용 주소에 추가하세요.",
+      ),
+    ).toHaveLength(2);
   });
+
+  test.each(["agent", "workspace"])(
+    "the %s's switch being saved says it takes no press",
+    async (which) => {
+      const never = () => new Promise<Response>(() => {});
+      const signedIn = me();
+      if (signedIn.workspace)
+        signedIn.workspace.settings.public_web_read = true;
+      renderAt(
+        which === "agent" ? AGENT_TAB : WORKSPACE_PAGE,
+        which === "agent"
+          ? {
+              ...agentRoutes({
+                public_web_read: true,
+                workspace_public_web_read: false,
+              }),
+              [`PUT ${AGENT_API}`]: never,
+            }
+          : {
+              "GET /v1/auth/me": () => json(200, signedIn),
+              "GET /v1/workspace/egress-destinations": () =>
+                json(200, { items: [] }),
+              "GET /v1/workspace/egress-ca": () =>
+                json(200, { items: [], waiting: false }),
+              "GET /v1/agents": () =>
+                json(200, { items: [], next_cursor: null }),
+              [`POST ${WORKSPACE_API}`]: never,
+            },
+      );
+      const toggle = await screen.findByRole("switch", {
+        name: /공개 웹 읽기/,
+      });
+      expect(toggle.getAttribute("aria-disabled")).toBeNull();
+      await (await setupUser()).click(toggle);
+      await waitFor(() =>
+        expect(toggle.getAttribute("aria-disabled")).toBe("true"),
+      );
+    },
+  );
 
   test("the workspace switch is confirmed and sent for the workspace", async () => {
     const { api } = renderAt(WORKSPACE_PAGE, {
