@@ -696,6 +696,65 @@ describe("an admin of the agent stops it", () => {
     expect(await read()).toBeNull();
   });
 
+  test.each([
+    ["waiting on an answer", "awaiting_input"],
+    ["by a person", null],
+  ] as const)(
+    "a session paused before the stop (%s) names it while it holds and after the agent is on again",
+    async (_, pauseReason) => {
+      const s = await stage();
+      const read = stopOfSession(s);
+      await db
+        .update(sessions)
+        .set({ admissionState: "paused", pauseReason })
+        .where(eq(sessions.id, s.worker.sessionId));
+      expect((await stop(s, s.agentAdmin)).outcome).toBe("stopped");
+      expect(await sessionOf(s.worker.sessionId)).toMatchObject({
+        admissionState: "paused",
+        pauseReason: "emergency_stopped",
+      });
+      // The platform's pause, settled: nothing drains in a paused session.
+      expect(
+        await db
+          .select({ status: receipts.status, actor: receipts.actor })
+          .from(receipts)
+          .where(
+            and(
+              eq(receipts.operation, "pause"),
+              sql`${receipts.targetRef}->>'session_id' = ${s.worker.sessionId}`,
+            ),
+          ),
+      ).toEqual([{ status: "succeeded", actor: null }]);
+      const { stoppedAt } = await agentRow(s.agentId);
+      if (!stoppedAt) throw new Error("not stopped");
+      const held = {
+        stopped_at: stoppedAt.toISOString(),
+        stopped_by: { user_id: s.agentAdmin.userId, name: "the member" },
+        reason: "a leak suspected",
+      };
+      expect(await read()).toEqual(held);
+      expect((await reenable(s, s.agentAdmin)).outcome).toBe("reenabled");
+      expect(await read()).toEqual(held);
+    },
+  );
+
+  test("a session waiting on an answer that the workspace's stop marked first names no later stop of its agent", async () => {
+    const s = await stage();
+    const read = stopOfSession(s);
+    await db
+      .update(sessions)
+      .set({ admissionState: "paused", pauseReason: "awaiting_input" })
+      .where(eq(sessions.id, s.worker.sessionId));
+    expect((await stopWorkspace(s)).outcome).toBe("stopped");
+    expect(await sessionOf(s.worker.sessionId)).toMatchObject({
+      pauseReason: "emergency_stopped",
+    });
+    expect((await stop(s, s.agentAdmin)).outcome).toBe("stopped");
+    expect(await read()).toBeNull();
+    expect((await reenable(s, s.agentAdmin)).outcome).toBe("reenabled");
+    expect(await read()).toBeNull();
+  });
+
   test("a session still pausing when its agent is on again keeps the stop once its turn ends", async () => {
     const s = await stage();
     const id = s.worker.sessionId;
