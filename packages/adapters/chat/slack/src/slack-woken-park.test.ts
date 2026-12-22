@@ -107,6 +107,7 @@ async function mention(appended: {
       find: async () => link,
       closedSessions: async () => [],
       slackTurn: async () => null,
+      setMuted: async () => false,
     },
     inbox: {
       followers: async () => [],

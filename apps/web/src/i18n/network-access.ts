@@ -46,8 +46,34 @@ export const networkAccessKo = {
   "networkAccess.pending.editBody": "고친 값은 [저장]을 누를 때 보내집니다.",
   "networkAccess.pending.editSubmit": "고치기",
   "networkAccess.otherPaths":
-    "이 표는 WebFetch와 세션 안 프로그램(curl 등)이 여는 주소입니다.",
+    "이 표는 WebFetch와 세션 안 프로그램(curl 등)이 여는 주소입니다. 웹 검색은 이 표와 따로 정합니다. 검색은 모델 제공사가 대신 하고 결과만 돌려주므로, 켜고 끄기와 검색할 도메인은 웹 검색 설정에서 바꿉니다.",
   "networkAccess.private": "사설 주소",
+  "publicWebRead.title": "공개 웹 읽기",
+  "publicWebRead.note":
+    "허용 주소 표와 따로입니다. 목록에 넣은 주소는 이 스위치와 상관없이 열립니다. 웹 검색은 따로 켜고 끕니다.",
+  "publicWebRead.ipNote":
+    "IP로 적은 주소는 열리지 않습니다. 필요하면 허용 주소에 추가하세요.",
+  "publicWebRead.workspace.label": "워크스페이스 전체의 공개 웹 읽기",
+  "publicWebRead.workspace.savedOn":
+    "워크스페이스의 모든 세션에서 공개 웹 읽기를 켰습니다.",
+  "publicWebRead.workspace.savedOff":
+    "워크스페이스의 공개 웹 읽기를 껐습니다. 에이전트에 따로 켠 것은 그대로입니다.",
+  "publicWebRead.agent.label": "이 에이전트의 공개 웹 읽기",
+  "publicWebRead.agent.workspaceOn":
+    "워크스페이스에서 켜져 있어 이 에이전트도 켜져 있습니다.",
+  "publicWebRead.agent.adminOnly": "워크스페이스 관리자만 바꿀 수 있습니다.",
+  "publicWebRead.agent.savedOn": "이 에이전트의 공개 웹 읽기를 켰습니다.",
+  "publicWebRead.agent.savedOff": "이 에이전트의 공개 웹 읽기를 껐습니다.",
+  "publicWebRead.confirm.title": "공개 웹 읽기를 켤까요?",
+  "publicWebRead.confirm.exfiltration":
+    "읽기 요청의 URL과 query에 내용을 실어 내보낼 수 있고, 그 길이 모든 공개 주소로 열립니다.",
+  "publicWebRead.confirm.certificate":
+    "Werft CA를 믿지 않는 도구의 HTTPS 요청은 실패합니다.",
+  "publicWebRead.confirm.shell":
+    "WebFetch뿐 아니라 세션 안의 curl 같은 프로그램에도 같이 열립니다.",
+  "publicWebRead.confirm.packageAge":
+    "패키지도 공개 웹에서 바로 받을 수 있어, 새로 나온 패키지를 거르는 나이 검사를 거치지 않을 수 있습니다.",
+  "publicWebRead.confirm.submit": "켜기",
   "networkAccess.createdBy": "더한 사람 {name} · {at}",
   "networkAccess.createdByUnknown": "알 수 없음",
   "networkAccess.added":
@@ -160,6 +186,8 @@ export const networkAccessKo = {
     "websocket 같은 연결 바꾸기(풀어 보는 주소에서는 받지 않음)",
   "networkAccess.denied.reason.tls_handshake_failed":
     "도구가 Werft 인증서를 믿지 않았을 수 있음",
+  "networkAccess.denied.reason.web_search_off":
+    "웹 검색이 꺼진 에이전트의 모델 요청에 웹 검색 도구가 들어 있었음",
   "networkAccess.denied.methods": "막힌 메서드: {methods}",
   "networkAccess.denied.gitFetch":
     "git 받기가 막혔습니다. 전체 메서드로 바꾸거나 문서의 받기만 예를 쓰세요.",
@@ -299,8 +327,35 @@ export const networkAccessEn: Record<keyof typeof networkAccessKo, string> = {
     "Your changes are sent when you select Save.",
   "networkAccess.pending.editSubmit": "Update",
   "networkAccess.otherPaths":
-    "This table is the addresses WebFetch and programs in a session (curl and the like) open.",
+    "This table is the addresses WebFetch and programs in a session (curl and the like) open. Web search is set apart from it: the model provider searches and returns only the results, so turn it on or off and pick its domains in the web search settings.",
   "networkAccess.private": "Private address",
+  "publicWebRead.title": "Public web reading",
+  "publicWebRead.note":
+    "This is separate from the allowed address table. Listed addresses open whatever this switch says. Web search is turned on and off on its own.",
+  "publicWebRead.ipNote":
+    "An address written as an IP does not open. Add it to the allowed addresses if you need it.",
+  "publicWebRead.workspace.label": "Public web reading for the whole workspace",
+  "publicWebRead.workspace.savedOn":
+    "Public web reading is on for every session in the workspace.",
+  "publicWebRead.workspace.savedOff":
+    "Public web reading is off for the workspace. Agents that have it on keep it.",
+  "publicWebRead.agent.label": "Public web reading for this agent",
+  "publicWebRead.agent.workspaceOn":
+    "The workspace has it on, so this agent has it too.",
+  "publicWebRead.agent.adminOnly": "Only workspace admins can change this.",
+  "publicWebRead.agent.savedOn": "This agent now has public web reading.",
+  "publicWebRead.agent.savedOff":
+    "This agent no longer has public web reading of its own.",
+  "publicWebRead.confirm.title": "Turn on public web reading?",
+  "publicWebRead.confirm.exfiltration":
+    "Content can leave in the URL and query of a read request, and that path opens to every public address.",
+  "publicWebRead.confirm.certificate":
+    "HTTPS requests from tools that do not trust the Werft CA will fail.",
+  "publicWebRead.confirm.shell":
+    "It opens for programs such as curl inside a session, not only for WebFetch.",
+  "publicWebRead.confirm.packageAge":
+    "Packages can also be fetched straight from the public web, so they may skip the age check that holds back newly published packages.",
+  "publicWebRead.confirm.submit": "Turn on",
   "networkAccess.createdBy": "Added by {name} · {at}",
   "networkAccess.createdByUnknown": "Unknown",
   "networkAccess.added":
@@ -413,6 +468,8 @@ export const networkAccessEn: Record<keyof typeof networkAccessKo, string> = {
     "a connection upgrade such as websocket (not taken where Werft reads requests)",
   "networkAccess.denied.reason.tls_handshake_failed":
     "the tool may not trust Werft's certificate",
+  "networkAccess.denied.reason.web_search_off":
+    "a model call carried the web search tool while web search is off for the agent",
   "networkAccess.denied.methods": "Refused methods: {methods}",
   "networkAccess.denied.gitFetch":
     "A git fetch was refused. Switch to all methods, or use the fetch-only example in the docs.",
@@ -555,8 +612,37 @@ export const networkAccessJa: Record<keyof typeof networkAccessKo, string> = {
     "直した値は［保存］を押したときに送られます。",
   "networkAccess.pending.editSubmit": "直す",
   "networkAccess.otherPaths":
-    "この表は、WebFetch とセッション内のプログラム（curl など）が開くアドレスです。",
+    "この表は、WebFetch とセッション内のプログラム（curl など）が開くアドレスです。Web 検索はこの表とは別に決めます。検索はモデル提供元が代わりに行い結果だけを返すため、オン・オフと検索するドメインは Web 検索の設定で変えます。",
   "networkAccess.private": "プライベートアドレス",
+  "publicWebRead.title": "公開 Web の読み取り",
+  "publicWebRead.note":
+    "許可アドレスの表とは別の設定です。表にあるアドレスはこのスイッチに関係なく開きます。Web 検索は別にオン・オフします。",
+  "publicWebRead.ipNote":
+    "IP で指定したアドレスは開きません。必要な場合は許可アドレスに追加してください。",
+  "publicWebRead.workspace.label": "ワークスペース全体の公開 Web の読み取り",
+  "publicWebRead.workspace.savedOn":
+    "ワークスペースのすべてのセッションで公開 Web の読み取りをオンにしました。",
+  "publicWebRead.workspace.savedOff":
+    "ワークスペースの公開 Web の読み取りをオフにしました。エージェントごとのオンはそのままです。",
+  "publicWebRead.agent.label": "このエージェントの公開 Web の読み取り",
+  "publicWebRead.agent.workspaceOn":
+    "ワークスペースでオンのため、このエージェントもオンです。",
+  "publicWebRead.agent.adminOnly":
+    "変更できるのはワークスペースの管理者だけです。",
+  "publicWebRead.agent.savedOn":
+    "このエージェントの公開 Web の読み取りをオンにしました。",
+  "publicWebRead.agent.savedOff":
+    "このエージェントの公開 Web の読み取りをオフにしました。",
+  "publicWebRead.confirm.title": "公開 Web の読み取りをオンにしますか？",
+  "publicWebRead.confirm.exfiltration":
+    "読み取りリクエストの URL とクエリに内容を載せて外へ送ることができ、その経路がすべての公開アドレスに開きます。",
+  "publicWebRead.confirm.certificate":
+    "Werft CA を信頼しないツールの HTTPS リクエストは失敗します。",
+  "publicWebRead.confirm.shell":
+    "WebFetch だけでなく、セッション内の curl などのプログラムにも開きます。",
+  "publicWebRead.confirm.packageAge":
+    "パッケージも公開 Web から直接取得できるため、公開されたばかりのパッケージを除く公開経過時間の確認を通らないことがあります。",
+  "publicWebRead.confirm.submit": "オンにする",
   "networkAccess.createdBy": "追加した人 {name} · {at}",
   "networkAccess.createdByUnknown": "不明",
   "networkAccess.added":
@@ -669,6 +755,8 @@ export const networkAccessJa: Record<keyof typeof networkAccessKo, string> = {
     "websocket などの接続切り替え（検査するアドレスでは受け付けない）",
   "networkAccess.denied.reason.tls_handshake_failed":
     "ツールが Werft の証明書を信頼しなかった可能性",
+  "networkAccess.denied.reason.web_search_off":
+    "Web 検索がオフのエージェントのモデル呼び出しに Web 検索ツールが含まれていた",
   "networkAccess.denied.methods": "拒否されたメソッド: {methods}",
   "networkAccess.denied.gitFetch":
     "git の取得が拒否されました。すべてのメソッドに切り替えるか、ドキュメントの取得専用の例を使ってください。",

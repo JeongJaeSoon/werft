@@ -439,8 +439,12 @@ describe("ci.yml main push group", () => {
     };
     expect(group(moved("chore(release): v0.7.0 (#4)"))).toBe(`CI-push-${sha}`);
     expect(cancels(moved("chore(release): v0.7.0 (#4)"))).toBe("false");
-    expect(group(moved("fix: a"))).toBe("CI-push-main");
-    expect(cancels(moved("fix: a"))).toBe("true");
+    // Every other push shares main's group and cancels nothing either: the run
+    // going there ends with a result, and only a waiting one is replaced.
+    for (const github of [push("fix: a (#5)"), moved("fix: a")]) {
+      expect(group(github)).toBe("CI-push-main");
+      expect(cancels(github)).toBe("false");
+    }
     const release = readFileSync(
       join(dir, "..", "scripts", "release-auto.sh"),
       "utf8",
@@ -481,149 +485,6 @@ describe("ci.yml main push group", () => {
     string,
     Job & { needs?: string | string[]; steps?: Step[] }
   >;
-  const waits = (github: Record<string, unknown>, reused = "") => {
-    const delay = jobs["main-push-delay"];
-    expect(delay?.steps).toHaveLength(1);
-    expect(delay?.steps?.[0]?.if).toBe(undefined);
-    const needs = { changes: { outputs: { reused } } };
-    return Boolean(evaluate(delay?.if ?? "", { github, needs }));
-  };
-
-  test("only a main push a newer push can cancel waits before its heavy jobs", () => {
-    const single = push("fix: a (#5)");
-    expect(cancels(single)).toBe("true");
-    expect(waits(single)).toBe(true);
-    const moved = { ...single, event: { ...single.event, commits: [] } };
-    expect(waits(moved)).toBe(true);
-    for (const messages of [
-      ["chore(release): v0.6.1 (#2427)"],
-      ["docs(changelog): v0.6.2 릴리스 절 (#2459)"],
-      ["fix: a", "fix: b"],
-    ]) {
-      expect(cancels(push(...messages))).toBe("false");
-      expect(waits(push(...messages))).toBe(false);
-    }
-    const pr = {
-      event_name: "pull_request",
-      ref: "refs/pull/12/merge",
-      event: { pull_request: { number: 12 } },
-    };
-    expect(waits(pr)).toBe(false);
-    const manual = {
-      event_name: "workflow_dispatch",
-      ref: "refs/heads/main",
-      event: { inputs: { only: "all" } },
-    };
-    expect(waits(manual)).toBe(false);
-    const branch = { ...single, ref: "refs/heads/other" };
-    expect(waits(branch)).toBe(false);
-  });
-
-  test("a push that reuses its tree's PR run skips the delay", () => {
-    const single = push("fix: a (#5)");
-    const run = "https://github.com/o/r/actions/runs/1";
-    expect(waits(single, run)).toBe(false);
-    const checkPart = jobs["check-part"] as { if?: string } | undefined;
-    expect(checkPart?.if).toContain("needs.changes.outputs.reused != ''");
-    expect(jobs["check-part"]?.needs).toContain("main-push-delay");
-  });
-
-  test("a job behind the delay runs after its success or skip, never after a failure or cancellation", () => {
-    const behindDelay = Object.entries(jobs)
-      .filter(([, job]) => [job.needs ?? []].flat().includes("main-push-delay"))
-      .map(([name]) => name);
-    expect(behindDelay.sort()).toEqual(
-      [
-        "agent-sdk-compat",
-        "check-part",
-        "conformance",
-        "docs",
-        "e2e",
-        "helm-chart",
-        "integration-domain",
-        "k8s-smoke",
-        "quickstart",
-        "sdk-pack-smoke",
-        "ui-pack",
-        "workspace-quota",
-      ].sort(),
-    );
-    const outputs = {
-      tests: "true",
-      product: "true",
-      site: "true",
-      ui_pack: "true",
-      sdk_pack: "true",
-      quickstart: "true",
-      helm: "true",
-      k8s: "true",
-      conformance: "true",
-      reused: "",
-      dropped: "",
-    };
-    // check-part runs for a web-only plan and workspace-quota for one with
-    // docker, and agent-sdk-compat never on a pull request: each job gets
-    // the plan and event that start it.
-    const plans = ["pull_request", "push"].flatMap((event_name) =>
-      ['["surface"]', '["docker","surface"]'].map((domains) => ({
-        github: { event_name, ref: "refs/heads/main", event: {} },
-        changes: { result: "success", outputs: { ...outputs, domains } },
-      })),
-    );
-    const runs = (
-      name: string,
-      plan: (typeof plans)[number],
-      delay: string,
-      cancelled = false,
-    ) =>
-      Boolean(
-        evaluate(jobs[name]?.if ?? "", {
-          github: plan.github,
-          needs: {
-            changes: plan.changes,
-            static: { result: "success" },
-            "main-push-delay": { result: delay },
-          },
-          cancelled,
-        }),
-      );
-    for (const name of behindDelay) {
-      // With a status function in the condition, Actions adds no implicit
-      // success(), so the condition read here is the whole rule.
-      expect({ name, if: jobs[name]?.if }).toEqual({
-        name,
-        if: expect.stringContaining("!cancelled()"),
-      });
-      const plan = plans.find((p) => runs(name, p, "success"));
-      expect({ name, planned: plan !== undefined }).toEqual({
-        name,
-        planned: true,
-      });
-      if (!plan) continue;
-      expect({ name, skipped: runs(name, plan, "skipped") }).toEqual({
-        name,
-        skipped: true,
-      });
-      for (const delay of ["failure", "cancelled"]) {
-        expect({ name, delay, runs: runs(name, plan, delay) }).toEqual({
-          name,
-          delay,
-          runs: false,
-        });
-      }
-      expect({ name, cancelled: runs(name, plan, "success", true) }).toEqual({
-        name,
-        cancelled: false,
-      });
-      // A failed plan skips the delay; its empty outputs start nothing.
-      const failed = { ...plan, changes: { result: "failure", outputs: {} } };
-      expect({ name, failedPlan: runs(name, failed, "skipped") }).toEqual({
-        name,
-        failedPlan: false,
-      });
-    }
-  });
-
   test("e2e, the guides and workspace-quota run for a release push or by dispatch, never on a pull request or a plain main push", () => {
     const outputs = {
       product: "true",
@@ -642,7 +503,6 @@ describe("ci.yml main push group", () => {
           github: { event_name, ref: "refs/heads/main", event: {} },
           needs: {
             changes: { result: "success", outputs: { ...outputs, ...plan } },
-            "main-push-delay": { result: "success" },
           },
         }),
       );
@@ -723,106 +583,6 @@ describe("ci.yml main push group", () => {
       }
     ).on?.workflow_run?.workflows;
     expect(trigger).toEqual(["CI", "Images", "K8s NetworkPolicy"]);
-  });
-
-  test("a job further behind the delay states its own condition, so a skipped delay cannot skip it", () => {
-    // Without a status function Actions adds success(), which reads every
-    // ancestor: a pull request's skipped delay would skip the job.
-    const needsOf = (name: string) => [jobs[name]?.needs ?? []].flat();
-    const behind = (name: string, seen = new Set<string>()): boolean =>
-      needsOf(name).some(
-        (need) =>
-          need === "main-push-delay" ||
-          (!seen.has(need) && (seen.add(need), behind(need, seen))),
-      );
-    const indirect = Object.keys(jobs)
-      .filter((name) => behind(name))
-      .filter((name) => !needsOf(name).includes("main-push-delay"));
-    expect(indirect.sort()).toEqual(
-      [
-        "check",
-        "e2e-gate",
-        "integration",
-        "pages",
-        "quickstart-gate",
-        "select-observe",
-      ].sort(),
-    );
-    for (const name of indirect) {
-      expect({ name, if: jobs[name]?.if }).toEqual({
-        name,
-        if: expect.stringMatching(/\b(always|cancelled)\(\)/),
-      });
-    }
-    const pages = (docs: string, cancelled = false) =>
-      Boolean(
-        evaluate(jobs.pages?.if ?? "", {
-          needs: { docs: { result: docs } },
-          cancelled,
-        }),
-      );
-    expect(pages("success")).toBe(true);
-    for (const docs of ["skipped", "failure", "cancelled"]) {
-      expect({ docs, runs: pages(docs) }).toEqual({ docs, runs: false });
-    }
-    expect(pages("success", true)).toBe(false);
-  });
-
-  test("the delay stays out of the baseline ratchet and the check verdict", () => {
-    const ratchet = jobs["baseline-ratchet"] as
-      | { if?: string; needs?: unknown }
-      | undefined;
-    // The ratchet runs only on pull requests, where the delay never sleeps,
-    // and must not wait for it.
-    expect(ratchet?.if).toBe("github.event_name == 'pull_request'");
-    expect(ratchet?.needs).toBe(undefined);
-    const check = jobs.check;
-    expect(check?.needs).toContain("baseline-ratchet");
-    expect(check?.needs).not.toContain("main-push-delay");
-    const verdict = check?.steps?.find(
-      (step) => (step as { id?: string }).id === "verdict",
-    ) as { env?: Record<string, string>; run?: string } | undefined;
-    expect(verdict?.env?.BASELINE).toBe(
-      `\${{ needs.baseline-ratchet.result }}`,
-    );
-    expect(JSON.stringify(verdict)).not.toContain("main-push-delay");
-  });
-
-  test("every job that checks out code waits behind the delay, but the plan and static checks", () => {
-    const needsOf = (name: string): string[] => {
-      const needs = jobs[name]?.needs ?? [];
-      return typeof needs === "string" ? [needs] : needs;
-    };
-    const behind = (name: string, seen = new Set<string>()): Set<string> => {
-      for (const need of needsOf(name)) {
-        if (seen.has(need)) continue;
-        seen.add(need);
-        behind(need, seen);
-      }
-      return seen;
-    };
-    // The delay reads the plan's reuse verdict, so it starts after the plan.
-    expect(needsOf("main-push-delay")).toEqual(["changes"]);
-    const prompt = new Set([
-      "changes",
-      "static",
-      "baseline-ratchet",
-      "docs-checks",
-    ]);
-    const checksOut = Object.entries(jobs)
-      .filter(([, job]) =>
-        (job.steps ?? []).some((step) =>
-          step.uses?.startsWith("actions/checkout@"),
-        ),
-      )
-      .map(([name]) => name);
-    expect(checksOut).toEqual(expect.arrayContaining([...prompt, "e2e"]));
-    for (const name of checksOut) {
-      expect({ name, waits: behind(name).has("main-push-delay") }).toEqual({
-        name,
-        waits: !prompt.has(name),
-      });
-    }
   });
 });
 

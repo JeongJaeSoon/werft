@@ -1,5 +1,9 @@
-import { CUT_OFF_TURN_REASONS, type OriginRef } from "@werft-ai/contracts";
-import { and, desc, eq, max, ne, sql } from "drizzle-orm";
+import {
+  CUT_OFF_TURN_REASONS,
+  type OriginRef,
+  UNFINISHED_TURN_STATUSES,
+} from "@werft-ai/contracts";
+import { and, asc, desc, eq, inArray, max, ne, sql } from "drizzle-orm";
 import { encodeEventCursor } from "../cursors.ts";
 import type { Database } from "../queries.ts";
 import {
@@ -10,6 +14,7 @@ import {
   sessions,
   turns,
 } from "../schema.ts";
+import { cutTurnRuns } from "./cut-turn-retry.ts";
 import { CREATE_SESSION, SESSIONS_RESOURCE } from "./postgres-unit-of-work.ts";
 
 /**
@@ -125,4 +130,52 @@ export async function lastCutOffTurn(
     return null;
   }
   return { sequence: last.sequence, reason: last.reason };
+}
+
+/**
+ * What a status of `sessionId` reads of its turns besides its detail. `on`:
+ * the turn it is on, the newest one past queued and not ended, else the
+ * oldest queued; when it started, and which run of its input it is, the
+ * platform's own runs again of a cut-off turn counted (1 for any other).
+ * `lastEndedAt`: when its last ended turn ended.
+ */
+export async function turnsForStatus(
+  db: Database,
+  sessionId: string,
+): Promise<{
+  on: { startedAt: Date | null; run: number } | null;
+  lastEndedAt: Date | null;
+}> {
+  const id = sessionId.toLowerCase();
+  const open = await db
+    .select({
+      sessionId: turns.sessionId,
+      sequence: turns.sequence,
+      status: turns.status,
+      startedAt: turns.startedAt,
+      prependedTurn: turns.prependedTurn,
+      prependSkipReason: turns.prependSkipReason,
+    })
+    .from(turns)
+    .where(
+      and(
+        eq(turns.sessionId, id),
+        inArray(turns.status, [...UNFINISHED_TURN_STATUSES]),
+      ),
+    )
+    .orderBy(asc(turns.sequence));
+  const on =
+    open.filter((turn) => turn.status !== "queued").at(-1) ??
+    open.find((turn) => turn.status === "queued");
+  const [ended] = await db
+    .select({ at: max(turns.endedAt) })
+    .from(turns)
+    .where(and(eq(turns.sessionId, id), ne(turns.status, "cancelled")));
+  return {
+    on:
+      on === undefined
+        ? null
+        : { startedAt: on.startedAt, run: await cutTurnRuns(db, on) },
+    lastEndedAt: ended?.at ?? null,
+  };
 }

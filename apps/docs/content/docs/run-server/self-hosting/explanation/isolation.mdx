@@ -70,7 +70,7 @@ worker는 claim 응답을 받은 뒤 가장 먼저 heartbeat를 보내 API가 �
 
 worker 프로세스는 시작 즉시 `prctl(PR_SET_DUMPABLE, 0)`으로 자신을 non-dumpable로 설정한다(`prctl` 실패 시 기동 거부, core dump 미생성). 같은 사용자로 실행되는 engine과 도구 명령이 `/proc`에서 worker 프로세스의 환경, 메모리, 열린 descriptor, 메모리 지도를 읽지 못하게 해 session credential, object store token, MCP upstream token을 보호한다. 단, 같은 사용자의 시그널 전송, `HOME`·`/tmp`·`/workspace` 파일 수정, `cmdline`·프로세스 이름 조회는 막지 않는다. worker 프로세스를 디버깅하려면 root와 `CAP_SYS_PTRACE`가 모두 필요하다(Docker: `docker exec --privileged -u 0`, Kubernetes: `kubectl debug --target=<container>`).
 
-engine은 non-dumpable이 아니어서, 도구 명령이 engine 메모리(모델 token 포함)를 읽지 못하게 막는 것은 호스트 커널의 `kernel.yama.ptrace_scope`다. 1 이상으로 둘 것을 권장한다. 0이거나 Yama가 없으면 Docker backend scheduler가 시작할 때 로그에 warn을 남긴다.
+Linux worker는 Claude 엔진에 시작용 라이브러리를 붙여 엔진을 non-dumpable로 만든다. worker는 엔진의 `/proc/<pid>/status` 파일이 root 소유인지 두 번 확인한 뒤 모델 자격을 건넨다. 도구 명령에는 preload 설정을 넘기지 않는다. 이 보호는 Yama의 설정과 별개로 작동한다.
 
 ### 에이전트의 실행 격리 수준
 
@@ -153,7 +153,7 @@ worker 환경 변수와 claim 응답에는 provider 키와 저장소 로그인�
 - **credential route(`EGRESS_CREDENTIAL_PORT`, 기본 `3129`)**: provider API(Messages API), 저장소 clone(`git-upload-pack`)과 Git LFS, 세션 prefix object store, 원격 MCP 서버, 패키지 registry 읽기(`GET`·`HEAD`), 성과 판정 경로만 받고 그 밖은 `404`다. proxy는 요청마다 API authorizer(`EGRESS_AUTHORIZER_PORT` 기본 `3100`, `EGRESS_AUTHORIZER_TOKEN` bearer; compose는 `3100` 미노출, 기본 토큰은 로컬 전용, `EGRESS_AUTHORIZER_PORT`/`EGRESS_AUTHORIZER_URL`과 토큰 둘 중 하나만 설정되면 기동 거부)에 검증을 요청하고 worker token을 제거한 뒤 카탈로그 자격 증명을 붙여 upstream으로 보낸다.
 - **원격 MCP 서버**: 워크스페이스 등록 행이 허용 근거다. HTTPS 공개 호스트는 `allow: public_https`(3xx는 `502`), 사설로 등록된 서버(HTTP 가능)는 `allow: private`를 받는다(metadata와 설치 자신의 주소 차단). 열린 스트림은 `30`초마다 재확인해 삭제·거절 시 즉시 끊고, authorizer 미응답이 마지막 허용 후 `90`초를 넘기면 끊는다. 각 route는 자기 credential만 붙인다.
 - **fail-closed와 재시도**: 허용은 캐시하지 않는다. authorizer 장애나 DB 읽기 실패 시 `503`과 `Retry-After`를 반환하며(attempt를 잃은 token은 `401`·`409`), provider 호출만 proxy가 `1`·`2`·`4`초 간격 최대 `20`초(동시 `64`건) 동안 재문의한다. 허용 주소(`/forward`)·저장소 읽기·공개 패키지 레지스트리는 허용이나 grant를 답하기 전에 그 턴의 접속 기록 첫 줄(`egress_accesses`, host·포트·네트워크만 적고 경로·헤더·본문은 적지 않음)을 쓰며, 쓰지 못하면 허용 없이 `503`을 반환한다. 요청 본문이 `20`초간 오지 않으면 `503`으로 닫고, upstream 3xx redirect는 패키지·LFS 예외 외 `502`다. 본문 상한은 provider·저장소 `32` MiB, object store `512` MiB(초과 `413`, object store chunked는 `411`)다.
-- **engine과 git 전달**: Claude 엔진은 `ANTHROPIC_BASE_URL`을 `<route>/provider`로 두고 token을 env 대신 fd `3` 소켓(`CLAUDE_CODE_API_KEY_FILE_DESCRIPTOR=3`)으로 읽어 첫 요청 전 닫는다(ptrace는 호스트 `kernel.yama.ptrace_scope >= 1`로 차단; LiteLLM `bearer`의 `ANTHROPIC_AUTH_TOKEN` 경로는 worker가 egress token을 쓰므로 미사용). git clone은 `<route>/repository`로 가며, 그 route token은 worker 안 `~/.config/git/config`에 `extraHeader`로 평문 저장되어 같은 사용자로 도는 도구 명령이 읽을 수 있고([알려진 빈틈](/run-server/self-hosting/stop-test-record#gaps)), 세션 안 `git push`는 `git push does not reach GitHub here`로 끝난다(실제 push는 [GitHub 연동](/integrations/github) 도구 사용).
+- **engine과 git 전달**: Claude 엔진은 `ANTHROPIC_BASE_URL`을 `<route>/provider`로 두고 token을 env 대신 fd `3` 소켓(`CLAUDE_CODE_API_KEY_FILE_DESCRIPTOR=3`)으로 읽어 첫 요청 전 닫는다(ptrace는 엔진 자체를 non-dumpable로 설정해 차단; LiteLLM `bearer`의 `ANTHROPIC_AUTH_TOKEN` 경로는 worker가 egress token을 쓰므로 미사용). git clone과 fetch는 worker의 로컬 중계를 거쳐 `<route>/repository`로 간다. 중계가 worker 메모리에서 route token을 읽어 egress proxy에 보낸다. 엔진과 도구의 환경에는 token을 넣지 않고 `~/.config/git/config`에는 로컬 중계로 가는 URL 매핑만 쓴다. 세션 안 `git push`는 `git push does not reach GitHub here`로 끝난다(실제 push는 [GitHub 연동](/integrations/github) 도구 사용).
 
 #### 혼잡 제어와 proxy 메모리 바닥
 
@@ -248,7 +248,7 @@ scheduler pass는 PostgreSQL advisory lock(`pg_try_advisory_lock`) 하나로 직
 
 ### worker NetworkPolicy
 
-worker Pod(`app.kubernetes.io/part-of=werft`, `app.kubernetes.io/component=worker`, `werft.installation=<installationId>`)는 모든 ingress를 차단하고, egress는 `egress-proxy`의 포트 `3128`·`3129`로만 허용한다. DB, `api`, 다른 worker, node·cloud metadata에 직접 닿지 않으며 `api` gateway 요청도 proxy를 거친다. `egress-proxy`는 worker에게서만, `api` authorizer(`3100`)는 `egress-proxy`에게서만 연결을 받는다. 클러스터 CNI가 NetworkPolicy를 강제해야 효과가 있다(kind의 kindnet은 기본 강제, EKS는 VPC CNI network policy agent 활성화 필요).
+worker Pod(`app.kubernetes.io/part-of=werft`, `app.kubernetes.io/component=worker`, `werft.installation=<installationId>`)는 모든 ingress를 차단하고, egress는 `egress-proxy`의 포트 `3128`·`3129`로만 허용한다. DB, `api`, 다른 worker, cloud metadata에 직접 닿지 않으며 `api` gateway 요청도 proxy를 거친다. 자기 노드의 주소는 네트워크 플러그인에 따라 닿을 수 있다. [Pod가 도는 노드와 그 Pod 사이의 통신은 늘 허용된다](https://kubernetes.io/docs/concepts/services-networking/network-policies/). 설치·업그레이드 뒤의 격리 확인이 노드의 `10250`·`22` 포트를 시험해 연결되면 `WARNING` 줄을 남긴다([노드 포트 줄 읽기](/run-server/self-hosting/kubernetes#node-ports)). EKS에서는 아직 재지 않았다. `egress-proxy`는 worker에게서만, `api` authorizer(`3100`)는 `egress-proxy`에게서만 연결을 받는다. 클러스터 CNI가 NetworkPolicy를 강제해야 효과가 있다(kind의 kindnet은 기본 강제, EKS는 VPC CNI network policy agent 활성화 필요).
 
 worker와 `egress-proxy`는 서비스 메시(Istio) 밖에 둔다. 경계는 NetworkPolicy 하나여야 하기 때문이다. sidecar를 붙이면 worker는 istiod와 DNS가 막혀 설정을 받지 못하고, `egress-proxy`가 보는 출발 주소가 모든 worker에서 같은 한 주소가 되어 worker의 egress report 토큰을 출발 주소에 묶는 보호가 약해진다. 그래서 chart와 scheduler는 이 Pod들에 mesh 제외 label을 단다. 설치 쪽 안내는 [서비스 메시(Istio)가 있는 클러스터](/run-server/self-hosting/kubernetes#service-mesh)에 있다.
 

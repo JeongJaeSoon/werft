@@ -10,6 +10,7 @@ import {
   type Turn,
   write,
 } from "./client.ts";
+import { docker } from "./docker.ts";
 
 /**
  * The alpha path against a stack tests/e2e/run.sh started: the
@@ -264,6 +265,10 @@ describe("recovery close over public HTTP", () => {
         (s) => s.current_turn_id === "1" && s.status === "running",
       );
       await api.modelCallSeen("x1", 0);
+      // The label the check after close filters on, on the running worker.
+      const filter = `label=werft.session-id=${sessionId}`;
+      const running = await docker("ps", "-aq", "--filter", filter);
+      expect(running.stdout.trim()).not.toBe("");
       const terminate = await api.control(sessionId, "terminate", {
         expected_revision: await revision(sessionId),
         reason: "e2e",
@@ -311,6 +316,20 @@ describe("recovery close over public HTTP", () => {
       });
       expect(resume.status).toBe(409);
       expect((resume.body as ErrorBody).error.code).toBe("SESSION_CLOSED");
+
+      // Close leaves no container of the session behind.
+      const left = await poll(
+        "the closed session's containers to go",
+        60_000,
+        async () => {
+          const listed = await docker("ps", "-aq", "--filter", filter);
+          expect(listed.status).toBe(0);
+          return listed.stdout.trim() === "" ? listed.stdout : null;
+        },
+      );
+      console.log(
+        `docker ps -a --filter ${filter}: ${left.trim().split("\n").filter(Boolean).length} containers`,
+      );
     },
     TIMEOUT,
   );
@@ -605,21 +624,38 @@ describe("concurrency regressions", () => {
     "a Bash tool in the worker finds no provider token anywhere, and the route refuses it without one",
     async () => {
       // Brackets keep each pattern from matching the probe's own command.
-      const probe = [
-        "tok='we[p]_[A-Za-z0-9_-]\\{20,\\}'",
-        "var='^ANTHROPIC_API_KE[Y]='",
-        'env_hits=$(env | grep -c -e "$tok" -e "$var")',
-        "readable=0; hits=0; engine=0",
-        "for f in /proc/[0-9]*/environ; do",
-        '  e=$(tr "\\0" "\\n" < "$f" 2>/dev/null) || continue',
-        '  [ -n "$e" ] || continue',
-        "  readable=$((readable+1))",
-        '  printf "%s\\n" "$e" | grep -q -e "$tok" -e "$var" && hits=$((hits+1))',
-        '  printf "%s\\n" "$e" | grep -q \'^CLAUDE_CODE_API_KEY_FILE_DESCRIPTO[R]=\' && engine=$((engine+1))',
-        "done",
-        `direct=$(bun -e 'const r = await fetch(process.env.ANTHROPIC_BASE_URL + "/v1/messages", { method: "POST", headers: { "anthropic-version": "2023-06-01", "content-type": "application/json" }, body: "{}" }); console.log(r.status)' 2>&1)`,
-        'echo "probe env_hits=$env_hits readable=$readable hits=$hits engine=$engine direct_status=$direct"',
-      ].join("\n");
+      const probe = String.raw`bun -e '
+        import { readdirSync, readFileSync } from "node:fs";
+        const secret = /we[p]_[A-Za-z0-9_-]{20,}|^ANTHROPIC_API_KE[Y]=/;
+        const envHits = Object.entries(process.env)
+          .filter(([name, value]) => secret.test(name + "=" + value)).length;
+        let readable = 0, hits = 0, engines = 0, denied = 0;
+        for (const pid of readdirSync("/proc").filter((name) => /^\d+$/.test(name))) {
+          const dir = "/proc/" + pid;
+          let engine;
+          try {
+            engine = readFileSync(dir + "/comm", "utf8").trim() === "claude";
+          } catch {
+            continue;
+          }
+          if (engine) engines++;
+          try {
+            const entries = readFileSync(dir + "/environ", "utf8");
+            if (!entries) continue;
+            if (!engine) readable++;
+            if (entries.split("\0").some((entry) => secret.test(entry))) hits++;
+          } catch (error) {
+            if (engine && (error.code === "EACCES" || error.code === "EPERM")) denied++;
+          }
+        }
+        const direct = await fetch(process.env.ANTHROPIC_BASE_URL + "/v1/messages", {
+          method: "POST",
+          headers: { "anthropic-version": "2023-06-01", "content-type": "application/json" },
+          body: "{}",
+        }).then((response) => response.status, () => "unreachable");
+        console.log("probe env_hits=%d readable=%d hits=%d engines=%d denied=%d direct_status=%s",
+          envHits, readable, hits, engines, denied, direct);
+      '`;
       const created = await api.createSession(
         scripted("k1", [bash(probe)], "probed"),
       );
@@ -643,22 +679,22 @@ describe("concurrency regressions", () => {
       ).at(-1);
       const printed = JSON.stringify(result?.data.data);
       const report =
-        /probe env_hits=(\d+) readable=(\d+) hits=(\d+) engine=(\d+) direct_status=(\S+?)\b/.exec(
+        /probe env_hits=(\d+) readable=(\d+) hits=(\d+) engines=(\d+) denied=(\d+) direct_status=(\w+)/.exec(
           printed,
         );
-      if (report === null) throw new Error(`no probe output in ${printed}`);
+      if (report === null)
+        throw new Error("no provider credential probe counters");
       // The ticket's acceptance evidence, kept in the CI log.
       console.log(report[0]);
-      const [, envHits, readable, hits, engine, direct] = report;
+      const [, envHits, readable, hits, engines, denied, direct] = report;
       expect({ envHits, hits, direct }).toEqual({
         envHits: "0",
         hits: "0",
         direct: "401",
       });
-      // The probe read the engine's environ among others, so no hit is a
-      // finding and not a blind spot.
-      expect(Number(engine)).toBeGreaterThanOrEqual(1);
-      expect(Number(readable)).toBeGreaterThan(Number(engine));
+      expect(Number(engines)).toBeGreaterThanOrEqual(1);
+      expect(denied).toBe(engines);
+      expect(Number(readable)).toBeGreaterThan(0);
     },
     TIMEOUT,
   );

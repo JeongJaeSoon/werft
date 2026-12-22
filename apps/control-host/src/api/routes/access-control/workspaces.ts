@@ -3,10 +3,14 @@ import {
   auditRetentionResponseSchema,
   personalMcpReviewRequestSchema,
   personalMcpReviewResponseSchema,
+  publicWebReadRequestSchema,
+  publicWebReadResponseSchema,
   slackGuestRequestSchema,
   slackGuestResponseSchema,
   webFetchPreflightRequestSchema,
   webFetchPreflightResponseSchema,
+  webSearchRequestSchema,
+  webSearchResponseSchema,
   workspaceParamsSchema,
 } from "@werft-ai/contracts";
 import {
@@ -14,9 +18,11 @@ import {
   type AuthorizationPolicy,
   NOT_FOUND,
   type PersonalMcpReviewSettingStore,
+  type PublicWebReadSettingStore,
   SessionServiceError,
   type SlackGuestSettingStore,
   type WebFetchPreflightSettingStore,
+  type WebSearchSettingStore,
 } from "@werft-ai/platform";
 import {
   type ApiRouter,
@@ -31,6 +37,8 @@ export interface WorkspaceRouteDeps {
   retention: AuditRetentionStore;
   slackGuests: SlackGuestSettingStore;
   webFetchPreflight: WebFetchPreflightSettingStore;
+  webSearch: WebSearchSettingStore;
+  publicWebRead: PublicWebReadSettingStore;
   personalMcpReview: PersonalMcpReviewSettingStore;
 }
 
@@ -64,7 +72,7 @@ export function registerWorkspaceRoutes(
     if (decision.outcome !== "allow" || principal.kind !== "user") {
       throw new SessionServiceError(
         "FORBIDDEN",
-        "Only an admin can change audit retention",
+        "Only the primary owner can change audit retention",
       );
     }
     const body = await parseJsonBody(context, auditRetentionRequestSchema);
@@ -158,6 +166,91 @@ export function registerWorkspaceRoutes(
     }
     return jsonWithSchema(context, webFetchPreflightResponseSchema, {
       web_fetch_preflight: body.web_fetch_preflight,
+      receipt_id: receiptId,
+    });
+  });
+  apiRoute(router, "setWebSearch", async (context) => {
+    const caller = context.get("caller");
+    const principal = context.get("principal");
+    const params = requireParams(context, workspaceParamsSchema);
+    const workspaceId = params.id.toLowerCase();
+    // Asked before the body is read, as for audit retention.
+    const decision = await deps.authorization.authorize({
+      subject: caller.subject,
+      action: "workspace.manage",
+      resource: {
+        kind: "workspace",
+        id: workspaceId,
+        owner_scope: workspaceId,
+      },
+      request_id: caller.requestId,
+    });
+    if (decision.reason_code === "not_found") {
+      throw NOT_FOUND();
+    }
+    if (decision.outcome !== "allow" || principal.kind !== "user") {
+      throw new SessionServiceError(
+        "FORBIDDEN",
+        "Only an admin can change web search",
+        undefined,
+        { reason_code: decision.reason_code },
+      );
+    }
+    const body = await parseJsonBody(context, webSearchRequestSchema);
+    const receiptId = await deps.webSearch.setWebSearch({
+      workspaceId,
+      actorUserId: principal.id,
+      principal: caller,
+      enabled: body.web_search,
+      domains: body.web_search_domains,
+    });
+    if (receiptId === null) {
+      throw NOT_FOUND();
+    }
+    return jsonWithSchema(context, webSearchResponseSchema, {
+      ...body,
+      receipt_id: receiptId,
+    });
+  });
+  apiRoute(router, "setPublicWebRead", async (context) => {
+    const caller = context.get("caller");
+    const principal = context.get("principal");
+    const params = requireParams(context, workspaceParamsSchema);
+    const workspaceId = params.id.toLowerCase();
+    // Asked before the body is read, as for audit retention.
+    const decision = await deps.authorization.authorize({
+      subject: caller.subject,
+      action: "workspace.manage",
+      resource: {
+        kind: "workspace",
+        id: workspaceId,
+        owner_scope: workspaceId,
+      },
+      request_id: caller.requestId,
+    });
+    if (decision.reason_code === "not_found") {
+      throw NOT_FOUND();
+    }
+    if (decision.outcome !== "allow" || principal.kind !== "user") {
+      throw new SessionServiceError(
+        "FORBIDDEN",
+        "Only an admin can change public web read",
+        undefined,
+        { reason_code: decision.reason_code },
+      );
+    }
+    const body = await parseJsonBody(context, publicWebReadRequestSchema);
+    const receiptId = await deps.publicWebRead.setPublicWebRead({
+      workspaceId,
+      actorUserId: principal.id,
+      principal: caller,
+      enabled: body.public_web_read,
+    });
+    if (receiptId === null) {
+      throw NOT_FOUND();
+    }
+    return jsonWithSchema(context, publicWebReadResponseSchema, {
+      ...body,
       receipt_id: receiptId,
     });
   });

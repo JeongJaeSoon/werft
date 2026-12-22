@@ -1,0 +1,432 @@
+import type {
+  ConversationId,
+  LookAroundItem,
+  LookAroundSource,
+  LookAroundTargetKey,
+  LookAroundTargetState,
+  LookAroundWithdrawnReason,
+  SurfaceChannelKind,
+  TaskProposalId,
+  TaskProposalState,
+} from "@werft-ai/contracts";
+import {
+  type ConversationTaskDraft,
+  type LookAroundProposalStore,
+  lookAroundProposalSkip,
+  lookAroundTargetKey,
+  type StartableTaskProposal,
+  type TaskProposalStore,
+  type WerftMcpCall,
+} from "@werft-ai/platform";
+import { and, eq, type SQL, sql } from "drizzle-orm";
+import {
+  causeIsLookAround,
+  causeOfTurn,
+  routineOfTurn,
+} from "../github/index.ts";
+import type { Database } from "../queries.ts";
+import { agentReleases, agents, routines, sessions, turns } from "../schema.ts";
+import { rowsOf } from "../statement-rows.ts";
+
+// The places an item of each kind is found in.
+const ITEM_SOURCES: Record<
+  LookAroundItem["kind"],
+  readonly LookAroundSource["kind"][]
+> = {
+  issue: ["issues", "code"],
+  pull_request: ["issues", "code"],
+  workflow: ["ci"],
+  task: ["past_tasks"],
+  connector_item: ["connector"],
+};
+
+async function agentOfSession(db: Database, sessionId: string) {
+  const [agent] = await db
+    .select({ workspaceId: agents.workspaceId, agentId: agents.id })
+    .from(sessions)
+    .innerJoin(agentReleases, eq(agentReleases.id, sessions.agentReleaseId))
+    .innerJoin(agents, eq(agents.id, agentReleases.agentId))
+    .where(eq(sessions.id, sessionId))
+    .limit(1);
+  return agent;
+}
+
+/** Whether the session's first turn is a run of its agent's look-around routine. */
+async function openedByLookAround(db: Database, { sessionId }: WerftMcpCall) {
+  const session = await agentOfSession(db, sessionId);
+  if (session === undefined) return false;
+  const cause = await causeOfTurn(db, { sessionId, turn: { sequence: 1 } });
+  return causeIsLookAround(db, cause, session.agentId);
+}
+
+/**
+ * The look-around run the call's attempt is running a turn of, read from its
+ * grant alone: the session's agent and its workspace, the routine the running
+ * turn's cause names (one of that agent's look-around routines, in that
+ * workspace), and its run. Null for any other turn, and between turns.
+ */
+async function lookAroundRunOf(db: Database, call: WerftMcpCall) {
+  const session = await agentOfSession(db, call.sessionId);
+  if (session === undefined) return null;
+  const [running] = await db
+    .select({ sequence: turns.sequence })
+    .from(turns)
+    .where(
+      and(
+        eq(turns.sessionId, call.sessionId),
+        eq(turns.attemptId, call.attemptId),
+        eq(turns.status, "running"),
+      ),
+    )
+    .limit(1);
+  if (running === undefined) return null;
+  const cause = await causeOfTurn(db, {
+    sessionId: call.sessionId,
+    turn: { sequence: running.sequence },
+  });
+  if (!(await causeIsLookAround(db, cause, session.agentId))) return null;
+  const run = await routineOfTurn(db, {
+    sessionId: call.sessionId,
+    agentId: session.agentId,
+    cause,
+  });
+  if (run.routine_run_id === undefined) return null;
+  const [routine] = await db
+    .select({ sources: routines.sources })
+    .from(routines)
+    .where(
+      and(
+        eq(routines.id, run.routine_id),
+        eq(routines.workspaceId, session.workspaceId),
+        eq(routines.agentId, session.agentId),
+        eq(routines.kind, "look_around"),
+      ),
+    )
+    .limit(1);
+  if (routine === undefined) return null;
+  return {
+    workspaceId: session.workspaceId,
+    agentId: session.agentId,
+    routineId: run.routine_id,
+    runId: run.routine_run_id,
+    sources: routine.sources ?? [],
+  };
+}
+
+/** Withdraws the open look-around proposal, if `where` holds of it too. */
+async function withdrawForTargetWhere(
+  db: Database,
+  input: { proposalId: TaskProposalId; reason: LookAroundWithdrawnReason },
+  where: SQL,
+): Promise<boolean> {
+  const rows = rowsOf<{ id: string }>(
+    await db.execute(sql`
+      UPDATE task_proposals p SET state = 'withdrawn', ended_at = now(),
+        withdrawn_reason = ${input.reason}
+      FROM routine_runs rr
+      WHERE p.id = ${input.proposalId}::uuid AND p.source_kind = 'look_around'
+        AND p.state = 'open' AND rr.id = p.routine_run_id AND ${where}
+      RETURNING p.id`),
+  );
+  return rows.length > 0;
+}
+
+/** Withdraws the agent's open look-around proposal for its target. */
+export function withdrawLookAroundForTarget(
+  db: Database,
+  input: Parameters<TaskProposalStore["withdrawForTarget"]>[0],
+): Promise<boolean> {
+  return withdrawForTargetWhere(
+    db,
+    input,
+    sql`p.agent_id = ${input.agentId}::uuid`,
+  );
+}
+
+/**
+ * A look-around proposal's target as a press of its [Start] reads it again:
+ * its routine's places now, and its state when proposed. Null for none of
+ * the agent's.
+ */
+export async function lookAroundTargetOf(
+  db: Database,
+  input: { proposalId: TaskProposalId; agentId: string },
+): Promise<{
+  scope: { workspaceId: string; agentId: string; sources: LookAroundSource[] };
+  target: LookAroundTargetKey;
+  proposedState: LookAroundTargetState | null;
+} | null> {
+  const [row] = rowsOf<{
+    workspace_id: string;
+    agent_id: string;
+    sources: LookAroundSource[] | null;
+    target_key: LookAroundTargetKey;
+    target_state: LookAroundTargetState | null;
+  }>(
+    await db.execute(sql`
+      SELECT p.workspace_id, p.agent_id, r.sources, p.target_key,
+        p.target_state
+      FROM task_proposals p
+      JOIN routine_runs rr ON rr.id = p.routine_run_id
+      JOIN routines r ON r.id = rr.routine_id
+        AND r.workspace_id = p.workspace_id AND r.agent_id = p.agent_id
+      WHERE p.id = ${input.proposalId}::uuid
+        AND p.agent_id = ${input.agentId}::uuid
+        AND p.source_kind = 'look_around'`),
+  );
+  if (row === undefined) return null;
+  return {
+    scope: {
+      workspaceId: row.workspace_id,
+      agentId: row.agent_id,
+      sources: row.sources ?? [],
+    },
+    target: row.target_key,
+    proposedState: row.target_state,
+  };
+}
+
+/** Whether `taskId` is a task (a session) of the agent, in its workspace. */
+export async function lookAroundTaskSeen(
+  db: Database,
+  workspaceId: string,
+  agentId: string,
+  taskId: string,
+): Promise<boolean> {
+  const [seen] = await db
+    .select({ id: sessions.id })
+    .from(sessions)
+    .innerJoin(agentReleases, eq(agentReleases.id, sessions.agentReleaseId))
+    .innerJoin(agents, eq(agents.id, agentReleases.agentId))
+    .where(
+      and(
+        eq(sessions.id, taskId),
+        eq(agents.id, agentId),
+        eq(agents.workspaceId, workspaceId),
+      ),
+    )
+    .limit(1);
+  return seen !== undefined;
+}
+
+/**
+ * A look-around run's proposals, one row each in `task_proposals` and
+ * nothing else: no post, no other table. `openForMs`: how long a proposal
+ * opened now stays open, as the installation says.
+ */
+export function createPostgresLookAroundProposals(
+  db: Database,
+  options: { openForMs: () => Promise<number> },
+): LookAroundProposalStore {
+  return {
+    openedByLookAround: (call) => openedByLookAround(db, call),
+    lookAroundRun: (call) => lookAroundRunOf(db, call),
+
+    targetsDue: async (routine, input) =>
+      rowsOf<{
+        id: TaskProposalId;
+        target_key: LookAroundTargetKey;
+        target_state: LookAroundTargetState | null;
+      }>(
+        await db.execute(sql`
+          WITH due AS (
+            SELECT p.id FROM task_proposals p
+            JOIN routine_runs rr ON rr.id = p.routine_run_id
+            WHERE rr.routine_id = ${routine.routineId}::uuid
+              AND p.workspace_id = ${routine.workspaceId}::uuid
+              AND p.source_kind = 'look_around' AND p.state = 'open'
+              AND p.id <> ${input.except}::uuid
+            ORDER BY p.target_checked_at NULLS FIRST, p.opened_at, p.id
+            LIMIT ${input.limit}
+            FOR UPDATE OF p SKIP LOCKED)
+          UPDATE task_proposals p SET target_checked_at = now()
+          FROM due WHERE p.id = due.id
+          RETURNING p.id, p.target_key, p.target_state`),
+      ).map((row) => ({
+        proposalId: row.id,
+        target: row.target_key,
+        proposedState: row.target_state,
+      })),
+
+    withdrawForTarget: (routine, input) =>
+      withdrawForTargetWhere(
+        db,
+        input,
+        sql`p.workspace_id = ${routine.workspaceId}::uuid
+          AND rr.routine_id = ${routine.routineId}::uuid`,
+      ),
+
+    propose: async (call, input) => {
+      const openForMs = await options.openForMs();
+      return db.transaction(async (tx) => {
+        const run = await lookAroundRunOf(tx, call);
+        if (run === null) {
+          return { outcome: "refused", reason: "not_look_around" };
+        }
+        const source = run.sources.find((s) => s.id === input.sourceId);
+        if (source === undefined) {
+          return { outcome: "refused", reason: "unknown_source" };
+        }
+        if (!ITEM_SOURCES[input.item.kind].includes(source.kind)) {
+          return { outcome: "refused", reason: "item_not_of_source" };
+        }
+        const target = lookAroundTargetKey(source.id, input.item);
+        // Two calls about one target judge it in turn.
+        await tx.execute(
+          sql`SELECT pg_advisory_xact_lock(hashtextextended(${`task_proposals:${run.agentId}:${target}`}, 0))`,
+        );
+        const rows = rowsOf<{
+          target_key: LookAroundTargetKey;
+          state: TaskProposalState;
+          expires_at: Date | string;
+          now: Date | string;
+        }>(
+          await tx.execute(sql`
+            SELECT p.target_key, p.state, p.expires_at, n.now
+            FROM (SELECT now() AS now) n
+            LEFT JOIN task_proposals p
+              ON p.workspace_id = ${run.workspaceId}::uuid
+              AND p.agent_id = ${run.agentId}::uuid
+              AND p.target_key = ${target}`),
+        );
+        const now = new Date(rows[0]?.now ?? Date.now()).getTime();
+        const reason = lookAroundProposalSkip({
+          target,
+          // The model's reading: one later than now is taken as now.
+          changedAt: Math.min(input.changedAt, now),
+          now,
+          proposals: rows.flatMap((row) =>
+            row.target_key === null
+              ? []
+              : [
+                  {
+                    target: row.target_key,
+                    state: row.state,
+                    expiresAt: new Date(row.expires_at).getTime(),
+                  },
+                ],
+          ),
+          openWork: [],
+        });
+        if (reason !== null) return { outcome: "skipped", reason };
+        const [opened] = rowsOf<{ expires_at: Date | string }>(
+          await tx.execute(sql`
+            INSERT INTO task_proposals (
+              id, workspace_id, agent_id, source_kind, routine_run_id,
+              target_key, target_state, importance, draft, state, opened_at,
+              expires_at
+            ) VALUES (
+              ${input.proposalId}::uuid, ${run.workspaceId}::uuid,
+              ${run.agentId}::uuid, 'look_around', ${run.runId}::uuid,
+              ${target}, ${input.targetState}, ${input.importance},
+              ${JSON.stringify(input.draft)}::jsonb, 'open',
+              now(), now() + ${openForMs} * interval '1 millisecond'
+            )
+            RETURNING expires_at`),
+        );
+        if (opened === undefined) throw new Error("task proposal not written");
+        return { outcome: "opened", expiresAt: new Date(opened.expires_at) };
+      });
+    },
+  };
+}
+
+/**
+ * A look-around proposal as a press of its card's [Start] reads it: the
+ * card's place, in its routine's install and channel, and the channel's
+ * conversation, which its task is opened under and judged on. Null until
+ * the card is in Slack, or with no such conversation.
+ */
+export async function lookAroundStartable(
+  db: Database,
+  input: { proposalId: TaskProposalId; agentId: string },
+): Promise<StartableTaskProposal | null> {
+  const [row] = rowsOf<{
+    id: TaskProposalId;
+    workspace_id: string;
+    agent_id: string;
+    draft: ConversationTaskDraft;
+    state: TaskProposalState;
+    started_by_user_id: string | null;
+    started_session_id: string | null;
+    start_post_ts: string | null;
+    past_expiry: boolean;
+    withdrawn_reason: LookAroundWithdrawnReason | null;
+    release_id: string | null;
+    installation_id: string;
+    team_id: string;
+    channel_id: string;
+    card_ts: string;
+    card_thread_ts: string;
+    conversation_id: ConversationId | null;
+    binding_id: string | null;
+    surface_kind: SurfaceChannelKind | null;
+  }>(
+    await db.execute(sql`
+      SELECT p.id, p.workspace_id, p.agent_id, p.draft, p.state,
+        p.started_by_user_id, p.started_session_id, p.start_post_ts,
+        p.expires_at <= now() AS past_expiry, p.withdrawn_reason,
+        a.active_release_id AS release_id, r.installation_id, i.team_id,
+        r.channel_id, card.slack_ts AS card_ts, card.thread_ts AS card_thread_ts,
+        (SELECT c.id FROM conversations c
+          WHERE c.workspace_id = p.workspace_id AND c.agent_id = p.agent_id
+            AND c.kind = 'channel' AND c.team_id = i.team_id
+            AND c.channel_id = r.channel_id) AS conversation_id,
+        b.id AS binding_id, b.surface_kind
+      FROM task_proposals p
+      JOIN routine_runs rr ON rr.id = p.routine_run_id
+      JOIN routines r ON r.id = rr.routine_id
+        AND r.agent_id = p.agent_id AND r.workspace_id = p.workspace_id
+      JOIN slack_installations i ON i.id = r.installation_id
+      JOIN agents a ON a.id = p.agent_id
+      JOIN slack_outbox card
+        ON card.dedupe_key = 'look_around_proposal:' || p.id::text
+        AND card.agent_id = p.agent_id AND card.status = 'sent'
+        AND card.slack_ts IS NOT NULL
+      LEFT JOIN LATERAL (
+        SELECT sb.id, sb.surface_kind FROM surface_bindings sb
+        WHERE sb.installation_id = r.installation_id
+          AND sb.agent_id = p.agent_id AND sb.status = 'ready'
+          AND sb.external_surface_id = r.channel_id
+        ORDER BY sb.created_at DESC LIMIT 1) b ON true
+      WHERE p.id = ${input.proposalId}::uuid
+        AND p.agent_id = ${input.agentId}::uuid
+        AND p.source_kind = 'look_around'`),
+  );
+  if (row === undefined || row.conversation_id === null) return null;
+  return {
+    proposalId: row.id,
+    workspaceId: row.workspace_id,
+    agentId: row.agent_id,
+    conversationId: row.conversation_id,
+    topicId: null,
+    turnId: null,
+    lookAround: {
+      cardTs: row.card_ts,
+      startPostTs: row.start_post_ts,
+      pastExpiry: row.past_expiry,
+      withdrawnReason: row.withdrawn_reason,
+    },
+    draft: row.draft,
+    state: row.state,
+    startedByUserId: row.started_by_user_id,
+    startedSessionId: row.started_session_id,
+    startReplyTs: null,
+    siblingSessionId: null,
+    sourceTs: row.card_ts,
+    sources: null,
+    sourcesOverflow: false,
+    repositoryReads: [],
+    releaseId: row.release_id,
+    thread: {
+      installationId: row.installation_id,
+      surfaceBindingId: row.binding_id,
+      teamId: row.team_id,
+      channelId: row.channel_id,
+      // A card in its run's list is in that post's thread.
+      threadTs: row.card_thread_ts === "" ? row.card_ts : row.card_thread_ts,
+    },
+    shareScope:
+      row.surface_kind === "private_channel" ? "private_channel" : null,
+  };
+}

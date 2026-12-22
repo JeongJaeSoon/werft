@@ -104,6 +104,7 @@ function fakeApi(): GitHubApi {
   return {
     maxBodyLength: 65_536,
     getRepository: unused,
+    itemState: unused,
     getBranchHead: unused,
     readTree: unused,
     readBlob: unused,
@@ -114,6 +115,9 @@ function fakeApi(): GitHubApi {
     listPullRequestFileStatuses: async () => {
       throw new Error("not used");
     },
+    listPullRequestFiles: unused,
+    listWorkflowRunJobs: unused,
+    readJobLog: unused,
     getPullRequest: unused,
     updatePullRequestBody: unused,
     setPullRequestState: unused,
@@ -232,6 +236,7 @@ function harness(
     policy?: EffectiveGitHubPolicy;
     repositoryCeiling?: RepositoryCeiling | null;
     githubEnabled?: boolean;
+    pushStopped?: boolean;
     ceiling?: GitHubCeiling;
     author?: ReturnType<typeof fakeConnection> | null;
     reviewer?: ReturnType<typeof fakeConnection> | null;
@@ -303,6 +308,7 @@ function harness(
         : {
             ownerId: "owner-a",
             sessionId,
+            pushStopped: options.pushStopped === true,
             repositoryId: state.repositoryId,
             attachedRepositoryIds: state.attached,
             repository,
@@ -766,6 +772,11 @@ describe("refusals", () => {
     work: Omit<GitHubWork, "sessionId">;
   }> = [
     {
+      reason: "session_stopped",
+      setup: { pushStopped: true },
+      work: { purpose: "push" },
+    },
+    {
       reason: "github_disabled",
       setup: { githubEnabled: false },
       work: { purpose: "clone" },
@@ -1074,6 +1085,36 @@ describe("credentials and receipts", () => {
       await without.gate.releaseRead({ ...read, repositoryId: "app" }),
     ).toBeNull();
     expect([...receipts, ...without.receipts]).toEqual([]);
+  });
+
+  test("a config read gets a contents:read token for its own use and a receipt on the workspace, with no agent", async () => {
+    const { gate, receipts, author } = harness();
+    const read = { workspaceId: "owner-a", repositoryId: "app" };
+    expect(await gate.configRead(read)).not.toBeNull();
+    expect(
+      author?.issued.map(({ use, permissions }) => [use, permissions]),
+    ).toEqual([["config_read", { contents: "read" }]]);
+    expect(receipts).toEqual([
+      {
+        ownerId: "owner-a",
+        sessionId: null,
+        workspaceId: "owner-a",
+        actor: null,
+        operation: "mint_github_token",
+        status: "succeeded",
+        error: null,
+        result: {
+          repository_id: "app",
+          purpose: "config_read",
+          role: "author",
+          connection_id: null,
+          app_id: 7,
+          permissions: { contents: "read" },
+          expires_at: "2026-10-30T01:00:00.000Z",
+        },
+      },
+    ]);
+    expect(await gate.configRead({ ...read, repositoryId: "gone" })).toBeNull();
   });
 
   test("the switch turned off refuses the next grant though the connection still caches a credential", async () => {

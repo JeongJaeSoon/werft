@@ -132,42 +132,24 @@ rm -f admin-link.json admin-setup-token admin-bootstrap.json admin-login.json
 <a id="2-사용자별-key-발급" />
 ### 2. 利用者ごとの key 発行
 
-```bash
-KEY="$(scripts/test-ops.sh key create <owner_id> \
-  --scopes sessions:read,sessions:write,sessions:approve,sessions:control,sessions:recover)"
-```
-
-`<owner_id>` は、この key のセッションをまとめる名前です。利用者ごとに異なる値を決めます。Webコンソールのアカウントとは別であり、workspace id は使いません。
+key は利用者本人が作ります。Web コンソールの **個人設定 › API キー**（`/settings/api-keys`）か、ログイン済みセッションの `POST /v1/api-keys`（`kind: "personal"`）で作り、scope は作業に必要な範囲に絞ります。平文は発行直後に一度だけ表示されるため、公開ログに残しません。運用者がサーバーで key を発行するコマンドや、他人の個人 key を代わりに作るコマンドはありません。
 
 SDK と HTTP API はこのサーバーアドレスと key で接続します（[SDK インストールから初回セッションまで](/getting-started/quickstart)）。
 
-Kubernetes では次を使います。
-
-先に[設置環境の context・namespace・fullname の確認](/run-server/self-hosting/kubernetes#준비물)に従います。次の `werft` はその設置例の名前です。
-
-```bash
-kubectl -n werft exec deploy/werft-api -c api -- \
-  bun run apps/control-host/src/cli/keys.ts create <owner_id> \
-  --scopes sessions:read,sessions:write,sessions:approve,sessions:control,sessions:recover
-```
-
-stdout には平文 key が一度だけ、stderr には key id と有効期限（`expires_at`）が出力されます。平文は公開ログに保存せず、対象の利用者へ安全に渡します。利用者ごとの key 所有者識別子と Webコンソールのアカウントは別です。API key の scope は作業に必要な範囲に絞ります。
-
-key は発行から 90 日後に期限切れになります。別の長さは `--expires-in-days <days>` で指定し、その種類の key の最大有効期間（管理者が変えていなければ 365 日）まで受け付けます。最大有効期間を超えると、コマンドは key を作らず 1 で終了します。[ログインとキーの最大有効期間](#로그인과-키의-최대-수명)を参照してください。
+key の有効期限は発行時に決まります。[ログインとキーの最大有効期間](#로그인과-키의-최대-수명)を参照してください。
 
 <a id="3-폐기-연락과-실행-권한" />
 ### 3. 廃止時の連絡と実行権限
 
-key を廃止する際の連絡先を利用者に案内します。checkout の運用者 CLI は次のとおりです。
+key を廃止する際の連絡先を利用者に案内します。個人 key は作成者が **個人設定 › API キー** で廃止し、エージェント key はワークスペースの管理者かそのエージェントの管理者が廃止します。個人 key の作成者が廃止できない場合は、管理者がそのメンバーを無効化します（[手順 5](#5-멤버-내보내기와-인수)）。セッションの実行権限は checkout の運用者 CLI で取り消し、復元します。
 
 ```bash
-scripts/test-ops.sh key revoke <key_id>
 API_CONTAINER='<api-container-id-from-this-installation>'
 docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/grants.ts revoke <session_id> --reason <text>
 docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/grants.ts restore <session_id> --reason <text>
 ```
 
-API_CONTAINER は、この環境の status と Docker project label で確認した API コンテナ id に置き換えます。Kubernetes では設置バージョンのリポジトリ checkout とホストの Bun・kubectl を準備し、`keys:k8s` と `grants:k8s` を使います。`NAMESPACE` と `RELEASE` の既定値はいずれも werft です。
+API_CONTAINER は、この環境の status と Docker project label で確認した API コンテナ id に置き換えます。Kubernetes では設置バージョンのリポジトリ checkout とホストの Bun・kubectl を準備し、`grants:k8s` を使います。`NAMESPACE` と `RELEASE` の既定値はいずれも werft です。
 
 | 操作 | 効果 |
 | --- | --- |
@@ -182,7 +164,7 @@ API_CONTAINER は、この環境の status と Docker project label で確認し
 <a id="4-개인-key" />
 ### 4. 個人 key
 
-`keys create <owner_id>` で作った key は運用者 key です。Webコンソールの workspace の外で、その owner をまとまりとして使います。メンバーが Web で作ったセッションを API でも同じ一覧で見るには、そのメンバー本人が個人 key を作ります。Web コンソールの **個人設定 › API キー**（`/settings/api-keys`）か、ログイン済みセッションの `POST /v1/api-keys`（`kind: "personal"`）で作ります。運用者が他人の個人 key を代わりに発行するコマンドはありません（`keys create --personal` は不明なオプションとして拒否されます）。
+メンバーが Web で作ったセッションを API でも同じ一覧で見るには、そのメンバー本人の個人 key を使います（[手順 2](#2-사용자별-key-발급)）。
 
 - 個人 key は、key の scope と作成者の現在の役割が許す scope の共通部分だけを持ちます。その人のアカウントか membership が無効になると、次のリクエストから `401` です。
 - API key は scope に関係なく管理操作（メンバー管理、セッションの引き継ぎ、key の発行）を行えません（`403`）。管理操作は人のログインセッションで行います。
@@ -190,10 +172,22 @@ API_CONTAINER は、この環境の status と Docker project label で確認し
 <a id="5-멤버-내보내기와-인수" />
 ### 5. メンバーの除外と引き継ぎ
 
-ワークスペースの管理者がコンソールの**メンバー**画面でメンバーを無効にします。この操作は画面専用で、API キーやスクリプトでは呼べません。ほかの管理者も無効にできます。自分自身は無効にできず（`403 SELF_PROTECTED`）、最後の有効な管理者も無効にできません（`409 LAST_ADMIN`）。緊急管理者も、別の管理者を緊急管理者にするまでは無効にできません（`409 REVISION_CONFLICT`、`reason_code: emergency_admin`）。Primary Owner は無効化も停止も member への変更もできません（`403`）。Primary Owner はワークスペースごとに一人で、常に有効な管理者であり、[監査閲覧](#7-공유-범위-밖의-세션)はこの人だけができます。最初の管理者を作成するか管理者を復旧すると、その人が Primary Owner になります。この機能より前に導入したワークスペースでは、アップグレード時に最後に作成または復旧した管理者が、その人が有効な管理者でなければ最も古い有効な管理者が選ばれます。今のところ、ほかの人に引き継ぐ機能はありません。
+ワークスペースの管理者がコンソールの**メンバー**画面でメンバーを無効にします。この操作は画面専用で、API キーやスクリプトでは呼べません。ほかの管理者も無効にできます。自分自身は無効にできず（`403 SELF_PROTECTED`）、最後の有効な管理者も無効にできません（`409 LAST_ADMIN`）。緊急管理者も、別の管理者を緊急管理者にするまでは無効にできません（`409 REVISION_CONFLICT`、`reason_code: emergency_admin`）。
+
+**Primary Owner** はワークスペースごとに一人で、常に有効な管理者です。[監査閲覧](#7-공유-범위-밖의-세션)、[監査ログの保持期間](#6-감사-기록과-보존-기간)、未使用セッションの自動整理期間（`session_cleanup_after_days`）、ログイン方法（[ログインプロバイダー](/run-server/self-hosting/sso)、パスワードログインを閉じる・開く、緊急管理者）はこの人だけが変更します。ほかの管理者は参照のみです。ほかの管理者は Primary Owner に次の四つの操作もできません。いずれも `409 REVISION_CONFLICT`、`reason_code: primary_owner` で拒否されます。先に Primary Owner を引き継いでください。
+
+- membership の無効化
+- member への変更
+- アカウントの停止
+- パスワード再設定リンクの発行（Primary Owner になる前に発行したリンクも使えなくなります）
+
+最初の管理者を作成するか管理者を復旧すると、その人が Primary Owner になります。この機能より前に導入したワークスペースでは、アップグレード時に最後に作成または復旧した管理者が、その人が有効な管理者でなければ最も古い有効な管理者が選ばれます。
+
+**引き継ぎ.** 現在の Primary Owner がログイン中のセッションから `POST /v1/workspaces/{id}/primary-owner` に `user_id`（受け取る管理者）と `current_password`（自分の現在のパスワード）を送ります。相手の承諾なしにすぐ移り、前の人は管理者のままです。受け取る人は、このワークスペースの有効な管理者である必要があります。API key では呼べません。監査記録に `transfer_primary_owner` が残り、受け取った人のコンソールには 14 日間お知らせが表示されます。SSO だけでログインする Primary Owner はパスワードがないため、[運用者コマンド](/run-server/self-hosting/recover#프라이머리-오너가-사라졌을-때)を使います。
 
 - 一度に membership を無効にし、その人のログインセッションすべてとその workspace の個人 key を失効させ、連携した Slack アカウントを回収します。エージェント key には触れません。
 - その人がリクエストした turn は停止します。待ち行列のものはキャンセルされ、実行中のものは中断され、回答待ちで保留中のものは破棄されます。ほかの人がリクエストした turn はそのまま実行されます。
+- 離れたメンバーの実行中のターンには中断を要求します。worker がチェックポイントを残してターンを終えると 7 種の資格情報を失効させ、他の人の待機中のターンを新しい worker が引き継ぎます。10 秒以内に終わらなければ資格情報を強制的に失効させ、結果が不明なターンには既存の復旧ルールを適用します。他の人の実行中のターンは終了まで待ちます。 離れたメンバーのターンが 10 秒以内に終わらなければ、他の人の待機中のターンも復旧の判断を待ちます。
 - その人が作った閉じていないセッションのうち、共有範囲が「自分だけ」のものは凍結されます。新しいメッセージ、承認の回答、再開を受け付けず、新しい実行も始まりません。管理者がコンソールで引き継ぎ待ちのセッションとして見て引き継ぐと、その管理者がリクエスト者になります。
 - ほかの共有範囲のセッションには印が付きません。書き込める人がそのまま使い続け、作成者も変わりません。エージェントの管理者は `GET /v1/agents/{id}/departed-requester-sessions` で、そのエージェントのセッションのうちリクエスト者がいなくなったもの（セッション id、作成日時、いなくなった人）を読めます。自分が見られるセッションだけが出ます。
 - **再有効化**は membership だけを戻します。失効したログインセッション、個人 key、Slack 連携、停止した turn は戻らないため、再ログインして key を新しく受け取ります。まだ誰も引き継いでいない凍結セッションは解除されます。
@@ -208,7 +202,7 @@ API_CONTAINER は、この環境の status と Docker project label で確認し
 
 - **読み取り.** 管理者はコンソールの設定 > ワークスペース > 監査ログで、期間・種類・人・エージェントで絞り込み、同じリクエストの行をつなげて見て、NDJSON ファイルにエクスポートします。MCP 呼び出しの行にはサーバーとツールが表示されます。絞り込みはアドレスにも載せられます（`?agent_id=`、`action=`、`period=day|week|month`、`kind=`、`actor_user_id=`）。この画面は管理者だけが開け、member・API key・スクリプトは `403` です。
 - **エクスポート.** `Accept: application/x-ndjson` を付けると、絞り込んだ行すべてを一行ずつ送り、最後の行は `{"kind":"end","rows":N}` です。行数やかかった時間で打ち切らず、ページごとに読んで合う行を最後まで送ります。API プロセスごとに一つの workspace で同時に一つだけ動き、同じプロセスに来た二つ目は拒否せず順番を待ちます。待っている間、その応答には `{"kind":"waiting","ahead":N}` の行だけが来ます（`N` は先に進むエクスポートの数で、変わったときと 15 秒ごとに送ります）。終わりの行がないファイルは完全ではないため、受け取った最後の行の `cursor` で呼び直します。
-- **保持期間.** 既定 90 日です。管理者がコンソール画面で 30〜3650 日の範囲で変えます（コンソール画面専用で、API key やスクリプトからは呼べません）。期間を過ぎた判定行も receipt も DB から削除しません。監査記録には保持期間内のものだけが出ます。
+- **保持期間.** 既定 90 日です。[Primary Owner](#5-멤버-내보내기와-인수) がコンソール画面で 30〜3650 日の範囲で変えます（コンソール画面専用で、API key やスクリプトからは呼べません）。期間を過ぎた判定行も receipt も DB から削除しません。監査記録には保持期間内のものだけが出ます。
 
 <a id="7-공유-범위-밖의-세션" />
 ### 7. 共有範囲外のセッション
@@ -245,14 +239,13 @@ API_CONTAINER は、この環境の status と Docker project label で確認し
 | ログイン（cookie） | `web_session_max_days` | 90 | 1〜365、または `null`（最大有効期間なし） |
 | 個人 key | `personal_key_max_days` | 365 | 1〜365、または `null` |
 | エージェント key | `agent_key_max_days` | 365 | 1〜365、または `null` |
-| 運用者 key（key CLI、`<owner_id>`） | `operator_key_max_days` | 365 | 1〜365、または `null` |
 | 組織管理 key（未提供） | `org_admin_key_max_days` | 90 | 1〜365。`null` は拒否されます |
 
 - **ログイン。** 14 日間使わないと終わる点はそのままです。加えて、どれだけ使っていても、ログインした時点から数えた最大有効期間に達すると終わります。その人は再度ログインし、その間もエージェントセッションはサーバーで動き続けます。最大有効期間はリクエストごとに読むため、値を下げるとすぐに効き、すでにそれより古いログインは次のリクエストで再ログインになります。
 - **key。** 最大有効期間は key の発行時に適用されます。期限なしで発行した key は 90 日、最大有効期間のほうが短ければその値になり、最大有効期間より先の期限は拒否されます（`400 BAD_REQUEST`、`details.reason_code: expires_beyond_max`）。すでにある key は、最大有効期間を変えても変わりません。期限があってもなくても同じです。
 - **最大有効期間なし。** `null` にすると、その種類には独自の終わりがありません。ログインは使っている間スライドし続け、期限なしで発行した key は取り消すまで有効です。
 - **receipt。** 変更のたびに、すべての種類の変更前と変更後の日数を持つ `set_credential_lifetimes` receipt が残ります。
-- **有効期限のない key への適用。** 有効期限のない key は、ワークスペースの管理者が適用したときにだけ期限を受け取ります。ワークスペースの管理者はまず **既存のキーにも適用** で、移す key の種類ごとの数とそのうち最も最近使われた時刻、有効期限のない運用者 key の数を確認します。適用すると、そのワークスペースで取り消されておらず期限のない個人 key とエージェント key が、その時点から 30 日後の期限を受け取るため、その日に切れる key はありません。すでにある key に適用すると、種類の最大有効期間にかかわらず 30 日の猶予を与えます。新しく発行する key は最大有効期間に従います。最大有効期間のない種類、すでに期限がある key（どれほど先の日付でも）、運用者 key はそのままです。移した key には `lifetime_applied_at` が残り、その key を見る人（個人 key は発行者、エージェント key はそのエージェントの管理者）の key 一覧（`GET /v1/api-keys`）に載ります。Slack やメールなどの通知は別に送りません。移した key があれば種類ごとの数とその期限を持つ `apply_credential_lifetimes` receipt が残り、なければ何も書きません。この二つの画面はログインしたワークスペースの管理者だけが使えます（API key・スクリプトは `403`）。
+- **有効期限のない key への適用。** 有効期限のない key は、ワークスペースの管理者が適用したときにだけ期限を受け取ります。ワークスペースの管理者はまず **既存のキーにも適用** で、移す key の種類ごとの数とそのうち最も最近使われた時刻を確認します。適用すると、そのワークスペースで取り消されておらず期限のない個人 key とエージェント key が、その時点から 30 日後の期限を受け取るため、その日に切れる key はありません。すでにある key に適用すると、種類の最大有効期間にかかわらず 30 日の猶予を与えます。新しく発行する key は最大有効期間に従います。最大有効期間のない種類、すでに期限がある key（どれほど先の日付でも）はそのままです。移した key には `lifetime_applied_at` が残り、その key を見る人（個人 key は発行者、エージェント key はそのエージェントの管理者）の key 一覧（`GET /v1/api-keys`）に載ります。Slack やメールなどの通知は別に送りません。移した key があれば種類ごとの数とその期限を持つ `apply_credential_lifetimes` receipt が残り、なければ何も書きません。この二つの画面はログインしたワークスペースの管理者だけが使えます（API key・スクリプトは `403`）。
 - **ログインの最大有効期間が防ぐもの。** パスワードログインを閉じたインストール（`emergency_only`）では、再ログインの時が、社内 SSO にその人のアカウントがまだあるかを問い合わせる時です。パスワードが開いていると、SSO から外された人もパスワードで再び入れるため、メンバーを無効化します（[手順 5](#5-멤버-내보내기와-인수)）。
 
 <a id="9-slack-운영자-cli" />

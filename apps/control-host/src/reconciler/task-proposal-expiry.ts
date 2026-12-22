@@ -15,11 +15,26 @@ export async function runTaskProposalExpiry(input: {
     limit: number;
     dryRun: boolean;
   }) => Promise<TaskProposalExpiry>;
+  /** Pauses the look-around routines these runs' expiries leave ignored. */
+  stopIgnored: (runIds: string[]) => Promise<void>;
 }): Promise<TaskProposalExpiry> {
   const result = await input.expire({
     limit: await input.closedPerPass(),
     dryRun: input.dryRun,
   });
+  const runIds = result.expired.flatMap((p) =>
+    p.routineRunId === null ? [] : [p.routineRunId],
+  );
+  // A routine missed here is judged again when its next run's proposals
+  // expire.
+  if (!input.dryRun && runIds.length > 0) {
+    await input.stopIgnored(runIds).catch((error: unknown) => {
+      input.logger.warn("Ignored look-around routines not stopped", {
+        run_count: runIds.length,
+        error: error instanceof Error ? error.message : String(error),
+      });
+    });
+  }
   // A press on one still showing [Start] is answered `expired` all the same;
   // the Slack role's own pass closes the post later.
   for (const { proposal, error } of result.unclosed) {

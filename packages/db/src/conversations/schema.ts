@@ -8,6 +8,7 @@ import {
   CONVERSATION_KIND_VALUES,
   CONVERSATION_PROPOSAL_EFFECT_VALUES,
   CONVERSATION_ROUTE_EFFECT_VALUES,
+  CONVERSATION_ROUTINE_PROPOSAL_EFFECT_VALUES,
   CONVERSATION_TASK_EFFECT_VALUES,
   CONVERSATION_TURN_CALL_REFUSAL_VALUES,
   CONVERSATION_TURN_DECISION_VALUES,
@@ -28,6 +29,7 @@ import {
   type ConversationKind,
   type ConversationProposalEffect,
   type ConversationRouteEffect,
+  type ConversationRoutineProposalEffect,
   type ConversationTaskEffect,
   type ConversationTopicId,
   type ConversationTurnCallRefusal,
@@ -45,11 +47,6 @@ import {
   type EngagementKind,
   type SessionId,
   SLACK_CHANNEL_NAME_MAX,
-  TASK_PROPOSAL_STATE_VALUES,
-  TASK_PROPOSAL_WITHDRAWN_REASON_VALUES,
-  type TaskProposalId,
-  type TaskProposalState,
-  type TaskProposalWithdrawnReason,
 } from "@werft-ai/contracts";
 import {
   REPOSITORY_PATH_CHARS,
@@ -57,6 +54,7 @@ import {
   type RepositoryReadKind,
 } from "@werft-ai/contracts/repository-reads";
 import type {
+  ConversationRoutineDraft,
   ConversationTaskDraft,
   ConversationTurnSurfaceSubject,
   StoredSourceSet,
@@ -252,6 +250,8 @@ export const conversationTopics = pgTable(
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
+    /** Since when `!mute` keeps the agent's answers out of its thread; null: they go. */
+    mutedAt: timestamp("muted_at", { withTimezone: true }),
   },
   (table) => [
     foreignKey({
@@ -330,17 +330,21 @@ export const conversationTurns = pgTable(
     // of the request, never the request; or a propose_task decision's, of
     // the task it proposes. Set with those decisions alone.
     taskDraft: jsonb("task_draft").$type<ConversationTaskDraft>(),
+    // A propose_routine decision's routine, as the model read the request:
+    // with that decision always, and with no other.
+    routineDraft: jsonb("routine_draft").$type<ConversationRoutineDraft>(),
     // A mention turn's Slack decision subject as its message was judged,
     // which its new task is judged on again.
     slackSubject:
       jsonb("slack_subject").$type<ConversationTurnSurfaceSubject>(),
     // What became of a spawn_task decision's task, of a route_to_task
-    // decision's hand-off, or of a propose_task decision's proposal, once
-    // its effect ran.
+    // decision's hand-off, or of a propose_task or propose_routine
+    // decision's proposal, once its effect ran.
     taskEffect: text("task_effect").$type<
       | ConversationTaskEffect
       | ConversationRouteEffect
       | ConversationProposalEffect
+      | ConversationRoutineProposalEffect
     >(),
     // The open task a route_to_task decision named, as its tool checked it;
     // set with that decision alone, and checked again by its effect.
@@ -467,7 +471,11 @@ export const conversationTurns = pgTable(
     ),
     check(
       "conversation_turns_task_check",
-      sql`(${table.taskDraft} IS NULL OR ${table.decision} IS NOT DISTINCT FROM 'spawn_task' OR ${table.decision} IS NOT DISTINCT FROM 'propose_task') AND (${table.routedSessionId} IS NULL OR ${table.decision} IS NOT DISTINCT FROM 'route_to_task') AND (${table.taskEffect} IS NULL OR (${table.decision} IS NOT DISTINCT FROM 'spawn_task' AND ${table.taskEffect} IN (${sql.raw(sqlList(CONVERSATION_TASK_EFFECT_VALUES))})) OR (${table.decision} IS NOT DISTINCT FROM 'route_to_task' AND ${table.taskEffect} IN (${sql.raw(sqlList(CONVERSATION_ROUTE_EFFECT_VALUES))}) AND (${table.taskEffect} <> 'routed' OR ${table.routedSessionId} IS NOT NULL)) OR (${table.decision} IS NOT DISTINCT FROM 'propose_task' AND ${table.taskEffect} IN (${sql.raw(sqlList(CONVERSATION_PROPOSAL_EFFECT_VALUES))})))`,
+      sql`(${table.taskDraft} IS NULL OR ${table.decision} IS NOT DISTINCT FROM 'spawn_task' OR ${table.decision} IS NOT DISTINCT FROM 'propose_task') AND (${table.routedSessionId} IS NULL OR ${table.decision} IS NOT DISTINCT FROM 'route_to_task') AND (${table.taskEffect} IS NULL OR (${table.decision} IS NOT DISTINCT FROM 'spawn_task' AND ${table.taskEffect} IN (${sql.raw(sqlList(CONVERSATION_TASK_EFFECT_VALUES))})) OR (${table.decision} IS NOT DISTINCT FROM 'route_to_task' AND ${table.taskEffect} IN (${sql.raw(sqlList(CONVERSATION_ROUTE_EFFECT_VALUES))}) AND (${table.taskEffect} <> 'routed' OR ${table.routedSessionId} IS NOT NULL)) OR (${table.decision} IS NOT DISTINCT FROM 'propose_task' AND ${table.taskEffect} IN (${sql.raw(sqlList(CONVERSATION_PROPOSAL_EFFECT_VALUES))})) OR (${table.decision} IS NOT DISTINCT FROM 'propose_routine' AND ${table.taskEffect} IN (${sql.raw(sqlList(CONVERSATION_ROUTINE_PROPOSAL_EFFECT_VALUES))})))`,
+    ),
+    check(
+      "conversation_turns_routine_check",
+      sql`(${table.routineDraft} IS NOT NULL) = (${table.decision} IS NOT DISTINCT FROM 'propose_routine')`,
     ),
     check(
       "conversation_turns_text_check",
@@ -550,6 +558,11 @@ export const conversationTurnPermits = pgTable(
     toolCalls: integer("tool_calls").notNull().default(0),
     threadReads: integer("thread_reads").notNull().default(0),
     readTools: text("read_tools").array().default(sql`'{}'::text[]`),
+    // When GitHub refused one of its repository reads for its rate limit:
+    // GitHub is not asked again in the turn. Null: not refused so.
+    repositoryReadsClosedAt: timestamp("repository_reads_closed_at", {
+      withTimezone: true,
+    }),
     expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
     // The last call it was refused, and why: what the turn ended on.
     refusal: text().$type<ConversationTurnCallRefusal>(),
@@ -1101,146 +1114,6 @@ export const conversationEngagements = pgTable(
     ),
     check(
       "conversation_engagements_slack_check",
-      sql`${table.teamId} ~ '^[A-Za-z0-9_-]{1,64}$' AND ${table.channelId} ~ '^[A-Za-z0-9_-]{1,64}$' AND ${table.ts} ~ '^[0-9]{1,20}\\.[0-9]{1,20}$'`,
-    ),
-  ],
-);
-
-/**
- * A task an agent proposed in a topic's Slack thread on its own, from one
- * message there, by one turn of its own. Leaves `open` once: `started` by a
- * person, `expired`, or `withdrawn`. Goes with its turn.
- */
-export const taskProposals = pgTable(
-  "task_proposals",
-  {
-    id: uuid().$type<TaskProposalId>().primaryKey(),
-    workspaceId: uuid("workspace_id").notNull(),
-    agentId: uuid("agent_id").notNull(),
-    conversationId: uuid("conversation_id").$type<ConversationId>().notNull(),
-    topicId: uuid("topic_id").$type<ConversationTopicId>().notNull(),
-    turnId: uuid("turn_id").$type<ConversationTurnId>().notNull(),
-    sourceTs: text("source_ts").notNull(),
-    // The model's reading of what to do, never the thread's text.
-    draft: jsonb().$type<ConversationTaskDraft>().notNull(),
-    state: text().$type<TaskProposalState>().notNull(),
-    openedAt: timestamp("opened_at", { withTimezone: true })
-      .notNull()
-      .defaultNow(),
-    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
-    // The person who started it: its task's requester.
-    startedByUserId: uuid("started_by_user_id"),
-    startedAt: timestamp("started_at", { withTimezone: true }),
-    startedSessionId: uuid("started_session_id"),
-    endedAt: timestamp("ended_at", { withTimezone: true }),
-    // Its turn's sources had more than a set lists: the refs below are the
-    // first of them.
-    sourcesOverflow: boolean("sources_overflow").notNull().default(false),
-    // When a person first wrote in its thread after it opened and before it
-    // expired, read off that post's ts; never who, nor what.
-    firstReplyAt: timestamp("first_reply_at", { withTimezone: true }),
-    // Opened by a release that writes `first_reply_at`; false on a row
-    // opened before, whose replies went unrecorded.
-    repliesRecorded: boolean("replies_recorded").notNull().default(false),
-    // A withdrawn one's alone. One withdrawn before the column, or by an
-    // older image, has none: it was withdrawn for a deleted source.
-    withdrawnReason:
-      text("withdrawn_reason").$type<TaskProposalWithdrawnReason>(),
-    // The reply it was started with, in its thread: its place alone, read
-    // again from Slack when its starter's next press opens the task.
-    startReplyTs: text("start_reply_ts"),
-  },
-  (table) => [
-    foreignKey({
-      name: "task_proposals_agent_fk",
-      columns: [table.workspaceId, table.agentId],
-      foreignColumns: [agents.workspaceId, agents.id],
-    }),
-    foreignKey({
-      name: "task_proposals_conversation_fk",
-      columns: [table.conversationId],
-      foreignColumns: [conversations.id],
-    }),
-    foreignKey({
-      name: "task_proposals_topic_fk",
-      columns: [table.topicId],
-      foreignColumns: [conversationTopics.id],
-    }),
-    // A delete of the conversation's records takes its turns, and these.
-    foreignKey({
-      name: "task_proposals_turn_fk",
-      columns: [table.turnId],
-      foreignColumns: [conversationTurns.id],
-    }).onDelete("cascade"),
-    foreignKey({
-      name: "task_proposals_session_fk",
-      columns: [table.startedSessionId],
-      foreignColumns: [sessions.id],
-    }),
-    unique("task_proposals_turn_uniq").on(table.turnId),
-    index("task_proposals_topic_idx").on(table.topicId),
-    index("task_proposals_open_expiry_idx")
-      .on(table.expiresAt)
-      .where(sql`${table.state} = 'open'`),
-    check(
-      "task_proposals_state_check",
-      sql`${table.state} IN (${sql.raw(sqlList(TASK_PROPOSAL_STATE_VALUES))})`,
-    ),
-    check(
-      "task_proposals_withdrawn_check",
-      sql`${table.withdrawnReason} IS NULL OR (${table.state} = 'withdrawn' AND ${table.withdrawnReason} IN (${sql.raw(sqlList(TASK_PROPOSAL_WITHDRAWN_REASON_VALUES))}))`,
-    ),
-    check(
-      "task_proposals_source_check",
-      sql`${table.sourceTs} ~ '^[0-9]{1,20}\\.[0-9]{1,20}$'`,
-    ),
-    check(
-      "task_proposals_start_reply_check",
-      sql`${table.startReplyTs} IS NULL OR (${table.state} = 'started' AND ${table.startReplyTs} ~ '^[0-9]{1,20}\\.[0-9]{1,20}$')`,
-    ),
-    check(
-      "task_proposals_shape_check",
-      sql`${table.expiresAt} > ${table.openedAt} AND CASE ${table.state}
-        WHEN 'open' THEN ${table.startedByUserId} IS NULL AND ${table.startedAt} IS NULL AND ${table.startedSessionId} IS NULL AND ${table.endedAt} IS NULL
-        WHEN 'started' THEN ${table.startedByUserId} IS NOT NULL AND ${table.startedAt} IS NOT NULL AND ${table.endedAt} IS NULL
-        ELSE ${table.startedByUserId} IS NULL AND ${table.startedAt} IS NULL AND ${table.startedSessionId} IS NULL AND ${table.endedAt} IS NOT NULL
-      END`,
-    ),
-  ],
-);
-
-/**
- * A Slack message a task proposal came from, by its place alone: what a
- * delete of that message finds the proposal by.
- */
-export const taskProposalSources = pgTable(
-  "task_proposal_sources",
-  {
-    proposalId: uuid("proposal_id").$type<TaskProposalId>().notNull(),
-    workspaceId: uuid("workspace_id").notNull(),
-    teamId: text("team_id").notNull(),
-    channelId: text("channel_id").notNull(),
-    ts: text().notNull(),
-  },
-  (table) => [
-    primaryKey({
-      name: "task_proposal_sources_pkey",
-      columns: [table.proposalId, table.teamId, table.channelId, table.ts],
-    }),
-    foreignKey({
-      name: "task_proposal_sources_proposal_fk",
-      columns: [table.proposalId],
-      foreignColumns: [taskProposals.id],
-    }).onDelete("cascade"),
-    // A delete mark names a message by workspace, not agent.
-    index("task_proposal_sources_message_idx").on(
-      table.workspaceId,
-      table.teamId,
-      table.channelId,
-      table.ts,
-    ),
-    check(
-      "task_proposal_sources_slack_check",
       sql`${table.teamId} ~ '^[A-Za-z0-9_-]{1,64}$' AND ${table.channelId} ~ '^[A-Za-z0-9_-]{1,64}$' AND ${table.ts} ~ '^[0-9]{1,20}\\.[0-9]{1,20}$'`,
     ),
   ],

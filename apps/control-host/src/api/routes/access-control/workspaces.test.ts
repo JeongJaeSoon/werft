@@ -9,6 +9,7 @@ import {
   REQUEST_BODY_MAX_BYTES,
   slackGuestResponseSchema,
   webFetchPreflightResponseSchema,
+  webSearchResponseSchema,
 } from "@werft-ai/contracts";
 import {
   type AuditRetentionStore,
@@ -17,11 +18,14 @@ import {
   type DecisionLog,
   type PersonalMcpReviewSettingStore,
   type Principal,
+  type PublicWebReadSettingStore,
   type SlackGuestSettingStore,
   type WebFetchPreflightSettingStore,
+  type WebSearchSettingStore,
 } from "@werft-ai/platform";
 import { fakeWebSessions } from "../../../testing/web-session.ts";
 import { recordRouteErrors } from "../../route-error-coverage.ts";
+import { adminIsPrimaryOwner } from "../../test-support/primary-owner.ts";
 import { registerWorkspaceRoutes } from "./workspaces.ts";
 
 const createApiApp = recordRouteErrors(
@@ -85,6 +89,40 @@ const webFetchPreflight: WebFetchPreflightSettingStore = {
   },
 };
 
+const webSearchStored = new Map<string, unknown>([
+  [WORKSPACE, { enabled: false, domains: null }],
+]);
+const webSearchWrites: { principal: Principal; actorUserId: string }[] = [];
+const WEB_SEARCH_RECEIPT = "019a0000-0000-7000-8000-00000000f003";
+const webSearch: WebSearchSettingStore = {
+  async setWebSearch({
+    workspaceId,
+    actorUserId,
+    principal,
+    enabled,
+    domains,
+  }) {
+    if (storageDown) {
+      throw Object.assign(new Error("connection refused"), {
+        code: "ECONNREFUSED",
+      });
+    }
+    if (!webSearchStored.has(workspaceId)) return null;
+    webSearchStored.set(workspaceId, { enabled, domains });
+    webSearchWrites.push({ principal, actorUserId });
+    return WEB_SEARCH_RECEIPT;
+  },
+};
+
+const publicWebReadWrites: { workspaceId: string; enabled: boolean }[] = [];
+const PUBLIC_WEB_READ_RECEIPT = "019a0000-0000-7000-8000-00000000f003";
+const publicWebRead: PublicWebReadSettingStore = {
+  async setPublicWebRead({ workspaceId, enabled }) {
+    publicWebReadWrites.push({ workspaceId, enabled });
+    return PUBLIC_WEB_READ_RECEIPT;
+  },
+};
+
 const reviewAll = new Map<string, boolean>([[WORKSPACE, false]]);
 const reviewWrites: { principal: Principal; actorUserId: string }[] = [];
 const REVIEW_RECEIPT = "019a0000-0000-7000-8000-00000000f002";
@@ -110,10 +148,15 @@ const app = createApiApp({
   keyStore,
   registerRoutes: (router) =>
     registerWorkspaceRoutes(router, {
-      authorization: createAuthorizationPolicy({ decisions }),
+      authorization: createAuthorizationPolicy({
+        identity: adminIsPrimaryOwner,
+        decisions,
+      }),
       retention,
       slackGuests,
       webFetchPreflight,
+      webSearch,
+      publicWebRead,
       personalMcpReview,
     }),
 });
@@ -416,6 +459,209 @@ test("the WebFetch host check needs a session and a workspace that is the caller
   }
 });
 
+function setWebSearch(
+  cookie: string | null,
+  body: unknown,
+  workspaceId = WORKSPACE,
+) {
+  return app.request(`/v1/workspaces/${workspaceId}/web-search`, {
+    method: "POST",
+    headers: {
+      ...(cookie === null ? {} : { Cookie: cookie }),
+      [CSRF_HEADER_NAME]: CSRF_HEADER_VALUE,
+      "Content-Type": "application/json",
+    },
+    body: typeof body === "string" ? body : JSON.stringify(body),
+  });
+}
+
+test("[보안] an admin turns web search on with a domain list and off again, with the receipt of each change", async () => {
+  for (const body of [
+    {
+      web_search: true,
+      web_search_domains: {
+        kind: "allow",
+        domains: ["docs.example.com", "example.org/blog"],
+      },
+    },
+    { web_search: false, web_search_domains: null },
+  ]) {
+    recorded.length = 0;
+    webSearchWrites.length = 0;
+    const response = await setWebSearch(cookieFor("admin"), body);
+    expect(response.status).toBe(200);
+    expect(webSearchResponseSchema.parse(await response.json())).toEqual({
+      ...body,
+      receipt_id: WEB_SEARCH_RECEIPT,
+    } as never);
+    expect(webSearchStored.get(WORKSPACE)).toEqual({
+      enabled: body.web_search,
+      domains: body.web_search_domains,
+    });
+    expect(recorded).toEqual([
+      expect.objectContaining({
+        action: "workspace.manage",
+        resource: { kind: "workspace", id: WORKSPACE, owner_scope: WORKSPACE },
+      }),
+    ]);
+    expect(webSearchWrites).toEqual([
+      {
+        actorUserId: expect.any(String),
+        principal: expect.objectContaining({
+          actor: expect.objectContaining({
+            userId: webSearchWrites[0]?.actorUserId,
+          }),
+        }),
+      },
+    ]);
+  }
+});
+
+test("[보안] a member is refused web search before the body is read, and it stays as it was", async () => {
+  webSearchStored.set(WORKSPACE, { enabled: false, domains: null });
+  for (const body of [
+    { web_search: true, web_search_domains: null },
+    "not json",
+  ]) {
+    const response = await setWebSearch(cookieFor("member"), body);
+    expect(response.status).toBe(403);
+    expect(
+      apiErrorResponseSchema.parse(await response.json()).error,
+    ).toMatchObject({ code: "FORBIDDEN", details: { reason_code: "role" } });
+  }
+  expect(webSearchStored.get(WORKSPACE)).toEqual({
+    enabled: false,
+    domains: null,
+  });
+});
+
+test("web search takes a switch and one list of domains without a scheme, nothing else", async () => {
+  webSearchStored.set(WORKSPACE, { enabled: false, domains: null });
+  for (const body of [
+    { web_search: "true", web_search_domains: null },
+    { web_search: true },
+    { web_search: true, web_search_domains: null, extra: 1 },
+    {
+      web_search: true,
+      web_search_domains: { kind: "allow", domains: [] },
+    },
+    {
+      web_search: true,
+      web_search_domains: { kind: "both", domains: ["example.com"] },
+    },
+    ...[
+      "https://example.com",
+      "Example.com",
+      "*.example.com",
+      "example",
+      "example.com?q=1",
+      "a b.com",
+    ].map((domain) => ({
+      web_search: true,
+      web_search_domains: { kind: "block", domains: [domain] },
+    })),
+    {
+      web_search: true,
+      web_search_domains: {
+        kind: "allow",
+        domains: Array.from({ length: 101 }, (_, at) => `d${at}.example.com`),
+      },
+    },
+  ]) {
+    const response = await setWebSearch(cookieFor("admin"), body);
+    expect(response.status, JSON.stringify(body)).toBe(400);
+  }
+  expect(
+    (
+      await setWebSearch(
+        cookieFor("admin"),
+        `{"web_search":${" ".repeat(REQUEST_BODY_MAX_BYTES)}false,"web_search_domains":null}`,
+      )
+    ).status,
+  ).toBe(413);
+  expect(webSearchStored.get(WORKSPACE)).toEqual({
+    enabled: false,
+    domains: null,
+  });
+});
+
+test("web search needs a session and a workspace that is the caller's", async () => {
+  const body = { web_search: true, web_search_domains: null };
+  expect((await setWebSearch(null, body)).status).toBe(401);
+  expect(
+    (await setWebSearch(cookieFor("admin"), body, OTHER_WORKSPACE)).status,
+  ).toBe(404);
+  storageDown = true;
+  try {
+    expect((await setWebSearch(cookieFor("admin"), body)).status).toBe(503);
+  } finally {
+    storageDown = false;
+  }
+});
+
+function setPublicWebRead(
+  cookie: string | null,
+  body: unknown,
+  workspaceId = WORKSPACE,
+) {
+  return app.request(`/v1/workspaces/${workspaceId}/public-web-read`, {
+    method: "POST",
+    headers: {
+      ...(cookie === null ? {} : { Cookie: cookie }),
+      [CSRF_HEADER_NAME]: CSRF_HEADER_VALUE,
+      "Content-Type": "application/json",
+    },
+    body: typeof body === "string" ? body : JSON.stringify(body),
+  });
+}
+
+test("[보안] an admin turns public web read on and off, with the receipt of each change", async () => {
+  for (const enabled of [true, false]) {
+    publicWebReadWrites.length = 0;
+    const response = await setPublicWebRead(cookieFor("admin"), {
+      public_web_read: enabled,
+    });
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({
+      public_web_read: enabled,
+      receipt_id: PUBLIC_WEB_READ_RECEIPT,
+    });
+    expect(publicWebReadWrites).toEqual([{ workspaceId: WORKSPACE, enabled }]);
+  }
+});
+
+test("[보안] a member is refused public web read before the body is read", async () => {
+  publicWebReadWrites.length = 0;
+  for (const body of [{ public_web_read: true }, "not json"]) {
+    const response = await setPublicWebRead(cookieFor("member"), body);
+    expect(response.status).toBe(403);
+    expect(
+      apiErrorResponseSchema.parse(await response.json()).error,
+    ).toMatchObject({ code: "FORBIDDEN", details: { reason_code: "role" } });
+  }
+  expect(publicWebReadWrites).toEqual([]);
+});
+
+test("public web read takes one boolean, from a session, for the caller's workspace", async () => {
+  publicWebReadWrites.length = 0;
+  const body = { public_web_read: true };
+  const statuses = [];
+  for (const bad of [
+    { public_web_read: "true" },
+    {},
+    { ...body, extra: 1 },
+    `{"public_web_read":${" ".repeat(REQUEST_BODY_MAX_BYTES)}true}`,
+  ]) {
+    statuses.push((await setPublicWebRead(cookieFor("admin"), bad)).status);
+  }
+  statuses.push((await setPublicWebRead(null, body)).status);
+  statuses.push(
+    (await setPublicWebRead(cookieFor("admin"), body, OTHER_WORKSPACE)).status,
+  );
+  expect(statuses).toEqual([400, 400, 400, 413, 401, 404]);
+  expect(publicWebReadWrites).toEqual([]);
+});
+
 function setPersonalMcpReview(
   auth: { cookie: string } | { key: true } | null,
   body: unknown,
@@ -499,6 +745,8 @@ test("an API key is refused the review switch even by a policy that allows it, s
         retention,
         slackGuests,
         webFetchPreflight,
+        webSearch,
+        publicWebRead,
         personalMcpReview,
       }),
   });

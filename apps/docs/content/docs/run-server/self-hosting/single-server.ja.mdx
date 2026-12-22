@@ -7,6 +7,8 @@ audience: "Linux 設置担当者"
 outcome: "永続 S3 を使うサーバーの ready 応答を確認します"
 ---
 
+現在の Linux worker イメージはモデルの認証情報を渡す前に Claude エンジンのメモリ保護を確認します。この保護にはホスト側の Yama 設定は不要です。
+
 ## 作業内容 [#무엇을-하게-되나]
 
 Linux 設置担当者が Linux サーバー一台に公開イメージを digest で固定して Docker Compose で Werft を設置し、`/readyz` と `/docs` の応答を確認します。既定の経路は [GitHub Releases](https://github.com/JeongJaeSoon/werft/releases/latest) で Latest に指定された `v*` リリースのバンドルを取得し、checkout なしで設置する方法です（[リリースバンドルを取得する](#릴리스-번들로-받기)）。
@@ -228,6 +230,14 @@ scripts/test-ops.sh setup-link --email <admin-email> --out "$DEPLOYMENT_DIR/admi
 ```
 
 ファイル内の `accept_url`（なければコンソールアドレスの後ろに `accept_path`）を開き、指定したメールで管理者を作成します。ブラウザがない環境の手順とファイル項目は [最初の管理者と利用者 key の発行](/run-server/self-hosting/users-and-keys)を参照してください。リンクは一度使うと無効になり 24 時間で失効します。紛失・失効時は別ファイル名で再実行すると新しいリンクが発行され旧リンクは無効化されます。管理者作成後はファイルを作らず終了コード 1 で終了します。
+
+3. 会話ランタイム（Slack のメンションと DM にすぐ応答するプロセス）も動かすには、`deploy` に `--conversation-runtime` を付けます。すでにデプロイした環境では `start` に付けて追加します。一度付けると環境の状態に残り、以後の `start` と `upgrade` でもランタイムが一緒に動きます。
+
+```bash
+scripts/test-ops.sh start --conversation-runtime
+```
+
+ランタイムはメモリを `2560m` 追加で使います。env ファイルに入れる値はありません。ランタイムが API に登録して自分用のシークレットを受け取ります。`scripts/test-ops.sh status` で `conversation-runtime` が healthy であることを確認してください。止めるには、先に `on` か `shadow` のエージェントを [会話方式の変更（運用者）](/integrations/slack-use) の方法で **オフ** に下げます。該当するエージェントはデータベースで `SELECT id, name, conversation_rollout FROM agents WHERE conversation_rollout <> 'off' AND deleted_at IS NULL;` を実行して探します。そのあと `stop` したら `/var/lib/werft/test-ops/conversation-runtime`（`TEST_OPS_STATE_DIR` を変えた場合はその配下）を削除して `start` します。
 
 ## 確認 [#확인]
 

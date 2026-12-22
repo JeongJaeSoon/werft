@@ -9,7 +9,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join, normalize, relative } from "node:path";
+import { dirname, join, relative } from "node:path";
 import {
   alwaysWith,
   assign,
@@ -169,6 +169,7 @@ function plan(
       GITHUB_OUTPUT: f.output,
       GH_REPO: "owner/repo",
       HEAD_SHA: head,
+      GITHUB_STEP_SUMMARY: join(f.temporary, "summary"),
       ...env,
       PATH: `${fakeGh(gh)}:${env.PATH ?? Bun.env.PATH}`,
     },
@@ -178,6 +179,10 @@ function plan(
     base: diffBase,
     dropped,
     selected,
+    observed,
+    compose_scenes: composeScenes,
+    web_e2e: webE2e,
+    otel,
     ...output
   } = Object.fromEntries(
     written
@@ -186,6 +191,7 @@ function plan(
       .filter(Boolean)
       .map((line) => line.split("=")),
   );
+  const summary = join(f.temporary, "summary");
   return {
     exitCode: result.exitCode,
     output,
@@ -195,6 +201,15 @@ function plan(
     dropped,
     /** The domains a pull request with a main push's diff would run. */
     selected,
+    /** What a pull request of CI files would select without them (shown only). */
+    observed,
+    summary: existsSync(summary) ? readFileSync(summary, "utf8") : "",
+    /** Whether compose-scenes runs: tested on its own, below. */
+    composeScenes,
+    /** Whether web-e2e runs: tested on its own, below. */
+    webE2e,
+    /** Whether otel-ingest runs: tested on its own, below. */
+    otel,
     stdout: result.stdout.toString(),
     stderr: result.stderr.toString(),
   };
@@ -374,36 +389,6 @@ test("the full plan lists exactly the declared integration domains", () => {
   );
 });
 
-test("repository metadata and agent notes count as prose", () => {
-  for (const path of [
-    "AGENTS.md",
-    "CONTRIBUTING.md",
-    ".claude/skills/verify/SKILL.md",
-    ".claude/skills/verify/run.sh",
-    ".claude/skills/verify/scripts/shot.mjs",
-    ".github/ISSUE_TEMPLATE/bug.yml",
-    ".github/pull_request_template.md",
-  ]) {
-    const result = plan(fixture(undefined, [path]));
-    expect(result.exitCode).toBe(0);
-    expect(result.output.docs_only).toBe("true");
-    expect(result.output.domains).toBe("[]");
-  }
-});
-
-test("generated, executable and workflow files next to prose are not prose", () => {
-  for (const path of [
-    "THIRD_PARTY_NOTICES.md",
-    "scripts/verify/github-sandbox/settings.json",
-    "scripts/verify/up.sh",
-    ".github/workflows/ci.yml",
-    ".github/actions/setup/README.md",
-    ".github/scripts/ci-plan.sh",
-  ]) {
-    expect(plan(fixture(undefined, [path])).output).toEqual(prPlan(path));
-  }
-});
-
 describe("changelog fragments", () => {
   const fragment = "changelog.d/94S-1.md";
   const prose = {
@@ -437,18 +422,6 @@ describe("changelog fragments", () => {
       expect(plan(fixture(undefined, [path, fragment])).output).toEqual(
         plan(fixture(undefined, [path])).output,
       );
-    }
-  });
-
-  // Only a .md file directly in changelog.d/ is a fragment; the release
-  // tests refuse anything else there, so it keeps the plan of an unknown path.
-  test("anything else under changelog.d/ is not prose", () => {
-    for (const path of [
-      "changelog.d/94S-1.txt",
-      "changelog.d/a/94S-1.md",
-      "changelog.d/.md",
-    ]) {
-      expect(plan(fixture(undefined, [path])).output).toEqual(prPlan(path));
     }
   });
 
@@ -520,87 +493,28 @@ test("any shared path next to a web change brings back everything", () => {
   }
 });
 
-test("a pull request runs k8s-smoke only for what the kind install builds or runs", () => {
-  for (const path of [
-    "deploy/kind/up.sh",
-    "deploy/helm/werft/templates/api.yaml",
-    "packages/adapters/execution/kubernetes/src/backend.ts",
-    "apps/control-host/src/scheduler/launch.ts",
-    "packages/platform/src/scheduler/index.ts",
-    "packages/testkit/src/fakes/github-main.ts",
-    "packages/testkit/src/fakes/anthropic-main.ts",
-    "infra/localstack/init/10-create-resources.sh",
-    "apps/worker/Dockerfile",
-    "bun.lock",
-    ".github/actions/image-cache/action.yml",
-  ]) {
-    expect({ path, k8s: plan(fixture(undefined, [path])).output.k8s }).toEqual({
-      path,
-      k8s: "true",
-    });
-  }
-  for (const path of [
-    "packages/db/src/a.ts",
-    "apps/control-host/src/api/a.ts",
-    "apps/worker/src/a.ts",
-  ]) {
-    expect({ path, plan: plan(fixture(undefined, [path])).output }).toEqual({
-      path,
-      plan: shared,
-    });
-  }
+// Which paths each list holds: tests/ci-plan.paths.test.ts.
+test("a pull request runs k8s-smoke for a path the kind install builds or runs, not for app code", () => {
+  expect(plan(fixture(undefined, ["deploy/kind/up.sh"])).output).toEqual({
+    ...shared,
+    k8s: "true",
+  });
+  expect(plan(fixture(undefined, ["packages/db/src/a.ts"])).output).toEqual(
+    shared,
+  );
 });
 
-/** Paths only a main push runs the kind jobs for (ci-plan.sh is_publish_path). */
-const PUBLISH_PATHS = [
-  ".github/workflows/images.yml",
-  ".github/scripts/chart-package.ts",
-  ".github/scripts/chart-push.sh",
-  ".github/scripts/image-promote.sh",
-  ".github/scripts/release-auto.sh",
-  "scripts/k8s-api.sh",
-  "scripts/lib/seed-credentials.sh",
-  "scripts/image-prune.sh",
-  "scripts/fetch-pinned.ts",
-  "package.json",
-  "apps/worker/package.json",
-  "bunfig.toml",
-  "tsconfig.base.json",
-  "packages/adapters/runtimes/registry/src/index.ts",
-  "packages/runtime-core/src/image-runtime.ts",
-  "apps/worker/src/image-runtime.ts",
-  "apps/worker/git-hooks/pre-push",
-  "apps/worker/managed-settings.json",
-  "packages/testkit/src/seed-credentials-main.ts",
-  "packages/testkit/src/fakes/github.ts",
-  "packages/testkit/src/git-http.ts",
-  "apps/control-host/src/cli/settings.ts",
-  "apps/web/package.json",
-  "THIRD_PARTY_NOTICES.md",
-  "scripts/third-party-notices.ts",
-  "scripts/image-packages.ts",
-  "tests/e2e/owner-cookie.ts",
-  "tests/e2e/client.ts",
-  "tests/fixtures/settings/fake-model.json",
-];
-
-test("a main push runs the kind jobs only for chart, image and deploy paths", () => {
-  for (const path of [
-    "deploy/helm/werft/values.yaml",
-    "deploy/kind/smoke.sh",
-    "apps/worker/Dockerfile",
-    ".dockerignore",
-    "bun.lock",
-    ".github/workflows/ci.yml",
-    ...PUBLISH_PATHS,
-  ]) {
-    // Alone: no other path may be what selects it.
-    const f = fixture(undefined, [path]);
-    expect({ path, k8s: plan(f, "push").output.k8s }).toEqual({
+test("a main push runs the kind jobs for a k8s path and for a publish path, which a pull request leaves out", () => {
+  // Alone: no other path may be what selects it.
+  for (const path of ["deploy/kind/smoke.sh", "scripts/k8s-api.sh"]) {
+    expect({
       path,
-      k8s: "true",
-    });
+      k8s: plan(fixture(undefined, [path]), "push").output.k8s,
+    }).toEqual({ path, k8s: "true" });
   }
+  expect(plan(fixture(undefined, ["scripts/k8s-api.sh"])).output.k8s).toBe(
+    "false",
+  );
   const f = fixture(undefined, [
     "packages/db/src/a.ts",
     "apps/control-host/src/api/a.ts",
@@ -615,15 +529,6 @@ test("a main push runs the kind jobs only for chart, image and deploy paths", ()
   });
 });
 
-test("the paths a main push adds leave a pull request's selection alone", () => {
-  for (const path of PUBLISH_PATHS) {
-    expect({ path, k8s: plan(fixture(undefined, [path])).output.k8s }).toEqual({
-      path,
-      k8s: "false",
-    });
-  }
-});
-
 describe("a main push after push runs ci.yml's main group cancelled", () => {
   const dropping: Record<string, string> = { PLAN_DROPPED: "true" };
   /** A docs-only push of main: what a push of docs/a.md plans by itself. */
@@ -635,7 +540,8 @@ describe("a main push after push runs ci.yml's main group cancelled", () => {
     docs_only: "true",
     docs_pages: "false",
     helm: "false",
-    k8s: "false",
+    // Every main push of ci.yml runs the kind jobs.
+    k8s: "true",
     domains: "[]",
     ui_pack: "false",
   };
@@ -876,7 +782,7 @@ describe("a main push after push runs ci.yml's main group cancelled", () => {
     );
     expect(result.exitCode).toBe(0);
     expect(result.dropped).toBe("");
-    expect(result.output).toEqual(docsPush);
+    expect(result.output).toEqual({ ...docsPush, k8s: "false" });
   });
 
   test("only ci.yml's plan step sets PLAN_DROPPED", () => {
@@ -940,6 +846,120 @@ describe("a main commit a release needs runs the kind jobs", () => {
     expect(push(["v0.2.0"], "tagged")).toBe("false");
     expect(push(["v0.2.0"], "tagged", "docs/a.md")).toBe("false");
     expect(push(["v0.2.0"], "tagged", "changelog.d/94S-1.md")).toBe("false");
+  });
+});
+
+describe("compose-scenes", () => {
+  test.each([
+    ["apps/worker/src/a.ts", "true"],
+    ["apps/egress-proxy/src/a.ts", "true"],
+    ["infra/compose.core.yml", "true"],
+    ["scripts/verify/down.sh", "true"],
+    ["tests/compose-scenes/egress.scene.ts", "true"],
+    [".github/workflows/ci.yml", "true"],
+    ["apps/web/src/a.tsx", "false"],
+    ["packages/db/src/a.ts", "false"],
+    ["docs/a.md", "false"],
+  ])("a pull request of %s plans it: %s", (path, planned) => {
+    expect(plan(fixture(undefined, [path])).composeScenes).toBe(planned);
+  });
+
+  test("ci.yml's main push plans it, the trace, browser and kind jobs for a change that reaches none of them", () => {
+    const push = (env: Record<string, string>) => {
+      const result = plan(
+        fixture(undefined, ["docs/a.md"]),
+        "push",
+        undefined,
+        "main",
+        "tagged",
+        "",
+        env,
+      );
+      return {
+        composeScenes: result.composeScenes,
+        otel: result.otel,
+        webE2e: result.webE2e,
+        k8s: result.output.k8s,
+      };
+    };
+    const five = { composeScenes: "true", otel: "true", webE2e: "true" };
+    expect(push({ PLAN_DROPPED: "true" })).toEqual({ ...five, k8s: "true" });
+    // images.yml plans the chart publish from k8s, so it stays by path there.
+    expect(push({})).toEqual({ ...five, k8s: "false" });
+  });
+
+  test("a manual run plans it", () => {
+    expect(
+      plan(fixture(undefined, ["docs/a.md"]), "workflow_dispatch")
+        .composeScenes,
+    ).toBe("true");
+  });
+});
+
+describe("web-e2e", () => {
+  test.each([
+    ["apps/web/src/routes/members.tsx", "true"],
+    ["packages/ui/src/a.tsx", "true"],
+    ["packages/react/src/components/a.tsx", "true"],
+    // The console's client, contracts and core decide the 401, 500, dropped
+    // connection and 409 the scenes hold.
+    ["packages/client/src/a.ts", "true"],
+    ["packages/contracts/src/a.ts", "true"],
+    ["packages/core/src/a.ts", "true"],
+    ["tests/web-e2e/console.web.ts", "true"],
+    ["tests/web-snapshots/baseline/en-US/1440/home.png", "true"],
+    [".github/workflows/ci.yml", "true"],
+    ["apps/worker/src/a.ts", "false"],
+    ["packages/db/src/a.ts", "false"],
+    ["docs/a.md", "false"],
+  ])("a pull request of %s plans it: %s", (path, planned) => {
+    expect(plan(fixture(undefined, [path])).webE2e).toBe(planned);
+  });
+
+  test("a manual run plans it", () => {
+    expect(
+      plan(fixture(undefined, ["docs/a.md"]), "workflow_dispatch").webE2e,
+    ).toBe("true");
+  });
+});
+
+describe("otel-ingest", () => {
+  test.each([
+    ["apps/control-host/src/ingest/listener.ts", "true"],
+    ["packages/observability/src/tracing/otel-tracer.ts", "true"],
+    ["packages/platform/src/workers/worker-gateway.ts", "true"],
+    ["apps/worker/src/telemetry/session.ts", "true"],
+    ["packages/db/migrations/0400_turn_trace_context.sql", "true"],
+    ["packages/db/src/conversations/runtime-tokens.ts", "true"],
+    ["packages/db/src/conversations/schema-runtime-tokens.ts", "true"],
+    ["packages/db/src/conversations/turn-telemetry.ts", "true"],
+    ["packages/db/src/conversations/conversation-turn-queue.ts", "true"],
+    ["infra/compose.conversation-runtime.yml", "true"],
+    ["tests/otel-ingest/ingest.scene.ts", "true"],
+    ["tests/e2e/run.sh", "true"],
+    ["tests/e2e/client.ts", "true"],
+    [".github/workflows/ci.yml", "true"],
+    // JeongJaeSoon/werft#3890: the runtime began enrolling for its own
+    // credential, and the scene that posed as it broke.
+    ["apps/worker/src/conversation/enrollment.ts", "true"],
+    ["apps/control-host/src/api/conversation-runtime-enrollment.ts", "true"],
+    [
+      "apps/control-host/src/api/routes/workers/conversation-runtime.ts",
+      "true",
+    ],
+    ["packages/db/src/conversations/follow-ups.ts", "false"],
+    ["packages/db/src/sessions/a.ts", "false"],
+    ["apps/worker/src/a.ts", "false"],
+    ["apps/web/src/a.tsx", "false"],
+    ["docs/a.md", "false"],
+  ])("a pull request of %s plans it: %s", (path, planned) => {
+    expect(plan(fixture(undefined, [path])).otel).toBe(planned);
+  });
+
+  test("a manual run plans it", () => {
+    expect(
+      plan(fixture(undefined, ["docs/a.md"]), "workflow_dispatch").otel,
+    ).toBe("true");
   });
 });
 
@@ -1025,15 +1045,11 @@ test("both executable guides keep quickstart even in a docs-only PR", () => {
 });
 
 test("mixed, unknown, workflow and dependency changes always use the full plan", () => {
+  // Which paths are prose: tests/ci-plan.paths.test.ts.
   for (const path of [
     "packages/db/src/query.ts",
     ".github/workflows/ci.yml",
-    "bun.lock",
     "apps/docs/next.config.ts",
-    "new-directory/file.md",
-    "packages/x/README.md",
-    "docs/page.MD",
-    "apps/docs/content/docs/meta.json",
   ]) {
     const result = plan(fixture(undefined, ["docs/settings.md", path]));
     expect(result.exitCode).toBe(0);
@@ -1333,7 +1349,7 @@ test("main site content stays delegated while PR and manual site validation rema
 /** The is_*_path functions of ci-plan.sh, run on each path: the paths it accepts. */
 function accepted(fn: string, paths: string[]) {
   const body = readFileSync(script, "utf8");
-  const defs = [...body.matchAll(/^is_[a-z_]+\(\) \{\n[\s\S]*?^\}$/gm)]
+  const defs = [...body.matchAll(/^is_[a-z0-9_]+\(\) \{\n[\s\S]*?^\}$/gm)]
     .map(([def]) => def)
     .join("\n");
   const out = Bun.spawnSync(
@@ -1359,9 +1375,14 @@ function stepPaths(...jobs: string[]) {
 
 test.each([
   // The job's own files, and what its steps name (ci.yml).
-  ["is_site_path", ["docs", "pages"], () => source("apps/docs")],
+  ["is_site_path", ["docs"], () => source("apps/docs")],
   ["is_helm_path", ["helm-chart"], () => filesUnder("deploy/helm")],
   ["is_ui_pack_path", ["ui-pack"], () => source("packages/ui")],
+  [
+    "is_web_path",
+    ["web-e2e"],
+    () => [...source("apps/web"), ...source("tests/web-e2e")],
+  ],
 ] as const)("%s names every path its job's files reach", (fn, jobs, own) => {
   const named = stepPaths(...jobs);
   // A directory a step names counts whole: its files are what the job reads.
@@ -1376,22 +1397,15 @@ test.each([
   expect(reached.filter((path) => !ok.has(path))).toEqual([]);
 });
 
-test.each([
-  "new-directory/notes.md",
-  "biome.json",
-  ".github/workflows/pages.yml",
-  "packages/db/package.json",
-  "apps/worker/package.json",
-])(
-  "a pull request of %s, which no list sorts, runs every conditional job",
-  (path) => {
-    expect(plan(fixture(undefined, [path])).output).toMatchObject({
-      site: "true",
-      helm: "true",
-      ui_pack: "true",
-    });
-  },
-);
+test("a pull request of a path no list sorts runs every conditional job", () => {
+  expect(
+    plan(fixture(undefined, ["new-directory/notes.md"])).output,
+  ).toMatchObject({
+    site: "true",
+    helm: "true",
+    ui_pack: "true",
+  });
+});
 
 test("a web change with its package.json runs docs, helm-chart and ui-pack", () => {
   // Every package.json is a core path of each conditional job.
@@ -1423,40 +1437,111 @@ test("a pull request of a path no conditional job builds from leaves them all ou
 describe("a pull request runs the integration domains that hold a test file its changed paths reach", () => {
   const ALL = JSON.stringify(allDomains);
 
-  test("a pull request plans what select-observe.ts select gives it, and a main push of the same diff names that as `selected` and runs every domain", () => {
-    const repo = join(import.meta.dir, "..");
-    const declaration = readFileSync(
-      join(repo, ".github/integration-domains.yml"),
-      "utf8",
+  // The selection answers only for the call ci-plan.sh must make: `select`
+  // and one file of the changed paths, NUL-separated. tests/select-observe.test.ts
+  // runs the real `select` on such a file and holds it to these plan lines;
+  // a real reach here would take half a minute for nothing more.
+  const selectFor = (path: string, domains: string, product: string) =>
+    fakeBun(
+      [
+        `[ "$2" = select ] && [ "$#" = 3 ] || exit 9`,
+        `[ "$(tr '\\0' '\\n' <"$3")" = ${JSON.stringify(path)} ] || exit 9`,
+        "echo 'domains: what the changed paths reach' >&2",
+        `printf 'domains=%s\\nproduct=%s\\n' '${domains}' ${product}`,
+        "exit 0",
+      ].join("; "),
     );
-    // A path the tree has, so reach follows it.
+
+  test("a pull request plans what select-observe.ts select gives it, and a main push of the same diff names that as `selected` and runs every domain", () => {
     const path = "packages/storage/src/index.ts";
-    expect(existsSync(join(repo, path))).toBe(true);
-    const expected = selectByReach({
-      cwd: repo,
-      declaration,
-      domains: assign(suiteFiles(repo), readJobs(declaration)),
-      changed: [path],
-    });
-    // Narrower than every domain, so the plan does not merely run them all.
-    expect(expected.domains.length).toBeGreaterThan(0);
-    expect(expected.domains.length).toBeLessThan(allDomains.length);
-    const real = process.execPath.replace(/\/[^/]+$/, "");
-    const pr = planWith(real, [path]);
+    const bun = selectFor(path, '["storage","policy"]', "false");
+    const pr = planWith(bun, [path]);
     expect(pr.exitCode).toBe(0);
     expect(pr.stdout).not.toContain("::warning::");
-    expect(pr.stderr).toContain(`domains: ${expected.reason}`);
+    expect(pr.stderr).toContain("domains: what the changed paths reach");
     expect(pr.output).toMatchObject({
       tests: "true",
-      domains: JSON.stringify(expected.domains),
-      product: String(expected.product),
+      domains: '["storage","policy"]',
+      product: "false",
+      quickstart: "false",
     });
     expect(pr.selected).toBe("");
-    const push = planWith(real, [path], "push");
+    const push = planWith(bun, [path], "push");
     expect(push.exitCode).toBe(0);
     expect(push.output).toMatchObject({ tests: "true", domains: ALL });
-    expect(push.selected).toBe(JSON.stringify(expected.domains));
-  }, 120_000);
+    expect(push.selected).toBe('["storage","policy"]');
+    // Another path than the one changed is no call ci-plan.sh makes.
+    const other = planWith(selectFor("x", "[]", "true"), [path]);
+    expect(other.stdout).toContain(
+      "::warning::select-observe.ts select failed",
+    );
+  });
+
+  test("the files the selection names to run reach the plan of a pull request only", () => {
+    const path = "scripts/local.sh";
+    const files = '["tests/a.test.ts"]';
+    const bun = fakeBun(
+      `printf 'domains=["policy"]\\nproduct=true\\nfiles=%s\\n' '${files}'; exit 0`,
+    );
+    expect(planWith(bun, [path]).output.files).toBe(files);
+    expect(planWith(bun, [path], "push").output.files).toBeUndefined();
+    const whole = selectFor(path, '["policy"]', "true");
+    expect(planWith(whole, [path]).output.files).toBeUndefined();
+  });
+
+  describe("a pull request of CI files shows what the rest of its changes would select", () => {
+    // The plan's own call holds the CI file and selects everything; the
+    // observation's call holds the rest. `observe` answers the second.
+    const selection = (observe: string) =>
+      fakeBun(
+        [
+          `if tr '\\0' '\\n' <"$3" | grep -qE '^(\\.github/|bun\\.lock$)'; then printf 'domains=%s\\nproduct=true\\n' '${JSON.stringify(allDomains)}'; exit 0; fi`,
+          observe,
+        ].join("; "),
+      );
+    const paths = [".github/scripts/unit-part.ts", "packages/storage/src/a.ts"];
+
+    test("names the domains in `observed` and the step summary, and plans every domain", () => {
+      const result = planWith(
+        selection(`printf 'domains=["storage"]\\nproduct=false\\n'; exit 0`),
+        paths,
+      );
+      expect(result.exitCode).toBe(0);
+      expect(result.output).toMatchObject({
+        domains: JSON.stringify(allDomains),
+        product: "true",
+      });
+      expect(result.observed).toBe('["storage"]');
+      expect(result.summary).toContain(
+        '| Without the CI and root files (select-observe.ts select) | `["storage"]` |',
+      );
+    });
+
+    test("a failed observation leaves the plan as it was and says unknown", () => {
+      const seen = planWith(
+        selection(`printf 'domains=["storage"]\\nproduct=false\\n'; exit 0`),
+        paths,
+      );
+      const failed = planWith(selection("exit 1"), paths);
+      expect(failed.exitCode).toBe(0);
+      expect(failed.output).toEqual(seen.output);
+      expect(failed.observed).toBe("unknown");
+      expect(failed.summary).toContain("`unknown`");
+    });
+
+    test("CI files alone observe no domain; a pull request of no CI file observes nothing", () => {
+      const only = planWith(selection("exit 9"), ["bun.lock"]);
+      expect(only.observed).toBe("[]");
+      const none = planWith(
+        selectFor("packages/storage/src/a.ts", '["storage"]', "false"),
+        ["packages/storage/src/a.ts"],
+      );
+      expect(none.observed).toBe("");
+      expect(none.summary).toBe("");
+      // A main push runs every domain anyway, and observes nothing.
+      expect(planWith(selection("exit 9"), paths, "push").observed).toBe("");
+    });
+  });
 
   test("no domain holding such a file plans none on a pull request; a main push still runs every domain and names none", () => {
     const none = fakeBun("printf 'domains=[]\\nproduct=false\\n'; exit 0");
@@ -1716,49 +1801,8 @@ describe("the declared rules choose a pull request's integration domains when th
     });
   });
 
-  /** What a domain's job loads: the bunfig preload, then its test files. */
-  function jobEntries(domain: string) {
-    const repo = join(import.meta.dir, "..");
-    const owned = assign(suiteFiles(repo), readJobs(declaration)).get(domain);
-    expect(owned?.length).toBeGreaterThan(0);
-    // bun test loads the root bunfig's preload before every file of a job.
-    const { preload } = (
-      Bun.TOML.parse(readFileSync(join(repo, "bunfig.toml"), "utf8")) as {
-        test: { preload: string[] };
-      }
-    ).test;
-    expect(preload.length).toBeGreaterThan(0);
-    return [...preload.map((p) => normalize(p)), ...(owned ?? [])];
-  }
-
-  test.each(readJobs(declaration).map(({ domain }) => domain))(
-    "every path the %s domain's test files reach selects it",
-    (domain) => {
-      const entries = jobEntries(domain);
-      // Not reads: a whole top-level directory is a root a test joins paths
-      // onto ("../.."), and sessions.test.ts sends "../docs" as an escape.
-      const missing = reach(entries, { rootStrings: true }).filter(
-        (path) =>
-          !/^[^/]+\/$/.test(path) &&
-          path !== "apps/docs/" &&
-          !selectDomains(declaration, [path]).domains.includes(domain),
-      );
-      expect(missing).toEqual([]);
-    },
-  );
-
-  // The guard above holds the declaration to the package rule, so a file
-  // graph that only narrows it cannot select less than the declaration does.
-  test.each(readJobs(declaration).map(({ domain }) => domain))(
-    "the file graph of the %s domain's test files reaches only paths the package rule reaches",
-    (domain) => {
-      const entries = jobEntries(domain);
-      const byPackage = new Set(reach(entries, { rootStrings: true }));
-      const byFile = reach(entries, { rootStrings: true, precision: "file" });
-      expect(byFile.length).toBeGreaterThan(0);
-      expect(byFile.filter((path) => !byPackage.has(path))).toEqual([]);
-    },
-  );
+  // The guards of each domain's declaration against the real reach of its
+  // files are in ci-plan.declaration.test.ts.
 
   // A module loaded inside a function, which no process that only imports
   // the file loads (tests/module-load.ts), still decides what a test runs.
@@ -1959,12 +2003,20 @@ describe("the declared rules choose a pull request's integration domains when th
     });
 
     test("a real control-host change plans the domains that hold it", () => {
-      const path = "apps/control-host/src/cli/keys.ts";
+      const path = "apps/control-host/src/cli/grants.ts";
       expect(existsSync(join(repo, path))).toBe(true);
+      // Only the group's files: the real reach of every suite file took 24 s
+      // in CI, and the group comes in whatever those files reach.
+      const groupOnly = new Map(
+        [...domains].map(([domain, files]) => [
+          domain,
+          files.filter((file) => group!.files.includes(file)),
+        ]),
+      );
       const { domains: planned } = selectByReach({
         cwd: repo,
         declaration,
-        domains,
+        domains: groupOnly,
         changed: [path],
       });
       expect(planned).toEqual(

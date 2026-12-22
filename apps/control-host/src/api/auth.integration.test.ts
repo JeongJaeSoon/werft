@@ -6,7 +6,6 @@ import {
   CSRF_HEADER_VALUE,
   createSessionResponseSchema,
   loginResponseSchema,
-  SESSION_SCOPE_VALUES,
   WEB_SESSION_COOKIE_NAME,
 } from "@werft-ai/contracts";
 import * as schema from "@werft-ai/db";
@@ -34,6 +33,7 @@ import {
   testApiApp,
 } from "../testing/api-app.ts";
 import { testCatalog } from "../testing/catalog.ts";
+import { issuePersonalKey } from "../testing/personal-key.ts";
 import {
   allowRepositories,
   releaseIn,
@@ -46,7 +46,7 @@ import {
 import type { createApiApp } from "./app.ts";
 import { hashWebSessionToken, WEB_SESSIONS_PER_USER } from "./auth.ts";
 import { MemoryAuthAttemptStore } from "./auth-attempts.ts";
-import { DatabaseApiKeyStore, issueApiKey } from "./keys.ts";
+import { DatabaseApiKeyStore } from "./keys.ts";
 import { PasswordChecks } from "./password-checks.ts";
 import { registerEventRoutes } from "./routes/sessions/events.ts";
 import { registerSessionRoutes } from "./routes/sessions/sessions.ts";
@@ -80,7 +80,6 @@ integration("auth API on PostgreSQL", () => {
   let pool: Pool;
   let db: NodePgDatabase<typeof schema>;
   let app: ReturnType<typeof createApiApp>;
-  let apiKey: string;
   let keys: DatabaseApiKeyStore;
   let now = Date.now();
   const sink = new WaitableLogSink();
@@ -130,12 +129,6 @@ integration("auth API on PostgreSQL", () => {
       },
       sink,
     ));
-    apiKey = (
-      await issueApiKey(keys, {
-        ownerId: "key-owner",
-        scopes: [...SESSION_SCOPE_VALUES],
-      })
-    ).plaintext;
   }, 60_000);
 
   afterAll(async () => {
@@ -331,7 +324,7 @@ integration("auth API on PostgreSQL", () => {
     );
   });
 
-  test("cookie-only POST /v1/sessions is 403 without the CSRF header, 201 with it; a key from before workspaces names no release", async () => {
+  test("cookie-only POST /v1/sessions is 403 without the CSRF header, 201 with it", async () => {
     sessionBody.agent_release_id = await releaseIn(db, workspaceId);
     await allowRepositories(db, workspaceId, ["sample-app"]);
     const refused = await json("/v1/sessions", sessionBody, {
@@ -353,29 +346,24 @@ integration("auth API on PostgreSQL", () => {
       .where(eq(schema.sessions.id, created.session_id));
     // The user's partition is the workspace.
     expect(row?.ownerId).toBe(workspaceId);
-
-    const bearer = await json("/v1/sessions", sessionBody, {
-      Authorization: `Bearer ${apiKey}`,
-      "Idempotency-Key": crypto.randomUUID(),
-    });
-    expect(bearer.status).toBe(404);
-
-    // The API key's session list is its own partition: the cookie's session
-    // is not in it.
-    const theirs = await app.request("/v1/sessions", {
-      headers: { Authorization: `Bearer ${apiKey}` },
-    });
-    const ids = (await theirs.json()).items.map((s: { id: string }) => s.id);
-    expect(ids).not.toContain(created.session_id);
   });
 
   test("bearer wins over a cookie and a wrong bearer is not rescued", async () => {
+    const [admin] = await db
+      .select({ id: users.id })
+      .from(users)
+      .where(eq(users.email, "owner@example.com"));
+    const { plaintext: apiKey } = await issuePersonalKey(db, {
+      workspaceId,
+      userId: admin?.id ?? "",
+      scopes: ["sessions:read"],
+    });
     const both = await app.request("/v1/auth/me", {
       headers: { Authorization: `Bearer ${apiKey}`, Cookie: cookie },
     });
     expect((await both.json()).principal).toMatchObject({
       kind: "api_key",
-      owner_id: "key-owner",
+      owner_id: workspaceId,
     });
     const wrong = await app.request("/v1/auth/me", {
       headers: { Authorization: "Bearer csp_nope", Cookie: cookie },

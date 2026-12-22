@@ -18,18 +18,25 @@ export type SlackNoticeRecord = {
   /** The policy's reason, or the channel kind Slack's event disagreed on. */
   reason: string;
   notice: SlackNotice;
+  /** Lines said after `notice`'s, in the same message; its link stays last. */
+  more?: readonly SlackNotice[];
   /** `<installationId>:<surfaceRef>:<slackUserId>`: the same key, one notice. */
   onceKey: string;
   /** The language it is written in whoever reads it; absent, the reader's. */
   locale?: UserLocale;
   /** Said in the thread instead when Slack will not show it to them alone. */
   threadIfRefused?: true;
+  /**
+   * Keyed as the thread line of the same `onceKey`: not said where that
+   * line was, nor that line after it.
+   */
+  unlessThreadLine?: true;
 };
 
 /** A line everyone in the thread sees, once per `onceKey`. */
 export type SlackThreadNoticeRecord = Omit<
   SlackNoticeRecord,
-  "slackUserId" | "reason"
+  "slackUserId" | "reason" | "more" | "unlessThreadLine"
 > & {
   /** The thread's session when the agent has one there; null for none. */
   sessionId: string | null;
@@ -47,6 +54,8 @@ export type SlackThreadNoticeRecord = Omit<
    * that waited for a person.
    */
   held?: { fromTs: string; turns: number; hidden?: true; bots?: true };
+  /** Posted as a connect card: the words over a button to `link_url`. */
+  connectCard?: true;
 };
 
 export interface SlackNoticeSink {

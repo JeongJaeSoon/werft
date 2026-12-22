@@ -3,6 +3,7 @@ import { TASK_INTERPRETATION_TEXT_MAX } from "../domain/task.ts";
 import { SLACK_UNHEARD_REASON_VALUES } from "../surface/slack/slack-audience.ts";
 import {
   FOLLOW_UP_EARLIEST_MINUTES,
+  FOLLOW_UP_HOLD_REASON_VALUES,
   FOLLOW_UP_SET_REFUSAL_VALUES,
   followUpDueAt,
   followUpToolArgsSchema,
@@ -84,6 +85,16 @@ describe("when a follow-up wakes", () => {
 describe("why a turn may not set one", () => {
   test("the audience reasons are the channel's unheard reasons, word for word", () => {
     for (const reason of SLACK_UNHEARD_REASON_VALUES) {
+      expect(FOLLOW_UP_SET_REFUSAL_VALUES).toContain(reason);
+    }
+  });
+
+  test("a held chain refuses its woken turn's set for the reason it is held", () => {
+    expect(FOLLOW_UP_HOLD_REASON_VALUES).toEqual([
+      "waits_for_person",
+      "thread_quiet",
+    ]);
+    for (const reason of FOLLOW_UP_HOLD_REASON_VALUES) {
       expect(FOLLOW_UP_SET_REFUSAL_VALUES).toContain(reason);
     }
   });

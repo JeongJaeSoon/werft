@@ -824,19 +824,23 @@ describe("stack-cleanup stays out of product installs", () => {
 
   // A built fake-mcp shares the control-host Dockerfile (target `fake-mcp`);
   // taken for that role, stage 4 would start the control-host image, an api, in
-  // its place. Releases up to v0.6.5 mount the checkout instead.
+  // its place. Releases up to v0.6.5 mount the checkout instead. Either way
+  // the fake starts as this checkout's files start it (the same `docker`
+  // answers for both checkouts here).
   test.each([
     [
       "built",
       { build: { dockerfile: "apps/control-host/Dockerfile" } },
       "fake-build",
-      "    build:\n      context: /new\n",
+      (root: string) =>
+        `    build:\n      context: ${root}\n      dockerfile: apps/control-host/Dockerfile\n    command: !reset null\n`,
     ],
     [
       "mounted",
       { volumes: [{ target: "/app" }] },
       "fake",
-      "    volumes: !override\n      - /new:/app:ro\n",
+      (root: string) =>
+        `    volumes: !override\n      - ${root}:/app:ro\n    command: !reset null\n`,
     ],
   ])(
     "compat keeps a %s fake-mcp out of the control-host role",
@@ -855,9 +859,10 @@ describe("stack-cleanup stays out of product installs", () => {
           [
             "set -euo pipefail",
             `docker() { echo '${config}'; }`,
-            'root=/new files=(-f infra/compose.yml) COMPAT_OLD_WORKER=old-worker out="$1"',
+            'root="$1" files=(-f infra/compose.yml) COMPAT_OLD_WORKER=old-worker out="$1"',
             "COMPAT_OLD_CONTROL_HOST=old-control-host",
             compatPart(/^store=.*$/m),
+            compatPart(/^config_json\(\) \{\n[\s\S]*?^\}/m),
             compatPart(/^roles\(\) \{\n[\s\S]*?^\}/m),
             compatPart(/^overlay\(\) \{\n[\s\S]*?^\}/m),
             'roles "$out"',
@@ -871,7 +876,7 @@ describe("stack-cleanup stays out of product installs", () => {
           `control-host api\n${role} fake-mcp\n`,
         );
         expect(readFileSync(join(dir, "overlay.yml"), "utf8")).toBe(
-          `services:\n  api:\n    image: new-control-host\n    build: !reset null\n${API_STORE}  fake-mcp:\n${override}${storeService("/new")}`,
+          `services:\n  api:\n    image: new-control-host\n    build: !reset null\n${API_STORE}  fake-mcp:\n${override(dir)}${storeService(dir)}`,
         );
       } finally {
         rmSync(dir, { recursive: true, force: true });
@@ -899,6 +904,7 @@ describe("stack-cleanup stays out of product installs", () => {
             "COMPAT_OLD_CONTROL_HOST=old-control-host",
             "COMPAT_OLD_EGRESS_PROXY=old-proxy COMPAT_OLD_WORKER=old-worker",
             compatPart(/^store=.*$/m),
+            compatPart(/^config_json\(\) \{\n[\s\S]*?^\}/m),
             compatPart(/^roles\(\) \{\n[\s\S]*?^\}/m),
             compatPart(/^overlay\(\) \{\n[\s\S]*?^\}/m),
             compatPart(/^old_only=\(\)\n[\s\S]*?\$\{old_only\[@\]\+.*$/m),

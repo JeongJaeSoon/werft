@@ -13,7 +13,7 @@ export const workspaceKo = {
   "workspace.retentionHint":
     "감사 기록 화면에 허용·거절한 요청을 이 기간만큼 보여 줍니다. 기록은 지우지 않습니다.",
   "workspace.retentionFoot":
-    "30일보다 짧게 할 수 없고, 어드민만 바꿀 수 있습니다.",
+    "30일보다 짧게 할 수 없고, 프라이머리 오너만 바꿀 수 있습니다.",
   "workspace.retentionFloor":
     "감사 기록 화면에는 30일보다 짧게 보여 줄 수 없습니다. 30일 이상(최대 3650일)으로 정하세요.",
   "workspace.retentionCeiling":
@@ -200,6 +200,36 @@ export const workspaceKo = {
     "Slack이 거절했습니다. 요청이 몰렸을 수 있으니 잠시 뒤 다시 보내세요.",
   "workspace.eventsReason.no_answer": "Slack이 답하지 않았습니다.",
   "workspace.eventsReason.not_found": "이 앱은 더 이상 없습니다.",
+  "workspace.webSearch": "웹 검색(WebSearch)",
+  "workspace.webSearchLabel": "세션에서 웹 검색 쓰기",
+  "workspace.webSearchNote":
+    "모델 제공사가 검색하고 결과를 에이전트에게 돌려줍니다. 에이전트가 주소를 직접 여는 것(WebFetch, curl 등)은 이 스위치와 관계없이 허용 주소 표와 공개 웹 읽기를 따릅니다.",
+  "workspace.webSearchOffNote":
+    "새 워크스페이스에서는 꺼져 있습니다. 켜면 이 워크스페이스의 모든 에이전트가 쓸 수 있고, 에이전트마다 따로 끌 수 있습니다.",
+  "workspace.webSearchSavedOn":
+    "이제부터 세션이 웹 검색을 쓸 수 있습니다. 에이전트 권한 탭에서 끈 에이전트는 쓰지 않습니다.",
+  "workspace.webSearchSavedOff":
+    "이제부터 세션은 웹 검색을 쓰지 않습니다. 진행 중인 세션도 다음 모델 요청부터 막힙니다.",
+  "workspace.webSearchValueOn": "세션이 웹 검색을 쓸 수 있습니다.",
+  "workspace.webSearchValueOff": "세션이 웹 검색을 쓰지 않습니다.",
+  "workspace.webSearchDomains": "검색 도메인 목록",
+  "workspace.webSearchDomainsHint":
+    "검색 결과를 좁히는 값입니다. 검색어가 밖으로 나가는 것은 막지 않습니다. 허용 주소와 공개 웹 읽기와는 따로입니다.",
+  "workspace.webSearchDomainsNone": "목록 없음(모델이 고름)",
+  "workspace.webSearchDomainsAllow": "허용 목록: 이 도메인의 결과만",
+  "workspace.webSearchDomainsBlock": "차단 목록: 이 도메인의 결과는 빼기",
+  "workspace.webSearchDomainsLabel": "도메인",
+  "workspace.webSearchDomainsFieldHint":
+    "한 줄에 하나씩, example.com이나 example.com/docs처럼 scheme 없이 적습니다. 하위 도메인도 함께 들어갑니다.",
+  "workspace.webSearchDomainsSave": "목록 저장",
+  "workspace.webSearchDomainsSaved": "검색 도메인 목록을 저장했습니다.",
+  "workspace.webSearchDomainsInvalid":
+    "이 줄은 도메인으로 읽을 수 없습니다: {domain}",
+  "workspace.webSearchDomainsEmpty":
+    "도메인을 하나 이상 적거나 '목록 없음'을 고르세요.",
+  "workspace.webSearchDomainsTooMany": "도메인은 {max}개까지 적을 수 있습니다.",
+  "workspace.webSearchDomainsValueAllow": "허용 목록: {domains}",
+  "workspace.webSearchDomainsValueBlock": "차단 목록: {domains}",
 };
 
 export const workspaceEn: Record<keyof typeof workspaceKo, string> = {
@@ -217,7 +247,8 @@ export const workspaceEn: Record<keyof typeof workspaceKo, string> = {
   "workspace.retentionUnit": "days",
   "workspace.retentionHint":
     "The audit log shows allowed and denied requests for this long. Records are never deleted.",
-  "workspace.retentionFoot": "At least 30 days. Only an admin can change this.",
+  "workspace.retentionFoot":
+    "At least 30 days. Only the primary owner can change this.",
   "workspace.retentionFloor":
     "The audit log must show at least 30 days. Choose a number from 30 to 3650.",
   "workspace.retentionCeiling":
@@ -406,6 +437,37 @@ export const workspaceEn: Record<keyof typeof workspaceKo, string> = {
     "Slack refused. Requests may have piled up; send again in a moment.",
   "workspace.eventsReason.no_answer": "Slack did not answer.",
   "workspace.eventsReason.not_found": "This app no longer exists.",
+  "workspace.webSearch": "Web search (WebSearch)",
+  "workspace.webSearchLabel": "Let sessions use web search",
+  "workspace.webSearchNote":
+    "The model provider searches and returns the results to the agent. Addresses the agent opens itself (WebFetch, curl and so on) follow the allowed-address table and public web reading, whatever this switch says.",
+  "workspace.webSearchOffNote":
+    "Off in new workspaces. Turned on, every agent in this workspace can use it, and each agent can be turned off on its own.",
+  "workspace.webSearchSavedOn":
+    "Sessions can use web search from now on, except agents turned off in their Permissions tab.",
+  "workspace.webSearchSavedOff":
+    "Sessions no longer use web search. Running sessions are refused from their next model call.",
+  "workspace.webSearchValueOn": "Sessions can use web search.",
+  "workspace.webSearchValueOff": "Sessions do not use web search.",
+  "workspace.webSearchDomains": "Search domain list",
+  "workspace.webSearchDomainsHint":
+    "Narrows search results. It does not keep queries from going out, and it is separate from allowed addresses and public web reads.",
+  "workspace.webSearchDomainsNone": "No list (the model chooses)",
+  "workspace.webSearchDomainsAllow":
+    "Allow list: results from these domains only",
+  "workspace.webSearchDomainsBlock":
+    "Block list: leave out results from these domains",
+  "workspace.webSearchDomainsLabel": "Domains",
+  "workspace.webSearchDomainsFieldHint":
+    "One per line, without a scheme, such as example.com or example.com/docs. Subdomains are included.",
+  "workspace.webSearchDomainsSave": "Save list",
+  "workspace.webSearchDomainsSaved": "Search domain list saved.",
+  "workspace.webSearchDomainsInvalid": "This line is not a domain: {domain}",
+  "workspace.webSearchDomainsEmpty":
+    "Enter at least one domain, or choose No list.",
+  "workspace.webSearchDomainsTooMany": "Enter at most {max} domains.",
+  "workspace.webSearchDomainsValueAllow": "Allow list: {domains}",
+  "workspace.webSearchDomainsValueBlock": "Block list: {domains}",
 };
 
 export const workspaceJa: Record<keyof typeof workspaceKo, string> = {
@@ -422,7 +484,8 @@ export const workspaceJa: Record<keyof typeof workspaceKo, string> = {
   "workspace.retentionUnit": "日",
   "workspace.retentionHint":
     "監査ログの画面に、許可・拒否されたリクエストをこの期間だけ表示します。記録は削除しません。",
-  "workspace.retentionFoot": "最短 30 日です。変更できるのは管理者のみです。",
+  "workspace.retentionFoot":
+    "最短 30 日です。変更できるのはプライマリーオーナーのみです。",
   "workspace.retentionFloor":
     "監査ログの画面には 30 日分以上を表示する必要があります。30〜3650 の数値を入力してください。",
   "workspace.retentionCeiling":
@@ -614,4 +677,34 @@ export const workspaceJa: Record<keyof typeof workspaceKo, string> = {
     "Slack が拒否しました。リクエストが集中した可能性があるため、少し待ってからもう一度送ってください。",
   "workspace.eventsReason.no_answer": "Slack が応答しませんでした。",
   "workspace.eventsReason.not_found": "このアプリはもうありません。",
+  "workspace.webSearch": "Web 検索(WebSearch)",
+  "workspace.webSearchLabel": "セッションで Web 検索を使う",
+  "workspace.webSearchNote":
+    "モデル提供元が検索し、結果をエージェントに返します。エージェントが自分でアドレスを開くこと（WebFetch、curl など）は、このスイッチと関係なく、許可するアドレスの表と公開 Web の読み取りに従います。",
+  "workspace.webSearchOffNote":
+    "新しいワークスペースではオフです。オンにするとこのワークスペースのすべてのエージェントが使え、エージェントごとにオフにできます。",
+  "workspace.webSearchSavedOn":
+    "これからセッションは Web 検索を使えます。権限タブでオフにしたエージェントを除きます。",
+  "workspace.webSearchSavedOff":
+    "これからセッションは Web 検索を使いません。実行中のセッションも次のモデル呼び出しから拒否されます。",
+  "workspace.webSearchValueOn": "セッションは Web 検索を使えます。",
+  "workspace.webSearchValueOff": "セッションは Web 検索を使いません。",
+  "workspace.webSearchDomains": "検索ドメインの一覧",
+  "workspace.webSearchDomainsHint":
+    "検索結果を絞る値です。検索語が外に出ることは止めません。許可するアドレスや公開 Web の読み取りとは別です。",
+  "workspace.webSearchDomainsNone": "一覧なし(モデルが選ぶ)",
+  "workspace.webSearchDomainsAllow": "許可一覧: これらのドメインの結果だけ",
+  "workspace.webSearchDomainsBlock": "拒否一覧: これらのドメインの結果を除く",
+  "workspace.webSearchDomainsLabel": "ドメイン",
+  "workspace.webSearchDomainsFieldHint":
+    "1 行に 1 つ、example.com や example.com/docs のように scheme なしで書きます。サブドメインも含まれます。",
+  "workspace.webSearchDomainsSave": "一覧を保存",
+  "workspace.webSearchDomainsSaved": "検索ドメインの一覧を保存しました。",
+  "workspace.webSearchDomainsInvalid":
+    "この行はドメインとして読めません: {domain}",
+  "workspace.webSearchDomainsEmpty":
+    "ドメインを 1 つ以上書くか、「一覧なし」を選んでください。",
+  "workspace.webSearchDomainsTooMany": "ドメインは {max} 個まで書けます。",
+  "workspace.webSearchDomainsValueAllow": "許可一覧: {domains}",
+  "workspace.webSearchDomainsValueBlock": "拒否一覧: {domains}",
 };

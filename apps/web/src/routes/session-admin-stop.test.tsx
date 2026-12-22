@@ -281,11 +281,24 @@ describe("세션 상세: 관리자가 종료한 세션", () => {
     );
     const alert = notice.closest('[role="status"]') as HTMLElement;
     expect(alert.textContent).toContain("관리자 종료 · ");
+    const fresh = await within(alert).findByRole("button", {
+      name: "이 에이전트로 새 세션",
+    });
+    // The design's band: a red border on no fill, no icon, and the way on
+    // in its own cell after the words, which wraps under them when narrow.
+    expect(alert.dataset.slot).toBe("session-stop-band");
+    expect(alert.className).toContain(
+      "border-(color:--werft-tone-danger-border)",
+    );
+    expect(alert.className).not.toMatch(/(^| )bg-/);
     expect(
-      await within(alert).findByRole("button", {
-        name: "이 에이전트로 새 세션",
-      }),
-    ).toBeDefined();
+      [...alert.querySelectorAll("svg")].every((svg) =>
+        svg.closest("button, a"),
+      ),
+    ).toBe(true);
+    expect(alert.className).toContain("flex-wrap");
+    expect(alert.lastElementChild?.contains(fresh)).toBe(true);
+    expect(alert.firstElementChild?.contains(fresh)).toBe(false);
     expect(screen.queryByRole("button", { name: "다시 시작" })).toBeNull();
     const composer = screen.getByRole("textbox", { name: "다음 지시" });
     expect(composer.hasAttribute("disabled")).toBe(true);

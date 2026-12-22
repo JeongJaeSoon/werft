@@ -36,8 +36,16 @@ const outputs: CheckpointOutput[] = [
     sha256: sha256(REPORT),
     key: `sessions/${SESSION}/checkpoints/0000000002/a/p/outputs/${sha256(REPORT)}`,
     version: "v1",
+    lines: 1,
   },
   { path: "out/video.mp4", bytes: 70_000_000, omitted: "too_large" },
+  // Binary, or counted by no worker: the manifest has no line count.
+  {
+    path: "out/chart.png",
+    bytes: 2,
+    sha256: "c".repeat(64),
+    key: `sessions/${SESSION}/checkpoints/0000000002/a/p/outputs/${"c".repeat(64)}`,
+  },
 ];
 const opened: string[] = [];
 const CHECKPOINT: SessionCheckpoint = {
@@ -118,7 +126,7 @@ async function errorCode(response: Response): Promise<string> {
 }
 
 describe("GET /v1/sessions/{id}/outputs", () => {
-  test("lists stored and omitted outputs of the latest checkpoint", async () => {
+  test("lists stored and omitted outputs of the latest checkpoint, a counted text file with its lines and any other with none", async () => {
     const response = await app.request(`/v1/sessions/${SESSION}/outputs`, {
       headers,
     });
@@ -134,12 +142,21 @@ describe("GET /v1/sessions/{id}/outputs", () => {
           bytes: REPORT.byteLength,
           sha256: sha256(REPORT),
           omitted: null,
+          lines: 1,
         },
         {
           path: "out/video.mp4",
           bytes: 70_000_000,
           sha256: null,
           omitted: "too_large",
+          lines: null,
+        },
+        {
+          path: "out/chart.png",
+          bytes: 2,
+          sha256: "c".repeat(64),
+          omitted: null,
+          lines: null,
         },
       ],
     });

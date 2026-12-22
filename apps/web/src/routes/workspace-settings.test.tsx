@@ -156,7 +156,7 @@ describe("워크스페이스 설정", () => {
         .map((id) => document.getElementById(id)?.textContent),
     ).toEqual([
       "감사 기록 화면에 허용·거절한 요청을 이 기간만큼 보여 줍니다. 기록은 지우지 않습니다.",
-      "30일보다 짧게 할 수 없고, 어드민만 바꿀 수 있습니다.",
+      "30일보다 짧게 할 수 없고, 프라이머리 오너만 바꿀 수 있습니다.",
     ]);
     const user = await setupUser();
     await user.clear(input);
@@ -286,7 +286,7 @@ describe("워크스페이스 설정", () => {
     const user = await setupUser();
     await user.click(await findRetentionSave());
     expect((await screen.findByRole("alert")).textContent).toBe(
-      "감사 기록 보존 기간 변경 권한이 있어야 할 수 있습니다. 지금 역할: 어드민.",
+      "프라이머리 오너만 바꿀 수 있습니다",
     );
   });
 
@@ -415,6 +415,191 @@ describe("워크스페이스 설정", () => {
     expect(within(region).queryByRole("switch")).toBeNull();
     expect(region.textContent).toContain(
       "WebFetch가 Anthropic 도메인 확인 없이 동작합니다.",
+    );
+  });
+
+  test("[보안] 관리자가 웹 검색을 켜면 저장하고, 스위치 옆 설명 줄은 남고 꺼져 있을 때만의 안내는 사라진다", async () => {
+    const SEARCH = `/v1/workspaces/${WORKSPACE_ID}/web-search`;
+    let saved: { web_search: boolean; web_search_domains: unknown } = {
+      web_search: false,
+      web_search_domains: null,
+    };
+    const withSearch = () => {
+      const body = adminMe();
+      return {
+        ...body,
+        workspace: body.workspace && {
+          ...body.workspace,
+          settings: { ...body.workspace.settings, ...saved },
+        },
+      };
+    };
+    const { api } = renderAt("/settings/workspace", {
+      "GET /v1/auth/me": () => json(200, withSearch()),
+      [`POST ${SEARCH}`]: async (request: Request) => {
+        saved = (await request.json()) as typeof saved;
+        return json(200, {
+          ...saved,
+          receipt_id: "019a0000-0000-7000-8000-00000000f003",
+        });
+      },
+    });
+    const region = await screen.findByRole("region", {
+      name: "웹 검색(WebSearch)",
+    });
+    const toggle = within(region).getByRole("switch", {
+      name: "세션에서 웹 검색 쓰기",
+    });
+    expect(toggle.getAttribute("aria-checked")).toBe("false");
+    const described = () =>
+      (toggle.getAttribute("aria-describedby") ?? "")
+        .split(" ")
+        .map((id) => document.getElementById(id)?.textContent)
+        .join(" ");
+    expect(described()).toContain(
+      "모델 제공사가 검색하고 결과를 에이전트에게 돌려줍니다. 에이전트가 주소를 직접 여는 것(WebFetch, curl 등)은 이 스위치와 관계없이 허용 주소 표와 공개 웹 읽기를 따릅니다.",
+    );
+    expect(described()).toContain(
+      "새 워크스페이스에서는 꺼져 있습니다. 켜면 이 워크스페이스의 모든 에이전트가 쓸 수 있고, 에이전트마다 따로 끌 수 있습니다.",
+    );
+    const user = await setupUser();
+    await user.click(toggle);
+    expect((await screen.findByRole("status")).textContent).toBe(
+      "이제부터 세션이 웹 검색을 쓸 수 있습니다. 에이전트 권한 탭에서 끈 에이전트는 쓰지 않습니다.",
+    );
+    expect(
+      api.calls.filter((c) => c.path === SEARCH).map((c) => c.body),
+    ).toEqual([{ web_search: true, web_search_domains: null }]);
+    await waitFor(() =>
+      expect(toggle.getAttribute("aria-checked")).toBe("true"),
+    );
+    expect(described()).toContain(
+      "모델 제공사가 검색하고 결과를 에이전트에게 돌려줍니다. 에이전트가 주소를 직접 여는 것(WebFetch, curl 등)은 이 스위치와 관계없이 허용 주소 표와 공개 웹 읽기를 따릅니다.",
+    );
+    expect(region.textContent).not.toContain(
+      "새 워크스페이스에서는 꺼져 있습니다. 켜면 이 워크스페이스의 모든 에이전트가 쓸 수 있고, 에이전트마다 따로 끌 수 있습니다.",
+    );
+  });
+
+  test("[보안] 관리자가 허용 목록을 고르면 scheme 없는 도메인만 저장하고, 읽을 수 없는 줄은 보내지 않는다", async () => {
+    const SEARCH = `/v1/workspaces/${WORKSPACE_ID}/web-search`;
+    const withSearch = () => {
+      const body = adminMe();
+      return {
+        ...body,
+        workspace: body.workspace && {
+          ...body.workspace,
+          settings: { ...body.workspace.settings, web_search: true },
+        },
+      };
+    };
+    const { api } = renderAt("/settings/workspace", {
+      "GET /v1/auth/me": () => json(200, withSearch()),
+      [`POST ${SEARCH}`]: async (request: Request) =>
+        json(200, {
+          ...((await request.json()) as object),
+          receipt_id: "019a0000-0000-7000-8000-00000000f003",
+        }),
+    });
+    const region = await screen.findByRole("region", {
+      name: "웹 검색(WebSearch)",
+    });
+    expect(region.textContent).toContain(
+      "검색 결과를 좁히는 값입니다. 검색어가 밖으로 나가는 것은 막지 않습니다. 허용 주소와 공개 웹 읽기와는 따로입니다.",
+    );
+    const user = await setupUser();
+    await user.click(
+      within(region).getByRole("radio", {
+        name: "허용 목록: 이 도메인의 결과만",
+      }),
+    );
+    const field = within(region).getByRole("textbox", { name: "도메인" });
+    await user.type(field, "https://docs.example.com");
+    await user.click(within(region).getByRole("button", { name: "목록 저장" }));
+    expect(
+      await within(region).findByText(
+        "이 줄은 도메인으로 읽을 수 없습니다: https://docs.example.com",
+      ),
+    ).toBeTruthy();
+    expect(field.getAttribute("aria-invalid")).toBe("true");
+    expect(api.calls.filter((c) => c.path === SEARCH)).toEqual([]);
+    await user.clear(field);
+    await user.type(field, "Docs.Example.com{Enter}{Enter}example.org/Blog");
+    await user.click(within(region).getByRole("button", { name: "목록 저장" }));
+    expect((await screen.findByRole("status")).textContent).toBe(
+      "검색 도메인 목록을 저장했습니다.",
+    );
+    expect(
+      api.calls.filter((c) => c.path === SEARCH).map((c) => c.body),
+    ).toEqual([
+      {
+        web_search: true,
+        web_search_domains: {
+          kind: "allow",
+          domains: ["docs.example.com", "example.org/Blog"],
+        },
+      },
+    ]);
+  });
+
+  test("멤버는 웹 검색을 읽기만 하고, 목록과 설명 줄, 꺼져 있을 때의 안내를 본다", async () => {
+    const body = memberMe();
+    renderAt("/settings/workspace", {
+      "GET /v1/auth/me": () =>
+        json(200, {
+          ...body,
+          workspace: body.workspace && {
+            ...body.workspace,
+            settings: {
+              ...body.workspace.settings,
+              web_search: false,
+              web_search_domains: {
+                kind: "block",
+                domains: ["spam.example.com"],
+              },
+            },
+          },
+        }),
+    });
+    const region = await screen.findByRole("region", {
+      name: "웹 검색(WebSearch)",
+    });
+    expect(within(region).queryByRole("switch")).toBeNull();
+    expect(region.textContent).toContain("세션이 웹 검색을 쓰지 않습니다.");
+    expect(region.textContent).toContain("차단 목록: spam.example.com");
+    expect(region.textContent).toContain(
+      "모델 제공사가 검색하고 결과를 에이전트에게 돌려줍니다. 에이전트가 주소를 직접 여는 것(WebFetch, curl 등)은 이 스위치와 관계없이 허용 주소 표와 공개 웹 읽기를 따릅니다.",
+    );
+    expect(region.textContent).toContain(
+      "새 워크스페이스에서는 꺼져 있습니다. 켜면 이 워크스페이스의 모든 에이전트가 쓸 수 있고, 에이전트마다 따로 끌 수 있습니다.",
+    );
+  });
+
+  test("웹 검색이 켜진 워크스페이스의 멤버는 설명 줄만 보고, 꺼져 있을 때의 안내는 보지 않는다", async () => {
+    const body = memberMe();
+    renderAt("/settings/workspace", {
+      "GET /v1/auth/me": () =>
+        json(200, {
+          ...body,
+          workspace: body.workspace && {
+            ...body.workspace,
+            settings: {
+              ...body.workspace.settings,
+              web_search: true,
+              web_search_domains: null,
+            },
+          },
+        }),
+    });
+    const region = await screen.findByRole("region", {
+      name: "웹 검색(WebSearch)",
+    });
+    expect(within(region).queryByRole("switch")).toBeNull();
+    expect(region.textContent).toContain(
+      "모델 제공사가 검색하고 결과를 에이전트에게 돌려줍니다.",
+    );
+    expect(region.textContent).not.toContain(
+      "새 워크스페이스에서는 꺼져 있습니다.",
     );
   });
 
@@ -1558,7 +1743,9 @@ describe("워크스페이스 설정", () => {
       expect(
         screen.queryByRole("region", { name: "에이전트 접근" }) === null,
       ).toBe(true);
-      expect(screen.queryByRole("radiogroup") === null).toBe(true);
+      expect(
+        screen.queryByRole("radiogroup", { name: "에이전트 접근" }) === null,
+      ).toBe(true);
       expect(api.calls.some((c) => c.path.endsWith("/agent-access"))).toBe(
         false,
       );

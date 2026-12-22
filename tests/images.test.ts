@@ -11,8 +11,12 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { IMAGE_PACKAGES_FILE, imagePackagesSchema } from "@werft-ai/contracts";
+import { dirname, join } from "node:path";
+import {
+  CONVERSATION_RUNTIME_ENROLL_SOCKET,
+  IMAGE_PACKAGES_FILE,
+  imagePackagesSchema,
+} from "@werft-ai/contracts";
 import { REMOVED_TIMER_SETTINGS } from "@werft-ai/contracts/settings";
 import {
   DEFAULT_MAX_CONCURRENT_BUNDLE_VERIFICATIONS,
@@ -229,7 +233,7 @@ describe("app Dockerfiles", () => {
     ]);
     expect(source.match(/^COPY .*$/gm)).toEqual([
       "COPY apps/egress-proxy/package.json ./",
-      "COPY THIRD_PARTY_NOTICES.md ./",
+      "COPY LICENSE LICENSE-FREEE.md THIRD_PARTY_NOTICES.md ./",
       "COPY apps/egress-proxy/src ./src",
       "COPY packages/system/package.json ./node_modules/@werft-ai/system/",
       `COPY ${system.join(" ")} ./node_modules/@werft-ai/system/src/`,
@@ -243,6 +247,12 @@ describe("app Dockerfiles", () => {
       /^COPY (?:[^\n]* )?THIRD_PARTY_NOTICES\.md \.\/$/m,
     );
     expect(basePins[app].source).toMatch(/^WORKDIR \/app$/m);
+  });
+
+  test.each(apps)("%s copies Werft's two license files into /app", (app) => {
+    expect(basePins[app].source).toMatch(
+      /^COPY LICENSE LICENSE-FREEE\.md (?:[^\n]* )?\.\/$/m,
+    );
   });
 
   // The Bun pin freezes Debian too, so the stage that ships upgrades it,
@@ -3900,6 +3910,7 @@ test("every source file a compose command runs from /app is in the repository", 
 
 describe("the conversation runtime in compose", () => {
   type RuntimeService = ComposeService & {
+    depends_on?: Record<string, { condition?: string }>;
     cap_drop?: string[];
     networks?: string[];
     profiles?: string[] | null;
@@ -3912,7 +3923,7 @@ describe("the conversation runtime in compose", () => {
   const layers = [...LOCAL_LAYERS, FAKE_MODEL];
   const on = layeredServices<RuntimeService>([...layers, CONVERSATION_RUNTIME]);
 
-  test("is off, and the API without its bearer, unless the overlay is laid over the stack", () => {
+  test("is off unless the overlay is laid over the stack, which sets no bearer of its own", () => {
     expect(runtime?.profiles).toEqual(["conversation-runtime"]);
     const off = layeredServices<RuntimeService>(layers);
     expect(off.api?.environment?.CONVERSATION_RUNTIME_TOKEN).toBe(
@@ -3920,13 +3931,30 @@ describe("the conversation runtime in compose", () => {
     );
     // The overlay resets the profile away.
     expect(on["conversation-runtime"]?.profiles).toEqual([]);
-    // One value on both sides.
-    expect(on.api?.environment?.CONVERSATION_RUNTIME_TOKEN).toMatch(
-      /^\$\{CONVERSATION_RUNTIME_TOKEN:-.{32,}\}$/,
+    // No default both sides would share: the runtime enrols for its own.
+    expect(on.api?.environment?.CONVERSATION_RUNTIME_TOKEN).toBe(
+      "$" + "{CONVERSATION_RUNTIME_TOKEN:-}",
     );
     expect(
       on["conversation-runtime"]?.environment?.CONVERSATION_RUNTIME_TOKEN,
     ).toBe(on.api?.environment?.CONVERSATION_RUNTIME_TOKEN);
+  });
+
+  test("the single-server env example names every setting of its own the runtime reads", () => {
+    const example = readFileSync(
+      join(root, "infra/test-ops.env.example"),
+      "utf8",
+    );
+    const read = JSON.stringify(on["conversation-runtime"]?.environment);
+    const names = [...read.matchAll(/\$\{(CONVERSATION_[A-Z_]+)/g)].map(
+      (match) => match[1],
+    );
+    // A boolean, so a failure does not print the file.
+    const missing = names.filter(
+      (name) => !new RegExp(`^#? ?${name}=`, "m").test(example),
+    );
+    expect(names.length).toBeGreaterThan(0);
+    expect(missing).toEqual([]);
   });
 
   test("runs the worker image on its conversation entry point, locked down, with no volume, port or key", () => {
@@ -3977,6 +4005,51 @@ describe("the conversation runtime in compose", () => {
       ]);
       expect(service?.env_file).toBeUndefined();
     }
+  });
+
+  test("the enrolment socket's volume is mounted by the API and the runtime alone, and the runtime holds it read-only", () => {
+    const volume = "conversation-runtime-enroll";
+    const where = dirname(CONVERSATION_RUNTIME_ENROLL_SOCKET);
+    const mounts: Record<string, string[]> = {};
+    const files = ["compose.yaml"];
+    for (const pattern of [
+      "infra/*.yml",
+      "tests/e2e/*.yml",
+      "scripts/**/compose*.yml",
+    ]) {
+      files.push(...new Bun.Glob(pattern).scanSync({ cwd: root }));
+    }
+    for (const file of files) {
+      for (const [name, service] of Object.entries(servicesOf(file))) {
+        for (const mount of (service.volumes ?? []) as unknown[]) {
+          const text =
+            typeof mount === "string"
+              ? mount
+              : `${(mount as { source?: string }).source}:`;
+          if (text.startsWith(`${volume}:`)) {
+            mounts[name] = [...(mounts[name] ?? []), text];
+          }
+        }
+      }
+    }
+    expect(Object.keys(mounts).sort()).toEqual(["api", "conversation-runtime"]);
+    expect(mounts.api).toEqual([`${volume}:${where}`]);
+    expect(mounts["conversation-runtime"]).toEqual([`${volume}:${where}:ro`]);
+    // Owned by the uid the API and the runtime both run as, no one else's.
+    const declared = (
+      Bun.YAML.parse(read(CONVERSATION_RUNTIME)) as {
+        volumes: Record<string, { driver_opts: Record<string, string> }>;
+      }
+    ).volumes[volume];
+    expect(declared?.driver_opts).toEqual({
+      type: "tmpfs",
+      device: "tmpfs",
+      o: "uid=1000,gid=1000,mode=0700",
+    });
+    // The API opens the socket before it answers ready.
+    expect(on["conversation-runtime"]?.depends_on).toMatchObject({
+      api: { condition: "service_healthy" },
+    });
   });
 
   test("shares an internal network with the egress proxy alone, which is its only way out", () => {

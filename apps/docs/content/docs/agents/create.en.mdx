@@ -73,6 +73,12 @@ An agent with no current settings is **unpublished** and visible only to its adm
 2. Start a [preview session](/sessions/start#preview) with `"preview": true` and the ID of the saved settings. Even settings that have never been the current settings can run in preview.
 3. Once verified, publish them with [Use as the current settings](#activate). Using the settings held by `draft` clears `draft`; going back to earlier settings leaves `draft` intact.
 
+## Check Docker use [#docker]
+
+Open **Settings → Docker** on the agent to see whether each linked repository requested Docker the last time Werft read `.werft/config.yaml`. Opening the page does not fetch the file from GitHub. If a read failed or the file was invalid, check whether the session uses the previous configuration or the default environment. A repository can only use Docker if the installation provides it.
+
+The default is **Follow repository settings**. Anyone who can manage the agent can select **Block Docker** and confirm with **Block** to override all linked repositories. Running sessions start without Docker the next time they reopen. To allow requests again, select **Follow repository settings**. You cannot turn Docker on directly from this page.
+
 ## Bind to a session
 
 `agent_release_id` in `POST /v1/sessions` **identifies the agent**. Regular sessions always start on the agent's current settings even if you pass the ID of older settings; only [preview](#try-it-before-you-publish) sessions pin the settings sent. If the connection of those settings is disabled or its model is no longer on the connection's list, the request returns `409 RELEASE_SPEC_UNAVAILABLE`.
@@ -118,7 +124,7 @@ curl -sS "$API/v1/sessions" \
 }
 ```
 
-Sending a key outside the workspace (such as `scripts/local.sh key quickstart …`) returns `404` because the settings are not found. Reference: [`POST /v1/sessions`](/reference/http-api/sessions/createSession)
+Sending another workspace's key returns `404` because the settings are not found. Reference: [`POST /v1/sessions`](/reference/http-api/sessions/createSession)
 
 </Tab>
 </Tabs>

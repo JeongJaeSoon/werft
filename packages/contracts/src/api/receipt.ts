@@ -54,6 +54,8 @@ export const RECEIPT_OPERATION_VALUES = [
   // Who the workspace's primary owner is, when no bootstrap or recovery
   // receipt says it. The upgrade that added the role writes one.
   "set_primary_owner",
+  // The primary owner handing the role to another admin.
+  "transfer_primary_owner",
   // An account's password sign-in locked by its failed guesses: once per
   // window, on each workspace the account is a live member of.
   "lock_login",
@@ -222,6 +224,15 @@ export const RECEIPT_OPERATION_VALUES = [
   "set_achievement_judge",
   // A workspace's WebFetch host check turned on or off.
   "set_web_fetch_preflight",
+  // A workspace's WebSearch switch or its domain list changed.
+  "set_web_search",
+  // One agent's WebSearch turned off or back on; the result holds the value
+  // before and after.
+  "set_agent_web_search",
+  // A workspace's or one agent's reading of unlisted public addresses turned
+  // on or off; the result holds the value before and after.
+  "set_public_web_read",
+  "set_agent_public_web_read",
   // A workspace's review of every personal MCP result turned on or off.
   "set_personal_mcp_review_all",
   "set_workspace_permissions",
@@ -374,6 +385,9 @@ export const RECEIPT_OPERATION_VALUES = [
   // the console, the operator CLI, or lowered to `off` when its notice
   // approval was revoked or stopped counting.
   "set_conversation_rollout",
+  // An agent's speaking first turned on or off by a person in the console:
+  // the state before and after, and the held messages an off dropped.
+  "set_agent_proactive",
   // An emergency stop of an agent in one Slack channel: the binding, the
   // stopper's reason and how many sessions, turns and posts it stopped.
   "emergency_stop_surface_binding",

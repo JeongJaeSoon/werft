@@ -193,6 +193,13 @@ need() { "$@" || { core=false; missing="${missing:+$missing, }${*:2}"; }; }
 # Typecheck and lint: the push skips its own static job on reuse.
 need job_passed "check (static)"
 if [ "$TESTS" = true ]; then
+  # A run that ran only the files its changes reach passed no whole domain.
+  if jq -e 'any(.[] | select(.name == "changes") | .steps[];
+      .name == "Domains narrowed to the files the changes reach" and .conclusion == "success")' \
+    <<<"$jobs" >/dev/null; then
+    core=false
+    missing="${missing:+$missing, }whole domains (it ran only the files its changes reach)"
+  fi
   while IFS= read -r domain; do
     domain_passed "$domain" || { core=false; missing="${missing:+$missing, }integration (${domain})"; }
   done < <(jq -r '.[]' <<<"$judged")

@@ -5,7 +5,7 @@ import {
   type SessionLinkRecord,
   type SessionLinkStore,
 } from "@werft-ai/platform";
-import { and, desc, eq, isNotNull, isNull, sql } from "drizzle-orm";
+import { and, desc, eq, isNotNull, isNull, ne, sql } from "drizzle-orm";
 import { UUID } from "../control-shared.ts";
 import type { Database } from "../queries.ts";
 import { sessionLinks, slackOutbox } from "../schema.ts";
@@ -15,6 +15,7 @@ import {
   sessionMadeUnderKey,
   stopJoiningSession,
   turnOfOrigin,
+  turnsForStatus,
 } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { lockChannelKind, narrowLinkedSession } from "./channel-scope.ts";
@@ -280,6 +281,38 @@ export function createPostgresSessionLinkStore(db: Database): SessionLinkStore {
                 locale: userLocaleSchema.safeParse(posted.locale).data ?? "en",
               },
       };
+    },
+
+    async statusOf(link) {
+      const [row] = await db
+        .select({ muted: t.muted })
+        .from(t)
+        .where(
+          and(
+            eq(t.id, link.id.toLowerCase()),
+            eq(t.sessionId, link.sessionId.toLowerCase()),
+          ),
+        )
+        .limit(1);
+      return {
+        muted: row?.muted ?? false,
+        ...(await turnsForStatus(db, link.sessionId)),
+      };
+    },
+
+    async setMuted(link, muted) {
+      const changed = await db
+        .update(t)
+        .set({ muted, revision: sql`${t.revision} + 1` })
+        .where(
+          and(
+            eq(t.id, link.id.toLowerCase()),
+            eq(t.sessionId, link.sessionId.toLowerCase()),
+            ne(t.muted, muted),
+          ),
+        )
+        .returning({ id: t.id });
+      return changed.length > 0;
     },
 
     async reopen(linkId, openedByTs) {

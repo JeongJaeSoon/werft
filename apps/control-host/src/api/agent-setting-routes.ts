@@ -2,11 +2,15 @@ import {
   createPostgresAgentBudgetStore,
   createPostgresAgentEmergencyStopStore,
   createPostgresAgentGitHubStore,
+  createPostgresAgentProactiveStore,
+  createPostgresAgentPublicWebReadStore,
+  createPostgresAgentWebSearchStore,
   createPostgresAgentWorkspaceMcpStore,
   createPostgresDmSettingsStore,
   createPostgresMemoryAccessStore,
   createPostgresMemoryRefusalListStore,
   createPostgresRoutineStore,
+  createPostgresShadowDayResultStore,
   createPostgresSurfaceBindingStore,
   createPostgresWorkspaceEmergencyStopStore,
 } from "@werft-ai/db";
@@ -17,10 +21,14 @@ import {
   type ChannelMemberCheckable,
   createAgentBudgetService,
   createAgentEmergencyStopService,
+  createAgentProactiveService,
+  createAgentPublicWebReadService,
+  createAgentWebSearchService,
   createDmSettingsService,
   createMemoryAccessService,
   createMemoryRefusalListService,
   createRoutineService,
+  createShadowDayResultService,
   createWorkspaceEmergencyStopService,
   type RoutineThreadFinder,
 } from "@werft-ai/platform";
@@ -29,14 +37,20 @@ import { registerWorkspaceEmergencyStopRoutes } from "./routes/access-control/wo
 import { registerAgentBudgetRoutes } from "./routes/agents/agent-budget.ts";
 import { registerAgentEmergencyStopRoutes } from "./routes/agents/agent-emergency-stop.ts";
 import { registerDmSettingsRoutes } from "./routes/agents/dm-settings.ts";
+import { registerAgentPublicWebReadRoutes } from "./routes/agents/public-web-read.ts";
 import { registerRoutineRoutes } from "./routes/agents/routines.ts";
+import { registerAgentWebSearchRoutes } from "./routes/agents/web-search.ts";
 import { registerMemoryAccessRoutes } from "./routes/memory/memory-access.ts";
 import { registerMemoryRefusalRoutes } from "./routes/memory/memory-refusals.ts";
+import { registerAgentProactiveRoutes } from "./routes/surface/agent-proactive.ts";
+import { registerShadowDayResultRoutes } from "./routes/surface/shadow-day-results.ts";
 
 /**
  * The console's routes on an agent's settings that apply at once, not
  * through a release: its memory, what a harvest left out, its one-to-one
- * conversations, its routines, its emergency stop, and its monthly budget;
+ * conversations, its web search, its public web read, its routines, its
+ * emergency stop, its monthly budget, whether it speaks first in channels,
+ * and what a new agent's first day heard;
  * and the emergency stop of the whole workspace, which applies at once as
  * an agent's does.
  */
@@ -64,6 +78,14 @@ export function agentSettingRoutes(
     authorization,
     store: createPostgresDmSettingsStore(db),
   });
+  const webSearch = createAgentWebSearchService({
+    authorization,
+    store: createPostgresAgentWebSearchStore(db),
+  });
+  const publicWebRead = createAgentPublicWebReadService({
+    authorization,
+    store: createPostgresAgentPublicWebReadStore(db),
+  });
   const routines = createRoutineService({
     authorization,
     store: createPostgresRoutineStore(db),
@@ -85,7 +107,18 @@ export function agentSettingRoutes(
     authorization,
     store: createPostgresAgentBudgetStore(db),
   });
+  const proactive = createAgentProactiveService({
+    authorization,
+    store: createPostgresAgentProactiveStore(db),
+  });
+  const shadowDayResults = createShadowDayResultService({
+    authorization,
+    store: createPostgresShadowDayResultStore(db),
+    members: deps.channelMembers,
+  });
   return (router) => {
+    registerAgentProactiveRoutes(router, proactive);
+    registerShadowDayResultRoutes(router, shadowDayResults);
     registerWorkspaceEmergencyStopRoutes(router, {
       service: workspaceStop,
       logger,
@@ -93,6 +126,8 @@ export function agentSettingRoutes(
     registerMemoryRefusalRoutes(router, refusals);
     registerMemoryAccessRoutes(router, access);
     registerDmSettingsRoutes(router, dm);
+    registerAgentWebSearchRoutes(router, webSearch);
+    registerAgentPublicWebReadRoutes(router, publicWebRead);
     registerRoutineRoutes(router, routines);
     registerAgentEmergencyStopRoutes(router, {
       service: emergencyStop,

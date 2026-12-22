@@ -38,6 +38,7 @@ import {
   unreadableReleaseSchema,
 } from "./release.ts";
 import { SECRET_LINES_MAX } from "./release-instructions.ts";
+import { WERFT_CONFIG_READ_OUTCOMES } from "./werft-config.ts";
 
 export {
   AGENT_DESCRIPTION_MAX_LENGTH,
@@ -263,9 +264,33 @@ export const effectiveBehaviorSchema = z
   })
   .strict();
 
+/** Only the result of the last read and the effective Docker flag. */
+export const repositoryConfigStatusSchema = z
+  .object({
+    repository: z.string(),
+    read: z
+      .object({
+        outcome: z.enum(WERFT_CONFIG_READ_OUTCOMES),
+        checked_at: timestampSchema,
+        commit: z.string().nullable(),
+        line: z.number().int().nullable(),
+        wrong_name: z.boolean(),
+        /** Null if there is no usable config, including a previous one. */
+        docker: z.boolean().nullable(),
+      })
+      .strict()
+      .nullable(),
+  })
+  .strict();
+export type RepositoryConfigStatus = z.infer<
+  typeof repositoryConfigStatusSchema
+>;
+
 export const agentDetailSchema = z
   .object({
     agent: agentSchema,
+    repository_configs: z.array(repositoryConfigStatusSchema).optional(),
+    docker_available: z.boolean().optional(),
     versions: z.array(agentVersionSchema),
     /** The rows this build reads; the rest are in `unreadable_releases`. */
     releases: z.array(agentReleaseSchema),

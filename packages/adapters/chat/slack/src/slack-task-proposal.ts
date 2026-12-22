@@ -23,12 +23,15 @@ const PROPOSAL_STARTED: Readonly<Record<UserLocale, string>> = {
 /**
  * A task the agent proposes in a thread on its own: its words as plain text,
  * escaped in the notification text too, so they mention no one, and the
- * [Start] button whoever presses asks for it.
+ * [Start] button whoever presses asks for it, beside the one that asks the
+ * channel to answer only when mentioned. A look-around's card has [Start]
+ * alone: its routine runs on whatever the channel hears.
  */
 export function slackTaskProposalMessage(input: {
   locale: UserLocale;
   proposalId: string;
   text: string;
+  lookAround?: boolean;
 }): { text: string; blocks: unknown[] } {
   const value: SlackProposalValue = { p: input.proposalId };
   const section = plain(input.text);
@@ -45,6 +48,15 @@ export function slackTaskProposalMessage(input: {
             JSON.stringify(value),
             "primary",
           ),
+          ...(input.lookAround
+            ? []
+            : [
+                button(
+                  SLACK_NOTICE_MESSAGES[input.locale].listenMentionOnly,
+                  SLACK_INTERACTION_ACTIONS.listenMentionOnly,
+                  JSON.stringify(value),
+                ),
+              ]),
         ],
       },
     ],
@@ -84,23 +96,29 @@ export function slackStartedTaskProposalMessage(input: {
   linkUrl: string | null;
 }): { text: string; blocks: unknown[] } {
   const section = plain(input.text);
+  return {
+    text: escapeMrkdwn(section.text),
+    blocks: [{ type: "section", text: section }, slackStartedLine(input)],
+  };
+}
+
+/** The line a started task's post ends with: who started it, and its session. */
+export function slackStartedLine(input: {
+  locale: UserLocale;
+  starterSlackUserId: string | null;
+  linkUrl: string | null;
+}) {
   const who =
     input.starterSlackUserId === null ? "" : mention(input.starterSlackUserId);
   const label = escapeMrkdwn(PROPOSAL_STARTED[input.locale]);
   return {
-    text: escapeMrkdwn(section.text),
-    blocks: [
-      { type: "section", text: section },
+    type: "context",
+    elements: [
       {
-        type: "context",
-        elements: [
-          {
-            type: "mrkdwn",
-            text: `:white_check_mark: *${label}*${who === "" ? "" : ` · ${who}`}`,
-          },
-          ...linkElements(linkOf(input.linkUrl), input.locale),
-        ],
+        type: "mrkdwn",
+        text: `:white_check_mark: *${label}*${who === "" ? "" : ` · ${who}`}`,
       },
+      ...linkElements(linkOf(input.linkUrl), input.locale),
     ],
   };
 }

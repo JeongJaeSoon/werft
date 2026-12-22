@@ -13,6 +13,7 @@ import { checkpointUnrestoredDedupeKey } from "./checkpoint-unrestored-notice.ts
 import { modelCutDedupeKey } from "./model-cut-notice.ts";
 import { releaseUnappliedDedupeKey } from "./release-unapplied-notice.ts";
 import { runtimeRetiredDedupeKey } from "./runtime-retired-notice.ts";
+import { unsavedDrainDedupeKey } from "./unsaved-drain-notice.ts";
 import { workerImageReplacedDedupeKey } from "./worker-image-replaced-notice.ts";
 
 // Outbox rows already written carry these keys; a new spelling would tell
@@ -32,6 +33,7 @@ test("every notice keeps the dedupe key its outbox rows were written with", () =
     checkpointTranscriptNearFullDedupeKey("w-1", "s-1", "l-1"),
     checkpointUnrestoredDedupeKey("w-1", "s-1", 3, "l-1"),
     releaseUnappliedDedupeKey("w-1", "s-1", "r-1", "l-1"),
+    unsavedDrainDedupeKey("w-1", "s-1", 2, "l-1"),
   ]).toEqual([
     "action:p-1:opened",
     "action:p-1:pushed",
@@ -46,5 +48,6 @@ test("every notice keeps the dedupe key its outbox rows were written with", () =
     "checkpoint-transcript-near-full:w-1:s-1:l-1",
     "checkpoint-unrestored:w-1:s-1:3:l-1",
     "release-unapplied:w-1:s-1:r-1:l-1",
+    "unsaved-drain:w-1:s-1:2:l-1",
   ]);
 });

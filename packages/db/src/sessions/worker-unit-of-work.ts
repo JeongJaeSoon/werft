@@ -15,6 +15,7 @@ import {
   sha256HexSchema,
   TURN_INPUT_WAIT_PARKED_REASON,
   TURN_INTERRUPTED_BEFORE_INPUT_REASON,
+  TURN_WORKER_DRAINED_REASON,
   terminalTurnStatusSchema,
   UNFINISHED_TURN_STATUSES,
   type WorkerEvent,
@@ -95,7 +96,6 @@ import {
   isNull,
   lt,
   max,
-  ne,
   notInArray,
   or,
   type SQL,
@@ -159,14 +159,28 @@ import {
 import { wakeSlack } from "../slack-wake.ts";
 import { queueAchievementJudgment } from "./achievement-judgments.ts";
 import { claimedColumns } from "./attempt-claim-columns.ts";
-import { carryStoppedTurnOn, endedAtBoundary } from "./boundary-stop.ts";
+import {
+  attemptStream,
+  contiguousThrough,
+  turnWroteEvents,
+} from "./attempt-stream.ts";
+import {
+  carriedOnUnsaved,
+  carryStoppedTurnOn,
+  endedAtBoundary,
+} from "./boundary-stop.ts";
 import { budgetEnded } from "./budget-ended.ts";
 import {
   checkpointChangeColumns,
   insertCheckpointFileChanges,
   parentRevisionOf,
 } from "./checkpoint-changes.ts";
-import { contextCoverage, contextGap, raiseContextGap } from "./context-gap.ts";
+import {
+  contextCoverage,
+  contextGap,
+  logContextGap,
+  raiseContextGap,
+} from "./context-gap.ts";
 import {
   applyContextRestart,
   holdsWorkspaceRestore,
@@ -199,6 +213,7 @@ import {
   recordExitStatus,
   refuseExitWithoutSources,
   releaseLaunchSlot,
+  retireOffboardedAttempt,
   revokeCredentials,
   settleCloseReceipts,
   settleDrainReceipt,
@@ -273,7 +288,7 @@ import {
   turnInterruptPending,
   turnStopAccepted,
 } from "./turn-interrupts.ts";
-import { webFetchPreflightSkipped } from "./web-fetch-preflight.ts";
+import { builtinToolsOf } from "./web-search.ts";
 import {
   sessionWorkspaceMcpLeftOutOf,
   sessionWorkspaceMcpOf,
@@ -502,92 +517,6 @@ async function probeFinalize(
       },
     },
   };
-}
-
-function ownEvents(fence: WorkerFence) {
-  return and(
-    eq(events.sessionId, fence.sessionId),
-    eq(events.attemptId, fence.attemptId),
-  );
-}
-
-// How far the attempt's own sequences run from 1 without a hole, as one SQL
-// value: whoever asks sends it in one statement, since each round trip here
-// is made under the session row lock. A stream that does not start at 1 has
-// nothing durable, and the CASE keeps its successors from being computed at
-// all, as the two separate queries this replaced did.
-function durableThrough(tx: Database, fence: WorkerFence) {
-  const own = ownEvents(fence);
-  const first = tx
-    .select({ sequence: sql`min(${events.sourceSequence})` })
-    .from(events)
-    .where(own);
-  const end = tx
-    .select({ sequence: sql`min(${events.sourceSequence})` })
-    .from(events)
-    .where(
-      and(
-        own,
-        sql`NOT EXISTS (
-          SELECT 1 FROM ${events} next
-          WHERE next.session_id = ${fence.sessionId}
-            AND next.attempt_id = ${fence.attemptId}
-            AND next.source_sequence = ${events.sourceSequence} + 1
-        )`,
-      ),
-    );
-  return sql<number | null>`CASE WHEN (${first}) = 1 THEN (${end}) END`;
-}
-
-/**
- * What the engine said on the turn. The control plane's rows carry no source
- * sequence, and the worker's own `status` rows (an interrupt it took) are not
- * the engine's.
- */
-async function turnWroteEvents(tx: Database, turnRowId: number) {
-  const [row] = await tx
-    .select({ id: events.id })
-    .from(events)
-    .where(
-      and(
-        eq(events.turnId, turnRowId),
-        isNotNull(events.sourceSequence),
-        ne(events.type, "status"),
-      ),
-    )
-    .limit(1);
-  return row !== undefined;
-}
-
-async function contiguousThrough(
-  tx: Database,
-  fence: WorkerFence,
-): Promise<number> {
-  const [row] = await tx
-    .select({ through: durableThrough(tx, fence) })
-    .from(sql`(SELECT 1) AS one`);
-  return row?.through ?? 0;
-}
-
-// What an append answers with: how far the attempt's sequences run without a
-// hole, and its newest event id.
-async function attemptStream(
-  tx: Database,
-  fence: WorkerFence,
-): Promise<{ through: number; latestId: number }> {
-  const latest = tx
-    .select({ id: max(events.id) })
-    .from(events)
-    .where(ownEvents(fence));
-  const [row] = await tx
-    .select({
-      through: durableThrough(tx, fence),
-      // The driver hands a raw bigint back as text; the column's own mapping
-      // makes it the number a cursor is built from.
-      latestId: sql<number | null>`(${latest})`.mapWith(events.id),
-    })
-    .from(sql`(SELECT 1) AS one`);
-  return { through: row?.through ?? 0, latestId: row?.latestId ?? 0 };
 }
 
 /**
@@ -1549,7 +1478,7 @@ async function bindingOf(
     workspaceMcpLeftOut: sessionWorkspaceMcpLeftOutOf(session),
     githubMcp: await sessionGitHubMcpOf(tx, session),
     ...(await releaseRunOf(tx, session)),
-    skipWebFetchPreflight: await webFetchPreflightSkipped(tx, session),
+    ...(await builtinToolsOf(tx, session)),
     platformPrompt: session.platformPrompt,
     agentsMd: await sessionAgentsMd(tx, session),
     ...(await claimedExtensionsOfSession(tx, session)),
@@ -1925,7 +1854,8 @@ export function createPostgresWorkerUnitOfWork(
   const { notices } = sources;
   return {
     claimAtomic(input: ClaimInput): Promise<ClaimResult> {
-      return db.transaction(async (tx) => {
+      let releasedAt: Date | null = null;
+      const claim = db.transaction(async (tx): Promise<ClaimResult> => {
         const [launch] = await tx
           .select()
           .from(workerLaunches)
@@ -2209,6 +2139,15 @@ export function createPostgresWorkerUnitOfWork(
           .returning();
         if (!session) return { outcome: "no_session" };
 
+        // A worker that gave the session back itself (`exited`, not `lost`):
+        // how soon the session needed one again says whether it left too early.
+        const [previous] = await tx
+          .select({ state: attempts.state, endedAt: attempts.endedAt })
+          .from(attempts)
+          .where(eq(attempts.sessionId, session.id))
+          .orderBy(desc(attempts.startedAt))
+          .limit(1);
+        if (previous?.state === "exited") releasedAt = previous.endedAt;
         const [attempt] = await tx
           .insert(attempts)
           .values({
@@ -2266,6 +2205,20 @@ export function createPostgresWorkerUnitOfWork(
           outcome: "claimed",
           binding: withLaunchRuntime({ ...binding, claimedAt }, launch),
         };
+      });
+      return claim.then((result) => {
+        if (result.outcome === "context_gap") {
+          logContextGap(options.logger, "claim");
+        }
+        if (result.outcome === "claimed" && releasedAt !== null) {
+          const afterMs = input.now.getTime() - releasedAt.getTime();
+          options.logger?.info("Session claimed again after a release", {
+            session_id: result.binding.sessionId,
+            metric: "session_reattach_seconds",
+            value: Math.max(0, afterMs) / 1000,
+          });
+        }
+        return result;
       });
     },
 
@@ -2859,20 +2812,21 @@ export function createPostgresWorkerUnitOfWork(
         const probe = await probeFinalize(tx, fence, input, true);
         if (probe.state !== "open") return probe.result;
         const { turn, terminalHash } = probe;
-        // `interrupted` is only ever recorded together with the
-        // checkpoint that makes it consistent; without one the worker has to
-        // say outcome_unknown. A replay above is still answered as stored.
-        // An interrupt before the input reached the engine is the exception:
-        // nothing ran for a checkpoint to be consistent with, and the turn
-        // counts as never run (context-gap).
-        // So is a turn stopped at a boundary whose capture failed: its
-        // worker keeps the engine and carries it on in the turn queued below.
+        // Interrupted turns need a checkpoint unless no input ran or the
+        // same engine will carry on after a boundary. Replays return above.
         if (
           input.terminal.status === "interrupted" &&
           !input.checkpoint &&
           input.terminal.reason !== TURN_INTERRUPTED_BEFORE_INPUT_REASON &&
-          !endedAtBoundary(input.terminal.reason)
+          !carriedOnUnsaved(input.terminal.reason)
         ) {
+          // The worker goes after this answer: the turn is lost unsaved.
+          if (input.terminal.reason === TURN_WORKER_DRAINED_REASON) {
+            await notices.enqueueMutedUnsavedDrainNotice(tx, {
+              sessionId: fence.sessionId,
+              turnSequence: turn.sequence,
+            });
+          }
           return {
             outcome: "checkpoint_rejected",
             reason: "an interrupted turn must commit a checkpoint with it",
@@ -3165,6 +3119,9 @@ export function createPostgresWorkerUnitOfWork(
         await pauseForTokens(tx, sources, fenced, input, now, options.logger);
         // The attempt's first turn was told them in its input.
         await clearToldDroppedPaths(tx, fence.sessionId, fence.attemptId);
+        if (fenced.attempt.retireAfterTurn) {
+          await retireOffboardedAttempt(tx, fenced.attempt.executionId, now);
+        }
         return {
           outcome: "finalized",
           result: {
@@ -3626,6 +3583,7 @@ export function confirmExecutionGone(
     const { executionId, now } = input;
     const controlResults: ControlResultEvent[] = [];
     let passedOver: Parameters<typeof logCutTurnsPassedOver>[1];
+    let contextGapRaised = false;
     const transaction = db.transaction(async (tx) => {
       // Every path takes its locks in the same order — launch, session,
       // attempt, execution — so a heartbeat and an exit observation that
@@ -3712,7 +3670,12 @@ export function confirmExecutionGone(
         observedAt,
         controlResults,
       });
-      await raiseExitContextGap(tx, session, settlement, observedAt);
+      contextGapRaised = await raiseExitContextGap(
+        tx,
+        session,
+        settlement,
+        observedAt,
+      );
       await failDrainOnUnknownTurn(tx, session, settlement, observedAt);
       await settleKillReceipts(tx, session, { now, controlResults });
       await signalNextWorker(tx, session, settlement, {
@@ -3726,6 +3689,7 @@ export function confirmExecutionGone(
         logControlResult(options.logger, controlResult);
       }
       logCutTurnsPassedOver(options.logger, passedOver);
+      if (contextGapRaised) logContextGap(options.logger, "execution_gone");
       return result;
     });
   };

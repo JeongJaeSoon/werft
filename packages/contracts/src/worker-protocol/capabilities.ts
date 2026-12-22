@@ -23,6 +23,8 @@ export const workerCapabilitiesSchema = z
      * baseline is a release that does not.
      */
     user_env: z.literal(true).optional(),
+    /** Per-attempt values, separate from the runtime fingerprint. */
+    session_environment: z.literal(true).optional(),
     /**
      * `runtime_config` may carry `disallowed_tools`, the deny rules the engine
      * is started with in every permission mode.

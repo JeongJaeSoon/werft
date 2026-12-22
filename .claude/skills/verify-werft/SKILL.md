@@ -1,18 +1,17 @@
 ---
 name: verify-werft
-description: Drive the Werft stack the way a user does — launch it locally with scripts/local.sh under a project of its own (fake model, ephemeral ports, optional mock Slack IdP), then exercise the web login API, the web console in a browser, members, teams, agents, scoped API keys, the key CLI, and the sessions API with curl, plus a real GitHub sandbox run (App registration, agent GitHub settings, push, pull request, workflow dispatch, gate receipts), and tear down only what it started. Use to prove a user-facing change in this repo (API route, auth, web screen, key CLI, session flow) in the running app, not only in tests.
+description: Drive the Werft stack the way a user does — launch it locally with scripts/local.sh under a project of its own (fake model, ephemeral ports, optional mock Slack IdP), then exercise the web login API, the web console in a browser, members, teams, agents, scoped API keys, and the sessions API with curl, plus a real GitHub sandbox run (App registration, agent GitHub settings, push, pull request, workflow dispatch, gate receipts), and tear down only what it started. Use to prove a user-facing change in this repo (API route, auth, web screen, session flow) in the running app, not only in tests.
 ---
 
 # verify-werft
 
-이 저장소의 사용자 표면을 실제로 띄워 사용자가 하듯 몬다. 지금 있는 표면은 넷이다.
+이 저장소의 사용자 표면을 실제로 띄워 사용자가 하듯 몬다. 지금 있는 표면은 아래와 같다.
 
 | 표면 | 무엇 | 몰기 |
 |---|---|---|
 | web API (cookie) | `/v1/auth/**`(bootstrap·login-methods·login·me·logout, 로그인 공급자), 초대·구성원·팀·에이전트·권한별 key·연동 계정·공유·감사 열람·워크스페이스 설정 | `ap_web` (curl + CSRF 헤더 + cookie), 자격 값이 본문에 드는 요청은 `web-user.mjs` |
 | 웹 콘솔 | `apps/web`을 API가 같은 origin에서 서빙: `/login`·`/bootstrap`·`/`·`/members`·`/invite/{token}`·`/sessions`·`/members/teams`·`/agents`·`/operations/usage`·`/settings/*` | 이 run의 headless ego lite(`browser.mjs`: 폭·다크·오류·로딩 스크린샷), 서빙 헤더는 curl |
 | API | `/v1/sessions/**`, `/v1/receipts/{id}`, `/docs`, `/readyz` (`/v1/limits`·`/v1/usage/*`·`/v1/teams`·`/v1/achievement-*`·`/v1/sessions/counts`·세션 이름 바꾸기·`github/workflow-*`·`/achievements`는 owner cookie로 `ap_web`) | `ap_get`·`ap_post` (Bearer key) |
-| CLI | key CLI(`apps/control-host/src/cli/keys.ts`)의 `create`·`revoke` | `ap_key`·`ap_revoke` |
 | 실제 GitHub | `JeongJaeSoon/werft-sandbox`와 App `werft-sandbox-agent`: App 등록, 상한, 에이전트 GitHub 설정, clone·push·PR, workflow dispatch·run·rerun, 게이트 receipt | `scripts/verify/github-sandbox/overlay.yml`로 띄운 run에서 `web-user.mjs github-app`·`ap_web`·`ap_post`, GitHub 쪽은 `gh`. [github-sandbox.md](features/github-sandbox.md) |
 
 기능 map은 [features/README.md](features/README.md), 한 스택에서 순서대로 실행할 절차는 [features/procedures.md](features/procedures.md)에 있다. 이 스킬을 수정할 때는 구현과 대조하고 실행 결과와 구분한다. 증명할 때는 map에 적힌 진입점을 모두 몬다. 실제 GitHub 표면만 fake가 아니다. 그 run은 따로 띄운다(아래 Launch).
@@ -123,8 +122,6 @@ total=$(docker info --format '{{.MemTotal}}') && usage=$(docker stats --no-strea
 | 함수 | 용도 |
 |---|---|
 | `ap_web METHOD PATH [JSON]` | 브라우저처럼 부른다: `x-requested-with: werft-web` 헤더, `$VERIFY_RUN/cookie`의 세션 cookie를 보내고 응답의 `__Host-werft_session`을 저장한다. cookie 파일은 하나라 여러 사람을 몰 때는 사람마다 복사해 둔다([access-control.md](features/access-control.md) Preconditions). POST에는 새 `Idempotency-Key`를 붙인다(세션 POST에 필요하고 나머지 route는 보지 않는다) |
-| `ap_key <owner> --scopes a,b` | key CLI로 운영자 key를 발급한다. stdout에 key, stderr에 `key_id …`. 운영자 key는 워크스페이스에 속하지 않아 세션을 만들지 못한다(`sessions:write`가 있어도 `POST /v1/sessions` → `404`, 그 scope가 없으면 먼저 `403`). 세션은 구성원의 개인 key(`web-user.mjs … key`)로 만든다 |
-| `ap_revoke <key_id>` | key 폐기 |
 | `ap_get PATH` / `ap_post PATH JSON` | `$KEY`로 Bearer 호출. `ap_post`는 `Idempotency-Key`를 새로 붙인다 |
 | `ap_curl key\|cookie <curl 인자…>` | 위 셋의 바탕. `$KEY`(Bearer) 또는 cookie와 CSRF 헤더를 `-H @<(…)`로 넘기는 `curl -sS`. 스트림(`-N`)이나 key로 보내는 `PATCH`처럼 위 셋이 못 하는 호출에 쓴다. cookie 쪽은 `$AP_COOKIE_EXTRA`(따로 한 줄로 대입)를 세션 cookie 뒤에 붙인다 |
 | `$VERIFY_RUN/headers` | `ap_get`·`ap_post`·`ap_web`이 남기는 마지막 응답 헤더(`X-Request-Id`, `Set-Cookie`) |
@@ -185,6 +182,7 @@ node scripts/verify/stop-resume.mjs "$RUN"            # 모든 장면, 약 50분
 | `g2` | g와 같은 턴 → 배경 명령과 엔진 답(스트림의 `after_turn` result)이 모두 끝난 순간 localstack을 `docker pause` → 쉬는 시간이 지남 → 풀기. 남는 까닭이 저장 실패인 판 | 아래 저장소 막힘 합격 줄 |
 | `gt` | 20초 걸리는 단계가 도는 턴 도중 localstack을 `docker pause` → worker가 `worker.transcript.held`를 내면(쓰기 하나가 약 90초 뒤 실패해 batch를 쥐고 다시 보내기 시작) 3초 뒤 풀기. 막힌 시간은 약 110초 | 턴 `completed`, a~f(d는 줄 없음, e는 `worker.transcript.held` → `worker.transcript.resent` → `worker.checkpoint.published` → `worker.stopping` → `worker.released`), 아래 `turn`·`stays`·`after` |
 | `gx` | 끝난 턴 하나 뒤, 20초 걸리는 단계가 도는 턴 도중 localstack을 `docker pause` → worker가 내려갈 때까지 그대로 둠(약 3분) → 풀기 → 메시지 | 턴 `failed`(`storage_unavailable`), a, b(새 worker가 되살린 저장본 = 막기 전 턴의 저장), d는 끊긴 줄과 끊긴 입력, e는 `worker.transcript.held` → `worker.stopping {kind:"drain"}` → `worker.turn.finalized` → `worker.released`와 종료 코드 0, f |
+| `h` | 25초 걸리는 도구 뒤에 도구가 하나 더 있는 턴 중에 `docker stop` | 그 턴 `interrupted`(`worker_drained`), 이어 가는 턴이 새 worker에서 `completed`, a, b, 앞 worker 로그가 `worker.stopping` → `worker.turn.stopping_at_boundary` → `worker.checkpoint.published` → `worker.released` → `worker.stopped`와 종료 코드 0 |
 
 `gt`의 합격 줄:
 

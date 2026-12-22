@@ -94,6 +94,9 @@ Worker isolation
   a quota) fails the hook, and the release with it.
 
     kubectl -n {{ $check.namespace }} logs job/{{ include "ap.fullname" . }}-isolation-check
+
+  The log also tries the node's own ports, which the verdict does not count. On a WARNING line:
+    https://jeongjaesoon.github.io/werft/en/run-server/self-hosting/kubernetes/#node-ports
 {{- if (include "ap.workerRuntimeClasses" . | fromJson).vm }}
 
   worker.vm.runtimeClassName is set: the same check ran once more under it, as a Job of its own.
@@ -109,6 +112,12 @@ Worker isolation
 Lowest worker level
   WARNING: worker.lowestIsolation is {{ $lowest }} and {{ $missing }} is empty. No worker
   launches below {{ $lowest }}, so sessions that need that runtime wait until it is named.
+{{- end }}
+{{- if and .Values.conversationRuntime.enabled (not (include "ap.conversationRuntimeOn" .)) }}
+
+Conversation runtime
+  Left out: there is no Claude worker image that is not retracted. Add one to
+  images.workers (or images.worker), or set conversationRuntime.enabled=false.
 {{- end }}
 {{- if and (not .Values.api.autoscaling.enabled) (lt (int .Values.api.replicas) 2) }}
 

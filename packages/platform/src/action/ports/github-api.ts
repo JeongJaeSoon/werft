@@ -40,6 +40,30 @@ export type GitHubRateLimit = {
   retryAfterSeconds: number | null;
 };
 
+/** How many items one page of a GitHub list holds, as these reads ask. */
+export const GITHUB_PAGE_ITEMS = 100;
+
+/** One changed file of a pull request, as GitHub lists them. */
+export type GitHubPullRequestFile = {
+  filename: string;
+  /** The name it had before, when it was renamed or copied. */
+  previousFilename: string | null;
+  status: string;
+  additions: number;
+  deletions: number;
+  /** Null when GitHub gives none: a binary file, or a diff too large. */
+  patch: string | null;
+};
+
+/** One job of a workflow run. */
+export type GitHubWorkflowJob = {
+  id: number;
+  runId: number;
+  name: string;
+  status: string | null;
+  conclusion: string | null;
+};
+
 export type GitTreeEntry = {
   name: string;
   /** Octal mode: 100644 and 100755 are files, 120000 a symlink, 160000 a submodule. */
@@ -97,6 +121,15 @@ export interface GitHubApi {
     rateLimit: GitHubRateLimit;
   }>;
   /**
+   * Issue or pull request `number` as its repository's issue list holds it.
+   * No redirect is followed: "transferred" for an issue moved out of a
+   * repository that reads, "renamed" when the repository itself moved.
+   * "not_found" for a 404 or 410. Any other answer is GitHubCallError.
+   */
+  itemState(
+    number: number,
+  ): Promise<"open" | "closed" | "transferred" | "renamed" | "not_found">;
+  /**
    * Each file's `status` as GitHub lists the pull request's files, 100 a
    * page, reading at most `pages` pages. One request a page, as for
    * getPullRequest; `rateLimit` is the last response's.
@@ -105,6 +138,14 @@ export interface GitHubApi {
     number: number,
     pages: number,
   ): Promise<{ statuses: string[]; rateLimit: GitHubRateLimit }>;
+  /**
+   * One page (from 1) of the pull request's changed files, GITHUB_PAGE_ITEMS
+   * a page. One request, never retried or held back for a rate limit.
+   */
+  listPullRequestFiles(
+    number: number,
+    page: number,
+  ): Promise<{ files: GitHubPullRequestFile[] }>;
   /**
    * Reads the pull request's body and writes back what `edit` makes of it,
    * with `title` in the same write when one is given. When `edit` answers
@@ -143,6 +184,23 @@ export interface GitHubApi {
     inputs: Readonly<Record<string, string>>;
   }): Promise<{ id: number; html_url: string } | null>;
   getWorkflowRun(runId: number): Promise<GitHubWorkflowRun>;
+  /**
+   * One page (from 1) of a run's jobs, of its latest attempt, and how many it
+   * has. One request, never retried or held back for a rate limit.
+   */
+  listWorkflowRunJobs(
+    runId: number,
+    page: number,
+  ): Promise<{ jobs: GitHubWorkflowJob[]; total: number }>;
+  /**
+   * A job's log as it arrives, never held whole. GitHub hands it from another
+   * host, which is sent no credential and may not hand it on again.
+   * `signal` stops it.
+   */
+  readJobLog(
+    jobId: number,
+    signal: AbortSignal,
+  ): Promise<ReadableStream<Uint8Array>>;
   /** Needs `checks: read` and `actions: read`; `perPage` runs of each list. */
   getCommitCi(sha: string, perPage: number): Promise<GitHubCommitCi>;
   rerunWorkflow(runId: number, failedOnly: boolean): Promise<void>;

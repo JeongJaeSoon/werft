@@ -16,6 +16,7 @@ import {
   domainsOf,
   failedFiles,
   jobRuns,
+  narrowedFiles,
   newList,
   notRunWarnings,
   type Observation,
@@ -714,6 +715,43 @@ describe("select", () => {
     expect(domainsOf(domains, list([]))).toEqual([]);
   });
 
+  test("only a change with no product code, reaching at most half the suite, runs just the files it reaches", () => {
+    const reached = {
+      files: ["tests/policy.test.ts"],
+      reason: "what the changed paths reach",
+      deleted: [],
+    };
+    const chosen = (changed: string[], list = reached, every = 10) =>
+      narrowedFiles(changed, list, every);
+    for (const path of [
+      "deploy/helm/werft/values.yaml",
+      "scripts/local.sh",
+      "tests/e2e/client.ts",
+      "apps/docs/next.config.ts",
+      "apps/web/src/a.test.tsx",
+    ]) {
+      expect(chosen([path])).toEqual(reached.files);
+    }
+    // Permissions, session isolation, secrets and what the services start
+    // from: their domains run whole, whatever else the change holds.
+    for (const path of [
+      "packages/platform/src/authz/a.ts",
+      "packages/db/src/sessions/a.ts",
+      "apps/egress-proxy/src/a.ts",
+      "apps/control-host/src/api/secrets/a.ts",
+      "infra/compose.core.yml",
+    ]) {
+      expect(chosen(["scripts/local.sh", path])).toBeUndefined();
+    }
+    // A change that runs everything (a migration, a CI file) has another reason.
+    const all = {
+      ...reached,
+      reason: "packages/db/migrations/1.sql: migrations",
+    };
+    expect(chosen(["scripts/local.sh"], all)).toBeUndefined();
+    expect(chosen(["scripts/local.sh"], reached, 1)).toBeUndefined();
+  });
+
   test("e2e and the guides follow the declared rules, which refuse an empty change", () => {
     const owned = new Map([["policy", ["tests/policy.test.ts"]]]);
     const select = (changed: string[]) =>
@@ -728,6 +766,7 @@ describe("select", () => {
       product: true,
       reason:
         ".github/workflows/ci.yml: CI workflows, scripts and actions (1 of 1 files)",
+      files: undefined,
     });
     expect(() => select([])).toThrow("no changed paths to select by");
   });

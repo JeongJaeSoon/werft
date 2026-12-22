@@ -2,7 +2,12 @@ import type * as schema from "@werft-ai/db";
 import {
   announceLapsedInputWaits,
   createPostgresConversationCalls,
+  createPostgresLookAroundStops,
+  createPostgresRoutinePausedLines,
+  createPostgresRoutineProposalMessages,
+  createPostgresRoutineProposalStarts,
   createPostgresSessionCleanup,
+  createPostgresSlackOutboxStore,
   createPostgresSlackUninstallPurge,
   createPostgresTaskCloses,
   createPostgresTaskProposalMessages,
@@ -41,6 +46,7 @@ import {
   INTERRUPT_SETTLE_DEADLINE_MS,
   InstallationConfigUnavailableError,
   type SessionCleanupApplied,
+  stopIgnoredLookArounds,
   TERMINATE_DEADLINE_MS,
 } from "@werft-ai/platform";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
@@ -167,12 +173,35 @@ export async function reconcilerPass(
     dryRun,
     closedPerPass: () =>
       installationConfigOf(db, logger).get("task_proposals_closed_per_pass"),
-    expire: (options) =>
-      expireTaskProposals({
+    expire: async (options) => {
+      const tasks = await expireTaskProposals({
         ...options,
         store: createPostgresTaskProposalStore(db),
         messages: createPostgresTaskProposalMessages(db),
-      }),
+      });
+      // A routine draft's proposal closes by the same pass, as many again.
+      const routines = await expireTaskProposals({
+        ...options,
+        store: createPostgresRoutineProposalStarts(db),
+        messages: createPostgresRoutineProposalMessages(db),
+      });
+      return {
+        expired: [...tasks.expired, ...routines.expired],
+        unclosed: [...tasks.unclosed, ...routines.unclosed],
+      };
+    },
+    stopIgnored: (runIds) =>
+      stopIgnoredLookArounds(
+        {
+          store: createPostgresLookAroundStops(db),
+          paused: createPostgresRoutinePausedLines(
+            db,
+            createPostgresSlackOutboxStore(db),
+          ),
+          logger,
+        },
+        runIds,
+      ),
   });
   // Recover a permission notification missed while an API replica was down.
   if (!dryRun) await interruptRevokedTurns(db);

@@ -1,7 +1,14 @@
 // The API role's GitHub forge adapters, one builder per adapter: the role
 // builds each where its first consumer is, so creation order stays as it was
 // and every adapter is created exactly once.
+import { createPostgresGitHubGateStore, type Database } from "@werft-ai/db";
 import type { StructuredLogger } from "@werft-ai/observability";
+import {
+  createGitHubConnectionResolver,
+  createGitHubGate,
+  type GitHubAgentContextReader,
+  type GitHubPinStore,
+} from "@werft-ai/platform";
 import {
   connectionsOf,
   createAppBotUsers,
@@ -81,6 +88,30 @@ export function wireGitHubConnections(
     fetch: deps.fetch,
     registered: (role) => deps.registry.connections(role),
   });
+}
+
+/** Config reads and session work must use the same gate and token cache. */
+export function wireGitHubGate(
+  deps: GitHubConnectionsDeps & {
+    db: Database;
+    pins: GitHubPinStore;
+    agents: GitHubAgentContextReader;
+  },
+) {
+  const githubGateStore = createPostgresGitHubGateStore(deps.db);
+  const githubConnections = wireGitHubConnections(deps);
+  const githubResolver = createGitHubConnectionResolver({
+    connections: githubConnections,
+    pins: deps.pins,
+  });
+  const github = createGitHubGate({
+    store: githubGateStore,
+    catalog: deps.catalog,
+    connections: githubConnections,
+    resolver: githubResolver,
+    agents: deps.agents,
+  });
+  return { github, githubGateStore, githubConnections, githubResolver };
 }
 
 export type GitPusher = ReturnType<typeof createGitPusher>;

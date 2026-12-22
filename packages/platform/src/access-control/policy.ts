@@ -16,7 +16,6 @@ import {
   type PrincipalRef,
   type ReceiptActor,
   type SessionScope,
-  SLACK_SURFACE_ACTION_VALUES,
   type SlackUserKind,
   scopesForRole,
   type WebSessionId,
@@ -47,6 +46,10 @@ import {
 import { type AgentRelation, decideReach } from "./agent-reach.ts";
 import type { UsageDecision } from "./agent-usage-decision.ts";
 import { approves, approvesEach } from "./approvers.ts";
+import {
+  channelCeilingAdmits,
+  channelCeilingScopes,
+} from "./channel-ceiling.ts";
 import {
   ASSIGNABLE_ACTIONS,
   permissionEffect,
@@ -381,8 +384,8 @@ function authorityScopes(reading: {
   return [...principal.scopes];
 }
 
-// A personal key looks as its creator; an agent key or the CLI's operator key
-// is no member and looks as itself.
+// A personal key looks as its creator; an agent key, or a key from before
+// workspaces, is no member and looks as itself.
 function viewerOf(reading: {
   principal: AuthenticatedPrincipal;
   keyCreator?: { userId: string };
@@ -433,10 +436,6 @@ export function mustRecord(
   );
 }
 
-const SLACK_ACTIONS: ReadonlySet<AuthorizationAction> = new Set(
-  SLACK_SURFACE_ACTION_VALUES,
-);
-
 type Judgement = [
   AuthorizationReason,
   SessionScope[],
@@ -444,22 +443,6 @@ type Judgement = [
   // With cleaned_up, for one who could have seen the session.
   cleanedUpAt?: Date,
 ];
-
-// Web and api add no ceiling of their own. On Slack the person acts through
-// the installation and the channel: the smallest of the three.
-function slackCeilingScopes(
-  subject: AuthorizationSubject,
-  surface: AuthorizationSurface,
-  scopes: readonly SessionScope[],
-): SessionScope[] {
-  const installation = new Set<SessionScope>(
-    subject.principal?.kind === "installation" ? subject.principal.scopes : [],
-  );
-  const channel = new Set(
-    (surface.ceiling?.actions ?? []).map((allowed) => ACTION_SCOPES[allowed]),
-  );
-  return scopes.filter((held) => installation.has(held) && channel.has(held));
-}
 
 export function createAuthorizationPolicy(
   deps: {
@@ -539,9 +522,8 @@ export function createAuthorizationPolicy(
     workspaceId: string,
     sessionId: string,
   ): Promise<"ok" | "role" | "self_approval"> {
-    // A caller from before workspaces (an operator's key CLI key, a legacy
-    // key) has no members beside it to answer for, nor
-    // another key to approve instead: the quickstart runs on one such key.
+    // A caller from before workspaces (a legacy key) has no members beside it
+    // to answer for, nor another key to approve instead.
     if (reading.principal.workspace_id === null) return "ok";
     const viewer = viewerOf(reading);
     const same = (a: string | null, b: string | null) =>
@@ -577,9 +559,8 @@ export function createAuthorizationPolicy(
   // A tool permission or question card, by the approver table. Only a
   // signed-in person answers one: a key, personal or an agent's, never does,
   // and the key that made the session is told so with its own reason. A
-  // caller from before workspaces (an operator's key CLI key, a legacy key)
-  // is the installation's operator rather than a person of
-  // the workspace, and answers as before.
+  // caller with no workspace is no person of one, so this table does not
+  // judge it.
   async function mayApprove(
     reading: Extract<IdentityReading, { status: "ok" }>,
     workspaceId: string,
@@ -987,7 +968,7 @@ export function createAuthorizationPolicy(
         // Slack opens a start alone: seeing and posting stay the web's and
         // the API's. A start passes the ceiling a session start does.
         const start = scopeOf("session.submit");
-        scopes = slackCeilingScopes(subject, surface, scopes);
+        scopes = channelCeilingScopes(subject, surface, scopes);
         if (
           action !== "task.spawn" ||
           start === undefined ||
@@ -1136,12 +1117,8 @@ export function createAuthorizationPolicy(
     }
     let redact = false;
     if (surface.kind === "slack") {
-      scopes = slackCeilingScopes(subject, surface, scopes);
-      if (
-        !SLACK_ACTIONS.has(action) ||
-        scope === undefined ||
-        !scopes.includes(scope)
-      ) {
+      scopes = channelCeilingScopes(subject, surface, scopes);
+      if (!channelCeilingAdmits(action, scope, scopes)) {
         return ["surface_ceiling", scopes];
       }
       // One agent's app never reaches another agent's sessions, even in the

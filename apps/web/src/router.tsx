@@ -57,11 +57,13 @@ import {
   loginSearch,
   safeRedirect,
 } from "./routes/login.tsx";
+import { LoginMethodsScreen } from "./routes/login-methods.tsx";
 import {
   LoginProviderScreen,
   LoginProvidersScreen,
 } from "./routes/login-providers.tsx";
 import { LoginSessionsScreen } from "./routes/login-sessions.tsx";
+import { MemberKeysScreen } from "./routes/member-keys.tsx";
 import { MembersLayout, MembersScreen } from "./routes/members.tsx";
 import { MoreScreen } from "./routes/more.tsx";
 import { MoreSettingsScreen } from "./routes/more-settings.tsx";
@@ -69,8 +71,10 @@ import { NetworkAccessScreen } from "./routes/network-access.tsx";
 import {
   type OperationsSearch,
   type OperationsToolsSearch,
+  type OperationsUsageSearch,
   operationsSearch,
   operationsToolsSearch,
+  operationsUsageSearch,
 } from "./routes/operations-search.ts";
 import { OwnerlessAgentsScreen } from "./routes/ownerless-agents.tsx";
 import { WorkspacePermissionsScreen } from "./routes/permissions/screen.tsx";
@@ -225,6 +229,12 @@ const memberList = createRoute({
   getParentRoute: () => members,
   path: "/",
   component: MembersScreen,
+});
+
+const memberKeys = createRoute({
+  getParentRoute: () => members,
+  path: "$userId/keys",
+  component: MemberKeysScreen,
 });
 
 const teams = createRoute({
@@ -394,14 +404,10 @@ const personalSettings = createRoute({
   },
 });
 
-// Sign-in methods are the workspace managers' (워크스페이스 설정 > 로그인);
-// the personal page that linked and removed them is gone.
 const loginMethods = createRoute({
   getParentRoute: () => authed,
   path: "/settings/login-methods",
-  beforeLoad: () => {
-    throw redirect({ to: "/settings/preferences", replace: true });
-  },
+  component: LoginMethodsScreen,
 });
 
 const workspaceSettings = createRoute({
@@ -577,6 +583,8 @@ const operationsOverview = createRoute({
 const operationsUsage = createRoute({
   getParentRoute: () => operations,
   path: "usage",
+  validateSearch: (search: Record<string, unknown>): OperationsUsageSearch =>
+    operationsUsageSearch(search),
   component: lazyRouteComponent(loadOperations, "OperationsUsageScreen"),
 });
 
@@ -651,7 +659,7 @@ const routeTree = root.addChildren([
   authed.addChildren([
     home,
     inbox,
-    members.addChildren([memberList, teams, team, invites]),
+    members.addChildren([memberList, memberKeys, teams, team, invites]),
     teamDirectory,
     agents,
     newAgent,

@@ -63,12 +63,11 @@ export async function call<T>(
   kind: CallKind,
   attempt: Attempt<T>,
   options: MutationOptions = {},
-  defaultKey?: string,
 ): Promise<T> {
   const headers = checkHeaders(options.headers);
   const key =
     kind === "keyed"
-      ? (options.idempotencyKey ?? defaultKey ?? crypto.randomUUID())
+      ? (options.idempotencyKey ?? crypto.randomUUID())
       : undefined;
   const { signal } = options;
   const maxRetries = options.maxRetries ?? policy.maxRetries;

@@ -15,6 +15,7 @@ import {
 } from "@werft-ai/platform";
 import {
   createRowDelivery,
+  createSlackAppHomeHandler,
   createSlackAudience,
   createSlackBotApi,
   createSlackChannelConversionHandler,
@@ -31,7 +32,13 @@ import {
   type SlackNoticeSink,
   slackBotToken,
 } from "./chat-slack.ts";
-import { type Param, slackAgentsUrl, slackConnectUrl } from "./slack-shared.ts";
+import {
+  type Param,
+  slackAgentSettingsUrl,
+  slackAgentsUrl,
+  slackConnectUrl,
+  slackGitHubSetupUrls,
+} from "./slack-shared.ts";
 
 /** The Slack client's address, and what sends to it when the role gives one. */
 function slackBotApi(deps: { apiUrl: string; fetch?: typeof fetch }) {
@@ -63,18 +70,27 @@ export interface SlackInboundDeps {
   conversations: ConversationStore;
   sessions: Pick<
     SessionService,
-    "createSession" | "appendMessage" | "resumeSession" | "continueTurn"
+    | "createSession"
+    | "appendMessage"
+    | "resumeSession"
+    | "continueTurn"
+    | "getSession"
   >;
   outbox: Param<typeof createSlackSessionHandler>["outbox"];
+  threadConversations: Param<
+    typeof createSlackSessionHandler
+  >["threadConversations"];
   stops: Param<typeof createSlackSessionHandler>["stops"];
   botTalk: Param<typeof createSlackSessionHandler>["botTalk"];
   agentDetails: Param<typeof createSlackSessionHandler>["agentDetails"];
-  releaseRepositoryUnusable: Param<
+  releaseRepositoryRefusal: Param<
     typeof createSlackSessionHandler
-  >["releaseRepositoryUnusable"];
+  >["releaseRepositoryRefusal"];
   welcomeAgents: Param<typeof createSlackWelcome>["agents"];
   welcomeApps: Param<typeof createSlackWelcome>["apps"];
   welcomeOutbox: Param<typeof createSlackWelcome>["outbox"];
+  homeAgents: Param<typeof createSlackAppHomeHandler>["apps"];
+  homeReaders: Param<typeof createSlackAppHomeHandler>["readers"];
   introductions: Param<typeof createSlackMemberJoinedHandler>["introductions"];
   buffer: JudgmentBufferStore;
   boundReplies: BoundReplyStore;
@@ -93,8 +109,8 @@ export interface SlackInboundDeps {
  * The channel sharing handler wraps the member-cache void, which wraps the
  * channel conversion handler, which wraps
  * the channel lifecycle handler, which wraps the
- * left-handler, which wraps the joined-handler, which wraps the session
- * handler.
+ * left-handler, which wraps the joined-handler, which wraps the Home tab
+ * handler, which wraps the session handler.
  */
 export function wireSlackInbound(deps: SlackInboundDeps): SlackInboundHandler {
   const { secrets } = deps;
@@ -117,6 +133,7 @@ export function wireSlackInbound(deps: SlackInboundDeps): SlackInboundHandler {
     settings: deps.settings,
     sessionLinks: deps.sessionLinks,
     outbox: deps.outbox,
+    threadConversations: deps.threadConversations,
     threadSessions: createThreadSessionRouter({
       links: deps.sessionLinks,
       sessions: deps.sessions,
@@ -133,13 +150,14 @@ export function wireSlackInbound(deps: SlackInboundDeps): SlackInboundHandler {
     sessions: deps.sessions,
     stops: deps.stops,
     agentDetails: deps.agentDetails,
-    releaseRepositoryUnusable: deps.releaseRepositoryUnusable,
+    releaseRepositoryRefusal: deps.releaseRepositoryRefusal,
     slack: slackApi,
     botToken,
     notices: deps.notices,
     logger: deps.logger,
     connectUrl: slackConnectUrl(deps.consoleOrigin),
     agentsUrl: slackAgentsUrl(deps.consoleOrigin),
+    githubSetupUrls: slackGitHubSetupUrls(deps.consoleOrigin),
   });
   const memberJoined = createSlackMemberJoinedHandler({
     agents: deps.identities,
@@ -156,7 +174,17 @@ export function wireSlackInbound(deps: SlackInboundDeps): SlackInboundHandler {
     introductions: deps.introductions,
     slack: slackApi,
     botToken,
-    next: sessionHandler,
+    next: createSlackAppHomeHandler({
+      agents: deps.identities,
+      apps: deps.homeAgents,
+      bindings: deps.bindings,
+      readers: deps.homeReaders,
+      slack: slackApi,
+      botToken,
+      settingsUrl: (agentId) =>
+        slackAgentSettingsUrl(deps.consoleOrigin, agentId),
+      next: sessionHandler,
+    }),
   });
   const chain = createSlackMemberCacheInvalidator({
     agents: deps.identities,

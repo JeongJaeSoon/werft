@@ -109,6 +109,7 @@ describe("HttpConversationTurnSource", () => {
           "spawn_task",
           "no_reply",
           "propose_task",
+          "propose_routine",
           "introduce",
         ],
         // By name too: a retry's earlier reads, and the repository read

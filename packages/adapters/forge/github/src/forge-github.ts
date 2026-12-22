@@ -33,9 +33,7 @@ import {
   type GitHubPermissions,
   type GitHubSkillReader,
   type GitHubSkillRepository,
-  type GitHubTokenUse,
   type GitHubTreeEntry,
-  type GitHubWorkflowRun,
   type GitTreeEntry,
   type RegisteredGitHubConnection,
   type RepoBundle,
@@ -43,15 +41,15 @@ import {
   repoKeyOf,
   type SessionCatalog,
 } from "@werft-ai/platform";
+import { ciReadsOf } from "./ci-reads.ts";
+import { createInstallationCredentials } from "./installation-credentials.ts";
+import { onceFailure, statusOf } from "./once-failure.ts";
 import { pullRequestOf } from "./pull-request-of.ts";
 import { githubRetryAt, rateLimitOf } from "./retry-at.ts";
 import { readSkillBlobs, SKILL_BLOB_READS, unexpected } from "./skill-blobs.ts";
 
-/**
- * A cached token is re-issued once it has less than this left, so a
- * request the proxy starts with it has time to finish.
- */
-export const REFRESH_BEFORE_EXPIRY_MS = 10 * 60_000;
+export { REFRESH_BEFORE_EXPIRY_MS } from "./installation-credentials.ts";
+
 /** GitHub's limit on a pull request or comment body, in characters. */
 const GITHUB_MAX_BODY_LENGTH = 65_536;
 export const RATE_LIMIT_RETRIES = 2;
@@ -209,48 +207,23 @@ export function createGitHubConnection(
       fetch: (url: string, init: RequestInit) =>
         (options.fetch ?? fetch)(url, {
           ...init,
-          redirect: "error",
+          redirect: init.redirect ?? "error",
           signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
         }),
     },
   });
-  const { issue, installationOf, granted } = issuer(
+  const { issue, findInstallation, granted } = issuer(
     client,
     credentials,
     logger,
   );
-  const cached = new Map<string, GitCredential>();
-  const inFlight = new Map<string, Promise<GitCredential>>();
-
-  async function credentialFor(
-    repos: RepoBundle,
-    permissions: GitHubPermissions,
-    use: GitHubTokenUse,
-  ): Promise<{ credential: GitCredential; fresh: boolean }> {
-    const key = `${repos.map(repoKeyOf).sort()}|${Object.entries(permissions)
-      .sort(([a], [b]) => a.localeCompare(b))
-      .map(([name, level]) => `${name}:${level}`)
-      .join(",")}|${use}`;
-    const held = cached.get(key);
-    if (
-      held !== undefined &&
-      (held.expiresAt === undefined ||
-        held.expiresAt.getTime() - now().getTime() > REFRESH_BEFORE_EXPIRY_MS)
-    ) {
-      return { credential: held, fresh: false };
-    }
-    const pending = inFlight.get(key);
-    if (pending !== undefined) {
-      return { credential: await pending, fresh: false };
-    }
-    const issuing = issue(repos, permissions).finally(() =>
-      inFlight.delete(key),
-    );
-    inFlight.set(key, issuing);
-    const issued = await issuing;
-    cached.set(key, issued);
-    return { credential: issued, fresh: credentials.kind === "app" };
-  }
+  const { installationChanged, installationOf, credentialFor } =
+    createInstallationCredentials({
+      issue,
+      findInstallation,
+      now,
+      lookupFailure: (error) => failure(logger, "installation lookup", error),
+    });
 
   const queues = new Map<string, Promise<unknown>>();
   function oneAtATime<T>(key: string, run: () => Promise<T>): Promise<T> {
@@ -474,6 +447,36 @@ export function createGitHubConnection(
           throw onceFailure(logger, "pull request read", error);
         }
       },
+      async itemState(number) {
+        try {
+          const { status, data } = await once.request(
+            "GET /repos/{owner}/{repo}/issues/{issue_number}",
+            {
+              ...target,
+              issue_number: number,
+              headers,
+              request: { redirect: "manual" },
+            },
+          );
+          if ((status as number) === 301) {
+            // A renamed repository's issues answer so too.
+            const repository = await once.request("GET /repos/{owner}/{repo}", {
+              ...target,
+              headers,
+              request: { redirect: "manual" },
+            });
+            if (repository.status === 200) return "transferred";
+            if ((repository.status as number) === 301) return "renamed";
+          } else if (data.state === "open" || data.state === "closed") {
+            return data.state;
+          }
+          throw new Error("no state in the issue");
+        } catch (error) {
+          // 410: deleted, or its repository keeps no issues.
+          if ([404, 410].includes(statusOf(error) ?? 0)) return "not_found";
+          throw onceFailure(logger, "issue read", error);
+        }
+      },
       async listPullRequestFileStatuses(number, pages) {
         const statuses: string[] = [];
         let rateLimit = rateLimitOf(undefined);
@@ -686,59 +689,17 @@ export function createGitHubConnection(
           ? { id: run.workflow_run_id, html_url: run.html_url }
           : null;
       },
-      async getWorkflowRun(runId): Promise<GitHubWorkflowRun> {
-        const { data } = await quiet("workflow run lookup", () =>
-          client.request("GET /repos/{owner}/{repo}/actions/runs/{run_id}", {
-            ...target,
-            run_id: runId,
-            headers,
-          }),
-        );
-        return {
-          id: Number(data.id),
-          path: data.path,
-          head_branch: data.head_branch ?? null,
-          status: data.status ?? null,
-          conclusion: data.conclusion ?? null,
-          html_url: data.html_url,
-        };
-      },
-      async getCommitCi(sha, perPage) {
-        const [checks, runs] = await Promise.all([
-          quiet("check run lookup", () =>
-            client.request(
-              "GET /repos/{owner}/{repo}/commits/{ref}/check-runs",
-              { ...target, ref: sha, per_page: perPage, headers },
-            ),
-          ),
-          quiet("workflow run lookup", () =>
-            client.request("GET /repos/{owner}/{repo}/actions/runs", {
-              ...target,
-              head_sha: sha,
-              per_page: perPage,
-              headers,
-            }),
-          ),
-        ]);
-        return {
-          checkRuns: checks.data.check_runs.map((run) => ({
-            name: run.name,
-            status: run.status ?? null,
-            conclusion: run.conclusion ?? null,
-            html_url: run.html_url ?? null,
-          })),
-          workflowRuns: runs.data.workflow_runs.map((run) => ({
-            id: Number(run.id),
-            name: run.name ?? run.path,
-            status: run.status ?? null,
-            conclusion: run.conclusion ?? null,
-            html_url: run.html_url,
-          })),
-          truncated:
-            checks.data.total_count > checks.data.check_runs.length ||
-            runs.data.total_count > runs.data.workflow_runs.length,
-        };
-      },
+      ...ciReadsOf({
+        client,
+        once,
+        quiet,
+        failed: (what, error) => onceFailure(logger, what, error),
+        send: options.fetch ?? fetch,
+        apiBase,
+        target,
+        headers,
+        timeoutMs: REQUEST_TIMEOUT_MS,
+      }),
       async rerunWorkflow(runId, failedOnly) {
         await quiet("workflow rerun", () =>
           request(
@@ -778,33 +739,16 @@ export function createGitHubConnection(
     kind: "app",
     githubCom: apiBase === GITHUB_API_BASE,
     appId: credentials.appId,
+    installationChanged,
     credential: (repo, permissions, use) =>
       credentialFor([repo], permissions, use),
     sessionCredential: (repos, permissions) =>
       credentialFor(repos, permissions, "session"),
     quotaKey,
-    installed: installedCheck(client, credentials),
+    installed: async (repo) => (await installationOf(repo)) !== null,
     installedOn: installedOnCheck(client, credentials),
     grantedPermissions: granted,
     api,
-  };
-}
-
-function installedCheck(
-  client: Client,
-  credentials: GitHubCredentials,
-): GitHubConnection["installed"] {
-  const fixed = credentials.installationId;
-  const auth = createAppAuth({
-    appId: credentials.appId,
-    privateKey: credentials.privateKey,
-    request: client.request,
-  });
-  return async (repo) => {
-    const found = await installationFor(client, auth, repo);
-    // A catalog App names its installation; another one of the App's own
-    // does not let that installation's tokens reach the repository.
-    return found !== null && (fixed === undefined || found.id === fixed);
   };
 }
 
@@ -947,11 +891,12 @@ function issuer(
   logger: Logger | undefined,
 ): {
   issue: (
+    installationId: number,
     repos: RepoBundle,
     permissions: GitHubPermissions,
   ) => Promise<GitCredential>;
   /** The App installation covering `repo`. */
-  installationOf: (repo: RepoRef) => Promise<number | null>;
+  findInstallation: (repo: RepoRef) => ReturnType<typeof installationFor>;
   granted: NonNullable<GitHubConnection["grantedPermissions"]>;
 } {
   const auth = createAppAuth({
@@ -960,28 +905,18 @@ function issuer(
     request: client.request,
   });
   const fixed = credentials.installationId;
-  const found = new Map<string, number>();
-  async function installationOf(repo: RepoRef): Promise<number> {
-    if (fixed !== undefined) return fixed;
-    const key = `${repo.owner}/${repo.name}`;
-    const held = found.get(key);
-    if (held !== undefined) return held;
-    const id = (await installationFor(client, auth, repo))?.id ?? null;
-    if (id === null) {
-      throw new ForgeCredentialError(
-        `GitHub App is not installed on ${repo.owner}/${repo.name}`,
-      );
-    }
-    found.set(key, id);
-    return id;
-  }
+  const findInstallation = async (repo: RepoRef) => {
+    const found = await installationFor(client, auth, repo);
+    return found === null || (fixed !== undefined && found.id !== fixed)
+      ? null
+      : found;
+  };
   const issue = async (
+    installationId: number,
     repos: RepoBundle,
     permissions: GitHubPermissions,
   ): Promise<GitCredential> => {
-    const [repo] = repos;
     try {
-      const installationId = await installationOf(repo);
       // The library's own cache knows nothing of the refresh margin, so
       // every issue is a fresh request and the connection keeps the cache.
       const { token, expiresAt } = await auth({
@@ -990,10 +925,6 @@ function issuer(
         repositoryNames: repos.map(({ name }) => name),
         permissions,
         refresh: true,
-      }).catch((error: unknown) => {
-        // Uninstalled and installed again: the next issue looks it up anew.
-        found.delete(`${repo.owner}/${repo.name}`);
-        throw error;
       });
       return {
         username: "x-access-token",
@@ -1024,7 +955,7 @@ function issuer(
       ]),
     );
   }
-  return { issue, installationOf, granted };
+  return { issue, findInstallation, granted };
 }
 
 type AppAuth = ReturnType<typeof createAppAuth>;
@@ -1034,17 +965,6 @@ async function appHeaders(auth: AppAuth) {
   return { authorization: `bearer ${token}` };
 }
 
-const statusOf = (error: unknown): number | undefined =>
-  typeof (error as { status?: unknown })?.status === "number"
-    ? (error as { status: number }).status
-    : undefined;
-
-const requestIdOf = (error: unknown): string | null => {
-  const id = (error as { response?: { headers?: Record<string, unknown> } })
-    ?.response?.headers?.["x-github-request-id"];
-  return typeof id === "string" ? id.slice(0, 64) : null;
-};
-
 /**
  * The installation that covers `repo` and what it grants, or null when the
  * App has none there.
@@ -1053,7 +973,11 @@ async function installationFor(
   client: Client,
   auth: AppAuth,
   repo: RepoRef,
-): Promise<{ id: number; permissions: GitHubAppPermissions } | null> {
+): Promise<{
+  id: number;
+  permissions: GitHubAppPermissions;
+  suspended: boolean;
+} | null> {
   try {
     const { data } = await client.request(
       "GET /repos/{owner}/{repo}/installation",
@@ -1062,6 +986,7 @@ async function installationFor(
     return {
       id: Number(data.id),
       permissions: permissionsOf(data.permissions),
+      suspended: data.suspended_at !== null,
     };
   } catch (error) {
     if (statusOf(error) === 404) return null;
@@ -1209,9 +1134,12 @@ export function createGitHubAppDirectory(
         }
       }),
     installationFor: (app, repo) =>
-      asking("App installation lookup", app, (client, auth) =>
-        installationFor(client, auth, repo),
-      ),
+      asking("App installation lookup", app, async (client, auth) => {
+        const found = await installationFor(client, auth, repo);
+        return found === null
+          ? null
+          : { id: found.id, permissions: found.permissions };
+      }),
     installationRepositoriesPage: (app, installationId, { page, perPage }) =>
       asking("Installation repositories", app, async (client, auth) => {
         const { token } = await auth({ type: "installation", installationId });
@@ -1877,6 +1805,24 @@ export function createRegisteredGitHubConnections(
   return {
     connections: (role: GitHubAppRole): readonly RegisteredGitHubConnection[] =>
       current[role],
+    installationChanged(change: {
+      connectionIds: string[];
+      appId: number;
+      installationId: number;
+      action: "suspend" | "unsuspend" | "deleted";
+    }) {
+      for (const connection of [...current.author, ...current.reviewer]) {
+        if (
+          connection.appId === change.appId &&
+          change.connectionIds.includes(connection.id)
+        ) {
+          connection.connection.installationChanged?.(
+            change.installationId,
+            change.action !== "unsuspend",
+          );
+        }
+      }
+    },
     refresh(): Promise<void> {
       const next = queue.then(read);
       queue = next.catch(() => undefined);
@@ -1886,32 +1832,6 @@ export function createRegisteredGitHubConnections(
 }
 
 // The status, the error's class and GitHub's reason (githubReason), never the
-/** A one-request call's failure, logged, with the response's rate limit. */
-function onceFailure(
-  logger: Logger | undefined,
-  what: string,
-  error: unknown,
-): GitHubCallError {
-  const status = statusOf(error) ?? null;
-  const requestId = requestIdOf(error);
-  logger?.warn("GitHub request failed", {
-    request: what,
-    ...(status === null ? {} : { status }),
-    error: error instanceof Error ? error.name : "response",
-    ...(requestId === null ? {} : { github_request_id: requestId }),
-  });
-  return new GitHubCallError(
-    what,
-    status,
-    requestId,
-    rateLimitOf(
-      (error as { response?: { headers?: Record<string, unknown> } })?.response
-        ?.headers,
-    ),
-    githubRetryAt(error, new Date()),
-  );
-}
-
 // error itself: an octokit error carries the request, whose headers hold the
 // JWT or the token.
 function failure(

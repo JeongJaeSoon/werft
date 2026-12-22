@@ -30,9 +30,12 @@ import {
   ownRepositoryRevoked,
 } from "../../sessions/index.ts";
 import {
+  CONVERSATION_CI_READ_KINDS,
   CONVERSATION_READ_PERMISSIONS,
   type GitHubAgentContext,
   type GitHubAgentContextReader,
+  type GitHubConfigRead,
+  type GitHubConfigReadGate,
   type GitHubConnection,
   type GitHubConnections,
   type GitHubConversationReadGate,
@@ -42,6 +45,7 @@ import {
   type GitHubGateStore,
   type GitHubGrant,
   GitHubPermissionError,
+  type GitHubReleaseRead,
   type GitHubReleaseReadGate,
   type GitHubSessionContext,
   type GitHubSessionGrant,
@@ -78,7 +82,7 @@ const NEEDS_SESSION_REPOSITORY_PURPOSES: ReadonlySet<GitHubPurpose> = new Set([
 
 /**
  * The one place a GitHub credential is issued: a session's work, a new
- * release's read of its instruction file, and an agent's conversation read.
+ * release's instructions, repository config and an agent's conversation read.
  * Every grant reads the session, its release and agent again, so a switch
  * turned off or a ceiling lowered refuses the next piece of work even when
  * the connection still caches a token for it.
@@ -90,7 +94,10 @@ export function createGitHubGate(deps: {
   resolver?: GitHubConnectionResolver;
   /** Absent: every conversation read is unavailable. */
   agents?: GitHubAgentContextReader;
-}): GitHubGate & GitHubReleaseReadGate & GitHubConversationReadGate {
+}): GitHubGate &
+  GitHubReleaseReadGate &
+  GitHubConversationReadGate &
+  GitHubConfigReadGate {
   const { store, catalog, connections } = deps;
   const resolver =
     deps.resolver ??
@@ -99,6 +106,53 @@ export function createGitHubGate(deps: {
   const refuse = (reason: GitHubRefusal): never => {
     throw new GitHubGateError(reason, null);
   };
+  async function contentsRead(read: GitHubReleaseRead | GitHubConfigRead) {
+    const release = "ownerId" in read;
+    const ownerId = release ? read.ownerId : read.workspaceId;
+    const purpose = release ? "release_instructions" : "config_read";
+    const entry = Object.hasOwn(catalog.repositories, read.repositoryId)
+      ? catalog.repositories[read.repositoryId]
+      : undefined;
+    const repo = entry === undefined ? null : repoRefOf(entry.url);
+    if (repo === null) return null;
+    const choice = await resolver.resolve(read.repositoryId, "author", repo, {
+      pin: false,
+    });
+    if (choice.kind === "none") return null;
+    if (choice.kind !== "connection") {
+      throw new GitHubUnavailableError(`No author App to read: ${choice.kind}`);
+    }
+    const { connection, connectionId } = choice;
+    const issued = await connection.credential(
+      repo,
+      RELEASE_INSTRUCTIONS_PERMISSIONS,
+      purpose,
+    );
+    if (issued.fresh) {
+      await store.recordReceipt({
+        ownerId,
+        sessionId: null,
+        workspaceId: ownerId,
+        actor: release ? read.actor : null,
+        operation: "mint_github_token",
+        status: "succeeded",
+        result: {
+          ...(release ? { agent_id: read.agentId } : {}),
+          repository_id: read.repositoryId,
+          purpose,
+          role: "author",
+          connection_id: connectionId,
+          ...(choice.pinnedBy === null ? {} : { pinned_by: choice.pinnedBy }),
+          app_id: connection.appId,
+          permissions: RELEASE_INSTRUCTIONS_PERMISSIONS,
+          expires_at: issued.credential.expiresAt?.toISOString() ?? null,
+        },
+        error: null,
+      });
+    }
+    return { repo, api: connection.api(repo, issued.credential) };
+  }
+
   type AgentSettings = Exclude<
     ReturnType<typeof newSessionGitHubPolicy>["settings"],
     "invalid"
@@ -295,6 +349,7 @@ export function createGitHubGate(deps: {
         return await refuse("repository_not_allowed");
       }
       if (work.purpose === "push") {
+        if (context.pushStopped) return await refuse("session_stopped");
         if (context.policy.settings === "invalid") {
           return await refuse("github_settings_unsupported");
         }
@@ -623,50 +678,10 @@ export function createGitHubGate(deps: {
       };
     },
 
-    async releaseRead(read) {
-      const entry = Object.hasOwn(catalog.repositories, read.repositoryId)
-        ? catalog.repositories[read.repositoryId]
-        : undefined;
-      const repo = entry === undefined ? null : repoRefOf(entry.url);
-      if (repo === null) return null;
-      const choice = await resolver.resolve(read.repositoryId, "author", repo, {
-        pin: false,
-      });
-      if (choice.kind === "none") return null;
-      if (choice.kind !== "connection") {
-        throw new GitHubUnavailableError(
-          `No author App to read: ${choice.kind}`,
-        );
-      }
-      const { connection, connectionId } = choice;
-      const issued = await connection.credential(
-        repo,
-        RELEASE_INSTRUCTIONS_PERMISSIONS,
-        "release_instructions",
-      );
-      if (issued.fresh) {
-        await store.recordReceipt({
-          ownerId: read.ownerId,
-          sessionId: null,
-          workspaceId: read.ownerId,
-          actor: read.actor,
-          operation: "mint_github_token",
-          status: "succeeded",
-          result: {
-            agent_id: read.agentId,
-            repository_id: read.repositoryId,
-            purpose: "release_instructions",
-            role: "author",
-            connection_id: connectionId,
-            ...(choice.pinnedBy === null ? {} : { pinned_by: choice.pinnedBy }),
-            app_id: connection.appId,
-            permissions: RELEASE_INSTRUCTIONS_PERMISSIONS,
-            expires_at: issued.credential.expiresAt?.toISOString() ?? null,
-          },
-          error: null,
-        });
-      }
-      return { repo, api: connection.api(repo, issued.credential) };
+    releaseRead: contentsRead,
+    async configRead({ workspaceId, repositoryId }) {
+      const grant = await contentsRead({ workspaceId, repositoryId });
+      return grant?.api ?? null;
     },
 
     // An agent's own turn has no session and no person: the agent's settings
@@ -686,7 +701,7 @@ export function createGitHubGate(deps: {
       if (entry === undefined || settings === null) {
         return refuse("repository_not_allowed");
       }
-      if (read.kind === "ci_status") {
+      if (CONVERSATION_CI_READ_KINDS.includes(read.kind)) {
         const off = ciReadOff(agent, settings);
         if (off !== null) return refuse(off);
       }

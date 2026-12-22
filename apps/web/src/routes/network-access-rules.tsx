@@ -360,6 +360,7 @@ const REASONS = {
   rule_error: "networkAccess.denied.reason.rule_error",
   websocket: "networkAccess.denied.reason.websocket",
   tls_handshake_failed: "networkAccess.denied.reason.tls_handshake_failed",
+  web_search_off: "networkAccess.denied.reason.web_search_off",
 } as const satisfies Record<string, MessageKey>;
 
 /** A reason from a newer server shows as sent. */
@@ -367,6 +368,9 @@ const reasonText = (t: Translate, reason: string) =>
   Object.hasOwn(REASONS, reason)
     ? t(REASONS[reason as keyof typeof REASONS])
     : reason;
+
+/** A recorded host written as an IPv4 or IPv6 address. */
+const IP_HOST = /^\d{1,3}(\.\d{1,3}){3}$|:/;
 
 /**
  * Why a refused line was refused, by which methods, and the git fetch note.
@@ -376,7 +380,10 @@ const reasonText = (t: Translate, reason: string) =>
 export function DenialLines({
   line,
 }: {
-  readonly line: Pick<EgressDenialSummary, "reasons" | "methods" | "hints">;
+  readonly line: Pick<
+    EgressDenialSummary,
+    "host" | "reasons" | "methods" | "hints"
+  >;
 }) {
   const { t, locale } = useI18n();
   const reasons = line.reasons ?? [];
@@ -395,6 +402,11 @@ export function DenialLines({
           {t("networkAccess.denied.methods", { methods: methods.join(", ") })}
         </Text>
       )}
+      {reasons.includes("not_listed") && IP_HOST.test(line.host) ? (
+        <Text as="span" variant="meta">
+          {t("publicWebRead.ipNote")}
+        </Text>
+      ) : null}
       {line.hints?.includes("git_fetch") ? (
         <Text as="span" variant="sub" className="text-foreground">
           {t("networkAccess.denied.gitFetch")}{" "}

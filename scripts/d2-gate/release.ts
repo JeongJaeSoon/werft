@@ -12,9 +12,7 @@ import { e2eStack } from "../../tests/e2e/client.ts";
 const apiUrl = process.env.D2_GATE_API_URL;
 if (!apiUrl) throw new Error("D2_GATE_API_URL is required");
 process.env.E2E_API_URL = apiUrl;
-// e2eStack signs in as the first owner (E2E_OWNER_SECRET, E2E_SETUP_TOKEN); the key
-// it returns replaces this.
-process.env.E2E_API_KEY = "unused";
+// e2eStack signs in as the first owner (E2E_OWNER_SECRET, E2E_SETUP_TOKEN).
 const stack = await e2eStack({
   needsMessages: false,
   connectionId: "gate-messages",

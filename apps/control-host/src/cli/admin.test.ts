@@ -22,7 +22,9 @@ import {
   describeCloseSessionResult,
   parseBootstrapOwnerArgs,
   parseCloseSessionArgs,
+  parseSetPrimaryOwnerArgs,
   runAdmin,
+  setPrimaryOwner,
   setupLinkFile,
 } from "./admin.ts";
 
@@ -414,6 +416,72 @@ describe("closeSession", () => {
       expect(sink.records).toHaveLength(0);
     },
   );
+});
+
+describe("set-primary-owner", () => {
+  test("takes one email address and nothing else", () => {
+    expect(
+      parseSetPrimaryOwnerArgs([
+        "set-primary-owner",
+        "--email",
+        "A@Example.com",
+      ]),
+    ).toEqual({ email: "a@example.com" });
+    for (const argv of [
+      ["set-primary-owner"],
+      ["set-primary-owner", "--email", "not-an-address"],
+      ["set-primary-owner", "--email", "a@example.com", "x"],
+    ]) {
+      expect(() => parseSetPrimaryOwnerArgs(argv)).toThrow("usage:");
+    }
+  });
+
+  test("logs who was named, and only when the name moved", async () => {
+    const sink = new MemoryLogSink();
+    const audit = createLogger({ level: "info", sinks: [sink] });
+    const named = {
+      userId: "next",
+      workspaceId: "ws",
+      previousUserId: "previous",
+    };
+    const set = (outcome: "set" | "unchanged") =>
+      setPrimaryOwner(
+        { email: "a@example.com" },
+        { set: async () => ({ outcome, ...named }), audit },
+      );
+    await set("unchanged");
+    expect(sink.records).toEqual([]);
+    await set("set");
+    expect(sink.records[0]).toMatchObject({
+      event: "primary_owner_set",
+      fields: {
+        by: "operator_cli",
+        user_id: "next",
+        previous_user_id: "previous",
+      },
+    });
+  });
+});
+
+describe("runAdmin set-primary-owner", () => {
+  const argv = ["set-primary-owner", "--email", "nobody@example.com"];
+
+  test("exits 3 when no live admin has the address, and 1 without a database", async () => {
+    const client = await migratedPGlite();
+    const withDatabase: typeof withJobDatabase = (_name, _url, _log, work) =>
+      work({ db: drizzle(client) as never, pool: undefined as never });
+    const stderr = spyOn(console, "error").mockImplementation(() => {});
+    try {
+      expect(
+        await runAdmin(argv, { DATABASE_URL: "unused" }, withDatabase),
+      ).toBe(3);
+      expect(await runAdmin(argv, {}, withDatabase)).toBe(1);
+      expect(stderr.mock.calls.at(-1)).toEqual(["DATABASE_URL is required"]);
+    } finally {
+      stderr.mockRestore();
+      await client.close();
+    }
+  });
 });
 
 describe("runAdmin over a database that fails the query", () => {

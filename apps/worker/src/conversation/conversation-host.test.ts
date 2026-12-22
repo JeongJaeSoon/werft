@@ -4,6 +4,7 @@ import { mkdtemp, readdir, readFile, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
+  CONVERSATION_RUNTIME_STALE_MS,
   type ConversationRuntimeTurn,
   type ConversationTurnResult,
   conversationRuntimeTurnSchema,
@@ -21,7 +22,7 @@ import {
   PERMANENT_POLL_EXIT_DELAY_MS,
   STOP_GRACE_SECONDS,
 } from "./conversation-host.ts";
-import { exitCodeOf, HEALTH_STALE_MS, healthy } from "./main.ts";
+import { exitCodeOf, healthy } from "./main.ts";
 import { TopicDirectories } from "./topic-directories.ts";
 import { TopicSessions } from "./topic-sessions.ts";
 import type { ConversationTurnRunner } from "./turn-runner.ts";
@@ -812,13 +813,13 @@ describe("ConversationHost", () => {
     expect(
       await healthy(
         { CONVERSATION_STATUS_FILE: statusFile },
-        Date.parse(polled_at) + HEALTH_STALE_MS - 1_000,
+        Date.parse(polled_at) + CONVERSATION_RUNTIME_STALE_MS - 1_000,
       ),
     ).toBe(true);
     expect(
       await healthy(
         { CONVERSATION_STATUS_FILE: statusFile },
-        Date.parse(polled_at) + HEALTH_STALE_MS + 1_000,
+        Date.parse(polled_at) + CONVERSATION_RUNTIME_STALE_MS + 1_000,
       ),
     ).toBe(false);
   });

@@ -103,6 +103,7 @@ const REFUSABLE_CAPABILITIES = [
   "workspace_restore",
   "egress_trust",
   "agents_md",
+  "session_environment",
 ] as const;
 
 // Only what a response body has to answer, so the worker never imports zod.

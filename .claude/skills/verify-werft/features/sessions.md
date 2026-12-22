@@ -25,7 +25,7 @@
 
 Preconditions:
 
-- `KEY`가 워크스페이스 구성원의 개인 key이고 `sessions:read,sessions:write`(제어에는 `sessions:control`, 복구에는 `sessions:recover`)를 가진다. 세션은 워크스페이스의 에이전트 release로 돌기 때문에, 워크스페이스에 속하지 않는 운영자 key(`ap_key`, [api-keys.md](./api-keys.md))로는 만들 수 없다(`POST /v1/sessions` → `404 NOT_FOUND`).
+- `KEY`가 워크스페이스 구성원의 개인 key이고 `sessions:read,sessions:write`(제어에는 `sessions:control`, 복구에는 `sessions:recover`)를 가진다. 세션은 워크스페이스의 에이전트 release로 돈다([api-keys.md](./api-keys.md)).
 - owner가 [web-login.md](./web-login.md)로 login했다.
 
 ```sh
@@ -39,7 +39,7 @@ body() { jq -nc --arg m "$1" --arg r "$REL" '{agent_release_id:$r, repository_id
 
 - **생성.** `created=$(ap_post /v1/sessions "$(body 'GATE-SPEC {"id":"v1","steps":[],"final":"hello from verify"}')"); SID=$(echo "$created" | head -1 | jq -r .session_id)` → `201`, `status: "queued"`, `turn_id: "1"`.
 - **완료.** `for i in $(seq 1 90); do [ "$(ap_get "/v1/sessions/$SID/turns/1" | head -1 | jq -r .status)" = completed ] && break; sleep 2; done; ap_get "/v1/sessions/$SID/turns/1"` → `200`, `status: "completed"`, `result.subtype: "success"`. 첫 turn은 worker 기동·clone 때문에 수 초–수십 초.
-- **권한 요청.** fake 연결의 release도 `auto`로 돌고 fake가 안전 검사를 모두 허용하므로, 이 대본의 권한 요청은 `.kube/` 아래 쓰기에서 온다. 그 쓰기는 모든 모드에서 사람에게 간다(`.claude/` 아래 쓰기는 `auto`에서 분류기가 본다). 대본 `GATE-SPEC {"id":"q1","steps":[{"tool":"Write","input":{"file_path":".kube/hello.txt","content":"alpha\n"}}],"final":"wrote .kube/hello.txt"}`로 만들면 세션이 `needs_input`이 되고 `ap_get "/v1/sessions/$SID/pending-requests"`에 `kind: "permission"`이 하나 있다. `REQ=$(ap_get "/v1/sessions/$SID/pending-requests" | head -1 | jq -r '.items[0].request_id')`로 id를 받는다. 세션을 시작한 key는 그 세션의 요청을 승인하지 못한다(`ap_post` → `403 FORBIDDEN` "The key that started this session cannot approve its requests; another key or a person approves them"). 사람으로 답한다: `ap_web POST "/v1/sessions/$SID/answers" "$(jq -nc --arg r "$REQ" '{request_id:$r, kind:"permission", action:"allow"}')"` → `202` `receipt_status: "accepted"`, 뒤 turn 1이 `completed`.
+- **권한 요청.** fake 연결의 release도 `auto`로 돌고 fake가 안전 검사를 모두 허용하므로, 이 대본의 권한 요청은 `.kube/` 아래 쓰기에서 온다. 그 쓰기는 모든 모드에서 사람에게 간다(`.claude/` 아래 쓰기는 `auto`에서 분류기가 본다). 대본 `GATE-SPEC {"id":"q1","steps":[{"tool":"Write","input":{"file_path":".kube/hello.txt","content":"alpha\n"}}],"final":"wrote .kube/hello.txt"}`로 만들면 세션이 `needs_input`이 되고 `ap_get "/v1/sessions/$SID/pending-requests"`에 `kind: "permission"`이 하나 있다. `REQ=$(ap_get "/v1/sessions/$SID/pending-requests" | head -1 | jq -r '.items[0].request_id')`로 id를 받는다. API key로는 답하지 못한다(`ap_post` → `403 FORBIDDEN`, `reason_code: web_session_required`). 사람으로 답한다: `ap_web POST "/v1/sessions/$SID/answers" "$(jq -nc --arg r "$REQ" '{request_id:$r, kind:"permission", action:"allow"}')"` → `202` `receipt_status: "accepted"`, 뒤 turn 1이 `completed`.
 - **이벤트.** `ap_curl key -N --max-time 5 "$API/v1/sessions/$SID/events" > "$EVIDENCE/events.txt" || true` → `event: result` 블록이 있다. timeout 메시지(28)는 정상.
 - **제어.** pause·resume·terminate·recovery는 `docs/quickstart.md` 3장 ⑥–⑨의 명령을 `get`/`post` 대신 `ap_get`/`ap_post`로 바꿔 그대로 쓴다(응답 마지막 줄의 상태 코드를 jq에 넘기지 않도록 `| head -1`).
 - **닫기.** 닫힌 세션은 다시 열리지 않고 제어도 `409 SESSION_CLOSED`라, 위 제어(⑨는 terminate 뒤 `abandon`·resume으로 같은 세션을 다시 쓴다)에 쓴 세션과 따로 한다. 위 생성 명령으로 새 세션을 만들고 turn 1이 `completed`가 된 뒤 그 `SID`로 `REV=$(ap_get "/v1/sessions/$SID" | head -1 | jq -r .revision)` → `ap_post "/v1/sessions/$SID/close" "$(jq -nc --argjson r "$REV" '{expected_revision:$r, reason:"verify close"}')"` → `202` `receipt_status: "accepted"`. 바로 읽으면 `admission_state: "closing"`(이때 메시지는 `409 SESSION_CLOSING`)이고, worker가 내려가면 몇 초 안에 `admission_state: "closed"`, `status: "stopped"`가 된다(`status`는 `closed`가 되지 않는다. `for i in $(seq 1 45); do [ "$(ap_get "/v1/sessions/$SID" | head -1 | jq -r .admission_state)" = closed ] && break; sleep 2; done`). 그 뒤 `ap_post "/v1/sessions/$SID/messages" '{"message":"again"}'` → `409 SESSION_CLOSED`.
@@ -59,6 +59,15 @@ ap_web GET /v1/sessions | head -1 | jq -c '[.items[] | {id, status}]'   # member
 
 - 화면은 member로 로그인한 브라우저에서 `node scripts/verify/browser.mjs <run id> login member` 뒤 `open /sessions`. 제목 "세션" 아래 "답변 대기" 영역(없으면 "답을 기다리는 세션이 없습니다."), 그 아래 세션·상태·모델·저장소·최근 열의 행에 제목과 모델·저장소가 보인다. 완료된 행 상태는 "쉬는 중"이다. 권한 요청 대본으로 만든 세션이면 "답변 대기"에 "답을 기다리는 세션 1개", "권한 요청: Write"와 "요청 내용 보기"·"허용"·"거부"가 있고, 표의 작업 상태는 "답변 대기"다. `click 허용` 뒤 turn 1이 `completed`, 영역은 다시 비고 행은 "쉬는 중"이 된다. 사이드바 세션 항목의 답변 대기 배지은 없을 때 `aria-label` "답변 대기 없음"이다.
 - 개인 key의 scope는 그 사람의 지금 scope 안에서만 된다(member는 `recover` 없음, 넘으면 `403 SCOPE_NOT_GRANTABLE`).
+
+## 저장소가 막힌 채 worker에 종료 신호
+
+저장하지 못한 채 내려가는 길을 본다. 저장소가 막히면 엔진이 끊기에 끝을 내지 못한다.
+
+1. 턴 하나를 `completed`까지 돌린 세션에, 첫 도구가 45초쯤 걸리고 둘째 도구가 있는 GATE-SPEC을 보낸다. 엔진은 앞에 선 `sleep`을 거절하므로 `python3 -c "import time; time.sleep(45)"`처럼 쓴다. Slack 장면이면 `infra/compose.mock-slack.yml`로 띄우고, 음소거 스레드는 `slack-event … mention <channel> <seq> <parent> '!mute'`로 만든다.
+2. 도구가 도는 중에 `ap_compose stop localstack`, 이어서 `docker ps --filter "ancestor=werft-worker:verify-ap-<run id>" --format '{{.Names}}'`로 찾은 이 run의 worker에 `docker kill --signal=SIGTERM <name>`.
+3. 100초 안에 그 턴이 `failed`(`worker_gone`), 세션이 `active`가 되고 같은 요청의 새 턴이 `queued`다. `outcome_unknown`이나 `recovery_required`면 실패다. 음소거한 스레드에는 저장하지 못했다는 줄, 아닌 스레드에는 끊김 줄이 하나씩 간다.
+4. `ap_compose start localstack` 뒤 새 턴이 `completed`가 되고, 화면에는 "이어 감"이 없다.
 
 ## Gotchas
 

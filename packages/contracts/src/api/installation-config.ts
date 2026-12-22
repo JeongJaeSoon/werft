@@ -241,6 +241,15 @@ export const INSTALLATION_CONFIG = {
     default: 86_400,
   },
   /**
+   * The same from when the worker of an active session left, for one whose
+   * checkpoint covers its last turn; its next input restores that
+   * checkpoint on a new workspace.
+   */
+  workspace_detached_ttl_sec: {
+    schema: z.number().int().min(0).max(WORKSPACE_TTL_SEC_MAX),
+    default: 86_400,
+  },
+  /**
    * How old a workspace must be before a scheduler pass may reclaim it at
    * all, so a launch whose workspace exists before its worker is never
    * reclaimed in between; 0 judges every workspace at once.
@@ -614,6 +623,7 @@ export const installationConfigEntriesSchema = z
     session_cleanup_after_days: entrySchema(rule("session_cleanup_after_days")),
     workspace_stopped_ttl_sec: entrySchema(rule("workspace_stopped_ttl_sec")),
     workspace_paused_ttl_sec: entrySchema(rule("workspace_paused_ttl_sec")),
+    workspace_detached_ttl_sec: entrySchema(rule("workspace_detached_ttl_sec")),
     workspace_gc_min_age_sec: entrySchema(rule("workspace_gc_min_age_sec")),
     pending_request_park_after_sec: entrySchema(
       rule("pending_request_park_after_sec"),
@@ -685,13 +695,17 @@ export const installationConfigSchema = installationConfigEntriesSchema
      */
     budget_time_zone_change: budgetTimeZoneChangeSchema.nullable().optional(),
     /**
-     * How many turns the conversation runtime runs at once, worked out from
-     * its memory, as it last said when asking for a turn. Null when no
-     * runtime ever asked, or the last one is older than this field; absent
-     * from an API older than it.
+     * How many conversation runtimes are there: each one that asked for a turn
+     * lately or holds one now. Absent from an API older than this field.
+     */
+    conversation_runtimes: z.number().int().min(0).optional(),
+    /**
+     * How many turns those runtimes run at once, all together, each working
+     * its share out from its memory. Null when no runtime is there, or none of
+     * them says; absent from an API older than this field.
      */
     conversation_turns_at_once: z.number().int().min(1).nullable().optional(),
-    /** When the runtime last asked; null when none ever did. */
+    /** When a runtime that is there last asked; null when none is. */
     conversation_turns_reported_at: timestampSchema.nullable().optional(),
     /**
      * The package download hosts, as saved, that some workspace also allows
@@ -739,6 +753,7 @@ export const updateInstallationConfigRequestSchema = z
     session_cleanup_after_days: rule("session_cleanup_after_days").optional(),
     workspace_stopped_ttl_sec: rule("workspace_stopped_ttl_sec").optional(),
     workspace_paused_ttl_sec: rule("workspace_paused_ttl_sec").optional(),
+    workspace_detached_ttl_sec: rule("workspace_detached_ttl_sec").optional(),
     workspace_gc_min_age_sec: rule("workspace_gc_min_age_sec").optional(),
     pending_request_park_after_sec: rule(
       "pending_request_park_after_sec",

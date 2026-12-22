@@ -17,6 +17,7 @@ import { and, eq, isNull, type SQL, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import { wakeSlack } from "../slack-wake.ts";
 import { rowsOf } from "../statement-rows.ts";
+import { heardListen } from "./dm-rows.ts";
 import {
   slackApps,
   slackInstallations,
@@ -107,7 +108,7 @@ const LISTENING_FROM = sql`surface_bindings b
 // `stillListened`'s reading of every message, with the bot in the channel,
 // the channel neither archived nor deleted, and the app and install live.
 const LISTENS_TO_EVERY_MESSAGE = sql`b.surface = 'slack' AND b.status = 'ready'
-  AND b.mode = 'on' AND b.listen = 'free' AND NOT b.external_shared
+  AND b.mode = 'on' AND ${heardListen("b")} = 'free' AND NOT b.external_shared
   AND b.revoked_at IS NULL AND b.membership = 'joined'
   AND b.external_surface_id IS NOT NULL AND b.surface_kind <> 'dm'
   AND a.status = 'active' AND a.deleted_at IS NULL
@@ -157,15 +158,15 @@ export function channelNoticeCurrent(
 /**
  * Whether the channel's introduction tells it instead, while introductions
  * are posted: one waiting for its turn holds the notice back, and one posted
- * or going out carries the notice's line at its end. One closed with nothing
- * posted leaves the notice to go on its own.
+ * or going out, or a greeting given, carries the notice's line at its end.
+ * One closed with nothing posted leaves the notice to go on its own.
  */
 const toldByIntroduction = (posting: "record" | "on") =>
   posting === "on"
     ? sql`EXISTS (SELECT 1 FROM channel_introductions ci
         WHERE ci.installation_id = b.installation_id
           AND ci.channel_id = b.external_surface_id
-          AND ci.state IN ('queued', 'turn_queued', 'posting', 'posted'))`
+          AND ci.state IN ('queued', 'turn_queued', 'posting', 'posted', 'greeted'))`
     : sql`false`;
 
 /**

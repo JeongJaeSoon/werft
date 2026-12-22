@@ -2,6 +2,7 @@ import type {
   ModelCutCause,
   ReleaseUnappliedReason,
   UserLocale,
+  WerftConfigFailureReason,
 } from "@werft-ai/contracts";
 import type {
   ActionNotice,
@@ -29,6 +30,14 @@ export type ModelCut = {
  * returns the rows it wrote, 0 or 1, and a session with no thread gets none.
  */
 export type SessionThreadNotices = {
+  enqueueRepositoryStop(
+    tx: Database,
+    input: {
+      sessionId: string;
+      repository: string;
+      reason: WerftConfigFailureReason;
+    },
+  ): Promise<number>;
   /**
    * A push or pull request result; `action:<push request id>:<result>`
    * makes a repeat a no-op.
@@ -134,5 +143,10 @@ export type SessionThreadNotices = {
       restoredRevision: number;
       unrestored: { paths: readonly string[]; count: number };
     },
+  ): Promise<number>;
+  /** Only a muted thread: the others hear the cut turn's own line. */
+  enqueueMutedUnsavedDrainNotice(
+    tx: Database,
+    input: { sessionId: string; turnSequence: number },
   ): Promise<number>;
 };

@@ -1,4 +1,4 @@
-import type { WorkspaceRole } from "@werft-ai/contracts";
+import type { WebSearchDomains, WorkspaceRole } from "@werft-ai/contracts";
 import type { EmergencyStopCounts } from "../../surface/ports/surface-binding-store.ts";
 import type { Principal } from "../policy.ts";
 
@@ -47,6 +47,37 @@ export interface WebFetchPreflightSettingStore {
    * commits.
    */
   setWebFetchPreflight(input: {
+    workspaceId: string;
+    actorUserId: string;
+    principal: Principal;
+    enabled: boolean;
+  }): Promise<string | null>;
+}
+
+export interface WebSearchSettingStore {
+  /**
+   * Saves the switch and the domain list with their `set_web_search`
+   * receipt and returns the receipt's id. Null when the workspace does not
+   * exist or `actorUserId` is no longer an active admin of it when the write
+   * commits.
+   */
+  setWebSearch(input: {
+    workspaceId: string;
+    actorUserId: string;
+    principal: Principal;
+    enabled: boolean;
+    domains: WebSearchDomains | null;
+  }): Promise<string | null>;
+}
+
+export interface PublicWebReadSettingStore {
+  /**
+   * Saves the workspace's public web read switch with its
+   * `set_public_web_read` receipt and returns the receipt's id. Null when the
+   * workspace does not exist or `actorUserId` is no longer an active admin of
+   * it when the write commits.
+   */
+  setPublicWebRead(input: {
     workspaceId: string;
     actorUserId: string;
     principal: Principal;

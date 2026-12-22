@@ -270,6 +270,7 @@ describe("the release jobs of a main run", () => {
       ".github/scripts/release-auto.sh main-chain",
       ".github/scripts/release-auto.sh conformance",
       ".github/scripts/release-auto.sh k8s-smoke",
+      ".github/scripts/release-auto.sh k8s-upgrade",
       ".github/scripts/release-auto.sh suites",
       undefined,
       "scripts/bun-install.sh --frozen-lockfile",
@@ -1279,7 +1280,7 @@ esac
       expect(run.code).toBe(1);
       expect(run.err).toContain("once that head's push run has passed");
       expect(run.err).toContain(
-        "conformance, k8s-smoke, e2e, quickstart and workspace-quota evidence of its own",
+        "conformance, k8s-smoke, e2e, quickstart, workspace-quota, compose-scenes, otel-ingest, web-e2e and web-snapshots evidence of its own",
       );
     });
 
@@ -1352,6 +1353,229 @@ jq -r "$q" "${directory}/$f"
           : [],
       };
     });
+
+  describe("k8s-upgrade", () => {
+    type UpgradeRun = { id: number; status: string; head_sha?: string };
+    type UpgradeJob = {
+      name: string;
+      conclusion: string;
+      run_attempt: number;
+      steps: { name: string; conclusion: string }[];
+    };
+    const job = (
+      name: string,
+      conclusion = "success",
+      step = conclusion,
+      attempt = 1,
+    ): UpgradeJob => ({
+      name,
+      conclusion,
+      run_attempt: attempt,
+      steps: [
+        { name: "Set up job", conclusion: "success" },
+        { name: "deploy/kind/upgrade.sh", conclusion: step },
+      ],
+    });
+    const release = "# 변경 기록\n\n## v0.1.2\n\ntext\n\n## v0.1.1\n\ntext\n";
+    /**
+     * Runs `release-auto.sh k8s-upgrade` at a commit whose CHANGELOG.md is
+     * `changelog`. Each call for the runs gets the next list (the last one
+     * again after that); a run without head_sha is of that commit.
+     */
+    const upgradeRun = (
+      runs: UpgradeRun[][],
+      jobs: Record<string, UpgradeJob[]>,
+      options: { changelog?: string; env?: Record<string, string> } = {},
+    ) =>
+      sandbox((directory) => {
+        const repo = join(directory, "repo");
+        mkdirSync(join(directory, "bin"));
+        mkdirSync(repo);
+        const git = (...args: string[]) => {
+          const run = Bun.spawnSync(
+            [
+              "git",
+              "-c",
+              "user.name=t",
+              "-c",
+              "user.email=t@example.test",
+              "-c",
+              "commit.gpgsign=false",
+              ...args,
+            ],
+            { cwd: repo, env: { PATH: process.env.PATH ?? "", HOME: repo } },
+          );
+          if (run.exitCode !== 0) throw new Error(run.stderr.toString());
+          return run.stdout.toString().trim();
+        };
+        git("init", "-q", "-b", "main");
+        writeFileSync(join(repo, "CHANGELOG.md"), options.changelog ?? release);
+        git("add", "-A");
+        git("commit", "-q", "-m", "release");
+        const head = git("rev-parse", "HEAD");
+        runs.forEach((list, index) => {
+          writeFileSync(
+            join(directory, `runs-${index}`),
+            JSON.stringify({
+              workflow_runs: list.map((run) => ({ head_sha: head, ...run })),
+            }),
+          );
+        });
+        for (const [id, rows] of Object.entries(jobs)) {
+          writeFileSync(
+            join(directory, `jobs-${id}`),
+            JSON.stringify({ jobs: rows }),
+          );
+        }
+        writeFileSync(
+          join(directory, "bin", "gh"),
+          `#!/usr/bin/env bash
+printf '%s\\n' "$*" >>"${directory}/calls.log"
+shift
+q=.
+while [ $# -gt 0 ]; do
+  case "$1" in --paginate) ;; --jq) q=$2; shift ;; *) path=$1 ;; esac
+  shift
+done
+case "$path" in
+  */actions/workflows/k8s-upgrade.yml/runs*)
+    n=$(cat "${directory}/runs-count" 2>/dev/null || echo 0)
+    echo $((n + 1)) >"${directory}/runs-count"
+    [ "$n" -lt ${runs.length} ] || n=${runs.length - 1}
+    f="runs-$n" ;;
+  */actions/runs/*/jobs*) f="jobs-$(sed -E 's|.*actions/runs/([0-9]+)/jobs.*|\\1|' <<<"$path")" ;;
+  *) exit 9 ;;
+esac
+[ -e "${directory}/$f" ] || { echo "gh: HTTP 502" >&2; exit 1; }
+jq -r "$q" "${directory}/$f"
+`,
+          { mode: 0o755 },
+        );
+        const run = sh(
+          directory,
+          [script("release-auto.sh"), "k8s-upgrade"],
+          {
+            GITHUB_SHA: head,
+            CI_POLL_SECONDS: "0",
+            K8S_UPGRADE_WAIT_SECONDS: "30",
+            ...options.env,
+          },
+          repo,
+        );
+        return {
+          ...run,
+          head,
+          calls: existsSync(join(directory, "calls.log"))
+            ? readFileSync(join(directory, "calls.log"), "utf8")
+                .split("\n")
+                .filter(Boolean)
+            : [],
+        };
+      });
+
+    test("the job and step it reads are k8s-upgrade.yml's, and the release gate runs it", () => {
+      // The gate finds the upgrade by these names: renaming the job or step
+      // in k8s-upgrade.yml alone would leave every release waiting on nothing.
+      const upgrade = Bun.YAML.parse(
+        readFileSync(join(root, ".github/workflows/k8s-upgrade.yml"), "utf8"),
+      ) as {
+        on: Record<string, unknown>;
+        jobs: Record<string, { name?: string; steps?: { name?: string }[] }>;
+      };
+      expect(upgrade.jobs.upgrade?.name).toContain(
+        "format('upgrade from {0}', matrix.from)",
+      );
+      expect(upgrade.jobs.upgrade?.steps?.map((s) => s.name)).toContain(
+        "deploy/kind/upgrade.sh",
+      );
+      // The release push runs it, so the gate finds a run to wait for.
+      expect(upgrade.on.push).toEqual({
+        branches: ["main"],
+        paths: ["CHANGELOG.md"],
+      });
+      const gate = jobs["release-gate"]?.steps.map((s) => s.run ?? "") ?? [];
+      expect(gate).toContain(".github/scripts/release-auto.sh k8s-upgrade");
+    });
+
+    test("passes on a run of this commit whose upgrade from the release before passed", () => {
+      const result = upgradeRun([[{ id: 42, status: "completed" }]], {
+        "42": [job("upgrade"), job("upgrade from v0.1.1")],
+      });
+      expect(result.code).toBe(0);
+      expect(result.out).toContain(
+        "k8s-upgrade: the upgrade from v0.1.1 passed in run 42",
+      );
+      expect(result.calls[0]).toContain(`head_sha=${result.head}`);
+    });
+
+    test("waits for a run still going, and stops when it does not end", () => {
+      const going = { id: 42, status: "in_progress" };
+      const done = upgradeRun(
+        [[going], [going], [{ id: 42, status: "completed" }]],
+        { "42": [job("upgrade from v0.1.1")] },
+      );
+      expect(done.code).toBe(0);
+      expect(done.out).toContain("k8s-upgrade.yml run 42 is still going");
+      const stuck = upgradeRun(
+        [[going]],
+        {},
+        {
+          env: { K8S_UPGRADE_WAIT_SECONDS: "0" },
+        },
+      );
+      expect(stuck.code).toBe(1);
+      expect(stuck.err).toContain("no k8s-upgrade.yml run of");
+    });
+
+    test("no run, a failed upgrade, another starting point or another commit is no pass", () => {
+      const none = upgradeRun([[]], {});
+      expect(none.code).toBe(1);
+      expect(none.err).toContain(
+        "gh workflow run k8s-upgrade.yml --ref <tag> -f from_release=v0.1.1",
+      );
+      for (const rows of [
+        [job("upgrade from v0.1.1", "failure")],
+        [job("upgrade from v0.1.1", "success", "skipped")],
+        [job("upgrade from v0.1.1", "cancelled", "success")],
+        // The same build on both sides, or an older release.
+        [job("upgrade"), job("upgrade from v0.1.0")],
+        // The newest attempt failed, whatever the first did.
+        [
+          job("upgrade from v0.1.1"),
+          job("upgrade from v0.1.1", "failure", "failure", 2),
+        ],
+      ]) {
+        const result = upgradeRun([[{ id: 42, status: "completed" }]], {
+          "42": rows,
+        });
+        expect(result.code).toBe(1);
+        expect(result.out).toContain(
+          "k8s-upgrade.yml run 42 did not pass the upgrade from v0.1.1",
+        );
+      }
+      const other = upgradeRun(
+        [[{ id: 42, status: "completed", head_sha: "f".repeat(40) }]],
+        { "42": [job("upgrade from v0.1.1")] },
+      );
+      expect(other.code).toBe(1);
+      expect(other.calls.some((call) => call.includes("runs/42/jobs"))).toBe(
+        false,
+      );
+    });
+
+    test("a CHANGELOG.md with no release under its top heading stops it", () => {
+      const result = upgradeRun(
+        [[]],
+        {},
+        {
+          changelog: "# 변경 기록\n\n## v0.1.0\n\ntext\n",
+        },
+      );
+      expect(result.code).toBe(1);
+      expect(result.err).toContain("names no release under its top heading");
+      expect(result.calls).toEqual([]);
+    });
+  });
 
   describe("conformance", () => {
     const conformanceRun = (answers: Answers) => apiRun("conformance", answers);
@@ -1709,6 +1933,14 @@ jq -r "$q" "${directory}/$f"
       "workspace-quota": [
         ["workspace-quota", "Workspace suite against a quota-capable daemon"],
       ],
+      "compose-scenes": [
+        ["compose-scenes", "Scenes against the compose stack"],
+      ],
+      "otel-ingest": [
+        ["otel-ingest", "Trace ingest against the compose stack"],
+      ],
+      "web-e2e": [["web-e2e", "Scenes in the browser"]],
+      "web-snapshots": [["web-snapshots", "Screens against the baseline"]],
     };
     const passing = (only: string, attempt = 1): JobRow[] =>
       (want[only] ?? []).map(([name, step]) => ({
@@ -1734,6 +1966,12 @@ jq -r "$q" "${directory}/$f"
       expect(steps("workspace-quota")).toContain(
         "Workspace suite against a quota-capable daemon",
       );
+      for (const job of ["compose-scenes", "otel-ingest", "web-e2e"])
+        expect(steps(job)).toContain(want[job]?.[0]?.[1]);
+      // A run that only takes a new baseline goes by another name.
+      expect(steps("web-snapshots")).toContain(
+        `\${{ inputs.update_snapshots && 'Screens for a new baseline' || 'Screens against the baseline' }}`,
+      );
       expect(ci.jobs.e2e?.name).toBe(`e2e (scenario \${{ matrix.shard }}/3)`);
       expect(ci.jobs.quickstart?.name).toBe(
         `quickstart (\${{ matrix.guide }})`,
@@ -1753,6 +1991,25 @@ jq -r "$q" "${directory}/$f"
         `release_suites=(${Object.keys(want).join(" ")})`,
       );
     });
+
+    test.each(["compose-scenes", "otel-ingest", "web-e2e", "web-snapshots"])(
+      "a %s that failed, was cancelled or has no result holds the release",
+      (only) => {
+        const [row] = passing(only);
+        for (const rows of [
+          [{ ...row!, conclusion: "failure" }],
+          [{ ...row!, conclusion: "cancelled" }],
+          [],
+        ]) {
+          const result = apiRun(["suite", only], {
+            runs: [run(42)],
+            jobs: { "42": rows },
+          });
+          expect(result.code).toBe(1);
+          expect(result.err).toContain(`only=${only}`);
+        }
+      },
+    );
 
     test.each(Object.keys(want))(
       "suite %s passes on a push or manual run of this commit where every job ran its tests",
@@ -1878,18 +2135,13 @@ jq -r "$q" "${directory}/$f"
       );
     });
 
-    test("suites needs all three, each from a run of its own if need be, and names what is missing", () => {
+    test("suites needs every one, each from a run of its own if need be, and names what is missing", () => {
+      const suites = Object.keys(want);
       const split = apiRun("suites", {
-        runs: [
-          run(41, "workflow_dispatch"),
-          run(42, "workflow_dispatch"),
-          run(43),
-        ],
-        jobs: {
-          "43": passing("e2e"),
-          "42": passing("quickstart"),
-          "41": passing("workspace-quota"),
-        },
+        runs: suites.map((_, i) => run(41 + i, "workflow_dispatch")),
+        jobs: Object.fromEntries(
+          suites.map((only, i) => [String(41 + i), passing(only)]),
+        ),
       });
       expect(split.code).toBe(0);
       const missing = apiRun("suites", {
@@ -1899,7 +2151,7 @@ jq -r "$q" "${directory}/$f"
       expect(missing.code).toBe(1);
       expect(missing.out).toContain("e2e: passed in ci.yml run 42");
       expect(missing.err).toContain(
-        `${sha} has no pass of: quickstart, workspace-quota`,
+        `${sha} has no pass of: ${suites.slice(1).join(", ")}`,
       );
       expect(
         apiRun("suites", { runs: [run(42)], jobs: { "42": all() } }).code,

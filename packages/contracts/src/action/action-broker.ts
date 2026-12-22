@@ -88,6 +88,7 @@ export const ACTION_REFUSAL_CODES = {
   push_approval_removed: byPlatform,
   pull_request_merged: byPlatform,
   session_closed: byPlatform,
+  session_stopped: byPlatform,
   // The push request is not `pushed` yet: waiting for a person or running.
   // Calling again can succeed once it is.
   not_pushed: actionRefusalSpec("platform", true),

@@ -268,13 +268,16 @@ const ADMIN_PERMISSIONS: AuthMeResponse["permissions"] = [
   "usage.installation_read",
   "usage.people_read",
 ];
-/** What the server's role table gives each role on its workspace. */
+/** What the server's role table gives each role on its workspace; the admin
+ * is also its primary owner. */
 export const PERMISSIONS: Record<WorkspaceRole, AuthMeResponse["permissions"]> =
   {
     member: MEMBER_PERMISSIONS,
     admin: [
       ...ADMIN_PERMISSIONS,
       "audit_retention.manage",
+      "login_method.manage",
+      "session_cleanup.manage",
       "audit_log.read",
       "agent.restore",
       "installation.settings.manage",
@@ -282,6 +285,20 @@ export const PERMISSIONS: Record<WorkspaceRole, AuthMeResponse["permissions"]> =
   };
 
 /** Only an admin may hold sessions:recover; the contract rejects it on others. */
+/** An admin who is not the primary owner. */
+export function coAdminMe(): AuthMeResponse {
+  const self = me();
+  const owners: AuthMeResponse["permissions"] = [
+    "audit_retention.manage",
+    "login_method.manage",
+    "session_cleanup.manage",
+  ];
+  return {
+    ...self,
+    permissions: self.permissions.filter((each) => !owners.includes(each)),
+  };
+}
+
 export function me(
   scopes?: AuthMeResponse["scopes"],
   role: WorkspaceRole = "admin",
@@ -318,6 +335,9 @@ export function me(
         audit_retention_days: 90,
         slack_guest_enabled: false,
         web_fetch_preflight: false,
+        web_search: true,
+        web_search_domains: null,
+        public_web_read: false,
         personal_mcp_review_all: false,
         achievement_judge: {
           connection_id: null,

@@ -10,7 +10,7 @@ import {
 } from "@werft-ai/contracts";
 import { formatTimestamp } from "@werft-ai/ui";
 import { setupUser } from "@werft-ai/ui/test-support/dom";
-import { apiError, json, me } from "../test-support/fake-api.ts";
+import { apiError, coAdminMe, json, me } from "../test-support/fake-api.ts";
 import { appHarness } from "../test-support/render-app.tsx";
 import {
   expectSectionsGap,
@@ -54,7 +54,7 @@ const DANA_NAMED = {
   emergency_admin: { ...owner(OTHER, "Dana"), eligible: true },
 };
 const LOCKED_OUT =
-  "아직 닫을 수 없습니다. 켜진 공급자가 내 계정에 연결되어 있지 않아, 닫으면 내가 다시 들어올 수 없습니다. 켜진 공급자로 한 번 로그인해 내 계정에 연결하세요. 공급자가 확인한 이메일이 내 계정의 이메일과 같으면 자동으로 연결됩니다.";
+  "아직 닫을 수 없습니다. 켜진 공급자가 내 계정에 연결되어 있지 않아, 닫으면 내가 다시 들어올 수 없습니다. 개인 설정 > 로그인 수단에서 연결하세요. 공급자가 확인한 이메일이 내 계정의 이메일과 같으면 그 공급자로 한 번 로그인해도 연결됩니다.";
 
 const LIFETIMES: CredentialLifetimes = {
   web_session_max_days: 30,
@@ -100,6 +100,22 @@ const closedDialog = () =>
   waitFor(() => expect(screen.queryByRole("dialog") === null).toBe(true));
 
 describe("비밀번호 로그인 설정", () => {
+  test("프라이머리 오너가 아닌 admin은 읽기만 하고 바꾸는 버튼은 잠긴다", async () => {
+    renderAt(LIST_PAGE, {
+      ...routes(read({}, undefined, true)),
+      "GET /v1/auth/me": () => json(200, coAdminMe()),
+    });
+    const why = "프라이머리 오너만 바꿀 수 있습니다";
+    const change = await within(await section()).findByRole("button", {
+      name: "비상 관리자 바꾸기",
+    });
+    expect(withheld(change)).toBe(why);
+    expect(withheld(await closeButton())).toBe(why);
+    expect(withheld(screen.getByRole("button", { name: "공급자 추가" }))).toBe(
+      why,
+    );
+  });
+
   test("픽스처는 서버가 보낼 수 있는 모양이다", () => {
     for (const body of [
       read(),
@@ -633,20 +649,26 @@ describe("로그인·API 키 최대 수명", () => {
     }
   });
 
-  test("다섯 종류를 일수로 보이고, 제한 없음은 알약으로 보인다", async () => {
+  test("네 종류를 일수로 보이고, 제한 없음은 알약으로 보인다", async () => {
     renderAt(LIST_PAGE, routes(read()));
     const texts = await Promise.all(
-      (Object.keys(LIFETIMES) as (keyof CredentialLifetimes)[]).map(
-        async (kind) => (await lifetimeRow(kind)).textContent,
-      ),
+      (
+        [
+          "web_session_max_days",
+          "personal_key_max_days",
+          "agent_key_max_days",
+          "org_admin_key_max_days",
+        ] as const
+      ).map(async (kind) => (await lifetimeRow(kind)).textContent),
     );
     expect(texts).toEqual([
       "로그인 세션30일바꾸기",
       "개인 API 키365일바꾸기",
       "에이전트 키제한 없음바꾸기",
-      "운영자 키(명령 줄)90일바꾸기",
       "조직 관리 키(아직 발급 안 됨)90일바꾸기",
     ]);
+    // No operator key is issued any more, so its maximum is no row.
+    expect(document.querySelectorAll("[data-lifetime]")).toHaveLength(4);
     const pill = (await lifetimeRow("agent_key_max_days")).querySelector(
       "[data-no-maximum]",
     );
@@ -749,8 +771,7 @@ describe("로그인·API 키 최대 수명", () => {
     ).closest("section") as HTMLElement;
     await waitFor(() => expect(area.textContent).toContain("만료 없는 키 2개"));
     expect(area.textContent).toContain("만료 없는 키 1개 · 쓴 기록 없음");
-    expect(area.textContent).toContain("만료 없는 운영자 키");
-    expect(area.textContent).toContain("4개");
+    expect(area.textContent).not.toContain("운영자");
     expect(area.textContent).toContain("30일 뒤 만료");
     const user = await setupUser();
 

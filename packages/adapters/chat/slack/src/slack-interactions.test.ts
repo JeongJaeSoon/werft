@@ -5,7 +5,9 @@ import {
   parseAgentId,
   parseUserId,
   parseWorkspaceId,
+  type RoutineLocalTime,
   type RoutinePauseResult,
+  type RoutineResumeResult,
   SLACK_INTERACTION_ACTIONS,
   SLACK_NOTE_VIEW_CALLBACK,
   SLACK_NOTICE_MESSAGES,
@@ -34,6 +36,7 @@ import {
 } from "./slack-interactions.ts";
 import { SLACK_PROMPT_MESSAGES, slackPromptMessage } from "./slack-prompts.ts";
 import { slackRoutineRunBlocks } from "./slack-routine-notice.ts";
+import { slackRoutineProposalMessage } from "./slack-routine-proposal.ts";
 import { slackTaskProposalMessage } from "./slack-task-proposal.ts";
 import { openSlackEventsGate } from "./testing/slack-fakes.ts";
 
@@ -89,8 +92,11 @@ let taskClose: "closed" | "not_permitted" | "already_closed" | "refused" =
 let realTaskClose: boolean;
 // What starting a proposal answers its [Start]; an Error is thrown.
 let proposalStart: TaskProposalStartResult | Error;
+// What starting a routine draft answers its [Start]; an Error is thrown.
+let routineProposalStart: TaskProposalStartResult | Error;
 // What pausing a routine answers its run's [Pause]; an Error is thrown.
 let routinePause: RoutinePauseResult | Error;
+let routineResume: RoutineResumeResult | Error;
 let presserLocale: "ko" | "ja" | "en";
 let progressLinks: Record<string, SurfaceProgressLink>;
 // The cards the outbox posted: a row with no `card` stands for any request.
@@ -130,7 +136,9 @@ beforeEach(() => {
   postedScope = undefined;
   realTaskClose = false;
   proposalStart = "started";
+  routineProposalStart = "started";
   routinePause = "paused";
+  routineResume = "resumed";
   presserLocale = "en";
   recorded = [];
   postedCards = [
@@ -434,11 +442,23 @@ function deps(): SlackInteractionDeps {
         return proposalStart;
       },
     },
+    routineProposals: {
+      start: async (input) => {
+        calls.push({ method: "routine_proposal_start", args: [input] });
+        if (routineProposalStart instanceof Error) throw routineProposalStart;
+        return routineProposalStart;
+      },
+    },
     routines: {
       pause: async (input) => {
         calls.push({ method: "routine_pause", args: [input] });
         if (routinePause instanceof Error) throw routinePause;
         return routinePause;
+      },
+      resume: async (input) => {
+        calls.push({ method: "routine_resume", args: [input] });
+        if (routineResume instanceof Error) throw routineResume;
+        return routineResume;
       },
     },
     slack: {
@@ -1802,6 +1822,228 @@ describe("the [Pause] button on a routine run's first line", () => {
       SLACK_NOTICE_MESSAGES.en.routinePauseUnavailable,
     );
   });
+});
+
+describe("the [Turn back on] button on a paused look-around's line", () => {
+  test('the button carries action id "routine.resume", and a press of it calls only the resumer, once, for the presser', async () => {
+    const routineId = crypto.randomUUID();
+    const blocks = slackRoutineRunBlocks({
+      locale: "en",
+      routineId,
+      said: [],
+      action: "resume",
+    });
+    const actions = blocks.find(
+      (block) => (block as { type: string }).type === "actions",
+    ) as { elements: { action_id: string; value: string; text: unknown }[] };
+    const [button] = actions.elements;
+    expect(button?.action_id).toBe("routine.resume");
+    expect(JSON.stringify(button?.text)).toContain(
+      SLACK_NOTICE_MESSAGES.en.routineResume,
+    );
+    expect(JSON.parse(button?.value ?? "")).toEqual({ t: routineId });
+
+    const outcome = await send(press("routine.resume", { t: routineId }));
+    expect((outcome as { result: string }).result).toBe("routine:resumed");
+    expect(called("routine_resume").map((c) => c.args[0])).toEqual([
+      {
+        agentId: AGENT,
+        workspaceId: WORKSPACE,
+        slackAppId: SLACK_APP,
+        appId: APP,
+        teamId: TEAM,
+        slackUserId: LINKED,
+        channelId: CHANNEL,
+        messageTs: CARD_TS,
+        routineId,
+      },
+    ]);
+    expect(called("routine_pause")).toEqual([]);
+  });
+
+  test("a [Turn back on] value with no routine id is ignored and calls no resumer", async () => {
+    const outcome = await send(press("routine.resume", { s: SESSION }));
+    expect((outcome as { result: string }).result).toBe("ignored");
+    expect(called("routine_resume")).toEqual([]);
+  });
+
+  const page = (routineId: string) =>
+    `https://app.example/agents/${AGENT}/routines/${routineId}`;
+  test.each([
+    ["resumed", SLACK_NOTICE_MESSAGES.en.routineResumed, "page"],
+    ["already_on", SLACK_NOTICE_MESSAGES.en.routineAlreadyOn, "page"],
+    ["deleted", SLACK_NOTICE_MESSAGES.en.routineDeleted, null],
+    ["unlinked", SLACK_NOTICE_MESSAGES.en.routineResumeUnlinked, "connect"],
+    ["inactive", SLACK_NOTICE_MESSAGES.en.routineResumeInactive, null],
+    ["refused", SLACK_NOTICE_MESSAGES.en.routineResumeNoRight, null],
+    ["unavailable", SLACK_NOTICE_MESSAGES.en.routineResumeUnavailable, null],
+  ] as const)(
+    "a press the resumer answers %s tells the presser alone, once, with its link",
+    async (result, text, link) => {
+      routineResume = result;
+      const routineId = crypto.randomUUID();
+      const outcome = await send(press("routine.resume", { t: routineId }));
+      expect((outcome as { result: string }).result).toBe(`routine:${result}`);
+      const told = called("ephemeral");
+      expect(told).toHaveLength(1);
+      const said = JSON.stringify(told[0]?.args);
+      expect(said).toContain(text);
+      expect(said).toContain(LINKED);
+      expect(said.includes(page(routineId))).toBe(link === "page");
+      expect(said.includes("settings/linked-accounts")).toBe(
+        link === "connect",
+      );
+    },
+  );
+
+  test.each([
+    ["ko", "unlinked", "Slack 계정을 연결한 사람만 다시 켤 수 있어요"],
+    ["ja", "unlinked", "連携した人だけが再開できます"],
+    ["ja", "inactive", "連携が無効なため再開できません"],
+    ["ko", "inactive", "비활성이라 다시 켤 수 없어요"],
+  ] as const)(
+    "the refusal is told in the presser's language (%s, %s)",
+    async (locale, result, text) => {
+      presserLocale = locale;
+      routineResume = result;
+      await send(press("routine.resume", { t: crypto.randomUUID() }));
+      expect(JSON.stringify(called("ephemeral")[0]?.args)).toContain(text);
+    },
+  );
+
+  test("a resumer that throws reads as cannot turn it on now, told to the presser", async () => {
+    routineResume = new Error("store down");
+    const outcome = await send(
+      press("routine.resume", { t: crypto.randomUUID() }),
+    );
+    expect((outcome as { result: string }).result).toBe("routine:unavailable");
+    expect(JSON.stringify(called("ephemeral")[0]?.args)).toContain(
+      SLACK_NOTICE_MESSAGES.en.routineResumeUnavailable,
+    );
+  });
+});
+
+describe("the [Start] button on a routine draft the agent proposed", () => {
+  const proposal = () => crypto.randomUUID();
+  const startButton = (proposalId: string) => {
+    const { blocks } = slackRoutineProposalMessage({
+      locale: "en",
+      proposalId,
+      text: "I can post this every Monday.",
+      draft: {
+        name: "Weekly CI report",
+        instructions: "Sum up last week's failed CI runs.",
+        schedule: {
+          kind: "weekly",
+          days: [1],
+          time: "09:00" as RoutineLocalTime,
+        },
+        timeZone: "Asia/Seoul",
+        nextRunAt: Date.UTC(2026, 11, 21, 0, 0),
+        threadTs: null,
+        counts: { on: 0, runsWithinDay: 0 },
+        runTokenMax: null,
+      },
+    });
+    const actions = blocks.find(
+      (block) => (block as { type: string }).type === "actions",
+    ) as { elements: { action_id: string; value: string }[] };
+    return actions.elements[0];
+  };
+
+  test('the button carries action id "routine_proposal.start", and a press of it calls the routine starter once, never the task one', async () => {
+    const proposalId = proposal();
+    const button = startButton(proposalId);
+    expect(button?.action_id).toBe("routine_proposal.start");
+    expect(JSON.parse(button?.value ?? "")).toEqual({ p: proposalId });
+
+    const outcome = await send(
+      press("routine_proposal.start", { p: proposalId }),
+    );
+    expect((outcome as { result: string }).result).toBe("proposal:started");
+    expect(called("routine_proposal_start").map((c) => c.args[0])).toEqual([
+      {
+        agentId: AGENT,
+        workspaceId: WORKSPACE,
+        slackAppId: SLACK_APP,
+        appId: APP,
+        teamId: TEAM,
+        slackUserId: LINKED,
+        channelId: CHANNEL,
+        threadTs: THREAD_TS,
+        messageTs: CARD_TS,
+        proposalId,
+      },
+    ]);
+    expect(called("proposal_start")).toEqual([]);
+    expect(called("ephemeral")).toEqual([]);
+  });
+
+  test("a task proposal's [Start] never calls the routine starter", async () => {
+    await send(press("proposal.start", { p: proposal() }));
+    expect(called("proposal_start")).toHaveLength(1);
+    expect(called("routine_proposal_start")).toEqual([]);
+  });
+
+  test.each([
+    ["expired", SLACK_NOTICE_MESSAGES.en.proposalExpired],
+    ["already_started", SLACK_NOTICE_MESSAGES.en.routineProposalAlreadyStarted],
+    ["refused", SLACK_NOTICE_MESSAGES.en.routineProposalNoRight],
+    ["unavailable", SLACK_NOTICE_MESSAGES.en.proposalUnavailable],
+  ] as const)(
+    "a press the routine starter answers %s tells the presser alone, once",
+    async (result, text) => {
+      routineProposalStart = result;
+      const outcome = await send(
+        press("routine_proposal.start", { p: proposal() }),
+      );
+      expect((outcome as { result: string }).result).toBe(`proposal:${result}`);
+      const told = called("ephemeral");
+      expect(told).toHaveLength(1);
+      expect(JSON.stringify(told[0]?.args)).toContain(text);
+      expect(JSON.stringify(told[0]?.args)).toContain(LINKED);
+    },
+  );
+
+  test("a routine starter that throws reads as cannot start now, told to the presser", async () => {
+    routineProposalStart = new Error("store down");
+    const outcome = await send(
+      press("routine_proposal.start", { p: proposal() }),
+    );
+    expect((outcome as { result: string }).result).toBe("proposal:unavailable");
+    expect(JSON.stringify(called("ephemeral")[0]?.args)).toContain(
+      SLACK_NOTICE_MESSAGES.en.proposalUnavailable,
+    );
+  });
+
+  test("with no routine starter wired a press starts nothing and says it cannot start now", async () => {
+    const body = press("routine_proposal.start", { p: proposal() });
+    const unwired = deps();
+    delete unwired.routineProposals;
+    await createSlackInteractionService(unwired).receive({
+      agentId: AGENT,
+      rawBody: new TextEncoder().encode(body),
+      ...signed(body),
+    });
+    await drain();
+    expect(results.at(-1)).toBe("proposal:unavailable");
+    expect(called("proposal_start")).toEqual([]);
+    expect(JSON.stringify(called("ephemeral")[0]?.args)).toContain(
+      SLACK_NOTICE_MESSAGES.en.proposalUnavailable,
+    );
+  });
+
+  test.each([
+    ["no proposal id", { t: crypto.randomUUID() }],
+    ["a proposal id that is no uuid", { p: "weekly" }],
+  ])(
+    "a routine draft's [Start] value with %s is ignored and calls no starter",
+    async (_name, value) => {
+      const outcome = await send(press("routine_proposal.start", value));
+      expect((outcome as { result: string }).result).toBe("ignored");
+      expect(called("routine_proposal_start")).toEqual([]);
+    },
+  );
 });
 
 // 94S-2538: a close button's value names its session and its thread's link;

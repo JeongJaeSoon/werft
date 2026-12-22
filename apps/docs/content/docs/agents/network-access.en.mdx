@@ -7,7 +7,7 @@ This page explains how workspace admins and agent admins add and inspect allowed
 
 By default, Werft sessions block outbound connections outside the operator's allowlists. Adding a `host:port` row to **Allowed addresses** lets the whole workspace or a single agent reach that address without a credential.
 
-An added address opens for new connections within at most 5 seconds, and a removed address is blocked from the next new connection. Connections already open are checked again every 30 seconds and closed once their row is removed. Metadata addresses, this installation's own addresses, and credential-carrying routes never open through this list, and plaintext ports such as 80 open unencrypted. For egress proxy decision details and attempt token binding, see [Isolation](/run-server/self-hosting/explanation/isolation).
+An added address opens for new connections within at most 5 seconds, and a removed address is blocked from the next new connection. Connections already open are checked again every 30 seconds and closed once their row is removed. Metadata addresses, this installation's own addresses, and the `host:port` pairs that carry credentials never open through this list (other ports and subdomains of the same name are judged on their own and get no credential), and plaintext ports such as 80 open unencrypted. For egress proxy decision details and attempt token binding, see [Isolation](/run-server/self-hosting/explanation/isolation).
 
 ## Permissions
 
@@ -118,6 +118,10 @@ A push gets through `GET …/info/refs?service=git-receive-pack` (only the part 
 
 Connections blocked because their address is not listed, or because the request is outside the allowed methods and paths, appear in the session as [blocked destinations](/sessions/lifecycle#blocked-destinations) and are aggregated per agent and `host:port`. Only the host and port, the refusal reason, and the method of an opened request are stored, never paths. Each row tracks first refused time, last refused time, and recorded refused turns.
 
+When a turn asked for in Slack ends after a connection outside the allowed addresses was refused, one line under that turn's answer names the refused `host:port`. Paths and queries are not included. A method or path refused at an address that is already open is not listed there, and neither is a `host:port` refused because it carries a credential.
+
+Where someone outside the company may read it, the line names no address and says only "Some addresses were blocked. Ask a workspace admin." That covers a channel shared with another organization, a turn asked for by a guest or a person of another organization, a channel already known to hold a guest, and a channel whose kind or sharing is unknown. Werft does not ask Slack again to find guests, so an internal channel where no guest is known yet does show the addresses. Sharing is read from what Slack last reported, so a channel whose share event (`channel_shared`) was missed still counts as internal.
+
 Each row's `reasons`, `methods`, and `hints` carry each value from the refusals grouped into it once, and the console shows the reasons and refused methods under the row. The API and records from before these fields existed have none of the three.
 
 | `reasons` value | Meaning |
@@ -130,6 +134,7 @@ Each row's `reasons`, `methods`, and `hints` carry each value from the refusals 
 | `rule_error` | An entry's rules could not be read |
 | `websocket` | Asked for a connection upgrade such as websocket at an address Werft opens |
 | `tls_handshake_failed` | The tool did not finish TLS with Werft's certificate (it may not trust the certificate) |
+| `web_search_off` | A model call carried the web search tool while web search is off for the agent. The host is the model connection's |
 
 A `git_fetch` in `hints` means a POST whose path ends in `/git-upload-pack`, that is a git clone or fetch, was refused. Only this kind of hint is kept, not the path. The console shows "A git fetch was refused. Switch to all methods, or use the fetch-only example in the docs." with a link to [Open git fetch only](#git-fetch-only).
 
@@ -159,6 +164,8 @@ Allowed connections are recorded per agent too. When a session's engine goes out
 | One session (admins and agent admins who can read that session) | `GET /v1/sessions/{id}/egress-accesses` (one row per turn, route and address, oldest first) |
 | Whole workspace (admins only) | `GET /v1/workspace/egress-accesses` (one line per agent, route and address, latest first; `agent_id: null` for sessions without an agent) |
 | One agent (admins · agent admins) | `GET /v1/agents/{id}/egress-accesses` (`404` if missing or deleted) |
+
+Rows of the one-session API carry `allowed_by`: the wildcard row (`*.docs.example.com`) when one opened the address, or `public:web_read` when [public web reading](#public-web-read) did. The console has no screen for reached addresses, so read them through the API.
 
 All three accept `route` to read one route, and page by 50 rows (up to 100 with `limit`) through `next_cursor`. The readers are the same as for [refused addresses](#check-refused-addresses), and API keys are refused. `egress_accesses_readable` in a session's detail says whether the caller can read that session's rows. Cleaning up a session does not delete these records.
 
@@ -194,6 +201,77 @@ A workspace keeps at most one open request per `host:port`. If another agent alr
 | `409 requesters_archived` | Every requesting agent is archived so `scope: "agent"` cannot apply (request stays open) |
 | `409 request_closed` | Request was already allowed or returned |
 | `403` / `404` | Lacks permission (including API keys) or belongs to another workspace |
+
+## Three ways out [#outbound-ways]
+
+| Way | What it opens | Scope | How it differs |
+| --- | --- | --- | --- |
+| Allowed addresses | The `host:port` in the table, with the methods and paths of the row | The whole workspace or one agent | The only way to open an IP address or a private address. |
+| [Public web reading](#public-web-read) | A public address that is not in the table, reached by name, for GET, HEAD and OPTIONS only | The whole workspace or one agent | You do not list addresses one by one. Write requests do not open. |
+| [Web search](#web-search) | Sends the search terms to the model provider's search | The whole workspace, with an off switch per agent | The agent does not open an address itself. It has nothing to do with the two ways above. |
+
+If an admin puts an LLM service address (`api.anthropic.com`, `api.openai.com` and so on) in the allowed addresses, those calls do not go through the model connection (an in-house LiteLLM, for example), so they are not counted in usage or cost. The app does not block them.
+
+## Reading with WebFetch [#webfetch]
+
+- An address WebFetch reads must be in the allowed addresses. An agent with [public web reading](#public-web-read) reads public addresses without listing them.
+- A name with `www` is a different name. Add `example.com` and `www.example.com` separately.
+- A read-only row is enough.
+- WebFetch and `curl` inside a session use the same allowed address table. There is no way to open an address for only one of them.
+- The **WebFetch pre-check** makes WebFetch send the host name to `api.anthropic.com` before it reads an address. It is off by default and is turned on under **Settings > General**, "Check the domain with Anthropic before WebFetch". [Outbound traffic](/run-server/self-hosting/explanation/outbound-traffic#model) says when it fails once it is on.
+
+## Public web reading [#public-web-read]
+
+When a workspace admin turns it on, a public address that is not in the allowed address table opens read only (GET, HEAD, OPTIONS) if it is reached by name. It is off by default.
+
+| Scope | Where to change it | API |
+| --- | --- | --- |
+| Whole workspace | **Public web reading** under **Settings > Connections & tools > External addresses** | `POST /v1/workspaces/{id}/public-web-read` |
+| One agent | **Public web reading** on the agent's **Permissions** tab | `GET` and `PUT /v1/agents/{id}/public-web-read` |
+
+It applies to an agent's sessions when either of the two is on. Only workspace admins turn it on or off; agent managers can see it. Each change leaves a receipt (`set_public_web_read`, and `set_agent_public_web_read` for an agent).
+
+Check these before you turn it on.
+
+- Even read only, content can leave in the URL, query and headers of a request. This switch opens that path to every public address.
+- The egress proxy [reads HTTPS](#https-inspection) on addresses opened this way to judge the method of each request. Tools that do not trust the Werft CA fail, and connection upgrades such as websocket are refused.
+- It opens for programs such as `curl` inside a session, not only for WebFetch.
+- Packages can also be fetched straight from the public web, so they may skip the age check that holds back newly published packages.
+
+These stay closed while it is on.
+
+- Addresses written as an IP, including hexadecimal or single-integer forms. Add them to the allowed addresses if you need them.
+- Private, metadata, link-local and loopback addresses, this installation's own addresses, and names that resolve to any of them. A redirect is a new request and is judged again.
+- The `host:port` pairs that receive credentials (model connections, repository Git hosts, MCP servers and so on). Other ports and subdomains of the same name do open, and no credential is attached there.
+- Addresses and requests that match a block entry.
+
+An address with an allow row is judged by that row alone, as before. The switch does not widen the row's methods or paths. An older egress proxy that cannot apply rules opens nothing through this switch. The port does not matter, so plaintext ports such as 80 open too.
+
+A request other than GET, HEAD or OPTIONS is listed under [refused addresses](#check-refused-addresses) with the reason `method`. A connection opened by this switch is kept in the [reached addresses](#check-reached-addresses) with `allowed_by` set to `public:web_read`.
+
+## Web search [#web-search]
+
+Web search (WebSearch) is a path of its own, apart from allowed addresses. Queries pass Werft's egress proxy and go to the model provider's search behind the model connection. Allowed addresses and public web reads neither block nor open web search; only the switches below turn it on or off.
+
+| Scope | Default | Where | Who changes it |
+| --- | --- | --- | --- |
+| Workspace | Off for a new workspace. A workspace that existed before this feature stays on after the upgrade | **Settings › General › Web search (WebSearch)** | Workspace admins |
+| One agent | Follows the workspace | Agent detail **Permissions** tab › **Web search** | Workspace admins (agent admins only read it) |
+
+- A session uses web search only while the workspace has it on and the agent is not turned off. While the workspace has it off, it is off whatever the agent's value.
+- Sessions of a turned-off agent do not see the WebSearch tool (from the next session started or resumed). For a session already running, the egress proxy refuses with `403` any model call carrying the web search tool from the next call on, and leaves one line under **Refused addresses** of the session and the agent with the model connection's host and the reason `web_search_off`. The request body is not kept.
+- Each change leaves a receipt (`set_web_search`, and `set_agent_web_search` for an agent).
+- Reading a result page needs its address among the allowed addresses.
+
+### Search domain list [#web-search-domains]
+
+In the same section a workspace admin can pick an **Allow list** or a **Block list** and enter domains. The list narrows search results. It does not keep queries from going out, and it is separate from allowed addresses and public web reads.
+
+- Write domains without a scheme, such as `example.com` or `example.com/docs`. Subdomains are included. At most 100.
+- **Allow list**: the egress proxy sets `allowed_domains` on the model call's web search tool. It keeps the domains the model chose that are on the list, and uses the whole list when none is. It drops the model's `blocked_domains` (the API takes only one of the two).
+- **Block list**: adds the list to the model's `blocked_domains` and drops the model's `allowed_domains`.
+- **No list**: the call is not changed; the model chooses.
+- A change leaves the list before and after in the `set_web_search` receipt.
 
 ## HTTPS inspection (installation CA) [#https-inspection]
 

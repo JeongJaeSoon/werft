@@ -39,6 +39,7 @@ export {
   agentAdminDmHolds,
   approvalDmRecipientHolds,
   approvalWaitRecipientHolds,
+  repositoryNoticeFallback,
   userLocale,
 } from "./approval-wait-recipients.ts";
 export {
@@ -58,6 +59,7 @@ export {
   actorStillMember,
   lockActorAccount,
   lockPeople,
+  lockPrimaryOwner,
 } from "./people-locks.ts";
 export {
   lockWritePermission,
@@ -82,6 +84,7 @@ export {
   createPostgresSessionShareStore,
   ownerPrivateChannels,
   requestPlace,
+  sessionAudienceCount,
   sessionRelationIs,
   sessionVisibilityBranches,
   sessionVisibleTo,

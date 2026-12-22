@@ -595,7 +595,6 @@ test("required check only accepts verified product or documentation results", ()
     "docs",
     "workspace-quota",
     "helm-chart",
-    "pages",
   ]);
   expect(job?.if).toMatch(/^always\(\)/);
   expect(job?.steps.find((s) => s.id === "verdict")?.env?.RESULT).toBe(
@@ -686,7 +685,7 @@ test("required check only accepts verified product or documentation results", ()
       "args=()",
       '[ "$DOCS_ONLY" = true ] || args+=(--pages)',
       // biome-ignore lint/suspicious/noTemplateCurlyInString: shell text
-      'files=$(bun .github/scripts/unit-part.ts docs "$PART" "${args[@]}")',
+      'files=$(bun .github/scripts/unit-part.ts docs "${args[@]}")',
       'mapfile -t files <<<"$files"',
       // biome-ignore lint/suspicious/noTemplateCurlyInString: shell text
       'bun test --timeout=15000 "${files[@]}"',
@@ -695,15 +694,18 @@ test("required check only accepts verified product or documentation results", ()
   );
 });
 
-const plannedConsumers = [
-  "helm-chart",
-  "docs",
-  "pages",
-  "workspace-quota",
-] as const;
+const plannedConsumers = ["helm-chart", "docs", "workspace-quota"] as const;
 
 // The heavy jobs `integration` holds to the plan; `check` does not wait for them.
-const heavyConsumers = ["k8s-smoke", "sdk-pack-smoke", "ui-pack"] as const;
+const heavyConsumers = [
+  "k8s-smoke",
+  "sdk-pack-smoke",
+  "ui-pack",
+  "compose-scenes",
+  "otel-ingest",
+  "web-e2e",
+  "web-snapshots",
+] as const;
 
 function productNeeds() {
   return {
@@ -728,7 +730,6 @@ function productNeeds() {
     "helm-chart": { result: "success" },
     "k8s-smoke": { result: "success" },
     docs: { result: "success" },
-    pages: { result: "success" },
     "ui-pack": { result: "success" },
     "sdk-pack-smoke": { result: "success" },
     "workspace-quota": { result: "success" },
@@ -757,7 +758,7 @@ test("product results bind named jobs to the plan and selection", () => {
   expect(productVerdict(productNeeds(), "all", "")).not.toBe(0);
   const main = productNeeds();
   main.changes.outputs.site = "false";
-  for (const job of ["docs", "pages"] as const) main[job].result = "skipped";
+  main.docs.result = "skipped";
   expect(productVerdict(main)).toBe(0);
   const web = productNeeds();
   Object.assign(web.changes.outputs, {
@@ -790,7 +791,7 @@ test("product results bind named jobs to the plan and selection", () => {
   docs["docs-checks"].result = "success";
   expect(productVerdict(docs)).toBe(0);
   docs.changes.outputs.site = "true";
-  for (const job of ["docs", "pages"] as const) docs[job].result = "success";
+  docs.docs.result = "success";
   expect(productVerdict(docs)).toBe(0);
 });
 
@@ -820,7 +821,7 @@ test.each(["helm", "site", "product"])(
       const needs = productNeeds();
       const consumers = {
         helm: ["helm-chart"],
-        site: ["docs", "pages"],
+        site: ["docs"],
         product: ["workspace-quota"],
       } as const;
       for (const job of consumers[flag as keyof typeof consumers])
@@ -933,6 +934,10 @@ test("required integration never treats an unplanned skip as success", () => {
     "k8s-smoke",
     "sdk-pack-smoke",
     "ui-pack",
+    "compose-scenes",
+    "otel-ingest",
+    "web-e2e",
+    "web-snapshots",
   ]);
   expect(job?.if).toMatch(/^always\(\)/);
   expect(job?.steps.find((s) => s.id === "verdict")?.env?.RESULT).toBe(
@@ -983,6 +988,10 @@ const planKey = {
   "k8s-smoke": "k8s",
   "sdk-pack-smoke": "sdk_pack",
   "ui-pack": "ui_pack",
+  "compose-scenes": "compose_scenes",
+  "otel-ingest": "otel",
+  "web-e2e": "web_e2e",
+  "web-snapshots": "web_e2e",
 } as const;
 
 test("heavy results bind named jobs to the plan and selection", () => {
@@ -1007,12 +1016,29 @@ test.each(heavyConsumers)(
           k8s: "false",
           sdk_pack: "false",
           ui_pack: "false",
+          compose_scenes: "false",
+          otel: "false",
+          web_e2e: "false",
           [flag]: plan,
         },
       },
       "k8s-smoke": { result: "skipped" },
       "sdk-pack-smoke": { result: "skipped" },
       "ui-pack": { result: "skipped" },
+      "compose-scenes": { result: "skipped" },
+      "otel-ingest": { result: "skipped" },
+      "web-e2e": { result: "skipped" },
+      "web-snapshots": { result: "skipped" },
+      // web-e2e and web-snapshots share one plan flag: the other job ends
+      // as this one does.
+      ...Object.fromEntries(
+        heavyConsumers
+          .filter((other) => other !== job && planKey[other] === flag)
+          .map((other) => [
+            other,
+            result === undefined ? undefined : { result },
+          ]),
+      ),
       [job]: result === undefined ? undefined : { result },
     });
     expect(heavyVerdict(needs("true", "success"))).toBe(0);
@@ -1172,6 +1198,7 @@ test("each job behind integration-domain sets its own condition, so a skipped do
   );
   expect(behind.map(([name]) => name).sort()).toEqual([
     "check",
+    "ci-budget",
     "integration",
     "select-observe",
   ]);
@@ -1289,7 +1316,7 @@ test("e2e and quickstart start only with work, and the gate holds their results 
     const job = workflow.jobs[name];
     // One job per guide, side by side; the gate carries the required name.
     expect(job?.name).toBe(`${name} (\${{ matrix.guide }})`);
-    expect(job?.needs).toEqual(["changes", "main-push-delay"]);
+    expect(job?.needs).toEqual(["changes"]);
     expect(job?.if).toContain("needs.changes.outputs.conformance == 'true'");
     expect(job?.if).toContain(
       "(needs.changes.outputs.quickstart == 'true' || github.event.inputs.only == 'quickstart')",
@@ -2041,7 +2068,7 @@ test("every e2e shard runs, and the required e2e check waits for all of them", (
     matrix: { shard: [1, 2, 3] },
   });
   expect(job?.if).toBe(
-    `!cancelled() && (github.event_name == 'workflow_dispatch' || needs.changes.outputs.conformance == 'true') && needs.changes.outputs.product == 'true' && contains(fromJSON('["all","e2e"]'), github.event.inputs.only || 'all') && contains(fromJSON('["success","skipped"]'), needs.main-push-delay.result)`,
+    `!cancelled() && (github.event_name == 'workflow_dispatch' || needs.changes.outputs.conformance == 'true') && needs.changes.outputs.product == 'true' && contains(fromJSON('["all","e2e"]'), github.event.inputs.only || 'all')`,
   );
   expect(job?.steps.find((s) => s.id === "scenario")?.run).toBe(
     `tests/e2e/run.sh --shard \${{ matrix.shard }}`,
@@ -2169,7 +2196,7 @@ test("the conformance suite runs on a release push or a manual run, never on a p
     `\${{ steps.conformance.outputs.run }}`,
   );
   const job = workflow.jobs.conformance;
-  expect(job?.needs).toEqual(["changes", "main-push-delay"]);
+  expect(job?.needs).toEqual(["changes"]);
   expect(job?.if).toContain("needs.changes.outputs.conformance == 'true'");
   const command = changes?.steps.find((s) => s.id === "conformance")?.run;
   if (!command) throw new Error("no conformance plan step");
@@ -2359,7 +2386,7 @@ test.each(["k8s-replicas", "k8s-upgrade"])(
       jobs: Record<
         string,
         {
-          needs?: string;
+          needs?: string | string[];
           if?: string;
           permissions?: Record<string, string>;
           steps: { run?: string }[];
@@ -2370,12 +2397,23 @@ test.each(["k8s-replicas", "k8s-upgrade"])(
     expect(nightly.on.schedule?.map(({ cron }) => cron)).toEqual([
       expect.stringMatching(/^\d+ \d+ \* \* \*$/),
     ]);
-    const [checked] = Object.keys(nightly.jobs).filter(
+    const checked = Object.keys(nightly.jobs).filter(
       (job) => job !== "report-failure",
     );
     const report = nightly.jobs["report-failure"];
-    expect(report?.needs).toBe(checked);
-    expect(report?.if).toBe(`always() && needs.${checked}.result != 'success'`);
+    if (name === "k8s-upgrade") {
+      // A plan job picks the releases to start from; a push that is no
+      // release plans none, and that skip is no failure.
+      expect(report?.needs).toEqual(["plan", "upgrade"]);
+      expect(report?.if).toBe(
+        "always() && (needs.plan.result != 'success' || (needs.plan.outputs.from != '' && needs.upgrade.result != 'success'))",
+      );
+    } else {
+      expect(report?.needs).toBe(checked[0]);
+      expect(report?.if).toBe(
+        `always() && needs.${checked[0]}.result != 'success'`,
+      );
+    }
     expect(nightly.permissions).toEqual({ contents: "read" });
     expect(report?.permissions).toEqual({ contents: "read", issues: "write" });
     expect(report?.steps.at(-1)?.run).toContain(
@@ -2667,52 +2705,6 @@ describe("scripts/changed.ts plan", () => {
     counted("test");
     expect(calls).toEqual(["test"]);
   });
-
-  test("test takes only the changed packages, not their dependents", () => {
-    expect(
-      plan("test", ["packages/core/a.ts"], packages, targets, suite),
-    ).toEqual({ run: "test", filters: ["packages/core/"] });
-  });
-
-  test("test adds tests/ and examples/ only when a file there changed", () => {
-    expect(
-      plan(
-        "test",
-        ["tests/t.test.ts", "examples/e/e.ts", "packages/core/a.ts"],
-        packages,
-        targets,
-        suite,
-      ),
-    ).toEqual({
-      run: "test",
-      filters: ["packages/core/", "tests/", "examples/"],
-    });
-    expect(plan("test", ["tests/t.test.ts"], packages, targets, suite)).toEqual(
-      { run: "test", filters: ["tests/"] },
-    );
-  });
-
-  test("a root configuration file tests the four folders", () => {
-    expect(plan("test", ["package.json"], packages, targets, suite)).toEqual({
-      run: "test",
-      filters: ["tests", "packages", "apps", "examples"],
-    });
-  });
-
-  test("test stops when no filter or no non-integration file is left", () => {
-    const none = {
-      run: "stop",
-      message: "no test file in the changed packages",
-    };
-    expect(plan("test", ["docs/a.md"], packages, targets, suite)).toEqual(none);
-    // packages/db holds integration files only; bun would exit 1 on zero tests.
-    expect(
-      plan("test", ["packages/db/a.ts"], packages, targets, suite),
-    ).toEqual(none);
-    expect(plan("test", ["apps/docs/a.ts"], packages, targets, suite)).toEqual(
-      none,
-    );
-  });
 });
 
 describe("scripts/changed.ts as a command", () => {
@@ -2772,7 +2764,7 @@ describe("scripts/changed.ts as a command", () => {
     }
   });
 
-  test("test runs the test file of a changed package", () => {
+  test("test runs the changed test and the one importing a changed file, one process each", () => {
     const dir = mkdtempSync(join(tmpdir(), "changed-test-run-"));
     try {
       const repo = join(import.meta.dir, "..");
@@ -2801,24 +2793,42 @@ describe("scripts/changed.ts as a command", () => {
           ["git", "-c", "user.name=t", "-c", "user.email=t@t", ...args],
           { cwd: dir },
         ).exitCode;
+      const ran =
+        'import { expect, test } from "bun:test";\ntest("ran", () => expect(1).toBe(1));\n';
+      const source = join(dir, "packages/pkg/index.ts");
+      writeFileSync(source, "export {};\n");
+      writeFileSync(
+        join(dir, "packages/pkg/uses.test.ts"),
+        `import "./index.ts";\n${ran}`,
+      );
+      writeFileSync(join(dir, "packages/pkg/other.test.ts"), ran);
+      // Its path holds the whole of a picked one: a name filter takes it too.
+      mkdirSync(join(dir, "apps/web/packages/pkg"), { recursive: true });
+      writeFileSync(join(dir, "apps/web/packages/pkg/new.test.ts"), ran);
       expect(git("init", "-q")).toBe(0);
       expect(git("add", ".")).toBe(0);
       expect(git("commit", "-q", "-m", "base")).toBe(0);
       expect(git("update-ref", "refs/remotes/origin/main", "HEAD")).toBe(0);
-      // Untracked, so the package counts as changed.
-      writeFileSync(join(dir, "packages/pkg/index.ts"), "export {};\n");
-      writeFileSync(
-        join(dir, "packages/pkg/pkg.test.ts"),
-        'import { expect, test } from "bun:test";\ntest("ran", () => expect(1).toBe(1));\n',
-      );
+      writeFileSync(source, "export const a = 1;\n");
+      writeFileSync(join(dir, "packages/pkg/new.test.ts"), ran);
       const result = Bun.spawnSync(
         [process.execPath, "scripts/changed.ts", "test"],
         { cwd: dir, env: { ...process.env, QUEUE_DATABASE_URL: "" } },
       );
       const output = result.stdout.toString() + result.stderr.toString();
-      expect(output).not.toContain("no test file in the changed packages");
-      expect(output).toContain("Ran 1 test across 1 file");
+      expect(output).toContain("[1/2] packages/pkg/new.test.ts");
+      expect(output).toContain("[2/2] packages/pkg/uses.test.ts");
+      expect(output).not.toContain("other.test.ts");
+      expect(output.match(/Ran 1 test across 1 file/g)).toHaveLength(2);
       expect(result.exitCode).toBe(0);
+
+      writeFileSync(join(dir, "bun.lock"), "");
+      const deferred = Bun.spawnSync(
+        [process.execPath, "scripts/changed.ts", "test"],
+        { cwd: dir },
+      );
+      expect(deferred.stdout.toString()).toContain("check in CI");
+      expect(deferred.exitCode).toBe(3);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

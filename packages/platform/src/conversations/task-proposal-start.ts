@@ -2,6 +2,7 @@ import {
   type AuthorizationReason,
   type AuthorizationRequest,
   type AuthorizationSubject,
+  type LookAroundWithdrawnReason,
   MESSAGE_MAX_BYTES,
   parseSessionId,
   parseUserId,
@@ -14,7 +15,12 @@ import {
   type AuthorizationPolicy,
   SessionServiceError,
 } from "../access-control/index.ts";
-import { type InboundContext, inboundHandling } from "../surface/index.ts";
+import type { LookAroundTargetVerdict } from "../routines/index.ts";
+import {
+  type InboundContext,
+  inboundHandling,
+  type LifecycleStop,
+} from "../surface/index.ts";
 import type {
   SessionLinkRecord,
   SessionLinkStore,
@@ -135,7 +141,31 @@ function withWords(
 export type ProposalPressPlace = Pick<
   InboundContext,
   "rollout" | "mode" | "listen" | "lifecycleStop"
->;
+> & {
+  shadowListening?: boolean | undefined;
+  /** An admin emergency-stopped the agent in the channel. */
+  emergencyStopped: boolean;
+};
+
+const TARGET_LINES: Record<LookAroundWithdrawnReason, SlackNotice> = {
+  target_gone: { message: "proposalTargetGone" },
+  target_closed: { message: "proposalTargetClosed" },
+};
+
+const STOP_LINES: Record<LifecycleStop, SlackNotice> = {
+  channel_archived: { message: "channelUnbound" },
+  bot_removed: { message: "channelUnbound" },
+  pending_approval: { message: "pendingApproval" },
+  agent_inactive: { message: "agentInactive" },
+  workspace_stopped: { message: "workspaceStopped" },
+};
+
+/** What keeps a place from hearing a press, as its presser is told it. */
+function unheardLine(place: ProposalPressPlace | null): SlackNotice {
+  if (place === null) return { message: "channelUnbound" };
+  if (place.lifecycleStop !== null) return STOP_LINES[place.lifecycleStop];
+  return { message: place.emergencyStopped ? "emergencyStop" : "channelOff" };
+}
 
 /**
  * A press of a proposal's [Start]: the presser becomes the requester of the
@@ -144,7 +174,8 @@ export type ProposalPressPlace = Pick<
  * membership), and the proposal is started once, whoever else presses with
  * them. The task is opened by the way a mention's task is, its budget and
  * its line the presser's. Where the channel listens to nothing the press
- * expires the proposal instead.
+ * expires the proposal instead. The agent's own shadow day does not hold a
+ * press back; a switch a person chose does.
  *
  * A proposal started whose session did not open (a session refusal that
  * waiting may clear, of which its starter is told, or a stop in between) has
@@ -169,10 +200,28 @@ export async function startTaskProposal(
   deps: {
     store: Pick<
       TaskProposalStore,
-      "startable" | "startAtomic" | "expireOnPress" | "recordSession" | "reopen"
+      | "startable"
+      | "startAtomic"
+      | "notePress"
+      | "expireOnPress"
+      | "recordSession"
+      | "reopen"
+      | "claimStartPost"
+      | "recordStartPost"
+      | "withdrawForTarget"
     >;
+    /**
+     * A look-around proposal's target read again now, against its state when
+     * proposed.
+     */
+    lookAroundTarget(
+      proposal: StartableTaskProposal,
+    ): Promise<LookAroundTargetVerdict>;
     links: Pick<SessionLinkStore, "find">;
-    threads: Pick<ThreadSessionRouter, "reserveLink" | "open">;
+    threads: Pick<
+      ThreadSessionRouter,
+      "reserveLink" | "open" | "append" | "topicOf"
+    >;
     tasks: Pick<ConversationTaskStore, "dropUnopenedLink">;
     authorization: Pick<AuthorizationPolicy, "authorize">;
     repositoriesOf: AgentRepositoriesOf;
@@ -187,6 +236,15 @@ export async function startTaskProposal(
     ): Promise<ProposalPresserJudgment>;
     /** A line to the presser alone. */
     tellPresser(press: TaskProposalPress, notice: SlackNotice): Promise<void>;
+    /**
+     * Werft's post at the top of the proposal's channel that a look-around
+     * proposal's task works under, started from a card in its run's list:
+     * its ts, or null when Slack did not take it.
+     */
+    putUpStartPost(
+      press: TaskProposalPress,
+      proposal: StartableTaskProposal,
+    ): Promise<string | null>;
     /**
      * The presser's own reply at `ts` in the proposal's thread, read from
      * Slack as it is now; null when it cannot be (deleted, no access).
@@ -235,6 +293,16 @@ export async function startTaskProposal(
     return not("unavailable", "other_thread");
   }
 
+  const { lookAround } = proposal;
+  if (lookAround !== null) await deps.store.notePress(key);
+  // What pressing again would not change: a look-around card's presser is
+  // told what it is.
+  const heldBack = async (line: SlackNotice, reason: string) => {
+    if (lookAround === null) return not("unavailable", reason);
+    await deps.tellPresser(press, line);
+    return not("refused", reason);
+  };
+
   const place = await deps.placeOf(proposal);
   const handling =
     place === null
@@ -245,6 +313,15 @@ export async function startTaskProposal(
           engaged: true,
           input: "start_button",
           ...place,
+          // A person's press on the shadow day calls the agent themselves, as
+          // with the switch `on`; a reply the agent overheard does not. A
+          // look-around run put its card up whatever the switch: a person
+          // turned the routine on, and starts it here.
+          rollout:
+            lookAround !== null ||
+            (place.shadowListening && words === undefined)
+              ? "on"
+              : place.rollout,
         });
   if (handling?.kind === "table" && handling.handling === "expire_start") {
     if (await deps.store.expireOnPress(key)) {
@@ -258,7 +335,7 @@ export async function startTaskProposal(
     );
   }
   if (handling?.kind !== "table" || handling.handling !== "start_task") {
-    return not("unavailable", handling?.kind ?? "no_place");
+    return heldBack(unheardLine(place), handling?.kind ?? "no_place");
   }
 
   const judged = await deps.judgePresser(press, proposal);
@@ -302,7 +379,10 @@ export async function startTaskProposal(
     proposal.sourcesOverflow ||
     (proposal.sources != null && !isStoredSourceSet(proposal.sources))
   ) {
-    return not("unavailable", "not_startable");
+    return heldBack(
+      { message: releaseId === null ? "agentInactive" : "channelUnbound" },
+      "not_startable",
+    );
   }
   // Its starter's press after a reply started it: the reply read again.
   let carried = words;
@@ -329,12 +409,41 @@ export async function startTaskProposal(
         dropped_places: count,
       }),
   );
-  const surfaceRef = `${thread.channelId}:${thread.threadTs}`;
+  // A card in a look-around run's list: its task works under a post of its
+  // own, not in the list's thread, which holds every card of the run.
+  const listed = lookAround !== null && thread.threadTs !== lookAround.cardTs;
+  // Withdrawn for its target already: its card still has the button.
+  if (lookAround !== null && lookAround.withdrawnReason !== null) {
+    const { withdrawnReason } = lookAround;
+    return heldBack(TARGET_LINES[withdrawnReason], withdrawnReason);
+  }
+  // Its issue or pull request read again: one gone, or closed since it was
+  // proposed, is withdrawn; one that cannot be read now stays open.
+  if (lookAround !== null && proposal.state === "open") {
+    if (lookAround.pastExpiry) return not("expired", "expired");
+    const verdict = await deps.lookAroundTarget(proposal);
+    if (verdict.kind === "unknown") {
+      await deps.tellPresser(press, { message: "proposalTargetUnread" });
+      return not("refused", "target_unread");
+    }
+    // One no longer open is not withdrawn: the start below says how it stands.
+    if (
+      verdict.kind === "withdraw" &&
+      (await deps.store.withdrawForTarget({ ...key, reason: verdict.reason }))
+    ) {
+      return heldBack(TARGET_LINES[verdict.reason], verdict.reason);
+    }
+  }
   if (proposal.state !== "started") {
     // Another message opened the thread's work since it was proposed.
-    const held = await deps.links.find(thread.installationId, surfaceRef);
+    const held = listed
+      ? null
+      : await deps.links.find(
+          thread.installationId,
+          `${thread.channelId}:${thread.threadTs}`,
+        );
     if (held !== null && held.openedByTs !== proposal.sourceTs) {
-      return not("unavailable", "thread_taken");
+      return heldBack({ message: "taskFailed" }, "thread_taken");
     }
     const started = await deps.store.startAtomic({
       ...key,
@@ -346,18 +455,6 @@ export async function startTaskProposal(
     }
   }
 
-  const link: SessionLinkRecord = await deps.threads.reserveLink({
-    workspaceId: proposal.workspaceId,
-    installationId: thread.installationId,
-    surfaceBindingId: bindingId,
-    surfaceRef,
-    channelId: thread.channelId,
-    threadId: thread.threadTs,
-    openedByTs: proposal.sourceTs,
-    agentId: proposal.agentId,
-    releaseId,
-    createdBy: starter,
-  });
   const failed = async (line: SlackNotice | null, why: string) => {
     if (line !== null) await deps.tellPresser(press, line);
     deps.logger.info("Task proposal started; its task did not open", {
@@ -366,6 +463,42 @@ export async function startTaskProposal(
     });
     return "started" as const;
   };
+  // Where its task works: the proposal's thread, opened by its message; a
+  // listed card's own post, the one kept however often its starter presses.
+  let workTs = thread.threadTs;
+  let openerTs = proposal.sourceTs;
+  if (listed && lookAround !== null) {
+    let kept = lookAround.startPostTs;
+    if (kept === null) {
+      // Its starter's other press is putting the post up, and goes on to open
+      // the task there.
+      if (!(await deps.store.claimStartPost({ ...key, starter }))) {
+        return not("already_started", "start_post_claimed");
+      }
+      const posted = await deps.putUpStartPost(press, proposal);
+      kept = await deps.store.recordStartPost({ ...key, starter, ts: posted });
+      if (posted === null) {
+        return failed({ message: "proposalStartUnfinished" }, "no_start_post");
+      }
+      // Put back to open in between: its post is left for nothing.
+      if (kept === null) return not("unavailable", "not_started");
+    }
+    workTs = kept;
+    openerTs = kept;
+  }
+  const surfaceRef = `${thread.channelId}:${workTs}`;
+  const link: SessionLinkRecord = await deps.threads.reserveLink({
+    workspaceId: proposal.workspaceId,
+    installationId: thread.installationId,
+    surfaceBindingId: bindingId,
+    surfaceRef,
+    channelId: thread.channelId,
+    threadId: workTs,
+    openedByTs: openerTs,
+    agentId: proposal.agentId,
+    releaseId,
+    createdBy: starter,
+  });
   // Waiting will not clear it: the proposal is open again, and the audit log
   // says why.
   const reopened = async (line: SlackNotice | null, why: string) => {
@@ -388,21 +521,54 @@ export async function startTaskProposal(
     });
     return moved ? ("refused" as const) : ("started" as const);
   };
-  if (link.openedByTs !== proposal.sourceTs) {
+  if (link.openedByTs !== openerTs) {
     return reopened({ message: "taskFailed" }, "thread_taken");
   }
   let sessionId =
     link.sessionId === null ? null : parseSessionId(link.sessionId);
+  const caller = callerOf(
+    judged.subject,
+    {
+      workspaceId: proposal.workspaceId,
+      requesterUserId: starter,
+      thread: { installationId: thread.installationId },
+    },
+    requestId,
+  );
+  const source = {
+    team_id: thread.teamId,
+    channel_id: thread.channelId,
+    ts: openerTs,
+    thread_ts: workTs === openerTs ? null : workTs,
+    permalink: null,
+  };
+  // The thread's session is another task of the same post's: this one goes
+  // into it as a message, keyed by its proposal so a press again adds it once.
+  if (sessionId !== null && proposal.siblingSessionId === sessionId) {
+    try {
+      await deps.threads.append(caller, sessionId, {
+        idempotencyKey: `proposal_start:${proposal.proposalId}`,
+        body: {
+          message: `${message}\n\nDone when: ${proposal.draft.doneWhen}`,
+          mode: "enqueue",
+        },
+        // No topic: the post is already the first task's input, and one
+        // message is taken by one turn.
+        origin: messageOrigin(source, { sources }),
+      });
+    } catch (error) {
+      if (!(error instanceof SessionServiceError)) throw error;
+      return failed(
+        {
+          message: RETRYABLE_SESSION_CODES.has(error.code)
+            ? "proposalStartUnfinished"
+            : "taskFailed",
+        },
+        error.code,
+      );
+    }
+  }
   if (sessionId === null) {
-    const caller = callerOf(
-      judged.subject,
-      {
-        workspaceId: proposal.workspaceId,
-        requesterUserId: starter,
-        thread: { installationId: thread.installationId },
-      },
-      requestId,
-    );
     const opening: ThreadOpening = {
       message,
       ...(proposal.draft.repository === null
@@ -416,20 +582,26 @@ export async function startTaskProposal(
           }),
       shareScope: proposal.shareScope ?? undefined,
       parent: { conversationId: proposal.conversationId },
-      origin: messageOrigin(
-        {
-          team_id: thread.teamId,
-          channel_id: thread.channelId,
-          ts: proposal.sourceTs,
-          thread_ts:
-            thread.threadTs === proposal.sourceTs ? null : thread.threadTs,
-          permalink: null,
+      origin: messageOrigin(source, {
+        topic: {
+          // A look-around proposal comes from no topic: its card's thread
+          // is its task's, and the task's request is taken there.
+          topicId:
+            proposal.topicId ??
+            (await deps.threads.topicOf(
+              {
+                dm: false,
+                personUserId: null,
+                channelId: thread.channelId,
+              },
+              thread.teamId,
+              workTs,
+              proposal,
+            )),
+          engagement: "proactive",
         },
-        {
-          topic: { topicId: proposal.topicId, engagement: "proactive" },
-          sources,
-        },
-      ),
+        sources,
+      }),
       task: taskTerms(message, proposal.draft),
     };
     let opened: Awaited<ReturnType<typeof openThreadTask>>;
@@ -472,7 +644,11 @@ export async function startTaskProposal(
   // [Start] for its starter's next press. A post left as it was is answered
   // `already_started` on its next press all the same.
   await deps.messages
-    .closeStarted({ turnId: proposal.turnId, agentId: proposal.agentId })
+    .closeStarted({
+      proposalId: proposal.proposalId,
+      turnId: proposal.turnId,
+      agentId: proposal.agentId,
+    })
     .catch((error: unknown) => {
       deps.logger.warn("Started task proposal's post not closed", {
         ...ids,

@@ -14,7 +14,7 @@ import {
 } from "@werft-ai/ui";
 import { LoadFailure } from "../components/load-failure.tsx";
 import { useI18n } from "../i18n/i18n.tsx";
-import { usageSummaryQuery } from "./usage.tsx";
+import { type UsageNarrow, usageSummaryQuery } from "./usage.tsx";
 
 /**
  * The period's session calls on models an admin set to cost nothing, by the
@@ -26,16 +26,22 @@ export function UsageAdminZeroed({
   scope,
   since,
   until,
+  narrow,
 }: {
   readonly scope: UsageSummaryScope;
   readonly since: string;
   readonly until: string;
+  readonly narrow: UsageNarrow;
 }) {
   const { t, locale } = useI18n();
   const { client } = useWerft();
   // The previous period's figures stay until the new one's answer.
   const summary = useQuery({
-    ...usageSummaryQuery(client, scope, since, { until }),
+    ...usageSummaryQuery(client, scope, since, {
+      until,
+      ...(narrow.agent_id === undefined ? {} : { agentId: narrow.agent_id }),
+      ...(narrow.team_id === undefined ? {} : { teamId: narrow.team_id }),
+    }),
     placeholderData: keepPreviousData,
   });
   const { format } = OPERATIONS_MESSAGES[locale];

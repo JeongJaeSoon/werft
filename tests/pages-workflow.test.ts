@@ -117,8 +117,8 @@ describe("pages.yml", () => {
     expect(runs(pages.jobs, "deploy")).toContain(
       "scripts/pages-site.sh docs-out _site",
     );
-    expect(runs(ci.jobs, "pages")).toContain(
-      "scripts/pages-site.sh docs-out _site",
+    expect(runs(ci.jobs, "docs")).toContain(
+      "scripts/pages-site.sh apps/docs/out _site",
     );
     expect(existsSync(join(root, "scripts/pages-site.sh"))).toBe(true);
   });
@@ -156,17 +156,15 @@ describe("ci.yml and the Pages deploy", () => {
 
   test("a main push builds no site job; a pull request still does", () => {
     expect(ci.jobs.docs?.if).toContain("github.event_name != 'push'");
-    // `pages` needs it, so it is skipped with it.
-    expect(ci.jobs.pages?.needs).toEqual(["docs"]);
+    // The Pages layout and size checks are steps of `docs`, skipped with it.
+    expect(ci.jobs.pages).toBeUndefined();
   });
 
   test("the check verdict consumes planned PR site proofs; main builds stay delegated", () => {
-    expect(ci.jobs.check?.needs).toEqual(
-      expect.arrayContaining(["docs", "pages"]),
-    );
+    expect(ci.jobs.check?.needs).toEqual(expect.arrayContaining(["docs"]));
     for (const name of ["integration", "e2e", "quickstart"]) {
       const needs = [ci.jobs[name]?.needs ?? []].flat();
-      for (const site of ["docs", "pages"]) expect(needs).not.toContain(site);
+      expect(needs).not.toContain("docs");
     }
   });
 });

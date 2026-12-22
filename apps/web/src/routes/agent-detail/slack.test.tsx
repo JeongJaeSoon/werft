@@ -102,6 +102,13 @@ const BINDING: components["schemas"]["ListSlackBindingsResponse"]["items"][numbe
     created_at: AT,
     revoked_at: null,
   };
+const PROACTIVE: components["schemas"]["AgentProactive"] = {
+  state: "on",
+  listening_until: null,
+  can_manage: true,
+  switches_mention_path: false,
+  unavailable: null,
+};
 // The agent with its one-to-one conversations turned off.
 function dmOff() {
   const server = agentServer();
@@ -131,7 +138,7 @@ function routes(app: typeof APP | null = null, installed = false) {
     // An installed agent already has its home unless a test says otherwise.
     [`GET ${PATH}/slack-bindings`]: () =>
       json(200, { items: installed ? [BINDING] : [] }),
-    [`GET ${PATH}/slack/app/settings`]: () => json(200, { mention_only: true }),
+    [`GET ${PATH}/slack/proactive`]: () => json(200, PROACTIVE),
     [`GET ${PATH}/slack/notice`]: () =>
       json(200, {
         rollout: "off",
@@ -167,6 +174,7 @@ async function refreshSlack(user: Awaited<ReturnType<typeof setupUser>>) {
 describe("Slack management", () => {
   test("a failed read asks again for that query only and saves nothing", async () => {
     let down = true;
+    const user = await setupUser();
     const { api } = renderAt(DETAIL, {
       ...routes(APP, true),
       [`GET ${PATH}/slack-bindings`]: () =>
@@ -174,7 +182,6 @@ describe("Slack management", () => {
           ? apiError(500, "INTERNAL_ERROR", "down")
           : json(200, { items: [BINDING] }),
     });
-    const user = await setupUser();
     const state = await screen.findByRole("region", { name: "Slack" });
     const alert = await within(state).findByRole("alert");
     expect(alert.textContent).toContain("불러오지 못했습니다");
@@ -191,40 +198,38 @@ describe("Slack management", () => {
     await waitFor(() =>
       expect(within(state).queryByRole("alert") === null).toBe(true),
     );
-    await screen.findByRole("switch", { name: "멘션했을 때만 반응" });
+    await screen.findByRole("switch", { name: "먼저 제안하기" });
     expect(reads(`${PATH}/slack-bindings`)).toBeGreaterThan(before.bindings);
     expect(reads(`${PATH}/slack/app`)).toBe(before.app);
     expect(reads(`${PATH}/identities`)).toBe(before.identities);
     expect(api.calls.filter((c) => c.method !== "GET")).toEqual([]);
   });
 
-  test("a setting row whose read failed offers to read it again, apart from save errors", async () => {
+  test("the first-suggestion line whose read failed offers to read it again, apart from save errors", async () => {
     let down = true;
     const { api } = renderAt(DETAIL, {
       ...routes(APP, true),
-      [`GET ${PATH}/slack/app/settings`]: () =>
-        down
-          ? apiError(500, "INTERNAL_ERROR", "down")
-          : json(200, { mention_only: true }),
+      [`GET ${PATH}/slack/proactive`]: () =>
+        down ? apiError(500, "INTERNAL_ERROR", "down") : json(200, PROACTIVE),
     });
     const user = await setupUser();
-    const basic = await screen.findByRole("region", { name: "기본" });
-    const again = await within(basic).findByRole("button", {
+    const line = await screen.findByRole("region", { name: "먼저 제안하기" });
+    const again = await within(line).findByRole("button", {
       name: "다시 시도",
     });
-    const [alert] = within(basic).getAllByRole("alert");
-    expect(within(basic).getAllByRole("alert")).toHaveLength(1);
+    const [alert] = within(line).getAllByRole("alert");
+    expect(within(line).getAllByRole("alert")).toHaveLength(1);
     // Nothing was read yet, so the full failure state, not the kept alert.
     expect(alert?.getAttribute("data-variant") === "red").toBe(false);
-    expect(basic.querySelector(".werft-state__code")?.textContent).toBe(
+    expect(line.querySelector(".werft-state__code")?.textContent).toBe(
       "INTERNAL_ERROR",
     );
     down = false;
     await user.click(again);
     expect(
-      await within(basic).findByRole("switch", { name: "멘션했을 때만 반응" }),
+      await within(line).findByRole("switch", { name: "먼저 제안하기" }),
     ).toBeTruthy();
-    expect(within(basic).queryByRole("alert") === null).toBe(true);
+    expect(within(line).queryByRole("alert") === null).toBe(true);
     expect(api.calls.filter((c) => c.method !== "GET")).toEqual([]);
   });
 
@@ -488,7 +493,7 @@ describe("Slack management", () => {
         .map((link) => link.textContent),
     ).toEqual([
       "Slack",
-      "대화 스위치",
+      "먼저 제안하기",
       "채널",
       "판단 기록",
       "기본",
@@ -548,8 +553,10 @@ describe("Slack management", () => {
       const hidden = () =>
         [...nav.classList].filter((name) => name.endsWith("hidden"));
       expect(hidden()).toEqual([]);
-      window.dispatchEvent(new Event("resize"));
-      await new Promise((done) => setTimeout(done, 50));
+      await act(async () => {
+        window.dispatchEvent(new Event("resize"));
+        await new Promise((done) => requestAnimationFrame(done));
+      });
       expect(hidden()).toEqual([]);
       // The list holds its links even while the narrow fold is closed: only
       // widths below md hide it.
@@ -586,7 +593,7 @@ describe("Slack management", () => {
     ).toBe(true);
   });
 
-  test("gives a channel one switch, its use, and no mention choice of its own", async () => {
+  test("gives a channel one switch, its use, and no listening choice of its own", async () => {
     let row: typeof BINDING = { ...BINDING };
     const { api } = renderAt(DETAIL, {
       ...routes(APP, true),
@@ -602,8 +609,9 @@ describe("Slack management", () => {
       name: "채널 ID: C123에서 사용",
     });
     expect(within(list).getAllByRole("switch")).toEqual([use]);
-    // The agent's mention-only setting is not a channel's.
-    expect(list.textContent).not.toContain("멘션했을 때만");
+    // The agent's speaking first is not a channel's.
+    expect(list.textContent).not.toContain("듣기");
+    expect(within(list).queryAllByRole("combobox")).toHaveLength(1);
     expect(list.textContent).not.toContain("꺼짐");
     expect(use.getAttribute("aria-checked")).toBe("true");
     const puts = () =>
@@ -617,109 +625,62 @@ describe("Slack management", () => {
     expect(puts()).toEqual(["off", "on"]);
   });
 
-  test("shows each channel's listening and sends listen only when it is changed", async () => {
-    // As the server leaves a channel shared with another organization.
-    let row: typeof BINDING = { ...BINDING, listen: "mention" };
-    let dropped = 0;
+  test("a channel that hears nothing reads as not in use, and using it saves mode on with listen free", async () => {
+    let row: typeof BINDING = { ...BINDING, listen: "off" };
     const { api } = renderAt(DETAIL, {
       ...routes(APP, true),
       [`GET ${PATH}/slack-bindings`]: () => json(200, { items: [row] }),
       [`PUT ${PATH}/slack-bindings`]: async (request: Request) => {
         const body = await request.json();
         row = { ...row, mode: body.mode, listen: body.listen ?? row.listen };
-        return json(200, {
-          slack_binding: row,
-          receipt_id: ID,
-          dropped_buffered: dropped,
-        });
+        return json(200, { slack_binding: row, receipt_id: ID });
       },
     });
     const user = await setupUser();
     const list = await screen.findByRole("table", { name: "연결된 채널" });
-    const listen = (await within(list).findByRole("combobox", {
-      name: "채널 ID: C123 듣기",
-    })) as HTMLSelectElement;
-    expect(listen.value).toBe("mention");
+    const use = await within(list).findByRole("switch");
+    // Its mode says on, but a channel that hears nothing is not in use.
+    expect(use.getAttribute("aria-checked")).toBe("false");
+    await user.click(use);
+    await waitFor(() => expect(use.getAttribute("aria-checked")).toBe("true"));
     expect(
-      [...listen.options].map((option) => [option.value, option.textContent]),
-    ).toEqual([
-      ["free", "모든 글"],
-      ["mention", "멘션에만"],
-      ["off", "듣지 않음"],
-    ]);
-    const bodies = () =>
       api.calls
         .filter((call) => call.method === "PUT")
-        .map((call) => call.body as Record<string, unknown>);
-
-    const use = within(list).getByRole("switch");
-    await user.click(use);
-    await waitFor(() => expect(use.getAttribute("aria-checked")).toBe("false"));
-    // A0's regression: a save that does not touch listening sends none.
-    expect(bodies()).toHaveLength(1);
-    expect("listen" in (bodies()[0] ?? {})).toBe(false);
-    expect(listen.value).toBe("mention");
-
-    await user.selectOptions(listen, "free");
-    await waitFor(() => expect(listen.value).toBe("free"));
-    expect(bodies()[1]).toMatchObject({
-      channel_id: "C123",
-      mode: "off",
-      listen: "free",
-      home: true,
-    });
-    await waitFor(() =>
-      expect(screen.getByText("듣기 설정을 저장했습니다.")).toBeDefined(),
-    );
-
-    dropped = 2;
-    await user.selectOptions(listen, "off");
-    await waitFor(() =>
-      expect(
-        screen.getByText(
-          "듣기 설정을 저장했습니다. 이 채널에 쌓인 판단 대기 글은 지웠습니다.",
-        ),
-      ).toBeDefined(),
-    );
-    expect(bodies()[2]).toMatchObject({ listen: "off" });
-    expect(bodies()).toHaveLength(3);
+        .map((call) => call.body),
+    ).toEqual([
+      {
+        channel_id: "C123",
+        mode: "on",
+        listen: "free",
+        home: true,
+        ceiling: BINDING.ceiling,
+      },
+    ]);
   });
 
-  test("names the channel whose listening was refused, beside its select too, and keeps its value", async () => {
-    const other: typeof BINDING = {
-      ...BINDING,
-      id: "00000000-0000-4000-8000-0000000000bb",
-      external_surface_id: "C0OTHER",
-      home: false,
-    };
-    const row: typeof BINDING = { ...BINDING, listen: "mention" };
-    renderAt(DETAIL, {
+  test("switching a channel off or on again sends no listen unless it hears nothing", async () => {
+    let row: typeof BINDING = { ...BINDING, listen: "mention" };
+    const { api } = renderAt(DETAIL, {
       ...routes(APP, true),
-      [`GET ${PATH}/slack-bindings`]: () => json(200, { items: [row, other] }),
-      [`PUT ${PATH}/slack-bindings`]: () =>
-        apiError(400, "BAD_REQUEST", "internal message", false, {
-          reason_code: "external_shared_channel",
-        }),
+      [`GET ${PATH}/slack-bindings`]: () => json(200, { items: [row] }),
+      [`PUT ${PATH}/slack-bindings`]: async (request: Request) => {
+        row = { ...row, mode: (await request.json()).mode };
+        return json(200, { slack_binding: row, receipt_id: ID });
+      },
     });
     const user = await setupUser();
     const list = await screen.findByRole("table", { name: "연결된 채널" });
-    const listen = (await within(list).findByRole("combobox", {
-      name: "채널 ID: C123 듣기",
-    })) as HTMLSelectElement;
-    await user.selectOptions(listen, "free");
-    const alert = await screen.findByRole("alert");
-    expect(alert.textContent).toBe(
-      "채널 ID: C123: 외부 조직과 공유한 채널은 멘션으로만 들을 수 있습니다. 멘션에만이나 듣지 않음으로 정하세요.",
-    );
-    expect(listen.value).toBe("mention");
-    expect(listen.getAttribute("aria-invalid")).toBe("true");
-    expect(listen.getAttribute("aria-describedby")).toBe(alert.id);
-    const untouched = within(list).getByRole("combobox", {
-      name: "채널 ID: C0OTHER 듣기",
-    });
-    expect(untouched.getAttribute("aria-invalid")).toBe("false");
-    expect(within(list).getAllByText("저장 안 됨")).toHaveLength(1);
-    expect(document.body.textContent).not.toContain("internal message");
+    const use = await within(list).findByRole("switch");
+    await user.click(use);
+    await waitFor(() => expect(use.getAttribute("aria-checked")).toBe("false"));
+    await user.click(use);
+    await waitFor(() => expect(use.getAttribute("aria-checked")).toBe("true"));
+    const bodies = api.calls
+      .filter((call) => call.method === "PUT")
+      .map((call) => call.body as Record<string, unknown>);
+    expect(bodies.map((body) => body.mode)).toEqual(["off", "on"]);
+    // The channel the server moved to mention is never put back to free.
+    expect(bodies.some((body) => "listen" in body)).toBe(false);
   });
 
   test("shows each channel's report mode, its default by what applies now, and sends report_mode only when it is changed", async () => {
@@ -736,7 +697,6 @@ describe("Slack management", () => {
         const body = await request.json();
         row = {
           ...row,
-          listen: body.listen ?? row.listen,
           report_mode:
             body.report_mode === undefined ? row.report_mode : body.report_mode,
         };
@@ -764,10 +724,7 @@ describe("Slack management", () => {
         .filter((call) => call.method === "PUT")
         .map((call) => call.body as Record<string, unknown>);
 
-    await user.selectOptions(
-      within(list).getByRole("combobox", { name: "채널 ID: C123 듣기" }),
-      "mention",
-    );
+    await user.click(within(list).getByRole("switch"));
     await waitFor(() => expect(bodies()).toHaveLength(1));
     expect("report_mode" in (bodies()[0] ?? {})).toBe(false);
 
@@ -816,19 +773,19 @@ describe("Slack management", () => {
 
   // happy-dom computes no layout, so this pins the classes that let a long
   // option label shrink inside its cell instead of widening the page.
-  test("lets the listen and report selects shrink inside their cells", async () => {
+  test("lets the report select shrink inside its cell", async () => {
     renderAt(DETAIL, routes(APP, true));
     const list = await screen.findByRole("table", { name: "연결된 채널" });
-    for (const name of ["채널 ID: C123 듣기", "채널 ID: C123 보고 방식"]) {
-      const select = await within(list).findByRole("combobox", { name });
-      expect(select.classList.contains("max-w-full")).toBe(true);
-      const cell = select.parentElement?.parentElement;
-      expect(cell?.classList.contains("min-w-0")).toBe(true);
-      expect(cell?.classList.contains("max-w-full")).toBe(true);
-      expect(cell?.className).toContain(
-        "[&>[data-slot=native-select-wrapper]]:min-w-0",
-      );
-    }
+    const select = await within(list).findByRole("combobox", {
+      name: "채널 ID: C123 보고 방식",
+    });
+    expect(select.classList.contains("max-w-full")).toBe(true);
+    const cell = select.parentElement?.parentElement;
+    expect(cell?.classList.contains("min-w-0")).toBe(true);
+    expect(cell?.classList.contains("max-w-full")).toBe(true);
+    expect(cell?.className).toContain(
+      "[&>[data-slot=native-select-wrapper]]:min-w-0",
+    );
   });
 
   test("names the channel whose report mode was refused and keeps its value", async () => {
@@ -852,84 +809,10 @@ describe("Slack management", () => {
     expect(report.value).toBe("notify_only");
     expect(report.getAttribute("aria-invalid")).toBe("true");
     expect(report.getAttribute("aria-describedby")).toBe(alert.id);
-    // The refusal is the report select's alone.
-    const listen = within(list).getByRole("combobox", {
-      name: "채널 ID: C123 듣기",
-    });
-    expect(listen.getAttribute("aria-invalid")).toBe("false");
-    expect(listen.hasAttribute("aria-describedby")).toBe(false);
     expect(document.body.textContent).not.toContain("internal message");
   });
 
-  test("says listening applies after the conversation switch only while the switch is off", async () => {
-    const hint = "듣기 설정은 에이전트의 대화 스위치를 켠 뒤부터 적용됩니다.";
-    renderAt(DETAIL, {
-      ...routes(APP, true),
-      [`GET ${PATH}/slack/notice`]: () =>
-        json(200, {
-          rollout: "off",
-          can_approve: true,
-        }),
-    });
-    await screen.findByRole("table", { name: "연결된 채널" });
-    await waitFor(() => expect(document.body.textContent).toContain(hint));
-  });
-
-  test("hides the listening hint once the conversation switch is raised", async () => {
-    renderAt(DETAIL, {
-      ...routes(APP, true),
-      [`GET ${PATH}/slack/notice`]: () =>
-        json(200, {
-          rollout: "shadow",
-          can_approve: true,
-        }),
-    });
-    await screen.findByRole("table", { name: "연결된 채널" });
-    await screen.findByRole("button", { name: "조용히 듣기", pressed: true });
-    expect(document.body.textContent).not.toContain(
-      "듣기 설정은 에이전트의 대화 스위치를 켠 뒤부터 적용됩니다.",
-    );
-  });
-
-  test("shows no listening hint when the switch cannot be read", async () => {
-    const { api } = renderAt(DETAIL, {
-      ...routes(APP, true),
-      [`GET ${PATH}/slack/notice`]: () => json(503, { code: "UNAVAILABLE" }),
-    });
-    await screen.findByRole("table", { name: "연결된 채널" });
-    await waitFor(() =>
-      expect(
-        api.calls.some((call) => call.path.endsWith("/slack/notice")),
-      ).toBe(true),
-    );
-    expect(document.body.textContent).not.toContain(
-      "듣기 설정은 에이전트의 대화 스위치를 켠 뒤부터 적용됩니다.",
-    );
-  });
-
-  test("drops the listening hint when the owner raises the switch", async () => {
-    let current = {
-      rollout: "off",
-      can_approve: true,
-    };
-    renderAt(DETAIL, {
-      ...routes(APP, true),
-      [`GET ${PATH}/slack/notice`]: () => json(200, current),
-      [`POST ${PATH}/slack/notice/rollout`]: async (request: Request) => {
-        current = { ...current, ...(await request.json()) };
-        return json(200, current);
-      },
-    });
-    const user = await setupUser();
-    const hint = "듣기 설정은 에이전트의 대화 스위치를 켠 뒤부터 적용됩니다.";
-    await waitFor(() => expect(document.body.textContent).toContain(hint));
-    await user.click(
-      await screen.findByRole("button", { name: "조용히 듣기" }),
-    );
-    await waitFor(() => expect(document.body.textContent).not.toContain(hint));
-  });
-
-  test("a member reads each channel's listening without a way to change it", async () => {
+  test("a member reads a channel that hears nothing as off, without a way to change it", async () => {
     renderAt(DETAIL, {
       ...routes(APP, true),
       "GET /v1/auth/me": () => json(200, memberMe()),
@@ -939,7 +822,7 @@ describe("Slack management", () => {
         json(200, { items: [{ ...BINDING, listen: "off" }] }),
     });
     const list = await screen.findByRole("table", { name: "연결된 채널" });
-    await waitFor(() => expect(list.textContent).toContain("듣지 않음"));
+    await waitFor(() => expect(list.textContent).toContain("꺼짐"));
     // Its report mode too: none picked, so the default.
     expect(list.textContent).toContain("기본");
     expect(within(list).queryAllByRole("combobox")).toHaveLength(0);
@@ -1069,18 +952,11 @@ describe("Slack management", () => {
     });
   });
 
-  test("saves mention-only for the whole agent with a toast, and connects a new channel in use", async () => {
+  test("connects a new channel in use", async () => {
     let items: (typeof BINDING)[] = [HOME_ROW];
-    let mentionOnly = false;
     const { api } = renderAt(DETAIL, {
       ...routes(APP, true),
       [`GET ${PATH}/slack-bindings`]: () => json(200, { items }),
-      [`GET ${PATH}/slack/app/settings`]: () =>
-        json(200, { mention_only: mentionOnly }),
-      [`PUT ${PATH}/slack/app/settings`]: async (request: Request) => {
-        mentionOnly = (await request.json()).mention_only;
-        return json(200, { mention_only: mentionOnly });
-      },
       [`GET ${PATH}/slack/channels`]: () =>
         json(200, {
           items: [
@@ -1104,33 +980,6 @@ describe("Slack management", () => {
     });
     const user = await setupUser();
     await screen.findByRole("navigation", { name: "Slack 구역" });
-    const basic = screen.getByRole("region", { name: "기본" });
-    const toggle = await within(basic).findByRole("switch", {
-      name: "멘션했을 때만 반응",
-    });
-    await waitFor(() =>
-      expect(toggle.getAttribute("aria-disabled")).toBe("false"),
-    );
-    expect(toggle.getAttribute("aria-checked")).toBe("false");
-    expect(
-      within(basic).getByText(
-        "켜면 @멘션했을 때만, 끄면 멘션 없이 채널에 쓴 글에도 반응합니다. 어느 쪽이든 이미 대화 중인 스레드의 답글에는 멘션 없이도 답합니다.",
-      ),
-    ).toBeDefined();
-    await user.click(toggle);
-    const toast = await screen.findByText("@멘션했을 때만 반응합니다.");
-    expect(toast.closest("[data-slot=toast]")).not.toBeNull();
-    expect(toggle.getAttribute("aria-checked")).toBe("true");
-    // The row keeps no saved sentence of its own; the status reads on/off.
-    expect(basic.textContent).not.toContain("@멘션했을 때만 반응합니다.");
-    const saved = api.calls.find(
-      (call) =>
-        call.method === "PUT" && call.path === `${PATH}/slack/app/settings`,
-    );
-    expect(saved?.body).toEqual({ mention_only: true });
-    expect(
-      (saved?.headers.get("Idempotency-Key") ?? "").length,
-    ).toBeGreaterThan(0);
     await user.click(await screen.findByRole("button", { name: "채널 추가" }));
     await user.click(
       await screen.findByRole("button", { name: "#general 연결" }),
@@ -1387,10 +1236,10 @@ describe("Slack management", () => {
   });
 
   for (const refused of [false, true]) {
-    test(`connects a new channel in use while mention-only is ${refused ? "unreadable" : "loading"}`, async () => {
+    test(`connects a new channel in use while the first-suggestion line is ${refused ? "unreadable" : "loading"}`, async () => {
       const { api } = renderAt(DETAIL, {
         ...routes(APP, true),
-        [`GET ${PATH}/slack/app/settings`]: () =>
+        [`GET ${PATH}/slack/proactive`]: () =>
           refused
             ? apiError(403, "FORBIDDEN", "internal message")
             : new Promise<Response>(() => {}),
@@ -1432,106 +1281,6 @@ describe("Slack management", () => {
       ).toMatchObject({ channel_id: "C123", mode: "on" });
     });
   }
-
-  test("keeps a saved mention-only setting when an older read lands after the save", async () => {
-    let mentionOnly = false;
-    let reads = 0;
-    let release = () => {};
-    const gate = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-    renderAt(DETAIL, {
-      ...routes(APP, true),
-      [`GET ${PATH}/slack/app/settings`]: async () => {
-        reads += 1;
-        const seen = mentionOnly;
-        if (reads === 2) await gate;
-        return json(200, { mention_only: seen });
-      },
-      [`PUT ${PATH}/slack/app/settings`]: async (request: Request) => {
-        mentionOnly = (await request.json()).mention_only;
-        return json(200, { mention_only: mentionOnly });
-      },
-    });
-    const user = await setupUser();
-    const toggle = await screen.findByRole("switch", {
-      name: "멘션했을 때만 반응",
-    });
-    await waitFor(() =>
-      expect(toggle.getAttribute("aria-disabled")).toBe("false"),
-    );
-    // Refresh refetches every Slack query, the setting included.
-    await refreshSlack(user);
-    await waitFor(() => expect(reads).toBe(2));
-    await user.click(toggle);
-    await screen.findByText("@멘션했을 때만 반응합니다.");
-    release();
-    await new Promise((resolve) => setTimeout(resolve, 50));
-    expect(toggle.getAttribute("aria-checked")).toBe("true");
-  });
-
-  test("keeps a saved mention-only setting when a read started during the save lands after it", async () => {
-    let mentionOnly = false;
-    let reads = 0;
-    let saved = () => {};
-    const saving = new Promise<void>((resolve) => {
-      saved = resolve;
-    });
-    let late = () => {};
-    const stale = new Promise<void>((resolve) => {
-      late = resolve;
-    });
-    renderAt(DETAIL, {
-      ...routes(APP, true),
-      [`GET ${PATH}/slack/app/settings`]: async () => {
-        reads += 1;
-        const seen = mentionOnly;
-        if (reads === 2) await stale;
-        return json(200, { mention_only: seen });
-      },
-      [`PUT ${PATH}/slack/app/settings`]: async (request: Request) => {
-        const next = (await request.json()).mention_only;
-        await saving;
-        mentionOnly = next;
-        return json(200, { mention_only: mentionOnly });
-      },
-    });
-    const user = await setupUser();
-    const toggle = await screen.findByRole("switch", {
-      name: "멘션했을 때만 반응",
-    });
-    await waitFor(() =>
-      expect(toggle.getAttribute("aria-disabled")).toBe("false"),
-    );
-    await user.click(toggle);
-    // The refresh reads the old value while the save is still open.
-    await refreshSlack(user);
-    await waitFor(() => expect(reads).toBe(2));
-    saved();
-    await screen.findByText("@멘션했을 때만 반응합니다.");
-    late();
-    await new Promise((resolve) => setTimeout(resolve, 50));
-    await waitFor(() =>
-      expect(toggle.getAttribute("aria-checked")).toBe("true"),
-    );
-  });
-
-  test("withholds the mention-only switch when its setting cannot be read", async () => {
-    renderAt(DETAIL, {
-      ...routes(APP, true),
-      [`GET ${PATH}/slack/app/settings`]: () =>
-        apiError(403, "FORBIDDEN", "internal message"),
-    });
-    const basic = await screen.findByRole("region", { name: "기본" });
-    await waitFor(() =>
-      expect(within(basic).queryByText("—") !== null).toBe(true),
-    );
-    expect(
-      within(basic).queryByRole("switch", { name: "멘션했을 때만 반응" }),
-    ).toBeNull();
-    expect(within(basic).getByRole("alert")).toBeDefined();
-    expect(document.body.textContent).not.toContain("internal message");
-  });
 
   test("picks the bots to answer from Slack's list, shows a gone one, and saves with a toast", async () => {
     type Bot =
@@ -2019,7 +1768,7 @@ describe("Slack management", () => {
       .getAllByRole("heading", { level: 3 })
       .map((heading) => heading.textContent);
     expect(headings).toEqual([
-      "대화 스위치",
+      "먼저 제안하기",
       "연결된 채널",
       "판단 기록",
       "기본",
@@ -3108,9 +2857,9 @@ describe("Slack management", () => {
     });
     const user = await setupUser();
     const basic = await screen.findByRole("region", { name: "기본" });
-    await within(basic).findByRole("switch", { name: "멘션했을 때만 반응" });
+    await within(basic).findByRole("button", { name: "변경" });
     expect(within(basic).queryByText("DM 받기") === null).toBe(true);
-    expect(within(basic).getAllByRole("switch")).toHaveLength(1);
+    expect(within(basic).queryAllByRole("switch")).toHaveLength(0);
     const status = screen.getByRole("region", { name: "Slack" });
     await user.click(
       within(status).getByRole("link", { name: "개인 대화 켜짐" }),
@@ -3284,7 +3033,7 @@ describe("Slack management", () => {
           .map((link) => link.textContent),
       ).toEqual([
         "Slack",
-        ...(installed ? ["대화 스위치", "채널", "판단 기록", "기본"] : []),
+        ...(installed ? ["먼저 제안하기", "채널", "판단 기록", "기본"] : []),
         "Slack 앱 생성",
         ...(app ? ["Slack 앱에 넣을 주소"] : []),
         "자동으로 만든 Slack 앱",
@@ -4319,7 +4068,7 @@ describe("M1 shadow records on the Slack tab (a1/S3)", () => {
     await screen.findByRole("table", { name: "채널별 판단" });
     const text = document.body.textContent ?? "";
     expect(text).toContain(
-      "판단이 너무 잦거나 드물면 채널의 듣기 설정, 저장소의 에이전트 지침(AGENTS.md)으로 맞춥니다. 판단 비용은 이 에이전트의 월 예산에서 나갑니다.",
+      "판단이 너무 잦거나 드물면 먼저 제안하기 설정, 저장소의 에이전트 지침(AGENTS.md)으로 맞춥니다. 판단 비용은 이 에이전트의 월 예산에서 나갑니다.",
     );
     expect(text).not.toContain("시간당 판단 상한");
   });

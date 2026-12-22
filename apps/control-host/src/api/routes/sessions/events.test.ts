@@ -58,7 +58,7 @@ const KEY = {
   id: "key-a",
   ownerId: OWNER,
   workspaceId: null,
-  kind: "operator" as const,
+  kind: "personal" as const,
   createdByUserId: null,
   creatorRole: null,
   scopes: ["sessions:read" as const],

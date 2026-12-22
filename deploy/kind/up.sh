@@ -53,8 +53,10 @@
 # turns no running Pod away.
 #
 # CHART_PACKAGE names a packaged chart (.github/scripts/chart-package.ts) to
-# install instead of the checkout's, with the images its values name: nothing
-# is built. KIND_MODEL stays none.
+# install instead of the checkout's, with the images its values name. With
+# KIND_MODEL none nothing is built; otherwise the checkout's images are still
+# built and pushed (fake-git runs the control host's, deploy/kind/upgrade.sh
+# upgrades to them), but the release runs the package's.
 #
 # CI pulls nothing from Docker Hub:
 #   KIND_NODE_IMAGE, REGISTRY_IMAGE  the node and registry images
@@ -136,10 +138,6 @@ fi
 # The api's and the scheduler's parser takes the same range.
 if [ -n "${KIND_SLOTS:-}" ] && ! [[ "$KIND_SLOTS" =~ ^(0|[1-9][0-9]{0,3}|10000)$ ]]; then
   echo "KIND_SLOTS must be a whole number from 0 to 10000, not '${KIND_SLOTS}'" >&2
-  exit 1
-fi
-if [ -n "${CHART_PACKAGE:-}" ] && [ "$KIND_MODEL" != none ]; then
-  echo "CHART_PACKAGE needs KIND_MODEL=none: a session needs the images this script builds" >&2
   exit 1
 fi
 # It goes into a sed replacement below.
@@ -233,7 +231,7 @@ publish() {
   docker inspect --format '{{index .RepoDigests 0}}' "$ref" | sed 's/.*@//'
 }
 image_values=()
-if [ -z "${CHART_PACKAGE:-}" ]; then
+if [ -z "${CHART_PACKAGE:-}" ] || [ "$KIND_MODEL" != none ]; then
   # The three builds share nothing but their base images, so they run side by
   # side: one after another they took ~130s of a CI k8s-smoke run, most of it
   # each image's own apt and download layers. Each writes its digest to a
@@ -264,6 +262,8 @@ if [ -z "${CHART_PACKAGE:-}" ]; then
       exit 1
     }
   done
+fi
+if [ -z "${CHART_PACKAGE:-}" ]; then
   image_values=(
     --set "images.controlHost.repository=${image_repo}-control-host"
     --set "images.controlHost.digest=${control_host_digest}"
@@ -354,9 +354,10 @@ if [ "$(kubectl -n "$NAMESPACE" get secret werft -o 'go-template={{if .data.E2E_
   kubectl -n "$NAMESPACE" patch secret werft --patch-file "$seed_patch" >/dev/null
   rm -f "${seed_patch:?}"
 fi
-# The conversation runtime's bearer, which the api and the runtime both read
-# (values-fake-model.yaml turns the runtime on). A Secret from before it gets one.
-if [ "$(kubectl -n "$NAMESPACE" get secret werft -o 'go-template={{if .data.CONVERSATION_RUNTIME_TOKEN}}set{{end}}')" != set ]; then
+# A released chart (upgrade.sh's starting point) may still require the
+# conversation runtime's bearer. The checkout's chart needs none: the runtime
+# enrols for its own.
+if [ -n "${CHART_PACKAGE:-}" ] && [ "$(kubectl -n "$NAMESPACE" get secret werft -o 'go-template={{if .data.CONVERSATION_RUNTIME_TOKEN}}set{{end}}')" != set ]; then
   bearer_patch="$(mktemp)"
   printf '{"data":{"CONVERSATION_RUNTIME_TOKEN":"%s"}}' "$(openssl rand -hex 32 | tr -d '\n' | base64 | tr -d '\n')" >"$bearer_patch"
   kubectl -n "$NAMESPACE" patch secret werft --patch-file "$bearer_patch" >/dev/null
