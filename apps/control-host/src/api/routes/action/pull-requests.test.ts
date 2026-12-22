@@ -98,6 +98,15 @@ function app(
     readBlob: async () => {
       throw new Error("not used");
     },
+    listPullRequestFiles: async () => {
+      throw new Error("not used");
+    },
+    listWorkflowRunJobs: async () => {
+      throw new Error("not used");
+    },
+    readJobLog: async () => {
+      throw new Error("not used");
+    },
     findPullRequestForBranch: async () => {
       fail("lookup");
       return null;

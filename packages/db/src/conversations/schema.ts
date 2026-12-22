@@ -550,6 +550,11 @@ export const conversationTurnPermits = pgTable(
     toolCalls: integer("tool_calls").notNull().default(0),
     threadReads: integer("thread_reads").notNull().default(0),
     readTools: text("read_tools").array().default(sql`'{}'::text[]`),
+    // When GitHub refused one of its repository reads for its rate limit:
+    // GitHub is not asked again in the turn. Null: not refused so.
+    repositoryReadsClosedAt: timestamp("repository_reads_closed_at", {
+      withTimezone: true,
+    }),
     expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
     // The last call it was refused, and why: what the turn ended on.
     refusal: text().$type<ConversationTurnCallRefusal>(),
