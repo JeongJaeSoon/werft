@@ -50,9 +50,78 @@ const MESSAGES: QuestionCardMessages = {
   expires: (at) => `expires ${at}`,
   expired: "expired",
   freeText: "Other",
+  answerDirect: "Write an answer",
   unanswered: "Pick one or write an answer.",
   submit: "Send answer",
 };
+
+const [COLOUR] = REQUEST.questions;
+const CHOICE: QuestionRequest = {
+  ...REQUEST,
+  questions: COLOUR ? [{ ...COLOUR, allow_free_text: true }] : [],
+};
+
+describe("QuestionCard with one question to pick from", () => {
+  test("the options are one line of buttons that answer at once", async () => {
+    const user = await setupUser();
+    const onSubmit = mock((_answers: QuestionAnswer[]) => {});
+    const view = render(
+      <QuestionCard
+        request={CHOICE}
+        messages={MESSAGES}
+        onSubmit={onSubmit}
+        now={NOW}
+      />,
+    );
+    expect(
+      view.getAllByRole("button").map((button) => button.textContent),
+    ).toEqual(["Red", "Blue", "Write an answer"]);
+    expect(view.queryByRole("radio")).toBeNull();
+    await user.click(view.getByRole("button", { name: "Blue" }));
+    expect(onSubmit.mock.calls).toEqual([
+      [[{ question_id: "q_color", selected_option_ids: ["blue"] }]],
+    ]);
+  });
+
+  test("Write an answer opens a field that sends its trimmed text", async () => {
+    const user = await setupUser();
+    const onSubmit = mock((_answers: QuestionAnswer[]) => {});
+    const view = render(
+      <QuestionCard
+        request={CHOICE}
+        messages={MESSAGES}
+        onSubmit={onSubmit}
+        now={NOW}
+      />,
+    );
+    await user.click(view.getByRole("button", { name: "Write an answer" }));
+    await user.type(view.getByRole("textbox", { name: "Other" }), "  green  ");
+    await user.click(view.getByRole("button", { name: "Send answer" }));
+    expect(onSubmit.mock.calls).toEqual([
+      [
+        [
+          {
+            question_id: "q_color",
+            selected_option_ids: [],
+            free_text: "green",
+          },
+        ],
+      ],
+    ]);
+  });
+
+  test("a question that takes no free text has no Write an answer button", () => {
+    const view = render(
+      <QuestionCard
+        request={{ ...CHOICE, questions: COLOUR ? [COLOUR] : [] }}
+        messages={MESSAGES}
+        onSubmit={() => {}}
+        now={NOW}
+      />,
+    );
+    expect(view.queryByRole("button", { name: "Write an answer" })).toBeNull();
+  });
+});
 
 describe("QuestionCard", () => {
   test("하나 고르기·여러 개 고르기·직접 쓰기를 해서 보낸다", async () => {

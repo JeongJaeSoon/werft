@@ -987,19 +987,80 @@ function multiChoice(): AnswerablePendingRequest {
 }
 
 describe("answering", () => {
+  test("a denial from a folded reason field carries no reason", async () => {
+    const user = await setupUser();
+    const [only] = lineup(1) as [AnswerablePendingRequest];
+    const { api } = renderAt("/inbox", holding([only]).routes);
+    const panel = await detail();
+    expect(within(panel).queryByRole("textbox")).toBeNull();
+    await user.click(within(panel).getByRole("button", { name: "거절" }));
+    await waitFor(() =>
+      expect(api.calls.filter((call) => call.method === "POST")).toHaveLength(
+        1,
+      ),
+    );
+    expect(api.calls.find((call) => call.method === "POST")?.body).toEqual({
+      request_id: "req_1",
+      kind: "permission",
+      action: "deny",
+    });
+  });
+
+  test("while a denial is on its way the spinner is on the deny button only", async () => {
+    const user = await setupUser();
+    const [only] = lineup(1) as [AnswerablePendingRequest];
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    renderAt("/inbox", holding([only], gate).routes);
+    const panel = await detail();
+    await user.click(within(panel).getByRole("button", { name: "거절" }));
+    await waitFor(() =>
+      expect(
+        within(panel)
+          .getByRole("button", { name: "거절" })
+          .querySelector("[data-slot=busy]"),
+      ).toBeTruthy(),
+    );
+    expect(allow(panel).querySelector("[data-slot=busy]")).toBeNull();
+    release();
+    await screen.findByText("답했습니다.");
+  });
+
+  test("while an allow is on its way the spinner is on the allow button only", async () => {
+    const user = await setupUser();
+    const [only] = lineup(1) as [AnswerablePendingRequest];
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    renderAt("/inbox", holding([only], gate).routes);
+    const panel = await detail();
+    await user.click(allow(panel));
+    await waitFor(() =>
+      expect(allow(panel).querySelector("[data-slot=busy]")).toBeTruthy(),
+    );
+    expect(
+      within(panel)
+        .getByRole("button", { name: "거절" })
+        .querySelector("[data-slot=busy]"),
+    ).toBeNull();
+    release();
+    await screen.findByText("답했습니다.");
+  });
+
   test("a denial goes as a denial with the reason typed", async () => {
     const user = await setupUser();
     const [only] = lineup(1) as [AnswerablePendingRequest];
     const { api } = renderAt("/inbox", holding([only]).routes);
     const panel = await detail();
-    await user.click(within(panel).getByRole("button", { name: "거절" }));
+    await user.click(within(panel).getByRole("button", { name: "까닭 쓰기" }));
     await user.type(
       within(panel).getByRole("textbox", { name: "거절하는 이유 (선택)" }),
       "범위 밖입니다",
     );
-    await user.click(
-      within(panel).getByRole("button", { name: "거절 보내기" }),
-    );
+    await user.click(within(panel).getByRole("button", { name: "거절" }));
     await waitFor(() =>
       expect(api.calls.filter((call) => call.method === "POST")).toHaveLength(
         1,
@@ -1055,15 +1116,6 @@ describe("answering", () => {
             within(panel).getByRole("button", { name: "직접 답하기" }),
           );
           await user.type(within(panel).getByRole("textbox"), "짧게");
-        },
-      );
-    });
-
-    test("a denial", async () => {
-      await sendsNothing(
-        lineup(1)[0] as AnswerablePendingRequest,
-        async (panel, user) => {
-          await user.click(within(panel).getByRole("button", { name: "거절" }));
         },
       );
     });
@@ -1204,9 +1256,9 @@ describe("answering", () => {
     test("a denial", async () => {
       await sendsOnce(
         lineup(1)[0] as AnswerablePendingRequest,
-        async (panel, user) => {
-          await user.click(within(panel).getByRole("button", { name: "거절" }));
-          return submitter(panel);
+        async (panel) => {
+          const press = within(panel).getByRole("button", { name: "거절" });
+          return () => press.click();
         },
       );
     });
@@ -1327,11 +1379,9 @@ describe("answering", () => {
           await inTheGap(
             outcome,
             lineup(1)[0] as AnswerablePendingRequest,
-            async (panel, user) => {
-              await user.click(
-                within(panel).getByRole("button", { name: "거절" }),
-              );
-              return submitter(panel);
+            async (panel) => {
+              const press = within(panel).getByRole("button", { name: "거절" });
+              return () => press.click();
             },
           );
         });
@@ -1446,11 +1496,8 @@ describe("answering", () => {
       await sendsAgain(
         lineup(1)[0] as AnswerablePendingRequest,
         async (panel, user) => {
-          await user.click(within(panel).getByRole("button", { name: "거절" }));
           return () =>
-            user.click(
-              within(panel).getByRole("button", { name: "거절 보내기" }),
-            );
+            user.click(within(panel).getByRole("button", { name: "거절" }));
         },
       );
     });
@@ -1911,6 +1958,14 @@ describe("on a screen too narrow for the panel", () => {
     await user.click(cell as HTMLElement);
     return await screen.findByRole("dialog", { name: "요청 상세" });
   };
+
+  test("the phone request opens as a bottom sheet", async () => {
+    const user = await setupUser();
+    renderAt("/inbox", holding(lineup(2)).routes);
+    const sheet = await openRow(user);
+    expect(sheet.getAttribute("data-side")).toBe("bottom");
+    expect(allow(sheet)).toBeTruthy();
+  });
 
   test("closing the sheet puts the keyboard back on the row", async () => {
     const user = await setupUser();

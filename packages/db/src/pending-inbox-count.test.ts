@@ -971,7 +971,8 @@ describe("what the count reads", () => {
       answerable: 2_000,
     });
     // The two halves of the open requests, their places, the caller read
-    // again, and whether they administer the one agent the requests are of.
-    expect(one.statements).toBe(5);
+    // again, whether they are the primary owner, and whether they administer
+    // the one agent the requests are of.
+    expect(one.statements).toBe(6);
   }, 120_000);
 });

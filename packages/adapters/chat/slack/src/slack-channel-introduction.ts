@@ -1,12 +1,16 @@
 import {
+  DEFAULT_USER_LOCALE,
   SLACK_INTERACTION_ACTIONS,
   SLACK_NOTICE_MESSAGES,
   type SlackProposalValue,
   type UserLocale,
 } from "@werft-ai/contracts";
-import type { SurfaceOutboxBody } from "@werft-ai/platform";
+import type { SurfaceOutboxBody, SurfaceOutboxClaim } from "@werft-ai/platform";
 import { button, escapeMrkdwn, plain } from "./slack-prompts.ts";
-import { slackStartedLine } from "./slack-task-proposal.ts";
+import {
+  slackStartedLine,
+  slackTaskProposalMessage,
+} from "./slack-task-proposal.ts";
 
 const TITLE_MAX = 200;
 const GOAL_MAX = 1000;
@@ -104,3 +108,25 @@ export const slackPostedIntroductionBlocks = (
     })),
     ...(body.notice === undefined ? {} : { notice: body.notice }),
   }).blocks;
+
+/**
+ * A proposal's words over its [Start], or an introduction's tasks each with
+ * its [Start], as plain text that mentions no one; none for any other post.
+ * Without the buttons they are no proposals, so they never go as text alone.
+ */
+export function slackStartCardBlocks(
+  claim: Pick<SurfaceOutboxClaim, "kind" | "body">,
+): unknown[] | undefined {
+  const locale = claim.body.locale ?? DEFAULT_USER_LOCALE;
+  if (claim.kind === "task_proposal" && claim.body.proposal_id !== undefined) {
+    return slackTaskProposalMessage({
+      locale,
+      proposalId: claim.body.proposal_id,
+      text: claim.body.text,
+    }).blocks;
+  }
+  return claim.kind === "channel_introduction" &&
+    claim.body.proposals !== undefined
+    ? slackPostedIntroductionBlocks(claim.body, locale)
+    : undefined;
+}
