@@ -85,8 +85,8 @@ function fixtures(client: PGlite, db: Database) {
   async function call(
     at: { sessionId: string; attemptId: string },
     model: string,
-    cacheWrite: number,
-    oneHour: number,
+    cacheWrite: number | string,
+    oneHour: number | string,
   ) {
     await client.query(
       `INSERT INTO provider_usage (exchange_id, session_id, attempt_id, model, input_tokens, output_tokens, cache_creation_input_tokens, cache_creation_1h_input_tokens, cache_read_input_tokens, estimated, cost_usd, priced_by)
@@ -296,6 +296,56 @@ describe("1-hour cache writes on the usage breakdown", () => {
       [at.sessionId],
     );
     expect(left.rows[0]?.n).toBe(0);
+  });
+
+  // bigint's own maximum, as the proxy could record it from a bad provider
+  // answer; the pair and the read stop at the largest safe integer instead.
+  const BIGINT_MAX = "9223372036854775807";
+  const SAFE_MAX = Number.MAX_SAFE_INTEGER;
+
+  async function capSession() {
+    const { releaseId } = await seed.release();
+    return seed.session({
+      ownerId: randomUUID(),
+      userId: randomUUID(),
+      releaseId,
+    });
+  }
+
+  test("a pair's first call stops its 1-hour writes at the largest safe integer", async () => {
+    const at = await capSession();
+    const model = `cap-${randomUUID()}`;
+    await seed.call(at, model, BIGINT_MAX, BIGINT_MAX);
+    expect(await seed.storedHour(at.sessionId, model)).toBe(SAFE_MAX);
+  });
+
+  test("a call added to a pair stops its 1-hour writes at the largest safe integer, and two huge calls do not fail the insert", async () => {
+    const at = await capSession();
+    const small = `cap-${randomUUID()}`;
+    await seed.call(at, small, 5, 5);
+    await seed.call(at, small, BIGINT_MAX, BIGINT_MAX);
+    expect(await seed.storedHour(at.sessionId, small)).toBe(SAFE_MAX);
+    const huge = `cap-${randomUUID()}`;
+    await seed.call(at, huge, BIGINT_MAX, BIGINT_MAX);
+    await seed.call(at, huge, BIGINT_MAX, BIGINT_MAX);
+    expect(await seed.storedHour(at.sessionId, huge)).toBe(SAFE_MAX);
+  });
+
+  test("a pair not yet filled reads and fills its calls' 1-hour sum stopped at the largest safe integer", async () => {
+    const owner = randomUUID();
+    const userId = randomUUID();
+    const { releaseId } = await seed.release();
+    const at = await seed.session({ ownerId: owner, userId, releaseId });
+    const model = `cap-${randomUUID()}`;
+    await seed.call(at, model, BIGINT_MAX, BIGINT_MAX);
+    await seed.call(at, model, BIGINT_MAX, BIGINT_MAX);
+    await seed.forgetHour(at.sessionId);
+    const filter: UsageSummaryFilter = { kind: "user", ownerId: owner, userId };
+    expect(
+      (await breakdown("model", filter)).totals.cacheCreation1hInputTokens,
+    ).toBe(SAFE_MAX);
+    expect(await fillCacheHourWrites(db)).toBeGreaterThanOrEqual(1);
+    expect(await seed.storedHour(at.sessionId, model)).toBe(SAFE_MAX);
   });
 });
 
