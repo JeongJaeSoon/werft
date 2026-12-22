@@ -82,9 +82,7 @@ function dockerSide(manifests: Rendered[]) {
   );
   const env = Object.fromEntries(
     Object.entries(schedulerEnv(manifests)).filter(
-      ([name]) =>
-        name.includes("DOCKER") &&
-        name !== "EXECUTION_K8S_DOCKER_POLICY_DIGEST",
+      ([name]) => name.includes("DOCKER") && name.endsWith("_NAMESPACE"),
     ),
   );
   // Where the scheduler may end sessions and the workers stay fenced.
@@ -357,6 +355,64 @@ export async function checkWorkerDocker(
     env: { EXECUTION_K8S_DOCKER_NAMESPACE: DOCKER },
   });
   if (side !== WANT_SIDE) fail(`on, draws ${side}, not ${WANT_SIDE}`);
+  // The docker Pod's shape the scheduler builds: the image the rule admits.
+  const shapeOf = (args: string[]) => {
+    const { ok, out } = helm("template", args);
+    if (!ok) return `(render failed) ${out.slice(0, 300)}`;
+    const env = schedulerEnv(parse(out));
+    return JSON.stringify(
+      Object.fromEntries(
+        [
+          "EXECUTION_K8S_DOCKER_IMAGE",
+          "EXECUTION_K8S_DOCKER_DISK_MB",
+          "EXECUTION_K8S_DOCKER_MEMORY_MB",
+          "EXECUTION_K8S_DOCKER_CPUS",
+          "EXECUTION_K8S_DOCKER_STORAGE_CLASS",
+        ].map((name) => [name, env[name] ?? null]),
+      ),
+    );
+  };
+  const admitted = schedulerEnv(manifests).EXECUTION_K8S_DOCKER_IMAGE;
+  for (const [label, args, want] of [
+    [
+      "as left",
+      on,
+      { image: admitted, disk: "8192", memory: "2048", cpus: "1", sc: null },
+    ],
+    [
+      "sized",
+      [
+        ...on,
+        ...["--set", "worker.vm.docker.diskMb=4096"],
+        ...["--set", "worker.vm.docker.memoryMb=1024"],
+        ...["--set", "worker.vm.docker.cpus=1.5"],
+        ...["--set", "worker.vm.docker.storageClass=gp3"],
+      ],
+      { image: admitted, disk: "4096", memory: "1024", cpus: "1.5", sc: "gp3" },
+    ],
+  ] as const) {
+    const wantText = JSON.stringify({
+      EXECUTION_K8S_DOCKER_IMAGE: want.image,
+      EXECUTION_K8S_DOCKER_DISK_MB: want.disk,
+      EXECUTION_K8S_DOCKER_MEMORY_MB: want.memory,
+      EXECUTION_K8S_DOCKER_CPUS: want.cpus,
+      EXECUTION_K8S_DOCKER_STORAGE_CLASS: want.sc,
+    });
+    const got = shapeOf([...args]);
+    if (got !== wantText) {
+      fail(`${label}, the scheduler is told ${got}, not ${wantText}`);
+    }
+  }
+  if (
+    !/@sha256:[a-f0-9]{64}$/.test(admitted ?? "") ||
+    !JSON.stringify(
+      manifests.filter((m) => m.kind === "ValidatingAdmissionPolicy"),
+    ).includes(`c.image == \\"${admitted}\\"`)
+  ) {
+    fail(
+      `the docker Pod rule does not admit the image the scheduler runs, ${admitted}`,
+    );
+  }
   if (
     JSON.stringify(
       find(manifests, "RoleBinding", "ap-werft-scheduler", DOCKER)?.subjects,

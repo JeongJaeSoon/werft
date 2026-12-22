@@ -19,6 +19,7 @@ describe("kubernetesConfigFromEnv", () => {
   test("defaults the namespace to the scheduler's own and fills the rest", () => {
     const config = kubernetesConfigFromEnv(BASE, () => "agents");
     expect(config).toEqual({
+      docker: null,
       egressCredentialPort: 3129,
       egressProxyUrl: "http://ap-egress-proxy:3128",
       ephemeralStorageBytes: 1024 * 1024 * 1024,
@@ -29,6 +30,7 @@ describe("kubernetesConfigFromEnv", () => {
       namespace: "agents",
       nodeSelector: {},
       objectStore: { bucket: "sessions", region: "ap-northeast-1" },
+      previousDockerNamespace: null,
       previousNamespace: null,
       requestTimeoutMs: 30_000,
       runtimeClassName: null,
@@ -411,6 +413,116 @@ describe("kubernetesConfigFromEnv", () => {
       new Error(
         "EXECUTION_WORKSPACE_ENFORCED_BY_STORAGE must be true or false",
       ),
+    );
+  });
+});
+
+describe("docker sessions", () => {
+  const IMAGE = `registry.example/werft-docker@sha256:${"a".repeat(64)}`;
+  const DOCKER = {
+    ...BASE,
+    EXECUTION_K8S_DOCKER_IMAGE: IMAGE,
+    EXECUTION_K8S_DOCKER_NAMESPACE: "agents-docker",
+    EXECUTION_K8S_DOCKER_POLICY_DIGEST: "digest-1",
+    EXECUTION_K8S_WORKER_VM_RUNTIME_CLASS: "kata-qemu",
+  };
+  const read = (environment: Record<string, string | undefined>) =>
+    kubernetesConfigFromEnv(environment, () => "agents");
+
+  test("are off, and nothing of theirs is read, until the chart names their namespace", () => {
+    const config = read({
+      ...BASE,
+      EXECUTION_K8S_DOCKER_DISK_MB: "not a number",
+      EXECUTION_K8S_DOCKER_IMAGE: "docker:latest",
+    });
+    expect(config.docker).toBeNull();
+  });
+
+  test("read the chart's values, with defaults for the sizes", () => {
+    expect(read(DOCKER).docker).toEqual({
+      cpus: 1,
+      diskBytes: 8192 * 1024 * 1024,
+      image: IMAGE,
+      memoryBytes: 2048 * 1024 * 1024,
+      namespace: "agents-docker",
+      policyDigest: "digest-1",
+      storageClass: null,
+    });
+    expect(
+      read({
+        ...DOCKER,
+        EXECUTION_K8S_DOCKER_CPUS: "1.5",
+        EXECUTION_K8S_DOCKER_DISK_MB: "4096",
+        EXECUTION_K8S_DOCKER_MEMORY_MB: "1024",
+        EXECUTION_K8S_DOCKER_STORAGE_CLASS: "gp3",
+      }).docker,
+    ).toMatchObject({
+      cpus: 1.5,
+      diskBytes: 4096 * 1024 * 1024,
+      memoryBytes: 1024 * 1024 * 1024,
+      storageClass: "gp3",
+    });
+  });
+
+  test.each([
+    [
+      "an image named by a tag",
+      { EXECUTION_K8S_DOCKER_IMAGE: "docker:29-dind" },
+      "EXECUTION_K8S_DOCKER_IMAGE must name an image by digest",
+    ],
+    [
+      "no image",
+      { EXECUTION_K8S_DOCKER_IMAGE: undefined },
+      "EXECUTION_K8S_DOCKER_IMAGE is required",
+    ],
+    [
+      "no policy digest",
+      { EXECUTION_K8S_DOCKER_POLICY_DIGEST: undefined },
+      "EXECUTION_K8S_DOCKER_POLICY_DIGEST is required",
+    ],
+    [
+      "no highest level runtime",
+      { EXECUTION_K8S_WORKER_VM_RUNTIME_CLASS: undefined },
+      "docker sessions run only at the highest level",
+    ],
+    [
+      "the worker namespace",
+      { EXECUTION_K8S_DOCKER_NAMESPACE: "agents" },
+      "EXECUTION_K8S_DOCKER_NAMESPACE agents is not a namespace name of its own",
+    ],
+    [
+      "the worker namespace being left",
+      {
+        EXECUTION_K8S_DOCKER_NAMESPACE: "agents-old",
+        EXECUTION_K8S_PREVIOUS_NAMESPACE: "agents-old",
+      },
+      "EXECUTION_K8S_DOCKER_NAMESPACE agents-old is not a namespace name of its own",
+    ],
+    [
+      "the docker namespace as the one docker left",
+      { EXECUTION_K8S_PREVIOUS_DOCKER_NAMESPACE: "agents-docker" },
+      "EXECUTION_K8S_PREVIOUS_DOCKER_NAMESPACE agents-docker is not a namespace name of its own",
+    ],
+    [
+      "a StorageClass that is no object name",
+      { EXECUTION_K8S_DOCKER_STORAGE_CLASS: "Fast_Disk" },
+      "EXECUTION_K8S_DOCKER_STORAGE_CLASS Fast_Disk is not a Kubernetes object name",
+    ],
+  ])("are refused with %s", (_case, change, message) => {
+    expect(() => read({ ...DOCKER, ...change })).toThrow(message);
+  });
+
+  test("leave a namespace read after they are turned off, checked as a name of its own", () => {
+    const config = read({
+      ...BASE,
+      EXECUTION_K8S_PREVIOUS_DOCKER_NAMESPACE: "agents-docker",
+    });
+    expect(config.docker).toBeNull();
+    expect(config.previousDockerNamespace).toBe("agents-docker");
+    expect(() =>
+      read({ ...BASE, EXECUTION_K8S_PREVIOUS_DOCKER_NAMESPACE: "agents" }),
+    ).toThrow(
+      "EXECUTION_K8S_PREVIOUS_DOCKER_NAMESPACE agents is not a namespace name of its own",
     );
   });
 });

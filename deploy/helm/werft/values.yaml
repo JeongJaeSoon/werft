@@ -595,6 +595,14 @@ worker:
       # The docker slot's image, the one image the docker namespace runs
       # privileged: <image>@sha256:<digest>. Empty: the chart's.
       image: ""
+      # The docker disk, for pulled images and the data of the containers
+      # docker runs: a volume made for each Pod and gone with it, from
+      # storageClass (empty: the cluster's default).
+      diskMb: 8192
+      storageClass: ""
+      # The docker slot's own memory limit and CPUs, on top of the worker's.
+      memoryMb: 2048
+      cpus: 1
   # The level no worker is launched below: reduced, standard or highest.
   # An agent set lower launches at this level, and a session whose worker
   # would land below it (the installation lacks that level's runtime) waits
