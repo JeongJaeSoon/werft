@@ -221,6 +221,12 @@ export const egressDeniedOfTurn = sql<NonNullable<
   ) d
 )`;
 
+/** What the lines under a turn's answer are read from. */
+export const turnNoteColumns = {
+  workspaceToolsSkipped: workspaceToolsSkippedOfTurn,
+  egressDenied: egressDeniedOfTurn,
+};
+
 /** Who asked `session`'s first turn, if a person did. */
 export const firstTurnActor = (session: Expression) =>
   sql`(SELECT st.actor_id FROM turns st

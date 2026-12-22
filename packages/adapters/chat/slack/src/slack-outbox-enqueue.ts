@@ -728,11 +728,7 @@ export async function enqueueSlackTurnAnswers(deps: {
                 : "workspaceToolsSharedChannel"
           ];
     const denied =
-      turn.egressDenied === undefined ||
-      turn.egressDenied.length === 0 ||
-      card !== null ||
-      retrying ||
-      alone !== null
+      !turn.egressDenied?.length || card !== null || retrying || alone !== null
         ? null
         : egressDeniedText(
             locale,
