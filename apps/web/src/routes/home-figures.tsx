@@ -101,7 +101,7 @@ export function HomeNow({ now }: { readonly now: number }) {
           value={figure(figures?.needs_input)}
           note={
             waits.known && waits.oldest ? (
-              <span className="text-tone-attention-fg">
+              <span className="text-(color:--werft-tone-attention-fg)">
                 {t("home.now.oldest", {
                   age: formatElapsed(waits.oldest, locale, now),
                 })}
@@ -229,7 +229,7 @@ export function HomeCost() {
     <Section
       className="@container min-w-0"
       title={t("home.cost.title")}
-      description={t("home.cost.period")}
+      badge={<Text variant="meta">{t("home.cost.period")}</Text>}
       actions={
         <MoreLink asChild size="control" arrow>
           <Link to="/operations/usage">{t("home.cost.toUsage")}</Link>

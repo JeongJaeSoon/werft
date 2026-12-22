@@ -146,7 +146,6 @@ export function useHomeTodos(now: number) {
   const role = useRole();
   const operator = useHasPermission("usage.installation_read");
   const managesAgents = useHasPermission("agent.manage");
-  const readsBudgets = useHasPermission("agent.budget_read");
   const administered = useQuery({
     ...administeredAgentsQuery(client),
     enabled: role !== undefined && role !== "admin",
@@ -169,12 +168,16 @@ export function useHomeTodos(now: number) {
     );
   });
   const costs = useAgentCosts();
-  const budgetAgents =
-    readsBudgets && !costs.isError
-      ? (costs.data?.rows.flatMap((row) =>
-          row.key === null ? [] : [{ id: row.key, name: row.label ?? row.key }],
-        ) ?? [])
-      : [];
+  // A budget is read by workspace admins and the agent's admins alone.
+  const budgetAgents = costs.isError
+    ? []
+    : (costs.data?.rows.flatMap((row) =>
+        row.key !== null &&
+        (role === "admin" ||
+          administered.data?.items.some((agent) => agent.id === row.key))
+          ? [{ id: row.key, name: row.label ?? row.key }]
+          : [],
+      ) ?? []);
   const budgets = useQueries({
     queries: budgetAgents.map((agent) => ({
       queryKey: [...queryKeysOf(client).agent(agent.id), "budget-limit"],
@@ -447,7 +450,7 @@ export function HomeTodos({
     <Section
       className="min-w-0"
       title={t("home.todo.title")}
-      actions={
+      badge={
         <ItemCount
           count={todos.length > 0 ? todos.length : undefined}
           countLabel={undefined}

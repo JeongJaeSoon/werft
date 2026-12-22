@@ -246,9 +246,9 @@ describe("app shell", () => {
       },
     });
     const region = await screen.findByRole("region", { name: "사용자 메뉴" });
-    expect(
-      region.querySelector('[data-slot="avatar"]')?.textContent,
-    ).toBe("서윤");
+    expect(region.querySelector('[data-slot="avatar"]')?.textContent).toBe(
+      "서윤",
+    );
   });
 
   for (const [path, title] of [

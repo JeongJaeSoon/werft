@@ -32,6 +32,7 @@ import {
 } from "@werft-ai/ui";
 import { useEffect, useRef, useState } from "react";
 import { scopedKey } from "../api/queries.ts";
+import { AgentTile } from "../components/agent-avatar.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
 import { SelectFilter } from "../components/select-filter.tsx";
 import { type Locale, type MessageKey, useI18n } from "../i18n/i18n.tsx";
@@ -269,7 +270,7 @@ export function HomeTimeline() {
           narrowAt={640}
           narrowColumns="minmax(0,1fr)"
         >
-          <GridTableHeader>
+          <GridTableHeader className="bg-transparent [@container(max-width:640px)]:sr-only">
             <GridTableColumnHeader hideNarrow>
               {t("home.timeline.when")}
             </GridTableColumnHeader>
@@ -317,7 +318,10 @@ export function HomeTimeline() {
                     {place(item)}
                   </GridTableNarrowOnly>
                 </GridTableCell>
-                <GridTableCell hideNarrow>{agent}</GridTableCell>
+                <GridTableCell hideNarrow>
+                  {item.agent ? <AgentTile name={item.agent.name} /> : null}
+                  {agent}
+                </GridTableCell>
                 <GridTableCell hideNarrow>{place(item)}</GridTableCell>
               </GridTableRow>
             );
@@ -341,7 +345,7 @@ export function HomeTimeline() {
     <Section
       className="@container min-w-0"
       title={t(first ? "home.timeline.titleFirst" : "home.timeline.title")}
-      actions={
+      badge={
         <ItemCount
           countLabel={undefined}
           count={

@@ -155,9 +155,7 @@ function Person() {
   const name = me?.user?.display_name ?? me?.workspace?.name ?? "";
   return (
     <PhoneMenuRow
-      lead={
-        <Avatar tone={2} initials={personInitials(name)} />
-      }
+      lead={<Avatar tone={2} initials={personInitials(name)} />}
       title={name}
       description={me?.user?.email}
       end={
