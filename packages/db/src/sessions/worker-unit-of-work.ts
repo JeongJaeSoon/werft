@@ -273,7 +273,7 @@ import {
   turnInterruptPending,
   turnStopAccepted,
 } from "./turn-interrupts.ts";
-import { webFetchPreflightSkipped } from "./web-fetch-preflight.ts";
+import { builtinToolsOf } from "./web-search.ts";
 import {
   sessionWorkspaceMcpLeftOutOf,
   sessionWorkspaceMcpOf,
@@ -1549,7 +1549,7 @@ async function bindingOf(
     workspaceMcpLeftOut: sessionWorkspaceMcpLeftOutOf(session),
     githubMcp: await sessionGitHubMcpOf(tx, session),
     ...(await releaseRunOf(tx, session)),
-    skipWebFetchPreflight: await webFetchPreflightSkipped(tx, session),
+    ...(await builtinToolsOf(tx, session)),
     platformPrompt: session.platformPrompt,
     agentsMd: await sessionAgentsMd(tx, session),
     ...(await claimedExtensionsOfSession(tx, session)),

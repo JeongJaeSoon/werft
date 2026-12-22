@@ -1,6 +1,7 @@
 import { afterAll, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { CONVERSATION_RUNTIME_ENROLL_SOCKET } from "@werft-ai/contracts";
 import { conversationTurnTraceId, turnTraceId } from "@werft-ai/observability";
 import { docker, serviceContainer } from "../conformance/docker.ts";
 import {
@@ -26,7 +27,6 @@ const api = new Api(env);
 afterAll(deleteMadeAgents);
 const TIMEOUT = 600_000;
 const spansFile = join(process.env.OTEL_INGEST_OUT ?? "", "spans.jsonl");
-const project = process.env.E2E_COMPOSE_PROJECT ?? "";
 
 type Attribute = { key: string; value: { stringValue?: string } };
 type Exported = {
@@ -122,54 +122,86 @@ function traceBody(traceId: string, spanId: string) {
   };
 }
 
+const POST = `const r = await fetch(process.env.SCENE_URL, {
+  method: "POST",
+  ...(process.env.SCENE_UNIX ? { unix: process.env.SCENE_UNIX } : {}),
+  headers: { ...JSON.parse(process.env.SCENE_HEADERS), "content-type": "application/json" },
+  body: process.env.SCENE_BODY,
+});
+console.log(JSON.stringify({ status: r.status, body: await r.text() }));`;
+
 /**
- * POST /v1/traces to the ingest listener from inside the api container, as
- * the runtime's requests reach it; the bearer and body go in by environment,
- * never an argument.
+ * A POST from inside the api container, as the runtime's requests reach the
+ * listeners, and where the enrolment socket is mounted. Headers and body go
+ * in by environment, never an argument: a bearer is among them, and neither
+ * it nor an answer carrying one is logged.
  */
-async function ingest(
-  token: string,
+async function post(
+  url: string,
   headers: Record<string, string>,
   body: unknown,
+  unix?: string,
 ): Promise<{ status: number; body: string }> {
-  const script = `const r = await fetch("http://127.0.0.1:4319/v1/traces", {
-    method: "POST",
-    headers: { ...JSON.parse(process.env.SCENE_HEADERS), authorization: "Bearer " + process.env.SCENE_TOKEN, "content-type": "application/json" },
-    body: process.env.SCENE_BODY,
-  });
-  console.log(JSON.stringify({ status: r.status, body: await r.text() }));`;
+  const values: Record<string, string> = {
+    SCENE_URL: url,
+    SCENE_HEADERS: JSON.stringify(headers),
+    SCENE_BODY: JSON.stringify(body),
+    ...(unix === undefined ? {} : { SCENE_UNIX: unix }),
+  };
   const run = Bun.spawn(
     [
       "docker",
       "exec",
-      "-e",
-      "SCENE_TOKEN",
-      "-e",
-      "SCENE_HEADERS",
-      "-e",
-      "SCENE_BODY",
+      ...Object.keys(values).flatMap((name) => ["-e", name]),
       await serviceContainer("api"),
       "bun",
       "-e",
-      script,
+      POST,
     ],
-    {
-      env: {
-        ...process.env,
-        SCENE_TOKEN: token,
-        SCENE_HEADERS: JSON.stringify(headers),
-        SCENE_BODY: JSON.stringify(body),
-      },
-      stdout: "pipe",
-      stderr: "pipe",
-    },
+    { env: { ...process.env, ...values }, stdout: "pipe", stderr: "pipe" },
   );
   const [out, err] = await Promise.all([
     new Response(run.stdout).text(),
     new Response(run.stderr).text(),
   ]);
-  if ((await run.exited) !== 0) throw new Error(`ingest failed: ${err}`);
+  if ((await run.exited) !== 0) throw new Error(`POST ${url} failed: ${err}`);
   return JSON.parse(out.trim().split("\n").at(-1) ?? "");
+}
+
+/** POST /v1/traces to the ingest listener under `bearer`. */
+const ingest = (
+  bearer: string,
+  headers: Record<string, string>,
+  body: unknown,
+) =>
+  post(
+    "http://127.0.0.1:4319/v1/traces",
+    { ...headers, authorization: `Bearer ${bearer}` },
+    body,
+  );
+
+type Runtime = { runtimeId: string; bearer: string; tokenId: string };
+
+/**
+ * A runtime enrolled through the Compose socket, as the conversation runtime
+ * enrols at start: its bearer is in this answer alone.
+ */
+async function enroll(seat: string): Promise<Runtime> {
+  const runtimeId = crypto.randomUUID();
+  const answer = await post(
+    "http://api/internal/conversation-runtime/enroll",
+    {},
+    { runtime_id: runtimeId, seat },
+    CONVERSATION_RUNTIME_ENROLL_SOCKET,
+  );
+  if (answer.status !== 200) {
+    throw new Error(`enrolment answered ${answer.status}: ${answer.body}`);
+  }
+  const enrolled = JSON.parse(answer.body) as {
+    token: string;
+    token_id: string;
+  };
+  return { runtimeId, bearer: enrolled.token, tokenId: enrolled.token_id };
 }
 
 type Lease = { turnId: string; runtimeId: string; leaseId: string };
@@ -179,7 +211,53 @@ const leaseHeaders = (lease: Lease) => ({
   "x-werft-conversation-lease-id": lease.leaseId,
 });
 
+/** The next queued turn, leased to `runtime` the way the runtime polls. */
+const claim = (runtime: Runtime) =>
+  poll("a turn leased to the scene's runtime", 120_000, async () => {
+    const answer = await post(
+      "http://127.0.0.1:3200/internal/conversation-runtime/next-turn",
+      { authorization: `Bearer ${runtime.bearer}` },
+      { runtime_id: runtime.runtimeId, wait_ms: 5_000 },
+    );
+    if (answer.status !== 200) {
+      throw new Error(`next-turn answered ${answer.status}: ${answer.body}`);
+    }
+    const { turn } = JSON.parse(answer.body) as {
+      turn: { turn_id: string; lease_id: string } | null;
+    };
+    return turn === null
+      ? null
+      : {
+          turnId: turn.turn_id,
+          runtimeId: runtime.runtimeId,
+          leaseId: turn.lease_id,
+        };
+  });
+
+let cookie: string | undefined;
+
+/** A call to the public API as the e2e owner's console makes it. */
+async function web(method: string, path: string, body?: unknown) {
+  cookie ??= await e2eOwnerCookie(env.apiUrl);
+  const response = await fetch(`${env.apiUrl}${path}`, {
+    method,
+    headers: {
+      cookie,
+      "x-requested-with": "werft-web",
+      ...(method === "GET" ? {} : { "idempotency-key": crypto.randomUUID() }),
+      ...(body === undefined ? {} : { "content-type": "application/json" }),
+    },
+    body: body === undefined ? null : JSON.stringify(body),
+  });
+  const text = await response.text();
+  if (!response.ok) {
+    throw new Error(`${method} ${path} answered ${response.status}: ${text}`);
+  }
+  return text === "" ? null : JSON.parse(text);
+}
+
 let lease: Lease | undefined;
+let runtime: Runtime | undefined;
 
 test(
   "a session worker's spans reach the collector through the ingest listener",
@@ -211,28 +289,10 @@ test(
 test(
   "the runtime lane takes a span under the turn's lease and refuses another lease (403)",
   async () => {
-    const cookie = await e2eOwnerCookie(env.apiUrl);
-    const web = async (method: string, path: string, body?: unknown) => {
-      const response = await fetch(`${env.apiUrl}${path}`, {
-        method,
-        headers: {
-          cookie,
-          "x-requested-with": "werft-web",
-          ...(method === "GET"
-            ? {}
-            : { "idempotency-key": crypto.randomUUID() }),
-          ...(body === undefined ? {} : { "content-type": "application/json" }),
-        },
-        body: body === undefined ? null : JSON.stringify(body),
-      });
-      const text = await response.text();
-      if (!response.ok) {
-        throw new Error(
-          `${method} ${path} answered ${response.status}: ${text}`,
-        );
-      }
-      return text === "" ? null : JSON.parse(text);
-    };
+    // The scene is the runtime that leases the DM turn: the stack's own
+    // runtime would take it first, and its bearer never leaves its memory.
+    await docker(["stop", await serviceContainer("conversation-runtime")]);
+    runtime = await enroll("otel-ingest-scene");
     const { items } = (await web("GET", "/v1/agents?limit=100")) as {
       items: { id: string; slug: string }[];
     };
@@ -260,106 +320,87 @@ test(
       client_message_id: `otel-ingest-${hex(4)}`,
       body: `GATE-SPEC ${spec}`,
     });
-    const row = await poll("the DM turn's lease", 120_000, async () => {
-      const line = await psql(
-        `select q.turn_id, q.runtime_id, q.lease_id from conversation_turn_queue q join conversation_turns t on t.id = q.turn_id where t.agent_id = '${agentId}' and q.lease_id is not null order by q.seq desc limit 1`,
-      );
-      return line === "" ? null : line;
-    });
-    const [turnId = "", runtimeId = "", leaseId = ""] = row.split(" ");
-    lease = { turnId, runtimeId, leaseId };
-    const traceId = conversationTurnTraceId(turnId);
-    const token = process.env.CONVERSATION_RUNTIME_TOKEN ?? "";
+    lease = await claim(runtime);
+    const row = await psql(
+      `select q.runtime_id from conversation_turn_queue q where q.turn_id = '${lease.turnId}' and q.lease_id = '${lease.leaseId}'`,
+    );
+    expect(row).toBe(runtime.runtimeId);
+    const traceId = conversationTurnTraceId(lease.turnId);
 
     const held = hex(8);
     const taken = await ingest(
-      token,
+      runtime.bearer,
       leaseHeaders(lease),
       traceBody(traceId, held),
     );
     expect(taken).toEqual({ status: 200, body: "{}" });
     const span = await exportedSpan(held);
     expect(span.traceId).toBe(traceId);
-    expect(span.resource["werft.conversation_runtime_id"]).toBe(runtimeId);
+    expect(span.resource["werft.conversation_runtime_id"]).toBe(
+      runtime.runtimeId,
+    );
 
     const foreign = hex(8);
     const refused = await ingest(
-      token,
+      runtime.bearer,
       leaseHeaders({ ...lease, leaseId: crypto.randomUUID() }),
       traceBody(traceId, foreign),
     );
     expect(refused.status).toBe(403);
     expect(JSON.parse(refused.body).error.code).toBe("FORBIDDEN");
-    // The export queue keeps order: once a span sent after it is out, a
+    // Enrolled, but holding no lease of the turn.
+    const other = await enroll("otel-ingest-scene-other");
+    const unleased = hex(8);
+    const stranger = await ingest(
+      other.bearer,
+      leaseHeaders({ ...lease, runtimeId: other.runtimeId }),
+      traceBody(traceId, unleased),
+    );
+    expect(stranger.status).toBe(403);
+    expect(JSON.parse(stranger.body).error.code).toBe("FORBIDDEN");
+    // The export queue keeps order: once a span sent after them is out, a
     // refused span that had got in would be out too.
     const after = hex(8);
     expect(
-      (await ingest(token, leaseHeaders(lease), traceBody(traceId, after)))
-        .status,
+      (
+        await ingest(
+          runtime.bearer,
+          leaseHeaders(lease),
+          traceBody(traceId, after),
+        )
+      ).status,
     ).toBe(200);
     await exportedSpan(after);
-    expect(exported().filter((one) => one.spanId === foreign)).toEqual([]);
+    expect(
+      exported().filter((one) => [foreign, unleased].includes(one.spanId)),
+    ).toEqual([]);
   },
   TIMEOUT,
 );
 
 test(
-  "a runtime token rotated out is refused (401)",
+  "a runtime token taken back is refused (401)",
   async () => {
-    if (lease === undefined) throw new Error("the lease test did not run");
-    // The api's host port moves when it is made again, and the agents are
-    // deleted through it.
-    await deleteMadeAgents();
-    const old = process.env.CONVERSATION_RUNTIME_TOKEN ?? "";
-    const [listed] = JSON.parse(
-      (await docker(["compose", "ls", "--all", "--format", "json"])).trim(),
-    ).filter((one: { Name: string }) => one.Name === project) as {
-      ConfigFiles: string;
-    }[];
-    if (listed === undefined) throw new Error(`no compose project ${project}`);
-    const files = listed.ConfigFiles.split(",").flatMap((file) => ["-f", file]);
-    // The api adopts the bearers it starts with and revokes the rest.
-    const up = Bun.spawn(
-      [
-        "docker",
-        "compose",
-        "-p",
-        project,
-        ...files,
-        "--profile",
-        "apps",
-        "up",
-        "-d",
-        "--no-deps",
-        "--wait",
-        "api",
-      ],
-      {
-        env: {
-          ...process.env,
-          CONVERSATION_RUNTIME_TOKEN: `otel-ingest-${hex(16)}`,
-        },
-        stdout: "pipe",
-        stderr: "pipe",
-      },
+    if (lease === undefined || runtime === undefined) {
+      throw new Error("the lease test did not run");
+    }
+    await web(
+      "POST",
+      `/v1/conversation-runtime-tokens/${runtime.tokenId}/revoke`,
     );
-    const upErr = await new Response(up.stderr).text();
-    if ((await up.exited) !== 0)
-      throw new Error(`api restart failed: ${upErr}`);
-
     const traceId = conversationTurnTraceId(lease.turnId);
-    const rotated = hex(8);
+    const revoked = hex(8);
     const refused = await ingest(
-      old,
+      runtime.bearer,
       leaseHeaders(lease),
-      traceBody(traceId, rotated),
+      traceBody(traceId, revoked),
     );
     expect(refused.status).toBe(401);
     expect(JSON.parse(refused.body).error.code).toBe("UNAUTHORIZED");
     // Nothing after it to wait on in this lane: the accepted span above came
     // out within a second, so 15 s is ample.
     await Bun.sleep(15_000);
-    expect(exported().filter((one) => one.spanId === rotated)).toEqual([]);
+    expect(exported().filter((one) => one.spanId === revoked)).toEqual([]);
   },
   TIMEOUT,
 );

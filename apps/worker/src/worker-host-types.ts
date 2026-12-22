@@ -80,6 +80,7 @@ export type RuntimeLaunch = RuntimeResumePlan & {
   correlationId: string;
   /** The claim's git settings for the engine (git-trailers.ts gitEnvironmentFor). */
   gitEnvironment?: GitEnvironment;
+  sessionEnvironment?: Readonly<Record<string, string>>;
   /** The claim's `egress_report` token for the engine's proxy variables. */
   egressReportToken?: string;
   /** Where the claim's inspected-HTTPS authorities were written. */

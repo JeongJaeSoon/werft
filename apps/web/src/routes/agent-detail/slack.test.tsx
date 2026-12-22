@@ -158,6 +158,9 @@ function routes(app: typeof APP | null = null, installed = false) {
   };
 }
 
+// The app table appears before the connected tab's own queries finish.
+const waitForRollout = () => screen.findByRole("group", { name: "대화 방식" });
+
 /** Refresh sits behind the app row's ⋯ menu. */
 async function refreshSlack(user: Awaited<ReturnType<typeof setupUser>>) {
   await user.click(screen.getByRole("button", { name: "Slack 앱 메뉴" }));
@@ -167,6 +170,7 @@ async function refreshSlack(user: Awaited<ReturnType<typeof setupUser>>) {
 describe("Slack management", () => {
   test("a failed read asks again for that query only and saves nothing", async () => {
     let down = true;
+    const user = await setupUser();
     const { api } = renderAt(DETAIL, {
       ...routes(APP, true),
       [`GET ${PATH}/slack-bindings`]: () =>
@@ -174,7 +178,6 @@ describe("Slack management", () => {
           ? apiError(500, "INTERNAL_ERROR", "down")
           : json(200, { items: [BINDING] }),
     });
-    const user = await setupUser();
     const state = await screen.findByRole("region", { name: "Slack" });
     const alert = await within(state).findByRole("alert");
     expect(alert.textContent).toContain("불러오지 못했습니다");
@@ -300,6 +303,7 @@ describe("Slack management", () => {
       ...routes(APP, true),
       [`GET ${PATH}/slack-bindings`]: () => json(200, { items: [] }),
     });
+    await waitForRollout();
     const heading = await screen.findByRole("heading", {
       name: "홈 채널 지정",
     });
@@ -548,8 +552,10 @@ describe("Slack management", () => {
       const hidden = () =>
         [...nav.classList].filter((name) => name.endsWith("hidden"));
       expect(hidden()).toEqual([]);
-      window.dispatchEvent(new Event("resize"));
-      await new Promise((done) => setTimeout(done, 50));
+      await act(async () => {
+        window.dispatchEvent(new Event("resize"));
+        await new Promise((done) => requestAnimationFrame(done));
+      });
       expect(hidden()).toEqual([]);
       // The list holds its links even while the narrow fold is closed: only
       // widths below md hide it.
@@ -2014,6 +2020,7 @@ describe("Slack management", () => {
 
   test("names the shared sections as App integrations > Slack does, in its order", async () => {
     renderAt(DETAIL, routes(APP, true));
+    await waitForRollout();
     await screen.findByRole("region", { name: "자동으로 만든 Slack 앱" });
     const headings = screen
       .getAllByRole("heading", { level: 3 })
@@ -2364,6 +2371,7 @@ describe("Slack management", () => {
   ] as const) {
     test(`shows no Verify request ${name}`, async () => {
       renderAt(DETAIL, subscribed(events, eventUrl));
+      await waitForRollout();
       // The app table reads the same query, so the tab has it too.
       await screen.findByRole("table", { name: "앱 목록" });
       expect(document.body.textContent).not.toContain("Event Subscriptions");
@@ -2993,6 +3001,7 @@ describe("Slack management", () => {
 
   test("shows no repository warning when the release has no warning", async () => {
     renderAt(DETAIL, routes(APP, true));
+    await waitForRollout();
     await screen.findByRole("table", { name: "앱 목록" });
     expect(document.body.textContent).not.toContain(
       "Slack에서는 세션을 시작할 수 없습니다",
@@ -4971,6 +4980,7 @@ describe("M1 shadow records on the Slack tab (a1/S3)", () => {
       // Not the managing team's lead: not this agent's admin.
       "GET /v1/my-teams": () => json(200, { items: [] }),
     });
+    await waitForRollout();
     expect(
       await screen.findByText(
         "판단 기록은 워크스페이스 어드민과 이 에이전트의 관리자만 봅니다.",

@@ -64,6 +64,10 @@ import {
 import { claimAgentsMdSchema, turnPrefaceSchema } from "./agents-md.ts";
 import { egressTrustSchema, workerCapabilitiesSchema } from "./capabilities.ts";
 import { checkpointBlockReasonSchema } from "./checkpoint-block-reason.ts";
+import {
+  claimPrincipalSchema,
+  sessionEnvironmentSchema,
+} from "./claim-session.ts";
 import { imagePackagesClaimSchema } from "./image-packages.ts";
 import {
   imageRuntimeClaimSchema,
@@ -81,6 +85,7 @@ import { workerScopeSchema } from "./worker-scope.ts";
 export * from "./capabilities.ts";
 export * from "./checkpoint-block-reason.ts";
 export * from "./claim-git-identity.ts";
+export * from "./claim-session.ts";
 export * from "./image-packages.ts";
 export * from "./image-runtime.ts";
 export * from "./startup-report.ts";
@@ -191,16 +196,6 @@ export const workspaceDescriptorSchema = z
       .array(additionalWorkspaceRepositorySchema)
       .optional(),
   })
-  .strict();
-
-// Who the session acts for: its owner partition (`AuthorizationContext.
-// owner_scope`), copied from the session row. The worker hashes it into the
-// checkpoint fingerprint, which is what keeps two partitions on one
-// shared provider endpoint from resuming each other's checkpoints. It is an
-// identifier, never a credential, and it names a partition rather than the
-// caller of the moment so another member of the same partition can resume.
-export const claimPrincipalSchema = z
-  .object({ owner_scope: z.string().min(1) })
   .strict();
 
 // `endpoint` is the upstream the proxy will call, not where the worker sends
@@ -619,6 +614,7 @@ export function claimTelemetrySampler(telemetry: ClaimTelemetry | undefined): {
 }
 
 export const bootstrapClaimResponseSchema = workerScopeSchema.extend({
+  session_environment: sessionEnvironmentSchema.optional(),
   // Absent from an older API: the worker traces nothing. Top-level so an
   // older worker drops it.
   telemetry: claimTelemetrySchema.optional(),
@@ -1708,7 +1704,6 @@ export type WorkspaceDescriptor = z.infer<typeof workspaceDescriptorSchema>;
 export type AdditionalWorkspaceRepository = z.infer<
   typeof additionalWorkspaceRepositorySchema
 >;
-export type ClaimPrincipal = z.infer<typeof claimPrincipalSchema>;
 export type RuntimeConfig = z.infer<typeof runtimeConfigSchema>;
 export type PlatformPrompt = z.infer<typeof platformPromptSchema>;
 export type NextInputRequest = z.infer<typeof nextInputRequestSchema>;

@@ -1,12 +1,30 @@
-import { lazyRouteComponent } from "@tanstack/react-router";
+import { Await, lazyRouteComponent } from "@tanstack/react-router";
 import type { Agent, AgentDetail } from "@werft-ai/contracts";
 import { Skeleton } from "@werft-ai/ui";
-import { Suspense } from "react";
+import { type ReactNode, useState } from "react";
 
 const SlackTab = lazyRouteComponent(() => import("./slack.tsx"));
 const GitHubTab = lazyRouteComponent(() => import("./github.tsx"));
 
 const LOADING = <Skeleton shape="block" height="24rem" decorative />;
+
+function TabContent({
+  preload,
+  children,
+}: {
+  readonly preload: (() => Promise<void> | undefined) | undefined;
+  readonly children: ReactNode;
+}) {
+  // TanStack clears preload after loading. Keep the same promise through
+  // Suspense retries so the lazy component never has to call use() itself.
+  const [ready] = useState(preload);
+  if (!ready) return children;
+  return (
+    <Await promise={ready} fallback={LOADING}>
+      {() => children}
+    </Await>
+  );
+}
 
 /** Loaded on first open, then kept mounted so leaving the tab keeps a draft. */
 export function SlackPanel({
@@ -20,7 +38,7 @@ export function SlackPanel({
 }) {
   if (!mounted) return null;
   return (
-    <Suspense fallback={LOADING}>
+    <TabContent preload={SlackTab.preload}>
       <SlackTab
         agentId={agent.id}
         slug={agent.slug}
@@ -29,7 +47,7 @@ export function SlackPanel({
         activeRelease={activeRelease}
         dmEnabled={agent.dm_enabled}
       />
-    </Suspense>
+    </TabContent>
   );
 }
 
@@ -42,8 +60,8 @@ export function GitHubPanel({
 }) {
   if (!mounted) return null;
   return (
-    <Suspense fallback={LOADING}>
+    <TabContent preload={GitHubTab.preload}>
       <GitHubTab detail={detail} />
-    </Suspense>
+    </TabContent>
   );
 }

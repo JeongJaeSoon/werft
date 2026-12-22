@@ -117,6 +117,12 @@ export type SlackDecision =
       pending: { id: string; revision: number } | null;
     };
 
+/** The refusal's machine-readable reason, when its details carry one. */
+export function reasonCodeOf(details: unknown): string | undefined {
+  const reason = (details as { reason_code?: unknown } | null)?.reason_code;
+  return typeof reason === "string" ? reason : undefined;
+}
+
 /**
  * The caller a decided Slack input calls the session service as: the
  * installation, recorded as the person its linked account names, under the

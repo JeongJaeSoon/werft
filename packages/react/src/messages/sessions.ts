@@ -4,6 +4,11 @@ import {
   budgetRefusalsKo,
 } from "./budget-refusals.ts";
 import { remindersEn, remindersJa, remindersKo } from "./reminders.ts";
+import {
+  repositoryConfigEn,
+  repositoryConfigJa,
+  repositoryConfigKo,
+} from "./repository-config.ts";
 
 /**
  * The session module's default messages. The web console spreads them into
@@ -70,6 +75,7 @@ export const sessionsKo = {
   "session.launches.title": "실행 기록",
   "session.launches.empty": "아직 실행 기록이 없습니다.",
   "session.launches.decidedBy.agent_setting": "에이전트 설정이 정함",
+  ...repositoryConfigKo,
   "session.launches.decidedBy.installation": "설치 환경이 정함",
   "session.launches.image": "이미지 {image}",
   "session.launches.disk.restored": "저장본으로 되살림",
@@ -555,6 +561,7 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
   "session.launches.title": "Worker launches",
   "session.launches.empty": "No worker launches recorded yet.",
   "session.launches.decidedBy.agent_setting": "Set by the agent",
+  ...repositoryConfigEn,
   "session.launches.decidedBy.installation": "Set by the installation",
   "session.launches.image": "Image {image}",
   "session.launches.disk.restored": "Restored from a saved copy",
@@ -1055,6 +1062,7 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
   "session.launches.title": "起動の記録",
   "session.launches.empty": "起動の記録はまだありません。",
   "session.launches.decidedBy.agent_setting": "エージェントの設定で決定",
+  ...repositoryConfigJa,
   "session.launches.decidedBy.installation": "インストール環境で決定",
   "session.launches.image": "イメージ {image}",
   "session.launches.disk.restored": "保存した内容から復元",

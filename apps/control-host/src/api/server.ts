@@ -31,7 +31,6 @@ import {
   createPostgresExtensionBundleStore,
   createPostgresGitHubAppManifestStore,
   createPostgresGitHubAppStore,
-  createPostgresGitHubGateStore,
   createPostgresGitHubInstallationStore,
   createPostgresGitHubMcpStore,
   createPostgresGitHubOAuthStore,
@@ -84,7 +83,6 @@ import {
   createPostgresTurnInterrupts,
   createPostgresUsageReader,
   createPostgresWebFetchPreflightSetting,
-  createPostgresWerftStatusStore,
   createPostgresWorkerPendingStore,
   createPostgresWorkerUnitOfWork,
   createPostgresWorkspaceKeyStore,
@@ -108,7 +106,6 @@ import {
   reportComponentAddresses,
   reportedComponentAddresses,
   sessionPackagesSwitch,
-  sessionResponseLanguage,
   slackAppKind,
   workspaceRepositoryCeiling,
 } from "@werft-ai/db";
@@ -143,8 +140,6 @@ import {
   createDecisionsClient,
   createExtensionBundleService,
   createGitHubAppService,
-  createGitHubConnectionResolver,
-  createGitHubGate,
   createGitHubMcpServer,
   createGitHubPackagesService,
   createGitHubPackagesTokenVerifier,
@@ -202,6 +197,7 @@ import { isObjectStoreUnreachable } from "@werft-ai/storage";
 import { requiredDatabaseUrl } from "../database-url.ts";
 import { apiInstallationProfile } from "../installation-profile.ts";
 import { onStopSignals } from "../role-start.ts";
+import { wireAttachmentConfiguration } from "../wiring/attachment-configuration.ts";
 import { wireAuthorization } from "../wiring/authorization.ts";
 import {
   forgettingChannelsOnBindingPut,
@@ -215,7 +211,7 @@ import {
   wireAppBotUsers,
   wireGitHubAppDirectory,
   wireGitHubAppHookConfig,
-  wireGitHubConnections,
+  wireGitHubGate,
   wireGitHubManifestConverter,
   wireGitHubRegistry,
   wireGitHubSkillReader,
@@ -243,6 +239,8 @@ import {
   wireSlackServices,
   wireSlackSessionPlace,
 } from "../wiring/slack-api.ts";
+import { startConfigReads } from "../wiring/werft-config-pass.ts";
+import { werftMcpStores } from "../wiring/werft-mcp-stores.ts";
 import { createAccountLinkCookies } from "./account-link-cookie.ts";
 import {
   createAddressPool,
@@ -1525,26 +1523,19 @@ const githubApps = createGitHubAppService({
       logger.warn("GitHub installation state refused", { check }),
   },
 });
-// Every GitHub token (clone, push, pull requests, Actions) is issued here,
-// from one connection per repository and so one token cache.
-const githubGateStore = createPostgresGitHubGateStore(db);
-const githubConnections = wireGitHubConnections({
-  catalog,
-  registry: registeredGitHub,
-  logger,
-  ...outbound.github,
-});
-const githubResolver = createGitHubConnectionResolver({
-  connections: githubConnections,
-  pins: githubPins,
-});
-const github = createGitHubGate({
-  store: githubGateStore,
-  catalog,
-  connections: githubConnections,
-  resolver: githubResolver,
-  agents: githubAgentContextOn(db, agentStore, githubSettingsStore),
-});
+const { github, githubGateStore, githubConnections, githubResolver } =
+  wireGitHubGate({
+    db,
+    catalog,
+    registry: registeredGitHub,
+    logger,
+    pins: githubPins,
+    agents: githubAgentContextOn(db, agentStore, githubSettingsStore),
+    ...outbound.github,
+  });
+const installed = installedAgentDeps(process.env).installedIsolation();
+const repositoryConfigDeps = { db, catalog, gate: github, logger, installed };
+startConfigReads(repositoryConfigDeps);
 const githubWorkFor = (authorization: AuthorizationPolicy) =>
   createGitHubWorkService({
     authorization,
@@ -1627,6 +1618,7 @@ const githubMcpStore = createPostgresGitHubMcpStore(db);
 const repositoryAttachmentStore = createPostgresRepositoryAttachments(db);
 const repositoryPinStore = createPostgresRepositoryPins(db);
 const repositoryAttachments = createRepositoryAttachmentService({
+  configuration: wireAttachmentConfiguration(repositoryConfigDeps),
   store: repositoryAttachmentStore,
   pins: repositoryPinStore,
   context: githubGateStore,
@@ -1759,11 +1751,7 @@ const githubMcpGrantKey =
 const werftVersion = werftVersionOf(process.env);
 const werftMcpServerParts = werftMcpParts(
   { version: werftVersion },
-  {
-    statusStore: createPostgresWerftStatusStore(db),
-    responseLanguageOf: (sessionId) => sessionResponseLanguage(db, sessionId),
-    authorization,
-  },
+  { ...werftMcpStores(db, installationConfig), authorization },
 );
 const werftMcp = createWerftMcpServer({
   parts: werftMcpServerParts,

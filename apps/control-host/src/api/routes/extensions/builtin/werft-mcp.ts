@@ -2,6 +2,10 @@ import {
   type AuthorizationPolicy,
   docsPart,
   guidePart,
+  type LookAroundProposalStore,
+  lookAroundPart,
+  type RepositoryCommandStore,
+  repositoryCommandsPart,
   statusPart,
   type WerftMcpPart,
   type WerftMcpPartContext,
@@ -12,9 +16,11 @@ import { installedWerftDocs } from "../../../werft-docs.ts";
 /** What a part may read beyond the context. */
 export type WerftMcpPartDeps = {
   statusStore: WerftStatusStore;
+  repositoryCommands: RepositoryCommandStore;
   /** The response language the session's agent fixes, if it fixes one. */
   responseLanguageOf: NonNullable<Parameters<typeof docsPart>[2]>;
   authorization: AuthorizationPolicy;
+  lookAroundProposals: LookAroundProposalStore;
 };
 
 /**
@@ -39,5 +45,9 @@ export function werftMcpParts(
     // The usage guide, its tool for an engine that takes no skill, and the
     // prompts for common checks.
     guidePart(context),
+    repositoryCommandsPart(deps.repositoryCommands),
+
+    // A look-around run's proposals: seen and called in such a run alone.
+    lookAroundPart({ store: deps.lookAroundProposals }),
   ];
 }

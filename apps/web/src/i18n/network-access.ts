@@ -46,7 +46,7 @@ export const networkAccessKo = {
   "networkAccess.pending.editBody": "고친 값은 [저장]을 누를 때 보내집니다.",
   "networkAccess.pending.editSubmit": "고치기",
   "networkAccess.otherPaths":
-    "이 표는 WebFetch와 세션 안 프로그램(curl 등)이 여는 주소입니다.",
+    "이 표는 WebFetch와 세션 안 프로그램(curl 등)이 여는 주소입니다. 웹 검색은 이 표와 따로 정합니다. 검색은 모델 제공사가 대신 하고 결과만 돌려주므로, 켜고 끄기와 검색할 도메인은 웹 검색 설정에서 바꿉니다.",
   "networkAccess.private": "사설 주소",
   "networkAccess.createdBy": "더한 사람 {name} · {at}",
   "networkAccess.createdByUnknown": "알 수 없음",
@@ -160,6 +160,8 @@ export const networkAccessKo = {
     "websocket 같은 연결 바꾸기(풀어 보는 주소에서는 받지 않음)",
   "networkAccess.denied.reason.tls_handshake_failed":
     "도구가 Werft 인증서를 믿지 않았을 수 있음",
+  "networkAccess.denied.reason.web_search_off":
+    "웹 검색이 꺼진 에이전트의 모델 요청에 웹 검색 도구가 들어 있었음",
   "networkAccess.denied.methods": "막힌 메서드: {methods}",
   "networkAccess.denied.gitFetch":
     "git 받기가 막혔습니다. 전체 메서드로 바꾸거나 문서의 받기만 예를 쓰세요.",
@@ -299,7 +301,7 @@ export const networkAccessEn: Record<keyof typeof networkAccessKo, string> = {
     "Your changes are sent when you select Save.",
   "networkAccess.pending.editSubmit": "Update",
   "networkAccess.otherPaths":
-    "This table is the addresses WebFetch and programs in a session (curl and the like) open.",
+    "This table is the addresses WebFetch and programs in a session (curl and the like) open. Web search is set apart from it: the model provider searches and returns only the results, so turn it on or off and pick its domains in the web search settings.",
   "networkAccess.private": "Private address",
   "networkAccess.createdBy": "Added by {name} · {at}",
   "networkAccess.createdByUnknown": "Unknown",
@@ -413,6 +415,8 @@ export const networkAccessEn: Record<keyof typeof networkAccessKo, string> = {
     "a connection upgrade such as websocket (not taken where Werft reads requests)",
   "networkAccess.denied.reason.tls_handshake_failed":
     "the tool may not trust Werft's certificate",
+  "networkAccess.denied.reason.web_search_off":
+    "a model call carried the web search tool while web search is off for the agent",
   "networkAccess.denied.methods": "Refused methods: {methods}",
   "networkAccess.denied.gitFetch":
     "A git fetch was refused. Switch to all methods, or use the fetch-only example in the docs.",
@@ -555,7 +559,7 @@ export const networkAccessJa: Record<keyof typeof networkAccessKo, string> = {
     "直した値は［保存］を押したときに送られます。",
   "networkAccess.pending.editSubmit": "直す",
   "networkAccess.otherPaths":
-    "この表は、WebFetch とセッション内のプログラム（curl など）が開くアドレスです。",
+    "この表は、WebFetch とセッション内のプログラム（curl など）が開くアドレスです。Web 検索はこの表とは別に決めます。検索はモデル提供元が代わりに行い結果だけを返すため、オン・オフと検索するドメインは Web 検索の設定で変えます。",
   "networkAccess.private": "プライベートアドレス",
   "networkAccess.createdBy": "追加した人 {name} · {at}",
   "networkAccess.createdByUnknown": "不明",
@@ -669,6 +673,8 @@ export const networkAccessJa: Record<keyof typeof networkAccessKo, string> = {
     "websocket などの接続切り替え（検査するアドレスでは受け付けない）",
   "networkAccess.denied.reason.tls_handshake_failed":
     "ツールが Werft の証明書を信頼しなかった可能性",
+  "networkAccess.denied.reason.web_search_off":
+    "Web 検索がオフのエージェントのモデル呼び出しに Web 検索ツールが含まれていた",
   "networkAccess.denied.methods": "拒否されたメソッド: {methods}",
   "networkAccess.denied.gitFetch":
     "git の取得が拒否されました。すべてのメソッドに切り替えるか、ドキュメントの取得専用の例を使ってください。",
