@@ -35,6 +35,7 @@ import { encodeEventCursor } from "../cursors.ts";
 import { dbNow, fromDbNow } from "../db-clock.ts";
 import { createPostgresGitHubGateStore } from "../github/github-settings.ts";
 import {
+  createPostgresMemberStore,
   createPostgresSchedulerStore,
   createPostgresSessionReader,
   createSessionUnitOfWorkWithoutSurface as createPostgresSessionUnitOfWork,
@@ -78,6 +79,8 @@ import {
   type TestLaunch,
 } from "../testing/launches.ts";
 import { waitsOn } from "../testing/lock-wait.ts";
+import { allowFor } from "../testing/member-manage-allow.ts";
+import { acting, idOf, person } from "../testing/people.ts";
 import {
   fixtureRelease,
   makeFixtureRelease,
@@ -464,6 +467,108 @@ integration("worker gateway on PostgreSQL", () => {
     if (!next.input) throw new Error("no input delivered");
     return { session, launch: l, claimed, input: next.input };
   }
+
+  test.each(["running", "completed"] as const)(
+    "disabling a requester ends their %s attempt and revokes all its credentials",
+    async (status) => {
+      const workspace = crypto.randomUUID();
+      await db
+        .insert(workspaces)
+        .values({ id: workspace, slug: workspace, name: "Disable requester" });
+      const admin = await person(db, workspace, "admin");
+      const member = await person(db, workspace, "member");
+      const own = await claimAndDeliver(
+        partitionFor("disabled-requester"),
+        workspace,
+      );
+      const other = await claimAndDeliver(
+        partitionFor("other-requester"),
+        workspace,
+      );
+      for (const [run, requester] of [
+        [own, member],
+        [other, admin],
+      ] as const) {
+        const sessionId = run.session.session_id;
+        await db
+          .update(sessions)
+          .set({ workspaceId: workspace, createdByUserId: idOf(requester) })
+          .where(eq(sessions.id, sessionId));
+        await db
+          .update(turns)
+          .set({
+            requesterKind: "user",
+            requesterId: idOf(requester),
+            status,
+            ...(status === "completed" ? { endedAt: new Date() } : {}),
+          })
+          .where(eq(turns.sessionId, sessionId));
+        await db.insert(workerCredentials).values({
+          attemptId: run.claimed.attempt_id,
+          purpose: "mcp",
+          tokenHash: hashWorkerToken(`wem_${crypto.randomUUID()}`),
+          binding: "fixture",
+          expiresAt: new Date(Date.now() + 60_000),
+        });
+      }
+
+      const access = createPostgresMemberStore(db);
+      const actor = acting(admin);
+      const setAccess = (disabled: boolean) =>
+        access.setAccess({
+          actor,
+          decision: allowFor(actor),
+          userId: idOf(member),
+          scope: "membership",
+          disabled,
+          reason: null,
+          receiptId: crypto.randomUUID(),
+        });
+
+      const result = await setAccess(true);
+      expect(result).toMatchObject({ outcome: "changed" });
+      const check = async (run: typeof own, stopped: boolean) => {
+        const [state] = await db
+          .select({
+            attempt: attempts.state,
+            desired: executions.desiredState,
+          })
+          .from(attempts)
+          .innerJoin(executions, eq(executions.id, attempts.executionId))
+          .where(eq(attempts.id, run.claimed.attempt_id));
+        expect(state).toMatchObject(
+          stopped
+            ? { attempt: "lost", desired: "terminated" }
+            : { desired: "running" },
+        );
+        const credentials = await db
+          .select({
+            purpose: workerCredentials.purpose,
+            revokedAt: workerCredentials.revokedAt,
+          })
+          .from(workerCredentials)
+          .where(eq(workerCredentials.attemptId, run.claimed.attempt_id));
+        expect(credentials.map(({ purpose }) => purpose).sort()).toEqual([
+          "egress_report",
+          "gateway",
+          "mcp",
+          "object_store",
+          "packages",
+          "provider",
+          "repository",
+        ]);
+        expect(
+          credentials.every(
+            ({ revokedAt }) => stopped === (revokedAt !== null),
+          ),
+        ).toBe(true);
+      };
+      await check(own, true);
+      await check(other, false);
+      expect(await setAccess(false)).toMatchObject({ outcome: "changed" });
+      await check(own, true);
+    },
+  );
 
   test("bootstrapClaim binds one unassigned session per launch and replays the same binding", async () => {
     const partition = partitionFor("bind");

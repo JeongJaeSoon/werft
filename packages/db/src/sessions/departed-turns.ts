@@ -1,3 +1,4 @@
+import { ENDED_ATTEMPT_STATES } from "@werft-ai/contracts";
 import type { receiptActorOf } from "@werft-ai/platform";
 import {
   and,
@@ -8,16 +9,25 @@ import {
   isNotNull,
   isNull,
   ne,
+  notInArray,
   or,
   sql,
 } from "drizzle-orm";
 import { OPEN_TURN_STATUSES } from "../control-shared.ts";
 import { dbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
-import { pendingRequests, sessions, turns } from "../schema.ts";
+import {
+  attempts,
+  executions,
+  pendingRequests,
+  sessions,
+  turns,
+} from "../schema.ts";
+import { endOpenAttempts } from "./execution-gone.ts";
 import { interruptTurn } from "./interrupt-control.ts";
 import type { ContinuationSources } from "./parked-group.ts";
 import { cancelQueuedInput } from "./recovery-control.ts";
+import { wakeScheduler } from "./scheduler-wake.ts";
 import { shareScopeOf } from "./session-projections.ts";
 
 /** The surface's part in stopping what a departed person asked for. */
@@ -60,6 +70,18 @@ export async function stopRequesterTurns(
       ),
   );
   const running = inArray(turns.status, OPEN_TURN_STATUSES);
+  // An idle attempt can still run processes started by an earlier turn.
+  const liveAttempt = (executionId: typeof sessions.executionId | string) =>
+    tx
+      .select({ id: attempts.id })
+      .from(attempts)
+      .innerJoin(turns, and(eq(turns.attemptId, attempts.id), theirs))
+      .where(
+        and(
+          eq(attempts.executionId, executionId),
+          notInArray(attempts.state, ENDED_ATTEMPT_STATES),
+        ),
+      );
   // Locked in id order, like every transaction that holds several sessions.
   const held = await tx
     .select()
@@ -73,14 +95,17 @@ export async function stopRequesterTurns(
           ? undefined
           : eq(sessions.id, input.sessionId),
         ne(sessions.admissionState, "closed"),
-        inArray(
-          sessions.id,
-          tx
-            .select({ sessionId: turns.sessionId })
-            .from(turns)
-            .where(
-              and(theirs, or(eq(turns.status, "queued"), running, parked)),
-            ),
+        or(
+          inArray(
+            sessions.id,
+            tx
+              .select({ sessionId: turns.sessionId })
+              .from(turns)
+              .where(
+                and(theirs, or(eq(turns.status, "queued"), running, parked)),
+              ),
+          ),
+          exists(liveAttempt(sessions.executionId)),
         ),
       ),
     )
@@ -133,6 +158,23 @@ export async function stopRequesterTurns(
         },
         surface,
       );
+    }
+    if (
+      session.executionId !== null &&
+      (await liveAttempt(session.executionId).limit(1)).length > 0
+    ) {
+      // The session lock fences dispatch and credential issuance while the
+      // attempt is ended. The scheduler removes this generation on wake.
+      await endOpenAttempts(tx, {
+        executionId: session.executionId,
+        endReason: "requester_disabled",
+        now: at,
+      });
+      await tx
+        .update(executions)
+        .set({ desiredState: "terminated" })
+        .where(eq(executions.id, session.executionId));
+      await wakeScheduler(tx, "released");
     }
     stopped += cancelled.length + open.length;
   }
