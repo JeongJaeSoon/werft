@@ -2,7 +2,6 @@ import {
   clampDisplayName,
   parseRequestId,
   type UserLocale,
-  type WorkspaceRole,
 } from "@werft-ai/contracts";
 import {
   BootstrapDoneError,
@@ -22,8 +21,6 @@ import {
   type IssueSetupLinkResult,
   type LiveMembership,
   type MembershipRole,
-  managesMembers,
-  passwordResetVerdict,
   SetupLinkEmailMismatchError,
   SetupLinkInvalidError,
 } from "@werft-ai/platform";
@@ -69,6 +66,10 @@ import {
   passwordOpenTo,
   revokePasswordSessions,
 } from "./login-settings.ts";
+import {
+  recordPrimaryOwnerReset,
+  resetVerdictOn,
+} from "./password-reset-verdict.ts";
 import { isPrimaryOwner, namePrimaryOwner } from "./people-locks.ts";
 import { wakeRevokedWebSessions } from "./web-session-wake.ts";
 
@@ -444,19 +445,7 @@ export async function issuePasswordReset(
       return { outcome: "admin_elsewhere" };
     }
     if (verdict === "primary_owner") {
-      await receiptWrites.insertRequestReceipt(tx, {
-        id: input.receiptId,
-        ownerId: input.workspaceId,
-        requestId: parseRequestId(input.requestId),
-        operation: "issue_password_reset",
-        targetRef: { user_id: input.userId, workspace_id: input.workspaceId },
-        status: "failed",
-        result: { reason_code: "primary_owner" },
-        error: {
-          code: "REVISION_CONFLICT",
-          message: "The primary owner's password is not reset by an admin",
-        },
-      });
+      await recordPrimaryOwnerReset(tx, input);
       return { outcome: "primary_owner" };
     }
     // A password nobody may sign in with is not handed out.
@@ -774,31 +763,6 @@ export async function consumePasswordReset(
       userId: reset.userId,
       workspaceId: reset.workspaceId,
     };
-  });
-}
-
-/**
- * passwordResetVerdict on live membership rows of the issuer and the target:
- * `target` is the target's row in the link's workspace.
- */
-function resetVerdictOn(
-  roles: readonly { userId: string; workspaceId: string; role: string }[],
-  issuerId: string,
-  target: { userId: string; workspaceId: string },
-  primaryOwner: boolean,
-) {
-  const issuer = roles.find(
-    (row) => row.userId === issuerId && row.workspaceId === target.workspaceId,
-  );
-  // The memberships CHECK holds role to the workspace roles.
-  return passwordResetVerdict((issuer?.role as WorkspaceRole) ?? null, {
-    primaryOwner,
-    adminElsewhere: roles.some(
-      (row) =>
-        row.userId === target.userId &&
-        row.workspaceId !== target.workspaceId &&
-        managesMembers(row.role),
-    ),
   });
 }
 
