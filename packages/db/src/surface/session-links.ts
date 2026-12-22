@@ -19,11 +19,11 @@ import {
 } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { lockChannelKind, narrowLinkedSession } from "./channel-scope.ts";
-import { closeProgressLines } from "./muted-lines.ts";
 import {
   markCutTurnsTold,
   slackSessionStopParticipation,
 } from "./channel-stop.ts";
+import { closeProgressLines } from "./muted-lines.ts";
 
 const t = sessionLinks;
 

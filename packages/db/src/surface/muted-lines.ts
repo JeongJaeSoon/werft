@@ -8,12 +8,13 @@ import {
   type UserLocale,
 } from "@werft-ai/contracts";
 import { asWerftNotice, type StoredSourceSet } from "@werft-ai/platform";
-import { type SQL, sql } from "drizzle-orm";
+import { eq, type SQL, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import { slackOutbox } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { MENTION_RETRY_NOTICE_KEY_PREFIX } from "./ports/mentions-waiting.ts";
 import { rowOf } from "./slack-outbox-entry.ts";
+import { released } from "./slack-shared.ts";
 
 // The follow-up's cancellation line shares the prefix and is no progress line.
 const FOLLOW_UP_CANCELLED_PREFIX = `${MENTION_RETRY_NOTICE_KEY_PREFIX}follow-up-cancelled:`;
@@ -59,6 +60,53 @@ export const mutedMentionLine = (row: SQL) => sql`(
       AND ml.channel_id = ${row}.channel_id
       AND ml.thread_id = ${row}.thread_ts
       AND ml.muted AND ml.revoked_at IS NULL AND ml.closed_at IS NULL)))`;
+
+/**
+ * What the mute of its thread makes of claimed row `id` as its send begins:
+ * false when it does not go now (dropped, or waiting for the line it closes),
+ * the post to edit when it closes a line, undefined when the mute has no say.
+ */
+export async function beginMuted(
+  tx: Database,
+  id: string,
+  row: { progressKey: string | null; dedupeKey: string },
+): Promise<false | { ts: string; reposted: boolean } | undefined> {
+  const t = slackOutbox;
+  const update = async (
+    set: { status: "failed"; errorCode: string } | { nextAttemptAt: SQL },
+  ) => {
+    await tx
+      .update(t)
+      .set({ ...released, ...set })
+      .where(eq(t.id, id));
+    return false as const;
+  };
+  const drop = () => update({ status: "failed", errorCode: "not_addressed" });
+  // A mute since the line was written: it does not go.
+  const [muted] = rowsOf<{ id: string }>(
+    await tx.execute(sql`
+      SELECT o.id FROM slack_outbox o
+      WHERE o.id = ${id}::uuid AND ${mutedMentionLine(sql.raw("o"))}`),
+  );
+  if (muted !== undefined) return drop();
+  if (
+    row.progressKey === null ||
+    !row.dedupeKey.startsWith(CLOSED_LINE_KEY_PREFIX)
+  ) {
+    return undefined;
+  }
+  // The close of a muted thread's progress line: an edit of that post once
+  // Slack has it, and never a post of its own.
+  const [line] = await tx
+    .select({ status: t.status, ts: t.slackTs })
+    .from(t)
+    .where(eq(t.dedupeKey, row.progressKey));
+  if (line?.status === "pending" || line?.status === "sending") {
+    return update({ nextAttemptAt: sql`now() + interval '1 second'` });
+  }
+  if (line?.status !== "sent" || line.ts === null) return drop();
+  return { ts: line.ts, reposted: true };
+}
 
 /**
  * Edits the thread's progress lines that are out, or may still go, into one

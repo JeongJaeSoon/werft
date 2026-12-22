@@ -139,27 +139,33 @@ test.each<[MentionTurnLine, "queued" | "leased", keyof typeof ko]>([
   ["late", "queued", "mentionLate"],
   ["resumed", "leased", "mentionResumed"],
   ["retrying", "queued", "mentionRetrying"],
-])("a %s line goes to a thread, and none to a muted one", async (line, state, message) => {
-  await queued(state);
-  await retries().tell(TURN, line);
-  expect((await sends()).map((sent) => sent.text)).toEqual([en[message]]);
+])(
+  "a %s line goes to a thread, and none to a muted one",
+  async (line, state, message) => {
+    await queued(state);
+    await retries().tell(TURN, line);
+    expect((await sends()).map((sent) => sent.text)).toEqual([en[message]]);
 
-  await client.exec("DELETE FROM slack_outbox");
-  await mute();
-  await retries().tell(TURN, line);
-  expect(await sends()).toEqual([]);
-});
+    await client.exec("DELETE FROM slack_outbox");
+    await mute();
+    await retries().tell(TURN, line);
+    expect(await sends()).toEqual([]);
+  },
+);
 
 test.each<[MentionTurnLine, keyof typeof ko]>([
   ["failed", "mentionFailed"],
   ["too_large", "mentionTooLarge"],
   ["expired", "mentionExpired"],
   ["unfinished", "mentionUnfinished"],
-])("a muted thread still hears how a mention ended: %s", async (line, message) => {
-  await mute();
-  await retries().tell(TURN, line);
-  expect((await sends()).map((sent) => sent.text)).toEqual([en[message]]);
-});
+])(
+  "a muted thread still hears how a mention ended: %s",
+  async (line, message) => {
+    await mute();
+    await retries().tell(TURN, line);
+    expect((await sends()).map((sent) => sent.text)).toEqual([en[message]]);
+  },
+);
 
 /** An outbox line of the turn under `dedupeKey`, in `status`. */
 async function lineRow(dedupeKey: string, status = "pending") {
@@ -282,9 +288,7 @@ test("muting a task's thread drops and closes the lines of a mention there too",
       AGENT,
     ],
   );
-  const { createPostgresSessionLinkStore } = await import(
-    "./session-links.ts"
-  );
+  const { createPostgresSessionLinkStore } = await import("./session-links.ts");
   const [link] = (
     await client.query<{ id: string; session_id: string }>(
       "SELECT id, session_id FROM session_links",

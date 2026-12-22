@@ -7247,9 +7247,7 @@ describe.each(ENGINES)(
       const fixture = await agentInSlack("main", { rollout: "on" });
       await deliver(fixture, mention("100.000100"));
       await drain(handler().handle);
-      await db
-        .update(schema.conversationTopics)
-        .set({ mutedAt: new Date() });
+      await db.update(schema.conversationTopics).set({ mutedAt: new Date() });
       const turn = await decided("Once.");
       slack.calls.length = 0;
       slack.reactions.length = 0;

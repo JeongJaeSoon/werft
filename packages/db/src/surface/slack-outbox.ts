@@ -150,19 +150,16 @@ import { sqlLiterals } from "../sql-literals.ts";
 import { rowsOf } from "../statement-rows.ts";
 import {
   closingReportMode,
+  endsProgressMessage,
+  keepsProgressMessage,
   mirrorsInstructions,
   owesInstruction,
   postsPrompts,
-  reportsProgress,
   reportsStartOnly,
   reportsTurns,
   reportsWorkOnly,
 } from "./link-posting.ts";
-import {
-  CLOSED_LINE_KEY_PREFIX,
-  mutedMentionLine,
-  mutedWorkTakes,
-} from "./muted-lines.ts";
+import { beginMuted, mutedWorkTakes } from "./muted-lines.ts";
 import { noticeLocale, sessionNoticeLocale } from "./notice-locale.ts";
 import { cleanupNoticeRow } from "./session-cleanup-notice.ts";
 import { SLACK_OUTBOX_APP_DELETED } from "./slack-app-close.ts";
@@ -429,27 +426,6 @@ async function linkTakesNew(
 }
 
 const UNCERTAIN_PREFIX = "uncertain:";
-
-// Whether link `link` keeps a progress message (progressDue): a primary
-// link with a thread whose report mode is progress.
-const keepsProgressMessage = (link: SQL) => sql`(
-  ${link}.role = 'primary' AND ${link}.thread_id <> '' AND ${reportsProgress(link)}
-)`;
-
-// Whether link `link` has a progress message up (Slack took it, or may be
-// taking it) that it no longer keeps: its mode moved off progress mid-work
-// (a channel's pick, an agent's rollout). The message takes no more
-// updates, but still the work's end (idle, then closed), so it never stays
-// at running. The end is only ever an edit (beginSend): one never up gets
-// none.
-const endsProgressMessage = (link: SQL) => sql`(
-  ${link}.role = 'primary' AND ${link}.thread_id <> '' AND ${reportsTurns(link)}
-  AND EXISTS (
-    SELECT 1 FROM slack_outbox pm
-    WHERE pm.installation_id = ${link}.installation_id
-      AND pm.progress_key = 'progress:' || ${link}.id
-      AND pm.status IN ('sent', 'sending'))
-)`;
 
 // How long a closed link still takes the follow-ups of answers stored before
 // it closed (afterTurnReplies). A follow-up waits for its turn's reply,
@@ -2429,53 +2405,16 @@ export function createPostgresSlackOutboxStore(
           )
           .for("update");
         if (row === undefined) return false;
-        const drop = async () => {
-          await tx
-            .update(t)
-            .set({
-              status: "failed",
-              errorCode: "not_addressed",
-              ...released,
-            })
-            .where(eq(t.id, fence.id));
-          return false;
-        };
-        // A mute since the line was written: it does not go.
-        const [muted] = rowsOf<{ id: string }>(
-          await tx.execute(sql`
-            SELECT o.id FROM slack_outbox o
-            WHERE o.id = ${fence.id}::uuid AND ${mutedMentionLine(sql.raw("o"))}`),
-        );
-        if (muted !== undefined) return drop();
+        const muted = await beginMuted(tx, fence.id, row);
+        if (muted === false) return false;
         // Read again under the message's lock, as a claim made beside
         // another pass's may not have seen it: the update edits the post the
         // last sent one left. A post Slack never confirmed (uncertain, or
         // no ts in its answer) may be in Slack: with no ts known the message
         // stops, and after an edit it may have been the one post again.
-        let progress: { ts: string | null; reposted: boolean } | undefined;
-        if (
-          row.progressKey !== null &&
-          row.dedupeKey.startsWith(CLOSED_LINE_KEY_PREFIX)
-        ) {
-          // The close of a muted thread's progress line: an edit of that
-          // post once Slack has it, and never a post of its own.
-          const [line] = await tx
-            .select({ status: t.status, ts: t.slackTs })
-            .from(t)
-            .where(eq(t.dedupeKey, row.progressKey));
-          if (line?.status === "pending" || line?.status === "sending") {
-            await tx
-              .update(t)
-              .set({
-                ...released,
-                nextAttemptAt: sql`now() + interval '1 second'`,
-              })
-              .where(eq(t.id, fence.id));
-            return false;
-          }
-          if (line?.status !== "sent" || line.ts === null) return drop();
-          progress = { ts: line.ts, reposted: true };
-        } else if (row.progressKey !== null) {
+        let progress: { ts: string | null; reposted: boolean } | undefined =
+          muted;
+        if (progress === undefined && row.progressKey !== null) {
           // The message's own link (a key 'progress:<link id>'), as an
           // enqueue takes it (linkTakesNew): a close under way is waited
           // for, and one after skips the link.

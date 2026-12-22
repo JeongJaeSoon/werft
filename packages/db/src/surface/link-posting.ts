@@ -62,6 +62,27 @@ export const reportsProgress = (link: SQL) => sql`(
   NOT ${unmovedSummary(link)} AND ${reportModeOf(link)} = 'progress'
 )`;
 
+// Whether link `link` keeps a progress message (progressDue): a primary
+// link with a thread whose report mode is progress.
+export const keepsProgressMessage = (link: SQL) => sql`(
+  ${link}.role = 'primary' AND ${link}.thread_id <> '' AND ${reportsProgress(link)}
+)`;
+
+// Whether link `link` has a progress message up (Slack took it, or may be
+// taking it) that it no longer keeps: its mode moved off progress mid-work
+// (a channel's pick, an agent's rollout). The message takes no more
+// updates, but still the work's end (idle, then closed), so it never stays
+// at running. The end is only ever an edit (beginSend): one never up gets
+// none.
+export const endsProgressMessage = (link: SQL) => sql`(
+  ${link}.role = 'primary' AND ${link}.thread_id <> '' AND ${reportsTurns(link)}
+  AND EXISTS (
+    SELECT 1 FROM slack_outbox pm
+    WHERE pm.installation_id = ${link}.installation_id
+      AND pm.progress_key = 'progress:' || ${link}.id
+      AND pm.status IN ('sent', 'sending'))
+)`;
+
 /**
  * Whether a link's thread hears only of its work's ends (`notify_only`,
  * `progress`): the reply once nothing is left to run, each failure, a

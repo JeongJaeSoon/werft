@@ -196,20 +196,26 @@ describe("`!status` in a thread whose progress lines are muted", () => {
   test.each([
     ["a conversation's thread", false],
     ["a task's thread", true],
-  ])("%s names the try again and the lateness it was not told of", async (_name, work) => {
-    expect(await said(work, true, waiting)).toEqual(
-      expect.arrayContaining([retrying, late, { message: "statusMuted" }]),
-    );
-  });
+  ])(
+    "%s names the try again and the lateness it was not told of",
+    async (_name, work) => {
+      expect(await said(work, true, waiting)).toEqual(
+        expect.arrayContaining([retrying, late, { message: "statusMuted" }]),
+      );
+    },
+  );
 
   test.each([
     ["a conversation's thread", false],
     ["a task's thread", true],
-  ])("%s that is not muted, which got the lines, says neither", async (_name, work) => {
-    const told = await said(work, false, waiting);
-    expect(told).not.toContainEqual(retrying);
-    expect(told).not.toContainEqual(late);
-  });
+  ])(
+    "%s that is not muted, which got the lines, says neither",
+    async (_name, work) => {
+      const told = await said(work, false, waiting);
+      expect(told).not.toContainEqual(retrying);
+      expect(told).not.toContainEqual(late);
+    },
+  );
 });
 
 describe("`!status` of work its session then refuses", () => {
