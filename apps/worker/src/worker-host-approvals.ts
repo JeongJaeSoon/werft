@@ -509,6 +509,17 @@ export class TurnApprovals {
     this.admissionHold = hold;
   }
 
+  /**
+   * For a worker told to stop: asks the turn the engine has to stop before its
+   * next tool, so it goes on in another worker from its checkpoint. One that
+   * reaches no tool in time ends as it would have.
+   */
+  standForDrain(run: AgentRun): void {
+    const { turn } = this.deps;
+    if (turn?.sent !== true || turn.closed) return;
+    this.boundaryGate(run).stand(DRAIN_STOP_REASON);
+  }
+
   boundaryGate(run: AgentRun): BoundaryGateHost {
     return boundaryGateOf<Turn>({
       logger: this.deps.logger,

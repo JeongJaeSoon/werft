@@ -8,7 +8,6 @@ import type {
   ParkDeclinedRequest,
   ReleaseRequest,
   ReleaseResponse,
-  TranscriptReport,
   WorkerScope,
 } from "@werft-ai/contracts";
 import {
@@ -35,7 +34,6 @@ import {
 import { noteTurnCoAuthor } from "./attribution-repair.ts";
 import {
   askAfterPoll,
-  DRAIN_STOP_REASON,
   LONG_RUN_STOP_REASON,
   stoppedTurnReason,
 } from "./boundary-stop.ts";
@@ -82,6 +80,7 @@ import {
   type ClaimedLease,
   clearTurnTimers,
   concernsTurn,
+  countStop,
   cuttable,
   ENGINE_EXIT_GRACE_MS,
   frameTurn,
@@ -96,12 +95,12 @@ import {
   releaseReason,
   type Settlement,
   type Stop,
-  stopCount,
   TELEMETRY_SHUTDOWN_MS,
   TOOL_USE_FRAME_WAIT_MS,
   type Turn,
   type TurnOutcome,
   terminalOf,
+  transcriptReportOf,
   unknownOutcome,
   unsavedTerminal,
   type WorkerHostOptions,
@@ -363,21 +362,12 @@ export class WorkerHost {
   /**
    * Asks the loop to wind down at the next safe point; safe from a signal
    * handler. A turn waiting only on a person is parked rather than held to
-   * the drain budget and denied. Any other turn the engine has is asked to
-   * stop before its next tool, so it goes on in another worker from its
-   * checkpoint instead of being given up when the budget is spent; one that
-   * reaches no tool in time ends as it would have.
+   * the drain budget and denied.
    */
   drain(reason: string): void {
     const draining = this.stopping === undefined;
     this.stop({ kind: "drain", reason, requested: true });
-    if (!draining) return;
-    const turn = this.turn;
-    const run = this.engine;
-    if (run !== undefined && turn?.sent === true && !turn.closed) {
-      this.approvals.boundaryGate(run).stand(DRAIN_STOP_REASON);
-    }
-    void this.drainPark();
+    if (draining) void this.drainPark();
   }
 
   async runLoop(): Promise<WorkerRunSummary> {
@@ -529,7 +519,7 @@ export class WorkerHost {
           not_found_beats: beats,
         }),
       onControlPending: () => this.pending?.poll(true),
-      transcript: () => this.transcriptReport(),
+      transcript: () => transcriptReportOf(this.checkpoints, this.mirrorError),
     });
     this.options.gateway.holdWhile?.(() => this.ownershipUnconfirmed);
 
@@ -611,7 +601,7 @@ export class WorkerHost {
       else this.stop({ kind: "failed", reason: releaseReason(error) });
       this.logger.error("worker.failed", { reason: describe(error) });
       await this.shutdown(run);
-      this.countStop();
+      countStop(this.logger, this.stopping);
       return {
         outcome: this.stopping?.kind === "lost" ? "lease_lost" : "failed",
         reason: describe(error),
@@ -620,7 +610,7 @@ export class WorkerHost {
     }
     await this.shutdown(run);
     // Read after the shutdown: the lease can still be lost while it runs.
-    const stop = this.countStop();
+    const stop = countStop(this.logger, this.stopping);
     return {
       outcome:
         stop.kind === "lost"
@@ -635,16 +625,6 @@ export class WorkerHost {
       reason: stop.reason,
       turns: this.turns,
     };
-  }
-
-  /**
-   * Counted once, after the shutdown: `worker.stopping` repeats when a drain
-   * loses its lease or its release proves to have been the pause.
-   */
-  private countStop(): Stop {
-    const stop = this.stopping ?? { kind: "drain", reason: "loop ended" };
-    this.logger.info("worker.stopped", stopCount(stop));
-    return stop;
   }
 
   /** Read through getters: the field changes across awaits, which narrowing cannot see. */
@@ -2444,6 +2424,7 @@ export class WorkerHost {
    * no checkpoint leaves the drain as it was.
    */
   private async drainPark(): Promise<void> {
+    if (this.engine !== undefined) this.approvals.standForDrain(this.engine);
     for (;;) {
       const run = this.engine;
       const turn = this.turn;
@@ -2784,15 +2765,6 @@ export class WorkerHost {
   }
 
   /** Absent while the port binds no mirror, so such a worker beats unchanged. */
-  private transcriptReport(): TranscriptReport | undefined {
-    const mirror = this.checkpoints.mirror?.();
-    if (mirror === undefined) return undefined;
-    return {
-      persisted_at: mirror.persistedAt?.toISOString() ?? null,
-      mirror_error: this.mirrorError ?? null,
-    };
-  }
-
   private onWarning(warning: RuntimeWarning): void {
     if (warning.kind !== "transcript_mirror_failed") return;
     // Latched for the run like the ledger's own: the engine has given up on

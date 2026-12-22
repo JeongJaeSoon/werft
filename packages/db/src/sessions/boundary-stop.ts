@@ -292,13 +292,11 @@ const BOUNDARY_ENDS: Record<
   },
 };
 
-function isBoundaryEnd(reason: string | null): reason is BoundaryEndReason {
-  return reason !== null && Object.hasOwn(BOUNDARY_ENDS, reason);
-}
-
 /** Whether `reason` is the terminal reason of a turn a boundary stop ended. */
-export function endedAtBoundary(reason: string | null): boolean {
-  return isBoundaryEnd(reason);
+export function endedAtBoundary(
+  reason: string | null,
+): reason is BoundaryEndReason {
+  return reason !== null && Object.hasOwn(BOUNDARY_ENDS, reason);
 }
 
 /**
@@ -343,7 +341,7 @@ export async function carryStoppedTurnOn(
     .from(turns)
     .where(eq(turns.id, input.turnRowId));
   if (!stopped) throw new Error("The stopped turn is gone");
-  if (!isBoundaryEnd(stopped.terminalReason)) {
+  if (!endedAtBoundary(stopped.terminalReason)) {
     throw new Error("The stopped turn did not end at a boundary");
   }
   const { message, record, workerStays } =

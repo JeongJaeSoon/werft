@@ -10,6 +10,7 @@ import type {
   RuntimeConfig,
   SessionRuntime,
   TerminalTurnStatus,
+  TranscriptReport,
   TurnContextReport,
   WorkspaceDescriptor,
 } from "@werft-ai/contracts";
@@ -262,14 +263,34 @@ export type Stop = {
   cause?: "budget_exceeded" | "drain_requested";
 };
 
-/** The `worker_stops_total` log fields of the stop an attempt ended on. */
-export function stopCount(stop: Stop) {
+/**
+ * Logs the `worker_stops_total` count of the stop an attempt ended on, and
+ * gives that stop; none is a loop that ran out, which counts as a drain.
+ * Once, after the shutdown: `worker.stopping` repeats when a drain loses its
+ * lease or its release proves to have been the pause.
+ */
+export function countStop(logger: WorkerLogger, ended: Stop | undefined): Stop {
+  const stop: Stop = ended ?? { kind: "drain", reason: "loop ended" };
   const signalled = stop.kind === "drain" && stop.requested === true;
-  return {
+  logger.info("worker.stopped", {
     kind: stop.kind,
     cause: stop.cause ?? (signalled ? "drain_signal" : stop.kind),
     metric: "worker_stops_total",
     value: 1,
+  });
+  return stop;
+}
+
+/** What a heartbeat tells of the transcript mirror, when the port keeps one. */
+export function transcriptReportOf(
+  checkpoints: WorkerCheckpointPort,
+  mirrorError: string | undefined,
+): TranscriptReport | undefined {
+  const mirror = checkpoints.mirror?.();
+  if (mirror === undefined) return undefined;
+  return {
+    persisted_at: mirror.persistedAt?.toISOString() ?? null,
+    mirror_error: mirrorError ?? null,
   };
 }
 
