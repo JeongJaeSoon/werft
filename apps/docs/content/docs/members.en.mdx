@@ -113,6 +113,16 @@ For session takeover and suspending an account across the installation, see [Off
 | `409 ACCOUNT_DISABLED` | Attempted to change role or re-enable a suspended account |
 | `409 MEMBER_DISABLED` | Attempted to change the role of a disabled member (re-enable first) |
 
+## Assign roles and permissions
+
+Admins can adjust access for teams and individuals in **Roles and permissions** while keeping the two base roles. For example, a reviewer can read the audit log. Reading a session outside its share still requires the primary owner to give a reason and a reference.
+
+1. In **Roles and groups**, create a group that allows `audit_log.read`. You can combine several groups in a role.
+2. In **Assignments**, choose a team or member. Select one or more roles and groups, or set an exception for an action. A denial from any source takes precedence.
+3. Select **Review changes** and check additions, edits and removals before saving. In **Effective access**, choose a member to see the saved decisions and their sources.
+
+Revoking submission access can interrupt a turn that person requested. Queued inputs are checked again before execution. Export the current policy before importing JSON or YAML. An import replaces the entire policy for the same workspace.
+
 ## Manage teams and team roles
 
 Teams group members for agent administration and responsible-team ownership. Only workspace admins create, edit, or delete teams, on the console screen only; these actions are not for API keys or scripts (a team's own members also set its managing channel, item 5 below). Every signed-in member reads which teams exist and who is in them, read-only (`GET /v1/teams`, `GET /v1/teams/{team_id}`; an API key, a personal one included, gets `403` `web_session_required`). For a team you are not in, only the active members' names and team roles are shown, never their email. Each line of the list also names the team's leads (`leads`: `user_id` and `display_name` only, earliest added first), so showing who leads a team needs no read of each team. Your own teams are `GET /v1/my-teams`. In the console, the menu under your name at the bottom of the sidebar lists your teams and **View all teams** (on a phone, **My teams** under **More**), and the Teams page shows every team and its people. The agents a team manages are shown only to that team's people and to admins.

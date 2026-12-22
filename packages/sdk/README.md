@@ -36,7 +36,7 @@ const { scopes, availability, usage } = await readSessionAccess(werft, sessionId
 console.log(scopes, availability.wait_reason, usage.budget_exceeded);
 ```
 
-`features.start_fresh_available`은 세션 상태가 새 출발을 지원하는지 표시한다. 실제 요청에는 호출자 권한과 대상별 검사가 추가로 필요하다. `permissions`는 워크스페이스의 관리 동작이고 `scopes`는 현재 호출 범위다. 개인 키로는 발급자의 관리 권한을 쓸 수 없다.
+`features.start_fresh_available`은 세션 상태가 새 출발을 지원하는지 표시한다. 실제 요청에는 호출자 권한과 대상별 검사가 추가로 필요하다. `permissions`는 관리 동작 목록이다. 개인 키로 조회하면 발급자의 관리 권한은 전달되지 않아 목록이 비어 있다. `scopes`에는 키가 허용하는 범위에서 사용자에게 거부된 세션 입력과 제어를 뺀 결과가 담긴다. 권한을 바꾼 뒤에는 다시 조회한다.
 
 `usage`에 비용 추정치와 집계 완전성, 한도와 소진 여부가 함께 있다. `availability.wait_reason`이 `waiting_for_slot`이면 실행 자리가 날 때까지 대기 중이다. 세 조회의 시점은 다를 수 있다. 이 호출로 실행 자리가 예약되지는 않는다.
 

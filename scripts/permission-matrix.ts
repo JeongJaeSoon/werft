@@ -10,22 +10,15 @@ console.log(
 console.log("| --- | --- | --- | --- | --- | --- | --- | --- |");
 const mark = (yes: boolean) => (yes ? "예" : "—");
 for (const row of permissionMatrix) {
-  console.log(
-    "|",
+  const cells = [
     row.action,
-    "|",
     row.roles.join(", ") || "—",
-    "|",
     row.scope ?? "—",
-    "|",
     mark(row.agent_admin),
-    "|",
     mark(row.primary_owner),
     mark(row.outside_share),
-    "|",
     mark(row.assignable),
-    "|",
     row.check,
-    "|",
-  );
+  ];
+  console.log(`| ${cells.join(" | ")} |`);
 }

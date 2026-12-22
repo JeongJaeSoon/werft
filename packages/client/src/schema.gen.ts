@@ -1542,7 +1542,7 @@ export interface paths {
         };
         /**
          * The authenticated principal, user and workspace
-         * @description Says who the credential authenticates as and what it may do: the principal with its scopes, the workspace, and for a cookie session the user and the management actions its role holds (`permissions`). An API key has no user, so `user` is null and `permissions` is empty; `workspace` is the key's workspace, or null for a legacy key that predates workspaces. The web app boots from this. It changes nothing.
+         * @description Returns the authenticated principal and workspace. The principal retains its credential scopes. Top-level `scopes` excludes `sessions:write` or `sessions:control` when the person cannot submit or control a session. For a cookie session, `permissions` lists management actions after workspace assignments and primary ownership checks. Each request still checks its target. For an API key, `user` is null and `permissions` is empty. A legacy key may have no workspace.
          *
          *     **Scope:** `sessions:read` (API key or cookie session).
          */
@@ -5935,7 +5935,7 @@ export interface paths {
         };
         /**
          * Read roles, groups, assignments and the permission matrix
-         * @description Signed-in workspace admins (`member.manage`). Returns the current revision, base role rules, active members and teams. Only actions marked assignable accept overrides. A role or scope alone cannot grant access to a private resource.
+         * @description Signed-in workspace admins (`member.manage`). Returns the current revision, base role rules, active members and teams. Only actions marked `assignable` accept overrides. On a matrix row, `primary_owner` requires the workspace's primary owner. On a member, it identifies that person. Private resources also require a visibility check.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope.
          */
@@ -31724,7 +31724,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The authenticated principal; `scopes` is what it may do. */
+            /** @description The caller and the actions available before resource checks. */
             200: {
                 headers: {
                     "X-Request-Id": components["headers"]["RequestId"];
