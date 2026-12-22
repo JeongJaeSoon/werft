@@ -22,12 +22,16 @@ import {
 } from "@werft-ai/ui";
 import { Plus } from "lucide-react";
 import { useState } from "react";
-import { isMessageKey, type Translate, useI18n } from "../../i18n/i18n.tsx";
+import {
+  isMessageKey,
+  type MessageKey,
+  type Translate,
+  useI18n,
+} from "../../i18n/i18n.tsx";
 
 function label(t: Translate, action: AuthorizationAction) {
-  const key = `permissions.${action}`;
-  const shared = `permission.${action}`;
-  return isMessageKey(key) ? t(key) : isMessageKey(shared) ? t(shared) : action;
+  const key: MessageKey = `permission.${action}`;
+  return isMessageKey(key) ? t(key) : action;
 }
 
 type Matrix = WorkspacePermissions["matrix"];
@@ -199,11 +203,9 @@ function Rules({
                       change({ permissions });
                     }}
                   >
-                    {(["unset", "allow", "deny"] as const).map((v) => (
-                      <option key={v} value={v}>
-                        {t(`permissions.${v}`)}
-                      </option>
-                    ))}
+                    <option value="unset">{t("permissions.unset")}</option>
+                    <option value="allow">{t("permissions.allow")}</option>
+                    <option value="deny">{t("permissions.deny")}</option>
                   </NativeSelect>
                 }
               />
@@ -340,7 +342,7 @@ function targetName(
 ) {
   const list = target.kind === "user" ? data.users : data.teams;
   return [
-    t(`permissions.${target.kind}`),
+    t(target.kind === "user" ? "permissions.user" : "permissions.team"),
     list.find((u) => u.id === target.id)?.name ?? t("permissions.inactive"),
     target.id.slice(-8),
   ].join(" · ");
@@ -476,20 +478,22 @@ export function Changes({
               {t(
                 change === "edit"
                   ? "permissions.change"
-                  : `permissions.${change}`,
+                  : change === "add"
+                    ? "permissions.add"
+                    : "permissions.remove",
               )}{" "}
               · <bdi>{name ?? id}</bdi>
             </summary>
             {(
               [
-                ["before", before, data.policy],
-                ["after", after, preview.policy],
+                ["permissions.before", before, data.policy],
+                ["permissions.after", after, preview.policy],
               ] as const
             ).map(
               ([side, value, policy]) =>
                 value && (
                   <div key={side} className="py-2 [overflow-wrap:anywhere]">
-                    <strong>{t(`permissions.${side}`)}</strong>
+                    <strong>{t(side)}</strong>
                     {"name" in value && (
                       <div>
                         <bdi>{value.name}</bdi>

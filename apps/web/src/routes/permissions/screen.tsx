@@ -91,7 +91,12 @@ function MemberAccess({ data }: { data: WorkspacePermissions }) {
   );
 }
 
-const tabs = ["matrix", "edit", "assign", "effective"] as const;
+const tabs = [
+  ["matrix", "permissions.matrix"],
+  ["edit", "permissions.edit"],
+  ["assign", "permissions.assign"],
+  ["effective", "permissions.effective"],
+] as const;
 
 function Editor({ data }: { data: WorkspacePermissions }) {
   const { t } = useI18n();
@@ -301,9 +306,9 @@ function Editor({ data }: { data: WorkspacePermissions }) {
                   variant="line"
                   className="max-w-full flex-wrap justify-start gap-y-1"
                 >
-                  {tabs.map((id) => (
+                  {tabs.map(([id, label]) => (
                     <TabsTrigger key={id} value={id}>
-                      {t(`permissions.${id}`)}
+                      {t(label)}
                     </TabsTrigger>
                   ))}
                 </TabsList>
