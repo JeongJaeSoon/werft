@@ -98,6 +98,7 @@ step_kata() {
     --namespace kube-system --wait --timeout 10m \
     --set k8sDistribution=k3s \
     --set shims.disableAll=true --set "shims.${HYPERVISOR}.enabled=true" \
+    --set "defaultShim.amd64=${HYPERVISOR}" \
     --set "kubectlImage.reference=${KUBECTL_IMAGE}" --set kubectlImage.tag=
   local i
   for ((i = 0; i < 60; i++)); do
