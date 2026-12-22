@@ -48,17 +48,20 @@ export async function comparePngs(
         };
       }
       const out = new ImageData(b.width, b.height);
+      const pa = a.data;
+      const pb = b.data;
+      const at = (data: Uint8ClampedArray, j: number) => data[j] ?? 0;
       let changed = 0;
-      for (let i = 0; i < b.data.length; i += 4) {
+      for (let i = 0; i < pb.length; i += 4) {
         const moved =
-          Math.abs(a.data[i] - b.data[i]) > tolerance ||
-          Math.abs(a.data[i + 1] - b.data[i + 1]) > tolerance ||
-          Math.abs(a.data[i + 2] - b.data[i + 2]) > tolerance ||
-          Math.abs(a.data[i + 3] - b.data[i + 3]) > tolerance;
+          Math.abs(at(pa, i) - at(pb, i)) > tolerance ||
+          Math.abs(at(pa, i + 1) - at(pb, i + 1)) > tolerance ||
+          Math.abs(at(pa, i + 2) - at(pb, i + 2)) > tolerance ||
+          Math.abs(at(pa, i + 3) - at(pb, i + 3)) > tolerance;
         if (moved) changed += 1;
-        out.data[i] = moved ? 255 : b.data[i];
-        out.data[i + 1] = moved ? 0 : b.data[i + 1];
-        out.data[i + 2] = moved ? 0 : b.data[i + 2];
+        out.data[i] = moved ? 255 : at(pb, i);
+        out.data[i + 1] = moved ? 0 : at(pb, i + 1);
+        out.data[i + 2] = moved ? 0 : at(pb, i + 2);
         out.data[i + 3] = moved ? 255 : 64;
       }
       if (changed === 0) return { width: b.width, height: b.height, changed };
