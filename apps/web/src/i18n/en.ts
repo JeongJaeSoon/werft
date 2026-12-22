@@ -25,7 +25,6 @@ import { auditLogEn } from "./audit-log.ts";
 import { authEn } from "./auth.ts";
 import { budgetTimeZoneEn } from "./budget-time-zone.ts";
 import { commonEn } from "./common.ts";
-import { conversationRuntimesEn } from "./conversation-runtimes.ts";
 import { dmEn } from "./dm.ts";
 import { errorsEn } from "./errors.ts";
 import { executionLimitsEn } from "./execution-limits.ts";
@@ -504,7 +503,6 @@ export const en: Record<MessageKey, string> = {
   ...dmEn,
   ...rosterEn,
   ...executionLimitsEn,
-  ...conversationRuntimesEn,
   ...budgetTimeZoneEn,
   ...slackChannelKindCheckEn,
   ...auditLogEn,

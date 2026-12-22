@@ -93,11 +93,6 @@ import {
   budgetTimeZoneKo,
 } from "./budget-time-zone.ts";
 import { commonEn, commonJa, commonKo } from "./common.ts";
-import {
-  conversationRuntimesEn,
-  conversationRuntimesJa,
-  conversationRuntimesKo,
-} from "./conversation-runtimes.ts";
 import { dmEn, dmJa, dmKo } from "./dm.ts";
 import { en, slackEn } from "./en.ts";
 import { errorsEn, errorsJa, errorsKo } from "./errors.ts";
@@ -782,7 +777,6 @@ describe("i18n", () => {
         dmKo,
         rosterKo,
         executionLimitsKo,
-        conversationRuntimesKo,
         budgetTimeZoneKo,
         slackChannelKindCheckKo,
         auditLogKo,
@@ -853,7 +847,6 @@ describe("i18n", () => {
         dmJa,
         rosterJa,
         executionLimitsJa,
-        conversationRuntimesJa,
         budgetTimeZoneJa,
         slackChannelKindCheckJa,
         auditLogJa,
@@ -924,7 +917,6 @@ describe("i18n", () => {
         dmEn,
         rosterEn,
         executionLimitsEn,
-        conversationRuntimesEn,
         budgetTimeZoneEn,
         slackChannelKindCheckEn,
         auditLogEn,

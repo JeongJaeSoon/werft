@@ -25,7 +25,6 @@ import { auditLogKo } from "./audit-log.ts";
 import { authKo } from "./auth.ts";
 import { budgetTimeZoneKo } from "./budget-time-zone.ts";
 import { commonKo } from "./common.ts";
-import { conversationRuntimesKo } from "./conversation-runtimes.ts";
 import { dmKo } from "./dm.ts";
 import { errorsKo } from "./errors.ts";
 import { executionLimitsKo } from "./execution-limits.ts";
@@ -505,7 +504,6 @@ export const ko = {
   ...loginMethodsKo,
   ...loginProvidersKo,
   ...executionLimitsKo,
-  ...conversationRuntimesKo,
   ...budgetTimeZoneKo,
   ...slackChannelKindCheckKo,
   ...auditLogKo,

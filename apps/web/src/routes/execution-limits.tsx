@@ -902,13 +902,6 @@ function TurnsRow({
               ]
         }
       />
-      <Text variant="meta">
-        <TextLink asChild underline="always">
-          <Link to="/settings/workspace/conversation-runtimes">
-            {t("conversationRuntimes.limitsLink")}
-          </Link>
-        </TextLink>
-      </Text>
     </FormRow>
   );
 }

@@ -38,7 +38,6 @@ import {
   auditLogSearch,
 } from "./routes/audit-log.tsx";
 import { BootstrapScreen } from "./routes/bootstrap.tsx";
-import { ConversationRuntimesScreen } from "./routes/conversation-runtimes.tsx";
 import { DmAgentScreen, type DmSearch, dmSearch } from "./routes/dm.tsx";
 import { ExecutionLimitsScreen } from "./routes/execution-limits.tsx";
 import { HomeScreen } from "./routes/home.tsx";
@@ -521,12 +520,6 @@ const executionLimits = createRoute({
   component: ExecutionLimitsScreen,
 });
 
-const conversationRuntimes = createRoute({
-  getParentRoute: () => authed,
-  path: "/settings/workspace/conversation-runtimes",
-  component: ConversationRuntimesScreen,
-});
-
 const runtimePackages = createRoute({
   getParentRoute: () => authed,
   path: "/settings/workspace/runtime/packages",
@@ -703,7 +696,6 @@ const routeTree = root.addChildren([
     loginProviders,
     loginProvider,
     executionLimits,
-    conversationRuntimes,
     runtimePackages,
     auditLog,
     ownerlessAgents,
