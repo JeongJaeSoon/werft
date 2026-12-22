@@ -266,7 +266,20 @@ describe("what a look-around run proposed, in its routine's channel", () => {
   };
 
   test("a card a press finds is the one in Slack, in its routine's channel, judged in the channel's conversation", async () => {
+    await createPostgresConversationStore(db).findOrCreateConversation({
+      kind: "channel",
+      workspaceId: world.workspaceId,
+      agentId: world.agentId,
+      teamId: "T1",
+      channelId: "C9",
+    });
     const conversationId = await channelConversation();
+    const [binding] = (
+      await client.query<{ id: string }>(
+        "SELECT id FROM surface_bindings WHERE agent_id = $1 AND external_surface_id = 'C1'",
+        [world.agentId],
+      )
+    ).rows;
     const alone = await run();
     const id = await proposal(alone.runId, "fix the flaky test");
     await post();
@@ -279,9 +292,19 @@ describe("what a look-around run proposed, in its routine's channel", () => {
       turnId: null,
       sourceTs: "100.000300",
       lookAround: { cardTs: "100.000300", startPostTs: null },
-      thread: { teamId: "T1", channelId: "C1", threadTs: "100.000300" },
+      thread: {
+        teamId: "T1",
+        channelId: "C1",
+        threadTs: "100.000300",
+        surfaceBindingId: binding?.id,
+      },
     });
     expect(await startable(id, randomUUID())).toBeNull();
+    await client.query(
+      "UPDATE surface_bindings SET status = 'revoked', revoked_at = now() WHERE id = $1",
+      [binding?.id],
+    );
+    expect((await startable(id))?.thread.surfaceBindingId).toBeNull();
 
     const listed = await run();
     const first = await proposal(listed.runId, "one");
