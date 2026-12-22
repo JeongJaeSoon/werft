@@ -57,6 +57,45 @@ test("a member following a direct link never requests the directory", async () =
   expect(api.calls.some((c) => c.path === endpoint)).toBe(false);
 });
 
+test("what a team member may do inside their agent is conditional in the table, not unset", async () => {
+  const read = (action: "usage.agent_read" | "usage.people_read") => ({
+    action,
+    roles: ["admin" as const],
+    scope: null,
+    check: "role" as const,
+    assignable: false,
+    primary_owner: false,
+    outside_share: false,
+    agent_admin: false,
+    agent_inside: action === "usage.agent_read",
+  });
+  renderAt(page, {
+    ...routes,
+    [`GET ${endpoint}`]: () =>
+      json(200, {
+        ...current,
+        matrix: [read("usage.agent_read"), read("usage.people_read")],
+      }),
+  });
+  const cells = async (name: RegExp) =>
+    within(await screen.findByRole("row", { name }))
+      .getAllByRole("cell")
+      .slice(1)
+      .map((cell) => cell.textContent);
+  expect(await cells(/usage\.agent_read/)).toEqual([
+    "어드민허용",
+    "멤버대상 확인",
+    "에이전트 관리자대상 확인",
+    "할당고정",
+  ]);
+  expect(await cells(/usage\.people_read/)).toEqual([
+    "어드민허용",
+    "멤버미지정",
+    "에이전트 관리자—",
+    "할당고정",
+  ]);
+});
+
 test("an administrator reviews a personal denial before saving only the reviewed document and revision", async () => {
   const user = await setupUser();
   let saved: PermissionPolicySnapshot | null = null;
