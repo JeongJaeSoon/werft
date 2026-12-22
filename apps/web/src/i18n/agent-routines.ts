@@ -2,7 +2,7 @@ export const agentRoutinesKo = {
   "agent.tabs.routines": "정해진 시간 실행",
   "agent.routines.title": "정해진 시간 실행",
   "agent.routines.hint":
-    "정해진 시각마다 에이전트가 Slack 채널에서 할 일을 받아 새 세션을 엽니다. 만들기는 이 에이전트의 관리자가 합니다. 멈춤은 관리자, 만든 사람, 그 채널에서 일을 시킬 수 있는 사람이, 다시 켜기와 지우기는 관리자와 만든 사람이 합니다.",
+    "정해진 시각마다 에이전트가 Slack 채널에서 할 일을 받아 새 세션을 엽니다. 만들기는 이 에이전트의 관리자가 합니다. 멈춤은 관리자, 만든 사람, 그 채널에서 일을 시킬 수 있는 담당 팀 사람이, 다시 켜기와 지우기는 관리자와 만든 사람이 합니다.",
   "agent.routines.counts":
     "이 에이전트에 켜진 정해진 시간 실행 {on}개, 하루 예상 {runs}번",
   "agent.routines.create": "새 루틴",
@@ -167,7 +167,7 @@ export const agentRoutinesEn: Record<keyof typeof agentRoutinesKo, string> = {
   "agent.tabs.routines": "Scheduled runs",
   "agent.routines.title": "Scheduled runs",
   "agent.routines.hint":
-    "At each scheduled time the agent is given its task in a Slack channel and opens a new session. The agent's managers create them. Managers, the person who created one and anyone who may start work in its channel pause it; managers and the person who created it turn it on again and delete it.",
+    "At each scheduled time the agent is given its task in a Slack channel and opens a new session. The agent's managers create them. Managers, the person who created one and anyone of the managing team who may start work in its channel pause it; managers and the person who created it turn it on again and delete it.",
   "agent.routines.counts":
     "Turned on for this agent: {on}. Expected runs a day: {runs}.",
   "agent.routines.create": "New routine",
@@ -337,7 +337,7 @@ export const agentRoutinesJa: Record<keyof typeof agentRoutinesKo, string> = {
   "agent.tabs.routines": "定期実行",
   "agent.routines.title": "定期実行",
   "agent.routines.hint":
-    "決めた時刻ごとに、エージェントが Slack チャンネルでタスクを受け取り新しいセッションを開きます。作成はこのエージェントの管理者が行います。停止は管理者、作成した人、そのチャンネルで作業を依頼できる人が、再開と削除は管理者と作成した人が行います。",
+    "決めた時刻ごとに、エージェントが Slack チャンネルでタスクを受け取り新しいセッションを開きます。作成はこのエージェントの管理者が行います。停止は管理者、作成した人、そのチャンネルで作業を依頼できる担当チームの人が、再開と削除は管理者と作成した人が行います。",
   "agent.routines.counts":
     "このエージェントで有効な定期実行 {on}件、1日の予定 {runs}回",
   "agent.routines.create": "新しいルーティン",
