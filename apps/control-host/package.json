@@ -11,7 +11,6 @@
     "start": "bun run src/main.ts api",
     "scheduler": "bun run src/main.ts scheduler --once",
     "reconciler": "bun run src/main.ts reconciler --once",
-    "keys": "bun run src/cli/keys.ts",
     "bootstrap-owner": "bun run src/main.ts admin bootstrap-owner",
     "grants": "bun run src/cli/grants.ts",
     "slack-install": "bun run src/cli/slack-install.ts",

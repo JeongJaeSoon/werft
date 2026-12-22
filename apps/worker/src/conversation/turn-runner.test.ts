@@ -951,11 +951,27 @@ describe("a conversation turn's repository read tools", () => {
     ]);
   });
 
+  test("a turn given the five repository read tools an older control host serves gives its engine those five, never the changed-files or CI log reads", async () => {
+    const { module, seen } = reading("no_reply", { reason: "quiet" });
+    const { runner } = runnerWith(module);
+    const older = [
+      "list_repositories",
+      "read_repository_tree",
+      "read_repository_file",
+      "read_pull_request",
+      "read_ci_status",
+    ];
+    expect((await runner.run(own(older), live())).outcome).toBe("completed");
+    expect(toolsOf(seen)).toEqual([...READS, ...older, ...OWN]);
+    expect(toolsOf(seen)).not.toContain("read_pull_request_files");
+    expect(toolsOf(seen)).not.toContain("read_ci_log");
+  });
+
   test("a turn given repository read tools gives its engine those this runtime knows, in its own order, and how to read for a plan; a name it does not know is passed over", async () => {
     const { module, seen } = reading("no_reply", { reason: "quiet" });
     const { runner } = runnerWith(module);
     const given = own([
-      "read_ci_log",
+      "read_pull_request_patch",
       "read_repository_file",
       "list_repositories",
     ]);

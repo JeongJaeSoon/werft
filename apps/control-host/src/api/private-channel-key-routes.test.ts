@@ -513,8 +513,8 @@ describe("a key on a session stopped for a deleted Slack source", () => {
       expect(await status(SESSION, kind)).toEqual({
         appendSessionMessage: "404 NOT_FOUND",
         resumeSession: "404 NOT_FOUND",
-        // Only an operator key answers: the /v1 middleware refuses these two
-        // kinds before any session is named.
+        // No key answers: the /v1 middleware refuses before any session is
+        // named.
         answerPendingRequest: "403 FORBIDDEN",
       });
       // No key answers a request, whatever state its session is in.

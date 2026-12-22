@@ -139,3 +139,44 @@ describe("the status facts' requester", () => {
     expect(facts?.requesterUserId).toBe(armedBy);
   });
 });
+
+describe("the status facts' channels", () => {
+  test("an agent that does not speak first says its every-message channel hears mentions", async () => {
+    const agentId = crypto.randomUUID();
+    const release = `release-${agentId}`;
+    const install = crypto.randomUUID();
+    const sessionId = crypto.randomUUID();
+    await client.query(
+      "INSERT INTO agents (id, workspace_id, managing_team_id, slug, name, status, proactive_enabled) VALUES ($1, $2, $3, $4, 'quiet', 'active', false)",
+      [agentId, WORKSPACE, crypto.randomUUID(), `quiet-${agentId}`],
+    );
+    await client.query(
+      "INSERT INTO agent_releases (id, agent_id, version_id, card_sha256, connection_id, runtime_config_snapshot, effective_tools, runtime_spec, spec_source, spec_source_digest, spec_digest) VALUES ($1, $2, $3, 'sha', 'conn', '{}', '{}', '{}', '{}', 'd', 'd')",
+      [release, agentId, crypto.randomUUID()],
+    );
+    await client.query(
+      "INSERT INTO slack_installations (id, workspace_id, app_id, team_id) VALUES ($1, $2, 'A0QUIET', 'T0QUIET')",
+      [install, WORKSPACE],
+    );
+    await client.query(
+      `INSERT INTO surface_bindings (id, workspace_id, agent_id, surface,
+         installation_id, external_surface_id, surface_kind, mode, listen,
+         ceiling_actions, ceiling_disclosure, status)
+       VALUES ($1, $2, $3, 'slack', $4, 'C0QUIET', 'public_channel', 'on',
+         'free', '{}', 'full', 'ready')`,
+      [crypto.randomUUID(), WORKSPACE, agentId, install],
+    );
+    await client.query(
+      "INSERT INTO sessions (id, owner_id, repository_mode, agent_release_id) VALUES ($1, $2, 'none', $3)",
+      [sessionId, WORKSPACE, release],
+    );
+    const facts = await createPostgresWerftStatusStore(db).factsOf({
+      sessionId,
+      attemptId: "att_1",
+      requestId: "request-1",
+    });
+    expect(facts?.slack.channels.map((channel) => channel.listen)).toEqual([
+      "mention",
+    ]);
+  });
+});

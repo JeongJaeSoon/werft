@@ -52,6 +52,9 @@ integration("0521 on a database with a mention's turn queued", () => {
     await pool.query(
       "ALTER TABLE conversation_turn_queue ADD COLUMN runtime_token_id uuid",
     );
+    await pool.query(
+      "ALTER TABLE conversation_topics ADD COLUMN muted_at timestamptz",
+    );
     db = drizzle(pool, { schema }) as unknown as Database;
     fixture = await conversationTurnQueueFixture(db);
     queue = createPostgresConversationTurnQueue(db, key);

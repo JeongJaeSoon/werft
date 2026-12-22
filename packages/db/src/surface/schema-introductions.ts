@@ -22,9 +22,10 @@ import { sqlLiterals } from "../sql-literals.ts";
 import { slackInstallations } from "./schema.ts";
 
 /**
- * A channel's one introduction after a person invited the agent's bot to it
- * (ChannelIntroductionStore): written before any model is asked, so a join
- * sent again, or a later invite, finds it. No message text.
+ * A channel's one introduction after a person invited the agent's bot to it,
+ * or chose the channel in the console (ChannelIntroductionStore): written
+ * before any model is asked, so a join sent again, or a later invite, finds
+ * it. No message text.
  */
 export const channelIntroductions = pgTable(
   "channel_introductions",
@@ -33,10 +34,14 @@ export const channelIntroductions = pgTable(
     channelId: text("channel_id").notNull(),
     workspaceId: uuid("workspace_id").notNull(),
     agentId: uuid("agent_id").notNull(),
-    /** The Slack user who invited the bot; a person, as Slack said then. */
-    inviterSlackUserId: text("inviter_slack_user_id").notNull(),
+    /**
+     * The Slack user who invited the bot; a person, as Slack said then. Null
+     * for a channel chosen in the console that no person has invited the bot
+     * to.
+     */
+    inviterSlackUserId: text("inviter_slack_user_id"),
     state: text().$type<ChannelIntroductionState>().notNull(),
-    /** When it was queued; null while it awaits its channel's approval. */
+    /** When it was queued; null while it awaits its join or approval. */
     queuedAt: timestamp("queued_at", { withTimezone: true }),
     /** How many turns were written for it. */
     attempt: integer().notNull().default(0),
@@ -80,11 +85,11 @@ export const channelIntroductions = pgTable(
       "channel_introductions_slack_check",
       sql`${table.channelId} ~ '^[A-Za-z0-9]{1,64}$' AND ${table.inviterSlackUserId} ~ '^[A-Za-z0-9]{1,64}$'`,
     ),
-    // Queued from its approval on; a turn's states name their turn; tries
+    // Queued from its join and approval on; a turn's states name their turn; tries
     // within their count; a post's ts as Slack writes one.
     check(
       "channel_introductions_turn_check",
-      sql`(${table.queuedAt} IS NULL) = (${table.state} = 'awaiting_approval') AND (${table.turnId} IS NOT NULL OR ${table.state} NOT IN ('turn_queued', 'recorded', 'posting', 'posted', 'silent')) AND ${table.attempt} BETWEEN 0 AND ${sql.raw(String(CHANNEL_INTRODUCTION_TURN_TRIES))} AND (${table.postedTs} IS NULL OR ${table.postedTs} ~ '^[0-9]{1,20}\\.[0-9]{1,20}$')`,
+      sql`(${table.queuedAt} IS NULL) = (${table.state} IN ('awaiting_join', 'awaiting_approval')) AND (${table.turnId} IS NOT NULL OR ${table.state} NOT IN ('turn_queued', 'recorded', 'posting', 'posted', 'silent')) AND ${table.attempt} BETWEEN 0 AND ${sql.raw(String(CHANNEL_INTRODUCTION_TURN_TRIES))} AND (${table.postedTs} IS NULL OR ${table.postedTs} ~ '^[0-9]{1,20}\\.[0-9]{1,20}$')`,
     ),
     // The introduction an ended turn's decision is written on.
     index("channel_introductions_turn_idx")
