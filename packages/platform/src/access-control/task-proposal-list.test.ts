@@ -176,6 +176,18 @@ describe("open task proposals, as the list shows them", () => {
     ]);
   });
 
+  test("narrowed to one agent, the store is asked for that agent alone", async () => {
+    const { authorization } = policy();
+    const { proposals, asked } = store([]);
+    const service = createTaskProposalListService({ authorization, proposals });
+
+    await service.list(person(MEMBER), { agent_id: AGENT, limit: 10 });
+
+    expect(asked).toEqual([
+      { workspaceId: WORKSPACE, userId: MEMBER, agentId: AGENT, limit: 10 },
+    ]);
+  });
+
   test("a proposal of a conversation the reader may not view keeps its agent and times alone, withheld", async () => {
     const unseen = row(UNSEEN);
     const { authorization } = policy();

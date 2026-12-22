@@ -23,6 +23,16 @@
               },
               "type": "button",
               "value": "{\"p\":\"019a0000-0000-7000-8000-0000000000a5\"}"
+            },
+            {
+              "action_id": "listen.mention_only",
+              "text": {
+                "emoji": false,
+                "text": "Only answer when mentioned here",
+                "type": "plain_text"
+              },
+              "type": "button",
+              "value": "{\"p\":\"019a0000-0000-7000-8000-0000000000a5\"}"
             }
           ],
           "type": "actions"
@@ -52,6 +62,16 @@
               },
               "type": "button",
               "value": "{\"p\":\"019a0000-0000-7000-8000-0000000000a5\"}"
+            },
+            {
+              "action_id": "listen.mention_only",
+              "text": {
+                "emoji": false,
+                "text": "このチャンネルでは呼ばれた時だけ答える",
+                "type": "plain_text"
+              },
+              "type": "button",
+              "value": "{\"p\":\"019a0000-0000-7000-8000-0000000000a5\"}"
             }
           ],
           "type": "actions"
@@ -77,6 +97,16 @@
               "text": {
                 "emoji": false,
                 "text": "시작",
+                "type": "plain_text"
+              },
+              "type": "button",
+              "value": "{\"p\":\"019a0000-0000-7000-8000-0000000000a5\"}"
+            },
+            {
+              "action_id": "listen.mention_only",
+              "text": {
+                "emoji": false,
+                "text": "이 채널에서는 부를 때만 답",
                 "type": "plain_text"
               },
               "type": "button",

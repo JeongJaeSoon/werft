@@ -800,7 +800,7 @@ describe.each(ENGINES)("the deployment welcome on %s", (engine) => {
     ]);
   });
 
-  test("the API only defers a welcome, and the worker's sweep sends it once", async () => {
+  test("the API only defers a welcome, and the worker's sweep sends it once the home's introduction has ended unposted", async () => {
     slack.users.set(`U${APP_ID}BOT`, { isBot: true, name: "welcome" });
     slack.users.set("U0PERSON", { name: "person" });
     const [home] = slack.seedChannels([{ name: "home", people: ["U0PERSON"] }]);
@@ -834,6 +834,13 @@ describe.each(ENGINES)("the deployment welcome on %s", (engine) => {
         logger,
         turn: { retryAt: new Map(), after: null },
       })({ limit: 10 });
+    // A home chosen in the console is first met by its introduction.
+    expect(await sweep()).toMatchObject({ sent: 0 });
+    expect(await outboxRows()).toEqual([]);
+    await db
+      .update(schema.channelIntroductions)
+      .set({ state: "expired", queuedAt: new Date() })
+      .where(eq(schema.channelIntroductions.channelId, channel));
     expect(await sweep()).toMatchObject({ sent: 1, waiting: 0 });
     const rows = await outboxRows();
     expect(rows.map((row) => row.dedupeKey)).toEqual([

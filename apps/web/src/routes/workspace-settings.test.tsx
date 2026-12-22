@@ -171,7 +171,7 @@ describe("워크스페이스 설정", () => {
         .map((id) => document.getElementById(id)?.textContent),
     ).toEqual([
       "감사 기록 화면에 허용·거절한 요청을 이 기간만큼 보여 줍니다. 기록은 지우지 않습니다.",
-      "30일보다 짧게 할 수 없고, 어드민만 바꿀 수 있습니다.",
+      "30일보다 짧게 할 수 없고, 프라이머리 오너만 바꿀 수 있습니다.",
     ]);
     const user = await setupUser();
     await user.clear(input);
@@ -297,7 +297,7 @@ describe("워크스페이스 설정", () => {
     const user = await setupUser();
     await user.click(await findRetentionSave());
     expect((await screen.findByRole("alert")).textContent).toBe(
-      "감사 기록 보존 기간 변경 권한이 있어야 할 수 있습니다. 지금 역할: 어드민.",
+      "프라이머리 오너만 바꿀 수 있습니다",
     );
   });
 

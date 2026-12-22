@@ -10,7 +10,7 @@ import {
 } from "@werft-ai/contracts";
 import { formatTimestamp } from "@werft-ai/ui";
 import { setupUser } from "@werft-ai/ui/test-support/dom";
-import { apiError, json, me } from "../test-support/fake-api.ts";
+import { apiError, coAdminMe, json, me } from "../test-support/fake-api.ts";
 import { appHarness } from "../test-support/render-app.tsx";
 import {
   expectSectionsGap,
@@ -100,6 +100,22 @@ const closedDialog = () =>
   waitFor(() => expect(screen.queryByRole("dialog") === null).toBe(true));
 
 describe("비밀번호 로그인 설정", () => {
+  test("프라이머리 오너가 아닌 admin은 읽기만 하고 바꾸는 버튼은 잠긴다", async () => {
+    renderAt(LIST_PAGE, {
+      ...routes(read({}, undefined, true)),
+      "GET /v1/auth/me": () => json(200, coAdminMe()),
+    });
+    const why = "프라이머리 오너만 바꿀 수 있습니다";
+    const change = await within(await section()).findByRole("button", {
+      name: "비상 관리자 바꾸기",
+    });
+    expect(withheld(change)).toBe(why);
+    expect(withheld(await closeButton())).toBe(why);
+    expect(withheld(screen.getByRole("button", { name: "공급자 추가" }))).toBe(
+      why,
+    );
+  });
+
   test("픽스처는 서버가 보낼 수 있는 모양이다", () => {
     for (const body of [
       read(),

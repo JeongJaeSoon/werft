@@ -25,6 +25,46 @@ const banner = () =>
   document.querySelector<HTMLElement>("[data-slot=installation-notice]");
 const shell = () => screen.findByRole("navigation", { name: "주요 메뉴" });
 
+describe("the banner for the new primary owner", () => {
+  const TOLD = "이 워크스페이스의 프라이머리 오너가 되었습니다.";
+  const named = (since: string) => {
+    const self = me();
+    return {
+      ...self,
+      user: self.user && { ...self.user, primary_owner_since: since },
+    };
+  };
+  const open = (signedInAs: ReturnType<typeof me>) =>
+    renderAt("/", {
+      [ME]: () => json(200, signedInAs),
+      [NOTICES]: () => json(200, { notices: [] }),
+    });
+
+  test("closing is kept for that naming alone: a later one shows again", async () => {
+    const first = "2026-12-20T00:00:00.000Z";
+    const user = await setupUser();
+    const before = open(named(first));
+    expect(await screen.findByText(TOLD)).toBeDefined();
+    await user.click(screen.getByRole("button", { name: "닫기" }));
+    expect(banner() === null).toBe(true);
+    before.container.remove();
+
+    const again = open(named(first));
+    await shell();
+    expect(banner() === null).toBe(true);
+    again.container.remove();
+
+    open(named("2026-12-22T00:00:00.000Z"));
+    expect(await screen.findByText(TOLD)).toBeDefined();
+  });
+
+  test("nobody the server gives no date is told", async () => {
+    open(me());
+    await shell();
+    expect(banner() === null).toBe(true);
+  });
+});
+
 describe("the banner for checkpoints a test installation gave up at start", () => {
   for (const [role, signedInAs] of [
     ["owner", me()],

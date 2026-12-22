@@ -243,8 +243,8 @@ export const readConversationTurnResponseSchema = z
       .nullable()
       .optional(),
     /**
-     * A `reply` decision's answer, or the words a `propose_task` decision
-     * proposed with; null for any other turn.
+     * A `reply` decision's answer, or the words a `propose_task` or
+     * `propose_routine` decision proposed with; null for any other turn.
      */
     answer: z
       .object({

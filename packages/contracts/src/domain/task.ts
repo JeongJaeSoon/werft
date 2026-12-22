@@ -101,7 +101,9 @@ export type ConversationRouteEffect =
  * proposal (`open_proposal`) or open work (`open_work`), or only an expired
  * proposal and no message since (`expired_without_new_signal`); the agent's
  * rollout no longer `on`, so the decision is all that is kept
- * (`rollout_not_on`); or no Slack thread to say it in (`no_thread`).
+ * (`rollout_not_on`); or no Slack thread to say it in (`no_thread`); or the
+ * channel no longer hears every message (`channel_mention_only`); or the
+ * thread was muted (`muted`).
  */
 export const CONVERSATION_PROPOSAL_EFFECT_VALUES = [
   "proposed",
@@ -110,9 +112,27 @@ export const CONVERSATION_PROPOSAL_EFFECT_VALUES = [
   "expired_without_new_signal",
   "rollout_not_on",
   "no_thread",
+  "channel_mention_only",
+  "muted",
 ] as const;
 export type ConversationProposalEffect =
   (typeof CONVERSATION_PROPOSAL_EFFECT_VALUES)[number];
+
+/**
+ * What a propose_routine decision's effect did, once it ran: `proposed` the
+ * routine's draft card, with its [Start]; its schedule had no run left by
+ * then (`no_run_left`); it had no Slack thread to go in (`no_thread`); or the
+ * thread was muted (`muted`).
+ * A person asked for it, so the agent's rollout is not asked.
+ */
+export const CONVERSATION_ROUTINE_PROPOSAL_EFFECT_VALUES = [
+  "proposed",
+  "no_run_left",
+  "no_thread",
+  "muted",
+] as const;
+export type ConversationRoutineProposalEffect =
+  (typeof CONVERSATION_ROUTINE_PROPOSAL_EFFECT_VALUES)[number];
 
 /** The limits a new task works within, as the server writes them. */
 export const TASK_LIMITS_DEFAULT = { turns: 40, hours: 2 } as const;

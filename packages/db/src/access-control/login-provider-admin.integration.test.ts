@@ -50,6 +50,12 @@ integration("login provider admin store", () => {
   const ownerId = randomUUID();
   const sessionId = randomUUID();
   const olderWorkspaceId = randomUUID();
+  const keeperId = randomUUID();
+  const namePrimaryOwner = (userId: string) =>
+    db
+      .update(workspaces)
+      .set({ primaryOwnerUserId: userId })
+      .where(eq(workspaces.id, workspaceId));
   let issuerCount = 0;
   const newIssuer = () => `https://idp-${++issuerCount}.example.test`;
 
@@ -69,7 +75,6 @@ integration("login provider admin store", () => {
       .insert(memberships)
       .values({ workspaceId, userId: ownerId, role: "admin" });
     // Keeps the workspace with a live admin while the owner loses the role.
-    const keeperId = randomUUID();
     await db.insert(users).values({
       id: keeperId,
       email: "keeper@example.com",
@@ -78,6 +83,7 @@ integration("login provider admin store", () => {
     await db
       .insert(memberships)
       .values({ workspaceId, userId: keeperId, role: "admin" });
+    await namePrimaryOwner(ownerId);
     // An older membership elsewhere, off: turned back on, the owner's
     // session lands there as a member.
     await db
@@ -831,6 +837,11 @@ integration("login provider admin store", () => {
     [string, () => Promise<unknown>, () => Promise<unknown>]
   > = [
     [
+      "no longer the primary owner",
+      () => namePrimaryOwner(keeperId),
+      () => namePrimaryOwner(ownerId),
+    ],
+    [
       "demoted",
       () =>
         db
@@ -936,11 +947,17 @@ integration("login provider admin store", () => {
       });
       if (waiting.outcome !== "stored") throw new Error(waiting.outcome);
       const before = await current(provider.id);
-      await lose();
       try {
+        // The database keeps the primary owner a live admin, so the name
+        // moves before these.
+        if (["demoted", "offboarded", "disabled"].includes(what)) {
+          await namePrimaryOwner(keeperId);
+        }
+        await lose();
         expect(await passTest(provider.id)).toEqual({ outcome: "refused" });
       } finally {
         await restore();
+        await namePrimaryOwner(ownerId);
       }
       expect(await signInSecret(provider.id)).toBe(FIRST_SECRET);
       const after = await current(provider.id);

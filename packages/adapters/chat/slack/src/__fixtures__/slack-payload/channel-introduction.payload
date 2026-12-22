@@ -1,0 +1,699 @@
+{
+  "greeting": {
+    "en": "Hi, I'm Deploy. I'm connected to this channel. Mention me and I'll answer",
+    "ja": "こんにちは、Deployです。このチャンネルに接続されました。メンションしてくれれば答えます",
+    "ko": "안녕하세요, Deploy입니다. 이 채널에 연결됐어요. 멘션하면 답할게요"
+  },
+  "introduction": {
+    "en-expired": {
+      "blocks": [
+        {
+          "text": {
+            "emoji": false,
+            "text": "Hi, I watch this team's deploys and can pick up the work around them.",
+            "type": "plain_text"
+          },
+          "type": "section"
+        },
+        {
+          "text": {
+            "text": "*Triage failing deploys*\nFind why deploys fail and write up the cause",
+            "type": "mrkdwn"
+          },
+          "type": "section"
+        },
+        {
+          "elements": [
+            {
+              "text": ":white_check_mark: *Started* · <@U0STARTER>",
+              "type": "mrkdwn"
+            },
+            {
+              "text": "<https://console.example/sessions/s-1|Open on the web>",
+              "type": "mrkdwn"
+            }
+          ],
+          "type": "context"
+        },
+        {
+          "text": {
+            "text": "*Summarize the week*\nSum up what the channel did this week",
+            "type": "mrkdwn"
+          },
+          "type": "section"
+        },
+        {
+          "elements": [
+            {
+              "emoji": false,
+              "text": "This proposal expired and is closed. Mention me to ask again if you still need it",
+              "type": "plain_text"
+            }
+          ],
+          "type": "context"
+        },
+        {
+          "text": {
+            "text": "*Tidy the runbook*\nBring the runbook up to date",
+            "type": "mrkdwn"
+          },
+          "type": "section"
+        },
+        {
+          "elements": [
+            {
+              "emoji": false,
+              "text": "This proposal expired and is closed. Mention me to ask again if you still need it",
+              "type": "plain_text"
+            }
+          ],
+          "type": "context"
+        },
+        {
+          "elements": [
+            {
+              "text": "The agent reads this channel.",
+              "type": "mrkdwn"
+            }
+          ],
+          "type": "context"
+        }
+      ],
+      "text": "Hi, I watch this team's deploys and can pick up the work around them.\n\n1. Triage failing deploys\n2. Summarize the week\n3. Tidy the runbook\n\nThe agent reads this channel."
+    },
+    "en-open": {
+      "blocks": [
+        {
+          "text": {
+            "emoji": false,
+            "text": "Hi, I watch this team's deploys and can pick up the work around them.",
+            "type": "plain_text"
+          },
+          "type": "section"
+        },
+        {
+          "accessory": {
+            "action_id": "proposal.start",
+            "style": "primary",
+            "text": {
+              "emoji": false,
+              "text": "Start",
+              "type": "plain_text"
+            },
+            "type": "button",
+            "value": "{\"p\":\"019a0000-0000-7000-8000-0000000000b0\"}"
+          },
+          "text": {
+            "text": "*Triage failing deploys*\nFind why deploys fail and write up the cause",
+            "type": "mrkdwn"
+          },
+          "type": "section"
+        },
+        {
+          "accessory": {
+            "action_id": "proposal.start",
+            "style": "primary",
+            "text": {
+              "emoji": false,
+              "text": "Start",
+              "type": "plain_text"
+            },
+            "type": "button",
+            "value": "{\"p\":\"019a0000-0000-7000-8000-0000000000b1\"}"
+          },
+          "text": {
+            "text": "*Summarize the week*\nSum up what the channel did this week",
+            "type": "mrkdwn"
+          },
+          "type": "section"
+        },
+        {
+          "accessory": {
+            "action_id": "proposal.start",
+            "style": "primary",
+            "text": {
+              "emoji": false,
+              "text": "Start",
+              "type": "plain_text"
+            },
+            "type": "button",
+            "value": "{\"p\":\"019a0000-0000-7000-8000-0000000000b2\"}"
+          },
+          "text": {
+            "text": "*Tidy the runbook*\nBring the runbook up to date",
+            "type": "mrkdwn"
+          },
+          "type": "section"
+        },
+        {
+          "elements": [
+            {
+              "text": "The agent reads this channel.",
+              "type": "mrkdwn"
+            }
+          ],
+          "type": "context"
+        }
+      ],
+      "text": "Hi, I watch this team's deploys and can pick up the work around them.\n\n1. Triage failing deploys\n2. Summarize the week\n3. Tidy the runbook\n\nThe agent reads this channel."
+    },
+    "en-started": {
+      "blocks": [
+        {
+          "text": {
+            "emoji": false,
+            "text": "Hi, I watch this team's deploys and can pick up the work around them.",
+            "type": "plain_text"
+          },
+          "type": "section"
+        },
+        {
+          "accessory": {
+            "action_id": "proposal.start",
+            "style": "primary",
+            "text": {
+              "emoji": false,
+              "text": "Start",
+              "type": "plain_text"
+            },
+            "type": "button",
+            "value": "{\"p\":\"019a0000-0000-7000-8000-0000000000b0\"}"
+          },
+          "text": {
+            "text": "*Triage failing deploys*\nFind why deploys fail and write up the cause",
+            "type": "mrkdwn"
+          },
+          "type": "section"
+        },
+        {
+          "text": {
+            "text": "*Summarize the week*\nSum up what the channel did this week",
+            "type": "mrkdwn"
+          },
+          "type": "section"
+        },
+        {
+          "elements": [
+            {
+              "text": ":white_check_mark: *Started* · <@U0STARTER>",
+              "type": "mrkdwn"
+            },
+            {
+              "text": "<https://console.example/sessions/s-1|Open on the web>",
+              "type": "mrkdwn"
+            }
+          ],
+          "type": "context"
+        },
+        {
+          "accessory": {
+            "action_id": "proposal.start",
+            "style": "primary",
+            "text": {
+              "emoji": false,
+              "text": "Start",
+              "type": "plain_text"
+            },
+            "type": "button",
+            "value": "{\"p\":\"019a0000-0000-7000-8000-0000000000b2\"}"
+          },
+          "text": {
+            "text": "*Tidy the runbook*\nBring the runbook up to date",
+            "type": "mrkdwn"
+          },
+          "type": "section"
+        },
+        {
+          "elements": [
+            {
+              "text": "The agent reads this channel.",
+              "type": "mrkdwn"
+            }
+          ],
+          "type": "context"
+        }
+      ],
+      "text": "Hi, I watch this team's deploys and can pick up the work around them.\n\n1. Triage failing deploys\n2. Summarize the week\n3. Tidy the runbook\n\nThe agent reads this channel."
+    },
+    "ja-expired": {
+      "blocks": [
+        {
+          "text": {
+            "emoji": false,
+            "text": "Hi, I watch this team's deploys and can pick up the work around them.",
+            "type": "plain_text"
+          },
+          "type": "section"
+        },
+        {
+          "text": {
+            "text": "*Triage failing deploys*\nFind why deploys fail and write up the cause",
+            "type": "mrkdwn"
+          },
+          "type": "section"
+        },
+        {
+          "elements": [
+            {
+              "text": ":white_check_mark: *開始済み* · <@U0STARTER>",
+              "type": "mrkdwn"
+            },
+            {
+              "text": "<https://console.example/sessions/s-1|Webで開く>",
+              "type": "mrkdwn"
+            }
+          ],
+          "type": "context"
+        },
+        {
+          "text": {
+            "text": "*Summarize the week*\nSum up what the channel did this week",
+            "type": "mrkdwn"
+          },
+          "type": "section"
+        },
+        {
+          "elements": [
+            {
+              "emoji": false,
+              "text": "この提案は期限が切れたため閉じました。必要なら私をメンションしてもう一度依頼してください",
+              "type": "plain_text"
+            }
+          ],
+          "type": "context"
+        },
+        {
+          "text": {
+            "text": "*Tidy the runbook*\nBring the runbook up to date",
+            "type": "mrkdwn"
+          },
+          "type": "section"
+        },
+        {
+          "elements": [
+            {
+              "emoji": false,
+              "text": "この提案は期限が切れたため閉じました。必要なら私をメンションしてもう一度依頼してください",
+              "type": "plain_text"
+            }
+          ],
+          "type": "context"
+        },
+        {
+          "elements": [
+            {
+              "text": "The agent reads this channel.",
+              "type": "mrkdwn"
+            }
+          ],
+          "type": "context"
+        }
+      ],
+      "text": "Hi, I watch this team's deploys and can pick up the work around them.\n\n1. Triage failing deploys\n2. Summarize the week\n3. Tidy the runbook\n\nThe agent reads this channel."
+    },
+    "ja-open": {
+      "blocks": [
+        {
+          "text": {
+            "emoji": false,
+            "text": "Hi, I watch this team's deploys and can pick up the work around them.",
+            "type": "plain_text"
+          },
+          "type": "section"
+        },
+        {
+          "accessory": {
+            "action_id": "proposal.start",
+            "style": "primary",
+            "text": {
+              "emoji": false,
+              "text": "開始",
+              "type": "plain_text"
+            },
+            "type": "button",
+            "value": "{\"p\":\"019a0000-0000-7000-8000-0000000000b0\"}"
+          },
+          "text": {
+            "text": "*Triage failing deploys*\nFind why deploys fail and write up the cause",
+            "type": "mrkdwn"
+          },
+          "type": "section"
+        },
+        {
+          "accessory": {
+            "action_id": "proposal.start",
+            "style": "primary",
+            "text": {
+              "emoji": false,
+              "text": "開始",
+              "type": "plain_text"
+            },
+            "type": "button",
+            "value": "{\"p\":\"019a0000-0000-7000-8000-0000000000b1\"}"
+          },
+          "text": {
+            "text": "*Summarize the week*\nSum up what the channel did this week",
+            "type": "mrkdwn"
+          },
+          "type": "section"
+        },
+        {
+          "accessory": {
+            "action_id": "proposal.start",
+            "style": "primary",
+            "text": {
+              "emoji": false,
+              "text": "開始",
+              "type": "plain_text"
+            },
+            "type": "button",
+            "value": "{\"p\":\"019a0000-0000-7000-8000-0000000000b2\"}"
+          },
+          "text": {
+            "text": "*Tidy the runbook*\nBring the runbook up to date",
+            "type": "mrkdwn"
+          },
+          "type": "section"
+        },
+        {
+          "elements": [
+            {
+              "text": "The agent reads this channel.",
+              "type": "mrkdwn"
+            }
+          ],
+          "type": "context"
+        }
+      ],
+      "text": "Hi, I watch this team's deploys and can pick up the work around them.\n\n1. Triage failing deploys\n2. Summarize the week\n3. Tidy the runbook\n\nThe agent reads this channel."
+    },
+    "ja-started": {
+      "blocks": [
+        {
+          "text": {
+            "emoji": false,
+            "text": "Hi, I watch this team's deploys and can pick up the work around them.",
+            "type": "plain_text"
+          },
+          "type": "section"
+        },
+        {
+          "accessory": {
+            "action_id": "proposal.start",
+            "style": "primary",
+            "text": {
+              "emoji": false,
+              "text": "開始",
+              "type": "plain_text"
+            },
+            "type": "button",
+            "value": "{\"p\":\"019a0000-0000-7000-8000-0000000000b0\"}"
+          },
+          "text": {
+            "text": "*Triage failing deploys*\nFind why deploys fail and write up the cause",
+            "type": "mrkdwn"
+          },
+          "type": "section"
+        },
+        {
+          "text": {
+            "text": "*Summarize the week*\nSum up what the channel did this week",
+            "type": "mrkdwn"
+          },
+          "type": "section"
+        },
+        {
+          "elements": [
+            {
+              "text": ":white_check_mark: *開始済み* · <@U0STARTER>",
+              "type": "mrkdwn"
+            },
+            {
+              "text": "<https://console.example/sessions/s-1|Webで開く>",
+              "type": "mrkdwn"
+            }
+          ],
+          "type": "context"
+        },
+        {
+          "accessory": {
+            "action_id": "proposal.start",
+            "style": "primary",
+            "text": {
+              "emoji": false,
+              "text": "開始",
+              "type": "plain_text"
+            },
+            "type": "button",
+            "value": "{\"p\":\"019a0000-0000-7000-8000-0000000000b2\"}"
+          },
+          "text": {
+            "text": "*Tidy the runbook*\nBring the runbook up to date",
+            "type": "mrkdwn"
+          },
+          "type": "section"
+        },
+        {
+          "elements": [
+            {
+              "text": "The agent reads this channel.",
+              "type": "mrkdwn"
+            }
+          ],
+          "type": "context"
+        }
+      ],
+      "text": "Hi, I watch this team's deploys and can pick up the work around them.\n\n1. Triage failing deploys\n2. Summarize the week\n3. Tidy the runbook\n\nThe agent reads this channel."
+    },
+    "ko-expired": {
+      "blocks": [
+        {
+          "text": {
+            "emoji": false,
+            "text": "Hi, I watch this team's deploys and can pick up the work around them.",
+            "type": "plain_text"
+          },
+          "type": "section"
+        },
+        {
+          "text": {
+            "text": "*Triage failing deploys*\nFind why deploys fail and write up the cause",
+            "type": "mrkdwn"
+          },
+          "type": "section"
+        },
+        {
+          "elements": [
+            {
+              "text": ":white_check_mark: *시작됨* · <@U0STARTER>",
+              "type": "mrkdwn"
+            },
+            {
+              "text": "<https://console.example/sessions/s-1|웹에서 열기>",
+              "type": "mrkdwn"
+            }
+          ],
+          "type": "context"
+        },
+        {
+          "text": {
+            "text": "*Summarize the week*\nSum up what the channel did this week",
+            "type": "mrkdwn"
+          },
+          "type": "section"
+        },
+        {
+          "elements": [
+            {
+              "emoji": false,
+              "text": "이 제안은 기한이 지나 닫혔어요. 필요하면 저를 멘션해 다시 요청해 주세요",
+              "type": "plain_text"
+            }
+          ],
+          "type": "context"
+        },
+        {
+          "text": {
+            "text": "*Tidy the runbook*\nBring the runbook up to date",
+            "type": "mrkdwn"
+          },
+          "type": "section"
+        },
+        {
+          "elements": [
+            {
+              "emoji": false,
+              "text": "이 제안은 기한이 지나 닫혔어요. 필요하면 저를 멘션해 다시 요청해 주세요",
+              "type": "plain_text"
+            }
+          ],
+          "type": "context"
+        },
+        {
+          "elements": [
+            {
+              "text": "The agent reads this channel.",
+              "type": "mrkdwn"
+            }
+          ],
+          "type": "context"
+        }
+      ],
+      "text": "Hi, I watch this team's deploys and can pick up the work around them.\n\n1. Triage failing deploys\n2. Summarize the week\n3. Tidy the runbook\n\nThe agent reads this channel."
+    },
+    "ko-open": {
+      "blocks": [
+        {
+          "text": {
+            "emoji": false,
+            "text": "Hi, I watch this team's deploys and can pick up the work around them.",
+            "type": "plain_text"
+          },
+          "type": "section"
+        },
+        {
+          "accessory": {
+            "action_id": "proposal.start",
+            "style": "primary",
+            "text": {
+              "emoji": false,
+              "text": "시작",
+              "type": "plain_text"
+            },
+            "type": "button",
+            "value": "{\"p\":\"019a0000-0000-7000-8000-0000000000b0\"}"
+          },
+          "text": {
+            "text": "*Triage failing deploys*\nFind why deploys fail and write up the cause",
+            "type": "mrkdwn"
+          },
+          "type": "section"
+        },
+        {
+          "accessory": {
+            "action_id": "proposal.start",
+            "style": "primary",
+            "text": {
+              "emoji": false,
+              "text": "시작",
+              "type": "plain_text"
+            },
+            "type": "button",
+            "value": "{\"p\":\"019a0000-0000-7000-8000-0000000000b1\"}"
+          },
+          "text": {
+            "text": "*Summarize the week*\nSum up what the channel did this week",
+            "type": "mrkdwn"
+          },
+          "type": "section"
+        },
+        {
+          "accessory": {
+            "action_id": "proposal.start",
+            "style": "primary",
+            "text": {
+              "emoji": false,
+              "text": "시작",
+              "type": "plain_text"
+            },
+            "type": "button",
+            "value": "{\"p\":\"019a0000-0000-7000-8000-0000000000b2\"}"
+          },
+          "text": {
+            "text": "*Tidy the runbook*\nBring the runbook up to date",
+            "type": "mrkdwn"
+          },
+          "type": "section"
+        },
+        {
+          "elements": [
+            {
+              "text": "The agent reads this channel.",
+              "type": "mrkdwn"
+            }
+          ],
+          "type": "context"
+        }
+      ],
+      "text": "Hi, I watch this team's deploys and can pick up the work around them.\n\n1. Triage failing deploys\n2. Summarize the week\n3. Tidy the runbook\n\nThe agent reads this channel."
+    },
+    "ko-started": {
+      "blocks": [
+        {
+          "text": {
+            "emoji": false,
+            "text": "Hi, I watch this team's deploys and can pick up the work around them.",
+            "type": "plain_text"
+          },
+          "type": "section"
+        },
+        {
+          "accessory": {
+            "action_id": "proposal.start",
+            "style": "primary",
+            "text": {
+              "emoji": false,
+              "text": "시작",
+              "type": "plain_text"
+            },
+            "type": "button",
+            "value": "{\"p\":\"019a0000-0000-7000-8000-0000000000b0\"}"
+          },
+          "text": {
+            "text": "*Triage failing deploys*\nFind why deploys fail and write up the cause",
+            "type": "mrkdwn"
+          },
+          "type": "section"
+        },
+        {
+          "text": {
+            "text": "*Summarize the week*\nSum up what the channel did this week",
+            "type": "mrkdwn"
+          },
+          "type": "section"
+        },
+        {
+          "elements": [
+            {
+              "text": ":white_check_mark: *시작됨* · <@U0STARTER>",
+              "type": "mrkdwn"
+            },
+            {
+              "text": "<https://console.example/sessions/s-1|웹에서 열기>",
+              "type": "mrkdwn"
+            }
+          ],
+          "type": "context"
+        },
+        {
+          "accessory": {
+            "action_id": "proposal.start",
+            "style": "primary",
+            "text": {
+              "emoji": false,
+              "text": "시작",
+              "type": "plain_text"
+            },
+            "type": "button",
+            "value": "{\"p\":\"019a0000-0000-7000-8000-0000000000b2\"}"
+          },
+          "text": {
+            "text": "*Tidy the runbook*\nBring the runbook up to date",
+            "type": "mrkdwn"
+          },
+          "type": "section"
+        },
+        {
+          "elements": [
+            {
+              "text": "The agent reads this channel.",
+              "type": "mrkdwn"
+            }
+          ],
+          "type": "context"
+        }
+      ],
+      "text": "Hi, I watch this team's deploys and can pick up the work around them.\n\n1. Triage failing deploys\n2. Summarize the week\n3. Tidy the runbook\n\nThe agent reads this channel."
+    }
+  }
+}

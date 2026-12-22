@@ -3,6 +3,10 @@
 //
 //   bun run apps/control-host/src/main.ts admin bootstrap-owner --email <address> --out <file>
 //   bun run apps/control-host/src/main.ts admin close-session <session_id> --reason <text>
+//   bun run apps/control-host/src/main.ts admin set-primary-owner --email <address>
+//
+// set-primary-owner names a live admin the primary owner, for when the one
+// there is cannot hand it on. The previous one stays an admin.
 //
 // bootstrap-owner issues the one-time link that makes the first owner, for that
 // address alone, while the install has no live owner (first install, or every
@@ -14,6 +18,7 @@
 // drained and released first, for an operator who holds no API key. The
 // session's stream and the audit line name operator_cli as who closed it.
 
+import { randomUUID } from "node:crypto";
 import { appendFileSync } from "node:fs";
 import { open, rm } from "node:fs/promises";
 import { resolve } from "node:path";
@@ -22,6 +27,8 @@ import {
   closeSessionAsOperator,
   DatabaseIdentityStore,
   type OperatorCloseResult,
+  type OperatorPrimaryOwnerResult,
+  setPrimaryOwnerAsOperator,
 } from "@werft-ai/db";
 import {
   createLogger,
@@ -37,7 +44,11 @@ import { withJobDatabase } from "../job-database.ts";
 import { readArgs, withUsage } from "./cli-args.ts";
 
 export const ADMIN_USAGE = `usage: bun run apps/control-host/src/main.ts admin bootstrap-owner --email <address> --out <file>
-       bun run apps/control-host/src/main.ts admin close-session <session_id> --reason <text>`;
+       bun run apps/control-host/src/main.ts admin close-session <session_id> --reason <text>
+       bun run apps/control-host/src/main.ts admin set-primary-owner --email <address>`;
+
+/** set-primary-owner: no live admin has the address. */
+export const NOT_A_LIVE_ADMIN_EXIT = 3;
 
 /** PID 1's stdout: the container's log under Docker and Kubernetes alike. */
 export const CONTAINER_LOG_PATH = "/proc/1/fd/1";
@@ -340,6 +351,89 @@ async function runCloseSession(
   }
 }
 
+export function parseSetPrimaryOwnerArgs(argv: string[]): { email: string } {
+  const parsed = readArgs(argv, { email: { type: "string" } }, refusal);
+  const [command, ...extra] = parsed.positionals;
+  if (command !== "set-primary-owner" || extra.length > 0) {
+    throw new Error(ADMIN_USAGE);
+  }
+  const email = parsed.values.email;
+  if (!email || !emailSchema.safeParse(email.trim()).success) {
+    throw new Error(`--email must be an email address\n${ADMIN_USAGE}`);
+  }
+  return { email: normalizeEmail(email) };
+}
+
+/** The naming, and its audit line as soon as it is committed. */
+export async function setPrimaryOwner(
+  args: { email: string },
+  deps: {
+    set: (email: string) => Promise<OperatorPrimaryOwnerResult>;
+    audit: StructuredLogger;
+  },
+): Promise<OperatorPrimaryOwnerResult> {
+  const result = await deps.set(args.email);
+  if (result.outcome === "set") {
+    deps.audit.info("Primary owner set by the operator", {
+      event: "primary_owner_set",
+      by: "operator_cli",
+      workspace_id: result.workspaceId,
+      user_id: result.userId,
+      previous_user_id: result.previousUserId,
+      email: args.email,
+    });
+  }
+  return result;
+}
+
+async function runSetPrimaryOwner(
+  argv: string[],
+  env: NodeJS.ProcessEnv,
+  withDatabase: typeof withJobDatabase,
+): Promise<number> {
+  let args: { email: string };
+  try {
+    args = parseSetPrimaryOwnerArgs(argv);
+  } catch (error) {
+    console.error(messageOf(error));
+    return 2;
+  }
+  const databaseUrl = env.DATABASE_URL;
+  if (!databaseUrl) {
+    console.error("DATABASE_URL is required");
+    return 1;
+  }
+  const poolLogger = createLogger({
+    sinks: [{ write: (record) => console.error(JSON.stringify(record)) }],
+  });
+  try {
+    const result = await withDatabase(
+      "set-primary-owner",
+      databaseUrl,
+      poolLogger,
+      ({ db }) =>
+        setPrimaryOwner(args, {
+          set: (email) =>
+            setPrimaryOwnerAsOperator(db, { email, receiptId: randomUUID() }),
+          audit: auditLogger(),
+        }),
+    );
+    if (result.outcome === "not_found") {
+      console.error(
+        "No live admin has that address. Make the person an admin first, then run this again.",
+      );
+      return NOT_A_LIVE_ADMIN_EXIT;
+    }
+    console.log(
+      `${result.outcome} user_id=${result.userId} workspace_id=${result.workspaceId}`,
+    );
+    return 0;
+  } catch (error) {
+    console.error(withheldParams(messageOf(error)));
+    return 1;
+  }
+}
+
 /** `admin ...` from main.ts; the exit code. */
 export async function runAdmin(
   argv: string[],
@@ -348,6 +442,9 @@ export async function runAdmin(
 ): Promise<number> {
   if (argv[0] === "close-session") {
     return runCloseSession(argv, env, withDatabase);
+  }
+  if (argv[0] === "set-primary-owner") {
+    return runSetPrimaryOwner(argv, env, withDatabase);
   }
   let args: BootstrapOwnerArgs;
   let consoleOrigin: string | null;
