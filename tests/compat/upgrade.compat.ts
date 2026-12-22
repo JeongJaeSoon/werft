@@ -15,11 +15,13 @@ import { Api, e2eStack } from "../e2e/client.ts";
  *   1  the old release: A's turn 1 completes and is checkpointed
  *   2  the new schema under the old control-host: A's turn 2 completes and
  *      is checkpointed, then A is paused and its worker goes away
- *   3  the new proxy under the old control-host: a new session P completes
- *      turn 1 on the old worker
- *   4  the new control-host and the new proxy with the old worker image: a
- *      new session B completes turn 1 on the old worker, and A resumes on a
- *      new old worker whose turn 3 sees turns 1 and 2 in its history
+ *   3  the new proxy: a new session P completes turn 1 on the old worker
+ *   4  the new control-host with the old worker image: new sessions B (text)
+ *      and T (a command) complete turn 1 on the old worker, and A resumes on
+ *      a new old worker whose turn 3 sees turns 1 and 2 in its history
+ *
+ * run.sh runs 3 and 4 in the order CHANGELOG.md tells, so either may find
+ * the other's part still old.
  *
  * Only with a new worker image (COMPAT_NEW_WORKER), the image the release
  * ships, which names the old one's build as one it resumes:
@@ -159,16 +161,26 @@ async function checkpointedTurn(
 }
 
 /** A new session whose first turn completes on a worker of the old image. */
-async function firstTurnOnOldWorker(name: string): Promise<void> {
+async function firstTurnOnOldWorker(
+  name: string,
+  prompt = (script: string) =>
+    engine.prompt({ id: script, commands: [], final: script }),
+  /** One per command's result, after the first. */
+  modelCalls = 1,
+): Promise<void> {
   const script = scriptId(name);
   const created = await api.createSession(
-    engine.prompt({ id: script, commands: [], final: script }),
+    prompt(script),
     undefined,
     engine.repositoryId,
   );
   expect(created.status).toBe(201);
   const sessionId = created.body.session_id;
   expect((await api.settledTurn(sessionId, "1")).status).toBe("completed");
+  // A turn that answered without running its command would complete too.
+  expect((await engine.modelCalls(script)).length).toBeGreaterThanOrEqual(
+    modelCalls,
+  );
   const [worker] = await workers(sessionId);
   expect(worker).toBeDefined();
   expect(await imageOf(worker?.id ?? "")).toBe(await oldWorkerImageId());
@@ -221,21 +233,42 @@ describe(`upgrade stage ${stage} on ${engine.runtimeKind}`, () => {
 
   if (stage === "3") {
     test(
-      "the old control-host completes a new session's first turn through the new proxy",
+      "a new session's first turn completes on the old worker through the new proxy",
       () => firstTurnOnOldWorker("compat-p"),
       TIMEOUT,
     );
   }
 
+  // The mixed scenes of the v0.6.9 release check, named as there: (a) the
+  // old worker under the new control-host, a text turn, a tool turn and a
+  // turn that continues a session the old release made. Its (b), a new worker
+  // under the old control-host, is an order CHANGELOG.md rules out (the
+  // worker image never before the api), so no stage makes it.
   if (stage === "4") {
     test(
-      "the new control-host completes a new session's first turn on the old worker",
+      "(a) old worker × new control-host, text: a new session's first turn completes",
       () => firstTurnOnOldWorker("compat-b"),
       TIMEOUT,
     );
 
     test(
-      "session A resumes from its checkpoint on a new old worker and continues the conversation",
+      "(a) old worker × new control-host, tool: a new session's turn runs a command and completes",
+      () =>
+        firstTurnOnOldWorker(
+          "compat-t",
+          (script) =>
+            engine.prompt({
+              id: script,
+              commands: [`echo ${script}`],
+              final: script,
+            }),
+          2,
+        ),
+      TIMEOUT,
+    );
+
+    test(
+      "(a) old worker × new control-host, continued: session A resumes from its checkpoint on a new old worker and continues the conversation",
       async () => {
         const state = readState();
         const resume = await api.control(state.sessionA, "resume", {

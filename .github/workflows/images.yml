@@ -1226,6 +1226,13 @@ jobs:
           GH_REPO: ${{ github.repository }}
           GH_TOKEN: ${{ github.token }}
         run: .github/scripts/release-auto.sh k8s-smoke
+      # k8s-upgrade.yml runs it on this push, from the release before; the
+      # wait is for that run to finish.
+      - name: k8s-upgrade.yml passed the upgrade from the release before
+        env:
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+        run: .github/scripts/release-auto.sh k8s-upgrade
       # That run ran them for this release push (ci.yml `changes` reuses no PR
       # run for it); a retry's head needs a manual run with that only= value.
       - name: ci.yml passed e2e, the guides and workspace-quota on this commit
@@ -1269,8 +1276,46 @@ jobs:
     with:
       release_tag: ${{ needs.release-detect.outputs.tag }}
 
+  # What this run staged, read back on its own: both platforms of the
+  # control-host and worker indexes carry the version CHANGELOG.md's top
+  # heading says (the commit sha when nothing is released), and every werft-ci
+  # image the tree names is the digest the mirror copied, served without a
+  # login. A main run without a release runs it too, so a drift shows before
+  # the release that would carry it.
+  release-asserts:
+    needs: [release-detect, index-main]
+    if: contains(fromJSON('["push","workflow_dispatch"]'), github.event_name) && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+      packages: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Every werft-ci reference is the mirror's digest
+        env:
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+        run: .github/scripts/assert-mirror-digests.sh
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: staged-digests
+          path: staged-main
+      # Its own auth file: the mirror check above must read without a login.
+      - name: The staged images carry the version
+        env:
+          TAG: ${{ needs.release-detect.outputs.tag }}
+          GH_TOKEN: ${{ github.token }}
+          REGISTRY_AUTH_FILE: ${{ runner.temp }}/registry-auth.json
+        run: |
+          echo "$GH_TOKEN" | skopeo login "$REGISTRY" --username "$GITHUB_ACTOR" --password-stdin
+          .github/scripts/assert-release-labels.sh staged-main
+
   release-approve:
-    needs: [release-detect, release-gate, sources-release, worker-compat-release]
+    needs: [release-detect, release-gate, sources-release, worker-compat-release, release-asserts]
     if: needs.release-detect.outputs.tag != ''
     runs-on: ubuntu-24.04
     timeout-minutes: 5
