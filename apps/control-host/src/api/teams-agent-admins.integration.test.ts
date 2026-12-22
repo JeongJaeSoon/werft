@@ -41,12 +41,7 @@ import { TEST_RUNTIMES } from "../testing/catalog.ts";
 import { issuePersonalKey } from "../testing/personal-key.ts";
 import { liveSetupToken } from "../testing/setup-link.ts";
 import type { SlackChannelSearchService } from "../wiring/chat-slack.ts";
-import {
-  DatabaseApiKeyStore,
-  generateApiKey,
-  hashApiKey,
-  issueApiKey,
-} from "./keys.ts";
+import { generateApiKey, hashApiKey } from "./keys.ts";
 import { registerAgentUsageRoutes } from "./routes/access-control/agent-usage.ts";
 import { registerTeamRoutes } from "./routes/access-control/teams.ts";
 import { registerAgentRoutes } from "./routes/agents/agents.ts";
@@ -317,10 +312,6 @@ integration("teams and agent admins refuse every API key over HTTP", () => {
       scopes: ALL,
       userId: ownerId,
     });
-    const operator = await issueApiKey(new DatabaseApiKeyStore(db), {
-      ownerId: crypto.randomUUID(),
-      scopes: ALL,
-    });
     const agentSecret = generateApiKey();
     await db.insert(schema.apiKeys).values({
       id: crypto.randomUUID(),
@@ -335,7 +326,6 @@ integration("teams and agent admins refuse every API key over HTTP", () => {
     const keyHeaders = {
       personal: bearer(personal.plaintext),
       agent: bearer(agentSecret),
-      operator: bearer(operator.plaintext),
     };
 
     // Reading the teams is the console's too: the admin's own personal key is

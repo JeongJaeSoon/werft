@@ -633,20 +633,26 @@ describe("로그인·API 키 최대 수명", () => {
     }
   });
 
-  test("다섯 종류를 일수로 보이고, 제한 없음은 알약으로 보인다", async () => {
+  test("네 종류를 일수로 보이고, 제한 없음은 알약으로 보인다", async () => {
     renderAt(LIST_PAGE, routes(read()));
     const texts = await Promise.all(
-      (Object.keys(LIFETIMES) as (keyof CredentialLifetimes)[]).map(
-        async (kind) => (await lifetimeRow(kind)).textContent,
-      ),
+      (
+        [
+          "web_session_max_days",
+          "personal_key_max_days",
+          "agent_key_max_days",
+          "org_admin_key_max_days",
+        ] as const
+      ).map(async (kind) => (await lifetimeRow(kind)).textContent),
     );
     expect(texts).toEqual([
       "로그인 세션30일바꾸기",
       "개인 API 키365일바꾸기",
       "에이전트 키제한 없음바꾸기",
-      "운영자 키(명령 줄)90일바꾸기",
       "조직 관리 키(아직 발급 안 됨)90일바꾸기",
     ]);
+    // No operator key is issued any more, so its maximum is no row.
+    expect(document.querySelectorAll("[data-lifetime]")).toHaveLength(4);
     const pill = (await lifetimeRow("agent_key_max_days")).querySelector(
       "[data-no-maximum]",
     );
@@ -749,8 +755,7 @@ describe("로그인·API 키 최대 수명", () => {
     ).closest("section") as HTMLElement;
     await waitFor(() => expect(area.textContent).toContain("만료 없는 키 2개"));
     expect(area.textContent).toContain("만료 없는 키 1개 · 쓴 기록 없음");
-    expect(area.textContent).toContain("만료 없는 운영자 키");
-    expect(area.textContent).toContain("4개");
+    expect(area.textContent).not.toContain("운영자");
     expect(area.textContent).toContain("30일 뒤 만료");
     const user = await setupUser();
 

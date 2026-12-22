@@ -305,7 +305,6 @@ describe("데모 픽스처", () => {
     ).toBeNull();
     expect(screen.getAllByText("90일").length).toBe(2);
     expect(screen.getAllByText("365일").length).toBe(2);
-    expect(screen.getAllByText("제한 없음").length).toBeGreaterThan(0);
     expect(
       api.calls
         .filter((call) => call.method === "GET")

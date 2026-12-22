@@ -11,62 +11,29 @@ const SESSION = "fake-session";
 const AGENT_ID = crypto.randomUUID();
 const AGENT = "Bearer sample-agent-key";
 const APPROVER = "Bearer sample-approver-key";
-const COMMANDS = [
-  'echo "written by the SDK push sample" > sdk-sample.txt',
-  'git add sdk-sample.txt && git commit -m "Add sdk-sample.txt"',
-];
 
 type Outcome = "pushed" | "no_push_credential" | "push_failed";
 
 function fakePush(outcome: Outcome) {
-  const answered = new Set<string>();
   const pushes: Record<string, unknown>[] = [];
   let pullRequest = false;
   const pushed = outcome === "pushed";
 
   const route = ({ method, path, headers, body }: Seen) => {
     const auth = headers.get("authorization");
-    expect(path).not.toMatch(/\/(approve|reject)$/);
-    const approverOnly = /\/(answers|pull-request(\/comments)?)$/.test(path);
+    expect(path).not.toMatch(/\/(approve|reject|answers)$/);
+    const approverOnly = /\/pull-request(\/comments)?$/.test(path);
     if (approverOnly) expect(auth).toBe(APPROVER);
     if (method === "POST" && path === "/v1/sessions") {
       expect(auth).toBe(AGENT);
       expect(body).toMatchObject({ agent_id: AGENT_ID });
       return json({ session_id: SESSION, turn_id: "1", status: "queued" }, 201);
     }
-    if (path.endsWith("/pending-requests")) {
-      const next = COMMANDS.findIndex((_, i) => !answered.has(`req-${i + 1}`));
-      return json({
-        items:
-          next < 0
-            ? []
-            : [
-                {
-                  request_id: `req-${next + 1}`,
-                  turn_id: "1",
-                  kind: "permission",
-                  tool: "Bash",
-                  input: { command: COMMANDS[next] },
-                  created_at: `2026-10-29T00:00:0${next}Z`,
-                },
-              ],
-        answerable: true,
-      });
-    }
-    if (method === "POST" && path.endsWith("/answers")) {
-      expect(body).toMatchObject({ action: "allow" });
-      answered.add((body as { request_id: string }).request_id);
-      return json(
-        { receipt_id: "answer-receipt", receipt_status: "accepted" },
-        202,
-      );
-    }
     if (path.endsWith("/turns/1")) {
-      const done = answered.size === COMMANDS.length;
       return json({
         turn_id: "1",
-        status: done ? "completed" : "running",
-        ended_at: done ? "2026-10-29T00:01:00Z" : null,
+        status: "completed",
+        ended_at: "2026-10-29T00:01:00Z",
       });
     }
     if (method === "POST" && path.endsWith("/push-requests")) {
@@ -156,8 +123,7 @@ test("pushes the commit the policy approves and opens a pull request on GitHub",
   );
   expect({ exit, stderr }).toEqual({ exit: 0, stderr: "" });
   for (const line of [
-    `permission req-1: allow "${COMMANDS[0]}"`,
-    `permission req-2: allow "${COMMANDS[1]}"`,
+    "turn 1: completed",
     "push push-1: approved, c0ffee012345 -> agent/fake-session (checkpoint 1)",
     "push push-1: pushed",
     "push receipt: succeeded, refs/heads/agent/fake-session",
