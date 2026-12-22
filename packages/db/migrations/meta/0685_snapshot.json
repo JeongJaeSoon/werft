@@ -1,5 +1,5 @@
 {
-  "id": "bca91922-6a48-4d15-af83-7e789e0538a4",
+  "id": "3adf5278-7051-4d30-b696-550abfa80e97",
   "prevId": "20e0433a-eb52-43b9-88ba-aa62e4edcfba",
   "version": "7",
   "dialect": "postgresql",
@@ -5466,13 +5466,6 @@
         },
         "web_search_off": {
           "name": "web_search_off",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
-        },
-        "public_web_read": {
-          "name": "public_web_read",
           "type": "boolean",
           "primaryKey": false,
           "notNull": true,
@@ -23010,6 +23003,19 @@
         "end_reason": {
           "name": "end_reason",
           "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "retire_after_turn": {
+          "name": "retire_after_turn",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "retire_deadline": {
+          "name": "retire_deadline",
+          "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
         },

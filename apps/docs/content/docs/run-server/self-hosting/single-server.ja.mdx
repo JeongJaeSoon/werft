@@ -7,6 +7,8 @@ audience: "Linux 設置担当者"
 outcome: "永続 S3 を使うサーバーの ready 応答を確認します"
 ---
 
+現在の Linux worker イメージはモデルの認証情報を渡す前に Claude エンジンのメモリ保護を確認します。この保護にはホスト側の Yama 設定は不要です。
+
 ## 作業内容 [#무엇을-하게-되나]
 
 Linux 設置担当者が Linux サーバー一台に公開イメージを digest で固定して Docker Compose で Werft を設置し、`/readyz` と `/docs` の応答を確認します。既定の経路は [GitHub Releases](https://github.com/JeongJaeSoon/werft/releases/latest) で Latest に指定された `v*` リリースのバンドルを取得し、checkout なしで設置する方法です（[リリースバンドルを取得する](#릴리스-번들로-받기)）。
