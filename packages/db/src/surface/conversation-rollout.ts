@@ -228,7 +228,9 @@ export async function beginShadowDay(
  * each, as a person raising it would: report modes kept, one receipt (`by`
  * `shadow_day`). Each is read again under its lock, so a person's choice
  * made meanwhile stands. None is turned on while no conversation runtime has
- * ever asked a turn on this install. How many were turned on.
+ * ever asked a turn on this install. Each keeps when its day began and when
+ * this pass ended it (`shadowDayStartedAt`, `shadowDayEndedAt`). How many were
+ * turned on.
  */
 export async function endShadowDays(
   db: Database,
@@ -276,7 +278,11 @@ export async function endShadowDays(
         tx,
         { ...place, rollout: "on", by: SHADOW_DAY },
         "shadow",
-        NO_SHADOW_DAY,
+        {
+          ...NO_SHADOW_DAY,
+          shadowDayStartedAt: agent.since,
+          shadowDayEndedAt: now,
+        },
       );
       return true;
     });
@@ -299,6 +305,8 @@ export async function changeRollout(
   shadowDay: {
     conversationShadowAwaitsInvite: boolean;
     conversationShadowSince: Date | null;
+    shadowDayStartedAt?: Date;
+    shadowDayEndedAt?: Date;
   },
 ): Promise<ConversationRolloutChange> {
   await tx

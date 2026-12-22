@@ -79,6 +79,18 @@ export const agents = pgTable(
       withTimezone: true,
     }),
     /**
+     * When the agent's own first day began and when the pass that raised it
+     * to `on` ended it, kept for the result the console shows afterwards.
+     * Written together, only by that pass: a person's choice writes neither,
+     * and agents from before the columns have none.
+     */
+    shadowDayStartedAt: timestamp("shadow_day_started_at", {
+      withTimezone: true,
+    }),
+    shadowDayEndedAt: timestamp("shadow_day_ended_at", {
+      withTimezone: true,
+    }),
+    /**
      * Whether the agent speaks first in channels: judges messages no one
      * addressed to it and proposes tasks. Off, every channel hears mentions
      * alone, whatever its listen setting says; answers to a mention go on.

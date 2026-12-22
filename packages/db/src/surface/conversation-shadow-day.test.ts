@@ -528,6 +528,55 @@ describe("a new agent's shadow day", () => {
     ]);
   });
 
+  const dayRecord = async (agentId: string) =>
+    (
+      await db
+        .select({
+          startedAt: agents.shadowDayStartedAt,
+          endedAt: agents.shadowDayEndedAt,
+        })
+        .from(agents)
+        .where(eq(agents.id, agentId))
+    )[0];
+
+  test("the pass that turns an agent on after its day keeps when the day began and the pass's own time, and nothing before", async () => {
+    const w = await listening();
+    expect(await dayRecord(w.place.agentId)).toEqual({
+      startedAt: null,
+      endedAt: null,
+    });
+    await endShadowDays(db, DAY_NOT_OVER, 1_000);
+    expect(await dayRecord(w.place.agentId)).toEqual({
+      startedAt: null,
+      endedAt: null,
+    });
+    const late = new Date(DAY_OVER.getTime() + 90_000);
+    await endShadowDays(db, late, 1_000);
+    expect(await dayRecord(w.place.agentId)).toEqual({
+      startedAt: INVITED_AT,
+      endedAt: late,
+    });
+  });
+
+  test("a switch a person chose during the day keeps no record of it, and raising it by hand later writes none", async () => {
+    const w = await listening();
+    await setConversationRollout(db, {
+      ...w.place,
+      rollout: "shadow",
+      by: "operator_cli",
+    });
+    await endShadowDays(db, DAY_OVER, 1_000);
+    await setConversationRollout(db, {
+      ...w.place,
+      rollout: "on",
+      by: "operator_cli",
+    });
+    expect(await dayRecord(w.place.agentId)).toEqual({
+      startedAt: null,
+      endedAt: null,
+    });
+  });
+
   test("no conversation runtime has ever asked a turn: a day past its end turns nothing on, and the agent is on once one has", async () => {
     const w = await listening();
     await runtime(false);

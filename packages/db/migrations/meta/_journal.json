@@ -3529,6 +3529,13 @@
       "when": 1797907081000,
       "tag": "0678_introduction_awaits_join",
       "breakpoints": true
+    },
+    {
+      "idx": 679,
+      "version": "7",
+      "when": 1797918220558,
+      "tag": "0679_agent_shadow_day_record",
+      "breakpoints": true
     }
   ]
 }
