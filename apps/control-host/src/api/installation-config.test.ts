@@ -82,7 +82,7 @@ test("both the read and the save answer whether this deployment can archive, and
       allowedAddresses: async () => [],
       budgetTimeZoneChange: async () => null,
       savedAddressRefusals: async () => [
-        { host: "github.com:443", reason: "credential_route_host" },
+        { host: "github.com:443", reason: "packages_redirect_host" },
       ],
     },
     sessionArchive: status,
@@ -91,7 +91,7 @@ test("both the read and the save answer whether this deployment can archive, and
   const owner = signInAdmin();
   const read = await admin.read(owner);
   expect(read.allowed_address_refusals).toEqual([
-    { host: "github.com:443", reason: "credential_route_host" },
+    { host: "github.com:443", reason: "packages_redirect_host" },
   ]);
   expect(read.session_archive).toEqual(status);
   expect(read.conversation_turns_at_once).toBe(30);

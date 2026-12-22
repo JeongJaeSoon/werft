@@ -41,18 +41,13 @@ export function sessionArchiveStatusOf(
 
 /**
  * The installation settings' store, with what the settings warn of beside
- * it: saved allowed addresses the console would refuse now. `objectStoreUrl`
- * is where the object store route sends, null with checkpoints off; the
- * trace collector is read from this process's own settings, which server
- * startup has already parsed.
+ * it: saved allowed addresses the console would refuse now. The trace
+ * collector is read from this process's own settings, which server startup
+ * has already parsed.
  */
-export function installationConfigStoreOf(
-  db: Database,
-  objectStoreUrl: string | null,
-) {
+export function installationConfigStoreOf(db: Database) {
   const tracing = parseTracingSettings(process.env);
   const rules = {
-    objectStoreUrl,
     resolve: async (host: string) =>
       (await freshLookup(host)).map((answer) => answer.address),
     collectorHost:

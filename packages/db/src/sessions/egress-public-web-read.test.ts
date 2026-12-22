@@ -268,6 +268,7 @@ describe("the proxy's question while public web read is on", () => {
       },
       revoked: () => {},
       credentialRoute: async () => options.credentialRoute === true,
+      modelEndpoint: async () => false,
       credentialHosts: async () => [],
       installationHosts: async () => ["db.internal"],
       recordDenial: async () => {},

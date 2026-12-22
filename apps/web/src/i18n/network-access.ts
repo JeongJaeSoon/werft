@@ -10,7 +10,7 @@ export const networkAccessKo = {
   "networkAccess.scope.workspace": "워크스페이스 전체",
   "networkAccess.scope.agent": "에이전트: {name}",
   "networkAccess.notice.credentialRoute":
-    "이 주소는 이미 열려 있고 Werft가 처리합니다. 이 줄은 따로 하는 일이 없습니다.",
+    "이 주소는 이미 열려 있고 Werft가 처리합니다. 모델 연결 주소라면 세션이 자기 키로 직접 부를 수도 있게 되며, 그 호출은 사용량과 비용에 잡히지 않습니다.",
   "networkAccess.wildcard": "하위 이름 전부",
   "networkAccess.preset.open": "묶음 가져오기",
   "networkAccess.preset.title": "묶음 가져오기",
@@ -221,7 +221,7 @@ export const networkAccessKo = {
   "networkAccess.requests.allowFor": "{address} 허용",
   "networkAccess.requests.allowTitle": "{address}을(를) 허용할까요?",
   "networkAccess.requests.allowBody":
-    "주소를 더할 때와 같은 판정을 거칩니다. 자격 증명이 실려 가는 주소나 열 수 없는 주소는 허용되지 않고, 요청은 열린 채 남습니다.",
+    "주소를 더할 때와 같은 판정을 거칩니다. 열 수 없는 주소는 허용되지 않고, 요청은 열린 채 남습니다.",
   "networkAccess.requests.allowPending": "허용하는 중…",
   "networkAccess.requests.scope.agent": "요청한 에이전트만 ({count}개)",
   "networkAccess.requests.allowed":
@@ -288,7 +288,7 @@ export const networkAccessEn: Record<keyof typeof networkAccessKo, string> = {
   "networkAccess.scope.workspace": "Whole workspace",
   "networkAccess.scope.agent": "Agent: {name}",
   "networkAccess.notice.credentialRoute":
-    "This address is already open and Werft handles it. This entry does nothing on its own.",
+    "This address is already open and Werft handles it. If it is a model connection address, a session can also call it directly with its own key, and those calls are not counted in usage or cost.",
   "networkAccess.wildcard": "Every name under it",
   "networkAccess.preset.open": "Import a set",
   "networkAccess.preset.title": "Import a set",
@@ -504,7 +504,7 @@ export const networkAccessEn: Record<keyof typeof networkAccessKo, string> = {
   "networkAccess.requests.allowFor": "Allow {address}",
   "networkAccess.requests.allowTitle": "Allow {address}?",
   "networkAccess.requests.allowBody":
-    "The address is judged as it is when you add one. An address a credential is carried to, or one that cannot be opened, is not allowed, and the request stays open.",
+    "The address is judged as it is when you add one. An address that cannot be opened is not allowed, and the request stays open.",
   "networkAccess.requests.allowPending": "Allowing…",
   "networkAccess.requests.scope.agent": "The agents that asked ({count})",
   "networkAccess.requests.allowed":
@@ -570,7 +570,7 @@ export const networkAccessJa: Record<keyof typeof networkAccessKo, string> = {
   "networkAccess.scope.workspace": "ワークスペース全体",
   "networkAccess.scope.agent": "エージェント: {name}",
   "networkAccess.notice.credentialRoute":
-    "このアドレスはすでに開いていて、Werft が処理します。この行は単独では何もしません。",
+    "このアドレスはすでに開いていて、Werft が処理します。モデル接続のアドレスの場合は、セッションが自分のキーで直接呼び出すこともでき、その呼び出しは使用量と費用に含まれません。",
   "networkAccess.wildcard": "下のすべての名前",
   "networkAccess.preset.open": "セットを取り込む",
   "networkAccess.preset.title": "セットを取り込む",
@@ -792,7 +792,7 @@ export const networkAccessJa: Record<keyof typeof networkAccessKo, string> = {
   "networkAccess.requests.allowFor": "{address} を許可",
   "networkAccess.requests.allowTitle": "{address} を許可しますか？",
   "networkAccess.requests.allowBody":
-    "アドレスを追加するときと同じ判定を行います。認証情報が付いて送られるアドレスや開けないアドレスは許可されず、申請は未処理のまま残ります。",
+    "アドレスを追加するときと同じ判定を行います。開けないアドレスは許可されず、申請は未処理のまま残ります。",
   "networkAccess.requests.allowPending": "許可しています…",
   "networkAccess.requests.scope.agent": "申請したエージェントのみ ({count})",
   "networkAccess.requests.allowed":

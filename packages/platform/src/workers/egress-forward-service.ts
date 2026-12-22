@@ -109,6 +109,12 @@ export type EgressForwardServiceDeps = {
     host: string,
     port: number,
   ) => Promise<boolean>;
+  /** Whether host:port is a model endpoint and no other credential route's. */
+  modelEndpoint: (
+    workspaceId: string,
+    host: string,
+    port: number,
+  ) => Promise<boolean>;
   /** The hosts a credential is carried to for the workspace, at `port`. */
   credentialHosts: (workspaceId: string, port: number) => Promise<string[]>;
   /** The installation's own hosts; null while they are not all told. */
@@ -265,15 +271,26 @@ export function createEgressForwardService(deps: EgressForwardServiceDeps) {
       if (host === null || found.outcome === "unlisted") {
         return refuse(tokenHash, question.host, port, "not_listed");
       }
-      // A row that was added before a model connection or MCP server took
-      // the same host:port is closed here, whatever order they came in.
-      if (await deps.credentialRoute(found.workspaceId, host, port)) {
+      // An admin's row for a model connection's very endpoint opens it, with
+      // none of our keys. Any other credential route keeps its address, as
+      // does a model endpoint only a wildcard or public web read names.
+      const direct =
+        found.allowedBy === undefined &&
+        (await deps.modelEndpoint(found.workspaceId, host, port));
+      if (
+        !direct &&
+        (await deps.credentialRoute(found.workspaceId, host, port))
+      ) {
         return refuse(tokenHash, host, port, "credential_route");
       }
-      const [deny, credentialHosts] = await Promise.all([
+      const [deny, routedHosts] = await Promise.all([
         deps.installationHosts(),
         deps.credentialHosts(found.workspaceId, port),
       ]);
+      // The proxy refuses a host on this list.
+      const credentialHosts = direct
+        ? routedHosts.filter((routed) => routed !== host)
+        : routedHosts;
       // Untold, a public row waits too: its name may answer one of them.
       if (deny === null) {
         return {

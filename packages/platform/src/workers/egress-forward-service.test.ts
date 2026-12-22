@@ -103,6 +103,9 @@ function service(
       calls.push("credentialRoute");
       return false;
     },
+    async modelEndpoint() {
+      return false;
+    },
     async credentialHosts(_workspaceId, port) {
       calls.push("credentialHosts");
       return port === 8443 ? ["llm.corp"] : [];
@@ -248,6 +251,36 @@ describe("the proxy's question about a destination", () => {
       });
       expect(recorded).toEqual([]);
     }
+  });
+
+  test("a row for a model connection's endpoint opens it and leaves it off the proxy's refusal list", async () => {
+    const { answer } = service(LISTED("public"), {
+      credentialRoute: async () => true,
+      modelEndpoint: async () => true,
+      credentialHosts: async () => ["llm.corp", "mcp.corp"],
+    });
+    expect(await answer("llm.corp")).toMatchObject({
+      answer: { decision: "allow", credential_hosts: ["mcp.corp"] },
+    });
+  });
+
+  test("a wildcard or public web read names no model endpoint, so it stays with its route", async () => {
+    const { answer } = service(
+      {
+        outcome: "listed",
+        workspaceId: WORKSPACE,
+        network: "public",
+        allowedBy: "*.corp",
+      },
+      {
+        credentialRoute: async () => true,
+        modelEndpoint: async () => true,
+      },
+    );
+    expect(await answer("llm.corp")).toEqual({
+      kind: "answer",
+      answer: { decision: "deny", reason: "credential_route" },
+    });
   });
 
   test("a row whose address a server was registered at later is refused", async () => {
@@ -654,6 +687,7 @@ function byAddress(found: EgressBoundAttempt[]) {
     recordAccess: unused,
     revoked: () => {},
     credentialRoute: unused,
+    modelEndpoint: unused,
     credentialHosts: unused,
     installationHosts: unused,
     recordDenial: unused,
@@ -879,6 +913,7 @@ function startBoundToken() {
     recordAccess: async () => {},
     revoked: (move) => moves.push(move),
     credentialRoute: async () => false,
+    modelEndpoint: async () => false,
     credentialHosts: async () => [],
     installationHosts: async () => ["db.internal"],
     recordDenial: async () => {},
@@ -960,6 +995,7 @@ describe("whose attempt a token the proxy let through is", () => {
       recordAccess: unused,
       revoked: () => {},
       credentialRoute: unused,
+      modelEndpoint: unused,
       credentialHosts: unused,
       installationHosts: unused,
       recordDenial: unused,

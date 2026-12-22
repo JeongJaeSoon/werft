@@ -380,6 +380,7 @@ export function routeEgressReports(
       revoked: (move) => logger.warn(...egressTokenRevokedLine(move)),
       credentialRoute: credential.route,
       credentialHosts: credential.hosts,
+      modelEndpoint: credential.modelEndpoint,
       installationHosts: deps.installationHosts,
       recordDenial: record,
       recordFailed: (error) =>

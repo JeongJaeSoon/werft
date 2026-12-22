@@ -110,7 +110,7 @@ describe("허용 주소 화면", () => {
     renderAt(PAGE, routes([registry, PUBLIC]));
     const rows = within(await list()).getAllByRole("listitem");
     const notice =
-      "이 주소는 이미 열려 있고 Werft가 처리합니다. 이 줄은 따로 하는 일이 없습니다.";
+      "이 주소는 이미 열려 있고 Werft가 처리합니다. 모델 연결 주소라면 세션이 자기 키로 직접 부를 수도 있게 되며, 그 호출은 사용량과 비용에 잡히지 않습니다.";
     expect(rows[0]?.textContent).toContain(notice);
     expect(rows[1]?.textContent).not.toContain(notice);
   });

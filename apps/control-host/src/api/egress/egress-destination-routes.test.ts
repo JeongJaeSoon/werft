@@ -41,11 +41,7 @@ import { createApiApp } from "../app.ts";
 import { connectionNetworkCheck } from "../installation/connection-network.ts";
 import { installationConfigStoreOf } from "../installation-config.ts";
 import { savedAddressRefusals, skillGateHosts } from "./egress-allowlist.ts";
-import {
-  egressCredentialHosts,
-  egressCredentialRoute,
-  egressRoutedHost,
-} from "./egress-credential-route.ts";
+import { egressRoutedHosts } from "./egress-credential-route.ts";
 import { egressDestinationRoutes } from "./egress-destination-routes.ts";
 
 // Allowed addresses over the real policy, store, address judgment and
@@ -285,9 +281,7 @@ beforeEach(async () => {
       async () => ["postgres", "10.0.0.9"],
       lookup,
     ),
-    credentialRoute: egressCredentialRoute(sources),
-    credentialHosts: egressCredentialHosts(sources),
-    routedHost: egressRoutedHost(sources.objectStoreUrl),
+    routedHosts: egressRoutedHosts(sources),
     redirectHosts: async () => redirectHosts,
     resolve: async (host) =>
       (await lookup(host)).map((answer) => answer.address),
@@ -548,7 +542,7 @@ describe("addresses on the internal network", () => {
     });
   });
 
-  test("[보안] another name for a model connection's endpoint: refused when it resolves to that endpoint's private address, in any form (credential_route_host), left to the TLS name binding when to its public one", async () => {
+  test("[보안] another name for a model connection's endpoint: refused as any name on a private address is (resolves_to_private), saved when on a public one", async () => {
     for (const endpoint of [
       "https://db.corp:5432",
       "https://llm.example.com",
@@ -572,7 +566,7 @@ describe("addresses on the internal network", () => {
         ),
       ]).toEqual([
         host,
-        { code: "BAD_REQUEST", reason: "credential_route_host" },
+        { code: "BAD_REQUEST", reason: "resolves_to_private" },
       ]);
     }
     const { destination } = await service.add(admin(), {
@@ -792,23 +786,22 @@ describe("what is never an allowed address", () => {
 
   // No operator's list names them: the repository's git host and the object
   // store come from their settings, as the connection and the MCP server do.
-  test("[보안] an address a credential is carried to for the workspace: a repository's git host, a model connection, an MCP server", async () => {
+  test("[보안] an address a credential is carried to for the workspace is saved and marked: a repository's git host, a model connection, an MCP server", async () => {
     for (const host of ["github.com", "llm.example.com", "mcp.example.com"]) {
-      expect([host, await refusal(service.add(admin(), { host }))]).toEqual([
-        host,
-        { code: "BAD_REQUEST", reason: "credential_route_host" },
-      ]);
+      const { destination } = await service.add(admin(), { host });
+      expect([host, destination.notice]).toEqual([host, "credential_route"]);
     }
-    expect(await rowCount()).toBe(0);
+    expect((await receipts(ws.a)).map(({ operation }) => operation)).toEqual(
+      Array(3).fill("allow_egress_destination"),
+    );
     // Another port of the same name carries none, nor a removed repository.
-    expect(
-      (await service.add(admin(), { host: "github.com", port: 8443 }))
-        .destination.port,
-    ).toBe(8443);
-    expect(
-      (await service.add(admin(), { host: "git.gone.example" })).destination
-        .host,
-    ).toBe("git.gone.example");
+    for (const body of [
+      { host: "github.com", port: 8443 },
+      { host: "git.gone.example" },
+    ]) {
+      const { destination } = await service.add(admin(), body);
+      expect(destination.notice).toBeUndefined();
+    }
   });
 
   test("[보안] a public registry, GitHub Packages and the object store are saved, told they are open already (notice credential_route), listed so and removed with receipts", async () => {
@@ -874,8 +867,8 @@ describe("what is never an allowed address", () => {
     process.env.EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST = "10.0.3.15:5432";
     try {
       expect(
-        await refusal(service.add(admin(), { host: "github.com" })),
-      ).toEqual({ code: "BAD_REQUEST", reason: "credential_route_host" });
+        (await service.add(admin(), { host: "github.com" })).destination.notice,
+      ).toBe("credential_route");
       expect(
         (await service.add(admin(), { host: "api.example.com" })).created,
       ).toBe(true);
@@ -960,34 +953,15 @@ describe("what is never an allowed address", () => {
     expect(await rowCount()).toBe(0);
   });
 
-  test("an IP address a credential host answers at the same port", async () => {
-    expect(
-      await refusal(service.add(admin(), { host: "140.82.112.3" })),
-    ).toEqual({ code: "BAD_REQUEST", reason: "credential_route_host" });
-    expect(await rowCount()).toBe(0);
-  });
-
-  test("the same IP address at another port is added", async () => {
+  // The mark is by name: the proxy holds the address to its own judgment.
+  test("an IP address a credential host answers is saved as any other", async () => {
     const { destination } = await service.add(admin(), {
       host: "140.82.112.3",
-      port: 8443,
     });
-    expect([destination.host, destination.port]).toEqual([
+    expect([destination.host, destination.notice]).toEqual([
       "140.82.112.3",
-      8443,
+      undefined,
     ]);
-  });
-
-  test("a row kept before its address became a credential host's stays", async () => {
-    mcpServersOfA = [];
-    await service.add(admin(), { host: "93.184.216.41" });
-    mcpServersOfA = ["https://mcp.example.com/v1/mcp"];
-    expect(
-      await refusal(service.add(admin(), { host: "93.184.216.41" })),
-    ).toEqual({ code: "BAD_REQUEST", reason: "credential_route_host" });
-    expect(
-      (await service.list(admin())).items.map((row) => [row.host, row.port]),
-    ).toEqual([["93.184.216.41", 443]]);
   });
 
   test("[보안] one of the package download hosts, however it is written, is refused and nothing is saved", async () => {
@@ -1328,7 +1302,6 @@ describe("saved allowed addresses the console would refuse now", () => {
   async function refusals() {
     const asked: string[] = [];
     const found = await savedAddressRefusals(db, {
-      objectStoreUrl: "https://objects.example.com",
       resolve: (host) => {
         asked.push(host);
         return deps.resolve(host);
@@ -1338,7 +1311,7 @@ describe("saved allowed addresses the console would refuse now", () => {
     return { found, asked };
   }
 
-  test("[보안] public rows: a host a credential is carried to, by name or by the address its name answers, and a package download host, each once; the rows stay", async () => {
+  test("[보안] public rows: a package download host is named once, a host a credential is carried to is not; the rows stay", async () => {
     await kept([
       { host: "api.example.com", port: 443 },
       { host: "github.com", port: 443 },
@@ -1350,9 +1323,7 @@ describe("saved allowed addresses the console would refuse now", () => {
       [JSON.stringify(["API.Example.com:443"])],
     );
     expect((await refusals()).found).toEqual([
-      { host: "93.184.216.40:443", reason: "credential_route_host" },
       { host: "api.example.com:443", reason: "packages_redirect_host" },
-      { host: "github.com:443", reason: "credential_route_host" },
     ]);
     expect(await rowCount()).toBe(8);
   });
@@ -1372,7 +1343,7 @@ describe("saved allowed addresses the console would refuse now", () => {
     ]);
   });
 
-  test("[보안] private rows: a model connection's endpoint by name and by address, and a package download host; two address rows of one name resolve it once", async () => {
+  test("[보안] private rows: a name and a package download host are named, a model endpoint's address is not; two rows of one name resolve it once", async () => {
     await kept(
       [
         { host: "db.corp", port: 5432 },
@@ -1398,66 +1369,27 @@ describe("saved allowed addresses the console would refuse now", () => {
     );
     const { found, asked } = await refusals();
     expect(found).toEqual([
-      { host: "10.0.3.15:5432", reason: "credential_route_host" },
       { host: "10.0.3.16:8080", reason: "packages_redirect_host" },
-      { host: "db.corp:5432", reason: "credential_route_host" },
+      { host: "db.corp:5432", reason: "resolves_to_private" },
     ]);
-    // 10.0.3.15:5432 is a row of both workspaces: db.corp is asked once.
+    // db.corp:5432 is a row of both workspaces: db.corp is asked once.
     expect(asked.filter((host) => host === "db.corp")).toEqual(["db.corp"]);
     expect(new Set(asked).size).toBe(asked.length);
     expect(await rowCount()).toBe(8);
   });
 
-  test("[보안] as the API's settings read it: the store server.ts builds names a model connection's endpoint, not the object store every workspace's route serves, and no host for a credential list left set", async () => {
-    await kept([
-      { host: "llm.example.com", port: 443 },
-      { host: "docs.example.com", port: 443 },
-      { host: "api.example.com", port: 443 },
-      { host: "objects.example.com", port: 443 },
-    ]);
-    const saved = process.env.EGRESS_CREDENTIAL_ALLOWLIST;
-    process.env.EGRESS_CREDENTIAL_ALLOWLIST = "docs.example.com:443";
-    let found: Awaited<
-      ReturnType<
-        ReturnType<typeof installationConfigStoreOf>["savedAddressRefusals"]
-      >
-    >;
-    try {
-      found = await installationConfigStoreOf(
-        db,
-        "https://objects.example.com",
-      ).savedAddressRefusals();
-    } finally {
-      if (saved === undefined) delete process.env.EGRESS_CREDENTIAL_ALLOWLIST;
-      else process.env.EGRESS_CREDENTIAL_ALLOWLIST = saved;
-    }
-    expect(found).toEqual([
-      { host: "llm.example.com:443", reason: "credential_route_host" },
-    ]);
-  });
-
-  test("[보안] public rows carried before a model connection's endpoint answered their address, written IPv4-mapped or NAT64, are named (credential_route_host); the next address is not", async () => {
-    await kept(
-      ["::ffff:a00:30f", "64:ff9b::a00:30f", "::ffff:a00:310"].map((host) => ({
-        host,
-        port: 443,
-      })),
+  test("the store server.ts builds reads the saved package download hosts", async () => {
+    await kept([{ host: "api.example.com", port: 443 }]);
+    await pool.query(
+      "INSERT INTO installation_config (key, value) VALUES ('packages_redirect_hosts', $1)",
+      [JSON.stringify(["api.example.com:443"])],
     );
-    await db.insert(providerConnections).values({
-      id: `conn_${crypto.randomUUID().slice(0, 8)}`,
-      definition: {
-        kind: "anthropic",
-        endpoint: "https://db.corp",
-        auth: { kind: "api_key", stored: "connection:db" },
-      },
-      credentialSource: "stored",
-      origin: "import",
+    expect(
+      await installationConfigStoreOf(db).savedAddressRefusals(),
+    ).toContainEqual({
+      host: "api.example.com:443",
+      reason: "packages_redirect_host",
     });
-    expect((await refusals()).found).toEqual([
-      { host: "[::ffff:a00:30f]:443", reason: "credential_route_host" },
-      { host: "[64:ff9b::a00:30f]:443", reason: "credential_route_host" },
-    ]);
-    expect(await rowCount()).toBe(6);
   });
 
   test("[보안] a private row by a name that resolves to a private address is named (resolves_to_private); the row stays, and the same address as an IP is not named", async () => {

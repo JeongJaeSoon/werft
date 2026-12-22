@@ -111,6 +111,7 @@ async function scene(
       },
       revoked: () => {},
       credentialRoute: async () => false,
+      modelEndpoint: async () => false,
       credentialHosts: async () => [],
       installationHosts: async () => ["db.internal"],
       recordDenial: (report) => recordEgressDenial(db, report),
