@@ -688,7 +688,8 @@ function AuditTable({
             </GridTableCell>
             <GridTableCell cardLabel={column.target} className="min-w-0">
               {row.key_revocation ? (
-                <>
+                // The cell lays its children out in a row.
+                <div className="min-w-0">
                   <Line
                     text={row.key_revocation.name ?? t("apiKeys.unnamed")}
                   />
@@ -699,7 +700,7 @@ function AuditTable({
                   >
                     {row.key_revocation.reason}
                   </Text>
-                </>
+                </div>
               ) : (
                 <Line
                   text={
