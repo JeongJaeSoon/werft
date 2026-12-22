@@ -1,0 +1,28 @@
+import type { UserLocale } from "@werft-ai/contracts";
+
+// Names can be supplied by administrators. A notice never names a Slack
+// audience, even in clients which use the fallback text as markup.
+function name(value: string) {
+  return value
+    .replaceAll("@", "＠")
+    .replaceAll("<", "＜")
+    .replaceAll(">", "＞")
+    .replace(/[\r\n]+/g, " ");
+}
+
+export function repositoryDockerText(
+  locale: UserLocale,
+  agentName: string,
+  repositoryId: string,
+) {
+  const agent = name(agentName),
+    repository = name(repositoryId);
+  switch (locale) {
+    case "ko":
+      return `${agent} 에이전트가 Docker를 사용합니다. ${repository} 저장소의 .werft/config.yaml에서 Docker를 켰습니다. 막으면 이 에이전트의 모든 저장소에서 Docker를 사용할 수 없습니다.`;
+    case "en":
+      return `Agent ${agent} will use Docker. The .werft/config.yaml file in ${repository} enabled Docker for sessions using this repository. Blocking Docker applies to every repository for this agent.`;
+    case "ja":
+      return `エージェント ${agent} が Docker を使用します。${repository} の .werft/config.yaml で Docker が有効になりました。ブロックすると、このエージェントのすべてのリポジトリで Docker が使えなくなります。`;
+  }
+}

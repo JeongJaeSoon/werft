@@ -1,0 +1,354 @@
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import type { PGlite } from "@electric-sql/pglite";
+import { GITHUB_CEILING_DEFAULT } from "@werft-ai/contracts";
+import { repositoryDockerText } from "@werft-ai/platform";
+import { migratedPGlite } from "@werft-ai/testkit/pglite";
+import { testDatabaseUrl, withTempDatabase } from "@werft-ai/testkit/postgres";
+import { eq, sql } from "drizzle-orm";
+import { drizzle as postgres } from "drizzle-orm/node-postgres";
+import { drizzle } from "drizzle-orm/pglite";
+import { Pool } from "pg";
+import { pendingConfigReads } from "../index.ts";
+import type { Database } from "../queries.ts";
+import * as schema from "../schema.ts";
+import { fixtureSessionThread } from "../testing/session-thread.ts";
+import {
+  makeFixtureRelease,
+  releaseAgent,
+  sessionPinColumns,
+} from "../testing/spec-pins.ts";
+import {
+  notifyRepositoryDocker,
+  repositoryDockerNoticesFor,
+} from "./repository-docker-notices.ts";
+import { createPostgresSlackOutboxStore } from "./slack-outbox.ts";
+
+const repositoryId = "web";
+const url = "https://github.com/acme/web.git";
+const config = (docker: boolean) => ({
+  version: 1,
+  docker,
+  tools: {},
+  setup: [],
+  start: [],
+  env: {},
+});
+
+async function fixture(db: Database) {
+  const workspaceId = crypto.randomUUID();
+  const releaseId = await makeFixtureRelease(db, { workspaceId });
+  const { agentId } = await releaseAgent(db, releaseId);
+  await db.insert(schema.githubWorkspaceSettings).values({
+    workspaceId,
+    ceiling: GITHUB_CEILING_DEFAULT,
+    repositoryCeiling: {
+      repository_ids: [repositoryId],
+      github_app_repositories: "listed",
+    },
+  });
+  await db.insert(schema.catalogRepositories).values({
+    id: repositoryId,
+    owner: "acme",
+    name: "web",
+    url,
+    branch: "main",
+    source: "seed",
+  });
+  await db.insert(schema.repositoryConfigs).values({
+    workspaceId,
+    repositoryId,
+    branch: "main",
+    checkedAt: new Date(),
+    outcome: "ok",
+    goodConfig: config(true),
+    goodAt: new Date(),
+    goodCommit: "abc",
+    headCommit: "abc",
+  });
+  async function session(agentReleaseId = releaseId) {
+    const id = crypto.randomUUID();
+    await db.insert(schema.sessions).values({
+      id,
+      ownerId: workspaceId,
+      workspaceId,
+      agentReleaseId,
+      repositoryId,
+      repoUrl: url,
+      branch: "main",
+      ...sessionPinColumns(),
+    });
+    return id;
+  }
+  const sessionId = await session();
+  await fixtureSessionThread(db, sessionId);
+  async function person(
+    slackId: string | null,
+    role: "admin" | "member" = "member",
+    adminOf?: string,
+  ) {
+    const id = crypto.randomUUID();
+    await db
+      .insert(schema.users)
+      .values({ id, email: `${id}@example.invalid`, displayName: "person" });
+    await db
+      .insert(schema.memberships)
+      .values({ userId: id, workspaceId, role });
+    if (adminOf)
+      await db
+        .insert(schema.agentAdmins)
+        .values({ workspaceId, agentId: adminOf, userId: id });
+    if (slackId)
+      await db.insert(schema.linkedAccounts).values({
+        id: crypto.randomUUID(),
+        workspaceId,
+        userId: id,
+        provider: "slack",
+        externalTenant: "T1",
+        externalUserId: slackId,
+        status: "active",
+        verifiedVia: "slack_oidc",
+        verifiedAt: new Date(),
+      });
+    return id;
+  }
+  const warnings: string[] = [];
+  const announce = (id = sessionId, docker = true) =>
+    notifyRepositoryDocker(db, {
+      sessionId: id,
+      repositoryId,
+      installed: { highest: true, docker },
+      logger: {
+        warn: (text) => {
+          warnings.push(text);
+        },
+      },
+    });
+  const rows = () => db.select().from(schema.repositoryDockerNotices);
+  const sent = async () =>
+    (await db.select().from(schema.slackOutbox)).map((r) => r.channelId).sort();
+  const claim = async () =>
+    (
+      await createPostgresSlackOutboxStore(db).claim({
+        limit: 10,
+        leaseMs: 30000,
+      })
+    )
+      .map((c) => c.channelId)
+      .sort();
+  const web = (userId: string) =>
+    repositoryDockerNoticesFor(db, workspaceId, userId);
+  return {
+    workspaceId,
+    sessionId,
+    agentId,
+    person,
+    announce,
+    rows,
+    sent,
+    claim,
+    warnings,
+    web,
+    session,
+  };
+}
+
+describe("the first repository Docker notice", () => {
+  let client: PGlite;
+  let db: Database;
+  let f: Awaited<ReturnType<typeof fixture>>;
+  beforeEach(async () => {
+    client = await migratedPGlite();
+    db = drizzle(client, { schema });
+    f = await fixture(db);
+  }, 60000);
+  afterEach(async () => {
+    await client.close();
+  });
+
+  test("only agent admins hear while any are active, once across sessions", async () => {
+    const manager = await f.person("U0MANAGER", "admin");
+    const owner = await f.person("U0OWNER", "member", f.agentId);
+    await f.person("U0OTHER");
+    await f.announce();
+    await f.announce(await f.session());
+    expect(await f.sent()).toEqual(["U0OWNER"]);
+    expect(await f.claim()).toEqual(["U0OWNER"]);
+    expect(await f.web(owner)).toHaveLength(1);
+    expect(await f.web(manager)).toHaveLength(0);
+    expect(await f.rows()).toHaveLength(1);
+  });
+  test("without an agent admin only workspace managers hear", async () => {
+    const manager = await f.person("U0MANAGER", "admin");
+    await f.person("U0OTHER");
+    await f.announce();
+    expect(await f.sent()).toEqual(["U0MANAGER"]);
+    expect(await f.claim()).toEqual(["U0MANAGER"]);
+    expect(await f.web(manager)).toHaveLength(1);
+  });
+  test("no recipients leaves one console notice for a future manager", async () => {
+    await f.announce();
+    await f.announce();
+    expect(await f.sent()).toEqual([]);
+    expect(f.warnings).toEqual([
+      "No Slack recipient for repository Docker notice",
+    ]);
+    expect(await f.web(await f.person(null, "admin"))).toHaveLength(1);
+    expect(await db.select().from(schema.events)).toHaveLength(1);
+  });
+  test("a disabled agent admin does not prevent fallback", async () => {
+    const owner = await f.person("U0OWNER", "member", f.agentId);
+    await f.person("U0MANAGER", "admin");
+    await db
+      .update(schema.memberships)
+      .set({ disabledAt: new Date() })
+      .where(eq(schema.memberships.userId, owner));
+    await f.announce();
+    expect(await f.sent()).toEqual(["U0MANAGER"]);
+    expect(await f.claim()).toEqual(["U0MANAGER"]);
+  });
+  test("a new block or a change of Slack tenant cancels delivery", async () => {
+    await f.person("U0OWNER", "member", f.agentId);
+    await f.announce();
+    await db.update(schema.agents).set({ dockerPolicy: "blocked" });
+    expect(await f.claim()).toEqual([]);
+    await db.update(schema.agents).set({ dockerPolicy: "repository" });
+    await db
+      .update(schema.repositoryConfigs)
+      .set({ goodConfig: config(false) });
+    await f.announce();
+    await db.update(schema.repositoryConfigs).set({ goodConfig: config(true) });
+    await f.announce();
+    expect(await f.sent()).toEqual(["U0OWNER", "U0OWNER"]);
+    await db.update(schema.linkedAccounts).set({ externalTenant: "T2" });
+    expect(await f.claim()).toEqual([]);
+  });
+  test("a new agent admin cancels a queued fallback before delivery", async () => {
+    await f.person("U0MANAGER", "admin");
+    await f.announce();
+    expect(await f.sent()).toEqual(["U0MANAGER"]);
+    await f.person("U0OWNER", "member", f.agentId);
+    expect(await f.claim()).toEqual([]);
+  });
+  test("disabled recipients are dropped before sending", async () => {
+    const owner = await f.person("U0OWNER", "member", f.agentId);
+    await f.announce();
+    expect(await f.sent()).toEqual(["U0OWNER"]);
+    await db
+      .update(schema.users)
+      .set({ disabledAt: new Date() })
+      .where(eq(schema.users.id, owner));
+    expect(await f.claim()).toEqual([]);
+    expect(await f.web(owner)).toEqual([]);
+  });
+  test("an agent admin without Slack sees the console notice and no fallback DM goes out", async () => {
+    const owner = await f.person(null, "member", f.agentId);
+    await f.person("U0MANAGER", "admin");
+    await f.announce();
+    expect(await f.sent()).toEqual([]);
+    expect(await f.web(owner)).toHaveLength(1);
+    expect(f.warnings).toEqual([
+      "No Slack recipient for repository Docker notice",
+    ]);
+    expect((await db.select().from(schema.events))[0]?.payload).toMatchObject({
+      subtype: "repository_docker_no_recipient",
+    });
+  });
+  test("unsupported and blocked installations do not consume the first notification", async () => {
+    await f.person("U0OWNER", "member", f.agentId);
+    await f.announce(undefined, false);
+    expect(await f.rows()).toEqual([]);
+    await db.update(schema.agents).set({ dockerPolicy: "blocked" });
+    await f.announce();
+    expect(await f.rows()).toEqual([]);
+    await db.update(schema.agents).set({ dockerPolicy: "repository" });
+    await f.announce();
+    expect(await f.sent()).toEqual(["U0OWNER"]);
+  });
+  test("switching off clears all standing notices and a later enable starts a new run", async () => {
+    const owner = await f.person("U0OWNER", "member", f.agentId);
+    await f.announce();
+    await db
+      .update(schema.repositoryConfigs)
+      .set({ goodConfig: config(false) });
+    await f.announce();
+    expect(await f.web(owner)).toEqual([]);
+    expect(await f.claim()).toEqual([]);
+    await db.update(schema.repositoryConfigs).set({ goodConfig: config(true) });
+    await f.announce();
+    expect(await f.sent()).toEqual(["U0OWNER", "U0OWNER"]);
+    expect(await f.claim()).toEqual(["U0OWNER"]);
+  });
+  test("a second agent on the same commit has its own audience", async () => {
+    const releaseId = await makeFixtureRelease(db, {
+      workspaceId: f.workspaceId,
+    });
+    const second = await releaseAgent(db, releaseId);
+    const sessionId = await f.session(releaseId);
+    await fixtureSessionThread(db, sessionId);
+    await f.person("U0OWNER", "member", f.agentId);
+    await f.person("U0SECOND", "member", second.agentId);
+    await db.update(schema.repositoryConfigs).set({ checkedAt: new Date(0) });
+    await db
+      .insert(schema.unassignedSessions)
+      .values([{ sessionId: f.sessionId }, { sessionId }]);
+    const pending = await pendingConfigReads(db, 10);
+    expect(pending).toHaveLength(1);
+    const ids = pending[0]?.sessionIds ?? [];
+    expect(ids.sort()).toEqual([f.sessionId, sessionId].sort());
+    for (const id of ids) await f.announce(id);
+    expect(await f.sent()).toEqual(["U0OWNER", "U0SECOND"]);
+  });
+  test("a failed enqueue rolls back the notice and leaves the read usable for retry", async () => {
+    await f.person("U0OWNER", "member", f.agentId);
+    await db.execute(
+      sql`ALTER TABLE slack_outbox ADD CONSTRAINT reject_test_dm CHECK (kind <> 'agent_admin_dm')`,
+    );
+    await f.announce();
+    expect(f.warnings).toEqual(["Repository Docker notification failed"]);
+    expect(await f.rows()).toEqual([]);
+    await db.execute(
+      sql`ALTER TABLE slack_outbox DROP CONSTRAINT reject_test_dm`,
+    );
+    await f.announce();
+    expect(await f.sent()).toEqual(["U0OWNER"]);
+  });
+});
+
+test("three locales describe the agent-wide block without Slack mentions", () => {
+  for (const [locale, words] of [
+    ["ko", "모든 저장소"],
+    ["en", "every repository"],
+    ["ja", "すべてのリポジトリ"],
+  ] as const) {
+    const text = repositoryDockerText(locale, "<@U123>", "<!here>");
+    expect(text).toContain(words);
+    expect(text).not.toMatch(/[<>@]/);
+    expect(text).toContain(".werft/config.yaml");
+  }
+});
+
+test.skipIf(!testDatabaseUrl())(
+  "three simultaneous PostgreSQL sessions enqueue one admin DM",
+  async () => {
+    await withTempDatabase(async ({ url }) => {
+      const pool = new Pool({ connectionString: url });
+      try {
+        const db = postgres(pool, { schema });
+        const f = await fixture(db);
+        await f.person("U0OWNER", "member", f.agentId);
+        const sessions = await Promise.all([
+          f.session(),
+          f.session(),
+          f.session(),
+        ]);
+        await Promise.all(sessions.map((id) => f.announce(id)));
+        expect(f.warnings).toEqual([]);
+        expect(await f.rows()).toHaveLength(1);
+        expect(await f.sent()).toEqual(["U0OWNER"]);
+      } finally {
+        await pool.end();
+      }
+    });
+  },
+  60000,
+);

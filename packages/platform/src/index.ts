@@ -90,6 +90,7 @@ export * from "./surface/uninstall-deadline.ts";
 export * from "./surface/release-unapplied-notice.ts";
 export * from "./surface/worker-image-replaced-notice.ts";
 export * from "./surface/isolation-lowered-notice.ts";
+export * from "./surface/repository-docker-notice.ts";
 export * from "./surface/ports/agent-welcomable.ts";
 export * from "./surface/ports/approvable.ts";
 export * from "./surface/channel-introduction.ts";

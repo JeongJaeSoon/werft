@@ -133,11 +133,19 @@ export async function pendingConfigReads(db: Database, limit: number) {
     )
     .orderBy(asc(unassignedSessions.signaledAt))
     .limit(limit);
-  const pending = new Map<string, { key: WerftConfigKey; signaledAt: Date }>();
+  const pending = new Map<
+    string,
+    { key: WerftConfigKey; signaledAt: Date; sessionIds: string[] }
+  >();
   for (const { sessionId, signaledAt } of rows) {
     const { due } = await sessionRepositoryInputs(db, sessionId, signaledAt);
-    for (const key of due)
-      pending.set(JSON.stringify(key), { key, signaledAt });
+    for (const key of due) {
+      // A shared read can be the first use by several different agents.
+      const id = JSON.stringify(key);
+      const sessionIds = pending.get(id)?.sessionIds ?? [];
+      sessionIds.push(sessionId);
+      pending.set(id, { key, signaledAt, sessionIds });
+    }
   }
   return [...pending.values()];
 }
