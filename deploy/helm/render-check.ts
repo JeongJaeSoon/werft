@@ -852,7 +852,11 @@ function checkConversationRuntime(
   }
   if (ownAccount !== undefined) {
     const sources: Array<{
-      serviceAccountToken?: { audience?: string; path?: string };
+      serviceAccountToken?: {
+        audience?: string;
+        path?: string;
+        expirationSeconds?: number;
+      };
       configMap?: { name?: string };
     }> = ownAccount.projected?.sources ?? [];
     const mount = (apiPod.containers[0].volumeMounts ?? []).find(
@@ -862,6 +866,7 @@ function checkConversationRuntime(
       sources.length !== 2 ||
       sources[0]?.serviceAccountToken?.audience !== undefined ||
       sources[0]?.serviceAccountToken?.path !== "token" ||
+      sources[0]?.serviceAccountToken?.expirationSeconds !== 3600 ||
       sources[1]?.configMap?.name !== "kube-root-ca.crt" ||
       mount?.mountPath !== "/var/run/secrets/kubernetes.io/serviceaccount" ||
       mount.readOnly !== true
@@ -938,13 +943,18 @@ function checkConversationRuntime(
       if (volume.name === ENROLL_TOKEN_VOLUME) {
         // The one token it carries, made out to enrolment alone.
         const sources: Array<{
-          serviceAccountToken?: { audience?: string; path?: string };
+          serviceAccountToken?: {
+            audience?: string;
+            path?: string;
+            expirationSeconds?: number;
+          };
         }> = volume.projected?.sources ?? [];
         const token = sources[0]?.serviceAccountToken;
         if (
           sources.length !== 1 ||
           token?.audience !== "werft-conversation-runtime" ||
-          token.path !== "token"
+          token.path !== "token" ||
+          token.expirationSeconds !== 3600
         ) {
           errors.push(
             `${where}: volume ${volume.name} is not one service account token for the audience of enrolment`,

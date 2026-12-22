@@ -1,5 +1,5 @@
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -9,6 +9,7 @@ import {
   conversationRuntimeIdSchema,
 } from "@werft-ai/contracts";
 import { isRetryable, WorkerGatewayRequestError } from "@werft-ai/runtime-core";
+import { PERMANENT_POLL_EXIT_DELAY_MS } from "./conversation-host.ts";
 import {
   leaveRuntimeBearer,
   obtainRuntimeBearer,
@@ -89,12 +90,25 @@ type Seen = { url: string; init: Record<string, unknown> };
 
 function logs() {
   const events: Array<{ level: string; event: string }> = [];
+  // Every line with its fields: what a log sink would be handed.
+  const lines: Array<{
+    level: string;
+    event: string;
+    fields: Record<string, unknown> | undefined;
+  }> = [];
+  const write =
+    (level: string) => (event: string, fields?: Record<string, unknown>) => {
+      events.push({ level, event });
+      lines.push({ level, event, fields });
+    };
   return {
     events,
+    lines,
+    written: () => JSON.stringify(lines),
     logger: {
-      info: (event: string) => events.push({ level: "info", event }),
-      warn: (event: string) => events.push({ level: "warn", event }),
-      error: (event: string) => events.push({ level: "error", event }),
+      info: write("info"),
+      warn: write("warn"),
+      error: write("error"),
     },
   };
 }
@@ -109,9 +123,11 @@ function obtain(
   options: Partial<Parameters<typeof obtainRuntimeBearer>[0]> & {
     answers?: Array<Response | Error>;
     seen?: Seen[];
+    /** Leave both waits to their defaults instead of none. */
+    defaultWaits?: boolean;
   } = {},
 ) {
-  const { answers = [], seen = [], ...rest } = options;
+  const { answers = [], seen = [], defaultWaits = false, ...rest } = options;
   const log = logs();
   const fetch: FetchLike = async (url, init) => {
     seen.push({ url, init: init as Record<string, unknown> });
@@ -123,8 +139,10 @@ function obtain(
   return {
     log,
     seen,
-    run: () =>
-      obtainRuntimeBearer({
+    // However it ends, no line it logged, fields included, holds the bearer
+    // it got, the environment's, or the Pod's service account token.
+    run: async () => {
+      const options = {
         gatewayUrl: "http://api:3200/",
         runtimeId: newRuntimeId(),
         seat: "runtime-pod-1",
@@ -137,7 +155,28 @@ function obtain(
         refusedExitDelayMs: 0,
         fetch,
         ...rest,
-      }),
+      };
+      if (defaultWaits) {
+        delete (options as { retryMs?: number }).retryMs;
+        delete (options as { refusedExitDelayMs?: number }).refusedExitDelayMs;
+      }
+      const held: Array<string | undefined> = [
+        options.envToken,
+        await readFile(options.tokenFile, "utf8").then(
+          (text) => text.trim(),
+          () => undefined,
+        ),
+      ];
+      try {
+        const got = await obtainRuntimeBearer(options);
+        held.push(got.token);
+        return got;
+      } finally {
+        for (const value of held) {
+          if (value) expect(log.written()).not.toContain(value);
+        }
+      }
+    },
   };
 }
 
@@ -297,6 +336,43 @@ describe("obtainRuntimeBearer: what the control host answers", () => {
     });
     expect(await t.run()).toEqual({ token: minted, enrolled: true });
     expect(t.seen).toHaveLength(3);
+  });
+
+  describe("the waits it keeps when none is given", () => {
+    let slept: number[];
+    let sleep: ReturnType<typeof spyOn>;
+    beforeEach(() => {
+      slept = [];
+      sleep = spyOn(Bun, "sleep").mockImplementation((async (ms: number) => {
+        slept.push(ms);
+      }) as typeof Bun.sleep);
+    });
+    afterEach(() => sleep.mockRestore());
+
+    test("an outage is asked again every 2 seconds", async () => {
+      const t = obtain({
+        tokenFile: await door(),
+        defaultWaits: true,
+        answers: [
+          new Error("connection refused"),
+          errorBody(503, "NOT_READY", null, true),
+          enrolledBody(secret()),
+        ],
+      });
+      await t.run();
+      expect(slept).toEqual([2_000, 2_000]);
+    });
+
+    test("a judged refusal waits out the permanent-error delay before it ends", async () => {
+      const t = obtain({
+        tokenFile: await door(),
+        defaultWaits: true,
+        answers: [refusedBody()],
+      });
+      await t.run().catch(() => undefined);
+      expect(slept).toEqual([PERMANENT_POLL_EXIT_DELAY_MS]);
+      expect(PERMANENT_POLL_EXIT_DELAY_MS).toBe(30_000);
+    });
   });
 });
 

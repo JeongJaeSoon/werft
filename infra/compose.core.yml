@@ -528,8 +528,8 @@ services:
   # network is internal and holds the proxy alone, so the runtime asks the
   # API for turns through the forward proxy and sends each turn's one
   # provider call to the credential route with that turn's token. It holds
-  # no provider key, mounts no volume and checks out nothing, and nothing
-  # connects to it.
+  # no provider key and checks out nothing, and nothing connects to it. Its
+  # one volume is the enrolment socket's, which the overlay mounts read-only.
   conversation-runtime:
     image: ${WORKER_IMAGE:-werft-worker:dev}
     logging: *logging
@@ -541,7 +541,9 @@ services:
     environment:
       # The runtime bearer opens its own routes and the ingest listener for
       # spans of the turn it holds, up to 300 s after that turn ends.
-      # Empty, the runtime refuses to start.
+      # The API opens the runtime's routes only when it holds this value. The
+      # runtime enrols for a bearer of its own and runs on this one only when
+      # the API cannot enrol it. Empty and not enrolled, it refuses to start.
       CONVERSATION_RUNTIME_TOKEN: ${CONVERSATION_RUNTIME_TOKEN:-}
       CONVERSATION_TOPICS_DIR: /conversation
       WORKER_GATEWAY_URL: *worker-gateway-url
