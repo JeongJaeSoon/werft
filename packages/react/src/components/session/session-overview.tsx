@@ -1,8 +1,10 @@
-import type {
-  AdmissionState,
-  SessionStatus,
-  SessionSummary,
-  SurfaceKind,
+import {
+  type AdmissionState,
+  type SessionStatus,
+  type SessionSummary,
+  type SessionWakeup,
+  type SurfaceKind,
+  sessionWakeupSchema,
 } from "@werft-ai/contracts";
 import {
   Badge,
@@ -183,6 +185,14 @@ export interface SessionOverviewRowProps {
   readonly trailing?: ReactNode;
   readonly locale?: TimestampLocale | undefined;
   readonly className?: string | undefined;
+}
+
+export type SessionReminder = SessionWakeup;
+
+export function sessionReminderOf(
+  session: SessionSummary,
+): SessionReminder | null {
+  return sessionWakeupSchema.safeParse(session.wakeup).data ?? null;
 }
 
 /** A session's status as a pill; there is no "done" status to draw green. */

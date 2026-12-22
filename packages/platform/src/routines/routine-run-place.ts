@@ -6,6 +6,7 @@ import { budgetTakesAgentWork } from "../limits/index.ts";
 import { inboundHandling, lifecycleStopOf } from "../surface/index.ts";
 import type { SurfaceAppLookup } from "../surface/ports/surface-app-store.ts";
 import type { SurfaceBindingLookup } from "../surface/ports/surface-binding-store.ts";
+import { lookAroundPlaceAllowed } from "./look-around-rules.ts";
 import type { RoutineRecord } from "./ports/routine-store.ts";
 import type {
   RoutinePassDeps,
@@ -111,7 +112,13 @@ export function routineRunPlaces(deps: {
     if (
       handling.kind !== "table" ||
       handling.handling !== "start_task" ||
-      (live.membership != null && live.membership.state !== "joined")
+      (live.membership != null && live.membership.state !== "joined") ||
+      // Shared with another organization since it was made.
+      (routine.kind === "look_around" &&
+        !lookAroundPlaceAllowed({
+          kind: "channel",
+          channel: { is_ext_shared: live.externalShared === true },
+        }))
     ) {
       return { block: "place_unreachable" };
     }
