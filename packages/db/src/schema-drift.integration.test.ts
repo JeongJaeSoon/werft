@@ -48,6 +48,9 @@ const MIGRATIONS_ONLY = [
   // Every workspace keeps a live admin; checked at commit.
   "constraint memberships.memberships_keep_admin_delete TRIGGER DEFERRABLE INITIALLY DEFERRED",
   "constraint memberships.memberships_keep_admin_update TRIGGER DEFERRABLE INITIALLY DEFERRED",
+  // 0671: the workspace's primary owner stays a live admin; checked at commit.
+  "constraint memberships.memberships_keep_primary_owner_delete TRIGGER DEFERRABLE INITIALLY DEFERRED",
+  "constraint memberships.memberships_keep_primary_owner_update TRIGGER DEFERRABLE INITIALLY DEFERRED",
   // 0226: a state write marks the session's Slack thread status due at commit.
   "constraint pending_requests.pending_requests_slack_thread_status_insert TRIGGER DEFERRABLE INITIALLY DEFERRED",
   "constraint pending_requests.pending_requests_slack_thread_status_update TRIGGER DEFERRABLE INITIALLY DEFERRED",
@@ -70,6 +73,8 @@ const MIGRATIONS_ONLY = [
   "constraint turns.turns_slack_thread_status_update TRIGGER DEFERRABLE INITIALLY DEFERRED",
   "constraint users.users_keep_admin TRIGGER DEFERRABLE INITIALLY DEFERRED",
   "constraint users.users_keep_admin_insert TRIGGER DEFERRABLE INITIALLY DEFERRED",
+  "constraint users.users_keep_primary_owner TRIGGER DEFERRABLE INITIALLY DEFERRED",
+  "constraint workspaces.workspaces_primary_owner_is_admin TRIGGER DEFERRABLE INITIALLY DEFERRED",
   // An agent of the holding team keeps at least one admin row; checked at commit.
   "function agent_admins_keep_one() trigger language plpgsql volatility=v parallel=u body md5 0d2806b4d4b8294bc58d89407d98b3c2",
   // 0137, 0139, 0255: agent versions, releases and their audit rows are
@@ -141,6 +146,7 @@ const MIGRATIONS_ONLY = [
   // 0299, 0433, 0455: a memory revision's content never changes, but once erased.
   "function memory_revisions_immutable() trigger language plpgsql volatility=v parallel=u body md5 0921fa2c9f677df04e178f83c138d771",
   // 0291: a decision model turned on with none other on starts the judging window.
+  "function primary_owner_stays_admin() trigger language plpgsql volatility=v parallel=u body md5 9fca3d1a0dd5b83ff35896027e7cf6f8",
   "function provider_connections_judging_since() trigger language plpgsql volatility=v parallel=u body md5 7e25c026fad58f740bc09a4cd195d22c",
   "function provider_usage_totals_add() trigger language plpgsql volatility=v parallel=u body md5 51a5dbe75562562eb9d0788546a19357",
   "function provider_usage_totals_clear() trigger language plpgsql volatility=v parallel=u body md5 85a0b1f735cb692332ac4baaa297ba69",
@@ -188,6 +194,7 @@ const MIGRATIONS_ONLY = [
   "function turn_settled_upto(started_at timestamp with time zone, ended_at timestamp with time zone) integer language sql volatility=i parallel=s body md5 1f9608be8361fdd1c3852969a9b83a07",
   "function version_names_catalog_mcp(version_id uuid) boolean language sql volatility=s parallel=u body md5 dbdc479590ff6c2047bb6f3c08f5298b",
   "function worker_credentials_carried_binding() trigger language plpgsql volatility=v parallel=u body md5 c177fc2107e2ae0bb773a103bc2b5a5f",
+  "function workspaces_hold_primary_owner() trigger language plpgsql volatility=v parallel=u body md5 2e2c3f7aa2477136545cb906a7f8209c",
   // 0271: the sessions the variable purge reads. Its predicate calls
   // env_start_without_values, which exists only where the migrations ran; a
   // migration that changes that function's line above rebuilds this index.
@@ -205,6 +212,8 @@ const MIGRATIONS_ONLY = [
   // Every workspace keeps a live admin; checked at commit.
   "trigger CREATE CONSTRAINT TRIGGER memberships_keep_admin_delete AFTER DELETE ON public.memberships DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN (((old.role = 'admin'::text) AND (old.disabled_at IS NULL))) EXECUTE FUNCTION memberships_keep_admin() enabled=O",
   "trigger CREATE CONSTRAINT TRIGGER memberships_keep_admin_update AFTER UPDATE OF role, disabled_at, workspace_id, user_id ON public.memberships DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN (((old.role = 'admin'::text) AND (old.disabled_at IS NULL) AND ((new.role IS DISTINCT FROM 'admin'::text) OR (new.disabled_at IS NOT NULL) OR (new.workspace_id IS DISTINCT FROM old.workspace_id) OR (new.user_id IS DISTINCT FROM old.user_id)))) EXECUTE FUNCTION memberships_keep_admin() enabled=O",
+  "trigger CREATE CONSTRAINT TRIGGER memberships_keep_primary_owner_delete AFTER DELETE ON public.memberships DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN (((old.role = 'admin'::text) AND (old.disabled_at IS NULL))) EXECUTE FUNCTION primary_owner_stays_admin() enabled=O",
+  "trigger CREATE CONSTRAINT TRIGGER memberships_keep_primary_owner_update AFTER UPDATE OF role, disabled_at, workspace_id, user_id ON public.memberships DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN (((old.role = 'admin'::text) AND (old.disabled_at IS NULL))) EXECUTE FUNCTION primary_owner_stays_admin() enabled=O",
   "trigger CREATE CONSTRAINT TRIGGER pending_requests_slack_thread_status_insert AFTER INSERT ON public.pending_requests DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION slack_thread_status_of_row() enabled=O",
   "trigger CREATE CONSTRAINT TRIGGER pending_requests_slack_thread_status_update AFTER UPDATE ON public.pending_requests DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN (((old.resolved_at IS DISTINCT FROM new.resolved_at) OR (old.answered_at IS DISTINCT FROM new.answered_at) OR (old.parked_at IS DISTINCT FROM new.parked_at) OR (old.expires_at IS DISTINCT FROM new.expires_at))) EXECUTE FUNCTION slack_thread_status_of_row() enabled=O",
   "trigger CREATE CONSTRAINT TRIGGER provider_connections_console_value AFTER INSERT ON public.provider_connections DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN ((new.origin = 'console'::text)) EXECUTE FUNCTION settings_console_value_check('connection') enabled=O",
@@ -224,6 +233,8 @@ const MIGRATIONS_ONLY = [
   "trigger CREATE CONSTRAINT TRIGGER turns_slack_thread_status_update AFTER UPDATE ON public.turns DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN ((old.status IS DISTINCT FROM new.status)) EXECUTE FUNCTION slack_thread_status_of_row() enabled=O",
   "trigger CREATE CONSTRAINT TRIGGER users_keep_admin AFTER UPDATE OF disabled_at ON public.users DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN (((old.disabled_at IS NULL) AND (new.disabled_at IS NOT NULL))) EXECUTE FUNCTION memberships_keep_admin() enabled=O",
   "trigger CREATE CONSTRAINT TRIGGER users_keep_admin_insert AFTER INSERT ON public.users DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN ((new.disabled_at IS NOT NULL)) EXECUTE FUNCTION memberships_keep_admin() enabled=O",
+  "trigger CREATE CONSTRAINT TRIGGER users_keep_primary_owner AFTER UPDATE OF disabled_at ON public.users DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN (((old.disabled_at IS NULL) AND (new.disabled_at IS NOT NULL))) EXECUTE FUNCTION primary_owner_stays_admin() enabled=O",
+  "trigger CREATE CONSTRAINT TRIGGER workspaces_primary_owner_is_admin AFTER INSERT OR UPDATE OF primary_owner_user_id ON public.workspaces DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN ((new.primary_owner_user_id IS NOT NULL)) EXECUTE FUNCTION primary_owner_stays_admin() enabled=O",
   "trigger CREATE TRIGGER agent_activation_events_insert_only BEFORE DELETE OR UPDATE ON public.agent_activation_events FOR EACH ROW EXECUTE FUNCTION agents_reject_mutation() enabled=O",
   "trigger CREATE TRIGGER agent_releases_approve_once BEFORE DELETE OR UPDATE ON public.agent_releases FOR EACH ROW EXECUTE FUNCTION agent_releases_approve_once() enabled=O",
   "trigger CREATE TRIGGER agent_releases_catalog_mcp_retired BEFORE INSERT ON public.agent_releases FOR EACH ROW WHEN (version_names_catalog_mcp(new.version_id)) EXECUTE FUNCTION refuse_catalog_mcp_write() enabled=O",
@@ -274,6 +285,7 @@ const MIGRATIONS_ONLY = [
   "trigger CREATE TRIGGER turns_settled_count_truncate AFTER TRUNCATE ON public.turns FOR EACH STATEMENT EXECUTE FUNCTION turn_settled_totals_clear() enabled=O",
   "trigger CREATE TRIGGER worker_credentials_carried_binding BEFORE INSERT ON public.worker_credentials FOR EACH ROW WHEN ((new.purpose = 'repository'::text)) EXECUTE FUNCTION worker_credentials_carried_binding() enabled=O",
   "trigger CREATE TRIGGER workspace_egress_destinations_removed AFTER DELETE ON public.workspace_egress_destinations FOR EACH ROW EXECUTE FUNCTION egress_destination_removed() enabled=O",
+  "trigger CREATE TRIGGER workspaces_hold_primary_owner AFTER INSERT OR UPDATE OF primary_owner_user_id ON public.workspaces FOR EACH ROW WHEN ((new.primary_owner_user_id IS NOT NULL)) EXECUTE FUNCTION workspaces_hold_primary_owner() enabled=O",
 ];
 
 // The same 0549 CHECK as schema.ts declares it, without the NOT VALID the
