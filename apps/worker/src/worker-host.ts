@@ -109,7 +109,7 @@ import {
 } from "./worker-host-types.ts";
 import { WakeupNotices } from "./worker-host-wakeups.ts";
 import { WorkspaceQuota } from "./workspace-quota.ts";
-import { INTERRUPT_CAPTURE_MS } from "./yield-preflight.ts";
+import { captureBudgetMs } from "./yield-preflight.ts";
 
 export type { WorkerLogger };
 export {
@@ -2608,8 +2608,7 @@ export class WorkerHost {
         return none;
       },
     );
-    const budgetMs =
-      this.options.timeouts.interruptCaptureMs ?? INTERRUPT_CAPTURE_MS;
+    const budgetMs = captureBudgetMs(this.options.timeouts, this.abandonsAt);
     let timer: ReturnType<typeof setTimeout> | undefined;
     const late = new Promise<Captured>((resolve) => {
       timer = setTimeout(() => {
