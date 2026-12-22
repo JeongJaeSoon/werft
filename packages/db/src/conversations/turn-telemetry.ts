@@ -65,8 +65,7 @@ export function createPostgresConversationTurnTelemetryStore(db: Database) {
       }>(
         await db.execute(sql`
           SELECT q.turn_id::text AS turn_id,
-            coalesce(q.lease_id = ${lease.leaseId}::uuid
-              AND q.runtime_id = ${lease.runtimeId}::uuid
+            coalesce(q.runtime_id = ${lease.runtimeId}::uuid
               AND ${leaseHeldUnder(sql.raw("q.runtime_token_id"), token)}, false) AS holder,
             (q.state = 'leased' AND q.lease_expires_at > now()) AS held,
             coalesce(q.outcome ->> 'reason' = 'lease_expired'
