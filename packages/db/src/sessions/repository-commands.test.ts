@@ -334,6 +334,14 @@ test("a turn whose input never reached the engine records no judgment", async ()
   expect(await outcome()).toBe("no_result");
 });
 
+// An engine lists the server's tools once, before its first input.
+test("a worker that reports results sees the tool before anything is delivered to it", async () => {
+  const store = createPostgresRepositoryCommandStore(db);
+  await claimRepositoryEnvironment(db, scope, true, true);
+  expect(await store.available(grant)).toBe(true);
+  expect(await store.record(grant, failure)).toBeNull();
+});
+
 test("an attempt that supports reporting cannot report a delivery that does not", async () => {
   const store = createPostgresRepositoryCommandStore(db);
   await deliver(1, false);
@@ -344,7 +352,6 @@ test("an attempt that supports reporting cannot report a delivery that does not"
   expect(
     (await db.select().from(schema.sessionRepositoryCommands))[0]?.canReport,
   ).toBe(false);
-  expect(await store.available(grant)).toBe(false);
   expect(await store.record(grant, failure)).toBeNull();
 });
 

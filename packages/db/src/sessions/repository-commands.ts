@@ -249,6 +249,20 @@ export async function commandHistory(
 
 type Grant = Parameters<RepositoryCommandStore["available"]>[0];
 
+/** The grant's attempt, still holding its session, on a worker that reports. */
+function reportingAttempt(grant: Grant) {
+  return and(
+    eq(sessions.id, grant.sessionId),
+    eq(attempts.id, grant.attemptId),
+    eq(attempts.leaseEpoch, sessions.leaseEpoch),
+    eq(attempts.authRevision, sessions.authRevision),
+    eq(attempts.executionGeneration, sessions.executionGeneration),
+    isNull(attempts.endedAt),
+    sql`${attempts.leaseExpiresAt} > clock_timestamp()`,
+    eq(attempts.reportsRepositoryCommands, true),
+  );
+}
+
 function activeDeliveries(db: Database, grant: Grant) {
   return db
     .select({
@@ -272,14 +286,7 @@ function activeDeliveries(db: Database, grant: Grant) {
     )
     .where(
       and(
-        eq(sessions.id, grant.sessionId),
-        eq(attempts.id, grant.attemptId),
-        eq(attempts.leaseEpoch, sessions.leaseEpoch),
-        eq(attempts.authRevision, sessions.authRevision),
-        eq(attempts.executionGeneration, sessions.executionGeneration),
-        isNull(attempts.endedAt),
-        sql`${attempts.leaseExpiresAt} > clock_timestamp()`,
-        eq(attempts.reportsRepositoryCommands, true),
+        reportingAttempt(grant),
         eq(commands.canReport, true),
         eq(turns.status, "running"),
         isNull(turns.endedAt),
@@ -291,8 +298,16 @@ export function createPostgresRepositoryCommandStore(
   db: Database,
 ): RepositoryCommandStore {
   return {
+    // Not tied to a delivery: an engine lists tools once, before its first
+    // input. `record` is what requires one.
     async available(grant) {
-      return (await activeDeliveries(db, grant).limit(1)).length > 0;
+      const rows = await db
+        .select({ id: attempts.id })
+        .from(sessions)
+        .innerJoin(attempts, eq(attempts.sessionId, sessions.id))
+        .where(reportingAttempt(grant))
+        .limit(1);
+      return rows.length > 0;
     },
     record(grant, input) {
       return db.transaction(async (tx) => {
