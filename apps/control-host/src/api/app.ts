@@ -425,9 +425,7 @@ export async function parseJsonBody<T extends z.ZodType>(
   } catch {
     throw new ApiHttpError(400, "BAD_REQUEST", "Invalid JSON body");
   }
-  // Workers send these names too; only what a person sends is theirs to hear of.
-  const masked =
-    context.req.path.startsWith("/v1/") && maskWrittenReasons(body);
+  const masked = maskWrittenReasons(body);
   const parsed = schema.safeParse(body);
   if (!parsed.success) {
     const oversized = parsed.error.issues.some(
