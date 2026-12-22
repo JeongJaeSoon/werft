@@ -48,7 +48,6 @@ import {
   createPostgresLoginProviderAdminStore,
   createPostgresLoginProviderStore,
   createPostgresLoginSettingsStore,
-  createPostgresLookAroundProposals,
   createPostgresMcpEgressStore,
   createPostgresMemberStore,
   createPostgresMemoryStore,
@@ -86,7 +85,6 @@ import {
   createPostgresTurnInterrupts,
   createPostgresUsageReader,
   createPostgresWebFetchPreflightSetting,
-  createPostgresWerftStatusStore,
   createPostgresWorkerPendingStore,
   createPostgresWorkerUnitOfWork,
   createPostgresWorkspaceKeyStore,
@@ -110,7 +108,6 @@ import {
   reportComponentAddresses,
   reportedComponentAddresses,
   sessionPackagesSwitch,
-  sessionResponseLanguage,
   slackAppKind,
   workspaceRepositoryCeiling,
 } from "@werft-ai/db";
@@ -246,6 +243,7 @@ import {
   wireSlackServices,
   wireSlackSessionPlace,
 } from "../wiring/slack-api.ts";
+import { werftMcpStores } from "../wiring/werft-mcp-stores.ts";
 import { createAccountLinkCookies } from "./account-link-cookie.ts";
 import {
   createAddressPool,
@@ -1764,15 +1762,7 @@ const githubMcpGrantKey =
 const werftVersion = werftVersionOf(process.env);
 const werftMcpServerParts = werftMcpParts(
   { version: werftVersion },
-  {
-    statusStore: createPostgresWerftStatusStore(db),
-    responseLanguageOf: (sessionId) => sessionResponseLanguage(db, sessionId),
-    authorization,
-    lookAroundProposals: createPostgresLookAroundProposals(db, {
-      openForMs: async () =>
-        (await installationConfig.get("task_proposal_open_sec")) * 1000,
-    }),
-  },
+  { ...werftMcpStores(db, installationConfig), authorization },
 );
 const werftMcp = createWerftMcpServer({
   parts: werftMcpServerParts,
