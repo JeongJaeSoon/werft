@@ -274,6 +274,8 @@ export function useChannelNames(
 }
 
 export function placeText(t: Translate, channel: string, row: Routine) {
+  if (row.kind === "look_around")
+    return t("agent.routines.place.channelTop", { channel });
   return row.thread_ts === null
     ? t("agent.routines.place.channel", { channel })
     : t("agent.routines.place.thread", { channel });

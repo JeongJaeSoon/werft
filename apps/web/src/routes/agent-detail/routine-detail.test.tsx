@@ -76,9 +76,7 @@ describe("정해진 시간 실행 한 줄의 쪽", () => {
     expect(facts.textContent).toContain("평일 09:00 (Asia/Seoul)");
     expect(facts.textContent).toContain("2,000,000");
     await waitFor(() => expect(facts.textContent).toContain("Kim"));
-    await waitFor(() =>
-      expect(facts.textContent).toContain("#deploys, 회차마다 새 스레드"),
-    );
+    await waitFor(() => expect(facts.textContent).toContain("#deploys 맨 위"));
     const task = within(facts).getByText(
       "어제 실패한 배포와 맡은 사람을 정리해 줘.",
     );

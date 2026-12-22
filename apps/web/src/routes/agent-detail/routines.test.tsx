@@ -44,13 +44,12 @@ describe("에이전트 상세의 정해진 시간 실행 탭", () => {
       [`GET ${LIST}`]: () =>
         listed(
           [
-            routine(),
+            routine({ thread_ts: "1700000000.000100" }),
             routine({
               name: "주간 정리",
               kind: "look_around",
               schedule: { kind: "weekly", days: [5, 1], time: "18:30" },
               time_zone: "America/New_York",
-              thread_ts: "1700000000.000100",
               state: "paused",
               paused_reason: "misses",
               next_run_at: null,
@@ -73,7 +72,7 @@ describe("에이전트 상세의 정해진 시간 실행 탭", () => {
     ];
     expect(first.textContent).toContain("평일 09:00 (Asia/Seoul)");
     await waitFor(() =>
-      expect(first.textContent).toContain("#deploys, 회차마다 새 스레드"),
+      expect(first.textContent).toContain("#deploys의 한 스레드"),
     );
     // A state is a dot and a word; a kind belongs to the routine, so it is a
     // badge. The table carries the prototype's slot names for the design check.
@@ -89,7 +88,7 @@ describe("에이전트 상세의 정해진 시간 실행 탭", () => {
     expect(second.textContent).toContain(
       "매주 월, 금 18:30 (America/New_York)",
     );
-    expect(second.textContent).toContain("#deploys의 한 스레드");
+    expect(second.textContent).toContain("#deploys 맨 위");
     // A row is one line: no maker, no reason for a stop. A paused one has no
     // next run, said as a dash.
     for (const row of [first, second]) {
