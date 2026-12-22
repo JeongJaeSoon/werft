@@ -21,6 +21,7 @@ import {
 } from "../schema.ts";
 import { contextCoverage, contextGap } from "./context-gap.ts";
 import { enqueueWithin } from "./enqueue.ts";
+import { eventWithNeutralFields } from "./event-payload.ts";
 import { fencedAttempt, type SessionRow } from "./fence.ts";
 import {
   type ContinuationSources,
@@ -454,7 +455,7 @@ export async function drainStalled(
           eq(events.sessionId, sessionId),
           eq(events.turnId, turn.id),
           eq(events.type, "tool_result"),
-          sql`${events.payload}->'tool_result'->>'not_run' IS DISTINCT FROM 'true'`,
+          sql`(${eventWithNeutralFields(sql`${events}`)})->'tool_result'->>'not_run' IS DISTINCT FROM 'true'`,
         ),
       )
       .limit(1);

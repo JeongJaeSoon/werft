@@ -25,7 +25,6 @@ import { launchSession } from "../testing/launches.ts";
 import { claimedSession } from "../testing/sessions.ts";
 import { testSessionCatalog } from "../testing/spec-pins.ts";
 import { TURN_DRAIN_HELD } from "./boundary-stop.ts";
-import { recordEvent } from "./session-events.ts";
 
 /**
  * A turn that drains keep cutting before any tool finishes is carried on
@@ -96,11 +95,14 @@ async function toolResult(
   worker: Running,
   result: { isError?: boolean; notRun?: true } = {},
 ) {
-  await recordEvent(db, {
+  // As an appended engine event is stored: the neutral fields beside the
+  // engine's own payload.
+  await db.insert(events).values({
     sessionId: worker.sessionId,
+    turnId: (await turnRow(worker)).id,
     type: "tool_result",
-    payload: {
-      type: "user",
+    payload: { type: "user" },
+    neutral: {
       tool_result: {
         tool_call_id: crypto.randomUUID(),
         is_error: result.isError ?? false,
@@ -108,8 +110,7 @@ async function toolResult(
         ...(result.notRun ? { not_run: true } : {}),
       },
     },
-    turnRowId: (await turnRow(worker)).id,
-    now: new Date(),
+    occurredAt: new Date(),
   });
 }
 
