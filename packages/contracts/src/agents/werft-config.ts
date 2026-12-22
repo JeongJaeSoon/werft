@@ -25,6 +25,21 @@ export type WerftConfig = {
   readonly start: readonly WerftConfigCommand[];
 };
 
+/**
+ * What reading a repository's `.werft/config.yaml` came to. `absent` is a
+ * branch whose tree has no file; a repository or branch that cannot be read
+ * is `unreachable`.
+ */
+export const WERFT_CONFIG_READ_OUTCOMES = [
+  "ok",
+  "absent",
+  "unreachable",
+  "invalid",
+  "unknown_version",
+] as const;
+export type WerftConfigReadOutcome =
+  (typeof WERFT_CONFIG_READ_OUTCOMES)[number];
+
 /** Why a turn's commands were not run. */
 export const WERFT_CONFIG_FAILURE_REASONS = [
   // The agent's tool permission or auto mode refused the command.

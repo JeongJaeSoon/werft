@@ -23,6 +23,10 @@ export {
   WERFT_PROPOSE_TASK_TOOL,
 } from "./parts/look-around.ts";
 export {
+  type RepositoryCommandStore,
+  repositoryCommandsPart,
+} from "./parts/repository-commands.ts";
+export {
   statusPart,
   type WerftStatusFacts,
   type WerftStatusStore,

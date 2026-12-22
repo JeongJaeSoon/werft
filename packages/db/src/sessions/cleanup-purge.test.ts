@@ -323,6 +323,9 @@ async function fill(s: Seeded, options = { thread: true }): Promise<void> {
     VALUES (${id}, 'other-app', ${attemptId}, 'main', 'pending',
       ${await receipt(ownerId)}::uuid)`);
   await db.execute(sql`
+    INSERT INTO session_repository_commands (session_id,repository_id,turn_id,attempt_id,moment,config_commit,config_hash)
+    VALUES (${id},'other-app',${turnId},${attemptId},'session_start','c1','h1')`);
+  await db.execute(sql`
     INSERT INTO session_repository_pins (session_id, repository_id,
       git_commit)
     VALUES (${id}, 'other-app', ${randomBytes(20).toString("hex")})`);

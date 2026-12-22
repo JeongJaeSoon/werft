@@ -12,6 +12,7 @@ export const LEVEL_NAME = {
 } as const;
 
 const DECIDED_BY = {
+  repository_file: "session.launches.decidedBy.repository_file",
   agent_setting: "session.launches.decidedBy.agent_setting",
   installation: "session.launches.decidedBy.installation",
 } as const;

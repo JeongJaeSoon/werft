@@ -27,7 +27,7 @@ description: ${SKILL_DESCRIPTION}
 
 # Answering questions about Werft
 
-Werft is the platform this agent runs on. The built-in werft MCP server answers for the installed version of Werft: its documentation, and what this agent is connected to and allowed to do right now. It only reads.
+Werft is the platform this agent runs on. The built-in werft MCP server answers for the installed version of Werft: its documentation, and what this agent is connected to and allowed to do right now. These lookups only read.
 
 ## When this applies
 

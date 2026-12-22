@@ -13,7 +13,7 @@ Agent permissions work in three layers:
 
 ## Tools
 
-A release pins every built-in tool of its connection's runtime (`effective_tools.tools` in the release response). There is no setting to turn off individual built-in tools. Whether a tool asks before running is decided by the permission mode below and the platform's workspace rules.
+A release pins every built-in tool of its connection's runtime (`effective_tools.tools` in the release response). The only built-in tool you can turn off on its own is web search (WebSearch) ([Web search](/agents/network-access#web-search)). Whether a tool asks before running is decided by the permission mode below and the platform's workspace rules.
 
 Cards do not block MCP tools. Allow or block each MCP tool in **Tool access** on its [workspace MCP server](#workspace-mcp-servers); an agent administrator can block additional tools for that agent on its **Settings** tab. In a card's `tool_policy`, the default for MCP tools is `ask`.
 

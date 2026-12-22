@@ -3,6 +3,7 @@ import { SessionServiceError } from "../access-control/index.ts";
 
 /** Which runtimes above the daemon's or node's default the installation prepared. */
 export type InstalledLevels = {
+  readonly docker?: boolean;
   readonly standard: boolean;
   readonly highest: boolean;
   /** The level no worker is launched below; unset is `reduced`. */

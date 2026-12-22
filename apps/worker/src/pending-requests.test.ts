@@ -516,6 +516,7 @@ describe("PendingRequestRegistry", () => {
           egress_start_bind: true,
           egress_trust: true,
           agents_md: true,
+          session_environment: true,
           workspace_restore: true,
         });
       }
