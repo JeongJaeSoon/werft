@@ -31,6 +31,11 @@ export const LABELS = {
   executionId: "werft.session-execution-id",
   generation: "werft.generation",
   sessionId: "werft.session-id",
+  /**
+   * On the docker gate's check Pods, which carry the worker labels so the
+   * worker rules hold them: no session's worker.
+   */
+  gate: "werft.gate",
 } as const;
 
 export const PART_OF = "werft";
@@ -361,6 +366,17 @@ export function selectorFor(
   extra: Record<string, string> = {},
 ): Record<string, string> {
   return { ...baseLabels(component, installationId), ...extra };
+}
+
+/** Session workers: worker Pods but the docker gate's check Pods. */
+export function workerSelectorFor(
+  installationId: string,
+  extra: Record<string, string> = {},
+): Record<string, string | null> {
+  return {
+    ...selectorFor("worker", installationId, extra),
+    [LABELS.gate]: null,
+  };
 }
 
 /** Kubernetes quantity from a CPU count: millicores, refusing what rounds to none. */

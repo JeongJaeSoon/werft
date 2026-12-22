@@ -51,6 +51,7 @@ import {
   proxyHostOf,
   selectorFor,
   workerLimitsOfPod,
+  workerSelectorFor,
   workspaceClaimFor,
   workspaceClaimNameFor,
 } from "./specs.ts";
@@ -385,7 +386,7 @@ export class KubernetesBackend implements ExecutionBackend {
         ...(await this.client.list(
           namespace,
           "pods",
-          selectorFor("worker", this.config.installationId),
+          workerSelectorFor(this.config.installationId),
         )),
       );
     }
@@ -430,7 +431,7 @@ export class KubernetesBackend implements ExecutionBackend {
           ...(await client.list(
             namespace,
             "pods",
-            selectorFor("worker", config.installationId, {
+            workerSelectorFor(config.installationId, {
               [LABELS.executionId]: ref.executionId,
             }),
           )),
@@ -685,7 +686,7 @@ export class KubernetesBackend implements ExecutionBackend {
     if (previous === undefined) return this.namespaces();
     const { installationId } = this.config;
     const [pods, claims] = await Promise.all([
-      this.client.list(previous, "pods", selectorFor("worker", installationId)),
+      this.client.list(previous, "pods", workerSelectorFor(installationId)),
       this.client.list(
         previous,
         "persistentvolumeclaims",

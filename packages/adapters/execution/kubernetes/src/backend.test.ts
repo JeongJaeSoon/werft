@@ -1431,6 +1431,42 @@ describe("docker sessions", () => {
     });
   });
 
+  test("the docker gate's check Pods are no session's worker: not listed, not a sibling generation, not keeping the previous namespace read", async () => {
+    const { api, backend } = dockerSetup({
+      ...dockerConfig,
+      previousNamespace: "werft",
+    });
+    const gatePod = (namespace: string) =>
+      api.create(namespace, "pods", {
+        metadata: {
+          labels: {
+            ...selectorFor("worker", INSTALLATION, {
+              [LABELS.executionId]: "exec-1",
+              [LABELS.generation]: "7",
+            }),
+            [LABELS.gate]: "docker",
+          },
+          name: `gate-${namespace}`,
+        },
+      });
+    for (const namespace of [DOCKER_NS, NS, "werft"]) await gatePod(namespace);
+    expect(await backend.listManaged()).toEqual([]);
+    expect(
+      await backend.terminate({ executionId: "exec-1", generation: 1 }),
+    ).toEqual({ outcome: "absent" });
+    // The previous namespace was let go: a worker made there now is unseen.
+    await api.create("werft", "pods", {
+      metadata: {
+        labels: selectorFor("worker", INSTALLATION, {
+          [LABELS.executionId]: "exec-2",
+          [LABELS.generation]: "1",
+        }),
+        name: "late",
+      },
+    });
+    expect(await backend.listManaged()).toEqual([]);
+  });
+
   test("with docker turned off, a worker left in the old docker namespace is still seen and stopped", async () => {
     const { api, backend: before } = dockerSetup();
     const { intent } = intentFor({ docker: true });
