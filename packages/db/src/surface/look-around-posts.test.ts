@@ -1,0 +1,465 @@
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { randomUUID } from "node:crypto";
+import type { PGlite } from "@electric-sql/pglite";
+import {
+  type LookAroundImportance,
+  type LookAroundSource,
+  slackNoticeText,
+  type TaskProposalId,
+  type UserId,
+  type UserLocale,
+} from "@werft-ai/contracts";
+import type { ClaimedRoutine } from "@werft-ai/platform";
+import { migratedPGlite } from "@werft-ai/testkit/pglite";
+import { drizzle } from "drizzle-orm/pglite";
+import { createPostgresConversationStore } from "../conversations/conversation-store.ts";
+import { createPostgresTaskProposalStore } from "../conversations/task-proposals.ts";
+import type { Database } from "../queries.ts";
+import { createPostgresRoutineStore } from "../routines/routine-store.ts";
+import * as schema from "../schema.ts";
+import {
+  type RoutineWorld,
+  routineInput,
+  routineWorld,
+} from "../testing/routines.ts";
+import {
+  createPostgresLookAroundPosts,
+  lookAroundCardText,
+  lookAroundPostKey,
+  lookAroundProposalKey,
+} from "./look-around-posts.ts";
+import { createPostgresSlackOutboxStore } from "./slack-outbox.ts";
+import { proposalCardOf } from "./slack-prompt-card.ts";
+import { createPostgresTaskProposalMessages } from "./task-proposal-messages.ts";
+
+describe("what a look-around run proposed, in its routine's channel", () => {
+  let client: PGlite;
+  let db: Database;
+  let world: RoutineWorld;
+
+  beforeEach(async () => {
+    client = await migratedPGlite();
+    db = drizzle(client, { schema }) as unknown as Database;
+    world = await routineWorld(db);
+  }, 60_000);
+
+  afterEach(async () => {
+    await client.close();
+  });
+
+  const DAY = 86_400_000;
+  const SOURCE: LookAroundSource = {
+    id: "src-issues",
+    kind: "issues",
+    repositoryId: randomUUID(),
+  };
+
+  const startDue = ({ routine }: ClaimedRoutine) => ({
+    start: routine.nextRunAt ?? Date.now(),
+    skipped: null,
+    nextRunAt: (routine.nextRunAt ?? Date.now()) + DAY,
+  });
+
+  /** A look-around routine's run, over unless told. */
+  async function run(state: "ended" | "open" = "ended") {
+    const store = createPostgresRoutineStore(db);
+    const routine = await store.create(
+      routineInput(world, { kind: "look_around", sources: [SOURCE] }),
+    );
+    const claim = await store.claim(startDue, { routineId: routine.id });
+    if (claim?.run == null) throw new Error("no run");
+    if (state === "ended") {
+      await client.query(
+        "UPDATE routine_runs SET state = 'ended', ended_at = now() WHERE id = $1",
+        [claim.run.id],
+      );
+    }
+    return { runId: claim.run.id, name: routine.name };
+  }
+
+  // Each proposal opens a millisecond after the one before, as it is posted.
+  let made = 0;
+
+  /** An open proposal of the run, or past its time when told. */
+  async function proposal(
+    runId: string,
+    goal: string,
+    expired = false,
+    importance: LookAroundImportance | null = null,
+  ) {
+    const id = randomUUID();
+    made += 1;
+    await client.query(
+      `INSERT INTO task_proposals (id, workspace_id, agent_id, source_kind,
+         routine_run_id, target_key, draft, state, opened_at, expires_at,
+         importance)
+       VALUES ($1, $2, $3, 'look_around', $4, $5, $6, 'open',
+         $7::timestamptz - interval '1 day', $7, $8)`,
+      [
+        id,
+        world.workspaceId,
+        world.agentId,
+        runId,
+        `issue:${id}`,
+        { goal, doneWhen: `${goal} is done`, repository: null },
+        new Date(Date.now() + (expired ? -60_000 : DAY) + made),
+        importance,
+      ],
+    );
+    return id;
+  }
+
+  const rows = async () =>
+    (
+      await client.query<{
+        dedupe_key: string;
+        kind: string;
+        channel_id: string;
+        thread_ts: string;
+        body: { text: string; locale: UserLocale; proposal_id?: string };
+      }>(
+        "SELECT dedupe_key, kind, channel_id, thread_ts, body FROM slack_outbox WHERE kind LIKE 'look_around_%' ORDER BY seq",
+      )
+    ).rows;
+
+  const post = () =>
+    createPostgresLookAroundPosts(db, createPostgresSlackOutboxStore(db))(50);
+
+  const draftOf = (goal: string) => ({
+    goal,
+    doneWhen: `${goal} is done`,
+    repository: null,
+  });
+
+  test("a run's one proposal goes once to the top of the channel as its card, however often it is asked for", async () => {
+    const { runId } = await run();
+    const id = await proposal(runId, "fix the flaky test");
+    await post();
+    await post();
+    const [card, ...more] = await rows();
+    expect(more).toEqual([]);
+    const locale = card?.body.locale ?? "en";
+    expect(card).toEqual({
+      dedupe_key: lookAroundProposalKey(id),
+      kind: "look_around_proposal",
+      channel_id: "C1",
+      thread_ts: "",
+      body: {
+        text: lookAroundCardText(locale, draftOf("fix the flaky test")),
+        proposal_id: id,
+        locale,
+      },
+    });
+  });
+
+  test("more than one go under one post listing them, and each card goes in its thread once Slack has the post", async () => {
+    const { runId, name } = await run();
+    const first = await proposal(runId, "fix the flaky test");
+    const second = await proposal(runId, "close the stale issue");
+    await post();
+    await post();
+    const [top, ...more] = await rows();
+    expect(more).toEqual([]);
+    const locale = top?.body.locale ?? "en";
+    expect(top).toEqual({
+      dedupe_key: lookAroundPostKey(runId),
+      kind: "look_around_post",
+      channel_id: "C1",
+      thread_ts: "",
+      body: {
+        text: [
+          slackNoticeText(locale, {
+            message: "lookAroundPostHeading",
+            count: 2,
+          }).replaceAll("{name}", name),
+          "",
+          "1. fix the flaky test",
+          "2. close the stale issue",
+        ].join("\n"),
+        locale,
+      },
+    });
+
+    await client.query(
+      "UPDATE slack_outbox SET status = 'sent', slack_ts = '100.000200' WHERE dedupe_key = $1",
+      [lookAroundPostKey(runId)],
+    );
+    await post();
+    await post();
+    const cards = (await rows()).slice(1);
+    expect(cards.map((card) => [card.dedupe_key, card.thread_ts])).toEqual([
+      [lookAroundProposalKey(first), "100.000200"],
+      [lookAroundProposalKey(second), "100.000200"],
+    ]);
+  });
+
+  const sent = (key: string, ts: string) =>
+    client.query(
+      "UPDATE slack_outbox SET status = 'sent', slack_ts = $2 WHERE dedupe_key = $1",
+      [key, ts],
+    );
+
+  test("a run's post lists the most important first, whenever each was proposed, and its cards go in its thread in that order", async () => {
+    const { runId } = await run();
+    const low = await proposal(runId, "tidy the readme", false, "low");
+    const unsaid = await proposal(runId, "close the stale issue");
+    const high = await proposal(runId, "fix the failing deploy", false, "high");
+    const medium = await proposal(runId, "rename the flag", false, "medium");
+    await post();
+    const [top] = await rows();
+    expect(top?.body.text.split("\n").slice(2)).toEqual([
+      "1. fix the failing deploy",
+      "2. close the stale issue",
+      "3. rename the flag",
+      "4. tidy the readme",
+    ]);
+    await sent(lookAroundPostKey(runId), "100.000200");
+    await post();
+    expect((await rows()).slice(1).map((card) => card.dedupe_key)).toEqual(
+      [high, unsaid, medium, low].map(lookAroundProposalKey),
+    );
+  });
+
+  test("nothing goes up for a run still open, a proposal past its time or no longer open, or a run's proposals while its post waits for Slack", async () => {
+    const open = await run("open");
+    await proposal(open.runId, "still looking");
+    const over = await run();
+    await proposal(over.runId, "too late", true);
+    const withdrawn = await run();
+    await client.query(
+      "UPDATE task_proposals SET state = 'withdrawn', ended_at = now() WHERE id = $1",
+      [await proposal(withdrawn.runId, "taken back")],
+    );
+    await post();
+    expect(await rows()).toEqual([]);
+
+    const waiting = await run();
+    await proposal(waiting.runId, "one");
+    await proposal(waiting.runId, "two");
+    await post();
+    await post();
+    expect((await rows()).map((row) => row.kind)).toEqual(["look_around_post"]);
+  });
+
+  const channelConversation = async () =>
+    (
+      await createPostgresConversationStore(db).findOrCreateConversation({
+        kind: "channel",
+        workspaceId: world.workspaceId,
+        agentId: world.agentId,
+        teamId: "T1",
+        channelId: "C1",
+      })
+    ).id;
+  const startable = (id: string, agentId = world.agentId) =>
+    createPostgresTaskProposalStore(db).startable({
+      proposalId: id as TaskProposalId,
+      agentId,
+    });
+  const person = async () => {
+    const id = randomUUID();
+    await client.query(
+      "INSERT INTO users (id, email, display_name) VALUES ($1, $2, 'person')",
+      [id, `${id}@example.invalid`],
+    );
+    return id as UserId;
+  };
+
+  test("a card a press finds is the one in Slack, in its routine's channel, judged in the channel's conversation", async () => {
+    await createPostgresConversationStore(db).findOrCreateConversation({
+      kind: "channel",
+      workspaceId: world.workspaceId,
+      agentId: world.agentId,
+      teamId: "T1",
+      channelId: "C9",
+    });
+    const conversationId = await channelConversation();
+    const [binding] = (
+      await client.query<{ id: string }>(
+        "SELECT id FROM surface_bindings WHERE agent_id = $1 AND external_surface_id = 'C1'",
+        [world.agentId],
+      )
+    ).rows;
+    const alone = await run();
+    const id = await proposal(alone.runId, "fix the flaky test");
+    await post();
+    expect(await startable(id)).toBeNull();
+    await sent(lookAroundProposalKey(id), "100.000300");
+    expect(await startable(id)).toMatchObject({
+      proposalId: id,
+      conversationId,
+      topicId: null,
+      turnId: null,
+      sourceTs: "100.000300",
+      lookAround: {
+        cardTs: "100.000300",
+        startPostTs: null,
+        pastExpiry: false,
+      },
+      thread: {
+        teamId: "T1",
+        channelId: "C1",
+        threadTs: "100.000300",
+        surfaceBindingId: binding?.id,
+      },
+      shareScope: null,
+    });
+    expect(await startable(id, randomUUID())).toBeNull();
+    // Its time up, before the pass closes it.
+    await client.query(
+      "UPDATE task_proposals SET opened_at = now() - interval '2 days', expires_at = now() WHERE id = $1",
+      [id],
+    );
+    expect(await startable(id)).toMatchObject({
+      state: "open",
+      lookAround: { pastExpiry: true },
+    });
+    // A private channel's task is its members' alone.
+    await client.query(
+      "UPDATE surface_bindings SET surface_kind = 'private_channel' WHERE id = $1",
+      [binding?.id],
+    );
+    expect((await startable(id))?.shareScope).toBe("private_channel");
+    await client.query(
+      "UPDATE surface_bindings SET status = 'revoked', revoked_at = now() WHERE id = $1",
+      [binding?.id],
+    );
+    expect((await startable(id))?.thread.surfaceBindingId).toBeNull();
+
+    const listed = await run();
+    const first = await proposal(listed.runId, "one");
+    await proposal(listed.runId, "two");
+    await post();
+    await sent(lookAroundPostKey(listed.runId), "100.000400");
+    await post();
+    await sent(lookAroundProposalKey(first), "100.000500");
+    expect(await startable(first)).toMatchObject({
+      sourceTs: "100.000500",
+      lookAround: {
+        cardTs: "100.000500",
+        startPostTs: null,
+        withdrawnReason: null,
+      },
+      thread: { threadTs: "100.000400" },
+    });
+    await createPostgresTaskProposalStore(db).withdrawForTarget({
+      proposalId: first as TaskProposalId,
+      agentId: world.agentId,
+      reason: "target_closed",
+    });
+    expect((await startable(first))?.lookAround?.withdrawnReason).toBe(
+      "target_closed",
+    );
+  });
+
+  test("its task's own post is kept once, for its starter alone, and its card closes as started", async () => {
+    const conversationId = await channelConversation();
+    const { runId } = await run();
+    const id = (await proposal(runId, "fix the flaky test")) as TaskProposalId;
+    await post();
+    await sent(lookAroundProposalKey(id), "100.000300");
+    const store = createPostgresTaskProposalStore(db);
+    const starter = await person();
+    const keep = (ts: string | null, by = starter, agentId = world.agentId) =>
+      store.recordStartPost({ proposalId: id, agentId, starter: by, ts });
+    const claim = (by = starter, agentId = world.agentId) =>
+      store.claimStartPost({ proposalId: id, agentId, starter: by });
+    expect(await claim()).toBe(false);
+    expect(await keep("100.000600")).toBeNull();
+    await store.startAtomic({
+      proposalId: id,
+      agentId: world.agentId,
+      starter,
+    });
+    // One press at a time puts it up; a post Slack did not take gives the
+    // turn back, and one a stopped process kept ends by itself.
+    expect(await claim(await person())).toBe(false);
+    expect(await claim(starter, randomUUID())).toBe(false);
+    expect(await claim()).toBe(true);
+    expect(await claim()).toBe(false);
+    expect(await keep(null)).toBeNull();
+    expect(await claim()).toBe(true);
+    const heldFor = (seconds: number) =>
+      client.query(
+        "UPDATE task_proposals SET start_post_claimed_at = now() - $2 * interval '1 second' WHERE id = $1",
+        [id, seconds],
+      );
+    await heldFor(50);
+    expect(await claim()).toBe(false);
+    await heldFor(61);
+    expect(await claim()).toBe(true);
+    expect(await keep("100.000600", starter, randomUUID())).toBeNull();
+    expect(await keep("100.000600")).toBe("100.000600");
+    expect(await claim()).toBe(false);
+    expect(await keep("100.000700")).toBe("100.000600");
+    expect(await keep("100.000700", await person())).toBeNull();
+    expect((await startable(id))?.lookAround?.startPostTs).toBe("100.000600");
+
+    // Put back to open, its next starter puts up a post of their own, a turn
+    // left behind not in their way.
+    await heldFor(0);
+    const denial = {
+      request: {
+        action: "task.spawn",
+        subject: { surface: { kind: "slack" } },
+        resource: {
+          kind: "conversation",
+          id: conversationId,
+          owner_scope: world.workspaceId,
+        },
+        request_id: randomUUID(),
+      },
+      decision: {
+        outcome: "deny",
+        reason_code: "repository_not_allowed",
+        effective_scopes: [],
+        policy_version: "test",
+        decision_id: randomUUID(),
+      },
+    } as unknown as Parameters<typeof store.reopen>[0]["denial"];
+    expect(
+      await store.reopen({
+        proposalId: id,
+        agentId: world.agentId,
+        starter,
+        denial,
+      }),
+    ).toBe(true);
+    expect((await startable(id))?.lookAround?.startPostTs).toBeNull();
+    const next = await person();
+    await store.startAtomic({
+      proposalId: id,
+      agentId: world.agentId,
+      starter: next,
+    });
+    expect(await claim(next)).toBe(true);
+    expect(await keep("100.000800", starter)).toBeNull();
+    expect(await keep("100.000800", next)).toBe("100.000800");
+
+    await createPostgresTaskProposalMessages(db).closeStarted({
+      proposalId: id,
+      turnId: null,
+      agentId: world.agentId,
+    });
+    const [card] = (
+      await client.query<{ id: string; settle_state: string | null }>(
+        "SELECT id, settle_state FROM slack_outbox WHERE dedupe_key = $1",
+        [lookAroundProposalKey(id)],
+      )
+    ).rows;
+    expect(card?.settle_state).toBe("due");
+    expect(await proposalCardOf(db, card?.id ?? "")).toMatchObject({
+      state: "started",
+    });
+  });
+
+  test("nothing goes up for an agent with no Slack app in the routine's install", async () => {
+    const { runId } = await run();
+    await proposal(runId, "fix the flaky test");
+    await client.query("DELETE FROM slack_apps WHERE agent_id = $1", [
+      world.agentId,
+    ]);
+    await post();
+    expect(await rows()).toEqual([]);
+  });
+});

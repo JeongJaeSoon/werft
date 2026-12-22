@@ -617,7 +617,11 @@ function useErrorHandlers(
     logger.warn("Storage unavailable during API request", {
       method: context.req.method,
       path: context.req.path,
+      // What the metric is split by: `path` holds ids.
+      route_template: routePath(context, -1),
       ...storage,
+      metric: "storage_unavailable_total",
+      value: 1,
     });
   app.onError((error, context) => {
     // A service's refusal a route did not pass through mapped() answers the

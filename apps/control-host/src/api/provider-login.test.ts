@@ -43,6 +43,7 @@ import {
 } from "./provider-login.ts";
 import { recordRouteErrors } from "./route-error-coverage.ts";
 import { registerPublicAuthRoutes } from "./routes/access-control/auth.ts";
+import { adminIsPrimaryOwner } from "./test-support/primary-owner.ts";
 
 const createApiApp = recordRouteErrors("provider-login.test.ts");
 
@@ -1002,7 +1003,9 @@ describe("provider sign-in routes", () => {
           identity,
           logger,
           passwords: new PasswordChecks(),
-          authorization: options.authorization ?? createAuthorizationPolicy(),
+          authorization:
+            options.authorization ??
+            createAuthorizationPolicy({ identity: adminIsPrimaryOwner }),
           ...(providers ? { providers } : {}),
           ...(options.providerWork
             ? { providerWork: options.providerWork }
@@ -1580,7 +1583,9 @@ describe("provider sign-in routes", () => {
 
     test("the policy decides, as the session is now: an admin's session it refuses is 401", async () => {
       const asked: unknown[] = [];
-      const allowed = createAuthorizationPolicy();
+      const allowed = createAuthorizationPolicy({
+        identity: adminIsPrimaryOwner,
+      });
       const h = testHarness(ownerSession, {
         ...allowed,
         authorize: async (request, options) => {
@@ -1594,7 +1599,7 @@ describe("provider sign-in routes", () => {
       expect(h.recorded).toEqual([]);
       expect(asked).toMatchObject([
         {
-          action: "installation.settings.manage",
+          action: "login_method.manage",
           resource: { kind: "workspace", id: OWNER.workspaceId },
           subject: {
             principal: { kind: "user", id: OWNER.userId, role: "admin" },

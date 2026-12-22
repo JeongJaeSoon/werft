@@ -13,8 +13,8 @@ import { parseTracingSettings } from "@werft-ai/observability";
 import {
   type AuthorizationPolicy,
   type Caller,
-  type ConversationRuntimeReport,
   egressHostOf,
+  type liveRuntimes,
   redirectHostOverlaps,
   requireSignInAdmin,
   SessionServiceError,
@@ -72,14 +72,15 @@ export function createInstallationConfigAdmin(deps: {
     savedAddressRefusals(): Promise<SavedAddressRefusal[]>;
   };
   sessionArchive: SessionArchiveStatus;
-  /** What the conversation runtime last said when asking for a turn. */
-  runtimeReport: () => Promise<ConversationRuntimeReport | null>;
+  /** The conversation runtimes that are there, and what they say together. */
+  liveRuntimes: () => ReturnType<typeof liveRuntimes>;
 }) {
   const turnsAtOnce = async () => {
-    const report = await deps.runtimeReport();
+    const live = await deps.liveRuntimes();
     return {
-      conversation_turns_at_once: report?.turnsAtOnce ?? null,
-      conversation_turns_reported_at: report?.reportedAt.toISOString() ?? null,
+      conversation_runtimes: live.runtimes,
+      conversation_turns_at_once: live.turnsAtOnce,
+      conversation_turns_reported_at: live.reportedAt?.toISOString() ?? null,
     };
   };
   const answer = async (): Promise<InstallationConfig> => {

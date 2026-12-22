@@ -1,5 +1,11 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link, Outlet, useLocation, useParams } from "@tanstack/react-router";
+import {
+  Link,
+  Outlet,
+  useLocation,
+  useNavigate,
+  useParams,
+} from "@tanstack/react-router";
 import { type ApiError, isApiError, unwrap } from "@werft-ai/client";
 import type {
   Invite,
@@ -68,6 +74,7 @@ import { INACTIVE_ROW_CLASS } from "../components/inactive-member.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
 import { MemberTableFrame } from "../components/member-table.tsx";
 import { PagedListFooter } from "../components/paged-list-footer.tsx";
+import { reasonCode } from "../components/refusal.ts";
 import { RoleBadge } from "../components/role-badge.tsx";
 import { SEARCH_MAX, useSearchTerm } from "../components/search-term.ts";
 import { StatusScreen } from "../components/status-screen.tsx";
@@ -91,12 +98,14 @@ const REASONS: Record<
   Partial<Record<MemberRefusal, MessageKey>>
 > = {
   role: {
+    primary_owner: "members.primaryOwnerKept",
     self_protected: "members.roleSelf",
     last_admin: "members.roleLastAdmin",
     member_disabled: "members.edit.disabledNote",
     account_disabled: "members.roleAccountDisabled",
   },
   disable: {
+    primary_owner: "members.primaryOwnerKept",
     self_protected: "members.disableSelf",
     last_admin: "members.disableLastAdmin",
   },
@@ -128,6 +137,8 @@ function refusal(
 ) {
   if (error.code === "FORBIDDEN")
     return permissionReason(t, "member.manage", role);
+  if (reasonCode(error) === "primary_owner")
+    return t("members.primaryOwnerKept");
   const reason = error.code.toLowerCase() as MemberRefusal;
   const key = action ? REASONS[action][reason] : undefined;
   return t(key ?? errorKey(error.code));
@@ -184,7 +195,7 @@ function MembersPage() {
       <div className="flex flex-col gap-[var(--werft-space-block)]">
         <LinkTabs aria-label={t("members.tabs")}>
           {manages ? (
-            <LinkTab asChild current={pathname === "/members"}>
+            <LinkTab asChild current={!onTeams}>
               <Link to="/members" activeOptions={{ exact: true }}>
                 {t("members.tab.members")}
               </Link>
@@ -468,6 +479,7 @@ function MemberTable({
   const editedId = useRef<string | null>(null);
   const roleSent = useRef(false);
   const self = useMe()?.user?.id;
+  const navigate = useNavigate();
 
   const settle = async (text: string) => {
     notify(text);
@@ -658,7 +670,11 @@ function MemberTable({
                     <>
                       <RowMenuItem
                         reason={
-                          disabled ? t("members.edit.disabledNote") : undefined
+                          disabled
+                            ? t("members.edit.disabledNote")
+                            : member.primary_owner
+                              ? t(errorKey("PRIMARY_OWNER"))
+                              : undefined
                         }
                         onSelect={() => {
                           editOpener.current = close();
@@ -669,6 +685,20 @@ function MemberTable({
                       >
                         {t("members.edit.title")}
                       </RowMenuItem>
+                      {/* A disabled member's keys were revoked with them. */}
+                      {disabled ? null : (
+                        <RowMenuItem
+                          onSelect={() => {
+                            close();
+                            void navigate({
+                              to: "/members/$userId/keys",
+                              params: { userId: member.user_id },
+                            });
+                          }}
+                        >
+                          {t("members.keys.open")}
+                        </RowMenuItem>
+                      )}
                       {disabled ? (
                         <RowMenuItem
                           reason={busy ? undefined : keepWhy}

@@ -239,7 +239,10 @@ import {
   wireSlackSessionPlace,
 } from "../wiring/slack-api.ts";
 import { startConfigReads } from "../wiring/werft-config-pass.ts";
-import { werftMcpStores } from "../wiring/werft-mcp-stores.ts";
+import {
+  werftMcpStores,
+  wireLookAroundTargetReader,
+} from "../wiring/werft-mcp-stores.ts";
 import { createAccountLinkCookies } from "./account-link-cookie.ts";
 import {
   createAddressPool,
@@ -917,7 +920,7 @@ const installationConfigAdmin = createInstallationConfigAdmin({
   source: installationConfig,
   store: installationConfigStore,
   sessionArchive: sessionArchiveStatusOf(checkpointStorage),
-  runtimeReport: () => conversationTurns.runtimeReport(),
+  liveRuntimes: () => runtimeEnrollment.live(),
 });
 const lostCheckpointNoticesAdmin = createLostCheckpointNoticesAdmin({
   authorization,
@@ -1695,6 +1698,18 @@ const achievementJudge = createAchievementJudge({
         },
       }),
 }).start();
+// What starts a task proposal, for a reply M1 read so and for a press.
+const proposalStarts = {
+  secrets: slackSecretStore,
+  botApi: slackBotApi,
+  authorization,
+  agents: slackIdentityStore,
+  bindings: surfaceBindingStore,
+  sessions,
+  outbox: createPostgresSlackOutboxStore(db),
+  consoleOrigin,
+  lookAroundTargets: wireLookAroundTargetReader(db, github),
+};
 // M1 judges unmentioned Slack posts; without it they wait for the disk's floor.
 const m1Judgments =
   judgeEgressUrl === null
@@ -1706,16 +1721,7 @@ const m1Judgments =
         catalog,
         egressUrl: judgeEgressUrl,
         logger,
-        proposals: {
-          secrets: slackSecretStore,
-          botApi: slackBotApi,
-          authorization,
-          agents: slackIdentityStore,
-          bindings: surfaceBindingStore,
-          sessions,
-          outbox: createPostgresSlackOutboxStore(db),
-          consoleOrigin,
-        },
+        proposals: proposalStarts,
       }).start();
 const interrupts = createInterruptService({
   authorization,
@@ -1740,7 +1746,7 @@ const githubMcpGrantKey =
 const werftVersion = werftVersionOf(process.env);
 const werftMcpServerParts = werftMcpParts(
   { version: werftVersion },
-  { ...werftMcpStores(db, installationConfig), authorization },
+  { ...werftMcpStores(db, installationConfig, github, logger), authorization },
 );
 const werftMcp = createWerftMcpServer({
   parts: werftMcpServerParts,
@@ -2168,19 +2174,13 @@ const auth = {
   logger,
 };
 const slackPresses = wireSlackPresses({
-  secrets: slackSecretStore,
+  ...proposalStarts,
   signingSecrets: slackSigningSecrets,
   gate: slackEventsGateOf(installationConfig),
-  botApi: slackBotApi,
-  authorization,
-  agents: slackIdentityStore,
   db,
-  bindings: surfaceBindingStore,
   pending: pendingRequests,
-  sessions,
   catalog,
   tasks: createTaskClose({ authorization, closes: taskCloses }),
-  consoleOrigin,
   logger,
 });
 const probePool = createProbePool(databaseUrl, logger);
@@ -2426,8 +2426,7 @@ const runtimeRoutes = await startupWait(
   () => runtimeEnrollment.routes(conversationTurns, conversationReads),
   isStorageUnavailable,
 );
-// Workers and the conversation runtime call /internal here, through the
-// egress proxy; the public listener above has no /internal route at all.
+// /internal, which the public listener above does not serve at all.
 const internalApp = createInternalApiApp({
   ...listener,
   registerInternalRoutes: (router) =>
@@ -2466,6 +2465,7 @@ const operatorTurns =
           agents: agentStore,
           catalog,
           runtimeKinds: installedRuntimeKinds,
+          liveRuntimes: () => runtimeEnrollment.live(),
         }),
         runtimeTokens: runtimeEnrollment.operator,
         logger,

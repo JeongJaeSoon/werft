@@ -600,7 +600,7 @@ integration("invites and roles over HTTP on PostgreSQL", () => {
         "PATCH",
         "/v1/login-settings",
         { emergency_admin_user_id: userId },
-        as(memberCookie),
+        as(ownerCookie),
       );
     const held = await demote();
     expect(held.status).toBe(409);
@@ -611,10 +611,11 @@ integration("invites and roles over HTTP on PostgreSQL", () => {
     expect((await emergencyAdmin(memberId)).status).toBe(200);
     // The first admin is the primary owner, who stays an admin.
     const kept = await demote();
-    expect(kept.status).toBe(403);
-    const keptError = (await kept.json()).error;
-    expect(keptError.code).toBe("FORBIDDEN");
-    expect(keptError.message).toBe("The primary owner stays an active admin");
+    expect(kept.status).toBe(409);
+    expect((await kept.json()).error).toMatchObject({
+      code: "REVISION_CONFLICT",
+      details: { reason_code: "primary_owner" },
+    });
     expect(await receiptsOf("change_member_role")).toHaveLength(1);
     expect(await liveAdmins()).toBe(2);
 

@@ -356,7 +356,11 @@ describe("구성원 화면", () => {
     // Choosing the refused item does nothing.
     await choose(user, "Gone", "구성원 편집");
     expect(screen.queryByRole("dialog")).toBeNull();
-    expect(await itemsOf(user, "Mate")).toEqual(["구성원 편집", "비활성화"]);
+    expect(await itemsOf(user, "Mate")).toEqual([
+      "구성원 편집",
+      "개인 API 키",
+      "비활성화",
+    ]);
   });
 
   test("행에는 비활성화만 있고 역할 select는 없다", async () => {
@@ -431,6 +435,28 @@ describe("구성원 화면", () => {
     expect(await toastAlert(true)).toBe(
       "하나뿐인 어드민의 역할은 바꿀 수 없습니다 — 다른 사람을 먼저 어드민으로 정하세요.",
     );
+  });
+
+  test("그 사이 프라이머리 오너가 된 어드민의 변경은 먼저 넘기라는 말로 보인다", async () => {
+    const boss = member({
+      user_id: GONE_ID,
+      email: "boss@example.com",
+      display_name: "Boss",
+      role: "admin",
+    });
+    renderAt("/members", {
+      "GET /v1/auth/me": () => json(200, me()),
+      "GET /v1/members": () =>
+        json(200, memberPage({ items: [owner, boss], next_cursor: null })),
+      ...noInvites,
+      [`PATCH /v1/members/${GONE_ID}`]: () =>
+        apiError(409, "REVISION_CONFLICT", "primary owner", false, {
+          reason_code: "primary_owner",
+        }),
+    });
+    const user = await setupUser();
+    await changeRole(user, "Boss", "member");
+    expect(await toastAlert(true)).toBe("먼저 프라이머리 오너를 넘기세요.");
   });
 
   test("어드민에게는 어드민 선택지가 열려 있고 역할 설명이 그대로다", async () => {
@@ -907,6 +933,9 @@ describe("되돌리기 어려운 동작의 확인", () => {
     const menu = await menuOf(user, "Owner");
     const edit = within(menu).getByRole("menuitem", { name: "구성원 편집" });
     await waitFor(() => expect(document.activeElement === edit).toBe(true));
+    await user.keyboard("{ArrowDown}");
+    const keys = within(menu).getByRole("menuitem", { name: "개인 API 키" });
+    expect(document.activeElement === keys).toBe(true);
     await user.keyboard("{ArrowDown}");
     const refused = within(menu).getByRole("menuitem", { name: "비활성화" });
     expect(document.activeElement === refused).toBe(true);

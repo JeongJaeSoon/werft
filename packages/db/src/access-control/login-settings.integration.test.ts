@@ -653,6 +653,13 @@ integration("who may sign in with a password", () => {
 
     // The emergency admin still signs in with a password, so another
     // admin's link for them is issued and taken while passwords are closed.
+    // Nobody resets the primary owner, so the issuer holds that name here.
+    const namePrimaryOwner = (userId: string) =>
+      db
+        .update(workspaces)
+        .set({ primaryOwnerUserId: userId })
+        .where(eq(workspaces.id, workspaceId));
+    await namePrimaryOwner(owner.id);
     const forAdmin = newHash();
     const issuing = randomUUID();
     expect(
@@ -688,6 +695,7 @@ integration("who may sign in with a password", () => {
         and(eq(users.id, first), eq(users.passwordHash, "argon2id$changed")),
       ),
     ).toBe(1);
+    await namePrimaryOwner(first);
   });
 
   test("the emergency admin is not turned off, demoted, or left without a password until another is named", async () => {

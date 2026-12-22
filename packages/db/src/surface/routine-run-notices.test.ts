@@ -151,7 +151,12 @@ describe("a routine's pause line", () => {
         kind: string;
         channel_id: string;
         thread_ts: string;
-        body: { text: string; locale: UserLocale; mention_user_ids?: string[] };
+        body: {
+          text: string;
+          locale: UserLocale;
+          mention_user_ids?: string[];
+          resume_routine_id?: string;
+        };
       }>(
         "SELECT dedupe_key, kind, channel_id, thread_ts, body FROM slack_outbox WHERE dedupe_key LIKE 'routine-paused:%'",
       )
@@ -276,6 +281,28 @@ describe("a routine's pause line", () => {
         cause: "maker_unseen",
         count: 0,
         mentionUserIds: [],
+      }),
+    );
+  });
+
+  test("a look-around paused for ignored runs says so at the top of the channel, counting three whatever its misses, with [Turn back on] for that routine alone", async () => {
+    const maker = await member("U0MAKER");
+    const made = await routineMadeBy(maker);
+    const routine = { ...made, consecutiveMisses: 0 };
+    await createPostgresRoutinePausedLines(
+      db,
+      createPostgresSlackOutboxStore(db),
+    )(routine, pausedRun(routine, null), "ignored");
+    const [line] = await lines();
+    expect(line).toMatchObject({ channel_id: "C1", thread_ts: "" });
+    expect(line?.body.resume_routine_id).toBe(routine.id);
+    expect(line?.body.text).toBe(
+      routineNoticeText(line?.body.locale ?? "en", {
+        kind: "paused_itself",
+        name: routine.name,
+        cause: "ignored",
+        count: 3,
+        mentionUserIds: ["U0MAKER"],
       }),
     );
   });

@@ -387,7 +387,22 @@ export const listMyTeamsResponseSchema = pageSchema(
       role: teamMemberRoleSchema,
     })
     .strict(),
-);
+).extend({
+  /**
+   * The workspace's active admins by display name, so a member knows whom to
+   * ask. Absent from a server that does not send them.
+   */
+  workspace_admins: z
+    .array(
+      z
+        .object({
+          display_name: z.string().nullable(),
+          primary_owner: z.boolean(),
+        })
+        .strict(),
+    )
+    .exactOptional(),
+});
 
 export type TeamView = z.infer<typeof teamViewSchema>;
 export type TeamListItem = z.infer<typeof teamListItemSchema>;
