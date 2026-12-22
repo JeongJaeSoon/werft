@@ -1612,7 +1612,7 @@ describe("사용량·한도", () => {
       "GET /v1/limits": () => json(200, LIMITS),
       ...usageRoutes,
     });
-    await screen.findByRole("table", { name: "모델별" });
+    await screen.findByRole("table", { name: "에이전트 나눠 보기" });
     expect(
       cachedKeys(
         services,
@@ -1628,6 +1628,13 @@ describe("사용량·한도", () => {
         ["usage-series", "installation", ...PERIOD, "auto"],
         ["usage-breakdown", "installation", ...PERIOD, "model"],
         ["usage-breakdown", "installation", ...PERIOD, "agent"],
+        [
+          "usage-breakdown",
+          "installation",
+          ...PERIOD,
+          "agent",
+          { limit: 11, q: null },
+        ],
         ["usage-outcomes", "installation", ...PERIOD],
         ["usage-people", ...PERIOD, null],
         ["usage-summary", "installation", ...PERIOD, undefined],
@@ -2624,7 +2631,7 @@ describe("사용량·한도", () => {
     ).toBe(true);
   });
 
-  test("사용량 탭: 에이전트별·모델별·성과당 비용 표는 시안의 table·table-head·table-row 표식을 단다", async () => {
+  test("사용량 탭: 나눠 보기 표와 성과당 비용 표는 시안의 table·table-head·table-row 표식을 단다", async () => {
     setSystemTime(NOW);
     renderAt("/operations/usage", {
       "GET /v1/auth/me": () => json(200, me()),
@@ -2633,7 +2640,9 @@ describe("사용량·한도", () => {
     });
     const tables = await waitFor(() => {
       const found = [...document.querySelectorAll("[data-slot=table]")];
-      expect(found).toHaveLength(3);
+      expect(
+        found.map((table) => table.getAttribute("aria-label")).sort(),
+      ).toEqual(["성과당 비용", "에이전트 나눠 보기"]);
       return found;
     });
     await waitFor(() => {
@@ -2840,7 +2849,7 @@ describe("사용량·한도", () => {
     expect(screen.getByRole("button", { name: "다시 시도" })).toBeTruthy();
     release();
     expect(
-      await screen.findByRole("table", { name: "토큰 구성" }),
+      await screen.findByRole("table", { name: "토큰 구성과 캐시" }),
     ).toBeTruthy();
     expect(screen.queryByRole("button", { name: "다시 시도" })).toBeNull();
   });
