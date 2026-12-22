@@ -16,7 +16,7 @@ description: "Werft リポジトリ外の React アプリに @werft-ai/ui の ta
 </Callout>
 
 <Callout type="info">
-このリポジトリは PolyForm Small Business License 1.0.0 に基づく source-available のリポジトリであり、ビルド済みパッケージにも `LICENSE` が同梱される。従業員と独立請負人の合計が 100 人未満で、前課税年度の総売上が 100 万米ドル(2019 年基準、インフレ調整あり)未満の会社は無料で利用できる(会社を支配する組織、会社が支配する組織、共通の支配下にある組織も合わせて数える)。それより大きい会社には商用ライセンスが必要である。例外として、freee K.K. と freee K.K. が支配する組織は、従業員数や売上に関係なく、自社の内部業務のために使用・複製・改変できる(従業員と、同社のために作業する請負人による使用を含む)。販売や、製品・サービスとして第三者に提供することは含まれず、他の会社にはこの許可は与えられない([LICENSE-FREEE.md](https://github.com/JeongJaeSoon/werft/blob/main/LICENSE-FREEE.md))。お問い合わせ: jaesoon@94soon.dev
+このリポジトリは PolyForm Small Business License 1.0.0 に基づく source-available のリポジトリであり、ビルド済みパッケージにも `LICENSE` と `LICENSE-FREEE.md` が同梱される。従業員と独立請負人の合計が 100 人未満で、前課税年度の総売上が 100 万米ドル(2019 年基準、インフレ調整あり)未満の会社は無料で利用できる(会社を支配する組織、会社が支配する組織、共通の支配下にある組織も合わせて数える)。それより大きい会社には商用ライセンスが必要である。例外として、freee K.K. と freee K.K. が支配する組織は、従業員数や売上に関係なく、自社の内部業務のために使用・複製・改変できる(従業員と、同社のために作業する請負人による使用を含む)。販売や、製品・サービスとして第三者に提供することは含まれず、他の会社にはこの許可は与えられない([LICENSE-FREEE.md](https://github.com/JeongJaeSoon/werft/blob/main/LICENSE-FREEE.md))。お問い合わせ: jaesoon@94soon.dev
 </Callout>
 
 ## tarball をビルドしてインストールする
@@ -31,7 +31,7 @@ bun run --cwd packages/ui build:package
 npm pack ./packages/ui/dist
 ```
 
-`build:package` は `packages/ui/dist` にビルド済み JavaScript、型宣言、ビルド済み CSS、配布用 `package.json`、`LICENSE` を出力する。`npm pack` はカレントディレクトリに `werft-ai-ui-<バージョン>.tgz` を作成する(バージョンは `packages/ui/package.json` の `version`)。
+`build:package` は `packages/ui/dist` にビルド済み JavaScript、型宣言、ビルド済み CSS、配布用 `package.json`、`LICENSE`、`LICENSE-FREEE.md` を出力する。`npm pack` はカレントディレクトリに `werft-ai-ui-<バージョン>.tgz` を作成する(バージョンは `packages/ui/package.json` の `version`)。
 
 2. 対象の React アプリで peer dependency(`react`、`react-dom` `^19.3.0`)を揃え、tarball をインストールする。アプリがない場合は `npm create vite@latest my-app -- --template react-ts` で Vite + React + TypeScript アプリを作成する。
 

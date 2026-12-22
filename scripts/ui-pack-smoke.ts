@@ -192,6 +192,9 @@ try {
     /test-support|__fixtures__|\.test\.|fonts|\.woff2$/.test(path),
   );
   if (stray.length > 0) fail(`the tarball carries ${stray.join(", ")}`);
+  for (const file of ["LICENSE", "LICENSE-FREEE.md"]) {
+    if (!paths.includes(file)) fail(`the tarball lacks ${file}`);
+  }
 
   step("consumer app");
   const app = join(work, "app");
