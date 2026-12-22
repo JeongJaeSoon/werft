@@ -28,8 +28,6 @@ import {
   FieldLegend,
   FieldSet,
   formatExactTime,
-  GridTableCell,
-  GridTableRow,
   LinkTab,
   LinkTabs,
   Page,
@@ -40,6 +38,8 @@ import {
   SegmentedControl,
   SegmentedControlItem,
   StatusText,
+  TableCell,
+  TableRow,
   Text,
   Tooltip,
   TooltipContent,
@@ -66,7 +66,7 @@ import {
 import { FormError } from "../components/auth-page.tsx";
 import { INACTIVE_ROW_CLASS } from "../components/inactive-member.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
-import { MemberTableFrame } from "../components/member-table.tsx";
+import { MemberTableFrame, SummaryDot } from "../components/member-table.tsx";
 import { PagedListFooter } from "../components/paged-list-footer.tsx";
 import { reasonCode } from "../components/refusal.ts";
 import { RoleBadge } from "../components/role-badge.tsx";
@@ -607,7 +607,7 @@ function MemberTable({
             (setAccess.isPending &&
               setAccess.variables?.member.user_id === member.user_id);
           return (
-            <GridTableRow
+            <TableRow
               key={member.user_id}
               // Not `inactive`: that greys every tone, and the status column
               // already says "정지됨" with its red dot.
@@ -615,7 +615,21 @@ function MemberTable({
               data-disabled={disabled}
               data-member-id={member.user_id}
             >
-              <GridTableCell>
+              <TableCell
+                summary={
+                  <>
+                    <RoleBadge role={member.role} />
+                    <SummaryDot />
+                    {t(
+                      disabled
+                        ? "members.state.suspended"
+                        : "members.state.active",
+                    )}
+                    <SummaryDot />
+                    {member.email}
+                  </>
+                }
+              >
                 <span className="flex min-w-0 items-center gap-1.5">
                   <Text
                     as="span"
@@ -629,21 +643,14 @@ function MemberTable({
                     <Badge variant="gray">{t("members.you")}</Badge>
                   ) : null}
                 </span>
-              </GridTableCell>
-              <GridTableCell>
-                <Text
-                  as="span"
-                  truncate
-                  title={member.email}
-                  className="text-muted-foreground"
-                >
-                  {member.email}
-                </Text>
-              </GridTableCell>
-              <GridTableCell cardLabel={t("members.column.role")}>
+              </TableCell>
+              <TableCell className="text-muted-foreground">
+                {member.email}
+              </TableCell>
+              <TableCell>
                 <RoleBadge role={member.role} />
-              </GridTableCell>
-              <GridTableCell cardLabel={t("members.column.status")}>
+              </TableCell>
+              <TableCell>
                 <StatusText status={disabled ? "failed" : "done"}>
                   {t(
                     disabled
@@ -651,11 +658,8 @@ function MemberTable({
                       : "members.state.active",
                   )}
                 </StatusText>
-              </GridTableCell>
-              <GridTableCell
-                raised={true}
-                cardLabel={t("members.column.actions")}
-              >
+              </TableCell>
+              <TableCell variant="actions" keepOnPhone={true}>
                 <RowMenu
                   label={t("members.menuFor", { name: member.display_name })}
                 >
@@ -700,8 +704,8 @@ function MemberTable({
                     </>
                   )}
                 </RowMenu>
-              </GridTableCell>
-            </GridTableRow>
+              </TableCell>
+            </TableRow>
           );
         })}
         {invites.map((invite) => {
@@ -711,7 +715,7 @@ function MemberTable({
             { expires: formatExactTime(invite.expires_at, locale) },
           );
           return (
-            <GridTableRow
+            <TableRow
               key={invite.id}
               inactive={lapsed}
               className={lapsed ? INACTIVE_ROW_CLASS : undefined}
@@ -719,31 +723,36 @@ function MemberTable({
               data-expired={lapsed}
             >
               {/* An invite has no name until it is accepted: its email
-                  stands in. */}
-              <GridTableCell>
-                <Text as="span" weight="medium" truncate title={invite.email}>
+                  stands in. A phone's line under it says the expiry, whose
+                  note sits in a column the phone does not draw. */}
+              <TableCell
+                summary={
+                  <>
+                    <RoleBadge role={invite.role} />
+                    <SummaryDot />
+                    {t(
+                      lapsed
+                        ? "members.invites.state.expired"
+                        : "members.invites.state.pending",
+                    )}
+                    <SummaryDot />
+                    {expires}
+                  </>
+                }
+              >
+                <Text as="span" weight="medium">
                   {invite.email}
                 </Text>
-              </GridTableCell>
-              <GridTableCell>
-                <Text
-                  as="span"
-                  truncate
-                  title={invite.email}
-                  className="text-muted-foreground"
-                >
-                  {invite.email}
-                </Text>
-              </GridTableCell>
-              <GridTableCell cardLabel={t("members.column.role")}>
+              </TableCell>
+              <TableCell className="text-muted-foreground">
+                {invite.email}
+              </TableCell>
+              <TableCell>
                 <RoleBadge role={invite.role} />
-              </GridTableCell>
+              </TableCell>
               {/* The expiry sits behind an icon so an invite row is one line
                   tall like a member row. */}
-              <GridTableCell
-                className="gap-1"
-                cardLabel={t("members.column.status")}
-              >
+              <TableCell>
                 <StatusText status={lapsed ? "idle" : "wait"}>
                   {t(
                     lapsed
@@ -757,7 +766,7 @@ function MemberTable({
                       type="button"
                       variant="ghost"
                       size="icon-sm"
-                      className="size-6"
+                      className="ml-1 size-6 align-middle"
                       aria-label={t("members.invites.expiryFor", {
                         email: invite.email,
                       })}
@@ -768,11 +777,8 @@ function MemberTable({
                   </TooltipTrigger>
                   <TooltipContent>{expires}</TooltipContent>
                 </Tooltip>
-              </GridTableCell>
-              <GridTableCell
-                raised={true}
-                cardLabel={lapsed ? undefined : t("members.column.actions")}
-              >
+              </TableCell>
+              <TableCell variant="actions" keepOnPhone={true}>
                 {lapsed ? null : (
                   <RowMenu label={t("members.menuFor", { name: invite.email })}>
                     {(close) => (
@@ -788,8 +794,8 @@ function MemberTable({
                     )}
                   </RowMenu>
                 )}
-              </GridTableCell>
-            </GridTableRow>
+              </TableCell>
+            </TableRow>
           );
         })}
       </MemberTableFrame>
