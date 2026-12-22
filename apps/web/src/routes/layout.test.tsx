@@ -1596,6 +1596,7 @@ describe("who the cache belongs to", () => {
       "/operations/usage",
       "/settings/api-keys",
       "/settings/linked-accounts",
+      "/settings/login-methods",
       "/settings/workspace",
       "/settings/workspace/integrations/slack",
     ]) {

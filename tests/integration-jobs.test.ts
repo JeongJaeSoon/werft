@@ -499,6 +499,19 @@ describe("integration-jobs.ts", () => {
     }
   });
 
+  // Tests that run this script themselves would be narrowed by the job's list.
+  test("the integration job keeps PLAN_FILES from the tests it runs", async () => {
+    const workflow = Bun.YAML.parse(
+      await readFile(join(repo, ".github/workflows/ci.yml"), "utf8"),
+    ) as {
+      jobs: Record<string, { steps: { name?: string; run?: string }[] }>;
+    };
+    const step = workflow.jobs["integration-domain"]?.steps.find(
+      (candidate) => candidate.name === "Tests of this domain",
+    );
+    expect(step?.run).toMatch(/^env -u PLAN_FILES bun test /m);
+  });
+
   test("prints a job's files as paths bun test takes literally, and refuses an unknown job", async () => {
     const count = names("db").length;
     const shards = await Promise.all(

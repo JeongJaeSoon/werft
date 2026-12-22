@@ -48,6 +48,7 @@ describe("More", () => {
       ["내 팀", "/teams"],
       ["언어·테마", "/settings/preferences"],
       ["연동 계정", "/settings/linked-accounts"],
+      ["로그인 수단", "/settings/login-methods"],
       ["로그인 세션", "/settings/login-sessions"],
       ["API 키", "/settings/api-keys"],
       ["로그아웃", null],
@@ -246,6 +247,7 @@ describe("the phone's list of the settings pages", () => {
     expect(rows(section("개인 설정"))).toEqual([
       ["언어·테마", "/settings/preferences"],
       ["연동 계정", "/settings/linked-accounts"],
+      ["로그인 수단", "/settings/login-methods"],
       ["로그인 세션", "/settings/login-sessions"],
       ["API 키", "/settings/api-keys"],
     ]);
@@ -281,6 +283,7 @@ describe("the phone's list of the settings pages", () => {
     expect(rows(section("개인 설정")).map(([, href]) => href)).toEqual([
       "/settings/preferences",
       "/settings/linked-accounts",
+      "/settings/login-methods",
       "/settings/login-sessions",
       "/settings/api-keys",
     ]);

@@ -140,6 +140,8 @@ beforeEach(async () => {
       lookAroundProposals: createPostgresLookAroundProposals(db, {
         openForMs: async () => 86_400_000,
       }),
+      lookAroundTargets: async () => "unchecked",
+      logger: { warn() {} },
     },
   );
   const store = createPostgresGitHubMcpStore(db);

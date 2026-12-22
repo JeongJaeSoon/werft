@@ -356,7 +356,11 @@ describe("구성원 화면", () => {
     // Choosing the refused item does nothing.
     await choose(user, "Gone", "구성원 편집");
     expect(screen.queryByRole("dialog")).toBeNull();
-    expect(await itemsOf(user, "Mate")).toEqual(["구성원 편집", "비활성화"]);
+    expect(await itemsOf(user, "Mate")).toEqual([
+      "구성원 편집",
+      "개인 API 키",
+      "비활성화",
+    ]);
   });
 
   test("행에는 비활성화만 있고 역할 select는 없다", async () => {
@@ -929,6 +933,9 @@ describe("되돌리기 어려운 동작의 확인", () => {
     const menu = await menuOf(user, "Owner");
     const edit = within(menu).getByRole("menuitem", { name: "구성원 편집" });
     await waitFor(() => expect(document.activeElement === edit).toBe(true));
+    await user.keyboard("{ArrowDown}");
+    const keys = within(menu).getByRole("menuitem", { name: "개인 API 키" });
+    expect(document.activeElement === keys).toBe(true);
     await user.keyboard("{ArrowDown}");
     const refused = within(menu).getByRole("menuitem", { name: "비활성화" });
     expect(document.activeElement === refused).toBe(true);

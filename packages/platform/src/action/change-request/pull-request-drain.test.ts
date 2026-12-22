@@ -120,6 +120,7 @@ function harness(
     listWorkflowRunJobs: unused,
     readJobLog: unused,
     getPullRequest: unused,
+    itemState: unused,
     setPullRequestState: unused,
     mergePullRequest: unused,
     upsertComment: unused,

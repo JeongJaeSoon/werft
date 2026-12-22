@@ -347,10 +347,14 @@ export function createMemoryConversationTurnQueue(
       return ended;
     },
 
-    async heldByToken() {
+    async heldByToken(liveAt) {
       const held = new Map<string, number>();
       for (const entry of entries.values()) {
-        const tokenId = entry.state === "leased" ? entry.lease.token?.id : null;
+        const tokenId =
+          entry.state === "leased" &&
+          (liveAt === undefined || liveAt < entry.lease.expiresAt)
+            ? entry.lease.token?.id
+            : null;
         if (tokenId != null) held.set(tokenId, (held.get(tokenId) ?? 0) + 1);
       }
       return held;

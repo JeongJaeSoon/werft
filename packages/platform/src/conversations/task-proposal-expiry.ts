@@ -1,4 +1,4 @@
-import type { ConversationTurnId } from "@werft-ai/contracts";
+import type { ConversationTurnId, TaskProposalId } from "@werft-ai/contracts";
 import type {
   ClosedTaskProposal,
   TaskProposalStore,
@@ -13,7 +13,9 @@ export interface TaskProposalMessages {
    * no [Start] left on it.
    */
   closeStarted(proposal: {
-    turnId: ConversationTurnId;
+    proposalId: TaskProposalId;
+    /** A conversation's proposal's turn; null for a look-around run's. */
+    turnId: ConversationTurnId | null;
     agentId: string;
   }): Promise<void>;
 }

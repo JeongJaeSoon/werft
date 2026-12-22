@@ -717,6 +717,18 @@ function KeyList({
                     lifetimeAppliedAt={key.lifetime_applied_at}
                   />
                 </Text>
+                {key.admin_revocation ? (
+                  <Text
+                    as="span"
+                    variant="meta"
+                    data-admin-revocation="true"
+                    className="whitespace-pre-wrap [overflow-wrap:anywhere]"
+                  >
+                    {t("apiKeys.revokedByAdmin", {
+                      reason: key.admin_revocation.reason,
+                    })}
+                  </Text>
+                ) : null}
                 {copyFailed.has(key.id) ? (
                   <FormError>{t("apiKeys.copyIdFailed")}</FormError>
                 ) : null}
