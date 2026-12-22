@@ -1638,6 +1638,7 @@ const repositoryAttachments = createRepositoryAttachmentService({
 });
 const githubMcp = createGitHubMcpServer({
   store: githubMcpStore,
+  authorization,
   // The same fields the egress authorizer logs for a failed call: no message,
   // which can carry a connection string or GitHub's text.
   onInternalError: (error, { tool, sessionId, requestId }) =>

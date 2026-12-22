@@ -29,6 +29,7 @@ export {
 export * from "./secrets/schema.ts";
 export * from "./sessions/schema.ts";
 export * from "./sessions/schema-achievements.ts";
+export * from "./sessions/schema-approval-spends.ts";
 export * from "./sessions/schema-audit-exports.ts";
 export * from "./sessions/schema-cleanups.ts";
 export * from "./sessions/schema-executions.ts";
