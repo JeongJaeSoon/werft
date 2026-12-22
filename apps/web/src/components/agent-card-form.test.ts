@@ -123,6 +123,7 @@ describe("카드 폼 변환", () => {
         credential_refs: ["github/app", "slack:bot"],
       },
       rules: [{ id: "r1", text: "환불은 사람에게 넘긴다.", source: "user" }],
+      agents_md: "너는 결제 담당이다.\n표로 답한다.",
     };
     const draft = { ...draftFromCard(base), language: "en" as const };
     expect<unknown>(cardFromDraft(draft, base)).toEqual({

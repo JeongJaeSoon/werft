@@ -1860,7 +1860,7 @@ export interface paths {
         put?: never;
         /**
          * Read a session outside its share, with a reason
-         * @description Admins. Returns the session detail and a page of its turns, whatever the share. Nothing on the session changes and no other action is opened by it.
+         * @description The workspace's primary owner only; other admins get `403`. Returns the session detail and a page of its turns, whatever the share. Nothing on the session changes and no other action is opened by it.
          *
          *     Send `justification_category`, `justification` and `justification_reference` with every request, next pages included. A request whose note or reference is missing or only whitespace, or whose category is missing, reads nothing and answers 403 with `reason_code` `justification_required`. A category outside the five values, an empty or whitespace-only string included, answers 400. Allowed and refused reads are recorded with what was sent.
          *
@@ -2577,6 +2577,28 @@ export interface paths {
          *     **Auth:** console only (cookie session); not for external callers; no scope.
          */
         get: operations["listSessionEgressAccesses"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/sessions/{id}/launch-records": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read how the session's workers were launched
+         * @description One record for each worker that took up the session, newest first. Each says which isolation level the worker ran at and why, which image it ran, what its working folder came from, and which skills and MCP servers it was given. A launch from a server older than this route has no record. A session the caller may not read is 404. One they may read is 403 unless they are an admin of the workspace or of the session's agent (`launch_record.read`). API keys are refused. Reading changes nothing.
+         *
+         *     **Auth:** console only (cookie session); not for external callers; no scope.
+         */
+        get: operations["listSessionLaunchRecords"];
         put?: never;
         post?: never;
         delete?: never;
@@ -7352,6 +7374,47 @@ export interface components {
             /** @enum {string} */
             route?: "forward" | "repository" | "packages";
         };
+        ListLaunchRecordsQuery: {
+            cursor?: string;
+            /** @default 50 */
+            limit: number;
+        };
+        ListLaunchRecordsResponse: {
+            items: {
+                execution_id: string;
+                /** @description Counts the session's launches from 1. A later one is higher. */
+                generation: number;
+                /**
+                 * Format: date-time
+                 * @description When the worker took up the session.
+                 */
+                launched_at: string;
+                /**
+                 * @description The isolation level the worker ran at. It is lower than the agent's setting when `deviation` is set.
+                 * @enum {string}
+                 */
+                level: "reduced" | "standard" | "highest";
+                /**
+                 * @description `agent_setting` when the agent's setting chose the level, `installation` when the installation could not provide it.
+                 * @enum {string}
+                 */
+                decided_by: "agent_setting" | "installation";
+                /** @description Why the level is not the one the agent asks for. Null when it is. */
+                deviation: ("standard_unavailable" | "highest_unavailable") | null;
+                /** @description The worker image's digest, or its whole reference when the image was not pinned by digest. */
+                image_digest: string;
+                /** @enum {string} */
+                disk: "restored" | "fresh" | "none";
+                /** @description The skills the worker was given, by version. */
+                skills: {
+                    name: string;
+                    digest: string;
+                }[];
+                /** @description The names of the MCP servers the worker was given. */
+                mcp_servers: string[];
+            }[];
+            next_cursor: string | null;
+        };
         ListSessionEgressDenialsQuery: {
             cursor?: string;
             /** @default 50 */
@@ -9071,6 +9134,10 @@ export interface components {
             egress_denials_readable?: boolean;
             /** @description Whether the caller may read `GET /v1/sessions/{id}/egress-accesses`: an admin of the workspace or of the session's agent. Absent from a server older than the field. */
             egress_accesses_readable?: boolean;
+            /** @description The isolation level of the worker running the session now. Null while no worker runs it. Absent from a server older than the field. */
+            isolation_level?: ("reduced" | "standard" | "highest") | null;
+            /** @description Whether the caller may read `GET /v1/sessions/{id}/launch-records`: an admin of the workspace or of the session's agent. Absent from a server older than the field. */
+            launch_records_readable?: boolean;
             /** @description What the session's worker images ran, as recorded at launch and checkpoint; `runtime.version` is instead the version its agent release pinned. Absent from a server older than the field. */
             worker_runtime?: {
                 /** @description The worker image pinned for the session's first launch, by digest where the backend resolves one. Null before the first launch, and on a session from before the record. */
@@ -10321,6 +10388,8 @@ export interface components {
                 disabled_at: string | null;
                 /** Format: date-time */
                 created_at: string;
+                /** @description Whether the member is the workspace's primary owner: an admin, and the only one who may audit read others' sessions and conversations. Absent from a server that has no such role. */
+                primary_owner?: boolean;
                 actions: {
                     change_role: {
                         admin: {
@@ -11245,7 +11314,7 @@ export interface components {
             /** Format: uuid */
             id: string;
             /** @enum {string} */
-            operation: "create_session" | "append_message" | "answer" | "interrupt" | "pause" | "close" | "terminate" | "resume" | "recovery_decision" | "revoke_execution" | "issue_password_reset" | "reset_password" | "recover_admin" | "bootstrap_admin" | "recover_owner" | "bootstrap_owner" | "lock_login" | "takeover" | "link_account" | "unlink_account" | "invite_member" | "accept_invite" | "revoke_invite" | "change_member_role" | "disable_member" | "enable_member" | "disable_user" | "enable_user" | "create_agent" | "update_agent" | "create_agent_release" | "activate_agent" | "delete_agent" | "create_api_key" | "revoke_api_key" | "create_team" | "rename_team" | "set_team_managing_channel" | "delete_team" | "add_team_member" | "remove_team_member" | "set_team_member_role" | "set_agent_managing_team" | "set_team_budget_limit" | "set_agent_budget_limit" | "set_agent_usage" | "set_agent_caller_limits" | "set_agent_access_settings" | "add_agent_admin" | "remove_agent_admin" | "assign_ownerless_agent_admin" | "bind_credential" | "unbind_credential" | "link_agent_identity" | "revoke_agent_identity" | "set_surface_binding" | "request_surface_binding" | "resolve_surface_binding" | "share_session" | "request_push" | "resolve_push" | "decide_push" | "push" | "open_pull_request" | "update_pull_request" | "comment_pull_request" | "close_pull_request" | "reopen_pull_request" | "merge_pull_request" | "call_mcp" | "set_slack_secret" | "delete_slack_secret" | "delete_slack_app" | "set_github_app" | "delete_github_app" | "mint_github_token" | "set_github_ceiling" | "set_github_pull_request_settings" | "set_agent_pull_request_settings" | "add_repository" | "set_repository_branch" | "remove_repository" | "import_repository" | "import_connection" | "import_mcp_server" | "create_connection" | "create_mcp_server" | "set_settings_credential" | "set_connection_auto_mode" | "set_connection_models" | "set_connection_model_billing" | "disable_connection" | "enable_connection" | "disable_mcp_server" | "set_mcp_server_workspaces" | "resolve_repository" | "set_agent_github" | "set_agent_mcp" | "set_agent_workspace_mcp" | "set_agent_workspace_mcp_tools" | "set_repository_github_app" | "review_pull_request" | "dispatch_workflow" | "rerun_workflow" | "attach_repository" | "set_github_packages_token" | "delete_github_packages_token" | "set_github_packages_allowlist" | "fetch_github_package" | "fetch_package" | "create_achievement_category" | "update_achievement_category" | "archive_achievement_category" | "create_achievement_type" | "update_achievement_type" | "archive_achievement_type" | "create_achievement_rule" | "update_achievement_rule" | "disable_achievement_rule" | "enable_achievement_rule" | "set_achievement_judge" | "set_web_fetch_preflight" | "set_personal_mcp_review_all" | "set_agent_memory_access" | "set_memory_ceiling" | "set_agent_dm_enabled" | "set_audit_retention" | "rejudge_session" | "review_achievement" | "set_env_variable" | "delete_env_variable" | "set_env_variable_grants" | "resolve_session_env" | "reject_session_env" | "resolve_session_engine_settings" | "set_workspace_engine_settings" | "set_agent_engine_settings" | "register_extension" | "approve_extension" | "attach_extension" | "detach_extension" | "archive_extension" | "revert_extension" | "update_extension_sync" | "register_skill_repository" | "remove_skill_repository" | "update_skill_repository_ref" | "update_skill_repository_access" | "set_skill_repository_switch" | "acknowledge_skill_repository_notice" | "create_login_provider" | "update_login_provider" | "refresh_login_provider_discovery" | "set_login_provider_secret" | "test_login_provider" | "enable_login_provider" | "disable_login_provider" | "delete_login_provider" | "link_login_method" | "unlink_login_method" | "set_password_login" | "set_emergency_admin" | "set_credential_lifetimes" | "apply_credential_lifetimes" | "update_slack_settings" | "update_github_webhook_settings" | "update_installation_config" | "create_workspace_mcp_server" | "delete_workspace_mcp_server" | "set_workspace_mcp_credential" | "connect_workspace_mcp_server" | "disconnect_workspace_mcp_server" | "set_workspace_mcp_tools" | "set_workspace_mcp_default_install" | "set_skill_default_install" | "set_workspace_mcp_accepted_auth_kinds" | "set_workspace_mcp_connection_layers" | "allow_egress_destination" | "remove_egress_destination" | "request_egress_destination" | "decide_egress_request" | "revoke_egress_token" | "create_egress_ca" | "rotate_egress_ca" | "delete_conversation_records" | "set_slack_allowed_bots" | "approve_slack_notice" | "revoke_slack_notice" | "resolve_unknown_budget" | "set_conversation_rollout" | "emergency_stop_surface_binding" | "emergency_stop_agent" | "reenable_agent" | "emergency_stop_workspace" | "reenable_workspace" | "refuse_egress" | "revert_memory_file" | "purge_memory_file" | "release_memory_file" | "erase_memory_revision" | "delete_inactive_session" | "restore_inactive_session" | "purge_inactive_session" | "defer_inactive_session" | "create_routine" | "pause_routine" | "resume_routine" | "delete_routine" | "cancel_follow_up" | "interject_look_around";
+            operation: "create_session" | "append_message" | "answer" | "interrupt" | "pause" | "close" | "terminate" | "resume" | "recovery_decision" | "revoke_execution" | "issue_password_reset" | "reset_password" | "recover_admin" | "bootstrap_admin" | "recover_owner" | "bootstrap_owner" | "set_primary_owner" | "lock_login" | "takeover" | "link_account" | "unlink_account" | "invite_member" | "accept_invite" | "revoke_invite" | "change_member_role" | "disable_member" | "enable_member" | "disable_user" | "enable_user" | "create_agent" | "update_agent" | "create_agent_release" | "activate_agent" | "delete_agent" | "create_api_key" | "revoke_api_key" | "create_team" | "rename_team" | "set_team_managing_channel" | "delete_team" | "add_team_member" | "remove_team_member" | "set_team_member_role" | "set_agent_managing_team" | "set_team_budget_limit" | "set_agent_budget_limit" | "set_agent_usage" | "set_agent_caller_limits" | "set_agent_access_settings" | "add_agent_admin" | "remove_agent_admin" | "assign_ownerless_agent_admin" | "bind_credential" | "unbind_credential" | "link_agent_identity" | "revoke_agent_identity" | "set_surface_binding" | "request_surface_binding" | "resolve_surface_binding" | "share_session" | "request_push" | "resolve_push" | "decide_push" | "push" | "open_pull_request" | "update_pull_request" | "comment_pull_request" | "close_pull_request" | "reopen_pull_request" | "merge_pull_request" | "call_mcp" | "set_slack_secret" | "delete_slack_secret" | "delete_slack_app" | "set_github_app" | "delete_github_app" | "mint_github_token" | "set_github_ceiling" | "set_github_pull_request_settings" | "set_agent_pull_request_settings" | "add_repository" | "set_repository_branch" | "remove_repository" | "import_repository" | "import_connection" | "import_mcp_server" | "create_connection" | "create_mcp_server" | "set_settings_credential" | "set_connection_auto_mode" | "set_connection_models" | "set_connection_model_billing" | "disable_connection" | "enable_connection" | "disable_mcp_server" | "set_mcp_server_workspaces" | "resolve_repository" | "set_agent_github" | "set_agent_mcp" | "set_agent_workspace_mcp" | "set_agent_workspace_mcp_tools" | "set_repository_github_app" | "review_pull_request" | "dispatch_workflow" | "rerun_workflow" | "attach_repository" | "set_github_packages_token" | "delete_github_packages_token" | "set_github_packages_allowlist" | "fetch_github_package" | "fetch_package" | "create_achievement_category" | "update_achievement_category" | "archive_achievement_category" | "create_achievement_type" | "update_achievement_type" | "archive_achievement_type" | "create_achievement_rule" | "update_achievement_rule" | "disable_achievement_rule" | "enable_achievement_rule" | "set_achievement_judge" | "set_web_fetch_preflight" | "set_personal_mcp_review_all" | "set_agent_memory_access" | "set_memory_ceiling" | "set_agent_dm_enabled" | "set_audit_retention" | "rejudge_session" | "review_achievement" | "set_env_variable" | "delete_env_variable" | "set_env_variable_grants" | "resolve_session_env" | "reject_session_env" | "resolve_session_engine_settings" | "set_workspace_engine_settings" | "set_agent_engine_settings" | "register_extension" | "approve_extension" | "attach_extension" | "detach_extension" | "archive_extension" | "revert_extension" | "update_extension_sync" | "register_skill_repository" | "remove_skill_repository" | "update_skill_repository_ref" | "update_skill_repository_access" | "set_skill_repository_switch" | "acknowledge_skill_repository_notice" | "create_login_provider" | "update_login_provider" | "refresh_login_provider_discovery" | "set_login_provider_secret" | "test_login_provider" | "enable_login_provider" | "disable_login_provider" | "delete_login_provider" | "link_login_method" | "unlink_login_method" | "set_password_login" | "set_emergency_admin" | "set_credential_lifetimes" | "apply_credential_lifetimes" | "update_slack_settings" | "update_github_webhook_settings" | "update_installation_config" | "create_workspace_mcp_server" | "delete_workspace_mcp_server" | "set_workspace_mcp_credential" | "connect_workspace_mcp_server" | "disconnect_workspace_mcp_server" | "set_workspace_mcp_tools" | "set_workspace_mcp_default_install" | "set_skill_default_install" | "set_workspace_mcp_accepted_auth_kinds" | "set_workspace_mcp_connection_layers" | "allow_egress_destination" | "remove_egress_destination" | "request_egress_destination" | "decide_egress_request" | "revoke_egress_token" | "create_egress_ca" | "rotate_egress_ca" | "delete_conversation_records" | "set_slack_allowed_bots" | "approve_slack_notice" | "revoke_slack_notice" | "resolve_unknown_budget" | "set_conversation_rollout" | "emergency_stop_surface_binding" | "emergency_stop_agent" | "reenable_agent" | "emergency_stop_workspace" | "reenable_workspace" | "refuse_egress" | "revert_memory_file" | "purge_memory_file" | "release_memory_file" | "erase_memory_revision" | "delete_inactive_session" | "restore_inactive_session" | "purge_inactive_session" | "defer_inactive_session" | "create_routine" | "pause_routine" | "resume_routine" | "delete_routine" | "cancel_follow_up" | "interject_look_around";
             target_ref: {
                 /** Format: uuid */
                 session_id: string;
@@ -13523,6 +13592,7 @@ export interface components {
                 email: string;
                 display_name: string;
                 locale: ("ko" | "ja" | "en") | null;
+                primary_owner?: boolean;
             } | null;
             workspace: {
                 /** Format: uuid */
@@ -13572,7 +13642,7 @@ export interface components {
                 created_at: string;
             } | null;
             scopes: ("sessions:read" | "sessions:write" | "sessions:approve" | "sessions:control" | "sessions:recover")[];
-            permissions: ("workspace.read" | "workspace.manage" | "workspace.emergency_stop" | "audit_retention.manage" | "audit_log.read" | "member.manage" | "team.manage" | "api_key.manage" | "api_key.manage_own" | "account.link" | "agent.create" | "agent.read" | "agent.settings_read" | "agent.manage" | "agent.emergency_stop" | "agent.restore" | "agent.admin.manage" | "agent.ownerless.manage" | "agent.usage.manage" | "agent.budget_read" | "agent.budget.manage" | "credential.bind" | "variable.workspace.manage" | "variable.agent.manage" | "binding.manage" | "binding.approve" | "binding.reenable" | "routine.manage" | "session.read" | "session.submit" | "session.approve" | "session.control" | "session.recover" | "session.share" | "session.rename" | "session.audit_read" | "session.admin_list" | "session.cleanup_restore" | "session.execution_revoke" | "conversation.view" | "conversation.post" | "task.spawn" | "usage.installation_read" | "usage.agent_read" | "usage.people_read" | "judgment.read" | "conversation_turn.read" | "egress_denial.read" | "egress_access.read" | "egress_destination.read" | "egress_request.create" | "installation.settings.manage" | "achievement_rule.manage" | "achievement.review" | "memory.read" | "memory.write" | "artifact.read" | "delivery.send" | "mcp.use")[];
+            permissions: ("workspace.read" | "workspace.manage" | "workspace.emergency_stop" | "audit_retention.manage" | "audit_log.read" | "member.manage" | "team.manage" | "api_key.manage" | "api_key.manage_own" | "account.link" | "agent.create" | "agent.read" | "agent.settings_read" | "agent.manage" | "agent.emergency_stop" | "agent.restore" | "agent.admin.manage" | "agent.ownerless.manage" | "agent.usage.manage" | "agent.budget_read" | "agent.budget.manage" | "credential.bind" | "variable.workspace.manage" | "variable.agent.manage" | "binding.manage" | "binding.approve" | "binding.reenable" | "routine.manage" | "session.read" | "session.submit" | "session.approve" | "session.control" | "session.recover" | "session.share" | "session.rename" | "session.audit_read" | "session.admin_list" | "session.cleanup_restore" | "session.execution_revoke" | "conversation.view" | "conversation.post" | "task.spawn" | "usage.installation_read" | "usage.agent_read" | "usage.people_read" | "judgment.read" | "conversation_turn.read" | "egress_denial.read" | "egress_access.read" | "launch_record.read" | "egress_destination.read" | "egress_request.create" | "installation.settings.manage" | "achievement_rule.manage" | "achievement.review" | "memory.read" | "memory.write" | "artifact.read" | "delivery.send" | "mcp.use")[];
             session_defaults?: {
                 /** @enum {string} */
                 share_scope: "private" | "workspace";
@@ -15244,8 +15314,10 @@ export interface components {
                 release_id: string | null;
                 version_id: string | null;
             };
-            /** @description What the save stored but warns about; absent when nothing is. `agents_md_long`: the card sent has `agents_md` longer than 40000 characters, which every run of the agent pays for. Absent from a server older than the field. */
-            warnings?: "agents_md_long"[];
+            /** @description What the save stored but warns about; absent when nothing is. `agents_md_long`: the card sent has `agents_md` longer than 40000 characters, which every run of the agent pays for. `agents_md_secret_lines`: some lines of the card's `agents_md` look like a secret, listed in `agents_md_secret_lines`. Absent from a server older than the field. */
+            warnings?: ("agents_md_long" | "agents_md_secret_lines")[];
+            /** @description The line numbers (counting from 1) of the card's `agents_md` that look like a secret, such as an API token, a password after its name or a login in a URL. Only the first 20 are listed. The save still stores them, so move the secret to a connection's settings and save again. Only numbers are sent, never the lines. Present exactly when `warnings` holds `agents_md_secret_lines`. */
+            agents_md_secret_lines?: number[];
         };
         DeleteAgentResponse: {
             /** Format: uuid */
@@ -37969,6 +38041,138 @@ export interface operations {
                      *     }
                      */
                     "application/json": components["schemas"]["ListSessionEgressAccessesResponse"];
+                };
+            };
+            /** @description - `BAD_REQUEST`: The request is malformed: a query parameter or the page cursor is invalid. Fix the request before retrying. */
+            400: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "BAD_REQUEST";
+                        };
+                    };
+                };
+            };
+            /** @description - `UNAUTHORIZED`: No credential, a malformed bearer token, an unknown or revoked API key, or a missing or expired session cookie. */
+            401: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "UNAUTHORIZED";
+                        };
+                    };
+                };
+            };
+            /** @description - `FORBIDDEN`: Credential: a signed-in web session is required (`details.reason_code` `web_session_required`). Permission: where the description names who may call it, the signed-in member is not one of them. */
+            403: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "FORBIDDEN";
+                        };
+                    };
+                };
+            };
+            /** @description - `NOT_FOUND`: The resource does not exist, its id is malformed, or it belongs to another owner. All three answer the same, so a response never reveals whether someone else's resource exists. */
+            404: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "NOT_FOUND";
+                        };
+                    };
+                };
+            };
+            500: components["responses"]["InternalError"];
+            /** @description - `BACKEND_UNAVAILABLE`: Storage is unavailable or the request exceeded its 30-second deadline. Retry the same request, with the same `Idempotency-Key`, after `Retry-After`. */
+            503: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    "Retry-After": components["headers"]["RetryAfter"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "BACKEND_UNAVAILABLE";
+                        };
+                    };
+                };
+            };
+        };
+    };
+    listSessionLaunchRecords: {
+        parameters: {
+            query?: {
+                /** @description The `next_cursor` of the page before; omit it for the first page. */
+                cursor?: string;
+                /** @description How many items a page holds at most. */
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                /** @description The session's id. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of the session's launch records. */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "items": [
+                     *         {
+                     *           "execution_id": "exec-0b8f6c1e-7f0b-4a3e-9d58-2f3c1a9e4b10",
+                     *           "generation": 2,
+                     *           "launched_at": "2026-10-30T09:12:44.000Z",
+                     *           "level": "standard",
+                     *           "decided_by": "agent_setting",
+                     *           "deviation": null,
+                     *           "image_digest": "sha256:4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f",
+                     *           "disk": "restored",
+                     *           "skills": [
+                     *             {
+                     *               "name": "release-notes",
+                     *               "digest": "9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a"
+                     *             }
+                     *           ],
+                     *           "mcp_servers": [
+                     *             "github"
+                     *           ]
+                     *         }
+                     *       ],
+                     *       "next_cursor": null
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ListLaunchRecordsResponse"];
                 };
             };
             /** @description - `BAD_REQUEST`: The request is malformed: a query parameter or the page cursor is invalid. Fix the request before retrying. */

@@ -180,6 +180,7 @@ import {
   type TurnSources,
   withoutSurface,
 } from "./input-participation.ts";
+import { runningRuntimeOf } from "./launch-record-reads.ts";
 import { type LineRead, sessionWaits, waitPosition } from "./line-waits.ts";
 import { inputSequence, refusesInput } from "./park-order.ts";
 import type { ContinuationSources } from "./parked-group.ts";
@@ -195,6 +196,7 @@ import { insertAcceptance, principalReceipt } from "./receipt-writes.ts";
 import { startFreshAvailable } from "./recovery-control.ts";
 import { releaseStanding } from "./release-follow.ts";
 import { startupFailedAttention } from "./restore-failures.ts";
+import { resultParts } from "./result-parts.ts";
 import {
   lockedNotRunnable,
   workspaceStopRefusesInput,
@@ -1319,22 +1321,6 @@ const turnSourceDeletedAt = (sources: ReaderSources) =>
     (value: string | Date | null) => (value === null ? null : new Date(value)),
   );
 
-// result_json holds the SDK result message: its `result` and `usage` when
-// present, otherwise the whole document is the result.
-function resultParts(resultJson: unknown): {
-  result: unknown;
-  usage: unknown;
-} {
-  if (resultJson && typeof resultJson === "object") {
-    const record = resultJson as Record<string, unknown>;
-    return {
-      result: "result" in record ? record.result : resultJson,
-      usage: record.usage ?? null,
-    };
-  }
-  return { result: resultJson ?? null, usage: null };
-}
-
 /** A title cut or made from a deleted first message reads as none. */
 function withheldTitle(
   row: Pick<SessionRow, "title" | "titleSource">,
@@ -1977,6 +1963,7 @@ export function createPostgresSessionReader(
                   .limit(1);
           return {
             ...summary,
+            running_runtime: await runningRuntimeOf(tx, row.executionId),
             holds_execution: row.executionId !== null,
             budget_account_refused: await budgetAccountRefused(tx, sessionId),
             session_limit_refused: await sessionLimitRefused(tx, sessionId),

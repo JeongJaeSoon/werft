@@ -47,6 +47,7 @@ import type {
   InviteService,
   InviteStore,
   JudgmentReviewService,
+  LaunchRecordReadService,
   LinkedAccountService,
   MemberService,
   MemoryAccessService,
@@ -155,6 +156,7 @@ import {
   registerSettingsConsoleRoutes,
 } from "./routes/sessions/installation-settings.ts";
 import { registerInterruptRoutes } from "./routes/sessions/interrupt.ts";
+import { registerLaunchRecordRoutes } from "./routes/sessions/launch-records.ts";
 import { registerSessionOutputRoutes } from "./routes/sessions/outputs.ts";
 import { registerPauseRoutes } from "./routes/sessions/pause.ts";
 import { registerPendingRoutes } from "./routes/sessions/pending.ts";
@@ -262,6 +264,7 @@ function apiApp() {
       registerSlackJudgmentRoutes(router, {} as JudgmentReviewService);
       registerSessionEgressDenialRoutes(router, {} as EgressDenialReadService);
       registerEgressAccessRoutes(router, {} as EgressAccessReadService);
+      registerLaunchRecordRoutes(router, {} as LaunchRecordReadService);
       registerConversationTurnRoutes(router, {} as ConversationTurnListService);
       registerConversationFollowUpRoutes(
         router,

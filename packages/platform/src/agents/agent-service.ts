@@ -34,11 +34,13 @@ import {
   releaseModel,
   type SaveAgentResponse,
   type SaveRelease,
+  SECRET_LINES_MAX,
   type SecurityLevel,
   TEAM_LIST_LIMIT,
   type UnreadableRelease,
   type UsableAgent,
 } from "@werft-ai/contracts";
+import { secretLikeLines } from "@werft-ai/system";
 import {
   ACTOR_INACTIVE,
   type AuthorizationPolicy,
@@ -211,13 +213,29 @@ export async function releaseNotRunnableReason(
   return release.approved_at === null ? "release_unapproved" : null;
 }
 
-/** A save's answer, with what the card it was sent warns about. */
+/**
+ * A save's answer, with what the card it was sent warns about. A secret-looking
+ * line is still stored, and only its number is answered.
+ */
 function warnedOf(
   card: AgentCard | undefined,
   saved: SaveAgentResponse,
 ): SaveAgentResponse {
   const warnings = agentsMdWarnings(card?.agents_md);
-  return warnings.length === 0 ? saved : { ...saved, warnings };
+  const secretLines = secretLikeLines(card?.agents_md ?? "").slice(
+    0,
+    SECRET_LINES_MAX,
+  );
+  if (secretLines.length > 0) warnings.push("agents_md_secret_lines");
+  return warnings.length === 0
+    ? saved
+    : {
+        ...saved,
+        warnings,
+        ...(secretLines.length > 0
+          ? { agents_md_secret_lines: secretLines }
+          : {}),
+      };
 }
 
 /**

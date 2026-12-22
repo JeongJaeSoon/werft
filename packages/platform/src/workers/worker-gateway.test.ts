@@ -91,6 +91,7 @@ function unimplemented(): never {
 
 function work(overrides: Partial<WorkerUnitOfWork>): WorkerUnitOfWork {
   return {
+    recordLaunch: async () => {},
     claimAtomic: unimplemented,
     resolveCredential: unimplemented,
     authorizeEgressAtomic: unimplemented,
