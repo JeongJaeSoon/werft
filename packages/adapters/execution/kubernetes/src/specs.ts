@@ -110,8 +110,8 @@ const DOCKER_PROXY_ENV: ReadonlySet<string> = new Set([
 function dockerOf(
   config: KubernetesBackendConfig,
 ): NonNullable<KubernetesBackendConfig["docker"]> {
-  const docker = config.docker ?? null;
-  if (docker === null) {
+  const { docker } = config;
+  if (!docker) {
     throw new DockerPodError("this installation runs no docker sessions");
   }
   // The previous one too: a session whose claim is still there runs there.
@@ -450,6 +450,10 @@ export function podFor(
   const [uid, gid = uid] = config.user.split(":").map(Number);
   const tmpfs = { medium: "Memory", sizeLimit: String(config.tmpfsSizeBytes) };
   const socketMount = { mountPath: DOCKER_SOCKET_DIR, name: "docker-sock" };
+  const slotResources = docker && {
+    cpu: cpuQuantity(docker.cpus),
+    memory: String(docker.memoryBytes),
+  };
   const workerEnv = workerEnvironmentFor(
     config,
     intent,
@@ -560,16 +564,7 @@ export function podFor(
                 image: docker.image,
                 imagePullPolicy: "IfNotPresent",
                 name: DOCKER_CONTAINER_NAME,
-                resources: {
-                  limits: {
-                    cpu: cpuQuantity(docker.cpus),
-                    memory: String(docker.memoryBytes),
-                  },
-                  requests: {
-                    cpu: cpuQuantity(docker.cpus),
-                    memory: String(docker.memoryBytes),
-                  },
-                },
+                resources: { limits: slotResources, requests: slotResources },
                 // Root and privileged inside the session's own VM: the VM,
                 // not this context, is the boundary.
                 securityContext: {
