@@ -11,13 +11,13 @@ import {
   surfaceOutboxLook,
 } from "@werft-ai/platform";
 import { slackAiLabelBlock, slackAiLabelMrkdwn } from "./slack-ai-label.ts";
+import { withDockerActions } from "./slack-docker-block.ts";
 import { markdownToSlackMrkdwn, markdownToSlackParts } from "./slack-mrkdwn.ts";
 import {
   escapeSlackControls,
   isSafeLink,
   mapCodeAndText,
 } from "./slack-presentation.ts";
-import { withDockerActions } from "./slack-docker-block.ts";
 import { slackRoutineRunBlocks } from "./slack-routine-notice.ts";
 import { slackContextLine, slackTextSections } from "./slack-sections.ts";
 import { slackTaskProposalMessage } from "./slack-task-proposal.ts";

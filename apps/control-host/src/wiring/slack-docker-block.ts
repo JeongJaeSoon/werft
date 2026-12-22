@@ -1,3 +1,4 @@
+import { scopesForRole } from "@werft-ai/contracts";
 import { type Database, userDisplayName } from "@werft-ai/db";
 import {
   type AgentService,
@@ -5,7 +6,6 @@ import {
   type LinkedAccountStore,
   SessionServiceError,
 } from "@werft-ai/platform";
-import { scopesForRole } from "@werft-ai/contracts";
 import type { DockerBlocker } from "./chat-slack.ts";
 
 /**

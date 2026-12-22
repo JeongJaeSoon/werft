@@ -69,11 +69,11 @@ import {
   slackBotToken,
   slackPublicUrlsOf,
 } from "./chat-slack.ts";
+import { slackDockerBlocker } from "./slack-docker-block.ts";
 import {
   consoleTaskProposalStart,
   slackTaskProposalStarter,
 } from "./slack-proposal-start.ts";
-import { slackDockerBlocker } from "./slack-docker-block.ts";
 import { slackRoutinePauser } from "./slack-routine-pause.ts";
 import { type Param, slackConnectUrl } from "./slack-shared.ts";
 

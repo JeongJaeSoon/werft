@@ -63,16 +63,16 @@ import {
 } from "./slack-card-settle.ts";
 import type { SlackBotApi, SlackBotSender } from "./slack-config-api.ts";
 import {
-  type DockerBlocker,
-  dockerPressAgent,
-  dockerPressAnswer,
-} from "./slack-docker-block.ts";
-import {
   agentForSlackEvent,
   authorizeSlackInput,
   type SlackDecision,
   slackCallerOf,
 } from "./slack-decision.ts";
+import {
+  type DockerBlocker,
+  dockerPressAgent,
+  dockerPressAnswer,
+} from "./slack-docker-block.ts";
 import {
   admitSecretLookup,
   type SlackEventsGate,

@@ -5,6 +5,7 @@ import {
   scopesForRole,
   type WorkspaceRole,
 } from "@werft-ai/contracts";
+import * as schema from "@werft-ai/db";
 import {
   agentAdmins,
   createDatabaseIdentityReader,
@@ -18,7 +19,6 @@ import {
   users,
   workspaces,
 } from "@werft-ai/db";
-import * as schema from "@werft-ai/db";
 import {
   TEST_RUNTIMES,
   testSessionCatalog,
@@ -119,7 +119,11 @@ async function setup() {
   });
 
   const press = (
-    linked: { userId: string; role: WorkspaceRole; workspaceId?: string } | null,
+    linked: {
+      userId: string;
+      role: WorkspaceRole;
+      workspaceId?: string;
+    } | null,
   ) =>
     slackDockerBlocker({
       db: db as unknown as Database,

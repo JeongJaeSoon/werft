@@ -619,9 +619,7 @@ describe("inbox screen", () => {
       const open = await within(panel).findByRole("link", {
         name: "설정 열기",
       });
-      expect(open.getAttribute("href")).toBe(
-        `/agents/${base.id}?tab=settings`,
-      );
+      expect(open.getAttribute("href")).toBe(`/agents/${base.id}?tab=settings`);
       expect(rowLinks()).toEqual([
         `에이전트 ‘${base.name}’가 docker를 씁니다: acme/billing`,
       ]);

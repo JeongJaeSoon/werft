@@ -245,6 +245,11 @@ import { parkTurnRequests } from "./pending-requests.ts";
 import { awaitingInputAt } from "./pending-status.ts";
 import { followActiveRelease, leavesForRelease } from "./release-follow.ts";
 import {
+  claimRepositoryEnvironment,
+  finishRepositoryCommands,
+  repositoryTurnInstructions,
+} from "./repository-commands.ts";
+import {
   boundedReason,
   RESTORE_FAILURES_CLEARED,
   recordUnrestoredPaths,
@@ -260,11 +265,6 @@ import {
   recordStatus,
   streamClock,
 } from "./session-events.ts";
-import {
-  claimRepositoryEnvironment,
-  finishRepositoryCommands,
-  repositoryTurnInstructions,
-} from "./repository-commands.ts";
 import { sessionRepositoryOf } from "./session-repository.ts";
 import { launchAsks, launchAskUnread, seatHandoverPolls } from "./slot-room.ts";
 import { RAN_TURN_STATUSES } from "./status-sets.ts";
@@ -2538,9 +2538,7 @@ export function createPostgresWorkerUnitOfWork(
             },
             turn.sequence,
           );
-          return lines
-            ? `${lines}\n\n${delivered.message}`
-            : delivered.message;
+          return lines ? `${lines}\n\n${delivered.message}` : delivered.message;
         };
         let deliveryStartedAt = turn.deliveryStartedAt ?? now;
         if (!redelivery) {

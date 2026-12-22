@@ -104,8 +104,8 @@ import {
   recordPackageHold,
   reportComponentAddresses,
   reportedComponentAddresses,
-  sessionPackagesSwitch,
   repositoryDockerNoticesFor,
+  sessionPackagesSwitch,
   slackAppKind,
   workspaceRepositoryCeiling,
 } from "@werft-ai/db";

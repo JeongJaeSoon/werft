@@ -117,7 +117,8 @@ export const inboxJa: Record<keyof typeof inboxKo, string> = {
   "inbox.setup.role.value": "エージェント管理者",
   "inbox.setup.state": "現在の状態",
   "inbox.setup.noWait": "待ち時間なし",
-  "inbox.docker.title": "エージェント「{agent}」がdockerを使います: {repository}",
+  "inbox.docker.title":
+    "エージェント「{agent}」がdockerを使います: {repository}",
   "inbox.docker.detail":
     "{repository} の `.werft/config.yaml` がdockerを有効にしました。止めるにはエージェント設定でdockerをブロックしてください。すべてのリポジトリに適用されます。",
   "inbox.docker.open": "設定を開く",

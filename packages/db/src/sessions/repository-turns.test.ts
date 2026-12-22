@@ -122,10 +122,7 @@ async function lookAroundCause(sessionId: string) {
     .update(schema.turns)
     .set({ requesterKind: "routine", requesterId: routine.id })
     .where(
-      and(
-        eq(schema.turns.sessionId, sessionId),
-        eq(schema.turns.sequence, 1),
-      ),
+      and(eq(schema.turns.sessionId, sessionId), eq(schema.turns.sequence, 1)),
     );
 }
 

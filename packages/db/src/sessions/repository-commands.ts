@@ -109,9 +109,7 @@ export async function claimRepositoryEnvironment(
     const [next] = await tx
       .select({ sequence: turns.sequence })
       .from(turns)
-      .where(
-        and(eq(turns.sessionId, scope.session_id), isNull(turns.endedAt)),
-      )
+      .where(and(eq(turns.sessionId, scope.session_id), isNull(turns.endedAt)))
       .orderBy(turns.sequence)
       .limit(1);
     if (next && (await isLookAroundTurn(tx, scope.session_id, next.sequence)))
@@ -379,8 +377,7 @@ export async function repositoryTurnInstructions(
     // so a person who steps into that session gets the commands and, as text,
     // the values.
     const skipped =
-      sameWorker &&
-      (await isLookAroundTurn(tx, sessionId, previous.sequence));
+      sameWorker && (await isLookAroundTurn(tx, sessionId, previous.sequence));
     if (sameWorker && !skipped) return null;
     if (await isLookAroundTurn(tx, sessionId, sequence)) return null;
     const configs = await sources(tx, sessionId);
