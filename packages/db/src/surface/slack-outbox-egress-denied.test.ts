@@ -86,6 +86,19 @@ const SCENES: Record<string, { turns: number; denials: Denial[] }> = {
       },
     ],
   },
+  "a muted thread": {
+    muted: true,
+    turns: 1,
+    denials: [
+      {
+        turn: 1,
+        attempt: "att-1",
+        host: "api.example.com",
+        port: 443,
+        ago: 30,
+      },
+    ],
+  },
   "a refusal naming no turn": {
     turns: 1,
     denials: [
@@ -113,6 +126,7 @@ type Thread = {
   requester?: "member" | "guest" | "external";
   /** The kinds of the channel's members as the cache has them. */
   members?: ("member" | "guest" | "external")[];
+  muted?: true;
 };
 
 const REFUSED: Pick<Thread, "turns" | "denials"> = {
@@ -249,11 +263,12 @@ beforeAll(async () => {
     await db.execute(sql`
       INSERT INTO session_links (id, workspace_id, owner_id, session_id,
         installation_id, surface_binding_id, surface_ref, channel_id,
-        thread_id, opened_by_ts, agent_id, release_id, created_at)
+        thread_id, opened_by_ts, agent_id, release_id, created_at, muted)
       VALUES (gen_random_uuid(), ${WORKSPACE}::uuid, ${WORKSPACE},
         ${sessionId}::uuid, ${installationId}::uuid, ${bindingId}::uuid,
         ${`${channel}:${ts}`}, ${channel}, ${ts}, ${ts}, ${agentId}::uuid,
-        ${`rel-${agentId}`}, now() - interval '1 hour')`);
+        ${`rel-${agentId}`}, now() - interval '1 hour',
+        ${scene.muted ?? false})`);
     const turnIds = new Map<number, string>();
     for (let sequence = 1; sequence <= scene.turns; sequence += 1) {
       const [row] = rowsOf<{ id: string }>(
@@ -311,6 +326,7 @@ test("a turn's answer names the addresses the egress refused in that turn, each 
     "an earlier turn's refusal": [[{ host: "old.example", port: 443 }], null],
     "a refused method at an open address": [null],
     "a refusal of an address a credential is carried to": [null],
+    "a muted thread": [],
     "a refusal naming no turn": [null],
   });
 });
