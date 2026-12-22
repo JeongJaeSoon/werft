@@ -105,12 +105,14 @@ export function SessionProgress({
             strokeWidth={1.5}
             aria-hidden="true"
           />
-          {steps.focus === null
-            ? t("session.steps.count", { total: steps.steps.length })
-            : t("session.steps.progress", {
-                current: steps.focus + 1,
-                total: steps.steps.length,
-              })}
+          {t("session.steps.progress", {
+            // The step under way; with none, how many have ended done.
+            current:
+              steps.focus === null
+                ? steps.steps.filter((one) => one.state === "done").length
+                : steps.focus + 1,
+            total: steps.steps.length,
+          })}
         </span>
       ) : null}
       {step && step.toolCalls > 0 ? (

@@ -240,6 +240,11 @@ export type PlatformMetricsSnapshot = {
    * neither an unasked turn nor a session's turn took, ten minutes on.
    */
   heldRepliesUnanswered: number;
+  /**
+   * Removed Slack installs whose delete is booked and past its 14th business
+   * day, not finished and not cancelled.
+   */
+  slackUninstallPurgesOverdue: number;
   /** `firstAt` is the earliest call of the name, whatever its outcome. */
   toolCalls: {
     name: string;
@@ -351,6 +356,7 @@ export async function readPlatformMetrics(
     outcomeUnknownTurns,
     waitingForCapacity,
     heldRepliesUnanswered,
+    slackUninstallPurgesOverdue,
     toolCallRows,
     providerUsageRows,
     launchQueue,
@@ -375,6 +381,7 @@ export async function readPlatformMetrics(
     readOutcomeUnknownTurns(db),
     readWaitingForCapacity(db),
     readHeldRepliesUnanswered(db),
+    readSlackUninstallPurgesOverdue(db),
     readToolCalls(db),
     readProviderUsage(db),
     options.budget === null ? null : readLaunchQueue(db, options.budget),
@@ -402,6 +409,7 @@ export async function readPlatformMetrics(
     outcomeUnknownTurns,
     waitingForCapacity,
     heldRepliesUnanswered,
+    slackUninstallPurgesOverdue,
     toolCalls: toolCallRows,
     providerUsage: providerUsageRows,
     launchQueue,
@@ -777,6 +785,15 @@ async function readHeldRepliesUnanswered(db: Database) {
           AND i.slack_team_id = p.slack_team_id
           AND i.slack_channel_id = p.slack_channel_id
           AND i.slack_ts = p.target_ts AND i.turn_id IS NOT NULL)`),
+  );
+  return Number(row?.count ?? 0);
+}
+
+async function readSlackUninstallPurgesOverdue(db: Database) {
+  const [row] = rowsOf<{ count: string }>(
+    await db.execute(sql`
+      SELECT count(*) AS count FROM slack_uninstall_purges
+      WHERE cancelled_at IS NULL AND finished_at IS NULL AND due_at < now()`),
   );
   return Number(row?.count ?? 0);
 }
