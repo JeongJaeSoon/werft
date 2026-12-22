@@ -1,6 +1,6 @@
 {
-  "id": "91870443-2f79-4eea-8df7-6c933595d549",
-  "prevId": "52a75ca1-3cbe-4077-bd82-27b1cbf53b1a",
+  "id": "95835b44-6f5f-4e3e-b7b5-fd8cac94856d",
+  "prevId": "91870443-2f79-4eea-8df7-6c933595d549",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -6251,6 +6251,12 @@
         "lines_deleted": {
           "name": "lines_deleted",
           "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "remote_base_commit": {
+          "name": "remote_base_commit",
+          "type": "text",
           "primaryKey": false,
           "notNull": false
         }
