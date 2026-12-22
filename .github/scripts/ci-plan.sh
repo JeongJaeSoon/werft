@@ -9,6 +9,7 @@ tests=true
 product=true
 ui_pack=true
 compose_scenes=true
+otel=true
 site=true
 quickstart=true
 docs_only=false
@@ -137,6 +138,18 @@ is_compose_scenes_path() {
     *) return 1 ;;
   esac
 }
+# otel-ingest: the trace ingest listener and what feeds or reads it, and the
+# job's own scenes.
+is_otel_path() {
+  is_ci_core_path "$1" && return 0
+  case "$1" in
+    apps/control-host/src/ingest/* | packages/observability/* | \
+      apps/worker/src/telemetry/* | packages/platform/src/workers/worker-gateway.ts | \
+      packages/db/migrations/*trace_context* | infra/compose.conversation-runtime.yml | \
+      tests/otel-ingest/* | tests/e2e/run.sh | tests/e2e/client.ts) return 0 ;;
+    *) return 1 ;;
+  esac
+}
 
 # What a main push also runs the kind jobs for (k8s-smoke, and chart-main in
 # images.yml): the rest of what the published images and chart are made of.
@@ -239,6 +252,7 @@ if [ -n "$base" ]; then
     helm_path=false
     ui_pack_path=false
     compose_path=false
+    otel_path=false
     while IFS= read -r -d '' path; do
       count=$((count + 1))
       # A pull request that only edits CHANGELOG.md takes the docs-only plan; a
@@ -263,6 +277,7 @@ if [ -n "$base" ]; then
       is_helm_path "$path" && helm_path=true
       is_ui_pack_path "$path" && ui_pack_path=true
       is_compose_scenes_path "$path" && compose_path=true
+      is_otel_path "$path" && otel_path=true
       if is_k8s_path "$path" || { [ "$event" = push ] && is_publish_path "$path"; }; then
         k8s_path=true
       fi
@@ -280,6 +295,7 @@ if [ -n "$base" ]; then
       product=false
       ui_pack=false
       compose_scenes=false
+      otel=false
       quickstart=$guide
       helm=false
       k8s=false
@@ -298,6 +314,7 @@ if [ -n "$base" ]; then
         ui_pack=$ui_pack_path
         helm=$helm_path
         compose_scenes=$compose_path
+        otel=$otel_path
       fi
       # A main push lists the web package.json among what the images build from.
       if [ "$event" != push ] || [ "$k8s_path" = false ]; then k8s=false; fi
@@ -320,6 +337,7 @@ if [ -n "$base" ]; then
         helm=$helm_path
         ui_pack=$ui_pack_path
         compose_scenes=$compose_path
+        otel=$otel_path
       fi
       # A pull request runs the integration domains that hold a test file its
       # changed paths reach (select-observe.ts select), none when no domain
@@ -445,14 +463,16 @@ if [ "$event" = push ] && [ "$k8s" = false ] && release_pending; then
   echo "A release needs this commit; running the kind jobs"
   k8s=true
 fi
-# compose-scenes runs on a pull request by path and by hand; on a main push
+# compose-scenes and otel-ingest run on a pull request by path and by hand; on a main push
 # only for a commit a release needs.
 if [ "$event" = push ]; then
   if release_pending; then
     compose_scenes=true
-    echo "A release needs this commit; running compose-scenes"
+    otel=true
+    echo "A release needs this commit; running compose-scenes and otel-ingest"
   else
     compose_scenes=false
+    otel=false
   fi
 fi
 
@@ -466,6 +486,7 @@ printf '%s\n' \
   "product=$product" \
   "ui_pack=$ui_pack" \
   "compose_scenes=$compose_scenes" \
+  "otel=$otel" \
   "site=$site" \
   "quickstart=$quickstart" \
   "docs_only=$docs_only" \
@@ -476,4 +497,4 @@ printf '%s\n' \
   "base=$diff_base" \
   "dropped=$dropped" \
   "selected=$selected" >>"${GITHUB_OUTPUT:?}"
-echo "CI plan: files=$count docs_only=$docs_only docs_pages=$docs_pages tests=$tests product=$product ui_pack=$ui_pack compose_scenes=$compose_scenes site=$site quickstart=$quickstart helm=$helm k8s=$k8s domains=$domains selected=${selected:--}"
+echo "CI plan: files=$count docs_only=$docs_only docs_pages=$docs_pages tests=$tests product=$product ui_pack=$ui_pack compose_scenes=$compose_scenes otel=$otel site=$site quickstart=$quickstart helm=$helm k8s=$k8s domains=$domains selected=${selected:--}"

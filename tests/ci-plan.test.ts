@@ -178,6 +178,7 @@ function plan(
     dropped,
     selected,
     compose_scenes: composeScenes,
+    otel,
     ...output
   } = Object.fromEntries(
     written
@@ -197,6 +198,8 @@ function plan(
     selected,
     /** Whether compose-scenes runs: tested on its own, below. */
     composeScenes,
+    /** Whether otel-ingest runs: tested on its own, below. */
+    otel,
     stdout: result.stdout.toString(),
     stderr: result.stderr.toString(),
   };
@@ -979,6 +982,45 @@ describe("compose-scenes", () => {
     expect(
       plan(fixture(undefined, ["docs/a.md"]), "workflow_dispatch")
         .composeScenes,
+    ).toBe("true");
+  });
+});
+
+describe("otel-ingest", () => {
+  test.each([
+    ["apps/control-host/src/ingest/listener.ts", "true"],
+    ["packages/observability/src/tracing/otel-tracer.ts", "true"],
+    ["packages/platform/src/workers/worker-gateway.ts", "true"],
+    ["apps/worker/src/telemetry/session.ts", "true"],
+    ["packages/db/migrations/0400_turn_trace_context.sql", "true"],
+    ["tests/otel-ingest/ingest.scene.ts", "true"],
+    ["tests/e2e/run.sh", "true"],
+    [".github/workflows/ci.yml", "true"],
+    ["apps/worker/src/a.ts", "false"],
+    ["apps/web/src/a.tsx", "false"],
+    ["docs/a.md", "false"],
+  ])("a pull request of %s plans it: %s", (path, planned) => {
+    expect(plan(fixture(undefined, [path])).otel).toBe(planned);
+  });
+
+  test("a main push plans it only where a release needs the commit", () => {
+    const changelog = (...versions: string[]) =>
+      ["# Changelog", ...versions.map((v) => `## ${v}`), ""].join("\n");
+    const push = (gh: Parameters<typeof fakeGh>[0]) => {
+      const f = fixture();
+      put(f.repo, "CHANGELOG.md", changelog("v0.2.0"));
+      const base = commit(f.repo);
+      put(f.repo, "apps/control-host/src/ingest/listener.ts", "after\n");
+      commit(f.repo);
+      return plan(f, "push", base, "main", gh).otel;
+    };
+    expect(push("untagged")).toBe("true");
+    expect(push("tagged")).toBe("false");
+  });
+
+  test("a manual run plans it", () => {
+    expect(
+      plan(fixture(undefined, ["docs/a.md"]), "workflow_dispatch").otel,
     ).toBe("true");
   });
 });
