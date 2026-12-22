@@ -1,5 +1,5 @@
 {
-  "id": "d9754339-24a8-4ff6-a780-0f4a3251a657",
+  "id": "063003c3-36ab-4074-a910-4fa5de1b845b",
   "prevId": "915c0f20-40ad-48c9-9fe2-ce98f2e7349f",
   "version": "7",
   "dialect": "postgresql",
@@ -3801,83 +3801,6 @@
       },
       "policies": {},
       "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.workspace_permission_policies": {
-      "name": "workspace_permission_policies",
-      "schema": "",
-      "columns": {
-        "workspace_id": {
-          "name": "workspace_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "revision": {
-          "name": "revision",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "policy": {
-          "name": "policy",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "changed_by": {
-          "name": "changed_by",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "changed_at": {
-          "name": "changed_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "workspace_permission_policies_workspace_id_workspaces_id_fk": {
-          "name": "workspace_permission_policies_workspace_id_workspaces_id_fk",
-          "tableFrom": "workspace_permission_policies",
-          "tableTo": "workspaces",
-          "columnsFrom": ["workspace_id"],
-          "columnsTo": ["id"],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "workspace_permission_policies_changed_by_users_id_fk": {
-          "name": "workspace_permission_policies_changed_by_users_id_fk",
-          "tableFrom": "workspace_permission_policies",
-          "tableTo": "users",
-          "columnsFrom": ["changed_by"],
-          "columnsTo": ["id"],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {
-        "workspace_permission_policies_workspace_id_revision_pk": {
-          "name": "workspace_permission_policies_workspace_id_revision_pk",
-          "columns": ["workspace_id", "revision"]
-        }
-      },
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "workspace_permission_policies_revision_check": {
-          "name": "workspace_permission_policies_revision_check",
-          "value": "\"workspace_permission_policies\".\"revision\" > 0"
-        },
-        "workspace_permission_policies_workspace_check": {
-          "name": "workspace_permission_policies_workspace_check",
-          "value": "(\"workspace_permission_policies\".\"policy\" ->> 'workspace_id') IS NOT DISTINCT FROM \"workspace_permission_policies\".\"workspace_id\"::text"
-        }
-      },
       "isRLSEnabled": false
     },
     "public.agent_pull_request_settings": {
@@ -29379,6 +29302,21 @@
           "method": "btree",
           "with": {}
         },
+        "slack_outbox_installation_idx": {
+          "name": "slack_outbox_installation_idx",
+          "columns": [
+            {
+              "expression": "installation_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
         "slack_outbox_input_idx": {
           "name": "slack_outbox_input_idx",
           "columns": [
@@ -30749,6 +30687,130 @@
       },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.slack_uninstall_purges": {
+      "name": "slack_uninstall_purges",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "workspace_id": {
+          "name": "workspace_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "installation_id": {
+          "name": "installation_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "revoked_at": {
+          "name": "revoked_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "booked_by_user_id": {
+          "name": "booked_by_user_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "purge_after": {
+          "name": "purge_after",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "due_at": {
+          "name": "due_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "cancelled_at": {
+          "name": "cancelled_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "finished_at": {
+          "name": "finished_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "counts": {
+          "name": "counts",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'{}'::jsonb"
+        },
+        "session_ids": {
+          "name": "session_ids",
+          "type": "uuid[]",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'{}'"
+        }
+      },
+      "indexes": {
+        "slack_uninstall_purges_open_idx": {
+          "name": "slack_uninstall_purges_open_idx",
+          "columns": [
+            {
+              "expression": "purge_after",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"slack_uninstall_purges\".\"cancelled_at\" IS NULL AND \"slack_uninstall_purges\".\"finished_at\" IS NULL",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "slack_uninstall_purges_workspace_id_workspaces_id_fk": {
+          "name": "slack_uninstall_purges_workspace_id_workspaces_id_fk",
+          "tableFrom": "slack_uninstall_purges",
+          "tableTo": "workspaces",
+          "columnsFrom": ["workspace_id"],
+          "columnsTo": ["id"],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "slack_uninstall_purges_installation_id_slack_installations_id_fk": {
+          "name": "slack_uninstall_purges_installation_id_slack_installations_id_fk",
+          "tableFrom": "slack_uninstall_purges",
+          "tableTo": "slack_installations",
+          "columnsFrom": ["installation_id"],
+          "columnsTo": ["id"],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "slack_uninstall_purges_removal_key": {
+          "name": "slack_uninstall_purges_removal_key",
+          "nullsNotDistinct": false,
+          "columns": ["installation_id", "revoked_at"]
+        }
+      },
       "policies": {},
       "checkConstraints": {},
       "isRLSEnabled": false

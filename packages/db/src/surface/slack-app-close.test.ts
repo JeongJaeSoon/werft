@@ -239,6 +239,27 @@ describe("closeSlackApp", () => {
     ]);
   });
 
+  test("books the delete of what each install it revokes brought in, and no other's", async () => {
+    const closedBy = randomUUID();
+    await db.transaction((tx) =>
+      closeSlackApp(tx, {
+        workspaceId: WORKSPACE,
+        slackAppId: seeded.slackAppId,
+        appId: seeded.appId,
+        agentId: AGENT,
+        closedBy,
+      }),
+    );
+    expect(
+      await rows(
+        `SELECT installation_id, booked_by_user_id FROM slack_uninstall_purges
+         WHERE installation_id IN (SELECT id FROM slack_installations)`,
+      ),
+    ).toEqual([
+      { installation_id: seeded.installationId, booked_by_user_id: closedBy },
+    ]);
+  });
+
   test("a second close, and a late uninstall or tokens_revoked, change nothing", async () => {
     await close();
     const before = await snapshot();
