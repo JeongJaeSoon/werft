@@ -80,6 +80,8 @@ spec:
               value: {{ include "ap.dockerPolicyDigest" $ | quote }}
             - name: EXECUTION_K8S_DOCKER_IMAGE
               value: {{ include "ap.dockerImage" $ | quote }}
+            - name: EXECUTION_K8S_DOCKER_START_CONFIGMAP
+              value: {{ include "ap.dockerStartConfigMap" $ | quote }}
             - name: EXECUTION_K8S_DOCKER_DISK_MB
               value: {{ $.Values.worker.vm.docker.diskMb | quote }}
             - name: EXECUTION_K8S_DOCKER_MEMORY_MB

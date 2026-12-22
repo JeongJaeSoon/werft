@@ -424,6 +424,7 @@ describe("docker sessions", () => {
     EXECUTION_K8S_DOCKER_IMAGE: IMAGE,
     EXECUTION_K8S_DOCKER_NAMESPACE: "agents-docker",
     EXECUTION_K8S_DOCKER_POLICY_DIGEST: "digest-1",
+    EXECUTION_K8S_DOCKER_START_CONFIGMAP: "werft-docker-start-0123456789abcdef",
     EXECUTION_K8S_WORKER_VM_RUNTIME_CLASS: "kata-qemu",
   };
   const read = (environment: Record<string, string | undefined>) =>
@@ -446,6 +447,7 @@ describe("docker sessions", () => {
       memoryBytes: 2048 * 1024 * 1024,
       namespace: "agents-docker",
       policyDigest: "digest-1",
+      startConfigMap: "werft-docker-start-0123456789abcdef",
       storageClass: null,
     });
     expect(
@@ -479,6 +481,16 @@ describe("docker sessions", () => {
       "no policy digest",
       { EXECUTION_K8S_DOCKER_POLICY_DIGEST: undefined },
       "EXECUTION_K8S_DOCKER_POLICY_DIGEST is required",
+    ],
+    [
+      "no start script ConfigMap",
+      { EXECUTION_K8S_DOCKER_START_CONFIGMAP: undefined },
+      "EXECUTION_K8S_DOCKER_START_CONFIGMAP is required",
+    ],
+    [
+      "a start script ConfigMap that is no object name",
+      { EXECUTION_K8S_DOCKER_START_CONFIGMAP: "Start_Script" },
+      "EXECUTION_K8S_DOCKER_START_CONFIGMAP Start_Script is not a Kubernetes object name",
     ],
     [
       "no highest level runtime",

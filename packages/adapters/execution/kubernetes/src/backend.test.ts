@@ -1319,6 +1319,7 @@ describe("docker sessions", () => {
     memoryBytes: 2 * 1024 ** 3,
     namespace: DOCKER_NS,
     policyDigest: "e".repeat(64),
+    startConfigMap: "werft-docker-start-0123456789abcdef",
     storageClass: null,
   };
   const dockerConfig = {

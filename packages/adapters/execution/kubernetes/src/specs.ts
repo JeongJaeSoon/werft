@@ -78,6 +78,15 @@ export const DOCKER_SOCKET_DIR = "/run/docker-sock";
 /** Where the docker slot mounts the docker disk. */
 export const DOCKER_DISK_DIR = "/disk";
 /**
+ * Where the docker slot mounts its start script's ConfigMap, and the command
+ * that runs it: the docker namespace's rules (_docker.tpl) admit these alone.
+ */
+export const DOCKER_START_DIR = "/opt/werft-docker";
+export const DOCKER_START_COMMAND = [
+  "/bin/sh",
+  `${DOCKER_START_DIR}/docker-start.sh`,
+];
+/**
  * Room on the docker disk beyond the image file of `diskBytes` the slot
  * makes on it: the file system's own share.
  */
@@ -295,7 +304,8 @@ function stampOf(
     // setting promises, so turning it on replaces running Pods.
     ...(config.userNamespace === true ? ["hostUsers=false"] : []),
     // A docker Pod's slot and the rules it was admitted under: a changed
-    // value or rule replaces it, and docker turned off leaves none current.
+    // value, start script (its ConfigMap is named for its hash) or rule
+    // replaces it, and docker turned off leaves none current.
     ...(docker
       ? [
           "docker",
@@ -304,6 +314,7 @@ function stampOf(
             : [
                 dockerConfig.namespace,
                 dockerConfig.image,
+                dockerConfig.startConfigMap,
                 dockerConfig.diskBytes,
                 dockerConfig.memoryBytes,
                 dockerConfig.cpus,
@@ -552,6 +563,7 @@ export function podFor(
           ? []
           : [
               {
+                command: DOCKER_START_COMMAND,
                 env: [
                   // The daemon pulls through the egress proxy too.
                   ...workerEnv.filter((e) => DOCKER_PROXY_ENV.has(e.name)),
@@ -577,6 +589,11 @@ export function podFor(
                   { mountPath: DOCKER_DISK_DIR, name: "docker-disk" },
                   // The same path, so a bind mount the worker names resolves.
                   { mountPath: config.workspaceDir, name: "workspace" },
+                  {
+                    mountPath: DOCKER_START_DIR,
+                    name: "docker-start",
+                    readOnly: true,
+                  },
                 ],
               },
             ]),
@@ -637,6 +654,10 @@ export function podFor(
           ? []
           : [
               { emptyDir: { medium: "Memory" }, name: "docker-sock" },
+              {
+                configMap: { name: docker.startConfigMap },
+                name: "docker-start",
+              },
               {
                 // A file system the slot puts its image file on: no block
                 // device reaches the Pod.

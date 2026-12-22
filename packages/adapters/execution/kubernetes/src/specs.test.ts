@@ -754,6 +754,7 @@ describe("docker session Pod", () => {
     memoryBytes: 2 * 1024 ** 3,
     namespace: "agents-docker",
     policyDigest: "e".repeat(64),
+    startConfigMap: "werft-docker-start-0123456789abcdef",
     storageClass: "fast" as string | null,
   };
   const dockerConfig = {
@@ -831,6 +832,7 @@ describe("docker session Pod", () => {
     );
     expect(proxyEnv).toHaveLength(6);
     expect(slotOf(docked)).toEqual({
+      command: ["/bin/sh", "/opt/werft-docker/docker-start.sh"],
       env: [
         ...proxyEnv,
         { name: "WERFT_DOCKER_DISK_BYTES", value: String(settings.diskBytes) },
@@ -848,6 +850,11 @@ describe("docker session Pod", () => {
         { mountPath: "/run/docker-sock", name: "docker-sock" },
         { mountPath: "/disk", name: "docker-disk" },
         { mountPath: config.workspaceDir, name: "workspace" },
+        {
+          mountPath: "/opt/werft-docker",
+          name: "docker-start",
+          readOnly: true,
+        },
       ],
     });
   });
@@ -875,12 +882,16 @@ describe("docker session Pod", () => {
       name: "docker-disk",
     });
     const sock = { emptyDir: { medium: "Memory" }, name: "docker-sock" };
-    expect(diskOf(docked)).toEqual([sock, claim("fast")]);
+    const start = {
+      configMap: { name: settings.startConfigMap },
+      name: "docker-start",
+    };
+    expect(diskOf(docked)).toEqual([sock, start, claim("fast")]);
     expect(
       diskOf(
         make({ ...dockerConfig, docker: { ...settings, storageClass: null } }),
       ),
-    ).toEqual([sock, claim(null)]);
+    ).toEqual([sock, start, claim(null)]);
     expect(JSON.stringify(docked)).not.toContain("volumeDevices");
   });
 
@@ -932,6 +943,7 @@ describe("docker session Pod", () => {
       memoryBytes: 1,
       namespace: "agents-docker-2",
       policyDigest: "0".repeat(64),
+      startConfigMap: "werft-docker-start-fedcba9876543210",
       storageClass: null,
     } satisfies typeof settings;
     for (const key of Object.keys(moved) as Array<keyof typeof settings>) {

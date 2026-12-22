@@ -138,6 +138,11 @@ export type DockerSessionConfig = {
   namespace: string;
   /** The docker slot's image by digest, the one the admission rule admits. */
   image: string;
+  /**
+   * The chart's immutable ConfigMap of the slot's start script, named for its
+   * content: the one the admission rule admits.
+   */
+  startConfigMap: string;
   /** The docker disk: a generic ephemeral volume of this size. */
   diskBytes: number;
   memoryBytes: number;
@@ -442,6 +447,10 @@ function dockerFromEnv(
       }) * MiB,
     namespace,
     policyDigest: required(environment, "EXECUTION_K8S_DOCKER_POLICY_DIGEST"),
+    startConfigMap: required(
+      environment,
+      "EXECUTION_K8S_DOCKER_START_CONFIGMAP",
+    ),
     storageClass: nonEmpty(environment.EXECUTION_K8S_DOCKER_STORAGE_CLASS),
   };
 }
@@ -480,13 +489,13 @@ function checkDocker(config: KubernetesBackendConfig): void {
       "EXECUTION_K8S_DOCKER_NAMESPACE needs EXECUTION_K8S_WORKER_VM_RUNTIME_CLASS: docker sessions run only at the highest level",
     );
   }
-  if (
-    docker.storageClass !== null &&
-    !DNS_SUBDOMAIN.test(docker.storageClass)
-  ) {
-    throw new Error(
-      `EXECUTION_K8S_DOCKER_STORAGE_CLASS ${docker.storageClass} is not a Kubernetes object name`,
-    );
+  for (const [name, value] of [
+    ["EXECUTION_K8S_DOCKER_START_CONFIGMAP", docker.startConfigMap],
+    ["EXECUTION_K8S_DOCKER_STORAGE_CLASS", docker.storageClass],
+  ] as const) {
+    if (value !== null && !DNS_SUBDOMAIN.test(value)) {
+      throw new Error(`${name} ${value} is not a Kubernetes object name`);
+    }
   }
   for (const [name, value] of [
     ["docker diskBytes", docker.diskBytes],

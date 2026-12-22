@@ -466,6 +466,16 @@ is read, so there an old name is not drawn.
 {{- end -}}
 
 {{/*
+The ConfigMap of the docker slot's start script (files/docker-start.sh), in
+the docker namespace: immutable and named for its content, so a changed
+script is another name, which changes the docker rules and the docker Pods'
+isolation stamp.
+*/}}
+{{- define "ap.dockerStartConfigMap" -}}
+{{- printf "%s-docker-start-%s" (include "ap.fullname" .) (.Files.Get "files/docker-start.sh" | sha256sum | trunc 16) -}}
+{{- end -}}
+
+{{/*
 worker.lowestIsolation as one of the three levels; anything else fails the
 render, since a typo would otherwise launch workers below what was meant.
 */}}
