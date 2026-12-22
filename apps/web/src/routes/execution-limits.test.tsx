@@ -126,6 +126,17 @@ const field = (area: HTMLElement, label = LABEL) =>
   within(area).getByRole("spinbutton", { name: label }) as HTMLInputElement;
 const saveButton = () => screen.getByRole("button", { name: "저장" });
 
+test("설치된 프로그램 목록은 세션 규칙에서 연다", async () => {
+  renderAt(
+    PAGE,
+    routes(() => config(1800, false)),
+  );
+  const area = await screen.findByRole("region", { name: "설치된 프로그램" });
+  expect(
+    within(area).getByRole("link", { name: "목록 보기" }).getAttribute("href"),
+  ).toBe("/settings/workspace/runtime/packages");
+});
+
 describe("설정 › 세션 규칙의 응답 대기 시간", () => {
   test("저장한 값이 없으면 기본값을 보여 주고 그렇다고 적는다", async () => {
     renderAt(

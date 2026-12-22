@@ -1,8 +1,21 @@
 import { describe, expect, test } from "bun:test";
-import { json, me, memberMe } from "../test-support/fake-api.ts";
+import {
+  resizeViewport,
+  setupUser,
+  setViewport,
+} from "@werft-ai/ui/test-support/dom";
+import {
+  GITHUB_SETTINGS,
+  githubConnection,
+  githubSettings,
+  json,
+  me,
+  memberMe,
+  WORKSPACE_ID,
+} from "../test-support/fake-api.ts";
 import { appHarness } from "../test-support/render-app.tsx";
 
-const { renderAt, screen, within } = await appHarness();
+const { renderAt, screen, waitFor, within } = await appHarness();
 
 const BASE = "/settings/workspace/integrations";
 const SLACK = `${BASE}/slack`;
@@ -44,6 +57,137 @@ describe("연동 페이지의 탭", () => {
       screen.getByRole("heading", { level: 1, name: "앱 연동" }).tagName ===
         "H1",
     ).toBe(true);
+  });
+});
+
+describe("탭의 구역 목차", () => {
+  const WORKSPACE = `/v1/workspaces/${WORKSPACE_ID}`;
+  const token = (configured: boolean) => ({
+    configured,
+    last4: configured ? "4f2a" : null,
+    updated_at: configured ? "2026-12-15T00:12:00.000Z" : null,
+    updated_by: null,
+    urls: { redirect_url: null, events_url_template: null },
+    state: configured ? "active" : "unset",
+    expires_at: null,
+    issuer: null,
+  });
+  const slack = (configured: boolean) => ({
+    [`GET ${WORKSPACE}/slack/config-token`]: () => json(200, token(configured)),
+    [`GET ${WORKSPACE}/slack/apps`]: () => json(200, { items: [] }),
+  });
+  const github = (connected: boolean) => ({
+    [`GET ${GITHUB_SETTINGS}`]: () =>
+      json(200, {
+        ...githubSettings(),
+        connections: connected ? [githubConnection()] : [],
+      }),
+  });
+  const admin = () => json(200, me(undefined, "admin"));
+  const member = () => json(200, memberMe());
+
+  const SLACK_ALL = [
+    "Slack",
+    "Slack 앱 생성",
+    "Slack 앱에 넣을 주소",
+    "이벤트 입구 주소",
+    "자동으로 만든 Slack 앱",
+    "Slack 게스트",
+    "위험 구역",
+  ];
+  const GITHUB_ALL = [
+    "GitHub",
+    "GitHub App",
+    "설치",
+    "에이전트가 쓰는 저장소",
+    "웹훅 입구 주소",
+    "에이전트가 쓸 수 있는 기능",
+    "구성원 GitHub 계정 연결",
+    "위험 구역",
+  ];
+  test.each([
+    ["Slack, 어드민, 토큰 있음", SLACK, admin, slack(true), SLACK_ALL],
+    [
+      "Slack, 어드민, 아직 아무것도 없음",
+      SLACK,
+      admin,
+      slack(false),
+      ["Slack", "Slack 앱 생성", "이벤트 입구 주소"],
+    ],
+    ["Slack, 구성원", SLACK, member, {}, ["Slack 게스트", "Slack"]],
+    ["GitHub, 어드민, App 있음", GITHUB, admin, github(true), GITHUB_ALL],
+    [
+      "GitHub, 어드민, App 없음",
+      GITHUB,
+      admin,
+      github(false),
+      ["GitHub", "웹훅 입구 주소"],
+    ],
+    [
+      "GitHub, 구성원",
+      GITHUB,
+      member,
+      github(true),
+      GITHUB_ALL.filter(
+        (name) =>
+          !["에이전트가 쓰는 저장소", "웹훅 입구 주소", "위험 구역"].includes(
+            name,
+          ),
+      ),
+    ],
+  ])(
+    "%s: 이 쪽에 있는 구역을 빠짐없이 차례대로 가리킨다",
+    async (_, path, who, answers, names) => {
+      renderAt(path, { "GET /v1/auth/me": who, ...answers });
+      const nav = () =>
+        screen.getByRole("navigation", { name: "이 쪽의 구역" });
+      await waitFor(() =>
+        expect(
+          within(nav())
+            .getAllByRole("link")
+            .map((link) => link.textContent),
+        ).toEqual(names),
+      );
+      // The sections on the page itself, by what a screen reader calls them.
+      const main = within(screen.getByRole("main"));
+      const sections = main
+        .getAllByRole("region")
+        .filter((region) => region.id !== "");
+      expect(sections.map((region) => `#${region.id}`)).toEqual(
+        within(nav())
+          .getAllByRole("link")
+          .map((link) => link.getAttribute("href") ?? ""),
+      );
+      expect(
+        sections.map(
+          (region) => within(region).getAllByRole("heading")[0]?.textContent,
+        ),
+      ).toEqual(names);
+      // No titled section is left out of the list.
+      expect(
+        main
+          .getAllByRole("region")
+          .filter((region) => region.tagName === "SECTION" && region.id === "")
+          .map((region) => region.textContent),
+      ).toEqual([]);
+    },
+  );
+
+  test("390에서는 고르는 단추로 접히고, 고르면 그 구역으로 간다", async () => {
+    await resizeViewport(390);
+    try {
+      renderAt(SLACK, { "GET /v1/auth/me": admin, ...slack(true) });
+      const user = await setupUser();
+      await user.click(
+        await screen.findByRole("button", { name: /^이 쪽의 구역/ }),
+      );
+      await user.click(await screen.findByRole("link", { name: "위험 구역" }));
+      await waitFor(() =>
+        expect(document.activeElement?.id).toBe("slack-danger"),
+      );
+    } finally {
+      setViewport({ width: 1440, height: 900 });
+    }
   });
 });
 

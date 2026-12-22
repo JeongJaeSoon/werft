@@ -35,6 +35,7 @@ import { DiskQuotaNotice } from "../components/installation-notices.tsx";
 import { type Outcome, OutcomeLine } from "../components/outcome.tsx";
 import { StatusScreen } from "../components/status-screen.tsx";
 import { useI18n } from "../i18n/i18n.tsx";
+import { sectionTarget } from "./integration-sections.tsx";
 import { MemoryCeilingSetting } from "./workspace-memory-ceiling.tsx";
 
 // The server's bounds; the web takes contracts as types only, so a test
@@ -478,6 +479,7 @@ export function SlackGuest({ onOutcome }: { readonly onOutcome: OnOutcome }) {
 
   return (
     <SettingsSection
+      {...sectionTarget("slack-guest")}
       title={t("workspace.guest")}
       description={t("workspace.guestHint")}
       descriptionId={hintId}

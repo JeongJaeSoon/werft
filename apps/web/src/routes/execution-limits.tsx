@@ -138,7 +138,7 @@ export function limitValueOf(limit: NumberLimit, text: string): number | null {
   return aboveMin && value <= limit.max ? value : null;
 }
 
-/** Settings > Workspace > Execution settings: the installation admins'. */
+/** Settings > System > Session rules: the installation admins'. */
 export function ExecutionLimitsScreen() {
   const { t } = useI18n();
   const owns = useHasPermission(PERMISSION);
@@ -155,6 +155,17 @@ export function ExecutionLimitsScreen() {
         <OutcomeLine outcome={outcome} live />
         <ExecutionNow />
         <Limits onOutcome={setOutcome} />
+        <SettingsSection
+          title={t("runtimePackages.title")}
+          description={t("runtimePackages.description")}
+          actions={
+            <Button asChild size="sm" variant="outline">
+              <Link to="/settings/workspace/runtime/packages">
+                {t("runtimePackages.open")}
+              </Link>
+            </Button>
+          }
+        />
       </div>
     </Page>
   );
