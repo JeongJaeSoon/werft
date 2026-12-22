@@ -18,7 +18,7 @@ import {
 import {
   type EgressEntryRules,
   egressEntryRulesOf,
-} from "../../workers/egress-entry-rules.ts";
+} from "../../workers/index.ts";
 
 type Refusal =
   | "actor_inactive"

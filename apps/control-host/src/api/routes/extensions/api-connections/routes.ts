@@ -7,7 +7,10 @@ import {
   putApiConnectionKeyResponseSchema,
   setAgentApiConnectionRequestSchema,
 } from "@werft-ai/contracts";
-import type { ApiConnectionService } from "@werft-ai/platform";
+import {
+  type ApiConnectionService,
+  SessionServiceError,
+} from "@werft-ai/platform";
 import {
   ApiHttpError,
   type ApiRouter,
@@ -40,8 +43,7 @@ export function registerApiConnectionRoutes(
     ).catch((error: unknown) => {
       // Schema diagnostics can include names of unexpected properties.
       if (error instanceof ApiHttpError && error.code === "BAD_REQUEST") {
-        throw new ApiHttpError(
-          400,
+        throw new SessionServiceError(
           "BAD_REQUEST",
           "Invalid API connection key request",
         );
