@@ -64,6 +64,19 @@ A model connection, a repository's Git host, a workspace MCP server, the public 
 
 A model connection address is the one exception. When you list the `host:port` of a model connection that no other route shares **by that exact name**, a session's code can call it directly **with its own key**. The installation's credential is not attached, and such direct calls are not counted in the session's usage or cost. Wildcard entries and public web read do not open it.
 
+### Cloud internal addresses [#cloud-internal]
+
+The ranges below look public but answer only inside their cloud, so they are judged **private addresses**.
+
+| Address | What it is | Document |
+| --- | --- | --- |
+| `161.26.0.0/16` | IBM Cloud VPC IaaS endpoints (DNS, APT mirrors, NTP, Object Storage) | [IBM Cloud](https://cloud.ibm.com/docs/vpc?topic=vpc-service-endpoints-for-vpc) |
+| `166.8.0.0/14` | IBM Cloud service endpoints | [IBM Cloud](https://cloud.ibm.com/docs/vpc?topic=vpc-service-endpoints-for-vpc) |
+| `199.36.153.8/30`, `2600:2d00:2:2000::/56` | `private.googleapis.com` | [Google Cloud](https://docs.cloud.google.com/vpc/docs/configure-private-google-access) |
+| `199.36.153.4/30`, `2600:2d00:2:1000::/56` | `restricted.googleapis.com` | [Google Cloud](https://docs.cloud.google.com/vpc/docs/configure-private-google-access) |
+
+Public web read and public entries do not open them, and a name that resolves to one is refused with `resolves_to_private`. If you need one, enter its IP address as for any private address and confirm **Allow private address**. Code that calls an HTTPS service by name does not get there through an IP address entry.
+
 ### Import an address set [#import-sets]
 
 Common addresses can be brought into the table together with **Import a set**. Sets ship with the Werft release, and choosing one opens nothing.
