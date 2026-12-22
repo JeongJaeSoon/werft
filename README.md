@@ -1,12 +1,14 @@
+**English** | [한국어](README.ko.md) | [日本語](README.ja.md)
+
 ![Werft: a shipwright otter building a wooden boat in a shipyard](assets/branding/banners/werft-readme-banner-1200x400.png)
 
 # Werft
 
-Werft is a self-hosted platform where a company builds AI agents and runs them on its own infrastructure. Define an agent, decide who can do what, attach skills and MCP servers, and call it from Slack, the web console or the API.
+Werft is a self-hosted platform where a company builds AI agents and runs them on its own infrastructure.
 
 ## What you can do
 
-- Create agents in the web console and keep their change history.
+- Create agents in the web console, attach skills and MCP servers, and keep their change history.
 - Set tool permissions and require human approval.
 - Start and follow sessions from Slack, the web console, the HTTP API or the TypeScript SDK.
 - Run each session in its own isolated worker on the Claude Agent SDK, then pause, resume and restore it from checkpoints.
