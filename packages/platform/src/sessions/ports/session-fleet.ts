@@ -1,4 +1,7 @@
-import type { CountSessionsQuery } from "@werft-ai/contracts";
+import type {
+  CountSessionsQuery,
+  CountSessionsResponse,
+} from "@werft-ai/contracts";
 import type { RequestPlace, SessionViewer } from "./session-share-store.ts";
 
 /** An open question or permission request, by where it was raised. */
@@ -51,6 +54,17 @@ export interface SessionFleetReader {
     query: CountSessionsQuery,
     viewer: SessionViewer,
   ): Promise<string>;
+  /**
+   * The one read that is not the viewer's: per status, the owner's sessions
+   * `viewer` does not see that `query` keeps, counted as GET
+   * /v1/sessions/counts counts. Numbers only, for an admin; never with a
+   * search, which would tell what their titles hold.
+   */
+  outOfViewCounts(
+    ownerId: string,
+    query: CountSessionsQuery,
+    viewer: SessionViewer,
+  ): Promise<CountSessionsResponse["counts"]>;
   /** Keyed by agent id; an agent with no session seen has a zero row. */
   agentFleet(
     ownerId: string,

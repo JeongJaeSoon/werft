@@ -1,0 +1,111 @@
+# Whether worker and egress-proxy Pods stay out of an Istio mesh, on kind
+# with Istio's minimal profile: deploy/kind/istio.sh turns injection on for
+# the release and worker namespaces and checks that the injector, which does
+# give a plain Pod its sidecar, leaves the isolation check, the egress proxy
+# and a session's worker alone. It builds the three images and installs
+# Istio, so it is heavier than `k8s-smoke` and is not a required check.
+#
+# Runs for a pull request that changes the chart, the kind scripts or the
+# Kubernetes backend, nightly, and on demand. A scheduled failure opens or
+# updates an issue.
+name: K8s Istio
+
+on:
+  pull_request:
+    paths:
+      - deploy/helm/**
+      - deploy/kind/**
+      - packages/adapters/execution/kubernetes/**
+      - .github/workflows/k8s-istio.yml
+  schedule:
+    # 03:27 KST, off the hour and apart from the other nightly checks.
+    - cron: '27 18 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: k8s-istio-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  istio:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      HELM_VERSION: v4.3.0
+      HELM_SHA256: 86584a54def73570558f66f5111cc53dfed56689637ae32c1201205d494f54fb
+      KIND_VERSION: v0.33.0
+      KIND_SHA256: aee6151561422756b764a4ae28e7f44cda5af5a9eead3cc9985112b1de8d8e0d
+      KUBECTL_VERSION: v1.37.0
+      KUBECTL_SHA256: 6129359f4e1f3848a5572ccb0b26cf28b8ca08cef38c95a765b2f64a2c961a2f
+      ISTIO_VERSION: 1.32.2
+      ISTIOCTL_SHA256: c227513cc33f90c84c303d50642eee987c3a9081a1a07ed8a989625503abc9e1
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/bun-setup
+      - name: kind, kubectl, helm and istioctl
+        run: |
+          mkdir -p "$RUNNER_TEMP/bin"
+          cd "$RUNNER_TEMP"
+          curl -fsSLo bin/kind "https://github.com/kubernetes-sigs/kind/releases/download/${KIND_VERSION}/kind-linux-amd64"
+          echo "${KIND_SHA256}  bin/kind" | sha256sum -c -
+          curl -fsSLo bin/kubectl "https://dl.k8s.io/release/${KUBECTL_VERSION}/bin/linux/amd64/kubectl"
+          echo "${KUBECTL_SHA256}  bin/kubectl" | sha256sum -c -
+          chmod +x bin/kind bin/kubectl
+          curl -fsSLo helm.tgz "https://get.helm.sh/helm-${HELM_VERSION}-linux-amd64.tar.gz"
+          echo "${HELM_SHA256}  helm.tgz" | sha256sum -c -
+          tar -xzf helm.tgz -C bin --strip-components=1 linux-amd64/helm
+          curl -fsSLo istioctl.tgz "https://github.com/istio/istio/releases/download/${ISTIO_VERSION}/istioctl-${ISTIO_VERSION}-linux-amd64.tar.gz"
+          echo "${ISTIOCTL_SHA256}  istioctl.tgz" | sha256sum -c -
+          tar -xzf istioctl.tgz -C bin istioctl
+          echo "$RUNNER_TEMP/bin" >>"$GITHUB_PATH"
+      - name: deploy/kind/istio.sh
+        env:
+          CLUSTER_NAME: k8s-istio
+          STATE_DIR: ${{ runner.temp }}/kind
+          KIND_NODE_IMAGE: ghcr.io/jeongjaesoon/werft-ci/kind-node@sha256:a1ed56cfb0e7b93589bdf97c8cd566405a265939e3620fc4f5de89adff580ae5
+          REGISTRY_IMAGE: ghcr.io/jeongjaesoon/werft-ci/registry@sha256:a3d8aaa63ed8681a604f1dea0aa03f100d5895b6a58ace528858a7b332415373
+          BUN_IMAGE: ghcr.io/jeongjaesoon/werft-ci/bun@sha256:3aa040e5445efa09d75bb428a64ba50db13e2b3ac9b6b0c7f145615f62b2ee18
+          BUILDKIT_SYNTAX: ghcr.io/jeongjaesoon/werft-ci/dockerfile@sha256:a57df69d0ea827fb7266491f2813635de6f17269be881f696fbfdf2d83dda33e
+          PROBE_IMAGE: ghcr.io/jeongjaesoon/werft-ci/busybox@sha256:73aaf090f3d85aa34ee199857f03fa3a95c8ede2ffd4cc2cdb5b94e566b11662
+          ISTIO_PILOT_IMAGE: ghcr.io/jeongjaesoon/werft-ci/istio-pilot@sha256:4e01f68ed6978eb34384c30799a748f6b27f69201cb66e949e1dfef4486bcd9d
+          ISTIO_PROXY_IMAGE: ghcr.io/jeongjaesoon/werft-ci/istio-proxyv2@sha256:70a3c7ecfb675488d3466bcca2e0ed9594aafc46b487ac76e209f37ca3214024
+        # The stand-ins come from the same mirror as the bun base.
+        run: KIND_IMAGE_MIRROR="${BUN_IMAGE%/*}" deploy/kind/istio.sh
+      - if: '!cancelled()'
+        name: Nothing pulled from Docker Hub
+        run: .github/scripts/assert-no-docker-hub-images.sh docker
+
+  # A job of its own, not a last step: a job timeout cancels every step left
+  # in that job, so only another job still sees a run that hung. Nightly
+  # only: a pull request shows its own red check.
+  report-failure:
+    needs: istio
+    if: always() && github.event_name == 'schedule' && needs.istio.result != 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    # The job writes issues; nothing else in this workflow may.
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Open or update the failure issue
+        env:
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+          RESULT: ${{ needs.istio.result }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          {
+            echo "<!-- ci-k8s-istio-failure -->"
+            echo "worker and egress-proxy Pods out of an Istio mesh, on kind ended \`${RESULT}\` on \`${GITHUB_REF_NAME}\` @ \`${GITHUB_SHA}\` (${GITHUB_EVENT_NAME}, [run ${GITHUB_RUN_ID}](${RUN_URL}))."
+            echo
+            echo "Reproduce with \`deploy/kind/istio.sh\` (istioctl ${ISTIO_VERSION:-1.32.2} on PATH)."
+          } >body.md
+          .github/scripts/upsert-ci-issue.sh ci-k8s-istio-failure \
+            "CI: K8s Istio failed (nightly)" body.md
