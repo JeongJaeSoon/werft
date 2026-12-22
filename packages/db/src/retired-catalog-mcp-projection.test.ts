@@ -2,11 +2,10 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { rmSync } from "node:fs";
 import { PGlite } from "@electric-sql/pglite";
-import { and, eq } from "drizzle-orm";
+import { callerLimitRefusal } from "@werft-ai/platform";
 import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
-import { credentialsAllowed } from "./access-control/administers.ts";
 import {
-  sessionReach,
+  lockCallerLimit,
   startReach,
 } from "./access-control/agent-caller-limits.ts";
 import { migrate } from "./migrate.ts";
@@ -18,7 +17,6 @@ import { migrationsThrough } from "./testing/migrations-through.ts";
 import {
   RELEASE_SPEC_SQL_COLUMNS,
   releaseSpecSqlValues,
-  sessionPinColumns,
 } from "./testing/spec-pins.ts";
 
 const READ = "mcp__docs__read";
@@ -26,8 +24,8 @@ const SEARCH = "mcp__docs__search";
 
 /**
  * Releases made while the installation catalog MCP lived, read after 0304
- * retired it: the session projection leaves the server, its tools and its
- * credential name out, and a claim's notice still names the server.
+ * retired it: the session projection leaves the server and its tools out, and
+ * a claim's notice still names the server.
  */
 describe("a release that named a retired catalog server", () => {
   let client: PGlite;
@@ -37,7 +35,6 @@ describe("a release that named a retired catalog server", () => {
   const followsRelease = randomUUID();
   const narrowed = randomUUID();
   const unrecorded = randomUUID();
-  const ownerId = randomUUID();
   const releaseOf = (agentId: string) =>
     `sha256:${agentId.replaceAll("-", "")}`;
 
@@ -129,24 +126,11 @@ describe("a release that named a retired catalog server", () => {
 
     await migrate(drizzle(client), { migrationsFolder: MIGRATIONS_FOLDER });
 
-    await db.insert(schema.users).values({
-      id: ownerId,
-      email: `${ownerId}@example.test`,
-      passwordHash: "x",
-      displayName: "owner",
-    });
-    await db
-      .insert(schema.memberships)
-      .values({ workspaceId, userId: ownerId, role: "admin" });
-    // Workspace rules: the retired server's name, the unrecorded server's
-    // name, and a name the card still needs.
+    // Workspace rules as an earlier release stored them.
     await db
       .insert(schema.agentUsage)
       .values(
-        [followsRelease, unrecorded, narrowed].map((agentId) => ({
-          agentId,
-          workspaceId,
-        })),
+        [followsRelease, narrowed].map((agentId) => ({ agentId, workspaceId })),
       )
       .onConflictDoNothing();
     await db.insert(schema.agentCallerLimits).values([
@@ -154,19 +138,14 @@ describe("a release that named a retired catalog server", () => {
         agentId: followsRelease,
         workspaceId,
         targetKind: "workspace",
-        credentialsDeny: ["docs-ref"],
-      },
-      {
-        agentId: unrecorded,
-        workspaceId,
-        targetKind: "workspace",
-        credentialsDeny: ["gone-ref"],
+        credentialsDeny: ["other-ref"],
       },
       {
         agentId: narrowed,
         workspaceId,
         targetKind: "workspace",
         credentialsDeny: ["other-ref"],
+        toolsDeny: ["Read"],
       },
     ]);
   });
@@ -176,57 +155,38 @@ describe("a release that named a retired catalog server", () => {
     rmSync(before, { recursive: true, force: true });
   });
 
-  test.each([
-    ["the card's server", "docs"],
-    ["another catalog server", "search"],
-  ])(
-    "a running session started on a narrower selection of %s reaches none of that server's names",
-    async (_, server) => {
-      const sessionId = randomUUID();
-      const mcpStart = {
-        server,
-        allowed_tools: [`mcp__${server}__read`],
-        credential_refs: [`${server}-ref`],
-        revision: 1,
-      };
-      await db.insert(schema.sessions).values({
-        id: sessionId,
-        ownerId: workspaceId,
-        workspaceId,
-        agentReleaseId: releaseOf(followsRelease),
-        repoUrl: "https://example.invalid/a.git",
-        branch: "main",
-        repositoryId: "repo-a",
-        mcpStart,
-        ...sessionPinColumns(),
-      });
-      const reach = await sessionReach(db, {
-        agentReleaseId: releaseOf(followsRelease),
-        repositoryId: null,
-        attachedRepositoryIds: [],
-        mcpStart,
-        workspaceMcpStart: null,
-        githubPolicySource: "release",
-        githubPolicyStart: null,
-      });
-      expect(reach?.credentials).toEqual([]);
-    },
-  );
-
-  test("the caller limit reach holds neither the retired server, its tools nor its name", async () => {
-    const reach = await startReach(db, {
-      releaseId: releaseOf(followsRelease),
+  const reachOf = (agentId: string) =>
+    startReach(db, {
+      releaseId: releaseOf(agentId),
       workspaceMcpStart: null,
       githubPolicySource: "release",
       repositoryIds: [],
     });
-    expect(reach).toEqual({
+
+  test("the caller limit reach holds neither the retired server nor its tools", async () => {
+    expect(await reachOf(followsRelease)).toEqual({
       tools: ["Read"],
       repositories: [],
       mcp_servers: [],
-      credentials: ["other-ref"],
     });
   });
+
+  test.each([
+    ["only a credential", followsRelease, null],
+    ["a credential and a tool", narrowed, "tool" as const],
+  ])(
+    "a stored rule naming %s refuses for what is not retired",
+    async (_, agentId, dimension) => {
+      const limit = await lockCallerLimit(db, {
+        workspaceId,
+        agentId,
+        userId: null,
+        channelId: null,
+      });
+      const reach = await reachOf(agentId);
+      expect(reach && callerLimitRefusal(limit, reach)).toBe(dimension);
+    },
+  );
 
   test("a claim's notice names the server it gave: the snapshot's, else the release's, and only one 0304 recorded", async () => {
     const of = (agentReleaseId: string, mcpStart: unknown) =>
@@ -251,18 +211,5 @@ describe("a release that named a retired catalog server", () => {
       }),
     ).toBeNull();
     expect(await of(releaseOf(unrecorded), null)).toBeNull();
-  });
-
-  test("a caller rule denying the retired server's name hides no agent from the usable list; one denying another name does", async () => {
-    const usable = await db
-      .select({ id: schema.agents.id })
-      .from(schema.agents)
-      .where(
-        and(
-          eq(schema.agents.workspaceId, workspaceId),
-          credentialsAllowed(workspaceId, null, schema.agents.id),
-        ),
-      );
-    expect(usable.map((row) => row.id)).toEqual([followsRelease]);
   });
 });

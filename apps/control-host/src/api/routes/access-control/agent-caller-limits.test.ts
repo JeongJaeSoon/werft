@@ -27,7 +27,6 @@ const rule = (over: object = {}) => ({
   tools_deny: ["shell"],
   repositories: ["platform"],
   mcp_servers: null,
-  credentials_deny: [],
   ...over,
 });
 const LIMITS: AgentCallerLimits = {
@@ -159,6 +158,9 @@ describe("PUT /v1/agents/{id}/caller-limits", () => {
         ],
       },
       {},
+      // Retired: refused, so a client is not left thinking the limit holds.
+      { rules: [rule({ credentials_deny: [] })] },
+      { rules: [rule({ credentials_deny: ["github"] })] },
     ]) {
       expect((await call(never, "PUT", bad, { "If-Match": "1" })).status).toBe(
         400,

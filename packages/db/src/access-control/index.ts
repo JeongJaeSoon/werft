@@ -6,7 +6,6 @@ export {
   agentReachable,
   agentsAdministeredBy,
   agentUsable,
-  credentialsAllowed,
   insideAgent,
   liveMember,
   ownerlessNow,

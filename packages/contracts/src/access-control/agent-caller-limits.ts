@@ -12,7 +12,11 @@ import { teamIdSchema } from "./teams.ts";
 
 export const AGENT_CALLER_LIMIT_RULE_MAX = 100;
 
-/** What a refusal for a caller limit names: the kind blocked, nothing else. */
+/**
+ * What a refusal for a caller limit names: the kind blocked, nothing else.
+ * No limit refuses for `credential` any more; records kept from earlier
+ * releases still name it.
+ */
 export const CALLER_LIMIT_DIMENSION_VALUES = [
   "repository",
   "credential",
@@ -48,8 +52,6 @@ export const agentCallerLimitRuleSchema = z
     repositories: nameList(catalogRepositoryIdSchema).nullable(),
     /** All the caller may use: `null` is no limit, `[]` allows none. */
     mcp_servers: nameList(nameSchema).nullable(),
-    /** What the caller may not use. Names are not checked against anything. */
-    credentials_deny: nameList(nameSchema),
   })
   .strict()
   .superRefine((rule, ctx) => {
@@ -57,7 +59,6 @@ export const agentCallerLimitRuleSchema = z
       "tools_deny",
       "repositories",
       "mcp_servers",
-      "credentials_deny",
     ] as const) {
       if (!distinct(rule[field])) {
         ctx.addIssue({
