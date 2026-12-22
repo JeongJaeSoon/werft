@@ -245,6 +245,7 @@ import {
   wireSlackServices,
   wireSlackSessionPlace,
 } from "../wiring/slack-api.ts";
+import { configReadPass } from "../wiring/werft-config-pass.ts";
 import { createAccountLinkCookies } from "./account-link-cookie.ts";
 import {
   createAddressPool,
@@ -1549,6 +1550,13 @@ const github = createGitHubGate({
   resolver: githubResolver,
   agents: githubAgentContextOn(db, agentStore, githubSettingsStore),
 });
+const readPendingConfigs = configReadPass({
+  db,
+  catalog,
+  gate: github,
+  logger,
+});
+setInterval(() => void readPendingConfigs(), 500).unref();
 const githubWorkFor = (authorization: AuthorizationPolicy) =>
   createGitHubWorkService({
     authorization,

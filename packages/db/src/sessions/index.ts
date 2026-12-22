@@ -118,6 +118,11 @@ export {
 } from "./receipt-writes.ts";
 export { lastWorkspaceMcpCalls } from "./recent-mcp-calls.ts";
 export { startFreshOffered } from "./recovery-control.ts";
+export {
+  CONFIG_WAIT_MS,
+  mayHaveRepositories,
+  sessionRepositoryInputs,
+} from "./repository-inputs.ts";
 export { approvalPlaceOf, requesterOfPlace } from "./request-places.ts";
 export {
   holdIncompatibleBeforeLaunch,

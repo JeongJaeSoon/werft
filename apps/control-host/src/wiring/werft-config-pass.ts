@@ -1,0 +1,49 @@
+import {
+  claimConfigRead,
+  createPostgresWerftConfigMemory,
+  type Database,
+  pendingConfigReads,
+} from "@werft-ai/db";
+import { wireWerftConfigReads } from "./werft-config-reads.ts";
+
+/** Only the API has the gate. A missed pass costs at most the scheduler's wait. */
+export function configReadPass(
+  deps: Omit<Parameters<typeof wireWerftConfigReads>[0], "memory"> & {
+    db: Database;
+  },
+) {
+  let running = false;
+  return async () => {
+    if (running) return;
+    running = true;
+    try {
+      const pending = await pendingConfigReads(deps.db, 100);
+      await Promise.all(
+        pending.slice(0, 4).map(async ({ key, signaledAt }) => {
+          try {
+            await claimConfigRead(deps.db, key, signaledAt, async (tx) => {
+              if (
+                deps.catalog.repositories[key.repositoryId]?.branch !==
+                key.branch
+              )
+                return;
+              const read = wireWerftConfigReads({
+                ...deps,
+                memory: createPostgresWerftConfigMemory(tx),
+              });
+              await read(key);
+            });
+          } catch {
+            deps.logger.warn("Repository config read failed", {
+              repositoryId: key.repositoryId,
+            });
+          }
+        }),
+      );
+    } catch {
+      deps.logger.warn("Pending repository configs not read");
+    } finally {
+      running = false;
+    }
+  };
+}

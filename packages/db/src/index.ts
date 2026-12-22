@@ -268,6 +268,11 @@ export {
 } from "./sessions/package-holds.ts";
 export * from "./sessions/pending-control.ts";
 export * from "./sessions/postgres-unit-of-work.ts";
+export {
+  claimConfigRead,
+  pendingConfigReads,
+  sessionRepositoryInputs,
+} from "./sessions/repository-inputs.ts";
 export { lockedNotRunnable } from "./sessions/runnable-gates.ts";
 export * from "./sessions/scheduler-wake.ts";
 export {
