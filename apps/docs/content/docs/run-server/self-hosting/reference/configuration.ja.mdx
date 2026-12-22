@@ -337,7 +337,7 @@ TRACE_INGEST_URL=http://api:4319
 
 ## 会話ランタイム [#대화-런타임]
 
-会話ランタイム（`apps/worker/src/conversation/main.ts`）は会話スイッチ `on` のエージェントに対する Slack メンション・DM および運用者 CLI（`conversation-turn.ts`）ターンを処理する単一プロセスです。Helm の設置は既定で有効で、`conversationRuntime.enabled: false` で無効にします。Compose は既定がオフで、`infra/compose.conversation-runtime.yml` で有効にします。
+会話ランタイム（`apps/worker/src/conversation/main.ts`）は会話スイッチ `on` のエージェントに対する Slack メンション・DM および運用者 CLI（`conversation-turn.ts`）ターンを処理する単一プロセスです。Helm の設置は既定で有効で、`conversationRuntime.enabled: false` で無効にします。Compose は既定がオフで、`infra/compose.conversation-runtime.yml` で有効にします（単一サーバーの環境では `scripts/test-ops.sh` の `--conversation-runtime`）。
 
 | 変数 | 参照元 | 既定値 | 説明 |
 | --- | --- | --- | --- |

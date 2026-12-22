@@ -337,7 +337,7 @@ TRACE_INGEST_URL=http://api:4319
 
 ## 대화 런타임
 
-대화 런타임(`apps/worker/src/conversation/main.ts`)은 에이전트의 대화 스위치가 `on`일 때 Slack 멘션·DM과 운영자 CLI(`conversation-turn.ts`) 턴을 처리하는 단일 프로세스다. Helm 설치는 기본으로 켜져 있고 `conversationRuntime.enabled: false`로 끈다. Compose는 기본이 꺼짐이며 `infra/compose.conversation-runtime.yml`로 켠다.
+대화 런타임(`apps/worker/src/conversation/main.ts`)은 에이전트의 대화 스위치가 `on`일 때 Slack 멘션·DM과 운영자 CLI(`conversation-turn.ts`) 턴을 처리하는 단일 프로세스다. Helm 설치는 기본으로 켜져 있고 `conversationRuntime.enabled: false`로 끈다. Compose는 기본이 꺼짐이며 `infra/compose.conversation-runtime.yml`로 켠다(단일 서버 설치는 `scripts/test-ops.sh`의 `--conversation-runtime`).
 
 | 변수 | 읽는 곳 | 기본값 | 설명 |
 | --- | --- | --- | --- |

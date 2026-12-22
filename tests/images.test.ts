@@ -3917,7 +3917,7 @@ describe("the conversation runtime in compose", () => {
   const layers = [...LOCAL_LAYERS, FAKE_MODEL];
   const on = layeredServices<RuntimeService>([...layers, CONVERSATION_RUNTIME]);
 
-  test("is off, and the API without its bearer, unless the overlay is laid over the stack", () => {
+  test("is off unless the overlay is laid over the stack, which sets no bearer of its own", () => {
     expect(runtime?.profiles).toEqual(["conversation-runtime"]);
     const off = layeredServices<RuntimeService>(layers);
     expect(off.api?.environment?.CONVERSATION_RUNTIME_TOKEN).toBe(
@@ -3925,13 +3925,30 @@ describe("the conversation runtime in compose", () => {
     );
     // The overlay resets the profile away.
     expect(on["conversation-runtime"]?.profiles).toEqual([]);
-    // One value on both sides.
-    expect(on.api?.environment?.CONVERSATION_RUNTIME_TOKEN).toMatch(
-      /^\$\{CONVERSATION_RUNTIME_TOKEN:-.{32,}\}$/,
+    // No default both sides would share: the runtime enrols for its own.
+    expect(on.api?.environment?.CONVERSATION_RUNTIME_TOKEN).toBe(
+      "$" + "{CONVERSATION_RUNTIME_TOKEN:-}",
     );
     expect(
       on["conversation-runtime"]?.environment?.CONVERSATION_RUNTIME_TOKEN,
     ).toBe(on.api?.environment?.CONVERSATION_RUNTIME_TOKEN);
+  });
+
+  test("the single-server env example names every setting of its own the runtime reads", () => {
+    const example = readFileSync(
+      join(root, "infra/test-ops.env.example"),
+      "utf8",
+    );
+    const read = JSON.stringify(on["conversation-runtime"]?.environment);
+    const names = [...read.matchAll(/\$\{(CONVERSATION_[A-Z_]+)/g)].map(
+      (match) => match[1],
+    );
+    // A boolean, so a failure does not print the file.
+    const missing = names.filter(
+      (name) => !new RegExp(`^#? ?${name}=`, "m").test(example),
+    );
+    expect(names.length).toBeGreaterThan(0);
+    expect(missing).toEqual([]);
   });
 
   test("runs the worker image on its conversation entry point, locked down, with no volume, port or key", () => {

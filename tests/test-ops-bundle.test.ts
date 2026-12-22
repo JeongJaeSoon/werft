@@ -42,6 +42,7 @@ const bundleTest = test.skipIf(!hasGnuTar || !hasSha256);
 const EXPECTED_FILES = [
   "BUNDLE",
   "SHA256SUMS",
+  "infra/compose.conversation-runtime.yml",
   "infra/compose.core.yml",
   "infra/compose.localstack.yml",
   "infra/compose.test-ops.localstack.yml",

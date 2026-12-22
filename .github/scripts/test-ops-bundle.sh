@@ -21,6 +21,7 @@ FILES=(
   scripts/lib/backup-lib.sh
   scripts/lib/test-ops.ts
   infra/compose.core.yml
+  infra/compose.conversation-runtime.yml
   infra/compose.localstack.yml
   infra/compose.test-ops.yml
   infra/compose.test-ops.localstack.yml

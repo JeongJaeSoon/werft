@@ -3,7 +3,10 @@
 #
 #   scripts/test-ops.sh preflight [<manifest>]  check host and its workspace quota, checkout, env file, settings document, and on s3 the bucket
 #                                              and S3 key (the deployed release when no manifest is named)
-#   scripts/test-ops.sh deploy <manifest>       preflight, then start a release on an empty host
+#   scripts/test-ops.sh deploy <manifest> [--conversation-runtime]
+#                                              preflight, then start a release on an empty host
+#                                              (--conversation-runtime: with the conversation runtime;
+#                                              the installation keeps it from then on)
 #   scripts/test-ops.sh upgrade <manifest> [--approve-sessions <file>]
 #                                              preflight, then move to another release. A worker image
 #                                              change is refused while a session has an uncollected
@@ -11,9 +14,11 @@
 #                                              one when that cannot be checked), unless <file> lists
 #                                              exactly the affected sessions
 #   scripts/test-ops.sh stop                    take the deployed release down; the volumes stay (never -v)
-#   scripts/test-ops.sh start                   bring the deployed release back on the same volumes, after a
+#   scripts/test-ops.sh start [--conversation-runtime]
+#                                              bring the deployed release back on the same volumes, after a
 #                                              stop, a compose down, or a host restart that left it down; on a
-#                                              running one, reapply a changed env file (CONSOLE_ORIGIN, ports)
+#                                              running one, reapply a changed env file (CONSOLE_ORIGIN, ports),
+#                                              or add the conversation runtime
 #   scripts/test-ops.sh status                  containers, release, /readyz, scheduler and reconciler health, disk
 #   scripts/test-ops.sh key create <owner> --scopes <scope>[,<scope>...] | key revoke <key_id>
 #   scripts/test-ops.sh setup-link --email <address> --out <file>
@@ -114,6 +119,8 @@ PREVIOUS_WORKER="${STATE_DIR}/previous-worker"
 CARRY="${STATE_DIR}/upgrade-objects"
 # Each worker image's runtime combination, by digest.
 RUNTIMES_DIR="${STATE_DIR}/worker-runtimes"
+# Kept once deploy or start was given --conversation-runtime.
+CONVERSATION_RUNTIME_MARK="${STATE_DIR}/conversation-runtime"
 HELPER="${REPO_ROOT}/scripts/lib/test-ops.ts"
 RELEASE_MANIFEST="${REPO_ROOT}/release-manifest.json"
 MIN_ENGINE_MAJOR=28
@@ -123,7 +130,7 @@ WAIT_TIMEOUT_SEC=600
 EXIT_REFUSED=3
 
 usage() {
-  sed -n '2,58p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2
+  sed -n '2,62p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2
   exit "$EXIT_USAGE"
 }
 
@@ -140,6 +147,7 @@ KEEP=0
 STOP=0
 SETUP_EMAIL=""
 SETUP_OUT=""
+CONVERSATION_RUNTIME=0
 INIT_ORIGIN=""
 INIT_API_PORT=""
 INIT_POSTGRES_PORT=""
@@ -154,8 +162,9 @@ case "$VERB" in
     MANIFEST="${1:-}"
     ;;
   deploy)
-    [ $# -eq 1 ] || usage
+    [ $# -ge 1 ] || usage
     MANIFEST="$1"
+    case "${*:2}" in "") ;; --conversation-runtime) CONVERSATION_RUNTIME=1 ;; *) usage ;; esac
     ;;
   upgrade)
     [ $# -ge 1 ] || usage
@@ -168,8 +177,11 @@ case "$VERB" in
       esac
     done
     ;;
-  status|start|stop)
+  status|stop)
     [ $# -eq 0 ] || usage
+    ;;
+  start)
+    case "$*" in "") ;; --conversation-runtime) CONVERSATION_RUNTIME=1 ;; *) usage ;; esac
     ;;
   setup-link)
     while [ $# -gt 0 ]; do
@@ -400,8 +412,13 @@ restorable_args() {
 # compose on the installation's settings: the env file through --env-file,
 # the release's images, and nothing else from the caller's environment,
 # which compose would otherwise prefer to the env file.
+conversation_runtime_on() {
+  [ "$CONVERSATION_RUNTIME" = 1 ] || [ -e "$CONVERSATION_RUNTIME_MARK" ]
+}
+
 ops_compose() {
-  local pass=(PATH="$PATH" HOME="$HOME") name
+  local pass=(PATH="$PATH" HOME="$HOME") name overlay=()
+  ! conversation_runtime_on || overlay=(-f "${REPO_ROOT}/infra/compose.conversation-runtime.yml")
   for name in DOCKER_HOST DOCKER_CONTEXT DOCKER_CONFIG DOCKER_CERT_PATH DOCKER_TLS_VERIFY; do
     [ -z "${!name:-}" ] || pass+=("${name}=${!name}")
   done
@@ -411,7 +428,7 @@ ops_compose() {
     WORKER_IMAGE_PREVIOUS_RUNTIME="$WORKER_IMAGE_PREVIOUS_RUNTIME" \
     docker compose --project-name "$PROJECT" --env-file "$ENV_FILE" --profile apps \
     -f "${REPO_ROOT}/infra/compose.core.yml" -f "${REPO_ROOT}/infra/compose.test-ops.yml" \
-    -f "${REPO_ROOT}/infra/compose.test-ops.${STORE}.yml" "$@"
+    -f "${REPO_ROOT}/infra/compose.test-ops.${STORE}.yml" ${overlay[@]+"${overlay[@]}"} "$@"
 }
 
 # The installation as its containers get it. Held in memory only: it
@@ -710,7 +727,9 @@ readyz() { curl -sS --max-time 3 "$API_URL/readyz" 2>/dev/null || true; }
 # starts only the named ones and what they depend on, so a service left out
 # would never run and never get a changed env file.
 start_apps() {
-  if ! ops_compose up -d --wait --wait-timeout "$WAIT_TIMEOUT_SEC" "$@" api scheduler reconciler slack maintenance; then
+  local runtime=()
+  ! conversation_runtime_on || runtime=(conversation-runtime)
+  if ! ops_compose up -d --wait --wait-timeout "$WAIT_TIMEOUT_SEC" "$@" api scheduler reconciler slack maintenance ${runtime[@]+"${runtime[@]}"}; then
     log "the installation did not become healthy; last log lines of the services that fail first:"
     ops_compose logs --no-color --tail 30 migrate egress-proxy scheduler api slack >&2 || true
     # A first deploy that fails leaves no current.json, so `stop` has nothing to take down.
@@ -879,6 +898,7 @@ deploy() {
   release_runtime
   start_apps
   settings_applied
+  [ "$CONVERSATION_RUNTIME" = 0 ] || : > "$CONVERSATION_RUNTIME_MARK"
   record_release "$MANIFEST" deploy
   log "deploy: done — the link that creates the first owner: scripts/test-ops.sh setup-link --email <address> --out <file>"
   log "deploy: then issue a key with scripts/test-ops.sh key create <owner> --scopes sessions:read,sessions:write"
@@ -1088,6 +1108,7 @@ start() {
     log "start: LocalStack was down, so its in-memory bucket is empty; the API gives up the checkpoints it held and their sessions wait in recovery_required. reseed, not start, puts the objects of a backup --stop back (https://jeongjaesoon.github.io/werft/ko/run-server/self-hosting/try-localstack/)"
   fi
   start_apps
+  [ "$CONVERSATION_RUNTIME" = 0 ] || : > "$CONVERSATION_RUNTIME_MARK"
   printf '%s start by %s: source %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$(id -un)" "$SOURCE_COMMIT" \
     >> "${STATE_DIR}/history.log"
   log "start: done"
@@ -1268,7 +1289,7 @@ reset() {
   docker volume ls -q --filter "label=${volume_namespace:-werft}.installation=${installation}" | xargs -r docker volume rm >/dev/null
   old="${STATE_DIR}/reset-$(date -u +%Y%m%dT%H%M%SZ).json"
   mv "$CURRENT" "$old"
-  rm -f "$IDENTITY" "$PENDING"
+  rm -f "$IDENTITY" "$PENDING" "$CONVERSATION_RUNTIME_MARK"
   rm -rf "$CARRY"
   printf '%s reset by %s: project %s, release %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$(id -un)" "$PROJECT" "$old" \
     >> "${STATE_DIR}/history.log"

@@ -229,6 +229,14 @@ scripts/test-ops.sh setup-link --email <admin-email> --out "$DEPLOYMENT_DIR/admi
 
 ファイル内の `accept_url`（なければコンソールアドレスの後ろに `accept_path`）を開き、指定したメールで管理者を作成します。ブラウザがない環境の手順とファイル項目は [最初の管理者と利用者 key の発行](/run-server/self-hosting/users-and-keys)を参照してください。リンクは一度使うと無効になり 24 時間で失効します。紛失・失効時は別ファイル名で再実行すると新しいリンクが発行され旧リンクは無効化されます。管理者作成後はファイルを作らず終了コード 1 で終了します。
 
+3. 会話ランタイム（Slack のメンションと DM にすぐ応答するプロセス）も動かすには、`deploy` に `--conversation-runtime` を付けます。すでにデプロイした環境では `start` に付けて追加します。一度付けると環境の状態に残り、以後の `start` と `upgrade` でもランタイムが一緒に動きます。
+
+```bash
+scripts/test-ops.sh start --conversation-runtime
+```
+
+ランタイムはメモリを `2560m` 追加で使います。env ファイルに入れる値はありません。ランタイムが API に登録して自分用のシークレットを受け取ります。`scripts/test-ops.sh status` で `conversation-runtime` が healthy であることを確認してください。止めるには `stop` したあと `/var/lib/werft/test-ops/conversation-runtime`（`TEST_OPS_STATE_DIR` を変えた場合はその配下）を削除して `start` します。
+
 ## 確認 [#확인]
 
 ```bash

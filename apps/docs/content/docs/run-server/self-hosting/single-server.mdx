@@ -229,6 +229,14 @@ scripts/test-ops.sh setup-link --email <admin-email> --out "$DEPLOYMENT_DIR/admi
 
 파일 안의 `accept_url`(없으면 콘솔 주소 뒤에 `accept_path`)을 열어 지정한 이메일로 admin을 만든다. 브라우저가 없는 환경의 절차와 파일 형식은 [첫 admin과 사용자 key 발급](/run-server/self-hosting/users-and-keys)을 본다. 링크는 한 번 쓰면 무효가 되고 24시간 뒤 만료되며, 분실·만료 시 새 파일 이름으로 다시 발급하면 앞 링크가 무효화된다. admin이 이미 생성된 뒤에는 링크를 만들지 않고 종료 코드 1로 끝난다.
 
+3. 대화 런타임(Slack 멘션·DM에 바로 답하는 프로세스)을 함께 띄우려면 `deploy`에 `--conversation-runtime`을 붙인다. 이미 설치했다면 `start`에 붙여 더한다. 한 번 붙이면 설치 상태에 남아 이후의 `start`·`upgrade`도 런타임을 함께 띄운다.
+
+```bash
+scripts/test-ops.sh start --conversation-runtime
+```
+
+런타임은 메모리 `2560m`를 더 쓴다. env 파일에 따로 넣을 값은 없다. 런타임이 api에 등록해 제 비밀 값을 받는다. `scripts/test-ops.sh status`에서 `conversation-runtime`이 healthy인지 확인한다. 끄려면 `stop`한 뒤 `/var/lib/werft/test-ops/conversation-runtime`(`TEST_OPS_STATE_DIR`를 바꿨으면 그 아래)을 지우고 `start`한다.
+
 ## 확인
 
 ```bash
