@@ -1,4 +1,6 @@
 import {
+  AGENT_BUDGET_ALERT_LINE_VALUES,
+  type AgentBudgetAlertLine,
   BUDGET_ACCOUNT_KIND_VALUES,
   BUDGET_LIMIT_SUBJECT_VALUES,
   BUDGET_RESERVATION_STATE_VALUES,
@@ -430,6 +432,41 @@ export const budgetAdjustments = pgTable(
     check(
       "budget_adjustments_amount_check",
       sql`${budgetCostOk(table.reportedCostUsd)} AND ${budgetTokensOk(table.reportedTokens)} AND ${table.costUsd} <> 'NaN' AND ${table.tokens} BETWEEN -9007199254740991 AND 9007199254740991`,
+    ),
+  ],
+);
+
+// An agent's account's month reaching a line of its budget, in percent:
+// written once by the reserve that reached it, under the account row's
+// lock, and kept. The agent's admins read it; the Slack role tells the
+// agent's home channel of it.
+export const agentBudgetAlerts = pgTable(
+  "agent_budget_alerts",
+  {
+    accountId: uuid("account_id")
+      .$type<BudgetAccountId>()
+      .notNull()
+      .references(() => budgetAccounts.id),
+    line: integer().$type<AgentBudgetAlertLine>().notNull(),
+    workspaceId: uuid("workspace_id")
+      .notNull()
+      .references(() => workspaces.id),
+    // The budget the line was reached at: a raise past it may leave the line
+    // behind.
+    limitUsd: numeric("limit_usd", {
+      precision: 14,
+      scale: 6,
+      mode: "number",
+    }).notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.accountId, table.line] }),
+    check(
+      "agent_budget_alerts_value_check",
+      sql`${table.line} IN (${sql.raw(AGENT_BUDGET_ALERT_LINE_VALUES.join(", "))}) AND ${table.limitUsd} > 0`,
     ),
   ],
 );

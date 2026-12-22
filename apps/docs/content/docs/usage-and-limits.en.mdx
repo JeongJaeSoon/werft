@@ -142,6 +142,21 @@ API callers do not receive this `403` directly. The blocked turn fails, the sess
 
 On private-network connections, models without a known price are counted at 0 cost. `budget_owner` identifies the refusing account (`team`, `user`, or `agent` for an agent's monthly budget; `team` and `user` appear only when a reservation made before agents had accounts is read again), and mention turns refused by a budget account post one notice line without retrying ([Slack](/integrations/slack)).
 
+## Agent budget alerts (80% and 100%)
+
+When an agent reaches 80% of its monthly budget, its own work (routines, watched items, stepping into conversations) stops. At 100%, work that people, API keys, and Slack bots ask for stops too. You are alerted both times.
+
+- **Home inbox**: shows one line per agent for as long as its work is stopped. Workspace admins see every agent, and agent admins see their own. The line goes away when the month ends or when you raise the budget enough for the work to start again. The API is `GET /v1/agent-budget-alerts`.
+- **Slack**: posts one line at the top of the agent's home channel. The 80% and 100% lines are posted once a month each, even if you raise the budget and lower it again.
+
+The alert stays in the inbox and is not posted to Slack in these cases:
+
+- The agent has no home channel, or the channel is disconnected or under an emergency stop.
+- The home channel is shared with another organization, or Slack could not confirm whether it is.
+- The month ended or the budget was raised before the line was posted.
+
+An agent with a budget of 0 never runs, so it has no alerts.
+
 ## Read next
 
 - [Status and lifecycle](/sessions/lifecycle): session usage APIs and pause states

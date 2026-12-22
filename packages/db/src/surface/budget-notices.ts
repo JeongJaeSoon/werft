@@ -1,0 +1,66 @@
+import type { SurfaceBudgetNoticeTarget } from "@werft-ai/platform";
+import { type SQL, sql } from "drizzle-orm";
+import { standingAgentBudgetAlerts } from "../limits/index.ts";
+import type { Database } from "../queries.ts";
+import { rowsOf } from "../statement-rows.ts";
+import { noticeLocale } from "./notice-locale.ts";
+
+/**
+ * The line each agent stands at, with the home channel to tell of it: only a
+ * home binding that is `ready`, live, not stopped in an emergency and not
+ * known to be shared with another organization, of a live agent with its
+ * identity, install and app. `key` is the one the adapter's
+ * slackBudgetNoticeDedupeKey makes, spelled in SQL.
+ */
+const tellable = () => sql`(
+  SELECT al.workspace_id, a.id AS agent_id, sa.id AS slack_app_id,
+    b.installation_id, b.external_surface_id AS channel_id, al.account_id,
+    al.line, al.created_at, a.active_release_id,
+    'budget-alert:' || al.account_id || ':' || al.line AS key
+  FROM ${standingAgentBudgetAlerts()} al
+  JOIN agents a ON a.id = al.agent_id AND a.workspace_id = al.workspace_id
+    AND a.status = 'active' AND a.deleted_at IS NULL
+  JOIN surface_bindings b ON b.agent_id = a.id
+    AND b.workspace_id = a.workspace_id AND b.surface = 'slack' AND b.home
+    AND b.status = 'ready' AND b.revoked_at IS NULL
+    AND b.emergency_stopped_at IS NULL AND NOT b.external_shared
+    AND b.external_surface_id IS NOT NULL
+  JOIN agent_identities ai ON ai.installation_id = b.installation_id
+    AND ai.agent_id = b.agent_id AND ai.status = 'active'
+  JOIN slack_installations i ON i.id = b.installation_id
+    AND i.status <> 'revoked'
+  JOIN slack_apps sa ON sa.app_id = i.app_id AND sa.state <> 'deleted')`;
+
+/**
+ * The lines agents stand at whose home channel was not told yet, oldest
+ * first. A row of the key in any state counts as told, so a line goes out
+ * once at most.
+ */
+export async function untoldBudgetAlerts(
+  db: Database,
+  limit: number,
+): Promise<SurfaceBudgetNoticeTarget[]> {
+  return rowsOf<SurfaceBudgetNoticeTarget>(
+    await db.execute(sql`
+      SELECT tell.workspace_id AS "workspaceId", tell.agent_id AS "agentId",
+        tell.slack_app_id AS "slackAppId",
+        tell.installation_id AS "installationId",
+        tell.channel_id AS "channelId", tell.account_id AS "accountId",
+        tell.line,
+        ${noticeLocale(sql`tell.active_release_id`, sql`NULL`)} AS locale
+      FROM ${tellable()} tell
+      WHERE NOT EXISTS (
+        SELECT 1 FROM slack_outbox o WHERE o.dedupe_key = tell.key)
+      ORDER BY tell.created_at, tell.account_id
+      LIMIT ${limit}`),
+  );
+}
+
+/**
+ * SQL: the outbox row `row`, a `budget_notice`, may still go. The month may
+ * have ended, the budget been raised or the home moved while it waited.
+ */
+export const budgetNoticeHolds = (row: SQL): SQL => sql`EXISTS (
+  SELECT 1 FROM ${tellable()} tell
+  WHERE tell.key = ${row}.dedupe_key AND tell.channel_id = ${row}.channel_id
+    AND tell.installation_id = ${row}.installation_id)`;

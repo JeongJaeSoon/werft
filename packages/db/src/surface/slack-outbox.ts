@@ -151,6 +151,7 @@ import {
 } from "../sessions/index.ts";
 import { sqlLiterals } from "../sql-literals.ts";
 import { rowsOf } from "../statement-rows.ts";
+import { budgetNoticeHolds, untoldBudgetAlerts } from "./budget-notices.ts";
 import {
   closingReportMode,
   mirrorsInstructions,
@@ -319,6 +320,7 @@ const addressed = (
   -- A line to an agent's admin has no session on its row: an image from
   -- before it closes every row with a session and no link in the thread.
   AND (${row}.kind <> 'agent_admin_dm' OR ${agentAdminDmHolds(db, row)})
+  AND (${row}.kind <> 'budget_notice' OR ${budgetNoticeHolds(row)})
   -- An approval wait's direct message goes to a person, not to a thread.
   AND (${row}.session_id IS NULL OR ${row}.kind = 'approval_dm' OR EXISTS (
     SELECT 1 FROM session_links l
@@ -1611,6 +1613,7 @@ export function createPostgresSlackOutboxStore(
 
     unnoticedChannels: (limit) =>
       unnoticedSlackChannels(db, { limit, versions: noticeVersions }),
+    untoldBudgetAlerts: (limit) => untoldBudgetAlerts(db, limit),
 
     async capacityWaits(limit, waitedMs) {
       // The key the adapter's slackCapacityWaitDedupeKey makes, spelled in SQL.

@@ -118,6 +118,7 @@ import { roleLogger } from "../role-logger.ts";
 import { wireAuthorization } from "../wiring/authorization.ts";
 import {
   createOutboxSlackNoticeSink,
+  createSlackAudience,
   createSlackAudienceCache,
   createSlackBotApi,
   drainSlackInbox,
@@ -1131,6 +1132,7 @@ export async function main(
       }),
       logger,
     );
+    const bindings = createPostgresSurfaceBindingStore(db);
     // A routines' step that fails is logged and leaves the answers their pass.
     await slackRoutinesThenOutbox(
       config,
@@ -1153,8 +1155,9 @@ export async function main(
           slack: slackApi,
           botToken,
           delivery: tracedSlackDelivery(tracer, delivery),
-          bindings: createPostgresSurfaceBindingStore(db),
+          bindings,
           members,
+          audience: createSlackAudience({ slack: slackApi, bindings, logger }),
           logger,
           consoleOrigin,
           deadline,

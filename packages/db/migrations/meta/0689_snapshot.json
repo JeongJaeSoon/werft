@@ -1,5 +1,5 @@
 {
-  "id": "621048e6-4f7d-4176-b08f-482306d74b28",
+  "id": "a6911cfa-ac0a-493b-b8a5-6ba4dd325382",
   "prevId": "2d6b67fa-4532-4af9-af6b-b2f08ed69262",
   "version": "7",
   "dialect": "postgresql",
@@ -15198,6 +15198,90 @@
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.agent_budget_alerts": {
+      "name": "agent_budget_alerts",
+      "schema": "",
+      "columns": {
+        "account_id": {
+          "name": "account_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "line": {
+          "name": "line",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "workspace_id": {
+          "name": "workspace_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "limit_usd": {
+          "name": "limit_usd",
+          "type": "numeric(14, 6)",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "agent_budget_alerts_account_id_budget_accounts_id_fk": {
+          "name": "agent_budget_alerts_account_id_budget_accounts_id_fk",
+          "tableFrom": "agent_budget_alerts",
+          "tableTo": "budget_accounts",
+          "columnsFrom": [
+            "account_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "agent_budget_alerts_workspace_id_workspaces_id_fk": {
+          "name": "agent_budget_alerts_workspace_id_workspaces_id_fk",
+          "tableFrom": "agent_budget_alerts",
+          "tableTo": "workspaces",
+          "columnsFrom": [
+            "workspace_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "agent_budget_alerts_account_id_line_pk": {
+          "name": "agent_budget_alerts_account_id_line_pk",
+          "columns": [
+            "account_id",
+            "line"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "agent_budget_alerts_value_check": {
+          "name": "agent_budget_alerts_value_check",
+          "value": "\"agent_budget_alerts\".\"line\" IN (80, 100) AND \"agent_budget_alerts\".\"limit_usd\" > 0"
+        }
+      },
       "isRLSEnabled": false
     },
     "public.budget_accounts": {
@@ -32430,7 +32514,7 @@
         },
         "slack_outbox_kind_check": {
           "name": "slack_outbox_kind_check",
-          "value": "\"slack_outbox\".\"kind\" IN ('instruction', 'reply', 'notice', 'failure_notice', 'input_notice', 'welcome', 'action_notice', 'model_notice', 'input_mirror', 'channel_notice', 'progress', 'reaction', 'conversation_reply', 'emergency_stop_notice', 'approval_dm', 'task_proposal', 'routine_notice', 'routine_proposal', 'channel_introduction', 'publish_notice', 'channel_scope_notice', 'agent_admin_dm', 'listen_change', 'publish_dm', 'look_around_post', 'look_around_proposal')"
+          "value": "\"slack_outbox\".\"kind\" IN ('instruction', 'reply', 'notice', 'failure_notice', 'input_notice', 'welcome', 'action_notice', 'model_notice', 'input_mirror', 'channel_notice', 'progress', 'reaction', 'conversation_reply', 'emergency_stop_notice', 'approval_dm', 'task_proposal', 'routine_notice', 'routine_proposal', 'channel_introduction', 'publish_notice', 'channel_scope_notice', 'agent_admin_dm', 'listen_change', 'publish_dm', 'look_around_post', 'look_around_proposal', 'budget_notice')"
         },
         "slack_outbox_conversation_reply_check": {
           "name": "slack_outbox_conversation_reply_check",

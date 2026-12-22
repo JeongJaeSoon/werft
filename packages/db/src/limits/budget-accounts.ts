@@ -11,6 +11,7 @@ import {
   type BudgetReserveInput,
   type BudgetReserveResult,
   type BudgetSettleResult,
+  budgetAlertLines,
   budgetRefusalReason,
   ROOT_NONE_LIMIT_PERCENT,
 } from "@werft-ai/platform";
@@ -33,6 +34,7 @@ import {
   conversationCalls,
 } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
+import { recordAgentBudgetAlertsIn } from "./budget-alerts.ts";
 import { budgetDay, budgetMonthRow, budgetMonthStart } from "./budget-month.ts";
 
 /** What a budget limit row is for. */
@@ -326,7 +328,18 @@ export async function reserveBudgetIn(
   const accountId = account?.id ?? null;
   const unknownPriceAdmits =
     admitsUnknownPrice === undefined || (await admitsUnknownPrice(accountId));
+  // The lines of an agent's budget this reserve reached, kept once a month.
+  const alert = async (reserved: BudgetAmount, refusedByBudget: boolean) => {
+    if (owner?.kind !== "agent" || account === null) return;
+    await recordAgentBudgetAlertsIn(tx, {
+      workspaceId: input.workspaceId,
+      accountId: account.id,
+      limitUsd: limit?.costUsd ?? 0,
+      lines: budgetAlertLines({ ...judged, reserved, refusedByBudget }),
+    });
+  };
   if (!admitted) {
+    await alert({ costUsd: 0, tokens: 0 }, true);
     const reason = budgetRefusalReason(judged);
     const limitBy =
       reason === "reserve"
@@ -369,6 +382,7 @@ export async function reserveBudgetIn(
       })
       .where(eq(budgetAccounts.id, account.id));
   }
+  await alert({ costUsd, tokens }, false);
   return { outcome: "reserved", accountId, rootKind: input.choice.rootKind };
 }
 

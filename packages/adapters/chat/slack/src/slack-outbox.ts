@@ -18,6 +18,11 @@ import {
   type RowDeliveryInput,
   SLACK_RETRY_AFTER_MAX_MS,
 } from "./outbox-delivery.ts";
+import type { SlackAudience } from "./slack-audience.ts";
+import {
+  budgetNoticeWithheld,
+  enqueueSlackBudgetNotices,
+} from "./slack-budget-notice.ts";
 import {
   SLACK_CARD_SETTLE_TIMING,
   settleSlackCards,
@@ -138,6 +143,11 @@ export async function drainSlackOutbox(deps: {
    * sent.
    */
   members?: Pick<SlackChannelMembers, "membership">;
+  /**
+   * Whether another organization shares a channel, asked as a budget line is
+   * sent. Without it, none is sent.
+   */
+  audience?: Pick<SlackAudience, "channelSharing">;
   logger: SlackInboxLogger;
   consoleOrigin: string | null;
   batchSize: number;
@@ -258,6 +268,12 @@ export async function drainSlackOutbox(deps: {
       case "decision":
         return deps.delivery.approvable.requestDecision(input);
       case "direct":
+        if (input.row.kind === "budget_notice") {
+          return (
+            (await budgetNoticeWithheld(deps, input)) ??
+            deps.delivery.direct(input)
+          );
+        }
         return deps.delivery.direct(input);
     }
   };
@@ -343,6 +359,10 @@ export async function drainSlackOutbox(deps: {
     limit: deps.batchSize,
   });
   drain.enqueued += await enqueueSlackChannelNotices({
+    outbox: deps.outbox,
+    limit: deps.batchSize,
+  });
+  drain.enqueued += await enqueueSlackBudgetNotices({
     outbox: deps.outbox,
     limit: deps.batchSize,
   });

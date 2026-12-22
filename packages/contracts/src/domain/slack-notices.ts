@@ -10,6 +10,7 @@ import {
   TURN_WORKER_GONE_REASON,
 } from "../worker-protocol/turn-reasons.ts";
 import {
+  type AgentBudgetAlertLine,
   type BudgetOwnerKind,
   type BudgetZeroReader,
   type NamedAdmins,
@@ -274,6 +275,12 @@ const SLACK_NOTICE_MESSAGES_KO = {
     "이 메시지를 받아 뒀어요. 이 작업은 답을 기다리다 일시 정지돼 있어요. 웹의 세션에서 요청에 답하면 그 답부터 반영하고, 이 메시지를 이어서 처리해요.",
   // The channel's one line when an admin emergency-stops the agent there.
   emergencyStop: "관리자가 이 에이전트를 멈췄어요",
+  // The home channel's line, once a month each, when the agent's account
+  // reaches a line of its monthly budget.
+  budgetAlert80:
+    "이 에이전트가 이번 달 예산의 80%에 닿아 스스로 하는 일(루틴, 지켜보는 일, 끼어드는 대화)을 멈췄어요. 사람이 시킨 일은 예산에 닿을 때까지 해요. 다음 달 1일에 다시 시작하고, 그 전에는 워크스페이스 어드민이 예산을 올리면 풀려요.",
+  budgetAlert100:
+    "이 에이전트가 이번 달 예산에 닿아 사람이 시킨 일도 멈췄어요. 다음 달 1일에 다시 시작하고, 그 전에는 워크스페이스 어드민이 예산을 올리면 풀려요.",
   workPausedEmergencyStop:
     "관리자가 이 채널의 에이전트를 멈췄을 때 이 작업도 일시 정지됐어요. 웹의 세션에서 다시 시작해야 이어져요. 멘션으로는 풀리지 않아요.",
   // Paused for heavy token use: a person's mention carries it on, unless its
@@ -678,6 +685,10 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     workPausedInputHeld:
       "このメッセージを受け取りました。この作業は回答を待ったまま一時停止しています。Webのセッションでリクエストに答えると、その回答を先に反映してから、このメッセージを処理します。",
     emergencyStop: "管理者がこのエージェントを停止しました",
+    budgetAlert80:
+      "このエージェントは今月の予算の80%に達したため、自発的な作業（ルーティン、見守り、会話への参加）を停止しました。人が依頼した作業は予算に達するまで続けます。翌月1日に再開し、それより前でもワークスペース管理者が予算を上げると再開します。",
+    budgetAlert100:
+      "このエージェントは今月の予算に達したため、人が依頼した作業も停止しました。翌月1日に再開し、それより前でもワークスペース管理者が予算を上げると再開します。",
     workPausedEmergencyStop:
       "管理者がこのチャンネルのエージェントを停止したときに、この作業も一時停止しました。Webのセッションで再開すると続きます。メンションでは再開できません。",
     workPausedHeavyTokenUse:
@@ -1019,6 +1030,10 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     workPausedInputHeld:
       "I've kept this message. This task is paused while it waits for an answer. Once the request is answered in its session on the web, I apply the answer first and then take this message.",
     emergencyStop: "An admin stopped this agent",
+    budgetAlert80:
+      "This agent reached 80% of this month's budget, so its own work (routines, watched items, stepping into conversations) has stopped. Work people ask for goes on until it reaches the whole budget. Its own work starts again on the 1st of next month, or sooner if a workspace admin raises the budget.",
+    budgetAlert100:
+      "This agent reached this month's budget, so work people ask for has stopped too. It starts again on the 1st of next month, or sooner if a workspace admin raises the budget.",
     workPausedEmergencyStop:
       "This task was paused when an admin stopped the agent in this channel. It continues once it's resumed from its session on the web. A mention won't resume it.",
     workPausedHeavyTokenUse:
@@ -1189,6 +1204,14 @@ export const BUDGET_ACCOUNT_NOTICE: Readonly<
   user: "budgetAccountUser",
   team: "budgetAccountTeam",
   agent: "budgetAccountAgent",
+};
+
+/** The home channel's line for each line of an agent's budget. */
+export const AGENT_BUDGET_ALERT_NOTICE: Readonly<
+  Record<AgentBudgetAlertLine, SlackNoticeMessage>
+> = {
+  80: "budgetAlert80",
+  100: "budgetAlert100",
 };
 
 // Every refusal has a notice, so a new reason code cannot reach Slack as

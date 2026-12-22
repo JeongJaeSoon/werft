@@ -5374,6 +5374,32 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/agent-budget-alerts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Agents stopped by their monthly budget
+         * @description Lists the agents you may read the budget of whose work the monthly budget has stopped, one alert per agent, oldest first. Workspace admins see every agent and an agent's admins see their own. Anyone else gets an empty list.
+         *
+         *     `percent` is 80 when the agent's own work has stopped (routines, watched items, stepping into conversations) and 100 when work that people, API keys and Slack bots ask for has stopped too.
+         *
+         *     An alert goes away when the month ends, or when the budget is raised enough for the work to go on. An agent with a budget of 0 has none.
+         *
+         *     **Auth:** console only (cookie session); not for external callers; no scope.
+         */
+        get: operations["listAgentBudgetAlerts"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/agents/{id}/routines": {
         parameters: {
             query?: never;
@@ -20642,6 +20668,28 @@ export interface components {
                 }[];
             }[];
             next_cursor: string | null;
+        };
+        ListAgentBudgetAlertsResponse: {
+            items: {
+                /** Format: uuid */
+                agent_id: string;
+                agent_name: string;
+                /**
+                 * @description The share of the monthly budget the agent reached. At 80 its own work has stopped. At 100 work that others ask for has stopped too.
+                 * @enum {number}
+                 */
+                percent: 80 | 100;
+                /**
+                 * Format: date
+                 * @description The first day of the budget month.
+                 */
+                period_start: string;
+                /**
+                 * Format: date-time
+                 * @description When the agent first reached that share this month. Lowering the budget again does not change it.
+                 */
+                reached_at: string;
+            }[];
         };
         ListRoutinesResponse: {
             on_count: number;
@@ -59087,6 +59135,72 @@ export interface operations {
                         error?: {
                             /** @enum {string} */
                             code?: "FORBIDDEN";
+                        };
+                    };
+                };
+            };
+            500: components["responses"]["InternalError"];
+            /** @description - `BACKEND_UNAVAILABLE`: Storage is unavailable or the request exceeded its 30-second deadline. Retry the same request, with the same `Idempotency-Key`, after `Retry-After`. */
+            503: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    "Retry-After": components["headers"]["RetryAfter"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "BACKEND_UNAVAILABLE";
+                        };
+                    };
+                };
+            };
+        };
+    };
+    listAgentBudgetAlerts: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The alerts of the agents you may read. */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "items": [
+                     *         {
+                     *           "agent_id": "8d2c4f1a-6b3e-4a9d-b7c5-2e1f0a9b8c7d",
+                     *           "agent_name": "release keeper",
+                     *           "percent": 80,
+                     *           "period_start": "2026-12-01",
+                     *           "reached_at": "2026-12-14T11:20:00.000Z"
+                     *         }
+                     *       ]
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ListAgentBudgetAlertsResponse"];
+                };
+            };
+            /** @description - `UNAUTHORIZED`: No credential, a malformed bearer token, an unknown or revoked API key, or a missing or expired session cookie. */
+            401: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "UNAUTHORIZED";
                         };
                     };
                 };

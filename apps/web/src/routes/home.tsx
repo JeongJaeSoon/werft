@@ -102,6 +102,7 @@ import {
 import { objectParticle } from "../i18n/korean-particle.ts";
 import { expiryState } from "./api-keys.tsx";
 import { useInstallationLimits } from "./execution-now.tsx";
+import { HomeBudgetAlerts } from "./home-budget-alerts.tsx";
 import { HomeDayResult } from "./home-day-result.tsx";
 import {
   githubStep,
@@ -816,6 +817,7 @@ export function HomeScreen() {
         ) : null}
         {checklistShown ? <Checklist steps={steps} /> : null}
         <HomeDayResult />
+        <HomeBudgetAlerts />
         <ApprovalInbox
           source="answerable"
           layout="summary"

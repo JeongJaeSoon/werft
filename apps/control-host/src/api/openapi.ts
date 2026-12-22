@@ -201,6 +201,7 @@ import {
   listAchievementTypesResponseSchema,
   listAdministeredAgentsResponseSchema,
   listAdminSessionsResponseSchema,
+  listAgentBudgetAlertsResponseSchema,
   listAgentBudgetsQuerySchema,
   listAgentBudgetsResponseSchema,
   listAgentEgressAllowRequestsQuerySchema,
@@ -1140,6 +1141,7 @@ const responseComponents = {
   AgentBudgetLimitResponse: agentBudgetLimitResponseSchema,
   PutAgentBudgetLimitResponse: putAgentBudgetLimitResponseSchema,
   ListAgentBudgetsResponse: listAgentBudgetsResponseSchema,
+  ListAgentBudgetAlertsResponse: listAgentBudgetAlertsResponseSchema,
   ListRoutinesResponse: listRoutinesResponseSchema,
   PreviewRoutineRequest: previewRoutineRequestSchema,
   RoutineCounts: routineCountsSchema,
@@ -9881,6 +9883,33 @@ export const API_ROUTE_DECLARATIONS = [
       },
     },
     errors: [400, 401, 403, 503],
+  },
+  {
+    method: "get",
+    path: "/v1/agent-budget-alerts",
+    operationId: "listAgentBudgetAlerts",
+    tag: "Agents",
+    summary: "Agents stopped by their monthly budget",
+    description:
+      "Lists the agents you may read the budget of whose work the monthly budget has stopped, one alert per agent, oldest first. Workspace admins see every agent and an agent's admins see their own. Anyone else gets an empty list.\n\n`percent` is 80 when the agent's own work has stopped (routines, watched items, stepping into conversations) and 100 when work that people, API keys and Slack bots ask for has stopped too.\n\nAn alert goes away when the month ends, or when the budget is raised enough for the work to go on. An agent with a budget of 0 has none.",
+    auth: "session",
+    success: {
+      status: 200,
+      schema: "ListAgentBudgetAlertsResponse",
+      description: "The alerts of the agents you may read.",
+      example: {
+        items: [
+          {
+            agent_id: EXAMPLE_AGENT_ID,
+            agent_name: "release keeper",
+            percent: 80,
+            period_start: "2026-12-01",
+            reached_at: "2026-12-14T11:20:00.000Z",
+          },
+        ],
+      },
+    },
+    errors: [401, 503],
   },
   {
     method: "get",
