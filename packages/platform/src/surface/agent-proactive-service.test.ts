@@ -30,6 +30,7 @@ function storeOf(
   return {
     read: async () => {
       calls.push("read");
+      if (refusal === "not_found") return null;
       return {
         state: { state: "on" },
         switchesMentionPath: false,
@@ -66,6 +67,17 @@ const refusalOf = (work: Promise<unknown>) =>
   );
 
 describe("the agent proactive service", () => {
+  test("an agent the store no longer has is not found", async () => {
+    const service = createAgentProactiveService({
+      authorization: allowing("agent.settings_read"),
+      store: storeOf([], "not_found"),
+    });
+    expect(await refusalOf(service.read(person("web"), agentId))).toEqual({
+      code: "NOT_FOUND",
+      reason: undefined,
+    });
+  });
+
   test("a reader who may not manage is told so", async () => {
     const service = createAgentProactiveService({
       authorization: allowing("agent.settings_read"),

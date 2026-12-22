@@ -399,13 +399,13 @@ describe("turning an agent's speaking first on", () => {
     expect(await receipts("set_conversation_rollout")).toEqual([]);
   });
 
-  test.each<["off" | "shadow", boolean]>([
-    ["off", true],
-    ["off", false],
-    ["shadow", true],
+  test.each<[string, "off" | "shadow", boolean]>([
+    ["off, own switch on", "off", true],
+    ["off, own switch off", "off", false],
+    ["shadow, own switch on", "shadow", true],
   ])(
-    "a switch a person set to %s (own switch %s) is raised to on in the same transaction, each open thread keeping its report mode",
-    async (rollout, enabled) => {
+    "a switch a person set to %s is raised to on in the same transaction, each open thread keeping its report mode",
+    async (_name, rollout, enabled) => {
       await hold({ enabled, rollout });
       const thread = await openThread();
 
