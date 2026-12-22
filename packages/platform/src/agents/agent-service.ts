@@ -140,7 +140,7 @@ export async function resolveAgentRelease(
         ?.kind === "codex_app_server";
     throw new SessionServiceError(
       "RELEASE_SPEC_UNAVAILABLE",
-      `Connection ${connectionId} of this release is disabled or not in this host's settings${ranCodex ? " (it ran the Codex engine, which has been removed)" : ""}; release the version again on an enabled connection`,
+      `Connection ${connectionId} of these settings is disabled or not in this host's settings${ranCodex ? " (it ran the Codex engine, which has been removed)" : ""}; choose an enabled connection in the agent's settings and save`,
       undefined,
       { reason_code: "connection_missing", connection_id: connectionId },
     );
@@ -154,7 +154,7 @@ export async function resolveAgentRelease(
   if (model !== undefined && !connectionModels(connection).includes(model)) {
     throw new SessionServiceError(
       "RELEASE_SPEC_UNAVAILABLE",
-      `Model ${model} of this release was taken off the model list of connection ${connectionId}; release the version again on a model the connection offers`,
+      `Model ${model} of these settings was taken off the model list of connection ${connectionId}; choose a model the connection offers in the agent's settings and save`,
       undefined,
       { reason_code: "model_removed", connection_id: connectionId },
     );
@@ -169,7 +169,7 @@ export async function resolveAgentRelease(
 function removedRuntime(connectionId: string): SessionServiceError {
   return new SessionServiceError(
     "RELEASE_SPEC_UNAVAILABLE",
-    `Connection ${connectionId} of this release ran a runtime this build does not run; release the version again on an enabled connection`,
+    `Connection ${connectionId} of these settings ran a runtime this build does not run; choose an enabled connection in the agent's settings and save`,
     undefined,
     { reason_code: "connection_missing", connection_id: connectionId },
   );
@@ -185,7 +185,7 @@ export function releaseUnreadable(
 ): SessionServiceError {
   return new SessionServiceError(
     "RELEASE_SPEC_UNAVAILABLE",
-    `Release ${unreadable.id} was stored by a newer build and this build cannot read it; upgrade to a newer build, or activate another release`,
+    `The agent's settings (${unreadable.id}) were stored by a newer build and this build cannot read them; upgrade to a newer build, or restore earlier settings from the agent's change history`,
     undefined,
     {
       reason_code: "release_unreadable",

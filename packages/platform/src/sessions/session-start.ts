@@ -443,11 +443,11 @@ export function sessionStart(
           new SessionServiceError(
             "UNSUPPORTED_CAPABILITY",
             connection === undefined
-              ? `Connection ${release.connection_id} of this release is disabled or not in this host's settings`
+              ? `Connection ${release.connection_id} of this agent is disabled or not in this host's settings`
               : staleRuntime
-                ? `The release runs ${runtime?.kind ?? "an unknown runtime"} ${runtime?.version ?? ""}, which the current worker images do not ship; release the agent again`
+                ? `The agent runs ${runtime?.kind ?? "an unknown runtime"} ${runtime?.version ?? ""}, which the current worker images do not ship; save a change to the agent's settings to move it to one they do`
                 : model === undefined
-                  ? `Model ${wantedModel} is not on the model list of connection ${release.connection_id}; ${input.body.model === undefined ? "release the agent again on a model the connection offers" : "name a model the connection offers"}`
+                  ? `Model ${wantedModel} is not on the model list of connection ${release.connection_id}; ${input.body.model === undefined ? "choose a model the connection offers in the agent's settings and save" : "name a model the connection offers"}`
                   : `Repository ${repositoryId} is not in this host's catalog`,
           ),
       }).response;

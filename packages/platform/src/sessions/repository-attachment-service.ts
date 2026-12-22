@@ -339,7 +339,7 @@ export function createRepositoryAttachmentService(deps: {
           reason === "attempt_ended"
             ? "The attempt that asked has ended"
             : reason === "allowed_in_newer_release"
-              ? `GitHub work refused: ${reason}. The agent's active release allows this repository, but this session keeps the release it started with. A new session (in Slack, a new thread) can attach it; it does not need to be allowed again.`
+              ? `GitHub work refused: ${reason}. The agent's current settings allow this repository, but this session keeps the ones it started with. A new session (in Slack, a new thread) can attach it; it does not need to be allowed again.`
               : `GitHub work refused: ${reason}`;
         const receiptId = await store.recordRefusal({
           ownerId: context.ownerId,
