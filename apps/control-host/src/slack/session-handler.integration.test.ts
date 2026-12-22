@@ -64,6 +64,7 @@ import {
   createPostgresAgentStore,
   createPostgresConversationCalls,
   createPostgresConversationReadToolStore,
+  createPostgresConversationRuntimeTokenStore,
   createPostgresConversationStore,
   createPostgresConversationTurnQueue,
   createPostgresCredentialBindingStore,
@@ -116,6 +117,7 @@ import {
   createTopicSessionChecks,
   createWorkerGateway,
   hashConversationCallToken,
+  hashToken,
   type M1Judge,
   type M1Speaker,
   type M1Spoken,
@@ -148,8 +150,8 @@ import { and, asc, eq, type SQL, sql } from "drizzle-orm";
 import { drizzle as drizzlePostgres } from "drizzle-orm/node-postgres";
 import { drizzle } from "drizzle-orm/pglite";
 import { Pool } from "pg";
+import { conversationRuntimeTokenOf } from "../api/conversation-runtime.ts";
 import { TEST_RUNTIMES } from "../testing/catalog.ts";
-import { envRuntimeTokenOf } from "../testing/runtime-tokens.ts";
 import {
   seedSettings,
   settingsCatalog,
@@ -7850,11 +7852,15 @@ describe.each(ENGINES)(
         let unblockModel = Promise.withResolvers<Response>();
         const decisionScene = scene === "T-D2" || scene === "T-D3";
         const token = randomUUID();
+        // In the token table, as the API puts its own bearers there at
+        // start: a lease checks the row.
+        const tokens = createPostgresConversationRuntimeTokenStore(db);
+        await tokens.adoptEnv([hashToken(token)], new Date());
         const runtime = await conversationResumeRuntime({
           turns,
           readTools,
           token,
-          runtimeTokenOf: envRuntimeTokenOf([token]),
+          runtimeTokenOf: conversationRuntimeTokenOf(tokens),
           ...(decisionScene
             ? { stopAtDecision: scene === "T-D2" ? "after" : "before" }
             : {}),
