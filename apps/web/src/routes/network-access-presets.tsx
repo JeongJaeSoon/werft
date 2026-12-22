@@ -19,6 +19,7 @@ import {
   FieldLabel,
   FieldLegend,
   FieldSet,
+  Heading,
   Input,
   NativeSelect,
   NativeSelectOption,
@@ -304,9 +305,7 @@ export function PendingRows({
       className="flex flex-col gap-[var(--werft-space-block)]"
     >
       <div className="flex flex-col gap-1">
-        <Text as="h2" id={heading} weight="medium">
-          {t("networkAccess.pending.title")}
-        </Text>
+        <Heading id={heading}>{t("networkAccess.pending.title")}</Heading>
         <Text variant="sub">{t("networkAccess.pending.body")}</Text>
       </div>
       <RowList
