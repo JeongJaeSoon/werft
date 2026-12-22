@@ -391,7 +391,10 @@ test("the waiting line is keyed under the retry line's prefix, so no slack role 
 });
 
 test("a try that set a follow-up and cancelled it, leaving only the cancel line, is still tried again when it ends with no decision", async () => {
-  const { turn } = await tryOf({ ageMs: 30_000, line: followUpCancelledKey("") });
+  const { turn } = await tryOf({
+    ageMs: 30_000,
+    line: followUpCancelledKey(""),
+  });
 
   const retries = createPostgresMentionTurnRetries(
     db,
