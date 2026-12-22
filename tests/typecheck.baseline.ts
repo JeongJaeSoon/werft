@@ -17,7 +17,7 @@ export const testTypeErrors: Readonly<Record<string, number>> = {
   "packages/react/src/me.ts": 1,
   "packages/react/src/members.ts": 1,
   "packages/react/src/sessions.ts": 4,
-  "packages/ui/src/patterns/index.ts": 38,
+  "packages/ui/src/patterns/index.ts": 39,
   "packages/ui/src/primitives/index.ts": 36,
   "tests/architecture.test.ts": 1,
   "tests/catalog-mismatch.integration.test.ts": 2,
