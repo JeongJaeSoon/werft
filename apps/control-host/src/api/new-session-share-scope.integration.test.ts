@@ -547,7 +547,10 @@ for (const engine of ENGINES) {
       const activate = (activeReleaseId: string | null) =>
         db
           .update(agents)
-          .set({ activeReleaseId })
+          .set({
+            activeReleaseId,
+            activationRevision: activeReleaseId === null ? -1 : 0,
+          })
           .where(eq(agents.id, agentId));
       // Only an agent not published yet has previews.
       await activate(null);
