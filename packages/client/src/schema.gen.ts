@@ -54468,7 +54468,7 @@ export interface operations {
                      *           },
                      *           "decision": "reply",
                      *           "models": [
-                     *             "claude-sonnet-4-5"
+                     *             "claude-sonnet-5-6"
                      *           ],
                      *           "input_tokens": 900,
                      *           "output_tokens": 40,
@@ -54611,7 +54611,7 @@ export interface operations {
                      *         },
                      *         "decision": "reply",
                      *         "models": [
-                     *           "claude-sonnet-4-5"
+                     *           "claude-sonnet-5-6"
                      *         ],
                      *         "input_tokens": 900,
                      *         "output_tokens": 40,
@@ -68179,7 +68179,7 @@ export interface operations {
                      *           "billing": "metered",
                      *           "models": [
                      *             "claude-sonnet-5",
-                     *             "claude-haiku-5"
+                     *             "claude-haiku-5-5"
                      *           ],
                      *           "model_successors": {}
                      *         }
@@ -70698,7 +70698,7 @@ export interface operations {
                      *           "auth_kind": "api_key",
                      *           "models": [
                      *             "claude-sonnet-5",
-                     *             "claude-haiku-5"
+                     *             "claude-haiku-5-5"
                      *           ],
                      *           "model_families": null,
                      *           "credential": {
@@ -70716,7 +70716,7 @@ export interface operations {
                      *               "changed_at": null
                      *             },
                      *             {
-                     *               "model": "claude-haiku-5",
+                     *               "model": "claude-haiku-5-5",
                      *               "billing": "per_token",
                      *               "basis": "table",
                      *               "changed_by": null,
@@ -71270,7 +71270,7 @@ export interface operations {
                  * @example {
                  *       "models": [
                  *         "claude-sonnet-5",
-                 *         "claude-haiku-5"
+                 *         "claude-haiku-5-5"
                  *       ]
                  *     }
                  */
@@ -71588,13 +71588,13 @@ export interface operations {
                      *           "selected": true
                      *         },
                      *         {
-                     *           "id": "claude-haiku-5",
-                     *           "display_name": "Claude Haiku 5",
+                     *           "id": "claude-haiku-5-5",
+                     *           "display_name": "Claude Haiku 5.5",
                      *           "selected": false
                      *         }
                      *       ],
                      *       "missing": [
-                     *         "claude-sonnet-4-5"
+                     *         "claude-sonnet-5-6"
                      *       ],
                      *       "skipped": 0,
                      *       "truncated": false
