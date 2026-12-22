@@ -11,6 +11,7 @@ import {
   type SessionOverviewHeadMessages,
   type SessionOverviewRowMessages,
   type SessionOverviewRowProps,
+  sessionReminderOf,
   sessionWaitMessage,
   shortSessionId,
   useShownWait,
@@ -22,6 +23,7 @@ import {
   Badge,
   Code,
   cn,
+  formatClockTime,
   formatDuration,
   formatElapsed,
   type StatusDotStatus,
@@ -253,14 +255,45 @@ function Row({
       : messages.agentNone;
   const requester = session.created_by?.display_name ?? messages.unknown;
   const atWork = AT_WORK.has(session.status);
-  const duration = atWork
-    ? messages.inProgress
-    : session.turn_time_ms > 0
-      ? (formatDuration(session.turn_time_ms, locale) ?? messages.unknown)
-      : messages.unknown;
+  const finishedTurns =
+    session.turn_time_ms > 0
+      ? formatDuration(session.turn_time_ms, locale)
+      : undefined;
+  // The server's turn time leaves the turn running now out; a running
+  // session shows that sum with its state, and a narrow cell only the sum,
+  // the hover saying what it is.
+  const duration =
+    session.status === "running" ? (
+      finishedTurns ? (
+        <span title={t("sessionList.admin.turnTimeHint")}>
+          {finishedTurns}
+          <span className="max-xl:hidden">
+            {" · "}
+            {t("sessionList.admin.running")}
+          </span>
+        </span>
+      ) : (
+        t("sessionList.admin.running")
+      )
+    ) : atWork ? (
+      messages.inProgress
+    ) : (
+      (finishedTurns ?? messages.unknown)
+    );
+  const reminder = sessionReminderOf(session);
   const detail = [
     admission,
     waiting && since ? formatElapsed(since, locale, now) : null,
+    reminder?.state === "next"
+      ? `${t("session.chat.reminder.watching")} · ${t(
+          "session.chat.reminder.next",
+          {
+            time: formatClockTime(reminder.at, locale),
+          },
+        )}`
+      : reminder?.state === "paused"
+        ? t("session.chat.reminder.paused")
+        : null,
     session.admin_termination ? t("sessionList.adminStop") : null,
   ].filter((part) => part !== null);
   // A word apart from the status, in the cell's size, as the design's sub text.

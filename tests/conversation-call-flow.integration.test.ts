@@ -244,7 +244,7 @@ integration("conversation call through the egress proxy on PostgreSQL", () => {
     const [account] = await db
       .select()
       .from(budgetAccounts)
-      .where(eq(budgetAccounts.ownerId, userId));
+      .where(eq(budgetAccounts.ownerId, agentId));
     expect(account).toMatchObject({ reservedTokens: 0, reservedCostUsd: 0 });
     expect(account?.spentTokens).toBeGreaterThan(0);
   });

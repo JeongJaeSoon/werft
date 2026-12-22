@@ -15,6 +15,19 @@ const RETIRED_ENV = {
   proof: "packages/platform/src/workers/worker-gateway-user-env.test.ts",
 };
 
+const AGENTS_MD_CLAIM = {
+  why: 'The control-host puts `agents_md` in a claim\'s run config only for a worker that announced the `agents_md` capability, which the baseline worker cannot send. The test "a worker that did not announce agents_md is handed none, and its claim goes through" holds it.',
+  proof: "packages/db/src/agents-md-preface.test.ts",
+};
+const AGENTS_MD_RESTORE = {
+  why: "A restore config is a config the session row kept from before its model moved (`restoreRuntimesOf`); the claim adds `agents_md` to the run config alone, after those were stored, so no restore config carries it.",
+  proof: "packages/platform/src/workers/worker-gateway.ts",
+};
+const AGENTS_MD_PREFACE = {
+  why: "`preface` is a new key of the next input, which no worker parses strictly: the baseline worker drops the key before any check on what it holds runs.",
+  proof: "packages/contracts/src/worker-protocol/index.ts",
+};
+
 export const ACCEPTED: readonly {
   problem: string;
   why: string;
@@ -61,5 +74,45 @@ export const ACCEPTED: readonly {
     problem:
       "/bootstrap-claim response: code-only check $.restore_runtime_configs[].env.* refine changed or went away; JSON Schema cannot show what it accepted",
     ...RETIRED_ENV,
+  },
+  {
+    problem:
+      "/bootstrap-claim response $.runtime_config.agents_md: the receiver refuses this key (additionalProperties: false)",
+    ...AGENTS_MD_CLAIM,
+  },
+  {
+    problem:
+      "/bootstrap-claim response: code-only check $.runtime_config.agents_md refine f37d388058547c82 is new or changed; JSON Schema cannot show what it accepts",
+    ...AGENTS_MD_CLAIM,
+  },
+  {
+    problem:
+      "/bootstrap-claim response: code-only check $.runtime_config.agents_md refine fb407f349c3dbde2 is new or changed; JSON Schema cannot show what it accepts",
+    ...AGENTS_MD_CLAIM,
+  },
+  {
+    problem:
+      "/bootstrap-claim response $.restore_runtime_configs[].agents_md: the receiver refuses this key (additionalProperties: false)",
+    ...AGENTS_MD_RESTORE,
+  },
+  {
+    problem:
+      "/bootstrap-claim response: code-only check $.restore_runtime_configs[].agents_md refine f37d388058547c82 is new or changed; JSON Schema cannot show what it accepts",
+    ...AGENTS_MD_RESTORE,
+  },
+  {
+    problem:
+      "/bootstrap-claim response: code-only check $.restore_runtime_configs[].agents_md refine fb407f349c3dbde2 is new or changed; JSON Schema cannot show what it accepts",
+    ...AGENTS_MD_RESTORE,
+  },
+  {
+    problem:
+      "/next-input response: code-only check $.input.preface.agents_md refine f37d388058547c82 is new or changed; JSON Schema cannot show what it accepts",
+    ...AGENTS_MD_PREFACE,
+  },
+  {
+    problem:
+      "/next-input response: code-only check $.input.preface.agents_md refine fb407f349c3dbde2 is new or changed; JSON Schema cannot show what it accepts",
+    ...AGENTS_MD_PREFACE,
   },
 ];

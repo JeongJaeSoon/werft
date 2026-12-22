@@ -3,6 +3,7 @@ import type {
   CreateSettingsConnectionRequest,
   DiscoverConnectionModelsResponse,
   ListSettingsConnectionsResponse,
+  ListSettingsModelPricesResponse,
   SetConnectionModelBillingRequest,
   SettingsChangeResponse,
   SettingsConnection,
@@ -44,10 +45,11 @@ import {
 } from "../extensions/ports/installation-hosts.ts";
 import { rsaPrivateKey } from "../github/index.ts";
 import {
+  listModelPrices,
   modelBillingOf,
   modelBillingRefusal,
-  snapshotPromptTiers,
   storedModelRates,
+  WEB_SEARCH_MICRO_USD,
 } from "../limits/index.ts";
 import type { OutboundHttp } from "../ports/outbound-http.ts";
 import type {
@@ -149,9 +151,6 @@ function modelBillingView(
       model,
       ...charge,
       ...(set?.rates === undefined ? {} : { rates: set.rates }),
-      ...(charge.basis === "litellm" && snapshotPromptTiers(model)
-        ? { not_carried: "prompt_tiers" as const }
-        : {}),
       changed_by: set?.changed_by ?? null,
       changed_at: set?.changed_at ?? null,
     };
@@ -489,6 +488,25 @@ export function createSettingsConsoleService(deps: {
   }
 
   return {
+    async listModelPrices(
+      caller: Caller,
+    ): Promise<ListSettingsModelPricesResponse> {
+      await writer(caller, "connection");
+      // A disabled connection takes no call, so its rates price nothing.
+      const operators = await rowItems("connection", (id, _entry, meta) =>
+        meta.state === "disabled"
+          ? null
+          : {
+              connection: id,
+              rates: storedModelRates(meta.row.billingOverrides),
+            },
+      );
+      return {
+        items: listModelPrices(operators),
+        web_search_usd: WEB_SEARCH_MICRO_USD / 1_000_000,
+      };
+    },
+
     async listConnections(
       caller: Caller,
     ): Promise<ListSettingsConnectionsResponse> {

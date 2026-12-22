@@ -18,7 +18,6 @@ export {
   parseCollectorSettings,
   parseTracingSettings,
   type TracingSettings,
-  traceCollectorEndpoint,
 } from "./tracing/config.ts";
 export { isContentAttribute } from "./tracing/content-attributes.ts";
 export { countQueries, traceQueries } from "./tracing/db-query.ts";

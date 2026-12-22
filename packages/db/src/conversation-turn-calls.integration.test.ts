@@ -83,12 +83,6 @@ integration("conversation turn calls on PostgreSQL", () => {
     await db
       .insert(memberTeams)
       .values({ id: teamId, workspaceId, name: "team" });
-    await saveBudgetLimit(
-      db,
-      workspaceId,
-      { kind: "team", teamId },
-      { costUsd: null, tokens: RESERVE.tokens * 1_000 },
-    );
     await pool.query(
       "INSERT INTO channel_contexts (id, workspace_id, team_id, channel_id) VALUES ($1, $2, $3, $4)",
       [crypto.randomUUID(), workspaceId, TEAM, CHANNEL],
@@ -105,6 +99,12 @@ integration("conversation turn calls on PostgreSQL", () => {
       slug: `agent-${agentId}`,
       name: "agent",
     });
+    await saveBudgetLimit(
+      db,
+      workspaceId,
+      { kind: "agent", agentId },
+      { costUsd: null, tokens: RESERVE.tokens * 1_000 },
+    );
     conversationId = crypto.randomUUID();
     await pool.query(
       "INSERT INTO conversations (id, workspace_id, agent_id, kind, team_id, channel_id) VALUES ($1, $2, $3, 'channel', $4, $5)",

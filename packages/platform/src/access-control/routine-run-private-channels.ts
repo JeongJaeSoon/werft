@@ -4,9 +4,9 @@ import type { PrivateChannelPlace } from "../sessions/ports/session-share-store.
  * A routine's run passes the door of the channel its routine posts in, as the
  * routine's agent, for a decision on one session, and passes no other: the
  * channel and the agent are the routine row's, read at this decision. A bot
- * and an installation that names no routine pass none. Whether the one who
- * made the routine is still in the channel is asked before each run opens,
- * where Slack can be asked.
+ * and an installation that names no routine pass none. The one who made the
+ * routine need not be in the channel still: that was asked when it was turned
+ * on.
  */
 export function routineRunSeen(
   routineChannelId: string | undefined,

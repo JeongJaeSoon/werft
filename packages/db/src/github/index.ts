@@ -8,4 +8,12 @@ export {
   githubPolicyColumns,
   githubPolicyOfRow,
 } from "./github-settings.ts";
-export { sessionGitHubMcpOf } from "./mcp-egress.ts";
+export { actorOf, sessionGitHubMcpOf } from "./mcp-egress.ts";
+export {
+  attemptReadsOnly,
+  causeIsLookAround,
+  causeOfTurn,
+  routineOfTurn,
+  sessionReadsOnly,
+  turnCarriesRoutine,
+} from "./routine-of-turn.ts";

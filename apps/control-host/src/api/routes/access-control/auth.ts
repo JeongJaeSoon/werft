@@ -20,6 +20,7 @@ import {
   myLoginMethodParamsSchema,
   normalizeEmail,
   PASSWORD_RESET_TTL_MINUTES,
+  type PermissionSource,
   PROVIDER_FLOW_ELSEWHERE,
   passwordResetRequestSchema,
   passwordResetResponseSchema,
@@ -42,6 +43,7 @@ import {
   callerFor,
   passwordClosedTo as closedToPassword,
   currentPasswordAccepted,
+  holdsWorkspacePermission,
   type IdentityStore,
   type IdentityWorkspace,
   type LoginMethodStore,
@@ -49,8 +51,10 @@ import {
   MANAGEMENT_ROLES,
   NOT_FOUND,
   PasswordSignIn,
+  type PermissionReader,
   passwordLoginAccepted,
   passwordResetIssueDenial,
+  permissionEffect,
   type ResolvedWebSession,
   SessionServiceError,
 } from "@werft-ai/platform";
@@ -104,6 +108,7 @@ export function setLoginFlowCookie(context: Context, value: string): void {
 }
 
 export interface AuthRouteDeps {
+  permissionReader?: PermissionReader;
   identity: IdentityStore;
   /** The same instance as invite acceptance's: one window for every account. */
   passwords: PasswordChecks;
@@ -181,16 +186,15 @@ function invalidSetupLink(): SessionServiceError {
   );
 }
 
-/** The workspace management actions a role holds, from the policy's own table. */
-export function permissionsOf(role: WorkspaceRole): AuthorizationAction[] {
-  return (
-    Object.entries(MANAGEMENT_ROLES) as [
-      AuthorizationAction,
-      readonly WorkspaceRole[],
-    ][]
-  )
-    .filter(([, roles]) => roles.includes(role))
-    .map(([action]) => action);
+/** The workspace management actions a person holds, from the policy's own table. */
+export function permissionsOf(
+  role: WorkspaceRole,
+  primaryOwner: boolean,
+  sources: readonly PermissionSource[] = [],
+): AuthorizationAction[] {
+  return (Object.keys(MANAGEMENT_ROLES) as AuthorizationAction[]).filter(
+    (action) => holdsWorkspacePermission(role, action, sources, primaryOwner),
+  );
 }
 
 function passwordSignIn(
@@ -213,7 +217,9 @@ export function passwordClosedTo(
 }
 
 /** Reads leniently: a settings key this build does not know is left out, not refused. */
-export function workspaceView(row: IdentityWorkspace): Workspace {
+export function workspaceView(
+  row: Omit<IdentityWorkspace, "primaryOwnerUserId">,
+): Workspace {
   return {
     id: row.id,
     slug: row.slug,
@@ -1202,6 +1208,19 @@ export function registerAuthRoutes(router: ApiRouter, deps: AuthRouteDeps) {
   apiRoute(router, "getAuthMe", async (context) => {
     const principal = context.get("principal");
     const session = context.get("webSession");
+    const { workspaceId: ownerId, userId } = context.get("caller").actor ?? {};
+    const reader = deps.permissionReader;
+    const sources =
+      reader && ownerId && userId
+        ? await storageMapped(() => reader.sources(ownerId, userId))
+        : [];
+    const scopes = principal.scopes.filter((scope) => {
+      if (scope === "sessions:write")
+        return permissionEffect("session.submit", sources) !== "deny";
+      if (scope === "sessions:control")
+        return permissionEffect("session.control", sources) !== "deny";
+      return true;
+    });
     if (principal.kind === "user" && session) {
       const workspace = await storageMapped(() =>
         deps.identity.findWorkspace(session.workspaceId),
@@ -1214,6 +1233,7 @@ export function registerAuthRoutes(router: ApiRouter, deps: AuthRouteDeps) {
           "Session is no longer valid",
         );
       }
+      const primaryOwner = workspace.primaryOwnerUserId === session.userId;
       return jsonWithSchema(context, authMeResponseSchema, {
         principal,
         user: {
@@ -1221,10 +1241,11 @@ export function registerAuthRoutes(router: ApiRouter, deps: AuthRouteDeps) {
           email: session.email,
           display_name: session.displayName,
           locale: session.locale,
+          primary_owner: primaryOwner,
         },
         workspace: workspaceView(workspace),
-        scopes: principal.scopes,
-        permissions: permissionsOf(principal.role),
+        scopes,
+        permissions: permissionsOf(principal.role, primaryOwner, sources),
         session_defaults: {
           share_scope: session.newSessionShareScope ?? "workspace",
         },
@@ -1243,7 +1264,7 @@ export function registerAuthRoutes(router: ApiRouter, deps: AuthRouteDeps) {
       principal,
       user: null,
       workspace: workspace ? workspaceView(workspace) : null,
-      scopes: principal.scopes,
+      scopes,
       permissions: [],
     });
   });

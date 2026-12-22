@@ -1325,9 +1325,6 @@ describe("Claude SDK adapter options", () => {
         `Edit(/${path})`,
         ...devModsDenyRules(local),
       ]);
-      expect(file.permissions.deny).toContain(
-        `Write(/${join(home, ".claude", "dev-mods")}/**)`,
-      );
 
       // An agent's edit, or a link left in the file's place, does not
       // survive the next start.
@@ -1352,7 +1349,7 @@ describe("Claude SDK adapter options", () => {
     ).toEqual(["Edit(~/.claude/s.json)", "Edit(//home/bun/.claude/s.json)"]);
   });
 
-  test("the engine's session mods folder is denied to Edit and Write under the home and under the config directory", () => {
+  test("the engine's session mods folder has Edit deny rules under the home and under the config directory", () => {
     expect(
       devModsDenyRules({
         claudeConfigDir: "/home/bun/.claude",
@@ -1361,8 +1358,6 @@ describe("Claude SDK adapter options", () => {
     ).toEqual([
       "Edit(//home/bun/.claude/dev-mods/**)",
       "Edit(~/.claude/dev-mods/**)",
-      "Write(//home/bun/.claude/dev-mods/**)",
-      "Write(~/.claude/dev-mods/**)",
     ]);
     expect(
       devModsDenyRules({ claudeConfigDir: "/state/engine", home: "/home/bun" }),
@@ -1370,9 +1365,6 @@ describe("Claude SDK adapter options", () => {
       "Edit(//state/engine/dev-mods/**)",
       "Edit(//home/bun/.claude/dev-mods/**)",
       "Edit(~/.claude/dev-mods/**)",
-      "Write(//state/engine/dev-mods/**)",
-      "Write(//home/bun/.claude/dev-mods/**)",
-      "Write(~/.claude/dev-mods/**)",
     ]);
   });
 

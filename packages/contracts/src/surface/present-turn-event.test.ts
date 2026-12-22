@@ -647,6 +647,23 @@ describe("presentTurnEvent", () => {
     });
   });
 
+  test("a request that came into a look-around session says the session no longer only reads", () => {
+    expect(
+      presentTurnEvent({
+        event: "system",
+        data: {
+          type: "system",
+          subtype: "look_around_interjected",
+          routine_id: crypto.randomUUID(),
+          requester_kind: "user",
+        },
+      }),
+    ).toEqual({
+      label: { key: "session.event.kind.system" },
+      summary: [{ key: "session.event.lookAroundInterjected" }],
+    });
+  });
+
   test("a turn that parked or whose parked requests lapsed says so; a lost wait and an engine's own event of that name do not", () => {
     const waited = (stage: string) =>
       presentTurnEvent({
@@ -847,6 +864,33 @@ describe("presentTurnEvent", () => {
         data: { ...moved, reason: "rebuilt" },
       }),
     ).toMatchObject({ summary: [{ text: "worker_image_replaced" }] });
+  });
+
+  test("a session lowered from the highest level to standard says so without naming a runtime", () => {
+    const lowered = {
+      type: "system",
+      subtype: "isolation_lowered",
+      from: "highest",
+      to: "standard",
+      reason: "highest_unavailable",
+    };
+    expect(presentTurnEvent({ event: "system", data: lowered })).toEqual({
+      label: { key: "session.event.kind.system" },
+      summary: [{ key: "session.event.isolationLowered" }],
+    });
+    // A step or reason this reader does not know reads as its bare subtype.
+    expect(
+      presentTurnEvent({
+        event: "system",
+        data: { ...lowered, to: "reduced" },
+      }),
+    ).toMatchObject({ summary: [{ text: "isolation_lowered" }] });
+    expect(
+      presentTurnEvent({
+        event: "system",
+        data: { ...lowered, reason: "other" },
+      }),
+    ).toMatchObject({ summary: [{ text: "isolation_lowered" }] });
   });
 
   test("a restore that went back to an earlier checkpoint says what was lost", () => {

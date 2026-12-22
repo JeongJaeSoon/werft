@@ -9,6 +9,7 @@ import { agentCredentialsEn } from "./agent-credentials.ts";
 import { agentEmergencyStopEn } from "./agent-emergency-stop.ts";
 import { agentFollowUpsEn } from "./agent-follow-ups.ts";
 import { agentGitHubEn } from "./agent-github.ts";
+import { agentInstructionsEn } from "./agent-instructions.ts";
 import { agentListEn } from "./agent-list.ts";
 import { agentMemoryEn } from "./agent-memory.ts";
 import { agentNewEn } from "./agent-new.ts";
@@ -17,6 +18,7 @@ import { agentReleasesEn } from "./agent-releases.ts";
 import { agentRoutinesEn } from "./agent-routines.ts";
 import { agentSettingsEn } from "./agent-settings.ts";
 import { agentSkillsEn } from "./agent-skills.ts";
+import { agentUsageEn } from "./agent-usage.ts";
 import { apiKeysEn } from "./api-keys.ts";
 import { auditLogEn } from "./audit-log.ts";
 import { authEn } from "./auth.ts";
@@ -40,6 +42,7 @@ import { memoryAccessEn } from "./memory-access.ts";
 import { modelsEn } from "./models.ts";
 import { networkAccessEn } from "./network-access.ts";
 import { outputsEn } from "./outputs.ts";
+import { permissionsEn } from "./permissions.ts";
 import { preferencesEn } from "./preferences.ts";
 import { rosterEn } from "./roster.ts";
 import { runtimePackagesEn } from "./runtime-packages.ts";
@@ -54,6 +57,7 @@ import { skillRepositoryEn } from "./skill-repository.ts";
 import { skillRepositorySkillsEn } from "./skill-repository-skills.ts";
 import { skillRepositoryWaitEn } from "./skill-repository-wait.ts";
 import { skillReviewEn } from "./skill-review.ts";
+import { slackChannelKindCheckEn } from "./slack-channel-kind-check.ts";
 import { teamBudgetEn } from "./team-budget.ts";
 import { teamsEn } from "./teams.ts";
 import { usageEn } from "./usage.ts";
@@ -268,7 +272,7 @@ export const slackEn = {
   "slack.judgments.hintOn":
     "Answer when called is on, so a conversation turn answers a message judged worth joining (a turn may decide not to answer).",
   "slack.judgments.knobs":
-    "If judgments come too often or too rarely, adjust the channel's listening or the agent instructions in the repository (AGENTS.md). The cost of judgments is set by the team's monthly budget.",
+    "If judgments come too often or too rarely, adjust the channel's listening or the agent instructions in the repository (AGENTS.md). The cost of judgments comes from this agent's monthly budget.",
   "slack.judgments.forbidden":
     "Only workspace admins and this agent's admins see its judgments.",
   "slack.judgments.loading": "Loading judgments",
@@ -483,6 +487,8 @@ export const en: Record<MessageKey, string> = {
   ...agentOverviewEn,
   ...agentAdminsEn,
   ...agentBudgetEn,
+  ...permissionsEn,
+  ...agentUsageEn,
   ...modelsEn,
   ...settingsEn,
   ...sessionsEn,
@@ -496,6 +502,7 @@ export const en: Record<MessageKey, string> = {
   ...rosterEn,
   ...executionLimitsEn,
   ...budgetTimeZoneEn,
+  ...slackChannelKindCheckEn,
   ...auditLogEn,
   ...outputsEn,
   ...sessionTaskEn,
@@ -516,6 +523,7 @@ export const en: Record<MessageKey, string> = {
   ...githubEn,
   ...githubUserLinkEn,
   ...agentGitHubEn,
+  ...agentInstructionsEn,
   ...agentAccessEn,
   ...agentConversationsEn,
   ...agentFollowUpsEn,

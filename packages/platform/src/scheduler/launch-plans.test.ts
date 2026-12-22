@@ -66,7 +66,7 @@ function recordingLogger() {
 }
 
 describe("writeLaunchPlans", () => {
-  // The five answers `chooseWorkerIsolation` has, each as the row it becomes.
+  // The six answers `chooseWorkerIsolation` has, each as the row it becomes.
   test.each([
     {
       name: "a reduced agent launches in the default runtime on any installation",
@@ -117,9 +117,21 @@ describe("writeLaunchPlans", () => {
       },
     },
     {
-      name: "a highest agent where it is missing is held, with no runtime",
+      name: "a highest agent where it is missing launches standard, keeps the level it asked, and says so",
       agent: "highest",
       installed: { standard: true, highest: false },
+      row: {
+        outcome: "launch",
+        level: "highest",
+        runtime: "standard",
+        deviation: "highest_unavailable",
+        decidedBy: "installation",
+      },
+    },
+    {
+      name: "a highest agent where neither runtime is installed is held, with no runtime",
+      agent: "highest",
+      installed: NEITHER,
       row: {
         outcome: "hold",
         level: "highest",
@@ -200,7 +212,7 @@ describe("writeLaunchPlans", () => {
 
     const result = await writeLaunchPlans({
       store,
-      installed: { standard: true, highest: false },
+      installed: NEITHER,
       logger,
     });
 

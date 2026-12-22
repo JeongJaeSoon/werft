@@ -3,6 +3,7 @@ import {
   AGENT_STATUS_VALUES,
   CONVERSATION_ROLLOUT_VALUES,
   DEFAULT_SECURITY_LEVEL,
+  DOCKER_POLICY_VALUES,
   MEMORY_ACCESS_VALUES,
   SECURITY_LEVEL_VALUES,
 } from "@werft-ai/contracts";
@@ -98,6 +99,12 @@ export const agents = pgTable(
     securityLevel: text("security_level")
       .notNull()
       .default(DEFAULT_SECURITY_LEVEL),
+    /**
+     * `DOCKER_POLICY_VALUES`: `blocked` is the admin's refusal of Docker for
+     * the agent; `repository` leaves it to the attached repository's file. On
+     * the row, so a change makes no release.
+     */
+    dockerPolicy: text("docker_policy").notNull().default("repository"),
     autoModelMigration: boolean("auto_model_migration").notNull().default(true),
     dmEnabled: boolean("dm_enabled").notNull().default(true),
     /**
@@ -195,6 +202,10 @@ export const agents = pgTable(
     check(
       "agents_security_level_check",
       sql`${table.securityLevel} IN (${sqlLiterals(SECURITY_LEVEL_VALUES)})`,
+    ),
+    check(
+      "agents_docker_policy_check",
+      sql`${table.dockerPolicy} IN (${sqlLiterals(DOCKER_POLICY_VALUES)})`,
     ),
     check(
       "agents_conversation_rollout_check",

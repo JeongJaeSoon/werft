@@ -64,4 +64,7 @@ export const WORKER_CAPABILITIES: WorkerCapabilities = {
   // egress-trust.ts writes the claim's `egress_trust` under home, and the
   // Claude adapter points the engine's TLS variables at those files.
   egress_trust: true,
+  // composition.ts hands `runtime_config.agents_md` to the runtime, and
+  // worker-host.ts puts a turn's `preface` ahead of its input.
+  agents_md: true,
 };

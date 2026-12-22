@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { pipeline } from "node:stream/promises";
 import type {
+  WorkspaceBundleFile,
   WorkspaceBundleVerifier,
   WorkspaceDiff,
   WorkspaceDiffBase,
@@ -357,25 +358,12 @@ export function createGitWorkspaceBundleVerifier(
         } else {
           for (const [index, link] of links.entries()) {
             const fetch = await git(
-              [
-                ...gitConfigArgs(FETCH_CHECK_GIT_CONFIG),
-                "-c",
-                "maintenance.auto=false",
-                "-c",
-                "gc.auto=0",
-                "-c",
-                "pack.threads=1",
-                "fetch",
-                "--quiet",
-                "--no-tags",
-                "--no-write-fetch-head",
-                // Absolute: fetch runs inside the repository, not where the
-                // service put the file.
-                resolve(link.path),
-                ...link.refs.map(
+              fetchArgs(
+                link.path,
+                link.refs.map(
                   (ref, at) => `${ref}:refs/verify/chain/${index}/${at}`,
                 ),
-              ],
+              ),
               repository,
               link.bytes,
             );
@@ -454,6 +442,17 @@ export function createGitWorkspaceBundleVerifier(
         );
         if (walk.exitCode !== 0) return refused("git rev-list", walk);
         if (diffFrom === undefined) return { status: "restorable" };
+        // A parent chain this one does not include is opened after the
+        // verdict, so nothing it holds can stand in for what the chain lacks.
+        // It was verified with its own checkpoint, so it is opened as it is:
+        // only its size counts toward what git may write, and a whole chain
+        // of several links is thin like any other.
+        const parent = "commit" in diffFrom ? diffFrom : undefined;
+        const parentLinks = parent?.bundles ?? [];
+        const parentBytes = parentLinks.reduce(
+          (sum, link) => sum + link.bytes,
+          0,
+        );
         // One clock for all the gits that count: each gets what is left of
         // it, and a count that has used it up stops before the next git.
         const countingDeadline = Date.now() + diffTimeoutMs;
@@ -466,18 +465,24 @@ export function createGitWorkspaceBundleVerifier(
             clearGitEnvironment: true,
             cwd: repository,
             env,
-            limits: gitLimits(total, objects, left, thin),
+            limits: gitLimits(
+              total + parentBytes,
+              objects,
+              left,
+              thin || (parentLinks.length > 1 && parent?.needs === undefined),
+            ),
             timeoutMs: left,
           });
         };
         return {
           status: "restorable",
-          diff: await countChanges(
-            counting,
-            diffFrom,
+          diff: await countChanges(counting, {
             commit,
-            checked.refs.upstream?.commit ?? null,
-          ),
+            from: diffFrom,
+            needs: based,
+            repository,
+            upstream: checked.refs.upstream?.commit ?? null,
+          }),
         };
       } finally {
         await rm(directory, { force: true, recursive: true });
@@ -516,7 +521,7 @@ export function createGitWorkspaceBundleVerifier(
 
 const OBJECT_ID = /^[0-9a-f]{40}$/;
 
-type LinkFile = {
+export type LinkFile = {
   readonly bytes: number;
   readonly path: string;
   readonly refs: readonly string[];
@@ -538,7 +543,7 @@ type LinkFile = {
  * Leaves the last link's refs under `refs/verify/chain/<last>/`, as the
  * fetch does.
  */
-async function openLightChain(
+export async function openLightChain(
   git: (
     args: readonly string[],
     cwd: string,
@@ -579,6 +584,30 @@ async function openLightChain(
     if (named.exitCode !== 0) return refused("git update-ref", named);
   }
   return undefined;
+}
+
+/**
+ * A fetch of `refspecs` from a bundle into the repository it runs in:
+ * fsck on the way in and a connectivity check on what arrives.
+ */
+function fetchArgs(bundle: string, refspecs: readonly string[]): string[] {
+  return [
+    ...gitConfigArgs(FETCH_CHECK_GIT_CONFIG),
+    "-c",
+    "maintenance.auto=false",
+    "-c",
+    "gc.auto=0",
+    "-c",
+    "pack.threads=1",
+    "fetch",
+    "--quiet",
+    "--no-tags",
+    "--no-write-fetch-head",
+    // Absolute: fetch runs inside the repository, not where the service put
+    // the file.
+    resolve(bundle),
+    ...refspecs,
+  ];
 }
 
 /**
@@ -744,22 +773,92 @@ const DIFF_ARGS = [
 ];
 
 /**
+ * Puts the parent's chain into the repository so a commit of it can be
+ * diffed, as a restore would open it: fetched whole, or indexed as it is.
+ * Nothing of it is judged, it was verified with its own checkpoint, and a
+ * link git does not take leaves its commit missing for the diff.
+ */
+async function openParent(
+  git: (args: readonly string[]) => Promise<GitCommandResult>,
+  repository: string,
+  links: readonly WorkspaceBundleFile[],
+  light: boolean,
+): Promise<void> {
+  for (const [index, link] of links.entries()) {
+    if (light) {
+      const pack = join(
+        repository,
+        "objects",
+        "pack",
+        `pack-parent-${index}.pack`,
+      );
+      await copyPack(link.path, pack);
+      await git(["-c", "pack.threads=1", "index-pack", "--fsck-objects", pack]);
+    } else {
+      await git(
+        fetchArgs(link.path, [`+refs/*:refs/verify/parent/${index}/*`]),
+      );
+    }
+  }
+}
+
+/**
+ * The one of `needs` the commit builds on, which a light chain counts its
+ * first checkpoint from: the history below it is the remote's, and it is where
+ * the history the commit shares with the branch's upstream ends. Undefined
+ * unless exactly one of them is below the commit.
+ */
+async function needBelow(
+  git: (args: readonly string[]) => Promise<GitCommandResult>,
+  needs: readonly string[],
+  commit: string,
+): Promise<string | undefined> {
+  const below: string[] = [];
+  for (const need of needs) {
+    const answer = await git([
+      "merge-base",
+      "--is-ancestor",
+      need,
+      `${commit}^{commit}`,
+    ]);
+    if (answer.timedOut || answer.signal !== undefined || answer.exitCode > 1) {
+      return undefined;
+    }
+    if (answer.exitCode === 0) below.push(need);
+  }
+  return below.length === 1 ? below[0] : undefined;
+}
+
+/**
  * What `commit` changed against `from`, or null when git cannot say. The
  * totals come from `--shortstat`, which counts every path whatever the
  * listing kept; the listing is cut where git's output was.
  */
 async function countChanges(
   git: (args: readonly string[]) => Promise<GitCommandResult>,
-  from: WorkspaceDiffBase,
-  commit: string,
-  upstream: string | null,
+  input: {
+    commit: string;
+    from: WorkspaceDiffBase;
+    needs: readonly string[] | undefined;
+    repository: string;
+    upstream: string | null;
+  },
 ): Promise<WorkspaceDiff | null> {
+  const { commit, from, needs, upstream } = input;
   const ok = (result: GitCommandResult) =>
     result.exitCode === 0 && !result.timedOut && result.signal === undefined;
   try {
-    let base: string;
+    let base: string | undefined;
     if ("commit" in from) {
+      await openParent(
+        git,
+        input.repository,
+        from.bundles ?? [],
+        from.needs !== undefined,
+      );
       base = from.commit;
+    } else if (needs !== undefined) {
+      base = await needBelow(git, needs, commit);
     } else {
       if (upstream === null) return null;
       const shared = await git(["merge-base", upstream, commit]);
@@ -767,6 +866,7 @@ async function countChanges(
       base = shared.stdout.trim();
       if (!/^[0-9a-f]{40,64}$/.test(base)) return null;
     }
+    if (base === undefined) return null;
     const range = [`${base}^{commit}`, `${commit}^{commit}`, "--"];
     const totals = await git([...DIFF_ARGS, "--shortstat", ...range]);
     if (!ok(totals) || totals.truncated) return null;

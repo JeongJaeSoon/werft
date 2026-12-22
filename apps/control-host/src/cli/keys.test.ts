@@ -50,36 +50,6 @@ describe("API key issuance", () => {
     );
   });
 
-  test("--workspace makes the workspace the owner and --personal whom the key acts for; an owner alone gets an operator key", async () => {
-    const persisted: Parameters<ApiKeyWriter["create"]>[0][] = [];
-    const writer: Pick<ApiKeyWriter, "create"> = {
-      async create(input) {
-        persisted.push(input);
-        return { expiresAt: null };
-      },
-    };
-    await issueApiKey(writer, {
-      ownerId: "owner-a",
-      scopes: ["sessions:read"],
-    });
-    await issueApiKey(writer, {
-      workspaceId: WORKSPACE,
-      scopes: ["sessions:read"],
-      personalFor: USER,
-    });
-    expect(persisted[0]).toMatchObject({
-      ownerId: "owner-a",
-      kind: "operator",
-    });
-    expect(persisted[0]?.workspaceId).toBeUndefined();
-    expect(persisted[1]).toMatchObject({
-      ownerId: WORKSPACE,
-      workspaceId: WORKSPACE,
-      kind: "personal",
-      createdByUserId: USER,
-    });
-  });
-
   test("rejects an empty owner or an empty scope list before persistence", async () => {
     let writes = 0;
     const writer: Pick<ApiKeyWriter, "create"> = {
@@ -125,9 +95,8 @@ describe("API key issuance", () => {
     ]);
 
     const refused = await issueApiKey(writer, {
-      workspaceId: WORKSPACE,
+      ownerId: "owner-a",
       scopes: ["sessions:read"],
-      personalFor: USER,
       expiresInDays: 400,
     }).then(
       () => null,

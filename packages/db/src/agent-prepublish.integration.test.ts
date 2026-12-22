@@ -360,6 +360,7 @@ integration("unpublished agents and preview sessions on PostgreSQL", () => {
       allowed: true,
       basis: "agent_key",
       teamId: null,
+      relation: "inside",
     });
     const unbound = await usageOf(db, {
       workspaceId: w.ws,

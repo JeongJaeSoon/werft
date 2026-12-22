@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { currentLineRank, type LineRank } from "@werft-ai/db/pool";
-import { createLogger } from "@werft-ai/observability";
+import { createLogger, noopTracer } from "@werft-ai/observability";
 import {
   type ConversationRuntimeTurns,
   type WorkerGateway,
@@ -15,7 +15,6 @@ import {
 } from "./egress/egress-authorizer.ts";
 import type { ApiKeyStore } from "./keys.ts";
 import { INTERNAL_ROUTE_RANKS, V1_ROUTE_RANKS } from "./line-ranks.ts";
-import { RequestTracing } from "./request-tracing.ts";
 import { registerInternalApiRoutes } from "./routes/workers/internal.ts";
 
 const RUNTIME_BEARER = ["runtime", "bearer", "rank", "probe"].join("-");
@@ -35,7 +34,8 @@ function internalApp(seen: LineRank[]) {
     registerInternalRoutes: (router) =>
       registerInternalApiRoutes(router, {
         workers: gateway,
-        tracing: new RequestTracing(),
+        tracer: noopTracer,
+        logger: createLogger({ sinks: [] }),
         conversationRuntime: {
           turns,
           readTools: { call: refuse, decide: refuse },

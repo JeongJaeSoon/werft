@@ -80,6 +80,7 @@ To install dependencies with those tools inside sessions, build a derived image 
 
 - Do not declare any `VOLUME` other than `/workspace`, and do not change the engine/SDK/CLI combination.
 - Registry access still goes solely through the egress proxy's `packages` route ([Execution backends and isolation](/run-server/self-hosting/explanation/isolation)). Because the worker writes user-level npm, Bundler, and Go configs into `HOME` at claim time, do not bake registry config into the image.
+- Claude Code mods cannot be used on a Werft worker. The image's `/etc/claude-code/managed-settings.json` allows only mods an organization manages, and Werft configures none. Do not change or remove `/etc/claude-code` in a derived image.
 - Skill files are installed read-only. Copies created outside the skill folder with Python `shutil` gain owner write permission, while copies made with shell `cp` or Node `copyFile` stay read-only and need `chmod u+w` before editing.
 
 <a id="npmpnpmyarnbun-레지스트리-우선순위" />

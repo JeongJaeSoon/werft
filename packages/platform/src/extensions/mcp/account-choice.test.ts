@@ -3,7 +3,9 @@ import { randomUUID } from "node:crypto";
 import { parseAgentId, parseUserId } from "@werft-ai/contracts";
 import {
   chooseMcpAccount,
+  type McpAccountChoice,
   type McpAccountPlace,
+  type McpChannelGuests,
   type McpServerConnections,
 } from "./account-choice.ts";
 
@@ -139,12 +141,66 @@ describe("chooseMcpAccount", () => {
     });
   });
 
+  const routine = (
+    switchedOn: boolean,
+    guests: McpChannelGuests = "absent",
+  ): McpAccountPlace => ({ kind: "routine", switchedOn, guests });
+  const noConnection = {
+    outcome: "refused",
+    reason: "no_connection",
+  } as const;
+
+  // The person has a connection in every row.
+  test.each<[string, McpAccountPlace, McpServerConnections, McpAccountChoice]>([
+    ["switched on", routine(true), all, asAgent],
+    [
+      "switched on, no agent connection",
+      routine(true),
+      { ...all, agent: null },
+      asWorkspace,
+    ],
+    [
+      "switched on, no workspace connection",
+      routine(true),
+      { ...all, workspace: false },
+      asAgent,
+    ],
+    [
+      "switched on, neither",
+      routine(true),
+      { ...none, user: userId },
+      noConnection,
+    ],
+    ["switched off", routine(false), all, asWorkspace],
+    [
+      "switched off, no workspace connection",
+      routine(false),
+      { ...all, workspace: false },
+      noConnection,
+    ],
+    ["with a guest", routine(true, "present"), all, asWorkspace],
+    [
+      "not known to be free of guests",
+      routine(true, "unknown"),
+      all,
+      asWorkspace,
+    ],
+  ])(
+    "a routine's turn never takes the person's account: %s",
+    (_name, place, connections, expected) => {
+      for (const personalChosen of [false, true]) {
+        expect(choose(place, connections, personalChosen)).toEqual(expected);
+      }
+    },
+  );
+
   test("a value outside the types never opens the agent's or the person's account", () => {
     const loose = (value: unknown) => value as boolean;
     for (const value of ["true", 1, {}]) {
       expect(choose({ ...offChannel, switchedOn: loose(value) }, all)).toEqual(
         asWorkspace,
       );
+      expect(choose(routine(loose(value)), all)).toEqual(asWorkspace);
       expect(choose({ kind: "wide_web" }, all, loose(value))).toEqual(
         asWorkspace,
       );

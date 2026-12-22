@@ -10,7 +10,7 @@
 import type {
   Admission,
   Refusal,
-} from "../../packages/testkit/src/fake-bucket.ts";
+} from "../../packages/testkit/src/fakes/bucket.ts";
 import {
   type Opening,
   type Scenario,

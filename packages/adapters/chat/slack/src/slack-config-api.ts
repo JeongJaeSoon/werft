@@ -610,6 +610,14 @@ export interface SlackBotApi {
     botToken: string,
     channelId: string,
   ): Promise<{ id: string; name: string }>;
+  /**
+   * `conversations.info`: a channel's name and whether it is private. A
+   * missing flag is private, as in `listChannels`.
+   */
+  channelNamed?(
+    botToken: string,
+    channelId: string,
+  ): Promise<{ name: string; isPrivate: boolean }>;
   /** `users.info`: the flags that tell a member from a guest or a stranger. */
   userInfo(botToken: string, userId: string): Promise<SlackUser>;
   /** `conversations.info`, read for whether the bot is in the channel. */
@@ -838,6 +846,14 @@ const conversationInfoAnswer = z.object({
 
 const namedConversationAnswer = z.object({
   channel: z.object({ id: slackId, name: z.string().min(1).max(255) }),
+});
+
+const channelNamedAnswer = z.object({
+  channel: z.object({
+    name: z.string().min(1).max(255),
+    is_private: z.boolean().default(true),
+    is_mpim: z.boolean().optional(),
+  }),
 });
 
 const permalinkAnswer = z.object({ permalink: slackPermalinkSchema });
@@ -1076,6 +1092,18 @@ export function createSlackBotApi(
         namedConversationAnswer,
       );
       return channel;
+    },
+
+    async channelNamed(botToken, channelId) {
+      const { channel } = await call(
+        "conversations.info",
+        { token: botToken, body: new URLSearchParams({ channel: channelId }) },
+        channelNamedAnswer,
+      );
+      return {
+        name: channel.name,
+        isPrivate: channel.is_private || channel.is_mpim === true,
+      };
     },
 
     async channelKind(botToken, channelId) {

@@ -9,6 +9,7 @@ import {
 import type {
   DeliveredControl,
   PendingControlInput,
+  PendingControlQuiet,
   PendingControlResult,
   WorkerPendingStore,
 } from "../sessions/ports/pending-requests.ts";
@@ -16,7 +17,7 @@ import type {
   WorkerFence,
   WorkerTokenHash,
 } from "./ports/worker-unit-of-work.ts";
-import { fenceOf } from "./worker-gateway-heartbeat.ts";
+import { fenceOf, rejected } from "./worker-gateway-heartbeat.ts";
 
 /**
  * A turn polls every second whether or not anything waits, and the fenced
@@ -43,19 +44,20 @@ export async function pollPendingControl(
 /**
  * The same question, with the poll's bearer token judged in it, so a poll
  * with nothing to hand over borrows one connection for one statement. True
- * is an empty answer; anything else (a token or fence that would be refused,
- * something to hand over) goes to authenticate and pollPendingControl,
- * which answer it as they always did.
+ * "empty" is an empty answer and "stale" the refusal the fenced read gives a
+ * fence its session left; anything else (a token or fence that would be
+ * refused another way, something to hand over) is "ask", for authenticate and
+ * pollPendingControl, which answer it as they always did.
  */
 function quietPoll(
   store: WorkerPendingStore,
   tokenHash: WorkerTokenHash,
   request: PendingControlRequest,
-): Promise<boolean> {
+): Promise<PendingControlQuiet> {
   // A cursor past int4 fails the statement before any token is judged;
   // authenticate refuses a bad token first, as it always did.
   if (reports(request) || request.answers_after > INT4_MAX) {
-    return Promise.resolve(false);
+    return Promise.resolve("ask");
   }
   return store.pendingControlQuiet({
     ...pendingControlInputOf(fenceOf(request), request),
@@ -64,8 +66,8 @@ function quietPoll(
 }
 
 /**
- * The answer a poll that reports and finds nothing is given, or null when
- * quietPoll did not find it so. A session with no attachment waiting is
+ * The answer a poll that reports and finds nothing is given (a stale fence
+ * throws its refusal), or null when quietPoll did not find it so. A session with no attachment waiting is
  * answered the way the gateway's attachOrders does.
  */
 export async function quietAnswer(
@@ -74,7 +76,9 @@ export async function quietAnswer(
   request: PendingControlRequest,
   withAttachments: boolean,
 ): Promise<PendingControlResponse | null> {
-  if (!(await quietPoll(store, tokenHash, request))) return null;
+  const quiet = await quietPoll(store, tokenHash, request);
+  if (quiet === "ask") return null;
+  if (quiet === "stale") return rejected({ outcome: "stale_epoch" });
   return {
     ...(withAttachments ? { attachments: [] } : {}),
     control: null,

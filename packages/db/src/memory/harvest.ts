@@ -404,7 +404,6 @@ async function harvestBody(
   turn: HarvestTurn,
   folder: ReadonlyMap<string, FolderRow>,
   file: CheckedMemoryFile & { body: string },
-  variableValues: readonly string[],
   merge: typeof mergeMemoryLines,
 ): Promise<FileOutcome> {
   const path = file.path;
@@ -413,7 +412,7 @@ async function harvestBody(
   const doc = folder.get(path);
   const state = doc?.state ?? "absent";
   let body = file.body;
-  let verdict = file.verdict ?? checkMemoryFile({ path, body, variableValues });
+  let verdict = file.verdict ?? checkMemoryFile({ path, body });
   let unmerged: string[] = [];
   let merged = false;
   // Set when both sessions changed the file too much to be lined up: the
@@ -442,7 +441,6 @@ async function harvestBody(
           ? null
           : await revisionText(db, doc.id, file.baseRevision),
       active: state === "active",
-      variableValues,
       merge,
     });
     ({ body, verdict, unmerged, merged } = lined);
@@ -587,7 +585,6 @@ async function harvestFileAlone(
   turn: HarvestTurn,
   folder: ReadonlyMap<string, FolderRow>,
   file: CheckedMemoryFile,
-  variableValues: readonly string[],
   merge: typeof mergeMemoryLines,
 ): Promise<FileOutcome> {
   const body = file.body;
@@ -600,14 +597,7 @@ async function harvestFileAlone(
             file.path,
             file.baseRevision,
           )
-        : harvestBody(
-            savepoint,
-            turn,
-            folder,
-            { ...file, body },
-            variableValues,
-            merge,
-          ),
+        : harvestBody(savepoint, turn, folder, { ...file, body }, merge),
     );
   } catch {
     await recordRefusalAlone(tx, {
@@ -632,7 +622,6 @@ export async function harvestIn(
   tx: Database,
   ref: MemoryTurnRef,
   files: readonly CheckedMemoryFile[],
-  variableValues: readonly string[],
   unread: readonly MemoryUnreadFile[],
   merge: typeof mergeMemoryLines,
 ): Promise<MemoryHarvestResult> {
@@ -652,14 +641,7 @@ export async function harvestIn(
   const results: MemoryHarvestFileResult[] = [];
   const answers: StoredMemoryHarvestAnswer[] = [];
   for (const file of sorted) {
-    const outcome = await harvestFileAlone(
-      tx,
-      turn,
-      folder,
-      file,
-      variableValues,
-      merge,
-    );
+    const outcome = await harvestFileAlone(tx, turn, folder, file, merge);
     if (outcome.row !== undefined) folder.set(file.path, outcome.row);
     results.push(outcome.result);
     answers.push(storedMemoryHarvestAnswer(outcome.result, outcome.documentId));

@@ -7,11 +7,7 @@ import {
   useRouterState,
 } from "@tanstack/react-router";
 import { ApiError, isApiError, unwrap } from "@werft-ai/client";
-import {
-  answerablePendingRequestsQuery,
-  queryScopeOf,
-  sessionQuery,
-} from "@werft-ai/core";
+import { queryScopeOf, sessionQuery } from "@werft-ai/core";
 import {
   QueryScopeProvider,
   useConsoleStream,
@@ -44,6 +40,7 @@ import {
   useId,
   useLayoutEffect,
   useRef,
+  useState,
 } from "react";
 import { agentQuery } from "../api/queries.ts";
 import { useCan, useMe } from "../auth/guard.tsx";
@@ -63,9 +60,10 @@ import {
 import { FormError } from "../components/auth-page.tsx";
 import { InstallationNotices } from "../components/installation-notices.tsx";
 import { MAIN_CONTENT_ID, Main } from "../components/main.tsx";
+import { PhoneHeaderSlotProvider } from "../components/phone-header-slot.tsx";
 import { StatusScreen } from "../components/status-screen.tsx";
 import { applyTheme, storedTheme } from "../components/theme.ts";
-import { isWorkPath } from "../components/work-nav.tsx";
+import { isWorkPath, useInboxCount } from "../components/work-nav.tsx";
 import {
   errorKey,
   LOCALE_NAMES,
@@ -234,6 +232,7 @@ function AuthedShell() {
   // Drawn on a phone only, not merely hidden from md: the tabs would repeat
   // the sidebar's rows by name in the document.
   const phone = !useMediaQuery(APP_NAV_BESIDE, true);
+  const [phoneSlot, setPhoneSlot] = useState<HTMLElement | null>(null);
   const tabs =
     phone && !SESSION_PATH.test(pathname) && !DM_AGENT_PATH.test(pathname);
 
@@ -249,6 +248,7 @@ function AuthedShell() {
         {phone ? (
           <ShellPhoneHeader
             head={head}
+            slotRef={setPhoneSlot}
             // A phone's header starts a new conversation on the work side's
             // screens, the agent roster too, as the design draws it: it has
             // no sidebar to hold the button. The roster is where the button
@@ -270,7 +270,9 @@ function AuthedShell() {
             </FormError>
           ) : null}
           <PageBreadcrumbProvider breadcrumb={<PageTrail groups={groups} />}>
-            <Outlet />
+            <PhoneHeaderSlotProvider value={phone ? phoneSlot : null}>
+              <Outlet />
+            </PhoneHeaderSlotProvider>
           </PageBreadcrumbProvider>
         </ShellMain>
         {tabs ? <ShellPhoneTabs pathname={pathname} /> : null}
@@ -348,6 +350,10 @@ function usePhoneHead(
   if (/^\/more\/settings\/?$/.test(pathname)) {
     return { title: t("nav.workspaceSettings"), own: true, back: "/more" };
   }
+  // The teams page is no row of the nav; the phone reaches it from "More".
+  if (/^\/teams\/?$/.test(pathname)) {
+    return { title: t("teams.directory.title"), own: true, back: "/more" };
+  }
   const work = groups[0];
   // The settings come first: the admin side's "Workspace settings" row and the
   // settings' "General" share an address, and the line says the page's own
@@ -390,12 +396,14 @@ function usePhoneHead(
 function ShellPhoneHeader({
   head,
   work,
+  slotRef,
 }: {
   readonly head: PhoneHead;
   readonly work: boolean;
+  /** Receives where a screen's own header button goes. */
+  readonly slotRef: (element: HTMLElement | null) => void;
 }) {
   const { t } = useI18n();
-  const canWrite = useCan("sessions:write");
   return (
     <PhoneHeader
       back={
@@ -414,36 +422,45 @@ function ShellPhoneHeader({
       }
       title={head.title}
       actions={
-        !work ? undefined : canWrite ? (
-          // The start dialog is the work side's to add; until then the
-          // conversations are where a new one starts.
-          <PhoneHeaderButton
-            asChild={true}
-            aria-label={t("shell.newChat")}
-            title={t("shell.newChat")}
-          >
-            <Link to="/dm" activeOptions={{ exact: true }}>
-              <SquarePen aria-hidden="true" />
-            </Link>
-          </PhoneHeaderButton>
-        ) : (
-          // Without the permission the pen stays and is off, saying why in
-          // the words the sidebar's [New conversation] uses; a phone has no
-          // hover, so the reason opens on a tap.
-          <PhoneHeaderButton
-            asChild={true}
-            className="aria-disabled:opacity-50 aria-disabled:hover:bg-transparent aria-disabled:hover:text-muted-foreground"
-            aria-label={t("shell.newChat")}
-          >
-            <ReasonButton
-              reason={t("guard.missingScope", { scope: "sessions:write" })}
-            >
-              <SquarePen aria-hidden="true" />
-            </ReasonButton>
-          </PhoneHeaderButton>
-        )
+        <>
+          <span ref={slotRef} className="contents" />
+          <ShellNewChat work={work} />
+        </>
       }
     />
+  );
+}
+
+function ShellNewChat({ work }: { readonly work: boolean }) {
+  const { t } = useI18n();
+  const canWrite = useCan("sessions:write");
+  return !work ? null : canWrite ? (
+    // The start dialog is the work side's to add; until then the
+    // conversations are where a new one starts.
+    <PhoneHeaderButton
+      asChild={true}
+      aria-label={t("shell.newChat")}
+      title={t("shell.newChat")}
+    >
+      <Link to="/dm" activeOptions={{ exact: true }}>
+        <SquarePen aria-hidden="true" />
+      </Link>
+    </PhoneHeaderButton>
+  ) : (
+    // Without the permission the pen stays and is off, saying why in
+    // the words the sidebar's [New conversation] uses; a phone has no
+    // hover, so the reason opens on a tap.
+    <PhoneHeaderButton
+      asChild={true}
+      className="aria-disabled:opacity-50 aria-disabled:hover:bg-transparent aria-disabled:hover:text-muted-foreground"
+      aria-label={t("shell.newChat")}
+    >
+      <ReasonButton
+        reason={t("guard.missingScope", { scope: "sessions:write" })}
+      >
+        <SquarePen aria-hidden="true" />
+      </ReasonButton>
+    </PhoneHeaderButton>
   );
 }
 
@@ -476,17 +493,12 @@ export function phoneTabOf(pathname: string): PhoneTabId {
 
 function ShellPhoneTabs({ pathname }: { readonly pathname: string }) {
   const { t } = useI18n();
-  const { client } = useWerft();
-  const inbox = useQuery({
-    ...answerablePendingRequestsQuery(client),
-    select: (page) => ({ count: page.items.length, more: page.more }),
-  }).data;
+  const inbox = useInboxCount();
   const current = phoneTabOf(pathname);
   return (
     <PhoneTabBar aria-label={t("shell.tabs")}>
       {PHONE_TABS.map((tab) => {
-        const count =
-          tab.id === "inbox" && inbox && inbox.count > 0 ? inbox : undefined;
+        const count = tab.id === "inbox" && inbox.count > 0 ? inbox : undefined;
         return (
           <PhoneTab
             key={tab.id}

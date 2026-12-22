@@ -8,6 +8,7 @@ import type {
   McpCallRefusalRecord,
   McpEgressStore,
   McpRefusalCap,
+  McpRoutine,
   RefusalReceiptId,
   RefusalRecord,
 } from "../ports/mcp-egress.ts";
@@ -122,6 +123,7 @@ export type McpRefusalSubject = {
   releaseId: string;
   turnId: string | null;
   actor: RefusalRecord<unknown>["actor"];
+  routine?: McpRoutine | null;
 };
 
 /**
@@ -174,6 +176,7 @@ export function refuseMcpCall(
     agent_id: subject.agentId,
     release_id: subject.releaseId,
     server_id: request.server,
+    ...subject.routine,
   };
   return recordAndRefuse(
     store,

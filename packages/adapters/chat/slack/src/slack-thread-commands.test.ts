@@ -1,0 +1,360 @@
+import { describe, expect, test } from "bun:test";
+import { SessionServiceError } from "@werft-ai/platform";
+import { slackAiLabelBlock } from "./slack-ai-label.ts";
+import { slackOwnershipLostNotice } from "./slack-prompts.ts";
+import {
+  continueOnMention,
+  type MentionContinueDeps,
+  runThreadCommand,
+  slackWorkStatus,
+  type ThreadCommandDeps,
+} from "./slack-thread-commands.ts";
+
+const CONSOLE = "https://werft.example";
+
+describe("slackWorkStatus", () => {
+  test.each([
+    ["stopping", 0, "workStopped"],
+    ["stopped", 0, "workStopped"],
+    ["pausing", 0, "workPaused"],
+    ["recovery_required", 0, "needsPersonRecovery"],
+    ["active", 2, "statusNeedsInput"],
+  ] as const)(
+    "%s work with %i requests waiting says %s, whatever its turn does",
+    (admission, pending, message) => {
+      const [line, ...rest] = slackWorkStatus(
+        {
+          admission_state: admission,
+          pause_reason: null,
+          pending_request_count: pending,
+          last_turn_cut_off: false,
+          current_turn_id: "1",
+          queued_turn_count: 0,
+        },
+        {
+          on: { startedAt: new Date(0), run: 1 },
+          lastEndedAt: null,
+          muted: false,
+        },
+        new Date(0),
+      );
+      expect(line).toEqual(
+        pending === 0 ? { message } : { message, count: pending },
+      );
+      expect(rest).toEqual([]);
+    },
+  );
+});
+
+/** `!status` in a DM thread with work, which the decision lets its writer read. */
+function statusAsked(
+  refusal: Error,
+  decision: { outcome: string; reason_code?: string } = { outcome: "allow" },
+) {
+  const notices: unknown[] = [];
+  const deps = {
+    agents: {
+      resolveSlackEvent: async () => ({
+        status: "resolved",
+        workspaceId: "workspace",
+        agentId: "agent",
+        installationId: "installation",
+      }),
+    },
+    bindings: {
+      ensureDmBinding: async () => ({ mode: "on", status: "ready" }),
+      resolveSlackChannel: async () => null,
+    },
+    links: { resolveLinkedSubject: async () => ({ status: "unlinked" }) },
+    authorization: { authorize: async () => decision },
+    buffer: {
+      place: async () => ({
+        rollout: "off",
+        agentActive: true,
+        channelState: "active",
+      }),
+    },
+    sessions: {
+      getSession: async () => {
+        throw refusal;
+      },
+    },
+    notices: {
+      record: async (line: { notice: unknown }) => {
+        notices.push(line.notice);
+      },
+    },
+    logger: { info: () => {}, warn: () => {} },
+    connectUrl: "",
+  } as unknown as ThreadCommandDeps;
+  const done = runThreadCommand(
+    deps,
+    { name: "status" },
+    {
+      workspaceId: "workspace",
+      agentId: "agent",
+      installationId: "installation",
+      claim: {
+        slackAppId: "A0APP",
+        appId: "app",
+        agentId: "agent",
+        teamId: "T0TEAM",
+      },
+      event: { channel: "D0DM", ts: "100.000200", user: "U0PERSON" },
+      user: { id: "U0PERSON", team_id: "T0TEAM" } as never,
+      threadTs: "100.000100",
+      dm: true,
+      route: { link: { id: "link" }, sessionId: "session" },
+      ids: {},
+    },
+  );
+  return { notices, done };
+}
+
+describe("`!status` of work its session then refuses", () => {
+  test("a refusal says only that the writer can't see it", async () => {
+    const { notices, done } = statusAsked(
+      new SessionServiceError("FORBIDDEN", "no"),
+    );
+    expect(await done).toBe(true);
+    expect(notices).toEqual([{ message: "statusNoRead" }]);
+  });
+
+  test.each([
+    [
+      "a session error worth a retry",
+      new SessionServiceError("BACKEND_UNAVAILABLE", "later"),
+    ],
+    ["an error of no session", new Error("storage is down")],
+  ])("%s is thrown to the inbox, and nothing is told", async (_name, error) => {
+    const { notices, done } = statusAsked(error);
+    await expect(done).rejects.toBe(error);
+    expect(notices).toEqual([]);
+  });
+});
+
+describe("`!status` of work the decision refuses to read", () => {
+  test.each([
+    ["a disabled linked account", "disabled"],
+    ["an account whose role cannot read", "role"],
+  ])(
+    "%s is told only that it can't see it: no status line, no link",
+    async (_name, reason) => {
+      const { notices, done } = statusAsked(new Error("not read"), {
+        outcome: "deny",
+        reason_code: reason,
+      });
+      expect(await done).toBe(true);
+      expect(notices).toEqual([{ message: "statusNoRead" }]);
+    },
+  );
+
+  test.each([
+    ["a person of another organization", "external_user", "membersOnly"],
+    ["an account to link", "unlinked", "connect"],
+  ])(
+    "%s is told what the decision says, not that it can't see it",
+    async (_name, reason, message) => {
+      const { notices, done } = statusAsked(new Error("not read"), {
+        outcome: "deny",
+        reason_code: reason,
+      });
+      expect(await done).toBe(true);
+      expect(notices).toEqual([expect.objectContaining({ message })]);
+    },
+  );
+
+  test("a decision that failed is thrown to the inbox for a retry, and nothing is told", async () => {
+    const { notices, done } = statusAsked(new Error("not read"), {
+      outcome: "deny",
+      reason_code: "error",
+    });
+    await expect(done).rejects.toThrow(/decision failed/);
+    expect(notices).toEqual([]);
+  });
+});
+
+/** A bare mention in the thread of a cut-off turn whose notice is posted. */
+async function bareMention(
+  options: {
+    refusal?: Error;
+    updateFails?: boolean;
+    connectUrl?: string;
+    route?: Parameters<typeof continueOnMention>[1];
+    cutOff?: "none" | "unposted";
+  } = {},
+) {
+  const seen = {
+    continued: 0,
+    labelled: [] as unknown[],
+    updates: [] as unknown[],
+    notices: [] as unknown[][],
+    logged: [] as { message: string; fields: unknown }[],
+  };
+  const log = (message: string, fields?: unknown) => {
+    seen.logged.push({ message, fields });
+  };
+  const deps: MentionContinueDeps = {
+    sessionLinks: {
+      cutOffTurn: async () =>
+        options.cutOff === "none"
+          ? null
+          : {
+              turnId: 7,
+              reason: "worker_gone",
+              notice:
+                options.cutOff === "unposted"
+                  ? null
+                  : { ts: "100.000150", locale: "en" },
+            },
+    },
+    sessions: {
+      continueTurn: async () => {
+        seen.continued += 1;
+        if (options.refusal !== undefined) throw options.refusal;
+        return undefined as never;
+      },
+    },
+    outbox: {
+      aiLabelFor: async (turn) => {
+        seen.labelled.push(turn);
+        return { requestedBy: "Ada" };
+      },
+    },
+    slack: {
+      updateMessage: async (_token, update) => {
+        if (options.updateFails) throw new Error("message_not_found");
+        seen.updates.push(update);
+      },
+    },
+    logger: { info: log, warn: log },
+    connectUrl: options.connectUrl ?? `${CONSOLE}/connect`,
+  };
+  const done = continueOnMention(
+    deps,
+    options.route ?? { link: { id: "link" }, sessionId: "session" },
+    {
+      decision: {
+        status: "decided",
+        workspaceId: "workspace",
+        installationId: "installation",
+        actorUserId: "user",
+        subject: { surface: {} },
+      } as never,
+      requestId: "request",
+      agentId: "agent",
+      event: { channel: "C0OPS" },
+      botToken: "bot",
+      ids: {},
+      notice: async (...line) => {
+        seen.notices.push(line);
+      },
+      message: "",
+    },
+  );
+  return { seen, done };
+}
+
+describe("continueOnMention", () => {
+  test.each([
+    ["a thread with no link", { route: { link: null, sessionId: "session" } }],
+    [
+      "a link with no session yet",
+      { route: { link: { id: "link" }, sessionId: null } },
+    ],
+  ])("%s goes on from nothing", async (_name, options) => {
+    const { seen, done } = await bareMention(options);
+    await done;
+    expect(seen.continued).toBe(0);
+    expect(seen.updates).toEqual([]);
+  });
+
+  test("a session with no cut-off turn ends quietly, with nothing to retry", async () => {
+    const { seen, done } = await bareMention({ cutOff: "none" });
+    await done;
+    expect(seen.continued).toBe(0);
+    expect(seen.notices).toEqual([]);
+  });
+
+  test("a cut-off turn whose notice is not posted yet is gone on from, with nothing redrawn", async () => {
+    const { seen, done } = await bareMention({ cutOff: "unposted" });
+    await done;
+    expect(seen.continued).toBe(1);
+    expect(seen.updates).toEqual([]);
+  });
+
+  test.each([
+    [
+      "a session error worth a retry",
+      new SessionServiceError("BACKEND_UNAVAILABLE", "later"),
+    ],
+    ["an error of no session", new Error("storage is down")],
+  ])("%s is thrown to the inbox, which retries", async (_name, refusal) => {
+    const { seen, done } = await bareMention({ refusal });
+    await expect(done).rejects.toBe(refusal);
+    expect(seen.notices).toEqual([]);
+    expect(seen.updates).toEqual([]);
+  });
+
+  test("a turn another press already made is superseded: the notice is redrawn and nobody is told", async () => {
+    const { seen, done } = await bareMention({
+      refusal: new SessionServiceError("CONTROL_SUPERSEDED", "already"),
+    });
+    await done;
+    expect(seen.logged.at(-1)?.fields).toEqual({ outcome: "superseded" });
+    expect(seen.updates).toHaveLength(1);
+    expect(seen.notices).toEqual([]);
+  });
+
+  test("a refusal tells the writer it failed and leaves the notice with its button", async () => {
+    const { seen, done } = await bareMention({
+      refusal: new SessionServiceError("FORBIDDEN", "no"),
+    });
+    await done;
+    expect(seen.notices).toEqual([["failed", { message: "failed" }]]);
+    expect(seen.updates).toEqual([]);
+  });
+
+  test("a notice Slack will not update leaves the turn going and only warns", async () => {
+    const { seen, done } = await bareMention({ updateFails: true });
+    await done;
+    expect(seen.logged.map((line) => line.message)).toContain(
+      "Slack notice update failed",
+    );
+    expect(seen.logged.at(-1)?.fields).toEqual({ outcome: "continued" });
+    expect(seen.notices).toEqual([]);
+  });
+
+  test("the redrawn notice says why the turn was cut off, keeps the AI line, and links the console where there is one", async () => {
+    for (const [connectUrl, link] of [
+      // Only the console's origin goes into the link, no userinfo or path.
+      [
+        "https://ops@werft.example/connect",
+        { linkUrl: `${CONSOLE}/sessions/session` },
+      ],
+      ["", {}],
+    ] as const) {
+      const { seen, done } = await bareMention({ connectUrl });
+      await done;
+      const words = slackOwnershipLostNotice({
+        locale: "en",
+        sessionId: "session",
+        turnId: 7,
+        reason: "worker_gone",
+        continued: true,
+        ...link,
+      });
+      expect(seen.labelled).toEqual([
+        { agentId: "agent", sessionId: "session", turnId: 7 },
+      ]);
+      expect(seen.updates).toEqual([
+        {
+          channelId: "C0OPS",
+          ts: "100.000150",
+          text: `${words.text}\n\nAI agent · Werft`,
+          blocks: [...words.blocks, slackAiLabelBlock("en", "Ada")],
+        },
+      ]);
+    }
+  });
+});

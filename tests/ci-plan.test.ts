@@ -11,6 +11,7 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join, normalize, relative } from "node:path";
 import {
+  alwaysWith,
   assign,
   readJobs,
   selectDomains,
@@ -24,7 +25,7 @@ import {
   source,
   valueSpecs,
 } from "../.github/scripts/reach.ts";
-import { selectByReach } from "../.github/scripts/select-observe.ts";
+import { newList, selectByReach } from "../.github/scripts/select-observe.ts";
 import { suiteFiles } from "../.github/scripts/test-files.ts";
 import {
   partOf,
@@ -177,6 +178,9 @@ function plan(
     base: diffBase,
     dropped,
     selected,
+    compose_scenes: composeScenes,
+    web_e2e: webE2e,
+    otel,
     ...output
   } = Object.fromEntries(
     written
@@ -194,6 +198,12 @@ function plan(
     dropped,
     /** The domains a pull request with a main push's diff would run. */
     selected,
+    /** Whether compose-scenes runs: tested on its own, below. */
+    composeScenes,
+    /** Whether web-e2e runs: tested on its own, below. */
+    webE2e,
+    /** Whether otel-ingest runs: tested on its own, below. */
+    otel,
     stdout: result.stdout.toString(),
     stderr: result.stderr.toString(),
   };
@@ -305,6 +315,62 @@ test("prose-only PRs keep a small explicit plan", () => {
   });
 });
 
+describe("CHANGELOG.md", () => {
+  const docsOnly = {
+    tests: "false",
+    product: "false",
+    site: "false",
+    quickstart: "false",
+    docs_only: "true",
+    docs_pages: "false",
+    helm: "false",
+    k8s: "false",
+    domains: "[]",
+    ui_pack: "false",
+  };
+
+  test("a pull request that only edits it takes the docs-only plan", () => {
+    const result = plan(
+      fixture(["README.md", "CHANGELOG.md"], ["CHANGELOG.md"]),
+    );
+    expect(result.exitCode).toBe(0);
+    expect(result.output).toEqual(docsOnly);
+  });
+
+  test("a pull request that also edits code keeps the plan of the code", () => {
+    const result = plan(
+      fixture(["README.md", "CHANGELOG.md"], ["CHANGELOG.md", "packages/a.ts"]),
+    );
+    expect(result.exitCode).toBe(0);
+    expect(result.output).toEqual({
+      ...full,
+      k8s: "false",
+      site: "false",
+      helm: "false",
+      ui_pack: "false",
+    });
+  });
+
+  test("only the root CHANGELOG.md counts", () => {
+    const result = plan(fixture(undefined, ["packages/a/CHANGELOG.md"]));
+    expect(result.exitCode).toBe(0);
+    expect(result.output.docs_only).toBe("false");
+  });
+
+  test("a main push that adds a release heading keeps the full plan", () => {
+    const f = fixture(["README.md"]);
+    put(f.repo, "CHANGELOG.md", "# Changelog\n## v0.1.0\n");
+    const base = commit(f.repo);
+    put(f.repo, "CHANGELOG.md", "# Changelog\n## v0.2.0\n## v0.1.0\n");
+    commit(f.repo);
+    const result = plan(f, "push", base, "main", "untagged");
+    expect(result.exitCode).toBe(0);
+    expect(result.output.docs_only).toBe("false");
+    expect(result.output.tests).toBe("true");
+    expect(result.output.domains).toBe(JSON.stringify(allDomains));
+  });
+});
+
 test("the full plan lists exactly the declared integration domains", () => {
   const matrix = readJobs(
     readFileSync(
@@ -337,7 +403,6 @@ test("repository metadata and agent notes count as prose", () => {
 test("generated, executable and workflow files next to prose are not prose", () => {
   for (const path of [
     "THIRD_PARTY_NOTICES.md",
-    "CHANGELOG.md",
     "scripts/verify/github-sandbox/settings.json",
     "scripts/verify/up.sh",
     ".github/workflows/ci.yml",
@@ -471,8 +536,8 @@ test("a pull request runs k8s-smoke only for what the kind install builds or run
     "packages/adapters/execution/kubernetes/src/backend.ts",
     "apps/control-host/src/scheduler/launch.ts",
     "packages/platform/src/scheduler/index.ts",
-    "packages/testkit/src/local-github-main.ts",
-    "packages/testkit/src/fake-messages-main.ts",
+    "packages/testkit/src/fakes/github-main.ts",
+    "packages/testkit/src/fakes/anthropic-main.ts",
     "infra/localstack/init/10-create-resources.sh",
     "apps/worker/Dockerfile",
     "bun.lock",
@@ -514,8 +579,9 @@ const PUBLISH_PATHS = [
   "packages/runtime-core/src/image-runtime.ts",
   "apps/worker/src/image-runtime.ts",
   "apps/worker/git-hooks/pre-push",
+  "apps/worker/managed-settings.json",
   "packages/testkit/src/seed-credentials-main.ts",
-  "packages/testkit/src/fake-github.ts",
+  "packages/testkit/src/fakes/github.ts",
   "packages/testkit/src/git-http.ts",
   "apps/control-host/src/cli/settings.ts",
   "apps/web/package.json",
@@ -883,6 +949,131 @@ describe("a main commit a release needs runs the kind jobs", () => {
     expect(push(["v0.2.0"], "tagged")).toBe("false");
     expect(push(["v0.2.0"], "tagged", "docs/a.md")).toBe("false");
     expect(push(["v0.2.0"], "tagged", "changelog.d/94S-1.md")).toBe("false");
+  });
+});
+
+describe("compose-scenes", () => {
+  test.each([
+    ["apps/worker/src/a.ts", "true"],
+    ["apps/egress-proxy/src/a.ts", "true"],
+    ["infra/compose.core.yml", "true"],
+    ["scripts/verify/down.sh", "true"],
+    ["tests/compose-scenes/egress.scene.ts", "true"],
+    [".github/workflows/ci.yml", "true"],
+    ["apps/web/src/a.tsx", "false"],
+    ["packages/db/src/a.ts", "false"],
+    ["docs/a.md", "false"],
+  ])("a pull request of %s plans it: %s", (path, planned) => {
+    expect(plan(fixture(undefined, [path])).composeScenes).toBe(planned);
+  });
+
+  test("a main push plans it only where a release needs the commit", () => {
+    const changelog = (...versions: string[]) =>
+      ["# Changelog", ...versions.map((v) => `## ${v}`), ""].join("\n");
+    const push = (gh: Parameters<typeof fakeGh>[0]) => {
+      const f = fixture();
+      put(f.repo, "CHANGELOG.md", changelog("v0.2.0"));
+      const base = commit(f.repo);
+      put(f.repo, "apps/worker/src/a.ts", "after\n");
+      commit(f.repo);
+      return plan(f, "push", base, "main", gh).composeScenes;
+    };
+    expect(push("untagged")).toBe("true");
+    expect(push("tagged")).toBe("false");
+  });
+
+  test("a manual run plans it", () => {
+    expect(
+      plan(fixture(undefined, ["docs/a.md"]), "workflow_dispatch")
+        .composeScenes,
+    ).toBe("true");
+  });
+});
+
+describe("web-e2e", () => {
+  test.each([
+    ["apps/web/src/routes/members.tsx", "true"],
+    ["packages/ui/src/a.tsx", "true"],
+    ["packages/react/src/components/a.tsx", "true"],
+    // The console's client, contracts and core decide the 401, 500, dropped
+    // connection and 409 the scenes hold.
+    ["packages/client/src/a.ts", "true"],
+    ["packages/contracts/src/a.ts", "true"],
+    ["packages/core/src/a.ts", "true"],
+    ["tests/web-e2e/console.web.ts", "true"],
+    ["tests/web-snapshots/baseline/en-US/1440/home.png", "true"],
+    [".github/workflows/ci.yml", "true"],
+    ["apps/worker/src/a.ts", "false"],
+    ["packages/db/src/a.ts", "false"],
+    ["docs/a.md", "false"],
+  ])("a pull request of %s plans it: %s", (path, planned) => {
+    expect(plan(fixture(undefined, [path])).webE2e).toBe(planned);
+  });
+
+  test("a main push plans it only where a release needs the commit", () => {
+    const push = (gh: Parameters<typeof fakeGh>[0]) => {
+      const f = fixture();
+      put(f.repo, "CHANGELOG.md", "# Changelog\n## v0.2.0\n");
+      const base = commit(f.repo);
+      put(f.repo, "apps/web/src/a.ts", "after\n");
+      commit(f.repo);
+      return plan(f, "push", base, "main", gh).webE2e;
+    };
+    expect(push("untagged")).toBe("true");
+    expect(push("tagged")).toBe("false");
+  });
+
+  test("a manual run plans it", () => {
+    expect(
+      plan(fixture(undefined, ["docs/a.md"]), "workflow_dispatch").webE2e,
+    ).toBe("true");
+  });
+});
+
+describe("otel-ingest", () => {
+  test.each([
+    ["apps/control-host/src/ingest/listener.ts", "true"],
+    ["packages/observability/src/tracing/otel-tracer.ts", "true"],
+    ["packages/platform/src/workers/worker-gateway.ts", "true"],
+    ["apps/worker/src/telemetry/session.ts", "true"],
+    ["packages/db/migrations/0400_turn_trace_context.sql", "true"],
+    ["packages/db/src/conversations/runtime-tokens.ts", "true"],
+    ["packages/db/src/conversations/schema-runtime-tokens.ts", "true"],
+    ["packages/db/src/conversations/turn-telemetry.ts", "true"],
+    ["packages/db/src/conversations/conversation-turn-queue.ts", "true"],
+    ["infra/compose.conversation-runtime.yml", "true"],
+    ["tests/otel-ingest/ingest.scene.ts", "true"],
+    ["tests/e2e/run.sh", "true"],
+    ["tests/e2e/client.ts", "true"],
+    [".github/workflows/ci.yml", "true"],
+    ["packages/db/src/conversations/follow-ups.ts", "false"],
+    ["packages/db/src/sessions/a.ts", "false"],
+    ["apps/worker/src/a.ts", "false"],
+    ["apps/web/src/a.tsx", "false"],
+    ["docs/a.md", "false"],
+  ])("a pull request of %s plans it: %s", (path, planned) => {
+    expect(plan(fixture(undefined, [path])).otel).toBe(planned);
+  });
+
+  test("a main push plans it only where a release needs the commit", () => {
+    const changelog = (...versions: string[]) =>
+      ["# Changelog", ...versions.map((v) => `## ${v}`), ""].join("\n");
+    const push = (gh: Parameters<typeof fakeGh>[0]) => {
+      const f = fixture();
+      put(f.repo, "CHANGELOG.md", changelog("v0.2.0"));
+      const base = commit(f.repo);
+      put(f.repo, "apps/control-host/src/ingest/listener.ts", "after\n");
+      commit(f.repo);
+      return plan(f, "push", base, "main", gh).otel;
+    };
+    expect(push("untagged")).toBe("true");
+    expect(push("tagged")).toBe("false");
+  });
+
+  test("a manual run plans it", () => {
+    expect(
+      plan(fixture(undefined, ["docs/a.md"]), "workflow_dispatch").otel,
+    ).toBe("true");
   });
 });
 
@@ -1305,6 +1496,11 @@ test.each([
   ["is_site_path", ["docs", "pages"], () => source("apps/docs")],
   ["is_helm_path", ["helm-chart"], () => filesUnder("deploy/helm")],
   ["is_ui_pack_path", ["ui-pack"], () => source("packages/ui")],
+  [
+    "is_web_path",
+    ["web-e2e"],
+    () => [...source("apps/web"), ...source("tests/web-e2e")],
+  ],
 ] as const)("%s names every path its job's files reach", (fn, jobs, own) => {
   const named = stepPaths(...jobs);
   // A directory a step names counts whole: its files are what the job reads.
@@ -1472,7 +1668,7 @@ describe("the declared rules choose a pull request's integration domains when th
     ],
     [
       ["apps/control-host/src/a.ts"],
-      '["api","surface","storage","docker","egress","worker","policy"]',
+      '["db","sessions","api","surface","storage","docker","egress","worker","policy"]',
       "true",
       "",
     ],
@@ -1482,7 +1678,12 @@ describe("the declared rules choose a pull request's integration domains when th
       "true",
       "",
     ],
-    [["packages/client/src/a.ts"], '["surface","worker","policy"]', "true", ""],
+    [
+      ["packages/client/src/a.ts"],
+      '["api","surface","worker","policy"]',
+      "true",
+      "",
+    ],
     // egress's container imports /app/tests/object-route-fixture.ts, which
     // reaches the codecs.
     [
@@ -1854,6 +2055,98 @@ describe("the declared rules choose a pull request's integration domains when th
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+
+  describe("the pg concurrency group", () => {
+    const repo = join(import.meta.dir, "..");
+    const domains = assign(suiteFiles(repo), readJobs(declaration));
+    const [group] = alwaysWith(declaration);
+    const ownerOf = (file: string) =>
+      [...domains].find(([, files]) => files.includes(file))?.[0];
+    const listFor = (changed: string[]) =>
+      newList({
+        domains,
+        changed,
+        exists: () => true,
+        reachOf: () => [],
+        preload: [],
+        treeReaders: [],
+        declaration,
+        alwaysWith: alwaysWith(declaration),
+      }).files;
+
+    test("names suite files that some domain runs", () => {
+      expect(group?.name).toBe("pg concurrency");
+      expect(group!.files.filter((file) => !ownerOf(file))).toEqual([]);
+    });
+
+    test.each(["packages/db/src/foo.ts", "apps/control-host/src/foo.ts"])(
+      "a change to %s alone runs every file of it, whatever it reaches",
+      (path) => {
+        expect(listFor([path])).toEqual(expect.arrayContaining(group!.files));
+        // The declared rules, the fallback, plan their domains too.
+        const owners = [...new Set(group!.files.map(ownerOf))];
+        expect(selectDomains(declaration, [path]).domains).toEqual(
+          expect.arrayContaining(owners),
+        );
+      },
+    );
+
+    test("a change to apps/web alone runs none of it", () => {
+      const files = listFor(["apps/web/src/foo.tsx"]);
+      expect(group!.files.filter((file) => files.includes(file))).toEqual([]);
+    });
+
+    test("a real control-host change plans the domains that hold it", () => {
+      const path = "apps/control-host/src/cli/keys.ts";
+      expect(existsSync(join(repo, path))).toBe(true);
+      const { domains: planned } = selectByReach({
+        cwd: repo,
+        declaration,
+        domains,
+        changed: [path],
+      });
+      expect(planned).toEqual(
+        expect.arrayContaining([...new Set(group!.files.map(ownerOf))]),
+      );
+    }, 120_000);
+
+    test("a migration change runs the release-data test in the db domain", () => {
+      const file =
+        "packages/db/src/migrations-on-release-data.integration.test.ts";
+      expect(ownerOf(file)).toBe("db");
+      const files = newList({
+        domains,
+        changed: ["packages/db/migrations/9999_next.sql"],
+        exists: () => true,
+        reachOf: () => [],
+        preload: [],
+        treeReaders: [],
+        declaration,
+      }).files;
+      expect(files).toContain(file);
+    });
+
+    test("a malformed group fails", () => {
+      expect(() =>
+        alwaysWith(declaration.replace("    when:\n", "    whenever:\n")),
+      ).toThrow("pg concurrency: when and files");
+    });
+
+    test("a list over part of the suite adds only the group files it holds", () => {
+      const [held] = group!.files;
+      const files = newList({
+        domains: new Map([["any", [held!]]]),
+        changed: ["packages/db/src/foo.ts"],
+        exists: () => true,
+        reachOf: () => [],
+        preload: [],
+        treeReaders: [],
+        declaration,
+        alwaysWith: alwaysWith(declaration),
+      }).files;
+      expect(files).toEqual([held!]);
+    });
   });
 
   describe("the policy domain", () => {

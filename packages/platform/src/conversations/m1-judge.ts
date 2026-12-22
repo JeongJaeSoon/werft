@@ -392,7 +392,7 @@ const RETRYABLE_FAILED: Record<string, JudgmentFailedReason> = {
 
 /**
  * M1's judge: one model call, tried once more when it failed in a way worth it,
- * on the agent's team as nobody's request. A call the provider's limit refused
+ * on the agent's account as nobody's request. A call the provider's limit refused
  * is no such failure: the judgment waits and calls again, till what it judges
  * is worth no judgment. It records only: what becomes of the
  * result is the caller's, who checks the gate again when it writes. Throws when

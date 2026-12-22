@@ -51,7 +51,10 @@ function claimWith(capabilities?: { platform_tool_trust: true }) {
     githubMcp: { releaseId: "rel-1", tools: RELEASE_TOOLS },
   });
   const work = new Proxy(
-    { claimAtomic: async () => ({ outcome: "claimed", binding }) },
+    {
+      claimAtomic: async () => ({ outcome: "claimed", binding }),
+      recordLaunch: async () => {},
+    },
     {
       get(target, key) {
         if (key in target) return target[key as keyof typeof target];

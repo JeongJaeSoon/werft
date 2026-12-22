@@ -1,5 +1,10 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 
+// Screens show times in the reader's zone; every run reads them from one
+// zone, so a test reads the same on macOS and the CI runner. A test of
+// another zone sets TZ itself and puts this one back.
+process.env.TZ = "Asia/Seoul";
+
 // Radix picks React's useLayoutEffect or a no-op once, when its module loads,
 // by whether a document exists then; its portals never mount on the no-op.
 // `bun test` shares modules across the files of one run, so the first file to

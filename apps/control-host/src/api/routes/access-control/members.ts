@@ -1,4 +1,6 @@
 import {
+  agentIdParamsSchema,
+  listDepartedRequesterSessionsResponseSchema,
   listMembersQuerySchema,
   listMembersResponseSchema,
   listTakeoversQuerySchema,
@@ -25,6 +27,7 @@ export function registerMemberRoutes(
   router: ApiRouter,
   service: Pick<
     MemberService,
+    | "listDepartedRequesterSessions"
     | "listTakeovers"
     | "takeOverSession"
     | "disableMember"
@@ -80,6 +83,19 @@ export function registerMemberRoutes(
     const query = requireQuery(context, listTakeoversQuerySchema);
     const page = await service.listTakeovers(context.get("caller"), query);
     return jsonWithSchema(context, listTakeoversResponseSchema, page);
+  });
+
+  apiRoute(router, "listDepartedRequesterSessions", async (context) => {
+    const params = requireParams(context, agentIdParamsSchema);
+    const page = await service.listDepartedRequesterSessions(
+      context.get("caller"),
+      params.id,
+    );
+    return jsonWithSchema(
+      context,
+      listDepartedRequesterSessionsResponseSchema,
+      page,
+    );
   });
 
   apiRoute(router, "takeOverSession", async (context) => {

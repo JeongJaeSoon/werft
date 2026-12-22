@@ -149,6 +149,7 @@ export function createWorkspaceMcpEgress(deps: {
             workspace_server_id: state.serverId,
             connection_generation: generation,
             reason: why,
+            ...state.routine,
           },
           message: REFUSAL_MESSAGES[why],
         },
@@ -325,6 +326,7 @@ export function createWorkspaceMcpEgress(deps: {
           workspace_server_id: state.serverId,
           connection_generation: state.connection.generation,
           tool,
+          ...state.routine,
         },
       });
       // Fenced out since the token was judged: nothing was recorded, and

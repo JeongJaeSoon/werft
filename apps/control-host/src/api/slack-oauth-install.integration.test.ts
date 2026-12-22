@@ -61,7 +61,7 @@ import {
   SecretKey,
   SessionServiceError,
 } from "@werft-ai/platform";
-import { startFakeSlackApi } from "@werft-ai/testkit/fake-slack-api";
+import { startFakeSlackApi } from "@werft-ai/testkit/fakes/slack";
 import {
   createTempDatabase,
   type TempDatabase,

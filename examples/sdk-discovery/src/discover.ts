@@ -64,15 +64,6 @@ async function run(): Promise<void> {
   );
   if (missing.length > 0)
     throw new Error(`the key lacks ${missing.join(", ")}`);
-
-  const connections = await client.connections.list({ signal });
-  for (const connection of connections.items) {
-    console.log(
-      `connection ${connection.id}: ${connection.kind}, ${connection.billing}, models ${connection.models.join(", ") || "(none)"}`,
-    );
-  }
-  if (connections.items.length === 0)
-    throw new Error("no provider connection is enabled");
 }
 
 try {

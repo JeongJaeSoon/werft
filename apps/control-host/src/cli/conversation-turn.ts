@@ -6,7 +6,7 @@
 //     --text <text>
 //
 // The conversation is one of the agent's and the topic one of its topics.
-// The turn's one provider call is charged to the agent's team as an
+// The turn's one provider call is charged to the agent's account as an
 // operator's call, and the API's log names the user and host that ran this.
 // Besides a Slack mention of an agent whose rollout is on, this is the only
 // way one starts.
@@ -105,7 +105,7 @@ export async function main(
 }
 
 /** The OS user running the command, by number where the runtime gives no name. */
-function operatorUser(): string {
+export function operatorUser(): string {
   let name = "";
   try {
     name = userInfo().username;

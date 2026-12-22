@@ -36,16 +36,20 @@ export {
 } from "./agent-identities.ts";
 export { holdsRight, lockAgentKeyIssue, lockedRole } from "./api-keys.ts";
 export {
+  agentAdminDmHolds,
+  approvalDmRecipientHolds,
   approvalWaitRecipientHolds,
   userLocale,
 } from "./approval-wait-recipients.ts";
-export { authzDecisionsAuditSource } from "./authz-decisions.ts";
+export {
+  authzDecisionsAuditSource,
+  recordDecisionIn,
+} from "./authz-decisions.ts";
 export {
   lockUnboundRefs,
   recordUnboundRefusal,
 } from "./credential-bindings.ts";
 export { dmTopicLinkedSince } from "./dm-topic-links.ts";
-export { ENV_START_RETENTION_MS, plainEnvOf } from "./env-variables.ts";
 export {
   lockTeamsForRule,
   teamKeepsAdmin,
@@ -55,6 +59,10 @@ export {
   lockActorAccount,
   lockPeople,
 } from "./people-locks.ts";
+export {
+  lockWritePermission,
+  readPermissionSources,
+} from "./permission-store.ts";
 export {
   keyReaches,
   lockAgentUsage,
@@ -77,11 +85,13 @@ export {
   sessionRelationIs,
   sessionVisibilityBranches,
   sessionVisibleTo,
+  submittedTurnInShare,
   turnPlace,
   turnPlacesWithoutChannels,
   turnRowPlace,
   writeStartShare,
 } from "./session-shares.ts";
+export { requesterAuthOf, turnSubmitter } from "./turn-submission.ts";
 export { userDisplayName } from "./user-names.ts";
 export { lockManager } from "./workspace-settings.ts";
 export {

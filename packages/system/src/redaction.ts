@@ -5,9 +5,8 @@
  * only what it points at; the words around stay. The log also leaves out
  * message bodies unless asked for them.
  *
- * No imports, so the egress proxy, whose image installs nothing, runs the
- * same rules: apps/egress-proxy/src/redaction.ts is a byte-for-byte copy,
- * and apps/egress-proxy/src/logger.test.ts fails when the two differ.
+ * No imports, so the egress proxy, whose image installs nothing, copies this
+ * one file in and runs the same rules.
  */
 
 export const REDACTED = "[REDACTED]";

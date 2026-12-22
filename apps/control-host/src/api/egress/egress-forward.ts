@@ -2,6 +2,7 @@ import { timingSafeEqual } from "node:crypto";
 import { isIP } from "node:net";
 import type { ApiErrorCode } from "@werft-ai/contracts";
 import {
+  addEgressAccessBatch,
   createPostgresEgressForwardBinding,
   createPostgresEgressForwardMark,
   createPostgresEgressForwardRead,
@@ -24,6 +25,10 @@ import {
 } from "@werft-ai/platform";
 import { z } from "zod";
 import { listenerProblem } from "../listener-problem.ts";
+import {
+  createEgressAccessHandler,
+  EGRESS_ACCESSES_PATH,
+} from "./egress-accesses.ts";
 import { egressCaStoreOf } from "./egress-ca.ts";
 import { egressCredentialRoutesOf } from "./egress-credential-route.ts";
 import {
@@ -345,8 +350,8 @@ export function createEgressForwardHandler(deps: {
 
 /**
  * The authorizer's listener with the proxy's own asks taken off the front:
- * a refused destination, the question about one off its lists, and a leaf
- * certificate for a host it inspects.
+ * a refused destination, the question about one off its lists, a batch of
+ * its access counts, and a leaf certificate for a host it inspects.
  */
 export function routeEgressReports(
   deps: {
@@ -391,11 +396,17 @@ export function routeEgressReports(
     logger,
     token,
   });
+  const accesses = createEgressAccessHandler({
+    add: (batch) => addEgressAccessBatch(db, batch),
+    logger,
+    token,
+  });
   return routeEgressDenials(
     createEgressDenialHandler({ record, logger, token }),
     (request) => {
       const { pathname } = new URL(request.url);
       if (pathname === EGRESS_FORWARD_PATH) return forward(request);
+      if (pathname === EGRESS_ACCESSES_PATH) return accesses(request);
       return pathname === EGRESS_LEAF_PATH ? leaf(request) : rest(request);
     },
   );

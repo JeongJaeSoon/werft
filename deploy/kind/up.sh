@@ -40,14 +40,23 @@
 # EXTRA_VALUES names one more values file, laid over all the others (for example
 # fewer replicas on a laptop).
 #
+# For load measurements (values-measure.yaml, values-measure-low.yaml):
+#   KIND_WORKERS  worker nodes beside the control plane (0-20, default 0: one
+#                 node that runs everything). With workers, kind keeps Pods off
+#                 the control plane. A cluster of another size is refused:
+#                 run `down` first.
+#   KIND_SLOTS    config.limits.EXECUTION_SLOT_LIMIT, laid over every values file
+#
 # RELEASE_POD_SECURITY (restricted, baseline or privileged) labels NAMESPACE
 # to enforce that Pod Security level on the chart's Pods. The label goes on
 # once the stand-ins are up: they would not pass restricted, and a label
 # turns no running Pod away.
 #
 # CHART_PACKAGE names a packaged chart (.github/scripts/chart-package.ts) to
-# install instead of the checkout's, with the images its values name: nothing
-# is built. KIND_MODEL stays none.
+# install instead of the checkout's, with the images its values name. With
+# KIND_MODEL none nothing is built; otherwise the checkout's images are still
+# built and pushed (fake-git runs the control host's, deploy/kind/upgrade.sh
+# upgrades to them), but the release runs the package's.
 #
 # CI pulls nothing from Docker Hub:
 #   KIND_NODE_IMAGE, REGISTRY_IMAGE  the node and registry images
@@ -117,8 +126,18 @@ case "$KIND_MODEL" in
   none | fake | real) ;;
   *) echo "KIND_MODEL must be none, fake or real, not '${KIND_MODEL}'" >&2; exit 1 ;;
 esac
-if [ -n "${CHART_PACKAGE:-}" ] && [ "$KIND_MODEL" != none ]; then
-  echo "CHART_PACKAGE needs KIND_MODEL=none: a session needs the images this script builds" >&2
+KIND_WORKERS="${KIND_WORKERS:-0}"
+if ! [[ "$KIND_WORKERS" =~ ^([0-9]|1[0-9]|20)$ ]]; then
+  echo "KIND_WORKERS must be a whole number from 0 to 20, not '${KIND_WORKERS}'" >&2
+  exit 1
+fi
+if [ "$CLUSTER_PROVIDER" = orbstack ] && [ "$KIND_WORKERS" != 0 ]; then
+  echo "KIND_WORKERS needs CLUSTER_PROVIDER=kind: OrbStack's cluster has one node" >&2
+  exit 1
+fi
+# The api's and the scheduler's parser takes the same range.
+if [ -n "${KIND_SLOTS:-}" ] && ! [[ "$KIND_SLOTS" =~ ^(0|[1-9][0-9]{0,3}|10000)$ ]]; then
+  echo "KIND_SLOTS must be a whole number from 0 to 10000, not '${KIND_SLOTS}'" >&2
   exit 1
 fi
 # It goes into a sed replacement below.
@@ -143,20 +162,31 @@ if [ -z "$(docker ps -q --filter "name=^${REGISTRY_NAME}$")" ]; then
     --network bridge --name "$REGISTRY_NAME" "$REGISTRY_IMAGE" >/dev/null
 fi
 
-clusters="$(kind get clusters)"
-if ! grep -qx "$CLUSTER_NAME" <<<"$clusters"; then
-  kind create cluster --name "$CLUSTER_NAME" --kubeconfig "$KUBECONFIG" \
-    ${KIND_NODE_IMAGE:+--image "$KIND_NODE_IMAGE"} --config - <<'EOF'
-kind: Cluster
-apiVersion: kind.x-k8s.io/v1alpha4
+kind_config() {
+  printf '%s\n' "kind: Cluster" "apiVersion: kind.x-k8s.io/v1alpha4"
+  if [ "$KIND_WORKERS" != 0 ]; then
+    printf '%s\n' "nodes:" "  - role: control-plane"
+    for ((i = 0; i < KIND_WORKERS; i++)); do printf '%s\n' "  - role: worker"; done
+  fi
+  cat <<'EOF'
 containerdConfigPatches:
   - |-
     [plugins."io.containerd.grpc.v1.cri".registry]
       config_path = "/etc/containerd/certs.d"
 EOF
+}
+clusters="$(kind get clusters)"
+if ! grep -qx "$CLUSTER_NAME" <<<"$clusters"; then
+  kind_config | kind create cluster --name "$CLUSTER_NAME" --kubeconfig "$KUBECONFIG" \
+    ${KIND_NODE_IMAGE:+--image "$KIND_NODE_IMAGE"} --config -
+fi
+kind_nodes="$(kind get nodes --name "$CLUSTER_NAME")"
+if [ "$(grep -c . <<<"$kind_nodes")" != $((KIND_WORKERS + 1)) ]; then
+  echo "cluster ${CLUSTER_NAME} has nodes ${kind_nodes//$'\n'/ }, not ${KIND_WORKERS} workers and a control plane: run \`$0 down\` first" >&2
+  exit 1
 fi
 # Pods pull localhost:<port>/... from the registry container by its name.
-for node in $(kind get nodes --name "$CLUSTER_NAME"); do
+for node in $kind_nodes; do
   dir="/etc/containerd/certs.d/localhost:${REGISTRY_PORT}"
   docker exec "$node" mkdir -p "$dir"
   printf '[host."http://%s:5000"]\n' "$REGISTRY_NAME" | docker exec -i "$node" cp /dev/stdin "$dir/hosts.toml"
@@ -201,7 +231,7 @@ publish() {
   docker inspect --format '{{index .RepoDigests 0}}' "$ref" | sed 's/.*@//'
 }
 image_values=()
-if [ -z "${CHART_PACKAGE:-}" ]; then
+if [ -z "${CHART_PACKAGE:-}" ] || [ "$KIND_MODEL" != none ]; then
   # The three builds share nothing but their base images, so they run side by
   # side: one after another they took ~130s of a CI k8s-smoke run, most of it
   # each image's own apt and download layers. Each writes its digest to a
@@ -232,6 +262,8 @@ if [ -z "${CHART_PACKAGE:-}" ]; then
       exit 1
     }
   done
+fi
+if [ -z "${CHART_PACKAGE:-}" ]; then
   image_values=(
     --set "images.controlHost.repository=${image_repo}-control-host"
     --set "images.controlHost.digest=${control_host_digest}"
@@ -270,12 +302,12 @@ if [ "$KIND_MODEL" != none ]; then
   values+=(-f "$root/deploy/kind/values-${KIND_MODEL}-model.yaml")
 fi
 if [ "$KIND_MODEL" = fake ]; then
-  testkit="$root/packages/testkit/src"
+  testkit="$root/packages/testkit/src/fakes"
   kubectl -n "$NAMESPACE" create configmap fake-messages-source \
-    --from-file="$testkit/fake-messages-main.ts" \
-    --from-file="$testkit/fake-anthropic.ts" \
-    --from-file="$testkit/fake-bucket.ts" \
-    --from-file="$testkit/fake-latency.ts" \
+    --from-file="$testkit/anthropic-main.ts" \
+    --from-file="$testkit/anthropic.ts" \
+    --from-file="$testkit/bucket.ts" \
+    --from-file="$testkit/latency.ts" \
     --from-file="$testkit/request-log.ts" \
     --from-file="$testkit/scripted-messages.ts" \
     --dry-run=client -o yaml | kubectl apply -f -
@@ -364,6 +396,7 @@ helm upgrade --install "$RELEASE" "${CHART_PACKAGE:-$chart}" \
   --namespace "$NAMESPACE" \
   "${values[@]}" \
   ${EXTRA_VALUES:+-f "$EXTRA_VALUES"} \
+  ${KIND_SLOTS:+--set "config.limits.EXECUTION_SLOT_LIMIT=$KIND_SLOTS"} \
   --set "secrets.name=werft" \
   ${image_values[@]+"${image_values[@]}"} \
   --timeout 10m

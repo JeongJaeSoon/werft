@@ -29,7 +29,7 @@ import {
   TEST_CONNECTION_ID,
 } from "@werft-ai/db/testing/spec-pins";
 import { callerFor, MANAGEMENT_ROLES, SecretKey } from "@werft-ai/platform";
-import { startFakeSlackApi } from "@werft-ai/testkit/fake-slack-api";
+import { startFakeSlackApi } from "@werft-ai/testkit/fakes/slack";
 import {
   createTempDatabase,
   type TempDatabase,

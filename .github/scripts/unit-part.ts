@@ -111,11 +111,16 @@ const DOCS_PAGE_TESTS = [
   "apps/control-host/src/api/werft-test-questions.test.ts",
   "packages/platform/src/extensions/builtin/parts/docs.test.ts",
 ];
+// Reads CHANGELOG.md, whose own pull requests take the docs-only plan; a
+// pull request with code runs it in the db domain.
+const DOCS_ONLY_TESTS = ["packages/db/src/migration-safety.test.ts"];
 
 // `pagesOnly`: a pull request that changes docs pages next to code already runs
 // the policy tests in its domains, so only the page tests are added.
 export function docsFiles(suite: string[], pagesOnly = false): string[] {
-  const missing = DOCS_PAGE_TESTS.filter((path) => !suite.includes(path));
+  const missing = [...DOCS_PAGE_TESTS, ...DOCS_ONLY_TESTS].filter(
+    (path) => !suite.includes(path),
+  );
   if (missing.length > 0) {
     throw new Error(`docs tests missing from the suite: ${missing.join(", ")}`);
   }
@@ -123,6 +128,7 @@ export function docsFiles(suite: string[], pagesOnly = false): string[] {
   return [
     ...suite.filter((path) => path.startsWith("tests/")),
     ...DOCS_PAGE_TESTS,
+    ...DOCS_ONLY_TESTS,
   ].sort();
 }
 

@@ -1,5 +1,6 @@
 import {
   parseSessionId,
+  TURN_RAN_LONG_REASON,
   TURN_SLOT_YIELDED_REASON,
   TURN_TIMEOUT_BEFORE_INPUT_REASON,
   UNFINISHED_TURN_STATUSES,
@@ -103,9 +104,13 @@ const lastLaunch = alias(workerLaunches, "last_launch");
 
 /**
  * Whether the session waits to carry on a long turn that gave its slot up:
- * one of its queued turns was carried from a turn that ended `slot_yielded`
- * and was long work as it stopped (it ran `turnSec`). A person who stops
- * that turn ends it. Any queued turn of it counts,
+ * one of its queued turns was carried from a turn that was long work as it
+ * stopped (it ran `turnSec`) and ended `slot_yielded`, or ended `ran_long`
+ * on a launch the scheduler asked to drain for its replacement, whose worker
+ * went at that boundary rather than carry the turn on. A `ran_long` turn
+ * whose worker gave its slot back at the turn's end on its own wrote no
+ * drain on its launch, and waits as other long work does. A person who
+ * stops that turn ends it. Any queued turn of it counts,
  * not its first alone: a person's turn queued before the yield runs ahead of
  * the carried one, and the session is still one coming back. Not while its
  * last launch is marked for giving its slot back for room
@@ -128,9 +133,18 @@ function carriesYieldedTurn(
         = carried_turn.requester_auth #>> '{carried_from,turn}'
     WHERE carried_turn.session_id = ${sessionId}
       AND carried_turn.status = 'queued'
-      AND yielded_turn.terminal_reason = ${TURN_SLOT_YIELDED_REASON}
       AND yielded_turn.ended_at - yielded_turn.started_at
         >= ${times.turnSec}::double precision * interval '1 second'
+      AND (yielded_turn.terminal_reason = ${TURN_SLOT_YIELDED_REASON}
+        OR (yielded_turn.terminal_reason = ${TURN_RAN_LONG_REASON}
+          AND EXISTS (
+            SELECT 1 FROM ${attempts} drained_attempt
+            JOIN ${workerLaunches} drained_launch
+              ON drained_launch.execution_id = drained_attempt.execution_id
+              AND drained_launch.generation
+                = drained_attempt.execution_generation
+            WHERE drained_attempt.id = yielded_turn.attempt_id
+              AND drained_launch.drain_requested_at IS NOT NULL)))
   )`;
 }
 

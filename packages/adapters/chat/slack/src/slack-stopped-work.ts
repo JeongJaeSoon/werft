@@ -207,7 +207,9 @@ export function withHeldReplies(
  * why it is: a stop a person asked for says how to go on, a pause says why
  * and where it is lifted. The one place its words are chosen.
  */
-export function stoppedWorkNotice(stopped: StoppedWork): SlackNoticeMessage {
+export function stoppedWorkNotice(
+  stopped: Pick<StoppedWork, "admission" | "pauseReason">,
+): SlackNoticeMessage {
   if (stopped.admission === "stopped" || stopped.admission === "stopping") {
     return "workStopped";
   }

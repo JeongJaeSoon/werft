@@ -1,0 +1,74 @@
+import { afterEach, beforeEach, expect, test } from "bun:test";
+import type { PGlite } from "@electric-sql/pglite";
+import { migratedPGlite } from "@werft-ai/testkit/pglite";
+import { sql } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/pglite";
+import {
+  createPostgresSessionReader,
+  createPostgresSessionUnitOfWork,
+} from "../index.ts";
+import type { Database } from "../queries.ts";
+import * as schema from "../schema.ts";
+import {
+  SLACK_CHANNEL,
+  slackAcceptanceStage,
+  slackStart,
+} from "../testing/slack-acceptance.ts";
+
+let client: PGlite;
+let db: Database;
+
+beforeEach(async () => {
+  client = await migratedPGlite();
+  db = drizzle(client, { schema }) as unknown as Database;
+}, 60_000);
+
+afterEach(async () => {
+  await client.close();
+});
+
+test("a session and turns started in Slack say where, for the service to name; the response field stays null", async () => {
+  const s = await slackAcceptanceStage(db);
+  const made = await createPostgresSessionUnitOfWork(db).acceptInputAtomic(
+    slackStart(s),
+  );
+  if (made.outcome !== "accepted") throw new Error(made.outcome);
+  const sessionId = made.response.session_id;
+  const reader = createPostgresSessionReader(db);
+  const owner = s.caller.ownerId;
+  const place = { agentId: s.agentId, channelId: SLACK_CHANNEL };
+
+  const session = await reader.getSession(owner, sessionId);
+  expect(session?.slackPlace).toEqual(place);
+  expect(session?.slack_channel).toBeNull();
+
+  const listed = await reader.listSessions(
+    owner,
+    { limit: 10 } as Parameters<typeof reader.listSessions>[1],
+    { userId: s.userId, apiKeyId: null },
+  );
+  expect(listed.items.map((item) => item.slackPlace)).toEqual([place]);
+
+  const turns = await reader.listTurns(owner, sessionId, { limit: 10 });
+  expect(turns?.items.map((turn) => turn.slackPlace)).toEqual([place]);
+  expect(turns?.items.map((turn) => turn.slack_channel)).toEqual([null]);
+
+  const turn = await reader.getTurn(owner, sessionId, "1");
+  expect(turn?.slackPlace).toEqual(place);
+});
+
+test("a turn that did not come from Slack has no place", async () => {
+  const s = await slackAcceptanceStage(db);
+  const made = await createPostgresSessionUnitOfWork(db).acceptInputAtomic(
+    slackStart(s),
+  );
+  if (made.outcome !== "accepted") throw new Error(made.outcome);
+  const sessionId = made.response.session_id;
+  await db.execute(sql`
+    UPDATE turns SET slack_message = NULL WHERE session_id = ${sessionId}::uuid`);
+  const reader = createPostgresSessionReader(db);
+  const turn = await reader.getTurn(s.caller.ownerId, sessionId, "1");
+  expect(turn?.slackPlace).toBeNull();
+  const session = await reader.getSession(s.caller.ownerId, sessionId);
+  expect(session?.slackPlace).toBeNull();
+});

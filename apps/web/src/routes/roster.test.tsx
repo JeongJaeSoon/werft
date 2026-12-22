@@ -588,7 +588,7 @@ describe("에이전트 명단 (/dm)", () => {
     const tokens = (element: Element | null | undefined) =>
       (element?.className ?? "").split(/\s+/);
 
-    // 탭 줄: 폰에서 설명 아래 16, 탭 밑줄은 글자 폭.
+    // 탭 줄: 폰에서 페이지 틀의 설명 아래 간격 그대로(되돌리지 않음), 탭 밑줄은 글자 폭.
     const nav = await screen.findByRole("navigation", {
       name: "에이전트 상태",
     });
@@ -596,9 +596,10 @@ describe("에이전트 명단 (/dm)", () => {
     expect(tokens(tab)).toContain(
       "group-data-[orientation=horizontal]/tabs:after:inset-x-0",
     );
-    expect(tokens(document.querySelector('[class~="max-md:-mt-2"]'))).toContain(
-      "max-md:-mt-2",
-    );
+    expect(document.querySelector('[class~="max-md:-mt-2"]')).toBeNull();
+    expect(
+      screen.getAllByRole("columnheader").map((head) => head.dataset.ratio),
+    ).toEqual(["2", "3", "0.8", "0.6", "1"]);
 
     // 표: 390 "상태 · 소개"의 · 좌우 6px, 소개 칸은 옅은 글자색.
     const dot = [...document.querySelectorAll('span[aria-hidden="true"]')].find(

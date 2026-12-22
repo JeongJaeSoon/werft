@@ -1,0 +1,61 @@
+---
+title: "worker ノードの点検と迂回接続の調査"
+description: "Werft が確認できない worker ノードの設定を点検し、egress proxy を経由しない接続をログで探します"
+pageId: "P43"
+docType: "설명"
+audience: "Kubernetes インストールのノードとネットワークを担当する運用者"
+outcome: "worker ノードの設定を判定し、egress proxy を迂回した接続を探すクエリを実行できます"
+---
+
+このページは [Kubernetes インストール](/run-server/self-hosting/kubernetes#확인)の隔離確認とノード点検の続きです。次の項目はノードの設定で、誤っていても worker は黙って動きます。worker が動くノード（`worker.nodeSelector` で選んだノードプール）ごとに確認します。
+
+## worker ノードの点検 [#node-check]
+
+- **IMDS の hop limit が `1`（EC2）**: `2` 以上だと Pod がノードのメタデータからノードの IAM 認証情報を取得できます。IMDSv1 は hop limit では止められないため、`HttpTokens` が `required` かも確認します。下の最初の二つのコマンドで、すべてのノードが `required` と `1` なら正常です。
+- **インストール・アップグレード後の隔離確認 Job**: Job が `169.254.169.254` に届くかを試し、メタデータが応答すればノードの IMDS 設定が抜けていると判定します。
+- **worker 専用のノードプール**: `worker.nodeSelector` と `worker.tolerations` を指定し、そのプールに taint を付けます。下の三番目のコマンドに taint が表示され、四番目のコマンドに worker と DaemonSet の Pod だけが表示されれば正常です。
+- **worker ノードに node-local-dns がない**: ノードごとに DNS を受けるアドレスがあると、NetworkPolicy がその経路を塞げないことがあります。下の五番目のコマンドで、worker ノード上で動く Pod がなければ正常です。
+
+```bash
+kubectl get nodes -l <worker-node-label> -o jsonpath='{.items[*].spec.providerID}'
+aws ec2 describe-instances --instance-ids <instance-id> --query 'Reservations[].Instances[].[InstanceId,MetadataOptions.HttpTokens,MetadataOptions.HttpPutResponseHopLimit]' --output text
+kubectl get nodes -l <worker-node-label> -o custom-columns=NAME:.metadata.name,TAINTS:.spec.taints
+kubectl get pods -A -o wide --field-selector spec.nodeName=<worker-node-name>
+kubectl get pods -A -l k8s-app=node-local-dns -o wide
+```
+
+## egress proxy を経由しない接続を探す [#proxy-bypass]
+
+worker の NetworkPolicy は、`app.kubernetes.io/part-of=werft`、`app.kubernetes.io/component=worker`、`werft.installation` ラベルを持つ Pod の外向き接続を、egress proxy の Pod の TCP `3128`、`3129` だけに許可します。`networkPolicy.worker.allowDirectGateway: true` の場合は api の `3200` も開きます。worker は DNS を使いません（`dnsPolicy: None`）。ポリシーが強制されなかった接続は、次の二つのログで探します。例は AWS の VPC flow log と Route 53 Resolver query log を CloudWatch Logs Insights で読むものです。
+
+まずアドレスを控えます。flow log には Service の ClusterIP ではなく Pod のアドレスが残ります。
+
+```bash
+kubectl -n werft get pods -l app.kubernetes.io/component=egress-proxy -o wide
+kubectl -n werft-workers get pods -l app.kubernetes.io/part-of=werft,app.kubernetes.io/component=worker -o wide
+```
+
+VPC flow log で、worker ノードの subnet から出た接続のうち egress proxy に向かわなかったものを選びます。
+
+```text
+fields @timestamp, srcAddr, dstAddr, dstPort, protocol, action
+| filter isIpv4InSubnet(srcAddr, "<worker-node-subnet-cidr>")
+| filter not (dstAddr in ["<egress-proxy-pod-ip>"] and dstPort in [3128, 3129])
+| stats count(*) as flows, sum(bytes) as total_bytes by srcAddr, dstAddr, dstPort, action
+| sort total_bytes desc
+| limit 100
+```
+
+結果にはノード自身の接続（kubelet、image pull）や DaemonSet の接続、応答方向のトラフィックも混ざります。分かっている宛先を除いて残ったものを確認します。VPC CNI は VPC の外へ出る Pod トラフィックの送信元をノードのアドレスに置き換えることがあるため、worker の Pod アドレスだけで絞り込みません。`action` が `ACCEPT` の見覚えのない宛先は、ポリシーが塞げなかった接続です。
+
+flow log には同じノード内のトラフィック、VPC resolver への DNS、メタデータアドレス（`169.254.169.254`）への接続は残りません。DNS は Resolver query log で確認します。worker の Pod は DNS を問い合わせないため、worker の Pod アドレスからの問い合わせはすべて異常です。
+
+```text
+fields @timestamp, srcaddr, srcids.instance, query_name, query_type
+| filter srcids.instance in ["<worker-node-instance-id>"]
+| stats count(*) as queries by srcaddr, query_name, query_type
+| sort queries desc
+| limit 100
+```
+
+クラスタ DNS を経由した問い合わせは CoreDNS のアドレスで残るため、flow log で worker アドレスから `53` 番ポートへの接続も確認します。egress proxy が受けた接続は `kubectl -n werft logs -l app.kubernetes.io/component=egress-proxy --prefix --tail=-1 --since=24h` の `Egress allowed` と `Egress denied` の行に残ります。より前の接続を見るには `--since` の期間を延ばします。

@@ -271,6 +271,7 @@ function server(
         github: everything,
         enabled: true,
         actor: creator,
+        readsOnly: false,
       }),
       runningTurn: async () => 7,
       recordToolCall: async (record) => {
@@ -280,8 +281,6 @@ function server(
           ? { outcome: "recorded", receiptId: RECEIPT }
           : { outcome: options.fenced };
       },
-      routineTurn: async () => null,
-      recordRoutineWriteRefusal: async () => {},
     },
     services,
   });

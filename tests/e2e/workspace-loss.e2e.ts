@@ -1,7 +1,8 @@
-import { describe, expect, test } from "bun:test";
+import { afterAll, describe, expect, test } from "bun:test";
 import {
   Api,
   bash,
+  deleteMadeAgents,
   type ErrorBody,
   e2eStack,
   poll,
@@ -20,6 +21,7 @@ import { docker } from "./docker.ts";
  * reclaimed volume, which no API call causes.
  */
 const api = new Api(await e2eStack());
+afterAll(deleteMadeAgents);
 const TIMEOUT = 600_000;
 const WORKSPACE = "/workspace";
 /**

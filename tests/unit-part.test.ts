@@ -384,7 +384,13 @@ describe("docs-checks parts", () => {
     const tests = discover(repo, ["tests/"])
       .filter((path) => path.startsWith("tests/"))
       .map((path) => `./${path}`);
-    expect(all.sort()).toEqual([...tests, ...pageTests].sort());
+    expect(all.sort()).toEqual(
+      [
+        ...tests,
+        ...pageTests,
+        "./packages/db/src/migration-safety.test.ts",
+      ].sort(),
+    );
     expect(all).toContain("./tests/unit-part.test.ts");
   });
 
@@ -409,6 +415,11 @@ describe("docs-checks parts", () => {
     const suite = discover(repo, ["tests", "packages", "apps", "examples"]);
     expect(() =>
       docsFiles(suite.filter((path) => !path.endsWith("werft-docs.test.ts"))),
+    ).toThrow("docs tests missing from the suite");
+    expect(() =>
+      docsFiles(
+        suite.filter((path) => !path.endsWith("migration-safety.test.ts")),
+      ),
     ).toThrow("docs tests missing from the suite");
     expect(() => docsPart(["tests/a.test.ts"], 2)).toThrow(
       "docs part 2 has no files",

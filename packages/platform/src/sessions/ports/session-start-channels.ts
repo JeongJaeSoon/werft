@@ -1,0 +1,22 @@
+import type { SlackStartChannel } from "@werft-ai/contracts";
+
+/** The channel a session or turn started in, and who is looking. */
+export type StartChannelQuestion = {
+  workspaceId: string;
+  agentId: string;
+  channelId: string;
+  /** The signed-in person; null for a key, which is never a channel member. */
+  viewerUserId: string | null;
+};
+
+/**
+ * The channel as the viewer may see it. A private channel's name goes only
+ * to a member; whatever cannot be confirmed is held private with no name.
+ * Null for a place that is not a channel (a DM).
+ */
+export interface SessionStartChannels {
+  named(question: StartChannelQuestion): Promise<SlackStartChannel | null>;
+}
+
+/** Where a session or turn started, kept apart from the response. */
+export type StartPlace = { agentId: string; channelId: string };

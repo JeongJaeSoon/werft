@@ -33,6 +33,7 @@ import {
 import { alias } from "drizzle-orm/pg-core";
 import { notifyAfterCommit } from "../commit-notices.ts";
 import { parseTurnSequence, UUID } from "../control-shared.ts";
+import { turnCarriesRoutine } from "../github/index.ts";
 import type { Database } from "../queries.ts";
 import {
   agentReleases,
@@ -170,6 +171,32 @@ function insideSessionAgent(db: Database, viewer: SessionViewer): SQL[] {
  * made.
  */
 export function sessionVisibleTo(db: Database, viewer: SessionViewer): SQL {
+  return withinShare(db, viewer, inViewerChannel(viewer));
+}
+
+/** Recheck the database share for a turn admitted under the channel policy.
+ * Slack membership cannot be queried under the session lock. A key never
+ * passes the channel check, including when a channel became private later.
+ */
+export async function submittedTurnInShare(
+  db: Database,
+  sessionId: string,
+  viewer: SessionViewer,
+) {
+  const person = viewer.userId !== null && viewer.apiKeyId === null;
+  const [row] = await db
+    .select({ id: sessions.id })
+    .from(sessions)
+    .where(
+      and(
+        eq(sessions.id, sessionId),
+        withinShare(db, viewer, person ? sql`true` : null),
+      ),
+    );
+  return !!row;
+}
+
+function withinShare(db: Database, viewer: SessionViewer, channel: SQL | null) {
   const scope = sql`coalesce((SELECT ${sessionShares.scope} FROM ${sessionShares} WHERE ${sessionShares.sessionId} = ${sessions.id}), 'workspace')`;
   const byScope = anyOf([
     sql`(${scope} = 'workspace' AND ${workspaceWide(db, viewer)})`,
@@ -177,7 +204,6 @@ export function sessionVisibleTo(db: Database, viewer: SessionViewer): SQL {
   ]);
   // The channel goes before whoever made or was named on the session, then
   // its scope's own rule.
-  const channel = inViewerChannel(viewer);
   return anyOf([
     sql`(NOT ${behindPrivateChannel} AND ${byScope})`,
     ...(channel === null
@@ -716,6 +742,8 @@ type PlaceRow = {
   rootKeyCreator: string | null;
   turnActor: string | null;
   turnAuth: unknown;
+  carriesRoutine: boolean;
+  causeUserId: string | null;
 };
 
 const sessionKey = alias(apiKeys, "session_key");
@@ -747,6 +775,21 @@ function placeQuery(db: Database, where: SQL, turnRowId = false) {
       rootKeyCreator: rootKey.createdByUserId,
       turnAuth: turns.requesterAuth,
       turnActor: turns.actorId,
+      carriesRoutine: sql<boolean>`${turnCarriesRoutine(
+        sql`${turns.sessionId}`,
+        sql`${turns.sequence}`,
+        sql`${agentReleases.agentId}`,
+      )}`,
+      // The person whose word the agent's own turn carries on, if the last
+      // input before it was a person's.
+      causeUserId: sql<string | null>`(
+        SELECT CASE WHEN last_input.requester_kind = 'user'
+          THEN last_input.requester_id END
+        FROM ${turns} last_input
+        WHERE last_input.session_id = ${turns.sessionId}
+          AND last_input.sequence <= ${turns.sequence}
+          AND last_input.requester_kind IS DISTINCT FROM 'agent'
+        ORDER BY last_input.sequence DESC LIMIT 1)`,
     })
     .from(turns)
     .innerJoin(sessions, eq(sessions.id, turns.sessionId))

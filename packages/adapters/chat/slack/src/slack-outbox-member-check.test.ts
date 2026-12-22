@@ -5,7 +5,7 @@ import type {
   SurfaceOutboxSettle,
   SurfaceOutboxStore,
 } from "@werft-ai/platform";
-import { createFakeSlackWebApi } from "@werft-ai/testkit/fake-slack-api";
+import { createFakeSlackWebApi } from "@werft-ai/testkit/fakes/slack";
 import {
   createRowDelivery,
   SLACK_RETRY_AFTER_MAX_MS,

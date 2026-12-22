@@ -27,6 +27,7 @@ const NAMES_NO_LIMIT = [
   "unknownPriceTokens",
   "budgetAccountUserAndUnknownPrice",
   "budgetAccountTeamAndUnknownPrice",
+  "budgetAccountAgentAndUnknownPrice",
   "sessionLimitUnknownPrice",
 ] as const;
 

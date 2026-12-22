@@ -1,0 +1,15 @@
+{
+  "character": "werft shipwright otter",
+  "approved": "D sky / clouds / shipyard",
+  "invariants": [
+    "cream cap with gold side button",
+    "blue denim bib overalls",
+    "cinnamon otter and ivory muzzle",
+    "closed curved eyes without pupils",
+    "natural brown boat",
+    "smooth clean illustration coloring"
+  ],
+  "export_sizes": [128, 256, 512, 1024],
+  "banner": [1200, 400],
+  "svg": "Live editable wordmark text plus embedded raster scene; not fully vector illustration."
+}

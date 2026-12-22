@@ -33,7 +33,7 @@ export const agentFollowUpsKo = {
   "agent.followUps.reason.channel_unreachable": "채널에 닿지 못했습니다",
   "agent.followUps.reason.conversation_off":
     "에이전트의 대화가 꺼져 있었습니다",
-  "agent.followUps.reason.budget_refused": "팀 예산이 모자랐습니다",
+  "agent.followUps.reason.budget_refused": "에이전트 예산이 모자랐습니다",
   "agent.followUps.reason.waits_for_person":
     "같은 답이 세 번 이어져 사람을 기다립니다",
   "agent.followUps.reason.server_down": "서버가 쉬는 동안 때가 지났습니다",
@@ -82,7 +82,7 @@ export const agentFollowUpsEn: Record<keyof typeof agentFollowUpsKo, string> = {
     "The channel could not be reached",
   "agent.followUps.reason.conversation_off":
     "The agent's conversations were off",
-  "agent.followUps.reason.budget_refused": "The team budget ran short",
+  "agent.followUps.reason.budget_refused": "The agent's budget ran short",
   "agent.followUps.reason.waits_for_person":
     "The same answer came three times in a row; it waits for a person",
   "agent.followUps.reason.server_down":
@@ -130,7 +130,8 @@ export const agentFollowUpsJa: Record<keyof typeof agentFollowUpsKo, string> = {
   "agent.followUps.reason.no_admin": "エージェントに管理者がいませんでした",
   "agent.followUps.reason.channel_unreachable": "チャンネルに届きませんでした",
   "agent.followUps.reason.conversation_off": "エージェントの会話がオフでした",
-  "agent.followUps.reason.budget_refused": "チームの予算が足りませんでした",
+  "agent.followUps.reason.budget_refused":
+    "エージェントの予算が足りませんでした",
   "agent.followUps.reason.waits_for_person":
     "同じ返答が 3 回続いたため、人を待っています",
   "agent.followUps.reason.server_down":

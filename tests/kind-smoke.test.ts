@@ -250,7 +250,7 @@ test("runtimes.sh compares each gVisor bundle with a pinned sha512 and stops bef
 test("the fake model's ConfigMap and the kind jobs' paths hold every testkit file its server loads", () => {
   // up.sh mounts these files alone: one it misses fails the server's start,
   // and the install waits it out.
-  const testkit = join(import.meta.dir, "..", "packages/testkit/src");
+  const testkit = join(import.meta.dir, "..", "packages/testkit/src/fakes");
   const loaded = new Set<string>();
   const visit = (name: string) => {
     if (loaded.has(name)) return;
@@ -262,7 +262,7 @@ test("the fake model's ConfigMap and the kind jobs' paths hold every testkit fil
     ))
       if (!type && file) visit(file);
   };
-  visit("fake-messages-main.ts");
+  visit("anthropic-main.ts");
   const mounted = [
     ...readFileSync(join(kindDir, "up.sh"), "utf8").matchAll(
       /--from-file="\$testkit\/([^"]+)"/g,
@@ -274,5 +274,5 @@ test("the fake model's ConfigMap and the kind jobs' paths hold every testkit fil
     "utf8",
   );
   for (const file of loaded)
-    expect(plan).toContain(`packages/testkit/src/${file}`);
+    expect(plan).toContain(`packages/testkit/src/fakes/${file}`);
 });

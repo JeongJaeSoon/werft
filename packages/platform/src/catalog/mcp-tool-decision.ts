@@ -47,8 +47,15 @@ export function visibleMcpTools(
 /** What a workspace server lets through of a tool no admin chose for. */
 export type WorkspaceMcpToolDefault = "allow_all" | "read_only";
 export type WorkspaceMcpToolChoice = "allow" | "block";
-/** Who keeps a workspace server's tool from an agent's sessions. */
-export type WorkspaceMcpToolBlocker = "agent" | "admin" | "server_default";
+/**
+ * Who keeps a workspace server's tool from an agent's sessions.
+ * `look_around`: the turn is a look-around run's, which only reads.
+ */
+export type WorkspaceMcpToolBlocker =
+  | "agent"
+  | "admin"
+  | "server_default"
+  | "look_around";
 
 /** A workspace server's tool rules as stored, read by bare tool name. */
 export type WorkspaceMcpToolRules = {

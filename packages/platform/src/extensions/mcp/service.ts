@@ -8,6 +8,7 @@ import {
   type PutWorkspaceMcpAcceptedAuthKindsRequest,
   type PutWorkspaceMcpAcceptedAuthKindsResponse,
   type PutWorkspaceMcpBearerTokenRequest,
+  type PutWorkspaceMcpConnectionLayersRequest,
   type PutWorkspaceMcpDefaultInstallRequest,
   type PutWorkspaceMcpDefaultInstallResponse,
   type PutWorkspaceMcpOAuthClientRequest,
@@ -46,6 +47,7 @@ import { createWorkspaceMcpCredentials } from "./credentials.ts";
 import { createWorkspaceMcpNetwork } from "./network.ts";
 import {
   CONNECTION_CHANGED,
+  LAYER_OFF,
   NO_CREDENTIAL,
   notDone,
   refused,
@@ -200,6 +202,37 @@ export function createWorkspaceMcpService(deps: WorkspaceMcpServiceDeps) {
       );
     }
     return uri;
+  }
+
+  /** What a change to what the server takes answers, once stored. */
+  async function answerTaken(
+    saved: Awaited<ReturnType<typeof store.setAcceptedAuthKinds>>,
+  ): Promise<PutWorkspaceMcpAcceptedAuthKindsResponse> {
+    if (saved.outcome === "would_disconnect") {
+      throw new SessionServiceError(
+        "BAD_REQUEST",
+        "This disconnects the connections made with what it takes out",
+        undefined,
+        {
+          reason_code: "connections_would_disconnect",
+          connections: saved.connections,
+        },
+      );
+    }
+    if (saved.outcome === "unsupported_kind") {
+      throw refused(
+        "auth_kind_unsupported",
+        "This release does not support the server's authentication; delete the server, or upgrade",
+      );
+    }
+    if (saved.outcome === "oauth_unknown") throw CONNECTION_CHANGED();
+    if (saved.outcome !== "saved") throw notDone(saved.outcome);
+    await revokeDropped(saved.revocations, saved.record);
+    return {
+      server: view(saved.record),
+      receipt_id: saved.receiptId,
+      disconnected: saved.disconnected,
+    };
   }
 
   /** Best effort, after the commit that took the token out. */
@@ -383,13 +416,15 @@ export function createWorkspaceMcpService(deps: WorkspaceMcpServiceDeps) {
       const result = await store.create({
         ...check,
         acceptedAuthKinds: accepted,
+        connectionLayers:
+          "connection_layers" in body ? body.connection_layers : undefined,
         workspaceId: caller.ownerId,
         id: newId(),
         name: body.name,
         url: body.url,
         authKind: body.auth_kind,
         oauth,
-        bearerToken: body.auth_kind === "bearer" ? body.token : null,
+        bearerToken: body.auth_kind === "bearer" ? (body.token ?? null) : null,
         network,
       });
       switch (result.outcome) {
@@ -441,6 +476,7 @@ export function createWorkspaceMcpService(deps: WorkspaceMcpServiceDeps) {
         token: body.token,
       });
       if (result.outcome === "no_credential") throw NO_CREDENTIAL();
+      if (result.outcome === "layer_off") throw LAYER_OFF();
       if (result.outcome === "not_bearer") {
         throw refused(
           "not_bearer",
@@ -524,6 +560,7 @@ export function createWorkspaceMcpService(deps: WorkspaceMcpServiceDeps) {
         registered,
       });
       if (result.outcome === "client_changed") throw CONNECTION_CHANGED();
+      if (result.outcome === "layer_off") throw LAYER_OFF();
       if (result.outcome === "not_oauth") {
         throw refused(
           "not_oauth",
@@ -725,39 +762,37 @@ export function createWorkspaceMcpService(deps: WorkspaceMcpServiceDeps) {
         record.oauth === null && request.accepted_auth_kinds.includes("oauth")
           ? await discoveredPin(record)
           : null;
-      const saved = await store.setAcceptedAuthKinds({
-        ...check,
-        workspaceId: caller.ownerId,
-        serverId,
-        accepted: request.accepted_auth_kinds,
-        oauth,
-        acknowledgeDisconnects: request.acknowledge_disconnects === true,
-      });
-      if (saved.outcome === "would_disconnect") {
-        throw new SessionServiceError(
-          "BAD_REQUEST",
-          "Taking that kind out disconnects the connections made with it",
-          undefined,
-          {
-            reason_code: "connections_would_disconnect",
-            connections: saved.connections,
-          },
-        );
-      }
-      if (saved.outcome === "unsupported_kind") {
-        throw refused(
-          "auth_kind_unsupported",
-          "This release does not support the server's authentication; delete the server, or upgrade",
-        );
-      }
-      if (saved.outcome === "oauth_unknown") throw CONNECTION_CHANGED();
-      if (saved.outcome !== "saved") throw notDone(saved.outcome);
-      await revokeDropped(saved.revocations, saved.record);
-      return {
-        server: view(saved.record),
-        receipt_id: saved.receiptId,
-        disconnected: saved.disconnected,
-      };
+      return answerTaken(
+        await store.setAcceptedAuthKinds({
+          ...check,
+          workspaceId: caller.ownerId,
+          serverId,
+          accepted: request.accepted_auth_kinds,
+          oauth,
+          acknowledgeDisconnects: request.acknowledge_disconnects === true,
+        }),
+      );
+    },
+
+    /** Whose connections the server takes: a layer turned off loses its own. */
+    async putConnectionLayers(
+      caller: Caller,
+      serverId: string,
+      request: PutWorkspaceMcpConnectionLayersRequest,
+    ): Promise<PutWorkspaceMcpAcceptedAuthKindsResponse> {
+      const check = await manager(caller);
+      const record = await existing(caller, serverId);
+      if (record.authKind === "none") throw NO_CREDENTIAL();
+      return answerTaken(
+        await store.setAcceptedAuthKinds({
+          ...check,
+          workspaceId: caller.ownerId,
+          serverId,
+          layers: request.connection_layers,
+          oauth: null,
+          acknowledgeDisconnects: request.acknowledge_disconnects === true,
+        }),
+      );
     },
 
     async refreshTools(

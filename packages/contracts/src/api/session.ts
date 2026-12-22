@@ -1,7 +1,11 @@
 import { z } from "zod";
 import { releaseLabelSchema } from "../agents/agents.ts";
-import { envRefusalSchema } from "../agents/env-variables.ts";
-import { slackPermalinkSchema, surfaceKindSchema } from "../agents/surfaces.ts";
+import { securityLevelSchema } from "../agents/isolation.ts";
+import {
+  slackPermalinkSchema,
+  slackStartChannelSchema,
+  surfaceKindSchema,
+} from "../agents/surfaces.ts";
 import {
   BUDGET_OWNER_KIND_VALUES,
   SESSION_REFUSED_LIMIT_VALUES,
@@ -9,6 +13,7 @@ import {
 import { conversationIdSchema } from "../domain/conversation.ts";
 import { costUsdSchema } from "../domain/cost.ts";
 import { taskClosedReasonSchema } from "../domain/task.ts";
+import { REPOSITORY_INSTRUCTIONS_MAX_BYTES } from "../shared/agent-card.ts";
 import {
   agentIdSchema,
   agentReleaseIdSchema,
@@ -327,14 +332,6 @@ export const sessionAttentionSchema = z.discriminatedUnion("code", [
     transcript_bytes: z.number().int().nonnegative().nullable(),
     limit_bytes: z.number().int().positive(),
   }),
-  // A name the release's card declares no longer reaches the session (deleted,
-  // not granted any more, or the runtime cannot carry it), so no worker runs
-  // it. It names the cause, never the variable: the requester is not the
-  // administrator.
-  z.object({
-    code: z.literal("VARIABLE_REFUSED"),
-    reason: envRefusalSchema,
-  }),
   // A Slack message among the sources of one of the session's turns, its
   // own or one it inherited, was deleted. The turn running then finishes
   // and the session stops: it takes no message and does not resume, and
@@ -364,7 +361,7 @@ const NEEDS_INPUT_PROJECTION =
 
 export const SESSION_TITLE_MAX_GRAPHEMES = 80;
 // Bounds the input before it is segmented; a title never needs more.
-const SESSION_TITLE_MAX_CHARS = 1024;
+export const SESSION_TITLE_MAX_CHARS = 1024;
 const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
 
 /** Runs of whitespace, line breaks included, become one space; ends trimmed. */
@@ -538,6 +535,25 @@ export type ReleaseUnappliedReason = (typeof RELEASE_UNAPPLIED_REASONS)[number];
 
 export const sessionSummarySchema = z.object({
   id: sessionIdSchema,
+  routine_source: z
+    .union([
+      z.strictObject({
+        id: z.uuid(),
+        name: z.string().min(1),
+        schedule_text: z.string().min(1).meta({
+          description:
+            "An English description of the routine's schedule in its own time zone.",
+        }),
+      }),
+      z.strictObject({ withheld: z.literal(true) }),
+    ])
+    .nullable()
+    .default(null)
+    .optional()
+    .meta({
+      description:
+        "The routine that opened the session. Returns `{ withheld: true }` if the caller cannot read it, and null for other sessions. Older servers may omit this field.",
+    }),
   // Defaults so a reader ahead of its server, during a rollout, reads a
   // summary from before titles as having none.
   title: z
@@ -599,6 +615,10 @@ export const sessionSummarySchema = z.object({
   slack_permalink: slackPermalinkSchema.nullable().default(null).meta({
     description:
       "The Slack message that started the session, as the link Slack gave for it (`chat.getPermalink`); it opens only for someone who can read that message in Slack. Null for a session not started from Slack, one from before links were kept, or when Slack did not give a link.",
+  }),
+  slack_channel: slackStartChannelSchema.nullable().default(null).meta({
+    description:
+      "The Slack channel that started the session. `name` is the channel's name for a public channel, and for a private one only when the caller is a member of it; otherwise null with `is_private` true. `is_private` is also true when Slack could not say what the channel is. Null for a session not started from Slack, or when the channel is not known. Absent from a server older than the field.",
   }),
   revision: revisionSchema,
   admission_state: admissionStateSchema,
@@ -821,6 +841,18 @@ export const sessionDetailSchema = sessionSummarySchema.extend({
     description:
       "Whether the caller may read `GET /v1/sessions/{id}/egress-denials`: an admin of the workspace or of the session's agent. Absent from a server older than the field.",
   }),
+  egress_accesses_readable: z.boolean().optional().meta({
+    description:
+      "Whether the caller may read `GET /v1/sessions/{id}/egress-accesses`: an admin of the workspace or of the session's agent. Absent from a server older than the field.",
+  }),
+  isolation_level: securityLevelSchema.nullable().optional().meta({
+    description:
+      "The isolation level of the worker running the session now. Null while no worker runs it. Absent from a server older than the field.",
+  }),
+  launch_records_readable: z.boolean().optional().meta({
+    description:
+      "Whether the caller may read `GET /v1/sessions/{id}/launch-records`: an admin of the workspace or of the session's agent. Absent from a server older than the field.",
+  }),
   worker_runtime: sessionWorkerRuntimeSchema.optional().meta({
     description:
       "What the session's worker images ran, as recorded at launch and checkpoint; `runtime.version` is instead the version its agent release pinned. Absent from a server older than the field.",
@@ -841,11 +873,21 @@ export const sessionDetailSchema = sessionSummarySchema.extend({
     description:
       "Whether `PATCH /v1/sessions/{id}` would rename the session for the caller now, as its policy judges it: in a workspace, with `sessions:write`, the person who started it or an admin of the workspace or of its agent. Always false for an API key, because the route takes a cookie session only. Absent from a server older than the field.",
   }),
+  reads_only: z.boolean().optional().meta({
+    description:
+      "Whether the session's last started turn is a look-around run's, or the agent's own after one: its tools only read. False once a person's, a Slack bot's or an API key's turn has started in it. Absent from a server older than the field.",
+  }),
 });
 
 export const MESSAGE_MAX_BYTES = 32 * 1024;
 export const PAYLOAD_TOO_LARGE_ISSUE = "PAYLOAD_TOO_LARGE";
 export const REQUEST_BODY_MAX_BYTES = 64 * 1024;
+/**
+ * An agent save may carry `agents_md` up to its own refusal size; the rest of
+ * the body keeps the default room.
+ */
+export const AGENT_SAVE_BODY_MAX_BYTES =
+  REPOSITORY_INSTRUCTIONS_MAX_BYTES + REQUEST_BODY_MAX_BYTES;
 const utf8 = new TextEncoder();
 export const messageTextSchema = z
   .string()
@@ -978,10 +1020,28 @@ export const SESSION_RELATION_VALUES = [
 ] as const;
 export const sessionRelationSchema = z.enum(SESSION_RELATION_VALUES);
 export const SESSION_SEARCH_MAX_CHARS = 200;
+function commaSeparatedValues(values: readonly string[]) {
+  const value = `(?:${values.join("|")})`;
+  return z.string().regex(new RegExp(`^${value}(?:,${value})*$`));
+}
 const sessionFilterQuerySchema = z.object({
+  status: commaSeparatedValues(SESSION_STATUS_VALUES).optional().meta({
+    description:
+      "Keeps sessions reporting any of these comma-separated statuses, including derived `needs_input`. For example, `idle,stopped,failed`.",
+  }),
+  admission_state: commaSeparatedValues(ADMISSION_STATE_VALUES)
+    .optional()
+    .meta({
+      description:
+        "Keeps sessions in any of these comma-separated admission states, for example `closed,stopped`. When `status` is also supplied, a session must match both filters.",
+    }),
   relation: sessionRelationSchema.optional().meta({
     description:
       "Narrows the sessions the caller can read, never widens them; omitted, `all`. `started`: the caller started it (for an API key, the key or the person who created it). `shared`: someone else's session shared with the caller by name or through a team the caller is a member of; sessions every workspace member sees appear only under `all`. `administered`: a session of an agent the caller administers, directly or through a team.",
+  }),
+  agent_id: agentIdSchema.optional().meta({
+    description:
+      "Keeps the sessions created for this agent, whichever of its releases they are pinned to. An agent with no session the caller can read, or no such agent, gives an empty page and zero counts.",
   }),
   q: z.string().trim().min(1).max(SESSION_SEARCH_MAX_CHARS).optional().meta({
     description:
@@ -990,17 +1050,9 @@ const sessionFilterQuerySchema = z.object({
 });
 export const listSessionsQuerySchema = paginationQuerySchema
   .extend({
-    status: sessionStatusSchema.optional().meta({
-      description:
-        "Filters on the status each item reports, needs_input included as derived when read.",
-    }),
     last_turn_cut_off: z.enum(["true", "false"]).optional().meta({
       description:
         "Keeps the sessions whose `last_turn_cut_off` is this value. With `status=idle`, `true` lists what `counts.cut_off` counts and `false` the rest of `counts.idle`.",
-    }),
-    agent_id: agentIdSchema.optional().meta({
-      description:
-        "Keeps the sessions created for this agent, whichever of its releases they are pinned to. An agent with no session the caller can read, or no such agent, gives an empty page.",
     }),
   })
   .extend(sessionFilterQuerySchema.shape);
@@ -1016,24 +1068,27 @@ export const FLEET_COST_DAYS = 30;
  */
 export const SESSION_COUNT_EXACT_UP_TO = 1_000;
 const sessionCountSchema = z.number().int().nonnegative();
+const sessionStatusCountsSchema = z.object({
+  queued: sessionCountSchema,
+  running: sessionCountSchema,
+  needs_input: sessionCountSchema,
+  idle: sessionCountSchema,
+  failed: sessionCountSchema,
+  stopped: sessionCountSchema,
+  // Defaults so a reader ahead of its server, during a rollout, reads none.
+  cut_off: sessionCountSchema.default(0).meta({
+    description:
+      "How many of the `idle` items have `last_turn_cut_off` set: GET /v1/sessions with `status=idle&last_turn_cut_off=true`. They are counted in `idle` too. Absent from a server older than the field.",
+  }),
+} satisfies Record<SessionStatus | "cut_off", z.ZodType>);
+const PILED_COUNTS = `\`queued\`, \`running\` and \`needs_input\` are counted to the end. \`failed\`, \`stopped\`, \`cut_off\` and the rest of \`idle\` are each counted up to ${SESSION_COUNT_EXACT_UP_TO + 1}. Any figure above ${SESSION_COUNT_EXACT_UP_TO} means more than ${SESSION_COUNT_EXACT_UP_TO}.`;
 export const countSessionsResponseSchema = z.object({
-  counts: z
-    .object({
-      queued: sessionCountSchema,
-      running: sessionCountSchema,
-      needs_input: sessionCountSchema,
-      idle: sessionCountSchema,
-      failed: sessionCountSchema,
-      stopped: sessionCountSchema,
-      // Defaults so a reader ahead of its server, during a rollout, reads none.
-      cut_off: sessionCountSchema.default(0).meta({
-        description:
-          "How many of the `idle` items have `last_turn_cut_off` set: GET /v1/sessions with `status=idle&last_turn_cut_off=true`. They are counted in `idle` too. Absent from a server older than the field.",
-      }),
-    } satisfies Record<SessionStatus | "cut_off", z.ZodType>)
-    .meta({
-      description: `For each status, how many items GET /v1/sessions would list with that \`status\` and the same \`relation\` and \`q\`, read to the last page. \`queued\`, \`running\` and \`needs_input\` are counted to the end. \`failed\`, \`stopped\`, \`cut_off\` and the rest of \`idle\` are each counted up to ${SESSION_COUNT_EXACT_UP_TO + 1}: one above ${SESSION_COUNT_EXACT_UP_TO} means more than ${SESSION_COUNT_EXACT_UP_TO}, and so does an \`idle\` above it.`,
-    }),
+  counts: sessionStatusCountsSchema.meta({
+    description: `Counts by status across all pages of GET /v1/sessions with the same \`status\`, \`admission_state\`, \`relation\`, \`agent_id\` and \`q\` filters. Statuses excluded by the filters count as zero. ${PILED_COUNTS}`,
+  }),
+  out_of_view: sessionStatusCountsSchema.optional().meta({
+    description: `For a workspace admin, the same counts of the workspace's sessions the caller cannot read and \`counts\` leaves out: others' private sessions and those of private channels the caller is not in, narrowed by the same filters. Numbers only. ${PILED_COUNTS} Present only to an admin and only with no \`q\`, since a count of unreadable sessions matching \`q\` would tell whether their titles hold it. Absent from a server older than the field.`,
+  }),
   total: sessionCountSchema.meta({
     description: `The counts added up, \`cut_off\` once: above ${SESSION_COUNT_EXACT_UP_TO} it means more than ${SESSION_COUNT_EXACT_UP_TO}.`,
   }),

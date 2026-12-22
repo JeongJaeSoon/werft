@@ -1,4 +1,7 @@
-import type { SecretPurpose } from "@werft-ai/contracts";
+import {
+  type SecretPurpose,
+  WORKSPACE_MCP_CONNECTION_LAYERS,
+} from "@werft-ai/contracts";
 import {
   type SecretOwnerRef,
   type SecretSlot,
@@ -37,6 +40,12 @@ export const slotOf = (
 /** The kinds a server row takes connections with. */
 export const acceptedOf = (server: typeof workspaceMcpServers.$inferSelect) =>
   workspaceMcpAcceptedAuthKinds(server.authKind, server.acceptedAuthKinds);
+/** `layers` once each, in the contract's order. */
+export const inLayerOrder = (layers: readonly string[]) =>
+  WORKSPACE_MCP_CONNECTION_LAYERS.filter((layer) => layers.includes(layer));
+/** Whose connections a server row takes. */
+export const layersOf = (server: typeof workspaceMcpServers.$inferSelect) =>
+  server.connectionLayers ?? [...WORKSPACE_MCP_CONNECTION_LAYERS];
 /** The one connection row a write to `subject`'s connection may touch. */
 export const connectionOf = (
   serverId: string | typeof workspaceMcpServers.id,
@@ -127,6 +136,7 @@ export async function readRecords(
     url: server.url,
     authKind: server.authKind,
     acceptedAuthKinds: acceptedOf(server),
+    connectionLayers: layersOf(server),
     oauth: server.oauth,
     network: server.network ?? null,
     tools: server.tools.map(({ name, description }) => ({ name, description })),

@@ -18,7 +18,9 @@ import {
   nextHeartbeatDelay,
   renewedLeaseDeadline,
 } from "../../apps/worker/src/heartbeat.ts";
-import { NO_DATA } from "./model-calls.ts";
+
+/** What a summary with no samples says in place of a number. */
+export const NO_DATA = "값 없음";
 
 export type Reply = { status: number; body: string };
 export type NoData = { status: "no_data"; note: typeof NO_DATA };
@@ -113,6 +115,46 @@ export function proxy503ByPath(byRoute: Map<string, number>) {
     }
   }
   return result;
+}
+
+/**
+ * The key one API 503 is counted under: the route (method and path with the
+ * session id folded) and the code in its error envelope, or `plain_text`
+ * when the answer has none. Space-separated so child processes can carry it
+ * in their status counters.
+ */
+export function api503Key(method: string, path: string, body: string) {
+  const route = path.replace(/^(\/v1\/sessions\/)[^/]+/, "$1:id");
+  const code = envelopeOf({ status: 503, body })?.code;
+  return `${method} ${route} ${typeof code === "string" ? code : "plain_text"}`;
+}
+
+/** 503 counts per route, and within each route per response code. */
+export function api503ByRoute(byKey: Map<string, number>) {
+  const result: Record<
+    string,
+    { total: number; by_code: Record<string, number> }
+  > = {};
+  for (const [key, n] of byKey) {
+    const at = key.lastIndexOf(" ");
+    const route = key.slice(0, at);
+    const entry = result[route] ?? { total: 0, by_code: {} };
+    result[route] = entry;
+    entry.total += n;
+    entry.by_code[key.slice(at + 1)] = n;
+  }
+  return result;
+}
+
+/** The `api503 ` status counters the worker processes carry, by route. */
+export function api503Totals(statuses: Map<string, number>) {
+  return api503ByRoute(
+    new Map(
+      [...statuses.entries()]
+        .filter(([key]) => key.startsWith("api503 "))
+        .map(([key, n]) => [key.slice("api503 ".length), n]),
+    ),
+  );
 }
 
 export type Settled =
@@ -374,6 +416,7 @@ export class HumanLine {
   readonly counts = { read: humanCounts(), send: humanCounts() };
   readonly ms: Record<HumanKind, number[]> = { read: [], send: [] };
   readonly statuses = new Map<string, number>();
+  readonly received503 = new Map<string, number>();
   constructor(
     private readonly fetch: (request: Request) => Promise<Response>,
     private readonly delaysMs?: readonly number[],
@@ -385,7 +428,15 @@ export class HumanLine {
     counts.requests += 1;
     const counted = async (attempt: Request) => {
       const response = await this.fetch(attempt);
-      if (response.status === 503) counts.received_503 += 1;
+      if (response.status === 503) {
+        counts.received_503 += 1;
+        const key = api503Key(
+          attempt.method,
+          new URL(attempt.url).pathname,
+          await response.clone().text(),
+        );
+        this.received503.set(key, (this.received503.get(key) ?? 0) + 1);
+      }
       return response;
     };
     const started = this.now();
@@ -411,6 +462,7 @@ export class HumanLine {
       read: of("read"),
       send: of("send"),
       statuses: Object.fromEntries(this.statuses),
+      received_503_by_route: api503ByRoute(this.received503),
     };
   }
 }

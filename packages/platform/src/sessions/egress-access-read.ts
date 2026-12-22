@@ -1,0 +1,149 @@
+import type {
+  EgressAccessSummary,
+  ListEgressAccessesQuery,
+  ListEgressAccessSummariesResponse,
+  ListSessionEgressAccessesResponse,
+  SessionEgressAccess,
+} from "@werft-ai/contracts";
+import {
+  type AuthorizationPolicy,
+  type Caller,
+  NOT_FOUND,
+  requirePermitted,
+  wouldAllow,
+} from "../access-control/index.ts";
+import { egressRecordsOf } from "./egress-denial-read.ts";
+
+type Page<T> = { items: T[]; nextCursor: string | null };
+
+export interface EgressAccessReadStore {
+  /** The agent of the session's release; null for a session without one. */
+  sessionAgent(sessionId: string): Promise<string | null>;
+  /** Oldest first, by when it was first allowed and then its id. */
+  listOfSession(input: {
+    sessionId: string;
+    route?: ListEgressAccessesQuery["route"];
+    cursor?: string;
+    limit: number;
+  }): Promise<Page<SessionEgressAccess>>;
+  /**
+   * The workspace's sessions' addresses, one line per agent, route, route ref,
+   * host, port and network, the latest reached first. With `agentId`, that
+   * agent's alone, and null when it is no live agent of the workspace.
+   */
+  summaries(input: {
+    workspaceId: string;
+    agentId?: string;
+    route?: ListEgressAccessesQuery["route"];
+    cursor?: string;
+    limit: number;
+  }): Promise<Page<EgressAccessSummary> | null>;
+}
+
+/**
+ * The addresses a session's engine reached outside, for its record. Only
+ * whoever may read the session at all, and of them only the readers of the
+ * agent's records: the workspace's admins and the agent's admins.
+ */
+export function createEgressAccessReadService(deps: {
+  authorization: AuthorizationPolicy;
+  store: EgressAccessReadStore;
+}) {
+  const { authorization, store } = deps;
+  const pageOf = (query: ListEgressAccessesQuery) => ({
+    ...(query.route === undefined ? {} : { route: query.route }),
+    ...(query.cursor === undefined ? {} : { cursor: query.cursor }),
+    limit: query.limit,
+  });
+  const summaryPage = (
+    page: Page<EgressAccessSummary> | null,
+  ): ListEgressAccessSummariesResponse => {
+    if (page === null) throw NOT_FOUND();
+    return { items: page.items, next_cursor: page.nextCursor };
+  };
+  return {
+    async listSessionEgressAccesses(
+      caller: Caller,
+      sessionId: string,
+      query: ListEgressAccessesQuery,
+    ): Promise<ListSessionEgressAccessesResponse> {
+      await requirePermitted(authorization, caller, "session.read", {
+        kind: "session",
+        id: sessionId,
+      });
+      await requirePermitted(
+        authorization,
+        caller,
+        "egress_access.read",
+        egressRecordsOf(caller, await store.sessionAgent(sessionId)),
+      );
+      const page = await store.listOfSession({
+        sessionId,
+        ...pageOf(query),
+      });
+      return { items: page.items, next_cursor: page.nextCursor };
+    },
+
+    /** Every agent's lines: the workspace's admins only. */
+    async listWorkspaceEgressAccesses(
+      caller: Caller,
+      query: ListEgressAccessesQuery,
+    ): Promise<ListEgressAccessSummariesResponse> {
+      await requirePermitted(authorization, caller, "egress_access.read", {
+        kind: "workspace",
+        id: caller.ownerId,
+      });
+      return summaryPage(
+        await store.summaries({
+          workspaceId: caller.ownerId,
+          ...pageOf(query),
+        }),
+      );
+    },
+
+    /** One agent's lines: the workspace's admins and the agent's admins. */
+    async listAgentEgressAccesses(
+      caller: Caller,
+      rawAgentId: string,
+      query: ListEgressAccessesQuery,
+    ): Promise<ListEgressAccessSummariesResponse> {
+      const agentId = rawAgentId.toLowerCase();
+      await requirePermitted(authorization, caller, "egress_access.read", {
+        kind: "agent",
+        id: agentId,
+      });
+      // A manager is allowed whatever the id names.
+      return summaryPage(
+        await store.summaries({
+          workspaceId: caller.ownerId,
+          agentId,
+          ...pageOf(query),
+        }),
+      );
+    },
+  };
+}
+
+/**
+ * For a session's detail: whether its reader may read the addresses it
+ * reached. Asked without a record, as the screen asks with every read of the
+ * detail.
+ */
+export async function egressAccessesAccess(
+  authorization: AuthorizationPolicy,
+  caller: Caller,
+  session: { readonly agent?: { readonly id: string } | null },
+) {
+  return {
+    egress_accesses_readable: await wouldAllow(
+      authorization,
+      caller,
+      "egress_access.read",
+      egressRecordsOf(caller, session.agent?.id ?? null),
+    ),
+  };
+}
+
+export type EgressAccessReadService = ReturnType<
+  typeof createEgressAccessReadService
+>;

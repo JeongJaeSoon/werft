@@ -5,10 +5,12 @@ import {
 } from "@werft-ai/contracts";
 import {
   type CheckpointManifest,
+  type ObjectRef,
   type UntrackedFile,
   untrackedFiles,
   type WorkspaceArtifact,
 } from "@werft-ai/runtime-core";
+import { chainOf } from "./checkpoint-support.ts";
 import {
   CHECKPOINT_ROOT_PARENT,
   type CheckpointFence,
@@ -20,9 +22,23 @@ import type {
   CheckpointFileChangeRecord,
 } from "./ports/checkpoint-verifier.ts";
 import type {
+  WorkspaceBundleFile,
   WorkspaceDiff,
   WorkspaceDiffBase,
 } from "./ports/workspace-bundle-verifier.ts";
+
+/**
+ * What the changes are counted from. A parent's commit comes with the
+ * bundles that hold it, which the finalize opens too when the candidate's
+ * chain does not include them.
+ */
+export type ChangesFrom =
+  | {
+      readonly chain: readonly ObjectRef[];
+      readonly commit: string;
+      readonly needs?: readonly string[];
+    }
+  | { readonly upstream: true };
 
 /**
  * What a finalize asks git to count, and, once the bundles are verified,
@@ -31,7 +47,7 @@ import type {
 export type ChangesRequest = {
   readonly baseRevision: number | null;
   readonly baseUntracked: readonly WorkspaceArtifact[];
-  readonly from: WorkspaceDiffBase;
+  readonly from: ChangesFrom;
   diff?: WorkspaceDiff | null;
 };
 
@@ -73,10 +89,81 @@ export async function changesBasis(
       : {
           baseRevision: parent,
           baseUntracked: manifest.workspace.untracked,
-          from: { commit: manifest.workspace.gitCommit },
+          from: {
+            chain: chainOf(manifest.workspace),
+            commit: manifest.workspace.gitCommit,
+            ...(manifest.workspace.remoteBase === undefined
+              ? {}
+              : { needs: manifest.workspace.remoteBase.needs }),
+          },
         };
   } catch {
     return undefined;
+  }
+}
+
+/** What reading one bundle of a chain to a file of its own answered. */
+type LinkRead =
+  | { readonly problem: unknown }
+  | {
+      readonly body:
+        | {
+            readonly bytes: number;
+            readonly sha256: string;
+            readonly status: "read";
+          }
+        | { readonly status: "over" }
+        | undefined;
+      readonly path: string;
+    };
+
+/**
+ * What the verifier is asked to count from. A chain that started over holds
+ * nothing of its parent's commit, so the parent's bundles come along, only to
+ * count against: `read` spools one, in a file named after `spooled` and its
+ * place. Whatever keeps them from being read, within `room` bytes each, leaves
+ * the count out, not the checkpoint.
+ */
+export async function diffFromOf(
+  changes: ChangesRequest | undefined,
+  chain: readonly ObjectRef[],
+  read: (index: number, link: ObjectRef, room: number) => Promise<LinkRead>,
+  spooled: number,
+  room: number,
+): Promise<{ diffFrom?: WorkspaceDiffBase }> {
+  const from = changes?.from;
+  if (from === undefined) return {};
+  if (!("commit" in from)) return { diffFrom: from };
+  const parent = {
+    commit: from.commit,
+    ...(from.needs === undefined ? {} : { needs: from.needs }),
+  };
+  const tip = from.chain[from.chain.length - 1];
+  if (
+    chain.some((link) => link.key === tip?.key && link.sha256 === tip.sha256)
+  ) {
+    return { diffFrom: parent };
+  }
+  try {
+    const bundles: WorkspaceBundleFile[] = [];
+    for (const [at, link] of from.chain.entries()) {
+      const spool = await read(spooled + at, link, room);
+      if (
+        "problem" in spool ||
+        spool.body?.status !== "read" ||
+        spool.body.sha256 !== link.sha256
+      ) {
+        return { diffFrom: parent };
+      }
+      bundles.push({
+        bytes: spool.body.bytes,
+        key: link.key,
+        path: spool.path,
+      });
+    }
+    return { diffFrom: { ...parent, bundles } };
+  } catch {
+    return { diffFrom: parent };
   }
 }
 

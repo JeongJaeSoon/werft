@@ -90,6 +90,8 @@ export type ContainerCreateBody = {
   };
   Image: string;
   Labels: Record<string, string>;
+  /** Seconds `docker stop` waits after SIGTERM before SIGKILL (Docker's default is 10). */
+  StopTimeout?: number;
   User: string;
 };
 
@@ -97,6 +99,7 @@ export type ContainerInspect = {
   Config: {
     Env: string[] | null;
     Labels: Record<string, string> | null;
+    StopTimeout?: number | null;
     User: string;
   };
   HostConfig: Record<string, unknown>;

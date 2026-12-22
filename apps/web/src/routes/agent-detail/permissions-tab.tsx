@@ -13,6 +13,7 @@ import {
   PlacedOutcome,
   TabSection,
 } from "./placement.tsx";
+import { UsableBy } from "./usable-by.tsx";
 
 /**
  * Its people say a done change in one toast shared by both sections, and
@@ -46,6 +47,7 @@ export function PermissionsTab({
           notify={notify}
           onOutcome={outcomeAt("admins")}
         />
+        <UsableBy agentId={agent.id} manages={manages} notify={notify} />
         <AgentAdmins
           agentId={agent.id}
           managingTeamId={agent.managing_team_id}

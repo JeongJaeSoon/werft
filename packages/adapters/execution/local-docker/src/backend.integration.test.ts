@@ -146,6 +146,7 @@ integration("LocalDockerBackend against a real daemon", () => {
     const inspected = await client.inspectContainer(first.providerRef);
     if (!inspected) throw new Error("container vanished");
     expect(inspected.Config.User).toBe("1000:1000");
+    expect(inspected.Config.StopTimeout).toBe(1);
     // Docker merges the image's own Env (PATH etc.) into the container; only
     // the variables the backend adds may be left after removing those.
     const imageEnv = new Set(

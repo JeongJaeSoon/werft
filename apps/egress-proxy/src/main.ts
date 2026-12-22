@@ -1,3 +1,4 @@
+import { startAccessReports } from "./access-report.ts";
 import { startAddressReports } from "./address-report.ts";
 import { createWaitRoom } from "./admission.ts";
 import { type EgressProxyConfig, egressProxyConfigFromEnv } from "./config.ts";
@@ -147,8 +148,17 @@ export async function main(
           }),
         }),
   });
+  const access =
+    config.credential === null
+      ? null
+      : startAccessReports({
+          authorizerUrl: config.credential.authorizerUrl,
+          token: config.credential.authorizerToken,
+          logger,
+        });
   const forward = await startEgressProxy({
     ...options.forward,
+    ...(access === null ? {} : { access }),
     // The certificates a tunnel's TLS is ended with where an entry narrows
     // its address, signed by the same authorizer for a key made here.
     ...(config.credential === null
@@ -189,6 +199,7 @@ export async function main(
       await reports.stop();
       credential.stop();
       forward.stop();
+      await access?.stop();
       forwardAllow?.stop();
       holds.stop();
     },

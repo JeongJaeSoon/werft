@@ -65,6 +65,7 @@ async function rollout({ serve }: Scene) {
   const shutdown = createShutdown({
     logger: { info() {}, warn() {}, error() {} },
     exit: () => undefined,
+    farewellMs: 0,
   });
   // The gateway route in small: authenticate, wait for input until told to
   // stop waiting, read once more, answer empty. A failure nothing mapped is

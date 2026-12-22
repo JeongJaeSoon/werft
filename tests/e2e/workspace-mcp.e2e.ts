@@ -5,6 +5,8 @@ import {
   Api,
   type ApiResponse,
   bash,
+  deleteAtEnd,
+  deleteMadeAgents,
   type ErrorBody,
   e2eEnv,
   e2eOwnerCookie,
@@ -175,6 +177,7 @@ afterAll(async () => {
     });
   }
 }, TIMEOUT);
+afterAll(deleteMadeAgents);
 
 /** A question that stops the turn for a person. */
 const GATE: Step = question("Go on?");
@@ -421,6 +424,7 @@ beforeAll(async () => {
   });
   expect(created.status).toBe(201);
   agentId = created.body.agent.id;
+  deleteAtEnd(env.apiUrl, cookie, agentId);
   const released = await web<{ release: { id: string } }>(
     "POST",
     `/v1/agents/${agentId}/releases`,

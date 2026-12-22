@@ -57,7 +57,12 @@ const ready = async () => ({ ready: true }) as const;
 describe("createShutdown", () => {
   test("withdraws readiness, stops accepting, drains, then closes resources in order", async () => {
     const { steps, logger, exits, exit } = recorder();
-    const shutdown = createShutdown({ logger, exit, drainMs: 60_000 });
+    const shutdown = createShutdown({
+      logger,
+      exit,
+      farewellMs: 0,
+      drainMs: 60_000,
+    });
     const probe = shutdown.readiness(ready);
     const server = listener(steps);
     expect(await probe()).toEqual({ ready: true });
@@ -92,9 +97,73 @@ describe("createShutdown", () => {
     expect(exits).toEqual([0]);
   });
 
+  test("model check: the farewell holds the listeners open while readiness is already withdrawn and leaving() is true", async () => {
+    const { steps, logger, exits, exit } = recorder();
+    const shutdown = createShutdown({
+      logger,
+      exit,
+      farewellMs: 40,
+      drainMs: 60_000,
+    });
+    const probe = shutdown.readiness(ready);
+    const server = listener(steps);
+    shutdown.stopWaiting.addEventListener("abort", () =>
+      steps.push("long polls: stop waiting"),
+    );
+    expect(shutdown.leaving()).toBe(false);
+
+    const done = shutdown.run("SIGTERM", [server], [resource(steps, "pool")]);
+    expect(shutdown.leaving()).toBe(true);
+    expect(await probe()).toMatchObject({ ready: false, check: "shutdown" });
+    await Bun.sleep(15);
+    expect(steps).toEqual(["info: Shutdown started; readiness withdrawn"]);
+    expect(shutdown.leaving()).toBe(true);
+
+    await Bun.sleep(60);
+    server.finish();
+    await done;
+    expect(steps).toEqual([
+      "info: Shutdown started; readiness withdrawn",
+      "listener: stop",
+      "long polls: stop waiting",
+      "info: Stopped accepting connections",
+      "listener: drained",
+      "info: In-flight requests drained",
+      "close: pool",
+      "info: Connections closed; exiting",
+    ]);
+    expect(exits).toEqual([0]);
+  });
+
+  test("a second signal during the farewell exits at once and the first run does not go on", async () => {
+    const { steps, logger, exits, exit } = recorder();
+    const shutdown = createShutdown({
+      logger,
+      exit,
+      farewellMs: 60_000,
+      drainMs: 60_000,
+    });
+    const server = listener(steps);
+    const first = shutdown.run("SIGTERM", [server], [resource(steps, "pool")]);
+    await shutdown.run("SIGTERM", [server], [resource(steps, "pool")]);
+    expect(exits).toEqual([1]);
+    expect(steps).toEqual([
+      "info: Shutdown started; readiness withdrawn",
+      "warn: Shutdown signal repeated; exiting without draining",
+    ]);
+    await first;
+    expect(steps).toHaveLength(2);
+    expect(exits).toEqual([1]);
+  });
+
   test("closes connections still open at the drain deadline, then the resources", async () => {
     const { steps, logger, exits, exit } = recorder();
-    const shutdown = createShutdown({ logger, exit, drainMs: 10 });
+    const shutdown = createShutdown({
+      logger,
+      exit,
+      farewellMs: 0,
+      drainMs: 10,
+    });
     await shutdown.run("SIGTERM", [listener(steps)], [resource(steps, "pool")]);
 
     expect(steps).toEqual([
@@ -114,6 +183,7 @@ describe("createShutdown", () => {
     const shutdown = createShutdown({
       logger,
       exit,
+      farewellMs: 0,
       drainMs: 60_000,
       closeMs: 20,
     });
@@ -138,7 +208,12 @@ describe("createShutdown", () => {
 
   test("keeps closing after one resource fails and exits non-zero", async () => {
     const { steps, logger, exits, exit } = recorder();
-    const shutdown = createShutdown({ logger, exit, drainMs: 60_000 });
+    const shutdown = createShutdown({
+      logger,
+      exit,
+      farewellMs: 0,
+      drainMs: 60_000,
+    });
     await shutdown.run(
       "SIGTERM",
       [],
@@ -151,7 +226,12 @@ describe("createShutdown", () => {
 
   test("an answer says keep-alive while running and close once shutdown has started", async () => {
     const { steps, logger, exit } = recorder();
-    const shutdown = createShutdown({ logger, exit, drainMs: 60_000 });
+    const shutdown = createShutdown({
+      logger,
+      exit,
+      farewellMs: 0,
+      drainMs: 60_000,
+    });
     const fetch = shutdown.front(() => new Response("ok"));
     const ask = (headers: Record<string, string> = {}) =>
       fetch(new Request("http://api.test/x", { headers }));
@@ -169,7 +249,12 @@ describe("createShutdown", () => {
 
   test("a request that came in after Bun's drain answers before any resource closes, and one after that gets a retryable 503 without reaching the handler", async () => {
     const { steps, logger, exits, exit } = recorder();
-    const shutdown = createShutdown({ logger, exit, drainMs: 60_000 });
+    const shutdown = createShutdown({
+      logger,
+      exit,
+      farewellMs: 0,
+      drainMs: 60_000,
+    });
     let answer: () => void = () => {};
     const answered = new Promise<void>((resolve) => {
       answer = resolve;
@@ -204,7 +289,12 @@ describe("createShutdown", () => {
 
   test("a handler still running at the drain deadline does not hold the resources open", async () => {
     const { steps, logger, exits, exit } = recorder();
-    const shutdown = createShutdown({ logger, exit, drainMs: 10 });
+    const shutdown = createShutdown({
+      logger,
+      exit,
+      farewellMs: 0,
+      drainMs: 10,
+    });
     const fetch = shutdown.front(() => new Promise<Response>(() => {}));
     void fetch(new Request("http://api.test/x"));
     await shutdown.run("SIGTERM", [], [resource(steps, "pool")]);
@@ -217,7 +307,12 @@ describe("createShutdown", () => {
 
   test("a second signal exits at once without waiting for the drain", async () => {
     const { steps, logger, exits, exit } = recorder();
-    const shutdown = createShutdown({ logger, exit, drainMs: 60_000 });
+    const shutdown = createShutdown({
+      logger,
+      exit,
+      farewellMs: 0,
+      drainMs: 60_000,
+    });
     const server = listener(steps);
     const first = shutdown.run("SIGINT", [server], [resource(steps, "pool")]);
     await shutdown.run("SIGINT", [server], [resource(steps, "pool")]);
@@ -316,7 +411,7 @@ describe("a request waiting in the pool's line through a shutdown", () => {
     const { pool, holder, app, close } = await heldPool();
     const { logger, exits, exit } = recorder();
     try {
-      const shutdown = createShutdown({ logger, exit });
+      const shutdown = createShutdown({ logger, exit, farewellMs: 0 });
       const request = ask(shutdown.front((r: Request) => app.fetch(r)));
       await inLine(pool);
       const done = shutdown.run(
@@ -342,7 +437,12 @@ describe("a request waiting in the pool's line through a shutdown", () => {
     try {
       // Stands for a drain cut at its deadline with the request still in
       // line behind a holder that outlasts it.
-      const shutdown = createShutdown({ logger, exit, drainMs: 10 });
+      const shutdown = createShutdown({
+        logger,
+        exit,
+        farewellMs: 0,
+        drainMs: 10,
+      });
       const request = ask(shutdown.front((r: Request) => app.fetch(r)));
       await inLine(pool);
       const started = performance.now();
@@ -378,7 +478,7 @@ describe("a request waiting in the pool's line through a shutdown", () => {
       const { logger, exits, exit } = recorder();
       jest.useFakeTimers();
       try {
-        const shutdown = createShutdown({ logger, exit });
+        const shutdown = createShutdown({ logger, exit, farewellMs: 0 });
         const request = ask(shutdown.front((r: Request) => app.fetch(r)));
         for (let turn = 0; turn < 50 && pool.waitingCount === 0; turn++) {
           await settle();

@@ -94,7 +94,7 @@ Werft provides no API to delete sessions. Only installations enabling [Unused se
 | --- | --- | --- | --- | --- |
 | Sessions, turns, inputs, receipts, tool audits, PRs, usage ledger | PostgreSQL | Indefinite | Unused session cleanup clears content and push requests | Execution setting "Unused session cleanup" |
 | Session events | PostgreSQL / `session-archive/` | Indefinite | Moved from DB by archive job; deleted by purge | Execution settings "Session archive" / "Unused session cleanup" |
-| Session-copied variable values | PostgreSQL | Until closed (`30`d if open) | On close or reconciler | None |
+| Session-copied variable values | PostgreSQL | Until closed or the reconciler removes them (no new ones are made) | On close or reconciler | None |
 | Authorization decisions, tool call audits, blocked destinations | PostgreSQL | Indefinite. The audit log shows only those within the default `90`d (`30`–`3650`d) | None | `POST /v1/workspaces/{id}/audit-retention` (the period shown) |
 | Login sessions | PostgreSQL | `14`d (latest `10` per user) | Re-login or reconciler `30`d past expiry | None |
 | Slack private channel member cache | PostgreSQL | `5`m | Reconciler, membership change, or app uninstall | None |

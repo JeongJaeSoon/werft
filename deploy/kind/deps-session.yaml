@@ -24,7 +24,7 @@ spec:
           image: CONTROL_HOST_IMAGE
           imagePullPolicy: IfNotPresent
           # args, not command: the image's init stays PID 1.
-          args: ["bun", "run", "packages/testkit/src/local-github-main.ts", "sample-app", "gate-app"]
+          args: ["bun", "run", "packages/testkit/src/fakes/github-main.ts", "sample-app", "gate-app"]
           ports:
             - containerPort: 3000
           readinessProbe:

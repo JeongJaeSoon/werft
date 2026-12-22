@@ -472,26 +472,22 @@ integration("a budgeted open under concurrent writers", () => {
     return { sessionId, attemptId };
   }
 
-  /** A person whose month's account exists, so only its row lock orders opens. */
-  async function person(costUsd: number | null) {
-    const userId = crypto.randomUUID();
-    const budget: BudgetChoice = {
-      rootKind: "user",
-      owner: { kind: "user", userId },
-    };
+  /**
+   * An agent whose month's account exists, so only its row lock orders
+   * opens, and the choice of a call a person asked it for.
+   */
+  async function agentAccount(costUsd: number | null) {
+    const agentId = crypto.randomUUID();
+    const owner = { kind: "agent", agentId } as const;
+    const budget: BudgetChoice = { rootKind: "user", owner };
     if (costUsd !== null) {
-      await saveBudgetLimit(
-        asDb(),
-        workspaceId,
-        { kind: "user", userId },
-        {
-          costUsd,
-          tokens: null,
-        },
-      );
+      await saveBudgetLimit(asDb(), workspaceId, owner, {
+        costUsd,
+        tokens: null,
+      });
     }
     const warm = await createBudgetLedger(asDb()).reserve({
-      callId: `warm-${userId}`,
+      callId: `warm-${agentId}`,
       workspaceId,
       choice: budget,
       reserve: { costUsd: 0, tokens: 0 },
@@ -500,8 +496,8 @@ integration("a budgeted open under concurrent writers", () => {
     if (warm.outcome !== "reserved" || warm.accountId === null) {
       throw new Error(warm.outcome);
     }
-    await createBudgetLedger(asDb()).release(`warm-${userId}`);
-    return { userId, budget, accountId: warm.accountId };
+    await createBudgetLedger(asDb()).release(`warm-${agentId}`);
+    return { agentId, budget, accountId: warm.accountId };
   }
 
   async function accountRow(accountId: string) {
@@ -526,9 +522,9 @@ integration("a budgeted open under concurrent writers", () => {
     };
   }
 
-  test("opens of two sessions on one account queue on its row, so only one fits its limit", async () => {
+  test("opens of two sessions on one agent's account queue on its row, so only one fits its budget", async () => {
     // Room for one reserve, not two.
-    const { budget, accountId } = await person(
+    const { budget, accountId } = await agentAccount(
       reservationCostUsd(RESERVE) * 1.5,
     );
     const sessionsOf = await Promise.all([owner(), owner()]);
@@ -561,7 +557,7 @@ integration("a budgeted open under concurrent writers", () => {
   }, 20_000);
 
   test("a budgeted open does not wait on the session and attempt rows a fence holds", async () => {
-    const { budget } = await person(null);
+    const { budget } = await agentAccount(null);
     const who = await owner();
     const connection: PoolClient = await pool.connect();
     await connection.query("BEGIN");
@@ -585,7 +581,7 @@ integration("a budgeted open under concurrent writers", () => {
   }, 20_000);
 
   test("a report and an open on one account, both waiting on its row, finish without a deadlock", async () => {
-    const { budget, accountId } = await person(null);
+    const { budget, accountId } = await agentAccount(null);
     const who = await owner();
     const reported = crypto.randomUUID();
     await ledger().open({
@@ -632,7 +628,7 @@ integration("a budgeted open under concurrent writers", () => {
     // A budgeted call past its lease, and a transaction holding its call
     // lock, so the writers below queue on it in the order they start.
     async function expiredCall() {
-      const { budget, accountId } = await person(null);
+      const { budget, accountId } = await agentAccount(null);
       const who = await owner();
       const exchangeId = crypto.randomUUID();
       await ledger().open({ exchangeId, ...who, reserve: RESERVE, budget });

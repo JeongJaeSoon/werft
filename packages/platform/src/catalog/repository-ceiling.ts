@@ -2,7 +2,12 @@ import type {
   GitHubAppRepositories,
   RepositoryCeiling,
 } from "@werft-ai/contracts";
-import type { CatalogRepository, CatalogRepositoryView } from "./catalog.ts";
+import { type RepoRef, repoRefOf } from "../action/ports/forge.ts";
+import type {
+  CatalogRepository,
+  CatalogRepositoryView,
+  SessionCatalogView,
+} from "./catalog.ts";
 
 function ceilingHolds(
   catalog: { repositories: Readonly<Record<string, CatalogRepositoryView>> },
@@ -43,6 +48,51 @@ export function repositoryInCeiling(
   repositoryId: string,
 ): boolean {
   return ceiling !== null && ceilingHolds(catalog, ceiling, repositoryId);
+}
+
+/** A repository an agent may use, as its tools and a task's draft name it. */
+export type UsableRepository = {
+  id: string;
+  repo: RepoRef;
+  branch: string;
+};
+
+/**
+ * The catalog repositories an agent's GitHub settings list and the
+ * workspace's ceiling allows. No settings and no pin list nothing.
+ */
+export function usableRepositories(
+  catalog: Pick<SessionCatalogView, "repositories">,
+  settings: { repositories: readonly string[] } | null | "invalid",
+  ceiling: RepositoryCeiling | null,
+): UsableRepository[] {
+  if (settings === null || settings === "invalid") return [];
+  return settings.repositories.flatMap((id) => {
+    const entry = Object.hasOwn(catalog.repositories, id)
+      ? catalog.repositories[id]
+      : undefined;
+    if (!entry || !repositoryInCeiling(catalog, ceiling, id)) return [];
+    const repo = repoRefOf(entry.url);
+    return repo === null ? [] : [{ id, repo, branch: entry.branch }];
+  });
+}
+
+/**
+ * The id of the one repository `named` is: its id, else its `owner/name` or
+ * name in any case. Null when it is none of them, or more than one.
+ */
+export function repositoryIdOf(
+  named: string,
+  repositories: readonly Pick<UsableRepository, "id" | "repo">[],
+): string | null {
+  if (repositories.some(({ id }) => id === named)) return named;
+  const wanted = named.toLowerCase();
+  const found = repositories.filter(({ repo }) =>
+    [repo.name, `${repo.owner}/${repo.name}`].some(
+      (name) => name.toLowerCase() === wanted,
+    ),
+  );
+  return found.length === 1 ? (found[0]?.id ?? null) : null;
 }
 
 /** Whether it uses the App registered in the console, view or not. */

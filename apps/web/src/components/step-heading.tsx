@@ -38,9 +38,7 @@ export function StepHeading({
       id={id}
       aria-describedby={describedBy}
       tabIndex={-1}
-      // Important: the unlayered `[tabindex]:focus-visible` rule in
-      // styles.css would draw a ring round the heading it moves focus to.
-      className={hidden ? "sr-only outline-none!" : "outline-none!"}
+      className={hidden ? "sr-only" : undefined}
     >
       {children}
     </Heading>

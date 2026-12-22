@@ -28,6 +28,9 @@ export type McpSessionState = {
   actor: ReceiptActor | null;
 };
 
+/** The routine and run whose work an exchange is, as its receipt names them. */
+export type McpRoutine = { routine_id: string; routine_run_id: string };
+
 /** A refusal's receipt; `Result` is what it says of the exchange. */
 export type RefusalRecord<Result> = {
   id: string;
@@ -42,6 +45,11 @@ export type RefusalRecord<Result> = {
   result: Result;
   message: string;
 };
+
+/** A refusal that may be of a routine's work. */
+export type RoutineRefusalRecord<Result> = RefusalRecord<
+  Result & Partial<McpRoutine>
+>;
 
 export type McpRefusalRecord = RefusalRecord<{
   attempt_id: string;
@@ -68,7 +76,7 @@ export type McpCallRefusalReason =
   | "more_refusals";
 
 /** Names the tool a `tools/call` asked for, never its arguments or answer. */
-export type McpCallRefusalRecord = RefusalRecord<{
+export type McpCallRefusalRecord = RoutineRefusalRecord<{
   attempt_id: string;
   agent_id: string;
   release_id: string;

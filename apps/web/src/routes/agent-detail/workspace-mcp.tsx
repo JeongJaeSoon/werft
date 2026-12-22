@@ -46,7 +46,7 @@ import { AgentWorkspaceMcpTools } from "./workspace-mcp-tools.tsx";
 export const agentWorkspaceMcpKey = (client: ApiClient, agentId: string) =>
   scopedKey(client, "agent-workspace-mcp", agentId);
 
-function agentWorkspaceMcpQuery(client: ApiClient, agentId: string) {
+export function agentWorkspaceMcpQuery(client: ApiClient, agentId: string) {
   return queryOptions({
     queryKey: agentWorkspaceMcpKey(client, agentId),
     queryFn: () =>

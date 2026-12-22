@@ -94,10 +94,24 @@ function InstructionsNote({ release }: { readonly release: AgentRelease }) {
               warn: REPOSITORY_INSTRUCTIONS_WARN_LENGTH.toLocaleString(locale),
             })
           : null;
-  return note === null ? null : (
-    <Text as="span" variant="sub" className="wrap-anywhere">
-      {note}
-    </Text>
+  const secret =
+    snapshot.kind === "text" && snapshot.secret_lines?.length
+      ? t("agent.releases.instructionsSecret", {
+          file: snapshot.file,
+          lines: snapshot.secret_lines.join(", "),
+        })
+      : null;
+  return (
+    <>
+      {[note, secret].map(
+        (text) =>
+          text !== null && (
+            <Text key={text} as="span" variant="sub" className="wrap-anywhere">
+              {text}
+            </Text>
+          ),
+      )}
+    </>
   );
 }
 

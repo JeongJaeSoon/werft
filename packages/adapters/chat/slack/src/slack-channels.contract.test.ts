@@ -12,7 +12,7 @@ import type { ChannelJoinSubject } from "@werft-ai/platform/testing/channel-join
 import { describeChannelJoinableContract } from "@werft-ai/platform/testing/channel-joinable";
 import type { ChannelKindSubject } from "@werft-ai/platform/testing/channel-kind-readable";
 import { describeChannelKindReadableContract } from "@werft-ai/platform/testing/channel-kind-readable";
-import { startFakeSlackApi } from "@werft-ai/testkit/fake-slack-api";
+import { startFakeSlackApi } from "@werft-ai/testkit/fakes/slack";
 import { createSlackChannelKinds } from "./slack-bot-token.ts";
 import { createSlackChannelJoiner } from "./slack-channel-join.ts";
 import {

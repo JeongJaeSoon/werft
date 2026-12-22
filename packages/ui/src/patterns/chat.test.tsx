@@ -25,6 +25,15 @@ describe("ChatMessage 말풍선", () => {
     expect(classes).toContain("leading-[1.35rem]");
   });
 
+  test.each(["self", "other"] as const)(
+    "%s 말풍선은 줄바꿈을 지킨다",
+    (side) => {
+      expect(bubble(side).className.split(" ")).toContain(
+        "whitespace-pre-wrap",
+      );
+    },
+  );
+
   test("감싼 칸은 최대 폭 min(680px,88%)이다", () => {
     const { container } = render(
       <ChatMessage side="self" author="나">

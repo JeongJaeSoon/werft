@@ -1,10 +1,31 @@
-import { createPostgresAgentGitHubStore } from "@werft-ai/db";
-import type {
-  AgentGitHubStore,
-  AgentStore,
-  GitHubAgentContextReader,
-  GitHubSettingsStore,
+import {
+  createPostgresAgentGitHubStore,
+  createPostgresAgentStore,
+  createPostgresGitHubSettingsStore,
+} from "@werft-ai/db";
+import {
+  type AgentGitHubStore,
+  type AgentRepositoriesOf,
+  type AgentStore,
+  agentRepositoriesOf,
+  type GitHubAgentContextReader,
+  type GitHubSettingsStore,
 } from "@werft-ai/platform";
+
+/** The repositories an agent may use, read over PostgreSQL. */
+export function agentRepositoriesOn(
+  db: Parameters<typeof createPostgresAgentGitHubStore>[0],
+  catalog: Parameters<typeof agentRepositoriesOf>[0]["catalog"],
+): AgentRepositoriesOf {
+  return agentRepositoriesOf({
+    agents: githubAgentContextOn(
+      db,
+      createPostgresAgentStore(db),
+      createPostgresGitHubSettingsStore(db),
+    ),
+    catalog,
+  });
+}
 
 /** The agent's GitHub context over PostgreSQL. */
 export function githubAgentContextOn(

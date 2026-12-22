@@ -12,16 +12,13 @@ export type EgressProxyEnvironment = {
   /**
    * Read no more, each only named, when set, as removed: the packages
    * redirect hosts are the console's now, sent on each packages and
-   * repository grant; the two forward lists were carried into the
-   * workspaces' allowed addresses, which the forward proxy asks the API for;
-   * and a credential route's upstream is opened by the mark its grant
-   * carries, from the connection, repository or object store setting.
+   * repository grant; and a credential route's upstream is opened by the
+   * mark its grant carries, from the connection, repository or object store
+   * setting.
    */
   EGRESS_CREDENTIAL_ALLOWLIST?: string | undefined;
   EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST?: string | undefined;
   EGRESS_PACKAGES_REDIRECT_ALLOWLIST?: string | undefined;
-  EGRESS_ALLOWLIST?: string | undefined;
-  EGRESS_PRIVATE_ALLOWLIST?: string | undefined;
   EGRESS_PROXY_HOST?: string | undefined;
   EGRESS_PROXY_PORT?: string | undefined;
   /** Request body rooms in MiB, each over what the container's memory gives. */
@@ -102,8 +99,6 @@ export function egressProxyConfigFromEnv(
     ),
     removed: (
       [
-        ["EGRESS_ALLOWLIST", environment.EGRESS_ALLOWLIST],
-        ["EGRESS_PRIVATE_ALLOWLIST", environment.EGRESS_PRIVATE_ALLOWLIST],
         [
           "EGRESS_CREDENTIAL_ALLOWLIST",
           environment.EGRESS_CREDENTIAL_ALLOWLIST,

@@ -8,9 +8,9 @@ import {
   type SessionCatalog,
   type ToolCatalogs,
 } from "@werft-ai/platform";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
-import { agentReleases, agents, agentVersions, workspaces } from "../schema.ts";
+import { agentReleases, agents, agentVersions } from "../schema.ts";
 import { fixtureAgent } from "../testing/fixture-agent.ts";
 import { fixtureTeam } from "./fixture-team.ts";
 
@@ -144,14 +144,11 @@ export async function makeFixtureRelease(
 ): Promise<string> {
   const workspaceId = options.workspaceId ?? randomUUID();
   // A test's owner id may name no workspace row yet; the agent needs one.
-  await db
-    .insert(workspaces)
-    .values({
-      id: workspaceId,
-      slug: `fixture-${workspaceId}`,
-      name: "fixture",
-    })
-    .onConflictDoNothing();
+  // Plain SQL, so a database from an older migration (before a later column)
+  // takes it too.
+  await db.execute(
+    sql`INSERT INTO workspaces (id, slug, name) VALUES (${workspaceId}, ${`fixture-${workspaceId}`}, 'fixture') ON CONFLICT DO NOTHING`,
+  );
   const agentId = randomUUID();
   await fixtureAgent(db, {
     id: agentId,
@@ -299,6 +296,29 @@ export function testSessionCatalog(
     },
     ...rest,
   };
+}
+
+/** A litellm connection and the sample app, as the session tests claim on them. */
+export function sampleAppSessionCatalog() {
+  return testSessionCatalog({
+    provider: {
+      kind: "litellm",
+      endpoint: "https://litellm.invalid",
+      auth: {
+        kind: "api_key",
+        value: "catalog-provider-key",
+        ref: { stored: "connection:test-connection" },
+      },
+    },
+    models: ["claude-sonnet-5"],
+    repositories: {
+      "sample-app": {
+        url: "https://example.invalid/app.git",
+        branch: "main",
+        auth: { kind: "github_app", registered: true },
+      },
+    },
+  });
 }
 
 /** The release spec columns, for a raw `INSERT INTO agent_releases`. */

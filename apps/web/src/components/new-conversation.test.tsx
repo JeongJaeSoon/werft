@@ -182,6 +182,13 @@ describe("the new conversation dialog", () => {
         ["live", "true", false],
       ]),
     );
+    // The list scrolls: 4px of padding (and -4px margin) keep the radios' focus ring from being cut.
+    expect(
+      within(dialog)
+        .getAllByRole("radio")[0]
+        ?.closest(".overflow-y-auto")
+        ?.className.split(" "),
+    ).toEqual(expect.arrayContaining(["-m-1", "p-1"]));
     await user.type(text, "요약{Enter}");
     await waitFor(() => expect(posted()).toHaveLength(1));
     expect(

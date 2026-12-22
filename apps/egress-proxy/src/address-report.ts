@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { networkInterfaces } from "node:os";
+import { classifyAddress } from "@werft-ai/system/ip-address";
 import { addressKey } from "./host-key.ts";
-import { classifyAddress } from "./ip-address.ts";
 import type { ProxyLogger } from "./logger.ts";
 
 /** Every address this host answers on: the listeners bind them all. */

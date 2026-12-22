@@ -865,6 +865,68 @@ describe("PUT /v1/workspace/mcp-servers/{id}/default-install", () => {
   });
 });
 
+describe("PUT /v1/workspace/mcp-servers/{id}/connection-layers", () => {
+  const path = `${one}/connection-layers`;
+
+  test("hands the server id, the layers and the acknowledgement to the service; layers that are none, unknown or named twice are refused before it", async () => {
+    const asked: unknown[] = [];
+    const service = {
+      putConnectionLayers: async (
+        _caller: unknown,
+        id: string,
+        body: unknown,
+      ) => {
+        asked.push({ id, body });
+        return { server: SERVER, receipt_id: null, disconnected: 1 };
+      },
+    };
+    const body = {
+      connection_layers: ["workspace", "agent"],
+      acknowledge_disconnects: true,
+    };
+    const response = await send(service, "PUT", path, JSON.stringify(body));
+    expect(response.status).toBe(200);
+    expect(
+      putWorkspaceMcpAcceptedAuthKindsResponseSchema.parse(
+        await response.json(),
+      ),
+    ).toEqual({ server: SERVER, receipt_id: null, disconnected: 1 });
+    for (const bad of [
+      {},
+      { connection_layers: [] },
+      { connection_layers: ["team"] },
+      { connection_layers: ["user", "user"] },
+      { connection_layers: ["user"], extra: 1 },
+    ]) {
+      expect(
+        (await send(service, "PUT", path, JSON.stringify(bad))).status,
+      ).toBe(400);
+    }
+    expect(
+      (await send(service, "PUT", path, huge("connection_layers"))).status,
+    ).toBe(413);
+    expect(asked).toEqual([{ id: SERVER_ID, body }]);
+  });
+
+  test("refusals keep their codes", async () => {
+    await expectCodes(
+      (failing) =>
+        send(
+          { putConnectionLayers: failing },
+          "PUT",
+          path,
+          JSON.stringify({ connection_layers: ["user"] }),
+        ),
+      [
+        ["BAD_REQUEST", 400],
+        ["FORBIDDEN", 403],
+        ["NOT_FOUND", 404],
+        ["BACKEND_UNAVAILABLE", 503],
+      ],
+    );
+  });
+});
+
 describe("PUT /v1/workspace/mcp-servers/{id}/accepted-auth-kinds", () => {
   const path = `${one}/accepted-auth-kinds`;
 

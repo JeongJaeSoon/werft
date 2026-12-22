@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { MEMORY_BODY_MAX_BYTES } from "@werft-ai/contracts";
 import {
   lineUpMemoryFile,
   memoryFileNeedsLineUp,
@@ -104,7 +105,6 @@ describe("lining a file up", () => {
       current: "- a\n- theirs\n",
       base: { body: "- a\n", erased: false },
       active: true,
-      variableValues: [],
       merge: mergeMemoryLines,
       ...over,
     });
@@ -117,11 +117,9 @@ describe("lining a file up", () => {
       merged: true,
       apart: false,
     });
-    const variable = "plainvalue-1234";
-    expect(
-      lineUp({ current: `- a\n- ${variable}\n`, variableValues: [variable] }),
-    ).toMatchObject({
-      verdict: { kind: "refused", reason: "variable_value" },
+    const long = "x".repeat(MEMORY_BODY_MAX_BYTES);
+    expect(lineUp({ current: `- a\n- ${long}\n` })).toMatchObject({
+      verdict: { kind: "refused", reason: "size" },
       merged: true,
     });
   });

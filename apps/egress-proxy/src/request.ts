@@ -4,7 +4,7 @@
  * the only other head the proxy reads is the answer's (response.ts).
  */
 
-import { METHOD_OVERRIDE_HEADERS } from "./entry-rules.ts";
+import { METHOD_OVERRIDE_HEADERS } from "@werft-ai/system/entry-rules";
 import { normalizeHost } from "./policy.ts";
 
 export type ProxyRequest =

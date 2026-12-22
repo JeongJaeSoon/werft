@@ -56,12 +56,6 @@ export function startedBy(filter: UsageTotalsFilter): SQL | undefined {
         eq(sessions.createdByUserId, filter.userId),
         narrowed,
       );
-    case "api_key":
-      return and(
-        eq(sessions.ownerId, filter.ownerId),
-        eq(sessions.createdByApiKeyId, filter.apiKeyId),
-        narrowed,
-      );
     case "agent":
       return and(
         eq(sessions.ownerId, filter.ownerId),
@@ -72,7 +66,7 @@ export function startedBy(filter: UsageTotalsFilter): SQL | undefined {
 }
 
 // The conversation calls a read counts beside its sessions: by the person
-// they were asked for. A call keeps no API key, so a key's own read has none.
+// they were asked for.
 export function talkedBy(filter: UsageSummaryFilter): SQL {
   const narrowed =
     filter.narrow === undefined ? sql`TRUE` : callNarrowed(filter.narrow);
@@ -81,7 +75,5 @@ export function talkedBy(filter: UsageSummaryFilter): SQL {
       return narrowed;
     case "user":
       return sql`${conversationCalls.workspaceId} = ${filter.ownerId} AND ${conversationCalls.requesterUserId} = ${filter.userId} AND ${narrowed}`;
-    case "api_key":
-      return sql`FALSE`;
   }
 }

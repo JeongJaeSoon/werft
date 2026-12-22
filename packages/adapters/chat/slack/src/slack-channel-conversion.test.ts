@@ -63,6 +63,7 @@ function handler(
           keptPrivate: [],
           unchanged: [],
           skipped: [],
+          told: false,
         };
       },
     },
@@ -165,6 +166,7 @@ describe("channel conversion handler", () => {
             keptPrivate: [],
             unchanged: [],
             skipped: [{ sessionId: "s-late", reason: "share_changed" }],
+            told: false,
           };
         },
       },

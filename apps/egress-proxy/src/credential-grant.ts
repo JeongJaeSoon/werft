@@ -1,7 +1,7 @@
+import { isPrivateAddress } from "@werft-ai/system/ip-address";
 import { MCP_PATH } from "./credential-route.ts";
 import { type RequestLimits, requestLimitsOf } from "./granted-request.ts";
 import { addressKey, hostKey, nat64Ipv4 } from "./host-key.ts";
-import { isPrivateAddress } from "./ip-address.ts";
 import {
   classifyAddress,
   type EgressDestination,

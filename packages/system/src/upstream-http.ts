@@ -16,9 +16,7 @@ import { connect as tlsConnect } from "node:tls";
  * `Expect: 100-continue`, no pooling.
  *
  * No imports but Node's, so the egress proxy, whose image installs nothing,
- * runs the same client: apps/egress-proxy/src/upstream-http.ts is a
- * byte-for-byte copy of packages/system/src/upstream-http.ts, and
- * apps/egress-proxy/src/upstream-http.test.ts fails when the two differ.
+ * copies this one file in and runs the same client.
  */
 
 /** A response head bigger than this is refused. */

@@ -33,6 +33,20 @@ export function describe(destination: { host: string; port: number }): string {
     : `${destination.host}:${destination.port}`;
 }
 
+/**
+ * The lists' 403 text. The host and port are the client's own words back;
+ * the reason's text stays first for whoever matches it.
+ */
+export function refusalWords(
+  destination: { host: string; port: number },
+  reason: string,
+  unlisted: boolean,
+): string {
+  return unlisted
+    ? `egress denied: ${reason} (${describe(destination)})`
+    : `egress denied: ${reason}`;
+}
+
 /** A plain-text answer that ends its connection; `head` lines end in CRLF. */
 export function plainReply(status: number, message: string, head = ""): string {
   const body = `${message}\n`;

@@ -17,7 +17,6 @@ import {
 } from "@werft-ai/contracts";
 import {
   CONVERSATION_CALL_TOKEN_PREFIX,
-  chooseBudgetAccount,
   conversationCallReserve,
   createConversationCalls,
   hashConversationCallToken,
@@ -112,13 +111,6 @@ integration("conversation calls on PostgreSQL", () => {
     await db
       .insert(memberTeams)
       .values({ id: teamId, workspaceId, name: "team" });
-    // The agent's own calls (root none) are charged to its team.
-    await saveBudgetLimit(
-      db,
-      workspaceId,
-      { kind: "team", teamId },
-      { costUsd: null, tokens: RESERVE.tokens * 1_000 },
-    );
     await pool.query(
       "INSERT INTO channel_contexts (id, workspace_id, team_id, channel_id) VALUES ($1, $2, $3, $4)",
       [crypto.randomUUID(), workspaceId, TEAM, CHANNEL],
@@ -135,6 +127,13 @@ integration("conversation calls on PostgreSQL", () => {
       slug: `agent-${id}`,
       name: "agent",
     });
+    // The agent's own calls (root none) need the agent's budget.
+    await saveBudgetLimit(
+      db,
+      workspaceId,
+      { kind: "agent", agentId: id },
+      { costUsd: null, tokens: RESERVE.tokens * 1_000 },
+    );
     const conversation = conversationIdSchema.parse(crypto.randomUUID());
     await pool.query(
       "INSERT INTO conversations (id, workspace_id, agent_id, kind, team_id, channel_id) VALUES ($1, $2, $3, 'channel', $4, $5)",
@@ -212,12 +211,12 @@ integration("conversation calls on PostgreSQL", () => {
     expect(row?.exchangeId).toBe(bound[0] as string);
   });
 
-  test("two issues at once on an account that holds one: one token, one refusal, no stray row", async () => {
+  test("two issues at once on an agent's account that holds one: one token, one refusal, no stray row", async () => {
     const userId = crypto.randomUUID();
     await saveBudgetLimit(
       db,
       workspaceId,
-      { kind: "user", userId },
+      { kind: "agent", agentId },
       { costUsd: null, tokens: RESERVE.tokens * 2 - 1 },
     );
     const results = await Promise.all([0, 1].map(() => issue(userId)));
@@ -225,9 +224,11 @@ integration("conversation calls on PostgreSQL", () => {
       "issued",
       "refused",
     ]);
-    expect(await accountOf(userId)).toMatchObject({
+    expect(await accountOf(agentId)).toMatchObject({
+      ownerKind: "agent",
       reservedTokens: RESERVE.tokens,
     });
+    expect(await accountOf(userId)).toBeUndefined();
     const rows = await db
       .select({ id: conversationCalls.id })
       .from(conversationCalls)
@@ -236,19 +237,14 @@ integration("conversation calls on PostgreSQL", () => {
   });
 
   test("four issues at once for a model nothing prices on an account with only a cost limit: each is refused, with nothing held", async () => {
-    const team = crypto.randomUUID();
-    await db
-      .insert(memberTeams)
-      .values({ id: team, workspaceId, name: `team-${team}` });
     await saveBudgetLimit(
       db,
       workspaceId,
-      { kind: "team", teamId: team },
+      { kind: "agent", agentId },
       { costUsd: 1, tokens: null },
     );
-    // An agent each and no person: the team account's row, not an agent's
-    // lock, orders them.
-    const callers = await Promise.all([0, 1, 2, 3].map(() => newAgent(team)));
+    // One agent's four calls, on its one account.
+    const callers = [0, 1, 2, 3].map(() => ({ agentId, conversationId }));
     const results = await Promise.all(
       callers.map(({ agentId, conversationId }) =>
         createConversationCalls({
@@ -280,7 +276,7 @@ integration("conversation calls on PostgreSQL", () => {
       "unknown_price_tokens",
       "unknown_price_tokens",
     ]);
-    expect(await accountOf(team)).toMatchObject({
+    expect(await accountOf(agentId)).toMatchObject({
       reservedTokens: 0,
       reservedCostUsd: 0,
     });
@@ -315,7 +311,7 @@ integration("conversation calls on PostgreSQL", () => {
       "already_settled",
       "settled",
     ]);
-    expect(await accountOf(userId)).toMatchObject({
+    expect(await accountOf(agentId)).toMatchObject({
       spentTokens: reservationTokens(USED),
       reservedTokens: 0,
     });
@@ -357,7 +353,7 @@ integration("conversation calls on PostgreSQL", () => {
           "in_flight",
           "reserved",
         ]);
-        expect(await accountOf(userId)).toMatchObject({
+        expect(await accountOf(agentId)).toMatchObject({
           reservedTokens: RESERVE.tokens,
         });
       } else {
@@ -365,7 +361,7 @@ integration("conversation calls on PostgreSQL", () => {
           "released",
           "released",
         ]);
-        expect(await accountOf(userId)).toMatchObject({ reservedTokens: 0 });
+        expect(await accountOf(agentId)).toMatchObject({ reservedTokens: 0 });
       }
     }
   });
@@ -377,7 +373,7 @@ integration("conversation calls on PostgreSQL", () => {
     await saveBudgetLimit(
       db,
       workspaceId,
-      { kind: "user", userId },
+      { kind: "agent", agentId },
       { costUsd: null, tokens: RESERVE.tokens * 2 - 1 },
     );
     const callKey = keyOf();
@@ -393,7 +389,7 @@ integration("conversation calls on PostgreSQL", () => {
       .from(conversationCalls)
       .where(eq(conversationCalls.callKey, callKey));
     expect(rows).toHaveLength(1);
-    expect(await accountOf(userId)).toMatchObject({
+    expect(await accountOf(agentId)).toMatchObject({
       reservedTokens: RESERVE.tokens,
     });
   });
@@ -413,14 +409,11 @@ integration("conversation calls on PostgreSQL", () => {
       .from(conversationCalls)
       .where(eq(conversationCalls.callKey, callKey));
     expect(rows).toHaveLength(1);
-    const held = await Promise.all(
-      userIds.map(
-        async (userId) => (await accountOf(userId))?.reservedTokens ?? 0,
-      ),
-    );
-    expect(held.reduce((total, tokens) => total + tokens, 0)).toBe(
-      RESERVE.tokens,
-    );
+    // The agent's one account holds it, whichever person's issue won.
+    expect((await accountOf(agentId))?.reservedTokens).toBe(RESERVE.tokens);
+    for (const userId of userIds) {
+      expect(await accountOf(userId)).toBeUndefined();
+    }
     const reservations = await db
       .select({ id: budgetReservations.callId })
       .from(budgetReservations)
@@ -477,7 +470,7 @@ integration("conversation calls on PostgreSQL", () => {
     expect(
       (refused as { cause?: { constraint?: string } }).cause?.constraint,
     ).toBe("conversation_calls_release_fk");
-    expect((await accountOf(userId))?.reservedTokens ?? 0).toBe(0);
+    expect((await accountOf(agentId))?.reservedTokens ?? 0).toBe(0);
   });
 
   test("the buffer drops the last input of a topic a call names: the topic goes, the call stays with no topic", async () => {
@@ -521,13 +514,14 @@ integration("conversation calls on PostgreSQL", () => {
     const userId = crypto.randomUUID();
     const callId = conversationCallIdSchema.parse(crypto.randomUUID());
     const token = `${CONVERSATION_CALL_TOKEN_PREFIX}${crypto.randomUUID()}`;
-    // What an image from before migration 0340 writes on an issue.
+    // What an image from before migration 0340 writes on an issue, held on
+    // the person's account as that image chose it.
     await db.transaction(async (tx) => {
       await lockBudgetCall(tx, callId);
       const reserved = await reserveBudgetIn(tx, {
         callId,
         workspaceId,
-        choice: chooseBudgetAccount({ kind: "user", userId }, null),
+        choice: { rootKind: "user", owner: { kind: "user", userId } },
         reserve: RESERVE,
         unmetered: false,
       });
@@ -564,8 +558,16 @@ integration("conversation calls on PostgreSQL", () => {
         })
       ).outcome,
     ).toBe("settled");
+    // The older image's call settled where it was held; this image's own
+    // call is held on the agent's account.
     expect(await accountOf(userId)).toMatchObject({
+      ownerKind: "user",
       spentTokens: reservationTokens(USED),
+      reservedTokens: 0,
+    });
+    expect(await accountOf(agentId)).toMatchObject({
+      ownerKind: "agent",
+      spentTokens: 0,
       reservedTokens: RESERVE.tokens,
     });
   });
@@ -635,8 +637,8 @@ integration("conversation calls on PostgreSQL", () => {
         .select({ id: conversationCalls.id })
         .from(conversationCalls)
         .where(eq(conversationCalls.agentId, agent.agentId));
-    const teamReserved = async () =>
-      (await accountOf(teamId))?.reservedTokens ?? 0;
+    const agentReserved = async () =>
+      (await accountOf(agentId))?.reservedTokens ?? 0;
     const settle = async (call: {
       callId: ConversationCallId;
       token: string;
@@ -657,13 +659,13 @@ integration("conversation calls on PostgreSQL", () => {
 
     test("nine calls of one agent at once: all nine are issued, each holding its reservation", async () => {
       const agent = { agentId, conversationId };
-      const before = await teamReserved();
+      const before = await agentReserved();
       const results = await Promise.all(
         Array.from({ length: 9 }, () => callOf(agent)),
       );
       expect(outcomes(results)).toEqual(Array(9).fill("issued"));
       expect(await callsOf(agent)).toHaveLength(9);
-      expect((await teamReserved()) - before).toBe(RESERVE.tokens * 9);
+      expect((await agentReserved()) - before).toBe(RESERVE.tokens * 9);
     });
 
     test("two M1 calls of one channel at once: one is issued; a summary call beside it is not held", async () => {
@@ -788,7 +790,7 @@ integration("conversation calls on PostgreSQL", () => {
 
     test("an M1 attempt the provider answered with an error, reported at nothing, gives the channel's place and its reservation to the next attempt", async () => {
       const agent = { agentId, conversationId };
-      const before = await teamReserved();
+      const before = await agentReserved();
       const first = tokenOf(await callOf(agent, { callClass: "m1" }));
       const exchange = crypto.randomUUID();
       expect((await grant(first.token, exchange)).outcome).toBe("ok");
@@ -805,7 +807,7 @@ integration("conversation calls on PostgreSQL", () => {
         priceFor: () => ({ costUsd: 0, pricedBy: "table" }),
       });
       expect(settled).toMatchObject({ outcome: "settled", costUsd: 0 });
-      expect(await teamReserved()).toBe(before);
+      expect(await agentReserved()).toBe(before);
       expect((await callOf(agent, { callClass: "m1" })).outcome).toBe("issued");
     });
 

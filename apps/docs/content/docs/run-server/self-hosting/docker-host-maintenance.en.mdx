@@ -62,6 +62,10 @@ docker network ls --filter label=werft.worker-network=true \
 
 If the pool is exhausted, Werft does not count `LAUNCH_FAILED`; the launch waits with `wait_reason: waiting_for_capacity` and logs `Execution waiting for room; nothing was built`. Reclamation runs in two layers—`terminate` and `reconcileNetworks` on every 5s scheduler pass—which also re-attaches a recreated proxy on the next pass.
 
+## Stopping worker containers [#worker-컨테이너를-멈출-때]
+
+Worker containers are created with a `StopTimeout` of 120 seconds after the stop signal. Whether you run `docker stop`, `docker restart`, or host maintenance, the worker waits up to 100 seconds for the turn in flight, writes its checkpoint, and then releases. A shorter `docker stop -t` brings SIGKILL that much sooner and cuts the turn. Containers started before this value was stamped keep Docker's default 10 seconds until their next launch.
+
 ## Verify [#확인]
 
 - **Workspace migration**: Confirm the command reports manifest parity and source removal, then verify the working tree and session resume on a new worker.

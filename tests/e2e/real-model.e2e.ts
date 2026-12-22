@@ -1,5 +1,14 @@
-import { expect, test } from "bun:test";
-import { Api, e2eStack, poll, type SseEvent, type Turn } from "./client.ts";
+import { afterAll, expect, test } from "bun:test";
+import {
+  Api,
+  deleteMadeAgents,
+  e2eStack,
+  poll,
+  type SseEvent,
+  type Turn,
+} from "./client.ts";
+
+afterAll(deleteMadeAgents);
 
 /**
  * The alpha path against the real Messages API, run by

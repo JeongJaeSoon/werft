@@ -2,15 +2,16 @@ import type { LucideIcon } from "lucide-react";
 import type { ComponentProps, JSX, ReactNode } from "react";
 
 import { cn } from "../foundations/cn.ts";
+import { Badge } from "../primitives/badge.tsx";
 import { Text } from "../primitives/text.tsx";
 
 export interface RequestCardProps
   extends Omit<ComponentProps<"article">, "title"> {
   /** The id the card is named by; on `label` when given, else on `title`. */
   readonly titleId: string;
-  /** Before the title, in the attention colour. */
+  /** Inside the kind tag, before the title. */
   readonly icon: LucideIcon;
-  /** The bold words on the head line: "승인 대기", "질문". */
+  /** The kind tag's words on the head line: "승인", "질문". */
   readonly title: ReactNode;
   /**
    * The card's name for screen readers when it says more than `title`, such
@@ -72,21 +73,16 @@ export function RequestCard({
           headHidden && "sr-only",
         )}
       >
-        <Icon
-          className="size-4 shrink-0 text-[var(--werft-tone-attention-fg)]"
-          strokeWidth={1.5}
-          aria-hidden="true"
-        />
         {/* Not a heading: the level depends on the screen around the card. */}
-        <Text
-          as="span"
+        <Badge
+          variant="gray"
           {...(label === undefined
             ? { id: titleId }
             : { "aria-hidden": true as const })}
-          className="font-medium text-[var(--werft-tone-attention-fg)] text-control"
         >
+          <Icon className="size-3" strokeWidth={1.5} aria-hidden="true" />
           {title}
-        </Text>
+        </Badge>
         {subject === undefined ? null : (
           // Each separator wraps with the item after it, never left trailing.
           <span className="flex min-w-0 items-center gap-2">

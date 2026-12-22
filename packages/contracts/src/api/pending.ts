@@ -7,7 +7,10 @@ import {
   timestampSchema,
   turnIdSchema,
 } from "../shared/index.ts";
-import { TOOL_VERB_VALUES } from "../shared/present-action.ts";
+import {
+  TOOL_DETAIL_NAMES,
+  TOOL_VERB_VALUES,
+} from "../shared/present-action.ts";
 
 export const pendingQuestionOptionSchema = z.object({
   option_id: z.string().min(1),
@@ -83,6 +86,16 @@ export const toolRequestPresentationSchema = z.object({
   }),
   target: z.string().nullable(),
   excerpt: z.string().nullable(),
+  // Absent from a server older than it too: show what else there is.
+  details: z
+    .array(
+      z.object({ name: z.enum(TOOL_DETAIL_NAMES), value: z.string().min(1) }),
+    )
+    .optional()
+    .meta({
+      description:
+        "Named values of the request, in the order to list them: `change` is the file the tool writes, `branch` the branch a push goes to and `reason` the first line of what the agent wrote about a command. A value the request does not carry has no entry. Absent when there is none.",
+    }),
 });
 export const pendingRequestSchema = z.discriminatedUnion("kind", [
   z.object({

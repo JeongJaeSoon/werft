@@ -15,8 +15,13 @@ export const SHUTDOWN_DRAIN_MS = REQUEST_DEADLINE_MS + 5_000;
 // 20s read timeout), and pool.end() waits for it; past this the process exits
 // with those closes unfinished rather than be SIGKILLed mid-log.
 export const SHUTDOWN_CLOSE_MS = 5_000;
+// Between withdrawing readiness and closing the listeners. Workers beat every
+// 2s, so each one beats at least once in this window, and the answer it gets
+// carries the long restart lease (see RESTART_LEASE_TTL_MS in the worker
+// gateway). A load balancer reading readiness also drops the api here.
+export const SHUTDOWN_FAREWELL_MS = 3_000;
 // The process's stop grace (compose stop_grace_period) must stay above
-// SHUTDOWN_DRAIN_MS + SHUTDOWN_CLOSE_MS.
+// SHUTDOWN_FAREWELL_MS + SHUTDOWN_DRAIN_MS + SHUTDOWN_CLOSE_MS.
 
 /** What `Bun.serve` returns, as far as shutdown needs it. */
 export interface Listener {
@@ -33,12 +38,18 @@ export interface Resource {
 
 export interface ShutdownOptions {
   readonly logger: Pick<StructuredLogger, "info" | "warn" | "error">;
+  readonly farewellMs?: number;
   readonly drainMs?: number;
   readonly closeMs?: number;
   readonly exit?: (code: number) => void;
 }
 
 export interface Shutdown {
+  /**
+   * True from the moment shutdown starts. The worker gateway reads it to give
+   * the long restart lease to the workers that beat while the api leaves.
+   */
+  leaving(): boolean;
   /** Answers not-ready from the moment shutdown starts, ahead of `probe`. */
   readiness(probe: ReadinessProbe): ReadinessProbe;
   /**
@@ -61,8 +72,8 @@ export interface Shutdown {
     fetch: ListenerFetch<Rest>,
   ): ListenerFetch<Rest>;
   /**
-   * readiness withdrawn → listeners stop accepting → long polls answer →
-   * in-flight requests drain (bounded) → no handler is running and none
+   * readiness withdrawn → farewell wait → listeners stop accepting → long
+   * polls answer → in-flight requests drain (bounded) → no handler is running and none
    * starts → `resources` close in the order given (bounded) → exit, non-zero
    * when a close failed or ran out of time. A second call exits at once: an
    * operator asking twice means now.
@@ -119,10 +130,13 @@ function shuttingDown(): Response {
 
 export function createShutdown(options: ShutdownOptions): Shutdown {
   const { logger } = options;
+  const farewellMs = options.farewellMs ?? SHUTDOWN_FAREWELL_MS;
   const drainMs = options.drainMs ?? SHUTDOWN_DRAIN_MS;
   const closeMs = options.closeMs ?? SHUTDOWN_CLOSE_MS;
   const exit = options.exit ?? ((code: number) => process.exit(code));
   let started = false;
+  let repeated = false;
+  let endFarewell: (() => void) | undefined;
   const longPolls = new AbortController();
   // Requests inside a handler, counted here: Bun's count reaching zero once
   // does not stop a kept-alive connection from bringing another.
@@ -132,6 +146,8 @@ export function createShutdown(options: ShutdownOptions): Shutdown {
 
   return {
     stopWaiting: longPolls.signal,
+
+    leaving: () => started,
 
     front(fetch) {
       return async (request, ...rest) => {
@@ -165,6 +181,8 @@ export function createShutdown(options: ShutdownOptions): Shutdown {
 
     async run(signal, listeners, resources) {
       if (started) {
+        repeated = true;
+        endFarewell?.();
         logger.warn("Shutdown signal repeated; exiting without draining", {
           signal,
         });
@@ -172,11 +190,17 @@ export function createShutdown(options: ShutdownOptions): Shutdown {
         return;
       }
       started = true;
-      // With no load balancer in front (compose) nothing reads readiness
-      // between these two steps. A deployment whose endpoints follow
-      // readiness needs a pause here (or a preStop sleep) before the
-      // listener closes; add it with those manifests.
       logger.info("Shutdown started; readiness withdrawn", { signal });
+      if (farewellMs > 0) {
+        await new Promise<void>((resolve) => {
+          const timer = setTimeout(resolve, farewellMs);
+          endFarewell = () => {
+            clearTimeout(timer);
+            resolve();
+          };
+        });
+        if (repeated) return;
+      }
 
       const drained = listeners.map((listener) => listener.stop());
       longPolls.abort();

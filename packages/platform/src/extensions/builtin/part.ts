@@ -14,10 +14,12 @@ export type WerftMcpToolResult = {
 };
 
 /**
- * A tool of the built-in `werft` server. Every one reads only, and answers
- * with no secret value: a token, a key or a credential is never part of a
- * result, only whether one is set. The server masks what looks like one on
- * the way out, as a second line and not as the way to keep it out.
+ * A tool of the built-in `werft` server. Every one reads only, but for a
+ * look-around run's `propose_task`, which writes its proposal row in Werft
+ * and nothing else. Each answers with no secret value: a token, a key or a
+ * credential is never part of a result, only whether one is set. The server
+ * masks what looks like one on the way out, as a second line and not as the
+ * way to keep it out.
  */
 export type WerftMcpTool = {
   name: string;
@@ -25,6 +27,14 @@ export type WerftMcpTool = {
   description: string;
   /** JSON Schema of the arguments; an object at its root. */
   inputSchema: Record<string, unknown>;
+  /** Writes in Werft: listed without the read-only hint. */
+  writes?: true;
+  /**
+   * Whether the call's session sees the tool, asked on every list and every
+   * call: a session it is not available to finds no such tool. Every
+   * session sees a tool without it.
+   */
+  availableTo?(call: WerftMcpCall): Promise<boolean>;
   call(args: unknown, call: WerftMcpCall): Promise<WerftMcpToolResult>;
 };
 

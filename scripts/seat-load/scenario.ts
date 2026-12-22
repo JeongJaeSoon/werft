@@ -334,7 +334,7 @@ function checkChat(value: unknown) {
   pairs("replies", null);
 }
 
-/** FAKE_MESSAGES_BUCKET for the scene's provider (packages/testkit/src/fake-bucket.ts). */
+/** FAKE_MESSAGES_BUCKET for the scene's provider (packages/testkit/src/fakes/bucket.ts). */
 export function bucketSpecOf(provider: ProviderSpec): string {
   const rate = (value: number | null) => (value === null ? "-" : String(value));
   return `${rate(provider.rpm)}:${rate(provider.itpm)}:${rate(provider.otpm)}:${provider.burst_sec ?? 60}`;
@@ -603,7 +603,7 @@ export function openingsOf(scenario: Scenario, until: number): Opening[] {
 const MAX_CALL_SEC = 30;
 
 /**
- * The scripted prompt (packages/testkit/src/scripted-messages.ts) whose
+ * The scripted prompt (packages/testkit/src/fakes/scripted-messages.ts) whose
  * replies, delayed, add up to a turn of `seconds`: tool calls of `true`
  * spread the time so no one model call waits longer than MAX_CALL_SEC.
  * With `questionAt` (a fraction of the turn), the turn asks a person at

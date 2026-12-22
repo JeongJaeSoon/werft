@@ -19,6 +19,7 @@ import type {
   AgentService,
   AgentUsageService,
   AgentWorkspaceMcpService,
+  ApiConnectionService,
   ApiKeyService,
   AuditLogService,
   AuthorizationPolicy,
@@ -29,11 +30,11 @@ import type {
   DirectMessageReadService,
   DirectMessageWriteService,
   DmSettingsService,
+  EgressAccessReadService,
   EgressAllowRequestService,
   EgressCaService,
   EgressDenialReadService,
   EgressDestinationService,
-  EnvVariableService,
   ExecutionRevocationAdminService,
   GitHubAppService,
   GitHubRepositoryService,
@@ -47,6 +48,7 @@ import type {
   InviteService,
   InviteStore,
   JudgmentReviewService,
+  LaunchRecordReadService,
   LinkedAccountService,
   MemberService,
   MemoryAccessService,
@@ -68,6 +70,7 @@ import type {
   SkillRepositoryService,
   SkillService,
   SurfaceBindingService,
+  TaskProposalListService,
   TeamService,
   TimelineService,
   UsageService,
@@ -76,6 +79,7 @@ import type {
 } from "@werft-ai/platform";
 import type { AccountLinkCookies } from "./account-link-cookie.ts";
 import { createApiApp } from "./app.ts";
+import type { ConversationRuntimeTokensAdmin } from "./conversation-runtime-tokens-admin.ts";
 import type { GitHubWebhookSettingsAdmin } from "./github-webhook-settings.ts";
 import type { InstallationStatusReader } from "./installation/installation-status.ts";
 import type { InstallationConfigAdmin } from "./installation-config.ts";
@@ -95,7 +99,6 @@ import {
   registerPublicAuthRoutes,
 } from "./routes/access-control/auth.ts";
 import { registerCredentialBindingRoutes } from "./routes/access-control/credential-bindings.ts";
-import { registerEnvVariableRoutes } from "./routes/access-control/env-variables.ts";
 import {
   registerInviteRoutes,
   registerPublicInviteRoutes,
@@ -104,6 +107,7 @@ import { registerLinkedAccountRoutes } from "./routes/access-control/linked-acco
 import { registerLoginProviderRoutes } from "./routes/access-control/login-providers.ts";
 import { registerLoginSettingsRoutes } from "./routes/access-control/login-settings.ts";
 import { registerMemberRoutes } from "./routes/access-control/members.ts";
+import { registerPermissionRoutes } from "./routes/access-control/permissions.ts";
 import { registerSessionShareRoutes } from "./routes/access-control/session-shares.ts";
 import { registerTeamRoutes } from "./routes/access-control/teams.ts";
 import { registerWorkspaceEmergencyStopRoutes } from "./routes/access-control/workspace-emergency-stop.ts";
@@ -119,6 +123,7 @@ import { registerAgentEmergencyStopRoutes } from "./routes/agents/agent-emergenc
 import { registerAgentRoutes } from "./routes/agents/agents.ts";
 import { registerDmSettingsRoutes } from "./routes/agents/dm-settings.ts";
 import { registerRoutineRoutes } from "./routes/agents/routines.ts";
+import { registerApiConnectionRoutes } from "./routes/extensions/api-connections/routes.ts";
 import { registerAgentWorkspaceMcpRoutes } from "./routes/extensions/mcp/agent-mcp.ts";
 import { registerWorkspaceMcpServerRoutes } from "./routes/extensions/mcp/workspace-mcp-servers.ts";
 import { registerSkillRepositoryRoutes } from "./routes/extensions/skills/skill-repositories.ts";
@@ -135,6 +140,7 @@ import {
   registerSessionAttributionRoutes,
   registerSessionOutcomeRoutes,
 } from "./routes/github/github-work.ts";
+import { registerConversationRuntimeTokenRoutes } from "./routes/limits/conversation-runtime-tokens.ts";
 import { registerInstallationConfigRoutes } from "./routes/limits/installation-config.ts";
 import { registerInstallationStatusRoutes } from "./routes/limits/installation-status.ts";
 import { registerLostCheckpointNoticeRoutes } from "./routes/limits/lost-checkpoint-notices.ts";
@@ -146,6 +152,7 @@ import {
 } from "./routes/sessions/achievements.ts";
 import { registerCloseRoutes } from "./routes/sessions/close.ts";
 import { registerConsoleRoutes } from "./routes/sessions/console-stream.ts";
+import { registerEgressAccessRoutes } from "./routes/sessions/egress-accesses.ts";
 import { registerSessionEgressDenialRoutes } from "./routes/sessions/egress-denials.ts";
 import { registerEventRoutes } from "./routes/sessions/events.ts";
 import { registerExecutionRevocationRoutes } from "./routes/sessions/execution-revocations.ts";
@@ -154,6 +161,7 @@ import {
   registerSettingsConsoleRoutes,
 } from "./routes/sessions/installation-settings.ts";
 import { registerInterruptRoutes } from "./routes/sessions/interrupt.ts";
+import { registerLaunchRecordRoutes } from "./routes/sessions/launch-records.ts";
 import { registerSessionOutputRoutes } from "./routes/sessions/outputs.ts";
 import { registerPauseRoutes } from "./routes/sessions/pause.ts";
 import { registerPendingRoutes } from "./routes/sessions/pending.ts";
@@ -260,12 +268,18 @@ function apiApp() {
       });
       registerSlackJudgmentRoutes(router, {} as JudgmentReviewService);
       registerSessionEgressDenialRoutes(router, {} as EgressDenialReadService);
+      registerEgressAccessRoutes(router, {} as EgressAccessReadService);
+      registerLaunchRecordRoutes(router, {} as LaunchRecordReadService);
       registerConversationTurnRoutes(router, {} as ConversationTurnListService);
       registerConversationFollowUpRoutes(
         router,
         {} as ConversationFollowUpService,
       );
-      registerTaskProposalStartRoutes(router, {} as ConsoleTaskProposalStart);
+      registerTaskProposalStartRoutes(
+        router,
+        {} as ConsoleTaskProposalStart,
+        {} as TaskProposalListService,
+      );
       registerDirectMessageRoutes(router, {} as DirectMessageReadService);
       registerDirectMessageWriteRoutes(router, {} as DirectMessageWriteService);
       registerMemoryRefusalRoutes(router, {} as MemoryRefusalListService);
@@ -290,6 +304,10 @@ function apiApp() {
         github: { oauth: { client: async () => null }, redirectUri: null },
       });
       registerApiKeyRoutes(router, {} as ApiKeyService);
+      registerPermissionRoutes(
+        router,
+        {} as Parameters<typeof registerPermissionRoutes>[1],
+      );
       registerTeamRoutes(
         router,
         {} as TeamService,
@@ -299,8 +317,8 @@ function apiApp() {
       registerAgentUsageRoutes(router, {} as AgentUsageService);
       registerAgentCallerLimitsRoutes(router, {} as AgentCallerLimitsService);
       registerCredentialBindingRoutes(router, {} as CredentialBindingService);
-      registerEnvVariableRoutes(router, {} as EnvVariableService);
       registerWorkspaceMcpServerRoutes(router, {} as WorkspaceMcpService);
+      registerApiConnectionRoutes(router, {} as ApiConnectionService);
       registerEgressDestinationRoutes(router, {} as EgressDestinationService);
       registerEgressAllowRequestRoutes(router, {} as EgressAllowRequestService);
       registerEgressCaRoutes(router, {} as EgressCaService);
@@ -329,6 +347,10 @@ function apiApp() {
         {} as LostCheckpointNoticesAdmin,
       );
       registerInstallationStatusRoutes(router, {} as InstallationStatusReader);
+      registerConversationRuntimeTokenRoutes(
+        router,
+        {} as ConversationRuntimeTokensAdmin,
+      );
       registerWorkspaceRoutes(router, {} as WorkspaceRouteDeps);
       registerAuditLogRoutes(router, {} as AuditLogService);
       registerAchievementRoutes(router, {} as AchievementRuleService);

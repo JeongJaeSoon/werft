@@ -432,6 +432,85 @@ describe("the kinds of sign-in a workspace MCP server takes", () => {
     expect(
       await refusal(context.service.putAcceptedAuthKinds(admin, open.id, body)),
     ).toMatchObject({ code: "BAD_REQUEST", reason: "no_credential" });
+    expect(
+      await refusal(
+        context.service.putConnectionLayers(admin, open.id, {
+          connection_layers: ["user"],
+        }),
+      ),
+    ).toMatchObject({ code: "BAD_REQUEST", reason: "no_credential" });
+  });
+
+  test("a manager turns layers off once the disconnection is acknowledged, on a token-only server too; no one else does", async () => {
+    const token = fakeToken();
+    const context = setup({ oauth: false, accepted: [token] });
+    const created = await context.service.create(admin, {
+      name: "tracker",
+      url: FAKE_MCP_URL,
+      auth_kind: "bearer",
+      token,
+    });
+    expect(created.connection_layers).toEqual(["workspace", "agent", "user"]);
+    const body = { connection_layers: ["agent" as const, "user" as const] };
+    for (const caller of [member, adminKey]) {
+      expect(
+        await refusal(
+          context.service.putConnectionLayers(caller, created.id, body),
+        ),
+      ).toMatchObject({ code: "FORBIDDEN" });
+    }
+    expect(
+      await refusal(
+        context.service.putConnectionLayers(admin, created.id, body),
+      ),
+    ).toMatchObject({
+      reason: "connections_would_disconnect",
+      details: { connections: 1 },
+    });
+    expect(await context.credential(created.id)).not.toBeNull();
+    const saved = await context.service.putConnectionLayers(admin, created.id, {
+      ...body,
+      acknowledge_disconnects: true,
+    });
+    expect(saved).toMatchObject({
+      disconnected: 1,
+      server: {
+        connection_layers: ["agent", "user"],
+        connection: { state: "none" },
+      },
+    });
+    expect(await context.credential(created.id)).toBeNull();
+    expect(
+      await refusal(
+        context.service.putBearerToken(admin, created.id, { token }),
+      ),
+    ).toMatchObject({ code: "BAD_REQUEST", reason: "layer_off" });
+  });
+
+  test("a server with the workspace layer off registers with no workspace token, on either kind", async () => {
+    const context = setup({ accepted: [fakeToken()] });
+    const layers = { connection_layers: ["agent" as const] };
+    const tokenServer = await context.service.create(admin, {
+      name: "tracker",
+      url: FAKE_MCP_URL,
+      auth_kind: "bearer",
+      ...layers,
+    });
+    const oauthServer = await context.service.create(admin, {
+      name: "wiki",
+      url: FAKE_MCP_URL,
+      auth_kind: "oauth",
+      ...layers,
+    });
+    for (const created of [tokenServer, oauthServer]) {
+      expect(created).toMatchObject({
+        connection_layers: ["agent"],
+        connection: { state: "none" },
+      });
+    }
+    expect(
+      await refusal(context.service.startOAuth(admin, oauthServer.id)),
+    ).toMatchObject({ code: "BAD_REQUEST", reason: "layer_off" });
   });
 
   test("the kinds a row takes: as stored, its own kind when none is stored, and none when its own kind is a later release's", () => {

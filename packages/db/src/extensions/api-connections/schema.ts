@@ -15,11 +15,7 @@ import {
 import { agents, EGRESS_ENTRY_METHODS, workspaces } from "../../schema.ts";
 import { sqlLiterals } from "../../sql-literals.ts";
 
-export const API_CONNECTION_SUBJECT_KINDS = [
-  "workspace",
-  "agent",
-  "user",
-] as const;
+export const API_CONNECTION_SUBJECT_KINDS = ["workspace", "agent"] as const;
 export type ApiConnectionSubjectKind =
   (typeof API_CONNECTION_SUBJECT_KINDS)[number];
 
@@ -47,7 +43,7 @@ export const apiConnections = pgTable(
       .notNull()
       .references(() => workspaces.id, { onDelete: "cascade" }),
     name: text().notNull(),
-    /** The levels whose keys it takes; none: all three. */
+    /** The levels whose keys it takes; none: both. */
     subjectKinds: text("subject_kinds")
       .array()
       .$type<ApiConnectionSubjectKind[]>()
@@ -143,10 +139,9 @@ export const apiConnectionFields = pgTable(
   ],
 );
 
-// The key of one level: the workspace's, `agent:<agent id>` or
-// `user:<user id>` (lower-case ids, no foreign key: the agent's delete and
-// the person's lost access drop theirs in the same transaction). Each
-// field's value is a secret of owner
+// The key of one level: the workspace's or `agent:<agent id>` (lower-case id,
+// no foreign key: the agent's delete drops its keys in the same
+// transaction). Each field's value is a secret of owner
 // `api_connection:<connection id>:<subject>:<field no>`.
 export const apiConnectionKeys = pgTable(
   "api_connection_keys",
@@ -172,7 +167,7 @@ export const apiConnectionKeys = pgTable(
     index("api_connection_keys_set_by_idx").on(table.setByUserId),
     check(
       "api_connection_keys_value_check",
-      sql`${table.version} > 0 AND (${table.subject} = 'workspace' OR ${table.subject} ~ '^(agent|user):[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$')`,
+      sql`${table.version} > 0 AND (${table.subject} = 'workspace' OR ${table.subject} ~ '^agent:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$')`,
     ),
   ],
 );

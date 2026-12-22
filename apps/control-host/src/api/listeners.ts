@@ -1,4 +1,7 @@
-import { REQUEST_BODY_MAX_BYTES } from "@werft-ai/contracts";
+import {
+  AGENT_SAVE_BODY_MAX_BYTES,
+  REQUEST_BODY_MAX_BYTES,
+} from "@werft-ai/contracts";
 import type { AmbiguousPathGuard } from "./ambiguous-path.ts";
 import type { ApiRouter } from "./app.ts";
 import type { Shutdown } from "./shutdown.ts";
@@ -39,8 +42,12 @@ export function serveApiApp(
     // Bun's own cap (default 128 MiB) applies before any handler runs and
     // answers without the API's error envelope, so it sits above the contract
     // limit: the app produces the documented 413 up to twice the limit, and
-    // only a grossly oversized upload is cut at the transport.
-    maxRequestBodySize: REQUEST_BODY_MAX_BYTES * 2,
+    // only a grossly oversized upload is cut at the transport. The public
+    // listener takes an agent save, its largest body, and no more.
+    maxRequestBodySize:
+      options.listener === "api"
+        ? AGENT_SAVE_BODY_MAX_BYTES
+        : REQUEST_BODY_MAX_BYTES * 2,
     fetch: options.shutdown.front(
       options.guard.front(
         options.listener,

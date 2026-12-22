@@ -1,0 +1,8 @@
+# EXTRA_VALUES of a kind load measurement with the worker Pods at the chart's
+# production requests. Give KIND_WORKERS and KIND_SLOTS to up.sh as well.
+metrics:
+  enabled: true
+worker:
+  # Image pulls stay out of a Pod's start time.
+  prePull:
+    enabled: true

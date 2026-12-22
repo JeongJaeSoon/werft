@@ -1,6 +1,5 @@
 import {
   Badge,
-  CodeBlock,
   cn,
   FieldError,
   formatTimestamp,
@@ -10,7 +9,6 @@ import {
 import { Hourglass } from "lucide-react";
 import { type JSX, type ReactNode, useId, useState } from "react";
 
-import { AnswerForms, useAnswerForm } from "./answer-form.tsx";
 import type {
   ApprovalCardMessages,
   ApprovalCardProps,
@@ -18,7 +16,7 @@ import type {
 import { Busy } from "./busy.tsx";
 import { ClassifierNote } from "./classifier-note.tsx";
 import { useExpired, useExpiryFocus } from "./expiry.ts";
-import { inputText } from "./input-text.ts";
+import { InputView } from "./input-view.tsx";
 import { ToolSummary } from "./tool-summary.tsx";
 
 export interface ApprovalRowMessages extends ApprovalCardMessages {
@@ -44,8 +42,9 @@ export interface ApprovalRowProps extends Omit<ApprovalCardProps, "messages"> {
 
 /**
  * One permission request on one line: what asks, for which session and until
- * when, with allow and deny at the line's end. The tool input and the denial
- * form open below the line. Answers the same way as `ApprovalCard`.
+ * when, with allow and deny at the line's end. The tool input opens below the
+ * line. A denial here has no reason; the card writes one. Answers the same
+ * way as `ApprovalCard`.
  */
 export function ApprovalRow({
   request,
@@ -65,8 +64,7 @@ export function ApprovalRow({
   const titleId = useId();
   const inputId = useId();
   const [inputOpen, setInputOpen] = useState(false);
-  const denial = useAnswerForm();
-  const answering = denial.shown;
+  const [denying, setDenying] = useState(false);
   const expired = useExpired(request, now);
   const { noticeRef, within } = useExpiryFocus(expired);
   const blocked = pending || disabled;
@@ -188,7 +186,7 @@ export function ApprovalRow({
             {inputToggle}
           </div>
         )}
-        {expired || answering ? null : (
+        {expired ? null : (
           <div className="flex shrink-0 gap-2">
             {/* While sending, not `disabled`: Chrome takes focus off a
                 disabled button, and the keyboard would lose its place. */}
@@ -198,21 +196,25 @@ export function ApprovalRow({
               aria-disabled={pending || undefined}
               aria-label={messages.allowName(request.tool)}
               onClick={() => {
-                if (!blocked) onAllow();
+                if (blocked) return;
+                setDenying(false);
+                onAllow();
               }}
             >
-              <Busy shown={pending} />
+              <Busy shown={pending && !denying} />
               {messages.allow}
             </RowAction>
             <RowAction
-              ref={denial.openerRef}
               disabled={blocked && !pending}
               aria-disabled={pending || undefined}
               aria-label={messages.denyName(request.tool)}
               onClick={() => {
-                if (!blocked) denial.open();
+                if (blocked) return;
+                setDenying(true);
+                onDeny("");
               }}
             >
+              <Busy shown={pending && denying} />
               {messages.deny}
             </RowAction>
           </div>
@@ -223,20 +225,11 @@ export function ApprovalRow({
         messages={messages.classifier}
       />
       {inputOpen ? (
-        <CodeBlock id={inputId} className="max-h-60 overflow-y-auto">
-          {inputText(request.input)}
-        </CodeBlock>
+        <div id={inputId}>
+          <InputView request={request} names={messages.inputNames} />
+        </div>
       ) : null}
       <FieldError>{error}</FieldError>
-      {expired ? null : (
-        <AnswerForms
-          denial={denial}
-          messages={messages}
-          onDeny={onDeny}
-          pending={pending}
-          blocked={blocked}
-        />
-      )}
     </article>
   );
 }

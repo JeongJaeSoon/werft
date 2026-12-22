@@ -53,6 +53,11 @@ import {
   agentFollowUpsKo,
 } from "./agent-follow-ups.ts";
 import { agentGitHubEn, agentGitHubJa, agentGitHubKo } from "./agent-github.ts";
+import {
+  agentInstructionsEn,
+  agentInstructionsJa,
+  agentInstructionsKo,
+} from "./agent-instructions.ts";
 import { agentListEn, agentListJa, agentListKo } from "./agent-list.ts";
 import { agentMemoryEn, agentMemoryJa, agentMemoryKo } from "./agent-memory.ts";
 import { agentNewEn, agentNewJa, agentNewKo } from "./agent-new.ts";
@@ -77,6 +82,7 @@ import {
   agentSettingsKo,
 } from "./agent-settings.ts";
 import { agentSkillsEn, agentSkillsJa, agentSkillsKo } from "./agent-skills.ts";
+import { agentUsageEn, agentUsageJa, agentUsageKo } from "./agent-usage.ts";
 import { apiKeysEn, apiKeysJa, apiKeysKo } from "./api-keys.ts";
 import { auditLogEn, auditLogJa, auditLogKo } from "./audit-log.ts";
 import { authEn, authJa, authKo } from "./auth.ts";
@@ -146,6 +152,7 @@ import {
   networkAccessKo,
 } from "./network-access.ts";
 import { outputsEn, outputsJa, outputsKo } from "./outputs.ts";
+import { permissionsEn, permissionsJa, permissionsKo } from "./permissions.ts";
 import { preferencesEn, preferencesJa, preferencesKo } from "./preferences.ts";
 import { rosterEn, rosterJa, rosterKo } from "./roster.ts";
 import {
@@ -188,6 +195,11 @@ import {
   skillRepositoryWaitKo,
 } from "./skill-repository-wait.ts";
 import { skillReviewEn, skillReviewJa, skillReviewKo } from "./skill-review.ts";
+import {
+  slackChannelKindCheckEn,
+  slackChannelKindCheckJa,
+  slackChannelKindCheckKo,
+} from "./slack-channel-kind-check.ts";
 import { teamBudgetEn, teamBudgetJa, teamBudgetKo } from "./team-budget.ts";
 import { teamsEn, teamsJa, teamsKo } from "./teams.ts";
 import { usageEn, usageJa, usageKo } from "./usage.ts";
@@ -657,9 +669,14 @@ describe("i18n", () => {
       "agent.releases.changesTitle",
       "agent.releases.changesAgainst",
       "agent.releases.byUnknown",
-      ...["repositories", "model", "tools", "settings", "secrets"].map(
-        (area) => `agent.releases.area.${area}`,
-      ),
+      ...[
+        "repositories",
+        "model",
+        "instructions",
+        "tools",
+        "settings",
+        "secrets",
+      ].map((area) => `agent.releases.area.${area}`),
       "agent.releases.absent.workspaceRepositories",
       "agent.releases.changed",
       "agent.releases.secretsHidden",
@@ -745,6 +762,8 @@ describe("i18n", () => {
         agentOverviewKo,
         agentAdminsKo,
         agentBudgetKo,
+        permissionsKo,
+        agentUsageKo,
         modelsKo,
         sessionsKo,
         sessionListKo,
@@ -757,6 +776,7 @@ describe("i18n", () => {
         rosterKo,
         executionLimitsKo,
         budgetTimeZoneKo,
+        slackChannelKindCheckKo,
         auditLogKo,
         outputsKo,
         sessionTaskKo,
@@ -777,6 +797,7 @@ describe("i18n", () => {
         githubKo,
         githubUserLinkKo,
         agentGitHubKo,
+        agentInstructionsKo,
         agentAccessKo,
         agentConversationsKo,
         agentFollowUpsKo,
@@ -810,6 +831,8 @@ describe("i18n", () => {
         agentOverviewJa,
         agentAdminsJa,
         agentBudgetJa,
+        permissionsJa,
+        agentUsageJa,
         modelsJa,
         sessionsJa,
         sessionListJa,
@@ -822,6 +845,7 @@ describe("i18n", () => {
         rosterJa,
         executionLimitsJa,
         budgetTimeZoneJa,
+        slackChannelKindCheckJa,
         auditLogJa,
         outputsJa,
         sessionTaskJa,
@@ -842,6 +866,7 @@ describe("i18n", () => {
         githubJa,
         githubUserLinkJa,
         agentGitHubJa,
+        agentInstructionsJa,
         agentAccessJa,
         agentConversationsJa,
         agentFollowUpsJa,
@@ -875,6 +900,8 @@ describe("i18n", () => {
         agentOverviewEn,
         agentAdminsEn,
         agentBudgetEn,
+        permissionsEn,
+        agentUsageEn,
         modelsEn,
         sessionsEn,
         sessionListEn,
@@ -887,6 +914,7 @@ describe("i18n", () => {
         rosterEn,
         executionLimitsEn,
         budgetTimeZoneEn,
+        slackChannelKindCheckEn,
         auditLogEn,
         outputsEn,
         sessionTaskEn,
@@ -907,6 +935,7 @@ describe("i18n", () => {
         githubEn,
         githubUserLinkEn,
         agentGitHubEn,
+        agentInstructionsEn,
         agentAccessEn,
         agentConversationsEn,
         agentFollowUpsEn,

@@ -35,6 +35,7 @@ const state: WorkspaceMcpSessionState = {
     actor_user_id: "user-1",
     agent_id: "agent-1",
   },
+  routine: null,
 };
 
 function storeOf(over: Partial<WorkspaceMcpSessionState> | null = {}) {
@@ -162,6 +163,20 @@ describe("recordWorkspaceMcpServerRefusal", () => {
       ),
     ).toBe("not_workspace_server");
     expect(recorded).toEqual([]);
+  });
+
+  test("a routine's turn names its routine and run", async () => {
+    const routine = {
+      routine_id: crypto.randomUUID(),
+      routine_run_id: crypto.randomUUID(),
+    };
+    const { store, recorded } = storeOf({ routine });
+    await recordWorkspaceMcpServerRefusal(
+      store,
+      { sessionId: SESSION, attemptId: ATTEMPT },
+      refusal(),
+    );
+    expect(recordOf(recorded).result).toMatchObject(routine);
   });
 
   test("a server whose row is gone is still kept, with no generation", async () => {

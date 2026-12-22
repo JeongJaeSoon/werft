@@ -135,6 +135,42 @@ export function e2eOwnerCookie(apiUrl: string): Promise<string> {
   );
 }
 
+const madeAgents: { apiUrl: string; cookie: string; agentId: string }[] = [];
+
+/** Records an agent this process made, for `deleteMadeAgents` to remove. */
+export function deleteAtEnd(
+  apiUrl: string,
+  cookie: string,
+  agentId: string,
+): void {
+  madeAgents.push({ apiUrl, cookie, agentId });
+}
+
+/**
+ * Deletes what `deleteAtEnd` recorded, as the console's delete does, so a
+ * stack that outlives the run keeps none of it. Every suite that makes an
+ * agent runs this in its last `afterAll`.
+ */
+export async function deleteMadeAgents(): Promise<void> {
+  const results = await Promise.allSettled(
+    madeAgents.splice(0).map(async ({ apiUrl, cookie, agentId }) => {
+      const response = await fetch(`${apiUrl}/v1/agents/${agentId}`, {
+        method: "DELETE",
+        headers: { cookie, "x-requested-with": "werft-web" },
+      });
+      if (response.status !== 200) {
+        throw new Error(
+          `DELETE /v1/agents/${agentId} answered ${response.status}: ${await response.text()}`,
+        );
+      }
+    }),
+  );
+  const failed = results.filter((one) => one.status === "rejected");
+  if (failed.length > 0) {
+    throw new Error(failed.map((one) => String(one.reason)).join("; "));
+  }
+}
+
 /**
  * The stack as a suite drives it: the first owner's agent on the stack's
  * connection (the first `GET /v1/connections` lists, or E2E_CONNECTION_ID),
@@ -217,6 +253,7 @@ export async function e2eStack({
     const made: Made = existing
       ? await web<Made>(200, "GET", `/v1/agents/${existing.id}`)
       : await makeAgent(slug, repository);
+    if (!existing) deleteAtEnd(env.apiUrl, cookie, made.agent.id);
     const { release } = await web<{ release: { id: string } }>(
       200,
       "POST",
@@ -296,7 +333,7 @@ export type Step = {
 
 /**
  * A prompt the compose fake Messages API plays as written
- * (packages/testkit/src/scripted-messages.ts): each step is one tool call,
+ * (packages/testkit/src/fakes/scripted-messages.ts): each step is one tool call,
  * then the final text ends the turn.
  */
 export function scripted(

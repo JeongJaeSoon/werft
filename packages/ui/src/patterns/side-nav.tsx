@@ -3,9 +3,9 @@ import {
   type ComponentProps,
   isValidElement,
   type JSX,
-  type KeyboardEvent,
   type MouseEvent,
   type ReactNode,
+  useEffect,
   useId,
   useRef,
   useState,
@@ -13,17 +13,39 @@ import {
 import { flushSync } from "react-dom";
 
 import { cn } from "../foundations/cn.ts";
+import { useCurrentSection } from "../foundations/use-current-section.ts";
+import { useMediaQuery } from "../foundations/use-media-query.ts";
 import { Button } from "../primitives/button.tsx";
+import { Sheet, SheetContent, SheetTrigger } from "../primitives/sheet.tsx";
 
 /*
  * A list of the pages or sections inside one screen, on its left: settings
  * pages, or the sections of a long agent setting. Use it when there are four
  * or more siblings and people stay a while; two or three are LinkTabs, panels
- * switched in place are Tabs. Below lg the list folds behind one button above
- * the page that names where you are: from md the app's sidebar already takes
- * the left, and both beside the page leave it too narrow. It lays out a page,
- * not a dialog: a Radix dialog takes Escape before the folded list can.
+ * switched in place are Tabs. From 768px the list stands beside the page, 200px
+ * wide. Below that it folds behind one line above the page that names where
+ * you are, and the line opens the list as the phone's bottom sheet. It lays
+ * out a page, not a dialog.
  */
+
+// Tailwind's md. The markup never depends on the width (CSS lays it out); only
+// a sheet left open past this width closes.
+const WIDE_QUERY = "(min-width: 48rem)";
+const WIDE = {
+  nav: "md:top-4 md:z-auto md:mx-0 md:w-[var(--werft-layout-toc-width)] md:flex-none md:self-start md:border-0 md:bg-transparent md:px-0",
+  // The list scrolls, which cuts off a focus ring outside the rows (2px wide,
+  // 2px off): 4px of padding on every side holds it. The app's own
+  // `a:focus-visible` offset beats a utility, so the rows cannot draw it inside.
+  list: "max-md:hidden md:-m-1 md:max-h-[calc(100dvh-2rem)] md:overflow-y-auto md:p-1",
+} as const;
+// Where this part still differs from the prototype: it sticks the line under
+// a 48px phone header (FOLDED_BAR_TOP).
+const FOLDED_BAR_TOP = "top-0";
+// A jump lands a section below the 40px bar (plus 16), whatever scroll margin
+// the section sets itself on a wide screen.
+const FOLDED_BAR_CLEARANCE = "max-md:[&_[id][tabindex='-1']]:scroll-mt-14";
+// PageFrame's padding, so the folded line runs to the frame's edges.
+const FOLDED_BAR_BLEED = "-mx-4 px-4";
 
 export type SideNavLayoutProps = Omit<ComponentProps<"div">, "children"> & {
   /** A `SideNav`. */
@@ -41,7 +63,7 @@ export function SideNavLayout({
     <div
       data-slot="side-nav-layout"
       className={cn(
-        "flex w-full flex-col gap-6 lg:flex-row lg:gap-8",
+        "flex w-full flex-col gap-4 md:flex-row md:gap-8",
         className,
       )}
       {...props}
@@ -59,11 +81,13 @@ export type SideNavProps = Omit<
 > & {
   /** Names the list, e.g. "설정"; the folded button starts with it. */
   readonly "aria-label": string;
+  /** The folded list's sheet has a close button: its name, in the screen's language. */
+  readonly closeLabel: string;
   /** The current item's label, shown on the folded button after the name. */
   readonly current?: ReactNode | undefined;
   /**
-   * Called when a link picked from the unfolded list folds it away, after the
-   * link's onClick. Move focus to what the link opened here; otherwise it
+   * Called when a link picked from the folded list's sheet closes it, after
+   * the link's onClick. Move focus to what the link opened here; otherwise it
    * stays on the button.
    */
   readonly onPick?: (() => void) | undefined;
@@ -72,88 +96,92 @@ export type SideNavProps = Omit<
 
 export function SideNav({
   "aria-label": label,
+  closeLabel,
   current,
   onPick,
   className,
   children,
   ...props
 }: SideNavProps): JSX.Element {
+  const wide = useMediaQuery(WIDE_QUERY, false);
   const [open, setOpen] = useState(false);
-  const listId = useId();
   const toggle = useRef<HTMLButtonElement>(null);
-  const picking = useRef(false);
-  const fold = () => {
-    setOpen(false);
-    toggle.current?.focus();
-  };
-  // Folds before the link's own onClick, which may scroll to a section below
-  // the list and must measure the page without it.
-  const pick = (event: MouseEvent<HTMLDivElement>) => {
-    picking.current = open && !!(event.target as Element).closest("a");
-    if (!picking.current) return;
+  const landed = useRef(false);
+  // Widening past the fold leaves no sheet to keep open.
+  useEffect(() => {
+    if (wide) setOpen(false);
+  }, [wide]);
+  // Bubbles up after the link's own onClick, which may scroll to a section
+  // (the closed link no longer hears a click). A link that stops the click
+  // keeps the sheet open and gets no onPick.
+  const picked = (event: MouseEvent<HTMLDivElement>) => {
+    if (!open || !(event.target as Element).closest("a")) return;
+    landed.current = true;
     flushSync(() => setOpen(false));
-    // Where the link scrolls stays: the button may be above the screen then.
+    // Where the link scrolled stays: the button may be above the screen then.
     toggle.current?.focus({ preventScroll: true });
-  };
-  // Bubbles up after the link's own onClick; a link that stops the click
-  // keeps focus on the button and gets no onPick.
-  const picked = () => {
-    if (!picking.current) return;
-    picking.current = false;
     onPick?.();
   };
-  const closeOnEscape = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (!open || event.key !== "Escape" || event.defaultPrevented) return;
-    // Folding the list is all this Escape does; handlers above it in the page
-    // do not see it.
-    event.preventDefault();
-    event.stopPropagation();
-    fold();
-  };
+  const list = (className?: string) => (
+    // biome-ignore lint/a11y/noStaticElementInteractions: the handler only watches clicks from the links inside
+    // biome-ignore lint/a11y/useKeyWithClickEvents: a link's Enter key reaches it as a click
+    <div
+      data-slot="side-nav-list"
+      className={cn("flex flex-col gap-0.5", className)}
+      onClick={picked}
+    >
+      {children}
+    </div>
+  );
   return (
     <nav
       data-slot="side-nav"
       aria-label={label}
       className={cn(
-        "lg:sticky lg:top-4 lg:w-55 lg:flex-none lg:self-start",
+        "sticky z-10 border-b bg-surface",
+        FOLDED_BAR_TOP,
+        FOLDED_BAR_BLEED,
+        WIDE.nav,
         className,
       )}
       {...props}
     >
-      <Button
-        ref={toggle}
-        type="button"
-        variant="outline"
-        size="sm"
-        className="w-full justify-between lg:hidden"
-        aria-expanded={open}
-        aria-controls={listId}
-        onClick={() => setOpen((value) => !value)}
-      >
-        <span className="min-w-0 truncate">
-          {label}
-          {current ? (
-            <>
-              <span className="text-muted-foreground"> · </span>
+      <Sheet open={open} onOpenChange={setOpen}>
+        <SheetTrigger asChild>
+          <button
+            ref={toggle}
+            type="button"
+            className="flex h-[calc(var(--spacing)*10-1px)] w-full items-center gap-2 text-left text-control focus-visible:-outline-offset-2 focus-visible:outline-2 focus-visible:outline-focus-ring md:hidden"
+          >
+            <span className="flex-none text-caption leading-5 text-subtle-foreground">
+              {label}
+            </span>{" "}
+            <span className="min-w-0 flex-1 truncate font-medium leading-5">
               {current}
-            </>
-          ) : null}
-        </span>
-        <ChevronDown aria-hidden="true" className="size-4 shrink-0" />
-      </Button>
-      {/* biome-ignore lint/a11y/noStaticElementInteractions: the handlers only watch clicks and keys from the links inside */}
-      <div
-        id={listId}
-        className={cn(
-          open ? "mt-2 flex rounded-card border p-2" : "hidden",
-          "flex-col gap-3 lg:mt-0 lg:flex lg:border-0 lg:p-0",
-        )}
-        onClickCapture={pick}
-        onClick={picked}
-        onKeyDown={closeOnEscape}
-      >
-        {children}
-      </div>
+            </span>
+            <ChevronDown aria-hidden="true" className="size-4 shrink-0" />
+          </button>
+        </SheetTrigger>
+        {/* One copy of the links at a time: while the sheet is up it holds them. */}
+        {open ? null : list(WIDE.list)}
+        <SheetContent
+          title={label}
+          closeLabel={closeLabel}
+          className="[&_[data-slot=side-nav-link]]:h-10"
+          // Handlers above the sheet in the page do not see its Escape.
+          onKeyDown={(event) => {
+            if (event.key === "Escape") event.stopPropagation();
+          }}
+          // A picked link has put focus where it wants it.
+          onCloseAutoFocus={(event) => {
+            if (!landed.current) return;
+            landed.current = false;
+            event.preventDefault();
+          }}
+        >
+          {list()}
+        </SheetContent>
+      </Sheet>
     </nav>
   );
 }
@@ -176,13 +204,13 @@ export function SideNavGroup({
     <div
       role="group"
       aria-labelledby={label ? headingId : undefined}
-      className={cn("flex flex-col gap-1", className)}
+      className={cn("flex flex-col gap-0.5", className)}
       {...props}
     >
       {label ? (
         <p
           id={headingId}
-          className="m-0 px-3 text-caption text-subtle-foreground"
+          className="m-0 px-2.5 pt-3 pb-1 text-caption leading-4 text-subtle-foreground"
         >
           {label}
         </p>
@@ -214,8 +242,12 @@ export function SideNavLink({
   return (
     <Button
       asChild
-      variant={current ? "secondary" : "ghost"}
-      className={cn("w-full justify-start", className)}
+      variant="ghost"
+      className={cn(
+        "w-full justify-start border-0 px-2.5 font-normal",
+        current && "bg-hover font-medium text-foreground",
+        className,
+      )}
       data-slot="side-nav-link"
       aria-current={current === true ? "page" : current || undefined}
       // Button's Slot merges these into the link: both onClicks run, both
@@ -228,5 +260,95 @@ export function SideNavLink({
         <a href={props.href}>{children}</a>
       )}
     </Button>
+  );
+}
+
+export type SideNavSectionGroup = {
+  /** Left out for a group with no heading. */
+  readonly label?: string | undefined;
+  readonly items: readonly {
+    /** The id of the element the page gives this section. */
+    readonly id: string;
+    readonly label: string;
+  }[];
+};
+
+export type SideNavSectionsProps = {
+  readonly "aria-label": string;
+  /** See `SideNav`. */
+  readonly closeLabel: string;
+  readonly groups: readonly SideNavSectionGroup[];
+  /** The sections, each an element with the item's `id` and `tabIndex={-1}`. */
+  readonly children: ReactNode;
+};
+
+/**
+ * The sections of one long page beside it: a link scrolls to its section and
+ * focuses it, and the section being read stays marked as you scroll. The list
+ * shows however short the page is, so every page of a kind keeps one layout.
+ */
+export function SideNavSections({
+  "aria-label": label,
+  closeLabel,
+  groups,
+  children,
+}: SideNavSectionsProps): JSX.Element {
+  const items = groups.flatMap((group) => group.items);
+  const [current, pick] = useCurrentSection(items.map((item) => item.id));
+  const jumped = useRef<string>(undefined);
+  const link = (item: SideNavSectionGroup["items"][number]) => (
+    <SideNavLink
+      key={item.id}
+      href={`#${item.id}`}
+      current={current === item.id ? "location" : undefined}
+      onClick={(event) => {
+        // Stay off the URL hash: the router owns the location.
+        event.preventDefault();
+        const target = document.getElementById(item.id);
+        target?.scrollIntoView({
+          block: "start",
+          behavior: matchMedia("(prefers-reduced-motion: reduce)").matches
+            ? "auto"
+            : "smooth",
+        });
+        target?.focus({ preventScroll: true });
+        jumped.current = item.id;
+        pick(item.id);
+      }}
+    >
+      {item.label}
+    </SideNavLink>
+  );
+  return (
+    <SideNavLayout
+      className={FOLDED_BAR_CLEARANCE}
+      nav={
+        <SideNav
+          aria-label={label}
+          closeLabel={closeLabel}
+          current={items.find((item) => item.id === current)?.label}
+          // Closing the sheet sends focus to its button; take it back to the
+          // section the link jumped to.
+          onPick={() =>
+            document
+              .getElementById(jumped.current ?? "")
+              ?.focus({ preventScroll: true })
+          }
+        >
+          {groups
+            .filter((group) => group.items.length > 0)
+            .map((group, index) => (
+              <SideNavGroup
+                key={group.label ?? `group-${index}`}
+                label={group.label}
+              >
+                {group.items.map(link)}
+              </SideNavGroup>
+            ))}
+        </SideNav>
+      }
+    >
+      {children}
+    </SideNavLayout>
   );
 }

@@ -137,7 +137,6 @@ async function mention(appended: {
         ceiling: null,
       }),
       findPendingApproval: async () => null,
-      requireApproval: async () => false,
     },
     settings: { getSettings: async () => null },
     audience: {

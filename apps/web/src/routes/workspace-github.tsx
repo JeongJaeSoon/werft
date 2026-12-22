@@ -30,6 +30,9 @@ import {
   PopoverContent,
   PopoverTrigger,
   RelativeTime,
+  RowMenu,
+  RowMenuItem,
+  RowMenuLink,
   SettingsSection,
   Skeleton,
   Text,
@@ -55,7 +58,6 @@ import { GitHubTileMark } from "../components/brand-marks.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
 import { type Outcome, OutcomeLine } from "../components/outcome.tsx";
 import { reasonCode } from "../components/refusal.ts";
-import { RowMenu, RowMenuItem, RowMenuLink } from "../components/row-menu.tsx";
 import { useI18n } from "../i18n/i18n.tsx";
 import {
   appShortfalls,

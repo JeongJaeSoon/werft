@@ -1,5 +1,6 @@
 import {
   presentPendingRequest,
+  type ToolDetailName,
   type ToolVerb,
   type UserLocale,
 } from "@werft-ai/contracts";
@@ -69,6 +70,14 @@ export const SLACK_SUMMARY_MESSAGES: Readonly<
   },
 };
 
+const SLACK_DETAIL_LABELS: Readonly<
+  Record<UserLocale, Record<ToolDetailName, string>>
+> = {
+  ko: { change: "바뀌는 것", branch: "브랜치", reason: "까닭" },
+  ja: { change: "変わるもの", branch: "ブランチ", reason: "理由" },
+  en: { change: "Change", branch: "Branch", reason: "Why" },
+};
+
 const VERB_MAX = 100;
 
 /**
@@ -79,12 +88,31 @@ export type ToolSummary = {
   verb: string;
   target: string | null;
   excerpt: string | null;
+  /** The named values with their labels, in the view model's order. */
+  details?: { label: string; value: string }[];
 };
 
 const clip = (value: string, max: number) => {
   const chars = [...value];
   return chars.length > max ? `${chars.slice(0, max - 1).join("")}…` : value;
 };
+
+/**
+ * The card's sections for a request: `line`, then one row per named value.
+ * A row that repeats the target says it, so the line keeps the verb alone.
+ */
+export function summaryRows(
+  summary: ToolSummary,
+  line: string,
+  text: (value: string) => unknown,
+): unknown[] {
+  const repeated = summary.details?.some((d) => d.value === summary.target);
+  const rows = summary.details?.map((d) => `${d.label} · ${d.value}`);
+  return [
+    repeated ? summary.verb : line,
+    ...(rows ? [rows.join("\n")] : []),
+  ].map((value) => ({ type: "section", text: text(value) }));
+}
 
 /**
  * Slack's wording of `presentPendingRequest`: the plain-words line a card
@@ -107,5 +135,11 @@ export function summarizeToolRequest(
     verb: clip(verb, VERB_MAX),
     target: presented.target,
     excerpt: presented.excerpt,
+    ...(presented.details && {
+      details: presented.details.map(({ name, value }) => ({
+        label: SLACK_DETAIL_LABELS[locale][name],
+        value,
+      })),
+    }),
   };
 }

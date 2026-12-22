@@ -19,7 +19,7 @@ import {
   type AuthorizationPolicy,
   SessionServiceError,
 } from "@werft-ai/platform";
-import { createFakeSlackWebApi } from "@werft-ai/testkit/fake-slack-api";
+import { createFakeSlackWebApi } from "@werft-ai/testkit/fakes/slack";
 import { errorOf } from "../../../testing/api-error.ts";
 import { recordRouteErrors } from "../../route-error-coverage.ts";
 import { bearerFor } from "../../test-support/bearer.ts";

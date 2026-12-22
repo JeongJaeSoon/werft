@@ -6,6 +6,7 @@ import {
   MAX_PATTERN_REPEAT,
   MAX_PATTERN_STATES,
   type PatternProblem,
+  READ_ONLY_METHODS,
 } from "@werft-ai/system";
 import { SessionServiceError } from "../access-control/index.ts";
 
@@ -41,12 +42,14 @@ export type EgressEntryRules = {
  * The methods and path patterns an allowed address is saved with, or the 400
  * that says which pattern the proxy could not hold to. The proxy compiles the
  * same patterns with the same code, so one that passes here is read there.
+ * Methods left out or null open read only; all seven named are kept as null,
+ * the every-method row the proxy passes through without reading its HTTPS.
  */
 export function egressEntryRulesOf(body: {
   methods?: readonly EgressEntryMethod[] | null | undefined;
   path_patterns?: readonly string[] | undefined;
 }): EgressEntryRules {
-  const named = body.methods ?? null;
+  const named = body.methods ?? READ_ONLY_METHODS;
   const patterns = body.path_patterns ?? [];
   for (const [index, pattern] of patterns.entries()) {
     const check = checkPathPattern(pattern);
@@ -77,11 +80,9 @@ export function egressEntryRulesOf(body: {
       { reason_code: "path_patterns_too_long", bytes },
     );
   }
+  const methods = ENTRY_METHODS.filter((method) => named.includes(method));
   return {
-    methods:
-      named === null
-        ? null
-        : ENTRY_METHODS.filter((method) => named.includes(method)),
+    methods: methods.length === ENTRY_METHODS.length ? null : methods,
     pathPatterns,
   };
 }

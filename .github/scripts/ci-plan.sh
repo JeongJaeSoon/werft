@@ -8,6 +8,9 @@ all_domains='["db","sessions","api","surface","storage","docker","egress","worke
 tests=true
 product=true
 ui_pack=true
+compose_scenes=true
+web_e2e=true
+otel=true
 site=true
 quickstart=true
 docs_only=false
@@ -61,10 +64,10 @@ is_k8s_path() {
   case "$1" in
     deploy/* | packages/adapters/execution/* | apps/control-host/src/scheduler/* | \
       packages/platform/src/scheduler/* | packages/platform/src/testing/execution-backend-contract.ts | \
-      packages/testkit/src/local-github* | packages/testkit/src/fake-messages-main.ts | \
-      packages/testkit/src/fake-anthropic.ts | packages/testkit/src/scripted-messages.ts | \
-      packages/testkit/src/request-log.ts | packages/testkit/src/fake-latency.ts | \
-      packages/testkit/src/fake-bucket.ts | \
+      packages/testkit/src/fakes/github-main.ts | packages/testkit/src/fakes/anthropic-main.ts | \
+      packages/testkit/src/fakes/anthropic.ts | packages/testkit/src/fakes/scripted-messages.ts | \
+      packages/testkit/src/fakes/request-log.ts | packages/testkit/src/fakes/latency.ts | \
+      packages/testkit/src/fakes/bucket.ts | \
       infra/localstack/* | Dockerfile* | */Dockerfile* | .dockerignore | bun.lock | scripts/bun-install.sh | \
       .github/workflows/ci.yml | .github/scripts/ci-plan.sh | \
       .github/scripts/assert-no-docker-hub-images.sh | .github/actions/*) return 0 ;;
@@ -111,6 +114,7 @@ is_helm_path() {
       packages/runtime-core/src/image-runtime.ts | packages/runtime-core/src/checkpoint-manifest.ts | \
       packages/runtime-core/src/commit-attribution.ts | \
       packages/adapters/execution/kubernetes/src/testing/runtime-class-names.ts | \
+      packages/testkit/src/fakes/kube-api.ts | \
       apps/control-host/src/api/shutdown.ts | apps/control-host/src/api/deadline.ts | \
       infra/localstack/init/* | deploy/kind/deps.yaml) return 0 ;;
     *) return 1 ;;
@@ -121,6 +125,43 @@ is_ui_pack_path() {
   is_ci_core_path "$1" && return 0
   case "$1" in
     packages/ui/* | scripts/ui-pack-smoke.ts | scripts/verify/browser-path.mjs | LICENSE) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+# compose-scenes: the worker and egress-proxy on the compose stack, the
+# stack's files and teardown, and the scenes with the e2e driver they run on.
+is_compose_scenes_path() {
+  is_ci_core_path "$1" && return 0
+  case "$1" in
+    apps/worker/* | apps/egress-proxy/* | apps/control-host/Dockerfile | \
+      scripts/verify/* | infra/compose*.yml | tests/compose-scenes/* | \
+      tests/e2e/run.sh | tests/e2e/client.ts | tests/e2e/compose*.yml) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+# web-e2e: the console, the components it draws with, and its scenes.
+is_web_path() {
+  is_ci_core_path "$1" && return 0
+  case "$1" in
+    apps/web/* | packages/ui/* | packages/react/* | packages/client/* | \
+      packages/contracts/* | packages/core/* | tests/web-e2e/* | \
+      tests/web-snapshots/* | scripts/verify/browser-path.mjs) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+# otel-ingest: the trace ingest listener and what feeds or reads it, and the
+# job's own scenes.
+is_otel_path() {
+  is_ci_core_path "$1" && return 0
+  case "$1" in
+    apps/control-host/src/ingest/* | packages/observability/* | \
+      apps/worker/src/telemetry/* | packages/platform/src/workers/worker-gateway.ts | \
+      packages/db/migrations/*trace_context* | infra/compose.conversation-runtime.yml | \
+      packages/db/src/conversations/runtime-tokens* | \
+      packages/db/src/conversations/schema-runtime-tokens.ts | \
+      packages/db/src/conversations/turn-telemetry* | \
+      packages/db/src/conversations/conversation-turn-queue* | \
+      tests/otel-ingest/* | tests/e2e/run.sh | tests/e2e/client.ts) return 0 ;;
     *) return 1 ;;
   esac
 }
@@ -136,8 +177,9 @@ is_publish_path() {
       package.json | */package.json | bunfig.toml | tsconfig.base.json | \
       packages/adapters/runtimes/registry/* | packages/runtime-core/src/image-runtime.ts | \
       apps/worker/src/image-runtime.ts | apps/worker/git-hooks/* | \
+      apps/worker/managed-settings.json | \
       THIRD_PARTY_NOTICES.md | scripts/third-party-notices.ts | scripts/image-packages.ts | \
-      packages/testkit/src/seed-credentials-main.ts | packages/testkit/src/fake-github.ts | \
+      packages/testkit/src/seed-credentials-main.ts | packages/testkit/src/fakes/github.ts | \
       packages/testkit/src/git-http.ts | apps/control-host/src/cli/settings.ts | \
       tests/e2e/owner-cookie.ts | tests/e2e/client.ts | tests/fixtures/settings/*-model.json) return 0 ;;
     *) return 1 ;;
@@ -224,9 +266,16 @@ if [ -n "$base" ]; then
     site_path=false
     helm_path=false
     ui_pack_path=false
+    compose_path=false
+    web_path=false
+    otel_path=false
     while IFS= read -r -d '' path; do
       count=$((count + 1))
-      is_doc_path "$path" || docs_only=false
+      # A pull request that only edits CHANGELOG.md takes the docs-only plan; a
+      # main push keeps the full plan, since a new release heading starts one.
+      if ! is_doc_path "$path" && ! { [ "$event" = pull_request ] && [ "$path" = CHANGELOG.md ]; }; then
+        docs_only=false
+      fi
       case "$path" in
         apps/docs/content/*) site=true docs_content=true ;;
       esac
@@ -243,6 +292,9 @@ if [ -n "$base" ]; then
       is_site_path "$path" && site_path=true
       is_helm_path "$path" && helm_path=true
       is_ui_pack_path "$path" && ui_pack_path=true
+      is_compose_scenes_path "$path" && compose_path=true
+      is_web_path "$path" && web_path=true
+      is_otel_path "$path" && otel_path=true
       if is_k8s_path "$path" || { [ "$event" = push ] && is_publish_path "$path"; }; then
         k8s_path=true
       fi
@@ -259,6 +311,9 @@ if [ -n "$base" ]; then
       tests=false
       product=false
       ui_pack=false
+      compose_scenes=false
+      web_e2e=false
+      otel=false
       quickstart=$guide
       helm=false
       k8s=false
@@ -276,6 +331,9 @@ if [ -n "$base" ]; then
         site=$site_path
         ui_pack=$ui_pack_path
         helm=$helm_path
+        compose_scenes=$compose_path
+        web_e2e=$web_path
+        otel=$otel_path
       fi
       # A main push lists the web package.json among what the images build from.
       if [ "$event" != push ] || [ "$k8s_path" = false ]; then k8s=false; fi
@@ -297,6 +355,9 @@ if [ -n "$base" ]; then
         site=$site_path
         helm=$helm_path
         ui_pack=$ui_pack_path
+        compose_scenes=$compose_path
+        web_e2e=$web_path
+        otel=$otel_path
       fi
       # A pull request runs the integration domains that hold a test file its
       # changed paths reach (select-observe.ts select), none when no domain
@@ -422,6 +483,20 @@ if [ "$event" = push ] && [ "$k8s" = false ] && release_pending; then
   echo "A release needs this commit; running the kind jobs"
   k8s=true
 fi
+# compose-scenes and otel-ingest run on a pull request by path and by hand; on a main push
+# only for a commit a release needs.
+if [ "$event" = push ]; then
+  if release_pending; then
+    compose_scenes=true
+    web_e2e=true
+    otel=true
+    echo "A release needs this commit; running compose-scenes, web-e2e and otel-ingest"
+  else
+    compose_scenes=false
+    web_e2e=false
+    otel=false
+  fi
+fi
 
 # Site builds and deploys belong to pages.yml on release tags; CI verifies the site on PRs and by hand.
 if [ "$event" = push ]; then
@@ -432,6 +507,9 @@ printf '%s\n' \
   "tests=$tests" \
   "product=$product" \
   "ui_pack=$ui_pack" \
+  "compose_scenes=$compose_scenes" \
+  "web_e2e=$web_e2e" \
+  "otel=$otel" \
   "site=$site" \
   "quickstart=$quickstart" \
   "docs_only=$docs_only" \
@@ -442,4 +520,4 @@ printf '%s\n' \
   "base=$diff_base" \
   "dropped=$dropped" \
   "selected=$selected" >>"${GITHUB_OUTPUT:?}"
-echo "CI plan: files=$count docs_only=$docs_only docs_pages=$docs_pages tests=$tests product=$product ui_pack=$ui_pack site=$site quickstart=$quickstart helm=$helm k8s=$k8s domains=$domains selected=${selected:--}"
+echo "CI plan: files=$count docs_only=$docs_only docs_pages=$docs_pages tests=$tests product=$product ui_pack=$ui_pack compose_scenes=$compose_scenes web_e2e=$web_e2e otel=$otel site=$site quickstart=$quickstart helm=$helm k8s=$k8s domains=$domains selected=${selected:--}"

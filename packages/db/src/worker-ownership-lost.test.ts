@@ -576,6 +576,37 @@ describe("a lease that ran out with no word from the worker", () => {
   });
 });
 
+describe("a long lease given by an api that was leaving", () => {
+  // What is left of a lease on the database clock, from the long lease's full
+  // length down past its end: only the one that ran out is the sweep's.
+  test("model check: the sweep ends an attempt exactly when its lease_expires_at has passed", async () => {
+    const lefts = [75_000, 31_000, 1_000, -1_000];
+    const turns = [];
+    for (const left of lefts) {
+      const worker = await runningTurn();
+      await leaseEndsIn(worker.attemptId, left);
+      turns.push({ left, worker });
+    }
+
+    const swept = await reconcileExpiredLeases(db, {});
+    expect(swept.map((row) => row.attemptId).sort()).toEqual(
+      turns
+        .filter(({ left }) => left < 0)
+        .map(({ worker }) => worker.attemptId)
+        .sort(),
+    );
+    for (const { left, worker } of turns) {
+      const { attempt } = await stateOf(worker.sessionId);
+      if (left < 0) {
+        expect(attempt).toEqual({ state: "lost", endReason: "lease_expired" });
+      } else {
+        expect(attempt?.state).toBe("running");
+        expect(attempt?.endReason ?? null).toBeNull();
+      }
+    }
+  });
+});
+
 describe("a worker that went away with no word, where no person asked for the stop", () => {
   const scheduler = () =>
     createPostgresSchedulerStore(db, {

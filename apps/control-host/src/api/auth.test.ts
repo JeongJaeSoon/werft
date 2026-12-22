@@ -26,6 +26,7 @@ import {
   type IssuePasswordResetResult,
   type IssueSetupLinkInput,
   type LoginSettingsStore,
+  type PermissionReader,
   type ResolvedWebSession,
   SetupLinkEmailMismatchError,
   SetupLinkInvalidError,
@@ -135,6 +136,7 @@ class MemoryIdentityStore implements IdentityStore {
         name: input.workspaceName,
         settings: {},
         createdAt: new Date(this.now()),
+        primaryOwnerUserId: null,
       };
       this.workspaces.push(workspace);
     }
@@ -154,6 +156,7 @@ class MemoryIdentityStore implements IdentityStore {
       this.users.push(user);
     }
     const userId = user.id;
+    workspace.primaryOwnerUserId = userId;
     const membership = this.memberships.find(
       (m) => m.workspaceId === workspace.id && m.userId === userId,
     );
@@ -436,6 +439,7 @@ const API_KEY_RECORD = {
 
 function harness(
   options: {
+    permissionReader?: PermissionReader;
     attempts?: MemoryAuthAttemptStore;
     passwordWork?: WorkGate;
     clientIpHeader?: string;
@@ -462,6 +466,9 @@ function harness(
         ? { clientIpHeader: options.clientIpHeader }
         : {}),
     }),
+    ...(options.permissionReader
+      ? { permissionReader: options.permissionReader }
+      : {}),
     ...(options.loginSettings ? { loginSettings: options.loginSettings } : {}),
   };
   const app = createApiApp({
@@ -1269,6 +1276,9 @@ describe("login, logout, me", () => {
     expect(body.workspace?.settings.kill_switch).toBe(false);
     expect(body.permissions).toContain("audit_retention.manage");
     expect(body.permissions).toContain("team.manage");
+    // The bootstrapped admin is the primary owner.
+    expect(body.user?.primary_owner).toBe(true);
+    expect(body.permissions).toContain("session.audit_read");
 
     const noHeader = await h.app.request("/v1/auth/logout", {
       method: "POST",
@@ -1288,6 +1298,24 @@ describe("login, logout, me", () => {
       headers: { Cookie: cookie },
     });
     expect(after.status).toBe(401);
+  });
+
+  test("an admin who is not the primary owner is told so, and has no audit read", async () => {
+    const h = harness();
+    await h.bootstrap();
+    const cookie = cookieOf(await h.login());
+    const workspace = h.identity.workspaces[0];
+    if (!workspace) throw new Error("bootstrap left no workspace");
+    workspace.primaryOwnerUserId = crypto.randomUUID();
+
+    const me = await h.app.request("/v1/auth/me", {
+      headers: { Cookie: cookie },
+    });
+    const body = authMeResponseSchema.parse(await me.json());
+    expect(body.principal.kind).toBe("user");
+    expect(body.user?.primary_owner).toBe(false);
+    expect(body.permissions).toContain("team.manage");
+    expect(body.permissions).not.toContain("session.audit_read");
   });
 
   test("a session saves its user's language, which me then returns", async () => {
@@ -1362,18 +1390,84 @@ describe("login, logout, me", () => {
     expect(logout.status).toBe(403);
   });
 
+  test("me refreshes a person's grants and session controls without changing key scopes", async () => {
+    let revoked = false;
+    const h = harness({
+      permissionReader: {
+        async sources(_workspaceId, userId) {
+          if (!revoked) return [];
+          return (["agent.create", "session.control"] as const).map(
+            (action) => ({
+              action,
+              effect: "deny",
+              target: { kind: "user", id: userId },
+              role_id: null,
+              group_id: null,
+            }),
+          );
+        },
+      },
+    });
+    await h.bootstrap();
+    const headers = { Cookie: cookieOf(await h.login()) };
+    const me = async () =>
+      authMeResponseSchema.parse(
+        await (await h.app.request("/v1/auth/me", { headers })).json(),
+      );
+    const before = await me();
+    expect(before.permissions).toContain("agent.create");
+    expect(before.scopes).toContain("sessions:control");
+    revoked = true;
+    const after = await me();
+    expect(after.permissions).not.toContain("agent.create");
+    expect(after.scopes).not.toContain("sessions:control");
+    expect(after.scopes).toContain("sessions:write");
+    expect(after.principal).toEqual(before.principal);
+  });
+
+  test("me removes only the write scope when session submission is denied", async () => {
+    const h = harness({
+      permissionReader: {
+        async sources(_workspaceId, userId) {
+          return [
+            {
+              action: "session.submit",
+              effect: "deny",
+              target: { kind: "user", id: userId },
+              role_id: null,
+              group_id: null,
+            },
+          ];
+        },
+      },
+    });
+    await h.bootstrap();
+    const me = await h.app.request("/v1/auth/me", {
+      headers: { Cookie: cookieOf(await h.login()) },
+    });
+    const { principal, scopes } = authMeResponseSchema.parse(await me.json());
+    expect(principal.scopes).toContain("sessions:write");
+    expect(scopes).toEqual(
+      principal.scopes.filter((scope) => scope !== "sessions:write"),
+    );
+  });
+
   test("permissions follow the policy's role table, an admin's beyond a member's", () => {
-    expect(permissionsOf("member").sort()).toEqual([
+    // Audit read is the primary owner's alone, not every admin's.
+    expect(permissionsOf("admin", true)).toContain("session.audit_read");
+    expect(permissionsOf("admin", false)).not.toContain("session.audit_read");
+    expect(permissionsOf("member", false).sort()).toEqual([
       "account.link",
       "agent.create",
       "api_key.manage_own",
     ]);
-    expect(permissionsOf("admin")).toContain("team.manage");
-    expect(permissionsOf("admin")).toContain("usage.installation_read");
-    expect(permissionsOf("admin")).toContain("usage.people_read");
-    expect(permissionsOf("member")).not.toContain("usage.people_read");
-    expect(permissionsOf("admin")).toContain("usage.agent_read");
-    expect(permissionsOf("admin")).toContain("audit_retention.manage");
+    const admin = permissionsOf("admin", false);
+    expect(admin).toContain("team.manage");
+    expect(admin).toContain("usage.installation_read");
+    expect(admin).toContain("usage.people_read");
+    expect(permissionsOf("member", false)).not.toContain("usage.people_read");
+    expect(admin).toContain("usage.agent_read");
+    expect(admin).toContain("audit_retention.manage");
   });
 
   test("an expired session is refused; an active one slides its expiry", async () => {

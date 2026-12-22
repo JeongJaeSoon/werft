@@ -43,6 +43,18 @@ test("a new web reads a run with paused_for_tokens, and one from an older server
   expect(routineDetailSchema.safeParse(detail([run])).success).toBe(true);
 });
 
+test("a new web reads a run with paused_for_input, and a run from a server older than it, which keeps the earlier github_write_blocked_at", () => {
+  const withInput = { ...run, paused_for_input: true };
+  const earlier = { ...run, github_write_blocked_at: "2026-12-18T00:01:00Z" };
+  for (const body of [withInput, earlier]) {
+    expect(routineDetailSchema.safeParse(detail([body])).success).toBe(true);
+  }
+  expect(
+    routineRunSchema.parse({ ...run, github_write_blocked_at: null })
+      .paused_for_input,
+  ).toBeUndefined();
+});
+
 test("an old web keeps a run with paused_for_tokens as it came: off and warn (production) pass it on, warn reports it once; only strict (development) refuses", async () => {
   const oldSchema = routineDetailSchema.extend({
     runs: routineRunSchema.omit({ paused_for_tokens: true }).array(),

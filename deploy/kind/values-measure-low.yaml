@@ -1,0 +1,14 @@
+# values-measure.yaml with smaller worker Pods, so 100 to 500 of them fit the
+# few nodes a laptop's VM holds. Not production sizes: the engine gets 1 GiB
+# (a large transcript does not resume) and half a CPU, which can slow a start.
+metrics:
+  enabled: true
+worker:
+  prePull:
+    enabled: true
+  memoryMb: 1024
+  cpus: 0.5
+  ephemeralStorageMb: 256
+  workspace:
+    # The least a workspace may be.
+    quotaMb: 1024

@@ -863,7 +863,7 @@ describe("대화 턴의 판단 까닭과 상세", () => {
       ],
       [
         { result: "refused", reason: null },
-        "이 채널에서 작업을 요청할 권한이 없어 시작하지 않았습니다.",
+        "시작하지 않았습니다. 까닭은 Slack에서 알려 드립니다.",
       ],
       [{ result: "unavailable", reason: null }, "지금은 시작할 수 없습니다."],
     ])("a press that did not start says why: %o", async (answer, line) => {

@@ -13,6 +13,8 @@ export const agentReleasesKo = {
     "지침이 4KB를 넘어 앞부분만 대화 판단에 씁니다. 판단에 쓸 규칙은 파일 앞쪽에 두세요.",
   "agent.releases.instructionsLong":
     "지침 파일이 {length}자로 {warn}자를 넘습니다. 지침은 실행마다 모델에 들어가므로, 길면 실행마다 비용이 늘고 성능에 영향이 있습니다. 이 설정과 세션은 막지 않습니다.",
+  "agent.releases.instructionsSecret":
+    "비밀처럼 보이는 줄이 있습니다({file} {lines}번째 줄). 비밀은 연결 설정에 넣으세요.",
   "agent.releases.instructionsReadFailed":
     "저장소의 지침 파일을 읽지 못해 대화 판단은 고정 기준만 씁니다. 설정을 바꿔 저장하면 다시 읽습니다.",
   "agent.releases.instructionsRefused":
@@ -60,6 +62,7 @@ export const agentReleasesKo = {
   "agent.releases.changesAgainst": "직전 설정 {previous}와 비교 · {by} · {at}",
   "agent.releases.area.repositories": "허용 저장소",
   "agent.releases.area.model": "모델",
+  "agent.releases.area.instructions": "에이전트 지침",
   "agent.releases.area.tools": "도구·MCP",
   "agent.releases.area.settings": "설정 값",
   "agent.releases.area.secrets": "자격 증명",
@@ -105,6 +108,8 @@ export const agentReleasesEn: Record<keyof typeof agentReleasesKo, string> = {
     "The instructions are over 4 KB, so conversation judgments use only their start. Put the rules judgments need near the top of the file.",
   "agent.releases.instructionsLong":
     "The instruction file is {length} characters, over {warn}. It goes to the model on every run, so a long file costs more on every run and affects performance. These settings and their sessions are not blocked.",
+  "agent.releases.instructionsSecret":
+    "{file} has lines that look like secrets (line {lines}). Put secrets in the connection settings.",
   "agent.releases.instructionsReadFailed":
     "The repository's instruction file could not be read, so conversation judgments use the fixed criteria only. Saving a change to the settings reads it again.",
   "agent.releases.instructionsRefused":
@@ -155,6 +160,7 @@ export const agentReleasesEn: Record<keyof typeof agentReleasesKo, string> = {
     "Compared with the previous settings {previous} · {by} · {at}",
   "agent.releases.area.repositories": "Allowed repositories",
   "agent.releases.area.model": "Model",
+  "agent.releases.area.instructions": "Agent instructions",
   "agent.releases.area.tools": "Tools and MCP",
   "agent.releases.area.settings": "Settings",
   "agent.releases.area.secrets": "Credentials",
@@ -200,6 +206,8 @@ export const agentReleasesJa: Record<keyof typeof agentReleasesKo, string> = {
     "指示が4KBを超えるため、会話の判断には先頭部分だけを使います。判断に使うルールはファイルの先頭に置いてください。",
   "agent.releases.instructionsLong":
     "指示ファイルが{length}文字で、{warn}文字を超えています。指示は実行のたびにモデルに渡るため、長いと実行ごとの費用が増え、性能にも影響します。この設定とセッションは止めません。",
+  "agent.releases.instructionsSecret":
+    "秘密に見える行があります（{file} の{lines}行目）。秘密は接続設定に入れてください。",
   "agent.releases.instructionsReadFailed":
     "リポジトリの指示ファイルを読めなかったため、会話の判断は固定の基準だけを使います。設定を変更して保存すると読み直します。",
   "agent.releases.instructionsRefused":
@@ -249,6 +257,7 @@ export const agentReleasesJa: Record<keyof typeof agentReleasesKo, string> = {
     "直前の設定 {previous} との比較 · {by} · {at}",
   "agent.releases.area.repositories": "許可リポジトリ",
   "agent.releases.area.model": "モデル",
+  "agent.releases.area.instructions": "エージェントへの指示",
   "agent.releases.area.tools": "ツール・MCP",
   "agent.releases.area.settings": "設定値",
   "agent.releases.area.secrets": "認証情報",

@@ -9,6 +9,7 @@ const {
   GridTableCell,
   GridTableColumnHeader,
   GridTableHeader,
+  GridTableNarrowOnly,
   GridTableRow,
   GridTableRowOpener,
 } = await import("./grid-table.tsx");
@@ -209,6 +210,125 @@ describe("GridTable", () => {
       ),
     ).toBe(true);
   });
+
+  const cardOf = (cardColumns?: 1 | 3) => {
+    const { getAllByRole } = render(
+      <GridTable
+        aria-label="단가"
+        columns="minmax(0,1fr) 96px"
+        narrowAt={640}
+        narrowCards={true}
+        cardColumns={cardColumns}
+      >
+        <GridTableRow>
+          <GridTableCell>이름</GridTableCell>
+          <GridTableCell cardLabel="입력">1</GridTableCell>
+        </GridTableRow>
+      </GridTable>,
+    );
+    const [row] = getAllByRole("row") as HTMLElement[];
+    const [name, input] = getAllByRole("cell") as HTMLElement[];
+    return { row, name, input, label: input?.firstElementChild };
+  };
+
+  test("cardColumns를 주지 않으면 카드는 칸을 한 줄에 하나씩 쌓고 라벨이 칸 옆에 온다", () => {
+    const { row, name, input, label } = cardOf();
+    expect(row?.className).not.toContain("grid-cols-3");
+    expect(name?.className).not.toContain("col-span-3");
+    expect(input?.className).not.toContain(":flex-col");
+    expect(label?.className).toContain("inline");
+  });
+
+  test("cardColumns가 3이면 카드는 세 칸이고 첫 칸이 가로로 걸치며 라벨이 값 위에 온다", () => {
+    const { row, name, input, label } = cardOf(3);
+    expect(
+      row?.classList.contains("[@container(max-width:640px)]:grid-cols-3"),
+    ).toBe(true);
+    expect(
+      name?.classList.contains("[@container(max-width:640px)]:col-span-3"),
+    ).toBe(true);
+    expect(
+      input?.classList.contains("[@container(max-width:640px)]:flex-col"),
+    ).toBe(true);
+    expect(label?.className).toContain("[@container(max-width:640px)]:block");
+  });
+
+  test("GridTableNarrowOnly는 열이 빠지는 폭에서만 보이고, 열을 빼지 않는 표에서는 그리지 않는다", () => {
+    const { getByRole, queryByText, unmount } = render(
+      <GridTable
+        aria-label="루틴"
+        columns="minmax(0,1fr) 96px"
+        narrowAt={640}
+        narrowColumns="minmax(0,1fr)"
+      >
+        <GridTableRow>
+          <GridTableCell>
+            이름
+            <GridTableNarrowOnly>켜짐</GridTableNarrowOnly>
+          </GridTableCell>
+          <GridTableCell hideNarrow={true}>켜짐</GridTableCell>
+        </GridTableRow>
+      </GridTable>,
+    );
+    const line = getByRole("table").querySelector(
+      "[data-slot=grid-table-narrow-only]",
+    );
+    expect(line?.classList.contains("hidden")).toBe(true);
+    expect(line?.classList.contains("[@container(max-width:640px)]:flex")).toBe(
+      true,
+    );
+    unmount();
+    render(
+      <GridTable
+        aria-label="카드"
+        columns="minmax(0,1fr)"
+        narrowAt={640}
+        narrowCards={true}
+      >
+        <GridTableRow>
+          <GridTableCell>
+            이름
+            <GridTableNarrowOnly>보이면 안 됨</GridTableNarrowOnly>
+          </GridTableCell>
+        </GridTableRow>
+      </GridTable>,
+    );
+    expect(queryByText("보이면 안 됨")).toBeNull();
+  });
+
+  test.each([480, 640, 760, 820, 860] as const)(
+    "narrowAt=%i에서 GridTableNarrowOnly는 열을 숨기는 container 조건과 같은 조건에서만 flex가 된다",
+    (narrowAt) => {
+      const { getByRole } = render(
+        <GridTable
+          aria-label="루틴"
+          columns="minmax(0,1fr) 96px"
+          narrowAt={narrowAt}
+          narrowColumns="minmax(0,1fr)"
+        >
+          <GridTableRow>
+            <GridTableCell>
+              이름
+              <GridTableNarrowOnly>켜짐</GridTableNarrowOnly>
+            </GridTableCell>
+            <GridTableCell hideNarrow={true}>켜짐</GridTableCell>
+          </GridTableRow>
+        </GridTable>,
+      );
+      const hidden = getByRole("table").querySelector(
+        "[role=cell][class*=':hidden']",
+      );
+      const condition = hidden?.className
+        .split(" ")
+        .find((name) => name.endsWith(":hidden"))
+        ?.slice(0, -":hidden".length);
+      expect(condition).toContain(`${narrowAt}px`);
+      const line = getByRole("table").querySelector(
+        "[data-slot=grid-table-narrow-only]",
+      );
+      expect(line?.classList.contains(`${condition}:flex`)).toBe(true);
+    },
+  );
 
   test("narrowCards가 아니면 cardLabel을 그리지 않는다", () => {
     const { getByRole } = render(

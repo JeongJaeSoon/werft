@@ -408,7 +408,7 @@ scripts/local.sh up --fake-model           # 실제 Claude 스택이면 옵션 �
 
 ## 스크립트된 프롬프트
 
-fake Messages API(`packages/testkit/src/scripted-messages.ts`)는 user 메시지 안의 `GATE-SPEC {…}`를 대본으로 읽는다.
+fake Messages API(`packages/testkit/src/fakes/scripted-messages.ts`)는 user 메시지 안의 `GATE-SPEC {…}`를 대본으로 읽는다.
 
 ```text
 GATE-SPEC {"id":"<이름>","steps":[{"tool":"<도구>","input":{…},"delayMs":<선택>}],"final":"<마지막 답>","finalDelayMs":<선택>}

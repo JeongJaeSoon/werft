@@ -1,7 +1,13 @@
 import { randomUUID } from "node:crypto";
 import { type BudgetTimeZoneChange, parseRequestId } from "@werft-ai/contracts";
-import { addedRedirectHostOverlaps } from "@werft-ai/platform";
+import {
+  addedRedirectHostOverlaps,
+  installationConfigActions,
+  MANAGEMENT_ROLES,
+  SessionServiceError,
+} from "@werft-ai/platform";
 import { inArray, sql } from "drizzle-orm";
+import { lockManager } from "../access-control/index.ts";
 import { DB_NOW } from "../db-clock.ts";
 import {
   BUDGET_TIME_ZONE_KEY,
@@ -78,6 +84,29 @@ export const INSTALLATION_CONFIG_LEGACY_KEYS: Readonly<
   conversation_cells: "conversation_slots",
 };
 
+/**
+ * Takes a scheduled job's turn at `moment` (epoch ms) in a row of its own,
+ * which is no setting. True for the one caller of all replicas that moves the
+ * row forward to it, and only `apartMs` or more past the turn taken before.
+ */
+export async function claimScheduledMoment(
+  db: Database,
+  key: string,
+  moment: number,
+  apartMs: number,
+): Promise<boolean> {
+  const taken = await db
+    .insert(installationConfig)
+    .values({ key, value: moment })
+    .onConflictDoUpdate({
+      target: installationConfig.key,
+      set: { value: moment, updatedAt: DB_NOW },
+      setWhere: sql`(${installationConfig.value})::bigint <= ${moment - apartMs}`,
+    })
+    .returning({ key: installationConfig.key });
+  return taken.length > 0;
+}
+
 export function createPostgresInstallationConfigStore(
   db: Database,
 ): InstallationConfigStore {
@@ -100,6 +129,21 @@ export function createPostgresInstallationConfigStore(
       const keys = Object.keys(values).sort();
       if (keys.length === 0) return Promise.resolve({ changed: false });
       return db.transaction(async (tx) => {
+        for (const action of installationConfigActions(keys)) {
+          if (
+            !(await lockManager(
+              tx,
+              audit.workspaceId,
+              audit.userId,
+              MANAGEMENT_ROLES[action] ?? [],
+            ))
+          ) {
+            throw new SessionServiceError(
+              "FORBIDDEN",
+              "This person cannot change installation settings",
+            );
+          }
+        }
         // Saves queue here, so each receipt names the values it replaced;
         // an absent row has nothing to lock.
         await tx.execute(

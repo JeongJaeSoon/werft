@@ -24,6 +24,19 @@ export const slackPermalinkSchema = z.url({
 });
 
 /**
+ * The Slack channel a session or turn started in, as the viewer may see it.
+ * `name` is null when the viewer may not see a private channel's name, and
+ * when Slack could not say; `is_private` is then true.
+ */
+export const slackStartChannelSchema = z
+  .object({
+    name: z.string().min(1).max(255).nullable(),
+    is_private: z.boolean(),
+  })
+  .strict();
+export type SlackStartChannel = z.infer<typeof slackStartChannelSchema>;
+
+/**
  * The Slack message an input came from. Only where it is, never its text:
  * the permalink opens it for whoever may read it in Slack.
  */

@@ -1,3 +1,4 @@
+import { egressHostsOpening } from "@werft-ai/system";
 import { INSTRUCTION_PATTERNS, nfkc } from "../../text-checks.ts";
 import type { CanonicalBundleFile } from "../bundles/bundle-validator.ts";
 import { unifiedLineDiff } from "./line-diff.ts";
@@ -537,7 +538,8 @@ export function gateSkillVersion(input: SkillGateInput): SkillGateResult {
       }
       if (!script) continue;
       for (const host of codeHosts(line)) {
-        if (!allowedHosts.has(host))
+        // A wildcard row (`*.example.com`) allows every name under it.
+        if (!egressHostsOpening(host).some((row) => allowedHosts.has(row)))
           flag("host_not_allowlisted", file.path, host);
       }
     }

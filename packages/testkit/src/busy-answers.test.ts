@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { type BusyTurn, busyAdmit } from "./busy-answers.ts";
-import type { RecordedRequest } from "./fake-anthropic.ts";
+import type { RecordedRequest } from "./fakes/anthropic.ts";
 
 const call = (spec: string, tools: unknown[] = [{ name: "Read" }]) =>
   ({

@@ -130,6 +130,14 @@ describe("workerConfigFromEnv", () => {
     },
   );
 
+  test("the 120 s stop grace leaves a drain longer than a p90 turn", () => {
+    const { drainTimeoutMs } = workerConfigFromEnv({
+      ...launched,
+      WORKER_STOP_GRACE_SEC: "120",
+    }).timeouts;
+    expect(drainTimeoutMs).toBeGreaterThanOrEqual(90_000);
+  });
+
   test("fits the drain inside the launcher's stop grace", () => {
     const drain = (grace: string | undefined) =>
       workerConfigFromEnv({ ...launched, WORKER_STOP_GRACE_SEC: grace })

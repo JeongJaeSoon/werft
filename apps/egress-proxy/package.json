@@ -9,6 +9,9 @@
     "typecheck": "tsc -p tsconfig.json",
     "start": "bun run src/main.ts"
   },
+  "dependencies": {
+    "@werft-ai/system": "workspace:*"
+  },
   "devDependencies": {
     "@werft-ai/platform": "workspace:*",
     "@werft-ai/storage": "workspace:*",

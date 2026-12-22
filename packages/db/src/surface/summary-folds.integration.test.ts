@@ -108,7 +108,7 @@ integration("channel summary folds (a1/J10)", () => {
     installationId: string;
   };
 
-  /** An agent heard in shadow, on a team with or without a limit. */
+  /** An agent heard in shadow, with or without a budget of its own. */
   async function newAgent(limited = true): Promise<Agent> {
     const agentId = randomUUID();
     const teamId = randomUUID();
@@ -120,7 +120,7 @@ integration("channel summary folds (a1/J10)", () => {
       await saveBudgetLimit(
         db,
         workspaceId,
-        { kind: "team", teamId },
+        { kind: "agent", agentId },
         { costUsd: null, tokens: 10_000_000 },
       );
     }
@@ -407,13 +407,14 @@ integration("channel summary folds (a1/J10)", () => {
     expect(await texts(channel, before?.version)).toEqual(
       before?.lines.map((line) => line.text),
     );
-    // The ledger's row: a summary call, nobody's request, on the agent's team.
+    // The ledger's row: a summary call, nobody's request, on the agent's
+    // own account.
     expect(await callsOf(agent)).toEqual([
       {
         call_class: "summary",
         root_kind: "none",
-        owner_kind: "team",
-        owner_id: agent.teamId,
+        owner_kind: "agent",
+        owner_id: agent.agentId,
         reservation: "settled",
         settled_tokens: expect.any(Number),
       },
@@ -542,7 +543,7 @@ integration("channel summary folds (a1/J10)", () => {
     });
   }
 
-  test("a team with no limit: no fold, the summary as it was", async () => {
+  test("an agent with no budget: no fold, the summary as it was", async () => {
     const agent = await newAgent(false);
     const channel = await channelOf(agent);
     await longSummary(agent, channel);

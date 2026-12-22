@@ -1,6 +1,7 @@
 import { describe, expect, setSystemTime, spyOn, test } from "bun:test";
 
 import { setupDom, setupUser } from "../test-support/dom.ts";
+import { inTimeZone } from "../test-support/time-zone.ts";
 
 const { act, render, waitFor } = await setupDom();
 // Radix decides at import time whether a DOM exists; see test-support/dom.ts.
@@ -35,6 +36,14 @@ describe("TableTime", () => {
     expect(older.container.querySelector("time")?.textContent).toBe(
       "11월 9일 09:42",
     );
+  });
+
+  test("브라우저 시간대의 날짜와 시각으로 적는다", async () => {
+    // 2026-11-10 19:42 and 2026-11-11 00:42 in New York.
+    await inTimeZone("America/New_York", () => {
+      const { container } = render(<TableTime value={AT} now={NOW} />);
+      expect(container.querySelector("time")?.textContent).toBe("어제 19:42");
+    });
   });
 
   test("영어와 일본어도 같은 형식 규칙을 따른다", () => {

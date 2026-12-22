@@ -11,6 +11,7 @@ import {
 } from "@werft-ai/contracts";
 import {
   type Caller,
+  decideReach,
   isAgentPrivate,
   NOT_FOUND,
   refusedUnlessUndecided,
@@ -32,7 +33,7 @@ import type {
   AcceptSessionTask,
   SessionInputOrigin,
 } from "./ports/session-unit-of-work.ts";
-import { forkExtensionsChanged, forkNotCopied } from "./session-forks.ts";
+import { forkNotCopied } from "./session-forks.ts";
 import {
   extensionRefusalError,
   type sessionRefusals,
@@ -91,7 +92,11 @@ export function sessionStart(
       actor.ownerId,
       named,
     );
-    if (seen && (!seen.usage.allowed || !seen.inside)) {
+    if (
+      seen &&
+      !decideReach({ relation: seen.relation, place: "web", act: "start" })
+        .allowed
+    ) {
       return { hidden: true, agentId: seen.agentId, releaseId: named };
     }
     // The release sent names the agent; only a preview runs it as named.
@@ -419,9 +424,6 @@ export function sessionStart(
       }
       if (result.outcome === "fork_not_copied") {
         throw forkNotCopied(result.status);
-      }
-      if (result.outcome === "fork_extensions_changed") {
-        throw forkExtensionsChanged();
       }
       return accepted(result, {
         // The agent turned private since the policy decided: a start answers

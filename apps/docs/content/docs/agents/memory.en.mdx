@@ -52,7 +52,7 @@ When a discarded turn was `read_write` (or its harvest was refused or unanswered
 
 Harvested files are validated individually so refusing one file does not block other files from the same turn.
 
-- **Individual refusals and quarantine**: Files that violate path rules, exceed 32 KiB, or contain secrets or variable values are refused. Files with instruction-like text or hidden characters are quarantined outside the folder. Files over 32 KiB do not count toward the turn's folder usage, and files over 1 MiB are never read and do not mark existing files as deleted.
+- **Individual refusals and quarantine**: Files that violate path rules, exceed 32 KiB, or contain secrets are refused. Files with instruction-like text or hidden characters are quarantined outside the folder. Files over 32 KiB do not count toward the turn's folder usage, and files over 1 MiB are never read and do not mark existing files as deleted.
 - **Folder cap handling**: When a turn would exceed 200 files or 1 MiB, the server accepts files in order—**deletions → `MEMORY.md` → unchanged/smaller files → larger files → new files** (by path within each group). Files refused for capacity (`file_count`, `folder_size`) stay in the session folder, trigger a start-of-turn notice (up to 20 paths, repeated only when the list changes), and are harvested on a later turn if space is freed (they disappear when the attempt ends).
 - **Other refusals and unreadable folders**: Files refused for other reasons are removed from the folder after harvest. If the folder itself cannot be read, no files are submitted as deleted and one turn-level refusal is recorded.
 

@@ -4,7 +4,7 @@ import type {
   SurfaceOutboxPostedAs,
   SurfaceOutboxStore,
 } from "@werft-ai/platform";
-import { startFakeSlackApi } from "@werft-ai/testkit/fake-slack-api";
+import { startFakeSlackApi } from "@werft-ai/testkit/fakes/slack";
 import { createRowDelivery } from "./outbox-delivery.ts";
 import {
   createSlackBotApi,

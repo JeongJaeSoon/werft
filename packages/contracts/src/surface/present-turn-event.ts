@@ -69,6 +69,7 @@ export type TurnEventMessageKey =
   | "session.event.agentReleaseChanged"
   | "session.event.agentReleaseChangedModel"
   | "session.event.workerImageReplaced"
+  | "session.event.isolationLowered"
   | "session.event.checkpointRestoreFallback"
   | "session.event.workspacePathsNotRestored"
   | "session.event.workspacePathsNotRestoredUnnamed"
@@ -78,6 +79,7 @@ export type TurnEventMessageKey =
   | "session.event.backgroundTasksStopped"
   | "session.event.backgroundTasksStopped.seatHandover"
   | "session.event.catalogMcpSkipped"
+  | "session.event.lookAroundInterjected"
   | "session.event.noApprover"
   | "session.event.noApproverChannel"
   | "session.event.inputWaitParked"
@@ -444,6 +446,17 @@ function system(data: Record<string, unknown>): TurnEventPresentation {
         ],
       };
     }
+    if (
+      data.subtype === "isolation_lowered" &&
+      data.from === "highest" &&
+      data.to === "standard" &&
+      data.reason === "highest_unavailable"
+    ) {
+      return {
+        label,
+        summary: [message("session.event.isolationLowered")],
+      };
+    }
     // The server's own record that a restore went back to an earlier
     // checkpoint; an engine event of the same name carries engine_event.
     if (
@@ -532,6 +545,12 @@ function system(data: Record<string, unknown>): TurnEventPresentation {
             server: clip(data.server),
           }),
         ],
+      };
+    }
+    if (data.subtype === "look_around_interjected") {
+      return {
+        label,
+        summary: [message("session.event.lookAroundInterjected")],
       };
     }
     const waited = inputWaitNoticeStage(data);

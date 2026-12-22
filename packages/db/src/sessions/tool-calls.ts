@@ -44,8 +44,7 @@ const scopesOf = (sessionIds: SQL) => sql`
   LEFT JOIN agent_releases ar ON ar.id = s.agent_release_id
   CROSS JOIN LATERAL unnest(ARRAY[
     '',
-    'user:' || s.created_by_user_id || ':' || s.owner_id,
-    'api_key:' || s.created_by_api_key_id || ':' || s.owner_id
+    'user:' || s.created_by_user_id || ':' || s.owner_id
   ]) AS sk(scope_key)
   CROSS JOIN LATERAL unnest(ARRAY['', ar.agent_id::text]) AS ak(agent_key)
   WHERE sk.scope_key IS NOT NULL AND ak.agent_key IS NOT NULL
@@ -445,12 +444,6 @@ export function scopeOf(
         scopeKey: `user:${filter.userId}:${filter.ownerId}`,
         agentKey,
         sessions: sql`s.owner_id = ${filter.ownerId} AND s.created_by_user_id = ${filter.userId} AND ${agent}`,
-      };
-    case "api_key":
-      return {
-        scopeKey: `api_key:${filter.apiKeyId}:${filter.ownerId}`,
-        agentKey,
-        sessions: sql`s.owner_id = ${filter.ownerId} AND s.created_by_api_key_id = ${filter.apiKeyId} AND ${agent}`,
       };
   }
 }

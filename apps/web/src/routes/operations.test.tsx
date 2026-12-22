@@ -921,10 +921,11 @@ describe("사용량·한도", () => {
       table.compareDocumentPosition(detail) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
     const items = await within(detail).findAllByRole("listitem");
+    // The reader's zone, Asia/Seoul in tests.
     expect(items.map((item) => item.textContent)).toEqual([
-      "Bash 리뷰리뷰 봇 · 12:39—결과 모름",
-      "볼 수 없는 세션배포 도우미 · 12:3641.2초완료",
-      "에이전트 없는 세션12:313.4초실패",
+      "Bash 리뷰리뷰 봇 · 21:39—결과 모름",
+      "볼 수 없는 세션배포 도우미 · 21:3641.2초완료",
+      "에이전트 없는 세션21:313.4초실패",
     ]);
     expect(
       within(detail)

@@ -34,26 +34,31 @@ const NARROW = {
     table:
       "[@container(width<480px)]:grid-cols-[var(--grid-table-narrow-columns)]",
     hide: "[@container(width<480px)]:hidden",
+    only: "[@container(width<480px)]:flex",
   },
   640: {
     table:
       "[@container(max-width:640px)]:grid-cols-[var(--grid-table-narrow-columns)]",
     hide: "[@container(max-width:640px)]:hidden",
+    only: "[@container(max-width:640px)]:flex",
   },
   760: {
     table:
       "[@container(max-width:760px)]:grid-cols-[var(--grid-table-narrow-columns)]",
     hide: "[@container(max-width:760px)]:hidden",
+    only: "[@container(max-width:760px)]:flex",
   },
   820: {
     table:
       "[@container(max-width:820px)]:grid-cols-[var(--grid-table-narrow-columns)]",
     hide: "[@container(max-width:820px)]:hidden",
+    only: "[@container(max-width:820px)]:flex",
   },
   860: {
     table:
       "[@container(max-width:860px)]:grid-cols-[var(--grid-table-narrow-columns)]",
     hide: "[@container(max-width:860px)]:hidden",
+    only: "[@container(max-width:860px)]:flex",
   },
 } as const;
 
@@ -72,17 +77,36 @@ const CARDS = {
     "hidden w-28 shrink-0 text-caption text-subtle-foreground [@container(max-width:640px)]:inline",
 } as const;
 
+// `narrowCards` with `cardColumns` 3: the card is three equal columns, the
+// first cell across all three and every other cell a label over its value.
+const CARDS_IN_THREE = {
+  ...CARDS,
+  row: "[@container(max-width:640px)]:grid [@container(max-width:640px)]:grid-cols-3 [@container(max-width:640px)]:items-start [@container(max-width:640px)]:gap-2 [@container(max-width:640px)]:py-[var(--werft-row-padding-y)] [@container(max-width:640px)]:rounded-card [@container(max-width:640px)]:border [@container(max-width:640px)]:bg-card [@container(max-width:640px)]:last:border-b",
+  cell: "[@container(max-width:640px)]:flex-col [@container(max-width:640px)]:items-start [@container(max-width:640px)]:gap-0",
+  first: "[@container(max-width:640px)]:col-span-3",
+  label:
+    "hidden text-caption text-subtle-foreground [@container(max-width:640px)]:block",
+} as const;
+
 type Narrow = {
+  readonly cell?: string;
+  readonly first?: string;
   readonly table: string;
   readonly row?: string;
   readonly header?: string;
   readonly hide?: string;
+  readonly only?: string;
   readonly start?: string;
   readonly label?: string;
 };
 
 const NarrowContext = createContext<
-  { readonly at: GridTableNarrowAt; readonly cards: boolean } | undefined
+  | {
+      readonly at: GridTableNarrowAt;
+      readonly cards: boolean;
+      readonly cardColumns: 1 | 3;
+    }
+  | undefined
 >(undefined);
 
 /**
@@ -147,6 +171,7 @@ type GridTableNarrow =
       readonly narrowAt?: undefined;
       readonly narrowColumns?: undefined;
       readonly narrowCards?: undefined;
+      readonly cardColumns?: undefined;
     }
   | {
       /** The table width (px) at and below which `narrowColumns` applies. */
@@ -154,6 +179,7 @@ type GridTableNarrow =
       /** The template once the `hideNarrow` columns are gone. */
       readonly narrowColumns: string;
       readonly narrowCards?: false | undefined;
+      readonly cardColumns?: undefined;
     }
   | {
       readonly narrowAt: 640;
@@ -163,6 +189,12 @@ type GridTableNarrow =
        * stacked and no column hidden; give the cells a `cardLabel`.
        */
       readonly narrowCards: true;
+      /**
+       * How many cells share a line of the card. 1 (the default) stacks
+       * every cell, its label beside it. 3 puts the first cell across the
+       * card and the rest three to a line, each label above its value.
+       */
+      readonly cardColumns?: 1 | 3 | undefined;
     };
 
 export type GridTableProps = Omit<
@@ -203,6 +235,7 @@ export function GridTable({
   narrowAt,
   narrowColumns,
   narrowCards = false,
+  cardColumns = 1,
   framed = false,
   className,
   style,
@@ -244,7 +277,7 @@ export function GridTable({
       value={
         narrowAt === undefined
           ? undefined
-          : { at: narrowAt, cards: narrowCards }
+          : { at: narrowAt, cards: narrowCards, cardColumns }
       }
     >
       <AlignContext.Provider value={align}>
@@ -265,7 +298,8 @@ const ROW =
 function useNarrow(): Narrow | undefined {
   const narrow = useContext(NarrowContext);
   if (narrow === undefined) return undefined;
-  return narrow.cards ? CARDS : NARROW[narrow.at];
+  if (!narrow.cards) return NARROW[narrow.at];
+  return narrow.cardColumns === 3 ? CARDS_IN_THREE : CARDS;
 }
 
 /** The column header row. */
@@ -339,9 +373,11 @@ function cellClasses(
   narrow: Narrow | undefined,
   align: GridTableColumnAlign,
   hideNarrow: boolean | undefined,
+  column?: number,
 ): string {
   return cn(
     "flex min-w-0 items-center gap-2",
+    column === 0 ? narrow?.first : narrow?.cell,
     // justify-end places the boxes; text-end the lines of text that wraps.
     align !== "start" && cn("justify-end text-end", narrow?.start),
     align === "end" && "whitespace-nowrap tabular-nums",
@@ -379,6 +415,27 @@ export function GridTableColumnHeader({
   );
 }
 
+/**
+ * A line that shows only where the table's `hideNarrow` columns are gone
+ * (`narrowAt`), for what those columns said, such as a state and a schedule
+ * under a name. Draws nothing in a table that does not drop columns, and in
+ * `narrowCards`, which keeps them all.
+ */
+export function GridTableNarrowOnly({
+  className,
+  ...props
+}: ComponentProps<"span">): JSX.Element | null {
+  const only = useNarrow()?.only;
+  if (only === undefined) return null;
+  return (
+    <span
+      data-slot="grid-table-narrow-only"
+      className={cn("hidden min-w-0 items-center gap-2", only, className)}
+      {...props}
+    />
+  );
+}
+
 export type GridTableCellProps = Omit<ComponentProps<"div">, "role"> &
   GridTableCellLayout & {
     /**
@@ -413,6 +470,7 @@ export function GridTableCell({
 }: GridTableCellProps): JSX.Element {
   const narrow = useNarrow();
   const align = useColumnAlign();
+  const column = useContext(ColumnContext);
   return (
     <div
       role="cell"
@@ -422,7 +480,7 @@ export function GridTableCell({
       data-lines={lines || undefined}
       data-raised={raised || undefined}
       className={cn(
-        cellClasses(narrow, align, hideNarrow),
+        cellClasses(narrow, align, hideNarrow, column),
         // Every line stays in the cell: an item of a column that starts its
         // items is as wide as its content, so a name with no break in it
         // (`mcp__docs__find_page`) would run over the next column. The first

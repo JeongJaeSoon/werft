@@ -607,6 +607,7 @@ integration("the managing team on PostgreSQL", () => {
       draft: 0,
       inactive: 0,
       ownerless: 0,
+      slack_installed: 0,
     });
     for (const read of settings) {
       expect(await codeOf(read(outsider))).toStartWith("NOT_FOUND");

@@ -207,18 +207,21 @@ export function recordEgressDenial(
   });
 }
 
+/** The agent of the session's release; null for a session without one. */
+export async function sessionAgentOf(db: Database, sessionId: string) {
+  const [row] = await db
+    .select({ agentId: agentIdOfRelease(sessions.agentReleaseId) })
+    .from(sessions)
+    .where(eq(sessions.id, sessionId))
+    .limit(1);
+  return row?.agentId ?? null;
+}
+
 export function createPostgresEgressDenialRead(
   db: Database,
 ): EgressDenialReadStore {
   return {
-    async sessionAgent(sessionId) {
-      const [row] = await db
-        .select({ agentId: agentIdOfRelease(sessions.agentReleaseId) })
-        .from(sessions)
-        .where(eq(sessions.id, sessionId))
-        .limit(1);
-      return row?.agentId ?? null;
-    },
+    sessionAgent: (sessionId) => sessionAgentOf(db, sessionId),
 
     async listOfSession({ sessionId, cursor: after, limit }) {
       const cursor = after ? decodeCreatedAtCursor(after) : null;

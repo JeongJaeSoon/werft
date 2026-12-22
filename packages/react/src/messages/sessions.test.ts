@@ -27,16 +27,15 @@ describe("권한 요청의 거부 문구", () => {
     });
   }
 
-  // English says the form's parts in other words ("Why deny?", "Send
-  // denial"), so only Korean and Japanese share the button's word with them.
+  // English words the field in other terms ("Why deny?"), so only Korean and
+  // Japanese share the button's word with it.
   for (const { name, catalog } of [
     { name: "ko", catalog: sessionsKo },
     { name: "ja", catalog: sessionsJa },
   ]) {
-    test(`${name}: 거부 폼의 라벨과 보내기 버튼도 버튼과 같은 낱말로 시작한다`, () => {
+    test(`${name}: 거부 이유 칸의 라벨도 버튼과 같은 낱말로 시작한다`, () => {
       const word = catalog["session.answer.deny"];
       expect(catalog["session.answer.denyReason"].startsWith(word)).toBe(true);
-      expect(catalog["session.answer.denySubmit"].startsWith(word)).toBe(true);
     });
   }
 });
@@ -128,6 +127,16 @@ describe("관리자가 0원으로 바꾼 호출의 표시", () => {
       }
     });
   }
+});
+
+test("전용 VM 없이 띄운 세션의 줄은 세 언어로 표준으로 띄웠다고 말한다", () => {
+  expect(
+    CATALOGS.map(({ catalog }) => catalog["session.event.isolationLowered"]),
+  ).toEqual([
+    "전용 VM을 쓸 수 없어 표준으로 띄웠습니다.",
+    "A dedicated VM was not available, so this session started at Standard.",
+    "専用VMを使えないため、標準で起動しました。",
+  ]);
 });
 
 describe("권한 요청 카드의 단추 글", () => {

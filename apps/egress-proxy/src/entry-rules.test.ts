@@ -1,5 +1,4 @@
 import { describe, expect, test } from "bun:test";
-import { join } from "node:path";
 import {
   checkPathPattern,
   compilePathPattern,
@@ -11,7 +10,7 @@ import {
   judgeEntryRequest,
   type PatternProblem,
   READ_ONLY_METHODS,
-} from "./entry-rules.ts";
+} from "@werft-ai/system/entry-rules";
 
 const readOnly: EntryRule = {
   kind: "allow",
@@ -33,14 +32,6 @@ const refused = (reason: EntryRefusal): EntryVerdict => ({
 const passed: EntryVerdict = { pass: true };
 
 describe("entry rules", () => {
-  test("is the API's checker, copied byte for byte", async () => {
-    expect(await Bun.file(join(import.meta.dir, "entry-rules.ts")).text()).toBe(
-      await Bun.file(
-        join(import.meta.dir, "../../../packages/system/src/entry-rules.ts"),
-      ).text(),
-    );
-  });
-
   test("read only passes GET, HEAD and OPTIONS and refuses the rest", () => {
     expect(judge([readOnly], "GET")).toEqual(passed);
     expect(judge([readOnly], "HEAD")).toEqual(passed);

@@ -62,6 +62,8 @@ function decisionRow({ request, decision, ordinary }: DecisionEntry) {
     outcome: decision.outcome,
     reasonCode: decision.reason_code,
     justification: subject.justification ?? null,
+    justificationCategory: subject.justification_category ?? null,
+    justificationReference: subject.justification_reference ?? null,
     policyVersion: decision.policy_version,
     requestId: request.request_id,
     ordinaryAllow: ordinary === true,
@@ -80,7 +82,7 @@ export async function recordDecisionIn(
 }
 
 /**
- * The most rows one statement carries: a row is 28 values, and a statement
+ * The most rows one statement carries: a row is 30 values, and a statement
  * holds 65,535 of them, or 32,767 where the count is read as signed (PGlite
  * reads it so). Rows past it go in the next statement; none is dropped.
  */

@@ -1,0 +1,26 @@
+{
+  "apiVersion": "v1",
+  "groupVersion": "apps/v1",
+  "kind": "APIResourceList",
+  "resources": [
+    {
+      "categories": ["all"],
+      "kind": "Deployment",
+      "name": "deployments",
+      "namespaced": true,
+      "shortNames": ["deploy"],
+      "singularName": "deployment",
+      "storageVersionHash": "redacted",
+      "verbs": [
+        "create",
+        "delete",
+        "deletecollection",
+        "get",
+        "list",
+        "patch",
+        "update",
+        "watch"
+      ]
+    }
+  ]
+}

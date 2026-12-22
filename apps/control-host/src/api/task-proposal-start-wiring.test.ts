@@ -52,9 +52,12 @@ test("the console's [Start] route is given the D5 starter's console press", () =
   ]);
   expect(initialisersOf(server, "slackPresses")).toEqual(["wireSlackPresses"]);
   expect(callsOf(stage, "registerTaskProposalStartRoutes")).toEqual([
-    ["router", "proposalStart"],
+    ["router", "proposalStart", "proposalList"],
   ]);
   expect(initialisersOf(stage, "proposalStart")).toEqual([
     "consoleTaskProposalStart",
+  ]);
+  expect(initialisersOf(stage, "proposalList")).toEqual([
+    "createTaskProposalListService",
   ]);
 });

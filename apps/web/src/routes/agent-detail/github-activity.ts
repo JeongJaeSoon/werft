@@ -9,6 +9,18 @@ type Receipt = components["schemas"]["Receipt"];
 export const githubKey = (client: ApiClient, agentId: string) =>
   [...queryKeysOf(client).agent(agentId), "github"] as const;
 
+/** The agent's GitHub tab; `enabled` is its GitHub switch. */
+export const agentGitHubQuery = (client: ApiClient, agentId: string) => ({
+  queryKey: githubKey(client, agentId),
+  queryFn: () =>
+    unwrap(
+      client.GET("/v1/agents/{id}/github", {
+        params: { path: { id: agentId } },
+      }),
+    ),
+  retry: false,
+});
+
 export function useAgentGitHubActivity(agentId: string, enabled = true) {
   const { client } = useWerft();
   return useQuery({

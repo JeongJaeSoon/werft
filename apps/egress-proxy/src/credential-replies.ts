@@ -1,3 +1,4 @@
+import { unanswered } from "@werft-ai/system/upstream-http";
 import { s3Error } from "./credential-bodies.ts";
 import {
   BUDGET_EXCEEDED,
@@ -12,7 +13,6 @@ import { messageOf } from "./message-of.ts";
 import { undecidedMessage } from "./provider-line-hold.ts";
 import type { EgressPurpose } from "./purposes.ts";
 import { BodyTooLargeError } from "./request-bodies.ts";
-import { unanswered } from "./upstream-http.ts";
 
 /** Marks an answer given because the upstream was never reached. */
 export function unreached(answer: Response): Response {

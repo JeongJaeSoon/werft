@@ -15,7 +15,8 @@
     "./styles.css": "./src/foundations/styles.css",
     "./theme.css": "./src/foundations/theme.css",
     "./test-support/dom": "./src/test-support/dom.ts",
-    "./test-support/html": "./src/test-support/html.ts"
+    "./test-support/html": "./src/test-support/html.ts",
+    "./test-support/time-zone": "./src/test-support/time-zone.ts"
   },
   "scripts": {
     "build:package": "bun scripts/build-package.ts",

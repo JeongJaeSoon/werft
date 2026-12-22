@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { userLocaleSchema } from "@werft-ai/contracts";
 import {
   messagePlaceRef,
   type SessionLinkRecord,
@@ -7,12 +8,14 @@ import {
 import { and, desc, eq, isNotNull, isNull, sql } from "drizzle-orm";
 import { UUID } from "../control-shared.ts";
 import type { Database } from "../queries.ts";
-import { sessionLinks } from "../schema.ts";
+import { sessionLinks, slackOutbox } from "../schema.ts";
 import {
+  lastCutOffTurn,
   lockSessionForControl,
   sessionMadeUnderKey,
   stopJoiningSession,
   turnOfOrigin,
+  turnsForStatus,
 } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { lockChannelKind, narrowLinkedSession } from "./channel-scope.ts";
@@ -243,6 +246,58 @@ export function createPostgresSessionLinkStore(db: Database): SessionLinkStore {
 
     slackTurn(sessionId, message) {
       return turnOfOrigin(db, sessionId, messagePlaceRef(message));
+    },
+
+    async cutOffTurn(link) {
+      const cut = await lastCutOffTurn(db, link.sessionId);
+      if (cut === null) return null;
+      const o = slackOutbox;
+      // slackTurnDedupeKey of a failed turn, under the link's own row.
+      const [posted] = await db
+        .select({
+          ts: o.slackTs,
+          locale: sql<string | null>`${o.body}->>'locale'`,
+        })
+        .from(o)
+        .where(
+          and(
+            eq(o.sessionLinkId, link.id.toLowerCase()),
+            eq(o.sessionId, link.sessionId.toLowerCase()),
+            eq(o.kind, "failure_notice"),
+            sql`${o.dedupeKey} = 'failure:' || ${o.sessionLinkId}::text || ':' || ${cut.sequence}::text`,
+            isNotNull(o.slackTs),
+          ),
+        )
+        .limit(1);
+      return {
+        turnId: cut.sequence,
+        reason: cut.reason,
+        notice:
+          posted?.ts == null
+            ? null
+            : {
+                ts: posted.ts,
+                // A row from before its language reads English.
+                locale: userLocaleSchema.safeParse(posted.locale).data ?? "en",
+              },
+      };
+    },
+
+    async statusOf(link) {
+      const [row] = await db
+        .select({ muted: t.muted })
+        .from(t)
+        .where(
+          and(
+            eq(t.id, link.id.toLowerCase()),
+            eq(t.sessionId, link.sessionId.toLowerCase()),
+          ),
+        )
+        .limit(1);
+      return {
+        muted: row?.muted ?? false,
+        ...(await turnsForStatus(db, link.sessionId)),
+      };
     },
 
     async reopen(linkId, openedByTs) {

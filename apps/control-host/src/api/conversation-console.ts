@@ -73,7 +73,6 @@ export function conversationConsoleRoutes(deps: {
     runtimeKinds: installedRuntimeKinds,
   });
   const { usageOf } = createDatabaseAgentAuthority(db);
-  if (usageOf === undefined) throw new Error("agent usage is not readable");
   const directMessageWrites = createDirectMessageWriteService({
     authorization,
     agents,

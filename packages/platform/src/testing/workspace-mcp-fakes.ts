@@ -1,4 +1,8 @@
 import {
+  WORKSPACE_MCP_CONNECTION_LAYERS,
+  type WorkspaceMcpConnectionLayer,
+} from "@werft-ai/contracts";
+import {
   type OutboundHttp,
   type OutboundRequest,
   type OutboundResponse,
@@ -220,6 +224,7 @@ type Stored = {
   record: WorkspaceMcpServerRecord;
   /** As the column holds it; `record.acceptedAuthKinds` is read from it. */
   accepted: WorkspaceMcpConnectionAuthKind[] | null;
+  layers: WorkspaceMcpConnectionLayer[] | null;
   access: string | null;
   refresh: string | null;
   bearer: string | null;
@@ -260,6 +265,7 @@ export function memoryWorkspaceMcpStore(
   const copy = (stored: Stored): WorkspaceMcpServerRecord => ({
     ...stored.record,
     acceptedAuthKinds: acceptedOf(stored),
+    connectionLayers: stored.layers ?? [...WORKSPACE_MCP_CONNECTION_LAYERS],
     bearerLast4: stored.bearer?.slice(-4) ?? null,
     hasClientSecret: stored.clientSecret !== null,
   });
@@ -323,7 +329,13 @@ export function memoryWorkspaceMcpStore(
       );
       if (mine.some((s) => s.record.name === input.name))
         return { outcome: "name_taken" };
-      const bearer = input.bearerToken;
+      const layers = input.connectionLayers
+        ? [...input.connectionLayers]
+        : null;
+      const bearer =
+        layers === null || layers.includes("workspace")
+          ? input.bearerToken
+          : null;
       const stored: Stored = {
         record: {
           id: input.id,
@@ -333,6 +345,7 @@ export function memoryWorkspaceMcpStore(
           authKind: input.authKind,
           // Read from `accepted` below whenever the record is handed out.
           acceptedAuthKinds: [],
+          connectionLayers: [],
           oauth: input.oauth,
           network: input.network,
           tools: [],
@@ -363,6 +376,7 @@ export function memoryWorkspaceMcpStore(
         accepted: input.acceptedAuthKinds
           ? [...input.acceptedAuthKinds].sort()
           : null,
+        layers,
         access: null,
         refresh: null,
         bearer,
@@ -387,6 +401,8 @@ export function memoryWorkspaceMcpStore(
         return { outcome: "no_credential" };
       if (!acceptedOf(stored).includes("bearer"))
         return { outcome: "not_bearer" };
+      if (stored.layers?.includes("workspace") === false)
+        return { outcome: "layer_off" };
       // The OAuth sign-in the token replaces goes with it.
       let revocation: WorkspaceMcpRevocation | null = null;
       if (stored.record.authKind !== "bearer") {
@@ -424,6 +440,9 @@ export function memoryWorkspaceMcpStore(
       if (!stored || !oauth) return { outcome: "not_found" };
       if (!acceptedOf(stored).includes("oauth")) {
         return { outcome: "not_oauth" };
+      }
+      if (stored.layers?.includes("workspace") === false) {
+        return { outcome: "layer_off" };
       }
       if ((oauth.client?.clientId ?? null) !== input.expectedClientId) {
         return { outcome: "client_changed" };
@@ -636,7 +655,13 @@ export function memoryWorkspaceMcpStore(
       if (!stored) return { outcome: "not_found" };
       const { record } = stored;
       const before = acceptedOf(stored).sort();
-      const after = [...new Set(input.accepted)].sort();
+      const after = [...new Set(input.accepted ?? before)].sort();
+      const layersBefore = stored.layers ?? [
+        ...WORKSPACE_MCP_CONNECTION_LAYERS,
+      ];
+      const layers = WORKSPACE_MCP_CONNECTION_LAYERS.filter((layer) =>
+        (input.layers ?? layersBefore).includes(layer),
+      );
       const [stays] = after;
       if (before.length === 0 || stays === undefined) {
         return { outcome: "unsupported_kind" };
@@ -645,7 +670,9 @@ export function memoryWorkspaceMcpStore(
         return { outcome: "oauth_unknown" };
       }
       // Only the workspace's connection is kept here.
-      const cut = !after.some((kind) => kind === record.authKind);
+      const cut =
+        !after.some((kind) => kind === record.authKind) ||
+        !layers.includes("workspace");
       const disconnected = cut && record.connection.state !== "none" ? 1 : 0;
       if (disconnected > 0 && !input.acknowledgeDisconnects) {
         return { outcome: "would_disconnect", connections: disconnected };
@@ -656,10 +683,14 @@ export function memoryWorkspaceMcpStore(
         if (revocation !== null) revocations.push(revocation);
         dropConnection(stored, true);
         stored.flow = null;
-        record.authKind = stays;
+        if (!after.some((kind) => kind === record.authKind)) {
+          record.authKind = stays;
+        }
       }
-      const same = before.join() === after.join();
+      const same =
+        before.join() === after.join() && layersBefore.join() === layers.join();
       stored.accepted = after;
+      stored.layers = layers;
       if (after.includes("oauth")) record.oauth = record.oauth ?? input.oauth;
       return {
         outcome: "saved",

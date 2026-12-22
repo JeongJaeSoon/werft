@@ -76,7 +76,12 @@ export {
   placementRefusal,
   storedRuntimeRuns,
 } from "./placement.ts";
-export { repositoryInCeiling } from "./repository-ceiling.ts";
+export {
+  repositoryIdOf,
+  repositoryInCeiling,
+  type UsableRepository,
+  usableRepositories,
+} from "./repository-ceiling.ts";
 export {
   SMALL_CALL_PATH,
   type SmallCallMessage,

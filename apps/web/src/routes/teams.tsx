@@ -42,6 +42,8 @@ import {
   Heading,
   Input,
   RemoveButton,
+  RowMenu,
+  RowMenuItem,
   SegmentedControl,
   SegmentedControlItem,
   SettingsSection,
@@ -70,7 +72,6 @@ import { LoadFailure } from "../components/load-failure.tsx";
 import { MemberTableFrame } from "../components/member-table.tsx";
 import { MyTeams } from "../components/my-teams.tsx";
 import { PagedListFooter } from "../components/paged-list-footer.tsx";
-import { RowMenu, RowMenuItem } from "../components/row-menu.tsx";
 import {
   SEARCH_MAX,
   SEARCH_SETTLE_MS,

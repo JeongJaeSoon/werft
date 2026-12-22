@@ -16,7 +16,7 @@ import {
 import {
   createFakeSlackWebApi,
   type SeedSlackChannel,
-} from "@werft-ai/testkit/fake-slack-api";
+} from "@werft-ai/testkit/fakes/slack";
 import {
   createSlackChannelCache,
   createSlackChannelSearchService,

@@ -53,6 +53,7 @@ function agent(id: string, name: string): Agent {
     auto_model_migration: false,
     packages_enabled: false,
     security_level: "standard" as const,
+    docker_policy: "repository" as const,
     dm_enabled: true,
     model_migration_failure: null,
     ownerless: false,

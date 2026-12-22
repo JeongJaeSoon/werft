@@ -25,8 +25,12 @@ import { readFile, writeFile } from "node:fs/promises";
 import type {
   Admission,
   Refusal,
-} from "../../packages/testkit/src/fake-bucket.ts";
-import { e2eOwnerCookie } from "../../tests/e2e/client.ts";
+} from "../../packages/testkit/src/fakes/bucket.ts";
+import {
+  deleteAtEnd,
+  deleteMadeAgents,
+  e2eOwnerCookie,
+} from "../../tests/e2e/client.ts";
 import { playChat, setUpChat, stats } from "./company-chat.ts";
 import {
   admittedRequests,
@@ -222,6 +226,9 @@ await call(owner, "POST", `/v1/teams/${team.id}/members`, {
   user_id: me.user.id,
 });
 
+// Disposed when the script ends, also when a step below throws.
+await using _agents = { [Symbol.asyncDispose]: deleteMadeAgents };
+
 async function makeAgent(slug: string) {
   const made = await call<{
     agent: { id: string; activation_revision: number };
@@ -245,6 +252,7 @@ async function makeAgent(slug: string) {
     },
     201,
   );
+  deleteAtEnd(apiUrl, "cookie" in owner ? owner.cookie : "", made.agent.id);
   const { release } = await call<{ release: { id: string } }>(
     owner,
     "POST",

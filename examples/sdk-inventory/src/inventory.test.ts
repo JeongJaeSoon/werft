@@ -52,7 +52,6 @@ function fakeInventory(options: { dropFromListing?: boolean } = {}) {
         token_count: 5,
         queued_input_count: 0,
       });
-    if (rest === "share") return json({ scope: "workspace", revision: 0 });
     if (rest === "close") {
       session.closed = true;
       return json(
@@ -92,7 +91,6 @@ test("pages, walks and filters this run's sessions, then closes them", async () 
     "for await, relation=started limit=1: 3 sessions",
     "status=idle: 3 sessions",
     "usage: estimated $0.000042 (complete true), 5 tokens, 0 queued",
-    "share: workspace, revision 0",
     "3 sessions: closed",
   ])
     expect(stdout).toContain(line);

@@ -63,6 +63,7 @@ const UNDOCUMENTED_OPERATIONS = new Set<ApiOperationId>([
   "listLoginMethods",
   "listMembers",
   "listSlackBindings",
+  "listDepartedRequesterSessions",
   "listTakeovers",
   "putSlackBinding",
   "approveSlackBinding",
@@ -96,9 +97,12 @@ const SCREEN_PENDING_OPERATIONS = [
   "post /v1/admin/sessions/{id}/recovery-decisions",
   "post /v1/installation/settings/repositories/{id}/credential",
   "post /v1/sessions/{id}/audit-read",
+  "post /v1/workspace/api-connections",
   "post /v1/workspaces/{id}/emergency-stop",
   "post /v1/workspaces/{id}/reenable",
   "put /v1/agents/{id}/caller-limits",
+  "put /v1/workspace/api-connections/{id}/agents/{agent_id}",
+  "put /v1/workspace/api-connections/{id}/key",
   "put /v1/workspace/mcp-servers/{id}/default-install",
   "put /v1/workspace/skills/{name}/default-install",
   "put /v1/workspaces/{id}/github-apps/{role}/webhook-secret",
@@ -338,7 +342,6 @@ describe("OpenAPI document", () => {
           "GitHub callbacks",
           "Audit log",
           "Achievements",
-          "Variables",
         ],
       },
       { name: "Administration", tags: ["Admin", "Recovery"] },
@@ -524,6 +527,7 @@ describe("OpenAPI document", () => {
         "/v1/installation/settings/connections/{id}/models/discover",
         "/v1/installation/settings/export",
         "/v1/installation/settings/import",
+        "/v1/installation/settings/model-prices",
         "/v1/installation/settings/repositories/{id}/credential",
         "/v1/limits",
         "/v1/linked-accounts",
@@ -543,6 +547,7 @@ describe("OpenAPI document", () => {
         "/v1/sessions/{id}/audit-read",
         "/v1/sessions/{id}/checkpoints",
         "/v1/sessions/{id}/close",
+        "/v1/sessions/{id}/egress-accesses",
         "/v1/sessions/{id}/egress-denials",
         "/v1/sessions/{id}/events",
         "/v1/sessions/{id}/github/attribution",
@@ -552,6 +557,7 @@ describe("OpenAPI document", () => {
         "/v1/sessions/{id}/github/workflow-runs/{run_id}",
         "/v1/sessions/{id}/github/workflow-runs/{run_id}/rerun",
         "/v1/sessions/{id}/interrupt",
+        "/v1/sessions/{id}/launch-records",
         "/v1/sessions/{id}/messages",
         "/v1/sessions/{id}/outcomes",
         "/v1/sessions/{id}/outputs",
@@ -603,6 +609,9 @@ describe("OpenAPI document", () => {
         "/v1/workspaces/{id}/slack/apps/{app_id}/secrets/{purpose}",
         "/v1/workspaces/{id}/members/{userId}/password-reset",
         "/v1/takeovers",
+        "/v1/agents/{id}/departed-requester-sessions",
+        "/v1/task-proposals",
+        "/v1/task-proposals/{proposal_id}/skip",
         "/v1/agents",
         "/v1/agents/counts",
         "/v1/agents/{id}",
@@ -653,6 +662,9 @@ describe("OpenAPI document", () => {
         "/v1/installation-config",
         "/v1/lost-checkpoint-notices",
         "/v1/lost-checkpoint-notices/close",
+        "/v1/conversation-runtime-tokens",
+        "/v1/conversation-runtime-tokens/{token_id}",
+        "/v1/conversation-runtime-tokens/{token_id}/revoke",
         "/v1/installation-status",
         "/v1/slack/events/{agent_id}",
         "/v1/slack/install/complete",
@@ -693,16 +705,14 @@ describe("OpenAPI document", () => {
         "/v1/agents/{id}/dm/topics/{topic_id}",
         "/v1/agents/{id}/usage",
         "/v1/agents/{id}/caller-limits",
-        "/v1/agents/{id}/variables",
-        "/v1/agents/{id}/variables/{name}",
-        "/v1/workspace/variables",
-        "/v1/workspace/variables/{name}",
         "/v1/workspace/egress-destinations",
         "/v1/workspace/egress-destinations/{id}",
         "/v1/workspace/egress-ca",
         "/v1/workspace/egress-ca/rotate",
         "/v1/workspace/image-packages",
         "/v1/agents/{id}/egress-destinations",
+        "/v1/workspace/egress-accesses",
+        "/v1/agents/{id}/egress-accesses",
         "/v1/workspace/egress-denials",
         "/v1/agents/{id}/egress-denials",
         "/v1/agents/{id}/egress-allow-requests",
@@ -710,6 +720,9 @@ describe("OpenAPI document", () => {
         "/v1/workspace/egress-allow-requests/{id}/decision",
         "/v1/workspace/egress-allow-requests/return-open",
         "/v1/workspace/mcp-servers",
+        "/v1/workspace/permissions",
+        "/v1/workspace/permissions/preview",
+        "/v1/workspace/permissions/export",
         "/v1/workspace/mcp-servers/discover",
         "/v1/workspace/mcp-servers/{id}",
         "/v1/workspace/mcp-servers/{id}/token",
@@ -720,7 +733,11 @@ describe("OpenAPI document", () => {
         "/v1/workspace/mcp-servers/{id}/tools",
         "/v1/workspace/mcp-servers/{id}/tools/refresh",
         "/v1/workspace/mcp-servers/{id}/default-install",
+        "/v1/workspace/api-connections",
+        "/v1/workspace/api-connections/{id}/agents/{agent_id}",
+        "/v1/workspace/api-connections/{id}/key",
         "/v1/workspace/mcp-servers/{id}/accepted-auth-kinds",
+        "/v1/workspace/mcp-servers/{id}/connection-layers",
         "/v1/workspace/skill-repositories",
         "/v1/workspace/skill-repositories/{id}",
         "/v1/workspace/skill-repositories/{id}/access",
@@ -735,7 +752,6 @@ describe("OpenAPI document", () => {
         "/v1/workspace/skills/{name}/attachment",
         "/v1/workspace/skills/{name}/default-install",
         "/v1/workspace/skills/{name}/revert",
-        "/v1/workspace/variables/{name}/grants",
         "/v1/agents/{id}/identities",
         "/v1/agents/{id}/identities/{identity_id}",
         "/v1/agents/{id}/managing-team",
@@ -744,6 +760,7 @@ describe("OpenAPI document", () => {
         "/v1/invites/{id}",
         "/v1/members",
         "/v1/members/{user_id}",
+        "/v1/members/{user_id}/permissions",
         "/v1/members/{user_id}/disable",
         "/v1/members/{user_id}/enable",
         "/v1/users/{user_id}/disable",
@@ -802,6 +819,33 @@ describe("OpenAPI document", () => {
         });
       }
     }
+  });
+
+  test("documents the shared session filters and routine provenance", () => {
+    const document = buildOpenApiDocument();
+    for (const path of ["/v1/sessions", "/v1/sessions/counts"]) {
+      const parameters = (
+        document.paths[path]?.get as { parameters: unknown[] }
+      ).parameters;
+      for (const name of ["status", "admission_state"]) {
+        expect(parameters).toContainEqual(
+          expect.objectContaining({
+            name,
+            in: "query",
+            schema: expect.objectContaining({
+              type: "string",
+              pattern: expect.any(String),
+            }),
+          }),
+        );
+      }
+    }
+    expect(document.components.schemas.SessionSummary).toHaveProperty(
+      "properties.routine_source",
+    );
+    expect(document.components.schemas.SessionDetail).toHaveProperty(
+      "properties.routine_source",
+    );
   });
 
   test("narrows every operation error response to its expected codes", () => {
@@ -1124,13 +1168,8 @@ describe("OpenAPI document", () => {
     >;
     const retired = ROUTES.filter((route) => "never" in route.success);
     expect(retired.map((route) => route.operationId).sort()).toEqual([
-      "listAgentVariables",
-      "listWorkspaceVariables",
       "putAgentPullRequestSettings",
-      "putAgentVariable",
       "putGitHubPullRequestSettings",
-      "putWorkspaceVariable",
-      "putWorkspaceVariableGrants",
     ]);
     for (const route of retired) {
       const operation = paths[route.path]?.[route.method];
@@ -1138,23 +1177,6 @@ describe("OpenAPI document", () => {
       const codes = Object.keys(operation?.responses ?? {});
       expect(codes).toContain("410");
       expect(codes.filter((code) => code.startsWith("2"))).toEqual([]);
-    }
-  });
-
-  test("the two variable deletes are still documented with their 200 answer and no 410", () => {
-    const paths = buildOpenApiDocument().paths as Record<
-      string,
-      Record<string, { responses: Record<string, unknown> }>
-    >;
-    for (const path of [
-      "/v1/workspace/variables/{name}",
-      "/v1/agents/{id}/variables/{name}",
-    ]) {
-      const codes = Object.keys(paths[path]?.delete?.responses ?? {});
-      expect(codes).toContain("200");
-      expect(codes).toContain("412");
-      expect(codes).toContain("428");
-      expect(codes).not.toContain("410");
     }
   });
 

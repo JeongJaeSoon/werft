@@ -92,6 +92,18 @@ export const workspaceMcpKo = {
   "workspaceMcp.accepted.confirm": "끊고 저장",
   "workspaceMcp.accepted.saved": "{name}이(가) 받는 방식을 바꿨습니다.",
   "workspaceMcp.accepted.unchanged": "{name}이(가) 받는 방식은 그대로입니다.",
+  "workspaceMcp.layers": "연결 단위",
+  "workspaceMcp.layersFor": "{name}의 연결 단위",
+  "workspaceMcp.layers.title": "{name}이(가) 받는 연결 단위",
+  "workspaceMcp.layers.body":
+    "이 서버의 연결을 누구의 것으로 둘 수 있는지 고릅니다. 단위를 끄면 그 단위의 연결이 모두 끊기고 저장한 비밀값이 지워집니다.",
+  "workspaceMcp.layers.saved": "{name}의 연결 단위를 바꿨습니다.",
+  "workspaceMcp.layers.unchanged": "{name}의 연결 단위는 그대로입니다.",
+  "workspaceMcp.layer.workspace": "워크스페이스",
+  "workspaceMcp.layer.agent": "에이전트",
+  "workspaceMcp.layer.user": "개인",
+  "workspaceMcp.error.layer_off":
+    "이 서버는 워크스페이스 단위 연결을 받지 않습니다.",
   "workspaceMcp.clientTitle": "{name}의 OAuth client",
   "workspaceMcp.clientBody":
     "인가 서버에 아래 redirect URI로 client를 등록한 뒤 client id(와 secret)를 넣으세요. 바꾸면 지금 연결은 끊기고 다시 연결해야 합니다.",
@@ -393,6 +405,19 @@ export const workspaceMcpEn: Record<keyof typeof workspaceMcpKo, string> = {
   "workspaceMcp.accepted.saved": "Changed the sign-in methods {name} takes.",
   "workspaceMcp.accepted.unchanged":
     "The sign-in methods {name} takes are unchanged.",
+  "workspaceMcp.layers": "Connection levels",
+  "workspaceMcp.layersFor": "Connection levels of {name}",
+  "workspaceMcp.layers.title": "Connection levels {name} takes",
+  "workspaceMcp.layers.body":
+    "Choose whose connections this server may have. Turning a level off disconnects every connection at it and deletes its stored secrets.",
+  "workspaceMcp.layers.saved": "Changed the connection levels of {name}.",
+  "workspaceMcp.layers.unchanged":
+    "The connection levels of {name} are unchanged.",
+  "workspaceMcp.layer.workspace": "Workspace",
+  "workspaceMcp.layer.agent": "Agent",
+  "workspaceMcp.layer.user": "Personal",
+  "workspaceMcp.error.layer_off":
+    "This server does not take a workspace connection.",
   "workspaceMcp.clientTitle": "OAuth client of {name}",
   "workspaceMcp.clientBody":
     "Register a client for the redirect URI below at the authorization server, then enter its id (and secret). Changing it ends the current connection; connect again afterwards.",
@@ -695,6 +720,18 @@ export const workspaceMcpJa: Record<keyof typeof workspaceMcpKo, string> = {
   "workspaceMcp.accepted.saved": "{name} が受け付ける方式を変更しました。",
   "workspaceMcp.accepted.unchanged":
     "{name} が受け付ける方式は変わっていません。",
+  "workspaceMcp.layers": "接続の単位",
+  "workspaceMcp.layersFor": "{name} の接続の単位",
+  "workspaceMcp.layers.title": "{name} が受け付ける接続の単位",
+  "workspaceMcp.layers.body":
+    "このサーバーの接続を誰のものとして置けるかを選びます。単位をオフにすると、その単位の接続はすべて切断され、保存したシークレットは削除されます。",
+  "workspaceMcp.layers.saved": "{name} の接続の単位を変更しました。",
+  "workspaceMcp.layers.unchanged": "{name} の接続の単位は変わっていません。",
+  "workspaceMcp.layer.workspace": "ワークスペース",
+  "workspaceMcp.layer.agent": "エージェント",
+  "workspaceMcp.layer.user": "個人",
+  "workspaceMcp.error.layer_off":
+    "このサーバーはワークスペース単位の接続を受け付けません。",
   "workspaceMcp.clientTitle": "{name} の OAuth client",
   "workspaceMcp.clientBody":
     "認可サーバーに下の redirect URI で client を登録し、client id（と secret）を入れてください。変更すると今の接続は切れ、再接続が必要です。",

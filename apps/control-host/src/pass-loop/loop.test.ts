@@ -838,7 +838,7 @@ describe("pass loop configuration", () => {
 
   test("defaults: the slack role's", () => {
     expect(passLoopConfigFromEnv({}, PASS_LOOP_ROLES.slack)).toEqual({
-      intervalMs: 2_000,
+      intervalMs: 10_000,
       passTimeoutMs: 60_000,
       killGraceMs: 10_000,
       maxConsecutiveFailures: 3,
@@ -872,7 +872,7 @@ describe("pass loop configuration", () => {
     expect(windows).toEqual([
       ["reconciler", 90, 70],
       ["scheduler", 200, 185],
-      ["slack", 90, 62],
+      ["slack", 90, 70],
     ]);
     for (const [name, stale, pass] of windows) {
       expect(stale, String(name)).toBeGreaterThan(Number(pass));

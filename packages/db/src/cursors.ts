@@ -268,6 +268,28 @@ export function decodeEgressDenialSummaryCursor(
   );
 }
 
+// Reached addresses page on (last_at, key), newest first. The key is the
+// least id among the rows a line folds, as text.
+export type EgressAccessSummaryCursor = { last_at: string; key: string };
+
+export function encodeEgressAccessSummaryCursor(
+  cursor: EgressAccessSummaryCursor,
+): string {
+  return encodeJsonCursor(cursor);
+}
+
+export function decodeEgressAccessSummaryCursor(
+  value: string,
+): EgressAccessSummaryCursor {
+  return decodeJsonCursor(value, (parsed) =>
+    typeof parsed.last_at === "string" &&
+    PG_TIMESTAMPTZ_TEXT.test(parsed.last_at) &&
+    typeof parsed.key === "string"
+      ? { last_at: parsed.last_at, key: parsed.key }
+      : undefined,
+  );
+}
+
 // A memory folder's held revisions page on (created_at, document, revision),
 // newest first.
 export type MemoryHeldCursor = {

@@ -1,7 +1,8 @@
-import { describe, expect, test } from "bun:test";
+import { afterAll, describe, expect, test } from "bun:test";
 import {
   Api,
   bash,
+  deleteMadeAgents,
   e2eStack,
   type SessionDetail,
   scripted,
@@ -16,6 +17,7 @@ import {
  * finalized without a revision, so the pointer stops short of it.
  */
 const api = new Api(await e2eStack());
+afterAll(deleteMadeAgents);
 const TIMEOUT = 600_000;
 
 async function completed(

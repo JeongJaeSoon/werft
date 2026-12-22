@@ -48,6 +48,7 @@ const turn = (fields: Partial<TurnSummary>): TurnSummary => ({
   created_by: null,
   requester: null,
   slack_permalink: null,
+  slack_channel: null,
   source_deleted_at: null,
   terminal_reason: null,
   prepended_turn_id: null,

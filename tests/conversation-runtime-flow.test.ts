@@ -12,9 +12,14 @@ import { join } from "node:path";
 import {
   CONVERSATION_TOPIC_SESSION_IDLE_MS,
   type ConversationRuntimeTurn,
+  conversationRuntimeIdSchema,
   conversationRuntimeTurnSchema,
   conversationTopicIdSchema,
 } from "@werft-ai/contracts";
+import {
+  type ConversationTopicTurn,
+  createTopicSessionChecks,
+} from "@werft-ai/platform";
 import { installedRuntimes } from "@werft-ai/runtime-registry";
 import {
   type FakeAnthropicServer,
@@ -760,6 +765,67 @@ describe("a conversation turn on the pinned engine, behind the egress proxy", ()
     expect(three).toEqual(["assembled after the idle time"]);
     expect(four).toEqual(["assembled after a drop"]);
     expect(requestText(starts[2] as never)).not.toContain(marker);
+  }, 120_000);
+
+  test("two runtimes taking one topic's turns in turn: each turn's request carries the answer before it", async () => {
+    let answer = "";
+    const s = await stack(() => textReply(answer));
+    const sessions = new TopicSessions(
+      new TopicDirectories(join(s.root, "second-runtime")),
+      s.relay,
+    );
+    opened.push(sessions);
+    const runnerB = createConversationTurnRunner({
+      runtime: s.runtime,
+      sessions,
+      relay: s.relay,
+      tools: s.tools,
+    });
+    const runtimeA = conversationRuntimeIdSchema.parse(crypto.randomUUID());
+    const runtimeB = conversationRuntimeIdSchema.parse(crypto.randomUUID());
+    let previous: (ConversationTopicTurn & { answer: string }) | null = null;
+    const checks = createTopicSessionChecks({
+      contexts: {
+        async assemble(_topic, { current }) {
+          return {
+            outcome: "assembled",
+            text: [previous?.answer ?? "", current.body].join("\n"),
+            sources: { keys: [], overflow: false },
+          };
+        },
+        recordsDeletedAt: async () => null,
+        anyDeleted: async () => false,
+      },
+      turns: { previousTurn: async () => previous },
+    });
+    const first = s.turn(crypto.randomUUID(), "question 1");
+    const sequence = [
+      [s.runner, runtimeA, first],
+      [runnerB, runtimeB, s.turn(first.scope.topic_id, "question 2")],
+      [s.runner, runtimeA, s.turn(first.scope.topic_id, "question 3")],
+    ] as const;
+    for (const [i, [runner, runtimeId, input]] of sequence.entries()) {
+      answer = `answer ${i + 1}`;
+      const turn = await checks.handOut(
+        { ...input, scope: first.scope },
+        runtimeId,
+      );
+      const result = await runner.run(turn, s.live);
+      if (result.outcome !== "completed") throw new Error(result.outcome);
+      checks.ended(turn.turn_id, true);
+      previous = {
+        turnId: turn.turn_id,
+        ended: true,
+        sources: [],
+        overflow: false,
+        answer: result.text,
+      };
+    }
+
+    const requests = turnStarts(s.provider.requests).map(userTexts);
+    expect(requests).toHaveLength(3);
+    expect(requests[1]?.at(-1)).toContain("answer 1");
+    expect(requests[2]?.at(-1)).toContain("answer 2");
   }, 120_000);
 
   test("a restarted runtime holds no session: its topics start anew, and run", async () => {

@@ -105,12 +105,14 @@ export function SessionProgress({
             strokeWidth={1.5}
             aria-hidden="true"
           />
-          {steps.focus === null
-            ? t("session.steps.count", { total: steps.steps.length })
-            : t("session.steps.progress", {
-                current: steps.focus + 1,
-                total: steps.steps.length,
-              })}
+          {t("session.steps.progress", {
+            // The step under way; with none, how many have ended done.
+            current:
+              steps.focus === null
+                ? steps.steps.filter((one) => one.state === "done").length
+                : steps.focus + 1,
+            total: steps.steps.length,
+          })}
         </span>
       ) : null}
       {step && step.toolCalls > 0 ? (
@@ -243,8 +245,6 @@ export function blockedReason(
       return attention.reason === "transcript_near_limit"
         ? null
         : { text: t("session.blocked.transcriptLimit"), agent: false };
-    case "VARIABLE_REFUSED":
-      return { text: t("session.blocked.variableRefused"), agent: true };
     case "SOURCE_DELETED":
       return { text: t("session.blocked.sourceDeleted"), agent: false };
     default:

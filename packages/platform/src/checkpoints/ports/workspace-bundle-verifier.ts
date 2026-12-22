@@ -2,8 +2,8 @@ export type WorkspaceBundleVerdict =
   | {
       /**
        * Only when `diffFrom` was asked: what the commit changed, or null
-       * when git could not say (a base the bundles lack, a failure, the
-       * time ran out). Never a reason to refuse the bundle.
+       * when git could not say (a base none of the bundles hold, a failure,
+       * the time ran out). Never a reason to refuse the bundle.
        */
       readonly diff?: WorkspaceDiff | null;
       readonly status: "restorable";
@@ -12,10 +12,22 @@ export type WorkspaceBundleVerdict =
 
 /**
  * What to count the commit's changes against: a commit the bundles carry,
- * or the commit the branch's upstream ref shares with it.
+ * or the commit the branch's upstream ref shares with it (for a version 3
+ * manifest, the one of its `needs` the commit builds on).
  */
 export type WorkspaceDiffBase =
-  | { readonly commit: string }
+  | {
+      /**
+       * The chain that holds `commit` when it is not the one being verified,
+       * oldest first, each link checked against its digest like the rest.
+       * Opened only to count, after the verdict is settled, and left out when
+       * it could not be read: then nothing is counted.
+       */
+      readonly bundles?: readonly WorkspaceBundleFile[];
+      readonly commit: string;
+      /** The `needs` of those bundles, when they are a version 3 chain. */
+      readonly needs?: readonly string[];
+    }
   | { readonly upstream: true };
 
 /** One path of `git diff --numstat -M`; counts null for a binary file. */

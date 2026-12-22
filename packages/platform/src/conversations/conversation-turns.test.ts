@@ -14,11 +14,13 @@ import type {
   ConversationTurnQueue,
   QueuedConversationTurn,
 } from "../ports/conversation-turn-queue.ts";
+import { conversationRuntimeTokenContract } from "../testing/conversation-runtime-token-contract.ts";
 import { conversationTurnQueueContract } from "../testing/conversation-turn-queue-contract.ts";
 import {
   createConversationRuntimeTurns,
   createMemoryConversationTurnQueue,
 } from "./conversation-turns.ts";
+import { createMemoryConversationRuntimeTokenStore } from "./memory-runtime-token-store.ts";
 
 const START = new Date("2026-11-24T00:00:00.000Z");
 const runtimeA = conversationRuntimeIdSchema.parse(crypto.randomUUID());
@@ -58,6 +60,18 @@ conversationTurnQueueContract("memory", async () => ({
   turn: async (sameTopicAs) => queued(sameTopicAs),
   token: async (seat, origin) => ({ id: crypto.randomUUID(), seat, origin }),
 }));
+
+conversationRuntimeTokenContract("memory", async () => {
+  // Each reads the other, as the table and the queue in the database do.
+  const queue: ConversationTurnQueue = createMemoryConversationTurnQueue({
+    tokenLive: async (tokenId) =>
+      (await tokens.list()).some(
+        (token) => token.id === tokenId && token.revokedAt === null,
+      ),
+  });
+  const tokens = createMemoryConversationRuntimeTokenStore({ queue });
+  return { queue, tokens, turn: async () => queued() };
+});
 
 /** The service over a memory queue, on a clock the test moves. */
 function harness(
@@ -415,11 +429,14 @@ describe("conversation turns over the memory queue", () => {
   test("a turn is handed out through the topic session check, which learns how it ended", async () => {
     const ended: unknown[] = [];
     const h = harness({
-      handOut: async (turn) => ({
-        ...turn,
-        fresh_input: { ...turn.fresh_input, text: "assembled" },
-        topic_session: "keep",
-      }),
+      handOut: async (turn, runtimeId) => {
+        expect(runtimeId).toBe(runtimeA);
+        return {
+          ...turn,
+          fresh_input: { ...turn.fresh_input, text: "assembled" },
+          topic_session: "keep",
+        };
+      },
       ended: (turnId, completed) => ended.push({ turnId, completed }),
     });
     const turn = await h.enqueue();

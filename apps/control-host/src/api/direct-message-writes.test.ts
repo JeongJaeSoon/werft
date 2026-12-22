@@ -200,7 +200,6 @@ function world(
     runtimeKinds: ["claude_agent_sdk"],
   });
   const { usageOf } = schema.createDatabaseAgentAuthority(db);
-  if (usageOf === undefined) throw new Error("no usage");
   const inputs = schema.createPostgresConversationInputStore(db);
   const service = createDirectMessageWriteService({
     authorization,
@@ -208,7 +207,7 @@ function world(
     usage: {
       usageOf: async (workspace, agentId, who) =>
         who.userId !== null && deny.includes(who.userId)
-          ? { allowed: false }
+          ? { allowed: false, relation: "outside" }
           : usageOf(workspace, agentId, who),
     },
     conversations: schema.createPostgresConversationStore(db),

@@ -1,5 +1,5 @@
-import type { RecordedRequest } from "./fake-anthropic.ts";
-import { specIdOf } from "./scripted-messages.ts";
+import type { RecordedRequest } from "./fakes/anthropic.ts";
+import { specIdOf } from "./fakes/scripted-messages.ts";
 
 /** A provider's answer that turns a call away, as busy or as a failure. */
 export type BusyAnswer = "429" | "503-overloaded" | "529" | "503";

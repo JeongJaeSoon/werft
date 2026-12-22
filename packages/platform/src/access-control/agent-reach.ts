@@ -1,0 +1,141 @@
+import type { SessionShareScope } from "@werft-ai/contracts";
+import {
+  decideUsage,
+  type UsageDecision,
+  type UsageFacts,
+} from "./agent-usage-decision.ts";
+
+// Who a person is to an agent, and what that lets them do in each place. Pure:
+// the callers read the facts, this answers from them.
+
+export type AgentRelation = "inside" | "usage" | "outside";
+export type ReachPlace = "public_channel" | "private_channel" | "dm" | "web";
+export type ReachAct =
+  | "list_manage"
+  | "list_callable"
+  | "start"
+  | "continue"
+  | "view_session";
+export type ReachReason = "agent_private" | "role" | "not_found" | "dm_off";
+
+/** A usage decision with who the facts behind it make the person. */
+export type UsageReading = UsageDecision & { relation: AgentRelation };
+
+/** An agent key or anyone who manages or staffs the agent is inside it. */
+export function relationOf(facts: UsageFacts): AgentRelation {
+  if (
+    facts.agentKey ||
+    facts.workspaceManager ||
+    facts.directAdmin ||
+    facts.adminTeams.length > 0 ||
+    facts.managingAdmin !== null ||
+    facts.managingMember !== null
+  ) {
+    return "inside";
+  }
+  return decideUsage(facts).allowed ? "usage" : "outside";
+}
+
+type Answer = "ok" | Exclude<ReachReason, "dm_off">;
+type Row = Readonly<Record<AgentRelation, Answer>>;
+
+const row = (inside: Answer, usage: Answer, outside: Answer): Row => ({
+  inside,
+  usage,
+  outside,
+});
+const everywhere = (answers: Row): Record<ReachPlace, Row> => ({
+  public_channel: answers,
+  private_channel: answers,
+  dm: answers,
+  web: answers,
+});
+
+// A `view_session` row is a session at its place's own share (a private
+// channel's follows the channel, any other reads workspace) that the person
+// neither made nor was named on.
+const REACH: Record<ReachAct, Record<ReachPlace, Row>> = {
+  list_manage: everywhere(row("ok", "not_found", "not_found")),
+  list_callable: everywhere(row("ok", "not_found", "not_found")),
+  start: everywhere(row("ok", "role", "agent_private")),
+  continue: everywhere(row("ok", "ok", "agent_private")),
+  view_session: {
+    public_channel: row("ok", "not_found", "not_found"),
+    private_channel: row("ok", "ok", "not_found"),
+    dm: row("not_found", "not_found", "not_found"),
+    web: row("ok", "not_found", "not_found"),
+  },
+};
+
+export type ReachQuestion = {
+  relation: AgentRelation;
+  place: ReachPlace;
+  act: ReachAct;
+  /** `private_channel` only: false when not confirmed. */
+  channelMember?: boolean;
+  /** A DM whose person and switch the caller has read. */
+  dm?: { own: boolean; enabled: boolean };
+  /** The session, for `view_session` and `continue` when not judged apart. */
+  session?: {
+    scope: SessionShareScope;
+    owns: boolean;
+    /** Reached as a named person or through a team it is shared with. */
+    named: boolean;
+    /** Its agent is one the holding team still holds. */
+    heldAgent: boolean;
+  };
+};
+
+export type Reach<R extends ReachReason = ReachReason> =
+  | { allowed: true }
+  | { allowed: false; reason: R };
+
+function sight(
+  relation: AgentRelation,
+  place: ReachPlace,
+  session: ReachQuestion["session"],
+): Answer {
+  const shared = REACH.view_session[place][relation];
+  if (session === undefined) return shared;
+  const follows =
+    session.scope ===
+    (place === "private_channel" ? "private_channel" : "workspace");
+  if (session.owns || session.named || (follows && session.heldAgent)) {
+    return place === "private_channel" && relation === "outside"
+      ? "not_found"
+      : "ok";
+  }
+  return follows ? shared : "not_found";
+}
+
+export function decideReach(
+  question: ReachQuestion & { dm?: undefined },
+): Reach<Exclude<ReachReason, "dm_off">>;
+export function decideReach(question: ReachQuestion): Reach;
+export function decideReach(question: ReachQuestion): Reach {
+  const { relation, place, act, dm, session } = question;
+  const refused = (reason: ReachReason): Reach => ({ allowed: false, reason });
+  if (dm?.own === false) return refused("not_found");
+  if (place === "private_channel" && question.channelMember !== true) {
+    return refused("not_found");
+  }
+  // A start in a DM that is off is told so whoever asks; a message there is
+  // judged on use first.
+  if (act === "start" && dm?.enabled === false) return refused("dm_off");
+  const answer =
+    act === "view_session"
+      ? sight(relation, place, session)
+      : REACH[act][place][relation];
+  // Their own DM with an agent they may not use reads as one with a missing
+  // agent.
+  if (answer !== "ok") {
+    return refused(dm && act === "continue" ? "not_found" : answer);
+  }
+  if (act === "continue") {
+    if (session && sight(relation, place, session) !== "ok") {
+      return refused("not_found");
+    }
+    if (dm?.enabled === false) return refused("dm_off");
+  }
+  return { allowed: true };
+}

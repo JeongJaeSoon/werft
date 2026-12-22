@@ -3,6 +3,7 @@ import type { AgentCard, AgentRelease } from "@werft-ai/contracts";
 export const RELEASE_AREAS = [
   "repositories",
   "model",
+  "instructions",
   "tools",
   "settings",
   "secrets",
@@ -214,6 +215,9 @@ export function releaseChanges(
     tools: _toolsB,
     ...configB
   } = after.runtime_config_snapshot;
+  // No instructions compare as an empty text, so the diff shows every line.
+  const agentsMdA = cardA?.agents_md ?? "";
+  const agentsMdB = cardB?.agents_md ?? "";
   const changes: ReleaseChange[] = [
     // No GitHub pin is every repository the workspace allows, not none.
     ...optionalListChange(
@@ -235,6 +239,17 @@ export function releaseChanges(
       judgmentA ?? cardA?.judgment_model,
       judgmentB ?? cardB?.judgment_model,
     ),
+    ...(agentsMdA === agentsMdB
+      ? []
+      : [
+          {
+            area: "instructions",
+            field: { key: "agentsMd" },
+            kind: "text",
+            before: agentsMdA,
+            after: agentsMdB,
+          } as const,
+        ]),
     ...listChange(
       "tools",
       "tools",

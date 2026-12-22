@@ -54,6 +54,7 @@ import {
 } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
 import {
+  bindingStatusAfter,
   channelBindingKind,
   lockChannelKind,
   lockChannelSessions,
@@ -67,6 +68,7 @@ import {
   stopChannelWork,
 } from "./channel-stop.ts";
 import { bindingModeRead, insertDmBindingRow } from "./dm-rows.ts";
+import { tellChannelNowPublic } from "./slack-channel-notices.ts";
 import {
   ACTIVE_OR_LEFT,
   channelOf,
@@ -1451,16 +1453,7 @@ async function channelKindChanged(
       current.agentId.toLowerCase() === place.agentId.toLowerCase();
     if (current !== null && other) {
       const nowPrivate = kind === "private_channel";
-      // A private channel waits for approval; a left one keeps its kind,
-      // which only a private binding may be in.
-      const status =
-        current.status === "ready" || current.status === "pending_approval"
-          ? nowPrivate
-            ? "pending_approval"
-            : "ready"
-          : current.status === "left"
-            ? null
-            : current.status;
+      const status = bindingStatusAfter(current.status, nowPrivate);
       if (status !== null) {
         await tx
           .update(surfaceBindings)
@@ -1495,10 +1488,16 @@ async function channelKindChanged(
         binding = nowPrivate ? "now_private" : "now_public";
       }
     }
-    return {
-      binding,
-      ...(await moveChannelSessionScope(tx, place, kind, held, change, losing)),
-    };
+    const plan = await moveChannelSessionScope(
+      tx,
+      place,
+      kind,
+      held,
+      change,
+      losing,
+    );
+    const told = await tellChannelNowPublic(tx, place, current, plan, change);
+    return { binding, told, ...plan };
   });
 }
 

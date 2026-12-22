@@ -32,7 +32,6 @@ import type {
   Session,
   SessionCreated,
   SessionId,
-  SessionShare,
   SessionSummary,
   SessionUsage,
   TerminateAccepted,
@@ -55,7 +54,6 @@ export interface Sessions {
     options?: RequestOptions,
   ): PagePromise<SessionSummary>;
   usage(id: SessionId, options?: RequestOptions): Promise<SessionUsage>;
-  share(id: SessionId, options?: RequestOptions): Promise<SessionShare>;
   interrupt(
     id: SessionId,
     params: InterruptParams,
@@ -199,18 +197,6 @@ export function sessions(context: Context): Sessions {
         "read",
         ({ signal, headers }) =>
           api.GET("/v1/sessions/{id}/usage", {
-            params: { path: { id } },
-            signal,
-            headers,
-          }),
-        options,
-      ),
-    share: (id, options) =>
-      call(
-        policy,
-        "read",
-        ({ signal, headers }) =>
-          api.GET("/v1/sessions/{id}/share", {
             params: { path: { id } },
             signal,
             headers,

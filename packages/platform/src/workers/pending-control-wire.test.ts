@@ -5,11 +5,21 @@ import {
   pendingControlResponseSchema,
 } from "@werft-ai/contracts";
 
+import type {
+  PendingControlQuiet,
+  WorkerPendingStore,
+} from "../sessions/ports/pending-requests.ts";
+import { testCatalog } from "../testing/catalog-fakes.ts";
+import { acceptAllCheckpoints } from "../testing/checkpoints.ts";
 import {
   controlIntentOf,
   pendingControlInputOf,
 } from "./pending-control-wire.ts";
-import type { WorkerFence } from "./ports/worker-unit-of-work.ts";
+import type {
+  WorkerFence,
+  WorkerUnitOfWork,
+} from "./ports/worker-unit-of-work.ts";
+import { createWorkerGateway } from "./worker-gateway.ts";
 
 const fence: WorkerFence = {
   sessionId: crypto.randomUUID(),
@@ -86,5 +96,83 @@ describe("controlIntentOf", () => {
 
   test("no control goes out as null", () => {
     expect(controlIntentOf(null)).toBeNull();
+  });
+});
+
+describe("quietPendingControl", () => {
+  /** A gateway whose store answers `quiet`, counting what the old path costs. */
+  function gatewayAnswering(quiet: PendingControlQuiet) {
+    const calls = { resolveCredential: 0, pendingControlAtomic: 0 };
+    const work = {
+      resolveCredential: async () => {
+        calls.resolveCredential += 1;
+        return {
+          kind: "session",
+          attemptId: fence.attemptId,
+          sessionId: fence.sessionId,
+          leaseEpoch: fence.leaseEpoch,
+          executionGeneration: fence.executionGeneration,
+          authRevision: fence.authRevision,
+        };
+      },
+    } as unknown as WorkerUnitOfWork;
+    const pending = {
+      pendingControlQuiet: async () => quiet,
+      pendingControlAtomic: async () => {
+        calls.pendingControlAtomic += 1;
+        return { outcome: "ok", control: null, answers: [] };
+      },
+    } as unknown as WorkerPendingStore;
+    const gateway = createWorkerGateway({
+      work,
+      pending,
+      catalog: testCatalog({}),
+      checkpoints: acceptAllCheckpoints,
+      options: {
+        sessionBudget: { costUsd: 1_000, tokens: null },
+        leaseTtlMs: 2_000,
+      },
+    });
+    return { gateway, calls };
+  }
+
+  test("a stale verdict is the fenced read's 409 STALE_EPOCH, asked of nothing else", async () => {
+    const { gateway, calls } = gatewayAnswering("stale");
+    await expect(
+      gateway.quietPendingControl("wsc_token", poll()),
+    ).rejects.toMatchObject({
+      status: 409,
+      code: "STALE_EPOCH",
+      message: "Another epoch owns this session",
+    });
+    expect(calls).toEqual({ resolveCredential: 0, pendingControlAtomic: 0 });
+  });
+
+  test("an empty verdict is the empty answer, asked of nothing else", async () => {
+    const { gateway, calls } = gatewayAnswering("empty");
+    expect(await gateway.quietPendingControl("wsc_token", poll())).toEqual({
+      control: null,
+      answers: [],
+    });
+    expect(calls).toEqual({ resolveCredential: 0, pendingControlAtomic: 0 });
+  });
+
+  test("an ask verdict is left to the old path, which authenticates once and reads once", async () => {
+    const { gateway, calls } = gatewayAnswering("ask");
+    const request = poll();
+    expect(await gateway.quietPendingControl("wsc_token", request)).toBeNull();
+    const principal = await gateway.authenticate("wsc_token");
+    await gateway.pendingControl(principal, request, true);
+    expect(calls).toEqual({ resolveCredential: 1, pendingControlAtomic: 1 });
+  });
+
+  test("a poll that reports is never asked quietly", async () => {
+    const { gateway } = gatewayAnswering("stale");
+    expect(
+      await gateway.quietPendingControl(
+        "wsc_token",
+        poll({ settled: [{ request_id: "req_1", outcome: "expired" }] }),
+      ),
+    ).toBeNull();
   });
 });

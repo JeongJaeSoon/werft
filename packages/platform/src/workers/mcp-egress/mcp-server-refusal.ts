@@ -73,6 +73,7 @@ export async function recordWorkspaceMcpServerRefusal(
       tool: report.tool,
       upstream_status: report.status,
       reason,
+      ...state.routine,
     },
     message,
   };

@@ -62,6 +62,10 @@ docker network ls --filter label=werft.worker-network=true \
 
 주소 풀이 소진되면 Werft는 `LAUNCH_FAILED`로 실패시키지 않고 `wait_reason: waiting_for_capacity`로 대기하며 scheduler 로그에 `Execution waiting for room; nothing was built`를 남긴다. 네트워크 회수는 `terminate`와 매 5초 scheduler pass의 `reconcileNetworks`가 이중으로 수행하며, proxy가 재생성되면 다음 pass에서 다시 붙인다.
 
+## worker 컨테이너를 멈출 때
+
+worker 컨테이너는 만들 때 `StopTimeout`으로 멈춤 신호 뒤 120초를 받는다. `docker stop`, `docker restart`, 호스트 정비로 멈춰도 worker는 진행 중인 턴을 최대 100초 기다려 끝내고 checkpoint를 남긴 뒤 놓는다. `docker stop -t`로 더 짧은 값을 주면 그만큼 일찍 SIGKILL이 와서 턴이 잘린다. 이 값을 새기기 전에 뜬 컨테이너는 다음 launch까지 Docker 기본 10초다.
+
 ## 확인
 
 - **workspace 이전**: 명령이 manifest 일치를 보고하고 원본이 제거됐는지 확인한 뒤, 새 worker에서 작업 트리와 세션 재개를 확인한다.

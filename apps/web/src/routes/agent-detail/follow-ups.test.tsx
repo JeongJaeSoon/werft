@@ -268,7 +268,7 @@ describe("에이전트 대화 탭의 지켜보는 일", () => {
     expect(rows[0]?.textContent).toContain("꺼짐");
     expect(rows[0]?.textContent).toContain("사람이 껐습니다");
     expect(rows[1]?.textContent).toContain("다시 보지 못함");
-    expect(rows[1]?.textContent).toContain("팀 예산이 모자랐습니다");
+    expect(rows[1]?.textContent).toContain("에이전트 예산이 모자랐습니다");
     expect(rows[2]?.textContent).toContain("다시 봄");
     expect(within(list).queryAllByRole("button").length).toBe(0);
     expect(

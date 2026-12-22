@@ -11,7 +11,7 @@ import type {
 import {
   createFakeSlackWebApi,
   type FakeSlackUser,
-} from "@werft-ai/testkit/fake-slack-api";
+} from "@werft-ai/testkit/fakes/slack";
 import {
   createSlackChannelGuests,
   readPeoplePages,

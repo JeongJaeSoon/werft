@@ -14,8 +14,6 @@ import {
   conversationRuntimeIdSchema,
   conversationTopicIdSchema,
   conversationTurnIdSchema,
-  DEFAULT_USER_LOCALE,
-  SLACK_NOTICE_MESSAGES,
 } from "@werft-ai/contracts";
 import {
   conversationCallReserve,
@@ -115,7 +113,7 @@ async function place(
   await saveBudgetLimit(
     db,
     WORKSPACE,
-    { kind: "team", teamId },
+    { kind: "agent", agentId: AGENT },
     { costUsd: null, tokens: options.budgetTokens ?? reserve.tokens * 100 },
   );
   const installationId = randomUUID();
@@ -728,12 +726,13 @@ describe("the unasked turn of a judgment that spoke (v1-b/U1)", () => {
     });
   }
 
-  test("its calls are the agent's team's, refused past 80% of the account", async () => {
+  test("its calls are the agent's own work on the agent's account: refused from 80% of its budget, under the 100% a mention is held to", async () => {
     const reserve = conversationCallReserve(LIMITS);
     for (const [tokens, outcome] of [
       [reserve.tokens * 100, "ok"],
-      // One call's reserve is all the account holds: past root none's 80%.
-      [reserve.tokens, "refused"],
+      // One call's reserve is five sixths of the budget: past root none's
+      // 80%, and under the whole of it.
+      [Math.floor(reserve.tokens * 1.2), "refused"],
     ] as const) {
       await fresh();
       const at = await place({ budgetTokens: tokens });
@@ -749,6 +748,10 @@ describe("the unasked turn of a judgment that spoke (v1-b/U1)", () => {
       if (granted.outcome === "refused") {
         expect(granted.rootKind).toBe("none");
       }
+      const accounts = await client.query<{ kind: string; id: string }>(
+        "SELECT owner_kind AS kind, owner_id AS id FROM budget_accounts",
+      );
+      expect(accounts.rows).toEqual([{ kind: "agent", id: AGENT }]);
     }
   });
 });
@@ -1071,18 +1074,17 @@ describe("an unasked turn the budget refused, told in its thread", () => {
       )
     ).rows;
 
-  test("a person's reply (m1_engaged) is told its team's budget line once, in the post's thread", async () => {
+  const AGENT_LIMIT_LINE = toldNow(
+    "The agent's monthly budget limit was reached, so the model could not be called. It lifts on the 1st of next month (UTC), or sooner when a workspace admin raises the limit",
+  );
+
+  test("a person's reply (m1_engaged) is told the agent's budget line once, in the post's thread", async () => {
     const turnId = await refused("m1_engaged");
     expect(await retries().tell(turnId, "budget")).toBe("enqueued");
     // Another pass on the same turn: the turn's one line, not a second.
     expect(await retries().tell(turnId, "budget")).toBe("duplicate");
     expect(await lines()).toEqual([
-      {
-        text: toldNow(
-          SLACK_NOTICE_MESSAGES[DEFAULT_USER_LOCALE].budgetAccountTeam,
-        ),
-        thread_ts: "100.000001",
-      },
+      { text: AGENT_LIMIT_LINE, thread_ts: "100.000001" },
     ]);
   });
 
@@ -1115,10 +1117,7 @@ describe("an unasked turn the budget refused, told in its thread", () => {
     await keptAs(turnId, { reserve: null });
     expect(await retries().tell(turnId, "budget")).toBe("enqueued");
     expect(await lines()).toEqual([
-      {
-        text: `The agent team's monthly budget limit was reached, so the model could not be called. It lifts on ${nextFirstIn("UTC")} (UTC), or sooner when a workspace admin raises the limit`,
-        thread_ts: "100.000001",
-      },
+      { text: AGENT_LIMIT_LINE, thread_ts: "100.000001" },
     ]);
   });
 
@@ -1131,7 +1130,7 @@ describe("an unasked turn the budget refused, told in its thread", () => {
     expect(await retries().tell(turnId, "budget")).toBe("enqueued");
     expect(await lines()).toEqual([
       {
-        text: `The agent team's monthly budget limit was reached, and either the model has no known price or this budget had a call this month whose cost could not be counted, so the model was not called. The budget limit and the second case lift on ${nextFirstIn("Asia/Seoul")} (Asia/Seoul); a workspace admin can raise the budget limit sooner. If the model has no known price, switch to one with a known price or ask a workspace admin`,
+        text: `The agent's monthly budget limit was reached, and either the model has no known price or this budget had a call this month whose cost could not be counted, so the model was not called. The budget limit and the second case lift on ${nextFirstIn("Asia/Seoul")} (Asia/Seoul); a workspace admin can raise the budget limit sooner. If the model has no known price, switch to one with a known price or ask a workspace admin`,
         thread_ts: "100.000001",
       },
     ]);
@@ -1149,10 +1148,7 @@ describe("an unasked turn the budget refused, told in its thread", () => {
     expect(permit).toEqual({ refused_by: null, cost: null });
     expect(await retries().tell(turnId, "budget")).toBe("enqueued");
     expect(await lines()).toEqual([
-      {
-        text: `The agent team's monthly budget limit was reached, so the model could not be called. It lifts on ${nextFirstIn("UTC")} (UTC), or sooner when a workspace admin raises the limit`,
-        thread_ts: "100.000001",
-      },
+      { text: AGENT_LIMIT_LINE, thread_ts: "100.000001" },
     ]);
   });
 
@@ -1163,7 +1159,7 @@ describe("an unasked turn the budget refused, told in its thread", () => {
     expect(await lines()).toEqual([
       {
         text: toldNow(
-          SLACK_NOTICE_MESSAGES.en.budgetAccountTeamAndUnknownPrice,
+          "The agent's monthly budget limit was reached, and either the model has no known price or this budget had a call this month whose cost could not be counted, so the model was not called. The budget limit and the second case lift on the 1st of next month (UTC); a workspace admin can raise the budget limit sooner. If the model has no known price, switch to one with a known price or ask a workspace admin",
         ),
         thread_ts: "100.000001",
       },

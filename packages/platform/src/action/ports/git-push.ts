@@ -39,6 +39,19 @@ export type GitPushInput = {
   deadline: number;
   /** Absent, or with no bundle, no commit is checked (a host without a ledger). */
   attribution?: GitPushAttribution;
+  /**
+   * Set when the bundles leave out the history the remote has (a light
+   * checkpoint). `commits` are that history's tips and `needs` the
+   * prerequisites the bundle headers name. With `fetch`, `remoteUrl` is the
+   * repository the checkpoint was cloned from and `commits` are fetched from
+   * it before the bundles open. Without, it is another repository, which
+   * does not have them, and the bundles are opened as they are.
+   */
+  remoteBase?: {
+    commits: readonly string[];
+    fetch: boolean;
+    needs: readonly string[];
+  };
 };
 
 export type GitPushResult =

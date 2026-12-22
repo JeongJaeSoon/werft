@@ -16,7 +16,7 @@ import {
   createThreadPostTexts,
   READ_TOOL_DATA_NOTE,
 } from "@werft-ai/platform";
-import { createFakeSlackWebApi } from "@werft-ai/testkit/fake-slack-api";
+import { createFakeSlackWebApi } from "@werft-ai/testkit/fakes/slack";
 import { createSlackAudience } from "./slack-audience.ts";
 import {
   createSlackBotApi,

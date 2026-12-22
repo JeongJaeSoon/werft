@@ -60,11 +60,7 @@ const STATE = {
   tokens: "teamBudget.state.tokens",
   both: "teamBudget.state.both",
 } as const;
-/**
- * What one part spent this month and its share of the limit. Whether the
- * agent's own work stopped is the server's judgment, on spent and reserved
- * together; shown in words beside the dot, never by colour alone.
- */
+/** What one part spent this month and its share of the limit. */
 function PartUsage({
   part,
   usage,
@@ -94,22 +90,6 @@ function PartUsage({
           ? null
           : ` · ${t("teamBudget.usage.percent", { percent })}`}
       </Text>
-      {figures.agent_stopped ? (
-        <Text as="p" variant="meta">
-          <StatusText status="failed" className="items-start whitespace-normal">
-            {t("teamBudget.usage.stopped", {
-              percent: usage.agent_stop_percent,
-            })}
-          </StatusText>
-        </Text>
-      ) : null}
-      {figures.agent_stopped !== null && figures.reserved > 0 ? (
-        <Text as="p" variant="meta">
-          {t("teamBudget.usage.reserved", {
-            amount: amount(figures.reserved),
-          })}
-        </Text>
-      ) : null}
     </div>
   );
 }
@@ -212,17 +192,10 @@ export function TeamBudget({ teamId }: { readonly teamId: string }) {
     usage?.time_zone === undefined || usage.time_zone === "UTC"
       ? undefined
       : usage.time_zone;
-  const monthText =
+  const description =
     zone === undefined
       ? t("teamBudget.description")
       : t("teamBudget.descriptionZoned", { zone });
-  const description =
-    usage === undefined
-      ? monthText
-      : [
-          monthText,
-          t("teamBudget.stopAt", { percent: usage.agent_stop_percent }),
-        ].join(locale === "ja" ? "" : " ");
   const section = (
     body: ReactNode,
     foot?: ReactNode,
@@ -302,11 +275,6 @@ export function TeamBudget({ teamId }: { readonly teamId: string }) {
             {t(STATE[state])}
           </StatusText>
         </Text>
-        {state === "none" ? (
-          <Alert variant="amber">
-            <AlertDescription>{t("teamBudget.noneWarning")}</AlertDescription>
-          </Alert>
-        ) : null}
         {usage === undefined ? null : (
           <Text as="p" variant="meta">
             {zone === undefined

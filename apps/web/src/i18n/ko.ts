@@ -9,6 +9,7 @@ import { agentCredentialsKo } from "./agent-credentials.ts";
 import { agentEmergencyStopKo } from "./agent-emergency-stop.ts";
 import { agentFollowUpsKo } from "./agent-follow-ups.ts";
 import { agentGitHubKo } from "./agent-github.ts";
+import { agentInstructionsKo } from "./agent-instructions.ts";
 import { agentListKo } from "./agent-list.ts";
 import { agentMemoryKo } from "./agent-memory.ts";
 import { agentNewKo } from "./agent-new.ts";
@@ -17,6 +18,7 @@ import { agentReleasesKo } from "./agent-releases.ts";
 import { agentRoutinesKo } from "./agent-routines.ts";
 import { agentSettingsKo } from "./agent-settings.ts";
 import { agentSkillsKo } from "./agent-skills.ts";
+import { agentUsageKo } from "./agent-usage.ts";
 import { apiKeysKo } from "./api-keys.ts";
 import { auditLogKo } from "./audit-log.ts";
 import { authKo } from "./auth.ts";
@@ -39,6 +41,7 @@ import { memoryAccessKo } from "./memory-access.ts";
 import { modelsKo } from "./models.ts";
 import { networkAccessKo } from "./network-access.ts";
 import { outputsKo } from "./outputs.ts";
+import { permissionsKo } from "./permissions.ts";
 import { preferencesKo } from "./preferences.ts";
 import { rosterKo } from "./roster.ts";
 import { runtimePackagesKo } from "./runtime-packages.ts";
@@ -53,6 +56,7 @@ import { skillRepositoryKo } from "./skill-repository.ts";
 import { skillRepositorySkillsKo } from "./skill-repository-skills.ts";
 import { skillRepositoryWaitKo } from "./skill-repository-wait.ts";
 import { skillReviewKo } from "./skill-review.ts";
+import { slackChannelKindCheckKo } from "./slack-channel-kind-check.ts";
 import { teamBudgetKo } from "./team-budget.ts";
 import { teamsKo } from "./teams.ts";
 import { usageKo } from "./usage.ts";
@@ -273,7 +277,7 @@ export const slackKo = {
   "slack.judgments.hintOn":
     "부르면 답하기가 켜져 있어, 끼어들기로 판단한 글에는 대화 턴이 답합니다(턴이 답하지 않기로 할 수도 있습니다).",
   "slack.judgments.knobs":
-    "판단이 너무 잦거나 드물면 채널의 듣기 설정, 저장소의 에이전트 지침(AGENTS.md)으로 맞춥니다. 판단 비용은 팀의 월 예산으로 정합니다.",
+    "판단이 너무 잦거나 드물면 채널의 듣기 설정, 저장소의 에이전트 지침(AGENTS.md)으로 맞춥니다. 판단 비용은 이 에이전트의 월 예산에서 나갑니다.",
   "slack.judgments.forbidden":
     "판단 기록은 워크스페이스 어드민과 이 에이전트의 관리자만 봅니다.",
   "slack.judgments.loading": "판단 기록을 불러오는 중입니다",
@@ -484,6 +488,8 @@ export const ko = {
   ...agentOverviewKo,
   ...agentAdminsKo,
   ...agentBudgetKo,
+  ...permissionsKo,
+  ...agentUsageKo,
   ...modelsKo,
   ...settingsKo,
   ...sessionsKo,
@@ -497,6 +503,7 @@ export const ko = {
   ...loginProvidersKo,
   ...executionLimitsKo,
   ...budgetTimeZoneKo,
+  ...slackChannelKindCheckKo,
   ...auditLogKo,
   ...outputsKo,
   ...sessionTaskKo,
@@ -517,6 +524,7 @@ export const ko = {
   ...githubKo,
   ...githubUserLinkKo,
   ...agentGitHubKo,
+  ...agentInstructionsKo,
   ...agentAccessKo,
   ...agentConversationsKo,
   ...agentFollowUpsKo,

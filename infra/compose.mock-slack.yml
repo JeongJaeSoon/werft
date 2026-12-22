@@ -1,5 +1,5 @@
 # Opt-in overlay: Sign in with Slack against a mock IdP
-# (packages/testkit/src/mock-slack-oidc-main.ts, run from the control-host
+# (packages/testkit/src/fakes/slack-oidc-main.ts, run from the control-host
 # image), so linking a Slack account can be driven end to end without a
 # Slack app. Consent is automatic and returns MOCK_SLACK_TEAM_ID and
 # MOCK_SLACK_USER_ID, or the mock_team/mock_user query parameters added to
@@ -16,7 +16,7 @@ services:
     profiles: ["apps"]
     # Built by the api service in the same `up --build`; never pulled.
     pull_policy: never
-    command: ["bun", "run", "/app/packages/testkit/src/mock-slack-oidc-main.ts"]
+    command: ["bun", "run", "/app/packages/testkit/src/fakes/slack-oidc-main.ts"]
     environment:
       MOCK_SLACK_PORT: "4020"
       MOCK_SLACK_PUBLIC_URL: http://mock-slack:4020

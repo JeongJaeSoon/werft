@@ -137,7 +137,8 @@ export function heartbeatCall(deps: {
   hashToken: (token: string) => WorkerTokenHash;
   admit: (token: string | null, request: HeartbeatRequest) => Promise<void>;
   now: () => Date;
-  leaseTtlMs: number;
+  /** Read per beat: the lease an api that is leaving gives is longer. */
+  leaseTtlMs: () => number;
   credentialTtlMs: number;
 }) {
   return async (
@@ -159,7 +160,7 @@ export function heartbeatCall(deps: {
         tokenHash: deps.hashToken(token),
         fence: fenceOf(request),
         now: deps.now(),
-        leaseTtlMs: deps.leaseTtlMs,
+        leaseTtlMs: deps.leaseTtlMs(),
         attemptState: request.attempt_state,
         ...(request.transcript === undefined
           ? {}

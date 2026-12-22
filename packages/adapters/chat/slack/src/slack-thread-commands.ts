@@ -1,17 +1,43 @@
-import { type SlackNoticeMessage, slackUserKindOf } from "@werft-ai/contracts";
 import {
+  type SessionDetail,
+  type SlackNotice,
+  type SlackNoticeMessage,
+  slackUserKindOf,
+} from "@werft-ai/contracts";
+import {
+  type Caller,
   inboundHandling,
   type JudgmentBufferStore,
   lifecycleStopOf,
+  messageOf,
+  RETRYABLE_SESSION_CODES,
+  type SessionLinkStore,
+  type SessionService,
+  SessionServiceError,
   type SurfaceBindingLookup,
   type SurfaceInboundClaim,
+  type SurfaceOutboxCards,
   type ThreadCommand,
+  type ThreadConversationReadable,
   threadCommandOf,
 } from "@werft-ai/platform";
+import type { SlackBotApi } from "./slack-config-api.ts";
+import {
+  authorizeSlackInput,
+  type SlackInput,
+  slackCallerOf,
+} from "./slack-decision.ts";
 import { unescapeSlackText } from "./slack-entities.ts";
 import type { SlackInboxLogger } from "./slack-inbox.ts";
 import { withoutBotMention } from "./slack-mention.ts";
 import type { SlackNoticeSink } from "./slack-notice-sink.ts";
+import {
+  sessionUrl,
+  slackAiLabelSuffix,
+  withSlackAiLabel,
+} from "./slack-outbox-render.ts";
+import { slackOwnershipLostNotice } from "./slack-prompts.ts";
+import { stoppedWorkNotice } from "./slack-stopped-work.ts";
 
 /**
  * A person's `!` command alone, in a post put to the agent (a mention, or any
@@ -52,15 +78,169 @@ const ANSWER = (
       ? "commandHelpStop"
       : "commandHelp";
 
-export type ThreadCommandDeps = {
+export type ThreadCommandDeps = Parameters<typeof authorizeSlackInput>[0] & {
   buffer: Pick<JudgmentBufferStore, "place">;
   bindings: Pick<
     SurfaceBindingLookup,
     "ensureDmBinding" | "findLiveSlackChannel"
   >;
   notices: Pick<SlackNoticeSink, "record">;
+  sessions: Pick<SessionService, "getSession">;
+  sessionLinks: Pick<SessionLinkStore, "statusOf">;
+  threadConversations: ThreadConversationReadable;
   logger: SlackInboxLogger;
+  connectUrl: string;
 };
+
+/**
+ * The lines of a status of work, in the order they are read: where it
+ * stands, how its turn goes, then whether its thread is muted.
+ */
+export function slackWorkStatus(
+  detail: Pick<
+    SessionDetail,
+    | "admission_state"
+    | "pause_reason"
+    | "pending_request_count"
+    | "last_turn_cut_off"
+    | "current_turn_id"
+    | "queued_turn_count"
+  >,
+  facts: Awaited<ReturnType<SessionLinkStore["statusOf"]>>,
+  now: Date,
+): SlackNotice[] {
+  const lines: SlackNotice[] = [];
+  const admission = detail.admission_state;
+  const { on } = facts;
+  if (
+    admission === "stopping" ||
+    admission === "stopped" ||
+    admission === "pausing" ||
+    admission === "paused"
+  ) {
+    const pauseReason = detail.pause_reason ?? null;
+    lines.push({ message: stoppedWorkNotice({ admission, pauseReason }) });
+  } else if (admission === "recovery_required") {
+    lines.push({ message: "needsPersonRecovery" });
+  } else if (detail.pending_request_count > 0) {
+    lines.push({
+      message: "statusNeedsInput",
+      count: detail.pending_request_count,
+    });
+  } else if (detail.last_turn_cut_off) {
+    lines.push({ message: "statusCutOff" });
+  } else if (on !== null) {
+    const started = detail.current_turn_id === null ? null : on.startedAt;
+    lines.push(
+      started === null
+        ? { message: "statusStarting" }
+        : {
+            message: "statusRunning",
+            count: Math.max(
+              1,
+              Math.floor((now.getTime() - started.getTime()) / 60_000),
+            ),
+          },
+    );
+    if (on.run > 1) lines.push({ message: "statusRetrying", count: on.run });
+    // The turn about to start is one of the queued, not one waiting.
+    const waiting =
+      detail.queued_turn_count - (detail.current_turn_id === null ? 1 : 0);
+    if (waiting > 0) lines.push({ message: "statusQueued", count: waiting });
+  } else if (facts.lastEndedAt !== null) {
+    lines.push({ message: "statusIdle", time: facts.lastEndedAt });
+  } else {
+    lines.push({ message: "statusNothing" });
+  }
+  if (facts.muted) lines.push({ message: "statusMuted" });
+  return lines;
+}
+
+/**
+ * `!status`: what its writer alone reads. Work is told only to whoever may
+ * read its session, one the decision refuses told why instead; a thread with
+ * no work, to anyone the agent hears. Empty: nothing to tell (the app or the
+ * channel gone, or a refusal with no notice).
+ */
+async function statusOf(
+  deps: ThreadCommandDeps,
+  post: {
+    claim: Pick<SurfaceInboundClaim, "appId" | "agentId" | "teamId">;
+    agentId: string;
+    user: SlackInput["user"];
+    channelId: string;
+    threadTs: string;
+    dm: boolean;
+    work: { linkId: string; sessionId: string } | null;
+  },
+): Promise<SlackNotice[]> {
+  const { work } = post;
+  if (work === null) {
+    const turn = await deps.threadConversations.conversationTurnOf({
+      agentId: post.agentId,
+      teamId: post.claim.teamId,
+      channelId: post.channelId,
+      threadTs: post.threadTs,
+    });
+    if (turn === null) return [{ message: "statusNothing" }];
+    return turn.state === "answering"
+      ? [{ message: "statusAnswering" }]
+      : [{ message: "statusWaitingTurn", count: turn.seconds }];
+  }
+  const requestId = crypto.randomUUID();
+  const decided = await authorizeSlackInput(deps, {
+    event: {
+      appId: post.claim.appId,
+      teamId: post.claim.teamId,
+      agentId: post.claim.agentId,
+    },
+    user: post.user,
+    action: "session.read",
+    channel: { id: post.channelId, dm: post.dm },
+    resource: { kind: "session_link", id: work.linkId },
+    requestId,
+    connectUrl: deps.connectUrl,
+  });
+  if (decided.status === "dropped") return [];
+  if (decided.decision.outcome === "deny") {
+    if (decided.decision.reason_code === "error") {
+      throw new Error("Slack status decision failed");
+    }
+    const told = decided.notice;
+    if (told === null) return [];
+    return [told.message === "noRequestRight" ? STATUS_NO_READ : told];
+  }
+  const detail = await deps.sessions
+    .getSession(slackCallerOf(decided, requestId), work.sessionId)
+    .catch((error: unknown) => {
+      if (
+        !(error instanceof SessionServiceError) ||
+        RETRYABLE_SESSION_CODES.has(error.code)
+      ) {
+        throw error;
+      }
+      return null;
+    });
+  if (detail === null) return [STATUS_NO_READ];
+  const facts = await deps.sessionLinks.statusOf({
+    id: work.linkId,
+    sessionId: work.sessionId,
+  });
+  const [first, ...rest] = slackWorkStatus(detail, facts, new Date());
+  // "" with no console: no link.
+  const linkUrl = sessionUrl(
+    deps.connectUrl === "" ? null : new URL(deps.connectUrl).origin,
+    work.sessionId,
+  );
+  return first === undefined
+    ? []
+    : [
+        { ...first, ...(linkUrl === undefined ? {} : { link_url: linkUrl }) },
+        ...rest,
+      ];
+}
+
+const STATUS_NO_READ: SlackNotice = { message: "statusNoRead" };
 
 /**
  * Runs a person's `!` command where the handling table hears it: the post is
@@ -76,11 +256,16 @@ export async function runThreadCommand(
     workspaceId: string;
     agentId: string;
     installationId: string;
-    claim: Pick<SurfaceInboundClaim, "slackAppId" | "teamId">;
+    claim: Pick<
+      SurfaceInboundClaim,
+      "slackAppId" | "appId" | "agentId" | "teamId"
+    >;
     event: { channel: string; ts: string; user: string };
-    user: Parameters<typeof slackUserKindOf>[0];
+    user: Parameters<typeof slackUserKindOf>[0] & SlackInput["user"];
     threadTs: string;
     dm: boolean;
+    /** The thread's work: its link and session; null for none. */
+    route: { link: { id: string } | null; sessionId: string | null };
     /** The inbox row's ids, for the log. */
     ids: Record<string, unknown>;
   },
@@ -129,25 +314,179 @@ export async function runThreadCommand(
     return false;
   }
   const { name } = command;
-  // Each command its own branch; `help` and `unknown` only answer.
+  // Each command its own branch; `help`, `unknown` and `status` only answer.
+  let lines: SlackNotice[];
   switch (name) {
     case "help":
     case "unknown":
-      await deps.notices.record({
-        workspaceId: post.workspaceId,
-        agentId: post.agentId,
-        installationId: post.installationId,
-        slackAppId: post.slackAppId,
-        teamId: post.teamId,
-        channelId: post.channelId,
-        threadTs: post.threadTs,
-        slackUserId: post.event.user,
-        reason: `command_${name}`,
-        notice: { message: ANSWER(name, place.rollout === "on") },
-        onceKey: `${post.installationId}:${slackCommandKey(post)}`,
-      });
+      lines = [{ message: ANSWER(name, place.rollout === "on") }];
       break;
+    case "status": {
+      const { link, sessionId } = post.route;
+      const work =
+        link === null || sessionId === null
+          ? null
+          : { linkId: link.id, sessionId };
+      lines = await statusOf(deps, { ...post, work });
+      break;
+    }
+  }
+  const [notice, ...more] = lines;
+  if (notice !== undefined) {
+    await deps.notices.record({
+      workspaceId: post.workspaceId,
+      agentId: post.agentId,
+      installationId: post.installationId,
+      slackAppId: post.slackAppId,
+      teamId: post.teamId,
+      channelId: post.channelId,
+      threadTs: post.threadTs,
+      slackUserId: post.event.user,
+      reason: `command_${name}`,
+      notice,
+      ...(more.length === 0 ? {} : { more }),
+      onceKey: `${post.installationId}:${slackCommandKey(post)}`,
+    });
   }
   deps.logger.info("Slack command run", { ...post.ids, command: name });
   return true;
+}
+
+export type MentionContinueDeps = {
+  sessionLinks: Pick<SessionLinkStore, "cutOffTurn">;
+  sessions: Pick<SessionService, "continueTurn">;
+  outbox: Pick<SurfaceOutboxCards, "aiLabelFor">;
+  slack: Pick<SlackBotApi, "updateMessage">;
+  logger: SlackInboxLogger;
+  connectUrl: string;
+};
+
+/**
+ * A post no turn can be made of. `route`, false where the post is no person's
+ * mention, names the thread's work; a cut-off turn of it is gone on from only
+ * for an empty `message`: one too long to send is not a bare mention.
+ */
+export async function continueOnMention(
+  deps: MentionContinueDeps,
+  route: { link: { id: string } | null; sessionId: string | null } | false,
+  asked: {
+    decision: Parameters<typeof slackCallerOf>[0];
+    requestId: string;
+    agentId: string;
+    event: { channel: string; files?: unknown; attachments?: unknown };
+    botToken: string;
+    ids: Record<string, unknown>;
+    notice: (reason: string, text: SlackNotice) => Promise<unknown>;
+    message: string;
+  },
+): Promise<void> {
+  const went =
+    asked.message === "" &&
+    // A post that brought something is no bare mention.
+    asked.event.files === undefined &&
+    asked.event.attachments === undefined &&
+    route &&
+    route.link !== null &&
+    route.sessionId !== null
+      ? await continueCutTurn(deps, {
+          caller: slackCallerOf(asked.decision, asked.requestId),
+          linkId: route.link.id,
+          sessionId: route.sessionId,
+          agentId: asked.agentId,
+          channelId: asked.event.channel,
+          botToken: asked.botToken,
+          ids: asked.ids,
+        })
+      : null;
+  if (went === "failed") await asked.notice("failed", { message: "failed" });
+  deps.logger.info(
+    went === null
+      ? "Slack message has no text to send; ignored"
+      : "Slack bare mention goes on from the cut-off turn",
+    { ...asked.ids, ...(went === null ? {} : { outcome: went }) },
+  );
+}
+
+/**
+ * A bare mention in the thread of work whose last turn was cut off is
+ * [Continue] on that turn's notice, pressed by whoever mentioned, and the
+ * notice is redrawn as the press redraws it. Null where the session's last
+ * turn is no such turn, or the session is not active: a bare mention there
+ * stays ignored, and resumes no stopped work. `failed`: the session refused
+ * it, which its writer is told.
+ */
+async function continueCutTurn(
+  deps: MentionContinueDeps,
+  asked: {
+    caller: Caller;
+    linkId: string;
+    sessionId: string;
+    agentId: string;
+    channelId: string;
+    botToken: string;
+    ids: Record<string, unknown>;
+  },
+): Promise<"continued" | "superseded" | "failed" | null> {
+  const { sessionId } = asked;
+  const cut = await deps.sessionLinks.cutOffTurn({
+    id: asked.linkId,
+    sessionId,
+  });
+  if (cut === null) return null;
+  // Keyed `continue:<turn>`: the button, a mention, the web and the
+  // platform's own run again make one turn, whichever comes first.
+  const went = await deps.sessions
+    .continueTurn(asked.caller, sessionId, { turnId: cut.turnId })
+    .then(
+      () => "continued" as const,
+      (error: unknown) => {
+        if (
+          !(error instanceof SessionServiceError) ||
+          RETRYABLE_SESSION_CODES.has(error.code)
+        ) {
+          throw error;
+        }
+        if (error.code === "CONTROL_SUPERSEDED") return "superseded" as const;
+        deps.logger.warn("Slack bare mention refused by the session", {
+          ...asked.ids,
+          code: error.code,
+        });
+        return "failed" as const;
+      },
+    );
+  if (went === "failed" || cut.notice === null) return went;
+  const { ts, locale } = cut.notice;
+  try {
+    // "" with no console: the notice is redrawn with no link.
+    const linkUrl = sessionUrl(
+      deps.connectUrl === "" ? null : new URL(deps.connectUrl).origin,
+      sessionId,
+    );
+    const redrawn = slackOwnershipLostNotice({
+      locale,
+      sessionId,
+      turnId: cut.turnId,
+      reason: cut.reason,
+      continued: true,
+      ...(linkUrl === undefined ? {} : { linkUrl }),
+    });
+    const label =
+      (await deps.outbox.aiLabelFor({
+        agentId: asked.agentId,
+        sessionId,
+        turnId: cut.turnId,
+      })) ?? undefined;
+    await deps.slack.updateMessage?.(asked.botToken, {
+      channelId: asked.channelId,
+      ts,
+      text: redrawn.text + slackAiLabelSuffix(locale, label),
+      blocks: withSlackAiLabel(redrawn.blocks, locale, label),
+    });
+  } catch (error) {
+    deps.logger.warn("Slack notice update failed", {
+      ...asked.ids,
+      error: messageOf(error),
+    });
+  }
+  return went;
 }

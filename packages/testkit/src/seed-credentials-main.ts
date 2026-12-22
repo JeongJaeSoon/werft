@@ -63,7 +63,7 @@ if (seed.githubApps?.length) {
   };
   if (me.workspace === null) throw new Error("the owner has no workspace");
   for (const role of seed.githubApps) {
-    // App id 1: the one local-github-main.ts serves.
+    // App id 1: the one fakes/github-main.ts serves.
     await send("PUT", `/v1/workspaces/${me.workspace.id}/github-apps/${role}`, {
       app_id: 1,
       private_key: pem,

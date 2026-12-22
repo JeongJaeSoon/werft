@@ -126,10 +126,10 @@ export const deleteTeamResponseSchema = z
   .object({ receipt_id: receiptIdSchema })
   .strict();
 
-// A team's monthly budget limit (the agent team's budget account): what the
-// agent's own work (root none) is held to, months cut in UTC. Each part may be
-// unset; with neither the team has no limit, and the agent's own work is
-// refused. The cost fits the ledger's numeric(14, 6).
+// A team's monthly budget limit (the team's budget account). It gates no
+// agent's work, which is held to the agent's own budget. Each part may be
+// unset; with neither the team has no limit. The cost fits the ledger's
+// numeric(14, 6).
 export const TEAM_BUDGET_COST_USD_MAX = 99_999_999;
 export const teamBudgetLimitSchema = z
   .object({
@@ -171,7 +171,7 @@ const teamBudgetPartUsageSchema = <T extends z.ZodNumber>(amount: T) =>
       }),
       agent_stopped: z.boolean().nullable().meta({
         description:
-          "Spent and reserved together reached `agent_stop_percent` of this part's limit: the agents' own work is refused. Null: no limit.",
+          "A value of an earlier judgment: spent and reserved together reached `agent_stop_percent` of this part's limit. It gates nothing now. Null: no limit.",
       }),
     })
     .strict();
@@ -186,7 +186,8 @@ export const teamBudgetUsageSchema = z
         "The installation's budget time zone that cut this month: it starts at 00:00 on the 1st there. Absent from an API older than this field.",
     }),
     agent_stop_percent: z.number().int().min(1).max(100).meta({
-      description: "Where the agents' own work stops, in percent of a limit.",
+      description:
+        "The percent of a limit `agent_stopped` is judged against. It gates nothing now.",
     }),
     estimated_call_count: z.number().int().nonnegative().meta({
       description: "Calls in `spent` charged from an estimate.",

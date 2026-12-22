@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import type { EgressAccessRoute } from "@werft-ai/contracts";
 import { type AnyColumn, eq, inArray, type SQL, sql } from "drizzle-orm";
 import { agentIdOfRelease } from "../agents/index.ts";
 import { OPEN_TURN_STATUSES } from "../control-shared.ts";
@@ -6,7 +7,6 @@ import { DB_NOW } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import {
   attempts,
-  type EgressAccessRoute,
   egressAccesses,
   egressAccessReporters,
   sessions,
@@ -23,6 +23,8 @@ export type EgressAccessAddress = {
   host: string;
   port: number;
   network: "public" | "private";
+  /** The wildcard row's host that opened a forward address; none else. */
+  allowedBy?: string;
 };
 
 /** The turn the attempt has open now, the one the forward mark picks. */
@@ -78,6 +80,7 @@ export async function recordEgressAccess(
       hostTruncated: stored.truncated,
       port: input.port,
       network: input.network,
+      allowedBy: input.allowedBy ?? null,
     })
     .onConflictDoNothing()
     .returning({ id: egressAccesses.id });

@@ -199,6 +199,105 @@ describe("the authorizer's listener on a /forward question (PGlite)", () => {
     ]);
   });
 
+  test("a batch of counts is added to the rows of the token's attempt once, however often it is sent", async () => {
+    const { sessionId } = await forwarding();
+    const forward = listener();
+    const tally = (over: Record<string, unknown>) => ({
+      token_hash: Buffer.from(hashToken(WORKER_TOKEN)).toString("hex"),
+      route: "forward",
+      route_ref: null,
+      host: "api.example.com",
+      port: 443,
+      network: "public",
+      connections: 2,
+      bytes_sent: 10,
+      bytes_received: 200,
+      ...over,
+    });
+    const instanceId = crypto.randomUUID();
+    const send = async (sequence: number) => {
+      const response = await forward(
+        new Request("http://authorizer.internal/egress-accesses", {
+          method: "POST",
+          headers: { authorization: `Bearer ${BEARER}` },
+          body: JSON.stringify({
+            instance_id: instanceId,
+            sequence,
+            tallies: [
+              tally({}),
+              // The session's own repository: no ref, the session names it.
+              tally({
+                route: "repository",
+                host: "github.com",
+                connections: 1,
+              }),
+            ],
+          }),
+        }),
+      );
+      expect(response.status).toBe(204);
+    };
+    const rows = () =>
+      db
+        .select({
+          route: egressAccesses.route,
+          routeRef: egressAccesses.routeRef,
+          host: egressAccesses.host,
+          connections: egressAccesses.connections,
+          bytesSent: egressAccesses.bytesSent,
+          bytesReceived: egressAccesses.bytesReceived,
+        })
+        .from(egressAccesses)
+        .where(eq(egressAccesses.sessionId, sessionId))
+        .orderBy(egressAccesses.route);
+
+    // Two batches, the first sent twice: the repeat adds nothing.
+    await send(1);
+    await send(1);
+    await send(2);
+    expect(await rows()).toEqual([
+      {
+        route: "forward",
+        routeRef: null,
+        host: "api.example.com",
+        connections: 4,
+        bytesSent: 20,
+        bytesReceived: 400,
+      },
+      {
+        route: "repository",
+        routeRef: "sample-app",
+        host: "github.com",
+        connections: 2,
+        bytesSent: 20,
+        bytesReceived: 400,
+      },
+    ]);
+  });
+
+  test("a database that cannot take a batch answers 503 and adds nothing", async () => {
+    const { sessionId } = await forwarding();
+    await client.exec("DROP TABLE egress_access_reporters");
+    const response = await listener()(
+      new Request("http://authorizer.internal/egress-accesses", {
+        method: "POST",
+        headers: { authorization: `Bearer ${BEARER}` },
+        body: JSON.stringify({
+          instance_id: crypto.randomUUID(),
+          sequence: 1,
+          tallies: [],
+        }),
+      }),
+    );
+    expect(response.status).toBe(503);
+    expect(
+      await db
+        .select({ id: egressAccesses.id })
+        .from(egressAccesses)
+        .where(eq(egressAccesses.sessionId, sessionId)),
+    ).toEqual([]);
+  });
+
   test("an address with no entry is refused and leaves no row", async () => {
     const { sessionId } = await forwarding();
     const response = await listener()(ask("other.example.com"));

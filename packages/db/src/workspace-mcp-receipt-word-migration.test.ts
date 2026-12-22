@@ -249,6 +249,9 @@ beforeAll(async () => {
     "ALTER TABLE agents ADD COLUMN security_level text DEFAULT 'standard' NOT NULL",
   );
   await client.query(
+    "ALTER TABLE agents ADD COLUMN docker_policy text DEFAULT 'repository' NOT NULL",
+  );
+  await client.query(
     "INSERT INTO users (id, email, password_hash, display_name) VALUES ($1, $2, 'argon2id$placeholder', 'admin')",
     [admin, `${admin}@example.invalid`],
   );

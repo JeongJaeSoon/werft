@@ -45,14 +45,12 @@ const GUARDED = DECLARATIONS.filter(
 // The key kinds each route is open to, written out here and not read from the
 // table under test: a row changed in key-routes.ts differs from this list.
 const ALL: readonly ApiKeyKind[] = ["personal", "agent", "operator"];
-const PERSON: readonly ApiKeyKind[] = ["personal"];
 const EXPECTED = {
   getApiRoot: ALL,
   getAuthMe: ALL,
   createSession: ALL,
-  listSessions: ALL,
+  listSessions: ["personal", "operator"],
   getSession: ALL,
-  getSessionShare: ALL,
   getSessionUsage: ALL,
   listSessionOutputs: ALL,
   downloadSessionOutput: ALL,
@@ -75,9 +73,7 @@ const EXPECTED = {
   restartSession: ALL,
   resumeSession: ALL,
   decideSessionRecovery: ALL,
-  listAgents: ["agent"],
   listUsableAgents: ALL,
-  listConnectionOptions: PERSON,
   getReceipt: ALL,
 } as const satisfies Partial<Record<ApiOperationId, readonly ApiKeyKind[]>>;
 
@@ -258,6 +254,9 @@ describe("a key against every declared route", () => {
 
 describe("a signed-in person on the routes keys no longer reach", () => {
   const PERSON_ONLY = [
+    "GET /v1/agents",
+    "GET /v1/connections",
+    "GET /v1/sessions/{id}/share",
     "GET /v1/agents/counts",
     "GET /v1/agents/{id}",
     "GET /v1/agents/{id}/admins",

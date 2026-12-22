@@ -35,6 +35,8 @@ import { writeSucceededReceipt } from "../../succeeded-receipt.ts";
 import {
   acceptedOf,
   connectionOf,
+  inLayerOrder,
+  layersOf,
   ownerOf,
   readRecord,
   readRecords,
@@ -340,6 +342,9 @@ export function createPostgresWorkspaceMcpStore(
       const accepted = input.acceptedAuthKinds
         ? [...input.acceptedAuthKinds].sort()
         : null;
+      const layers = input.connectionLayers
+        ? inLayerOrder(input.connectionLayers)
+        : null;
       return db.transaction(async (tx) => {
         if (!(await stillManager(tx, workspaceId, input.actorUserId))) {
           return { outcome: "actor_inactive" as const };
@@ -366,11 +371,17 @@ export function createPostgresWorkspaceMcpStore(
           url: input.url,
           authKind: input.authKind,
           acceptedAuthKinds: accepted,
+          connectionLayers: layers,
           network: input.network,
           oauth: input.oauth,
           createdByUserId: input.actorUserId,
         });
-        const bearer = input.authKind === "bearer" ? input.bearerToken : null;
+        // A token is the workspace's own: not kept while its layer is off.
+        const bearer =
+          input.authKind === "bearer" &&
+          (layers === null || layers.includes("workspace"))
+            ? input.bearerToken
+            : null;
         // A server that takes no credential is connected from the start, by
         // no one: nothing of a person goes with its calls.
         const connected = bearer !== null || input.authKind === "none";
@@ -406,6 +417,7 @@ export function createPostgresWorkspaceMcpStore(
             url: input.url,
             auth_kind: input.authKind,
             ...(accepted === null ? {} : { accepted_auth_kinds: accepted }),
+            ...(layers === null ? {} : { connection_layers: layers }),
             network: input.network,
             // The actor is the person who acknowledged it.
             ...(input.network === "private"
@@ -493,6 +505,9 @@ export function createPostgresWorkspaceMcpStore(
         }
         if (!acceptedOf(server).includes("bearer")) {
           return { outcome: "not_bearer" as const };
+        }
+        if (!layersOf(server).includes("workspace")) {
+          return { outcome: "layer_off" as const };
         }
         await heldConnection(tx, server.id);
         // The workspace signed in with OAuth until now: that sign-in goes,
@@ -632,6 +647,9 @@ export function createPostgresWorkspaceMcpStore(
         }
         if (!acceptedOf(server).includes("oauth")) {
           return { outcome: "not_oauth" as const };
+        }
+        if (!layersOf(server).includes("workspace")) {
+          return { outcome: "layer_off" as const };
         }
         await heldConnection(tx, server.id);
         // The authorization URL names the client the service saw; a late
@@ -1250,7 +1268,9 @@ export function createPostgresWorkspaceMcpStore(
         const server = await heldServer(tx, ws, input.serverId);
         if (server === null) return { outcome: "not_found" as const };
         const before = acceptedOf(server).sort();
-        const after = [...new Set(input.accepted)].sort();
+        const after = [...new Set(input.accepted ?? before)].sort();
+        const layersBefore = layersOf(server);
+        const layers = inLayerOrder(input.layers ?? layersBefore);
         const [stays] = after;
         if (before.length === 0 || stays === undefined) {
           return { outcome: "unsupported_kind" as const };
@@ -1267,10 +1287,12 @@ export function createPostgresWorkspaceMcpStore(
           .where(eq(workspaceMcpConnections.serverId, server.id))
           .orderBy(asc(workspaceMcpConnections.subject))
           .for("update");
-        // A connection made with a kind taken out goes, whoever's it is.
+        // A connection made with a kind taken out goes, whoever's it is, and
+        // so does one of a layer turned off.
         const cut = rows.filter(
           (row) =>
-            !after.some((kind) => kind === (row.authKind ?? server.authKind)),
+            !after.some((kind) => kind === (row.authKind ?? server.authKind)) ||
+            !layers.some((layer) => layer === row.subject.split(":")[0]),
         );
         const disconnected = cut.filter((row) => row.state !== "none").length;
         if (disconnected > 0 && !input.acknowledgeDisconnects) {
@@ -1341,6 +1363,24 @@ export function createPostgresWorkspaceMcpStore(
               before,
               after,
               auth_kind: authKind,
+              disconnected,
+            },
+          });
+        }
+        if (layersBefore.join() !== layers.join()) {
+          await tx
+            .update(workspaceMcpServers)
+            .set({ connectionLayers: layers })
+            .where(eq(workspaceMcpServers.id, server.id));
+          receiptId = await writeSucceededReceipt(tx, input.principal, {
+            operation: "set_workspace_mcp_connection_layers",
+            resource: { kind: "workspace", id: ws },
+            workspaceId: ws,
+            result: {
+              server_id: server.id,
+              name: server.name,
+              before: layersBefore,
+              after: layers,
               disconnected,
             },
           });

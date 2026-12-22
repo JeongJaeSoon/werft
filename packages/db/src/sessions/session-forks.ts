@@ -1,5 +1,4 @@
 import {
-  canonicalJsonOfJson,
   SESSION_FORKS_SHOWN,
   type SessionFork,
   type SessionForkedFrom,
@@ -280,27 +279,17 @@ export type CopiedFork = {
 /** Why an acceptance that names a fork opens nothing. */
 type ForkUnopened = Extract<AcceptSessionResult, { outcome: `fork_${string}` }>;
 
-// A session's pinned extensions as one value: a row from before extensions
-// holds null, one created with none holds `[]`.
-const pinsOf = (extensions: unknown) => canonicalJsonOfJson(extensions ?? []);
-
 /**
  * The asker's fork, locked for the acceptance that opens it, or what keeps it
  * from being opened. Its status is null when they have no such fork: one of
  * another person or owner, or a caller with no person behind it. Only a
  * copied fork opens: before that its objects are not all there, and a session
  * made then would name a checkpoint nothing can restore.
- *
- * And only into a session that starts with the `extensions` its source
- * started with. A checkpoint's fingerprint names them, and a claim offers
- * every config a session keeps under that session's own extensions, so with
- * other ones the copied checkpoint would match none its worker offers.
  */
 export async function lockCopiedFork(
   tx: Database,
   forkId: string,
   asker: { ownerId: string; userId: string | null },
-  extensions: unknown,
 ): Promise<CopiedFork | ForkUnopened> {
   const { ownerId, userId } = asker;
   const unopened = (status: SessionForkStatus | null): ForkUnopened => ({
@@ -318,14 +307,6 @@ export async function lockCopiedFork(
   if (row.status !== "copied" || row.copied === null) {
     return unopened(row.status);
   }
-  const [source] = await tx
-    .select({ extensions: sessions.extensions })
-    .from(sessions)
-    .where(eq(sessions.id, row.sourceSessionId))
-    .limit(1);
-  if (pinsOf(source?.extensions) !== pinsOf(extensions)) {
-    return { outcome: "fork_extensions_changed" };
-  }
   return {
     copied: row.copied,
     id: row.id,
@@ -342,12 +323,11 @@ export async function lockCopiedFork(
  * The checkpoint row is the copied manifest's, held like a locked finalize's,
  * with no parent below it. From the source session come only what the copied
  * files and transcript need: the repository they were made in, and the
- * configs its checkpoints were made under with the MCP servers they ran with,
- * kept as earlier ones so the copied checkpoint still hashes to a digest this
- * session's worker can match. Its MCP servers and platform prompt stay the
- * ones the acceptance wrote, as for any session started now, and its
- * extensions are the ones its source started with, or it was not opened
- * (`lockCopiedFork`). The session's execution generation
+ * configs its checkpoints were made under with the MCP servers and extensions
+ * they ran with, kept as earlier ones so the copied checkpoint still hashes to
+ * a digest this session's worker can match. Its MCP servers, platform prompt
+ * and extensions stay the ones the acceptance wrote, as for any session
+ * started now. The session's execution generation
  * starts at the last one a copied transcript part was written by, so its
  * first launch takes a later one.
  */

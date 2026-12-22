@@ -55,7 +55,10 @@ const workspace = async () =>
 
 // Each takes the row's workspace and how many hours ago it is dated.
 const INSERT: Record<
-  Exclude<AuditExportTable, "egress_denials" | "egress_accesses">,
+  Exclude<
+    AuditExportTable,
+    "egress_denials" | "egress_accesses" | "launch_plans"
+  >,
   string
 > = {
   receipts:
@@ -364,6 +367,7 @@ describe("a start cut off part way", () => {
           { table_name: "authz_decisions" },
           { table_name: "egress_accesses" },
           { table_name: "egress_denials" },
+          { table_name: "launch_plans" },
           { table_name: "receipts" },
           { table_name: "tool_call_audits" },
         ],
@@ -399,6 +403,7 @@ describe("a start cut off part way", () => {
       { table_name: "tool_call_audits" },
       { table_name: "egress_denials" },
       { table_name: "egress_accesses" },
+      { table_name: "launch_plans" },
     ]);
   });
 });

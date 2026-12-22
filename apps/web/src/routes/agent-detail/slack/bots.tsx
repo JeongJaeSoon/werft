@@ -194,7 +194,8 @@ export function SlackAllowedBots({
           {items.length === 0 ? (
             <Text>{t("slack.botsEmpty")}</Text>
           ) : (
-            <FieldSet className="max-h-80 overflow-y-auto">
+            // -m-1 p-1 keeps the checkboxes' focus ring (4px out) from being cut by the scroll box.
+            <FieldSet className="-m-1 max-h-80 overflow-y-auto p-1">
               {items.map((bot) => (
                 <Field key={bot.user_id} orientation="horizontal">
                   <Checkbox

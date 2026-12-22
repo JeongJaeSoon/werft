@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { displayNameSchema } from "../access-control/workspaces.ts";
 import { timestampSchema, userIdSchema } from "../shared/index.ts";
+import { EGRESS_PRESET_IDS } from "./egress-presets.ts";
 import { isStorableIdentifier } from "./workspace-mcp.ts";
 
 // Allowed addresses: the host:port a workspace's agents may reach without a
@@ -47,7 +48,7 @@ export const egressEntryMethodSchema = z.enum([
 ]);
 export type EgressEntryMethod = z.infer<typeof egressEntryMethodSchema>;
 
-/** Left out or null: every method. Never empty. */
+/** Left out or null: read only (GET, HEAD, OPTIONS). Never empty. */
 export const egressEntryMethodsSchema = z
   .array(egressEntryMethodSchema)
   .min(1)
@@ -58,15 +59,18 @@ export const egressDestinationSchema = z
     id: z.uuid(),
     /** Null: the whole workspace. Otherwise only this agent. */
     agent_id: z.uuid().nullable(),
-    /** Lower case ASCII, an international name as punycode; an IPv6 address without brackets. */
+    /**
+     * Lower case ASCII, an international name as punycode; an IPv6 address
+     * without brackets. `*.` first: every name under the rest, not the rest.
+     */
     host: z.string(),
     port: portSchema,
     /** `private` only once an owner or admin acknowledged it. */
     network: egressDestinationNetworkSchema,
     /**
-     * `env_import`: carried once from the installation's EGRESS_ALLOWLIST
-     * (public) or EGRESS_PRIVATE_ALLOWLIST (private), which nothing reads
-     * now. An api from before this field leaves it out.
+     * `env_import`: carried once by an earlier release from the
+     * installation's old forward allow lists, which nothing reads now. An api
+     * from before this field leaves it out.
      */
     source: egressDestinationSourceSchema.optional(),
     /**
@@ -78,6 +82,13 @@ export const egressDestinationSchema = z
     methods: egressEntryMethodsSchema.optional(),
     /** Regular expressions a request's path must match one of; none: every path. */
     path_patterns: z.array(z.string()).optional(),
+    /**
+     * `credential_route`: Werft's credential routes already serve this
+     * address for every workspace (a public package registry, GitHub
+     * Packages, the object store), so the row does nothing; requests to it
+     * keep going through that route. Absent otherwise.
+     */
+    notice: z.literal("credential_route").optional(),
     created_by: z
       .object({ user_id: userIdSchema, display_name: displayNameSchema })
       .strict()
@@ -98,7 +109,11 @@ export const egressDestinationParamsSchema = z
 
 export const createEgressDestinationRequestSchema = z
   .object({
-    /** A name or an address, exactly; no wildcard, scheme, path or port. */
+    /**
+     * A name or an address, exactly, or `*.` and a name of two labels or more
+     * (`*.example.com`): every name under it, at any depth, and not the name
+     * itself. No other wildcard, no scheme, path or port.
+     */
     host: z.string().min(1).max(HOST_TEXT_MAX).refine(isStorableIdentifier, {
       message: "must hold no control character or lone surrogate",
     }),
@@ -114,7 +129,8 @@ export const createEgressDestinationRequestSchema = z
      */
     acknowledge_private: z.boolean().optional(),
     /**
-     * Left out or null: every method. A method named twice is kept once.
+     * Left out or null: read only (GET, HEAD, OPTIONS); all seven: every
+     * method, kept as null. A method named twice is kept once.
      * With `path_patterns` or these, the address is its own row beside any
      * other row of the same host:port, and a request passes when one row
      * allows it.
@@ -128,6 +144,11 @@ export const createEgressDestinationRequestSchema = z
      * counted as its UTF-8 bytes and 4 more, is 400 `path_patterns_too_long`.
      */
     path_patterns: z.array(z.string().min(1)).optional(),
+    /**
+     * The address set the row was brought in from, written on the receipt
+     * only: the saved row is a console row like any other.
+     */
+    preset: z.enum(EGRESS_PRESET_IDS).optional(),
   })
   .strict();
 export type CreateEgressDestinationRequest = z.infer<

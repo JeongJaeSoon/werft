@@ -101,10 +101,13 @@ docker run --rm -i --network none --entrypoint bun <worker-image> \
 | タスク提案が開いている時間（`task_proposal_open_sec`、API 専用） | `86400`（`1` 日） | `60`–`2592000` 秒 | 期限切れで `expired` 化し開始ボタン削除 |
 | pass ごとに閉じるタスク提案（`task_proposals_closed_per_pass`、API 専用） | `50` | `1`–`10000` 件 | 残りは次の `10` 秒 pass で終了 |
 | パッケージのダウンロード先（`packages_redirect_hosts`） | 空一覧 | `host:port` `0`–`256` 件 | 一覧外・プライベート redirect と Git LFS は `502` |
+| Slack チャンネル種別の確認: 確認時刻（`slack_channel_kind_check_utc_minute`） | `240`（04:00 UTC） | UTC の 0 時からの分 `0`–`1439`（画面は `HH:MM`） | 下の説明を参照 |
+| Slack チャンネル種別の確認: 確認間隔（`slack_channel_kind_check_interval_hours`） | `24` | `1`–`168` 時間 | 下の説明を参照 |
 
 - **ターン時間・再試行・休止ワーカーの反映**: `MAX_TURN_SECONDS`（`WORKER_MAX_TURN_SEC`）と `PROVIDER_MAX_RETRIES` は launch に固定されるため、変更すると待機中 worker は即時、実行中 worker は現ターン末で交代します（[実行隔離](/run-server/self-hosting/explanation/isolation#turn-시간과-재시도를-바꿀-때)）。一方 `worker_idle_sec`（`WORKER_IDLE_TIMEOUT_SEC`）は launch 固定ではなく次起動 worker から適用され、稼働中 worker は交代しません。Kubernetes で新規 Pod の空きがない場合は期限前でも最古の待機 worker を落とします。`turn_stall_after_sec` は次ターンから適用されます。
 - **キュー・park・Slack イベント数**: 待機メッセージの件数は数えず（`QUEUED_INPUT_LIMIT_PER_SESSION` は未使用）、`STORAGE_LIMIT_BYTES` だけが量を決めます。`pending_request_park_after_sec`・`parked_request_ttl_sec` と Slack イベント三キーはコンソールの実行設定でのみ設定します（Slack 件数は API replica 別集計、未登録エージェント署名照会は `1000` 回/分固定）。
 - **単価不明モデル遮断と呼び出し予約**: 課金接続（`billing: none` 以外）では単価不明モデルを `BUDGET_EXCEEDED`（`unknown_price_tokens`）で拒否します。egress proxy は各 `/v1/messages` 送信前にリクエストバイト数と `max_tokens` で保守予約を開いて予算を超えないか確認します（API が `5` 秒以内に返答しないと `503`）。
+- **Slack チャンネル種別の確認**: Slack で公開・非公開を切り替えた通知を取りこぼした場合に備え、slack role は指定の時刻ごとに、セッションのあるチャンネルが公開か非公開かを Slack にもう一度問い合わせ、セッションをチャンネルに合わせます。時刻は 1970-01-01 の確認時刻から間隔ごとに数えます。チャンネルは一つずつ、`1.2` 秒以上空けて問い合わせます。Slack が答えないチャンネルはそのままにし（公開範囲は広げません）、ログ `slack.channel_kind_check` の `unconfirmed_channels` に数えます。ただし Slack がそのチャンネルを見つけられないと答えた場合（アプリが外された非公開チャンネルや削除されたチャンネル）は、非公開とみなして公開範囲を狭めます。時刻を変えても、前回の確認から `50` 分が経つまでは次の確認を始めません。一回の確認は `50` 分を超えず、届かなかったチャンネルは `channels_left` に数えます。チャンネルごとに最後に確認した時刻を DB に残すため、次回は、どの replica でも再起動の後でも、最も長く確認していないチャンネル（一度も確認していないものが先）から続けます。チャンネルが多いと、数日かけてすべてのチャンネルに届きます。Slack が答えなかったチャンネルも確認済みとして残ります。この確認は自動で動くため、運用者コマンド `private-channel-sessions` を手で実行する場面は減りました。
 - **設定が読めないとき（fail-closed）**: 範囲外の移行値や `60` 秒超の DB 障害でキーがブロックされると既定値に戻らず対象機能のみ拒否されます（`503 BACKEND_UNAVAILABLE`、トレース内容は `metadata` へ縮退、ループ役割は `3` 回連続失敗で再起動）。コンソールで有効値を保存すると解除されます。
 
 ## scheduler・worker コンテナ・egress 設定 [#schedulerworker-컨테이너egress-설정]
@@ -130,7 +133,7 @@ scheduler が worker コンテナ起動時に読む値です。user、HOME・wor
 | `JUDGMENT_BUFFER_DISK_MB` | `1024` | 判断バッファ本文の合計がこの MiB を超えると古い投稿から削除（API・reconciler 同一値、最小 `1`） |
 
 - **worker イメージ選択（`WORKER_IMAGE`, `WORKER_IMAGE_PREVIOUS`, `WORKER_IMAGES`）**: `WORKER_IMAGE`+`WORKER_IMAGE_RUNTIME`（と任意の `WORKER_IMAGE_PREVIOUS`+`WORKER_IMAGE_PREVIOUS_RUNTIME`）、または JSON 配列 `WORKER_IMAGES`（エンジンあたり未撤回最大 `2` 件、`released_at` 降順、単一変数と併用禁止）を使います。脆弱イメージは削除せず `"retracted": true` で撤回すると稼働中 worker が期限付き drain で交代し、復元不可セッションは `RESTORE_FAILED`（`runtime_retired`）または `NO_WORKER_IMAGE` で停止します。実イメージ組が宣言と異なる場合は `LAUNCH_FAILED`（`worker_image_mismatch`）で拒否されます。
-- **拒否・固定・DB 変数**: `EXECUTION_DOCKER_NETWORK`・`EXECUTION_DOCKER_NETWORK_ALLOWLIST` は設定すると起動拒否されます。Compose Postgres は `POSTGRES_USER`（`postgres`）、`POSTGRES_PASSWORD`（`dev`）、`POSTGRES_DB`（`sessions`）、アプリロール `werft_app` 用の `POSTGRES_APP_PASSWORD`（`docker compose` で直接起動すると `dev-app`）を使います。`scripts/local.sh` は、シェルと `.env` にこの値や `EGRESS_AUTHORIZER_TOKEN` がないか空のとき、project ごとにランダムな値を作って状態フォルダ（`AGENT_PLATFORM_STATE_DIR`、既定 `~/.local/state/werft`）の `<project>.POSTGRES_APP_PASSWORD`・`<project>.EGRESS_AUTHORIZER_TOKEN` に置き、次の実行でも使います。アプリのパスワードがこの既定値だと api は起動を拒否します（`INSTALLATION_PROFILE=test` は例外）（[DB リファレンス](/run-server/self-hosting/reference/database#앱이-db에-붙는-role)）。worker 停止猶予（`WORKER_STOP_GRACE_SEC`, `120` 秒）や `WORKER_CLAUDE_CONFIG_DIR`（`$HOME/.claude`）、内部タイムアウト（heartbeat `2` 秒、worker lease `30` 秒、drain `100` 秒、起動 `3600` 秒）はコード固定で、廃止済み env は `Ignored removed settings` 警告のみ残します。
+- **拒否・固定・DB 変数**: `EXECUTION_DOCKER_NETWORK`・`EXECUTION_DOCKER_NETWORK_ALLOWLIST` は設定すると起動拒否されます。Compose Postgres は `POSTGRES_USER`（`postgres`）、`POSTGRES_PASSWORD`（`dev`）、`POSTGRES_DB`（`sessions`）、アプリロール `werft_app` 用の `POSTGRES_APP_PASSWORD`（`docker compose` で直接起動すると `dev-app`）を使います。`scripts/local.sh` は、シェルと `.env` にこの値や `EGRESS_AUTHORIZER_TOKEN` がないか空のとき、project ごとにランダムな値を作って状態フォルダ（`AGENT_PLATFORM_STATE_DIR`、既定 `~/.local/state/werft`）の `<project>.POSTGRES_APP_PASSWORD`・`<project>.EGRESS_AUTHORIZER_TOKEN` に置き、次の実行でも使います。アプリのパスワードがこの既定値だと api は起動を拒否します（`INSTALLATION_PROFILE=test` は例外）（[DB リファレンス](/run-server/self-hosting/reference/database#앱이-db에-붙는-role)）。worker 停止猶予（`WORKER_STOP_GRACE_SEC`, `120` 秒）や `WORKER_CLAUDE_CONFIG_DIR`（`$HOME/.claude`）、内部タイムアウト（heartbeat `2` 秒、worker lease `30` 秒（予告して止まる api は `75` 秒）、drain `100` 秒、起動 `3600` 秒）はコード固定で、廃止済み env は `Ignored removed settings` 警告のみ残します。
 - **判断バッファ**: `JUDGMENT_BUFFER_DISK_MB` の半分を超えると API が即座にチャンネル追いつきを行い、全量を超えると reconciler が最古の未判断メッセージから削除します（`octet_length(body)` 合計基準）。
 
 ### egress proxy と設置アドレス保護 [#egress-proxy와-설치-주소-보호]
@@ -192,7 +195,8 @@ scheduler・reconciler・slack ループの周期と期限はコード固定で�
 | `EXECUTION_K8S_WORKER_NODE_SELECTOR` | なし | JSON object 形式の nodeSelector |
 | `EXECUTION_K8S_WORKER_TOLERATIONS` | なし | JSON array 形式の tolerations |
 | `EXECUTION_K8S_WORKER_RUNTIME_CLASS` | なし | 標準レベルの worker Pod の `runtimeClassName`（values `worker.runtimeClassName`、[より強い隔離](/run-server/self-hosting/kubernetes#6-더-강한-격리gvisor-선택)） |
-| `EXECUTION_K8S_WORKER_VM_RUNTIME_CLASS` | なし | 最高レベルの worker Pod の `runtimeClassName`（values `worker.vm.runtimeClassName`）。空のときはこのレベルの worker を起動せず、より低いレベルで代わりに動かすこともしない |
+| `EXECUTION_K8S_WORKER_VM_RUNTIME_CLASS` | なし | 専用VMレベルの worker Pod の `runtimeClassName`（values `worker.vm.runtimeClassName`）。空のときはこのレベルの worker を起動せず、より低いレベルで代わりに動かすこともしない |
+| `EXECUTION_WORKER_LOWEST_ISOLATION` | `reduced` | `reduced`・`standard`・`highest` のみ許可；api と scheduler が読む（values `worker.lowestIsolation`）。worker を起動する最低レベル。これより低いエージェントはこのレベルで起動し、このレベルの runtime がなければセッションは待つ。これより低いレベルへの変更は `isolation_level_below_lowest` で拒否（[隔離](/run-server/self-hosting/explanation/isolation)） |
 | `EXECUTION_K8S_WORKER_USER_NAMESPACE` | `false` | `true`・`false` のみ許可；`true` で worker Pod に `hostUsers: false`（values `worker.userNamespace`、[user namespace](/run-server/self-hosting/kubernetes#7-user-namespace선택)） |
 | `EXECUTION_K8S_WORKER_EPHEMERAL_STORAGE_MB` | `1024` | worker ephemeral-storage の requests・limits（MiB） |
 | `EXECUTION_WORKSPACE_ENFORCED_BY_STORAGE` | `false` | `true`・`false` のみ許可；ストレージ強制の運用者宣言（[ストレージ](/run-server/self-hosting/reference/storage)） |
@@ -275,7 +279,7 @@ Helm chart（[Kubernetes 設置](/run-server/self-hosting/kubernetes)）が valu
 ## 使用量とコスト計測 [#사용량과-비용-계측]
 
 - **計測と推定**: egress proxy が `2xx` の `/v1/messages` 応答から usage を読んで `POST /usage` へ報告し（失敗時は `1`・`5`・`15` 秒で再試行、最終失敗時は `Provider usage went unreported`）、API が micro-dollar 単位で切り上げて `provider_usage` へ記録します。`count_tokens` とエラー応答は課金しません。usage 欠落や途中切断はリクエストバイト数・`max_tokens`・送信文字数で保守推定し `estimated=true` を付けます。
-- **単価表と倍率**: 内蔵の Claude（[公式単価](https://platform.claude.com/docs/en/about-claude/pricing)）・OpenAI（[公式単価](https://developers.openai.com/api/docs/pricing)）単価表（`priced_by=table`）を優先し、なければ同梱 LiteLLM snapshot（`priced_by=litellm`、`<provider>/` 除去再照会）を使います。いずれも未掲載かモデルの窓を超える（4.6 以前 Claude `200K`、長文脈非対応 OpenAI `272K`）は `priced_by=unknown`（`cost_usd=0`）とします。fast・ultrafast 倍率、`inference_geo: "us"`（`1.1` 倍）、web search（`$0.01`/回）を適用します。
+- **単価表と倍率**: 内蔵の Claude（[公式単価](https://platform.claude.com/docs/en/about-claude/pricing)）・OpenAI（[公式単価](https://developers.openai.com/api/docs/pricing)）単価表と長さ区間の価格表（`priced_by=table`）を優先し、なければ運用者単価（`priced_by=admin`）を使います。名前は届いたとおりに引き、前の経路を外すのは `anthropic/<Claude モデル>` と `openai/<OpenAI モデル>` の 2 つだけです（[モデル接続](/run-server/self-hosting/model-connections)）。いずれも未掲載かモデルの窓を超える（4.6 以前 Claude `200K`、長文脈非対応 OpenAI `272K`）は `priced_by=unknown`（`cost_usd=0`）とします。fast・ultrafast 倍率、`inference_geo: "us"`（`1.1` 倍）、web search（`$0.01`/回）を適用します。
 - **トークン累計と再認可**: `provider_usage` insert trigger が `input + cache_creation + cache_read + output` を `sessions.provider_tokens`（最大 `Number.MAX_SAFE_INTEGER`）へ加算します。予算に達すると新規呼び出しを `403 BUDGET_EXCEEDED` で拒否し、既存ストリームも `30` 秒周期の再認可で切断します（repository・object store route は除外）。
 
 ## 指標ロール [#지표-역할]
@@ -338,12 +342,14 @@ TRACE_INGEST_URL=http://api:4319
 
 | 変数 | 参照元 | 既定値 | 説明 |
 | --- | --- | --- | --- |
-| `CONVERSATION_RUNTIME_TOKEN` | api, 会話ランタイム | なし | 最小 `32` 文字 bearer（`/internal/conversation-runtime/*` 専用） |
+| `CONVERSATION_RUNTIME_TOKEN` | api, 会話ランタイム | なし | 最小 `32` 文字 bearer（`/internal/conversation-runtime/*` 専用）。このリリースでも api はこの値があるときだけランタイム用ルートを開く。ランタイムは登録で受け取った bearer で動き、登録を知らない古い api に対してだけこの値を使う（なければその場合は起動できない） |
 | `CONVERSATION_RUNTIME_TOKEN_PREVIOUS` | api | なし | トークン切替用の旧 bearer（切替完了後削除）。api を再起動すると両変数から外した値は拒否され、戻して再起動すると受け付ける |
 | `CONVERSATION_TURN_SOCKET` | api | `/tmp/werft-conversation-turns.sock` | 運用者 CLI 用 unix socket パス |
 | `CONVERSATION_TOPICS_DIR` | 会話ランタイム | `/conversation` | トピック別一時ディレクトリ tmpfs パス（必須） |
 | `CONVERSATION_STATUS_FILE` | 会話ランタイム | `/tmp/conversation-runtime-status.json` | healthcheck 状態ファイル（`200` 秒超で unhealthy） |
 
+- **登録**: ランタイムは起動時に api へ登録して自分用の bearer を受け取り、プロセスのメモリにだけ置く。Kubernetes では chart が Pod に付けるサービスアカウントトークン（audience `werft-conversation-runtime`、`/var/run/secrets/werft/conversation-runtime/token`）で登録する。Compose では api とランタイムだけが付けるメモリボリューム上の登録ソケット（`/run/werft-conversation-runtime/enroll.sock`、ランタイム側は読み取り専用）で登録する。api が判断して拒否すると（`details.reason_code` が `conversation_runtime_enrollment_refused`）、ランタイムは `30` 秒後に終了し、再起動したプロセスが新しい `runtime_id` で登録し直す。運用者が取り上げた席や、別の `runtime_id` で使われた bearer の席もこうして終わる。api の判断を示すコードがなく、一時的な障害でもない答え（登録を知らない古い api の答えや、途中の装置の `403` を含む）が返ったときは、`CONVERSATION_RUNTIME_TOKEN` があればその値で動き、警告を一行残す。正常停止は実行中のターンをすべて報告してから bearer を返す。
+- **エンジンと登録の資格**: エンジンの子プロセスはランタイムと同じユーザー（`uid 1000`）で動くため、登録トークンのファイルや登録ソケットに届く。防げないが痕跡は残る。同じ席が再登録すると前の bearer は取り上げられてそのターンは終わり、登録した bearer を別の `runtime_id` で使うと api が取り上げる。
 - **ツールと決定**: workspace volume や組み込みツールなしで、読み取りツール五つ（`read_thread`・`read_channel_summary`・`read_turns`・`list_open_tasks`・`read_task_progress`、出力最大 `12` KiB）と決定ツール（`reply`・`route_to_task`・`spawn_task`・`no_reply`）のみ許可します（1 ターンにモデル最大 `8` 回・ツール最大 `12` 回）。
 - **メモリ・終了・時計**: トピックセッションは `10` 分アイドルまたは `96` KiB 超で初期化され、既定 `2560Mi` コンテナで `8` セッションを保持します。SIGTERM 時は実行中ターンを最大 `150` 秒 lease まで完了してから終了します（猶予 `165` 秒）。`api`・`slack`・DB ホストの時計は NTP で同期します。
 

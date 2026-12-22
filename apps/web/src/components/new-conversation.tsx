@@ -278,7 +278,8 @@ export function NewConversation({
                 }}
                 disabled={create.isPending}
                 aria-labelledby={legendId}
-                className="max-h-64 gap-1 overflow-y-auto"
+                // -m-1 p-1 keeps the radios' focus ring (4px out) from being cut by the scroll box.
+                className="-m-1 max-h-64 gap-1 overflow-y-auto p-1"
               >
                 {listed.map((each) => (
                   <Field

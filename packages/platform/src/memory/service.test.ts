@@ -60,7 +60,6 @@ function fakeStore(access: MemoryAccess = "read_write") {
         body: `the key is ${token}\n`,
       },
     ],
-    turnVariableValues: async () => ["eu-central-7a"],
     harvest: async (_turn, files) => {
       handed = files;
       return { files: [] };
@@ -114,18 +113,14 @@ describe("the memory service", () => {
     ).toEqual({ paths: [], more: 0 });
   });
 
-  test("each handed file is checked against the turn's variable values, and a deletion goes through unchecked", async () => {
+  test("each handed file is checked, and a deletion goes through unchecked", async () => {
     const { service, handed } = fakeStore();
     await service.harvest({ agentId, sessionId, attemptId, turn: 1 }, [
-      {
-        path: "notes/a.md",
-        baseRevision: null,
-        body: "region eu-central-7a\n",
-      },
+      { path: "notes/a.md", baseRevision: null, body: "" },
       { path: "notes/b.md", baseRevision: 1, body: null },
     ]);
     expect(handed().map((file) => file.verdict)).toEqual([
-      { kind: "refused", reason: "variable_value" },
+      { kind: "refused", reason: "size" },
       null,
     ]);
   });
@@ -178,7 +173,7 @@ describe("the memory service", () => {
     expect(
       await service.harvestTurn(
         turn,
-        [{ path: "a.md", baseRevision: 2, body: "region eu-central-7a\n" }],
+        [{ path: "a.md", baseRevision: 2, body: "- a note\n" }],
         unread,
       ),
     ).toEqual({ files: [] });
@@ -186,8 +181,8 @@ describe("the memory service", () => {
       {
         path: "a.md",
         baseRevision: 2,
-        body: "region eu-central-7a\n",
-        verdict: { kind: "refused", reason: "variable_value" },
+        body: "- a note\n",
+        verdict: { kind: "clean" },
       },
     ]);
     const other = "55555555-5555-4555-8555-555555555555" as SessionId;

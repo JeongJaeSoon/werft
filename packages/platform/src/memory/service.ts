@@ -37,11 +37,7 @@ export function createMemoryService(store: MemoryStore) {
       input.revision,
     );
     if (read === null) return { outcome: "not_found" };
-    const verdict = checkMemoryFile({
-      path: read.path,
-      body: read.body,
-      variableValues: [],
-    });
+    const verdict = checkMemoryFile({ path: read.path, body: read.body });
     if (verdict.kind === "refused") {
       return { outcome: "refused", reason: verdict.reason };
     }
@@ -65,21 +61,16 @@ export function createMemoryService(store: MemoryStore) {
     files: readonly MemoryHandedFile[],
     unread: readonly MemoryUnreadFile[] = [],
   ): Promise<MemoryHarvestResult> {
-    const variableValues = await store.turnVariableValues(turn);
     const checked = files.map(
       (file): CheckedMemoryFile => ({
         ...file,
         verdict:
           file.body === null
             ? null
-            : checkMemoryFile({
-                path: file.path,
-                body: file.body,
-                variableValues,
-              }),
+            : checkMemoryFile({ path: file.path, body: file.body }),
       }),
     );
-    const result = await store.harvest(turn, checked, variableValues, unread);
+    const result = await store.harvest(turn, checked, unread);
     if ("refused" in result) return result;
     // A file handed back holds other sessions' lines: masked as a mounted
     // one is.

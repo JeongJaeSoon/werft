@@ -14,7 +14,7 @@ import {
 import { and, eq } from "drizzle-orm";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
-import { agentUsable } from "./access-control/administers.ts";
+import { agentUsable, insideAgent } from "./access-control/administers.ts";
 import { createPostgresAgentAdminStore } from "./access-control/agent-admins.ts";
 import { createPostgresTeamStore } from "./access-control/member-teams.ts";
 import { createPostgresAgentStore } from "./agents/agents.ts";
@@ -243,6 +243,27 @@ integration("agent_usable on PostgreSQL", () => {
           agentUsable(db, workspaceId, who, agents.id),
         ),
       );
+    const insideRows = who.userId
+      ? await db
+          .select({ id: agents.id })
+          .from(agents)
+          .where(
+            and(
+              eq(agents.id, agentId),
+              insideAgent(db, workspaceId, who.userId, agents.id),
+            ),
+          )
+      : [];
+    // The relation read is those two predicates as one answer.
+    expect({
+      who,
+      inside: decided.relation === "inside",
+      usable: decided.relation !== "outside",
+    }).toEqual({
+      who,
+      inside: who.keyAgentId === agentId || insideRows.length === 1,
+      usable: rows.length === 1,
+    });
     return { decision: decided.allowed, predicate: rows.length === 1 };
   }
 
@@ -349,6 +370,40 @@ integration("agent_usable on PostgreSQL", () => {
       decision: false,
       predicate: false,
     });
+  });
+
+  test("the relation agrees with the SQL, private or open, published or not", async () => {
+    const w = await world();
+    const people = [
+      w.owner,
+      w.insider,
+      w.outsider,
+      w.directAdmin,
+      w.lentMember,
+      w.managingMember,
+    ];
+    // Open first: the world is made private already, and an unchanged write
+    // is not a set.
+    for (const scope of ["workspace", "private"] as const) {
+      const teamIds = scope === "private" ? [w.usageTeam] : [];
+      await setUsage(w.owner, w.agentId, scope, teamIds);
+      for (const activeReleaseId of [null, w.releaseId]) {
+        await db
+          .update(agents)
+          .set({
+            activeReleaseId,
+            activationRevision: activeReleaseId === null ? -1 : 1,
+          })
+          .where(eq(agents.id, w.agentId));
+        for (const caller of people) {
+          await both(
+            w.ws,
+            { userId: idOf(caller), keyAgentId: null },
+            w.agentId,
+          );
+        }
+      }
+    }
   });
 
   test("an agent open to the workspace is usable by everyone, a service key included", async () => {

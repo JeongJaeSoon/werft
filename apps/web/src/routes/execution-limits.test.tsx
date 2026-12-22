@@ -96,6 +96,8 @@ const DEFAULTS: InstallationConfig = {
   slack_task_reply_wait_sec: entry(30),
   packages_min_release_age_days: entry(7),
   budget_time_zone: entry("UTC"),
+  slack_channel_kind_check_utc_minute: entry(240),
+  slack_channel_kind_check_interval_hours: entry(24),
   session_archive: { available: true, reason: null },
 };
 
@@ -2183,6 +2185,8 @@ describe("limitValueOf", () => {
         "packages_redirect_hosts",
         "trace_content_mode",
         "budget_time_zone",
+        "slack_channel_kind_check_utc_minute",
+        "slack_channel_kind_check_interval_hours",
         // Taken and read by nothing: off this screen, dropped two releases on.
         "queue_long_session_sec",
         "turn_yield_after_sec",

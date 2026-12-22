@@ -57,11 +57,11 @@ What a credential holds:
 ## Starting a session with an API key
 
 1. Issue an agent key for the agent with \`sessions:write\` and \`sessions:read\`: in the console's API keys screen, or \`POST /v1/api-keys\` with \`kind: "agent"\` and its \`agent_id\`. A workspace admin or that agent's admin may.
-2. \`GET /v1/agents\` with that key answers its agent alone. Its \`active_release_id\` is the release to start on; null until the agent is activated.
-3. \`POST /v1/sessions\` with an \`Idempotency-Key\` and \`{"agent_release_id": "<active_release_id>", "message": "..."}\`. The release supplies the connection, the model and the repository.
+2. \`GET /v1/usable-agents\` with that key lists its agent alone, once the key could start a session on it.
+3. \`POST /v1/sessions\` with an \`Idempotency-Key\` and \`{"agent_id": "<id>", "message": "..."}\`. The agent's settings supply the connection, the model and the repository.
 4. \`GET /v1/sessions/{id}\` follows it.
 
-A personal key with \`sessions:write\` may start sessions on any agent's release too, but lists no agents: read \`active_release_id\` from \`GET /v1/agents\` signed in to the console as an admin.
+A personal key with \`sessions:write\` starts sessions too: \`GET /v1/usable-agents\` lists the agents its creator may start.
 
 ## Idempotency
 
@@ -196,7 +196,7 @@ export const ERROR_CODE_WHEN: Partial<Record<ApiErrorCode, When>> = {
   PAUSE_COMMITTING:
     "The pause has already committed its stop and can no longer be cancelled; wait for it, then resume.",
   TAKEOVER_REQUIRED:
-    "The person who asked for the session was offboarded; it takes no input until an admin takes it over.",
+    "The session is private and the person who asked for it was disabled; it takes no input, answers or resume until they are enabled again or it is taken over.",
   SOURCE_DELETED:
     "A Slack message the input or the session drew on was deleted, so no turn is made from it. A session stopped for it (attention SOURCE_DELETED) takes no input and does not resume; close is the only control left.",
   MEMORY_REVISION_CURRENT:

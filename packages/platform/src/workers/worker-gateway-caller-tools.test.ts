@@ -16,7 +16,11 @@ import { createWorkerGateway } from "./worker-gateway.ts";
 const TOOLS = ["Read", "Bash", "Write"];
 
 function work(overrides: Partial<WorkerUnitOfWork>): WorkerUnitOfWork {
-  return new Proxy(overrides, {
+  const methods: Partial<WorkerUnitOfWork> = {
+    recordLaunch: async () => {},
+    ...overrides,
+  };
+  return new Proxy(methods, {
     get(target, key) {
       if (key in target) return target[key as keyof WorkerUnitOfWork];
       return () => {

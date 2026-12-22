@@ -3361,6 +3361,174 @@
       "when": 1797751136809,
       "tag": "0624_launch_plans",
       "breakpoints": true
+    },
+    {
+      "idx": 637,
+      "version": "7",
+      "when": 1797790371456,
+      "tag": "0637_mcp_personal_key_check",
+      "breakpoints": true
+    },
+    {
+      "idx": 650,
+      "version": "7",
+      "when": 1797803542560,
+      "tag": "0650_api_connection_two_levels",
+      "breakpoints": true
+    },
+    {
+      "idx": 654,
+      "version": "7",
+      "when": 1797807858902,
+      "tag": "0654_routine_run_awaiting_input",
+      "breakpoints": true
+    },
+    {
+      "idx": 656,
+      "version": "7",
+      "when": 1797808834872,
+      "tag": "0656_mcp_connection_layers",
+      "breakpoints": true
+    },
+    {
+      "idx": 658,
+      "version": "7",
+      "when": 1797808834873,
+      "tag": "0658_clear_user_variable_values",
+      "breakpoints": true
+    },
+    {
+      "idx": 660,
+      "version": "7",
+      "when": 1797808900000,
+      "tag": "0660_routine_maker_checked",
+      "breakpoints": true
+    },
+    {
+      "idx": 661,
+      "version": "7",
+      "when": 1797820985245,
+      "tag": "0661_agent_docker_policy",
+      "breakpoints": true
+    },
+    {
+      "idx": 662,
+      "version": "7",
+      "when": 1797822174669,
+      "tag": "0662_slack_channel_kind_checks",
+      "breakpoints": true
+    },
+    {
+      "idx": 663,
+      "version": "7",
+      "when": 1797823524485,
+      "tag": "0663_channel_scope_notice",
+      "breakpoints": true
+    },
+    {
+      "idx": 664,
+      "version": "7",
+      "when": 1797825649584,
+      "tag": "0664_agent_admin_dm",
+      "breakpoints": true
+    },
+    {
+      "idx": 665,
+      "version": "7",
+      "when": 1797857862053,
+      "tag": "0665_task_proposal_skips",
+      "breakpoints": true
+    },
+    {
+      "idx": 666,
+      "version": "7",
+      "when": 1797874762505,
+      "tag": "0666_routine_ended",
+      "breakpoints": true
+    },
+    {
+      "idx": 667,
+      "version": "7",
+      "when": 1797877231768,
+      "tag": "0667_agent_waits",
+      "breakpoints": true
+    },
+    {
+      "idx": 668,
+      "version": "7",
+      "when": 1797880431180,
+      "tag": "0668_audit_read_reason",
+      "breakpoints": true
+    },
+    {
+      "idx": 669,
+      "version": "7",
+      "when": 1797885749962,
+      "tag": "0669_turn_agents_md_digest",
+      "breakpoints": true
+    },
+    {
+      "idx": 670,
+      "version": "7",
+      "when": 1797887915932,
+      "tag": "0670_launch_records",
+      "breakpoints": true
+    },
+    {
+      "idx": 671,
+      "version": "7",
+      "when": 1797896480897,
+      "tag": "0671_workspace_primary_owner",
+      "breakpoints": true
+    },
+    {
+      "idx": 672,
+      "version": "7",
+      "when": 1797899508965,
+      "tag": "0672_launch_plans_installed_lowest",
+      "breakpoints": true
+    },
+    {
+      "idx": 673,
+      "version": "7",
+      "when": 1797910631047,
+      "tag": "0673_routine_run_marks",
+      "breakpoints": true
+    },
+    {
+      "idx": 674,
+      "version": "7",
+      "when": 1797913600646,
+      "tag": "0674_egress_wildcard_hosts",
+      "breakpoints": true
+    },
+    {
+      "idx": 675,
+      "version": "7",
+      "when": 1797915397654,
+      "tag": "0675_slack_uninstall_purges",
+      "breakpoints": true
+    },
+    {
+      "idx": 676,
+      "version": "7",
+      "when": 1797919887961,
+      "tag": "0676_workspace_permissions",
+      "breakpoints": true
+    },
+    {
+      "idx": 677,
+      "version": "7",
+      "when": 1797943172879,
+      "tag": "0677_conversation_runtime_tokens_live_seat",
+      "breakpoints": true
+    },
+    {
+      "idx": 678,
+      "version": "7",
+      "when": 1797946969637,
+      "tag": "0678_task_proposal_look_around",
+      "breakpoints": true
     }
   ]
 }

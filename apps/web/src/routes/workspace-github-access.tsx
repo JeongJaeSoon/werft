@@ -41,6 +41,21 @@ import { type OnOutcome, ReadOnlyMark } from "./workspace-settings.tsx";
 export const githubSettingsKey = (client: ApiClient, workspaceId: string) =>
   scopedKey(client, "workspace", workspaceId, "github-settings");
 
+/**
+ * Whether the workspace's GitHub App is installed anywhere. An App whose
+ * installations this request could not read may be the installed one, so
+ * with no installation seen, a failed check leaves it unknown.
+ */
+export function githubAppState(
+  settings: GitHubSettingsResponse,
+): "done" | "pending" | "unknown" {
+  const { connections } = settings;
+  if (connections.some((c) => c.installations.length > 0)) return "done";
+  return connections.some((c) => c.check.state === "failed")
+    ? "unknown"
+    : "pending";
+}
+
 export function useGitHubSettings(
   wanted = true,
 ): UseQueryResult<GitHubSettingsResponse> {

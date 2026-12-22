@@ -83,9 +83,6 @@ async function run(): Promise<void> {
     `usage: ${usage.cost.kind} $${usage.cost.amount_usd} (complete ${usage.cost.complete}), ${usage.token_count} tokens, ${usage.queued_input_count} queued`,
   );
 
-  const share = await client.sessions.share(id, { signal });
-  console.log(`share: ${share.scope}, revision ${share.revision}`);
-
   // Idle sessions keep a worker; closing them frees it.
   await Promise.all(
     ids.map(async (sessionId) => {

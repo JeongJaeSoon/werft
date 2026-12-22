@@ -82,6 +82,7 @@ async function subject(): Promise<WelcomeSubject> {
       );
       return { state: "joined", error: null };
     },
+    guests: async () => "absent",
     logger: { info: () => {}, warn: () => {} } as never,
   });
   const arrange = (scenario: WelcomeScenario) => {

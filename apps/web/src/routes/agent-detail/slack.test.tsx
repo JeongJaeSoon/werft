@@ -551,10 +551,12 @@ describe("Slack management", () => {
       window.dispatchEvent(new Event("resize"));
       await new Promise((done) => setTimeout(done, 50));
       expect(hidden()).toEqual([]);
-      // The list holds its links even while the narrow fold is closed: lg:flex
-      // opens it at wide widths.
-      const list = nav.querySelector("[id]");
-      expect(list?.classList.contains("lg:flex")).toBe(true);
+      // The list holds its links even while the narrow fold is closed: only
+      // widths below md hide it.
+      const list = nav.querySelector("[data-slot=side-nav-list]");
+      expect(
+        [...(list?.classList ?? [])].filter((name) => name.endsWith("hidden")),
+      ).toEqual(["max-md:hidden"]);
     } finally {
       Reflect.deleteProperty(root, "clientHeight");
       Reflect.deleteProperty(root, "scrollHeight");
@@ -568,10 +570,15 @@ describe("Slack management", () => {
     const toggle = within(nav).getByRole("button", { name: /^Slack 구역/ });
     await user.click(toggle);
     expect(toggle.getAttribute("aria-expanded")).toBe("true");
+    // The sheet is outside the nav element.
     await user.click(
-      within(nav).getByRole("link", { name: "자동으로 만든 Slack 앱" }),
+      within(screen.getByRole("dialog", { name: "Slack 구역" })).getByRole(
+        "link",
+        { name: "자동으로 만든 Slack 앱" },
+      ),
     );
     expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    await new Promise((done) => setTimeout(done, 20));
     expect(toggle.textContent).toContain("자동으로 만든 Slack 앱");
     expect(
       document.activeElement ===
@@ -1559,6 +1566,10 @@ describe("Slack management", () => {
       within(dialog).queryByLabelText("Slack 사용자 ID로 추가") === null,
     ).toBe(true);
     const old = within(dialog).getByRole("checkbox", { name: /old/ });
+    // The list scrolls: 4px of padding (and -4px margin) keep the checkboxes' focus ring from being cut.
+    expect(old.closest(".overflow-y-auto")?.className.split(" ")).toEqual(
+      expect.arrayContaining(["-m-1", "p-1"]),
+    );
     expect(old.getAttribute("aria-checked")).toBe("true");
     await user.click(old);
     // A bot Slack lost can be let go, not picked again.
@@ -4308,7 +4319,7 @@ describe("M1 shadow records on the Slack tab (a1/S3)", () => {
     await screen.findByRole("table", { name: "채널별 판단" });
     const text = document.body.textContent ?? "";
     expect(text).toContain(
-      "판단이 너무 잦거나 드물면 채널의 듣기 설정, 저장소의 에이전트 지침(AGENTS.md)으로 맞춥니다. 판단 비용은 팀의 월 예산으로 정합니다.",
+      "판단이 너무 잦거나 드물면 채널의 듣기 설정, 저장소의 에이전트 지침(AGENTS.md)으로 맞춥니다. 판단 비용은 이 에이전트의 월 예산에서 나갑니다.",
     );
     expect(text).not.toContain("시간당 판단 상한");
   });

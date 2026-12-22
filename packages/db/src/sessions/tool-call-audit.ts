@@ -217,11 +217,18 @@ async function subjectOf(
     | "actorUserId"
     | "principalKind"
     | "principalId"
+    | "requesterKind"
+    | "requesterId"
     | "surface"
   >
 > {
   const [turn] = await tx
-    .select({ actorId: turns.actorId, channel: turns.channel })
+    .select({
+      actorId: turns.actorId,
+      channel: turns.channel,
+      requesterKind: turns.requesterKind,
+      requesterId: turns.requesterId,
+    })
     .from(turns)
     .where(eq(turns.id, turnRowId))
     .limit(1);
@@ -245,6 +252,8 @@ async function subjectOf(
     actorUserId: turn?.actorId ?? null,
     principalKind: principal?.kind ?? null,
     principalId: principal?.id ?? null,
+    requesterKind: turn?.requesterKind ?? null,
+    requesterId: turn?.requesterId ?? null,
     surface: turn?.channel ?? session.channel ?? null,
   };
 }

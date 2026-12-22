@@ -355,7 +355,7 @@ describe("conversation call cost on the usage reads", () => {
     }
   });
 
-  test("scope=me counts the calls asked for by the caller in their workspace; a key's own has none", async () => {
+  test("scope=me counts the calls asked for by the caller in their workspace", async () => {
     const mine = await read({ kind: "user", ownerId: ws, userId: me });
     expect(byKey(mine)).toEqual([
       [
@@ -374,23 +374,6 @@ describe("conversation call cost on the usage reads", () => {
         },
       ],
     ]);
-    const key = await read({
-      kind: "api_key",
-      ownerId: ws,
-      apiKeyId: randomUUID(),
-    });
-    expect(key.rows).toEqual([]);
-    expect(compact(key.totals.conversation)).toEqual({
-      calls: 0,
-      cost: 0,
-      incomplete: 0,
-      judgment: 0,
-      turn: 0,
-      summary: 0,
-      other: 0,
-      person: 0,
-      agent: 0,
-    });
   });
 
   test("the model breakdown carries no conversation figures", async () => {

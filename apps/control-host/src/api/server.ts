@@ -28,7 +28,6 @@ import {
   createPostgresConversationReadToolStore,
   createPostgresConversationTurnQueue,
   createPostgresCredentialBindingStore,
-  createPostgresEnvVariableStore,
   createPostgresExtensionBundleStore,
   createPostgresGitHubAppManifestStore,
   createPostgresGitHubAppStore,
@@ -81,13 +80,10 @@ import {
   createPostgresSlackSettingsStore,
   createPostgresSurfaceBindingStore,
   createPostgresTaskCloses,
-  createPostgresTeamStore,
   createPostgresTimelineStore,
-  createPostgresTopicTurnContexts,
   createPostgresTurnInterrupts,
   createPostgresUsageReader,
   createPostgresWebFetchPreflightSetting,
-  createPostgresWerftStatusStore,
   createPostgresWorkerPendingStore,
   createPostgresWorkerUnitOfWork,
   createPostgresWorkspaceKeyStore,
@@ -111,7 +107,6 @@ import {
   reportComponentAddresses,
   reportedComponentAddresses,
   sessionPackagesSwitch,
-  sessionResponseLanguage,
   slackAppKind,
   workspaceRepositoryCeiling,
 } from "@werft-ai/db";
@@ -144,7 +139,6 @@ import {
   createConversationRuntimeTurns,
   createCredentialBindingService,
   createDecisionsClient,
-  createEnvVariableService,
   createExtensionBundleService,
   createGitHubAppService,
   createGitHubConnectionResolver,
@@ -183,7 +177,6 @@ import {
   createSkillRepositoryService,
   createSkillService,
   createTaskClose,
-  createTeamService,
   createThreadPostTexts,
   createTimelineService,
   createUsageService,
@@ -191,7 +184,6 @@ import {
   createWorkerGateway,
   createWorkspaceMcpService,
   derivedSecretKey,
-  messageOf,
   publicUpstreamJudge,
   registryCatalog,
   resolveAgentRelease,
@@ -249,6 +241,7 @@ import {
   wireSlackServices,
   wireSlackSessionPlace,
 } from "../wiring/slack-api.ts";
+import { werftMcpStores } from "../wiring/werft-mcp-stores.ts";
 import { createAccountLinkCookies } from "./account-link-cookie.ts";
 import {
   createAddressPool,
@@ -296,13 +289,13 @@ import { consoleRoutes } from "./console-notifier.ts";
 import { conversationConsoleRoutes } from "./conversation-console.ts";
 import {
   conversationRuntimeConfigFromEnv,
-  conversationRuntimeRoutes,
   createOperatorConversationTurns,
   serveOperatorConversationTurns,
 } from "./conversation-runtime.ts";
+import { startConversationRuntimeEnrollment } from "./conversation-runtime-enrollment.ts";
 import { startConversationTurnNotifier } from "./conversation-turn-notifier.ts";
 import { apiDatabases } from "./databases.ts";
-import { carryAllowlist, skillGateHosts } from "./egress/egress-allowlist.ts";
+import { skillGateHosts } from "./egress/egress-allowlist.ts";
 import {
   createEgressAuthorizer,
   egressAuthorizerConfigFromEnv,
@@ -387,7 +380,6 @@ import { createProviderAdmin } from "./provider-admin.ts";
 import { createProviderLogin } from "./provider-login.ts";
 import { githubWebhookGateOf, slackEventsGateOf } from "./rate-limit.ts";
 import { createReadinessProbe } from "./readiness.ts";
-import { RequestTracing } from "./request-tracing.ts";
 import { registerAgentCallerLimitsRoutes } from "./routes/access-control/agent-caller-limits.ts";
 import { registerAgentIdentityRoutes } from "./routes/access-control/agent-identities.ts";
 import { registerAgentUsageRoutes } from "./routes/access-control/agent-usage.ts";
@@ -398,7 +390,6 @@ import {
   registerPublicAuthRoutes,
 } from "./routes/access-control/auth.ts";
 import { registerCredentialBindingRoutes } from "./routes/access-control/credential-bindings.ts";
-import { registerEnvVariableRoutes } from "./routes/access-control/env-variables.ts";
 import {
   registerInviteRoutes,
   registerPublicInviteRoutes,
@@ -407,6 +398,7 @@ import { registerLinkedAccountRoutes } from "./routes/access-control/linked-acco
 import { registerLoginProviderRoutes } from "./routes/access-control/login-providers.ts";
 import { registerLoginSettingsRoutes } from "./routes/access-control/login-settings.ts";
 import { registerMemberRoutes } from "./routes/access-control/members.ts";
+import { registerPermissionRoutes } from "./routes/access-control/permissions.ts";
 import { registerSessionShareRoutes } from "./routes/access-control/session-shares.ts";
 import { registerTeamRoutes } from "./routes/access-control/teams.ts";
 import { registerAgentPullRequestRoutes } from "./routes/action/agent-pull-request.ts";
@@ -447,6 +439,7 @@ import {
   registerSessionAttributionRoutes,
   registerSessionOutcomeRoutes,
 } from "./routes/github/github-work.ts";
+import { registerConversationRuntimeTokenRoutes } from "./routes/limits/conversation-runtime-tokens.ts";
 import { registerInstallationConfigRoutes } from "./routes/limits/installation-config.ts";
 import { registerInstallationStatusRoutes } from "./routes/limits/installation-status.ts";
 import { registerLostCheckpointNoticeRoutes } from "./routes/limits/lost-checkpoint-notices.ts";
@@ -751,20 +744,21 @@ const slackGuests = createPostgresSlackGuestSetting(db);
 const sessionShares = createPostgresSessionShareStore(db);
 const slackSecretStore = () => createPostgresSecretStore(db, secretKey);
 const slackAppStore = createPostgresSlackAppStore(db, secretKey);
-const { authorization, channelMembers: slackChannelMembers } =
-  wireAuthorization({
-    db,
-    ...outbound.slack,
-    appStore: slackAppStore,
-    secrets: slackSecretStore,
-    logger,
-  });
+const access = wireAuthorization({
+  db,
+  ...outbound.slack,
+  appStore: slackAppStore,
+  secrets: slackSecretStore,
+  logger,
+});
+const { authorization, channelMembers: slackChannelMembers } = access;
 const agentStore = createPostgresAgentStore(db);
 const surfaceBindingStore = createPostgresSurfaceBindingStore(db);
 const {
   api: slackBotApi,
   join: slackJoin,
   welcome: slackWelcome,
+  startChannels: slackStartChannels,
   threads: slackThreads,
 } = wireSlackBot({
   ...outbound.slack,
@@ -773,6 +767,7 @@ const {
   bindings: surfaceBindingStore,
   agents: agentStore,
   outbox: createPostgresSlackOutboxStore(db),
+  members: slackChannelMembers,
   logger,
 });
 // Asked for every turn a session takes, from the web, a key or Slack, and
@@ -794,7 +789,6 @@ const agents = createAgentService({
   githubSettings: githubSettingsStore,
   repositoryCeiling: (id) => workspaceRepositoryCeiling(db, id),
   welcome: slackWelcome,
-  keys: createPostgresWorkspaceKeyStore(db),
   ...installedAgentDeps(process.env),
   releaseInstructions: wireReleaseInstructions({
     catalog,
@@ -823,6 +817,7 @@ const sessions = createSessionService({
   catalog,
   releases: { ...agents, ...newSessionGitHubReaders(db) },
   extensions: extensionDeps,
+  slackChannels: slackStartChannels,
   credentials: credentialBindings,
   callerLimits: createPostgresCallerLimitGate(db, logger),
   launchable: (spec) => launchableKind(spec.runtime.kind),
@@ -868,10 +863,7 @@ const { tokenRevoked: slackTokenRevoked, channelKinds: slackChannelKinds } =
     identities: slackIdentityStore,
     installs: slackInstallStore,
     bindings: surfaceBindingStore,
-    onTokenRevokedError: (error) =>
-      logger.warn("Slack token_revoked could not revoke the install", {
-        error: messageOf(error),
-      }),
+    logger,
   });
 const slackBindings = wireSlackBindings(db, logger, {
   authorization,
@@ -893,7 +885,13 @@ const conversationConsole = conversationConsoleRoutes({
   postTexts: createThreadPostTexts({ threads: slackThreads, logger }),
 });
 const agentSettings = agentSettingRoutes(
-  { db, authorization, agents: agentStore, routineThreads: slackThreads },
+  {
+    db,
+    authorization,
+    agents: agentStore,
+    routineThreads: slackThreads,
+    channelMembers: slackChannelMembers,
+  },
   logger,
 );
 const slackInstructionsHead = createInstructionsHeadService({
@@ -1025,10 +1023,6 @@ const slackSettingsAdmin = createSlackSettingsAdmin({
 const credentialBindingService = createCredentialBindingService({
   authorization,
   store: credentialBindings,
-});
-const envVariableService = createEnvVariableService({
-  authorization,
-  store: createPostgresEnvVariableStore(db),
 });
 for (const note of credentialListNotes(process.env)) logger.warn(note);
 // The egress proxy's authorizer, on a port of its own that no worker
@@ -1368,10 +1362,6 @@ const shares = createSessionShareService({
   authorization,
   store: sessionShares,
 });
-const teams = createTeamService({
-  authorization,
-  store: createPostgresTeamStore(db),
-});
 const judgeConnections = settingsJudgeConnections(catalogRegistry);
 const achievementRules = createAchievementRuleService({
   authorization,
@@ -1435,10 +1425,6 @@ carryOperatorPrivateOnStart({
   },
   // The same for repositories' git hosts.
   repositories: createRepositoryNetworkCarry(db),
-});
-carryAllowlist(db, objectStoreUrl, connectionNetworkJudged, {
-  logger,
-  stop: carryStop.signal,
 });
 const agentAdmins = createAgentAdminService({
   authorization,
@@ -1772,11 +1758,7 @@ const githubMcpGrantKey =
 const werftVersion = werftVersionOf(process.env);
 const werftMcpServerParts = werftMcpParts(
   { version: werftVersion },
-  {
-    statusStore: createPostgresWerftStatusStore(db),
-    responseLanguageOf: (sessionId) => sessionResponseLanguage(db, sessionId),
-    authorization,
-  },
+  { ...werftMcpStores(db, installationConfig), authorization },
 );
 const werftMcp = createWerftMcpServer({
   parts: werftMcpServerParts,
@@ -1886,11 +1868,10 @@ const conversationRuntime = conversationRuntimeConfigFromEnv(process.env);
 const turnQueueOn = (on: typeof db) =>
   createPostgresConversationTurnQueue(on, secretKey);
 const conversationTurnQueue = turnQueueOn(db);
-const topicTurnContexts = createPostgresTopicTurnContexts(db);
 const conversationReadToolStore = createPostgresConversationReadToolStore(db);
 const conversationReads = wireConversationReads({
   store: conversationReadToolStore,
-  contexts: topicTurnContexts,
+  db,
   threads: slackThreads,
   door: slackChannelMembers,
   events: sessionReader,
@@ -2058,12 +2039,12 @@ const workers = createWorkerGateway({
     checkpointWorkspaceLimitBytes: () =>
       installationConfig.get("checkpoint_workspace_limit_bytes"),
     ...installationConfig.turnSettings(executionSeats),
-    // How long a permission or question takes answers. The worker waits
-    // exactly this long once the request is registered.
+    // The worker waits this long for an answer to a registered request.
     pendingTtlMs: async () =>
       (await installationConfig.get("pending_request_ttl_sec")) * 1000,
     timedPark: installationConfig.timedPark,
     stopWaiting: shutdown.stopWaiting,
+    leaving: () => shutdown.leaving(),
   },
 });
 // Shared by every listener below, so the count is the process's.
@@ -2196,6 +2177,7 @@ const loginSettingsAdmin = createLoginSettingsAdmin({
 });
 const auth = {
   identity,
+  permissionReader: access.permissionReader,
   authorization,
   providers: providerLogin,
   loginMethods: createPostgresLoginMethodStore(db),
@@ -2214,12 +2196,21 @@ const slackPresses = wireSlackPresses({
   bindings: surfaceBindingStore,
   pending: pendingRequests,
   sessions,
+  catalog,
   tasks: createTaskClose({ authorization, closes: taskCloses }),
   consoleOrigin,
   logger,
 });
 const probePool = createProbePool(databaseUrl, logger);
 const listener = { logger, tracer, storagePressure };
+const runtimeEnrollment = startConversationRuntimeEnrollment({
+  db,
+  queue: conversationTurnQueue,
+  config: conversationRuntime,
+  authorization,
+  guard: ambiguousPaths,
+  listener,
+});
 const stream = consoleRoutes({ db, authorization, notifier, logger, shutdown });
 const app = createApiApp({
   ...listener,
@@ -2319,6 +2310,7 @@ const app = createApiApp({
     registerSlackSettingsRoutes(router, slackSettingsAdmin);
     registerGitHubWebhookSettingsRoutes(router, githubWebhookSettingsAdmin);
     registerInstallationConfigRoutes(router, installationConfigAdmin);
+    registerConversationRuntimeTokenRoutes(router, runtimeEnrollment.admin);
     registerLostCheckpointNoticeRoutes(router, lostCheckpointNoticesAdmin);
     registerInstallationStatusRoutes(router, installationStatusReader);
     registerAchievementRoutes(router, achievementRules);
@@ -2386,11 +2378,11 @@ const app = createApiApp({
     registerSlackInstallRoutes(router, { service: slackInstall, logger });
     registerSlackNoticeRoutes(router, slackNotices);
     registerApiKeyRoutes(router, apiKeys);
-    registerTeamRoutes(router, teams, agentAdmins, slackChannels);
+    registerTeamRoutes(router, access.teams, agentAdmins, slackChannels);
+    registerPermissionRoutes(router, access.permissions);
     registerAgentUsageRoutes(router, agentUsage);
     registerAgentCallerLimitsRoutes(router, agentCallerLimits);
     registerCredentialBindingRoutes(router, credentialBindingService);
-    registerEnvVariableRoutes(router, envVariableService);
     registerWorkspaceMcpServerRoutes(router, workspaceMcp);
     egressDestinationRoutes({
       db,
@@ -2451,11 +2443,7 @@ logger.info("API listening", { port: server.port });
 
 const runtimeRoutes = await startupWait(
   "database",
-  () =>
-    conversationRuntimeRoutes(db, conversationRuntime, logger, {
-      turns: conversationTurns,
-      readTools: conversationReads.readTools,
-    }),
+  () => runtimeEnrollment.routes(conversationTurns, conversationReads),
   isStorageUnavailable,
 );
 // Workers and the conversation runtime call /internal here, through the
@@ -2465,7 +2453,7 @@ const internalApp = createInternalApiApp({
   registerInternalRoutes: (router) =>
     registerInternalApiRoutes(router, {
       workers,
-      tracing: new RequestTracing(tracer),
+      ...listener,
       stop: shutdown.stopWaiting,
       ...runtimeRoutes,
     }),
@@ -2499,6 +2487,7 @@ const operatorTurns =
           catalog,
           runtimeKinds: installedRuntimeKinds,
         }),
+        runtimeTokens: runtimeEnrollment.operator,
         logger,
         guard: ambiguousPaths,
       });
@@ -2507,7 +2496,7 @@ const operatorTurns =
 const ingestListener = await startTelemetryIngest(
   tracingSettings,
   installationConfig,
-  { db, logger, guard: ambiguousPaths, conversationRuntime },
+  { db, logger, guard: ambiguousPaths, conversationRuntime, runtimeEnrollment },
 );
 
 // Pools close last: requests still draining hold their clients until then.
@@ -2546,14 +2535,7 @@ onStopSignals(
                 close: () => conversationTurnNotifier.close(),
               },
             ]),
-        ...(operatorTurns === undefined
-          ? []
-          : [
-              {
-                name: "operator-conversation-turns",
-                close: () => operatorTurns.stop(),
-              },
-            ]),
+        ...runtimeEnrollment.closers(operatorTurns),
         // Spans already accepted get a bounded time to reach the collector.
         ...(ingestListener === undefined
           ? []

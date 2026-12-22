@@ -14,13 +14,14 @@
  */
 import { writeFile } from "node:fs/promises";
 import { Pool } from "pg";
+import { NO_DATA } from "./worker-metrics.ts";
+
+export { NO_DATA };
 
 export type Query = (
   text: string,
   params: unknown[],
 ) => Promise<{ rows: Record<string, unknown>[] }>;
-
-export const NO_DATA = "값 없음";
 
 type Section =
   | { status: "no_data"; note: typeof NO_DATA }

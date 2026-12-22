@@ -88,6 +88,15 @@ export type SessionThreadNotices = {
     tx: Database,
     input: { sessionId: string; generation: number },
   ): Promise<number>;
+  /**
+   * The admins of the agent hear in a direct message that its sessions ran
+   * at the standard level for want of a highest one; not the thread, where
+   * the session's own line already says it.
+   */
+  enqueueIsolationLoweredDms(
+    tx: Database,
+    input: { sessionId: string; agentId: string },
+  ): Promise<number>;
   enqueueCheckpointFallbackNotices(
     tx: Database,
     input: {

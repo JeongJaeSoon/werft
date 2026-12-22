@@ -1,6 +1,7 @@
 import {
   approvalCheckpointFailedEventDataSchema,
   auditIdOf,
+  ENDED_ATTEMPT_STATES,
   INVALID_TOOL_NAME,
   mcpServerOf,
   type PendingSettlement,
@@ -218,6 +219,27 @@ function dueOf(
     row.answerDue ||
     row.interruptOpen ||
     row.stopOpen
+  );
+}
+
+/**
+ * Whether the fence is its attempt's own and live, but the session's epochs
+ * moved past it: the STALE_EPOCH every judge of it gives, lock or no lock.
+ * An ended attempt is left out because its token no longer authenticates
+ * (401, not 409), and a fence that differs from its attempt's epochs because
+ * requireScope refuses it by its own rules.
+ */
+function staleOf(
+  row: Parameters<typeof dueOf>[0],
+  fence: WorkerFence,
+): boolean {
+  const { attempt } = row;
+  return (
+    attempt.leaseEpoch === fence.leaseEpoch &&
+    attempt.executionGeneration === fence.executionGeneration &&
+    attempt.authRevision === fence.authRevision &&
+    !ENDED_ATTEMPT_STATES.includes(attempt.state) &&
+    fenceRejection(row, fence, true)?.outcome === "stale_epoch"
   );
 }
 
@@ -875,13 +897,15 @@ export function createPostgresWorkerPendingStore(
         .innerJoin(attempts, eq(attempts.sessionId, sessions.id))
         .where(fenceRowOf(fence))
         .limit(1);
-      return (
-        row?.tokenHeld === true &&
+      if (
+        row?.tokenHeld !== true ||
         // As sent, the way requireScope compares a principal with a body.
-        row.sessionId === fence.sessionId &&
-        !row.attachmentPending &&
-        !dueOf(row, fence)
-      );
+        row.sessionId !== fence.sessionId
+      ) {
+        return "ask";
+      }
+      if (staleOf(row, fence)) return "stale";
+      return !row.attachmentPending && !dueOf(row, fence) ? "empty" : "ask";
     },
 
     /**

@@ -68,6 +68,41 @@ function channelsOf(slack: boolean, github: boolean): AgentChannel[] {
   return channels;
 }
 
+/**
+ * The agent's Slack bot is installed now, through a console-made app or a
+ * hand-made one: what the summary's `slack` channel and the counts read.
+ */
+export function slackInstalledNow(
+  db: Database,
+  workspaceId: string,
+  agentId: SQL | typeof agents.id,
+): SQL {
+  return sql`exists (${db
+    .select({ one: sql`1` })
+    .from(agentIdentities)
+    .innerJoin(
+      slackInstallations,
+      eq(slackInstallations.id, agentIdentities.installationId),
+    )
+    .where(
+      and(
+        eq(agentIdentities.workspaceId, workspaceId),
+        eq(agentIdentities.agentId, agentId),
+        eq(agentIdentities.provider, "slack_bot"),
+        eq(agentIdentities.status, "active"),
+        sql`not exists (${db
+          .select({ one: sql`1` })
+          .from(slackApps)
+          .where(
+            and(
+              eq(slackApps.appId, slackInstallations.appId),
+              eq(slackApps.state, "deleted"),
+            ),
+          )})`,
+      ),
+    )})`;
+}
+
 function push<T>(map: Map<string, T[]>, key: string, value: T) {
   const list = map.get(key);
   if (list) list.push(value);
@@ -128,7 +163,7 @@ export async function agentSummaries(
     role: sql<string | null>`${agentVersions.card}->>'role'`,
     instructions: sql<
       string | null
-    >`left(${agentVersions.card}->>'instructions', ${AGENT_SUMMARY_INSTRUCTIONS_MAX})`,
+    >`left(coalesce(${agentVersions.card}->>'agents_md', ${agentVersions.card}->>'instructions'), ${AGENT_SUMMARY_INSTRUCTIONS_MAX})`,
     capabilities: sql<unknown>`${agentVersions.card}->'capabilities'`,
   };
   const released = heads.flatMap((head) =>
@@ -315,27 +350,13 @@ export async function agentSummaries(
   const slackInstalled = new Set(
     (
       await db
-        .selectDistinct({ agentId: agentIdentities.agentId })
-        .from(agentIdentities)
-        .innerJoin(
-          slackInstallations,
-          eq(slackInstallations.id, agentIdentities.installationId),
-        )
+        .select({ agentId: agents.id })
+        .from(agents)
         .where(
           and(
-            eq(agentIdentities.workspaceId, workspaceId),
-            inArray(agentIdentities.agentId, found),
-            eq(agentIdentities.provider, "slack_bot"),
-            eq(agentIdentities.status, "active"),
-            sql`not exists (${db
-              .select({ one: sql`1` })
-              .from(slackApps)
-              .where(
-                and(
-                  eq(slackApps.appId, slackInstallations.appId),
-                  eq(slackApps.state, "deleted"),
-                ),
-              )})`,
+            eq(agents.workspaceId, workspaceId),
+            inArray(agents.id, found),
+            slackInstalledNow(db, workspaceId, agents.id),
           ),
         )
     ).map((row) => row.agentId),

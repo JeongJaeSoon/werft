@@ -2,6 +2,7 @@ import {
   FLEET_COST_DAYS,
   type SessionUsageResponse,
   USAGE_RECENT_ACHIEVEMENTS_LIMIT,
+  USAGE_SERIES_TOP_DEFAULT,
   USAGE_TOOLS_LIMIT,
   type UsageAchievementsQuery,
   type UsageAchievementsResponse,
@@ -48,6 +49,7 @@ import type {
   UnknownPriceUsageRecord,
   UsageAchievementCountsRecord,
   UsageBreakdownFiguresRecord,
+  UsageBreakdownRecord,
   UsageConversationCostRecord,
   UsageNarrow,
   UsageOutcomeFiguresRecord,
@@ -121,6 +123,78 @@ function breakdownRowCost(figures: UsageBreakdownFiguresRecord): string | null {
 }
 
 /**
+ * Amounts as the database prints them, added exactly: as floats, a hundred
+ * rows' micro-dollars would drift. The sum keeps the widest scale given.
+ */
+export function sumUsd(amounts: readonly string[]): string {
+  const parts = amounts.map((amount) => {
+    const [whole = "0", fraction = ""] = amount.split(".");
+    return { whole, fraction };
+  });
+  const scale = Math.max(0, ...parts.map((part) => part.fraction.length));
+  const total = parts.reduce(
+    (sum, part) => sum + BigInt(part.whole + part.fraction.padEnd(scale, "0")),
+    0n,
+  );
+  const digits = (total < 0n ? -total : total)
+    .toString()
+    .padStart(scale + 1, "0");
+  const sign = total < 0n ? "-" : "";
+  if (scale === 0) return `${sign}${digits}`;
+  return `${sign}${digits.slice(0, -scale)}.${digits.slice(-scale)}`;
+}
+
+type BreakdownRowRecord = UsageBreakdownRecord["rows"][number];
+
+// The rows past `limit`, summed as the totals sum every row.
+function breakdownRest(
+  rows: readonly BreakdownRowRecord[],
+  talk: boolean,
+): UsageBreakdownFiguresRecord & {
+  conversation?: UsageConversationCostRecord;
+} {
+  const count = (pick: (row: BreakdownRowRecord) => number) =>
+    rows.reduce((sum, row) => sum + pick(row), 0);
+  const calls = rows.flatMap((row) => row.conversation ?? []);
+  const usd = (pick: (call: UsageConversationCostRecord) => string) =>
+    sumUsd(calls.map(pick));
+  return {
+    sessionCount: count((row) => row.sessionCount),
+    inputTokens: count((row) => row.inputTokens),
+    outputTokens: count((row) => row.outputTokens),
+    cacheReadInputTokens: count((row) => row.cacheReadInputTokens),
+    cacheCreationInputTokens: count((row) => row.cacheCreationInputTokens),
+    costUsd: sumUsd(rows.map((row) => row.costUsd)),
+    unknownPrice: {
+      callCount: count((row) => row.unknownPrice.callCount),
+      tokens: count((row) => row.unknownPrice.tokens),
+    },
+    ...(talk
+      ? {
+          conversation: {
+            callCount: calls.reduce((sum, call) => sum + call.callCount, 0),
+            costUsd: usd((call) => call.costUsd),
+            incompleteCallCount: calls.reduce(
+              (sum, call) => sum + call.incompleteCallCount,
+              0,
+            ),
+            byClass: {
+              judgmentUsd: usd((call) => call.byClass.judgmentUsd),
+              turnUsd: usd((call) => call.byClass.turnUsd),
+              summaryUsd: usd((call) => call.byClass.summaryUsd),
+              otherUsd: usd((call) => call.byClass.otherUsd),
+            },
+            byRequester: {
+              personUsd: usd((call) => call.byRequester.personUsd),
+              agentUsd: usd((call) => call.byRequester.agentUsd),
+            },
+          },
+        }
+      : {}),
+  };
+}
+
+/**
  * The query's `team_id` and `agent_id` as a narrowing of the caller's
  * workspace. It keeps only a part of what the scope already reads, so it
  * asks for no standing of its own. With scope=agent `agent_id` is the scope.
@@ -189,8 +263,8 @@ export function createUsageService(deps: {
     })),
   });
 
-  // A personal key adds up its creator's sessions, the ones made in the
-  // console included; a key nobody created adds up its own.
+  // Only a signed-in person reads usage over HTTP, and adds up their own
+  // sessions.
   async function filterFor(
     actor: Caller,
     scope: "installation" | "me",
@@ -206,10 +280,6 @@ export function createUsageService(deps: {
     const userId = actor.actor?.userId ?? null;
     if (userId !== null) {
       return { kind: "user", ownerId: actor.ownerId, userId };
-    }
-    const apiKeyId = actor.actor?.apiKeyId ?? null;
-    if (apiKeyId !== null) {
-      return { kind: "api_key", ownerId: actor.ownerId, apiKeyId };
     }
     throw new SessionServiceError(
       "FORBIDDEN",
@@ -501,6 +571,9 @@ export function createUsageService(deps: {
           ...(query.until === undefined ? {} : { until: query.until }),
         },
         unit,
+        query.by === undefined
+          ? undefined
+          : { by: query.by, top: query.top ?? USAGE_SERIES_TOP_DEFAULT },
       );
       return {
         period: {
@@ -509,6 +582,17 @@ export function createUsageService(deps: {
         },
         refreshed_at: series.readAt.toISOString(),
         bucket: unit,
+        ...(query.by === undefined || series.top === undefined
+          ? {}
+          : {
+              by: query.by,
+              top: series.top.map((key) => ({
+                key: key.key,
+                label: key.label,
+                kind: key.kind,
+                cost_usd: key.costUsd,
+              })),
+            }),
         unknown_price: unknownPriceFigures(
           await reader.unknownPriceUsage({
             filter,
@@ -528,6 +612,15 @@ export function createUsageService(deps: {
           conversation_cost_usd: bucket.conversationCostUsd,
           conversation_cost_complete:
             bucket.conversationIncompleteCallCount === 0,
+          ...(bucket.top === undefined || bucket.restCostUsd === undefined
+            ? {}
+            : {
+                top: bucket.top.map((key) => ({
+                  key: key.key,
+                  cost_usd: key.costUsd,
+                })),
+                rest_cost_usd: bucket.restCostUsd,
+              }),
         })),
       };
     },
@@ -548,20 +641,43 @@ export function createUsageService(deps: {
         },
         query.by,
       );
+      const q = query.q?.toLowerCase();
+      const found =
+        q === undefined
+          ? breakdown.rows
+          : breakdown.rows.filter((row) =>
+              row.label?.toLowerCase().includes(q),
+            );
+      const { limit } = query;
+      const shown = limit === undefined ? found : found.slice(0, limit);
+      const rest =
+        limit === undefined
+          ? undefined
+          : breakdownRest(
+              found.slice(limit),
+              breakdown.totals.conversation !== undefined,
+            );
       return {
-        rows: breakdown.rows.map(
-          ({ key, label, conversation, ...figures }) => ({
-            key,
-            label,
-            ...breakdownFigures(figures),
-            cost_usd: breakdownRowCost(figures),
-            ...conversationOf(conversation),
-          }),
-        ),
+        rows: shown.map(({ key, label, conversation, ...figures }) => ({
+          key,
+          label,
+          ...breakdownFigures(figures),
+          cost_usd: breakdownRowCost(figures),
+          ...conversationOf(conversation),
+        })),
         totals: {
           ...breakdownFigures(breakdown.totals),
           ...conversationOf(breakdown.totals.conversation),
         },
+        ...(rest === undefined
+          ? {}
+          : {
+              rest: {
+                row_count: found.length - shown.length,
+                ...breakdownFigures(rest),
+                ...conversationOf(rest.conversation),
+              },
+            }),
       };
     },
 

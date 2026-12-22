@@ -147,8 +147,19 @@ describe("changesBasis", () => {
   const baseUntracked = [untracked("notes.md", "n")];
   const parentRow = (revision: number): CheckpointPointer =>
     ({ revision }) as CheckpointPointer;
+  const link = (name: string) => ({
+    bytes: 10,
+    key: `k/${name}`,
+    sha256: createHash("sha256").update(name).digest("hex"),
+  });
+  const chain = [link("first"), link("second")];
   const manifest = {
-    workspace: { gitCommit: commit, untracked: baseUntracked },
+    workspace: {
+      baseBundles: chain.slice(0, 1),
+      bundle: chain[1],
+      gitCommit: commit,
+      untracked: baseUntracked,
+    },
   } as unknown as CheckpointManifest;
 
   function store(
@@ -171,7 +182,7 @@ describe("changesBasis", () => {
     };
   }
 
-  test("a revision built on another is counted against that one's commit and untracked files", async () => {
+  test("a revision built on another is counted against that one's commit and untracked files, with its chain", async () => {
     const { asked, store: built } = store(
       { parentRevision: 4, repository: true },
       [parentRow(4)],
@@ -179,9 +190,25 @@ describe("changesBasis", () => {
     expect(await changesBasis(built, fence, async () => manifest)).toEqual({
       baseRevision: 4,
       baseUntracked,
-      from: { commit },
+      from: { chain, commit },
     });
     expect(asked).toEqual([5]);
+  });
+
+  test("counts against the new base after the workspace was replaced", async () => {
+    // The old checkpoint is still there, but the workspace it described is
+    // not: the new history starts at the commit the fresh clone is on, and
+    // nothing of the old one, its commit or its untracked files, is read.
+    const { asked, store: replaced } = store(
+      { parentRevision: CHECKPOINT_ROOT_PARENT, repository: true },
+      [parentRow(4)],
+    );
+    expect(await changesBasis(replaced, fence, async () => manifest)).toEqual({
+      baseRevision: CHECKPOINT_ROOT_PARENT,
+      baseUntracked: [],
+      from: { upstream: true },
+    });
+    expect(asked).toEqual([]);
   });
 
   test.each([

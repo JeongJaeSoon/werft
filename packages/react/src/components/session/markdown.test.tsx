@@ -31,6 +31,13 @@ const REPLY = [
 ].join("\n");
 
 describe("Markdown", () => {
+  test("말풍선의 pre-wrap을 물려받지 않아 문단 안 줄 끝은 공백이다", () => {
+    const { container } = render(<Markdown text={"첫 줄\n이어지는 줄"} />);
+    expect(
+      container.querySelector("[data-slot=markdown]")?.className.split(" "),
+    ).toContain("whitespace-normal");
+  });
+
   test("굵게·목록·링크·코드·표를 요소로 그린다", () => {
     const { container } = render(
       <Markdown text={REPLY} tableLabel="표" newTabLabel="(새 탭에서 열림)" />,

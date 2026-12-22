@@ -691,6 +691,27 @@ describe("the claim's runtime config", () => {
     ).toEqual(fingerprint({ principal, runtime_config: runtimeConfig }));
   });
 
+  test("runtimeStart hands the claim's agent instructions to the runtime, and the fingerprint does not move", () => {
+    const agents_md = "Review like a release manager.";
+    const withInstructions = {
+      ...launch(),
+      runtimeConfig: { ...runtimeConfig, agents_md },
+    };
+    expect(
+      runtimeStart(config, claude, withInstructions).config.agentInstructions,
+    ).toBe(agents_md);
+    expect(
+      "agentInstructions" in runtimeStart(config, claude, launch()).config,
+    ).toBe(false);
+    const fingerprint = claimFingerprint(config);
+    expect(
+      fingerprint({
+        principal,
+        runtime_config: { ...runtimeConfig, agents_md },
+      }),
+    ).toEqual(fingerprint({ principal, runtime_config: runtimeConfig }));
+  });
+
   const engineSettings = {
     permissions: { deny: ["Bash(rm:*)"] },
     autoMode: { hard_deny: ["Never touch billing."] },

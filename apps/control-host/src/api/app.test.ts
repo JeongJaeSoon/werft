@@ -51,6 +51,15 @@ test("serves the generated OpenAPI document without authentication", async () =>
   expect(await response.json()).toEqual(buildOpenApiDocument());
 });
 
+test("the port workers reach has no route for the egress proxy's access report", async () => {
+  const response = await createApiApp().request("/egress-accesses", {
+    method: "POST",
+    headers: { Authorization: bearerFor("local-owner") },
+    body: "{}",
+  });
+  expect(response.status).toBe(404);
+});
+
 test("serves the API reference with same-origin test requests and no authentication", async () => {
   const app = createApiApp();
   const html = await app.request("/docs");

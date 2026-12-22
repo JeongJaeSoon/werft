@@ -1,4 +1,5 @@
 import { isIP } from "node:net";
+import type { upstreamExchange } from "@werft-ai/system/upstream-http";
 import { untilEnded } from "./credential-bodies.ts";
 import {
   addressKeys,
@@ -21,7 +22,6 @@ import {
   refusedAddress,
 } from "./policy.ts";
 import type { EgressPurpose } from "./purposes.ts";
-import type { upstreamExchange } from "./upstream-http.ts";
 
 export type PrivateVerdict = { status: 403 | 502; reason: string };
 

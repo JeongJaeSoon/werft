@@ -95,7 +95,15 @@
         {
           "text": {
             "emoji": false,
-            "text": "Run a command: Check the tree",
+            "text": "Run a command",
+            "type": "plain_text"
+          },
+          "type": "section"
+        },
+        {
+          "text": {
+            "emoji": false,
+            "text": "Why · Check the tree",
             "type": "plain_text"
           },
           "type": "section"
@@ -220,7 +228,15 @@
         {
           "text": {
             "emoji": false,
-            "text": "コマンド実行: Check the tree",
+            "text": "コマンド実行",
+            "type": "plain_text"
+          },
+          "type": "section"
+        },
+        {
+          "text": {
+            "emoji": false,
+            "text": "理由 · Check the tree",
             "type": "plain_text"
           },
           "type": "section"
@@ -345,7 +361,15 @@
         {
           "text": {
             "emoji": false,
-            "text": "명령 실행: Check the tree",
+            "text": "명령 실행",
+            "type": "plain_text"
+          },
+          "type": "section"
+        },
+        {
+          "text": {
+            "emoji": false,
+            "text": "까닭 · Check the tree",
             "type": "plain_text"
           },
           "type": "section"
@@ -877,7 +901,15 @@
       {
         "text": {
           "emoji": false,
-          "text": "Write a file: src/a.ts",
+          "text": "Write a file",
+          "type": "plain_text"
+        },
+        "type": "section"
+      },
+      {
+        "text": {
+          "emoji": false,
+          "text": "Change · src/a.ts",
           "type": "plain_text"
         },
         "type": "section"

@@ -12,6 +12,13 @@ export const homeKo = {
   "home.checklist.agent": "에이전트 준비하기",
   "home.checklist.agentHint":
     "모델 연결과 모델을 골라 저장하면 첫 설정이 만들어져 준비됩니다.",
+  "home.checklist.slack": "Slack 앱 연결하기",
+  "home.checklist.slackHint": "에이전트의 Slack 탭에서 앱을 설치합니다.",
+  "home.checklist.github": "GitHub App 연결하기",
+  "home.checklist.githubHint":
+    "건너뛸 수 있습니다. 건너뛰면 에이전트가 저장소를 읽지 못합니다.",
+  "home.checklist.toGitHub": "GitHub 연동",
+  "home.checklist.skip": "건너뛰기",
   "home.checklist.session": "첫 세션 확인하기",
   "home.checklist.sessionHint": "API로 시작한 세션이 목록에 보입니다.",
   "home.checklist.unknown": "확인할 수 없음",
@@ -135,6 +142,13 @@ export const homeEn: Record<keyof typeof homeKo, string> = {
   "home.checklist.agent": "Set up an agent",
   "home.checklist.agentHint":
     "Ready once you choose a model connection and model and save, which makes the first settings.",
+  "home.checklist.slack": "Connect a Slack app",
+  "home.checklist.slackHint": "Install the app from an agent's Slack tab.",
+  "home.checklist.github": "Connect the GitHub App",
+  "home.checklist.githubHint":
+    "You can skip this. Without it, agents can't read repositories.",
+  "home.checklist.toGitHub": "GitHub integration",
+  "home.checklist.skip": "Skip",
   "home.checklist.session": "Check for the first session",
   "home.checklist.sessionHint": "Sessions started via the API show up here.",
   "home.checklist.unknown": "Unknown",
@@ -262,6 +276,14 @@ export const homeJa: Record<keyof typeof homeKo, string> = {
   "home.checklist.agent": "エージェントを準備",
   "home.checklist.agentHint":
     "モデル接続とモデルを選んで保存すると最初の設定が作成され、準備完了です。",
+  "home.checklist.slack": "Slack アプリを接続",
+  "home.checklist.slackHint":
+    "エージェントの Slack タブでアプリをインストールします。",
+  "home.checklist.github": "GitHub App を接続",
+  "home.checklist.githubHint":
+    "スキップできます。スキップすると、エージェントはリポジトリを読めません。",
+  "home.checklist.toGitHub": "GitHub 連携",
+  "home.checklist.skip": "スキップ",
   "home.checklist.session": "最初のセッションを確認",
   "home.checklist.sessionHint":
     "API で開始したセッションが一覧に表示されます。",

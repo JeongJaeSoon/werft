@@ -4,6 +4,8 @@ import type { GitPushInput, GitPushResult, Pushable } from "@werft-ai/platform";
 import {
   DEFAULT_MAX_GIT_MEMORY_BYTES,
   gitRefNameAcceptable,
+  type LinkFile,
+  openLightChain,
   rangeAttribution,
 } from "@werft-ai/storage";
 import {
@@ -60,9 +62,10 @@ export function createGitPusher(
   return {
     async push(input: GitPushInput): Promise<GitPushResult> {
       const repository = join(input.directory, "repo.git");
-      let chainBytes = 0;
-      for (const bundle of input.bundles)
-        chainBytes += (await stat(bundle)).size;
+      const sizes = await Promise.all(
+        input.bundles.map(async (bundle) => (await stat(bundle)).size),
+      );
+      const chainBytes = sizes.reduce((sum, size) => sum + size, 0);
       const limits: GitResourceLimits = {
         cpuSeconds: Math.ceil(timeoutMs / 1000),
         fileSizeBytes: chainBytes + memoryBytes + 1024 * 1024,
@@ -116,17 +119,58 @@ export function createGitPusher(
         repository,
         ...args,
       ];
+      const { remoteBase } = input;
+      if (remoteBase?.fetch === true) {
+        for (const [at, commit] of remoteBase.commits.entries()) {
+          // Only an object id: a refspec would also take a ref name or a flag.
+          if (!/^[0-9a-f]{40}$/.test(commit)) {
+            return refused(
+              "push_failed",
+              `base commit ${at} is not a commit id`,
+            );
+          }
+          const fetched = await git(
+            inRepo([
+              ...gitConfigArgs(FETCH_CHECK_GIT_CONFIG),
+              "fetch",
+              "--quiet",
+              "--no-tags",
+              "--no-write-fetch-head",
+              input.remoteUrl,
+              `${commit}:refs/push/remote/${at}`,
+            ]),
+            true,
+          );
+          if (fetched.exitCode !== 0) {
+            return refused(
+              "push_failed",
+              `git fetch of base commit ${at} exited ${fetched.exitCode}`,
+            );
+          }
+        }
+      }
+      const opened: LinkFile[] = [];
       for (const [index, bundle] of input.bundles.entries()) {
-        const heads = await must(
+        const output = await must(
           "git bundle list-heads",
           inRepo(["bundle", "list-heads", bundle]),
         );
-        const refs = heads
+        const heads = output
           .split("\n")
-          .map((line) => line.split(" ")[1])
-          .filter((ref): ref is string => ref !== undefined && ref !== "");
+          .map((line) => line.split(" "))
+          .filter((head): head is [string, string] => !!head[1]);
+        const refs = heads.map(([, ref]) => ref);
         if (refs.some((ref) => !gitRefNameAcceptable(ref))) {
           throw new Error(`bundle ${index} names a ref git would not accept`);
+        }
+        if (remoteBase?.fetch === false) {
+          opened.push({
+            bytes: sizes[index] ?? 0,
+            path: bundle,
+            refs,
+            tips: heads.map(([tip]) => tip),
+          });
+          continue;
         }
         await must(
           "git fetch",
@@ -140,6 +184,18 @@ export function createGitPusher(
             ...refs.map((ref, at) => `${ref}:refs/push/${index}/${at}`),
           ]),
         );
+      }
+      if (remoteBase?.fetch === false) {
+        // Fixed wording: what index-pack says is not passed on.
+        const unopened = await openLightChain(
+          (args) => git(inRepo(args)),
+          repository,
+          opened,
+          remoteBase.needs,
+        );
+        if (unopened !== undefined) {
+          return refused("push_failed", "the bundles could not be opened");
+        }
       }
       const present = await git(
         inRepo(["cat-file", "-e", `${input.commit}^{commit}`]),

@@ -46,6 +46,118 @@ import { interruptReceiptResult } from "./turn-interrupts.ts";
 const INTERRUPT = "interrupt";
 
 /**
+ * Interrupts an open turn, or gives up the resume an ended one is parked for,
+ * and returns the receipt. The caller holds the session's row lock and has
+ * checked that an open turn has an attempt.
+ */
+export async function interruptTurn(
+  tx: Database,
+  input: {
+    session: typeof sessions.$inferSelect;
+    turn: {
+      id: number;
+      sequence: number;
+      status: string;
+      attemptId: string | null;
+    };
+    principal: { requestId?: string | null };
+    ownerId: string;
+    actor: ReturnType<typeof receiptActorOf> | null;
+    at: Date;
+  },
+  sources: ContinuationSources,
+): Promise<string> {
+  const { session, turn, actor, at } = input;
+  const sessionId = session.id;
+  const open = OPEN_TURN_STATUSES.includes(turn.status);
+  const receiptId = randomUUID();
+  await insertReceipt(
+    tx,
+    principalReceipt(input.principal, {
+      id: receiptId,
+      ownerId: input.ownerId,
+      actor,
+      operation: INTERRUPT,
+      targetRef: {
+        session_id: sessionId,
+        turn_id: String(turn.sequence),
+        request_id: null,
+      },
+      status: open ? "accepted" : "succeeded",
+      // A turn that already ended answers at once, naming how it ended.
+      result: open
+        ? null
+        : interruptReceiptResult(
+            turn.sequence,
+            terminalTurnStatusSchema.parse(turn.status),
+            false,
+          ),
+      createdAt: at,
+      updatedAt: at,
+    }),
+  );
+  const waitingBefore = await inputWaitBefore(tx, session, at);
+  if (open) {
+    await tx.insert(controlIntents).values({
+      id: randomUUID(),
+      sessionId,
+      kind: INTERRUPT,
+      targetTurnId: turn.id,
+      attemptId: turn.attemptId,
+      receiptId,
+      issuedAt: at,
+    });
+    // An answer given from here on would reach a turn that is being
+    // stopped; the requests close now, and the worker cancels the
+    // callbacks it still holds.
+    await tx
+      .update(pendingRequests)
+      .set({ resolvedAt: at })
+      .where(
+        and(
+          eq(pendingRequests.turnId, turn.id),
+          isNull(pendingRequests.resolvedAt),
+        ),
+      );
+  } else {
+    // A parked turn has already ended; interrupting it gives up the
+    // resume its requests wait for. Once it is carried on, its
+    // answers and grants may already be with a worker: the turn
+    // carrying it on is the one to interrupt.
+    const [carried] = await tx
+      .select({ turnId: turnContinuations.turnId })
+      .from(turnContinuations)
+      .where(eq(turnContinuations.parkedTurnId, turn.id))
+      .limit(1);
+    if (!carried) {
+      await cancelParkedRequests(tx, { sessionId, turnRowId: turn.id }, at);
+      // Closing a group may queue a resume; a workspace being removed
+      // takes none.
+      if (
+        !(
+          session.admissionState === "paused" &&
+          session.workspaceReclaimId !== null
+        )
+      ) {
+        await closeParkedGroup(
+          tx,
+          session,
+          { by: "interrupt", at, actor },
+          sources,
+        );
+      }
+    }
+  }
+  await announceInputWaitEnded(tx, {
+    sessionId,
+    waitingBefore,
+    turnRowId: turn.id,
+    at,
+  });
+  return receiptId;
+}
+
+/**
  * The interrupts, with the surface's part in what a parked turn another
  * group carries on is stored with. Refused without it.
  */
@@ -130,89 +242,22 @@ export function createPostgresTurnInterrupts(
         }
 
         const at = await dbNow(tx);
-        const receiptId = randomUUID();
+        const receiptId = await interruptTurn(
+          tx,
+          {
+            session,
+            turn,
+            principal: scope,
+            ownerId: scope.principal,
+            actor: scope.actor,
+            at,
+          },
+          sources,
+        );
         const response: ControlAcceptedResponse = {
           receipt_id: receiptId,
           receipt_status: open ? "accepted" : "succeeded",
         };
-        await insertReceipt(
-          tx,
-          principalReceipt(scope, {
-            id: receiptId,
-            ownerId: scope.principal,
-            actor: scope.actor,
-            operation: INTERRUPT,
-            targetRef: {
-              session_id: sessionId,
-              turn_id: String(turn.sequence),
-              request_id: null,
-            },
-            status: response.receipt_status,
-            // A turn that already ended answers at once, naming how it ended.
-            result: open
-              ? null
-              : interruptReceiptResult(
-                  turn.sequence,
-                  terminalTurnStatusSchema.parse(turn.status),
-                  false,
-                ),
-            createdAt: at,
-            updatedAt: at,
-          }),
-        );
-        const waitingBefore = await inputWaitBefore(tx, session, at);
-        if (open) {
-          await tx.insert(controlIntents).values({
-            id: randomUUID(),
-            sessionId,
-            kind: INTERRUPT,
-            targetTurnId: turn.id,
-            attemptId: turn.attemptId,
-            receiptId,
-            issuedAt: at,
-          });
-          // An answer given from here on would reach a turn that is being
-          // stopped; the requests close now, and the worker cancels the
-          // callbacks it still holds.
-          await tx
-            .update(pendingRequests)
-            .set({ resolvedAt: at })
-            .where(
-              and(
-                eq(pendingRequests.turnId, turn.id),
-                isNull(pendingRequests.resolvedAt),
-              ),
-            );
-        } else {
-          // A parked turn has already ended; interrupting it gives up the
-          // resume its requests wait for. Once it is carried on, its
-          // answers and grants may already be with a worker: the turn
-          // carrying it on is the one to interrupt.
-          const [carried] = await tx
-            .select({ turnId: turnContinuations.turnId })
-            .from(turnContinuations)
-            .where(eq(turnContinuations.parkedTurnId, turn.id))
-            .limit(1);
-          if (!carried) {
-            await cancelParkedRequests(
-              tx,
-              { sessionId, turnRowId: turn.id },
-              at,
-            );
-            await closeParkedGroup(
-              tx,
-              session,
-              { by: "interrupt", at, actor: scope.actor },
-              sources,
-            );
-          }
-        }
-        await announceInputWaitEnded(tx, {
-          sessionId,
-          waitingBefore,
-          turnRowId: turn.id,
-          at,
-        });
         await insertIdempotencyKey(tx, {
           principal: scope.principal,
           operation: scope.operation,

@@ -34,6 +34,8 @@ import { parseRunState } from "./run-state.mjs";
 // terminationGracePeriodSeconds); a worker container carries no StopTimeout,
 // so a bare `docker stop` would kill it after Docker's 10 s.
 const STOP_GRACE_SEC = 120;
+// The worker's empty-input poll; the margin on top of one idle time.
+const INPUT_POLL_SEC = 20;
 const CUT_OFF_LINE = "The request before this one was cut off midway. It was:";
 const STOPPED_LINE =
   "While this session was idle, the background work it had left running was stopped";
@@ -270,6 +272,7 @@ async function makeAgent() {
       card,
     },
   });
+  agentId = made.agent.id;
   const release = (
     await must(200, `/v1/agents/${made.agent.id}/releases`, {
       ...web,
@@ -288,6 +291,7 @@ async function makeAgent() {
 }
 
 let release;
+let agentId;
 async function createSession(message) {
   const made = await must(201, "/v1/sessions", {
     method: "POST",
@@ -957,8 +961,15 @@ const SCENES = {
   // idle capture is refused while that answer runs.
   g: () => SCENES.storageBlocked("g", blockAfterTurn),
   // As g, but storage is blocked only once the background command and the
-  // engine's answer have both ended: the capture owed fails on storage.
-  g2: () => SCENES.storageBlocked("g2", blockAfterAnswer),
+  // engine's answer have both ended: the capture owed fails on storage. The
+  // owed capture is retried only at the next idle exit, so it may land as
+  // before_idle_exit, but within one idle time (plus one input poll) of the
+  // unblock.
+  g2: () =>
+    SCENES.storageBlocked("g2", blockAfterAnswer, [
+      "between_turns",
+      "before_idle_exit",
+    ]),
   // Storage blocked during a turn for longer than the engine waits for a
   // transcript append (60 s), then let go. `docker pause` takes requests and
   // never answers them, so one send runs out its request bound three times
@@ -1166,11 +1177,12 @@ const SCENES = {
   /**
    * Storage blocked by `block` while the worker owes a capture: the worker
    * stays (worker.idle.stop_blocked) and loses no turn; once storage is back
-   * the engine's answer has ended, a between-turns capture lands and the
-   * worker goes at the idle time; the session stays active. A next turn on a
+   * the engine's answer has ended, a capture of one of `kinds` lands within
+   * one idle time plus one input poll, and the worker goes after it; the
+   * session stays active. A next turn on a
    * new worker then restores that capture and reads the marker.
    */
-  async storageBlocked(scene, block) {
+  async storageBlocked(scene, block, kinds = ["between_turns"]) {
     const m = marker(scene);
     const storage = stackContainer("localstack");
     let paused = false;
@@ -1264,9 +1276,10 @@ const SCENES = {
       after: {
         pass:
           answerEnd !== undefined &&
-          commit?.fields.capture_kind === "between_turns" &&
+          kinds.includes(commit?.fields.capture_kind) &&
+          commit.at - unblockedAt <= (idleSec + INPUT_POLL_SEC) * 1000 &&
           stopping?.fields.kind === "idle" &&
-          stopping.at > commit.at &&
+          stopping.at >= commit.at &&
           lastOf(old, "worker.released")?.fields.released === true &&
           old.exitCode === 0,
         answer_end_from_unblock_ms:
@@ -1367,5 +1380,7 @@ try {
   );
   for (const child of children) child.kill();
   console.error(`evidence: ${evidence}`);
+  if (agentId)
+    await must(200, `/v1/agents/${agentId}`, { method: "DELETE", web: true });
 }
 process.exit(failed ? 1 : 0);

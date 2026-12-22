@@ -9,6 +9,44 @@ export const networkAccessKo = {
   "networkAccess.noMatch": "찾는 주소가 없습니다.",
   "networkAccess.scope.workspace": "워크스페이스 전체",
   "networkAccess.scope.agent": "에이전트: {name}",
+  "networkAccess.notice.credentialRoute":
+    "이 주소는 이미 열려 있고 Werft가 처리합니다. 이 줄은 따로 하는 일이 없습니다.",
+  "networkAccess.wildcard": "하위 이름 전부",
+  "networkAccess.preset.open": "묶음 가져오기",
+  "networkAccess.preset.title": "묶음 가져오기",
+  "networkAccess.preset.body":
+    '고른 묶음의 주소가 "저장 전" 줄로 표에 들어옵니다. 줄을 고치거나 뺀 뒤 [저장]을 눌러야 열립니다. 저장한 줄은 손으로 넣은 줄과 같고, 묶음이 다음 판에서 바뀌어도 따라 바뀌지 않습니다.',
+  "networkAccess.preset.sets": "묶음",
+  "networkAccess.preset.submit": "표에 넣기",
+  "networkAccess.preset.npm": "npm 패키지 내려받기(읽기 전용).",
+  "networkAccess.preset.pypi": "pip 패키지 목록과 파일 내려받기(읽기 전용).",
+  "networkAccess.preset.go": "Go 모듈 프록시와 체크섬 DB(읽기 전용).",
+  "networkAccess.preset.crates": "Cargo 색인과 crate 내려받기(읽기 전용).",
+  "networkAccess.preset.maven": "Maven Central 내려받기(읽기 전용).",
+  "networkAccess.preset.github_content":
+    "GitHub 소스 압축본과 raw 파일, 릴리스 첨부 내려받기(읽기 전용).",
+  "networkAccess.pending.title": "저장 전 줄",
+  "networkAccess.pending.body":
+    "아직 아무것도 열리지 않았습니다. [저장]을 누르면 남은 줄이 보통 허용 주소로 저장되고, 저장할 수 없는 줄은 까닭과 함께 남습니다. 이 화면을 떠나면 저장 전 줄은 사라집니다.",
+  "networkAccess.pending.badge": "저장 전",
+  "networkAccess.pending.existing": "이미 있음",
+  "networkAccess.pending.from": "묶음: {name}",
+  "networkAccess.pending.edit": "고치기",
+  "networkAccess.pending.editFor": "{address} 고치기",
+  "networkAccess.pending.drop": "빼기",
+  "networkAccess.pending.dropFor": "{address} 빼기",
+  "networkAccess.pending.save": "저장 ({count}줄)",
+  "networkAccess.pending.saving": "저장하는 중…",
+  "networkAccess.pending.discard": "모두 버리기",
+  "networkAccess.pending.saved":
+    "{count}줄을 저장했습니다. 길게는 5초 뒤 새 연결부터 열립니다.",
+  "networkAccess.pending.partly":
+    "{count}줄을 저장했고 {left}줄은 저장하지 못했습니다. 줄마다 까닭을 확인하세요.",
+  "networkAccess.pending.editTitle": "저장 전 줄 고치기",
+  "networkAccess.pending.editBody": "고친 값은 [저장]을 누를 때 보내집니다.",
+  "networkAccess.pending.editSubmit": "고치기",
+  "networkAccess.otherPaths":
+    "이 표는 WebFetch와 세션 안 프로그램(curl 등)이 여는 주소입니다.",
   "networkAccess.private": "사설 주소",
   "networkAccess.createdBy": "더한 사람 {name} · {at}",
   "networkAccess.createdByUnknown": "알 수 없음",
@@ -25,7 +63,8 @@ export const networkAccessKo = {
   "networkAccess.form.body":
     "정확한 이름이나 IP 주소 하나와 포트를 적습니다. 와일드카드, scheme, 경로는 받지 않습니다.",
   "networkAccess.form.host": "주소",
-  "networkAccess.form.hostHint": "예: api.example.com",
+  "networkAccess.form.hostHint":
+    "예: api.example.com. *.docs.example.com은 docs.example.com 아래의 모든 이름을 엽니다(docs.example.com 자신은 아님).",
   "networkAccess.form.port": "포트",
   "networkAccess.form.portHint": "비우면 443입니다.",
   "networkAccess.form.scope": "적용 범위",
@@ -72,7 +111,7 @@ export const networkAccessKo = {
     "이 주소는 사설 네트워크 주소입니다. 허용하면 이 에이전트가 내부 망에 있는 이 주소에 접속할 수 있습니다.",
   "networkAccess.private.confirm": "사설 주소 허용",
   "networkAccess.error.host_invalid":
-    "주소는 정확한 이름이나 IP 주소 하나입니다. 와일드카드, scheme, 경로, 포트는 넣지 않습니다(포트는 따로 적습니다).",
+    "주소는 정확한 이름이나 IP 주소 하나, 또는 맨 왼쪽 *.과 이름 둘 이상(*.example.com)입니다. 다른 와일드카드, scheme, 경로, 포트는 넣지 않습니다(포트는 따로 적습니다).",
   "networkAccess.error.credential_route_host":
     "이 주소와 포트로는 자격 증명이 실려 갑니다(모델 연결, 저장소의 Git 호스트, object store, MCP 서버, 패키지 레지스트리). 에이전트는 그 길로만 닿으므로 허용 주소에 넣을 수 없습니다.",
   "networkAccess.error.packages_redirect_host":
@@ -220,6 +259,47 @@ export const networkAccessEn: Record<keyof typeof networkAccessKo, string> = {
   "networkAccess.noMatch": "No address matches.",
   "networkAccess.scope.workspace": "Whole workspace",
   "networkAccess.scope.agent": "Agent: {name}",
+  "networkAccess.notice.credentialRoute":
+    "This address is already open and Werft handles it. This entry does nothing on its own.",
+  "networkAccess.wildcard": "Every name under it",
+  "networkAccess.preset.open": "Import a set",
+  "networkAccess.preset.title": "Import a set",
+  "networkAccess.preset.body":
+    "The addresses of the sets you pick come into the table as unsaved rows. Fix or drop rows, then select Save to open them. A saved row is the same as one you typed in, and it does not change when a later release changes the set.",
+  "networkAccess.preset.sets": "Sets",
+  "networkAccess.preset.submit": "Add to the table",
+  "networkAccess.preset.npm": "npm package downloads (read only).",
+  "networkAccess.preset.pypi":
+    "pip package index and file downloads (read only).",
+  "networkAccess.preset.go":
+    "Go module proxy and checksum database (read only).",
+  "networkAccess.preset.crates": "Cargo index and crate downloads (read only).",
+  "networkAccess.preset.maven": "Maven Central downloads (read only).",
+  "networkAccess.preset.github_content":
+    "GitHub source archives, raw files and release assets (read only).",
+  "networkAccess.pending.title": "Unsaved rows",
+  "networkAccess.pending.body":
+    "Nothing is open yet. Save stores the remaining rows as ordinary allowed addresses; a row that cannot be saved stays with its reason. Leaving this page drops the unsaved rows.",
+  "networkAccess.pending.badge": "Unsaved",
+  "networkAccess.pending.existing": "Already there",
+  "networkAccess.pending.from": "From the set: {name}",
+  "networkAccess.pending.edit": "Edit",
+  "networkAccess.pending.editFor": "Edit {address}",
+  "networkAccess.pending.drop": "Drop",
+  "networkAccess.pending.dropFor": "Drop {address}",
+  "networkAccess.pending.save": "Save ({count} rows)",
+  "networkAccess.pending.saving": "Saving…",
+  "networkAccess.pending.discard": "Discard all",
+  "networkAccess.pending.saved":
+    "Saved {count} rows. They open for new connections within 5 seconds.",
+  "networkAccess.pending.partly":
+    "Saved {count} rows; {left} could not be saved. Check the reason on each row.",
+  "networkAccess.pending.editTitle": "Edit an unsaved row",
+  "networkAccess.pending.editBody":
+    "Your changes are sent when you select Save.",
+  "networkAccess.pending.editSubmit": "Update",
+  "networkAccess.otherPaths":
+    "This table is the addresses WebFetch and programs in a session (curl and the like) open.",
   "networkAccess.private": "Private address",
   "networkAccess.createdBy": "Added by {name} · {at}",
   "networkAccess.createdByUnknown": "Unknown",
@@ -236,7 +316,8 @@ export const networkAccessEn: Record<keyof typeof networkAccessKo, string> = {
   "networkAccess.form.body":
     "Enter one exact name or IP address and a port. Wildcards, schemes and paths are not accepted.",
   "networkAccess.form.host": "Address",
-  "networkAccess.form.hostHint": "For example: api.example.com",
+  "networkAccess.form.hostHint":
+    "For example: api.example.com. *.docs.example.com opens every name under docs.example.com (not docs.example.com itself).",
   "networkAccess.form.port": "Port",
   "networkAccess.form.portHint": "Left empty, it is 443.",
   "networkAccess.form.scope": "Applies to",
@@ -283,7 +364,7 @@ export const networkAccessEn: Record<keyof typeof networkAccessKo, string> = {
     "This is a private network address. If you allow it, this agent can connect to this address on your internal network.",
   "networkAccess.private.confirm": "Allow private address",
   "networkAccess.error.host_invalid":
-    "An address is one exact name or IP address, with no wildcard, scheme, path or port (the port has its own field).",
+    "An address is one exact name or IP address, or a leading *. and a name of two labels or more (*.example.com), with no other wildcard, scheme, path or port (the port has its own field).",
   "networkAccess.error.credential_route_host":
     "A credential is carried to this address and port (a model connection, a repository's Git host, the object store, an MCP server or a package registry). Agents reach it only that way, so it cannot be an allowed address.",
   "networkAccess.error.packages_redirect_host":
@@ -431,6 +512,50 @@ export const networkAccessJa: Record<keyof typeof networkAccessKo, string> = {
   "networkAccess.noMatch": "該当するアドレスはありません。",
   "networkAccess.scope.workspace": "ワークスペース全体",
   "networkAccess.scope.agent": "エージェント: {name}",
+  "networkAccess.notice.credentialRoute":
+    "このアドレスはすでに開いていて、Werft が処理します。この行は単独では何もしません。",
+  "networkAccess.wildcard": "下のすべての名前",
+  "networkAccess.preset.open": "セットを取り込む",
+  "networkAccess.preset.title": "セットを取り込む",
+  "networkAccess.preset.body":
+    "選んだセットのアドレスが「未保存」の行として表に入ります。行を直すか外してから［保存］を押すと開きます。保存した行は手で入れた行と同じで、次のリリースでセットが変わっても変わりません。",
+  "networkAccess.preset.sets": "セット",
+  "networkAccess.preset.submit": "表に入れる",
+  "networkAccess.preset.npm":
+    "npm パッケージのダウンロードです（読み取り専用）。",
+  "networkAccess.preset.pypi":
+    "pip のパッケージ一覧とファイルのダウンロードです（読み取り専用）。",
+  "networkAccess.preset.go":
+    "Go モジュールプロキシとチェックサムデータベースです（読み取り専用）。",
+  "networkAccess.preset.crates":
+    "Cargo のインデックスと crate のダウンロードです（読み取り専用）。",
+  "networkAccess.preset.maven":
+    "Maven Central のダウンロードです（読み取り専用）。",
+  "networkAccess.preset.github_content":
+    "GitHub のソースアーカイブ、raw ファイル、リリース添付のダウンロードです（読み取り専用）。",
+  "networkAccess.pending.title": "未保存の行",
+  "networkAccess.pending.body":
+    "まだ何も開いていません。［保存］を押すと残りの行が通常の許可アドレスとして保存され、保存できない行は理由とともに残ります。この画面を離れると未保存の行は消えます。",
+  "networkAccess.pending.badge": "未保存",
+  "networkAccess.pending.existing": "登録済み",
+  "networkAccess.pending.from": "セット: {name}",
+  "networkAccess.pending.edit": "直す",
+  "networkAccess.pending.editFor": "{address} を直す",
+  "networkAccess.pending.drop": "外す",
+  "networkAccess.pending.dropFor": "{address} を外す",
+  "networkAccess.pending.save": "保存（{count} 行）",
+  "networkAccess.pending.saving": "保存しています…",
+  "networkAccess.pending.discard": "すべて破棄",
+  "networkAccess.pending.saved":
+    "{count} 行を保存しました。長くて 5 秒後の新しい接続から開きます。",
+  "networkAccess.pending.partly":
+    "{count} 行を保存し、{left} 行は保存できませんでした。行ごとの理由を確認してください。",
+  "networkAccess.pending.editTitle": "未保存の行を直す",
+  "networkAccess.pending.editBody":
+    "直した値は［保存］を押したときに送られます。",
+  "networkAccess.pending.editSubmit": "直す",
+  "networkAccess.otherPaths":
+    "この表は、WebFetch とセッション内のプログラム（curl など）が開くアドレスです。",
   "networkAccess.private": "プライベートアドレス",
   "networkAccess.createdBy": "追加した人 {name} · {at}",
   "networkAccess.createdByUnknown": "不明",
@@ -447,7 +572,8 @@ export const networkAccessJa: Record<keyof typeof networkAccessKo, string> = {
   "networkAccess.form.body":
     "正確な名前か IP アドレス1つとポートを入力します。ワイルドカード、scheme、パスは受け付けません。",
   "networkAccess.form.host": "アドレス",
-  "networkAccess.form.hostHint": "例: api.example.com",
+  "networkAccess.form.hostHint":
+    "例: api.example.com。*.docs.example.com は docs.example.com の下のすべての名前を開きます（docs.example.com 自体は含みません）。",
   "networkAccess.form.port": "ポート",
   "networkAccess.form.portHint": "空欄なら443です。",
   "networkAccess.form.scope": "適用範囲",
@@ -494,7 +620,7 @@ export const networkAccessJa: Record<keyof typeof networkAccessKo, string> = {
     "このアドレスはプライベートネットワークのアドレスです。許可すると、このエージェントは内部ネットワーク上のこのアドレスに接続できます。",
   "networkAccess.private.confirm": "プライベートアドレスを許可",
   "networkAccess.error.host_invalid":
-    "アドレスは正確な名前か IP アドレス1つです。ワイルドカード、scheme、パス、ポートは入れません(ポートは別の欄に入力します)。",
+    "アドレスは正確な名前か IP アドレス1つ、または先頭の *. と2つ以上のラベルの名前(*.example.com)です。ほかのワイルドカード、scheme、パス、ポートは入れません(ポートは別の欄に入力します)。",
   "networkAccess.error.credential_route_host":
     "このアドレスとポートには認証情報が付いて送られます(モデル接続、リポジトリの Git ホスト、object store、MCP サーバー、パッケージレジストリ)。エージェントはその経路でだけ届くため、許可するアドレスにはできません。",
   "networkAccess.error.packages_redirect_host":

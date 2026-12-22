@@ -263,6 +263,10 @@ export function claudeStartConfig(
     ...(config.responseLanguage === undefined
       ? {}
       : { responseLanguage: config.responseLanguage }),
+    // Same reason: an agent's instructions change under its open sessions.
+    ...(config.agentInstructions === undefined
+      ? {}
+      : { agentInstructions: config.agentInstructions }),
     // Same reason: a workspace may flip the check between two starts.
     ...(config.skipWebFetchPreflight === undefined
       ? {}

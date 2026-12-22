@@ -457,7 +457,7 @@ OpenAPI: [`getSessionUsage`](/reference/http-api/sessions/getSessionUsage), [`ge
 
 세션 하나나 기간 전체에 비용이 얼마나 들었는지 본다.
 
-비용 추이 `GET /v1/usage/series`의 `bucket`은 `hour`·`day`·`week`·`auto`이고 생략하면 `day`다. `auto`는 기간이 하루 이하면 `hour`, 31일 이하면 `day`, 그보다 길면 `week`로 묶으며, `hour`는 31일 이하 기간에만 쓸 수 있다(더 길면 `400 BAD_REQUEST`).
+비용 추이 `GET /v1/usage/series`의 `bucket`은 `hour`·`day`·`week`·`auto`이고 생략하면 `day`다. `auto`는 기간이 하루 이하면 `hour`, 31일 이하면 `day`, 그보다 길면 `week`로 묶으며, `hour`는 31일 이하 기간에만 쓸 수 있다(더 길면 `400 BAD_REQUEST`). `by=agent`·`user`·`team`·`model`을 주면 구간마다 비용(`cost_usd`와 `conversation_cost_usd`의 합)을 기간 전체의 상위 키(`top`)와 나머지(`rest_cost_usd`)로 나눈다. 상위 키 수는 질의 `top`(1~10, 생략하면 4)으로 정하며, `by` 없이 `top`만 주면 `400 BAD_REQUEST`다. `by=model`은 호출의 모델별 기록에서 세므로 상위와 나머지의 합이 구간 비용과 다를 수 있다.
 
 ```bash
 curl -sS "$API/v1/sessions/$SID/usage" "${H[@]}"

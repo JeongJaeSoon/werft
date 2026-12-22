@@ -51,6 +51,9 @@ export const RECEIPT_OPERATION_VALUES = [
   // those rows still read; nothing writes them any more.
   "recover_owner",
   "bootstrap_owner",
+  // Who the workspace's primary owner is, when no bootstrap or recovery
+  // receipt says it. The upgrade that added the role writes one.
+  "set_primary_owner",
   // An account's password sign-in locked by its failed guesses: once per
   // window, on each workspace the account is a live member of.
   "lock_login",
@@ -221,6 +224,7 @@ export const RECEIPT_OPERATION_VALUES = [
   "set_web_fetch_preflight",
   // A workspace's review of every personal MCP result turned on or off.
   "set_personal_mcp_review_all",
+  "set_workspace_permissions",
   // An agent's memory setting, or its workspace's ceiling, changed; the
   // result holds the value before and after.
   "set_agent_memory_access",
@@ -302,11 +306,19 @@ export const RECEIPT_OPERATION_VALUES = [
   // Installation settings by key: each changed key's value and the one
   // before it.
   "update_installation_config",
+  // A conversation runtime's bearer taken back by an admin: the token's id
+  // and seat and the turns it held. Never its text or its hash.
+  "revoke_conversation_runtime_token",
+  // A token taken back and now forgotten: its id and seat.
+  "delete_conversation_runtime_token",
   // A workspace's remote MCP servers. The server's id and name and the
   // connection's generation; of a static token the last four characters.
   "create_workspace_mcp_server",
   "delete_workspace_mcp_server",
   "set_workspace_mcp_credential",
+  "create_api_connection",
+  "set_api_connection_key",
+  "set_agent_api_connection",
   "connect_workspace_mcp_server",
   "disconnect_workspace_mcp_server",
   // A workspace MCP server's tool default and an admin's word by tool, before
@@ -319,6 +331,9 @@ export const RECEIPT_OPERATION_VALUES = [
   // The kinds of sign-in a workspace MCP server takes, before and after, and
   // how many connections the change disconnected.
   "set_workspace_mcp_accepted_auth_kinds",
+  // Whose connections a workspace MCP server takes, before and after, and how
+  // many connections the change disconnected.
+  "set_workspace_mcp_connection_layers",
   // An allowed address added to or removed from a workspace: the row's id,
   // host:port, scope (the workspace or one agent), its network and whether
   // the person acknowledged an internal-network address.
@@ -407,6 +422,10 @@ export const RECEIPT_OPERATION_VALUES = [
   // A follow-up an agent set, cancelled by a person from the console: which
   // one and its conversation; never its note.
   "cancel_follow_up",
+  // A turn of a person, a Slack bot or an API key started in a look-around
+  // run's session, so the session no longer only reads: the routine, the turn
+  // and who asked for it by kind.
+  "interject_look_around",
 ] as const;
 /**
  * Receipts that settle on the observed absence of the execution they asked

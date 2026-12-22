@@ -266,7 +266,6 @@ const SEEN = [
   "DOCKER_API_VERSION",
   "DOCKER_BACKEND_TEST_HELPER_IMAGE",
   "DOCKER_HOST",
-  "EGRESS_ALLOWLIST",
   "EGRESS_AUTHORIZER_HOST",
   "EGRESS_AUTHORIZER_PORT",
   "EGRESS_AUTHORIZER_TOKEN",
@@ -278,7 +277,6 @@ const SEEN = [
   "EGRESS_CREDENTIAL_PORT",
   "EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST",
   "EGRESS_PACKAGES_REDIRECT_ALLOWLIST",
-  "EGRESS_PRIVATE_ALLOWLIST",
   "EGRESS_PRIVATE_DENY_HOSTS",
   "EGRESS_PROXY_HOST",
   "EGRESS_PROXY_PORT",
@@ -498,6 +496,8 @@ const ADDED: Readonly<Record<string, string>> = {
     "an installation setting, not a behavior switch: the chart's `worker.userNamespace` value reaches the scheduler Pod through it, by the path EXECUTION_K8S_WORKER_RUNTIME_CLASS takes, because how a worker Pod is shaped on the cluster is the cluster operator's install-time choice and is read before any setting is. Only the chart sets it",
   EXECUTION_K8S_WORKER_VM_RUNTIME_CLASS:
     "an installation setting, not a behavior switch: the chart's `worker.vm.runtimeClassName` value reaches the scheduler Pod and the api Pod through it, by the path EXECUTION_K8S_WORKER_RUNTIME_CLASS takes, because the RuntimeClass of the highest worker level is the cluster operator's install-time choice, made before any setting is read, and the api only asks whether it is named. Only the chart sets it",
+  EXECUTION_WORKER_LOWEST_ISOLATION:
+    "an installation setting, not a behavior switch: the chart's `worker.lowestIsolation` value reaches the scheduler Pod and the api Pod through it, by the path EXECUTION_K8S_WORKER_VM_RUNTIME_CLASS takes, because the level below which no worker of the cluster runs is the cluster operator's install-time choice, made before any setting is read and next to the runtimes it needs; Compose passes the same value to both",
   GIT_HTTP_PROXY_AUTHMETHOD:
     "git's own variable, written into the engine's environment and the worker's own git's, and never read: it makes that git send the egress report token to the proxy with its first request. Its value is a code constant, and no operator sets it",
   GIT_SSL_CAINFO: TOOL_TRUST,
@@ -532,7 +532,6 @@ const INDEXES_BY_NAME: Readonly<Record<string, number>> = {
   "packages/adapters/execution/local-docker/src/config.ts": 1,
   "packages/adapters/runtimes/claude/src/profile.ts": 2,
   "packages/contracts/src/shared/settings.ts": 2,
-  "packages/db/src/access-control/env-variables.ts": 1,
   "packages/observability/src/tracing/config.ts": 1,
   "packages/observability/src/tracing/otel-tracer.ts": 3,
   "packages/platform/src/extensions/builtin/version.ts": 1,
@@ -574,7 +573,6 @@ const NOT_NAMES_PASSED: Readonly<
     installedDescriptors: 1,
   },
   "apps/control-host/src/wiring/installation-config-carry.ts": {
-    createPostgresEgressDestinationStore: 1,
     createPostgresInstallationConfigStore: 1,
   },
   "apps/worker/src/config.ts": { egressCredentialUrl: 1, name: 1 },

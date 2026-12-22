@@ -1,4 +1,4 @@
-import type { TeamStore } from "../access-control/ports/team-store.ts";
+import type { AgentBudgetStore } from "../agents/ports/agent-budget-store.ts";
 import type { AgentStore } from "../agents/ports/agent-store.ts";
 import { budgetTakesAgentWork } from "../limits/index.ts";
 import type { ConversationChannelDoor } from "./conversation-read-tools.ts";
@@ -7,7 +7,7 @@ import type { FollowUpBlock } from "./ports/follow-up-store.ts";
 
 /**
  * Reads, for a due follow-up, what its store cannot: whether the agent
- * runs (active, with a release), someone administers it, and its team's
+ * runs (active, with a release), someone administers it, and its own
  * budget takes its own work; and, in a private channel, whether the one who
  * asked is in it now, asked of Slack. The store judges these with the rest,
  * in its own order. The channel's listen setting is not asked: a person's
@@ -15,7 +15,7 @@ import type { FollowUpBlock } from "./ports/follow-up-store.ts";
  */
 export function followUpPlaces(deps: {
   agents: Pick<AgentStore, "get">;
-  budgets: Pick<TeamStore, "getBudgetLimit">;
+  budgets: Pick<AgentBudgetStore, "get">;
   door: ConversationChannelDoor;
 }): FollowUpPassDeps["placeOf"] {
   return async ({ followUp, channelId, binding }) => {
@@ -50,10 +50,7 @@ export function followUpPlaces(deps: {
               slackUserId: askedBy.id,
             });
     const block = budgetTakesAgentWork(
-      await deps.budgets.getBudgetLimit(
-        workspaceId,
-        detail.agent.managing_team_id,
-      ),
+      await deps.budgets.get(workspaceId, agentId),
     )
       ? null
       : "budget_refused";

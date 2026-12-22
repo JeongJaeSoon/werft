@@ -83,7 +83,9 @@ export const PASS_LOOP_ROLES = {
   // SLACK_ROLE, not SLACK: the SLACK_* names belong to Slack settings.
   slack: {
     prefix: "SLACK_ROLE",
-    intervalSec: 2,
+    // A wake starts the pass that has work; the interval is for a lost
+    // notice and for work that comes due with time.
+    intervalSec: 10,
     passTimeoutSec: 60,
     maxConsecutiveFailures: 3,
     healthStaleSec: 90,

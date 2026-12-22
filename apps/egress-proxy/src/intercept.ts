@@ -1,4 +1,8 @@
 import { isIP } from "node:net";
+import {
+  type EntryRule,
+  judgeEntryRequest,
+} from "@werft-ai/system/entry-rules";
 import type { Socket } from "bun";
 import { withDeadline } from "./deadline.ts";
 import {
@@ -8,7 +12,6 @@ import {
   reportedMethodOf,
   reportTokenOf,
 } from "./denial-report.ts";
-import { type EntryRule, judgeEntryRequest } from "./entry-rules.ts";
 import type { LeafCerts } from "./leaf-certs.ts";
 import type { ProxyLogger } from "./logger.ts";
 import { messageOf } from "./message-of.ts";

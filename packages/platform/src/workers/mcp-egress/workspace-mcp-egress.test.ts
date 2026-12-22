@@ -33,6 +33,7 @@ const state: WorkspaceMcpSessionState = {
   place: "internal",
   requesterSlackKind: null,
   actor: null,
+  routine: null,
 };
 const fenced = { sessionId: "sess-1", attemptId: "att-1" };
 const call = (tool: string | null, method: string | null = "tools/call") => ({
@@ -184,6 +185,37 @@ describe("createWorkspaceMcpEgress", () => {
         },
       },
     ]);
+  });
+
+  test("a routine's turn names its routine and run on the call and on each refusal, under the same receipt ids", async () => {
+    const routine = {
+      routine_id: crypto.randomUUID(),
+      routine_run_id: crypto.randomUUID(),
+    };
+    const sent = egress({ routine });
+    await sent.decide(fenced, call("search"));
+    expect(sent.calls[0]?.result).toMatchObject(routine);
+
+    // A refusal by the server's setting, then one by its tool rules.
+    for (const [current, tool] of [
+      [{ available: false }, "search"],
+      [{}, "delete"],
+    ] as const) {
+      const named = egress({ ...current, routine });
+      const unnamed = egress(current);
+      await named.decide(fenced, call(tool));
+      await unnamed.decide(fenced, call(tool));
+      expect(named.recorded[0]?.result).toMatchObject(routine);
+      expect(unnamed.recorded[0]?.result).not.toHaveProperty("routine_id");
+      expect(named.recorded[0]?.id).toBe(unnamed.recorded[0]?.id as string);
+    }
+
+    const past = egress({ routine }, { full: true });
+    await past.decide(fenced, call("delete"));
+    expect(past.recorded[0]?.result).toMatchObject({
+      ...routine,
+      reason: "more_refusals",
+    });
   });
 
   test("the registered path and query go upstream as they are", async () => {

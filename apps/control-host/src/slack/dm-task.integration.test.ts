@@ -30,6 +30,7 @@ import {
   DEFAULT_SURFACE_CEILING,
   formatSurfaceRef,
   GITHUB_CEILING_NONE,
+  GITHUB_FEATURES_NONE,
   SESSION_SCOPE_VALUES,
   SLACK_NOTICE_MESSAGES,
   TASK_CLOSING_DEFAULT,
@@ -72,7 +73,7 @@ import {
   type SurfaceInboundClaim,
   type SurfaceInboundEventStore,
 } from "@werft-ai/platform";
-import { startFakeSlackApi } from "@werft-ai/testkit/fake-slack-api";
+import { startFakeSlackApi } from "@werft-ai/testkit/fakes/slack";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import {
   createTempDatabase,
@@ -816,6 +817,29 @@ describe.each(ENGINES)("Slack DM turns opening tasks on %s", (engine) => {
     // One account link notice in all, and no line in the thread.
     expect(ephemerals()).toHaveLength(1);
     expect(threadPosts()).toEqual([]);
+  });
+
+  test("a DM's drafted repository name opens the task on that repository's id", async () => {
+    const fixture = await agentInSlack("main", {
+      rollout: "on",
+      repositoryId: "notes-repo",
+    });
+    // A name is read against the agent's own list, so it has one.
+    await db.insert(schema.agentGitHubSettings).values({
+      workspaceId: fixture.workspaceId,
+      agentId: fixture.agentId,
+      repositories: ["notes-repo"],
+      pushApproval: false,
+      features: GITHUB_FEATURES_NONE,
+      actionsAllow: [],
+    });
+    await deliver(fixture, dmMessage("100.000100"));
+    await drain(handler().handle);
+    await spawnDecided({ repository: "acme/notes" });
+    expect(await endings()).toMatchObject({ ended: 1, spawned: 1 });
+    expect(await sessionsOf(fixture)).toMatchObject([
+      { repositoryId: "notes-repo" },
+    ]);
   });
 
   test("a DM's other refusal is a line in the DM thread, no ephemeral", async () => {

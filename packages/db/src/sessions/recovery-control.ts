@@ -270,6 +270,8 @@ export async function cancelQueuedInput(
      * platform's). Every queued turn when unset.
      */
     inputOnly?: boolean;
+    /** Only the turns this user asked for. */
+    requestedBy?: string;
   },
 ) {
   const cancelled = await tx
@@ -286,6 +288,12 @@ export async function cancelQueuedInput(
         input.inputOnly
           ? sql`NOT EXISTS (SELECT 1 FROM ${turnContinuations} c WHERE c.turn_id = ${turns.id})`
           : undefined,
+        input.requestedBy === undefined
+          ? undefined
+          : and(
+              eq(turns.requesterKind, "user"),
+              eq(turns.requesterId, input.requestedBy),
+            ),
       ),
     )
     .returning({ id: turns.id, sequence: turns.sequence });
@@ -1230,6 +1238,9 @@ export function resumeAtomic(
     }
     // Stopped for a deleted source: nothing brings it back, close ends it.
     if (session.sourceDeletedAt !== null) return { outcome: "source_deleted" };
+    if (session.takeoverRequiredAt !== null) {
+      return { outcome: "awaiting_takeover" };
+    }
     // An admin stopped the whole workspace: nothing resumes, on record.
     const stopped = await workspaceStopRefusal(tx, scope, session);
     if (stopped !== null) return stopped;

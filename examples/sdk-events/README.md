@@ -9,7 +9,7 @@
 | 환경 변수 | 값 |
 | --- | --- |
 | `WERFT_API_KEY` | 에이전트 key |
-| `WERFT_AGENT_ID` | 그 에이전트의 ID(`GET /v1/agents`의 `id`) |
+| `WERFT_AGENT_ID` | 그 에이전트의 ID(`GET /v1/usable-agents`의 `id`) |
 
 ```sh
 bun examples/sdk-events/src/events.ts

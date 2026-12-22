@@ -139,6 +139,8 @@ describe("모델 연결", () => {
         credential_hosts: hosts,
         endpoint_defaults: defaults,
       }),
+    "GET /v1/installation/settings/model-prices": () =>
+      json(200, { items: [], web_search_usd: 0.01 }),
   });
 
   test("an untouched default is not sent, so the server's own checks on it still run", async () => {
@@ -594,6 +596,10 @@ describe("모델 연결", () => {
         name: /claude-opus-5/,
       });
       expect(discoverCalls(api.calls, "fresh-a")).toBe(1);
+      // The list scrolls: 4px of padding (and -4px margin) keep the checkboxes' focus ring from being cut.
+      expect(opus.closest(".overflow-y-auto")?.className.split(" ")).toEqual(
+        expect.arrayContaining(["-m-1", "p-1"]),
+      );
       expect(dialog.querySelector("textarea") === null).toBe(true);
       expect(within(dialog).getByText("fresh-a") !== null).toBe(true);
       expect(

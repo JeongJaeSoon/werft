@@ -1,12 +1,19 @@
-import { describe, expect, mock, test } from "bun:test";
+import { afterEach, describe, expect, mock, test } from "bun:test";
 import type { ComponentProps, JSX } from "react";
 
-import { setupDom, setupUser } from "../test-support/dom.ts";
+import {
+  resizeViewport,
+  setupDom,
+  setupUser,
+  setViewport,
+} from "../test-support/dom.ts";
 
-const { render } = await setupDom();
+const { render, act } = await setupDom();
 const { SideNav, SideNavGroup, SideNavLayout, SideNavLink } = await import(
   "./side-nav.tsx"
 );
+
+afterEach(() => setViewport({ width: 1440, height: 900 }));
 
 // Stands in for a router link: `to` becomes href.
 function RouterLink({
@@ -20,7 +27,12 @@ function settings(onPick?: () => void) {
   return (
     <SideNavLayout
       nav={
-        <SideNav aria-label="설정" current="Slack 앱" onPick={onPick}>
+        <SideNav
+          aria-label="설정"
+          closeLabel="닫기"
+          current="Slack 앱"
+          onPick={onPick}
+        >
           <SideNavGroup label="워크스페이스">
             <SideNavLink href="/settings/workspace">일반</SideNavLink>
             <SideNavLink href="/settings/workspace/integrations/slack" current>
@@ -40,8 +52,21 @@ function settings(onPick?: () => void) {
   );
 }
 
-describe("SideNav", () => {
-  test("이름 있는 nav 안에 제목으로 묶인 링크 그룹이 있다", () => {
+/** Phone width from the first paint: the list is folded behind its bar. */
+async function phone(node: JSX.Element) {
+  await resizeViewport(390);
+  return render(node);
+}
+
+/** Radix gives focus back a tick after the sheet closes. */
+async function settle() {
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  });
+}
+
+describe("SideNav, from 768px", () => {
+  test("이름 있는 nav 안에 제목으로 묶인 링크 그룹이 있고 접는 단추는 768부터 감춘다", () => {
     const { getByRole, getAllByRole } = render(settings());
     const nav = getByRole("navigation", { name: "설정" });
     expect(nav.tagName).toBe("NAV");
@@ -55,6 +80,7 @@ describe("SideNav", () => {
       ),
     ).toEqual(["워크스페이스", "내 설정"]);
     expect(getAllByRole("link")).toHaveLength(3);
+    expect(getByRole("button").className.split(" ")).toContain("md:hidden");
   });
 
   test("그룹 제목은 링크 글자색과 다른 subtle 색으로 링크와 구분된다", () => {
@@ -65,17 +91,73 @@ describe("SideNav", () => {
     const link = getByRole("link", { name: "일반" }).className.split(" ");
     expect(link).toContain("text-muted-foreground");
     expect(link).not.toContain("text-subtle-foreground");
-    // 12px between groups, as in the mockup's sidebar.
-    const toggle = getByRole("button", { name: /설정/ });
-    const list = document.getElementById(
-      toggle.getAttribute("aria-controls") ?? "",
+    // Items 2px apart; a heading has 12px above and 4px below, 10px in.
+    expect(heading).toContain("pt-3");
+    // 12px type on a 16px line, so the list is not 2px taller per heading.
+    expect(heading).toContain("leading-4");
+    expect(heading).toContain("pb-1");
+    expect(heading).toContain("px-2.5");
+    const list = getByRole("navigation", { name: "설정" }).querySelector(
+      "[data-slot=side-nav-list]",
     );
-    expect(list?.className.split(" ")).toContain("gap-3");
+    expect(list?.className.split(" ")).toContain("gap-0.5");
+  });
+
+  test("768부터 목차 폭은 토큰이고 따라오며, 목록은 화면 높이에서 32를 뺀 만큼까지 스크롤한다", () => {
+    const { getByRole } = render(settings());
+    const nav = getByRole("navigation", { name: "설정" });
+    expect(nav.className.split(" ")).toEqual(
+      expect.arrayContaining([
+        "sticky",
+        "md:top-4",
+        "md:w-[var(--werft-layout-toc-width)]",
+        "md:flex-none",
+        "md:self-start",
+        "md:border-0",
+        "md:bg-transparent",
+        "md:px-0",
+        "md:mx-0",
+      ]),
+    );
+    expect(
+      nav.querySelector("[data-slot=side-nav-list]")?.className.split(" "),
+    ).toEqual(
+      expect.arrayContaining([
+        "max-md:hidden",
+        "md:max-h-[calc(100dvh-2rem)]",
+        "md:overflow-y-auto",
+      ]),
+    );
+  });
+
+  test("목록 줄은 안쪽 10에 지금 줄만 굵기 500에 hover 바탕이고, 테두리는 줄 안쪽으로 그린다", () => {
+    const { getByRole } = render(settings());
+    const here = getByRole("link", { name: "Slack 앱" }).className.split(" ");
+    expect(here).toContain("font-medium");
+    expect(here).toContain("bg-hover");
+    expect(here).toContain("text-foreground");
+    const other = getByRole("link", { name: "일반" }).className.split(" ");
+    expect(other).toContain("font-normal");
+    expect(other).not.toContain("font-medium");
+    expect(other).toContain("px-2.5");
+    // No 1px border: it would push the text 1px in from the 10px padding.
+    expect(other).toContain("border-0");
+    expect(other).not.toContain("bg-hover");
+  });
+
+  test("목록이 스크롤해도 줄 밖 포커스 테두리(굵기 2, 간격 2)가 잘리지 않게 사방 4px 여백을 두고 자리는 그대로 둔다", () => {
+    const { getByRole } = render(settings());
+    const list = getByRole("navigation", { name: "설정" }).querySelector(
+      "[data-slot=side-nav-list]",
+    );
+    expect(list?.className.split(" ")).toEqual(
+      expect.arrayContaining(["md:overflow-y-auto", "md:p-1", "md:-m-1"]),
+    );
   });
 
   test("current는 aria-current를 page로, location은 location으로 둔다", () => {
     const { getByRole } = render(
-      <SideNav aria-label="Slack">
+      <SideNav aria-label="Slack" closeLabel="닫기">
         <SideNavGroup>
           <SideNavLink href="#app" current="location">
             앱
@@ -112,7 +194,7 @@ describe("SideNav", () => {
     const user = await setupUser();
     const calls: string[] = [];
     const { getByRole } = render(
-      <SideNav aria-label="설정">
+      <SideNav aria-label="설정" closeLabel="닫기">
         <SideNavGroup>
           <SideNavLink
             asChild
@@ -140,47 +222,156 @@ describe("SideNav", () => {
     expect(link.classList.contains("outer")).toBe(true);
   });
 
-  test("목록을 닫은 Esc는 페이지의 바깥 핸들러로 올라가지 않는다", async () => {
+  test("옆에 선 목록에서 고르면 onPick을 부르지 않는다", async () => {
     const user = await setupUser();
-    const outer = mock(() => {});
-    const { getByRole } = render(
-      // biome-ignore lint/a11y/noStaticElementInteractions: stands in for a page-level Escape handler
-      <div onKeyDown={outer}>{settings()}</div>,
+    const onPick = mock(() => {});
+    const { getByRole } = render(settings(onPick));
+    const link = getByRole("link", { name: "일반" });
+    link.addEventListener("click", (event) => event.preventDefault());
+    await user.click(link);
+    expect(onPick).not.toHaveBeenCalled();
+  });
+});
+
+describe("SideNav, below 768px", () => {
+  test("접힌 한 줄은 높이 40에 이름은 작은 흐린 글자, 지금 항목은 굵기 500이고 목록은 감춘다", async () => {
+    const { getByRole } = await phone(settings());
+    const nav = getByRole("navigation", { name: "설정" });
+    expect(nav.className.split(" ")).toEqual(
+      expect.arrayContaining(["sticky", "top-0", "border-b", "-mx-4", "px-4"]),
     );
-    await user.click(getByRole("button", { name: /^설정/ }));
-    getByRole("link", { name: "일반" }).focus();
-    await user.keyboard("{Escape}");
-    expect(outer).not.toHaveBeenCalled();
+    const toggle = getByRole("button", { name: /^설정 Slack 앱/ });
+    // 40 with the bar's 1px bottom border inside it.
+    expect(toggle.className.split(" ")).toContain(
+      "h-[calc(var(--spacing)*10-1px)]",
+    );
+    const [name, here] = Array.from(toggle.querySelectorAll("span"));
+    expect(name?.textContent).toBe("설정");
+    expect(name?.className.split(" ")).toContain("text-subtle-foreground");
+    expect(name?.className.split(" ")).toContain("leading-5");
+    expect(here?.textContent).toBe("Slack 앱");
+    expect(here?.className.split(" ")).toContain("font-medium");
+    expect(here?.className.split(" ")).toContain("leading-5");
+    // Hidden below 768 by CSS; the links are not drawn twice.
+    expect(
+      nav.querySelector("[data-slot=side-nav-list]")?.className.split(" "),
+    ).toContain("max-md:hidden");
   });
 
-  test("접힌 버튼은 이름과 지금 항목을 읽고 목록을 열고 닫는다", async () => {
+  test("열어 둔 시트는 767에서는 남고 768에 닿으면 닫히며, 다시 좁혀도 닫힌 채다", async () => {
+    // happy-dom does not tell a list made after its first change again, so
+    // the width is stated outright.
+    const original = window.matchMedia;
+    let width = 390;
+    const listeners = new Set<() => void>();
+    window.matchMedia = ((query: string) => ({
+      matches: query === "(min-width: 48rem)" && width >= 768,
+      media: query,
+      addEventListener: (_: string, listener: () => void) =>
+        listeners.add(listener),
+      removeEventListener: (_: string, listener: () => void) =>
+        listeners.delete(listener),
+    })) as unknown as typeof window.matchMedia;
+    const resize = (next: number) =>
+      act(async () => {
+        width = next;
+        for (const listener of listeners) listener();
+      });
+    try {
+      const user = await setupUser();
+      const { getByRole, queryByRole } = render(settings());
+      const toggle = getByRole("button", { name: /^설정/ });
+      await user.click(toggle);
+      await resize(767);
+      expect(queryByRole("dialog")).not.toBeNull();
+      await resize(768);
+      expect(queryByRole("dialog")).toBeNull();
+      expect(toggle.getAttribute("aria-expanded")).toBe("false");
+      await resize(767);
+      expect(queryByRole("dialog")).toBeNull();
+    } finally {
+      window.matchMedia = original;
+    }
+  });
+
+  test("누르면 아래 시트가 이름과 닫기 단추와 링크를 들고 열린다", async () => {
     const user = await setupUser();
-    const { getByRole } = render(settings());
-    const toggle = getByRole("button", { name: /^설정 · Slack 앱/ });
+    const { getByRole, getAllByRole } = await phone(settings());
+    const toggle = getByRole("button", { name: /^설정 Slack 앱/ });
     expect(toggle.getAttribute("aria-expanded")).toBe("false");
-    const list = document.getElementById(
-      toggle.getAttribute("aria-controls") ?? "",
-    );
-    expect(list?.className).toContain("hidden");
     await user.click(toggle);
     expect(toggle.getAttribute("aria-expanded")).toBe("true");
-    expect(list?.className).not.toMatch(/(^| )hidden( |$)/);
-    await user.click(toggle);
-    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    const sheet = getByRole("dialog", { name: "설정" });
+    expect(sheet.getAttribute("data-side")).toBe("bottom");
+    // One copy of the links: the sheet holds them while it is up.
+    expect(document.querySelectorAll("[data-slot=side-nav-list]")).toHaveLength(
+      1,
+    );
+    expect(
+      sheet.querySelector("[data-slot=side-nav-list]")?.className.split(" "),
+    ).not.toContain("max-md:hidden");
+    // The rows keep their 2px gap in the sheet.
+    expect(
+      sheet.querySelector("[data-slot=side-nav-list]")?.className.split(" "),
+    ).toEqual(["flex", "flex-col", "gap-0.5"]);
+    // The prototype's sheet rows are 40px tall.
+    expect(sheet.className.split(" ")).toContain(
+      "[&_[data-slot=side-nav-link]]:h-10",
+    );
+    expect(getByRole("button", { name: "닫기" })).not.toBeNull();
+    expect(
+      getAllByRole("link").map((link) => link.getAttribute("href")),
+    ).toEqual([
+      "/settings/workspace",
+      "/settings/workspace/integrations/slack",
+      "/settings/linked-accounts",
+    ]);
   });
 
-  test("펼친 목록에서 Esc를 누르면 닫고 포커스를 버튼에 둔다", async () => {
+  test("닫기 단추를 누르면 닫히고 포커스는 막대 단추로 돌아온다", async () => {
     const user = await setupUser();
-    const { getByRole } = render(settings());
-    const toggle = getByRole("button", { name: /^설정/ });
+    const { getByRole, queryByRole } = await phone(settings());
+    const toggle = getByRole("button", { name: /^설정 Slack 앱/ });
     await user.click(toggle);
-    getByRole("link", { name: "일반" }).focus();
-    await user.keyboard("{Escape}");
+    await user.click(getByRole("button", { name: "닫기" }));
+    await settle();
+    expect(queryByRole("dialog")).toBeNull();
     expect(toggle.getAttribute("aria-expanded")).toBe("false");
     expect(document.activeElement === toggle).toBe(true);
   });
 
-  test("펼친 목록에서 링크를 고르면 닫히고, 링크의 onClick 뒤에 onPick을 부른다", async () => {
+  test("Esc를 누르면 닫히고 포커스는 막대 단추로 돌아오며, 페이지의 바깥 핸들러는 그 Esc를 보지 못한다", async () => {
+    const user = await setupUser();
+    const outer = mock(() => {});
+    const { getByRole, queryByRole } = await phone(
+      // biome-ignore lint/a11y/noStaticElementInteractions: stands in for a page-level Escape handler
+      <div onKeyDown={outer}>{settings()}</div>,
+    );
+    const toggle = getByRole("button", { name: /^설정/ });
+    await user.click(toggle);
+    getByRole("link", { name: "일반" }).focus();
+    await user.keyboard("{Escape}");
+    await settle();
+    expect(queryByRole("dialog")).toBeNull();
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    expect(document.activeElement === toggle).toBe(true);
+    expect(outer).not.toHaveBeenCalled();
+  });
+
+  test("다른 키는 페이지의 바깥 핸들러에 그대로 올라간다", async () => {
+    const user = await setupUser();
+    const outer = mock(() => {});
+    const { getByRole } = await phone(
+      // biome-ignore lint/a11y/noStaticElementInteractions: stands in for a page-level key handler
+      <div onKeyDown={outer}>{settings()}</div>,
+    );
+    await user.click(getByRole("button", { name: /^설정/ }));
+    getByRole("link", { name: "일반" }).focus();
+    await user.keyboard("{ArrowDown}");
+    expect(outer).toHaveBeenCalledTimes(1);
+  });
+
+  test("시트에서 링크를 고르면 닫히고, 링크의 onClick 뒤에 onPick을 부른다", async () => {
     const user = await setupUser();
     const order: string[] = [];
     const onClick = mock((event: { preventDefault(): void }) => {
@@ -188,8 +379,8 @@ describe("SideNav", () => {
       order.push("link");
     });
     const onPick = mock(() => order.push("pick"));
-    const { getByRole } = render(
-      <SideNav aria-label="Slack" onPick={onPick}>
+    const { getByRole, queryByRole } = await phone(
+      <SideNav aria-label="Slack" closeLabel="닫기" onPick={onPick}>
         <SideNavGroup>
           <SideNavLink href="#app" onClick={onClick}>
             앱
@@ -201,16 +392,87 @@ describe("SideNav", () => {
     await user.click(toggle);
     await user.click(getByRole("link", { name: "앱" }));
     expect(order).toEqual(["link", "pick"]);
+    expect(queryByRole("dialog")).toBeNull();
     expect(toggle.getAttribute("aria-expanded")).toBe("false");
-    // Without a move by onPick, focus would have gone with the hidden link.
+    await settle();
+    // Without a move by onPick, focus would have gone with the closed link.
     expect(document.activeElement === toggle).toBe(true);
   });
 
-  test("펼친 목록에서 고르면 링크의 onClick 전에 목록이 접히고, 버튼으로 돌아가는 포커스는 스크롤하지 않는다", async () => {
+  test("onPick이 옮긴 포커스를 시트가 닫힌 뒤 Radix가 다시 막대 단추로 되돌리지 않는다", async () => {
+    const user = await setupUser();
+    let target: HTMLElement | null = null;
+    const { getByRole } = await phone(
+      <>
+        <SideNav
+          aria-label="Slack"
+          closeLabel="닫기"
+          onPick={() => target?.focus()}
+        >
+          <SideNavGroup>
+            <SideNavLink href="#app" onClick={(e) => e.preventDefault()}>
+              앱
+            </SideNavLink>
+          </SideNavGroup>
+        </SideNav>
+        <section
+          tabIndex={-1}
+          ref={(element) => {
+            target = element;
+          }}
+        >
+          앱 본문
+        </section>
+      </>,
+    );
+    await user.click(getByRole("button", { name: /^Slack/ }));
+    await user.click(getByRole("link", { name: "앱" }));
+    await settle();
+    expect(document.activeElement === target).toBe(true);
+  });
+
+  test("링크를 고른 일은 한 번만 쳐서, 시트를 다시 열었다 닫기 단추로 닫으면 포커스는 막대 단추로 돌아온다", async () => {
+    const user = await setupUser();
+    let target: HTMLElement | null = null;
+    const { getByRole } = await phone(
+      <>
+        <SideNav
+          aria-label="Slack"
+          closeLabel="닫기"
+          onPick={() => target?.focus()}
+        >
+          <SideNavGroup>
+            <SideNavLink href="#app" onClick={(e) => e.preventDefault()}>
+              앱
+            </SideNavLink>
+          </SideNavGroup>
+        </SideNav>
+        <section
+          tabIndex={-1}
+          ref={(element) => {
+            target = element;
+          }}
+        >
+          앱 본문
+        </section>
+      </>,
+    );
+    const toggle = getByRole("button", { name: /^Slack/ });
+    await user.click(toggle);
+    await user.click(getByRole("link", { name: "앱" }));
+    await settle();
+    expect(document.activeElement === target).toBe(true);
+    await user.click(toggle);
+    await user.click(getByRole("button", { name: "닫기" }));
+    await settle();
+    expect(document.activeElement === toggle).toBe(true);
+  });
+
+  test("링크의 onClick은 시트가 열린 채 돌고, 그 뒤 닫히며 버튼으로 돌아가는 포커스는 스크롤하지 않는다", async () => {
     const user = await setupUser();
     const seen: (string | null)[] = [];
-    const { getByRole } = render(
-      <SideNav aria-label="Slack">
+    const { getByRole } = await phone(
+      <SideNav aria-label="Slack" closeLabel="닫기">
         <SideNavGroup>
           <SideNavLink
             href="#app"
@@ -229,17 +491,27 @@ describe("SideNav", () => {
     toggle.focus = focus;
     await user.click(toggle);
     await user.click(getByRole("link", { name: "앱" }));
-    // A section link scrolls in its onClick: the list it measures past must
-    // already be gone, or the jump lands short by the list's height.
-    expect(seen).toEqual(["false"]);
+    // A closed link no longer hears the click, so the sheet closes after it.
+    expect(seen).toEqual(["true"]);
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
     expect(focus.mock.calls.at(-1)).toEqual([{ preventScroll: true }]);
   });
 
-  test("링크가 click 전파를 막으면 onPick은 부르지 않고 포커스는 버튼에 둔다", async () => {
+  test("그룹 제목을 눌러서는 시트가 닫히지 않고 onPick도 부르지 않는다", async () => {
     const user = await setupUser();
     const onPick = mock(() => {});
-    const { getByRole } = render(
-      <SideNav aria-label="Slack" onPick={onPick}>
+    const { getByRole, getByText } = await phone(settings(onPick));
+    await user.click(getByRole("button", { name: /^설정/ }));
+    await user.click(getByText("워크스페이스"));
+    expect(getByRole("dialog", { name: "설정" })).not.toBeNull();
+    expect(onPick).not.toHaveBeenCalled();
+  });
+
+  test("링크가 click 전파를 막으면 시트는 열려 있고 onPick은 부르지 않는다", async () => {
+    const user = await setupUser();
+    const onPick = mock(() => {});
+    const { getByRole } = await phone(
+      <SideNav aria-label="Slack" closeLabel="닫기" onPick={onPick}>
         <SideNavGroup>
           <SideNavLink
             href="#app"
@@ -256,18 +528,8 @@ describe("SideNav", () => {
     const toggle = getByRole("button", { name: /^Slack/ });
     await user.click(toggle);
     await user.click(getByRole("link", { name: "앱" }));
-    expect(toggle.getAttribute("aria-expanded")).toBe("false");
-    expect(onPick).not.toHaveBeenCalled();
-    expect(document.activeElement === toggle).toBe(true);
-  });
-
-  test("접히지 않은 목록에서 고르면 onPick을 부르지 않는다", async () => {
-    const user = await setupUser();
-    const onPick = mock(() => {});
-    const { getByRole } = render(settings(onPick));
-    const link = getByRole("link", { name: "일반" });
-    link.addEventListener("click", (event) => event.preventDefault());
-    await user.click(link);
+    await settle();
+    expect(toggle.getAttribute("aria-expanded")).toBe("true");
     expect(onPick).not.toHaveBeenCalled();
   });
 });

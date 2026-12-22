@@ -2,7 +2,11 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { focusManager } from "@tanstack/react-query";
 import { setupUser, setViewport } from "@werft-ai/ui/test-support/dom";
 import { apiError, json, me, memberMe } from "../test-support/fake-api.ts";
-import { workSession, workSessionDetail } from "../test-support/fake-work.ts";
+import {
+  workAgent,
+  workSession,
+  workSessionDetail,
+} from "../test-support/fake-work.ts";
 import { appHarness } from "../test-support/render-app.tsx";
 
 const { act, renderAt, screen, waitFor, within } = await appHarness();
@@ -200,6 +204,44 @@ describe("the phone's header line", () => {
     // h1 stays in view.
     await screen.findByRole("heading", { level: 1, name: /결제 오류 살피기/ });
     expect(main().className).not.toContain(H1_HIDDEN);
+  });
+
+  test("a session puts its side panel's button on the line before [New conversation], and under the line goes straight to its status", async () => {
+    const summary = workSession("결제 오류 살피기", "idle");
+    renderAt(`/sessions/${summary.id}`, {
+      ...signedIn,
+      [`GET /v1/sessions/${summary.id}`]: () =>
+        json(200, workSessionDetail(summary)),
+    });
+    const line = await header();
+    const opener = await within(line).findByRole("button", {
+      name: "옆 칸 열기",
+    });
+    const start = within(line).getByRole("link", { name: "새 대화" });
+    expect(
+      opener.compareDocumentPosition(start) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    // The page's own button gives way to the line's below md.
+    const heading = await screen.findByRole("heading", { level: 1 });
+    const pageHead = heading.closest("header") as HTMLElement;
+    const pageOpener = within(pageHead).getByRole("button", {
+      name: "옆 칸 열기",
+    });
+    expect(pageOpener.className.split(" ")).toContain("max-md:hidden");
+    // The line says the title: the avatar and the big title stay for screen
+    // readers only, and the status is the first thing seen under the line.
+    const titled = within(heading).getByText("결제 오류 살피기");
+    expect(titled.closest(".max-md\\:sr-only")?.contains(titled) ?? false).toBe(
+      true,
+    );
+    expect(
+      heading.querySelector("[data-axis]")?.closest(".max-md\\:sr-only"),
+    ).toBeNull();
+    // The line's button opens the panel as a sheet.
+    await (await setupUser()).click(opener);
+    expect(
+      await screen.findByRole("dialog", { name: "세션 정보" }),
+    ).toBeTruthy();
   });
 
   test("the line asks for nothing: it reads the cache the screen's own read fills", async () => {
@@ -469,11 +511,33 @@ describe("the phone's tab line", () => {
     });
     const bar = await tabBar();
     const inbox = await within(bar).findByRole("link", {
-      name: "수신함 답할 요청 3개",
+      name: "수신함 할 일 3개",
     });
     const pill = inbox.querySelector('[data-slot="item-count"]');
     expect(pill?.textContent).toBe("3");
     expect(pill?.getAttribute("data-tone")).toBe("attention");
+  });
+
+  test("the inbox tab counts the setup the inbox lists too", async () => {
+    renderAt("/dm", {
+      ...signedIn,
+      "GET /v1/pending-requests": () => json(200, answerable(1)),
+      "GET /v1/agents": () =>
+        json(200, {
+          items: [
+            workAgent("설치 전", { summary: { slack_action: "install" } }),
+            workAgent("다 됨"),
+          ],
+          next_cursor: null,
+        }),
+    });
+    const bar = await tabBar();
+    const inbox = await within(bar).findByRole("link", {
+      name: "수신함 할 일 2개",
+    });
+    expect(inbox.querySelector('[data-slot="item-count"]')?.textContent).toBe(
+      "2",
+    );
   });
 
   test("a list cut short says there are more", async () => {
@@ -483,7 +547,7 @@ describe("the phone's tab line", () => {
     });
     const bar = await tabBar();
     const inbox = await within(bar).findByRole("link", {
-      name: "수신함 답할 요청 2개 이상",
+      name: "수신함 할 일 2개 이상",
     });
     expect(inbox.querySelector('[data-slot="item-count"]')?.textContent).toBe(
       "2+",
@@ -514,6 +578,33 @@ describe("the phone's tab line", () => {
       expect(inbox.querySelector('[data-slot="item-count"]')).toBeNull();
     });
   }
+
+  test("requests the reader may not read draw no count, though setup waits", async () => {
+    const { api } = renderAt("/dm", {
+      ...signedIn,
+      "GET /v1/pending-requests": () => apiError(403, "FORBIDDEN", "Forbidden"),
+      "GET /v1/agents": () =>
+        json(200, {
+          items: [
+            workAgent("하나", { summary: { slack_action: "install" } }),
+            workAgent("둘", { summary: { slack_action: "install" } }),
+          ],
+          next_cursor: null,
+        }),
+    });
+    const bar = await tabBar();
+    await waitFor(() =>
+      expect(
+        ["/v1/pending-requests", "/v1/agents"].every((path) =>
+          api.calls.some((call) => call.path === path),
+        ),
+      ).toBe(true),
+    );
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    const inbox = within(bar).getByRole("link", { name: /^수신함/ });
+    expect(inbox.textContent).toBe("수신함");
+    expect(inbox.querySelector('[data-slot="item-count"]')).toBeNull();
+  });
 
   test("a conversation fills the phone: no tab line, the header leads back to its list and says the title once", async () => {
     renderAt("/dm/agent-1", signedIn);

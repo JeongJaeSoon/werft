@@ -44,7 +44,7 @@ const approver = werft.withOptions({
 });
 ```
 
-Only a person signed in to the web console or Slack can answer permission requests and questions; personal and agent API keys receive `403 FORBIDDEN` ([Waiting for approval and resuming](/sessions/waiting-and-resume)). An agent key creates sessions on its own `agent_release_id` and needs `sessions:read`, `sessions:write`, and `sessions:control`. Pull requests can be opened by a key with `sessions:write` or a separate key with `sessions:read` and `sessions:approve` whose owner is in the session's share scope. See the [push sample README](https://github.com/JeongJaeSoon/werft/blob/main/examples/sdk-push/README.md) for setup and output.
+Only a person signed in to the web console or Slack can answer permission requests and questions; personal and agent API keys receive `403 FORBIDDEN` ([Waiting for approval and resuming](/sessions/waiting-and-resume)). An agent key creates sessions on its own `agent_id` and needs `sessions:read`, `sessions:write`, and `sessions:control`. Pull requests can be opened by a key with `sessions:write` or a separate key with `sessions:read` and `sessions:approve` whose owner is in the session's share scope. See the [push sample README](https://github.com/JeongJaeSoon/werft/blob/main/examples/sdk-push/README.md) for setup and output.
 
 ## Wrapped methods
 
@@ -52,14 +52,14 @@ Field names use the HTTP API's snake_case. Web-only management APIs (agents, mem
 
 | Methods | Purpose | Guide |
 | --- | --- | --- |
-| `sessions.create` · `get` · `list` · `usage` · `share` | Create, read, list, usage, and share sessions | [Start a session](/sessions/start) |
+| `sessions.create` · `get` · `list` · `usage` | Create, read, list, and usage of sessions | [Start a session](/sessions/start) |
 | `sessions.messages.send`, `sessions.turns.get` · `list` | Send follow-up messages and read turns | [Send a message](/messages/send) |
 | `sessions.events.stream` | Subscribe to the SSE event stream | [Receiving a stream](/messages/streaming) |
 | `sessions.requests.list` · `answer` | List and answer pending requests | [Waiting and resuming](/sessions/waiting-and-resume) |
 | `sessions.interrupt` · `pause` · `resume` · `terminate` · `close` | Control and close sessions | [Lifecycle](/sessions/lifecycle), [Close](/sessions/close) |
 | `sessions.recoveryDecisions.create` | Submit a recovery decision | [Lifecycle](/sessions/lifecycle) |
 | `sessions.pushRequests.create` · `list` · `get` · `openPullRequest` · `commentPullRequest` | Push requests and pull requests | [Push requests and receipts](/approvals/request) |
-| `receipts.get`, `auth.me`, `connections.list`, `root.get` | Receipts, auth, connections, root | [Push requests and receipts](/approvals/request) |
+| `receipts.get`, `auth.me`, `root.get` | Receipts, auth, root | [Push requests and receipts](/approvals/request) |
 
 ## Errors [#errors]
 

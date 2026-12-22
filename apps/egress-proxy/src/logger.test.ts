@@ -1,19 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 
 import { createProxyLogger } from "./logger.ts";
 
 describe("the proxy's log", () => {
-  test("runs the platform's masking rules, copied byte for byte", () => {
-    const copy = readFileSync(join(import.meta.dir, "redaction.ts"), "utf8");
-    const platform = readFileSync(
-      join(import.meta.dir, "../../../packages/system/src/redaction.ts"),
-      "utf8",
-    );
-    expect(copy).toBe(platform);
-  });
-
   test("masks sensitive keys, bearer values and the login in a URL", () => {
     const lines: string[] = [];
     const logger = createProxyLogger("info", (line) => lines.push(line));
