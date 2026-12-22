@@ -95,7 +95,12 @@ const outputPathSchema = z
     { message: "output path must be a safe relative path under out/" },
   );
 const outputSchema = z.union([
-  objectRefSchema.extend({ path: outputPathSchema }).strict(),
+  objectRefSchema
+    .extend({
+      path: outputPathSchema,
+      lines: z.number().int().nonnegative().exactOptional(),
+    })
+    .strict(),
   z
     .object({
       bytes: z.number().int().nonnegative(),
