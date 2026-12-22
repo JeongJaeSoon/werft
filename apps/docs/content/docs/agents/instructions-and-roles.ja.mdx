@@ -41,7 +41,6 @@ description: リポジトリの指示ファイル (AGENTS.md・CLAUDE.md)、回�
 | `model` | はい | リリース接続のモデル一覧にあるモデル名 |
 | `capabilities.mcp` | はい | `null` 固定 (サーバーを指定すると拒否) |
 | `capabilities.tool_policy` | | `per_tool` に MCP ツール別の `allow`・`ask`・`deny` |
-| `capabilities.credential_refs` | | 使う認証情報名の一覧 (値ではない。[権限](/agents/permissions)) |
 | `language` | | 回答言語: `follow-user` (既定)、`ko`、`en`、`ja` |
 | `rules` | | `{id, text, source}` 一覧 (`source`: `user`・`correction`、モデル未伝達) |
 | `agents_md` | | エージェント自身の指示 (Markdown、作業セッションのシステムプロンプトに伝達) |

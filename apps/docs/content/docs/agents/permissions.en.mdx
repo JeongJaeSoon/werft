@@ -1,15 +1,15 @@
 ---
 title: "Permissions"
-description: Tool permission modes, workspace rule groups, human approval, agent administrators and responsible teams, credential bindings, and workspace MCP server permissions.
+description: Tool permission modes, workspace rule groups, human approval, agent administrators and responsible teams, and workspace MCP server permissions.
 ---
 
-This page explains how administrators and workspace members check and configure tool execution modes (`default` and `auto`), human approval rules, agent administrators and responsible teams, credential bindings, workspace MCP servers, and caller limits.
+This page explains how administrators and workspace members check and configure tool execution modes (`default` and `auto`), human approval rules, agent administrators and responsible teams, workspace MCP servers, and caller limits.
 
 Agent permissions work in three layers:
 
 1. **Tools and permission mode**: The built-in tools pinned by a release and how calls are judged before execution (`default` or `auto`).
 2. **Human approval**: Rules for who may allow or deny permission requests and questions.
-3. **Administration and access control**: Agent administrators and responsible teams, credential bindings, workspace MCP servers, and caller limits.
+3. **Administration and access control**: Agent administrators and responsible teams, workspace MCP servers, and caller limits.
 
 ## Tools
 
@@ -156,9 +156,9 @@ Opening a PR is separate from approval eligibility: any caller allowed to send i
 
 The creator becomes an agent's administrator, and every agent has one **responsible team** that can be changed but never cleared (non-admins can only pick a team they belong to). Every member (`lead` and `member`) of the responsible team administers the agent. For agents held by the **holding team**, only its `lead` members administer the agent while `member` has read-only access.
 
-Even a workspace `member` who administers an agent can edit the card, create and activate releases, bind credentials, manage administrators, and issue agent keys. Only workspace admins can add a team as administrator; a `member` administrator can add/remove people and remove existing teams. Direct SQL/script inserts into `agents` must insert an `agent_admins` or `agent_admin_teams` row in the same transaction or commit fails. Team roles (`lead` and `member`) are managed on the team screen.
+Even a workspace `member` who administers an agent can edit the card, create and activate releases, manage administrators, and issue agent keys. Only workspace admins can add a team as administrator; a `member` administrator can add/remove people and remove existing teams. Direct SQL/script inserts into `agents` must insert an `agent_admins` or `agent_admin_teams` row in the same transaction or commit fails. Team roles (`lead` and `member`) are managed on the team screen.
 
-| Role | Read agent info | Read settings, bindings, receipts | Change settings |
+| Role | Read agent info | Read settings and receipts | Change settings |
 | --- | --- | --- | --- |
 | Workspace admin | Yes | Yes | Yes |
 | Agent administrator (incl. responsible team) | Yes | Yes | Yes |
@@ -187,7 +187,7 @@ Changing a team role is not blocked. Deleting a responsible team returns `409 TE
 - A workspace admin can choose any team. An agent admin who is a `member` can add only teams they are in, and can remove any team.
 - It applies once the agent is published. Before that, only the people who manage it reach it.
 - It sets usage only and does not lift the limits on [members outside the responsible team](#outside-members). With chosen teams only, people outside those teams cannot post in web conversations, DMs included, or send new input to existing sessions.
-- Caller limits, which narrow tools, repositories, MCP servers and credentials per person, are stored separately.
+- Caller limits, which narrow tools, repositories and MCP servers per person, are stored separately.
 
 In the API this is `GET /v1/agents/{id}/usage` and `PUT /v1/agents/{id}/usage` (`If-Match` required).
 
@@ -220,11 +220,9 @@ An active ownerless agent continues starting and running sessions across web, AP
 | `409 ADMIN_SUBJECT_INACTIVE` | Disabled user, archived team, or team with no active member (`team_no_active_member` on concurrent change: retry) |
 | `409 REVISION_CONFLICT` | Lock contention across 3 attempts on a 20+ active-member team (retry) |
 
-## Credential bindings
+## Keys for external services
 
-A card lists only credential **names** in `capabilities.credential_refs`; values live outside Werft (secret store or remote MCP connection). If any named credential is not bound by an administrator, release activation fails with `409 CREDENTIAL_UNBOUND`.
-
-Bindings are created and removed on the agent's console screen only; they are not for API keys or scripts. Removing a binding does not stop running sessions and blocks from the next session. Revoke the credential at the external service to cut access immediately.
+An agent card holds no keys. Manage keys for external APIs under [API connections](/agents/network-access#api-connections), and sign-ins for remote MCP servers under [workspace MCP servers](#workspace-mcp-servers).
 
 ## Workspace MCP servers [#workspace-mcp-servers]
 
