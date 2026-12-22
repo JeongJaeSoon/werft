@@ -1,6 +1,6 @@
 {
-  "id": "11bcd84c-93ef-499b-a072-156dbf7f203c",
-  "prevId": "063003c3-36ab-4074-a910-4fa5de1b845b",
+  "id": "c781cd61-bd00-45e7-b663-e3b1cd77e119",
+  "prevId": "11bcd84c-93ef-499b-a072-156dbf7f203c",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -5337,6 +5337,13 @@
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
+        },
+        "proactive_enabled": {
+          "name": "proactive_enabled",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": true
         },
         "slack_allowed_bot_user_ids": {
           "name": "slack_allowed_bot_user_ids",
