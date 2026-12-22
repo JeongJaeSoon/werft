@@ -5,6 +5,9 @@ import {
   type MemberView,
 } from "@werft-ai/contracts";
 import { setupUser } from "@werft-ai/ui/test-support/dom";
+import { en } from "../i18n/en.ts";
+import { ja } from "../i18n/ja.ts";
+import { ko } from "../i18n/ko.ts";
 import {
   apiError,
   json,
@@ -175,6 +178,14 @@ describe("a member's personal API keys", () => {
       within(menu).getByRole("menuitem", { name: "개인 API 키" }),
     );
     expect(await screen.findByText("개인 API 키가 없습니다.")).toBeDefined();
+  });
+
+  test("the button says what the owner's own key screen says, in each language", () => {
+    expect([ko, en, ja].map((words) => words["apiKeys.revoke"])).toEqual([
+      "폐기",
+      "Revoke",
+      "失効",
+    ]);
   });
 
   test("the reason's limit is the API's", () => {
