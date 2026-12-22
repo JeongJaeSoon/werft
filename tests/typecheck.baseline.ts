@@ -30,7 +30,7 @@ export const testTypeErrors: Readonly<Record<string, number>> = {
   "tests/conversation-runtime-flow.test.ts": 2,
   "tests/credential-routes.test.ts": 4,
   "tests/drain-park-flow.integration.test.ts": 2,
-  "tests/egress-denial-memory.test.ts": 3,
+  "tests/egress-denial-memory.test.ts": 2,
   "tests/feature-gate-flow.integration.test.ts": 2,
   "tests/fetch-pinned.test.ts": 1,
   "tests/images.test.ts": 10,

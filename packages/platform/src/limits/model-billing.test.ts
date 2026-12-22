@@ -6,9 +6,10 @@ import {
   operatorUnmetered,
   paidModelsZeroed,
   storedModelBillings,
+  storedModelRates,
 } from "./model-prices.ts";
 
-// Neither price table nor the LiteLLM snapshot names it.
+// No price table names it.
 const UNLISTED = "werft-test-model-nothing-prices";
 const PRIVATE = { network: "private" } as const;
 const PUBLIC = { network: "public" } as const;
@@ -33,7 +34,8 @@ describe("how a model of a connection is charged, and why", () => {
       }),
     ]).toEqual([
       { billing: "per_token", basis: "table" },
-      { billing: "per_token", basis: "litellm" },
+      // The LiteLLM snapshot priced it; nothing does now.
+      { billing: "none", basis: "private_unlisted" },
       { billing: "none", basis: "private_unlisted" },
       { billing: "per_token", basis: "unpriced" },
       { billing: "per_token", basis: "table" },
@@ -57,6 +59,33 @@ describe("how a model of a connection is charged, and why", () => {
   });
 });
 
+describe("a route no price page confirmed", () => {
+  // One of each kind of name the price tables leave out: a Bedrock model the
+  // list has no row for, a Mantle and a GovCloud route, an Azure and a Vertex
+  // name, a reseller's, a bare unknown.
+  const UNCONFIRMED = [
+    "us.anthropic.claude-sonnet-4-5-20250929-v1:0",
+    "global.anthropic.claude-sonnet-4-20250514-v1:0",
+    "bedrock_mantle/us-gov-west-1/anthropic.claude-sonnet-4-5-20250929-v1:0",
+    "azure_ai/claude-sonnet-4-5",
+    "azure/gpt-5.5-2026-04-23",
+    "vertex_ai/claude-mythos-5-2",
+    "deepinfra/anthropic/claude-opus-5",
+    UNLISTED,
+  ];
+
+  test("is one state on every route of a network, never a price, a zero or a blank", () => {
+    for (const [connection, state] of [
+      [PUBLIC, { billing: "per_token", basis: "unpriced" }],
+      [PRIVATE, { billing: "none", basis: "private_unlisted" }],
+    ] as const) {
+      expect(
+        UNCONFIRMED.map((model) => [model, modelBillingOf(model, connection)]),
+      ).toEqual(UNCONFIRMED.map((model) => [model, state]));
+    }
+  });
+});
+
 describe("what an operator may set a model to", () => {
   test("nothing on a public endpoint costs nothing, and per_token needs a list price", () => {
     expect([
@@ -74,10 +103,40 @@ describe("what an operator may set a model to", () => {
     ]);
   });
 
-  test("a list price is what the tables or the snapshot name", () => {
+  test("a list price is what the tables name, by the name as it came", () => {
     expect(
-      ["claude-sonnet-5", "gpt-5", "deepseek-chat", UNLISTED].map(hasListPrice),
-    ).toEqual([true, true, true, false]);
+      [
+        "claude-sonnet-5",
+        "gpt-5.5",
+        "anthropic/claude-sonnet-5",
+        "deepseek-chat",
+        "gpt-5",
+        "github_copilot/gpt-5.5",
+        UNLISTED,
+      ].map(hasListPrice),
+    ).toEqual([true, true, true, false, false, false, false]);
+  });
+
+  test("rates may be set for a card's name on another route, never for the card's own", () => {
+    expect([
+      modelBillingRefusal(
+        "github_copilot/gpt-5.5",
+        "per_token",
+        "public",
+        true,
+      ),
+      modelBillingRefusal("gpt-5.5", "per_token", "public", true),
+      modelBillingRefusal(
+        "anthropic/claude-sonnet-5",
+        "per_token",
+        "public",
+        true,
+      ),
+    ]).toEqual([
+      null,
+      "rates are refused for a model the price tables price",
+      "rates are refused for a model the price tables price",
+    ]);
   });
 });
 
@@ -99,6 +158,24 @@ describe("the priced models a connection charges nothing for", () => {
         billingOverrides: { [UNLISTED]: "none" },
       }),
     ).toEqual([]);
+  });
+
+  test("a model the operator's rates priced before the write is one, as a table-priced one is", () => {
+    const rates = storedModelRates({
+      [UNLISTED]: {
+        billing: "per_token",
+        rates: { input: "1", output: "2" },
+        changed_at: "2026-12-18T00:00:00.000Z",
+      },
+    });
+    expect(
+      paidModelsZeroed([UNLISTED, "deepseek-chat"], {
+        billingOverrides: { [UNLISTED]: "none", "deepseek-chat": "none" },
+        rates,
+      }),
+    ).toEqual([UNLISTED]);
+    // Rates without the operator's word to charge nothing zero nothing.
+    expect(paidModelsZeroed([UNLISTED], { rates })).toEqual([]);
   });
 });
 

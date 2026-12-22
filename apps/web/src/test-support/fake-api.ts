@@ -317,7 +317,7 @@ export function me(
         idle_pause_minutes: 30,
         audit_retention_days: 90,
         slack_guest_enabled: false,
-        web_fetch_preflight: true,
+        web_fetch_preflight: false,
         personal_mcp_review_all: false,
         achievement_judge: {
           connection_id: null,

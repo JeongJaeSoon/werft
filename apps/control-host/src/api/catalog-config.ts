@@ -57,10 +57,14 @@ export const installedRuntimeVersions: InstalledRuntimes = Object.fromEntries(
 /** What the agent service reads of the installation: runtimes and prepared isolation levels. */
 export const installedAgentDeps = (
   env: Readonly<Record<string, string | undefined>>,
-) => ({
-  runtimes: installedRuntimeVersions,
-  installedIsolation: () => installedIsolation(env),
-});
+) => {
+  // Read once, so a bad lowest level stops the api at start.
+  const installed = installedIsolation(env);
+  return {
+    runtimes: installedRuntimeVersions,
+    installedIsolation: () => installed,
+  };
+};
 
 /**
  * The configured worker images' runtimes; undefined without them. Each kind

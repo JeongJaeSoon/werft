@@ -20,6 +20,7 @@ import {
 import { createProviderExchangeLedger as createProviderExchangeLedgerWith } from "./limits/provider-exchanges.ts";
 import type { Database } from "./queries.ts";
 import { routineCutTurnRequester } from "./routines/cut-turn-requester.ts";
+import { readStartingRoutines } from "./routines/index.ts";
 import { routineRunTokens } from "./routines/run-token-pause.ts";
 import { createPostgresSchedulerStore as createSchedulerStoreWith } from "./scheduler/scheduler-store.ts";
 import {
@@ -395,7 +396,7 @@ export const createPostgresSessionReader = (
 ): SessionReader => {
   const reader = createSessionReaderWith(
     db,
-    sessionSources,
+    { ...sessionSources, readStartingRoutines },
     options,
     slackSessionCloseParticipation,
   );

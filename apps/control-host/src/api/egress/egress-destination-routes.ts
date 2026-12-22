@@ -58,6 +58,7 @@ export function egressDestinationRoutes(deps: {
     network: deps.network,
     credentialRoute: credential.route,
     credentialHosts: credential.hosts,
+    routedHost: credential.routed,
     redirectHosts: deps.redirectHosts ?? (() => savedRedirectHosts(deps.db)),
     resolve: async (host) =>
       (await freshLookup(host)).map((answer) => answer.address),

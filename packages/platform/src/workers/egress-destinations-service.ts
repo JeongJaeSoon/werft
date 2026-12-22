@@ -21,6 +21,9 @@ import {
   installationHostsUnknown,
 } from "../extensions/index.ts";
 import { egressEntryRulesOf } from "./egress-entry-rules.ts";
+
+export { egressHostsOpening } from "@werft-ai/system";
+
 import type {
   EgressDestinationChange,
   EgressDestinationNetworkCheck,
@@ -50,6 +53,14 @@ export type EgressDestinationServiceDeps = {
   ) => Promise<boolean>;
   /** The hosts a credential is carried to for the workspace, at `port`. */
   credentialHosts: (workspaceId: string, port: number) => Promise<string[]>;
+  /**
+   * Whether host:port is one the credential routes serve for every
+   * workspace (a public package registry, GitHub Packages, the object
+   * store). An allowed address for it is saved and listed with `notice`
+   * `credential_route`: the egress proxy keeps sending it through that route,
+   * so the row does nothing. Left out, none is.
+   */
+  routedHost?: (host: string, port: number) => boolean;
   /**
    * The installation's package download hosts, `host:port` as saved: the
    * packages route alone follows a redirect there, so a worker never
@@ -82,7 +93,7 @@ const REFUSED: Record<EgressAddressRefusal, () => SessionServiceError> = {
   host_invalid: () =>
     refused(
       "host_invalid",
-      "An allowed address is one exact name or IP address, with no wildcard, scheme, path or port (the port is its own field)",
+      "An allowed address is one exact name or IP address, or *. and a name of two labels or more (*.example.com), with no other wildcard, scheme, path or port (the port is its own field)",
     ),
   trace_collector_host: () =>
     refused(
@@ -113,6 +124,7 @@ export type EgressAddressRules = Pick<
   EgressDestinationServiceDeps,
   | "credentialRoute"
   | "credentialHosts"
+  | "routedHost"
   | "redirectHosts"
   | "resolve"
   | "collectorHost"
@@ -199,15 +211,24 @@ export async function egressAddressRefusal(
   text: string,
   port: number,
 ): Promise<{ host: string } | { refused: EgressAddressRefusal }> {
+  // A wildcard names no one host to judge here: the proxy resolves and
+  // judges each name it opens, and a credential route or a package download
+  // host under it still takes its own requests first.
+  if (text.startsWith("*.")) {
+    const wildcard = egressWildcardOf(text);
+    return wildcard === null ? { refused: "host_invalid" } : { host: wildcard };
+  }
   const host = egressHostOf(text);
   if (host === null) return { refused: "host_invalid" };
   if (host === rules.collectorHost) return { refused: "trace_collector_host" };
   // An address written out is held to the credential hosts' answers as
-  // well as to their names: the proxy would never open it.
+  // well as to their names: the proxy would never open it. One every
+  // workspace's routes serve is saved, and only told it is open already.
   if (
-    (await rules.credentialRoute(workspaceId, host, port)) ||
-    (isIP(host) !== 0 &&
-      (await credentialAddress(rules, workspaceId, [host], port)))
+    rules.routedHost?.(host, port) !== true &&
+    ((await rules.credentialRoute(workspaceId, host, port)) ||
+      (isIP(host) !== 0 &&
+        (await credentialAddress(rules, workspaceId, [host], port))))
   ) {
     return { refused: "credential_route_host" };
   }
@@ -256,6 +277,17 @@ export function egressHostOf(text: string): string | null {
 }
 
 /**
+ * `*.` and a name of two labels or more, as `egressHostOf` keeps the name;
+ * null for anything else: `*`, `*.com`, a second or inner `*`, an address.
+ */
+export function egressWildcardOf(text: string): string | null {
+  if (!text.startsWith("*.")) return null;
+  const rest = egressHostOf(text.slice(2));
+  if (rest === null || isIP(rest) !== 0 || !rest.includes(".")) return null;
+  return `*.${rest}`;
+}
+
+/**
  * The package download hosts, as saved, that are also an allowed address:
  * the same host as `egressHostOf` keeps it, at the same port. Neither list
  * takes a wildcard, so no entry stands for another name.
@@ -298,7 +330,10 @@ export function addedRedirectHostOverlaps(
   );
 }
 
-const viewOf = (record: EgressDestinationRecord): EgressDestination => ({
+const viewOf = (
+  record: EgressDestinationRecord,
+  routedHost: EgressDestinationServiceDeps["routedHost"],
+): EgressDestination => ({
   id: record.id,
   agent_id: record.agentId,
   host: record.host,
@@ -315,6 +350,9 @@ const viewOf = (record: EgressDestinationRecord): EgressDestination => ({
           display_name: record.createdBy.displayName,
         },
   created_at: record.createdAt.toISOString(),
+  ...(routedHost?.(record.host, record.port) === true
+    ? { notice: "credential_route" as const }
+    : {}),
 });
 
 /** The signed-in person behind a console session; any other caller is refused. */
@@ -414,6 +452,10 @@ export function createEgressDestinationService(
       }
       throw REFUSED[rule.refused]();
     }
+    // A wildcard is public: the proxy holds each name under it to public
+    // answers, request by request.
+    if (rule.host.startsWith("*."))
+      return { host: rule.host, network: "public" };
     // The name is resolved again for the network judgment, and the answer
     // may differ from the one the refusal above read (a lookup that failed or
     // answered public). Only an address literal is kept as private, so a
@@ -430,7 +472,9 @@ export function createEgressDestinationService(
     async list(caller: Caller): Promise<EgressDestinationList> {
       const change = await manager(caller);
       const records = await store.list(change.workspaceId);
-      return { items: records.map(viewOf) };
+      return {
+        items: records.map((record) => viewOf(record, deps.routedHost)),
+      };
     },
 
     /**
@@ -450,7 +494,9 @@ export function createEgressDestinationService(
       // A manager is allowed whatever the id names.
       const records = await store.listOfAgent(caller.ownerId, agentId);
       if (records === null) throw NOT_FOUND();
-      return { items: records.map(viewOf) };
+      return {
+        items: records.map((record) => viewOf(record, deps.routedHost)),
+      };
     },
 
     async add(
@@ -490,7 +536,7 @@ export function createEgressDestinationService(
         );
       }
       return {
-        destination: viewOf(added.record),
+        destination: viewOf(added.record, deps.routedHost),
         created: added.outcome === "added",
       };
     },

@@ -591,7 +591,7 @@ describe("deciding a request", () => {
     expect(await receipts("allow_egress_destination")).toHaveLength(1);
   });
 
-  test("allowed for the methods named: each agent's row keeps them once, in the kept order, and both receipts say so; none named is every method", async () => {
+  test("[보안] allowed for the methods named: each agent's row keeps them once, in the kept order, and both receipts say so; none named is read only, all seven every method", async () => {
     const methodsOf = async () =>
       (
         await pool.query<{ methods: string[] | null; paths: string[] }>(
@@ -616,17 +616,29 @@ describe("deciding a request", () => {
         one.path_patterns,
       ]),
     ).toEqual([[["GET", "HEAD"], []]]);
-    // What the row refuses is asked for again, and allowed whole.
+    // Asked for again and allowed with no method named: read only.
     const { request: next } = await ask(agentAdmin(), agentsOf.a1);
     await requests.decide(admin(), next.id, allowAll);
     expect(await methodsOf()).toEqual([
       { methods: ["GET", "HEAD"], paths: [] },
+      { methods: ["GET", "HEAD", "OPTIONS"], paths: [] },
+    ]);
+    // And again with all seven named: allowed whole.
+    const { request: last } = await ask(agentAdmin(), agentsOf.a1);
+    await requests.decide(admin(), last.id, {
+      ...allowAll,
+      methods: ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+    });
+    expect(await methodsOf()).toEqual([
+      { methods: ["GET", "HEAD"], paths: [] },
+      { methods: ["GET", "HEAD", "OPTIONS"], paths: [] },
       { methods: null, paths: [] },
     ]);
     const decided = (await receipts("decide_egress_request")).map(
       (one) => one.methods,
     );
-    expect(decided).toHaveLength(2);
+    expect(decided).toHaveLength(3);
+    expect(decided).toContainEqual(["GET", "HEAD", "OPTIONS"]);
     expect(decided).toContainEqual(null);
   });
 

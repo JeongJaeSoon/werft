@@ -82,6 +82,7 @@ function consoleJudge(db: Database, rules: ConsoleRules) {
   const judged = {
     credentialRoute: credential.route,
     credentialHosts: credential.hosts,
+    routedHost: credential.routed,
     redirectHosts: () => {
       redirect ??= savedRedirectHosts(db);
       return redirect;

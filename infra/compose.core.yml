@@ -50,6 +50,12 @@ x-egress-ports:
 # session's image by them, so all three take these anchors. Empty is unset.
 # WORKER_IMAGES is passed only so setting it stops the stack: the scheduler
 # here always has WORKER_IMAGE, which a list does not run beside.
+# The level no worker is launched below: reduced, standard or highest. The api
+# refuses to move an agent below it and the scheduler holds a session that would
+# launch below it, so both take this one anchor. Compose prepares no runtime above
+# reduced, so a higher value holds every session it reaches.
+x-worker-lowest-isolation: &worker-lowest-isolation ${EXECUTION_WORKER_LOWEST_ISOLATION:-reduced}
+
 x-worker-runtimes:
   current: &worker-image-runtime ${WORKER_IMAGE_RUNTIME:-}
   previous: &worker-image-previous-runtime ${WORKER_IMAGE_PREVIOUS_RUNTIME:-}
@@ -134,6 +140,7 @@ services:
       - -c
       - |
         set -e
+        bun run apps/control-host/src/wiring/installation-config-carry.ts --before-migrate
         bun run --cwd packages/db db:migrate
         bun run packages/db/src/app-role.ts
         bun run apps/control-host/src/wiring/installation-config-carry.ts
@@ -361,6 +368,7 @@ services:
       WORKER_IMAGE_RUNTIME: *worker-image-runtime
       WORKER_IMAGE_PREVIOUS_RUNTIME: *worker-image-previous-runtime
       WORKER_IMAGES: *worker-images
+      EXECUTION_WORKER_LOWEST_ISOLATION: *worker-lowest-isolation
       <<: *installation-limits
       # The scheduler's, read only to say so: readiness and the console show
       # an installation whose worker workspaces have no kernel quota.
@@ -641,6 +649,7 @@ services:
       INSTALLATION_INSPECTED_PROJECT: ${COMPOSE_PROJECT_NAME}
       EXECUTION_EGRESS_PROXY_URL: *worker-proxy-url
       EXECUTION_EGRESS_CREDENTIAL_PORT: *egress-credential-port
+      EXECUTION_WORKER_LOWEST_ISOLATION: *worker-lowest-isolation
       <<: *installation-limits
       # Docker Desktop cannot carry a project quota, so the local stack opts out
       # a daemon on xfs+prjquota should set it back to `on`. Under `off` each

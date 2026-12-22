@@ -1,4 +1,9 @@
-import { type CountSessionsQuery, FLEET_COST_DAYS } from "@werft-ai/contracts";
+import {
+  ADMISSION_STATE_VALUES,
+  type CountSessionsQuery,
+  FLEET_COST_DAYS,
+  SESSION_STATUS_VALUES,
+} from "@werft-ai/contracts";
 import {
   type AgentFleetRead,
   IN_FLIGHT_STATUSES,
@@ -16,6 +21,7 @@ import type { Database } from "../queries.ts";
 import { sessions } from "../schema.ts";
 import { sessionCleanedUp } from "./cleanup-hidden.ts";
 import { answerableRefs, openPlaces } from "./pending-requests.ts";
+import { publicStatusOfSessionIs } from "./pending-status.ts";
 import type { SessionSourceParticipation } from "./source-participation.ts";
 
 type FleetSources = Pick<
@@ -34,9 +40,26 @@ function filterSessions(
   hideCleanedUp: boolean,
 ) {
   const q = query.q?.toLowerCase();
+  const statuses = query.status?.split(",");
+  const admissionStates = query.admission_state?.split(",");
   return and(
     eq(sessions.ownerId, ownerId),
     sessionVisibleTo(db, viewer),
+    statuses === undefined
+      ? undefined
+      : or(
+          ...SESSION_STATUS_VALUES.filter((status) =>
+            statuses.includes(status),
+          ).map((status) => publicStatusOfSessionIs(db, status)),
+        ),
+    admissionStates === undefined
+      ? undefined
+      : inArray(
+          sessions.admissionState,
+          ADMISSION_STATE_VALUES.filter((state) =>
+            admissionStates.includes(state),
+          ),
+        ),
     hideCleanedUp ? not(sessionCleanedUp(sessions.id)) : undefined,
     query.relation === undefined || query.relation === "all"
       ? undefined

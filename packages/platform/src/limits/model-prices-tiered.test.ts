@@ -5,8 +5,6 @@ import {
   modelBillingRefusal,
   type ProviderUsage,
   priceProviderUsage,
-  snapshotCarryFor,
-  snapshotPromptTiers,
 } from "./model-prices.ts";
 import { CLAUDE_CARDS } from "./model-prices-claude.ts";
 import { openAiRatesFor } from "./model-prices-openai.ts";
@@ -223,11 +221,14 @@ describe("a call on a route the tiered table names", () => {
     expect(at(272_001).costUsd).toBeCloseTo(2.176008 + 30, 9);
   });
 
-  test("a gateway's prefix before the route's name is stripped once", () => {
+  test("a gateway's prefix before a route's name is another route, which the table does not price", () => {
     const call = { ...nothing, inputTokens: 1_000_000 };
     expect(
+      priceProviderUsage({ ...call, model: "xai/grok-4.7" }).pricedBy,
+    ).toBe("table");
+    expect(
       priceProviderUsage({ ...call, model: "litellm_proxy/xai/grok-4.7" }),
-    ).toEqual(priceProviderUsage({ ...call, model: "xai/grok-4.7" }));
+    ).toEqual({ costUsd: 0, pricedBy: "unknown" });
   });
 
   test("a table price beats operator rates already stored for the same name", () => {
@@ -248,7 +249,7 @@ describe("a call on a route the tiered table names", () => {
     expect(priced).toEqual(priceProviderUsage(call));
   });
 
-  test("a route no page confirmed is left uncarried although the name past its first / is on a card", () => {
+  test("a route no page confirmed is priced by nothing, though the name past its first / is on a card, and takes the operator's rates", () => {
     const unconfirmed = [
       "perplexity/xai/grok-4.3",
       "perplexity/xai/grok-4.20-reasoning",
@@ -257,30 +258,21 @@ describe("a call on a route the tiered table names", () => {
       "vertex_ai/gemini-3.1-pro-preview-customtools",
     ];
     for (const model of unconfirmed) {
-      expect([model, snapshotPromptTiers(model)]).toEqual([model, true]);
-      // Priced as it came, by the snapshot, not by the other route's card.
       expect([
         model,
-        priceProviderUsage({ ...nothing, model, inputTokens: 1_000_000 })
-          .pricedBy,
-      ]).toEqual([model, "litellm"]);
+        priceProviderUsage({ ...nothing, model, inputTokens: 1_000_000 }),
+        modelBillingRefusal(model, "per_token", "public", true),
+      ]).toEqual([model, { costUsd: 0, pricedBy: "unknown" }, null]);
     }
-    expect(
-      snapshotCarryFor({ models: unconfirmed, set: new Set() }, new Map())
-        .notCarried,
-    ).toEqual(unconfirmed);
   });
 
-  test("is not left uncarried, and takes no operator rates; a route no page confirmed still is and does", () => {
-    expect(snapshotPromptTiers("xai/grok-4.7")).toBe(false);
-    expect(snapshotPromptTiers("litellm_proxy/xai/grok-4.7")).toBe(false);
+  test("takes no operator rates; a route no page confirmed does", () => {
     expect(
       modelBillingRefusal("xai/grok-4.7", "per_token", "public", true),
     ).toBe("rates are refused for a model the price tables price");
-    expect(snapshotPromptTiers("apac.anthropic.claude-haiku-5-5")).toBe(true);
     expect(
       modelBillingRefusal(
-        "apac.anthropic.claude-haiku-5-5",
+        "anthropic.claude-sonnet-4-5-20250929-v1:0",
         "per_token",
         "public",
         true,
@@ -328,12 +320,12 @@ describe("the tiered table as read from the pages on 2026-12-16 and 2026-12-18",
       .trim()
       .split("\n")
       .slice(1);
-    expect(expected.length).toBe(584);
+    expect(expected.length).toBe(586);
     expect(actual.sort()).toEqual(expected.sort());
   });
 
   test("names the confirmed routes, each with its page and day", () => {
-    expect(Object.keys(TIERED_CARDS).length).toBe(290);
+    expect(Object.keys(TIERED_CARDS).length).toBe(291);
     expect(TIERED_CARDS["xai/grok-4.7"]).toEqual({
       source: ["https://docs.grok.com/developers/models/grok-4.7"],
       checked: "2026-12-16",
@@ -521,8 +513,6 @@ describe("the tiered table as read from the pages on 2026-12-16 and 2026-12-18",
 
   test("leaves out the routes no page confirmed, a boundary only guessed, and the names the card tables price", () => {
     for (const name of [
-      // No page gives the APAC route's rates.
-      "apac.anthropic.claude-haiku-5-5",
       // Azure has no gpt-5.5 version dated 2026-04-23.
       "azure/gpt-5.5-2026-04-23",
       "azure/eu/gpt-5.5-2026-04-23",
