@@ -203,7 +203,7 @@ curl -sS "$API/v1/sessions/$SID" -H "Authorization: Bearer $KEY" | jq '{admissio
 
 ### 新しく始める（`restart`）
 
-`restart` は未コミットの作業ファイルを含めそのまま残しつつ会話文脈だけ初期化して同じセッションを続けます（実行中ターンは停止し、待機メッセージとリクエストは破棄されます）。Webコンソールの **新しく始める** を押すか、[`POST /v1/sessions/{id}/restart`](/reference/http-api/session-control/restartSession) を空本文で呼びます。
+`restart` は未コミットの作業ファイルを含めそのまま残しつつ会話文脈だけ初期化して同じセッションを続けます（実行中ターンは停止し、待機メッセージとリクエストは破棄されます）。Webコンソールのセッション画面 **詳細** タブの ⋯（**その他の操作**）メニューで **新しく始める** を選ぶか、[`POST /v1/sessions/{id}/restart`](/reference/http-api/session-control/restartSession) を空本文で呼びます。
 
 ```bash
 curl -sS -X POST "$API/v1/sessions/$SID/restart" -H "Authorization: Bearer $KEY" -H "Idempotency-Key: $(uuidgen)"

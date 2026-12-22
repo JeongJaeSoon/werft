@@ -82,14 +82,15 @@ function routes(readable: boolean) {
 }
 
 describe("세션 화면: 막은 주소", () => {
-  test("볼 수 있는 사람에게는 대화에 막은 주소 한 줄을 보인다", async () => {
-    renderAt(`/sessions/${SESSION_ID}`, routes(true));
-    // The line also carries the time it was refused.
+  test("볼 수 있는 사람에게는 활동 탭의 기록에 막은 주소 한 줄을 보이고, 대화에는 두지 않는다", async () => {
+    renderAt(`/sessions/${SESSION_ID}?tab=activity`, routes(true));
+    const line = await screen.findByText(
+      /막은 주소: api\.example\.com:443 \(허용 목록에 없음\)/,
+    );
+    expect(line.closest("[data-slot=session-record]")).toBeTruthy();
     expect(
-      await screen.findByText(
-        /막은 주소: api\.example\.com:443 \(허용 목록에 없음\)/,
-      ),
-    ).toBeTruthy();
+      screen.getByRole("list", { name: "이벤트" }).textContent,
+    ).not.toContain("막은 주소");
   });
 
   test("볼 수 없는 사람의 화면은 막은 주소를 묻지 않는다", async () => {

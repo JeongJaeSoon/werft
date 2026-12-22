@@ -7,7 +7,7 @@ import {
   isCutOffTurnReason,
   isNoApproverNotice,
   presentTurnEvent,
-  type SessionEgressDenial,
+  type SessionDetail,
   stoppedBackgroundCommands,
   TURN_EMERGENCY_STOPPED_REASON,
   TURN_WORKER_GONE_REASON,
@@ -25,6 +25,8 @@ import {
   ChatToolItem,
   CodeBlock,
   formatClockTime,
+  formatTableDateTime,
+  StatusDot,
   Text,
   Tooltip,
   TooltipContent,
@@ -39,8 +41,31 @@ import type {
   SessionEventFrame,
 } from "../sessions.ts";
 import { cutOffReasonWords } from "./session-steps.ts";
-import { SlackMessageLink } from "./slack-message-link.tsx";
+import { SlackSource } from "./slack-message-link.tsx";
 import { useBlockText } from "./text.ts";
+import { toolLabel, toolTarget } from "./tool-line.ts";
+
+/** Closed without failing: the person or a rule ended it after its work. */
+export function sessionFinished(session: SessionDetail): boolean {
+  return session.admission_state === "closed" && session.status !== "failed";
+}
+
+/** When the stream last said the session stopped or failed, else its last event. */
+export function sessionEndedAt(
+  session: SessionDetail,
+  events: readonly SessionEventFrame[],
+): string {
+  const last = [...events]
+    .reverse()
+    .find(
+      (frame) =>
+        frame.payload.event === "status" &&
+        ["stopped", "failed"].includes(
+          String((frame.payload.data as { phase?: unknown }).phase),
+        ),
+    );
+  return last?.occurredAt ?? session.last_event_at ?? session.updated_at;
+}
 
 /** One line of the chat, in the order it happened. */
 export type ChatItem =
@@ -459,8 +484,6 @@ export interface SessionChatProps {
   readonly events: readonly SessionEventFrame[];
   readonly state: EventStreamState;
   readonly turns?: readonly TurnSummary[] | undefined;
-  /** Destinations the egress proxy refused, from `useSessionEgressDenials`. */
-  readonly egressDenials?: readonly SessionEgressDenial[];
   /** The agent's name over its messages; a generic word without one. */
   readonly agentName?: string | undefined;
   /** Whether a call with no result yet still runs (the session is working). */
@@ -481,6 +504,8 @@ export interface SessionChatProps {
   readonly noApproverAction?: () => ReactNode;
   /** Whose words sit on the right; any other person's sit left, with their channel. */
   readonly viewerUserId?: string | undefined;
+  /** When a finished session ended: its last line says so. */
+  readonly finishedAt?: string | undefined;
 }
 
 // A drop or two passes unannounced: the stream is back before the reader
@@ -551,7 +576,6 @@ export function SessionChat({
   events,
   state,
   turns,
-  egressDenials,
   agentName,
   working = false,
   after,
@@ -562,6 +586,7 @@ export function SessionChat({
   lostTurnAction,
   noApproverAction,
   viewerUserId,
+  finishedAt,
 }: SessionChatProps): JSX.Element {
   const { t, formatMessage, locale } = useBlockText();
   // Without a known viewer or a recorded sender, no one's words are claimed as the viewer's.
@@ -592,20 +617,9 @@ export function SessionChat({
   }, [rest, onWake]);
   const items = useMemo(
     () =>
-      chatItems(
-        events,
-        turns,
-        formatMessage,
-        (egressDenials ?? []).map((denial) => ({
-          kind: "notice",
-          id: `denial:${denial.turn_id ?? ""}:${denial.host}:${denial.port}:${denial.created_at}`,
-          at: denial.created_at,
-          text: t("session.chat.egressDenied", {
-            destination: destinationOf(denial),
-          }),
-        })),
-      ),
-    [events, turns, egressDenials, formatMessage, t],
+      // Refused destinations are the activity tab's log, not the chat's.
+      chatItems(events, turns, formatMessage),
+    [events, turns, formatMessage],
   );
   // The chat draws no status lines; a screen reader still hears the latest.
   const lastStatus = [...events]
@@ -619,6 +633,12 @@ export function SessionChat({
     : null;
   const time = (at: string) => (
     <time dateTime={at}>{formatClockTime(at, locale)}</time>
+  );
+  // A line read away from its day names the day, as the design's do.
+  const when = (at: string) => (
+    <time dateTime={at}>
+      {formatTableDateTime(at, locale, { now: Date.now() })}
+    </time>
   );
   const agent = agentName || t("session.chat.agent");
   return (
@@ -671,11 +691,9 @@ export function SessionChat({
           item.kind === "tools" ? (
             <li key={item.id}>
               <ChatToolGroup
-                summary={
-                  item.calls.length === 1
-                    ? t("session.chat.tools.one")
-                    : t("session.chat.tools", { count: item.calls.length })
-                }
+                summary={t("session.chat.tools", {
+                  count: item.calls.length,
+                })}
                 status={
                   item.calls.some((call) => call.result?.error) ? (
                     <Badge variant="red">{t("session.chat.failed")}</Badge>
@@ -689,11 +707,14 @@ export function SessionChat({
                 {item.calls.map((call) => (
                   <ChatToolItem
                     key={call.id}
-                    name={call.name}
-                    time={time(call.at)}
+                    name={toolLabel(call.name)}
+                    target={toolTarget(call.input)}
+                    failed={call.result?.error === true}
                     status={
                       call.result?.error ? (
-                        <Badge variant="red">{t("session.chat.failed")}</Badge>
+                        <span className="sr-only">
+                          {t("session.chat.failed")}
+                        </span>
                       ) : call.notRun ? (
                         <Badge variant="gray">{t("session.chat.notRun")}</Badge>
                       ) : call.result === null && working ? (
@@ -741,16 +762,19 @@ export function SessionChat({
                   }
                   time={time(item.at)}
                   source={
-                    <>
-                      {!mine(item.turn) && item.turn.channel ? (
-                        <span className="text-muted-foreground">
-                          {t(`session.channel.${item.turn.channel}`)}
-                        </span>
-                      ) : null}
-                      {item.turn.slack_permalink ? (
-                        <SlackMessageLink href={item.turn.slack_permalink} />
-                      ) : null}
-                    </>
+                    // The viewer's own turn names no channel, only the
+                    // way back to its Slack message.
+                    item.turn.channel === "slack" &&
+                    (!mine(item.turn) || item.turn.slack_permalink) ? (
+                      <SlackSource
+                        channel={item.turn.slack_channel}
+                        permalink={item.turn.slack_permalink}
+                      />
+                    ) : !mine(item.turn) && item.turn.channel ? (
+                      <span className="text-muted-foreground">
+                        {t(`session.channel.${item.turn.channel}`)}
+                      </span>
+                    ) : null
                   }
                 >
                   {item.turn.source_deleted_at ? (
@@ -760,6 +784,26 @@ export function SessionChat({
                     item.turn.message
                   )}
                 </ChatMessage>
+              ) : item.error &&
+                !item.withheld &&
+                !item.workspaceQuotaExceeded &&
+                item.ownershipLost === undefined ? (
+                // A failed turn is said once, as a line of the record, not
+                // as the agent's words.
+                <Text
+                  variant="meta"
+                  data-slot="session-turn-failed"
+                  className="text-center [overflow-wrap:anywhere]"
+                >
+                  <StatusDot
+                    status="failed"
+                    className="me-1.5 inline-block align-middle"
+                  />
+                  <span className="whitespace-pre-wrap">
+                    {t("session.chat.turnFailed")} · {item.text} (
+                    {when(item.at)})
+                  </span>
+                </Text>
               ) : (
                 <ChatMessage
                   side="other"
@@ -790,8 +834,6 @@ export function SessionChat({
                         </span>
                       ) : null}
                     </div>
-                  ) : item.error ? (
-                    <span className="whitespace-pre-wrap">{item.text}</span>
                   ) : (
                     <Markdown
                       text={item.text}
@@ -808,6 +850,17 @@ export function SessionChat({
             </li>
           ),
         )}
+        {finishedAt ? (
+          <li>
+            <Text
+              variant="meta"
+              data-slot="session-finished"
+              className="text-center"
+            >
+              {t("session.chat.finished")} · {when(finishedAt)}
+            </Text>
+          </li>
+        ) : null}
       </ChatList>
       {after}
     </div>

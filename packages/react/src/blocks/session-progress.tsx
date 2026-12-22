@@ -6,6 +6,7 @@ import {
 import {
   Button,
   cn,
+  formatClockTime,
   formatDuration,
   type StatusDotStatus,
   StatusText,
@@ -24,7 +25,6 @@ import {
   sessionTime,
 } from "./session-steps.ts";
 import { type BlockText, useBlockText } from "./text.ts";
-import { TurnFigures } from "./turn-figures.tsx";
 
 const STATE_LABEL: Record<SessionStepState, ModuleMessageKey> = {
   queued: "session.steps.state.queued",
@@ -105,12 +105,14 @@ export function SessionProgress({
             strokeWidth={1.5}
             aria-hidden="true"
           />
-          {steps.focus === null
-            ? t("session.steps.count", { total: steps.steps.length })
-            : t("session.steps.progress", {
-                current: steps.focus + 1,
-                total: steps.steps.length,
-              })}
+          {t("session.steps.progress", {
+            // The step under way; with none, how many have ended done.
+            current:
+              steps.focus === null
+                ? steps.steps.filter((one) => one.state === "done").length
+                : steps.focus + 1,
+            total: steps.steps.length,
+          })}
         </span>
       ) : null}
       {step && step.toolCalls > 0 ? (
@@ -293,21 +295,19 @@ function BlockedNote({
 export interface SessionStepListProps {
   readonly session: SessionDetailData;
   readonly steps: SessionSteps;
-  readonly now: number;
   /** The fix for a step a lost worker cut off, drawn under its row. */
   readonly cutOffAction?: (step: SessionStep) => ReactNode;
 }
 
 /**
- * The session's turns as numbered steps, a row each, none folded: an ended
- * turn's context and where its time went, and what a step still needs from
- * someone (a cut-off turn to go on with, why the next one cannot start) stand
- * under its row. Tool calls unfold in the conversation only.
+ * The session's turns as numbered steps, a short row each: the step, its
+ * state and when. What a step still needs from someone (a cut-off turn to go
+ * on with, why the next one cannot start) stands under its row. Tool calls
+ * unfold in the conversation, and the log under the checkpoints says when.
  */
 export function SessionStepList({
   session,
   steps,
-  now,
   cutOffAction,
 }: SessionStepListProps) {
   const { t } = useBlockText();
@@ -334,7 +334,6 @@ export function SessionStepList({
               <StepRow
                 key={step.turn.turn_id}
                 step={step}
-                now={now}
                 current={focused && steps.current}
                 blocked={focused ? blocked : null}
                 agent={session.agent}
@@ -359,14 +358,12 @@ export function SessionStepList({
 
 function StepRow({
   step,
-  now,
   current,
   blocked,
   agent,
   cutOffAction,
 }: {
   readonly step: SessionStep;
-  readonly now: number;
   readonly current: boolean;
   readonly blocked: Blocked | null;
   readonly agent: SessionDetailData["agent"];
@@ -378,19 +375,10 @@ function StepRow({
     turn.source_deleted_at || turn.message === ""
       ? t("session.sourceDeleted")
       : turn.message;
-  const started = turn.started_at ? Date.parse(turn.started_at) : null;
-  const ended = turn.ended_at ? Date.parse(turn.ended_at) : null;
-  // A turn the session no longer runs has an end the turns read lacks.
-  const time =
-    started === null || (ended === null && state === "unknown")
-      ? null
-      : formatDuration(Math.max(0, (ended ?? now) - started), locale);
+  // When it ended, or started while it runs: a clock time, as the log has.
+  const at = turn.ended_at ?? turn.started_at;
   const workerGone = turn.terminal_reason === TURN_WORKER_GONE_REASON;
-  // An ended turn's size and time stay in view, unfolded; one that recorded
-  // neither adds no line.
-  const figures =
-    turn.ended_at !== null && (turn.context != null || turn.timing != null);
-  const under = figures || state === "cut_off" || blocked !== null;
+  const under = state === "cut_off" || blocked !== null;
   return (
     <li
       aria-current={current ? "step" : undefined}
@@ -410,15 +398,17 @@ function StepRow({
         <StatusText status={STATE_DOT[state]} className="text-caption">
           {t(STATE_LABEL[state])}
         </StatusText>
-        {time ? (
-          <span className="whitespace-nowrap text-caption text-muted-foreground tabular-nums">
-            {time}
-          </span>
+        {at ? (
+          <time
+            dateTime={at}
+            className="whitespace-nowrap text-caption text-muted-foreground tabular-nums"
+          >
+            {formatClockTime(at, locale)}
+          </time>
         ) : null}
       </div>
       {under ? (
         <div className="flex min-w-0 flex-col gap-1 pt-1">
-          {figures ? <TurnFigures turn={turn} /> : null}
           {state === "cut_off" ? (
             <div className="flex min-w-0 flex-col items-start gap-1">
               <Text variant="meta" className="m-0 text-destructive">

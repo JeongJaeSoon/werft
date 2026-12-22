@@ -1,11 +1,3 @@
-import {
-  Button,
-  Link,
-  MenuItem,
-  Popover,
-  PopoverContent,
-  PopoverTrigger,
-} from "@werft-ai/ui";
 import { ArrowUpRight, Ellipsis } from "lucide-react";
 import {
   type KeyboardEvent,
@@ -14,6 +6,15 @@ import {
   useRef,
   useState,
 } from "react";
+
+import { Button } from "../primitives/button.tsx";
+import { Link } from "../primitives/link.tsx";
+import { MenuItem } from "../primitives/menu-item.tsx";
+import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from "../primitives/popover.tsx";
 
 /**
  * A Dialog's onCloseAutoFocus that gives the focus back to `opener`. Radix

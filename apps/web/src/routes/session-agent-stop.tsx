@@ -5,12 +5,14 @@ import type { SessionActionProps } from "@werft-ai/react/blocks";
 import {
   Alert,
   AlertDescription,
-  AlertTitle,
+  Button,
   formatTableDateTime,
+  Text,
 } from "@werft-ai/ui";
 import type { ReactNode } from "react";
 import { agentQuery } from "../api/queries.ts";
 import { isolatedLine, useI18n } from "../i18n/i18n.tsx";
+import { SessionStopBand } from "./session-stop-band.tsx";
 
 const ENDED = new Set(["stopping", "stopped", "closing", "closed"]);
 
@@ -56,6 +58,16 @@ export function useAgentStopOnSession(id: string): {
   const state = agentStopOnSession(session, agent);
   const stop = agent?.agent.emergency_stop;
   const why = t("agent.estop.sessionWhy");
+  // Only a session with a checkpoint is paused by the stop; one without takes
+  // messages again as soon as the agent is on. The long word on that sits
+  // under the composer it switches off.
+  const paused =
+    session?.admission_state === "paused" ||
+    session?.admission_state === "pausing";
+  const off =
+    state === "held"
+      ? t(paused ? "agent.estop.sessionOff" : "agent.estop.sessionOffOpen")
+      : why;
   // The server's own read of the stop, of the agent or of it in a channel,
   // holds without the agent read. The server refuses a message, resume,
   // start_fresh and retry_restore while it holds; pause and restart it still
@@ -64,35 +76,44 @@ export function useAgentStopOnSession(id: string): {
   // switch off every command that has no key of its own.
   const refused =
     session?.emergency_stopped === true || state === "held"
-      ? { send: why, pause: why, restart: why, resume: why }
+      ? { send: off, pause: why, restart: why, resume: why }
       : {};
   if (state === "held" && stop && session) {
     const at = formatTableDateTime(stop.stopped_at, locale);
-    const paused =
-      session.admission_state === "paused" ||
-      session.admission_state === "pausing";
+    const whyId = `agent-stop-why-${id}`;
     return {
       notice: (
-        <Alert variant="red" data-status="agent-emergency-stopped">
-          <AlertTitle>{t("agent.estop.noticeText")}</AlertTitle>
-          <AlertDescription className="[overflow-wrap:anywhere]">
-            {stop.stopped_by
+        <SessionStopBand
+          data-status="agent-emergency-stopped"
+          title={t("agent.estop.noticeText")}
+          meta={
+            stop.stopped_by
               ? isolatedLine(t("agent.estop.sessionLine", { at }), {
                   who: stop.stopped_by.name,
                   reason: stop.reason,
                 })
               : isolatedLine(t("agent.estop.sessionLineUnknown", { at }), {
                   reason: stop.reason,
-                })}
-          </AlertDescription>
-          {/* Only a session with a checkpoint is paused by the stop; one
-              without takes messages again as soon as the agent is on. */}
-          <AlertDescription>
-            {t(
-              paused ? "agent.estop.sessionOff" : "agent.estop.sessionOffOpen",
-            )}
-          </AlertDescription>
-        </Alert>
+                })
+          }
+          // The one way on, shown off until the agent is on again.
+          action={
+            <>
+              <Text as="span" variant="meta" id={whyId}>
+                {why}
+              </Text>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={true}
+                aria-describedby={whyId}
+              >
+                {t("session.control.resume")}
+              </Button>
+            </>
+          }
+        />
       ),
       unavailable: refused,
     };
