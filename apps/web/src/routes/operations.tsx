@@ -24,6 +24,7 @@ import type {
   UsageToolCallsResponse,
   UsageToolsResponse,
 } from "@werft-ai/contracts";
+import { USAGE_SERIES_TOP_DEFAULT } from "@werft-ai/contracts";
 import {
   privateChannelsPending,
   refetchWhilePending,
@@ -52,11 +53,13 @@ import {
   ToolsSummary,
   ToolTable,
   USAGE_BREAKDOWN_LIMIT,
+  USAGE_SPLITS,
+  USAGE_TAB_PERIODS,
   UsageBasis,
   UsageBreakdown,
   UsageCell,
   UsageCostTable,
-  UsageDailyCost,
+  UsageCostTrend,
   UsageFilters,
   UsageGrid,
   UsageInitiatorSplit,
@@ -145,21 +148,24 @@ function usageSeriesQuery(
   /** Left out, the API reads days. */
   bucket?: UsageSeriesQuery["bucket"],
   narrow: UsageNarrow = {},
+  /** Splits each bucket's cost into the period's top names and the rest. */
+  by?: UsageBreakdownBy,
 ) {
+  const key = narrowed(narrow)
+    ? scopedKey(
+        client,
+        "usage-series",
+        scope,
+        since,
+        until,
+        bucket ?? null,
+        ...narrowKey(narrow),
+      )
+    : bucket === undefined
+      ? scopedKey(client, "usage-series", scope, since, until)
+      : scopedKey(client, "usage-series", scope, since, until, bucket);
   return queryOptions({
-    queryKey: narrowed(narrow)
-      ? scopedKey(
-          client,
-          "usage-series",
-          scope,
-          since,
-          until,
-          bucket ?? null,
-          ...narrowKey(narrow),
-        )
-      : bucket === undefined
-        ? scopedKey(client, "usage-series", scope, since, until)
-        : scopedKey(client, "usage-series", scope, since, until, bucket),
+    queryKey: by === undefined ? key : ([...key, "by", by] as const),
     queryFn: () =>
       unwrap(
         client.GET("/v1/usage/series", {
@@ -170,6 +176,9 @@ function usageSeriesQuery(
               until,
               ...(bucket === undefined ? {} : { bucket }),
               ...narrowQuery(narrow),
+              ...(by === undefined
+                ? {}
+                : { by, top: USAGE_SERIES_TOP_DEFAULT }),
             },
           },
         }),
@@ -716,7 +725,11 @@ type UsageSet = {
   readonly key: string;
   readonly scope: UsageSummaryScope;
   readonly series: Answer<UsageSeriesResponse>;
-  readonly trends: Answer<UsageSeriesResponse>;
+  /** The same buckets split by the split's top names. */
+  readonly cost: Answer<UsageSeriesResponse>;
+  readonly split: UsageSplit;
+  readonly days: UsagePeriod;
+  readonly names: Answer<UsageBreakdownResponse>;
   readonly models: Answer<UsageBreakdownResponse>;
   readonly agents: Answer<UsageBreakdownResponse>;
   /** With the split, the search and the unfolding it was read for. */
@@ -738,15 +751,28 @@ export function OperationsUsageScreen() {
   const { since, until } = period;
   const picks = useUsageNarrow(filters.scope, since, until);
   const { narrow } = picks;
+  // The split the address holds; the filters' own default without one. The
+  // router keeps the raw value of a key the validator left out, so it is
+  // checked here again.
+  const { by } = useSearch({ from: "/authed/operations/usage" });
+  const split: UsageSplit = USAGE_SPLITS.find((name) => name === by) ?? "agent";
+  // Every card takes the buckets the API picks for the period: hours over
+  // 24 hours, weeks over 90 days.
   const series = useQuery({
-    ...usageSeriesQuery(client, filters.scope, since, until, undefined, narrow),
+    ...usageSeriesQuery(client, filters.scope, since, until, "auto", narrow),
     placeholderData: keepPreviousData,
     staleTime: USAGE_STALE_MS,
   });
-  // The session, run time and token charts take the buckets the API picks
-  // for the period (weeks over 90 days); the cost cards keep days.
-  const trends = useQuery({
-    ...usageSeriesQuery(client, filters.scope, since, until, "auto", narrow),
+  const cost = useQuery({
+    ...usageSeriesQuery(
+      client,
+      filters.scope,
+      since,
+      until,
+      "auto",
+      narrow,
+      split,
+    ),
     placeholderData: keepPreviousData,
     staleTime: USAGE_STALE_MS,
   });
@@ -757,10 +783,8 @@ export function OperationsUsageScreen() {
   });
   const models = useQuery(breakdown("model"));
   const agents = useQuery(breakdown("agent"));
-  // The breakdown card's own read: its split, and the first rows unless
-  // every row or a name is asked for.
-  const split: UsageSplit =
-    useSearch({ from: "/authed/operations/usage" }).by ?? "agent";
+  // The breakdown card's own read: the first rows unless every row or a name
+  // is asked for.
   const [find, setFind] = useState<string>();
   const [all, setAll] = useState(false);
   const splits = useQuery({
@@ -789,6 +813,9 @@ export function OperationsUsageScreen() {
       search: (prev: OperationsUsageSearch) => ({ ...prev, by: next }),
     });
   };
+  // The split's every name, for how many the cost trend's rest holds; by
+  // agent or model the same answer as above.
+  const names = useQuery(breakdown(split));
   const outcomes = useQuery({
     ...usageOutcomesQuery(client, filters.scope, since, until, narrow),
     placeholderData: keepPreviousData,
@@ -815,9 +842,9 @@ export function OperationsUsageScreen() {
   // picked scope and period and none is fetching, or at once when the picked
   // period is already cached; otherwise the set on screen stays.
   const queries = seesPeople
-    ? [series, trends, models, agents, splits, outcomes, people]
-    : [series, trends, models, agents, splits, outcomes];
-  const key = `${filters.scope} ${since} ${until} ${narrow.team_id} ${narrow.agent_id}`;
+    ? [series, cost, names, models, agents, splits, outcomes, people]
+    : [series, cost, names, models, agents, splits, outcomes];
+  const key = `${filters.scope} ${since} ${until} ${narrow.team_id} ${narrow.agent_id} ${split}`;
   const answered =
     !picks.settling &&
     queries.every(
@@ -830,7 +857,10 @@ export function OperationsUsageScreen() {
       key,
       scope: filters.scope,
       series: { data: series.data, error: series.error },
-      trends: { data: trends.data, error: trends.error },
+      cost: { data: cost.data, error: cost.error },
+      split,
+      days: filters.days,
+      names: { data: names.data, error: names.error },
       models: { data: models.data, error: models.error },
       agents: { data: agents.data, error: agents.error },
       splits: {
@@ -884,6 +914,7 @@ export function OperationsUsageScreen() {
           : {})}
         days={filters.days}
         onDaysChange={filters.setDays}
+        periods={USAGE_TAB_PERIODS}
         team={picks.team}
         agent={picks.agent}
         onClear={picks.onClear}
@@ -900,7 +931,10 @@ export function OperationsUsageScreen() {
       />
       {shown?.series.error ? (
         <div aria-busy={fetching || undefined}>
-          {failure(shown.series.error, series.refetch)}
+          {/* An API that refuses bucket=auto refused both. */}
+          {failure(shown.series.error, () =>
+            Promise.all([series.refetch(), cost.refetch()]),
+          )}
         </div>
       ) : empty ? (
         <div
@@ -919,9 +953,24 @@ export function OperationsUsageScreen() {
         >
           <UsageGrid>
             <UsageCell span={8}>
-              <UsageDailyCost
-                buckets={shown?.series.data?.buckets}
-                days={shown?.series.data?.buckets.length ?? filters.days}
+              <UsageCostTrend
+                series={shown?.cost.data}
+                split={shown?.split ?? split}
+                restCount={
+                  shown?.names.error || !shown?.names.data
+                    ? undefined
+                    : shown.names.data.rows.length -
+                      (shown.cost.data?.top?.length ?? 0)
+                }
+                days={shown?.days ?? filters.days}
+                error={
+                  shown?.cost.error ? (
+                    <LoadFailure
+                      error={shown.cost.error}
+                      onRetry={() => void cost.refetch()}
+                    />
+                  ) : undefined
+                }
               />
             </UsageCell>
             <UsageCell span={4}>{totals}</UsageCell>
@@ -929,16 +978,8 @@ export function OperationsUsageScreen() {
               <UsageCell key={kind} span={4}>
                 <UsageTrendCard
                   kind={kind}
-                  buckets={shown?.trends.data?.buckets}
-                  unit={shown?.trends.data?.bucket}
-                  error={
-                    shown?.trends.error ? (
-                      <LoadFailure
-                        error={shown.trends.error}
-                        onRetry={() => void trends.refetch()}
-                      />
-                    ) : undefined
-                  }
+                  buckets={shown?.series.data?.buckets}
+                  unit={shown?.series.data?.bucket}
                 />
               </UsageCell>
             ))}

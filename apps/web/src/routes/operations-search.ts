@@ -46,6 +46,8 @@ export function operationsUsageSearch(
   const by = USAGE_SPLITS.find((split) => split === search.by);
   return {
     ...operationsSearch(search),
+    // Only this tab reads the last 24 hours.
+    ...(Number(search.days) === 1 ? { days: 1 as const } : {}),
     ...(teamId ? { team_id: teamId } : {}),
     ...(agentId ? { agent_id: agentId } : {}),
     ...(by ? { by } : {}),

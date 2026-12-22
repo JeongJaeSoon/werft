@@ -41,7 +41,8 @@ export function narrowQuery(narrow: UsageNarrow) {
   };
 }
 
-// Cut at the next UTC midnight so the query key stays the same all day.
+// Cut at the next UTC midnight so the query key stays the same all day; the
+// last 24 hours at the next UTC hour, the same for that hour.
 export function usagePeriod(
   days: number,
   now = new Date(),
@@ -49,7 +50,8 @@ export function usagePeriod(
   const until = Date.UTC(
     now.getUTCFullYear(),
     now.getUTCMonth(),
-    now.getUTCDate() + 1,
+    now.getUTCDate() + (days === 1 ? 0 : 1),
+    days === 1 ? now.getUTCHours() + 1 : 0,
   );
   return {
     since: new Date(until - days * DAY_MS).toISOString(),
