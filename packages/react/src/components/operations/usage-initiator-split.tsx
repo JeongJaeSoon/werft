@@ -134,7 +134,7 @@ export function UsageInitiatorSplit({
         ) : null}
       </GridTableCell>
       <GridTableCell className="text-subtle-foreground tabular-nums">
-        <Value loading={loading} width="2rem">
+        <Value loading={loading}>
           {`${whole ? Math.round((100 * Number(usd)) / whole) : 0}%`}
         </Value>
       </GridTableCell>
