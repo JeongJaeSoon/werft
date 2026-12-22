@@ -228,7 +228,7 @@ import { leaseRemainingMs } from "./heartbeat.ts";
 import { type BeatBatcher, heartbeatLane } from "./heartbeat-batch.ts";
 import { launchRuntimeOf, withLaunchRuntime } from "./launch-binding.ts";
 import { launchable, launchRefusal } from "./launch-gate.ts";
-import { recordLaunch } from "./launch-record-writes.ts";
+import { recordLaunch, refuseWorkerImage } from "./launch-record-writes.ts";
 import {
   claimedExtensionsOfSession,
   extensionPluginNamesOf,
@@ -245,9 +245,9 @@ import { parkTurnRequests } from "./pending-requests.ts";
 import { awaitingInputAt } from "./pending-status.ts";
 import { followActiveRelease, leavesForRelease } from "./release-follow.ts";
 import {
-  claimRepositoryEnvironment,
-  finishRepositoryCommands,
-  repositoryTurnInstructions,
+  finishTurnRepositoryCommands,
+  withRepositoryInstructions,
+  withSessionEnvironment,
 } from "./repository-commands.ts";
 import {
   boundedReason,
@@ -284,8 +284,6 @@ import {
   sessionWorkspaceMcpOf,
   workspaceMcpUncarried,
 } from "./workspace-mcp-egress.ts";
-
-type ImageRuntime = NonNullable<WorkerBinding["launchRuntime"]>;
 
 // finalize never reports `cancelled`: that terminal comes from an operator
 // recovery decision, not from the worker.
@@ -1477,72 +1475,6 @@ async function giveUpOnCatalogMismatch(
   return "catalog_mismatch";
 }
 
-/**
- * Records the refusal and gives the launch's slot back the way a kill does:
- * the bootstrap door shut and the execution asked to go. Its failure count
- * is left alone, and so is the session, which stays waiting for a launch.
- */
-async function refuseWorkerImage(
-  tx: Database,
-  launch: typeof workerLaunches.$inferSelect,
-  assumed: ImageRuntime,
-  claimed: ImageRuntime,
-): Promise<void> {
-  const image = launch.image ?? "(unpinned)";
-  await tx
-    .insert(workerImageRefusals)
-    .values({
-      image,
-      assumedEngine: assumed.engine,
-      assumedSdkVersion: assumed.sdkVersion,
-      assumedCliVersion: assumed.cliVersion,
-      assumedProfileScheme: assumed.profileDigestScheme,
-      claimed,
-      executionId: launch.executionId,
-    })
-    .onConflictDoNothing();
-  await tx
-    .update(workerLaunches)
-    .set({
-      nonceHash: null,
-      launchRetryAt: null,
-      replacementReason: null,
-      lastLaunchError: `worker image ${image} runs ${JSON.stringify(claimed)}, not the configured ${JSON.stringify(assumed)}`,
-    })
-    .where(eq(workerLaunches.executionId, launch.executionId));
-  await tx
-    .update(executions)
-    .set({ desiredState: "terminated" })
-    .where(
-      and(
-        eq(executions.id, launch.executionId),
-        eq(executions.generation, launch.generation),
-      ),
-    );
-}
-
-async function withSessionEnvironment(
-  tx: Database,
-  input: ClaimInput,
-  binding: WorkerBinding,
-): Promise<WorkerBinding> {
-  const { session_environment } = await claimRepositoryEnvironment(
-    tx,
-    {
-      session_id: binding.sessionId,
-      attempt_id: binding.attemptId,
-      lease_epoch: binding.leaseEpoch,
-      execution_generation: binding.executionGeneration,
-      auth_revision: binding.authRevision,
-    },
-    input.sessionEnvironment === true,
-    input.reportsRepositoryCommands === true,
-  );
-  return session_environment
-    ? { ...binding, sessionEnvironment: session_environment }
-    : binding;
-}
-
 // `at` is a database instant read after the worker sent its request, which
 // is what lets the worker count the remainder from its own send time.
 
@@ -2525,21 +2457,6 @@ export function createPostgresWorkerUnitOfWork(
         if (handoff === "lease_expired") return { outcome: handoff };
         if (handoff === "revoked") return none;
         const { delivered, memoryAccess, preface } = handoff;
-        // Judged once the turn is this attempt's, so after the update below.
-        const handedOut = async () => {
-          const lines = await repositoryTurnInstructions(
-            tx,
-            {
-              session_id: fence.sessionId,
-              attempt_id: fence.attemptId,
-              lease_epoch: fence.leaseEpoch,
-              execution_generation: fence.executionGeneration,
-              auth_revision: fence.authRevision,
-            },
-            turn.sequence,
-          );
-          return lines ? `${lines}\n\n${delivered.message}` : delivered.message;
-        };
         let deliveryStartedAt = turn.deliveryStartedAt ?? now;
         if (!redelivery) {
           await recordCutOff(tx, turn.id, delivered.record);
@@ -2605,7 +2522,12 @@ export function createPostgresWorkerUnitOfWork(
           input: {
             turnId: String(turn.sequence),
             inputId: String(message.id),
-            message: await handedOut(),
+            message: await withRepositoryInstructions(
+              tx,
+              fence,
+              turn,
+              delivered,
+            ),
             deliveryStartedAt,
             actorId: turn.actorId,
             traceContext: turn.traceContext,
@@ -3094,23 +3016,12 @@ export function createPostgresWorkerUnitOfWork(
             ? "succeeded"
             : RECEIPT_STATUS_BY_TERMINAL[input.terminal.status];
         const succeeded = receiptStatus === "succeeded";
-        // A turn that carries on later, or whose input never reached the
-        // engine, says nothing about the commands.
-        if (
-          terminal &&
-          parked.length === 0 &&
-          !carriedOn &&
-          !(BEFORE_INPUT_TURN_REASONS as readonly (string | null)[]).includes(
-            ended.reason,
-          )
-        ) {
-          await finishRepositoryCommands(tx, notices, {
-            sessionId: fence.sessionId,
-            turnId: terminal.id,
-            attemptId: fence.attemptId,
+        // A turn that carries on later says nothing about the commands.
+        if (parked.length === 0 && !carriedOn)
+          await finishTurnRepositoryCommands(tx, notices, fence, terminal, {
+            reason: ended.reason,
             now,
           });
-        }
         // `result` stays the acceptance response (receiptSchema.result); the
         // turn's own result is read through target_ref.turn_id.
         await tx

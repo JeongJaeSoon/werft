@@ -2022,8 +2022,7 @@ export function createWorkerGateway(deps: {
             ...(binding.grants === undefined || binding.grants.length === 0
               ? {}
               : {
-                  // Only an image that keeps the allow bound gets the
-                  // rules, as pending-control-wire's withoutUnparsedRemember.
+                  // As pending-control-wire's withoutUnparsedRemember.
                   grants: binding.grants.map(
                     ({
                       remember_offer: offer,
@@ -2049,9 +2048,7 @@ export function createWorkerGateway(deps: {
             ...(gitAuthor === undefined ? {} : { git_author: gitAuthor }),
             ...(issued.length === 0 ? {} : { git_issued: issued }),
             ...(agentMemory ? { agent_memory: true as const } : {}),
-            ...(binding.sessionEnvironment === undefined
-              ? {}
-              : { session_environment: binding.sessionEnvironment }),
+            ...binding.repositoryOnWire,
             ...(deps.telemetry === undefined
               ? {}
               : { telemetry: await deps.telemetry.claim() }),

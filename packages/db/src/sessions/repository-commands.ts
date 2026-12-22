@@ -1,11 +1,18 @@
-import { brandedAttemptIdSchema, type WorkerScope } from "@werft-ai/contracts";
 import {
+  BEFORE_INPUT_TURN_REASONS,
+  brandedAttemptIdSchema,
+  type WorkerScope,
+} from "@werft-ai/contracts";
+import {
+  type ClaimInput,
   type CommandSource,
   type EnvironmentRun,
   firstRepositoryStop,
   mergeWerftConfigs,
   type RepositoryCommandStore,
   repositoryHandover,
+  type WorkerBinding,
+  type WorkerFence,
 } from "@werft-ai/platform";
 import { and, desc, eq, isNotNull, isNull, lt, sql } from "drizzle-orm";
 import { dbNow } from "../db-clock.ts";
@@ -36,6 +43,68 @@ export async function connectionEnvironmentNames(
 }
 
 type AttemptScope = Omit<WorkerScope, "turn_id">;
+
+const fenceScope = (fence: WorkerFence): AttemptScope => ({
+  session_id: fence.sessionId,
+  attempt_id: fence.attemptId,
+  lease_epoch: fence.leaseEpoch,
+  execution_generation: fence.executionGeneration,
+  auth_revision: fence.authRevision,
+});
+
+/** A claim's binding with the values its worker sets, in the claim's transaction. */
+export async function withSessionEnvironment(
+  tx: Database,
+  input: ClaimInput,
+  binding: WorkerBinding,
+): Promise<WorkerBinding> {
+  const repositoryOnWire = await claimRepositoryEnvironment(
+    tx,
+    fenceScope(binding),
+    input.sessionEnvironment === true,
+    input.reportsRepositoryCommands === true,
+  );
+  return { ...binding, repositoryOnWire };
+}
+
+/**
+ * The message as handed to the worker; the stored one is unchanged. Judged
+ * once the turn is this attempt's.
+ */
+export async function withRepositoryInstructions(
+  tx: Database,
+  fence: WorkerFence,
+  turn: { sequence: number },
+  { message }: { message: string },
+) {
+  const lines = await repositoryTurnInstructions(
+    tx,
+    fenceScope(fence),
+    turn.sequence,
+  );
+  return lines ? `${lines}\n\n${message}` : message;
+}
+
+/** A turn whose input never reached the engine says nothing about the commands. */
+export async function finishTurnRepositoryCommands(
+  tx: Database,
+  notices: Pick<SessionThreadNotices, "enqueueRepositoryStop">,
+  fence: WorkerFence,
+  terminal: { id: number } | undefined,
+  { reason, now }: { reason: string | null; now: Date },
+) {
+  if (
+    !terminal ||
+    (BEFORE_INPUT_TURN_REASONS as readonly (string | null)[]).includes(reason)
+  )
+    return;
+  await finishRepositoryCommands(tx, notices, {
+    sessionId: fence.sessionId,
+    turnId: terminal.id,
+    attemptId: fence.attemptId,
+    now,
+  });
+}
 
 function currentAttempt(scope: AttemptScope) {
   return and(

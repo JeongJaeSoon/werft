@@ -104,7 +104,6 @@ import {
   recordPackageHold,
   reportComponentAddresses,
   reportedComponentAddresses,
-  repositoryDockerNoticesFor,
   sessionPackagesSwitch,
   slackAppKind,
   workspaceRepositoryCeiling,
@@ -203,6 +202,7 @@ import {
   forgettingChannelsOnBindingPut,
   slackOriginWording,
 } from "../wiring/chat-slack.ts";
+import { registerConsoleAgentRoutes } from "../wiring/console-agent-routes.ts";
 import { wireConversationReads } from "../wiring/conversation-repository-reads.ts";
 import { wireEgressLedgers } from "../wiring/egress-ledgers.ts";
 import { executionSeatsOf } from "../wiring/execution-seats.ts";
@@ -403,11 +403,7 @@ import { registerTeamRoutes } from "./routes/access-control/teams.ts";
 import { registerAgentPullRequestRoutes } from "./routes/action/agent-pull-request.ts";
 import { registerPullRequestRoutes } from "./routes/action/pull-requests.ts";
 import { registerPushRequestRoutes } from "./routes/action/push-requests.ts";
-import {
-  refuseDeletedAgents,
-  registerAgentRoutes,
-} from "./routes/agents/agents.ts";
-import { registerRepositoryDockerNoticeRoutes } from "./routes/agents/repository-docker-notices.ts";
+import { refuseDeletedAgents } from "./routes/agents/agents.ts";
 import { werftMcpParts } from "./routes/extensions/builtin/werft-mcp.ts";
 import { registerAgentWorkspaceMcpRoutes } from "./routes/extensions/mcp/agent-mcp.ts";
 import {
@@ -2340,10 +2336,7 @@ const app = createApiApp({
       logger,
     });
     registerMemberRoutes(router, members, invites);
-    registerAgentRoutes(router, agents);
-    registerRepositoryDockerNoticeRoutes(router, (workspaceId, userId) =>
-      repositoryDockerNoticesFor(db, workspaceId, userId),
-    );
+    registerConsoleAgentRoutes(router, agents, db);
     registerAgentIdentityRoutes(router, { service: agentIdentities, logger });
     registerSlackBindingRoutes(router, {
       service: forgettingChannelsOnBindingPut(slackBindings, slackChannels),

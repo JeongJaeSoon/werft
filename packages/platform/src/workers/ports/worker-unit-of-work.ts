@@ -157,8 +157,9 @@ export type WorkerBinding = {
   // none. The claim's engine version comes from it, not the catalog: a
   // launch on the previous image runs that image's engine.
   launchRuntime?: ImageRuntime | undefined;
-  // Only for a worker that announced `session_environment`.
-  sessionEnvironment?: BootstrapClaimResponse["session_environment"];
+  // What its claim response adds from the repositories' configuration files;
+  // empty for a worker that did not announce `session_environment`.
+  repositoryOnWire?: Pick<BootstrapClaimResponse, "session_environment">;
 };
 
 export type ClaimInput = {
