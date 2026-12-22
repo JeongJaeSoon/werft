@@ -17843,4 +17843,89 @@ describe.each(ENGINES)("`!mute` and `!unmute` on %s", (engine) => {
       { slackUserId: PERSON, reason: "command_mute", message: "muteNothing" },
     ]);
   });
+
+  test("someone who may read the work but not write to it cannot mute it: they alone are told so, and the link stays", async () => {
+    const fixture = await agentInSlack();
+    const at = { fixture, view: handler() };
+    await post(at, mention(ROOT));
+    // A channel whose ceiling lets people read the work and nothing more.
+    await db
+      .update(schema.surfaceBindings)
+      .set({ ceilingActions: ["session.read"] })
+      .where(eq(schema.surfaceBindings.id, fixture.bindingId));
+    await post(at, mention("100.000200", say("!mute")));
+    expect(await linkState()).toEqual({ muted: false, revision: 1 });
+    expect(inThread(at.view)).toEqual([]);
+    expect(alone(at.view)).toEqual([
+      {
+        slackUserId: PERSON,
+        reason: "command_mute",
+        message: "muteNotPermitted",
+      },
+    ]);
+  });
+
+  test("a stop word asked of a muted thread does not unmute it", async () => {
+    const at = await mutedWork();
+    await post(at, mention("100.000300", say("stop")));
+    expect(await linkState()).toMatchObject({ muted: true });
+    expect(inThread(at.view)).toEqual([MUTED_LINE]);
+  });
+
+  test("a plain post in a DM thread, with no mention, unmutes the thread's conversation", async () => {
+    const fixture = await agentInSlack("main", { rollout: "on" });
+    const at = { fixture, view: handler() };
+    const dm = (ts: string, text: string) => ({
+      type: "message",
+      channel: "D0OWNER",
+      channel_type: "im",
+      user: PERSON,
+      ts,
+      thread_ts: ROOT,
+      text,
+    });
+    await post(at, dm(ROOT, "hello"), dm("100.000200", "!mute"));
+    expect(await topicMuted()).toEqual([true]);
+    await post(at, dm("100.000300", "what changed?"));
+    expect(await topicMuted()).toEqual([false]);
+  });
+
+  test("a thread with no work leaves another such thread of its channel alone: its mute, unmute and status are its own", async () => {
+    const fixture = await agentInSlack("main", { rollout: "on" });
+    const at = { fixture, view: handler() };
+    const OTHER = "200.000100";
+    const inOther = (ts: string, text: string) =>
+      mention(ts, { text: `<@${BOT_USER}> ${text}`, thread_ts: OTHER });
+    const mutedTopics = async () =>
+      (
+        await db
+          .select({
+            threadTs: schema.conversationTopics.slackThreadTs,
+            mutedAt: schema.conversationTopics.mutedAt,
+          })
+          .from(schema.conversationTopics)
+      )
+        .map(({ threadTs, mutedAt }) => [threadTs, mutedAt !== null])
+        .sort();
+    await post(at, mention("100.000200", say("!mute")));
+    expect(await mutedTopics()).toEqual([[ROOT, true]]);
+    // The other thread has no topic: it is not told it is muted, and
+    // unmuting it changes nothing of the first.
+    await post(at, inOther("200.000200", "!status"));
+    expect(at.view.notices.at(-1)?.more).toBeUndefined();
+    await post(at, inOther("200.000300", "!unmute"));
+    expect(alone(at.view).at(-1)).toMatchObject({ message: "unmuteAlready" });
+    expect(await mutedTopics()).toEqual([[ROOT, true]]);
+    // Muting it makes its own topic, and the first stays muted.
+    await post(at, inOther("200.000400", "!mute"));
+    expect(await mutedTopics()).toEqual([
+      [ROOT, true],
+      [OTHER, true],
+    ]);
+    await post(at, inOther("200.000500", "!unmute"));
+    expect(await mutedTopics()).toEqual([
+      [ROOT, true],
+      [OTHER, false],
+    ]);
+  });
 });
