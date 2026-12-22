@@ -15,7 +15,11 @@ import { dirname, join } from "node:path";
 // with the commands that need root replaced by ones that write down how they
 // were called.
 
-const SCRIPT = join(import.meta.dir, "..", "deploy/docker-slot/start.sh");
+const SCRIPT = join(
+  import.meta.dir,
+  "..",
+  "deploy/helm/werft/files/docker-start.sh",
+);
 const STUBS = ["uname", "truncate", "mkfs.ext4", "mount", "dind"];
 const roots: string[] = [];
 

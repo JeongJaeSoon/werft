@@ -1,12 +1,19 @@
 #!/bin/sh
-# The docker slot's entrypoint, root and privileged inside the session's own
-# VM. Before dockerd starts it prints what the scheduler compares with the
-# node (K1) and refuses, with exit 78, a slot that sees a host device or no
-# sign of a VM (K3). Then it makes the docker disk: an ext4 image file of
-# WERFT_DOCKER_DISK_BYTES on the Pod's volume, loop-mounted where dockerd
-# keeps its data (overlay2 cannot sit on the volume's own file system).
+# The docker slot's command, run by sh on the pinned dind image, root and
+# privileged inside the session's own VM. The chart mounts it read-only from
+# an immutable ConfigMap named for its hash; the docker namespace's rules
+# admit no other command, script or mount over it.
 #
-# The WERFT_DOCKER_*_DIR paths exist for tests/docker-slot.test.ts.
+# Its first output line, printed before anything else runs, is what the
+# check compares with the node (K1); only that line counts, as a session can
+# write to this log once dockerd is up. Then it refuses, with exit 78, a slot
+# that sees a host device or no sign of a VM (K3), and makes the docker disk:
+# an ext4 image file of WERFT_DOCKER_DISK_BYTES on the Pod's volume,
+# loop-mounted where dockerd keeps its data (overlay2 cannot sit on the
+# volume's own file system).
+#
+# The WERFT_DOCKER_*_DIR paths exist for tests/docker-slot.test.ts; the rules
+# refuse them on a Pod.
 set -eu
 
 dev=${WERFT_DOCKER_DEV_DIR:-/dev}
