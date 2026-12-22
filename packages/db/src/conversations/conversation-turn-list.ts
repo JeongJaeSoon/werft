@@ -21,7 +21,7 @@ import {
 } from "../cursors.ts";
 import { lateReportJoin } from "../limits/index.ts";
 import type { Database } from "../queries.ts";
-import { sessionCleanedUp } from "../sessions/index.ts";
+import { auditSlackTextHidden, sessionCleanedUp } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { inputTexts, turnAnswerTexts } from "./input-texts.ts";
 import { turnProposal } from "./task-proposals.ts";
@@ -449,6 +449,7 @@ export function createPostgresConversationTurnListStore(
           })),
         ),
         nextCursor,
+        slackTextHidden: await auditSlackTextHidden(db, input.workspaceId),
       };
     },
 

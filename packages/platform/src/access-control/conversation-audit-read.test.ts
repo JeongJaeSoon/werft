@@ -38,7 +38,7 @@ const slackMessage = (ts: string): Message => ({
 
 function turnRow(
   message: Message,
-  extra: Partial<StoredConversationTurnDetail> = {},
+  extra: Partial<StoredConversationTurnDetail & { sessionIds: string[] }> = {},
 ): StoredConversationTurnDetail & { sessionIds: string[] } {
   return {
     conversationId: CONVERSATION,
@@ -74,7 +74,7 @@ function turnRow(
   };
 }
 
-function world() {
+function world(slackTextHidden = false) {
   const web = randomUUID() as ConversationInputId;
   const rows = [
     turnRow(
@@ -111,6 +111,7 @@ function world() {
         conversation: { id: CONVERSATION, kind: "dm", agent_id: AGENT },
         items: rows,
         nextCursor: "next",
+        slackTextHidden,
       };
     },
     texts: async () => {
@@ -215,6 +216,26 @@ describe("the primary owner's audit read of a conversation", () => {
       { outcome: "allow", resource: CONVERSATION },
       { outcome: "allow", resource: CONVERSATION },
     ]);
+  });
+
+  test("a hidden Slack text is not read from Slack", async () => {
+    const { read, slackReads } = world(true);
+    const page = conversationAuditReadResponseSchema.parse(
+      await read(OWNER, "admin"),
+    );
+    expect(slackReads).toEqual([]);
+    expect(
+      page.items.map((item) => {
+        const said = item.slack_only ?? item.messages[0];
+        return [said?.body, said?.body_state];
+      }),
+    ).toEqual([
+      ["from the console", null],
+      ...Array.from({ length: 5 }, () => [null, "hidden"]),
+    ]);
+    // The link and the agent's answer stay.
+    expect(page.items[1]?.messages[0]?.slack?.url).toContain("D0DIRECT");
+    expect(page.items[1]?.answer?.body).toBe("the answer");
   });
 
   test("a refused audit read reads nothing, Slack's included", async () => {

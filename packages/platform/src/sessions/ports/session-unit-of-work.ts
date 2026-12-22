@@ -383,6 +383,12 @@ export interface SessionReader {
     sessionId: string,
     viewer?: SessionViewer,
   ): Promise<SessionDetailRecord | null>;
+  // The sessions whose title an audit read leaves out; null when the
+  // workspace leaves no Slack text out of audit reads.
+  auditHiddenTitles(
+    ownerId: string,
+    sessionIds: readonly string[],
+  ): Promise<ReadonlySet<string> | null>;
   // null when the session is not visible to the owner.
   listTurns(
     ownerId: string,

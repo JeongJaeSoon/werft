@@ -333,6 +333,7 @@ export function me(
         daily_cost_limit_usd: null,
         idle_pause_minutes: 30,
         audit_retention_days: 90,
+        audit_slack_text_hidden: false,
         slack_guest_enabled: false,
         web_fetch_preflight: false,
         web_search: true,

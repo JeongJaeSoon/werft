@@ -60,6 +60,8 @@ import {
   auditReadResponseSchema,
   auditRetentionRequestSchema,
   auditRetentionResponseSchema,
+  auditSlackTextRequestSchema,
+  auditSlackTextResponseSchema,
   auditTargetsQuerySchema,
   authMeResponseSchema,
   BOT_SCOPES,
@@ -710,6 +712,7 @@ const requestComponents = {
   CloseLostCheckpointNoticesRequest: closeLostCheckpointNoticesRequestSchema,
   SetLoginProviderSecretRequest: setLoginProviderSecretRequestSchema,
   AuditRetentionRequest: auditRetentionRequestSchema,
+  AuditSlackTextRequest: auditSlackTextRequestSchema,
   ListAuditEventsQuery: listAuditEventsQuerySchema,
   CountAuditEventsQuery: countAuditEventsQuerySchema,
   SlackGuestRequest: slackGuestRequestSchema,
@@ -882,6 +885,7 @@ const responseComponents = {
   TransferPrimaryOwnerRequest: transferPrimaryOwnerRequestSchema,
   IssuePasswordResetResponse: issuePasswordResetResponseSchema,
   AuditRetentionResponse: auditRetentionResponseSchema,
+  AuditSlackTextResponse: auditSlackTextResponseSchema,
   ListAuditEventsResponse: listAuditEventsResponseSchema,
   CountAuditEventsResponse: countAuditEventsResponseSchema,
   AuditExportLine: auditExportLineSchema,
@@ -1853,6 +1857,7 @@ const EXAMPLE_WORKSPACE = {
     audit_retention_days: 90,
     slack_guest_enabled: false,
     web_fetch_preflight: false,
+    audit_slack_text_hidden: false,
     personal_mcp_review_all: false,
     achievement_judge: {
       connection_id: null,
@@ -2687,6 +2692,31 @@ export const API_ROUTE_DECLARATIONS = [
     auth: "session",
     body: "AuditRetentionRequest",
     success: { status: 200, schema: "AuditRetentionResponse" },
+    errors: [400, 401, 403, 404, 413, 503],
+    idempotent: false,
+  },
+  {
+    method: "post",
+    path: "/v1/workspaces/{id}/audit-slack-text",
+    operationId: "setAuditSlackText",
+    tag: "Workspace settings",
+    summary:
+      "Hide or show what people wrote in Slack in audit reads (primary owner only)",
+    description:
+      "Off by default. While on, an audit read of a conversation or a session leaves out the text a person wrote in Slack and keeps the link to it in Slack. Text written on the web, the agent's answers and the rest of the session record still show, and so does any of the Slack text that an answer or a summary repeats. Everyone's own reads of their conversations and sessions do not change. A change writes a `set_audit_slack_text` receipt in the same transaction. The current value is `workspace.settings.audit_slack_text_hidden` in GET /v1/auth/me.",
+    auth: "session",
+    screenPending: true,
+    body: "AuditSlackTextRequest",
+    requestExample: { audit_slack_text_hidden: true },
+    success: {
+      status: 200,
+      schema: "AuditSlackTextResponse",
+      description: "The setting as saved, with the receipt of the change.",
+      example: {
+        audit_slack_text_hidden: true,
+        receipt_id: "0199a0a0-1111-7000-8000-000000000001",
+      },
+    },
     errors: [400, 401, 403, 404, 413, 503],
     idempotent: false,
   },
@@ -5256,7 +5286,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Admin",
     summary: "Read a session outside its share, with a reason",
     description:
-      "The workspace's primary owner only; other admins get `403`. Returns the session detail and a page of its turns, whatever the share. Nothing on the session changes and no other action is opened by it.\n\nSend `justification_category`, `justification` and `justification_reference` with every request, next pages included. A request whose note or reference is missing or only whitespace, or whose category is missing, reads nothing and answers 403 with `reason_code` `justification_required`. A category outside the five values, an empty or whitespace-only string included, answers 400. Allowed and refused reads are recorded with what was sent.",
+      "The workspace's primary owner only; other admins get `403`. Returns the session detail and a page of its turns, whatever the share. Nothing on the session changes and no other action is opened by it. While the workspace's `audit_slack_text_hidden` setting is on, a turn written in Slack has an empty `message` and `message_hidden: true`, and a title made from a Slack message is null (`title_hidden: true` for the session's own).\n\nSend `justification_category`, `justification` and `justification_reference` with every request, next pages included. A request whose note or reference is missing or only whitespace, or whose category is missing, reads nothing and answers 403 with `reason_code` `justification_required`. A category outside the five values, an empty or whitespace-only string included, answers 400. Allowed and refused reads are recorded with what was sent.",
     auth: "session",
     body: "AuditReadRequest",
     success: { status: 200, schema: "AuditReadResponse" },
@@ -9158,7 +9188,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Admin",
     summary: "Read a DM or private channel conversation, with a reason",
     description:
-      "The workspace's primary owner only, signed in; other admins, members and API keys get `403`. Returns one conversation's turns, newest first, `limit` per page (default 50). Each turn reads as `GET /v1/agents/{id}/conversation-turns/{turn_id}` gives it, with nothing withheld, and adds `session_ids`: the sessions its thread opened or handed the message to, which a session audit read opens. A web message's text is Werft's own. A Slack message's text is not stored, so it is read from Slack on each request, and `body_state` says `loading`, `unavailable` or `deleted` when it cannot be read. `slack_only` is a Slack message whose record Werft has let go, read the same way. Only the message a turn answered is shown, not other posts it read as context.\n\nSend `justification_category`, `justification` and `justification_reference` with every request, next pages included, as for `POST /v1/sessions/{id}/audit-read`. A refused request reads nothing, from Slack included. Allowed and refused reads are each recorded. It only reads: there is no search by text and no way to read several conversations at once.",
+      "The workspace's primary owner only, signed in; other admins, members and API keys get `403`. Returns one conversation's turns, newest first, `limit` per page (default 50). Each turn reads as `GET /v1/agents/{id}/conversation-turns/{turn_id}` gives it, with nothing withheld, and adds `session_ids`: the sessions its thread opened or handed the message to, which a session audit read opens. A web message's text is Werft's own. A Slack message's text is not stored, so it is read from Slack on each request, and `body_state` says `loading`, `unavailable` or `deleted` when it cannot be read. `slack_only` is a Slack message whose record Werft has let go, read the same way. Only the message a turn answered is shown, not other posts it read as context. While the workspace's `audit_slack_text_hidden` setting is on, a Slack message is not read at all: its `body_state` is `hidden` and `slack` still links to it.\n\nSend `justification_category`, `justification` and `justification_reference` with every request, next pages included, as for `POST /v1/sessions/{id}/audit-read`. A refused request reads nothing, from Slack included. Allowed and refused reads are each recorded. It only reads: there is no search by text and no way to read several conversations at once.",
     auth: "session",
     body: "AuditReadRequest",
     requestExample: {

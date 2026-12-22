@@ -96,6 +96,7 @@ const ACTION_RULES: Record<AuthorizationAction, ActionRule> = {
   },
   "session.admin_list": { roles: MANAGERS },
   "audit_target.list": { roles: MANAGERS, primaryOwner: true },
+  "audit_slack_text.manage": { roles: MANAGERS, primaryOwner: true },
   "session.cleanup_restore": { roles: MANAGERS },
   "session.execution_revoke": { roles: MANAGERS },
   // Each judged on its own, so seeing a conversation never lets anyone write

@@ -1346,7 +1346,7 @@ describe("an agent's conversation turns, for its admins", () => {
       });
     const rows = async (conversationId: string) =>
       (await page(conversationId))?.items.map((row) => [
-        row.item.id,
+        String(row.item.id),
         row.sessionIds,
       ]);
 
@@ -1367,7 +1367,7 @@ describe("an agent's conversation turns, for its admins", () => {
       cursor: first?.nextCursor ?? undefined,
       limit: 1,
     });
-    expect(second?.items.map((row) => row.item.id)).toEqual([older]);
+    expect(second?.items.map((row) => String(row.item.id))).toEqual([older]);
     expect(second?.nextCursor).toBeNull();
     expect(await page(dm, randomUUID())).toBeNull();
   });

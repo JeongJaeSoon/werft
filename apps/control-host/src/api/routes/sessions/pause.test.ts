@@ -51,6 +51,7 @@ function pause(
       getTurn: notReached,
       getReceipt: notReached,
       hiddenAgentRefs: notReached,
+      auditHiddenTitles: notReached,
       readEvents: notReached,
     },
   });

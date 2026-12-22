@@ -13,6 +13,7 @@ import {
 } from "@werft-ai/contracts";
 import {
   type AuditRetentionStore,
+  type AuditSlackTextSettingStore,
   type AuthorizationPolicy,
   createAuthorizationPolicy,
   type DecisionLog,
@@ -113,6 +114,21 @@ const webSearch: WebSearchSettingStore = {
   },
 };
 
+const slackTextHidden = new Map<string, boolean>([[WORKSPACE, false]]);
+const AUDIT_TEXT_RECEIPT = "019a0000-0000-7000-8000-00000000f004";
+const auditSlackText: AuditSlackTextSettingStore = {
+  async setAuditSlackTextHidden({ workspaceId, hidden }) {
+    if (storageDown) {
+      throw Object.assign(new Error("connection refused"), {
+        code: "ECONNREFUSED",
+      });
+    }
+    if (!slackTextHidden.has(workspaceId)) return null;
+    slackTextHidden.set(workspaceId, hidden);
+    return AUDIT_TEXT_RECEIPT;
+  },
+};
+
 const reviewAll = new Map<string, boolean>([[WORKSPACE, false]]);
 const reviewWrites: { principal: Principal; actorUserId: string }[] = [];
 const REVIEW_RECEIPT = "019a0000-0000-7000-8000-00000000f002";
@@ -143,11 +159,69 @@ const app = createApiApp({
         decisions,
       }),
       retention,
+      auditSlackText,
       slackGuests,
       webFetchPreflight,
       webSearch,
       personalMcpReview,
     }),
+});
+
+function setAuditSlackText(
+  cookie: string | null,
+  body: unknown,
+  workspaceId = WORKSPACE,
+) {
+  return app.request(`/v1/workspaces/${workspaceId}/audit-slack-text`, {
+    method: "POST",
+    headers: {
+      ...(cookie === null ? {} : { Cookie: cookie }),
+      [CSRF_HEADER_NAME]: CSRF_HEADER_VALUE,
+      "Content-Type": "application/json",
+    },
+    body: typeof body === "string" ? body : JSON.stringify(body),
+  });
+}
+
+test("the primary owner hides Slack text from audit reads; a member is refused before the body is read", async () => {
+  const hide = { audit_slack_text_hidden: true };
+  recorded.length = 0;
+  const response = await setAuditSlackText(cookieFor("admin"), hide);
+  expect(response.status).toBe(200);
+  expect(await response.json()).toEqual({
+    ...hide,
+    receipt_id: AUDIT_TEXT_RECEIPT,
+  });
+  expect(slackTextHidden.get(WORKSPACE)).toBe(true);
+  expect(recorded).toEqual([
+    expect.objectContaining({ action: "audit_slack_text.manage" }),
+  ]);
+  slackTextHidden.set(WORKSPACE, false);
+  expect(
+    (await setAuditSlackText(cookieFor("member"), "not json")).status,
+  ).toBe(403);
+  expect((await setAuditSlackText(null, hide)).status).toBe(401);
+  for (const [body, status] of [
+    [{ audit_slack_text_hidden: "true" }, 400],
+    [{ ...hide, extra: 1 }, 400],
+    [" ".repeat(REQUEST_BODY_MAX_BYTES + 1), 413],
+  ] as const) {
+    expect((await setAuditSlackText(cookieFor("admin"), body)).status).toBe(
+      status,
+    );
+  }
+  expect(
+    (await setAuditSlackText(cookieFor("admin"), hide, OTHER_WORKSPACE)).status,
+  ).toBe(404);
+  storageDown = true;
+  try {
+    expect((await setAuditSlackText(cookieFor("admin"), hide)).status).toBe(
+      503,
+    );
+  } finally {
+    storageDown = false;
+  }
+  expect(slackTextHidden.get(WORKSPACE)).toBe(false);
 });
 
 function setRetention(cookie: string, days: unknown, workspaceId = WORKSPACE) {
@@ -669,6 +743,7 @@ test("an API key is refused the review switch even by a policy that allows it, s
       registerWorkspaceRoutes(router, {
         authorization: allowing,
         retention,
+        auditSlackText,
         slackGuests,
         webFetchPreflight,
         webSearch,

@@ -209,6 +209,7 @@ function harness(
       listTurns: async () => null,
       getTurn: async () => null,
       getReceipt: async () => null,
+      auditHiddenTitles: async () => null,
       hiddenAgentRefs: async () => ({
         agentIds: new Set<string>(),
         releaseIds: new Set<string>(),
@@ -574,6 +575,7 @@ describe("GET /v1/sessions/{id}/events", () => {
         listTurns: async () => null,
         getTurn: async () => null,
         getReceipt: async () => null,
+        auditHiddenTitles: async () => null,
         hiddenAgentRefs: async () => ({
           agentIds: new Set<string>(),
           releaseIds: new Set<string>(),
@@ -725,6 +727,7 @@ describe("GET /v1/sessions/{id}/events", () => {
         listTurns: async () => null,
         getTurn: async () => null,
         getReceipt: async () => null,
+        auditHiddenTitles: async () => null,
         hiddenAgentRefs: async () => ({
           agentIds: new Set<string>(),
           releaseIds: new Set<string>(),
@@ -785,6 +788,7 @@ describe("GET /v1/sessions/{id}/events", () => {
         listTurns: async () => null,
         getTurn: async () => null,
         getReceipt: async () => null,
+        auditHiddenTitles: async () => null,
         hiddenAgentRefs: async () => ({
           agentIds: new Set<string>(),
           releaseIds: new Set<string>(),
@@ -856,6 +860,7 @@ describe("GET /v1/sessions/{id}/events", () => {
         listTurns: async () => null,
         getTurn: async () => null,
         getReceipt: async () => null,
+        auditHiddenTitles: async () => null,
         hiddenAgentRefs: async () => ({
           agentIds: new Set<string>(),
           releaseIds: new Set<string>(),
@@ -948,6 +953,7 @@ describe("GET /v1/sessions/{id}/events", () => {
         listTurns: async () => null,
         getTurn: async () => null,
         getReceipt: async () => null,
+        auditHiddenTitles: async () => null,
         hiddenAgentRefs: async () => ({
           agentIds: new Set<string>(),
           releaseIds: new Set<string>(),
@@ -1017,6 +1023,7 @@ describe("GET /v1/sessions/{id}/events", () => {
         listTurns: async () => null,
         getTurn: async () => null,
         getReceipt: async () => null,
+        auditHiddenTitles: async () => null,
         hiddenAgentRefs: async () => ({
           agentIds: new Set<string>(),
           releaseIds: new Set<string>(),
@@ -1092,6 +1099,7 @@ describe("GET /v1/sessions/{id}/events", () => {
         listTurns: async () => null,
         getTurn: async () => null,
         getReceipt: async () => null,
+        auditHiddenTitles: async () => null,
         hiddenAgentRefs: async () => ({
           agentIds: new Set<string>(),
           releaseIds: new Set<string>(),
@@ -1176,6 +1184,7 @@ describe("GET /v1/sessions/{id}/events", () => {
         listTurns: async () => null,
         getTurn: async () => null,
         getReceipt: async () => null,
+        auditHiddenTitles: async () => null,
         hiddenAgentRefs: async () => ({
           agentIds: new Set<string>(),
           releaseIds: new Set<string>(),
@@ -1274,6 +1283,7 @@ describe("GET /v1/sessions/{id}/events", () => {
         listTurns: async () => null,
         getTurn: async () => null,
         getReceipt: async () => null,
+        auditHiddenTitles: async () => null,
         hiddenAgentRefs: async () => ({
           agentIds: new Set<string>(),
           releaseIds: new Set<string>(),

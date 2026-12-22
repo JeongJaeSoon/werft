@@ -6,13 +6,14 @@ import {
   sessionDetailSchema,
   sessionStatusSchema,
 } from "../api/session.ts";
-import { listTurnsResponseSchema } from "../api/turn.ts";
+import { turnSummarySchema } from "../api/turn.ts";
 import { conversationKindSchema } from "../domain/conversation.ts";
 import {
   agentReleaseIdSchema,
   opaqueCursorSchema,
   PAGE_LIMIT_DEFAULT,
   PAGE_LIMIT_MAX,
+  pageSchema,
   receiptIdSchema,
   revisionSchema,
   sessionIdSchema,
@@ -151,7 +152,18 @@ export const auditReadRequestSchema = z
 export const auditReadResponseSchema = z
   .object({
     session: sessionDetailSchema,
-    turns: listTurnsResponseSchema,
+    turns: pageSchema(
+      turnSummarySchema.extend({
+        message_hidden: z.boolean().default(false).meta({
+          description:
+            "True when the instruction was written in Slack and the workspace's `audit_slack_text_hidden` setting is on. `message` is then empty, and `slack_permalink` still links to it when the turn has one.",
+        }),
+      }),
+    ),
+    title_hidden: z.boolean().default(false).meta({
+      description:
+        "True when the session's title came from a first message written in Slack and the same setting is on. `session.title` is then null.",
+    }),
   })
   .strict();
 

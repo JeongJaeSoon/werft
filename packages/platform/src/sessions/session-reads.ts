@@ -15,6 +15,7 @@ import {
   type SpecSource,
   type TurnDetail,
 } from "@werft-ai/contracts";
+import { hiddenFromAudit } from "../access-control/audit-text.ts";
 import {
   type Caller,
   NOT_FOUND,
@@ -401,7 +402,54 @@ export function sessionReads(
       if (!turns) {
         throw NOT_FOUND();
       }
-      return { session, turns: await turnsPageOf(actor, turns) };
+      const page = await turnsPageOf(actor, turns);
+      const hiddenTitles = await reader.auditHiddenTitles(actor.ownerId, [
+        sessionId,
+        ...[session.forked_from, ...(session.forks ?? [])].flatMap(
+          (fork) => (fork && ("id" in fork ? fork.id : fork.session_id)) ?? [],
+        ),
+      ]);
+      const shownTitle = (id: string | null, title: string | null) =>
+        id !== null && hiddenTitles?.has(id) ? null : title;
+      return {
+        session: {
+          ...session,
+          title: shownTitle(sessionId, session.title),
+          ...(session.forked_from && {
+            forked_from: {
+              ...session.forked_from,
+              title: shownTitle(
+                session.forked_from.session_id,
+                session.forked_from.title,
+              ),
+            },
+          }),
+          ...(session.forks && {
+            forks: session.forks.map((fork) => ({
+              ...fork,
+              title: shownTitle(fork.id, fork.title),
+            })),
+          }),
+        },
+        turns: {
+          ...page,
+          items: page.items.map((turn) => {
+            // A platform rerun keeps the channel and drops the link.
+            const fromSlack =
+              turn.channel === "slack" || turn.slack_permalink !== null;
+            const hidden = hiddenFromAudit(
+              hiddenTitles !== null,
+              fromSlack ? "slack_instruction" : "web_text",
+            );
+            return {
+              ...turn,
+              message: hidden ? "" : turn.message,
+              message_hidden: hidden,
+            };
+          }),
+        },
+        title_hidden: hiddenTitles?.has(sessionId) === true,
+      };
     },
 
     async listTurns(

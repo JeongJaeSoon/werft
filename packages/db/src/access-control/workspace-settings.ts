@@ -1,5 +1,6 @@
 import type { WorkspaceRole } from "@werft-ai/contracts";
 import type {
+  AuditSlackTextSettingStore,
   PersonalMcpReviewSettingStore,
   SlackGuestSetting,
   SlackGuestSettingStore,
@@ -67,6 +68,51 @@ export function createPostgresSlackGuestSetting(
           .where(eq(workspaces.id, workspaceId))
           .returning({ id: workspaces.id });
         return rows.length > 0;
+      });
+    },
+  };
+}
+
+export function createPostgresAuditSlackTextSetting(
+  db: Database,
+): AuditSlackTextSettingStore {
+  return {
+    async setAuditSlackTextHidden({
+      workspaceId,
+      actorUserId,
+      principal,
+      hidden,
+    }) {
+      return db.transaction(async (tx) => {
+        const roles = MANAGEMENT_ROLES["audit_slack_text.manage"] ?? [];
+        if (!(await lockManager(tx, workspaceId, actorUserId, roles))) {
+          return null;
+        }
+        // The row lock a transfer of the primary owner waits for.
+        const [before] = await tx
+          .select({
+            hidden: sql<boolean>`coalesce(${workspaces.settings} -> 'audit_slack_text_hidden' = 'true'::jsonb, false)`,
+            primaryOwnerUserId: workspaces.primaryOwnerUserId,
+          })
+          .from(workspaces)
+          .where(eq(workspaces.id, workspaceId))
+          .for("update");
+        if (before?.primaryOwnerUserId !== actorUserId) return null;
+        await tx
+          .update(workspaces)
+          .set({
+            settings: sql`jsonb_set(${workspaces.settings}, '{audit_slack_text_hidden}', to_jsonb(${hidden}::boolean))`,
+          })
+          .where(eq(workspaces.id, workspaceId));
+        return writeSucceededReceipt(tx, principal, {
+          operation: "set_audit_slack_text",
+          resource: { kind: "workspace", id: workspaceId },
+          workspaceId,
+          result: {
+            audit_slack_text_hidden_before: before.hidden,
+            audit_slack_text_hidden_after: hidden,
+          },
+        });
       });
     },
   };

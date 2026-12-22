@@ -1662,6 +1662,7 @@ describe("login, logout, me", () => {
     for (const action of [
       "audit_retention.manage",
       "audit_target.list",
+      "audit_slack_text.manage",
       "login_method.manage",
       "session_cleanup.manage",
       "primary_owner.transfer",

@@ -130,6 +130,11 @@ const workspaceSettingsFields = (
     AUDIT_RETENTION_DEFAULT_DAYS,
   ),
   /**
+   * Whether an audit read leaves out what people wrote in Slack. Off (the
+   * default), it shows it.
+   */
+  audit_slack_text_hidden: z.boolean().default(false),
+  /**
    * Whether a Slack guest may call an agent at all. On, a guest still has
    * to link their Slack account like anyone else.
    */
@@ -180,6 +185,16 @@ export const auditRetentionRequestSchema = z
   .object({ audit_retention_days: auditRetentionDaysSchema })
   .strict();
 export const auditRetentionResponseSchema = auditRetentionRequestSchema;
+
+export const auditSlackTextRequestSchema = z
+  .object({ audit_slack_text_hidden: z.boolean() })
+  .strict();
+export const auditSlackTextResponseSchema = z
+  .object({
+    audit_slack_text_hidden: z.boolean(),
+    receipt_id: receiptIdSchema,
+  })
+  .strict();
 
 export const achievementJudgeRequestSchema = achievementJudgeSettingsSchema;
 export const achievementJudgeResponseSchema = z

@@ -619,6 +619,7 @@ describe("a turn's message as Slack or Werft gives it", () => {
       agents: { get: async () => ({ id: AGENT }) as unknown as AgentRecord },
       store: {
         page: async () => ({ items: [], nextCursor: null }),
+        conversationPage: async () => null,
         turn: async () => row,
         texts: async () => ({
           inputs: texts.inputs ?? new Map(),
@@ -709,6 +710,7 @@ describe("a turn's message as Slack or Werft gives it", () => {
         agents: { get: async () => ({ id: AGENT }) as unknown as AgentRecord },
         store: {
           page: async () => ({ items: [], nextCursor: null }),
+          conversationPage: async () => null,
           turn: async () => ({ ...row, closed: !allow }),
           texts: async () => ({ inputs: new Map(), answer: "답" }),
           repositoryReads: async () => [],

@@ -1,0 +1,109 @@
+import { afterAll, beforeAll, expect, test } from "bun:test";
+import { randomUUID } from "node:crypto";
+import type { PGlite } from "@electric-sql/pglite";
+import { callerFor } from "@werft-ai/platform";
+import { userPrincipal } from "@werft-ai/testkit/callers";
+import { migratedPGlite } from "@werft-ai/testkit/pglite";
+import { and, eq } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/pglite";
+import type { Database } from "../queries.ts";
+import * as schema from "../schema.ts";
+import { auditHiddenTitles } from "../sessions/audit-titles.ts";
+import { partitionedSession } from "../testing/sessions.ts";
+import { createPostgresAuditSlackTextSetting } from "./workspace-settings.ts";
+
+let client: PGlite;
+let db: Database;
+
+beforeAll(async () => {
+  client = await migratedPGlite();
+  db = drizzle(client, { schema }) as unknown as Database;
+});
+
+afterAll(async () => {
+  await client.close();
+});
+
+async function admin(workspaceId: string) {
+  const id = randomUUID();
+  await db.insert(schema.users).values({
+    id,
+    email: `${id}@example.invalid`,
+    passwordHash: "argon2id$placeholder",
+    displayName: "admin",
+  });
+  await db
+    .insert(schema.memberships)
+    .values({ workspaceId, userId: id, role: "admin" });
+  return id;
+}
+
+async function session(
+  workspaceId: string,
+  channel: "web" | "slack",
+  titleSource: "derived" | "user",
+) {
+  const id = await partitionedSession(db, `audit-text-${randomUUID()}`, {
+    principal: { ownerId: workspaceId },
+  });
+  await db
+    .update(schema.sessions)
+    .set({ title: "a title", titleSource })
+    .where(eq(schema.sessions.id, id));
+  await db
+    .update(schema.turns)
+    .set({ channel })
+    .where(and(eq(schema.turns.sessionId, id), eq(schema.turns.sequence, 1)));
+  return id;
+}
+
+test("audit reads hide Slack text only once the primary owner turns it on, with a receipt", async () => {
+  const workspaceId = randomUUID();
+  await db
+    .insert(schema.workspaces)
+    .values({ id: workspaceId, slug: `ws-${workspaceId}`, name: "ws" });
+  const owner = await admin(workspaceId);
+  const other = await admin(workspaceId);
+  await db
+    .update(schema.workspaces)
+    .set({ primaryOwnerUserId: owner })
+    .where(eq(schema.workspaces.id, workspaceId));
+  const fromSlack = await session(workspaceId, "slack", "derived");
+  const named = await session(workspaceId, "slack", "user");
+  const fromWeb = await session(workspaceId, "web", "derived");
+  const ids = [fromSlack, named, fromWeb];
+
+  expect(await auditHiddenTitles(db, workspaceId, ids)).toBeNull();
+
+  const set = (userId: string) =>
+    createPostgresAuditSlackTextSetting(db).setAuditSlackTextHidden({
+      workspaceId,
+      actorUserId: userId,
+      principal: callerFor(
+        userPrincipal(userId, workspaceId, "admin"),
+        { kind: "web" },
+        randomUUID(),
+      ),
+      hidden: true,
+    });
+  expect(await set(other)).toBeNull();
+  expect(await auditHiddenTitles(db, workspaceId, ids)).toBeNull();
+
+  const receiptId = await set(owner);
+  expect(await auditHiddenTitles(db, workspaceId, ids)).toEqual(
+    new Set([fromSlack]),
+  );
+  const receipts = await db
+    .select({ id: schema.receipts.id, result: schema.receipts.result })
+    .from(schema.receipts)
+    .where(eq(schema.receipts.operation, "set_audit_slack_text"));
+  expect(receipts).toEqual([
+    {
+      id: receiptId as string,
+      result: {
+        audit_slack_text_hidden_before: false,
+        audit_slack_text_hidden_after: true,
+      },
+    },
+  ]);
+});

@@ -221,6 +221,7 @@ describe("POST /v1/sessions/{id}/audit-read", () => {
             return {
               session: DETAIL,
               turns: { items: [], next_cursor: null },
+              title_hidden: true,
             };
           },
         },
@@ -244,6 +245,7 @@ describe("POST /v1/sessions/{id}/audit-read", () => {
     expect(auditReadResponseSchema.parse(await response.json())).toEqual({
       session: DETAIL,
       turns: { items: [], next_cursor: null },
+      title_hidden: true,
     });
   });
 
@@ -254,7 +256,11 @@ describe("POST /v1/sessions/{id}/audit-read", () => {
       {
         auditRead: async (_caller, _id, input) => {
           asked.push(JSON.parse(JSON.stringify(input)));
-          return { session: DETAIL, turns: { items: [], next_cursor: null } };
+          return {
+            session: DETAIL,
+            turns: { items: [], next_cursor: null },
+            title_hidden: false,
+          };
         },
       },
     );

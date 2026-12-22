@@ -18,6 +18,7 @@ import type {
   ThreadPostText,
   ThreadPostTexts,
 } from "../conversations/ports/thread-post-texts.ts";
+import { hiddenFromAudit } from "./audit-text.ts";
 import type { AuthorizationPolicy, Caller } from "./policy.ts";
 import {
   permitted,
@@ -94,6 +95,8 @@ export interface ConversationTurnListStore {
     conversation: ConversationAuditReadResponse["conversation"];
     items: (StoredConversationTurnDetail & { sessionIds: string[] })[];
     nextCursor: string | null;
+    /** The workspace's `audit_slack_text_hidden`, as this read finds it. */
+    slackTextHidden: boolean;
   } | null>;
   /** The places in repositories the turn read, first read first. */
   repositoryReads(
@@ -260,7 +263,14 @@ export function createConversationTurnListService(deps: {
       });
       if (page === null) throw NOT_FOUND();
       const agentId = page.conversation.agent_id;
-      const textsOf = await slackTexts(caller.ownerId, agentId, page.items);
+      // A hidden text is not read from Slack at all.
+      const hidden = hiddenFromAudit(page.slackTextHidden, "slack_message");
+      const textsOf = await slackTexts(
+        caller.ownerId,
+        agentId,
+        hidden ? [] : page.items,
+      );
+      const hiddenBody = { body: null, body_state: "hidden" as const };
       const items: AuditedConversationTurn[] = [];
       for (const row of page.items) {
         const read = textsOf(row);
@@ -268,13 +278,25 @@ export function createConversationTurnListService(deps: {
         const post = row.slackOnly?.post;
         items.push({
           ...view,
-          slack_only: view.slack_only && {
-            ...view.slack_only,
-            ...bodyOf(
-              post &&
-                (await read({ ts: post.ts, sentAt: row.item.started_at })),
-            ),
-          },
+          messages: view.messages.map((message) =>
+            hidden && message.source === "slack"
+              ? { ...message, ...hiddenBody }
+              : message,
+          ),
+          slack_only: view.slack_only
+            ? {
+                ...view.slack_only,
+                ...(hidden
+                  ? hiddenBody
+                  : bodyOf(
+                      post &&
+                        (await read({
+                          ts: post.ts,
+                          sentAt: row.item.started_at,
+                        })),
+                    )),
+              }
+            : null,
           session_ids: row.sessionIds,
         });
       }
@@ -330,7 +352,7 @@ export function createConversationTurnListService(deps: {
       );
     }
     return (row: StoredConversationTurnDetail) =>
-      async ({ ts }: { ts: string }) =>
+      async ({ ts }: { ts: string; sentAt: string }) =>
         row.thread === null ? undefined : read.get(keyOf(row.thread))?.get(ts);
   }
 

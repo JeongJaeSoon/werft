@@ -293,6 +293,13 @@ export const readConversationTurnResponseSchema = z
   })
   .strict();
 
+const auditedBodyStateSchema = z
+  .enum([...CONVERSATION_TURN_BODY_STATE_VALUES, "hidden"])
+  .meta({
+    description:
+      "`hidden` is a Slack text left out because the workspace's `audit_slack_text_hidden` setting is on. It was not read from Slack, and `slack` still links to it.",
+  });
+
 /**
  * One turn as an audit read shows it: the turn's own read, never withheld,
  * with the sessions its thread opened.
@@ -300,6 +307,11 @@ export const readConversationTurnResponseSchema = z
 export const auditedConversationTurnSchema = readConversationTurnResponseSchema
   .omit({ slack_only: true })
   .extend({
+    messages: z.array(
+      readConversationTurnResponseSchema.shape.messages.element
+        .extend({ body_state: auditedBodyStateSchema.nullable() })
+        .strict(),
+    ),
     /**
      * A Slack message whose record Werft has let go, read from its place in
      * Slack; null for any other turn.
@@ -312,7 +324,7 @@ export const auditedConversationTurnSchema = readConversationTurnResponseSchema
           .nullable(),
         body: z.string().nullable(),
         /** Null exactly when `body` is there. */
-        body_state: bodyStateSchema.nullable(),
+        body_state: auditedBodyStateSchema.nullable(),
       })
       .strict()
       .nullable(),

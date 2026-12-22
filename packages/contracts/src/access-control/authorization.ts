@@ -397,6 +397,8 @@ export const AUTHORIZATION_ACTION_VALUES = [
   // One person's conversations and sessions an audit read can open, none of
   // their content. The primary owner's alone.
   "audit_target.list",
+  // Whether audit reads leave out what people wrote in Slack.
+  "audit_slack_text.manage",
   // Bringing back, as it was, a session the cleanup of unused sessions hid.
   "session.cleanup_restore",
   // Revoking and restoring any session's execution Grant by its id, share
@@ -510,6 +512,7 @@ const ACTION_RESOURCE_KINDS: Record<
   "session.audit_read": new Set(["session", "conversation"]),
   "session.admin_list": new Set(["workspace"]),
   "audit_target.list": new Set(["workspace"]),
+  "audit_slack_text.manage": new Set(["workspace"]),
   "session.cleanup_restore": new Set(["workspace"]),
   "session.execution_revoke": new Set(["workspace"]),
   "conversation.view": new Set(["conversation"]),

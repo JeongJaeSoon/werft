@@ -148,6 +148,7 @@ import {
   users,
   workerLaunches,
 } from "../schema.ts";
+import { auditHiddenTitles, withheldTitle } from "./audit-titles.ts";
 import {
   closeWithoutSurface,
   type SessionCloseParticipation,
@@ -1259,17 +1260,6 @@ const turnSourceDeletedAt = (sources: ReaderSources) =>
     (value: string | Date | null) => (value === null ? null : new Date(value)),
   );
 
-/** A title cut or made from a deleted first message reads as none. */
-function withheldTitle(
-  row: Pick<SessionRow, "title" | "titleSource">,
-  firstDeletedAt: Date | null,
-): { title: string | null; title_deleted_at: string | null } {
-  return firstDeletedAt !== null &&
-    (row.titleSource === "derived" || row.titleSource === "generated")
-    ? { title: null, title_deleted_at: firstDeletedAt.toISOString() }
-    : { title: row.title, title_deleted_at: null };
-}
-
 const byteLength = (value: unknown) =>
   Buffer.byteLength(JSON.stringify(value) ?? "");
 
@@ -1910,6 +1900,9 @@ export function createPostgresSessionReader(
         { isolationLevel: "repeatable read", accessMode: "read only" },
       );
     },
+
+    auditHiddenTitles: (ownerId, sessionIds) =>
+      auditHiddenTitles(db, ownerId, sessionIds),
 
     async listTurns(ownerId: string, sessionId: string, query: ListTurnsQuery) {
       const cursor = query.cursor ? decodeTurnCursor(query.cursor) : null;
