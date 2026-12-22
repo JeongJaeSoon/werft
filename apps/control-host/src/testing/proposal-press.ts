@@ -2,8 +2,8 @@
 // open in one of its threads, members whose Slack accounts link to them, and
 // the API role's interactions wired over the database as the role wires them.
 // Slack, the policy and the session service are stand-ins: the policy allows
-// everything unless a test decides otherwise, and a created session is a real
-// session row so what points at it holds.
+// everything unless a test decides otherwise, and a created session is taken
+// by the real acceptance, with Slack's part in it.
 import { createHmac, randomUUID } from "node:crypto";
 import {
   openSlackEventsGate,
@@ -29,10 +29,10 @@ import {
   createPostgresLinkedAccountStore,
   createPostgresLookAroundPosts,
   createPostgresRoutineStore,
+  createPostgresSessionUnitOfWork,
   createPostgresSlackOutboxStore,
   createPostgresSurfaceBindingStore,
   createPostgresTaskProposalStore,
-  createSessionUnitOfWorkWithoutSurface,
   type Database,
   githubWorkspaceSettings,
   linkedAccounts,
@@ -45,6 +45,7 @@ import {
   taskProposals,
   users,
 } from "@werft-ai/db";
+import { joinFixtureTeam } from "@werft-ai/db/testing/fixture-team";
 import { makeFixtureRelease, TEST_MODEL } from "@werft-ai/db/testing/spec-pins";
 import { MemoryLogSink, StructuredLogger } from "@werft-ai/observability";
 import type {
@@ -246,6 +247,7 @@ export async function proposalPressStage(
     await db
       .insert(memberships)
       .values({ workspaceId, userId, role: "member" });
+    await joinFixtureTeam(db, workspaceId, userId);
     const slackUserId = `U${randomUUID().slice(0, 8).toUpperCase()}`;
     if (link === null) return { userId, slackUserId };
     await db.insert(linkedAccounts).values({
@@ -404,21 +406,25 @@ export function wiredProposalPresses(
       }
       let sessionId = byKey.get(input.idempotencyKey);
       if (sessionId === undefined) {
-        const accepted = await createSessionUnitOfWorkWithoutSurface(
+        const accepted = await createPostgresSessionUnitOfWork(
           db,
         ).acceptInputAtomic({
           limits: { storageLimitBytes: 1e15 },
-          principal: { ownerId: stage.workspaceId },
-          idempotencyKey: randomUUID(),
+          principal: caller,
+          callerSubject: caller.subject,
+          channel: "slack",
+          idempotencyKey: input.idempotencyKey,
           payloadHash: randomUUID(),
           agentReleaseId: stage.releaseId,
           model: TEST_MODEL,
-          repository: {
-            id: "sample-app",
-            url: "https://example.invalid/app.git",
-            branch: "main",
-          },
-          message: "first input",
+          repository: "none",
+          message: input.body.message,
+          ...(input.shareScope && { shareScope: input.shareScope }),
+          ...(input.parentConversationId && {
+            parentConversationId: input.parentConversationId,
+          }),
+          ...(input.origin && { origin: input.origin }),
+          ...(input.task && { task: input.task }),
         });
         if (accepted.outcome !== "accepted") throw new Error(accepted.outcome);
         sessionId = accepted.response.session_id;

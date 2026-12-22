@@ -231,6 +231,17 @@ describe("a look-around run's card [Start] through the API role's interactions",
     wired.asked
       .filter((request) => request.action === "task.spawn")
       .map((request) => request.resource.id);
+  /** The thread the session's request was taken in. */
+  const requestThread = async (sessionId: string | undefined) =>
+    (
+      (await db.execute(sql`
+        SELECT t.slack_thread_ts FROM sessions s
+        JOIN conversation_inputs i ON i.id = (s.task_request->>'inputId')::uuid
+        JOIN conversation_topics t ON t.id = i.topic_id
+        WHERE s.id = ${sessionId}::uuid`)) as unknown as {
+        rows: { slack_thread_ts: string }[];
+      }
+    ).rows.map((row) => row.slack_thread_ts);
 
   test("alone at the top of the channel, a linked member's press opens its task as theirs in the card's thread, judged in the channel's conversation", async () => {
     const stage = await lookAroundCardStage(
@@ -253,6 +264,9 @@ describe("a look-around run's card [Start] through the API role's interactions",
       started_session_id: wired.created[0]?.sessionId ?? "none",
       start_post_ts: null,
     });
+    expect(await requestThread(wired.created[0]?.sessionId)).toEqual([
+      stage.cardTs,
+    ]);
   });
 
   test("in its run's list, a press puts up one post of its own at the top of the channel in the presser's words, and its task opens there once", async () => {
@@ -277,6 +291,9 @@ describe("a look-around run's card [Start] through the API role's interactions",
       started_session_id: wired.created[0]?.sessionId ?? "none",
       start_post_ts: START_POST_TS,
     });
+    expect(await requestThread(wired.created[0]?.sessionId)).toEqual([
+      START_POST_TS,
+    ]);
 
     await wired.press(slackUserId);
     expect(await wired.results(2)).toEqual([

@@ -187,7 +187,7 @@ export async function startTaskProposal(
       proposal: StartableTaskProposal,
     ): Promise<LookAroundTargetVerdict>;
     links: Pick<SessionLinkStore, "find">;
-    threads: Pick<ThreadSessionRouter, "reserveLink" | "open">;
+    threads: Pick<ThreadSessionRouter, "reserveLink" | "open" | "topicOf">;
     tasks: Pick<ConversationTaskStore, "dropUnopenedLink">;
     authorization: Pick<AuthorizationPolicy, "authorize">;
     repositoriesOf: AgentRepositoriesOf;
@@ -503,12 +503,26 @@ export async function startTaskProposal(
           thread_ts: workTs === openerTs ? null : workTs,
           permalink: null,
         },
-        proposal.topicId === null
-          ? { sources }
-          : {
-              topic: { topicId: proposal.topicId, engagement: "proactive" },
-              sources,
-            },
+        {
+          topic: {
+            // A look-around proposal comes from no topic: its card's thread
+            // is its task's, and the task's request is taken there.
+            topicId:
+              proposal.topicId ??
+              (await deps.threads.topicOf(
+                {
+                  dm: false,
+                  personUserId: null,
+                  channelId: thread.channelId,
+                },
+                thread.teamId,
+                workTs,
+                proposal,
+              )),
+            engagement: "proactive",
+          },
+          sources,
+        },
       ),
       task: taskTerms(message, proposal.draft),
     };

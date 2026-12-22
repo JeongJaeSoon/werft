@@ -236,6 +236,15 @@ const run = (input = press(), words?: ProposalStarterWords) =>
           if (held?.surfaceRef !== input.surfaceRef) held = linkOf(input);
           return held;
         },
+        topicOf: async (of, teamId, threadTs, agent) => {
+          expect([of, teamId, agent.workspaceId, agent.agentId]).toEqual([
+            { dm: false, personUserId: null, channelId: CHANNEL },
+            TEAM,
+            WORKSPACE,
+            AGENT,
+          ]);
+          return `topic of ${threadTs}` as ConversationTopicId;
+        },
         async open(caller, link, opening) {
           opened.push({ caller, opening });
           whileOpening();
@@ -1112,10 +1121,12 @@ describe("a press of a look-around proposal's card", () => {
       origin: {
         surface: "slack",
         ref: { team_id: TEAM, channel_id: CHANNEL, ts: CARD, thread_ts: null },
-        intake: { sources: null },
+        intake: {
+          topic: { topicId: `topic of ${CARD}`, engagement: "proactive" },
+          sources: null,
+        },
       },
     });
-    expect(opened[0]?.opening.origin?.intake).not.toHaveProperty("topic");
     expect(closed).toEqual([proposal.proposalId]);
   });
 
@@ -1133,9 +1144,9 @@ describe("a press of a look-around proposal's card", () => {
     expect(await run(press({ threadTs: LIST }))).toBe("started");
     expect(putUp).toEqual([proposal.proposalId]);
     expect(reserved).toEqual([link(POST), link(POST)]);
-    expect(opened[1]?.opening.origin?.ref).toMatchObject({
-      ts: POST,
-      thread_ts: null,
+    expect(opened[1]?.opening.origin).toMatchObject({
+      ref: { ts: POST, thread_ts: null },
+      intake: { topic: { topicId: `topic of ${POST}` } },
     });
     expect(recorded).toHaveLength(1);
     expect(closed).toEqual([proposal.proposalId]);
