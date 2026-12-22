@@ -204,6 +204,7 @@ function setup(options: {
       getReceipt: unreached,
       hiddenAgentRefs: unreached,
       auditHiddenTitles: unreached,
+      auditDeletedTexts: unreached,
       readEvents: unreached,
     },
     limits: {

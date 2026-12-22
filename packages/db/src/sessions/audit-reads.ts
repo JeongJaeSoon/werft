@@ -1,3 +1,4 @@
+import type { SessionReader } from "@werft-ai/platform";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import { workspaces } from "../schema.ts";
@@ -56,3 +57,48 @@ export async function auditHiddenTitles(
     );
   return new Set(rows.map((row) => row.id));
 }
+
+/**
+ * The stored instruction and end reason of the session's turns named, by turn
+ * id. Every other read leaves them out once Slack deleted the instruction;
+ * only an audit read asks here.
+ */
+async function auditDeletedTexts(
+  db: Database,
+  ownerId: string,
+  sessionId: string,
+  turnIds: readonly string[],
+) {
+  if (turnIds.length === 0) return new Map();
+  const rows = await db
+    .select({
+      sequence: turns.sequence,
+      message: turns.message,
+      terminalReason: turns.terminalReason,
+    })
+    .from(turns)
+    .innerJoin(sessions, eq(sessions.id, turns.sessionId))
+    .where(
+      and(
+        eq(sessions.ownerId, ownerId),
+        eq(sessions.id, sessionId),
+        inArray(turns.sequence, turnIds.map(Number)),
+      ),
+    );
+  return new Map(
+    rows.map(({ sequence, message, terminalReason }) => [
+      String(sequence),
+      { message, terminal_reason: terminalReason },
+    ]),
+  );
+}
+
+/** The session reader's reads that only an audit read makes. */
+export const auditReads = (
+  db: Database,
+): Pick<SessionReader, "auditHiddenTitles" | "auditDeletedTexts"> => ({
+  auditHiddenTitles: (ownerId, sessionIds) =>
+    auditHiddenTitles(db, ownerId, sessionIds),
+  auditDeletedTexts: (ownerId, sessionId, turnIds) =>
+    auditDeletedTexts(db, ownerId, sessionId, turnIds),
+});

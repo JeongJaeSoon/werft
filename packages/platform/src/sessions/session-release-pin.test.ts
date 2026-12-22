@@ -327,6 +327,7 @@ function setup(
       getReceipt: unreached,
       hiddenAgentRefs: unreached,
       auditHiddenTitles: unreached,
+      auditDeletedTexts: unreached,
       readEvents: unreached,
     },
     ...(options.launchable === undefined

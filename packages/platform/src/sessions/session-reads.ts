@@ -409,6 +409,14 @@ export function sessionReads(
           (fork) => (fork && ("id" in fork ? fork.id : fork.session_id)) ?? [],
         ),
       ]);
+      // What Slack deleted stays on record, and an audit read shows it.
+      const deleted = await reader.auditDeletedTexts(
+        actor.ownerId,
+        sessionId,
+        page.items.flatMap((turn) =>
+          turn.source_deleted_at === null ? [] : [turn.turn_id],
+        ),
+      );
       const shownTitle = (id: string | null, title: string | null) =>
         id !== null && hiddenTitles?.has(id) ? null : title;
       return {
@@ -441,9 +449,12 @@ export function sessionReads(
               hiddenTitles !== null,
               fromSlack ? "slack_instruction" : "web_text",
             );
+            const kept = deleted.get(turn.turn_id);
             return {
               ...turn,
-              message: hidden ? "" : turn.message,
+              ...kept,
+              // The setting wins over what was deleted.
+              message: hidden ? "" : (kept?.message ?? turn.message),
               message_hidden: hidden,
             };
           }),

@@ -52,6 +52,7 @@ function close(
       getReceipt: notReached,
       hiddenAgentRefs: notReached,
       auditHiddenTitles: notReached,
+      auditDeletedTexts: notReached,
       readEvents: notReached,
     },
   });

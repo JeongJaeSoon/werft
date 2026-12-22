@@ -8,7 +8,7 @@ import { and, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
-import { auditHiddenTitles } from "../sessions/audit-titles.ts";
+import { auditHiddenTitles, auditReads } from "../sessions/audit-reads.ts";
 import { partitionedSession } from "../testing/sessions.ts";
 import { createPostgresAuditSlackTextSetting } from "./workspace-settings.ts";
 
@@ -74,6 +74,20 @@ test("audit reads hide Slack text only once the primary owner turns it on, with 
   const ids = [fromSlack, named, fromWeb];
 
   expect(await auditHiddenTitles(db, workspaceId, ids)).toBeNull();
+
+  // The instruction every other read leaves out once Slack deleted it.
+  const deleted = () =>
+    auditReads(db).auditDeletedTexts(workspaceId, fromSlack, ["1"]);
+  await db
+    .update(schema.turns)
+    .set({ message: "deleted in Slack", terminalReason: "because" })
+    .where(eq(schema.turns.sessionId, fromSlack));
+  expect([...(await deleted())]).toEqual([
+    ["1", { message: "deleted in Slack", terminal_reason: "because" }],
+  ]);
+  expect(
+    await auditReads(db).auditDeletedTexts(randomUUID(), fromSlack, ["1"]),
+  ).toEqual(new Map());
 
   const set = (userId: string) =>
     createPostgresAuditSlackTextSetting(db).setAuditSlackTextHidden({

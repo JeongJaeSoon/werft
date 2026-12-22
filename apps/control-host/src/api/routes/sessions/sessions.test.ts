@@ -180,6 +180,7 @@ function app(
         getTurn: async () => null,
         getReceipt: async () => null,
         auditHiddenTitles: async () => null,
+        auditDeletedTexts: async () => new Map(),
         hiddenAgentRefs: async () => ({
           agentIds: new Set<string>(),
           releaseIds: new Set<string>(),
@@ -1590,6 +1591,7 @@ describe("POST /v1/sessions/{id}/recovery-decisions validation", () => {
         getTurn: async () => null,
         getReceipt: async () => null,
         auditHiddenTitles: async () => null,
+        auditDeletedTexts: async () => new Map(),
         hiddenAgentRefs: async () => ({
           agentIds: new Set<string>(),
           releaseIds: new Set<string>(),

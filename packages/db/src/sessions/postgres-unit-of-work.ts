@@ -148,7 +148,7 @@ import {
   users,
   workerLaunches,
 } from "../schema.ts";
-import { auditHiddenTitles, withheldTitle } from "./audit-titles.ts";
+import { auditReads, withheldTitle } from "./audit-reads.ts";
 import {
   closeWithoutSurface,
   type SessionCloseParticipation,
@@ -1901,8 +1901,7 @@ export function createPostgresSessionReader(
       );
     },
 
-    auditHiddenTitles: (ownerId, sessionIds) =>
-      auditHiddenTitles(db, ownerId, sessionIds),
+    ...auditReads(db),
 
     async listTurns(ownerId: string, sessionId: string, query: ListTurnsQuery) {
       const cursor = query.cursor ? decodeTurnCursor(query.cursor) : null;
