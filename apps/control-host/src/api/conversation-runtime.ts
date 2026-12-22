@@ -102,10 +102,14 @@ export function enrollmentSocketMounted(
   );
 }
 
-// The chart and Compose mount these only while the runtime is on.
-const runtimeCanEnroll = () =>
-  enrollmentSocketMounted() ||
-  kubernetesEnrollmentFromServiceAccount() !== null;
+/**
+ * Whether either way of enrolling is there. The chart and Compose mount these
+ * only while the runtime is on.
+ */
+export const runtimeCanEnroll = (
+  socketMounted: () => boolean = enrollmentSocketMounted,
+  kubernetes: () => unknown = kubernetesEnrollmentFromServiceAccount,
+) => socketMounted() || kubernetes() !== null;
 
 /**
  * The runtime is on when a bearer is set or a runtime can enrol for its own.
@@ -313,7 +317,7 @@ export function createOperatorConversationTurns(deps: {
   /** The runtime kinds this build installs; see `turnRunsHere`. */
   runtimeKinds: readonly string[];
   /** Whether a runtime is there to take the turn, whichever API it asks. */
-  runtimeThere: () => Promise<boolean>;
+  liveRuntimes: () => Promise<{ runtimes: number }>;
   now?: () => Date;
 }) {
   const now = deps.now ?? (() => new Date());
@@ -321,7 +325,7 @@ export function createOperatorConversationTurns(deps: {
     async run(request: OperatorTurnRequest): Promise<OperatorTurnResult> {
       // Before the turn is written: one nobody takes stays running until
       // its wait ends.
-      if (!(await deps.runtimeThere())) {
+      if ((await deps.liveRuntimes()).runtimes === 0) {
         return { outcome: "no_runtime" };
       }
       const agent = await deps.agents.get(

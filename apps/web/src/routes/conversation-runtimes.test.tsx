@@ -125,6 +125,53 @@ async function toastSaid(): Promise<string> {
 }
 
 describe("대화 런타임 자리", () => {
+  test("확인 창은 취소로 닫히고, 거두기를 보내는 동안에는 닫히지도 다시 눌리지도 않는다", async () => {
+    const user = await setupUser();
+    const id = crypto.randomUUID();
+    renderAt(PAGE, {
+      "GET /v1/auth/me": () => json(200, me()),
+      [`GET ${LIST}`]: () =>
+        json(200, {
+          tokens: [
+            {
+              id,
+              seat: "runtime-a",
+              origin: "enrolled",
+              enrolled_via: "socket",
+              pod_uid: null,
+              runtime_id: crypto.randomUUID(),
+              created_at: CREATED,
+              first_used_at: FIRST_USED,
+              turns_at_once: 8,
+              reported_at: REPORTED,
+              revoked_at: null,
+              revoke_reason: null,
+              held_turns: 0,
+            },
+          ],
+        }),
+      [`POST ${LIST}/${id}/revoke`]: () => new Promise<Response>(() => {}),
+    });
+    const ask = async () => {
+      await user.click(
+        await screen.findByRole("button", { name: "runtime-a 자리 거두기" }),
+      );
+      return screen.findByRole("dialog");
+    };
+
+    const cancelled = await ask();
+    // Only a live env token is worth the notice, and this one enrolled.
+    expect(screen.queryByText(/env 값에서 온 토큰/)).toBeNull();
+    await user.click(within(cancelled).getByRole("button", { name: "취소" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+
+    const confirm = within(await ask()).getByRole("button", { name: "거두기" });
+    await user.click(confirm);
+    await waitFor(() => expect(confirm.hasAttribute("disabled")).toBe(true));
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog")).not.toBeNull();
+  });
+
   test("픽스처는 서버가 보낼 수 있는 모양이다", () => {
     const tokens = [
       tokenOf(),

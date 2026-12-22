@@ -27,6 +27,7 @@ import {
   OPERATOR_TURN_MAX_REQUEST_BYTES,
   OPERATOR_TURN_MAX_TOKENS,
   OPERATOR_TURN_TAKE_MS,
+  runtimeCanEnroll,
   serveOperatorConversationTurns,
 } from "./conversation-runtime.ts";
 
@@ -43,6 +44,14 @@ const RELEASE = "release-1";
 const runtimeId = conversationRuntimeIdSchema.parse(crypto.randomUUID());
 
 describe("conversationRuntimeConfigFromEnv", () => {
+  test("a runtime can enrol by the socket or by Kubernetes, and by neither not", () => {
+    const yes = () => true;
+    const no = () => false;
+    expect(runtimeCanEnroll(yes, () => null)).toBe(true);
+    expect(runtimeCanEnroll(no, () => ({}))).toBe(true);
+    expect(runtimeCanEnroll(no, () => null)).toBe(false);
+  });
+
   test("off without the bearer and no way for a runtime to enrol", () => {
     const noDoor = () => false;
     expect(conversationRuntimeConfigFromEnv({}, noDoor)).toBeNull();
@@ -185,7 +194,9 @@ function operatorHarness(
   const ended: string[] = [];
   const operator = createOperatorConversationTurns({
     turns,
-    runtimeThere: async () => (await queue.runtimeReport()) !== null,
+    liveRuntimes: async () => ({
+      runtimes: (await queue.runtimeReport()) === null ? 0 : 1,
+    }),
     calls: {
       async issueOperatorTurn(input) {
         issued.push(input);

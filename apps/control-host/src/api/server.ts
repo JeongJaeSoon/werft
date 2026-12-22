@@ -2486,8 +2486,7 @@ const operatorTurns =
           agents: agentStore,
           catalog,
           runtimeKinds: installedRuntimeKinds,
-          runtimeThere: async () =>
-            (await runtimeEnrollment.live()).runtimes > 0,
+          liveRuntimes: () => runtimeEnrollment.live(),
         }),
         runtimeTokens: runtimeEnrollment.operator,
         logger,
