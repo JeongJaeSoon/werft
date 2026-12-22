@@ -416,6 +416,34 @@ describe("비용 추이 카드", () => {
     );
   });
 
+  test("펼침 단추와 이름 목록은 표가 이름 열을 접는 바로 그 폭에서 나타난다", async () => {
+    const user = await setupUser();
+    const { getByRole } = withPlatform(
+      <UsageCostTrend
+        series={response(FOUR, [
+          bucket("2026-10-24", ["4", "3", "2", "1"], "5"),
+        ])}
+        split="agent"
+        restCount={9}
+        days={7}
+      />,
+    );
+    await user.click(getByRole("button", { name: "표" }));
+    const table = document.querySelector<HTMLElement>("[data-narrow-at]");
+    const at = table?.getAttribute("data-narrow-at");
+    expect(at).toBeTruthy();
+    const slots = [
+      document.querySelector("button[aria-expanded]"),
+      document.querySelector('[data-slot="cost-trend-names"]'),
+    ].map((el) => el?.closest('[data-slot="grid-table-narrow-only"]'));
+    expect(slots.every((slot) => slot !== null && slot !== undefined)).toBe(
+      true,
+    );
+    // Both come from the table's own narrow width, not a width of their own.
+    for (const slot of slots)
+      expect(slot?.className).toContain(`width<${at}px`);
+  });
+
   test("좁은 표의 줄은 때와 합계만 두고, 누르면 이름과 값을 펼친다", async () => {
     const user = await setupUser();
     const { getByRole } = withPlatform(
@@ -509,7 +537,7 @@ describe("비용 추이 카드", () => {
       ]);
     });
 
-    test("$0.01보다 작은 눈금은 유효숫자 한 자리라 축 칸에서 줄바꿈되지 않는다", () => {
+    test("$0.01보다 작은 눈금은 그 눈금의 소수 자리까지 적고, 꼭대기는 최댓값을 올린 한 눈금이다", () => {
       withPlatform(
         <UsageCostTrend
           series={response(FOUR, [
@@ -520,21 +548,15 @@ describe("비용 추이 카드", () => {
           days={7}
         />,
       );
-      expect(ticks()).toEqual([
-        "$0.0008",
-        "$0.0006",
-        "$0.0004",
-        "$0.0002",
-        "$0",
-      ]);
+      expect(ticks()).toEqual(["$0.0006", "$0.0004", "$0.0002", "$0"]);
     });
 
     test("$0.01부터 $20 미만도 눈금이 서로 다르다", () => {
       for (const [cost, want] of [
-        ["0.01", ["$0.04", "$0.03", "$0.02", "$0.01", "$0.00"]],
-        ["0.03", ["$0.04", "$0.03", "$0.02", "$0.01", "$0.00"]],
+        ["0.01", ["$0.010", "$0.008", "$0.006", "$0.004", "$0.002", "$0"]],
+        ["0.03", ["$0.03", "$0.02", "$0.01", "$0.00"]],
         ["0.07", ["$0.08", "$0.06", "$0.04", "$0.02", "$0.00"]],
-        ["5.10", ["$8.00", "$6.00", "$4.00", "$2.00", "$0.00"]],
+        ["5.10", ["$6", "$4", "$2", "$0"]],
       ] as const) {
         const { unmount } = withPlatform(
           <UsageCostTrend
@@ -548,7 +570,21 @@ describe("비용 추이 카드", () => {
       }
     });
 
-    test("$20 이상이면 시안처럼 $20 단위의 정수 눈금이다", () => {
+    test("시안처럼 1·2·5 단위에 눈금 다섯 칸 안이라, 하루 최대 $25면 꼭대기가 $25다", () => {
+      withPlatform(
+        <UsageCostTrend
+          series={response(FOUR, [
+            bucket("2026-10-24", ["0", "0", "0", "0"], "9.00"),
+            one("25.00"),
+          ])}
+          split="agent"
+          days={7}
+        />,
+      );
+      expect(ticks()).toEqual(["$25", "$20", "$15", "$10", "$5", "$0"]);
+    });
+
+    test("$1 이상은 정수 눈금이고, 꼭대기는 최댓값을 올린 한 눈금이다", () => {
       withPlatform(
         <UsageCostTrend
           series={response(FOUR, [
@@ -559,7 +595,7 @@ describe("비용 추이 카드", () => {
           days={7}
         />,
       );
-      expect(ticks()).toEqual(["$60", "$45", "$30", "$15", "$0"]);
+      expect(ticks()).toEqual(["$60", "$40", "$20", "$0"]);
     });
 
     test("주 묶음처럼 천 달러를 넘는 눈금은 천 단위를 쉼표로 끊는다", () => {
@@ -570,7 +606,7 @@ describe("비용 추이 카드", () => {
           days={90}
         />,
       );
-      expect(ticks()).toEqual(["$12,360", "$9,270", "$6,180", "$3,090", "$0"]);
+      expect(ticks()).toEqual(["$15,000", "$10,000", "$5,000", "$0"]);
     });
   });
 });

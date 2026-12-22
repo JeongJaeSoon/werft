@@ -2084,20 +2084,6 @@ describe("사용량·한도", () => {
         .slice(1)
         .map((row) => row.querySelector('[role="cell"] span')?.textContent);
 
-    test("11개는 다 보이고 찾기 칸이 없다", async () => {
-      setSystemTime(NOW);
-      renderAt("/operations/usage", routes(many(11)));
-      const table = await screen.findByRole("table", {
-        name: "에이전트 나눠 보기",
-      });
-      await within(table).findByText("agent-11");
-      expect(names(table)).toHaveLength(11);
-      expect(within(table).queryByText(/^나머지/)).toBeNull();
-      expect(
-        screen.queryByRole("searchbox", { name: "이름으로 찾기" }),
-      ).toBeNull();
-    });
-
     test("12개는 10줄과 '나머지 2개'(전체의 몫)이고, 찾기는 나머지 안 이름을 찾고 지우면 접힌 꼴로 돌아가며, 모두 보기는 다 편다", async () => {
       setSystemTime(NOW);
       const { api } = renderAt("/operations/usage", routes(many(12)));

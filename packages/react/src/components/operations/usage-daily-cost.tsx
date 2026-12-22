@@ -8,6 +8,7 @@ import {
   GridTableCell,
   GridTableColumnHeader,
   GridTableHeader,
+  GridTableNarrowOnly,
   GridTableRow,
   SegmentedControl,
   SegmentedControlItem,
@@ -33,16 +34,16 @@ type Bucket = UsageSeriesResponse["buckets"][number];
 type Top = NonNullable<UsageSeriesResponse["top"]>[number];
 
 const BAR_CHART_HEIGHT_WITH_X_LABELS = "11.25rem";
-const DESIGN_Y_STEP_USD = 20;
-const Y_STEPS = 4;
-// Between the 0.002 and 0.01 steps yStep gives.
-const SUB_CENT_STEP = 0.005;
-// 1 or 2 × 10^n: every tick is distinct in its own precision, and a sub-cent
-// tick is one significant digit that fits the axis column.
+const Y_INTERVALS_MAX = 5;
+// 1, 2 or 5 × 10^n, the smallest step that needs at most five intervals, so
+// the top is the peak rounded up to a whole step (a $25 peak ends at $25).
 const yStep = (max: number) => {
-  const want = max / Y_STEPS;
-  const unit = 10 ** Math.floor(Math.log10(want));
-  return (want <= unit ? 1 : want <= 2 * unit ? 2 : 10) * unit;
+  const base = 10 ** Math.floor(Math.log10(max / Y_INTERVALS_MAX));
+  for (const factor of [1, 2, 5]) {
+    const step = Math.round(factor * base * 1e9) / 1e9;
+    if (max <= step * Y_INTERVALS_MAX + 1e-9) return step;
+  }
+  return 10 * base;
 };
 // A tooltip line keeps to the chart's width on a phone.
 const TIP_NAME_MAX = 24;
@@ -179,14 +180,16 @@ export function UsageCostTrend({
   );
   const byKey = new Map(rows.map((row) => [row.key, row]));
   const max = Math.max(0, ...rows.map((row) => row.total));
-  const designSteps = max >= DESIGN_Y_STEP_USD;
-  const step = designSteps || max === 0 ? undefined : yStep(max);
-  const subCent = step !== undefined && step < SUB_CENT_STEP;
-  const yMax = designSteps
-    ? Math.ceil(max / DESIGN_Y_STEP_USD) * DESIGN_Y_STEP_USD
-    : step === undefined
+  const step = max === 0 ? undefined : yStep(max);
+  const intervals =
+    step === undefined ? undefined : Math.ceil(max / step - 1e-9);
+  const yMax =
+    step === undefined || intervals === undefined
       ? undefined
-      : Y_STEPS * step;
+      : intervals * step;
+  // Below a cent a tick needs the decimals its step has.
+  const stepDecimals =
+    step === undefined ? 2 : Math.max(2, -Math.floor(Math.log10(step) + 1e-9));
   const tip = (row: CostTrendRow) =>
     [
       [
@@ -273,13 +276,17 @@ export function UsageCostTrend({
                 partial: row.partial,
                 segments: segments(row),
               }))}
-              {...(yMax === undefined ? {} : { yMax })}
+              {...(yMax === undefined || intervals === undefined
+                ? {}
+                : { yMax, yIntervals: intervals })}
               formatX={(x) => byKey.get(x)?.label ?? x}
               formatY={(y) =>
-                designSteps
+                step !== undefined && step >= 1
                   ? `$${Math.round(y).toLocaleString("en-US")}`
-                  : subCent
-                    ? `$${Number(y.toPrecision(1))}`
+                  : stepDecimals > 2
+                    ? y === 0
+                      ? "$0"
+                      : `$${y.toFixed(stepDecimals)}`
                     : format.usd(y)
               }
               formatTip={(d) => {
@@ -421,37 +428,43 @@ function CostRow({
   return (
     <GridTableRow>
       <GridTableCell className="flex-col items-stretch gap-1 tabular-nums">
-        <span className="truncate @max-md:hidden">{when}</span>
-        <button
-          type="button"
-          aria-expanded={open}
-          aria-controls={listId}
-          onClick={() => setOpen(!open)}
-          className="hidden min-w-0 cursor-pointer items-center gap-1 border-0 bg-transparent p-0 text-start text-inherit focus-visible:outline-2 focus-visible:outline-focus-ring focus-visible:outline-offset-2 @max-md:flex"
-        >
+        <span className="flex min-w-0 items-center gap-1">
           <span className="min-w-0 truncate">{when}</span>
-          <ChevronDown
-            aria-hidden="true"
-            className={
-              open ? "size-4 flex-none rotate-180" : "size-4 flex-none"
-            }
-          />
-        </button>
-        <div
-          id={listId}
-          data-slot="cost-trend-names"
-          hidden={!open}
-          className="grid-cols-[minmax(0,1fr)_max-content] gap-x-3 text-caption text-muted-foreground leading-5 @md:hidden [&:not([hidden])]:grid"
-        >
-          {columns.map((column, index) => (
-            <span key={column.id} className="contents">
-              <span className="truncate">{column.name}</span>
-              <span className="text-end tabular-nums">
-                {usd(values[index] ?? 0)}
+          <GridTableNarrowOnly className="flex-none">
+            <button
+              type="button"
+              aria-label={row.label}
+              aria-expanded={open}
+              aria-controls={listId}
+              onClick={() => setOpen(!open)}
+              className="inline-flex cursor-pointer border-0 bg-transparent p-0 text-inherit focus-visible:outline-2 focus-visible:outline-focus-ring focus-visible:outline-offset-2"
+            >
+              <ChevronDown
+                aria-hidden="true"
+                className={
+                  open ? "size-4 flex-none rotate-180" : "size-4 flex-none"
+                }
+              />
+            </button>
+          </GridTableNarrowOnly>
+        </span>
+        <GridTableNarrowOnly className="flex-col items-stretch">
+          <div
+            id={listId}
+            data-slot="cost-trend-names"
+            hidden={!open}
+            className="grid-cols-[minmax(0,1fr)_max-content] gap-x-3 text-caption text-muted-foreground leading-5 [&:not([hidden])]:grid"
+          >
+            {columns.map((column, index) => (
+              <span key={column.id} className="contents">
+                <span className="truncate">{column.name}</span>
+                <span className="text-end tabular-nums">
+                  {usd(values[index] ?? 0)}
+                </span>
               </span>
-            </span>
-          ))}
-        </div>
+            ))}
+          </div>
+        </GridTableNarrowOnly>
       </GridTableCell>
       <GridTableCell>
         <span className="min-w-0 truncate" title={usd(row.total)}>
