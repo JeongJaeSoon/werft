@@ -28,7 +28,7 @@ type Owed = {
   installation_id: string;
   channel_id: string;
   routine_name: string;
-  app_id: string | null;
+  app_id: string;
   locale: UserLocale | null;
   has_post: boolean;
   /** The post's ts once Slack has it. */
@@ -73,9 +73,8 @@ export function createPostgresLookAroundPosts(
         JOIN routines r ON r.id = rr.routine_id
           AND r.agent_id = p.agent_id AND r.workspace_id = p.workspace_id
         JOIN agents a ON a.id = p.agent_id
-        LEFT JOIN slack_installations i ON i.id = r.installation_id
-        LEFT JOIN slack_apps sa ON sa.app_id = i.app_id
-          AND sa.agent_id = p.agent_id
+        JOIN slack_installations i ON i.id = r.installation_id
+        JOIN slack_apps sa ON sa.app_id = i.app_id AND sa.agent_id = p.agent_id
         LEFT JOIN slack_outbox post
           ON post.dedupe_key = 'look_around_post:' || p.routine_run_id::text
         WHERE p.source_kind = 'look_around' AND p.state = 'open'
@@ -87,7 +86,6 @@ export function createPostgresLookAroundPosts(
         LIMIT ${limit}`),
     );
     for (const row of owed) {
-      if (row.app_id === null) continue;
       const locale = row.locale ?? DEFAULT_USER_LOCALE;
       const place = {
         workspaceId: row.workspace_id,
