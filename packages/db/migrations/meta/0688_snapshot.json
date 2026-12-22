@@ -1,6 +1,6 @@
 {
-  "id": "3143324e-eb8d-4143-9bac-0998625e66e7",
-  "prevId": "9c5f63db-147c-476d-8960-137b4a8d22f2",
+  "id": "b3d7d836-cece-48bf-903a-e1946fb94cfc",
+  "prevId": "3143324e-eb8d-4143-9bac-0998625e66e7",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -5894,6 +5894,13 @@
         },
         "web_search_off": {
           "name": "web_search_off",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "public_web_read": {
+          "name": "public_web_read",
           "type": "boolean",
           "primaryKey": false,
           "notNull": true,
@@ -26651,6 +26658,13 @@
         },
         "host_truncated": {
           "name": "host_truncated",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "credential_route": {
+          "name": "credential_route",
           "type": "boolean",
           "primaryKey": false,
           "notNull": true,
