@@ -1,10 +1,13 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
-import type {
-  AgentGitHub,
-  RoutineLocalTime,
-  RoutineTimeZone,
+import {
+  type AgentGitHub,
+  permissionModeOf,
+  type RoutineLocalTime,
+  type RoutineTimeZone,
+  SESSION_SCOPE_VALUES,
+  specSourceSchema,
 } from "@werft-ai/contracts";
 import * as schema from "@werft-ai/db";
 import {
@@ -48,6 +51,7 @@ import {
   werftMcpToolNames,
 } from "@werft-ai/platform";
 import { acceptAllCheckpoints } from "@werft-ai/platform/testing/checkpoints";
+import { approvalInputHash } from "@werft-ai/runtime-core";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq } from "drizzle-orm";
 import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
@@ -127,16 +131,17 @@ beforeEach(async () => {
   db = drizzle(client, { schema });
   pushes = [];
   realServices = null;
+  const authorization = createAuthorizationPolicy({
+    identity: schema.createDatabaseIdentityReader(db),
+    agents: schema.createDatabaseAgentAuthority(db),
+    sessions: schema.createPostgresSessionShareStore(db),
+  });
   werftParts = werftMcpParts(
     { version: WERFT_VERSION },
     {
       statusStore: createPostgresWerftStatusStore(db),
       responseLanguageOf: (sessionId) => sessionResponseLanguage(db, sessionId),
-      authorization: createAuthorizationPolicy({
-        identity: schema.createDatabaseIdentityReader(db),
-        agents: schema.createDatabaseAgentAuthority(db),
-        sessions: schema.createPostgresSessionShareStore(db),
-      }),
+      authorization,
     },
   );
   const store = createPostgresGitHubMcpStore(db);
@@ -173,6 +178,7 @@ beforeEach(async () => {
       grantKey: GRANT_KEY,
       handle: createGitHubMcpServer({
         store,
+        authorization,
         services: (bound) =>
           realServices?.(bound) ?? {
             pushRequests: {
@@ -590,6 +596,237 @@ describe("the built-in github MCP server on stored rows", () => {
       principal: { kind: "user", id: userId },
       userId,
       agentId,
+    });
+  });
+
+  // The engine asks a person for a merge, review or workflow call. A worker
+  // that skips that stage and calls the server is held to the same records.
+  describe("a merge in a session whose engine asks a person", () => {
+    const MERGE = "mcp__github__merge_pull_request";
+    const args = (id: string) => ({ push_request_id: id });
+    const merge = (token: unknown, id: string) =>
+      relay(token, {
+        jsonrpc: "2.0",
+        id: 1,
+        method: "tools/call",
+        params: { name: "merge_pull_request", arguments: args(id) },
+      });
+    // `approval_missing`, or what lies past the check: the merge service,
+    // which these tests leave unwired.
+    const outcome = (answer: { status: number; body: unknown }) => {
+      const text = (
+        answer.body as { result: { content: Array<{ text: string }> } }
+      ).result.content[0]?.text;
+      const body = JSON.parse(text ?? "{}") as {
+        refusal?: { code: string; details?: { reason_code?: string } };
+      };
+      return body.refusal?.details?.reason_code ?? body.refusal?.code;
+    };
+    const asking = async () => {
+      const seed = await seeded();
+      const [row] = await db
+        .select({ specSource: schema.sessions.specSource })
+        .from(schema.sessions)
+        .where(eq(schema.sessions.id, seed.claim.session_id));
+      const source = specSourceSchema.parse(row?.specSource);
+      const asks = {
+        ...source,
+        connection: { ...source.connection, kind: "litellm" as const },
+        model: "gpt-5",
+      };
+      expect(permissionModeOf(asks)).toBe("default");
+      await db
+        .update(schema.sessions)
+        .set({ specSource: asks })
+        .where(eq(schema.sessions.id, seed.claim.session_id));
+      const [turn] = await db
+        .select({ id: schema.turns.id })
+        .from(schema.turns)
+        .where(eq(schema.turns.sessionId, seed.claim.session_id));
+      const allow = async (
+        id: string,
+        overrides: {
+          attemptId?: string;
+          tool?: string;
+          /** Kept for the session, given by this person. */
+          keptBy?: string;
+          decision?: "deny";
+          /** Given before who allowed was recorded. */
+          unrecorded?: true;
+          /** What the worker said of it. */
+          settled?: "cancelled";
+          /** Parked, its grant's call not yet spent. */
+          parked?: true;
+        } = {},
+      ) => {
+        const requestId = `req-${randomUUID()}`;
+        const [owner] = await db
+          .select({ ownerId: schema.sessions.ownerId })
+          .from(schema.sessions)
+          .where(eq(schema.sessions.id, seed.claim.session_id));
+        const kept =
+          overrides.keptBy === undefined
+            ? {}
+            : {
+                sessionAllowSubject: {
+                  principal: {
+                    kind: "user",
+                    id: overrides.keptBy,
+                    workspace_id: owner?.ownerId,
+                    role: "admin",
+                    scopes: [...SESSION_SCOPE_VALUES],
+                  },
+                  actor_user_id: overrides.keptBy,
+                  surface: { kind: "web" },
+                },
+              };
+        await db.insert(schema.pendingRequests).values({
+          requestId,
+          sessionId: seed.claim.session_id,
+          turnId: turn?.id ?? 0,
+          attemptId: overrides.attemptId ?? seed.claim.attempt_id,
+          kind: "permission",
+          payload: {},
+          inputHash: approvalInputHash(overrides.tool ?? MERGE, args(id)),
+          tool: overrides.tool ?? MERGE,
+          expiresAt: new Date(Date.now() + 60_000),
+          answer: {
+            request_id: requestId,
+            kind: "permission",
+            decision: overrides.decision ?? "allow",
+            ...(overrides.keptBy === undefined ? {} : { remember: "session" }),
+          },
+          ...(overrides.unrecorded ? {} : { allowSubject: { by: "test" } }),
+          ...(overrides.settled === undefined
+            ? {}
+            : {
+                settledAt: new Date(),
+                settledOutcome: overrides.settled,
+              }),
+          ...(overrides.parked ? { parkedAt: new Date() } : {}),
+          ...kept,
+        });
+        if (overrides.parked) {
+          await db.insert(schema.permissionGrants).values({
+            requestId,
+            sessionId: seed.claim.session_id,
+            turnId: turn?.id ?? 0,
+          });
+        }
+      };
+      return { ...seed, allow };
+    };
+
+    test("with no allow on record, it is refused before the merge service", async () => {
+      const { token } = await asking();
+      expect(outcome(await merge(token, randomUUID()))).toBe(
+        "approval_missing",
+      );
+    });
+
+    test("an allow of other arguments, or of another attempt, lets nothing run", async () => {
+      const { token, allow } = await asking();
+      const id = randomUUID();
+      await allow(randomUUID());
+      await allow(id, { attemptId: `att-${randomUUID()}` });
+      await allow(id, { tool: "mcp__github__submit_review" });
+      expect(outcome(await merge(token, id))).toBe("approval_missing");
+    });
+
+    test("a denial, or an allow from before who allowed was recorded, lets nothing run", async () => {
+      const { token, allow } = await asking();
+      const id = randomUUID();
+      await allow(id, { decision: "deny" });
+      await allow(id, { unrecorded: true });
+      expect(outcome(await merge(token, id))).toBe("approval_missing");
+    });
+
+    test("an allow of a turn that ended runs nothing", async () => {
+      const { token, allow, claim } = await asking();
+      const id = randomUUID();
+      await allow(id);
+      await db
+        .update(schema.turns)
+        .set({ status: "completed" })
+        .where(eq(schema.turns.sessionId, claim.session_id));
+      expect(outcome(await merge(token, id))).toBe("approval_missing");
+    });
+
+    test("an allow kept for the session covers its own tool only, and not one the run never took or a parked one not yet spent", async () => {
+      const { token, allow, userId } = await asking();
+      await allow(randomUUID(), {
+        keptBy: userId,
+        tool: "mcp__github__submit_review",
+      });
+      await allow(randomUUID(), { keptBy: userId, settled: "cancelled" });
+      await allow(randomUUID(), { keptBy: userId, parked: true });
+      expect(outcome(await merge(token, randomUUID()))).toBe(
+        "approval_missing",
+      );
+    });
+
+    test("an allow of this very call runs it once; the same call again is refused", async () => {
+      const { token, allow } = await asking();
+      const id = randomUUID();
+      await allow(id);
+      expect(outcome(await merge(token, id))).toBe("internal_error");
+      expect(outcome(await merge(token, id))).toBe("approval_missing");
+    });
+
+    test("an allow kept for the session runs other calls of the tool while its giver may approve", async () => {
+      const { token, allow, userId } = await asking();
+      await allow(randomUUID(), { keptBy: userId });
+      expect(outcome(await merge(token, randomUUID()))).toBe("internal_error");
+      // The giver leaves the workspace; another admin stays.
+      const [left] = await db
+        .select({ workspaceId: schema.memberships.workspaceId })
+        .from(schema.memberships)
+        .where(eq(schema.memberships.userId, userId));
+      const stays = randomUUID();
+      await db.insert(schema.users).values({
+        id: stays,
+        email: `${stays}@example.invalid`,
+        passwordHash: "argon2id$placeholder",
+        displayName: "admin",
+      });
+      await db.insert(schema.memberships).values({
+        workspaceId: left?.workspaceId ?? "",
+        userId: stays,
+        role: "admin",
+      });
+      await db
+        .delete(schema.memberships)
+        .where(eq(schema.memberships.userId, userId));
+      expect(outcome(await merge(token, randomUUID()))).toBe(
+        "approval_missing",
+      );
+    });
+
+    test("an allow kept for the session runs nothing once a caller limit refuses the turn's requester", async () => {
+      const { token, allow, userId, agentId } = await asking();
+      await allow(randomUUID(), { keptBy: userId });
+      const [member] = await db
+        .select({ workspaceId: schema.memberships.workspaceId })
+        .from(schema.memberships)
+        .where(eq(schema.memberships.userId, userId));
+      await db
+        .insert(schema.agentUsage)
+        .values({ agentId, workspaceId: member?.workspaceId ?? "" })
+        .onConflictDoNothing();
+      await db.insert(schema.agentCallerLimits).values({
+        agentId,
+        workspaceId: member?.workspaceId ?? "",
+        toolsDeny: ["Read"],
+        targetKind: "workspace",
+      });
+      expect(outcome(await merge(token, randomUUID()))).toBe(
+        "approval_missing",
+      );
+    });
+
+    test("in a session whose engine runs in auto mode, it runs with no allow, as before", async () => {
+      const { token } = await seeded();
+      expect(outcome(await merge(token, randomUUID()))).toBe("internal_error");
     });
   });
 

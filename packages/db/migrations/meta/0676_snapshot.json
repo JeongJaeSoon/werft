@@ -1,6 +1,6 @@
 {
-  "id": "063003c3-36ab-4074-a910-4fa5de1b845b",
-  "prevId": "915c0f20-40ad-48c9-9fe2-ce98f2e7349f",
+  "id": "a75c0b22-1a80-4f4b-a93a-5b4d0f8fb05f",
+  "prevId": "063003c3-36ab-4074-a910-4fa5de1b845b",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -22077,6 +22077,57 @@
           "value": "(\"session_achievements\".\"reviewed_by\" IS NULL) = (\"session_achievements\".\"reviewed_at\" IS NULL)"
         }
       },
+      "isRLSEnabled": false
+    },
+    "public.approval_spends": {
+      "name": "approval_spends",
+      "schema": "",
+      "columns": {
+        "request_id": {
+          "name": "request_id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "session_id": {
+          "name": "session_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "spent_at": {
+          "name": "spent_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "approval_spends_request_id_pending_requests_request_id_fk": {
+          "name": "approval_spends_request_id_pending_requests_request_id_fk",
+          "tableFrom": "approval_spends",
+          "tableTo": "pending_requests",
+          "columnsFrom": ["request_id"],
+          "columnsTo": ["request_id"],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "approval_spends_session_id_sessions_id_fk": {
+          "name": "approval_spends_session_id_sessions_id_fk",
+          "tableFrom": "approval_spends",
+          "tableTo": "sessions",
+          "columnsFrom": ["session_id"],
+          "columnsTo": ["id"],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
       "isRLSEnabled": false
     },
     "public.audit_export_backfills": {
