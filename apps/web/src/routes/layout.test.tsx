@@ -11,6 +11,7 @@ import {
   SCOPE,
   WORKSPACE_ID,
 } from "../test-support/fake-api.ts";
+import { workSession, workSessionDetail } from "../test-support/fake-work.ts";
 import { appHarness, WAITING_SESSIONS } from "../test-support/render-app.tsx";
 
 const { renderAt, screen, waitFor, within } = await appHarness();
@@ -248,6 +249,40 @@ describe("app shell", () => {
     expect(
       region.querySelector('[data-slot="avatar"]')?.textContent,
     ).toBe("서윤");
+  });
+
+  for (const [path, title] of [
+    ["/inbox", "수신함 · Werft"],
+    ["/agents", "에이전트 · Werft"],
+    ["/settings/preferences", "언어·테마 · Werft"],
+  ] as const) {
+    test(`${path} names itself in the browser tab: ${title}`, async () => {
+      renderAt(path, signedIn);
+      await waitFor(() => expect(document.title).toBe(title));
+    });
+  }
+
+  test("the login screen names itself in the browser tab", async () => {
+    renderAt("/login", {
+      "GET /v1/auth/me": () => apiError(401, "UNAUTHORIZED", "Unauthorized"),
+    });
+    const heading = await screen.findByRole("heading", { level: 1 });
+    await waitFor(() =>
+      expect(document.title).toBe(`${heading.textContent} · Werft`),
+    );
+  });
+
+  test("a session names the tab after its title, without the status beside it", async () => {
+    const session = workSession("결제 웹훅 재시도", "idle");
+    renderAt(`/sessions/${session.id}`, {
+      ...signedIn,
+      [`GET /v1/sessions/${session.id}`]: () =>
+        json(200, workSessionDetail(session)),
+    });
+    await screen.findByRole("heading", { level: 1 });
+    await waitFor(() =>
+      expect(document.title).toBe("결제 웹훅 재시도 · Werft"),
+    );
   });
 
   test("the workspace name links to the first screen", async () => {
