@@ -462,6 +462,7 @@ describe("i18n", () => {
     "dm.notStarted.connection",
     "workspace.webFetchHint",
     "networkAccess.error.credential_route_host",
+    "networkAccess.notice.credentialRoute",
     "decisionModel.add",
     "error.RELEASE_SPEC_UNAVAILABLE",
     "permission.agent.ownerless.manage",

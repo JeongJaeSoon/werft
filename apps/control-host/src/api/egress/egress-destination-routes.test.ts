@@ -542,7 +542,7 @@ describe("addresses on the internal network", () => {
     });
   });
 
-  test("[보안] another name for a model connection's endpoint: refused as any name on a private address is (resolves_to_private), saved when on a public one", async () => {
+  test("[보안] another name for a model connection's endpoint: judged as any name is, refused on a private or NAT64 address, saved on a public one", async () => {
     for (const endpoint of [
       "https://db.corp:5432",
       "https://llm.example.com",
@@ -558,16 +558,16 @@ describe("addresses on the internal network", () => {
         origin: "import",
       });
     }
-    for (const host of ["alias.corp", "nat64-alias.corp"]) {
+    for (const [host, reason] of [
+      ["alias.corp", "resolves_to_private"],
+      ["nat64-alias.corp", "address_not_allowed"],
+    ] as const) {
       expect([
         host,
         await refusal(
           service.add(admin(), { host, port: 5432, acknowledge_private: true }),
         ),
-      ]).toEqual([
-        host,
-        { code: "BAD_REQUEST", reason: "resolves_to_private" },
-      ]);
+      ]).toEqual([host, { code: "BAD_REQUEST", reason }]);
     }
     const { destination } = await service.add(admin(), {
       host: "cdn-alias.example",
