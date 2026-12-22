@@ -7,6 +7,7 @@ import type {
   TaskProposalId,
   TaskProposalStartResult,
   TaskProposalState,
+  TaskProposalWithdrawnReason,
   UserId,
 } from "@werft-ai/contracts";
 import type { RepositoryReadLocation } from "@werft-ai/contracts/repository-reads";
@@ -68,6 +69,18 @@ export interface TaskProposalStore {
     channelId: string;
     ts: string;
   }): Promise<{ withdrawn: ClosedTaskProposal[] }>;
+  /**
+   * Withdraws the agent's look-around proposal for its target, if it is
+   * still open; whether it did.
+   */
+  withdrawForTarget(input: {
+    proposalId: TaskProposalId;
+    agentId: string;
+    reason: Extract<
+      TaskProposalWithdrawnReason,
+      "target_gone" | "target_closed"
+    >;
+  }): Promise<boolean>;
   /**
    * What a press on the proposal's [Start] reads of it, its thread and its
    * turn, in whatever state it is; null when the agent has no such proposal.

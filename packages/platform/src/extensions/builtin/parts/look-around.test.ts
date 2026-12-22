@@ -1,8 +1,12 @@
 import { describe, expect, test } from "bun:test";
+import type { LookAroundTargetKey, TaskProposalId } from "@werft-ai/contracts";
+import type { LookAroundTargetReading } from "../../../routines/index.ts";
 import type { WerftMcpCall } from "../part.ts";
 import {
+  LOOK_AROUND_TARGETS_PER_CALL,
   type LookAroundProposalInput,
   type LookAroundProposalOutcome,
+  type LookAroundTargetDue,
   lookAroundPart,
   WERFT_PROPOSE_TASK_TOOL,
 } from "./look-around.ts";
@@ -13,9 +17,32 @@ const CALL: WerftMcpCall = {
   requestId: "req-1",
 };
 
-function partWith(outcome: LookAroundProposalOutcome, inRun = true) {
+const RUN = {
+  workspaceId: "ws-1",
+  agentId: "agent-1",
+  routineId: "routine-1",
+  sources: [
+    { id: "src-issues", kind: "issues" as const, repositoryId: "repo-1" },
+  ],
+};
+
+const key = (n: number) =>
+  JSON.stringify(["src-issues", "number", n]) as LookAroundTargetKey;
+
+function partWith(
+  outcome: LookAroundProposalOutcome,
+  inRun = true,
+  options: {
+    readings?: Record<string, LookAroundTargetReading>;
+    due?: LookAroundTargetDue[] | Error;
+  } = {},
+) {
   const asked: { call: WerftMcpCall; input: LookAroundProposalInput }[] = [];
   const checked: WerftMcpCall[] = [];
+  const read: string[] = [];
+  const dueAsked: unknown[] = [];
+  const withdrawn: unknown[] = [];
+  const warned: string[] = [];
   const [tool] =
     lookAroundPart({
       store: {
@@ -23,14 +50,30 @@ function partWith(outcome: LookAroundProposalOutcome, inRun = true) {
           checked.push(call);
           return inRun;
         },
+        lookAroundRun: async () => (inRun ? RUN : null),
         propose: async (call, input) => {
           asked.push({ call, input });
           return outcome;
         },
+        targetsDue: async (routine, input) => {
+          dueAsked.push({ routine, ...input });
+          if (options.due instanceof Error) throw options.due;
+          return options.due ?? [];
+        },
+        withdrawForTarget: async (routine, input) => {
+          withdrawn.push({ routine, ...input });
+          return true;
+        },
       },
+      readTarget: async (scope, target) => {
+        expect(scope).toBe(RUN);
+        read.push(target);
+        return options.readings?.[target] ?? "open";
+      },
+      logger: { warn: (message) => warned.push(message) },
     }).tools ?? [];
   if (tool === undefined) throw new Error("no tool");
-  return { tool, asked, checked };
+  return { tool, asked, checked, read, dueAsked, withdrawn, warned };
 }
 
 const ARGS = {
@@ -129,5 +172,86 @@ describe("propose_task", () => {
     }).tool.call(ARGS, CALL);
     expect(refused.isError).toBe(true);
     expect(refused.content[0]?.text).toStartWith("Refused");
+  });
+});
+
+describe("propose_task: the target as the server reads it", () => {
+  const opened = { outcome: "opened", expiresAt: new Date() } as const;
+
+  test("its state when proposed is what the server read, open or closed; anything else is none", async () => {
+    for (const [reading, stored] of [
+      ["open", "open"],
+      ["closed", "closed"],
+      ["unknown", null],
+      ["gone", null],
+      ["moved", null],
+    ] as const) {
+      const { tool, asked, read } = partWith(opened, true, {
+        readings: { [key(7)]: reading },
+      });
+      await tool.call(ARGS, CALL);
+      expect(read).toEqual([key(7)]);
+      expect(asked[0]?.input.targetState).toBe(stored);
+    }
+  });
+
+  test("a place the run does not have, or no run, reads nothing and looks at no other proposal", async () => {
+    const elsewhere = partWith(opened);
+    await elsewhere.tool.call({ ...ARGS, source_id: "src-other" }, CALL);
+    expect(elsewhere.read).toEqual([]);
+    expect(elsewhere.asked[0]?.input.targetState).toBeNull();
+    const none = partWith(opened, false);
+    await none.tool.call(ARGS, CALL);
+    expect([none.read, none.dueAsked]).toEqual([[], []]);
+  });
+
+  const due = (n: number, proposedState: "open" | "closed" | null) => ({
+    proposalId: `p-${n}` as TaskProposalId,
+    target: key(n),
+    proposedState,
+  });
+
+  test("the routine's other open proposals are looked at, a few a call: gone ones and ones closed since are withdrawn", async () => {
+    const { tool, asked, dueAsked, withdrawn } = partWith(opened, true, {
+      due: [
+        due(1, "open"),
+        due(2, "open"),
+        due(3, null),
+        due(4, "closed"),
+        due(5, "open"),
+        due(6, "open"),
+      ],
+      readings: {
+        [key(1)]: "gone",
+        [key(2)]: "closed",
+        [key(3)]: "closed",
+        [key(4)]: "closed",
+        [key(5)]: "unknown",
+        [key(6)]: "moved",
+      },
+    });
+    await tool.call(ARGS, CALL);
+    const routine = { workspaceId: "ws-1", routineId: "routine-1" };
+    expect(dueAsked).toEqual([
+      {
+        routine,
+        limit: LOOK_AROUND_TARGETS_PER_CALL,
+        except: asked[0]?.input.proposalId,
+      },
+    ]);
+    expect(withdrawn).toEqual([
+      { routine, proposalId: "p-1", reason: "target_gone" },
+      { routine, proposalId: "p-2", reason: "target_closed" },
+    ]);
+  });
+
+  test("a look that fails leaves the call's answer as it was, and is logged", async () => {
+    const { tool, warned } = partWith(opened, true, {
+      due: new Error("store down"),
+    });
+    const result = await tool.call(ARGS, CALL);
+    expect(result.isError).toBeUndefined();
+    expect(result.content[0]?.text).toStartWith("Proposed");
+    expect(warned).toEqual(["Look-around targets not looked at"]);
   });
 });

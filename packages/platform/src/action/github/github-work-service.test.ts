@@ -69,6 +69,9 @@ function harness(
     getBranchHead: async () => {
       throw new Error("not used");
     },
+    itemState: async () => {
+      throw new Error("not used");
+    },
     readTree: async () => {
       throw new Error("not used");
     },

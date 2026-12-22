@@ -14,6 +14,7 @@ import {
   type AuthorizationPolicy,
   SessionServiceError,
 } from "../access-control/index.ts";
+import type { LookAroundTargetVerdict } from "../routines/index.ts";
 import { type InboundContext, inboundHandling } from "../surface/index.ts";
 import type {
   SessionLinkRecord,
@@ -175,7 +176,15 @@ export async function startTaskProposal(
       | "recordSession"
       | "reopen"
       | "recordStartPost"
+      | "withdrawForTarget"
     >;
+    /**
+     * A look-around proposal's target read again now, against its state when
+     * proposed; without it none is read.
+     */
+    lookAroundTarget?(
+      proposal: StartableTaskProposal,
+    ): Promise<LookAroundTargetVerdict>;
     links: Pick<SessionLinkStore, "find">;
     threads: Pick<ThreadSessionRouter, "reserveLink" | "open">;
     tasks: Pick<ConversationTaskStore, "dropUnopenedLink">;
@@ -347,6 +356,39 @@ export async function startTaskProposal(
   // own, not in the list's thread, which holds every card of the run.
   const { lookAround } = proposal;
   const listed = lookAround !== null && thread.threadTs !== lookAround.cardTs;
+  // Its issue or pull request read again: one gone, or closed since it was
+  // proposed, is withdrawn; one that cannot be read now stays open.
+  if (
+    lookAround !== null &&
+    proposal.state === "open" &&
+    deps.lookAroundTarget !== undefined
+  ) {
+    const verdict = await deps.lookAroundTarget(proposal);
+    if (verdict.kind === "unknown") {
+      await deps.tellPresser(press, { message: "proposalTargetUnread" });
+      return not("refused", "target_unread");
+    }
+    if (verdict.kind === "withdraw") {
+      if (
+        await deps.store.withdrawForTarget({ ...key, reason: verdict.reason })
+      ) {
+        await deps.tellPresser(press, {
+          message:
+            verdict.reason === "target_gone"
+              ? "proposalTargetGone"
+              : "proposalTargetClosed",
+        });
+        return not("refused", verdict.reason);
+      }
+      // Started, or closed, in between: as it is now.
+      const now = await deps.store.startable(key);
+      if (now?.state === "started") return not("already_started", "started");
+      return not(
+        now?.state === "expired" ? "expired" : "unavailable",
+        "not_open",
+      );
+    }
+  }
   if (proposal.state !== "started") {
     // Another message opened the thread's work since it was proposed.
     const held = listed

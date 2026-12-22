@@ -38,14 +38,22 @@ export type LookAroundImportance =
 
 /**
  * Why a proposal was withdrawn: its source message was deleted, or work was
- * opened in its thread by another way than its [Start].
+ * opened in its thread by another way than its [Start]; a look-around one's
+ * issue or pull request was found gone, or closed after it was proposed.
  */
 export const TASK_PROPOSAL_WITHDRAWN_REASON_VALUES = [
   "source_deleted",
   "thread_work",
+  "target_gone",
+  "target_closed",
 ] as const;
 export type TaskProposalWithdrawnReason =
   (typeof TASK_PROPOSAL_WITHDRAWN_REASON_VALUES)[number];
+
+/** A look-around proposal's issue or pull request as read when proposed. */
+export const LOOK_AROUND_TARGET_STATE_VALUES = ["open", "closed"] as const;
+export type LookAroundTargetState =
+  (typeof LOOK_AROUND_TARGET_STATE_VALUES)[number];
 
 /** What came of a proposal, recorded with no score. */
 export const TASK_PROPOSAL_OUTCOME_VALUES = [

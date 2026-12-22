@@ -117,6 +117,7 @@ function harness(
       throw new Error("not used");
     },
     getPullRequest: unused,
+    itemState: unused,
     setPullRequestState: unused,
     mergePullRequest: unused,
     upsertComment: unused,

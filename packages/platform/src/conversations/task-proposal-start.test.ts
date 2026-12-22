@@ -20,6 +20,7 @@ import type {
   SessionLinkRecord,
   SessionLinkReservation,
 } from "../surface/ports/session-link-store.ts";
+import type { LookAroundTargetVerdict } from "../routines/index.ts";
 import type { StartableTaskProposal } from "./ports/task-proposal-store.ts";
 import { SOURCE_SET_LIMIT } from "./source-sets.ts";
 import {
@@ -84,6 +85,12 @@ let infos: { message: string; fields: Record<string, unknown> | undefined }[];
 /** The look-around proposals a post was put up for, and Slack's answer. */
 let putUp: string[];
 let postTaken: string | null;
+/** A look-around target read again at the press; undefined reads none. */
+let targetNow: LookAroundTargetVerdict | undefined;
+let targetReads: number;
+let withdrawals: string[];
+/** Who wins when the press withdraws: a start in between takes it. */
+let startedInBetween: boolean;
 
 const presser = () => crypto.randomUUID();
 let PRESSER: string;
@@ -190,7 +197,23 @@ const run = (input = press(), words?: ProposalStarterWords) =>
           proposal.lookAround.startPostTs ??= ts;
           return proposal.lookAround.startPostTs;
         },
+        async withdrawForTarget({ reason }) {
+          if (startedInBetween) proposal.state = "started";
+          if (proposal.state !== "open") return false;
+          proposal.state = "withdrawn";
+          withdrawals.push(reason);
+          return true;
+        },
       },
+      ...(targetNow === undefined
+        ? {}
+        : {
+            lookAroundTarget: async (of: StartableTaskProposal) => {
+              expect(of.proposalId).toBe(proposal.proposalId);
+              targetReads += 1;
+              return targetNow as LookAroundTargetVerdict;
+            },
+          }),
       links: {
         find: async (_installation, ref) =>
           held?.surfaceRef === ref ? held : null,
@@ -326,6 +349,10 @@ beforeEach(() => {
   infos = [];
   putUp = [];
   postTaken = POST;
+  targetNow = undefined;
+  targetReads = 0;
+  withdrawals = [];
+  startedInBetween = false;
 });
 
 describe("a press of a proposal's [Start]", () => {
@@ -1127,5 +1154,58 @@ describe("a press of a look-around proposal's card", () => {
     expect(starts).toEqual([]);
     expect(putUp).toEqual([]);
     expect(reserved).toEqual([]);
+  });
+
+  test("its target read again: gone or closed since, it is withdrawn and its presser told why; nothing starts", async () => {
+    for (const [reason, message] of [
+      ["target_gone", "proposalTargetGone"],
+      ["target_closed", "proposalTargetClosed"],
+    ] as const) {
+      card("alone");
+      proposal.state = "open";
+      told = [];
+      targetNow = { kind: "withdraw", reason };
+      expect(await run(press({ threadTs: CARD }))).toBe("refused");
+      expect(proposal.state as string).toBe("withdrawn");
+      expect(told).toEqual([{ message }]);
+    }
+    expect(withdrawals).toEqual(["target_gone", "target_closed"]);
+    expect([starts, reserved, opened]).toEqual([[], [], []]);
+  });
+
+  test("its target unread now: it stays open, its presser is told to press again, and no task opens", async () => {
+    card("alone");
+    targetNow = { kind: "unknown" };
+    expect(await run(press({ threadTs: CARD }))).toBe("refused");
+    expect(proposal.state).toBe("open");
+    expect(told).toEqual([{ message: "proposalTargetUnread" }]);
+    expect([withdrawals, starts, reserved]).toEqual([[], [], []]);
+  });
+
+  test("its target as it was: it starts", async () => {
+    card("alone");
+    targetNow = { kind: "keep" };
+    expect(await run(press({ threadTs: CARD }))).toBe("started");
+    expect(targetReads).toBe(1);
+    expect(withdrawals).toEqual([]);
+  });
+
+  test("a start that wins against the withdrawal stands: the press says it started", async () => {
+    card("alone");
+    targetNow = { kind: "withdraw", reason: "target_gone" };
+    startedInBetween = true;
+    expect(await run(press({ threadTs: CARD }))).toBe("already_started");
+    expect([withdrawals, told]).toEqual([[], []]);
+  });
+
+  test("a conversation's proposal, or its starter's press after it started, reads no target", async () => {
+    targetNow = { kind: "withdraw", reason: "target_gone" };
+    expect(await run()).toBe("started");
+    card("alone");
+    proposal.state = "started";
+    proposal.startedByUserId = PRESSER;
+    proposal.startedSessionId = null;
+    await run(press({ threadTs: CARD }));
+    expect([targetReads, withdrawals]).toEqual([0, []]);
   });
 });

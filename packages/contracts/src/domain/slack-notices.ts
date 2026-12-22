@@ -314,6 +314,10 @@ const SLACK_NOTICE_MESSAGES_KO = {
   // To its starter alone, when the task's session could not open yet.
   proposalStartUnfinished:
     "지금은 시작을 마치지 못했어요. 잠시 뒤 다시 누르면 이어서 열어요",
+  // A look-around proposal's issue or pull request, read again at the press.
+  proposalTargetGone: "원본이 없어져 시작하지 않았어요",
+  proposalTargetClosed: "그사이 닫혀서 시작하지 않았어요",
+  proposalTargetUnread: "지금 확인할 수 없어요. 잠시 뒤 다시 눌러 주세요",
   // To its starter alone, when the reply it started with could not be read
   // again for the task's first turn.
   proposalStartWordsUnread:
@@ -627,6 +631,10 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "今はこの提案を開始できません。しばらくしてからもう一度押してください",
     proposalStartUnfinished:
       "今は開始を完了できませんでした。しばらくしてからもう一度押すと、続きから開きます",
+    proposalTargetGone: "元の項目がなくなったため、開始しませんでした",
+    proposalTargetClosed: "その間に閉じられたため、開始しませんでした",
+    proposalTargetUnread:
+      "今は確認できません。しばらくしてからもう一度押してください",
     proposalStartWordsUnread:
       "最初の返信をもう一度読めなかったため、その言葉を除いて下書きだけで作業を開きました",
     lookAroundPostHeading:
@@ -909,6 +917,10 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "This proposal can't start right now. Press again in a moment",
     proposalStartUnfinished:
       "Starting didn't finish just now. Press again in a moment to carry on",
+    proposalTargetGone: "The original is gone, so it didn't start",
+    proposalTargetClosed: "It was closed in the meantime, so it didn't start",
+    proposalTargetUnread:
+      "This can't be checked right now. Press again in a moment",
     proposalStartWordsUnread:
       "Your first reply couldn't be read again, so the task opened with the draft alone, without it",
     lookAroundPostHeading:

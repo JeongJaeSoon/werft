@@ -243,6 +243,7 @@ function harness(
     maxBodyLength: options.maxBodyLength ?? 65_536,
     ...repository.reads,
     dispatchWorkflow: unused,
+    itemState: unused,
     getWorkflowRun: unused,
     getCommitCi: unused,
     rerunWorkflow: unused,

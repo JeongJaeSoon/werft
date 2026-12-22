@@ -170,6 +170,7 @@ export * from "./conversations/ports/task-proposal-store.ts";
 export type { LookAroundProposalStanding } from "./routines/look-around-rules.ts";
 export * from "./routines/look-around-stop.ts";
 export * from "./routines/ports/look-around-stop-store.ts";
+export * from "./routines/look-around-target-check.ts";
 export * from "./routines/look-around-targets.ts";
 export * from "./routines/look-around-watch.ts";
 export * from "./routines/ports/routine-store.ts";

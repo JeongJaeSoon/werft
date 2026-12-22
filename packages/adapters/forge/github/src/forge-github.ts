@@ -474,6 +474,39 @@ export function createGitHubConnection(
           throw onceFailure(logger, "pull request read", error);
         }
       },
+      async itemState(number) {
+        // Octokit would follow a transfer's redirect or throw on it unread.
+        const url = `${apiBase}/repos/${encodeURIComponent(repo.owner)}/${encodeURIComponent(repo.name)}/issues/${number}`;
+        let answered: Response;
+        try {
+          answered = await (options.fetch ?? fetch)(url, {
+            headers: { ...headers, accept: "application/vnd.github+json" },
+            redirect: "manual",
+            signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+          });
+        } catch (error) {
+          throw onceFailure(logger, "issue read", error);
+        }
+        if (answered.status === 301) return "moved";
+        if (answered.status === 404) return "not_found";
+        if (answered.status !== 200) {
+          throw onceFailure(
+            logger,
+            "issue read",
+            Object.assign(new Error("GitHub answered"), {
+              status: answered.status,
+              response: { headers: Object.fromEntries(answered.headers) },
+            }),
+          );
+        }
+        const data = (await answered.json().catch(() => null)) as {
+          state?: unknown;
+        } | null;
+        if (data?.state === "open" || data?.state === "closed") {
+          return data.state;
+        }
+        throw new GitHubCallError("issue read", 200, null);
+      },
       async listPullRequestFileStatuses(number, pages) {
         const statuses: string[] = [];
         let rateLimit = rateLimitOf(undefined);
