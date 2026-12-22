@@ -92,6 +92,17 @@ describe("the phone's header line", () => {
     },
   );
 
+  test.each([
+    ["/", "홈"],
+    ["/settings/workspace/", "일반"],
+    // The installed software opens from the session rules, whose row it is.
+    ["/settings/workspace/runtime/packages", "세션 규칙"],
+  ])("%s is named by its row: %s", async (path, title) => {
+    renderAt(path, signedIn);
+    const line = await header();
+    await waitFor(() => expect(headerTitle(line)).toBe(title));
+  });
+
   test("에이전트 목록 밖의 머리 제목은 그대로다: 목록 밑 화면은 '에이전트', 다른 항목은 제 이름이다", async () => {
     renderAt("/agents/new", signedIn);
     const line = await header();
