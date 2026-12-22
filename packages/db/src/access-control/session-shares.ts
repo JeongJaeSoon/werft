@@ -176,6 +176,18 @@ const publicChannelReader = (db: Database, viewer: SessionViewer): SQL[] => {
   return userId === null ? [] : [usedInPublicChannel(db, userId)];
 };
 
+// A superset of usedInPublicChannel: the sessions of public channels, found
+// from the channels, for someone who uses any agent at all. The second test is
+// asked once; without it a count for someone who uses none reads every public
+// channel's session.
+function publicChannelBranch(db: Database, viewer: SessionViewer): SQL[] {
+  const userId = uuidOrNull(viewer.userId);
+  if (userId === null) return [];
+  return [
+    sql`(${sessions}.parent_conversation_id IN (SELECT pubc.id FROM ${conversations} pubc WHERE pubc.kind = 'channel' AND ${channelKindOf(sql`pubc`)} = 'public_channel') AND EXISTS (SELECT 1 FROM ${agents} pa WHERE ${usableByScope(db, sql`pa.workspace_id`, userId, sql`pa.id`)}))`,
+  ];
+}
+
 /**
  * Whether `viewer` sees the session row the enclosing query reads from
  * `sessions`. One predicate for a decision on one session and for a list,
@@ -275,7 +287,7 @@ export function sessionVisibilityBranches(
           sql`${sessions.id} IN (SELECT st.session_id FROM ${sessionShareTargets} st JOIN member_team_members mm ON mm.team_id = st.team_id AND mm.removed_at IS NULL WHERE mm.user_id = ${userId})`,
         ]),
     ...(channel === null ? [] : [channel]),
-    ...publicChannelReader(db, viewer),
+    ...publicChannelBranch(db, viewer),
     workspaceWide(db, viewer),
   ];
 }
