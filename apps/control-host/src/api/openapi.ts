@@ -207,6 +207,8 @@ import {
   listAnswerablePendingRequestsResponseSchema,
   listApiKeysQuerySchema,
   listApiKeysResponseSchema,
+  listMemberApiKeysResponseSchema,
+  memberApiKeyParamsSchema,
   listAuditEventsQuerySchema,
   listAuditEventsResponseSchema,
   listConnectionOptionsResponseSchema,
@@ -416,6 +418,8 @@ import {
   reviewSkillVersionRequestSchema,
   revokeAgentIdentityResponseSchema,
   revokeApiKeyResponseSchema,
+  revokeMemberApiKeyRequestSchema,
+  revokeMemberApiKeyResponseSchema,
   revokeConversationRuntimeTokenResponseSchema,
   revokeCredentialBindingResponseSchema,
   revokeOtherLoginSessionsResponseSchema,
@@ -981,6 +985,9 @@ const responseComponents = {
   CreateApiKeyResponse: createApiKeyResponseSchema,
   ListApiKeysResponse: listApiKeysResponseSchema,
   RevokeApiKeyResponse: revokeApiKeyResponseSchema,
+  ListMemberApiKeysResponse: listMemberApiKeysResponseSchema,
+  RevokeMemberApiKeyRequest: revokeMemberApiKeyRequestSchema,
+  RevokeMemberApiKeyResponse: revokeMemberApiKeyResponseSchema,
   ListTeamsResponse: listTeamsResponseSchema,
   TeamDetail: teamDetailSchema,
   TeamPublicDetail: teamPublicDetailSchema,
@@ -6978,6 +6985,33 @@ export const API_ROUTE_DECLARATIONS = [
     errorNotes: {
       REVISION_CONFLICT: EMERGENCY_ADMIN_NOTE,
     },
+    idempotent: false,
+  },
+  {
+    method: "get",
+    path: "/v1/members/{user_id}/api-keys",
+    operationId: "listMemberApiKeys",
+    tag: "Members",
+    summary: "A member's personal keys",
+    description:
+      "Signed-in workspace admins (`member.manage`). The member's personal keys that still work, newest first: name and times only, never the secret or any part of it. Paged as GET /v1/api-keys is. A user who is no member of the workspace answers 404.",
+    auth: "session",
+    query: "ListApiKeysQuery",
+    success: { status: 200, schema: "ListMemberApiKeysResponse" },
+    errors: [400, 401, 403, 404, 503],
+  },
+  {
+    method: "post",
+    path: "/v1/members/{user_id}/api-keys/{key_id}/revoke",
+    operationId: "revokeMemberApiKey",
+    tag: "Members",
+    summary: "Revoke a member's personal key",
+    description:
+      "Signed-in workspace admins (`member.manage`). Revokes the one key: the member's web sessions and other keys go on. The reason (1-1000 characters once trimmed) is required; the key's owner sees it on their own keys (GET /v1/api-keys), without who revoked it, and the audit log shows it with the admin. A key that is not this member's personal key answers 404. Revoking a key already revoked changes nothing and answers a null `receipt_id`; otherwise writes a `revoke_api_key` receipt.",
+    auth: "session",
+    body: "RevokeMemberApiKeyRequest",
+    success: { status: 200, schema: "RevokeMemberApiKeyResponse" },
+    errors: [400, 401, 403, 404, 413, 503],
     idempotent: false,
   },
   {
@@ -13388,6 +13422,9 @@ function paramsSchemaFor(path: string): z.ZodObject {
   if (path.includes("{app_id}")) return slackAppParamsSchema;
   if (path === "/v1/invites/{id}") return inviteIdParamsSchema;
   if (path === "/v1/api-keys/{id}") return apiKeyIdParamsSchema;
+  if (path === "/v1/members/{user_id}/api-keys/{key_id}/revoke") {
+    return memberApiKeyParamsSchema;
+  }
   if (path.startsWith("/v1/members/{user_id}")) return memberUserParamsSchema;
   if (path.startsWith("/v1/users/{user_id}")) return memberUserParamsSchema;
   if (

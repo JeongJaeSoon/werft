@@ -57,6 +57,8 @@ const UNDOCUMENTED_OPERATIONS = new Set<ApiOperationId>([
   "listAdministeredAgents",
   "listAgentIdentities",
   "listApiKeys",
+  "listMemberApiKeys",
+  "revokeMemberApiKey",
   "listCredentialBindings",
   "listInvites",
   "listLinkedAccounts",
