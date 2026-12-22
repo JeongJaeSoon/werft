@@ -1,6 +1,6 @@
 {
-  "id": "3f9d6220-736c-47d5-8489-512982534eff",
-  "prevId": "063003c3-36ab-4074-a910-4fa5de1b845b",
+  "id": "2bc2869e-f740-402b-8353-99c35255e5cb",
+  "prevId": "3f9d6220-736c-47d5-8489-512982534eff",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -26543,6 +26543,59 @@
           "notNull": true,
           "default": "'reduced'"
         },
+        "installed_docker": {
+          "name": "installed_docker",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "docker_requested": {
+          "name": "docker_requested",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "docker": {
+          "name": "docker",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "docker_deviation": {
+          "name": "docker_deviation",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "docker_policy": {
+          "name": "docker_policy",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "repository_configs": {
+          "name": "repository_configs",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'[]'::jsonb"
+        },
+        "tools": {
+          "name": "tools",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'{}'::jsonb"
+        },
+        "tool_deviation": {
+          "name": "tool_deviation",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "worker_launch_id": {
           "name": "worker_launch_id",
           "type": "text",
@@ -26707,7 +26760,7 @@
         },
         "launch_plans_decided_by_check": {
           "name": "launch_plans_decided_by_check",
-          "value": "\"launch_plans\".\"decided_by\" IN ('agent_setting', 'installation')"
+          "value": "\"launch_plans\".\"decided_by\" IN ('agent_setting', 'installation', 'repository_file')"
         },
         "launch_plans_installed_lowest_check": {
           "name": "launch_plans_installed_lowest_check",
@@ -26716,6 +26769,10 @@
         "launch_plans_agent_level_check": {
           "name": "launch_plans_agent_level_check",
           "value": "\"launch_plans\".\"agent_level\" IS NULL OR \"launch_plans\".\"agent_level\" IN ('reduced', 'standard', 'highest')"
+        },
+        "launch_plans_docker_check": {
+          "name": "launch_plans_docker_check",
+          "value": "NOT \"launch_plans\".\"docker\" OR (\"launch_plans\".\"runtime\" IS NOT DISTINCT FROM 'highest' AND \"launch_plans\".\"docker_requested\" AND \"launch_plans\".\"installed_docker\" AND \"launch_plans\".\"installed_highest\" AND \"launch_plans\".\"docker_policy\" IS NOT DISTINCT FROM 'repository')"
         },
         "launch_plans_runtime_outcome_check": {
           "name": "launch_plans_runtime_outcome_check",
