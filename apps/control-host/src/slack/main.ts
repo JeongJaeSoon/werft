@@ -133,7 +133,8 @@ import {
   type InstallationConfigSource,
   installationConfigOf,
 } from "../wiring/installation-config.ts";
-import { releaseStartableIn } from "../wiring/release-startable.ts";
+import { wireLookAroundWatch } from "../wiring/look-around-watch.ts";
+import { releaseStartRefusalIn } from "../wiring/release-startable.ts";
 import {
   slackApiOptions,
   wireSlackChannelMembers,
@@ -485,13 +486,11 @@ export function slackSessionHandler(deps: {
         }),
     }),
     agentDetails: agentStore,
-    releaseRepositoryUnusable: async (workspaceId, releaseId) => {
+    releaseRepositoryRefusal: async (workspaceId, releaseId) => {
       const release = await agentStore.findRelease(workspaceId, releaseId);
-      return (
-        release !== null &&
-        !("unreadable" in release) &&
-        !(await releaseStartableIn(db, catalog, workspaceId, release))
-      );
+      return release === null || "unreadable" in release
+        ? null
+        : releaseStartRefusalIn(db, catalog, workspaceId, release);
     },
     notices: deps.notices,
     welcomeAgents: agentStore,
@@ -769,6 +768,8 @@ export function slackRoutineRuns(deps: {
     turns: createPostgresRoutineRunTurns(db, deps.secretKey),
     threads,
     dropUnopenedLink: (link) => dropUnopenedSessionLink(db, link),
+    watched: wireLookAroundWatch({ db, catalog: deps.catalog }),
+    sessions,
     logger,
   };
   return (options: { limit: number; deadline: number }) =>

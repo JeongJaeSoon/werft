@@ -3,6 +3,7 @@ import {
   budgetRefusalsJa,
   budgetRefusalsKo,
 } from "./budget-refusals.ts";
+import { remindersEn, remindersJa, remindersKo } from "./reminders.ts";
 
 /**
  * The session module's default messages. The web console spreads them into
@@ -236,6 +237,7 @@ export const sessionsKo = {
     "작업 공간이 한도를 넘어 이 요청을 멈췄습니다. 파일을 줄인 뒤 다시 요청해 주세요.",
   "session.chat.input": "입력",
   "session.chat.result": "결과",
+  ...remindersKo,
   "session.info.tokens": "토큰",
   "session.info.more": "더 보기",
   "session.share.title": "공유 범위",
@@ -463,6 +465,8 @@ export const sessionsKo = {
   "session.event.backgroundTasksStopped.seatHandover":
     "작업 자리가 모두 차서, 기다리는 사람에게 자리를 넘기려고 배경 작업을 멈췄습니다: {commands}. 대화와 파일은 그대로입니다. 다시 필요하면 띄워 달라고 요청해 주세요.",
   "session.event.catalogMcpSkipped": "없어진 카탈로그 MCP {server}은 건너뜀",
+  "session.event.lookAroundInterjected":
+    "둘러보기 세션에 요청이 들어와, 이제부터 읽기만 하지 않는 일반 세션입니다.",
   "session.event.noApprover":
     "이 요청을 승인할 수 있는 사람이 없어 진행하지 않았습니다. 에이전트 관리자를 지정해 주세요.",
   "session.event.inputWaitParked":
@@ -729,6 +733,7 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
     "The workspace passed its limit, so this request stopped. Remove some files, then ask again.",
   "session.chat.input": "Input",
   "session.chat.result": "Result",
+  ...remindersEn,
   "session.info.tokens": "Tokens",
   "session.info.more": "More",
   "session.share.title": "Shared with",
@@ -958,6 +963,8 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
     "Every work slot was in use, so background work was stopped to give this slot to someone waiting: {commands}. The conversation and files are kept. Ask the agent to start it again if you still need it.",
   "session.event.catalogMcpSkipped":
     "Skipped the retired catalog MCP server {server}",
+  "session.event.lookAroundInterjected":
+    "A request came into this look-around session. From now on it is an ordinary session that no longer only reads.",
   "session.event.noApprover":
     "No one can approve this request, so it was not carried out. Please assign an admin to this agent.",
   "session.event.inputWaitParked":
@@ -1219,6 +1226,7 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
     "作業スペースが上限を超えたため、この依頼を止めました。ファイルを減らしてから、もう一度依頼してください。",
   "session.chat.input": "入力",
   "session.chat.result": "結果",
+  ...remindersJa,
   "session.info.tokens": "トークン",
   "session.info.more": "その他",
   "session.share.title": "共有範囲",
@@ -1444,6 +1452,8 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
     "作業枠がすべて使用中のため、待っている人に枠を譲るためにバックグラウンド作業を停止しました: {commands}。会話とファイルはそのままです。まだ必要な場合は、もう一度起動するよう依頼してください。",
   "session.event.catalogMcpSkipped":
     "廃止されたカタログ MCP {server} をスキップしました",
+  "session.event.lookAroundInterjected":
+    "見回りセッションにリクエストが入りました。これ以降は読み取りだけに限らない通常のセッションです。",
   "session.event.noApprover":
     "このリクエストを承認できる人がいないため、実行しませんでした。エージェントの管理者を指定してください。",
   "session.event.inputWaitParked":

@@ -33,6 +33,36 @@ isolation_verdict() {
   isolation_log="$log"
 }
 
+# isolation_rerun <name> [CONTROL]: runs the installed isolation-check Job's
+# Pod again as Job `<fullname>-isolation-<name>` in the workers' namespace,
+# its CONTROL address replaced when one is given, and sets rerun_log and
+# rerun_verdict (the log's last line). The Job is deleted afterwards.
+isolation_rerun() {
+  local namespace job copy
+  namespace="$(kind_worker_namespace)"
+  job="$(kind_fullname)-isolation-$1"
+  copy="$(kubectl -n "$namespace" get job "$(kind_fullname)-isolation-check" -o json |
+    jq --arg name "$job" --arg control "${2:-}" '
+      {apiVersion, kind,
+       metadata: {name: $name, labels: .metadata.labels},
+       spec: (.spec | del(.selector, .manualSelector)
+         | .template.metadata.labels |= with_entries(
+             select(.key | test("controller-uid|job-name") | not))
+         | if $control == "" then . else
+             .template.spec.containers[0].env |= map(
+               if .name == "CONTROL" then {name, value: $control} else . end)
+           end)}')"
+  kubectl -n "$namespace" delete job "$job" --ignore-not-found --wait >/dev/null
+  kubectl -n "$namespace" apply -f - >/dev/null <<<"$copy"
+  kubectl -n "$namespace" wait --for=condition=Complete "job/$job" --timeout=180s >/dev/null ||
+    fail "the isolation check copy ${job} did not finish"
+  rerun_log="$(kubectl -n "$namespace" logs "job/$job")"
+  rerun_verdict="${rerun_log##*$'\n'}"
+  echo "isolation-check copy ${job}${2:+ (CONTROL ${2})}:"
+  echo "$rerun_log"
+  kubectl -n "$namespace" delete job "$job" --wait=false >/dev/null
+}
+
 # isolation_runtime <RuntimeClass> [-vm]: fails unless the Pod of that
 # isolation-check Job names the class.
 isolation_runtime() {

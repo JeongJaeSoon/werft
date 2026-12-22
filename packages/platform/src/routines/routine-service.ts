@@ -256,10 +256,10 @@ export function createRoutineService(deps: {
     routines: readonly RoutineRecord[],
     adding?: { schedule: RoutineSchedule; timeZone: RoutineTimeZone },
   ): RoutineCounts => {
-    // A look-around routine has no runs yet, so it adds none to the counts.
-    const tasks = routines.filter((routine) => routine.kind === "task");
     const counted = routineCounts(
-      adding === undefined ? tasks : [...tasks, { state: "on", ...adding }],
+      adding === undefined
+        ? routines
+        : [...routines, { state: "on", ...adding }],
       now(),
     );
     return { on_count: counted.on, runs_within_day: counted.runsWithinDay };
