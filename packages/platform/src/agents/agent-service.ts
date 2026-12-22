@@ -397,7 +397,7 @@ export function createAgentService(deps: {
   const githubSettingsOwned = () =>
     new SessionServiceError(
       "ALREADY_EXISTS",
-      "github: this agent's GitHub settings are saved with PUT /v1/agents/{id}/github/settings, not in a release",
+      "github: this agent's GitHub settings are saved with PUT /v1/agents/{id}/github/settings, not with this request",
       undefined,
       { field: "github", reason_code: "github_settings_exist" },
     );
@@ -510,7 +510,7 @@ export function createAgentService(deps: {
     if (!built.ok) {
       throw new SessionServiceError(
         "UNSUPPORTED_CAPABILITY",
-        `The release's spec cannot be made: ${built.message}`,
+        `The agent cannot run on these settings: ${built.message}`,
         undefined,
         { reason_code: "spec_invalid" },
       );
@@ -1407,7 +1407,7 @@ export function createAgentService(deps: {
         };
         throw new SessionServiceError(
           "CREDENTIAL_UNBOUND",
-          `Release ${release.id} uses credentials not bound to this agent: ${missing.join(", ")}`,
+          `These settings use credentials not bound to this agent: ${missing.join(", ")}`,
           undefined,
           details,
         );

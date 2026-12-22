@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
+  LISTED_REPOSITORY_NEW_SESSION_MEANING,
   LISTED_REPOSITORY_MEANING as MEANING,
   type ReceiptActor,
 } from "@werft-ai/contracts";
@@ -45,6 +46,8 @@ function service(
     onSleep?: () => Promise<void> | void;
     readMs?: number;
     active?: string[];
+    /** Whether the session takes `active` at its next turn; it does unless told. */
+    follows?: boolean;
     configuration?: AttachmentConfiguration;
   } = {},
 ) {
@@ -53,6 +56,7 @@ function service(
     store.agent.active = {
       id: "release-2",
       github: attachGitHub(options.active),
+      follows: options.follows ?? true,
     };
   }
   let clock = 0;
@@ -551,36 +555,47 @@ describe("a repository only the agent's active release allows", () => {
     policy: releasePolicy(attachGitHub(["app", "docs"])),
   };
 
-  test("attach refuses it as allowed in a newer release, saying a new session can use it", async () => {
-    const s = service({ context: pinned, active: ["app", "docs", "tools"] });
-    let message = "";
-    const refused = await refusal(
-      s.attach("tools").catch((error: unknown) => {
-        if (error instanceof SessionServiceError) message = error.message;
-        throw error;
-      }),
-    );
-    expect(refused).toEqual({
-      code: "GITHUB_REFUSED",
-      details: {
-        reason_code: "allowed_in_newer_release",
-        receipt_id: "receipt-1",
-      },
-    });
-    expect(message).toContain("new session");
-    expect(message).toContain("does not need to be allowed again");
-    expect(s.store.receipts).toEqual([
-      expect.objectContaining({
-        status: "failed",
-        result: expect.objectContaining({
-          agent_release_id: "release-1",
-          reason_code: "allowed_in_newer_release",
+  test.each([
+    [true, "at its next turn", "new session"],
+    [false, "A new session", "next turn"],
+  ])(
+    "attach refuses it as allowed in a newer release, saying when it can be attached (the session follows: %p)",
+    async (follows, says, never) => {
+      const s = service({
+        context: pinned,
+        active: ["app", "docs", "tools"],
+        follows,
+      });
+      let message = "";
+      const refused = await refusal(
+        s.attach("tools").catch((error: unknown) => {
+          if (error instanceof SessionServiceError) message = error.message;
+          throw error;
         }),
-      }),
-    ]);
-    expect(s.store.rows.size).toBe(0);
-    expect(s.store.attached()).toEqual([]);
-  });
+      );
+      expect(refused).toEqual({
+        code: "GITHUB_REFUSED",
+        details: {
+          reason_code: "allowed_in_newer_release",
+          receipt_id: "receipt-1",
+        },
+      });
+      expect(message).toContain(says);
+      expect(message).not.toContain(never);
+      expect(message).toContain("does not need to be allowed again");
+      expect(s.store.receipts).toEqual([
+        expect.objectContaining({
+          status: "failed",
+          result: expect.objectContaining({
+            agent_release_id: "release-1",
+            reason_code: "allowed_in_newer_release",
+          }),
+        }),
+      ]);
+      expect(s.store.rows.size).toBe(0);
+      expect(s.store.attached()).toEqual([]);
+    },
+  );
 
   test("one no release allows, or a session already on the active release, stays repository_not_allowed", async () => {
     for (const [repository, options] of [
@@ -621,36 +636,43 @@ describe("a repository only the agent's active release allows", () => {
     }
   });
 
-  test("list marks it apart from what the session may attach", async () => {
-    expect(
-      (
-        await service({
-          context: pinned,
-          active: ["app", "tools", "docs"],
-        }).list()
-      ).repositories,
-    ).toEqual([
-      {
-        ...APP,
-        status: "attached",
-        remote: "origin",
-        meaning: MEANING.attached,
-      },
-      { ...DOCS, status: "not_attached", meaning: MEANING.not_attached },
-      {
-        id: "tools",
-        name: "acme/tools",
-        branch: "main",
-        status: "allowed_in_newer_release",
-        meaning: MEANING.allowed_in_newer_release,
-      },
-    ]);
-    expect(
-      (await service({ context: pinned }).list()).repositories.map(
-        (entry) => entry.status,
-      ),
-    ).toEqual(["attached", "not_attached"]);
-  });
+  test.each([
+    [true, MEANING.allowed_in_newer_release],
+    [false, LISTED_REPOSITORY_NEW_SESSION_MEANING],
+  ])(
+    "list marks it apart from what the session may attach (the session follows: %p)",
+    async (follows, meaning) => {
+      expect(
+        (
+          await service({
+            context: pinned,
+            active: ["app", "tools", "docs"],
+            follows,
+          }).list()
+        ).repositories,
+      ).toEqual([
+        {
+          ...APP,
+          status: "attached",
+          remote: "origin",
+          meaning: MEANING.attached,
+        },
+        { ...DOCS, status: "not_attached", meaning: MEANING.not_attached },
+        {
+          id: "tools",
+          name: "acme/tools",
+          branch: "main",
+          status: "allowed_in_newer_release",
+          meaning,
+        },
+      ]);
+      expect(
+        (await service({ context: pinned }).list()).repositories.map(
+          (entry) => entry.status,
+        ),
+      ).toEqual(["attached", "not_attached"]);
+    },
+  );
 
   test("an allowed attach never reads the active release", async () => {
     const s = service({ active: ["app"] });

@@ -3,6 +3,7 @@ import {
   LIST_REPOSITORIES_LIMIT_DEFAULT,
   LISTED_REPOSITORY_FAILURE_MEANING,
   LISTED_REPOSITORY_MEANING,
+  LISTED_REPOSITORY_NEW_SESSION_MEANING,
   type ListedRepository,
   type ListRepositoriesResponse,
   type ReceiptActor,
@@ -133,14 +134,15 @@ export function createRepositoryAttachmentService(deps: {
 
   /**
    * What the agent's active release allows besides the session's own, when
-   * it is not the release the session runs: a new session of that release
-   * could attach these. Never widens what this session
-   * may attach.
+   * it is not the release the session runs, and whether the session takes
+   * that release at its next turn; one that does not needs a new session to
+   * attach these. Never widens what this turn may attach.
    */
   async function newerReleaseAllowed(
     sessionId: string,
     context: GitHubSessionContext,
   ) {
+    const none = { follows: false, repositories: [] };
     // An `agent` session has no newer release to wait for: its settings are
     // the agent's now.
     if (
@@ -148,16 +150,19 @@ export function createRepositoryAttachmentService(deps: {
       context.policy.source !== "release" ||
       !context.agent?.githubEnabled
     ) {
-      return [];
+      return none;
     }
     const active = await store.activeRelease(sessionId);
-    if (active === null || active.id === context.release.id) return [];
-    return additionalRepositoriesOf(catalog, {
-      ...additionalContextOf(context),
-      attached: null,
-      github: active.github,
-      githubEnabled: true,
-    });
+    if (active === null || active.id === context.release.id) return none;
+    return {
+      follows: active.follows,
+      repositories: additionalRepositoriesOf(catalog, {
+        ...additionalContextOf(context),
+        attached: null,
+        github: active.github,
+        githubEnabled: true,
+      }),
+    };
   }
 
   return {
@@ -262,10 +267,8 @@ export function createRepositoryAttachmentService(deps: {
               : "revoked",
         });
       }
-      for (const { id, repository } of await newerReleaseAllowed(
-        sessionId,
-        context,
-      )) {
+      const newer = await newerReleaseAllowed(sessionId, context);
+      for (const { id, repository } of newer.repositories) {
         add({
           id,
           name: nameOf(id, repository.url),
@@ -294,9 +297,12 @@ export function createRepositoryAttachmentService(deps: {
         repositories: shown.map((repository) => ({
           ...repository,
           meaning:
-            repository.failure === undefined
-              ? LISTED_REPOSITORY_MEANING[repository.status]
-              : LISTED_REPOSITORY_FAILURE_MEANING[repository.failure],
+            repository.failure !== undefined
+              ? LISTED_REPOSITORY_FAILURE_MEANING[repository.failure]
+              : repository.status === "allowed_in_newer_release" &&
+                  !newer.follows
+                ? LISTED_REPOSITORY_NEW_SESSION_MEANING
+                : LISTED_REPOSITORY_MEANING[repository.status],
         })),
         next_cursor:
           rest.length > limit ? (shown[shown.length - 1]?.id ?? null) : null,
@@ -332,6 +338,7 @@ export function createRepositoryAttachmentService(deps: {
       };
       const refuse = async (
         reason: RepositoryAttachRefusal | "attempt_ended",
+        follows = false,
       ): Promise<never> => {
         const code =
           reason === "attempt_ended" ? "STALE_EPOCH" : "GITHUB_REFUSED";
@@ -339,7 +346,9 @@ export function createRepositoryAttachmentService(deps: {
           reason === "attempt_ended"
             ? "The attempt that asked has ended"
             : reason === "allowed_in_newer_release"
-              ? `GitHub work refused: ${reason}. The agent's current settings allow this repository, but this session keeps the ones it started with. A new session (in Slack, a new thread) can attach it; it does not need to be allowed again.`
+              ? follows
+                ? `GitHub work refused: ${reason}. The agent's current settings allow this repository, and this session takes them at its next turn, not in this one. It can be attached after the requester's next message; it does not need to be allowed again.`
+                : `GitHub work refused: ${reason}. The agent's current settings allow this repository, but this session keeps the ones it started with. A new session (in Slack, a new thread) can attach it; it does not need to be allowed again.`
               : `GitHub work refused: ${reason}`;
         const receiptId = await store.recordRefusal({
           ownerId: context.ownerId,
@@ -370,9 +379,10 @@ export function createRepositoryAttachmentService(deps: {
       if (allowed === null) {
         const newer = await newerReleaseAllowed(sessionId, context);
         return await refuse(
-          newer.some(({ id }) => id === repositoryId)
+          newer.repositories.some(({ id }) => id === repositoryId)
             ? "allowed_in_newer_release"
             : "repository_not_allowed",
+          newer.follows,
         );
       }
       const outcome = await store.request({

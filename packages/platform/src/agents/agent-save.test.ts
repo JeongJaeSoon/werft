@@ -484,6 +484,13 @@ describe("a card save asks releaseAgent for what the request changes", () => {
     expect(calls.insert).toHaveLength(2);
   });
 
+  test("a published agent's save naming activate: true applies as one that leaves it out", async () => {
+    const { calls, result } = save({}, { card, activate: true });
+    expect((await result).release.status).toBe("applied");
+    expect(calls.update).toHaveLength(1);
+    expect(calls.activate).toHaveLength(1);
+  });
+
   test("a lost activation compare-and-swap asks the release again with the revision the save was given", async () => {
     const { calls, result } = save({
       activate: [{ outcome: "conflict", activeReleaseId: null, revision: 4 }],

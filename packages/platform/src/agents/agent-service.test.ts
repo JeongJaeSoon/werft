@@ -2165,7 +2165,7 @@ describe("each store outcome keeps its code, words, status and receipt byte for 
       answers("insertRelease", { outcome: "github_settings_exist" }),
       error(
         "ALREADY_EXISTS",
-        "github: this agent's GitHub settings are saved with PUT /v1/agents/{id}/github/settings, not in a release",
+        "github: this agent's GitHub settings are saved with PUT /v1/agents/{id}/github/settings, not with this request",
         409,
         { field: "github", reason_code: "github_settings_exist" },
       ),
