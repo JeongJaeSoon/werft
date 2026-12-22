@@ -100,6 +100,12 @@ export const agentRoutinesKo = {
   "agent.routines.run.reason.budget_refused": "에이전트 예산이 모자랐습니다",
   "agent.routines.run.reason.membership_unconfirmed":
     "봇이 채널에 있는지 확인하지 못했습니다",
+  "agent.routines.run.reason.unchanged":
+    "지난 회차 뒤로 볼 곳에 바뀐 것이 없었습니다",
+  "agent.routines.run.reason.source_unreadable":
+    "에이전트가 읽을 수 없는 볼 곳이 있었습니다",
+  "agent.routines.run.reason.awaited_input":
+    "회차가 승인이나 답을 기다려 닫았습니다",
   "agent.routines.run.pausedForInput":
     "승인이나 답을 기다리며 멈췄습니다. 에이전트 관리자가 답하면 이어 갑니다.",
   "agent.routines.run.skippedBehindInput":
@@ -256,6 +262,12 @@ export const agentRoutinesEn: Record<keyof typeof agentRoutinesKo, string> = {
   "agent.routines.run.reason.budget_refused": "The agent's budget ran short",
   "agent.routines.run.reason.membership_unconfirmed":
     "Could not confirm the bot is in the channel",
+  "agent.routines.run.reason.unchanged":
+    "Nothing it watches changed since the last run",
+  "agent.routines.run.reason.source_unreadable":
+    "The agent could not read a place it watches",
+  "agent.routines.run.reason.awaited_input":
+    "Closed: the run waited for an approval or an answer",
   "agent.routines.run.pausedForInput":
     "Paused to wait for an approval or an answer. It goes on once an agent admin answers.",
   "agent.routines.run.skippedBehindInput":
@@ -414,6 +426,11 @@ export const agentRoutinesJa: Record<keyof typeof agentRoutinesKo, string> = {
     "エージェントの予算が足りませんでした",
   "agent.routines.run.reason.membership_unconfirmed":
     "ボットがチャンネルにいるか確認できませんでした",
+  "agent.routines.run.reason.unchanged":
+    "前回の実行から見る場所に変化がありませんでした",
+  "agent.routines.run.reason.source_unreadable":
+    "エージェントが読めない見る場所がありました",
+  "agent.routines.run.reason.awaited_input": "承認か回答を待ったため閉じました",
   "agent.routines.run.pausedForInput":
     "承認または回答を待って止まりました。エージェントの管理者が答えると続きます。",
   "agent.routines.run.skippedBehindInput":

@@ -1,6 +1,6 @@
 {
-  "id": "ba91ba7b-c87b-4c21-9eaf-23cef7b9eef8",
-  "prevId": "27962270-281a-4d81-9d0b-bfa05de4e5ac",
+  "id": "915c0f20-40ad-48c9-9fe2-ce98f2e7349f",
+  "prevId": "23f55b4e-6166-4ba5-8c49-b16e4afe0f3a",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -9116,13 +9116,6 @@
           "primaryKey": false,
           "notNull": true
         },
-        "seq": {
-          "name": "seq",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
-        },
         "source_ts": {
           "name": "source_ts",
           "type": "text",
@@ -9293,18 +9286,14 @@
       },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {
-        "task_proposals_turn_seq_uniq": {
-          "name": "task_proposals_turn_seq_uniq",
+        "task_proposals_turn_uniq": {
+          "name": "task_proposals_turn_uniq",
           "nullsNotDistinct": false,
-          "columns": ["turn_id", "seq"]
+          "columns": ["turn_id"]
         }
       },
       "policies": {},
       "checkConstraints": {
-        "task_proposals_seq_check": {
-          "name": "task_proposals_seq_check",
-          "value": "\"task_proposals\".\"seq\" BETWEEN 0 AND 2"
-        },
         "task_proposals_state_check": {
           "name": "task_proposals_state_check",
           "value": "\"task_proposals\".\"state\" IN ('open','started','expired','withdrawn')"
@@ -16398,6 +16387,12 @@
           "primaryKey": false,
           "notNull": true,
           "default": false
+        },
+        "marks": {
+          "name": "marks",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
         }
       },
       "indexes": {
@@ -16470,7 +16465,7 @@
         },
         "routine_runs_reason_check": {
           "name": "routine_runs_reason_check",
-          "value": "(\"routine_runs\".\"state\" <> 'skipped' OR \"routine_runs\".\"reason\" IS NOT NULL) AND (\"routine_runs\".\"reason\" IS NULL OR \"routine_runs\".\"state\" IN ('skipped', 'failed')) AND (\"routine_runs\".\"reason\" IS NULL OR \"routine_runs\".\"reason\" IN ('previous_run_open','server_down','failed','agent_stopped','no_agent_admin','place_unreachable','thread_work_stopped','budget_refused','membership_unconfirmed'))"
+          "value": "(\"routine_runs\".\"state\" <> 'skipped' OR \"routine_runs\".\"reason\" IS NOT NULL) AND (\"routine_runs\".\"reason\" IS NULL OR \"routine_runs\".\"state\" IN ('skipped', 'failed')) AND (\"routine_runs\".\"reason\" IS NULL OR \"routine_runs\".\"reason\" IN ('previous_run_open','server_down','failed','agent_stopped','no_agent_admin','place_unreachable','thread_work_stopped','budget_refused','membership_unconfirmed','unchanged','source_unreadable','awaited_input'))"
         },
         "routine_runs_missed_check": {
           "name": "routine_runs_missed_check",
@@ -23286,6 +23281,12 @@
           "primaryKey": false,
           "notNull": true
         },
+        "allowed_by": {
+          "name": "allowed_by",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "first_allowed_at": {
           "name": "first_allowed_at",
           "type": "timestamp with time zone",
@@ -23872,7 +23873,7 @@
       "checkConstraints": {
         "egress_bundle_entries_value_check": {
           "name": "egress_bundle_entries_value_check",
-          "value": "((\"egress_bundle_entries\".\"kind\" = 'allow' AND \"egress_bundle_entries\".\"network\" IS NOT NULL AND \"egress_bundle_entries\".\"network\" IN ('public', 'private')) OR (\"egress_bundle_entries\".\"kind\" = 'block' AND \"egress_bundle_entries\".\"network\" IS NULL)) AND \"egress_bundle_entries\".\"port\" BETWEEN 1 AND 65535 AND \"egress_bundle_entries\".\"source\" IN ('console', 'env_import') AND \"egress_bundle_entries\".\"host\" <> '' AND \"egress_bundle_entries\".\"host\" = lower(\"egress_bundle_entries\".\"host\") AND \"egress_bundle_entries\".\"host\" !~ '[*/ ]' AND (\"egress_bundle_entries\".\"methods\" IS NULL OR (cardinality(\"egress_bundle_entries\".\"methods\") > 0 AND \"egress_bundle_entries\".\"methods\" <@ ARRAY['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS']::text[])) AND (cardinality(\"egress_bundle_entries\".\"path_patterns\") = 0 OR '' <> ALL(\"egress_bundle_entries\".\"path_patterns\"))"
+          "value": "((\"egress_bundle_entries\".\"kind\" = 'allow' AND \"egress_bundle_entries\".\"network\" IS NOT NULL AND \"egress_bundle_entries\".\"network\" IN ('public', 'private')) OR (\"egress_bundle_entries\".\"kind\" = 'block' AND \"egress_bundle_entries\".\"network\" IS NULL)) AND \"egress_bundle_entries\".\"port\" BETWEEN 1 AND 65535 AND \"egress_bundle_entries\".\"source\" IN ('console', 'env_import') AND \"egress_bundle_entries\".\"host\" <> '' AND \"egress_bundle_entries\".\"host\" = lower(\"egress_bundle_entries\".\"host\") AND \"egress_bundle_entries\".\"host\" !~ '[/ ]' AND (\"egress_bundle_entries\".\"host\" !~ '[*]' OR (\"egress_bundle_entries\".\"host\" ~ '^[*][.][^*]+[.][^*]+$' AND \"egress_bundle_entries\".\"network\" = 'public')) AND (\"egress_bundle_entries\".\"methods\" IS NULL OR (cardinality(\"egress_bundle_entries\".\"methods\") > 0 AND \"egress_bundle_entries\".\"methods\" <@ ARRAY['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS']::text[])) AND (cardinality(\"egress_bundle_entries\".\"path_patterns\") = 0 OR '' <> ALL(\"egress_bundle_entries\".\"path_patterns\"))"
         }
       },
       "isRLSEnabled": false
@@ -26423,6 +26424,13 @@
           "primaryKey": false,
           "notNull": true
         },
+        "installed_lowest": {
+          "name": "installed_lowest",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'reduced'"
+        },
         "worker_launch_id": {
           "name": "worker_launch_id",
           "type": "text",
@@ -26588,6 +26596,10 @@
         "launch_plans_decided_by_check": {
           "name": "launch_plans_decided_by_check",
           "value": "\"launch_plans\".\"decided_by\" IN ('agent_setting', 'installation')"
+        },
+        "launch_plans_installed_lowest_check": {
+          "name": "launch_plans_installed_lowest_check",
+          "value": "\"launch_plans\".\"installed_lowest\" IN ('reduced', 'standard', 'highest')"
         },
         "launch_plans_agent_level_check": {
           "name": "launch_plans_agent_level_check",
@@ -29178,7 +29190,7 @@
             }
           ],
           "isUnique": false,
-          "where": "\"slack_outbox\".\"kind\" IN ('input_notice', 'task_proposal', 'channel_introduction') AND \"slack_outbox\".\"status\" = 'sent' AND \"slack_outbox\".\"settle_state\" IS DISTINCT FROM 'abandoned' AND (\"slack_outbox\".\"settle_state\" IS DISTINCT FROM 'settled' OR \"slack_outbox\".\"settle_uncertain_latest_at\" IS NOT NULL)",
+          "where": "\"slack_outbox\".\"kind\" IN ('input_notice', 'task_proposal') AND \"slack_outbox\".\"status\" = 'sent' AND \"slack_outbox\".\"settle_state\" IS DISTINCT FROM 'abandoned' AND (\"slack_outbox\".\"settle_state\" IS DISTINCT FROM 'settled' OR \"slack_outbox\".\"settle_uncertain_latest_at\" IS NOT NULL)",
           "concurrently": false,
           "method": "btree",
           "with": {}
@@ -29420,7 +29432,7 @@
         },
         "slack_outbox_conversation_reply_check": {
           "name": "slack_outbox_conversation_reply_check",
-          "value": "((\"slack_outbox\".\"kind\" IN ('conversation_reply', 'task_proposal', 'channel_introduction')) = (\"slack_outbox\".\"conversation_turn_id\" IS NOT NULL) OR \"slack_outbox\".\"kind\" = 'channel_introduction') AND (\"slack_outbox\".\"kind\" NOT IN ('conversation_reply', 'task_proposal') OR (\"slack_outbox\".\"session_id\" IS NULL AND \"slack_outbox\".\"session_link_id\" IS NULL AND \"slack_outbox\".\"thread_ts\" <> '')) AND (\"slack_outbox\".\"kind\" <> 'channel_introduction' OR (\"slack_outbox\".\"session_id\" IS NULL AND \"slack_outbox\".\"session_link_id\" IS NULL AND \"slack_outbox\".\"thread_ts\" = ''))"
+          "value": "(\"slack_outbox\".\"kind\" IN ('conversation_reply', 'task_proposal', 'channel_introduction')) = (\"slack_outbox\".\"conversation_turn_id\" IS NOT NULL) AND (\"slack_outbox\".\"kind\" NOT IN ('conversation_reply', 'task_proposal') OR (\"slack_outbox\".\"session_id\" IS NULL AND \"slack_outbox\".\"session_link_id\" IS NULL AND \"slack_outbox\".\"thread_ts\" <> '')) AND (\"slack_outbox\".\"kind\" <> 'channel_introduction' OR (\"slack_outbox\".\"session_id\" IS NULL AND \"slack_outbox\".\"session_link_id\" IS NULL AND \"slack_outbox\".\"thread_ts\" = ''))"
         },
         "slack_outbox_progress_check": {
           "name": "slack_outbox_progress_check",
@@ -30559,7 +30571,7 @@
       "checkConstraints": {
         "channel_introductions_state_check": {
           "name": "channel_introductions_state_check",
-          "value": "\"channel_introductions\".\"state\" IN ('awaiting_approval', 'queued', 'turn_queued', 'recorded', 'posting', 'posted', 'silent', 'greeted', 'guests_present', 'withdrawn', 'expired')"
+          "value": "\"channel_introductions\".\"state\" IN ('awaiting_approval', 'queued', 'turn_queued', 'recorded', 'posting', 'posted', 'silent', 'guests_present', 'withdrawn', 'expired')"
         },
         "channel_introductions_slack_check": {
           "name": "channel_introductions_slack_check",
