@@ -20,6 +20,7 @@ import {
   channelContexts,
   conversations,
   conversationTurns,
+  deletedSources,
   memberships,
   pendingRequests,
   sessionLinks,
@@ -477,7 +478,50 @@ describe("the home timeline's events", () => {
     await refusedByBoth(`${iso(40).slice(0, -1)}000Z`, "1\u00002");
   });
 
-  test("an item carries ids, the agent and the time, no text", async () => {
+  test("an item carries its session's title only to a reader of the session, and none once withheld", async () => {
+    const source = { team_id: "T0TL", channel_id: "C0OPEN", ts: "7.0" };
+    await db
+      .update(sessions)
+      .set({ title: "open work", titleSource: "derived" })
+      .where(eq(sessions.id, session.open));
+    await db
+      .update(sessions)
+      .set({ title: "private session" })
+      .where(eq(sessions.id, session.agent));
+    await db
+      .update(sessions)
+      .set({ title: "private channel" })
+      .where(eq(sessions.id, session.private));
+    const titles = async (viewer: SessionViewer) => [
+      ...new Set(
+        (await store().sessionEvents({ ...window(), viewer }))
+          .map(({ item }) => item.session_title)
+          .filter((title) => title !== null),
+      ),
+    ];
+
+    expect(await titles(member)).toEqual(["open work"]);
+    // The agent's admin sees the private session, and no one a private channel's.
+    expect((await titles(admin)).sort()).toEqual([
+      "open work",
+      "private session",
+    ]);
+
+    await db
+      .update(turns)
+      .set({ sources: { direct: [source] } })
+      .where(eq(turns.id, Number(turnId.done)));
+    await db.insert(deletedSources).values({
+      workspaceId: ws,
+      teamId: source.team_id,
+      channelId: source.channel_id,
+      ts: source.ts,
+      deletedAt: at(60),
+    });
+    expect(await titles(member)).toEqual([]);
+  });
+
+  test("an item carries ids, the agent, the time and the title, no other text", async () => {
     const [ended] = await store().sessionEvents({
       ...window({ agentId }),
       viewer: admin,
@@ -490,6 +534,7 @@ describe("the home timeline's events", () => {
       "outcome",
       "request_kind",
       "session_id",
+      "session_title",
     ]);
     expect(ended?.item.agent).toEqual({ id: agentId, name: "fixture agent" });
     const [answered] = await store().conversationReplies({
@@ -503,6 +548,7 @@ describe("the home timeline's events", () => {
       at: iso(50),
       agent: { id: agentId, name: "fixture agent" },
       session_id: null,
+      session_title: null,
       outcome: null,
       request_kind: null,
     });

@@ -527,6 +527,7 @@ export const createPostgresTimelineStore = (db: Database) =>
   createTimelineStoreWith(db, {
     linkedOutsidePublicChannel,
     conversationIsDm,
+    servedTitle: sessionSources.servedTitle,
     replies: timelineReplies,
   });
 
