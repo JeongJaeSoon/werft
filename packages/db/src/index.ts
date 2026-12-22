@@ -145,6 +145,7 @@ export * from "./conversations/session-parents.ts";
 export * from "./conversations/session-work.ts";
 export { takeMentionCarried } from "./conversations/slack-turn-inputs.ts";
 export { syncHandOffClosing } from "./conversations/standalone-tasks.ts";
+export { createPostgresLookAroundProposals } from "./conversations/look-around-proposals.ts";
 export { createPostgresTaskProposalStore } from "./conversations/task-proposals.ts";
 export { recordTurnRepositoryRead } from "./conversations/turn-repository-reads.ts";
 export * from "./conversations/turn-telemetry.ts";

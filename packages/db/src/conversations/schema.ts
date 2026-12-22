@@ -44,10 +44,12 @@ import {
   ENGAGEMENT_KIND_VALUES,
   type EngagementKind,
   type SessionId,
+  type LookAroundTargetKey,
   SLACK_CHANNEL_NAME_MAX,
   TASK_PROPOSAL_STATE_VALUES,
   TASK_PROPOSAL_WITHDRAWN_REASON_VALUES,
   type TaskProposalId,
+  type TaskProposalSourceKind,
   type TaskProposalState,
   type TaskProposalWithdrawnReason,
 } from "@werft-ai/contracts";
@@ -84,6 +86,7 @@ import {
   agentReleases,
   agents,
   memberships,
+  routineRuns,
   sessions,
   slackInstallations,
   turns,
@@ -1117,10 +1120,18 @@ export const taskProposals = pgTable(
     id: uuid().$type<TaskProposalId>().primaryKey(),
     workspaceId: uuid("workspace_id").notNull(),
     agentId: uuid("agent_id").notNull(),
-    conversationId: uuid("conversation_id").$type<ConversationId>().notNull(),
-    topicId: uuid("topic_id").$type<ConversationTopicId>().notNull(),
-    turnId: uuid("turn_id").$type<ConversationTurnId>().notNull(),
-    sourceTs: text("source_ts").notNull(),
+    sourceKind: text("source_kind")
+      .$type<TaskProposalSourceKind>()
+      .notNull()
+      .default("conversation"),
+    // A conversation's proposal alone: its thread, turn and message.
+    conversationId: uuid("conversation_id").$type<ConversationId>(),
+    topicId: uuid("topic_id").$type<ConversationTopicId>(),
+    turnId: uuid("turn_id").$type<ConversationTurnId>(),
+    sourceTs: text("source_ts"),
+    // A look-around proposal alone: the run that made it, and its target.
+    routineRunId: uuid("routine_run_id"),
+    targetKey: text("target_key").$type<LookAroundTargetKey>(),
     // The model's reading of what to do, never the thread's text.
     draft: jsonb().$type<ConversationTaskDraft>().notNull(),
     state: text().$type<TaskProposalState>().notNull(),
@@ -1177,8 +1188,28 @@ export const taskProposals = pgTable(
       columns: [table.startedSessionId],
       foreignColumns: [sessions.id],
     }),
+    // A delete of the routine takes its runs, and these.
+    foreignKey({
+      name: "task_proposals_routine_run_fk",
+      columns: [table.routineRunId],
+      foreignColumns: [routineRuns.id],
+    }).onDelete("cascade"),
     unique("task_proposals_turn_uniq").on(table.turnId),
     index("task_proposals_topic_idx").on(table.topicId),
+    index("task_proposals_target_idx")
+      .on(table.workspaceId, table.agentId, table.targetKey)
+      .where(sql`${table.targetKey} IS NOT NULL`),
+    index("task_proposals_routine_run_idx")
+      .on(table.routineRunId)
+      .where(sql`${table.routineRunId} IS NOT NULL`),
+    check(
+      "task_proposals_source_kind_check",
+      sql`CASE ${table.sourceKind}
+        WHEN 'conversation' THEN ${table.conversationId} IS NOT NULL AND ${table.topicId} IS NOT NULL AND ${table.turnId} IS NOT NULL AND ${table.sourceTs} IS NOT NULL AND ${table.routineRunId} IS NULL AND ${table.targetKey} IS NULL
+        WHEN 'look_around' THEN ${table.conversationId} IS NULL AND ${table.topicId} IS NULL AND ${table.turnId} IS NULL AND ${table.sourceTs} IS NULL AND ${table.routineRunId} IS NOT NULL AND ${table.targetKey} IS NOT NULL AND char_length(${table.targetKey}) BETWEEN 1 AND 1024
+        ELSE false
+      END`,
+    ),
     index("task_proposals_open_expiry_idx")
       .on(table.expiresAt)
       .where(sql`${table.state} = 'open'`),

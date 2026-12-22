@@ -1,6 +1,6 @@
 {
-  "id": "063003c3-36ab-4074-a910-4fa5de1b845b",
-  "prevId": "915c0f20-40ad-48c9-9fe2-ce98f2e7349f",
+  "id": "f47adb80-de02-4898-8bc5-8ae1477a8412",
+  "prevId": "063003c3-36ab-4074-a910-4fa5de1b845b",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -9098,29 +9098,48 @@
           "primaryKey": false,
           "notNull": true
         },
+        "source_kind": {
+          "name": "source_kind",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'conversation'"
+        },
         "conversation_id": {
           "name": "conversation_id",
           "type": "uuid",
           "primaryKey": false,
-          "notNull": true
+          "notNull": false
         },
         "topic_id": {
           "name": "topic_id",
           "type": "uuid",
           "primaryKey": false,
-          "notNull": true
+          "notNull": false
         },
         "turn_id": {
           "name": "turn_id",
           "type": "uuid",
           "primaryKey": false,
-          "notNull": true
+          "notNull": false
         },
         "source_ts": {
           "name": "source_ts",
           "type": "text",
           "primaryKey": false,
-          "notNull": true
+          "notNull": false
+        },
+        "routine_run_id": {
+          "name": "routine_run_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "target_key": {
+          "name": "target_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
         },
         "draft": {
           "name": "draft",
@@ -9220,6 +9239,50 @@
           "method": "btree",
           "with": {}
         },
+        "task_proposals_target_idx": {
+          "name": "task_proposals_target_idx",
+          "columns": [
+            {
+              "expression": "workspace_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "agent_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "target_key",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"task_proposals\".\"target_key\" IS NOT NULL",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "task_proposals_routine_run_idx": {
+          "name": "task_proposals_routine_run_idx",
+          "columns": [
+            {
+              "expression": "routine_run_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"task_proposals\".\"routine_run_id\" IS NOT NULL",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
         "task_proposals_open_expiry_idx": {
           "name": "task_proposals_open_expiry_idx",
           "columns": [
@@ -9282,6 +9345,15 @@
           "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
+        },
+        "task_proposals_routine_run_fk": {
+          "name": "task_proposals_routine_run_fk",
+          "tableFrom": "task_proposals",
+          "tableTo": "routine_runs",
+          "columnsFrom": ["routine_run_id"],
+          "columnsTo": ["id"],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},
@@ -9294,6 +9366,10 @@
       },
       "policies": {},
       "checkConstraints": {
+        "task_proposals_source_kind_check": {
+          "name": "task_proposals_source_kind_check",
+          "value": "CASE \"task_proposals\".\"source_kind\"\n        WHEN 'conversation' THEN \"task_proposals\".\"conversation_id\" IS NOT NULL AND \"task_proposals\".\"topic_id\" IS NOT NULL AND \"task_proposals\".\"turn_id\" IS NOT NULL AND \"task_proposals\".\"source_ts\" IS NOT NULL AND \"task_proposals\".\"routine_run_id\" IS NULL AND \"task_proposals\".\"target_key\" IS NULL\n        WHEN 'look_around' THEN \"task_proposals\".\"conversation_id\" IS NULL AND \"task_proposals\".\"topic_id\" IS NULL AND \"task_proposals\".\"turn_id\" IS NULL AND \"task_proposals\".\"source_ts\" IS NULL AND \"task_proposals\".\"routine_run_id\" IS NOT NULL AND \"task_proposals\".\"target_key\" IS NOT NULL AND char_length(\"task_proposals\".\"target_key\") BETWEEN 1 AND 1024\n        ELSE false\n      END"
+        },
         "task_proposals_state_check": {
           "name": "task_proposals_state_check",
           "value": "\"task_proposals\".\"state\" IN ('open','started','expired','withdrawn')"

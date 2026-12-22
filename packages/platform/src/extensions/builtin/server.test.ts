@@ -266,6 +266,88 @@ describe("what the parts add", () => {
   });
 });
 
+describe("a tool only some sessions see", () => {
+  const ran: string[] = [];
+  let shown = false;
+  const ask = serverOf([
+    tools,
+    {
+      tools: [
+        {
+          name: "record",
+          description: "Writes",
+          inputSchema: { type: "object" },
+          writes: true,
+          availableTo: async (call) => shown && call.sessionId === "session-1",
+          call: async (_args, call) => {
+            ran.push(call.sessionId);
+            return { content: [{ type: "text", text: "recorded" }] };
+          },
+        },
+      ],
+    },
+  ]);
+  const names = async () =>
+    ((await ask("tools/list")).result?.tools as { name: string }[]).map(
+      (tool) => tool.name,
+    );
+
+  test("a session it is not available to does not see it, and calling it by name finds no tool and runs nothing", async () => {
+    shown = false;
+    ran.length = 0;
+    expect(await names()).toEqual(["find", "broken"]);
+    expect((await ask("tools/call", { name: "record" })).error).toEqual({
+      code: -32602,
+      message: "Unknown tool",
+    });
+    expect(ran).toEqual([]);
+  });
+
+  test("a session it is available to sees it without the read-only hint, beside the others that keep it, and calls it", async () => {
+    shown = true;
+    ran.length = 0;
+    const listed = (await ask("tools/list")).result?.tools as {
+      name: string;
+      annotations: { readOnlyHint: boolean };
+    }[];
+    expect(
+      listed.map((tool) => [tool.name, tool.annotations.readOnlyHint]),
+    ).toEqual([
+      ["find", true],
+      ["broken", true],
+      ["record", false],
+    ]);
+    expect(
+      (await ask("tools/call", { name: "record" })).result?.content,
+    ).toEqual([{ type: "text", text: "recorded" }]);
+    expect(ran).toEqual(["session-1"]);
+  });
+
+  test("a check that throws lists nothing and calls nothing, with a fixed sentence", async () => {
+    const failing = serverOf([
+      {
+        tools: [
+          {
+            name: "record",
+            description: "Writes",
+            inputSchema: { type: "object" },
+            availableTo: async () => {
+              throw new Error("down");
+            },
+            call: async () => {
+              throw new Error("must not run");
+            },
+          },
+        ],
+      },
+    ]);
+    expect((await failing("tools/list")).error?.code).toBe(-32603);
+    expect(
+      (await failing("tools/call", { name: "record" })).result?.isError,
+    ).toBe(true);
+  });
+});
+
 describe("no secret value leaves the server", () => {
   test("a value a part returned that is shaped like a credential is masked, in text and in structured content", async () => {
     const ask = serverOf([tools]);

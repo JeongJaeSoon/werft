@@ -48,6 +48,7 @@ import {
   createPostgresLoginProviderAdminStore,
   createPostgresLoginProviderStore,
   createPostgresLoginSettingsStore,
+  createPostgresLookAroundProposals,
   createPostgresMcpEgressStore,
   createPostgresMemberStore,
   createPostgresMemoryStore,
@@ -1767,6 +1768,10 @@ const werftMcpServerParts = werftMcpParts(
     statusStore: createPostgresWerftStatusStore(db),
     responseLanguageOf: (sessionId) => sessionResponseLanguage(db, sessionId),
     authorization,
+    lookAroundProposals: createPostgresLookAroundProposals(db, {
+      openForMs: async () =>
+        (await installationConfig.get("task_proposal_open_sec")) * 1000,
+    }),
   },
 );
 const werftMcp = createWerftMcpServer({

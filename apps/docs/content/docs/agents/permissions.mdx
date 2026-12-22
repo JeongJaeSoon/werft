@@ -311,6 +311,8 @@ routine(정해진 시간 실행)의 일로 부른 호출과 거절은 `call_mcp`
 
 모든 작업 세션에는 설치된 버전의 문서를 제공하는 내장 `werft` MCP 서버(`werft://docs/…`)가 함께 붙는다. Claude 세션은 `plan` 모드가 아닐 때 `ListMcpResourcesTool`·`ReadMcpResourceTool`로 사람 승인 없이 문서를 읽을 수 있으며, 다른 MCP 서버의 resource는 세션에 전달되지 않는다.
 
+이 서버의 도구는 모두 읽기만 한다. 예외는 `propose_task` 하나다. 이 도구는 둘러보기 routine의 회차 턴에만 보이고(`readOnlyHint: false`), 그 회차의 에이전트와 워크스페이스에 작업 제안 행 하나만 쓴다. 다른 세션이 이름을 알고 직접 불러도 서버가 회차인지 다시 판정해 거절한다.
+
 ## 도구를 급히 막기
 
 문제 있는 도구 호출을 즉시 멈춰야 할 때는 상황에 따라 두 가지 중 하나를 선택한다.

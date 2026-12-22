@@ -3508,6 +3508,13 @@
       "when": 1797915397654,
       "tag": "0675_slack_uninstall_purges",
       "breakpoints": true
+    },
+    {
+      "idx": 676,
+      "version": "7",
+      "when": 1797926340709,
+      "tag": "0676_task_proposal_look_around",
+      "breakpoints": true
     }
   ]
 }
