@@ -4,6 +4,7 @@
 export {
   agentSlackBotToken,
   authorizeSlackInput,
+  classifySlackSendResult,
   composeSlackFinalize,
   createOutboxSlackNoticeSink,
   createRowDelivery,

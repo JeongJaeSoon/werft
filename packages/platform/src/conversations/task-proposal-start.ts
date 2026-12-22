@@ -169,7 +169,12 @@ export async function startTaskProposal(
   deps: {
     store: Pick<
       TaskProposalStore,
-      "startable" | "startAtomic" | "expireOnPress" | "recordSession" | "reopen"
+      | "startable"
+      | "startAtomic"
+      | "expireOnPress"
+      | "recordSession"
+      | "reopen"
+      | "recordStartPost"
     >;
     links: Pick<SessionLinkStore, "find">;
     threads: Pick<ThreadSessionRouter, "reserveLink" | "open">;
@@ -187,6 +192,15 @@ export async function startTaskProposal(
     ): Promise<ProposalPresserJudgment>;
     /** A line to the presser alone. */
     tellPresser(press: TaskProposalPress, notice: SlackNotice): Promise<void>;
+    /**
+     * Werft's post at the top of the proposal's channel that a look-around
+     * proposal's task works under, started from a card in its run's list:
+     * its ts, or null when Slack did not take it.
+     */
+    putUpStartPost(
+      press: TaskProposalPress,
+      proposal: StartableTaskProposal,
+    ): Promise<string | null>;
     /**
      * The presser's own reply at `ts` in the proposal's thread, read from
      * Slack as it is now; null when it cannot be (deleted, no access).
@@ -329,10 +343,18 @@ export async function startTaskProposal(
         dropped_places: count,
       }),
   );
-  const surfaceRef = `${thread.channelId}:${thread.threadTs}`;
+  // A card in a look-around run's list: its task works under a post of its
+  // own, not in the list's thread, which holds every card of the run.
+  const { lookAround } = proposal;
+  const listed = lookAround !== null && thread.threadTs !== lookAround.cardTs;
   if (proposal.state !== "started") {
     // Another message opened the thread's work since it was proposed.
-    const held = await deps.links.find(thread.installationId, surfaceRef);
+    const held = listed
+      ? null
+      : await deps.links.find(
+          thread.installationId,
+          `${thread.channelId}:${thread.threadTs}`,
+        );
     if (held !== null && held.openedByTs !== proposal.sourceTs) {
       return not("unavailable", "thread_taken");
     }
@@ -346,18 +368,6 @@ export async function startTaskProposal(
     }
   }
 
-  const link: SessionLinkRecord = await deps.threads.reserveLink({
-    workspaceId: proposal.workspaceId,
-    installationId: thread.installationId,
-    surfaceBindingId: bindingId,
-    surfaceRef,
-    channelId: thread.channelId,
-    threadId: thread.threadTs,
-    openedByTs: proposal.sourceTs,
-    agentId: proposal.agentId,
-    releaseId,
-    createdBy: starter,
-  });
   const failed = async (line: SlackNotice | null, why: string) => {
     if (line !== null) await deps.tellPresser(press, line);
     deps.logger.info("Task proposal started; its task did not open", {
@@ -366,6 +376,37 @@ export async function startTaskProposal(
     });
     return "started" as const;
   };
+  // Where its task works: the proposal's thread, opened by its message; a
+  // listed card's own post, the one kept however often its starter presses.
+  let workTs = thread.threadTs;
+  let openerTs = proposal.sourceTs;
+  if (listed && lookAround !== null) {
+    let kept = lookAround.startPostTs;
+    if (kept === null) {
+      const posted = await deps.putUpStartPost(press, proposal);
+      if (posted === null) {
+        return failed({ message: "proposalStartUnfinished" }, "no_start_post");
+      }
+      kept = await deps.store.recordStartPost({ ...key, starter, ts: posted });
+      // Put back to open in between: its post is left for nothing.
+      if (kept === null) return not("unavailable", "not_started");
+    }
+    workTs = kept;
+    openerTs = kept;
+  }
+  const surfaceRef = `${thread.channelId}:${workTs}`;
+  const link: SessionLinkRecord = await deps.threads.reserveLink({
+    workspaceId: proposal.workspaceId,
+    installationId: thread.installationId,
+    surfaceBindingId: bindingId,
+    surfaceRef,
+    channelId: thread.channelId,
+    threadId: workTs,
+    openedByTs: openerTs,
+    agentId: proposal.agentId,
+    releaseId,
+    createdBy: starter,
+  });
   // Waiting will not clear it: the proposal is open again, and the audit log
   // says why.
   const reopened = async (line: SlackNotice | null, why: string) => {
@@ -388,7 +429,7 @@ export async function startTaskProposal(
     });
     return moved ? ("refused" as const) : ("started" as const);
   };
-  if (link.openedByTs !== proposal.sourceTs) {
+  if (link.openedByTs !== openerTs) {
     return reopened({ message: "taskFailed" }, "thread_taken");
   }
   let sessionId =
@@ -420,15 +461,16 @@ export async function startTaskProposal(
         {
           team_id: thread.teamId,
           channel_id: thread.channelId,
-          ts: proposal.sourceTs,
-          thread_ts:
-            thread.threadTs === proposal.sourceTs ? null : thread.threadTs,
+          ts: openerTs,
+          thread_ts: workTs === openerTs ? null : workTs,
           permalink: null,
         },
-        {
-          topic: { topicId: proposal.topicId, engagement: "proactive" },
-          sources,
-        },
+        proposal.topicId === null
+          ? { sources }
+          : {
+              topic: { topicId: proposal.topicId, engagement: "proactive" },
+              sources,
+            },
       ),
       task: taskTerms(message, proposal.draft),
     };
@@ -472,7 +514,11 @@ export async function startTaskProposal(
   // [Start] for its starter's next press. A post left as it was is answered
   // `already_started` on its next press all the same.
   await deps.messages
-    .closeStarted({ turnId: proposal.turnId, agentId: proposal.agentId })
+    .closeStarted({
+      proposalId: proposal.proposalId,
+      turnId: proposal.turnId,
+      agentId: proposal.agentId,
+    })
     .catch((error: unknown) => {
       deps.logger.warn("Started task proposal's post not closed", {
         ...ids,

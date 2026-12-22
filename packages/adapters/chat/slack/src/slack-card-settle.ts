@@ -85,8 +85,8 @@ async function drawChoice(
   // A proposal's post loses its [Start] once the proposal expired, or once
   // its task's session opened; a started one whose session did not open
   // keeps it for its starter's next press. Any other state is drawn as it
-  // was posted.
-  if (prefix === "task_proposal") {
+  // was posted. A look-around proposal's card is drawn the same.
+  if (prefix === "task_proposal" || prefix === "look_around_proposal") {
     const proposal = await store.proposal(claim);
     const locale = claim.body.locale ?? DEFAULT_USER_LOCALE;
     if (proposal?.state === "expired") {

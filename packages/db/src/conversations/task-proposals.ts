@@ -27,6 +27,7 @@ import {
 import type { Database } from "../queries.ts";
 import { closedTaskReasonOf } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
+import { lookAroundStartable } from "./look-around-proposals.ts";
 import { threadWorkAdmission, threadWorkLinkedAt } from "./session-work.ts";
 
 /**
@@ -383,8 +384,8 @@ export function createPostgresTaskProposalStore(
           WHERE p.id = ${input.proposalId}::uuid
             AND p.agent_id = ${input.agentId}::uuid`),
       );
+      if (row === undefined) return lookAroundStartable(db, input);
       if (
-        row === undefined ||
         row.installation_id === null ||
         row.team_id === null ||
         row.channel_id === null ||
@@ -399,6 +400,7 @@ export function createPostgresTaskProposalStore(
         conversationId: row.conversation_id,
         topicId: row.topic_id,
         turnId: row.turn_id,
+        lookAround: null,
         draft: row.draft,
         state: row.state,
         startedByUserId: row.started_by_user_id,
@@ -461,6 +463,20 @@ export function createPostgresTaskProposalStore(
           RETURNING id`),
       );
       return rows.length > 0;
+    },
+
+    async recordStartPost(input) {
+      const [row] = rowsOf<{ start_post_ts: string }>(
+        await db.execute(sql`
+          UPDATE task_proposals
+          SET start_post_ts = coalesce(start_post_ts, ${input.ts})
+          WHERE id = ${input.proposalId}::uuid
+            AND agent_id = ${input.agentId}::uuid
+            AND source_kind = 'look_around' AND state = 'started'
+            AND started_by_user_id = ${input.starter}::uuid
+          RETURNING start_post_ts`),
+      );
+      return row?.start_post_ts ?? null;
     },
 
     async skip(input) {

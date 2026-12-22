@@ -96,7 +96,8 @@ export async function promptCardOf(
 }
 
 /**
- * A task proposal's post as its redraw reads it; null for any other row, or
+ * A task proposal's post, or a look-around proposal's card, as its redraw
+ * reads it; null for any other row, or
  * a proposal that is gone. Its starter is named only by their Slack account
  * linked in the post's own team.
  */
@@ -119,8 +120,12 @@ export async function proposalCardOf(
             AND la.external_tenant = si.team_id
           LIMIT 1) AS starter_slack_user_id
       FROM slack_outbox o
-      JOIN task_proposals p ON p.turn_id = o.conversation_turn_id
-      WHERE o.id = ${outboxId} AND o.kind = 'task_proposal'`),
+      JOIN task_proposals p ON p.agent_id = o.agent_id AND CASE o.kind
+        WHEN 'task_proposal' THEN p.turn_id = o.conversation_turn_id
+        WHEN 'look_around_proposal'
+          THEN p.id = (o.body ->> 'proposal_id')::uuid
+        ELSE false END
+      WHERE o.id = ${outboxId}`),
   );
   if (row === undefined) return null;
   return {

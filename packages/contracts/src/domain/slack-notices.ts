@@ -324,6 +324,10 @@ const SLACK_NOTICE_MESSAGES_KO = {
   lookAroundPostHeading:
     "'{name}' 둘러보기에서 할 만한 일을 {count}개 찾았어요. 스레드의 제안마다 [시작]을 누르면 작업을 열어요.",
   lookAroundDoneWhen: "끝났다고 볼 때:",
+  // Werft's post a task started from a card in a look-around run's list
+  // works under.
+  lookAroundStartPost:
+    "둘러보기 제안에서 작업을 시작했어요. 이 스레드에서 진행해요.",
   // Once per notice in the thread of a session long unused, its {days} the
   // days unused it was told at, {time} the earliest it goes (cleanupNoticeText).
   // It is gone from then on, not on the dot, and a person's post keeps it.
@@ -615,6 +619,8 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     lookAroundPostHeading:
       "「{name}」の見回りで、取り組めそうなことが{count}件見つかりました。スレッドの提案ごとに［開始］を押すと作業を開きます。",
     lookAroundDoneWhen: "完了の目安:",
+    lookAroundStartPost:
+      "見回りの提案から作業を始めました。このスレッドで進めます。",
     cleanupNoticeTask:
       "この作業セッションは{days}日間使われていません。{time}以降に削除されます（作業スペースのファイルを含む）。残すには、このスレッドで話しかけてください。",
     cleanupNoticeSession:
@@ -883,6 +889,8 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     lookAroundPostHeading:
       "The '{name}' look-around found {count} things worth doing. Press [Start] on a proposal in the thread to open its task.",
     lookAroundDoneWhen: "Done when:",
+    lookAroundStartPost:
+      "Started work from a look-around proposal. It goes on in this thread.",
     cleanupNoticeTask:
       "This task session hasn't been used for {days} days. It will be deleted after {time}, along with the files in its workspace. To keep it, write in this thread.",
     cleanupNoticeSession:

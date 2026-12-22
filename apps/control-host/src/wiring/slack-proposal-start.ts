@@ -32,6 +32,7 @@ import {
 } from "@werft-ai/platform";
 import {
   authorizeSlackInput,
+  classifySlackSendResult,
   type createSlackBotApi,
   type createSlackInteractionService,
   PROPOSAL_NOTICES,
@@ -51,7 +52,7 @@ export type SlackProposalStartDeps = {
   secrets: () => SecretStore;
   botApi: Pick<
     ReturnType<typeof createSlackBotApi>,
-    "userInfo" | "postEphemeral" | "threadReplies"
+    "userInfo" | "postEphemeral" | "threadReplies" | "postMessage"
   >;
   authorization: InteractionDeps["authorization"] & AuthorizationPolicy;
   agents: AgentIdentityStore;
@@ -207,6 +208,37 @@ export function slackTaskProposalStarter(
             : { status: "refused", reason: decision.decision.reason_code };
         },
         tellPresser: (press, notice) => tellPresser(pressed, press, notice),
+        async putUpStartPost(press, proposal) {
+          try {
+            const botToken = await token(pressed);
+            if (botToken === null) return null;
+            const locale =
+              (await deps.outbox.readerLocale({
+                workspaceId: press.workspaceId,
+                teamId: press.teamId,
+                surfaceUserId: press.slackUserId,
+              })) ?? DEFAULT_USER_LOCALE;
+            const sent = await deps.botApi.postMessage(botToken, {
+              channelId: proposal.thread.channelId,
+              threadTs: "",
+              ...slackWerftNoticeEphemeral(
+                {
+                  text: SLACK_NOTICE_MESSAGES[locale].lookAroundStartPost,
+                  locale,
+                },
+                proposal.thread.channelId,
+              ),
+            });
+            const outcome = classifySlackSendResult({ ...sent, attempts: 1 });
+            return outcome.kind === "sent" ? outcome.ts : null;
+          } catch (error) {
+            deps.logger.warn("Look-around task's post not put up", {
+              proposal_id: press.proposalId,
+              error: error instanceof Error ? error.name : "error",
+            });
+            return null;
+          }
+        },
       },
       pressed,
       words,

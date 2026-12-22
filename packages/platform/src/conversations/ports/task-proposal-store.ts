@@ -105,6 +105,17 @@ export interface TaskProposalStore {
     sessionId: SessionId;
   }): Promise<boolean>;
   /**
+   * Keeps the post a look-around proposal's task works under, put up on its
+   * starter's press, once: the post kept, whichever press put one up first;
+   * null when `starter` has not started it.
+   */
+  recordStartPost(input: {
+    proposalId: TaskProposalId;
+    agentId: string;
+    starter: UserId;
+    ts: string;
+  }): Promise<string | null>;
+  /**
    * Takes the proposal off `userId`'s own list, once however often asked:
    * false, writing nothing, when it is not one `openPage` would give them
    * apart from their own skip.
@@ -146,7 +157,19 @@ export type OpenTaskProposal = {
 };
 
 /** A proposal as a press of its [Start] finds it. */
-export type StartableTaskProposal = StartedTaskProposal & {
+export type StartableTaskProposal = Omit<
+  StartedTaskProposal,
+  "topicId" | "turnId"
+> & {
+  /** A conversation's proposal's topic and turn; null for a look-around's. */
+  topicId: ConversationTopicId | null;
+  turnId: ConversationTurnId | null;
+  /**
+   * A look-around run's proposal: its card's post, and the post its task
+   * works under once a press on a card in a run's list put one up. Null for
+   * a conversation's.
+   */
+  lookAround: { cardTs: string; startPostTs: string | null } | null;
   agentId: string;
   state: TaskProposalState;
   /** Set once started; the session stays null until it is opened. */

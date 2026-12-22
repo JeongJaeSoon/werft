@@ -1,6 +1,6 @@
 {
-  "id": "b8716a05-5201-4c1e-aba5-fbb5f5c87fc2",
-  "prevId": "f47adb80-de02-4898-8bc5-8ae1477a8412",
+  "id": "9f8063db-3344-45f1-817a-c717b5a460a4",
+  "prevId": "b8716a05-5201-4c1e-aba5-fbb5f5c87fc2",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -9221,6 +9221,12 @@
           "type": "text",
           "primaryKey": false,
           "notNull": false
+        },
+        "start_post_ts": {
+          "name": "start_post_ts",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
         }
       },
       "indexes": {
@@ -9385,6 +9391,10 @@
         "task_proposals_start_reply_check": {
           "name": "task_proposals_start_reply_check",
           "value": "\"task_proposals\".\"start_reply_ts\" IS NULL OR (\"task_proposals\".\"state\" = 'started' AND \"task_proposals\".\"start_reply_ts\" ~ '^[0-9]{1,20}\\.[0-9]{1,20}$')"
+        },
+        "task_proposals_start_post_check": {
+          "name": "task_proposals_start_post_check",
+          "value": "\"task_proposals\".\"start_post_ts\" IS NULL OR (\"task_proposals\".\"source_kind\" = 'look_around' AND \"task_proposals\".\"start_post_ts\" ~ '^[0-9]{1,20}\\.[0-9]{1,20}$')"
         },
         "task_proposals_shape_check": {
           "name": "task_proposals_shape_check",
@@ -29266,7 +29276,7 @@
             }
           ],
           "isUnique": false,
-          "where": "\"slack_outbox\".\"kind\" IN ('input_notice', 'task_proposal') AND \"slack_outbox\".\"status\" = 'sent' AND \"slack_outbox\".\"settle_state\" IS DISTINCT FROM 'abandoned' AND (\"slack_outbox\".\"settle_state\" IS DISTINCT FROM 'settled' OR \"slack_outbox\".\"settle_uncertain_latest_at\" IS NOT NULL)",
+          "where": "\"slack_outbox\".\"kind\" IN ('input_notice', 'task_proposal', 'look_around_proposal') AND \"slack_outbox\".\"status\" = 'sent' AND \"slack_outbox\".\"settle_state\" IS DISTINCT FROM 'abandoned' AND (\"slack_outbox\".\"settle_state\" IS DISTINCT FROM 'settled' OR \"slack_outbox\".\"settle_uncertain_latest_at\" IS NOT NULL)",
           "concurrently": false,
           "method": "btree",
           "with": {}

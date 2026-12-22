@@ -46,6 +46,10 @@ const CHANNEL = "C0OPS";
 const THREAD = "1761300000.000100";
 const SOURCE = "1761300000.000200";
 const CONNECT = "https://console.example/settings/slack";
+// A look-around run's list post, a card, and the post a task is put under.
+const LIST = "1761300000.000300";
+const CARD = "1761300000.000400";
+const POST = "1761300000.000500";
 
 type Proposal = StartableTaskProposal & { expired: boolean };
 
@@ -77,6 +81,9 @@ let closed: string[];
 let closeError: Error | null;
 let warned: string[];
 let infos: { message: string; fields: Record<string, unknown> | undefined }[];
+/** The look-around proposals a post was put up for, and Slack's answer. */
+let putUp: string[];
+let postTaken: string | null;
 
 const presser = () => crypto.randomUUID();
 let PRESSER: string;
@@ -172,6 +179,17 @@ const run = (input = press(), words?: ProposalStarterWords) =>
           recorded.push(sessionId);
           return true;
         },
+        async recordStartPost({ starter, ts }) {
+          if (
+            proposal.state !== "started" ||
+            proposal.startedByUserId !== starter ||
+            proposal.lookAround === null
+          ) {
+            return null;
+          }
+          proposal.lookAround.startPostTs ??= ts;
+          return proposal.lookAround.startPostTs;
+        },
       },
       links: { find: async () => held },
       threads: {
@@ -212,14 +230,18 @@ const run = (input = press(), words?: ProposalStarterWords) =>
       async tellPresser(_press, notice) {
         told.push(notice);
       },
+      async putUpStartPost(_press, of) {
+        putUp.push(of.proposalId);
+        return postTaken;
+      },
       async readStarterReply(by, ts) {
         reread.push({ slackUserId: by.slackUserId, ts });
         return replyNow;
       },
       messages: {
-        async closeStarted({ turnId, agentId }) {
+        async closeStarted({ proposalId, turnId, agentId }) {
           expect(agentId).toBe(AGENT);
-          closed.push(turnId);
+          closed.push(turnId ?? proposalId);
           if (closeError !== null) throw closeError;
         },
       },
@@ -246,6 +268,7 @@ beforeEach(() => {
     conversationId: crypto.randomUUID() as ConversationId,
     topicId: crypto.randomUUID() as ConversationTopicId,
     turnId: crypto.randomUUID() as ConversationTurnId,
+    lookAround: null,
     draft: {
       goal: "find why the nightly build fails",
       doneWhen: "the cause is written up in the thread",
@@ -298,6 +321,8 @@ beforeEach(() => {
   closeError = null;
   warned = [];
   infos = [];
+  putUp = [];
+  postTaken = POST;
 });
 
 describe("a press of a proposal's [Start]", () => {
@@ -998,5 +1023,98 @@ describe("the repository places the proposal's turn read", () => {
     );
     expect(opened[0]?.opening.message).toBe(message);
     expect(opened[0]?.opening.task?.requestText).toBe(message);
+  });
+});
+
+describe("a press of a look-around proposal's card", () => {
+  /** A run's card: alone at the top of the channel, or in its list's thread. */
+  const card = (where: "alone" | "listed") => {
+    proposal.topicId = null;
+    proposal.turnId = null;
+    proposal.sources = null;
+    proposal.sourceTs = CARD;
+    proposal.lookAround = { cardTs: CARD, startPostTs: null };
+    proposal.thread.threadTs = where === "alone" ? CARD : LIST;
+  };
+  const link = (ts: string) => ({
+    workspaceId: WORKSPACE,
+    installationId: INSTALL,
+    surfaceBindingId: BINDING,
+    surfaceRef: `${CHANNEL}:${ts}`,
+    channelId: CHANNEL,
+    threadId: ts,
+    openedByTs: ts,
+    agentId: AGENT,
+    releaseId: RELEASE,
+    createdBy: PRESSER,
+  });
+
+  test("alone, it opens the task in the card's thread, judged on task.spawn in the channel's conversation, and closes the card", async () => {
+    card("alone");
+    expect(await run(press({ threadTs: CARD }))).toBe("started");
+    expect(authorized.map((r) => [r.action, r.resource.id])).toEqual([
+      ["task.spawn", proposal.conversationId],
+    ]);
+    expect(putUp).toEqual([]);
+    expect(reserved).toEqual([link(CARD)]);
+    expect(opened[0]?.opening).toMatchObject({
+      parent: { conversationId: proposal.conversationId },
+      origin: {
+        surface: "slack",
+        ref: { team_id: TEAM, channel_id: CHANNEL, ts: CARD, thread_ts: null },
+        intake: { sources: null },
+      },
+    });
+    expect(opened[0]?.opening.origin?.intake).not.toHaveProperty("topic");
+    expect(closed).toEqual([proposal.proposalId]);
+  });
+
+  test("in its run's list, it puts up one post of its own and opens the task there, however often its starter presses", async () => {
+    card("listed");
+    openError = new SessionServiceError("BACKEND_UNAVAILABLE", "busy");
+    expect(await run(press({ threadTs: LIST }))).toBe("started");
+    expect(putUp).toEqual([proposal.proposalId]);
+    expect(proposal.lookAround?.startPostTs).toBe(POST);
+    expect(reserved).toEqual([link(POST)]);
+    expect(recorded).toEqual([]);
+
+    openError = null;
+    postTaken = "1761300000.000600";
+    expect(await run(press({ threadTs: LIST }))).toBe("started");
+    expect(putUp).toEqual([proposal.proposalId]);
+    expect(reserved).toEqual([link(POST), link(POST)]);
+    expect(opened[1]?.opening.origin?.ref).toMatchObject({
+      ts: POST,
+      thread_ts: null,
+    });
+    expect(recorded).toHaveLength(1);
+    expect(closed).toEqual([proposal.proposalId]);
+  });
+
+  test("in its run's list, a post Slack does not take leaves it started for its starter, who puts one up on the next press", async () => {
+    card("listed");
+    postTaken = null;
+    expect(await run(press({ threadTs: LIST }))).toBe("started");
+    expect(told).toEqual([{ message: "proposalStartUnfinished" }]);
+    expect(reserved).toEqual([]);
+    expect(proposal.state).toBe("started");
+
+    postTaken = POST;
+    expect(await run(press({ threadTs: LIST }))).toBe("started");
+    expect(putUp).toHaveLength(2);
+    expect(reserved).toEqual([link(POST)]);
+  });
+
+  test("a press from outside the card's own thread, or by one not allowed to spawn, puts up nothing and starts nothing", async () => {
+    card("listed");
+    expect(await run(press({ threadTs: CARD }))).toBe("unavailable");
+    card("alone");
+    expect(await run(press({ threadTs: LIST }))).toBe("unavailable");
+    card("listed");
+    spawn = deny("not_member");
+    expect(await run(press({ threadTs: LIST }))).toBe("refused");
+    expect(starts).toEqual([]);
+    expect(putUp).toEqual([]);
+    expect(reserved).toEqual([]);
   });
 });

@@ -1,13 +1,18 @@
 import type {
+  ConversationId,
   LookAroundItem,
   LookAroundSource,
   LookAroundTargetKey,
+  SurfaceChannelKind,
+  TaskProposalId,
   TaskProposalState,
 } from "@werft-ai/contracts";
 import {
+  type ConversationTaskDraft,
   type LookAroundProposalStore,
   lookAroundProposalSkip,
   lookAroundTargetKey,
+  type StartableTaskProposal,
   type WerftMcpCall,
 } from "@werft-ai/platform";
 import { and, eq, sql } from "drizzle-orm";
@@ -173,5 +178,96 @@ export function createPostgresLookAroundProposals(
         return { outcome: "opened", expiresAt: new Date(opened.expires_at) };
       });
     },
+  };
+}
+
+/**
+ * A look-around proposal as a press of its card's [Start] reads it: the
+ * card's place, in its routine's install and channel, and the channel's
+ * conversation, which its task is opened under and judged on. Null until
+ * the card is in Slack, or with no such conversation.
+ */
+export async function lookAroundStartable(
+  db: Database,
+  input: { proposalId: TaskProposalId; agentId: string },
+): Promise<StartableTaskProposal | null> {
+  const [row] = rowsOf<{
+    id: TaskProposalId;
+    workspace_id: string;
+    agent_id: string;
+    draft: ConversationTaskDraft;
+    state: TaskProposalState;
+    started_by_user_id: string | null;
+    started_session_id: string | null;
+    start_post_ts: string | null;
+    release_id: string | null;
+    installation_id: string;
+    team_id: string;
+    channel_id: string;
+    card_ts: string;
+    card_thread_ts: string;
+    conversation_id: ConversationId | null;
+    binding_id: string | null;
+    surface_kind: SurfaceChannelKind | null;
+  }>(
+    await db.execute(sql`
+      SELECT p.id, p.workspace_id, p.agent_id, p.draft, p.state,
+        p.started_by_user_id, p.started_session_id, p.start_post_ts,
+        a.active_release_id AS release_id, r.installation_id, i.team_id,
+        r.channel_id, card.slack_ts AS card_ts, card.thread_ts AS card_thread_ts,
+        (SELECT c.id FROM conversations c
+          WHERE c.workspace_id = p.workspace_id AND c.agent_id = p.agent_id
+            AND c.kind = 'channel' AND c.team_id = i.team_id
+            AND c.channel_id = r.channel_id) AS conversation_id,
+        b.id AS binding_id, b.surface_kind
+      FROM task_proposals p
+      JOIN routine_runs rr ON rr.id = p.routine_run_id
+      JOIN routines r ON r.id = rr.routine_id
+        AND r.agent_id = p.agent_id AND r.workspace_id = p.workspace_id
+      JOIN slack_installations i ON i.id = r.installation_id
+      JOIN agents a ON a.id = p.agent_id
+      JOIN slack_outbox card
+        ON card.dedupe_key = 'look_around_proposal:' || p.id::text
+        AND card.agent_id = p.agent_id AND card.status = 'sent'
+        AND card.slack_ts IS NOT NULL
+      LEFT JOIN LATERAL (
+        SELECT sb.id, sb.surface_kind FROM surface_bindings sb
+        WHERE sb.installation_id = r.installation_id
+          AND sb.agent_id = p.agent_id AND sb.status = 'ready'
+          AND sb.external_surface_id = r.channel_id
+        ORDER BY sb.created_at DESC LIMIT 1) b ON true
+      WHERE p.id = ${input.proposalId}::uuid
+        AND p.agent_id = ${input.agentId}::uuid
+        AND p.source_kind = 'look_around'`),
+  );
+  if (row === undefined || row.conversation_id === null) return null;
+  return {
+    proposalId: row.id,
+    workspaceId: row.workspace_id,
+    agentId: row.agent_id,
+    conversationId: row.conversation_id,
+    topicId: null,
+    turnId: null,
+    lookAround: { cardTs: row.card_ts, startPostTs: row.start_post_ts },
+    draft: row.draft,
+    state: row.state,
+    startedByUserId: row.started_by_user_id,
+    startedSessionId: row.started_session_id,
+    startReplyTs: null,
+    sourceTs: row.card_ts,
+    sources: null,
+    sourcesOverflow: false,
+    repositoryReads: [],
+    releaseId: row.release_id,
+    thread: {
+      installationId: row.installation_id,
+      surfaceBindingId: row.binding_id,
+      teamId: row.team_id,
+      channelId: row.channel_id,
+      // A card in its run's list is in that post's thread.
+      threadTs: row.card_thread_ts === "" ? row.card_ts : row.card_thread_ts,
+    },
+    shareScope:
+      row.surface_kind === "private_channel" ? "private_channel" : null,
   };
 }
