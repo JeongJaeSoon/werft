@@ -1,6 +1,8 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import type { PGlite } from "@electric-sql/pglite";
 import {
+  type ConversationId,
+  type ConversationTopicId,
   type ConversationTurnId,
   TASK_PROPOSAL_OPEN_FOR_MS,
   type TaskProposalId,
@@ -8,10 +10,14 @@ import {
 } from "@werft-ai/contracts";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
-import { createPostgresTaskProposalStore } from "../conversations/index.ts";
+import {
+  createPostgresTaskProposalStore,
+  openIntroductionProposals,
+} from "../conversations/index.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { withAdminTeam } from "../testing/fixture-agent.ts";
+import { channelIntroductionDedupeKey } from "./channel-introduction-turns.ts";
 import {
   createPostgresConversationProposals,
   taskProposalDedupeKey,
@@ -49,6 +55,23 @@ const rollout = (value: "off" | "shadow" | "on") =>
     AGENT,
   ]);
 
+/** The agent's live binding of `channelId`, hearing as `listen` says. */
+const bind = (channelId: string, listen: "free" | "mention" | "off") =>
+  client.query(
+    `INSERT INTO surface_bindings (id, workspace_id, agent_id, surface,
+       installation_id, external_surface_id, surface_kind, mode, listen,
+       ceiling_actions, ceiling_disclosure, status)
+     VALUES ($1, $2, $3, 'slack', $4, $5, 'public_channel', 'on', $6, '{}',
+       'full', 'ready')`,
+    [crypto.randomUUID(), WORKSPACE, AGENT, INSTALL, channelId, listen],
+  );
+
+const listen = (value: "free" | "mention" | "off") =>
+  client.query(
+    "UPDATE surface_bindings SET listen = $1 WHERE agent_id = $2 AND external_surface_id = $3",
+    [value, AGENT, ROOM],
+  );
+
 beforeAll(async () => {
   client = await migratedPGlite();
   db = drizzle(client, { schema }) as unknown as Database;
@@ -73,6 +96,9 @@ beforeAll(async () => {
     "INSERT INTO conversations (id, workspace_id, agent_id, kind, team_id, channel_id) VALUES ($1, $2, $3, 'channel', $4, $5)",
     [CONVERSATION, WORKSPACE, AGENT, TEAM, ROOM],
   );
+  // A proposal is posted only where the channel hears every message.
+  await bind(ROOM, "free");
+  await bind("U0PERSON", "free");
 }, 60_000);
 
 afterAll(() => client.close());
@@ -354,6 +380,79 @@ describe("an agent's own turn's propose_task decision", () => {
         task_effect: "rollout_not_on",
         task_draft: DRAFT,
       });
+    }
+  });
+
+  test("a channel turned to mentions alone since the turn was taken gets no proposal and no post", async () => {
+    for (const lowered of ["mention", "off"] as const) {
+      const topic = await topicOf(oldTs());
+      const turnId = await turnOf({ topic, sourceTs: oldTs() });
+      await listen(lowered);
+      try {
+        expect(await proposals().propose(turnId)).toBe("channel_mention_only");
+      } finally {
+        await listen("free");
+      }
+      // Every message heard again: the effect was written, nothing is said.
+      expect(await proposals().propose(turnId)).toBe("none");
+      expect(await proposalsOf(topic)).toEqual([]);
+      expect(await rowsOfTurn(turnId)).toEqual([]);
+      expect(await effectOf(turnId)).toEqual({
+        decision: "propose_task",
+        task_effect: "channel_mention_only",
+        task_draft: DRAFT,
+      });
+    }
+  });
+
+  test("a muted thread gets no proposal and no post", async () => {
+    const topic = await topicOf(oldTs());
+    const turnId = await turnOf({ topic, sourceTs: oldTs() });
+    await client.query(
+      "UPDATE conversation_topics SET muted_at = now() WHERE id = $1",
+      [topic],
+    );
+    expect(await proposals().propose(turnId)).toBe("muted");
+    expect(await proposalsOf(topic)).toEqual([]);
+    expect(await rowsOfTurn(turnId)).toEqual([]);
+    expect((await effectOf(turnId))?.task_effect).toBe("muted");
+  });
+
+  test("an agent turned to not speak first since the turn was taken gets no proposal and no post", async () => {
+    const topic = await topicOf(oldTs());
+    const turnId = await turnOf({ topic, sourceTs: oldTs() });
+    await client.query(
+      "UPDATE agents SET proactive_enabled = false WHERE id = $1",
+      [AGENT],
+    );
+    try {
+      expect(await proposals().propose(turnId)).toBe("channel_mention_only");
+    } finally {
+      await client.query(
+        "UPDATE agents SET proactive_enabled = true WHERE id = $1",
+        [AGENT],
+      );
+    }
+    expect(await proposalsOf(topic)).toEqual([]);
+    expect(await rowsOfTurn(turnId)).toEqual([]);
+  });
+
+  test("a channel with no live binding of the agent's gets no proposal and no post", async () => {
+    await client.query(
+      "UPDATE surface_bindings SET status = 'revoked', revoked_at = now() WHERE agent_id = $1 AND external_surface_id = $2",
+      [AGENT, ROOM],
+    );
+    try {
+      const topic = await topicOf(oldTs());
+      const turnId = await turnOf({ topic, sourceTs: oldTs() });
+      expect(await proposals().propose(turnId)).toBe("channel_mention_only");
+      expect(await proposalsOf(topic)).toEqual([]);
+      expect(await rowsOfTurn(turnId)).toEqual([]);
+    } finally {
+      await client.query(
+        "UPDATE surface_bindings SET status = 'ready', revoked_at = NULL WHERE agent_id = $1 AND external_surface_id = $2",
+        [AGENT, ROOM],
+      );
     }
   });
 
@@ -689,6 +788,107 @@ describe("an expired proposal's post", () => {
       }),
     ).rejects.toThrow(TASK_PROPOSAL_NOT_POSTED);
     expect(await postOf(waiting.turnId)).toMatchObject({ settle_state: null });
+  });
+
+  /** An introduction's post of three tasks, sent, in a thread of its own. */
+  async function introduced() {
+    const topic = await topicOf(oldTs());
+    const turnId = await turnOf({ topic, sourceTs: oldTs() });
+    const ids = [1, 2, 3].map(() => crypto.randomUUID() as TaskProposalId);
+    await openIntroductionProposals(db, {
+      workspaceId: WORKSPACE,
+      agentId: AGENT,
+      conversationId: CONVERSATION as ConversationId,
+      topicId: topic as ConversationTopicId,
+      turnId,
+      team: { teamId: TEAM, channelId: ROOM },
+      postTs: oldTs(),
+      proposals: ids.map((id) => ({ id, draft: DRAFT })),
+      sources: null,
+      openForMs: TASK_PROPOSAL_OPEN_FOR_MS,
+    });
+    await createPostgresSlackOutboxStore(db).enqueue({
+      workspaceId: WORKSPACE,
+      agentId: AGENT,
+      appId: SLACK_APP,
+      installationId: INSTALL,
+      kind: "channel_introduction",
+      channelId: ROOM,
+      threadTs: "",
+      surfaceUserId: null,
+      sessionLinkId: null,
+      sessionId: null,
+      body: { text: WORDS },
+      dedupeKey: channelIntroductionDedupeKey(turnId),
+      sources: null,
+      conversationTurnId: turnId,
+    });
+    await client.query(
+      "UPDATE slack_outbox SET status = 'sent', slack_ts = $2 WHERE conversation_turn_id = $1",
+      [turnId, oldTs()],
+    );
+    return { turnId, ids };
+  }
+
+  const introductionOf = async (turnId: string) => {
+    const claimed = await cards().claim({
+      limit: 50,
+      leaseMs: 60_000,
+      graceMs: 30_000,
+    });
+    const claim = claimed.find(
+      (c) =>
+        c.dedupeKey ===
+        channelIntroductionDedupeKey(turnId as ConversationTurnId),
+    );
+    if (claim === undefined) throw new Error("not claimed");
+    return cards().introduction(claim);
+  };
+
+  test("an introduction's post is marked due once one of its tasks starts, and its card reads every task in the order offered", async () => {
+    const { turnId, ids } = await introduced();
+    const other = await introduced();
+    const [first, second, third] = ids as [
+      TaskProposalId,
+      TaskProposalId,
+      TaskProposalId,
+    ];
+    const { starter, sessionId } = await startedBy(second);
+    await linkSlack(starter, TEAM, "U0INTRODUCER");
+    await messages().closeStarted({
+      turnId: turnId as ConversationTurnId,
+      agentId: AGENT,
+    });
+    expect(await postOf(turnId)).toMatchObject({ settle_state: "due" });
+    expect(await postOf(other.turnId)).toMatchObject({ settle_state: null });
+
+    const open = { sessionId: null, starterSlackUserId: null };
+    expect(await introductionOf(turnId)).toEqual([
+      { proposalId: first, state: "open", ...open },
+      {
+        proposalId: second,
+        state: "started",
+        sessionId,
+        starterSlackUserId: "U0INTRODUCER",
+      },
+      { proposalId: third, state: "open", ...open },
+    ]);
+  });
+
+  test("an introduction's post is marked due when its tasks expire, and its card reads them as expired", async () => {
+    const { turnId, ids } = await introduced();
+    for (const id of ids) await pastExpiry(id);
+    const expired = (await expireDue()).filter((p) => p.turnId === turnId);
+    expect(expired).toHaveLength(3);
+    const [closing] = expired;
+    if (closing === undefined) throw new Error("not expired");
+    await messages().closeExpired(closing);
+    expect(await postOf(turnId)).toMatchObject({ settle_state: "due" });
+    expect((await introductionOf(turnId)).map((item) => item.state)).toEqual([
+      "expired",
+      "expired",
+      "expired",
+    ]);
   });
 });
 

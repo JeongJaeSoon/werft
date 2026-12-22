@@ -408,7 +408,6 @@ const LIFETIME_KINDS = [
   "web_session_max_days",
   "personal_key_max_days",
   "agent_key_max_days",
-  "operator_key_max_days",
   "org_admin_key_max_days",
 ] as const;
 type LifetimeKind = (typeof LIFETIME_KINDS)[number];
@@ -417,7 +416,6 @@ const KIND_NAME = {
   web_session_max_days: "credentialLifetimes.kind.web_session_max_days",
   personal_key_max_days: "credentialLifetimes.kind.personal_key_max_days",
   agent_key_max_days: "credentialLifetimes.kind.agent_key_max_days",
-  operator_key_max_days: "credentialLifetimes.kind.operator_key_max_days",
   org_admin_key_max_days: "credentialLifetimes.kind.org_admin_key_max_days",
 } as const satisfies Record<LifetimeKind, MessageKey>;
 
@@ -612,13 +610,6 @@ export function CredentialLifetimeSettings() {
               <SettingRow
                 title={kindName("agent_key_max_days")}
                 meta={waiting(counts.agent)}
-              />
-              <SettingRow
-                title={t("credentialLifetimes.apply.operator")}
-                description={t("credentialLifetimes.apply.operatorHint")}
-                meta={t("credentialLifetimes.apply.operatorCount", {
-                  count: counts.operator_without_expiry,
-                })}
               />
               <SettingRow
                 title={t("credentialLifetimes.apply.action.name")}

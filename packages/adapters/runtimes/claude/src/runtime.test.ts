@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import {
   closeSync,
   fstatSync,
@@ -7,12 +7,14 @@ import {
   readFileSync,
   rmSync,
   symlinkSync,
+  writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PERMISSION_MODE_VALUES } from "@werft-ai/contracts";
 import { PLATFORM_AUTO_MODE, TRUSTED_PLATFORM_AUTO_MODE } from "./auto-mode.ts";
 import type { ClaudeRuntimeConfig } from "./config.ts";
+import { engineGuardPath, waitForEngineGuard } from "./engine-guard.ts";
 import { MirrorProgress } from "./mirror-progress.ts";
 import { ResumedHistory } from "./resumed-history.ts";
 import { APPROVAL_BARRIER_MS, ClaudeSdkRun, InputStream } from "./run.ts";
@@ -1436,6 +1438,168 @@ describe("Claude SDK adapter options", () => {
     }
     expect(printed).toBe("placeholder");
   }, 10_000);
+
+  test.skipIf(process.platform !== "linux" || process.getuid?.() === 0)(
+    "the engine preload protects procfs before the key is sent and stays out of tool environments",
+    async () => {
+      const directory = mkdtempSync(join(tmpdir(), "engine-guard-"));
+      const previous = process.env.WERFT_ENGINE_GUARD;
+      try {
+        const guard = join(directory, "guard.so");
+        const source = new URL(
+          "../../../../../apps/worker/engine-guard.c",
+          import.meta.url,
+        ).pathname;
+        const compile = Bun.spawnSync([
+          "cc",
+          "-shared",
+          "-fPIC",
+          "-o",
+          guard,
+          source,
+        ]);
+        expect(compile.stderr.toString()).toBe("");
+        expect(compile.exitCode).toBe(0);
+        process.env.WERFT_ENGINE_GUARD = guard;
+        const options = buildSdkOptions(config, {
+          onPermission: async () => ({ behavior: "allow" }),
+        });
+        const child = options.spawnClaudeCodeProcess?.({
+          command: "/bin/sh",
+          args: [
+            "-c",
+            `read -r key <&3 || exit 1
+            /bin/sh -c '
+              test -z "$LD_PRELOAD" &&
+              ! ( : < "/proc/$1/environ" ) &&
+              ! ( : < "/proc/$1/mem" )
+            ' sh "$$" || exit 2
+            printf "%s" "$key"`,
+          ],
+          env: {},
+          signal: AbortSignal.timeout(5_000),
+        });
+        if (child === undefined) throw new Error("no spawn");
+        let printed = "";
+        for await (const chunk of child.stdout) {
+          printed += Buffer.from(chunk).toString();
+        }
+        expect(printed).toBe("placeholder");
+      } finally {
+        if (previous === undefined) delete process.env.WERFT_ENGINE_GUARD;
+        else process.env.WERFT_ENGINE_GUARD = previous;
+        rmSync(directory, { recursive: true, force: true });
+      }
+    },
+    10_000,
+  );
+
+  test.skipIf(process.platform !== "linux" || process.getuid?.() === 0)(
+    "an inert preload stops the engine without sending its key",
+    async () => {
+      const directory = mkdtempSync(join(tmpdir(), "engine-guard-"));
+      const previous = process.env.WERFT_ENGINE_GUARD;
+      try {
+        const guard = join(directory, "guard.so");
+        const source = join(directory, "guard.c");
+        writeFileSync(source, "void fixture(void) {}\n");
+        const compile = Bun.spawnSync([
+          "cc",
+          "-shared",
+          "-fPIC",
+          "-o",
+          guard,
+          source,
+        ]);
+        expect(compile.stderr.toString()).toBe("");
+        expect(compile.exitCode).toBe(0);
+        process.env.WERFT_ENGINE_GUARD = guard;
+        const options = buildSdkOptions(config, {
+          onPermission: async () => ({ behavior: "allow" }),
+        });
+        const child = options.spawnClaudeCodeProcess?.({
+          command: "/bin/sh",
+          args: ["-c", 'printf ready; read -r key <&3 && printf "%s" "$key"'],
+          env: {},
+          signal: AbortSignal.timeout(5_000),
+        });
+        if (child === undefined) throw new Error("no spawn");
+        const exit = new Promise((resolve) =>
+          child.once("exit", (_code, signal) => resolve(signal)),
+        );
+        let printed = "";
+        for await (const chunk of child.stdout)
+          printed += Buffer.from(chunk).toString();
+        expect(printed).toBe("ready");
+        expect(await exit).toBe("SIGTERM");
+      } finally {
+        if (previous === undefined) delete process.env.WERFT_ENGINE_GUARD;
+        else process.env.WERFT_ENGINE_GUARD = previous;
+        rmSync(directory, { recursive: true, force: true });
+      }
+    },
+    10_000,
+  );
+
+  test.skipIf(process.getuid === undefined)(
+    "the engine guard rejects a root worker",
+    async () => {
+      const uid = spyOn(process, "getuid").mockReturnValue(0);
+      try {
+        await expect(waitForEngineGuard(process.pid)).rejects.toThrow(
+          "unprivileged user",
+        );
+      } finally {
+        uid.mockRestore();
+      }
+    },
+  );
+
+  test("a transient root owner cannot satisfy the engine guard", async () => {
+    const uid = spyOn(process, "getuid").mockReturnValue(1000);
+    try {
+      const owners = [0, 1000];
+      const readOwner = async () => ({ uid: owners.shift() ?? 1000 });
+      await expect(waitForEngineGuard(1, readOwner)).rejects.toThrow(
+        "still dumpable",
+      );
+    } finally {
+      uid.mockRestore();
+    }
+  });
+
+  test("two consecutive root owners satisfy the engine guard", async () => {
+    const uid = spyOn(process, "getuid").mockReturnValue(1000);
+    try {
+      let checks = 0;
+      await waitForEngineGuard(1, async () => {
+        checks++;
+        return { uid: 0 };
+      });
+      expect(checks).toBe(2);
+    } finally {
+      uid.mockRestore();
+    }
+  });
+
+  test("starting without a guard requires the explicit development opt-in", () => {
+    const guard = process.env.WERFT_ENGINE_GUARD;
+    const optIn = process.env.WERFT_DEV_ALLOW_UNGUARDED_ENGINE;
+    try {
+      delete process.env.WERFT_ENGINE_GUARD;
+      delete process.env.WERFT_DEV_ALLOW_UNGUARDED_ENGINE;
+      expect(() => engineGuardPath()).toThrow("requires WERFT_ENGINE_GUARD");
+      process.env.WERFT_DEV_ALLOW_UNGUARDED_ENGINE = "0";
+      expect(() => engineGuardPath()).toThrow("requires WERFT_ENGINE_GUARD");
+      process.env.WERFT_DEV_ALLOW_UNGUARDED_ENGINE = "1";
+      expect(engineGuardPath()).toBeUndefined();
+    } finally {
+      if (guard !== undefined) process.env.WERFT_ENGINE_GUARD = guard;
+      if (optIn === undefined)
+        delete process.env.WERFT_DEV_ALLOW_UNGUARDED_ENGINE;
+      else process.env.WERFT_DEV_ALLOW_UNGUARDED_ENGINE = optIn;
+    }
+  });
 
   test("an engine that exits at once reports its exit to the listener the SDK adds after spawn", async () => {
     const options = buildSdkOptions(config, {

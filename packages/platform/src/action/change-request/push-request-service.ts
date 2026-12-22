@@ -15,8 +15,10 @@ import {
   requirePermitted,
 } from "../../access-control/index.ts";
 import { repositoryBinding, type SessionCatalog } from "../../catalog/index.ts";
+import type { GitHubConnectionResolver } from "../../github/index.ts";
 import { payloadHash } from "../../payload-hash.ts";
 import { additionalRepositoryAllowed } from "../../sessions/index.ts";
+import { repoRefOf } from "../ports/forge.ts";
 import type { PushIntentJob, PushIntentStore } from "../ports/push-intents.ts";
 import type { PushRequestStore } from "../ports/push-requests.ts";
 import {
@@ -40,6 +42,7 @@ export function createPushRequestService(deps: {
   source: PushSource;
   /** Pins the repository entry the push must still match. */
   catalog: SessionCatalog;
+  installations?: Pick<GitHubConnectionResolver, "installed">;
 }) {
   const { authorization, store, intents, source, catalog } = deps;
 
@@ -66,6 +69,7 @@ export function createPushRequestService(deps: {
     ownerId: string,
     sessionId: string,
     body: CreatePushRequestRequest,
+    fromIntent = false,
   ) {
     const session = await store.findSession(ownerId, sessionId);
     if (session === null) return { status: "no_session" as const };
@@ -74,6 +78,7 @@ export function createPushRequestService(deps: {
       refusal: PushRefusal,
       fields: { repository_id?: string } = {},
     ) => ({ status: "refused" as const, refusal, fields });
+    if (!fromIntent && session.stopped) return refusedWith("session_stopped");
     if (repositoryId === null) return refusedWith("no_repository");
     const repository = { repository_id: repositoryId };
     const entry = Object.hasOwn(catalog.repositories, repositoryId)
@@ -89,6 +94,16 @@ export function createPushRequestService(deps: {
     const policyApproval = session.policyApproval;
     if (session.push !== "allow" || policyApproval === null) {
       return refusedWith("repository_not_allowed", repository);
+    }
+    if (entry.auth?.kind === "github_app" && deps.installations !== undefined) {
+      const repo = repoRefOf(entry.url);
+      if (
+        repo === null ||
+        (await deps.installations.installed(repositoryId, "author", repo)) !==
+          true
+      ) {
+        return refusedWith("github_refused", repository);
+      }
     }
     return {
       status: "ok" as const,
@@ -207,7 +222,7 @@ export function createPushRequestService(deps: {
               ),
             }),
       };
-      const judged = await judgeTarget(job.ownerId, job.sessionId, body);
+      const judged = await judgeTarget(job.ownerId, job.sessionId, body, true);
       if (judged.status === "no_session") {
         return end("cancelled", "session_closed");
       }
@@ -306,6 +321,14 @@ export function createPushRequestService(deps: {
           undefined,
           fields.checkpoint_revision,
         );
+      const judged = await judgeTarget(actor.ownerId, sessionId, body);
+      if (
+        judged.status === "refused" &&
+        (judged.refusal === "session_stopped" ||
+          judged.refusal === "github_refused")
+      ) {
+        return refuse(judged.refusal, judged.fields);
+      }
       const replay = await store.replayCreate({
         ownerId: actor.ownerId,
         sessionId,
@@ -313,7 +336,6 @@ export function createPushRequestService(deps: {
         payloadHash: payloadHash(body),
       });
       if (replay !== null) return settled(replay);
-      const judged = await judgeTarget(actor.ownerId, sessionId, body);
       if (judged.status === "no_session") {
         throw NOT_FOUND();
       }

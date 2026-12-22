@@ -795,8 +795,8 @@ export const apiKeys = pgTable(
     workspaceId: uuid("workspace_id").references(() => workspaces.id),
     /** Null on a key from before scopes: it holds none. */
     scopes: text().array(),
-    // personal: a member's own; agent: one agent's; operator: issued by the
-    // key CLI to an owner partition outside any workspace.
+    // personal: a member's own; agent: one agent's; operator: outside any
+    // workspace, no longer issued, and every one of them revoked.
     kind: text().notNull(),
     name: text(),
     createdByUserId: uuid("created_by_user_id").references(() => users.id),

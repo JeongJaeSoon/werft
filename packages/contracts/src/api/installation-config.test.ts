@@ -28,6 +28,7 @@ const rejected: Record<InstallationConfigKey, unknown[]> = {
   session_cleanup_after_days: [1, 29, 30.5, 3651, -1, "30", null],
   workspace_stopped_ttl_sec: [-1, 1.5, 315_360_001, "86400"],
   workspace_paused_ttl_sec: [-1, 1.5, 315_360_001, "86400"],
+  workspace_detached_ttl_sec: [-1, 1.5, 315_360_001, "86400"],
   workspace_gc_min_age_sec: [-1, 1.5, 315_360_001, "3600", null],
   pending_request_park_after_sec: [0, 1.5, 7 * 24 * 60 * 60 + 1, "300"],
   parked_request_ttl_sec: [0, 1.5, 7 * 24 * 60 * 60 + 1, "604800"],
@@ -104,6 +105,7 @@ const accepted: Record<InstallationConfigKey, unknown[]> = {
   session_cleanup_after_days: [0, 30, 3650],
   workspace_stopped_ttl_sec: [0, 86_400, 315_360_000],
   workspace_paused_ttl_sec: [0, 86_400, 315_360_000],
+  workspace_detached_ttl_sec: [0, 86_400, 315_360_000],
   workspace_gc_min_age_sec: [0, 3600, 315_360_000],
   pending_request_park_after_sec: [1, 300, 7 * 24 * 60 * 60],
   parked_request_ttl_sec: [1, 7 * 24 * 60 * 60],
@@ -219,6 +221,10 @@ test("a proposal stays open 24 hours by default, as long as the rule's own defau
   expect(INSTALLATION_CONFIG.task_proposal_open_sec.default * 1000).toBe(
     TASK_PROPOSAL_OPEN_FOR_MS,
   );
+});
+
+test("a session whose worker left keeps its workspace 24 hours by default", () => {
+  expect(INSTALLATION_CONFIG.workspace_detached_ttl_sec.default).toBe(86_400);
 });
 
 test("the cleanup of unused sessions is off by default; a change turns it off with 0 or on with 30 to 3650 whole days", () => {

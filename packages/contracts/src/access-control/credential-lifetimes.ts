@@ -30,7 +30,7 @@ const credentialLifetimeFields = {
   web_session_max_days: lifetimeDaysSchema.nullable(),
   personal_key_max_days: lifetimeDaysSchema.nullable(),
   agent_key_max_days: lifetimeDaysSchema.nullable(),
-  /** Keys the key CLI issues outside any workspace. */
+  /** Bounds nothing, as no operator key is issued; kept for older clients. */
   operator_key_max_days: lifetimeDaysSchema.nullable(),
   /**
    * Never null: a key that calls the admin API on no person's behalf always
@@ -85,8 +85,8 @@ export const credentialLifetimeApplyPreviewSchema = z
     personal: keysWithoutExpirySchema,
     agent: keysWithoutExpirySchema,
     /**
-     * Live keys from the key CLI with no expiry, across the installation.
-     * Apply never moves them; they show nowhere else.
+     * Live operator keys with no expiry: 0 once the upgrade revoked them. Kept
+     * for older clients.
      */
     operator_without_expiry: z.number().int().min(0),
   })

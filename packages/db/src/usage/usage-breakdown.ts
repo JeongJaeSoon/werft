@@ -8,11 +8,7 @@ import {
   sessionPreMeteringCost,
   sessions,
 } from "../schema.ts";
-
-export const pairTokenSums = sql`sum(${sessionModelUsage.inputTokens}) AS input_tokens,
-  sum(${sessionModelUsage.outputTokens}) AS output_tokens,
-  sum(${sessionModelUsage.cacheReadInputTokens}) AS cache_read_input_tokens,
-  sum(${sessionModelUsage.cacheCreationInputTokens}) AS cache_creation_input_tokens`;
+import { pairTokenSums } from "./cache-hour-writes.ts";
 
 export type BreakdownFiguresRow = {
   key: string | null;
@@ -23,6 +19,7 @@ export type BreakdownFiguresRow = {
   output_tokens: number | string;
   cache_read_input_tokens: number | string;
   cache_creation_input_tokens: number | string;
+  cache_creation_1h_input_tokens: number | string;
   cost_usd: string;
 };
 
@@ -50,17 +47,17 @@ export function breakdownByModel(inPeriod: SQL, pairs: SQL, preMetered: SQL) {
     ),
     grouped AS (
       SELECT model AS key, false AS total, session_count, input_tokens, output_tokens,
-             cache_read_input_tokens, cache_creation_input_tokens, cost_usd
+             cache_read_input_tokens, cache_creation_input_tokens, cache_creation_1h_input_tokens, cost_usd
       FROM models
       UNION ALL
-      SELECT NULL, false, session_count, 0, 0, 0, 0, cost_usd
+      SELECT NULL, false, session_count, 0, 0, 0, 0, 0, cost_usd
       FROM pre
       WHERE session_count > 0
       UNION ALL
       SELECT NULL, true, picked.session_count,
              coalesce(sum(models.input_tokens), 0), coalesce(sum(models.output_tokens), 0),
              coalesce(sum(models.cache_read_input_tokens), 0),
-             coalesce(sum(models.cache_creation_input_tokens), 0),
+             coalesce(sum(models.cache_creation_input_tokens), 0), coalesce(sum(models.cache_creation_1h_input_tokens), 0),
              coalesce(picked.cost_usd, 0)
       FROM picked
       LEFT JOIN models ON TRUE
@@ -68,7 +65,7 @@ export function breakdownByModel(inPeriod: SQL, pairs: SQL, preMetered: SQL) {
     )
     SELECT key, key AS label, total, session_count::int AS session_count,
            input_tokens, output_tokens, cache_read_input_tokens,
-           cache_creation_input_tokens, cost_usd::text AS cost_usd
+           cache_creation_input_tokens, cache_creation_1h_input_tokens, cost_usd::text AS cost_usd
     FROM grouped
     ORDER BY grouped.cost_usd DESC, key NULLS LAST`;
 }
@@ -121,6 +118,7 @@ export function figuresOf(
     outputTokens: Number(row.output_tokens),
     cacheReadInputTokens: Number(row.cache_read_input_tokens),
     cacheCreationInputTokens: Number(row.cache_creation_input_tokens),
+    cacheCreation1hInputTokens: Number(row.cache_creation_1h_input_tokens),
     costUsd: row.cost_usd,
   };
 }

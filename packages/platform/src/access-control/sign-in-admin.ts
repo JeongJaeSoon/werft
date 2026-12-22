@@ -27,6 +27,7 @@ const configActions = {
   session_cleanup_after_days: "session_cleanup.manage",
   workspace_stopped_ttl_sec: manage,
   workspace_paused_ttl_sec: manage,
+  workspace_detached_ttl_sec: manage,
   workspace_gc_min_age_sec: manage,
   checkpoint_workspace_limit_bytes: manage,
   pending_request_park_after_sec: manage,

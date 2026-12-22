@@ -457,7 +457,7 @@ const API_KEY_RECORD = {
   id: "key-id",
   ownerId: "key-owner",
   workspaceId: null,
-  kind: "operator" as const,
+  kind: "personal" as const,
   createdByUserId: null,
   creatorRole: null,
   scopes: ["sessions:read" as const],

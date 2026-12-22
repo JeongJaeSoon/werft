@@ -11,8 +11,6 @@
 #                                        down, then up
 #   scripts/local.sh status              containers and /readyz
 #   scripts/local.sh logs [service...]   follow the logs, one readable line per JSON log line (scripts/local-logs.jq)
-#   scripts/local.sh key <owner> --scopes <scope>[,<scope>...]
-#                                        print a new operator API key once (same CLI as `bun run keys create`)
 #   scripts/local.sh demo-key --scopes <scope>[,<scope>...]
 #                                        print a new personal API key of the demo owner in workspace `demo`,
 #                                        made through the key route with the owner's web login
@@ -593,20 +591,14 @@ logs() {
   compose logs -f --no-log-prefix "$@" | jq --unbuffered -Rr -f scripts/local-logs.jq
 }
 
-key() {
-  [ "$#" -ge 1 ] || die "usage: scripts/local.sh key <owner> --scopes <scope>[,<scope>...]
-       (an operator key; a personal key is made by its owner on the web console)"
-  compose exec -T api bun run apps/control-host/src/cli/keys.ts create "$@"
-}
-
 # A read of the demo data `up --fake-model` added: one row, or nothing.
 demo_read() {
   compose exec -T postgres psql -U postgres -d sessions -At -F ' ' -v ON_ERROR_STOP=1 -c "$1"
 }
 
 # Sessions run an agent release in a workspace, so the guides' key is the
-# demo owner's own key in workspace `demo`, not an operator key. The owner
-# makes it as a person does: signed in, through the key route.
+# demo owner's own key in workspace `demo`. The owner makes it as a person
+# does: signed in, through the key route.
 demo_key() {
   [ "$#" -eq 2 ] && [ "$1" = --scopes ] ||
     die "usage: scripts/local.sh demo-key --scopes <scope>[,<scope>...]"
@@ -666,7 +658,6 @@ case "${1:-}" in
   reset) shift; mode "$@"; preflight; untraced secret_key; untraced stack_secrets; down; up ;;
   status) status ;;
   logs) shift; logs "$@" ;;
-  key) shift; key "$@" ;;
   demo-key) shift; demo_key "$@" ;;
   demo-agent) shift; demo_agent "$@" ;;
   demo-release) shift; demo_release "$@" ;;

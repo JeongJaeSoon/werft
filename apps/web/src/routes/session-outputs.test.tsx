@@ -165,6 +165,112 @@ describe("session outputs", () => {
     expect(document.activeElement === report).toBe(true);
   });
 
+  test.each([
+    ["an older server's answer, without them", {}, undefined],
+    [
+      "a newer one, with them",
+      {
+        audience_count: 3,
+        agent_emergency_stop: {
+          stopped_at: AT,
+          stopped_by: null,
+          reason: "a leak",
+        },
+      },
+      12,
+    ],
+  ] as const)(
+    "line counts, the audience and the agent stop: %s, still shows the session and its files",
+    async (_, fields, lines) => {
+      renderAt(`/sessions/${SESSION_ID}`, {
+        ...routes(() =>
+          json(200, {
+            ...outputs,
+            items: outputs.items.map((item) =>
+              lines === undefined ? item : { ...item, lines },
+            ),
+          }),
+        ),
+        [`GET /v1/sessions/${SESSION_ID}`]: () =>
+          json(200, { ...detail, ...fields }),
+      });
+      await openOutputs();
+      const section = await screen.findByRole("region", {
+        name: /^out\/ 파일/,
+      });
+      expect(section.textContent).toContain("report.md");
+      expect(
+        screen.getByRole("link", { name: "report.md 내려받기" }),
+      ).toBeTruthy();
+    },
+  );
+
+  test("a text output names its line count", async () => {
+    const at = (path: string, lines: number | null) => ({
+      path,
+      bytes: 2048,
+      sha256: SHA,
+      omitted: null,
+      lines,
+    });
+    renderAt(
+      `/sessions/${SESSION_ID}`,
+      routes(() =>
+        json(200, {
+          ...outputs,
+          items: [
+            at("out/배포 창 변경 공지.md", 12),
+            at("out/one.txt", 1),
+            at("out/big.csv", 12_345),
+            // Not counted: binary, or a checkpoint from before the count.
+            at("out/chart.png", null),
+            outputs.items[2],
+          ],
+        }),
+      ),
+    );
+    await openOutputs();
+    const section = await screen.findByRole("region", { name: /^out\/ 파일/ });
+    const row = (name: string) =>
+      within(section).getByText(name).closest("li") as HTMLElement;
+    expect(row("배포 창 변경 공지.md").textContent).toContain("12줄");
+    expect(row("배포 창 변경 공지.md").textContent).not.toContain("kB");
+    expect(row("one.txt").textContent).toContain("1줄");
+    expect(row("big.csv").textContent).toContain("12,345줄");
+    expect(row("chart.png").textContent).toContain("2kB");
+    expect(row("chart.png").textContent).not.toContain("줄");
+    expect(row("video.mp4").textContent).toContain("너무 커서 보관하지 않음");
+  });
+
+  test("a text output's line count reads one line, or more, in English", async () => {
+    const at = (path: string, lines: number) => ({
+      path,
+      bytes: 2048,
+      sha256: SHA,
+      omitted: null,
+      lines,
+    });
+    renderAt(
+      `/sessions/${SESSION_ID}`,
+      routes(() =>
+        json(200, {
+          ...outputs,
+          items: [at("out/one.txt", 1), at("out/notes.md", 12)],
+        }),
+      ),
+      "en",
+    );
+    const panel = await screen.findByRole("tabpanel", { name: /^Outputs/ });
+    const section = await within(panel).findByRole("region", {
+      name: /out\/ files$/,
+    });
+    const row = (name: string) =>
+      within(section).getByText(name).closest("li") as HTMLElement;
+    expect(row("one.txt").textContent).toContain("1 line");
+    expect(row("one.txt").textContent).not.toContain("1 lines");
+    expect(row("notes.md").textContent).toContain("12 lines");
+  });
+
   test("shows no files section while the session has no outputs", async () => {
     const { api } = renderAt(
       `/sessions/${SESSION_ID}`,
@@ -1644,22 +1750,27 @@ describe("the session's changed files", () => {
   });
 
   test("a changed-files list gone (404) is neither a failure nor a section", async () => {
-    let asked = 0;
-    renderAt(
+    const { services } = renderAt(
       `/sessions/${SESSION_ID}`,
-      withCheckpoints(() => {
-        asked += 1;
-        return apiError(404, "NOT_FOUND", "no such session", false);
-      }),
+      withCheckpoints(() =>
+        apiError(404, "NOT_FOUND", "no such session", false),
+      ),
     );
     const panel = await screen.findByRole("tabpanel", { name: /^결과물/ });
-    await waitFor(() => expect(asked).toBeGreaterThan(0));
-    // The other lists answered: the tab's count is unknown, not a failure.
+    // Assert once the 404 has landed, not before the list was even answered.
     await waitFor(() =>
       expect(
-        within(panel).queryByRole("button", { name: "다시 시도" }),
-      ).toBeNull(),
+        services.queryClient
+          .getQueryCache()
+          .findAll()
+          .filter((query) => query.queryKey.at(-1) === "checkpoints")
+          .map((query) => query.state.status),
+      ).toContain("error"),
     );
+    await act(async () => {});
+    expect(
+      within(panel).queryByRole("button", { name: "다시 시도" }),
+    ).toBeNull();
     expect(
       within(panel).queryByRole("region", { name: "바뀐 파일" }),
     ).toBeNull();

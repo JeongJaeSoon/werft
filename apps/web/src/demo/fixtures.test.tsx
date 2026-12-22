@@ -4,6 +4,7 @@ import type {
   UsagePeopleResponse,
   UsageSeriesResponse,
   UsageSummaryResponse,
+  UsageToolsResponse,
 } from "@werft-ai/contracts";
 import { contractValidators } from "@werft-ai/core/schemas";
 import { json } from "../test-support/fake-api.ts";
@@ -80,6 +81,30 @@ describe("데모 픽스처", () => {
     expect(broken).toEqual([]);
   });
 
+  test("비용 추이의 에이전트 나눔은 날마다 그날 비용과, 에이전트마다 에이전트별 줄과 맞는다", () => {
+    const split = answer<UsageSeriesResponse>("/v1/usage/series", "by=agent");
+    const agents = answer<UsageBreakdownResponse>(
+      "/v1/usage/breakdown",
+      "by=agent",
+    );
+    for (const bucket of split.buckets)
+      expect(
+        total(bucket.top ?? [], (part) => micros(part.cost_usd)) +
+          micros(bucket.rest_cost_usd ?? "0"),
+      ).toBe(micros(bucket.cost_usd) + micros(bucket.conversation_cost_usd));
+    expect(
+      (split.top ?? []).map((top, index) => [
+        top.key,
+        total(split.buckets, (b) => micros(b.top?.[index]?.cost_usd ?? "0")),
+      ]),
+    ).toEqual(
+      agents.rows.map((row) => [
+        row.key,
+        micros(row.cost_usd ?? "0") + micros(row.conversation?.cost_usd ?? "0"),
+      ]),
+    );
+  });
+
   test("사용량의 나눔은 전체와 맞는다: 에이전트·모델·날·사람의 합", () => {
     const agents = answer<UsageBreakdownResponse>(
       "/v1/usage/breakdown",
@@ -98,7 +123,15 @@ describe("데모 픽스처", () => {
     const talk = agents.totals.conversation;
     if (!talk) throw new Error("no conversation totals");
 
-    for (const breakdown of [agents, models]) {
+    const teams = answer<UsageBreakdownResponse>(
+      "/v1/usage/breakdown",
+      "by=team",
+    );
+    const users = answer<UsageBreakdownResponse>(
+      "/v1/usage/breakdown",
+      "by=user",
+    );
+    for (const breakdown of [agents, models, teams, users]) {
       for (const column of [
         "input_tokens",
         "output_tokens",
@@ -109,6 +142,11 @@ describe("데모 픽스처", () => {
         expect(total(breakdown.rows, (row) => row[column])).toBe(
           breakdown.totals[column],
         );
+      // Card 7 nests the cache writes' parts only when the totals carry it.
+      expect(breakdown.totals.cache_creation_1h_input_tokens).toBeNumber();
+      expect(
+        total(breakdown.rows, (row) => row.cache_creation_1h_input_tokens ?? 0),
+      ).toBe(breakdown.totals.cache_creation_1h_input_tokens ?? 0);
       expect(total(breakdown.rows, (row) => micros(row.cost_usd ?? "0"))).toBe(
         micros(breakdown.totals.cost_usd),
       );
@@ -148,6 +186,16 @@ describe("데모 픽스처", () => {
     expect(summary.session_count).toBe(agents.totals.session_count);
     expect(summary.token_count).toBe(agents.totals.token_count);
     expect(micros(summary.cost_usd)).toBe(micros(agents.totals.cost_usd));
+    for (const split of [
+      summary.session_by_requester,
+      agents.totals.session_by_requester,
+      models.totals.session_by_requester,
+    ]) {
+      if (!split) throw new Error("no session_by_requester");
+      expect(micros(split.person_usd) + micros(split.agent_usd)).toBe(
+        micros(summary.cost_usd),
+      );
+    }
 
     expect(total(people.people, (p) => micros(p.cost_usd))).toBe(
       micros(people.totals.cost_usd),
@@ -157,6 +205,16 @@ describe("데모 픽스처", () => {
     );
     expect(micros(people.totals.cost_usd)).toBe(
       micros(talk.by_requester.person_usd),
+    );
+
+    const tools = answer<UsageToolsResponse>("/v1/usage/tools");
+    const days = tools.per_day ?? [];
+    expect(days).toHaveLength(30);
+    expect(total(days, (d) => d.calls)).toBe(
+      total(tools.tools, (t) => t.calls),
+    );
+    expect(total(days, (d) => d.failed)).toBe(
+      total(tools.tools, (t) => t.failed),
     );
   });
 
@@ -185,7 +243,9 @@ describe("데모 픽스처", () => {
     }
 
     expect(missing).toEqual([]);
-    const table = await screen.findByRole("table", { name: "에이전트별" });
+    const table = await screen.findByRole("table", {
+      name: "에이전트 나눠 보기",
+    });
     for (const name of ["문의 분류", "배포 지기", "리뷰 도우미", "문서 지기"])
       expect(within(table).getByText(name)).toBeDefined();
   });
@@ -245,13 +305,46 @@ describe("데모 픽스처", () => {
     ).toBeNull();
     expect(screen.getAllByText("90일").length).toBe(2);
     expect(screen.getAllByText("365일").length).toBe(2);
-    expect(screen.getAllByText("제한 없음").length).toBeGreaterThan(0);
     expect(
       api.calls
         .filter((call) => call.method === "GET")
         .map((call) => call.path)
         .filter((path) => path.startsWith("/v1/credential-lifetimes")),
     ).toContain("/v1/credential-lifetimes/existing-keys");
+  });
+
+  test("에이전트 Slack 탭의 먼저 제안하기 줄이 시안의 섞인 모습과 듣기만 하는 모습을 그린다", async () => {
+    for (const [agent, sentence] of [
+      [
+        "00000000-0000-4000-8000-000200000001",
+        "이 에이전트는 #team-ops, #payments에서는 먼저 제안하고, #dev에서는 부를 때만 답합니다.",
+      ],
+      [
+        "00000000-0000-4000-8000-000200000002",
+        /^지금은 듣기만 합니다\. .+부터 저절로 먼저 제안합니다\.$/,
+      ],
+    ] as const) {
+      cleanup();
+      const { api } = renderAt(`/agents/${agent}?tab=slack`, demoRoutes());
+      const line = await screen.findByRole(
+        "region",
+        { name: "먼저 제안하기" },
+        { timeout: 10000 },
+      );
+      await untilQuiet(api.calls);
+      const text = line.querySelector("[data-slot=setting-row] p")?.textContent;
+      if (typeof sentence === "string") expect(text).toBe(sentence);
+      else expect(text).toMatch(sentence);
+      const recorded = new Set(responses.map(([key]) => key.split("?")[0]));
+      expect(
+        api.calls.filter(
+          (call) =>
+            call.method === "GET" &&
+            call.path.includes("/slack") &&
+            !recorded.has(call.path),
+        ),
+      ).toEqual([]);
+    }
   });
 
   test("설정 사이드바에 시안처럼 오래된 세션 정리 줄이 보인다", async () => {

@@ -77,6 +77,12 @@ RUN apt-get update --error-on=any \
   && cd /opt/python/reportlab/fonts \
   && rm _*.pfb _*.afm co*_*.pfb co*_*.afm sy_*.pfb sy_*.afm z?_*.pfb z?_*.afm
 
+FROM ${BUN_IMAGE} AS engine-guard
+RUN apt-get update --error-on=any \
+  && apt-get install -y --no-install-recommends gcc libc6-dev
+COPY apps/worker/engine-guard.c /tmp/engine-guard.c
+RUN gcc -Wall -Wextra -Werror -shared -fPIC -o /engine-guard.so /tmp/engine-guard.c
+
 # Git LFS, for a session's LFS objects through the proxy's repository route.
 # Built here from upstream's release source rather than taken as its binary or
 # Debian's package: both link a golang.org/x/net the image scan fails on,
@@ -172,6 +178,8 @@ RUN mkdir -p /tmp/gh/bin \
   && cp LICENSE /tmp/gh/LICENSE
 
 FROM ${BUN_IMAGE} AS runtime
+COPY --from=engine-guard --chmod=0555 /engine-guard.so /usr/local/lib/werft-engine-guard.so
+ENV WERFT_ENGINE_GUARD=/usr/local/lib/werft-engine-guard.so
 # git: workspace checkout, bundles and the tools Claude Code shells out to.
 # ca-certificates: the egress proxy tunnels TLS, the worker still verifies it.
 # tini: see ENTRYPOINT.

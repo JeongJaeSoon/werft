@@ -132,42 +132,24 @@ rm -f admin-link.json admin-setup-token admin-bootstrap.json admin-login.json
 <a id="2-사용자별-key-발급" />
 ### 2. Issue per-user keys
 
-```bash
-KEY="$(scripts/test-ops.sh key create <owner_id> \
-  --scopes sessions:read,sessions:write,sessions:approve,sessions:control,sessions:recover)"
-```
-
-`<owner_id>` names the owner grouping this key's sessions. Choose a different value for each user. This is separate from web console accounts; do not use a workspace id.
+Each user makes their own key, in the web console under **Personal settings › API keys** (`/settings/api-keys`) or with `POST /v1/api-keys` (`kind: "personal"`) in a signed-in session, with only the scopes the task needs. The plaintext is shown once right after issuing, so keep it out of public logs. No command issues a key on the server or makes someone else's personal key for them.
 
 The SDK and HTTP API connect using this server address and key ([From SDK install to first session](/getting-started/quickstart)).
 
-On Kubernetes, use the following command.
-
-First [check the installation's context, namespace, and fullname](/run-server/self-hosting/kubernetes#준비물). The `werft` below is the example installation name.
-
-```bash
-kubectl -n werft exec deploy/werft-api -c api -- \
-  bun run apps/control-host/src/cli/keys.ts create <owner_id> \
-  --scopes sessions:read,sessions:write,sessions:approve,sessions:control,sessions:recover
-```
-
-The plaintext key appears on stdout only once; stderr reports the key id and, as `expires_at`, when the key expires. Deliver the plaintext securely to the intended user without storing it in public logs. Per-user key owner identifiers are separate from web console accounts. Limit each API key's scopes to the tasks it needs.
-
-A key expires 90 days after it is issued. `--expires-in-days <days>` names another length, up to the installation's maximum for that kind of key (365 days unless an admin changed it); past the maximum the command makes no key and exits 1. See [Maximum lifetime of sign-ins and API keys](#로그인과-키의-최대-수명).
+A key gets its expiry when it is issued. See [Maximum lifetime of sign-ins and API keys](#로그인과-키의-최대-수명).
 
 <a id="3-폐기-연락과-실행-권한" />
 ### 3. Revocation contacts and execution grants
 
-Tell users whom to contact to revoke a key. The operator CLI in the checkout provides:
+Tell users whom to contact to revoke a key. A personal key is revoked by its maker under **Personal settings › API keys**, and an agent key by a workspace admin or that agent's admin. When the maker of a personal key cannot revoke it, an admin disables that member ([step 5](#5-멤버-내보내기와-인수)). A session's execution grant is revoked and restored with the operator CLI in the checkout:
 
 ```bash
-scripts/test-ops.sh key revoke <key_id>
 API_CONTAINER='<api-container-id-from-this-installation>'
 docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/grants.ts revoke <session_id> --reason <text>
 docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/grants.ts restore <session_id> --reason <text>
 ```
 
-Replace API_CONTAINER with the API container id identified from this installation's status and Docker project label. On Kubernetes, prepare a checkout matching the installed version and host Bun and kubectl, then use `keys:k8s` and `grants:k8s`. Both `NAMESPACE` and `RELEASE` default to werft.
+Replace API_CONTAINER with the API container id identified from this installation's status and Docker project label. On Kubernetes, prepare a checkout matching the installed version and host Bun and kubectl, then use `grants:k8s`. Both `NAMESPACE` and `RELEASE` default to werft.
 
 | Operation | Effect |
 | --- | --- |
@@ -182,7 +164,7 @@ A session the host operator revoked with `grants revoke` is restored only by the
 <a id="4-개인-key" />
 ### 4. Personal keys
 
-A key made with `keys create <owner_id>` is an operator key. It groups sessions under that owner outside the web console's workspace. To let a member see the sessions they made on the web in the same list through the API, that member makes their own personal key, in the web console under **Personal settings › API keys** (`/settings/api-keys`) or with `POST /v1/api-keys` (`kind: "personal"`) in a signed-in session. No command issues someone else's personal key for them (`keys create --personal` is rejected as an unknown option).
+To let a member see the sessions they made on the web in the same list through the API, that member uses their own personal key ([step 2](#2-사용자별-key-발급)).
 
 - A personal key has only the scopes both the key and its maker's current role allow. Once that person's account or membership is disabled, the next request gets `401`.
 - Whatever its scopes, an API key cannot perform management actions (member management, session takeover, key issuance) (`403`). Management actions use a person's sign-in session.
@@ -205,6 +187,7 @@ Creating the first admin or recovering an admin makes that person the primary ow
 
 - In one step it disables the membership, revokes all of that person's sign-in sessions and their personal keys in that workspace, and revokes the linked Slack account. Agent keys are not touched.
 - The turns that person asked for stop. Queued ones are cancelled, running ones are interrupted, and ones parked waiting for an answer are given up. Turns other people asked for go on.
+- The departed member's running turn is asked to stop. When the worker finishes with a checkpoint, its seven credentials are revoked and another person's queued turn continues on a new worker. If the turn has not finished within 10 seconds, credentials are cut off and the existing recovery rules apply to uncertain outcomes. A turn already running for another person finishes first. If the departed member's turn does not finish within 10 seconds, other people's queued turns also wait for a recovery decision.
 - Their open sessions shared as "Only me" freeze. They take no new messages, approval answers or resume, and nothing new starts in them. An admin sees them in the console as waiting for takeover and takes one over, becoming its requester.
 - Sessions with any other share scope are not marked. Whoever can write to them carries on, and the creator stays the same. An agent's admin reads the agent's sessions whose requester has left (session id, creation time, the person who left) with `GET /v1/agents/{id}/departed-requester-sessions`. It lists only sessions they can see.
 - **Re-enable** restores only the membership. Revoked sign-in sessions, personal keys, Slack links and stopped turns do not come back, so the person signs in again and gets new keys. Frozen sessions nobody took over yet open again.
@@ -256,14 +239,13 @@ The installation has a maximum, in days, for a sign-in and for each kind of API 
 | Sign-in (cookie) | `web_session_max_days` | 90 | 1 to 365, or `null` for no maximum |
 | Personal key | `personal_key_max_days` | 365 | 1 to 365, or `null` |
 | Agent key | `agent_key_max_days` | 365 | 1 to 365, or `null` |
-| Operator key (key CLI, `<owner_id>`) | `operator_key_max_days` | 365 | 1 to 365, or `null` |
 | Organization admin key (not issued yet) | `org_admin_key_max_days` | 90 | 1 to 365; `null` is refused |
 
 - **Sign-ins.** A sign-in still ends after 14 days without use. It also ends when it reaches the maximum counted from the sign-in itself, however much it is used. The person then signs in again; agent sessions keep running on the server meanwhile. The maximum is read on every request, so a lowered value holds at once, and a sign-in already older than it signs in again on its next request.
 - **Keys.** The maximum is put on a key when it is issued. A key issued without an expiry gets 90 days, or the maximum when that is shorter, and an expiry later than the maximum is refused (`400 BAD_REQUEST`, `details.reason_code: expires_beyond_max`). A key that exists is not changed by a new maximum, whatever expiry it has or lacks.
 - **No maximum.** With `null`, that kind has no end of its own: a sign-in slides for as long as it is used, and a key issued without an expiry lives until revoked.
 - **Receipt.** Each change leaves a `set_credential_lifetimes` receipt with every kind's days before and after.
-- **Applying to keys with no expiry.** A key with no expiry gets one only when an admin applies the lifetimes. The admin first reads, under **Apply to existing keys**, how many keys of each kind would move, with the latest use among them, and how many operator keys have no expiry. Applying then gives every live personal and agent key of the workspace that has no expiry an expiry 30 days from then, so no key ends that day. Applied to existing keys, this gives 30 days of grace whatever the kind's maximum lifetime; a key issued from now on follows the maximum lifetime. A kind set to no maximum, keys that already have an expiry (however far), and operator keys stay as they are. A key moved carries `lifetime_applied_at`, which the key list (`GET /v1/api-keys`) shows to whoever sees that key: a personal key's issuer, an agent key's agent admins. No separate notice (Slack, email) is sent. When keys moved, an `apply_credential_lifetimes` receipt holds how many of each kind and their expiry; when none had to, nothing is written. Both screens are for a signed-in admin only (an API key or script gets `403`).
+- **Applying to keys with no expiry.** A key with no expiry gets one only when an admin applies the lifetimes. The admin first reads, under **Apply to existing keys**, how many keys of each kind would move, with the latest use among them. Applying then gives every live personal and agent key of the workspace that has no expiry an expiry 30 days from then, so no key ends that day. Applied to existing keys, this gives 30 days of grace whatever the kind's maximum lifetime; a key issued from now on follows the maximum lifetime. A kind set to no maximum, and keys that already have an expiry (however far) stay as they are. A key moved carries `lifetime_applied_at`, which the key list (`GET /v1/api-keys`) shows to whoever sees that key: a personal key's issuer, an agent key's agent admins. No separate notice (Slack, email) is sent. When keys moved, an `apply_credential_lifetimes` receipt holds how many of each kind and their expiry; when none had to, nothing is written. Both screens are for a signed-in admin only (an API key or script gets `403`).
 - **What the sign-in maximum covers.** With password sign-in closed (`emergency_only`), signing in again is when your company's provider is asked whether the person still has an account. With passwords open, a person removed from the provider can still sign in with their password, so disable the member ([step 5](#5-멤버-내보내기와-인수)).
 
 <a id="9-slack-운영자-cli" />

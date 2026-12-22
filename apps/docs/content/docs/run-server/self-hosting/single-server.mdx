@@ -7,6 +7,8 @@ audience: "Linux 설치 담당자"
 outcome: "영속 S3를 쓰는 서버의 ready 응답을 확인한다"
 ---
 
+현재 Linux worker 이미지는 모델 자격을 건네기 전에 Claude 엔진의 메모리 보호를 확인한다. 이 보호에는 호스트의 Yama 설정이 필요하지 않다.
+
 ## 무엇을 하게 되나
 
 Linux 설치 담당자가 Linux 서버 한 대에 게시 이미지를 digest로 고정해 Docker Compose로 Werft를 설치하고 `/readyz`와 `/docs` 응답을 확인한다. 기본 경로는 [GitHub Releases](https://github.com/JeongJaeSoon/werft/releases/latest)에서 Latest로 표시된 `v*` 릴리스의 번들을 내려받아 checkout 없이 설치하는 방식이다([릴리스 번들로 받기](#릴리스-번들로-받기)).
