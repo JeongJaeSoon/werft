@@ -82,6 +82,11 @@ const sectionShown = () =>
   screen.queryByRole("region", { name: "마지막으로 본 뒤" }) !== null;
 const params = (search: string) =>
   Object.fromEntries(new URLSearchParams(search));
+// The events, without the header row.
+const eventRows = (section: HTMLElement) =>
+  within(within(section).getByRole("table", { name: "바뀐 것" }))
+    .getAllByRole("row")
+    .slice(1);
 
 afterEach(() => setSystemTime());
 
@@ -162,13 +167,7 @@ describe("home timeline", () => {
     section: HTMLElement,
     user: Awaited<ReturnType<typeof setupUser>>,
   ) {
-    await waitFor(() =>
-      expect(
-        within(
-          within(section).getByRole("list", { name: "바뀐 것" }),
-        ).getAllByRole("listitem"),
-      ).toHaveLength(1),
-    );
+    await waitFor(() => expect(eventRows(section)).toHaveLength(1));
     expect(api.calls.some((call) => call.method === "PUT")).toBe(false);
     await user.selectOptions(
       within(section).getByRole("combobox", { name: "결과" }),
@@ -238,35 +237,71 @@ describe("home timeline", () => {
     await markedOnceAtTheUnfilteredRead(api, section, user);
   });
 
-  test("one line per agent, and one row per event under them", async () => {
-    renderAt("/", routes());
+  test("since you last looked lists events with a count", async () => {
+    setSystemTime(NOW);
+    const titled = { ...started, session_title: "주간 문의 요약" };
+    renderAt(
+      "/",
+      routes({
+        "GET /v1/timeline": () => page([titled, failed, asked, replied], "n"),
+      }),
+    );
     const section = await region("마지막으로 본 뒤");
-    const lanes = await within(section).findByRole("list", {
-      name: "에이전트별 시간축",
-    });
+    await within(section).findByRole("table", { name: "바뀐 것" });
+    expect(section.querySelector("h2 + span")?.textContent).toContain("4+");
     expect(
-      within(lanes)
-        .getAllByRole("listitem")
-        .map((lane) => lane.textContent),
-    ).toEqual(["Helper세션 1 · 실패 1", "Reviewer입력 요청 1 · 채널 답 1"]);
-    const events = within(section).getByRole("list", { name: "바뀐 것" });
-    const rows = within(events).getAllByRole("listitem");
+      within(section)
+        .getAllByRole("columnheader")
+        .map((header) => header.textContent),
+    ).toEqual(["때", "사건", "에이전트", "어디서"]);
+    const rows = eventRows(section);
     expect(rows).toHaveLength(4);
+    // The last cell is "어디서": a title, else the session's short id, and a
+    // conversation reply's log.
+    const places = rows.map((row) => {
+      const link = within(row).getAllByRole("link").at(-1);
+      return [link?.textContent, link?.getAttribute("href")];
+    });
+    expect(places).toEqual([
+      ["주간 문의 요약", `/sessions/${started.session_id}`],
+      [
+        `세션 ${failed.session_id?.slice(0, 8)}`,
+        `/sessions/${failed.session_id}`,
+      ],
+      [
+        `세션 ${asked.session_id?.slice(0, 8)}`,
+        `/sessions/${asked.session_id}`,
+      ],
+      ["대화 기록", `/agents/${reviewer.id}?tab=conversations`],
+    ]);
     expect(rows[1]?.textContent).toContain("턴 실패");
     expect(rows[2]?.textContent).toContain("질문");
-    expect(
-      within(rows[0] as HTMLElement)
-        .getByRole("link")
-        .getAttribute("href"),
-    ).toBe(`/sessions/${started.session_id}`);
-    expect(
-      within(rows[3] as HTMLElement)
-        .getByRole("link", { name: "대화 탭" })
-        .getAttribute("href"),
-    ).toBe(`/agents/${reviewer.id}?tab=conversations`);
   });
 
-  test("one filter narrows the lanes and the events alike", async () => {
+  test("an older event reads as its date", async () => {
+    setSystemTime(NOW);
+    renderAt(
+      "/",
+      routes({
+        "GET /v1/timeline": () =>
+          page([
+            { ...failed, at: "2026-12-01T03:00:00.000Z" },
+            { ...asked, at: "2026-12-06T03:00:00.000Z" },
+          ]),
+      }),
+    );
+    const section = await region("마지막으로 본 뒤");
+    await within(section).findByRole("table", { name: "바뀐 것" });
+    const [first, second] = eventRows(section);
+    expect(first?.querySelector("time")?.textContent).toBe("12월 1일");
+    expect(second?.querySelector("time")?.textContent).toContain("어제");
+    // SEEN is 18:00 UTC on the 6th; the day and hour are the browser's own.
+    expect(section.textContent).toMatch(
+      /12월 [67]일 \d{2}:00 뒤에 바뀐 것입니다/,
+    );
+  });
+
+  test("one filter narrows the events", async () => {
     const user = await setupUser();
     const { api } = renderAt(
       "/",
@@ -286,23 +321,12 @@ describe("home timeline", () => {
       }),
     );
     const section = await region("마지막으로 본 뒤");
-    await within(section).findByRole("list", { name: "에이전트별 시간축" });
+    await within(section).findByRole("table", { name: "바뀐 것" });
     await user.selectOptions(
       within(section).getByRole("combobox", { name: "에이전트" }),
       reviewer.id,
     );
-    await waitFor(() =>
-      expect(
-        within(
-          within(section).getByRole("list", { name: "바뀐 것" }),
-        ).getAllByRole("listitem"),
-      ).toHaveLength(2),
-    );
-    expect(
-      within(
-        within(section).getByRole("list", { name: "에이전트별 시간축" }),
-      ).getAllByRole("listitem"),
-    ).toHaveLength(1);
+    await waitFor(() => expect(eventRows(section)).toHaveLength(2));
     await user.selectOptions(
       within(section).getByRole("combobox", { name: "결과" }),
       "failed",
@@ -339,13 +363,7 @@ describe("home timeline", () => {
     await user.click(
       await within(section).findByRole("button", { name: "더 보기" }),
     );
-    await waitFor(() =>
-      expect(
-        within(
-          within(section).getByRole("list", { name: "바뀐 것" }),
-        ).getAllByRole("listitem"),
-      ).toHaveLength(4),
-    );
+    await waitFor(() => expect(eventRows(section)).toHaveLength(4));
     const next = api.calls.find(
       (call) => call.path === "/v1/timeline" && call.search.includes("cursor="),
     );
@@ -378,24 +396,12 @@ describe("home timeline", () => {
     await user.click(
       await within(section).findByRole("button", { name: "더 보기" }),
     );
-    await waitFor(() =>
-      expect(
-        within(
-          within(section).getByRole("list", { name: "바뀐 것" }),
-        ).getAllByRole("listitem"),
-      ).toHaveLength(4),
-    );
+    await waitFor(() => expect(eventRows(section)).toHaveLength(4));
     await user.selectOptions(
       within(section).getByRole("combobox", { name: "결과" }),
       "failed",
     );
-    await waitFor(() =>
-      expect(
-        within(
-          within(section).getByRole("list", { name: "바뀐 것" }),
-        ).getAllByRole("listitem"),
-      ).toHaveLength(1),
-    );
+    await waitFor(() => expect(eventRows(section)).toHaveLength(1));
     const filtered = api.calls.filter(
       (call) =>
         call.path === "/v1/timeline" && call.search.includes("outcome="),
@@ -418,7 +424,7 @@ describe("home timeline", () => {
       "/",
       routes({ "GET /v1/timeline": () => apiError(status, code, "no") }),
     );
-    await screen.findByRole("region", { name: "최근 세션" });
+    await screen.findByRole("region", { name: "지금" });
     await waitFor(() =>
       expect(api.calls.some((call) => call.path === "/v1/timeline")).toBe(true),
     );
@@ -437,7 +443,7 @@ describe("home timeline", () => {
       "/",
       routes({ [`GET ${MARK}`]: () => apiError(403, "FORBIDDEN", "no") }),
     );
-    await screen.findByRole("region", { name: "최근 세션" });
+    await screen.findByRole("region", { name: "지금" });
     await waitFor(() =>
       expect(api.calls.some((call) => call.path === MARK)).toBe(true),
     );
