@@ -775,7 +775,9 @@ export function SessionChat({
                 >
                   {routine.name === null
                     ? t("session.chat.routineStartedWithheld")
-                    : t("session.chat.routineStarted", { name: routine.name })}{" "}
+                    : t("session.chat.routineStarted", {
+                        name: routine.name,
+                      })}{" "}
                   · {time(item.at)}
                 </Text>
               ) : item.kind === "user" ? (

@@ -242,6 +242,35 @@ describe("session outputs", () => {
     expect(row("video.mp4").textContent).toContain("너무 커서 보관하지 않음");
   });
 
+  test("a text output's line count reads one line, or more, in English", async () => {
+    const at = (path: string, lines: number) => ({
+      path,
+      bytes: 2048,
+      sha256: SHA,
+      omitted: null,
+      lines,
+    });
+    renderAt(
+      `/sessions/${SESSION_ID}`,
+      routes(() =>
+        json(200, {
+          ...outputs,
+          items: [at("out/one.txt", 1), at("out/notes.md", 12)],
+        }),
+      ),
+      "en",
+    );
+    const panel = await screen.findByRole("tabpanel", { name: /^Outputs/ });
+    const section = await within(panel).findByRole("region", {
+      name: /out\/ files$/,
+    });
+    const row = (name: string) =>
+      within(section).getByText(name).closest("li") as HTMLElement;
+    expect(row("one.txt").textContent).toContain("1 line");
+    expect(row("one.txt").textContent).not.toContain("1 lines");
+    expect(row("notes.md").textContent).toContain("12 lines");
+  });
+
   test("shows no files section while the session has no outputs", async () => {
     const { api } = renderAt(
       `/sessions/${SESSION_ID}`,

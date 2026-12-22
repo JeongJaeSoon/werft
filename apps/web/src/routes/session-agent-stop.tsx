@@ -179,7 +179,11 @@ export function useAgentStopOnSession(id: string): {
         <SessionStopBand
           data-status="agent-on-again"
           title={t("agent.estop.noticeText")}
-          meta={stopLine(t, lifted, formatTableDateTime(lifted.stopped_at, locale))}
+          meta={stopLine(
+            t,
+            lifted,
+            formatTableDateTime(lifted.stopped_at, locale),
+          )}
           action={
             <ResumeAction
               id={id}

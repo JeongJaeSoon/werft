@@ -304,9 +304,7 @@ describe("세션 화면의 긴급 정지 띠", () => {
       const resume = within(band).getByRole("button", { name: "다시 시작" });
       expect(resume.hasAttribute("disabled")).toBe(false);
       await user.click(resume);
-      await waitFor(() =>
-        expect(resumed).toEqual([{ expected_revision: 1 }]),
-      );
+      await waitFor(() => expect(resumed).toEqual([{ expected_revision: 1 }]));
     },
   );
 

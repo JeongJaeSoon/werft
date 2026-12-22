@@ -6173,16 +6173,22 @@ describe("세션 상세 레이아웃", () => {
   );
 
   test.each([
-    [2, "함께 보는 사람 2명"],
-    [1, "함께 보는 사람 1명"],
+    [2, "ko", "함께 보는 사람 2명", /함께 보는 사람/g],
+    [1, "ko", "함께 보는 사람 1명", /함께 보는 사람/g],
+    [2, "en", "Seen by 2 people", /Seen by/g],
+    [1, "en", "Seen by 1 person", /Seen by/g],
   ] as const)(
-    "the head counts the people who see the session (%d)",
-    async (audience_count, words) => {
-      renderAt(`/sessions/${SESSION_ID}`, {
-        ...detailRoutes,
-        [`GET /v1/sessions/${SESSION_ID}`]: () =>
-          json(200, { ...detail, audience_count }),
-      });
+    "the head counts the people who see the session (%d, %s)",
+    async (audience_count, locale, words, once) => {
+      renderAt(
+        `/sessions/${SESSION_ID}`,
+        {
+          ...detailRoutes,
+          [`GET /v1/sessions/${SESSION_ID}`]: () =>
+            json(200, { ...detail, audience_count }),
+        },
+        locale,
+      );
       const meta = await waitFor(() => {
         const found = document.querySelector<HTMLElement>(
           "[data-slot='session-meta']",
@@ -6191,7 +6197,7 @@ describe("세션 상세 레이아웃", () => {
         return found;
       });
       // The count stands for who sees it; the share's words are the details tab's.
-      expect(meta.textContent?.match(/함께 보는 사람/g)).toHaveLength(1);
+      expect(meta.textContent?.match(once)).toHaveLength(1);
     },
   );
 
@@ -6215,7 +6221,9 @@ describe("세션 상세 레이아웃", () => {
         status: "completed",
         message,
         channel: "api",
-        created_by: person ? { user_id: USER_ID, display_name: "정서윤" } : null,
+        created_by: person
+          ? { user_id: USER_ID, display_name: "정서윤" }
+          : null,
         slack_permalink: null,
         terminal_reason: null,
         checkpoint_revision: null,
@@ -6237,6 +6245,8 @@ describe("세션 상세 레이아웃", () => {
             items: [
               turn("1", "Summarize last week's inquiries.", false),
               turn("2", "이번 주도 부탁해요", true),
+              // A later message from a key names no person either.
+              turn("3", "Also list the refunds.", false),
             ],
             next_cursor: null,
           }),
@@ -6258,6 +6268,12 @@ describe("세션 상세 레이아웃", () => {
         within(list).queryByText("Summarize last week's inquiries."),
       ).toBeNull();
       expect(await within(list).findByText("이번 주도 부탁해요")).toBeTruthy();
+      expect(
+        await within(list).findByText("Also list the refunds."),
+      ).toBeTruthy();
+      expect(
+        list.querySelectorAll("[data-slot='session-routine-started']"),
+      ).toHaveLength(1);
       const meta = document.querySelector(
         "[data-slot='session-meta']",
       ) as HTMLElement;
