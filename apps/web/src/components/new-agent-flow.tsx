@@ -64,10 +64,11 @@ import {
   queryKeysOf,
   scopedKey,
 } from "../api/queries.ts";
-import { useRole } from "../auth/guard.tsx";
+import { useHasPermission, useRole } from "../auth/guard.tsx";
 import { AGENT_DESCRIPTION_MAX_LENGTH } from "../auth/limits.ts";
 import { FunnelResetNotice, useFunnel } from "../funnel/tanstack-funnel.tsx";
 import { type MessageKey, useI18n } from "../i18n/i18n.tsx";
+import { BUDGET_USD_MAX, budgetUsdOf } from "../routes/agent-detail/budget.tsx";
 import { saveFailureText } from "../routes/agent-detail/effective-behavior.tsx";
 import {
   AGENT_FORM,
@@ -87,6 +88,7 @@ import {
 } from "./agent-preview.tsx";
 import { agentRefusal } from "./agent-refusal.ts";
 import { FormError, Notice } from "./auth-page.tsx";
+import { BudgetZeroBanner } from "./budget-zero.tsx";
 import { LoadFailure } from "./load-failure.tsx";
 import { useTeamChoices } from "./managing-team.tsx";
 import { StepHeading, useStepMoved } from "./step-heading.tsx";
@@ -132,6 +134,8 @@ type Steps = {
     description?: string;
     managing_team_id?: string;
     card?: unknown;
+    /** The monthly budget as typed. */
+    budget?: string;
   };
 };
 
@@ -160,6 +164,7 @@ const STEP_NEXT = {
 const NEW_CARD_STEP = agentCardStep();
 const CARD_FIELDS = Object.keys(EMPTY_DRAFT) as (keyof CardDraft)[];
 const KEEP_INPUT_DELAY_MS = 300;
+const BUDGET_FIELD = "new-agent-budget";
 
 /**
  * The slug a name suggests: what is left of it in lowercase kebab-case. A
@@ -204,6 +209,8 @@ interface SavedDraft {
   readonly connectionId: string | null;
   /** The release the last save made; the preview tries it. */
   readonly releaseId: string | null;
+  /** The monthly budget this flow last sent, in USD. */
+  readonly budgetUsd: number;
   /** Set once the publish went through; channels open only after it. */
   readonly published: boolean;
 }
@@ -236,6 +243,7 @@ function readDraft(flow: string): SavedDraft | null {
       connectionId:
         typeof draft.connectionId === "string" ? draft.connectionId : null,
       releaseId: typeof draft.releaseId === "string" ? draft.releaseId : null,
+      budgetUsd: typeof draft.budgetUsd === "number" ? draft.budgetUsd : 0,
       published: draft.published === true,
     };
   } catch {
@@ -330,6 +338,12 @@ export function NewAgentFlow({
   const [connectionId, setConnectionId] = useState<string>(
     saved?.connectionId ?? "",
   );
+  const setsBudget = useHasPermission("agent.budget.manage");
+  const [budget, setBudget] = useState(
+    typeof restored.budget === "string"
+      ? restored.budget
+      : `${saved?.budgetUsd ?? 0}`,
+  );
   const [releaseFailure, setReleaseFailure] = useState<string | null>(null);
   const cardInput = useWatch({ control: card.control }) as CardDraft;
   const identityInput = useWatch({ control: identity.control });
@@ -338,17 +352,21 @@ export function NewAgentFlow({
   // biome-ignore lint/correctness/useExhaustiveDependencies: the funnel object is new each render
   useEffect(() => {
     if (funnel.step !== "job") return;
-    const kept = (funnel.context as Steps["job"]).card;
-    if (canonical(kept ?? EMPTY_DRAFT) === canonical(cardInput)) return;
+    const kept = funnel.context as Steps["job"];
+    if (
+      canonical(kept.card ?? EMPTY_DRAFT) === canonical(cardInput) &&
+      (kept.budget ?? "0") === budget
+    )
+      return;
     keepTimer.current = setTimeout(() => {
       // A back or forward lands before this component hears of it; writing
       // then would put the job step over the entry just reached.
       const at = new URLSearchParams(router.history.location.search);
       if (at.get("new-agent.step") === "job")
-        void funnel.history.replace("job", { card: cardInput });
+        void funnel.history.replace("job", { card: cardInput, budget });
     }, KEEP_INPUT_DELAY_MS);
     return () => clearTimeout(keepTimer.current);
-  }, [cardInput, funnel.step]);
+  }, [cardInput, budget, funnel.step]);
 
   // Moving between steps keeps the input; leaving the flow drops what the
   // draft does not hold.
@@ -358,6 +376,7 @@ export function NewAgentFlow({
     description: "",
     managingTeamId: null,
     card: EMPTY_DRAFT,
+    budgetUsd: 0,
   };
   const unsaved = useRef(false);
   unsaved.current =
@@ -365,6 +384,7 @@ export function NewAgentFlow({
     identityInput.slug !== kept.slug ||
     identityInput.description !== kept.description ||
     (saved === null && team !== "") ||
+    budgetUsdOf(budget) !== kept.budgetUsd ||
     canonical(cardInput) !== canonical(kept.card);
   const leaving = useBlocker({
     shouldBlockFn: ({ current, next }) =>
@@ -398,6 +418,7 @@ export function NewAgentFlow({
     values: z.output<typeof NEW_CARD_STEP>,
     context: Steps["job"],
     connection: string,
+    budgetUsd: number,
   ) => {
     const input = card.getValues();
     // An edit of the draft starts from its latest card, so fields the form
@@ -410,6 +431,18 @@ export function NewAgentFlow({
     const sent = base ? agentCardStep(base).parse(input) : values;
     const description =
       typeof context.description === "string" ? context.description : "";
+    // Only creation takes the budget with the rest. Sent again after a save
+    // that failed, it changes nothing.
+    if (saved && setsBudget && budgetUsd !== saved.budgetUsd)
+      await unwrap(
+        client.PUT("/v1/agents/{id}/budget-limit", {
+          params: {
+            path: { id: saved.agentId },
+            header: { "Idempotency-Key": crypto.randomUUID() },
+          },
+          body: { cost_usd: budgetUsd },
+        }),
+      );
     // Saved, not published: the preview step tries it first.
     const release = { connection_id: connection, activate: false };
     const response = (await unwrap(
@@ -431,6 +464,8 @@ export function NewAgentFlow({
               // The job guard lets no unsaved flow here without a team.
               managing_team_id: context.managing_team_id ?? "",
               card: toApiCard(sent),
+              // Refused from anyone who may not set it, even at 0.
+              ...(setsBudget ? { monthly_budget_usd: budgetUsd } : {}),
               ...release,
             },
           }),
@@ -454,6 +489,7 @@ export function NewAgentFlow({
       card: { ...input, judgmentModel: input.judgmentModel ?? "" },
       connectionId: connection,
       releaseId: releaseId ?? saved?.releaseId ?? null,
+      budgetUsd,
       published: detail.agent.active_release_id !== null,
     };
     setSaved(draft);
@@ -524,12 +560,19 @@ export function NewAgentFlow({
                 focus={moved}
                 connectionId={connectionId}
                 onConnectionChange={setConnectionId}
+                budget={budget}
+                onBudgetChange={setBudget}
                 failure={releaseFailure}
                 onBack={back}
-                onSave={async (values, connection) => {
+                onSave={async (values, connection, budgetUsd) => {
                   clearTimeout(keepTimer.current);
                   setReleaseFailure(null);
-                  const result = await saveAgent(values, context, connection);
+                  const result = await saveAgent(
+                    values,
+                    context,
+                    connection,
+                    budgetUsd,
+                  );
                   if (result.releaseId !== null) {
                     await history.push("preview", {
                       agentId: result.agentId,
@@ -572,6 +615,7 @@ export function NewAgentFlow({
                     team: teamName,
                   })}
                 </Notice>
+                <FlowBudgetBanner agentId={context.agentId} />
                 <Suspense fallback={<Skeleton label={t("slack.working")} />}>
                   <SlackConnect agentId={context.agentId} />
                 </Suspense>
@@ -604,6 +648,62 @@ export function NewAgentFlow({
         onConfirm={() => leaving.proceed?.()}
       />
     </div>
+  );
+}
+
+/** The agent this flow made, as last read. */
+function useMadeAgent(agentId: string) {
+  const { client } = useWerft();
+  return useQuery(agentQuery(client, agentId)).data?.agent;
+}
+
+function FlowBudgetBanner({ agentId }: { readonly agentId: string }) {
+  return <BudgetZeroBanner agent={useMadeAgent(agentId)} />;
+}
+
+/**
+ * The new agent's monthly budget: a workspace admin's to set. Anyone else
+ * reads that it starts at $0 and who sets it.
+ */
+function BudgetField({
+  value,
+  error,
+  onChange,
+}: {
+  readonly value: string;
+  readonly error: string | undefined;
+  readonly onChange: (text: string) => void;
+}) {
+  const { t } = useI18n();
+  const sets = useHasPermission("agent.budget.manage");
+  if (!sets)
+    return (
+      <div className="flex min-w-0 flex-col gap-2" data-slot="budget-by-admin">
+        <Text weight="medium">{t("agentBudget.amount")}</Text>
+        <Text className="tabular-nums">$0.00</Text>
+        <Text variant="meta">{t("agents.flow.budgetByAdmin")}</Text>
+      </div>
+    );
+  return (
+    <Field>
+      <FieldLabel htmlFor={BUDGET_FIELD}>{t("agentBudget.amount")}</FieldLabel>
+      <Input
+        id={BUDGET_FIELD}
+        inputMode="decimal"
+        autoComplete="off"
+        value={value}
+        aria-invalid={error !== undefined || undefined}
+        onChange={(event) => onChange(event.target.value)}
+      />
+      <FieldDescription>
+        {t(
+          (budgetUsdOf(value) ?? 0) > 0
+            ? "agents.flow.budgetSome"
+            : "agents.flow.budgetZero",
+        )}
+      </FieldDescription>
+      <FieldError>{error}</FieldError>
+    </Field>
   );
 }
 
@@ -782,6 +882,8 @@ function JobStep({
   focus,
   connectionId,
   onConnectionChange,
+  budget,
+  onBudgetChange,
   failure,
   onBack,
   onSave,
@@ -792,15 +894,19 @@ function JobStep({
   readonly focus: boolean;
   readonly connectionId: string;
   readonly onConnectionChange: (connectionId: string) => void;
+  readonly budget: string;
+  readonly onBudgetChange: (text: string) => void;
   readonly failure: string | null;
   readonly onBack: () => void;
   readonly onSave: (
     card: z.output<typeof NEW_CARD_STEP>,
     connectionId: string,
+    budgetUsd: number,
   ) => Promise<unknown>;
   readonly refuse: (error: unknown) => string;
 }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
+  const [budgetInvalid, setBudgetInvalid] = useState(false);
   const draft = useWatch({ control: form.control }) as CardDraft;
   const { errors, isSubmitted, isSubmitting } = form.formState;
   // Until one is picked, the first connection listed.
@@ -827,7 +933,13 @@ function JobStep({
       onSubmit={submitStep(
         form,
         async (values) => {
-          if (runs) await onSave(values, chosen);
+          const budgetUsd = budgetUsdOf(budget);
+          if (budgetUsd === null) {
+            setBudgetInvalid(true);
+            document.getElementById(BUDGET_FIELD)?.focus();
+            return;
+          }
+          if (runs) await onSave(values, chosen, budgetUsd);
         },
         refuse,
       )}
@@ -841,6 +953,20 @@ function JobStep({
         onConnectionChange={onConnectionChange}
         onChange={change}
         errors={fieldErrors}
+      />
+      <BudgetField
+        value={budget}
+        error={
+          budgetInvalid
+            ? t("agentBudget.amount.invalid", {
+                max: new Intl.NumberFormat(locale).format(BUDGET_USD_MAX),
+              })
+            : undefined
+        }
+        onChange={(text) => {
+          onBudgetChange(text);
+          setBudgetInvalid(false);
+        }}
       />
       <Alerts lines={formAlerts(errors, CARD_ERROR_FIELDS)} />
       {catalog.isSuccess && !runs && draft.model !== "" ? (
@@ -899,6 +1025,7 @@ function PreviewStep({
   const { client } = useWerft();
   const queryClient = useQueryClient();
   const role = useRole();
+  const agent = useMadeAgent(agentId);
   const publish = usePublishAgent(agentId);
   const [confirming, setConfirming] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
@@ -936,7 +1063,12 @@ function PreviewStep({
       <Alert variant="blue">
         <AlertDescription>{t("agents.preview.unpublished")}</AlertDescription>
       </Alert>
-      <PreviewChat key={releaseId} releaseId={releaseId} agentName={name} />
+      {/* A preview calls the model too, so it waits for a budget. */}
+      {agent?.awaiting_budget ? (
+        <BudgetZeroBanner agent={agent} />
+      ) : (
+        <PreviewChat key={releaseId} releaseId={releaseId} agentName={name} />
+      )}
       {failure ? <FormError>{failure}</FormError> : null}
       <StepFooter
         back={

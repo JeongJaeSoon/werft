@@ -92,6 +92,7 @@ import {
   budgetTimeZoneJa,
   budgetTimeZoneKo,
 } from "./budget-time-zone.ts";
+import { budgetZeroEn, budgetZeroJa, budgetZeroKo } from "./budget-zero.ts";
 import { commonEn, commonJa, commonKo } from "./common.ts";
 import { dmEn, dmJa, dmKo } from "./dm.ts";
 import { en, slackEn } from "./en.ts";
@@ -762,6 +763,7 @@ describe("i18n", () => {
         agentOverviewKo,
         agentAdminsKo,
         agentBudgetKo,
+        budgetZeroKo,
         permissionsKo,
         agentUsageKo,
         modelsKo,
@@ -831,6 +833,7 @@ describe("i18n", () => {
         agentOverviewJa,
         agentAdminsJa,
         agentBudgetJa,
+        budgetZeroJa,
         permissionsJa,
         agentUsageJa,
         modelsJa,
@@ -900,6 +903,7 @@ describe("i18n", () => {
         agentOverviewEn,
         agentAdminsEn,
         agentBudgetEn,
+        budgetZeroEn,
         permissionsEn,
         agentUsageEn,
         modelsEn,

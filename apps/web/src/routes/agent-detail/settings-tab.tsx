@@ -274,7 +274,7 @@ export function SettingsTab({
           onGoCredentials={onGoCredentials}
         />
       </TabSection>
-      <AgentBudget agentId={detail.agent.id} />
+      <AgentBudget agent={detail.agent} />
       {manages ? <AgentDangerZone agent={detail.agent} /> : null}
     </>
   );

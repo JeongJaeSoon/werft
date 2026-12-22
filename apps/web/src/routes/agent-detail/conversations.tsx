@@ -108,6 +108,7 @@ const LIMIT_SIDE_LABEL = {
 
 const REFUSAL_LABEL = {
   budget: "agent.conversations.refusal.budget",
+  budget_zero: "agent.conversations.refusal.budget_zero",
   unknown_price_tokens: "agent.conversations.refusal.unknown_price_tokens",
 } as const satisfies Record<NonNullable<Turn["refusal"]>, MessageKey>;
 

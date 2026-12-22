@@ -68,15 +68,18 @@ export function retryWaitMs(error: unknown): number {
 /**
  * What a failed send means for the next one. `retry`: it may have been kept
  * (the connection dropped, a timeout, the server down), so it is sent again
- * as it was, under the same key. `dmOff` and `refused`: nothing was kept and
- * the same send gets the same answer.
+ * as it was, under the same key. The others: nothing was kept and the same
+ * send gets the same answer, until the agent's setting changes for `dmOff`
+ * and `budgetZero`.
  */
-export type SendFailure = "retry" | "dmOff" | "refused";
+export type SendFailure = "retry" | "dmOff" | "budgetZero" | "refused";
 
 export function sendFailure(error: unknown): SendFailure {
   if (!(error instanceof ApiError)) return "retry";
-  if (error.code === "AGENT_NOT_RUNNABLE" && reasonCode(error) === "dm_off") {
-    return "dmOff";
+  if (error.code === "AGENT_NOT_RUNNABLE") {
+    const reason = reasonCode(error);
+    if (reason === "dm_off") return "dmOff";
+    if (reason === "agent_budget_zero") return "budgetZero";
   }
   return error.code === "NETWORK_ERROR" ||
     error.status === 408 ||
@@ -134,6 +137,7 @@ export const END_REASON: Readonly<
 > = {
   deleted: "dm.ended.deleted",
   budget: "dm.ended.budget",
+  budget_zero: "dm.ended.budgetZero",
   unknown_price_tokens: "dm.ended.unknownPrice",
   model_call_limit: "dm.ended.modelCalls",
   tool_call_limit: "dm.ended.toolCalls",

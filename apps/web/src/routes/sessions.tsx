@@ -44,6 +44,10 @@ import {
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useCan, useMe, useRole } from "../auth/guard.tsx";
 import {
+  budgetZeroRefusal,
+  useBudgetZeroOnSession,
+} from "../components/budget-zero.tsx";
+import {
   CursorListFailure,
   type GoToPage,
   isPaged,
@@ -576,6 +580,7 @@ export function SessionDetailScreen() {
   const navigate = useNavigate({ from: "/sessions/$id" });
   const unavailable = useUnavailable();
   const agentStop = useAgentStopOnSession(id);
+  const budgetZero = useBudgetZeroOnSession(id);
   const [takenOver, setTakenOver] = useState<string | null>(null);
   const principal = useMe()?.principal;
   // The admin side's session list is a workspace admin's screen to work in.
@@ -613,6 +618,7 @@ export function SessionDetailScreen() {
         notice={(session) => (
           <>
             {agentStop.notice}
+            {budgetZero.notice}
             {session ? <AdminStopNotice session={session} /> : null}
             {session ? <SessionTaskClosing session={session} /> : null}
             <SessionTakeover
@@ -631,12 +637,19 @@ export function SessionDetailScreen() {
             <NoApproverAdminsLink agentId={session.agent.id} />
           ) : null
         }
-        unavailable={{ ...agentStop.unavailable, ...unavailable }}
-        refusal={(error) =>
-          reasonCode(error) === "admin_terminated"
-            ? t("session.adminStop.refused")
-            : t(errorKey(error.code))
-        }
+        unavailable={{
+          ...budgetZero.unavailable,
+          ...agentStop.unavailable,
+          ...unavailable,
+        }}
+        refusal={(error) => {
+          const reason = reasonCode(error);
+          if (reason === "admin_terminated")
+            return t("session.adminStop.refused");
+          return reason === "agent_budget_zero"
+            ? budgetZeroRefusal(t)
+            : t(errorKey(error.code));
+        }}
       />
     </div>
   );

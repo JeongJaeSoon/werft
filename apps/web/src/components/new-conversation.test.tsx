@@ -196,6 +196,25 @@ describe("the new conversation dialog", () => {
     ).toBe(live.active_release_id as string);
   });
 
+  test("an agent waiting for a budget can't be picked and says so", async () => {
+    const waiting = {
+      ...workAgent("예산 없음"),
+      awaiting_budget: { admins: ["정서윤"], more_admins: 0 },
+    };
+    start({ agents: [waiting, workAgent("결제 담당")] });
+    const { dialog } = await openDialog();
+    await waitFor(() =>
+      expect(
+        within(dialog)
+          .getAllByRole("radio")
+          .map((radio) => radio.hasAttribute("disabled")),
+      ).toEqual([true, false]),
+    );
+    expect(within(dialog).getByText("예산을 기다리는 중").isConnected).toBe(
+      true,
+    );
+  });
+
   test("no agent to talk to: the dialog says so and sends nothing", async () => {
     const { posted } = start({ agents: [] });
     const { user, dialog, text } = await openDialog();

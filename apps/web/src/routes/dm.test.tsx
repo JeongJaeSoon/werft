@@ -2440,6 +2440,73 @@ describe("웹 DM 입력창", () => {
     expect(field.value).toBe("꺼졌던 글");
   });
 
+  test("월 예산이 0인 에이전트의 주제는 보내기 전에 까닭을 보이고 입력창을 닫는다", async () => {
+    const reviewer = {
+      ...agent("리뷰 도우미", true),
+      awaiting_budget: { admins: ["정서윤", "박민수"], more_admins: 2 },
+    };
+    const id = crypto.randomUUID();
+    const { api } = renderAt(
+      `/dm/${reviewer.id}?topic=${id}`,
+      composerServer(reviewer, id, () => json(200, sentAnswer(id))),
+    );
+    const messages = await pane("글");
+    const field = (await within(messages).findByRole("textbox", {
+      name: FIELD,
+    })) as HTMLTextAreaElement;
+    expect(field.disabled).toBe(true);
+    expect(
+      document.querySelector("[data-status=budget-zero]")?.textContent,
+    ).toBe(
+      "월 예산이 없어 지금은 움직이지 않습니다. 워크스페이스 어드민(정서윤, 박민수 외 2명)이 예산을 정하면 쓸 수 있습니다.",
+    );
+    expect(messages.querySelector("[data-dm=budget-zero]")?.textContent).toBe(
+      "예산이 정해지면 글을 보낼 수 있습니다.",
+    );
+    expect(posts(api.calls)).toEqual([]);
+  });
+
+  test("창을 연 뒤 예산이 0이 되어 거절되면 쓴 글을 남기고, 예산이 정해지면 다시 보낼 수 있다", async () => {
+    const reviewer = agent("리뷰 도우미", true);
+    const id = crypto.randomUUID();
+    let zero = false;
+    const { services } = renderAt(`/dm/${reviewer.id}?topic=${id}`, {
+      ...composerServer(reviewer, id, () => {
+        zero = true;
+        return apiError(409, "AGENT_NOT_RUNNABLE", "no budget", false, {
+          reason_code: "agent_budget_zero",
+        });
+      }),
+      "GET /v1/agents": () =>
+        json(200, {
+          items: [
+            {
+              ...reviewer,
+              awaiting_budget: zero ? { admins: [], more_admins: 0 } : null,
+            },
+          ],
+          next_cursor: null,
+        }),
+    });
+    const messages = await pane("글");
+    const field = (await within(messages).findByRole("textbox", {
+      name: FIELD,
+    })) as HTMLTextAreaElement;
+    write(field, "보내려던 글");
+    await waitFor(() =>
+      expect(messages.querySelector("[data-dm=budget-zero]") === null).toBe(
+        false,
+      ),
+    );
+    expect(field.disabled).toBe(true);
+    expect(field.value).toBe("보내려던 글");
+    zero = false;
+    await services.queryClient.invalidateQueries();
+    await waitFor(() => expect(field.disabled).toBe(false));
+    expect(field.value).toBe("보내려던 글");
+    absent(within(messages).queryByText(dmKo["dm.ended.budgetZero"]));
+  });
+
   test("rollout이 on이 아닌 에이전트의 주제는 보내기 전에 입력창 위에 받지 않는다는 문구를 보이고 보내기를 막는다; on이면 그대로다", async () => {
     const reviewer = agent("리뷰 도우미", true);
     const id = crypto.randomUUID();

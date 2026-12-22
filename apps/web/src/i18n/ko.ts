@@ -24,6 +24,7 @@ import { apiKeysKo } from "./api-keys.ts";
 import { auditLogKo } from "./audit-log.ts";
 import { authKo } from "./auth.ts";
 import { budgetTimeZoneKo } from "./budget-time-zone.ts";
+import { budgetZeroKo } from "./budget-zero.ts";
 import { commonKo } from "./common.ts";
 import { dmKo } from "./dm.ts";
 import { errorsKo } from "./errors.ts";
@@ -503,6 +504,7 @@ export const ko = {
   ...loginProvidersKo,
   ...executionLimitsKo,
   ...budgetTimeZoneKo,
+  ...budgetZeroKo,
   ...slackChannelKindCheckKo,
   ...auditLogKo,
   ...outputsKo,

@@ -54,11 +54,13 @@ export function DmTopicPane({
   agentId,
   topicId,
   agentName,
+  budgetZero,
 }: {
   readonly agentId: string;
   readonly topicId: string;
   /** Null until the agent list is read. */
   readonly agentName: string | null;
+  readonly budgetZero: boolean;
 }) {
   const { t } = useI18n();
   const { client } = useWerft();
@@ -211,6 +213,7 @@ export function DmTopicPane({
         topicId={topicId}
         off={!on}
         notOn={!rolloutOn(data.pages[0])}
+        budgetZero={budgetZero}
       />
     </div>
   );

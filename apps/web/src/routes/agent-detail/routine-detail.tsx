@@ -95,6 +95,7 @@ const RUN_REASON = {
   place_unreachable: "agent.routines.run.reason.place_unreachable",
   thread_work_stopped: "agent.routines.run.reason.thread_work_stopped",
   budget_refused: "agent.routines.run.reason.budget_refused",
+  budget_zero: "agent.routines.run.reason.budget_zero",
   membership_unconfirmed: "agent.routines.run.reason.membership_unconfirmed",
   unchanged: "agent.routines.run.reason.unchanged",
   source_unreadable: "agent.routines.run.reason.source_unreadable",

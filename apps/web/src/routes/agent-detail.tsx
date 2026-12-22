@@ -37,6 +37,7 @@ import {
   previewRelease,
 } from "../components/agent-preview.tsx";
 import { AgentStateBadge } from "../components/agent-state.tsx";
+import { BudgetZeroBanner } from "../components/budget-zero.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
 import { type Outcome, OutcomeLine } from "../components/outcome.tsx";
 import { StatusScreen } from "../components/status-screen.tsx";
@@ -355,6 +356,7 @@ function AgentView({
           onPlaced({ at: "page", outcome: { kind: "notice", text } })
         }
       />
+      <BudgetZeroBanner agent={agent} here={tab === "settings"} />
       <OwnerlessAlert agent={agent} onAdmins={() => open("permissions")} />
       {manages && agent.status !== "archived" ? (
         <MissingConnections agentId={agent.id} onSlack={() => open("slack")} />

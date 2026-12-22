@@ -1,6 +1,8 @@
 import type { ApiError } from "@werft-ai/client";
 import { permissionReason } from "../auth/guard.tsx";
 import { errorKey, type Translate } from "../i18n/i18n.tsx";
+import { budgetZeroRefusal } from "./budget-zero.tsx";
+import { reasonCode } from "./refusal.ts";
 
 // The release check's model refusal (release-ids.ts), as "<field>: <message>".
 const MODEL_REFUSAL =
@@ -32,6 +34,7 @@ export function agentRefusal(
     return permissionReason(t, "agent.manage", role);
   // Only making an agent answers this: its slug is taken.
   if (error.code === "ALREADY_EXISTS") return t("agents.slugTaken");
+  if (reasonCode(error) === "agent_budget_zero") return budgetZeroRefusal(t);
   const model =
     error.code === "UNSUPPORTED_CAPABILITY"
       ? MODEL_REFUSAL.exec(error.message)

@@ -79,7 +79,10 @@ export function agentServer({
   ownerlessSince,
   card = CARD,
   emergencyStop = null,
+  awaitingBudget = () => null,
 }: {
+  /** The admins to ask while the agent's monthly budget is 0. */
+  awaitingBudget?: () => AgentDetail["agent"]["awaiting_budget"];
   /** Set: no one administers the agent; null when no pass has marked it yet. */
   ownerlessSince?: string | null;
   /** Set: the agent starts emergency-stopped (and paused). */
@@ -218,6 +221,7 @@ export function agentServer({
         managing_team_name: team.name,
         status: stop ? "paused" : "active",
         emergency_stop: stop ?? null,
+        awaiting_budget: awaitingBudget(),
         active_release_id: active,
         activation_revision: revision,
         auto_model_migration: false,
