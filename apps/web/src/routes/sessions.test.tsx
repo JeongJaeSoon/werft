@@ -40,6 +40,8 @@ const TERMINATE_ACCEPTED = {
   receipt_status: "accepted",
   external_effects_reverted: false,
 };
+const receiptAccepted = () =>
+  json(202, { receipt_id: RECEIPT_ID, receipt_status: "accepted" });
 
 interface Connection {
   readonly request: Request;
@@ -4647,10 +4649,7 @@ describe("a session waiting on a recovery decision", () => {
           status: "idle",
           revision: 7,
         } as SessionDetail;
-        return json(202, {
-          receipt_id: RECEIPT_ID,
-          receipt_status: "accepted",
-        });
+        return receiptAccepted();
       },
     });
     await user.click(await screen.findByRole("button", ABANDON));
@@ -4892,10 +4891,7 @@ describe("session runtime", () => {
         json(200, { answerable: true, items: open }),
       [`POST /v1/sessions/${SESSION_ID}/answers`]: () => {
         open = [];
-        return json(202, {
-          receipt_id: RECEIPT_ID,
-          receipt_status: "accepted",
-        });
+        return receiptAccepted();
       },
     });
     const allow = await screen.findByRole("button", { name: "허용" });
@@ -4973,10 +4969,7 @@ describe("session runtime", () => {
       [`POST /v1/sessions/${SESSION_ID}/answers`]: () => {
         open = [];
         session = { ...detail, status: "running" };
-        return json(202, {
-          receipt_id: RECEIPT_ID,
-          receipt_status: "accepted",
-        });
+        return receiptAccepted();
       },
     });
     await waitFor(() => expect(stream.requests).toHaveLength(1));
@@ -5091,10 +5084,7 @@ describe("session runtime", () => {
         json(200, { answerable: true, items: open }),
       [`POST /v1/sessions/${SESSION_ID}/answers`]: () => {
         open = [second];
-        return json(202, {
-          receipt_id: RECEIPT_ID,
-          receipt_status: "accepted",
-        });
+        return receiptAccepted();
       },
     });
     const [allow] = await screen.findAllByRole("button", { name: "허용" });
@@ -5148,11 +5138,7 @@ describe("session runtime", () => {
     expect(document.activeElement?.closest("article")?.textContent).toContain(
       "권한 요청: Write",
     );
-    await act(async () =>
-      release(
-        json(202, { receipt_id: RECEIPT_ID, receipt_status: "accepted" }),
-      ),
-    );
+    await act(async () => release(receiptAccepted()));
   });
 
   test("an answer refused after an event took its card still says why", async () => {
@@ -5252,8 +5238,7 @@ describe("session runtime", () => {
             },
           ],
         }),
-      [`POST /v1/sessions/${SESSION_ID}/answers`]: () =>
-        json(202, { receipt_id: RECEIPT_ID, receipt_status: "accepted" }),
+      [`POST /v1/sessions/${SESSION_ID}/answers`]: receiptAccepted,
     });
     await user.click(await screen.findByRole("button", { name: "dev" }));
     await waitFor(() =>
@@ -5269,8 +5254,7 @@ describe("session runtime", () => {
     const user = await setupUser();
     const { api } = renderAt(`/sessions/${SESSION_ID}?tab=info`, {
       ...detailRoutes,
-      [`POST /v1/sessions/${SESSION_ID}/interrupt`]: () =>
-        json(202, { receipt_id: RECEIPT_ID, receipt_status: "accepted" }),
+      [`POST /v1/sessions/${SESSION_ID}/interrupt`]: receiptAccepted,
     });
     // Behind the button row's ⋯, with starting over.
     await user.click(await screen.findByRole("button", { name: "다른 조작" }));
@@ -5313,10 +5297,7 @@ describe("session runtime", () => {
           status: "idle",
           current_turn_id: null,
         };
-        return json(202, {
-          receipt_id: RECEIPT_ID,
-          receipt_status: "accepted",
-        });
+        return receiptAccepted();
       },
     });
     const pause = await screen.findByRole("button", { name: "일시 정지" });
@@ -5350,10 +5331,7 @@ describe("session runtime", () => {
       [`GET /v1/sessions/${SESSION_ID}`]: () => json(200, state),
       [`POST /v1/sessions/${SESSION_ID}/resume`]: () => {
         state = { ...state, admission_state: "resuming" };
-        return json(202, {
-          receipt_id: RECEIPT_ID,
-          receipt_status: "accepted",
-        });
+        return receiptAccepted();
       },
     });
     await waitFor(() => expect(stream.requests).toHaveLength(1));
@@ -5431,11 +5409,7 @@ describe("session runtime", () => {
     await user.keyboard("{Enter}");
     await new Promise((resolve) => setTimeout(resolve, 300));
     expect(posts).toBe(1);
-    await act(async () =>
-      release(
-        json(202, { receipt_id: RECEIPT_ID, receipt_status: "accepted" }),
-      ),
-    );
+    await act(async () => release(receiptAccepted()));
   });
 
   test("a refused command does not take the keyboard back on a later change", async () => {
@@ -6614,10 +6588,7 @@ describe("세션 상세 레이아웃", () => {
         json(200, { answerable: true, items: open }),
       [`POST /v1/sessions/${SESSION_ID}/answers`]: () => {
         open = [];
-        return json(202, {
-          receipt_id: RECEIPT_ID,
-          receipt_status: "accepted",
-        });
+        return receiptAccepted();
       },
     });
     const draft = () =>
