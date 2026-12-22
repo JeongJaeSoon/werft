@@ -13,6 +13,7 @@ import {
   runtimeFor,
 } from "@werft-ai/runtime-core";
 import { required } from "./capture-checks.ts";
+import { restoreStashes } from "./checkpoint-stash.ts";
 import {
   type CommittedInstructions,
   check,
@@ -232,7 +233,12 @@ export async function restoreCheckpointTree(input: {
   signal: AbortSignal;
   staged: StagedCheckpoint;
   keep?: string;
-}): Promise<{ kept?: string; staged: StagedCheckpoint }> {
+}): Promise<{
+  kept?: string;
+  staged: StagedCheckpoint;
+  /** Stash entries git would not put back; the restore went on without them. */
+  stashesSkipped: string[];
+}> {
   const { root, signal } = input;
   let { staged } = input;
   const keep = input.keep === undefined ? undefined : resolve(input.keep);
@@ -313,6 +319,9 @@ export async function restoreCheckpointTree(input: {
     "reset",
   );
   if (staged.index !== null) await putHead();
+  const stashesSkipped = await restoreStashes(staged.stashes, (env) =>
+    localGit(root, signal, env),
+  );
   const upstream =
     staged.branch === null || staged.upstream === null || input.origin === null
       ? null
@@ -352,7 +361,7 @@ export async function restoreCheckpointTree(input: {
       );
     }
   }
-  return kept === undefined ? { staged } : { kept, staged };
+  return { ...(kept === undefined ? {} : { kept }), staged, stashesSkipped };
 }
 
 /**
