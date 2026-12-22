@@ -10,6 +10,7 @@ import {
   type Turn,
   write,
 } from "./client.ts";
+import { docker } from "./docker.ts";
 
 /**
  * The alpha path against a stack tests/e2e/run.sh started: the
@@ -264,6 +265,10 @@ describe("recovery close over public HTTP", () => {
         (s) => s.current_turn_id === "1" && s.status === "running",
       );
       await api.modelCallSeen("x1", 0);
+      // The label the check after close filters on, on the running worker.
+      const filter = `label=werft.session-id=${sessionId}`;
+      const running = await docker("ps", "-aq", "--filter", filter);
+      expect(running.stdout.trim()).not.toBe("");
       const terminate = await api.control(sessionId, "terminate", {
         expected_revision: await revision(sessionId),
         reason: "e2e",
@@ -311,6 +316,20 @@ describe("recovery close over public HTTP", () => {
       });
       expect(resume.status).toBe(409);
       expect((resume.body as ErrorBody).error.code).toBe("SESSION_CLOSED");
+
+      // Close leaves no container of the session behind.
+      const left = await poll(
+        "the closed session's containers to go",
+        60_000,
+        async () => {
+          const listed = await docker("ps", "-aq", "--filter", filter);
+          expect(listed.status).toBe(0);
+          return listed.stdout.trim() === "" ? listed.stdout : null;
+        },
+      );
+      console.log(
+        `docker ps -a --filter ${filter}: ${left.trim().split("\n").filter(Boolean).length} containers`,
+      );
     },
     TIMEOUT,
   );

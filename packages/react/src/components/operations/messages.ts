@@ -1,7 +1,25 @@
 import type { SessionStatus, UsageSeriesUnit } from "@werft-ai/contracts";
 
 import type { Locale } from "../../messages/index.ts";
+import {
+  USAGE_FILTERS_MESSAGES,
+  type UsageFiltersMessages,
+} from "./usage-filters-messages.ts";
+import {
+  USAGE_INITIATOR_SPLIT_MESSAGES,
+  type UsageInitiatorSplitMessages,
+} from "./usage-initiator-split-messages.ts";
 import type { UsageOutcomeKind } from "./usage-outcomes.tsx";
+import {
+  USAGE_TOOL_CALLS_MESSAGES,
+  type UsageToolCallsMessages,
+} from "./usage-tool-calls-messages.ts";
+
+export type {
+  UsageFiltersMessages,
+  UsageInitiatorSplitMessages,
+  UsageToolCallsMessages,
+};
 
 /*
  * The operations parts' own wording and number formats, one set per locale,
@@ -36,14 +54,6 @@ export interface OperationsHeadMessages {
   readonly tab: Readonly<Record<OperationsTab, string>>;
   /** Why a tab that is shown cannot be opened yet. */
   readonly soon: string;
-}
-
-export interface UsageFiltersMessages {
-  readonly scope: string;
-  readonly me: string;
-  readonly installation: string;
-  readonly period: string;
-  readonly days: (days: number) => string;
 }
 
 export interface UsageKpisMessages {
@@ -159,17 +169,6 @@ export interface UsageCostTableMessages {
   readonly agent: string;
 }
 
-export interface UsageInitiatorSplitMessages {
-  readonly title: string;
-  readonly description: string;
-  readonly person: string;
-  readonly agent: string;
-  readonly session: string;
-  /** A person's calls made on a key nobody owns. */
-  readonly noPerson: string;
-  readonly share: (label: string) => string;
-}
-
 export interface UsageOutcomesMessages {
   readonly title: string;
   readonly description: string;
@@ -205,20 +204,6 @@ export interface UsageOutcomesMessages {
   readonly fileChangesNone: string;
 }
 
-export interface UsageDailyCostMessages {
-  readonly title: string;
-  readonly description: string;
-  readonly complete: string;
-  readonly partial: string;
-  readonly chart: (days: number) => string;
-  readonly tip: (
-    day: string,
-    cost: string,
-    sessions: string,
-    partial: boolean,
-  ) => string;
-}
-
 export interface UsageTokenMixMessages {
   readonly title: string;
   readonly description: (total: string) => string;
@@ -227,6 +212,14 @@ export interface UsageTokenMixMessages {
   readonly cacheRead: string;
   readonly cacheWrite: string;
   readonly share: (label: string) => string;
+  /** "입력 대 출력 2.0 : 1", fresh input over output. */
+  readonly ioRatio: (ratio: string) => string;
+  readonly write5m: string;
+  readonly write1h: string;
+  /** A finer kind nested under its own: "그 가운데 5분 캐시". */
+  readonly of: (part: string) => string;
+  /** That kind's share of its own kind: "캐시 쓰기의 68%". */
+  readonly ofKind: (kind: string, percent: string) => string;
 }
 
 /**
@@ -388,6 +381,9 @@ export interface ToolsFilterMessages {
   readonly by: Readonly<Record<ToolSort, string>>;
   readonly search: string;
   readonly placeholder: string;
+  readonly agent: string;
+  readonly allAgents: string;
+  readonly unlistedAgent: string;
 }
 
 export type ToolCallSort = "recent" | "slowest";
@@ -437,10 +433,10 @@ export interface OperationsMessages {
   readonly usageCostTable: UsageCostTableMessages;
   readonly usageInitiatorSplit: UsageInitiatorSplitMessages;
   readonly usageOutcomes: UsageOutcomesMessages;
-  readonly usageDailyCost: UsageDailyCostMessages;
   readonly usageTokenMix: UsageTokenMixMessages;
   readonly usageTotals: UsageTotalsMessages;
   readonly usageTrend: UsageTrendMessages;
+  readonly usageToolCalls: UsageToolCallsMessages;
   readonly usageBasis: UsageBasisMessages;
 }
 
@@ -621,6 +617,9 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
         },
         search: "도구 찾기",
         placeholder: "도구나 명령 찾기",
+        agent: "에이전트",
+        allAgents: "모든 에이전트",
+        unlistedAgent: "목록에 없는 에이전트",
       },
       toolDetail: {
         label: "선택한 도구",
@@ -653,13 +652,7 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
         },
         soon: "아직 준비 중인 화면입니다.",
       },
-      usageFilters: {
-        scope: "집계 범위",
-        me: "내 사용량",
-        installation: "설치 전체",
-        period: "기간",
-        days: (days) => `${days}일`,
-      },
+      usageFilters: USAGE_FILTERS_MESSAGES.ko,
       usageKpis: {
         sessions: "세션",
         sessionsNote: "이 기간에 시작한 세션",
@@ -744,15 +737,7 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
         person: "사람",
         agent: "에이전트",
       },
-      usageInitiatorSplit: {
-        title: "누가 시작했나",
-        description: "세 칸을 더하면 이 기간의 비용입니다",
-        person: "사람",
-        agent: "에이전트",
-        session: "작업 세션",
-        noPerson: "사람 없는 key",
-        share: (label) => `${label} 비용 비율`,
-      },
+      usageInitiatorSplit: USAGE_INITIATOR_SPLIT_MESSAGES.ko,
       usageOutcomes: {
         title: "성과당 비용",
         description:
@@ -769,17 +754,8 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
           `파일 추가 ${added} · 수정 ${modified} · 삭제 ${removed}${unrecorded === null ? "" : ` · 기록 없음 ${unrecorded}건`}`,
         fileChangesNone: "변경 종류 기록 없음",
       },
-      usageDailyCost: {
-        title: "일자별 비용",
-        description: "막대에 올리면 그날의 비용과 세션 수가 나옵니다",
-        complete: "비용 보고 끝남",
-        partial: "보고 안 된 비용 있음",
-        chart: (days) => `일자별 추정 비용, ${days}일`,
-        tip: (day, cost, sessions, partial) =>
-          `${day} · ${cost} · 세션 ${sessions}개${partial ? " · 보고 안 된 비용 있음" : ""}`,
-      },
       usageTokenMix: {
-        title: "토큰 구성",
+        title: "토큰 구성과 캐시",
         description: (total) =>
           `모든 호출의 토큰 ${total}을 종류별로 나눴습니다`,
         input: "입력",
@@ -787,6 +763,11 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
         cacheRead: "캐시 읽기",
         cacheWrite: "캐시 쓰기",
         share: (label) => `${label} 토큰 비율`,
+        ioRatio: (ratio) => `입력 대 출력 ${ratio} : 1`,
+        write5m: "5분 캐시",
+        write1h: "1시간 캐시",
+        of: (part) => `그 가운데 ${part}`,
+        ofKind: (kind, percent) => `${kind}의 ${percent}`,
       },
       usageTotals: {
         title: "기간 합계",
@@ -813,6 +794,7 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
         dayCount: (days) => `${days}일`,
         empty: "이 기간의 기록이 없습니다.",
       },
+      usageToolCalls: USAGE_TOOL_CALLS_MESSAGES.ko,
       usageBasis: {
         scope: { me: "내 사용량", installation: "설치 전체" },
         rule: "세션의 비용·토큰·실행 시간은 세션을 시작한 날에, 대화 비용은 호출한 날에 붙습니다",
@@ -918,6 +900,9 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
         },
         search: "ツールを検索",
         placeholder: "ツールやコマンドを検索",
+        agent: "エージェント",
+        allAgents: "すべてのエージェント",
+        unlistedAgent: "一覧にないエージェント",
       },
       toolDetail: {
         label: "選択したツール",
@@ -950,13 +935,7 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
         },
         soon: "この画面はまだ準備中です。",
       },
-      usageFilters: {
-        scope: "集計範囲",
-        me: "自分の使用量",
-        installation: "インストール全体",
-        period: "期間",
-        days: (days) => `${days}日`,
-      },
+      usageFilters: USAGE_FILTERS_MESSAGES.ja,
       usageKpis: {
         sessions: "セッション",
         sessionsNote: "この期間に開始したセッション",
@@ -1043,15 +1022,7 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
         person: "人",
         agent: "エージェント",
       },
-      usageInitiatorSplit: {
-        title: "誰が始めたか",
-        description: "3つを足すとこの期間のコストです",
-        person: "人",
-        agent: "エージェント",
-        session: "作業セッション",
-        noPerson: "人のいないキー",
-        share: (label) => `${label}のコスト比率`,
-      },
+      usageInitiatorSplit: USAGE_INITIATOR_SPLIT_MESSAGES.ja,
       usageOutcomes: {
         title: "成果あたりのコスト",
         description:
@@ -1069,18 +1040,8 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
           `ファイル 追加 ${added}・変更 ${modified}・削除 ${removed}${unrecorded === null ? "" : `・記録なし ${unrecorded} 件`}`,
         fileChangesNone: "変更の種類は記録なし",
       },
-      usageDailyCost: {
-        title: "日別コスト",
-        description:
-          "バーにカーソルを合わせると、その日のコストとセッション数が表示されます",
-        complete: "コスト報告済み",
-        partial: "未報告のコストあり",
-        chart: (days) => `日別推定コスト、${days}日`,
-        tip: (day, cost, sessions, partial) =>
-          `${day} · ${cost} · セッション${sessions}件${partial ? " · 未報告のコストあり" : ""}`,
-      },
       usageTokenMix: {
-        title: "トークン構成",
+        title: "トークン構成とキャッシュ",
         description: (total) =>
           `すべての呼び出しのトークン ${total} を種類別に分けました`,
         input: "入力",
@@ -1088,6 +1049,11 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
         cacheRead: "キャッシュ読み取り",
         cacheWrite: "キャッシュ書き込み",
         share: (label) => `${label} のトークン比率`,
+        ioRatio: (ratio) => `入力 対 出力 ${ratio} : 1`,
+        write5m: "5分キャッシュ",
+        write1h: "1時間キャッシュ",
+        of: (part) => `うち ${part}`,
+        ofKind: (kind, percent) => `${kind}の${percent}`,
       },
       usageTotals: {
         title: "期間の合計",
@@ -1114,6 +1080,7 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
         dayCount: (days) => `${days}日間`,
         empty: "この期間の記録はありません。",
       },
+      usageToolCalls: USAGE_TOOL_CALLS_MESSAGES.ja,
       usageBasis: {
         scope: { me: "自分の使用量", installation: "インストール全体" },
         rule: "セッションのコスト・トークン・実行時間はセッションを開始した日に、会話のコストは呼び出した日に計上されます",
@@ -1220,6 +1187,9 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
         },
         search: "Find a tool",
         placeholder: "Find a tool or command",
+        agent: "Agent",
+        allAgents: "All agents",
+        unlistedAgent: "Agent not in the list",
       },
       toolDetail: {
         label: "Selected tool",
@@ -1252,13 +1222,7 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
         },
         soon: "This screen is not ready yet.",
       },
-      usageFilters: {
-        scope: "Scope",
-        me: "My usage",
-        installation: "Whole installation",
-        period: "Period",
-        days: (days) => `${days} days`,
-      },
+      usageFilters: USAGE_FILTERS_MESSAGES.en,
       usageKpis: {
         sessions: "Sessions",
         sessionsNote: "Sessions started in this period",
@@ -1346,15 +1310,7 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
         person: "People",
         agent: "Agent",
       },
-      usageInitiatorSplit: {
-        title: "Who started it",
-        description: "The three add up to this period's cost",
-        person: "People",
-        agent: "Agent",
-        session: "Task sessions",
-        noPerson: "Key with no person",
-        share: (label) => `${label} cost share`,
-      },
+      usageInitiatorSplit: USAGE_INITIATOR_SPLIT_MESSAGES.en,
       usageOutcomes: {
         title: "Cost per outcome",
         description:
@@ -1372,23 +1328,20 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
           `Files added ${added} · modified ${modified} · removed ${removed}${unrecorded === null ? "" : ` · ${unrecorded} not recorded`}`,
         fileChangesNone: "Change kinds not recorded",
       },
-      usageDailyCost: {
-        title: "Cost per day",
-        description: "Point at a bar for that day's cost and sessions",
-        complete: "Cost reported",
-        partial: "Some cost not reported",
-        chart: (days) => `Estimated cost per day, ${days} days`,
-        tip: (day, cost, sessions, partial) =>
-          `${day} · ${cost} · ${sessions} sessions${partial ? " · some cost not reported" : ""}`,
-      },
       usageTokenMix: {
-        title: "Token mix",
+        title: "Token mix and cache",
         description: (total) => `${total} tokens from every call, by type`,
         input: "Input",
         output: "Output",
         cacheRead: "Cache read",
         cacheWrite: "Cache write",
         share: (label) => `${label} share of tokens`,
+        ioRatio: (ratio) => `Input to output ${ratio} : 1`,
+        write5m: "5-minute cache",
+        write1h: "1-hour cache",
+        // Mid-sentence, so the kind's name in lower case.
+        of: (part) => `of which ${part.toLowerCase()}`,
+        ofKind: (kind, percent) => `${percent} of ${kind.toLowerCase()}`,
       },
       usageTotals: {
         title: "Totals for the period",
@@ -1415,6 +1368,7 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
         dayCount: (days) => (days === 1 ? "1 day" : `${days} days`),
         empty: "Nothing was recorded in this period.",
       },
+      usageToolCalls: USAGE_TOOL_CALLS_MESSAGES.en,
       usageBasis: {
         scope: { me: "My usage", installation: "Whole installation" },
         rule: "A session's cost, tokens and run time count on the day it started; a conversation's cost on the day of each call",

@@ -47,6 +47,7 @@ import {
   catalogRepositories,
   installationConfig,
   providerConnections,
+  repositoryConfigs,
   secretValues,
   settingsGeneration,
 } from "../schema.ts";
@@ -1010,6 +1011,9 @@ function consoleWrites(
                 updatedAt: at,
               })
               .where(eq(catalogRepositories.id, owner.id));
+            await tx
+              .delete(repositoryConfigs)
+              .where(eq(repositoryConfigs.repositoryId, owner.id));
             break;
         }
         const receiptId = await consoleReceipt(

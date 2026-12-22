@@ -271,6 +271,7 @@ integration("session outputs over HTTP on PostgreSQL", () => {
         path: "out/report.md",
         bytes: REPORT.byteLength,
         sha256: REPORT_SHA256,
+        lines: null,
         omitted: null,
       },
     ]);

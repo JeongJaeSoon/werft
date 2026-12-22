@@ -81,6 +81,18 @@ export interface SessionLinkStore {
     notice: { ts: string; locale: UserLocale } | null;
   } | null>;
   /**
+   * What a status of the link's work reads besides the session's detail,
+   * read only once the detail was: whether the thread is muted, the turn the
+   * work is on (when it started, and which run of its input it is: above 1
+   * for the platform's own run again of a cut-off turn), and when its last
+   * ended turn ended.
+   */
+  statusOf(link: { id: string; sessionId: string }): Promise<{
+    muted: boolean;
+    on: { startedAt: Date | null; run: number } | null;
+    lastEndedAt: Date | null;
+  }>;
+  /**
    * Hands the opening to another message while the link names no session;
    * the answer is the row as it stands.
    */

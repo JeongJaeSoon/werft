@@ -8,6 +8,9 @@ all_domains='["db","sessions","api","surface","storage","docker","egress","worke
 tests=true
 product=true
 ui_pack=true
+compose_scenes=true
+web_e2e=true
+otel=true
 site=true
 quickstart=true
 docs_only=false
@@ -19,6 +22,10 @@ helm=true
 k8s=true
 domains=$all_domains
 selected=
+# A pull request that runs everything for a CI file or a root config: the
+# domains select-observe.ts select gives the rest of its changes. Shown only
+# (the step summary and a step name); no plan value reads it.
+observed=
 count=0
 
 # A changelog fragment, which a release pull request moves into CHANGELOG.md.
@@ -121,7 +128,44 @@ is_helm_path() {
 is_ui_pack_path() {
   is_ci_core_path "$1" && return 0
   case "$1" in
-    packages/ui/* | scripts/ui-pack-smoke.ts | scripts/verify/browser-path.mjs | LICENSE) return 0 ;;
+    packages/ui/* | scripts/ui-pack-smoke.ts | scripts/verify/browser-path.mjs | LICENSE | LICENSE-FREEE.md) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+# compose-scenes: the worker and egress-proxy on the compose stack, the
+# stack's files and teardown, and the scenes with the e2e driver they run on.
+is_compose_scenes_path() {
+  is_ci_core_path "$1" && return 0
+  case "$1" in
+    apps/worker/* | apps/egress-proxy/* | apps/control-host/Dockerfile | \
+      scripts/verify/* | infra/compose*.yml | tests/compose-scenes/* | \
+      tests/e2e/run.sh | tests/e2e/client.ts | tests/e2e/compose*.yml) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+# web-e2e: the console, the components it draws with, and its scenes.
+is_web_path() {
+  is_ci_core_path "$1" && return 0
+  case "$1" in
+    apps/web/* | packages/ui/* | packages/react/* | packages/client/* | \
+      packages/contracts/* | packages/core/* | tests/web-e2e/* | \
+      tests/web-snapshots/* | scripts/verify/browser-path.mjs) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+# otel-ingest: the trace ingest listener and what feeds or reads it, and the
+# job's own scenes.
+is_otel_path() {
+  is_ci_core_path "$1" && return 0
+  case "$1" in
+    apps/control-host/src/ingest/* | packages/observability/* | \
+      apps/worker/src/telemetry/* | packages/platform/src/workers/worker-gateway.ts | \
+      packages/db/migrations/*trace_context* | infra/compose.conversation-runtime.yml | \
+      packages/db/src/conversations/runtime-tokens* | \
+      packages/db/src/conversations/schema-runtime-tokens.ts | \
+      packages/db/src/conversations/turn-telemetry* | \
+      packages/db/src/conversations/conversation-turn-queue* | \
+      tests/otel-ingest/* | tests/e2e/run.sh | tests/e2e/client.ts) return 0 ;;
     *) return 1 ;;
   esac
 }
@@ -226,6 +270,9 @@ if [ -n "$base" ]; then
     site_path=false
     helm_path=false
     ui_pack_path=false
+    compose_path=false
+    web_path=false
+    otel_path=false
     while IFS= read -r -d '' path; do
       count=$((count + 1))
       # A pull request that only edits CHANGELOG.md takes the docs-only plan; a
@@ -249,6 +296,9 @@ if [ -n "$base" ]; then
       is_site_path "$path" && site_path=true
       is_helm_path "$path" && helm_path=true
       is_ui_pack_path "$path" && ui_pack_path=true
+      is_compose_scenes_path "$path" && compose_path=true
+      is_web_path "$path" && web_path=true
+      is_otel_path "$path" && otel_path=true
       if is_k8s_path "$path" || { [ "$event" = push ] && is_publish_path "$path"; }; then
         k8s_path=true
       fi
@@ -265,6 +315,9 @@ if [ -n "$base" ]; then
       tests=false
       product=false
       ui_pack=false
+      compose_scenes=false
+      web_e2e=false
+      otel=false
       quickstart=$guide
       helm=false
       k8s=false
@@ -282,6 +335,9 @@ if [ -n "$base" ]; then
         site=$site_path
         ui_pack=$ui_pack_path
         helm=$helm_path
+        compose_scenes=$compose_path
+        web_e2e=$web_path
+        otel=$otel_path
       fi
       # A main push lists the web package.json among what the images build from.
       if [ "$event" != push ] || [ "$k8s_path" = false ]; then k8s=false; fi
@@ -303,6 +359,9 @@ if [ -n "$base" ]; then
         site=$site_path
         helm=$helm_path
         ui_pack=$ui_pack_path
+        compose_scenes=$compose_path
+        web_e2e=$web_path
+        otel=$otel_path
       fi
       # A pull request runs the integration domains that hold a test file its
       # changed paths reach (select-observe.ts select), none when no domain
@@ -332,6 +391,35 @@ if [ -n "$base" ]; then
             false) quickstart=$guide ;;
             *) echo "::error::the domain selection gave no product value" >&2; exit 1 ;;
           esac
+          observe_paths="${RUNNER_TEMP}/ci-observe-paths"
+          : >"$observe_paths"
+          ci_changed=false
+          while IFS= read -r -d '' path; do
+            if [[ "$path" == .github/* ]] || is_ci_core_path "$path"; then
+              ci_changed=true
+            else
+              printf '%s\0' "$path" >>"$observe_paths"
+            fi
+          done <"$code_paths"
+          if [ "$ci_changed" = true ]; then
+            if [ ! -s "$observe_paths" ]; then
+              observed='[]'
+            elif observation=$(bun "$scripts/select-observe.ts" select "$observe_paths" 2>/dev/null); then
+              observed=$(sed -n 's/^domains=//p' <<<"$observation")
+            fi
+            [ -n "$observed" ] || observed=unknown
+            if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+              printf '%s\n' \
+                '### Integration domains' \
+                '' \
+                'This pull request changes CI files or root configuration, so it runs every domain.' \
+                '' \
+                '| | Domains |' \
+                '|---|---|' \
+                "| Planned | \`$domains\` |" \
+                "| Without the CI and root files (select-observe.ts select) | \`$observed\` |" >>"$GITHUB_STEP_SUMMARY" || true
+            fi
+          fi
         else
           selected=$(sed -n 's/^domains=//p' <<<"$selection")
           # No domain to narrow to: reuse judges every domain.
@@ -428,6 +516,20 @@ if [ "$event" = push ] && [ "$k8s" = false ] && release_pending; then
   echo "A release needs this commit; running the kind jobs"
   k8s=true
 fi
+# compose-scenes and otel-ingest run on a pull request by path and by hand; on a main push
+# only for a commit a release needs.
+if [ "$event" = push ]; then
+  if release_pending; then
+    compose_scenes=true
+    web_e2e=true
+    otel=true
+    echo "A release needs this commit; running compose-scenes, web-e2e and otel-ingest"
+  else
+    compose_scenes=false
+    web_e2e=false
+    otel=false
+  fi
+fi
 
 # Site builds and deploys belong to pages.yml on release tags; CI verifies the site on PRs and by hand.
 if [ "$event" = push ]; then
@@ -438,6 +540,9 @@ printf '%s\n' \
   "tests=$tests" \
   "product=$product" \
   "ui_pack=$ui_pack" \
+  "compose_scenes=$compose_scenes" \
+  "web_e2e=$web_e2e" \
+  "otel=$otel" \
   "site=$site" \
   "quickstart=$quickstart" \
   "docs_only=$docs_only" \
@@ -447,5 +552,6 @@ printf '%s\n' \
   "domains=$domains" \
   "base=$diff_base" \
   "dropped=$dropped" \
-  "selected=$selected" >>"${GITHUB_OUTPUT:?}"
-echo "CI plan: files=$count docs_only=$docs_only docs_pages=$docs_pages tests=$tests product=$product ui_pack=$ui_pack site=$site quickstart=$quickstart helm=$helm k8s=$k8s domains=$domains selected=${selected:--}"
+  "selected=$selected" \
+  "observed=$observed" >>"${GITHUB_OUTPUT:?}"
+echo "CI plan: files=$count docs_only=$docs_only docs_pages=$docs_pages tests=$tests product=$product ui_pack=$ui_pack compose_scenes=$compose_scenes web_e2e=$web_e2e otel=$otel site=$site quickstart=$quickstart helm=$helm k8s=$k8s domains=$domains selected=${selected:--} observed=${observed:--}"

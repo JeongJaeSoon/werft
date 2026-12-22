@@ -255,7 +255,16 @@ export type CheckpointRemoteBase = {
  * of the checkpoint that first uploaded it; a later checkpoint names the same
  * ref rather than uploading the bytes again.
  */
-export type StoredOutput = ObjectRef & { readonly path: string };
+export type StoredOutput = ObjectRef & {
+  readonly path: string;
+  /**
+   * Its line count when it is text: no NUL byte in it. Absent for a binary
+   * file and from a worker that does not count. Decoded since the control
+   * plane first read it; a worker writes it only a release later, so a
+   * control plane rolled back over it still reads the checkpoint.
+   */
+  readonly lines?: number;
+};
 
 /**
  * A file under `out/` over the output limits: listed so a person learns it

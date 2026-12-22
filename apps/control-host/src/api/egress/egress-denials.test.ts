@@ -190,6 +190,36 @@ describe("egress denial reports", () => {
     }
   });
 
+  test("[보안] a model call refused for its web search tool is recorded by its token's hash, and a report naming a session or a body is refused", async () => {
+    const { calls, handler } = setup();
+    const carried = ["call", crypto.randomUUID()].join("-");
+    const report = {
+      token: carried,
+      host: "litellm.example.com",
+      port: 443,
+      reason: "web_search_off",
+    };
+    expect((await handler(post(report))).status).toBe(204);
+    expect(calls).toEqual([
+      {
+        tokenHash: hashToken(carried),
+        host: "litellm.example.com",
+        port: 443,
+        reason: "web_search_off",
+      },
+    ]);
+    // The session is the token's; no report says which, nor what the call held.
+    for (const more of [
+      { session_id: crypto.randomUUID() },
+      { attempt_id: "att-1" },
+      { body: '{"tools":[]}' },
+    ]) {
+      const response = await handler(post({ ...report, ...more }));
+      expect([more, response.status]).toEqual([more, 400]);
+    }
+    expect(calls).toHaveLength(1);
+  });
+
   test("a reason, a method or a hint off its list is refused, and so is anything said of the path", async () => {
     const { calls, handler } = setup();
     const told = `wed_${crypto.randomUUID().replaceAll("-", "")}`;

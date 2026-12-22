@@ -18,6 +18,7 @@ import type {
   AgentPullRequestService,
   AgentService,
   AgentUsageService,
+  AgentWebSearchService,
   AgentWorkspaceMcpService,
   ApiConnectionService,
   ApiKeyService,
@@ -123,6 +124,7 @@ import { registerAgentEmergencyStopRoutes } from "./routes/agents/agent-emergenc
 import { registerAgentRoutes } from "./routes/agents/agents.ts";
 import { registerDmSettingsRoutes } from "./routes/agents/dm-settings.ts";
 import { registerRoutineRoutes } from "./routes/agents/routines.ts";
+import { registerAgentWebSearchRoutes } from "./routes/agents/web-search.ts";
 import { registerApiConnectionRoutes } from "./routes/extensions/api-connections/routes.ts";
 import { registerAgentWorkspaceMcpRoutes } from "./routes/extensions/mcp/agent-mcp.ts";
 import { registerWorkspaceMcpServerRoutes } from "./routes/extensions/mcp/workspace-mcp-servers.ts";
@@ -285,6 +287,7 @@ function apiApp() {
       registerMemoryRefusalRoutes(router, {} as MemoryRefusalListService);
       registerMemoryAccessRoutes(router, {} as MemoryAccessService);
       registerDmSettingsRoutes(router, {} as DmSettingsService);
+      registerAgentWebSearchRoutes(router, {} as AgentWebSearchService);
       registerRoutineRoutes(router, {} as RoutineService);
       registerAgentEmergencyStopRoutes(router, {
         service: {} as AgentEmergencyStopService,
