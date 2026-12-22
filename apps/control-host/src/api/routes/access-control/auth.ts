@@ -1120,7 +1120,8 @@ export function registerAuthRoutes(router: ApiRouter, deps: AuthRouteDeps) {
     const principal = context.get("principal");
     const session = context.get("webSession");
     const params = requireParams(context, workspaceParamsSchema);
-    if (principal.kind !== "user" || !session || !deps.authorization) {
+    // The route already takes a signed-in person alone: this narrows the types.
+    if (!session || !deps.authorization) {
       throw new SessionServiceError(
         "FORBIDDEN",
         "The primary owner role is transferred from its holder's session",

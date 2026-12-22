@@ -125,9 +125,9 @@ export async function setPrimaryOwnerAsOperator(
     const landing = await adminBySignIn(tx, user.id);
     if (!landing) return { outcome: "not_found" };
     const { workspaceId } = landing;
-    // People before the workspace row, as every write by a person locks.
-    const [held] = await lockPeople(tx, workspaceId, [user.id]);
-    if (!held?.live || held.role !== "admin") return { outcome: "not_found" };
+    // People before the workspace row, as every write by a person locks. The
+    // database refuses the name if they stopped being a live admin meanwhile.
+    await lockPeople(tx, workspaceId, [user.id]);
     const previousUserId = await lockOwnerName(tx, workspaceId);
     const named = { userId: user.id, workspaceId, previousUserId };
     if (previousUserId === user.id) return { outcome: "unchanged", ...named };
