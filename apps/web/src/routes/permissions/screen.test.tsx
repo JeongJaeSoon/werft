@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { focusManager } from "@tanstack/react-query";
 import type {
   PermissionPolicySnapshot,
   WorkspacePermissions,
@@ -14,7 +15,7 @@ import {
 } from "../../test-support/fake-api.ts";
 import { appHarness } from "../../test-support/render-app.tsx";
 
-const { renderAt, screen, waitFor } = await appHarness();
+const { renderAt, screen, waitFor, within, act, cleanup } = await appHarness();
 const page = "/settings/workspace/permissions";
 const endpoint = "/v1/workspace/permissions";
 const current: WorkspacePermissions = {
@@ -202,6 +203,103 @@ test("a denial of the primary owner is refused in its own words", async () => {
   await screen.findByText(
     /프라이머리 오너에게는 거부를 직접 지정할 수 없습니다/,
   );
+});
+
+const submitChoice = () =>
+  screen.findByRole<HTMLSelectElement>("combobox", {
+    name: "세션에 글 보내기",
+  });
+
+test("a failed read again leaves the draft on screen under an alert; a failed first read has nothing to keep", async () => {
+  const user = await setupUser();
+  let failing = false;
+  const read = () =>
+    failing
+      ? apiError(503, "DEPENDENCY_UNAVAILABLE", "down", true)
+      : json(200, current);
+  renderAt(page, { ...routes, [`GET ${endpoint}`]: read });
+  await user.click(await screen.findByRole("tab", { name: "할당" }));
+  await user.selectOptions(await submitChoice(), "deny");
+  failing = true;
+  focusManager.setFocused(false);
+  focusManager.setFocused(true);
+  await screen.findByText("불러오지 못했습니다");
+  focusManager.setFocused(undefined);
+  expect((await submitChoice()).value).toBe("deny");
+  screen.getByText("저장하지 않은 변경이 있습니다.");
+  cleanup();
+
+  renderAt(page, { ...routes, [`GET ${endpoint}`]: read });
+  await screen.findByRole("button", { name: "다시 시도" });
+  expect(screen.queryByRole("tab", { name: "할당" })).toBeNull();
+});
+
+test("leaving asks only while an edit or an import is unsaved, and staying keeps it", async () => {
+  const user = await setupUser();
+  const { history } = renderAt(page, {
+    ...routes,
+    [`POST ${endpoint}/preview`]: async (request) => {
+      const { document, revision } = (await request.json()) as {
+        document: PermissionPolicySnapshot["policy"];
+        revision: number;
+      };
+      return json(200, {
+        revision,
+        policy: document,
+        changes: [
+          { section: "assignments", change: "add", id: `user:${USER_ID}` },
+        ],
+      });
+    },
+    [`PUT ${endpoint}`]: async (request) =>
+      json(200, {
+        ...((await request.json()) as PermissionPolicySnapshot),
+        revision: 1,
+      }),
+  });
+  const leave = () => act(async () => history.push("/settings"));
+  const asked = () => screen.queryByRole("dialog");
+  const answer = async (name: string) =>
+    user.click(
+      within(await screen.findByRole("dialog")).getByRole("button", { name }),
+    );
+  const at = () => history.location.pathname;
+  const comeBack = () => act(async () => history.push(page));
+
+  await screen.findByRole("tab", { name: "할당" });
+  await leave();
+  expect(at()).not.toBe(page);
+
+  await comeBack();
+  await user.click(await screen.findByRole("button", { name: "가져오기" }));
+  await leave();
+  expect(at()).not.toBe(page);
+
+  await comeBack();
+  await user.click(await screen.findByRole("button", { name: "가져오기" }));
+  await user.type(
+    await screen.findByRole("textbox", { name: /JSON/ }),
+    "version: 1",
+  );
+  await leave();
+  await answer("나가기");
+  await waitFor(() => expect(at()).not.toBe(page));
+
+  await comeBack();
+  await user.click(await screen.findByRole("tab", { name: "할당" }));
+  await user.selectOptions(await submitChoice(), "deny");
+  await leave();
+  await answer("계속 쓰기");
+  await waitFor(() => expect(asked()).toBeNull());
+  expect(at()).toBe(page);
+  expect((await submitChoice()).value).toBe("deny");
+
+  await user.click(screen.getByRole("button", { name: "변경 검토" }));
+  await user.click(await screen.findByRole("button", { name: "저장" }));
+  await screen.findByText("권한을 저장했습니다.");
+  await leave();
+  expect(asked()).toBeNull();
+  expect(at()).not.toBe(page);
 });
 
 test("a stale import never sends a replacement", async () => {

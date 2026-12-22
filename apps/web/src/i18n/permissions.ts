@@ -59,6 +59,8 @@ export const permissionsKo = {
   "permissions.saved": "권한을 저장했습니다.",
   "permissions.pending": "저장하지 않은 변경이 있습니다.",
   "permissions.reset": "변경 취소",
+  "permissions.leaveConsequence":
+    "저장하지 않은 권한 변경은 사라집니다. 남기려면 돌아가서 '변경 검토'를 거쳐 저장하세요.",
   "permission.api_connection.manage": "API 연결 관리",
   "permission.audit_log.read": "감사 기록 목록과 내보내기",
   "permission.session.submit": "세션에 글 보내기",
@@ -168,6 +170,8 @@ export const permissionsEn: Record<keyof typeof permissionsKo, string> = {
   "permissions.saved": "Permissions saved.",
   "permissions.pending": "You have unsaved changes.",
   "permissions.reset": "Discard edits",
+  "permissions.leaveConsequence":
+    "Permission changes you have not saved are lost. To keep them, go back, review them and save.",
   "permission.api_connection.manage": "Manage API connections",
   "permission.audit_log.read": "List and export audit records",
   "permission.session.submit": "Send session messages",
@@ -277,6 +281,8 @@ export const permissionsJa: Record<keyof typeof permissionsKo, string> = {
   "permissions.saved": "権限を保存しました。",
   "permissions.pending": "未保存の変更があります。",
   "permissions.reset": "変更を破棄",
+  "permissions.leaveConsequence":
+    "保存していない権限の変更は失われます。残すには、戻って変更を確認し、保存してください。",
   "permission.api_connection.manage": "API 接続の管理",
   "permission.audit_log.read": "監査記録の一覧とエクスポート",
   "permission.session.submit": "セッションへの投稿",
