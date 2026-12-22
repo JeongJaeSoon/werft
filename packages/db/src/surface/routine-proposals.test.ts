@@ -103,6 +103,7 @@ async function turnOf(input: {
   askedTs: string | null;
   decision?: "propose_routine" | "reply";
   draft?: ConversationRoutineDraft;
+  installation?: string;
 }): Promise<ConversationTurnId> {
   const turn = crypto.randomUUID() as ConversationTurnId;
   const decision = input.decision ?? "propose_routine";
@@ -127,7 +128,7 @@ async function turnOf(input: {
             : [{ team_id: TEAM, channel_id: ROOM, ts: input.askedTs }],
         inherited: [],
       }),
-      INSTALL,
+      input.installation ?? INSTALL,
     ],
   );
   if (input.askedTs !== null) {
@@ -317,6 +318,24 @@ describe("a person's propose_routine decision, as its effect runs", () => {
       expect(await proposalsOf(turn)).toEqual([]);
       expect(await cardsOf(turn)).toEqual([]);
     }
+  });
+
+  test("an installation whose app is none of this agent's says nothing and keeps why", async () => {
+    const orphan = crypto.randomUUID();
+    await client.query(
+      "INSERT INTO slack_installations (id, workspace_id, app_id, team_id) VALUES ($1, $2, 'A0ORPHAN', $3)",
+      [orphan, WORKSPACE, TEAM],
+    );
+    const asked = ts();
+    const turn = await turnOf({
+      topic: await topicOf(asked),
+      askedTs: asked,
+      installation: orphan,
+    });
+    expect(await routines().propose(turn)).toBe("no_thread");
+    expect(await effectOf(turn)).toBe("no_thread");
+    expect(await proposalsOf(turn)).toEqual([]);
+    expect(await cardsOf(turn)).toEqual([]);
   });
 
   test("a once whose time passed before the card went up says nothing and keeps why", async () => {
