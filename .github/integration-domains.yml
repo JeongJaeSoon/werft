@@ -18,8 +18,8 @@
 # that selection fails (integration-jobs.ts select): a domain runs for its own
 # `paths` and its `inputs`, every domain for `shared`. They name what the
 # domain's test files reach, a whole workspace package at a time;
-# tests/ci-plan.test.ts follows those files and fails on a path they reach
-# that does not select the domain. A main push runs every domain.
+# tests/ci-plan.declaration.test.ts follows those files and fails on a path
+# they reach that does not select the domain. A main push runs every domain.
 # `reads_tree` (prefixes; write whole paths, since `tests/images.` would take
 # its siblings too) names the domain's test files that list the tree (git
 # ls-files, a directory read), or read a path they build from their own place
