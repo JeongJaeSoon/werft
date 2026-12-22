@@ -4,6 +4,7 @@ import {
   budgetZeroNotice,
   costUsdSchema,
   DEFAULT_USER_LOCALE,
+  egressDeniedText,
   eventText,
   eventToolCall,
   inBudgetTimeZone,
@@ -637,6 +638,16 @@ export async function enqueueSlackCapacityWaits(deps: {
   return waits.length;
 }
 
+// The agent's permissions tab, where its admin sees blocked addresses and
+// asks for them.
+const agentAccessUrl = (consoleOrigin: string | null, agentId: string) =>
+  consoleOrigin === null
+    ? undefined
+    : new URL(
+        `/agents/${encodeURIComponent(agentId)}?tab=permissions`,
+        consoleOrigin,
+      ).toString();
+
 /** Enqueues the reply or failure notice of turns that lack one. */
 export async function enqueueSlackTurnAnswers(deps: {
   outbox: Pick<SurfaceOutboxDue, "unansweredTurns"> &
@@ -745,6 +756,17 @@ export async function enqueueSlackTurnAnswers(deps: {
                 ? "workspaceToolsUnconfirmed"
                 : "workspaceToolsSharedChannel"
           ];
+    const denied =
+      !turn.egressDenied?.length || card !== null || retrying || alone !== null
+        ? null
+        : turn.egressWithheld
+          ? SLACK_NOTICE_MESSAGES[locale].egressDeniedWithheld
+          : egressDeniedText(
+              locale,
+              turn.egressDenied,
+              agentAccessUrl(deps.consoleOrigin, turn.agentId),
+            );
+    const below = [skipped, denied].filter((line) => line !== null);
     await deps.outbox.enqueue({
       workspaceId: turn.workspaceId,
       agentId: turn.agentId,
@@ -762,7 +784,7 @@ export async function enqueueSlackTurnAnswers(deps: {
       sessionId: turn.sessionId,
       sessionLinkId: turn.sessionLinkId,
       body: {
-        text: skipped === null ? text : `${text}\n\n${skipped}`,
+        text: [text, ...below].join("\n\n"),
         locale,
         ...(link_url === undefined ? {} : { link_url }),
         ...(card === null ? {} : { blocks: card.blocks }),

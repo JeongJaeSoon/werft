@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import {
   type AuthorizationDecision,
+  type LookAroundSource,
   SLACK_INTERACTION_ACTIONS,
   SLACK_NOTICE_MESSAGES,
 } from "@werft-ai/contracts";
@@ -36,12 +37,25 @@ const DRAFT = {
   timeZone: "Asia/Seoul",
   runTokenMax: 50_000,
 };
+const SERVER = randomUUID();
+const LOOK_AROUND = {
+  ...DRAFT,
+  sources: [
+    { kind: "ci", repositoryId: "sandbox", name: "acme/werft-sandbox" },
+    { kind: "connector", serverId: SERVER, name: "tracker" },
+    { kind: "past_tasks" },
+  ],
+};
 
 /**
  * A routine draft's proposal open in the stage's thread, on a turn of its
- * own, and its card sent there beside the task proposal's.
+ * own, and its card sent there beside the task proposal's. A look-around's
+ * runs are never the thread's.
  */
-async function routineCard(stage: ProposalPressStage) {
+async function routineCard(
+  stage: ProposalPressStage,
+  draft: typeof DRAFT | typeof LOOK_AROUND = DRAFT,
+) {
   const turnId = randomUUID();
   const proposalId = randomUUID();
   const cardTs = `${1792900000 + Math.floor(Math.random() * 1e6)}.000500`;
@@ -57,7 +71,8 @@ async function routineCard(stage: ProposalPressStage) {
       thread_ts, draft, state, expires_at)
     SELECT ${proposalId}::uuid, t.workspace_id, t.agent_id, t.conversation_id,
       t.id, ${turnId}::uuid, ${stage.installationId}::uuid, t.slack_channel_id,
-      t.slack_thread_ts, ${JSON.stringify(DRAFT)}::jsonb, 'open',
+      ${"sources" in draft ? sql`NULL` : sql`t.slack_thread_ts`},
+      ${JSON.stringify(draft)}::jsonb, 'open',
       now() + interval '1 hour'
     FROM conversation_topics t WHERE t.id = ${stage.topicId}::uuid`);
   await db.execute(sql`
@@ -146,6 +161,73 @@ describe("a routine draft's [Start] through the API role's interactions", () => 
     expect(await cardOf(card.proposalId)).toEqual({ settle_state: "due" });
     expect(wired.created).toEqual([]);
     expect(wired.ephemerals).toEqual([]);
+  });
+
+  test("a look-around's press turns on a routine that watches the draft's places, each under an id of its own", async () => {
+    const stage = await proposalPressStage(db);
+    const { slackUserId } = await stage.member();
+    const card = await routineCard(stage, LOOK_AROUND);
+    // Shared channels that are not this one: another of the install's, the
+    // same one under a binding taken off since, and another install's.
+    const other = await proposalPressStage(db);
+    for (const [channel, revoked] of [
+      [sql`'C0ELSEWHERE'`, false],
+      [sql`external_surface_id`, true],
+    ] as const) {
+      await db.execute(sql`
+        INSERT INTO surface_bindings (id, workspace_id, agent_id, surface,
+          installation_id, external_surface_id, surface_kind, mode,
+          ceiling_actions, ceiling_disclosure, external_shared, status,
+          revoked_at)
+        SELECT ${randomUUID()}::uuid, workspace_id, agent_id, surface,
+          installation_id, ${channel}, surface_kind, 'off', ceiling_actions,
+          ceiling_disclosure, true, ${revoked ? "revoked" : "ready"},
+          ${revoked ? sql`now()` : sql`NULL::timestamptz`}
+        FROM surface_bindings
+        WHERE installation_id = ${stage.installationId}::uuid
+          AND revoked_at IS NULL AND NOT external_shared`);
+    }
+    await db.execute(sql`
+      UPDATE surface_bindings SET external_shared = true
+      WHERE installation_id = ${other.installationId}::uuid`);
+    const wired = wiredProposalPresses(db, stage);
+
+    await wired.press(slackUserId, card.press);
+    expect(await wired.results(1)).toEqual(["proposal:started"]);
+
+    const { rows } = await client.query<{
+      kind: string;
+      sources: LookAroundSource[];
+    }>("SELECT kind, sources FROM routines WHERE workspace_id = $1", [
+      stage.workspaceId,
+    ]);
+    const id = expect.any(String);
+    expect(rows).toEqual([
+      {
+        kind: "look_around",
+        sources: [
+          { id, kind: "ci", repositoryId: "sandbox" },
+          { id, kind: "connector", serverId: SERVER },
+          { id, kind: "past_tasks" },
+        ],
+      },
+    ]);
+    expect(new Set(rows[0]?.sources.map((source) => source.id)).size).toBe(3);
+  });
+
+  test("a look-around in a channel another organization shares since is not turned on", async () => {
+    const stage = await proposalPressStage(db);
+    const { slackUserId } = await stage.member();
+    const card = await routineCard(stage, LOOK_AROUND);
+    await db.execute(sql`
+      UPDATE surface_bindings SET external_shared = true
+      WHERE installation_id = ${stage.installationId}::uuid`);
+    const wired = wiredProposalPresses(db, stage);
+
+    await wired.press(slackUserId, card.press);
+    expect(await wired.results(1)).toEqual(["proposal:unavailable"]);
+    expect(await routinesOf(stage.workspaceId)).toEqual([]);
+    expect((await proposalOf(card.proposalId))?.state).toBe("open");
   });
 
   test("a presser a message of theirs in the channel would refuse turns nothing on and is told they have no right here", async () => {

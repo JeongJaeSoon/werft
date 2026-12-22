@@ -8,6 +8,7 @@ import { createGitHubMcpServer } from "./github/github-mcp-server.ts";
 import type { PushRequestStore } from "./ports/push-requests.ts";
 import { refusalFromServiceError } from "./refusal.ts";
 import type { GitHubMcpServices } from "./tools/handler.ts";
+import { sessionBoundAuthorization } from "./tools/session-bound.ts";
 
 const err = (code: string, details: unknown = null) =>
   new SessionServiceError(
@@ -224,7 +225,9 @@ describe("a person's reason survives the tool answer", () => {
           outcome: "recorded",
           receiptId: "receipt-call",
         }),
+        spendApproval: async () => ({ kind: "not_needed" }),
       },
+      authorization: sessionBoundAuthorization("unused"),
       services,
     });
     return handle;

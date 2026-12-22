@@ -38,7 +38,11 @@ function service(
   },
 ) {
   const calls: string[] = [];
-  const recorded: Array<{ host: string; port: number }> = [];
+  const recorded: Array<{
+    host: string;
+    port: number;
+    credentialRoute?: boolean;
+  }> = [];
   const found: Array<{ host: string; port: number }> = [];
   const bound: string[] = [];
   const revokes: Array<{ first: string; entrance: EgressRevokeEntrance }> = [];
@@ -107,8 +111,12 @@ function service(
       calls.push("installationHosts");
       return ["db.internal", "10.9.9.9"];
     },
-    async recordDenial({ host, port }) {
-      recorded.push({ host, port });
+    async recordDenial({ host, port, credentialRoute }) {
+      recorded.push({
+        host,
+        port,
+        ...(credentialRoute ? { credentialRoute } : {}),
+      });
     },
     recordFailed() {
       calls.push("recordFailed");
@@ -257,7 +265,9 @@ describe("the proxy's question about a destination", () => {
       kind: "answer",
       answer: { decision: "deny", reason: "credential_route" },
     });
-    expect(recorded).toEqual([{ host: "mcp.example.com", port: 443 }]);
+    expect(recorded).toEqual([
+      { host: "mcp.example.com", port: 443, credentialRoute: true },
+    ]);
     expect(calls).toEqual(["find", "bind", "credentialRoute"]);
   });
 

@@ -1,6 +1,7 @@
 export { queueAchievementJudgment } from "./achievement-judgments.ts";
 export { insertBuiltinAchievementTypes } from "./achievement-rules.ts";
 export type { ApprovalWaitNotice } from "./approval-reminders.ts";
+export { spendCallApproval } from "./approval-spends.ts";
 export { parentRevisionOf } from "./checkpoint-changes.ts";
 export { sessionCleanedUp, sessionCleanedUpAt } from "./cleanup-hidden.ts";
 export type { SessionPurgeParticipation } from "./cleanup-purge.ts";
@@ -298,14 +299,17 @@ export {
   slackUserKindOfTurn,
   sourcedTurnsOf,
   sourcesThroughTurn,
+  turnAskedByOutsider,
   turnCompleted,
   turnIsRetry,
+  turnNoteColumns,
   turnRequester,
   turnsJoined,
   turnsNamingSource,
   unfinishedTurnMark,
   type WaitingTurnAlias,
   waitingTurnColumns,
+  withoutNullNotes,
   workerLaunchesJoined,
   workspaceToolsSkippedOfTurn,
 } from "./turn-projections.ts";
