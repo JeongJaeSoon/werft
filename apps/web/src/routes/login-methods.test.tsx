@@ -127,6 +127,24 @@ describe("sign-in methods", () => {
     expect(api.calls.filter((call) => call.method === "POST")).toHaveLength(1);
   });
 
+  test("while a connection is leaving, nothing else can be started", async () => {
+    const okta = { id: crypto.randomUUID(), display_name: "Okta" };
+    renderAt(PAGE, {
+      ...routes(listing({ linkable: [GOOGLE, okta] })),
+      [START]: () =>
+        json(200, { authorization_url: "https://accounts.google.test/a" }),
+    });
+    await listed();
+    button("Google 로그인 연결").click();
+    await screen.findByText(text["loginMethods.starting"]);
+    expect(button("Google 로그인 연결").textContent).toBe(
+      text["loginMethods.starting"],
+    );
+    const other = button("Okta 로그인 연결");
+    expect(other.textContent).toBe(text["loginMethods.link"]);
+    expect(other.getAttribute("aria-disabled")).toBe("true");
+  });
+
   test("a start the server refuses says why and stays", async () => {
     const { left } = renderAt(PAGE, {
       ...routes(),
@@ -186,6 +204,26 @@ describe("sign-in methods", () => {
       text["loginMethods.unlinkConsequence.password"],
     );
     expect(dialog.textContent).toContain("다시 정할 수 없습니다");
+  });
+
+  test.each([
+    [0, text["loginMethods.unlinkTitle.password"]],
+    [1, text["loginMethods.unlinkTitle"]],
+  ])(
+    "the confirmation is titled by what it removes (%#)",
+    async (at, title) => {
+      renderAt(PAGE, routes());
+      await listed();
+      screen.getAllByRole("button", { name: /로그인 연결 해제$/ })[at]?.click();
+      const dialog = await screen.findByRole("dialog");
+      expect(within(dialog).getByText(title)).toBeTruthy();
+    },
+  );
+
+  test("an account with a company login is not told there are none", async () => {
+    renderAt(PAGE, routes(listing({ linkable: [] })));
+    await listed();
+    expect(screen.queryByText(text["loginMethods.none.title"])).toBeNull();
   });
 
   test("the last usable method cannot be removed", async () => {
