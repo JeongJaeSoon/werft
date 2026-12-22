@@ -132,7 +132,7 @@ rm -f admin-link.json admin-setup-token admin-bootstrap.json admin-login.json
 <a id="2-사용자별-key-발급" />
 ### 2. Issue per-user keys
 
-Each user makes their own key, in the web console under **Personal settings › API keys** (`/settings/api-keys`) or with `POST /v1/api-keys` (`kind: "personal"`) in a signed-in session, with only the scopes the task needs. The plaintext is shown once right after issuing, so keep it out of public logs. No command issues a key on the server or makes someone else's personal key for them.
+Each user makes their own key, in the web console under **My account › Personal API keys** (`/account`) or with `POST /v1/api-keys` (`kind: "personal"`) in a signed-in session, with only the scopes the task needs. The plaintext is shown once right after issuing, so keep it out of public logs. No command issues a key on the server or makes someone else's personal key for them.
 
 The SDK and HTTP API connect using this server address and key ([From SDK install to first session](/getting-started/quickstart)).
 
@@ -141,7 +141,7 @@ A key gets its expiry when it is issued. See [Maximum lifetime of sign-ins and A
 <a id="3-폐기-연락과-실행-권한" />
 ### 3. Revocation contacts and execution grants
 
-Tell users whom to contact to revoke a key. A personal key is revoked by its maker under **Personal settings › API keys**, and an agent key by a workspace admin or that agent's admin. When the maker of a personal key cannot revoke it, an admin disables that member ([step 5](#5-멤버-내보내기와-인수)). A session's execution grant is revoked and restored with the operator CLI in the checkout:
+Tell users whom to contact to revoke a key. A personal key is revoked by its maker under **My account › Personal API keys**, and an agent key by a workspace admin or that agent's admin. When the maker of a personal key cannot revoke it, an admin disables that member ([step 5](#5-멤버-내보내기와-인수)). A session's execution grant is revoked and restored with the operator CLI in the checkout:
 
 ```bash
 API_CONTAINER='<api-container-id-from-this-installation>'
@@ -200,7 +200,7 @@ Creating the first admin or recovering an admin makes that person the primary ow
 
 Every authorization decision is recorded in the audit log, allow or denial. An allowed read of a workspace, an agent or a session, and an allowed session write with no reason given (a message, pause or close, recovery, rename) is marked an "ordinary allow". The audit list and the export show denials and the allows of management actions, approvals and Slack input, and show ordinary allows too with `include_ordinary_allows=true`. Among ordinary allows, a read is one row per hour with a count, and an action that changes something is one row per request. When the same principal reads the same target over the same surface (web, API and so on), it is one row for the hour that starts on the hour in UTC: the row's `at` is the first read, `counted.count` how many reads there were, `counted.last_at` the last read, and `request_id` the first request's. From the second read of that hour on, a request's `X-Request-Id` finds no row. Messages, pause or close, recovery, rename and denials are never grouped. What a screen asks to decide whether to offer a button or a field is not a decision and is not recorded. An event stream is one request per connection: it leaves the one row of the allow it opened with, and a later read leaves another row only when it has turned into a denial. A request whose decision row cannot be written is not allowed. While the database takes no writes, read requests get `503` too. A decision row cannot be changed. The count and the last time of grouped reads are kept in a table beside it (`authz_decision_repeats`), where a count only goes up and cannot be lowered. A row's `request_id` is the response's `X-Request-Id` and matches the receipt that request left.
 
-- **Reading.** An admin filters by period, kind, person and agent, follows the rows of one request, and exports an NDJSON file under Settings > Workspace > Audit log in the console. An MCP call's row shows its server and tool. A link can carry the filters too (`?agent_id=`, `action=`, `period=day|week|month`, `kind=`, `actor_user_id=`). Only admins can open this screen; members, API keys and scripts get `403`.
+- **Reading.** An admin filters by period, kind, person and agent, follows the rows of one request, and exports an NDJSON file under **Audit log** (`/audit-log`) in the console. An MCP call's row shows its server and tool. A link can carry the filters too (`?agent_id=`, `action=`, `period=day|week|month`, `kind=`, `actor_user_id=`). Only admins can open this screen; members, API keys and scripts get `403`.
 - **Export.** With `Accept: application/x-ndjson`, every filtered row is sent one per line, and the last line is `{"kind":"end","rows":N}`. It is not cut for its row count or the time it takes: it reads page by page and sends every matching row. Each API process runs one per workspace at a time, and a second in the same process is not refused but waits its turn. While it waits, its response carries only `{"kind":"waiting","ahead":N}` lines (`N` is how many exports go first, sent when it changes and every 15 seconds). A file without the end line is incomplete, so call again with the `cursor` of the last line received.
 - **Retention.** 90 days by default. The [primary owner](#5-멤버-내보내기와-인수) changes it on the console screen, from 30 to 3650 days (console-only; API keys and scripts cannot call it). Decision rows and receipts past the period are not deleted from the database either. The audit log shows only those inside the retention period.
 
@@ -232,14 +232,14 @@ A person sees and ends only their own sign-ins, from a sign-in session of their 
 <a id="로그인과-키의-최대-수명" />
 #### Maximum lifetime of sign-ins and API keys
 
-The installation has a maximum, in days, for a sign-in and for each kind of API key. An admin reads and changes them only on the console screen; an API key or script cannot (`403`). No environment variable sets them. **Maximum lifetime of sign-ins and API keys** under **Settings > Workspace > Login** sets the days for each kind, and **Apply to existing keys** below it moves the keys with no expiry. In an admin's key list, a key with no expiry, or one that expires later than a key issued today could, carries **Beyond maximum lifetime**. A member does not see it.
+The installation has a maximum, in days, for a sign-in and for each kind of API key. An admin reads and changes them only on the console screen; an API key or script cannot (`403`). No environment variable sets them. **Maximum lifetime of sign-ins and API keys** under **Settings > Organization > Login** sets the days for each kind, and **Apply to existing keys** below it moves the keys with no expiry. In an admin's key list, a key with no expiry, or one that expires later than a key issued today could, carries **Beyond maximum lifetime**. A member does not see it.
 
 | Kind | Field | Default | Allowed |
 | --- | --- | --- | --- |
 | Sign-in (cookie) | `web_session_max_days` | 90 | 1 to 365, or `null` for no maximum |
 | Personal key | `personal_key_max_days` | 365 | 1 to 365, or `null` |
 | Agent key | `agent_key_max_days` | 365 | 1 to 365, or `null` |
-| Organization admin key (not issued yet) | `org_admin_key_max_days` | 90 | 1 to 365; `null` is refused |
+| Organization API key (not issued yet) | `org_admin_key_max_days` | 90 | 1 to 365; `null` is refused |
 
 - **Sign-ins.** A sign-in still ends after 14 days without use. It also ends when it reaches the maximum counted from the sign-in itself, however much it is used. The person then signs in again; agent sessions keep running on the server meanwhile. The maximum is read on every request, so a lowered value holds at once, and a sign-in already older than it signs in again on its next request.
 - **Keys.** The maximum is put on a key when it is issued. A key issued without an expiry gets 90 days, or the maximum when that is shorter, and an expiry later than the maximum is refused (`400 BAD_REQUEST`, `details.reason_code: expires_beyond_max`). A key that exists is not changed by a new maximum, whatever expiry it has or lacks.

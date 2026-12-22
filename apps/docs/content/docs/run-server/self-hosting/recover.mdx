@@ -23,7 +23,7 @@ outcome: "멈춘 세션을 복구하거나 SSO·로그인 장애에서 관리 �
 
 #### reconciler 1회 진단과 실행
 
-reconciler 대상만 먼저 보려면 `--dry-run`으로 직접 1회 실행한다. 반복 reconciler까지 멈추려면 콘솔의 실행 설정에서 "상태 맞추기 시험 실행"을 켠다. 두 번째 명령은 "상태 맞추기 시험 실행"이 꺼져 있으면 DB를 실제로 바꾸므로 첫 명령 결과를 검토한 뒤에만 돌린다.
+reconciler 대상만 먼저 보려면 `--dry-run`으로 직접 1회 실행한다. 반복 reconciler까지 멈추려면 콘솔의 세션 규칙에서 "상태 맞추기 시험 실행"을 켠다. 두 번째 명령은 "상태 맞추기 시험 실행"이 꺼져 있으면 DB를 실제로 바꾸므로 첫 명령 결과를 검토한 뒤에만 돌린다.
 
 ```bash
 RECONCILER_CONTAINER='<this-installation-reconciler-container-id>'
@@ -112,7 +112,7 @@ stdout 첫 단어가 `closing`(worker drain 중), `closed`(닫힘), `already_clo
 
 ### 2. 로그인 복구 (SSO 장애)
 
-비상 관리자가 [Primary Owner](/run-server/self-hosting/users-and-keys#5-멤버-내보내기와-인수)이고 비밀번호를 안다면 콘솔 `/login`의 **비상 관리자 로그인**으로 바로 들어가 **설정 > 워크스페이스 > 로그인**에서 망가진 공급자를 끄거나 고친다. 로그인 방법은 Primary Owner만 바꿀 수 있으므로, 그 밖의 경우에는 API 컨테이너에서 `login-recovery.ts`를 실행한다.
+비상 관리자가 [Primary Owner](/run-server/self-hosting/users-and-keys#5-멤버-내보내기와-인수)이고 비밀번호를 안다면 콘솔 `/login`의 **비상 관리자 로그인**으로 바로 들어가 **설정 > 조직 설정 > 로그인**에서 망가진 공급자를 끄거나 고친다. 로그인 방법은 Primary Owner만 바꿀 수 있으므로, 그 밖의 경우에는 API 컨테이너에서 `login-recovery.ts`를 실행한다.
 
 1. 현재 로그인 상태(`password_login`, `emergency_admin.eligible`, `providers`)를 조회한다.
 

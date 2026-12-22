@@ -198,7 +198,7 @@ GitHub 설정이 있는 에이전트 세션은 기본으로 저장소 없이 시
 commit 작성자는 항상 GitHub App bot(`<App slug>[bot]`)이다. 개인 GitHub 계정을 연결하면 자신이 요청한 턴의 commit에 `Co-authored-by:` 트레일러가 함께 기록된다.
 
 1. 워크스페이스 admin이 **설정 > 연결·도구 > 앱 연동 > GitHub**의 **구성원 GitHub 계정 연결**에서 작성용 App을 고르고, ⋯ 메뉴의 Callback URL과 App의 client secret을 등록한다.
-2. 구성원이 **개인 설정 > 연동 계정**의 GitHub 행에서 **연결**을 눌러 GitHub 동의를 마친다. 플랫폼은 계정 id와 login만 저장하며 GitHub 토큰은 보관하지 않는다.
+2. 구성원이 **내 계정 > 연동 계정**의 GitHub 행에서 **연결**을 눌러 GitHub 동의를 마친다. 플랫폼은 계정 id와 login만 저장하며 GitHub 토큰은 보관하지 않는다.
 3. 연결이 끝나면 `Co-authored-by: <login> <<id>+<login>@users.noreply.github.com>` 형식이 표시된다.
 
 GitHub 계정 하나는 구성원 한 명에게만 연결된다. 모든 commit에는 `Agent-Session:` 트레일러(콘솔 주소 설정 시 세션 URL, 아니면 세션 id)가 붙는다.

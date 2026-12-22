@@ -200,7 +200,7 @@ Before an agent proposes work from channel posts it noticed itself, it reads the
 Commits are always authored by the GitHub App bot (`<App slug>[bot]`). Linking your GitHub account adds a `Co-authored-by:` trailer to commits from turns you request.
 
 1. A workspace admin selects the authoring App under **Settings > Connections & tools > App integrations > GitHub → Member GitHub account linking**, adds the Callback URL from the ⋯ menu to the App, and saves the App's client secret.
-2. Open **Personal settings > Linked accounts**, click **Connect** on the GitHub row, and complete consent on GitHub. Werft stores only your GitHub id and login, never the token.
+2. Open **My account > Linked accounts**, click **Connect** on the GitHub row, and complete consent on GitHub. Werft stores only your GitHub id and login, never the token.
 3. Once linked, the row shows the trailer (`Co-authored-by: <login> <<id>+<login>@users.noreply.github.com>`).
 
 Each GitHub account links to one member only. Every commit also includes an `Agent-Session:` trailer (session URL when `CONSOLE_ORIGIN` is set, otherwise session id).

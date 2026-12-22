@@ -45,7 +45,7 @@ body() { jq -nc --arg m "$1" --arg r "$REL" '{agent_release_id:$r, repository_id
 - **닫기.** 닫힌 세션은 다시 열리지 않고 제어도 `409 SESSION_CLOSED`라, 위 제어(⑨는 terminate 뒤 `abandon`·resume으로 같은 세션을 다시 쓴다)에 쓴 세션과 따로 한다. 위 생성 명령으로 새 세션을 만들고 turn 1이 `completed`가 된 뒤 그 `SID`로 `REV=$(ap_get "/v1/sessions/$SID" | head -1 | jq -r .revision)` → `ap_post "/v1/sessions/$SID/close" "$(jq -nc --argjson r "$REV" '{expected_revision:$r, reason:"verify close"}')"` → `202` `receipt_status: "accepted"`. 바로 읽으면 `admission_state: "closing"`(이때 메시지는 `409 SESSION_CLOSING`)이고, worker가 내려가면 몇 초 안에 `admission_state: "closed"`, `status: "stopped"`가 된다(`status`는 `closed`가 되지 않는다. `for i in $(seq 1 45); do [ "$(ap_get "/v1/sessions/$SID" | head -1 | jq -r .admission_state)" = closed ] && break; sleep 2; done`). 그 뒤 `ap_post "/v1/sessions/$SID/messages" '{"message":"again"}'` → `409 SESSION_CLOSED`.
 - **증거.** `| tee "$EVIDENCE/sessions.txt"`.
 
-다른 구성원의 세션. 웹 `/sessions`는 로그인한 사람이 볼 수 있는 세션을 보여 준다. 특정 구성원이 만든 세션이 필요하면 그 사람의 개인 key로 만든다. 웹 `/settings/api-keys`의 "개인 key 발급"이 보내는 것과 같은 `POST /v1/api-keys`를 `web-user.mjs key`가 그 사람의 cookie로 보내고, secret은 run 디렉터리의 `keys/<who>`(0600)에만 둔다.
+다른 구성원의 세션. 웹 `/sessions`는 로그인한 사람이 볼 수 있는 세션을 보여 준다. 특정 구성원이 만든 세션이 필요하면 그 사람의 개인 key로 만든다. 웹 `/account`의 "새 개인 키"가 보내는 것과 같은 `POST /v1/api-keys`를 `web-user.mjs key`가 그 사람의 cookie로 보내고, secret은 run 디렉터리의 `keys/<who>`(0600)에만 둔다.
 
 ```sh
 . scripts/verify/lib.sh <run id>

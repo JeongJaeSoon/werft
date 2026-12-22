@@ -38,7 +38,7 @@ If your installation previously used environment-variable Google sign-in, read [
 
 ### 1. Create the provider [#1-공급자-만들기]
 
-1. Sign in as an admin and open **Settings > Workspace > Login**.
+1. Sign in as an admin and open **Settings > Organization > Login**.
 2. Choose **Add provider** and enter **Name** (button label, up to 64 characters) and **Issuer** (exact string from the IdP, including or omitting any trailing `/`).
 3. Choose **Create**. The server immediately validates `<issuer>/.well-known/openid-configuration`; if invalid, nothing is created and the reason is displayed ([Configuration document problems](/run-server/self-hosting/reference/sso-providers#설정-문서의-문제)).
 4. Once validated, a disabled provider is created in **Draft** state and its detail screen opens.
@@ -144,7 +144,7 @@ Enabling a provider with the same issuer (`https://accounts.google.com`) matches
 
 ### 10. Close password sign-in and emergency admin [#10-비밀번호-로그인-닫기와-비상-관리자]
 
-To require everyone to use an OIDC provider, open **Settings > Workspace > Login**, scroll to **Danger zone**, and choose **Close** under **Close password sign-in**. Even while closed, one **emergency admin** retains password sign-in in case providers fail.
+To require everyone to use an OIDC provider, open **Settings > Organization > Login**, scroll to **Danger zone**, and choose **Close** under **Close password sign-in**. Even while closed, one **emergency admin** retains password sign-in in case providers fail.
 
 The emergency admin is one active user with a password whose oldest active membership has the admin role. On a new installation this starts as the first admin; choose **Change** next to **Emergency admin** to pick another admin with membership in this workspace (it cannot be left empty). The designated emergency admin cannot be disabled, demoted from admin, or have their password unlinked (`409`, `emergency_admin`)—switch the emergency admin first (if no other admin has a password, issue one via `reset-password` in [Recover sign-in](/run-server/self-hosting/recover#2-로그인-복구-sso-장애)).
 

@@ -86,7 +86,7 @@ const refused = (reasonCode: string, message: string) =>
 export const packagesRedirectHostRefused = () =>
   refused(
     "packages_redirect_host",
-    "This host:port is on the installation's package download hosts (Execution settings), which only the packages route follows a redirect to; it cannot also be an allowed address",
+    "This host:port is on the installation's package download hosts (Session rules), which only the packages route follows a redirect to; it cannot also be an allowed address",
   );
 
 const REFUSED: Record<EgressAddressRefusal, () => SessionServiceError> = {

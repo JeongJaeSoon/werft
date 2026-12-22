@@ -269,7 +269,7 @@ function auditActorsQuery(client: ApiClient) {
   };
 }
 
-/** Settings > Workspace > Audit log: the admins' alone, menu and address. */
+/** The audit log: the admins' alone, menu and address. */
 export function AuditLogScreen() {
   const { t } = useI18n();
   const search = auditLogSearch(useSearch({ strict: false }));

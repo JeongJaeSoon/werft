@@ -70,7 +70,7 @@ worker 자격은 한 attempt에 7종(gateway, provider, repository, object_store
 | worker 컨테이너 | 있음 | 있음 | 있음 | 있음 | 있음 |
 | 구성원 개인 key | 거절(`401`) | 거절 | 거절 | 거절 | 거절 |
 
-attempt는 `running`으로 남는다. 쉬는 시간은 이 설치에서 120초였고 실행 설정 값이다. 활성화 뒤에도 저절로 도는 것은 없고, 폐기된 key는 폐기된 채라 구성원이 다시 로그인해 새로 받아야 한다.
+attempt는 `running`으로 남는다. 쉬는 시간은 이 설치에서 120초였고 세션 규칙 값이다. 활성화 뒤에도 저절로 도는 것은 없고, 폐기된 key는 폐기된 채라 구성원이 다시 로그인해 새로 받아야 한다.
 
 ### 실행 권한 회수 [#execution-revocation]
 

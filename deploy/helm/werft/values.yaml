@@ -162,7 +162,7 @@ config:
   # (STORAGE_LIMIT_BYTES, SESSION_COST_LIMIT_USD, SESSION_TOKEN_LIMIT), the
   # turn time
   # (MAX_TURN_SECONDS) and the provider retries (PROVIDER_MAX_RETRIES) are
-  # the owner's, in Settings > Workspace > Execution settings. Read and
+  # the owner's, in Settings > System > Session rules. Read and
   # carried no more: one still set here goes only to the migrate Job, which
   # names it as ignored. Remove it.
   limits:
@@ -209,7 +209,7 @@ config:
     # Pod: while one does not, those connections' calls are refused.
     privateDenyHosts: ""
     # Read by nothing now: the packages redirect hosts are kept in the
-    # console's Execution settings. Handed to the migrate Job one release
+    # console's Session rules. Handed to the migrate Job one release
     # more so it names the value as ignored; remove it.
     packagesRedirectAllowlist: ""
 
@@ -327,7 +327,7 @@ slack:
     requests: {cpu: 100m, memory: 256Mi}
     limits: {memory: 1Gi}
   # How long a Slack row waits for its web input's post before it closes is
-  # the owner's, in Settings > Workspace > Execution settings. One still set
+  # the owner's, in Settings > System > Session rules. One still set
   # here goes to the migrate Job, which carries it in while that setting has
   # nothing saved, and to the slack role for a rollback to the release
   # before; this release's slack role does not read it.
@@ -481,8 +481,8 @@ isolationCheck:
 checkpointGc:
   enabled: true
   schedule: "0 4 * * 0"
-  # Whether a run only counts is the owner's, in Settings > Workspace >
-  # Execution settings. Read and carried no more: one still set here goes
+  # Whether a run only counts is the owner's, in Settings > System >
+  # Session rules. Read and carried no more: one still set here goes
   # only to the migrate Job, which names it as ignored. Remove it.
   dryRun: null
   resources:
@@ -493,7 +493,7 @@ checkpointGc:
 
 # Moves events of long-idle sessions into held objects under session-archive/.
 # How long idle, and whether it only counts, are the owner's in Settings >
-# Workspace > Execution settings: an afterDays or dryRun set here goes only
+# System > Session rules: an afterDays or dryRun set here goes only
 # to the migrate Job, which names it as ignored. Remove it. Runs only with CHECKPOINT_OBJECT_PROTECTION=locked. Must not run
 # while a backup is being taken.
 sessionArchive:
@@ -609,7 +609,7 @@ worker:
   priorityClasses:
     enabled: false
   # How long a worker with no input stays up is the owner's, in Settings >
-  # Workspace > Execution settings. Read and carried no more: one still set
+  # System > Session rules. Read and carried no more: one still set
   # here goes only to the migrate Job, which names it as ignored. Remove it.
   idleTimeoutSeconds: null
   # Node disk a worker may use outside its PVC (mostly its log), request
@@ -618,7 +618,7 @@ worker:
   workspace:
     quotaMb: 4096
     # How old an unowned workspace must be before it is reclaimed is the
-    # owner's, in Settings > Workspace > Execution settings. Read and carried
+    # owner's, in Settings > System > Session rules. Read and carried
     # no more: one still set here goes only to the migrate Job, which names
     # it as ignored. Remove it.
     gcMinAgeSec: null

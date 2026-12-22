@@ -7,7 +7,7 @@
 ## Sub-features
 
 - `kc-launch` `keycloak-up.sh`가 콘솔 포트와 Keycloak 포트를 고르고 realm의 client secret·사용자 비밀번호를 run마다 새로 만든다. 끝나면 discovery 문서가 호스트와 API 컨테이너 양쪽에서 `200`이다(`issuer`가 같은 주소, `authorization_response_iss_parameter_supported: true`, `S256`). owner를 bootstrap하고 브라우저와 curl 양쪽에서 로그인한다.
-- `kc-add` 설정 > 워크스페이스 > 로그인의 "공급자 추가"에 이름과 issuer를 넣으면 서버가 discovery를 읽고 상세 화면으로 간다. 화면의 redirect URI는 `<CONSOLE_ORIGIN>/auth/callback/<공급자 id>`다.
+- `kc-add` 설정 > 조직 설정 > 로그인의 "공급자 추가"에 이름과 issuer를 넣으면 서버가 discovery를 읽고 상세 화면으로 간다. 화면의 redirect URI는 `<CONSOLE_ORIGIN>/auth/callback/<공급자 id>`다.
 - `kc-test` client ID와 secret을 넣고 "테스트 로그인"을 누르면 브라우저가 Keycloak의 폼으로 갔다가 `iss`·`code`와 함께 돌아와 "테스트가 통과했습니다."와 받은 계정(sub·이메일·`email_verified`)을 보인다. 계정은 bo다.
 - `kc-enable` "켜기" 뒤 `GET /v1/auth/login-methods`에 그 공급자가 나온다. 가입 규칙은 허용 도메인 `acme.example`, "member로 가입"이다.
 - `kc-auto-link` owner가 `bo@acme.example`을 초대하고 bo가 비밀번호로 가입한 뒤, bo가 버튼으로 들어오면 Keycloak이 검증한 같은 주소라 그 계정에 자동으로 연결된다(`me`가 bo, 비밀번호는 남고 Keycloak 수단 1개, `via: verified_email`인 `link_login_method` receipt 1개). 두 번째 로그인은 연결로 들어오고 수단과 receipt가 늘지 않는다.
@@ -19,7 +19,7 @@
 
 ## How to get to it (user POV)
 
-- owner: 설정 > 워크스페이스 > "로그인"(`/settings/workspace/login`) → "공급자 추가" → 상세 화면에서 client 값, "테스트 로그인", "켜기", "규칙 바꾸기", "끄기".
+- owner: 설정 > 조직 설정 > "로그인"(`/settings/workspace/login`) → "공급자 추가" → 상세 화면에서 client 값, "테스트 로그인", "켜기", "규칙 바꾸기", "끄기".
 - 누구나: `/login`의 "Keycloak 계정으로 로그인". 비밀번호 계정은 Keycloak이 검증한 이메일이 같으면 그 로그인에서 자동으로 연결된다. 자기 계정에 Keycloak을 연결하는 화면은 없고 API만 있다.
 - realm의 사람은 ana·bo·ivy(`@acme.example`, 주소 검증됨), oz(`@other.example`, 주소 검증됨), uma(`@acme.example`, 검증 안 됨)이고 비밀번호는 이 run의 한 값이다. 스크립트는 ana·bo·uma만 쓴다. ivy는 초대받아 공급자로 가입하는 경로, oz는 허용 도메인 밖 계정이 거절되는 경로를 손으로 시험할 때 쓴다. 스크립트가 끝나면 공급자는 꺼져 있으므로(`kc-disable-ends-sessions`), 손 시험 전에 owner로 "테스트 로그인"을 다시 통과시키고 켠다. 스크립트가 끝난 run 브라우저에는 ana의 Keycloak 세션이 남아 있어, 그대로 버튼을 누르면 Keycloak이 폼 없이 ana를 돌려준다(oz의 `403` 대신 ana가 들어오고, ivy의 초대에서는 ana가 이미 연결돼 `409`다). 그러니 다른 사람으로 들어가기 전마다 `browser.mjs <run> open http://localhost:<KEYCLOAK_PORT>/realms/werft/protocol/openid-connect/logout`, `click '#kc-logout'`으로 Keycloak에서 먼저 로그아웃한다(owner의 "테스트 로그인" 뒤에도 그 사람의 세션이 남는다). 규칙은 허용 도메인 `acme.example`, "member로 가입" 그대로이고, oz의 `403`은 허용 도메인이 있을 때만 나온다(목록이 비면 oz도 가입 규칙으로 들어온다). ivy의 초대는 member가 아닌 역할(예: admin)로 만들어야 가입 규칙이 아니라 초대로 들어왔음이 역할로 갈린다. Keycloak의 폼에는 `type '#username' <이름>`, `type-state '#password' KEYCLOAK_WERFT_USER_PASSWORD`, `click '#kc-login'`으로 들어간다.
 
