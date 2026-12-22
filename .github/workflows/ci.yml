@@ -1617,6 +1617,13 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq --no-install-recommends fonts-noto-cjk=1:20230817+repack1-3
+      # TEMP: the baseline comes from main's console, not this branch's.
+      - name: Console sources from main
+        run: |
+          git fetch --no-tags --depth=1 origin main
+          echo "console sources from main $(git rev-parse FETCH_HEAD)"
+          git checkout FETCH_HEAD -- apps/web packages
+          git status --short -- apps/web packages
       - name: Build the console
         run: bun run --cwd apps/web build
       - name: Screens against the baseline
