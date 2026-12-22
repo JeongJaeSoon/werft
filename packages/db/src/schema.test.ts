@@ -248,6 +248,7 @@ describe("database schema", () => {
       "repository_docker_notices",
       "retired_catalog_mcp",
       "retired_catalog_mcp_notices",
+      "routine_proposals",
       "routine_runs",
       "routines",
       "scheduler_pass_totals",

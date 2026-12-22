@@ -79,6 +79,15 @@ integration("task proposals of one thread at once on PostgreSQL", () => {
         "INSERT INTO conversations (id, workspace_id, agent_id, kind, team_id, channel_id) VALUES ($1, $2, $3, 'channel', $4, $5)",
         [conversationId, workspaceId, agentId, TEAM, CHANNEL],
       );
+      // The channel hears every message: a proposal is posted there.
+      await query(
+        `INSERT INTO surface_bindings (id, workspace_id, agent_id, surface,
+           installation_id, external_surface_id, surface_kind, mode, listen,
+           ceiling_actions, ceiling_disclosure, status)
+         VALUES ($1, $2, $3, 'slack', $4, $5, 'public_channel', 'on', 'free',
+           '{}', 'full', 'ready')`,
+        [randomUUID(), workspaceId, agentId, installationId, CHANNEL],
+      );
     });
   }, 60_000);
 
@@ -241,6 +250,28 @@ integration("task proposals of one thread at once on PostgreSQL", () => {
     expect(now.open).toHaveLength(1);
     // The post is the open proposal's turn's, and the only one.
     expect(now.posts).toEqual(now.open);
+  }, 30_000);
+
+  test("a proposal that meets a mute being written waits for it and posts nothing", async () => {
+    const thread = await threadOfTwo();
+    const turnId = thread.turns[0] as ConversationTurnId;
+    const muting = await pool.connect();
+    try {
+      await muting.query("BEGIN");
+      await muting.query(
+        "UPDATE conversation_topics SET muted_at = now() WHERE id = $1",
+        [thread.topicId],
+      );
+      const proposing = proposals().propose(turnId);
+      // Time to reach the topic row, which the open write holds.
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      await muting.query("COMMIT");
+      expect(await proposing).toBe("muted");
+    } finally {
+      await muting.query("ROLLBACK").catch(() => {});
+      muting.release();
+    }
+    expect((await threadNow(thread)).posts).toEqual([]);
   }, 30_000);
 
   test("left to race with nothing held, each of ten threads still ends with one open proposal and one post", async () => {

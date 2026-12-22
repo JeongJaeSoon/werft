@@ -14,7 +14,10 @@ import {
 // agents. Everything a proposal says comes from its thread, so it is
 // shown only to those who may view that conversation.
 
-export const listTaskProposalsQuerySchema = paginationQuerySchema;
+export const listTaskProposalsQuerySchema = paginationQuerySchema.extend({
+  /** One agent's proposals alone, as its own page lists them. */
+  agent_id: agentIdSchema.optional(),
+});
 
 export const skipTaskProposalParamsSchema = z.object({
   proposal_id: z.uuid(),
