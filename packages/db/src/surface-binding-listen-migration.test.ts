@@ -4,10 +4,14 @@ import { rmSync } from "node:fs";
 import { PGlite } from "@electric-sql/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import { migrate } from "./migrate.ts";
-import { MIGRATIONS_FOLDER } from "./migration-journal.ts";
+import { MIGRATIONS_FOLDER, readJournal } from "./migration-journal.ts";
 import { migrationsThrough } from "./testing/migrations-through.ts";
 
-const TAG = "0679_surface_binding_listen_changed";
+// By name: db:restack renumbers the migration and not this file.
+const TAG =
+  readJournal(MIGRATIONS_FOLDER).find((entry) =>
+    entry.tag.endsWith("_first_experience_proactive"),
+  )?.tag ?? "first_experience_proactive";
 
 let client: PGlite;
 let before: string;

@@ -9,8 +9,8 @@ import { migrationsThrough } from "./testing/migrations-through.ts";
 // By name: db:restack renumbers the migration and not this file.
 const TAG =
   readJournal(MIGRATIONS_FOLDER).find((entry) =>
-    entry.tag.endsWith("_channel_introduction_proposals"),
-  )?.tag ?? "channel_introduction_proposals";
+    entry.tag.endsWith("_first_experience_proactive"),
+  )?.tag ?? "first_experience_proactive";
 
 let client: PGlite;
 let before: string;
