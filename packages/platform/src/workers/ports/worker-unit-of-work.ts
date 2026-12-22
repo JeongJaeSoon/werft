@@ -7,6 +7,7 @@ import type {
   EGRESS_PURPOSE_VALUES,
   FinalizeRequest,
   ImagePackagesDigest,
+  LaunchRecord,
   MemoryAccess,
   ModelCutCause,
   PauseBlockedReason,
@@ -138,6 +139,9 @@ export type WorkerBinding = {
   // The session row's platform prompt as stored. Null, or absent, for a
   // revision 0 session.
   platformPrompt?: PlatformPrompt | null;
+  // The agent instructions the session follows now (`sessionAgentsMd`), read
+  // at every claim. Null, or absent, when there are none.
+  agentsMd?: string | null;
   // `pluginName`: the plugin name the engine is given instead of the
   // bundle's own (`pluginNamesApart`), worked out again at every claim.
   extensions?: readonly (SessionExtension & { pluginName?: string })[] | null;
@@ -456,6 +460,8 @@ export type DeliveredInput = {
    * an older API handed out has none: nobody judged its place, so it is `off`.
    */
   memoryAccess: MemoryAccess;
+  /** The agent's instructions changed since the session's previous turn. */
+  preface?: { agents_md: string | null };
 };
 export type NextInputResult =
   | {
@@ -667,6 +673,10 @@ export type CheckpointStateInput = {
   // is recorded only while that turn still takes one, judged under the fence.
   outsideTurnId?: string;
 };
+export type LaunchContents = Pick<
+  LaunchRecord,
+  "disk" | "skills" | "mcp_servers"
+>;
 export type ExtensionsStateInput = { fence: WorkerFence; now: Date };
 export type ExtensionsStateResult =
   | {
@@ -828,6 +838,12 @@ export type ConfirmExecutionGoneResult = {
 
 export interface WorkerUnitOfWork {
   claimAtomic(input: ClaimInput): Promise<ClaimResult>;
+  /**
+   * Completes the launch record of an execution with what its claim handed
+   * out. Only the first claim writes it, and a launch no plan reserved has
+   * no record.
+   */
+  recordLaunch(input: LaunchContents & { executionId: string }): Promise<void>;
   // Expiry is judged on the storage clock, so no caller time is taken.
   resolveCredential(tokenHash: Uint8Array): Promise<ResolvedCredential>;
   // The egress proxy's check, on every request: the token is live for this

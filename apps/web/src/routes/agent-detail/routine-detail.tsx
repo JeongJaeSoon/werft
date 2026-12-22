@@ -312,6 +312,9 @@ function RoutineView({
       >
         {notice}
       </output>
+      {routine.state === "ended" ? (
+        <Text variant="sub">{t("agent.routines.detail.ended")}</Text>
+      ) : null}
       <section>
         {/* The label column is as wide as its longest label, as in the prototype, also on a phone. */}
         <KeyValueList

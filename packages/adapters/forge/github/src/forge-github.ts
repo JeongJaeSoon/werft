@@ -38,10 +38,12 @@ import {
   type GitHubWorkflowRun,
   type GitTreeEntry,
   type RegisteredGitHubConnection,
+  type RepoBundle,
   type RepoRef,
   repoKeyOf,
   type SessionCatalog,
 } from "@werft-ai/platform";
+import { pullRequestOf } from "./pull-request-of.ts";
 import { githubRetryAt, rateLimitOf } from "./retry-at.ts";
 import { readSkillBlobs, SKILL_BLOB_READS, unexpected } from "./skill-blobs.ts";
 
@@ -220,12 +222,12 @@ export function createGitHubConnection(
   const cached = new Map<string, GitCredential>();
   const inFlight = new Map<string, Promise<GitCredential>>();
 
-  async function credential(
-    repo: RepoRef,
+  async function credentialFor(
+    repos: RepoBundle,
     permissions: GitHubPermissions,
     use: GitHubTokenUse,
   ): Promise<{ credential: GitCredential; fresh: boolean }> {
-    const key = `${repo.owner}/${repo.name}|${Object.entries(permissions)
+    const key = `${repos.map(repoKeyOf).sort()}|${Object.entries(permissions)
       .sort(([a], [b]) => a.localeCompare(b))
       .map(([name, level]) => `${name}:${level}`)
       .join(",")}|${use}`;
@@ -241,7 +243,7 @@ export function createGitHubConnection(
     if (pending !== undefined) {
       return { credential: await pending, fresh: false };
     }
-    const issuing = issue(repo, permissions).finally(() =>
+    const issuing = issue(repos, permissions).finally(() =>
       inFlight.delete(key),
     );
     inFlight.set(key, issuing);
@@ -776,7 +778,10 @@ export function createGitHubConnection(
     kind: "app",
     githubCom: apiBase === GITHUB_API_BASE,
     appId: credentials.appId,
-    credential,
+    credential: (repo, permissions, use) =>
+      credentialFor([repo], permissions, use),
+    sessionCredential: (repos, permissions) =>
+      credentialFor(repos, permissions, "session"),
     quotaKey,
     installed: installedCheck(client, credentials),
     installedOn: installedOnCheck(client, credentials),
@@ -931,27 +936,6 @@ function mergedOf(result: Exclude<MergeAsync, { status: "pending" }>) {
     : { merged: false, sha: null };
 }
 
-function pullRequestOf(data: {
-  number: number;
-  html_url: string;
-  state: string;
-  head: { ref: string; sha: string };
-  base: { ref: string };
-  merged_at?: string | null;
-  closed_at?: string | null;
-}): ForgePullRequest {
-  return {
-    number: data.number,
-    url: data.html_url,
-    state: data.state === "open" ? "open" : "closed",
-    head: data.head.ref,
-    headSha: data.head.sha,
-    base: data.base.ref,
-    mergedAt: data.merged_at ?? null,
-    closedAt: data.closed_at ?? null,
-  };
-}
-
 const countOf = (value: unknown): number | null =>
   typeof value === "number" && Number.isInteger(value) && value >= 0
     ? value
@@ -963,7 +947,7 @@ function issuer(
   logger: Logger | undefined,
 ): {
   issue: (
-    repo: RepoRef,
+    repos: RepoBundle,
     permissions: GitHubPermissions,
   ) => Promise<GitCredential>;
   /** The App installation covering `repo`. */
@@ -992,9 +976,10 @@ function issuer(
     return id;
   }
   const issue = async (
-    repo: RepoRef,
+    repos: RepoBundle,
     permissions: GitHubPermissions,
   ): Promise<GitCredential> => {
+    const [repo] = repos;
     try {
       const installationId = await installationOf(repo);
       // The library's own cache knows nothing of the refresh margin, so
@@ -1002,7 +987,7 @@ function issuer(
       const { token, expiresAt } = await auth({
         type: "installation",
         installationId,
-        repositoryNames: [repo.name],
+        repositoryNames: repos.map(({ name }) => name),
         permissions,
         refresh: true,
       }).catch((error: unknown) => {
