@@ -157,7 +157,8 @@ export async function conversationResumeRuntime(input: {
               "--network",
               "host",
               "--tmpfs",
-              "/workspace",
+              // Root's without these, and the runtime makes topics in it.
+              "/workspace:uid=1000,gid=1000",
               ...flags,
               OLD_RUNTIME,
               "bun",
