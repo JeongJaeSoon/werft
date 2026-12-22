@@ -38,6 +38,38 @@ shared:
   - packages/system/
   - packages/testkit/
   - packages/ui/
+# `always_with` groups name test files a change under any `when` prefix runs
+# whatever it reaches (select-observe.ts newList, integration-jobs.ts
+# selectDomains): reach follows imports, and a change to one store can break
+# a lock order only another store's real-PostgreSQL test sees.
+always_with:
+  # Transactions raced against each other on real PostgreSQL: advisory locks,
+  # FOR UPDATE rows, two people switching one thing on at once, the scheduler
+  # claim and its clock. PGlite runs one connection and shows none of it.
+  - name: pg concurrency
+    when:
+      - packages/db/
+      - apps/control-host/src/
+    files:
+      - packages/db/src/action/pull-request-drain-barriers.integration.test.ts
+      - packages/db/src/action/pull-request-schedule-barriers.integration.test.ts
+      - packages/db/src/claim-replay.integration.test.ts
+      - packages/db/src/conversations/web-input-turn-locks.integration.test.ts
+      - packages/db/src/retire-catalog-mcp-locks.integration.test.ts
+      - packages/db/src/scheduler/launch-plans.integration.test.ts
+      - packages/db/src/scheduler/scheduler-store.integration.test.ts
+      - packages/db/src/session-write-races.integration.test.ts
+      - packages/db/src/sessions/catalog-give-up-clock.integration.test.ts
+      - packages/db/src/sessions/input-admission-locks.integration.test.ts
+      - packages/db/src/sessions/launch-gate.integration.test.ts
+      - packages/db/src/sessions/seat-handover.integration.test.ts
+      - packages/db/src/sessions/turn-end-return.integration.test.ts
+      - packages/db/src/sessions/worker-unit-of-work.integration.test.ts
+      - packages/db/src/surface/channel-introduction-wake-locks.integration.test.ts
+      - packages/db/src/surface/conversation-rollout-locks.integration.test.ts
+      - packages/db/src/workspace-reclaim.integration.test.ts
+      - tests/lease-clock.integration.test.ts
+      - tests/scheduler-launch-claim.integration.test.ts
 domains:
   # The PostgreSQL stores and the queue: unit and integration suites.
   - domain: db
@@ -145,6 +177,8 @@ domains:
       - apps/worker/
       - packages/adapters/chat/
       - packages/adapters/runtimes/
+      - packages/client/
+      - packages/sdk/
       - packages/storage/
       - docs/api/
       - docs/openapi.json
@@ -203,6 +237,7 @@ domains:
       - apps/control-host/src/wiring/
       - packages/adapters/forge/
       - tests/catalog-mismatch.
+      - tests/cli-sdk-api.
       - tests/context-gap-flow.
       - tests/conversation-call-flow.
       - tests/conversation-runtime-queue.
