@@ -206,7 +206,7 @@ export async function noticeIfRefused(
   tx: Database,
   notices: SessionThreadNotices,
   sessionId: string,
-  outcome: string | undefined,
+  outcome: string | null,
 ): Promise<void> {
   if (outcome !== "recovery_required") return;
   const [session] = await tx
