@@ -8,6 +8,30 @@ import type { Translate } from "../i18n/i18n.tsx";
 
 const DAY_MS = 86_400_000;
 
+/** A usage read kept to a team's agents, one agent, or both. */
+export interface UsageNarrow {
+  readonly team_id?: string | undefined;
+  readonly agent_id?: string | undefined;
+}
+
+export function narrowed(narrow: UsageNarrow): boolean {
+  return narrow.team_id !== undefined || narrow.agent_id !== undefined;
+}
+
+// Nothing for an unnarrowed read, so its key stays the one it always had.
+export function narrowKey(narrow: UsageNarrow) {
+  return narrowed(narrow)
+    ? ([narrow.team_id ?? null, narrow.agent_id ?? null] as const)
+    : ([] as const);
+}
+
+export function narrowQuery(narrow: UsageNarrow) {
+  return {
+    ...(narrow.team_id === undefined ? {} : { team_id: narrow.team_id }),
+    ...(narrow.agent_id === undefined ? {} : { agent_id: narrow.agent_id }),
+  };
+}
+
 // Cut at the next UTC midnight so the query key stays the same all day.
 export function usagePeriod(
   days: number,
@@ -28,10 +52,22 @@ export function usageSummaryQuery(
   client: ApiClient,
   scope: UsageSummaryQuery["scope"],
   since: string,
-  { until, agentId }: { until?: string; agentId?: string } = {},
+  {
+    until,
+    agentId,
+    teamId,
+  }: { until?: string; agentId?: string; teamId?: string } = {},
 ) {
   return {
-    queryKey: scopedKey(client, "usage-summary", scope, since, until, agentId),
+    queryKey: scopedKey(
+      client,
+      "usage-summary",
+      scope,
+      since,
+      until,
+      agentId,
+      ...(teamId === undefined ? [] : [teamId]),
+    ),
     queryFn: () =>
       unwrap(
         client.GET("/v1/usage/summary", {
@@ -41,6 +77,7 @@ export function usageSummaryQuery(
               since,
               ...(until === undefined ? {} : { until }),
               ...(agentId === undefined ? {} : { agent_id: agentId }),
+              ...(teamId === undefined ? {} : { team_id: teamId }),
             },
           },
         }),
