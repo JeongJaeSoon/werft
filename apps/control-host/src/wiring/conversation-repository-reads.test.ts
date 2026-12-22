@@ -157,6 +157,8 @@ function wired() {
         places.push(place);
         return "recorded";
       },
+      closeRepositoryReads: async () => {},
+      repositoryReadsClosed: async () => false,
       tallyRepositoryRead: async () => {},
     },
     // The reader the API asks with: the agent's own app and bot token.

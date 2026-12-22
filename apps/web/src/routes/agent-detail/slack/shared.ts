@@ -11,14 +11,14 @@ export type Binding =
 type BindingInput = components["schemas"]["PutSlackBindingRequest"];
 export type BindingChange = {
   readonly body: BindingInput;
-  readonly kind: "reaction" | "home" | "connect" | "listen" | "report";
-  /** On a listen or report change: the row and its name, to say which one was refused. */
+  readonly kind: "reaction" | "home" | "connect" | "report";
+  /** On a report change: the row and its name, to say which one was refused. */
   readonly row?: { readonly id: string; readonly name: string };
 };
 
 export const SECTION = {
   slack: "slack-overview",
-  rollout: "slack-rollout",
+  proactive: "slack-proactive",
   channels: "slack-channels",
   judgments: "slack-judgments",
   basic: "slack-basic",
@@ -32,7 +32,7 @@ export const SECTION = {
 /** The tab's sections, in the side list's words. */
 export const SECTION_LABEL = {
   slack: "agent.tabs.slack",
-  rollout: "slack.rolloutSection",
+  proactive: "slack.proactive",
   channels: "slack.channels",
   judgments: "slack.judgments",
   basic: "slack.basic",
@@ -106,9 +106,12 @@ export function slackReason(error: unknown, t: Translate): string | undefined {
       return t("slack.error.botWerftAgent");
     if (reason === "slack_bot_other_team") return t("slack.error.botOtherTeam");
     if (reason === "slack_bot_unknown") return t("slack.error.botUnknown");
-    if (reason === "rollout_on_requires_shadow")
-      return t("slack.rollout.onNeedsShadow");
   }
+  if (
+    code === "REVISION_CONFLICT" &&
+    reasonCodeOf(error) === "conversation_runtime_missing"
+  )
+    return t("slack.proactive.unavailable");
   if (storeOff(error)) return t("workspace.tokenStoreUnavailable");
   if (code === "BACKEND_UNAVAILABLE") {
     const reason = reasonCodeOf(error);

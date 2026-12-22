@@ -1,4 +1,5 @@
 import type {
+  BindingListen,
   ConversationCallKey,
   ConversationId,
   ConversationKind,
@@ -159,12 +160,14 @@ export type FollowUpWake =
   // Every condition held and nothing was to be written.
   | { outcome: "would_wake" }
   // The turn and its permit are written, or a turn its writer left unqueued
-  // was taken over: `turnId` is the one to queue.
+  // was taken over: `turnId` is the one to queue. `listen`: the channel's,
+  // read with its binding as the turn was written.
   | {
       outcome: "issued";
       turnId: ConversationTurnId;
       expiresAt: Date;
       place: ConversationKind;
+      listen: BindingListen;
     };
 
 /** A follow-up as the console lists it, with where it is. */

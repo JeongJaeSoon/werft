@@ -210,6 +210,24 @@ describe("waking a due follow-up", () => {
     await client.close();
   });
 
+  test("an agent that does not speak first is still woken, its turn told the channel hears mentions", async () => {
+    await client.query(
+      "UPDATE surface_bindings SET listen = 'free' WHERE id = $1",
+      [place.bindingId],
+    );
+    await client.query(
+      "UPDATE agents SET proactive_enabled = false WHERE id = $1",
+      [world.agentId],
+    );
+    const turn = turnWrite();
+    expect(await wake(await due(), { turn })).toMatchObject({
+      outcome: "issued",
+      turnId: turn.turnId,
+      listen: "mention",
+    });
+    expect((await ownTurns()).map((row) => row.id)).toEqual([turn.turnId]);
+  });
+
   test("a due follow-up writes one running turn of the agent's own: m2, root none, through the channel's install, holding what its arming turn read and the post it answered; the follow-up stays pending, naming it", async () => {
     const followUp = await due();
     const turn = turnWrite();

@@ -76,6 +76,7 @@ import {
   verifySlackRequest,
 } from "./slack-events-service.ts";
 import type { SlackInboxLogger } from "./slack-inbox.ts";
+import { createListenPress, type ListenChanger } from "./slack-listen-press.ts";
 import {
   routineUrl,
   sessionUrl,
@@ -131,6 +132,8 @@ export type SlackInteractionDeps = {
   routines?: RoutinePauser;
   /** Turns a routine draft on for whoever pressed its [Start]. */
   routineProposals?: TaskProposalStarter;
+  /** Changes what a channel hears for whoever pressed the buttons that ask. */
+  listen?: ListenChanger;
   /** The MCP account questions a turn's requester alone is asked. */
   mcpAsks?: Pick<McpAccountAskStore, "forPress" | "choose">;
   slack: Pick<SlackBotApi, "userInfo"> &
@@ -335,6 +338,19 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
 
   const notice = (pressed: Pressed, message: SlackNoticeMessage) =>
     tell(pressed, SLACK_NOTICE_MESSAGES[pressed.locale][message]);
+
+  const pressListen = createListenPress({
+    changer: deps.listen,
+    ok,
+    defer,
+    botToken: deps.botToken,
+    localeOf,
+    channelLeftFor,
+    tell,
+    edit: (botToken, message) => deps.slack.updateMessage(botToken, message),
+    failed: failedQuietly,
+    handled,
+  });
 
   /**
    * Redraws a card from its request as stored, in the language it was
@@ -742,6 +758,12 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
     }
     if (action?.action_id === SLACK_INTERACTION_ACTIONS.routinePause) {
       return pressRoutinePause(agentId, app, payload, action.value);
+    }
+    if (
+      action?.action_id === SLACK_INTERACTION_ACTIONS.listenMentionOnly ||
+      action?.action_id === SLACK_INTERACTION_ACTIONS.listenUndo
+    ) {
+      return pressListen(agentId, app, payload, action);
     }
     const value = buttonValue(action?.value);
     if (action === undefined || value === null) return ok("ignored");

@@ -69,6 +69,7 @@ import {
   slackBotToken,
   slackPublicUrlsOf,
 } from "./chat-slack.ts";
+import { slackListenChanger } from "./slack-listen-change.ts";
 import {
   consoleTaskProposalStart,
   slackTaskProposalStarter,
@@ -553,6 +554,7 @@ export function wireSlackInteractions(deps: SlackInteractionsStageDeps) {
     proposals: slackTaskProposalStarter({ ...deps, links }),
     routines: slackRoutinePauser({ ...deps, links }),
     routineProposals: slackRoutineProposalStarter({ ...deps, links }),
+    listen: slackListenChanger({ ...deps, links }),
     slack: deps.botApi,
     botToken: async (workspaceId, slackAppId) =>
       slackBotToken(secrets(), workspaceId, slackAppId),

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { BindingListen } from "../agents/surfaces.ts";
 import { routineScheduleSchema } from "../api/routines.ts";
 import { SESSION_TITLE_MAX_GRAPHEMES } from "../api/session.ts";
 import {
@@ -151,18 +152,29 @@ const DECISION_TOOLS_BY_REQUESTER: Record<
  * bound to the DM thread, but no routine: a routine posts in a channel.
  * `runtimeKnows` is what the runtime that takes the turn said it knows
  * (`known_decision_tools`): one that said nothing is given none past the
- * first four, which it would not parse.
+ * first four, which it would not parse. `listen` is the channel's, as the
+ * turn was issued: the agent proposes only where it hears every message,
+ * never where it was only called (or no longer listens).
  */
 export function conversationDecisionTools(
   kind: string,
   place: ConversationKind = "channel",
   runtimeKnows: readonly string[] = [],
+  listen?: BindingListen,
 ): readonly ConversationTurnDecision[] {
   const tools = Object.hasOwn(DECISION_TOOLS_BY_REQUESTER, kind)
     ? (DECISION_TOOLS_BY_REQUESTER[kind] ?? ANSWER_ONLY)
     : ANSWER_ONLY;
   return conversationDecisionToolsKnown(
-    place === "dm" ? tools.filter((tool) => tool !== "propose_routine") : tools,
+    tools.filter(
+      (tool) =>
+        !(place === "dm" && tool === "propose_routine") &&
+        !(
+          listen !== undefined &&
+          listen !== "free" &&
+          tool === "propose_task"
+        ),
+    ),
     runtimeKnows,
   );
 }
@@ -585,16 +597,18 @@ export type ConversationReadToolRefusal =
   (typeof CONVERSATION_READ_TOOL_REFUSAL_VALUES)[number];
 
 /**
- * The repository read tools the control host serves now, by the names the
- * conversations contract gives them: a CI log, and a pull request's files
- * and patches, come later.
+ * The repository read tools the control host serves, by the names the
+ * conversations contract gives them. A runtime offers only those it knows of
+ * a turn's list, so a name added later is never offered by an older one.
  */
 export const CONVERSATION_TURN_REPOSITORY_READ_TOOLS = [
   "list_repositories",
   "read_repository_tree",
   "read_repository_file",
   "read_pull_request",
+  "read_pull_request_files",
   "read_ci_status",
+  "read_ci_log",
 ] as const;
 /**
  * The repository read tools a turn is given: the agent's own turn in a

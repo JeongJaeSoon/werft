@@ -101,7 +101,8 @@ export type ConversationRouteEffect =
  * proposal (`open_proposal`) or open work (`open_work`), or only an expired
  * proposal and no message since (`expired_without_new_signal`); the agent's
  * rollout no longer `on`, so the decision is all that is kept
- * (`rollout_not_on`); or no Slack thread to say it in (`no_thread`).
+ * (`rollout_not_on`); or no Slack thread to say it in (`no_thread`); or the
+ * channel no longer hears every message (`channel_mention_only`).
  */
 export const CONVERSATION_PROPOSAL_EFFECT_VALUES = [
   "proposed",
@@ -110,6 +111,7 @@ export const CONVERSATION_PROPOSAL_EFFECT_VALUES = [
   "expired_without_new_signal",
   "rollout_not_on",
   "no_thread",
+  "channel_mention_only",
 ] as const;
 export type ConversationProposalEffect =
   (typeof CONVERSATION_PROPOSAL_EFFECT_VALUES)[number];

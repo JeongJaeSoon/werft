@@ -79,6 +79,15 @@ integration("task proposals of one thread at once on PostgreSQL", () => {
         "INSERT INTO conversations (id, workspace_id, agent_id, kind, team_id, channel_id) VALUES ($1, $2, $3, 'channel', $4, $5)",
         [conversationId, workspaceId, agentId, TEAM, CHANNEL],
       );
+      // The channel hears every message: a proposal is posted there.
+      await query(
+        `INSERT INTO surface_bindings (id, workspace_id, agent_id, surface,
+           installation_id, external_surface_id, surface_kind, mode, listen,
+           ceiling_actions, ceiling_disclosure, status)
+         VALUES ($1, $2, $3, 'slack', $4, $5, 'public_channel', 'on', 'free',
+           '{}', 'full', 'ready')`,
+        [randomUUID(), workspaceId, agentId, installationId, CHANNEL],
+      );
     });
   }, 60_000);
 

@@ -136,7 +136,7 @@ import {
   installationConfigOf,
 } from "../wiring/installation-config.ts";
 import { wireLookAroundWatch } from "../wiring/look-around-watch.ts";
-import { releaseStartableIn } from "../wiring/release-startable.ts";
+import { releaseStartRefusalIn } from "../wiring/release-startable.ts";
 import {
   slackApiOptions,
   wireSlackChannelMembers,
@@ -168,6 +168,7 @@ import {
 } from "./channel-kind-check.ts";
 import { slackFollowUpStep, slackFollowUpWakes } from "./follow-up-wakes.ts";
 import {
+  slackPublishDms,
   slackPublishNoticeStep,
   slackPublishNotices,
 } from "./publish-notices.ts";
@@ -488,18 +489,18 @@ export function slackSessionHandler(deps: {
         }),
     }),
     agentDetails: agentStore,
-    releaseRepositoryUnusable: async (workspaceId, releaseId) => {
+    releaseRepositoryRefusal: async (workspaceId, releaseId) => {
       const release = await agentStore.findRelease(workspaceId, releaseId);
-      return (
-        release !== null &&
-        !("unreadable" in release) &&
-        !(await releaseStartableIn(db, catalog, workspaceId, release))
-      );
+      return release === null || "unreadable" in release
+        ? null
+        : releaseStartRefusalIn(db, catalog, workspaceId, release);
     },
     notices: deps.notices,
     welcomeAgents: agentStore,
     welcomeApps: createPostgresSlackAppStore(db, secretKey),
     welcomeOutbox: createPostgresSlackOutboxStore(db),
+    homeAgents: createPostgresSlackAppStore(db, secretKey),
+    homeReaders: createPostgresSlackOutboxStore(db),
     introductions: createPostgresChannelIntroductionStore(db),
     cards: createPostgresSlackOutboxStore(db).cards,
     logger,
@@ -1073,6 +1074,7 @@ export async function main(
           ...send,
           logger,
           claimMs: 2 * settings.passBudgetMs,
+          openForMs: taskProposalOpenForMs(db, logger),
         })({ limit: settings.batchSize, deadline }),
       logger,
     );
@@ -1085,13 +1087,20 @@ export async function main(
         slackPublishNotices({
           db,
           secretKey,
-          outbox,
           members,
           apiUrl: slackApiUrlFrom(environment),
           ...send,
           logger,
         })({ limit: settings.batchSize }),
       logger,
+    );
+    // A step of its own: a notice that fails or waits on a channel leaves the
+    // publisher's direct message its pass.
+    await slackPublishNoticeStep(
+      () =>
+        slackPublishDms({ db, outbox, logger })({ limit: settings.batchSize }),
+      logger,
+      "DMs",
     );
     // After the publish notices, before the outbox: a welcome it enqueues
     // goes out in this pass, so no welcome waits longer than one pass.
