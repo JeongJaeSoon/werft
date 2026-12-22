@@ -674,17 +674,17 @@ async function windowGoesBy(sessionId: string) {
   );
 }
 
-/**
- * `slots` slots; X's Pod never places, Y's always does. Y gets an input at
- * the start of each of 96 fifteen-minute windows once its last one ran, its
- * worker idle in between. What Y's inputs waited, in windows, after X first
- * gave its slot back, and the idle stops asked for anyone.
- */
 // Fifteen-minute windows: three hours. The pattern repeats from the second
 // window on, and time here is rows aged against clock_timestamp(), so no
 // calendar boundary is crossed or skipped by running fewer.
 const WINDOWS = 12;
 
+/**
+ * `slots` slots; X's Pod never places, Y's always does. Y gets an input at
+ * the start of each of the WINDOWS fifteen-minute windows once its last one
+ * ran, its worker idle in between. What Y's inputs waited, in windows, after
+ * X first gave its slot back, and the idle stops asked for anyone.
+ */
 async function windowsBesideAStuckSession(slots: number) {
   const backend = new PinnedRoomBackend();
   const x = await queuedSession();
