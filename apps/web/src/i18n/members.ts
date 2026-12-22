@@ -81,6 +81,31 @@ export const membersKo = {
   "members.invites.revoked": "{email} 초대를 회수했습니다.",
   "members.withheld": "구성원 초대와 관리는 워크스페이스 어드민이 합니다.",
   "members.description": "워크스페이스에 속한 사람과 역할입니다.",
+  "members.keys.open": "개인 API 키",
+  "members.keys.title": "개인 API 키",
+  "members.keys.intro":
+    "{name} 님이 만든 키입니다. 키 값은 여기에 나오지 않습니다.",
+  "members.keys.column.name": "이름",
+  "members.keys.column.created": "만든 때",
+  "members.keys.column.lastUsed": "마지막 사용",
+  "members.keys.neverUsed": "없음",
+  "members.keys.empty": "개인 API 키가 없습니다.",
+  "members.keys.revokeTitle": "키 폐기: {key}",
+  "members.keys.revokeStops": "이 키로 돌던 자동화가 바로 멈춥니다.",
+  "members.keys.revokeUndo":
+    "되돌릴 수 없습니다. 다시 쓰려면 새 키를 만들어야 합니다.",
+  "members.keys.revokeShown":
+    "키 주인의 API 키 화면에 까닭과 함께 표시됩니다.",
+  "members.keys.revokeKeeps": "{name} 님의 로그인과 다른 키는 그대로입니다.",
+  "members.keys.revokeConfirm": "키 폐기",
+  "members.keys.reason": "이유",
+  "members.keys.reasonHint":
+    "감사 기록에 남고 키 주인에게도 보입니다. {max}자까지.",
+  "members.keys.reasonRequired": "이유를 적으세요.",
+  "members.keys.reasonTooLong": "{max}자까지 적을 수 있습니다.",
+  "members.keys.revokeFailed":
+    "폐기하지 못했습니다. 키는 아직 쓸 수 있습니다. 잠시 뒤 다시 시도하세요.",
+  "members.keys.revoked": "{key} 키를 폐기했습니다.",
   "members.edit.title": "구성원 편집",
   "members.edit.disabledNote":
     "비활성 구성원의 역할은 다시 활성화한 뒤 바꿀 수 있습니다.",
@@ -177,6 +202,32 @@ export const membersEn: Record<keyof typeof membersKo, string> = {
   "members.invites.revoked": "The invite for {email} is revoked.",
   "members.withheld": "Workspace admins invite and manage members.",
   "members.description": "The people in this workspace and their roles.",
+  "members.keys.open": "Personal API keys",
+  "members.keys.title": "Personal API keys",
+  "members.keys.intro": "Keys {name} created. Key values are not shown here.",
+  "members.keys.column.name": "Name",
+  "members.keys.column.created": "Created",
+  "members.keys.column.lastUsed": "Last used",
+  "members.keys.neverUsed": "Never",
+  "members.keys.empty": "No personal API keys.",
+  "members.keys.revokeTitle": "Revoke key: {key}",
+  "members.keys.revokeStops":
+    "Automations running on this key stop immediately.",
+  "members.keys.revokeUndo":
+    "This cannot be undone. A new key has to be created to replace it.",
+  "members.keys.revokeShown":
+    "The key's owner sees it, with your reason, on their API keys screen.",
+  "members.keys.revokeKeeps":
+    "{name}'s sign-in and other keys keep working.",
+  "members.keys.revokeConfirm": "Revoke key",
+  "members.keys.reason": "Reason",
+  "members.keys.reasonHint":
+    "Kept in the audit log and shown to the key's owner. Up to {max} characters.",
+  "members.keys.reasonRequired": "Enter a reason.",
+  "members.keys.reasonTooLong": "Use {max} characters or fewer.",
+  "members.keys.revokeFailed":
+    "The key was not revoked and still works. Try again in a moment.",
+  "members.keys.revoked": "Revoked the key {key}.",
   "members.edit.title": "Edit member",
   "members.edit.disabledNote":
     "Re-enable this member before changing their role.",
@@ -276,6 +327,32 @@ export const membersJa: Record<keyof typeof membersKo, string> = {
   "members.withheld":
     "メンバーの招待と管理は、ワークスペースの管理者が行います。",
   "members.description": "このワークスペースに所属する人とロールです。",
+  "members.keys.open": "個人 API キー",
+  "members.keys.title": "個人 API キー",
+  "members.keys.intro":
+    "{name}さんが作成したキーです。キーの値はここには表示されません。",
+  "members.keys.column.name": "名前",
+  "members.keys.column.created": "作成日時",
+  "members.keys.column.lastUsed": "最終使用",
+  "members.keys.neverUsed": "なし",
+  "members.keys.empty": "個人 API キーはありません。",
+  "members.keys.revokeTitle": "キーの失効: {key}",
+  "members.keys.revokeStops": "このキーで動いている自動処理はすぐに止まります。",
+  "members.keys.revokeUndo":
+    "元に戻せません。使い続けるには新しいキーを作成する必要があります。",
+  "members.keys.revokeShown":
+    "キーの持ち主の API キー画面に、理由とともに表示されます。",
+  "members.keys.revokeKeeps":
+    "{name}さんのログインと他のキーはそのままです。",
+  "members.keys.revokeConfirm": "キーを失効",
+  "members.keys.reason": "理由",
+  "members.keys.reasonHint":
+    "監査ログに残り、キーの持ち主にも表示されます。{max}文字まで。",
+  "members.keys.reasonRequired": "理由を入力してください。",
+  "members.keys.reasonTooLong": "{max}文字以内で入力してください。",
+  "members.keys.revokeFailed":
+    "失効できませんでした。キーはまだ使えます。しばらくしてからもう一度お試しください。",
+  "members.keys.revoked": "{key}を失効させました。",
   "members.edit.title": "メンバーを編集",
   "members.edit.disabledNote":
     "無効のメンバーのロールは、再有効化してから変更できます。",

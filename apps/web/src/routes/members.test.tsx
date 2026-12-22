@@ -356,7 +356,11 @@ describe("구성원 화면", () => {
     // Choosing the refused item does nothing.
     await choose(user, "Gone", "구성원 편집");
     expect(screen.queryByRole("dialog")).toBeNull();
-    expect(await itemsOf(user, "Mate")).toEqual(["구성원 편집", "비활성화"]);
+    expect(await itemsOf(user, "Mate")).toEqual([
+      "구성원 편집",
+      "개인 API 키",
+      "비활성화",
+    ]);
   });
 
   test("행에는 비활성화만 있고 역할 select는 없다", async () => {
