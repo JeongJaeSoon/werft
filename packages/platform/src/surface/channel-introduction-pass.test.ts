@@ -490,7 +490,7 @@ describe("an introduction's turn input", () => {
     const input = channelIntroductionTurnInput(about, [], true);
     expect(input.sources).toEqual([]);
     expect(input.text).toContain(
-      "Its people wrote nothing in the week before you were invited.",
+      "Its people wrote nothing in the week before you joined.",
     );
   });
 
