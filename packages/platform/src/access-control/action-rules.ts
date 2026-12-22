@@ -31,6 +31,8 @@ type ActionRule = {
   outOfShare?: true;
   /** What an agent's admin may also do on that agent, whatever their role. */
   agentAdmin?: true;
+  /** Of those `roles` names, only the workspace's primary owner. */
+  primaryOwner?: true;
   /** Recorded when allowed, besides every action with roles or a conversation's. */
   recordAllowed?: true;
   /**
@@ -86,7 +88,11 @@ const ACTION_RULES: Record<AuthorizationAction, ActionRule> = {
   "session.recover": { scope: "sessions:recover", outOfShare: true },
   "session.share": { judged: "share", recordAllowed: true },
   "session.rename": { sharedScope: "sessions:write" },
-  "session.audit_read": { roles: MANAGERS, outOfShare: true },
+  "session.audit_read": {
+    roles: MANAGERS,
+    primaryOwner: true,
+    outOfShare: true,
+  },
   "session.admin_list": { roles: MANAGERS },
   "session.cleanup_restore": { roles: MANAGERS },
   "session.execution_revoke": { roles: MANAGERS },
@@ -151,6 +157,9 @@ export const OUT_OF_SHARE_ACTIONS = actionsWhere(
 );
 export const AGENT_ADMIN_ACTIONS = actionsWhere(
   (rule) => rule.agentAdmin === true,
+);
+export const PRIMARY_OWNER_ACTIONS = actionsWhere(
+  (rule) => rule.primaryOwner === true,
 );
 export const AGENT_READ_ACTIONS = actionsWhere(
   (rule) => rule.judged === "agent_read",
