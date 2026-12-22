@@ -1,6 +1,5 @@
 import {
   isApiError,
-  type PendingRequestHandlers,
   type PushRequest,
   Werft,
   waitForPushRequest,
@@ -9,9 +8,8 @@ import {
 } from "@werft-ai/sdk";
 
 // The agent key works the session and asks for the push, which the agent's
-// push policy approves as it is made; another key with sessions:approve
-// answers the session's permission prompts, since no workspace key answers a
-// session it started.
+// push policy approves as it is made; another key with sessions:approve may
+// open the pull request.
 const client = new Werft();
 const approver = process.env.WERFT_APPROVER_API_KEY
   ? client.withOptions({ apiKey: process.env.WERFT_APPROVER_API_KEY })
@@ -28,20 +26,6 @@ const COMMANDS = [
   `echo "written by the SDK push sample" > ${FILE}`,
   `git add ${FILE} && git commit -m "Add ${FILE}"`,
 ];
-const approvals: PendingRequestHandlers = {
-  permission(request) {
-    const command = (request.input as { command?: unknown } | null)?.command;
-    if (request.tool === "Bash" && COMMANDS.includes(command as string)) {
-      console.log(`permission ${request.request_id}: allow "${command}"`);
-      return { action: "allow" };
-    }
-    return {
-      action: "deny",
-      reason: "This script only writes and commits one file",
-    };
-  },
-};
-
 const show = (push: PushRequest) =>
   `push ${push.id}: ${push.state}, ${push.git_commit.slice(0, 12)} -> ${push.target_branch} (checkpoint ${push.checkpoint_revision})`;
 
@@ -62,9 +46,10 @@ async function run(): Promise<void> {
   );
   const sessionId = created.session_id;
   console.log(`session ${sessionId}: created`);
-  const turn = await waitForTurn(approver, sessionId, created.turn_id, {
+  // The two commands are allowed by the workspace rule. A permission prompt
+  // would wait for a person in the web console or Slack.
+  const turn = await waitForTurn(client, sessionId, created.turn_id, {
     signal,
-    onRequest: approvals,
   });
   console.log(`turn ${turn.turn_id}: ${turn.status}`);
   if (turn.status !== "completed")

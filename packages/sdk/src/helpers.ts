@@ -1,24 +1,11 @@
 import type { Werft } from "./client.ts";
-import {
-  AbortedError,
-  APIError,
-  isApiError,
-  TurnBlockedError,
-} from "./core/errors.ts";
+import { AbortedError, APIError, TurnBlockedError } from "./core/errors.ts";
 import { isTransient, type RequestOptions } from "./core/request.ts";
 import type {
-  AnswerAccepted,
-  AnswerBody,
-  PendingRequest,
-  PermissionAnswer,
-  PermissionRequest,
   PushRequest,
   PushRequestId,
-  QuestionAnswer,
-  QuestionRequest,
   Receipt,
   ReceiptId,
-  RequestId,
   SessionEvent,
   SessionId,
   Turn,
@@ -65,36 +52,6 @@ export async function readSessionAccess(
   };
 }
 
-type Maybe<T> = T | undefined | Promise<T | undefined>;
-
-/**
- * A handler is a security boundary: allow exact inputs only. Returning
- * undefined leaves the request open for a person in the console or Slack.
- */
-export interface PendingRequestHandlers {
-  permission?(
-    request: PermissionRequest,
-    context: { signal: AbortSignal },
-  ): Maybe<PermissionAnswer>;
-  question?(
-    request: QuestionRequest,
-    context: { signal: AbortSignal },
-  ): Maybe<QuestionAnswer>;
-}
-
-export type AnswerOutcome =
-  /** Stored; the receipt may still settle failed or unknown. */
-  | { request_id: RequestId; outcome: "accepted"; receipt: AnswerAccepted }
-  /** No handler, the handler returned undefined, or a kind this SDK does not know. */
-  | { request_id: RequestId; outcome: "left_open" }
-  | {
-      request_id: RequestId;
-      outcome: "too_late";
-      code: "REQUEST_EXPIRED" | "REQUEST_STALE";
-    }
-  /** IDEMPOTENCY_CONFLICT: a different answer was stored first. */
-  | { request_id: RequestId; outcome: "conflict" };
-
 const TERMINAL_TURN = new Set([
   "completed",
   "failed",
@@ -115,8 +72,6 @@ const OPEN_PUSH = new Set(["requested", "approved", "pushing"]);
 const ended = (turn: Turn) =>
   TERMINAL_TURN.has(turn.status) || turn.ended_at !== null;
 
-const never = new AbortController().signal;
-
 function aborted(signal: AbortSignal | undefined): void {
   if (signal?.aborted) throw new AbortedError(signal.reason);
 }
@@ -124,105 +79,9 @@ function aborted(signal: AbortSignal | undefined): void {
 const optionsOf = (signal: AbortSignal | undefined) =>
   signal ? { signal } : {};
 
-async function decide(
-  request: PendingRequest,
-  handlers: PendingRequestHandlers,
-  signal: AbortSignal,
-): Promise<AnswerBody | undefined> {
-  if (request.kind === "permission" && handlers.permission) {
-    const answer = await handlers.permission(request as PermissionRequest, {
-      signal,
-    });
-    if (!answer) return undefined;
-    const { action } = answer;
-    if (action === "deny" && !answer.reason?.trim())
-      throw new TypeError("a denial needs a reason the model can act on");
-    return {
-      request_id: request.request_id,
-      kind: "permission",
-      action,
-      ...(answer.reason ? { reason: answer.reason } : {}),
-    };
-  }
-  if (request.kind === "question" && handlers.question) {
-    const answer = await handlers.question(request as QuestionRequest, {
-      signal,
-    });
-    if (!answer) return undefined;
-    return {
-      request_id: request.request_id,
-      kind: "question",
-      answers: answer.answers,
-    };
-  }
-  return undefined;
-}
-
-async function answerOne(
-  client: Werft,
-  sessionId: SessionId,
-  request: PendingRequest,
-  handlers: PendingRequestHandlers,
-  signal: AbortSignal | undefined,
-): Promise<AnswerOutcome> {
-  const { request_id } = request;
-  const body = await decide(request, handlers, signal ?? never);
-  if (!body) return { request_id, outcome: "left_open" };
-  try {
-    const receipt = await client.sessions.requests.answer(
-      sessionId,
-      body,
-      optionsOf(signal),
-    );
-    return { request_id, outcome: "accepted", receipt };
-  } catch (error) {
-    if (isApiError(error, "REQUEST_EXPIRED"))
-      return { request_id, outcome: "too_late", code: "REQUEST_EXPIRED" };
-    if (isApiError(error, "REQUEST_STALE"))
-      return { request_id, outcome: "too_late", code: "REQUEST_STALE" };
-    if (isApiError(error, "IDEMPOTENCY_CONFLICT"))
-      return { request_id, outcome: "conflict" };
-    throw error;
-  }
-}
-
-const oldestFirst = (a: PendingRequest, b: PendingRequest) =>
-  a.created_at.localeCompare(b.created_at);
-
-/**
- * Hands every open request of the session, oldest first, to its handler once.
- * The answers go with the client's key: a workspace key (personal or agent)
- * gets 403 (`reason_code: web_session_required`), so only a caller outside a
- * workspace (the operator key) answers this way.
- */
-export async function answerPending(
-  client: Werft,
-  sessionId: SessionId,
-  handlers: PendingRequestHandlers,
-  options: { signal?: AbortSignal } = {},
-): Promise<AnswerOutcome[]> {
-  const requests = await client.sessions.requests.list(
-    sessionId,
-    optionsOf(options.signal),
-  );
-  const outcomes: AnswerOutcome[] = [];
-  for (const request of [...requests].sort(oldestFirst))
-    outcomes.push(
-      await answerOne(client, sessionId, request, handlers, options.signal),
-    );
-  return outcomes;
-}
-
 export interface WaitForTurnOptions {
   /** The only deadline: use AbortSignal.timeout(ms). */
   signal?: AbortSignal;
-  /**
-   * Answers with the client's key: a workspace key (personal or agent) gets
-   * 403 (`reason_code: web_session_required`), so only a caller outside a
-   * workspace (the operator key) answers this way.
-   */
-  onRequest?: PendingRequestHandlers;
-  onAnswer?(outcome: AnswerOutcome): void;
   /** Default 2_000. */
   pollIntervalMs?: number;
   /**
@@ -287,9 +146,9 @@ async function orNull<T>(
 
 /**
  * Resolves with the turn once GET turn shows it ended; a `failed` turn is
- * data, not an error. One loop reads the turn, answers new pending requests
- * of the session (not only this turn's: a queued turn waits on the one
- * ahead) and checks the session is not stuck, then sleeps.
+ * data, not an error. One loop reads the turn and checks the session is not
+ * stuck, then sleeps. A turn that waits on a permission request or question
+ * ends only after a person answers it in the web console or Slack.
  */
 export async function waitForTurn(
   client: Werft,
@@ -299,7 +158,6 @@ export async function waitForTurn(
 ): Promise<Turn> {
   const { signal } = options;
   const interval = options.pollIntervalMs ?? 2_000;
-  const handed = new Set<RequestId>();
   const timer = waker(signal);
   const streamStop = new AbortController();
   if (options.events) {
@@ -332,25 +190,6 @@ export async function waitForTurn(
         timer,
       );
       if (turn && ended(turn)) return turn;
-
-      if (options.onRequest) {
-        const requests = await orNull(
-          client.sessions.requests.list(sessionId, optionsOf(signal)),
-          timer,
-        );
-        for (const request of [...(requests ?? [])].sort(oldestFirst)) {
-          if (handed.has(request.request_id)) continue;
-          handed.add(request.request_id);
-          const outcome = await answerOne(
-            client,
-            sessionId,
-            request,
-            options.onRequest,
-            signal,
-          );
-          options.onAnswer?.(outcome);
-        }
-      }
 
       const session = await orNull(
         client.sessions.get(sessionId, optionsOf(signal)),

@@ -3582,8 +3582,8 @@
     {
       "idx": 686,
       "version": "7",
-      "when": 1797961641078,
-      "tag": "0686_checkpoint_remote_base",
+      "when": 1797961364138,
+      "tag": "0686_revoke_operator_keys",
       "breakpoints": true
     }
   ]

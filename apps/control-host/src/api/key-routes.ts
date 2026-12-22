@@ -3,41 +3,42 @@ import { API_ROUTE_DECLARATIONS, type ApiOperationId } from "./openapi.ts";
 
 export type ApiKeyKind = ApiKeyRecord["kind"];
 
-const ALL_KEYS = ["personal", "agent", "operator"] as const;
+const PERSONAL_AND_AGENT = ["personal", "agent"] as const;
 
 // Which API keys may call which /v1 route, by operationId, in OpenAPI
 // declaration order. A declared route missing here is refused to every key
-// before its body is read; the path text comes from the declaration.
+// before its body is read; the path text comes from the declaration. No route
+// takes an "operator" key: none is issued any more, and the rows left in the
+// database are revoked.
 export const KEY_ROUTES = {
-  getApiRoot: ALL_KEYS,
-  getAuthMe: ALL_KEYS,
-  createSession: ALL_KEYS,
-  listSessions: ["personal", "operator"],
-  getSession: ALL_KEYS,
-  getSessionUsage: ALL_KEYS,
-  listSessionOutputs: ALL_KEYS,
-  downloadSessionOutput: ALL_KEYS,
-  appendSessionMessage: ALL_KEYS,
-  listSessionTurns: ALL_KEYS,
-  getSessionTurn: ALL_KEYS,
-  continueSessionTurn: ALL_KEYS,
-  streamSessionEvents: ALL_KEYS,
-  listPendingRequests: ALL_KEYS,
-  answerPendingRequest: ["operator"],
-  createPushRequest: ALL_KEYS,
-  listPushRequests: ALL_KEYS,
-  getPushRequest: ALL_KEYS,
-  openPullRequest: ALL_KEYS,
-  commentPullRequest: ALL_KEYS,
-  interruptSession: ALL_KEYS,
-  pauseSession: ALL_KEYS,
-  closeSession: ALL_KEYS,
-  terminateSession: ALL_KEYS,
-  restartSession: ALL_KEYS,
-  resumeSession: ALL_KEYS,
-  decideSessionRecovery: ALL_KEYS,
-  listUsableAgents: ALL_KEYS,
-  getReceipt: ALL_KEYS,
+  getApiRoot: PERSONAL_AND_AGENT,
+  getAuthMe: PERSONAL_AND_AGENT,
+  createSession: PERSONAL_AND_AGENT,
+  listSessions: ["personal"],
+  getSession: PERSONAL_AND_AGENT,
+  getSessionUsage: PERSONAL_AND_AGENT,
+  listSessionOutputs: PERSONAL_AND_AGENT,
+  downloadSessionOutput: PERSONAL_AND_AGENT,
+  appendSessionMessage: PERSONAL_AND_AGENT,
+  listSessionTurns: PERSONAL_AND_AGENT,
+  getSessionTurn: PERSONAL_AND_AGENT,
+  continueSessionTurn: PERSONAL_AND_AGENT,
+  streamSessionEvents: PERSONAL_AND_AGENT,
+  listPendingRequests: PERSONAL_AND_AGENT,
+  createPushRequest: PERSONAL_AND_AGENT,
+  listPushRequests: PERSONAL_AND_AGENT,
+  getPushRequest: PERSONAL_AND_AGENT,
+  openPullRequest: PERSONAL_AND_AGENT,
+  commentPullRequest: PERSONAL_AND_AGENT,
+  interruptSession: PERSONAL_AND_AGENT,
+  pauseSession: PERSONAL_AND_AGENT,
+  closeSession: PERSONAL_AND_AGENT,
+  terminateSession: PERSONAL_AND_AGENT,
+  restartSession: PERSONAL_AND_AGENT,
+  resumeSession: PERSONAL_AND_AGENT,
+  decideSessionRecovery: PERSONAL_AND_AGENT,
+  listUsableAgents: PERSONAL_AND_AGENT,
+  getReceipt: PERSONAL_AND_AGENT,
 } as const satisfies Partial<Record<ApiOperationId, readonly ApiKeyKind[]>>;
 
 const KEY_ROUTE_KINDS: Partial<Record<ApiOperationId, readonly ApiKeyKind[]>> =

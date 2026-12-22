@@ -1,24 +1,17 @@
-import { describe, expect, test } from "bun:test";
+import { beforeAll, describe, expect, test } from "bun:test";
 import type { SessionId, SessionScope } from "@werft-ai/contracts";
-import { apiKeys } from "@werft-ai/db";
+import { memberships, revokeApiKey, users } from "@werft-ai/db";
 import { testDatabaseUrl } from "@werft-ai/testkit/postgres";
-import {
-  DatabaseApiKeyStore,
-  generateApiKey,
-  hashApiKey,
-  issueApiKey,
-} from "../apps/control-host/src/api/keys.ts";
-import { parseKeysCommand } from "../apps/control-host/src/cli/keys.ts";
 import { testCatalog } from "../apps/control-host/src/testing/catalog.ts";
+import { issuePersonalKey } from "../apps/control-host/src/testing/personal-key.ts";
 import { Werft } from "../packages/sdk/src/index.ts";
 import { flowHarness } from "./flow-harness.ts";
 
 /**
  * The public API from outside the web console, on a real database: the SDK
- * with a workspace's key gets exactly what the key's scopes allow, so the
+ * with a member's key gets exactly what the key's scopes allow, so the
  * actions the console hides from a read-only key are refused when asked for
- * directly. A key the key CLI mints outside the workspace sees none of the
- * workspace's sessions, and `keys.ts revoke` ends a key at its next call.
+ * directly, and a revoked key ends at its next call.
  */
 
 const integration = testDatabaseUrl() ? describe : describe.skip;
@@ -33,28 +26,24 @@ const catalog = testCatalog({
   },
 });
 
-integration("the key CLI and the SDK on one API", () => {
+integration("the SDK on the API", () => {
   const flow = flowHarness({ prefix: "cli_sdk_api", catalog });
+  const userId = crypto.randomUUID();
 
-  /** A key of the workspace, stored as the harness's own bearer is. */
-  async function workspaceKey(scopes: SessionScope[]) {
-    const plaintext = generateApiKey();
-    await flow.db.insert(apiKeys).values({
-      id: crypto.randomUUID(),
-      ownerId: flow.owner,
-      keyHash: hashApiKey(plaintext),
-      scopes,
-      kind: "operator",
+  beforeAll(async () => {
+    await flow.db.insert(users).values({
+      id: userId,
+      email: `${userId}@example.invalid`,
+      passwordHash: null,
+      displayName: "member",
     });
-    return plaintext;
-  }
+    await flow.db
+      .insert(memberships)
+      .values({ workspaceId: flow.owner, userId, role: "admin" });
+  });
 
-  /** A key as `keys.ts create <owner> --scopes <scopes>` issues it. */
-  async function keyFromCli(owner: string, scopes: string) {
-    const command = parseKeysCommand(["create", owner, "--scopes", scopes]);
-    if (command.command !== "create") throw new Error(command.command);
-    return issueApiKey(new DatabaseApiKeyStore(flow.db), command);
-  }
+  const key = (scopes: SessionScope[]) =>
+    issuePersonalKey(flow.db, { workspaceId: flow.owner, userId, scopes });
 
   const sdk = (apiKey: string) =>
     new Werft({ baseUrl: flow.base(), apiKey, maxRetries: 0 });
@@ -69,8 +58,8 @@ integration("the key CLI and the SDK on one API", () => {
   }
 
   async function aSession() {
-    const writer = await workspaceKey(["sessions:read", "sessions:write"]);
-    const created = await sdk(writer).sessions.create({
+    const writer = await key(["sessions:read", "sessions:write"]);
+    const created = await sdk(writer.plaintext).sessions.create({
       agent_release_id: flow.releaseId,
       repository_id: "sample-app",
       message: "made through the SDK",
@@ -80,7 +69,7 @@ integration("the key CLI and the SDK on one API", () => {
 
   test("a write key creates a session the SDK then reads; a read key lists it and is refused every write", async () => {
     const sessionId = await aSession();
-    const reader = sdk(await workspaceKey(["sessions:read"])).sessions;
+    const reader = sdk((await key(["sessions:read"])).plaintext).sessions;
     expect((await reader.get(sessionId)).id).toBe(sessionId);
     const listed = await reader.list();
     expect(listed.items.map((session) => session.id)).toContain(sessionId);
@@ -108,25 +97,12 @@ integration("the key CLI and the SDK on one API", () => {
     ).toBe(403);
   }, 60_000);
 
-  test("a key keys.ts mints outside the workspace sees none of its sessions", async () => {
-    const sessionId = await aSession();
-    const outsider = await keyFromCli(crypto.randomUUID(), "sessions:read");
-    const seen = await sdk(outsider.plaintext).sessions.list();
-    expect(seen.items.map((session) => session.id)).not.toContain(sessionId);
-    expect(await refusal(sdk(outsider.plaintext).sessions.get(sessionId))).toBe(
-      404,
-    );
-  }, 60_000);
+  test("a revoked key is refused at its next call", async () => {
+    const made = await key(["sessions:read"]);
+    await sdk(made.plaintext).sessions.list();
 
-  test("a key revoked by keys.ts revoke is refused at its next call", async () => {
-    const key = await keyFromCli(crypto.randomUUID(), "sessions:read");
-    await sdk(key.plaintext).sessions.list();
+    expect((await revokeApiKey(flow.db, made.keyId)).outcome).toBe("revoked");
 
-    const revoke = parseKeysCommand(["revoke", key.keyId]);
-    if (revoke.command !== "revoke") throw new Error(revoke.command);
-    const revoked = await new DatabaseApiKeyStore(flow.db).revoke(revoke.keyId);
-    expect(revoked.outcome).not.toBe("not_found");
-
-    expect(await refusal(sdk(key.plaintext).sessions.list())).toBe(401);
+    expect(await refusal(sdk(made.plaintext).sessions.list())).toBe(401);
   }, 60_000);
 });

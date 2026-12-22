@@ -15,7 +15,6 @@
 #                                              stop, a compose down, or a host restart that left it down; on a
 #                                              running one, reapply a changed env file (CONSOLE_ORIGIN, ports)
 #   scripts/test-ops.sh status                  containers, release, /readyz, scheduler and reconciler health, disk
-#   scripts/test-ops.sh key create <owner> --scopes <scope>[,<scope>...] | key revoke <key_id>
 #   scripts/test-ops.sh setup-link --email <address> --out <file>
 #                                              write a one-time link that creates the first owner (that
 #                                              address only) to <file>, new and 0600; only while no owner
@@ -39,7 +38,7 @@
 #                                              AWS_SECRET_ACCESS_KEY in the environment
 #
 # From the release bundle (werft-test-ops-<tag>.tar.gz, no checkout, no host
-# bun) init-config, preflight, deploy, start, stop, status, key, setup-link, reset and manifest run; the
+# bun) init-config, preflight, deploy, start, stop, status, setup-link, reset and manifest run; the
 # helper runs in the release's own control-host image. upgrade, backup,
 # reseed and restore-drill need the checkout at the release's source_commit.
 #
@@ -200,9 +199,6 @@ case "$VERB" in
     ;;
   reset)
     [ "$*" = --yes ] || usage
-    ;;
-  key)
-    [ $# -ge 1 ] || usage
     ;;
   restore-drill)
     while [ $# -gt 0 ]; do
@@ -881,7 +877,7 @@ deploy() {
   settings_applied
   record_release "$MANIFEST" deploy
   log "deploy: done — the link that creates the first owner: scripts/test-ops.sh setup-link --email <address> --out <file>"
-  log "deploy: then issue a key with scripts/test-ops.sh key create <owner> --scopes sessions:read,sessions:write"
+  log "deploy: then sign in to the web console and make a personal API key there"
 }
 
 # --- LocalStack's bucket over an upgrade --------------------------------------
@@ -1127,13 +1123,6 @@ status_report() {
   echo "sessions with uncollected checkpoints: $(uncollected_sessions | grep -c . || true)"
   root="$(docker info --format '{{.DockerRootDir}}')"
   df -h "$root"
-}
-
-key() {
-  load_current
-  render
-  check_identity
-  ops_compose exec -T api bun run apps/control-host/src/cli/keys.ts "$@" </dev/null
 }
 
 # The link is made inside the API container into a 0600 file there, copied to
@@ -1507,7 +1496,6 @@ case "$VERB" in
   start) start ;;
   stop) stop ;;
   status) status_report ;;
-  key) key "$@" ;;
   setup-link) setup_link ;;
   backup) backup ;;
   restore-drill) restore_drill ;;
