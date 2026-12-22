@@ -57,6 +57,8 @@ export const launchPlans = pgTable(
     agentLevel: text("agent_level"),
     installedStandard: boolean("installed_standard").notNull(),
     installedHighest: boolean("installed_highest").notNull(),
+    // The installation's lowest level when the plan was made.
+    installedLowest: text("installed_lowest").notNull().default("reduced"),
     // No foreign key: the launch row goes with the session's purge, and the
     // plan stays.
     workerLaunchId: text("worker_launch_id"),
@@ -114,6 +116,10 @@ export const launchPlans = pgTable(
     check(
       "launch_plans_decided_by_check",
       sql`${table.decidedBy} IN (${sqlLiterals(ISOLATION_DECIDED_BY_VALUES)})`,
+    ),
+    check(
+      "launch_plans_installed_lowest_check",
+      sql`${table.installedLowest} IN (${sqlLiterals(SECURITY_LEVEL_VALUES)})`,
     ),
     check(
       "launch_plans_agent_level_check",

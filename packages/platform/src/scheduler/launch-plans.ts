@@ -1,7 +1,10 @@
 import { DEFAULT_SECURITY_LEVEL } from "@werft-ai/contracts";
 import type { SchedulerLogger } from "./options.ts";
 import { messageOf } from "./pass-context.ts";
-import type { InstalledIsolation } from "./ports/execution-backend.ts";
+import {
+  type InstalledIsolation,
+  lowestOf,
+} from "./ports/execution-backend.ts";
 import type {
   LaunchPlanCandidate,
   LaunchPlanRecord,
@@ -15,7 +18,7 @@ export const LAUNCH_PLAN_BATCH = 100;
 /** The sessions one planning step wrote for, held, or could not write for. */
 export type LaunchPlanning = {
   written: string[];
-  /** Written as a hold: the installation lacks the runtime the agent needs. */
+  /** Written as a hold: the installation lacks the runtime the agent or its lowest level needs. */
   held: string[];
   failed: string[];
 };
@@ -23,7 +26,7 @@ export type LaunchPlanning = {
 /**
  * The row for one candidate: what `chooseWorkerIsolation` decided for the
  * agent's level and the installation. A hold names the installation as its
- * decider, since the agent asked for more than the installation has.
+ * decider: it lacks the runtime the agent or its own lowest level needs.
  */
 export function planRowOf(
   candidate: LaunchPlanCandidate,
@@ -32,6 +35,7 @@ export function planRowOf(
   const choice = chooseWorkerIsolation({
     installed,
     agentLevel: candidate.agentLevel ?? DEFAULT_SECURITY_LEVEL,
+    lowest: lowestOf(installed),
   });
   const base = { ...candidate, installed, level: choice.level };
   return choice.kind === "launch"
