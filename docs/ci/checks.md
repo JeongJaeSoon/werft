@@ -6,6 +6,8 @@
 
 게시만 하는 workflow(`pages.yml`, `sdk-release.yml`, `ui-release.yml`, `ci-image-mirror.yml`)와 `images.yml`의 게시 job은 이 문서가 다루지 않는다.
 
+`images.yml`의 `release-asserts` job은 릴리스 승인(`release-approve`) 앞에서 돈다. 이 job은 게시 전 이미지 두 개(control-host, worker)의 두 플랫폼 버전 label이 `CHANGELOG.md` 맨 위 판과 같은지 본다. 또 저장소가 참조하는 CI 미러 digest가 마지막 미러 run이 복사한 것과 같은지 본다. 손으로 민 `v*` 태그 길(`tag-conformance`)은 이 검사 밖이다.
+
 ## 단계
 
 | 단계 | 도는 때 | 무엇 | 실행 시간 예산 (p90) |
