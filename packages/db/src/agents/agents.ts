@@ -13,7 +13,6 @@ import {
   parseWorkspaceId,
   type ReceiptOperation,
   storedAgentCardSchema,
-  TURN_AGENT_DELETED_REASON,
   type UnreadableRelease,
 } from "@werft-ai/contracts";
 import type {
@@ -24,7 +23,6 @@ import type {
   SavedBehavior,
 } from "@werft-ai/platform";
 import {
-  REQUEST_CANCELLED_BY_AGENT_DELETION,
   receiptActorOf,
   roleHolds,
   storedRuntimeRuns,
@@ -73,7 +71,7 @@ import {
   encodeCreatedAtCursor,
   rethrowCursorCastError,
 } from "../cursors.ts";
-import { DB_NOW, dbNow } from "../db-clock.ts";
+import { DB_NOW } from "../db-clock.ts";
 import {
   dropAgentApiConnections,
   dropWorkspaceMcpConnectionsOf,
@@ -93,15 +91,10 @@ import {
   memberTeams,
   surfaceBindings,
 } from "../schema.ts";
-import {
-  cancelWaitingRequests,
-  insertPrincipalReceipt,
-} from "../sessions/index.ts";
+import { insertPrincipalReceipt } from "../sessions/index.ts";
 import { notDeleted } from "../soft-delete.ts";
-import {
-  destroyAgentSlackAppSecrets,
-  stopAgentSessions,
-} from "../surface/index.ts";
+import { destroyAgentSlackAppSecrets } from "../surface/index.ts";
+import { stopForDeletion } from "./agent-deletion.ts";
 import { agentSummaries, slackInstalledNow } from "./agent-summaries.ts";
 import { earlierInSecond, releaseLabel } from "./release-labels.ts";
 import { agentRepositoryConfigs } from "./repository-configs.ts";
@@ -1124,35 +1117,12 @@ export function createPostgresAgentStore(db: Database): AgentStore {
           "agent.manage",
         );
         if ("outcome" in right) return right;
-        const place = {
-          workspaceId: input.workspaceId,
-          agentId: input.agentId,
-        };
-        const now = await dbNow(tx);
-        const cause = TURN_AGENT_DELETED_REASON;
-        const first = await stopAgentSessions(tx, place, {
-          now,
+        const { agent, stopped, cancelledRequests } = await stopForDeletion(
+          tx,
+          input,
           attempt,
-          cause,
-          skip: [],
-        });
-        const agent = await lockAgent(tx, input.workspaceId, input.agentId);
-        // Thrown, so what was stopped above is not.
-        if (!agent)
-          throw new Error(`agent ${input.agentId} vanished in its tx`);
-        // A session made as the first were stopped, before the agent's row.
-        const late = await stopAgentSessions(tx, place, {
-          now,
-          attempt,
-          cause,
-          skip: first.ids,
-        });
-        const cancelledRequests = await cancelWaitingRequests(tx, {
-          sessionIds: [...first.ids, ...late.ids],
-          now,
-          principal: input.principal,
-          reason: REQUEST_CANCELLED_BY_AGENT_DELETION,
-        });
+          () => lockAgent(tx, input.workspaceId, input.agentId),
+        );
         await tx
           .update(agents)
           .set({
@@ -1215,10 +1185,7 @@ export function createPostgresAgentStore(db: Database): AgentStore {
             agent_identity_ids: identityIds,
             surface_binding_ids: bindings.map((row) => row.id),
             api_key_ids: keys.map((row) => row.id),
-            stopped: {
-              sessions: first.sessions + late.sessions,
-              turns: first.turns + late.turns,
-            },
+            stopped,
             cancelled_requests: cancelledRequests,
             ...(attachments.length === 0
               ? {}
