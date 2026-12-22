@@ -114,7 +114,8 @@ export async function main(
 
 /**
  * Every step of one pass on `db`. A setting a step needs that cannot be read
- * skips only that step; the others run, and the pass then fails.
+ * skips only that step, and so does a failure to stop revoked turns; the
+ * others run, and the pass then fails.
  */
 export async function reconcilerPass(
   db: NodePgDatabase<typeof schema>,
@@ -175,7 +176,17 @@ export async function reconcilerPass(
       }),
   });
   // Recover a permission notification missed while an API replica was down.
-  if (!dryRun) await interruptRevokedTurns(db);
+  let unstopped: { error: unknown } | undefined;
+  if (!dryRun) {
+    try {
+      await interruptRevokedTurns(db);
+    } catch (error) {
+      unstopped = { error };
+      logger.error("Turns whose requester lost their right were not stopped", {
+        error: String(error),
+      });
+    }
+  }
   await runSharedTakeoverRelease({
     logger,
     dryRun,
@@ -189,6 +200,7 @@ export async function reconcilerPass(
   });
   // After every step that could still run: the loop counts the pass failed.
   if (unread.error !== undefined) throw unread.error;
+  if (unstopped !== undefined) throw unstopped.error;
 }
 
 /**

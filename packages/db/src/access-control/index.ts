@@ -63,7 +63,7 @@ export {
 } from "./people-locks.ts";
 export {
   lockWritePermission,
-  readPermissionSources,
+  notifyPermissionChange,
 } from "./permission-store.ts";
 export {
   keyReaches,

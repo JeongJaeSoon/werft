@@ -46,6 +46,7 @@ import { lockedAdministers } from "./agent-admins.ts";
 import { apiKeyLifetime } from "./api-key-records.ts";
 import { decidedTransaction } from "./authz-decisions.ts";
 import { liveMembership, lockedRole } from "./people-locks.ts";
+import { notifyPermissionChange } from "./permission-store.ts";
 
 // Keys issued from the web or the API. Lock order: the actor's
 // membership, then the agent, then the key, as the agent store takes them.
@@ -382,6 +383,7 @@ export function createPostgresWorkspaceKeyStore(
           operation: "revoke_api_key",
           key: revoked,
         });
+        await notifyPermissionChange(tx, input.workspaceId);
         return { outcome: "revoked", key: revoked };
       });
     },

@@ -1,87 +1,65 @@
-import { permissionEffect } from "@werft-ai/platform";
-import { and, eq, inArray, isNotNull } from "drizzle-orm";
-import {
-  lockWritePermission,
-  readPermissionSources,
-} from "../access-control/index.ts";
+import { and, eq, inArray, isNotNull, isNull, or } from "drizzle-orm";
 import { OPEN_TURN_STATUSES } from "../control-shared.ts";
 import { dbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
-import { sessions, turns, workspacePermissionPolicies } from "../schema.ts";
+import { agentReleases, sessions, turns } from "../schema.ts";
+import { submitterStands } from "./cut-turn-retry.ts";
 import { interruptTurn } from "./interrupt-control.ts";
 import type { ContinuationSources } from "./parked-group.ts";
 import { turnInterruptPending } from "./turn-interrupts.ts";
 
 /**
- * A change notification and a recovery pass may race. Lock only sessions
- * with a denied requester, then verify the turn, decision and intent again.
+ * Interrupts the running turns whose person or key could not ask for them
+ * now, by what keeps a queued turn from being handed out. A turn an agent,
+ * a routine or a bot asked for is not judged here. A change notification and
+ * a recovery pass may race: only a session whose requester no longer stands
+ * is locked, and the turn, the judgement and the intent are read again
+ * under that lock.
  */
 export async function interruptRevokedTurns(
   db: Database,
   sources: ContinuationSources,
   workspaceId?: string,
 ) {
-  const running = and(
-    eq(turns.requesterKind, "user"),
+  const submitted = and(
     isNotNull(turns.attemptId),
     inArray(turns.status, OPEN_TURN_STATUSES),
+    or(
+      inArray(turns.requesterKind, ["user", "api_key"]),
+      and(isNull(turns.requesterKind), isNotNull(turns.actorId)),
+    ),
   );
   const candidates = await db
-    .select({
-      sessionId: sessions.id,
-      workspace: sessions.workspaceId,
-      turnId: turns.id,
-      userId: turns.requesterId,
-    })
+    .select({ session: sessions, turn: turns, agentId: agentReleases.agentId })
     .from(turns)
     .innerJoin(sessions, eq(sessions.id, turns.sessionId))
+    .leftJoin(agentReleases, eq(agentReleases.id, sessions.agentReleaseId))
     .where(
       and(
-        running,
+        submitted,
         workspaceId
           ? eq(sessions.workspaceId, workspaceId)
-          : inArray(
-              sessions.workspaceId,
-              db
-                .select({ id: workspacePermissionPolicies.workspaceId })
-                .from(workspacePermissionPolicies),
-            ),
+          : isNotNull(sessions.workspaceId),
       ),
     );
   let stopped = 0;
-  for (const { sessionId, workspace, turnId, userId } of candidates) {
-    if (!workspace || !userId) continue;
-    const rules = await readPermissionSources(db, workspace, userId);
-    if (permissionEffect("session.submit", rules) !== "deny") continue;
+  for (const { session: seen, turn: running, agentId } of candidates) {
+    if (await submitterStands(db, seen, agentId, running)) continue;
     stopped += await db.transaction(async (tx) => {
       const [session] = await tx
         .select()
         .from(sessions)
-        .where(
-          and(eq(sessions.id, sessionId), eq(sessions.workspaceId, workspace)),
-        )
+        .where(eq(sessions.id, seen.id))
         .for("update");
       if (!session) return 0;
       const [turn] = await tx
-        .select({
-          id: turns.id,
-          sequence: turns.sequence,
-          status: turns.status,
-          attemptId: turns.attemptId,
-        })
+        .select()
         .from(turns)
-        .where(
-          and(
-            running,
-            eq(turns.id, turnId),
-            eq(turns.sessionId, sessionId),
-            eq(turns.requesterId, userId),
-          ),
-        );
+        .where(and(submitted, eq(turns.id, running.id)));
       if (
         !turn ||
         (await turnInterruptPending(tx, turn.id)) ||
-        (await lockWritePermission(tx, workspace, userId, "session.submit"))
+        (await submitterStands(tx, session, agentId, turn))
       )
         return 0;
       await interruptTurn(

@@ -334,24 +334,7 @@ export async function requesterStands(
     kind === "api_key" ||
     (kind === null && cut.actorId !== null)
   ) {
-    const who = await turnSubmitter(
-      tx,
-      workspaceId,
-      kind === "api_key" ? null : (id ?? cut.actorId),
-      kind === "api_key" ? id : null,
-      cut.requesterAuth,
-    );
-    if (!who || (who.keyAgentId && who.keyAgentId !== agent?.id)) return false;
-    if (workspaceId === null) return true;
-    if (!(await submittedTurnInShare(tx, session.id, who))) return false;
-    if (agent === undefined) return true;
-    const usage = await usageOf(tx, {
-      workspaceId,
-      agentId: agent.id,
-      who,
-      lock: false,
-    });
-    return usage.allowed;
+    return submitterStands(tx, session, agent?.id ?? null, cut);
   }
   if (kind === null || id === null) return kind === null;
   if (workspaceId === null || agent === undefined) return false;
@@ -373,4 +356,35 @@ export async function requesterStands(
   }
   // The agent's own turn, a push follow-up: the agent is all it needs.
   return kind === "agent";
+}
+
+/**
+ * requesterStands for a turn a person or a key asked for, whatever the
+ * agent's own state: they and the credential they used are still good, the
+ * session is still shared with them, and they may still use the agent.
+ */
+export async function submitterStands(
+  tx: Database,
+  session: Pick<SessionRow, "id" | "workspaceId">,
+  agentId: string | null,
+  turn: Pick<
+    TurnRow,
+    "actorId" | "requesterKind" | "requesterId" | "requesterAuth"
+  >,
+): Promise<boolean> {
+  const { workspaceId } = session;
+  const byKey = turn.requesterKind === "api_key";
+  const who = await turnSubmitter(
+    tx,
+    workspaceId,
+    byKey ? null : (turn.requesterId ?? turn.actorId),
+    byKey ? turn.requesterId : null,
+    turn.requesterAuth,
+  );
+  if (!who || (who.keyAgentId && who.keyAgentId !== agentId)) return false;
+  if (workspaceId === null) return true;
+  if (!(await submittedTurnInShare(tx, session.id, who))) return false;
+  if (agentId === null) return true;
+  const usage = await usageOf(tx, { workspaceId, agentId, who, lock: false });
+  return usage.allowed;
 }

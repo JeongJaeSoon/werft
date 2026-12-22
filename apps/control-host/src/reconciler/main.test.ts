@@ -370,6 +370,48 @@ describe("sessionCleanupStep", () => {
     ).resolves.toBeUndefined();
   });
 
+  test("a pass that cannot stop revoked turns runs the steps after it, and fails with that error", async () => {
+    // Of the pass's statements, only that step's reads who asked for a turn.
+    const lost = new Error("lost");
+    const failing = new Proxy(client, {
+      get(target, name) {
+        const value = Reflect.get(target, name);
+        if (typeof value !== "function") return value;
+        return (...args: unknown[]) =>
+          name === "query" && String(args[0]).includes('"requester_kind" in')
+            ? Promise.reject(lost)
+            : value.apply(target, args);
+      },
+    });
+    const sessionId = await longUnused();
+    const workspaceId = crypto.randomUUID();
+    await client.query(
+      "INSERT INTO workspaces (id, slug, name) VALUES ($1::uuid, 'ws-' || $1::text, 'Acme')",
+      [workspaceId],
+    );
+    await client.query(
+      `UPDATE sessions SET takeover_required_at = now(), workspace_id = $2
+       WHERE id = $1`,
+      [sessionId, workspaceId],
+    );
+    const log = logger();
+    await expect(
+      reconcilerPass(
+        drizzle(failing, { schema }) as unknown as NodePgDatabase<
+          typeof schema
+        >,
+        {},
+        log,
+        false,
+      ),
+    ).rejects.toMatchObject({ cause: lost });
+    const messages = log.lines.map((line) => line.message);
+    expect(messages).toContain(
+      "Turns whose requester lost their right were not stopped",
+    );
+    expect(messages).toContain("Shared sessions released from takeover");
+  });
+
   test("a blocked dry run fails the pass before any step, so it writes nothing; --dry-run still runs", async () => {
     await savedDryRun({ refused_env: "RECONCILER_DRY_RUN" });
     await expect(passDryRun(db(), logger(), false)).rejects.toThrow(

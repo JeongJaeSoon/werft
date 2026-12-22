@@ -60,6 +60,7 @@ import {
 import { rowsOf } from "../statement-rows.ts";
 import { administers, insideAgent } from "./administers.ts";
 import { lockPeople } from "./people-locks.ts";
+import { notifyPermissionChange } from "./permission-store.ts";
 
 // The kind the channel of conversation `conversation` (a conversations row
 // or alias) has now, read from every binding of that channel in the
@@ -515,6 +516,7 @@ async function setShare(
     // Open streams re-read on this wakeup, and one that can no longer see
     // the session is refused there and ends.
     await notifyAfterCommit(tx, "session_events", sessionId);
+    await notifyPermissionChange(tx, input.workspaceId);
     const share = await readShare(tx, input.ownerId, sessionId);
     if (!share) throw new Error("session share vanished inside its write");
     return { outcome: "changed", share };

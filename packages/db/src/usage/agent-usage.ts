@@ -11,7 +11,11 @@ import {
   type UsageReading,
 } from "@werft-ai/platform";
 import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
-import { adminByManagingRole, lockPeople } from "../access-control/index.ts";
+import {
+  adminByManagingRole,
+  lockPeople,
+  notifyPermissionChange,
+} from "../access-control/index.ts";
 import { UUID } from "../control-shared.ts";
 import { DB_NOW } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
@@ -522,6 +526,7 @@ async function put(
         revision: next.revision,
       },
     });
+    await notifyPermissionChange(tx, workspaceId);
     return { outcome: "set", usage: next };
   });
 }
