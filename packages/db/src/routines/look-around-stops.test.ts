@@ -1,0 +1,220 @@
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import type { PGlite } from "@electric-sql/pglite";
+import type { TaskProposalId } from "@werft-ai/contracts";
+import type { ClaimedRoutine } from "@werft-ai/platform";
+import { migratedPGlite } from "@werft-ai/testkit/pglite";
+import { drizzle } from "drizzle-orm/pglite";
+import type { Database } from "../queries.ts";
+import * as schema from "../schema.ts";
+import { taskProposals, users } from "../schema.ts";
+import {
+  type RoutineWorld,
+  routineInput,
+  routineWorld,
+} from "../testing/routines.ts";
+import {
+  createPostgresLookAroundStops,
+  createPostgresRoutineStore,
+} from "./routine-store.ts";
+
+// Where a look-around routine's runs stand since it last came on, and the
+// pause for ignored runs that holds only while it was not turned on since.
+
+let client: PGlite;
+let db: Database;
+let world: RoutineWorld;
+
+beforeEach(async () => {
+  client = await migratedPGlite();
+  db = drizzle(client, { schema }) as unknown as Database;
+  world = await routineWorld(db);
+}, 60_000);
+
+afterEach(async () => {
+  await client.close();
+});
+
+const DAY = 86_400_000;
+// Each claim opens one more run at a time still past.
+const nextRun = ({ routine }: ClaimedRoutine) => ({
+  start: routine.nextRunAt ?? Date.now(),
+  skipped: null,
+  nextRunAt: (routine.nextRunAt ?? Date.now()) + 1_000,
+});
+
+async function lookAround(kind: "look_around" | "task" = "look_around") {
+  return createPostgresRoutineStore(db).create(
+    routineInput(world, {
+      kind,
+      sources:
+        kind === "look_around"
+          ? [{ id: crypto.randomUUID(), kind: "past_tasks" }]
+          : null,
+      nextRunAt: Date.now() - DAY,
+    }),
+  );
+}
+
+async function run(routineId: string): Promise<string> {
+  const store = createPostgresRoutineStore(db);
+  const claim = await store.claim(nextRun, { routineId });
+  if (claim?.run == null) throw new Error("no run");
+  await store.finishRun(claim.run.id, "ended");
+  return claim.run.id;
+}
+
+async function person(): Promise<string> {
+  const [row] = await db
+    .insert(users)
+    .values({
+      id: crypto.randomUUID(),
+      email: `${crypto.randomUUID()}@x`,
+      displayName: "A person",
+    })
+    .returning({ id: users.id });
+  if (row === undefined) throw new Error("no user");
+  return row.id;
+}
+
+async function propose(
+  runId: string,
+  state: "open" | "started" | "expired" | "withdrawn",
+) {
+  const ended = state === "expired" || state === "withdrawn";
+  await db.insert(taskProposals).values({
+    id: crypto.randomUUID() as TaskProposalId,
+    workspaceId: world.workspaceId,
+    agentId: world.agentId,
+    draft: { goal: "g", doneWhen: "d", repository: null },
+    sourceKind: "look_around",
+    routineRunId: runId,
+    targetKey: `t-${crypto.randomUUID()}` as never,
+    state,
+    expiresAt: new Date(Date.now() + DAY),
+    ...(state === "started"
+      ? { startedByUserId: await person(), startedAt: new Date() }
+      : {}),
+    ...(ended ? { endedAt: new Date() } : {}),
+  });
+}
+
+describe("look-around standings", () => {
+  test("each run since it came on, oldest first, with its proposals read as ignored when expired and as they are otherwise", async () => {
+    const routine = await lookAround();
+    const first = await run(routine.id);
+    const second = await run(routine.id);
+    const quiet = await run(routine.id);
+    await propose(first, "expired");
+    await propose(first, "withdrawn");
+    await propose(second, "started");
+    await propose(second, "open");
+    const stops = createPostgresLookAroundStops(db);
+    const standing = await stops.standingsOfRun(second);
+    expect(standing?.routine.id).toBe(routine.id);
+    expect(standing?.resumedAt).toBeNull();
+    expect(
+      standing?.runs.map((r) => [r.run.id, [...r.standings].sort()]),
+    ).toEqual([
+      [first, ["ignored", "withdrawn"]],
+      [second, ["open", "started"]],
+      [quiet, []],
+    ]);
+  });
+
+  test("a turn back on counts only the runs after it", async () => {
+    const routine = await lookAround();
+    const before = await run(routine.id);
+    await propose(before, "expired");
+    const store = createPostgresRoutineStore(db);
+    await store.pause(routine.id, "person");
+    await store.resume(routine.id, Date.now() - DAY, true);
+    const after = await run(routine.id);
+    const standing =
+      await createPostgresLookAroundStops(db).standingsOfRun(after);
+    expect(standing?.resumedAt).not.toBeNull();
+    expect(standing?.runs.map((r) => r.run.id)).toEqual([after]);
+    // The run before still names its routine, which is judged the same way.
+    expect(
+      (
+        await createPostgresLookAroundStops(db).standingsOfRun(before)
+      )?.runs.map((r) => r.run.id),
+    ).toEqual([after]);
+  });
+
+  test("a task routine, and a look-around routine not on, has no standings", async () => {
+    const task = await lookAround("task");
+    const taskRun = await run(task.id);
+    const paused = await lookAround();
+    const pausedRun = await run(paused.id);
+    await createPostgresRoutineStore(db).pause(paused.id, "person");
+    const stops = createPostgresLookAroundStops(db);
+    expect(await stops.standingsOfRun(taskRun)).toBeNull();
+    expect(await stops.standingsOfRun(pausedRun)).toBeNull();
+    expect(await stops.standingsOfRun(crypto.randomUUID())).toBeNull();
+  });
+});
+
+describe("the pause for ignored runs", () => {
+  test("pauses an on look-around routine as ignored, once", async () => {
+    const routine = await lookAround();
+    const stops = createPostgresLookAroundStops(db);
+    const paused = await stops.pauseIgnored(routine.id, null);
+    expect([paused?.state, paused?.pausedReason]).toEqual([
+      "paused",
+      "ignored",
+    ]);
+    expect(await stops.pauseIgnored(routine.id, null)).toBeNull();
+  });
+
+  test("a routine turned on again since its standings were read is left on", async () => {
+    const routine = await lookAround();
+    await run(routine.id);
+    const stops = createPostgresLookAroundStops(db);
+    const read = await stops.standingsOfRun(
+      (await createPostgresRoutineStore(db).runs(routine.id))[0]?.id ?? "",
+    );
+    const store = createPostgresRoutineStore(db);
+    await store.pause(routine.id, "person");
+    await store.resume(routine.id, Date.now() + DAY, true);
+    expect(
+      await stops.pauseIgnored(routine.id, read?.resumedAt ?? null),
+    ).toBeNull();
+    const now = await stops.standingsOfRun(
+      (await store.runs(routine.id))[0]?.id ?? "",
+    );
+    // Read again, the stamp it carries pauses it.
+    expect(now?.resumedAt).not.toBeNull();
+    expect(
+      (await stops.pauseIgnored(routine.id, now?.resumedAt ?? null))?.state,
+    ).toBe("paused");
+  });
+
+  test("only a look-around routine may be paused as ignored", async () => {
+    const task = await lookAround("task");
+    expect(
+      await createPostgresLookAroundStops(db).pauseIgnored(task.id, null),
+    ).toBeNull();
+    await expect(
+      client.query(
+        "UPDATE routines SET state = 'paused', paused_reason = 'ignored' WHERE id = $1",
+        [task.id],
+      ),
+    ).rejects.toThrow(/routines_state_check/);
+  });
+
+  test("a turn back on stamps resumed_at", async () => {
+    const routine = await lookAround();
+    const store = createPostgresRoutineStore(db);
+    await store.pause(routine.id, "person");
+    const at = async () =>
+      (
+        await client.query<{ resumed_at: Date | null }>(
+          "SELECT resumed_at FROM routines WHERE id = $1",
+          [routine.id],
+        )
+      ).rows[0]?.resumed_at;
+    expect(await at()).toBeNull();
+    await store.resume(routine.id, Date.now() + DAY, true);
+    expect(await at()).toBeInstanceOf(Date);
+  });
+});

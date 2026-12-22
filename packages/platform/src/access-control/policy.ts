@@ -433,9 +433,16 @@ export function mustRecord(
   );
 }
 
-const SLACK_ACTIONS: ReadonlySet<AuthorizationAction> = new Set(
-  SLACK_SURFACE_ACTION_VALUES,
-);
+// Beyond a channel's choices: no channel sets resume apart from the start it leads to.
+const SLACK_ACTIONS: ReadonlySet<AuthorizationAction> = new Set([
+  ...SLACK_SURFACE_ACTION_VALUES,
+  "routine.resume",
+]);
+// What a Slack action judged by role passes the installation and the channel
+// as: a routine turned on again runs in that channel.
+const SLACK_ROLE_ACTION_SCOPES: Partial<
+  Record<AuthorizationAction, SessionScope>
+> = { "routine.resume": "sessions:write" };
 
 type Judgement = [
   AuthorizationReason,
@@ -1137,10 +1144,11 @@ export function createAuthorizationPolicy(
     let redact = false;
     if (surface.kind === "slack") {
       scopes = slackCeilingScopes(subject, surface, scopes);
+      const ceilingScope = scope ?? SLACK_ROLE_ACTION_SCOPES[action];
       if (
         !SLACK_ACTIONS.has(action) ||
-        scope === undefined ||
-        !scopes.includes(scope)
+        ceilingScope === undefined ||
+        !scopes.includes(ceilingScope)
       ) {
         return ["surface_ceiling", scopes];
       }

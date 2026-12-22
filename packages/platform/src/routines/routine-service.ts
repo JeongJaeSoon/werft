@@ -57,6 +57,19 @@ const personOf = (caller: Caller): string | null =>
     ? (caller.actor?.userId ?? null)
     : null;
 
+/**
+ * Who turns a routine on again: the signed-in person, or on Slack the member
+ * the press's linked account named, whom the policy reads again on each
+ * decision it makes for the press.
+ */
+const resumerOf = (caller: Caller): string | null =>
+  personOf(caller) ??
+  (caller.subject.surface.kind === "slack" &&
+  caller.subject.principal?.kind === "installation" &&
+  caller.subject.linked_account !== undefined
+    ? (caller.subject.actor_user_id ?? null)
+    : null);
+
 function scheduleOf(
   input: RoutineScheduleInput,
   rawTimeZone: string,
@@ -303,6 +316,7 @@ export function createRoutineService(deps: {
   const requireInPrivateChannel = async (
     caller: Caller,
     binding: SurfaceBindingRecord,
+    userId = personOf(caller),
   ) => {
     if (
       binding.channelKind !== "private_channel" ||
@@ -310,7 +324,6 @@ export function createRoutineService(deps: {
     ) {
       return;
     }
-    const userId = personOf(caller);
     const answer =
       userId === null
         ? "not_member"
@@ -501,22 +514,22 @@ export function createRoutineService(deps: {
         found?.agentId.toLowerCase() === routine.agentId.toLowerCase()
           ? found
           : null;
+      const resumer = resumerOf(caller);
+      const agent = { kind: "agent", id: routine.agentId } as const;
       if (
         live !== null &&
-        madeBy(caller, routine) &&
-        !(await manages(caller, routine.agentId))
+        resumer !== null &&
+        resumer === routine.createdByUserId &&
+        !(await wouldAllow(authorization, caller, "routine.resume", agent))
       ) {
         await requirePermitted(authorization, caller, "session.submit", {
           kind: "surface_binding",
           id: live.id,
         });
       } else {
-        await requirePermitted(authorization, caller, "routine.manage", {
-          kind: "agent",
-          id: routine.agentId,
-        });
+        await requirePermitted(authorization, caller, "routine.resume", agent);
       }
-      if (live !== null) await requireInPrivateChannel(caller, live);
+      if (live !== null) await requireInPrivateChannel(caller, live, resumer);
       asked = live !== null;
     });
     return asked;

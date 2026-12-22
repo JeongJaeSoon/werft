@@ -2191,9 +2191,9 @@ describe.each(ENGINES)("a routine's runs (%s)", (engine) => {
       const fixture = await agentInSlack();
       const routine = await routineOf(fixture);
       expect(await press(fixture, routine.id)).toBe("paused");
-      expect(
-        await resume(fixture, routine.id, { slackUserId: STRANGER }),
-      ).toBe("unlinked");
+      expect(await resume(fixture, routine.id, { slackUserId: STRANGER })).toBe(
+        "unlinked",
+      );
       await db
         .delete(linkedAccounts)
         .where(eq(linkedAccounts.userId, fixture.ownerId));
@@ -2205,19 +2205,57 @@ describe.each(ENGINES)("a routine's runs (%s)", (engine) => {
       expect(await pauseReceipts(routine.id)).toEqual(["pause_routine"]);
     });
 
-    test("[Turn back on] from a linked member who is no longer active is refused as inactive, judged at each press; the routine stays paused", async () => {
+    test("[Turn back on] from a Slack account Slack reported deactivated is refused as inactive, judged at each press; the routine stays paused", async () => {
       const fixture = await agentInSlack();
       const routine = await routineOf(fixture);
       expect(await press(fixture, routine.id)).toBe("paused");
-      await db
-        .update(schema.users)
-        .set({ disabledAt: new Date() })
-        .where(eq(schema.users.id, fixture.ownerId));
+      const linkStatus = (status: "stale" | "active") =>
+        db
+          .update(linkedAccounts)
+          .set({ status })
+          .where(eq(linkedAccounts.userId, fixture.ownerId));
+      await linkStatus("stale");
       expect(await resume(fixture, routine.id)).toBe("inactive");
-      await db
-        .update(schema.users)
-        .set({ disabledAt: null })
-        .where(eq(schema.users.id, fixture.ownerId));
+      expect(await routineNow(fixture, routine.id)).toEqual([
+        "paused",
+        "person",
+      ]);
+      await linkStatus("active");
+      expect(await resume(fixture, routine.id)).toBe("resumed");
+    });
+
+    test("[Turn back on]: an agent manager who did not make the routine turns it on; a linked member who neither made it nor manages the agent is refused", async () => {
+      const fixture = await agentInSlack();
+      const routine = await routineOf(fixture, { createdByUserId: null });
+      expect(await press(fixture, routine.id)).toBe("paused");
+      const memberId = randomUUID();
+      await db.insert(users).values({
+        id: memberId,
+        email: `${memberId}@example.invalid`,
+        displayName: "Mo Member",
+      });
+      await db.insert(memberships).values({
+        workspaceId: fixture.workspaceId,
+        userId: memberId,
+        role: "member",
+      });
+      await db.insert(linkedAccounts).values({
+        id: randomUUID(),
+        workspaceId: fixture.workspaceId,
+        userId: memberId,
+        provider: "slack",
+        externalTenant: TEAM,
+        externalUserId: STRANGER,
+        verifiedVia: "slack_oidc",
+        verifiedAt: new Date(),
+      });
+      expect(await resume(fixture, routine.id, { slackUserId: STRANGER })).toBe(
+        "refused",
+      );
+      expect(await routineNow(fixture, routine.id)).toEqual([
+        "paused",
+        "person",
+      ]);
       expect(await resume(fixture, routine.id)).toBe("resumed");
     });
 

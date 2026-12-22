@@ -306,6 +306,8 @@ const startIn = (bindingId: string, who: string) =>
   `session.submit surface_binding ${bindingId} ${who}`;
 const readAgent = (who: string) => `agent.read agent ${AGENT} ${who}`;
 const manageAgent = (who: string) => `routine.manage agent ${AGENT} ${who}`;
+// The policy holds routine.resume for the same people as routine.manage.
+const resumeAgent = (who: string) => `routine.resume agent ${AGENT} ${who}`;
 
 const createBody = (
   overrides: Record<string, unknown> = {},
@@ -988,6 +990,7 @@ describe("stopping, turning on again and deleting", () => {
         startIn(BINDING, READER),
         readAgent(READER),
         manageAgent(MANAGER),
+        resumeAgent(MANAGER),
       ],
       [made],
     );
@@ -1003,6 +1006,61 @@ describe("stopping, turning on again and deleting", () => {
       `${made.id} on`,
       `${made.id} deleted`,
     ]);
+  });
+
+  test("on Slack the maker is the member the press's linked account names: turned on as a start in the channel; a press naming them with no linked account, or a pause, is not the maker's", async () => {
+    const made = routine({ state: "paused", pausedReason: "person" });
+    const slack = (linked: boolean) => {
+      const caller = callerFor(
+        {
+          kind: "installation",
+          id: crypto.randomUUID(),
+          owner_id: WORKSPACE,
+          workspace_id: WORKSPACE,
+          scopes: ["sessions:read", "sessions:write"],
+        },
+        { kind: "slack", agent_id: AGENT, channel_id: "C1" },
+        crypto.randomUUID(),
+      );
+      return {
+        ...caller,
+        subject: {
+          ...caller.subject,
+          actor_user_id: MAKER,
+          ...(linked
+            ? {
+                linked_account: {
+                  id: "019a0000-0000-7000-8000-0000000000d1",
+                  revision: 1,
+                },
+              }
+            : {}),
+        },
+      };
+    };
+    const linked = slack(true);
+    const unlinked = slack(false);
+    const installs = [linked, unlinked].map((c) =>
+      String(c.subject.principal?.id),
+    );
+    const { service, moves, asked } = world(
+      installs.flatMap((id) => [startIn(BINDING, id), readAgent(id)]),
+      [made],
+    );
+    expect(await outcome(service.resume(unlinked, made.id))).toBe(
+      "FORBIDDEN role",
+    );
+    expect(await outcome(service.resume(linked, made.id))).toBe("ok");
+    expect(asked).toContain(startIn(BINDING, installs[0] as string));
+    expect(moves).toEqual([`${made.id} on`]);
+    const on = routine();
+    const paused = world(
+      installs.map((id) => readAgent(id)),
+      [on],
+    );
+    expect(await outcome(paused.service.pause(linked, on.id))).toBe(
+      "FORBIDDEN role",
+    );
   });
 
   test.each([
@@ -1050,7 +1108,7 @@ describe("stopping, turning on again and deleting", () => {
       "a manager who did not make it, in its private channel",
       MANAGER,
       "C4",
-      [manageAgent(MANAGER), readAgent(MANAGER)],
+      [resumeAgent(MANAGER), readAgent(MANAGER)],
       member,
       answer,
       1,
@@ -1059,7 +1117,7 @@ describe("stopping, turning on again and deleting", () => {
       "a manager who did not make it, in its public channel",
       MANAGER,
       "C1",
-      [manageAgent(MANAGER)],
+      [resumeAgent(MANAGER)],
       "not_member",
       "ok",
       0,
@@ -1129,7 +1187,7 @@ describe("stopping, turning on again and deleting", () => {
       "its maker who also manages it, when no binding is live",
       MAKER,
       "C-gone",
-      [manageAgent(MAKER)],
+      [resumeAgent(MAKER)],
       "member",
       "ok",
       0,
@@ -1138,7 +1196,7 @@ describe("stopping, turning on again and deleting", () => {
       "its maker who also manages it, not in its private channel",
       MAKER,
       "C4",
-      [manageAgent(MAKER), readAgent(MAKER)],
+      [resumeAgent(MAKER), readAgent(MAKER)],
       "not_member",
       "FORBIDDEN not_channel_member",
       1,
@@ -1183,7 +1241,7 @@ describe("stopping, turning on again and deleting", () => {
         pausedReason: "person",
         makerChecked: false,
       });
-      const at = world([manageAgent(MANAGER), readAgent(MANAGER)], [made]);
+      const at = world([resumeAgent(MANAGER), readAgent(MANAGER)], [made]);
       await at.service.resume(person(MANAGER), made.id);
       expect(at.checks).toEqual([checked]);
     },
