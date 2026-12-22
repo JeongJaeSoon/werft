@@ -1,12 +1,17 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, mock, test } from "bun:test";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import type { ApiClient } from "@werft-ai/client";
 import type { TurnSummary } from "@werft-ai/contracts";
-import { setupDom } from "@werft-ai/ui/test-support/dom";
+import { setupDom, setupUser } from "@werft-ai/ui/test-support/dom";
 import type { SessionEventFrame } from "../sessions.ts";
 
-await setupDom();
+const { render, act } = await setupDom();
 // After setupDom: session-chat loads @werft-ai/ui, whose Radix decides at
 // import time whether a DOM exists, for every later file in the run too.
-const { chatItems, destinationOf } = await import("./session-chat.tsx");
+const { chatItems, destinationOf, SessionChat } = await import(
+  "./session-chat.tsx"
+);
+const { WerftProvider } = await import("../provider.tsx");
 
 const DELETED_AT = "2026-11-23T02:00:00.000Z";
 
@@ -85,13 +90,15 @@ const shape = (items: ReturnType<typeof chatItems>) =>
         ? ["reply", item.text, item.withheld ?? false]
         : item.kind === "notice"
           ? ["notice", item.text]
-          : [
-              "tool",
-              item.name,
-              item.input,
-              item.result,
-              item.withheld ?? false,
-            ],
+          : item.kind === "reminder"
+            ? ["reminder", item.state, item.due, item.live ?? false]
+            : [
+                "tool",
+                item.name,
+                item.input,
+                item.result,
+                item.withheld ?? false,
+              ],
   );
 
 describe("a refused destination's address", () => {
@@ -963,5 +970,373 @@ describe("SessionChat's sides for a person's instruction", async () => {
     expect(html).toContain('data-side="other"');
     expect(html).not.toContain("session.channel");
     expect(html).not.toContain("Slack");
+  });
+});
+
+// 10:20 in Seoul, where the console tells time.
+const DUE = "2026-11-23T01:20:00.000Z";
+const LATER_DUE = "2026-11-23T01:30:00.000Z";
+const inAttempt = (
+  id: string,
+  attemptId: string | null,
+  minute: string,
+  payload: SessionEventFrame["payload"],
+): SessionEventFrame => ({ ...frame(id, "1", minute, payload), attemptId });
+const wakeup = (
+  id: string,
+  attemptId: string | null,
+  minute: string,
+  data: Record<string, unknown>,
+) =>
+  inAttempt(id, attemptId, minute, {
+    event: "system",
+    data: { type: "system", after_turn: true, ...data },
+  });
+const said = (
+  id: string,
+  attemptId: string | null,
+  minute: string,
+  text: string,
+) =>
+  inAttempt(id, attemptId, minute, {
+    event: "assistant",
+    data: { type: "assistant", text },
+  });
+const noFormat = (part: { key: string }) => part.key;
+const replies = (items: ReturnType<typeof chatItems>) =>
+  items.flatMap((item) =>
+    item.kind === "reply" ? [[item.text, item.reminder ?? false]] : [],
+  );
+
+describe("chatItems for wakeups the engine set itself (reminders)", () => {
+  test("a wakeup set is one line saying when, the one a person may turn off", () => {
+    const items = chatItems(
+      [
+        said("1", "a1", "1", "Started the build"),
+        wakeup("2", "a1", "2", { subtype: "wakeup_set", at: DUE }),
+      ],
+      [],
+      noFormat,
+    );
+    expect(shape(items)).toEqual([
+      ["reply", "Started the build", false],
+      ["reminder", "next", "2026-11-23T01:20:00.000Z", true],
+    ]);
+    expect(items[1]?.at).toBe("2026-11-23T01:02:00.000Z");
+  });
+
+  test("the answer a fired wakeup woke is headed as a reminder, and no other, with no cost of its own", () => {
+    const items = chatItems(
+      [
+        wakeup("2", "a1", "2", { subtype: "wakeup_set", at: DUE }),
+        wakeup("3", "a1", "3", { subtype: "wakeup_fired", at: DUE }),
+        said("4", "a1", "3", "PR #482 아직 리뷰 전이에요"),
+        said("5", "a1", "4", "Still waiting"),
+      ],
+      [],
+      noFormat,
+    );
+    expect(replies(items)).toEqual([
+      ["PR #482 아직 리뷰 전이에요", true],
+      ["Still waiting", false],
+    ]);
+    expect(items.find((item) => item.id === "4")).toEqual({
+      kind: "reply",
+      id: "4",
+      at: "2026-11-23T01:03:00.000Z",
+      text: "PR #482 아직 리뷰 전이에요",
+      error: false,
+      reminder: true,
+    });
+    // It fired: nothing is left to turn off.
+    expect(shape(items)[0]).toEqual([
+      "reminder",
+      "next",
+      "2026-11-23T01:20:00.000Z",
+      false,
+    ]);
+  });
+
+  test("an answer after the due time with no fired notice has no header", () => {
+    const items = chatItems(
+      [
+        wakeup("2", "a1", "2", { subtype: "wakeup_set", at: DUE }),
+        {
+          ...said("3", "a1", "3", "Background job done"),
+          occurredAt: "2026-11-23T01:21:00.000Z",
+        },
+      ],
+      [],
+      noFormat,
+    );
+    expect(replies(items)).toEqual([["Background job done", false]]);
+  });
+
+  test("a fired notice heads no answer of another attempt", () => {
+    const items = chatItems(
+      [
+        wakeup("3", "a1", "3", { subtype: "wakeup_fired", at: DUE }),
+        said("4", "a2", "4", "A new attempt's answer"),
+      ],
+      [],
+      noFormat,
+    );
+    expect(replies(items)).toEqual([["A new attempt's answer", false]]);
+  });
+
+  test("a dropped wakeup is one paused line with its reason, and the line that set it offers nothing more", () => {
+    const items = chatItems(
+      [
+        wakeup("2", "a1", "2", { subtype: "wakeup_set", at: DUE }),
+        wakeup("5", "a1", "5", {
+          subtype: "wakeup_dropped",
+          reason: "idle_exit",
+          at: DUE,
+        }),
+      ],
+      [],
+      noFormat,
+    );
+    expect(shape(items)).toEqual([
+      ["reminder", "next", "2026-11-23T01:20:00.000Z", false],
+      ["reminder", "idle_exit", "2026-11-23T01:20:00.000Z", false],
+    ]);
+  });
+
+  test("a later wakeup takes the earlier's place: only the newest may be turned off", () => {
+    const items = chatItems(
+      [
+        wakeup("2", "a1", "2", { subtype: "wakeup_set", at: DUE }),
+        wakeup("3", "a1", "3", { subtype: "wakeup_set", at: LATER_DUE }),
+      ],
+      [],
+      noFormat,
+    );
+    expect(shape(items)).toEqual([
+      ["reminder", "next", "2026-11-23T01:20:00.000Z", false],
+      ["reminder", "next", "2026-11-23T01:30:00.000Z", true],
+    ]);
+  });
+
+  test("an attempt that ended with a wakeup set is paused where the next attempt began", () => {
+    const items = chatItems(
+      [
+        wakeup("2", "a1", "2", { subtype: "wakeup_set", at: DUE }),
+        // A frame of no attempt says nothing of a1.
+        said("3", null, "3", "From the platform"),
+        said("6", "a2", "6", "Picked up again"),
+      ],
+      [],
+      noFormat,
+    );
+    expect(shape(items)).toEqual([
+      ["reminder", "next", "2026-11-23T01:20:00.000Z", false],
+      ["reply", "From the platform", false],
+      ["reminder", "ended", "2026-11-23T01:20:00.000Z", false],
+      ["reply", "Picked up again", false],
+    ]);
+    expect(items[2]?.at).toBe("2026-11-23T01:06:00.000Z");
+  });
+
+  test("a session that ended with a wakeup set says it paused", () => {
+    const events = [
+      wakeup("2", "a1", "2", { subtype: "wakeup_set", at: DUE }),
+      said("3", "a1", "3", "Done for now"),
+    ];
+    expect(shape(chatItems(events, [], noFormat, [], true))).toEqual([
+      ["reminder", "next", "2026-11-23T01:20:00.000Z", false],
+      ["reply", "Done for now", false],
+      ["reminder", "ended", "2026-11-23T01:20:00.000Z", false],
+    ]);
+    expect(shape(chatItems(events, [], noFormat, [], false))).toEqual([
+      ["reminder", "next", "2026-11-23T01:20:00.000Z", true],
+      ["reply", "Done for now", false],
+    ]);
+  });
+
+  test.each([
+    { subtype: "wakeup_dropped", reason: "later", at: DUE },
+    { subtype: "wakeup_dropped", reason: "toString", at: DUE },
+    { subtype: "wakeup_dropped", at: DUE },
+    { subtype: "later", at: DUE },
+    { subtype: "toString", at: DUE },
+    { subtype: "wakeup_set" },
+    {
+      subtype: "wakeup_set",
+      at: DUE,
+      engine_event: { name: "wakeup_set", category: "other" },
+    },
+  ])("draws no line for a notice it cannot read: %o", (data) => {
+    expect(chatItems([wakeup("2", "a1", "2", data)], [], noFormat)).toEqual([]);
+  });
+
+  test("a fired notice it cannot read heads nothing", () => {
+    const items = chatItems(
+      [
+        wakeup("3", "a1", "3", { subtype: "wakeup_fired" }),
+        said("4", "a1", "3", "An answer"),
+      ],
+      [],
+      noFormat,
+    );
+    expect(replies(items)).toEqual([["An answer", false]]);
+  });
+});
+
+describe("the reminder words", () => {
+  const REASONS = [
+    "idle_exit",
+    "drained",
+    "parked",
+    "turn_stopped",
+    "budget",
+    "repeated",
+    "turned_off",
+    "paused",
+    "failed",
+    "ended",
+  ] as const;
+
+  test("read in each language as the product says them", async () => {
+    const { defaultMessages } = await import("../messages/index.ts");
+    expect(
+      (["ko", "en", "ja"] as const).map((locale) => [
+        defaultMessages[locale]["session.chat.reminder"],
+        defaultMessages[locale]["session.chat.reminder.watching"],
+        defaultMessages[locale]["session.chat.reminder.next"],
+        defaultMessages[locale]["session.chat.reminder.turnOff"],
+        defaultMessages[locale]["session.chat.reminder.turnOffLabel"],
+        defaultMessages[locale]["session.chat.reminder.paused"],
+        defaultMessages[locale]["session.chat.reminder.paused.idle_exit"],
+      ]),
+    ).toEqual([
+      [
+        "리마인드",
+        "지켜보는 중",
+        "다음 리마인드 {time}",
+        "끄기",
+        "{time} 리마인드 끄기",
+        "리마인드 멈춤",
+        "작업이 쉬어 {time}의 다시 확인을 하지 못했습니다. 이어서 보려면 메시지를 보내 주세요.",
+      ],
+      [
+        "Reminder",
+        "Watching",
+        "Next reminder {time}",
+        "Turn off",
+        "Turn off the {time} reminder",
+        "Reminders paused",
+        "The work went idle, so the {time} check did not happen. Send a message to pick it up again.",
+      ],
+      [
+        "リマインド",
+        "見守り中",
+        "次のリマインド {time}",
+        "オフにする",
+        "{time}のリマインドをオフにする",
+        "リマインド停止中",
+        "作業が休止したため、{time}の再確認ができませんでした。続けるにはメッセージを送ってください。",
+      ],
+    ]);
+  });
+
+  test("name no ceiling, in any language", async () => {
+    const { defaultMessages } = await import("../messages/index.ts");
+    const words = (["ko", "en", "ja"] as const).flatMap((locale) =>
+      Object.entries(defaultMessages[locale]).filter(([key]) =>
+        key.startsWith("session.chat.reminder"),
+      ),
+    );
+    // Ten paused reasons and six other words, in three languages.
+    expect(words).toHaveLength(3 * (REASONS.length + 6));
+    expect(
+      words.filter(([, text]) =>
+        /상한|한도|limit|cap|quota|full|上限/i.test(text),
+      ),
+    ).toEqual([]);
+  });
+});
+
+describe("SessionChat's reminder lines", () => {
+  function chat(
+    events: SessionEventFrame[],
+    onTurnOff?: (attemptId: string | null) => void,
+  ) {
+    return render(
+      <QueryClientProvider client={new QueryClient()}>
+        <WerftProvider
+          client={{} as ApiClient}
+          locale="ko"
+          renderLink={({ children }) => <a href="/">{children}</a>}
+        >
+          <SessionChat
+            events={events}
+            state="open"
+            {...(onTurnOff ? { onTurnOff } : {})}
+          />
+        </WerftProvider>
+      </QueryClientProvider>,
+    );
+  }
+  const WOKEN = [
+    wakeup("2", "a1", "2", { subtype: "wakeup_set", at: DUE }),
+    wakeup("3", "a1", "3", { subtype: "wakeup_fired", at: DUE }),
+    said("4", "a1", "3", "PR #482 아직 리뷰 전이에요"),
+    wakeup("5", "a1", "4", { subtype: "wakeup_set", at: LATER_DUE }),
+  ];
+
+  test("heads the woken answer with the word alone, beside its time, and no cost", () => {
+    const view = chat(WOKEN);
+    const answer = view
+      .getByText("PR #482 아직 리뷰 전이에요")
+      .closest("[data-slot='chat-message']");
+    expect(answer?.querySelector("header")?.textContent).toBe(
+      "에이전트10:03리마인드",
+    );
+    expect(answer?.textContent).not.toMatch(/\$|USD|비용/);
+    view.unmount();
+  });
+
+  test("names the turn-off button by the line's time and keeps focus on the line", async () => {
+    const onTurnOff = mock();
+    const view = chat(WOKEN, onTurnOff);
+    // Only the newest wakeup still set offers it.
+    expect(
+      view.getAllByRole("button").map((button) => button.textContent),
+    ).toEqual(["끄기"]);
+    const button = view.getByRole("button", {
+      name: "10:30 리마인드 끄기",
+    });
+    await act(async () => button.focus());
+    const user = await setupUser();
+    await user.keyboard("{Enter}");
+    expect(onTurnOff).toHaveBeenCalledTimes(1);
+    expect(onTurnOff).toHaveBeenCalledWith("a1");
+    expect(view.queryByRole("button")).toBeNull();
+    expect(document.activeElement?.textContent).toBe("다음 리마인드 10:30");
+    view.unmount();
+  });
+
+  test("offers no button without the way to turn reminders off", () => {
+    const view = chat(WOKEN);
+    expect(view.getByText("다음 리마인드 10:30")).toBeTruthy();
+    expect(view.queryByRole("button")).toBeNull();
+    view.unmount();
+  });
+
+  test("says why a reminder paused", () => {
+    const view = chat([
+      wakeup("2", "a1", "2", {
+        subtype: "wakeup_dropped",
+        reason: "turned_off",
+        at: DUE,
+      }),
+    ]);
+    expect(
+      view.getByText(
+        "리마인드 멈춤 · 리마인드를 꺼서 10:20의 다시 확인을 하지 못했습니다. 이어서 보려면 메시지를 보내 주세요.",
+      ),
+    ).toBeTruthy();
+    view.unmount();
   });
 });

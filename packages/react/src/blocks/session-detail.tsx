@@ -9,6 +9,7 @@ import type {
 } from "@werft-ai/contracts";
 import {
   BUDGET_ACCOUNT_EVENT_MESSAGES,
+  ENDED_SESSION_STATUSES,
   isCutOffTurnReason,
 } from "@werft-ai/contracts";
 import {
@@ -431,6 +432,9 @@ export function SessionDetail({
             agentName={detail.agent?.name}
             viewerUserId={viewerUserId}
             working={working}
+            ended={ENDED_SESSION_STATUSES.some(
+              (status) => status === detail.status,
+            )}
             after={
               <>
                 {waiting}

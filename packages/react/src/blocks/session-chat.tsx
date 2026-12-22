@@ -14,6 +14,8 @@ import {
   TURN_WORKSPACE_QUOTA_EXCEEDED_REASON,
   type TurnSummary,
   unrestoredPathsOf,
+  type WakeupDropReason,
+  wakeupNoticeOf,
 } from "@werft-ai/contracts";
 import {
   Alert,
@@ -30,7 +32,14 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@werft-ai/ui";
-import { type JSX, type ReactNode, useEffect, useMemo, useRef } from "react";
+import {
+  type JSX,
+  type ReactNode,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { Markdown, turnSummaryText } from "../components/index.ts";
 import { inputText } from "../components/session/input-text.ts";
 import type {
@@ -71,6 +80,28 @@ export type ChatItem =
       readonly workerGone?: boolean;
       /** The notice's words when the reason has its own (`cutOffReasonWords`). */
       readonly cutOffWords?: ReturnType<typeof cutOffReasonWords>;
+      /**
+       * The answer the engine gave when a wakeup it set came due, with no
+       * input: headed as a reminder. Its cost is in the session's and the
+       * next turn's, never shown here.
+       */
+      readonly reminder?: true;
+    }
+  | {
+      /**
+       * A wakeup the engine set for itself: `next` while it is still to come,
+       * else why it went without firing; `ended` when its attempt ended with
+       * it still set, which no event says.
+       */
+      readonly kind: "reminder";
+      readonly id: string;
+      readonly at: string;
+      /** When the wakeup was due. */
+      readonly due: string;
+      readonly state: "next" | WakeupDropReason | "ended";
+      readonly attemptId: string | null;
+      /** The attempt's newest wakeup, still set: the one a person may turn off. */
+      readonly live?: true;
     }
   | {
       readonly kind: "tool";
@@ -120,6 +151,8 @@ export function chatItems(
   formatMessage: Parameters<typeof turnSummaryText>[1],
   /** Lines no event carries, such as refused destinations, put in by time. */
   notices: readonly Extract<ChatItem, { kind: "notice" }>[] = [],
+  /** The session has ended: no wakeup still set will fire. */
+  ended = false,
 ): ChatItem[] {
   // A frame marked withheld withholds its whole turn, its instruction and
   // the frames streamed before the delete too, whatever turns were read.
@@ -166,11 +199,31 @@ export function chatItems(
   const tools = new Map<string, number>();
   const seen = new Set<string>();
   const stepsBack = new Set<string>();
+  // By attempt: the line of its newest wakeup still set, and whether its
+  // next reply is the one a wakeup woke for.
+  const setWakeups = new Map<string | null, number>();
+  const woken = new Set<string | null>();
+  const endWakeup = (index: number, at: string) => {
+    const line = items[index];
+    if (line?.kind !== "reminder") return;
+    items.push({ ...line, id: `ended:${line.id}`, at, state: "ended" });
+  };
+  let lastAt: string | undefined;
   for (const frame of events) {
     // A resumed stream may deliver a frame twice.
     if (seen.has(frame.id)) continue;
     seen.add(frame.id);
     const { payload } = frame;
+    lastAt = frame.occurredAt;
+    // One attempt runs at a time: another's frame means the earlier ended,
+    // and the wakeups set in its engine went with it.
+    if (frame.attemptId !== null) {
+      for (const [attempt, index] of setWakeups) {
+        if (attempt === null || attempt === frame.attemptId) continue;
+        endWakeup(index, frame.occurredAt);
+        setWakeups.delete(attempt);
+      }
+    }
     const withheld =
       frame.sourceDeletedAt !== undefined ||
       (frame.turnId !== null && withheldTurns.has(frame.turnId));
@@ -223,6 +276,26 @@ export function chatItems(
           error: true,
         });
       }
+      continue;
+    }
+    const wakeup =
+      payload.event === "system" ? wakeupNoticeOf(payload.data) : null;
+    if (wakeup?.kind === "fired") {
+      woken.add(frame.attemptId);
+      setWakeups.delete(frame.attemptId);
+      continue;
+    }
+    if (wakeup !== null) {
+      if (wakeup.kind === "set") setWakeups.set(frame.attemptId, items.length);
+      else setWakeups.delete(frame.attemptId);
+      items.push({
+        kind: "reminder",
+        id: frame.id,
+        at: frame.occurredAt,
+        due: wakeup.at,
+        state: wakeup.kind === "set" ? "next" : wakeup.reason,
+        attemptId: frame.attemptId,
+      });
       continue;
     }
     if (payload.event === "system") {
@@ -368,12 +441,14 @@ export function chatItems(
     }
     const presentation = presentTurnEvent(payload);
     if (presentation.reply?.trim()) {
+      const reminder = woken.delete(frame.attemptId);
       items.push({
         kind: "reply",
         id: frame.id,
         at: frame.occurredAt,
         text: presentation.reply as string,
         error: presentation.error === true,
+        ...(reminder ? { reminder: true as const } : {}),
       });
     }
     if (call !== null && !tools.has(call.id)) {
@@ -414,6 +489,12 @@ export function chatItems(
         cutOffWords: cutOffReasonWords(turn.terminal_reason),
       });
     }
+  }
+  for (const index of setWakeups.values()) {
+    const line = items[index];
+    if (line?.kind !== "reminder") continue;
+    if (ended) endWakeup(index, lastAt ?? line.at);
+    else items[index] = { ...line, live: true };
   }
   items.push(...notices);
   // Stable: a turn's message stays ahead of the events it started.
@@ -481,6 +562,10 @@ export interface SessionChatProps {
   readonly noApproverAction?: () => ReactNode;
   /** Whose words sit on the right; any other person's sit left, with their channel. */
   readonly viewerUserId?: string | undefined;
+  /** The session has ended, so a wakeup still set will not fire. */
+  readonly ended?: boolean;
+  /** Turns off the wakeups of an attempt; without it no line offers to. */
+  readonly onTurnOff?: (attemptId: string | null) => void;
 }
 
 // A drop or two passes unannounced: the stream is back before the reader
@@ -546,6 +631,61 @@ export function StreamRestMark({
   );
 }
 
+/**
+ * A wakeup's grey line: when it comes, with the way to turn it off on the
+ * newest still set, or why it went without firing.
+ */
+function ReminderLine({
+  item,
+  onTurnOff,
+}: {
+  readonly item: Extract<ChatItem, { kind: "reminder" }>;
+  readonly onTurnOff?: ((attemptId: string | null) => void) | undefined;
+}) {
+  const { t, locale } = useBlockText();
+  const line = useRef<HTMLParagraphElement>(null);
+  const [off, setOff] = useState(false);
+  const due = formatClockTime(item.due, locale);
+  if (item.state !== "next") {
+    return (
+      <Text variant="meta" className="text-center">
+        {t("session.chat.reminder.paused")} ·{" "}
+        {t(`session.chat.reminder.paused.${item.state}`, { time: due })}
+      </Text>
+    );
+  }
+  return (
+    <Text
+      ref={line}
+      tabIndex={-1}
+      variant="meta"
+      className="rounded-sm text-center focus-visible:outline-2 focus-visible:outline-focus-ring focus-visible:outline-offset-2"
+    >
+      {t("session.chat.reminder.next", { time: due })}
+      {item.live && onTurnOff && !off ? (
+        <>
+          {" · "}
+          <Button
+            type="button"
+            variant="link"
+            size="sm"
+            className="h-auto px-0 text-caption"
+            aria-label={t("session.chat.reminder.turnOffLabel", { time: due })}
+            onClick={() => {
+              onTurnOff(item.attemptId);
+              setOff(true);
+              // The button goes: focus stays on its line, not the page's top.
+              line.current?.focus();
+            }}
+          >
+            {t("session.chat.reminder.turnOff")}
+          </Button>
+        </>
+      ) : null}
+    </Text>
+  );
+}
+
 /** The session's conversation, the person on the right and the agent left. */
 export function SessionChat({
   events,
@@ -562,6 +702,8 @@ export function SessionChat({
   lostTurnAction,
   noApproverAction,
   viewerUserId,
+  ended = false,
+  onTurnOff,
 }: SessionChatProps): JSX.Element {
   const { t, formatMessage, locale } = useBlockText();
   // Without a known viewer or a recorded sender, no one's words are claimed as the viewer's.
@@ -604,8 +746,9 @@ export function SessionChat({
             destination: destinationOf(denial),
           }),
         })),
+        ended,
       ),
-    [events, turns, egressDenials, formatMessage, t],
+    [events, turns, egressDenials, formatMessage, t, ended],
   );
   // The chat draws no status lines; a screen reader still hears the latest.
   const lastStatus = [...events]
@@ -732,6 +875,8 @@ export function SessionChat({
                   {time(item.at)} · {item.text}
                   {item.noApprover ? noApproverAction?.() : null}
                 </Text>
+              ) : item.kind === "reminder" ? (
+                <ReminderLine item={item} onTurnOff={onTurnOff} />
               ) : item.kind === "user" ? (
                 <ChatMessage
                   side={mine(item.turn) ? "self" : "other"}
@@ -765,6 +910,13 @@ export function SessionChat({
                   side="other"
                   author={agent}
                   time={time(item.at)}
+                  source={
+                    item.reminder ? (
+                      <span className="text-muted-foreground">
+                        {t("session.chat.reminder")}
+                      </span>
+                    ) : null
+                  }
                   tone={item.error ? "error" : "default"}
                 >
                   {item.withheld ? (

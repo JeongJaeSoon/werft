@@ -23,6 +23,7 @@ const {
   SESSION_OVERVIEW_TEMPLATE,
   SessionOverviewRow,
   SessionOverviewTable,
+  sessionReminderOf,
 } = await import("./session-overview.tsx");
 const { StatusLabel } = await import("../status/status-label.tsx");
 const { sessionWaitMessage, withWaitPlace } = await import(
@@ -441,6 +442,38 @@ describe("SessionRow", () => {
       ["session", "neutral"],
       ["admission", "caution"],
     ]);
+  });
+});
+
+describe("sessionReminderOf", () => {
+  const at = "2026-11-23T01:20:00.000Z";
+  const of = (wakeup: unknown) =>
+    sessionReminderOf({ ...SESSION, wakeup } as SessionSummary);
+
+  test("reads a wakeup still to come and one that went without firing", () => {
+    expect(of({ state: "next", at })).toEqual({
+      state: "next",
+      at: "2026-11-23T01:20:00.000Z",
+    });
+    expect(of({ state: "paused", at })).toEqual({
+      state: "paused",
+      at: "2026-11-23T01:20:00.000Z",
+    });
+  });
+
+  test.each([
+    [{ state: "later", at }],
+    [{ state: "toString", at }],
+    [{ state: "next" }],
+    [{ state: "next", at: "soon" }],
+    [null],
+    [undefined],
+  ])("reads none from a wakeup it cannot read: %o", (wakeup) => {
+    expect(of(wakeup)).toBeNull();
+  });
+
+  test("reads none from a summary without the field, as from an older server", () => {
+    expect(sessionReminderOf(SESSION)).toBeNull();
   });
 });
 

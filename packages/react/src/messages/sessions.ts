@@ -3,6 +3,7 @@ import {
   budgetRefusalsJa,
   budgetRefusalsKo,
 } from "./budget-refusals.ts";
+import { remindersEn, remindersJa, remindersKo } from "./reminders.ts";
 
 /**
  * The session module's default messages. The web console spreads them into
@@ -236,6 +237,7 @@ export const sessionsKo = {
     "작업 공간이 한도를 넘어 이 요청을 멈췄습니다. 파일을 줄인 뒤 다시 요청해 주세요.",
   "session.chat.input": "입력",
   "session.chat.result": "결과",
+  ...remindersKo,
   "session.info.tokens": "토큰",
   "session.share.title": "공유 범위",
   "session.share.private": "나만 보기",
@@ -727,6 +729,7 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
     "The workspace passed its limit, so this request stopped. Remove some files, then ask again.",
   "session.chat.input": "Input",
   "session.chat.result": "Result",
+  ...remindersEn,
   "session.info.tokens": "Tokens",
   "session.share.title": "Shared with",
   "session.share.private": "Only me",
@@ -1215,6 +1218,7 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
     "作業スペースが上限を超えたため、この依頼を止めました。ファイルを減らしてから、もう一度依頼してください。",
   "session.chat.input": "入力",
   "session.chat.result": "結果",
+  ...remindersJa,
   "session.info.tokens": "トークン",
   "session.share.title": "共有範囲",
   "session.share.private": "自分だけ",
