@@ -77,6 +77,7 @@ import {
   ROUTINE_TURN_TAKE_MS,
   type RoutineCreateInput,
   SecretKey,
+  SessionServiceError,
 } from "@werft-ai/platform";
 import { startFakeSlackApi } from "@werft-ai/testkit/fakes/slack";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
@@ -2060,7 +2061,7 @@ describe.each(ENGINES)("a routine's runs (%s)", (engine) => {
   );
 
   describe("[Pause] on a run's line", () => {
-    const pauser = () =>
+    const pauser = (bindings = createPostgresSurfaceBindingStore(db)) =>
       slackRoutinePauser({
         db,
         secrets: () => createPostgresSecretStore(db, key),
@@ -2074,7 +2075,7 @@ describe.each(ENGINES)("a routine's runs (%s)", (engine) => {
         }).authorization,
         agents: createPostgresAgentIdentityStore(db),
         links: createPostgresLinkedAccountStore(db),
-        bindings: createPostgresSurfaceBindingStore(db),
+        bindings,
         consoleOrigin: null,
       });
     const press = (
@@ -2151,8 +2152,9 @@ describe.each(ENGINES)("a routine's runs (%s)", (engine) => {
       fixture: Fixture,
       routineId: string,
       more: Partial<Parameters<ReturnType<typeof pauser>["resume"]>[0]> = {},
+      by = pauser(),
     ) =>
-      pauser().resume({
+      by.resume({
         agentId: fixture.agentId,
         workspaceId: fixture.workspaceId,
         slackAppId: fixture.slackAppId,
@@ -2195,6 +2197,25 @@ describe.each(ENGINES)("a routine's runs (%s)", (engine) => {
       expect(await press(fixture, routine.id)).toBe("paused");
       expect(await resume(fixture, routine.id)).toBe("resumed");
       expect(await routineNow(fixture, routine.id)).toEqual(["on", null]);
+    });
+
+    test("[Turn back on]: a server error is thrown, not told as a refusal; the routine stays paused", async () => {
+      const fixture = await agentInSlack();
+      const routine = await routineOf(fixture);
+      expect(await press(fixture, routine.id)).toBe("paused");
+      const failing = pauser({
+        ...createPostgresSurfaceBindingStore(db),
+        findLiveSlackChannel: async () => {
+          throw new SessionServiceError("BACKEND_UNAVAILABLE", "busy");
+        },
+      });
+      await expect(resume(fixture, routine.id, {}, failing)).rejects.toThrow(
+        "busy",
+      );
+      expect(await routineNow(fixture, routine.id)).toEqual([
+        "paused",
+        "person",
+      ]);
     });
 
     test("[Turn back on] from a Slack account linked to no one is refused as unlinked, judged at each press; the routine stays paused", async () => {
