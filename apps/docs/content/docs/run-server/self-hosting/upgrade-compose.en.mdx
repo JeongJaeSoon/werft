@@ -133,6 +133,26 @@ For releases up through `v0.6.13`, follow the corresponding version sections in 
 <a id="비공개-채널의-옛-세션을-옮기는-릴리스" />
 <a id="the-release-that-moves-old-private-channel-sessions" />
 
+<a id="v0616-다음-판으로-올릴-때" />
+### Upgrading past `v0.6.16`
+
+<a id="권한-판정이-달라지는-릴리스" />
+#### Release that changes permission decisions
+
+The `v0.6.16` migration `0676_workspace_permissions` added the table for roles, permission groups and assignments. Existing members, teams and limits do not change, and a workspace with no saved assignments is judged by base roles. On top of that, this release changes these decisions.
+
+- **Usage.** An agent's usage is for its responsible team, its admins and workspace admins. After the responsible team changes, the new team sees past usage too. Usage by person is for workspace admins only.
+- **Running turns.** A turn stops when the person or key that requested it could no longer send that input. This covers a revoked or expired API key, an ended session share, lost use of the agent and a disconnected Slack account.
+- **Deleted agents.** Their sessions are read-only, and work running in them stops.
+- **Primary owner.** Assigned denials do not apply to them.
+
+Upgrade in this order.
+
+1. When upgrading from `v0.6.16`, open **Roles and permissions** in the console and save the current permission document with **Export**.
+2. Back up and upgrade with the [steps](#단계) above. Bring the server, workers and console to the same release.
+3. In **Effective access**, check the results for a few admins and members.
+4. If only the permission document is wrong, follow [Undo a change](/roles-and-permissions#undo). Once you have saved assignments, do not roll back to `v0.6.15` or earlier. Those releases do not know about assignments and would not apply your denials.
+
 <a id="v0615-다음-판으로-올릴-때" />
 ### Upgrading past `v0.6.15`
 

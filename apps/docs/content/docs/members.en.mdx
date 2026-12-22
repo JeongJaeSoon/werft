@@ -5,7 +5,7 @@ description: Invite, change roles for, and disable workspace members, and manage
 
 This page explains how workspace admins invite members, change workspace roles, disable or re-enable accounts, and manage teams and team roles (`lead` and `member`).
 
-A workspace has two roles: `admin` and `member`. Because Werft does not send invitation emails, an admin creates an invite link and hands it directly to the invitee, who opens the link to join. Teams group members so they can be assigned as an agent's responsible team or admin.
+A workspace's base roles are `admin` and `member`, and one admin is the primary owner. Roles, permission groups and individual exceptions divide permissions further ([Roles and permissions](/roles-and-permissions)). Because Werft does not send invitation emails, an admin creates an invite link and hands it directly to the invitee, who opens the link to join. Teams group members so they can be assigned as an agent's responsible team or admin.
 
 ## Creating an invite link
 
@@ -115,11 +115,7 @@ For session takeover and suspending an account across the installation, see [Off
 
 ## Assign roles and permissions
 
-Admins can adjust access for teams and individuals in **Roles and permissions** while keeping the two base roles. For example, a reviewer can read the audit log. Reading a session outside its share still requires the primary owner to give a reason and a reference.
-
-1. In **Roles and groups**, create a group that allows `audit_log.read`. You can combine several groups in a role.
-2. In **Assignments**, choose a team or member. Select one or more roles and groups, or set an exception for an action. A denial from any source takes precedence. The one exception is the primary owner: no denial applies to them, and none can name them directly.
-3. Select **Review changes** and check additions, edits and removals before saving. In **Effective access**, choose a member to see the saved decisions and their sources.
+Admins can adjust access for teams and individuals in **Roles and permissions** while keeping their base roles. See [Roles and permissions](/roles-and-permissions) for the actions you can assign, what happens when a grant and a denial overlap, and the steps. No denial applies to the primary owner, and none can name them directly.
 
 Revoking submission access interrupts a turn that person requested. So does revoking the API key that started it, no longer sharing the session with them, or taking away their use of the agent. The turn continues if they can still reach the session another way. Queued inputs are checked again before execution. Assignments of a disabled member or team are kept and apply again once it is re-enabled. Export the current policy before importing JSON or YAML. An import replaces the entire policy for the same workspace.
 

@@ -156,7 +156,7 @@ Opening a PR is separate from approval eligibility: any caller allowed to send i
 
 The creator becomes an agent's administrator, and every agent has one **responsible team** that can be changed but never cleared (non-admins can only pick a team they belong to). Every member (`lead` and `member`) of the responsible team administers the agent. For agents held by the **holding team**, only its `lead` members administer the agent while `member` has read-only access.
 
-Even a workspace `member` who administers an agent can edit the card, create and activate releases, bind credentials, manage administrators, and issue agent keys. Only workspace admins can add a team as administrator; a `member` administrator can add/remove people and remove existing teams. Direct SQL/script inserts into `agents` must insert an `agent_admins` or `agent_admin_teams` row in the same transaction or commit fails. Team roles (`lead` and `member`) are managed on the team screen.
+Even a workspace `member` who administers an agent can edit the card, create and activate releases, bind credentials, manage administrators, and issue agent keys. Only workspace admins can add a team as administrator; a `member` administrator can add/remove people and remove existing teams. Direct SQL/script inserts into `agents` must insert an `agent_admins` or `agent_admin_teams` row in the same transaction or commit fails. Team roles (`lead` and `member`) are managed on the team screen. The table in [Roles and permissions](/roles-and-permissions#agent-relations) shows what each relation to an agent allows.
 
 | Role | Read agent info | Read settings, bindings, receipts | Change settings |
 | --- | --- | --- | --- |

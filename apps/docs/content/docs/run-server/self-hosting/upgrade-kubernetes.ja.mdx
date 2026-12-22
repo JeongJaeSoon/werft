@@ -226,6 +226,10 @@ scheduler は、worker が終了して 24 時間を過ぎた開いているセ�
 
 サポート窓口・ローリング更新・checkpoint 復元契約の詳細は[単一サーバーアップグレードのアップグレード互換性](/run-server/self-hosting/upgrade-compose#업그레이드-호환성)、drain 規則は[実行隔離](/run-server/self-hosting/explanation/isolation#계약이-오를-때-claim된-worker의-drain)、空 bucket の起動拒否は[checkpoint bucket 準備](/run-server/self-hosting/prepare-storage#비워진-bucket)と[バックアップと復元](/run-server/self-hosting/backup-and-restore#kubernetes-설치)を参照してください。
 
+### 権限の判定が変わるリリース [#권한-판정이-달라지는-릴리스]
+
+`v0.6.16` より後の版では、使用量を見られる範囲と、権限を失った人のターンを止める条件が変わります。権限の表は `v0.6.16` の migrate Job が追加し、割り当てを保存していないワークスペースは基本ロールどおりに判定します。変わる判定、上げる前の作業、確認と元に戻す手順は[単一サーバーアップグレードの該当リリースの節](/run-server/self-hosting/upgrade-compose#권한-판정이-달라지는-릴리스)を参照してください。上げるコマンドは上の[手順](#단계)に従います。
+
 ### 古い egress values を削除したリリース [#옛-egress-values를-없앤-릴리스]
 
 `v0.6.15` より後の版では chart values の `config.egress.allowlist`・`config.egress.privateAllowlist` はなく、書いても無視されます。上げる前の確認は[単一サーバーアップグレードの該当リリースの節](/run-server/self-hosting/upgrade-compose#옛-egress-env를-받기만-하던-줄을-지우는-릴리스)を参照してください。

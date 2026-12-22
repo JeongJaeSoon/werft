@@ -2,175 +2,27 @@ import { describe, expect, test } from "bun:test";
 import {
   AUTHORIZATION_ACTION_VALUES,
   type AuthorizationAction,
-  type AuthorizationResource,
   actionAppliesTo,
   type PermissionSource,
-  type Principal,
-  SESSION_SCOPE_VALUES,
-  type SessionScope,
-  scopesForRole,
-  type WorkspaceRole,
 } from "@werft-ai/contracts";
-import { permissionMatrix } from "./permission-policy.ts";
 import {
-  type AgentAuthority,
-  callerFor,
-  createAuthorizationPolicy,
-  type SessionAccess,
-} from "./policy.ts";
+  COLUMNS,
+  type Column,
+  on,
+  onAgent,
+  onSession,
+  onWorkspace,
+  PEOPLE,
+  type Person,
+  PLACE,
+  reason,
+  roleOf,
+  type Target,
+  type World,
+} from "../testing/decision-world.ts";
+import { permissionMatrix } from "./permission-policy.ts";
 
 const id = () => crypto.randomUUID();
-const WORKSPACE = id();
-const AGENT = id();
-const SESSION = id();
-const KEY = id();
-const PLACE = {
-  conversationId: id(),
-  agentId: AGENT,
-  channelId: "G0PRIVATE",
-};
-
-// Everyone but the primary owner and the admin is a member. `team` staffs the
-// agent's managing team without administering it; `outside` only uses it.
-const PEOPLE = {
-  primary: id(),
-  admin: id(),
-  agent_admin: id(),
-  team: id(),
-  outside: id(),
-};
-type Person = keyof typeof PEOPLE;
-const COLUMNS = [
-  ...(Object.keys(PEOPLE) as Person[]),
-  "agent_key",
-  // The primary owner's own, so what it is refused is refused to every key.
-  "personal_key",
-] as const;
-type Column = (typeof COLUMNS)[number];
-const roleOf = (column: Column): WorkspaceRole =>
-  column === "primary" || column === "admin" || column === "personal_key"
-    ? "admin"
-    : "member";
-
-type World = {
-  agents?: Partial<AgentAuthority>;
-  sessions?: Partial<SessionAccess>;
-  sources?: PermissionSource[];
-  keyScopes?: readonly SessionScope[];
-  ownerScope?: string;
-};
-
-/** The reason a request gets; `ok` is an allow. */
-async function reason(
-  column: Column,
-  action: AuthorizationAction,
-  resource: Omit<AuthorizationResource, "owner_scope">,
-  world: World = {},
-) {
-  const role = roleOf(column);
-  const key = column === "agent_key" || column === "personal_key";
-  const principal: Principal = key
-    ? {
-        kind: "api_key",
-        id: KEY,
-        owner_id: WORKSPACE,
-        workspace_id: WORKSPACE,
-        scopes: [...(world.keyScopes ?? SESSION_SCOPE_VALUES)],
-      }
-    : {
-        kind: "user",
-        id: PEOPLE[column],
-        workspace_id: WORKSPACE,
-        role,
-        scopes: [...scopesForRole(role)],
-      };
-  const caller = callerFor(principal, { kind: key ? "api" : "web" }, id(), {
-    creatorId: column === "personal_key" ? PEOPLE.primary : null,
-  });
-  const inside = async (_w: string, _a: string, userId: string) =>
-    userId === PEOPLE.agent_admin || userId === PEOPLE.team;
-  const policy = createAuthorizationPolicy({
-    identity: {
-      reread: async (subject) => ({
-        status: "ok",
-        principal: subject.principal,
-        ...(column === "primary" ? { primaryOwner: true as const } : {}),
-        ...(column === "agent_key" ? { keyAgentId: AGENT } : {}),
-        ...(column === "personal_key"
-          ? { keyCreator: { userId: PEOPLE.primary, role } }
-          : {}),
-      }),
-    },
-    permissions: { sources: async () => world.sources ?? [] },
-    agents: {
-      agentOf: async () => AGENT,
-      isAdmin: async (_w, _a, userId) => userId === PEOPLE.agent_admin,
-      isInside: inside,
-      ...world.agents,
-    },
-    // An agent key's session, which every person of the workspace sees.
-    sessions: {
-      visibleTo: async () => true,
-      originOf: async () => ({ creatorUserId: null, creatorApiKeyId: id() }),
-      cleanedUp: async () => null,
-      ...world.sessions,
-    },
-    conversations: {
-      placeOf: async () => ({
-        kind: "channel",
-        agentId: AGENT,
-        channelId: "C0PUBLIC",
-        private: false,
-      }),
-      slackLinked: async () => true,
-      isMember: async () => true,
-      archived: async () => false,
-      listening: async () => "mention",
-    },
-    bindings: {
-      // The policy reads these three columns alone.
-      findBinding: async () =>
-        ({
-          agentId: AGENT,
-          channelId: PLACE.channelId,
-          channelKind: "private_channel",
-        }) as never,
-    },
-    channelMembers: {
-      isMember: async () => false,
-      membership: async () => "member",
-      cachedMembership: async () => "not_member",
-      answerMembership: async () => "not_member",
-    },
-  });
-  const decision = await policy.authorize({
-    subject: {
-      ...caller.subject,
-      ...(action === "session.audit_read"
-        ? {
-            justification: "Reviewing an incident",
-            justification_category: "security_incident",
-            justification_reference: "INC-1",
-          }
-        : {}),
-    },
-    action,
-    resource: { ...resource, owner_scope: world.ownerScope ?? WORKSPACE },
-    request_id: caller.requestId,
-  });
-  expect(decision.outcome).toBe(
-    decision.reason_code === "ok" ? "allow" : "deny",
-  );
-  return decision.reason_code;
-}
-
-const on = (kind: AuthorizationResource["kind"], target = id()) => ({
-  kind,
-  id: target,
-});
-const onWorkspace = on("workspace", WORKSPACE);
-const onAgent = on("agent", AGENT);
-const onSession = on("session", SESSION);
 
 const PRIMARY_OWNER = "o......";
 const MANAGERS = "oo.....";
@@ -184,10 +36,7 @@ const NOBODY = ".......";
 // agent's admin, its team, a member outside it, its key, the primary owner's
 // personal key. One row per action, so a change of who may do what is a
 // change of its row here.
-const MATRIX: Record<
-  AuthorizationAction,
-  [Omit<AuthorizationResource, "owner_scope">, string]
-> = {
+const MATRIX: Record<AuthorizationAction, [Target, string]> = {
   "workspace.read": [onWorkspace, PEOPLE_ONLY],
   "workspace.manage": [onWorkspace, MANAGERS],
   "workspace.emergency_stop": [onWorkspace, MANAGERS],
