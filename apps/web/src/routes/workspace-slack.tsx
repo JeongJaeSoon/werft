@@ -29,6 +29,8 @@ import {
   IntegrationHeader,
   Link,
   RowListItem,
+  RowMenu,
+  RowMenuItem,
   SettingsSection,
   Skeleton,
   Steps,
@@ -57,7 +59,6 @@ import { focusLeftBehind } from "../components/focus.ts";
 import { LoadFailure } from "../components/load-failure.tsx";
 import { type Outcome, OutcomeLine } from "../components/outcome.tsx";
 import { reasonCode } from "../components/refusal.ts";
-import { RowMenu, RowMenuItem } from "../components/row-menu.tsx";
 import { useI18n } from "../i18n/i18n.tsx";
 import { IntegrationsLayout } from "./integrations.tsx";
 import { type OnOutcome, SECTIONS, SlackGuest } from "./workspace-settings.tsx";

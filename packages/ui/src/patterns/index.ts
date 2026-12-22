@@ -178,6 +178,12 @@ export {
 } from "./request-card.tsx";
 export { RowAction, type RowActionProps } from "./row-action.tsx";
 export {
+  focusBack,
+  RowMenu,
+  RowMenuItem,
+  RowMenuLink,
+} from "./row-menu.tsx";
+export {
   SecretField,
   type SecretFieldProps,
 } from "./secret-field.tsx";

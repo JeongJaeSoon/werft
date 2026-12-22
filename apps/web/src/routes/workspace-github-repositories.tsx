@@ -24,6 +24,7 @@ import {
   FieldDescription,
   FieldError,
   FieldLabel,
+  focusBack,
   GridTable,
   GridTableCell,
   GridTableColumnHeader,
@@ -33,6 +34,8 @@ import {
   Input,
   NativeSelect,
   NativeSelectOption,
+  RowMenu,
+  RowMenuItem,
   Skeleton,
   Text,
 } from "@werft-ai/ui";
@@ -46,7 +49,6 @@ import {
 import { FormError } from "../components/auth-page.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
 import { reasonCode } from "../components/refusal.ts";
-import { focusBack, RowMenu, RowMenuItem } from "../components/row-menu.tsx";
 import { useI18n } from "../i18n/i18n.tsx";
 import {
   installationUnusable,
