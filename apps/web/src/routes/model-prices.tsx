@@ -176,6 +176,7 @@ export function ModelPrices() {
                 align={["start", "end", "end", "end", "end", "end"]}
                 narrowAt={640}
                 narrowCards
+                cardColumns={3}
                 framed
               >
                 <GridTableHeader>
