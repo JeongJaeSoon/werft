@@ -125,7 +125,7 @@ async function toastSaid(): Promise<string> {
 }
 
 describe("대화 런타임 자리", () => {
-  test("확인 창은 취소로 닫히고, 거두기를 보내는 동안에는 닫히지도 다시 눌리지도 않는다", async () => {
+  test("확인 창은 취소로 닫히고, 연결 끊기를 보내는 동안에는 닫히지도 다시 눌리지도 않는다", async () => {
     const user = await setupUser();
     const id = crypto.randomUUID();
     renderAt(PAGE, {
@@ -154,7 +154,7 @@ describe("대화 런타임 자리", () => {
     });
     const ask = async () => {
       await user.click(
-        await screen.findByRole("button", { name: "runtime-a 자리 거두기" }),
+        await screen.findByRole("button", { name: "runtime-a 자리 연결 끊기" }),
       );
       return screen.findByRole("dialog");
     };
@@ -165,7 +165,7 @@ describe("대화 런타임 자리", () => {
     await user.click(within(cancelled).getByRole("button", { name: "취소" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
 
-    const confirm = within(await ask()).getByRole("button", { name: "거두기" });
+    const confirm = within(await ask()).getByRole("button", { name: "연결 끊기" });
     await user.click(confirm);
     await waitFor(() => expect(confirm.hasAttribute("disabled")).toBe(true));
     await user.keyboard("{Escape}");
@@ -201,7 +201,7 @@ describe("대화 런타임 자리", () => {
     expect(Object.keys(conversationRuntimesJa).sort()).toEqual(keys);
   });
 
-  test("줄마다 자리, 등록 길, 등록한 때, 마지막으로 쓰인 때, 동시 턴 수, 쥔 턴 수, 상태가 보인다", async () => {
+  test("줄마다 자리, 등록 방식, 등록한 때, 마지막으로 쓰인 때, 동시 턴 수, 처리 중인 턴, 상태가 보인다", async () => {
     const pod = tokenOf();
     const compose = tokenOf({
       seat: "conversation-runtime-1",
@@ -217,30 +217,30 @@ describe("대화 런타임 자리", () => {
     const top = within(first as HTMLElement);
     expect(top.getByText(pod.seat)).toBeDefined();
     expect(top.getByText("쓰는 중")).toBeDefined();
-    expect(top.getByText("등록 길: Kubernetes")).toBeDefined();
+    expect(top.getByText("등록 방식: Kubernetes")).toBeDefined();
     expect(top.getByText(`등록한 때: ${at(CREATED)}`)).toBeDefined();
     expect(top.getByText(`마지막으로 쓰인 때: ${at(REPORTED)}`)).toBeDefined();
     expect(top.getByText("동시 턴 수: 30")).toBeDefined();
-    expect(top.getByText("쥔 턴 수: 2")).toBeDefined();
-    expect(top.queryByText(/거둔 까닭/) === null).toBe(true);
+    expect(top.getByText("처리 중인 턴: 2")).toBeDefined();
+    expect(top.queryByText(/끊은 까닭/) === null).toBe(true);
     const next = within(second as HTMLElement);
     expect(next.getByText("conversation-runtime-1")).toBeDefined();
-    expect(next.getByText("등록 길: 소켓(Compose)")).toBeDefined();
+    expect(next.getByText("등록 방식: 소켓(Compose)")).toBeDefined();
     expect(
       next.getByText("마지막으로 쓰인 때: 아직 쓰이지 않음"),
     ).toBeDefined();
     expect(next.getByText("동시 턴 수: 아직 알리지 않음")).toBeDefined();
-    expect(next.getByText("쥔 턴 수: 0")).toBeDefined();
+    expect(next.getByText("처리 중인 턴: 0")).toBeDefined();
     // Neither the token's text nor its hash is ever on the page.
     expect(document.body.textContent?.includes(pod.id)).toBe(false);
   });
 
-  test("거둔 줄은 거둔 까닭과 거둔 때를 보이고, 다른 프로세스가 쓴 것은 그렇다고 말한다", async () => {
+  test("끊은 줄은 끊은 까닭과 끊은 때를 보이고, 다른 프로세스가 쓴 것은 그렇다고 말한다", async () => {
     const reasons = [
-      ["misuse", "거둔 까닭: 다른 프로세스가 써서 거둠"],
-      ["reenrolled", "거둔 까닭: 같은 자리가 다시 등록함"],
-      ["left", "거둔 까닭: 런타임이 내려가며 놓음"],
-      ["operator", "거둔 까닭: 운영자가 거둠"],
+      ["misuse", "끊은 까닭: 다른 프로세스가 써서 끊음"],
+      ["reenrolled", "끊은 까닭: 같은 자리가 다시 등록함"],
+      ["left", "끊은 까닭: 런타임이 내려가며 놓음"],
+      ["operator", "끊은 까닭: 운영자가 끊음"],
     ] as const;
     const revoked = reasons.map(([reason], index) =>
       tokenOf({
@@ -255,21 +255,21 @@ describe("대화 런타임 자리", () => {
     const found = await rows();
     reasons.forEach(([, words], index) => {
       const row = within(found[index] as HTMLElement);
-      expect(row.getByText("거둠")).toBeDefined();
+      expect(row.getByText("연결 끊김")).toBeDefined();
       expect(row.getByText(words)).toBeDefined();
-      expect(row.getByText(`거둔 때: ${at(REVOKED)}`)).toBeDefined();
-      expect(row.queryByRole("button", { name: /거두기/ }) === null).toBe(true);
+      expect(row.getByText(`끊은 때: ${at(REVOKED)}`)).toBeDefined();
+      expect(row.queryByRole("button", { name: /연결 끊기/ }) === null).toBe(true);
     });
     const env = within(found[4] as HTMLElement);
-    expect(env.getByText("거둔 까닭: API의 env 값에서 빠짐")).toBeDefined();
-    expect(env.getByText("등록 길: API의 env 값")).toBeDefined();
+    expect(env.getByText("끊은 까닭: API의 env 값에서 빠짐")).toBeDefined();
+    expect(env.getByText("등록 방식: API의 env 값")).toBeDefined();
     // Only a live env token is worth the notice.
     expect(screen.queryByText(/API의 env 값에서 온 토큰이 있습니다/)).toBe(
       null,
     );
   });
 
-  test("이 화면이 모르는 거둔 까닭은 모른다고 보인다", async () => {
+  test("이 화면이 모르는 끊은 까닭은 모른다고 보인다", async () => {
     const odd = {
       ...tokenOf({ revoked_at: REVOKED, held_turns: 0 }),
       revoke_reason: "expired",
@@ -277,66 +277,66 @@ describe("대화 런타임 자리", () => {
     renderAt(PAGE, tokenServer([odd]).routes, "ko", "warn");
     const [row] = await rows();
     expect(
-      within(row as HTMLElement).getByText("거둔 까닭: 이 화면이 모르는 까닭"),
+      within(row as HTMLElement).getByText("끊은 까닭: 이 화면이 모르는 까닭"),
     ).toBeDefined();
   });
 
-  test("[거두기]는 확인 뒤 그 자리만 POST하고, 끝낸 턴 수를 알리며 목록을 다시 읽는다", async () => {
+  test("[연결 끊기]는 확인 뒤 그 자리만 POST하고, 중단한 턴 수를 알리며 목록을 다시 읽는다", async () => {
     const user = await setupUser();
     const target = tokenOf({ seat: "runtime-a", held_turns: 2 });
     const other = tokenOf({ seat: "runtime-b" });
     const { api } = renderAt(PAGE, tokenServer([target, other]).routes);
     await list();
     await user.click(
-      screen.getByRole("button", { name: "runtime-a 자리 거두기" }),
+      screen.getByRole("button", { name: "runtime-a 자리 연결 끊기" }),
     );
     const dialog = await screen.findByRole("dialog", {
-      name: "이 자리의 토큰을 거둘까요?",
+      name: "이 자리의 연결을 끊을까요?",
     });
     expect(
       within(dialog).getByText(
-        "이 토큰으로는 더 턴을 받지 못하고, 쥔 턴 2개는 끝납니다. 런타임은 곧 내려가고 같은 Pod·컨테이너로는 다시 등록되지 않습니다. 다시 돌리려면 그 Pod·컨테이너를 새로 띄우세요.",
+        "이 토큰으로는 더 턴을 받지 못하고, 처리 중인 턴 2개는 바로 중단됩니다. 아직 답하거나 작업을 만들지 않은 멘션과 개인 대화는 다시 시도합니다. 런타임은 곧 내려갑니다. 같은 Pod·컨테이너는 다시 떠도 등록되지 않고, 새로 만든 Pod·컨테이너는 새로 등록합니다.",
       ),
     ).toBeDefined();
     expect(calls(api, "POST", `${LIST}/${target.id}/revoke`)).toHaveLength(0);
-    await user.click(within(dialog).getByRole("button", { name: "거두기" }));
+    await user.click(within(dialog).getByRole("button", { name: "연결 끊기" }));
     expect(await toastSaid()).toBe(
-      "runtime-a 자리의 토큰을 거뒀습니다. 끝낸 턴은 2개입니다.",
+      "runtime-a 자리의 연결을 끊었습니다. 중단한 턴은 2개입니다.",
     );
     expect(calls(api, "POST", `${LIST}/${target.id}/revoke`)).toHaveLength(1);
     expect(calls(api, "POST", `${LIST}/${other.id}/revoke`)).toHaveLength(0);
     await waitFor(async () => {
       const [first] = await rows();
       expect(
-        within(first as HTMLElement).queryByText("거둔 까닭: 운영자가 거둠"),
+        within(first as HTMLElement).queryByText("끊은 까닭: 운영자가 끊음"),
       ).not.toBe(null);
     });
     expect(calls(api, "GET", LIST).length).toBeGreaterThanOrEqual(2);
   });
 
-  test("살아 있는 env 토큰이 있으면 알림을 보이고, 그 토큰을 거두는 확인 창은 다시 살아나지 않는다고 말한다", async () => {
+  test("살아 있는 env 토큰이 있으면 알림을 보이고, 그 토큰의 연결을 끊는 확인 창은 다시 살아나지 않는다고 말한다", async () => {
     const user = await setupUser();
     const env = envToken({ held_turns: 1 });
     renderAt(PAGE, tokenServer([env, tokenOf()]).routes);
     expect(
       await screen.findByText(
-        "API의 env 값에서 온 토큰이 있습니다. 런타임이 등록하기 전부터 쓰던 길입니다. 런타임을 등록하는 판으로 올리면 이 토큰은 더 쓰이지 않습니다.",
+        "API의 env 값에서 온 토큰이 있습니다. 런타임이 등록하기 전부터 쓰던 방식입니다. 런타임을 등록하는 판으로 올리면 이 토큰은 더 쓰이지 않습니다.",
       ),
     ).toBeDefined();
     await user.click(
-      screen.getByRole("button", { name: "default 자리 거두기" }),
+      screen.getByRole("button", { name: "default 자리 연결 끊기" }),
     );
     const dialog = await screen.findByRole("dialog", {
-      name: "이 자리의 토큰을 거둘까요?",
+      name: "이 자리의 연결을 끊을까요?",
     });
     expect(
       within(dialog).getByText(
-        "이 토큰으로는 더 턴을 받지 못하고, 쥔 턴 1개는 끝납니다. API를 다시 띄워도 같은 env 값은 살아나지 않아, 이 값을 쓰는 런타임은 턴을 받지 못합니다.",
+        "이 토큰으로는 더 턴을 받지 못하고, 처리 중인 턴 1개는 바로 중단됩니다. 아직 답하거나 작업을 만들지 않은 멘션과 개인 대화는 다시 시도합니다. API를 다시 띄워도 같은 env 값은 살아나지 않아, 이 값을 쓰는 런타임은 턴을 받지 못합니다.",
       ),
     ).toBeDefined();
   });
 
-  test("[지우기]는 거둔 줄 가운데 쥔 턴이 없는 것에만 있고, 확인 뒤 DELETE하고 목록에서 뺀다", async () => {
+  test("[지우기]는 연결을 끊은 줄 가운데 처리 중인 턴이 없는 것에만 있고, 확인 뒤 DELETE하고 목록에서 뺀다", async () => {
     const user = await setupUser();
     const live = tokenOf({ seat: "live-seat" });
     const dead = tokenOf({
@@ -365,7 +365,7 @@ describe("대화 런타임 자리", () => {
     ).toBe(null);
     expect(
       within(holdingRow as HTMLElement).getByText(
-        "쥔 턴이 끝나면 지울 수 있습니다.",
+        "처리 중인 턴이 끝나면 지울 수 있습니다.",
       ),
     ).toBeDefined();
     await user.click(
@@ -432,7 +432,7 @@ describe("대화 런타임 자리", () => {
     ).toBeDefined();
   });
 
-  test("서버가 거두기를 403으로 거절하면 필요한 권한을 말하고 아무것도 바꾸지 않는다", async () => {
+  test("서버가 연결 끊기를 403으로 거절하면 필요한 권한을 말하고 아무것도 바꾸지 않는다", async () => {
     const user = await setupUser();
     const target = tokenOf({ seat: "runtime-a" });
     renderAt(
@@ -443,12 +443,12 @@ describe("대화 런타임 자리", () => {
     );
     await list();
     await user.click(
-      screen.getByRole("button", { name: "runtime-a 자리 거두기" }),
+      screen.getByRole("button", { name: "runtime-a 자리 연결 끊기" }),
     );
     const dialog = await screen.findByRole("dialog", {
-      name: "이 자리의 토큰을 거둘까요?",
+      name: "이 자리의 연결을 끊을까요?",
     });
-    await user.click(within(dialog).getByRole("button", { name: "거두기" }));
+    await user.click(within(dialog).getByRole("button", { name: "연결 끊기" }));
     expect(await toastSaid()).toBe(
       "설치 설정 관리 권한이 있어야 할 수 있습니다. 지금 역할: 어드민.",
     );
