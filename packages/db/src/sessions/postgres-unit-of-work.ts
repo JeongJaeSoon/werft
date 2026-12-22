@@ -143,6 +143,7 @@ import {
   idempotencyKeys,
   receipts,
   sessionEventArchives,
+  sessionLinks,
   sessions,
   turns,
   users,
@@ -396,6 +397,16 @@ export function createPostgresSessionUnitOfWork(
             outcome: "replayed",
             response: createSessionResponseSchema.parse(existing.result),
           };
+        }
+        // Whoever gives a reservation up deletes its link under the lock
+        // taken above.
+        if (input.threadLinkId !== undefined) {
+          const held = await tx
+            .select({ id: sessionLinks.id })
+            .from(sessionLinks)
+            .where(eq(sessionLinks.id, input.threadLinkId))
+            .limit(1);
+          if (held.length === 0) return { outcome: "conflict" };
         }
         // What the input brought from its surface, read once: every use
         // below is of these values (see SessionInputParticipation).

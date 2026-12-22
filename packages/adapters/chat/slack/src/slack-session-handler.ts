@@ -60,6 +60,7 @@ import { tellHiddenWork } from "./slack-hidden-work.ts";
 import {
   CHANNEL_KIND_OF,
   SLACK_CLOSED_WORK_MENTION_RECHECK_MS,
+  openingOutlived,
   SLACK_TASK_REPLY_RECHECK_MS,
   SlackInboundDeferred,
   SlackInboundDropped,
@@ -1348,6 +1349,16 @@ export function createSlackSessionHandler(
         throw new SlackInboundDropped("installation_revoked");
       }
       await stopIfLeft();
+      // A task may have taken the thread since it was read: looked at again.
+      if (found === null) {
+        const now = await deps.threadSessions.route(
+          agent.installationId,
+          surfaceRef,
+        );
+        if (now !== "revoked" && now.link !== null) {
+          throw new SlackInboundDeferred(0);
+        }
+      }
       const place = {
         dm,
         personUserId: dm ? requesterUserId : null,
@@ -2652,6 +2663,28 @@ export function createSlackSessionHandler(
         createdBy: decision.actorUserId,
       });
     }
+    // Before any write of this message's: what else opens the thread decides.
+    const claimed = await deps.threadSessions.claim(link, event.ts);
+    if (claimed === "released") throw new SlackInboundDeferred(0);
+    if (claimed === "held") {
+      // Deferred, never past a time its opener cannot need.
+      if (openingOutlived(claim.receivedAt)) {
+        throw new Error("The Slack thread's session is still opening");
+      }
+      throw new SlackInboundDeferred(SLACK_TASK_REPLY_RECHECK_MS);
+    }
+    link = claimed.link;
+    // Its session was made since the thread was read: looked at again, so a
+    // stop word stops it and its state is read.
+    const joined = joinedSession(link, event.ts);
+    if (joined !== null && joined !== sessionId) {
+      throw new SlackInboundDeferred(0);
+    }
+    if (claimed.reopened) {
+      deps.logger.warn("Slack thread's opening message ran out; reopened", {
+        link_id: link.id,
+      });
+    }
     const place = {
       dm,
       personUserId: decision.actorUserId,
@@ -2675,14 +2708,6 @@ export function createSlackSessionHandler(
         agent,
         await conversation(),
       );
-      const claimed = await deps.threadSessions.claim(link, event.ts);
-      link = claimed.link;
-      if (claimed.reopened) {
-        deps.logger.warn("Slack thread's opening message ran out; reopened", {
-          link_id: link.id,
-        });
-      }
-      const joined = joinedSession(link, event.ts);
       if (joined === null) {
         const parent = await conversation();
         await deps.threadSessions.open(caller, link, {
@@ -2706,10 +2731,8 @@ export function createSlackSessionHandler(
           ...slackTraceOf(claim),
         });
       } else {
-        // Read for the session this thread was found with: none for another.
-        const held = joined === sessionId ? unheard : heldOf([]);
-        const sent = withHeldReplies(message, held.posts, held.botTalk);
-        attached = held.posts.slice(0, sent.kept).map((post) => post.ts);
+        const sent = withHeldReplies(message, unheard.posts, unheard.botTalk);
+        attached = unheard.posts.slice(0, sent.kept).map((post) => post.ts);
         const taken = batch === undefined ? {} : carriedInput(batch);
         const appended = await deps.threadSessions.append(caller, joined, {
           idempotencyKey: `${claim.teamId}:${event.channel}:${event.ts}`,
@@ -2730,7 +2753,7 @@ export function createSlackSessionHandler(
                 : {
                     carried: [
                       ...(taken.carried ?? []),
-                      ...held.posts.slice(0, sent.kept).map((post) => ({
+                      ...unheard.posts.slice(0, sent.kept).map((post) => ({
                         ts: post.ts,
                         requester: {
                           kind: "slack_user" as const,
@@ -2751,7 +2774,7 @@ export function createSlackSessionHandler(
                 }),
           }),
         });
-        if (joined === sessionId) await tellKept?.(appended);
+        await tellKept?.(appended);
         if (sent.kept > 0) {
           deps.logger.info("Slack turn takes the replies a stop left unheard", {
             ...ids,

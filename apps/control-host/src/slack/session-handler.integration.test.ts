@@ -5227,6 +5227,228 @@ describe.each(ENGINES)(
       return { turn: kept?.traceContext, task: first?.traceContext };
     };
 
+    // 94S-2343: what comes to a thread while its task is still opening.
+    /** The deferred rows are looked at again. */
+    const rechecked = async () => {
+      await db
+        .update(schema.slackInboundEvents)
+        .set({ nextAttemptAt: sql`now()` })
+        .where(eq(schema.slackInboundEvents.status, "received"));
+      return drain(handler().handle);
+    };
+    const sessionInputs = async (fixture: Fixture) =>
+      Promise.all(
+        (await sessionsOf(fixture)).map(async (session) =>
+          (
+            await db
+              .select({ message: turns.message })
+              .from(turns)
+              .where(eq(turns.sessionId, session.id))
+              .orderBy(asc(turns.createdAt))
+          ).map((row) => row.message),
+        ),
+      );
+    /** Every session insert fails until the returned function is called. */
+    const failSessionInserts = async () => {
+      await db.execute(sql`
+        CREATE OR REPLACE FUNCTION repro_fail() RETURNS trigger
+        LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'repro'; END $$`);
+      await db.execute(sql`
+        CREATE TRIGGER repro_fail BEFORE INSERT ON sessions
+        FOR EACH ROW EXECUTE FUNCTION repro_fail()`);
+      return () => db.execute(sql`DROP TRIGGER repro_fail ON sessions`);
+    };
+    /** The effect fails after it reserved the thread's link. */
+    const reservedNotCommitted = async () => {
+      const fixture = await agentInSlack("main", { rollout: "on" });
+      await deliver(fixture, mention("100.000100"));
+      await drain(handler().handle);
+      const turn = await spawnDecided();
+      const heal = await failSessionInserts();
+      await endings().catch(() => {});
+      await heal();
+      expect(await sessionsOf(fixture)).toEqual([]);
+      expect(await links()).toMatchObject([
+        { sessionId: null, openedByTs: "100.000100" },
+      ]);
+      return { fixture, turn };
+    };
+    const retried = () => endings(new Date(Date.now() + 10 * 60_000));
+    const meanwhile = (run: () => Promise<unknown>) => {
+      let ran = false;
+      return handler({
+        renew: async (fence, leaseMs) => {
+          if (!ran) {
+            ran = true;
+            await run();
+          }
+          return createPostgresSlackInboundEventStore(db).renew(fence, leaseMs);
+        },
+      });
+    };
+
+    test("control 94S-2343: a stop word read after the effect committed stops the task", async () => {
+      const { fixture } = await reservedNotCommitted();
+      await retried();
+      await deliver(
+        fixture,
+        message("100.000200", { thread_ts: "100.000100", text: "stop" }),
+        { stopWord: true },
+      );
+      await drain(handler().handle);
+      expect(await sessionInputs(fixture)).toEqual([["summarize the thread"]]);
+    });
+
+    test("control 94S-2343: a mention reply taken before any effect ran is a conversation turn too", async () => {
+      const fixture = await agentInSlack("main", { rollout: "on" });
+      await deliver(fixture, mention("100.000100"));
+      await drain(handler().handle);
+      await spawnDecided();
+      await deliver(
+        fixture,
+        mention("100.000200", { thread_ts: "100.000100" }),
+      );
+      await drain(handler().handle);
+      await endings();
+      expect((await mentionTurnsOf(fixture)).length).toBe(2);
+      expect(await sessionInputs(fixture)).toEqual([["summarize the thread"]]);
+    });
+
+    test("a reply between a failed task effect and its retry waits, then is the task's input", async () => {
+      const { fixture, turn } = await reservedNotCommitted();
+      await deliver(
+        fixture,
+        message("100.000200", { thread_ts: "100.000100" }),
+      );
+      expect(await drain(handler().handle)).toMatchObject({
+        deferred: 1,
+        processed: 0,
+      });
+      await retried();
+      await rechecked();
+      const task = await taskOfTurn(turn.turn_id);
+      expect({
+        inputs: await sessionInputs(fixture),
+        effect: task?.effect,
+        links: (await links()).map((link) => link.openedByTs),
+        lines: (await conversationRepliesOf(fixture)).length,
+      }).toEqual({
+        inputs: [["summarize the thread", "and the next step"]],
+        effect: "opened",
+        links: ["100.000100"],
+        lines: 0,
+      });
+    });
+
+    test("a mention reply that read the thread before the task took it goes to the task", async () => {
+      const fixture = await agentInSlack("main", { rollout: "on" });
+      await deliver(fixture, mention("100.000100"));
+      await drain(handler().handle);
+      await spawnDecided();
+      await deliver(
+        fixture,
+        mention("100.000200", { thread_ts: "100.000100" }),
+      );
+      await drain(meanwhile(() => endings()).handle);
+      await rechecked();
+      expect({
+        inputs: await sessionInputs(fixture),
+        conversationTurns: (await mentionTurnsOf(fixture)).length,
+      }).toEqual({
+        inputs: [["summarize the thread", "summarize the thread"]],
+        conversationTurns: 1,
+      });
+    });
+
+    test("a stop word that read the thread before the task opened stops the task, never its input", async () => {
+      const { fixture } = await reservedNotCommitted();
+      await deliver(
+        fixture,
+        message("100.000200", { thread_ts: "100.000100", text: "stop" }),
+        { stopWord: true },
+      );
+      await drain(meanwhile(retried).handle);
+      await rechecked();
+      expect(await sessionInputs(fixture)).toEqual([["summarize the thread"]]);
+      expect(await sessionsOf(fixture)).toMatchObject([
+        { admissionState: "paused" },
+      ]);
+    });
+
+    test("a stop word sent while the task is opening waits, then stops it", async () => {
+      const { fixture } = await reservedNotCommitted();
+      await deliver(
+        fixture,
+        message("100.000200", { thread_ts: "100.000100", text: "stop" }),
+        { stopWord: true },
+      );
+      expect(await drain(handler().handle)).toMatchObject({ deferred: 1 });
+      await retried();
+      await rechecked();
+      expect(await sessionInputs(fixture)).toEqual([["summarize the thread"]]);
+      expect(await sessionsOf(fixture)).toMatchObject([
+        { admissionState: "paused" },
+      ]);
+    });
+
+    /** The first failure was that long ago, its tries counted. */
+    const failingSince = (minutes: number) =>
+      db.execute(sql`
+        UPDATE conversation_turns
+        SET task_failed_at = task_failed_at
+          - ${minutes} * interval '1 minute'`);
+
+    test("a task that keeps failing is given up with one line, and the reply held for it goes to the conversation", async () => {
+      const { fixture, turn } = await reservedNotCommitted();
+      await deliver(
+        fixture,
+        mention("100.000200", { thread_ts: "100.000100" }),
+      );
+      expect(await drain(handler().handle)).toMatchObject({ deferred: 1 });
+      const heal = await failSessionInserts();
+      await endings(new Date(Date.now() + 10 * 60_000));
+      expect((await taskOfTurn(turn.turn_id))?.effect).toBeNull();
+      await failingSince(2);
+      await endings(new Date(Date.now() + 20 * 60_000));
+      await endings(new Date(Date.now() + 30 * 60_000));
+      await heal();
+      expect((await taskOfTurn(turn.turn_id))?.effect).toBe("failed");
+      expect(await links()).toEqual([]);
+      expect(await conversationRepliesOf(fixture)).toHaveLength(1);
+      await rechecked();
+      expect(await sessionsOf(fixture)).toEqual([]);
+      expect((await mentionTurnsOf(fixture)).length).toBe(2);
+    });
+
+    test("another thread of the channel goes on while one waits for its task", async () => {
+      const { fixture } = await reservedNotCommitted();
+      await deliver(
+        fixture,
+        message("100.000200", { thread_ts: "100.000100" }),
+      );
+      await deliver(fixture, mention("300.000100"));
+      expect(await drain(handler().handle)).toMatchObject({
+        deferred: 1,
+        processed: 1,
+      });
+    });
+
+    test("a reply that waited ten minutes on an opening task is an ordinary failure", async () => {
+      const { fixture } = await reservedNotCommitted();
+      await deliver(
+        fixture,
+        message("100.000200", { thread_ts: "100.000100" }),
+      );
+      await db.execute(sql`
+        UPDATE slack_inbound_events
+        SET received_at = received_at - interval '11 minutes'
+        WHERE status = 'received'`);
+      expect(await drain(handler().handle)).toMatchObject({
+        deferred: 0,
+        retried: 1,
+      });
+    });
+
     test("a mention ending in spawn_task hands its event row's traceparent through its turn to the task's first turn", async () => {
       const traceContext = `00-${randomBytes(16).toString("hex")}-${randomBytes(8).toString("hex")}-01`;
       expect(await spawnedWith(traceContext)).toEqual({

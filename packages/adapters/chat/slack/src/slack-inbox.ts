@@ -84,6 +84,15 @@ export class SlackInboundDeferred extends Error {
 /** How soon a reply waiting for its judgment is looked at again. */
 export const SLACK_TASK_REPLY_RECHECK_MS = 2_000;
 /**
+ * Past this a message no longer waits for its thread's session to open: the
+ * opener gives up well before, so one still at it is at fault.
+ */
+const SLACK_OPENING_WAIT_MS = 10 * 60_000;
+/** Whether the message recorded at `receivedAt` waited that long. */
+export const openingOutlived = (receivedAt: Date | undefined) =>
+  receivedAt !== undefined &&
+  Date.now() - receivedAt.getTime() > SLACK_OPENING_WAIT_MS;
+/**
  * How often a mention looks again at work in its thread that is closing, or
  * closed with its link still open: it waits until the link closes or the close
  * fails, however long the drain takes.

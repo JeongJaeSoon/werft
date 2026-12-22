@@ -68,6 +68,8 @@ export type SurfaceInboundClaim = {
   eventType: string;
   eventSubtype: string | null;
   eventTime: Date | null;
+  /** When the event was recorded; the store always gives it. */
+  receivedAt?: Date;
   conversationKey: string | null;
   payload: Record<string, unknown>;
   /** The app's install in the team as of the claim; null when there is none. */

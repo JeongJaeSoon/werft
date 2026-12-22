@@ -116,7 +116,20 @@ export interface ConversationTaskStore {
   ): Promise<boolean>;
   /** Takes back a link this effect reserved that never got its session. */
   dropUnopenedLink(link: SessionLinkRecord): Promise<void>;
+  /**
+   * Counts a try that failed. True once that makes `limit.tries` of them over
+   * `limit.afterMs` or more and the effect was given up: recorded `failed`
+   * with its line, the link it reserved gone. False while it may still open,
+   * or when its session was made after all.
+   */
+  giveUp(
+    task: PendingConversationTask,
+    limit: { tries: number; afterMs: number },
+  ): Promise<boolean>;
 }
+
+/** When a task that keeps failing to open stops being tried. */
+export const TASK_OPEN_GIVE_UP = { tries: 3, afterMs: 2 * 60_000 } as const;
 
 /** An effect as `settle` records it: an opened one names its session. */
 export type SettledConversationTask =
@@ -211,6 +224,25 @@ export async function spawnConversationTask(
 ): Promise<ConversationTaskOutcome> {
   const task = await deps.store.pending(turnId);
   if (task === null) return "none";
+  try {
+    return await openPendingTask(deps, task, turnId);
+  } catch (error) {
+    // Its thread's replies wait while it is tried: not for good.
+    if (!(await deps.store.giveUp(task, TASK_OPEN_GIVE_UP))) throw error;
+    deps.logger.warn("Conversation task given up", {
+      turn_id: turnId,
+      agent_id: task.agentId,
+      error_name: error instanceof Error ? error.name : "UnknownError",
+    });
+    return "failed";
+  }
+}
+
+async function openPendingTask(
+  deps: Parameters<typeof spawnConversationTask>[0],
+  task: PendingConversationTask,
+  turnId: ConversationTurnId,
+): Promise<ConversationTaskOutcome> {
   const ids = { turn_id: turnId, agent_id: task.agentId };
   const requestId = deps.newRequestId?.() ?? crypto.randomUUID();
   const told = async (

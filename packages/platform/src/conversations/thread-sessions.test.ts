@@ -52,6 +52,7 @@ function routerOf(options: {
         calls.push(["openedSession", found.id]);
         return options.opened ?? null;
       },
+      openingHold: async () => "free" as const,
       reopen: async (linkId, ts) => {
         calls.push(["reopen", linkId, ts]);
         return link({ openedByTs: ts });

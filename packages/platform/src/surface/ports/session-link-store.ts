@@ -103,6 +103,12 @@ export interface SessionLinkStore {
     muted: boolean,
   ): Promise<boolean>;
   /**
+   * `held` while what reserved the link may still make its session;
+   * `released` when a start that gave out was let go, the link gone; `free`
+   * when another message may take the opening.
+   */
+  openingHold(link: SessionLinkRecord): Promise<"held" | "released" | "free">;
+  /**
    * Hands the opening to another message while the link names no session;
    * the answer is the row as it stands.
    */
