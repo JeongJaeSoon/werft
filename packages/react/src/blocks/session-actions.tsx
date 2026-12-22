@@ -827,6 +827,19 @@ export function PendingAnswers({
     request.expired === true
       ? t("session.pending.expiredHeld")
       : t("session.pending.expires", { at });
+  const waited = (minutes: number) => {
+    const hours = Math.floor(minutes / 60);
+    if (hours === 0)
+      return minutes === 0
+        ? t("session.pending.waitedNow")
+        : t("session.pending.waitedMinutes", { minutes });
+    return minutes % 60 === 0
+      ? t("session.pending.waitedHours", { hours })
+      : t("session.pending.waitedHoursMinutes", {
+          hours,
+          minutes: minutes % 60,
+        });
+  };
   // A parked group expires together, at its earliest.
   const parkedUntil = items
     .filter((request) => request.state === "parked" && !request.expired)
@@ -866,7 +879,9 @@ export function PendingAnswers({
         title: t("session.pending.question"),
         expires: expiresFor(request),
         expired: expiredFor(request),
+        waited,
         freeText: t("session.answer.freeText"),
+        answerDirect: t("session.answer.direct"),
         unanswered: t("session.answer.unanswered"),
         submit: t("session.answer.submit"),
       }}
@@ -976,8 +991,15 @@ export function PendingAnswers({
                       once: t("session.pending.classifierOnce"),
                     },
                     input: t("session.answer.input"),
+                    inputNames: {
+                      tool: t("session.input.tool"),
+                      change: t("session.input.change"),
+                      branch: t("session.input.branch"),
+                      reason: t("session.input.reason"),
+                    },
                     expires: expiresFor(request),
                     expired: expiredFor(request),
+                    waited,
                     allow: t("session.answer.allow"),
                     deny: t("session.answer.deny"),
                     allowName: (tool) =>
@@ -985,8 +1007,7 @@ export function PendingAnswers({
                     denyName: (tool) =>
                       t("session.answer.denyFor", { tool, session: short }),
                     denyReason: t("session.answer.denyReason"),
-                    denySubmit: t("session.answer.denySubmit"),
-                    cancel: t("session.answer.cancel"),
+                    denyReasonOpen: t("session.answer.denyReasonOpen"),
                   }}
                   onAllow={() =>
                     send({
@@ -1076,13 +1097,13 @@ const MOVING: ReadonlySet<SessionDetailData["admission_state"]> = new Set([
   "stopping",
 ]);
 
+/** Off the button row, behind its ⋯ menu. */
+const IN_MENU: ReadonlySet<ControlAction> = new Set(["interrupt", "restart"]);
+
 /**
  * The commands an admission state takes. Recovery decisions are their own
  * screen; a closed or stopping session takes nothing here.
  */
-/** Off the button row, behind its ⋯ menu. */
-const IN_MENU: ReadonlySet<ControlAction> = new Set(["interrupt", "restart"]);
-
 export function actionsFor(
   session: SessionDetailData,
 ): readonly ControlAction[] {
@@ -1288,8 +1309,7 @@ export function SessionControls({
             action === "terminate" && "text-destructive hover:text-destructive",
           )}
           onClick={() => {
-            if (why !== undefined || control.isPending) return;
-            choose(action);
+            if (why === undefined && !control.isPending) choose(action);
           }}
         >
           {label}

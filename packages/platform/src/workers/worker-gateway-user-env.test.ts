@@ -42,6 +42,7 @@ function claimWith(
         asked.push(input);
         return result;
       },
+      recordLaunch: async () => {},
     },
     {
       get(target, key) {

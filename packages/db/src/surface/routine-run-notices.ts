@@ -133,7 +133,10 @@ export function createPostgresRoutinePausedLines(
         text: routineNoticeText(locale, {
           kind: "paused_itself",
           name: routine.name,
-          cause: cause ?? "missed",
+          cause:
+            cause === "maker_unseen" && routine.state === "ended"
+              ? "once_maker_unseen"
+              : (cause ?? "missed"),
           count: routine.consecutiveMisses,
           mentionUserIds,
         }),
