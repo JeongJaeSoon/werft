@@ -44,6 +44,7 @@ root="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$root"
 source scripts/lib/backup-lib.sh
 source scripts/lib/setup-link-token.sh
+source scripts/lib/seed-credentials.sh
 
 if [ -z "${DOCKER_HOST:-}" ] && [ -S "$HOME/.docker/run/docker.sock" ]; then
   export DOCKER_HOST="unix://$HOME/.docker/run/docker.sock"
@@ -225,6 +226,14 @@ export E2E_OWNER_SECRET="$(openssl rand -hex 32)"
 E2E_SETUP_TOKEN="$(setup_link_token "$E2E_OWNER_EMAIL" src exec -T api)" \
   || fail "the API issued no setup link"
 export E2E_SETUP_TOKEN
+# The settings mark every key `"stored": true`: set them before a turn runs,
+# as run.sh does. The database carries them over. The fakes take any key.
+owner_cookie() { bun run tests/e2e/owner-cookie.ts; }
+placeholder_key=local-placeholder-key
+seed_credentials owner_cookie repositories:sample-app \
+  connections:fake-messages=placeholder_key connections:fake-decisions=placeholder_key -- \
+  src exec -T -e SEED_COOKIE fake-git bun run packages/testkit/src/seed-credentials-main.ts \
+  >"$out/seed.log" 2>&1 || { cat "$out/seed.log" >&2; fail "seeding the stored keys"; }
 step turns >"$out/turns.json"
 session="$(jq -r .session_id "$out/turns.json")"
 note "session: ${session}"
