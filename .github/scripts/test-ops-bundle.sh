@@ -16,6 +16,8 @@ set -euo pipefail
 
 # What a bundle holds beyond the files compose.core.yml mounts.
 FILES=(
+  LICENSE
+  LICENSE-FREEE.md
   scripts/test-ops.sh
   scripts/prepare-xfs.sh
   scripts/lib/backup-lib.sh

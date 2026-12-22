@@ -924,6 +924,11 @@ jobs:
           path: published
       - name: Package the chart with this run's images
         run: bun .github/scripts/chart-package.ts published chart-out
+      - name: The chart carries the license files
+        run: |
+          for file in LICENSE LICENSE-FREEE.md; do
+            tar -xzOf chart-out/werft-*.tgz "werft/${file}" | cmp - "$file"
+          done
       # The chart runs no worker on an empty install, so kind alone would not
       # notice a worker digest nobody can pull. No job here has logged in.
       - name: Every image reads without a login
