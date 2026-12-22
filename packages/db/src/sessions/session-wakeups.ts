@@ -172,11 +172,11 @@ export async function sessionWakeups(
 async function askersOf(
   executor: Database,
   turnIds: readonly number[],
-): Promise<Map<number, { display_name: string }>> {
-  const asked = new Map<number, { display_name: string }>();
+): Promise<Map<number, { user_id: string; display_name: string }>> {
+  const asked = new Map<number, { user_id: string; display_name: string }>();
   if (turnIds.length === 0) return asked;
   const rows = await executor
-    .select({ id: turns.id, name: users.displayName })
+    .select({ id: turns.id, userId: users.id, name: users.displayName })
     .from(turns)
     .innerJoin(users, eq(users.id, turns.actorId))
     .where(
@@ -185,7 +185,9 @@ async function askersOf(
         or(isNull(turns.requesterKind), eq(turns.requesterKind, "user")),
       ),
     );
-  for (const row of rows) asked.set(row.id, { display_name: row.name });
+  for (const row of rows) {
+    asked.set(row.id, { user_id: row.userId, display_name: row.name });
+  }
   return asked;
 }
 

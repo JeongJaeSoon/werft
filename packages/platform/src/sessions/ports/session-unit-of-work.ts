@@ -299,8 +299,10 @@ export type SessionRecord = Omit<
   // for the viewer. Never exposed.
   slackPlace?: StartPlace | null;
 };
-// A turn as stored; `slackPlace` as on SessionRecord, never exposed.
+// A turn as stored; `slackPlace` and `startingRoutine` as on SessionRecord,
+// never exposed.
 export type TurnRecord<T extends TurnSummary = TurnSummary> = T & {
+  startingRoutine?: StartingRoutine | null;
   slackPlace?: StartPlace | null;
 };
 export type SessionDetailRecord = Omit<

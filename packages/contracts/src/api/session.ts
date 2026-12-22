@@ -438,7 +438,7 @@ export const sessionWakeupSchema = z.object({
       "When the notice that set `at` was written. Null when that notice is no longer there; absent from a server older than the field.",
   }),
   asked_by: z
-    .object({ display_name: z.string() })
+    .object({ user_id: z.uuid(), display_name: z.string() })
     .strict()
     .nullable()
     .optional()

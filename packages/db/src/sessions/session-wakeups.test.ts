@@ -324,17 +324,18 @@ describe("when a wakeup was set and who asked", () => {
     return detail?.wakeup;
   };
 
-  test("a person's turn gives the time and their name", async () => {
+  test("a person's turn gives the time, their id and name, no email", async () => {
     const s = await newPartitionedSession(db, "asked");
     const a = await attempt(s.sessionId, "running", "2027-01-15T07:00:00.000Z");
-    const turnId = await turnAskedBy(s.sessionId, await person("서윤"), "user");
+    const personId = await person("서윤");
+    const turnId = await turnAskedBy(s.sessionId, personId, "user");
     await wrote(s.sessionId, a, NINE, WROTE_NINE, turnId);
 
     expect(await wakeupOf(s)).toEqual({
       state: "next",
       at: NINE,
       set_at: WROTE_NINE,
-      asked_by: { display_name: "서윤" },
+      asked_by: { user_id: personId, display_name: "서윤" },
     });
   });
 

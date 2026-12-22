@@ -43,6 +43,7 @@ import type {
   SessionDetailRecord,
   SessionReader,
   StartingRoutine,
+  TurnRecord,
 } from "./ports/session-unit-of-work.ts";
 import {
   agentRefsOf,
@@ -72,6 +73,40 @@ async function routineSource(
     id: startingRoutine.id,
     name: startingRoutine.name,
     schedule_text: startingRoutine.scheduleText,
+  };
+}
+
+/** Whether the caller may read each routine's agent, asked once per agent. */
+function routineAgentReader(
+  authorization: SessionServiceDeps["authorization"],
+  actor: Caller,
+) {
+  const asked = new Map<string, Promise<boolean>>();
+  return (id: string) => {
+    let readable = asked.get(id);
+    if (readable === undefined) {
+      readable = wouldAllow(authorization, actor, "agent.read", {
+        kind: "agent",
+        id,
+      });
+      asked.set(id, readable);
+    }
+    return readable;
+  };
+}
+
+// A turn names its routine only where the session list would.
+async function withRoutine<T extends TurnRecord>(
+  { startingRoutine, ...turn }: T,
+  canReadAgent: (id: string) => Promise<boolean>,
+) {
+  const source = await routineSource(startingRoutine, canReadAgent);
+  return {
+    ...turn,
+    routine:
+      source === null || "withheld" in source
+        ? null
+        : { id: source.id, name: source.name },
   };
 }
 
@@ -284,6 +319,16 @@ export function sessionReads(
   const { startChannelsOf, startChannelOf, turnsPageOf } = startChannelReads(
     deps.slackChannels,
   );
+  async function shownTurns(
+    actor: Caller,
+    page: { items: TurnRecord[]; next_cursor: string | null },
+  ) {
+    const canReadAgent = routineAgentReader(authorization, actor);
+    const items = await Promise.all(
+      page.items.map((item) => withRoutine(item, canReadAgent)),
+    );
+    return turnsPageOf(actor, { ...page, items });
+  }
   return {
     async listSessions(
       actor: Caller,
@@ -299,17 +344,7 @@ export function sessionReads(
         actor,
         page.items.map((item) => item.slackPlace),
       );
-      const routineVisibility = new Map<string, Promise<boolean>>();
-      const canReadAgent = (id: string) => {
-        const known = routineVisibility.get(id);
-        if (known !== undefined) return known;
-        const readable = wouldAllow(authorization, actor, "agent.read", {
-          kind: "agent",
-          id,
-        });
-        routineVisibility.set(id, readable);
-        return readable;
-      };
+      const canReadAgent = routineAgentReader(authorization, actor);
       return {
         ...pendingField(pending),
         items: await Promise.all(
@@ -401,7 +436,7 @@ export function sessionReads(
       if (!turns) {
         throw NOT_FOUND();
       }
-      return { session, turns: await turnsPageOf(actor, turns) };
+      return { session, turns: await shownTurns(actor, turns) };
     },
 
     async listTurns(
@@ -417,7 +452,7 @@ export function sessionReads(
       if (!page) {
         throw NOT_FOUND();
       }
-      return turnsPageOf(actor, page);
+      return shownTurns(actor, page);
     },
 
     async getTurn(
@@ -433,7 +468,10 @@ export function sessionReads(
       if (!turn) {
         throw NOT_FOUND();
       }
-      const { slackPlace, ...detail } = turn;
+      const { slackPlace, ...detail } = await withRoutine(
+        turn,
+        routineAgentReader(authorization, actor),
+      );
       return {
         ...detail,
         slack_channel: await startChannelOf(actor, slackPlace),

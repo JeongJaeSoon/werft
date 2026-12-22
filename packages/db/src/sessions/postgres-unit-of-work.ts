@@ -65,6 +65,7 @@ import {
   receiptActorOf,
   sessionRepositoryOf,
   storedPendingReasonHoldsWork,
+  type TurnRecord,
   transcriptLimitAttention,
 } from "@werft-ai/platform";
 import {
@@ -1428,6 +1429,21 @@ export function createPostgresSessionReader(
         eq(workerLaunches.executionId, attempts.executionId),
       );
 
+  async function withStartingRoutines(ownerId: string, items: TurnRecord[]) {
+    const askers = items.map(({ requester }) => ({
+      session: {
+        ownerId,
+        requesterKind: requester?.kind ?? null,
+        requesterId: requester?.id ?? null,
+      },
+    }));
+    const startingRoutineOf = await startingRoutinesOf(db, askers, sources);
+    return items.map((item, index) => ({
+      ...item,
+      ...startingRoutineOf(askers[index]!.session),
+    }));
+  }
+
   // A reason a newer build recorded reads as unknown after a rollback
   // rather than failing the whole detail.
   function publicPendingReason(
@@ -1932,11 +1948,14 @@ export function createPostgresSessionReader(
         session.retiredCheckpointRevision,
       );
       return {
-        items: page.map((read) =>
-          summarizeTurn(
-            read,
-            revisions.get(read.turn.id) ?? null,
-            session.agentId,
+        items: await withStartingRoutines(
+          ownerId,
+          page.map((read) =>
+            summarizeTurn(
+              read,
+              revisions.get(read.turn.id) ?? null,
+              session.agentId,
+            ),
           ),
         ),
         next_cursor:
@@ -1978,8 +1997,11 @@ export function createPostgresSessionReader(
             .where(eq(attempts.id, row.attemptId))
             .limit(1)
         : [];
+      const [summary] = await withStartingRoutines(ownerId, [
+        summarizeTurn(read, revisions.get(row.id) ?? null, session.agentId),
+      ]);
       return {
-        ...summarizeTurn(read, revisions.get(row.id) ?? null, session.agentId),
+        ...(summary as TurnRecord),
         result: parts.result,
         usage: parts.usage,
         attempts: attemptRows.map((attempt) => ({
