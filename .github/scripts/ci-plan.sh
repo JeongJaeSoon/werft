@@ -156,6 +156,10 @@ is_otel_path() {
     apps/control-host/src/ingest/* | packages/observability/* | \
       apps/worker/src/telemetry/* | packages/platform/src/workers/worker-gateway.ts | \
       packages/db/migrations/*trace_context* | infra/compose.conversation-runtime.yml | \
+      packages/db/src/conversations/runtime-tokens* | \
+      packages/db/src/conversations/schema-runtime-tokens.ts | \
+      packages/db/src/conversations/turn-telemetry* | \
+      packages/db/src/conversations/conversation-turn-queue* | \
       tests/otel-ingest/* | tests/e2e/run.sh | tests/e2e/client.ts) return 0 ;;
     *) return 1 ;;
   esac
