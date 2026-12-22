@@ -75,7 +75,7 @@ describe("workspace", () => {
       idle_pause_minutes: 30,
       audit_retention_days: 90,
       slack_guest_enabled: false,
-      web_fetch_preflight: true,
+      web_fetch_preflight: false,
       web_search: false,
       web_search_domains: null,
       personal_mcp_review_all: false,
@@ -158,11 +158,11 @@ describe("workspace", () => {
   });
 
   test("web_fetch_preflight is a boolean the write and the read both keep", () => {
-    expect(workspaceSettingsSchema.parse({}).web_fetch_preflight).toBe(true);
+    expect(workspaceSettingsSchema.parse({}).web_fetch_preflight).toBe(false);
     expect(
-      workspaceSettingsSchema.parse({ web_fetch_preflight: false })
+      workspaceSettingsSchema.parse({ web_fetch_preflight: true })
         .web_fetch_preflight,
-    ).toBe(false);
+    ).toBe(true);
     const read = storedWorkspaceSettingsSchema.parse({
       web_fetch_preflight: false,
       future_key: 1,
@@ -170,7 +170,7 @@ describe("workspace", () => {
     expect(read.web_fetch_preflight).toBe(false);
     expect("future_key" in read).toBe(false);
     expect(storedWorkspaceSettingsSchema.parse({}).web_fetch_preflight).toBe(
-      true,
+      false,
     );
     for (const schema of [
       workspaceSettingsSchema,

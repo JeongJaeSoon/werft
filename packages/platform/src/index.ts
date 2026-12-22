@@ -169,6 +169,7 @@ export * from "./routines/routine-pass.ts";
 export * from "./routines/routine-run-place.ts";
 export * from "./routines/routine-run-queue.ts";
 export * from "./routines/routine-run-thread.ts";
+export { routineScheduleText } from "./routines/routine-schedule.ts";
 export * from "./routines/routine-service.ts";
 export * from "./routines/routine-stop.ts";
 export * from "./waits/wait-rules.ts";

@@ -136,10 +136,10 @@ const workspaceSettingsFields = (
   slack_guest_enabled: z.boolean().default(false),
   /**
    * Whether the engine asks Anthropic (api.anthropic.com) about a host
-   * before WebFetch dials it. Off, sessions skip that check; the egress
-   * allowlist still decides what a session may reach.
+   * before WebFetch dials it. Off (the default), sessions skip that check;
+   * the egress allowlist still decides what a session may reach.
    */
-  web_fetch_preflight: z.boolean().default(true),
+  web_fetch_preflight: z.boolean().default(false),
   /**
    * Whether sessions may use the engine's WebSearch tool. Off for a workspace
    * made from this release on; one made before was turned on when the

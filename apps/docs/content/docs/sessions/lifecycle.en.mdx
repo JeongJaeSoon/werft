@@ -9,6 +9,11 @@ This page explains how SDK and HTTP API developers read and control session `sta
 
 Session detail (`GET /v1/sessions/{id}`) reports two states: `status` (current execution) and `admission_state` (whether new input is accepted). `revision` increments only on control changes such as `pause`, `resume`, or `close` (not on turn completion); pass it as `expected_revision` on control requests. The example below inspects the session from [Start a session](/sessions/start) (`sessionId` / `SID`).
 
+The list and count endpoints accept the same state filters. For example, `GET /v1/sessions?status=idle,stopped,failed&admission_state=closed,stopped` returns sessions that match at least one value from each filter. Keep the filters and pass `next_cursor` as `cursor` for the next page. Use the same filters with `GET /v1/sessions/counts` to count sessions across all pages.
+
+The session summary's `routine_source` field contains the starting routine's `id`, `name`, and `schedule_text`, which describes its schedule and time zone. If the caller cannot read the routine, the field contains `{ "withheld": true }`. It is `null` for sessions a routine did not start. Older servers may omit the field.
+If the starting routine was deleted, the field also contains `{ "withheld": true }`.
+
 <Tabs groupId="client" persist items={["SDK", "HTTP API"]}>
 <Tab>
 

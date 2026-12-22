@@ -317,7 +317,7 @@ export function me(
         idle_pause_minutes: 30,
         audit_retention_days: 90,
         slack_guest_enabled: false,
-        web_fetch_preflight: true,
+        web_fetch_preflight: false,
         web_search: true,
         web_search_domains: null,
         personal_mcp_review_all: false,

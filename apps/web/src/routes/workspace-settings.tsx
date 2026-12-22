@@ -187,7 +187,7 @@ function ReadOnlySettings() {
       >
         <div>
           {t(
-            (settings?.web_fetch_preflight ?? true)
+            (settings?.web_fetch_preflight ?? false)
               ? "workspace.webFetchValueOn"
               : "workspace.webFetchValueOff",
           )}
@@ -344,7 +344,7 @@ function WebFetchPreflight({ onOutcome }: { readonly onOutcome: OnOutcome }) {
   const me = useMe();
   const role = useRole();
   const workspaceId = me?.workspace?.id ?? "";
-  const enabled = me?.workspace?.settings.web_fetch_preflight ?? true;
+  const enabled = me?.workspace?.settings.web_fetch_preflight ?? false;
   const hintId = useId();
   const reasonId = useId();
   const reason = useHasPermission("workspace.manage")

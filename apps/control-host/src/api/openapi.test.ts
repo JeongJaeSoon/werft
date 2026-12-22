@@ -809,6 +809,33 @@ describe("OpenAPI document", () => {
     }
   });
 
+  test("documents the shared session filters and routine provenance", () => {
+    const document = buildOpenApiDocument();
+    for (const path of ["/v1/sessions", "/v1/sessions/counts"]) {
+      const parameters = (
+        document.paths[path]?.get as { parameters: unknown[] }
+      ).parameters;
+      for (const name of ["status", "admission_state"]) {
+        expect(parameters).toContainEqual(
+          expect.objectContaining({
+            name,
+            in: "query",
+            schema: expect.objectContaining({
+              type: "string",
+              pattern: expect.any(String),
+            }),
+          }),
+        );
+      }
+    }
+    expect(document.components.schemas.SessionSummary).toHaveProperty(
+      "properties.routine_source",
+    );
+    expect(document.components.schemas.SessionDetail).toHaveProperty(
+      "properties.routine_source",
+    );
+  });
+
   test("narrows every operation error response to its expected codes", () => {
     const document = buildOpenApiDocument();
     const known = new Set<string>(API_ERROR_CODE_VALUES);
