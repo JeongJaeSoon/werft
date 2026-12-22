@@ -383,7 +383,7 @@ describe("wireConversationReads", () => {
     ).toEqual({ outcome: "cancelled" });
     const lines = await client.query(
       "SELECT 1 FROM slack_outbox WHERE dedupe_key = $1",
-      [`follow-up-cancelled:${id}`],
+      [`mention_retry_notice:follow-up-cancelled:${id}`],
     );
     expect(lines.rows).toHaveLength(1);
   });

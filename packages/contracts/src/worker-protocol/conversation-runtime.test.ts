@@ -115,7 +115,13 @@ describe("conversation decision tools by requester (G2)", () => {
     // A person's turn is not narrowed by the channel's listening.
     expect([
       ...conversationDecisionTools("slack_user", "channel", KNOWN, "mention"),
-    ]).toEqual(["reply", "route_to_task", "spawn_task", "no_reply"]);
+    ]).toEqual([
+      "reply",
+      "route_to_task",
+      "spawn_task",
+      "no_reply",
+      "propose_routine",
+    ]);
   });
 
   test("another agent's message, and a kind not known, get reply and no_reply alone", () => {

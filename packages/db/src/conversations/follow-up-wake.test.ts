@@ -582,6 +582,11 @@ describe("waking a due follow-up", () => {
         "UPDATE agents SET active_release_id = $2, activation_revision = 0 WHERE id = $1",
         [world.agentId, releaseId],
       );
+      // A notice reads the language from the release's snapshot.
+      await client.query(
+        "UPDATE agent_releases SET runtime_config_snapshot = runtime_config_snapshot || $2::jsonb WHERE id = $1",
+        [releaseId, JSON.stringify({ language })],
+      );
       await client.exec("SET session_replication_role = origin");
       const followUp = await due({ agoMs: -MINUTE });
       const turnId = await followUpTurn(db, world, topicId);
