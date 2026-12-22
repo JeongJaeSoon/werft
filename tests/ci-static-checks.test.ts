@@ -701,6 +701,7 @@ const heavyConsumers = [
   "sdk-pack-smoke",
   "ui-pack",
   "compose-scenes",
+  "otel-ingest",
 ] as const;
 
 function productNeeds() {
@@ -932,6 +933,7 @@ test("required integration never treats an unplanned skip as success", () => {
     "sdk-pack-smoke",
     "ui-pack",
     "compose-scenes",
+    "otel-ingest",
   ]);
   expect(job?.if).toMatch(/^always\(\)/);
   expect(job?.steps.find((s) => s.id === "verdict")?.env?.RESULT).toBe(
@@ -983,6 +985,7 @@ const planKey = {
   "sdk-pack-smoke": "sdk_pack",
   "ui-pack": "ui_pack",
   "compose-scenes": "compose_scenes",
+  "otel-ingest": "otel",
 } as const;
 
 test("heavy results bind named jobs to the plan and selection", () => {
@@ -1008,6 +1011,7 @@ test.each(heavyConsumers)(
           sdk_pack: "false",
           ui_pack: "false",
           compose_scenes: "false",
+          otel: "false",
           [flag]: plan,
         },
       },
@@ -1015,6 +1019,7 @@ test.each(heavyConsumers)(
       "sdk-pack-smoke": { result: "skipped" },
       "ui-pack": { result: "skipped" },
       "compose-scenes": { result: "skipped" },
+      "otel-ingest": { result: "skipped" },
       [job]: result === undefined ? undefined : { result },
     });
     expect(heavyVerdict(needs("true", "success"))).toBe(0);
