@@ -1979,9 +1979,11 @@ exec "${bun}" "$@"
     expect(deployed.exitCode).toBe(0);
     await writeFile(calls, "");
     expect((await run(["upgrade", release], env)).exitCode).toBe(0);
-    const [up] = await started();
-    expect(up).toContain(OVERLAY);
-    expect(up).toEndWith("maintenance conversation-runtime");
+    const [apps, runtime] = await started();
+    expect(apps).toContain(OVERLAY);
+    expect(apps).toEndWith("slack maintenance");
+    expect(runtime).toContain(OVERLAY);
+    expect(runtime).toEndWith("--no-recreate conversation-runtime");
   });
 
   test("start --conversation-runtime adds the runtime to a deployed installation, which keeps it", async () => {
@@ -1991,9 +1993,49 @@ exec "${bun}" "$@"
     );
     await writeFile(calls, "");
     expect((await run(["start"], env)).exitCode).toBe(0);
-    const [up] = await started();
-    expect(up).toContain(OVERLAY);
-    expect(up).toEndWith("maintenance conversation-runtime");
+    const [, runtime] = await started();
+    expect(runtime).toContain(OVERLAY);
+    expect(runtime).toEndWith("--no-recreate conversation-runtime");
+  });
+
+  test("start replaces the runtime containers of an older definition one at a time, and no other", async () => {
+    const docker = await deployedSameWorker();
+    await writeFile(
+      join(dir, "bin", "docker"),
+      docker.replace(
+        "esac\nexit 0",
+        `esac
+case "$*" in
+  *" config --hash conversation-runtime") echo "conversation-runtime new" ;;
+  *" ps -aq conversation-runtime") echo old1; echo current; echo old2 ;;
+  "inspect --format"*" current") echo new ;;
+  "inspect --format"*) echo old ;;
+esac
+exit 0`,
+      ),
+      { mode: 0o755 },
+    );
+    expect((await run(["start", "--conversation-runtime"], env)).exitCode).toBe(
+      0,
+    );
+    const changes = (await dockerCalls())
+      .split("\n")
+      .flatMap((line) =>
+        line.endsWith("--no-recreate conversation-runtime")
+          ? ["up"]
+          : /^(stop|rm) /.test(line)
+            ? [line]
+            : [],
+      );
+    expect(changes).toEqual([
+      "stop old1",
+      "rm -v old1",
+      "up",
+      "stop old2",
+      "rm -v old2",
+      "up",
+      "up",
+    ]);
   });
 
   // The console keeps the settings after deploy: what the document says

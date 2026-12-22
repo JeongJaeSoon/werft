@@ -727,15 +727,45 @@ readyz() { curl -sS --max-time 3 "$API_URL/readyz" 2>/dev/null || true; }
 # starts only the named ones and what they depend on, so a service left out
 # would never run and never get a changed env file.
 start_apps() {
-  local runtime=()
-  ! conversation_runtime_on || runtime=(conversation-runtime)
-  if ! ops_compose up -d --wait --wait-timeout "$WAIT_TIMEOUT_SEC" "$@" api scheduler reconciler slack maintenance ${runtime[@]+"${runtime[@]}"}; then
-    log "the installation did not become healthy; last log lines of the services that fail first:"
-    ops_compose logs --no-color --tail 30 migrate egress-proxy scheduler api slack >&2 || true
-    # A first deploy that fails leaves no current.json, so `stop` has nothing to take down.
-    die "start failed (log lines above; for the scheduler, its quota or network preflight is the usual cause, https://jeongjaesoon.github.io/werft/ko/run-server/self-hosting/single-server/). Containers that started stay up; take them down with: ${DOWN_BY_NAME} (never -v; the volumes stay)"
-  fi
+  ops_compose up -d --wait --wait-timeout "$WAIT_TIMEOUT_SEC" "$@" api scheduler reconciler slack maintenance \
+    || start_failed migrate egress-proxy scheduler api slack
+  ! conversation_runtime_on || start_runtimes "$@"
   log "readyz: $(readyz)"
+}
+
+start_failed() {
+  log "the installation did not become healthy; last log lines of the services that fail first:"
+  ops_compose logs --no-color --tail 30 "$@" >&2 || true
+  # A first deploy that fails leaves no current.json, so `stop` has nothing to take down.
+  die "start failed (log lines above; for the scheduler, its quota or network preflight is the usual cause, https://jeongjaesoon.github.io/werft/ko/run-server/self-hosting/single-server/). Containers that started stay up; take them down with: ${DOWN_BY_NAME} (never -v; the volumes stay)"
+}
+
+# After the api, and one at a time where the definition changed: the old
+# container lets its turns end and is gone before its successor starts, so
+# with two or more one keeps answering. `up` alone would replace them together.
+start_runtimes() {
+  local want have id
+  if [ "${1:-}" != --no-recreate ]; then
+    want="$(ops_compose config --hash conversation-runtime)" \
+      || die "cannot read the conversation runtime's definition of this release"
+    for id in $(ops_compose ps -aq conversation-runtime); do
+      # Gone already where fewer are asked for now: an earlier `up` removed it.
+      have="$(docker inspect --format '{{ index .Config.Labels "com.docker.compose.config-hash" }}' "$id" 2>/dev/null)" \
+        || continue
+      [ "$want" != "conversation-runtime $have" ] || continue
+      log "replacing conversation runtime container $id"
+      docker stop "$id" >/dev/null && docker rm -v "$id" >/dev/null \
+        || die "could not remove conversation runtime container $id; run the same command again"
+      runtimes_up
+    done
+  fi
+  runtimes_up
+}
+
+# Starts as many as CONVERSATION_RUNTIME_REPLICAS asks for, replacing none.
+runtimes_up() {
+  ops_compose up -d --wait --wait-timeout "$WAIT_TIMEOUT_SEC" --no-recreate conversation-runtime \
+    || start_failed conversation-runtime
 }
 
 # Admissions stop with the api and slack, which starts sessions from Slack
