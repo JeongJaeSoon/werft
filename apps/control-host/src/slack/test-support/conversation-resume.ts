@@ -22,6 +22,17 @@ const OLD_RUNTIME =
   "ghcr.io/jeongjaesoon/werft-worker@sha256:2f672fe9c90dcec1ebd332dc21a7dc2d6f84d5f4efd99818e31c9945deabdc51";
 const REPO = join(import.meta.dir, "../../../../..");
 
+/** Ahead of the scene's own waits, which a pull would use up. */
+export async function pullPreviousRelease() {
+  const pulled = Bun.spawn(["docker", "pull", "--quiet", OLD_RUNTIME], {
+    stdout: "ignore",
+    stderr: "inherit",
+  });
+  if ((await pulled.exited) !== 0) {
+    throw new Error("Could not pull the previous release's runtime");
+  }
+}
+
 export async function conversationResumeRuntime(input: {
   turns: ConversationRuntimeTurns;
   readTools: ConversationReadTools;
@@ -122,15 +133,16 @@ export async function conversationResumeRuntime(input: {
       resultReported = Promise.withResolvers<void>();
       const environment = {
         CONVERSATION_RUNTIME_TOKEN: input.token,
-        CONVERSATION_TOPICS_DIR: old
-          ? "/tmp/conversation-test-topics"
-          : directory,
+        // The old release scans this at start: the tmpfs below exists.
+        CONVERSATION_TOPICS_DIR: old ? "/workspace" : directory,
         CONVERSATION_STATUS_FILE: old
           ? "/tmp/conversation-test-status"
           : join(directory, "status.json"),
         WORKER_GATEWAY_URL: String(api.url),
         WORKER_EGRESS_CREDENTIAL_URL: String(api.url),
         LOG_LEVEL: "error",
+        // A test host has no guard library; the worker image sets its own.
+        WERFT_DEV_ALLOW_UNGUARDED_ENGINE: "1",
       };
       const flags = Object.keys(environment).flatMap((name) => ["-e", name]);
       if (old) container = `conversation-resume-${crypto.randomUUID()}`;
