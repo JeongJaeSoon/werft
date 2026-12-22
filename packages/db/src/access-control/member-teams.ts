@@ -51,6 +51,10 @@ import { insertPrincipalReceipt, usageEstimated } from "../sessions/index.ts";
 import { writeSucceededReceipt } from "../succeeded-receipt.ts";
 import { agentsLeftEmpty, emptiedByTrigger } from "./managing-team-keep-one.ts";
 import { lockPeople } from "./people-locks.ts";
+import {
+  lockPermissionRevision,
+  notifyPermissionChange,
+} from "./permission-store.ts";
 
 // Teams. Lock order, everywhere here: the people involved (users, then
 // memberships, in user_id order), the team, then team member rows — the order
@@ -497,6 +501,7 @@ export function createPostgresTeamStore(db: Database): TeamStore {
               limits_agent_ids: listing.limits,
             },
           });
+          await notifyPermissionChange(tx, actor.workspaceId);
           return { outcome: "deleted" as const };
         });
         if (result.outcome !== "restart") return result;
@@ -833,6 +838,8 @@ async function changeMember(
   return db.transaction(async (tx) => {
     const people = await actorManagesTeams(tx, actor, [userId]);
     if (!people) return { outcome: "actor_inactive" };
+    if (add)
+      await lockPermissionRevision(tx, actor.workspaceId, "no key update");
     const team = await lockLiveTeam(tx, actor.workspaceId, input.teamId);
     if (!team) return { outcome: "not_found" };
     const [current] = await tx
@@ -886,6 +893,7 @@ async function changeMember(
         .where(eq(memberTeamMembers.id, current.id));
     }
     await bumpRevision(tx, team.id);
+    await notifyPermissionChange(tx, actor.workspaceId);
     // Written on the person, not the team: their receipt list is where they
     // learn which team they were put in or taken out of.
     await insertPrincipalReceipt(tx, actor.principal, {
