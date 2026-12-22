@@ -391,7 +391,7 @@ export interface paths {
         put?: never;
         /**
          * Turn the engine's WebFetch host check with Anthropic on or off (admin)
-         * @description On by default. While on, the engine asks api.anthropic.com whether it may fetch a host before WebFetch dials it, so the worker must reach that host; when the check cannot be made, the call fails without fetching. While off, sessions the workspace starts or resumes from then on skip the check. Either way the egress allowlist decides which hosts a session may reach. Writes a `set_web_fetch_preflight` receipt. The current value is `workspace.settings.web_fetch_preflight` in GET /v1/auth/me.
+         * @description Off by default. While on, the engine sends the host name to api.anthropic.com and asks whether it may fetch it before WebFetch dials it, so the worker must reach that host; when the check cannot be made, the call fails without fetching. While off, sessions the workspace starts or resumes from then on skip the check. Either way the egress allowlist decides which hosts a session may reach. Writes a `set_web_fetch_preflight` receipt. The current value is `workspace.settings.web_fetch_preflight` in GET /v1/auth/me.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
          */
@@ -1730,7 +1730,7 @@ export interface paths {
         };
         /**
          * List the owner's sessions, newest first
-         * @description Lists the sessions of the credential's owner that the caller can read, newest `created_at` first, closed ones included, `limit` per page (default 50, at most 100). Pass `next_cursor` back as `cursor` for the next page; it is null on the last one. `status` keeps only sessions reporting that status, `needs_input` included; `relation` keeps the ones the caller started, was shared or administers the agent of; `q` searches titles and id prefixes; `agent_id` keeps the sessions of one agent, any of its releases. Every filter only narrows what the caller can read. It changes nothing.
+         * @description Lists the sessions of the credential's owner that the caller can read, newest `created_at` first, closed ones included, `limit` per page (default 50, at most 100). Pass `next_cursor` back as `cursor` for the next page; it is null on the last one. `status` keeps only sessions reporting that status, `needs_input` included; `relation` keeps the ones the caller started, was shared or administers the agent of; `q` searches titles and id prefixes; `agent_id` keeps the sessions of one agent, any of its releases. Every filter only narrows what the caller can read. It changes nothing. `status` and `admission_state` each accept one value or a comma-separated list. A session must match at least one value from each supplied filter.
          *
          *     **Scope:** `sessions:read` (API key or cookie session).
          */
@@ -1758,7 +1758,7 @@ export interface paths {
         };
         /**
          * Count the sessions a list would return, per status
-         * @description Counts, for each status, the sessions `GET /v1/sessions` would list with that `status` and the same `relation` and `q` when read to its last page; `total` is their sum. A session the caller cannot read is never counted. It changes nothing.
+         * @description Counts, for each status, the sessions `GET /v1/sessions` would list with that `status` and the same `relation` and `q` when read to its last page; `total` is their sum. A session the caller cannot read is never counted. It changes nothing. `status` and `admission_state` accept the same single values and comma-separated lists as the list endpoint. `cost_usd` and `awaiting_me` also follow those filters. The `cut_off` count is already included in `idle`.
          *
          *     **Auth:** console only (cookie session); not for external callers; scope `sessions:read`.
          */
@@ -1860,7 +1860,7 @@ export interface paths {
         put?: never;
         /**
          * Read a session outside its share, with a reason
-         * @description Admins. Returns the session detail and a page of its turns, whatever the share. Nothing on the session changes and no other action is opened by it.
+         * @description The workspace's primary owner only; other admins get `403`. Returns the session detail and a page of its turns, whatever the share. Nothing on the session changes and no other action is opened by it.
          *
          *     Send `justification_category`, `justification` and `justification_reference` with every request, next pages included. A request whose note or reference is missing or only whitespace, or whose category is missing, reads nothing and answers 403 with `reason_code` `justification_required`. A category outside the five values, an empty or whitespace-only string included, answers 400. Allowed and refused reads are recorded with what was sent.
          *
@@ -2585,6 +2585,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/sessions/{id}/launch-records": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read how the session's workers were launched
+         * @description One record for each worker that took up the session, newest first. Each says which isolation level the worker ran at and why, which image it ran, what its working folder came from, and which skills and MCP servers it was given. A launch from a server older than this route has no record. A session the caller may not read is 404. One they may read is 403 unless they are an admin of the workspace or of the session's agent (`launch_record.read`). API keys are refused. Reading changes nothing.
+         *
+         *     **Auth:** console only (cookie session); not for external callers; no scope.
+         */
+        get: operations["listSessionLaunchRecords"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/sessions/{id}/egress-denials": {
         parameters: {
             query?: never;
@@ -3029,7 +3051,7 @@ export interface paths {
         put?: never;
         /**
          * Disable a member of the workspace
-         * @description In the same transaction: the membership is disabled, every web session of the person is revoked (open event streams end), their personal keys in the workspace are revoked, and the sessions they asked for wait for an admin's takeover (a `private_channel` session's, for a current member of its channel). Agent keys are untouched. Disabling yourself answers 403 SELF_PROTECTED, the last live admin 409 LAST_ADMIN. When several apply, the first answers: no `member.manage` (403 FORBIDDEN), no such member (404), yourself (403 SELF_PROTECTED), already disabled (200, nothing written), the last live admin (409), the emergency admin (409 REVISION_CONFLICT). Writes a `disable_member` receipt unless the membership was already disabled (`receipt_id` null). Never refused for the agents it leaves with no admin: `agents_left_without_admin` names them, and their approval requests answer as no one can approve until their managing team has an active member again.
+         * @description In the same transaction: the membership is disabled, every web session of the person is revoked (open event streams end), their personal keys in the workspace are revoked, and the turns they asked for stop: queued ones are cancelled, running ones interrupted and parked ones given up, while other people's turns go on. Their open private sessions freeze: they take no input, answers or resume until the person is enabled again or the session is taken over. Sessions shared with anyone else stay open to their other writers. Agent keys are untouched. Disabling yourself answers 403 SELF_PROTECTED, the last live admin 409 LAST_ADMIN. When several apply, the first answers: no `member.manage` (403 FORBIDDEN), no such member (404), yourself (403 SELF_PROTECTED), already disabled (200, nothing written), the last live admin (409), the emergency admin (409 REVISION_CONFLICT). Writes a `disable_member` receipt unless the membership was already disabled (`receipt_id` null). Never refused for the agents it leaves with no admin: `agents_left_without_admin` names them, and their approval requests answer as no one can approve until their managing team has an active member again.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
          */
@@ -3051,7 +3073,7 @@ export interface paths {
         put?: never;
         /**
          * Enable a disabled member again
-         * @description Revoked web sessions and personal keys stay revoked: the person signs in again. Sessions no admin took over go back to them. When several apply, the first answers: no `member.manage` (403 FORBIDDEN), no such member (404), yourself (403 SELF_PROTECTED), a suspended account (409 ACCOUNT_DISABLED: the membership alone would not bring them back, lift the suspension), already live (200, nothing written). Writes an `enable_member` receipt unless the membership was already live (`receipt_id` null).
+         * @description Revoked web sessions and personal keys stay revoked: the person signs in again. Frozen sessions no admin took over open again; stopped turns do not run again. When several apply, the first answers: no `member.manage` (403 FORBIDDEN), no such member (404), yourself (403 SELF_PROTECTED), a suspended account (409 ACCOUNT_DISABLED: the membership alone would not bring them back, lift the suspension), already live (200, nothing written). Writes an `enable_member` receipt unless the membership was already live (`receipt_id` null).
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
          */
@@ -3115,11 +3137,33 @@ export interface paths {
         };
         /**
          * Sessions waiting for an admin to take them over
-         * @description Sessions whose requester was offboarded, oldest wait first, at most 200; `total` counts them all. Each takes no further input until an admin takes it over. `agent_id` keeps the sessions created for that agent, and `session_id` that one session if it is waiting. API keys are refused.
+         * @description Private sessions frozen because their requester was disabled, oldest wait first, at most 200; `total` counts them all. Each takes no further input until an admin takes it over. `agent_id` keeps the sessions created for that agent, and `session_id` that one session if it is waiting. API keys are refused.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope.
          */
         get: operations["listTakeovers"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/agents/{id}/departed-requester-sessions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Sessions that go on without the person who asked for them
+         * @description The agent's open sessions whose requester is no longer a live member of the workspace, newest first, at most 200; `total` counts them all. Only sessions the caller may read are listed, so a private session of a departed member is not. Owners, admins and the agent's admins (`usage.people_read` on the agent); anyone else is 403. API keys are refused. An id that is no agent of this workspace, or a deleted one, is 404.
+         *
+         *     **Auth:** console only (cookie session); not for external callers; no scope.
+         */
+        get: operations["listDepartedRequesterSessions"];
         put?: never;
         post?: never;
         delete?: never;
@@ -3359,7 +3403,7 @@ export interface paths {
         head?: never;
         /**
          * Rename or describe an agent, or save its card and connection
-         * @description `name` and `description` change the agent itself: no version is made, and `description: null` clears it. Neither reaches a run. A `card` becomes a new version; existing versions never change, and a card equal to one the agent already has reuses it. A card or `connection_id` changes what the agent does: unless it equals what the agent runs (`release.status: unchanged`, nothing released), the save makes a release of it and activates it (`applied`). `connection_id` alone saves the card the agent runs now on that connection; without a card or connection the agent's current ones are used. A refused release (`failed`, with its `reason`) keeps the card version and leaves the request as the agent's `draft`; a save a newer one replaced answers `superseded` and changes nothing. `security_level` (`reduced`, `standard` or `highest`) sets how strong a fence the agent's workers run inside: it changes the row only, makes no release, leaves the release id and `activation_revision` as they are, and applies from the next worker that starts, not to one already running. `reduced` and `standard` are always accepted; where the installation has prepared no standard runtime, workers start at `reduced` instead once launches read the level. `highest`, where the installation has prepared no runtime for it, is refused with 400 and `details.reason_code` `isolation_level_unavailable`; asking for the level the agent already has is never refused. A change writes an `update_agent` receipt with `security_level` and `security_level_before` in its result; saving the value already stored writes none. The body is at most 320 KiB for a console session of a workspace admin, so `card.agents_md` can reach its 256 KiB, and the usual 64 KiB for a member's console session (413 beyond it). An API key gets 403 `web_session_required` whatever the size. `docker_policy` (`repository` or `blocked`) says whether the agent's workers may be given Docker: `repository`, the default, leaves it to the attached repository's file, and `blocked` is the admin's refusal, which always wins; no value turns Docker on by itself. Nothing reads the value yet when a worker starts, so for now it changes no behavior. It changes the row only, makes no release, and a change writes an `update_agent` receipt with `docker_policy` and `docker_policy_before` in its result; saving the value already stored writes none. Admins and the agent's admins; API keys are refused.
+         * @description `name` and `description` change the agent itself: no version is made, and `description: null` clears it. Neither reaches a run. A `card` becomes a new version; existing versions never change, and a card equal to one the agent already has reuses it. A card or `connection_id` changes what the agent does: unless it equals what the agent runs (`release.status: unchanged`, nothing released), the save makes a release of it and activates it (`applied`). `connection_id` alone saves the card the agent runs now on that connection; without a card or connection the agent's current ones are used. A refused release (`failed`, with its `reason`) keeps the card version and leaves the request as the agent's `draft`; a save a newer one replaced answers `superseded` and changes nothing. `security_level` (`reduced`, `standard` or `highest`) sets how strong a fence the agent's workers run inside: it changes the row only, makes no release, leaves the release id and `activation_revision` as they are, and applies from the next worker that starts, not to one already running. `reduced` and `standard` are accepted unless below the installation's lowest worker level, which is refused first with 400 and `details.reason_code` `isolation_level_below_lowest`; where the installation has prepared no standard runtime, workers start at `reduced` instead once launches read the level. `highest`, where the installation has prepared no runtime for it, is refused with 400 and `details.reason_code` `isolation_level_unavailable`; asking for the level the agent already has is never refused. A change writes an `update_agent` receipt with `security_level` and `security_level_before` in its result; saving the value already stored writes none. The body is at most 320 KiB for a console session of a workspace admin, so `card.agents_md` can reach its 256 KiB, and the usual 64 KiB for a member's console session (413 beyond it). An API key gets 403 `web_session_required` whatever the size. `docker_policy` (`repository` or `blocked`) says whether the agent's workers may be given Docker: `repository`, the default, leaves it to the attached repository's file, and `blocked` is the admin's refusal, which always wins; no value turns Docker on by itself. Nothing reads the value yet when a worker starts, so for now it changes no behavior. It changes the row only, makes no release, and a change writes an `update_agent` receipt with `docker_policy` and `docker_policy_before` in its result; saving the value already stored writes none. Admins and the agent's admins; API keys are refused.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
          */
@@ -3549,7 +3593,7 @@ export interface paths {
         put?: never;
         /**
          * Network access: add an allowed address
-         * @description Workspace owners and admins signed in to the console as a person; anyone else, and any API key, is 403. `host` is one exact name or IP address: a wildcard, scheme, path, port or zone id is 400 `host_invalid`. `port` defaults to 443. `agent_id` left out or null allows the address for the whole workspace, otherwise for that agent only; an id that is no agent of this workspace is 404 `agent_not_found`. An address a credential is carried to (a model connection's endpoint, a repository's Git host, the object store, a workspace MCP server, a package registry) is 400 `credential_route_host`: agents reach it only through that route. One of the installation's package download hosts (`packages_redirect_hosts`; the same host at the same port, case, a trailing dot and IPv6 brackets aside) is 400 `packages_redirect_host`: only the packages route follows a redirect there. An address allowed before it became one stays. The trace collector's host, on any port, is 400 `trace_collector_host`: workers send spans through the installation. The name is resolved and every address judged as a model connection's endpoint is: metadata, loopback, link-local, multicast, reserved and unspecified addresses, the installation's own hosts, and public and private answers mixed are 400 `address_not_allowed`, whatever is acknowledged. An IP address on the internal network is added as `private` only with `acknowledge_private: true`, else 400 `private_address_unacknowledged`; `acknowledge_private` applies to IP addresses alone. A name that resolves to a private address is 400 `resolves_to_private`, acknowledged or not: write a private destination as its IP address. A name that resolves to an address of a credential route's host that is not public is 400 `credential_route_host`; another name on its public address is left to the egress proxy's TLS name binding. A name that does not resolve is 503 `unreachable`; 503 `installation_hosts_unavailable` or `installation_hosts_pending` when the installation's own addresses cannot be told just then. `methods` (one or more of GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS; left out or null: every method) and `path_patterns` (regular expressions matched anywhere in the path, so anchor with `^`; none: every path) allow the address for those requests only, as its own row beside any other row of the same host:port: a request passes when one row allows it, and a method override header counts as a method of its own. The egress proxy reads the HTTPS of such an address request by request, under a certificate of the workspace's certificate authority for inspected HTTPS, and refuses a websocket or any other connection upgrade there; an address written as an IP address cannot be read that way, so its HTTPS is refused. A pattern is of the kind the proxy runs in one pass: no lookaround, backreference, lazy quantifier or named group, at most 512 characters, a repeat count of 100 and 1,000 compiled states, else 400 `path_pattern_invalid` with `index`, `problem` (`syntax`, `too_long`, `repeat_too_large`, `too_complex`) and `at` in `details`. One row's patterns take 2,000 bytes together at most, each counted as its UTF-8 bytes and 4 more, else 400 `path_patterns_too_long`; split them over more rows. On an address with a pattern, a path holding a dot segment, an empty segment, a backslash or an encoded dot or separator is refused. A workspace may allow any number of addresses. A plain-text port such as 80 is not encrypted: what agents send there crosses the network as written. An added address opens from the next new connection, at most 5 s later; connections already open are asked about again every 30 s, and one whose address's rows name other methods or paths than when it opened is closed then. Writes an `allow_egress_destination` receipt with the host:port, scope, network, `private_acknowledged`, `methods` and `path_patterns`.
+         * @description Workspace owners and admins signed in to the console as a person; anyone else, and any API key, is 403. `host` is one exact name or IP address, or `*.` and a name of two labels or more (`*.example.com`): every name under that name at any depth, not the name itself. `*` alone, a name of one label after `*.` (`*.com`), a `*` anywhere else (`docs.*.com`, `cdn*.example.com`, `*.*.example.com`), a scheme, path, port or zone id is 400 `host_invalid`. A wildcard is saved as `public` without a lookup: the egress proxy resolves each name it opens and refuses a non-public answer, and a credential route or package download host under it keeps taking its own requests first. A request is allowed when a row for its exact host or a wildcard above it allows it, and the access record names the wildcard in `allowed_by`. `port` defaults to 443. `agent_id` left out or null allows the address for the whole workspace, otherwise for that agent only; an id that is no agent of this workspace is 404 `agent_not_found`. An address a credential is carried to for the workspace (a model connection's endpoint, a repository's Git host, a workspace MCP server) is 400 `credential_route_host`: agents reach it only through that route. One the credential routes serve for every workspace (a public package registry, GitHub Packages, the object store) is saved with `notice` `credential_route`: requests to it keep going through that route, so the row does nothing. One of the installation's package download hosts (`packages_redirect_hosts`; the same host at the same port, case, a trailing dot and IPv6 brackets aside) is 400 `packages_redirect_host`: only the packages route follows a redirect there. An address allowed before it became one stays. The trace collector's host, on any port, is 400 `trace_collector_host`: workers send spans through the installation. The name is resolved and every address judged as a model connection's endpoint is: metadata, loopback, link-local, multicast, reserved and unspecified addresses, the installation's own hosts, and public and private answers mixed are 400 `address_not_allowed`, whatever is acknowledged. An IP address on the internal network is added as `private` only with `acknowledge_private: true`, else 400 `private_address_unacknowledged`; `acknowledge_private` applies to IP addresses alone. A name that resolves to a private address is 400 `resolves_to_private`, acknowledged or not: write a private destination as its IP address. A name that resolves to an address of a credential route's host that is not public is 400 `credential_route_host`; another name on its public address is left to the egress proxy's TLS name binding. A name that does not resolve is 503 `unreachable`; 503 `installation_hosts_unavailable` or `installation_hosts_pending` when the installation's own addresses cannot be told just then. `methods` (one or more of GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS; left out or null: read only, GET, HEAD and OPTIONS; all seven: every method, stored as null) and `path_patterns` (regular expressions matched anywhere in the path, so anchor with `^`; none: every path) allow the address for those requests only, as its own row beside any other row of the same host:port: a request passes when one row allows it, and a method override header counts as a method of its own. The egress proxy reads the HTTPS of such an address request by request, under a certificate of the workspace's certificate authority for inspected HTTPS, and refuses a websocket or any other connection upgrade there; an address written as an IP address cannot be read that way, so its HTTPS is refused. A pattern is of the kind the proxy runs in one pass: no lookaround, backreference, lazy quantifier or named group, at most 512 characters, a repeat count of 100 and 1,000 compiled states, else 400 `path_pattern_invalid` with `index`, `problem` (`syntax`, `too_long`, `repeat_too_large`, `too_complex`) and `at` in `details`. One row's patterns take 2,000 bytes together at most, each counted as its UTF-8 bytes and 4 more, else 400 `path_patterns_too_long`; split them over more rows. On an address with a pattern, a path holding a dot segment, an empty segment, a backslash or an encoded dot or separator is refused. A workspace may allow any number of addresses. A plain-text port such as 80 is not encrypted: what agents send there crosses the network as written. An added address opens from the next new connection, at most 5 s later; connections already open are asked about again every 30 s, and one whose address's rows name other methods or paths than when it opened is closed then. Writes an `allow_egress_destination` receipt with the host:port, scope, network, `private_acknowledged`, `methods` and `path_patterns`.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
          */
@@ -3819,7 +3863,7 @@ export interface paths {
         put?: never;
         /**
          * Network access: allow or return a request
-         * @description Workspace owners and admins signed in to the console as a person; anyone else, and any API key, is 403. `allow` with `scope` `workspace` adds one allowed address for the whole workspace; `agent` adds one for each agent that asked and is not archived, and is 409 `requesters_archived` with the request left open when every one is. `methods` allows it for those methods only, as POST /v1/workspace/egress-destinations does (left out or null: every method); a path pattern is not taken here. The address is judged now exactly as POST /v1/workspace/egress-destinations judges it, with the same 400 and 503 answers (`credential_route_host`, `packages_redirect_host`, `trace_collector_host`, `resolves_to_private`, `address_not_allowed`, `private_address_unacknowledged` without `acknowledge_private: true`, `unreachable`, …), and a refused one leaves the request open. The allowed addresses, the request's close and its receipt commit together or not at all. `return` closes it with `reason`; the agents' admins may ask again, as a new request. Another workspace's id is 404, a request already decided 409 `request_closed`. Writes a `decide_egress_request` receipt, and an `allow_egress_destination` one for each address added.
+         * @description Workspace owners and admins signed in to the console as a person; anyone else, and any API key, is 403. `allow` with `scope` `workspace` adds one allowed address for the whole workspace; `agent` adds one for each agent that asked and is not archived, and is 409 `requesters_archived` with the request left open when every one is. `methods` allows it for those methods only, as POST /v1/workspace/egress-destinations does (left out or null: read only, GET, HEAD and OPTIONS; all seven: every method); a path pattern is not taken here. The address is judged now exactly as POST /v1/workspace/egress-destinations judges it, with the same 400 and 503 answers (`credential_route_host`, `packages_redirect_host`, `trace_collector_host`, `resolves_to_private`, `address_not_allowed`, `private_address_unacknowledged` without `acknowledge_private: true`, `unreachable`, …), and a refused one leaves the request open. The allowed addresses, the request's close and its receipt commit together or not at all. `return` closes it with `reason`; the agents' admins may ask again, as a new request. Another workspace's id is 404, a request already decided 409 `request_closed`. Writes a `decide_egress_request` receipt, and an `allow_egress_destination` one for each address added.
          *
          *     **Auth:** console only (cookie session); not for external callers; no scope. **Idempotency-Key:** ignored.
          */
@@ -7244,11 +7288,6 @@ export interface components {
             /** @default 50 */
             limit: number;
             /**
-             * @description Filters on the status each item reports, needs_input included as derived when read.
-             * @enum {string}
-             */
-            status?: "queued" | "running" | "needs_input" | "idle" | "failed" | "stopped";
-            /**
              * @description Keeps the sessions whose `last_turn_cut_off` is this value. With `status=idle`, `true` lists what `counts.cut_off` counts and `false` the rest of `counts.idle`.
              * @enum {string}
              */
@@ -7258,6 +7297,10 @@ export interface components {
              * @description Keeps the sessions created for this agent, whichever of its releases they are pinned to. An agent with no session the caller can read, or no such agent, gives an empty page.
              */
             agent_id?: string;
+            /** @description Keeps sessions reporting any of these comma-separated statuses, including derived `needs_input`. For example, `idle,stopped,failed`. */
+            status?: string;
+            /** @description Keeps sessions in any of these comma-separated admission states, for example `closed,stopped`. When `status` is also supplied, a session must match both filters. */
+            admission_state?: string;
             /**
              * @description Narrows the sessions the caller can read, never widens them; omitted, `all`. `started`: the caller started it (for an API key, the key or the person who created it). `shared`: someone else's session shared with the caller by name or through a team the caller is a member of; sessions every workspace member sees appear only under `all`. `administered`: a session of an agent the caller administers, directly or through a team.
              * @enum {string}
@@ -7329,6 +7372,47 @@ export interface components {
             limit: number;
             /** @enum {string} */
             route?: "forward" | "repository" | "packages";
+        };
+        ListLaunchRecordsQuery: {
+            cursor?: string;
+            /** @default 50 */
+            limit: number;
+        };
+        ListLaunchRecordsResponse: {
+            items: {
+                execution_id: string;
+                /** @description Counts the session's launches from 1. A later one is higher. */
+                generation: number;
+                /**
+                 * Format: date-time
+                 * @description When the worker took up the session.
+                 */
+                launched_at: string;
+                /**
+                 * @description The isolation level the worker ran at. It is lower than the agent's setting when `deviation` is set.
+                 * @enum {string}
+                 */
+                level: "reduced" | "standard" | "highest";
+                /**
+                 * @description `agent_setting` when the agent's setting chose the level, `installation` when the installation could not provide it.
+                 * @enum {string}
+                 */
+                decided_by: "agent_setting" | "installation";
+                /** @description Why the level is not the one the agent asks for. Null when it is. */
+                deviation: ("standard_unavailable" | "highest_unavailable") | null;
+                /** @description The worker image's digest, or its whole reference when the image was not pinned by digest. */
+                image_digest: string;
+                /** @enum {string} */
+                disk: "restored" | "fresh" | "none";
+                /** @description The skills the worker was given, by version. */
+                skills: {
+                    name: string;
+                    digest: string;
+                }[];
+                /** @description The names of the MCP servers the worker was given. */
+                mcp_servers: string[];
+            }[];
+            next_cursor: string | null;
         };
         ListSessionEgressDenialsQuery: {
             cursor?: string;
@@ -7409,6 +7493,10 @@ export interface components {
             limit: number;
         };
         CountSessionsQuery: {
+            /** @description Keeps sessions reporting any of these comma-separated statuses, including derived `needs_input`. For example, `idle,stopped,failed`. */
+            status?: string;
+            /** @description Keeps sessions in any of these comma-separated admission states, for example `closed,stopped`. When `status` is also supplied, a session must match both filters. */
+            admission_state?: string;
             /**
              * @description Narrows the sessions the caller can read, never widens them; omitted, `all`. `started`: the caller started it (for an API key, the key or the person who created it). `shared`: someone else's session shared with the caller by name or through a team the caller is a member of; sessions every workspace member sees appear only under `all`. `administered`: a session of an agent the caller administers, directly or through a team.
              * @enum {string}
@@ -8539,7 +8627,7 @@ export interface components {
             private_channels_pending?: true;
         };
         CountSessionsResponse: {
-            /** @description For each status, how many items GET /v1/sessions would list with that `status` and the same `relation` and `q`, read to the last page. `queued`, `running` and `needs_input` are counted to the end. `failed`, `stopped`, `cut_off` and the rest of `idle` are each counted up to 1001: one above 1000 means more than 1000, and so does an `idle` above it. */
+            /** @description Counts by status across all pages of GET /v1/sessions with the same `status`, `admission_state`, `relation` and `q` filters. Statuses excluded by the filters count as zero. `queued`, `running` and `needs_input` are counted to the end. `failed`, `stopped`, `cut_off` and the rest of `idle` are each counted up to 1001. Any figure above 1000 means more than 1000. */
             counts: {
                 queued: number;
                 running: number;
@@ -8570,6 +8658,20 @@ export interface components {
         SessionSummary: {
             /** Format: uuid */
             id: string;
+            /**
+             * @description The routine that opened the session. Returns `{ withheld: true }` if the caller cannot read it, and null for other sessions. Older servers may omit this field.
+             * @default null
+             */
+            routine_source: ({
+                /** Format: uuid */
+                id: string;
+                name: string;
+                /** @description An English description of the routine's schedule in its own time zone. */
+                schedule_text: string;
+            } | {
+                /** @constant */
+                withheld: true;
+            }) | null;
             /**
              * @description The session's name: the `title` it was created or renamed with, or else one derived from its first message (whitespace collapsed, cut to 80 characters with a trailing ellipsis). Null for sessions created before titles existed and for a first message with no text.
              * @default null
@@ -8742,6 +8844,20 @@ export interface components {
         SessionDetail: {
             /** Format: uuid */
             id: string;
+            /**
+             * @description The routine that opened the session. Returns `{ withheld: true }` if the caller cannot read it, and null for other sessions. Older servers may omit this field.
+             * @default null
+             */
+            routine_source: ({
+                /** Format: uuid */
+                id: string;
+                name: string;
+                /** @description An English description of the routine's schedule in its own time zone. */
+                schedule_text: string;
+            } | {
+                /** @constant */
+                withheld: true;
+            }) | null;
             /**
              * @description The session's name: the `title` it was created or renamed with, or else one derived from its first message (whitespace collapsed, cut to 80 characters with a trailing ellipsis). Null for sessions created before titles existed and for a first message with no text.
              * @default null
@@ -9049,6 +9165,10 @@ export interface components {
             egress_denials_readable?: boolean;
             /** @description Whether the caller may read `GET /v1/sessions/{id}/egress-accesses`: an admin of the workspace or of the session's agent. Absent from a server older than the field. */
             egress_accesses_readable?: boolean;
+            /** @description The isolation level of the worker running the session now. Null while no worker runs it. Absent from a server older than the field. */
+            isolation_level?: ("reduced" | "standard" | "highest") | null;
+            /** @description Whether the caller may read `GET /v1/sessions/{id}/launch-records`: an admin of the workspace or of the session's agent. Absent from a server older than the field. */
+            launch_records_readable?: boolean;
             /** @description What the session's worker images ran, as recorded at launch and checkpoint; `runtime.version` is instead the version its agent release pinned. Absent from a server older than the field. */
             worker_runtime?: {
                 /** @description The worker image pinned for the session's first launch, by digest where the backend resolves one. Null before the first launch, and on a session from before the record. */
@@ -10012,6 +10132,27 @@ export interface components {
             /** @description How many sessions hold an open request the caller may answer, counted over every open request of the workspace, not only those listed. Absent from a server older than the field, or when the caller's requests are judged a list at a time. */
             session_count?: number;
         };
+        ListDepartedRequesterSessionsResponse: {
+            items: {
+                /** Format: uuid */
+                session_id: string;
+                /** Format: date-time */
+                created_at: string;
+                /** @description The person who asked for the session. */
+                departed_user: {
+                    /** Format: uuid */
+                    id: string;
+                    display_name: string;
+                };
+            }[];
+            /** @description Every such session the caller may read; `items` holds the newest 200. */
+            total: number;
+            /**
+             * @description Present and true while some private channel's members are still being confirmed: that channel's sessions are left out of this answer, which may hold more when read again shortly. No count is given.
+             * @constant
+             */
+            private_channels_pending?: true;
+        };
         ListTakeoversResponse: {
             items: {
                 /** Format: uuid */
@@ -10232,7 +10373,7 @@ export interface components {
                     audit_retention_days: number;
                     /** @default false */
                     slack_guest_enabled: boolean;
-                    /** @default true */
+                    /** @default false */
                     web_fetch_preflight: boolean;
                     /** @default false */
                     personal_mcp_review_all: boolean;
@@ -10276,6 +10417,8 @@ export interface components {
                 disabled_at: string | null;
                 /** Format: date-time */
                 created_at: string;
+                /** @description Whether the member is the workspace's primary owner: an admin, and the only one who may audit read others' sessions and conversations. Absent from a server that has no such role. */
+                primary_owner?: boolean;
                 actions: {
                     change_role: {
                         admin: {
@@ -10776,6 +10919,7 @@ export interface components {
                 bytes_sent: number;
                 bytes_received: number;
                 turn_id: string | null;
+                allowed_by?: string;
             }[];
             next_cursor: string | null;
         };
@@ -11200,7 +11344,7 @@ export interface components {
             /** Format: uuid */
             id: string;
             /** @enum {string} */
-            operation: "create_session" | "append_message" | "answer" | "interrupt" | "pause" | "close" | "terminate" | "resume" | "recovery_decision" | "revoke_execution" | "issue_password_reset" | "reset_password" | "recover_admin" | "bootstrap_admin" | "recover_owner" | "bootstrap_owner" | "lock_login" | "takeover" | "link_account" | "unlink_account" | "invite_member" | "accept_invite" | "revoke_invite" | "change_member_role" | "disable_member" | "enable_member" | "disable_user" | "enable_user" | "create_agent" | "update_agent" | "create_agent_release" | "activate_agent" | "delete_agent" | "create_api_key" | "revoke_api_key" | "create_team" | "rename_team" | "set_team_managing_channel" | "delete_team" | "add_team_member" | "remove_team_member" | "set_team_member_role" | "set_agent_managing_team" | "set_team_budget_limit" | "set_agent_budget_limit" | "set_agent_usage" | "set_agent_caller_limits" | "set_agent_access_settings" | "add_agent_admin" | "remove_agent_admin" | "assign_ownerless_agent_admin" | "bind_credential" | "unbind_credential" | "link_agent_identity" | "revoke_agent_identity" | "set_surface_binding" | "request_surface_binding" | "resolve_surface_binding" | "share_session" | "request_push" | "resolve_push" | "decide_push" | "push" | "open_pull_request" | "update_pull_request" | "comment_pull_request" | "close_pull_request" | "reopen_pull_request" | "merge_pull_request" | "call_mcp" | "set_slack_secret" | "delete_slack_secret" | "delete_slack_app" | "set_github_app" | "delete_github_app" | "mint_github_token" | "set_github_ceiling" | "set_github_pull_request_settings" | "set_agent_pull_request_settings" | "add_repository" | "set_repository_branch" | "remove_repository" | "import_repository" | "import_connection" | "import_mcp_server" | "create_connection" | "create_mcp_server" | "set_settings_credential" | "set_connection_auto_mode" | "set_connection_models" | "set_connection_model_billing" | "disable_connection" | "enable_connection" | "disable_mcp_server" | "set_mcp_server_workspaces" | "resolve_repository" | "set_agent_github" | "set_agent_mcp" | "set_agent_workspace_mcp" | "set_agent_workspace_mcp_tools" | "set_repository_github_app" | "review_pull_request" | "dispatch_workflow" | "rerun_workflow" | "attach_repository" | "set_github_packages_token" | "delete_github_packages_token" | "set_github_packages_allowlist" | "fetch_github_package" | "fetch_package" | "create_achievement_category" | "update_achievement_category" | "archive_achievement_category" | "create_achievement_type" | "update_achievement_type" | "archive_achievement_type" | "create_achievement_rule" | "update_achievement_rule" | "disable_achievement_rule" | "enable_achievement_rule" | "set_achievement_judge" | "set_web_fetch_preflight" | "set_personal_mcp_review_all" | "set_agent_memory_access" | "set_memory_ceiling" | "set_agent_dm_enabled" | "set_audit_retention" | "rejudge_session" | "review_achievement" | "set_env_variable" | "delete_env_variable" | "set_env_variable_grants" | "resolve_session_env" | "reject_session_env" | "resolve_session_engine_settings" | "set_workspace_engine_settings" | "set_agent_engine_settings" | "register_extension" | "approve_extension" | "attach_extension" | "detach_extension" | "archive_extension" | "revert_extension" | "update_extension_sync" | "register_skill_repository" | "remove_skill_repository" | "update_skill_repository_ref" | "update_skill_repository_access" | "set_skill_repository_switch" | "acknowledge_skill_repository_notice" | "create_login_provider" | "update_login_provider" | "refresh_login_provider_discovery" | "set_login_provider_secret" | "test_login_provider" | "enable_login_provider" | "disable_login_provider" | "delete_login_provider" | "link_login_method" | "unlink_login_method" | "set_password_login" | "set_emergency_admin" | "set_credential_lifetimes" | "apply_credential_lifetimes" | "update_slack_settings" | "update_github_webhook_settings" | "update_installation_config" | "create_workspace_mcp_server" | "delete_workspace_mcp_server" | "set_workspace_mcp_credential" | "connect_workspace_mcp_server" | "disconnect_workspace_mcp_server" | "set_workspace_mcp_tools" | "set_workspace_mcp_default_install" | "set_skill_default_install" | "set_workspace_mcp_accepted_auth_kinds" | "set_workspace_mcp_connection_layers" | "allow_egress_destination" | "remove_egress_destination" | "request_egress_destination" | "decide_egress_request" | "revoke_egress_token" | "create_egress_ca" | "rotate_egress_ca" | "delete_conversation_records" | "set_slack_allowed_bots" | "approve_slack_notice" | "revoke_slack_notice" | "resolve_unknown_budget" | "set_conversation_rollout" | "emergency_stop_surface_binding" | "emergency_stop_agent" | "reenable_agent" | "emergency_stop_workspace" | "reenable_workspace" | "refuse_egress" | "revert_memory_file" | "purge_memory_file" | "release_memory_file" | "erase_memory_revision" | "delete_inactive_session" | "restore_inactive_session" | "purge_inactive_session" | "defer_inactive_session" | "create_routine" | "pause_routine" | "resume_routine" | "delete_routine" | "cancel_follow_up";
+            operation: "create_session" | "append_message" | "answer" | "interrupt" | "pause" | "close" | "terminate" | "resume" | "recovery_decision" | "revoke_execution" | "issue_password_reset" | "reset_password" | "recover_admin" | "bootstrap_admin" | "recover_owner" | "bootstrap_owner" | "set_primary_owner" | "lock_login" | "takeover" | "link_account" | "unlink_account" | "invite_member" | "accept_invite" | "revoke_invite" | "change_member_role" | "disable_member" | "enable_member" | "disable_user" | "enable_user" | "create_agent" | "update_agent" | "create_agent_release" | "activate_agent" | "delete_agent" | "create_api_key" | "revoke_api_key" | "create_team" | "rename_team" | "set_team_managing_channel" | "delete_team" | "add_team_member" | "remove_team_member" | "set_team_member_role" | "set_agent_managing_team" | "set_team_budget_limit" | "set_agent_budget_limit" | "set_agent_usage" | "set_agent_caller_limits" | "set_agent_access_settings" | "add_agent_admin" | "remove_agent_admin" | "assign_ownerless_agent_admin" | "bind_credential" | "unbind_credential" | "link_agent_identity" | "revoke_agent_identity" | "set_surface_binding" | "request_surface_binding" | "resolve_surface_binding" | "share_session" | "request_push" | "resolve_push" | "decide_push" | "push" | "open_pull_request" | "update_pull_request" | "comment_pull_request" | "close_pull_request" | "reopen_pull_request" | "merge_pull_request" | "call_mcp" | "set_slack_secret" | "delete_slack_secret" | "delete_slack_app" | "set_github_app" | "delete_github_app" | "mint_github_token" | "set_github_ceiling" | "set_github_pull_request_settings" | "set_agent_pull_request_settings" | "add_repository" | "set_repository_branch" | "remove_repository" | "import_repository" | "import_connection" | "import_mcp_server" | "create_connection" | "create_mcp_server" | "set_settings_credential" | "set_connection_auto_mode" | "set_connection_models" | "set_connection_model_billing" | "disable_connection" | "enable_connection" | "disable_mcp_server" | "set_mcp_server_workspaces" | "resolve_repository" | "set_agent_github" | "set_agent_mcp" | "set_agent_workspace_mcp" | "set_agent_workspace_mcp_tools" | "set_repository_github_app" | "review_pull_request" | "dispatch_workflow" | "rerun_workflow" | "attach_repository" | "set_github_packages_token" | "delete_github_packages_token" | "set_github_packages_allowlist" | "fetch_github_package" | "fetch_package" | "create_achievement_category" | "update_achievement_category" | "archive_achievement_category" | "create_achievement_type" | "update_achievement_type" | "archive_achievement_type" | "create_achievement_rule" | "update_achievement_rule" | "disable_achievement_rule" | "enable_achievement_rule" | "set_achievement_judge" | "set_web_fetch_preflight" | "set_personal_mcp_review_all" | "set_agent_memory_access" | "set_memory_ceiling" | "set_agent_dm_enabled" | "set_audit_retention" | "rejudge_session" | "review_achievement" | "set_env_variable" | "delete_env_variable" | "set_env_variable_grants" | "resolve_session_env" | "reject_session_env" | "resolve_session_engine_settings" | "set_workspace_engine_settings" | "set_agent_engine_settings" | "register_extension" | "approve_extension" | "attach_extension" | "detach_extension" | "archive_extension" | "revert_extension" | "update_extension_sync" | "register_skill_repository" | "remove_skill_repository" | "update_skill_repository_ref" | "update_skill_repository_access" | "set_skill_repository_switch" | "acknowledge_skill_repository_notice" | "create_login_provider" | "update_login_provider" | "refresh_login_provider_discovery" | "set_login_provider_secret" | "test_login_provider" | "enable_login_provider" | "disable_login_provider" | "delete_login_provider" | "link_login_method" | "unlink_login_method" | "set_password_login" | "set_emergency_admin" | "set_credential_lifetimes" | "apply_credential_lifetimes" | "update_slack_settings" | "update_github_webhook_settings" | "update_installation_config" | "create_workspace_mcp_server" | "delete_workspace_mcp_server" | "set_workspace_mcp_credential" | "connect_workspace_mcp_server" | "disconnect_workspace_mcp_server" | "set_workspace_mcp_tools" | "set_workspace_mcp_default_install" | "set_skill_default_install" | "set_workspace_mcp_accepted_auth_kinds" | "set_workspace_mcp_connection_layers" | "allow_egress_destination" | "remove_egress_destination" | "request_egress_destination" | "decide_egress_request" | "revoke_egress_token" | "create_egress_ca" | "rotate_egress_ca" | "delete_conversation_records" | "set_slack_allowed_bots" | "approve_slack_notice" | "revoke_slack_notice" | "resolve_unknown_budget" | "set_conversation_rollout" | "emergency_stop_surface_binding" | "emergency_stop_agent" | "reenable_agent" | "emergency_stop_workspace" | "reenable_workspace" | "refuse_egress" | "revert_memory_file" | "purge_memory_file" | "release_memory_file" | "erase_memory_revision" | "delete_inactive_session" | "restore_inactive_session" | "purge_inactive_session" | "defer_inactive_session" | "create_routine" | "pause_routine" | "resume_routine" | "delete_routine" | "cancel_follow_up";
             target_ref: {
                 /** Format: uuid */
                 session_id: string;
@@ -11309,7 +11453,7 @@ export interface components {
                     audit_retention_days: number;
                     /** @default false */
                     slack_guest_enabled: boolean;
-                    /** @default true */
+                    /** @default false */
                     web_fetch_preflight: boolean;
                     /** @default false */
                     personal_mcp_review_all: boolean;
@@ -13478,6 +13622,7 @@ export interface components {
                 email: string;
                 display_name: string;
                 locale: ("ko" | "ja" | "en") | null;
+                primary_owner?: boolean;
             } | null;
             workspace: {
                 /** Format: uuid */
@@ -13497,7 +13642,7 @@ export interface components {
                     audit_retention_days: number;
                     /** @default false */
                     slack_guest_enabled: boolean;
-                    /** @default true */
+                    /** @default false */
                     web_fetch_preflight: boolean;
                     /** @default false */
                     personal_mcp_review_all: boolean;
@@ -13527,7 +13672,7 @@ export interface components {
                 created_at: string;
             } | null;
             scopes: ("sessions:read" | "sessions:write" | "sessions:approve" | "sessions:control" | "sessions:recover")[];
-            permissions: ("workspace.read" | "workspace.manage" | "workspace.emergency_stop" | "audit_retention.manage" | "audit_log.read" | "member.manage" | "team.manage" | "api_key.manage" | "api_key.manage_own" | "account.link" | "agent.create" | "agent.read" | "agent.settings_read" | "agent.manage" | "agent.emergency_stop" | "agent.restore" | "agent.admin.manage" | "agent.ownerless.manage" | "agent.usage.manage" | "agent.budget_read" | "agent.budget.manage" | "credential.bind" | "variable.workspace.manage" | "variable.agent.manage" | "binding.manage" | "binding.approve" | "binding.reenable" | "routine.manage" | "session.read" | "session.submit" | "session.approve" | "session.control" | "session.recover" | "session.share" | "session.rename" | "session.audit_read" | "session.admin_list" | "session.cleanup_restore" | "session.execution_revoke" | "conversation.view" | "conversation.post" | "task.spawn" | "usage.installation_read" | "usage.agent_read" | "usage.people_read" | "judgment.read" | "conversation_turn.read" | "egress_denial.read" | "egress_access.read" | "egress_destination.read" | "egress_request.create" | "installation.settings.manage" | "achievement_rule.manage" | "achievement.review" | "memory.read" | "memory.write" | "artifact.read" | "delivery.send" | "mcp.use")[];
+            permissions: ("workspace.read" | "workspace.manage" | "workspace.emergency_stop" | "audit_retention.manage" | "audit_log.read" | "member.manage" | "team.manage" | "api_key.manage" | "api_key.manage_own" | "account.link" | "agent.create" | "agent.read" | "agent.settings_read" | "agent.manage" | "agent.emergency_stop" | "agent.restore" | "agent.admin.manage" | "agent.ownerless.manage" | "agent.usage.manage" | "agent.budget_read" | "agent.budget.manage" | "credential.bind" | "variable.workspace.manage" | "variable.agent.manage" | "binding.manage" | "binding.approve" | "binding.reenable" | "routine.manage" | "session.read" | "session.submit" | "session.approve" | "session.control" | "session.recover" | "session.share" | "session.rename" | "session.audit_read" | "session.admin_list" | "session.cleanup_restore" | "session.execution_revoke" | "conversation.view" | "conversation.post" | "task.spawn" | "usage.installation_read" | "usage.agent_read" | "usage.people_read" | "judgment.read" | "conversation_turn.read" | "egress_denial.read" | "egress_access.read" | "launch_record.read" | "egress_destination.read" | "egress_request.create" | "installation.settings.manage" | "achievement_rule.manage" | "achievement.review" | "memory.read" | "memory.write" | "artifact.read" | "delivery.send" | "mcp.use")[];
             session_defaults?: {
                 /** @enum {string} */
                 share_scope: "private" | "workspace";
@@ -15199,8 +15344,10 @@ export interface components {
                 release_id: string | null;
                 version_id: string | null;
             };
-            /** @description What the save stored but warns about; absent when nothing is. `agents_md_long`: the card sent has `agents_md` longer than 40000 characters, which every run of the agent pays for. Absent from a server older than the field. */
-            warnings?: "agents_md_long"[];
+            /** @description What the save stored but warns about; absent when nothing is. `agents_md_long`: the card sent has `agents_md` longer than 40000 characters, which every run of the agent pays for. `agents_md_secret_lines`: some lines of the card's `agents_md` look like a secret, listed in `agents_md_secret_lines`. Absent from a server older than the field. */
+            warnings?: ("agents_md_long" | "agents_md_secret_lines")[];
+            /** @description The line numbers (counting from 1) of the card's `agents_md` that look like a secret, such as an API token, a password after its name or a login in a URL. Only the first 20 are listed. The save still stores them, so move the secret to a connection's settings and save again. Only numbers are sent, never the lines. Present exactly when `warnings` holds `agents_md_secret_lines`. */
+            agents_md_secret_lines?: number[];
         };
         DeleteAgentResponse: {
             /** Format: uuid */
@@ -16102,6 +16249,8 @@ export interface components {
             source?: "console" | "env_import";
             methods?: ("GET" | "HEAD" | "POST" | "PUT" | "PATCH" | "DELETE" | "OPTIONS")[] | null;
             path_patterns?: string[];
+            /** @constant */
+            notice?: "credential_route";
             created_by: {
                 /** Format: uuid */
                 user_id: string;
@@ -19622,7 +19771,7 @@ export interface components {
                 scheduled_at: string;
                 /** @enum {string} */
                 state: "open" | "ended" | "skipped" | "failed";
-                reason: ("previous_run_open" | "server_down" | "failed" | "agent_stopped" | "no_agent_admin" | "place_unreachable" | "thread_work_stopped" | "budget_refused" | "membership_unconfirmed") | null;
+                reason: ("previous_run_open" | "server_down" | "failed" | "agent_stopped" | "no_agent_admin" | "place_unreachable" | "thread_work_stopped" | "budget_refused" | "membership_unconfirmed" | "unchanged" | "source_unreadable" | "awaited_input") | null;
                 missed_count: number;
                 session_id: string | null;
                 tokens_used: number | null;
@@ -20249,7 +20398,7 @@ export interface operations {
                      *           "idle_pause_minutes": 30,
                      *           "audit_retention_days": 90,
                      *           "slack_guest_enabled": false,
-                     *           "web_fetch_preflight": true,
+                     *           "web_fetch_preflight": false,
                      *           "personal_mcp_review_all": false,
                      *           "achievement_judge": {
                      *             "connection_id": null,
@@ -31183,7 +31332,7 @@ export interface operations {
                      *           "idle_pause_minutes": 30,
                      *           "audit_retention_days": 90,
                      *           "slack_guest_enabled": false,
-                     *           "web_fetch_preflight": true,
+                     *           "web_fetch_preflight": false,
                      *           "personal_mcp_review_all": false,
                      *           "achievement_judge": {
                      *             "connection_id": null,
@@ -32259,9 +32408,10 @@ export interface operations {
                 cursor?: string;
                 /** @description How many items a page holds at most. */
                 limit?: number;
-                status?: "queued" | "running" | "needs_input" | "idle" | "failed" | "stopped";
                 last_turn_cut_off?: "true" | "false";
                 agent_id?: string;
+                status?: string;
+                admission_state?: string;
                 relation?: "all" | "started" | "shared" | "administered";
                 q?: string;
             };
@@ -32284,6 +32434,7 @@ export interface operations {
                      *         {
                      *           "id": "0f8b6a52-3d1e-4c7a-9b2f-5e6d7c8a9b01",
                      *           "title": "Fix the flaky checkout test",
+                     *           "routine_source": null,
                      *           "agent": {
                      *             "id": "8f6c1d2e-4b3a-4c5d-9e8f-7a6b5c4d3e2f",
                      *             "name": "Checkout fixer",
@@ -32593,6 +32744,8 @@ export interface operations {
     countSessions: {
         parameters: {
             query?: {
+                status?: string;
+                admission_state?: string;
                 relation?: "all" | "started" | "shared" | "administered";
                 q?: string;
             };
@@ -32828,6 +32981,7 @@ export interface operations {
                      * @example {
                      *       "id": "0f8b6a52-3d1e-4c7a-9b2f-5e6d7c8a9b01",
                      *       "title": "Fix the flaky checkout test",
+                     *       "routine_source": null,
                      *       "agent": {
                      *         "id": "8f6c1d2e-4b3a-4c5d-9e8f-7a6b5c4d3e2f",
                      *         "name": "Checkout fixer",
@@ -32990,6 +33144,7 @@ export interface operations {
                      * @example {
                      *       "id": "0f8b6a52-3d1e-4c7a-9b2f-5e6d7c8a9b01",
                      *       "title": "Fix the flaky checkout test",
+                     *       "routine_source": null,
                      *       "agent": {
                      *         "id": "8f6c1d2e-4b3a-4c5d-9e8f-7a6b5c4d3e2f",
                      *         "name": "Checkout fixer",
@@ -35175,7 +35330,7 @@ export interface operations {
              *     - `SESSION_CLOSING`: The session is closing; wait for the close receipt. A close that cannot finish returns the session to `active`.
              *     - `SESSION_CLOSED`: The session is closed and accepts no further commands.
              *     - `CHECKPOINT_UNAVAILABLE`: The session has no committed checkpoint that can serve this request. A pending checkpoint problem holds new work, so a new turn could not be checkpointed; `message` names it.
-             *     - `TAKEOVER_REQUIRED`: The person who asked for the session was offboarded; it takes no input until an admin takes it over.
+             *     - `TAKEOVER_REQUIRED`: The session is private and the person who asked for it was disabled; it takes no input, answers or resume until they are enabled again or it is taken over.
              *     - `SOURCE_DELETED`: A Slack message the input or the session drew on was deleted, so no turn is made from it. A session stopped for it (attention SOURCE_DELETED) takes no input and does not resume; close is the only control left.
              */
             409: {
@@ -35760,7 +35915,7 @@ export interface operations {
              *     - `SESSION_CLOSING`: The session is closing; wait for the close receipt. A close that cannot finish returns the session to `active`.
              *     - `SESSION_CLOSED`: The session is closed and accepts no further commands.
              *     - `CHECKPOINT_UNAVAILABLE`: The session has no committed checkpoint that can serve this request.
-             *     - `TAKEOVER_REQUIRED`: The person who asked for the session was offboarded; it takes no input until an admin takes it over.
+             *     - `TAKEOVER_REQUIRED`: The session is private and the person who asked for it was disabled; it takes no input, answers or resume until they are enabled again or it is taken over.
              *     - `SOURCE_DELETED`: A Slack message the input or the session drew on was deleted, so no turn is made from it. A session stopped for it (attention SOURCE_DELETED) takes no input and does not resume; close is the only control left.
              */
             409: {
@@ -36360,6 +36515,7 @@ export interface operations {
              *     - `REQUEST_STALE`: The request was made against state that has since moved on. The attempt that asked is no longer the session's live attempt: it ended, lost its lease, or the turn moved on. A parked request can be answered whatever happened to the attempt that asked.
              *     - `RECOVERY_REQUIRED`: The session needs a recovery decision first (`POST /v1/sessions/{id}/recovery-decisions`). A parked request whose session has a turn with an unknown outcome: the answer is not kept, since the turn could not resume.
              *     - `CHECKPOINT_UNAVAILABLE`: The session has no committed checkpoint that can serve this request. A parked request whose session has no checkpoint to resume from: the answer is not kept.
+             *     - `TAKEOVER_REQUIRED`: The session is private and the person who asked for it was disabled; it takes no input, answers or resume until they are enabled again or it is taken over.
              *     - `SOURCE_DELETED`: A Slack message the input or the session drew on was deleted, so no turn is made from it. A session stopped for it (attention SOURCE_DELETED) takes no input and does not resume; close is the only control left. A Slack message among the sources of one of the session's turns was deleted and its last turn has ended: the answer is not kept. While the turn still runs, its own question takes the answer.
              */
             409: {
@@ -36371,7 +36527,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorResponse"] & {
                         error?: {
                             /** @enum {string} */
-                            code?: "IDEMPOTENCY_CONFLICT" | "REQUEST_EXPIRED" | "REQUEST_STALE" | "RECOVERY_REQUIRED" | "CHECKPOINT_UNAVAILABLE" | "SOURCE_DELETED";
+                            code?: "IDEMPOTENCY_CONFLICT" | "REQUEST_EXPIRED" | "REQUEST_STALE" | "RECOVERY_REQUIRED" | "CHECKPOINT_UNAVAILABLE" | "TAKEOVER_REQUIRED" | "SOURCE_DELETED";
                         };
                     };
                 };
@@ -37923,6 +38079,138 @@ export interface operations {
                      *     }
                      */
                     "application/json": components["schemas"]["ListSessionEgressAccessesResponse"];
+                };
+            };
+            /** @description - `BAD_REQUEST`: The request is malformed: a query parameter or the page cursor is invalid. Fix the request before retrying. */
+            400: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "BAD_REQUEST";
+                        };
+                    };
+                };
+            };
+            /** @description - `UNAUTHORIZED`: No credential, a malformed bearer token, an unknown or revoked API key, or a missing or expired session cookie. */
+            401: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "UNAUTHORIZED";
+                        };
+                    };
+                };
+            };
+            /** @description - `FORBIDDEN`: Credential: a signed-in web session is required (`details.reason_code` `web_session_required`). Permission: where the description names who may call it, the signed-in member is not one of them. */
+            403: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "FORBIDDEN";
+                        };
+                    };
+                };
+            };
+            /** @description - `NOT_FOUND`: The resource does not exist, its id is malformed, or it belongs to another owner. All three answer the same, so a response never reveals whether someone else's resource exists. */
+            404: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "NOT_FOUND";
+                        };
+                    };
+                };
+            };
+            500: components["responses"]["InternalError"];
+            /** @description - `BACKEND_UNAVAILABLE`: Storage is unavailable or the request exceeded its 30-second deadline. Retry the same request, with the same `Idempotency-Key`, after `Retry-After`. */
+            503: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    "Retry-After": components["headers"]["RetryAfter"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "BACKEND_UNAVAILABLE";
+                        };
+                    };
+                };
+            };
+        };
+    };
+    listSessionLaunchRecords: {
+        parameters: {
+            query?: {
+                /** @description The `next_cursor` of the page before; omit it for the first page. */
+                cursor?: string;
+                /** @description How many items a page holds at most. */
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                /** @description The session's id. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of the session's launch records. */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "items": [
+                     *         {
+                     *           "execution_id": "exec-0b8f6c1e-7f0b-4a3e-9d58-2f3c1a9e4b10",
+                     *           "generation": 2,
+                     *           "launched_at": "2026-10-30T09:12:44.000Z",
+                     *           "level": "standard",
+                     *           "decided_by": "agent_setting",
+                     *           "deviation": null,
+                     *           "image_digest": "sha256:4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f",
+                     *           "disk": "restored",
+                     *           "skills": [
+                     *             {
+                     *               "name": "release-notes",
+                     *               "digest": "9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a9a"
+                     *             }
+                     *           ],
+                     *           "mcp_servers": [
+                     *             "github"
+                     *           ]
+                     *         }
+                     *       ],
+                     *       "next_cursor": null
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ListLaunchRecordsResponse"];
                 };
             };
             /** @description - `BAD_REQUEST`: The request is malformed: a query parameter or the page cursor is invalid. Fix the request before retrying. */
@@ -39933,6 +40221,7 @@ export interface operations {
              *     - `CHECKPOINT_UNAVAILABLE`: The session has no committed checkpoint that can serve this request. The stopped or paused session has no restore point it can resume from.
              *     - `PAUSE_COMMITTING`: The pause has already committed its stop and can no longer be cancelled; wait for it, then resume.
              *     - `PENDING_REQUESTS_OPEN`: A request the parked turn waits on is neither answered nor expired yet. The session's parked turn still has a request that is neither answered nor expired: answer it, or wait for its `expires_at`. Its answer then resumes the session.
+             *     - `TAKEOVER_REQUIRED`: The session is private and the person who asked for it was disabled; it takes no input, answers or resume until they are enabled again or it is taken over.
              *     - `SOURCE_DELETED`: A Slack message the input or the session drew on was deleted, so no turn is made from it. A session stopped for it (attention SOURCE_DELETED) takes no input and does not resume; close is the only control left. A Slack message among the sources of one of the session's turns was deleted. The session cannot resume; close it.
              */
             409: {
@@ -39944,7 +40233,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorResponse"] & {
                         error?: {
                             /** @enum {string} */
-                            code?: "IDEMPOTENCY_CONFLICT" | "REVISION_CONFLICT" | "REQUEST_STALE" | "SESSION_RESUMING" | "SESSION_CLOSING" | "SESSION_CLOSED" | "RECOVERY_REQUIRED" | "CHECKPOINT_UNAVAILABLE" | "PAUSE_COMMITTING" | "PENDING_REQUESTS_OPEN" | "SOURCE_DELETED";
+                            code?: "IDEMPOTENCY_CONFLICT" | "REVISION_CONFLICT" | "REQUEST_STALE" | "SESSION_RESUMING" | "SESSION_CLOSING" | "SESSION_CLOSED" | "RECOVERY_REQUIRED" | "CHECKPOINT_UNAVAILABLE" | "PAUSE_COMMITTING" | "PENDING_REQUESTS_OPEN" | "TAKEOVER_REQUIRED" | "SOURCE_DELETED";
                         };
                     };
                 };
@@ -41605,6 +41894,107 @@ export interface operations {
                         error?: {
                             /** @enum {string} */
                             code?: "FORBIDDEN";
+                        };
+                    };
+                };
+            };
+            500: components["responses"]["InternalError"];
+            /** @description - `BACKEND_UNAVAILABLE`: Storage is unavailable or the request exceeded its 30-second deadline. Retry the same request, with the same `Idempotency-Key`, after `Retry-After`. */
+            503: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    "Retry-After": components["headers"]["RetryAfter"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "BACKEND_UNAVAILABLE";
+                        };
+                    };
+                };
+            };
+        };
+    };
+    listDepartedRequesterSessions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The agent's id. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "items": [
+                     *         {
+                     *           "session_id": "0f8b6a52-3d1e-4c7a-9b2f-5e6d7c8a9b01",
+                     *           "created_at": "2026-10-11T00:00:00.000Z",
+                     *           "departed_user": {
+                     *             "id": "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35",
+                     *             "display_name": "Dana"
+                     *           }
+                     *         }
+                     *       ],
+                     *       "total": 1
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ListDepartedRequesterSessionsResponse"];
+                };
+            };
+            /** @description - `UNAUTHORIZED`: No credential, a malformed bearer token, an unknown or revoked API key, or a missing or expired session cookie. */
+            401: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "UNAUTHORIZED";
+                        };
+                    };
+                };
+            };
+            /** @description - `FORBIDDEN`: Credential: a signed-in web session is required (`details.reason_code` `web_session_required`). Permission: where the description names who may call it, the signed-in member is not one of them. */
+            403: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "FORBIDDEN";
+                        };
+                    };
+                };
+            };
+            /** @description - `NOT_FOUND`: The resource does not exist, its id is malformed, or it belongs to another owner. All three answer the same, so a response never reveals whether someone else's resource exists. */
+            404: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "NOT_FOUND";
                         };
                     };
                 };

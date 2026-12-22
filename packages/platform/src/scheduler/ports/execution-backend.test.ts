@@ -153,22 +153,51 @@ describe("installedIsolation", () => {
         EXECUTION_K8S_WORKER_RUNTIME_CLASS: standard,
         EXECUTION_K8S_WORKER_VM_RUNTIME_CLASS: vm,
       });
-    expect(read()).toEqual({ highest: false, standard: false });
-    expect(read("", " ")).toEqual({ highest: false, standard: false });
-    expect(read("gvisor")).toEqual({ highest: false, standard: true });
+    const none = {
+      highest: false,
+      standard: false,
+      lowest: "reduced" as const,
+      runtimeClassNames: {},
+    };
+    expect(read()).toEqual(none);
+    expect(read("", " ")).toEqual(none);
+    expect(read("gvisor")).toEqual({
+      highest: false,
+      standard: true,
+      lowest: "reduced",
+      runtimeClassNames: { standard: "gvisor" },
+    });
     expect(read(undefined, "kata-qemu")).toEqual({
       highest: true,
       standard: false,
+      lowest: "reduced",
+      runtimeClassNames: { highest: "kata-qemu" },
     });
     expect(read("gvisor", "kata-qemu")).toEqual({
       highest: true,
       standard: true,
+      lowest: "reduced",
+      runtimeClassNames: { standard: "gvisor", highest: "kata-qemu" },
     });
+  });
+
+  test("the lowest level is read as written, reduced when unset, and anything else stops the start", () => {
+    const lowest = (value?: string) =>
+      installedIsolation({ EXECUTION_WORKER_LOWEST_ISOLATION: value }).lowest;
+    expect(lowest()).toBe("reduced");
+    expect(lowest("")).toBe("reduced");
+    expect(lowest(" standard ")).toBe("standard");
+    expect(lowest("highest")).toBe("highest");
+    for (const bad of ["maximum", "Highest", "default"]) {
+      expect(() => lowest(bad)).toThrow(
+        `EXECUTION_WORKER_LOWEST_ISOLATION must be one of`,
+      );
+    }
   });
 
   test("the backend's name changes nothing: Docker prepared no runtime, and names it sets are read as on any backend", () => {
     for (const backend of ["local_docker", "kubernetes", "", undefined]) {
-      expect(installedIsolation({ EXECUTION_BACKEND: backend })).toEqual({
+      expect(installedIsolation({ EXECUTION_BACKEND: backend })).toMatchObject({
         highest: false,
         standard: false,
       });
@@ -178,7 +207,7 @@ describe("installedIsolation", () => {
           EXECUTION_K8S_WORKER_RUNTIME_CLASS: "gvisor",
           EXECUTION_K8S_WORKER_VM_RUNTIME_CLASS: "kata-qemu",
         }),
-      ).toEqual({ highest: true, standard: true });
+      ).toMatchObject({ highest: true, standard: true });
     }
   });
 });

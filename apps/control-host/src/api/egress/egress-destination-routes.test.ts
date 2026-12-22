@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { isIP } from "node:net";
 import type { PGlite } from "@electric-sql/pglite";
 import {
+  type CreateEgressDestinationRequest,
   CSRF_HEADER_NAME,
   CSRF_HEADER_VALUE,
   parseEgressDestinationId,
@@ -43,11 +44,17 @@ import { savedAddressRefusals, skillGateHosts } from "./egress-allowlist.ts";
 import {
   egressCredentialHosts,
   egressCredentialRoute,
+  egressRoutedHost,
 } from "./egress-credential-route.ts";
 import { egressDestinationRoutes } from "./egress-destination-routes.ts";
 
 // Allowed addresses over the real policy, store, address judgment and
 // credential-route check; only name resolution is a table.
+
+/** All seven methods: the API keeps them as null, every method. */
+const EVERY = {
+  methods: ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+} as const satisfies { methods: CreateEgressDestinationRequest["methods"] };
 
 const NAMES: Record<string, string[]> = {
   "api.example.com": ["93.184.216.34"],
@@ -67,6 +74,7 @@ const NAMES: Record<string, string[]> = {
   "mcp.example.com": ["93.184.216.41"],
   "registry.npmjs.org": ["104.16.0.35"],
   "objects.example.com": ["93.184.216.42"],
+  "npm.pkg.github.com": ["140.82.112.34"],
   "git.gone.example": ["93.184.216.43"],
 };
 
@@ -279,6 +287,7 @@ beforeEach(async () => {
     ),
     credentialRoute: egressCredentialRoute(sources),
     credentialHosts: egressCredentialHosts(sources),
+    routedHost: egressRoutedHost(sources.objectStoreUrl),
     redirectHosts: async () => redirectHosts,
     resolve: async (host) =>
       (await lookup(host)).map((answer) => answer.address),
@@ -304,6 +313,27 @@ describe("adding an allowed address", () => {
       source: "console",
       created_by: { user_id: people.admin, display_name: "admin" },
     });
+  });
+
+  test("[보안] methods left out or null open read only (GET, HEAD, OPTIONS); all seven open every method, kept as null", async () => {
+    const left = await service.add(admin(), { host: "api.example.com" });
+    expect(left.destination.methods).toEqual(["GET", "HEAD", "OPTIONS"]);
+    const nulled = await service.add(admin(), {
+      host: "api.example.com",
+      methods: null,
+    });
+    expect(nulled).toEqual({ destination: left.destination, created: false });
+    const every = await service.add(admin(), {
+      host: "api.example.com",
+      ...EVERY,
+    });
+    expect(every.created).toBe(true);
+    expect(every.destination.methods).toBeNull();
+    expect(
+      (await receipts(ws.a)).map(
+        ({ result }) => (result as { methods: unknown }).methods,
+      ),
+    ).toEqual([["GET", "HEAD", "OPTIONS"], null]);
   });
 
   test("one agent only, beside the workspace's row for the same address", async () => {
@@ -354,7 +384,10 @@ describe("adding an allowed address", () => {
         path_patterns: ["^/v1/"],
       }),
     ).toEqual({ destination: narrowed.destination, created: false });
-    const whole = await service.add(admin(), { host: "api.example.com" });
+    const whole = await service.add(admin(), {
+      host: "api.example.com",
+      ...EVERY,
+    });
     expect(whole.created).toBe(true);
     expect(whole.destination).toMatchObject({
       methods: null,
@@ -451,6 +484,7 @@ describe("addresses on the internal network", () => {
       host: "10.0.3.15",
       port: 5432,
       acknowledge_private: true,
+      ...EVERY,
     });
     expect(created).toBe(true);
     expect(destination).toMatchObject({
@@ -635,10 +669,16 @@ describe("what is never an allowed address", () => {
     expect(await rowCount()).toBe(0);
   });
 
-  test("a wildcard, a port in the host, a scheme, a path or a zone id", async () => {
+  test("[보안] a wildcard other than a leading *. over two labels, a port in the host, a scheme, a path or a zone id", async () => {
     for (const host of [
-      "*.example.com",
       "*",
+      "*.com",
+      "docs.*.com",
+      "example.*",
+      "cdn*.example.com",
+      "*.*.example.com",
+      "*.10.0.0.1",
+      "*.example.com:443",
       "api.example.com:443",
       "https://api.example.com",
       "api.example.com/v1",
@@ -652,6 +692,56 @@ describe("what is never an allowed address", () => {
         { code: "BAD_REQUEST", reason: "host_invalid" },
       ]);
     }
+  });
+
+  test("[보안] a leading *. over two labels is saved as public, unresolved, over the API and the console route, even over a credential host", async () => {
+    const web = fakeWebSessions(ws.a);
+    const app = createApiApp({
+      identity: web.identity,
+      keyStore: web.keyStore,
+      registerRoutes: egressDestinationRoutes({
+        db,
+        authorization: deps.authorization,
+        network: deps.network,
+        objectStoreUrl: null,
+        redirectHosts: deps.redirectHosts,
+      }),
+    });
+    const post = (host: string) =>
+      app.request("/v1/workspace/egress-destinations", {
+        method: "POST",
+        headers: {
+          Cookie: web.cookieFor("admin", { userId: people.admin }),
+          [CSRF_HEADER_NAME]: CSRF_HEADER_VALUE,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ host }),
+      });
+    const saved = await post("*.Docs.Example.com.");
+    expect(saved.status).toBe(201);
+    expect(await saved.json()).toMatchObject({
+      host: "*.docs.example.com",
+      port: 443,
+      network: "public",
+      methods: ["GET", "HEAD", "OPTIONS"],
+    });
+    for (const host of ["*", "*.com", "docs.*.com", "cdn*.example.com"]) {
+      const response = await post(host);
+      expect([
+        host,
+        response.status,
+        (await errorOf(response)).details,
+      ]).toEqual([host, 400, { reason_code: "host_invalid" }]);
+    }
+    // llm.example.com is a model connection's: the wildcard still saves, and
+    // the credential route keeps taking that name's requests.
+    const over = await service.add(admin(), { host: "*.example.com" });
+    expect(over.destination.host).toBe("*.example.com");
+    expect(over.destination.notice).toBeUndefined();
+    // An agent's admin asks; only a workspace admin adds.
+    expect(
+      await refusal(service.add(member(), { host: "*.example.org" })),
+    ).toMatchObject({ code: "FORBIDDEN" });
   });
 
   test("an IPv6 spelling isIP takes and the URL parser refuses is a 400 host_invalid, not a 500", async () => {
@@ -688,14 +778,8 @@ describe("what is never an allowed address", () => {
 
   // No operator's list names them: the repository's git host and the object
   // store come from their settings, as the connection and the MCP server do.
-  test("[보안] an address a credential is carried to: a repository's git host, the object store, a model connection, an MCP server, a registry", async () => {
-    for (const host of [
-      "github.com",
-      "objects.example.com",
-      "llm.example.com",
-      "mcp.example.com",
-      "registry.npmjs.org",
-    ]) {
+  test("[보안] an address a credential is carried to for the workspace: a repository's git host, a model connection, an MCP server", async () => {
+    for (const host of ["github.com", "llm.example.com", "mcp.example.com"]) {
       expect([host, await refusal(service.add(admin(), { host }))]).toEqual([
         host,
         { code: "BAD_REQUEST", reason: "credential_route_host" },
@@ -711,6 +795,58 @@ describe("what is never an allowed address", () => {
       (await service.add(admin(), { host: "git.gone.example" })).destination
         .host,
     ).toBe("git.gone.example");
+  });
+
+  test("[보안] a public registry, GitHub Packages and the object store are saved, told they are open already (notice credential_route), listed so and removed with receipts", async () => {
+    const added = [];
+    for (const host of [
+      "registry.npmjs.org",
+      "npm.pkg.github.com",
+      "objects.example.com",
+    ]) {
+      const { destination, created } = await service.add(admin(), { host });
+      expect([host, created, destination.notice]).toEqual([
+        host,
+        true,
+        "credential_route",
+      ]);
+      added.push(destination);
+    }
+    // Another port is no route of theirs: no notice.
+    const other = await service.add(admin(), {
+      host: "registry.npmjs.org",
+      port: 8443,
+    });
+    expect(other.destination.notice).toBeUndefined();
+    expect(
+      (await service.list(admin())).items.map((item) => [
+        item.host,
+        item.port,
+        item.notice,
+      ]),
+    ).toEqual([
+      ["npm.pkg.github.com", 443, "credential_route"],
+      ["objects.example.com", 443, "credential_route"],
+      ["registry.npmjs.org", 443, "credential_route"],
+      ["registry.npmjs.org", 8443, undefined],
+    ]);
+    for (const destination of added) {
+      await service.remove(admin(), destination.id);
+    }
+    expect(
+      (await receipts(ws.a)).map(({ operation, result }) => [
+        operation,
+        (result as { host: string }).host,
+      ]),
+    ).toEqual([
+      ["allow_egress_destination", "registry.npmjs.org"],
+      ["allow_egress_destination", "npm.pkg.github.com"],
+      ["allow_egress_destination", "objects.example.com"],
+      ["allow_egress_destination", "registry.npmjs.org"],
+      ["remove_egress_destination", "registry.npmjs.org"],
+      ["remove_egress_destination", "npm.pkg.github.com"],
+      ["remove_egress_destination", "objects.example.com"],
+    ]);
   });
 
   // Lists left from an older release change nothing here: the check reads
@@ -1093,6 +1229,7 @@ describe("removing an allowed address", () => {
     const { destination } = await service.add(admin(), {
       host: "api.example.com",
       agent_id: agentsOf.a,
+      ...EVERY,
     });
     expect(await service.remove(admin(), destination.id)).toEqual({
       id: destination.id,
@@ -1257,7 +1394,7 @@ describe("saved allowed addresses the console would refuse now", () => {
     expect(await rowCount()).toBe(8);
   });
 
-  test("[보안] as the API's settings read it: the store server.ts builds names a model connection's endpoint and the object store, and no host for a credential list left set", async () => {
+  test("[보안] as the API's settings read it: the store server.ts builds names a model connection's endpoint, not the object store every workspace's route serves, and no host for a credential list left set", async () => {
     await kept([
       { host: "llm.example.com", port: 443 },
       { host: "docs.example.com", port: 443 },
@@ -1282,7 +1419,6 @@ describe("saved allowed addresses the console would refuse now", () => {
     }
     expect(found).toEqual([
       { host: "llm.example.com:443", reason: "credential_route_host" },
-      { host: "objects.example.com:443", reason: "credential_route_host" },
     ]);
   });
 
@@ -1337,21 +1473,32 @@ describe("saved allowed addresses the console would refuse now", () => {
 
 describe("the hosts a skill's gate reads", () => {
   test("its own workspace's rows for every agent, never another workspace's or one agent's", async () => {
-    await service.add(admin(), { host: "api.example.com" });
-    await service.add(admin(), { host: "api.example.com", port: 8443 });
+    await service.add(admin(), { host: "api.example.com", ...EVERY });
+    await service.add(admin(), {
+      host: "api.example.com",
+      port: 8443,
+      ...EVERY,
+    });
     await service.add(admin(), {
       host: "docs.example.com",
       agent_id: agentsOf.a,
+      ...EVERY,
     });
+    // A read-only row narrows the address, so the gate does not count it.
+    await service.add(admin(), { host: "docs.example.com" });
     const otherAdmin = caller(ws.b, people.adminB, "admin");
-    await service.add(otherAdmin, { host: "github.com", port: 8443 });
+    await service.add(otherAdmin, {
+      host: "github.com",
+      port: 8443,
+      ...EVERY,
+    });
     expect(await store.workspaceHosts(ws.a)).toEqual(["api.example.com"]);
     expect(await store.workspaceHosts(ws.b)).toEqual(["github.com"]);
     expect(await store.workspaceHosts(crypto.randomUUID())).toEqual([]);
   });
 
   test("the skill's gate reads its workspace's rows alone, never a forward list nor the worker gateway", async () => {
-    await service.add(admin(), { host: "api.example.com" });
+    await service.add(admin(), { host: "api.example.com", ...EVERY });
     const hosts = skillGateHosts(db);
     expect([...(await hosts(ws.a))]).toEqual(["api.example.com"]);
     expect([...(await hosts(ws.b))]).toEqual([]);

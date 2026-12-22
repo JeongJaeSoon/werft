@@ -152,6 +152,48 @@ export function treeReaders(declaration: string): string[] {
   return readEntries(declaration).flatMap(({ readsTree }) => readsTree);
 }
 
+/** Test files a change under one of `when` always runs, whatever it reaches. */
+export type AlwaysWith = { name: string; when: string[]; files: string[] };
+
+/** The declaration's `always_with` groups, in order. */
+export function alwaysWith(declaration: string): AlwaysWith[] {
+  const parsed = Bun.YAML.parse(declaration) as {
+    always_with?: unknown;
+  } | null;
+  const groups = parsed?.always_with ?? [];
+  if (!Array.isArray(groups)) {
+    throw new Error(`${DECLARATION}: always_with must be a list`);
+  }
+  const strings = (value: unknown) =>
+    Array.isArray(value) &&
+    value.length > 0 &&
+    value.every((item) => typeof item === "string" && item !== "");
+  return groups.map((group: Record<string, unknown>, index) => {
+    const { name, when, files } = group ?? {};
+    if (typeof name !== "string" || name === "") {
+      throw new Error(`${DECLARATION}: always_with ${index + 1} has no name`);
+    }
+    if (!strings(when) || !strings(files)) {
+      throw new Error(
+        `${name}: when and files must be non-empty lists of paths`,
+      );
+    }
+    return { name, when: when as string[], files: files as string[] };
+  });
+}
+
+/** The files the `always_with` groups add for `paths`, in group order. */
+export function alwaysWithFiles(
+  groups: AlwaysWith[],
+  paths: string[],
+): string[] {
+  return groups
+    .filter(({ when }) =>
+      paths.some((path) => when.some((prefix) => path.startsWith(prefix))),
+    )
+    .flatMap(({ files }) => files);
+}
+
 /** The domains declared in .github/integration-domains.yml, in order. */
 export function readJobs(declaration: string): IntegrationJob[] {
   return readEntries(declaration).map(
@@ -346,6 +388,18 @@ export function selectDomains(declaration: string, paths: string[]): Selection {
       };
     }
     for (const domain of hit) chosen.add(domain);
+  }
+  const entries = readEntries(declaration);
+  for (const file of alwaysWithFiles(alwaysWith(declaration), paths)) {
+    const owners = entries.flatMap((entry) =>
+      entry.paths
+        .filter((prefix) => file.startsWith(prefix))
+        .map((prefix) => ({ domain: entry.domain, length: prefix.length })),
+    );
+    const longest = Math.max(0, ...owners.map(({ length }) => length));
+    for (const owner of owners) {
+      if (owner.length === longest) chosen.add(owner.domain);
+    }
   }
   return {
     domains: all.filter((domain) => chosen.has(domain)),

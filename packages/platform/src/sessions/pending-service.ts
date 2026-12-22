@@ -254,6 +254,11 @@ export function createPendingRequestService(deps: {
             "SOURCE_DELETED",
             "A Slack message this session drew on was deleted; it takes no answers and cannot be resumed, only closed",
           );
+        case "awaiting_takeover":
+          throw new SessionServiceError(
+            "TAKEOVER_REQUIRED",
+            "The person who asked for this session has left; it takes no answers until an owner takes it over",
+          );
         case "actor_inactive":
           throw ACTOR_INACTIVE();
         case "role":

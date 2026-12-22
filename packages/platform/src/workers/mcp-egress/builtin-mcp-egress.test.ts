@@ -43,6 +43,7 @@ const githubState: GitHubMcpSessionState = {
     actor_user_id: null,
     agent_id: "agent-1",
   },
+  readsOnly: false,
 };
 const rpc = (
   server: string,
