@@ -18,6 +18,7 @@ import {
   mapCodeAndText,
 } from "./slack-presentation.ts";
 import { slackRoutineRunBlocks } from "./slack-routine-notice.ts";
+import { slackRoutineProposalRowBlocks } from "./slack-routine-proposal.ts";
 import { slackContextLine, slackTextSections } from "./slack-sections.ts";
 import { slackTaskProposalMessage } from "./slack-task-proposal.ts";
 
@@ -249,10 +250,11 @@ export function slackOutboxAiLabel(
   read?: SurfaceAiLabel,
 ): SurfaceAiLabel | undefined {
   if (slackNoticeLook(claim)) return undefined;
-  if (claim.kind === "conversation_reply") {
+  const { kind } = claim;
+  if (kind === "conversation_reply" || kind === "routine_proposal") {
     return { requestedBy: claim.body.requested_by ?? null };
   }
-  return SURFACE_OUTBOX_KIND_TABLE[claim.kind].aiLabelled ? read : undefined;
+  return SURFACE_OUTBOX_KIND_TABLE[kind].aiLabelled ? read : undefined;
 }
 
 /**
@@ -343,6 +345,11 @@ export function slackOutboxPresentation(
       blocks: withSlackAiLabel(blocks, locale, label),
       fallback: false,
     };
+  }
+  const routine = slackRoutineProposalRowBlocks(claim);
+  if (routine !== null) {
+    const blocks = withSlackAiLabel(routine, locale, label);
+    return { kind: "blocks", blocks, fallback: false };
   }
   // A routine run's first line, as Werft's line with its [Pause].
   if (claim.kind === "routine_notice" && claim.body.routine_id !== undefined) {

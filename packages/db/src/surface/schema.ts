@@ -1254,7 +1254,7 @@ export const slackOutbox = pgTable(
     index("slack_outbox_settle_idx")
       .on(table.settleNextAt)
       .where(
-        sql`${table.kind} IN ('input_notice', 'task_proposal') AND ${table.status} = 'sent' AND ${table.settleState} IS DISTINCT FROM 'abandoned' AND (${table.settleState} IS DISTINCT FROM 'settled' OR ${table.settleUncertainLatestAt} IS NOT NULL)`,
+        sql`${table.kind} IN ('input_notice', 'task_proposal', 'routine_proposal') AND ${table.status} = 'sent' AND ${table.settleState} IS DISTINCT FROM 'abandoned' AND (${table.settleState} IS DISTINCT FROM 'settled' OR ${table.settleUncertainLatestAt} IS NOT NULL)`,
       ),
     foreignKey({
       name: "slack_outbox_session_link_fk",
@@ -1299,12 +1299,13 @@ export const slackOutbox = pgTable(
       "slack_outbox_kind_check",
       sql`${table.kind} IN (${sqlLiterals(SURFACE_OUTBOX_KIND_VALUES)})`,
     ),
-    // A conversation's answer, a task the agent proposes in one, and its
-    // introduction to a channel have a turn; the first two have no session
-    // and go in a thread, the introduction at the top of its channel.
+    // A conversation's answer, a task or routine proposed in one, and the
+    // agent's introduction to a channel have a turn; all but the introduction
+    // have no session and go in a thread, the introduction at the top of its
+    // channel.
     check(
       "slack_outbox_conversation_reply_check",
-      sql`(${table.kind} IN ('conversation_reply', 'task_proposal', 'channel_introduction')) = (${table.conversationTurnId} IS NOT NULL) AND (${table.kind} NOT IN ('conversation_reply', 'task_proposal') OR (${table.sessionId} IS NULL AND ${table.sessionLinkId} IS NULL AND ${table.threadTs} <> '')) AND (${table.kind} <> 'channel_introduction' OR (${table.sessionId} IS NULL AND ${table.sessionLinkId} IS NULL AND ${table.threadTs} = ''))`,
+      sql`(${table.kind} IN ('conversation_reply', 'task_proposal', 'routine_proposal', 'channel_introduction')) = (${table.conversationTurnId} IS NOT NULL) AND (${table.kind} NOT IN ('conversation_reply', 'task_proposal', 'routine_proposal') OR (${table.sessionId} IS NULL AND ${table.sessionLinkId} IS NULL AND ${table.threadTs} <> '')) AND (${table.kind} <> 'channel_introduction' OR (${table.sessionId} IS NULL AND ${table.sessionLinkId} IS NULL AND ${table.threadTs} = ''))`,
     ),
     check(
       "slack_outbox_progress_check",

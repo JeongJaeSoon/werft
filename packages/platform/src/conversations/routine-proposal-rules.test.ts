@@ -1,0 +1,88 @@
+import { describe, expect, test } from "bun:test";
+import type {
+  RoutineLocalTime,
+  RoutineSchedule,
+  RoutineTimeZone,
+} from "@werft-ai/contracts";
+import {
+  type ConversationRoutineDraft,
+  routineProposalCard,
+} from "./routine-proposal-rules.ts";
+
+const NOW = Date.parse("2026-12-17T03:00:00.000Z");
+const draft: ConversationRoutineDraft = {
+  name: "Nightly report",
+  instructions: "Sum up the day's failed builds.",
+  schedule: { kind: "daily", time: "09:00" },
+  timeZone: "Asia/Seoul",
+  runTokenMax: null,
+};
+const daily = (time: string): RoutineSchedule => ({
+  kind: "daily",
+  time: time as RoutineLocalTime,
+});
+const seoul = "Asia/Seoul" as RoutineTimeZone;
+
+describe("routineProposalCard", () => {
+  test("reads the next run in the routine's own zone", () => {
+    const card = routineProposalCard({ draft, routines: [], nowMs: NOW });
+    // 12:00 in Seoul now: today's 09:00 is past, tomorrow's is next.
+    expect(card?.nextRunAt).toBe(Date.parse("2026-12-18T00:00:00.000Z"));
+    expect(card?.timeZone).toBe(seoul);
+    expect(
+      routineProposalCard({
+        draft: { ...draft, timeZone: "America/New_York" },
+        routines: [],
+        nowMs: NOW,
+      })?.nextRunAt,
+    ).toBe(Date.parse("2026-12-17T14:00:00.000Z"));
+  });
+
+  test("counts the agent's routines that are on with this one, and their runs within a day", () => {
+    const card = routineProposalCard({
+      draft,
+      routines: [
+        { state: "on", schedule: daily("10:00"), timeZone: seoul },
+        { state: "paused", schedule: daily("11:00"), timeZone: seoul },
+      ],
+      nowMs: NOW,
+    });
+    expect(card?.counts).toEqual({ on: 2, runsWithinDay: 2 });
+    expect(
+      routineProposalCard({ draft, routines: [], nowMs: NOW })?.counts,
+    ).toEqual({ on: 1, runsWithinDay: 1 });
+  });
+
+  test("a once whose time is past has no card", () => {
+    const once = {
+      ...draft,
+      schedule: { kind: "once", date: "2026-12-17", time: "09:00" },
+    } as const;
+    expect(routineProposalCard({ draft: once, routines: [], nowMs: NOW })).toBe(
+      null,
+    );
+    expect(
+      routineProposalCard({
+        draft: { ...once, schedule: { ...once.schedule, time: "13:00" } },
+        routines: [],
+        nowMs: NOW,
+      })?.nextRunAt,
+    ).toBe(Date.parse("2026-12-17T04:00:00.000Z"));
+  });
+
+  test("a zone not known here, a day not on the calendar, or a schedule that can never run has no card", () => {
+    for (const bad of [
+      { timeZone: "Mars/Olympus" },
+      { schedule: { kind: "once", date: "2026-02-30", time: "09:00" } },
+      { schedule: { kind: "weekly", days: [], time: "09:00" } },
+    ] as const) {
+      expect(
+        routineProposalCard({
+          draft: { ...draft, ...bad } as ConversationRoutineDraft,
+          routines: [],
+          nowMs: NOW,
+        }),
+      ).toBe(null);
+    }
+  });
+});

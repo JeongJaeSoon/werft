@@ -6,6 +6,7 @@ import type {
   ConversationTurnId,
   PendingQuestion,
   PermissionClassifier,
+  RoutineSchedule,
   SessionRefusedLimit,
   SlackMirrorCorrelationId,
   SlackNoticeVersion,
@@ -74,6 +75,12 @@ import type {
  * [Pause]; the others are grey lines with no button. A routine made in a
  * channel posts at the top of it (`threadTs` ""), one made in a thread
  * replies in that thread and never at the top.
+ * `routine_proposal`: the draft of a routine a person asked for, the effect
+ * of their turn's "propose_routine" decision, with no session: its turn
+ * (`conversationTurnId`) names it, keyed once per turn. It goes in the
+ * turn's topic thread (`threadTs` is never ""), as the agent's words over
+ * the draft and its [Start] (`body.routine_proposal`), and ends with the AI
+ * line.
  * `channel_introduction`: the agent's one introduction to a channel a person
  * invited it to, the effect of its turn's "introduce" decision, with no
  * session: its turn (`conversationTurnId`) names it, keyed once per turn. It
@@ -112,6 +119,7 @@ export const SURFACE_OUTBOX_KIND_VALUES = [
   "approval_dm",
   "task_proposal",
   "routine_notice",
+  "routine_proposal",
   "channel_introduction",
   "publish_notice",
   "channel_scope_notice",
@@ -148,6 +156,7 @@ export const SURFACE_OUTBOX_KIND_TABLE = {
   approval_dm: { send: "notify", aiLabelled: true, look: "notice" },
   task_proposal: { send: "direct", aiLabelled: true, look: "answer" },
   routine_notice: { send: "direct", aiLabelled: false, look: "notice" },
+  routine_proposal: { send: "direct", aiLabelled: true, look: "answer" },
   channel_introduction: { send: "direct", aiLabelled: true, look: "answer" },
   publish_notice: { send: "direct", aiLabelled: true, look: "answer" },
   channel_scope_notice: { send: "direct", aiLabelled: true, look: "notice" },
@@ -250,6 +259,25 @@ export type SurfaceOutboxStatus =
   | "voided_by_delete";
 
 /**
+ * A routine draft's card as its row keeps it. `thread_ts`: the thread its
+ * runs go on in, else null for a new notice each run; `next_run_at`, and
+ * the agent's routines on and runs within a day with this one, are as the
+ * server counted them when the card was written.
+ */
+export type SurfaceRoutineProposalCard = {
+  id: string;
+  name: string;
+  instructions: string;
+  schedule: RoutineSchedule;
+  time_zone: string;
+  next_run_at: string;
+  thread_ts: string | null;
+  on_count: number;
+  runs_within_day: number;
+  run_token_max: number | null;
+};
+
+/**
  * What goes out, before Slack controls are escaped. `mention_user_ids`: the
  * only Slack users the text may notify (a reply's requester). `sender`: the
  * name an instruction is shown under, and the Slack account whose profile
@@ -267,8 +295,8 @@ export type SurfaceOutboxBody = {
   look?: "notice";
   sender?: { username: string; slack_user_id?: string };
   /**
-   * The person a `conversation_reply` answers, by their Werft name, for its
-   * AI line; absent when no linked person asked.
+   * The person a `conversation_reply` or `routine_proposal` answers, by
+   * their Werft name, for its AI line; absent when no linked person asked.
    */
   requested_by?: string;
   /**
@@ -289,6 +317,11 @@ export type SurfaceOutboxBody = {
   thread_if_refused?: true;
   /** On a `task_proposal`: the proposal its [Start] names. */
   proposal_id?: TaskProposalId;
+  /**
+   * On a `routine_proposal`: the draft its card shows, as the server read it
+   * when the card was written, and the proposal its [Start] names.
+   */
+  routine_proposal?: SurfaceRoutineProposalCard;
   /** On a run's first `routine_notice` line: the routine its [Pause] names. */
   routine_id?: string;
   /**
@@ -945,8 +978,8 @@ export interface SurfaceCardSettleStore {
   /** True while the card is a turn's notice whose turn still waits. */
   turnWaits(claim: SurfaceCardClaim): Promise<boolean>;
   /**
-   * The proposal a `task_proposal` card names; null for any other card, or
-   * a proposal that is gone.
+   * The proposal a `task_proposal` or `routine_proposal` card names; null
+   * for any other card, or a proposal that is gone.
    */
   proposal(claim: SurfaceCardClaim): Promise<SurfaceCardProposal | null>;
   /** The edit's start, or null when the lease is lost or nearly over. */

@@ -197,7 +197,10 @@ export * from "./memory/memory-store.ts";
 export * from "./memory/refusal-list.ts";
 export * from "./migration-head.ts";
 export * from "./queries.ts";
-export { createPostgresRoutineStore } from "./routines/index.ts";
+export {
+  createPostgresRoutineProposalStarts,
+  createPostgresRoutineStore,
+} from "./routines/index.ts";
 export * from "./scheduler/pass-lock.ts";
 export * from "./scheduler/scheduler-store.ts";
 export * from "./schema.ts";
@@ -660,6 +663,7 @@ export * from "./surface/m1-judgments.ts";
 export * from "./surface/mention-turn-retries.ts";
 export * from "./surface/publish-notices.ts";
 export * from "./surface/repository-docker-notices.ts";
+export * from "./surface/routine-proposals.ts";
 export * from "./surface/routine-run-notices.ts";
 export * from "./surface/session-links.ts";
 export * from "./surface/slack-app-close.ts";

@@ -460,7 +460,8 @@ function TurnBody({
       {answer && !turn.withheld ? (
         <Part
           title={t(
-            turn.decision === "propose_task"
+            turn.decision === "propose_task" ||
+              turn.decision === "propose_routine"
               ? "agent.conversations.detail.proposalText"
               : "agent.conversations.detail.answer",
           )}

@@ -114,6 +114,20 @@ export const CONVERSATION_PROPOSAL_EFFECT_VALUES = [
 export type ConversationProposalEffect =
   (typeof CONVERSATION_PROPOSAL_EFFECT_VALUES)[number];
 
+/**
+ * What a propose_routine decision's effect did, once it ran: `proposed` the
+ * routine's draft card, with its [Start]; its schedule had no run left by
+ * then (`no_run_left`); or it had no Slack thread to go in (`no_thread`).
+ * A person asked for it, so the agent's rollout is not asked.
+ */
+export const CONVERSATION_ROUTINE_PROPOSAL_EFFECT_VALUES = [
+  "proposed",
+  "no_run_left",
+  "no_thread",
+] as const;
+export type ConversationRoutineProposalEffect =
+  (typeof CONVERSATION_ROUTINE_PROPOSAL_EFFECT_VALUES)[number];
+
 /** The limits a new task works within, as the server writes them. */
 export const TASK_LIMITS_DEFAULT = { turns: 40, hours: 2 } as const;
 

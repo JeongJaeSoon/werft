@@ -23,6 +23,11 @@ import {
   slackGuardedCardText,
   slackSettledCard,
 } from "./slack-prompts.ts";
+import {
+  slackExpiredRoutineProposalMessage,
+  slackRoutineDraftOf,
+  slackStartedRoutineProposalMessage,
+} from "./slack-routine-proposal.ts";
 import { slackSettledResult } from "./slack-settled-result.ts";
 import {
   slackExpiredTaskProposalMessage,
@@ -103,6 +108,33 @@ async function drawChoice(
           text: claim.body.text,
           starterSlackUserId: proposal.starterSlackUserId,
           linkUrl: sessionUrl(consoleOrigin, proposal.sessionId) ?? null,
+        }),
+      };
+    }
+    return "keep";
+  }
+  // A routine draft's card loses its [Start] once its proposal expired or
+  // was turned on; drawn again from the draft it went out with.
+  const routine = claim.body.routine_proposal;
+  if (prefix === "routine_proposal" && routine !== undefined) {
+    const proposal = await store.proposal(claim);
+    const card = {
+      locale: claim.body.locale ?? DEFAULT_USER_LOCALE,
+      text: claim.body.text,
+      draft: slackRoutineDraftOf(routine),
+    };
+    if (proposal?.state === "expired") {
+      return {
+        rendered: "expired",
+        ...slackExpiredRoutineProposalMessage(card),
+      };
+    }
+    if (proposal?.state === "started") {
+      return {
+        rendered: "started",
+        ...slackStartedRoutineProposalMessage({
+          ...card,
+          starterSlackUserId: proposal.starterSlackUserId,
         }),
       };
     }
@@ -260,12 +292,16 @@ export async function settleSlackCards(deps: {
           continue;
         }
         const { locale } = claim.body;
+        // A routine draft's line names the person who asked, as it went out.
+        const label = claim.dedupeKey.startsWith("routine_proposal:")
+          ? { requestedBy: claim.body.requested_by ?? null }
+          : claim.aiLabel;
         const edit = (blocks: unknown[]) =>
           deps.slack.updateMessage(botToken, {
             channelId: claim.channelId,
             ts: claim.messageTs,
-            text: drawn.text + slackAiLabelSuffix(locale, claim.aiLabel),
-            blocks: withSlackAiLabel(blocks, locale, claim.aiLabel),
+            text: drawn.text + slackAiLabelSuffix(locale, label),
+            blocks: withSlackAiLabel(blocks, locale, label),
           });
         let failure: Error | null = null;
         try {

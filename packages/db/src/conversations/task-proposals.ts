@@ -110,6 +110,12 @@ export const taskProposalStateOfTurn = (turnId: SQL) =>
   sql<TaskProposalState | null>`(
     SELECT p.state FROM task_proposals p WHERE p.turn_id = ${turnId})`;
 
+/** The state of the task or routine proposal a turn made; null for none. */
+export const proposalStateOfTurn = (turnId: SQL) =>
+  sql<TaskProposalState | null>`COALESCE(
+    ${taskProposalStateOfTurn(turnId)},
+    (SELECT rp.state FROM routine_proposals rp WHERE rp.turn_id = ${turnId}))`;
+
 // A proposal `p` whose agent `a` is joined live, open and not past its
 // expiry, of an agent `userId` is inside: what a person's list may give.
 const listable = (db: Database, workspaceId: string, userId: string) => sql`

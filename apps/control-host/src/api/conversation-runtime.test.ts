@@ -512,6 +512,79 @@ describe("an operator's conversation turn", () => {
     expect(PERSON_TURN_TAKE_MS).toBe(30 * 60_000);
   });
 
+  test("a mention in a channel is queued with the routine draft beside the four, one in a DM without it", async () => {
+    for (const place of ["channel", "dm"] as const) {
+      const tools: unknown[] = [];
+      const mentions = createMentionConversationTurns({
+        calls: {
+          issueMentionTurn: async () =>
+            ({
+              outcome: "issued",
+              token: crypto.randomUUID(),
+              expiresAt: new Date(Date.now() + 180_000),
+              place,
+            }) as never,
+          endTurn: async () => {
+            throw new Error("a queued turn is not ended here");
+          },
+        },
+        queue: {
+          async enqueue(turn) {
+            tools.push(turn.decision_tools);
+            return "queued";
+          },
+        },
+        statuses: { releaseReset: async () => {} },
+        agents: {
+          get: async () => ({
+            active_release: {
+              id: RELEASE,
+              connection_id: "anthropic",
+              runtime_config_snapshot: { model: "claude-haiku-5" },
+            },
+          }),
+        } as never,
+        catalog: {
+          connections: {
+            anthropic: {
+              provider: {
+                kind: "anthropic",
+                endpoint: "https://api.anthropic.com",
+              },
+            },
+          },
+        } as never,
+        runtimeKinds: ["claude_agent_sdk"],
+        retries: {} as never,
+      });
+      await mentions.start(
+        {
+          workspaceId: WORKSPACE,
+          agentId: AGENT,
+          conversationId: CONVERSATION,
+          topicId: TOPIC,
+          installationId: "install-1",
+          message: { teamId: "T1", channelId: "C1", ts: "100.000001" },
+          requesterUserId: "user-1",
+          text: "a report every morning at nine",
+          surfaceSubject: null,
+        } as never,
+        async () => {},
+      );
+      // A runtime that did not say it knows the draft is handed the four
+      // alone when it takes the turn.
+      expect(tools).toEqual([
+        [
+          "reply",
+          "route_to_task",
+          "spawn_task",
+          "no_reply",
+          ...(place === "channel" ? ["propose_routine"] : []),
+        ],
+      ]);
+    }
+  });
+
   test("an operator's turn, called as a mention is, is queued to wait 30 s all the same", async () => {
     // A clock that moves between two reads would cut the wait short.
     const h = operatorHarness({ realTime: true, decided: true, stepMs: 1 });

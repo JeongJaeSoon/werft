@@ -117,6 +117,7 @@ export {
 } from "./standalone-tasks.ts";
 export {
   createPostgresTaskProposalStore,
+  proposalStateOfTurn,
   taskProposalStateOfTurn,
   turnProposal,
   withdrawForThreadWork,

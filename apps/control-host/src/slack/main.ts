@@ -22,6 +22,7 @@ import {
   createPostgresConversationReactions,
   createPostgresConversationReplies,
   createPostgresConversationRoutes,
+  createPostgresConversationRoutineProposals,
   createPostgresConversationStore,
   createPostgresConversationTasks,
   createPostgresConversationTurnQueue,
@@ -853,6 +854,8 @@ export function slackMentionTurnEndings(deps: {
     retries,
     ...(deps.now === undefined ? {} : { now: deps.now }),
   });
+  // One value for both kinds of proposal, so neither can open for another time.
+  const openForMs = taskProposalOpenForMs(db, deps.logger);
   return endMentionTurns({
     statuses,
     queue,
@@ -864,9 +867,8 @@ export function slackMentionTurnEndings(deps: {
     replies: createPostgresConversationReplies(
       db,
       createPostgresSlackOutboxStore(db),
-      createPostgresConversationProposals(db, {
-        openForMs: taskProposalOpenForMs(db, deps.logger),
-      }),
+      createPostgresConversationProposals(db, { openForMs }),
+      createPostgresConversationRoutineProposals(db, { openForMs }),
     ),
     tasks: deps.tasks,
     calls,

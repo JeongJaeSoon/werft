@@ -394,6 +394,10 @@ const SLACK_NOTICE_MESSAGES_KO = {
   routinePauseNoRight: "이 정해진 시간 실행을 멈출 권한이 없어요",
   routinePauseUnavailable:
     "지금은 정해진 시간 실행을 멈추지 못했어요. 잠시 뒤 다시 눌러 주세요",
+  // What the presser of a routine draft's [Start] alone is told, besides the
+  // proposal's own expired and unavailable lines.
+  routineProposalAlreadyStarted: "이 정해진 시간 실행은 이미 켜졌어요",
+  routineProposalNoRight: "이 채널에서 정해진 시간 실행을 켤 권한이 없어요",
   routinePauseRunOver: "이미 끝난 회차예요",
   // The line that takes [Pause]'s place under a run's first line.
   routineRunEnded: "이 회차는 끝났어요",
@@ -694,6 +698,9 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     routinePauseNoRight: "この定期実行を停止する権限がありません",
     routinePauseUnavailable:
       "今は定期実行を停止できませんでした。しばらくしてからもう一度押してください",
+    routineProposalAlreadyStarted: "この定期実行はすでに開始されています",
+    routineProposalNoRight:
+      "このチャンネルで定期実行を開始する権限がありません",
     routinePauseRunOver: "この回はすでに終了しています",
     routineRunEnded: "この回は終了しました",
     routineRunStopped: "この回は停止しました",
@@ -982,6 +989,9 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "You don't have permission to pause this scheduled run",
     routinePauseUnavailable:
       "The scheduled run couldn't be paused right now. Press again in a moment",
+    routineProposalAlreadyStarted: "This scheduled run is already on",
+    routineProposalNoRight:
+      "You don't have permission to turn on a scheduled run in this channel",
     routinePauseRunOver: "This run is already over",
     routineRunEnded: "This run finished",
     routineRunStopped: "This run was stopped",
