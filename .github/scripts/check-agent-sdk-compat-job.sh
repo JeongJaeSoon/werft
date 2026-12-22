@@ -118,9 +118,10 @@ else
     exit 0
   fi
   # A running job cancelled while a newer main push run had been created is
-  # left to that run; ci.yml no longer cancels a running push run itself. Only then; a job that failed before
-  # the cancellation keeps its own conclusion, and one a timeout or a person
-  # cut short is judged as cancelled. A timeout ends `cancelled` too, and only
+  # left to that run; ci.yml no longer cancels a running push run itself.
+  # Only then; a job that failed before the cancellation keeps its own
+  # conclusion, and one a timeout or a person cut short is judged as
+  # cancelled. A timeout ends `cancelled` too, and only
   # its check run's annotation tells; annotations that cannot be read count
   # as one.
   timed_out=
