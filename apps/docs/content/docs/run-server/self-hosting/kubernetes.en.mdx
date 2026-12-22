@@ -409,6 +409,11 @@ You need three things.
 - Kubernetes 1.30 or newer
 - A CNI that enforces NetworkPolicy
 
+A docker session Pod uses the docker slot's share on top of the worker's. Leave that much room on the nodes.
+
+- **Docker slot**: `worker.vm.docker.memoryMb` (default 2048) and `cpus` (default 1), with requests equal to limits.
+- **Docker disk**: a volume made for each Pod and removed with it, of `worker.vm.docker.diskMb` (default 8192) plus 256 MiB for the file system. It comes from `storageClass`; empty uses the cluster's default. Pulled images and the data of the containers docker runs live there, and are gone when the session ends.
+
 The chart refuses to render in these cases.
 
 - `worker.vm.runtimeClassName` is empty.

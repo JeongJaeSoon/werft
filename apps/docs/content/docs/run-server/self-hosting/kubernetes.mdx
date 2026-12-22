@@ -409,6 +409,11 @@ worker:
 - Kubernetes 1.30 이상
 - NetworkPolicy를 강제하는 CNI
 
+docker 세션 Pod 하나는 worker 몫에 더해 docker 칸 몫을 쓴다. 노드에 그만큼 자리를 둔다.
+
+- **docker 칸**: `worker.vm.docker.memoryMb`(기본 2048)와 `cpus`(기본 1). requests와 limits가 같다.
+- **docker 디스크**: Pod마다 만들고 Pod와 함께 지우는 볼륨이다. 크기는 `worker.vm.docker.diskMb`(기본 8192)에 파일 시스템 몫 256MiB를 더한 것이다. `storageClass`에서 받고, 비우면 클러스터 기본값이다. pull한 이미지와 docker가 띄운 컨테이너의 데이터가 여기에 쌓이고, 세션이 끝나면 사라진다.
+
 chart는 다음 경우에 렌더를 거절한다.
 
 - `worker.vm.runtimeClassName`이 비었다.

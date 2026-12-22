@@ -409,6 +409,11 @@ worker:
 - Kubernetes 1.30 以上
 - NetworkPolicy を強制する CNI
 
+docker セッションの Pod は、worker の分に加えて docker 枠の分を使います。ノードにその分の余裕を残してください。
+
+- **docker 枠**: `worker.vm.docker.memoryMb`(既定 2048)と `cpus`(既定 1)。requests と limits は同じです。
+- **docker ディスク**: Pod ごとに作られ、Pod とともに消えるボリュームです。大きさは `worker.vm.docker.diskMb`(既定 8192)にファイルシステムの分 256MiB を足したものです。`storageClass` から取り、空ならクラスタの既定です。pull したイメージと docker が動かすコンテナのデータはここに置かれ、セッションが終わると消えます。
+
 chart は次の場合にレンダリングを拒否します。
 
 - `worker.vm.runtimeClassName` が空。

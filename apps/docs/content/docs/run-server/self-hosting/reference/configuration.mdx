@@ -195,6 +195,14 @@ scheduler·reconciler·slack 루프의 주기와 기한은 코드에 고정된�
 | `EXECUTION_K8S_WORKER_TOLERATIONS` | 없음 | JSON array 형식 tolerations |
 | `EXECUTION_K8S_WORKER_RUNTIME_CLASS` | 없음 | 표준 수준 worker Pod의 `runtimeClassName`(values `worker.runtimeClassName`, [더 강한 격리](/run-server/self-hosting/kubernetes#6-더-강한-격리gvisor-선택)) |
 | `EXECUTION_K8S_WORKER_VM_RUNTIME_CLASS` | 없음 | 가장 높은 수준 worker Pod의 `runtimeClassName`(values `worker.vm.runtimeClassName`). 비어 있으면 이 수준의 worker는 만들지 않고, 더 낮은 수준으로 대신 띄우지도 않음 |
+| `EXECUTION_K8S_DOCKER_NAMESPACE` | 없음 | docker 세션 Pod의 namespace(values `worker.vm.docker`, [docker 세션 자리](/run-server/self-hosting/kubernetes#8-docker-세션-자리선택)). 비어 있으면 아래 docker 값을 읽지 않음. 있으면 `EXECUTION_K8S_WORKER_VM_RUNTIME_CLASS`도 있어야 함 |
+| `EXECUTION_K8S_PREVIOUS_DOCKER_NAMESPACE` | 없음 | docker를 끄거나 이름을 바꾼 뒤 남은 namespace. 그 안의 worker와 workspace를 계속 읽고 거둠 |
+| `EXECUTION_K8S_DOCKER_IMAGE` | 없음 | docker 칸 이미지, `<image>@sha256:<digest>`(values `worker.vm.docker.image`) |
+| `EXECUTION_K8S_DOCKER_POLICY_DIGEST` | 없음 | chart가 그린 docker 거부 규칙의 hash. 바뀌면 떠 있는 docker Pod를 교체 |
+| `EXECUTION_K8S_DOCKER_DISK_MB` | `8192` | docker 디스크 크기(MiB, values `worker.vm.docker.diskMb`) |
+| `EXECUTION_K8S_DOCKER_STORAGE_CLASS` | 클러스터 기본값 | docker 디스크 StorageClass |
+| `EXECUTION_K8S_DOCKER_MEMORY_MB` | `2048` | docker 칸 memory requests·limits(MiB) |
+| `EXECUTION_K8S_DOCKER_CPUS` | `1` | docker 칸 CPU requests·limits |
 | `EXECUTION_WORKER_LOWEST_ISOLATION` | `reduced` | `reduced`·`standard`·`highest`만 허용; api·scheduler가 읽음(values `worker.lowestIsolation`). worker가 뜰 가장 낮은 수준. 이보다 낮은 에이전트는 이 수준으로 띄우고, 이 수준의 runtime이 없으면 세션이 기다림. 이보다 낮은 수준으로 바꾸는 요청은 `isolation_level_below_lowest`로 거절([격리](/run-server/self-hosting/explanation/isolation)) |
 | `EXECUTION_K8S_WORKER_USER_NAMESPACE` | `false` | `true`·`false`만 허용; `true`면 worker Pod에 `hostUsers: false`(values `worker.userNamespace`, [user namespace](/run-server/self-hosting/kubernetes#7-user-namespace선택)) |
 | `EXECUTION_K8S_WORKER_EPHEMERAL_STORAGE_MB` | `1024` | worker ephemeral-storage requests·limits(MiB) |

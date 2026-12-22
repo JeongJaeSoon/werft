@@ -486,6 +486,9 @@ const SERVICE_ADDRESSES =
 const DOCKER_SESSIONS =
   "an installation setting, not a behavior switch: the chart's `worker.vm.docker` values (the namespace and the one it left, the slot image, disk, memory and CPUs, the digest of the rules it drew) reach the scheduler Pod through it, by the path EXECUTION_K8S_WORKER_VM_RUNTIME_CLASS takes, because where and how docker session Pods run is the cluster operator's install-time choice, made with the admission rules that must name the same values, and is read before any setting is. Only the chart sets it";
 
+const DOCKER_SLOT =
+  "a fact of the Pod, not a behavior switch: the scheduler writes it into the docker slot of a docker session Pod from the values above and the worker's group, and only the slot's start script (deploy/docker-slot/start.sh) reads it. No service reads it and no operator sets it";
+
 /** Each name added since, with why it cannot be a setting or a code constant. */
 const ADDED: Readonly<Record<string, string>> = {
   CURL_CA_BUNDLE: TOOL_TRUST,
@@ -516,6 +519,8 @@ const ADDED: Readonly<Record<string, string>> = {
     "pg's own variable, which the driver sends when DATABASE_URL names no password. The api reads it only to refuse compose.core.yml's public app password, as it does the one in the URL; it sets nothing of Werft's",
   REQUESTS_CA_BUNDLE: TOOL_TRUST,
   SSL_CERT_FILE: TOOL_TRUST,
+  WERFT_DOCKER_DISK_BYTES: DOCKER_SLOT,
+  WERFT_DOCKER_SOCKET_GID: DOCKER_SLOT,
   WERFT_HANDOFF_CLOSED: SERVICE_ADDRESSES,
   WERFT_HANDOFF_PROXY: SERVICE_ADDRESSES,
 };
