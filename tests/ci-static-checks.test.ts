@@ -1316,7 +1316,7 @@ test("e2e and quickstart start only with work, and the gate holds their results 
     const job = workflow.jobs[name];
     // One job per guide, side by side; the gate carries the required name.
     expect(job?.name).toBe(`${name} (\${{ matrix.guide }})`);
-    expect(job?.needs).toEqual(["changes", "main-push-delay"]);
+    expect(job?.needs).toEqual(["changes"]);
     expect(job?.if).toContain("needs.changes.outputs.conformance == 'true'");
     expect(job?.if).toContain(
       "(needs.changes.outputs.quickstart == 'true' || github.event.inputs.only == 'quickstart')",
@@ -2068,7 +2068,7 @@ test("every e2e shard runs, and the required e2e check waits for all of them", (
     matrix: { shard: [1, 2, 3] },
   });
   expect(job?.if).toBe(
-    `!cancelled() && (github.event_name == 'workflow_dispatch' || needs.changes.outputs.conformance == 'true') && needs.changes.outputs.product == 'true' && contains(fromJSON('["all","e2e"]'), github.event.inputs.only || 'all') && contains(fromJSON('["success","skipped"]'), needs.main-push-delay.result)`,
+    `!cancelled() && (github.event_name == 'workflow_dispatch' || needs.changes.outputs.conformance == 'true') && needs.changes.outputs.product == 'true' && contains(fromJSON('["all","e2e"]'), github.event.inputs.only || 'all')`,
   );
   expect(job?.steps.find((s) => s.id === "scenario")?.run).toBe(
     `tests/e2e/run.sh --shard \${{ matrix.shard }}`,
@@ -2196,7 +2196,7 @@ test("the conformance suite runs on a release push or a manual run, never on a p
     `\${{ steps.conformance.outputs.run }}`,
   );
   const job = workflow.jobs.conformance;
-  expect(job?.needs).toEqual(["changes", "main-push-delay"]);
+  expect(job?.needs).toEqual(["changes"]);
   expect(job?.if).toContain("needs.changes.outputs.conformance == 'true'");
   const command = changes?.steps.find((s) => s.id === "conformance")?.run;
   if (!command) throw new Error("no conformance plan step");

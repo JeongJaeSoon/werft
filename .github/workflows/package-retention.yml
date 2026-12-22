@@ -11,6 +11,7 @@ on:
         required: true
         default: true
   pull_request:
+    branches: [main]
     paths:
       - .github/scripts/package-retention.ts
       - .github/scripts/package-retention.test.ts
