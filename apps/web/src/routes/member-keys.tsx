@@ -11,7 +11,6 @@ import type {
 } from "@werft-ai/contracts";
 import { useWerft } from "@werft-ai/react";
 import {
-  Button,
   ConfirmDialog,
   EmptyState,
   Field,
@@ -26,6 +25,7 @@ import {
   GridTableRow,
   PageBreadcrumb,
   PageBreadcrumbLink,
+  RowAction,
   TableTime,
   Text,
   Textarea,
@@ -168,15 +168,13 @@ function MemberKeys() {
                     )}
                   </GridTableCell>
                   <GridTableCell raised={true}>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="sm"
+                    <RowAction
+                      variant="danger"
                       aria-label={t("apiKeys.revokeFor", { key: nameOf(key) })}
                       onClick={() => setRevoking(key)}
                     >
                       {t("apiKeys.revoke")}
-                    </Button>
+                    </RowAction>
                   </GridTableCell>
                 </GridTableRow>
               ))}
