@@ -149,8 +149,10 @@ export function createPostgresPermissionStore(db: Database): PermissionStore {
           id: users.id,
           name: users.displayName,
           role: memberships.role,
+          primaryOwner: sql<boolean>`${workspaces.primaryOwnerUserId} = ${users.id}`,
         })
         .from(memberships)
+        .innerJoin(workspaces, eq(workspaces.id, memberships.workspaceId))
         .innerJoin(users, eq(users.id, memberships.userId))
         .where(
           and(
@@ -167,9 +169,11 @@ export function createPostgresPermissionStore(db: Database): PermissionStore {
         .orderBy(asc(memberTeams.name), asc(memberTeams.id));
       return {
         ...(await latest(db, workspaceId)),
-        users: people.map((person) => ({
-          ...person,
-          role: workspaceRoleSchema.parse(person.role),
+        users: people.map(({ id, name, role, primaryOwner }) => ({
+          id,
+          name,
+          ...(primaryOwner ? { primary_owner: true as const } : {}),
+          role: workspaceRoleSchema.parse(role),
         })),
         teams,
       };

@@ -33,6 +33,7 @@ const current: WorkspacePermissions = {
       scope: "sessions:write",
       check: "scope",
       assignable: true,
+      primary_owner: false,
       outside_share: false,
       agent_admin: false,
     },

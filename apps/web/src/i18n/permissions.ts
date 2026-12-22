@@ -10,7 +10,7 @@ export const permissionsKo = {
   "permissions.hint":
     "세션 공유 범위와 에이전트 관계는 요청마다 확인합니다. 고정된 동작은 역할에 추가할 수 없습니다.",
   "permissions.scope": "범위 내",
-  "permissions.reason": "사유 필요",
+  "permissions.reason": "주 소유자 · 사유 필요",
   "permissions.agentAdmin": "에이전트 관리자",
   "permissions.assignable": "가능",
   "permissions.locked": "고정",
@@ -115,7 +115,7 @@ export const permissionsEn: Record<keyof typeof permissionsKo, string> = {
   "permissions.hint":
     "Werft checks session sharing and agent relationships on each request. You can only grant actions marked assignable.",
   "permissions.scope": "Within scope",
-  "permissions.reason": "Reason required",
+  "permissions.reason": "Primary owner · reason required",
   "permissions.agentAdmin": "Agent admin",
   "permissions.assignable": "Assignable",
   "permissions.locked": "Fixed",
@@ -220,7 +220,7 @@ export const permissionsJa: Record<keyof typeof permissionsKo, string> = {
   "permissions.hint":
     "セッションの共有範囲とエージェントとの関係はリクエストごとに確認します。固定の操作は追加できません。",
   "permissions.scope": "範囲内",
-  "permissions.reason": "理由が必要",
+  "permissions.reason": "プライマリオーナー・理由が必要",
   "permissions.agentAdmin": "エージェント管理者",
   "permissions.assignable": "割り当て可",
   "permissions.locked": "固定",

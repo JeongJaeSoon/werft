@@ -135,6 +135,29 @@ test("the first revision preserves memberships, records one change and refuses a
   expect(await db.select().from(workspacePermissionPolicies)).toHaveLength(2);
 });
 
+test("only the current primary owner can reach the audit justification check", async () => {
+  const admin = id();
+  await insertInstallationManager(db, workspaceId, admin);
+  await db
+    .update(workspaces)
+    .set({ primaryOwnerUserId: managerId })
+    .where(eq(workspaces.id, workspaceId));
+  const directory = await service.get(manager);
+  expect(directory.users.find((u) => u.id === managerId)?.primary_owner).toBe(
+    true,
+  );
+  expect(
+    directory.matrix.find((row) => row.action === "session.audit_read")
+      ?.primary_owner,
+  ).toBe(true);
+  const audit = async (userId: string) =>
+    (await service.effective(manager, userId)).permissions.find(
+      (p) => p.action === "session.audit_read",
+    )?.result;
+  expect(await audit(managerId)).toBe("conditional");
+  expect(await audit(admin)).toBe("unset");
+});
+
 test("a manager denied agent creation between authorization and insert cannot take ownership", async () => {
   await service.replace(manager, {
     revision: 0,

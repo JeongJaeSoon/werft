@@ -6875,6 +6875,9 @@
                 "agent_admin": {
                   "type": "boolean"
                 },
+                "primary_owner": {
+                  "type": "boolean"
+                },
                 "outside_share": {
                   "type": "boolean"
                 },
@@ -6896,6 +6899,7 @@
                 "roles",
                 "scope",
                 "agent_admin",
+                "primary_owner",
                 "outside_share",
                 "assignable",
                 "check"
@@ -6922,6 +6926,10 @@
                     "admin",
                     "member"
                   ]
+                },
+                "primary_owner": {
+                  "type": "boolean",
+                  "const": true
                 }
               },
               "required": [
@@ -152317,6 +152325,7 @@
                       ],
                       "agent_admin": false,
                       "scope": null,
+                      "primary_owner": false,
                       "outside_share": false,
                       "assignable": true,
                       "check": "role"

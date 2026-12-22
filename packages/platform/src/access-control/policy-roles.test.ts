@@ -5,6 +5,7 @@ import {
   type AuthorizationResource,
   actionAppliesTo,
   authorizationDecisionSchema,
+  type PermissionSource,
   type Principal,
   SESSION_SCOPE_VALUES,
   type SessionScope,
@@ -140,9 +141,24 @@ async function allowed(
   column: Column,
   action: AuthorizationAction,
   resource: Omit<AuthorizationResource, "owner_scope">,
+  sources: readonly PermissionSource[] = [],
 ): Promise<boolean> {
   const { caller, identity } = subject(column);
-  const policy = createAuthorizationPolicy({ identity, agents });
+  const policy = createAuthorizationPolicy({
+    identity,
+    agents,
+    permissions: {
+      async sources(workspaceId, userId) {
+        expect(workspaceId).toBe(WORKSPACE);
+        if (column === "service_key")
+          throw new Error("service key has no user");
+        expect(userId).toBe(
+          USERS[column === "personal_key" ? "admin" : column],
+        );
+        return [...sources];
+      },
+    },
+  });
   const request: AuthorizationRequest = {
     subject: caller.subject,
     action,
@@ -345,8 +361,14 @@ const TABLE: [
 
 describe("design 4.1 role table", () => {
   test("the published role matrix agrees with actual decisions on matching targets", async () => {
-    for (const { action, check, roles, agent_admin } of permissionMatrix) {
-      if (check !== "role" || action === "session.audit_read") continue;
+    for (const {
+      action,
+      check,
+      roles,
+      agent_admin,
+      primary_owner,
+    } of permissionMatrix) {
+      if (check !== "role" || primary_owner) continue;
       const resource = actionAppliesTo(action, "agent")
         ? onAgentA
         : onWorkspace;
@@ -363,6 +385,48 @@ describe("design 4.1 role table", () => {
         }).toEqual({ action, column, allowed: expected });
       }
     }
+  });
+
+  test("assignments affect only the named actions and the key creator's own access", async () => {
+    const session = { kind: "session", id: SESSION_A } as const;
+    const team = {
+      target: { kind: "team", id: AGENT_A },
+      role_id: null,
+      group_id: null,
+    } as const;
+    const grant = {
+      ...team,
+      action: "audit_log.read",
+      effect: "allow",
+    } as const;
+    const revoke = {
+      ...team,
+      action: "session.submit",
+      effect: "deny",
+    } as const;
+    expect(
+      await allowed("member", "audit_log.read", onWorkspace, [grant]),
+    ).toBe(true);
+    expect(
+      await allowed("member", "audit_log.read", onWorkspace, [
+        grant,
+        { ...grant, effect: "deny" },
+      ]),
+    ).toBe(false);
+    expect(
+      await allowed("personal_key", "audit_log.read", onWorkspace, [grant]),
+    ).toBe(false);
+    for (const column of ["member", "personal_key"] as const) {
+      expect(await allowed(column, "session.submit", session, [revoke])).toBe(
+        false,
+      );
+      expect(await allowed(column, "session.rename", session, [revoke])).toBe(
+        column === "member",
+      );
+    }
+    expect(
+      await allowed("service_key", "session.submit", session, [revoke]),
+    ).toBe(true);
   });
 
   test("ownership does not add another membership role", () => {

@@ -108,7 +108,7 @@ export function createPermissionService({
         role: user.role,
         revision,
         permissions: permissionMatrix.map(
-          ({ action, check, agent_admin, roles }) => {
+          ({ action, check, agent_admin, roles, primary_owner }) => {
             const permission = permissionFor(action);
             const paths = sources.filter((s) => s.action === permission);
             const row = { action, sources: paths };
@@ -120,12 +120,17 @@ export function createPermissionService({
             if (check === "scope" && !roles.includes(user.role))
               return { ...row, result: "unset" };
             if (check !== "role") return { ...row, result: "conditional" };
-            const granted = holdsWorkspacePermission(user.role, action, paths);
+            const granted = holdsWorkspacePermission(
+              user.role,
+              action,
+              paths,
+              user.primary_owner,
+            );
             if (!granted)
               return { ...row, result: agent_admin ? "conditional" : "unset" };
             return {
               ...row,
-              result: action === "session.audit_read" ? "conditional" : "allow",
+              result: primary_owner ? "conditional" : "allow",
             };
           },
         ),

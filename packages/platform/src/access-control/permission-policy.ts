@@ -18,6 +18,7 @@ import {
   judgedAction,
   MANAGEMENT_ROLES,
   OUT_OF_SHARE_ACTIONS,
+  PRIMARY_OWNER_ACTIONS,
   scopeOf,
 } from "./action-rules.ts";
 import { SessionServiceError } from "./service-errors.ts";
@@ -46,6 +47,7 @@ export const permissionMatrix = AUTHORIZATION_ACTION_VALUES.map((action) => {
         : [...(roles ?? [])],
     scope: scope ?? null,
     agent_admin: AGENT_ADMIN_ACTIONS.has(action),
+    primary_owner: PRIMARY_OWNER_ACTIONS.has(action),
     outside_share: OUT_OF_SHARE_ACTIONS.has(action),
     assignable: ASSIGNABLE_ACTIONS.has(action),
     check: !judgedAction(action)
@@ -242,7 +244,9 @@ export function holdsWorkspacePermission(
   role: WorkspaceRole,
   action: AuthorizationAction,
   sources: readonly PermissionSource[],
+  primaryOwner = false,
 ): boolean {
+  if (PRIMARY_OWNER_ACTIONS.has(action) && !primaryOwner) return false;
   const roles = MANAGEMENT_ROLES[action];
   if (!roles) return false;
   const effect = permissionEffect(action, sources);

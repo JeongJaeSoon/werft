@@ -26,6 +26,7 @@ import {
   type IssuePasswordResetResult,
   type IssueSetupLinkInput,
   type LoginSettingsStore,
+  type PermissionReader,
   type ResolvedWebSession,
   SetupLinkEmailMismatchError,
   SetupLinkInvalidError,
@@ -438,6 +439,7 @@ const API_KEY_RECORD = {
 
 function harness(
   options: {
+    permissionReader?: PermissionReader;
     attempts?: MemoryAuthAttemptStore;
     passwordWork?: WorkGate;
     clientIpHeader?: string;
@@ -464,6 +466,9 @@ function harness(
         ? { clientIpHeader: options.clientIpHeader }
         : {}),
     }),
+    ...(options.permissionReader
+      ? { permissionReader: options.permissionReader }
+      : {}),
     ...(options.loginSettings ? { loginSettings: options.loginSettings } : {}),
   };
   const app = createApiApp({
@@ -1383,6 +1388,41 @@ describe("login, logout, me", () => {
       headers: { Authorization: `Bearer ${API_KEY}` },
     });
     expect(logout.status).toBe(403);
+  });
+
+  test("me refreshes a person's grants and session controls without changing key scopes", async () => {
+    let revoked = false;
+    const h = harness({
+      permissionReader: {
+        async sources(_workspaceId, userId) {
+          if (!revoked) return [];
+          return (["agent.create", "session.control"] as const).map(
+            (action) => ({
+              action,
+              effect: "deny",
+              target: { kind: "user", id: userId },
+              role_id: null,
+              group_id: null,
+            }),
+          );
+        },
+      },
+    });
+    await h.bootstrap();
+    const headers = { Cookie: cookieOf(await h.login()) };
+    const me = async () =>
+      authMeResponseSchema.parse(
+        await (await h.app.request("/v1/auth/me", { headers })).json(),
+      );
+    const before = await me();
+    expect(before.permissions).toContain("agent.create");
+    expect(before.scopes).toContain("sessions:control");
+    revoked = true;
+    const after = await me();
+    expect(after.permissions).not.toContain("agent.create");
+    expect(after.scopes).not.toContain("sessions:control");
+    expect(after.scopes).toContain("sessions:write");
+    expect(after.principal).toEqual(before.principal);
   });
 
   test("permissions follow the policy's role table, an admin's beyond a member's", () => {

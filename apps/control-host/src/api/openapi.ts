@@ -10724,6 +10724,7 @@ export const API_ROUTE_DECLARATIONS = [
             roles: ["admin", "member"],
             agent_admin: false,
             scope: null,
+            primary_owner: false,
             outside_share: false,
             assignable: true,
             check: "role",

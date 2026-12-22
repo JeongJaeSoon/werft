@@ -8824,6 +8824,7 @@ export interface components {
                 roles: ("admin" | "member")[];
                 scope: ("sessions:read" | "sessions:write" | "sessions:approve" | "sessions:control" | "sessions:recover") | null;
                 agent_admin: boolean;
+                primary_owner: boolean;
                 outside_share: boolean;
                 assignable: boolean;
                 /** @enum {string} */
@@ -8835,6 +8836,8 @@ export interface components {
                 name: string;
                 /** @enum {string} */
                 role: "admin" | "member";
+                /** @constant */
+                primary_owner?: true;
             }[];
             teams: {
                 /** Format: uuid */
@@ -62862,6 +62865,7 @@ export interface operations {
                      *           ],
                      *           "agent_admin": false,
                      *           "scope": null,
+                     *           "primary_owner": false,
                      *           "outside_share": false,
                      *           "assignable": true,
                      *           "check": "role"

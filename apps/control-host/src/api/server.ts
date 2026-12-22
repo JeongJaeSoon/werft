@@ -202,10 +202,7 @@ import { isObjectStoreUnreachable } from "@werft-ai/storage";
 import { requiredDatabaseUrl } from "../database-url.ts";
 import { apiInstallationProfile } from "../installation-profile.ts";
 import { onStopSignals } from "../role-start.ts";
-import {
-  wireAuthorization,
-  wireWorkspacePermissions,
-} from "../wiring/authorization.ts";
+import { wireAuthorization } from "../wiring/authorization.ts";
 import {
   forgettingChannelsOnBindingPut,
   slackOriginWording,
@@ -747,14 +744,14 @@ const slackGuests = createPostgresSlackGuestSetting(db);
 const sessionShares = createPostgresSessionShareStore(db);
 const slackSecretStore = () => createPostgresSecretStore(db, secretKey);
 const slackAppStore = createPostgresSlackAppStore(db, secretKey);
-const { authorization, channelMembers: slackChannelMembers } =
-  wireAuthorization({
-    db,
-    ...outbound.slack,
-    appStore: slackAppStore,
-    secrets: slackSecretStore,
-    logger,
-  });
+const access = wireAuthorization({
+  db,
+  ...outbound.slack,
+  appStore: slackAppStore,
+  secrets: slackSecretStore,
+  logger,
+});
+const { authorization, channelMembers: slackChannelMembers } = access;
 const agentStore = createPostgresAgentStore(db);
 const surfaceBindingStore = createPostgresSurfaceBindingStore(db);
 const {
@@ -1365,7 +1362,6 @@ const shares = createSessionShareService({
   authorization,
   store: sessionShares,
 });
-const { permissions, teams } = wireWorkspacePermissions(db, authorization);
 const judgeConnections = settingsJudgeConnections(catalogRegistry);
 const achievementRules = createAchievementRuleService({
   authorization,
@@ -2185,6 +2181,7 @@ const loginSettingsAdmin = createLoginSettingsAdmin({
 });
 const auth = {
   identity,
+  permissionReader: access.permissionReader,
   authorization,
   providers: providerLogin,
   loginMethods: createPostgresLoginMethodStore(db),
@@ -2376,8 +2373,8 @@ const app = createApiApp({
     registerSlackInstallRoutes(router, { service: slackInstall, logger });
     registerSlackNoticeRoutes(router, slackNotices);
     registerApiKeyRoutes(router, apiKeys);
-    registerTeamRoutes(router, teams, agentAdmins, slackChannels);
-    registerPermissionRoutes(router, permissions);
+    registerTeamRoutes(router, access.teams, agentAdmins, slackChannels);
+    registerPermissionRoutes(router, access.permissions);
     registerAgentUsageRoutes(router, agentUsage);
     registerAgentCallerLimitsRoutes(router, agentCallerLimits);
     registerCredentialBindingRoutes(router, credentialBindingService);

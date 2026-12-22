@@ -77,7 +77,7 @@ export function PermissionMatrix({ matrix }: { matrix: Matrix }) {
           function initial(role: "admin" | "member") {
             if (row.check === "unavailable")
               return t("permissions.unavailable");
-            if (row.action === "session.audit_read" && row.roles.includes(role))
+            if (row.primary_owner && row.roles.includes(role))
               return t("permissions.reason");
             if (row.check === "resource" && row.action !== "workspace.read")
               return t("permissions.conditional");
