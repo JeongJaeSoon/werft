@@ -207,8 +207,10 @@ integration("the installation's config by key", () => {
   });
 
   test("an import before the first workspace keeps the value without a receipt", async () => {
-    await db.delete(memberships);
-    await db.delete(workspaces);
+    await db.transaction(async (tx) => {
+      await tx.delete(memberships);
+      await tx.delete(workspaces);
+    });
     expect(await store.importValue("max_turn_seconds", 90)).toBe(true);
     expect(await store.readAll()).toEqual({ max_turn_seconds: 90 });
     expect(await configReceipts()).toEqual([]);
