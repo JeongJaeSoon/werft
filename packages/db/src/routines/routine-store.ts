@@ -788,7 +788,8 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
 
 /**
  * Where a look-around routine's runs stand since it last came on. An expired
- * proposal was ignored; one open, started or withdrawn stands as it is.
+ * proposal was ignored, or left out when its card never went up in Slack for
+ * anyone to answer; one open, started or withdrawn stands as it is.
  */
 export function createPostgresLookAroundStops(
   db: Database,
@@ -811,6 +812,9 @@ export function createPostgresLookAroundStops(
             AS standings
           FROM routine_runs r
           LEFT JOIN task_proposals p ON p.routine_run_id = r.id
+            AND (p.state <> 'expired' OR EXISTS (SELECT 1 FROM slack_outbox card
+              WHERE card.dedupe_key = 'look_around_proposal:' || p.id::text
+                AND card.status = 'sent'))
           WHERE r.routine_id = ${held.id}::uuid
             AND (${held.resumed_at}::timestamptz IS NULL
               OR r.created_at >= ${held.resumed_at}::timestamptz)

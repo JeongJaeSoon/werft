@@ -7,6 +7,7 @@ import { drizzle } from "drizzle-orm/pglite";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { taskProposals, users } from "../schema.ts";
+import { lookAroundProposalKey } from "../surface/look-around-posts.ts";
 import {
   type RoutineWorld,
   routineInput,
@@ -76,13 +77,35 @@ async function person(): Promise<string> {
   return row.id;
 }
 
+/** `card` is how its card's send stands; null when none was ever written. */
 async function propose(
   runId: string,
   state: "open" | "started" | "expired" | "withdrawn",
+  card: "sent" | "pending" | "failed" | "uncertain" | null = "sent",
 ) {
   const ended = state === "expired" || state === "withdrawn";
+  const id = crypto.randomUUID() as TaskProposalId;
+  if (card !== null) {
+    await client.query(
+      `INSERT INTO slack_outbox (id, workspace_id, agent_id, slack_app_id,
+         installation_id, kind, channel_id, thread_ts, body, dedupe_key,
+         status, slack_ts)
+       SELECT $1, $2, a.agent_id, a.id, $4, 'look_around_proposal', 'C1', '',
+         '{"text":"x"}', $5, $6, $7
+       FROM slack_apps a WHERE a.agent_id = $3`,
+      [
+        crypto.randomUUID(),
+        world.workspaceId,
+        world.agentId,
+        world.installationId,
+        lookAroundProposalKey(id),
+        card,
+        card === "sent" ? "100.000300" : null,
+      ],
+    );
+  }
   await db.insert(taskProposals).values({
-    id: crypto.randomUUID() as TaskProposalId,
+    id,
     workspaceId: world.workspaceId,
     agentId: world.agentId,
     draft: { goal: "g", doneWhen: "d", repository: null },
@@ -118,6 +141,27 @@ describe("look-around standings", () => {
       [first, ["ignored", "withdrawn"]],
       [second, ["open", "started"]],
       [quiet, []],
+    ]);
+  });
+
+  test("a proposal whose card never went up is not ignored: a run of none that did counts for nothing, one partly up counts those that did", async () => {
+    const routine = await lookAround();
+    const unseen = await run(routine.id);
+    for (const card of [null, "pending", "failed", "uncertain"] as const) {
+      await propose(unseen, "expired", card);
+    }
+    const partly = await run(routine.id);
+    await propose(partly, "expired", "failed");
+    await propose(partly, "expired");
+    // Still to go up, it may be answered yet.
+    const waiting = await run(routine.id);
+    await propose(waiting, "open", "pending");
+    const standing =
+      await createPostgresLookAroundStops(db).standingsOfRun(partly);
+    expect(standing?.runs.map((r) => [r.run.id, r.standings])).toEqual([
+      [unseen, []],
+      [partly, ["ignored"]],
+      [waiting, ["open"]],
     ]);
   });
 
