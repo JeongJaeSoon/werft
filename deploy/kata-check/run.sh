@@ -296,12 +296,14 @@ step_dockerd() {
     echo "## guest kernel"; uname -r
     echo "## docker slot status"; grep -E "^(Seccomp|Seccomp_filters|CapBnd|CapEff)" /proc/self/status
     echo "## /dev/net/tun in the docker slot"; ls -l /dev/net/tun; cat /sys/class/misc/tun/dev
-    pid="$(cat "${XDG_RUNTIME_DIR:-/run/user/1000}/dockerd-rootless/child_pid")"
+    echo "## /proc mounts in the docker slot (masked paths over /proc)"; grep " /proc" /proc/self/mountinfo
+    pid="$(cat "$(find / -xdev -name child_pid -path "*rootless*" 2>/dev/null | head -n 1)")"
     echo "## tap0 inside the rootlesskit child namespace (pid ${pid})"
     nsenter -U -n -t "$pid" --preserve-credentials ip -d link show tap0
     echo "## who holds /dev/net/tun in the guest"
     for p in /proc/[0-9]*; do ls -l "$p"/fd 2>/dev/null | grep -q net/tun && echo "${p#/proc/} $(cat "$p"/comm)"; done
   ' 2>&1 | tee "$OUT_DIR/guest-tun.txt" || true
+  host_snapshot after-dockerd
   local sec
   sec="$(in_worker docker info --format '{{.SecurityOptions}}')"
   note "docker security options" "$sec"
