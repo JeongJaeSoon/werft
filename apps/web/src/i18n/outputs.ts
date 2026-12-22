@@ -1,4 +1,9 @@
 export const outputsKo = {
+  "session.outputs.changedFiles": "바뀐 파일",
+  "session.outputs.binary": "바이너리",
+  "session.outputs.untracked": "새 파일 · 줄 수 안 셈",
+  "session.outputs.changedFilesPartial":
+    "바뀐 파일이 많아 일부만 보입니다. 체크포인트마다 바뀐 파일은 활동 탭에서 봅니다.",
   "session.outputs.download": "{name} 내려받기",
   "session.outputs.tooLarge": "너무 커서 보관하지 않음",
   "session.outputs.empty": "아직 결과물이 없습니다.",
@@ -53,10 +58,7 @@ export const outputsKo = {
   "session.outcomes.state.open": "열림",
   "session.outcomes.state.merged": "머지됨",
   "session.outcomes.state.closed": "닫힘",
-  "session.outcomes.noChanges": "아직 변경한 PR이 없습니다.",
   "session.changes.title": "변경 사항",
-  "session.changes.fold": "변경 사항 접기",
-  "session.changes.unfold": "변경 사항 펼치기",
   "session.changes.menu": "{name} 메뉴",
   "session.changes.openOnGitHub": "GitHub에서 열기",
   "session.outputs.count": "out/ 파일 {count}개",
@@ -72,8 +74,6 @@ export const outputsKo = {
     "마지막 확인이 GitHub 설정에서 거절됐습니다. 상태는 그 전에 확인한 값입니다.",
   "session.refusals.title": "최근 GitHub 거절",
   "session.github.title": "GitHub 작업",
-  "session.github.description":
-    "이 세션이 GitHub에 올린 push와 PR입니다. 작업이 끝나면 올리기로 한 push도 여기에 나옵니다.",
   "session.github.state.requested": "처리 대기",
   "session.github.state.approved": "승인됨",
   "session.github.state.rejected": "거절됨",
@@ -147,14 +147,16 @@ export const outputsKo = {
   "session.github.reason.pinned_source_invalid":
     "고정한 체크포인트를 더는 확인할 수 없습니다.",
   "session.attribution.coAuthor": "commit 공동 작성자: {login}",
-  "session.attribution.unlinked":
-    "마지막 요청자의 GitHub 계정이 연결되지 않아 commit에 공동 작성자가 없습니다.",
-  "session.attribution.link": "연동 계정",
   "session.attribution.appOnly":
     "마지막 요청에 사람이 없어 commit은 App 이름으로만 남습니다.",
 };
 
 export const outputsJa: Record<keyof typeof outputsKo, string> = {
+  "session.outputs.changedFiles": "変更したファイル",
+  "session.outputs.binary": "バイナリ",
+  "session.outputs.untracked": "新規ファイル · 行数は数えない",
+  "session.outputs.changedFilesPartial":
+    "変更したファイルが多いため一部だけ表示しています。チェックポイントごとの変更はアクティビティタブで見られます。",
   "session.outputs.download": "{name} をダウンロード",
   "session.outputs.tooLarge": "大きすぎるため保存されていません",
   "session.outputs.empty": "まだ成果物はありません。",
@@ -214,10 +216,7 @@ export const outputsJa: Record<keyof typeof outputsKo, string> = {
   "session.outcomes.state.open": "オープン",
   "session.outcomes.state.merged": "マージ済み",
   "session.outcomes.state.closed": "クローズ",
-  "session.outcomes.noChanges": "まだ変更した PR はありません。",
   "session.changes.title": "変更",
-  "session.changes.fold": "変更を閉じる",
-  "session.changes.unfold": "変更を開く",
   "session.changes.menu": "{name} のメニュー",
   "session.changes.openOnGitHub": "GitHub で開く",
   "session.outputs.count": "out/ のファイル {count} 件",
@@ -233,8 +232,6 @@ export const outputsJa: Record<keyof typeof outputsKo, string> = {
     "前回の確認は GitHub の設定で拒否されました。状態はその前に確認した値です。",
   "session.refusals.title": "最近の GitHub 拒否",
   "session.github.title": "GitHub 作業",
-  "session.github.description":
-    "このセッションが GitHub に送った push とプルリクエストです。作業の終了後に送る予定の push もここに出ます。",
   "session.github.state.requested": "処理待ち",
   "session.github.state.approved": "承認済み",
   "session.github.state.rejected": "却下済み",
@@ -310,14 +307,16 @@ export const outputsJa: Record<keyof typeof outputsKo, string> = {
   "session.github.reason.pinned_source_invalid":
     "固定したチェックポイントをもう確認できません。",
   "session.attribution.coAuthor": "コミットの共同作成者: {login}",
-  "session.attribution.unlinked":
-    "最後の依頼者の GitHub アカウントが連携されていないため、コミットに共同作成者はいません。",
-  "session.attribution.link": "連携アカウント",
   "session.attribution.appOnly":
     "最後の依頼に人がいないため、コミットは App の名前だけで残ります。",
 };
 
 export const outputsEn: Record<keyof typeof outputsKo, string> = {
+  "session.outputs.changedFiles": "Changed files",
+  "session.outputs.binary": "Binary",
+  "session.outputs.untracked": "New file · lines not counted",
+  "session.outputs.changedFilesPartial":
+    "Too many files changed to list them all. Each checkpoint's changes are in the activity tab.",
   "session.outputs.download": "Download {name}",
   "session.outputs.tooLarge": "Too large to keep",
   "session.outputs.empty": "No outputs yet.",
@@ -378,10 +377,7 @@ export const outputsEn: Record<keyof typeof outputsKo, string> = {
   "session.outcomes.state.open": "Open",
   "session.outcomes.state.merged": "Merged",
   "session.outcomes.state.closed": "Closed",
-  "session.outcomes.noChanges": "No pull request changes yet.",
   "session.changes.title": "Changes",
-  "session.changes.fold": "Hide changes",
-  "session.changes.unfold": "Show changes",
   "session.changes.menu": "{name} menu",
   "session.changes.openOnGitHub": "Open on GitHub",
   "session.outputs.count": "{count} out/ files",
@@ -397,8 +393,6 @@ export const outputsEn: Record<keyof typeof outputsKo, string> = {
     "The last check was refused by the GitHub settings. The state shown is from the check before.",
   "session.refusals.title": "Recent GitHub refusals",
   "session.github.title": "GitHub work",
-  "session.github.description":
-    "The pushes and pull requests this session sent to GitHub. A push planned for when the work ends is listed here too.",
   "session.github.state.requested": "Waiting to be processed",
   "session.github.state.approved": "Approved",
   "session.github.state.rejected": "Rejected",
@@ -472,9 +466,6 @@ export const outputsEn: Record<keyof typeof outputsKo, string> = {
   "session.github.reason.pinned_source_invalid":
     "The pinned checkpoint can no longer be verified.",
   "session.attribution.coAuthor": "Commit co-author: {login}",
-  "session.attribution.unlinked":
-    "The latest requester has not linked a GitHub account, so commits have no co-author.",
-  "session.attribution.link": "Linked accounts",
   "session.attribution.appOnly":
     "The latest request came from no person, so commits carry only the App's name.",
 };

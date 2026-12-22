@@ -16,14 +16,7 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@werft-ai/ui";
-import {
-  ChevronDown,
-  type LucideIcon,
-  Play,
-  Power,
-  RotateCcw,
-  Square,
-} from "lucide-react";
+import { ChevronDown } from "lucide-react";
 import {
   type Dispatch,
   type ReactNode,
@@ -35,7 +28,6 @@ import {
   useRef,
   useState,
 } from "react";
-import { Pause } from "../components/console-icons.ts";
 import {
   ApprovalCard,
   ApprovalRow,
@@ -55,6 +47,7 @@ import {
   useSessionControl,
 } from "../sessions.ts";
 import { useSlowPending } from "../slow-pending.ts";
+import { SessionControlMenu } from "./session-control-menu.tsx";
 import { useBlockText } from "./text.ts";
 
 /**
@@ -1104,6 +1097,9 @@ const MOVING: ReadonlySet<SessionDetailData["admission_state"]> = new Set([
   "stopping",
 ]);
 
+/** Off the button row, behind its ⋯ menu. */
+const IN_MENU: ReadonlySet<ControlAction> = new Set(["interrupt", "restart"]);
+
 /**
  * The commands an admission state takes. Recovery decisions are their own
  * screen; a closed or stopping session takes nothing here.
@@ -1165,14 +1161,6 @@ function commandFor(
   }
 }
 
-const CONTROL_ICON = {
-  interrupt: Square,
-  pause: Pause,
-  resume: Play,
-  restart: RotateCcw,
-  terminate: Power,
-} as const satisfies Record<ControlAction, LucideIcon>;
-
 /** The commands that say what they cost in a dialog before they run. */
 type ConfirmedAction = Extract<ControlAction, "terminate" | "restart">;
 const CONFIRMED: ReadonlySet<ControlAction> = new Set<ConfirmedAction>([
@@ -1211,6 +1199,8 @@ export function SessionControls({
   const actions = actionsFor(session);
   const actionSet = actions.join(" ");
   const groupRef = useRef<HTMLDivElement>(null);
+  // The ⋯ button an item's dialog gives the keyboard back to.
+  const menuRef = useRef<HTMLButtonElement | null>(null);
   const outcomeRef = useRef<HTMLOutputElement>(null);
   // The commands drawn when one ran; a pause swaps its button for resume.
   const ranOn = useRef<string | null>(null);
@@ -1289,47 +1279,50 @@ export function SessionControls({
     });
   };
 
-  const buttons = actions.map((action) => {
-    const why = unavailable?.[action] ?? reason;
-    const label = t(`session.control.${action}`);
-    const Icon = CONTROL_ICON[action];
-    const button = (
-      <Button
-        type="button"
-        data-action={action}
-        variant="outline"
-        // Not `disabled`: Chrome takes focus off a disabled button, and the
-        // keyboard would lose its place while a command runs; a withheld one
-        // still takes hover and focus to say why.
-        aria-disabled={why !== undefined || control.isPending || undefined}
-        size="sm"
-        className={cn(
-          "aria-disabled:opacity-50",
-          action === "terminate" && "text-destructive hover:text-destructive",
-        )}
-        onClick={() => {
-          if (why !== undefined || control.isPending) return;
-          if (CONFIRMED.has(action)) {
-            setConfirmingFor({
-              id: session.id,
-              on: session.admission_state,
-              action: action as ConfirmedAction,
-            });
-          } else run(action);
-        }}
-      >
-        <Icon strokeWidth={1.5} aria-hidden="true" />
-        {label}
-      </Button>
-    );
-    // One tree either way, so a reason that clears keeps the focus.
-    return (
-      <Tooltip key={action} {...(why === undefined && { open: false })}>
-        <TooltipTrigger asChild={true}>{button}</TooltipTrigger>
-        <TooltipContent side="top">{why}</TooltipContent>
-      </Tooltip>
-    );
-  });
+  const choose = (action: ControlAction) => {
+    if (CONFIRMED.has(action)) {
+      setConfirmingFor({
+        id: session.id,
+        on: session.admission_state,
+        action: action as ConfirmedAction,
+      });
+    } else run(action);
+  };
+
+  const buttons = actions
+    .filter((action) => !IN_MENU.has(action))
+    .map((action) => {
+      const why = unavailable?.[action] ?? reason;
+      const label = t(`session.control.${action}`);
+      const button = (
+        <Button
+          type="button"
+          data-action={action}
+          variant="outline"
+          // Not `disabled`: Chrome takes focus off a disabled button, and the
+          // keyboard would lose its place while a command runs; a withheld one
+          // still takes hover and focus to say why.
+          aria-disabled={why !== undefined || control.isPending || undefined}
+          size="sm"
+          className={cn(
+            "aria-disabled:opacity-50",
+            action === "terminate" && "text-destructive hover:text-destructive",
+          )}
+          onClick={() => {
+            if (why === undefined && !control.isPending) choose(action);
+          }}
+        >
+          {label}
+        </Button>
+      );
+      // One tree either way, so a reason that clears keeps the focus.
+      return (
+        <Tooltip key={action} {...(why === undefined && { open: false })}>
+          <TooltipTrigger asChild={true}>{button}</TooltipTrigger>
+          <TooltipContent side="top">{why}</TooltipContent>
+        </Tooltip>
+      );
+    });
   const group = (
     // biome-ignore lint/a11y/useSemanticElements: a fieldset groups form fields, these are commands named by aria-label
     <div
@@ -1340,6 +1333,17 @@ export function SessionControls({
       className="flex flex-wrap gap-2"
     >
       {buttons}
+      <SessionControlMenu
+        actions={actions.filter((action) => IN_MENU.has(action))}
+        label={t("session.controls.more")}
+        disabled={control.isPending}
+        labelOf={(action) => t(`session.control.${action}`)}
+        reasonOf={(action) => unavailable?.[action] ?? reason}
+        onChoose={(action, opener) => {
+          menuRef.current = opener;
+          choose(action);
+        }}
+      />
     </div>
   );
 
@@ -1376,6 +1380,7 @@ export function SessionControls({
         tone="danger"
         role="alertdialog"
         busy={control.isPending}
+        fallbackFocus={() => menuRef.current}
         onConfirm={() => run(confirmingAction)}
       />
     </>

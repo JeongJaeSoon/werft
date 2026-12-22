@@ -203,7 +203,7 @@ Reference: [`POST /v1/sessions/{id}/resume`](/reference/http-api/session-control
 
 ### Start over (`restart`)
 
-`restart` clears only the conversation context while keeping all workspace files (including uncommitted changes); running turns stop and queued messages/requests are dropped. Click **Start over** in the web console or call [`POST /v1/sessions/{id}/restart`](/reference/http-api/session-control/restartSession) with an empty body.
+`restart` clears only the conversation context while keeping all workspace files (including uncommitted changes); running turns stop and queued messages/requests are dropped. Choose **Start over** from the ⋯ (**More actions**) menu on the **Details** tab of the web console's session screen, or call [`POST /v1/sessions/{id}/restart`](/reference/http-api/session-control/restartSession) with an empty body.
 
 ```bash
 curl -sS -X POST "$API/v1/sessions/$SID/restart" -H "Authorization: Bearer $KEY" -H "Idempotency-Key: $(uuidgen)"

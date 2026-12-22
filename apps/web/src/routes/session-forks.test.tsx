@@ -384,6 +384,13 @@ describe("세션 화면: 이름 바꾸기", () => {
     const row = button.closest("dd")?.previousElementSibling;
     expect(info === null).toBe(false);
     expect(row?.textContent).toBe("제목");
+    // A bordered button with its word alone, right beside the title.
+    expect(button.textContent).toBe("이름 바꾸기");
+    expect(button.querySelector("svg")).toBeNull();
+    expect(button.classList.contains("border-border")).toBe(true);
+    expect(button.closest("dd")?.textContent?.endsWith("이름 바꾸기")).toBe(
+      true,
+    );
   });
 
   test("저장이 거절되면 제목이 원래 이름으로 돌아오고 실패를 알린다", async () => {
