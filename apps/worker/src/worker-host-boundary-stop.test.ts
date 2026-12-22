@@ -205,12 +205,20 @@ describe("WorkerHost boundary stop", () => {
 
   test("a capture that fails after the cut still ends the turn interrupted as slot_yielded, with no checkpoint, and the worker takes the next input", async () => {
     const { run, state } = stoppableRun();
-    const { gateway, worker } = host(run, { capture: async () => null });
+    let captures = 0;
+    const { gateway, worker } = host(run, {
+      capture: async () => {
+        captures += 1;
+        return null;
+      },
+    });
     const { loop } = await asked(run, gateway, worker);
 
     expect(await run.admit("c1")).toBe(false);
     gateway.control = null;
     await waitFor(() => gateway.finalized.length === 1, "the finalize");
+    // Once: only a drain's cut, whose worker leaves, is taken again.
+    expect(captures).toBe(1);
     gateway.enqueue("carry on");
     await waitFor(() => run.inputs.length === 2, "the next input");
     const [, next] = state.sent;
