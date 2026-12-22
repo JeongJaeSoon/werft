@@ -8,7 +8,10 @@ import {
 } from "bun:test";
 import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
-import type { ConsoleSessionChange } from "@werft-ai/contracts";
+import type {
+  ConsoleSessionChange,
+  CountSessionsQuery,
+} from "@werft-ai/contracts";
 import type { SessionViewer } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq, type SQL, sql } from "drizzle-orm";
@@ -29,6 +32,7 @@ import {
   executions,
   memberships,
   pendingRequests,
+  sessionCleanups,
   sessionShares,
   sessions,
   slackInstallations,
@@ -332,6 +336,212 @@ describe("the fleet reads the sessions the list shows", () => {
       [agentA, { costUsd: "0", currentTask: null, sessionCount: 0 }],
       [agentB, { costUsd: "0", currentTask: null, sessionCount: 0 }],
     ]);
+  });
+
+  test("session counts narrow to one agent like the list", async () => {
+    const reader = createPostgresSessionReader(db);
+    const counted = async (viewer: SessionViewer, agent_id: string) => {
+      const { counts, total } = await reader.countSessions(
+        ws,
+        { agent_id },
+        viewer,
+      );
+      const listed = await reader.listSessions(
+        ws,
+        { agent_id, limit: 100 },
+        viewer,
+      );
+      return { counts, total, listed: listed.items.length };
+    };
+    const creator = viewerOf(requester);
+    const a = await counted(creator, agentA);
+    expect(a.counts).toMatchObject({ needs_input: 2, running: 0, idle: 2 });
+    expect([a.total, a.listed]).toEqual([4, 4]);
+    const b = await counted(creator, agentB);
+    expect(b.counts).toMatchObject({ needs_input: 1, idle: 0 });
+    expect([b.total, b.listed]).toEqual([1, 1]);
+    // The channel's session is in agent A's count only for a confirmed member.
+    expect(
+      (await counted(viewerOf(member, [privConv]), agentA)).counts.needs_input,
+    ).toBe(2);
+    expect((await counted(viewerOf(member), agentA)).counts.needs_input).toBe(
+      1,
+    );
+    // An agent nobody has, or one the viewer is outside, counts nothing.
+    expect((await counted(creator, randomUUID())).total).toBe(0);
+    expect(await counted(viewerOf(stranger), agentA)).toMatchObject({
+      total: 0,
+      listed: 0,
+    });
+  });
+
+  describe("what a viewer cannot read, as numbers", () => {
+    const none = {
+      queued: 0,
+      running: 0,
+      needs_input: 0,
+      idle: 0,
+      failed: 0,
+      stopped: 0,
+      cut_off: 0,
+    };
+    const unseen = (viewer: SessionViewer, query: CountSessionsQuery = {}) =>
+      fleet().outOfViewCounts(ws, query, viewer);
+    const total = (counts: typeof none) =>
+      counts.queued +
+      counts.running +
+      counts.needs_input +
+      counts.idle +
+      counts.failed +
+      counts.stopped;
+
+    test("counts what the list leaves out of the viewer's view, status by status", async () => {
+      // The private session of the requester and, unconfirmed, the channel's.
+      expect(await unseen(viewerOf(member))).toEqual({
+        ...none,
+        needs_input: 2,
+      });
+      expect(await unseen(viewerOf(member, [privConv]))).toEqual({
+        ...none,
+        needs_input: 1,
+      });
+      expect(await unseen(viewerOf(requester))).toEqual({
+        ...none,
+        needs_input: 1,
+      });
+      expect(await unseen(viewerOf(stranger))).toEqual({
+        ...none,
+        needs_input: 4,
+        idle: 2,
+      });
+    });
+
+    test("is exactly the counts' complement: in view plus out of view is the workspace", async () => {
+      const reader = createPostgresSessionReader(db);
+      // A filter by agent reaches only someone who may name the agent, so the
+      // stranger is left out of those.
+      const everything: [CountSessionsQuery, number, string[]][] = [
+        [{}, 6, [member, requester, stranger]],
+        [{ status: "idle,needs_input" }, 6, [member, requester, stranger]],
+        [{ status: "idle" }, 2, [member, requester, stranger]],
+        [{ admission_state: "active" }, 6, [member, requester, stranger]],
+        [{ admission_state: "closed" }, 0, [member, requester, stranger]],
+        [{ agent_id: agentA }, 5, [member, requester]],
+        [
+          { status: "idle", admission_state: "active", agent_id: agentA },
+          2,
+          [member, requester],
+        ],
+      ];
+      for (const [query, all, viewers] of everything) {
+        for (const who of viewers) {
+          const viewer = viewerOf(who);
+          const seen = await reader.countSessions(ws, query, viewer);
+          const out = await unseen(viewer, query);
+          expect(seen.total + total(out)).toBe(all);
+        }
+      }
+    });
+
+    // One workspace of its own, so the counts above keep their sessions.
+    test("a session no person started, one the cleanup hid, and an admission state are told apart", async () => {
+      const home = randomUUID();
+      const release = await makeFixtureRelease(db, { workspaceId: home });
+      const [owner, reader] = [randomUUID(), randomUUID()];
+      for (const id of [owner, reader]) {
+        await db.insert(users).values({
+          id,
+          email: `${id}@example.invalid`,
+          passwordHash: "argon2id$placeholder",
+          displayName: "person",
+        });
+        await db
+          .insert(memberships)
+          .values({ workspaceId: home, userId: id, role: "member" });
+      }
+      const add = async (
+        createdByUserId: string | null,
+        extra: Partial<typeof sessions.$inferInsert> = {},
+      ) => {
+        const id = randomUUID();
+        await db.insert(sessions).values({
+          id,
+          ownerId: home,
+          workspaceId: home,
+          repoUrl: "https://example.invalid/repo.git",
+          branch: "main",
+          agentReleaseId: release,
+          ...sessionPinColumns(),
+          status: "failed",
+          createdByUserId,
+          ...extra,
+        });
+        await db.insert(sessionShares).values({
+          sessionId: id,
+          ownerId: home,
+          workspaceId: home,
+          scope: "private",
+        });
+        return id;
+      };
+      // Private to no one the reader is: a visibility test that compares NULL.
+      await add(null);
+      const hidden = await add(owner);
+      const now = new Date();
+      await db.insert(sessionCleanups).values({
+        sessionId: hidden,
+        state: "deleted",
+        noticeId: randomUUID(),
+        periodDays: 30,
+        lastUsedAt: now,
+        notifiedAt: now,
+        slackNotice: "sent",
+        deletedAt: now,
+        purgeAfter: now,
+      });
+      await add(owner, { admissionState: "closed" });
+      const out = (query = {}) =>
+        fleet().outOfViewCounts(home, query, viewerOf(reader));
+      // The cleaned-up one is in no count; the NULL one is out of view.
+      expect((await out()).failed).toBe(2);
+      expect((await out({ admission_state: "closed" })).failed).toBe(1);
+      expect((await out({ admission_state: "active" })).failed).toBe(1);
+    });
+
+    test("another workspace's sessions are not in it", async () => {
+      const otherWs = randomUUID();
+      const release = await makeFixtureRelease(db, { workspaceId: otherWs });
+      await db.insert(sessions).values({
+        id: randomUUID(),
+        ownerId: otherWs,
+        workspaceId: otherWs,
+        repoUrl: "https://example.invalid/repo.git",
+        branch: "main",
+        agentReleaseId: release,
+        ...sessionPinColumns(),
+        status: "failed",
+      });
+      expect(await unseen(viewerOf(stranger))).toEqual({
+        ...none,
+        needs_input: 4,
+        idle: 2,
+      });
+    });
+
+    test("narrows by status, agent and relation like the counts", async () => {
+      const outside = viewerOf(stranger);
+      expect(await unseen(outside, { status: "idle" })).toEqual({
+        ...none,
+        idle: 2,
+      });
+      const creator = viewerOf(requester);
+      expect(await unseen(creator, { agent_id: agentA })).toEqual({
+        ...none,
+        needs_input: 1,
+      });
+      expect(await unseen(creator, { agent_id: agentB })).toEqual(none);
+      expect(await unseen(outside, { relation: "started" })).toEqual(none);
+    });
   });
 
   test("an agent whose sessions are all idle has no current task", async () => {
