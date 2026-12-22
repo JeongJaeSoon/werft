@@ -89,7 +89,12 @@ export function joinedSession(
 export function createThreadSessionRouter(deps: {
   links: Pick<
     SessionLinkStore,
-    "find" | "reserve" | "attachSession" | "openedSession" | "openingHold" | "reopen"
+    | "find"
+    | "reserve"
+    | "attachSession"
+    | "openedSession"
+    | "openingHold"
+    | "reopen"
   >;
   sessions: Pick<SessionService, "createSession" | "appendMessage">;
   conversations: Pick<

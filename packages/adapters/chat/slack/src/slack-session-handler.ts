@@ -59,8 +59,8 @@ import { unescapeSlackText } from "./slack-entities.ts";
 import { tellHiddenWork } from "./slack-hidden-work.ts";
 import {
   CHANNEL_KIND_OF,
-  SLACK_CLOSED_WORK_MENTION_RECHECK_MS,
   openingOutlived,
+  SLACK_CLOSED_WORK_MENTION_RECHECK_MS,
   SLACK_TASK_REPLY_RECHECK_MS,
   SlackInboundDeferred,
   SlackInboundDropped,

@@ -186,6 +186,8 @@ export function createPostgresConversationTasks(
               - ${limit.afterMs} * interval '1 millisecond' AS spent`),
       );
       if (!tried?.spent) return false;
+      // Another try made its session meanwhile: the next one adopts it.
+      if ((await this.madeSession(task)) !== null) return false;
       return db.transaction(async (tx) => {
         const { thread } = task;
         const [link] = rowsOf<{ id: string; workspace_id: string }>(
@@ -207,7 +209,12 @@ export function createPostgresConversationTasks(
         ) {
           return false;
         }
-        return settleIn(tx, task, { effect: "failed" }, { message: "taskFailed" });
+        return settleIn(
+          tx,
+          task,
+          { effect: "failed" },
+          { message: "taskFailed" },
+        );
       });
     },
 

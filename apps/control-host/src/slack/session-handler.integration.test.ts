@@ -66,6 +66,7 @@ import {
   createPostgresConversationReadToolStore,
   createPostgresConversationRuntimeTokenStore,
   createPostgresConversationStore,
+  createPostgresConversationTasks,
   createPostgresConversationTurnQueue,
   createPostgresCredentialBindingStore,
   createPostgresGitHubMcpStore,
@@ -138,6 +139,7 @@ import {
   type StoredSourceSet,
   type SurfaceInboundClaim,
   type SurfaceInboundEventStore,
+  TASK_OPEN_GIVE_UP,
   unsavedDrainNoticeText,
 } from "@werft-ai/platform";
 import { textReply, toolReply } from "@werft-ai/testkit/fake-anthropic";
@@ -5228,13 +5230,13 @@ describe.each(ENGINES)(
     };
 
     // 94S-2343: what comes to a thread while its task is still opening.
-    /** The deferred rows are looked at again. */
+    /** The deferred rows are looked at again, a reply waiting on no judgment. */
     const rechecked = async () => {
       await db
         .update(schema.slackInboundEvents)
         .set({ nextAttemptAt: sql`now()` })
         .where(eq(schema.slackInboundEvents.status, "received"));
-      return drain(handler().handle);
+      return drain(handler(undefined, logger, undefined, LIMITS, 0).handle);
     };
     const sessionInputs = async (fixture: Fixture) =>
       Promise.all(
@@ -5371,7 +5373,7 @@ describe.each(ENGINES)(
       await rechecked();
       expect(await sessionInputs(fixture)).toEqual([["summarize the thread"]]);
       expect(await sessionsOf(fixture)).toMatchObject([
-        { admissionState: "paused" },
+        { admissionState: "closed" },
       ]);
     });
 
@@ -5387,7 +5389,7 @@ describe.each(ENGINES)(
       await rechecked();
       expect(await sessionInputs(fixture)).toEqual([["summarize the thread"]]);
       expect(await sessionsOf(fixture)).toMatchObject([
-        { admissionState: "paused" },
+        { admissionState: "closed" },
       ]);
     });
 
@@ -5419,6 +5421,58 @@ describe.each(ENGINES)(
       expect(await sessionsOf(fixture)).toEqual([]);
       expect((await mentionTurnsOf(fixture)).length).toBe(2);
     });
+
+    test("a try that outlived its reservation's release makes no session", async () => {
+      const fixture = await agentInSlack("main", { rollout: "on" });
+      await deliver(fixture, mention("100.000100"));
+      await drain(handler().handle);
+      const turn = await spawnDecided();
+      // The link is let go between its reservation and the session's insert.
+      await db.execute(sql`
+        CREATE OR REPLACE FUNCTION let_go() RETURNS trigger
+        LANGUAGE plpgsql AS $$ BEGIN
+          DELETE FROM session_links WHERE id = NEW.id; RETURN NULL;
+        END $$`);
+      await db.execute(sql`
+        CREATE TRIGGER let_go AFTER INSERT ON session_links
+        FOR EACH ROW EXECUTE FUNCTION let_go()`);
+      await endings();
+      await db.execute(sql`DROP TRIGGER let_go ON session_links`);
+      expect(await sessionsOf(fixture)).toEqual([]);
+      expect((await taskOfTurn(turn.turn_id))?.effect).toBe("failed");
+    });
+
+    // The two run at once only where two connections can.
+    test.skipIf(engine === "PGlite")(
+      "giving a task up while another try opens it leaves one or the other, never a session with no thread",
+      async () => {
+        const { fixture, turn } = await reservedNotCommitted();
+        await db.execute(sql`
+          UPDATE conversation_turns SET task_failures = 2,
+            task_failed_at = now() - interval '3 minutes'
+          WHERE id = ${turn.turn_id}::uuid`);
+        const tasks = createPostgresConversationTasks(db, key);
+        const pending = await tasks.pending(turn.turn_id as ConversationTurnId);
+        if (pending === null) throw new Error("no task pending");
+        await Promise.all([
+          retried(),
+          tasks.giveUp(pending, TASK_OPEN_GIVE_UP),
+        ]);
+        // A second look adopts a session the give-up left unsettled.
+        await endings(new Date(Date.now() + 20 * 60_000));
+        const open = await links();
+        const effect = (await taskOfTurn(turn.turn_id))?.effect;
+        expect({
+          effect,
+          sessions: (await sessionsOf(fixture)).length,
+          linked: open.map((link) => link.sessionId !== null),
+        }).toEqual(
+          effect === "opened"
+            ? { effect, sessions: 1, linked: [true] }
+            : { effect: "failed", sessions: 0, linked: [] },
+        );
+      },
+    );
 
     test("another thread of the channel goes on while one waits for its task", async () => {
       const { fixture } = await reservedNotCommitted();

@@ -250,7 +250,7 @@ export function createPostgresSlackInboundEventStore(
               a.receivedAt.getTime() - b.receivedAt.getTime() ||
               a.id.localeCompare(b.id),
           )
-          .map(({claimToken, payload, ...row }) => ({
+          .map(({ claimToken, payload, ...row }) => ({
             ...row,
             // Set by this very update, and received rows keep their payload
             // (slack_inbound_events_payload_check).

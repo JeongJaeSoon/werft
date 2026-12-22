@@ -56,6 +56,10 @@ export async function releaseReservation(
 const any = async (db: Database, query: SQL) =>
   rowsOf(await db.execute(query)).length > 0;
 
+/** Whether `releaseReservation` took the link away. */
+export const reservationReleased = async (tx: Database, linkId: string) =>
+  !(await any(tx, sql`SELECT 1 FROM session_links WHERE id = ${linkId}::uuid`));
+
 /**
  * `held` while what reserved the link may still make its session: a mention
  * turn's task not yet settled, a routine's open run, a proposal just started.
