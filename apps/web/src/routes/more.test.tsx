@@ -153,6 +153,7 @@ describe("the phone's list of the settings pages", () => {
         "/settings/workspace/achievement-rules",
         "/settings/workspace/login",
         "/settings/workspace/limits",
+        "/settings/workspace/conversation-runtimes",
         "/settings/workspace/api-keys",
         "/settings/workspace/permissions",
         "/settings/workspace/ownerless-agents",
