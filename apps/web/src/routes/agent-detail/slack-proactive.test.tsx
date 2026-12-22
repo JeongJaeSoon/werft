@@ -16,7 +16,7 @@ const PATH = `/v1/agents/${AGENT_ID}`;
 const DETAIL = `/agents/${AGENT_ID}?tab=slack`;
 const AT = "2026-11-24T00:00:00.000Z";
 const APP_ID = crypto.randomUUID();
-const [REDACTED] = {
+const summary = {
   configured: false,
   last4: null,
   updated_at: null,
@@ -79,7 +79,7 @@ const NAMES: Record<string, string> = {
 };
 
 type Setup = {
-  readonly view?: () => Response;
+  readonly view?: () => Response | Promise<Response>;
   readonly items?: () => Binding[];
   readonly extra?: Record<
     string,
@@ -105,9 +105,9 @@ function routes({ view, items, extra }: Setup = {}) {
           created_at: AT,
           updated_at: AT,
           secrets: {
-            slack_signing_secret: [REDACTED],
-            slack_client_secret: [REDACTED],
-            slack_bot_token: [REDACTED],
+            slack_signing_secret: summary,
+            slack_client_secret: summary,
+            slack_bot_token: summary,
           },
         },
         event_url: `https://events.test/v1/slack/events/${AGENT_ID}`,
@@ -306,7 +306,11 @@ describe("Slack first-suggestion line", () => {
           channel("C3", { listen: "mention" }),
           channel("C0X", { listen: "off" }),
           channel("C0Y", { mode: "off" }),
-          channel("C0Z", { status: "left" }),
+          channel("C0Z", {
+            status: "left",
+            surface_kind: "private_channel",
+            membership: { state: "awaiting_invite", error: null },
+          }),
           channel("C0W", {
             emergency_stop: { stopped_at: AT, stopped_by: null, reason: "r" },
           }),
@@ -315,6 +319,7 @@ describe("Slack first-suggestion line", () => {
       }),
     );
     const box = await line();
+    await within(box).findByRole("switch", { name: "먼저 제안하기" });
     await waitFor(() =>
       expect(sentence(box)).toBe(
         "이 에이전트는 #home, #team-ops, #payments 외 3개에서는 먼저 제안하고, #dev에서는 부를 때만 답해요.",
@@ -451,7 +456,7 @@ describe("Slack first-suggestion line", () => {
     });
     await user.click(toggle);
     const alert = await within(box).findByRole("alert");
-    expect(alert.textContent).toContain("INTERNAL_ERROR");
+    expect(alert.textContent).toContain("서버에서 처리하지 못했습니다");
     expect(toggle.getAttribute("aria-checked")).toBe("true");
     expect(puts(api, "/slack/proactive")).toEqual([{ enabled: false }]);
     expect(document.body.textContent).not.toContain("internal message");
@@ -686,13 +691,14 @@ describe("Slack first-suggestion line", () => {
   });
 
   test("a channel shared with another organization loses its undo when the server refuses it", async () => {
+    const rows = [
+      channel("C3", { listen: "mention" }),
+      channel("C1", { listen: "mention" }),
+    ];
     const { api } = renderAt(
       DETAIL,
       routes({
-        items: () => [
-          channel("C3", { listen: "mention" }),
-          channel("C1", { listen: "mention" }),
-        ],
+        items: () => rows,
         extra: {
           [`PUT ${PATH}/slack-bindings`]: () =>
             apiError(400, "BAD_REQUEST", "internal message", false, {

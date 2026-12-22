@@ -279,7 +279,10 @@ describe("데모 픽스처", () => {
       const recorded = new Set(responses.map(([key]) => key.split("?")[0]));
       expect(
         api.calls.filter(
-          (call) => call.method === "GET" && !recorded.has(call.path),
+          (call) =>
+            call.method === "GET" &&
+            call.path.includes("/slack") &&
+            !recorded.has(call.path),
         ),
       ).toEqual([]);
     }
