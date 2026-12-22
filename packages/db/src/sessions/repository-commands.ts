@@ -242,7 +242,9 @@ export async function commandHistory(
           : { ran: false, reason: row.outcome },
     });
   }
-  return { handedOver: latest.length > 0, runs };
+  // A delivery whose turn was cut or parked has no outcome: the worker that
+  // goes on may never have run it, so it is not resumed from.
+  return { handedOver: latest.some((row) => row.outcome !== null), runs };
 }
 
 type Grant = Parameters<RepositoryCommandStore["available"]>[0];

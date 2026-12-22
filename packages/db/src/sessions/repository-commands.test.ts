@@ -272,6 +272,42 @@ async function deliver(sequence: number, canReport = true) {
   return repositoryTurnInstructions(db, scope, sequence, "web");
 }
 
+test("a new worker still gets the setup of a delivery whose turn was cut before it was judged", async () => {
+  expect(await deliver(1)).toContain("prepare");
+  // Cut and carried on: the turn ended with no judgment of its commands.
+  await db
+    .update(schema.turns)
+    .set({ status: "completed", endedAt: new Date() });
+  await db
+    .update(schema.attempts)
+    .set({ endedAt: new Date(), state: "ended" });
+  await db.update(schema.sessions).set({ checkpointRevision: 1 });
+  await db.insert(schema.attempts).values({
+    id: "next",
+    sessionId: id,
+    executionId: "exec-2",
+    state: "running",
+    leaseEpoch: 1,
+    executionGeneration: 1,
+    authRevision: 0,
+    leaseExpiresAt: new Date(Date.now() + 60000),
+  });
+  await db.insert(schema.turns).values({
+    sessionId: id,
+    attemptId: "next",
+    sequence: 2,
+    status: "running",
+    message: "go on",
+  });
+  const line = await repositoryTurnInstructions(
+    db,
+    { ...scope, attempt_id: "next" },
+    2,
+  );
+  expect(line).toContain("prepare");
+  expect(line).not.toContain("restart");
+});
+
 test("an attempt that supports reporting cannot report a delivery that does not", async () => {
   const store = createPostgresRepositoryCommandStore(db);
   await deliver(1, false);

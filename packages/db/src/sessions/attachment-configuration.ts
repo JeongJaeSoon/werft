@@ -181,7 +181,7 @@ export function attachmentConfigurationDelivery(
           )
         )
           lines.push(
-            "Docker and tool image changes can only take effect on a new worker. Continue on the current worker.",
+            "This installation cannot provide the Docker or tool versions this repository asks for. Continue without them, and tell the person what you could not do.",
           );
         const instructions = await repositoryTurnInstructions(
           tx,
