@@ -2948,12 +2948,10 @@ export class WorkerHost {
     return { costUsd };
   }
 
-  /**
-   * Every decision below reads the current stop rather than the one this
-   * began with: a heartbeat, a poll or an event write can each learn the
-   * lease is gone while shutdown waits on something else.
-   */
+  // Recheck the stop after each wait. A heartbeat, poll or write may learn
+  // that the lease is gone.
   private async shutdown(run: AgentRun | undefined): Promise<void> {
+    this.options.closeRepositoryRelay?.();
     this.wakeups.ended(run, this.stopping);
     this.pending?.cancelAll(
       "shutdown",

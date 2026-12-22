@@ -1,3 +1,4 @@
+import { ENDED_ATTEMPT_STATES } from "@werft-ai/contracts";
 import type { receiptActorOf } from "@werft-ai/platform";
 import {
   and,
@@ -8,13 +9,21 @@ import {
   isNotNull,
   isNull,
   ne,
+  notInArray,
   or,
   sql,
 } from "drizzle-orm";
 import { OPEN_TURN_STATUSES } from "../control-shared.ts";
 import { dbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
-import { pendingRequests, sessions, turns } from "../schema.ts";
+import {
+  attempts,
+  pendingRequests,
+  sessions,
+  turns,
+  workerCredentials,
+} from "../schema.ts";
+import { retireOffboardedAttempt } from "./execution-gone.ts";
 import { interruptTurn } from "./interrupt-control.ts";
 import type { ContinuationSources } from "./parked-group.ts";
 import { cancelQueuedInput } from "./recovery-control.ts";
@@ -27,8 +36,8 @@ export type DepartedTurnsSurface = ContinuationSources & {
 
 /**
  * Stops the turns `userId` asked for, in any session: queued ones are
- * cancelled, running ones interrupted and parked ones given up. Turns other
- * people asked for are left alone. `workspaceId` null means every workspace
+ * cancelled, running ones interrupted and parked ones given up. An attempt
+ * that ran one of their turns is retired. `workspaceId` null means every workspace
  * the account is in. Returns how many turns it stopped.
  */
 export async function stopRequesterTurns(
@@ -60,6 +69,18 @@ export async function stopRequesterTurns(
       ),
   );
   const running = inArray(turns.status, OPEN_TURN_STATUSES);
+  // An idle attempt can still run processes started by an earlier turn.
+  const liveAttempt = (executionId: typeof sessions.executionId | string) =>
+    tx
+      .select({ id: attempts.id })
+      .from(attempts)
+      .innerJoin(turns, and(eq(turns.attemptId, attempts.id), theirs))
+      .where(
+        and(
+          eq(attempts.executionId, executionId),
+          notInArray(attempts.state, ENDED_ATTEMPT_STATES),
+        ),
+      );
   // Locked in id order, like every transaction that holds several sessions.
   const held = await tx
     .select()
@@ -73,14 +94,17 @@ export async function stopRequesterTurns(
           ? undefined
           : eq(sessions.id, input.sessionId),
         ne(sessions.admissionState, "closed"),
-        inArray(
-          sessions.id,
-          tx
-            .select({ sessionId: turns.sessionId })
-            .from(turns)
-            .where(
-              and(theirs, or(eq(turns.status, "queued"), running, parked)),
-            ),
+        or(
+          inArray(
+            sessions.id,
+            tx
+              .select({ sessionId: turns.sessionId })
+              .from(turns)
+              .where(
+                and(theirs, or(eq(turns.status, "queued"), running, parked)),
+              ),
+          ),
+          exists(liveAttempt(sessions.executionId)),
         ),
       ),
     )
@@ -133,6 +157,48 @@ export async function stopRequesterTurns(
         },
         surface,
       );
+    }
+    if (session.executionId !== null) {
+      const [attempt] = await liveAttempt(session.executionId).limit(1);
+      if (attempt !== undefined) {
+        const [active] = await tx
+          .select({
+            requesterKind: turns.requesterKind,
+            requesterId: turns.requesterId,
+          })
+          .from(turns)
+          .where(and(eq(turns.attemptId, attempt.id), running))
+          .limit(1);
+        if (active === undefined) {
+          await retireOffboardedAttempt(tx, session.executionId, at);
+        } else {
+          const theirTurn =
+            active.requesterKind === "user" &&
+            active.requesterId === input.userId;
+          const deadline = sql`${at.toISOString()}::timestamptz + interval '10 seconds'`;
+          await tx
+            .update(attempts)
+            .set({
+              state: "draining",
+              retireAfterTurn: true,
+              ...(theirTurn
+                ? {
+                    retireDeadline: sql`LEAST(${attempts.retireDeadline}, ${deadline})`,
+                    leaseExpiresAt: sql`LEAST(${attempts.leaseExpiresAt}, ${deadline})`,
+                  }
+                : {}),
+            })
+            .where(eq(attempts.id, attempt.id));
+          if (theirTurn) {
+            await tx
+              .update(workerCredentials)
+              .set({
+                expiresAt: sql`LEAST(${workerCredentials.expiresAt}, ${deadline})`,
+              })
+              .where(eq(workerCredentials.attemptId, attempt.id));
+          }
+        }
+      }
     }
     stopped += cancelled.length + open.length;
   }
