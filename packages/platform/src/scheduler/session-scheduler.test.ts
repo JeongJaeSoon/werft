@@ -11323,6 +11323,7 @@ describe("launch plans", () => {
               const chosen = chooseWorkerIsolation({
                 installed,
                 agentLevel: store.agentLevels.get(row.sessionId) ?? "standard",
+                lowest: "reduced",
               });
               expect(chosen.kind).toBe("launch");
               if (chosen.kind === "launch") {

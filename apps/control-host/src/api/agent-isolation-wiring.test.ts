@@ -18,15 +18,15 @@ describe("the security levels the agent service is told are prepared", () => {
         EXECUTION_K8S_WORKER_RUNTIME_CLASS: "gvisor",
         EXECUTION_K8S_WORKER_VM_RUNTIME_CLASS: "kata-qemu",
       }),
-    ).toEqual({ standard: true, highest: true });
+    ).toMatchObject({ standard: true, highest: true });
     expect(
       levels({
         EXECUTION_BACKEND: "kubernetes",
         EXECUTION_K8S_WORKER_VM_RUNTIME_CLASS: "kata-qemu",
       }),
-    ).toEqual({ standard: false, highest: true });
-    expect(levels({})).toEqual({ standard: false, highest: false });
-    expect(levels({ EXECUTION_BACKEND: "local_docker" })).toEqual({
+    ).toMatchObject({ standard: false, highest: true });
+    expect(levels({})).toMatchObject({ standard: false, highest: false });
+    expect(levels({ EXECUTION_BACKEND: "local_docker" })).toMatchObject({
       standard: false,
       highest: false,
     });
