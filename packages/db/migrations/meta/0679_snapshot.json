@@ -1,6 +1,6 @@
 {
-  "id": "2e5e23e2-3b36-435a-9538-3e28c55b54d8",
-  "prevId": "9cb40d45-f75f-4e3c-a599-6eddfab06b17",
+  "id": "dc7302b1-aaf2-49ce-8cfe-eebe2738f3e6",
+  "prevId": "2e5e23e2-3b36-435a-9538-3e28c55b54d8",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -30488,7 +30488,7 @@
           "name": "inviter_slack_user_id",
           "type": "text",
           "primaryKey": false,
-          "notNull": true
+          "notNull": false
         },
         "state": {
           "name": "state",
@@ -30603,7 +30603,7 @@
       "checkConstraints": {
         "channel_introductions_state_check": {
           "name": "channel_introductions_state_check",
-          "value": "\"channel_introductions\".\"state\" IN ('awaiting_approval', 'queued', 'turn_queued', 'recorded', 'posting', 'posted', 'silent', 'greeted', 'guests_present', 'withdrawn', 'expired')"
+          "value": "\"channel_introductions\".\"state\" IN ('awaiting_join', 'awaiting_approval', 'queued', 'turn_queued', 'recorded', 'posting', 'posted', 'silent', 'greeted', 'guests_present', 'withdrawn', 'expired')"
         },
         "channel_introductions_slack_check": {
           "name": "channel_introductions_slack_check",
@@ -30611,7 +30611,7 @@
         },
         "channel_introductions_turn_check": {
           "name": "channel_introductions_turn_check",
-          "value": "(\"channel_introductions\".\"queued_at\" IS NULL) = (\"channel_introductions\".\"state\" = 'awaiting_approval') AND (\"channel_introductions\".\"turn_id\" IS NOT NULL OR \"channel_introductions\".\"state\" NOT IN ('turn_queued', 'recorded', 'posting', 'posted', 'silent')) AND \"channel_introductions\".\"attempt\" BETWEEN 0 AND 3 AND (\"channel_introductions\".\"posted_ts\" IS NULL OR \"channel_introductions\".\"posted_ts\" ~ '^[0-9]{1,20}\\.[0-9]{1,20}$')"
+          "value": "(\"channel_introductions\".\"queued_at\" IS NULL) = (\"channel_introductions\".\"state\" IN ('awaiting_join', 'awaiting_approval')) AND (\"channel_introductions\".\"turn_id\" IS NOT NULL OR \"channel_introductions\".\"state\" NOT IN ('turn_queued', 'recorded', 'posting', 'posted', 'silent')) AND \"channel_introductions\".\"attempt\" BETWEEN 0 AND 3 AND (\"channel_introductions\".\"posted_ts\" IS NULL OR \"channel_introductions\".\"posted_ts\" ~ '^[0-9]{1,20}\\.[0-9]{1,20}$')"
         }
       },
       "isRLSEnabled": false
