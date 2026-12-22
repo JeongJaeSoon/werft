@@ -1,9 +1,11 @@
 import { beforeEach, describe, expect, test } from "bun:test";
 import {
+  CONVERSATION_RUNTIME_STALE_MS,
   CONVERSATION_TURN_LEASE_MS,
   conversationInputIdSchema,
   conversationRuntimeIdSchema,
 } from "@werft-ai/contracts";
+import { liveRuntimes } from "../conversations/conversation-runtime-liveness.ts";
 import type {
   ConversationRuntimeTokenRecord,
   ConversationRuntimeTokenStore,
@@ -367,6 +369,55 @@ export function conversationRuntimeTokenContract(
       ).toBeUndefined();
       await hold(newest, at(4));
       expect((await subject.queue.heldByToken()).get(newest.token.id)).toBe(1);
+    }, 60_000);
+
+    const live = (now: Date) =>
+      liveRuntimes({ rows: subject.tokens, queue: subject.queue, now });
+    const asked = async (seat: string, when: Date, turnsAtOnce?: number) => {
+      const holder = await enroll(seat);
+      await subject.tokens.used({
+        id: holder.token.id,
+        now: when,
+        ...(turnsAtOnce === undefined ? {} : { turnsAtOnce }),
+      });
+      return holder;
+    };
+
+    test("a seat taken back, or one that neither asked lately nor holds a turn, is not counted", async () => {
+      await asked("runtime-a", at(1_000), 8);
+      await asked("runtime-b", at(1_000), 8);
+      const revoked = await asked("runtime-c", at(1_000), 8);
+      await subject.tokens.revoke({
+        id: revoked.token.id,
+        reason: "operator",
+        now: at(1_000),
+      });
+      // Its lease ran out long ago, and no sweep has ended it.
+      await hold(await asked("runtime-d", at(0), 8), at(1));
+      await enroll("runtime-e");
+
+      expect(await live(at(1_000))).toEqual({
+        runtimes: 2,
+        turnsAtOnce: 16,
+        reportedAt: at(1_000),
+      });
+      const stale = at(1_000).getTime() + CONVERSATION_RUNTIME_STALE_MS;
+      expect((await live(new Date(stale))).runtimes).toBe(2);
+      expect(await live(new Date(stale + 1))).toEqual({
+        runtimes: 0,
+        turnsAtOnce: null,
+        reportedAt: null,
+      });
+    }, 60_000);
+
+    test("a runtime whose turns all run long is still counted", async () => {
+      await hold(await asked("runtime-a", at(0)), at(500));
+
+      expect(await live(at(600))).toEqual({
+        runtimes: 1,
+        turnsAtOnce: null,
+        reportedAt: at(0),
+      });
     }, 60_000);
   });
 }

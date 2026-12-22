@@ -63,7 +63,8 @@ export const shellKo = {
   "shell.more.note.members": "사람, 팀, 초대",
   "shell.more.note.auditLog": "누가 무엇을 바꿨는지",
   "shell.more.note.workspaceSettings": "조직, 연결·도구, 시스템",
-  "shell.more.note.account": "언어·테마, 연동 계정, 로그인한 기기, 개인 API 키",
+  "shell.more.note.account":
+    "언어·테마, 연동 계정, 로그인 수단, 로그인한 기기, 개인 API 키",
   "shell.mySessions": "내 세션",
   "shell.lostCheckpoints":
     "시험 설치: 다시 켜서 세션 {count}개의 맥락을 잃었습니다",
@@ -146,7 +147,7 @@ export const shellEn: Record<keyof typeof shellKo, string> = {
   "shell.more.note.workspaceSettings":
     "Organization, connections & tools, system",
   "shell.more.note.account":
-    "Language & theme, linked accounts, signed-in devices, personal API keys",
+    "Language & theme, linked accounts, sign-in methods, signed-in devices, personal API keys",
   "shell.mySessions": "My sessions",
   "shell.lostCheckpoints":
     "Test installation: a restart lost the context of {count} sessions",
@@ -228,7 +229,7 @@ export const shellJa: Record<keyof typeof shellKo, string> = {
   "shell.more.note.auditLog": "誰が何を変更したか",
   "shell.more.note.workspaceSettings": "組織、連携・ツール、システム",
   "shell.more.note.account":
-    "言語・テーマ、連携アカウント、ログイン中の端末、個人 API キー",
+    "言語・テーマ、連携アカウント、ログイン方法、ログイン中の端末、個人 API キー",
   "shell.mySessions": "自分のセッション",
   "shell.lostCheckpoints":
     "試験インストール: 再起動でセッション{count}件のコンテキストを失いました",

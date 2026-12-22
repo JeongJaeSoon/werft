@@ -66,9 +66,7 @@ export async function main(
   // Said here rather than as a socket error: the API opens the socket only
   // when the conversation runtime is on.
   if (conversationRuntimeConfigFromEnv(env) === null) {
-    out.error(
-      "The conversation runtime is off for this API: CONVERSATION_RUNTIME_TOKEN is not set",
-    );
+    out.error("The conversation runtime is off for this API");
     return CONVERSATION_RUNTIME_TOKENS_EXIT.off;
   }
   let response: Response;

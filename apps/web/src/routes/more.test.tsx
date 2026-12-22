@@ -38,7 +38,10 @@ describe("More", () => {
     expect(rows(section("내 계정"))).toEqual([
       ["OOwnerowner@example.com어드민", null],
       ["내 팀", "/teams"],
-      ["내 계정언어·테마, 연동 계정, 로그인한 기기, 개인 API 키", "/account"],
+      [
+        "내 계정언어·테마, 연동 계정, 로그인 수단, 로그인한 기기, 개인 API 키",
+        "/account",
+      ],
       ["로그아웃", null],
     ]);
   });

@@ -102,6 +102,28 @@ const COUNTS_PATH = "/v1/audit/events/counts";
 const COUNTS = `GET ${COUNTS_PATH}`;
 
 describe("설정 › 감사 기록", () => {
+  test("관리자의 키 폐기 행은 폐기한 사람, 키 이름, 까닭을 읽는 글로 보인다", async () => {
+    renderAt(
+      PAGE,
+      routes(() =>
+        page([
+          row({
+            kind: "receipt",
+            action: "revoke_api_key",
+            target: { kind: "api_key", id: crypto.randomUUID() },
+            outcome: "succeeded",
+            surface: null,
+            key_revocation: { name: "배포 점검", reason: "저장소에 올라감" },
+          }),
+        ]),
+      ),
+    );
+    const [, revoked] = within(await table()).getAllByRole("row");
+    await waitFor(() => expect(revoked?.textContent).toContain("Owner"));
+    expect(revoked?.textContent).toContain("배포 점검");
+    expect(revoked?.textContent).toContain("저장소에 올라감");
+  });
+
   test("거절 행은 거절과 이유를, 긴 값은 줄여 보이되 전체를 title에 둔다", async () => {
     const long = `agent.${"x".repeat(200)}`;
     renderAt(

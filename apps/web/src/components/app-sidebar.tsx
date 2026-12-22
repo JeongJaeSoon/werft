@@ -42,6 +42,7 @@ import {
   KeyRound,
   Link as LinkIcon,
   Lock,
+  LogIn,
   LogOut,
   type LucideIcon,
   MessageSquare,
@@ -407,6 +408,13 @@ export function useUnlistedScreens(): readonly UnlistedScreen[] {
       hash: "linked-accounts",
       label: "nav.linkedAccounts",
       icon: LinkIcon,
+      under: "nav.account",
+    },
+    {
+      to: "/account",
+      hash: "login-methods",
+      label: "nav.loginMethods",
+      icon: LogIn,
       under: "nav.account",
     },
     {

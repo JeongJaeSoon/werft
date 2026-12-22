@@ -438,9 +438,10 @@ services:
       # repository call is refused.
       EGRESS_AUTHORIZER_PORT: *egress-authorizer-port
       EGRESS_AUTHORIZER_TOKEN: *egress-authorizer-token
-      # The conversation runtime's bearer. Set, the API serves that runtime's
-      # two routes and an operator's conversation-turn command; empty, neither.
-      # _PREVIOUS is a bearer being rotated out, taken beside the current one
+      # The conversation runtime's bearer, optional where the runtime can enrol
+      # (compose.conversation-runtime.yml). Set, or with the enrolment socket's
+      # volume mounted, the API serves that runtime's routes and an operator's
+      # conversation-turn command; otherwise neither. _PREVIOUS is a bearer being rotated out, taken beside the current one
       # until the runtime has restarted on the new value.
       CONVERSATION_RUNTIME_TOKEN: ${CONVERSATION_RUNTIME_TOKEN:-}
       CONVERSATION_RUNTIME_TOKEN_PREVIOUS: ${CONVERSATION_RUNTIME_TOKEN_PREVIOUS:-}
@@ -540,9 +541,8 @@ services:
     environment:
       # The runtime bearer opens its own routes and the ingest listener for
       # spans of the turn it holds, up to 300 s after that turn ends.
-      # The API opens the runtime's routes only when it holds this value. The
-      # runtime enrols for a bearer of its own and runs on this one only when
-      # the API cannot enrol it. Empty and not enrolled, it refuses to start.
+      # The runtime enrols for a bearer of its own and runs on this one only
+      # when the API cannot enrol it. Empty, it keeps asking to be enrolled.
       CONVERSATION_RUNTIME_TOKEN: ${CONVERSATION_RUNTIME_TOKEN:-}
       CONVERSATION_TOPICS_DIR: /conversation
       WORKER_GATEWAY_URL: *worker-gateway-url

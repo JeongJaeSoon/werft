@@ -332,7 +332,7 @@ describe("who each settings screen opens for", () => {
         seen.push([path, refusal() ?? "open"]);
         cleanup();
       }
-      const at = self.principal.role === "admin" ? 1 : 2;
+      const at = self.permissions.includes("workspace.manage") ? 1 : 2;
       expect(seen).toEqual(screens.map((screen) => [screen[0], screen[at]]));
     });
   }
@@ -344,8 +344,8 @@ const MOVED = [
   ["/settings", "/account", ""],
   ["/settings/", "/account", ""],
   ["/settings/preferences", "/account", ""],
-  ["/settings/login-methods", "/account", ""],
   ["/settings/linked-accounts", "/account", "#linked-accounts"],
+  ["/settings/login-methods", "/account", "#login-methods"],
   ["/settings/login-sessions", "/account", "#login-sessions"],
   ["/settings/api-keys", "/account", "#api-keys"],
   ["/settings/api-keys/agents", "/account", "#agent-keys"],

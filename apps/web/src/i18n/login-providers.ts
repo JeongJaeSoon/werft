@@ -236,9 +236,9 @@ export const loginProvidersKo = {
   "loginProviders.access.reason.lapsed":
     "비상 관리자가 더는 비밀번호로 로그인할 수 없습니다. 다른 어드민을 지정하세요.",
   "loginProviders.access.reason.locksOut":
-    "아직 닫을 수 없습니다. 켜진 공급자가 내 계정에 연결되어 있지 않아, 닫으면 내가 다시 들어올 수 없습니다. 켜진 공급자로 한 번 로그인해 내 계정에 연결하세요. 공급자가 확인한 이메일이 내 계정의 이메일과 같으면 자동으로 연결됩니다.",
+    "아직 닫을 수 없습니다. 켜진 공급자가 내 계정에 연결되어 있지 않아, 닫으면 내가 다시 들어올 수 없습니다. 내 계정 > 로그인 수단에서 연결하세요. 공급자가 확인한 이메일이 내 계정의 이메일과 같으면 그 공급자로 한 번 로그인해도 연결됩니다.",
   "loginProviders.access.error.locksOut":
-    "이대로는 내가 다시 들어올 수 없습니다. 켜진 공급자로 먼저 한 번 로그인해 내 계정에 연결하세요. 공급자가 확인한 이메일이 내 계정의 이메일과 같으면 자동으로 연결됩니다.",
+    "이대로는 내가 다시 들어올 수 없습니다. 먼저 내 계정 > 로그인 수단에서 켜진 공급자를 연결하세요. 공급자가 확인한 이메일이 내 계정의 이메일과 같으면 그 공급자로 한 번 로그인해도 연결됩니다.",
   "loginProviders.access.done.closed":
     "비밀번호 로그인을 닫았습니다. 세션 {count}개를 끊었습니다.",
   "loginProviders.access.done.opened": "비밀번호 로그인을 열었습니다.",
@@ -538,9 +538,9 @@ export const loginProvidersEn: Record<keyof typeof loginProvidersKo, string> = {
   "loginProviders.access.reason.lapsed":
     "The emergency admin can no longer log in with a password. Name another admin.",
   "loginProviders.access.reason.locksOut":
-    "You can't close it yet. No provider that is on is connected to your account, so you would not be able to get back in. Log in once with a provider that is on to connect it to your account. It connects by itself when the email the provider verified is your account's email.",
+    "You can't close it yet. No provider that is on is connected to your account, so you would not be able to get back in. Connect one in My account > Sign-in methods. When the email the provider verified is your account's email, logging in with it once connects it too.",
   "loginProviders.access.error.locksOut":
-    "You would not be able to get back in. Sign in once with a provider that is on first, so it is connected to your account. It connects by itself when the email the provider verified is your account's email.",
+    "You would not be able to get back in. First connect a provider that is on in My account > Sign-in methods. When the email the provider verified is your account's email, signing in with it once connects it too.",
   "loginProviders.access.done.closed":
     "Password login is closed. {count} sessions ended.",
   "loginProviders.access.done.opened": "Password login is open.",
@@ -845,9 +845,9 @@ export const loginProvidersJa: Record<keyof typeof loginProvidersKo, string> = {
   "loginProviders.access.reason.lapsed":
     "緊急管理者はパスワードでログインできなくなっています。別の管理者を指定してください。",
   "loginProviders.access.reason.locksOut":
-    "まだ閉じられません。オンのプロバイダーが自分のアカウントに連携されていないため、閉じると自分が入れなくなります。オンのプロバイダーで一度ログインして、自分のアカウントに連携してください。プロバイダーが確認したメールアドレスが自分のアカウントのものと同じなら自動で連携されます。",
+    "まだ閉じられません。オンのプロバイダーが自分のアカウントに連携されていないため、閉じると自分が入れなくなります。アカウント > ログイン方法で連携してください。プロバイダーが確認したメールアドレスが自分のアカウントのものと同じなら、そのプロバイダーで一度ログインしても連携されます。",
   "loginProviders.access.error.locksOut":
-    "このままでは自分が入れなくなります。先にオンのプロバイダーで一度ログインして、自分のアカウントに連携してください。プロバイダーが確認したメールアドレスが自分のアカウントのものと同じなら自動で連携されます。",
+    "このままでは自分が入れなくなります。先にアカウント > ログイン方法で、オンのプロバイダーを連携してください。プロバイダーが確認したメールアドレスが自分のアカウントのものと同じなら、そのプロバイダーで一度ログインしても連携されます。",
   "loginProviders.access.done.closed":
     "パスワードログインを閉じました。セッションを {count} 件終了しました。",
   "loginProviders.access.done.opened": "パスワードログインを開きました。",

@@ -1,0 +1,416 @@
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useLocation, useNavigate } from "@tanstack/react-router";
+import { type ApiError, isApiError, unwrap } from "@werft-ai/client";
+import type { ListMyLoginMethodsResponse } from "@werft-ai/contracts";
+import { scopedKey } from "@werft-ai/core";
+import { useWerft } from "@werft-ai/react";
+import {
+  Badge,
+  ConfirmDialog,
+  EmptyState,
+  formatTimestamp,
+  IconTile,
+  RowLines,
+  RowList,
+  SettingsSection,
+  Text,
+  type TileIcon,
+} from "@werft-ai/ui";
+import { Lock, Shield } from "lucide-react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
+import { useMe } from "../auth/guard.tsx";
+import { LoadFailure } from "../components/load-failure.tsx";
+import { type Outcome, OutcomeLine } from "../components/outcome.tsx";
+import { reasonKey } from "../components/refusal.ts";
+import { Action } from "../components/setting-action.tsx";
+import { StatusScreen } from "../components/status-screen.tsx";
+import {
+  errorKey,
+  type MessageKey,
+  type Translate,
+  useI18n,
+} from "../i18n/i18n.tsx";
+import { useLeave } from "../services.tsx";
+
+// The hash of the links that open this section.
+const SECTION_ID = "login-methods";
+
+/**
+ * The `state` of the link this tab left for the provider with, so the
+ * callback of that flow, and of no other, comes back here when it fails.
+ */
+export const LINK_FLOW_KEY = "ap.loginMethodLink";
+
+/** What a link came to, carried here by the provider callback. */
+export interface LinkResult {
+  readonly providerId: string;
+  /** Absent for a link that went through. */
+  readonly refused?: MessageKey;
+}
+
+declare module "@tanstack/react-router" {
+  interface HistoryState {
+    readonly loginMethodLink?: LinkResult;
+  }
+}
+
+type MyLoginMethod = ListMyLoginMethodsResponse["methods"][number];
+
+const REFUSALS: Readonly<Record<string, MessageKey>> = {
+  session_too_old: "loginMethods.reason.stale",
+  last_login_method: "loginMethods.reason.last",
+  emergency_admin: "loginMethods.reason.emergencyAdmin",
+};
+
+/** A refused change: the server's reason first. */
+const refusal = (t: Translate, error: ApiError) =>
+  t(reasonKey(error, REFUSALS) ?? errorKey(error.code));
+
+const nameOf = (t: Translate, method: MyLoginMethod) =>
+  method.kind === "password"
+    ? t("loginMethods.password")
+    : (method.provider?.display_name ?? t("loginMethods.providerGone"));
+
+function MethodRow({
+  icon,
+  name,
+  state,
+  description,
+  action,
+}: {
+  readonly icon: TileIcon;
+  readonly name: string;
+  readonly state: { readonly label: string; readonly on: boolean };
+  readonly description: ReactNode;
+  readonly action?: ReactNode;
+}) {
+  return (
+    <li
+      data-slot="login-method"
+      className="flex min-h-16 flex-wrap items-center gap-x-3 gap-y-2 px-[var(--werft-row-padding-x)] py-[var(--werft-row-padding-y)]"
+    >
+      <IconTile icon={icon} size="two-line" />
+      <RowLines>
+        <span className="flex flex-wrap items-center gap-2">
+          <Text
+            as="span"
+            weight="medium"
+            className="min-w-0 [overflow-wrap:anywhere]"
+          >
+            {name}
+          </Text>
+          <Badge variant={state.on ? "green" : "gray"}>{state.label}</Badge>
+        </span>
+        <Text
+          as="span"
+          variant="meta"
+          className="block [overflow-wrap:anywhere]"
+        >
+          {description}
+        </Text>
+      </RowLines>
+      {action ? <div className="ml-auto">{action}</div> : null}
+    </li>
+  );
+}
+
+/**
+ * The signed-in person's own ways to sign in: connecting a company login and
+ * removing one. The server allows a change only from a session made in the
+ * last ten minutes and says so in `can_change`.
+ */
+export function LoginMethods() {
+  const { t, locale } = useI18n();
+  const { client } = useWerft();
+  const me = useMe();
+  const [held, leaveFor] = useLeave();
+  const queryClient = useQueryClient();
+  const key = scopedKey(client, "my-login-methods");
+  const list = useQuery({
+    queryKey: key,
+    queryFn: () => unwrap(client.GET("/v1/auth/me/login-methods")),
+    // Whether this session may change anything turns false on its own.
+    staleTime: 0,
+  });
+  const [outcome, setOutcome] = useState<Outcome | null>(null);
+  const [removing, setRemoving] = useState<MyLoginMethod | null>(null);
+  const outcomeRef = useRef<HTMLDivElement>(null);
+  const navigate = useNavigate();
+
+  // Back from the provider. Read from the history entry and not from a mark
+  // taken once: on its way in from the callback this screen mounts twice.
+  // Said after the render, so the live region has a change to announce.
+  const came = useLocation({
+    select: (location) => location.state.loginMethodLink,
+  });
+  const refused = came?.refused;
+  const linked = list.data?.methods.find(
+    (method) => method.provider?.id === came?.providerId,
+  );
+  const linkedName = came && !refused ? linked?.provider?.display_name : null;
+  useEffect(() => {
+    if (refused) setOutcome({ kind: "error", text: t(refused) });
+    else if (linkedName)
+      setOutcome({
+        kind: "notice",
+        text: t("loginMethods.done.linked", { name: linkedName }),
+      });
+  }, [refused, linkedName, t]);
+  // The entry stops saying it with the first thing the person does here, so
+  // Back or a reload after that does not bring it over newer news.
+  const acted = () => {
+    setOutcome(null);
+    if (came)
+      void navigate({
+        to: ".",
+        replace: true,
+        resetScroll: false,
+        state: ({ loginMethodLink: _, ...rest }) => rest,
+      });
+  };
+  // A refusal is often news: the session grew old, a provider went off.
+  const reread = () => queryClient.invalidateQueries({ queryKey: key });
+  const refuse = (text: string) => {
+    setOutcome({ kind: "error", text });
+    void reread();
+  };
+
+  const link = useMutation<void, ApiError, string>({
+    mutationFn: (providerId) =>
+      leaveFor(async () => {
+        const { authorization_url } = await unwrap(
+          client.POST("/v1/auth/me/login-methods/{provider_id}/link/start", {
+            params: { path: { provider_id: providerId } },
+          }),
+        );
+        try {
+          sessionStorage.setItem(
+            LINK_FLOW_KEY,
+            new URL(authorization_url).searchParams.get("state") ?? "",
+          );
+        } catch {
+          // Without it a failed callback leads back to the login page.
+        }
+        return authorization_url;
+      }),
+    onError: (error) =>
+      refuse(
+        isApiError(error, "NOT_FOUND")
+          ? t("loginMethods.error.providerOff")
+          : refusal(t, error),
+      ),
+  });
+  const unlink = useMutation<
+    { readonly sessions_revoked: number },
+    ApiError,
+    MyLoginMethod
+  >({
+    mutationFn: (method) =>
+      unwrap(
+        client.DELETE("/v1/auth/me/login-methods/{id}", {
+          params: { path: { id: method.id } },
+        }),
+      ),
+    onSuccess: (answer, method) => {
+      setOutcome({
+        kind: "notice",
+        text: t("loginMethods.done.unlinked", {
+          name: nameOf(t, method),
+          count: answer.sessions_revoked,
+        }),
+      });
+      void reread();
+    },
+    onError: (error) =>
+      refuse(
+        isApiError(error, "NOT_FOUND")
+          ? t("loginMethods.error.gone")
+          : refusal(t, error),
+      ),
+    // The row the dialog was opened from may be gone or withheld by now: the
+    // keyboard goes to what happened.
+    onSettled: () => {
+      setRemoving(null);
+      outcomeRef.current?.focus();
+    },
+  });
+  const busy = held || unlink.isPending;
+
+  const rows = () => {
+    if (!list.data) return null;
+    const { methods, linkable, can_change: canChange } = list.data;
+    const stale = canChange ? undefined : t("loginMethods.reason.stale");
+    const usable = methods.filter((method) => method.usable);
+    // The server refuses to remove the last way that works; so does this.
+    const isLast = (method: MyLoginMethod) =>
+      usable.every((other) => other.id === method.id);
+    return (
+      <RowList
+        variant="joined"
+        aria-label={t("loginMethods.section")}
+        // The settings layout zeroes the row inset; a framed list needs it.
+        className="[--werft-row-padding-x:var(--werft-space-4)]"
+      >
+        {methods.map((method) => {
+          const isPassword = method.kind === "password";
+          return (
+            <MethodRow
+              key={method.id}
+              icon={isPassword ? Lock : Shield}
+              name={nameOf(t, method)}
+              state={{
+                on: method.usable,
+                label: t(
+                  method.usable
+                    ? isPassword
+                      ? "loginMethods.state.inUse"
+                      : "loginMethods.state.linked"
+                    : "loginMethods.state.unusable",
+                ),
+              }}
+              description={
+                isPassword
+                  ? t(
+                      method.usable
+                        ? "loginMethods.passwordHint"
+                        : "loginMethods.passwordClosed",
+                    )
+                  : [
+                      method.email_at_link ?? method.issuer,
+                      t("loginMethods.linkedAt", {
+                        at: formatTimestamp(method.created_at, locale),
+                      }),
+                    ]
+                      .filter(Boolean)
+                      .join(" · ")
+              }
+              action={
+                <Action
+                  variant="danger"
+                  label={t("loginMethods.unlink")}
+                  name={t("loginMethods.unlinkNamed", {
+                    name: nameOf(t, method),
+                  })}
+                  reason={
+                    stale ??
+                    (isLast(method) ? t("loginMethods.reason.last") : undefined)
+                  }
+                  busy={busy}
+                  onClick={() => {
+                    acted();
+                    setRemoving(method);
+                  }}
+                />
+              }
+            />
+          );
+        })}
+        {linkable.map((provider) => (
+          <MethodRow
+            key={provider.id}
+            icon={Shield}
+            name={provider.display_name}
+            state={{ on: false, label: t("loginMethods.state.notLinked") }}
+            description={t("loginMethods.notLinkedHint")}
+            action={
+              <Action
+                variant="default"
+                label={t(
+                  held && link.variables === provider.id
+                    ? "loginMethods.starting"
+                    : "loginMethods.link",
+                )}
+                name={t("loginMethods.linkNamed", {
+                  name: provider.display_name,
+                })}
+                reason={stale}
+                busy={busy}
+                onClick={() => {
+                  acted();
+                  link.mutate(provider.id);
+                }}
+              />
+            }
+          />
+        ))}
+        {linkable.length === 0 &&
+        methods.every((method) => method.kind === "password") ? (
+          <li>
+            <EmptyState
+              title={t("loginMethods.none.title")}
+              description={t("loginMethods.none.detail")}
+            />
+          </li>
+        ) : null}
+      </RowList>
+    );
+  };
+
+  return (
+    <SettingsSection
+      id={SECTION_ID}
+      tabIndex={-1}
+      title={t("loginMethods.title")}
+      description={t("loginMethods.sectionHint", {
+        email: me?.user?.email ?? "",
+      })}
+    >
+      {/* Out of the flow while empty, or it takes a gap of the section's own. */}
+      <div
+        ref={outcomeRef}
+        tabIndex={-1}
+        className={outcome ? "outline-none" : "sr-only"}
+      >
+        <OutcomeLine outcome={outcome} live />
+      </div>
+      {list.isPending ? (
+        <StatusScreen kind="loading" />
+      ) : list.error ? (
+        isApiError(list.error, "FORBIDDEN") ? (
+          <StatusScreen kind="forbidden" />
+        ) : (
+          <LoadFailure error={list.error} onRetry={() => void list.refetch()} />
+        )
+      ) : (
+        <>
+          {list.data.can_change ? null : (
+            <Text as="p" role="status">
+              {t("loginMethods.stale")}
+            </Text>
+          )}
+          {rows()}
+        </>
+      )}
+      <ConfirmDialog
+        open={removing !== null}
+        onOpenChange={(open) => {
+          if (!open) setRemoving(null);
+        }}
+        title={t(
+          removing?.kind === "password"
+            ? "loginMethods.unlinkTitle.password"
+            : "loginMethods.unlinkTitle",
+        )}
+        consequence={t(
+          removing?.kind === "password"
+            ? "loginMethods.unlinkConsequence.password"
+            : "loginMethods.unlinkConsequence",
+        )}
+        target={
+          removing?.kind === "oidc"
+            ? [nameOf(t, removing), removing.email_at_link]
+                .filter(Boolean)
+                .join(" · ")
+            : undefined
+        }
+        confirmLabel={t("loginMethods.unlink")}
+        cancelLabel={t("common.cancel")}
+        tone="danger"
+        busy={unlink.isPending}
+        onConfirm={() => {
+          if (removing) unlink.mutate(removing);
+        }}
+      />
+    </SettingsSection>
+  );
+}

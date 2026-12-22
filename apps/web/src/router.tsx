@@ -59,6 +59,7 @@ import {
   LoginProviderScreen,
   LoginProvidersScreen,
 } from "./routes/login-providers.tsx";
+import { MemberKeysScreen } from "./routes/member-keys.tsx";
 import { MembersLayout, MembersScreen } from "./routes/members.tsx";
 import { MoreScreen } from "./routes/more.tsx";
 import { MoreSettingsScreen } from "./routes/more-settings.tsx";
@@ -223,6 +224,12 @@ const memberList = createRoute({
   getParentRoute: () => members,
   path: "/",
   component: MembersScreen,
+});
+
+const memberKeys = createRoute({
+  getParentRoute: () => members,
+  path: "$userId/keys",
+  component: MemberKeysScreen,
 });
 
 const teams = createRoute({
@@ -539,8 +546,8 @@ function movedRoute(path: string, to: string, section = "") {
 const movedRoutes = [
   movedRoute("/settings", "/account"),
   movedRoute("/settings/preferences", "/account"),
-  movedRoute("/settings/login-methods", "/account"),
   movedRoute("/settings/linked-accounts", "/account", "linked-accounts"),
+  movedRoute("/settings/login-methods", "/account", "login-methods"),
   movedRoute("/settings/login-sessions", "/account", "login-sessions"),
   movedRoute("/settings/api-keys", "/account", "api-keys"),
   movedRoute("/settings/api-keys/new", "/account/api-keys/new"),
@@ -647,7 +654,7 @@ const routeTree = root.addChildren([
   authed.addChildren([
     home,
     inbox,
-    members.addChildren([memberList, teams, team, invites]),
+    members.addChildren([memberList, memberKeys, teams, team, invites]),
     teamDirectory,
     agents,
     newAgent,

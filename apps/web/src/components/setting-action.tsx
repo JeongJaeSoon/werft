@@ -1,5 +1,5 @@
 import { DisabledReason, RowAction } from "@werft-ai/ui";
-import type { Ref } from "react";
+import type { ComponentProps, Ref } from "react";
 import { Ghost, SameWidth } from "./same-width.tsx";
 
 /** A row's action; one that is withheld stays on the page and says why. */
@@ -10,8 +10,10 @@ export function Action({
   busy,
   alike,
   buttonRef,
+  variant,
   onClick,
 }: {
+  readonly variant?: ComponentProps<typeof RowAction>["variant"];
   readonly label: string;
   /** What it is called where rows share a label; it contains the label. */
   readonly name?: string | undefined;
@@ -28,6 +30,7 @@ export function Action({
     // re-read is still out.
     <RowAction
       ref={buttonRef}
+      variant={variant}
       aria-label={name}
       disabled={reason !== undefined}
       aria-disabled={busy || undefined}

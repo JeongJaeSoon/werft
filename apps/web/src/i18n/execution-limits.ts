@@ -2,6 +2,7 @@
  * Settings > System > Session rules: the installation admin's limits,
  * once environment variables of the control host.
  */
+import * as conversation from "./execution-limits-conversation.ts";
 import * as detached from "./execution-limits-detached.ts";
 
 export const executionLimitsKo = {
@@ -175,15 +176,7 @@ export const executionLimitsKo = {
   "limits.yield.applies":
     "저장하면 10초 안에 적용됩니다. 작업자를 다시 띄우지 않습니다.",
   "limits.yield.saved": "턴 양보 설정을 저장했습니다.",
-  "limits.conversationTurns.title": "대화 턴",
-  "limits.conversationTurns.hint":
-    "대화 런타임이 한꺼번에 돌리는 대화 턴 수입니다. 런타임이 제 메모리에 맞춰 정하고, 여기서는 바꾸지 않습니다. 판단은 이 수를 쓰지 않습니다.",
-  "limits.conversationTurns.value":
-    "대화 런타임은 메모리에 맞춰 대화 턴을 {turns}개 함께 돌립니다. 턴을 더 돌리려면 런타임의 메모리를 늘리세요.",
-  "limits.conversationTurns.unknown":
-    "대화 런타임이 대화 턴을 몇 개 함께 돌리는지 아직 모릅니다. 런타임이 턴을 받아 가기 시작하면 보입니다.",
-  "limits.conversationTurns.reportedAt":
-    "런타임이 {at}에 턴을 받으러 오며 마지막으로 알린 값입니다.",
+  ...conversation.ko,
   "limits.storage.title": "입력 보관",
   "limits.storage.hint": "이 설치 전체에 보관하는 입력 메시지의 합입니다.",
   "limits.storage.detail": "넘으면 새 메시지를 받지 않습니다.",
@@ -664,15 +657,7 @@ export const executionLimitsEn: Record<keyof typeof executionLimitsKo, string> =
     "limits.yield.applies":
       "A save applies within 10 seconds. No worker is restarted.",
     "limits.yield.saved": "Saved the turn yield setting.",
-    "limits.conversationTurns.title": "Conversation turns",
-    "limits.conversationTurns.hint":
-      "How many conversation turns the conversation runtime runs at once. The runtime sets it by its memory; it is not changed here. Judgments do not use it.",
-    "limits.conversationTurns.value":
-      "The conversation runtime runs {turns} conversation turns at once, as its memory allows. To run more turns, give the runtime more memory.",
-    "limits.conversationTurns.unknown":
-      "How many conversation turns the conversation runtime runs at once is not known yet. It shows once the runtime starts taking turns.",
-    "limits.conversationTurns.reportedAt":
-      "As the runtime last said when it came for a turn at {at}.",
+    ...conversation.en,
     "limits.storage.title": "Kept input",
     "limits.storage.hint": "All the input messages this installation keeps.",
     "limits.storage.detail": "Past that, no new message is taken.",
@@ -1164,15 +1149,7 @@ export const executionLimitsJa: Record<keyof typeof executionLimitsKo, string> =
     "limits.yield.applies":
       "保存すると 10 秒以内に適用されます。worker を起動し直しません。",
     "limits.yield.saved": "ターンの譲りの設定を保存しました。",
-    "limits.conversationTurns.title": "会話のターン",
-    "limits.conversationTurns.hint":
-      "会話ランタイムが同時に動かす会話のターンの数です。ランタイムが自分のメモリに合わせて決め、ここでは変えません。判断はこの数を使いません。",
-    "limits.conversationTurns.value":
-      "会話ランタイムはメモリに合わせて、会話のターンを {turns} 件同時に動かします。ターンをもっと動かすには、ランタイムのメモリを増やしてください。",
-    "limits.conversationTurns.unknown":
-      "会話ランタイムが会話のターンを同時に何件動かすかは、まだわかりません。ランタイムがターンを受け取り始めると表示されます。",
-    "limits.conversationTurns.reportedAt":
-      "ランタイムが {at} にターンを受け取りに来たときに最後に伝えた値です。",
+    ...conversation.ja,
     "limits.storage.title": "入力の保管",
     "limits.storage.hint":
       "このインストール全体で保管する入力メッセージの合計です。",

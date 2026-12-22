@@ -3,6 +3,7 @@ import { useI18n } from "../i18n/i18n.tsx";
 import { LandOnHash } from "./agent-detail/placement.tsx";
 import { AgentKeys, PersonalKeys } from "./api-keys.tsx";
 import { LinkedAccounts } from "./linked-accounts.tsx";
+import { LoginMethods } from "./login-methods.tsx";
 import { LoginSessions } from "./login-sessions.tsx";
 import { Preferences } from "./preferences.tsx";
 
@@ -18,6 +19,7 @@ export function AccountScreen() {
       <div className="flex flex-col gap-[var(--werft-space-section)]">
         <Preferences />
         <LinkedAccounts />
+        <LoginMethods />
         <LoginSessions />
         <PersonalKeys />
         <AgentKeys />
