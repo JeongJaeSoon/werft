@@ -47,6 +47,11 @@ import {
 import { type AgentRelation, decideReach } from "./agent-reach.ts";
 import type { UsageDecision } from "./agent-usage-decision.ts";
 import { approves, approvesEach } from "./approvers.ts";
+import {
+  ASSIGNABLE_ACTIONS,
+  permissionEffect,
+  permissionFor,
+} from "./permission-policy.ts";
 import type {
   AgentAuthority,
   AgentUsageReader,
@@ -54,6 +59,7 @@ import type {
 } from "./ports/agent-usage-store.ts";
 import type { ConversationAccess } from "./ports/conversation-access.ts";
 import type { DecisionLog } from "./ports/decision-log.ts";
+import type { PermissionReader } from "./ports/permission-store.ts";
 import { routineRunSeen } from "./routine-run-private-channels.ts";
 import { AuthorizationUndecidedError } from "./service-errors.ts";
 
@@ -458,6 +464,7 @@ function slackCeilingScopes(
 export function createAuthorizationPolicy(
   deps: {
     identity?: IdentityReader;
+    permissions?: PermissionReader;
     agents?: AgentAuthority;
     credentials?: CredentialCheck;
     slackGuests?: SlackGuestSetting;
@@ -966,6 +973,14 @@ export function createAuthorizationPolicy(
     ) {
       return ["role", authorityScopes(reading)];
     }
+    const { userId } = viewerOf(reading);
+    const sources =
+      userId &&
+      deps.permissions &&
+      ASSIGNABLE_ACTIONS.has(permissionFor(action))
+        ? await deps.permissions.sources(resource.owner_scope, userId)
+        : [];
+    const effect = permissionEffect(action, sources);
     if (resource.kind === "conversation") {
       let scopes = authorityScopes(reading);
       if (surface.kind === "slack") {
@@ -991,6 +1006,7 @@ export function createAuthorizationPolicy(
         justified,
         surface,
       );
+      if (reason === "ok" && effect === "deny") return ["role", scopes];
       return [reason, reason === "error" ? [] : scopes];
     }
     // The share comes next: a session outside it does not exist for this
@@ -1069,6 +1085,7 @@ export function createAuthorizationPolicy(
     }
 
     let scopes = authorityScopes(reading);
+    if (effect === "deny") return ["role", scopes];
     if (action === "session.share") {
       // Judged above; a key never changes a share.
     } else if (action === "workspace.read") {
@@ -1096,7 +1113,7 @@ export function createAuthorizationPolicy(
       }
     } else if (roles !== undefined) {
       if (principal.kind !== "user") return ["role", scopes];
-      if (!roles.includes(principal.role)) {
+      if (effect !== "allow" && !roles.includes(principal.role)) {
         const agentId = AGENT_ADMIN_ACTIONS.has(action)
           ? await agentOfResource(resource)
           : null;

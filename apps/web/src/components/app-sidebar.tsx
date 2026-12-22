@@ -101,6 +101,7 @@ type NavPath =
   | "/settings/workspace/runtime/packages"
   | "/settings/workspace/audit-log"
   | "/settings/workspace/ownerless-agents"
+  | "/settings/workspace/permissions"
   | "/settings/workspace/session-cleanups"
   | "/settings/workspace/model-connections"
   | "/settings/workspace/mcp-servers"
@@ -360,6 +361,13 @@ export function useWorkspaceSettingsNavGroups(): readonly NavGroup[] {
       to: "/settings/workspace/api-keys",
       label: "apiKeys.orgTitle",
       icon: KeyIcon,
+    });
+  }
+  if (useHasPermission("member.manage")) {
+    workspace.push({
+      to: "/settings/workspace/permissions",
+      label: "permissions.title",
+      icon: User,
     });
   }
   // Naming an admin of an agent no one administers is the workspace managers'.

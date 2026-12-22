@@ -29,6 +29,7 @@ export {
   linkedAccountsQuery,
   loginMethodsQuery,
   memberPagesQuery,
+  memberPermissionsQuery,
   memberSummariesQuery,
   meQuery,
   myTeamsQuery,
@@ -67,4 +68,5 @@ export {
   waitingSessionsByQuery,
   waitingSessionsQuery,
   withQueryScope,
+  workspacePermissionsQuery,
 } from "./queries.ts";
