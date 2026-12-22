@@ -90,7 +90,7 @@ describe("스킬 업데이트 표시", () => {
   }
 
   test("설정 쪽 스킬 라이브러리 줄도 두 수를 더한 배지 하나다", async () => {
-    renderAt("/settings/workspace/achievement-rules", {
+    renderAt("/settings/workspace", {
       ...admin,
       ...skills(2),
       ...repositories(1, 2),
@@ -104,7 +104,7 @@ describe("스킬 업데이트 표시", () => {
   });
 
   test("승인 대기가 없으면 알림 수만 센다", async () => {
-    renderAt("/settings/workspace/achievement-rules", {
+    renderAt("/settings/workspace", {
       ...admin,
       ...skills(0),
       ...repositories(0, 1),
@@ -116,7 +116,7 @@ describe("스킬 업데이트 표시", () => {
   });
 
   test("알림이 없으면 승인 대기만 센다", async () => {
-    renderAt("/settings/workspace/achievement-rules", {
+    renderAt("/settings/workspace", {
       ...admin,
       ...skills(2),
       ...repositories(0),

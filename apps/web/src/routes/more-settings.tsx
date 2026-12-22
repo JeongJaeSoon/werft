@@ -6,24 +6,22 @@ import {
   useMediaQuery,
 } from "@werft-ai/ui";
 import { ArrowLeft } from "lucide-react";
-import {
-  PERSONAL_SETTINGS_GROUP,
-  useWorkspaceSettingsNavGroups,
-} from "../components/app-sidebar.tsx";
+import { useWorkspaceSettingsNavGroups } from "../components/app-sidebar.tsx";
 import { useI18n } from "../i18n/i18n.tsx";
 import { MenuLink } from "./more.tsx";
 
 /**
- * The phone's list of the settings pages, in the sidebar's groups, the
- * person's own last, and the way back to More at its foot. From md the sidebar
- * lists them beside the page, so this address goes on to the first of them.
+ * The phone's list of the settings pages, in the sidebar's groups, and the way
+ * back to More at its foot. From md the sidebar lists them beside the page, so
+ * this address goes on to the first of them. Who has none goes back to More.
  */
 export function MoreSettingsScreen() {
   const { t } = useI18n();
-  const groups = [...useWorkspaceSettingsNavGroups(), PERSONAL_SETTINGS_GROUP];
+  const groups = useWorkspaceSettingsNavGroups();
   const beside = useMediaQuery(APP_NAV_BESIDE, true);
   const first = groups[0]?.items[0];
-  if (beside && first) return <Navigate to={first.to} replace={true} />;
+  if (beside || !first)
+    return <Navigate to={first?.to ?? "/more"} replace={true} />;
   return (
     <>
       {/* The phone's header line says the title; the head stays for screen

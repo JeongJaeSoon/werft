@@ -2,7 +2,6 @@ import {
   Field,
   FieldContent,
   FieldLabel,
-  Page,
   RadioGroup,
   RadioGroupItem,
   SettingsSection,
@@ -25,38 +24,36 @@ const THEME_ORDER: readonly Theme[] = ["light", "dark", "system"];
  * How the console looks to the caller. The theme stays in this browser; the
  * language is also saved on the server (useSavedLocale), for Slack.
  */
-export function PreferencesScreen() {
+export function Preferences() {
   const { t, locale, setLocale } = useI18n();
   const theme = useTheme();
   return (
-    <Page title={t("nav.preferences")} description={t("preferences.lead")}>
-      <div className="flex flex-col gap-[var(--werft-space-section)]">
-        <ChoiceCard
-          title={t("common.language")}
-          hint={t("preferences.languageHint")}
-          value={locale}
-          onChange={(value) => setLocale(value as Locale)}
-          options={LOCALES.map((value) => ({
-            value,
-            // Each language in its own words, whatever the page shows now.
-            label: <span lang={value}>{LOCALE_NAMES[value]}</span>,
-            note: t(`preferences.languageNote.${value}`),
-          }))}
-        />
-        <ChoiceCard
-          title={t("shell.theme")}
-          hint={t("preferences.themeHint")}
-          value={theme}
-          onChange={(value) => chooseTheme(value as Theme)}
-          options={THEME_ORDER.map((value) => ({
-            value,
-            label: t(`shell.theme.${value}`),
-            note: t(`preferences.themeNote.${value}`),
-          }))}
-        />
-        <AccountCard />
-      </div>
-    </Page>
+    <>
+      <ChoiceCard
+        title={t("common.language")}
+        hint={t("preferences.languageHint")}
+        value={locale}
+        onChange={(value) => setLocale(value as Locale)}
+        options={LOCALES.map((value) => ({
+          value,
+          // Each language in its own words, whatever the page shows now.
+          label: <span lang={value}>{LOCALE_NAMES[value]}</span>,
+          note: t(`preferences.languageNote.${value}`),
+        }))}
+      />
+      <ChoiceCard
+        title={t("shell.theme")}
+        hint={t("preferences.themeHint")}
+        value={theme}
+        onChange={(value) => chooseTheme(value as Theme)}
+        options={THEME_ORDER.map((value) => ({
+          value,
+          label: t(`shell.theme.${value}`),
+          note: t(`preferences.themeNote.${value}`),
+        }))}
+      />
+      <AccountCard />
+    </>
   );
 }
 

@@ -279,7 +279,7 @@ describe("허용 주소 화면", () => {
       400,
       "BAD_REQUEST",
       "packages_redirect_host",
-      "이 주소와 포트는 실행 설정의 패키지 다운로드 주소 목록에 있습니다. 패키지 저장소가 넘겨줄 때만 받아 오는 주소라 허용 주소에 넣을 수 없습니다.",
+      "이 주소와 포트는 세션 규칙의 패키지 다운로드 주소 목록에 있습니다. 패키지 저장소가 넘겨줄 때만 받아 오는 주소라 허용 주소에 넣을 수 없습니다.",
     ],
     [
       400,
@@ -393,7 +393,7 @@ describe("허용 주소 화면", () => {
     expect(
       await screen.findByText("이 화면을 볼 권한이 없습니다"),
     ).toBeDefined();
-    expect(screen.queryByRole("link", { name: "외부 접속 주소" })).toBe(null);
+    expect(screen.queryByRole("link", { name: "외부 사이트 접속" })).toBe(null);
     expect(screen.queryByRole("button", { name: "주소 더하기" })).toBe(null);
     expect(screen.queryByRole("button", { name: /빼기/ })).toBe(null);
     expect(listReads(api.calls)).toBe(0);

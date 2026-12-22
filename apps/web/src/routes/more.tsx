@@ -11,10 +11,9 @@ import {
 import { LogOut, Users } from "lucide-react";
 import { useMe, useRole } from "../auth/guard.tsx";
 import {
+  ACCOUNT_ITEM,
   type NavItem,
-  PERSONAL_SETTINGS_GROUP,
   useNavGroups,
-  WORKSPACE_SETTINGS_ITEM,
 } from "../components/app-sidebar.tsx";
 import { isMessageKey, type MessageKey, useI18n } from "../i18n/i18n.tsx";
 import { useShellLogout } from "./layout.tsx";
@@ -34,6 +33,7 @@ const NOTES: Partial<Record<NavItem["to"], MessageKey>> = {
   "/operations": "shell.more.note.operations",
   "/achievements": "shell.more.note.achievements",
   "/members": "shell.more.note.members",
+  "/audit-log": "shell.more.note.auditLog",
   "/settings/workspace": "shell.more.note.workspaceSettings",
 };
 
@@ -45,14 +45,6 @@ const NOTES: Partial<Record<NavItem["to"], MessageKey>> = {
 export function MoreScreen() {
   const { t } = useI18n();
   const [, admin] = useNavGroups();
-  // Every member reads the achievement rules, so the phone's list of the
-  // workspace's settings is theirs too, though the sidebar's row is the
-  // managers' alone. Its note names the managers' pages, so a member's row
-  // has none.
-  const manages = admin.items.includes(WORKSPACE_SETTINGS_ITEM);
-  const items = manages
-    ? admin.items
-    : [...admin.items, WORKSPACE_SETTINGS_ITEM];
   return (
     <>
       {/* The phone's header line says the title; the head stays for screen
@@ -65,15 +57,11 @@ export function MoreScreen() {
       <div className="flex flex-col gap-[var(--werft-space-section)]">
         <Section title={t("shell.side.admin")}>
           <PhoneMenu>
-            {items.map((item) => (
+            {admin.items.map((item) => (
               <li key={item.to}>
                 <MenuLink
                   item={item}
-                  note={
-                    item === WORKSPACE_SETTINGS_ITEM && !manages
-                      ? undefined
-                      : NOTES[item.to]
-                  }
+                  note={NOTES[item.to]}
                   // The settings row opens the phone's list of the pages.
                   to={
                     item.to === "/settings/workspace"
@@ -93,11 +81,9 @@ export function MoreScreen() {
             <li>
               <MenuLink item={TEAMS_ITEM} />
             </li>
-            {PERSONAL_SETTINGS_GROUP.items.map((item) => (
-              <li key={item.to}>
-                <MenuLink item={item} />
-              </li>
-            ))}
+            <li>
+              <MenuLink item={ACCOUNT_ITEM} note="shell.more.note.account" />
+            </li>
             <li>
               <Logout />
             </li>

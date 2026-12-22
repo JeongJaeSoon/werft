@@ -183,7 +183,7 @@ describe("승인 대기 표시", () => {
   const pendingList = listed(skill({ pending_count: 2 }));
 
   for (const [path, row] of [
-    ["/settings/workspace/achievement-rules", "스킬 라이브러리"],
+    ["/settings/workspace", "스킬 라이브러리"],
     ["/agents", "워크스페이스 설정"],
   ] as const) {
     test(`관리자에게는 ${path}의 사이드바 ${row} 줄에 승인 대기 수가 보인다`, async () => {

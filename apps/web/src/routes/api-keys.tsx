@@ -39,13 +39,12 @@ import {
   formatTimestamp,
   Heading,
   Input,
-  LinkTab,
-  LinkTabs,
   Page,
   PageBreadcrumb,
   PageBreadcrumbLink,
   RowAction,
   RowList,
+  SettingsSection,
   Text,
   Link as TextLink,
 } from "@werft-ai/ui";
@@ -140,19 +139,19 @@ const KIND_FACTS: Record<KeyKind, readonly MessageKey[]> = {
   ],
 };
 
-/** Each tab of keys: its route and its words. */
+/** Each kind's section of "My account", its issuing page and its words. */
 const SCREEN = {
   personal: {
-    list: "/settings/api-keys",
-    create: "/settings/api-keys/new",
-    title: "apiKeys.personalTitle",
+    section: "api-keys",
+    create: "/account/api-keys/new",
+    title: "nav.apiKeys",
     intro: "apiKeys.personalIntro",
     newTitle: "apiKeys.newPersonalTitle",
     empty: "apiKeys.emptyPersonal",
   },
   agent: {
-    list: "/settings/api-keys/agents",
-    create: "/settings/api-keys/agents/new",
+    section: "agent-keys",
+    create: "/account/api-keys/agents/new",
     title: "apiKeys.agentTitle",
     intro: "apiKeys.agentIntro",
     newTitle: "apiKeys.newAgentTitle",
@@ -161,7 +160,7 @@ const SCREEN = {
 } as const satisfies Record<
   KeyKind,
   {
-    list: string;
+    section: string;
     create: string;
     title: MessageKey;
     intro: MessageKey;
@@ -190,7 +189,7 @@ function KeyKindGuide({ kind }: { readonly kind: KeyKind }) {
     >
       <section>
         <AlertTitle asChild>
-          <Heading id={titleId} className="m-0">
+          <Heading level={3} id={titleId} className="m-0">
             {t("apiKeys.guideTitle")}
           </Heading>
         </AlertTitle>
@@ -299,14 +298,16 @@ function useAdministeredAgents() {
 /**
  * Whether this person issues agent keys at all: an admin for every
  * agent, an agent's admin for that agent. While the agents load it is not yet
- * known, and the agent tab stays out of the way.
+ * known, and the agent keys stay out of the way.
  */
 function useIssuesAgentKeys(): boolean {
   const everyAgent = useHasPermission("api_key.manage");
   const mine = useAdministeredAgents();
-  return (
-    everyAgent || (mine.data?.items.length ?? 0) > 0 || mine.error !== null
-  );
+  if (everyAgent) return true;
+  // Counted, not `error`: a retry clears that, and the section it shows reads
+  // the agents again as it mounts, so it would come and go without end.
+  if (!mine.data) return mine.errorUpdateCount > 0;
+  return mine.data.items.length > 0;
 }
 
 /** The names of the agents the listed keys work for, asked for by id. */
@@ -338,58 +339,13 @@ function useCreateReason(kind: KeyKind): string | undefined {
   return agentKeys ? undefined : t("apiKeys.noAgents");
 }
 
-function KeyScreenNav({
-  current,
-  keys,
-}: {
-  readonly current: KeyKind;
-  /** The listed keys; until they load, the tabs show no counts. */
-  readonly keys: readonly ApiKeyView[] | undefined;
-}) {
-  const { t } = useI18n();
-  const agentKeys = useIssuesAgentKeys();
-  if (!agentKeys && current === "personal") return null;
-  const tabs: { id: KeyKind; to: string; title: MessageKey }[] = [
-    { id: "personal", to: SCREEN.personal.list, title: SCREEN.personal.title },
-  ];
-  if (agentKeys || current === "agent")
-    tabs.push({
-      id: "agent",
-      to: SCREEN.agent.list,
-      title: SCREEN.agent.title,
-    });
-  return (
-    <LinkTabs aria-label={t("apiKeys.nav")}>
-      {tabs.map((tab) => {
-        const count = keys?.filter((key) => key.kind === tab.id).length;
-        return (
-          <LinkTab
-            key={tab.id}
-            asChild
-            current={tab.id === current}
-            count={count}
-            countLabel={
-              count === undefined ? undefined : t("apiKeys.navCount", { count })
-            }
-          >
-            {/* The personal list's path is the other tabs' parent. */}
-            <Link to={tab.to} activeOptions={{ exact: true }}>
-              {t(tab.title)}
-            </Link>
-          </LinkTab>
-        );
-      })}
-    </LinkTabs>
-  );
-}
-
 /**
- * API keys, one tab per kind laid out like GitHub's tokens: a narrow list, a
+ * API keys, one section per kind laid out like GitHub's tokens: a narrow list, a
  * separate page to make one, the secret shown once. A personal key acts as the
  * person who made it and stops with them; an agent key belongs to one agent and
  * keeps working after its issuer leaves.
  */
-function KeysScreen({ kind }: { readonly kind: KeyKind }) {
+function KeysSection({ kind }: { readonly kind: KeyKind }) {
   const { t } = useI18n();
   const { client } = useWerft();
   const navigate = useNavigate();
@@ -399,10 +355,10 @@ function KeysScreen({ kind }: { readonly kind: KeyKind }) {
   const reason = useCreateReason(kind);
 
   return (
-    // The head comes first, as on every page; the two key screens' tabs open
-    // its body.
-    <Page
-      title={t("apiKeys.title")}
+    <SettingsSection
+      id={screen.section}
+      tabIndex={-1}
+      title={t(screen.title)}
       description={t(screen.intro)}
       actions={
         <ReasonButton
@@ -411,11 +367,10 @@ function KeysScreen({ kind }: { readonly kind: KeyKind }) {
           onClick={() => void navigate({ to: screen.create })}
         >
           <Plus aria-hidden="true" className="size-4" />
-          {t("apiKeys.new")}
+          {t(screen.newTitle)}
         </ReasonButton>
       }
     >
-      <KeyScreenNav current={kind} keys={keys.data?.items} />
       <OutcomeLine outcome={outcome} />
       {keys.isPending ? (
         <StatusScreen kind="loading" />
@@ -433,16 +388,21 @@ function KeysScreen({ kind }: { readonly kind: KeyKind }) {
         />
       )}
       <KeyKindGuide kind={kind} />
-    </Page>
+    </SettingsSection>
   );
 }
 
-export function ApiKeysScreen() {
-  return <KeysScreen kind="personal" />;
+export function PersonalKeys() {
+  return <KeysSection kind="personal" />;
 }
 
-export function AgentKeysScreen() {
-  return <KeysScreen kind="agent" />;
+/** For who issues agent keys, or still lists one and can revoke it. */
+export function AgentKeys() {
+  const { client } = useWerft();
+  const listed = useQuery(apiKeysQuery(client)).data?.items.some(
+    (key) => key.kind === "agent",
+  );
+  return useIssuesAgentKeys() || listed ? <KeysSection kind="agent" /> : null;
 }
 
 /**
@@ -907,8 +867,12 @@ function NewKeyScreen({ kind }: { readonly kind: KeyKind }) {
       breadcrumb={
         <PageBreadcrumb label={t("shell.breadcrumb")}>
           <PageBreadcrumbLink asChild>
-            {/* The list is this page's parent, not the page itself. */}
-            <Link to={screen.list} activeOptions={{ exact: true }}>
+            <Link
+              to="/account"
+              hash={screen.section}
+              // The list is this page's parent, not the page itself.
+              activeOptions={{ exact: true }}
+            >
               {t(screen.title)}
             </Link>
           </PageBreadcrumbLink>
@@ -917,7 +881,7 @@ function NewKeyScreen({ kind }: { readonly kind: KeyKind }) {
     >
       {outcome?.kind === "error" ? <FormError>{outcome.text}</FormError> : null}
       {issued ? (
-        <IssuedSecret issued={issued} listTo={screen.list} />
+        <IssuedSecret issued={issued} />
       ) : kind === "personal" ? (
         <PersonalKeyForm
           busy={issue.isPending}
@@ -941,13 +905,7 @@ export function NewAgentKeyScreen() {
   return <NewKeyScreen kind="agent" />;
 }
 
-function IssuedSecret({
-  issued,
-  listTo,
-}: {
-  readonly issued: CreateApiKeyResponse;
-  readonly listTo: string;
-}) {
+function IssuedSecret({ issued }: { readonly issued: CreateApiKeyResponse }) {
   const { t } = useI18n();
   const [failed, setFailed] = useState(false);
   const secretRef = useRef<HTMLInputElement>(null);
@@ -998,7 +956,8 @@ function IssuedSecret({
       </Text>
       <div>
         <Link
-          to={listTo}
+          to="/account"
+          hash={SCREEN[kind].section}
           data-slot="button"
           className={buttonVariants({ variant: "outline" })}
         >
@@ -1019,11 +978,11 @@ interface FormProps {
 const FORM_BODY = "flex flex-col items-start gap-4";
 
 function FormFoot({
-  listTo,
+  kind,
   reason,
   disabled,
 }: {
-  readonly listTo: string;
+  readonly kind: KeyKind;
   readonly reason?: string | undefined;
   readonly disabled: boolean;
 }) {
@@ -1031,7 +990,8 @@ function FormFoot({
   return (
     <CardFooter className="flex-wrap items-start justify-end gap-3 px-0">
       <Link
-        to={listTo}
+        to="/account"
+        hash={SCREEN[kind].section}
         data-slot="button"
         className={buttonVariants({ variant: "ghost" })}
       >
@@ -1082,7 +1042,7 @@ function PersonalKeyForm({ busy, send }: FormProps) {
           <ExpiryField value={expires} onChange={setExpires} />
         </div>
         <FormFoot
-          listTo={SCREEN.personal.list}
+          kind="personal"
           reason={reason}
           disabled={busy || granted.length === 0}
         />
@@ -1220,7 +1180,7 @@ function AgentKeyForm({ busy, send }: FormProps) {
           />
         </div>
         <FormFoot
-          listTo={SCREEN.agent.list}
+          kind="agent"
           reason={reason}
           disabled={busy || granted.length === 0 || chosenAgent === null}
         />

@@ -2,7 +2,14 @@ import { describe, expect, test } from "bun:test";
 import { setupUser } from "@werft-ai/ui/test-support/dom";
 import { translate } from "../i18n/i18n.tsx";
 import { AGENT_ID, agentServer, TEAM } from "../test-support/fake-agents.ts";
-import { apiError, json, me, memberPage } from "../test-support/fake-api.ts";
+import {
+  apiError,
+  EMPTY_ACCOUNT,
+  json,
+  me,
+  memberMe,
+  memberPage,
+} from "../test-support/fake-api.ts";
 import { appHarness, type Routes } from "../test-support/render-app.tsx";
 
 const { renderAt, screen, waitFor, within } = await appHarness();
@@ -171,8 +178,12 @@ const RETRY_CASES: ReadonlyArray<{
   },
   {
     name: "API 키 목록",
-    path: "/settings/api-keys",
-    routes: meOk,
+    path: "/account",
+    // A member of no agent has no agent keys section to fail with it.
+    routes: {
+      ...EMPTY_ACCOUNT,
+      "GET /v1/auth/me": () => json(200, memberMe()),
+    },
     failingKey: "GET /v1/api-keys",
     answer: () => json(200, { items: [], next_cursor: null }),
     after: /아직 만든 개인 키가 없습니다/,

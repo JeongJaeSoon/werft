@@ -8,9 +8,9 @@ import {
   ConfirmDialog,
   EmptyState,
   formatTimestamp,
-  Page,
   RowAction,
   RowList,
+  SettingsSection,
   StatusText,
   Text,
 } from "@werft-ai/ui";
@@ -20,6 +20,9 @@ import { LoadFailure } from "../components/load-failure.tsx";
 import { StatusScreen } from "../components/status-screen.tsx";
 import { ToastProvider, useNotify } from "../components/toast.tsx";
 import { errorKey, type MessageKey, useI18n } from "../i18n/i18n.tsx";
+
+// The hash of the links that open this section.
+const SECTION_ID = "login-sessions";
 
 // The client hands the id back unbranded.
 type LoginSession = Omit<
@@ -85,16 +88,16 @@ type Confirming =
   | { readonly kind: "others" };
 
 /** The signed-in person's own sign-ins, each of which they can end. */
-export function LoginSessionsScreen() {
+export function LoginSessions() {
   const { t } = useI18n();
   return (
     <ToastProvider dismissLabel={t("common.dismiss")}>
-      <LoginSessions />
+      <LoginSessionsSection />
     </ToastProvider>
   );
 }
 
-function LoginSessions() {
+function LoginSessionsSection() {
   const { t, locale } = useI18n();
   const { client } = useWerft();
   const queryClient = useQueryClient();
@@ -191,8 +194,10 @@ function LoginSessions() {
           };
 
   return (
-    <Page
-      title={t("loginSessions.title")}
+    <SettingsSection
+      id={SECTION_ID}
+      tabIndex={-1}
+      title={t("nav.loginSessions")}
       description={t("loginSessions.description")}
       actions={
         others ? (
@@ -219,12 +224,7 @@ function LoginSessions() {
         <EmptyState framed title={t("loginSessions.empty")} />
       ) : (
         <>
-          <RowList
-            variant="joined"
-            // The settings layout zeroes the row inset; a framed list needs it.
-            className="[--werft-row-padding-x:var(--werft-space-4)]"
-            aria-label={t("loginSessions.listTitle")}
-          >
+          <RowList variant="joined" aria-label={t("loginSessions.listTitle")}>
             {sessions.map((session) => {
               const name = browserName(session);
               return (
@@ -326,6 +326,6 @@ function LoginSessions() {
           else if (confirming?.kind === "others") revokeOthers.mutate();
         }}
       />
-    </Page>
+    </SettingsSection>
   );
 }

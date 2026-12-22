@@ -25,7 +25,8 @@ const ADMIN_ROWS = [
   ["사용량·한도비용, 지금 도는 것, 도구, 에이전트 예산", "/operations"],
   ["성과성과와 그 비용", "/achievements"],
   ["구성원사람, 팀, 초대", "/members"],
-  ["워크스페이스 설정일반, 로그인, 연결·도구", "/more/settings"],
+  ["감사 기록누가 무엇을 바꿨는지", "/audit-log"],
+  ["워크스페이스 설정조직, 연결·도구, 시스템", "/more/settings"],
 ];
 
 describe("More", () => {
@@ -37,30 +38,24 @@ describe("More", () => {
     expect(rows(section("내 계정"))).toEqual([
       ["OOwnerowner@example.com어드민", null],
       ["내 팀", "/teams"],
-      ["언어·테마", "/settings/preferences"],
-      ["연동 계정", "/settings/linked-accounts"],
-      ["로그인 세션", "/settings/login-sessions"],
-      ["API 키", "/settings/api-keys"],
+      ["내 계정언어·테마, 연동 계정, 로그인한 기기, 개인 API 키", "/account"],
       ["로그아웃", null],
     ]);
   });
 
   // The same rows as the sidebar gives them: the overview is the admins',
-  // members and settings the managers'.
-  test("a member sees no admin-only row, but the settings row: they read the achievement rules", async () => {
+  // members, the audit log and settings the managers'.
+  test("a member sees no admin-only row, and their account in its place", async () => {
     renderAt("/more", { "GET /v1/auth/me": () => json(200, memberMe()) });
     await screen.findByRole("heading", { level: 1, name: "더보기" });
-    // The rows keep what they hold under their names; only the settings row's
-    // note names the managers' pages, so a member's has none.
     await waitFor(() =>
-      expect(rows(section("관리"))).toEqual([
-        ...ADMIN_ROWS.slice(1, 5),
-        ["워크스페이스 설정", "/more/settings"],
-      ]),
+      expect(rows(section("관리"))).toEqual(ADMIN_ROWS.slice(1, 5)),
     );
+    const account = within(section("내 계정"));
+    expect(account.getAllByText("멤버")).toHaveLength(1);
     expect(
-      within(section("내 계정")).getByText("멤버").closest("[data-slot]"),
-    ).not.toBeNull();
+      account.getByRole("link", { name: /^내 계정/ }).getAttribute("href"),
+    ).toBe("/account");
   });
 
   test("a row opens its page", async () => {
@@ -143,47 +138,15 @@ describe("More", () => {
 });
 
 describe("the phone's list of the settings pages", () => {
-  test("an owner's list shows the sidebar's groups, each row leading to its page", async () => {
-    setViewport({ width: 390, height: 844 });
-    renderAt("/more/settings", { "GET /v1/auth/me": () => json(200, me()) });
-    await screen.findByRole("heading", { level: 1, name: "워크스페이스 설정" });
-    await waitFor(() =>
-      expect(rows(section("워크스페이스")).map(([, href]) => href)).toEqual([
-        "/settings/workspace",
-        "/settings/workspace/achievement-rules",
-        "/settings/workspace/login",
-        "/settings/workspace/limits",
-        "/settings/workspace/api-keys",
-        "/settings/workspace/permissions",
-        "/settings/workspace/ownerless-agents",
-        "/settings/workspace/audit-log",
-      ]),
-    );
-    expect(rows(section("연결·도구"))).toEqual([
-      ["앱 연동", "/settings/workspace/integrations/slack"],
-      ["모델 프로바이더", "/settings/workspace/model-connections"],
-      ["MCP 서버", "/settings/workspace/mcp-servers"],
-      ["외부 접속 주소", "/settings/workspace/network-access"],
-      ["스킬 라이브러리", "/settings/workspace/skills"],
-      ["패키지", "/settings/workspace/runtime/packages"],
-    ]);
-    // The person's own settings follow, as in the sidebar.
-    expect(rows(section("개인 설정"))).toEqual([
-      ["언어·테마", "/settings/preferences"],
-      ["연동 계정", "/settings/linked-accounts"],
-      ["로그인 세션", "/settings/login-sessions"],
-      ["API 키", "/settings/api-keys"],
-    ]);
-  });
-
-  test("the way back to More ends the list, after the person's own settings", async () => {
+  // Its groups and rows are pinned with the sidebar's (settings-areas.test.tsx).
+  test("the way back to More ends the list, after the last group", async () => {
     setViewport({ width: 390, height: 844 });
     const { history } = renderAt("/more/settings", {
       "GET /v1/auth/me": () => json(200, me()),
     });
     const back = await screen.findByRole("link", { name: "관리로 돌아가기" });
     expect(back.getAttribute("href")).toBe("/more");
-    expect(back.compareDocumentPosition(section("개인 설정"))).toBe(
+    expect(back.compareDocumentPosition(section("시스템 설정"))).toBe(
       Node.DOCUMENT_POSITION_PRECEDING,
     );
     const user = await setupUser();
@@ -191,25 +154,17 @@ describe("the phone's list of the settings pages", () => {
     await waitFor(() => expect(history.location.pathname).toBe("/more"));
   });
 
-  test("a member's list holds the pages a member reads, then their own settings", async () => {
-    setViewport({ width: 390, height: 844 });
-    renderAt("/more/settings", {
-      "GET /v1/auth/me": () => json(200, memberMe()),
+  for (const width of [390, 1440]) {
+    test(`at ${width} a member, who has no settings, goes on to More, replacing the address`, async () => {
+      setViewport({ width, height: 844 });
+      const { history } = renderAt("/more/settings", {
+        "GET /v1/auth/me": () => json(200, memberMe()),
+      });
+      await screen.findByRole("heading", { level: 1, name: "더보기" });
+      expect(history.location.pathname).toBe("/more");
+      expect(history.length).toBe(1);
     });
-    await screen.findByRole("heading", { level: 1, name: "워크스페이스 설정" });
-    await waitFor(() =>
-      expect(rows(section("워크스페이스"))).toEqual([
-        ["성과 규칙", "/settings/workspace/achievement-rules"],
-      ]),
-    );
-    expect(screen.queryByRole("region", { name: "연결·도구" })).toBeNull();
-    expect(rows(section("개인 설정")).map(([, href]) => href)).toEqual([
-      "/settings/preferences",
-      "/settings/linked-accounts",
-      "/settings/login-sessions",
-      "/settings/api-keys",
-    ]);
-  });
+  }
 
   test("from md the address goes on to the first settings page, replacing itself", async () => {
     const { history } = renderAt("/more/settings", {
@@ -220,18 +175,6 @@ describe("the phone's list of the settings pages", () => {
     );
     // Replaced, not pushed: back leaves the settings, not this address.
     await screen.findByRole("heading", { level: 1, name: "일반" });
-    expect(history.length).toBe(1);
-  });
-
-  test("from md a member's address goes on to the first page they read, the achievement rules, replacing itself", async () => {
-    const { history } = renderAt("/more/settings", {
-      "GET /v1/auth/me": () => json(200, memberMe()),
-    });
-    await waitFor(() =>
-      expect(history.location.pathname).toBe(
-        "/settings/workspace/achievement-rules",
-      ),
-    );
     expect(history.length).toBe(1);
   });
 

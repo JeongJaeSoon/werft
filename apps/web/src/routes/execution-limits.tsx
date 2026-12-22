@@ -1384,10 +1384,7 @@ function CleanupOffNotice({ id }: { readonly id: string }) {
       {lists ? (
         <AlertDescription>
           <TextLink asChild underline="always">
-            <Link
-              to="/settings/workspace/session-cleanups"
-              search={{ tab: "deleted" }}
-            >
+            <Link to="/sessions/cleanups" search={{ tab: "deleted" }}>
               {t("limits.cleanup.offLink")}
             </Link>
           </TextLink>

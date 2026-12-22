@@ -1,5 +1,9 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import type { AgentListItem, SessionSummary } from "@werft-ai/contracts";
+import type {
+  AgentListItem,
+  AuthMeResponse,
+  SessionSummary,
+} from "@werft-ai/contracts";
 import {
   ConfirmDialog,
   Dialog,
@@ -51,8 +55,15 @@ async function openByRow() {
   return user;
 }
 
-// Both sides' menus, then the workspace settings by group, then the
-// personal settings, each settings page with its group's name.
+const ACCOUNT_FOUND = [
+  ["언어·테마", "내 계정"],
+  ["연동 계정", "내 계정"],
+  ["로그인한 기기", "내 계정"],
+  ["개인 API 키", "내 계정"],
+];
+
+// Both sides' menus, then the workspace settings by group, then my account,
+// then the screens without a menu row, each with the name of where it opens.
 const OWNER_FOUND = [
   ["수신함", null],
   ["홈", null],
@@ -61,25 +72,23 @@ const OWNER_FOUND = [
   ["사용량·한도", null],
   ["성과", null],
   ["구성원", null],
+  ["감사 기록", null],
   ["워크스페이스 설정", null],
-  ["일반", "워크스페이스"],
-  ["성과 규칙", "워크스페이스"],
-  ["로그인", "워크스페이스"],
-  ["실행 설정", "워크스페이스"],
-  ["조직 관리 키", "워크스페이스"],
-  ["역할과 권한", "워크스페이스"],
-  ["관리자 지정 필요", "워크스페이스"],
-  ["감사 기록", "워크스페이스"],
+  ["일반", "조직 설정"],
+  ["로그인", "조직 설정"],
+  ["역할과 권한", "조직 설정"],
+  ["조직 API 키", "조직 설정"],
   ["앱 연동", "연결·도구"],
-  ["모델 프로바이더", "연결·도구"],
   ["MCP 서버", "연결·도구"],
-  ["외부 접속 주소", "연결·도구"],
   ["스킬 라이브러리", "연결·도구"],
-  ["패키지", "연결·도구"],
-  ["언어·테마", "개인 설정"],
-  ["연동 계정", "개인 설정"],
-  ["로그인 세션", "개인 설정"],
-  ["API 키", "개인 설정"],
+  ["AI 모델", "시스템 설정"],
+  ["세션 규칙", "시스템 설정"],
+  ["외부 사이트 접속", "시스템 설정"],
+  ["내 계정", null],
+  ["관리자 지정 필요", "에이전트"],
+  ["성과 규칙", "성과"],
+  ["설치된 프로그램", "세션 규칙"],
+  ...ACCOUNT_FOUND,
 ];
 
 // The keys depend on the platform, read when a key is pressed.
@@ -706,9 +715,7 @@ describe("menu search: a server that answers as the real one", () => {
     expect(activeLabel()).toBe("성과 규칙");
     await user.keyboard("{Enter}");
     await waitFor(() =>
-      expect(history.location.pathname).toBe(
-        "/settings/workspace/achievement-rules",
-      ),
+      expect(history.location.pathname).toBe("/achievements/rules"),
     );
   });
 });
@@ -760,13 +767,73 @@ describe("menu search", () => {
       ["세션 관리", null],
       ["사용량·한도", null],
       ["성과", null],
-      ["성과 규칙", "워크스페이스"],
-      ["언어·테마", "개인 설정"],
-      ["연동 계정", "개인 설정"],
-      ["로그인 세션", "개인 설정"],
-      ["API 키", "개인 설정"],
+      ["내 계정", null],
+      ["성과 규칙", "성과"],
+      ...ACCOUNT_FOUND,
     ]);
   });
+
+  // The names each renamed screen had before still find it, in every language.
+  test.each([
+    [
+      "ko",
+      [
+        ["조직 관리 키", "조직 API 키"],
+        ["모델 프로바이더", "AI 모델"],
+        ["실행 설정", "세션 규칙"],
+        ["패키지", "설치된 프로그램"],
+        ["외부 접속 주소", "외부 사이트 접속"],
+        ["개인 설정", "내 계정"],
+        ["로그인 세션", "로그인한 기기"],
+        ["오래된 세션 정리", "삭제 예정·삭제됨"],
+      ],
+    ],
+    [
+      "en",
+      [
+        ["Organization admin keys", "Organization API keys"],
+        ["Model providers", "AI models"],
+        ["Execution settings", "Session rules"],
+        ["Packages", "Installed software"],
+        ["External addresses", "Website access"],
+        ["Personal settings", "My account"],
+        ["Sign-in sessions", "Signed-in devices"],
+        ["Inactive session cleanup", "Expiring & deleted"],
+      ],
+    ],
+    [
+      "ja",
+      [
+        ["組織管理キー", "組織 API キー"],
+        ["モデルプロバイダー", "AI モデル"],
+        ["実行の設定", "セッションルール"],
+        ["パッケージ", "インストール済みソフト"],
+        ["外部接続先", "外部サイトへのアクセス"],
+        ["個人設定", "アカウント"],
+        ["ログインセッション", "ログイン中の端末"],
+        ["古いセッションの整理", "削除予定・削除済み"],
+      ],
+    ],
+  ] as const)(
+    "in %s the names from before find the screens",
+    async (locale, names) => {
+      const self = me();
+      const admin: AuthMeResponse = {
+        ...self,
+        permissions: [...self.permissions, "session.admin_list"],
+      };
+      renderAt("/", { "GET /v1/auth/me": () => json(200, admin) }, locale);
+      const user = await setupUser();
+      await screen.findAllByRole("navigation");
+      await user.keyboard("{Meta>}k{/Meta}");
+      await waitFor(() => expect(input() === null).toBe(false));
+      for (const [before, now] of names) {
+        await user.clear(input() as HTMLInputElement);
+        await user.type(input() as HTMLInputElement, before);
+        expect(found().map(([label]) => label)).toContain(now);
+      }
+    },
+  );
 
   test("typing narrows the rows, by a settings group's name as well", async () => {
     renderAt("/", signedIn);
@@ -775,11 +842,8 @@ describe("menu search", () => {
     await user.type(input() as HTMLInputElement, "연결·도구");
     expect(found().map(([label]) => label)).toEqual([
       "앱 연동",
-      "모델 프로바이더",
       "MCP 서버",
-      "외부 접속 주소",
       "스킬 라이브러리",
-      "패키지",
     ]);
     await user.clear(input() as HTMLInputElement);
     await user.type(input() as HTMLInputElement, "없는 화면");
@@ -889,9 +953,7 @@ describe("menu search", () => {
     expect(found().map(([label]) => label)).toEqual(["성과", "성과 규칙"]);
     await user.keyboard("{ArrowDown}{Enter}");
     await waitFor(() =>
-      expect(history.location.pathname).toBe(
-        "/settings/workspace/achievement-rules",
-      ),
+      expect(history.location.pathname).toBe("/achievements/rules"),
     );
     expect(input()).toBeNull();
     const title = await screen.findByRole("heading", { level: 1 });

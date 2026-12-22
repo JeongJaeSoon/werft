@@ -311,27 +311,27 @@ describe("i18n", () => {
     }
   });
 
-  test("the agent connections group and the guidance that names it read the same in each locale", () => {
+  test("the system settings group and the guidance that names it read the same in each locale", () => {
     // A key-set comparison passes when every locale drops or misspells a
     // value together, so the words themselves are pinned.
     const group = {
-      ko: "연결·도구",
-      en: "Connections & tools",
-      ja: "接続・ツール",
+      ko: "시스템 설정",
+      en: "System",
+      ja: "システム設定",
     };
     const row = {
-      ko: "모델 프로바이더",
-      en: "Model providers",
-      ja: "モデルプロバイダー",
+      ko: "AI 모델",
+      en: "AI models",
+      ja: "AI モデル",
     };
     const guidance = {
-      ko: "설정 > 연결·도구 > 모델 프로바이더",
-      en: "Settings > Connections & tools > Model providers",
-      ja: "設定 > 接続・ツール > モデルプロバイダー",
+      ko: "설정 > 시스템 설정 > AI 모델",
+      en: "Settings > System > AI models",
+      ja: "設定 > システム設定 > AI モデル",
     };
     for (const locale of LOCALES) {
       const catalog = catalogs[locale];
-      expect(catalog["shell.group.agentConnections"]).toBe(group[locale]);
+      expect(catalog["shell.group.system"]).toBe(group[locale]);
       expect(catalog["settings.connections.nav"]).toBe(row[locale]);
       expect(catalog["agentCard.connectionNone"]).toContain(guidance[locale]);
     }
@@ -366,7 +366,7 @@ describe("i18n", () => {
       key: "github.newApp.webhookFailedHintMember",
       ko: "GitHub에는 이 App을 만들 때의 webhook URL이 남아 있습니다. 설치는 이어갈 수 있습니다. 어드민에게 설정 > 연결·도구 > 앱 연동 > GitHub의 웹훅 입구 주소를 비웠다가 다시 저장해 달라고 하세요.",
       en: "GitHub keeps the webhook URL the App was made with. You can still install it. Ask an admin to clear and save again the webhook entrance in Settings > Connections & tools > App integrations > GitHub.",
-      ja: "GitHub には App を作成したときの webhook URL が残っています。インストールは続けられます。管理者に 設定 > 接続・ツール > アプリ連携 > GitHub の Webhook の入口アドレスを空にしてからもう一度保存するよう依頼してください。",
+      ja: "GitHub には App を作成したときの webhook URL が残っています。インストールは続けられます。管理者に 設定 > 連携・ツール > アプリ連携 > GitHub の Webhook の入口アドレスを空にしてからもう一度保存するよう依頼してください。",
     },
     {
       name: "the workspace memory ceiling hint names admins alone, in every locale",
@@ -414,7 +414,6 @@ describe("i18n", () => {
     "settings.connections",
     "ownerlessAgents",
     "integrations",
-    "sessionCleanups",
   ] as const)(
     "the %s page is titled with its sidebar row's name, in every locale",
     (page) => {

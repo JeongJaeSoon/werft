@@ -167,8 +167,8 @@ describe("bootstrap checklist", () => {
     const links = stepLinks();
     expect(links.map((link) => link?.slice(0, 2) ?? null)).toEqual([
       null,
-      ["모델 프로바이더", "/settings/workspace/model-connections"],
-      ["모델 프로바이더", "/settings/workspace/model-connections"],
+      ["AI 모델", "/settings/workspace/model-connections"],
+      ["AI 모델", "/settings/workspace/model-connections"],
       ["GitHub 연동", "/settings/workspace/integrations/github"],
       ["구성원 목록", "/members"],
       ["에이전트 목록", "/agents"],
@@ -1689,7 +1689,7 @@ describe("홈 요약", () => {
       within(overview)
         .getByRole("link", { name: "결제 담당" })
         .getAttribute("href"),
-    ).toBe("/settings/api-keys/agents");
+    ).toBe("/account#agent-keys");
 
     expect(screen.getByText("최근 30일 · UTC 기준")).toBeTruthy();
     // The install's sum is partial; the viewer's own is whole.
@@ -2380,7 +2380,7 @@ describe("홈 요약", () => {
       within(overview)
         .getByRole("link", { name: /연동 계정 보기/ })
         .getAttribute("href"),
-    ).toBe("/settings/linked-accounts");
+    ).toBe("/account#linked-accounts");
   });
 
   test.each([

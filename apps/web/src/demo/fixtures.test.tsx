@@ -313,14 +313,11 @@ describe("데모 픽스처", () => {
     ).toContain("/v1/credential-lifetimes/existing-keys");
   });
 
-  test("설정 사이드바에 시안처럼 오래된 세션 정리 줄이 보인다", async () => {
+  test("세션 관리에 시안처럼 '삭제 예정·삭제됨' 탭이 보인다", async () => {
     const me = answer<unknown>("/v1/auth/me");
-    renderAt("/settings/workspace", { "GET /v1/auth/me": () => json(200, me) });
-    const nav = await screen.findByRole("navigation", { name: "주요 메뉴" });
+    renderAt("/sessions", { "GET /v1/auth/me": () => json(200, me) });
     expect(
-      (
-        await within(nav).findByRole("link", { name: "오래된 세션 정리" })
-      ).getAttribute("href"),
-    ).toBe("/settings/workspace/session-cleanups");
+      (await screen.findByRole("tab", { name: "삭제 예정·삭제됨" })).tagName,
+    ).toBe("BUTTON");
   });
 });

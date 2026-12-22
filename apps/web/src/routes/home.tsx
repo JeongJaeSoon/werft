@@ -491,7 +491,7 @@ export function HomeScreen() {
       tile={{ icon: ClipboardCheck }}
       eyebrow={t("home.glance.workspace")}
       title={t("home.glance.workspaceTitle")}
-      badge={<Badge>{t("shell.group.workspace")}</Badge>}
+      badge={<Badge>{t("preferences.workspace")}</Badge>}
       value={attention === null ? t("home.overview.unknown") : attention}
       note={t("home.glance.attentionNote")}
       rows={[
@@ -706,7 +706,7 @@ export function HomeScreen() {
       ]}
       footer={t("home.glance.accountsFooter")}
       link={
-        <ArrowLink to="/settings/linked-accounts">
+        <ArrowLink to="/account" hash="linked-accounts">
           {t("home.glance.toAccounts")}
         </ArrowLink>
       }
@@ -990,20 +990,18 @@ function figure(n: number | null): string {
 
 function ArrowLink({
   to,
+  hash = "",
   search,
   children,
 }: {
-  readonly to:
-    | "/sessions"
-    | "/settings/linked-accounts"
-    | "/members/teams"
-    | "/agents";
+  readonly to: "/sessions" | "/account" | "/members/teams" | "/agents";
+  readonly hash?: string;
   readonly search?: { readonly status: "needs_input" };
   readonly children: ReactNode;
 }) {
   return (
     <MoreLink asChild size="control" arrow>
-      <Link to={to} {...(search ? { search } : {})}>
+      <Link to={to} hash={hash} {...(search ? { search } : {})}>
         {children}
       </Link>
     </MoreLink>
@@ -1240,11 +1238,8 @@ function KeyName({
   return (
     <TextLink asChild>
       <Link
-        to={
-          apiKey.kind === "personal"
-            ? "/settings/api-keys"
-            : "/settings/api-keys/agents"
-        }
+        to="/account"
+        hash={apiKey.kind === "personal" ? "api-keys" : "agent-keys"}
       >
         {label}
       </Link>

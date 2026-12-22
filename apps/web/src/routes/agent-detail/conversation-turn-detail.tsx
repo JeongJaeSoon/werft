@@ -321,7 +321,7 @@ function ProposalStart({
         <Text variant="sub" role="status">
           {t("agent.conversations.proposal.start.unlinked")}{" "}
           <Link asChild underline="always">
-            <RouterLink to="/settings/linked-accounts">
+            <RouterLink to="/account" hash="linked-accounts">
               {t("dm.composer.slackLink")}
             </RouterLink>
           </Link>

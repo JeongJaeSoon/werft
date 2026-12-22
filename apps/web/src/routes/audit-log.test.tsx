@@ -21,7 +21,7 @@ const {
   readExport,
 } = await import("./audit-log.tsx");
 
-const PAGE = "/settings/workspace/audit-log";
+const PAGE = "/audit-log";
 const API = "GET /v1/audit/events";
 const RETENTION = "2026-08-22T00:00:00.000Z";
 const MEMBER_ID = "0b1d0c7e-1f27-4a3e-8a8e-9c1b2d3e4f51";
@@ -1033,8 +1033,8 @@ describe("설정 › 감사 기록", () => {
       await table();
       await user.click(screen.getByRole("button", { name: "내보내기" }));
       await screen.findByRole("button", { name: "내보내는 중…" });
-      history.push("/settings/workspace/achievement-rules");
-      await screen.findByRole("heading", { level: 1, name: "성과 규칙" });
+      history.push("/achievements/rules");
+      await screen.findByRole("heading", { level: 1, name: "성과" });
       expect(signal?.aborted).toBe(true);
       answer(
         new Response(`{"kind":"end","rows":0}\n`, {

@@ -7,13 +7,15 @@ import {
 } from "@werft-ai/ui";
 import { Search } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { useI18n } from "../i18n/i18n.tsx";
+import { type MessageKey, useI18n } from "../i18n/i18n.tsx";
 import {
+  ACCOUNT_ITEM,
   type NavGroup,
   type NavItem,
-  PERSONAL_SETTINGS_GROUP,
+  useUnlistedScreens,
   useWorkspaceSettingsNavGroups,
 } from "./app-sidebar.tsx";
+import { FORMER_NAMES } from "./former-names.ts";
 import { MAIN_CONTENT_ID } from "./main.tsx";
 import { useFoundRows } from "./menu-search-found.tsx";
 
@@ -31,8 +33,9 @@ const OTHER_OPEN_DIALOG = ["dialog", "alertdialog"]
 
 /**
  * The sidebar's search row and the dialog it opens, also with ⌘K (Ctrl K):
- * it finds the menu rows of both sides and the settings pages, by their
- * words. Only the rows the sidebar would show the reader are found.
+ * it finds the menu rows of both sides, the settings pages and the screens
+ * that open from another one, by their words now and before a rename. Only
+ * the screens the reader may open are found.
  */
 export function MenuSearch({
   groups,
@@ -47,6 +50,7 @@ export function MenuSearch({
   const [typed, setTyped] = useState("");
   const found = useFoundRows(open, typed);
   const settings = useWorkspaceSettingsNavGroups();
+  const unlisted = useUnlistedScreens();
 
   // Each opening starts empty; the rows of the words last typed stay until then,
   // so the row chosen is still found while the dialog closes.
@@ -81,26 +85,28 @@ export function MenuSearch({
   }, []);
 
   const screens = t("shell.search.screens");
-  const rows = new Map<string, NavItem>();
+  type Row = NavItem & { readonly hash?: string };
+  const rows = new Map<string, Row>();
   const items: CommandSearchItem[] = [...found.items];
-  const add = (group: NavGroup, sub: string | undefined) => {
-    for (const item of group.items) {
-      const id = `${group.label}:${item.to}`;
-      rows.set(id, item);
-      items.push({
-        id,
-        group: screens,
-        label: t(item.label),
-        sub,
-        icon: <item.icon aria-hidden="true" />,
-      });
-    }
+  const add = (item: Row, under?: MessageKey) => {
+    const id = `${item.label}:${item.to}`;
+    rows.set(id, item);
+    items.push({
+      id,
+      group: screens,
+      label: t(item.label),
+      sub: under && t(under),
+      keywords: FORMER_NAMES[item.label],
+      icon: <item.icon aria-hidden="true" />,
+    });
   };
-  for (const group of groups) add(group, undefined);
+  for (const item of groups.flatMap((group) => group.items)) add(item);
   // A settings page says which settings it is in, as the settings list does.
-  for (const group of [...settings, PERSONAL_SETTINGS_GROUP]) {
-    add(group, t(group.label));
+  for (const group of settings) {
+    for (const item of group.items) add(item, group.label);
   }
+  add(ACCOUNT_ITEM);
+  for (const screen of unlisted) add(screen, screen.under);
 
   const keys = isApple() ? "⌘K" : "Ctrl K";
   return (
@@ -123,7 +129,8 @@ export function MenuSearch({
         onSelect={(chosen) => {
           const target = found.targets.get(chosen.id);
           const row = rows.get(chosen.id);
-          const to = target ?? (row ? { to: row.to } : undefined);
+          const to =
+            target ?? (row ? { to: row.to, hash: row.hash ?? "" } : undefined);
           if (!to) return;
           onNavigate();
           // Parked on the page, focus moves on to the next page's title, and

@@ -61,8 +61,8 @@ describe("설정 사이드바의 연동 항목", () => {
     },
   );
 
-  test("관리자에게는 보이고 구성원에게는 항목이 없다", async () => {
-    renderAt("/settings/workspace/achievement-rules", {
+  test("어드민에게도 항목이 있다", async () => {
+    renderAt("/settings/workspace", {
       "GET /v1/auth/me": () => json(200, me(undefined, "admin")),
     });
     expect(
@@ -70,15 +70,6 @@ describe("설정 사이드바의 연동 항목", () => {
         .getByRole("link", { name: "앱 연동" })
         .getAttribute("href"),
     ).toBe(SLACK);
-  });
-
-  test("구성원 메뉴에는 연동이 없다", async () => {
-    renderAt("/settings/workspace/achievement-rules", {
-      "GET /v1/auth/me": () => json(200, memberMe()),
-    });
-    const nav = await sidebar();
-    await nav.findByRole("link", { name: "성과 규칙" });
-    expect(nav.queryByRole("link", { name: "앱 연동" })).toBeNull();
   });
 
   test("구성원이 주소로 열면 페이지는 열리지만 메뉴 항목은 없다", async () => {

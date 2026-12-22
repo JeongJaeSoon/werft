@@ -344,6 +344,17 @@ export function memberMe(): AuthMeResponse {
   return me(undefined, "member");
 }
 
+/**
+ * "My account" with nothing in it. Its sections read side by side, so a test of
+ * one answers the rest, or their failures show beside its own.
+ */
+export const EMPTY_ACCOUNT = {
+  "GET /v1/linked-accounts": () => json(200, { items: [] }),
+  "GET /v1/auth/me/login-sessions": () => json(200, { sessions: [] }),
+  "GET /v1/api-keys": () => json(200, { items: [], next_cursor: null }),
+  "GET /v1/administered-agents": () => json(200, { items: [] }),
+};
+
 export const GITHUB_SETTINGS = `/v1/workspaces/${WORKSPACE_ID}/github-settings`;
 
 /** The workspace's GitHub settings; user linking is ready unless `oauth` says otherwise. */

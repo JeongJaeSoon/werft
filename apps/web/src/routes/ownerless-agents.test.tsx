@@ -6,7 +6,7 @@ import { appHarness } from "../test-support/render-app.tsx";
 
 const { renderAt, screen, waitFor, within } = await appHarness();
 
-const PAGE = "/settings/workspace/ownerless-agents";
+const PAGE = "/agents/ownerless";
 const LIST = "GET /v1/ownerless-agents";
 const SINCE = "2026-11-01T00:00:00.000Z";
 const TEAM_ID = "0c1d0c7e-1f27-4a3e-8a8e-9c1b2d3e4f52";
