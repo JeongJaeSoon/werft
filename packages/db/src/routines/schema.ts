@@ -56,6 +56,7 @@ export const ROUTINE_STATE_VALUES = [
 export const ROUTINE_PAUSED_REASON_VALUES = [
   "person",
   "misses",
+  "ignored",
 ] as const satisfies readonly RoutinePausedReason[];
 export const ROUTINE_RUN_STATE_VALUES = [
   "open",
@@ -123,6 +124,9 @@ export const routines = pgTable(
     // False on a routine of a release that did not ask for its maker in a
     // private channel when it was turned on: its next run time asks.
     makerChecked: boolean("maker_checked").notNull().default(false),
+    // When a person last turned it back on; a look-around one counts its
+    // ignored runs from then, or from its making when never.
+    resumedAt: timestamp("resumed_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
@@ -158,7 +162,7 @@ export const routines = pgTable(
     ),
     check(
       "routines_state_check",
-      sql`${table.state} IN (${sql.raw(sqlList(ROUTINE_STATE_VALUES))}) AND (${table.state} = 'paused') = (${table.pausedReason} IS NOT NULL) AND (${table.pausedReason} IS NULL OR ${table.pausedReason} IN (${sql.raw(sqlList(ROUTINE_PAUSED_REASON_VALUES))})) AND (${table.state} = 'deleted') = (${table.deletedAt} IS NOT NULL)`,
+      sql`${table.state} IN (${sql.raw(sqlList(ROUTINE_STATE_VALUES))}) AND (${table.state} = 'paused') = (${table.pausedReason} IS NOT NULL) AND (${table.pausedReason} IS NULL OR ${table.pausedReason} IN (${sql.raw(sqlList(ROUTINE_PAUSED_REASON_VALUES))})) AND (${table.pausedReason} IS DISTINCT FROM 'ignored' OR ${table.kind} = 'look_around') AND (${table.state} = 'deleted') = (${table.deletedAt} IS NOT NULL)`,
     ),
   ],
 );

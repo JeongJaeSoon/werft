@@ -32,6 +32,7 @@ import {
   and,
   count,
   eq,
+  gt,
   inArray,
   isNotNull,
   isNull,
@@ -1250,11 +1251,17 @@ export function createPostgresConversationTurnQueue(
     endHeldByToken: ({ tokenId, now }) =>
       inQueue((tx) => endHeldByTokenIn(tx, tokenId, now)),
 
-    async heldByToken() {
+    async heldByToken(liveAt) {
       const held = await db
         .select({ tokenId: queue.runtimeTokenId, turns: count() })
         .from(queue)
-        .where(and(eq(queue.state, "leased"), isNotNull(queue.runtimeTokenId)))
+        .where(
+          and(
+            eq(queue.state, "leased"),
+            isNotNull(queue.runtimeTokenId),
+            liveAt === undefined ? undefined : gt(queue.leaseExpiresAt, liveAt),
+          ),
+        )
         .groupBy(queue.runtimeTokenId);
       return new Map(
         held.flatMap((row) =>

@@ -5,6 +5,7 @@
 //   bun run src/main.ts reconciler --once --dry-run
 //   bun run src/main.ts admin bootstrap-owner --email <address> --out <file>
 //   bun run src/main.ts admin close-session <session_id> --reason <text>
+//   bun run src/main.ts admin set-primary-owner --email <address>
 //
 // The role is named, never defaulted, so a container runs what its command
 // says. `scheduler`, `reconciler` and `slack` are services: a supervised loop

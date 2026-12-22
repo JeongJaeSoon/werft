@@ -166,8 +166,12 @@ export interface ConversationTurnQueue {
     tokenId: string;
     now: Date;
   }): Promise<ConversationTurnId[]>;
-  /** How many turns each token holds now, by token id; none for a token holding none. */
-  heldByToken(): Promise<Map<string, number>>;
+  /**
+   * How many turns each token holds, by token id; none for a token holding
+   * none. With `liveAt`, only the leases still running then: a lease that ran
+   * out stays on its row until a sweep ends it.
+   */
+  heldByToken(liveAt?: Date): Promise<Map<string, number>>;
   /**
    * Takes a runtime's beat for the leases it says it holds: each it does hold,
    * its lease still running at `now`, ends `beatLeaseMs` after `now` from then

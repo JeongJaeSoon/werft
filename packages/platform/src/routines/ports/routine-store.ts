@@ -17,8 +17,11 @@ import type { RoutineTick } from "../routine-tick.ts";
  * run is over; `deleted` keeps the row and its runs.
  */
 export type RoutineState = "on" | "paused" | "ended" | "deleted";
-/** A person stopped it, or it stopped itself after runs missed in a row. */
-export type RoutinePausedReason = "person" | "misses";
+/**
+ * A person stopped it, or it stopped itself after runs missed in a row, or
+ * (a look-around one) after runs in a row whose proposals were all ignored.
+ */
+export type RoutinePausedReason = "person" | "misses" | "ignored";
 /**
  * `skipped` is recorded ended; only `open` moves, to `ended`, `failed`, or
  * `skipped` when the server was down past its time.

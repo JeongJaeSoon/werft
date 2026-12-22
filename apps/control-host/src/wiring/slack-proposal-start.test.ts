@@ -4,19 +4,24 @@ import type { PGlite } from "@electric-sql/pglite";
 import {
   type AuthorizationDecision,
   type ConversationTopicId,
+  type LookAroundTargetKey,
   SLACK_NOTICE_MESSAGES,
 } from "@werft-ai/contracts";
 import type { Database } from "@werft-ai/db";
 import * as schema from "@werft-ai/db";
 import { SessionServiceError, STARTER_WORDS_LABEL } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
+import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import {
+  lookAroundCardStage,
   PROPOSAL_DRAFT,
+  type ProposalPressStage,
   proposalPost,
   proposalPressStage,
   proposalRow,
   REPLY_TS,
+  START_POST_TS,
   settleProposalPost,
   startLine,
   wiredProposalPresses,
@@ -219,6 +224,331 @@ describe("a proposal's [Start] through the API role's interactions", () => {
         text: SLACK_NOTICE_MESSAGES.en.proposalAlreadyStarted,
       },
     ]);
+  });
+});
+
+describe("a look-around run's card [Start] through the API role's interactions", () => {
+  const spawns = (wired: ReturnType<typeof wiredProposalPresses>) =>
+    wired.asked
+      .filter((request) => request.action === "task.spawn")
+      .map((request) => request.resource.id);
+  /** The thread the session's request was taken in. */
+  const requestThread = async (sessionId: string | undefined) =>
+    (
+      (await db.execute(sql`
+        SELECT t.slack_thread_ts FROM sessions s
+        JOIN conversation_inputs i ON i.id = (s.task_request->>'inputId')::uuid
+        JOIN conversation_topics t ON t.id = i.topic_id
+        WHERE s.id = ${sessionId}::uuid`)) as unknown as {
+        rows: { slack_thread_ts: string }[];
+      }
+    ).rows.map((row) => row.slack_thread_ts);
+
+  test("alone at the top of the channel, a linked member's press opens its task as theirs in the card's thread, judged in the channel's conversation", async () => {
+    const stage = await lookAroundCardStage(
+      db,
+      await proposalPressStage(db),
+      "alone",
+    );
+    const { userId, slackUserId } = await stage.member();
+    const wired = wiredProposalPresses(db, stage);
+
+    await wired.press(slackUserId);
+    expect(await wired.results(1)).toEqual(["proposal:started"]);
+    expect(spawns(wired)).toEqual([stage.conversationId]);
+    expect(wired.posts).toEqual([]);
+    expect(wired.created).toHaveLength(1);
+    expect(wired.created[0]?.caller).toMatchObject({ actor: { userId } });
+    expect(await proposalRow(db, stage.proposalId)).toMatchObject({
+      state: "started",
+      started_by_user_id: userId,
+      started_session_id: wired.created[0]?.sessionId ?? "none",
+      start_post_ts: null,
+    });
+    expect(await requestThread(wired.created[0]?.sessionId)).toEqual([
+      stage.cardTs,
+    ]);
+  });
+
+  const switchTo = (agentId: string, rollout: string) =>
+    db.execute(
+      sql`UPDATE agents SET conversation_rollout = ${rollout} WHERE id = ${agentId}::uuid`,
+    );
+
+  test.each(["off", "shadow"])(
+    "with the agent's conversation switch at %s its press opens the task all the same, while a conversation's proposal stays as it was",
+    async (rollout) => {
+      const conversation = await proposalPressStage(db);
+      await switchTo(conversation.agentId, rollout);
+      const { slackUserId } = await conversation.member();
+      const before = wiredProposalPresses(db, conversation);
+      await before.press(slackUserId);
+      expect(await before.results(1)).toEqual(["proposal:unavailable"]);
+      expect(before.created).toEqual([]);
+
+      const card = await lookAroundCardStage(db, conversation, "alone");
+      const wired = wiredProposalPresses(db, card);
+      await wired.press(slackUserId);
+      expect(await wired.results(1)).toEqual(["proposal:started"]);
+      expect(await requestThread(wired.created[0]?.sessionId)).toEqual([
+        card.cardTs,
+      ]);
+    },
+  );
+
+  test.each([
+    [
+      "the workspace emergency-stopped",
+      "workspaceStopped",
+      (s: ProposalPressStage) =>
+        sql`UPDATE workspaces SET settings = '{"kill_switch":true}'::jsonb
+          WHERE id = ${s.workspaceId}::uuid`,
+    ],
+    [
+      "the agent paused, as its emergency stop leaves it,",
+      "agentInactive",
+      (s: ProposalPressStage) =>
+        sql`UPDATE agents SET status = 'paused' WHERE id = ${s.agentId}::uuid`,
+    ],
+    [
+      "the agent deleted",
+      "agentInactive",
+      (s: ProposalPressStage) =>
+        sql`UPDATE agents SET status = 'archived' WHERE id = ${s.agentId}::uuid`,
+    ],
+    [
+      "the channel emergency-stopped",
+      "emergencyStop",
+      (s: ProposalPressStage) =>
+        sql`UPDATE surface_bindings SET mode = 'off',
+          emergency_stopped_at = now(), emergency_stop_reason = 'stop'
+          WHERE agent_id = ${s.agentId}::uuid`,
+    ],
+    [
+      "the channel switched off",
+      "channelOff",
+      (s: ProposalPressStage) =>
+        sql`UPDATE surface_bindings SET mode = 'off'
+          WHERE agent_id = ${s.agentId}::uuid`,
+    ],
+  ] as const)(
+    "with the switch off, %s still holds it back: its presser is told %s, and the press is noted",
+    async (_name, line, stop) => {
+      const stage = await lookAroundCardStage(
+        db,
+        await proposalPressStage(db),
+        "alone",
+      );
+      await switchTo(stage.agentId, "off");
+      await db.execute(stop(stage));
+      const { slackUserId } = await stage.member();
+      const wired = wiredProposalPresses(db, stage);
+
+      await wired.press(slackUserId);
+      expect(await wired.results(1)).toEqual(["proposal:refused"]);
+      expect(wired.ephemerals).toEqual([
+        { userId: slackUserId, text: SLACK_NOTICE_MESSAGES.en[line] },
+      ]);
+      expect(wired.created).toEqual([]);
+      expect(await proposalRow(db, stage.proposalId)).toMatchObject({
+        state: "open",
+        pressed_at: expect.any(Date),
+      });
+    },
+  );
+
+  test("in its run's list, a press puts up one post of its own at the top of the channel, in its agent's language when the presser chose none, and its task opens there once", async () => {
+    const stage = await lookAroundCardStage(
+      db,
+      await proposalPressStage(db),
+      "listed",
+    );
+    // Releases are insert-only; the stage makes its own with no language.
+    await client.exec(`SET session_replication_role = replica;
+      UPDATE agent_releases SET runtime_config_snapshot =
+        runtime_config_snapshot || '{"language": "ja"}'::jsonb
+        WHERE agent_id = '${stage.agentId}';
+      SET session_replication_role = origin`);
+    const { userId, slackUserId } = await stage.member();
+    const wired = wiredProposalPresses(db, stage);
+
+    await wired.press(slackUserId);
+    expect(await wired.results(1)).toEqual(["proposal:started"]);
+    expect(wired.posts).toHaveLength(1);
+    expect(wired.posts[0]?.threadTs).toBe("");
+    expect(wired.posts[0]?.text).toContain(
+      SLACK_NOTICE_MESSAGES.ja.lookAroundStartPost,
+    );
+    expect(await proposalRow(db, stage.proposalId)).toMatchObject({
+      state: "started",
+      started_by_user_id: userId,
+      started_session_id: wired.created[0]?.sessionId ?? "none",
+      start_post_ts: START_POST_TS,
+    });
+    expect(await requestThread(wired.created[0]?.sessionId)).toEqual([
+      START_POST_TS,
+    ]);
+
+    await wired.press(slackUserId);
+    expect(await wired.results(2)).toEqual([
+      "proposal:already_started",
+      "proposal:started",
+    ]);
+    expect(wired.posts).toHaveLength(1);
+    expect(wired.created).toHaveLength(1);
+  });
+
+  test("in its run's list, a second press while the first one's post is going up puts up none; Slack refusing that post lets the next press put one up", async () => {
+    const stage = await lookAroundCardStage(
+      db,
+      await proposalPressStage(db),
+      "listed",
+    );
+    const { slackUserId } = await stage.member();
+    const wired = wiredProposalPresses(db, stage);
+    const slack = Promise.withResolvers<object>();
+    wired.answerNextPost(slack.promise);
+
+    await wired.press(slackUserId);
+    while (wired.posts.length === 0) await Bun.sleep(5);
+    await wired.press(slackUserId);
+    expect(await wired.results(1)).toEqual(["proposal:already_started"]);
+    slack.resolve({ ok: false, error: "channel_not_found" });
+    expect(await wired.results(2)).toEqual([
+      "proposal:already_started",
+      "proposal:started",
+    ]);
+    expect(wired.posts).toHaveLength(1);
+    expect(wired.created).toEqual([]);
+
+    await wired.press(slackUserId);
+    await wired.results(3);
+    expect(wired.posts).toHaveLength(2);
+    expect(wired.created).toHaveLength(1);
+    expect(await proposalRow(db, stage.proposalId)).toMatchObject({
+      started_session_id: wired.created[0]?.sessionId ?? "none",
+      start_post_ts: START_POST_TS,
+    });
+  });
+
+  test("in its run's list, a member task.spawn refuses puts up nothing and starts nothing", async () => {
+    const stage = await lookAroundCardStage(
+      db,
+      await proposalPressStage(db),
+      "listed",
+    );
+    const { slackUserId } = await stage.member();
+    const wired = wiredProposalPresses(db, stage, (request) =>
+      request.action === "task.spawn"
+        ? ({
+            outcome: "deny",
+            reason_code: "role",
+            effective_scopes: [],
+          } as unknown as AuthorizationDecision)
+        : ({
+            outcome: "allow",
+            reason_code: "role",
+            effective_scopes: [],
+          } as unknown as AuthorizationDecision),
+    );
+
+    await wired.press(slackUserId);
+    expect(await wired.results(1)).toEqual(["proposal:refused"]);
+    expect(wired.posts).toEqual([]);
+    expect(wired.created).toEqual([]);
+    expect((await proposalRow(db, stage.proposalId))?.state).toBe("open");
+  });
+
+  /** A card alone, its target read as open when proposed or not read then. */
+  const cardWith = async (proposed: "open" | null) => {
+    const stage = await lookAroundCardStage(
+      db,
+      await proposalPressStage(db),
+      "alone",
+    );
+    await db.execute(
+      sql`UPDATE task_proposals SET target_state = ${proposed} WHERE id = ${stage.proposalId}::uuid`,
+    );
+    return stage;
+  };
+  const reasonOf = async (proposalId: string) => {
+    const result = (await db.execute(
+      sql`SELECT withdrawn_reason FROM task_proposals WHERE id = ${proposalId}::uuid`,
+    )) as unknown as { rows: { withdrawn_reason: string | null }[] };
+    return result.rows[0]?.withdrawn_reason ?? null;
+  };
+
+  for (const [now, proposed, reason, line] of [
+    ["gone", null, "target_gone", "proposalTargetGone"],
+    ["closed", "open", "target_closed", "proposalTargetClosed"],
+  ] as const) {
+    test(`its target read again as ${now} (proposed ${proposed ?? "unread"}): withdrawn as ${reason}, its presser told, no task`, async () => {
+      const stage = await cardWith(proposed);
+      const { slackUserId } = await stage.member();
+      const wired = wiredProposalPresses(db, stage);
+      wired.targetReadsAs(now);
+
+      await wired.press(slackUserId);
+      expect(await wired.results(1)).toEqual(["proposal:refused"]);
+      expect(wired.targetReads).toEqual([
+        [
+          {
+            workspaceId: stage.workspaceId,
+            agentId: stage.agentId,
+            sources: [expect.objectContaining({ id: "src-issues" })],
+          },
+          `issue:${stage.proposalId}` as LookAroundTargetKey,
+        ],
+      ]);
+      expect((await proposalRow(db, stage.proposalId))?.state).toBe(
+        "withdrawn",
+      );
+      expect(await reasonOf(stage.proposalId)).toBe(reason);
+      expect(wired.ephemerals).toEqual([
+        { userId: slackUserId, text: SLACK_NOTICE_MESSAGES.en[line] },
+      ]);
+      expect(wired.created).toEqual([]);
+    });
+  }
+
+  test("its target unread now: it stays open for a later press, its presser told to press again, no task", async () => {
+    const stage = await cardWith("open");
+    const { slackUserId } = await stage.member();
+    const wired = wiredProposalPresses(db, stage);
+    wired.targetReadsAs("unknown");
+
+    await wired.press(slackUserId);
+    expect(await wired.results(1)).toEqual(["proposal:refused"]);
+    expect((await proposalRow(db, stage.proposalId))?.state).toBe("open");
+    expect(wired.ephemerals).toEqual([
+      {
+        userId: slackUserId,
+        text: SLACK_NOTICE_MESSAGES.en.proposalTargetUnread,
+      },
+    ]);
+    expect(wired.created).toEqual([]);
+
+    wired.targetReadsAs("open");
+    await wired.press(slackUserId);
+    expect(await wired.results(2)).toEqual([
+      "proposal:refused",
+      "proposal:started",
+    ]);
+  });
+
+  test("closed when proposed and closed now, in a renamed repository, or not to be read: it starts", async () => {
+    for (const [proposed, now] of [
+      [null, "closed"],
+      ["open", "renamed"],
+      ["open", "unchecked"],
+    ] as const) {
+      const stage = await cardWith(proposed);
+      const { slackUserId } = await stage.member();
+      const wired = wiredProposalPresses(db, stage);
+      wired.targetReadsAs(now);
+      await wired.press(slackUserId);
+      expect(await wired.results(1)).toEqual(["proposal:started"]);
+    }
   });
 });
 

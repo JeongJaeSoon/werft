@@ -1280,7 +1280,7 @@ esac
       expect(run.code).toBe(1);
       expect(run.err).toContain("once that head's push run has passed");
       expect(run.err).toContain(
-        "conformance, k8s-smoke, e2e, quickstart and workspace-quota evidence of its own",
+        "conformance, k8s-smoke, e2e, quickstart, workspace-quota, compose-scenes, otel-ingest, web-e2e and web-snapshots evidence of its own",
       );
     });
 
@@ -1933,6 +1933,14 @@ jq -r "$q" "${directory}/$f"
       "workspace-quota": [
         ["workspace-quota", "Workspace suite against a quota-capable daemon"],
       ],
+      "compose-scenes": [
+        ["compose-scenes", "Scenes against the compose stack"],
+      ],
+      "otel-ingest": [
+        ["otel-ingest", "Trace ingest against the compose stack"],
+      ],
+      "web-e2e": [["web-e2e", "Scenes in the browser"]],
+      "web-snapshots": [["web-snapshots", "Screens against the baseline"]],
     };
     const passing = (only: string, attempt = 1): JobRow[] =>
       (want[only] ?? []).map(([name, step]) => ({
@@ -1958,6 +1966,12 @@ jq -r "$q" "${directory}/$f"
       expect(steps("workspace-quota")).toContain(
         "Workspace suite against a quota-capable daemon",
       );
+      for (const job of ["compose-scenes", "otel-ingest", "web-e2e"])
+        expect(steps(job)).toContain(want[job]?.[0]?.[1]);
+      // A run that only takes a new baseline goes by another name.
+      expect(steps("web-snapshots")).toContain(
+        `\${{ inputs.update_snapshots && 'Screens for a new baseline' || 'Screens against the baseline' }}`,
+      );
       expect(ci.jobs.e2e?.name).toBe(`e2e (scenario \${{ matrix.shard }}/3)`);
       expect(ci.jobs.quickstart?.name).toBe(
         `quickstart (\${{ matrix.guide }})`,
@@ -1977,6 +1991,25 @@ jq -r "$q" "${directory}/$f"
         `release_suites=(${Object.keys(want).join(" ")})`,
       );
     });
+
+    test.each(["compose-scenes", "otel-ingest", "web-e2e", "web-snapshots"])(
+      "a %s that failed, was cancelled or has no result holds the release",
+      (only) => {
+        const [row] = passing(only);
+        for (const rows of [
+          [{ ...row!, conclusion: "failure" }],
+          [{ ...row!, conclusion: "cancelled" }],
+          [],
+        ]) {
+          const result = apiRun(["suite", only], {
+            runs: [run(42)],
+            jobs: { "42": rows },
+          });
+          expect(result.code).toBe(1);
+          expect(result.err).toContain(`only=${only}`);
+        }
+      },
+    );
 
     test.each(Object.keys(want))(
       "suite %s passes on a push or manual run of this commit where every job ran its tests",
@@ -2102,18 +2135,13 @@ jq -r "$q" "${directory}/$f"
       );
     });
 
-    test("suites needs all three, each from a run of its own if need be, and names what is missing", () => {
+    test("suites needs every one, each from a run of its own if need be, and names what is missing", () => {
+      const suites = Object.keys(want);
       const split = apiRun("suites", {
-        runs: [
-          run(41, "workflow_dispatch"),
-          run(42, "workflow_dispatch"),
-          run(43),
-        ],
-        jobs: {
-          "43": passing("e2e"),
-          "42": passing("quickstart"),
-          "41": passing("workspace-quota"),
-        },
+        runs: suites.map((_, i) => run(41 + i, "workflow_dispatch")),
+        jobs: Object.fromEntries(
+          suites.map((only, i) => [String(41 + i), passing(only)]),
+        ),
       });
       expect(split.code).toBe(0);
       const missing = apiRun("suites", {
@@ -2123,7 +2151,7 @@ jq -r "$q" "${directory}/$f"
       expect(missing.code).toBe(1);
       expect(missing.out).toContain("e2e: passed in ci.yml run 42");
       expect(missing.err).toContain(
-        `${sha} has no pass of: quickstart, workspace-quota`,
+        `${sha} has no pass of: ${suites.slice(1).join(", ")}`,
       );
       expect(
         apiRun("suites", { runs: [run(42)], jobs: { "42": all() } }).code,
