@@ -9,6 +9,7 @@ import * as schema from "../schema.ts";
 import { budgetAccounts, installationConfig } from "../schema.ts";
 import { createPostgresInstallationConfigStore } from "../sessions/installation-config.ts";
 import { createBudgetLedger } from "../testing/budget-ledger.ts";
+import { insertInstallationManager } from "../testing/installation-manager.ts";
 import { saveBudgetLimit } from "./budget-accounts.ts";
 import {
   budgetMonthStart,
@@ -17,6 +18,7 @@ import {
   pendingBudgetTimeZoneChange,
 } from "./budget-month.ts";
 
+const managerId = crypto.randomUUID();
 let client: PGlite;
 let db: Database;
 
@@ -25,6 +27,7 @@ beforeEach(async () => {
   // Teams, workspaces and receipts' owners are not under test.
   await client.exec("SET session_replication_role = replica");
   db = drizzle(client, { schema }) as unknown as Database;
+  await insertInstallationManager(db, WORKSPACE, managerId);
 }, 60_000);
 
 afterEach(async () => {
@@ -90,7 +93,7 @@ const saveZone = (zone: string) =>
   store().setValues({
     values: { budget_time_zone: zone },
     audit: {
-      userId: crypto.randomUUID(),
+      userId: managerId,
       workspaceId: WORKSPACE,
       receiptId: crypto.randomUUID(),
       requestId: crypto.randomUUID(),
@@ -497,34 +500,39 @@ type GridRow = {
   keyBeforeStart: string;
 };
 
+const monthAt = { at: utc(sql`g.at`), key: budgetMonthStart(sql`g.at`) };
+
 /**
- * Every hour from `from` to `to`, and each saved change's instant and 1 ms
- * either side: the month each falls in, where that month begins, the month
- * named there and 1 ms before it. Every zone here is a whole number of hours
- * from UTC, daylight saving included, so each month begins on the hour and a
- * finer grid would find nothing an hourly one does not.
+ * Every hour, plus each saved change and 1 ms on either side. Every zone here
+ * is a whole number of hours from UTC, daylight saving included, so each month
+ * begins on the hour and a finer grid would find nothing an hourly one does not.
+ */
+function instants(from: string, to: string) {
+  return sql`(SELECT generate_series(${from}::timestamptz, ${to}::timestamptz, interval '1 hour') AS at
+        UNION SELECT (entry ->> 'applies_from')::timestamptz + steps.step
+        FROM ${installationConfig} AS history
+        CROSS JOIN LATERAL jsonb_array_elements(history.value) AS entry
+        CROSS JOIN (VALUES (interval '-1 millisecond'), (interval '0'),
+          (interval '1 millisecond')) AS steps(step)
+        WHERE history.key = 'budget_time_zone_changes') AS g`;
+}
+
+/**
+ * The month each instant falls in, where that month begins, the month named
+ * there and 1 ms before it.
  */
 async function grid(from: string, to: string): Promise<GridRow[]> {
   const start = budgetMonthStartInstant(sql`g.at`);
   return db
     .select({
-      at: utc(sql`g.at`),
-      key: budgetMonthStart(sql`g.at`),
+      ...monthAt,
       start: utc(start),
       startKey: budgetMonthStart(start),
       keyBeforeStart: budgetMonthStart(
         sql`(${start}) - interval '1 millisecond'`,
       ),
     })
-    .from(
-      sql`(SELECT generate_series(${from}::timestamptz, ${to}::timestamptz, interval '1 hour') AS at
-        UNION SELECT (entry ->> 'applies_from')::timestamptz + steps.step
-        FROM ${installationConfig} AS history
-        CROSS JOIN LATERAL jsonb_array_elements(history.value) AS entry
-        CROSS JOIN (VALUES (interval '-1 millisecond'), (interval '0'),
-          (interval '1 millisecond')) AS steps(step)
-        WHERE history.key = 'budget_time_zone_changes') AS g`,
-    )
+    .from(instants(from, to))
     .orderBy(sql`g.at`);
 }
 
@@ -576,7 +584,7 @@ async function savedInTurn(
 ) {
   const before = new Map<string, string>();
   for (const [iso, zone] of saves) {
-    for (const row of await grid(from, iso)) {
+    for (const row of await db.select(monthAt).from(instants(from, iso))) {
       if (row.at < iso && !before.has(row.at)) before.set(row.at, row.key);
     }
     await at(iso, () => saveZone(zone));

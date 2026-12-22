@@ -64,6 +64,7 @@ import {
   useChannelNames,
   usePeopleNames,
 } from "./routines.tsx";
+import { agentWorkspaceMcpQuery } from "./workspace-mcp.tsx";
 
 type RoutineDetail = components["schemas"]["RoutineDetail"];
 type RoutineRun = RoutineDetail["runs"][number];
@@ -164,6 +165,58 @@ function RoutinePage({
       runs={pages.data?.pages.flatMap((page) => page.runs) ?? []}
       runsState={pages}
     />
+  );
+}
+
+type Source = NonNullable<Routine["sources"]>[number];
+
+const SOURCE_LINE = {
+  code: "agent.routines.source.code",
+  issues: "agent.routines.source.issues",
+  ci: "agent.routines.source.ci",
+} as const satisfies Record<"code" | "issues" | "ci", MessageKey>;
+
+// A workspace MCP server is named from the agent's list, which only its
+// managers and managing team read; anyone else sees the server's id.
+function SourceList({
+  agentId,
+  sources,
+}: {
+  readonly agentId: string;
+  readonly sources: readonly Source[];
+}) {
+  const { t } = useI18n();
+  const { client } = useWerft();
+  const servers = useQuery({
+    ...agentWorkspaceMcpQuery(client, agentId),
+    enabled: sources.some((source) => source.kind === "connector"),
+  });
+  const serverName = (id: string) =>
+    servers.data?.items.find((server) => server.server_id === id)?.name ?? id;
+  const line = (source: Source) => {
+    switch (source.kind) {
+      case "code":
+      case "issues":
+      case "ci":
+        return t(SOURCE_LINE[source.kind], {
+          repository: source.repository_id,
+        });
+      case "connector":
+        return t("agent.routines.source.connector", {
+          server: serverName(source.server_id),
+        });
+      case "past_tasks":
+        return t("agent.routines.source.past_tasks");
+    }
+  };
+  return (
+    <ul className="m-0 flex min-w-0 flex-col gap-1 p-0">
+      {sources.map((source) => (
+        <li key={source.id} className="wrap-anywhere">
+          {line(source)}
+        </li>
+      ))}
+    </ul>
   );
 }
 
@@ -338,6 +391,19 @@ function RoutineView({
               label: t("agent.routines.column.maker"),
               value: makerName(t, names, routine),
             },
+            ...(routine.sources === null
+              ? []
+              : [
+                  {
+                    label: t("agent.routines.detail.sources"),
+                    value: (
+                      <SourceList
+                        agentId={agent.id}
+                        sources={routine.sources}
+                      />
+                    ),
+                  },
+                ]),
             ...(routine.state === "paused" && pausedWhy
               ? [
                   {
