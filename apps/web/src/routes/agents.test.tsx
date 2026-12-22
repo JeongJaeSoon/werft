@@ -392,6 +392,7 @@ function costedAgents() {
     active_release_id: crypto.randomUUID(),
     activation_revision: 0,
     activation: "active" as const,
+    updated_at: "2026-12-02T00:30:00.000Z",
     summary,
   });
   const on = agent(
@@ -471,7 +472,7 @@ describe("에이전트 목록", () => {
       ["지금", "nowrap", undefined],
       ["담당 팀", "default", "0.8"],
       ["모델", "nowrap", "0.8"],
-      ["릴리스", "nowrap", "0.8"],
+      ["마지막 변경", "nowrap", "0.8"],
       ["30일 비용", "numeric", undefined],
     ]);
     await waitFor(() => expect(cellsOf("배포 지기")[7]).toBe("$96.40"));
@@ -481,7 +482,7 @@ describe("에이전트 목록", () => {
       "진행 중 2 · 답변 대기 1",
       "플랫폼 팀",
       "claude-sonnet-5-5",
-      "v9 · 12월 2일",
+      "12월 2일",
       "$96.40",
     ]);
     // The model is a mono tag; the avatar beside the name is decoration.
@@ -738,13 +739,13 @@ describe("에이전트 목록", () => {
     [
       "en",
       ["Agent", "About", "Status", "Now", "Managing team"],
-      ["On", "In progress 2 · Waiting for an answer 1", "v9 · Dec 2"],
+      ["On", "In progress 2 · Waiting for an answer 1", "Dec 2"],
       ["4 items", "Total cost"],
     ],
     [
       "ja",
       ["エージェント", "紹介", "状態", "現在", "担当チーム"],
-      ["オン", "進行中 2 · 回答待ち 1", "v9 · 12月2日"],
+      ["オン", "進行中 2 · 回答待ち 1", "12月2日"],
       ["4件", "費用合計"],
     ],
   ] as const)(
@@ -1350,6 +1351,7 @@ describe("에이전트 목록 탭과 검색", () => {
       active_release_id: crypto.randomUUID(),
       activation_revision: 0,
       activation: "active" as const,
+      updated_at: "2026-12-02T00:30:00.000Z",
       summary: {
         version: {
           version_no: 1,
@@ -1450,13 +1452,13 @@ describe("에이전트 목록 탭과 검색", () => {
     expect(all).toEqual([
       "진행 중 3 · 답변 대기 0",
       "claude-sonnet-5-5",
-      "v1 · 12월 2일",
+      "12월 2일",
     ]);
     const allSecond = await columns("두 번째");
     expect(allSecond).toEqual([
       "진행 중 1 · 답변 대기 0",
       "claude-haiku-5-5",
-      "v1 · 12월 2일",
+      "12월 2일",
     ]);
     await showList(await setupUser(), "관리하는 에이전트 2");
     await waitFor(async () => expect(await columns()).toEqual(all));

@@ -378,12 +378,16 @@ describe("에이전트 명단 (/dm)", () => {
         routine_count: 3,
       },
     });
-    renderAt("/dm", server({ agents: [deploy] }));
+    const changed = { ...deploy, updated_at: "2026-12-10T00:30:00.000Z" };
+    renderAt("/dm", server({ agents: [changed] }));
     await rowNames();
     const panel = panelOf();
     expect(await panel.findByText("$132.75")).toBeDefined();
     expect(panel.getByText("claude-opus-5-5")).toBeDefined();
-    expect(panel.getByText("2026-12-10_09:30:00")).toBeDefined();
+    expect(panel.getByText("마지막 변경")).toBeDefined();
+    expect(panel.getByText("12월 10일")).toBeDefined();
+    // The release's label and number are not drawn anywhere.
+    expect(panel.queryByText(/2026-12-10_09:30:00|릴리스/)).toBeNull();
     expect(panel.getByText("Slack 채널 3 · 저장소 2")).toBeDefined();
     expect(panel.getByText("3")).toBeDefined();
     expect(panel.getByText("74")).toBeDefined();
