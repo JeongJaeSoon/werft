@@ -103,6 +103,16 @@ The new role takes effect immediately and writes a `change_member_role` receipt 
 
 For session takeover and suspending an account across the installation, see [Offboarding members and taking over sessions](/run-server/self-hosting/users-and-keys#5-offboarding-members-and-taking-over-sessions).
 
+### Revoke a member's personal API key
+
+When a member's personal API key has leaked, you can revoke that one key. Their web sign-in and other keys keep working.
+
+1. On the **Members** screen, choose **Personal API keys** in the member's row menu. You see each key's name, when it was created and when it was last used; the key value appears nowhere.
+2. Choose **Revoke** on the key, enter a reason (1–1,000 characters) and choose **Revoke key**. This cannot be undone, and the key gets `401` from its next request.
+3. The key's owner sees under **Personal settings › API keys** that an admin revoked it, when, and why. Who revoked it is kept in the audit log only.
+
+Another admin can revoke the primary owner's key too. Only a signed-in admin can do this, never an API key. It writes a `revoke_api_key` receipt.
+
 ### Member change error codes
 
 | Status · Code | Cause |
