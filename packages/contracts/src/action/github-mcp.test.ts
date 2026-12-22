@@ -30,7 +30,31 @@ import {
   listedGitHubMcpTools,
   listedRepositorySchema,
   PUSH_CLASS_VALUES,
+  repositoryAttachmentSchema,
+  waitedRepositoryAttachmentSchema,
 } from "./github-mcp.ts";
+
+test("old attachment readers ignore command text and old responses still parse", () => {
+  const old = {
+    repository_id: "docs",
+    status: "attached",
+    branch: "main",
+    commit: "abc",
+    failure: null,
+    already_attached: false,
+    receipt_id: "receipt",
+    final: true,
+  };
+  const current = { ...old, repository_instructions: "Prepare docs" };
+  expect(waitedRepositoryAttachmentSchema.parse(old)).toEqual(old);
+  expect(waitedRepositoryAttachmentSchema.parse(current)).toEqual(current);
+  expect(
+    repositoryAttachmentSchema.extend({ final: z.boolean() }).parse(current),
+  ).toEqual(old);
+  expect(repositoryAttachmentSchema.parse(current)).not.toHaveProperty(
+    "repository_instructions",
+  );
+});
 
 const off: AgentGitHub["features"] = {
   workflows: false,

@@ -264,6 +264,7 @@ function harness(state: Partial<GitHubMcpSessionState> = {}) {
     pullRequestOpener: async () => null,
   };
   const attachmentStore = memoryAttachmentStore();
+  const configurationReads: string[] = [];
   const attachContext = attachmentContext();
   const services = (authorization: AuthorizationPolicy): GitHubMcpServices => {
     policies.push(authorization);
@@ -414,6 +415,20 @@ function harness(state: Partial<GitHubMcpSessionState> = {}) {
       }),
       attachments: createRepositoryAttachmentService({
         store: attachmentStore,
+        configuration: {
+          async read(key) {
+            configurationReads.push(key.repositoryId);
+            return { outcome: "ok" };
+          },
+          async deliver({ repositoryId }, refresh) {
+            await refresh({
+              workspaceId: "owner-a",
+              repositoryId,
+              branch: "trunk",
+            });
+            return "Prepare docs";
+          },
+        },
         context: { context: async () => attachContext },
         catalog: attachCatalog,
       }),
@@ -474,6 +489,7 @@ function harness(state: Partial<GitHubMcpSessionState> = {}) {
     gate,
     workStore,
     attachmentStore,
+    configurationReads,
     control,
     forge,
   };
@@ -1831,7 +1847,9 @@ describe("attach_repository", () => {
       status: "attached",
       already_attached: true,
       final: true,
+      repository_instructions: "Prepare docs",
     });
+    expect(h.configurationReads).toEqual(["docs"]);
     expect(performance.now() - started).toBeLessThan(500);
   });
 
@@ -2057,6 +2075,7 @@ describe("get_pull_request (94S-1453)", () => {
       payload(await h.call("get_pull_request", { push_request_id: PUSH })),
     ).toEqual({ body: { ok: true, result: { number: 7, untrusted: true } } });
     expect(h.reads).toEqual([{ sessionId: SESSION, pushRequestId: PUSH }]);
+    expect(h.configurationReads).toEqual([]);
     for (const args of [{}, { push_request_id: PUSH, number: 7 }]) {
       expect(payload(await h.call("get_pull_request", args))).toMatchObject({
         isError: true,
