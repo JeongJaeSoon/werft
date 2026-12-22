@@ -171,7 +171,15 @@ RUN mkdir -p /tmp/gh/bin \
     -o /tmp/gh/bin/gh ./cmd/gh \
   && cp LICENSE /tmp/gh/LICENSE
 
+FROM ${BUN_IMAGE} AS engine-guard
+RUN apt-get update --error-on=any \
+  && apt-get install -y --no-install-recommends gcc libc6-dev
+COPY apps/worker/engine-guard.c /tmp/engine-guard.c
+RUN gcc -Wall -Wextra -Werror -shared -fPIC -o /engine-guard.so /tmp/engine-guard.c
+
 FROM ${BUN_IMAGE} AS runtime
+COPY --from=engine-guard --chmod=0555 /engine-guard.so /usr/local/lib/werft-engine-guard.so
+ENV WERFT_ENGINE_GUARD=/usr/local/lib/werft-engine-guard.so
 # git: workspace checkout, bundles and the tools Claude Code shells out to.
 # ca-certificates: the egress proxy tunnels TLS, the worker still verifies it.
 # tini: see ENTRYPOINT.

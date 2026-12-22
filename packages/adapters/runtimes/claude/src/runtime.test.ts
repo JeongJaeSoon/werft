@@ -1437,6 +1437,61 @@ describe("Claude SDK adapter options", () => {
     expect(printed).toBe("placeholder");
   }, 10_000);
 
+  test.skipIf(process.platform !== "linux" || process.getuid?.() === 0)(
+    "the engine preload protects procfs before the key is sent and stays out of tool environments",
+    async () => {
+      const directory = mkdtempSync(join(tmpdir(), "engine-guard-"));
+      const previous = process.env.WERFT_ENGINE_GUARD;
+      try {
+        const guard = join(directory, "guard.so");
+        const source = new URL(
+          "../../../../../apps/worker/engine-guard.c",
+          import.meta.url,
+        ).pathname;
+        const compile = Bun.spawnSync([
+          "cc",
+          "-shared",
+          "-fPIC",
+          "-o",
+          guard,
+          source,
+        ]);
+        expect(compile.stderr.toString()).toBe("");
+        expect(compile.exitCode).toBe(0);
+        process.env.WERFT_ENGINE_GUARD = guard;
+        const options = buildSdkOptions(config, {
+          onPermission: async () => ({ behavior: "allow" }),
+        });
+        const child = options.spawnClaudeCodeProcess?.({
+          command: "/bin/sh",
+          args: [
+            "-c",
+            `read -r key <&3 || exit 1
+            /bin/sh -c '
+              test -z "$LD_PRELOAD" &&
+              ! ( : < "/proc/$1/environ" ) &&
+              ! ( : < "/proc/$1/mem" )
+            ' sh "$$" || exit 2
+            printf "%s" "$key"`,
+          ],
+          env: {},
+          signal: AbortSignal.timeout(5_000),
+        });
+        if (child === undefined) throw new Error("no spawn");
+        let printed = "";
+        for await (const chunk of child.stdout) {
+          printed += Buffer.from(chunk).toString();
+        }
+        expect(printed).toBe("placeholder");
+      } finally {
+        if (previous === undefined) delete process.env.WERFT_ENGINE_GUARD;
+        else process.env.WERFT_ENGINE_GUARD = previous;
+        rmSync(directory, { recursive: true, force: true });
+      }
+    },
+    10_000,
+  );
+
   test("an engine that exits at once reports its exit to the listener the SDK adds after spawn", async () => {
     const options = buildSdkOptions(config, {
       onPermission: async () => ({ behavior: "allow" }),

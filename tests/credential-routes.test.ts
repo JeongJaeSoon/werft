@@ -462,7 +462,34 @@ describe("credential routes end to end", () => {
     expect(JSON.stringify(claim)).not.toContain(providerValue);
     expect(claim.runtime_config.provider.auth.kind).toBe("egress_token");
 
-    const { environment, results } = await engineTurn(claim, credentialUrl);
+    const prior = process.env.WERFT_ENGINE_GUARD;
+    let run: Awaited<ReturnType<typeof engineTurn>>;
+    try {
+      if (process.platform === "linux" && process.getuid?.() !== 0) {
+        scratch = await mkdtemp(join(tmpdir(), "engine-guard-turn-"));
+        const guardPath = join(scratch, "guard.so");
+        const source = new URL(
+          "../apps/worker/engine-guard.c",
+          import.meta.url,
+        );
+        const compile = Bun.spawnSync([
+          "cc",
+          "-shared",
+          "-fPIC",
+          "-o",
+          guardPath,
+          source.pathname,
+        ]);
+        expect(compile.stderr.toString()).toBe("");
+        expect(compile.exitCode).toBe(0);
+        process.env.WERFT_ENGINE_GUARD = guardPath;
+      }
+      run = await engineTurn(claim, credentialUrl);
+    } finally {
+      if (prior === undefined) delete process.env.WERFT_ENGINE_GUARD;
+      else process.env.WERFT_ENGINE_GUARD = prior;
+    }
+    const { environment, results } = run;
     expect(JSON.stringify(environment)).not.toContain(providerValue);
     expect(environment.ANTHROPIC_BASE_URL).toBe(`${credentialUrl}/provider`);
     expect(results).toHaveLength(1);

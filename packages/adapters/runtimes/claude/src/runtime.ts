@@ -23,6 +23,7 @@ import {
 } from "./classifier-grants.ts";
 import type { ClaudeRuntimeConfig } from "./config.ts";
 import type { DriverRun, RuntimeHooks } from "./driver.ts";
+import { engineGuardPath, waitForEngineGuard } from "./engine-guard.ts";
 import {
   engineAllowedTools,
   MCP_RESOURCE_TOOLS,
@@ -773,9 +774,11 @@ function spawnEngine(
   processObserver: RuntimeProcessObserver | undefined,
 ): SpawnedProcess {
   const events = new EventEmitter();
+  const guard = engineGuardPath();
   const child = Bun.spawn([options.command, ...options.args], {
     ...(options.cwd === undefined ? {} : { cwd: options.cwd }),
-    env: options.env,
+    env:
+      guard === undefined ? options.env : { ...options.env, LD_PRELOAD: guard },
     signal: options.signal,
     // The SDK reads stderr only from a process it spawned itself.
     stdio:
@@ -795,8 +798,9 @@ function spawnEngine(
       if (events.listenerCount("error") > 0) events.emit("error", error);
     },
   );
-  const descriptor = child.stdio[ENGINE_API_KEY_DESCRIPTOR];
-  if (apiKey !== undefined && typeof descriptor === "number") {
+  const sendKey = () => {
+    const descriptor = child.stdio[ENGINE_API_KEY_DESCRIPTOR];
+    if (apiKey === undefined || typeof descriptor !== "number") return;
     const line = Buffer.from(`${apiKey}\n`);
     try {
       let written = 0;
@@ -810,7 +814,9 @@ function spawnEngine(
       // already gone; either way, stopping it is what reports the failure.
       child.kill();
     }
-  }
+  };
+  if (guard === undefined) sendKey();
+  else void waitForEngineGuard(child.pid).then(sendKey, () => child.kill());
   const input = child.stdin;
   const stdin = new Writable({
     write(chunk, _encoding, callback) {
