@@ -3,7 +3,7 @@ import type {
   WerftConfig,
   WerftConfigReadOutcome,
 } from "@werft-ai/contracts";
-import { mergeWerftConfigs } from "../agents/werft-config/merge.ts";
+import { mergeWerftConfigs } from "../agents/index.ts";
 import type { InstalledIsolation } from "./ports/execution-backend.ts";
 import type { WorkerIsolationChoice } from "./worker-isolation.ts";
 
