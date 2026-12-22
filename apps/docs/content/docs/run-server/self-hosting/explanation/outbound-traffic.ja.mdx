@@ -60,7 +60,7 @@ worker が Werft 自身へ送るリクエスト（worker gateway と、設定し
 
 GitHub ツールは、App に与えた権限と、エージェントでオンにしたリポジトリの範囲でだけ動作します。リポジトリスイッチを初めてオンにすると、push ポリシーは `allow` で保存されます（[GitHub 連携](/integrations/github)）。登録したリポジトリの Git ホストには、セッション内の `git push` は届きません。別のホストを許可するアドレスとして開き、セッションがキーを持っている場合は、push が届くことがあります。
 
-ワークスペースの admin が登録した [API 接続](/agents/network-access#api-connections)をエージェントでオンにすると、そのアドレスが開きます。egress proxy は HTTPS を検査するリクエストにだけ保存済みのキーを付け、リクエストごとに 1 行を記録します。既定ではすべてのエージェントでオフです。
+ワークスペースの admin が [API 接続](/agents/network-access#api-connections)を登録すると、そのアドレスが開きます。ワークスペースの接続はすべてのエージェントに、エージェントの接続はそのエージェントだけに適用されます。エージェント管理者が登録した接続は[新しいアドレスを開きません](/agents/network-access#api-connection-addresses)。egress proxy は HTTPS を検査するリクエストにだけ保存済みのキーを付け、リクエストごとに 1 行を記録します。
 
 ## モデル通信 [#model]
 

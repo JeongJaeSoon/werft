@@ -60,7 +60,7 @@ The container holds only a Werft token that works for that run. The egress proxy
 
 GitHub tools work only within the permissions given to the App and the repositories turned on for the agent. Turning a repository switch on for the first time saves the push policy as `allow` ([GitHub integration](/integrations/github)). A `git push` inside a session does not reach the Git host of a registered repository. If another host is opened as an allowed address and the session holds a key, a push can reach it.
 
-When a workspace admin registers an [API connection](/agents/network-access#api-connections) and switches it on for an agent, its address opens. The egress proxy adds the stored key only to requests whose HTTPS it inspects, and records one row for each request. Every connection is off for every agent by default.
+When a workspace admin registers an [API connection](/agents/network-access#api-connections), its address opens. A workspace connection applies to every agent, and an agent connection to that agent only. A connection an agent admin registers [opens no new address](/agents/network-access#api-connection-addresses). The egress proxy adds the stored key only to requests whose HTTPS it inspects, and records one row for each request.
 
 ## Model traffic [#model]
 
