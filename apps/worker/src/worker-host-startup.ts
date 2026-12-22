@@ -517,12 +517,10 @@ export class WorkerStartup {
       plan.mode === "resume"
         ? (plan.restoredRevision ?? claim.restore?.revision ?? null)
         : null;
-    const unrestored =
-      plan.mode === "resume" && restored !== null ? plan.unrestored : undefined;
-    const stash =
-      plan.mode === "resume" && restored !== null
-        ? plan.stashLeftOut
-        : undefined;
+    // A resume is always of a revision: its claim named the one to restore.
+    const resumed = plan.mode === "resume" ? plan : undefined;
+    const unrestored = resumed?.unrestored;
+    const stash = resumed?.stashLeftOut;
     this.unrestoredLine = firstInputLine(
       this.unrestoredLine,
       unrestored,

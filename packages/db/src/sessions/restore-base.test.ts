@@ -146,6 +146,7 @@ describe("a session its repository refused", () => {
     };
 
     await stoppedAs("execution_gone");
+    expect(told).toEqual([]);
     await stoppedAs("remote_base_refused");
 
     expect(told).toEqual([

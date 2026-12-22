@@ -490,6 +490,38 @@ describe("WorkerHost ready report", () => {
     expect(runtime.inputs[0]?.message).toContain("git stash entry");
   });
 
+  test.each([
+    ["with nothing left out to drop", "BAD_REQUEST", false],
+    ["for another reason than its body", "REQUEST_STALE", true],
+  ] as const)(
+    "a ready refused %s is not sent again",
+    async (_, code, leftOut) => {
+      class RefusingOnce extends FakeWorkerGateway {
+        override async ready(
+          request: Parameters<FakeWorkerGateway["ready"]>[0],
+        ) {
+          this.readies.push(request);
+          if (this.readies.length > 1) return { activated: true };
+          throw new WorkerGatewayRequestError(400, code, "refused", false);
+        }
+      }
+      const gateway = new RefusingOnce({ restore: RESTORE });
+      gateway.checkpointRevision = RESTORE.revision;
+      const { host, runtime } = harness([{ type: "await-input" }], {
+        checkpoints: leftOut
+          ? resumedLeavingOut(gateway)
+          : resumedOn(gateway, RESTORE.revision),
+        gateway,
+      });
+      gateway.enqueue("go on");
+
+      await host.runLoop().catch(() => {});
+
+      expect(gateway.readies).toHaveLength(1);
+      expect(runtime.inputs).toEqual([]);
+    },
+  );
+
   test("a restore reports the revision it loaded, not the claim's pointer", async () => {
     const gateway = restoredGateway();
     const { host } = harness(
