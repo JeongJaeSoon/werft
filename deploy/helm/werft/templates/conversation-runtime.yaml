@@ -1,4 +1,4 @@
-{{- if .Values.conversationRuntime.enabled }}
+{{- if include "ap.conversationRuntimeOn" . }}
 {{- $health := list "bun" "run" "apps/worker/src/conversation/main.ts" "--health" -}}
 {{- /* The proxy Service's address, from the Service variables the kubelet
 sets: the Pod has no resolver to ask for its name. */ -}}
@@ -7,8 +7,7 @@ sets: the Pod has no resolver to ask for its name. */ -}}
 # process for every agent's conversation turns. It asks the api for turns
 # through the egress proxy and sends each turn's one provider call to the
 # proxy's credential route with that turn's token: no provider key, no
-# workspace volume, no checkout, and nothing connects to it. One replica: a
-# second would need a topic's turns kept to one of them.
+# workspace volume, no checkout, and nothing connects to it.
 apiVersion: apps/v1
 kind: Deployment
 metadata:

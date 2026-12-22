@@ -54,6 +54,8 @@ export const RECEIPT_OPERATION_VALUES = [
   // Who the workspace's primary owner is, when no bootstrap or recovery
   // receipt says it. The upgrade that added the role writes one.
   "set_primary_owner",
+  // The primary owner handing the role to another admin.
+  "transfer_primary_owner",
   // An account's password sign-in locked by its failed guesses: once per
   // window, on each workspace the account is a live member of.
   "lock_login",

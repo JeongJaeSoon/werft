@@ -203,7 +203,8 @@ export function createPostgresConversationRoutineProposals(
  * nowhere once its proposal moved on.
  */
 export function createPostgresRoutineProposalMessages(db: Database) {
-  const markDue = (proposal: { turnId: string; agentId: string }) =>
+  // Null is a look-around proposal's, which has no draft card.
+  const markDue = (proposal: { turnId: string | null; agentId: string }) =>
     db.transaction(async (tx) => {
       const marked = rowsOf<{ id: string }>(
         await tx.execute(sql`

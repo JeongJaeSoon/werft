@@ -99,8 +99,33 @@ export type IssuePasswordResetResult =
   | { outcome: "not_found" }
   | { outcome: "issuer_changed" }
   | { outcome: "admin_elsewhere" }
+  /** Only the primary owner or the operator replaces their password. */
+  | { outcome: "primary_owner" }
   /** Passwords are closed to the target; only the operator CLI issues one. */
   | { outcome: "password_closed" };
+
+export type TransferPrimaryOwnerInput = {
+  workspaceId: string;
+  fromUserId: string;
+  toUserId: string;
+  /** The hash the sender's current password was just checked against. */
+  fromPasswordHash: string;
+  receiptId: string;
+  requestId: string;
+};
+
+/**
+ * `not_primary_owner`: the sender no longer is one. `sender_changed`: their
+ * password changed after it was checked. `not_live_admin`: the recipient is
+ * not a live admin of this workspace.
+ */
+export type TransferPrimaryOwnerResult = {
+  outcome:
+    | "transferred"
+    | "not_primary_owner"
+    | "sender_changed"
+    | "not_live_admin";
+};
 
 export type ConsumePasswordResetInput = {
   tokenHash: Uint8Array;
@@ -235,6 +260,18 @@ export interface IdentityStore {
   issuePasswordReset(
     input: IssuePasswordResetInput,
   ): Promise<IssuePasswordResetResult>;
+  transferPrimaryOwner(
+    input: TransferPrimaryOwnerInput,
+  ): Promise<TransferPrimaryOwnerResult>;
+  /**
+   * When a transfer or the operator last named this person, if it is still
+   * them and that was after `since`; null otherwise.
+   */
+  primaryOwnerNamedAt(
+    workspaceId: string,
+    userId: string,
+    since: Date,
+  ): Promise<Date | null>;
   /**
    * Null when the token is unknown, used, revoked or expired, or the user's
    * account or membership in the link's workspace is disabled.
@@ -386,7 +423,7 @@ export const roleRefusal = refusals<ChangeRoleResult["outcome"]>({
   self_protected: "self_protected",
   last_admin: "last_admin",
   emergency_admin: "emergency_admin",
-  primary_owner: "role",
+  primary_owner: "primary_owner",
 });
 
 /** What redeeming a token would do, read before any password is hashed. */

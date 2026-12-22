@@ -16,6 +16,7 @@ import {
 } from "@werft-ai/contracts";
 import { SessionServiceError } from "../access-control/index.ts";
 import type { DecisionEntry } from "../access-control/ports/decision-log.ts";
+import type { LookAroundTargetVerdict } from "../routines/index.ts";
 import type {
   SessionLinkRecord,
   SessionLinkReservation,
@@ -46,6 +47,10 @@ const CHANNEL = "C0OPS";
 const THREAD = "1761300000.000100";
 const SOURCE = "1761300000.000200";
 const CONNECT = "https://console.example/settings/slack";
+// A look-around run's list post, a card, and the post a task is put under.
+const LIST = "1761300000.000300";
+const CARD = "1761300000.000400";
+const POST = "1761300000.000500";
 
 type Proposal = StartableTaskProposal & { expired: boolean };
 
@@ -75,10 +80,24 @@ let denials: DecisionEntry[];
 /** The starting reply's text as Slack gives it now; null when it cannot. */
 let replyNow: string | null;
 let reread: { slackUserId: string; ts: string }[];
-let closed: string[];
+let closed: (string | null)[];
 let closeError: Error | null;
 let warned: string[];
 let infos: { message: string; fields: Record<string, unknown> | undefined }[];
+/** The look-around proposals a post was put up for, and Slack's answer. */
+let putUp: string[];
+let postTaken: string | null;
+/** Whether a press holds the turn to put it up, and what happens meanwhile. */
+let postClaimed: boolean;
+let whilePosting: () => Promise<void>;
+/** What a look-around target read again at the press says. */
+let targetNow: LookAroundTargetVerdict;
+let targetReads: number;
+let withdrawals: string[];
+/** The proposals whose press was noted. */
+let noted: string[];
+/** Who wins when the press withdraws: a start in between takes it. */
+let startedInBetween: boolean;
 
 const presser = () => crypto.randomUUID();
 let PRESSER: string;
@@ -147,6 +166,9 @@ const run = (input = press(), words?: ProposalStarterWords) =>
           proposal.startReplyTs = replyTs ?? null;
           return { outcome: "started", ...proposal };
         },
+        async notePress({ proposalId }) {
+          noted.push(proposalId);
+        },
         async expireOnPress() {
           if (proposal.state !== "open") return false;
           proposal.state = "expired";
@@ -174,13 +196,61 @@ const run = (input = press(), words?: ProposalStarterWords) =>
           recorded.push(sessionId);
           return true;
         },
+        async claimStartPost({ starter }) {
+          if (
+            postClaimed ||
+            proposal.state !== "started" ||
+            proposal.startedByUserId !== starter ||
+            proposal.lookAround?.startPostTs !== null
+          ) {
+            return false;
+          }
+          postClaimed = true;
+          return true;
+        },
+        async recordStartPost({ starter, ts }) {
+          postClaimed = false;
+          if (
+            proposal.state !== "started" ||
+            proposal.startedByUserId !== starter ||
+            proposal.lookAround === null
+          ) {
+            return null;
+          }
+          proposal.lookAround.startPostTs ??= ts;
+          return proposal.lookAround.startPostTs;
+        },
+        async withdrawForTarget({ reason }) {
+          if (startedInBetween) proposal.state = "started";
+          if (proposal.state !== "open") return false;
+          proposal.state = "withdrawn";
+          withdrawals.push(reason);
+          return true;
+        },
       },
-      links: { find: async () => held },
+      lookAroundTarget: async (of) => {
+        expect(of.proposalId).toBe(proposal.proposalId);
+        targetReads += 1;
+        return targetNow;
+      },
+      links: {
+        find: async (_installation, ref) =>
+          held?.surfaceRef === ref ? held : null,
+      },
       threads: {
         async reserveLink(input) {
           reserved.push(input);
-          held ??= linkOf(input);
+          if (held?.surfaceRef !== input.surfaceRef) held = linkOf(input);
           return held;
+        },
+        topicOf: async (of, teamId, threadTs, agent) => {
+          expect([of, teamId, agent.workspaceId, agent.agentId]).toEqual([
+            { dm: false, personUserId: null, channelId: CHANNEL },
+            TEAM,
+            WORKSPACE,
+            AGENT,
+          ]);
+          return `topic of ${threadTs}` as ConversationTopicId;
         },
         async open(caller, link, opening) {
           opened.push({ caller, opening });
@@ -219,14 +289,19 @@ const run = (input = press(), words?: ProposalStarterWords) =>
       async tellPresser(_press, notice) {
         told.push(notice);
       },
+      async putUpStartPost(_press, of) {
+        putUp.push(of.proposalId);
+        await whilePosting();
+        return postTaken;
+      },
       async readStarterReply(by, ts) {
         reread.push({ slackUserId: by.slackUserId, ts });
         return replyNow;
       },
       messages: {
-        async closeStarted({ turnId, agentId }) {
+        async closeStarted({ proposalId, turnId, agentId }) {
           expect(agentId).toBe(AGENT);
-          closed.push(turnId);
+          closed.push(turnId ?? proposalId);
           if (closeError !== null) throw closeError;
         },
       },
@@ -253,6 +328,7 @@ beforeEach(() => {
     conversationId: crypto.randomUUID() as ConversationId,
     topicId: crypto.randomUUID() as ConversationTopicId,
     turnId: crypto.randomUUID() as ConversationTurnId,
+    lookAround: null,
     draft: {
       goal: "find why the nightly build fails",
       doneWhen: "the cause is written up in the thread",
@@ -286,6 +362,7 @@ beforeEach(() => {
     mode: "on",
     listen: "free",
     lifecycleStop: null,
+    emergencyStopped: false,
   };
   judgment = { status: "allowed", subject: subjectOf(PRESSER) };
   spawn = allow;
@@ -308,6 +385,15 @@ beforeEach(() => {
   closeError = null;
   warned = [];
   infos = [];
+  putUp = [];
+  postTaken = POST;
+  postClaimed = false;
+  whilePosting = async () => {};
+  targetNow = { kind: "keep" };
+  targetReads = 0;
+  withdrawals = [];
+  noted = [];
+  startedInBetween = false;
 });
 
 describe("a press of a proposal's [Start]", () => {
@@ -457,6 +543,7 @@ describe("a press of a proposal's [Start]", () => {
     mode: "on",
     listen: "free",
     lifecycleStop: null,
+    emergencyStopped: false,
   };
   test.each([
     ["the channel's binding gone", null],
@@ -469,7 +556,7 @@ describe("a press of a proposal's [Start]", () => {
     async (_name, set) => {
       place = set;
       expect(await run()).toBe("unavailable");
-      expect(starts).toEqual([]);
+      expect([starts, told, noted]).toEqual([[], [], []]);
       expect(proposal.state).toBe("open");
     },
   );
@@ -1123,5 +1210,305 @@ describe("the repository places the proposal's turn read", () => {
     );
     expect(opened[0]?.opening.message).toBe(message);
     expect(opened[0]?.opening.task?.requestText).toBe(message);
+  });
+});
+
+describe("a press of a look-around proposal's card", () => {
+  /** A run's card: alone at the top of the channel, or in its list's thread. */
+  const card = (where: "alone" | "listed") => {
+    proposal.topicId = null;
+    proposal.turnId = null;
+    proposal.sources = null;
+    proposal.sourceTs = CARD;
+    proposal.lookAround = {
+      cardTs: CARD,
+      startPostTs: null,
+      pastExpiry: false,
+      withdrawnReason: null,
+    };
+    proposal.thread.threadTs = where === "alone" ? CARD : LIST;
+  };
+  const link = (ts: string) => ({
+    workspaceId: WORKSPACE,
+    installationId: INSTALL,
+    surfaceBindingId: BINDING,
+    surfaceRef: `${CHANNEL}:${ts}`,
+    channelId: CHANNEL,
+    threadId: ts,
+    openedByTs: ts,
+    agentId: AGENT,
+    releaseId: RELEASE,
+    createdBy: PRESSER,
+  });
+
+  test("alone, its target as it was, it opens the task in the card's thread, judged on task.spawn in the channel's conversation, and closes the card", async () => {
+    card("alone");
+    expect(await run(press({ threadTs: CARD }))).toBe("started");
+    expect(targetReads).toBe(1);
+    expect(authorized.map((r) => [r.action, r.resource.id])).toEqual([
+      ["task.spawn", proposal.conversationId],
+    ]);
+    expect(putUp).toEqual([]);
+    expect(reserved).toEqual([link(CARD)]);
+    expect(opened[0]?.opening).toMatchObject({
+      parent: { conversationId: proposal.conversationId },
+      origin: {
+        surface: "slack",
+        ref: { team_id: TEAM, channel_id: CHANNEL, ts: CARD, thread_ts: null },
+        intake: {
+          topic: { topicId: `topic of ${CARD}`, engagement: "proactive" },
+          sources: null,
+        },
+      },
+    });
+    expect(closed).toEqual([proposal.proposalId]);
+  });
+
+  test("in its run's list, it puts up one post of its own and opens the task there, however often its starter presses", async () => {
+    card("listed");
+    openError = new SessionServiceError("BACKEND_UNAVAILABLE", "busy");
+    expect(await run(press({ threadTs: LIST }))).toBe("started");
+    expect(putUp).toEqual([proposal.proposalId]);
+    expect(proposal.lookAround?.startPostTs).toBe(POST);
+    expect(reserved).toEqual([link(POST)]);
+    expect(recorded).toEqual([]);
+
+    openError = null;
+    postTaken = "1761300000.000600";
+    expect(await run(press({ threadTs: LIST }))).toBe("started");
+    expect(putUp).toEqual([proposal.proposalId]);
+    expect(reserved).toEqual([link(POST), link(POST)]);
+    expect(opened[1]?.opening.origin).toMatchObject({
+      ref: { ts: POST, thread_ts: null },
+      intake: { topic: { topicId: `topic of ${POST}` } },
+    });
+    expect(recorded).toHaveLength(1);
+    expect(closed).toEqual([proposal.proposalId]);
+  });
+
+  test("in its run's list, a post Slack does not take leaves it started for its starter, who puts one up on the next press", async () => {
+    card("listed");
+    postTaken = null;
+    expect(await run(press({ threadTs: LIST }))).toBe("started");
+    expect(told).toEqual([{ message: "proposalStartUnfinished" }]);
+    expect(reserved).toEqual([]);
+    expect(proposal.state).toBe("started");
+
+    postTaken = POST;
+    expect(await run(press({ threadTs: LIST }))).toBe("started");
+    expect(putUp).toHaveLength(2);
+    expect(reserved).toEqual([link(POST)]);
+  });
+
+  test("in its run's list, its starter's second press while the post is going up puts up none and opens nothing", async () => {
+    card("listed");
+    let second: string | undefined;
+    whilePosting = async () => {
+      second = await run(press({ threadTs: LIST }));
+    };
+    expect(await run(press({ threadTs: LIST }))).toBe("started");
+    expect(second).toBe("already_started");
+    expect(putUp).toHaveLength(1);
+    expect(reserved).toEqual([link(POST)]);
+    expect(opened).toHaveLength(1);
+  });
+
+  test.each(["off", "shadow"] as const)(
+    "with the agent's conversation switch at %s it starts all the same",
+    async (rollout) => {
+      card("alone");
+      if (place !== null) place.rollout = rollout;
+      expect(await run(press({ threadTs: CARD }))).toBe("started");
+      expect(opened).toHaveLength(1);
+      expect(told).toEqual([]);
+    },
+  );
+
+  test.each([
+    [
+      "the workspace stopped",
+      "workspaceStopped",
+      { lifecycleStop: "workspace_stopped" },
+    ],
+    [
+      "the agent stopped, paused or deleted",
+      "agentInactive",
+      { lifecycleStop: "agent_inactive" },
+    ],
+    [
+      "the channel waiting for approval",
+      "pendingApproval",
+      { lifecycleStop: "pending_approval" },
+    ],
+    [
+      "the bot out of the channel",
+      "channelUnbound",
+      { lifecycleStop: "bot_removed" },
+    ],
+    [
+      "the channel archived",
+      "channelUnbound",
+      { lifecycleStop: "channel_archived" },
+    ],
+    [
+      "the channel emergency-stopped",
+      "emergencyStop",
+      { mode: "off", emergencyStopped: true },
+    ],
+    ["the channel switched off", "channelOff", { mode: "off" }],
+  ] as [string, SlackNotice["message"], Partial<ProposalPressPlace>][])(
+    "with the switch off too, %s holds it back: it stays open and its presser is told %s",
+    async (_name, message, set) => {
+      card("alone");
+      if (place !== null) Object.assign(place, { rollout: "off" }, set);
+      expect(await run(press({ threadTs: CARD }))).toBe("refused");
+      expect(told).toEqual([{ message }]);
+      expect([proposal.state, starts, authorized]).toEqual(["open", [], []]);
+    },
+  );
+
+  test("with the switch off too, a channel that listens to nothing expires it, and one not allowed to press starts nothing", async () => {
+    card("alone");
+    if (place !== null) place.rollout = "off";
+    judgment = { status: "refused", reason: "unlinked" };
+    expect(await run(press({ threadTs: CARD }))).toBe("refused");
+    judgment = { status: "allowed", subject: subjectOf(PRESSER) };
+    spawn = deny("role");
+    expect(await run(press({ threadTs: CARD }))).toBe("refused");
+    expect(told).toEqual([
+      { message: "taskConnect", link_url: CONNECT },
+      { message: "taskNoRight" },
+    ]);
+    if (place !== null) place.listen = "off";
+    expect(await run(press({ threadTs: CARD }))).toBe("expired");
+    expect(starts).toEqual([]);
+  });
+
+  test("what pressing again would not change is told as it is: no binding, no release, another's work in its thread, a target withdrawn before", async () => {
+    const pressed = async (change: () => void) => {
+      card("alone");
+      told = [];
+      change();
+      expect(await run(press({ threadTs: CARD }))).toBe("refused");
+      return told.map(({ message }) => message);
+    };
+    const { releaseId } = proposal;
+    expect(
+      await pressed(() => {
+        proposal.releaseId = null;
+      }),
+    ).toEqual(["agentInactive"]);
+    proposal.releaseId = releaseId;
+    expect(
+      await pressed(() => {
+        proposal.thread.surfaceBindingId = null;
+      }),
+    ).toEqual(["channelUnbound"]);
+    proposal.thread.surfaceBindingId = BINDING;
+    expect(
+      await pressed(() => {
+        held = linkOf({ ...link(CARD), openedByTs: "1761300000.000700" });
+      }),
+    ).toEqual(["taskFailed"]);
+    held = null;
+    for (const [reason, message] of [
+      ["target_gone", "proposalTargetGone"],
+      ["target_closed", "proposalTargetClosed"],
+    ] as const) {
+      expect(
+        await pressed(() => {
+          proposal.state = "withdrawn";
+          if (proposal.lookAround) proposal.lookAround.withdrawnReason = reason;
+        }),
+      ).toEqual([message]);
+    }
+    place = null;
+    expect(await pressed(() => {})).toEqual(["channelUnbound"]);
+    expect([starts, reserved]).toEqual([[], []]);
+  });
+
+  test("every press in its own thread is noted, whatever holds it back; one from elsewhere is not", async () => {
+    card("alone");
+    await run(press({ threadTs: LIST }));
+    expect(noted).toEqual([]);
+    judgment = { status: "refused", reason: "role" };
+    await run(press({ threadTs: CARD }));
+    if (place !== null) place.lifecycleStop = "workspace_stopped";
+    await run(press({ threadTs: CARD }));
+    expect(noted).toEqual([proposal.proposalId, proposal.proposalId]);
+  });
+
+  test("past its time and not closed yet, it is told expired with no target read", async () => {
+    card("alone");
+    if (proposal.lookAround !== null) proposal.lookAround.pastExpiry = true;
+    targetNow = { kind: "unknown" };
+    expect(await run(press({ threadTs: CARD }))).toBe("expired");
+    expect([targetReads, starts, told]).toEqual([0, [], []]);
+  });
+
+  test("in its run's list, work another message opened in the list's thread does not hold it back", async () => {
+    card("listed");
+    held = linkOf({ ...link(LIST), openedByTs: "1761300000.000700" });
+    expect(await run(press({ threadTs: LIST }))).toBe("started");
+    expect(reserved).toEqual([link(POST)]);
+    expect(opened).toHaveLength(1);
+  });
+
+  test("a press from outside the card's own thread, or by one not allowed to spawn, puts up nothing and starts nothing", async () => {
+    card("listed");
+    expect(await run(press({ threadTs: CARD }))).toBe("unavailable");
+    card("alone");
+    expect(await run(press({ threadTs: LIST }))).toBe("unavailable");
+    card("listed");
+    spawn = deny("role");
+    expect(await run(press({ threadTs: LIST }))).toBe("refused");
+    expect(starts).toEqual([]);
+    expect(putUp).toEqual([]);
+    expect(reserved).toEqual([]);
+  });
+
+  test("its target read again: gone or closed since, it is withdrawn and its presser told why; nothing starts", async () => {
+    for (const [reason, message] of [
+      ["target_gone", "proposalTargetGone"],
+      ["target_closed", "proposalTargetClosed"],
+    ] as const) {
+      card("alone");
+      proposal.state = "open";
+      told = [];
+      targetNow = { kind: "withdraw", reason };
+      expect(await run(press({ threadTs: CARD }))).toBe("refused");
+      expect(proposal.state as string).toBe("withdrawn");
+      expect(told).toEqual([{ message }]);
+    }
+    expect(withdrawals).toEqual(["target_gone", "target_closed"]);
+    expect([starts, reserved, opened]).toEqual([[], [], []]);
+  });
+
+  test("its target unread now: it stays open, its presser is told to press again, and no task opens", async () => {
+    card("alone");
+    targetNow = { kind: "unknown" };
+    expect(await run(press({ threadTs: CARD }))).toBe("refused");
+    expect(proposal.state).toBe("open");
+    expect(told).toEqual([{ message: "proposalTargetUnread" }]);
+    expect([withdrawals, starts, reserved]).toEqual([[], [], []]);
+  });
+
+  test("a start that wins against the withdrawal stands: the press says it started", async () => {
+    card("alone");
+    targetNow = { kind: "withdraw", reason: "target_gone" };
+    startedInBetween = true;
+    expect(await run(press({ threadTs: CARD }))).toBe("already_started");
+    expect([withdrawals, told]).toEqual([[], []]);
+  });
+
+  test("a conversation's proposal, or its starter's press after it started, reads no target", async () => {
+    targetNow = { kind: "withdraw", reason: "target_gone" };
+    expect(await run()).toBe("started");
+    card("alone");
+    proposal.state = "started";
+    proposal.startedByUserId = PRESSER;
+    proposal.startedSessionId = null;
+    await run(press({ threadTs: CARD }));
+    expect([targetReads, withdrawals]).toEqual([0, []]);
   });
 });

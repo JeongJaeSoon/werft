@@ -247,6 +247,7 @@ export function isOutwardText(file: string): boolean {
     /^packages\/contracts\/src\/surface\/slack\/slack-[^/]+\.ts$/,
     /^packages\/contracts\/src\/domain\/slack-notice\.ts$/,
     /^packages\/contracts\/src\/domain\/slack-notices\.ts$/,
+    /^packages\/contracts\/src\/domain\/slack-routine-notice\.ts$/,
     /^packages\/contracts\/src\/access-control\/slack-secrets\.ts$/,
     // What an account link answers a person with.
     /^packages\/contracts\/src\/access-control\/linked-accounts\.ts$/,
