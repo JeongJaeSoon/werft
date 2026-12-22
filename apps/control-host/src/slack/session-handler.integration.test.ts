@@ -164,7 +164,10 @@ import {
   slackMentionTurnEndings,
   slackSessionHandler,
 } from "./main.ts";
-import { conversationResumeRuntime } from "./test-support/conversation-resume.ts";
+import {
+  conversationResumeRuntime,
+  pullPreviousRelease,
+} from "./test-support/conversation-resume.ts";
 
 const APP_ID = "A0NOTES";
 const TEAM = "T0ACME";
@@ -7803,6 +7806,7 @@ describe.each(ENGINES)(
     ])(
       "%s: %s",
       async (scene) => {
+        if (scene === "T-G") await pullPreviousRelease();
         const fixture = await agentInSlack("main", { rollout: "on" });
         const mentionTs = "100.000100";
         const readTs = "100.000200";
