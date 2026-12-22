@@ -1,5 +1,5 @@
 import { judgeEntryRequest } from "@werft-ai/system/entry-rules";
-import type { SecretKey } from "../../secrets/secret-cipher.ts";
+import type { SecretKey } from "../../secrets/index.ts";
 import type { EgressClientAddress } from "../../workers/ports/egress-forward.ts";
 import type { WorkspaceMcpSessionState } from "../../workers/ports/workspace-mcp-egress.ts";
 import { apiConnectionStandIn } from "./stand-in.ts";

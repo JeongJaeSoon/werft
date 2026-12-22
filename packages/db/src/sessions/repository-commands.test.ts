@@ -261,7 +261,7 @@ test("a connection turned on for the agent reaches the session as its stand-in o
   const [session] = await db.select().from(schema.sessions);
   if (!connection || !session) throw new Error("missing seed");
   const { id: connectionId, workspaceId } = connection;
-  const { agentId } = await releaseAgent(db, session.agentReleaseId);
+  const { agentId } = await releaseAgent(db, session.agentReleaseId ?? "");
   const claim = () =>
     claimRepositoryEnvironment(db, scope, true, true, secretKey);
   const standIn = {
@@ -273,7 +273,7 @@ test("a connection turned on for the agent reaches the session as its stand-in o
           { sessionId: id, connectionId, fieldNo: 1 },
           { fakePrefix: "", fakeLength: null },
         ),
-        source: "api_connection",
+        source: "api_connection" as const,
       },
     ],
   };

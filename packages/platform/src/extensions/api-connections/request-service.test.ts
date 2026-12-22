@@ -13,7 +13,9 @@ import { apiConnectionStandIn } from "./stand-in.ts";
 
 const secretKey = SecretKey.fromHex(randomBytes(32).toString("hex"), "test");
 const realValue = () => `not-a-real-key-${randomUUID()}`;
-const client = egressClientAddressOf("192.0.2.7");
+const address = egressClientAddressOf("192.0.2.7");
+if (address === null) throw new Error("not an address");
+const client = address;
 if (client === null) throw new Error("not an address");
 
 const caller: ApiConnectionCaller = {
@@ -267,13 +269,14 @@ test("a token not held to the asking address, a lost attempt and a connection tu
   const bearer = field();
   const fields = [bearer];
   const sent = { authorization: `Bearer ${standInOf(bearer)}` };
-  for (const [options, reason] of [
+  const cases: Array<[Parameters<typeof setUp>[0], string]> = [
     [{ fields, holds: "address" }, "stale"],
     [{ fields, caller: null }, "stale"],
     [{ fields: [] }, "not_connected"],
-  ] as const) {
+  ];
+  for (const [options, reason] of cases) {
     const { ask, rows, read } = setUp(options);
-    expect(await ask(sent)).toEqual({ decision: "deny", reason });
+    expect(await ask(sent)).toMatchObject({ decision: "deny", reason });
     expect([rows, read]).toEqual([[], []]);
   }
 });

@@ -1,8 +1,5 @@
 import { createHmac } from "node:crypto";
-import {
-  derivedSecretKey,
-  type SecretKey,
-} from "../../secrets/secret-cipher.ts";
+import { derivedSecretKey, type SecretKey } from "../../secrets/index.ts";
 
 const ALPHABET =
   "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";

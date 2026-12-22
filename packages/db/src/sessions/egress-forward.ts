@@ -31,7 +31,7 @@ import {
 } from "../access-control/index.ts";
 import { agentIdOfRelease } from "../agents/index.ts";
 import { DB_NOW, type fromDbNow } from "../db-clock.ts";
-import { agentApiConnectionFields } from "../extensions/api-connections/agent-fields.ts";
+import { agentApiConnectionFields } from "../extensions/index.ts";
 import type { Database } from "../queries.ts";
 import {
   attempts,

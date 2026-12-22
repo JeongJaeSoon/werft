@@ -42,11 +42,13 @@ const REFUSALS: Record<string, string> = {
 export type ConnectionQuestion = {
   token: string;
   client: string;
-  host: string;
-  port: number;
-  methods: readonly string[];
-  path: string;
-  rawPath: string;
+  request: {
+    host: string;
+    port: number;
+    methods: readonly string[];
+    path: string;
+    rawPath: string;
+  };
   /** The request head as it would go upstream. */
   head: string;
 };
@@ -66,6 +68,13 @@ const unread: UnlistedReply = {
   message: "egress denied: the connection could not be checked",
   head: "retry-after: 1\r\n",
 };
+
+/** For a proxy with no authorizer to ask. */
+export const unchecked: ConnectionRequests = async () => ({
+  kind: "reply",
+  status: 503,
+  message: "egress denied: the connection is not checked here",
+});
 
 /** The answer's key headers; null unless every one is a slot's one line. */
 function keyHeadersOf(
@@ -89,7 +98,8 @@ export function createConnectionRequests(options: {
 }): ConnectionRequests {
   const url = new URL("/connection-request", options.authorizerUrl);
   return async (question, slots) => {
-    const { head, path, rawPath, ...asked } = question;
+    const { token, client, request, head } = question;
+    const { host, port, methods, path, rawPath } = request;
     const [line = "", ...rest] = head.slice(0, -4).split("\r\n");
     const fields = rest.map((text) => ({ text, field: parseField(text) }));
     const values: Record<string, string> = {};
@@ -100,7 +110,7 @@ export function createConnectionRequests(options: {
       values[field.name] =
         before === undefined ? field.value : `${before}, ${field.value}`;
     }
-    const where = { host: question.host, port: question.port };
+    const where = { host, port };
     let body: { decision?: unknown; reason?: unknown; headers?: unknown };
     try {
       const response = await fetch(url, {
@@ -110,14 +120,14 @@ export function createConnectionRequests(options: {
           "content-type": "application/json",
         },
         body: JSON.stringify({
-          ...asked,
+          token,
+          client,
+          host,
+          port,
+          methods,
           path,
           raw_path: rawPath,
-          recorded_path: maskedTarget(
-            question.host,
-            rawPath,
-            line.split(" ")[1] ?? "",
-          ),
+          recorded_path: maskedTarget(host, rawPath, line.split(" ")[1] ?? ""),
           headers: values,
         }),
         redirect: "error",
@@ -138,7 +148,7 @@ export function createConnectionRequests(options: {
     if (body.decision === "deny" && typeof body.reason === "string") {
       options.logger.warn("Egress denied", {
         ...where,
-        method: question.methods[0],
+        method: methods[0],
         reason: `connection_${body.reason}`,
       });
       return {

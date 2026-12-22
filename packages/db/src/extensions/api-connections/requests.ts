@@ -8,11 +8,11 @@ import { and, eq } from "drizzle-orm";
 import { attemptReadsOnly, causeOfTurn } from "../../github/index.ts";
 import type { Database } from "../../queries.ts";
 import { egressRequests, sessions, turns } from "../../schema.ts";
-import { createPostgresEgressForwardRead } from "../../sessions/egress-forward.ts";
 import {
+  createPostgresEgressForwardRead,
   requesterSlackKindOf,
   type SessionPlaceParticipation,
-} from "../../sessions/workspace-mcp-egress.ts";
+} from "../../sessions/index.ts";
 import { agentApiConnectionFields } from "./agent-fields.ts";
 import { readApiConnectionKey } from "./api-connections.ts";
 

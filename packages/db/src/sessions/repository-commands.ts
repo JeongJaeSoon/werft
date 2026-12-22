@@ -12,7 +12,7 @@ import {
 import { and, desc, eq, isNotNull, isNull, lt, sql } from "drizzle-orm";
 import { agentIdOfRelease } from "../agents/index.ts";
 import { dbNow } from "../db-clock.ts";
-import { agentApiConnectionFields } from "../extensions/api-connections/agent-fields.ts";
+import { agentApiConnectionFields } from "../extensions/index.ts";
 import type { Database } from "../queries.ts";
 import {
   apiConnectionFields,
