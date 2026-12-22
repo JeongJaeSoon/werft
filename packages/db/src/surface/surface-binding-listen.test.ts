@@ -9,12 +9,14 @@ import {
 import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import {
-  callerFor,
+  type ConversationTopicId,
   DEFAULT_SURFACE_CEILING,
-  MANAGEMENT_ROLES,
-} from "@werft-ai/platform";
+} from "@werft-ai/contracts";
+import { callerFor, MANAGEMENT_ROLES } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
+import { createPostgresConversationStore } from "../conversations/conversation-store.ts";
+import { holdBufferedInput } from "../conversations/judgment-buffer.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { withAdminTeam } from "../testing/fixture-agent.ts";
@@ -95,6 +97,16 @@ async function seat(listen: "free" | "mention", shared = false) {
     "INSERT INTO slack_installations (id, workspace_id, app_id, team_id, bot_user_id) VALUES ($1, $2, $3, $4, $5)",
     [installationId, workspaceId, app, TEAM, BOT],
   );
+  await client.query(
+    "UPDATE agents SET conversation_rollout = 'on' WHERE id = $1",
+    [agentId],
+  );
+  await client.query(
+    `INSERT INTO agent_identities
+       (id, workspace_id, agent_id, provider, installation_id, external_principal_id, credential_ref)
+     VALUES ($1, $2, $3, 'slack_bot', $4, $5, 'slack/listen-bot')`,
+    [randomUUID(), workspaceId, agentId, installationId, BOT],
+  );
   bindingId = randomUUID();
   await client.query(
     `INSERT INTO surface_bindings (id, workspace_id, agent_id, surface,
@@ -115,21 +127,27 @@ async function seat(listen: "free" | "mention", shared = false) {
          now() + interval '1 day')`,
       [proposalId, workspaceId, agentId, randomUUID(), randomUUID(), turnId],
     );
+    const slackAppId = randomUUID();
+    await client.query(
+      "INSERT INTO slack_apps (id, workspace_id, kind, state, redirect_url, app_id, client_id, agent_id) VALUES ($1, $2, 'agent', 'created', 'https://console.example/slack', $3, 'client', $4)",
+      [slackAppId, workspaceId, app, agentId],
+    );
     await client.query(
       `INSERT INTO slack_outbox (id, workspace_id, agent_id, slack_app_id,
          installation_id, kind, channel_id, thread_ts, body, dedupe_key,
-         status, slack_ts)
+         status, slack_ts, conversation_turn_id)
        VALUES ($1, $2, $3, $4, $5, 'task_proposal', $6, '100.000002',
-         '{"text":"proposal"}'::jsonb, $7, 'sent', $8)`,
+         '{"text":"proposal"}'::jsonb, $7, 'sent', $8, $9)`,
       [
         randomUUID(),
         workspaceId,
         agentId,
-        randomUUID(),
+        slackAppId,
         installationId,
         CHANNEL,
         `task_proposal:${turnId}`,
         POST_TS,
+        turnId,
       ],
     );
   } finally {
@@ -218,29 +236,36 @@ const receipts = async () =>
   ).rows;
 
 async function holdChatter(count: number) {
+  await client.query("DELETE FROM conversation_runtime_reports");
+  await client.query(
+    "INSERT INTO conversation_runtime_reports (id, turns_at_once, reported_at) VALUES (true, 1, now())",
+  );
+  const store = createPostgresConversationStore(db);
+  const conversation = await store.findOrCreateConversation({
+    kind: "channel",
+    workspaceId,
+    agentId,
+    teamId: TEAM,
+    channelId: CHANNEL,
+  });
+  const topic = await store.findOrCreateThreadTopic(conversation.id, {
+    teamId: TEAM,
+    channelId: CHANNEL,
+    threadTs: "100.000002",
+  });
   for (let i = 0; i < count; i += 1) {
-    await client.query("SET session_replication_role = replica");
-    try {
-      await client.query(
-        `INSERT INTO conversation_inputs (id, workspace_id, agent_id,
-           conversation_id, topic_id, slack_team_id, slack_channel_id, slack_ts,
-           slack_user_id, kind, body, buffer_expires_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'U0PERSON', 'buffered',
-           '{}'::jsonb, now() + interval '1 hour')`,
-        [
-          randomUUID(),
-          workspaceId,
-          agentId,
-          randomUUID(),
-          randomUUID(),
-          TEAM,
-          CHANNEL,
-          `400.00000${i}`,
-        ],
-      );
-    } finally {
-      await client.query("SET session_replication_role = DEFAULT");
-    }
+    await db.transaction((tx) =>
+      holdBufferedInput(
+        tx,
+        { workspaceId, agentId, teamId: TEAM },
+        {
+          topicId: topic.id as ConversationTopicId,
+          channelId: CHANNEL,
+          ts: `400.00000${i}`,
+          buffered: { slackUserId: "U0PERSON", body: "chatter" },
+        },
+      ),
+    );
   }
 }
 

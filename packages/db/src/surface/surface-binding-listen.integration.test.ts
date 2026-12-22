@@ -83,9 +83,9 @@ integration("a channel's listen change on PostgreSQL", () => {
       await client.query(
         `INSERT INTO slack_outbox (id, workspace_id, agent_id, slack_app_id,
            installation_id, kind, channel_id, thread_ts, body, dedupe_key,
-           status, slack_ts)
+           status, slack_ts, conversation_turn_id)
          VALUES ($1, $2, $3, $4, $5, 'task_proposal', $6, '100.000002',
-           '{"text":"p"}'::jsonb, $7, 'sent', $8)`,
+           '{"text":"p"}'::jsonb, $7, 'sent', $8, $9)`,
         [
           randomUUID(),
           workspaceId,
@@ -95,6 +95,7 @@ integration("a channel's listen change on PostgreSQL", () => {
           CHANNEL,
           `task_proposal:${turnId}`,
           POST_TS,
+          turnId,
         ],
       );
     } finally {

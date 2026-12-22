@@ -124,7 +124,7 @@ export function createListenPress(host: {
     if (botToken === null) return host.ok("refused:no_bot_token");
     host.defer(async () => {
       const locale = await host.localeOf(agentId, app, input);
-      const pressed = { agentId, ...input, botToken, locale };
+      const pressed = { agentId, ...app, ...input, botToken, locale };
       let result: ListenPressResult = UNAVAILABLE;
       try {
         if (host.changer !== undefined) {
