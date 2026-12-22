@@ -1,4 +1,5 @@
 import {
+  carriedFromSchema,
   type RequesterAuth,
   requesterAuthSchema,
   scopesForRole,
@@ -87,7 +88,16 @@ export async function turnSubmitter(
       : null;
   }
   const auth = requesterAuthSchema.safeParse(credential).data;
-  if (credential != null && !auth) return null;
+  if (credential != null && !auth) {
+    // A continuation of a turn without a credential stores only its origin.
+    if (
+      typeof credential !== "object" ||
+      !("carried_from" in credential) ||
+      Object.keys(credential).length !== 1 ||
+      !carriedFromSchema.safeParse(credential.carried_from).success
+    )
+      return null;
+  }
   if (auth?.method === "personal_key") keyId = auth.api_key_id;
   if (keyId !== null) {
     if (!UUID.test(keyId)) return null;

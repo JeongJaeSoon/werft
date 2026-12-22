@@ -33,6 +33,7 @@ import { insertInstallationManager } from "../testing/installation-manager.ts";
 import { acting } from "../testing/people.ts";
 import { createPostgresTeamStore } from "./member-teams.ts";
 import { createPostgresPermissionStore } from "./permission-store.ts";
+import { turnSubmitter } from "./turn-submission.ts";
 
 const id = () => crypto.randomUUID();
 const workspaceId = id(),
@@ -228,6 +229,18 @@ test("removing a team member notifies only their workspace and revokes inherited
   expect((await service.get(manager)).users.map((u) => u.id)).toEqual([
     managerId,
   ]);
+});
+
+test("a continuation with only carried_from rechecks its requester without masking invalid credentials", async () => {
+  const submitter = (auth: unknown) =>
+    turnSubmitter(db, workspaceId, userId, null, auth);
+  const carried = { carried_from: { turn: "1", reason: "continuation" } };
+  expect(await submitter(carried)).toMatchObject({ userId });
+  expect(await submitter({ ...carried, method: "personal_key" })).toBeNull();
+  expect(await submitter({ carried_from: {} })).toBeNull();
+
+  await service.replace(manager, draft);
+  expect(await submitter(carried)).toBeNull();
 });
 
 test("targets and the editor must still be active in the same workspace when committing a preview", async () => {
