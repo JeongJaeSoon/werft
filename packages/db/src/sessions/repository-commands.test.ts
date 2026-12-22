@@ -206,6 +206,28 @@ test("only names cross the API connection boundary and history holds no commands
   expect(await repositoryTurnInstructions(db, scope, 2)).toBeNull();
 });
 
+test("a public-looking API connection name is excluded from claim and marked secret_name", async () => {
+  await db.update(schema.apiConnectionFields).set({ envName: "API_BASE" });
+  await db.update(schema.repositoryConfigs).set({
+    goodConfig: {
+      version: 1,
+      tools: {},
+      docker: false,
+      env: { API_BASE: "https://example.invalid", STAGE: publicValue },
+      setup: [{ run: "prepare", when: ["session_start"] }],
+      start: [],
+    },
+  });
+  expect(await claimRepositoryEnvironment(db, scope, true, false)).toEqual({
+    session_environment: [
+      { name: "STAGE", value: publicValue, source: "repository_file" },
+    ],
+  });
+  expect(await repositoryTurnInstructions(db, scope, 1)).toContain("prepare");
+  const [event] = await db.select().from(schema.events);
+  expect(event?.payload).toMatchObject({ skipped: ["secret_name"] });
+});
+
 test("old workers receive only safe values in the prompt, and a stale fence gets neither", async () => {
   expect(await claimRepositoryEnvironment(db, scope, false, false)).toEqual({});
   const stale = { ...scope, auth_revision: 10 };
@@ -249,6 +271,20 @@ async function deliver(sequence: number, canReport = true) {
   await claimRepositoryEnvironment(db, scope, true, canReport);
   return repositoryTurnInstructions(db, scope, sequence, "web");
 }
+
+test("an attempt that supports reporting cannot report a delivery that does not", async () => {
+  const store = createPostgresRepositoryCommandStore(db);
+  await deliver(1, false);
+  await claimRepositoryEnvironment(db, scope, true, true);
+  expect(
+    (await db.select().from(schema.attempts))[0]?.reportsRepositoryCommands,
+  ).toBe(true);
+  expect(
+    (await db.select().from(schema.sessionRepositoryCommands))[0]?.canReport,
+  ).toBe(false);
+  expect(await store.available(grant)).toBe(false);
+  expect(await store.record(grant, failure)).toBeNull();
+});
 
 test("only the current delivery accepts a result and rejects extra fields without logging them", async () => {
   const store = createPostgresRepositoryCommandStore(db);

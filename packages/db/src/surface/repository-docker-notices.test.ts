@@ -46,14 +46,17 @@ async function fixture(db: Database) {
       github_app_repositories: "listed",
     },
   });
-  await db.insert(schema.catalogRepositories).values({
-    id: repositoryId,
-    owner: "acme",
-    name: "web",
-    url,
-    branch: "main",
-    source: "seed",
-  });
+  await db
+    .insert(schema.catalogRepositories)
+    .values({
+      id: repositoryId,
+      owner: "acme",
+      name: "web",
+      url,
+      branch: "main",
+      source: "seed",
+    })
+    .onConflictDoNothing({ target: schema.catalogRepositories.id });
   await db.insert(schema.repositoryConfigs).values({
     workspaceId,
     repositoryId,
@@ -277,6 +280,25 @@ describe("the first repository Docker notice", () => {
     await f.announce();
     expect(await f.sent()).toEqual(["U0OWNER", "U0OWNER"]);
     expect(await f.claim()).toEqual(["U0OWNER"]);
+  });
+  test("switching off a shared repository keeps the other workspace's notice and DM", async () => {
+    const other = await fixture(db);
+    const first = await f.person("U0FIRST", "member", f.agentId);
+    const second = await other.person("U0SECOND", "member", other.agentId);
+    await f.announce();
+    await other.announce();
+    const open = await other.web(second);
+    expect(open).toHaveLength(1);
+    expect(await f.sent()).toEqual(["U0FIRST", "U0SECOND"]);
+
+    await db
+      .update(schema.repositoryConfigs)
+      .set({ goodConfig: config(false) })
+      .where(eq(schema.repositoryConfigs.workspaceId, f.workspaceId));
+    await f.announce();
+    expect(await f.web(first)).toEqual([]);
+    expect(await other.web(second)).toEqual(open);
+    expect(await other.claim()).toEqual(["U0SECOND"]);
   });
   test("a second agent on the same commit has its own audience", async () => {
     const releaseId = await makeFixtureRelease(db, {
