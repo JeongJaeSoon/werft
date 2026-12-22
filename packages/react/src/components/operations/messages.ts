@@ -6,9 +6,13 @@ import {
   type UsageInitiatorSplitMessages,
 } from "./usage-initiator-split-messages.ts";
 
-export type { UsageInitiatorSplitMessages };
-
 import type { UsageOutcomeKind } from "./usage-outcomes.tsx";
+import {
+  USAGE_TOOL_CALLS_MESSAGES,
+  type UsageToolCallsMessages,
+} from "./usage-tool-calls-messages.ts";
+
+export type { UsageInitiatorSplitMessages, UsageToolCallsMessages };
 
 /*
  * The operations parts' own wording and number formats, one set per locale,
@@ -273,27 +277,6 @@ export interface UsageTrendMessages {
   readonly days: string;
   readonly dayCount: (days: number) => string;
   readonly empty: string;
-}
-
-/** The tools tab's first card: every tool's calls per day. */
-export interface UsageToolCallsMessages {
-  readonly title: string;
-  /** Beside the period's calls: "실패 536". */
-  readonly failed: (failed: string) => string;
-  /** Names the chart and table switch. */
-  readonly view: string;
-  readonly chartView: string;
-  readonly tableView: string;
-  readonly day: string;
-  /** The table's first column when its rows are weeks. */
-  readonly week: string;
-  /** The table's column of the days in each week. */
-  readonly days: string;
-  readonly dayCount: (days: number) => string;
-  readonly calls: string;
-  /** The chart's name: per day or week, over how many days. */
-  readonly chart: (days: number, week: boolean) => string;
-  readonly tip: (day: string, calls: string, failed: string) => string;
 }
 
 export interface UsageBasisMessages {
@@ -836,21 +819,7 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
         dayCount: (days) => `${days}일`,
         empty: "이 기간의 기록이 없습니다.",
       },
-      usageToolCalls: {
-        title: "도구 호출",
-        failed: (failed) => `실패 ${failed}`,
-        view: "보기",
-        chartView: "그래프와 숫자",
-        tableView: "표",
-        day: "날짜",
-        week: "기간",
-        days: "일수",
-        dayCount: (days) => `${days}일`,
-        calls: "도구 호출",
-        chart: (days, week) =>
-          `${week ? "주별" : "일자별"} 도구 호출, ${days}일`,
-        tip: (day, calls, failed) => `${day} · 호출 ${calls} · 실패 ${failed}`,
-      },
+      usageToolCalls: USAGE_TOOL_CALLS_MESSAGES.ko,
       usageBasis: {
         scope: { me: "내 사용량", installation: "설치 전체" },
         rule: "세션의 비용·토큰·실행 시간은 세션을 시작한 날에, 대화 비용은 호출한 날에 붙습니다",
@@ -1149,22 +1118,7 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
         dayCount: (days) => `${days}日間`,
         empty: "この期間の記録はありません。",
       },
-      usageToolCalls: {
-        title: "ツール呼び出し",
-        failed: (failed) => `失敗 ${failed}`,
-        view: "表示",
-        chartView: "グラフと数値",
-        tableView: "表",
-        day: "日付",
-        week: "期間",
-        days: "日数",
-        dayCount: (days) => `${days}日間`,
-        calls: "ツール呼び出し",
-        chart: (days, week) =>
-          `${week ? "週別" : "日別"}ツール呼び出し、${days}日`,
-        tip: (day, calls, failed) =>
-          `${day} · 呼び出し ${calls} · 失敗 ${failed}`,
-      },
+      usageToolCalls: USAGE_TOOL_CALLS_MESSAGES.ja,
       usageBasis: {
         scope: { me: "自分の使用量", installation: "インストール全体" },
         rule: "セッションのコスト・トークン・実行時間はセッションを開始した日に、会話のコストは呼び出した日に計上されます",
@@ -1464,22 +1418,7 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
         dayCount: (days) => (days === 1 ? "1 day" : `${days} days`),
         empty: "Nothing was recorded in this period.",
       },
-      usageToolCalls: {
-        title: "Tool calls",
-        failed: (failed) => `${failed} failed`,
-        view: "View",
-        chartView: "Chart and figure",
-        tableView: "Table",
-        day: "Date",
-        week: "Period",
-        days: "Days",
-        dayCount: (days) => (days === 1 ? "1 day" : `${days} days`),
-        calls: "Tool calls",
-        chart: (days, week) =>
-          `Tool calls per ${week ? "week" : "day"}, ${days === 1 ? "1 day" : `${days} days`}`,
-        tip: (day, calls, failed) =>
-          `${day} · Calls ${calls} · Failed ${failed}`,
-      },
+      usageToolCalls: USAGE_TOOL_CALLS_MESSAGES.en,
       usageBasis: {
         scope: { me: "My usage", installation: "Whole installation" },
         rule: "A session's cost, tokens and run time count on the day it started; a conversation's cost on the day of each call",
