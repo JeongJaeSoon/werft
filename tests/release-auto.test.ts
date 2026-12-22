@@ -270,6 +270,7 @@ describe("the release jobs of a main run", () => {
       ".github/scripts/release-auto.sh main-chain",
       ".github/scripts/release-auto.sh conformance",
       ".github/scripts/release-auto.sh k8s-smoke",
+      ".github/scripts/release-auto.sh k8s-upgrade",
       ".github/scripts/release-auto.sh suites",
       undefined,
       "scripts/bun-install.sh --frozen-lockfile",
@@ -1516,9 +1517,13 @@ jq -r "$q" "${directory}/$f"
       );
       expect(done.code).toBe(0);
       expect(done.out).toContain("k8s-upgrade.yml run 42 is still going");
-      const stuck = upgradeRun([[going]], {}, {
-        env: { K8S_UPGRADE_WAIT_SECONDS: "0" },
-      });
+      const stuck = upgradeRun(
+        [[going]],
+        {},
+        {
+          env: { K8S_UPGRADE_WAIT_SECONDS: "0" },
+        },
+      );
       expect(stuck.code).toBe(1);
       expect(stuck.err).toContain("no k8s-upgrade.yml run of");
     });
@@ -1560,9 +1565,13 @@ jq -r "$q" "${directory}/$f"
     });
 
     test("a CHANGELOG.md with no release under its top heading stops it", () => {
-      const result = upgradeRun([[]], {}, {
-        changelog: "# 변경 기록\n\n## v0.1.0\n\ntext\n",
-      });
+      const result = upgradeRun(
+        [[]],
+        {},
+        {
+          changelog: "# 변경 기록\n\n## v0.1.0\n\ntext\n",
+        },
+      );
       expect(result.code).toBe(1);
       expect(result.err).toContain("names no release under its top heading");
       expect(result.calls).toEqual([]);
