@@ -1743,6 +1743,10 @@
         "endpoint_defaults": {}
       }
     },
+    "/v1/agents/shadow-day-results": {
+      "status": 200,
+      "json": {"items":[]}
+    },
     "/v1/agents/counts": {
       "status": 200,
       "json": {"counts":{"all":5,"administered":5,"active":4,"draft":1,"inactive":0,"ownerless":0,"slack_installed":4}}
