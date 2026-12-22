@@ -1154,15 +1154,16 @@ export function createAgentService(deps: {
       });
       const detail = await store.get(caller.ownerId, agentId);
       if (!detail) throw NOT_FOUND();
+      // An installation without a reader cannot say that no repository requests Docker.
+      if (!store.repositoryConfigs) return withBehavior(detail);
       return {
         ...withBehavior(detail),
         docker_available: deps.installedIsolation?.().docker === true,
-        repository_configs:
-          (await store.repositoryConfigs?.(
-            caller.ownerId,
-            detail.agent.id,
-            detail.active_release?.policy_pins.github,
-          )) ?? [],
+        repository_configs: await store.repositoryConfigs(
+          caller.ownerId,
+          detail.agent.id,
+          detail.active_release?.policy_pins.github,
+        ),
       };
     },
 
