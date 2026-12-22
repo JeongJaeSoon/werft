@@ -1555,24 +1555,51 @@ describe("Claude SDK adapter options", () => {
     },
   );
 
-  test.skipIf(process.platform !== "linux")(
-    "Linux production requires the engine guard",
-    () => {
-      const previous = process.env.WERFT_ENGINE_GUARD;
-      const mode = process.env.NODE_ENV;
-      try {
-        delete process.env.WERFT_ENGINE_GUARD;
-        process.env.NODE_ENV = "production";
-        expect(() => engineGuardPath()).toThrow(
-          "Linux production requires WERFT_ENGINE_GUARD",
-        );
-      } finally {
-        if (mode === undefined) delete process.env.NODE_ENV;
-        else process.env.NODE_ENV = mode;
-        if (previous !== undefined) process.env.WERFT_ENGINE_GUARD = previous;
-      }
-    },
-  );
+  test("a transient root owner cannot satisfy the engine guard", async () => {
+    const uid = spyOn(process, "getuid").mockReturnValue(1000);
+    try {
+      const owners = [0, 1000];
+      const readOwner = async () => ({ uid: owners.shift() ?? 1000 });
+      await expect(waitForEngineGuard(1, readOwner)).rejects.toThrow(
+        "still dumpable",
+      );
+    } finally {
+      uid.mockRestore();
+    }
+  });
+
+  test("two consecutive root owners satisfy the engine guard", async () => {
+    const uid = spyOn(process, "getuid").mockReturnValue(1000);
+    try {
+      let checks = 0;
+      await waitForEngineGuard(1, async () => {
+        checks++;
+        return { uid: 0 };
+      });
+      expect(checks).toBe(2);
+    } finally {
+      uid.mockRestore();
+    }
+  });
+
+  test("starting without a guard requires the explicit development opt-in", () => {
+    const guard = process.env.WERFT_ENGINE_GUARD;
+    const optIn = process.env.WERFT_DEV_ALLOW_UNGUARDED_ENGINE;
+    try {
+      delete process.env.WERFT_ENGINE_GUARD;
+      delete process.env.WERFT_DEV_ALLOW_UNGUARDED_ENGINE;
+      expect(() => engineGuardPath()).toThrow("requires WERFT_ENGINE_GUARD");
+      process.env.WERFT_DEV_ALLOW_UNGUARDED_ENGINE = "0";
+      expect(() => engineGuardPath()).toThrow("requires WERFT_ENGINE_GUARD");
+      process.env.WERFT_DEV_ALLOW_UNGUARDED_ENGINE = "1";
+      expect(engineGuardPath()).toBeUndefined();
+    } finally {
+      if (guard !== undefined) process.env.WERFT_ENGINE_GUARD = guard;
+      if (optIn === undefined)
+        delete process.env.WERFT_DEV_ALLOW_UNGUARDED_ENGINE;
+      else process.env.WERFT_DEV_ALLOW_UNGUARDED_ENGINE = optIn;
+    }
+  });
 
   test("an engine that exits at once reports its exit to the listener the SDK adds after spawn", async () => {
     const options = buildSdkOptions(config, {
