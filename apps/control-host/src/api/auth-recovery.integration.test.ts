@@ -92,6 +92,13 @@ integration("account recovery on PostgreSQL", () => {
       sql`ALTER TABLE memberships DISABLE TRIGGER memberships_keep_admin_update, DISABLE TRIGGER memberships_keep_admin_delete`,
     );
     await db.execute(sql`ALTER TABLE users DISABLE TRIGGER users_keep_admin`);
+    // The primary owner is kept a live admin the same way.
+    await db.execute(
+      sql`ALTER TABLE memberships DISABLE TRIGGER memberships_keep_primary_owner_update, DISABLE TRIGGER memberships_keep_primary_owner_delete`,
+    );
+    await db.execute(
+      sql`ALTER TABLE users DISABLE TRIGGER users_keep_primary_owner`,
+    );
     const sink = new MemoryLogSink();
     // An operator recovers by running the setup-link command again; a
     // bootstrap without a token uses a link issued just for it.

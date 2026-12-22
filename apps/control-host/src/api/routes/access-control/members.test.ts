@@ -133,6 +133,7 @@ const MEMBER_ROW: MemberRowRecord = {
   ...MEMBER,
   membershipDisabled: false,
   accountDisabled: false,
+  primaryOwner: false,
   administeredAgents: [
     { id: "00000000-0000-4000-8000-0000000000a1", name: "Ops", via: "team" },
   ],
@@ -507,6 +508,7 @@ describe("GET /v1/members", () => {
             },
           ],
           last_active_at: "2026-10-20T09:00:00.000Z",
+          primary_owner: false,
         },
       ],
       next_cursor: null,
