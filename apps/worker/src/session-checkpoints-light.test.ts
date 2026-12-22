@@ -181,7 +181,7 @@ function worker(
       captureWorkspace({ ...input, writeIndex: true }),
     instructionsCommit: () => preparer.instructionsCommit(),
     remoteBase: {
-      egressTransport: null,
+      repositoryTransport: null,
       clone: (given, stop) =>
         preparer.prepare({ descriptor: given, restore: null, signal: stop }),
     },

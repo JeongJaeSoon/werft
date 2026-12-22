@@ -16,8 +16,8 @@ import {
 /** What it takes to reach the session's repository from a repository of the worker's own. */
 export type RepositoryAccess = {
   descriptor: WorkspaceDescriptor;
-  /** The egress proxy's credential routes, as `GitWorkspace` takes them. */
-  egressTransport: string | null;
+  /** The worker's repository relay, as `GitWorkspace` takes it. */
+  repositoryTransport: ((token: string) => string) | null;
   egressReportToken?: string | undefined;
 };
 
@@ -64,7 +64,7 @@ export function repositoryGit(
   const remote = routed(
     splitSecret(repository.url),
     repository.access,
-    access.egressTransport,
+    access.repositoryTransport,
   );
   const git: Git = (args, options = {}) =>
     runGit(args, {
@@ -76,11 +76,11 @@ export function repositoryGit(
       redact: redactor(
         repository.url,
         remote.secret,
-        remote.route === undefined ? [] : [remote.route.token],
+        repository.access === undefined ? [] : [repository.access.token],
       ),
       signal,
     });
-  return { git, url: remote.route?.url ?? remote.url };
+  return { git, url: remote.route ?? remote.url };
 }
 
 /**

@@ -163,7 +163,7 @@ export function createWorkerHost(
                   egressReportToken: egressBind.bound(),
                 }),
               remoteBase: {
-                egressTransport: config.egressCredentialUrl,
+                repositoryTransport: repositoryRelay.originFor,
                 egressReportToken: () => egressBind.bound(),
                 clone: (descriptor, signal) =>
                   workspace.prepare({ descriptor, restore: null, signal }),

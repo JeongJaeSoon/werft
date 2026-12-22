@@ -11,7 +11,7 @@ import type {
 
 /** What a restore of a light checkpoint needs beyond the object store. */
 export type RemoteBaseOptions = {
-  egressTransport: string | null;
+  repositoryTransport: ((token: string) => string) | null;
   egressReportToken?: () => string | undefined;
   /** Clones the claim's repository into the empty workspace. */
   clone: (
@@ -26,7 +26,7 @@ export function repositoryAccess(
 ): RepositoryAccess {
   return {
     descriptor: claim.workspace,
-    egressTransport: options.egressTransport,
+    repositoryTransport: options.repositoryTransport,
     egressReportToken: options.egressReportToken?.(),
   };
 }
