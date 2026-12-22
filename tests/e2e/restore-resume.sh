@@ -105,7 +105,8 @@ cleanup() {
     remove_installation
     docker image rm "$API_IMAGE" "$WORKER_IMAGE" "$EGRESS_PROXY_IMAGE" \
       "${project}-migrate:latest" "${restored}-migrate:latest" \
-      "${project}-fake-git:latest" "${restored}-fake-git:latest" >/dev/null 2>&1 || true
+      "${project}-fake-git:latest" "${restored}-fake-git:latest" \
+      "${project}-fake-mcp:latest" "${restored}-fake-mcp:latest" >/dev/null 2>&1 || true
     rm -rf "$out/backup"
   fi
   [ -z "$events_pid" ] || kill "$events_pid" 2>/dev/null || true
@@ -201,8 +202,10 @@ if [ -n "${RR_IMAGES_FROM:-}" ]; then
     || fail "project ${from} has no fake-git image"
 fi
 src up -d "$build" >"$out/up-source.log" 2>&1 || { tail -50 "$out/up-source.log" >&2; exit 1; }
-# restore.sh leaves the git host down; the restored apps start it --no-build.
-docker tag "${project}-fake-git:latest" "${restored}-fake-git:latest" || fail "project ${project} has no fake-git image"
+# restore.sh leaves the fakes down; the restored apps start them --no-build.
+for fake in fake-git fake-mcp; do
+  docker tag "${project}-${fake}:latest" "${restored}-${fake}:latest" || fail "project ${project} has no ${fake} image"
+done
 
 image_id() { docker image inspect --format '{{.Id}}' "$1"; }
 {
