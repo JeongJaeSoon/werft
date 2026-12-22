@@ -1658,8 +1658,8 @@ describe("사용량·한도", () => {
       ),
     ).toEqual(
       sortKeys([
-        ["usage-series", "installation", ...PERIOD],
         ["usage-series", "installation", ...PERIOD, "auto"],
+        ["usage-series", "installation", ...PERIOD, "auto", "by", "agent"],
         ["usage-breakdown", "installation", ...PERIOD, "model"],
         ["usage-breakdown", "installation", ...PERIOD, "agent"],
         [
@@ -2641,9 +2641,12 @@ describe("사용량·한도", () => {
     expect(
       api.calls
         .filter((call) => call.path === "/v1/usage/breakdown")
-        .map((call) => new URLSearchParams(call.search).get("by"))
+        .map((call) => {
+          const search = new URLSearchParams(call.search);
+          return `${search.get("by")} ${search.get("limit")}`;
+        })
         .sort(),
-    ).toEqual(["agent", "model", "team"]);
+    ).toEqual(["agent null", "model null", "team 11", "team null"]);
   });
 
   test("사용량 탭: 주소의 by가 나눔 목록에 없으면 에이전트로 나눈다", async () => {
@@ -2762,7 +2765,7 @@ describe("사용량·한도", () => {
     ).toBe(true);
     expect(
       rule.previousElementSibling?.contains(
-        screen.getByRole("figure", { name: "일자별 추정 비용, 30일" }),
+        screen.getByRole("figure", { name: "비용 추이 · 에이전트별, 30일" }),
       ),
     ).toBe(true);
   });

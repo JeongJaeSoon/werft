@@ -140,6 +140,34 @@ describe("비용 추이 카드", () => {
     );
   });
 
+  test("나눔 없이 온 답(옛 서버)의 막대는 그 날 세션과 대화 비용을 더한 한 몫이다", () => {
+    const {
+      top: _top,
+      rest_cost_usd: _rest,
+      ...plain
+    } = bucket("2026-10-23", [], "7", { conversation_cost_usd: "3" });
+    const old = response([], [plain]);
+    delete old.top;
+    withPlatform(
+      <UsageCostTrend series={old} split="agent" restCount={0} days={7} />,
+    );
+    expect(
+      document
+        .querySelector('[data-slot="bar-chart-plot"] button')
+        ?.getAttribute("aria-label"),
+    ).toContain("합계 $10.00");
+  });
+
+  test("이름도 비용도 없는 기간은 나머지 한 칸 범례를 둔다", () => {
+    const old = response([], [bucket("2026-10-23", [], "0")]);
+    withPlatform(
+      <UsageCostTrend series={old} split="agent" restCount={0} days={7} />,
+    );
+    expect(
+      document.querySelector('[data-slot="bar-chart-legend"]')?.textContent,
+    ).toContain("나머지");
+  });
+
   test("이름 없는 몫과 지워진 에이전트는 회색 나머지와 섞이지 않고 제 색과 이름을 받는다", () => {
     withPlatform(
       <UsageCostTrend
