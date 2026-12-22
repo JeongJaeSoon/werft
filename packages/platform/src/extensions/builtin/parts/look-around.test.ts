@@ -48,7 +48,10 @@ describe("propose_task", () => {
     expect(shown.tool.writes).toBe(true);
     expect(await shown.tool.availableTo?.(CALL)).toBe(true);
     expect(shown.checked).toEqual([CALL]);
-    const hidden = partWith({ outcome: "opened", expiresAt: new Date() }, false);
+    const hidden = partWith(
+      { outcome: "opened", expiresAt: new Date() },
+      false,
+    );
     expect(await hidden.tool.availableTo?.(CALL)).toBe(false);
   });
 

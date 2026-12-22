@@ -11,7 +11,11 @@ import {
   type WerftMcpCall,
 } from "@werft-ai/platform";
 import { and, eq, sql } from "drizzle-orm";
-import { causeIsLookAround, causeOfTurn, routineOfTurn } from "../github/index.ts";
+import {
+  causeIsLookAround,
+  causeOfTurn,
+  routineOfTurn,
+} from "../github/index.ts";
 import type { Database } from "../queries.ts";
 import { agentReleases, agents, routines, sessions, turns } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";

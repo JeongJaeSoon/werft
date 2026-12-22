@@ -112,7 +112,11 @@ const proposal = (
   sourceId: ISSUES.id,
   item: { kind: "issue", number: 7 },
   changedAt: Date.now() - 60_000,
-  draft: { goal: "fix the flaky test", doneWhen: "CI is green", repository: null },
+  draft: {
+    goal: "fix the flaky test",
+    doneWhen: "CI is green",
+    repository: null,
+  },
   ...overrides,
 });
 
