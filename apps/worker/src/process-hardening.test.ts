@@ -13,7 +13,6 @@ function recording(answers: Record<number, number>) {
   };
   return { calls, load: () => prctl };
 }
-
 describe("denySameUserInspection", () => {
   test("on Linux it clears the dumpable flag and reads it back", () => {
     const { calls, load } = recording({});

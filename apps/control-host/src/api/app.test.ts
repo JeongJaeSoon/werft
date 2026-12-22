@@ -425,7 +425,7 @@ describe("API authentication", () => {
               id: "key-a",
               ownerId: "owner-a",
               workspaceId: null,
-              kind: "operator" as const,
+              kind: "personal" as const,
               createdByUserId: null,
               creatorRole: null,
               scopes: ["sessions:read" as const],

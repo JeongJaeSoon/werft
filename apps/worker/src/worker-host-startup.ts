@@ -171,9 +171,15 @@ export class WorkerStartup {
     goingOn: () => boolean = () => true,
   ): Promise<void> {
     // Not a boundary: the gate judges every repository the route is asked for.
+    const token =
+      claim.repository_access?.token ??
+      [
+        claim.workspace.repository,
+        ...(claim.workspace.additional_repositories ?? []),
+      ].find((repository) => repository?.access !== undefined)?.access?.token;
     const routed =
       (await this.deps.options
-        .repositoryRoutes?.(claim.workspace)
+        .repositoryRoutes?.(claim.workspace, token)
         .catch((error: unknown) => {
           this.deps.logger.warn("worker.repository_routes.not_written", {
             reason: describe(error),

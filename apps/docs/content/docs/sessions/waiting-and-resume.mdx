@@ -26,7 +26,7 @@ const [request] = pending;
 if (request.kind === "permission") console.log(request.tool, request.input);
 ```
 
-SDK의 `waitForTurn`(`onRequest`)과 `answerPending(werft, sessionId, handlers)`은 `permission`·`question` 핸들러를 호출한다(`undefined` 반환 시 열린 채 유지). `onAnswer`의 `outcome`은 `accepted`·`left_open`·`too_late`(`REQUEST_EXPIRED`·`REQUEST_STALE`)·`conflict` 중 하나이며, 세션이 `paused`·`stopped`·`recovery_required`·`closed`가 되면 `waitForTurn`은 `TurnBlockedError`를 던진다. 핸들러는 클라이언트 키로 답하므로 개발용 서버 운영자 키만 답변할 수 있다([TypeScript SDK](/sdk)).
+SDK에는 답하는 메서드가 없다. `waitForTurn`은 turn이 끝날 때까지 기다리고, 대기 중인 요청은 웹 콘솔이나 Slack에서 사람이 답한다. 세션이 `paused`·`stopped`·`recovery_required`·`closed`가 되면 `waitForTurn`은 `TurnBlockedError`를 던진다([TypeScript SDK](/sdk)).
 
 </Tab>
 <Tab>

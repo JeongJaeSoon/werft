@@ -26,7 +26,7 @@ const [request] = pending;
 if (request.kind === "permission") console.log(request.tool, request.input);
 ```
 
-SDK の `waitForTurn`（`onRequest`）と `answerPending(werft, sessionId, handlers)` は `permission`・`question` ハンドラーを呼びます（`undefined` を返すと未回答のまま残ります）。`onAnswer` の `outcome` は `accepted`・`left_open`・`too_late`（`REQUEST_EXPIRED`・`REQUEST_STALE`）・`conflict` のいずれかで、セッションが `paused`・`stopped`・`recovery_required`・`closed` になると `waitForTurn` は `TurnBlockedError` を投げます。ハンドラーはクライアントキーで送るため、SDK から回答できるのは開発サーバーの運用者キーのみです（[TypeScript SDK](/sdk)）。
+SDK には回答するメソッドがありません。`waitForTurn` はターンが終わるまで待ち、待機中のリクエストには Webコンソールか Slack で人が回答します。セッションが `paused`・`stopped`・`recovery_required`・`closed` になると `waitForTurn` は `TurnBlockedError` を投げます（[TypeScript SDK](/sdk)）。
 
 </Tab>
 <Tab>

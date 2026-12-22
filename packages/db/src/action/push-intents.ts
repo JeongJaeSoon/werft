@@ -31,7 +31,10 @@ import {
   turnContinuations,
   turns,
 } from "../schema.ts";
-import type { SessionThreadNotices } from "../sessions/index.ts";
+import type {
+  SessionHoldParticipation,
+  SessionThreadNotices,
+} from "../sessions/index.ts";
 import { sqlLiterals } from "../sql-literals.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { createPostgresPushRequests } from "./push-requests.ts";
@@ -104,6 +107,7 @@ export async function settleTurnPushIntents(
 export function createPostgresPushIntents(
   db: Database,
   notices: SessionThreadNotices,
+  sessionHeld?: SessionHoldParticipation["sessionHeld"],
 ): PushIntentStore {
   return {
     createDeferred(input) {
@@ -446,7 +450,11 @@ export function createPostgresPushIntents(
             .where(eq(pushIntents.id, job.id));
           return { outcome: "waiting" };
         }
-        const result = await createPostgresPushRequests(tx, notices).create({
+        const result = await createPostgresPushRequests(
+          tx,
+          notices,
+          sessionHeld,
+        ).create({
           ...input,
           origin: "intent",
           turnId: row.turnId,
