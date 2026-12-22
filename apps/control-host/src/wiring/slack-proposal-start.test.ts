@@ -357,12 +357,18 @@ describe("a look-around run's card [Start] through the API role's interactions",
     },
   );
 
-  test("in its run's list, a press puts up one post of its own at the top of the channel in the presser's words, and its task opens there once", async () => {
+  test("in its run's list, a press puts up one post of its own at the top of the channel, in its agent's language when the presser chose none, and its task opens there once", async () => {
     const stage = await lookAroundCardStage(
       db,
       await proposalPressStage(db),
       "listed",
     );
+    // Releases are insert-only; the stage makes its own with no language.
+    await client.exec(`SET session_replication_role = replica;
+      UPDATE agent_releases SET runtime_config_snapshot =
+        runtime_config_snapshot || '{"language": "ja"}'::jsonb
+        WHERE agent_id = '${stage.agentId}';
+      SET session_replication_role = origin`);
     const { userId, slackUserId } = await stage.member();
     const wired = wiredProposalPresses(db, stage);
 
@@ -371,7 +377,7 @@ describe("a look-around run's card [Start] through the API role's interactions",
     expect(wired.posts).toHaveLength(1);
     expect(wired.posts[0]?.threadTs).toBe("");
     expect(wired.posts[0]?.text).toContain(
-      SLACK_NOTICE_MESSAGES.en.lookAroundStartPost,
+      SLACK_NOTICE_MESSAGES.ja.lookAroundStartPost,
     );
     expect(await proposalRow(db, stage.proposalId)).toMatchObject({
       state: "started",

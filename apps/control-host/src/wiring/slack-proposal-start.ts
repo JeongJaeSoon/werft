@@ -232,6 +232,7 @@ export function slackTaskProposalStarter(
                 workspaceId: press.workspaceId,
                 teamId: press.teamId,
                 surfaceUserId: press.slackUserId,
+                agentId: press.agentId,
               })) ?? DEFAULT_USER_LOCALE;
             const sent = await deps.botApi.postMessage(botToken, {
               channelId: proposal.thread.channelId,

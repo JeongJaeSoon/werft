@@ -532,9 +532,7 @@ export function wiredProposalPresses(
     sessions,
     catalog: PRESS_CATALOG,
     tasks: {} as SlackInteractionsStageDeps["tasks"],
-    outbox: {
-      readerLocale: async () => "en",
-    } as unknown as SlackInteractionsStageDeps["outbox"],
+    outbox: createPostgresSlackOutboxStore(db),
     consoleOrigin: "https://console.example",
     lookAroundTargets: async (scope, target) => {
       targetReads.push([scope, target]);
