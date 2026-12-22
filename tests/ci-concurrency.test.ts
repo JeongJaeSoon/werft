@@ -536,6 +536,7 @@ describe("ci.yml main push group", () => {
       [
         "agent-sdk-compat",
         "check-part",
+        "compose-scenes",
         "conformance",
         "docs",
         "e2e",
@@ -558,6 +559,7 @@ describe("ci.yml main push group", () => {
       helm: "true",
       k8s: "true",
       conformance: "true",
+      compose_scenes: "true",
       reused: "",
       dropped: "",
     };
