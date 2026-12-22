@@ -229,12 +229,16 @@ async function records(
   );
 }
 
-/** An unsent and an unconfirmed message of the install. */
+/** An unsent, an unconfirmed and a blocks-only message of the install. */
 async function outbox(appId: string, team: string) {
-  for (const status of ["failed", "uncertain"]) {
+  for (const [status, body] of [
+    ["failed", '{"text":"unsent words"}'],
+    ["uncertain", '{"text":"unsent words"}'],
+    ["pending", '{"blocks":[{"type":"divider"}]}'],
+  ]) {
     await client.query(
       `INSERT INTO slack_outbox (id, workspace_id, agent_id, slack_app_id, installation_id, kind, channel_id, thread_ts, body, dedupe_key, status)
-       SELECT $1, $2, $3, $3, i.id, 'reply', 'C0ONE', '', '{"text":"unsent words"}', $4, $5
+       SELECT $1, $2, $3, $3, i.id, 'reply', 'C0ONE', '', $8::jsonb, $4, $5
        FROM slack_installations i WHERE i.app_id = $6 AND i.team_id = $7`,
       [
         randomUUID(),
@@ -244,10 +248,18 @@ async function outbox(appId: string, team: string) {
         status,
         appId,
         team,
+        body,
       ],
     );
   }
 }
+
+const blocksKept = async () =>
+  (
+    await client.query<{ n: number }>(
+      "SELECT count(*)::int AS n FROM slack_outbox WHERE body ? 'blocks'",
+    )
+  ).rows[0]?.n;
 
 const unsentWords = async () =>
   (
@@ -368,10 +380,11 @@ describe("deleting what a removed install's conversations kept", () => {
       summary_lines: 1,
       sealed_inputs: 2,
       joined_turns: 0,
-      outbox: 2,
+      outbox: 3,
     });
-    // The other team's two stay.
+    // The other team's two with words, and its one with blocks only, stay.
     expect(await unsentWords()).toBe(2);
+    expect(await blocksKept()).toBe(1);
     expect(await purge(due)).toEqual({ finished: 0, waiting: 0, failed: 0 });
   });
 
@@ -415,6 +428,11 @@ describe("deleting what a removed install's conversations kept", () => {
     );
     expect(await purge(due)).toEqual({ finished: 1, waiting: 0, failed: 0 });
     const [booking] = await bookings();
-    expect(booking?.counts).toMatchObject({ buffered: 2, sealed_inputs: 2 });
+    // A row emptied by the first pass is not counted again by the second.
+    expect(booking?.counts).toMatchObject({
+      buffered: 2,
+      sealed_inputs: 2,
+      outbox: 3,
+    });
   });
 });

@@ -128,7 +128,7 @@ async function purgeConversationRecords(
       UPDATE slack_outbox
       SET body = (body - 'blocks') || '{"text": ""}'::jsonb
       WHERE installation_id = ${b.installation_id}::uuid
-        AND body ->> 'text' <> ''
+        AND body IS DISTINCT FROM (body - 'blocks') || '{"text": ""}'::jsonb
       RETURNING id`),
   ).length;
 
