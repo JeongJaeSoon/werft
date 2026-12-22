@@ -51,7 +51,7 @@ export function LandOnHash() {
     const land = () => document.getElementById(hash)?.scrollIntoView?.();
     land();
     const page = document.getElementById(MAIN_CONTENT_ID);
-    if (!page || typeof ResizeObserver === "undefined") return;
+    if (!page) return;
     const observer = new ResizeObserver(land);
     observer.observe(page);
     const stop = () => {

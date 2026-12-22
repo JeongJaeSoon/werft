@@ -219,7 +219,10 @@ describe("연동 계정", () => {
       screen.queryByRole("button", { name: "Slack 계정 연결" }),
     ).toBeNull();
     // The notice line is there, empty, before anything is announced on it.
-    const status = screen.getByRole("status");
+    const section = within(
+      document.getElementById("linked-accounts") as HTMLElement,
+    );
+    const status = section.getByRole("status");
     expect(status.textContent).toBe("");
     const user = await setupUser();
     screen.getByRole("button", { name: "연결 해제" }).focus();
@@ -241,7 +244,7 @@ describe("연동 계정", () => {
     expect(api.calls.filter((c) => c.method === "DELETE")).toHaveLength(0);
     await unlinkFocused(user);
     await slackNotLinked();
-    expect(screen.getByRole("status")).toBe(status);
+    expect(section.getByRole("status") === status).toBe(true);
     expect(status.textContent).toBe("Slack 계정 연결을 해제했습니다.");
     // No row is left, so focus goes to the list's heading.
     await waitFor(() =>
