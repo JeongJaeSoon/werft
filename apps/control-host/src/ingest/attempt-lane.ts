@@ -24,7 +24,10 @@ export function attemptIdentity(attempt: IngestAttempt): SpanIdentity {
         ? {}
         : { "werft.workspace_id": attempt.workspaceId }),
     },
-    resource: {},
+    resource: {
+      "werft.execution_id": attempt.executionId,
+      "werft.execution_generation": attempt.executionGeneration,
+    },
   };
 }
 

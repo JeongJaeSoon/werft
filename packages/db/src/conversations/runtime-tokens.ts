@@ -116,7 +116,7 @@ export function createPostgresConversationRuntimeTokenStore(
       const [row] = await db
         .select({ id: tokens.id, seat: tokens.seat, origin: tokens.origin })
         .from(tokens)
-        .where(eq(tokens.tokenHash, hash));
+        .where(and(eq(tokens.tokenHash, hash), isNull(tokens.revokedAt)));
       return row ?? null;
     },
   };
