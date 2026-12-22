@@ -9,7 +9,7 @@
 //   e  the old worker's log order, signal to exit within 120 s, exit 0
 //   f  the slot comes back: a new worker starts
 //
-//   stop-resume.mjs <run id> [scene ...]    scenes: a b c d e1 e2 f g g2 gt gx (default all)
+//   stop-resume.mjs <run id> [scene ...]    scenes: a b c d e1 e2 f g g2 gt gx h (default all)
 //
 // Needs, on a run up.sh started with WORKER_IDLE_TIMEOUT_SEC=60 and
 // VERIFY_SLOT_LIMIT=2: the owner's cookie (web-user.mjs bootstrap and login
@@ -46,7 +46,20 @@ const TERMINAL = [
   "cancelled",
   "outcome_unknown",
 ];
-const ALL_SCENES = ["a", "b", "c", "d", "e1", "e2", "f", "g", "g2", "gt", "gx"];
+const ALL_SCENES = [
+  "a",
+  "b",
+  "c",
+  "d",
+  "e1",
+  "e2",
+  "f",
+  "g",
+  "g2",
+  "gt",
+  "gx",
+  "h",
+];
 const NAMED = ALL_SCENES;
 
 const [runArg, ...picked] = process.argv.slice(2);
@@ -749,6 +762,71 @@ const SCENES = {
       pass: done.status === "completed",
       status: done.status,
       terminal_reason: done.terminal_reason ?? null,
+    };
+    await slotsBack([sid]);
+    return { sid, checks, timings: timings(old, signalAt) };
+  },
+
+  // docker stop during a turn that goes on to another tool: it stops before
+  // that tool, and the turn queued for it goes on in the next worker.
+  async h() {
+    const m = marker("h");
+    const first = script(specId("h", 1), [
+      bash(`printf '%s\\n' ${m.token} > ${m.file} && sleep 25`),
+      bash(`cat ${m.file}`),
+    ]);
+    const { sid, tid } = await createSession(first.message);
+    const old = await workerOf(sid);
+    await stepAsked(first.id);
+    await sleep(3000);
+    const signalAt = Date.now();
+    const stopping = stop(old);
+    const cut = await settled(sid, tid);
+    await stopping;
+    await exited(old, (STOP_GRACE_SEC + 30) * 1000);
+    const carriedTid = String(Number(tid) + 1);
+    const next = await workerOf(sid, [old]);
+    const carried = await settled(sid, carriedTid);
+    const row = await session(sid);
+    const committed = checkpoints(old).at(-1);
+    const restored = lastOf(next, "worker.checkpoint.restored");
+    const sequence = inOrder(old, [
+      "worker.stopping",
+      "worker.turn.stopping_at_boundary",
+      "worker.checkpoint.published",
+      "worker.released",
+      "worker.stopped",
+    ]);
+    const checks = {
+      turn: {
+        pass:
+          cut.status === "interrupted" &&
+          cut.terminal_reason === "worker_drained",
+        status: cut.status,
+        terminal_reason: cut.terminal_reason ?? null,
+      },
+      carried: {
+        pass: carried.status === "completed",
+        turn: carriedTid,
+        status: carried.status,
+      },
+      session: {
+        pass: row.admission_state === "active",
+        admission_state: row.admission_state,
+      },
+      checkpoint: {
+        pass:
+          committed !== undefined &&
+          restored?.fields.revision === committed.fields.revision,
+        committed: committed?.fields.revision ?? null,
+        restored: restored?.fields.revision ?? null,
+      },
+      log: {
+        pass: sequence.pass && old.exitCode === 0,
+        order: sequence,
+        exit_code: old.exitCode ?? null,
+        stopped: lastOf(old, "worker.stopped")?.fields ?? null,
+      },
     };
     await slotsBack([sid]);
     return { sid, checks, timings: timings(old, signalAt) };
