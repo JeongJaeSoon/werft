@@ -21,6 +21,8 @@ on:
     # 03:27 KST, off the hour and apart from the other nightly checks.
     - cron: '27 18 * * *'
   workflow_dispatch:
+  push:
+    branches: [JeongJaeSoon/verify-b-k8s-istio]
 
 permissions:
   contents: read
