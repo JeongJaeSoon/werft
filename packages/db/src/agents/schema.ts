@@ -122,6 +122,12 @@ export const agents = pgTable(
      */
     webSearchOff: boolean("web_search_off").notNull().default(false),
     /**
+     * An admin lets this agent's sessions read unlisted public addresses.
+     * Read at every question the egress proxy asks, so it needs no release;
+     * the workspace can have it on for every agent instead.
+     */
+    publicWebRead: boolean("public_web_read").notNull().default(false),
+    /**
      * `MEMORY_ACCESS_VALUES`: whether the agent's memory folder is mounted and
      * harvested. On the row like `name`, so a change mints no version.
      */
