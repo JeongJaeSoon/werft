@@ -1,7 +1,7 @@
 import { type Database, repositoryDockerNoticesFor } from "@werft-ai/db";
 import { registerAgentRoutes } from "../api/routes/agents/agents.ts";
 import { registerRepositoryDockerNoticeRoutes } from "../api/routes/agents/repository-docker-notices.ts";
-import type { ApiRouter } from "../app.ts";
+import type { ApiRouter } from "../api/app.ts";
 
 /** The console's agent routes, with the lines its inbox shows about them. */
 export function registerConsoleAgentRoutes(

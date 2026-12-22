@@ -34,9 +34,9 @@ const DOCKER_BLOCK_NOTICES = {
 
 /** A notice's line, with [Block] under it when it is the Docker notice. */
 export function withDockerActions(
-  line: object,
+  line: unknown,
   body: { docker_agent_id?: string },
-  locale: UserLocale | null,
+  locale: UserLocale | null | undefined,
 ) {
   if (body.docker_agent_id === undefined) return [line];
   const value: SlackDockerValue = { a: body.docker_agent_id };

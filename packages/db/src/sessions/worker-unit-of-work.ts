@@ -153,7 +153,6 @@ import {
   turns,
   unassignedSessions,
   workerCredentials,
-  workerImageRefusals,
   workerLaunches,
 } from "../schema.ts";
 import { wakeSlack } from "../slack-wake.ts";
