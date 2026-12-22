@@ -3522,6 +3522,13 @@
       "when": 1797943971176,
       "tag": "0677_routine_proposals",
       "breakpoints": true
+    },
+    {
+      "idx": 678,
+      "version": "7",
+      "when": 1797944632412,
+      "tag": "0678_routine_proposal_card_settle",
+      "breakpoints": true
     }
   ]
 }
