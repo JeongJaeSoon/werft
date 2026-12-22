@@ -22,6 +22,7 @@ import {
   agentReleases,
   attempts,
   budgetAccounts,
+  budgetLimits,
   budgetReservations,
   memberTeams,
   providerExchanges,
@@ -1070,18 +1071,21 @@ describe("the account a running turn's calls are held on", () => {
   test("a person's own limit and the workspace's limit for every person hold no call", async () => {
     const who = await sessionOf();
     const person = crypto.randomUUID();
-    await saveBudgetLimit(
-      db,
-      WORKSPACE,
-      { kind: "user", userId: person },
-      { costUsd: 0, tokens: 0 },
-    );
-    await saveBudgetLimit(
-      db,
-      WORKSPACE,
-      { kind: "person_default" },
-      { costUsd: 0, tokens: 0 },
-    );
+    await db.insert(budgetLimits).values([
+      {
+        workspaceId: WORKSPACE,
+        subject: "user",
+        subjectId: person,
+        costUsd: 0,
+        tokens: 0,
+      },
+      {
+        workspaceId: WORKSPACE,
+        subject: "person_default",
+        costUsd: 0,
+        tokens: 0,
+      },
+    ]);
     await who.run(web(person));
     expect((await open(who)).opened).toEqual({ outcome: "created" });
     await who.run(personalKey(person));

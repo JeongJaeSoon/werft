@@ -624,15 +624,6 @@ describe("holding a call on a budget account beside its session", () => {
 
   test("the session's limit refuses though the account has room: nothing held on either", async () => {
     const { who, userId, budget } = await budgeted();
-    await saveBudgetLimit(
-      db,
-      WORKSPACE,
-      { kind: "user", userId },
-      {
-        costUsd: 1_000,
-        tokens: null,
-      },
-    );
     const exchangeId = crypto.randomUUID();
     expect(
       await ledgerOf(() => false).open({
@@ -1116,18 +1107,18 @@ describe("the ledger after any order of opens, renewals, releases, reports and s
             .update(sessions)
             .set({ workspaceId: WORKSPACE })
             .where(eq(sessions.id, who.sessionId));
-          const userId = crypto.randomUUID();
+          const agentId = crypto.randomUUID();
           if (limit !== null) {
             await saveBudgetLimit(
               db,
               WORKSPACE,
-              { kind: "user", userId },
+              { kind: "agent", agentId },
               { costUsd: null, tokens: limit },
             );
           }
           const budget: BudgetChoice = {
             rootKind: "user",
-            owner: { kind: "user", userId },
+            owner: { kind: "agent", agentId },
           };
           const ids: string[] = [0, 1, 2].map(() => crypto.randomUUID());
           const exchangeOf = (n: number) => ids[n] as string;
@@ -1194,7 +1185,7 @@ describe("the ledger after any order of opens, renewals, releases, reports and s
             const [account] = await db
               .select()
               .from(budgetAccounts)
-              .where(eq(budgetAccounts.ownerId, userId));
+              .where(eq(budgetAccounts.ownerId, agentId));
             const reservations = await db
               .select()
               .from(budgetReservations)

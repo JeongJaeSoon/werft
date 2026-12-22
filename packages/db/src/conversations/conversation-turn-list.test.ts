@@ -353,12 +353,6 @@ describe("an agent's conversation turns, for its admins", () => {
       conversationRollout: "on",
     });
     const reserve = conversationCallReserve(LIMITS);
-    await saveBudgetLimit(
-      db,
-      WORKSPACE,
-      { kind: "person_default" },
-      { costUsd: null, tokens: reserve.tokens * 100 },
-    );
     const conversationId = await conversation(AGENT, PUBLIC);
     const place = await topic(AGENT, conversationId, PUBLIC);
     const calls = createPostgresConversationCalls(db);
@@ -456,13 +450,6 @@ describe("an agent's conversation turns, for its admins", () => {
       name: "agent",
       conversationRollout: "shadow",
     });
-    const reserve = conversationCallReserve(LIMITS);
-    await saveBudgetLimit(
-      db,
-      WORKSPACE,
-      { kind: "person_default" },
-      { costUsd: null, tokens: reserve.tokens * 100 },
-    );
     const conversationId = await conversation(AGENT, PUBLIC);
     const place = await topic(AGENT, conversationId, PUBLIC);
     const turnId = conversationTurnIdSchema.parse(randomUUID());
@@ -508,13 +495,6 @@ describe("an agent's conversation turns, for its admins", () => {
       conversationRollout: "on",
       dmEnabled: false,
     });
-    const reserve = conversationCallReserve(LIMITS);
-    await saveBudgetLimit(
-      db,
-      WORKSPACE,
-      { kind: "person_default" },
-      { costUsd: null, tokens: reserve.tokens * 100 },
-    );
     const firstTry = async (channelId: string, kind: "channel" | "dm") => {
       const conversationId = await conversation(
         AGENT,
@@ -566,13 +546,6 @@ describe("an agent's conversation turns, for its admins", () => {
       name: "agent",
       conversationRollout: "on",
     });
-    const reserve = conversationCallReserve(LIMITS);
-    await saveBudgetLimit(
-      db,
-      WORKSPACE,
-      { kind: "person_default" },
-      { costUsd: null, tokens: reserve.tokens * 100 },
-    );
     const conversationId = await conversation(AGENT, null);
     const place = await topic(AGENT, conversationId, "D0DM", "dm");
     const issue = (turnId: ConversationTurnId, retryOf?: ConversationTurnId) =>
@@ -625,13 +598,6 @@ describe("an agent's conversation turns, for its admins", () => {
       name: "agent",
       conversationRollout: "on",
     });
-    const reserve = conversationCallReserve(LIMITS);
-    await saveBudgetLimit(
-      db,
-      WORKSPACE,
-      { kind: "person_default" },
-      { costUsd: null, tokens: reserve.tokens * 100 },
-    );
     const conversationId = await conversation(AGENT, PUBLIC);
     const issue = async (
       place: { id: ConversationTopicId; ts: string | null },
