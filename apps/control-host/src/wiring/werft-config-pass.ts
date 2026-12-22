@@ -9,14 +9,14 @@ import type { InstalledIsolation } from "@werft-ai/platform";
 import { wireWerftConfigReads } from "./werft-config-reads.ts";
 
 /** Only the API has the gate. A missed pass costs at most the scheduler's wait. */
-export function configReadPass(
+export function startConfigReads(
   deps: Omit<Parameters<typeof wireWerftConfigReads>[0], "memory"> & {
     db: Database;
     installed: InstalledIsolation;
   },
 ) {
   let running = false;
-  return async () => {
+  const readPendingConfigs = async () => {
     if (running) return;
     running = true;
     try {
@@ -60,4 +60,5 @@ export function configReadPass(
       running = false;
     }
   };
+  setInterval(() => void readPendingConfigs(), 500).unref();
 }

@@ -44,7 +44,7 @@ test("old attachment readers ignore command text and old responses still parse",
     already_attached: false,
     receipt_id: "receipt",
     final: true,
-  };
+  } as const;
   const current = { ...old, repository_instructions: "Prepare docs" };
   expect(waitedRepositoryAttachmentSchema.parse(old)).toEqual(old);
   expect(waitedRepositoryAttachmentSchema.parse(current)).toEqual(current);
