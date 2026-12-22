@@ -1,6 +1,6 @@
 {
-  "id": "063003c3-36ab-4074-a910-4fa5de1b845b",
-  "prevId": "915c0f20-40ad-48c9-9fe2-ce98f2e7349f",
+  "id": "acd99160-2970-4179-86f3-e6d8e4fa310e",
+  "prevId": "063003c3-36ab-4074-a910-4fa5de1b845b",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -9423,11 +9423,17 @@
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
+        },
+        "held_at": {
+          "name": "held_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
         }
       },
       "indexes": {
-        "conversation_follow_ups_pending_uniq": {
-          "name": "conversation_follow_ups_pending_uniq",
+        "conversation_follow_ups_open_uniq": {
+          "name": "conversation_follow_ups_open_uniq",
           "columns": [
             {
               "expression": "agent_id",
@@ -9443,7 +9449,7 @@
             }
           ],
           "isUnique": true,
-          "where": "\"conversation_follow_ups\".\"state\" = 'pending'",
+          "where": "\"conversation_follow_ups\".\"state\" IN ('pending', 'held')",
           "concurrently": false,
           "method": "btree",
           "with": {}
@@ -9569,11 +9575,11 @@
       "checkConstraints": {
         "conversation_follow_ups_state_check": {
           "name": "conversation_follow_ups_state_check",
-          "value": "\"conversation_follow_ups\".\"state\" IN ('pending','woken','cancelled','replaced','dropped')"
+          "value": "\"conversation_follow_ups\".\"state\" IN ('pending','woken','cancelled','replaced','dropped','held')"
         },
         "conversation_follow_ups_end_reason_check": {
           "name": "conversation_follow_ups_end_reason_check",
-          "value": "\"conversation_follow_ups\".\"end_reason\" IS NULL OR \"conversation_follow_ups\".\"end_reason\" IN ('cancelled_by_person','cancelled_by_agent','arming_turn_unfinished','source_deleted','agent_stopped','no_admin','channel_unreachable','conversation_off','budget_refused','waits_for_person','server_down')"
+          "value": "\"conversation_follow_ups\".\"end_reason\" IS NULL OR \"conversation_follow_ups\".\"end_reason\" IN ('cancelled_by_person','cancelled_by_agent','arming_turn_unfinished','source_deleted','agent_stopped','no_admin','channel_unreachable','conversation_off','budget_refused','waits_for_person','server_down','thread_quiet')"
         },
         "conversation_follow_ups_asked_by_check": {
           "name": "conversation_follow_ups_asked_by_check",
@@ -9589,7 +9595,7 @@
         },
         "conversation_follow_ups_shape_check": {
           "name": "conversation_follow_ups_shape_check",
-          "value": "\"conversation_follow_ups\".\"due_at\" > \"conversation_follow_ups\".\"created_at\"\n        AND (\"conversation_follow_ups\".\"ended_by_user_id\" IS NULL OR \"conversation_follow_ups\".\"end_reason\" IS NOT DISTINCT FROM 'cancelled_by_person')\n        AND CASE \"conversation_follow_ups\".\"state\"\n        WHEN 'pending' THEN \"conversation_follow_ups\".\"note\" IS NOT NULL AND \"conversation_follow_ups\".\"end_reason\" IS NULL AND \"conversation_follow_ups\".\"ended_at\" IS NULL\n        WHEN 'woken' THEN \"conversation_follow_ups\".\"note\" IS NULL AND \"conversation_follow_ups\".\"end_reason\" IS NULL AND \"conversation_follow_ups\".\"ended_at\" IS NOT NULL AND \"conversation_follow_ups\".\"woken_turn_id\" IS NOT NULL\n        WHEN 'replaced' THEN \"conversation_follow_ups\".\"note\" IS NULL AND \"conversation_follow_ups\".\"end_reason\" IS NULL AND \"conversation_follow_ups\".\"ended_at\" IS NOT NULL\n        WHEN 'cancelled' THEN \"conversation_follow_ups\".\"note\" IS NULL AND \"conversation_follow_ups\".\"end_reason\" IS NOT NULL AND \"conversation_follow_ups\".\"end_reason\" IN ('cancelled_by_person', 'cancelled_by_agent') AND \"conversation_follow_ups\".\"ended_at\" IS NOT NULL\n        ELSE \"conversation_follow_ups\".\"note\" IS NULL AND \"conversation_follow_ups\".\"end_reason\" IS NOT NULL AND \"conversation_follow_ups\".\"end_reason\" NOT IN ('cancelled_by_person', 'cancelled_by_agent') AND \"conversation_follow_ups\".\"ended_at\" IS NOT NULL\n      END"
+          "value": "\"conversation_follow_ups\".\"due_at\" > \"conversation_follow_ups\".\"created_at\"\n        AND (\"conversation_follow_ups\".\"ended_by_user_id\" IS NULL OR \"conversation_follow_ups\".\"end_reason\" IS NOT DISTINCT FROM 'cancelled_by_person')\n        AND (\"conversation_follow_ups\".\"held_at\" IS NOT NULL) = (\"conversation_follow_ups\".\"state\" = 'held')\n        AND CASE \"conversation_follow_ups\".\"state\"\n        WHEN 'pending' THEN \"conversation_follow_ups\".\"note\" IS NOT NULL AND \"conversation_follow_ups\".\"end_reason\" IS NULL AND \"conversation_follow_ups\".\"ended_at\" IS NULL\n        WHEN 'held' THEN \"conversation_follow_ups\".\"note\" IS NOT NULL AND \"conversation_follow_ups\".\"end_reason\" IS NOT NULL AND \"conversation_follow_ups\".\"end_reason\" IN ('waits_for_person','thread_quiet') AND \"conversation_follow_ups\".\"ended_at\" IS NULL\n        WHEN 'woken' THEN \"conversation_follow_ups\".\"note\" IS NULL AND \"conversation_follow_ups\".\"end_reason\" IS NULL AND \"conversation_follow_ups\".\"ended_at\" IS NOT NULL AND \"conversation_follow_ups\".\"woken_turn_id\" IS NOT NULL\n        WHEN 'replaced' THEN \"conversation_follow_ups\".\"note\" IS NULL AND \"conversation_follow_ups\".\"end_reason\" IS NULL AND \"conversation_follow_ups\".\"ended_at\" IS NOT NULL\n        WHEN 'cancelled' THEN \"conversation_follow_ups\".\"note\" IS NULL AND \"conversation_follow_ups\".\"end_reason\" IS NOT NULL AND \"conversation_follow_ups\".\"end_reason\" IN ('cancelled_by_person', 'cancelled_by_agent') AND \"conversation_follow_ups\".\"ended_at\" IS NOT NULL\n        ELSE \"conversation_follow_ups\".\"note\" IS NULL AND \"conversation_follow_ups\".\"end_reason\" IS NOT NULL AND \"conversation_follow_ups\".\"end_reason\" NOT IN ('cancelled_by_person', 'cancelled_by_agent') AND \"conversation_follow_ups\".\"ended_at\" IS NOT NULL\n      END"
         }
       },
       "isRLSEnabled": false
