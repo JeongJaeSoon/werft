@@ -1,6 +1,7 @@
 // What a muted thread still takes and what it does not, in one place: a
 // mention's thread has its progress lines kept back, a task's thread only
 // lets through how the work failed and what waits on a person.
+import { randomUUID } from "node:crypto";
 import {
   DEFAULT_USER_LOCALE,
   slackNoticeText,
@@ -9,11 +10,11 @@ import {
 import { asWerftNotice, type StoredSourceSet } from "@werft-ai/platform";
 import { type SQL, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
+import { slackOutbox } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { MENTION_RETRY_NOTICE_KEY_PREFIX } from "./ports/mentions-waiting.ts";
-import { createPostgresSlackOutboxStore } from "./slack-outbox.ts";
+import { rowOf } from "./slack-outbox-entry.ts";
 
-export { MENTION_RETRY_NOTICE_KEY_PREFIX };
 // The follow-up's cancellation line shares the prefix and is no progress line.
 const FOLLOW_UP_CANCELLED_PREFIX = `${MENTION_RETRY_NOTICE_KEY_PREFIX}follow-up-cancelled:`;
 /** The dedupe key prefix of the edit that ends a muted thread's progress line. */
@@ -92,29 +93,35 @@ export async function closeProgressLines(
         AND ${progressLine(sql.raw("o"))}
         AND o.status IN ('pending', 'sending', 'sent')`),
   );
-  const outbox = createPostgresSlackOutboxStore(tx);
   for (const line of lines) {
     const locale = line.locale ?? DEFAULT_USER_LOCALE;
-    await outbox.enqueue({
-      workspaceId: line.workspace_id,
-      agentId: line.agent_id,
-      appId: line.app_id,
-      installationId: line.installation_id,
-      kind: "progress",
-      channelId: line.channel_id,
-      threadTs: line.thread_ts,
-      surfaceUserId: null,
-      sessionLinkId: null,
-      sessionId: null,
-      body: asWerftNotice({
-        text: slackNoticeText(locale, { message: "mentionMuted" }),
-        locale,
-      }),
-      progressKey: line.dedupe_key,
-      // Under the prefix, so it counts as no answer of a turn's.
-      dedupeKey: `${CLOSED_LINE_KEY_PREFIX}${line.id}`,
-      // No turn: only a turn's own rows name one.
-      sources: line.sources,
-    });
+    // Written here, not through the store: the store reads this module.
+    await tx
+      .insert(slackOutbox)
+      .values({
+        ...rowOf({
+          workspaceId: line.workspace_id,
+          agentId: line.agent_id,
+          appId: line.app_id,
+          installationId: line.installation_id,
+          kind: "progress",
+          channelId: line.channel_id,
+          threadTs: line.thread_ts,
+          surfaceUserId: null,
+          sessionLinkId: null,
+          sessionId: null,
+          body: asWerftNotice({
+            text: slackNoticeText(locale, { message: "mentionMuted" }),
+            locale,
+          }),
+          progressKey: line.dedupe_key,
+          // Under the prefix, so it counts as no answer of a turn's.
+          dedupeKey: `${CLOSED_LINE_KEY_PREFIX}${line.id}`,
+          // No turn: only a turn's own rows name one.
+          sources: line.sources,
+        }),
+        id: randomUUID(),
+      })
+      .onConflictDoNothing({ target: slackOutbox.dedupeKey });
   }
 }
