@@ -3463,8 +3463,15 @@
     {
       "idx": 669,
       "version": "7",
-      "when": 1797887017825,
-      "tag": "0669_proposal_channel_mention_only",
+      "when": 1797885749962,
+      "tag": "0669_turn_agents_md_digest",
+      "breakpoints": true
+    },
+    {
+      "idx": 670,
+      "version": "7",
+      "when": 1797887915932,
+      "tag": "0670_launch_records",
       "breakpoints": true
     }
   ]

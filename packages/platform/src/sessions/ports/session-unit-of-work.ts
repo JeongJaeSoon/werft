@@ -26,6 +26,7 @@ import type {
   TaskInterpretation,
   TurnDetail,
   TurnSummary,
+  WorkerRuntime,
 } from "@werft-ai/contracts";
 import type {
   CallerLimitDimension,
@@ -310,6 +311,9 @@ export type SessionDetailRecord = Omit<SessionDetail, "runtime"> & {
   // Whether the session row names an execution now. `execution` alone cannot
   // say: once released it still shows the last attempt's. Never exposed.
   holds_execution: boolean;
+  // The runtime of the worker running the session now; null or absent when
+  // none does. Never exposed: the service makes it `isolation_level`.
+  running_runtime?: WorkerRuntime | null;
   // Whose budget account refused one of the session's calls since its last
   // completed turn; null when none did. The service makes it `attention`
   // only below the session's own limit, which outranks it. `reserveCostUsd`:

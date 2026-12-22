@@ -44,10 +44,12 @@ import { LEASE_SAFETY_MARGIN_MS } from "./config.ts";
 import { createConsoleLogger, type WorkerLogger } from "./console-logger.ts";
 import { EventPublisher } from "./event-publisher.ts";
 import { Heartbeat } from "./heartbeat.ts";
+import { agentsMdPreface } from "./instruction-files.ts";
 import {
   droppedInputLine,
   harvestsTurn,
   releasedDropped,
+  unsaidOf,
 } from "./memory-folder.ts";
 import { messageOf as describe } from "./message-of.ts";
 import {
@@ -1425,15 +1427,7 @@ export class WorkerHost {
       const checking = this.checkInput(run, turn);
       checking.catch(() => {});
       unwatch = await this.armQuota(run, turn);
-      const unsaid = {
-        paths: [
-          ...new Set([
-            ...(this.startup.earlierDropped?.paths ?? []),
-            ...this.turnDropped,
-          ]),
-        ],
-        more: this.startup.earlierDropped?.more ?? 0,
-      };
+      const unsaid = unsaidOf(this.startup.earlierDropped, this.turnDropped);
       const lines = [
         this.startup.unrestoredLine,
         this.unmergedLine,
@@ -1441,6 +1435,7 @@ export class WorkerHost {
         this.startup.memoryDirectory === undefined
           ? undefined
           : this.options.memory?.folderNotice(),
+        agentsMdPreface(input.preface),
       ].filter((line) => line !== undefined);
       await this.deliver(
         run,

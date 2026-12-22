@@ -36,6 +36,7 @@ function serviceAnswering(result: SetAccessResult) {
         return result;
       },
       listAwaitingTakeover: async () => ({ items: [], total: 0 }),
+      listDepartedRequesterSessions: async () => null,
       takeOver: async () => ({ outcome: "not_found" }),
     },
     sessions: { privateChannels: async () => [] },
@@ -364,6 +365,7 @@ describe("each store outcome keeps its code, words, status and answer byte for b
         store: {
           setAccess: async () => result as never,
           listAwaitingTakeover: async () => ({ items: [], total: 0 }),
+          listDepartedRequesterSessions: async () => null,
           takeOver: async () => result as never,
         },
         sessions: { privateChannels: async () => [] },
