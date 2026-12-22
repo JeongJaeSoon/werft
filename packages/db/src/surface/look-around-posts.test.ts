@@ -76,9 +76,13 @@ describe("what a look-around run proposed, in its routine's channel", () => {
     return { runId: claim.run.id, name: routine.name };
   }
 
+  // Each proposal opens a millisecond after the one before, as it is posted.
+  let made = 0;
+
   /** An open proposal of the run, or past its time when told. */
   async function proposal(runId: string, goal: string, expired = false) {
     const id = randomUUID();
+    made += 1;
     await client.query(
       `INSERT INTO task_proposals (id, workspace_id, agent_id, source_kind,
          routine_run_id, target_key, draft, state, opened_at, expires_at)
@@ -91,7 +95,7 @@ describe("what a look-around run proposed, in its routine's channel", () => {
         runId,
         `issue:${id}`,
         { goal, doneWhen: `${goal} is done`, repository: null },
-        new Date(Date.now() + (expired ? -60_000 : DAY)),
+        new Date(Date.now() + (expired ? -60_000 : DAY) + made),
       ],
     );
     return id;
