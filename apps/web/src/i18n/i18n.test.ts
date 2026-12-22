@@ -157,6 +157,7 @@ import {
   networkAccessKo,
 } from "./network-access.ts";
 import { outputsEn, outputsJa, outputsKo } from "./outputs.ts";
+import { permissionsEn, permissionsJa, permissionsKo } from "./permissions.ts";
 import { preferencesEn, preferencesJa, preferencesKo } from "./preferences.ts";
 import { rosterEn, rosterJa, rosterKo } from "./roster.ts";
 import {
@@ -766,6 +767,7 @@ describe("i18n", () => {
         agentOverviewKo,
         agentAdminsKo,
         agentBudgetKo,
+        permissionsKo,
         agentUsageKo,
         modelsKo,
         sessionsKo,
@@ -835,6 +837,7 @@ describe("i18n", () => {
         agentOverviewJa,
         agentAdminsJa,
         agentBudgetJa,
+        permissionsJa,
         agentUsageJa,
         modelsJa,
         sessionsJa,
@@ -904,6 +907,7 @@ describe("i18n", () => {
         agentOverviewEn,
         agentAdminsEn,
         agentBudgetEn,
+        permissionsEn,
         agentUsageEn,
         modelsEn,
         sessionsEn,

@@ -486,13 +486,22 @@ describe("the check's settings", () => {
     const view = await source.view();
     expect(view.slack_channel_kind_check_utc_minute.default).toBe(240);
     expect(view.slack_channel_kind_check_interval_hours.default).toBe(24);
+    const userId = randomUUID();
+    await db.insert(schema.users).values({
+      id: userId,
+      email: `${userId}@example.invalid`,
+      displayName: "Admin",
+    });
+    await db
+      .insert(schema.memberships)
+      .values({ workspaceId, userId, role: "admin" });
     await store.setValues({
       values: {
         slack_channel_kind_check_utc_minute: 600,
         slack_channel_kind_check_interval_hours: 6,
       },
       audit: {
-        userId: randomUUID(),
+        userId,
         workspaceId,
         receiptId: randomUUID(),
         requestId: "req_channel_kind_check",

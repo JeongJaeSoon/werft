@@ -1,0 +1,225 @@
+import { expect, test } from "bun:test";
+import { emptyPermissionPolicy } from "@werft-ai/platform";
+import { migratedPGlite } from "@werft-ai/testkit/pglite";
+import { asc, eq } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/pglite";
+import { createPostgresPermissionStore } from "../access-control/permission-store.ts";
+import {
+  createPostgresSessionUnitOfWork,
+  interruptRevokedTurns,
+} from "../index.ts";
+import * as schema from "../schema.ts";
+import { fixtureTeam } from "../testing/fixture-team.ts";
+import { testWorkerGateway } from "../testing/gateway.ts";
+import { acting, idOf, joinTeam, newTeam, person } from "../testing/people.ts";
+import {
+  claimLaunch,
+  queuedSession,
+  sampleAppCatalog,
+  sendInput,
+} from "../testing/sessions.ts";
+import {
+  slackAcceptanceStage,
+  slackStart,
+} from "../testing/slack-acceptance.ts";
+import { fixtureRelease, TEST_MODEL } from "../testing/spec-pins.ts";
+
+test("a team denial interrupts only its requester's running turn once, even after a missed notification", async () => {
+  const client = await migratedPGlite();
+  try {
+    const db = drizzle(client, { schema });
+    const gateway = testWorkerGateway(db, sampleAppCatalog([TEST_MODEL]));
+    const workspaceId = crypto.randomUUID();
+    await db
+      .insert(schema.workspaces)
+      .values({ id: workspaceId, slug: "test", name: "Test" });
+    const admin = await person(db, workspaceId, "admin");
+    const member = await person(db, workspaceId, "member");
+    const operators = await fixtureTeam(db, workspaceId);
+    for (const caller of [member, admin])
+      await joinTeam(db, admin, operators, caller);
+    const team = await newTeam(db, admin);
+    const agentReleaseId = await fixtureRelease(db, workspaceId);
+    const run = async (principal: typeof member) => {
+      const sessionId = await queuedSession(db, { principal, agentReleaseId });
+      const { worker } = await claimLaunch(db, gateway, sessionId);
+      expect(
+        (await gateway.nextInput(worker.principal, worker.scope)).input,
+      ).not.toBeNull();
+      return sessionId;
+    };
+    const first = await run(member);
+    await run(admin);
+    const store = createPostgresPermissionStore(db);
+    await store.replace(acting(admin), {
+      revision: 0,
+      policy: {
+        ...emptyPermissionPolicy(workspaceId),
+        assignments: [
+          {
+            target: { kind: "team", id: team },
+            roles: [],
+            groups: [],
+            permissions: [{ action: "session.submit", effect: "deny" }],
+          },
+          {
+            target: { kind: "user", id: idOf(admin) },
+            roles: [],
+            groups: [],
+            permissions: [{ action: "session.control", effect: "deny" }],
+          },
+        ],
+      },
+    });
+    expect(await interruptRevokedTurns(db, workspaceId)).toBe(0);
+    await joinTeam(db, admin, team, member);
+    expect(await interruptRevokedTurns(db, crypto.randomUUID())).toBe(0);
+    expect(await interruptRevokedTurns(db)).toBe(1);
+    expect(await interruptRevokedTurns(db, workspaceId)).toBe(0);
+    const { controlIntents } = schema;
+    expect(
+      await db
+        .select({
+          session: controlIntents.sessionId,
+          kind: controlIntents.kind,
+        })
+        .from(controlIntents),
+    ).toEqual([{ session: first, kind: "interrupt" }]);
+  } finally {
+    await client.close();
+  }
+}, 60000);
+
+test.each([1, 2])(
+  "a queued Slack input tied to revision 1 is rechecked at handoff against link revision %i",
+  async (revision) => {
+    const client = await migratedPGlite();
+    try {
+      const db = drizzle(client, { schema });
+      const stage = await slackAcceptanceStage(db);
+      const accepted = await createPostgresSessionUnitOfWork(
+        db,
+      ).acceptInputAtomic(slackStart(stage));
+      if (accepted.outcome !== "accepted") throw new Error(accepted.outcome);
+      const sessionId = accepted.response.session_id;
+      const gateway = testWorkerGateway(db, sampleAppCatalog([TEST_MODEL]));
+      const { worker } = await claimLaunch(db, gateway, sessionId);
+      const { linkedAccounts, turns } = schema;
+      await db
+        .update(linkedAccounts)
+        .set({ revision })
+        .where(eq(linkedAccounts.id, stage.linkedAccountId));
+      const { input } = await gateway.nextInput(worker.principal, worker.scope);
+      if (revision === 1) {
+        expect(input?.message).toBe("write the notes");
+      } else {
+        expect(input).toBeNull();
+        expect(
+          await db
+            .select({ reason: turns.terminalReason })
+            .from(turns)
+            .where(eq(turns.sessionId, sessionId)),
+        ).toEqual([{ reason: "permission_revoked" }]);
+      }
+    } finally {
+      await client.close();
+    }
+  },
+  60000,
+);
+
+test.each(["submission permission", "session share"])(
+  "revoking the first requester's %s after claim cancels only that queued turn and hands out the next person's input",
+  async (revoked) => {
+    const client = await migratedPGlite();
+    try {
+      const db = drizzle(client, { schema });
+      const gateway = testWorkerGateway(db, sampleAppCatalog([TEST_MODEL]));
+      const workspaceId = crypto.randomUUID();
+      await db
+        .insert(schema.workspaces)
+        .values({ id: workspaceId, slug: "test", name: "Test" });
+      const admin = await person(db, workspaceId, "admin");
+      const first = await person(db, workspaceId, "member");
+      const second = await person(db, workspaceId, "member");
+      const teamId = await fixtureTeam(db, workspaceId);
+      for (const caller of [first, second])
+        await joinTeam(db, admin, teamId, caller);
+      const sessionId = await queuedSession(db, {
+        principal: first,
+        agentReleaseId: await fixtureRelease(db, workspaceId),
+      });
+      await sendInput(db, second, sessionId, "second input");
+      const { worker } = await claimLaunch(db, gateway, sessionId);
+      if (revoked === "session share") {
+        await db
+          .update(schema.sessions)
+          .set({ createdByUserId: idOf(second) })
+          .where(eq(schema.sessions.id, sessionId));
+        await db
+          .insert(schema.sessionShares)
+          .values({
+            sessionId,
+            ownerId: first.ownerId,
+            workspaceId,
+            scope: "people",
+          })
+          .onConflictDoUpdate({
+            target: schema.sessionShares.sessionId,
+            set: { scope: "people" },
+          });
+      } else {
+        await createPostgresPermissionStore(db).replace(acting(admin), {
+          revision: 0,
+          policy: {
+            ...emptyPermissionPolicy(workspaceId),
+            assignments: [
+              {
+                target: { kind: "user", id: idOf(first) },
+                roles: [],
+                groups: [],
+                permissions: [{ action: "session.submit", effect: "deny" }],
+              },
+            ],
+          },
+        });
+      }
+      const next = () => gateway.nextInput(worker.principal, worker.scope);
+      expect((await next()).input).toBeNull();
+      const { turns, queueMessages, receipts } = schema;
+      expect(
+        await db
+          .select({
+            status: turns.status,
+            reason: turns.terminalReason,
+            started: turns.startedAt,
+          })
+          .from(turns)
+          .where(eq(turns.sessionId, sessionId))
+          .orderBy(asc(turns.sequence)),
+      ).toEqual([
+        { status: "cancelled", reason: "permission_revoked", started: null },
+        { status: "queued", reason: null, started: null },
+      ]);
+      expect(
+        await db
+          .select()
+          .from(queueMessages)
+          .where(eq(queueMessages.sessionId, sessionId)),
+      ).toHaveLength(1);
+      expect(
+        await db
+          .select({ error: receipts.error })
+          .from(receipts)
+          .where(eq(receipts.status, "failed")),
+      ).toMatchObject([{ error: { code: "FORBIDDEN" } }]);
+      expect((await next()).input).toMatchObject({
+        turn_id: "2",
+        message: "second input",
+      });
+    } finally {
+      await client.close();
+    }
+  },
+  60000,
+);

@@ -3512,64 +3512,8 @@
     {
       "idx": 676,
       "version": "7",
-      "when": 1797922636634,
-      "tag": "0676_proposal_channel_mention_only",
-      "breakpoints": true
-    },
-    {
-      "idx": 677,
-      "version": "7",
-      "when": 1797923084030,
-      "tag": "0677_agent_proactive_enabled",
-      "breakpoints": true
-    },
-    {
-      "idx": 678,
-      "version": "7",
-      "when": 1797923129760,
-      "tag": "0678_surface_binding_listen_changed",
-      "breakpoints": true
-    },
-    {
-      "idx": 679,
-      "version": "7",
-      "when": 1797923129761,
-      "tag": "0679_channel_introduction_proposals",
-      "breakpoints": true
-    },
-    {
-      "idx": 680,
-      "version": "7",
-      "when": 1797923129762,
-      "tag": "0680_publish_dm",
-      "breakpoints": true
-    },
-    {
-      "idx": 681,
-      "version": "7",
-      "when": 1797923129763,
-      "tag": "0681_publish_notice_carried",
-      "breakpoints": true
-    },
-    {
-      "idx": 682,
-      "version": "7",
-      "when": 1797924898914,
-      "tag": "0682_introduction_awaits_join",
-      "breakpoints": true
-    },
-    {
-      "idx": 683,
-      "version": "7",
-      "when": 1797930688776,
-      "tag": "0683_agent_shadow_day_record",
-      "breakpoints": true
-    },
-    {
-      "idx": 684,
-      "version": "7",
-      "when": 1797939869155,
-      "tag": "0684_turn_permit_repository_reads_closed",
+      "when": 1797919887961,
+      "tag": "0676_workspace_permissions",
       "breakpoints": true
     }
   ]

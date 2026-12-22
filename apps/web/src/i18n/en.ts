@@ -43,6 +43,7 @@ import { memoryAccessEn } from "./memory-access.ts";
 import { modelsEn } from "./models.ts";
 import { networkAccessEn } from "./network-access.ts";
 import { outputsEn } from "./outputs.ts";
+import { permissionsEn } from "./permissions.ts";
 import { preferencesEn } from "./preferences.ts";
 import { rosterEn } from "./roster.ts";
 import { runtimePackagesEn } from "./runtime-packages.ts";
@@ -494,6 +495,7 @@ export const en: Record<MessageKey, string> = {
   ...agentOverviewEn,
   ...agentAdminsEn,
   ...agentBudgetEn,
+  ...permissionsEn,
   ...agentUsageEn,
   ...modelsEn,
   ...settingsEn,
