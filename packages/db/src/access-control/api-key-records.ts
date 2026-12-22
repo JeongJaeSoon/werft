@@ -31,17 +31,14 @@ export async function createApiKey(
     // Null issues the legacy all-scope key; only tests still do.
     scopes: readonly SessionScope[] | null;
     workspaceId?: string | null;
-    kind?: ApiKeyKind;
+    kind: ApiKeyKind;
     name?: string | null;
     createdByUserId?: string | null;
     expiresAt?: Date | null;
     agentId?: string | null;
   },
 ) {
-  // Without a kind, a key is the agent's when it names one and an operator
-  // key otherwise, which the table refuses inside a workspace.
-  const kind = input.kind ?? (input.agentId == null ? "operator" : "agent");
-  if (kind === "operator") {
+  if (input.kind === "operator") {
     // Partitions compare as text, so only the workspace's exact id is its own.
     const [workspace] = await db
       .select({ id: workspaces.id })
@@ -59,7 +56,6 @@ export async function createApiKey(
     .insert(apiKeys)
     .values({
       ...input,
-      kind,
       scopes: input.scopes === null ? null : [...input.scopes],
     })
     .returning({

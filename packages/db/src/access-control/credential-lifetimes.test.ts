@@ -396,7 +396,7 @@ describe("an admin's apply gives the keys with no expiry one 30 days out", () =>
     expect(Math.abs(marked - now)).toBeLessThan(60_000);
   });
 
-  test("the preview counts what apply would move with the latest use among them, and the key CLI's keys apart", async () => {
+  test("the preview counts what apply would move with the latest use among them, and operator keys apart until they are revoked", async () => {
     const latest = daysFromNow(-1);
     await key({ kind: "personal", lastUsedAt: daysFromNow(-5) });
     await key({ kind: "personal", lastUsedAt: latest });
@@ -424,6 +424,13 @@ describe("an admin's apply gives the keys with no expiry one 30 days out", () =>
       agent: null,
       operator_without_expiry: 1,
     });
+
+    // As the upgrade leaves every operator key: nothing left to warn of.
+    await db
+      .update(apiKeys)
+      .set({ revokedAt: new Date() })
+      .where(eq(apiKeys.kind, "operator"));
+    expect((await preview()).operator_without_expiry).toBe(0);
   });
 });
 
@@ -526,6 +533,7 @@ describe("a key's expiry is put on it when it is issued", () => {
       ownerId: "owner-a",
       keyHash: new Uint8Array(randomBytes(32)),
       scopes: ["sessions:read"],
+      kind: "operator",
     });
     const [stored] = await db
       .select({ expiresAt: apiKeys.expiresAt })
