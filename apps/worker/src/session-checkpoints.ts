@@ -46,7 +46,6 @@ import {
   transcriptParts,
   transcriptSizeProblem,
   transcriptWarnBytes,
-  type UntrackedFile,
   untrackedFiles,
   type WorkerGatewayClient,
   WorkerGatewayRequestError,
@@ -97,7 +96,11 @@ import {
   mergeOntoClone,
   type ReplacedWorkspace,
 } from "./replaced-workspace.ts";
-import { downloadAll, spooledParts } from "./restore-artifacts.ts";
+import {
+  downloadAll,
+  restoredFiles,
+  spooledParts,
+} from "./restore-artifacts.ts";
 import {
   answeredBusy,
   distinctRefs,
@@ -650,19 +653,13 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
     ];
     let restored = false;
     try {
-      await downloadAll(
-        objects,
-        artifacts,
-        spool,
-        signal,
-        (reason) => new RestoreRefused("CHECKPOINT_UNAVAILABLE", reason),
-      );
+      await downloadAll(objects, artifacts, spool, signal, unavailable);
       signal.throwIfAborted();
       const { repository } = claim.workspace;
       const baseFiles = bases.map((_, index) =>
         join(spool, `workspace-base-${index}.bundle`),
       );
-      const files = restoredFiles(manifest.workspace.untracked);
+      const files = restoredFiles(manifest.workspace.untracked, unavailable);
       let replacedBase: ReplacedWorkspace | undefined;
       let tree: Awaited<ReturnType<typeof restoreCheckpointTree>> | undefined;
       if (replaced && light !== undefined) {
@@ -686,12 +683,10 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
           gitCommit: manifest.workspace.gitCommit,
           repository: join(spool, "checkpoint.git"),
           signal,
-          ...(access === undefined || light === undefined
-            ? {}
-            : {
-                prerequisites: (into: string) =>
-                  fetchRemoteBase(access, into, light.commits, signal),
-              }),
+          ...(access && {
+            prerequisites: (into: string) =>
+              fetchRemoteBase(access, into, light?.commits ?? [], signal),
+          }),
         });
         // Staged, so their disk is free before the workspace fetches a copy.
         await Promise.all(
@@ -1974,16 +1969,8 @@ function retryAfterMs(error: unknown, draw: () => number) {
   return Math.min(Number(value) * 1000 + spread, LONGEST_RETRY_WAIT_MS);
 }
 
-/** `untracked` as files; `#refuseManifest` has already refused any other. */
-function restoredFiles(
-  untracked: readonly WorkspaceArtifact[],
-): readonly UntrackedFile[] {
-  const files = untrackedFiles(untracked);
-  if ("problem" in files) {
-    throw new RestoreRefused("CHECKPOINT_UNAVAILABLE", files.problem);
-  }
-  return files.files;
-}
+const unavailable = (reason: string) =>
+  new RestoreRefused("CHECKPOINT_UNAVAILABLE", reason);
 
 /** What the captured untracked files store, one part's digest counted once. */
 function distinctUntrackedBytes(files: readonly UntrackedCapture[]): number {

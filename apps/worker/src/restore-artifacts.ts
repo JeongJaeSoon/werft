@@ -3,7 +3,13 @@ import { createReadStream, createWriteStream } from "node:fs";
 import { join } from "node:path";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
-import type { CheckpointObjectStore, ObjectRef } from "@werft-ai/runtime-core";
+import {
+  type CheckpointObjectStore,
+  type ObjectRef,
+  type UntrackedFile,
+  untrackedFiles,
+  type WorkspaceArtifact,
+} from "@werft-ai/runtime-core";
 
 /** Objects a restore downloads at once, each streamed and verified to disk. */
 const DOWNLOAD_CONCURRENCY = 8;
@@ -89,6 +95,16 @@ export async function downloadAll(
   } finally {
     signal.removeEventListener("abort", stop);
   }
+}
+
+/** `untracked` as files; `#refuseManifest` has already refused any other. */
+export function restoredFiles(
+  untracked: readonly WorkspaceArtifact[],
+  refused: (reason: string) => Error,
+): readonly UntrackedFile[] {
+  const files = untrackedFiles(untracked);
+  if ("problem" in files) throw refused(files.problem);
+  return files.files;
 }
 
 export async function* spooledParts(

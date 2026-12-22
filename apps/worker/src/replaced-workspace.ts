@@ -206,7 +206,7 @@ export async function mergeOntoClone(input: {
     const now = current.get(path);
     const keep = () => {
       result.kept.push(path);
-      if (after !== null && after.mode !== "160000") {
+      if (after?.mode !== "160000") {
         written.set(beside(path), after);
       }
     };

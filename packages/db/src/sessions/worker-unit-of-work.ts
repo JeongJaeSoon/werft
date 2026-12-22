@@ -170,7 +170,7 @@ import { contextCoverage, contextGap, raiseContextGap } from "./context-gap.ts";
 import {
   applyContextRestart,
   holdsWorkspaceRestore,
-  restartsContext,
+  restoreUnmet,
   workspaceRestoreOf,
 } from "./context-restart.ts";
 import {
@@ -247,7 +247,7 @@ import { awaitingInputAt } from "./pending-status.ts";
 import { followActiveRelease, leavesForRelease } from "./release-follow.ts";
 import {
   boundedReason,
-  noticeRemoteBaseRefused,
+  noticeIfRefused,
   RESTORE_FAILURES_CLEARED,
   recordRestoreLeftOut,
 } from "./restore-failures.ts";
@@ -697,7 +697,7 @@ export async function advanceCheckpointPointer(
     outputs?: readonly { key: string; bytes: number }[];
     /** checkpointOutputsDigest of the same list. */
     outputsDigest?: string | null;
-    remoteBaseCommit?: string;
+    remoteBaseCommit?: string | undefined;
     changes?: CheckpointChanges | undefined;
   },
 ): Promise<
@@ -1604,28 +1604,8 @@ async function workerCannotCarry(
   >,
   session: SessionRow,
 ): Promise<Extract<ClaimResult, { outcome: `${string}_unsupported` }> | null> {
-  if (input.workspaceRestore !== true && restartsContext(session)) {
-    return { outcome: "workspace_restore_unsupported" };
-  }
-  // The pointer is what a restore opens, whether as the session's context or
-  // as a workspace alone.
-  if (
-    input.remoteBaseRestore !== true &&
-    (hasRestorePoint(session) || holdsWorkspaceRestore(session))
-  ) {
-    const [pointer] = await tx
-      .select({ remoteBaseCommit: checkpoints.remoteBaseCommit })
-      .from(checkpoints)
-      .where(
-        and(
-          eq(checkpoints.sessionId, session.id),
-          eq(checkpoints.revision, session.checkpointRevision as number),
-        ),
-      );
-    if (pointer?.remoteBaseCommit) {
-      return { outcome: "remote_base_restore_unsupported" };
-    }
-  }
+  const unmet = await restoreUnmet(tx, input, session);
+  if (unmet !== null) return unmet;
   const servers = await sessionWorkspaceMcpOf(tx, session);
   // A config kept from another release is handed over with the servers it ran
   // with there, so the worker's claim schema has to take those as well.
@@ -2954,9 +2934,7 @@ export function createPostgresWorkerUnitOfWork(
             ...(input.checkpointOutputsDigest === undefined
               ? {}
               : { outputsDigest: input.checkpointOutputsDigest }),
-            ...(input.checkpointRemoteBaseCommit === undefined
-              ? {}
-              : { remoteBaseCommit: input.checkpointRemoteBaseCommit }),
+            remoteBaseCommit: input.checkpointRemoteBaseCommit,
             ...(input.checkpointRuntime === undefined
               ? {}
               : { runtime: input.checkpointRuntime }),
@@ -3257,9 +3235,7 @@ export function createPostgresWorkerUnitOfWork(
           ...(input.checkpointOutputsDigest === undefined
             ? {}
             : { outputsDigest: input.checkpointOutputsDigest }),
-          ...(input.checkpointRemoteBaseCommit === undefined
-            ? {}
-            : { remoteBaseCommit: input.checkpointRemoteBaseCommit }),
+          remoteBaseCommit: input.checkpointRemoteBaseCommit,
           ...(input.checkpointRuntime === undefined
             ? {}
             : { runtime: input.checkpointRuntime }),
@@ -3593,13 +3569,11 @@ export function createPostgresWorkerUnitOfWork(
         })();
         // Told only of a restore the session goes on from: one refused as
         // the wrong revision fails the resume instead.
-        const told = input.restoredRevision ?? input.replacedBase?.revision;
-        if (result.outcome === "ok" && told !== undefined) {
+        if (result.outcome === "ok") {
           await recordRestoreLeftOut(tx, notices, {
             ...input,
             sessionId: session.id,
             attemptId: fence.attemptId,
-            restoredRevision: told,
           });
         }
         return result;
@@ -3722,9 +3696,7 @@ export function confirmExecutionGone(
       });
       await writeExitSession(tx, session, settlement, now);
       const startupOutcome = await settleRunEnd(tx, session, settlement, now);
-      if (startupOutcome === "recovery_required") {
-        await noticeRemoteBaseRefused(tx, sources.notices, session.id);
-      }
+      await noticeIfRefused(tx, sources.notices, session.id, startupOutcome);
       // Stamped no earlier than the observation it rests on.
       const observedAt =
         observed?.observedAt && observed.observedAt > now

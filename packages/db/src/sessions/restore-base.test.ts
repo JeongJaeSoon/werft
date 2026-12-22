@@ -12,7 +12,7 @@ import { checkpoints, events, sessions } from "../schema.ts";
 import { testWorkerGateway } from "../testing/gateway.ts";
 import { claimedSession } from "../testing/sessions.ts";
 import { testSessionCatalog } from "../testing/spec-pins.ts";
-import { noticeRemoteBaseRefused } from "./restore-failures.ts";
+import { noticeIfRefused } from "./restore-failures.ts";
 import type { SessionThreadNotices } from "./thread-notices.ts";
 
 const CATALOG: SessionCatalog = testSessionCatalog({
@@ -142,7 +142,7 @@ describe("a session its repository refused", () => {
         .update(sessions)
         .set({ restoreFailureReason })
         .where(eq(sessions.id, worker.sessionId));
-      await noticeRemoteBaseRefused(db, notices, worker.sessionId);
+      await noticeIfRefused(db, notices, worker.sessionId, "recovery_required");
     };
 
     await stoppedAs("execution_gone");

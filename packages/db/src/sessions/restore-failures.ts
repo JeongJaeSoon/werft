@@ -202,11 +202,13 @@ export async function recordStartupFailure(
  * Tells the thread why a session stopped, when it was its repository refusing
  * the fetch its checkpoint needs; once per checkpoint.
  */
-export async function noticeRemoteBaseRefused(
+export async function noticeIfRefused(
   tx: Database,
   notices: SessionThreadNotices,
   sessionId: string,
+  outcome: string | undefined,
 ): Promise<void> {
+  if (outcome !== "recovery_required") return;
   const [session] = await tx
     .select({
       reason: sessions.restoreFailureReason,
@@ -393,14 +395,19 @@ export async function recordRestoreLeftOut(
   input: {
     sessionId: string;
     attemptId: string;
-    restoredRevision: number;
+    /** Null for a workspace brought back alone, which may still be merged. */
+    restoredRevision: number | null;
     unrestoredPaths?: { paths: readonly string[]; count: number } | undefined;
     stashLeftOut?: StashLeftOut | undefined;
     replacedBase?: (ReplacedBase & { revision: number }) | undefined;
     now: Date;
   },
 ): Promise<void> {
-  const { sessionId, restoredRevision } = input;
+  const { sessionId } = input;
+  const restoredRevision =
+    input.restoredRevision ?? input.replacedBase?.revision;
+  if (restoredRevision === undefined) return;
+  const at = { ...input, restoredRevision };
   if (input.replacedBase !== undefined) {
     const { revision, ...replacedBase } = input.replacedBase;
     await recordOncePerRevision(
@@ -438,7 +445,7 @@ export async function recordRestoreLeftOut(
     await recordOncePerRevision(
       tx,
       WORKSPACE_PATHS_NOT_RESTORED_SUBTYPE,
-      input,
+      at,
       unrestored,
     );
     await notices.enqueueCheckpointUnrestoredNotices(tx, {
@@ -449,16 +456,11 @@ export async function recordRestoreLeftOut(
   }
   const left = input.stashLeftOut;
   if (left !== undefined && left.ignored + left.overLimit + left.skipped > 0) {
-    await recordOncePerRevision(
-      tx,
-      WORKSPACE_STASH_NOT_RESTORED_SUBTYPE,
-      input,
-      {
-        ignored: left.ignored,
-        over_limit: left.overLimit,
-        skipped: left.skipped,
-      },
-    );
+    await recordOncePerRevision(tx, WORKSPACE_STASH_NOT_RESTORED_SUBTYPE, at, {
+      ignored: left.ignored,
+      over_limit: left.overLimit,
+      skipped: left.skipped,
+    });
     await notices.enqueueCheckpointStashNotices(tx, {
       sessionId,
       restoredRevision,

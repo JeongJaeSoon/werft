@@ -1,6 +1,14 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { existsSync } from "node:fs";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import {
+  chmod,
+  mkdir,
+  mkdtemp,
+  readFile,
+  rm,
+  stat,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type {
@@ -425,7 +433,10 @@ describe("a light checkpoint whose base commit is gone", () => {
 
   test("has its changes merged into a fresh clone, uncommitted", async () => {
     const from = await session(everyKindOfChange);
-    await rewriteRemote(rewritten);
+    await rewriteRemote({
+      ...rewritten,
+      "image.bin.recovered": "the remote's own\n",
+    });
     const tip = (await git(other, "rev-parse", "HEAD")).trim();
 
     const plan = await (await replacement(from)).restore();
@@ -456,7 +467,8 @@ describe("a light checkpoint whose base commit is gone", () => {
     expect(await read("local.txt")).toBe("committed, not pushed\n");
     await untrackedIsBack();
     expect(await read("image.bin")).toBe("\0remote");
-    expect(await read("image.bin.recovered")).toBe("\0session");
+    expect(await read("image.bin.recovered")).toBe("the remote's own\n");
+    expect(await read("image.bin.recovered-2")).toBe("\0session");
     expect(existsSync(join(workspace, "gone.txt"))).toBe(false);
   });
 
@@ -469,6 +481,7 @@ describe("a light checkpoint whose base commit is gone", () => {
       await rm(join(workspace, "gone.txt"));
       await writeFile(join(workspace, "new.txt"), "the session's\n");
       if (!procfs) await git(workspace, "add", "new.txt");
+      await chmod(join(workspace, "untouched.txt"), 0o755);
     });
     await rewriteRemote(
       { "gone.txt": "changed instead\n", "new.txt": "the remote's\n" },
@@ -483,6 +496,9 @@ describe("a light checkpoint whose base commit is gone", () => {
     expect(await read("edited.txt")).toBe("the session's\n");
     expect(await read("gone.txt")).toBe("changed instead\n");
     expect(await read("new.txt")).toContain("<<<<<<< current");
+    expect(
+      (await stat(join(workspace, "untouched.txt"))).mode & 0o111,
+    ).not.toBe(0);
   });
 
   test("starts a new light chain on the branch as it is now", async () => {
@@ -536,6 +552,12 @@ describe("captureOntoChain", () => {
         captured(false, true),
       ]),
     ).toEqual([{ remoteBase: { commits: ["c"] } }, { base }]);
+  });
+
+  test("keeps a light bundle built on a light chain", async () => {
+    expect(
+      await asked({ ...chain, carried: ["x"] }, [captured(true, true)]),
+    ).toEqual([{ base, remoteBase: { commits: ["c"], carried: ["x"] } }]);
   });
 
   test("does not leave a whole bundle on a light chain", async () => {
