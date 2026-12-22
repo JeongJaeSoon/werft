@@ -11,7 +11,7 @@ import {
 } from "../../test-support/fake-api.ts";
 import { appHarness } from "../../test-support/render-app.tsx";
 
-const { renderAt, screen, waitFor, within } = await appHarness();
+const { cleanup, renderAt, screen, waitFor, within } = await appHarness();
 const PATH = `/v1/agents/${AGENT_ID}`;
 const DETAIL = `/agents/${AGENT_ID}?tab=slack`;
 const AT = "2026-11-24T00:00:00.000Z";
@@ -325,6 +325,33 @@ describe("Slack first-suggestion line", () => {
         "이 에이전트는 #home, #team-ops, #payments 외 3개에서는 먼저 제안하고, #dev에서는 부를 때만 답해요.",
       ),
     );
+  });
+
+  test("names four channels in full and counts the rest from the fifth", async () => {
+    const four = [
+      HOME,
+      channel("C1"),
+      channel("C2"),
+      channel("C4"),
+      channel("C3", { listen: "mention" }),
+    ];
+    const five = [...four, channel("C5")];
+    for (const [rows, text] of [
+      [
+        four,
+        "이 에이전트는 #home, #team-ops, #payments, #ops에서는 먼저 제안하고, #dev에서는 부를 때만 답해요.",
+      ],
+      [
+        five,
+        "이 에이전트는 #home, #team-ops, #payments 외 2개에서는 먼저 제안하고, #dev에서는 부를 때만 답해요.",
+      ],
+    ] as const) {
+      cleanup();
+      renderAt(DETAIL, routes({ items: () => rows }));
+      const box = await line();
+      await within(box).findByRole("switch", { name: "먼저 제안하기" });
+      await waitFor(() => expect(sentence(box)).toBe(text));
+    }
   });
 
   test("names a channel it cannot read as its ID, and asks a reader who does not manage the agent for no names", async () => {
