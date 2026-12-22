@@ -324,6 +324,8 @@ describe("a tool only some sessions see", () => {
   });
 
   test("a check that throws lists nothing and calls nothing, with a fixed sentence", async () => {
+    // The tool itself would answer: only the check stands between.
+    const called: string[] = [];
     const failing = serverOf([
       {
         tools: [
@@ -334,8 +336,9 @@ describe("a tool only some sessions see", () => {
             availableTo: async () => {
               throw new Error("down");
             },
-            call: async () => {
-              throw new Error("must not run");
+            call: async (_args, call) => {
+              called.push(call.sessionId);
+              return { content: [{ type: "text", text: "recorded" }] };
             },
           },
         ],
@@ -345,6 +348,7 @@ describe("a tool only some sessions see", () => {
     expect(
       (await failing("tools/call", { name: "record" })).result?.isError,
     ).toBe(true);
+    expect(called).toEqual([]);
   });
 });
 
