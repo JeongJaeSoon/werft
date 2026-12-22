@@ -48,8 +48,6 @@ A leading `*.` opens every name under the rest. `*.docs.example.com` opens `cdn1
 | --- | --- |
 | `400 host_invalid` | `host` contains a wildcard other than a leading `*.` (`*` alone, `*.com`, `docs.*.com`, `cdn*.example.com`, `*.*.example.com`), a scheme, path, port, or zone id |
 | `400 credential_route_host` | `host:port` belongs to one of the workspace's credential routes (model endpoint, repository Git host, MCP server, etc.), or another name resolves to that host's non-public address |
-
-The public package registries, GitHub Packages and the object store are saved. Werft already opens and handles them through their own routes, so the entry shows "This address is already open and Werft handles it. This entry does nothing on its own." (the API returns `notice: "credential_route"`). Requests to them keep their route with or without the entry: the public registries through the packages route, GET and HEAD only; GitHub Packages with the workspace token and its allowlist; the object store through its credential route. No direct path without the credential opens.
 | `400 resolves_to_private` | A name that resolves to a private address (whatever `acknowledge_private` says; write a private destination as its IP address) |
 | `400 packages_redirect_host` | `host:port` is on the Execution setting "Package download hosts" (case, a trailing dot and IPv6 brackets aside) |
 | `400 address_not_allowed` | Metadata, loopback, link-local, multicast, reserved, unspecified, installation host, or mixed public/private |
@@ -60,6 +58,8 @@ The public package registries, GitHub Packages and the object store are saved. W
 | `503 unreachable` | Host name failed DNS resolution (nothing saved) |
 | `503 installation_hosts_pending` | Installation's own host list not yet known (includes `retry`; nothing saved) |
 | `503 installation_hosts_unavailable` | Installation's own host list could not be read (nothing saved) |
+
+The public package registries, GitHub Packages and the object store are saved. Werft already opens and handles them through their own routes, so the entry shows "This address is already open and Werft handles it. This entry does nothing on its own." (the API returns `notice: "credential_route"`). Requests to them keep their route with or without the entry: the public registries through the packages route, GET and HEAD only; GitHub Packages with the workspace token and its allowlist; the object store through its credential route. No direct path without the credential opens.
 
 ## Narrow by method and path [#methods-and-paths]
 

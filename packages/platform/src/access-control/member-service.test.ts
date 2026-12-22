@@ -36,6 +36,7 @@ function serviceAnswering(result: SetAccessResult) {
         return result;
       },
       listAwaitingTakeover: async () => ({ items: [], total: 0 }),
+      listDepartedRequesterSessions: async () => null,
       takeOver: async () => ({ outcome: "not_found" }),
     },
     sessions: { privateChannels: async () => [] },
@@ -198,6 +199,19 @@ describe("member access", () => {
       await expect(
         service.disableMember(asAdmin(), MEMBER),
       ).rejects.toMatchObject({ code });
+    }
+  });
+
+  test("the primary owner is turned off in neither scope: forbidden, and says why", async () => {
+    const { service } = serviceAnswering({ outcome: "primary_owner" });
+    for (const attempt of [
+      () => service.disableMember(asAdmin(), MEMBER),
+      () => service.disableUser(asAdmin(), MEMBER),
+    ]) {
+      await expect(attempt()).rejects.toMatchObject({
+        code: "FORBIDDEN",
+        message: "The primary owner stays an active admin",
+      });
     }
   });
 
@@ -364,6 +378,7 @@ describe("each store outcome keeps its code, words, status and answer byte for b
         store: {
           setAccess: async () => result as never,
           listAwaitingTakeover: async () => ({ items: [], total: 0 }),
+          listDepartedRequesterSessions: async () => null,
           takeOver: async () => result as never,
         },
         sessions: { privateChannels: async () => [] },

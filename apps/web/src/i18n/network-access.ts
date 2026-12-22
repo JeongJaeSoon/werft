@@ -46,7 +46,7 @@ export const networkAccessKo = {
   "networkAccess.pending.editBody": "고친 값은 [저장]을 누를 때 보내집니다.",
   "networkAccess.pending.editSubmit": "고치기",
   "networkAccess.otherPaths":
-    "이 표는 WebFetch와 세션 안 프로그램(curl 등)이 여는 주소입니다. 목록 밖 공개 주소를 읽기 전용으로 열려면 공개 웹 읽기를 켭니다. 웹 검색은 이 표와 상관없이 따로 켜고 끕니다.",
+    "이 표는 WebFetch와 세션 안 프로그램(curl 등)이 여는 주소입니다.",
   "networkAccess.private": "사설 주소",
   "networkAccess.createdBy": "더한 사람 {name} · {at}",
   "networkAccess.createdByUnknown": "알 수 없음",
@@ -299,7 +299,7 @@ export const networkAccessEn: Record<keyof typeof networkAccessKo, string> = {
     "Your changes are sent when you select Save.",
   "networkAccess.pending.editSubmit": "Update",
   "networkAccess.otherPaths":
-    "This table is the addresses WebFetch and programs in a session (curl and the like) open. To open public addresses outside the list read-only, turn on public web reading. Web search is turned on and off on its own, apart from this table.",
+    "This table is the addresses WebFetch and programs in a session (curl and the like) open.",
   "networkAccess.private": "Private address",
   "networkAccess.createdBy": "Added by {name} · {at}",
   "networkAccess.createdByUnknown": "Unknown",
@@ -555,7 +555,7 @@ export const networkAccessJa: Record<keyof typeof networkAccessKo, string> = {
     "直した値は［保存］を押したときに送られます。",
   "networkAccess.pending.editSubmit": "直す",
   "networkAccess.otherPaths":
-    "この表は、WebFetch とセッション内のプログラム（curl など）が開くアドレスです。リスト外の公開アドレスを読み取り専用で開くには、公開 Web の読み取りをオンにします。Web 検索はこの表とは関係なく、別にオン・オフします。",
+    "この表は、WebFetch とセッション内のプログラム（curl など）が開くアドレスです。",
   "networkAccess.private": "プライベートアドレス",
   "networkAccess.createdBy": "追加した人 {name} · {at}",
   "networkAccess.createdByUnknown": "不明",

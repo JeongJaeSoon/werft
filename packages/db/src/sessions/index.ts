@@ -11,6 +11,10 @@ export { controlClock, lockSessionForControl } from "./control-locks.ts";
 export { expireOverdueTerminations } from "./control-unit-of-work.ts";
 export type { CutTurnRequesterParticipation } from "./cut-turn-retry.ts";
 export {
+  type DepartedTurnsSurface,
+  stopRequesterTurns,
+} from "./departed-turns.ts";
+export {
   detachedReclaimable,
   detachedSince,
   keptWithoutClaim,
