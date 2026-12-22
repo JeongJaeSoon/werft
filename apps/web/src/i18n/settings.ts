@@ -49,6 +49,16 @@ export const settingsKo = {
     "같은 정의의 다른 연결이 사용 중이라 켤 수 없습니다. 그 연결을 먼저 사용 중지하세요.",
   "settings.error.needs_value":
     "저장된 키가 없어 다시 켤 수 없습니다. 새 연결을 만드세요.",
+  "settings.connections.refused.key":
+    "프로바이더가 {id} 연결의 키를 거절하고 있습니다.",
+  "settings.connections.refused.models":
+    "프로바이더가 {id} 연결에서 이 모델을 거절하고 있습니다: {models}",
+  "settings.connections.refused.since": "처음 거절된 때는 {since}입니다.",
+  "settings.connections.refused.stopped":
+    "에이전트가 스스로 하는 모델 호출(대화 요약, 끼어들기, 둘러보기, 루틴, 성과 판정)을 멈췄습니다. 사람이 부른 호출은 그대로 보냅니다. 키를 바꾸거나, 프로바이더 쪽에서 고친 뒤 다시 시도하세요.",
+  "settings.connections.refused.retryFor": "{id} 다시 시도",
+  "settings.connections.refused.done":
+    "{id}의 멈춤을 풀었습니다. 다음 호출이 또 거절되면 다시 멈춥니다.",
   "settings.connections.impact.checking": "영향을 확인하는 중…",
   "settings.connections.impact.failed":
     "영향 수를 확인하지 못했습니다. 그래도 사용 중지할 수 있습니다.",
@@ -274,6 +284,16 @@ export const settingsEn: Record<keyof typeof settingsKo, string> = {
     "Another connection in use is exactly what this one is, so it cannot be enabled. Disable that one first.",
   "settings.error.needs_value":
     "Its stored key is gone, so it cannot be enabled again. Make a new connection.",
+  "settings.connections.refused.key":
+    "The provider is refusing the key of connection {id}.",
+  "settings.connections.refused.models":
+    "The provider is refusing these models on connection {id}: {models}",
+  "settings.connections.refused.since": "First refused {since}.",
+  "settings.connections.refused.stopped":
+    "Model calls agents make on their own (conversation summaries, interjections, look-arounds, routines, achievement judgments) are stopped. Calls people ask for still go out. Replace the key, or fix it at the provider and then retry.",
+  "settings.connections.refused.retryFor": "Retry {id}",
+  "settings.connections.refused.done":
+    "{id} is no longer stopped. If the next call is refused too, it stops again.",
   "settings.connections.impact.checking": "Checking what this affects…",
   "settings.connections.impact.failed":
     "Could not check what this affects. You can still disable it.",
@@ -501,6 +521,16 @@ export const settingsJa: Record<keyof typeof settingsKo, string> = {
     "同じ定義の別の接続が使用中のため、有効にできません。先にその接続を使用停止してください。",
   "settings.error.needs_value":
     "保存したキーがないため、再び有効にできません。新しい接続を作成してください。",
+  "settings.connections.refused.key":
+    "プロバイダーが接続 {id} のキーを拒否しています。",
+  "settings.connections.refused.models":
+    "プロバイダーが接続 {id} で次のモデルを拒否しています: {models}",
+  "settings.connections.refused.since": "最初に拒否されたのは{since}です。",
+  "settings.connections.refused.stopped":
+    "エージェントが自分から行うモデル呼び出し（会話の要約、会話への参加、見回り、ルーティン、成果の判定）を止めました。人が頼んだ呼び出しはそのまま送ります。キーを変更するか、プロバイダー側で直してから再試行してください。",
+  "settings.connections.refused.retryFor": "{id} を再試行",
+  "settings.connections.refused.done":
+    "{id} の停止を解除しました。次の呼び出しも拒否されると、再び止まります。",
   "settings.connections.impact.checking": "影響を確認しています…",
   "settings.connections.impact.failed":
     "影響の数を確認できませんでした。それでも使用停止できます。",

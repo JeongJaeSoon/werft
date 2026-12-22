@@ -106,6 +106,8 @@ export const agentRoutinesKo = {
   "agent.routines.run.reason.thread_work_stopped":
     "스레드의 세션이 멈춰 있었습니다",
   "agent.routines.run.reason.budget_refused": "에이전트 예산이 모자랐습니다",
+  "agent.routines.run.reason.provider_refused":
+    "모델 연결에 문제가 있어 모델을 부르지 않았습니다",
   "agent.routines.run.reason.membership_unconfirmed":
     "봇이 채널에 있는지 확인하지 못했습니다",
   "agent.routines.run.reason.unchanged":
@@ -276,6 +278,8 @@ export const agentRoutinesEn: Record<keyof typeof agentRoutinesKo, string> = {
   "agent.routines.run.reason.thread_work_stopped":
     "The thread's session was stopped",
   "agent.routines.run.reason.budget_refused": "The agent's budget ran short",
+  "agent.routines.run.reason.provider_refused":
+    "The model was not called: there is a problem with the model connection",
   "agent.routines.run.reason.membership_unconfirmed":
     "Could not confirm the bot is in the channel",
   "agent.routines.run.reason.unchanged":
@@ -448,6 +452,8 @@ export const agentRoutinesJa: Record<keyof typeof agentRoutinesKo, string> = {
     "スレッドのセッションが止まっていました",
   "agent.routines.run.reason.budget_refused":
     "エージェントの予算が足りませんでした",
+  "agent.routines.run.reason.provider_refused":
+    "モデル接続に問題があるため、モデルを呼び出しませんでした",
   "agent.routines.run.reason.membership_unconfirmed":
     "ボットがチャンネルにいるか確認できませんでした",
   "agent.routines.run.reason.unchanged":

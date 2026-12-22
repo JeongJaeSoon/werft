@@ -4187,6 +4187,7 @@ describe("a conversation call's usage report", () => {
       throw new Error("not under test");
     };
     const store: ConversationCallStore = {
+      providerRefused: unused,
       issueAtomic: unused,
       peekAuthorize: unused,
       authorizeAtomic: unused,

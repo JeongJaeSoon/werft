@@ -43,7 +43,7 @@ import {
   placeRefusedTry,
   releaseKeptTurnRequest,
 } from "../conversations/index.ts";
-import { budgetTimeZoneNow } from "../limits/index.ts";
+import { budgetTimeZoneNow, providerRefusalsOf } from "../limits/index.ts";
 import type { Database } from "../queries.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { conversationReplyDedupeKey } from "./conversation-replies.ts";
@@ -161,6 +161,7 @@ export function createPostgresMentionTurnRetries(
         call_in_flight: boolean;
         waited_on_provider: boolean;
         call_too_large: boolean;
+        provider_refused: boolean;
         waited_out: boolean;
         outside_tries: number | string;
         first_tried_at: Date | string | null;
@@ -170,6 +171,10 @@ export function createPostgresMentionTurnRetries(
           SELECT q.input_id, q.attempt, q.ended_at,
             coalesce(cp.waited_on_provider, false) AS waited_on_provider,
             coalesce(cp.call_too_large, false) AS call_too_large,
+            EXISTS (SELECT 1 FROM conversation_calls c
+              WHERE c.conversation_turn_id = t.id
+                AND EXISTS (${providerRefusalsOf(sql`c.connection_id`, sql`c.model`)}
+                  AND pr.last_refused_at >= c.started_at)) AS provider_refused,
             ${countedTries(sql`q.input_id`, sql`q.attempt`)} AS counted,
             clock.outside_tries, clock.first_tried_at, clock.place_held_ms,
             (t.decision IS NOT NULL OR t.task_effect IS NOT NULL
@@ -246,6 +251,7 @@ export function createPostgresMentionTurnRetries(
         callInFlight: row.call_in_flight,
         waitedOnProvider: row.waited_on_provider,
         callTooLarge: row.call_too_large,
+        providerRefused: row.provider_refused,
         waitedOut: row.waited_out,
       };
     },
@@ -371,19 +377,21 @@ export function createPostgresMentionTurnRetries(
                   ? "mentionFailed"
                   : line === "too_large"
                     ? "mentionTooLarge"
-                    : line === "expired"
-                      ? "mentionExpired"
-                      : line === "unfinished"
-                        ? "mentionUnfinished"
-                        : turn.refused_by === "unknown_price_tokens"
-                          ? "unknownPriceTokens"
-                          : reserveCost !== undefined
-                            ? turn.unasked_root
-                              ? "budgetReserveUnasked"
-                              : "budgetReserve"
-                            : turn.unknown_price_too
-                              ? "budgetAccountAgentAndUnknownPrice"
-                              : "budgetAccountAgent";
+                    : line === "provider_refused"
+                      ? "mentionProviderRefused"
+                      : line === "expired"
+                        ? "mentionExpired"
+                        : line === "unfinished"
+                          ? "mentionUnfinished"
+                          : turn.refused_by === "unknown_price_tokens"
+                            ? "unknownPriceTokens"
+                            : reserveCost !== undefined
+                              ? turn.unasked_root
+                                ? "budgetReserveUnasked"
+                                : "budgetReserve"
+                              : turn.unknown_price_too
+                                ? "budgetAccountAgentAndUnknownPrice"
+                                : "budgetAccountAgent";
       const locale = turn.locale ?? DEFAULT_USER_LOCALE;
       // A budget line lifts on the next 1st of the month under way.
       const lift = line === "budget" ? await budgetTimeZoneNow(db) : null;

@@ -33,6 +33,7 @@ function issueWith(
 ) {
   const reached: string[] = [];
   const store = {
+    providerRefused: async () => false,
     issueAtomic: async (input: {
       connectionId: string;
       unmetered: boolean;
@@ -117,6 +118,71 @@ describe("a conversation call runs only on a connection the installation holds",
       ).toMatchObject({ outcome: "issued" });
     }
     expect(told).toEqual([true, false]);
+  });
+});
+
+describe("while the provider refuses the connection", () => {
+  const asked: unknown[] = [];
+  const issued = async () => ({
+    outcome: "issued",
+    expiresAt: new Date(),
+    place: "channel",
+  });
+  const calls = createConversationCalls({
+    store: {
+      providerRefused: async (call: {
+        connectionId: string;
+        model: string;
+      }) => {
+        asked.push([call.connectionId, call.model]);
+        return true;
+      },
+      issueAtomic: issued,
+      issueMentionTurnAtomic: issued,
+      issueWebInputTurnAtomic: issued,
+      issueUnsolicitedTurnAtomic: issued,
+    } as unknown as ConversationCallStore,
+    catalog,
+  });
+  const input = {
+    workspaceId: "00000000-0000-4000-8000-0000000000c2",
+    agentId: "00000000-0000-4000-8000-0000000000a1",
+    turnId: "00000000-0000-4000-8000-0000000000d1",
+    releaseId: null,
+    callKey: conversationCallKeySchema.parse("input-1:m1"),
+    attempt: 1,
+    connectionId: "conn-anthropic",
+    model: MODEL,
+    maxTokens: 256,
+    maxRequestBytes: 4_096,
+    ttlMs: 60_000,
+  } as never;
+
+  test("a call or turn no one asked for is unavailable, with nothing written", async () => {
+    const refused = { outcome: "unavailable", reason: "provider_refused" };
+    expect(
+      await calls.issue({
+        ...(input as object),
+        root: { kind: "none" },
+      } as never),
+    ).toEqual(refused as never);
+    expect(await calls.issueUnsolicitedTurn(input)).toEqual(refused as never);
+    expect(asked).toEqual([
+      ["conn-anthropic", MODEL],
+      ["conn-anthropic", MODEL],
+    ]);
+  });
+
+  test("a person's call, mention and web message go out all the same", async () => {
+    const outcomes = [
+      await calls.issue({
+        ...(input as object),
+        root: { kind: "user", userId: "u" },
+      } as never),
+      await calls.issueMentionTurn(input),
+      await calls.issueWebInputTurn(input),
+    ].map(({ outcome }) => outcome);
+    expect(outcomes).toEqual(["issued", "issued", "issued"]);
   });
 });
 

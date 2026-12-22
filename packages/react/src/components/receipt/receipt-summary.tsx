@@ -180,6 +180,7 @@ export const RECEIPT_OPERATION_LABEL: Record<ReceiptOperation, string> = {
   set_connection_model_billing: "모델 연결의 모델별 과금 변경",
   disable_connection: "모델 연결 사용 중지",
   enable_connection: "모델 연결 다시 사용",
+  retry_connection: "거절된 모델 연결 다시 시도",
   disable_mcp_server: "MCP 서버 사용 중지",
   set_mcp_server_workspaces: "MCP 서버 워크스페이스 변경",
   set_agent_github: "에이전트 GitHub 사용 변경",

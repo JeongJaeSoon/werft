@@ -680,6 +680,7 @@ export const responseSchemas = {
   "POST /v1/installation/settings/connections/{id}/models/discover": discoverConnectionModelsResponseSchema,
   "POST /v1/installation/settings/connections/{id}/disable": settingsChangeResponseSchema,
   "POST /v1/installation/settings/connections/{id}/enable": settingsChangeResponseSchema,
+  "POST /v1/installation/settings/connections/{id}/retry": settingsChangeResponseSchema,
   "POST /v1/installation/settings/repositories/{id}/credential": settingsChangeResponseSchema,
   "GET /v1/limits": limitsResponseSchema,
   "GET /v1/execution-queue": executionQueueFlowSchema,

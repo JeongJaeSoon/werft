@@ -22,6 +22,7 @@ import {
   type AchievementJudgmentStore,
   type JudgmentEgressStore,
   type JudgmentResult,
+  LUNA_MODEL,
   MANAGEMENT_ROLES,
   type OutcomeEvidence,
   receiptActorOf,
@@ -47,7 +48,7 @@ import {
   workspaceStopped,
 } from "../access-control/index.ts";
 import { findPgError } from "../control-shared.ts";
-import { lockProviderExchange } from "../limits/index.ts";
+import { lockProviderExchange, providerRefused } from "../limits/index.ts";
 import type { Database } from "../queries.ts";
 import {
   achievementJudgmentExchanges,
@@ -161,7 +162,8 @@ export async function queueAchievementJudgment(
                     WHEN 'deferred' THEN EXCLUDED.next_attempt_at
                     ELSE GREATEST(achievement_judgments.next_attempt_at, EXCLUDED.next_attempt_at)
                   END,
-                  attempts = 0
+                  attempts = 0,
+                  error_code = NULL
     RETURNING id`);
   return rowsOf<{ id: string }>(queued)[0]?.id ?? null;
 }
@@ -415,11 +417,13 @@ export function createPostgresAchievementJudgments(
         .returning({
           id: achievementJudgments.id,
           sessionId: achievementJudgments.sessionId,
+          trigger: achievementJudgments.trigger,
           attempts: achievementJudgments.attempts,
           errorCode: achievementJudgments.errorCode,
         });
       return claimed.map((row) => ({
         ...row,
+        trigger: row.trigger as AchievementJudgmentTrigger,
         errorCode: row.errorCode as AchievementJudgmentError | null,
         leaseToken,
       }));
@@ -568,6 +572,12 @@ export function createPostgresAchievementJudgments(
         },
         judge: {
           connectionId: settings.connection_id,
+          refused:
+            settings.connection_id !== null &&
+            (await providerRefused(db, {
+              connectionId: settings.connection_id,
+              model: LUNA_MODEL,
+            })),
           dailyBudgetUsd: settings.daily_budget_usd,
           maxPerSession: settings.max_per_session,
           ...(await spentToday(db, session.workspaceId)),

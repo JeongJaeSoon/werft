@@ -25,6 +25,7 @@ const SESSION = "0f8b6a52-3d1e-4c7a-9b2f-5e6d7c8a9b01";
 const CLAIMED: ClaimedJudgment = {
   id: "judgment-1",
   sessionId: SESSION,
+  trigger: "evidence",
   attempts: 1,
   errorCode: null,
   leaseToken: "lease-1",
@@ -70,6 +71,7 @@ const REVIEW = {
 
 const NO_JUDGE: JudgeInForce = {
   connectionId: null,
+  refused: false,
   dailyBudgetUsd: 1,
   maxPerSession: 20,
   spentUsd: 0,
@@ -106,6 +108,7 @@ function judgeOf(
     files?: Record<string, string | "missing" | "unavailable">;
     /** The lease holds for this many renewals; every one by default. */
     renewals?: number;
+    trigger?: ClaimedJudgment["trigger"];
     /** The last finished try's failure. */
     errorCode?: ClaimedJudgment["errorCode"];
     /** The installation has no decision model. */
@@ -129,6 +132,7 @@ function judgeOf(
       Array.from({ length: options.claims ?? 1 }, (_, at) => ({
         ...CLAIMED,
         id: at === 0 ? CLAIMED.id : `${CLAIMED.id}-${at}`,
+        trigger: options.trigger ?? CLAIMED.trigger,
         attempts: options.attempts ?? 1,
         errorCode: options.errorCode ?? null,
       })),
@@ -955,6 +959,43 @@ describe("achievement judge with Luna", () => {
       expect(requests).toHaveLength(0);
       expect(finished[0]).toMatchObject({ status, errorCode });
     }
+  });
+
+  test("while the provider refuses the judge's connection nothing is sent and the judgment waits; one a person asked for is tried once", async () => {
+    const run = async (
+      trigger: ClaimedJudgment["trigger"],
+      errorCode: ClaimedJudgment["errorCode"],
+    ) => {
+      const { luna, requests } = fakeLuna(() => yes(0.99));
+      const { judge, finished } = judgeOf(
+        {
+          rules: [lunaRule("pull_request", "github_pull_request")],
+          outcomes: [PULL_REQUEST],
+          judge: { ...WITH_JUDGE, refused: true },
+        },
+        undefined,
+        { luna, trigger, errorCode },
+      );
+      const before = Date.now();
+      await judge.runOnce();
+      return { sent: requests.length, result: finished[0], before };
+    };
+    for (const [trigger, errorCode] of [
+      ["evidence", null],
+      ["manual", "judge_http_error"],
+    ] as const) {
+      const { sent, result, before } = await run(trigger, errorCode);
+      expect(sent).toBe(0);
+      if (result?.status !== "deferred") throw new Error(`${result?.status}`);
+      expect(result.errorCode).toBe("judge_http_error");
+      expect(result.until.getTime()).toBeGreaterThanOrEqual(
+        before + ACHIEVEMENT_JUDGMENT_REFUSED_MS,
+      );
+    }
+    expect(await run("manual", null)).toMatchObject({
+      sent: 1,
+      result: { status: "succeeded" },
+    });
   });
 
   test("a token the lease no longer allows sends nothing and writes nothing, not even the always pairs", async () => {

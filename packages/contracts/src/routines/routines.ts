@@ -32,7 +32,9 @@ export type RoutineWeekday = 0 | 1 | 2 | 3 | 4 | 5 | 6;
  * is out of the channel; `thread_work_stopped`, the work in its thread waits
  * on a person or is stopped; `budget_refused`, the agent's budget takes
  * no more of the agent's own work, or a budget, its account's or a limit of
- * the run's session, refused the run's model call;
+ * the run's session, refused the run's model call; `provider_refused`, the
+ * agent's model connection stands refused by its provider, its key or its
+ * model, until an admin puts it right;
  * `membership_unconfirmed` is only on runs an earlier release recorded, which
  * asked Slack before each run whether the routine's maker was in its private
  * channel.
@@ -52,6 +54,7 @@ export type RoutineSkipReason =
   | "place_unreachable"
   | "thread_work_stopped"
   | "budget_refused"
+  | "provider_refused"
   | "membership_unconfirmed"
   | "unchanged"
   | "source_unreadable"

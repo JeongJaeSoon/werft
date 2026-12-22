@@ -98,6 +98,11 @@ export type MentionTurnAttempt = {
    * connection and model: no wait and no try again lets it through.
    */
   callTooLarge: boolean;
+  /**
+   * Whether the provider refused a call of it for the connection's key or
+   * its model, and still does: the next try's call would be refused too.
+   */
+  providerRefused: boolean;
   /** When its queue ended it; null while the queue has not. */
   endedAt: Date | null;
   /**
@@ -122,8 +127,10 @@ export type MentionTurnAttempt = {
  * first; `resumed` once per input, as a try whose input was told `late` is
  * taken by a runtime before its answer; `retrying` once per input, as it is tried again;
  * `failed` once its last try ended with no decision; `budget`, the account's
- * refusal, `too_large`, a call larger than all its provider gives, and
- * `expired`, no runtime there for its whole wait, each with no try again;
+ * refusal, `too_large`, a call larger than all its provider gives,
+ * `provider_refused`, a call its provider refused for the connection's key or
+ * its model, and `expired`, no runtime there for its whole wait, each with no
+ * try again;
  * `unfinished` once a try its writer never queued ended, the person asked to
  * send it again.
  */
@@ -135,6 +142,7 @@ export type MentionTurnLine =
   | "failed"
   | "budget"
   | "too_large"
+  | "provider_refused"
   | "expired"
   | "unfinished";
 

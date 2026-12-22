@@ -179,6 +179,9 @@ export const RECEIPT_OPERATION_VALUES = [
   "set_connection_model_billing",
   "disable_connection",
   "enable_connection",
+  // An admin ended the stop a provider's refusal of the key put on the
+  // agents' own calls.
+  "retry_connection",
   "disable_mcp_server",
   "set_mcp_server_workspaces",
   // An agent's pick resolved a GitHub App repository to a new catalog row.

@@ -12355,7 +12355,7 @@ export const API_ROUTE_DECLARATIONS = [
     operationId: "listSettingsConnections",
     tag: "Installation settings",
     summary: "The provider connections, from the file and the console",
-    description: `${SETTINGS_MANAGERS} ${SETTINGS_LIST}`,
+    description: `${SETTINGS_MANAGERS} ${SETTINGS_LIST} \`refusals\` is what the provider refuses now, and since when: its key (\`model\` null, a 401) or one model to it (a 403). What agents do unasked (summaries, interjections, look-arounds, routines, achievement judgments) does not call it until its key is replaced, a call a person asked for is answered, or an admin has it tried again.`,
     auth: "session",
     success: {
       status: 200,
@@ -12586,6 +12586,23 @@ export const API_ROUTE_DECLARATIONS = [
     },
     errors: [401, 403, 404, 409, 503],
     errorCodes: { 409: ["REVISION_CONFLICT"] },
+    idempotent: false,
+  },
+  {
+    method: "post",
+    path: "/v1/installation/settings/connections/{id}/retry",
+    operationId: "retrySettingsConnection",
+    tag: "Installation settings",
+    summary: "Let agents call a connection its provider refused again",
+    description: `${SETTINGS_MANAGERS} Clears the connection's \`refusals\`, so what agents do unasked goes out on it again. Calls no provider: the next call it refuses stops them again. Writes a \`retry_connection\` receipt.`,
+    auth: "session",
+    success: {
+      status: 200,
+      schema: "SettingsChangeResponse",
+      description: "The entry's id and the change's receipt.",
+      example: SETTINGS_CHANGE_EXAMPLE("anthropic-console"),
+    },
+    errors: [401, 403, 404, 503],
     idempotent: false,
   },
   {

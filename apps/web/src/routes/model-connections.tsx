@@ -8,7 +8,9 @@ import type {
 import { useWerft } from "@werft-ai/react";
 import {
   Alert,
+  AlertActions,
   AlertDescription,
+  AlertTitle,
   Badge,
   Button,
   Checkbox,
@@ -30,6 +32,7 @@ import {
   NativeSelect,
   NativeSelectOption,
   Page,
+  RelativeTime,
   RowMenu,
   RowMenuItem,
   Skeleton,
@@ -43,6 +46,7 @@ import { INACTIVE_ROW_CLASS } from "../components/inactive-member.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
 import { type Outcome, OutcomeLine } from "../components/outcome.tsx";
 import { reasonCode } from "../components/refusal.ts";
+import { withNodes } from "../components/with-nodes.tsx";
 import { type MessageKey, type Translate, useI18n } from "../i18n/i18n.tsx";
 import { ModelBillingDialog, zeroedByAdmin } from "./model-billing.tsx";
 import { ModelPrices } from "./model-prices.tsx";
@@ -89,6 +93,23 @@ export function ModelConnections() {
   const [charging, setCharging] = useState<string | null>(null);
   const [opener, setOpener] = useState<HTMLElement | null>(null);
   const rows = useRowActions("connection", setOutcome);
+  const retry = useSettingsWrite(
+    "connection",
+    (client, id: string) =>
+      unwrap(
+        client.POST("/v1/installation/settings/connections/{id}/retry", {
+          params: { path: { id } },
+        }),
+      ),
+    {
+      onDone: (answer) =>
+        setOutcome({
+          kind: "notice",
+          text: t("settings.connections.refused.done", { id: answer.id }),
+        }),
+      onRefused: (text) => setOutcome({ kind: "error", text }),
+    },
+  );
   // The judge's connections are managed on the achievement rules screen.
   const items = connections.data?.items.filter(
     (item) => item.kind !== DECISION_KIND,
@@ -114,6 +135,18 @@ export function ModelConnections() {
     >
       <div className="flex flex-col gap-[var(--werft-space-block)]">
         <OutcomeLine outcome={outcome} live />
+        {/* The judge's connections too: no other screen says it of them. */}
+        {connections.data?.items.map((item) => (
+          <ConnectionRefusals
+            key={item.id}
+            item={item}
+            busy={retry.isPending}
+            onRetry={() => {
+              setOutcome(null);
+              retry.mutate(item.id);
+            }}
+          />
+        ))}
         {connections.isPending ? (
           <Skeleton width="60%" label={t("status.loading.title")} />
         ) : connections.isError ? (
@@ -222,6 +255,56 @@ export function ModelConnections() {
       />
       {rows.dialogs}
     </Page>
+  );
+}
+
+/** What the connection's provider refuses, since when, and trying it again. */
+function ConnectionRefusals({
+  item: { id, state, refusals = [] },
+  busy,
+  onRetry,
+}: {
+  readonly item: SettingsConnection;
+  readonly busy: boolean;
+  readonly onRetry: () => void;
+}) {
+  const { t, locale } = useI18n();
+  // A refused key refuses every model.
+  const key = refusals.find((refusal) => refusal.model === null);
+  const said = key === undefined ? refusals : [key];
+  const since = said.map((refusal) => refusal.since).sort()[0];
+  if (since === undefined || state === "disabled") return null;
+  return (
+    <Alert variant="red">
+      <AlertTitle>
+        {key === undefined
+          ? t("settings.connections.refused.models", {
+              id,
+              models: said.map((refusal) => refusal.model).join(", "),
+            })
+          : t("settings.connections.refused.key", { id })}
+      </AlertTitle>
+      <AlertDescription className="flex flex-col gap-2">
+        <Text as="span" variant="sub">
+          {withNodes((vars) => t("settings.connections.refused.since", vars), {
+            since: <RelativeTime value={since} locale={locale} />,
+          })}{" "}
+          {t("settings.connections.refused.stopped")}
+        </Text>
+        <AlertActions>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            aria-label={t("settings.connections.refused.retryFor", { id })}
+            disabled={busy}
+            onClick={onRetry}
+          >
+            {t("common.retry")}
+          </Button>
+        </AlertActions>
+      </AlertDescription>
+    </Alert>
   );
 }
 

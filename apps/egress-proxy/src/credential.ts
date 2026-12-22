@@ -1037,7 +1037,9 @@ export function startCredentialProxy(
     if (grant.providerLine !== undefined) {
       response = await tooLargeIfMinuteFree(response);
     }
-    if (route.purpose === "provider") response = await withErrorType(response);
+    if (route.purpose === "provider" || route.purpose === "judgment") {
+      response = await withErrorType(response);
+    }
     const caught = response.ok ? 0 : (since?.caught?.(response) ?? 0);
     // A provider bills no call it answered with an error.
     if (!response.ok) ledger?.release(response, caught);

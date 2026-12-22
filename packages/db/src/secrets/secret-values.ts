@@ -250,6 +250,26 @@ export async function openSecretStamped(
   return { id: row.id, secretVersion: row.secretVersion, value };
 }
 
+/**
+ * When any of the owner's values was last written, null with none. A write
+ * under way is waited for, and none begins until the transaction ends.
+ */
+export async function secretChangedAt(
+  tx: Database,
+  owner: SecretOwner,
+): Promise<Date | null> {
+  const rows = await tx
+    .select({ updatedAt: secretValues.updatedAt })
+    .from(secretValues)
+    .where(eq(secretValues.ownerRef, secretOwnerRef(owner)))
+    .for("share");
+  return rows.reduce<Date | null>(
+    (latest, { updatedAt }) =>
+      latest === null || updatedAt > latest ? updatedAt : latest,
+    null,
+  );
+}
+
 /** Drops the slot's value; the last four characters it had, or null. */
 export async function deleteSecretInTx(
   tx: Database,

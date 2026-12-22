@@ -283,6 +283,10 @@ const SLACK_NOTICE_MESSAGES_KO = {
   mentionFailed: "시도했지만 답하지 못했어요. 잠시 뒤 다시 불러 주세요",
   // Its call was larger than all its provider gives: no try again follows.
   mentionTooLarge: "요청이 이 모델의 한도보다 커서 처리할 수 없어요",
+  // Its provider refused the connection's key, or its model to it. Neither
+  // that nor the connection is named: those are for the admins to read.
+  mentionProviderRefused:
+    "모델 연결에 문제가 있어 답할 수 없어요. 워크스페이스 어드민에게 알려 주세요",
   // A mention's try no runtime took for its whole wait: said once, with
   // no try after it.
   mentionExpired:
@@ -673,6 +677,8 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "試しましたが、お答えできませんでした。しばらくしてからもう一度呼んでください",
     mentionTooLarge:
       "リクエストがこのモデルの上限より大きいため、処理できません",
+    mentionProviderRefused:
+      "モデル接続に問題があるため、お答えできません。ワークスペース管理者に知らせてください",
     mentionExpired:
       "答えを作る仕組みが長く止まっていたため、お答えできませんでした。しばらくしてからもう一度呼んでください",
     mentionWaiting: "先の依頼を処理しています。まもなくお答えします",
@@ -1007,6 +1013,8 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "I tried but couldn't answer. Please mention me again in a moment.",
     mentionTooLarge:
       "This request is larger than this model's limit, so it can't be processed.",
+    mentionProviderRefused:
+      "There's a problem with the model connection, so I can't answer. Please let a workspace admin know.",
     mentionExpired:
       "The part that writes my answers was stopped for a long time, so I couldn't answer. Please mention me again in a moment.",
     mentionWaiting: "I'm working on an earlier request. I'll answer soon.",
