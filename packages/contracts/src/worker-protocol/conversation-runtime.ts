@@ -169,11 +169,7 @@ export function conversationDecisionTools(
     tools.filter(
       (tool) =>
         !(place === "dm" && tool === "propose_routine") &&
-        !(
-          listen !== undefined &&
-          listen !== "free" &&
-          tool === "propose_task"
-        ),
+        !(listen !== undefined && listen !== "free" && tool === "propose_task"),
     ),
     runtimeKnows,
   );

@@ -58,7 +58,7 @@ integration("follow-ups racing on PostgreSQL", () => {
       Array.from({ length: CALLS }, () => followUpTurn(db, world, topicId)),
     );
     // Every lease is there before the first set, so the sets alone race.
-    const holders = [];
+    const holders: Awaited<ReturnType<typeof followUpHeld>>["holder"][] = [];
     for (const turnId of turns) {
       holders.push((await followUpHeld(db, turnId)).holder);
     }

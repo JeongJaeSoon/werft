@@ -584,7 +584,12 @@ describe("waking a due follow-up", () => {
       expect((await cancelInThread())?.followUp.id).toBe(followUp.id);
       await endedConversationTurn(db, {
         turnId,
-        end: { state: "decided", decision: "no_reply", reason: "asked to" },
+        end: {
+          state: "decided",
+          decision: "no_reply",
+          reason: "asked to",
+          answer: null,
+        },
       });
       expect(await cancelInThread()).toBeNull();
       expect(await outbox()).toEqual([

@@ -72,9 +72,7 @@ test("rows from before stay, and every statement may run again", async () => {
   const sql = readFileSync(join(MIGRATIONS_FOLDER, `${TAG}.sql`), "utf8");
   for (const statement of sql.split("--> statement-breakpoint")) {
     // As migrate() does on PGlite, which cannot build an index concurrently.
-    await client.exec(
-      statement.replaceAll(/\bINDEX CONCURRENTLY\b/g, "INDEX"),
-    );
+    await client.exec(statement.replaceAll(/\bINDEX CONCURRENTLY\b/g, "INDEX"));
   }
   const { rows } = await client.query<{ id: string }>(
     "SELECT id FROM slack_outbox",

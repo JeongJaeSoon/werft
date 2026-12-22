@@ -584,11 +584,11 @@ describe("an operator's conversation turn", () => {
     ]);
     // A runtime that did not say it knows the draft is handed the four alone
     // when it takes the turn.
-    const four = ["reply", "route_to_task", "spawn_task", "no_reply"];
+    const four = ["reply", "route_to_task", "spawn_task", "no_reply"] as const;
     expect(queuedTurns.map((turn) => turn.decision_tools)).toEqual([
       [...four, "propose_routine"],
       [...four, "propose_routine"],
-      four,
+      [...four],
     ]);
     // A person's turn reads no repository, wherever it is.
     for (const turn of queuedTurns) {
