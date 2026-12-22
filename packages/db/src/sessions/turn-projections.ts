@@ -227,17 +227,22 @@ export const turnNoteColumns = {
   egressDenied: egressDeniedOfTurn,
 };
 
+/** `turnNoteColumns` as read: null for a note the turn has none of. */
+type TurnNotes = {
+  workspaceToolsSkipped: NonNullable<
+    SurfaceUnansweredTurn["workspaceToolsSkipped"]
+  > | null;
+  egressDenied: NonNullable<SurfaceUnansweredTurn["egressDenied"]> | null;
+};
+
 /** A row without the notes its turn has none of. */
-export function withoutNullNotes<
-  Row extends {
-    workspaceToolsSkipped:
-      | SurfaceUnansweredTurn["workspaceToolsSkipped"]
-      | null;
-    egressDenied: SurfaceUnansweredTurn["egressDenied"];
-  },
->({ workspaceToolsSkipped, egressDenied, ...row }: Row) {
+export function withoutNullNotes<Rest>({
+  workspaceToolsSkipped,
+  egressDenied,
+  ...rest
+}: Rest & TurnNotes) {
   return {
-    ...row,
+    ...rest,
     ...(workspaceToolsSkipped === null ? {} : { workspaceToolsSkipped }),
     ...(egressDenied === null ? {} : { egressDenied }),
   };
