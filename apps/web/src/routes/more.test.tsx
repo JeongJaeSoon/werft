@@ -84,31 +84,34 @@ describe("More", () => {
     expect(await screen.findByRole("dialog", { name: "검색" })).toBeTruthy();
   });
 
+  // One key near its expiry: one to-do.
+  const expiringKeys = () =>
+    json(200, {
+      items: [
+        {
+          id: randomUUID(),
+          kind: "personal",
+          name: "배포 키",
+          workspace_id: WORKSPACE_ID,
+          agent_id: null,
+          created_by: USER_ID,
+          created_by_user: null,
+          scopes: ["sessions:read"],
+          created_at: "2026-10-01T00:00:00.000Z",
+          expires_at: new Date(Date.now() + 86_400_000).toISOString(),
+          revoked_at: null,
+          last_used_at: null,
+          lifetime_applied_at: null,
+        },
+      ],
+      next_cursor: null,
+    });
+
   test("the overview row on more counts the to-dos", async () => {
     setViewport({ width: 390, height: 844 });
     renderAt("/more", {
       "GET /v1/auth/me": () => json(200, me()),
-      "GET /v1/api-keys": () =>
-        json(200, {
-          items: [
-            {
-              id: randomUUID(),
-              kind: "personal",
-              name: "배포 키",
-              workspace_id: WORKSPACE_ID,
-              agent_id: null,
-              created_by: USER_ID,
-              created_by_user: null,
-              scopes: ["sessions:read"],
-              created_at: "2026-10-01T00:00:00.000Z",
-              expires_at: new Date(Date.now() + 86_400_000).toISOString(),
-              revoked_at: null,
-              last_used_at: null,
-              lifetime_applied_at: null,
-            },
-          ],
-          next_cursor: null,
-        }),
+      "GET /v1/api-keys": expiringKeys,
     });
     await screen.findByRole("heading", { level: 1, name: "더보기" });
     await waitFor(() =>
@@ -116,6 +119,19 @@ describe("More", () => {
         "현황지금 상태와 할 일 1",
         "/",
       ]),
+    );
+  });
+
+  test("a to-do read that failed leaves the count saying there may be more", async () => {
+    setViewport({ width: 390, height: 844 });
+    renderAt("/more", {
+      "GET /v1/auth/me": () => json(200, me()),
+      "GET /v1/api-keys": expiringKeys,
+      "GET /v1/workspace/skills": () => apiError(500, "INTERNAL", "boom"),
+    });
+    await screen.findByRole("heading", { level: 1, name: "더보기" });
+    await waitFor(() =>
+      expect(rows(section("관리"))[0]?.[0]).toBe("현황지금 상태와 할 일 1+"),
     );
   });
 

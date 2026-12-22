@@ -33,7 +33,7 @@ import { AgentTile } from "../components/agent-avatar.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
 import { useI18n } from "../i18n/i18n.tsx";
 import { useInstallationLimits } from "./execution-now.tsx";
-import { useAgentCosts, useWaits } from "./home-todos.tsx";
+import { failedRead, useAgentCosts, useWaits } from "./home-todos.tsx";
 import { usagePeriod, usageSummaryQuery } from "./usage.tsx";
 
 const TOP_AGENTS = 4;
@@ -67,13 +67,16 @@ export function HomeNow({ now }: { readonly now: number }) {
   const waits = useWaits(now);
   // The list `useWaits` starts from, read here for its failure.
   const waiting = useQuery(waitingSessionsQuery(client));
-  // Every owner's sessions for the installation's operator; anyone else, or an
-  // older server, their own.
-  const figures =
-    (operator && !limits.isError ? limits.data?.usage.sessions : undefined) ??
-    (counts.data && !counts.isError
+  const own =
+    counts.data && !counts.isError
       ? viewerSessionCounts(counts.data.counts)
-      : undefined);
+      : undefined;
+  // Every owner's sessions for the installation's operator; anyone else their
+  // own. An older server sends the operator none, and theirs are said to be
+  // theirs. While that read is out or failed, their own would pass for all.
+  const all = limits.isError ? undefined : limits.data?.usage.sessions;
+  const olderServer = operator && !limits.isError && !!limits.data && !all;
+  const figures = !operator || olderServer ? own : all;
   const figure = (n: number | null | undefined) =>
     n === undefined
       ? t("home.overview.unknown")
@@ -85,7 +88,14 @@ export function HomeNow({ now }: { readonly now: number }) {
   const line = slots?.usage.sessions_in_line;
   // A failed read says so, with a retry, rather than leaving an unknown figure
   // or a missing to-do to pass for nothing waiting.
-  const failed = [running, waiting, counts].filter((query) => query.isError);
+  // `waits` starts with `waiting` itself, so it is not listed twice.
+  const failed = [
+    ...(operator ? [limits] : []),
+    running,
+    counts,
+    waiting,
+    ...waits.reads.slice(1),
+  ].filter(failedRead);
   return (
     <Section className="@container min-w-0" title={t("home.now.title")}>
       <ul className="m-0 grid list-none grid-cols-2 gap-2 p-0 @3xl:grid-cols-[repeat(auto-fit,minmax(--spacing(40),1fr))] @3xl:gap-3">
@@ -119,6 +129,7 @@ export function HomeNow({ now }: { readonly now: number }) {
           label={t("home.now.idle")}
           value={figure(figures?.idle)}
           note={t("home.now.idleNote")}
+          wrap={true}
           link={<Link to="/sessions" search={{ status: "idle" }} />}
         />
         {operator ? (
@@ -140,6 +151,11 @@ export function HomeNow({ now }: { readonly now: number }) {
           />
         ) : null}
       </ul>
+      {olderServer ? (
+        <Text variant="meta" className="mt-2">
+          {t("home.now.mineOnly")}
+        </Text>
+      ) : null}
       {failed[0] ? (
         <LoadFailure
           error={failed[0].error}
@@ -156,11 +172,14 @@ function Stat({
   label,
   value,
   note,
+  wrap = false,
   link,
 }: {
   readonly label: string;
   readonly value: string;
   readonly note: ReactNode;
+  /** A fixed sentence wraps; a session's title is cut. */
+  readonly wrap?: boolean;
   /** The screen that lists what the figure counts. */
   readonly link: ReactElement<{ className?: string; children?: ReactNode }>;
 }) {
@@ -181,7 +200,7 @@ function Stat({
         <Text
           key="note"
           variant="meta"
-          truncate={true}
+          truncate={!wrap}
           className="mt-1 block min-h-4"
         >
           {note}

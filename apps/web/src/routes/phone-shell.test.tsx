@@ -504,10 +504,13 @@ describe("the phone's tab line", () => {
     });
   }
 
+  const noAgents = () => json(200, { items: [], next_cursor: null });
+
   test("the inbox tab counts the requests the reader may answer", async () => {
     renderAt("/dm", {
       ...signedIn,
       "GET /v1/pending-requests": () => json(200, answerable(3)),
+      "GET /v1/agents": noAgents,
     });
     const bar = await tabBar();
     const inbox = await within(bar).findByRole("link", {
@@ -558,6 +561,7 @@ describe("the phone's tab line", () => {
     renderAt("/dm", {
       ...signedIn,
       "GET /v1/pending-requests": () => json(200, answerable(0)),
+      "GET /v1/agents": noAgents,
     });
     const inbox = await within(await tabBar()).findByRole("link", {
       name: "수신함 할 일 0개",
@@ -565,6 +569,38 @@ describe("the phone's tab line", () => {
     expect(inbox.querySelector('[data-slot="item-count"]')?.textContent).toBe(
       "0",
     );
+  });
+
+  for (const [when, agents] of [
+    ["failed", () => json(500, { error: { code: "INTERNAL", message: "no" } })],
+    ["is still out", () => new Promise<Response>(() => {})],
+  ] as const) {
+    test(`no request and a setup read that ${when} draws no 0`, async () => {
+      const { api } = renderAt("/dm", {
+        ...signedIn,
+        "GET /v1/pending-requests": () => json(200, answerable(0)),
+        "GET /v1/agents": agents,
+      });
+      const bar = await tabBar();
+      await waitFor(() =>
+        expect(api.calls.some((call) => call.path === "/v1/agents")).toBe(true),
+      );
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      const inbox = within(bar).getByRole("link", { name: /^수신함/ });
+      expect(inbox.querySelector('[data-slot="item-count"]')).toBeNull();
+    });
+  }
+
+  test("requests counted while the setup read failed say there may be more", async () => {
+    renderAt("/dm", {
+      ...signedIn,
+      "GET /v1/pending-requests": () => json(200, answerable(2)),
+      "GET /v1/agents": () =>
+        json(500, { error: { code: "INTERNAL", message: "no" } }),
+    });
+    await within(await tabBar()).findByRole("link", {
+      name: "수신함 할 일 2개 이상",
+    });
   });
 
   test("a list that failed draws no count", async () => {

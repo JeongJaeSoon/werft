@@ -31,7 +31,7 @@ Slack の接続は、ワークスペース管理者とエージェント管理�
 ### イベント URL 確認・要対応通知・削除
 
 - **イベントのリクエスト URL 確認**: **Slack アプリに入れるアドレス** 行で状態（`pending`・`verified`・`failed`）を確認する。`pending` が続く場合は **再確認**を押すか、Slack アプリ設定の Event Subscriptions 画面で Verify を押す。
-- **自動作成アプリ一覧と要対応通知**: 管理者は **設定 > 接続・ツール > アプリ連携 > Slack** の **自動作成された Slack アプリ**（`GET /v1/workspaces/{id}/slack/apps`）で連携用アプリとエージェントアプリの状態を確認できる。対応が必要なエージェントには **エージェント > すべて** に **Slack 要対応** リンク（`summary.slack_action`）が付き、管理者の **ホーム > 今やること** に最大 3 件表示される。
+- **自動作成アプリ一覧と要対応通知**: 管理者は **設定 > 接続・ツール > アプリ連携 > Slack** の **自動作成された Slack アプリ**（`GET /v1/workspaces/{id}/slack/apps`）で連携用アプリとエージェントアプリの状態を確認できる。対応が必要なエージェントには **エージェント > すべて** に **Slack 要対応** リンク（`summary.slack_action`）が付き、管理者の **概要 > やること** には対応の種類ごとに 1 行で表示される。
 - **危険な操作**: **Slack 接続解除** はエージェントの Slack ID とチャンネル接続だけを解除し、Slack アプリ自体は残す。**Slack アプリ削除**は Werft 側のインストール・接続・未送信メッセージ・判断バッファ・secret を閉じてから Slack に `auth.revoke` と `apps.manifest.delete` を送る（Slack 側が失敗したら `api.slack.com/apps` で手動削除する）。
 
 ## Slack アカウントの連携

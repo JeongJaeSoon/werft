@@ -1,6 +1,6 @@
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { unwrap } from "@werft-ai/client";
+import { ApiError, unwrap } from "@werft-ai/client";
 import type {
   AgentBudgetLimitResponse,
   AgentListItem,
@@ -33,13 +33,17 @@ import {
   scopedKey,
 } from "../api/queries.ts";
 import { useHasPermission, useRole } from "../auth/guard.tsx";
+import { LoadFailure } from "../components/load-failure.tsx";
 import { useInboxCount } from "../components/work-nav.tsx";
 import { knownCodeLabel, useI18n } from "../i18n/i18n.tsx";
 import { objectParticle, subjectParticle } from "../i18n/korean-particle.ts";
 import { expiryState } from "./api-keys.tsx";
-import { useOpenEgressRequestCount } from "./egress-allow-requests-data.ts";
+import {
+  openEgressRequestsQuery,
+  useOpenEgressRequestCount,
+} from "./egress-allow-requests-data.ts";
 import { useInstallationLimits } from "./execution-now.tsx";
-import { usePendingSkillCount } from "./skills-data.ts";
+import { skillsQuery, usePendingSkillCount } from "./skills-data.ts";
 import { usagePeriod } from "./usage.tsx";
 
 // GET /v1/agents' cap on `ids` (contracts AGENT_IDS_MAX); this app imports
@@ -91,8 +95,11 @@ export function useWaits(now: number, live = true) {
     combine: (lists) => {
       const settled =
         !waiting.isLoading && lists.every((list) => !list.isLoading);
+      const reads = [waiting, ...lists];
+      // The page stopped short of every waiting session.
+      const partial = !!waiting.data?.next_cursor;
       if (!complete || !lists.every((list) => list.isSuccess))
-        return { settled, known: false as const };
+        return { settled, reads, partial, known: false as const };
       const staleBefore = new Date(now - STALE_WAIT_MS).toISOString();
       const firsts = lists.flatMap((list) => {
         const first = (list.data?.items ?? [])
@@ -102,12 +109,32 @@ export function useWaits(now: number, live = true) {
       });
       return {
         settled,
+        reads,
+        partial,
         known: true as const,
         oldest: firsts.sort()[0],
         stale: firsts.filter((at) => at < staleBefore).length,
       };
     },
   });
+}
+
+/** What of a read says whether a to-do can be trusted to be absent. */
+interface Read {
+  readonly isLoading: boolean;
+  readonly isError: boolean;
+  readonly error: unknown;
+  readonly refetch: () => unknown;
+}
+
+/**
+ * A read that failed. One refused or not there is not: what it would list is
+ * not the reader's to see.
+ */
+export function failedRead(read: Read): boolean {
+  if (!read.isError) return false;
+  const code = read.error instanceof ApiError ? read.error.code : undefined;
+  return code !== "FORBIDDEN" && code !== "NOT_FOUND";
 }
 
 type SlackAsk = {
@@ -157,6 +184,10 @@ export function useHomeTodos(now: number, live = true) {
   });
   const pendingSkills = usePendingSkillCount();
   const egress = useOpenEgressRequestCount();
+  // The same reads as the two counts, for whether they answered.
+  const manages = useHasPermission("workspace.manage");
+  const skills = useQuery(skillsQuery(client, manages));
+  const egressRead = useQuery(openEgressRequestsQuery(client, manages));
   const limits = useInstallationLimits(operator);
   const waits = useWaits(now, live);
   const keys = useQuery(apiKeysQuery(client));
@@ -427,24 +458,65 @@ export function useHomeTodos(now: number, live = true) {
       link: <Link to="/agents">{t("home.todo.toAgents")}</Link>,
     });
 
+  const reads: readonly Read[] = [
+    ...waits.reads,
+    administered,
+    slackActions,
+    skills,
+    egressRead,
+    limits,
+    keys,
+    costs,
+    ...budgets,
+  ];
+
   return {
     todos,
+    /** Reads that failed, to say so and to ask again. */
+    unread: reads.filter(failedRead),
+    /** Some read has not answered yet. */
+    pending: reads.some((read) => read.isLoading),
+    /** A list went on past the page read, so there may be more. */
+    morePages: {
+      sessions: waits.partial,
+      agents: !!slackActions.data?.more,
+    },
     privateChannels: [slackActions.data, agents.data],
     settled: waits.settled && !slackActions.isLoading && !keys.isLoading,
   };
 }
 
+type HomeTodoList = ReturnType<typeof useHomeTodos>;
+
+/**
+ * The count beside the to-dos: none while reading, and "3+" where a read
+ * failed or stopped short.
+ */
+export function todoCount({
+  todos,
+  unread,
+  pending,
+  morePages,
+}: HomeTodoList): number | string | undefined {
+  if (pending || todos.length === 0) return undefined;
+  return unread.length > 0 || morePages.sessions || morePages.agents
+    ? `${todos.length}+`
+    : todos.length;
+}
+
 /** The to-do list, and where the viewer's own requests are answered. */
-export function HomeTodos({ todos }: { readonly todos: readonly Todo[] }) {
+export function HomeTodos({ list }: { readonly list: HomeTodoList }) {
   const { t } = useI18n();
   const inbox = useInboxCount();
+  const { todos, unread, pending, morePages } = list;
+  const complete = !morePages.sessions && !morePages.agents;
   return (
     <Section
       className="min-w-0"
       title={t("home.todo.title")}
       badge={
         <ItemCount
-          count={todos.length > 0 ? todos.length : undefined}
+          count={todoCount(list)}
           countLabel={undefined}
           tone="attention"
         />
@@ -467,12 +539,43 @@ export function HomeTodos({ todos }: { readonly todos: readonly Todo[] }) {
             </div>
           </li>
         ))}
-        {todos.length === 0 ? (
+        {/* Nothing to do is said only once every list was read whole. */}
+        {todos.length === 0 && unread.length === 0 && complete ? (
           <li className="py-3">
-            <Text variant="meta">{t("home.todo.empty")}</Text>
+            <Text variant="meta">
+              {t(pending ? "home.todo.checking" : "home.todo.empty")}
+            </Text>
+          </li>
+        ) : null}
+        {morePages.sessions ? (
+          <li className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 py-3">
+            <Text variant="meta">{t("home.todo.moreSessions")}</Text>
+            <MoreLink asChild size="control" arrow>
+              <Link to="/sessions" search={{ status: "needs_input" }}>
+                {t("home.todo.toSessions")}
+              </Link>
+            </MoreLink>
+          </li>
+        ) : null}
+        {morePages.agents ? (
+          <li className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 py-3">
+            <Text variant="meta">{t("home.todo.moreAgents")}</Text>
+            <MoreLink asChild size="control" arrow>
+              <Link to="/agents">{t("home.todo.toAgents")}</Link>
+            </MoreLink>
           </li>
         ) : null}
       </ul>
+      {unread[0] ? (
+        <LoadFailure
+          kept={true}
+          error={unread[0].error}
+          stale={t("home.todo.unread")}
+          onRetry={() => {
+            for (const read of unread) void read.refetch();
+          }}
+        />
+      ) : null}
       <div className="mt-3 flex flex-wrap items-center gap-2 rounded-[var(--werft-radius-control)] bg-surface-sunken px-3 py-2.5">
         <Text variant="meta">
           {inbox === undefined

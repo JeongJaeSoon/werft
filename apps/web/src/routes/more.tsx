@@ -23,7 +23,7 @@ import {
 } from "../components/app-sidebar.tsx";
 import { openMenuSearch } from "../components/menu-search.tsx";
 import { isMessageKey, type MessageKey, useI18n } from "../i18n/i18n.tsx";
-import { useHomeTodos } from "./home-todos.tsx";
+import { todoCount, useHomeTodos } from "./home-todos.tsx";
 import { useShellLogout } from "./layout.tsx";
 
 // The phone's way to the teams page, in the account menu's words for it.
@@ -129,10 +129,10 @@ export function MoreScreen() {
 
 /** The overview's to-do count, the same rows it lists. */
 function TodoCount() {
-  const { todos } = useHomeTodos(useMinute(true), false);
+  const list = useHomeTodos(useMinute(true), false);
   return (
     <ItemCount
-      count={todos.length > 0 ? todos.length : undefined}
+      count={todoCount(list)}
       countLabel={undefined}
       tone="attention"
     />
