@@ -768,6 +768,35 @@ describe("chatItems for a request no one may answer", () => {
   });
 });
 
+describe("chatItems for a repository's commands", () => {
+  const system = (id: string, data: Record<string, unknown>) =>
+    frame(id, "1", "1", { event: "system", data: { type: "system", ...data } });
+
+  test("says in the conversation that they stopped, and nothing for each run", () => {
+    expect(
+      shape(
+        chatItems(
+          [
+            system("1", {
+              subtype: "repository_command_result",
+              repository: "web",
+              moment: "resume",
+              outcome: "no_result",
+            }),
+            system("2", {
+              subtype: "repository_commands_stopped",
+              repository: "web",
+              reason: "no_result",
+            }),
+          ],
+          [],
+          (part) => part.key,
+        ),
+      ),
+    ).toEqual([["notice", "session.event.commandsStopped"]]);
+  });
+});
+
 describe("chatItems for a turn that asked for several tools and was stopped before some", () => {
   const call = (id: string, name: string) =>
     frame(`use-${id}`, "1", "1", {

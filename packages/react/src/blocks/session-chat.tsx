@@ -382,13 +382,14 @@ export function chatItems(
       } else {
         const presented = presentTurnEvent(payload).summary;
         // The turns from here on run other settings than the ones above it,
-        // so the person reads where that happened.
+        // or without a repository's commands, so the person reads where.
         if (
           presented.some(
             (part) =>
               "key" in part &&
               (part.key === "session.event.agentReleaseChanged" ||
-                part.key === "session.event.agentReleaseChangedModel"),
+                part.key === "session.event.agentReleaseChangedModel" ||
+                part.key === "session.event.commandsStopped"),
           )
         ) {
           items.push({
