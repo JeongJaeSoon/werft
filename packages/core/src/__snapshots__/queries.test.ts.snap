@@ -209,6 +209,16 @@ exports[`query keys 1`] = `
     "id-1",
     "pending-requests",
   ],
+  "repositoryDockerNotices": [
+    {
+      "actor": "user:u-1",
+      "workspace": "w-1",
+    },
+    "agents",
+    {
+      "dockerNotices": true,
+    },
+  ],
   "session": [
     {
       "actor": "user:u-1",
@@ -898,6 +908,26 @@ exports[`query options and the request each query makes 1`] = `
         "pending-requests",
       ],
       "refetchInterval": 5000,
+      "retry": false,
+    },
+  },
+  "repositoryDockerNoticesQuery": {
+    "calls": [
+      [
+        "/v1/repository-docker-notices",
+      ],
+    ],
+    "options": {
+      "queryKey": [
+        {
+          "actor": "user:u-1",
+          "workspace": "w-1",
+        },
+        "agents",
+        {
+          "dockerNotices": true,
+        },
+      ],
       "retry": false,
     },
   },
