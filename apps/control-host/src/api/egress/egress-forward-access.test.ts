@@ -316,6 +316,32 @@ describe("an API connection's requests on the authorizer's listener (PGlite)", (
       decision: "deny",
       reason: "stale",
     });
+    expect(JSON.stringify(records)).toContain('"reason":"stale"');
+
+    for (const malformed of [{ host: "not a host" }, { client: "nowhere" }]) {
+      const refused = await serve(
+        post("/connection-request", { ...request, ...malformed }),
+      );
+      expect(refused.status).toBe(400);
+    }
+
+    // Between turns the session's connections still answer, on no turn's row.
+    await db
+      .update(turns)
+      .set({ status: "completed" })
+      .where(eq(turns.sessionId, sessionId));
+    const between = await serve(post("/connection-request", request));
+    expect(await between.json()).toMatchObject({ decision: "allow" });
+
+    await db
+      .update(sessions)
+      .set({ agentReleaseId: null })
+      .where(eq(sessions.id, sessionId));
+    const unowned = await serve(post("/connection-request", request));
+    expect(await unowned.json()).toEqual({
+      decision: "deny",
+      reason: "stale",
+    });
   });
 
   test("a row that cannot be written answers 503 and no key", async () => {
