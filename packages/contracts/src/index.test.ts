@@ -211,7 +211,7 @@ describe("session contracts", () => {
     }
   });
 
-  test("a summary from a server before titles reads title null", () => {
+  test("reads old session summaries without routine provenance or a title", () => {
     const { title: _omitted, ...older } = {
       id: SESSION_ID,
       title: "x",
@@ -228,6 +228,13 @@ describe("session contracts", () => {
       updated_at: AT,
     };
     expect(sessionSummarySchema.parse(older).title).toBeNull();
+    expect(sessionSummarySchema.parse(older).routine_source).toBeNull();
+    expect(
+      sessionSummarySchema.safeParse({
+        ...older,
+        routine_source: { withheld: true, id: crypto.randomUUID() },
+      }).success,
+    ).toBe(false);
     expect(
       sessionSummarySchema.safeParse({ ...older, title: "" }).success,
     ).toBe(false);

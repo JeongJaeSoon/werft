@@ -32,6 +32,7 @@ export function createPostgresEgressAccessRead(
           host: egressAccesses.host,
           port: egressAccesses.port,
           network: egressAccesses.network,
+          allowedBy: egressAccesses.allowedBy,
           firstAllowedAt: egressAccesses.firstAllowedAt,
           lastAt: egressAccesses.lastAt,
           connections: egressAccesses.connections,
@@ -68,6 +69,7 @@ export function createPostgresEgressAccessRead(
           connections: row.connections,
           bytes_sent: row.bytesSent,
           bytes_received: row.bytesReceived,
+          ...(row.allowedBy === null ? {} : { allowed_by: row.allowedBy }),
         })),
         nextCursor:
           rows.length > limit && last
