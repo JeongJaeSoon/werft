@@ -119,7 +119,18 @@ async function scene() {
     );
   }
 
-  return { client, queue, store, queued, leased, ended, rowOf, queueRow, age };
+  return {
+    client,
+    queue,
+    store,
+    queued,
+    leased,
+    ended,
+    rowOf,
+    queueRow,
+    age,
+    token: fixture.token,
+  };
 }
 
 describe("a conversation turn's hold, as the ingest listener reads it", () => {
@@ -214,13 +225,14 @@ describe("a conversation turn's hold, as the ingest listener reads it", () => {
   }, 60_000);
 
   test("B5 a span under another runtime token than the lease's, or under none, is not the holder's; a lease that names no token is the env tokens' alone", async () => {
-    const { store, leased } = await scene();
+    const { store, leased, token } = await scene();
     const tokenOf = (origin: ConversationRuntimeToken["origin"]) => ({
       id: randomUUID(),
       seat: `runtime-${randomUUID()}`,
       origin,
     });
-    const mine = tokenOf("enrolled");
+    // A lease is written only under a token that stands in the table.
+    const mine = await token(`runtime-${randomUUID()}`, "enrolled");
     const lease = await leased(new Date(), runtimeOf(), mine);
     expect([
       await store.holdOf(lease, tokenOf("enrolled")),

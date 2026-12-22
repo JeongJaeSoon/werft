@@ -184,6 +184,16 @@ export function createIngestHandler(
           "A conversation turn's lease headers are missing or malformed",
         );
       }
+      if (
+        runtime?.usedByOwn !== undefined &&
+        !(await runtime.usedByOwn(runtimeToken, lease.runtimeId))
+      ) {
+        return problem(
+          403,
+          "FORBIDDEN",
+          "The turn is not leased to this runtime under this lease",
+        );
+      }
       // Of the lease, its turn alone is logged.
       return deps.logger.withContext(
         { turn_id: lease.turnId.toLowerCase() },
