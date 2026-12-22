@@ -51,6 +51,7 @@ import { useState } from "react";
 import { useRole } from "../../auth/guard.tsx";
 import { useAgentAccess } from "../../components/agent-access.tsx";
 import { LoadFailure } from "../../components/load-failure.tsx";
+import { PagedListFooter } from "../../components/paged-list-footer.tsx";
 import {
   errorKey,
   type MessageKey,
@@ -622,31 +623,7 @@ function OpenProposals({
             ))}
           </RowList>
         ) : null}
-        {pages.error ? (
-          <LoadFailure
-            kept={true}
-            error={pages.error}
-            onRetry={() =>
-              void (pages.isFetchNextPageError
-                ? pages.fetchNextPage()
-                : pages.refetch())
-            }
-          />
-        ) : null}
-        {pages.hasNextPage ? (
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            className="self-start"
-            aria-disabled={pages.isFetchingNextPage || undefined}
-            onClick={() => {
-              if (!pages.isFetchingNextPage) void pages.fetchNextPage();
-            }}
-          >
-            {t("agent.routines.detail.more")}
-          </Button>
-        ) : null}
+        <PagedListFooter list={pages} />
       </div>
     </Section>
   );

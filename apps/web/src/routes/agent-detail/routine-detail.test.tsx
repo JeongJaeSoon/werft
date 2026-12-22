@@ -952,11 +952,12 @@ describe("둘러보기의 열린 제안", () => {
     expect(within(list).queryByRole("button", { name: "더 보기" })).toBeNull();
   });
 
-  test("[시작] starts it, reads the list and the runs again, and what it came to stays once it has left the list", async () => {
+  test("[시작] pressed again after a failure starts it, reads the list and the runs again, and what it came to stays once, though it has left the list", async () => {
     const line = watching();
     const item = proposal();
     const START = `/v1/agents/${AGENT_ID}/task-proposals/${item.id}/start`;
     let started = false;
+    let presses = 0;
     const { api } = renderAt(detailAt(line.id), {
       ...page(line),
       [`GET ${routinePath(line.id)}`]: () =>
@@ -965,12 +966,16 @@ describe("둘러보기의 열린 제안", () => {
         ]),
       [`GET ${PROPOSALS}`]: () => listing(started ? [] : [item]),
       [`POST ${START}`]: () => {
+        presses += 1;
+        if (presses === 1) return apiError(500, "INTERNAL", "boom", true);
         started = true;
         return json(200, { result: "started", reason: null });
       },
     });
     const row = await rowOf("패키지 둘에 보안 경고가 떴습니다");
     const user = await setupUser();
+    await user.click(within(row).getByRole("button", { name: "시작" }));
+    await within(row).findByRole("alert");
     await user.click(within(row).getByRole("button", { name: "시작" }));
     expect(await screen.findByText("제안 1건 · 시작됨 1")).toBeDefined();
     const kept = await rowOf("패키지 둘에 보안 경고가 떴습니다");
@@ -983,7 +988,7 @@ describe("둘러보기의 열린 제안", () => {
     expect(
       (await section()).querySelector("[data-slot=item-count]"),
     ).toBeNull();
-    expect(api.calls.filter((call) => call.path === START)).toHaveLength(1);
+    expect(api.calls.filter((call) => call.path === START)).toHaveLength(2);
   });
 
   test("[시작] refused because the conversation is withheld says only its viewers may start it", async () => {
@@ -1005,15 +1010,17 @@ describe("둘러보기의 열린 제안", () => {
     );
   });
 
-  test("[넘기기] takes that one off the list; refused, it stays and says so", async () => {
+  test("[넘기기] waits for its answer, then takes that one off the list; refused, it stays and says so", async () => {
     const line = watching();
     const gone = proposal({ title: "넘길 것", goal: "넘길 것" });
     const kept = proposal({ title: "남을 것", goal: "남을 것" });
+    const answer = Promise.withResolvers<void>();
     let skipped = false;
     renderAt(detailAt(line.id), {
       ...page(line),
       [`GET ${PROPOSALS}`]: () => listing(skipped ? [kept] : [gone, kept]),
-      [`POST ${PROPOSALS}/${gone.id}/skip`]: () => {
+      [`POST ${PROPOSALS}/${gone.id}/skip`]: async () => {
+        await answer.promise;
         skipped = true;
         return new Response(null, { status: 204 });
       },
@@ -1021,10 +1028,17 @@ describe("둘러보기의 열린 제안", () => {
         apiError(500, "INTERNAL", "boom", true),
     });
     const user = await setupUser();
-    await user.click(
-      within(await rowOf("넘길 것")).getByRole("button", { name: "넘기기" }),
+    const skip = within(await rowOf("넘길 것")).getByRole("button", {
+      name: "넘기기",
+    });
+    await user.click(skip);
+    await waitFor(() =>
+      expect(skip.getAttribute("aria-disabled")).toBe("true"),
     );
-    await waitFor(() => expect(screen.queryByText("넘길 것")).toBeNull());
+    answer.resolve();
+    await waitFor(() =>
+      expect(screen.queryByText("넘길 것") === null).toBe(true),
+    );
     const row = await rowOf("남을 것");
     await user.click(within(row).getByRole("button", { name: "넘기기" }));
     expect(await within(row).findByRole("alert")).toBeDefined();
