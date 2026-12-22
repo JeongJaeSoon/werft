@@ -5,9 +5,174 @@ import { slackOwnershipLostNotice } from "./slack-prompts.ts";
 import {
   continueOnMention,
   type MentionContinueDeps,
+  runThreadCommand,
+  slackWorkStatus,
+  type ThreadCommandDeps,
 } from "./slack-thread-commands.ts";
 
 const CONSOLE = "https://werft.example";
+
+describe("slackWorkStatus", () => {
+  test.each([
+    ["stopping", 0, "workStopped"],
+    ["stopped", 0, "workStopped"],
+    ["pausing", 0, "workPaused"],
+    ["recovery_required", 0, "needsPersonRecovery"],
+    ["active", 2, "statusNeedsInput"],
+  ] as const)(
+    "%s work with %i requests waiting says %s, whatever its turn does",
+    (admission, pending, message) => {
+      const [line, ...rest] = slackWorkStatus(
+        {
+          admission_state: admission,
+          pause_reason: null,
+          pending_request_count: pending,
+          last_turn_cut_off: false,
+          current_turn_id: "1",
+          queued_turn_count: 0,
+        },
+        {
+          on: { startedAt: new Date(0), run: 1 },
+          lastEndedAt: null,
+          muted: false,
+        },
+        new Date(0),
+      );
+      expect(line).toEqual(
+        pending === 0 ? { message } : { message, count: pending },
+      );
+      expect(rest).toEqual([]);
+    },
+  );
+});
+
+/** `!status` in a DM thread with work, which the decision lets its writer read. */
+function statusAsked(
+  refusal: Error,
+  decision: { outcome: string; reason_code?: string } = { outcome: "allow" },
+) {
+  const notices: unknown[] = [];
+  const deps = {
+    agents: {
+      resolveSlackEvent: async () => ({
+        status: "resolved",
+        workspaceId: "workspace",
+        agentId: "agent",
+        installationId: "installation",
+      }),
+    },
+    bindings: {
+      ensureDmBinding: async () => ({ mode: "on", status: "ready" }),
+      resolveSlackChannel: async () => null,
+    },
+    links: { resolveLinkedSubject: async () => ({ status: "unlinked" }) },
+    authorization: { authorize: async () => decision },
+    buffer: {
+      place: async () => ({
+        rollout: "off",
+        agentActive: true,
+        channelState: "active",
+      }),
+    },
+    sessions: {
+      getSession: async () => {
+        throw refusal;
+      },
+    },
+    notices: {
+      record: async (line: { notice: unknown }) => {
+        notices.push(line.notice);
+      },
+    },
+    logger: { info: () => {}, warn: () => {} },
+    connectUrl: "",
+  } as unknown as ThreadCommandDeps;
+  const done = runThreadCommand(
+    deps,
+    { name: "status" },
+    {
+      workspaceId: "workspace",
+      agentId: "agent",
+      installationId: "installation",
+      claim: {
+        slackAppId: "A0APP",
+        appId: "app",
+        agentId: "agent",
+        teamId: "T0TEAM",
+      },
+      event: { channel: "D0DM", ts: "100.000200", user: "U0PERSON" },
+      user: { id: "U0PERSON", team_id: "T0TEAM" } as never,
+      threadTs: "100.000100",
+      dm: true,
+      route: { link: { id: "link" }, sessionId: "session" },
+      ids: {},
+    },
+  );
+  return { notices, done };
+}
+
+describe("`!status` of work its session then refuses", () => {
+  test("a refusal says only that the writer can't see it", async () => {
+    const { notices, done } = statusAsked(
+      new SessionServiceError("FORBIDDEN", "no"),
+    );
+    expect(await done).toBe(true);
+    expect(notices).toEqual([{ message: "statusNoRead" }]);
+  });
+
+  test.each([
+    [
+      "a session error worth a retry",
+      new SessionServiceError("BACKEND_UNAVAILABLE", "later"),
+    ],
+    ["an error of no session", new Error("storage is down")],
+  ])("%s is thrown to the inbox, and nothing is told", async (_name, error) => {
+    const { notices, done } = statusAsked(error);
+    await expect(done).rejects.toBe(error);
+    expect(notices).toEqual([]);
+  });
+});
+
+describe("`!status` of work the decision refuses to read", () => {
+  test.each([
+    ["a disabled linked account", "disabled"],
+    ["an account whose role cannot read", "role"],
+  ])(
+    "%s is told only that it can't see it: no status line, no link",
+    async (_name, reason) => {
+      const { notices, done } = statusAsked(new Error("not read"), {
+        outcome: "deny",
+        reason_code: reason,
+      });
+      expect(await done).toBe(true);
+      expect(notices).toEqual([{ message: "statusNoRead" }]);
+    },
+  );
+
+  test.each([
+    ["a person of another organization", "external_user", "membersOnly"],
+    ["an account to link", "unlinked", "connect"],
+  ])(
+    "%s is told what the decision says, not that it can't see it",
+    async (_name, reason, message) => {
+      const { notices, done } = statusAsked(new Error("not read"), {
+        outcome: "deny",
+        reason_code: reason,
+      });
+      expect(await done).toBe(true);
+      expect(notices).toEqual([expect.objectContaining({ message })]);
+    },
+  );
+
+  test("a decision that failed is thrown to the inbox for a retry, and nothing is told", async () => {
+    const { notices, done } = statusAsked(new Error("not read"), {
+      outcome: "deny",
+      reason_code: "error",
+    });
+    await expect(done).rejects.toThrow(/decision failed/);
+    expect(notices).toEqual([]);
+  });
+});
 
 /** A bare mention in the thread of a cut-off turn whose notice is posted. */
 async function bareMention(

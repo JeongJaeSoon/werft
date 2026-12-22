@@ -3522,6 +3522,69 @@
       "when": 1797943172879,
       "tag": "0677_conversation_runtime_tokens_live_seat",
       "breakpoints": true
+    },
+    {
+      "idx": 678,
+      "version": "7",
+      "when": 1797946969637,
+      "tag": "0678_task_proposal_look_around",
+      "breakpoints": true
+    },
+    {
+      "idx": 679,
+      "version": "7",
+      "when": 1797948250649,
+      "tag": "0679_web_search",
+      "breakpoints": true
+    },
+    {
+      "idx": 680,
+      "version": "7",
+      "when": 1797948261725,
+      "tag": "0680_repository_configs",
+      "breakpoints": true
+    },
+    {
+      "idx": 681,
+      "version": "7",
+      "when": 1797948268269,
+      "tag": "0681_launch_repository_inputs",
+      "breakpoints": true
+    },
+    {
+      "idx": 682,
+      "version": "7",
+      "when": 1797948276094,
+      "tag": "0682_session_repository_commands",
+      "breakpoints": true
+    },
+    {
+      "idx": 683,
+      "version": "7",
+      "when": 1797948281517,
+      "tag": "0683_repository_docker_notices",
+      "breakpoints": true
+    },
+    {
+      "idx": 684,
+      "version": "7",
+      "when": 1797954034164,
+      "tag": "0684_session_model_usage_cache_1h",
+      "breakpoints": true
+    },
+    {
+      "idx": 685,
+      "version": "7",
+      "when": 1797958321140,
+      "tag": "0685_requester_drain_deadline",
+      "breakpoints": true
+    },
+    {
+      "idx": 686,
+      "version": "7",
+      "when": 1797961364138,
+      "tag": "0686_revoke_operator_keys",
+      "breakpoints": true
     }
   ]
 }

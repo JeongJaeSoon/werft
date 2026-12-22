@@ -7,6 +7,8 @@ audience: "로컬 시험 담당자"
 outcome: "로컬에서 kind·chart 의존성·LocalStack으로 시험 설치하고 정리한다"
 ---
 
+현재 Linux worker 이미지는 모델 자격을 건네기 전에 Claude 엔진의 메모리 보호를 확인한다. 이 보호에는 호스트의 Yama 설정이 필요하지 않다.
+
 ## 무엇을 하게 되나
 
 로컬 시험 담당자가 운영 클러스터나 AWS S3 없이 로컬 kind 클러스터 또는 Linux Docker Compose(LocalStack)에 Werft를 시험 설치하고 `/readyz`와 `/docs`를 확인한 뒤 정리한다.

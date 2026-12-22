@@ -1,4 +1,5 @@
 import type {
+  DockerPolicy,
   ExecutionBackend as ExecutionBackendKind,
   IsolationDecidedBy,
   IsolationDeviation,
@@ -14,6 +15,10 @@ import type { ImageRuntime } from "@werft-ai/runtime-core";
 import type { ExecutionIncarnation } from "../../workers/ports/worker-unit-of-work.ts";
 import type { AskedHandover, BackgroundWorker } from "../handover.ts";
 import type { OwnerFacts, WaitingSession } from "../launch-order.ts";
+import type {
+  RepositoryEnvironment,
+  RepositoryLaunchInput,
+} from "../repository-environment.ts";
 import type { PointerRuntime } from "../worker-images.ts";
 import type { RunningTurn } from "../yield.ts";
 import type {
@@ -154,6 +159,10 @@ export type ReserveLaunchInput = ReserveLaunchRuntime & {
  * was made for other inputs than these.
  */
 export type LaunchPlanCandidate = {
+  repositoryInput?: {
+    policy: DockerPolicy;
+    repositories: RepositoryLaunchInput[];
+  };
   sessionId: string;
   workspaceId: string | null;
   agentId: string | null;
@@ -166,7 +175,8 @@ export type LaunchPlanCandidate = {
  * `runtime` what is launched (null on a hold), so a standard agent on an
  * installation without one reads `standard` and `default`.
  */
-export type LaunchPlanRecord = LaunchPlanCandidate & {
+export type LaunchPlanRecord = Omit<LaunchPlanCandidate, "repositoryInput"> & {
+  environment?: RepositoryEnvironment;
   /** The installation the decision was made for. */
   installed: InstalledIsolation;
   outcome: LaunchPlanOutcome;

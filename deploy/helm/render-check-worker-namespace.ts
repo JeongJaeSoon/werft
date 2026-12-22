@@ -275,6 +275,9 @@ function isolationCheckInRelease(fullname = "ap-werft") {
       CONTROL: "192.0.2.1:9",
       IMDS: "169.254.169.254:80",
       RESOLV_CONF: "/etc/resolv.conf",
+      // Taken from a field, so it has no value here.
+      NODE_IP: undefined,
+      NODE_PORTS: "10250 22",
     };
     const script: string =
       job?.spec.template.spec.containers[0].args?.[2] ?? "";
@@ -333,6 +336,11 @@ function isolationCheckHandedOver(namespace: string, fullname = "ap-werft") {
       { name: "CONTROL", value: "192.0.2.1:9" },
       { name: "IMDS", value: "169.254.169.254:80" },
       { name: "RESOLV_CONF", value: "/etc/resolv.conf" },
+      {
+        name: "NODE_IP",
+        valueFrom: { fieldRef: { fieldPath: "status.hostIP" } },
+      },
+      { name: "NODE_PORTS", value: "10250 22" },
     ];
     // R1, R2
     if ((check?.metadata.namespace ?? RELEASE) !== namespace || !check) {
@@ -891,12 +899,13 @@ export async function checkWorkerNamespace(
     [],
     { current: SEPARATE },
   );
-  // The conversation runtime runs as the worker account, in the release namespace.
+  // The conversation runtime has an account of its own: no worker account
+  // is made for it in the release namespace.
   await scene(
     "a new install with the conversation runtime",
     [defaultAccount],
     ["--set", "conversationRuntime.enabled=true"],
-    { current: SEPARATE, serviceAccounts: [RELEASE, SEPARATE].sort() },
+    { current: SEPARATE },
   );
   await scene(
     "a new install that makes no namespace",

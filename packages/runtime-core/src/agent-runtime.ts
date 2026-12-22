@@ -51,6 +51,7 @@ export type RuntimeStartConfig = RuntimeMode & {
    * fingerprint.
    */
   gitEnvironment?: GitEnvironment;
+  sessionEnvironment?: Readonly<Record<string, string>>;
   /**
    * The claim's `egress_report` token, put into the engine's proxy
    * variables as their userinfo (`proxyUrlWithReportToken`). Read from the

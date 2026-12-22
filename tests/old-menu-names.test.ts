@@ -13,8 +13,6 @@ const DEFINITIONS = "apps/web/src/test-support/old-menu-names.ts";
 const ALLOWED_LINES = [
   // The docs sidebar group for the GitHub and Slack pages, not a settings menu.
   "apps/docs/content/docs/integrations/meta.en.json:2",
-  // The changelog line that announces the rename quotes the old name.
-  "changelog.d/94S-3425.md:3",
   // Still says "작업 중" until the open pull requests that rewrite the ui
   // gallery merge.
   "packages/ui/src/__fixtures__/app-nav-examples.tsx:156",

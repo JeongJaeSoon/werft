@@ -38,7 +38,7 @@ export const apiKeyIdParamsSchema = z.object({ id: apiKeyIdSchema }).strict();
  */
 export const deciderKeySchema = z.object({
   id: apiKeyIdSchema,
-  /** `operator`: a key CLI key, which no person issues through the API. */
+  /** `operator`: a kind no longer issued, which past receipts still name. */
   kind: z.enum([...API_KEY_KIND_VALUES, "operator"]),
   /** Null on a key issued before keys recorded who issued them. */
   issued_by_user_id: userIdSchema.nullable(),

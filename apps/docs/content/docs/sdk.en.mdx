@@ -55,7 +55,7 @@ Field names use the HTTP API's snake_case. Web-only management APIs (agents, mem
 | `sessions.create` · `get` · `list` · `usage` | Create, read, list, and usage of sessions | [Start a session](/sessions/start) |
 | `sessions.messages.send`, `sessions.turns.get` · `list` | Send follow-up messages and read turns | [Send a message](/messages/send) |
 | `sessions.events.stream` | Subscribe to the SSE event stream | [Receiving a stream](/messages/streaming) |
-| `sessions.requests.list` · `answer` | List and answer pending requests | [Waiting and resuming](/sessions/waiting-and-resume) |
+| `sessions.requests.list` | List pending requests (answers go through the web console or Slack) | [Waiting and resuming](/sessions/waiting-and-resume) |
 | `sessions.interrupt` · `pause` · `resume` · `terminate` · `close` | Control and close sessions | [Lifecycle](/sessions/lifecycle), [Close](/sessions/close) |
 | `sessions.recoveryDecisions.create` | Submit a recovery decision | [Lifecycle](/sessions/lifecycle) |
 | `sessions.pushRequests.create` · `list` · `get` · `openPullRequest` · `commentPullRequest` | Push requests and pull requests | [Push requests and receipts](/approvals/request) |
@@ -93,7 +93,7 @@ The SDK retries only reads (`GET`) and commands with an `Idempotency-Key`, by de
 
 When `Retry-After` is present, the SDK waits that long; if it exceeds `maxRetryDelayMs` (60s default), the call fails immediately and records `retryAfterMs` on the error. Otherwise it waits randomly within `min(0.5s·2^n, 8s, maxRetryDelayMs)`. `waitForTurn`, `waitForReceipt`, and `waitForPushRequest` defer retryable read errors to the next poll and honor `Retry-After` even if an SSE event arrives earlier.
 
-For keyed commands, the SDK settles one key per call (caller `{ idempotencyKey }` or generated) and reuses it across retries. `sessions.requests.answer` defaults to `answer:<request_id>`. To resume retrying safely after a process restart, persist `error.idempotencyKey` and pass it back as `{ idempotencyKey }`.
+For keyed commands, the SDK settles one key per call (caller `{ idempotencyKey }` or generated) and reuses it across retries. To resume retrying safely after a process restart, persist `error.idempotencyKey` and pass it back as `{ idempotencyKey }`.
 
 ## Event stream
 
@@ -106,33 +106,21 @@ for await (const event of stream) {
 
 The stream reconnects with `Last-Event-ID` and stays open even after a turn or session finishes; close it with `signal` or `stream.close()`. HTTP 400, 401, 403, 404, and 410 stop iteration and throw `APIError`. If unread events exceed 10,000, the stream yields buffered events and throws `WerftError` (`code: "STREAM_OVERFLOW"`), allowing gapless resume from `stream.lastEventId`. Omitting `lastEventId` replays from the start, and exceeding the per-owner concurrent stream limit returns 429.
 
-## Waiting for turns and pending requests
+## Waiting for turns
 
-`waitForTurn` polls REST every 2 seconds until the turn finishes and passes pending requests to `onRequest` in the same loop.
+`waitForTurn` polls REST every 2 seconds until the turn finishes.
 
 ```ts
-import { type PendingRequestHandlers, waitForTurn } from "@werft-ai/sdk";
-
-const approvals: PendingRequestHandlers = {
-  permission(request) {
-    const command = (request.input as { command?: unknown } | null)?.command;
-    if (request.tool === "Bash" && command === "git status") return { action: "allow" };
-    return { action: "deny", reason: "This script only allows: git status" };
-  },
-};
+import { waitForTurn } from "@werft-ai/sdk";
 
 const turn = await waitForTurn(werft, sessionId, turnId, {
   signal: AbortSignal.timeout(30 * 60_000),
-  onRequest: approvals,
-  onAnswer: (outcome) => console.log(outcome.request_id, outcome.outcome),
   events: { onEvent: (event) => console.log(event.kind) },
 });
 console.log(turn.status);
 ```
 
-A turn is done when `GET …/turns/{turn_id}` reports a terminal `status` (`completed`, `failed`, `interrupted`, `cancelled`, or `outcome_unknown`) or `ended_at` is set; a `result` event does not mark completion. Treat `onRequest` as a security boundary: allow only exact matches and return `deny` with a `reason` for everything else. Returning `undefined` or omitting a kind leaves the request open for humans in the web console or Slack.
-
-`AnswerOutcome` is `accepted`, `left_open`, `too_late` (`REQUEST_EXPIRED` or `REQUEST_STALE`), or `conflict`. Answering via API requires `sessions:approve`, and personal/agent workspace keys still receive `403 FORBIDDEN` (`reason_code: web_session_required`); outside a development server's operator key, wait without a handler so humans answer in the UI. `signal` is the sole deadline. Enabling `events` opens an extra stream to wake polling earlier and falls back to polling on failure. Use `answerPending(werft, sessionId, approvals)` for a single pass.
+A turn is done when `GET …/turns/{turn_id}` reports a terminal `status` (`completed`, `failed`, `interrupted`, `cancelled`, or `outcome_unknown`) or `ended_at` is set; a `result` event does not mark completion. A turn held by a permission request or question ends only after a person answers it in the web console or Slack. `signal` is the sole deadline. Enabling `events` opens an extra stream to wake polling earlier and falls back to polling on failure.
 
 ## Closing sessions and push
 

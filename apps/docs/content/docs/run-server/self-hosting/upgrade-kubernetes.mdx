@@ -7,6 +7,8 @@ audience: "클러스터 운영자"
 outcome: "지원 창과 worker pin을 보존하며 chart를 교체한다"
 ---
 
+현재 Linux worker 이미지는 모델 자격을 건네기 전에 Claude 엔진의 메모리 보호를 확인한다. 이 보호에는 호스트의 Yama 설정이 필요하지 않다.
+
 ## 무엇을 하게 되나
 
 클러스터 운영자가 직전 worker pin과 지원 창을 보존하고 업그레이드 전 검사 결과를 확인한 뒤, 게시 Helm chart를 새 버전으로 교체한다.
@@ -241,6 +243,15 @@ api가 예고하고 멈추면(upgrade, Pod 교체), api가 없는 동안 새 모
 api 종료 대기는 이 3초만큼 늘었다(Compose `stop_grace_period` 50초, Helm `api.terminationGracePeriodSeconds` 55). 따로 정한 값이 있으면 그 아래로 내리지 않는다.
 
 Helm 설치에서 api rolling은 한 대도 먼저 내리지 않는다(`maxUnavailable: 0`, `maxSurge: 1`). 새 Pod가 ready가 된 뒤에 옛 Pod가 내려가므로 rolling 중에는 api Pod가 한 대 더 뜨고 DB 연결을 최대 15개 더 연다. api가 한 대인 설치는 rolling이 아닌 Pod 재시작이나 node drain 때는 그동안 api가 없다. 노드에 새 Pod를 띄울 여유(api 요청 250m, 512Mi)가 없으면 rollout이 멈출 수 있고, 옛 Pod는 남아 있다.
+
+### 대화 런타임이 서비스 계정 토큰으로 등록하는 릴리스
+
+`conversationRuntime.enabled: true`인 설치에서 이 릴리스의 chart는 런타임이 시작할 때 api에 등록해 자기 bearer를 받게 한다([설정 레퍼런스의 등록](/run-server/self-hosting/reference/configuration#대화-런타임)). 켜지 않은 설치에서는 달라지는 것이 없다. 위 단계 순서가 이미 api(제어 영역)를 런타임보다 먼저 올린다.
+
+- chart가 새로 만든다: 런타임 전용 ServiceAccount `<release>-conversation-runtime`, 런타임 Pod의 토큰 볼륨(쓰임 `werft-conversation-runtime`, 만료 `3600`초, kubelet이 갈아 끼운다), api Pod의 자기 계정 토큰·클러스터 CA 볼륨. 두 Pod 모두 기본 토큰 붙이기는 그대로 끈다. 런타임이 release 네임스페이스에서 쓰던 `<release>-worker` ServiceAccount는 더 만들지 않는다.
+- 새 Role은 없다. api는 자기 토큰으로 클러스터의 서명 키(`/openid/v1/jwks`)를 읽으므로, 서비스 계정이 그 주소를 읽을 수 있어야 한다(기본 설정이면 그렇다). Kubernetes `1.21` 이상이 필요하다.
+- Secret의 `CONVERSATION_RUNTIME_TOKEN`은 이 릴리스에서도 그대로 둔다. api가 이 값이 있어야 런타임 경로를 연다. 런타임은 이 값이 없어도 Pod가 뜨고, api가 판단했다는 코드 없이 일시 장애도 아닌 답을 줄 때(등록을 모르는 옛 api, 중간 장치의 `403` 포함)만 이 값을 쓴다. 다음 릴리스에서 뺀다.
+- 되돌릴 때 지울 것은 없다. 앞선 chart의 런타임은 `<release>-worker` 계정과 `CONVERSATION_RUNTIME_TOKEN`으로 돈다.
 
 ### 노드를 비울 때 도는 turn 지키기
 

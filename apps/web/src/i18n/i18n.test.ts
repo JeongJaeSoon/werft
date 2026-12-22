@@ -42,6 +42,7 @@ import {
   agentCredentialsJa,
   agentCredentialsKo,
 } from "./agent-credentials.ts";
+import { agentDockerEn, agentDockerJa, agentDockerKo } from "./agent-docker.ts";
 import {
   agentEmergencyStopEn,
   agentEmergencyStopJa,
@@ -759,6 +760,7 @@ describe("i18n", () => {
         agentSettingsKo,
         agentReleasesKo,
         agentCredentialsKo,
+        agentDockerKo,
         agentOverviewKo,
         agentAdminsKo,
         agentBudgetKo,
@@ -828,6 +830,7 @@ describe("i18n", () => {
         agentSettingsJa,
         agentReleasesJa,
         agentCredentialsJa,
+        agentDockerJa,
         agentOverviewJa,
         agentAdminsJa,
         agentBudgetJa,
@@ -897,6 +900,7 @@ describe("i18n", () => {
         agentSettingsEn,
         agentReleasesEn,
         agentCredentialsEn,
+        agentDockerEn,
         agentOverviewEn,
         agentAdminsEn,
         agentBudgetEn,

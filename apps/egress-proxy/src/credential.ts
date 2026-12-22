@@ -93,10 +93,9 @@ import {
   REDIRECT_STATUSES,
   routeOf,
 } from "./credential-route.ts";
-import type { McpServerRefusal } from "./denial-report.ts";
+import type { EgressDenial, McpServerRefusal } from "./denial-report.ts";
 import { createExchangeLine } from "./exchange-line.ts";
 import { waitTurn } from "./exchange-wait.ts";
-import { outsideLimits } from "./granted-request.ts";
 import { hostKey } from "./host-key.ts";
 import { createProxyLogger, type ProxyLogger } from "./logger.ts";
 import { messageOf } from "./message-of.ts";
@@ -178,6 +177,7 @@ import {
   unbilledUsage,
   usageMeter,
 } from "./usage.ts";
+import { grantedCall } from "./web-search.ts";
 
 /**
  * The proxy's credential routes: the one place a worker's request picks up a
@@ -333,6 +333,8 @@ export type CredentialProxyOptions = {
   reportPackageHold?: (hold: PackageHold) => void;
   /** Where a workspace MCP server's own 401 or 403 is reported; nowhere when absent. */
   reportMcpServerRefusal?: (refusal: McpServerRefusal) => void;
+  /** Where a model call refused for its web search tool is reported; nowhere when absent. */
+  reportDenial?: (denial: EgressDenial) => void;
   port?: number;
   regrantGraceMs?: number;
   regrantIntervalMs?: number;
@@ -1744,24 +1746,20 @@ export function startCredentialProxy(
           authorized.grant.providerLine,
           authorized.grant.reservedCall,
         );
-        const limits = authorized.grant.requestLimits;
-        if (limits !== undefined) {
-          const read = whole === null ? null : await whole;
-          const outside = outsideLimits(
-            limits,
-            route,
-            read instanceof Uint8Array ? read : null,
-            authorized.grant.reservedCall,
-          );
-          if (outside !== null) {
-            release();
-            logger.warn("Provider call refused: outside its grant's limits", {
-              ...authorized.grant.logFields,
-              path: route.path,
-            });
-            return reply(403, outside, route.purpose);
-          }
+        const held = await grantedCall(
+          authorized.grant,
+          route,
+          whole,
+          token,
+          request.headers.get("content-encoding"),
+        );
+        if (held !== null && !(held instanceof Uint8Array)) {
+          release();
+          logger.warn(held.because, held.fields);
+          if (held.denial) options.reportDenial?.(held.denial);
+          return reply(403, held.reply, route.purpose);
         }
+        if (held !== null) whole = Promise.resolve(held);
         // Authorized: from here the exchange deadline bounds it, not the
         // idle clock, which a silent non-streaming call would trip.
         server.timeout(request, 0);

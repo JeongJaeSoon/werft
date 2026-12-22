@@ -1,15 +1,25 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import type { PGlite } from "@electric-sql/pglite";
-import type { SecurityLevel } from "@werft-ai/contracts";
+import {
+  GITHUB_CEILING_DEFAULT,
+  type SecurityLevel,
+} from "@werft-ai/contracts";
 import type {
   ExecutionRef,
   InstalledIsolation,
   LaunchPlanRecord,
 } from "@werft-ai/platform";
+import { writeLaunchPlans } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { and, asc, eq } from "drizzle-orm";
 import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
-import { createPostgresSchedulerStore } from "../index.ts";
+import { createPostgresGitHubGateStore } from "../github/index.ts";
+import {
+  claimConfigRead,
+  createPostgresSchedulerStore,
+  createPostgresWerftConfigMemory,
+  pendingConfigReads,
+} from "../index.ts";
 import * as schema from "../schema.ts";
 import {
   agents,
@@ -26,7 +36,11 @@ import {
   releaseAgent,
   sessionPinColumns,
 } from "../testing/spec-pins.ts";
-import { hasOpenLaunchPlan, heldByPlan } from "./launch-plans.ts";
+import {
+  hasOpenLaunchPlan,
+  heldByPlan,
+  takeOpenLaunchPlan,
+} from "./launch-plans.ts";
 
 let client: PGlite;
 let db: PgliteDatabase<typeof schema>;
@@ -181,6 +195,249 @@ const reserve = (
       ? { runtime: "standard" as const }
       : { launchPlan: input.launchPlan }),
   });
+
+describe("repository launch inputs", () => {
+  async function attached() {
+    const { sessionId, agentId } = await waiting("standard");
+    if (!agentId) throw new Error("missing agent");
+    const [agent] = await db
+      .update(agents)
+      .set({ githubEnabled: true })
+      .where(eq(agents.id, agentId))
+      .returning();
+    if (!agent) throw new Error("missing agent");
+    const url = "https://github.com/acme/web.git";
+    await db.insert(schema.githubWorkspaceSettings).values({
+      workspaceId: agent.workspaceId,
+      ceiling: GITHUB_CEILING_DEFAULT,
+      repositoryCeiling: {
+        repository_ids: ["web"],
+        github_app_repositories: "listed",
+      },
+    });
+    await db.insert(schema.catalogRepositories).values({
+      id: "web",
+      owner: "acme",
+      name: "web",
+      url,
+      branch: "trunk",
+      source: "seed",
+    });
+    await db
+      .update(sessions)
+      .set({
+        repositoryId: "web",
+        repoUrl: url,
+        workspaceId: agent.workspaceId,
+      })
+      .where(eq(sessions.id, sessionId));
+    const context = await createPostgresGitHubGateStore(db).context(sessionId);
+    expect(context).toMatchObject({
+      agent: { githubEnabled: true },
+      repositoryCeiling: { repository_ids: ["web"] },
+      repositoryId: "web",
+    });
+    expect(context?.policy.settings).not.toBe("invalid");
+    return {
+      sessionId,
+      agentId,
+      key: {
+        repositoryId: "web",
+        workspaceId: agent.workspaceId,
+        branch: "trunk",
+      },
+    };
+  }
+
+  test("one API read satisfies the signal, and blocking after planning invalidates the reservation", async () => {
+    const { sessionId, key, agentId } = await attached();
+    expect(await toPlan()).toEqual([]);
+    const pending = await pendingConfigReads(db, 10);
+    expect(pending.map((row) => row.key)).toEqual([key]);
+    const signal = pending[0];
+    if (!signal) throw new Error("missing signal");
+    const at = new Date();
+    const config = {
+      version: 1,
+      docker: true,
+      tools: { node: "22" },
+      env: { TEST: "hidden" },
+      setup: [],
+      start: [],
+    } as const;
+    let count = 0;
+    for (let i = 0; i < 2; i++)
+      await claimConfigRead(db, key, signal.signaledAt, async (tx) => {
+        count++;
+        await createPostgresWerftConfigMemory(tx).record(key, {
+          startedAt: at,
+          outcome: "ok",
+          headCommit: "c1",
+          reason: null,
+          line: null,
+          good: { kind: "set", commit: "c1", config, at },
+        });
+      });
+    expect(count).toBe(1);
+    expect(await pendingConfigReads(db, 10)).toEqual([]);
+    const installed = { ...BOTH, docker: true };
+    const write = () =>
+      writeLaunchPlans({
+        store,
+        installed,
+        logger: { warn: () => {}, error: () => {}, info: () => {} },
+      });
+    expect((await write()).written).toEqual([sessionId]);
+    const rows = await plansOf(sessionId);
+    expect(rows[0]).toMatchObject({
+      docker: true,
+      runtime: "highest",
+      decidedBy: "repository_file",
+      dockerPolicy: "repository",
+      tools: { node: "22" },
+      toolDeviation: "tool_image_unavailable",
+      repositoryConfigs: [
+        {
+          repositoryId: "web",
+          branch: "trunk",
+          commit: "c1",
+          docker: true,
+          outcome: "ok",
+          goodAt: at.toISOString(),
+        },
+      ],
+    });
+    expect(JSON.stringify(rows)).not.toContain("hidden");
+    expect(
+      await takeOpenLaunchPlan(db, {
+        sessionId,
+        installed: { ...installed, docker: false },
+      }),
+    ).toBeNull();
+    await db
+      .update(agents)
+      .set({ dockerPolicy: "blocked" })
+      .where(eq(agents.id, agentId));
+    expect(await takeOpenLaunchPlan(db, { sessionId, installed })).toBeNull();
+    expect((await write()).written).toEqual([sessionId]);
+    expect((await plansOf(sessionId))[1]).toMatchObject({
+      docker: false,
+      dockerRequested: true,
+      runtime: "standard",
+      dockerDeviation: "docker_blocked",
+    });
+    await createPostgresWerftConfigMemory(db).record(key, {
+      startedAt: new Date(at.getTime() + 1),
+      outcome: "absent",
+      reason: null,
+      line: null,
+      headCommit: "c2",
+      good: { kind: "clear" },
+    });
+    expect(await takeOpenLaunchPlan(db, { sessionId, installed })).toBeNull();
+    expect((await write()).written).toEqual([sessionId]);
+    expect((await plansOf(sessionId))[2]).toMatchObject({
+      docker: false,
+      dockerRequested: false,
+      tools: {},
+    });
+  });
+
+  test("after five seconds the last known good is used even if no API runs", async () => {
+    const { sessionId, key } = await attached();
+    const at = new Date(1);
+    await createPostgresWerftConfigMemory(db).record(key, {
+      startedAt: at,
+      outcome: "ok",
+      headCommit: "c1",
+      reason: null,
+      line: null,
+      good: {
+        kind: "set",
+        commit: "c1",
+        config: {
+          version: 1,
+          docker: true,
+          tools: {},
+          env: {},
+          setup: [],
+          start: [],
+        },
+        at,
+      },
+    });
+    expect(await toPlan()).toEqual([]);
+    await db
+      .update(unassignedSessions)
+      .set({ signaledAt: new Date(Date.now() - 5001) });
+    expect(await toPlan()).toEqual([sessionId]);
+    await writeLaunchPlans({
+      store,
+      installed: BOTH,
+      logger: { warn: () => {}, error: () => {}, info: () => {} },
+    });
+    expect((await plansOf(sessionId))[0]).toMatchObject({
+      docker: false,
+      dockerRequested: true,
+      dockerDeviation: "docker_unavailable",
+    });
+    const first = await reserve(sessionId, { launchPlan: { installed: BOTH } });
+    if (!first) throw new Error("missing launch");
+    await waitAgain(sessionId, first);
+    await db
+      .update(unassignedSessions)
+      .set({ signaledAt: new Date(Date.now() - 5001) });
+    await writeLaunchPlans({
+      store,
+      installed: BOTH,
+      logger: { warn: () => {}, error: () => {}, info: () => {} },
+    });
+    expect(
+      await reserve(sessionId, { launchPlan: { installed: BOTH } }),
+    ).not.toBeNull();
+    const lines = await db
+      .select({ payload: events.payload })
+      .from(events)
+      .where(eq(events.sessionId, sessionId));
+    expect(
+      lines.flatMap(({ payload }) => {
+        const line = payload as {
+          subtype: string;
+          reason: string;
+          repositories: string[];
+        };
+        return line.subtype === "repository_environment"
+          ? [[line.reason, line.repositories]]
+          : [];
+      }),
+    ).toEqual([
+      ["config_previous", ["web"]],
+      ["docker_unavailable", ["web"]],
+    ]);
+  });
+
+  test("the table refuses a standard launch with Docker", async () => {
+    const { sessionId } = await waiting();
+    await expect(
+      db
+        .insert(launchPlans)
+        .values({
+          sessionId,
+          level: "standard",
+          runtime: "standard",
+          outcome: "launch",
+          decidedBy: "repository_file",
+          installedStandard: true,
+          installedHighest: true,
+          installedDocker: true,
+          docker: true,
+          dockerRequested: true,
+          dockerPolicy: "repository",
+        })
+        .execute(),
+    ).rejects.toThrow();
+  });
+});
 
 describe("the sessions a launch plan is made for", () => {
   test("a session with no open plan is listed with its agent, and not once a plan for it is written", async () => {

@@ -7,6 +7,8 @@ audience: "Local trial operators"
 outcome: "Test-install Werft locally with kind, chart dependencies, or LocalStack and clean up"
 ---
 
+The current Linux worker image verifies Claude engine memory protection before sending model credentials. This protection does not require host Yama settings.
+
 ## What you will do [#무엇을-하게-되나]
 
 Test-install Werft locally on a kind cluster or a Linux Docker Compose host with LocalStack—without a production cluster or AWS S3—verify `/readyz` and `/docs`, and clean up afterward.

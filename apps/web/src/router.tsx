@@ -71,8 +71,10 @@ import { NetworkAccessScreen } from "./routes/network-access.tsx";
 import {
   type OperationsSearch,
   type OperationsToolsSearch,
+  type OperationsUsageSearch,
   operationsSearch,
   operationsToolsSearch,
+  operationsUsageSearch,
 } from "./routes/operations-search.ts";
 import { OwnerlessAgentsScreen } from "./routes/ownerless-agents.tsx";
 import { WorkspacePermissionsScreen } from "./routes/permissions/screen.tsx";
@@ -581,6 +583,8 @@ const operationsOverview = createRoute({
 const operationsUsage = createRoute({
   getParentRoute: () => operations,
   path: "usage",
+  validateSearch: (search: Record<string, unknown>): OperationsUsageSearch =>
+    operationsUsageSearch(search),
   component: lazyRouteComponent(loadOperations, "OperationsUsageScreen"),
 });
 

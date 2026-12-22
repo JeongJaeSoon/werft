@@ -18,7 +18,9 @@ import {
  * entry's rule could not be read), `websocket` (it asked to leave HTTP,
  * which is not carried where requests are read), `tls_handshake_failed` (the
  * tool did not finish TLS with the installation's certificate, as one that
- * does not trust it would not).
+ * does not trust it would not). `web_search_off`: a model call carried the
+ * web search tool while WebSearch is off for the session's agent; its host
+ * is the model connection's.
  */
 export const EGRESS_DENIAL_REASONS = [
   "not_listed",
@@ -29,6 +31,7 @@ export const EGRESS_DENIAL_REASONS = [
   "rule_error",
   "websocket",
   "tls_handshake_failed",
+  "web_search_off",
 ] as const;
 export const egressDenialReasonSchema = z.enum(EGRESS_DENIAL_REASONS);
 export type EgressDenialReason = z.infer<typeof egressDenialReasonSchema>;

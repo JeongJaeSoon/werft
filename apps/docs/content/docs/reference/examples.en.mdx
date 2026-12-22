@@ -54,10 +54,10 @@ Samples exit `1` on failure and print code, message, and request ID to stderr (s
 | `sessions.close` | All session samples |
 | `sessions.pushRequests.create`, `list`, `get`, `openPullRequest`, `commentPullRequest` | push |
 | `receipts.get`, `waitForReceipt` | control, close, push (all session samples) |
-| `waitForTurn` (`onRequest`), `waitForPushRequest` | push |
+| `waitForTurn`, `waitForPushRequest` | push |
 | `closeResult`, `closeBlocked`, `isClosing`, `CLOSE_BLOCKED`, `SESSION_ADMISSION_CLOSING`, `SESSION_CLOSING` | close |
 | `isApiError`, `APIError` (`status`, `code`, `retryable`, `requestId`, `details`) | All samples |
 | `WerftError`, `ConnectionError`, `TimeoutError`, `AbortedError`, `idempotencyKey`, `attempts` | reliability |
 | `TurnBlockedError` | control |
 
-Public types (`ClientOptions`, `Page`, `EventStream`, `StreamOptions`, `RequestOptions`, `MutationOptions`, `PendingRequestHandlers`, `CloseParams`, `CloseReceiptResult`, `CloseBlockedAttention`, `ClientErrorCode`) are used directly in the samples. No sample calls `sessions.requests.answer`, `answerPending`, or `waitForTurn`'s `onAnswer`, because workspace keys return `403 FORBIDDEN` (`reason_code: web_session_required`); signed-in humans answer in the web console or Slack.
+Public types (`ClientOptions`, `Page`, `EventStream`, `StreamOptions`, `RequestOptions`, `MutationOptions`, `CloseParams`, `CloseReceiptResult`, `CloseBlockedAttention`, `ClientErrorCode`) are used directly in the samples. API keys cannot answer permission requests or questions, so the SDK has no method that answers; signed-in humans answer in the web console or Slack.

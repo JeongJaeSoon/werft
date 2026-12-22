@@ -502,9 +502,13 @@ type GridRow = {
 
 const monthAt = { at: utc(sql`g.at`), key: budgetMonthStart(sql`g.at`) };
 
-/** Every 15 minutes, plus each saved change and 1 ms on either side. */
+/**
+ * Every hour, plus each saved change and 1 ms on either side. Every zone here
+ * is a whole number of hours from UTC, daylight saving included, so each month
+ * begins on the hour and a finer grid would find nothing an hourly one does not.
+ */
 function instants(from: string, to: string) {
-  return sql`(SELECT generate_series(${from}::timestamptz, ${to}::timestamptz, interval '15 minutes') AS at
+  return sql`(SELECT generate_series(${from}::timestamptz, ${to}::timestamptz, interval '1 hour') AS at
         UNION SELECT (entry ->> 'applies_from')::timestamptz + steps.step
         FROM ${installationConfig} AS history
         CROSS JOIN LATERAL jsonb_array_elements(history.value) AS entry
@@ -513,6 +517,10 @@ function instants(from: string, to: string) {
         WHERE history.key = 'budget_time_zone_changes') AS g`;
 }
 
+/**
+ * The month each instant falls in, where that month begins, the month named
+ * there and 1 ms before it.
+ */
 async function grid(from: string, to: string): Promise<GridRow[]> {
   const start = budgetMonthStartInstant(sql`g.at`);
   return db
@@ -585,7 +593,7 @@ async function savedInTurn(
   const moved = rows
     .filter((row) => (before.get(row.at) ?? row.key) !== row.key)
     .map((row) => `${row.at}: ${before.get(row.at)} → ${row.key}`);
-  expect(rows.length).toBeGreaterThan(5_000);
+  expect(rows.length).toBeGreaterThan(2_000);
   return { faults: monthFaults(rows).slice(0, 5), moved: moved.slice(0, 5) };
 }
 
