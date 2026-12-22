@@ -23,6 +23,7 @@ Team members can call agents from Slack channels, threads, and DMs, follow progr
 Mention the agent (or write directly in a DM) with a single `!` command to run it without creating a turn.
 
 - **`!help`**: Shows available commands and stop words only to you (no linked Slack account needed). Example: `@agent !help`
+- **`!status`**: Shows only you what is going on in the thread (the running turn, waiting messages, a cut-off turn and so on). In a task's thread, only someone who can read its session sees it. Example: `@agent !status`
 - **Unknown command**: A single unknown `!` word (such as `!stauts`) starts no work and shows only to you: ``Unknown command. Run `!help` to see available commands.``
 - **Continue with a bare mention**: In a task's thread whose turn was cut off, mention the agent with nothing else to continue from the last save point, as **Continue** does. Example: `@agent`
 
