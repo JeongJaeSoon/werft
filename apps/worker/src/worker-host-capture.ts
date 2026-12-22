@@ -114,6 +114,15 @@ export class OwedCapture {
   }
 
   /**
+   * The capture of a turn cut for a drain, tried twice: this worker leaves,
+   * and the gateway carries no unsaved turn on.
+   */
+  async captureCut(run: AgentRun): Promise<Captured> {
+    const first = await this.capture(run).catch(() => undefined);
+    return first?.ref ? first : this.capture(run);
+  }
+
+  /**
    * Takes the checkpoint lease with the verdict, so nothing
    * writes between the quiescence check and the pointer CAS. A capture that
    * fails or produces nothing to commit gives the lease back at once.

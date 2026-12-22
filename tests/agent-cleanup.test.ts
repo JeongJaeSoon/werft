@@ -32,7 +32,6 @@ const deletes = (requests: string[]) =>
 async function setUpStack(url: string) {
   const env = {
     E2E_API_URL: url,
-    E2E_API_KEY: crypto.randomUUID(),
     E2E_OWNER_SECRET: crypto.randomUUID(),
   };
   for (const [name, value] of Object.entries(env)) {

@@ -45,6 +45,7 @@ const CONVERSATION_RUNTIME_ROUTE_RANKS: Record<string, LineRank> = {
   "/leave": WORKER_ROUTE_RANKS["/release"],
   "/read-tool": "other",
   "/decision-tool": "other",
+  "/follow-up-tool": "other",
 };
 
 /**

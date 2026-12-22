@@ -34,6 +34,7 @@ import {
 import { noteTurnCoAuthor } from "./attribution-repair.ts";
 import {
   askAfterPoll,
+  DRAIN_STOP_REASON,
   LONG_RUN_STOP_REASON,
   stoppedTurnReason,
 } from "./boundary-stop.ts";
@@ -1867,15 +1868,17 @@ export class WorkerHost {
           this.turn?.turnId === turnId ? this.turn.spans : NO_TURN_SPANS
         ).beginCheckpoint();
         checkpointSpan = span;
-        const rawCapturing = this.owedCapture
-          .capture(
-            run,
-            parked ? { pendingApprovals: parking.approvals } : undefined,
-          )
-          .catch((error: unknown) => {
-            span.fail(describe(error));
-            throw error;
-          });
+        const rawCapturing = (
+          ask?.reason === DRAIN_STOP_REASON && stopped
+            ? this.owedCapture.captureCut(run)
+            : this.owedCapture.capture(
+                run,
+                parked ? { pendingApprovals: parking.approvals } : undefined,
+              )
+        ).catch((error: unknown) => {
+          span.fail(describe(error));
+          throw error;
+        });
         const capturing =
           interruptTurn === undefined
             ? rawCapturing
@@ -2945,12 +2948,10 @@ export class WorkerHost {
     return { costUsd };
   }
 
-  /**
-   * Every decision below reads the current stop rather than the one this
-   * began with: a heartbeat, a poll or an event write can each learn the
-   * lease is gone while shutdown waits on something else.
-   */
+  // Recheck the stop after each wait. A heartbeat, poll or write may learn
+  // that the lease is gone.
   private async shutdown(run: AgentRun | undefined): Promise<void> {
+    this.options.closeRepositoryRelay?.();
     this.wakeups.ended(run, this.stopping);
     this.pending?.cancelAll(
       "shutdown",

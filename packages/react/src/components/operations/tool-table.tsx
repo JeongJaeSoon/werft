@@ -9,7 +9,6 @@ import {
   GridTableHeader,
   GridTableRow,
   GridTableRowOpener,
-  Meter,
   Skeleton,
   Text,
 } from "@werft-ai/ui";
@@ -17,6 +16,7 @@ import type { JSX } from "react";
 
 import type { ToolTableMessages } from "./messages.ts";
 import type { UsageTool } from "./tools.ts";
+import { UsageMeter } from "./usage-meter.tsx";
 import { useOperationsMessages } from "./use-messages.ts";
 
 // Name, calls, total, median, failed; at 480px and under the two times go.
@@ -107,7 +107,7 @@ export function ToolTable({
                       className="justify-center text-caption"
                     />
                   ) : null}
-                  <Skeleton decorative height="0.25rem" />
+                  <Skeleton decorative height="var(--werft-space-1-5)" />
                   {row === 0 ? (
                     <span className="sr-only">{messages.loading}</span>
                   ) : null}
@@ -150,12 +150,10 @@ export function ToolTable({
                         {note}
                       </Text>
                     ) : null}
-                    <Meter
-                      size="inline"
+                    <UsageMeter
                       value={tool.calls}
                       max={most}
                       label={messages.callsMeter(tool.name)}
-                      className="w-full"
                     />
                   </GridTableCell>
                   <GridTableCell className="tabular-nums">

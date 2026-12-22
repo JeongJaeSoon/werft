@@ -16,6 +16,8 @@ import {
   CONVERSATION_TURN_TAKES,
   conversationDecisionSchema,
   conversationDecisionTools,
+  conversationFollowUpToolRequestSchema,
+  conversationFollowUpToolResponseSchema,
   conversationHeartbeatRequestSchema,
   conversationNextTurnRequestSchema,
   conversationReadToolRequestSchema,
@@ -43,13 +45,45 @@ describe("conversation decision tools by requester (G2)", () => {
     for (const kind of ["user", "slack_user", "operator"]) {
       for (const place of ["channel", "dm"] as const) {
         for (const knows of [undefined, [], KNOWN]) {
-          expect([...conversationDecisionTools(kind, place, knows)]).toEqual([
-            "reply",
-            "route_to_task",
-            "spawn_task",
-            "no_reply",
-          ]);
+          expect(
+            conversationDecisionTools(kind, place, knows).slice(0, 4),
+          ).toEqual(["reply", "route_to_task", "spawn_task", "no_reply"]);
         }
+      }
+    }
+  });
+
+  test("a person in a Slack channel may also draft a routine, once its runtime says it knows how", () => {
+    for (const kind of ["user", "slack_user"]) {
+      expect([...conversationDecisionTools(kind, "channel", KNOWN)]).toEqual([
+        "reply",
+        "route_to_task",
+        "spawn_task",
+        "no_reply",
+        "propose_routine",
+      ]);
+      expect([
+        ...conversationDecisionTools(kind, "channel", ["propose_routine"]),
+      ]).toContain("propose_routine");
+      for (const knows of [undefined, [], ["propose_task"], ["routine"]]) {
+        expect(conversationDecisionTools(kind, "channel", knows)).not.toContain(
+          "propose_routine",
+        );
+      }
+    }
+  });
+
+  test("a routine is never drafted in a DM, by the operator's test turn, or by an agent", () => {
+    for (const kind of ["user", "slack_user"]) {
+      expect(conversationDecisionTools(kind, "dm", KNOWN)).not.toContain(
+        "propose_routine",
+      );
+    }
+    for (const kind of ["operator", "agent", ...NOT_AGENT.slice(3)]) {
+      for (const place of ["channel", "dm"] as const) {
+        expect(conversationDecisionTools(kind, place, KNOWN)).not.toContain(
+          "propose_routine",
+        );
       }
     }
   });
@@ -67,6 +101,27 @@ describe("conversation decision tools by requester (G2)", () => {
         );
       }
     }
+  });
+
+  test("the agent's own turn in a channel that hears mentions alone may reply or stay quiet, not propose", () => {
+    for (const listen of ["mention", "off"] as const) {
+      expect([
+        ...conversationDecisionTools("agent", "channel", KNOWN, listen),
+      ]).toEqual(["reply", "no_reply"]);
+    }
+    expect([
+      ...conversationDecisionTools("agent", "channel", KNOWN, "free"),
+    ]).toEqual(["reply", "no_reply", "propose_task"]);
+    // A person's turn is not narrowed by the channel's listening.
+    expect([
+      ...conversationDecisionTools("slack_user", "channel", KNOWN, "mention"),
+    ]).toEqual([
+      "reply",
+      "route_to_task",
+      "spawn_task",
+      "no_reply",
+      "propose_routine",
+    ]);
   });
 
   test("another agent's message, and a kind not known, get reply and no_reply alone", () => {
@@ -102,8 +157,62 @@ describe("conversation decision tools by requester (G2)", () => {
       "mcp__conversation__spawn_task",
       "mcp__conversation__no_reply",
       "mcp__conversation__propose_task",
+      "mcp__conversation__propose_routine",
       "mcp__conversation__introduce",
     ]);
+  });
+});
+
+describe("a propose_routine decision", () => {
+  const draft = {
+    tool: "propose_routine",
+    body: "Here is the routine you asked for.",
+    name: "Nightly report",
+    instructions: "Sum up the day's failed builds.",
+    schedule: { kind: "weekly", days: [1, 3] as number[], time: "09:00" },
+    time_zone: "Asia/Seoul",
+    reason: "the person asked for a report every Monday and Wednesday",
+  } as const;
+
+  test("takes its words, the routine's name, task, schedule and zone, and a per-run token maximum when one was given", () => {
+    expect(conversationDecisionSchema.parse(draft)).toEqual(draft);
+    expect(
+      conversationDecisionSchema.parse({ ...draft, run_token_max: 50_000 }),
+    ).toEqual({ ...draft, run_token_max: 50_000 });
+  });
+
+  test("without its words, name, task, schedule or zone it is no decision", () => {
+    for (const field of [
+      "body",
+      "name",
+      "instructions",
+      "schedule",
+      "time_zone",
+    ] as const) {
+      const { [field]: _left, ...rest } = draft;
+      expect(conversationDecisionSchema.safeParse(rest).success).toBe(false);
+    }
+    for (const field of ["body", "name", "instructions"] as const) {
+      expect(
+        conversationDecisionSchema.safeParse({ ...draft, [field]: " " })
+          .success,
+      ).toBe(false);
+    }
+  });
+
+  test("a schedule not of the routine's shapes, a token maximum under one, or a key of its own is refused", () => {
+    for (const bad of [
+      { schedule: { kind: "weekly", days: [], time: "09:00" } },
+      { schedule: { kind: "daily", time: "25:00" } },
+      { schedule: { kind: "every_minute", time: "09:00" } },
+      { run_token_max: 0 },
+      { run_token_max: 1.5 },
+      { channel_id: "C0OPS" },
+    ]) {
+      expect(
+        conversationDecisionSchema.safeParse({ ...draft, ...bad }).success,
+      ).toBe(false);
+    }
   });
 });
 
@@ -230,7 +339,12 @@ describe("what a runtime says it knows when it asks for a turn", () => {
         ...request,
         takes: [...CONVERSATION_TURN_TAKES, "later_field"],
       }).takes,
-    ).toEqual(["reads_first", "repository_read_tools", "later_field"]);
+    ).toEqual([
+      "reads_first",
+      "repository_read_tools",
+      "follow_up_tools",
+      "later_field",
+    ]);
     for (const takes of ["reads_first", [""], [7]]) {
       expect(
         conversationNextTurnRequestSchema.safeParse({ ...request, takes })
@@ -310,6 +424,7 @@ describe("a runtime's beat for the leases it holds", () => {
       "/heartbeat",
       "/read-tool",
       "/decision-tool",
+      "/follow-up-tool",
       "/leave",
     ]);
     expect(CONVERSATION_TURN_BEAT_LEASE_MS).toBe(30_000);
@@ -381,13 +496,15 @@ describe("the earlier reads a conversation turn carries", () => {
 });
 
 describe("the repository read tools a conversation turn carries", () => {
-  test("the agent's own turn in a channel is given the five served now, and no other turn any", () => {
+  test("the agent's own turn in a channel is given the seven served, and no other turn any", () => {
     expect(conversationRepositoryReadTools("agent", "channel")).toEqual([
       "list_repositories",
       "read_repository_tree",
       "read_repository_file",
       "read_pull_request",
+      "read_pull_request_files",
       "read_ci_status",
+      "read_ci_log",
     ]);
     expect(conversationRepositoryReadTools("agent", "dm")).toEqual([]);
     for (const kind of [
@@ -430,7 +547,80 @@ describe("the repository read tools a conversation turn carries", () => {
     expect(CONVERSATION_TURN_TAKES).toEqual([
       "reads_first",
       "repository_read_tools",
+      "follow_up_tools",
     ]);
+  });
+});
+
+describe("the follow-up tool", () => {
+  const lease = () => ({
+    runtime_id: crypto.randomUUID(),
+    turn_id: crypto.randomUUID(),
+    lease_id: crypto.randomUUID(),
+  });
+
+  test("a turn from a control host before the field has none, and one with it names the tools as plain names", () => {
+    expect(conversationRuntimeTurnSchema.parse(turn)).not.toHaveProperty(
+      "follow_up_tools",
+    );
+    const names = ["set_follow_up", "later_tool"];
+    expect(
+      conversationRuntimeTurnSchema.parse({ ...turn, follow_up_tools: names })
+        .follow_up_tools,
+    ).toEqual(names);
+    for (const follow_up_tools of [[], [""], "set_follow_up", [7]]) {
+      expect(
+        conversationRuntimeTurnSchema.safeParse({ ...turn, follow_up_tools })
+          .success,
+      ).toBe(false);
+    }
+  });
+
+  test("a call carries its lease and its arguments, which the follow-ups contract reads", () => {
+    const call = { ...lease(), args: { action: "cancel" } };
+    expect<unknown>(conversationFollowUpToolRequestSchema.parse(call)).toEqual(
+      call,
+    );
+    for (const bad of [
+      { ...lease() },
+      { ...lease(), args: "cancel" },
+      { ...lease(), args: {}, tool: "set_follow_up" },
+      { args: {} },
+    ]) {
+      expect(conversationFollowUpToolRequestSchema.safeParse(bad).success).toBe(
+        false,
+      );
+    }
+  });
+
+  test("an answer is set with its time and the note it replaced, cancelled, none set, or refused with a word", () => {
+    const at = new Date().toISOString();
+    for (const answer of [
+      { outcome: "set", due_at: at, replaced_note: null },
+      { outcome: "set", due_at: at, replaced_note: "look at the PR" },
+      { outcome: "cancelled" },
+      { outcome: "none_set" },
+      { outcome: "refused", reason: "thread_quiet" },
+      // A later control host's word is no error to this runtime.
+      { outcome: "refused", reason: "later_reason" },
+      { outcome: "refused", reason: "too_far", latest_at: at },
+    ]) {
+      expect<unknown>(
+        conversationFollowUpToolResponseSchema.parse(answer),
+      ).toEqual(answer);
+    }
+    for (const bad of [
+      { outcome: "set", due_at: "tomorrow", replaced_note: null },
+      { outcome: "set", due_at: at },
+      { outcome: "refused", reason: "Thread quiet" },
+      { outcome: "refused", reason: "" },
+      { outcome: "cancelled", note: "x" },
+      { outcome: "woken" },
+    ]) {
+      expect(
+        conversationFollowUpToolResponseSchema.safeParse(bad).success,
+      ).toBe(false);
+    }
   });
 });
 
@@ -461,13 +651,15 @@ describe("a read tool call", () => {
     }
   });
 
-  test("a repository read names one of the five served tools, by an enum, and carries an object of arguments", () => {
+  test("a repository read names one of the seven served tools, by an enum, and carries an object of arguments", () => {
     for (const tool of [
       "list_repositories",
       "read_repository_tree",
       "read_repository_file",
       "read_pull_request",
+      "read_pull_request_files",
       "read_ci_status",
+      "read_ci_log",
     ]) {
       expect(parses({ tool, args: {} })).toBe(true);
       expect(parses({ tool, args: { repository: "web" } })).toBe(true);
@@ -482,8 +674,7 @@ describe("a read tool call", () => {
 
   test("a tool not served, or a name every object has, is no call whatever it carries", () => {
     for (const tool of [
-      // Not served yet.
-      "read_ci_log",
+      "read_pull_request_patch",
       "toString",
       "__proto__",
       "constructor",
@@ -496,28 +687,28 @@ describe("a read tool call", () => {
   });
 
   test("the tools the protocol names are the ones the conversations contract serves, in the same order", () => {
-    const FIVE: string[] = [
+    const SEVEN: string[] = [
       "list_repositories",
       "read_repository_tree",
       "read_repository_file",
       "read_pull_request",
+      "read_pull_request_files",
       "read_ci_status",
+      "read_ci_log",
     ];
     expect<string[]>([...CONVERSATION_TURN_REPOSITORY_READ_TOOLS]).toEqual(
-      FIVE,
+      SEVEN,
     );
     expect<string[]>(
       conversationRepositoryReadSchema.options.map(
         (option) => option.shape.tool.value,
       ),
-    ).toEqual(FIVE);
-    expect(conversationRepositoryReadTools("agent", "channel")).toEqual(FIVE);
-    // Each is a tool of the contract, and the one not served is the CI log.
-    expect(
-      CONVERSATION_REPOSITORY_READ_TOOL_VALUES.filter(
-        (tool) => !FIVE.includes(tool),
-      ),
-    ).toEqual(["read_ci_log"]);
+    ).toEqual(SEVEN);
+    expect(conversationRepositoryReadTools("agent", "channel")).toEqual(SEVEN);
+    // Every tool of the contract is served.
+    expect<string[]>([...CONVERSATION_REPOSITORY_READ_TOOL_VALUES]).toEqual(
+      SEVEN,
+    );
     // What the contract takes of each, the protocol's call takes too.
     for (const read of [
       { tool: "list_repositories", args: {} },
@@ -528,12 +719,20 @@ describe("a read tool call", () => {
       },
       { tool: "read_pull_request", args: { repository: "web", number: 7 } },
       {
+        tool: "read_pull_request_files",
+        args: { repository: "web", number: 7, path: "src/a.ts", from_line: 2 },
+      },
+      {
         tool: "read_ci_status",
         args: { repository: "web", pull_request_number: 7 },
       },
       {
         tool: "read_ci_status",
         args: { repository: "web", commit_sha: commit },
+      },
+      {
+        tool: "read_ci_log",
+        args: { repository: "web", run_id: 9, job_id: 4, before_line: 30 },
       },
     ]) {
       expect(conversationRepositoryReadSchema.safeParse(read).success).toBe(

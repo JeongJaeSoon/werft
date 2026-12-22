@@ -15,6 +15,7 @@ import { type SQL, sql } from "drizzle-orm";
 import { workspaceStoppedOf } from "../access-control/index.ts";
 import type { Database } from "../queries.ts";
 import { rowsOf } from "../statement-rows.ts";
+import { heardListen } from "../surface/index.ts";
 import {
   awaitingReplyJudgment,
   heldForReply,
@@ -43,9 +44,9 @@ type SlackMessage = SlackChannelOf<{ ts: string }>;
 /**
  * Whether the agent still holds unmentioned messages of the channel: it is
  * active with its switch `shadow` or `on`, the channel is bound in use
- * (`ready`, mode `on`, listening `free`, or `mention` for a reply held for
- * its own judgment, `heldForReply`) and not shared with another
- * organization, and its conversation is not archived or deleted. The receive path asks the same through the
+ * (`ready`, mode `on`, hearing `free`, or `mention` for a reply held for
+ * its own judgment, `heldForReply`, as `heardListen` reads them) and not
+ * shared with another organization, and its conversation is not archived or deleted. The receive path asks the same through the
  * handling table; this is its database side, for what changes afterwards.
  */
 export function stillListened(row: {
@@ -54,10 +55,11 @@ export function stillListened(row: {
   topicId: SQL;
   heldForReply?: SQL;
 }) {
+  const heard = heardListen("b");
   const listens =
     row.heldForReply === undefined
-      ? sql`b.listen = 'free'`
-      : sql`(b.listen = 'free' OR (b.listen = 'mention' AND ${row.heldForReply}))`;
+      ? sql`${heard} = 'free'`
+      : sql`(${heard} = 'free' OR (${heard} = 'mention' AND ${row.heldForReply}))`;
   return sql`(EXISTS (
     SELECT 1 FROM agents a
     WHERE a.id = ${row.agentId} AND a.status = 'active'
@@ -634,9 +636,11 @@ export function createPostgresJudgmentBufferStore(
         status: string;
         channel_state: JudgmentBufferPlace["channelState"] | null;
         workspace_stopped: boolean;
+        shadow_since: unknown;
       }>(
         await db.execute(sql`
           SELECT a.conversation_rollout AS rollout, a.status,
+            a.conversation_shadow_since AS shadow_since,
             ${workspaceStoppedOf(sql`a.workspace_id`)} AS workspace_stopped,
             (SELECT c.channel_state FROM conversations c
               WHERE c.agent_id = a.id AND c.kind = 'channel'
@@ -658,6 +662,10 @@ export function createPostgresJudgmentBufferStore(
         agentActive: row.status === "active",
         channelState: row.channel_state ?? "active",
         ...(row.workspace_stopped ? { workspaceStopped: true } : {}),
+        // A person's choice of the switch leaves no `since`.
+        ...(row.rollout === "shadow" && row.shadow_since !== null
+          ? { shadowListening: true }
+          : {}),
       };
     },
 

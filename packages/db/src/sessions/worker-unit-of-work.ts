@@ -15,6 +15,7 @@ import {
   sha256HexSchema,
   TURN_INPUT_WAIT_PARKED_REASON,
   TURN_INTERRUPTED_BEFORE_INPUT_REASON,
+  TURN_WORKER_DRAINED_REASON,
   terminalTurnStatusSchema,
   UNFINISHED_TURN_STATUSES,
   type WorkerEvent,
@@ -163,7 +164,11 @@ import {
   contiguousThrough,
   turnWroteEvents,
 } from "./attempt-stream.ts";
-import { carryStoppedTurnOn, endedAtBoundary } from "./boundary-stop.ts";
+import {
+  carriedOnUnsaved,
+  carryStoppedTurnOn,
+  endedAtBoundary,
+} from "./boundary-stop.ts";
 import { budgetEnded } from "./budget-ended.ts";
 import {
   checkpointChangeColumns,
@@ -208,6 +213,7 @@ import {
   recordExitStatus,
   refuseExitWithoutSources,
   releaseLaunchSlot,
+  retireOffboardedAttempt,
   revokeCredentials,
   settleCloseReceipts,
   settleDrainReceipt,
@@ -2807,20 +2813,21 @@ export function createPostgresWorkerUnitOfWork(
         const probe = await probeFinalize(tx, fence, input, true);
         if (probe.state !== "open") return probe.result;
         const { turn, terminalHash } = probe;
-        // `interrupted` is only ever recorded together with the
-        // checkpoint that makes it consistent; without one the worker has to
-        // say outcome_unknown. A replay above is still answered as stored.
-        // An interrupt before the input reached the engine is the exception:
-        // nothing ran for a checkpoint to be consistent with, and the turn
-        // counts as never run (context-gap).
-        // So is a turn stopped at a boundary whose capture failed: its
-        // worker keeps the engine and carries it on in the turn queued below.
+        // Interrupted turns need a checkpoint unless no input ran or the
+        // same engine will carry on after a boundary. Replays return above.
         if (
           input.terminal.status === "interrupted" &&
           !input.checkpoint &&
           input.terminal.reason !== TURN_INTERRUPTED_BEFORE_INPUT_REASON &&
-          !endedAtBoundary(input.terminal.reason)
+          !carriedOnUnsaved(input.terminal.reason)
         ) {
+          // The worker goes after this answer: the turn is lost unsaved.
+          if (input.terminal.reason === TURN_WORKER_DRAINED_REASON) {
+            await notices.enqueueMutedUnsavedDrainNotice(tx, {
+              sessionId: fence.sessionId,
+              turnSequence: turn.sequence,
+            });
+          }
           return {
             outcome: "checkpoint_rejected",
             reason: "an interrupted turn must commit a checkpoint with it",
@@ -3113,6 +3120,9 @@ export function createPostgresWorkerUnitOfWork(
         await pauseForTokens(tx, sources, fenced, input, now, options.logger);
         // The attempt's first turn was told them in its input.
         await clearToldDroppedPaths(tx, fence.sessionId, fence.attemptId);
+        if (fenced.attempt.retireAfterTurn) {
+          await retireOffboardedAttempt(tx, fenced.attempt.executionId, now);
+        }
         return {
           outcome: "finalized",
           result: {

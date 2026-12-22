@@ -7,6 +7,8 @@ audience: "ローカル試用担当者"
 outcome: "ローカルで kind・chart 依存関係・LocalStack を使って試用設置し、片付ける"
 ---
 
+現在の Linux worker イメージはモデルの認証情報を渡す前に Claude エンジンのメモリ保護を確認します。この保護にはホスト側の Yama 設定は不要です。
+
 ## 作業内容 [#무엇을-하게-되나]
 
 ローカル試用担当者が本番クラスターや AWS S3 なしでローカル kind クラスターまたは Linux Docker Compose（LocalStack）に Werft を試用設置し、`/readyz` と `/docs` を確認して片付けます。

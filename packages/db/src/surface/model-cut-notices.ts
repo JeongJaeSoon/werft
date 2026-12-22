@@ -27,6 +27,8 @@ import {
   runtimeRetiredNoticeText,
   seatStopDedupeKey,
   seatStopNoticeText,
+  unsavedDrainDedupeKey,
+  unsavedDrainNoticeText,
   workerImageReplacedDedupeKey,
   workerImageReplacedNoticeText,
 } from "@werft-ai/platform";
@@ -314,6 +316,24 @@ export function enqueueSeatStopNotices(
   });
 }
 
+/** `!mute` hides the cut turn's line, so a muted thread hears this one. */
+export function enqueueMutedUnsavedDrainNotice(
+  tx: Database,
+  input: { sessionId: string; turnSequence: number },
+): Promise<number> {
+  return enqueueThreadNotice(tx, input.sessionId, {
+    mutedOnly: true,
+    text: unsavedDrainNoticeText,
+    dedupeKey: (workspaceId, linkId) =>
+      unsavedDrainDedupeKey(
+        workspaceId,
+        input.sessionId,
+        input.turnSequence,
+        linkId,
+      ),
+  });
+}
+
 /** The Slack thread's part of the session runtime's notices. */
 export const slackSessionThreadNotices: SessionThreadNotices = {
   enqueueRepositoryStop(tx, { sessionId, repository, reason }) {
@@ -337,18 +357,24 @@ export const slackSessionThreadNotices: SessionThreadNotices = {
   enqueueTranscriptNearFullNotices,
   enqueueCheckpointUnrestoredNotices,
   enqueueSeatStopNotices,
+  enqueueMutedUnsavedDrainNotice,
 };
 
 async function enqueueThreadNotice(
   tx: Database,
   sessionId: string,
   notice: {
+    mutedOnly?: true;
     text: (locale: UserLocale | null, agent: string) => string;
     dedupeKey: (workspaceId: string, linkId: string) => string;
   },
 ): Promise<number> {
-  const link = await sessionNoticeThread(tx, sessionId);
-  if (!link) return 0;
+  const link = await sessionNoticeThread(
+    tx,
+    sessionId,
+    notice.mutedOnly ? "any" : "reporting",
+  );
+  if (!link || (notice.mutedOnly && !link.muted)) return 0;
   const [agent] = await tx
     .select({ name: agents.name })
     .from(agents)

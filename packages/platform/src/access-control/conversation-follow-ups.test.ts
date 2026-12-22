@@ -99,6 +99,7 @@ function listed(
     wokenTurnId: null,
     createdAt: Date.UTC(2026, 11, 15),
     endedAt: null,
+    heldAt: null,
     closed: conversationId !== PUBLIC,
     thread: {
       teamId: "T0FOLLOW",
@@ -280,6 +281,22 @@ describe("who reads an agent's follow-ups", () => {
       url: "https://slack.com/archives/C0FOLLOW/p17000000000001",
     });
     expect(item?.due_at).toBe("2026-12-16T00:00:00.000Z");
+  });
+
+  test("an item gives the time a held one was held, and null for any other", async () => {
+    const { followUps } = service([
+      listed(PUBLIC, {
+        state: "held",
+        endReason: "thread_quiet",
+        heldAt: Date.UTC(2026, 11, 14, 3, 4, 5),
+      }),
+      listed(PUBLIC),
+    ]);
+    const { items } = await followUps.list(person(ADMIN), AGENT, { limit: 50 });
+    expect(items.map((item) => [item.state, item.held_at])).toEqual([
+      ["held", "2026-12-14T03:04:05.000Z"],
+      ["pending", null],
+    ]);
   });
 });
 

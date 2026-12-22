@@ -24,7 +24,7 @@ const ownersOf = new Map<string, string>();
 const hex = (keyHash: Uint8Array) => Buffer.from(keyHash).toString("hex");
 
 /**
- * The `Authorization` value of an operator key of `ownerId` holding every
+ * The `Authorization` value of a personal key of `ownerId` holding every
  * scope, minted on first use. `testKeyStore` resolves it with the owner id as
  * the key's id, so the caller is named as a test caller of that owner is;
  * `storedKeys` resolves it to a stored row.
@@ -57,7 +57,7 @@ function mintKey(
       ownerId,
       workspaceId: null,
       scopes: [...SESSION_SCOPE_VALUES],
-      kind: "operator",
+      kind: "personal",
       createdByUserId: null,
       creatorRole: null,
     });
@@ -137,7 +137,7 @@ export function asPerson(
     input instanceof Request ? input.url : String(input),
     "http://localhost",
   ).pathname;
-  if (keyMayCall("operator", method, path)) return [input, init];
+  if (keyMayCall("personal", method, path)) return [input, init];
   headers.delete("Authorization");
   // Beside any cookie the test sends, such as a sign-in flow's.
   headers.set(
@@ -156,9 +156,9 @@ export const testKeyStore: ApiKeyStore = {
 
 /**
  * `bearerFor`'s keys as rows of `db`, written on first use, for routes whose
- * writes name the key that made them. The row is inserted directly: these
- * tests name a workspace as the owner, which `createApiKey` refuses for an
- * operator key.
+ * writes name the key that made them. The row has the shape of a key with no
+ * member behind it (`operator`), which needs no user or membership to stay
+ * live; the record read back says `personal`, a kind the routes take.
  */
 export function storedKeys(db: Database): ApiKeyStore {
   const store = new DatabaseApiKeyStore(db);
@@ -166,7 +166,8 @@ export function storedKeys(db: Database): ApiKeyStore {
     async find(keyHash) {
       const found = await store.find(keyHash);
       const minted = keys.get(hex(keyHash));
-      if (found !== null || minted === undefined) return found;
+      if (minted === undefined) return found;
+      if (found !== null) return { ...found, kind: minted.kind };
       // A concurrent first use may write the row first; the read decides.
       await db
         .insert(apiKeys)
@@ -178,7 +179,8 @@ export function storedKeys(db: Database): ApiKeyStore {
           kind: "operator",
         })
         .catch(() => {});
-      return store.find(keyHash);
+      const written = await store.find(keyHash);
+      return written && { ...written, kind: minted.kind };
     },
   };
 }

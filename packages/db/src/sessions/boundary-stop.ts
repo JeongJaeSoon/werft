@@ -300,6 +300,15 @@ export function endedAtBoundary(
 }
 
 /**
+ * Whether a turn ended for `reason` is accepted with no checkpoint: its
+ * worker keeps the engine to carry it on. One told to stop leaves, so unsaved
+ * it is refused and ends as the turn of a worker that went away.
+ */
+export function carriedOnUnsaved(reason: string | null): boolean {
+  return endedAtBoundary(reason) && reason !== TURN_WORKER_DRAINED_REASON;
+}
+
+/**
  * A turn stopped at a boundary goes on by itself: a queued turn of the same
  * requester, owner and source, in line from now, told to continue, after
  * whatever its session already had queued. With the stopped turn's
@@ -307,11 +316,8 @@ export function endedAtBoundary(
  * and the session waits its place again; without one the same worker takes
  * the turn that carries on, and the slot stays. A turn that ran long asked
  * for no slot: its worker stays either way, and the slot goes back only as
- * any turn's end gives one back. A worker told to stop asks for no more
- * input, so without a checkpoint nothing takes the queued turn and the
- * session goes to recovery once that worker is gone. The launch row is
- * another lock order's and is not written. Under the session lock of the
- * finalize that ended the turn.
+ * any turn's end gives one back. The launch row is another lock order's and
+ * is not written. Under the session lock of the finalize that ended the turn.
  */
 export async function carryStoppedTurnOn(
   tx: Database,

@@ -1,10 +1,10 @@
 ---
-title: "Repository configuration file (.werft) (design)"
-description: "A design for declaring the tools, docker, environment variables and setup and start commands a session needs in .werft/config.yaml. It does not work yet."
+title: "Repository configuration file (.werft) (partly working)"
+description: "A design for declaring the tools, docker, environment variables and setup and start commands a session needs in .werft/config.yaml. Reading the file works; some of the rest does not work yet."
 ---
 
-<Callout type="warn" title="Design (planned): this does not work yet">
-This page describes a feature that is still to be built. Werft does not read `.werft/config.yaml` today, and not all of the settings and notifications described here exist yet. Details may change during implementation.
+<Callout type="warn" title="Only part of this works">
+Werft reads `.werft/config.yaml` in the repositories attached to a session. It does not yet pass the file's `env` or its setup and start commands to the first turn of a new session, and it does not yet choose tool images or run docker in a session. This page also describes parts that are still to be built, and details may change.
 </Callout>
 
 You declare what a repository's code needs to run in a single file, `.werft/config.yaml`, at the repository root. It is the only file Werft reads in `.werft/`. Werft reads the latest commit on the branch registered in the catalog. Changes confined to the session's working branch or working directory have no effect.

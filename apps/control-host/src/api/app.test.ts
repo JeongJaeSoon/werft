@@ -425,7 +425,7 @@ describe("API authentication", () => {
               id: "key-a",
               ownerId: "owner-a",
               workspaceId: null,
-              kind: "operator" as const,
+              kind: "personal" as const,
               createdByUserId: null,
               creatorRole: null,
               scopes: ["sessions:read" as const],
@@ -492,6 +492,7 @@ describe("API authentication", () => {
       fields: {
         method: "GET",
         path: "/v1",
+        route_template: "/v1",
         cause: "connection_lost",
         sqlstate: null,
         metric: "storage_unavailable_total",
@@ -673,6 +674,7 @@ describe("API authentication", () => {
       expect(line?.fields).toEqual({
         method: "GET",
         path: "/v1",
+        route_template: "/v1",
         cause,
         sqlstate,
         // Who holds the key is not known before its lookup.

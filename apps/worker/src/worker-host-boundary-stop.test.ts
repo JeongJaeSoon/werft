@@ -205,12 +205,20 @@ describe("WorkerHost boundary stop", () => {
 
   test("a capture that fails after the cut still ends the turn interrupted as slot_yielded, with no checkpoint, and the worker takes the next input", async () => {
     const { run, state } = stoppableRun();
-    const { gateway, worker } = host(run, { capture: async () => null });
+    let captures = 0;
+    const { gateway, worker } = host(run, {
+      capture: async () => {
+        captures += 1;
+        return null;
+      },
+    });
     const { loop } = await asked(run, gateway, worker);
 
     expect(await run.admit("c1")).toBe(false);
     gateway.control = null;
     await waitFor(() => gateway.finalized.length === 1, "the finalize");
+    // Once: only a drain's cut, whose worker leaves, is taken again.
+    expect(captures).toBe(1);
     gateway.enqueue("carry on");
     await waitFor(() => run.inputs.length === 2, "the next input");
     const [, next] = state.sent;
@@ -637,7 +645,31 @@ describe("WorkerHost told to stop while a turn runs", () => {
     expect(log).toContain("worker.turn.stopping_at_boundary");
   });
 
-  test("a capture that fails after the cut still ends the turn as worker_drained, with no checkpoint, and is tried once more before the worker goes", async () => {
+  test("a capture that fails once after the cut is taken again before the finalize, which carries it", async () => {
+    const { run } = stoppableRun();
+    let captures = 0;
+    const { gateway, loop } = await signalled(run, {
+      capture: async () => {
+        captures += 1;
+        if (captures === 1) throw new Error("The object store did not answer");
+        return {
+          revision: 0,
+          manifest_ref: "checkpoints/next.json",
+          manifest_sha256: "a".repeat(64),
+        };
+      },
+    });
+
+    expect(await run.admit("c1")).toBe(false);
+    await loop;
+
+    expect(captures).toBe(2);
+    expect(gateway.finalized).toHaveLength(1);
+    expect(gateway.finalized[0]?.terminal.reason).toBe("worker_drained");
+    expect(gateway.finalized[0]?.checkpoint).not.toBeNull();
+  });
+
+  test("captures that both fail after the cut finalize nothing: the refused end fails the worker, and the turn is left to the lost-worker path", async () => {
     const { run } = stoppableRun();
     let captures = 0;
     const { gateway, loop } = await signalled(run, {
@@ -650,14 +682,9 @@ describe("WorkerHost told to stop while a turn runs", () => {
     expect(await run.admit("c1")).toBe(false);
     const summary = await loop;
 
-    expect(gateway.finalized[0]?.terminal).toMatchObject({
-      status: "interrupted",
-      reason: "worker_drained",
-    });
-    expect(gateway.finalized[0]?.checkpoint).toBeNull();
-    expect(gateway.finalized).toHaveLength(1);
-    expect(captures).toBeGreaterThanOrEqual(2);
-    expect(summary.outcome).toBe("drained");
+    expect(captures).toBe(2);
+    expect(gateway.finalized).toEqual([]);
+    expect(summary.outcome).toBe("failed");
   });
 
   test("a second signal and a call made beside the one that stopped the turn cut it once and finalize it once", async () => {

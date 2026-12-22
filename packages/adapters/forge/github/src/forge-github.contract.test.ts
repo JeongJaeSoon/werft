@@ -32,7 +32,11 @@ const PERMISSIONS = {
 
 let github: FakeGitHub;
 beforeAll(async () => {
-  github = await startFakeGitHub({ appId: 101, publicKey });
+  github = await startFakeGitHub({
+    appId: 101,
+    publicKey,
+    installationId: 202,
+  });
 });
 afterAll(async () => {
   await github.stop();

@@ -7,6 +7,8 @@ audience: "Cluster operators"
 outcome: "Replace the chart while preserving support windows and worker pins"
 ---
 
+The current Linux worker image verifies Claude engine memory protection before sending model credentials. This protection does not require host Yama settings.
+
 ## What you will do [#무엇을-하게-되나]
 
 Preserve the previous worker pin and support window, review pre-upgrade check results, and upgrade a published Helm chart deployment to a new version.
@@ -279,7 +281,7 @@ A worker that gets a termination signal (SIGTERM) stops its running turn before 
 - **The stop and the save have to fit in the notice.** The worker asks for the stop as soon as the signal comes, but the node is gone when the notice runs out, whatever the worker's termination grace (120 seconds). The notice differs by cloud (2 minutes on AWS, about 30 seconds on Google Cloud). If no next tool comes or the save does not finish within it, the turn is cut as above.
 - **The disruption guard (`scheduler.workerDisruptionBudget.enabled`) does not stop a reclaim.** When the tool empties the node through eviction and the value is `true`, the PDB blocks the worker Pod's eviction, so the worker gets no SIGTERM before the node disappears and is cut. Keep the value off (the default) when workers run on spot nodes. The Pod's scale-down guards (`safe-to-evict: "false"`, `karpenter.sh/do-not-disrupt: "true"`) only stop a scale-down, not a reclaim.
 - **Some turns do not stop.** A turn that calls no tool, one with background tasks, and one that cannot leave a checkpoint do not stop, and become `worker_gone` if they do not end by themselves within the grace.
-- **If the save after the stop fails**, the worker tries once more before it goes. If that fails too, the session goes to `recovery_required` with a `context_gap_detected` event, and an operator decides the recovery.
+- **If the save after the stop fails**, the worker tries once more before it goes. If that fails too, the turn becomes a cut-off turn as above (`worker_gone`) and no turn carries it on. Changes made after the last save may be gone.
 
 ## Move the worker namespace [#worker-namespace-옮기기]
 

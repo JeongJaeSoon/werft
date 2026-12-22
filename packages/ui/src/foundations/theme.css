@@ -69,6 +69,11 @@
   --color-chart-mark-active: var(--werft-chart-mark-active);
   --color-chart-track: var(--werft-chart-track);
   --color-chart-grid: var(--werft-chart-grid);
+  --color-series-1: var(--werft-color-series-1);
+  --color-series-2: var(--werft-color-series-2);
+  --color-series-3: var(--werft-color-series-3);
+  --color-series-4: var(--werft-color-series-4);
+  --color-series-rest: var(--werft-color-series-rest);
   --font-sans: var(--werft-font-sans);
   --font-mono: var(--werft-font-mono);
   --radius-control: var(--werft-radius-control);

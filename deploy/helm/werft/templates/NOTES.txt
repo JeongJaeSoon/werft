@@ -65,6 +65,9 @@ Worker isolation
   a quota) fails the hook, and the release with it.
 
     kubectl -n {{ $check.namespace }} logs job/{{ include "ap.fullname" . }}-isolation-check
+
+  The log also tries the node's own ports, which the verdict does not count. On a WARNING line:
+    https://jeongjaesoon.github.io/werft/en/run-server/self-hosting/kubernetes/#node-ports
 {{- if (include "ap.workerRuntimeClasses" . | fromJson).vm }}
 
   worker.vm.runtimeClassName is set: the same check ran once more under it, as a Job of its own.

@@ -15,9 +15,7 @@ import { e2eStack } from "../../tests/e2e/client.ts";
 const apiUrl = process.env.KIND_API_URL;
 if (!apiUrl) throw new Error("KIND_API_URL is required");
 process.env.E2E_API_URL = apiUrl;
-// e2eStack signs in as the first owner (E2E_OWNER_SECRET, E2E_SETUP_TOKEN); the key
-// it returns replaces this.
-process.env.E2E_API_KEY = "unused";
+// e2eStack signs in as the first owner (E2E_OWNER_SECRET, E2E_SETUP_TOKEN).
 const stack = await e2eStack({ needsMessages: false });
 console.log(`KIND_RELEASE_ID=${stack.releaseId}`);
 console.log(`KIND_API_KEY=${stack.apiKey}`);

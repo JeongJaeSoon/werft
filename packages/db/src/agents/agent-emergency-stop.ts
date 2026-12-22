@@ -183,3 +183,88 @@ export function createPostgresAgentEmergencyStopStore(
     reenable: (input) => reenable(db, input),
   };
 }
+
+/** The agent stop that paused a session: who, when and why. */
+export type SessionAgentStop = {
+  readonly stopped_at: string;
+  readonly stopped_by: {
+    readonly user_id: string;
+    readonly name: string;
+  } | null;
+  readonly reason: string;
+};
+
+/**
+ * The stop of the session's agent that paused it, while the session is
+ * still paused by a stop: the agent's own while it holds, else the one the
+ * latest re-enable ended, which its receipt keeps. The stop paused it when
+ * the session's last pause receipt is no older than the stop's receipt,
+ * whose `created_at` is the start of the transaction that paused it. Not
+ * bounded by the stop's time: the stop pauses a session that started as it
+ * ran after writing that time. So a session the workspace's or a channel's
+ * stop paused before, or one resumed and paused again, names no stop of
+ * its agent, and one still pausing names its stop before it has a pause
+ * time. Null otherwise.
+ */
+export async function sessionAgentStopOf(
+  db: Database,
+  sessionId: string,
+): Promise<SessionAgentStop | null> {
+  if (!UUID.test(sessionId)) return null;
+  // A person's receipt is owned by the workspace (ownerScopeOf) and a
+  // platform pause's by the session's owner; each reaches
+  // receipts_owner_created_at_idx.
+  const result = await db.execute(sql`
+    WITH s AS (
+      SELECT s.id, s.owner_id, s.workspace_id, s.created_at, ar.agent_id
+      FROM sessions s JOIN agent_releases ar ON ar.id = s.agent_release_id
+      WHERE s.id = ${sessionId}::uuid AND s.pause_reason = 'emergency_stopped'
+    ), paused AS (
+      SELECT r.created_at AS at
+      FROM s JOIN receipts r ON r.owner_id = s.owner_id
+        AND r.created_at >= s.created_at AND r.operation = 'pause'
+        AND r.target_ref->>'session_id' = s.id::text
+      ORDER BY r.created_at DESC LIMIT 1
+    ), held AS (
+      SELECT a.emergency_stopped_at AS at, a.emergency_stopped_by AS by, a.emergency_stop_reason AS reason
+      FROM s JOIN agents a ON a.id = s.agent_id
+      WHERE a.emergency_stopped_at IS NOT NULL
+    ), ended AS (
+      SELECT (r.result->'emergency_stop_ended'->>'stopped_at')::timestamptz AS at,
+        (r.result->'emergency_stop_ended'->>'stopped_by_user_id')::uuid AS by,
+        r.result->'emergency_stop_ended'->>'reason' AS reason
+      FROM s JOIN paused ON true JOIN receipts r ON r.owner_id = s.workspace_id::text
+        AND r.created_at >= paused.at
+        AND r.operation = 'reenable_agent' AND r.status = 'succeeded'
+        AND r.target_ref->'resource'->>'id' = s.agent_id::text
+      WHERE NOT EXISTS (SELECT 1 FROM held)
+      ORDER BY r.created_at DESC LIMIT 1
+    )
+    SELECT stop.at, stop.by::text AS by, stop.reason, u.display_name AS name
+    FROM (SELECT * FROM held UNION ALL SELECT * FROM ended) stop
+    CROSS JOIN s CROSS JOIN paused
+    LEFT JOIN users u ON u.id = stop.by
+    WHERE stop.reason IS NOT NULL
+      AND paused.at >= (
+        SELECT e.created_at FROM receipts e
+        WHERE e.owner_id = s.workspace_id::text AND e.created_at <= stop.at
+          AND e.operation = 'emergency_stop_agent'
+          AND e.target_ref->'resource'->>'id' = s.agent_id::text
+        ORDER BY e.created_at DESC LIMIT 1)
+    LIMIT 1`);
+  const row = rowsOf<{
+    at: Date | string;
+    by: string | null;
+    reason: string;
+    name: string | null;
+  }>(result)[0];
+  if (!row) return null;
+  return {
+    stopped_at: new Date(row.at).toISOString(),
+    stopped_by:
+      row.by === null || row.name === null
+        ? null
+        : { user_id: row.by, name: row.name },
+    reason: row.reason,
+  };
+}

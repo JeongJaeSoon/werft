@@ -745,7 +745,8 @@ describe("a turn its worker stopped because the worker was told to stop", () => 
   test("each stop at a boundary moves the turn and its attempt as its row says", async () => {
     // reason, checkpointed → the turn that carries on, the attempt's state,
     // the stream record. Only a slot given up with a checkpoint sends the
-    // worker away; a worker told to stop is on its way out either way.
+    // worker away; a worker told to stop is on its way out either way, and
+    // ends at a boundary only with one (the tests below).
     // biome-ignore format: a transition table reads one row a line
     const table = [
       ["slot_yielded", true, BOUNDARY_STOP_CONTINUATION_MESSAGE, "draining", TURN_YIELDED],
@@ -753,7 +754,6 @@ describe("a turn its worker stopped because the worker was told to stop", () => 
       ["ran_long", true, LONG_RUN_CONTINUATION_MESSAGE, "running", "turn_ran_long"],
       ["ran_long", false, LONG_RUN_CONTINUATION_MESSAGE, "running", "turn_ran_long"],
       ["worker_drained", true, DRAIN_CONTINUATION_MESSAGE, "draining", TURN_WORKER_DRAINED],
-      ["worker_drained", false, DRAIN_CONTINUATION_MESSAGE, "running", TURN_WORKER_DRAINED],
     ] as const;
     const seen: unknown[] = [];
     for (const [reason, checkpointed, message, state, subtype] of table) {
@@ -831,108 +831,120 @@ describe("a turn its worker stopped because the worker was told to stop", () => 
     ]);
   });
 
-  test("a capture that failed after the cut leaves the session to an operator once the worker is gone, and says so on its stream", async () => {
+  test("an end with no checkpoint is refused: the turn goes down with its worker, whose own input is not replaced by a continuation", async () => {
     const worker = await runningTurn();
+    const [asked] = await turnsOf(worker.sessionId);
 
-    const finalized = await finalizeStopped(worker, false, "worker_drained");
-    expect(finalized.checkpoint_revision).toBeNull();
+    await expect(
+      finalizeStopped(worker, false, "worker_drained"),
+    ).rejects.toMatchObject({ code: "CHECKPOINT_UNAVAILABLE" });
+    expect(
+      (await turnsOf(worker.sessionId)).map((turn) => turn.status),
+    ).toEqual(["running"]);
+    // As the failing worker does on its way out, with the turn still open.
+    await gateway.release(worker.principal, {
+      ...worker.scope,
+      turn_id: null,
+      reason: "received SIGTERM",
+      stop_kind: "drain",
+    });
     await createPostgresWorkerUnitOfWork(db).confirmExecutionGoneAtomic({
       executionId: worker.executionId,
       now: new Date(),
     });
 
-    expect((await sessionOf(worker.sessionId))?.admission).toBe(
-      "recovery_required",
-    );
-    const notices = await db
-      .select({ payload: events.payload })
-      .from(events)
-      .where(
-        and(
-          eq(events.sessionId, worker.sessionId),
-          eq(events.type, "system"),
-          sql`${events.payload}->>'subtype' = 'context_gap_detected'`,
-        ),
-      );
-    expect(notices).toHaveLength(1);
-    // The turn that carries on waits for the operator's decision.
-    const [, carried] = await turnsOf(worker.sessionId);
-    expect(carried).toMatchObject({
-      status: "queued",
-      message: DRAIN_CONTINUATION_MESSAGE,
+    const all = await turnsOf(worker.sessionId);
+    expect(all[0]).toMatchObject({
+      status: "failed",
+      terminalReason: "worker_gone",
     });
+    // Nothing waits on a recovery decision, and the request is still there to
+    // go on from, as after any worker that went away.
+    expect((await sessionOf(worker.sessionId))?.admission).toBe("active");
+    expect(all.map((turn) => turn.message)).toEqual([asked?.message ?? ""]);
+    expect(await yieldRecords(worker.sessionId)).toEqual([]);
   });
 
-  test("whatever the leaving worker does late, and whenever it is replaced, one worker at a time holds the turn that carries on, and the checkpoint it left is not written over", async () => {
+  test("whatever the leaving worker does late, and whenever it is replaced, one worker at a time holds the turn that carries on, and its checkpoint is not written over once it is replaced", async () => {
     const late = fc.constantFrom(
       "asks_for_input",
       "finalizes_again",
+      "commits_late",
       "is_gone",
       "is_replaced",
     );
     await assertProperty(
-      fc.asyncProperty(
-        fc.boolean(),
-        fc.array(late, { maxLength: 6 }),
-        async (checkpointed, actions) => {
-          const old = await runningTurn();
-          await finalizeStopped(old, checkpointed, "worker_drained");
-          const pointer = async () =>
-            (
-              await db
-                .select({ revision: sessions.checkpointRevision })
-                .from(sessions)
-                .where(eq(sessions.id, old.sessionId))
-            )[0]?.revision ?? null;
-          const left = await pointer();
-          let gone = false;
-          let replaced = false;
-          for (const action of actions) {
-            // Without a checkpoint the turn could be handed to this worker,
-            // which is stopping and asks for nothing more (worker tests).
-            if (action === "asks_for_input" && checkpointed) {
-              const handed = await gateway
-                .nextInput(old.principal, { ...old.scope, turn_id: null })
-                .then((next) => next.input)
-                .catch(() => null);
-              expect(handed).toBeNull();
-            } else if (action === "finalizes_again") {
-              await finalizeStopped(old, checkpointed, "worker_drained").catch(
-                () => undefined,
-              );
-            } else if (action === "is_gone") {
-              await createPostgresWorkerUnitOfWork(
-                db,
-              ).confirmExecutionGoneAtomic({
+      fc.asyncProperty(fc.array(late, { maxLength: 6 }), async (actions) => {
+        const old = await runningTurn();
+        await finalizeStopped(old, true, "worker_drained");
+        const pointer = async () =>
+          (
+            await db
+              .select({ revision: sessions.checkpointRevision })
+              .from(sessions)
+              .where(eq(sessions.id, old.sessionId))
+          )[0]?.revision ?? null;
+        let gone = false;
+        let replaced = false;
+        // Every run ends on the case that matters: replaced, then a commit.
+        const ending = ["is_gone", "is_replaced", "commits_late"] as const;
+        for (const action of [...actions, ...ending]) {
+          const before = await pointer();
+          if (action === "asks_for_input") {
+            const handed = await gateway
+              .nextInput(old.principal, { ...old.scope, turn_id: null })
+              .then((next) => next.input)
+              .catch(() => null);
+            expect(handed).toBeNull();
+          } else if (action === "finalizes_again") {
+            await finalizeStopped(old, true, "worker_drained").catch(
+              () => undefined,
+            );
+            expect(await pointer()).toBe(before);
+          } else if (action === "commits_late") {
+            await gateway
+              .commitCheckpoint(old.principal, {
+                ...old.scope,
+                turn_id: old.scope.turn_id ?? "",
+                checkpoint: {
+                  revision: (before ?? 0) + 1,
+                  manifest_ref: `sessions/${old.sessionId}/checkpoints/000000000${(before ?? 0) + 1}/${old.scope.attempt_id}/${crypto.randomUUID().replaceAll("-", "")}/manifest.json`,
+                  manifest_sha256: "e".repeat(64),
+                },
+              })
+              .catch(() => undefined);
+            if (replaced) expect(await pointer()).toBe(before);
+          } else if (action === "is_gone") {
+            await createPostgresWorkerUnitOfWork(db).confirmExecutionGoneAtomic(
+              {
                 executionId: old.executionId,
                 now: new Date(),
-              });
-              gone = true;
-            } else if (gone && !replaced && checkpointed) {
-              const next = await launchSession(db, {
-                sessionId: old.sessionId,
-              });
-              const claimed = await gateway.bootstrapClaim(
-                { kind: "bootstrap" },
-                {
-                  execution_id: next.executionId,
-                  execution_generation: next.generation,
-                  credential: { kind: "launch_nonce", nonce: next.nonce },
-                },
-              );
-              const second = workerOf(claimed, next.executionId);
-              await gateway.nextInput(second.principal, second.scope);
-              replaced = true;
-            }
-            const all = await turnsOf(old.sessionId);
-            expect(all).toHaveLength(2);
-            const running = all.filter((turn) => turn.status === "running");
-            expect(running.length).toBeLessThanOrEqual(replaced ? 1 : 0);
-            expect(running[0]?.attemptId).not.toBe(old.scope.attempt_id);
-            expect(await pointer()).toBe(left);
+              },
+            );
+            gone = true;
+          } else if (gone && !replaced) {
+            const next = await launchSession(db, {
+              sessionId: old.sessionId,
+            });
+            const claimed = await gateway.bootstrapClaim(
+              { kind: "bootstrap" },
+              {
+                execution_id: next.executionId,
+                execution_generation: next.generation,
+                credential: { kind: "launch_nonce", nonce: next.nonce },
+              },
+            );
+            const second = workerOf(claimed, next.executionId);
+            await gateway.nextInput(second.principal, second.scope);
+            replaced = true;
           }
-        },
-      ),
+          const all = await turnsOf(old.sessionId);
+          expect(all).toHaveLength(2);
+          const running = all.filter((turn) => turn.status === "running");
+          expect(running.length).toBeLessThanOrEqual(replaced ? 1 : 0);
+          expect(running[0]?.attemptId).not.toBe(old.scope.attempt_id);
+        }
+      }),
       { runs: 25 },
     );
   }, 120_000);

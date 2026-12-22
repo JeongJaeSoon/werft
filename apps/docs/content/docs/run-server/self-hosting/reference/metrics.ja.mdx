@@ -180,7 +180,7 @@ chart はアラートルールを含みません。Prometheus ルールの例は
 | `budget_capture_owed_seconds` | worker | 予算を使い切って終了するときの保存にかかった秒数 | `result`（`captured`、`failed`） |
 | `context_gaps_total` | control-host | `1` | `detected_at`（`claim`、`execution_gone`） |
 | `session_reattach_seconds` | control-host | worker がセッションを返してから次に claim されるまでの秒数 | なし |
-| `storage_unavailable_total` | control-host | オブジェクトストアが原因で API リクエストが 503 になるときに `1` | `path` |
+| `storage_unavailable_total` | control-host | オブジェクトストアが原因で API リクエストが 503 になるときに `1` | `route_template` |
 
 <a id="compose-지표와의-대응" />
 ## compose メトリクスとの対応
