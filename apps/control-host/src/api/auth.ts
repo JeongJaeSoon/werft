@@ -211,7 +211,7 @@ function bearerToken(value: string | undefined): string | null {
   return match?.[1] ?? null;
 }
 
-// A key carries exactly what `keys create --scopes` gave it. One issued
+// A key carries exactly the scopes it was issued with. One issued
 // before scopes existed (NULL) holds none and has to be reissued: guessing
 // "everything" would hand it recovery too.
 export function apiKeyPrincipal(key: ApiKeyRecord): Principal {

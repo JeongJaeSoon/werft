@@ -302,6 +302,28 @@ describe.each(["approve", "reject"] as const)(
 );
 
 describe("GET /v1/agents/{id}/slack-bindings", () => {
+  test("answers who changed a channel's listen, when and where", async () => {
+    const changed: SurfaceBinding = {
+      ...VIEW,
+      listen: "mention",
+      listen_changed: {
+        at: "2026-12-20T03:04:05.000Z",
+        by_name: "Ada",
+        via: "slack",
+      },
+    };
+    const listed = await app({
+      listSlackBindings: async () => ({ items: [changed] }),
+    }).request(`/v1/agents/${AGENT}/slack-bindings`, { headers: owner });
+    expect(listed.status).toBe(200);
+    const { items } = (await listed.json()) as {
+      items: { listen_changed: unknown }[];
+    };
+    expect(items.map((item) => item.listen_changed)).toEqual([
+      { at: "2026-12-20T03:04:05.000Z", by_name: "Ada", via: "slack" },
+    ]);
+  });
+
   test("lists, refuses and fails closed", async () => {
     const path = `/v1/agents/${AGENT}/slack-bindings`;
     const listed = await app({

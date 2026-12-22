@@ -7,6 +7,8 @@ audience: "Cluster operators"
 outcome: "Replace the chart while preserving support windows and worker pins"
 ---
 
+The current Linux worker image verifies Claude engine memory protection before sending model credentials. This protection does not require host Yama settings.
+
 ## What you will do [#무엇을-하게-되나]
 
 Preserve the previous worker pin and support window, review pre-upgrade check results, and upgrade a published Helm chart deployment to a new version.

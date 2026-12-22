@@ -238,6 +238,8 @@ gh run list --workflow ci.yml --event pull_request --status success --limit 100 
 - 층은 시험 피라미드의 첫 셈과 같은 규칙으로 나눈다. 이름이 `.integration.test.*`이거나, 본문이 DB(PGlite, postgres), LocalStack, Docker, `Bun.serve`, `Bun.spawn`, `child_process`를 쓰면 integration이고 나머지는 단위다.
 - 파일 시간은 PR이 고른 domain의 파일만 잰다. 단위 part는 junit을 남기지 않으므로 그 job 길이만 본다.
 - main push run에서 넘은 수는 `Over budget <n>` step 이름으로 남는다. 다음 main push가 앞 이틀의 가장 새로운 보고를 읽어, 오늘과 그 이틀이 모두 넘었으면 `ci-budget` 이름표 이슈 하나를 열거나 갱신한다(`upsert-ci-issue.sh`). 보고가 없는 날이 있으면 열지 않는다.
+- 하루에 읽는 것은 최신 run 20개까지다. 그 안에 보고가 없으면 그 날은 판정하지 않고 job 로그에 `undecided`로 남긴다. 이슈를 열지도, 예산을 지켰다고 적지도 않는다.
+- job 제한 시간 취소는 `continue-on-error`가 덮지 못해 CI run 결론이 `cancelled`가 된다. 그래서 `ci-budget`의 step마다 `timeout-minutes`를 두고, 그 합을 job 제한보다 작게 한다. step 제한에 걸리면 실패로 끝난다.
 - 예산을 바꾸면 이 표도 같이 바꾼다. `tests/ci-issue-scripts.ci-budget.test.ts`가 두 값이 같은지 본다.
 
 ## push 전에

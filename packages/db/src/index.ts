@@ -13,6 +13,7 @@ import {
   timelineReplies,
 } from "./conversations/timeline-replies.ts";
 import { disconnectWorkspaceMcpOf } from "./extensions/mcp/workspace-mcp.ts";
+import { createPostgresGitHubGateStore as createGitHubGateStoreWith } from "./github/github-settings.ts";
 import { settleDeadUnknownBudgetWith } from "./limits/budget-unknown.ts";
 import {
   budgetChoiceOfCall,
@@ -137,6 +138,7 @@ export { createPostgresFollowUpStore } from "./conversations/follow-ups.ts";
 export { createPostgresJudgmentBatchStore } from "./conversations/judgment-batches.ts";
 export {
   createPostgresJudgmentBufferStore,
+  holdBufferedInput,
   JUDGMENT_BUFFER_TTL_MS,
   type JudgmentBufferPurge,
   purgeJudgmentBuffer,
@@ -199,7 +201,10 @@ export * from "./memory/memory-store.ts";
 export * from "./memory/refusal-list.ts";
 export * from "./migration-head.ts";
 export * from "./queries.ts";
-export { createPostgresRoutineStore } from "./routines/index.ts";
+export {
+  createPostgresRoutineProposalStarts,
+  createPostgresRoutineStore,
+} from "./routines/index.ts";
 export * from "./scheduler/pass-lock.ts";
 export * from "./scheduler/scheduler-store.ts";
 export * from "./schema.ts";
@@ -368,11 +373,14 @@ export const createPostgresWorkerPendingStore = (db: Database) =>
 
 /** The push requests: an ended push tells the thread. */
 export const createPostgresPushRequests = (db: Database) =>
-  createPushRequestsWith(db, slackSessionThreadNotices);
+  createPushRequestsWith(db, slackSessionThreadNotices, emergencyStopHolds);
 
 /** The push intents: an ended intent tells the thread. */
 export const createPostgresPushIntents = (db: Database) =>
-  createPushIntentsWith(db, slackSessionThreadNotices);
+  createPushIntentsWith(db, slackSessionThreadNotices, emergencyStopHolds);
+
+export const createPostgresGitHubGateStore = (db: Database) =>
+  createGitHubGateStoreWith(db, emergencyStopHolds);
 
 /** The exchange ledger, settling a call cut before its answer as the reconciler does. */
 export const createProviderExchangeLedger = (
@@ -646,6 +654,7 @@ export {
   sessionWorkspaceMcpOf,
 } from "./sessions/workspace-mcp-egress.ts";
 export { notDeleted } from "./soft-delete.ts";
+export * from "./surface/agent-proactive.ts";
 export * from "./surface/bot-talk-facts.ts";
 export * from "./surface/bound-replies.ts";
 export * from "./surface/channel-introduction-turns.ts";
@@ -663,10 +672,13 @@ export * from "./surface/judgment-review.ts";
 export * from "./surface/link-posting.ts";
 export * from "./surface/m1-judgments.ts";
 export * from "./surface/mention-turn-retries.ts";
+export * from "./surface/publish-dms.ts";
 export * from "./surface/publish-notices.ts";
 export * from "./surface/repository-docker-notices.ts";
+export * from "./surface/routine-proposals.ts";
 export * from "./surface/routine-run-notices.ts";
 export * from "./surface/session-links.ts";
+export * from "./surface/shadow-day-results.ts";
 export * from "./surface/slack-app-close.ts";
 export * from "./surface/slack-apps.ts";
 export * from "./surface/slack-channel-members.ts";
@@ -681,6 +693,7 @@ export * from "./surface/slack-settings.ts";
 export * from "./surface/slack-source-marks.ts";
 export * from "./surface/slack-thread-conversation.ts";
 export * from "./surface/slack-uninstall-purge.ts";
+export * from "./surface/surface-binding-listen.ts";
 export * from "./surface/surface-bindings.ts";
 export * from "./surface/task-proposal-messages.ts";
 export * from "./surface/thread-personal-sessions.ts";

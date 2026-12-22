@@ -237,6 +237,7 @@ export async function heartbeatBatch(
         ${attempts.authRevision} AS a_auth_revision,
         ${attempts.state} AS a_state,
         ${attempts.leaseExpiresAt} AS a_lease_expires_at,
+        ${attempts.retireDeadline} AS a_retire_deadline,
         ${attempts.executionId} AS a_execution_id
       FROM beat_auth
       INNER JOIN ${sessions} ON ${sessions.id} = beat_auth.session_id
@@ -262,7 +263,7 @@ export async function heartbeatBatch(
     ),
     beat AS (
       UPDATE ${attempts} SET
-        "lease_expires_at" = GREATEST(${attempts.leaseExpiresAt}, clock_timestamp() + ${ms(sql`j.lease_ttl_ms`)}),
+        "lease_expires_at" = LEAST(j.a_retire_deadline, GREATEST(${attempts.leaseExpiresAt}, clock_timestamp() + ${ms(sql`j.lease_ttl_ms`)})),
         "last_heartbeat_at" = GREATEST(${attempts.lastHeartbeatAt}, j.beat_now),
         "state" = j.next_state
       FROM beat_judged AS j
@@ -297,7 +298,7 @@ export async function heartbeatBatch(
     ),
     renewed AS (
       UPDATE ${workerCredentials} SET
-        "expires_at" = GREATEST(${workerCredentials.expiresAt}, clock_timestamp() + ${ms(sql`j.credential_ttl_ms`)})
+        "expires_at" = LEAST(j.a_retire_deadline, GREATEST(${workerCredentials.expiresAt}, clock_timestamp() + ${ms(sql`j.credential_ttl_ms`)}))
       FROM beat_judged AS j
       WHERE ${workerCredentials.attemptId} = j.attempt_id
         AND ${workerCredentials.revokedAt} IS NULL

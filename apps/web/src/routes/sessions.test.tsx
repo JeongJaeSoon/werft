@@ -40,6 +40,8 @@ const TERMINATE_ACCEPTED = {
   receipt_status: "accepted",
   external_effects_reverted: false,
 };
+const receiptAccepted = () =>
+  json(202, { receipt_id: RECEIPT_ID, receipt_status: "accepted" });
 
 interface Connection {
   readonly request: Request;
@@ -360,15 +362,23 @@ const detailRoutes = {
   [EVENTS_ROUTE]: (request: Request) => stream.route(request),
 };
 
+/** The list's route, answering one page of `items` with no next one. */
+const sessionList = (items: SessionSummary[]) => () =>
+  json(200, { items, next_cursor: null });
+
+/** `detailRoutes` for a session that differs from `detail` by `body`. */
+const detailWith = (body: Record<string, unknown>) => ({
+  ...detailRoutes,
+  [`GET /v1/sessions/${SESSION_ID}`]: () => json(200, { ...detail, ...body }),
+});
+
 describe("sessions screen without the approval inbox", () => {
   test("a waiting session's requests are answered in the inbox, not above the list", async () => {
     renderAt("/sessions", {
       "GET /v1/auth/me": () => json(200, me()),
-      "GET /v1/sessions": () =>
-        json(200, {
-          items: [summary(SESSION_ID, { status: "needs_input" })],
-          next_cursor: null,
-        }),
+      "GET /v1/sessions": sessionList([
+        summary(SESSION_ID, { status: "needs_input" }),
+      ]),
     });
     await screen.findByRole("table");
     expect(screen.queryByRole("region", { name: "답변 대기" })).toBeNull();
@@ -378,11 +388,9 @@ describe("sessions screen without the approval inbox", () => {
   test("renders a session and its status tabs from an older server without routine provenance", async () => {
     renderAt("/sessions", {
       "GET /v1/auth/me": () => json(200, me()),
-      "GET /v1/sessions": () =>
-        json(200, {
-          items: [summary(SESSION_ID, { title: "기존 세션" })],
-          next_cursor: null,
-        }),
+      "GET /v1/sessions": sessionList([
+        summary(SESSION_ID, { title: "기존 세션" }),
+      ]),
     });
     await screen.findByRole("table");
     expect(
@@ -396,8 +404,7 @@ describe("sessions screen without the approval inbox", () => {
   test("the tabs and the search keep the classes that place them", async () => {
     renderAt("/sessions", {
       "GET /v1/auth/me": () => json(200, me()),
-      "GET /v1/sessions": () =>
-        json(200, { items: [summary(SESSION_ID)], next_cursor: null }),
+      "GET /v1/sessions": sessionList([summary(SESSION_ID)]),
     });
     const classes = (node: Element | null | undefined) =>
       node?.className.split(" ") ?? [];
@@ -992,8 +999,7 @@ describe("sessions list", () => {
       "/sessions",
       {
         "GET /v1/auth/me": () => json(200, me()),
-        "GET /v1/sessions": () =>
-          json(200, { items: [summary(SESSION_ID)], next_cursor: null }),
+        "GET /v1/sessions": sessionList([summary(SESSION_ID)]),
       },
       "ja",
     );
@@ -1009,8 +1015,7 @@ describe("sessions list", () => {
       "/sessions",
       {
         "GET /v1/auth/me": () => json(200, me()),
-        "GET /v1/sessions": () =>
-          json(200, { items: [summary(SESSION_ID)], next_cursor: null }),
+        "GET /v1/sessions": sessionList([summary(SESSION_ID)]),
       },
       "en",
     );
@@ -1055,8 +1060,7 @@ describe("sessions list", () => {
     const user = await setupUser();
     const { history } = renderAt("/sessions", {
       ...detailRoutes,
-      "GET /v1/sessions": () =>
-        json(200, { items: [summary(SESSION_ID)], next_cursor: null }),
+      "GET /v1/sessions": sessionList([summary(SESSION_ID)]),
     });
     await user.click(
       await screen.findByRole("link", { name: opener(SESSION_ID) }),
@@ -1070,14 +1074,10 @@ describe("sessions list", () => {
   test("a titled session shows its title over the id's head", async () => {
     renderAt("/sessions", {
       "GET /v1/auth/me": () => json(200, memberMe()),
-      "GET /v1/sessions": () =>
-        json(200, {
-          items: [
-            summary(SESSION_ID, { title: "hello.txt 만들고 commit" }),
-            summary(OTHER_ID, { repository_id: null, runtime: null }),
-          ],
-          next_cursor: null,
-        }),
+      "GET /v1/sessions": sessionList([
+        summary(SESSION_ID, { title: "hello.txt 만들고 commit" }),
+        summary(OTHER_ID, { repository_id: null, runtime: null }),
+      ]),
     });
     const titled = await screen.findByRole("link", {
       name: opener("hello.txt 만들고 commit"),
@@ -1096,34 +1096,30 @@ describe("sessions list", () => {
   test("a row shows its agent, who asked, where it started, its id, time and cost", async () => {
     renderAt("/sessions", {
       "GET /v1/auth/me": () => json(200, memberMe()),
-      "GET /v1/sessions": () =>
-        json(200, {
-          items: [
-            summary(SESSION_ID, {
-              title: "배포 점검",
-              agent: {
-                id: OTHER_ID,
-                name: "Release helper",
-                release_version_no: 2,
-                release_label: "2026-10-30_14:30:28",
-                release_is_active: true,
-                release_unapplied_reason: null,
-                archived: false,
-              },
-              created_by: { user_id: OTHER_ID, display_name: "김하나" },
-              channel: "slack",
-              cost_usd: "0.25",
-            }),
-            summary(OTHER_ID, {
-              status: "stopped",
-              title: "문서 정리",
-              channel: "web",
-              turn_time_ms: 125_000,
-              cost_usd: "1.1",
-            }),
-          ],
-          next_cursor: null,
+      "GET /v1/sessions": sessionList([
+        summary(SESSION_ID, {
+          title: "배포 점검",
+          agent: {
+            id: OTHER_ID,
+            name: "Release helper",
+            release_version_no: 2,
+            release_label: "2026-10-30_14:30:28",
+            release_is_active: true,
+            release_unapplied_reason: null,
+            archived: false,
+          },
+          created_by: { user_id: OTHER_ID, display_name: "김하나" },
+          channel: "slack",
+          cost_usd: "0.25",
         }),
+        summary(OTHER_ID, {
+          status: "stopped",
+          title: "문서 정리",
+          channel: "web",
+          turn_time_ms: 125_000,
+          cost_usd: "1.1",
+        }),
+      ]),
     });
     const link = await screen.findByRole("link", {
       name: "세션 열기: 배포 점검",
@@ -1206,15 +1202,11 @@ describe("sessions list", () => {
     const FRESH_ID = crypto.randomUUID();
     renderAt("/sessions", {
       "GET /v1/auth/me": () => json(200, memberMe()),
-      "GET /v1/sessions": () =>
-        json(200, {
-          items: [
-            summary(SESSION_ID, { status: "running", turn_time_ms: 780_000 }),
-            summary(IDLE_ID, { status: "idle", turn_time_ms: 300_000 }),
-            summary(FRESH_ID, { status: "idle", turn_time_ms: 0 }),
-          ],
-          next_cursor: null,
-        }),
+      "GET /v1/sessions": sessionList([
+        summary(SESSION_ID, { status: "running", turn_time_ms: 780_000 }),
+        summary(IDLE_ID, { status: "idle", turn_time_ms: 300_000 }),
+        summary(FRESH_ID, { status: "idle", turn_time_ms: 0 }),
+      ]),
     });
     const timeOf = async (id: string) => {
       const link = await screen.findByRole("link", { name: opener(id) });
@@ -1239,33 +1231,29 @@ describe("sessions list", () => {
     const THIRD_ID = crypto.randomUUID();
     renderAt("/sessions", {
       "GET /v1/auth/me": () => json(200, memberMe()),
-      "GET /v1/sessions": () =>
-        json(200, {
-          items: [
-            summary(SESSION_ID, {
-              title: "미리 본 세션",
-              preview: true,
-              status: "idle",
-              admission_state: "recovery_required",
-              agent: {
-                id: OTHER_ID,
-                name: "Release helper",
-                release_version_no: 2,
-                release_label: "2026-10-30_14:30:28",
-                release_is_active: true,
-                release_unapplied_reason: null,
-                archived: true,
-              },
-            }),
-            summary(OTHER_ID, {
-              title: null,
-              title_deleted_at: AT,
-              agent_hidden: true,
-            }),
-            summary(THIRD_ID, { title: "요청자 없음" }),
-          ],
-          next_cursor: null,
+      "GET /v1/sessions": sessionList([
+        summary(SESSION_ID, {
+          title: "미리 본 세션",
+          preview: true,
+          status: "idle",
+          admission_state: "recovery_required",
+          agent: {
+            id: OTHER_ID,
+            name: "Release helper",
+            release_version_no: 2,
+            release_label: "2026-10-30_14:30:28",
+            release_is_active: true,
+            release_unapplied_reason: null,
+            archived: true,
+          },
         }),
+        summary(OTHER_ID, {
+          title: null,
+          title_deleted_at: AT,
+          agent_hidden: true,
+        }),
+        summary(THIRD_ID, { title: "요청자 없음" }),
+      ]),
     });
     const row = (
       await screen.findByRole("link", { name: opener("미리 본 세션") })
@@ -1296,8 +1284,7 @@ describe("sessions list", () => {
   test("a page none of whose rows says its cost sums to —", async () => {
     renderAt("/sessions", {
       "GET /v1/auth/me": () => json(200, memberMe()),
-      "GET /v1/sessions": () =>
-        json(200, { items: [summary(SESSION_ID)], next_cursor: null }),
+      "GET /v1/sessions": sessionList([summary(SESSION_ID)]),
     });
     const link = await screen.findByRole("link", { name: opener(SESSION_ID) });
     const cells = within(link.closest("tr") as HTMLElement).getAllByRole(
@@ -1324,18 +1311,14 @@ describe("sessions list", () => {
   test("a waiting row's dot is the wait's, and a cut-off idle row's is the failure's", async () => {
     renderAt("/sessions", {
       "GET /v1/auth/me": () => json(200, memberMe()),
-      "GET /v1/sessions": () =>
-        json(200, {
-          items: [
-            summary(SESSION_ID, { status: "needs_input", title: "기다림" }),
-            summary(OTHER_ID, {
-              status: "idle",
-              last_turn_cut_off: true,
-              title: "끊김",
-            }),
-          ],
-          next_cursor: null,
+      "GET /v1/sessions": sessionList([
+        summary(SESSION_ID, { status: "needs_input", title: "기다림" }),
+        summary(OTHER_ID, {
+          status: "idle",
+          last_turn_cut_off: true,
+          title: "끊김",
         }),
+      ]),
     });
     const dot = async (title: string) =>
       (await screen.findByRole("link", { name: opener(title) }))
@@ -1417,8 +1400,7 @@ describe("sessions list", () => {
     const user = await setupUser();
     const { api } = renderAt("/sessions", {
       "GET /v1/auth/me": () => json(200, memberMe()),
-      "GET /v1/sessions": () =>
-        json(200, { items: [summary(SESSION_ID)], next_cursor: null }),
+      "GET /v1/sessions": sessionList([summary(SESSION_ID)]),
     });
     const search = await screen.findByRole("searchbox", {
       name: "제목이나 ID로 찾기",
@@ -1615,8 +1597,7 @@ describe("sessions list", () => {
   test("the status tabs carry the counts the API reads for the same relation and search", async () => {
     renderAt("/sessions?relation=started", {
       "GET /v1/auth/me": () => json(200, memberMe()),
-      "GET /v1/sessions": () =>
-        json(200, { items: [summary(SESSION_ID)], next_cursor: null }),
+      "GET /v1/sessions": sessionList([summary(SESSION_ID)]),
       "GET /v1/sessions/counts": (request) =>
         new URL(request.url).searchParams.get("relation") === "started"
           ? json(200, {
@@ -1668,8 +1649,7 @@ describe("sessions list", () => {
   test("counts that failed leave the tabs without numbers", async () => {
     renderAt("/sessions", {
       "GET /v1/auth/me": () => json(200, memberMe()),
-      "GET /v1/sessions": () =>
-        json(200, { items: [summary(SESSION_ID)], next_cursor: null }),
+      "GET /v1/sessions": sessionList([summary(SESSION_ID)]),
       "GET /v1/sessions/counts": () =>
         apiError(503, "BACKEND_UNAVAILABLE", "down"),
     });
@@ -1695,11 +1675,9 @@ describe("sessions list", () => {
     const later = new Date(Date.now() - 3 * 60_000).toISOString();
     renderAt("/sessions", {
       "GET /v1/auth/me": () => json(200, memberMe()),
-      "GET /v1/sessions": () =>
-        json(200, {
-          items: [summary(SESSION_ID, { status: "needs_input" })],
-          next_cursor: null,
-        }),
+      "GET /v1/sessions": sessionList([
+        summary(SESSION_ID, { status: "needs_input" }),
+      ]),
       [`GET /v1/sessions/${SESSION_ID}/pending-requests`]: () =>
         json(200, {
           // Newest first, so taking the first item would read 3분.
@@ -1755,11 +1733,9 @@ describe("sessions list", () => {
     const asked = new Date(Date.now() - 120 * 60_000 - 5_000).toISOString();
     renderAt("/sessions", {
       "GET /v1/auth/me": () => json(200, memberMe()),
-      "GET /v1/sessions": () =>
-        json(200, {
-          items: [summary(SESSION_ID, { status: "needs_input" })],
-          next_cursor: null,
-        }),
+      "GET /v1/sessions": sessionList([
+        summary(SESSION_ID, { status: "needs_input" }),
+      ]),
       [`GET /v1/sessions/${SESSION_ID}/pending-requests`]: () =>
         json(200, {
           items: [
@@ -1982,8 +1958,7 @@ describe("sessions list", () => {
   test("a server older than cut_off gets no cut-off tab, and its idle tab counts every idle session", async () => {
     renderAt("/sessions", {
       "GET /v1/auth/me": () => json(200, memberMe()),
-      "GET /v1/sessions": () =>
-        json(200, { items: [summary(SESSION_ID)], next_cursor: null }),
+      "GET /v1/sessions": sessionList([summary(SESSION_ID)]),
       "GET /v1/sessions/counts": () =>
         json(200, {
           counts: {
@@ -2017,15 +1992,11 @@ describe("sessions list", () => {
   test("a row whose idle session a lost lease cut off reads 중단됨, and only while idle", async () => {
     renderAt("/sessions", {
       "GET /v1/auth/me": () => json(200, memberMe()),
-      "GET /v1/sessions": () =>
-        json(200, {
-          items: [
-            summary(OTHER_ID, { status: "idle", last_turn_cut_off: true }),
-            // Running again on its next input: the flag no longer shows.
-            summary(SESSION_ID, { status: "running", last_turn_cut_off: true }),
-          ],
-          next_cursor: null,
-        }),
+      "GET /v1/sessions": sessionList([
+        summary(OTHER_ID, { status: "idle", last_turn_cut_off: true }),
+        // Running again on its next input: the flag no longer shows.
+        summary(SESSION_ID, { status: "running", last_turn_cut_off: true }),
+      ]),
     });
     const cutOff = await screen.findByRole("link", { name: opener(OTHER_ID) });
     const row = (link: HTMLElement) =>
@@ -2039,8 +2010,7 @@ describe("sessions list", () => {
   test("an unknown status in the address opens every session", async () => {
     renderAt("/sessions?status=bogus", {
       "GET /v1/auth/me": () => json(200, memberMe()),
-      "GET /v1/sessions": () =>
-        json(200, { items: [summary(SESSION_ID)], next_cursor: null }),
+      "GET /v1/sessions": sessionList([summary(SESSION_ID)]),
     });
     const tab = await screen.findByRole("tab", { name: "전체" });
     expect(tab.getAttribute("aria-selected")).toBe("true");
@@ -2065,8 +2035,7 @@ describe("sessions list", () => {
     const user = await setupUser();
     const { api } = renderAt("/sessions", {
       "GET /v1/auth/me": () => json(200, memberMe()),
-      "GET /v1/sessions": () =>
-        json(200, { items: [summary(SESSION_ID)], next_cursor: null }),
+      "GET /v1/sessions": sessionList([summary(SESSION_ID)]),
     });
     await screen.findByRole("link", { name: opener(SESSION_ID) });
     const counts = () =>
@@ -2090,8 +2059,7 @@ describe("sessions list", () => {
     const user = await setupUser();
     const { api, history } = renderAt("/sessions?status=failed", {
       "GET /v1/auth/me": () => json(200, memberMe()),
-      "GET /v1/sessions": () =>
-        json(200, { items: [summary(SESSION_ID)], next_cursor: null }),
+      "GET /v1/sessions": sessionList([summary(SESSION_ID)]),
       "GET /v1/sessions/counts": (request) =>
         json(200, {
           counts: {
@@ -2140,8 +2108,7 @@ describe("sessions list", () => {
   test("no summary line sits over the list: the status tabs carry the counts", async () => {
     renderAt("/sessions", {
       "GET /v1/auth/me": () => json(200, memberMe()),
-      "GET /v1/sessions": () =>
-        json(200, { items: [summary(SESSION_ID)], next_cursor: null }),
+      "GET /v1/sessions": sessionList([summary(SESSION_ID)]),
       "GET /v1/sessions/counts": () =>
         json(200, { ...sessionCounts(2), total: 9 }),
     });
@@ -2196,11 +2163,7 @@ describe("sessions list", () => {
 
 describe("session detail", () => {
   test("a preview session says so beside its status", async () => {
-    renderAt(`/sessions/${SESSION_ID}`, {
-      ...detailRoutes,
-      [`GET /v1/sessions/${SESSION_ID}`]: () =>
-        json(200, { ...detail, preview: true }),
-    });
+    renderAt(`/sessions/${SESSION_ID}`, detailWith({ preview: true }));
     const heading = await screen.findByRole("heading", { level: 1 });
     await waitFor(() =>
       expect(
@@ -2226,15 +2189,13 @@ describe("session detail", () => {
     ["workspace_too_large", "paused", null],
   ] as const) {
     test(`a ${admission_state} session with checkpoint_pending_reason ${checkpoint_pending_reason} ${words === null ? "says nothing of a held slot" : "says it keeps its slot"}`, async () => {
-      renderAt(`/sessions/${SESSION_ID}`, {
-        ...detailRoutes,
-        [`GET /v1/sessions/${SESSION_ID}`]: () =>
-          json(200, {
-            ...detail,
-            admission_state,
-            durability: { ...detail.durability, checkpoint_pending_reason },
-          }),
-      });
+      renderAt(
+        `/sessions/${SESSION_ID}`,
+        detailWith({
+          admission_state,
+          durability: { ...detail.durability, checkpoint_pending_reason },
+        }),
+      );
       await screen.findByRole("heading", { level: 1 });
       if (words === null) {
         await waitFor(() =>
@@ -2250,15 +2211,12 @@ describe("session detail", () => {
 
   test("the held-checkpoint notice stands once, in the checkpoints section above its heading", async () => {
     renderAt(`/sessions/${SESSION_ID}`, {
-      ...detailRoutes,
-      [`GET /v1/sessions/${SESSION_ID}`]: () =>
-        json(200, {
-          ...detail,
-          durability: {
-            ...detail.durability,
-            checkpoint_pending_reason: "publish_failed",
-          },
-        }),
+      ...detailWith({
+        durability: {
+          ...detail.durability,
+          checkpoint_pending_reason: "publish_failed",
+        },
+      }),
       [`GET /v1/sessions/${SESSION_ID}/checkpoints?limit=10`]: () =>
         json(200, {
           session_id: SESSION_ID,
@@ -2455,19 +2413,15 @@ describe("session detail", () => {
 
   test("a budget account's refusal kept with the day it lifts on names that day, in each language, UTC too", async () => {
     const routes = {
-      ...detailRoutes,
-      [`GET /v1/sessions/${SESSION_ID}`]: () =>
-        json(200, {
-          ...detail,
-          attention: {
-            code: "BUDGET_EXCEEDED",
-            reason:
-              "The requester's monthly budget account refused a model call",
-            budget_owner: "user",
-            budget_time_zone: "UTC",
-            budget_lifts_on: "2027-02-01",
-          },
-        }),
+      ...detailWith({
+        attention: {
+          code: "BUDGET_EXCEEDED",
+          reason: "The requester's monthly budget account refused a model call",
+          budget_owner: "user",
+          budget_time_zone: "UTC",
+          budget_lifts_on: "2027-02-01",
+        },
+      }),
       [`GET /v1/sessions/${SESSION_ID}/usage`]: () =>
         json(200, { ...usage, budget_exceeded: false }),
     };
@@ -2493,18 +2447,15 @@ describe("session detail", () => {
 
   test("an agent's own budget account refusal kept with the day it lifts on names that day and its zone, in each language", async () => {
     const routes = {
-      ...detailRoutes,
-      [`GET /v1/sessions/${SESSION_ID}`]: () =>
-        json(200, {
-          ...detail,
-          attention: {
-            code: "BUDGET_EXCEEDED",
-            reason: "The agent's monthly budget account refused a model call",
-            budget_owner: "agent",
-            budget_time_zone: "Asia/Seoul",
-            budget_lifts_on: "2027-02-01",
-          },
-        }),
+      ...detailWith({
+        attention: {
+          code: "BUDGET_EXCEEDED",
+          reason: "The agent's monthly budget account refused a model call",
+          budget_owner: "agent",
+          budget_time_zone: "Asia/Seoul",
+          budget_lifts_on: "2027-02-01",
+        },
+      }),
       [`GET /v1/sessions/${SESSION_ID}/usage`]: () =>
         json(200, { ...usage, budget_exceeded: false }),
     };
@@ -2774,15 +2725,12 @@ describe("session detail", () => {
   test("a finished session ends with a centred finished line", async () => {
     const ended = "2026-12-15T14:20:00.000Z";
     renderAt(`/sessions/${SESSION_ID}`, {
-      ...detailRoutes,
-      [`GET /v1/sessions/${SESSION_ID}`]: () =>
-        json(200, {
-          ...detail,
-          status: "stopped",
-          admission_state: "closed",
-          attention: null,
-          last_event_at: ended,
-        }),
+      ...detailWith({
+        status: "stopped",
+        admission_state: "closed",
+        attention: null,
+        last_event_at: ended,
+      }),
       [`GET /v1/sessions/${SESSION_ID}/pending-requests`]: () =>
         json(200, { answerable: true, items: [] }),
     });
@@ -3625,18 +3573,15 @@ describe("session detail", () => {
     const withAgent = (
       agentRoute: (request: Request) => Response | Promise<Response>,
     ) => ({
-      ...detailRoutes,
-      [`GET /v1/sessions/${SESSION_ID}`]: () =>
-        json(200, {
-          ...detail,
-          agent: {
-            id: AGENT_ID,
-            name: "Release helper",
-            release_version_no: 2,
-            release_label: null,
-            release_is_active: true,
-          },
-        }),
+      ...detailWith({
+        agent: {
+          id: AGENT_ID,
+          name: "Release helper",
+          release_version_no: 2,
+          release_label: null,
+          release_is_active: true,
+        },
+      }),
       [`GET /v1/agents/${AGENT_ID}`]: agentRoute,
     });
     const headerOf = sessionMeta;
@@ -4663,10 +4608,7 @@ describe("a session waiting on a recovery decision", () => {
           status: "idle",
           revision: 7,
         } as SessionDetail;
-        return json(202, {
-          receipt_id: RECEIPT_ID,
-          receipt_status: "accepted",
-        });
+        return receiptAccepted();
       },
     });
     await user.click(await screen.findByRole("button", ABANDON));
@@ -4908,10 +4850,7 @@ describe("session runtime", () => {
         json(200, { answerable: true, items: open }),
       [`POST /v1/sessions/${SESSION_ID}/answers`]: () => {
         open = [];
-        return json(202, {
-          receipt_id: RECEIPT_ID,
-          receipt_status: "accepted",
-        });
+        return receiptAccepted();
       },
     });
     const allow = await screen.findByRole("button", { name: "허용" });
@@ -4989,10 +4928,7 @@ describe("session runtime", () => {
       [`POST /v1/sessions/${SESSION_ID}/answers`]: () => {
         open = [];
         session = { ...detail, status: "running" };
-        return json(202, {
-          receipt_id: RECEIPT_ID,
-          receipt_status: "accepted",
-        });
+        return receiptAccepted();
       },
     });
     await waitFor(() => expect(stream.requests).toHaveLength(1));
@@ -5107,10 +5043,7 @@ describe("session runtime", () => {
         json(200, { answerable: true, items: open }),
       [`POST /v1/sessions/${SESSION_ID}/answers`]: () => {
         open = [second];
-        return json(202, {
-          receipt_id: RECEIPT_ID,
-          receipt_status: "accepted",
-        });
+        return receiptAccepted();
       },
     });
     const [allow] = await screen.findAllByRole("button", { name: "허용" });
@@ -5164,11 +5097,7 @@ describe("session runtime", () => {
     expect(document.activeElement?.closest("article")?.textContent).toContain(
       "권한 요청: Write",
     );
-    await act(async () =>
-      release(
-        json(202, { receipt_id: RECEIPT_ID, receipt_status: "accepted" }),
-      ),
-    );
+    await act(async () => release(receiptAccepted()));
   });
 
   test("an answer refused after an event took its card still says why", async () => {
@@ -5268,8 +5197,7 @@ describe("session runtime", () => {
             },
           ],
         }),
-      [`POST /v1/sessions/${SESSION_ID}/answers`]: () =>
-        json(202, { receipt_id: RECEIPT_ID, receipt_status: "accepted" }),
+      [`POST /v1/sessions/${SESSION_ID}/answers`]: receiptAccepted,
     });
     await user.click(await screen.findByRole("button", { name: "dev" }));
     await waitFor(() =>
@@ -5285,8 +5213,7 @@ describe("session runtime", () => {
     const user = await setupUser();
     const { api } = renderAt(`/sessions/${SESSION_ID}?tab=info`, {
       ...detailRoutes,
-      [`POST /v1/sessions/${SESSION_ID}/interrupt`]: () =>
-        json(202, { receipt_id: RECEIPT_ID, receipt_status: "accepted" }),
+      [`POST /v1/sessions/${SESSION_ID}/interrupt`]: receiptAccepted,
     });
     // Behind the button row's ⋯, with starting over.
     await user.click(await screen.findByRole("button", { name: "다른 조작" }));
@@ -5329,10 +5256,7 @@ describe("session runtime", () => {
           status: "idle",
           current_turn_id: null,
         };
-        return json(202, {
-          receipt_id: RECEIPT_ID,
-          receipt_status: "accepted",
-        });
+        return receiptAccepted();
       },
     });
     const pause = await screen.findByRole("button", { name: "일시 정지" });
@@ -5366,10 +5290,7 @@ describe("session runtime", () => {
       [`GET /v1/sessions/${SESSION_ID}`]: () => json(200, state),
       [`POST /v1/sessions/${SESSION_ID}/resume`]: () => {
         state = { ...state, admission_state: "resuming" };
-        return json(202, {
-          receipt_id: RECEIPT_ID,
-          receipt_status: "accepted",
-        });
+        return receiptAccepted();
       },
     });
     await waitFor(() => expect(stream.requests).toHaveLength(1));
@@ -5447,11 +5368,7 @@ describe("session runtime", () => {
     await user.keyboard("{Enter}");
     await new Promise((resolve) => setTimeout(resolve, 300));
     expect(posts).toBe(1);
-    await act(async () =>
-      release(
-        json(202, { receipt_id: RECEIPT_ID, receipt_status: "accepted" }),
-      ),
-    );
+    await act(async () => release(receiptAccepted()));
   });
 
   test("a refused command does not take the keyboard back on a later change", async () => {
@@ -5870,15 +5787,12 @@ describe("session runtime", () => {
 
   /** The session paused, by the platform's park or by a person. */
   const pausedRoutes = (pause_reason: "awaiting_input" | null) => ({
-    ...detailRoutes,
-    [`GET /v1/sessions/${SESSION_ID}`]: () =>
-      json(200, {
-        ...detail,
-        admission_state: "paused",
-        pause_reason,
-        status: "idle",
-        current_turn_id: null,
-      }),
+    ...detailWith({
+      admission_state: "paused",
+      pause_reason,
+      status: "idle",
+      current_turn_id: null,
+    }),
   });
   const messageField = async () =>
     (await screen.findByRole("textbox", {
@@ -5908,14 +5822,11 @@ describe("session runtime", () => {
 
   test("a stopped session offers resume and takes no message", async () => {
     renderAt(`/sessions/${SESSION_ID}?tab=info`, {
-      ...detailRoutes,
-      [`GET /v1/sessions/${SESSION_ID}`]: () =>
-        json(200, {
-          ...detail,
-          admission_state: "stopped",
-          status: "stopped",
-          current_turn_id: null,
-        }),
+      ...detailWith({
+        admission_state: "stopped",
+        status: "stopped",
+        current_turn_id: null,
+      }),
     });
     expect(
       await screen.findByRole("button", { name: "다시 시작" }),
@@ -6144,11 +6055,10 @@ describe("세션 상세 레이아웃", () => {
   });
 
   test("멈춘 세션의 머리 세션 상태도 알약이 아니라 점과 글이다", async () => {
-    renderAt(`/sessions/${SESSION_ID}`, {
-      ...detailRoutes,
-      [`GET /v1/sessions/${SESSION_ID}`]: () =>
-        json(200, { ...detail, admission_state: "paused", status: "idle" }),
-    });
+    renderAt(
+      `/sessions/${SESSION_ID}`,
+      detailWith({ admission_state: "paused", status: "idle" }),
+    );
     const heading = await screen.findByRole("heading", { level: 1 });
     const admission = heading.querySelector(
       "[data-axis=admission]",
@@ -6220,9 +6130,7 @@ describe("세션 상세 레이아웃", () => {
     "a Slack session names its channel %o in the head line, the instruction and the details",
     async (slack_channel, words) => {
       renderAt(`/sessions/${SESSION_ID}?tab=info`, {
-        ...detailRoutes,
-        [`GET /v1/sessions/${SESSION_ID}`]: () =>
-          json(200, { ...detail, channel: "slack", slack_channel }),
+        ...detailWith({ channel: "slack", slack_channel }),
         [`GET /v1/sessions/${SESSION_ID}/turns`]: () =>
           json(200, {
             items: [
@@ -6278,9 +6186,7 @@ describe("세션 상세 레이아웃", () => {
       const { api } = renderAt(
         `/sessions/${SESSION_ID}`,
         {
-          ...detailRoutes,
-          [`GET /v1/sessions/${SESSION_ID}`]: () =>
-            json(200, { ...detail, audience_count }),
+          ...detailWith({ audience_count }),
           [`GET /v1/sessions/${SESSION_ID}/share`]: () =>
             json(200, {
               session_id: SESSION_ID,
@@ -6347,15 +6253,12 @@ describe("세션 상세 레이아웃", () => {
         ended_at: AT,
       });
       renderAt(`/sessions/${SESSION_ID}`, {
-        ...detailRoutes,
-        [`GET /v1/sessions/${SESSION_ID}`]: () =>
-          json(200, {
-            ...detail,
-            channel: "api",
-            // Named or not, the routine is who asked.
-            created_by: { user_id: USER_ID, display_name: "정서윤" },
-            routine_source,
-          }),
+        ...detailWith({
+          channel: "api",
+          // Named or not, the routine is who asked.
+          created_by: { user_id: USER_ID, display_name: "정서윤" },
+          routine_source,
+        }),
         [`GET /v1/sessions/${SESSION_ID}/turns`]: () =>
           json(200, {
             items: [
@@ -6405,16 +6308,13 @@ describe("세션 상세 레이아웃", () => {
 
   test("a routine session whose first message a person wrote shows it as theirs, with no routine line", async () => {
     renderAt(`/sessions/${SESSION_ID}`, {
-      ...detailRoutes,
-      [`GET /v1/sessions/${SESSION_ID}`]: () =>
-        json(200, {
-          ...detail,
-          routine_source: {
-            id: "0a000000-0000-4000-8000-0000000000c1",
-            name: "주간 문의 요약",
-            schedule_text: "every Wednesday at 14:00 (Asia/Tokyo)",
-          },
-        }),
+      ...detailWith({
+        routine_source: {
+          id: "0a000000-0000-4000-8000-0000000000c1",
+          name: "주간 문의 요약",
+          schedule_text: "every Wednesday at 14:00 (Asia/Tokyo)",
+        },
+      }),
       [`GET /v1/sessions/${SESSION_ID}/turns`]: () =>
         json(200, {
           items: [
@@ -6528,17 +6428,15 @@ describe("세션 상세 레이아웃", () => {
   });
 
   test("머리 한 줄은 에이전트, 요청한 사람, 시작한 곳을 가운뎃점으로 잇고, Slack 링크는 상세 탭에 둔다", async () => {
-    renderAt(`/sessions/${SESSION_ID}`, {
-      ...detailRoutes,
-      [`GET /v1/sessions/${SESSION_ID}`]: () =>
-        json(200, {
-          ...detail,
-          agent: { id: OTHER_ID, name: "코드 리뷰", release_version_no: 1 },
-          created_by: { user_id: THIRD_ID, display_name: "Demo Owner" },
-          channel: "slack",
-          slack_permalink: SLACK_PERMALINK,
-        }),
-    });
+    renderAt(
+      `/sessions/${SESSION_ID}`,
+      detailWith({
+        agent: { id: OTHER_ID, name: "코드 리뷰", release_version_no: 1 },
+        created_by: { user_id: THIRD_ID, display_name: "Demo Owner" },
+        channel: "slack",
+        slack_permalink: SLACK_PERMALINK,
+      }),
+    );
     const meta = await sessionMeta();
     await waitFor(() =>
       expect(headParts(meta)).toEqual([
@@ -6568,27 +6466,21 @@ describe("세션 상세 레이아웃", () => {
     [{ agent: null, channel: null }, ["에이전트 없음"]],
     [{ agent: null, channel: "web" }, ["에이전트 없음", "웹 콘솔에서 시작"]],
   ])("%p는 머리 한 줄을 %p로 쓴다", async (fields, parts) => {
-    renderAt(`/sessions/${SESSION_ID}`, {
-      ...detailRoutes,
-      [`GET /v1/sessions/${SESSION_ID}`]: () =>
-        json(200, { ...detail, ...fields }),
-    });
+    renderAt(`/sessions/${SESSION_ID}`, detailWith(fields));
     const meta = await sessionMeta();
     await waitFor(() => expect(headParts(meta)).toEqual(parts));
     expect(within(meta).queryByRole("link", { name: /Slack/ })).toBeNull();
   });
 
   test("닫힌 세션의 머리에는 조작 묶음도, 할 수 있는 조작이 없다는 문장도 없다", async () => {
-    renderAt(`/sessions/${SESSION_ID}`, {
-      ...detailRoutes,
-      [`GET /v1/sessions/${SESSION_ID}`]: () =>
-        json(200, {
-          ...detail,
-          status: "stopped",
-          admission_state: "closed",
-          current_turn_id: null,
-        }),
-    });
+    renderAt(
+      `/sessions/${SESSION_ID}`,
+      detailWith({
+        status: "stopped",
+        admission_state: "closed",
+        current_turn_id: null,
+      }),
+    );
     const heading = await screen.findByRole("heading", { level: 1 });
     await waitFor(() => expect(heading.textContent).toContain("마침"));
     const header = heading.closest("header") as HTMLElement;
@@ -6605,10 +6497,7 @@ describe("세션 상세 레이아웃", () => {
     ["hello.txt 만들고 commit", "hello.txt 만들고 commit"],
     [null, SESSION_ID.slice(0, 8)],
   ])("제목 %p는 머리에 %p로 쓴다", async (title, shown) => {
-    renderAt(`/sessions/${SESSION_ID}`, {
-      ...detailRoutes,
-      [`GET /v1/sessions/${SESSION_ID}`]: () => json(200, { ...detail, title }),
-    });
+    renderAt(`/sessions/${SESSION_ID}`, detailWith({ title }));
     const heading = await screen.findByRole("heading", { level: 1 });
     expect(heading.textContent?.startsWith(`${shown}작업 상태: `)).toBe(true);
   });
@@ -6622,11 +6511,7 @@ describe("세션 상세 레이아웃", () => {
   ] as const)(
     "세션 상태 %p는 머리 작업 상태 옆에 %p로 보인다",
     async (admission_state, shown) => {
-      renderAt(`/sessions/${SESSION_ID}`, {
-        ...detailRoutes,
-        [`GET /v1/sessions/${SESSION_ID}`]: () =>
-          json(200, { ...detail, admission_state }),
-      });
+      renderAt(`/sessions/${SESSION_ID}`, detailWith({ admission_state }));
       const heading = await screen.findByRole("heading", { level: 1 });
       expect(heading.textContent).toContain(
         `작업 상태: 답변 대기세션 상태: ${shown}`,
@@ -6662,10 +6547,7 @@ describe("세션 상세 레이아웃", () => {
         json(200, { answerable: true, items: open }),
       [`POST /v1/sessions/${SESSION_ID}/answers`]: () => {
         open = [];
-        return json(202, {
-          receipt_id: RECEIPT_ID,
-          receipt_status: "accepted",
-        });
+        return receiptAccepted();
       },
     });
     const draft = () =>
@@ -7143,9 +7025,7 @@ describe("세션 상세 레이아웃", () => {
 
   test("결과물이 하나도 없는 세션은 결과물 탭에 개수 0과 빈 상태 문장을 보인다", async () => {
     renderAt(`/sessions/${SESSION_ID}?tab=outputs`, {
-      ...detailRoutes,
-      [`GET /v1/sessions/${SESSION_ID}`]: () =>
-        json(200, { ...detail, repository_id: null, repository: null }),
+      ...detailWith({ repository_id: null, repository: null }),
       [`GET /v1/sessions/${SESSION_ID}/achievements`]: () =>
         json(200, {
           items: [],
@@ -7189,9 +7069,7 @@ describe("세션 상세 머리 경로", () => {
 
   test("내가 시작한 세션 목록으로 가는 링크가 세션 제목 위에 온다", async () => {
     renderAt(`/sessions/${SESSION_ID}`, {
-      ...detailRoutes,
-      [`GET /v1/sessions/${SESSION_ID}`]: () =>
-        json(200, { ...detail, title: "결제 오류 고치기" }),
+      ...detailWith({ title: "결제 오류 고치기" }),
     });
     const trail = await trailAbove("결제 오류 고치기");
     expect(trail.textContent).toBe("내 세션");
@@ -7208,9 +7086,7 @@ describe("세션 상세 머리 경로", () => {
 
   test("주소 끝에 /가 붙어도 경로를 보인다", async () => {
     renderAt(`/sessions/${SESSION_ID}/`, {
-      ...detailRoutes,
-      [`GET /v1/sessions/${SESSION_ID}`]: () =>
-        json(200, { ...detail, title: "결제 오류 고치기" }),
+      ...detailWith({ title: "결제 오류 고치기" }),
     });
     const trail = await trailAbove("결제 오류 고치기");
     expect(within(trail).getByRole("link", { name: "내 세션" })).toBeTruthy();
@@ -7598,8 +7474,7 @@ describe("세션의 릴리스", () => {
     archived: false,
   };
   const withSession = (body: Record<string, unknown>) => ({
-    ...detailRoutes,
-    [`GET /v1/sessions/${SESSION_ID}`]: () => json(200, { ...detail, ...body }),
+    ...detailWith(body),
     [`GET /v1/agents/${AGENT_ID}`]:
       agentServer().routes[`GET /v1/agents/${AGENT_ID}`],
   });
@@ -7903,9 +7778,7 @@ describe("session steps", () => {
     ...extra,
   });
   const waitingOnTwo = {
-    ...detailRoutes,
-    [`GET /v1/sessions/${SESSION_ID}`]: () =>
-      json(200, { ...detail, current_turn_id: "2", attention: null }),
+    ...detailWith({ current_turn_id: "2", attention: null }),
     [`GET /v1/sessions/${SESSION_ID}/turns`]: () =>
       json(200, {
         // As the API projects it: the turn with an open request reads needs_input.
@@ -8082,15 +7955,12 @@ describe("session steps", () => {
     async (_, statuses, said) => {
       const current = statuses[1] === "running" ? "2" : null;
       renderAt(`/sessions/${SESSION_ID}`, {
-        ...detailRoutes,
-        [`GET /v1/sessions/${SESSION_ID}`]: () =>
-          json(200, {
-            ...detail,
-            status: current ? "running" : "idle",
-            current_turn_id: current,
-            pending_request_count: 0,
-            attention: null,
-          }),
+        ...detailWith({
+          status: current ? "running" : "idle",
+          current_turn_id: current,
+          pending_request_count: 0,
+          attention: null,
+        }),
         [`GET /v1/sessions/${SESSION_ID}/pending-requests`]: () =>
           json(200, { answerable: true, items: [] }),
         [`GET /v1/sessions/${SESSION_ID}/turns`]: () =>
@@ -8111,14 +7981,11 @@ describe("session steps", () => {
   test("reads the turns again when they show a turn running that the session no longer runs", async () => {
     let turnReads = 0;
     renderAt(`/sessions/${SESSION_ID}`, {
-      ...detailRoutes,
-      [`GET /v1/sessions/${SESSION_ID}`]: () =>
-        json(200, {
-          ...detail,
-          status: "idle",
-          current_turn_id: null,
-          attention: null,
-        }),
+      ...detailWith({
+        status: "idle",
+        current_turn_id: null,
+        attention: null,
+      }),
       [`GET /v1/sessions/${SESSION_ID}/turns`]: () => {
         turnReads += 1;
         return json(200, {
@@ -8149,15 +8016,12 @@ describe("session steps", () => {
   test("reads the turns again when the session counts a queued turn they lack", async () => {
     let turnReads = 0;
     renderAt(`/sessions/${SESSION_ID}`, {
-      ...detailRoutes,
-      [`GET /v1/sessions/${SESSION_ID}`]: () =>
-        json(200, {
-          ...detail,
-          status: "running",
-          current_turn_id: "1",
-          queued_turn_count: 1,
-          attention: null,
-        }),
+      ...detailWith({
+        status: "running",
+        current_turn_id: "1",
+        queued_turn_count: 1,
+        attention: null,
+      }),
       [`GET /v1/sessions/${SESSION_ID}/turns`]: () => {
         turnReads += 1;
         return json(200, {
@@ -8243,15 +8107,12 @@ describe("session steps", () => {
 
   test("an ended step says when it ended", async () => {
     renderAt(`/sessions/${SESSION_ID}`, {
-      ...detailRoutes,
-      [`GET /v1/sessions/${SESSION_ID}`]: () =>
-        json(200, {
-          ...detail,
-          status: "idle",
-          current_turn_id: null,
-          pending_request_count: 0,
-          attention: null,
-        }),
+      ...detailWith({
+        status: "idle",
+        current_turn_id: null,
+        pending_request_count: 0,
+        attention: null,
+      }),
       [`GET /v1/sessions/${SESSION_ID}/pending-requests`]: () =>
         json(200, { answerable: true, items: [] }),
       [`GET /v1/sessions/${SESSION_ID}/turns`]: () =>
@@ -8403,28 +8264,25 @@ describe("session steps", () => {
 
   test("a blocked session says why under its steps, with the fix where it is", async () => {
     renderAt(`/sessions/${SESSION_ID}`, {
-      ...detailRoutes,
+      ...detailWith({
+        status: "idle",
+        current_turn_id: null,
+        pending_request_count: 0,
+        agent: {
+          id: AGENT_ID,
+          name: "Release helper",
+          release_version_no: 3,
+          release_label: "2026-10-30_14:30:28-2",
+          release_is_active: true,
+          archived: false,
+        },
+        attention: {
+          code: "CATALOG_MISMATCH",
+          reason: "connection_disabled",
+        },
+      }),
       [`GET /v1/agents/${AGENT_ID}`]:
         agentServer().routes[`GET /v1/agents/${AGENT_ID}`],
-      [`GET /v1/sessions/${SESSION_ID}`]: () =>
-        json(200, {
-          ...detail,
-          status: "idle",
-          current_turn_id: null,
-          pending_request_count: 0,
-          agent: {
-            id: AGENT_ID,
-            name: "Release helper",
-            release_version_no: 3,
-            release_label: "2026-10-30_14:30:28-2",
-            release_is_active: true,
-            archived: false,
-          },
-          attention: {
-            code: "CATALOG_MISMATCH",
-            reason: "connection_disabled",
-          },
-        }),
       [`GET /v1/sessions/${SESSION_ID}/pending-requests`]: () =>
         json(200, { answerable: true, items: [] }),
       [`GET /v1/sessions/${SESSION_ID}/turns`]: () =>
@@ -8527,15 +8385,12 @@ describe("session steps", () => {
 
   test("a step a lost worker cut off offers to continue in its place", async () => {
     renderAt(`/sessions/${SESSION_ID}`, {
-      ...detailRoutes,
-      [`GET /v1/sessions/${SESSION_ID}`]: () =>
-        json(200, {
-          ...detail,
-          status: "idle",
-          current_turn_id: null,
-          pending_request_count: 0,
-          attention: null,
-        }),
+      ...detailWith({
+        status: "idle",
+        current_turn_id: null,
+        pending_request_count: 0,
+        attention: null,
+      }),
       [`GET /v1/sessions/${SESSION_ID}/pending-requests`]: () =>
         json(200, { answerable: true, items: [] }),
       [`GET /v1/sessions/${SESSION_ID}/turns`]: () =>
@@ -8567,15 +8422,12 @@ describe("session steps", () => {
 
   test("a step whose worker went away says so with no cause, and what may remain beside the way on", async () => {
     renderAt(`/sessions/${SESSION_ID}`, {
-      ...detailRoutes,
-      [`GET /v1/sessions/${SESSION_ID}`]: () =>
-        json(200, {
-          ...detail,
-          status: "idle",
-          current_turn_id: null,
-          pending_request_count: 0,
-          attention: null,
-        }),
+      ...detailWith({
+        status: "idle",
+        current_turn_id: null,
+        pending_request_count: 0,
+        attention: null,
+      }),
       [`GET /v1/sessions/${SESSION_ID}/pending-requests`]: () =>
         json(200, { answerable: true, items: [] }),
       [`GET /v1/sessions/${SESSION_ID}/turns`]: () =>

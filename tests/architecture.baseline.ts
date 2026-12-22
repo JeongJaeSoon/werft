@@ -347,7 +347,6 @@ export const pathFixed: readonly string[] = [
   "apps/control-host/src/cli/demo-data.ts",
   "apps/control-host/src/cli/forget-lost-checkpoints.ts",
   "apps/control-host/src/cli/grants.ts",
-  "apps/control-host/src/cli/keys.ts",
   "apps/control-host/src/cli/session-archive.ts",
   "apps/control-host/src/cli/session-purge.ts",
   "apps/control-host/src/cli/settings.ts",
