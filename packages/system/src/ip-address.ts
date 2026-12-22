@@ -74,6 +74,28 @@ const METADATA_IPV6 = new Set([
   "fd00:0100:0000:0000:0000:0000:0100:0200", // Alibaba (cloud-init report, no official document)
 ]);
 
+// Public-range addresses that answer only inside one cloud. They are that
+// cloud's internal network, so they classify as private:
+//   IBM VPC, 161.26.0.0/16 and 166.8.0.0/14
+//     https://cloud.ibm.com/docs/vpc?topic=vpc-service-endpoints-for-vpc
+//   GCP private and restricted Google APIs, 199.36.153.4/30 and .8/30,
+//   2600:2d00:2:1000::/56 and :2000::/56
+//     https://docs.cloud.google.com/vpc/docs/configure-private-google-access
+function isCloudInternalIpv4(octets: number[]): boolean {
+  const [a = 0, b = 0, c = 0, d = 0] = octets;
+  if (a === 161 && b === 26) return true;
+  if (a === 166 && b >= 8 && b <= 11) return true;
+  return a === 199 && b === 36 && c === 153 && d >= 4 && d <= 11;
+}
+
+function isCloudInternalIpv6(bytes: number[]): boolean {
+  const prefix = [0x26, 0x00, 0x2d, 0x00, 0x00, 0x02];
+  return (
+    prefix.every((byte, index) => bytes[index] === byte) &&
+    (bytes[6] === 0x10 || bytes[6] === 0x20)
+  );
+}
+
 // Compared after lowercasing and dropping a trailing dot, before the name is
 // resolved. `metadata` and `instance-data.ec2.internal` are no provider's
 // documented name; they are kept as names a resolver may still answer.
@@ -94,7 +116,7 @@ export function isMetadataName(host: string): boolean {
 
 /**
  * Only the operator's own network reaches it, written as itself: IPv4
- * private or loopback, IPv6 `::1` or fc00::/7. An IPv4 address carried
+ * private or loopback, IPv6 `::1`, fc00::/7 or a cloud's internal range. An IPv4 address carried
  * inside IPv6 (`::ffff:10.0.0.1`, NAT64) is not, nor is link-local or a
  * metadata service.
  */
@@ -107,7 +129,7 @@ export function isPrivateAddress(address: string): boolean {
   const v6 = parseIpv6(address);
   if (v6 === null) return false;
   const loopback = v6.slice(0, 15).every((byte) => byte === 0) && v6[15] === 1;
-  if (loopback) return true;
+  if (loopback || isCloudInternalIpv6(v6)) return true;
   return ((v6[0] ?? 0) & 0xfe) === 0xfc && classifyIpv6(v6) !== "metadata";
 }
 
@@ -185,6 +207,7 @@ function classifyIpv4(octets: number[]): AddressClass {
   if (a === 192 && b === 168) return "private";
   // Carrier-grade NAT: another network's hosts, not the public internet.
   if (a === 100 && b >= 64 && b <= 127) return "private";
+  if (isCloudInternalIpv4(octets)) return "private";
   if (a === 169 && b === 254) return "link_local";
   if (a === 192 && b === 0 && c === 0) return "reserved";
   if (a === 192 && b === 0 && c === 2) return "reserved";
@@ -240,6 +263,7 @@ function classifyIpv6(bytes: number[]): AddressClass {
   if (at(0) === 0xff) return "multicast";
   if (at(0) === 0xfe && (at(1) & 0xc0) === 0x80) return "link_local";
   if ((at(0) & 0xfe) === 0xfc) return "private";
+  if (isCloudInternalIpv6(bytes)) return "private";
   // Only 2000::/3 is global unicast. The rest is unassigned or set aside:
   // the deprecated `::a.b.c.d`, `::ffff:0:a.b.c.d`, local NAT64
   // 64:ff9b:1::/48, discard-only 100::/64, site-local fec0::/10.

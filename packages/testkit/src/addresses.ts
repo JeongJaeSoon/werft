@@ -35,6 +35,10 @@ export const IPV4_RANGES: readonly [
   ["172.16.0.0", 12, "private"],
   ["192.168.0.0", 16, "private"],
   ["100.64.0.0", 10, "private"],
+  ["161.26.0.0", 16, "private"],
+  ["166.8.0.0", 14, "private"],
+  ["199.36.153.4", 30, "private"],
+  ["199.36.153.8", 30, "private"],
   ["169.254.0.0", 16, "link_local"],
   ["192.0.0.0", 24, "reserved"],
   ["192.0.2.0", 24, "reserved"],
@@ -74,6 +78,8 @@ export const IPV6_RANGES: readonly [
   ["2001:db8::", 32, "reserved"],
   ["2002::", 16, "reserved"],
   ["3fff::", 20, "reserved"],
+  ["2600:2d00:2:1000::", 56, "private"],
+  ["2600:2d00:2:2000::", 56, "private"],
   ["2000::", 3, "public"],
 ];
 
