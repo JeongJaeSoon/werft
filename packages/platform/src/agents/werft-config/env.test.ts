@@ -1,9 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import {
-  ENGINE_NAMES_CHECKED_AT,
-  unusableEnvNames,
-  usableEnv,
-} from "./env.ts";
+import { ENGINE_NAMES_CHECKED_AT, unusableEnvNames, usableEnv } from "./env.ts";
 
 const none = new Set<string>();
 

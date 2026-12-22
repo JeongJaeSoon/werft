@@ -10,10 +10,10 @@ import {
   type EnvironmentRun,
   environmentHash,
   environmentLine,
-  hasDueCommands,
-  quoted,
   environmentMoment,
   environmentStopped,
+  hasDueCommands,
+  quoted,
   type RepositoryCommands,
 } from "./environment-rule.ts";
 

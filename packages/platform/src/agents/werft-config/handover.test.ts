@@ -166,7 +166,10 @@ test("a resume-only repository is remembered at its session start", () => {
       start: [{ run: "serve", when: ["resume" as const] }],
     },
   };
-  const handover = repositoryHandover([{ ...later, handedOver: false }], options);
+  const handover = repositoryHandover(
+    [{ ...later, handedOver: false }],
+    options,
+  );
   expect(handover.instructions).toBeNull();
   expect(handover.deliveries).toMatchObject([{ due: false, said: false }]);
   const none = { ...later, config: { ...later.config, start: [] } };

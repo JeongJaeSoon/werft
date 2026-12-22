@@ -303,9 +303,11 @@ describe("the first repository Docker notice", () => {
   test("a manager of two workspaces sees only the asked workspace's notices", async () => {
     const other = await fixture(db);
     const manager = await f.person(null, "admin");
-    await db
-      .insert(schema.memberships)
-      .values({ userId: manager, workspaceId: other.workspaceId, role: "admin" });
+    await db.insert(schema.memberships).values({
+      userId: manager,
+      workspaceId: other.workspaceId,
+      role: "admin",
+    });
     await other.announce();
     expect(await f.web(manager)).toEqual([]);
     expect(await other.web(manager)).toHaveLength(1);

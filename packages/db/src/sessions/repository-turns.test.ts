@@ -277,18 +277,21 @@ test("a turn that parks for a person's answer is not judged", async () => {
 test.each([
   ["interrupted", TURN_INTERRUPTED_BEFORE_INPUT_REASON],
   ["failed", TURN_TIMEOUT_BEFORE_INPUT_REASON],
-] as const)("a worker whose input never reached the engine is told again (%s, %s)", async (status, reason) => {
-  const { sessionId } = await sessionWithConfig();
-  const turn = await firstTurn(sessionId);
-  await end(turn, turn.input.turn_id, status, reason);
-  const next = await turn.gateway.nextInput(
-    turn.worker.principal,
-    turn.worker.scope,
-  );
-  expect(next.input?.message).toContain("prepare-the-app");
-  // This worker's engine has the values already.
-  expect(next.input?.message).not.toContain(publicValue);
-});
+] as const)(
+  "a worker whose input never reached the engine is told again (%s, %s)",
+  async (status, reason) => {
+    const { sessionId } = await sessionWithConfig();
+    const turn = await firstTurn(sessionId);
+    await end(turn, turn.input.turn_id, status, reason);
+    const next = await turn.gateway.nextInput(
+      turn.worker.principal,
+      turn.worker.scope,
+    );
+    expect(next.input?.message).toContain("prepare-the-app");
+    // This worker's engine has the values already.
+    expect(next.input?.message).not.toContain(publicValue);
+  },
+);
 
 test("a look-around turn between two of a person's does not hand the commands again", async () => {
   const { sessionId } = await sessionWithConfig("third");

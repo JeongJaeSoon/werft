@@ -466,7 +466,9 @@ test.each([
     if (reported) await store.record(grant, failure);
     await closeTurn(status);
     expect((await commandHistory(db, id, "web")).runs).toHaveLength(counted);
-    expect((await commandHistory(db, id, "web")).handedOver).toBe(counted === 1);
+    expect((await commandHistory(db, id, "web")).handedOver).toBe(
+      counted === 1,
+    );
   },
 );
 
