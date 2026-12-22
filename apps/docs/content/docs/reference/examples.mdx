@@ -54,10 +54,10 @@ bun examples/sdk-discovery/src/discover.ts
 | `sessions.close` | 모든 세션 샘플 |
 | `sessions.pushRequests.create`·`list`·`get`·`openPullRequest`·`commentPullRequest` | push |
 | `receipts.get`, `waitForReceipt` | control, close, push(모든 세션 샘플) |
-| `waitForTurn`(`onRequest`), `waitForPushRequest` | push |
+| `waitForTurn`, `waitForPushRequest` | push |
 | `closeResult`, `closeBlocked`, `isClosing`, `CLOSE_BLOCKED`, `SESSION_ADMISSION_CLOSING`, `SESSION_CLOSING` | close |
 | `isApiError`, `APIError`(`status`·`code`·`retryable`·`requestId`·`details`) | 모든 샘플 |
 | `WerftError`, `ConnectionError`, `TimeoutError`, `AbortedError`, `idempotencyKey`, `attempts` | reliability |
 | `TurnBlockedError` | control |
 
-공개 타입(`ClientOptions`, `Page`, `EventStream`, `StreamOptions`, `RequestOptions`, `MutationOptions`, `PendingRequestHandlers`, `CloseParams`, `CloseReceiptResult`, `CloseBlockedAttention`, `ClientErrorCode`)은 각 샘플에서 직접 사용한다. `sessions.requests.answer`, `answerPending`, `waitForTurn`의 `onAnswer`는 워크스페이스 키로 답하면 `403 FORBIDDEN`(`reason_code: web_session_required`)이므로 샘플이 없으며, 웹 콘솔이나 Slack에서 로그인한 사람이 답한다.
+공개 타입(`ClientOptions`, `Page`, `EventStream`, `StreamOptions`, `RequestOptions`, `MutationOptions`, `CloseParams`, `CloseReceiptResult`, `CloseBlockedAttention`, `ClientErrorCode`)은 각 샘플에서 직접 사용한다. API 키는 권한 요청과 질문에 답하지 못하므로 SDK에는 답하는 메서드가 없고, 웹 콘솔이나 Slack에서 로그인한 사람이 답한다.
