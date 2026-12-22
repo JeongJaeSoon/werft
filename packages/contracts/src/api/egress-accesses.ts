@@ -39,13 +39,21 @@ const egressAccessLineSchema = z.object({
   bytes_received: z.number().int().nonnegative(),
 });
 
+/**
+ * `allowed_by` of an address no allowed address listed, opened read-only
+ * because public web read is on. The colon keeps it apart from every host an
+ * allowed address can name.
+ */
+export const ALLOWED_BY_PUBLIC_WEB_READ = "public:web_read";
+
 export const sessionEgressAccessSchema = egressAccessLineSchema.extend({
   /** Null for a way out outside a turn, such as the clone a session starts with. */
   turn_id: turnIdSchema.nullable(),
   /**
    * What opened a `forward` address other than a row for its exact host: the
-   * wildcard row's host (`*.example.com`). Absent otherwise, and from an api
-   * before the field.
+   * wildcard row's host (`*.example.com`), or `public:web_read` when no row
+   * listed it and public web read opened it. Absent otherwise, and from an
+   * api before the field.
    */
   allowed_by: z.string().min(1).optional(),
 });

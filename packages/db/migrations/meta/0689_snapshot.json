@@ -1,5 +1,5 @@
 {
-  "id": "5fa6b7de-b2a1-4efd-a238-6fa77bf18828",
+  "id": "3783ebe8-5a40-4dbb-b9e0-215d88ef3d1a",
   "prevId": "2d6b67fa-4532-4af9-af6b-b2f08ed69262",
   "version": "7",
   "dialect": "postgresql",
@@ -5899,6 +5899,13 @@
           "notNull": true,
           "default": false
         },
+        "public_web_read": {
+          "name": "public_web_read",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
         "memory_access": {
           "name": "memory_access",
           "type": "text",
@@ -8955,19 +8962,6 @@
         "task_effect": {
           "name": "task_effect",
           "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "task_failures": {
-          "name": "task_failures",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
-        },
-        "task_failed_at": {
-          "name": "task_failed_at",
-          "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
         },
@@ -26718,6 +26712,13 @@
         },
         "host_truncated": {
           "name": "host_truncated",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "credential_route": {
+          "name": "credential_route",
           "type": "boolean",
           "primaryKey": false,
           "notNull": true,
