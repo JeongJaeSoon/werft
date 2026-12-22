@@ -269,6 +269,7 @@ async function makeAgent() {
       slug: `stop-resume-${tag}`,
       name: `Stop Resume ${tag}`,
       managing_team_id: team,
+      monthly_budget_usd: 1000,
       card,
     },
   });

@@ -177,7 +177,7 @@ CARD='{"role":"verify helper","instructions":"Answer briefly.","language":"ko","
 TEAM=$(ap_web POST /v1/teams '{"name":"verify"}' | head -1 | jq -r .team.id)
 ME=$(ap_web GET /v1/auth/me | head -1 | jq -r .user.id)
 ap_web POST "/v1/teams/$TEAM/members" "$(jq -nc --arg u "$ME" '{user_id:$u}')"
-AGENT=$(ap_web POST /v1/agents "$(jq -nc --argjson c "$CARD" --arg t "$TEAM" '{slug:"verify-helper",name:"Verify Helper",managing_team_id:$t,card:$c}')")
+AGENT=$(ap_web POST /v1/agents "$(jq -nc --argjson c "$CARD" --arg t "$TEAM" '{slug:"verify-helper",name:"Verify Helper",managing_team_id:$t,monthly_budget_usd:1000,card:$c}')")   # with no budget an agent runs for no one (409 agent_budget_zero)
 printf '%s\n' "$AGENT"
 AID=$(printf '%s\n' "$AGENT" | head -1 | jq -r .agent.id)
 printf 'AID=%s\n' "$AID"

@@ -82,7 +82,7 @@ printf 'OFFC=%s\n' "$(jq -r --arg n z1-off '.channels[] | select(.name == $n) | 
 ```sh
 # Actor: owner.
 ap_as owner
-ap_web PUT "/v1/agents/$AID/budget-limit" '{"cost_usd":null,"tokens":5000000}' | tail -1
+ap_web PUT "/v1/agents/$AID/budget-limit" '{"cost_usd":1000}' | tail -1
 ap_web PUT "/v1/agents/$AID/slack-bindings" "{\"channel_id\":\"$MAIN\",\"mode\":\"on\",\"home\":true}" | tail -1
 ap_web PUT "/v1/agents/$AID/slack-bindings" "{\"channel_id\":\"$SPK\",\"mode\":\"on\",\"listen\":\"free\",\"m1_judgments_per_hour\":60}" | tail -1
 ap_web PUT "/v1/agents/$AID/slack-bindings" "{\"channel_id\":\"$OFFC\",\"mode\":\"on\",\"listen\":\"off\"}" | tail -1

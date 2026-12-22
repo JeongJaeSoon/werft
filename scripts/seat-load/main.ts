@@ -241,6 +241,8 @@ async function makeAgent(slug: string) {
       slug,
       name: slug,
       managing_team_id: team.id,
+      // An agent with no budget runs for no one: one the scene never reaches.
+      monthly_budget_usd: 1_000_000,
       card: {
         role: "load",
         instructions: "Do what the scripted prompt says.",

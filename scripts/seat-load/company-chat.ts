@@ -302,12 +302,6 @@ export async function setUpChat(setup: ChatSetup): Promise<Channel[]> {
   // One at a time: each install rewrites the workspace's Slack state.
   for (let index = 0; index < chat.channels; index += 1) {
     const { agentId } = await setup.makeAgent(`seat-${setup.tag}-ch${index}`);
-    // An agent's own calls (the judgments of overheard posts) are refused
-    // while it has no budget: one the scene never reaches.
-    await ownerSend("PUT", `/v1/agents/${agentId}/budget-limit`, {
-      cost_usd: null,
-      tokens: 1_000_000_000_000,
-    });
     await ownerSend("POST", `/v1/agents/${agentId}/slack/app`);
     const app = (await ownerSend("GET", `/v1/agents/${agentId}/slack/app`)).json
       .slack_app as { app_id: string };
