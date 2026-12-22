@@ -88,19 +88,16 @@ test("no source outside the catalogs names a settings menu by its old name", () 
   expect(stale.sort()).toEqual(ALLOWED_LINES);
 }, 60_000);
 
-// The two places the test above leaves out: apps/docs and the session messages.
-test("neither the docs site nor the session messages say security level", () => {
+// The one place the test above leaves out: the session messages.
+test("the session messages do not say security level", () => {
   const tracked = Bun.spawnSync(
-    ["git", "ls-files", "apps/docs/content", "packages/react/src/messages"],
+    ["git", "ls-files", "packages/react/src/messages"],
     { cwd: root },
   )
     .stdout.toString()
     .split("\n")
-    .filter((path) => /\.(mdx|ts)$/.test(path) && !path.includes(".test."));
+    .filter((path) => path.endsWith(".ts") && !path.includes(".test."));
   expect(tracked).toContain("packages/react/src/messages/sessions.ts");
-  expect(tracked).toContain(
-    "apps/docs/content/docs/run-server/self-hosting/kubernetes.mdx",
-  );
   const stale = tracked.filter((path) => {
     const text = readFileSync(join(root, path), "utf8");
     return Object.values(OLD_ISOLATION_NAMES).some((old) => old.test(text));
