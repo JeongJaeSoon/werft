@@ -148,7 +148,10 @@ function harness(state: Partial<GitHubMcpSessionState> = {}) {
     authorizerFails: boolean;
     /** What the authorizer was asked of the person who gave an allow. */
     judged: Parameters<AuthorizationPolicy["authorize"]>[0][];
+    /** What was logged of an authorizer that threw. */
+    judgeErrors: { message: string; sessionId: string; requestId: string }[];
   } = {
+    judgeErrors: [],
     approval: { kind: "not_needed" },
     approvalsAsked: [],
     approverMayApprove: true,
@@ -488,6 +491,11 @@ function harness(state: Partial<GitHubMcpSessionState> = {}) {
         };
       },
     },
+    onJudgeError: (error, context) =>
+      control.judgeErrors.push({
+        message: error instanceof Error ? error.message : "",
+        ...context,
+      }),
   });
   const call = (name: string, args: unknown) =>
     handle(
@@ -2505,6 +2513,13 @@ describe("a call the engine asks a person for", () => {
         payload(await h.call("submit_review", review)).body.refusal?.details,
       ).toEqual(changed);
       expect(h.forge.reviews).toEqual([]);
+      expect(h.control.judgeErrors).toEqual([
+        {
+          message: "storage unavailable",
+          sessionId: SESSION,
+          requestId: "req-1",
+        },
+      ]);
     });
 
     test("a one-time allow whose giver is not on record runs nothing", async () => {
@@ -2514,6 +2529,7 @@ describe("a call the engine asks a person for", () => {
         payload(await h.call("submit_review", review)).body.refusal?.details,
       ).toEqual(changed);
       expect(h.forge.reviews).toEqual([]);
+      expect(h.control.judgeErrors).toEqual([]);
     });
   });
 

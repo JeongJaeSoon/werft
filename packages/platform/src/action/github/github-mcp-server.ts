@@ -117,11 +117,17 @@ export function createGitHubMcpServer(deps: {
     error: unknown,
     context: { tool: GitHubMcpTool; sessionId: string; requestId: string },
   ) => void;
+  /** Where a policy that throws while judging a kept allow is logged. */
+  onJudgeError?: (
+    error: unknown,
+    context: { sessionId: string; requestId: string },
+  ) => void;
 }) {
   const dispatchTool = createToolDispatcher({
     handlers: GITHUB_TOOL_HANDLERS,
     store: deps.store,
     authorization: deps.authorization,
+    ...(deps.onJudgeError && { onJudgeError: deps.onJudgeError }),
     services: (sessionId) =>
       deps.services(sessionBoundAuthorization(sessionId)),
   });

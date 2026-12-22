@@ -1643,6 +1643,13 @@ const githubMcp = createGitHubMcpServer({
       request_id: requestId,
       error: error instanceof Error ? error.name : "error",
     }),
+  // The call is refused as unapproved; this tells a store fault apart.
+  onJudgeError: (error, { sessionId, requestId }) =>
+    logger.warn("GitHub MCP approval could not be judged", {
+      session_id: sessionId,
+      request_id: requestId,
+      error: error instanceof Error ? error.name : "error",
+    }),
   services: (bound) => ({
     pushRequests: pushRequestsFor(bound),
     pullRequests: pullRequestsFor(bound),

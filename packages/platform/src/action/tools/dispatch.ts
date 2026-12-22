@@ -219,6 +219,11 @@ export function createToolDispatcher(deps: {
   >;
   /** What a kept allow is judged again on (`callApproved`). */
   authorization: AuthorizationPolicy;
+  /** Where a policy that throws while judging a kept allow is logged. */
+  onJudgeError?: (
+    error: unknown,
+    context: { sessionId: string; requestId: string },
+  ) => void;
   /** The session services for a call bound to this session. */
   services: (sessionId: string) => GitHubMcpServices;
 }) {

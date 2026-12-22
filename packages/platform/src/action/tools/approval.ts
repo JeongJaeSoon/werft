@@ -16,7 +16,8 @@ import type {
  * Whether the person who gave an allow may still approve in the session, as
  * the gateway judges one (judgeAllow): their Slack click's channel no longer
  * stands in for the member check. A subject or a read that cannot be had is
- * a no.
+ * a no; a policy that throws is told to onError, so a store fault is not
+ * mistaken for a person who may no longer approve.
  */
 export async function allowStillStands(
   authorization: AuthorizationPolicy,
@@ -26,6 +27,7 @@ export async function allowStillStands(
     allow: GivenAllow;
     requestId: string;
   },
+  onError?: (error: unknown) => void,
 ): Promise<boolean> {
   const subject = authorizationSubjectSchema.safeParse(call.allow.subject);
   if (!subject.success) return false;
@@ -43,7 +45,10 @@ export async function allowStillStands(
       request_id: call.requestId,
     });
     return decision.outcome === "allow";
-  } catch {
+  } catch (error) {
+    try {
+      onError?.(error);
+    } catch {}
     return false;
   }
 }
@@ -62,6 +67,10 @@ export async function callApproved(
   deps: {
     store: Pick<GitHubMcpStore, "spendApproval">;
     authorization: AuthorizationPolicy;
+    onJudgeError?: (
+      error: unknown,
+      context: { sessionId: string; requestId: string },
+    ) => void;
   },
   call: {
     grant: { sessionId: string; attemptId: string };
@@ -86,13 +95,16 @@ export async function callApproved(
   });
   if (approval.kind === "not_needed") return null;
   if (approval.kind === "none") return "approval_missing";
+  const context = {
+    sessionId: call.grant.sessionId,
+    requestId: call.requestId,
+  };
   const judged = (allow: GivenAllow) =>
-    allowStillStands(deps.authorization, {
-      sessionId: call.grant.sessionId,
-      ownerScope: approval.ownerScope,
-      allow,
-      requestId: call.requestId,
-    });
+    allowStillStands(
+      deps.authorization,
+      { ...context, ownerScope: approval.ownerScope, allow },
+      (error) => deps.onJudgeError?.(error, context),
+    );
   if (approval.kind === "spent") {
     return (await judged(approval.allow)) ? null : "approval_changed";
   }
