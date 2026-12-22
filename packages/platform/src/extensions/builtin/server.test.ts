@@ -5,6 +5,7 @@ import { WERFT_MCP_INSTRUCTIONS } from "./instructions.ts";
 import { type WerftMcpPart, werftTool } from "./part.ts";
 import { docsPart } from "./parts/docs.ts";
 import { guidePart } from "./parts/guide.ts";
+import { repositoryCommandsPart } from "./parts/repository-commands.ts";
 import { statusPart } from "./parts/status.ts";
 import {
   createWerftMcpServer,
@@ -15,6 +16,53 @@ import {
 const GRANT = { sessionId: "session-1", attemptId: "att_1" };
 // Built here, so no file holds a value shaped like a credential.
 const TOKEN = `gh${"p"}_${"A1b2C3d4".repeat(5)}`;
+
+test("a delivery exposes one write tool and only fixed outcomes cross its boundary", async () => {
+  let delivered = false;
+  const recorded: unknown[] = [];
+  const call = serverOf([
+    repositoryCommandsPart({
+      available: async (grant) =>
+        delivered && grant.attemptId === GRANT.attemptId,
+      async record(grant, input) {
+        recorded.push({ grant, input });
+        return input.outcome;
+      },
+    }),
+  ]);
+  const name = "report_repository_commands";
+  const send = (args: unknown) => call("tools/call", { name, arguments: args });
+  const args = { repository: "web", outcome: "failed" };
+  expect((await call("tools/list")).result?.tools).toEqual([]);
+  expect((await send(args)).error?.message).toBe("Unknown tool");
+  delivered = true;
+  expect((await call("tools/list")).result?.tools).toMatchObject([
+    {
+      name,
+      annotations: { readOnlyHint: false },
+      inputSchema: { additionalProperties: false },
+    },
+  ]);
+  for (const extra of [
+    { output: TOKEN },
+    { [TOKEN]: TOKEN },
+    { outcome: "no_result" },
+    { sessionId: TOKEN },
+  ]) {
+    const invalid = await send({ ...args, ...extra });
+    expect(invalid.result?.isError).toBe(true);
+    expect(JSON.stringify(invalid)).not.toContain(TOKEN);
+  }
+  expect(recorded).toEqual([]);
+  for (const outcome of ["succeeded", "failed", "refused"]) {
+    const input = { ...args, outcome };
+    expect((await send(input)).result?.structuredContent).toEqual({ outcome });
+    expect(recorded.at(-1)).toEqual({
+      grant: { ...GRANT, requestId: "req-1" },
+      input,
+    });
+  }
+});
 
 type Answer = {
   result?: Record<string, unknown>;

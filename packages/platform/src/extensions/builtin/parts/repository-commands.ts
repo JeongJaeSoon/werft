@@ -1,0 +1,52 @@
+import { z } from "zod";
+import type { WerftMcpCall, WerftMcpPart } from "../part.ts";
+
+const report = z.strictObject({
+  repository: z.string().min(1).max(512),
+  outcome: z.enum(["succeeded", "failed", "refused"]),
+});
+
+type Report = z.infer<typeof report>;
+type Grant = Pick<WerftMcpCall, "sessionId" | "attemptId">;
+
+export interface RepositoryCommandStore {
+  available(grant: Grant): Promise<boolean>;
+  record(grant: Grant, input: Report): Promise<Report["outcome"] | null>;
+}
+
+export function repositoryCommandsPart(
+  store: RepositoryCommandStore,
+): WerftMcpPart {
+  return {
+    tools: [
+      {
+        name: "report_repository_commands",
+        description:
+          "Report the outcome of this turn's setup and start commands once per repository. Use its exact name from the instructions. If permission was denied, report refused. Never send command output. The first outcome stands.",
+        inputSchema: z.toJSONSchema(report, { io: "input" }),
+        reportable: (grant) => store.available(grant),
+        async call(args, grant) {
+          // An unrecognized field name can itself contain output. Never echo it.
+          const parsed = report.safeParse(args);
+          const result = parsed.success
+            ? await store.record(grant, parsed.data)
+            : null;
+          if (result === null)
+            return {
+              isError: true,
+              content: [
+                {
+                  type: "text",
+                  text: "Expected a repository from this turn and its outcome.",
+                },
+              ],
+            };
+          return {
+            content: [{ type: "text", text: result }],
+            structuredContent: { outcome: result },
+          };
+        },
+      },
+    ],
+  };
+}

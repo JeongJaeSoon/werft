@@ -14,13 +14,15 @@ export type WerftMcpToolResult = {
 };
 
 /**
- * A tool of the built-in `werft` server. Every one reads only, and answers
+ * A tool of the built-in `werft` server. Every one answers
  * with no secret value: a token, a key or a credential is never part of a
  * result, only whether one is set. The server masks what looks like one on
  * the way out, as a second line and not as the way to keep it out.
  */
 export type WerftMcpTool = {
   name: string;
+  /** A report is visible only while its delivery is current. */
+  reportable?: (call: WerftMcpCall) => Promise<boolean>;
   /** When to use it, what it returns and what it never returns, with example questions. */
   description: string;
   /** JSON Schema of the arguments; an object at its root. */
