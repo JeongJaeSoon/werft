@@ -20,6 +20,7 @@ import { managingWrite, requirePermitted } from "./require-permitted.ts";
 import {
   EMERGENCY_ADMIN,
   NOT_FOUND,
+  PRIMARY_OWNER,
   SessionServiceError,
 } from "./service-errors.ts";
 
@@ -75,6 +76,7 @@ const REFUSALS = {
       "The workspace must keep at least one live admin",
     ),
   emergency_admin: EMERGENCY_ADMIN,
+  primary_owner: PRIMARY_OWNER,
   self_protected: () =>
     new SessionServiceError(
       "SELF_PROTECTED",
@@ -192,6 +194,7 @@ export function createInviteService(deps: {
         ...page,
         items: page.items.map((row) => ({
           ...memberView(row),
+          primary_owner: row.primaryOwner,
           actions: memberActions(viewer, row),
           administered_agents: row.administeredAgents,
           last_active_at: row.lastActiveAt?.toISOString() ?? null,

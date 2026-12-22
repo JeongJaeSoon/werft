@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { releaseLabelSchema } from "../agents/agents.ts";
+import { securityLevelSchema } from "../agents/isolation.ts";
 import {
   slackPermalinkSchema,
   slackStartChannelSchema,
@@ -845,6 +846,14 @@ export const sessionDetailSchema = sessionSummarySchema.extend({
   egress_accesses_readable: z.boolean().optional().meta({
     description:
       "Whether the caller may read `GET /v1/sessions/{id}/egress-accesses`: an admin of the workspace or of the session's agent. Absent from a server older than the field.",
+  }),
+  isolation_level: securityLevelSchema.nullable().optional().meta({
+    description:
+      "The isolation level of the worker running the session now. Null while no worker runs it. Absent from a server older than the field.",
+  }),
+  launch_records_readable: z.boolean().optional().meta({
+    description:
+      "Whether the caller may read `GET /v1/sessions/{id}/launch-records`: an admin of the workspace or of the session's agent. Absent from a server older than the field.",
   }),
   worker_runtime: sessionWorkerRuntimeSchema.optional().meta({
     description:

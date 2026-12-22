@@ -710,6 +710,17 @@ export function droppedInputLine(
   ].join("\n");
 }
 
+// What the startup's earlier turn and this attempt's turns left unsaid, as one.
+export function unsaidOf(
+  earlier: MemoryDropped | undefined,
+  dropped: readonly string[],
+): MemoryDropped {
+  return {
+    paths: [...new Set([...(earlier?.paths ?? []), ...dropped])],
+    more: earlier?.more ?? 0,
+  };
+}
+
 // Half a request: the release's other fields fit beside it.
 const RELEASE_DROPPED_MAX_BYTES = REQUEST_BODY_MAX_BYTES / 2;
 

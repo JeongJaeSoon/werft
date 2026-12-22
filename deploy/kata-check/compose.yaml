@@ -1,0 +1,19 @@
+services:
+  db:
+    image: postgres:18-alpine@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?run.sh sets it}
+    healthcheck:
+      # TCP, because the init-time server listens on the unix socket only.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres"]
+      interval: 2s
+      timeout: 3s
+      retries: 60
+  client:
+    image: postgres:18-alpine@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      PGPASSWORD: ${POSTGRES_PASSWORD:?run.sh sets it}
+    command: ["psql", "-h", "db", "-U", "postgres", "-tAc", "SELECT 1"]
