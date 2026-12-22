@@ -783,7 +783,7 @@ start_apps() {
   else
     ! conversation_runtime_wanted \
       || log "conversation runtime: left out, the release's worker image is not a Claude one"
-    [ "${1:-}" = --no-recreate ] || remove_runtimes
+    remove_runtimes
   fi
   log "readyz: $(readyz)"
 }
