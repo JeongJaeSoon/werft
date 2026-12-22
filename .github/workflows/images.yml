@@ -351,12 +351,13 @@ jobs:
           if-no-files-found: error
 
   # The docker slot runs the official dind image the chart pins by digest
-  # (ap.dockerImage), never built here. Scanned as pinned wherever the verdict
-  # takes every image (daily, manual and tag runs): a fix is a new tag and its
-  # digest, changed together on that one line.
+  # (ap.dockerImage), never built here. Scanned as pinned in the daily and
+  # manual runs, whose verdict opens the daily issue on a finding; a release
+  # does not wait on it. A fix is a new tag and its digest, changed together
+  # on that one line.
   docker-slot-scan:
     needs: plan
-    if: needs.plan.outputs.images == 'build' && github.event_name != 'pull_request' && !(github.event_name == 'push' && github.ref == 'refs/heads/main')
+    if: needs.plan.outputs.images == 'build' && contains(fromJSON('["schedule","workflow_dispatch"]'), github.event_name)
     runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
     timeout-minutes: 15
     strategy:

@@ -213,8 +213,6 @@ describe("supply-chain-verdict.sh", () => {
     "worker-arm64": result,
     "egress-proxy-amd64": result,
     "egress-proxy-arm64": result,
-    "docker-slot-amd64": result,
-    "docker-slot-arm64": result,
     npm: result,
   });
 
@@ -265,21 +263,49 @@ describe("supply-chain-verdict.sh", () => {
     expect(run.out).toContain("::error::worker-arm64: no result");
   });
 
-  test("the full verdict needs the pinned dind image's scan on each arch, a pull request's none", async () => {
-    for (const arch of ["amd64", "arm64"]) {
-      const { [`docker-slot-${arch}`]: _, ...rest } = all("clean");
-      const run = await verdict(rest, "warn");
-      expect(run.code).toBe(1);
-      expect(run.out).toContain(`::error::docker-slot-${arch}: no result`);
+  test("the daily and manual verdicts judge the pinned dind image on each arch, a release's does not wait on it", async () => {
+    const slot = {
+      "docker-slot-amd64": "clean",
+      "docker-slot-arm64": "clean",
+    };
+    for (const event of ["schedule", "workflow_dispatch"]) {
+      const env = { GITHUB_EVENT_NAME: event };
+      expect(
+        (await verdict({ ...all("clean"), ...slot }, "fail", "[]", env)).code,
+      ).toBe(0);
+      for (const arch of ["amd64", "arm64"]) {
+        const { [`docker-slot-${arch}`]: _, ...rest } = slot;
+        const run = await verdict(
+          { ...all("clean"), ...rest },
+          "warn",
+          "[]",
+          env,
+        );
+        expect(run.code).toBe(1);
+        expect(run.out).toContain(`::error::docker-slot-${arch}: no result`);
+      }
+      const found = {
+        ...all("clean"),
+        ...slot,
+        "docker-slot-arm64": "found 1",
+      };
+      expect((await verdict(found, "fail", "[]", env)).code).toBe(1);
     }
-    const pr = Object.fromEntries(
-      Object.entries(all("clean")).filter(
-        ([name]) => name.endsWith("amd64") && !name.startsWith("docker-slot"),
-      ),
-    );
-    expect(
-      (await verdict({ ...pr, npm: "clean" }, "fail", "[]", {}, "amd64")).code,
-    ).toBe(0);
+    for (const [event, scope] of [
+      ["push", "all"],
+      ["pull_request", "amd64"],
+      ["schedule", "dependencies"],
+    ]) {
+      const run = await verdict(
+        { ...all("clean"), "docker-slot-arm64": "found 1" },
+        "fail",
+        "[]",
+        { GITHUB_EVENT_NAME: event ?? "" },
+        scope,
+      );
+      expect(run.code).toBe(0);
+      expect(run.out).not.toContain("docker-slot");
+    }
   });
 
   test("a result without its arch stands in for neither", async () => {
@@ -526,12 +552,12 @@ describe("images.yml supply-chain", () => {
     );
   });
 
-  test("scans the one dind image the chart pins, on both arches, wherever the verdict takes every image", async () => {
+  test("scans the one dind image the chart pins, on both arches, in the daily and manual runs", async () => {
     const scan = workflow.jobs["docker-slot-scan"] as Job & {
       strategy?: { matrix?: { arch?: string[] } };
     };
     expect(scan.if).toBe(
-      "needs.plan.outputs.images == 'build' && github.event_name != 'pull_request' && !(github.event_name == 'push' && github.ref == 'refs/heads/main')",
+      "needs.plan.outputs.images == 'build' && contains(fromJSON('[\"schedule\",\"workflow_dispatch\"]'), github.event_name)",
     );
     expect(scan.strategy?.matrix?.arch).toEqual(["amd64", "arm64"]);
     const command = scan.steps?.find(

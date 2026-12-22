@@ -41,8 +41,7 @@ fi
 # cannot pass as "nothing to build".
 scope=${3:-all}
 case "$scope" in
-  # docker-slot: the dind image the chart pins (images.yml docker-slot-scan).
-  all) scans=({control-host,worker,egress-proxy,docker-slot}-{amd64,arm64} npm) ;;
+  all) scans=({control-host,worker,egress-proxy}-{amd64,arm64} npm) ;;
   amd64) scans=({control-host,worker,egress-proxy}-amd64 npm) ;;
   dependencies) scans=(npm) ;;
   *) echo "::error::unknown scan scope"; exit 2 ;;
@@ -87,6 +86,13 @@ if [ -n "${IMAGES_PLAN+x}" ]; then
       ;;
   esac
 fi
+
+# The dind image the chart pins for the docker slot (images.yml
+# docker-slot-scan): not an image Werft releases, so only the daily and manual
+# runs judge it, where a finding opens the daily issue; no release waits on it.
+case "${scope}:${GITHUB_EVENT_NAME:-}" in
+  all:schedule | all:workflow_dispatch) scans+=(docker-slot-amd64 docker-slot-arm64) ;;
+esac
 
 found=0
 missing=0
