@@ -20,7 +20,6 @@ import {
   GitHubAppCheckError,
   type GitHubAppCredential,
   type GitHubConnectionSource,
-  type GitHubGateStore,
   GitHubPermissionError,
   type PushRefusalRecord,
   type PushRequestStore,
@@ -389,6 +388,13 @@ describe("a GitHub App connection", () => {
     expect(next.fresh).toBe(true);
     expect(next.credential.password).not.toBe(first.credential.password);
     expect(github.tokenRequests.length).toBe(before + 1);
+
+    connection.installationChanged?.(1, true);
+    connection.installationChanged?.(1, false);
+    expect((await connection.credential(repo, WRITE, "session")).fresh).toBe(
+      true,
+    );
+    expect(github.tokenRequests.length).toBe(before + 2);
   });
 
   test("a missed suspend response or deleted installation cannot reuse cached credentials", async () => {
@@ -626,7 +632,9 @@ describe("session writes under a stopped installation", () => {
               },
             }),
             recordReceipt: async () => "github-receipt",
-          } as GitHubGateStore,
+            findDispatch: async () => null,
+            ownPullRequest: async () => null,
+          },
         });
         const webhookSecret = "fixture-only-webhook-secret";
         const delivery = createGitHubWebhookDeliveries({

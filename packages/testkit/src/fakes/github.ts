@@ -466,7 +466,13 @@ export async function startFakeGitHub(
       token = /^(?:token|Bearer) (.+)$/i.exec(authorization ?? "")?.[1];
     }
     const found = token === undefined ? undefined : issued.get(token);
-    if (!token || !found || found.expiresAt <= now() || deleted || suspended)
+    if (
+      !token ||
+      !found ||
+      found.expiresAt <= now() ||
+      installationDeleted(found.appId) ||
+      installationSuspended(found.appId)
+    )
       return undefined;
     return [token, found];
   }
@@ -499,11 +505,11 @@ export async function startFakeGitHub(
       appId === second?.appId
         ? installationId === second.installationId
         : installationId !== second?.installationId;
-    if (!ownInstallation || deleted) {
+    if (!ownInstallation || installationDeleted(appId)) {
       record(404);
       return Response.json({ message: "Not Found" }, { status: 404 });
     }
-    if (suspended) {
+    if (installationSuspended(appId)) {
       record(403);
       return Response.json(
         { message: "Installation suspended" },
@@ -630,6 +636,11 @@ export async function startFakeGitHub(
   const appFailures = new Map<number, number>();
   let suspended = false;
   let deleted = false;
+  let firstSuspended = false;
+  const installationDeleted = (appId: number) =>
+    appId === options.appId && deleted;
+  const installationSuspended = (appId: number) =>
+    suspended || (appId === options.appId && firstSuspended);
   let installationId = options.installationId ?? 1;
   let firstInstalledOn = options.installedOn;
   const setInstallation = (change: {
@@ -639,7 +650,7 @@ export async function startFakeGitHub(
     if (change.id !== undefined) {
       installationId = change.id;
       deleted = false;
-      suspended = false;
+      firstSuspended = false;
     }
     if ("installedOn" in change) firstInstalledOn = change.installedOn;
   };
@@ -1447,14 +1458,18 @@ export async function startFakeGitHub(
         owner: { login: "fake-owner", type: "Organization" },
       });
     }
+    const removed = installationDeleted(app.id);
+    const suspendedAt = installationSuspended(app.id)
+      ? "2026-11-01T00:00:00Z"
+      : null;
     if (repository) {
       const key = `${repository[1]}/${repository[2]}`;
-      return !deleted && served.has(key) && installedOn(app.id, key)
+      return !removed && served.has(key) && installedOn(app.id, key)
         ? Response.json({
             id: app.installation,
             app_id: app.id,
             permissions: app.permissions,
-            suspended_at: suspended ? "2026-11-01T00:00:00Z" : null,
+            suspended_at: suspendedAt,
           })
         : Response.json({ message: "Not Found" }, { status: 404 });
     }
@@ -1471,14 +1486,14 @@ export async function startFakeGitHub(
       html_url: `${origin()}/organizations/${owner}/settings/installations/${app.installation}`,
       permissions: app.permissions,
       created_at: installationCreatedAt,
-      suspended_at: suspended ? "2026-11-01T00:00:00Z" : null,
+      suspended_at: suspendedAt,
     };
     if (one) {
-      return !deleted && Number(one[1]) === app.installation
+      return !removed && Number(one[1]) === app.installation
         ? Response.json(installation)
         : Response.json({ message: "Not Found" }, { status: 404 });
     }
-    return Response.json(deleted ? [] : [installation]);
+    return Response.json(removed ? [] : [installation]);
   }
 
   const server = Bun.serve({
@@ -1524,7 +1539,17 @@ export async function startFakeGitHub(
           );
         }
         deleted = action === "deleted";
-        suspended = action === "suspend";
+        firstSuspended = action === "suspend";
+        if (deleted || firstSuspended) {
+          for (const [token, credential] of issued) {
+            if (
+              credential.appId === options.appId &&
+              credential.installationId === installationId
+            ) {
+              issued.delete(token);
+            }
+          }
+        }
         return Response.json({
           action,
           installation: { id: installationId, app_id: options.appId },
