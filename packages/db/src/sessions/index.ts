@@ -21,6 +21,7 @@ export {
   setAsideReclaimable,
 } from "./dormant.ts";
 export { CLOSE, openDrainReceipt } from "./drain.ts";
+export { createPostgresEgressForwardRead } from "./egress-forward.ts";
 export {
   cancelWaitingRequests,
   cutTurnsOf,
@@ -62,12 +63,7 @@ export {
   CHECKPOINT_OBJECTS_LOST_REASON,
   holdForLostCheckpoints,
 } from "./lost-checkpoints.ts";
-export { createPostgresEgressForwardRead } from "./egress-forward.ts";
 export { creatorOf, runningTurnId } from "./mcp-egress.ts";
-export {
-  requesterSlackKindOf,
-  type SessionPlaceParticipation,
-} from "./workspace-mcp-egress.ts";
 export {
   lockSessionUnlessClosed,
   markMemoryMounted,
@@ -335,3 +331,7 @@ export {
   readCheckpointPointer,
   type WorkerSources,
 } from "./worker-unit-of-work.ts";
+export {
+  requesterSlackKindOf,
+  type SessionPlaceParticipation,
+} from "./workspace-mcp-egress.ts";
