@@ -6887,8 +6887,6 @@ describe("한 곳에서 정한 이름과 남는 초점", () => {
       reason_code: "repository_changed",
       current_generation: 4,
     });
-  const offAnswer = (skills: SkillRepositorySkillView[]) =>
-    written(detail(skills), null);
 
   test("이 화면의 제거가 답 없이 실패하고 다시 읽기가 제거를 보면, 제거된 화면에도 그 실패를 보인다", async () => {
     let state: SkillRepositoryView["state"] = "active";
@@ -6942,7 +6940,7 @@ describe("한 곳에서 정한 이름과 남는 초점", () => {
       [`PUT ${ONE}/skills/${skillId(1)}/switch`]: () => {
         // Another manager rejected its last approved version meanwhile.
         skills = [{ ...skill(1, "docx"), path: "skills/pdf" }];
-        return offAnswer(skills);
+        return written(detail(skills), null);
       },
     });
     const user = await setupUser();
@@ -7282,7 +7280,7 @@ describe("한 곳에서 정한 이름과 남는 초점", () => {
         }),
       [`PUT ${ONE}/skills/${skillId(1)}/switch`]: () => {
         skills = [{ ...skill(1, "docx"), path: "skills/pdf" }];
-        return offAnswer(skills);
+        return written(detail(skills), null);
       },
     });
     const user = await setupUser();
@@ -8306,7 +8304,7 @@ describe("한 곳에서 정한 이름과 남는 초점", () => {
       "GET /v1/workspace/skills": () =>
         json(200, { items: [librarySkill("pdf")] }),
       [`PUT ${ONE}/skills/${skillId(1)}/switch`]: () =>
-        offAnswer([{ ...skill(1, "docx"), path: "skills/pdf" }]),
+        written(detail([{ ...skill(1, "docx"), path: "skills/pdf" }]), null),
     });
     const user = await setupUser();
     const row = await rowOf("docx");
