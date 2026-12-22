@@ -160,14 +160,12 @@ test("list and detail withhold a starting routine from another workspace", async
     name: "Foreign agent",
   });
   const installationId = crypto.randomUUID();
-  await db
-    .insert(slackInstallations)
-    .values({
-      id: installationId,
-      workspaceId,
-      appId: "AFOREIGN",
-      teamId: "TFOREIGN",
-    });
+  await db.insert(slackInstallations).values({
+    id: installationId,
+    workspaceId,
+    appId: "AFOREIGN",
+    teamId: "TFOREIGN",
+  });
   const routine = await createPostgresRoutineStore(db).create(
     routineInput({ ...world, workspaceId, agentId, installationId }),
   );
