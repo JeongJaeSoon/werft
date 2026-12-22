@@ -1281,6 +1281,30 @@ describe("현황", () => {
     expect(note.split(" · ")).toHaveLength(2);
   });
 
+  test("someone who manages no agent looks no key's agent up by id", async () => {
+    const { api } = renderAt("/", {
+      ...routes(),
+      "GET /v1/auth/me": () => json(200, memberMe()),
+      "GET /v1/administered-agents": () => json(200, { items: [] }),
+      "GET /v1/limits": forbidden,
+      "GET /v1/api-keys": () =>
+        json(200, {
+          items: [{ ...expiringKey, name: null }],
+          next_cursor: null,
+        }),
+    });
+    const todo = await region("할 일");
+    expect(
+      await within(todo).findByRole("link", { name: /에이전트/ }),
+    ).toBeTruthy();
+    await Bun.sleep(50);
+    expect(
+      api.calls.some(
+        (call) => call.path === "/v1/agents" && call.search.includes("ids="),
+      ),
+    ).toBe(false);
+  });
+
   test("the invite to-do names the agent as Korean writes an object", async () => {
     renderAt("/", {
       ...routes(),
