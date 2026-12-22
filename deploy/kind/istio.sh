@@ -112,8 +112,14 @@ pass
 step injector
 kubectl create namespace k8s-istio-control --dry-run=client -o yaml | kubectl apply -f - >/dev/null
 kubectl label namespace k8s-istio-control --overwrite istio-injection=enabled >/dev/null
-injected="$(kubectl -n k8s-istio-control run k8s-istio-control --image="$PROBE_IMAGE" \
-  --restart=Never --dry-run=server -o json -- sleep 60)"
+# istiod's rollout is done before its webhook Service has an endpoint; until
+# then the API server refuses the Pod ("failed calling webhook").
+deadline=$((SECONDS + 120))
+until injected="$(kubectl -n k8s-istio-control run k8s-istio-control --image="$PROBE_IMAGE" \
+  --restart=Never --dry-run=server -o json -- sleep 60)"; do
+  [ "$SECONDS" -lt "$deadline" ] || fail "the sidecar injector webhook did not answer within 120s"
+  sleep 3
+done
 echo "a plain Pod's containers: $(jq -c '[.spec.initContainers[]?.name, .spec.containers[].name]' <<<"$injected")"
 jq -e '[.spec.initContainers[]?.name, .spec.containers[].name] | index("istio-proxy") != null' <<<"$injected" >/dev/null ||
   fail "the injector gave a plain Pod no istio-proxy: nothing below would be proven"
