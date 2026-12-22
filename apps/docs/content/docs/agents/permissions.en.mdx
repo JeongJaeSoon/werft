@@ -195,9 +195,10 @@ In the API this is `GET /v1/agents/{id}/usage` and `PUT /v1/agents/{id}/usage` (
 
 Only workspace admins, agent administrators, and responsible team members ("inside") can view and use an agent. No workspace setting widens this (behavior is always `none` / `managing_team`).
 
-- To an outside `member`, the agent is absent from lists and counts, and both reading and starting a session return `404`. Shared sessions remain visible with the agent hidden.
+- To an outside `member`, the agent is absent from lists and counts, and both reading and starting a session return `404`. Shared sessions remain visible, with the agent hidden from anyone who may not use it.
 - Slack mentions or DMs from an outside `member` start no session and return a short permission notice (unlinked Slack users get a link-account notice).
-- `workspace`-shared sessions are also visible only inside (`audience_limited: true` in `GET /v1/sessions/{id}/share`); usage totals stay unchanged while unreadable rows drop from recent achievements. Outside members still see sessions they started or sessions shared via `people`/`team`. Holding-team agents (recognized even if renamed) keep `workspace` sessions visible to all members with plain-text agent name and filtering until moved, while the agent page stays `404`.
+- A `workspace`-shared session from a public Slack channel is also visible on the web to [whoever may use the agent](#who-can-use). Sessions made before a settings change are included; a channel of unknown kind stays inside.
+- Other `workspace`-shared sessions are visible only inside (`audience_limited: true` and `audience: "managing_team"` in `GET /v1/sessions/{id}/share`); usage totals stay unchanged while unreadable rows drop from recent achievements. Outside members still see sessions they started or sessions shared via `people`/`team`. Holding-team agents (recognized even if renamed) keep `workspace` sessions visible to all members with plain-text agent name and filtering until moved, while the agent page stays `404`.
 - Changing or leaving the responsible team applies from the next request for existing sessions too; open event streams close at the next check.
 
 Adding and removing administrators, setting or changing the responsible team, and deleting an agent are done only on the agent's console screens. They are not for API keys or scripts (`403`). Deleting an agent cuts Slack and keys at once, keeps past sessions, and frees the slug.
