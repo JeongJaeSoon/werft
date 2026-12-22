@@ -242,7 +242,8 @@ export type GitHubDispatchRecord = {
 export type GitHubTokenUse =
   | "session"
   | "release_instructions"
-  | "conversation_read";
+  | "conversation_read"
+  | "config_read";
 
 /** A new release reading its repository's instruction file. */
 export type GitHubReleaseRead = {
@@ -267,6 +268,23 @@ export interface GitHubReleaseReadGate {
   releaseRead(
     read: GitHubReleaseRead,
   ): Promise<{ repo: RepoRef; api: GitHubApi } | null>;
+}
+
+/**
+ * Reading a repository's `.werft/config.yaml` for the workspace: no session,
+ * no agent and no person asks, so the repository's author App reads with
+ * contents:read and nothing else.
+ */
+export type GitHubConfigRead = {
+  workspaceId: string;
+  repositoryId: string;
+};
+
+export interface GitHubConfigReadGate {
+  /** No registered author App means no grant. */
+  configRead(
+    read: GitHubConfigRead,
+  ): Promise<Pick<GitHubApi, "getBranchHead" | "readTree" | "readBlob"> | null>;
 }
 
 /** The reads a conversation turn's token is granted for; CI logs come later. */

@@ -110,7 +110,7 @@ function reader(repository: WerftConfigRepository, memory: WerftConfigMemory) {
     read: (key = KEY) =>
       readWerftConfig(
         {
-          repository,
+          repository: async () => repository,
           memory,
           now: () => {
             clock.at += 1000;
@@ -193,12 +193,29 @@ describe("what a read uses, keeps and says", () => {
         world(files ?? {}, failing).repository,
         memory,
       ).read();
-      expect(result.outcome).toBe(outcome);
-      expect(result.config === null).toBe(outcome !== "ok");
-      expect(row()?.good === null).toBe(outcome !== "ok");
-      expect(row()?.line).toBe(EXPECTED[outcome].line);
+      const config =
+        outcome === "ok"
+          ? { ...DOCKER_TRUE, tools: { node: "22" }, docker: false }
+          : null;
+      expect(result).toEqual({ outcome, config, ...EXPECTED[outcome] });
+      expect(row()?.good?.config ?? null).toEqual(config);
+      expect(row()).toMatchObject({ outcome, ...EXPECTED[outcome] });
     });
   }
+
+  test.each([true, false])(
+    "an invalid command cannot change docker from %s",
+    async (docker) => {
+      const { memory, row } = memoryFake();
+      await reader(world(docker ? OK : OTHER_OK).repository, memory).read();
+      const invalid = world({
+        [PATH]: `version: 1\ndocker: ${!docker}\nsetup: [false]\n`,
+      });
+      const result = await reader(invalid.repository, memory).read();
+      expect(result).toMatchObject({ outcome: "invalid", config: { docker } });
+      expect(row()?.good?.config).toMatchObject({ docker });
+    },
+  );
 
   test("fields this version does not know are named, not their values", async () => {
     const { memory } = memoryFake();
@@ -384,23 +401,43 @@ describe("a branch at the commit already read", () => {
     expect(result).toMatchObject({ outcome: "ok", config: DOCKER_TRUE });
   });
 
-  test("is read again when what was stored as its config no longer passes", async () => {
-    const { memory, rows } = memoryFake();
-    const w = world(OK);
-    const r = reader(w.repository, memory);
-    await r.read();
-    for (const [id, row] of rows) {
-      const good = row.good as NonNullable<typeof row.good>;
-      rows.set(id, { ...row, good: { ...good, config: { version: 9 } } });
-    }
-    const result = await r.read();
-    expect(w.blobReads()).toBe(2);
-    expect(result.config).toEqual(DOCKER_TRUE);
-  });
+  test.each([{ version: 9 }, { version: 1 }])(
+    "is read again when the stored config no longer passes: %j",
+    async (config) => {
+      const { memory, rows } = memoryFake();
+      const w = world(OK);
+      const r = reader(w.repository, memory);
+      await r.read();
+      for (const [id, row] of rows) {
+        const good = row.good as NonNullable<typeof row.good>;
+        rows.set(id, { ...row, good: { ...good, config } });
+      }
+      const result = await r.read();
+      expect(w.blobReads()).toBe(2);
+      expect(result.config).toEqual(DOCKER_TRUE);
+    },
+  );
 });
 
-describe("a slow GitHub", () => {
+describe("the read deadline", () => {
   afterEach(() => jest.useRealTimers());
+
+  test("a stalled memory does not hold up the session or start a late GitHub read", async () => {
+    jest.useFakeTimers();
+    const w = world(OK);
+    const pending = reader(w.repository, {
+      read: () => new Promise(() => {}),
+      record: async () => {},
+    }).read();
+    jest.advanceTimersByTime(WERFT_CONFIG_READ_TIMEOUT_MS);
+    expect(await pending).toEqual({
+      config: null,
+      outcome: "unreachable",
+      reason: "unreachable",
+      line: null,
+    });
+    expect(w.blobReads()).toBe(0);
+  });
 
   test("is unreachable after the limit, not thrown, and the config before stays", async () => {
     const { memory, row } = memoryFake();

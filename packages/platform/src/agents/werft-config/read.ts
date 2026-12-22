@@ -13,7 +13,7 @@ import type {
   WerftConfigRepository,
 } from "./ports.ts";
 
-/** The whole read, from the branch to the file's bytes. */
+/** One deadline for the memory, grant and all GitHub calls. */
 export const WERFT_CONFIG_READ_TIMEOUT_MS = 4000;
 
 const DIRECTORY = ".werft";
@@ -53,11 +53,13 @@ interface Look {
 }
 
 async function look(
-  repository: WerftConfigRepository,
+  open: () => Promise<WerftConfigRepository | null>,
   branch: string,
   stored: RepositoryConfigRecord | null,
   storedStands: boolean,
 ): Promise<Look> {
+  const repository = await open();
+  if (repository === null) return { head: null, finding: UNREACHABLE };
   const head = await repository.getBranchHead(branch);
   // A result of this install's rules for this very commit stands. An invalid
   // file or a newer version is judged again: the rules may have changed.
@@ -103,14 +105,6 @@ async function look(
   return at({ ...found("ok", ignored), fresh: parsed.config });
 }
 
-function within<T>(ms: number, work: Promise<T>): Promise<T> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const late = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(new Error("read timed out")), ms);
-  });
-  return Promise.race([work, late]).finally(() => clearTimeout(timer));
-}
-
 /**
  * The config a repository's branch asks for, at the branch's tip as the
  * catalog names it. Never throws: the session that asks is not held up by a
@@ -121,7 +115,7 @@ function within<T>(ms: number, work: Promise<T>): Promise<T> {
  */
 export async function readWerftConfig(
   deps: {
-    repository: WerftConfigRepository;
+    repository: () => Promise<WerftConfigRepository | null>;
     memory: WerftConfigMemory;
     now: () => Date;
     logger: {
@@ -132,55 +126,69 @@ export async function readWerftConfig(
 ): Promise<WerftConfigReadResult> {
   const { repository, memory, now, logger } = deps;
   const startedAt = now();
-  let stored: RepositoryConfigRecord | null = null;
+  const timeout = new Error("Werft config read timed out");
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const deadline = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(timeout), WERFT_CONFIG_READ_TIMEOUT_MS);
+  });
   try {
-    stored = await memory.read(key);
-  } catch {
-    logger.warn("Werft config memory not read", { ...key });
-  }
-  const good = parseStoredWerftConfig(stored?.good?.config);
-  const storedStands =
-    stored?.outcome === "absent" ||
-    (stored?.outcome === "ok" &&
-      good !== null &&
-      stored.good?.commit === stored.headCommit);
+    let stored: RepositoryConfigRecord | null = null;
+    try {
+      stored = await Promise.race([memory.read(key), deadline]);
+    } catch (error) {
+      logger.warn("Werft config memory not read", { ...key });
+      if (error === timeout) return { config: null, ...UNREACHABLE };
+    }
+    const good = parseStoredWerftConfig(stored?.good?.config);
+    const storedStands =
+      stored?.outcome === "absent" ||
+      (stored?.outcome === "ok" &&
+        good !== null &&
+        stored.good?.commit === stored.headCommit);
 
-  let seen: Look;
-  try {
-    seen = await within(
-      WERFT_CONFIG_READ_TIMEOUT_MS,
-      look(repository, key.branch, stored, storedStands),
-    );
-  } catch {
-    seen = { head: null, finding: UNREACHABLE };
-  }
+    let seen: Look;
+    try {
+      seen = await Promise.race([
+        look(repository, key.branch, stored, storedStands),
+        deadline,
+      ]);
+    } catch {
+      seen = { head: null, finding: UNREACHABLE };
+    }
 
-  const { fresh, ...finding } = seen.finding;
-  let config = good;
-  let change: WerftConfigMemoryChange = { kind: "keep" };
-  if (finding.outcome === "absent") {
-    config = null;
-    change = { kind: "clear" };
-  } else if (fresh !== undefined && seen.head !== null) {
-    config = fresh;
-    change = { kind: "set", commit: seen.head, config: fresh, at: startedAt };
-  } else if (finding.outcome === "ok" && stored?.good && good) {
-    // An earlier read can finish between the cache hit and this write.
-    // Restore the matching pair without advancing the file's good_at.
-    change = { kind: "set", ...stored.good, config: good };
+    const { fresh, ...finding } = seen.finding;
+    let config = good;
+    let change: WerftConfigMemoryChange = { kind: "keep" };
+    if (finding.outcome === "absent") {
+      config = null;
+      change = { kind: "clear" };
+    } else if (fresh !== undefined && seen.head !== null) {
+      config = fresh;
+      change = { kind: "set", commit: seen.head, config: fresh, at: startedAt };
+    } else if (finding.outcome === "ok" && stored?.good && good) {
+      // An earlier read can finish between the cache hit and this write.
+      // Restore the matching pair without advancing the file's good_at.
+      change = { kind: "set", ...stored.good, config: good };
+    }
+    if (finding.outcome !== "ok" && finding.outcome !== "absent") {
+      logger.warn("Werft config not used", { ...key, ...finding });
+    }
+    try {
+      await Promise.race([
+        memory.record(key, {
+          startedAt,
+          ...finding,
+          headCommit: seen.head,
+          good: change,
+        }),
+        deadline,
+      ]);
+    } catch (error) {
+      if (error === timeout) return { config: good, ...UNREACHABLE };
+      logger.warn("Werft config memory not written", { ...key });
+    }
+    return { config, ...finding };
+  } finally {
+    clearTimeout(timer);
   }
-  if (finding.outcome !== "ok" && finding.outcome !== "absent") {
-    logger.warn("Werft config not used", { ...key, ...finding });
-  }
-  try {
-    await memory.record(key, {
-      startedAt,
-      ...finding,
-      headCommit: seen.head,
-      good: change,
-    });
-  } catch {
-    logger.warn("Werft config memory not written", { ...key });
-  }
-  return { config, ...finding };
 }

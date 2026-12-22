@@ -119,7 +119,15 @@ function lineAt(
  * it may have known other fields. Null when it no longer passes.
  */
 export function parseStoredWerftConfig(stored: unknown): WerftConfig | null {
-  if ((stored as { version?: unknown } | null)?.version !== 1) return null;
+  if (
+    !stored ||
+    typeof stored !== "object" ||
+    !("version" in stored) ||
+    stored.version !== 1
+  )
+    return null;
+  // Stored configs are normalized. Defaults must not make a partial row a cache hit.
+  if (!KNOWN_FIELDS.every((name) => Object.hasOwn(stored, name))) return null;
   const parsed = fields.safeParse(stored);
   return parsed.success ? { version: 1, ...parsed.data } : null;
 }
