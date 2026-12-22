@@ -99,6 +99,10 @@ let noted: string[];
 /** Who wins when the press withdraws: a start in between takes it. */
 let startedInBetween: boolean;
 
+/** What a task opened from the proposal alone is asked. */
+const draftText = () =>
+  `${proposal.draft.goal}\n\nDone when: ${proposal.draft.doneWhen}`;
+
 const presser = () => crypto.randomUUID();
 let PRESSER: string;
 
@@ -430,7 +434,7 @@ describe("a press of a proposal's [Start]", () => {
       PRESSER,
     );
     expect(opening).toMatchObject({
-      message: proposal.draft.goal,
+      message: draftText(),
       parent: { conversationId: proposal.conversationId },
       origin: {
         surface: "slack",
@@ -441,7 +445,7 @@ describe("a press of a proposal's [Start]", () => {
         },
       },
       task: {
-        requestText: proposal.draft.goal,
+        requestText: draftText(),
         interpretation: {
           goal: proposal.draft.goal,
           doneWhen: proposal.draft.doneWhen,
@@ -943,7 +947,7 @@ describe("a reply read as starting the proposal", () => {
   test("its text follows the draft in the task's first turn, and its place joins the task's sources", async () => {
     expect(await run(press(), words)).toBe("started");
     expect(starts).toEqual([PRESSER]);
-    const message = `${proposal.draft.goal}\n\n${STARTER_WORDS_LABEL}\n${words.text}`;
+    const message = `${draftText()}\n\n${STARTER_WORDS_LABEL}\n${words.text}`;
     expect(opened[0]?.opening).toMatchObject({
       message,
       origin: {
@@ -967,6 +971,15 @@ describe("a reply read as starting the proposal", () => {
     });
   });
 
+  test("words that leave no room for when it is done are kept whole, and the task still opens", async () => {
+    const bytes = (text: string) => new TextEncoder().encode(text).length;
+    const goalAnd = (text: string) =>
+      `${proposal.draft.goal}\n\n${STARTER_WORDS_LABEL}\n${text}`;
+    const long = "w".repeat(MESSAGE_MAX_BYTES - bytes(goalAnd("")));
+    expect(await run(press(), { text: long, ts: REPLY })).toBe("started");
+    expect(opened[0]?.opening.message).toBe(goalAnd(long));
+  });
+
   test("its starter's next press after a refusal waiting may clear reads the reply again from Slack, and the task's first turn carries it as it is now", async () => {
     openError = new SessionServiceError("BACKEND_UNAVAILABLE", "busy");
     expect(await run(press(), words)).toBe("started");
@@ -978,7 +991,7 @@ describe("a reply read as starting the proposal", () => {
     replyNow = "go ahead, check the cache and the lockfile too";
     expect(await run(press())).toBe("started");
     expect(reread).toEqual([{ slackUserId: "U0PRESSER", ts: REPLY }]);
-    const message = `${proposal.draft.goal}\n\n${STARTER_WORDS_LABEL}\n${replyNow}`;
+    const message = `${draftText()}\n\n${STARTER_WORDS_LABEL}\n${replyNow}`;
     expect(opened).toHaveLength(2);
     expect(opened[1]?.opening).toMatchObject({
       message,
@@ -1007,7 +1020,7 @@ describe("a reply read as starting the proposal", () => {
     expect(await run(press())).toBe("started");
     expect(reread).toEqual([{ slackUserId: "U0PRESSER", ts: REPLY }]);
     expect(opened[1]?.opening).toMatchObject({
-      message: proposal.draft.goal,
+      message: draftText(),
       origin: {
         intake: {
           sources: {
@@ -1086,7 +1099,7 @@ describe("the repository places the proposal's turn read", () => {
     ];
     expect(await run()).toBe("started");
     const message = [
-      proposal.draft.goal,
+      draftText(),
       "",
       PROPOSAL_READS_LABEL,
       `- tree ${REPO} / at ${tree}`,
@@ -1119,7 +1132,7 @@ describe("the repository places the proposal's turn read", () => {
     ];
     const words = { text: "go ahead", ts: "1761300000.000300" };
     expect(await run(press(), words)).toBe("started");
-    const message = `${proposal.draft.goal}\n\n${STARTER_WORDS_LABEL}\n${words.text}\n\n${PROPOSAL_READS_LABEL}\n- file ${REPO} README.md at ${commit}`;
+    const message = `${draftText()}\n\n${STARTER_WORDS_LABEL}\n${words.text}\n\n${PROPOSAL_READS_LABEL}\n- file ${REPO} README.md at ${commit}`;
     expect(opened[0]?.opening).toMatchObject({
       message,
       shareScope: "private_channel",
@@ -1129,14 +1142,14 @@ describe("the repository places the proposal's turn read", () => {
 
   test("none read: the first message and request are the draft's byte for byte, with the starter's words or without", async () => {
     expect(await run()).toBe("started");
-    expect(opened[0]?.opening.message).toBe(proposal.draft.goal);
-    expect(opened[0]?.opening.task?.requestText).toBe(proposal.draft.goal);
+    expect(opened[0]?.opening.message).toBe(draftText());
+    expect(opened[0]?.opening.task?.requestText).toBe(draftText());
 
     proposal.state = "open";
     held = null;
     const words = { text: "go ahead", ts: "1761300000.000300" };
     expect(await run(press(), words)).toBe("started");
-    const message = `${proposal.draft.goal}\n\n${STARTER_WORDS_LABEL}\n${words.text}`;
+    const message = `${draftText()}\n\n${STARTER_WORDS_LABEL}\n${words.text}`;
     expect(opened[1]?.opening.message).toBe(message);
     expect(opened[1]?.opening.task?.requestText).toBe(message);
   });
@@ -1144,7 +1157,7 @@ describe("the repository places the proposal's turn read", () => {
   // The starter's words sized so the message with the place is `size` bytes.
   const sized = (size: number, commit: string) => {
     const block = `\n\n${PROPOSAL_READS_LABEL}\n- file ${REPO} a.ts at ${commit}`;
-    const head = `${proposal.draft.goal}\n\n${STARTER_WORDS_LABEL}\n`;
+    const head = `${draftText()}\n\n${STARTER_WORDS_LABEL}\n`;
     return {
       text: "w".repeat(size - bytes(head) - bytes(block)),
       ts: "1761300000.000300",
@@ -1174,7 +1187,7 @@ describe("the repository places the proposal's turn read", () => {
     const line = `\n- file ${REPO} a.ts at ${commit}`;
     const words = sized(MESSAGE_MAX_BYTES + 1 - bytes(line), commit);
     expect(await run(press(), words)).toBe("started");
-    const message = `${proposal.draft.goal}\n\n${STARTER_WORDS_LABEL}\n${words.text}`;
+    const message = `${draftText()}\n\n${STARTER_WORDS_LABEL}\n${words.text}`;
     expect(opened[0]?.opening.message).toBe(message);
     expect(opened[0]?.opening.task?.requestText).toBe(message);
     expect(recorded).toHaveLength(1);
@@ -1199,7 +1212,7 @@ describe("the repository places the proposal's turn read", () => {
     proposal.repositoryReads = [
       { kind: "file", repository: REPO, path: "a.ts", number: null, commit },
     ];
-    const head = `${proposal.draft.goal}\n\n${STARTER_WORDS_LABEL}\n`;
+    const head = `${draftText()}\n\n${STARTER_WORDS_LABEL}\n`;
     const room = MESSAGE_MAX_BYTES - 10 - bytes(head);
     const text = "가".repeat(Math.floor(room / 3)) + "w".repeat(room % 3);
     const message = `${head}${text}`;

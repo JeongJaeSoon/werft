@@ -83,6 +83,9 @@ export const PROPOSAL_DRAFT = {
   repository: null,
 };
 
+/** What the task opened from the draft alone is asked. */
+export const PROPOSAL_MESSAGE = `${PROPOSAL_DRAFT.goal}\n\nDone when: ${PROPOSAL_DRAFT.doneWhen}`;
+
 /** The one repository the stage's agent may use. */
 export const PRESS_CATALOG = {
   repositories: {

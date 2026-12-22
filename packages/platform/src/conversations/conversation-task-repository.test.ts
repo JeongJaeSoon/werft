@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import {
   type ConversationTurnId,
   GITHUB_FEATURES_NONE,
+  MESSAGE_MAX_BYTES,
 } from "@werft-ai/contracts";
 import {
   agentRepositoriesOf,
@@ -15,8 +16,11 @@ const sandbox = {
   repo: { owner: "acme", name: "werft-sandbox" },
 };
 
-describe("a spawn_task's drafted repository", () => {
-  test("opens the task on the id of the repository it names", async () => {
+describe("a spawn_task's task", () => {
+  async function openingOf(
+    request: string,
+    doneWhen = "it passes",
+  ): Promise<ThreadOpening | undefined> {
     const opened: ThreadOpening[] = [];
     const task = {
       turnId: crypto.randomUUID(),
@@ -39,7 +43,7 @@ describe("a spawn_task's drafted repository", () => {
       requesterUserId: crypto.randomUUID(),
       draft: {
         goal: "fix the build",
-        doneWhen: "it passes",
+        doneWhen,
         repository: "werft-sandbox",
       },
       subject: { subject: { surface: {} }, slackUserId: "U1" },
@@ -51,7 +55,7 @@ describe("a spawn_task's drafted repository", () => {
         pending: async () => task,
         sourceDeleted: async () => false,
         madeSession: async () => null,
-        requestText: async () => "fix the build",
+        requestText: async () => request,
         settle: async () => {},
         dropUnopenedLink: async () => {},
       },
@@ -78,7 +82,25 @@ describe("a spawn_task's drafted repository", () => {
     expect(
       await spawnConversationTask(deps, task.turnId as ConversationTurnId),
     ).toBe("opened");
-    expect(opened[0]?.repositoryId).toBe("sandbox");
+    return opened[0];
+  }
+
+  test("opens on the id of the repository its draft names", async () => {
+    expect((await openingOf("the build is red"))?.repositoryId).toBe("sandbox");
+  });
+
+  test("is told the person's words first, then how they were read and when it is done; its kept request is the words alone", async () => {
+    const opening = await openingOf("the build is red");
+    expect(opening?.message).toBe(
+      "the build is red\n\nHow the conversation read the request above. The person's own words win wherever this differs from them:\nGoal: fix the build\nDone when: it passes",
+    );
+    expect(opening?.task?.requestText).toBe("the build is red");
+  });
+
+  test("opens on the person's words alone when the reading would take the message past its size, counted in UTF-8 bytes", async () => {
+    const long = "가".repeat(4_000);
+    const words = "w".repeat(MESSAGE_MAX_BYTES - 12_000);
+    expect((await openingOf(words, long))?.message).toBe(words);
   });
 });
 

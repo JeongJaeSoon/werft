@@ -3,7 +3,6 @@ import {
   type AuthorizationRequest,
   type AuthorizationSubject,
   type LookAroundWithdrawnReason,
-  MESSAGE_MAX_BYTES,
   parseSessionId,
   parseUserId,
   type SlackNotice,
@@ -30,6 +29,7 @@ import {
   type ConversationTaskStore,
   callerOf,
   draftRepositoryId,
+  fitsSessionMessage,
   openThreadTask,
   RETRYABLE_SESSION_CODES,
   taskRefusalNotice,
@@ -81,7 +81,8 @@ export type ProposalStarterWords = {
 };
 
 /** What the task's first turn says before the starter's own words. */
-export const STARTER_WORDS_LABEL = "What the person who started this said:";
+export const STARTER_WORDS_LABEL =
+  "What the person who started this said, which wins wherever it differs from the above:";
 
 /** What the task's first turn says before the places its proposal read. */
 export const PROPOSAL_READS_LABEL =
@@ -106,6 +107,21 @@ function placeLine(place: RepositoryReadLocation): string {
 }
 
 /**
+ * The proposal's goal and when it is done, then its starter's words. When it
+ * is done is left out when it would take the message past a session message's
+ * size, so the task still opens.
+ */
+function draftMessage(
+  { goal, doneWhen }: StartableTaskProposal["draft"],
+  words: ProposalStarterWords | undefined,
+): string {
+  const said =
+    words === undefined ? "" : `\n\n${STARTER_WORDS_LABEL}\n${words.text}`;
+  const message = `${goal}\n\nDone when: ${doneWhen}${said}`;
+  return fitsSessionMessage(message) ? message : `${goal}${said}`;
+}
+
+/**
  * The task's first message: its draft and starter's words, then the places
  * its proposal read, never what was read there. Left out when they would
  * take the message past a session message's size, so the task still opens.
@@ -117,9 +133,7 @@ function withReadPlaces(
 ): string {
   if (places.length === 0) return text;
   const message = `${text}\n\n${PROPOSAL_READS_LABEL}\n${places.map(placeLine).join("\n")}`;
-  if (new TextEncoder().encode(message).length <= MESSAGE_MAX_BYTES) {
-    return message;
-  }
+  if (fitsSessionMessage(message)) return message;
   dropped(places.length);
   return text;
 }
@@ -399,9 +413,7 @@ export async function startTaskProposal(
   const sources = withWords(proposal, carried);
   if (sources === "overflow") return not("unavailable", "not_startable");
   const message = withReadPlaces(
-    carried === undefined
-      ? proposal.draft.goal
-      : `${proposal.draft.goal}\n\n${STARTER_WORDS_LABEL}\n${carried.text}`,
+    draftMessage(proposal.draft, carried),
     proposal.repositoryReads,
     (count) =>
       deps.logger.info("Task proposal's read places left out: too long", {
@@ -548,10 +560,7 @@ export async function startTaskProposal(
     try {
       await deps.threads.append(caller, sessionId, {
         idempotencyKey: `proposal_start:${proposal.proposalId}`,
-        body: {
-          message: `${message}\n\nDone when: ${proposal.draft.doneWhen}`,
-          mode: "enqueue",
-        },
+        body: { message, mode: "enqueue" },
         // No topic: the post is already the first task's input, and one
         // message is taken by one turn.
         origin: messageOrigin(source, { sources }),

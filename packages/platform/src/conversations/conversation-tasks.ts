@@ -5,6 +5,7 @@ import {
   type ConversationTaskEffect,
   type ConversationTopicId,
   type ConversationTurnId,
+  MESSAGE_MAX_BYTES,
   newSessionGitHubPolicy,
   parseSessionId,
   type SessionId,
@@ -347,7 +348,7 @@ export async function spawnConversationTask(
 
   const caller = callerOf(subject.subject, task, requestId);
   const opened = await openThreadTask(deps, caller, link, {
-    message: requestText,
+    message: withReading(requestText, task.draft),
     ...(task.draft.repository === null
       ? {}
       : {
@@ -424,6 +425,21 @@ export async function draftRepositoryId(
 ): Promise<string> {
   const repositories = await repositoriesOf(agent.workspaceId, agent.agentId);
   return repositoryIdOf(named, repositories) ?? named;
+}
+
+/** Whether the text is within a session message's size. */
+export function fitsSessionMessage(text: string): boolean {
+  return new TextEncoder().encode(text).length <= MESSAGE_MAX_BYTES;
+}
+
+/**
+ * The task's first message: the person's words, then how the conversation
+ * read them. The reading is left out when it would take the message past a
+ * session message's size, so the task still opens.
+ */
+function withReading(requestText: string, draft: ConversationTaskDraft) {
+  const message = `${requestText}\n\nHow the conversation read the request above. The person's own words win wherever this differs from them:\nGoal: ${draft.goal}\nDone when: ${draft.doneWhen}`;
+  return fitsSessionMessage(message) ? message : requestText;
 }
 
 /** A task session's terms: its request, the draft read of it, the defaults. */
