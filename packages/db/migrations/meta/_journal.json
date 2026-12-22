@@ -3501,6 +3501,13 @@
       "when": 1797913600646,
       "tag": "0674_egress_wildcard_hosts",
       "breakpoints": true
+    },
+    {
+      "idx": 675,
+      "version": "7",
+      "when": 1797917453303,
+      "tag": "0675_proposal_channel_mention_only",
+      "breakpoints": true
     }
   ]
 }
