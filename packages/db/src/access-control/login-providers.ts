@@ -6,7 +6,7 @@ import {
   type LoginProviderSecretSlot,
   type LoginProviderSecretSummary,
   type LoginProviderStore,
-  MANAGEMENT_ROLES,
+  roleHolds,
   type SecretKey,
   type SecretSlot,
   secretOwnerRef,
@@ -632,9 +632,7 @@ export function createPostgresLoginProviderAdminStore(
           : null;
         if (
           lands?.workspaceId !== input.audit.workspaceId ||
-          !(MANAGEMENT_ROLES["installation.settings.manage"] ?? []).includes(
-            lands.role,
-          )
+          !roleHolds(lands.role, "installation.settings.manage")
         ) {
           return { outcome: "refused" as const };
         }

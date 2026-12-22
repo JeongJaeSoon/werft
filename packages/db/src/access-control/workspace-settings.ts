@@ -1,17 +1,17 @@
-import type { WorkspaceRole } from "@werft-ai/contracts";
 import type {
   PersonalMcpReviewSettingStore,
+  RoleAction,
   SlackGuestSetting,
   SlackGuestSettingStore,
   WebFetchPreflightSettingStore,
   WebSearchSettingStore,
 } from "@werft-ai/platform";
-import { MANAGEMENT_ROLES } from "@werft-ai/platform";
-import { and, eq, inArray, isNull, sql } from "drizzle-orm";
+import { roleHolds } from "@werft-ai/platform";
+import { eq, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
-import { memberships, users, workspaces } from "../schema.ts";
+import { workspaces } from "../schema.ts";
 import { writeSucceededReceipt } from "../succeeded-receipt.ts";
-import { lockActorAccount } from "./people-locks.ts";
+import { lockedRole } from "./people-locks.ts";
 
 // Holds the actor's membership under a share lock: the same lock offboarding
 // takes, so a manager disabled mid-request cannot still write a setting.
@@ -19,25 +19,9 @@ export async function lockManager(
   tx: Database,
   workspaceId: string,
   actorUserId: string,
-  roles: readonly WorkspaceRole[] = MANAGEMENT_ROLES["workspace.manage"] ?? [],
+  action: RoleAction = "workspace.manage",
 ): Promise<boolean> {
-  await lockActorAccount(tx, actorUserId);
-  const manager = await tx
-    .select({ userId: memberships.userId })
-    .from(memberships)
-    .innerJoin(users, eq(users.id, memberships.userId))
-    .where(
-      and(
-        eq(memberships.workspaceId, workspaceId),
-        eq(memberships.userId, actorUserId),
-        inArray(memberships.role, [...roles]),
-        isNull(memberships.disabledAt),
-        isNull(users.disabledAt),
-      ),
-    )
-    .limit(1)
-    .for("share", { of: memberships });
-  return manager.length > 0;
+  return roleHolds(await lockedRole(tx, workspaceId, actorUserId), action);
 }
 
 export function createPostgresSlackGuestSetting(

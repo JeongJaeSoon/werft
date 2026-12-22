@@ -24,11 +24,12 @@ import {
   surfaceBindings,
 } from "../schema.ts";
 import { insertPrincipalReceipt } from "../sessions/index.ts";
-import { holdsRight, lockedRole } from "./api-keys.ts";
+import { holdsRight } from "./api-keys.ts";
 import {
   bindCredentialRef,
   releaseCredentialRefs,
 } from "./credential-bindings.ts";
+import { lockedRole } from "./people-locks.ts";
 
 // Lock order: the actor's membership, the agent, the install, the identity
 // rows, the agent's surface bindings, then the credential name, as the api

@@ -18,7 +18,8 @@ import {
 import { insertPrincipalReceipt } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { writeSucceededReceipt } from "../succeeded-receipt.ts";
-import { holdsRight, lockedRole } from "./api-keys.ts";
+import { holdsRight } from "./api-keys.ts";
+import { lockedRole } from "./people-locks.ts";
 
 // Bindings made from the web or the API. Lock order follows the
 // key store: the actor's membership, the agent, then the credential name.

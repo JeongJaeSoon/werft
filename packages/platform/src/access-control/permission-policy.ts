@@ -25,12 +25,22 @@ import { SessionServiceError } from "./service-errors.ts";
 
 // A grant may replace only a workspace role check. Scope, visibility,
 // approval and agent relationship checks never consult a grant.
-export const ASSIGNABLE_ACTIONS: ReadonlySet<AuthorizationAction> = new Set([
+const ASSIGNABLE = [
   "audit_log.read",
   "agent.create",
   "session.submit",
   "session.control",
-]);
+] as const satisfies readonly AuthorizationAction[];
+
+export const ASSIGNABLE_ACTIONS: ReadonlySet<AuthorizationAction> = new Set(
+  ASSIGNABLE,
+);
+
+/** An action no assignment changes, so a role read under lock settles it. */
+export type RoleAction = Exclude<
+  AuthorizationAction,
+  (typeof ASSIGNABLE)[number]
+>;
 
 /** Workspace defaults. A scope is necessary but does not prove resource access. */
 export const permissionMatrix = AUTHORIZATION_ACTION_VALUES.map((action) => {
@@ -251,4 +261,11 @@ export function holdsWorkspacePermission(
   if (!roles) return false;
   const effect = permissionEffect(action, sources);
   return effect === null ? roles.includes(role) : effect === "allow";
+}
+
+/** What a store asks of the role it holds locked; null is no live member. */
+export function roleHolds(role: string | null | undefined, action: RoleAction) {
+  return (
+    role != null && holdsWorkspacePermission(role as WorkspaceRole, action, [])
+  );
 }

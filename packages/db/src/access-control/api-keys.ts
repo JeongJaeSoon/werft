@@ -23,7 +23,6 @@ import {
   exists,
   inArray,
   isNotNull,
-  isNull,
   or,
   sql,
 } from "drizzle-orm";
@@ -43,18 +42,10 @@ import { administers } from "./administers.ts";
 import { lockedAdministers } from "./agent-admins.ts";
 import { apiKeyLifetime } from "./api-key-records.ts";
 import { decidedTransaction } from "./authz-decisions.ts";
-import { lockActorAccount } from "./people-locks.ts";
+import { liveMembership, lockedRole } from "./people-locks.ts";
 
 // Keys issued from the web or the API. Lock order: the actor's
 // membership, then the agent, then the key, as the agent store takes them.
-
-const liveMembership = (workspaceId: string, userId: string) =>
-  and(
-    eq(memberships.workspaceId, workspaceId),
-    eq(memberships.userId, userId),
-    isNull(memberships.disabledAt),
-    isNull(users.disabledAt),
-  );
 
 // Taken before any row lock by both an agent key's issue and the agent's
 // archive: a key issued after the archive locked the agent's keys would
@@ -66,24 +57,6 @@ export async function lockAgentKeyIssue(
   await tx.execute(
     sql`SELECT pg_advisory_xact_lock(hashtext(${`agent_keys:${agentId.toLowerCase()}`}))`,
   );
-}
-
-// The issuer's role as it stands under the share lock, so a demotion that
-// commits after the policy's decision either waits for this key or is seen.
-export async function lockedRole(
-  tx: Database,
-  workspaceId: string,
-  userId: string,
-): Promise<WorkspaceRole | null> {
-  await lockActorAccount(tx, userId);
-  const [row] = await tx
-    .select({ role: memberships.role })
-    .from(memberships)
-    .innerJoin(users, eq(users.id, memberships.userId))
-    .where(liveMembership(workspaceId, userId))
-    .limit(1)
-    .for("share", { of: memberships });
-  return (row?.role as WorkspaceRole | undefined) ?? null;
 }
 
 const keyColumns = {

@@ -216,7 +216,6 @@ const stopWorkspace = (s: Stage) =>
     workspaceId: s.workspaceId,
     actorUserId: s.workspaceAdmin.userId,
     reason: "the whole workspace",
-    managerRoles: MANAGEMENT_ROLES["workspace.emergency_stop"] ?? [],
   });
 
 /** The agent stop the session's read names, as a member reads it. */

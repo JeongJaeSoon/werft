@@ -4,9 +4,12 @@ import type {
   CatalogRepositoryRow,
   CatalogRepositoryStore,
 } from "@werft-ai/platform";
-import { MANAGEMENT_ROLES } from "@werft-ai/platform";
 import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
-import { holdsRight, lockedRole } from "../access-control/index.ts";
+import {
+  holdsRight,
+  lockedRole,
+  lockManager,
+} from "../access-control/index.ts";
 import type { Database } from "../queries.ts";
 import { agentReleases, agents, catalogRepositories } from "../schema.ts";
 import {
@@ -46,14 +49,6 @@ export const lockCatalogWrites = async (tx: Database) => {
     sql`SELECT pg_advisory_xact_lock(hashtext('catalog-repositories'))`,
   );
   await lockSettingsGeneration(tx);
-};
-
-const managerOf = async (tx: Database, workspaceId: string, userId: string) => {
-  // A demotion or disable committed after the policy's check wins.
-  const role = await lockedRole(tx, workspaceId, userId);
-  return (
-    role !== null && (MANAGEMENT_ROLES["workspace.manage"] ?? []).includes(role)
-  );
 };
 
 async function receipt(
@@ -338,7 +333,8 @@ export function createPostgresCatalogRepositoryStore(
     setBranch(input) {
       return db.transaction(async (tx) => {
         await lockCatalogWrites(tx);
-        if (!(await managerOf(tx, input.workspaceId, input.userId))) {
+        // A demotion or disable committed after the policy's check wins.
+        if (!(await lockManager(tx, input.workspaceId, input.userId))) {
           return { outcome: "actor_inactive" as const };
         }
         const [held] = await tx

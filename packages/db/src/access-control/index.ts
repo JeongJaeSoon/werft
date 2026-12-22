@@ -34,7 +34,7 @@ export {
   revokeInstallationIdentities,
   werftBotUserIds,
 } from "./agent-identities.ts";
-export { holdsRight, lockAgentKeyIssue, lockedRole } from "./api-keys.ts";
+export { holdsRight, lockAgentKeyIssue } from "./api-keys.ts";
 export {
   agentAdminDmHolds,
   approvalDmRecipientHolds,
@@ -58,6 +58,7 @@ export {
 export {
   actorStillMember,
   lockActorAccount,
+  lockedRole,
   lockPeople,
 } from "./people-locks.ts";
 export {

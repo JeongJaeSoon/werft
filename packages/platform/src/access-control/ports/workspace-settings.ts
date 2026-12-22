@@ -1,4 +1,4 @@
-import type { WebSearchDomains, WorkspaceRole } from "@werft-ai/contracts";
+import type { WebSearchDomains } from "@werft-ai/contracts";
 import type { EmergencyStopCounts } from "../../surface/ports/surface-binding-store.ts";
 import type { Principal } from "../policy.ts";
 
@@ -7,7 +7,6 @@ type WorkspaceStopInput = {
   actorUserId: string;
   reason: string;
   principal: Principal;
-  managerRoles: readonly WorkspaceRole[];
 };
 
 export type EmergencyStopWorkspaceResult =

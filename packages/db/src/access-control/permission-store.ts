@@ -4,12 +4,12 @@ import {
 } from "@werft-ai/contracts";
 import {
   emptyPermissionPolicy,
-  MANAGEMENT_ROLES,
   type PermissionStore,
   permissionEffect,
   permissionSources,
   previewPermissionPolicy,
   requirePermissionRevision,
+  roleHolds,
   SessionServiceError,
   validatePermissionPolicy,
 } from "@werft-ai/platform";
@@ -200,12 +200,7 @@ export function createPostgresPermissionStore(db: Database): PermissionStore {
           local.map((m) => m.id),
         );
         const manager = members.find((m) => m.userId === userId);
-        if (
-          !manager?.live ||
-          !MANAGEMENT_ROLES["member.manage"]?.includes(
-            workspaceRoleSchema.parse(manager.role),
-          )
-        ) {
+        if (!manager?.live || !roleHolds(manager.role, "member.manage")) {
           throw new SessionServiceError(
             "FORBIDDEN",
             "Only a workspace manager can change permissions",
