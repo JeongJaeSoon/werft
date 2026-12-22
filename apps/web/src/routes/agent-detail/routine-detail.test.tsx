@@ -250,6 +250,91 @@ describe("정해진 시간 실행 한 줄의 쪽", () => {
     ).toBeDefined();
   });
 
+  test("a look-around routine lists the places it looks at, a workspace MCP server by the name the agent's list gives; a task routine has no such row", async () => {
+    const serverId = crypto.randomUUID();
+    const look = routine({
+      kind: "look_around",
+      sources: [
+        { id: crypto.randomUUID(), kind: "code", repository_id: "werft" },
+        { id: crypto.randomUUID(), kind: "issues", repository_id: "werft" },
+        { id: crypto.randomUUID(), kind: "ci", repository_id: "sample-app" },
+        { id: crypto.randomUUID(), kind: "connector", server_id: serverId },
+        { id: crypto.randomUUID(), kind: "past_tasks" },
+      ],
+    });
+    renderAt(detailAt(look.id), {
+      ...page(look),
+      [`GET /v1/agents/${AGENT_ID}/mcp/workspace-servers`]: () =>
+        json(200, {
+          items: [
+            {
+              server_id: serverId,
+              name: "tracker",
+              on: true,
+              state: "active",
+              connected_by: null,
+              tool_count: 0,
+              tool_default: "read_only",
+              tools: [],
+            },
+          ],
+        }),
+    });
+    const label = await screen.findByText("볼 곳");
+    const places = label.nextElementSibling as HTMLElement;
+    await waitFor(() =>
+      expect(
+        within(places)
+          .getAllByRole("listitem")
+          .map((item) => item.textContent),
+      ).toEqual([
+        "werft의 코드",
+        "werft의 이슈와 PR",
+        "sample-app의 CI 결과",
+        "워크스페이스 MCP 서버 tracker",
+        "이 에이전트의 지난 작업",
+      ]),
+    );
+    document.body.replaceChildren();
+    const task = routine();
+    renderAt(detailAt(task.id), page(task));
+    await screen.findByRole("heading", { level: 1 });
+    expect(screen.queryByText("볼 곳")).toBeNull();
+  });
+
+  test("a workspace MCP server the reader cannot look up is named by its id, and the agent's list is not asked for when no place is a server", async () => {
+    const serverId = crypto.randomUUID();
+    let asked = 0;
+    const servers = {
+      [`GET /v1/agents/${AGENT_ID}/mcp/workspace-servers`]: () => {
+        asked += 1;
+        return apiError(403, "FORBIDDEN", "forbidden");
+      },
+    };
+    const look = routine({
+      kind: "look_around",
+      sources: [
+        { id: crypto.randomUUID(), kind: "connector", server_id: serverId },
+      ],
+    });
+    renderAt(detailAt(look.id), { ...page(look), ...servers });
+    await waitFor(() => expect(asked).toBe(1));
+    expect(
+      await screen.findByText(`워크스페이스 MCP 서버 ${serverId}`),
+    ).toBeDefined();
+    document.body.replaceChildren();
+    asked = 0;
+    const repoOnly = routine({
+      kind: "look_around",
+      sources: [
+        { id: crypto.randomUUID(), kind: "code", repository_id: "werft" },
+      ],
+    });
+    renderAt(detailAt(repoOnly.id), { ...page(repoOnly), ...servers });
+    await screen.findByText("werft의 코드");
+    expect(asked).toBe(0);
+  });
+
   test("a routine with no run yet says so", async () => {
     const line = routine();
     renderAt(detailAt(line.id), page(line));

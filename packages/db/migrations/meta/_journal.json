@@ -3512,8 +3512,8 @@
     {
       "idx": 676,
       "version": "7",
-      "when": 1797926340709,
-      "tag": "0676_task_proposal_look_around",
+      "when": 1797919887961,
+      "tag": "0676_workspace_permissions",
       "breakpoints": true
     }
   ]

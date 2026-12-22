@@ -154,6 +154,7 @@ describe("the phone's list of the settings pages", () => {
         "/settings/workspace/login",
         "/settings/workspace/limits",
         "/settings/workspace/api-keys",
+        "/settings/workspace/permissions",
         "/settings/workspace/ownerless-agents",
         "/settings/workspace/audit-log",
       ]),
