@@ -74,8 +74,12 @@ function refusalKey(error: ApiError, joining: boolean): MessageKey {
 function linkRefusalKey(error: ApiError): MessageKey {
   if (error.code === "ALREADY_EXISTS") return refusalKey(error, false);
   if (error.code === "NOT_FOUND") return "loginMethods.error.providerOff";
-  return reasonCode(error) === "session_too_old"
-    ? "loginMethods.reason.stale"
+  if (reasonCode(error) === "session_too_old")
+    return "loginMethods.reason.stale";
+  // The provider's allowed domains hold for a link too: trying again changes
+  // nothing.
+  return error.code === "FORBIDDEN"
+    ? "loginMethods.callback.domain"
     : "loginMethods.callback.failed";
 }
 

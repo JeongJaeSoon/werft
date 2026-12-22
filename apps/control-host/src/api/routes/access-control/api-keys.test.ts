@@ -278,6 +278,16 @@ describe("an admin and a member's personal keys", () => {
     const service = createApiKeyService({
       authorization: createAuthorizationPolicy(),
       store: {
+        list: async () => ({
+          items: [
+            {
+              ...listed,
+              revokedAt: listed.createdAt,
+              adminRevocation: { reason: "leaked" },
+            },
+          ],
+          nextCursor: null,
+        }),
         listOfMember: async (workspaceId: string) => {
           if (options.down) await outage();
           return workspaceId === WORKSPACE
@@ -354,6 +364,13 @@ describe("an admin and a member's personal keys", () => {
         },
       ],
       next_cursor: null,
+    });
+  });
+
+  test("the owner's own list says an admin revoked the key, and why", async () => {
+    const response = await list(memberKeys(), owner, "/v1/api-keys");
+    expect(await response.json()).toMatchObject({
+      items: [{ admin_revocation: { reason: "leaked" } }],
     });
   });
 

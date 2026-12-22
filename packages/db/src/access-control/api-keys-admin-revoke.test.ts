@@ -133,6 +133,15 @@ test("an admin reads only a member's personal keys that still work", async () =>
     [live, dated].sort(),
   );
   expect(page?.displayName).toBe("member");
+  const first = await store.listOfMember(workspaceId, member, { limit: 1 });
+  const rest = await store.listOfMember(workspaceId, member, {
+    limit: 1,
+    cursor: first?.nextCursor ?? undefined,
+  });
+  expect(
+    [first, rest].flatMap((p) => p?.items.map((item) => item.id)).sort(),
+  ).toEqual([live, dated].sort());
+  expect(rest?.nextCursor).toBeNull();
   expect(
     await store.listOfMember(workspaceId, crypto.randomUUID(), { limit: 20 }),
   ).toBeNull();

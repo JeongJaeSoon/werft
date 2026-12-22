@@ -347,6 +347,10 @@ describe("back from the provider", () => {
       text["loginMethods.reason.stale"],
     ],
     [
+      apiError(403, "FORBIDDEN", "This account's domain is not allowed here"),
+      text["loginMethods.callback.domain"],
+    ],
+    [
       apiError(401, "UNAUTHORIZED", "Sign-in was not accepted"),
       text["loginMethods.callback.failed"],
     ],

@@ -54,6 +54,8 @@ export const loginMethodsKo = {
     "이 공급자 계정은 이미 다른 사용자에게 연결돼 있습니다.",
   "loginMethods.callback.issuer":
     "이 공급자의 다른 계정이 이미 내 계정에 연결돼 있습니다. 먼저 그 연결을 해제하세요.",
+  "loginMethods.callback.domain":
+    "워크스페이스가 허용한 도메인의 계정이 아니라 연결하지 않았습니다.",
   "loginMethods.callback.cancelled":
     "공급자에서 로그인을 마치지 않아 연결하지 않았습니다.",
   "loginMethods.callback.failed":
@@ -110,6 +112,8 @@ export const loginMethodsEn: Record<keyof typeof loginMethodsKo, string> = {
     "This provider account is already connected to another user.",
   "loginMethods.callback.issuer":
     "Another account of this provider is already connected to you. Disconnect it first.",
+  "loginMethods.callback.domain":
+    "That account is not from a domain this workspace allows, so it was not connected.",
   "loginMethods.callback.cancelled":
     "The sign-in at the provider was not finished, so nothing was connected.",
   "loginMethods.callback.failed":
@@ -167,6 +171,8 @@ export const loginMethodsJa: Record<keyof typeof loginMethodsKo, string> = {
     "このプロバイダーのアカウントは、すでに別のユーザーに連携されています。",
   "loginMethods.callback.issuer":
     "このプロバイダーの別のアカウントが、すでに自分のアカウントに連携されています。先にその連携を解除してください。",
+  "loginMethods.callback.domain":
+    "ワークスペースで許可されたドメインのアカウントではないため、連携しませんでした。",
   "loginMethods.callback.cancelled":
     "プロバイダーでのログインが完了しなかったため、連携しませんでした。",
   "loginMethods.callback.failed":
