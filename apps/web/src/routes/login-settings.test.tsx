@@ -111,9 +111,9 @@ describe("비밀번호 로그인 설정", () => {
     });
     expect(withheld(change)).toBe(why);
     expect(withheld(await closeButton())).toBe(why);
-    expect(
-      withheld(screen.getByRole("button", { name: "공급자 추가" })),
-    ).toBe(why);
+    expect(withheld(screen.getByRole("button", { name: "공급자 추가" }))).toBe(
+      why,
+    );
   });
 
   test("픽스처는 서버가 보낼 수 있는 모양이다", () => {
