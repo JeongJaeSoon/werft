@@ -458,10 +458,12 @@ describe("seatHandoversWanted", () => {
     ["infinite", Number.POSITIVE_INFINITY],
     ["negative infinite", Number.NEGATIVE_INFINITY],
   ])("a %s warm count is no warm seat", (_, warm) => {
+    // A third worker that may be asked: a count taken off the seat on its
+    // way back would leave three people and ask it too.
     const f = facts({
       returning: 1,
       waiting: [person("ann"), person("ben"), person("cho")],
-      workers: [worker("a", 600), worker("b", 300)],
+      workers: [worker("a", 600), worker("b", 300), worker("c", 200)],
     });
 
     expect(seatHandoversWanted({ ...f, warm })).toEqual(
