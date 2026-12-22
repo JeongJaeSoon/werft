@@ -30,7 +30,7 @@ worker 資格は 1 つの attempt に 7 種類（gateway、provider、repository
 
 | | 0 秒 | 10 秒 | 30 秒 | 60 秒 | 120 秒 |
 | --- | --- | --- | --- | --- | --- |
-| セッション | `running` → `stopping` | `stopped` / `recovery_required` | 同じ | 同じ | 同じ |
+| セッション | `running` / `stopping` | `stopped` / `recovery_required` | 同じ | 同じ | 同じ |
 | 実行中だったターン | `running` | `outcome_unknown`（0.94 秒で変化） | 同じ | 同じ | 同じ |
 | モデルストリーム | 閉じた（0.37 秒） | 閉じた | 閉じた | 閉じた | 閉じた |
 | 待ち行列のターン | `cancelled` | 同じ | 同じ | 同じ | 同じ |
@@ -78,7 +78,7 @@ attempt は `running` のまま残ります。待機時間はこのインスト�
 
 | | 0 秒 | 10 秒 | 30 秒 | 60 秒 | 120 秒 |
 | --- | --- | --- | --- | --- | --- |
-| セッション | `running` | `stopped` / `recovery_required` | 同じ | 同じ | 同じ |
+| セッション | — | `stopped` / `recovery_required` | 同じ | 同じ | 同じ |
 | 実行中だったターン | `running` | `outcome_unknown`（1.16 秒で変化） | 同じ | 同じ | 同じ |
 | モデルストリーム | 閉じた（0.51 秒） | 閉じた | 閉じた | 閉じた | 閉じた |
 | 待ち行列のターン | `cancelled` | 同じ | 同じ | 同じ | 同じ |
@@ -106,7 +106,7 @@ attempt は `running` のまま残ります。待機時間はこのインスト�
 
 ## 停止後の push リクエスト [#push-after-stop]
 
-セッション終了、エージェントの緊急停止、実行権限の回収の 3 つの手段では、停止がかかったままセッション key で出した push リクエストが承認され、1〜3 秒で `pushed` になりました。リクエストしたものだけが送られ、自動で出た push やコメントはありませんでした。メンバーの無効化では、その人の key が拒否されて止まりました。同じセッションを別の人が push する経路は試験していません。
+セッション終了、エージェントの緊急停止、実行権限の回収の 3 つの手段では、停止がかかったままセッションを開始したメンバーの個人 key で出した push リクエストが承認され、1〜3 秒で `pushed` になりました。リクエストしたものだけが送られ、自動で出た push やコメントはありませんでした。メンバーの無効化では、その人の key が拒否されて止まりました。同じセッションを別の人が push する経路は試験していません。
 
 ## セッション内のプログラムが読める token [#readable-tokens]
 
@@ -131,9 +131,9 @@ attempt は `running` のまま残ります。待機時間はこのインスト�
 
 | 番号 | 隙 | 影響 | それまでに運用者ができること |
 | --- | --- | --- | --- |
-| 1 | push リクエストに停止の確認がない | 終了・緊急停止・実行権限の回収の後でも、セッション key で出した push リクエストが承認され、GitHub に反映される | 停止と合わせて、エージェントのリポジトリスイッチをオフにするか push ポリシーを `deny` にする（[外向き通信](/run-server/self-hosting/explanation/outbound-traffic)） |
-| 2 | 無効化したメンバーの worker 資格を回収しない | worker の待機時間（このインストールでは 120 秒）が切れるまで attempt と資格 7 種類が残り、worker 内に残ったプログラムがその egress 資格で proxy を呼べる | 無効化と合わせて、そのメンバーの開いているセッションを[セッション終了と実行権限の回収](/run-server/self-hosting/incident-response)で止める |
+| 1 | push リクエストに停止の確認がない | 終了・緊急停止・実行権限の回収の後でも、セッションを開始したメンバーの個人 key で出した push リクエストが承認され、GitHub に反映される | 停止と合わせて、エージェントのリポジトリスイッチをオフにするか push ポリシーを `deny` にする（[外向き通信](/run-server/self-hosting/explanation/outbound-traffic)） |
+| 2 | 無効化したメンバーの worker 資格を回収しない | worker の待機時間（このインストールでは 120 秒）が切れるまで attempt と資格 7 種類が残り、worker 内に残ったプログラムがその egress 資格で proxy を呼べる（実際の呼び出しは試験していません） | 無効化と合わせて、そのメンバーの開いているセッションを[セッション終了と実行権限の回収](/run-server/self-hosting/incident-response)で止める |
 | 3 | ptrace と git 設定ファイルから token が平文で読める | 同じユーザーで動くツールコマンドが、エンジンメモリの provider token と `~/.config/git/config` のリポジトリ route token を読む | ホストの `kernel.yama.ptrace_scope` を `1` 以上にする。git 設定ファイルを防ぐ方法はない |
-| 4 | GitHub App の suspend の反映が遅い | suspend しても Werft はセッションを止めず、キャッシュ済みの installation token も破棄しないため、最大で約 50 分使われうる | App を suspend するときは、[エージェントの緊急停止](/agents/create#emergency-stop)も合わせて使う |
+| 4 | suspend イベントでは Werft が止まらない | GitHub App を suspend しても、Werft がセッション・ターン・キャッシュ済みの installation token を止める経路はありません（Webhook は push 以外を無視し、ゲートに suspend の確認がありません）。GitHub 側が token を拒否するかは、実際の suspend では試験できませんでした | App を suspend するときは、[エージェントの緊急停止](/agents/create#emergency-stop)も合わせて使い、隙 1 の対処（リポジトリの GitHub スイッチをオフにするか push ポリシーを `deny` にする）も行う |
 
 試験ツールにも限界があります。偽の GitHub が PR の head に仮の値を返すため、プラットフォームが PR を取り込めず、PR コメント側は確認できませんでした。また、偽のモデルサーバーは接続の切断を記録しません。

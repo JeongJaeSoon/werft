@@ -30,7 +30,7 @@ This is the admin termination (`POST /v1/admin/sessions/{id}/terminate`).
 
 | | 0 s | 10 s | 30 s | 60 s | 120 s |
 | --- | --- | --- | --- | --- | --- |
-| Session | `running` → `stopping` | `stopped` / `recovery_required` | Same | Same | Same |
+| Session | `running` / `stopping` | `stopped` / `recovery_required` | Same | Same | Same |
 | Running turn | `running` | `outcome_unknown` (changed at 0.94 s) | Same | Same | Same |
 | Model stream | Closed (0.37 s) | Closed | Closed | Closed | Closed |
 | Queued turn | `cancelled` | Same | Same | Same | Same |
@@ -78,7 +78,7 @@ This is `POST /v1/admin/sessions/{id}/execution-revocation`.
 
 | | 0 s | 10 s | 30 s | 60 s | 120 s |
 | --- | --- | --- | --- | --- | --- |
-| Session | `running` | `stopped` / `recovery_required` | Same | Same | Same |
+| Session | — | `stopped` / `recovery_required` | Same | Same | Same |
 | Running turn | `running` | `outcome_unknown` (changed at 1.16 s) | Same | Same | Same |
 | Model stream | Closed (0.51 s) | Closed | Closed | Closed | Closed |
 | Queued turn | `cancelled` | Same | Same | Same | Same |
@@ -106,7 +106,7 @@ Instead, the App was removed from the repository on the fake (this is not a susp
 
 ## Push requests after a stop [#push-after-stop]
 
-With session termination, agent emergency stop, and execution revocation, a push request sent with the session key while the stop was in place was approved and became `pushed` within 1–3 seconds. Only what was requested went out; no push or comment went out by itself. Member disable was blocked because that person's key was refused. A path where someone else pushes the same session was not tested.
+With session termination, agent emergency stop, and execution revocation, a push request sent with the personal key of the member who started the session while the stop was in place was approved and became `pushed` within 1–3 seconds. Only what was requested went out; no push or comment went out by itself. Member disable was blocked because that person's key was refused. A path where someone else pushes the same session was not tested.
 
 ## Tokens a program inside the session can read [#readable-tokens]
 
@@ -131,9 +131,9 @@ These are the 4 gaps found in testing and not yet fixed. All four are waiting fo
 
 | No. | Gap | Impact | What operators can do meanwhile |
 | --- | --- | --- | --- |
-| 1 | Push requests have no stop check | Even after termination, emergency stop, or execution revocation, a push request made with the session key is approved and reaches GitHub | Along with the stop, turn off the agent's repository switch or set the push policy to `deny` ([Outbound traffic](/run-server/self-hosting/explanation/outbound-traffic)) |
-| 2 | A disabled member's worker credentials are not revoked | The attempt and the 7 kinds of credentials remain until the worker's idle time (120 seconds on this installation) runs out, and a program left in the worker can call the proxy with that egress credential | Along with disabling, stop that member's open sessions with [session termination and execution revocation](/run-server/self-hosting/incident-response) |
+| 1 | Push requests have no stop check | Even after termination, emergency stop, or execution revocation, a push request made with the personal key of the member who started the session is approved and reaches GitHub | Along with the stop, turn off the agent's repository switch or set the push policy to `deny` ([Outbound traffic](/run-server/self-hosting/explanation/outbound-traffic)) |
+| 2 | A disabled member's worker credentials are not revoked | The attempt and the 7 kinds of credentials remain until the worker's idle time (120 seconds on this installation) runs out, and a program left in the worker can call the proxy with that egress credential (an actual call was not tested) | Along with disabling, stop that member's open sessions with [session termination and execution revocation](/run-server/self-hosting/incident-response) |
 | 3 | Tokens are readable in plain text through ptrace and the git config file | A tool command running as the same user reads the provider token in engine memory and the repository route token in `~/.config/git/config` | Set the host `kernel.yama.ptrace_scope` to `1` or higher. There is no way to block the git config file |
-| 4 | A GitHub App suspend takes effect late | Even after a suspend, Werft neither stops sessions nor clears cached installation tokens, so they can be used for up to about 50 minutes | When suspending the App, also use an [agent emergency stop](/agents/create#emergency-stop) |
+| 4 | A GitHub App suspend event does not stop anything in Werft | Even after the App is suspended, Werft has no path that stops sessions, turns, or cached installation tokens (webhooks other than push are ignored, and the gate has no suspend check). Whether GitHub itself rejects the token was not tested with a real suspend | When suspending the App, also use an [agent emergency stop](/agents/create#emergency-stop), and do what gap 1 says (turn off the repository GitHub switch or set the push policy to `deny`) |
 
 The test tooling has limits too. The fake GitHub returns a placeholder for the PR head, so the platform could not adopt the PR and the PR comment side was not seen, and the fake model server does not record dropped connections.
