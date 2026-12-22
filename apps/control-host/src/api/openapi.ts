@@ -74,6 +74,8 @@ import {
   completeSlackInstallResponseSchema,
   completeWorkspaceMcpOAuthRequestSchema,
   consoleEventSchema,
+  conversationRuntimeTokenParamsSchema,
+  conversationRuntimeTokensSchema,
   conversationTurnParamsSchema,
   countAgentsResponseSchema,
   countAuditEventsQuerySchema,
@@ -111,6 +113,7 @@ import {
   credentialLifetimesResponseSchema,
   decideEgressAllowRequestSchema,
   deleteAgentResponseSchema,
+  deleteConversationRuntimeTokenResponseSchema,
   deleteEgressDestinationResponseSchema,
   deleteGitHubAppResponseSchema,
   deleteRoutineResponseSchema,
@@ -254,6 +257,7 @@ import {
   listSessionsQuerySchema,
   listSessionsResponseSchema,
   listSettingsConnectionsResponseSchema,
+  listSettingsModelPricesResponseSchema,
   listSlackBindingsResponseSchema,
   listTakeoversQuerySchema,
   listTakeoversResponseSchema,
@@ -412,6 +416,7 @@ import {
   reviewSkillVersionRequestSchema,
   revokeAgentIdentityResponseSchema,
   revokeApiKeyResponseSchema,
+  revokeConversationRuntimeTokenResponseSchema,
   revokeCredentialBindingResponseSchema,
   revokeOtherLoginSessionsResponseSchema,
   rotateEgressCaRequestSchema,
@@ -883,6 +888,11 @@ const responseComponents = {
   InstallationConfig: installationConfigSchema,
   UpdateInstallationConfigResponse: updateInstallationConfigResponseSchema,
   LostCheckpointNotices: lostCheckpointNoticesSchema,
+  ConversationRuntimeTokens: conversationRuntimeTokensSchema,
+  RevokeConversationRuntimeTokenResponse:
+    revokeConversationRuntimeTokenResponseSchema,
+  DeleteConversationRuntimeTokenResponse:
+    deleteConversationRuntimeTokenResponseSchema,
   InstallationStatus: installationStatusSchema,
   GetGitHubAppResponse: getGitHubAppResponseSchema,
   StartGitHubAppManifestResponse: startGitHubAppManifestResponseSchema,
@@ -952,6 +962,7 @@ const responseComponents = {
   ImportSettingsQuery: importSettingsQuerySchema,
   ImportSettingsResponse: importSettingsResponseSchema,
   ListSettingsConnectionsResponse: listSettingsConnectionsResponseSchema,
+  ListSettingsModelPricesResponse: listSettingsModelPricesResponseSchema,
   CreateSettingsConnectionRequest: createSettingsConnectionRequestSchema,
   SetConnectionModelsRequest: setConnectionModelsRequestSchema,
   SetConnectionModelBillingRequest: setConnectionModelBillingRequestSchema,
@@ -1972,6 +1983,22 @@ const LOST_CHECKPOINT_NOTICES_EXAMPLE = {
 
 const SETTINGS_MANAGERS =
   "A workspace admin (`installation.settings.manage`), signed in; an API key is 403 whatever its scopes.";
+
+const EXAMPLE_CONVERSATION_RUNTIME_TOKEN = {
+  id: "0d3f6b1a-52c7-4e0a-9b8e-7a1f4c2d9e60",
+  seat: "werft-conversation-runtime-7c9d8b6f5-x2k4q",
+  origin: "enrolled",
+  enrolled_via: "kubernetes",
+  pod_uid: "3a7e1c94-6b2d-4f08-8e5a-1d9c0b7f2a36",
+  runtime_id: "c41b7e02-9f5a-4d3c-b6e8-0a2f1d7c5e94",
+  created_at: "2026-12-16T09:00:00.000Z",
+  first_used_at: "2026-12-16T09:00:01.000Z",
+  turns_at_once: 8,
+  reported_at: "2026-12-16T09:04:40.000Z",
+  revoked_at: null,
+  revoke_reason: null,
+  held_turns: 1,
+} as const;
 
 /** Every key at its default, nothing saved, on an installation that archives. */
 const INSTALLATION_CONFIG_EXAMPLE = {
@@ -4526,6 +4553,66 @@ export const API_ROUTE_DECLARATIONS = [
       example: { notices: [] },
     },
     errors: [400, 401, 403, 503],
+    idempotent: false,
+  },
+  {
+    method: "get",
+    path: "/v1/conversation-runtime-tokens",
+    operationId: "listConversationRuntimeTokens",
+    tag: "Installation settings",
+    summary: "The conversation runtimes' tokens",
+    description: `${SETTINGS_MANAGERS} One row per token a conversation runtime was given, live ones first, then the newest. A runtime gets its token by enrolling when it starts: \`seat\` is its Pod's name (\`enrolled_via: kubernetes\`) or its container's hostname (\`socket\`), and \`default\` for a token read from the API's environment (\`origin: env\`). \`reported_at\` is when its runtime last asked for a turn or beat for one. A token's text and its hash are never returned.`,
+    auth: "session",
+    success: {
+      status: 200,
+      schema: "ConversationRuntimeTokens",
+      description: "Every token.",
+      example: { tokens: [EXAMPLE_CONVERSATION_RUNTIME_TOKEN] },
+    },
+    errors: [401, 403, 503],
+  },
+  {
+    method: "post",
+    path: "/v1/conversation-runtime-tokens/{token_id}/revoke",
+    operationId: "revokeConversationRuntimeToken",
+    tag: "Installation settings",
+    summary: "Take a conversation runtime's token back",
+    description: `${SETTINGS_MANAGERS} In one transaction the token stops opening anything, the turns it holds end as \`lease_expired\` (a called turn is tried again) and a \`revoke_conversation_runtime_token\` receipt is written. Its runtime is refused from then on and goes down; the same Pod, or the same hostname, enrols no more, so a new Pod or container has to take its place. A token that is not live, or unknown, answers 404.`,
+    auth: "session",
+    success: {
+      status: 200,
+      schema: "RevokeConversationRuntimeTokenResponse",
+      description: "The token as it is now and the turns that ended with it.",
+      example: {
+        token: {
+          ...EXAMPLE_CONVERSATION_RUNTIME_TOKEN,
+          revoked_at: "2026-12-16T09:05:00.000Z",
+          revoke_reason: "operator",
+          held_turns: 0,
+        },
+        ended_turn_ids: ["5f0c3a52-0a43-4b62-9d0e-2c1b8a7e6f11"],
+        receipt_id: "9b6d2f0e-7a1c-4e55-8f3a-6c2d1e0b4a97",
+      },
+    },
+    errors: [401, 403, 404, 503],
+    idempotent: false,
+  },
+  {
+    method: "delete",
+    path: "/v1/conversation-runtime-tokens/{token_id}",
+    operationId: "deleteConversationRuntimeToken",
+    tag: "Installation settings",
+    summary: "Forget a conversation runtime's token that was taken back",
+    description: `${SETTINGS_MANAGERS} Removes the row of a token that is no longer live, such as one a dead node left behind, and writes a \`delete_conversation_runtime_token\` receipt. 409 \`REQUEST_STALE\` with \`details.reason_code\`: \`runtime_token_live\`, the token has to be revoked first; \`runtime_token_holds_turns\`, a turn leased under it has not ended yet. Forgetting a token an operator revoked also forgets that its Pod or hostname may not enrol.`,
+    auth: "session",
+    success: {
+      status: 200,
+      schema: "DeleteConversationRuntimeTokenResponse",
+      description: "The receipt of the removal.",
+      example: { receipt_id: "9b6d2f0e-7a1c-4e55-8f3a-6c2d1e0b4a97" },
+    },
+    errors: [401, 403, 404, 409, 503],
+    errorCodes: { 409: ["REQUEST_STALE"] },
     idempotent: false,
   },
   {
@@ -7618,7 +7705,7 @@ export const API_ROUTE_DECLARATIONS = [
     operationId: "createEgressDestination",
     tag: "Workspace settings",
     summary: "Network access: add an allowed address",
-    description: `${EGRESS_DESTINATION_MANAGERS} \`host\` is one exact name or IP address, or \`*.\` and a name of two labels or more (\`*.example.com\`): every name under that name at any depth, not the name itself. \`*\` alone, a name of one label after \`*.\` (\`*.com\`), a \`*\` anywhere else (\`docs.*.com\`, \`cdn*.example.com\`, \`*.*.example.com\`), a scheme, path, port or zone id is 400 \`host_invalid\`. A wildcard is saved as \`public\` without a lookup: the egress proxy resolves each name it opens and refuses a non-public answer, and a credential route or package download host under it keeps taking its own requests first. A request is allowed when a row for its exact host or a wildcard above it allows it, and the access record names the wildcard in \`allowed_by\`. \`port\` defaults to 443. \`agent_id\` left out or null allows the address for the whole workspace, otherwise for that agent only; an id that is no agent of this workspace is 404 \`agent_not_found\`. An address a credential is carried to for the workspace (a model connection's endpoint, a repository's Git host, a workspace MCP server) is 400 \`credential_route_host\`: agents reach it only through that route. One the credential routes serve for every workspace (a public package registry, GitHub Packages, the object store) is saved with \`notice\` \`credential_route\`: requests to it keep going through that route, so the row does nothing. One of the installation's package download hosts (\`packages_redirect_hosts\`; the same host at the same port, case, a trailing dot and IPv6 brackets aside) is 400 \`packages_redirect_host\`: only the packages route follows a redirect there. An address allowed before it became one stays. The trace collector's host, on any port, is 400 \`trace_collector_host\`: workers send spans through the installation. The name is resolved and every address judged as a model connection's endpoint is: metadata, loopback, link-local, multicast, reserved and unspecified addresses, the installation's own hosts, and public and private answers mixed are 400 \`address_not_allowed\`, whatever is acknowledged. An IP address on the internal network is added as \`private\` only with \`acknowledge_private: true\`, else 400 \`private_address_unacknowledged\`; \`acknowledge_private\` applies to IP addresses alone. A name that resolves to a private address is 400 \`resolves_to_private\`, acknowledged or not: write a private destination as its IP address. A name that resolves to an address of a credential route's host that is not public is 400 \`credential_route_host\`; another name on its public address is left to the egress proxy's TLS name binding. A name that does not resolve is 503 \`unreachable\`; 503 \`installation_hosts_unavailable\` or \`installation_hosts_pending\` when the installation's own addresses cannot be told just then. \`methods\` (one or more of GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS; left out or null: read only, GET, HEAD and OPTIONS; all seven: every method, stored as null) and \`path_patterns\` (regular expressions matched anywhere in the path, so anchor with \`^\`; none: every path) allow the address for those requests only, as its own row beside any other row of the same host:port: a request passes when one row allows it, and a method override header counts as a method of its own. The egress proxy reads the HTTPS of such an address request by request, under a certificate of the workspace's certificate authority for inspected HTTPS, and refuses a websocket or any other connection upgrade there; an address written as an IP address cannot be read that way, so its HTTPS is refused. A pattern is of the kind the proxy runs in one pass: no lookaround, backreference, lazy quantifier or named group, at most 512 characters, a repeat count of 100 and 1,000 compiled states, else 400 \`path_pattern_invalid\` with \`index\`, \`problem\` (\`syntax\`, \`too_long\`, \`repeat_too_large\`, \`too_complex\`) and \`at\` in \`details\`. One row's patterns take 2,000 bytes together at most, each counted as its UTF-8 bytes and 4 more, else 400 \`path_patterns_too_long\`; split them over more rows. On an address with a pattern, a path holding a dot segment, an empty segment, a backslash or an encoded dot or separator is refused. A workspace may allow any number of addresses. A plain-text port such as 80 is not encrypted: what agents send there crosses the network as written. An added address opens from the next new connection, at most 5 s later; connections already open are asked about again every 30 s, and one whose address's rows name other methods or paths than when it opened is closed then. Writes an \`allow_egress_destination\` receipt with the host:port, scope, network, \`private_acknowledged\`, \`methods\` and \`path_patterns\`.`,
+    description: `${EGRESS_DESTINATION_MANAGERS} \`host\` is one exact name or IP address, or \`*.\` and a name of two labels or more (\`*.example.com\`): every name under that name at any depth, not the name itself. \`*\` alone, a name of one label after \`*.\` (\`*.com\`), a \`*\` anywhere else (\`docs.*.com\`, \`cdn*.example.com\`, \`*.*.example.com\`), a scheme, path, port or zone id is 400 \`host_invalid\`. A wildcard is saved as \`public\` without a lookup: the egress proxy resolves each name it opens and refuses a non-public answer, and a credential route or package download host under it keeps taking its own requests first. A request is allowed when a row for its exact host or a wildcard above it allows it, and the access record names the wildcard in \`allowed_by\`. \`port\` defaults to 443. \`agent_id\` left out or null allows the address for the whole workspace, otherwise for that agent only; an id that is no agent of this workspace is 404 \`agent_not_found\`. An address a credential is carried to for the workspace (a model connection's endpoint, a repository's Git host, a workspace MCP server) is 400 \`credential_route_host\`: agents reach it only through that route. One the credential routes serve for every workspace (a public package registry, GitHub Packages, the object store) is saved with \`notice\` \`credential_route\`: requests to it keep going through that route, so the row does nothing. One of the installation's package download hosts (\`packages_redirect_hosts\`; the same host at the same port, case, a trailing dot and IPv6 brackets aside) is 400 \`packages_redirect_host\`: only the packages route follows a redirect there. An address allowed before it became one stays. The trace collector's host, on any port, is 400 \`trace_collector_host\`: workers send spans through the installation. The name is resolved and every address judged as a model connection's endpoint is: metadata, loopback, link-local, multicast, reserved and unspecified addresses, the installation's own hosts, and public and private answers mixed are 400 \`address_not_allowed\`, whatever is acknowledged. An IP address on the internal network is added as \`private\` only with \`acknowledge_private: true\`, else 400 \`private_address_unacknowledged\`; \`acknowledge_private\` applies to IP addresses alone. A name that resolves to a private address is 400 \`resolves_to_private\`, acknowledged or not: write a private destination as its IP address. A name that resolves to an address of a credential route's host that is not public is 400 \`credential_route_host\`; another name on its public address is left to the egress proxy's TLS name binding. A name that does not resolve is 503 \`unreachable\`; 503 \`installation_hosts_unavailable\` or \`installation_hosts_pending\` when the installation's own addresses cannot be told just then. \`methods\` (one or more of GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS; left out or null: read only, GET, HEAD and OPTIONS; all seven: every method, stored as null) and \`path_patterns\` (regular expressions matched anywhere in the path, so anchor with \`^\`; none: every path) allow the address for those requests only, as its own row beside any other row of the same host:port: a request passes when one row allows it, and a method override header counts as a method of its own. The egress proxy reads the HTTPS of such an address request by request, under a certificate of the workspace's certificate authority for inspected HTTPS, and refuses a websocket or any other connection upgrade there; an address written as an IP address cannot be read that way, so its HTTPS is refused. A pattern is of the kind the proxy runs in one pass: no lookaround, backreference, lazy quantifier or named group, at most 512 characters, a repeat count of 100 and 1,000 compiled states, else 400 \`path_pattern_invalid\` with \`index\`, \`problem\` (\`syntax\`, \`too_long\`, \`repeat_too_large\`, \`too_complex\`) and \`at\` in \`details\`. One row's patterns take 2,000 bytes together at most, each counted as its UTF-8 bytes and 4 more, else 400 \`path_patterns_too_long\`; split them over more rows. On an address with a pattern, a path holding a dot segment, an empty segment, a backslash or an encoded dot or separator is refused. A workspace may allow any number of addresses. A plain-text port such as 80 is not encrypted: what agents send there crosses the network as written. An added address opens from the next new connection, at most 5 s later; connections already open are asked about again every 30 s, and one whose address's rows name other methods or paths than when it opened is closed then. Writes an \`allow_egress_destination\` receipt with the host:port, scope, network, \`private_acknowledged\`, \`methods\` and \`path_patterns\`, and \`preset\` when the body names one: the address set (\`npm\`, \`pypi\`, \`go\`, \`crates\`, \`maven\`, \`github_content\`) the console brought the row in from. It is written on the receipt only; the row is saved as any other console row, and a later release's change to the set never reaches it.`,
     auth: "session",
     body: "CreateEgressDestinationRequest",
     requestExample: { host: "api.example.com" },
@@ -12078,6 +12165,39 @@ export const API_ROUTE_DECLARATIONS = [
   },
   {
     method: "get",
+    path: "/v1/installation/settings/model-prices",
+    operationId: "listSettingsModelPrices",
+    tag: "Installation settings",
+    summary: "The price tables this release charges by",
+    description: `${SETTINGS_MANAGERS} Every name the platform's Claude, OpenAI, length-tier and route price tables price, in USD per million tokens, with the rates and multiples past the standard ones. The rates an operator set on an enabled connection lead the list, naming the connection.`,
+    auth: "session",
+    success: {
+      status: 200,
+      schema: "ListSettingsModelPricesResponse",
+      description: "The names and their rates.",
+      example: {
+        items: [
+          {
+            model: "claude-sonnet-5-5",
+            input: 2,
+            output: 10,
+            cache_read: 0.1,
+            cache_write: 2.5,
+            cache_write_long: 4,
+            operator_connection: null,
+            long_context: [],
+            speeds: { fast: 6 },
+            us_multiplier: 1.1,
+            max_prompt_tokens: null,
+          },
+        ],
+        web_search_usd: 0.01,
+      },
+    },
+    errors: [401, 403, 503],
+  },
+  {
+    method: "get",
     path: "/v1/installation/settings/connections/{id}/impact",
     operationId: "getSettingsConnectionImpact",
     tag: "Installation settings",
@@ -13057,6 +13177,8 @@ const PATH_PARAMETER_DESCRIPTIONS: Readonly<Record<string, string>> = {
   "admins/{kind}":
     "`users` for an admin who is a member, `teams` for one that is a team.",
   "agents/{id}": "The agent's id.",
+  "conversation-runtime-tokens/{token_id}":
+    "The token's id, from the list. Not the token.",
   "api-keys/{id}": "The API key's id.",
   "app-pins/{role}": "The GitHub App role the pin is for.",
   "apps/{app_id}": "The Slack app's id.",
@@ -13334,6 +13456,9 @@ function paramsSchemaFor(path: string): z.ZodObject {
   }
   if (path === "/v1/auth/me/login-methods/{provider_id}/link/start") {
     return linkMyLoginMethodParamsSchema;
+  }
+  if (path.startsWith("/v1/conversation-runtime-tokens/{token_id}")) {
+    return conversationRuntimeTokenParamsSchema;
   }
   throw new Error(`No params schema registered for ${path}`);
 }

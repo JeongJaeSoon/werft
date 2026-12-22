@@ -292,10 +292,10 @@ import { consoleRoutes } from "./console-notifier.ts";
 import { conversationConsoleRoutes } from "./conversation-console.ts";
 import {
   conversationRuntimeConfigFromEnv,
-  conversationRuntimeRoutes,
   createOperatorConversationTurns,
   serveOperatorConversationTurns,
 } from "./conversation-runtime.ts";
+import { startConversationRuntimeEnrollment } from "./conversation-runtime-enrollment.ts";
 import { startConversationTurnNotifier } from "./conversation-turn-notifier.ts";
 import { apiDatabases } from "./databases.ts";
 import { skillGateHosts } from "./egress/egress-allowlist.ts";
@@ -442,6 +442,7 @@ import {
   registerSessionAttributionRoutes,
   registerSessionOutcomeRoutes,
 } from "./routes/github/github-work.ts";
+import { registerConversationRuntimeTokenRoutes } from "./routes/limits/conversation-runtime-tokens.ts";
 import { registerInstallationConfigRoutes } from "./routes/limits/installation-config.ts";
 import { registerInstallationStatusRoutes } from "./routes/limits/installation-status.ts";
 import { registerLostCheckpointNoticeRoutes } from "./routes/limits/lost-checkpoint-notices.ts";
@@ -2207,6 +2208,14 @@ const slackPresses = wireSlackPresses({
 });
 const probePool = createProbePool(databaseUrl, logger);
 const listener = { logger, tracer, storagePressure };
+const runtimeEnrollment = startConversationRuntimeEnrollment({
+  db,
+  queue: conversationTurnQueue,
+  config: conversationRuntime,
+  authorization,
+  guard: ambiguousPaths,
+  listener,
+});
 const stream = consoleRoutes({ db, authorization, notifier, logger, shutdown });
 const app = createApiApp({
   ...listener,
@@ -2306,6 +2315,7 @@ const app = createApiApp({
     registerSlackSettingsRoutes(router, slackSettingsAdmin);
     registerGitHubWebhookSettingsRoutes(router, githubWebhookSettingsAdmin);
     registerInstallationConfigRoutes(router, installationConfigAdmin);
+    registerConversationRuntimeTokenRoutes(router, runtimeEnrollment.admin);
     registerLostCheckpointNoticeRoutes(router, lostCheckpointNoticesAdmin);
     registerInstallationStatusRoutes(router, installationStatusReader);
     registerAchievementRoutes(router, achievementRules);
@@ -2438,11 +2448,7 @@ logger.info("API listening", { port: server.port });
 
 const runtimeRoutes = await startupWait(
   "database",
-  () =>
-    conversationRuntimeRoutes(db, conversationRuntime, logger, {
-      turns: conversationTurns,
-      readTools: conversationReads.readTools,
-    }),
+  () => runtimeEnrollment.routes(conversationTurns, conversationReads),
   isStorageUnavailable,
 );
 // Workers and the conversation runtime call /internal here, through the
@@ -2486,6 +2492,7 @@ const operatorTurns =
           catalog,
           runtimeKinds: installedRuntimeKinds,
         }),
+        runtimeTokens: runtimeEnrollment.operator,
         logger,
         guard: ambiguousPaths,
       });
@@ -2494,7 +2501,7 @@ const operatorTurns =
 const ingestListener = await startTelemetryIngest(
   tracingSettings,
   installationConfig,
-  { db, logger, guard: ambiguousPaths, conversationRuntime },
+  { db, logger, guard: ambiguousPaths, conversationRuntime, runtimeEnrollment },
 );
 
 // Pools close last: requests still draining hold their clients until then.
@@ -2533,14 +2540,7 @@ onStopSignals(
                 close: () => conversationTurnNotifier.close(),
               },
             ]),
-        ...(operatorTurns === undefined
-          ? []
-          : [
-              {
-                name: "operator-conversation-turns",
-                close: () => operatorTurns.stop(),
-              },
-            ]),
+        ...runtimeEnrollment.closers(operatorTurns),
         // Spans already accepted get a bounded time to reach the collector.
         ...(ingestListener === undefined
           ? []

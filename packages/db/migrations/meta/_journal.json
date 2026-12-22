@@ -3519,36 +3519,15 @@
     {
       "idx": 677,
       "version": "7",
-      "when": 1797926340709,
-      "tag": "0677_task_proposal_look_around",
+      "when": 1797943172879,
+      "tag": "0677_conversation_runtime_tokens_live_seat",
       "breakpoints": true
     },
     {
       "idx": 678,
       "version": "7",
-      "when": 1797935038312,
-      "tag": "0678_look_around_outbox_kinds",
-      "breakpoints": true
-    },
-    {
-      "idx": 679,
-      "version": "7",
-      "when": 1797936520691,
-      "tag": "0679_task_proposal_start_post",
-      "breakpoints": true
-    },
-    {
-      "idx": 680,
-      "version": "7",
-      "when": 1797942453636,
-      "tag": "0680_routine_resumed_at",
-      "breakpoints": true
-    },
-    {
-      "idx": 681,
-      "version": "7",
-      "when": 1797947231070,
-      "tag": "0681_task_proposal_target_state",
+      "when": 1797946969637,
+      "tag": "0678_task_proposal_look_around",
       "breakpoints": true
     }
   ]
