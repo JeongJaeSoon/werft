@@ -703,7 +703,13 @@ const plannedConsumers = [
 ] as const;
 
 // The heavy jobs `integration` holds to the plan; `check` does not wait for them.
-const heavyConsumers = ["k8s-smoke", "sdk-pack-smoke", "ui-pack"] as const;
+const heavyConsumers = [
+  "k8s-smoke",
+  "sdk-pack-smoke",
+  "ui-pack",
+  "compose-scenes",
+  "otel-ingest",
+] as const;
 
 function productNeeds() {
   return {
@@ -933,6 +939,8 @@ test("required integration never treats an unplanned skip as success", () => {
     "k8s-smoke",
     "sdk-pack-smoke",
     "ui-pack",
+    "compose-scenes",
+    "otel-ingest",
   ]);
   expect(job?.if).toMatch(/^always\(\)/);
   expect(job?.steps.find((s) => s.id === "verdict")?.env?.RESULT).toBe(
@@ -983,6 +991,8 @@ const planKey = {
   "k8s-smoke": "k8s",
   "sdk-pack-smoke": "sdk_pack",
   "ui-pack": "ui_pack",
+  "compose-scenes": "compose_scenes",
+  "otel-ingest": "otel",
 } as const;
 
 test("heavy results bind named jobs to the plan and selection", () => {
@@ -1007,12 +1017,16 @@ test.each(heavyConsumers)(
           k8s: "false",
           sdk_pack: "false",
           ui_pack: "false",
+          compose_scenes: "false",
+          otel: "false",
           [flag]: plan,
         },
       },
       "k8s-smoke": { result: "skipped" },
       "sdk-pack-smoke": { result: "skipped" },
       "ui-pack": { result: "skipped" },
+      "compose-scenes": { result: "skipped" },
+      "otel-ingest": { result: "skipped" },
       [job]: result === undefined ? undefined : { result },
     });
     expect(heavyVerdict(needs("true", "success"))).toBe(0);
@@ -2359,7 +2373,7 @@ test.each(["k8s-replicas", "k8s-upgrade"])(
       jobs: Record<
         string,
         {
-          needs?: string;
+          needs?: string | string[];
           if?: string;
           permissions?: Record<string, string>;
           steps: { run?: string }[];
@@ -2370,12 +2384,23 @@ test.each(["k8s-replicas", "k8s-upgrade"])(
     expect(nightly.on.schedule?.map(({ cron }) => cron)).toEqual([
       expect.stringMatching(/^\d+ \d+ \* \* \*$/),
     ]);
-    const [checked] = Object.keys(nightly.jobs).filter(
+    const checked = Object.keys(nightly.jobs).filter(
       (job) => job !== "report-failure",
     );
     const report = nightly.jobs["report-failure"];
-    expect(report?.needs).toBe(checked);
-    expect(report?.if).toBe(`always() && needs.${checked}.result != 'success'`);
+    if (name === "k8s-upgrade") {
+      // A plan job picks the releases to start from; a push that is no
+      // release plans none, and that skip is no failure.
+      expect(report?.needs).toEqual(["plan", "upgrade"]);
+      expect(report?.if).toBe(
+        "always() && (needs.plan.result != 'success' || (needs.plan.outputs.from != '' && needs.upgrade.result != 'success'))",
+      );
+    } else {
+      expect(report?.needs).toBe(checked[0]);
+      expect(report?.if).toBe(
+        `always() && needs.${checked[0]}.result != 'success'`,
+      );
+    }
     expect(nightly.permissions).toEqual({ contents: "read" });
     expect(report?.permissions).toEqual({ contents: "read", issues: "write" });
     expect(report?.steps.at(-1)?.run).toContain(

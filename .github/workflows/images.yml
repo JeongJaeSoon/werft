@@ -1226,6 +1226,13 @@ jobs:
           GH_REPO: ${{ github.repository }}
           GH_TOKEN: ${{ github.token }}
         run: .github/scripts/release-auto.sh k8s-smoke
+      # k8s-upgrade.yml runs it on this push, from the release before; the
+      # wait is for that run to finish.
+      - name: k8s-upgrade.yml passed the upgrade from the release before
+        env:
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+        run: .github/scripts/release-auto.sh k8s-upgrade
       # That run ran them for this release push (ci.yml `changes` reuses no PR
       # run for it); a retry's head needs a manual run with that only= value.
       - name: ci.yml passed e2e, the guides and workspace-quota on this commit

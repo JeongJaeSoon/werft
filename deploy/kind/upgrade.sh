@@ -17,6 +17,14 @@
 #   UPGRADE_EXTRA_ARGS   more arguments for the helm upgrade of step 3, to
 #                        check that the assertions can fail, for example
 #                        '--set scheduler.enabled=false'
+#   FROM_RELEASE         a release tag (vX.Y.Z): install that release's
+#                        published chart and images instead, then upgrade to
+#                        this checkout by the docs' procedure (egress proxy,
+#                        control plane, then the worker list; the Kubernetes
+#                        upgrade page of the docs site). Both sessions come
+#                        through, with as many session and checkpoint rows,
+#                        and run on. The rollback and list steps need one
+#                        release on both sides and run only without it.
 set -euo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -42,6 +50,11 @@ API_PORT="${UPGRADE_API_PORT:-13090}"
 
 if [ "${1:-}" = down ]; then
   exec "$here/up.sh" down
+fi
+FROM_RELEASE="${FROM_RELEASE:-}"
+if [ -n "$FROM_RELEASE" ] && ! [[ "$FROM_RELEASE" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+  echo "FROM_RELEASE must be a release tag vX.Y.Z, not '${FROM_RELEASE}'" >&2
+  exit 1
 fi
 
 # shellcheck source=lib.sh
@@ -118,6 +131,10 @@ chmod 700 "$STATE_DIR"
 rm -rf "${work:?}"
 mkdir -p "$work"
 printf 'worker:\n  namespace:\n    name: %s\n' "$NAMESPACE" >"$work/legacy-values.yaml"
+if [ -n "$FROM_RELEASE" ]; then
+  helm pull oci://ghcr.io/jeongjaesoon/werft --version "${FROM_RELEASE#v}" --destination "$work"
+  export CHART_PACKAGE="$work/werft-${FROM_RELEASE#v}.tgz"
+fi
 EXTRA_VALUES="$work/legacy-values.yaml" "$here/up.sh"
 echo "kind: $(kind version)"
 k set env "deploy/${fullname}-scheduler" EXECUTION_K8S_NAMESPACE-
@@ -291,6 +308,140 @@ rollout() {
   done
 }
 epoch() { jq -r "$2 | fromdateiso8601" <<<"$1"; }
+image_repo="localhost:${REGISTRY_PORT:-5001}/werft"
+# deployed_values <file>: the values of the deployed revision, as the docs read them.
+deployed_values() {
+  local revision
+  revision="$(helm history "$RELEASE" --namespace "$NAMESPACE" -o json | jq '[.[] | select(.status == "deployed")] | last.revision')"
+  helm get values "$RELEASE" --namespace "$NAMESPACE" --all --revision "$revision" -o json >"$1"
+}
+env_of() { k get "deploy/${fullname}-$1" -o json | jq -r --arg n "$2" '[.spec.template.spec.containers[0].env[]? | select(.name == $n) | .value] | first // ""'; }
+pod_image() { k get pods -l "werft.session-id=$1" -o json | jq -r '[.items[].spec.containers[0].image] | unique | join(",")'; }
+runtime_of() {
+  docker run --rm -i --network none --entrypoint bun "$1" run apps/worker/src/image-runtime.ts <<<'{}' | jq -c 'del(.profiles)'
+}
+# release_images <digest> <time> [runtime]: files/release-images.json of a
+# package; the runtime is A's unless given.
+release_images() {
+  jq -n --arg repo "${image_repo}-worker" --arg d "$1" --arg t "$2" --argjson r "${3:-${runtime_a:-}}" \
+    '[{repository: $repo, digest: $d, runtime: $r, releasedAt: $t}]'
+}
+next_workers() {
+  jq -n -f "$root/deploy/helm/werft/files/next-workers.jq" --arg phase "$1" \
+    --slurpfile deployed "$2" --slurpfile release "$3" --argjson known "$4"
+}
+
+# From a published release to this checkout, as the docs' procedure goes:
+# the egress proxy, then the control plane (the workers stay the release's),
+# then the worker list, each a helm upgrade of a package that names this
+# checkout's images. S1's worker, started on the release, keeps waiting and
+# completes; S2, paused on the release, resumes on this checkout's worker from
+# the checkpoint the release's worker sealed.
+if [ -n "$FROM_RELEASE" ]; then
+  step "upgrade from ${FROM_RELEASE}"
+  image_of() { k get "deploy/${fullname}-$1" -o jsonpath='{.spec.template.spec.containers[0].image}'; }
+  rows() {
+    k exec deploy/postgres -- psql -U postgres -d sessions -Atc \
+      'select (select count(*) from sessions) || chr(32) || (select count(*) from checkpoints)'
+  }
+  # built <app>: the registry digest of up.sh's build of this checkout.
+  built() { docker inspect --format '{{index .RepoDigests 0}}' "${image_repo}-$1:dev" | sed 's/.*@//'; }
+  control_host_new="$(built control-host)"
+  egress_proxy_new="$(built egress-proxy)"
+  worker_new="$(built worker)"
+  for digest in "$control_host_new" "$egress_proxy_new" "$worker_new"; do
+    [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]] || fail "this checkout's image has no registry digest: '${digest}'"
+  done
+  # The package of this checkout: its chart with this build's worker as the
+  # release image, newer than the installed one.
+  rm -rf "$work/target"
+  cp -R "$root/deploy/helm/werft" "$work/target"
+  release_images "$worker_new" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$(runtime_of "${image_repo}-worker:dev")" \
+    >"$work/target/files/release-images.json"
+  cat "$work/target/files/release-images.json"
+  # The values of the installation: what up.sh gave, never the release's own.
+  installation=(-f "$work/release-values.json")
+  # release_upgrade <values file>: one helm upgrade of the package; its hook
+  # must say proceed with no session to approve.
+  release_upgrade() {
+    helm upgrade "$RELEASE" "$work/target" --namespace "$NAMESPACE" "${installation[@]}" -f "$1" \
+      --set-json 'upgrade.approvedSessions=[]' --wait --timeout 10m
+    rollout
+    verdict="$(k logs "job/${fullname}-upgrade-check" | jq -c 'select(.verdict)')"
+    echo "upgrade-check: ${verdict}"
+    echo "$verdict" | jq -e '.verdict == "proceed" and .affected == []' >/dev/null ||
+      fail "upgrade-check did not say proceed with nothing to approve"
+  }
+  old_api="$(image_of api)"
+  old_proxy="$(image_of egress-proxy)"
+  old_workers="$(env_of scheduler WORKER_IMAGES)"
+  echo "${FROM_RELEASE}: api ${old_api}, egress proxy ${old_proxy}, workers ${old_workers}"
+  rows_before="$(rows)"
+  echo "sessions and checkpoints before: ${rows_before}"
+
+  deployed_values "$work/deployed-from.json"
+  jq -e '.images.workers | length > 0' "$work/deployed-from.json" >/dev/null ||
+    fail "${FROM_RELEASE}'s package installs no images.workers list; its upgrade is the single-image procedure"
+  next_workers control "$work/deployed-from.json" "$work/target/files/release-images.json" '{}' >"$work/control-phase.json"
+  jq --slurpfile d "$work/deployed-from.json" --arg repo "${image_repo}-egress-proxy" --arg digest "$egress_proxy_new" \
+    '.images.controlHost = $d[0].images.controlHost | .images.egressProxy = {repository: $repo, digest: $digest}' \
+    "$work/control-phase.json" >"$work/proxy-phase.json"
+  release_upgrade "$work/proxy-phase.json"
+  [ "$(image_of egress-proxy)" = "${image_repo}-egress-proxy@${egress_proxy_new}" ] || fail "the egress proxy runs $(image_of egress-proxy)"
+  [ "$(image_of api)" = "$old_api" ] || fail "the proxy phase moved the api to $(image_of api)"
+  echo "egress proxy on this checkout; the api still on ${FROM_RELEASE}"
+
+  jq --arg repo "$image_repo" --arg ch "$control_host_new" --arg ep "$egress_proxy_new" \
+    '.images.controlHost = {repository: ($repo + "-control-host"), digest: $ch}
+      | .images.egressProxy = {repository: ($repo + "-egress-proxy"), digest: $ep}' \
+    "$work/control-phase.json" >"$work/control-new.json"
+  release_upgrade "$work/control-new.json"
+  for component in api scheduler reconciler; do
+    [ "$(image_of "$component")" = "${image_repo}-control-host@${control_host_new}" ] ||
+      fail "the ${component} runs $(image_of "$component") after the control phase"
+  done
+  [ "$(env_of scheduler WORKER_IMAGES)" = "$old_workers" ] || fail "the control phase changed the workers to $(env_of scheduler WORKER_IMAGES)"
+  open_api
+  [ "$(get "/v1/sessions/${s1}/pending-requests" | jq -r '.items[0].request_id')" = "$request_before" ] ||
+    fail "S1's pending request changed across the control phase"
+  [ "$(worker_pods "$s1")" = "$worker_before" ] || fail "S1's worker Pod changed: $(worker_pods "$s1")"
+  echo "control plane on this checkout; S1 still waits on ${request_before} in ${worker_before}"
+
+  deployed_values "$work/deployed-control.json"
+  next_workers final "$work/deployed-control.json" "$work/target/files/release-images.json" '{}' >"$work/workers.json"
+  jq -e --arg n "$worker_new" '.images.workers[0].digest == $n' "$work/workers.json" >/dev/null ||
+    fail "next-workers put $(jq -c '[.images.workers[].digest]' "$work/workers.json") first, not this checkout's worker"
+  jq --slurpfile c "$work/control-new.json" '.images.controlHost = $c[0].images.controlHost | .images.egressProxy = $c[0].images.egressProxy' \
+    "$work/workers.json" >"$work/workers-new.json"
+  release_upgrade "$work/workers-new.json"
+  env_of scheduler WORKER_IMAGES | jq -e --arg n "${image_repo}-worker@${worker_new}" '.[0].image == $n' >/dev/null ||
+    fail "the scheduler's newest worker is not this checkout's: $(env_of scheduler WORKER_IMAGES)"
+  rows_after="$(rows)"
+  echo "sessions and checkpoints after: ${rows_after}"
+  [ "$rows_after" = "$rows_before" ] || fail "the upgrade left ${rows_after} session and checkpoint rows, not ${rows_before}"
+
+  open_api
+  [ "$(get "/v1/sessions/${s1}" | jq -r .status)" = needs_input ] || fail "S1 no longer waits for input"
+  [ "$(get "/v1/sessions/${s1}/pending-requests" | jq -r '.items[0].request_id')" = "$request_before" ] ||
+    fail "S1's pending request changed across the upgrade"
+  [ "$(worker_pods "$s1")" = "$worker_before" ] || fail "S1's worker Pod changed: $(worker_pods "$s1")"
+  prefix_kept "$s1" "$work/ids-s1-before"
+  prefix_kept "$s2" "$work/ids-s2-before"
+  post "/v1/sessions/${s1}/answers" "$(jq -nc --arg r "$request_before" '{request_id: $r, kind: "permission", action: "allow"}')" >/dev/null
+  wait_turn "$s1" 1
+  echo "S1 answered on this checkout; its turn completed on ${FROM_RELEASE}'s worker"
+  resumed="$(post "/v1/sessions/${s2}/resume" "$(jq -nc --argjson r "$(get "/v1/sessions/${s2}" | jq .revision)" '{expected_revision: $r}')")"
+  settle_receipt "$(echo "$resumed" | jq -r .receipt_id)" resume
+  wait_session "active" '.admission_state == "active"' "$s2"
+  restored="$(get "/v1/receipts/$(echo "$resumed" | jq -r .receipt_id)" | jq '.result.checkpoint_revision')"
+  [ "$restored" = "$checkpoint_before" ] || fail "S2 resumed from revision ${restored}, not the ${checkpoint_before} it paused at"
+  post "/v1/sessions/${s2}/messages" "$(jq -nc --arg m 'GATE-SPEC {"id":"upgrade-second","steps":[],"final":"turn two done"}' '{message: $m}')" >/dev/null
+  wait_turn "$s2" 2
+  [ "$(pod_image "$s2")" = "${image_repo}-worker@${worker_new}" ] || fail "S2 runs $(pod_image "$s2"), not this checkout's worker"
+  echo "S2 resumed from ${FROM_RELEASE}'s checkpoint revision ${restored} and ran turn 2 on this checkout's worker"
+  pass
+  exit 0
+fi
 
 # A helm upgrade that rolls api, scheduler and reconciler: upgrade-check says
 # proceed; the hooks ran in order (upgrade-check, then migrate, then the new
@@ -459,18 +610,6 @@ pass
 # files/next-workers.jq (B: A rebuilt); S3 waits on A in the same Pod; S2
 # resumes on B.
 step list
-image_repo="localhost:${REGISTRY_PORT:-5001}/werft"
-# deployed_values <file>: the values of the deployed revision, as the docs read them.
-deployed_values() {
-  local revision
-  revision="$(helm history "$RELEASE" --namespace "$NAMESPACE" -o json | jq '[.[] | select(.status == "deployed")] | last.revision')"
-  helm get values "$RELEASE" --namespace "$NAMESPACE" --all --revision "$revision" -o json >"$1"
-}
-env_of() { k get "deploy/${fullname}-$1" -o json | jq -r --arg n "$2" '[.spec.template.spec.containers[0].env[]? | select(.name == $n) | .value] | first // ""'; }
-pod_image() { k get pods -l "werft.session-id=$1" -o json | jq -r '[.items[].spec.containers[0].image] | unique | join(",")'; }
-runtime_of() {
-  docker run --rm -i --network none --entrypoint bun "$1" run apps/worker/src/image-runtime.ts <<<'{}' | jq -c 'del(.profiles)'
-}
 # push <local ref>: the registry digest the cluster pulls it by.
 # errexit is off inside $(...): every step returns its failure, or a stale tag
 # from an earlier run would pass for the new image.
@@ -545,15 +684,6 @@ for digest in "$digest_a" "$digest_b" "$digest_d"; do
 done
 [ "$digest_b" != "$digest_a" ] && [ "$digest_d" != "$digest_b" ] || fail "the rebuilds kept A's digest"
 echo "A ${digest_a}, B ${digest_b}, D ${digest_d}"
-# release_images <digest> <time>: files/release-images.json of a package.
-release_images() {
-  jq -n --arg repo "${image_repo}-worker" --arg d "$1" --arg t "$2" --argjson r "$runtime_a" \
-    '[{repository: $repo, digest: $d, runtime: $r, releasedAt: $t}]'
-}
-next_workers() {
-  jq -n -f "$root/deploy/helm/werft/files/next-workers.jq" --arg phase "$1" \
-    --slurpfile deployed "$2" --slurpfile release "$3" --argjson known "$4"
-}
 release_images "$digest_b" 2026-01-02T00:00:00Z >"$work/release-1.json"
 next_workers final "$work/deployed-single.json" "$work/release-1.json" \
   "$(jq -n --arg a "$digest_a" --argjson r "$runtime_a" '{($a): {runtime: $r, releasedAt: "2026-01-01T00:00:00Z"}}')" \
