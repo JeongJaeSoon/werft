@@ -8,8 +8,8 @@ import {
 } from "@werft-ai/contracts";
 
 /**
- * A service caller as an operator key with no stored row: a legacy API key
- * named by its owner partition, holding `scopes`.
+ * A service caller with no stored row: a legacy API key named by its owner
+ * partition, holding `scopes`.
  */
 export function testCaller(
   ownerId: string,
