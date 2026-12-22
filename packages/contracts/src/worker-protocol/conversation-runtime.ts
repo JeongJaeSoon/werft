@@ -756,6 +756,8 @@ export const CONVERSATION_DECISION_TOOL_REFUSAL_VALUES = [
   // A look-around asked for in a channel another organization shares, or one
   // the agent is no longer bound to.
   "look_around_not_here",
+  // A look-around asked for in a channel Slack would not say who shares.
+  "sharing_unconfirmed",
 ] as const;
 export type ConversationDecisionToolRefusal =
   (typeof CONVERSATION_DECISION_TOOL_REFUSAL_VALUES)[number];

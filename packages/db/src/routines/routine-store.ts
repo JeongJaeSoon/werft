@@ -596,12 +596,13 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
       return row?.refused === true;
     },
 
-    skipRun: (runId) =>
+    skipRun: (runId, reason) =>
       db.transaction(async (tx) => {
         const [row] = rowsOf<RunRow>(
           await tx.execute(sql`
-            UPDATE routine_runs SET state = 'skipped', reason = 'server_down',
-              missed_count = 1, ended_at = now()
+            UPDATE routine_runs SET state = 'skipped', reason = ${reason},
+              missed_count = ${reason === "server_down" ? 1 : 0},
+              ended_at = now()
             WHERE id = ${runId}::uuid
               AND state = ANY(${textArrayLiteral(RUN_MOVES.skipped)})
             RETURNING *`),
@@ -610,7 +611,7 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
           throw new RoutineTransitionRefusedError("run", runId, "skipped");
         }
         // Not a miss (`countsTowardStop`), but it ends a one-time routine.
-        await recordResult(tx, row.routine_id, "server_down");
+        await recordResult(tx, row.routine_id, reason);
         return runOf(row);
       }),
 

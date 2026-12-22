@@ -109,6 +109,7 @@ const RUN_REASON = {
   thread_work_stopped: "agent.routines.run.reason.thread_work_stopped",
   budget_refused: "agent.routines.run.reason.budget_refused",
   membership_unconfirmed: "agent.routines.run.reason.membership_unconfirmed",
+  sharing_unconfirmed: "agent.routines.run.reason.sharing_unconfirmed",
   unchanged: "agent.routines.run.reason.unchanged",
   source_unreadable: "agent.routines.run.reason.source_unreadable",
   awaited_input: "agent.routines.run.reason.awaited_input",

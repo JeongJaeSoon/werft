@@ -67,6 +67,8 @@ export const agentRoutinesKo = {
   "agent.routines.refused.bad_time_zone": "이 서버가 모르는 시간대입니다.",
   "agent.routines.refused.bad_date": "달력에 없는 날짜입니다.",
   "agent.routines.refused.schedule": "돌 수 없는 일정입니다.",
+  "agent.routines.refused.sharing_unconfirmed":
+    "채널이 다른 조직과 공유됐는지 확인하지 못했습니다. 잠시 뒤 다시 해 주세요",
   "agent.routines.detail.tokenMaxNone": "정하지 않음",
   "agent.routines.detail.instructions": "할 일",
   "agent.routines.detail.instructionsHidden":
@@ -109,6 +111,8 @@ export const agentRoutinesKo = {
   "agent.routines.run.reason.budget_refused": "에이전트 예산이 모자랐습니다",
   "agent.routines.run.reason.membership_unconfirmed":
     "봇이 채널에 있는지 확인하지 못했습니다",
+  "agent.routines.run.reason.sharing_unconfirmed":
+    "채널이 다른 조직과 공유됐는지 확인하지 못했습니다",
   "agent.routines.run.reason.unchanged": "바뀐 게 없어 열지 않음",
   "agent.routines.run.reason.source_unreadable":
     "에이전트가 읽을 수 없는 볼 곳이 있었습니다",
@@ -254,6 +258,8 @@ export const agentRoutinesEn: Record<keyof typeof agentRoutinesKo, string> = {
     "This server does not know that time zone.",
   "agent.routines.refused.bad_date": "That date is not on the calendar.",
   "agent.routines.refused.schedule": "That schedule can never run.",
+  "agent.routines.refused.sharing_unconfirmed":
+    "Couldn't check whether another organization shares this channel. Try again in a moment",
   "agent.routines.detail.tokenMaxNone": "Not set",
   "agent.routines.detail.instructions": "Task",
   "agent.routines.detail.instructionsHidden":
@@ -296,6 +302,8 @@ export const agentRoutinesEn: Record<keyof typeof agentRoutinesKo, string> = {
   "agent.routines.run.reason.budget_refused": "The agent's budget ran short",
   "agent.routines.run.reason.membership_unconfirmed":
     "Could not confirm the bot is in the channel",
+  "agent.routines.run.reason.sharing_unconfirmed":
+    "Could not check whether another organization shares the channel",
   "agent.routines.run.reason.unchanged": "Nothing changed, not started",
   "agent.routines.run.reason.source_unreadable":
     "The agent could not read a place it watches",
@@ -443,6 +451,8 @@ export const agentRoutinesJa: Record<keyof typeof agentRoutinesKo, string> = {
     "このサーバーが知らないタイムゾーンです。",
   "agent.routines.refused.bad_date": "カレンダーにない日付です。",
   "agent.routines.refused.schedule": "実行できないスケジュールです。",
+  "agent.routines.refused.sharing_unconfirmed":
+    "チャンネルが他の組織と共有されているか確認できませんでした。しばらくしてからもう一度お試しください",
   "agent.routines.detail.tokenMaxNone": "未設定",
   "agent.routines.detail.instructions": "タスク",
   "agent.routines.detail.instructionsHidden":
@@ -486,6 +496,8 @@ export const agentRoutinesJa: Record<keyof typeof agentRoutinesKo, string> = {
     "エージェントの予算が足りませんでした",
   "agent.routines.run.reason.membership_unconfirmed":
     "ボットがチャンネルにいるか確認できませんでした",
+  "agent.routines.run.reason.sharing_unconfirmed":
+    "チャンネルが他の組織と共有されているか確認できませんでした",
   "agent.routines.run.reason.unchanged": "変更がないため実行せず",
   "agent.routines.run.reason.source_unreadable":
     "エージェントが読めない見る場所がありました",

@@ -881,6 +881,7 @@ const agentSettings = agentSettingRoutes(
     agents: agentStore,
     routineThreads: slackThreads,
     channelMembers: slackChannelMembers,
+    channelSharing: slackChannelKinds,
   },
   logger,
 );
@@ -2175,6 +2176,7 @@ const auth = {
 };
 const slackPresses = wireSlackPresses({
   ...proposalStarts,
+  sharing: slackChannelKinds,
   signingSecrets: slackSigningSecrets,
   gate: slackEventsGateOf(installationConfig),
   db,

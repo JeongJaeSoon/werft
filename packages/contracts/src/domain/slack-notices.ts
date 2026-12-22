@@ -435,6 +435,8 @@ const SLACK_NOTICE_MESSAGES_KO = {
   routineProposalAlreadyStarted: "이 정해진 시간 실행은 이미 켜졌어요",
   routineProposalNoRight:
     "이 채널에서 정해진 시간 실행을 켤 권한이 없어요. 이 에이전트의 담당 팀에 켜 달라고 부탁해 주세요",
+  routineProposalSharingUnconfirmed:
+    "채널이 다른 조직과 공유됐는지 확인하지 못했어요. 잠시 뒤 다시 해 주세요",
   routinePauseRunOver: "이미 끝난 회차예요",
   // What the presser of [Turn back on] alone is told.
   routineResumed: "정해진 시간 실행을 다시 켰어요",
@@ -788,6 +790,8 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     routineProposalAlreadyStarted: "この定期実行はすでに開始されています",
     routineProposalNoRight:
       "このチャンネルで定期実行を開始する権限がありません。このエージェントの担当チームに開始を依頼してください",
+    routineProposalSharingUnconfirmed:
+      "チャンネルが他の組織と共有されているか確認できませんでした。しばらくしてからもう一度お試しください",
     routinePauseRunOver: "この回はすでに終了しています",
     routineResumed: "定期実行を再開しました",
     routineAlreadyOn: "この定期実行はすでに動いています",
@@ -1128,6 +1132,8 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     routineProposalAlreadyStarted: "This scheduled run is already on",
     routineProposalNoRight:
       "You don't have permission to turn on a scheduled run in this channel. Ask the agent's managing team to turn it on",
+    routineProposalSharingUnconfirmed:
+      "Couldn't check whether another organization shares this channel. Try again in a moment",
     routinePauseRunOver: "This run is already over",
     routineResumed: "The scheduled run is back on",
     routineAlreadyOn: "This scheduled run is already on",

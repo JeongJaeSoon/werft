@@ -19,6 +19,8 @@ import {
   type AgentStore,
   type AuthorizationPolicy,
   type ChannelMemberCheckable,
+  type ChannelSharingReadable,
+  channelSharingNow,
   createAgentBudgetService,
   createAgentEmergencyStopService,
   createAgentProactiveService,
@@ -61,6 +63,7 @@ export function agentSettingRoutes(
     agents: Pick<AgentStore, "get">;
     routineThreads: RoutineThreadFinder;
     channelMembers: ChannelMemberCheckable;
+    channelSharing: ChannelSharingReadable;
   },
   logger: StructuredLogger,
 ): (router: ApiRouter) => void {
@@ -94,8 +97,9 @@ export function agentSettingRoutes(
     workspaceMcp: createPostgresAgentWorkspaceMcpStore(db),
     threads: deps.routineThreads,
     members: deps.channelMembers,
+    sharingOf: channelSharingNow({ sharing: deps.channelSharing }),
   });
-  const emergencyStop = createAgentEmergencyStopService({
+  const emergencyStop =createAgentEmergencyStopService({
     authorization,
     store: createPostgresAgentEmergencyStopStore(db),
   });

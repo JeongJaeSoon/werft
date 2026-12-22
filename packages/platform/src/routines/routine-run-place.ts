@@ -3,10 +3,13 @@ import type { AgentBudgetStore } from "../agents/ports/agent-budget-store.ts";
 import type { AgentStore } from "../agents/ports/agent-store.ts";
 import type { JudgmentBufferStore } from "../conversations/ports/conversation-store.ts";
 import { budgetTakesAgentWork } from "../limits/index.ts";
-import { inboundHandling, lifecycleStopOf } from "../surface/index.ts";
+import {
+  type ChannelSharingNow,
+  inboundHandling,
+  lifecycleStopOf,
+} from "../surface/index.ts";
 import type { SurfaceAppLookup } from "../surface/ports/surface-app-store.ts";
 import type { SurfaceBindingLookup } from "../surface/ports/surface-binding-store.ts";
-import { lookAroundPlaceAllowed } from "./look-around-rules.ts";
 import type { RoutineRecord } from "./ports/routine-store.ts";
 import type {
   RoutinePassDeps,
@@ -21,8 +24,8 @@ const IDENTITIES_READ = 20;
  * Reads, for a routine, why none of its runs may open now, or where one
  * opens. Checked in order: the agent (stopped, or stopped in an emergency in
  * the channel), someone administering it, the channel (the install, the
- * binding, the bot in it), the thread of a routine made in one, the agent's
- * own budget. The channel's listen setting and the agent's conversation
+ * binding, the bot in it, and for a look-around whether another organization
+ * shares it), the thread of a routine made in one, the agent's own budget.The channel's listen setting and the agent's conversation
  * switch are not asked: a person turned the routine on, and nothing of it is
  * heard in the channel.
  */
@@ -39,6 +42,7 @@ export function routineRunPlaces(deps: {
     place: RoutineRunPlace,
   ): Promise<RoutineRunBlock | null>;
   budgets: Pick<AgentBudgetStore, "get">;
+  sharingOf: ChannelSharingNow;
 }): RoutinePassDeps["placeOf"] {
   return async (routine: RoutineRecord) => {
     const { workspaceId, agentId, installationId, channelId } = routine;
@@ -112,15 +116,15 @@ export function routineRunPlaces(deps: {
     if (
       handling.kind !== "table" ||
       handling.handling !== "start_task" ||
-      (live.membership != null && live.membership.state !== "joined") ||
-      // Shared with another organization since it was made.
-      (routine.kind === "look_around" &&
-        !lookAroundPlaceAllowed({
-          kind: "channel",
-          channel: { is_ext_shared: live.externalShared === true },
-        }))
+      (live.membership != null && live.membership.state !== "joined")
     ) {
       return { block: "place_unreachable" };
+    }
+    if (routine.kind === "look_around") {
+      const sharing = await deps.sharingOf({ ...live, channelId });
+      if (sharing === null) return { block: "sharing_unconfirmed" };
+      // Shared with another organization since it was made.
+      if (sharing === "external") return { block: "place_unreachable" };
     }
     const at: RoutineRunPlace = {
       bindingId: live.id,

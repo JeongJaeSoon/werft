@@ -72,6 +72,7 @@ import {
   agentReleaseReaders,
   type ConversationRouteOutcome,
   type ConversationTaskOutcome,
+  channelSharingNow,
   createCatalogRegistry,
   createConversationCalls,
   createInterruptService,
@@ -120,6 +121,7 @@ import {
   createOutboxSlackNoticeSink,
   createSlackAudienceCache,
   createSlackBotApi,
+  createSlackChannelSharingReader,
   drainSlackInbox,
   drainSlackOutbox,
   SLACK_REACTION_SCOPE,
@@ -733,6 +735,14 @@ export function slackRoutineRuns(deps: {
     sessions,
     conversations: createPostgresConversationStore(db),
   });
+  const botApi = createSlackBotApi(
+    slackApiOptions({
+      ...deps,
+      apiUrl: deps.slackApiUrl ?? slackApiUrlFrom(deps.environment),
+    }),
+  );
+  const apps = createPostgresSlackAppStore(db, deps.secretKey);
+  const bindings = createPostgresSurfaceBindingStore(db);
   const pass: Parameters<typeof runRoutinePass>[0] = {
     store,
     threadFinder: wireSlackRoutineThreadFinder({
@@ -744,9 +754,9 @@ export function slackRoutineRuns(deps: {
     placeOf: routineRunPlaces({
       agents: createPostgresAgentStore(db),
       identities: createPostgresAgentIdentityStore(db),
-      bindings: createPostgresSurfaceBindingStore(db),
+      bindings,
       places: createPostgresJudgmentBufferStore(db),
-      apps: createPostgresSlackAppStore(db, deps.secretKey),
+      apps,
       thread: routineRunThreads({
         threads,
         work: createPostgresBoundReplyStore(db),
@@ -754,8 +764,16 @@ export function slackRoutineRuns(deps: {
         authorization,
       }),
       budgets: createPostgresAgentBudgetStore(db),
+      sharingOf: channelSharingNow({
+        sharing: createSlackChannelSharingReader({
+          apps,
+          secrets: createPostgresSecretStore(db, deps.secretKey),
+          slack: botApi,
+          bindings,
+        }),
+      }),
     }),
-    notice: createPostgresRoutineRunNotices(db, deps.outbox),
+    notice:createPostgresRoutineRunNotices(db, deps.outbox),
     serverDown: createPostgresRoutineRunDownLines(db, deps.outbox),
     members: channelMembers,
     pausedMissed: createPostgresRoutinePausedLines(db, deps.outbox),
@@ -763,12 +781,7 @@ export function slackRoutineRuns(deps: {
     closeNotice: slackRoutineRunCloser({
       db,
       secrets: () => createPostgresSecretStore(db, deps.secretKey),
-      botApi: createSlackBotApi(
-        slackApiOptions({
-          ...deps,
-          apiUrl: deps.slackApiUrl ?? slackApiUrlFrom(deps.environment),
-        }),
-      ),
+      botApi,
     }),
     turns: createPostgresRoutineRunTurns(db, deps.secretKey),
     threads,
