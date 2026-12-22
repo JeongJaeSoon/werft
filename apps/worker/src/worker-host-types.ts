@@ -271,10 +271,9 @@ export type Stop = {
  */
 export function countStop(logger: WorkerLogger, ended: Stop | undefined): Stop {
   const stop: Stop = ended ?? { kind: "drain", reason: "loop ended" };
-  const signalled = stop.kind === "drain" && stop.requested === true;
   logger.info("worker.stopped", {
     kind: stop.kind,
-    cause: stop.cause ?? (signalled ? "drain_signal" : stop.kind),
+    cause: stop.cause ?? (stop.requested ? "drain_signal" : stop.kind),
     metric: "worker_stops_total",
     value: 1,
   });
